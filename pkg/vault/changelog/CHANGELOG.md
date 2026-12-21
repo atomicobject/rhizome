@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [v0.60.0] - 2026-12-21
+
+- Large vaults are faster: tables and boards load only the rows on screen, tabs, records, and large folders open sooner, and small edits no longer recheck the whole vault. Queries for list items, references, and tags are faster too.
+- Knowledge Base and AO KB Assertions show the first 40 matches. Search, filters, and sorting cover every match. Choose **Show all** before printing or using browser Find.
+- Workspaces served by `rzm serve` have a phone layout with a full-screen sidebar, search, and chat, and touch controls for boards and graphs.
+- Rhizome Desktop on Linux follows Omarchy themes unless you have chosen a theme. Papercraft and Arcade also recolor the dock icon.
+- `rzm index` picks up configuration changes saved just before it runs while Rhizome is open, and fails if the configuration cannot be loaded. This fixes an intermittent AO KB setup failure.
+- Older indexes that could not save new embeddings are repaired automatically.
+- `rzm serve` no longer hits repeated internal errors or logs false shutdown warnings when a browser tab reconnects to an HTML note that has not been indexed yet. Warnings no longer garble the indexing progress bar.
+- Section links in HTML and other provider notes no longer fail after a note is moved or deleted.
+- Keyboard Shortcuts is under Help in Desktop. In the browser, Appearance and Keyboard shortcuts are under More.
+- The `rhizome` skill teaches agents to look up records directly and load collections a page at a time.
+- The repository includes an early alpha of Rhizome Cloud, a hosted reader for GitHub vaults. It is built and deployed separately and is not part of the CLI or Desktop.
+
 ## [v0.59.0] - 2026-12-14
 
 - Unified Agents, sidebar chat, and Tasks: **Notes** and **Agents** are now the two primary toolbar destinations (with **Ontology**, **Explorer**, **GraphQL**, and **Tasks** in the **More** menu across Web and Desktop). Sidebar chat adds multiple tabs with independent drafts and citations, immediate Agents rail updates, and **In sidebar** / **Back to note** continuity. Tasks live under **Agents** with an **All runs** view, **Needs you** filter, blocker-first status, verified delivery evidence, a per-vault delivery default (`tasks.defaultLand`), and one private conversation per task with separate drafts per run and for future instructions.
