@@ -93,7 +93,7 @@ test("edits configured view enum checkbox and relation cells", async ({ page }) 
   await page.goto("/notes");
 
   // Groups start closed on a page outside them.
-  await page.getByRole("button", { name: "Expand E2E Views", exact: true }).click();
+  await page.getByRole("button", { name: "Work", exact: true }).click();
   await page.getByRole("button", { name: "Action Items Editing Fixture", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Action Items Editing Fixture" })).toBeVisible();
 
