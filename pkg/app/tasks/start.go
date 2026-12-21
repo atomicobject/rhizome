@@ -47,6 +47,9 @@ func (s *Service) PlanStart(ctx context.Context, itemID string, kind harness.Kin
 	if strings.TrimSpace(def.Prompt) == "" {
 		return StartPlan{}, fmt.Errorf("task %q has no prompt to start", def.ID)
 	}
+	if kind != "" && len(def.Deny) > 0 && !enforcesDeny(kind) {
+		return StartPlan{}, errors.New(cannotEnforceDeny(kind))
+	}
 	branch, err := s.freeBranch(ctx, def)
 	if err != nil {
 		return StartPlan{}, err
@@ -57,7 +60,12 @@ func (s *Service) PlanStart(ctx context.Context, itemID string, kind harness.Kin
 	}
 	switch kind {
 	case harness.KindClaude:
-		plan.Argv = []string{"claude", "--worktree", worktreeName(def, branch), plan.Prompt}
+		plan.Argv = []string{"claude"}
+		if len(def.Deny) > 0 {
+			plan.Argv = append(append(plan.Argv, "--disallowedTools"), def.Deny...)
+		}
+		// --disallowedTools takes every argument up to the next flag, so it comes first.
+		plan.Argv = append(plan.Argv, "--worktree", worktreeName(def, branch), plan.Prompt)
 	case harness.KindCodex:
 		plan.Argv = []string{"codex", "--worktree", plan.Prompt}
 	}
@@ -89,6 +97,9 @@ func CopyablePrompt(def Definition, loc Locations, check CheckResult, ref string
 func writePromptBody(b *strings.Builder, def Definition, loc Locations, check CheckResult) {
 	writeLocations(b, loc, check)
 	writeMemory(b, def, loc)
+	if len(def.Deny) > 0 {
+		fmt.Fprintf(b, "This task must not use these tools: %s.\n\n", strings.Join(def.Deny, ", "))
+	}
 	fmt.Fprintf(b, "Confirm the task is still needed against the current code. End every commit message with the line %q. If nothing is left to do, say so and stop without opening a pull request.\n\n", def.Tag())
 	b.WriteString("Task instructions:\n\n")
 	b.WriteString(strings.TrimSpace(def.Prompt))

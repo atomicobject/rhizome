@@ -47,7 +47,7 @@ func (s *Service) missingRequirements(ctx context.Context, def Definition, dir s
 			return append(missing, err.Error())
 		}
 		if !enforcesDeny(kind) {
-			missing = append(missing, fmt.Sprintf("%s cannot enforce deny; use Claude Code for this task or remove deny", kind))
+			missing = append(missing, cannotEnforceDeny(kind))
 		}
 	}
 	if dir == "" {
@@ -99,6 +99,10 @@ func (s *Service) sessionDir(def Definition) string {
 // SessionOptions.DisallowedTools; Codex refuses a session that sets it
 // (docs/reference/subsystems/harness.md).
 func enforcesDeny(kind harness.Kind) bool { return kind == harness.KindClaude }
+
+func cannotEnforceDeny(kind harness.Kind) string {
+	return fmt.Sprintf("%s cannot enforce deny; use Claude Code for this task or remove deny", kind)
+}
 
 // mcpListTimeout bounds one harness's MCP listing, which health-checks every
 // configured server while run.lock is held.

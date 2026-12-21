@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.59.0
   channel: dev
-  commit: 8415f732c
+  commit: 9c41742e4
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -12,7 +12,7 @@ written:
   .agents/skills/agentic-engineering/references/close.md: bae2a9dfb96e94d6
   .agents/skills/agentic-engineering/references/decide.md: e3513283b5ec239f
   .agents/skills/agentic-engineering/references/decision-evidence.md: 2375a28f9a9da035
-  .agents/skills/agentic-engineering/references/effort.md: 850234f980acbc21
+  .agents/skills/agentic-engineering/references/effort.md: f60fa5927ca10f4e
   .agents/skills/agentic-engineering/references/explore.md: b9118d459c1db7f3
   .agents/skills/agentic-engineering/references/foundation-review.md: 117a7bfad6f56370
   .agents/skills/agentic-engineering/references/implement.md: 5621a36690efac9c
@@ -68,7 +68,7 @@ written:
   .claude/skills/agentic-engineering/references/close.md: bae2a9dfb96e94d6
   .claude/skills/agentic-engineering/references/decide.md: e3513283b5ec239f
   .claude/skills/agentic-engineering/references/decision-evidence.md: 2375a28f9a9da035
-  .claude/skills/agentic-engineering/references/effort.md: 850234f980acbc21
+  .claude/skills/agentic-engineering/references/effort.md: f60fa5927ca10f4e
   .claude/skills/agentic-engineering/references/explore.md: b9118d459c1db7f3
   .claude/skills/agentic-engineering/references/foundation-review.md: 117a7bfad6f56370
   .claude/skills/agentic-engineering/references/implement.md: 5621a36690efac9c
@@ -137,7 +137,7 @@ written:
   .rhizome/modules/agentic-engineering/scripts/in-flight.mjs: 379190b10c3bfaee
   .rhizome/modules/agentic-engineering/scripts/lib/git.mjs: cef77ec8c5a7af5a
   .rhizome/modules/agentic-engineering/scripts/show.mjs: d69a132053f096f5
-  .rhizome/modules/agentic-engineering/scripts/status.mjs: d8adbc479c468364
+  .rhizome/modules/agentic-engineering/scripts/status.mjs: 3a3f4e9aee6841a1
   .rhizome/modules/agentic-engineering/scripts/write-decision-record.mjs: 28463eb9ba67479c
   .rhizome/modules/agentic-engineering/scripts/write-effort-close.mjs: 5138cc9cf45bb4bc
   .rhizome/modules/agentic-engineering/scripts/write-effort-new.mjs: a9e6018887a8c2fc
@@ -165,7 +165,7 @@ written:
   .rhizome/modules/agentic-engineering/views/delivery/inflight.tsx: b511bc7d73c36f39
   .rhizome/modules/agentic-engineering/views/delivery/ledger.tsx: 4d80629d1b1267a6
   .rhizome/modules/agentic-engineering/views/delivery/lib/chart.tsx: 8200ecf3c9ae00be
-  .rhizome/modules/agentic-engineering/views/delivery/lib/model.mjs: 5fee6e79e4ff39a5
+  .rhizome/modules/agentic-engineering/views/delivery/lib/model.mjs: 642ad5809587ff99
   .rhizome/modules/agentic-engineering/views/delivery/lib/requests.mjs: 8e24fcfdd9abe090
   .rhizome/modules/agentic-engineering/views/delivery/owed.tsx: b830312bc60ec6e4
   .rhizome/modules/agentic-engineering/views/delivery/panel.css: 46ee2644b8813621

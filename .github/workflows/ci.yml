@@ -242,25 +242,25 @@ jobs:
             cloudproto-Linux-
 
       # Independent modules are outside the root go test ./... pattern.
-      - name: Verify hosted reader, private model broker and Nitro adapter offline
+      # check_changed.py lists them the same way.
+      - name: Test every nested Cloud module offline
         env:
           AWS_EC2_METADATA_DISABLED: "true"
           AWS_SHARED_CREDENTIALS_FILE: /dev/null
           AWS_CONFIG_FILE: /dev/null
         run: |
-          modules=(cloudserver modelbroker nitropool)
-          pids=()
-          for module in "${modules[@]}"; do
-            (cd "tools/cloudproto/aws/$module" && go test -mod=readonly -race -count=1 ./...) > "$RUNNER_TEMP/$module.log" 2>&1 &
-            pids+=($!)
-          done
+          export LOGS="$RUNNER_TEMP/cloudproto"
+          mkdir -p "$LOGS"
+          git ls-files 'tools/cloudproto/**/go.mod' | xargs -n1 dirname > "$LOGS/modules"
+          test -s "$LOGS/modules"
           status=0
-          for i in "${!modules[@]}"; do
-            if wait "${pids[$i]}"; then result=ok; else result=FAILED; status=1; fi
-            echo "::group::${modules[$i]} ($result)"
-            cat "$RUNNER_TEMP/${modules[$i]}.log"
-            echo "::endgroup::"
-          done
+          xargs -P 4 -n1 bash -c '
+            log="$LOGS/${1//\//-}.log"
+            if (cd "$1" && go test -mod=readonly -tags fts5 -race -count=1 ./...) > "$log" 2>&1; then result=ok; else result=FAILED; fi
+            { echo "::group::$1 ($result)"; cat "$log"; echo "::endgroup::"; } > "$log.out"
+            cat "$log.out"
+            [ "$result" = ok ]
+          ' _ < "$LOGS/modules" || status=1
           exit "$status"
 
       - name: Save cloudproto module caches

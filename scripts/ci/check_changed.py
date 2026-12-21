@@ -88,7 +88,6 @@ CONTENT_DIRS = (
 CONTENT_FILES = ("AGENTS.md", "CLAUDE.md")
 
 
-CLOUDPROTO_AWS_MODULES = ("cloudserver", "modelbroker", "nitropool")
 CLOUDPROTO_OFFLINE_ENV = (
     ("AWS_EC2_METADATA_DISABLED", "true"),
     ("AWS_SHARED_CREDENTIALS_FILE", os.devnull),
@@ -232,21 +231,29 @@ def needs_ci_scripts(changed: list[str]) -> bool:
     return any(sel.under(f, "scripts/ci/") for f in changed)
 
 
+def cloudproto_modules(root: str = ".") -> list[str]:
+    """Directories of the nested Cloud modules, which the root `go test ./...` skips.
+
+    CI runs the same list (the cloudproto job in .github/workflows/ci.yml).
+    """
+    out = subprocess.run(
+        ["git", "ls-files", "tools/cloudproto/**/go.mod"],
+        cwd=root, check=True, capture_output=True, text=True,
+    ).stdout
+    return sorted(os.path.dirname(f) for f in out.splitlines())
+
+
 def affected_cloudproto_modules(changed: list[str]) -> list[str]:
     if any(
         sel.under(f, "pkg/fileio/") or f in ("go.mod", "go.sum")
         for f in changed
     ):
-        return list(CLOUDPROTO_AWS_MODULES)
-    matched = [
-        mod for mod in CLOUDPROTO_AWS_MODULES
-        if any(sel.under(f, f"tools/cloudproto/aws/{mod}/") for f in changed)
-    ]
-    if matched:
-        return matched
-    if any(sel.under(f, "tools/cloudproto/") for f in changed):
-        return list(CLOUDPROTO_AWS_MODULES)
-    return []
+        return cloudproto_modules()
+    if not any(sel.under(f, "tools/cloudproto/") for f in changed):
+        return []
+    modules = cloudproto_modules()
+    matched = [mod for mod in modules if any(sel.under(f, mod + "/") for f in changed)]
+    return matched or modules
 
 
 def build_plan(
@@ -290,14 +297,14 @@ def build_plan(
 
     if os_name != "windows":
         for mod in affected_cloudproto_modules(changed):
-            cmd = ["go", "test", "-mod=readonly"]
+            cmd = ["go", "test", "-mod=readonly", "-tags", "fts5"]
             if race:
                 cmd.append("-race")
             cmd.extend(["-count=1", "./..."])
             steps.append(Step(
-                f"cloudproto-{mod}",
+                f"cloudproto-{os.path.relpath(mod, 'tools/cloudproto')}",
                 tuple(cmd),
-                cwd=f"tools/cloudproto/aws/{mod}",
+                cwd=mod,
                 env=CLOUDPROTO_OFFLINE_ENV,
             ))
 

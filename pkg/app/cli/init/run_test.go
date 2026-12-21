@@ -2067,8 +2067,7 @@ func TestRun_WritesAgentsAlongsideOtherHarnesses(t *testing.T) {
 	claude, err := os.ReadFile(filepath.Join(root, "CLAUDE.md"))
 	require.NoError(t, err)
 	require.Contains(t, string(claude), managedRhizomeBlockStart)
-	require.Contains(t, string(claude), "# Rhizome integration")
-	require.Contains(t, string(claude), "## Route through the Rhizome skill")
+	require.Contains(t, string(claude), claudeAgentsMdPointer)
 
 	cursorRule, err := os.ReadFile(filepath.Join(root, ".cursor", "rules", "rhizome.mdc"))
 	require.NoError(t, err)
@@ -2771,6 +2770,50 @@ stale block
 	require.NotContains(t, claudeText, "## Route through the Rhizome skill")
 	require.NotContains(t, claudeText, "## Agentic Engineering")
 	require.NotContains(t, claudeText, managedTemplateBlockStartPrefix+templateAgenticEngineering+managedTemplateBlockSuffix)
+}
+
+// Claude Code stops reading AGENTS.md once a CLAUDE.md exists, so the file init
+// creates, or created before it wrote the include, must pull AGENTS.md in.
+func TestRun_GeneratedClaudeMdIncludesTeamRulesInAgentsMd(t *testing.T) {
+	t.Parallel()
+	block := managedRhizomeBlockStart + "\nold guidance\n" + managedRhizomeBlockEnd
+	starter := managedTemplateBlockStartPrefix + templateAgenticEngineering + managedTemplateBlockSuffix + "\nold starter\n" + managedTemplateBlockEndPrefix + templateAgenticEngineering + managedTemplateBlockSuffix
+	for name, tc := range map[string]struct {
+		claude   string
+		includes bool
+	}{
+		"missing":                    {"", true},
+		"created by an older init":   {"# Claude\n\n" + block + "\n\n" + starter + "\n", true},
+		"written by a person":        {"# Claude\n\nOur own rules.\n", false},
+		"person's text around block": {"# Claude\n\n" + block + "\n\nOur own rules.\n", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			env := testkit.Env(t)
+			env.LookupEnv = os.LookupEnv
+			root := t.TempDir()
+			require.NoError(t, os.Mkdir(filepath.Join(root, ".claude"), 0o755))
+			// The inline mention once made init delete everything after it.
+			team := "# Team\n\nReplaces `## Rhizome (vault + agent CLI) guidelines`.\n\nKeep team rule X.\n"
+			writeTestFile(t, root, "AGENTS.md", team)
+			if tc.claude != "" {
+				writeTestFile(t, root, "CLAUDE.md", tc.claude)
+			}
+			for range 2 {
+				require.NoError(t, Run(RunOptions{Env: env, Dir: root, Workflow: templateAgenticEngineering, Stdout: io.Discard, Stderr: io.Discard}))
+				require.True(t, strings.HasPrefix(readTestFile(t, root, "AGENTS.md"), team))
+				claude := readTestFile(t, root, "CLAUDE.md")
+				require.Equal(t, tc.includes, includesAgentsMd(claude), claude)
+				require.Equal(t, 1, strings.Count(claude, managedRhizomeBlockStart))
+				if tc.includes {
+					require.True(t, strings.HasPrefix(claude, "@AGENTS.md\n\n"+managedRhizomeBlockStart), claude)
+					require.NotContains(t, claude, "old starter")
+				} else {
+					require.Contains(t, claude, "Our own rules.")
+				}
+			}
+		})
+	}
 }
 
 func TestRun_ClaudeMdInertAgentsMdMentionKeepsFullBlock(t *testing.T) {

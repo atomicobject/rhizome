@@ -386,6 +386,21 @@ test('status reads this checkout at HEAD when its pull request is at an older co
   assert.deepEqual(feat.find(r => !r.pr)?.efforts.map(e => e.status), ['complete'], 'the local branch keeps its own tip');
   const s = await status(root);
   assert.deepEqual([s.branch.efforts[0].branchStatus, s.branch.pr?.number, s.suggested.route], ['complete', 8, 'review']);
+  assert.equal(s.branch.pr?.headTip, pushed);
+  assert.match(s.suggested.reason, new RegExp(`open at ${pushed.slice(0, 8)}, not this checkout`));
+});
+
+test('status sends an unapproved plan to plan, and never works from an archived effort', { skip: shellStubs }, async t => {
+  const { root, git, write, commit } = repo(t);
+  write('docs/efforts/README.md', '# Efforts\n');
+  commit('start');
+  git('checkout', '-q', '-b', 'feat');
+  for (const [state, words, implement, plan] of [['active', 'Approval pending.', false, true], ['active', 'Approved by Drew.', true, false], ['archived', 'Approved by Drew.', false, false]]) {
+    write('docs/efforts/e.md', effort('EFF-E', state, `\n## Plan Approval\n\n${words}\n`));
+    commit(`${state}: ${words}`);
+    const { route } = (await status(root)).suggested;
+    assert.deepEqual([route === 'implement', route === 'plan'], [implement, plan], `${state}: ${words}`);
+  }
 });
 
 test('status lists no records for a checkout whose HEAD changes none, while its pull request does', { skip: shellStubs }, async t => {

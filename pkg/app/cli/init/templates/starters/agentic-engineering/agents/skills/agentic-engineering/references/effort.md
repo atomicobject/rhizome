@@ -26,4 +26,4 @@ When work that started as a loop or a local fix crosses the effort boundary, ope
 
 ## Approval
 
-The human approves frozen scope and the plan. Leave `plan-approved-by` absent until a real person grants approval for an exact plan; then record their name in the field and their words, the date, and the plan revision under Plan Approval. Existing approval continues across routes and sessions while scope and authority agree; a material change needs a recorded deviation and any new approval before the changed work runs.
+The human approves frozen scope and the plan. Leave `plan-approved-by` absent until a real person grants approval for an exact plan; then record their name in the field, and under Plan Approval start with `Approved by <name> on <date>`, followed by their words and the plan revision. `status` reads that first line; a quoted phrase alone does not read as approval. Existing approval continues across routes and sessions while scope and authority agree; a material change needs a recorded deviation and any new approval before the changed work runs.

@@ -204,6 +204,7 @@ Some rules agents keep breaking are better enforced than remembered: a bare `go 
 - Any enabled agent surface MUST imply `AGENTS.md` unless `agentsmd` resolves to `off`.
 - Any enabled agent surface SHOULD imply `.agents/skills` unless `agent-skills` resolves to `off`.
 - Enabled `AGENTS.md` and `CLAUDE.md` MUST preserve user-authored prose outside managed fences.
+- A `CLAUDE.md` that init creates MUST include `AGENTS.md` when both are enabled, because Claude Code ignores `AGENTS.md` once a `CLAUDE.md` exists.
 - Enabled `.agents/skills` MUST receive core skills independently of workflow starter choice.
 - Enabled `.agents/skills` MUST receive starter skills only for active workflow templates.
 - Disabled surfaces MUST NOT receive new Rhizome command, prompt, rule, doc, or skill artifacts during that run.

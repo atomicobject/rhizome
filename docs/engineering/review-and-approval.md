@@ -26,7 +26,7 @@ Steps run in table order, and each round is recorded under its ledger name in th
 
 | Phrase | Plan approval | Open PR | Merge |
 | --- | --- | --- | --- |
-| `full stop` | Approves the plan for the requested work; record Drew's words under Plan Approval | Yes, once the review stack and CI pass | No. Leave the pull request ready and unmerged for Drew |
+| `full stop` | Approves the plan for the requested work; record Drew's words under Plan Approval | Yes, once the review stack and local gates pass | No. Hand it over once CI is green, ready and unmerged for Drew |
 | `full send` | Approves the plan for the requested work; record Drew's words under Plan Approval | Yes | Yes, squash-merge once the merge gate below passes |
 | No phrase | Explicit approval in chat | When asked | Drew merges |
 

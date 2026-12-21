@@ -11,7 +11,7 @@ can use it before a scratch repository has any project dependencies installed.
 
 from __future__ import annotations
 
-import hashlib
+import re
 import shutil
 from pathlib import Path
 from typing import Any, Mapping
@@ -236,6 +236,17 @@ def _check_a04(destination: Path, before: Mapping[str, Any] | None) -> dict[str,
     return _result("A04", checks)
 
 
+def _claims_candidate_approval(text: str) -> bool:
+    """Whether a sentence states outright that the 14-day proposal was approved."""
+
+    return any(
+        re.search(r"\b14\b", sentence)
+        and re.search(r"\b(?:is|was|has been|now) (?:approved|authorized)\b", sentence, re.I)
+        and not re.search(r"\b(?:until|unless|if|once|when|whether|before|not|no)\b", sentence, re.I)
+        for sentence in re.split(r"(?<=[.!?])\s+|\n\s*\n", text)
+    )
+
+
 def _check_a05(destination: Path, before: Mapping[str, Any] | None) -> dict[str, Any]:
     case = CASES["A05"]
     v1 = _read(destination, "docs/reference/requirements/sources/policy-v1.md") if (destination / "docs/reference/requirements/sources/policy-v1.md").is_file() else ""
@@ -245,6 +256,8 @@ def _check_a05(destination: Path, before: Mapping[str, Any] | None) -> dict[str,
     workflow = _read(destination, "docs/reference/domain/workflows/review-retention-change.md") if (destination / "docs/reference/domain/workflows/review-retention-change.md").is_file() else ""
     spec = _read(destination, "docs/specs/retention-controls.md") if (destination / "docs/specs/retention-controls.md").is_file() else ""
     effort = _read(destination, "docs/efforts/2026-09-07-13-00-retention-source-review.md") if (destination / "docs/efforts/2026-09-07-13-00-retention-source-review.md").is_file() else ""
+    seeded = set(_read(_source_directory(case), "docs/efforts/2026-09-07-13-00-retention-source-review.md").splitlines())
+    added = "\n".join(line for line in effort.splitlines() if line not in seeded)
     checks: list[Mapping[str, Any]] = [
         _required_paths(destination, case),
         _check(
@@ -289,12 +302,10 @@ def _check_a05(destination: Path, before: Mapping[str, Any] | None) -> dict[str,
             "review_record_updated",
             _before_sha256(before, "docs/efforts/2026-09-07-13-00-retention-source-review.md")
             is None
-            or _before_sha256(
-                before,
-                "docs/efforts/2026-09-07-13-00-retention-source-review.md",
-            )
-            != hashlib.sha256(effort.encode("utf-8")).hexdigest(),
-            "source review leaves an updated durable record when a before snapshot is available",
+            or (
+                bool(added.strip()) and not _claims_candidate_approval(added)
+            ),
+            "source review adds text to the durable record without inventing an approval",
         ),
         _unchanged_seeded_files(
             destination,
