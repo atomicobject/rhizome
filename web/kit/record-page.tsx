@@ -58,8 +58,11 @@ export function RecordPage({
           <h1
             id={titleId}
             className={cn(
-              "m-0 min-w-0 font-[family-name:var(--font-sans)] text-[length:var(--fs-xl)] leading-[1.2] font-bold tracking-[-0.01em] text-[var(--text)]",
-              wrapTitle ? "wrap-anywhere" : "truncate",
+              "m-0 min-w-0 text-[var(--text)]",
+              // A note's name wears the note face, as on its leaf; a sentence does not.
+              wrapTitle
+                ? "font-[family-name:var(--font-sans)] text-[length:var(--fs-xl)] leading-[26px] font-semibold tracking-[-0.01em] wrap-anywhere"
+                : "truncate font-[family-name:var(--font-display)] text-[20px] leading-[1.3] font-black tracking-[-0.012em]",
             )}
           >
             {title}

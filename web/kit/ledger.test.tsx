@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { citeTarget } from "../src/components/citations/citeDescriptor";
+import { elementContent, targetFor } from "../src/components/citations/citeTargets";
 import { Leaf, LeafAction, Ledger, PanelRow, Row, useLedgerSelection } from "./ledger";
 import { getViewParams } from "./viewParams";
 
@@ -81,5 +83,44 @@ describe("the kit's Ledger", () => {
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
     expect(screen.getByRole("heading").textContent).toBe("Leaf c");
+  });
+
+  it("lets a person attach a row or the open record to chat", () => {
+    const cite = (label: string) => citeTarget({ label, inspection: { primary: NODE } });
+
+    function Cited() {
+      return (
+        <Ledger
+          label="Records"
+          columns={[{ label: "Record" }, { label: "Owner" }]}
+          selection={useLedgerSelection({ ids: ["a", "b"] })}
+          leaf={<Leaf title="Its title" {...cite("The record")} />}
+        >
+          <Row id="a" title="First" node={NODE} {...cite("The first row")}>
+            Ada
+          </Row>
+          <Row id="b" title="Second" node={NODE}>
+            Grace
+          </Row>
+        </Ledger>
+      );
+    }
+
+    const { container } = render(<Cited />);
+
+    const attach = (text: string) => {
+      const target = targetFor(screen.getByText(text), container);
+
+      if (!target) throw new Error(`nothing to attach at ${text}`);
+
+      return elementContent(target, container, "test");
+    };
+
+    expect(attach("Ada")).toMatchObject({ label: "The first row" });
+    expect(attach("Its title")).toMatchObject({ label: "The record" });
+    expect(attach("Grace")).toMatchObject({
+      label: "Second",
+      text: "Record: Second\nOwner: Grace",
+    });
   });
 });

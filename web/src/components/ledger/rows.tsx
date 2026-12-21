@@ -140,6 +140,8 @@ export type RowProps = {
   /** `RowAction`s, shown on hover and focus. The leaf's foot has the same ones with labels. */
   actions?: ReactNode;
   className?: string;
+  /** What chat reads when someone attaches this row, from `citeTarget(...)`. */
+  "data-rhizome-cite"?: string;
   /** The cells after the title, one child per column. */
   children?: ReactNode;
 };
@@ -160,6 +162,7 @@ export function Row({
   actions,
   className,
   children,
+  "data-rhizome-cite": cite,
 }: RowProps) {
   const { columns, selected, select } = useContext(LedgerContext);
   const { span, cells } = layCells(columns, children);
@@ -191,6 +194,7 @@ export function Row({
       role="row"
       className={clsx("rz-row rz-grid", className)}
       data-row={id}
+      data-rhizome-cite={cite}
       data-selected={(current && select !== undefined) || undefined}
       data-lines={detail || wrap ? "two" : undefined}
     >

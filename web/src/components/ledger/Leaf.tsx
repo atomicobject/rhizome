@@ -30,6 +30,8 @@ export type LeafProps = {
   /** `LeafAction`s, then `Ask` at the far end. */
   actions?: ReactNode;
   className?: string;
+  /** What chat reads when someone attaches the record, from `citeTarget(...)`. */
+  "data-rhizome-cite"?: string;
   /** `Section`s. */
   children?: ReactNode;
 };
@@ -56,12 +58,13 @@ export function Leaf({
   actions,
   className,
   children,
+  "data-rhizome-cite": cite,
 }: LeafProps) {
   const id = useId();
   const shown = facts.filter((fact) => !isBlank(fact.value));
 
   return (
-    <article className={clsx("rz-leaf", className)} aria-labelledby={id}>
+    <article className={clsx("rz-leaf", className)} aria-labelledby={id} data-rhizome-cite={cite}>
       <div className="rz-leaf-scroll">
         <div className="rz-leaf-body">
           {(kind || aside) && (
