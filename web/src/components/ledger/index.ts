@@ -17,7 +17,16 @@ export {
 
 export { DayTile, Initials, Mark, type MarkFill, type MarkKind } from "./marks";
 
-export { Panel, PanelFooter, PanelRow, PanelSection, type PanelRowProps } from "./panel";
+export {
+  Panel,
+  PanelFind,
+  PanelFooter,
+  PanelGroup,
+  PanelMessage,
+  PanelRow,
+  PanelSection,
+  type PanelRowProps,
+} from "./panel";
 
 export { Count, Section, SectionBody, sectionStatus, type SectionStatus } from "./section";
 

@@ -1044,7 +1044,19 @@
   font-variant-numeric: tabular-nums;
 }
 
-.rz-panel-section > ul {
+.rz-panel-section > h2 a {
+  border-radius: 3px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.rz-panel-section > h2 a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.rz-panel-section > ul,
+.rz-panel-group > ul {
   margin: 0;
   padding: 0 6px;
   list-style: none;
@@ -1067,7 +1079,12 @@
   cursor: pointer;
 }
 
-.rz-panel-row:hover {
+.rz-panel-row:not(:has(> .rz-panel-mark)) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.rz-panel-row:hover,
+.rz-panel-group > summary:hover {
   background: var(--panel-hover, var(--chrome-raised));
 }
 
@@ -1103,7 +1120,11 @@
 }
 
 .rz-panel-note {
+  overflow: hidden;
+  max-width: 112px;
   font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rz-panel-note[data-tone="risk"] {
@@ -1114,6 +1135,97 @@
 .rz-panel-note[data-tone="warning"] {
   color: var(--panel-warn, var(--chrome-text));
   font-weight: 600;
+}
+
+/* The caret hangs where a row's text starts, so a group's name sits a mark's width in. */
+.rz-panel-group > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  margin: 0 6px;
+  padding: 0 8px;
+  border-radius: var(--r-md);
+  font: 600 var(--fs-sm) / 20px var(--font-sans);
+  cursor: pointer;
+  list-style: none;
+}
+
+.rz-panel-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.rz-panel-group > summary > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--panel-faint, var(--chrome-muted));
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.rz-panel-group[open] > summary > svg {
+  transform: rotate(90deg);
+}
+
+.rz-panel-group > summary > span + span {
+  margin-left: auto;
+}
+
+.rz-panel-group .rz-panel-row {
+  padding-left: 30px;
+}
+
+.rz-panel-group .rz-panel-group > summary {
+  padding-left: 30px;
+  font-weight: 500;
+}
+
+.rz-panel-group .rz-panel-group .rz-panel-row {
+  padding-left: 52px;
+}
+
+.rz-panel-message {
+  margin: 0;
+  padding: 4px 14px;
+  color: var(--panel-muted, var(--chrome-muted));
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.rz-panel-message[data-tone="risk"] {
+  color: var(--panel-risk, var(--chrome-risk));
+}
+
+.rz-panel-find {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding: 2px 6px 4px;
+  background: var(--panel-bg, var(--chrome-bg));
+}
+
+.rz-panel-find > input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--panel-hover, var(--chrome-raised));
+  color: inherit;
+  font: inherit;
+}
+
+.rz-panel-find > input::placeholder {
+  color: var(--panel-muted, var(--chrome-muted));
+}
+
+/* The engine's clear button is an off-palette blue; Escape still clears the field. */
+.rz-panel-find > input::-webkit-search-cancel-button {
+  appearance: none;
 }
 
 /* At the card's foot however tall the card is; the rows scroll above it. */
@@ -1132,6 +1244,9 @@
 }
 
 .rz-panel-footer :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
   padding: 0;
   border: 0;
   background: none;
@@ -1330,6 +1445,7 @@
   }
 
   .rz-panel-row,
+  .rz-panel-group > summary,
   .rz-panel-footer {
     min-height: 44px;
   }

@@ -4,7 +4,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Ask, Leaf, LeafAction, LeafItem } from "./Leaf";
 import { LEAF_RANGE, setLeafWidth, useLeafWidth } from "./leafWidth";
 import { DayTile, Initials, initialsOf, Mark } from "./marks";
-import { Panel, PanelFooter, PanelRow, PanelSection } from "./panel";
+import {
+  Panel,
+  PanelFind,
+  PanelFooter,
+  PanelGroup,
+  PanelMessage,
+  PanelRow,
+  PanelSection,
+} from "./panel";
 import { Section } from "./section";
 
 afterEach(() => {
@@ -166,5 +174,37 @@ describe("panel", () => {
     fireEvent.click(screen.getByRole("button", { name: "First 4d" }));
     expect(onOpen).toHaveBeenCalledWith({ beside: false });
     expect(screen.getByRole("region", { name: "Decide" })).toBeTruthy();
+  });
+
+  it("finds, browses, and says when a read failed", () => {
+    const onSubmit = vi.fn();
+    const onChange = vi.fn();
+
+    render(
+      <Panel label="Knowledge">
+        <PanelFind label="Find by title" onSubmit={onSubmit} onChange={onChange} />
+        <PanelGroup title="Folders" count={2}>
+          <ul>
+            <PanelRow note={3} href="/docs" label="sources/docs, 3 sources">
+              docs
+            </PanelRow>
+          </ul>
+        </PanelGroup>
+        <PanelMessage tone="risk">Could not read the KB.</PanelMessage>
+        <PanelMessage>No title matches.</PanelMessage>
+      </Panel>,
+    );
+
+    const find = screen.getByRole("searchbox", { name: "Find by title" });
+    fireEvent.change(find, { target: { value: "tick" } });
+    expect(onChange).toHaveBeenCalled();
+    fireEvent.submit(find);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+
+    const row = screen.getByRole("link", { name: "sources/docs, 3 sources", hidden: true });
+    expect(row.closest("details")?.open).toBe(false);
+    // No mark was given, so the row keeps no column for one.
+    expect(row.querySelector(".rz-panel-mark")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toBe("Could not read the KB.");
   });
 });
