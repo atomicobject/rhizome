@@ -72,8 +72,8 @@ describe("the sidebar panel", () => {
       "aria-expanded",
       "true",
     );
-    expect(await within(panel).findByRole("button", { name: "second-plan.md" })).toBeVisible();
-    expect(within(panel).getByRole("button", { name: "demo-plan.md" })).toHaveAttribute(
+    expect(await within(panel).findByRole("button", { name: "second-plan" })).toBeVisible();
+    expect(within(panel).getByRole("button", { name: "demo-plan" })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -146,7 +146,7 @@ describe("the sidebar panel", () => {
     };
 
     const view = render(<NotesLeftRail {...shared} activePanel={notePanel} />);
-    const file = await screen.findByRole("button", { name: "second-plan.md" });
+    const file = await screen.findByRole("button", { name: "second-plan" });
 
     // Focus that already left Files stays where it went.
     file.focus();
@@ -157,7 +157,7 @@ describe("the sidebar panel", () => {
     view.rerender(<NotesLeftRail {...shared} activePanel={notePanel} />);
 
     // Opening a spec from Files swaps in its panel, whose title takes focus.
-    (await screen.findByRole("button", { name: "second-plan.md" })).focus();
+    (await screen.findByRole("button", { name: "second-plan" })).focus();
     view.rerender(<NotesLeftRail {...shared} activePanel={deliveryPanel} />);
 
     const panels = () =>

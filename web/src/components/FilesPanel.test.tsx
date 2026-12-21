@@ -7,6 +7,7 @@ import { withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { FilesPanel, fileTreeRows, noteFolders } from "./FilesPanel";
 import { buildFolderTree } from "./folderTree";
+import { SidebarPanelSlot } from "./SidebarPanelSlot";
 
 const http = withFakeFetch();
 
@@ -71,32 +72,45 @@ describe("file tree rows", () => {
   });
 });
 
+// The slot's title row is where the panel's tools show.
+function FilesInSlot({ notePath }: { notePath: string }) {
+  return (
+    <SidebarPanelSlot
+      vaultKey={null}
+      panel={{ identity: "files", title: "Files" }}
+      navigation={null}
+    >
+      <FilesPanel notePath={notePath} />
+    </SidebarPanelSlot>
+  );
+}
+
 describe("the Files panel", () => {
   it("reveals and selects the active note, and opens a note on click", async () => {
     const onOpenNote = vi.fn();
     render(<FilesPanel notePath="docs/specs/beta.md" onOpenNote={onOpenNote} />);
     const tree = await screen.findByRole("navigation", { name: "Files" });
 
-    expect(within(tree).getByRole("button", { name: "beta.md" })).toHaveAttribute(
+    expect(within(tree).getByRole("button", { name: "beta" })).toHaveAttribute(
       "aria-current",
       "page",
     );
 
-    fireEvent.click(within(tree).getByRole("button", { name: "alpha.md" }));
+    fireEvent.click(within(tree).getByRole("button", { name: "alpha" }));
     expect(onOpenNote).toHaveBeenCalledWith("docs/specs/alpha.md");
   });
 
   it("expands and collapses folders, and remembers them", async () => {
     const first = render(<FilesPanel notePath={null} />);
     const tree = await screen.findByRole("navigation", { name: "Files" });
-    const docs = within(tree).getByRole("button", { name: "docs" });
+    const docs = within(tree).getByRole("button", { name: "docs (4)" });
 
     expect(docs).toHaveAttribute("aria-expanded", "false");
-    expect(within(tree).queryByRole("button", { name: "efforts" })).toBeNull();
+    expect(within(tree).queryByRole("button", { name: "efforts (1)" })).toBeNull();
 
     fireEvent.click(docs);
     expect(docs).toHaveAttribute("aria-expanded", "true");
-    fireEvent.click(within(tree).getByRole("button", { name: "efforts" }));
+    fireEvent.click(within(tree).getByRole("button", { name: "efforts (1)" }));
     expect(within(tree).getByRole("button", { name: "plan.html" })).toBeVisible();
     first.unmount();
 
@@ -107,16 +121,16 @@ describe("the Files panel", () => {
   it("toggles the focused folder with the arrow keys, and never a folder from a note", async () => {
     render(<FilesPanel notePath={null} />);
     const tree = await screen.findByRole("navigation", { name: "Files" });
-    const docs = within(tree).getByRole("button", { name: "docs" });
+    const docs = within(tree).getByRole("button", { name: "docs (4)" });
     fireEvent.click(docs);
-    const efforts = within(tree).getByRole("button", { name: "efforts" });
-    const specs = within(tree).getByRole("button", { name: "specs" });
+    const efforts = within(tree).getByRole("button", { name: "efforts (1)" });
+    const specs = within(tree).getByRole("button", { name: "specs (3)" });
 
     fireEvent.keyDown(specs, { key: "ArrowRight" });
     expect(specs).toHaveAttribute("aria-expanded", "true");
     expect(efforts).toHaveAttribute("aria-expanded", "false");
 
-    fireEvent.keyDown(within(tree).getByRole("button", { name: "readme.md" }), {
+    fireEvent.keyDown(within(tree).getByRole("button", { name: "readme" }), {
       key: "ArrowLeft",
     });
     expect(docs).toHaveAttribute("aria-expanded", "true");
@@ -127,10 +141,19 @@ describe("the Files panel", () => {
 
   it("opens a note in Notes by URL, keeping the page under it, without a workspace handler", async () => {
     render(<FilesPanel notePath={null} />);
-    fireEvent.click(await screen.findByRole("button", { name: "readme.md" }));
+    fireEvent.click(await screen.findByRole("button", { name: "readme" }));
 
     expect(window.location.pathname).toBe("/notes/types/Spec");
     expect(new URLSearchParams(window.location.search).get("note")).toBe("readme.md");
+  });
+
+  it("shows the open note again after its folder was closed", async () => {
+    render(<FilesInSlot notePath="docs/specs/beta.md" />);
+    fireEvent.click(await screen.findByRole("button", { name: "docs (4)" }));
+    expect(screen.queryByRole("button", { name: "beta" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show the open note" }));
+    expect(screen.getByRole("button", { name: "beta" })).toHaveAttribute("aria-current", "page");
   });
 
   it("fetches notesOnly folder data under a cache key separate from Explorer", async () => {
@@ -148,7 +171,7 @@ describe("the Files panel", () => {
     render(<FilesPanel notePath="docs/specs/alpha.md" graph={overview} />);
     const tree = await screen.findByRole("navigation", { name: "Files" });
 
-    expect(within(tree).getByRole("button", { name: "alpha.md" })).toHaveAttribute(
+    expect(within(tree).getByRole("button", { name: "alpha" })).toHaveAttribute(
       "aria-current",
       "page",
     );

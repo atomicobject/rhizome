@@ -576,6 +576,37 @@ describe("ExperienceFrames", () => {
     expect(frame("exp_kb")!.sent.at(-1)).toEqual({ type: CHAT_RESULT_MESSAGE, requestId: "c2" });
   });
 
+  it("runs a collapsed panel out of sight while its page keeps a number in the bar", async () => {
+    const { frames, frame, from, lastLocation } = harness();
+    // Until its page has painted, a collapsed panel runs to find out.
+    expect(frames.panelRunsCollapsed("exp_kb")).toBe(true);
+    frames.show(panelShowing({ quiet: true, headerShown: true }), null);
+    await vi.advanceTimersByTimeAsync(0);
+    from("exp_kb", { type: FRAME_READY_MESSAGE }, true);
+    const stamp = { tabId: "panel", navigationId: lastLocation("exp_kb", true).navigationId };
+    from("exp_kb", { type: LOCATION_RENDERED_MESSAGE, ...stamp, at: 1 }, true);
+    expect(frame("exp_kb", true)!.view).toMatchObject({ visible: false, starting: false });
+    expect(frames.panelRunsCollapsed("exp_kb")).toBe(false);
+
+    const header = { subtitle: "6 to decide", actions: [{ id: "find", label: "Find" }] };
+    from("exp_kb", { type: SET_HEADER_MESSAGE, header, ...stamp }, true);
+    expect(frames.header("exp_kb", "panel")).toEqual(header);
+    expect(frames.panelRunsCollapsed("exp_kb")).toBe(true);
+    expect(frame("exp_kb", true)!.sent.at(-1)).toEqual({
+      type: HEADER_SHOWN_MESSAGE,
+      shown: true,
+      tabId: "panel",
+    });
+    frames.headerAction("exp_kb", "panel", "find");
+    expect(frame("exp_kb", true)!.sent.at(-1)).toMatchObject({
+      type: HEADER_ACTION_MESSAGE,
+      id: "find",
+    });
+
+    frames.show(panelShowing({ headerShown: true }), null);
+    expect(frame("exp_kb", true)!.view.visible).toBe(true);
+  });
+
   it("keeps each page's header until its tab's next view, and sends choices to that page", async () => {
     const { frames, from, frame, lastLocation } = harness();
     frames.show(showing({ headerShown: true }), null);
