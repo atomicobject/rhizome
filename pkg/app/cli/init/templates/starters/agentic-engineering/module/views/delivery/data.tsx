@@ -84,11 +84,11 @@ export type LiveRead = {
 };
 
 /** Work on branches, worktrees and pull requests, from the in-flight action. */
-export function useLive(enabled = true) {
+export function useLive(enabled = true, every = 60_000) {
   const query = useActionQuery<NonNullable<Live>>(
     "agentic-engineering/in-flight",
     {},
-    { enabled, refetchInterval: 60_000, retry: false },
+    { enabled, refetchInterval: every, retry: false },
   );
   const read: LiveRead = {
     pending: enabled && query.isPending,
@@ -142,13 +142,15 @@ export function useCurrentUser(enabled = true): User | null {
 export function useDelivery(
   options: {
     live?: boolean;
+    /** Milliseconds between live reads, when once a minute is more than the page needs. */
+    liveEvery?: number;
     history?: boolean;
     /** False when the page says what Git and pull requests it read in a block of its own. */
     readNotices?: boolean;
   } = {},
 ) {
   const { query, portfolio, partial, owedReason } = usePortfolio();
-  const live = useLive(options.live ?? true);
+  const live = useLive(options.live ?? true, options.liveEvery);
   const history = useHistory(options.history ?? false);
   const ctx = useMemo(
     () => (portfolio ? buildContext(portfolio, live.live, history.history, { owedReason }) : null),
