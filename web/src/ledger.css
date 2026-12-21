@@ -160,6 +160,7 @@
 }
 
 .rz-sheet {
+  grid-column: 1;
   min-width: 0;
   min-height: 0;
   overflow: hidden auto;
@@ -175,6 +176,7 @@
 
 .rz-sheet-foot {
   display: flex;
+  grid-column: 1;
   align-items: center;
   min-width: 0;
   min-height: 46px;
@@ -1403,7 +1405,7 @@
 /* ---- Less room ----
    The width is the ledger's own, so the same rules serve a phone, a small
    window, and a list with panes open on both sides. */
-@container ledger (max-width: 1070px) {
+@container ledger (min-width: 900px) and (max-width: 1070px) {
   .rz-ledger[data-leaf] .rz-grid {
     --columns: var(--columns-narrow);
   }
