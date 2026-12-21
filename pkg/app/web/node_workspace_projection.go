@@ -4,16 +4,20 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"net/url"
+	"strings"
+
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/atomicobject/rhizome/pkg/sourceownership"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
-	"net/url"
-	"strings"
 )
+
+var errNodeProjectionUnavailable = errors.New("node projection is unavailable")
 
 func (s *Server) untypedNodeWorkspace(ctx context.Context, requestedRef ontology.NodeRef, includes nodeWorkspaceIncludes) (NodeWorkspaceResponse, error) {
 	if requestedRef.IsZero() || strings.TrimSpace(requestedRef.NotePath) == "" {
@@ -90,25 +94,31 @@ func (s *Server) resolveNodeProjection(ctx context.Context, defs *ontologyDefini
 	}
 	provider, registered := s.noteFormats.ProviderForPath(paths.RelPath(ref.NotePath))
 	useMarkdownCache := !registered || strings.EqualFold(string(provider.Descriptor().ID), "markdown")
+	var projection *ontology.NodeProjection
+	var err error
 	if useMarkdownCache && s.nodeProjectionCache != nil {
 		noteReader := s.noteReader
 		if noteReader == nil {
 			noteReader = &obsidian.Note{}
 		}
 		vaultDef := s.vaultDef()
-		projection, err := s.nodeProjectionCache.Projection(ctx, vaultDef, noteReader, defs.schema, ref)
-		if err != nil {
-			return nil, err
-		}
-		if projection != nil {
+		projection, err = s.nodeProjectionCache.Projection(ctx, vaultDef, noteReader, defs.schema, ref)
+		if err == nil && projection != nil {
 			s.nodeProjectionCache.StartWarmNote(context.Background(), vaultDef, noteReader, defs.schema, projection.Ref.NotePath)
 		}
-		return projection, nil
+	} else {
+		if scope == nil {
+			scope = s.nodeReadScope(ctx, defs)
+		}
+		projection, err = scope.Projection(ctx, ref)
 	}
-	if scope == nil {
-		scope = s.nodeReadScope(ctx, defs)
+	if err != nil {
+		return nil, err
 	}
-	return scope.Projection(ctx, ref)
+	if projection == nil {
+		return nil, fmt.Errorf("%w: %s", errNodeProjectionUnavailable, ref.String())
+	}
+	return projection, nil
 }
 
 func nodeRefFromTarget(target string) (ontology.NodeRef, error) {

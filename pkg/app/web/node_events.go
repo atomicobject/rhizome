@@ -2,8 +2,8 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"github.com/atomicobject/rhizome/pkg/sourceownership"
 	"net/http"
 	"net/url"
 	"strings"
@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	"github.com/atomicobject/rhizome/pkg/sourceownership"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 )
 
@@ -344,6 +345,11 @@ func (s *Server) handleNodeEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	refs, err := s.resolveEventRefs(r.Context(), r.URL.Query())
 	if err != nil {
+		if errors.Is(err, errNodeProjectionUnavailable) && s.runtime != nil && (s.runtime.Intel() == nil || !s.runtime.IndexReady()) {
+			w.Header().Set("Retry-After", "5")
+			writePublicError(w, http.StatusServiceUnavailable, PublicErrorIndexInitializing, errIndexInitializing)
+			return
+		}
 		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
 		return
 	}

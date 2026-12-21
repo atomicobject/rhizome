@@ -4638,6 +4638,25 @@ export interface operations {
           "text/event-stream": string;
         };
       };
+      /** @description Invalid or unresolvable node refs */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description A requested projection is unavailable while the index initializes (`INDEX_INITIALIZING`) */
+      503: {
+        headers: {
+          "Retry-After"?: number;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
     };
   };
   queryPublicGraphQL: {
