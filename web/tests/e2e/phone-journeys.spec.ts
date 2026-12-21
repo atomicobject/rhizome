@@ -45,6 +45,11 @@ test("pinning a collection stays inside navigation", async ({ page }) => {
   await page.goto("/notes");
   await page.getByRole("button", { name: "Show sidebar" }).tap();
   const drawer = page.getByRole("dialog", { name: "Navigation" });
+  // Groups start closed on a page outside them.
+  await drawer
+    .getByRole("button", { name: /^Expand / })
+    .first()
+    .tap();
   const pin = drawer.getByRole("button", { name: /^Pin / }).first();
   await expect(pin).toHaveCSS("opacity", "1");
   const label = await pin.getAttribute("aria-label");

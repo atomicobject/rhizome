@@ -323,7 +323,7 @@
 :root[data-phone] .notes-left-rail .ontology-type-row-wrap > .notes-left-rail__pin {
   width: 44px;
   height: 44px;
-  opacity: 0.75;
+  opacity: 1;
   pointer-events: auto;
 }
 
