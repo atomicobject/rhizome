@@ -1021,7 +1021,11 @@
 .rz-panel {
   padding-bottom: 6px;
   color: var(--panel-text, var(--chrome-text));
-  font: 400 13.5px / 20px var(--font-sans);
+  font: 400 14px / 20px var(--font-sans);
+}
+
+.rz-panel:has(.rz-panel-footer) {
+  padding-bottom: 39px;
 }
 
 .rz-panel-section > h2 {
@@ -1029,9 +1033,9 @@
   align-items: baseline;
   gap: 6px;
   margin: 0;
-  padding: 8px 14px 3px;
+  padding: 6px 14px 3px;
   color: inherit;
-  font: 600 var(--fs-sm) / 18px var(--font-sans);
+  font: 600 var(--fs-sm) / 20px var(--font-sans);
 }
 
 .rz-panel-section > h2 > span + span {
@@ -1042,18 +1046,19 @@
 
 .rz-panel-section > ul {
   margin: 0;
-  padding: 0;
+  padding: 0 6px;
   list-style: none;
 }
 
 .rz-panel-row {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
   gap: 8px;
   width: 100%;
   min-height: 28px;
-  padding: 4px 14px;
+  padding: 4px 8px;
   border: 0;
+  border-radius: var(--r-md);
   background: none;
   color: inherit;
   font: inherit;
@@ -1066,13 +1071,8 @@
   background: var(--panel-hover, var(--chrome-raised));
 }
 
-.rz-panel-row[aria-current] {
-  background: var(--panel-active, var(--chrome-active));
-  font-weight: 600;
-}
-
-.rz-panel-row:focus-visible {
-  outline: 1.5px solid var(--panel-faint, var(--chrome-muted));
+.rz-panel :focus-visible {
+  outline: 2px solid var(--panel-text, var(--chrome-text));
   outline-offset: -2px;
 }
 
@@ -1084,8 +1084,8 @@
 }
 
 .rz-panel-mark svg {
-  max-width: 16px;
-  max-height: 16px;
+  max-width: 14px;
+  max-height: 14px;
 }
 
 .rz-panel-text > span {
@@ -1097,7 +1097,7 @@
 
 .rz-panel-detail,
 .rz-panel-note {
-  color: var(--panel-muted, var(--chrome-muted));
+  color: var(--panel-faint, var(--chrome-muted));
   font-size: var(--fs-sm);
   font-weight: 400;
 }
@@ -1116,14 +1116,17 @@
   font-weight: 600;
 }
 
+/* At the card's foot however tall the card is; the rows scroll above it. */
 .rz-panel-footer {
+  position: fixed;
+  inset: auto 0 0;
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 32px;
-  margin: 6px 0 -6px;
   padding: 0 14px;
-  border-top: 1px solid var(--panel-rule, var(--chrome-active));
+  border-top: 1px solid var(--panel-rule, var(--chrome-raised));
+  background: var(--panel-bg, var(--chrome-bg));
   color: var(--panel-muted, var(--chrome-muted));
   font-size: var(--fs-sm);
 }
@@ -1326,9 +1329,17 @@
     height: 40px;
   }
 
+  .rz-panel-row,
+  .rz-panel-footer {
+    min-height: 44px;
+  }
+
   .rz-panel-row {
     align-items: center;
-    min-height: 40px;
+  }
+
+  .rz-panel:has(.rz-panel-footer) {
+    padding-bottom: 51px;
   }
 }
 

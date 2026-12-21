@@ -155,7 +155,7 @@ describe("panel", () => {
     render(
       <Panel label="In hand">
         <PanelSection title="Decide" count={2}>
-          <PanelRow note="4d" current onOpen={onOpen}>
+          <PanelRow note="4d" onOpen={onOpen}>
             First
           </PanelRow>
         </PanelSection>
@@ -163,7 +163,7 @@ describe("panel", () => {
       </Panel>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "First 4d", current: true }));
+    fireEvent.click(screen.getByRole("button", { name: "First 4d" }));
     expect(onOpen).toHaveBeenCalledWith({ beside: false });
     expect(screen.getByRole("region", { name: "Decide" })).toBeTruthy();
   });

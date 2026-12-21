@@ -41,21 +41,18 @@ export type PanelRowProps = {
   /** A second line, for the few rows that need one. */
   detail?: ReactNode;
   tone?: "risk" | "warning";
-  /** The row is the record on the page. */
-  current?: boolean;
   href?: string;
   onOpen?: (options: { beside: boolean }) => void;
   title?: string;
   children: ReactNode;
 };
 
-/** One record in a panel, on one line. */
+/** One record in a panel, on one line. No row is highlighted: the sidebar has one highlight, its own. */
 export function PanelRow({
   mark,
   note,
   detail,
   tone,
-  current,
   href,
   onOpen,
   title,
@@ -71,7 +68,6 @@ export function PanelRow({
     className: "rz-panel-row",
     title,
     onClick: open,
-    "aria-current": current ? ("true" as const) : undefined,
     children: (
       <>
         <span className="rz-panel-mark">{mark}</span>
