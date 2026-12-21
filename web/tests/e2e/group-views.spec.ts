@@ -175,54 +175,48 @@ test("Briefing summarizes the group from metadata and navigates to records, coll
   await expectView(page, "Briefing");
   const frame = bundledFrame(page);
 
-  // Each record with findings is listed once, every finding on it explained.
-  const findings = frame.getByRole("region", { name: "Findings by record" });
+  const row = (name: string | RegExp) => frame.getByRole("row", { name });
+  const leaf = frame.getByRole("region", { name: "Open record" });
 
-  const finding = (title: string) =>
-    findings.locator(".gv-finding").filter({ has: frame.getByRole("heading", { name: title }) });
+  // The answer counts findings only; optional fields wait under their own heading.
+  await expect(frame.locator(".rz-answer")).toContainText("3 findings on 2 records.");
+  await expect(row(/^2 areas have no lead/)).toContainText("Billing and Search");
 
-  await expect(finding("Crash on empty vault")).toContainText("Severity is missing");
-  await expect(finding("Crash on empty vault")).toContainText("Stage is blocked");
-  await expect(finding("Billing")).toContainText("Health is strained");
-  // Optional fields are checks, not findings.
-  await expect(findings).not.toContainText("lead");
-  const checks = frame.getByRole("region", { name: "Optional checks" });
-  await expect(checks.locator(".gv-row").filter({ hasText: "2 areas have no lead" })).toContainText(
-    "Billing and Search",
-  );
+  // Each record with findings is one row, and its leaf explains every one of them.
+  await expect(row(/^Crash on empty vault 1 validation issue, stage is blocked/)).toHaveCount(1);
+  await expect(leaf).toContainText("Severity is missing");
+  await expect(leaf).toContainText("Stage is blocked");
+  await row(/^Billing Health is strained/).click();
+  await expect(leaf.getByRole("heading", { name: "Billing" })).toBeVisible();
+  await expect(leaf).toContainText("Health is strained");
 
-  const motion = frame.getByRole("region", { name: "Active work" });
-  await expect(motion.locator(".gv-row")).toHaveCount(2);
-  // The fixture's records share one change time, so their order is not fixed.
-  await expect(motion.locator(".gv-row").filter({ hasText: "Faster indexing" })).toHaveCount(1);
-  await expect(motion.locator(".gv-row").filter({ hasText: "Crash on empty vault" })).toHaveCount(
-    1,
-  );
+  // J and K walk the list from the row last chosen.
+  await page.keyboard.press("k");
+  await expect(leaf.getByRole("heading", { name: "Crash on empty vault" })).toBeVisible();
 
-  const recent = frame.getByRole("region", { name: "Recent changes" });
-  const burst = recent.getByRole("button", { name: /^Show the \d+ notes$/ }).first();
-  await burst.click();
-  await expect(recent.getByRole("button", { name: "Autumn release" })).toBeVisible();
-  await expect(
-    recent.getByRole("button", { name: /^Hide the \d+ notes$/ }).first(),
-  ).toHaveAttribute("aria-expanded", "true");
+  await expect(frame.getByRole("heading", { name: "Active 2" })).toBeVisible();
+  await expect(row(/^Blocked Crash on empty vault/)).toHaveCount(1);
+  await expect(row(/^Doing Faster indexing/)).toHaveCount(1);
+
+  // Notes saved in the same minute are one row, whose leaf lists them.
+  await expect(frame.getByRole("link", { name: "Autumn release" })).toHaveCount(0);
+  await row(/^\d+ notes saved together/).click();
+  await expect(leaf.getByRole("link", { name: "Autumn release" })).toBeVisible();
   await feedbackScreenshot(page, "grouped-changes");
-  await recent
-    .getByRole("button", { name: /^Hide the \d+ notes$/ })
-    .first()
-    .click();
-  await expect(recent.getByRole("button", { name: "Autumn release" })).toHaveCount(0);
 
   // A record opens in a tab.
-  await motion.getByRole("button", { name: "Faster indexing", exact: true }).click();
+  await row(/^Doing Faster indexing/).click();
+  await expect(leaf.getByRole("heading", { name: "Faster indexing" })).toBeVisible();
+  await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/note=notes%2Fgroup-views%2Fwork%2Fstory-indexing\.md/);
   await expect(
     page.getByRole("tablist", { name: "Open notes" }).getByRole("tab", { name: /Faster indexing/ }),
   ).toHaveCount(1);
 
-  // A finding's Inspect opens the issues on its record.
+  // Problems opens the issues on the open record.
   await page.goBack();
-  await finding("Crash on empty vault").getByRole("button", { name: "Inspect issue" }).click();
+  await row(/^Crash on empty vault 1 validation issue/).click();
+  await leaf.getByRole("button", { name: "Problems" }).click();
   const problems = page.getByRole("region", { name: "Problems" });
   await expect(problems.locator("[data-issue-key]")).toHaveCount(1);
   await expect(problems.locator("[data-issue-key]")).toContainText("bug-crash.md");

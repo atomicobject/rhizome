@@ -1,4 +1,4 @@
-// The start of a note's text, for a leaf that shows a record without opening it. Pure.
+// A note's own words, for a page that shows a record without opening it. Pure.
 
 const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
 
@@ -8,6 +8,16 @@ const FENCE = /^\s*(?:```|~~~)/;
 
 /** Headings left at the end once the text under them is cut. */
 const LAST_HEADINGS = /(?:(?:^|\n)#{1,6} [^\n]*\s*)+$/;
+
+const WIKI_LINK = /!?\[\[([^[\]|]+)(?:\|([^[\]]+))?\]\]/g;
+
+/** Authored text on one line of a list: a wiki link as the words it shows. */
+export const linkWords = (text: string) =>
+  text.replace(
+    WIKI_LINK,
+    (_, target: string, label?: string) =>
+      label ?? target.split("/").at(-1)?.replace(/\.md$/, "") ?? target,
+  );
 
 export type NoteOpening = { text: string; more: boolean };
 

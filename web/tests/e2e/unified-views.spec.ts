@@ -78,10 +78,10 @@ test("configured collection default shares native rows and retains every built-i
     workspaceView(page).getByRole("button", { name: "Overview", exact: true }),
   ).toHaveCount(0);
   await chooseView(page, "Briefing");
-  // A clean type shows "✓ No issues" in its status strip, not a Validation block.
+  // A clean type says so in its answer, then leads with what changed.
   const briefing = bundledFrame(page);
-  await expect(briefing.getByRole("region", { name: "Recent changes" })).toBeVisible();
-  await expect(briefing.getByRole("region", { name: "Validation" })).toHaveCount(0);
+  await expect(briefing.locator(".rz-answer")).toContainText("Nothing needs attention.");
+  await expect(briefing.getByRole("heading", { name: /^Recently changed/ })).toBeVisible();
   await expect(briefing.getByLabel("View context")).toHaveCount(0);
   await chooseView(page, "Table");
   await expect(page.locator(".configured-view__table tbody tr[data-row-key]")).toHaveCount(2);

@@ -44,14 +44,14 @@ import {
   type ReactNode,
 } from "react";
 
-import { RECORD_CAP, type RecordRef } from "./api.ts";
+import { RECORD_CAP, isString, type RecordRef } from "./api.ts";
 import "./briefing.css";
 import { dayTitle, shortDay, type DayStripData } from "./changes.ts";
 import { GroupPage } from "./components.tsx";
 import { listWords } from "./findings.ts";
 import type { GroupModelState } from "./load.ts";
 import { fieldLabel, memberLabel } from "./model.ts";
-import { noteOpening } from "./note-text.ts";
+import { linkWords, noteOpening } from "./note-text.ts";
 
 /** One row, and the leaf it opens. */
 export type Line = {
@@ -100,7 +100,7 @@ function LineRow({ line, typed }: { line: Line; typed: boolean }) {
     node,
     mark,
     title,
-    detail,
+    detail: isString(detail) ? linkWords(detail) : detail,
     actions: node && (
       <RowAction icon={<ArrowUpRight />} label="Open" onClick={() => openNode(node)} />
     ),
@@ -285,7 +285,7 @@ function Value({ text }: { text: string }) {
       { month: "short", day: "numeric", year: "numeric" },
     );
 
-  return text === "true" ? "Yes" : text === "false" ? "No" : text;
+  return text === "true" ? "Yes" : text === "false" ? "No" : linkWords(text);
 }
 
 type PreviewField = Awaited<ReturnType<typeof getNodePreview>>["fields"][number];
@@ -469,7 +469,7 @@ export function RecordLeaf({
 
   const types = useMemo(() => (type ? [type] : NO_TYPES), [type]);
   const fields = useTypeDocs(types).docs[type ?? ""]?.fields ?? [];
-  const lead = preview.data?.summary ?? summary;
+  const lead = linkWords(preview.data?.summary ?? summary ?? "");
 
   return (
     <Leaf

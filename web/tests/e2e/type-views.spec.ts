@@ -243,33 +243,34 @@ test("the type Briefing splits blanks by stage and opens its Table", async ({ pa
   const frame = page.frameLocator("iframe.experience-frame[data-shown]");
   await expect(frame.locator("script[src*='tailwind.js']")).toHaveCount(0);
 
-  // Five work items have no next step; the shipped and the cancelled one fold away.
+  const row = (name: string | RegExp) => frame.getByRole("row", { name });
+  const leaf = frame.getByRole("region", { name: "Open record" });
+
+  // Five work items have no next step; the shipped and the cancelled one wait in a closed band.
+  await expect(frame.locator(".rz-answer")).toContainText(
+    "3 unfinished work items have no next step.",
+  );
   await expect(
-    frame.getByRole("heading", { name: "3 unfinished work items have no next step" }),
+    frame.getByRole("heading", { name: "Unfinished, with no next step 3" }),
   ).toBeVisible();
-  const unfinished = frame.getByRole("region", { name: "Unfinished work" });
-  await expect(unfinished.locator(":scope .gv-rows > .gv-row")).toHaveCount(4);
-  await expect(unfinished).toContainText("Every open item names its next step.");
-  await unfinished.getByRole("button", { name: "Show both" }).click();
-  await unfinished.getByRole("button", { name: "Change scope" }).click();
-  await expect(frame.getByRole("region", { name: "Blank next step" })).toBeVisible();
+  await expect(leaf).toContainText("Every open item names its next step.");
+  const finished = frame.getByRole("button", { name: "Shipped or cancelled, with no next step 2" });
+  await expect(finished).toHaveAttribute("aria-expanded", "false");
+  await finished.click();
+  await expect(finished).toHaveAttribute("aria-expanded", "true");
+  await expect(row(/^Cancelled Jetty sign cleanup/)).toHaveCount(1);
 
   // Eight of ten work items have review meetings.
-  await expect(frame.getByRole("region", { name: "Other observations" })).toContainText(
-    "2 work items have no linked review meeting",
-  );
-  await expect(frame.getByRole("region", { name: "Work items by stage" })).toBeVisible();
-  const connections = frame.getByRole("region", { name: "Connections" });
-  await expect(connections).toContainText("Project linked9 of 10");
-  await expect(
-    frame.getByRole("region", { name: "Linked from outside" }).locator(".gv-outside-totals"),
-  ).toHaveText("7 Review meeting");
+  await expect(row(/^2 work items have no linked review meeting/)).toBeVisible();
+  await expect(row(/^Stages 2 backlog/)).toBeVisible();
+  await expect(row(/Project On 9 of 10 work items/)).toBeVisible();
+  await expect(row(/^7 other notes link to these work items/)).toContainText("7 review meetings");
 
-  await frame.getByRole("button", { name: "Open these 5 in Table" }).click();
+  await frame.getByRole("button", { name: "Open these 3 in Table" }).click();
   await expect(selectedView(page)).toHaveText("Table");
-  // The Table shows only those five records, for this visit.
+  // The Table shows only those three records, for this visit.
   await expect(
-    page.getByRole("status").filter({ hasText: "Showing only the 5 records you chose." }),
+    page.getByRole("status").filter({ hasText: "Showing only the 3 records you chose." }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Show all" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Showing only" })).toHaveCount(0);
@@ -277,28 +278,27 @@ test("the type Briefing splits blanks by stage and opens its Table", async ({ pa
   // A dated type charts its primary date by month.
   await page.goto("/notes/tv-meeting");
   await chooseView(page, "Briefing");
-  await expect(frame.getByRole("img", { name: /^Date per month, Aug 2026 to / })).toBeVisible();
-  await expect(frame.getByRole("region", { name: "Unfinished work" })).toHaveCount(0);
+  await row(/^Date by month/).click();
+  await expect(leaf.getByRole("img", { name: /^Date per month, Aug 2026 to / })).toBeVisible();
+  await expect(frame.getByRole("heading", { name: /^Unfinished/ })).toHaveCount(0);
 });
 
-test("the type Briefing opens both records of a two-record observation as two tabs", async ({
+test("the type Briefing lists the records behind an optional check, and opens each one", async ({
   page,
 }) => {
   await page.goto("/notes/tv-work-item");
   await chooseView(page, "Briefing");
   const frame = page.frameLocator("iframe.experience-frame[data-shown]");
+  const leaf = frame.getByRole("region", { name: "Open record" });
 
-  const row = frame
-    .getByRole("region", { name: "Other observations" })
-    .locator(".gv-row")
-    .filter({ hasText: "no linked review meeting" });
-
+  const row = frame.getByRole("row", { name: /^2 work items have no linked review meeting/ });
   await expect(row).toContainText("Gangway repaint and Jetty sign cleanup");
-  await row.getByRole("button", { name: "View both" }).click();
+  await row.click();
+  await expect(leaf.getByRole("button", { name: "Open these 2 in Table" })).toBeVisible();
+  await expect(leaf.getByRole("link", { name: "Gangway repaint" })).toBeVisible();
+  await leaf.getByRole("link", { name: "Jetty sign cleanup" }).click();
 
-  // Both open: the first beside (named by its file until it loads), the second in front.
   const tabs = page.getByRole("tablist", { name: "Open notes" }).getByRole("tab");
-  await expect(tabs.filter({ hasText: /gangway/i })).toHaveCount(1);
   await expect(tabs.filter({ hasText: "Jetty sign cleanup" })).toHaveAttribute(
     "aria-selected",
     "true",

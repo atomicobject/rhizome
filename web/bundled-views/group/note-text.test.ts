@@ -2,7 +2,7 @@
 
 import { expect, it } from "vitest";
 
-import { noteOpening } from "./note-text.ts";
+import { linkWords, noteOpening } from "./note-text.ts";
 
 const paragraph = (word: string, count: number) => Array(count).fill(word).join(" ");
 
@@ -40,4 +40,11 @@ it("cuts a first block too long for the leaf at a word", () => {
   expect(text).toMatch(/word…$/);
   expect(text.length).toBeLessThanOrEqual(101);
   expect(more).toBe(true);
+});
+
+it("prints a wiki link as the words it shows", () => {
+  expect(linkWords("See [[plans/rollout.md]] and [[plans/retro|the retro]].")).toBe(
+    "See rollout and the retro.",
+  );
+  expect(linkWords("matrix[[1, 2]")).toBe("matrix[[1, 2]");
 });

@@ -134,7 +134,7 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 
 #### Acceptance Criteria
 
-- The note body, properties, and prose centre at a 540px reading measure; its control row spans the panel gutter. Briefing and Overview use centred columns of about 1320px and 1520px respectively, shared by header, presentation tabs, status line, and body.
+- The note body, properties, and prose centre at a 540px reading measure; its control row spans the panel gutter. Overview uses a centred column of about 1520px, shared by header, presentation tabs, status line, and body. Briefing is a list and follows the next criterion (amended 2026-12-21, US18).
 - Lists fill the width up to about 1360px of columns, then centre while their two surfaces still run to the edges (amended 2026-12-21, US13). Board fills the width. Board headers and every lane share the same 260–360px tracks; empty values use 140px strips above visible dashed drop lanes. Populated columns remain open; their chevron switches between "Compact cards" and "Full cards". Narrow windows scroll the board horizontally.
 
 ### US8 - Jump to any note or file with ⌘P
