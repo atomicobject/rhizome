@@ -5,7 +5,7 @@ on:
     branches:
       - main
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened, labeled, edited]
 
 permissions:
   contents: read
@@ -25,21 +25,32 @@ jobs:
     permissions:
       pull-requests: read
     outputs:
-      non_release_go: ${{ github.event_name != 'pull_request' || ((steps.filter.outputs.go_base == 'true' || steps.filter.outputs.go_extra == 'true') && steps.release_prep.outputs.exact != 'true') }}
-      lint_go: ${{ github.event_name != 'pull_request' || steps.filter.outputs.lint_go }}
+      non_release_go: ${{ (steps.scope.outputs.full == 'true' || steps.filter.outputs.go_base == 'true' || steps.filter.outputs.go_extra == 'true') && steps.release_prep.outputs.exact != 'true' }}
+      lint_go: ${{ steps.scope.outputs.full == 'true' || steps.filter.outputs.lint_go == 'true' }}
       release_prep: ${{ github.event_name == 'pull_request' && steps.release_prep.outputs.exact == 'true' }}
-      team_api: ${{ github.event_name != 'pull_request' || steps.filter.outputs.team_api }}
-      cloudproto: ${{ github.event_name != 'pull_request' || steps.filter.outputs.cloudproto }}
-      starter_scripts: ${{ github.event_name != 'pull_request' || steps.filter.outputs.starter_scripts }}
-      runtime_evidence: ${{ github.event_name != 'pull_request' || (steps.filter.outputs.runtime_evidence == 'true' && steps.release_prep.outputs.exact != 'true') }}
-      web: ${{ github.event_name != 'pull_request' || steps.filter.outputs.web }}
-      web_models: ${{ github.event_name != 'pull_request' || steps.filter.outputs.web_models }}
-      web_e2e: ${{ github.event_name != 'pull_request' || (steps.filter.outputs.web_e2e == 'true' && steps.release_prep.outputs.exact != 'true') }}
-      desktop: ${{ github.event_name != 'pull_request' || steps.filter.outputs.desktop }}
+      team_api: ${{ steps.scope.outputs.full == 'true' || steps.filter.outputs.team_api == 'true' }}
+      cloudproto: ${{ steps.scope.outputs.full == 'true' || steps.filter.outputs.cloudproto == 'true' }}
+      starter_scripts: ${{ steps.scope.outputs.full == 'true' || steps.filter.outputs.starter_scripts == 'true' }}
+      runtime_evidence: ${{ (steps.scope.outputs.full == 'true' || steps.filter.outputs.runtime_evidence == 'true') && steps.release_prep.outputs.exact != 'true' }}
+      web: ${{ steps.scope.outputs.full == 'true' || steps.filter.outputs.web == 'true' }}
+      web_models: ${{ steps.scope.outputs.full == 'true' || steps.filter.outputs.web_models == 'true' }}
+      web_e2e: ${{ (steps.scope.outputs.full == 'true' || steps.filter.outputs.web_e2e == 'true') && steps.release_prep.outputs.exact != 'true' }}
+      desktop: ${{ steps.scope.outputs.full == 'true' || steps.filter.outputs.desktop == 'true' }}
     steps:
+      - name: Check PR diff size against API limit
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+        run: |
+          if [[ "$EVENT_NAME" != "pull_request" || -z "$CHANGED_FILES" || ! "$CHANGED_FILES" =~ ^[0-9]+$ || "$CHANGED_FILES" -ge 3000 ]]; then
+            echo "full=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "full=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Filter paths
         id: filter
-        if: github.event_name == 'pull_request'
+        if: steps.scope.outputs.full != 'true'
         uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3
         with:
           # Every pattern in a filter must match, so negations exclude paths.
