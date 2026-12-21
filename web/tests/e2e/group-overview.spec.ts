@@ -102,10 +102,15 @@ test("All notes opens on Home, which opens a group, and offers Briefing and Over
 }) => {
   await page.goto("/notes");
   await expectView(page, "Home");
-  // A vault with areas leads with them; its groups are among the map's other ways in.
+  const groups = page.getByRole("navigation", { name: "In this vault" });
+  await expect(groups.getByRole("button", { name: /^E2E Planning/ })).toBeVisible();
+  // A vault with areas leads with them; its groups and their types follow.
   await page.getByRole("button", { name: "Browse all notes" }).click();
-  const ways = page.getByRole("region", { name: "Other ways in" });
-  await ways.getByRole("button", { name: "E2E Planning", exact: true }).click();
+  const types = page.getByRole("table", { name: "All notes by type" });
+  await expect(types.getByRole("heading", { level: 2 }).first()).toHaveText(/^Areas/);
+  await expect(types.getByRole("heading", { name: /^E2E Planning/ })).toBeVisible();
+  await page.getByRole("button", { name: "Browse all notes" }).click();
+  await groups.getByRole("button", { name: /^E2E Planning/ }).click();
   await expect(page.getByRole("heading", { name: "E2E Planning", exact: true })).toBeVisible();
   await expectView(page, "Briefing");
 
