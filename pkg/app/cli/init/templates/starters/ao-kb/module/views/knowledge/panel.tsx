@@ -187,7 +187,7 @@ function Locator({ site, context }: { site: Site; context: ViewContext }) {
     );
   return (
     <>
-      {topics.length > 0 && (
+      {topics.length > 0 ? (
         <PanelSection title="Connects to" count={topics.length}>
           {topics.map((p) => (
             <RecordRow key={p} record={site.byPath.get(p)!}>
@@ -195,6 +195,8 @@ function Locator({ site, context }: { site: Site; context: ViewContext }) {
             </RecordRow>
           ))}
         </PanelSection>
+      ) : (
+        <PanelMessage>This record connects to no concepts.</PanelMessage>
       )}
       {drawable(site).map ? (
         <LocatorMap site={site} scope={scope} />

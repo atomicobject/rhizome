@@ -51,7 +51,11 @@ async function openRecord(page: Page, notePath: string, title: string) {
       .getByRole("heading", { name: title, level: 1 }),
   ).toBeVisible();
   // The panel follows, and leaves the page's highlight to the sidebar.
-  await expect(panel(page).getByRole("region", { name: "Connects to" })).toBeVisible();
+  await expect(
+    panel(page)
+      .getByRole("region", { name: "Connects to" })
+      .or(panel(page).getByText("This record connects to no concepts.")),
+  ).toBeVisible();
   await expect(panel(page).locator("[aria-current]")).toHaveCount(0);
 }
 
@@ -205,6 +209,8 @@ test("two windows keep separate Recent lists", async ({ page, context }) => {
   await page.bringToFront();
   await openRecord(page, "concepts/weather.md", "Weather");
   await expect(recentNames(page)).toHaveText(["Timetable"]);
+  // A concept with no links says so.
+  await expect(panel(page).getByText("This record connects to no concepts.")).toBeVisible();
   await other.close();
 });
 
