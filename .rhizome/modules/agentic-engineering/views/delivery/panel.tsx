@@ -400,6 +400,11 @@ export default function DeliveryPanel() {
   };
   const waiting = ctx ? toDecide(ctx).length : 0;
   const flying = ctx ? flightRows(ctx).length : 0;
+  // The area pages give the whole reason and its remedy; the panel says what is missing and why.
+  const reason = (text: string) => text.split(";")[0];
+  const unread = live.read.git
+    ? `Branches were not read: ${reason(live.read.git)}.`
+    : live.read.gh && `Pull requests were not read: ${reason(live.read.gh)}.`;
   const done = () => {
     setFinding(false);
     setFind("");
@@ -492,9 +497,10 @@ export default function DeliveryPanel() {
       {ctx && !finding && (
         <>
           <InHand ctx={ctx} page={page} path={path} />
-          {live.read.git && <p className="aep-note">Branches were not read: {live.read.git}.</p>}
-          {!live.read.git && live.read.gh && (
-            <p className="aep-note">Pull requests were not read: {live.read.gh}.</p>
+          {unread && (
+            <p className="aep-note" title={live.read.git || live.read.gh || undefined}>
+              {unread}
+            </p>
           )}
           <Settle ctx={ctx} page={page} />
         </>

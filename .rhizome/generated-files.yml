@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.59.0
   channel: dev
-  commit: db546d08a
+  commit: c296410d9
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -170,7 +170,7 @@ written:
   .rhizome/modules/agentic-engineering/views/delivery/lib/requests.mjs: 8e24fcfdd9abe090
   .rhizome/modules/agentic-engineering/views/delivery/owed.tsx: b830312bc60ec6e4
   .rhizome/modules/agentic-engineering/views/delivery/panel.css: a32d705daa8e69cb
-  .rhizome/modules/agentic-engineering/views/delivery/panel.tsx: bd4ce0ed97f10602
+  .rhizome/modules/agentic-engineering/views/delivery/panel.tsx: 43308da4bbe1b99d
   .rhizome/modules/agentic-engineering/views/delivery/panel.yaml: a2c5133586f32226
   .rhizome/modules/agentic-engineering/views/delivery/parts.css: 9ba5e5e89d98fc04
   .rhizome/modules/agentic-engineering/views/delivery/parts.tsx: 068255eb6999c468
