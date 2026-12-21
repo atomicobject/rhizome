@@ -179,7 +179,8 @@
   display: grid;
   grid-template-columns: var(--columns);
   column-gap: 12px;
-  padding: 0 16px 0 calc(var(--gutter) + var(--gut));
+  /* A list without marks gives back the gap after their column. */
+  padding: 0 16px 0 calc(var(--gutter) + var(--gut) - var(--no-marks));
 }
 
 /* ---- Column head ---- */
@@ -955,9 +956,6 @@
 
 .rz-mark > svg {
   display: block;
-  flex: none;
-  width: 14px;
-  height: 14px;
   overflow: visible;
 }
 

@@ -586,7 +586,7 @@
       "Prose lives in the open record. A list keeps a mark, a title, one supporting line, people, and a date.",
       "Typography that separates roles: Merriweather for a note's name, Inter for UI, prose, and every number, JetBrains Mono for identifiers, paths, and code.",
       "Red is rare and marks the exception: a passed date or a failure. Selection is the leaf's white, never red.",
-      "Status always pairs colour with shape, text, or position. Each status word keeps one mark everywhere: Active is a blue half circle; Complete, Done and Success are green filled dots; unsaved changes use gold triangles; failure, Blocked and Risk use red exclamation discs; Draft, Planned and Proposed use neutral rings; Archived, Dropped and Cancelled use muted dashed rings. Schema tones and lifecycle positions cannot override these words."
+      "Status always pairs colour with shape, text, or position. Each status word keeps one mark everywhere: Active is a blue half circle; Complete, Done and Success are a quiet check; unsaved changes use gold triangles; failure, Blocked and Risk use red exclamation discs; Draft, Planned and Proposed use neutral rings; Archived, Dropped and Cancelled use muted dashed rings. Schema tones and lifecycle positions cannot override these words."
     ],
     "rules": [
       {

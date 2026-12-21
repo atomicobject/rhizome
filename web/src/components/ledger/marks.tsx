@@ -28,13 +28,66 @@ const outlines: Record<MarkKind, ReactNode> = {
   type: <circle cx="7" cy="7" r="3.75" />,
 };
 
+/** The drawing alone, 14px, without a name. The host's status marks share it. */
+export function MarkGlyph({
+  kind = "outcome",
+  fill,
+  color,
+  disc = false,
+}: {
+  kind?: MarkKind;
+  fill: MarkFill;
+  color: string;
+  /** Cuts the check of a `done` mark out of a filled one. */
+  disc?: boolean;
+}) {
+  const outline = outlines[kind];
+  const done = fill === "done";
+  // A finished record is a bare check, so a list of them stays quiet. A
+  // commitment keeps its box.
+  const boxed = done && (disc || kind === "commitment");
+
+  return (
+    <svg
+      viewBox="0 0 14 14"
+      width="14"
+      height="14"
+      aria-hidden="true"
+      fill={fill === "solid" || (done && disc) ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="1.5"
+      style={{ color, flexShrink: 0 }}
+    >
+      {(!done || boxed) && (
+        <g strokeDasharray={fill === "dashed" ? "2.2 2" : undefined}>{outline}</g>
+      )}
+      {fill === "half" && (
+        // The nested viewport clips the filled copy to the left half.
+        <svg width="7" height="14" viewBox="0 0 7 14" fill="currentColor">
+          {outline}
+        </svg>
+      )}
+      {done && (
+        <path
+          d={boxed ? "M4.6 7.2 6.3 8.9 9.5 5.4" : "M3 7.4l2.7 2.7 5.4-6"}
+          fill="none"
+          stroke={disc ? "var(--leaf)" : undefined}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
+    </svg>
+  );
+}
+
 /**
  * One mark, 14px. `label` says what it means: it is the mark's accessible name
  * and tooltip, or the text beside it with `showLabel`. `color` is a token such
- * as `var(--type-3)`; without one, yours is ink and the rest is quiet.
+ * as `var(--type-3)`; without one, yours is ink and the rest is quiet. A
+ * coloured `done` is a filled mark with a check, as for "All clear".
  */
 export function Mark({
-  kind = "outcome",
+  kind,
   fill = "solid",
   color,
   label,
@@ -48,44 +101,16 @@ export function Mark({
   showLabel?: boolean;
   className?: string;
 }) {
-  const outline = outlines[kind];
   const yours = fill === "solid" || fill === "half";
-  const done = fill === "done";
-  // A finished record is a bare check, so a list of them stays quiet. A colour
-  // fills the mark, as for "All clear", and a commitment keeps its box.
-  const filled = fill === "solid" || (done && color !== undefined);
 
   return (
     <span className={clsx("rz-mark", className)} title={showLabel ? undefined : label}>
-      <svg
-        viewBox="0 0 14 14"
-        aria-hidden="true"
-        fill={filled ? "currentColor" : "none"}
-        stroke="currentColor"
-        strokeWidth="1.5"
-        style={{ color: color ?? (yours ? "var(--text)" : "var(--text-faint)") }}
-      >
-        {(!done || filled || kind === "commitment") && (
-          <g strokeDasharray={fill === "dashed" ? "2.2 2" : undefined}>{outline}</g>
-        )}
-        {fill === "half" && (
-          // The nested viewport clips the filled copy to the left half.
-          <svg width="7" height="14" viewBox="0 0 7 14" fill="currentColor">
-            {outline}
-          </svg>
-        )}
-        {done && (
-          <path
-            d={
-              filled || kind === "commitment" ? "M4.6 7.2 6.3 8.9 9.5 5.4" : "M3 7.4l2.7 2.7 5.4-6"
-            }
-            fill="none"
-            stroke={filled ? "var(--leaf)" : undefined}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        )}
-      </svg>
+      <MarkGlyph
+        kind={kind}
+        fill={fill}
+        color={color ?? (yours ? "var(--text)" : "var(--text-faint)")}
+        disc={color !== undefined}
+      />
       <span className={showLabel ? "rz-mark-label" : "sr-only"}>{label}</span>
     </span>
   );

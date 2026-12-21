@@ -135,7 +135,7 @@ The supported product surface is desktop web and Rhizome Desktop. Optimize for 1
 - Prose lives in the open record. A list keeps a mark, a title, one supporting line, people, and a date.
 - Typography that separates roles: Merriweather for a note's name, Inter for UI, prose, and every number, JetBrains Mono for identifiers, paths, and code.
 - Red is rare and marks the exception: a passed date or a failure. Selection is the leaf's white, never red.
-- Status always pairs colour with shape, text, or position. Each status word keeps one mark everywhere: Active is a blue half circle; Complete, Done and Success are green filled dots; unsaved changes use gold triangles; failure, Blocked and Risk use red exclamation discs; Draft, Planned and Proposed use neutral rings; Archived, Dropped and Cancelled use muted dashed rings. Schema tones and lifecycle positions cannot override these words.
+- Status always pairs colour with shape, text, or position. Each status word keeps one mark everywhere: Active is a blue half circle; Complete, Done and Success are a quiet check; unsaved changes use gold triangles; failure, Blocked and Risk use red exclamation discs; Draft, Planned and Proposed use neutral rings; Archived, Dropped and Cancelled use muted dashed rings. Schema tones and lifecycle positions cannot override these words.
 
 ## 2. Colors
 
@@ -156,7 +156,7 @@ Every colour in `web/src/tokens.css` is a `light-dark()` pair resolved by the ro
 - **Link Teal** (`connection-teal-ink`; `link-dark` in dark): `--link`, the colour for links and relationships inside prose and a record's leaf, with a 45% teal underline (`--link-line`) that goes solid on hover.
 - Dark link teal is `#75b9b5`: WCAG sRGB relative-luminance contrast is **7.67:1** on `--surface` (`#1c1b1a`) and **7.00:1** on `--surface-sunk` (`#242321`), above AA 4.5:1. The quieter tone also supplies the dark `--link-line` tint.
 - **Teal Soft** (`connection-teal-soft`): provenance backgrounds.
-- **Success Green** (`success-green`, `--success`; `success-green-dark` in dark): the success status mark (the filled dot, the ✓ ring), 3:1 on every surface. `--success-ink` (`success-green-ink`, `success-green-ink-dark`) is success text and clears 4.5:1; `--success-soft` (`success-green-soft`) is a success background. Success is never teal, so a passing check never reads as a link.
+- **Success Green** (`success-green`, `--success`; `success-green-dark` in dark): the mark of a good verdict (the ✓ ring of a clean validation, the check of an all-clear answer), 3:1 on every surface. A finished record is a muted check, not green. `--success-ink` (`success-green-ink`, `success-green-ink-dark`) is success text and clears 4.5:1; `--success-soft` (`success-green-soft`) is a success background. Success is never teal, so a passing check never reads as a link.
 
 ### Tertiary
 
@@ -421,7 +421,7 @@ Board columns are tinted bands without a border (6px corners) holding flat white
 
 ### Status Marks
 
-Status is a shape plus a label driven by the schema tone: hollow ring for neutral, half-filled blue ring for in progress, filled green dot (`--success`) for success, gold triangle for warning, an 11px red disc with an exclamation cut out for risk (Failed, Needs attention, errors), and a dashed ring for muted. The risk mark is never a rotated square, which reads as the brand diamond. The host and the kit (`web/kit/statusMark.tsx`, used by every bundled view) draw the same shapes; with no schema tone, a mark falls back to its lifecycle position (done is the success dot, dropped the muted ring, anything moving the half ring). Colour supports the shape and never stands alone; where a mark has no visible label (a sidebar row), it carries `aria-label` and `title`. On the chrome, the risk mark takes `--chrome-risk`.
+Status is a 14px mark plus a label driven by the schema tone: hollow ring for neutral, half-filled blue ring for in progress, a muted check for success, gold triangle for warning, a red disc with an exclamation cut out for risk (Failed, Needs attention, errors), and a dashed ring for muted. Finished records are the most common, so they take no colour; green is for a verdict, such as a clean validation. `StatusIcon` draws them with the Ledger's own glyphs, so a status and a mark line up in one column. The risk mark is never a rotated square, which reads as the brand diamond. The host and the kit (`web/kit/statusMark.tsx`, used by every bundled view) draw the same shapes; with no schema tone, a mark falls back to its lifecycle position (done is the check, dropped the muted ring, anything moving the half ring). Colour supports the shape and never stands alone; where a mark has no visible label (a sidebar row), it carries `aria-label` and `title`. On the chrome, the risk mark takes `--chrome-risk`.
 
 **Every ledger row has its mark.** The mark column runs the length of the page, so rows keep their mark under a band that already names the status: the band scrolls away and the column still reads. Outside a ledger, on a board column or a card, a heading that states one status for everything in it is enough, and its cards omit the mark.
 

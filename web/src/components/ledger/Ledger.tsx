@@ -218,6 +218,7 @@ export function Ledger({
       ...columns.filter((column) => column.narrow !== "hide").map(track),
     ].join(" "),
     "--mark": `${markWidth}px`,
+    "--no-marks": markWidth === 0 ? "12px" : "0px",
   };
 
   return (

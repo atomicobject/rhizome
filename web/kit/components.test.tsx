@@ -85,7 +85,7 @@ describe("status marks", () => {
     expect(container.querySelector("svg circle")).toBeNull();
 
     rerender(<StatusMark value="abandoned" values={values} />);
-    expect(container.querySelector("svg circle")).toHaveAttribute("stroke-dasharray");
+    expect(container.querySelector("svg [stroke-dasharray] circle")).not.toBeNull();
   });
 });
 
