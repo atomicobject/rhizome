@@ -247,6 +247,9 @@ export function createExperienceFrame(options: FrameOptions) {
     if (!isString(tabId) || !isString(navigationId)) return;
     post({ type: LOCATION_ACCEPTED_MESSAGE, tabId, navigationId });
 
+    // The page is the sidebar panel's card: tokens.css gives it the card's colours.
+    if (tabId === PANEL_TAB_ID) document.documentElement.dataset.rhizomePanel = "";
+
     // Only a frame without a generation takes one from a location: the host's
     // cached invocation can trail what this frame has already applied.
     if (isString(message.generation) && generation.current() === undefined)

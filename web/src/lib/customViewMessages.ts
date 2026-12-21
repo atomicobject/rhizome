@@ -185,8 +185,9 @@ export const SET_HEADER_MESSAGE = "rhizome:set-header";
 
 /**
  * Host → view: whether a header shows what the view set. `{ shown }`. False
- * where the view has no workspace header above it, such as a sidebar panel,
- * so the view draws those controls itself. A note's presentation shows it.
+ * where the view has no workspace header above it, so the view draws those
+ * controls itself. A note's presentation shows it, and so does a sidebar
+ * panel's title row.
  */
 export const HEADER_SHOWN_MESSAGE = "rhizome:header-shown";
 

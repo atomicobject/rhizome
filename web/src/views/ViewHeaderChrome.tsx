@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
 import { useViewHeaderSlots } from "../components/ConfiguredViewHeader";
 import type { HeaderIcon, ViewHeaderAction, ViewHeaderChrome } from "../lib/customViewMessages";
 
-const ICONS: Record<HeaderIcon, typeof Search> = {
+export const ICONS: Record<HeaderIcon, typeof Search> = {
   search: Search,
   "arrow-up-left": ArrowUpLeft,
   "circle-help": CircleHelp,
