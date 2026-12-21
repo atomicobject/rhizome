@@ -94,6 +94,16 @@ function pick(map: Map<string, Pair>, name: string, side: 0 | 1): string {
 
 const AA = 4.5;
 
+const SURFACES = [
+  "--surface",
+  "--surface-sunk",
+  "--surface-strong",
+  "--sheet",
+  "--leaf",
+  "--band",
+  "--row-hover",
+];
+
 describe("content tokens", () => {
   it("keeps status mark ink above 3:1 in both appearances", () => {
     for (const side of [0, 1] as const) {
@@ -106,10 +116,23 @@ describe("content tokens", () => {
     }
   });
 
+  it("keeps risk and warning text at AA on a list and its open record", () => {
+    for (const side of [0, 1] as const) {
+      for (const token of ["--accent-ink", "--warning-ink"]) {
+        for (const surface of ["--sheet", "--leaf", "--band", "--row-hover"]) {
+          expect(
+            contrast(pick(content, token, side), pick(content, surface, side)),
+            `${token} on ${surface}, appearance ${side}`,
+          ).toBeGreaterThanOrEqual(AA);
+        }
+      }
+    }
+  });
+
   it("keeps every type fill at 3:1 and type text at AA on every content surface", () => {
     for (const side of [0, 1] as const) {
       for (let slot = 1; slot <= 13; slot++) {
-        for (const surface of ["--surface", "--surface-sunk", "--surface-strong"]) {
+        for (const surface of SURFACES) {
           for (const [suffix, minimum] of [
             ["", 3],
             ["-ink", AA],
@@ -131,7 +154,7 @@ describe("content tokens", () => {
   ] as const) {
     it(`keep text, muted, and faint text at AA on every surface (${label})`, () => {
       for (const text of ["--text", "--text-muted", "--text-faint"]) {
-        for (const surface of ["--surface", "--surface-sunk", "--surface-strong"]) {
+        for (const surface of SURFACES) {
           const ratio = contrast(pick(content, text, side), pick(content, surface, side));
 
           expect(ratio, `${text} on ${surface}`).toBeGreaterThanOrEqual(AA);
