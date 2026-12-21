@@ -789,6 +789,26 @@ describe("CustomViewFrame params", () => {
     expect(window.location.search).toBe("?view=poc.action-board");
   });
 
+  it("changes the current history entry when the view replaces a UI param", () => {
+    const { frame, posted } = renderAt("/notes?view=poc.action-board");
+    const before = window.history.length;
+
+    act(() =>
+      post(frame.contentWindow, window.location.origin, {
+        type: PARAMS_CHANGED_MESSAGE,
+        params: { tab: "memory" },
+        replace: true,
+      }),
+    );
+
+    expect(window.location.search).toBe("?view=poc.action-board&tab=memory");
+    expect(window.history.length).toBe(before);
+    expect(viewParamsPosts(posted).at(-1)).toEqual({
+      type: VIEW_PARAMS_MESSAGE,
+      params: { tab: "memory" },
+    });
+  });
+
   it("remounts the frame when an identity param changes", () => {
     const { frame } = renderAt("/notes?view=poc.action-board&tab=health");
 

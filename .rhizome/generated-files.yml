@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.59.0
   channel: dev
-  commit: 4587ce770
+  commit: 49cf43ca7
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -31,11 +31,12 @@ written:
   .agents/skills/rhizome/references/code-mode.md: 7c887c81256185c7
   .agents/skills/rhizome/references/companion-skills.md: 4de0d8f718ab47b7
   .agents/skills/rhizome/references/configuration.md: c44f590db061d480
-  .agents/skills/rhizome/references/custom-views.md: 90e13843a9c74e6a
+  .agents/skills/rhizome/references/custom-views.md: dfb730edf167c7df
   .agents/skills/rhizome/references/custom-views/example.md: 862d5fdcdf57ca1f
-  .agents/skills/rhizome/references/custom-views/experience-design.md: cef7ef023a8b4f7c
-  .agents/skills/rhizome/references/custom-views/experiences.md: 6abf0b64e7e60a7e
-  .agents/skills/rhizome/references/custom-views/kit-api.md: a56fcc0491798878
+  .agents/skills/rhizome/references/custom-views/experience-design.md: be564f56fca3bc4a
+  .agents/skills/rhizome/references/custom-views/experiences.md: f68145c322a407ae
+  .agents/skills/rhizome/references/custom-views/kit-api.md: 3534ce82176735c1
+  .agents/skills/rhizome/references/custom-views/ledger.md: 039cad5c3b9b3146
   .agents/skills/rhizome/references/custom-views/module-example.md: 0bcc51feb1c7416c
   .agents/skills/rhizome/references/custom-views/mounted-example.md: 83539fcb248d5f19
   .agents/skills/rhizome/references/customization.md: 2b50c719473c50eb
@@ -87,11 +88,12 @@ written:
   .claude/skills/rhizome/references/code-mode.md: 7c887c81256185c7
   .claude/skills/rhizome/references/companion-skills.md: 4de0d8f718ab47b7
   .claude/skills/rhizome/references/configuration.md: c44f590db061d480
-  .claude/skills/rhizome/references/custom-views.md: 90e13843a9c74e6a
+  .claude/skills/rhizome/references/custom-views.md: dfb730edf167c7df
   .claude/skills/rhizome/references/custom-views/example.md: 862d5fdcdf57ca1f
-  .claude/skills/rhizome/references/custom-views/experience-design.md: cef7ef023a8b4f7c
-  .claude/skills/rhizome/references/custom-views/experiences.md: 6abf0b64e7e60a7e
-  .claude/skills/rhizome/references/custom-views/kit-api.md: a56fcc0491798878
+  .claude/skills/rhizome/references/custom-views/experience-design.md: be564f56fca3bc4a
+  .claude/skills/rhizome/references/custom-views/experiences.md: f68145c322a407ae
+  .claude/skills/rhizome/references/custom-views/kit-api.md: 3534ce82176735c1
+  .claude/skills/rhizome/references/custom-views/ledger.md: 039cad5c3b9b3146
   .claude/skills/rhizome/references/custom-views/module-example.md: 0bcc51feb1c7416c
   .claude/skills/rhizome/references/custom-views/mounted-example.md: 83539fcb248d5f19
   .claude/skills/rhizome/references/customization.md: 2b50c719473c50eb

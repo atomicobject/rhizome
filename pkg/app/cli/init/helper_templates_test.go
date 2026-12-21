@@ -600,6 +600,7 @@ func TestCoreRhizomeSkillRoutesToDirectFocusedReferences(t *testing.T) {
 		"custom-views/experience-design.md",
 		"custom-views/experiences.md",
 		"custom-views/kit-api.md",
+		"custom-views/ledger.md",
 		"custom-views/module-example.md",
 		"custom-views/mounted-example.md",
 		"customization.md",

@@ -64,7 +64,7 @@ export type ViewRequest =
       context: ViewContext;
       params?: Record<string, ViewParamValue>;
     }
-  | { kind: "params"; patch: ViewParamsPatch }
+  | { kind: "params"; patch: ViewParamsPatch; replace: boolean }
   | { kind: "open-note"; path: string; mode: "activate" | "beside" }
   | { kind: "hello" }
   | { kind: "rendered" }
@@ -402,10 +402,14 @@ export function viewRequest(
     const patch = "params" in data ? data.params : undefined;
     const error = viewParamsPatchError(params, patch);
 
-    // SAFETY: viewParamsPatchError accepted every key and value.
-    return error
-      ? reject(`Invalid params: ${error}`)
-      : { kind: "params", patch: patch as ViewParamsPatch };
+    if (error) return reject(`Invalid params: ${error}`);
+
+    return {
+      kind: "params",
+      // SAFETY: viewParamsPatchError accepted every key and value.
+      patch: patch as ViewParamsPatch,
+      replace: "replace" in data && data.replace === true,
+    };
   }
 
   if (data.type === STAGE_OPS_MESSAGE) {
@@ -592,16 +596,24 @@ export const offScreenChatResult = (requestId: string) =>
   chatResult(requestId, "This page is not on screen, so its chat request was not sent.");
 
 /**
- * A params change from a view becomes a workspace history entry; the location
- * change then updates the view in place or replaces it.
+ * A params change from a view becomes a workspace history entry, or changes the
+ * current one with `replace`; the location change then updates the view in
+ * place or replaces it.
  */
-export function pushViewParams(params: readonly ViewParamDeclaration[], patch: ViewParamsPatch) {
+export function pushViewParams(
+  params: readonly ViewParamDeclaration[],
+  patch: ViewParamsPatch,
+  replace = false,
+) {
   const url = new URL(window.location.href);
   applyViewParamsPatch(params, url.searchParams, patch);
   const next = `${url.pathname}${url.search}${url.hash}`;
 
   if (next === `${window.location.pathname}${window.location.search}${window.location.hash}`)
     return;
-  window.history.pushState({}, "", next);
+
+  if (replace) window.history.replaceState(window.history.state, "", next);
+  else window.history.pushState({}, "", next);
+
   notifyLocationChange();
 }

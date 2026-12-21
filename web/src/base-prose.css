@@ -27,9 +27,10 @@
   outline-offset: -2px;
 }
 
-/* Quiet actions stay teal; record titles use .link-title in ink. */
+/* An action or a title in a list is ink; teal is for links in prose and in a
+   record's leaf. Record titles add .link-title for their weight. */
 .link-quiet {
-  color: var(--link);
+  color: var(--text);
   text-decoration: none;
   cursor: pointer;
 }
@@ -142,7 +143,7 @@ details[open] > summary .disclosure-chevron {
   font-weight: 400;
 }
 
-/* One overflow link: "Show N more" inside a list, in quiet teal, aligned to
+/* One overflow link: "Show N more" inside a list, in muted ink, aligned to
    the list's title column (set its inline start to the title inset). It is
    an expander, so it takes its own line --expander-gap below the items and
    never runs on from inline text or a comma list. Leaving the view is a
@@ -156,15 +157,15 @@ details[open] > summary .disclosure-chevron {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--link);
+  color: var(--text-muted);
   font: 500 var(--fs-sm) / 1.3 var(--font-sans);
   text-decoration: none;
   cursor: pointer;
 }
 
 .list-more:is(:hover, :focus-visible) {
+  color: var(--text);
   text-decoration: underline;
-  text-decoration-color: var(--link-line);
   text-underline-offset: 2px;
 }
 
