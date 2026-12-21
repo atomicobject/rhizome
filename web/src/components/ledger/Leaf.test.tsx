@@ -85,6 +85,19 @@ describe("Leaf", () => {
     expect(send).toHaveBeenCalledWith("Help me decide", "draft");
   });
 
+  it("explains an action on hover without changing its name", () => {
+    render(
+      <LeafAction title="Remove the worktree and its branch" disabled>
+        Discard
+      </LeafAction>,
+    );
+
+    const action = screen.getByRole("button", { name: "Discard" });
+
+    expect(action.getAttribute("title")).toBe("Remove the worktree and its branch");
+    expect(action.hasAttribute("disabled")).toBe(true);
+  });
+
   it("lists items with a note and a second line", () => {
     render(
       <ul>
