@@ -369,7 +369,7 @@ describe("NotesLeftRail", () => {
     const collections = await within(rail).findByRole("region", { name: "Collections" });
     expect(collections).toHaveClass("notes-left-rail__collections");
 
-    expect(within(collections).getByRole("button", { name: "Coverage" })).toHaveClass(
+    expect(await within(collections).findByRole("button", { name: "Coverage" })).toHaveClass(
       "is-selected",
     );
     expect(within(collections).getByRole("button", { name: "Problems" })).toBeVisible();

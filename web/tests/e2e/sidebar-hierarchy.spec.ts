@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 
-import type { ViewCatalogEntry } from "../../src/api/client";
+import type { ViewCatalogEntry } from "../../src/api/types";
 
 import { expect, test } from "./fixtures";
 
