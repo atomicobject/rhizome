@@ -96,3 +96,41 @@
   color: var(--text);
   font: 400 var(--fs-xs) / 1.5 var(--font-mono);
 }
+
+/* The request's menu opens upward from the foot, and what happened floats over it. */
+.rz-leaf-ask .rz-split-menu {
+  inset-block: auto calc(100% + 8px);
+  inset-inline: auto 0;
+}
+
+.rz-leaf-ask .rz-request {
+  position: relative;
+}
+
+.rz-leaf-ask .rz-split > .rz-split-arrow {
+  margin-inline-start: 0;
+  padding-inline: 4px;
+  color: var(--text-faint);
+}
+
+.rz-leaf-ask .rz-split > .rz-split-arrow svg {
+  width: 10px;
+  height: 10px;
+}
+
+.rz-leaf-ask .rz-request > :is(.rz-request-note, .rz-request-manual) {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 12px);
+  width: max-content;
+  max-width: 300px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.rz-leaf-ask .rz-request > .rz-request-manual {
+  bottom: calc(100% + 56px);
+}

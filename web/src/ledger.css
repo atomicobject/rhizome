@@ -1,0 +1,1326 @@
+/* The Ledger (components/ledger): a list on a faint sheet, the open record on
+   a white leaf beside it, and the marks, states, and panel rows they share.
+   main.tsx loads this file for the host. kitStylesheet.ts puts the same file
+   in the kit's components layer, so a view's utilities still win. */
+
+/* ---- Blocks, states, and counts ---- */
+.rz-section + .rz-section {
+  margin-top: 22px;
+}
+
+/* A section heading outranks the 14px rows under it: 15/600, 10px below. */
+.rz-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 10px;
+  color: var(--text);
+  font: 600 var(--fs-md) / 1.3 var(--font-sans);
+}
+
+/* The info mark: the block's explanation on hover, for screen readers always. */
+.rz-info {
+  display: inline-flex;
+  align-self: center;
+  color: var(--text-faint);
+  cursor: help;
+}
+
+.rz-info svg {
+  width: 13px;
+  height: 13px;
+}
+
+.rz-info:hover {
+  color: var(--text-muted);
+}
+
+.rz-section-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-weight: 400;
+}
+
+.rz-caption,
+.rz-quiet,
+.rz-loading {
+  margin: 0 0 6px;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+
+/* Fast loads never flash: the line appears only after 150ms. */
+.rz-loading {
+  opacity: 0;
+  animation: rz-appear 0s linear 150ms forwards;
+}
+
+@keyframes rz-appear {
+  to {
+    opacity: 1;
+  }
+}
+
+.rz-failure {
+  margin: 0 0 6px;
+  color: var(--accent-ink);
+  font-size: var(--fs-sm);
+}
+
+/* Buttons that read as text: retry, "Show N more". Ink, because teal is only
+   for links and relationships. */
+.rz-text-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  text-align: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.rz-text-button:hover {
+  text-decoration-color: currentColor;
+}
+
+.rz-more {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  text-decoration: none;
+}
+
+.rz-more:is(:hover, :focus-visible) {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.rz-count {
+  color: var(--text-faint);
+  font-family: var(--font-sans);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.rz-count[data-tone="risk"] {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+/* An incomplete read, above what did arrive. */
+.rz-partial {
+  display: flex;
+  gap: 7px;
+  margin: 0 0 12px;
+  color: var(--warning-ink);
+  font: 400 var(--fs-sm) / 18px var(--font-sans);
+}
+
+.rz-partial svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- The split ---- */
+.rz-ledger {
+  position: relative;
+  display: grid;
+  flex: 1 1 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  height: var(--ledger-height, 100%);
+  overflow: hidden;
+  background: var(--sheet);
+  color: var(--text);
+  font: 400 var(--fs-base) / 20px var(--font-sans);
+  container: ledger / inline-size;
+}
+
+/* Past --ledger-max the columns stop growing and centre; both surfaces still
+   run to the edges. The unit is the ledger's own width, so only elements
+   outside the leaf's inner container may use it. */
+.rz-ledger > * {
+  --gut: max(0px, (100cqw - var(--ledger-max)) / 2);
+}
+
+.rz-sheet {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden auto;
+  background: var(--sheet);
+  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-width: thin;
+}
+
+/* The sheet's right rule is painted as a background, so the selected row
+   covers it and joins the leaf. */
+.rz-ledger[data-leaf] :is(.rz-sheet, .rz-column-head, .rz-band) {
+  background-image: linear-gradient(var(--rule), var(--rule));
+  background-position: right;
+  background-size: 1px 100%;
+  background-repeat: no-repeat;
+}
+
+.rz-grid {
+  display: grid;
+  grid-template-columns: var(--columns);
+  column-gap: 12px;
+  padding: 0 16px 0 calc(var(--gutter) + var(--gut));
+}
+
+/* ---- Column head ---- */
+.rz-column-head {
+  position: sticky;
+  z-index: 4;
+  top: 0;
+  align-items: center;
+  height: 34px;
+  background-color: var(--sheet);
+  color: var(--text-muted);
+  font: 500 var(--fs-sm) / 18px var(--font-sans);
+}
+
+.rz-column-head > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rz-column-head b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.rz-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.rz-sort:hover,
+[aria-sort] > .rz-sort {
+  color: var(--text);
+}
+
+.rz-sort:focus-visible {
+  outline-offset: -2px;
+}
+
+.rz-sort svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.rz-sort svg[data-sort="descending"] {
+  transform: scaleY(-1);
+}
+
+/* ---- Bands ---- */
+.rz-band {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  align-items: center;
+  height: 32px;
+  background-color: var(--band);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.rz-column-head ~ .rz-band {
+  top: 34px;
+}
+
+.rz-band-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.rz-band h2 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font: 600 var(--fs-base) / 20px var(--font-sans);
+  letter-spacing: -0.006em;
+  text-overflow: ellipsis;
+}
+
+/* A band that is a note wears the note face. */
+.rz-band[data-record] .rz-band-title {
+  font: 900 13.5px / 20px var(--font-display);
+  letter-spacing: -0.008em;
+}
+
+.rz-band-count {
+  margin-left: 8px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+
+.rz-band-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rz-band-toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.rz-band-toggle::after {
+  position: absolute;
+  content: "";
+  inset: 0;
+}
+
+.rz-band .rz-gutter-mark > svg[data-open] {
+  transform: rotate(90deg);
+}
+
+.rz-band .rz-gutter-mark > svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 120ms var(--ease);
+}
+
+/* ---- Rows ---- */
+.rz-row {
+  position: relative;
+  align-items: center;
+  height: 36px;
+  border-bottom: 1px solid var(--rule-faint);
+  /* Clear of the sticky heads when the keyboard brings a row into view. */
+  scroll-margin-block: 66px 0;
+}
+
+.rz-row[data-lines="two"] {
+  align-items: start;
+  height: auto;
+  padding-top: 7px;
+  padding-bottom: 8px;
+}
+
+.rz-gutter-mark {
+  display: grid;
+  place-items: center;
+  width: var(--mark);
+  min-height: 19px;
+  color: var(--text-muted);
+}
+
+.rz-gutter-mark > :is(svg, img) {
+  max-width: 16px;
+  max-height: 16px;
+}
+
+.rz-row-main,
+.rz-cell {
+  min-width: 0;
+}
+
+/* A title runs on over the empty cells next to it. */
+.rz-row-main,
+.rz-band-main {
+  grid-column: span var(--span, 1);
+}
+
+.rz-row-title {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: 500 var(--fs-base) / 19px var(--font-sans);
+  text-align: start;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rz-row-main[data-wrap] > .rz-row-title {
+  display: -webkit-box;
+  text-wrap: pretty;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* The title's target is the whole row. Controls in other cells sit above it. */
+.rz-row-title::after {
+  position: absolute;
+  content: "";
+  inset: 0;
+}
+
+.rz-cell :is(a, button, input, select, [role="button"]) {
+  position: relative;
+  z-index: 1;
+}
+
+/* Selection already shows the row, and red in a list means a passed date, so
+   focus on a row is an ink ring. */
+.rz-row-title:focus-visible {
+  outline: none;
+}
+
+.rz-row-title:focus-visible::after,
+.rz-band-toggle:focus-visible::after {
+  border-radius: 5px;
+  outline: 1.5px solid var(--text-faint);
+  outline-offset: -2px;
+}
+
+.rz-band-toggle:focus-visible {
+  outline: none;
+}
+
+.rz-row-detail {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rz-cell {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: 19px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rz-cell[data-align="end"] {
+  text-align: end;
+}
+
+/* Beside a two-line title, a second column may use both lines. */
+.rz-row[data-lines="two"] > .rz-cell:not([data-align="end"]) {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.rz-row:hover {
+  background: var(--row-hover);
+}
+
+.rz-ledger[data-leaf] .rz-row[data-selected] {
+  z-index: 2;
+  height: 37px;
+  margin-top: -1px;
+  border-bottom-color: transparent;
+  background: var(--leaf);
+  box-shadow:
+    inset 0 1px 0 var(--rule),
+    inset 0 -1px 0 var(--rule);
+}
+
+.rz-ledger[data-leaf] .rz-row[data-selected][data-lines="two"] {
+  height: auto;
+  padding-top: 8px;
+}
+
+.rz-row[data-selected] .rz-row-title {
+  font-weight: 650;
+}
+
+.rz-flag {
+  font-weight: 600;
+}
+
+.rz-flag[data-tone="risk"] {
+  color: var(--accent-ink);
+}
+
+.rz-flag[data-tone="warning"] {
+  color: var(--warning-ink);
+}
+
+/* The leaf's foot has the same actions with labels, so a row shows its icons
+   only under the pointer or with focus, over the cells before the date. */
+.rz-row-actions {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  bottom: 1px;
+  top: 1px;
+  display: none;
+  grid-column: 2 / -1;
+  align-items: center;
+  gap: 1px;
+  padding-left: 24px;
+  background: linear-gradient(90deg, transparent, var(--row-hover) 20px);
+}
+
+.rz-row-actions[data-before="end"] {
+  grid-column: 2 / -2;
+}
+
+.rz-row:is(:hover, :focus-within) > .rz-row-actions {
+  display: flex;
+}
+
+.rz-row[data-selected] > .rz-row-actions {
+  background: linear-gradient(90deg, transparent, var(--leaf) 20px);
+}
+
+.rz-row-action {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.rz-row-action:hover {
+  background: var(--surface-strong);
+  color: var(--text);
+}
+
+.rz-row-action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.rz-row-action svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---- The answer, and a list with nothing in it ---- */
+.rz-answer {
+  grid-template-columns: var(--mark) minmax(0, 1fr);
+  padding-top: 13px;
+  padding-bottom: 13px;
+  border-bottom: 1px solid var(--rule-faint);
+}
+
+.rz-answer > .rz-gutter-mark {
+  height: 22px;
+}
+
+.rz-answer p {
+  max-width: 80ch;
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: 22px;
+  text-wrap: pretty;
+}
+
+.rz-answer b {
+  font-weight: 650;
+}
+
+.rz-empty {
+  padding-top: 26px;
+  padding-bottom: 30px;
+}
+
+.rz-empty-body {
+  display: grid;
+  grid-column: 2 / -1;
+  gap: 4px;
+  max-width: 60ch;
+  color: var(--text-muted);
+  line-height: 21px;
+}
+
+.rz-empty-body p {
+  margin: 0;
+}
+
+.rz-empty-body .rz-empty-title {
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.rz-sheet > .rz-partial {
+  margin: 0;
+  padding: 9px 16px 9px calc(var(--gutter) + var(--gut) + 1px);
+  gap: 13px;
+  border-bottom: 1px solid var(--rule-faint);
+}
+
+.rz-loading-rows {
+  opacity: 0;
+  animation: rz-appear 0s linear 150ms forwards;
+}
+
+.rz-loading-rows > .rz-grid {
+  align-items: center;
+  height: 36px;
+  border-bottom: 1px solid var(--rule-faint);
+}
+
+.rz-loading-rows i {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--rule-faint);
+}
+
+/* ---- The leaf ---- */
+.rz-leaf-pane {
+  position: relative;
+  z-index: 5;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  width: calc(min(var(--leaf-width), 100cqw - 440px) + var(--gut));
+  min-height: 0;
+  background: var(--leaf);
+}
+
+.rz-leaf-pane:focus {
+  outline: none;
+}
+
+.rz-leaf {
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  min-height: 0;
+  background: var(--leaf);
+  color: var(--text);
+}
+
+.rz-leaf-scroll {
+  min-width: 0;
+  min-height: 0;
+  padding-right: var(--gut, 0px);
+  overflow: hidden auto;
+  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-width: thin;
+  container: leaf / inline-size;
+}
+
+.rz-leaf-body {
+  max-width: 720px;
+  padding: 18px 24px 24px;
+  font-size: var(--fs-base);
+  line-height: 21px;
+  overflow-wrap: anywhere;
+}
+
+.rz-leaf-kind {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.rz-leaf-kind-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rz-leaf-title {
+  margin: 9px 0 10px;
+  color: var(--text);
+  font: 900 22px / 1.3 var(--font-display);
+  letter-spacing: -0.012em;
+  text-wrap: balance;
+}
+
+.rz-leaf-title[data-sentence] {
+  font: 600 var(--fs-xl) / 26px var(--font-sans);
+  text-wrap: pretty;
+}
+
+.rz-leaf-title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.rz-leaf-title a:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 3px;
+}
+
+.rz-leaf-lead {
+  font-size: var(--fs-md);
+  line-height: 23px;
+  text-wrap: pretty;
+}
+
+.rz-leaf-lead p {
+  margin: 0;
+}
+
+.rz-leaf-lead p + p {
+  margin-top: 8px;
+}
+
+.rz-leaf-facts {
+  margin: 16px 0 0;
+}
+
+.rz-leaf-facts > div,
+.rz-leaf .rz-section {
+  margin: 0;
+  padding: 11px 0 12px;
+  border-top: 1px solid var(--rule-faint);
+}
+
+.rz-leaf-facts dt {
+  margin-bottom: 3px;
+  color: var(--text-muted);
+  font: 500 var(--fs-sm) / 21px var(--font-sans);
+}
+
+.rz-leaf-facts dt span {
+  margin-left: 2px;
+  color: var(--text-faint);
+}
+
+.rz-leaf-facts dd {
+  min-width: 0;
+  margin: 0;
+}
+
+.rz-leaf-facts + .rz-section {
+  margin: 0;
+}
+
+.rz-leaf-lead + .rz-section,
+.rz-leaf-title + .rz-section {
+  margin-top: 16px;
+}
+
+.rz-leaf .rz-section-head {
+  margin-bottom: 4px;
+  font-size: var(--fs-base);
+}
+
+.rz-leaf .rz-section :is(p, ul, ol) {
+  margin-block: 0;
+}
+
+.rz-leaf .rz-section :is(p + p, p + ul, ul + p, p + ol, ol + p) {
+  margin-top: 8px;
+}
+
+.rz-leaf :is(ul, ol):has(> .rz-leaf-item) {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.rz-leaf-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 9px;
+}
+
+.rz-leaf-item[data-mark] {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.rz-leaf-item > :is(svg, .rz-mark) {
+  width: 16px;
+  height: 21px;
+  color: var(--text-faint);
+}
+
+.rz-leaf-item-detail,
+.rz-leaf-item-note {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.rz-leaf-item-detail {
+  line-height: 18px;
+}
+
+.rz-leaf-item-note {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@container leaf (min-width: 440px) {
+  .rz-leaf-body {
+    padding: 20px 28px 28px;
+  }
+
+  .rz-leaf-facts > div {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    column-gap: 14px;
+  }
+
+  .rz-leaf-facts dt {
+    margin: 0;
+  }
+}
+
+@container leaf (min-width: 560px) {
+  .rz-leaf-body {
+    padding: 22px 34px 30px;
+  }
+
+  .rz-leaf-title:not([data-sentence]) {
+    font-size: 25px;
+  }
+
+  .rz-leaf-facts > div {
+    grid-template-columns: 112px minmax(0, 1fr);
+  }
+}
+
+.rz-leaf-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-height: 46px;
+  padding: 7px calc(14px + var(--gut, 0px)) 7px 20px;
+  border-top: 1px solid var(--rule);
+}
+
+.rz-leaf-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--text);
+  font: 500 13.5px / 20px var(--font-sans);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rz-leaf-action:hover {
+  background: var(--row-hover);
+}
+
+.rz-leaf-action:disabled {
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.rz-leaf-action > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.rz-leaf-action > kbd {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: none;
+  box-shadow: none;
+  color: var(--text-faint);
+  font: 500 12px / 16px var(--font-sans);
+  text-align: center;
+}
+
+.rz-leaf-action[data-end],
+.rz-leaf-ask {
+  margin-left: auto;
+}
+
+.rz-leaf-back {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-bottom: 1px solid var(--rule-faint);
+  background: none;
+  color: var(--text-muted);
+  font: 500 var(--fs-base) / 20px var(--font-sans);
+  cursor: pointer;
+}
+
+.rz-leaf-back:hover {
+  color: var(--text);
+}
+
+.rz-leaf-back svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- Marks ---- */
+.rz-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.rz-mark > svg {
+  display: block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  overflow: visible;
+}
+
+.rz-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rz-initials {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--mark-quiet);
+  color: var(--text);
+  font: 600 12px / 1 var(--font-sans);
+  letter-spacing: -0.04em;
+}
+
+.rz-initials[data-you] {
+  background: var(--text);
+  color: var(--surface);
+}
+
+.rz-initials[data-organization] {
+  width: auto;
+  min-width: 22px;
+  padding: 0 4px;
+  border-radius: 5px;
+}
+
+.rz-person-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rz-day {
+  display: block;
+  width: 34px;
+  color: var(--text-muted);
+  font: 500 12px / 14px var(--font-sans);
+  text-align: center;
+}
+
+.rz-day > * {
+  display: block;
+}
+
+.rz-day > b {
+  color: var(--text);
+  font: 700 var(--fs-md) / 16px var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+/* ---- The panel under the navigation ----
+   Its colours are the --panel-* tokens. An older host has only the chrome. */
+.rz-panel {
+  padding-bottom: 6px;
+  color: var(--panel-text, var(--chrome-text));
+  font: 400 13.5px / 20px var(--font-sans);
+}
+
+.rz-panel-section > h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 14px 3px;
+  color: inherit;
+  font: 600 var(--fs-sm) / 18px var(--font-sans);
+}
+
+.rz-panel-section > h2 > span + span {
+  color: var(--panel-faint, var(--chrome-muted));
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.rz-panel-section > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rz-panel-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 14px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.rz-panel-row:hover {
+  background: var(--panel-hover, var(--chrome-raised));
+}
+
+.rz-panel-row[aria-current] {
+  background: var(--panel-active, var(--chrome-active));
+  font-weight: 600;
+}
+
+.rz-panel-row:focus-visible {
+  outline: 1.5px solid var(--panel-faint, var(--chrome-muted));
+  outline-offset: -2px;
+}
+
+.rz-panel-mark {
+  display: grid;
+  place-items: center;
+  height: 20px;
+  color: var(--panel-muted, var(--chrome-muted));
+}
+
+.rz-panel-mark svg {
+  max-width: 16px;
+  max-height: 16px;
+}
+
+.rz-panel-text > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rz-panel-detail,
+.rz-panel-note {
+  color: var(--panel-muted, var(--chrome-muted));
+  font-size: var(--fs-sm);
+  font-weight: 400;
+}
+
+.rz-panel-note {
+  font-variant-numeric: tabular-nums;
+}
+
+.rz-panel-note[data-tone="risk"] {
+  color: var(--panel-risk, var(--chrome-risk));
+  font-weight: 600;
+}
+
+.rz-panel-note[data-tone="warning"] {
+  color: var(--panel-warn, var(--chrome-text));
+  font-weight: 600;
+}
+
+.rz-panel-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin: 6px 0 -6px;
+  padding: 0 14px;
+  border-top: 1px solid var(--panel-rule, var(--chrome-active));
+  color: var(--panel-muted, var(--chrome-muted));
+  font-size: var(--fs-sm);
+}
+
+.rz-panel-footer :is(a, button) {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.rz-panel-footer :is(a, button):hover {
+  color: var(--panel-text, var(--chrome-text));
+}
+
+/* ---- Less room ----
+   The width is the ledger's own, so the same rules serve a phone, a small
+   window, and a list with panes open on both sides. */
+@container ledger (max-width: 1070px) {
+  .rz-ledger[data-leaf] .rz-grid {
+    --columns: var(--columns-narrow);
+  }
+
+  .rz-ledger[data-leaf] .rz-cell[data-narrow="hide"] {
+    display: none;
+  }
+
+  .rz-ledger[data-leaf] :is(.rz-row-main, .rz-band-main) {
+    grid-column: span var(--span-narrow, 1);
+  }
+}
+
+/* Matches NARROW in ledgerKeys.ts. */
+@container ledger (max-width: 899.98px) {
+  .rz-leaf-pane {
+    display: none;
+  }
+
+  /* Hidden, not removed, so the list keeps its place under the record. */
+  .rz-ledger[data-reading] > .rz-sheet {
+    visibility: hidden;
+  }
+
+  .rz-ledger[data-reading] > .rz-leaf-pane {
+    position: absolute;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    width: auto;
+    inset: 0;
+  }
+
+  .rz-leaf-back {
+    display: flex;
+  }
+
+  .rz-leaf-pane > .panel-resize {
+    display: none;
+  }
+
+  .rz-leaf-body {
+    margin-inline: auto;
+  }
+
+  /* No record sits beside the list, so no row is joined to one. */
+  .rz-ledger[data-leaf] :is(.rz-sheet, .rz-column-head, .rz-band) {
+    background-image: none;
+  }
+
+  .rz-ledger[data-leaf] .rz-row[data-selected] {
+    height: 36px;
+    margin-top: 0;
+    border-bottom-color: var(--rule-faint);
+    background: none;
+    box-shadow: none;
+  }
+
+  .rz-ledger[data-leaf] .rz-row[data-selected][data-lines="two"] {
+    height: auto;
+    padding-top: 7px;
+  }
+
+  .rz-ledger[data-leaf] .rz-row[data-selected] .rz-row-title {
+    font-weight: 500;
+  }
+
+  .rz-ledger[data-leaf] .rz-row:hover {
+    background: var(--row-hover);
+  }
+
+  .rz-ledger[data-leaf] .rz-row[data-selected] > .rz-row-actions {
+    background: linear-gradient(90deg, transparent, var(--row-hover) 20px);
+  }
+}
+
+@container ledger (max-width: 700px) {
+  .rz-ledger .rz-grid {
+    --columns: var(--columns-narrow);
+  }
+
+  .rz-ledger .rz-cell[data-narrow="hide"] {
+    display: none;
+  }
+
+  .rz-ledger :is(.rz-row-main, .rz-band-main) {
+    grid-column: span var(--span-narrow, 1);
+  }
+}
+
+/* A phone: a row is its title and its date, with the other cells under them. */
+@container ledger (max-width: 620px) {
+  .rz-ledger :is(.rz-row, .rz-column-head, .rz-band) {
+    grid-template-columns: var(--mark) minmax(0, 1fr) auto;
+  }
+
+  .rz-ledger .rz-row,
+  .rz-ledger[data-leaf] .rz-row[data-selected],
+  .rz-ledger[data-leaf] .rz-row[data-selected][data-lines="two"] {
+    align-items: start;
+    height: auto;
+    padding-top: 11px;
+    padding-bottom: 12px;
+  }
+
+  .rz-ledger .rz-row-main {
+    grid-area: 1 / 2;
+  }
+
+  .rz-ledger .rz-band-main {
+    grid-column: 2;
+  }
+
+  .rz-row-title {
+    font-size: 15.5px;
+    line-height: 21px;
+  }
+
+  .rz-row-main > .rz-row-title {
+    display: -webkit-box;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .rz-row .rz-cell {
+    grid-column: 2 / -1;
+    font-size: var(--fs-base);
+  }
+
+  .rz-row .rz-cell:not(:empty, [data-last]) {
+    margin-top: 5px;
+  }
+
+  .rz-row .rz-cell[data-align="end"] {
+    text-align: start;
+  }
+
+  .rz-row .rz-cell[data-last] {
+    grid-area: 1 / 3;
+    line-height: 21px;
+    text-align: end;
+  }
+
+  .rz-ledger :is(.rz-row .rz-cell:empty, .rz-band .rz-cell:not([data-last])),
+  .rz-ledger .rz-row .rz-cell[data-narrow="hide"] {
+    display: none;
+  }
+
+  .rz-ledger .rz-column-head > .rz-cell:not([data-align="end"][data-last]) {
+    display: none;
+  }
+
+  .rz-row-detail {
+    font-size: var(--fs-base);
+    line-height: 19px;
+  }
+
+  .rz-leaf-body {
+    padding: 16px 16px 24px;
+  }
+
+  .rz-leaf-foot {
+    padding-inline: 8px;
+  }
+}
+
+/* A finger needs 44px, and has no hover: a list with no leaf keeps its row
+   actions in reach under the title. */
+@media (pointer: coarse) {
+  .rz-leaf-action,
+  .rz-leaf-back {
+    height: 44px;
+  }
+
+  .rz-leaf-action > kbd {
+    display: none;
+  }
+
+  .rz-row-action {
+    width: 40px;
+    height: 40px;
+  }
+
+  .rz-panel-row {
+    align-items: center;
+    min-height: 40px;
+  }
+}
+
+@media (hover: none) {
+  .rz-ledger:not([data-leaf]) .rz-row > .rz-row-actions {
+    display: flex;
+    background: linear-gradient(90deg, transparent, var(--sheet) 20px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rz-band .rz-gutter-mark > svg {
+    transition: none;
+  }
+}

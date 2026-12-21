@@ -1,8 +1,8 @@
 /* Styles for the kit's page primitives (layout.tsx) and the shared atoms,
-   on src/tokens.css. They match the host and the bundled views: Inter on
-   the surface, label-style heads, unboxed mono counts, teal note links, and
-   one focus outline. They sit in the components layer, so a view's Tailwind
-   utilities (text-foreground, no-underline, …) override them. */
+   on src/tokens.css. Lists, records, sections, counts, and panels are in
+   src/ledger.css, which the host loads too. Both sit in the components layer,
+   so a view's Tailwind utilities (text-foreground, no-underline, …) override
+   them. */
 
 @layer components {
   /* One keyboard focus style, as in the host's base.css. Zero specificity, so
@@ -16,98 +16,14 @@
     outline-offset: -2px;
   }
 
+  /* A panel's page is the panel's own card, down to the end of its frame. */
+  :is(html, body):has(.rz-panel) {
+    background: var(--panel-bg, var(--chrome-bg));
+  }
+
   .rz-label {
     font: 500 13px / 1.4 var(--font-sans);
     color: var(--label-color);
-  }
-
-  /* Section: a block of a page. */
-  .rz-section + .rz-section {
-    margin-top: 22px;
-  }
-
-  /* A section heading outranks the 14px rows under it: 15/600, 10px below. */
-  .rz-section-head {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    margin: 0 0 10px;
-    color: var(--text);
-    font: 600 var(--fs-md) / 1.3 var(--font-sans);
-  }
-
-  /* The info mark: the block's explanation on hover, for screen readers always. */
-  .rz-info {
-    display: inline-flex;
-    align-self: center;
-    color: var(--text-faint);
-    cursor: help;
-  }
-
-  .rz-info svg {
-    width: 13px;
-    height: 13px;
-  }
-
-  .rz-info:hover {
-    color: var(--text-muted);
-  }
-
-  .rz-section-controls {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    margin-left: auto;
-    font-weight: 400;
-  }
-
-  .rz-caption,
-  .rz-quiet,
-  .rz-loading {
-    margin: 0 0 6px;
-    color: var(--text-faint);
-    font-size: var(--fs-sm);
-  }
-
-  /* Fast loads never flash: the line appears only after 150ms. */
-  .rz-loading {
-    opacity: 0;
-    animation: rz-appear 0s linear 150ms forwards;
-  }
-
-  .rz-failure {
-    margin: 0 0 6px;
-    color: var(--accent-ink);
-    font-size: var(--fs-sm);
-  }
-
-  /* Buttons that read as text: retry, "+N more", openers inside rows. */
-  .rz-text-button {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--link);
-    font: inherit;
-    text-align: inherit;
-    text-decoration: underline;
-    text-decoration-color: var(--link-line);
-    text-underline-offset: 2px;
-    cursor: pointer;
-  }
-
-  .rz-text-button:hover {
-    text-decoration-color: currentColor;
-  }
-
-  /* "Show N more": a quiet teal link, underlined only on hover and focus. */
-  .rz-more {
-    font-size: var(--fs-sm);
-    text-decoration: none;
-  }
-
-  .rz-more:is(:hover, :focus-visible) {
-    text-decoration: underline;
-    text-decoration-color: currentColor;
   }
 
   /* Note links: teal ink with a translucent underline, everywhere. */
@@ -175,20 +91,6 @@
 
   .rz-fact[data-tone="ok"] {
     color: var(--success-ink);
-  }
-
-  /* Counts: unboxed mono. */
-  .rz-count {
-    color: var(--text-faint);
-    font-family: var(--font-sans);
-    font-size: var(--fs-xs);
-    font-variant-numeric: tabular-nums;
-    font-weight: 500;
-  }
-
-  .rz-count[data-tone="risk"] {
-    color: var(--accent-ink);
-    font-weight: 600;
   }
 
   /* An empty value recedes: a faint dash at reduced emphasis. */
@@ -417,12 +319,6 @@
     animation:
       rz-appear 0s linear 150ms forwards,
       rz-pulse 1.6s ease-in-out 150ms infinite;
-  }
-
-  @keyframes rz-appear {
-    to {
-      opacity: 1;
-    }
   }
 
   @keyframes rz-pulse {

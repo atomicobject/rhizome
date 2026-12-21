@@ -20,6 +20,7 @@ import "./panel-resize.css";
 import "./notes-shell.css";
 import "./workspace-home.css";
 import "./chat-drawer.css";
+import "./ledger.css";
 import "./request-button.css";
 import "./note-reader.css";
 import "./html-note.css";

@@ -1,0 +1,294 @@
+// The Ledger: a list on a faint sheet with the open record on a white leaf
+// beside it. Every page that lists records uses it, in the host and in views,
+// so rows, bands, and marks line up everywhere (ledger.css).
+import { clsx } from "clsx";
+import {
+  Children,
+  cloneElement,
+  Fragment,
+  isValidElement,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
+
+import { PanelResizeHandle } from "../PanelResizeHandle";
+import { useLoadOnScroll } from "../useScrollLoading";
+import { LedgerContext, type LedgerColumn } from "./context";
+import { LEAF_RANGE, setLeafWidth, useLeafWidth } from "./leafWidth";
+import { isNarrow, rowOf, useLedgerKeys } from "./ledgerKeys";
+import { PartialNotice } from "./notice";
+import { spanOf } from "./rows";
+import type { SectionStatus } from "./section";
+import type { LedgerSelection } from "./useLedgerSelection";
+
+/** Rows mounted at first, and again each time the reader nears the end. */
+const ROWS_STEP = 200;
+
+type Item = { id?: string; children?: ReactNode };
+
+/** Where `selected` sits among the list's bands and rows, and how many there are. */
+function measure(children: ReactNode, selected: string | undefined) {
+  let total = 0;
+  let selectedAt = 0;
+
+  const walk = (nodes: ReactNode) => {
+    Children.forEach(nodes, (node) => {
+      if (!isValidElement<Item>(node)) return;
+
+      if (node.type === Fragment) {
+        walk(node.props.children);
+
+        return;
+      }
+
+      total += 1;
+
+      if (selected !== undefined && (node.props.id ?? node.key) === selected) selectedAt = total;
+    });
+  };
+
+  walk(children);
+
+  return { total, selectedAt };
+}
+
+/** The first `limit` bands and rows. Fragments keep their keys, so rows keep their state. */
+function head(children: ReactNode, limit: number): ReactNode {
+  let left = limit;
+
+  const take = (nodes: ReactNode): ReactNode =>
+    Children.map(nodes, (node) => {
+      if (left <= 0 || !isValidElement<Item>(node)) return null;
+
+      if (node.type === Fragment) return cloneElement(node, undefined, take(node.props.children));
+      left -= 1;
+
+      return node;
+    });
+
+  return take(children);
+}
+
+const track = (column: LedgerColumn) => column.width ?? "minmax(0, 1fr)";
+
+function ColumnHead({ columns }: { columns: readonly LedgerColumn[] }) {
+  const { free, span } = spanOf(
+    columns,
+    columns.slice(1).map((column) => column.label),
+  );
+
+  // The first label runs on over the unlabelled columns next to it, as a title does.
+  const heads = columns.filter((_, index) => index === 0 || index > free);
+
+  return (
+    <div role="row" className="rz-column-head rz-grid">
+      <div role="cell" />
+      {heads.map((column, index) => (
+        <div
+          key={index}
+          role="columnheader"
+          className={index === 0 ? "rz-row-main" : "rz-cell"}
+          style={index === 0 ? span : undefined}
+          data-last={(index > 0 && index === heads.length - 1) || undefined}
+          data-align={column.align}
+          data-narrow={column.narrow}
+          aria-sort={column.sort}
+        >
+          {column.onSort ? (
+            <button type="button" className="rz-sort" onClick={column.onSort}>
+              {column.label}
+              {column.sort && (
+                <svg viewBox="0 0 10 10" aria-hidden="true" data-sort={column.sort}>
+                  <path d="M2 6.5 5 3.5 8 6.5" />
+                </svg>
+              )}
+            </button>
+          ) : (
+            column.label
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export type LedgerProps = {
+  /** Names the list for assistive technology. */
+  label: string;
+  /** The title column, then one per cell. The mark has its own column before them. */
+  columns: readonly LedgerColumn[];
+  /** The mark column's width in pixels: 16 for marks, 22 for initials, 34 for day tiles. */
+  markWidth?: number;
+  /** From `useLedgerSelection`. Without it, a row's click opens its record. */
+  selection?: LedgerSelection;
+  /** The open record, a `Leaf`. Without it the list takes the whole width. */
+  leaf?: ReactNode;
+  /** An `Answer` above the column head. */
+  answer?: ReactNode;
+  /** The list's reads, from `sectionStatus(...)`. */
+  status?: SectionStatus;
+  /** Names the rows in state lines: "Loading {what}…". */
+  what?: string;
+  /** Set when some rows or fields could not be read; says which. */
+  partial?: ReactNode;
+  onRetry?: () => void;
+  /** Reads more rows as the reader nears the end; leave it out once there are none. */
+  onLoadMore?: () => void;
+  className?: string;
+  /** `Band`s, `Row`s, and `Empty`, in order. Arrays and fragments are fine. */
+  children?: ReactNode;
+};
+
+/**
+ * A list and its open record. Give it a height: it fills its container and
+ * scrolls the list and the leaf apart. Only the rows in reach are mounted, so
+ * pass every row the view has. Below 900px the leaf becomes a page over the
+ * list, with Back.
+ */
+export function Ledger({
+  label,
+  columns,
+  markWidth = 16,
+  selection,
+  leaf,
+  answer,
+  status,
+  what = "records",
+  partial,
+  onRetry,
+  onLoadMore,
+  className,
+  children,
+}: LedgerProps) {
+  const root = useRef<HTMLDivElement>(null);
+  const width = useLeafWidth();
+  const [grown, setGrown] = useState(ROWS_STEP);
+  const selected = selection?.selected;
+  const { total, selectedAt } = useMemo(() => measure(children, selected), [children, selected]);
+  // A few past the open row, so J always finds the next one.
+  const limit = Math.max(grown, selectedAt + 5);
+  const rows = useMemo(() => head(children, limit), [children, limit]);
+  const ready = !status || status.status === "ready";
+  const showLeaf = leaf !== undefined && leaf !== null && leaf !== false && selected !== undefined;
+
+  const grow = useCallback(() => setGrown(limit + ROWS_STEP), [limit]);
+  const { ref: sheet, onScroll } = useLoadOnScroll(limit < total ? grow : onLoadMore);
+
+  const { select, back } = useLedgerKeys(root, sheet, selection, showLeaf);
+
+  const context = useMemo(
+    () => ({ columns, selected, select: selection && select }),
+    // `columns` is usually written inline; its content is what the cells read.
+    [columns, selected, selection, select],
+  );
+
+  // A record chosen from elsewhere, such as by the URL, may be far down the list.
+  const reading = selection?.reading ?? false;
+
+  useLayoutEffect(() => {
+    if (!reading || !sheet.current?.clientHeight) return;
+    rowOf(sheet.current, selected)?.scrollIntoView?.({ block: "nearest" });
+  }, [reading, selected, sheet, ready]);
+
+  // A page that opens over the list takes focus, so its text is read out.
+  const page = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (reading && showLeaf && isNarrow(root.current)) page.current?.focus({ preventScroll: true });
+  }, [reading, showLeaf]);
+
+  const style: CSSProperties & Record<`--${string}`, string> = {
+    "--leaf-width": `${width}px`,
+    "--columns": [`${markWidth}px`, ...columns.map(track)].join(" "),
+    "--columns-narrow": [
+      `${markWidth}px`,
+      ...columns.filter((column) => column.narrow !== "hide").map(track),
+    ].join(" "),
+    "--mark": `${markWidth}px`,
+  };
+
+  return (
+    <div
+      ref={root}
+      className={clsx("rz-ledger", className)}
+      data-leaf={showLeaf || undefined}
+      data-reading={(showLeaf && reading) || undefined}
+      style={style}
+    >
+      <div className="rz-sheet" ref={sheet} onScroll={onScroll}>
+        {answer}
+        {partial && <PartialNotice onRetry={onRetry}>{partial}</PartialNotice>}
+        <LedgerContext value={context}>
+          <div role="table" aria-label={label} aria-rowcount={ready ? total + 1 : undefined}>
+            {columns.some((column) => column.label) && <ColumnHead columns={columns} />}
+            {ready && rows}
+          </div>
+        </LedgerContext>
+        {status?.status === "loading" && <LoadingRows what={what} />}
+        {status?.status === "error" && (
+          <div className="rz-empty rz-grid" role="alert">
+            <div className="rz-empty-body">
+              <p className="rz-empty-title">Could not load {what}</p>
+              <p>
+                {status.error.message}{" "}
+                <button type="button" className="rz-text-button" onClick={status.retry}>
+                  Retry
+                </button>
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+      {showLeaf && (
+        <section
+          key={selected}
+          ref={page}
+          className="rz-leaf-pane"
+          aria-label="Open record"
+          tabIndex={-1}
+        >
+          <PanelResizeHandle
+            label="Resize the open record"
+            range={LEAF_RANGE}
+            value={width}
+            edge="start"
+            cssVar="--leaf-width"
+            target={root}
+            onResize={setLeafWidth}
+            onReset={() => setLeafWidth(LEAF_RANGE.initial)}
+          />
+          <button type="button" className="rz-leaf-back" onClick={back}>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M10 3.5 5.5 8l4.5 4.5" />
+            </svg>
+            Back to list
+          </button>
+          {leaf}
+        </section>
+      )}
+    </div>
+  );
+}
+
+/** Quiet bars where rows will be, so the list does not jump when they come. */
+function LoadingRows({ what }: { what: string }) {
+  return (
+    <div className="rz-loading-rows">
+      <p role="status" className="sr-only">
+        Loading {what}…
+      </p>
+      {[62, 48, 71, 55, 66, 40, 58].map((width) => (
+        <div key={width} aria-hidden="true" className="rz-grid">
+          <i />
+          <i style={{ inlineSize: `${width}%` }} />
+        </div>
+      ))}
+    </div>
+  );
+}

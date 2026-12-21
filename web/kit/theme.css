@@ -26,6 +26,8 @@
   --input: var(--border-strong);
   --ring: var(--focus-ring);
   --radius: var(--r-md);
+  /* A view is a document of its own, so a ledger there takes the whole frame. */
+  --ledger-height: 100dvh;
 }
 
 @theme inline {
