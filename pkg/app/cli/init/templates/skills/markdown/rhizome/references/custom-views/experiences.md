@@ -86,7 +86,7 @@ export default function PolicyPage() {
 }
 ```
 
-The header also takes `facts` (one `Facts` line), `actions` (controls at the right), and `aside` (a side column). The title truncates to one line; set `wrapTitle` when titles are long sentences, so the whole title wraps instead. `partial` takes a notice for a body that shows less than the whole scope, from `typedRootCoverage(data)` or `truncation(data)`. `readNodes(refs, selection)` reads any number of refs in batches of 200 and returns `{ nodes, unresolved, errors, truncated, complete }`; use it whenever a record page reads a scope larger than one batch.
+The header also takes `facts` (one `Facts` line), `actions` (controls at the right), and `aside` (a side column). The title is one line in Merriweather, for a record that is a note. Set `wrapTitle` when titles are sentences, such as a requirement or a question: the whole title then wraps, in Inter. `partial` takes a notice for a body that shows less than the whole scope, from `typedRootCoverage(data)` or `truncation(data)`. `readNodes(refs, selection)` reads any number of refs in batches of 200 and returns `{ nodes, unresolved, errors, truncated, complete }`; use it whenever a record page reads a scope larger than one batch.
 
 ## The panel
 
@@ -99,7 +99,7 @@ The panel is a view with `mount: { kind: panel }`, named by the experience's `pa
 
 The most specific level wins, so an experience that lists a type in `types` takes those records from an experience that only presents their group. Within a level, the flat `.rhizome/views` folder wins over modules, modules win by name, and then folder path decides; validation warns when two experiences with panels tie. An embedded or section node whose type no experience presents at levels 1 to 3, and that is in no group, shows its owning note's panel. A note that no experience with a panel presents, search, Problems, and Explorer show no custom panel. The built-in Files panel, the vault's file tree, is docked below every panel at the bottom of the sidebar.
 
-The panel runs in its own frame and keeps one page: a new subject updates that page in place, so the component stays mounted and its own state (find text, lists, scroll) survives navigation. Read the active subject with `useViewLocation()` or `useViewContext()`, and keep what the panel remembers in `useViewPreference`, which is scoped to the panel's experience rather than to the subject. Draw lines and highlighted marks with `--chrome-link` and text with `--chrome-text` and `--chrome-muted`, since the panel sits on the sidebar's chrome.
+The panel runs in its own frame and keeps one page: a new subject updates that page in place, so the component stays mounted and its own state (find text, lists, scroll) survives navigation. Read the active subject with `useViewLocation()` or `useViewContext()`, and keep what the panel remembers in `useViewPreference`, which is scoped to the panel's experience rather than to the subject. Draw it with `Panel`, `PanelSection`, `PanelRow`, and `PanelFooter` (see [the example](ledger.md#a-sidebar-panel)), which take the sidebar's own colors in light and dark and mark the open record with `current`. For anything else in a panel use the `--panel-text`, `--panel-muted`, and `--panel-faint` tokens, with the older chrome token as the fallback: `var(--panel-text, var(--chrome-text))`.
 
 The sidebar sizes the panel to its page's height, up to 40% of the sidebar; a taller page scrolls inside the panel, and the sidebar's navigation keeps the rest. Let the page take its natural height: a root stretched to the frame (`height: 100%` or `100vh` on `html`, `body`, or the page's root) reports the frame's height instead, so the panel never shrinks to fit. Dragging the divider sets a height that is remembered and wins; a double-click on the divider returns to the fitted height.
 
@@ -108,7 +108,7 @@ An experience panel may declare view params to read matching values from the act
 Design the panel to stay compact and contextual:
 
 - Keep its idle height small enough that the full sidebar area list and `Types` remain visible at 1280×800 in the fitted state. Verify both the fitted height and a user-resized height; never reimplement sizing inside the panel.
-- Do not repeat the sidebar's area navigation list inside the panel.
+- Do not repeat the sidebar's area navigation list inside the panel. A panel holds work: what is waiting, running, or quiet, each with the date or fact that says why.
 - Render contextual widgets (such as a record locator) only when the active subject has data for them, and omit empty sections and empty-state prose completely.
 - Show Recent only after items have been visited, using readable titles with type labels (never slugs or file names), and fold secondary browse links into one closed disclosure.
 

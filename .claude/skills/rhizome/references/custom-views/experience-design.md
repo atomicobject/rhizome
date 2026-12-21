@@ -15,8 +15,8 @@ Structure a multi-area experience so the sidebar stays calm and every record set
 
 ## Operational Home and page hierarchy
 
-- **Lead with "what now?"** Put actionable state at the top of Home: the next decisions, blockers, and work that needs attention. Link to the relevant records and use `SendToChatButton` when an agent can help.
-- **Put history lower.** Place retrospective summaries ("since last run", recent changes) at the bottom of Home, and move inventory bar charts into their own area tabs.
+- **Lead with "what now?"** Make Home one list of the decisions, blockers, and work that need someone, in bands named by why they are there, with the open record beside it (see [the Ledger](ledger.md)). Put the reason on each row: the date it passed, how long it has been quiet, who has it. Use one `Ask` in the leaf when an agent can help.
+- **Put history lower.** Give retrospective summaries ("since last run", recent changes) the last, closed band of Home, and move inventory bar charts into their own area tabs. Do not open with a row of figures.
 - **One shared record layout.** When a domain has many record kinds, build one shared `RecordPage` shell with kind-specific sections rather than maintaining dozens of separate templates. Pass `wrapTitle` when record titles are full sentences.
 
 ## Human text, unified counts, and global filters
@@ -28,7 +28,7 @@ Structure a multi-area experience so the sidebar stays calm and every record set
 
 ## Dense tables and epistemic honesty
 
-- **De-clutter tables.** Hide columns that hold the same value on every row and add a one-line note saying what was hidden. Render sparsely populated fields as inline tags on the rows that carry them instead of mostly empty columns. Lead queues with overdue or highest-priority items first, and deduplicate multi-owner rows (for example, under one owner with `"also: …"`).
+- **De-clutter lists.** Build them with [the Ledger](ledger.md): a mark, a title, one supporting line, people, and a date, with prose and every other field in the leaf. Hide columns that hold the same value on every row and add a one-line note saying what was hidden. Render sparsely populated fields as inline tags on the rows that carry them instead of mostly empty columns. Lead queues with overdue or highest-priority items first, and deduplicate multi-owner rows (for example, under one owner with `"also: …"`).
 - **No false alarms.** Never flag an absent optional field as a red warning on a record kind that does not use that field.
 - **Be explicit about evidence and freshness.** Mark inferred owners or links as `inferred` with their basis, render `"Not stated"` when the source is silent, label file-recorded timestamps as recorded at that run rather than live, and check `typedRootCoverage(data)` before showing totals. Follow continuations or label the results as partial.
 - **Stay vault-agnostic.** Drive lists, filters, and tabs from live schema metadata rather than hardcoding one vault's record kinds.
@@ -61,5 +61,6 @@ When something breaks during verification, identify which layer owns it before w
 | Record resolves in CLI `ontology-query`, returns null in app | Compare CLI and running app on the same `node(ref:)` | Runtime |
 | Slugs or IDs in host tabs, breadcrumbs, or Recent | Title source in ontology/bindings vs host chrome | Ontology or host |
 | `RecordPage` truncates a sentence title | Pass `wrapTitle` prop | View / kit |
+| Selection or Back behaves differently between lists | A list drawn by hand instead of with `Ledger` and `useLedgerSelection` | View |
 | Wrong date or missing attribution inside a record | Inspect the source note or YAML directly | Data / upstream writer |
 | Unsupported mutation in an external tool | Check the tool's supported writer before adding edits | External writer |
