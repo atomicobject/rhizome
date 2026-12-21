@@ -101,24 +101,55 @@ export const SURFACES = [
     url: `/notes/effort?${view("generated.interface.Effort.table", "kanban")}`,
   },
   {
+    id: "delivery-home",
+    title: "Agentic Engineering · Home, with its sidebar panel",
+    url: `/notes/group/Agentic%20Engineering?${view("agentic-engineering.home", "custom")}`,
+    widths: [1440, 1100],
+  },
+  {
+    id: "delivery-work",
+    title: "Agentic Engineering · Work",
+    url: "/notes?view=agentic-engineering.work",
+  },
+  {
+    id: "delivery-specs",
+    title: "Agentic Engineering · Specs",
+    url: "/notes?view=agentic-engineering.specs",
+  },
+  {
+    id: "delivery-decisions",
+    title: "Agentic Engineering · Decisions",
+    url: "/notes?view=agentic-engineering.decisions",
+  },
+  {
+    id: "delivery-upkeep",
+    title: "Agentic Engineering · Upkeep",
+    url: "/notes?view=agentic-engineering.upkeep",
+  },
+  {
+    id: "compounding",
+    title: "Compounding workspace",
+    url: "/notes?view=compounding-workspace",
+  },
+  {
     id: "group-briefing",
-    title: "Group (Delivery) · Briefing",
-    url: `/notes/group/Delivery?${view("group.briefing", "custom")}`,
+    title: "Group (Agentic Engineering) · Briefing",
+    url: `/notes/group/Agentic%20Engineering?${view("group.briefing", "custom")}`,
   },
   {
     id: "group-overview",
-    title: "Group (Delivery) · Overview",
-    url: `/notes/group/Delivery?${view("group.overview", "custom")}`,
+    title: "Group (Agentic Engineering) · Overview",
+    url: `/notes/group/Agentic%20Engineering?${view("group.overview", "custom")}`,
   },
   {
     id: "group-trace",
-    title: "Group (Delivery) · Trace",
-    url: `/notes/group/Delivery?${view("group.trace", "custom")}`,
+    title: "Group (Agentic Engineering) · Trace",
+    url: `/notes/group/Agentic%20Engineering?${view("group.trace", "custom")}`,
   },
   {
     id: "group-sections",
-    title: "Group (Delivery) · Sections",
-    url: `/notes/group/Delivery?${view("group.sections", "custom")}`,
+    title: "Group (Agentic Engineering) · Sections",
+    url: `/notes/group/Agentic%20Engineering?${view("group.sections", "custom")}`,
   },
   {
     id: "action-items",
@@ -272,18 +303,19 @@ async function indexGeneration(base) {
 
   const live = status?.live;
 
-  // A fresh server reports ready before its startup re-index begins, so also wait for a finished epoch.
+  // A fresh server reports ready before its startup re-index begins, so also wait for a finished epoch,
+  // except with --base: a server on an already-current index never runs one.
   const idle =
     status?.indexState === "ready" &&
     status.validation?.status === "ok" &&
-    live?.lastCompletedEpoch &&
+    (live?.lastCompletedEpoch || args.base) &&
     !live.currentEpoch &&
     live.pendingDirtyCount === 0 &&
     !live.scheduler?.embeddingRunning &&
     !live.scheduler?.graphPending &&
     !live.scheduler?.graphRunning;
 
-  return idle ? `${live.lastCompletedEpoch.id}/${status.validation.generation}` : null;
+  return idle ? `${live.lastCompletedEpoch?.id}/${status.validation.generation}` : null;
 }
 
 async function waitForIdle(base, isAlive = () => true) {
