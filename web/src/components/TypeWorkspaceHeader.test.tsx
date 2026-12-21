@@ -49,7 +49,7 @@ describe("TypeWorkspaceHeader", () => {
     rerender(<TypeWorkspaceHeader {...baseProps} />);
     expect(screen.queryByText("—")).toBeNull();
     expect(screen.getByText("12")).toBeInTheDocument();
-    expect(screen.getByText("1")).toBeInTheDocument();
+    expect(screen.getByText("1 issue")).toBeInTheDocument();
     expect(screen.getByText("4.2")).toBeInTheDocument();
   });
 
@@ -84,8 +84,7 @@ describe("TypeWorkspaceHeader", () => {
 
     expect(screen.queryByText("notes")).toBeNull();
     expect(screen.queryByText("avg links")).toBeNull();
-    // Distinct from the facet line's "records with issues".
-    expect(screen.getByText("validation issues")).toBeVisible();
+    expect(screen.getByText("3 issues")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: /Validation issues in SpecLike/ }));
     expect(onOpenIssues).toHaveBeenCalledOnce();
 

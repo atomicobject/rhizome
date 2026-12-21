@@ -180,7 +180,7 @@ describe("ConfiguredView states and controls", () => {
     const onOpenRow = vi.fn();
     renderView({ onOpenRow });
 
-    expect(screen.getByRole("heading", { name: "Spec Table" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "Spec Table view" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Active 1" })).toHaveAttribute(
       "aria-expanded",
       "true",

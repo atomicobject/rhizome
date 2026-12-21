@@ -59,6 +59,7 @@ type Props = {
     vaultKey?: string | null;
     busy?: boolean;
     unacknowledged?: boolean;
+    onStartEditing?: () => void;
   };
   onOpenNote: (path: string, mode?: OpenMode) => void;
   onSelectCollection: (typeName: string) => void;
@@ -280,7 +281,6 @@ export const HomeTab = memo(function HomeTab({
       services={services}
       renderers={RENDERERS}
       viewParams={location.viewParams}
-      embedded
     />
   );
 

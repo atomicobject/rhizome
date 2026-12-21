@@ -1,6 +1,7 @@
 import { AgentComposer } from "./agent/AgentComposer";
 import { ExamplePrompts } from "./agent/ExamplePrompts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, MessageSquare } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createAgentSession,
@@ -14,6 +15,7 @@ import { useAttention } from "./agent/attentionStore";
 import { AttentionDock } from "./agent/AttentionDock";
 import { useChatAgent } from "./agent/ChatAgentControls";
 import { AgentSessionRail } from "./agent/AgentSessionRail";
+import { HeaderTool } from "./ConfiguredViewHeader";
 import { AgentStatusHeader } from "./agent/AgentStatusHeader";
 import { AgentTimeline } from "./agent/AgentTimeline";
 import { SubagentBar, SubagentRail } from "./agent/SubagentPanel";
@@ -466,9 +468,21 @@ export function AgentWorkspace({
           messageCount={messages.length}
           action={
             returnTo || selectedID ? (
-              <button
-                type="button"
-                className="button button--ghost"
+              <HeaderTool
+                icon={
+                  returnTo ? (
+                    <ArrowLeft size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />
+                  ) : (
+                    <MessageSquare size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />
+                  )
+                }
+                label={
+                  returnTo
+                    ? "Back to note"
+                    : sidebarIDs.has(selectedID)
+                      ? "In sidebar"
+                      : "Open in sidebar"
+                }
                 onClick={() => {
                   if (selectedID)
                     openSidebarTab({ sessionID: selectedID, title: selectedSession?.title });
@@ -480,13 +494,7 @@ export function AgentWorkspace({
                     notifyLocationChange();
                   }
                 }}
-              >
-                {returnTo
-                  ? "Back to note"
-                  : sidebarIDs.has(selectedID)
-                    ? "In sidebar"
-                    : "Open in sidebar"}
-              </button>
+              />
             ) : null
           }
         />

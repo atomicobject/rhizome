@@ -1,3 +1,4 @@
+import { Pencil, SlidersHorizontal } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import type {
@@ -7,6 +8,7 @@ import type {
   ViewTableColumn,
 } from "../api/types";
 import { NO_LANES } from "./boardLayout";
+import { HeaderTool } from "./ConfiguredViewHeader";
 import { BoardFieldControls } from "./ConfiguredViewBoardParts";
 import {
   capabilityFor,
@@ -42,6 +44,8 @@ type Props = {
   onDensityChange?: (density: Density) => void;
   /** Save view and refresh. */
   viewActions?: ReactNode;
+  /** Starts an edit session; absent while one is open or the view cannot be edited. */
+  onStartEditing?: () => void;
   /** Forgets the reader's personal settings for this view. */
   reset?: ReactNode;
   /** The shared view has unsaved changes; the button marks it while closed. */
@@ -52,7 +56,7 @@ type Props = {
 
 /**
  * The View popover (SPEC-0126 US3): grouping, sort, row density, columns,
- * reset, and Save view, one click behind the header's View button.
+ * reset, Save view, and Edit, one click behind the header's Display button.
  */
 export function ConfiguredViewViewMenu({
   state,
@@ -73,12 +77,14 @@ export function ConfiguredViewViewMenu({
   density,
   onDensityChange,
   viewActions,
+  onStartEditing,
   reset,
   dirty,
   pinned,
 }: Props) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
   usePopoverDismiss(open && !pinned, rootRef, () => setOpen(false));
 
   // A save's progress and result live in the panel: keep it open while the
@@ -141,17 +147,17 @@ export function ConfiguredViewViewMenu({
 
   return (
     <div className="configured-view__options" ref={rootRef}>
-      <button
-        type="button"
-        className="configured-view__tool-button configured-view__options-button"
+      <HeaderTool
+        buttonRef={buttonRef}
+        icon={<SlidersHorizontal aria-hidden="true" />}
+        label="Display"
         aria-label={dirty ? "Display options, unsaved changes" : "Display options"}
         aria-expanded={open}
+        data-edit-control
         onClick={() => setOpen((current) => !current)}
       >
-        <SlidersIcon />
-        Display
         {dirty && <span className="configured-view__unsaved-dot" aria-hidden />}
-      </button>
+      </HeaderTool>
       {/* Stays mounted while closed so a save in progress keeps its status. */}
       <div
         className="configured-view__options-panel"
@@ -159,6 +165,22 @@ export function ConfiguredViewViewMenu({
         aria-label="Display options"
         hidden={!open}
       >
+        {onStartEditing && (
+          <button
+            type="button"
+            className="configured-view__menu-edit"
+            aria-keyshortcuts="Meta+Shift+E Control+Shift+E"
+            onClick={() => {
+              setOpen(false);
+              buttonRef.current?.focus();
+              onStartEditing();
+            }}
+          >
+            <Pencil size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />
+            Edit
+            <kbd aria-hidden="true">⇧⌘E</kbd>
+          </button>
+        )}
         <div className="configured-view__options-section">
           {activeVariant === "kanban" ? (
             <BoardFieldControls
@@ -294,24 +316,6 @@ export function ConfiguredViewViewMenu({
         )}
       </div>
     </div>
-  );
-}
-
-function SlidersIcon() {
-  return (
-    <svg
-      className="configured-view__tool-icon"
-      viewBox="0 0 16 16"
-      aria-hidden="true"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-    >
-      <path d="M2.5 4.5h7M12.5 4.5h1M2.5 11.5h1M6.5 11.5h7" />
-      <circle cx="11" cy="4.5" r="1.5" />
-      <circle cx="5" cy="11.5" r="1.5" />
-    </svg>
   );
 }
 

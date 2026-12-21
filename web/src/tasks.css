@@ -111,47 +111,23 @@
 
 /* ---- Headers and notices ---- */
 
-.task-back--tasks {
-  display: inline-flex;
-}
-
+/* When and how a task runs, under the page's header line. */
 .task-head {
   display: flex;
   flex: none;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: var(--sp-3) var(--sp-5);
-  min-height: 56px;
-  padding: 10px var(--sp-4) 10px var(--gutter);
+  padding: 8px var(--sp-4) 8px 20px;
   border-bottom: 1px solid var(--border);
-}
-
-.task-head__title {
-  flex: 1;
-  min-width: 240px;
-}
-
-.task-head h2 {
-  margin: 0;
-  font-size: var(--fs-xl);
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  line-height: 1.2;
-}
-
-.task-head__count {
-  margin-left: 4px;
-  color: var(--text-muted);
-  font-size: var(--fs-base);
-  font-variant-numeric: tabular-nums;
-  font-weight: 400;
 }
 
 .task-head p {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 14px;
-  margin: 3px 0 0;
+  margin: 0;
   color: var(--text-muted);
   font-size: var(--fs-sm);
 }

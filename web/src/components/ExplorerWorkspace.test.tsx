@@ -472,7 +472,7 @@ describe("ExplorerWorkspace", () => {
       "aria-current",
       "page",
     );
-    expect(await screen.findByText(/notes \/ decisions ·/)).toBeVisible();
+    expect(await screen.findByText("notes / decisions")).toBeVisible();
     expect(document.querySelector(".explorer-pane")).toBeNull();
   });
 

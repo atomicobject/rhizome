@@ -48,7 +48,7 @@
   font-weight: 700;
 }
 
-.problems-workspace > * {
+.problems-workspace > :not(.view-header) {
   width: 100%;
   max-width: 1320px;
   margin-inline: auto;

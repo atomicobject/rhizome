@@ -98,8 +98,7 @@ const px = (value: string) => Number.parseFloat(value) || 0;
 const width = (element: Element | null) => element?.getBoundingClientRect().width ?? 0;
 
 /** An element's width with its horizontal margins. */
-function outerWidth(element: HTMLElement | null) {
-  if (!element) return 0;
+function outerWidth(element: HTMLElement) {
   const style = getComputedStyle(element);
 
   return width(element) + px(style.marginLeft) + px(style.marginRight);
@@ -153,6 +152,41 @@ function roomFor(root: HTMLElement) {
   );
 }
 
+/**
+ * How many of a switcher's choices fit inline in the room its row leaves it,
+ * read from the hidden ruler, so it never depends on what shows now.
+ */
+export function fittingChoices(root: HTMLElement) {
+  const ruler = root.querySelector<HTMLElement>(":scope > .view-selector__ruler > .view-tabs");
+
+  // One choice draws no tabs.
+  if (!ruler) return { count: 0, total: 0 };
+  const style = getComputedStyle(ruler);
+  const [more, selectedMore, ...widths] = [...ruler.children].map(width);
+
+  const beside = root.querySelectorAll<HTMLElement>(
+    ":scope > .view-selector__trailing, :scope > .view-preferences",
+  );
+
+  const count = inlineCount(widths, {
+    gap: px(style.columnGap),
+    available:
+      roomFor(root) -
+      [...beside].reduce((sum, element) => sum + outerWidth(element), 0) -
+      px(style.paddingLeft) -
+      px(style.paddingRight) -
+      px(style.borderLeftWidth) -
+      px(style.borderRightWidth),
+    more,
+    selectedMore,
+    selected: [...ruler.children]
+      .slice(2)
+      .findIndex((choice) => choice.getAttribute("aria-pressed") === "true"),
+  });
+
+  return { count, total: widths.length };
+}
+
 /** Persistence state of the remembered selection, from `useViewSelection`. */
 export type ViewSelectionStatus = {
   pending: boolean;
@@ -189,7 +223,6 @@ export function ViewSelector({
   const toolbarRef = useRef<HTMLDivElement>(null);
   const rulerRef = useRef<HTMLDivElement>(null);
   const trailingRef = useRef<HTMLSpanElement>(null);
-  const statusRef = useRef<HTMLSpanElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const refocus = useRef(false);
@@ -214,26 +247,8 @@ export function ViewSelector({
   usePopoverDismiss(open, rootRef, close);
 
   measureRef.current = () => {
-    const ruler = rulerRef.current;
-
-    if (!rootRef.current || !ruler) return;
-    const style = getComputedStyle(ruler);
-    const [more, selectedMore, ...widths] = [...ruler.children].map(width);
-
-    const next = inlineCount(widths, {
-      gap: px(style.columnGap),
-      available:
-        roomFor(rootRef.current) -
-        outerWidth(trailingRef.current) -
-        outerWidth(statusRef.current) -
-        px(style.paddingLeft) -
-        px(style.paddingRight) -
-        px(style.borderLeftWidth) -
-        px(style.borderRightWidth),
-      more,
-      selectedMore,
-      selected: ordered.findIndex((choice) => choice.id === selectedId),
-    });
+    if (!rootRef.current || !rulerRef.current) return;
+    const next = fittingChoices(rootRef.current).count;
 
     if (next === count) return;
     // Removing the focused choice drops focus; the next render restores it.
@@ -473,7 +488,7 @@ export function ViewSelector({
         </div>
       )}
       {status?.error && (
-        <span ref={statusRef} className="view-preferences view-preferences--error" role="alert">
+        <span className="view-preferences view-preferences--error" role="alert">
           {status.pending ? "View choice not saved." : "Saved view choice could not load."}
           <button type="button" onClick={() => void status.retry().catch(() => {})}>
             Retry

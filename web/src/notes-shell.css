@@ -117,7 +117,7 @@
 }
 
 /* No note tabs open: no strip. Its controls float into the right end of the view
-   header's 56px title row, which leaves them room, so the title sits at the
+   header's 50px line, which leaves them room, so the title sits at the
    same height as every other section's. Keep enough right inset to clear
    classic and overlay scrollbars (15-16px on macOS) in scrollable views and
    iframes. */
@@ -128,10 +128,10 @@
 
 .notes-shell__frame--solo .notes-shell__tabs-row {
   position: absolute;
-  z-index: 2;
+  z-index: 6;
   top: 0;
   right: var(--solo-actions-right);
-  height: 56px;
+  height: 50px;
   padding: 0;
   border-bottom: 0;
 }
@@ -144,10 +144,6 @@
 
 .notes-shell__frame--solo .notes-shell__session {
   padding: 0 0 0 var(--sp-3);
-}
-
-.notes-shell__frame--solo .notes-shell__panel.is-active .view-header__title-row {
-  padding-right: var(--shell-actions-pad, var(--sp-4));
 }
 
 .notes-shell__pane-toggle {
@@ -659,10 +655,15 @@
 
 /* Over a collection, the overlay starts below the view header and toolbar so
    Find, Filter, and Display stay usable while a record is open.
-   ponytail: fixed offset matching the header height; measure .view-header if it starts to vary. */
+   The offsets are the header's one line, and its second line of tabs. */
 .notes-shell__frame:has(.notes-shell__panel.is-active .configured-view)
   .notes-right-rail.is-overlay {
-  top: var(--collection-header-height, 96px);
+  top: 50px;
+}
+
+.notes-shell__frame:has(.notes-shell__panel.is-active [data-fit="wrap"])
+  .notes-right-rail.is-overlay {
+  top: 90px;
 }
 
 .notes-right-rail__header {
@@ -851,13 +852,7 @@
     .notes-right-rail,
     .chat-drawer,
     .notes-shell__panel.is-active
-      :is(
-        .view-header,
-        .home-workspace__header-slot,
-        .ontology-pane__header,
-        .notes-crumbs,
-        .view-preferences-bar
-      )
+      :is(.view-header, .home-workspace__header-slot, .ontology-pane__header, .notes-crumbs)
   ) {
   display: none;
 }

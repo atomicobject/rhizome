@@ -1,5 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { MessageSquare } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { HeaderTool } from "../ConfiguredViewHeader";
 import { interruptAgentSession } from "../../api/internalAgentClient";
 import { queryKeys } from "../../api/queryKeys";
 import { ensureTaskChat, getTaskChat, type TaskRunView } from "../../api/tasks";
@@ -96,9 +98,12 @@ export function useTaskChat(taskId?: string) {
     session,
     button: (
       <>
-        <button type="button" className="task-button" onClick={open} disabled={opening}>
-          {session && sidebar.has(session.id) ? "In sidebar" : "Open in sidebar"}
-        </button>
+        <HeaderTool
+          icon={<MessageSquare size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />}
+          label={session && sidebar.has(session.id) ? "In sidebar" : "Open in sidebar"}
+          onClick={open}
+          disabled={opening}
+        />
         {error && <span role="alert">{error}</span>}
       </>
     ),

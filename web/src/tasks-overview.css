@@ -7,10 +7,6 @@
   min-height: 0;
 }
 
-.tasks-overview .view-header__title-row {
-  padding-right: var(--gutter);
-}
-
 .tasks-overview__body {
   flex: 1;
   min-height: 0;
@@ -178,13 +174,15 @@
   margin-inline: auto;
 }
 
-/* "Run tasks on this machine" beside Pause all. */
+/* "Run tasks on this machine" beside Pause all: a header tool that is a checkbox. */
 .task-run-here {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  height: 30px;
+  padding: 0 9px;
   color: var(--text-muted);
-  font-size: var(--fs-sm);
+  font: 500 var(--fs-base) / 20px var(--font-sans);
   white-space: nowrap;
   cursor: pointer;
   user-select: none;

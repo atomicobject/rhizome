@@ -25,7 +25,8 @@ export function OntologyEditSessionPanel({
   warnings?: string[];
   notice?: string | null;
   hasLocalDrafts?: boolean;
-  onStartEditing: () => void;
+  /** Absent where the page offers Edit itself. */
+  onStartEditing?: () => void;
   onReview: () => void;
   onCommit: () => void;
   onDiscard: () => void;
@@ -75,27 +76,29 @@ export function OntologyEditSessionPanel({
             {notice}
           </span>
         ) : null}
-        <button
-          type="button"
-          className="button ontology-edit-toggle"
-          onClick={onStartEditing}
-          title="Start editing session (Ctrl/Command+Shift+E)"
-        >
-          <svg
-            viewBox="0 0 16 16"
-            fill="none"
-            aria-hidden="true"
-            className="ontology-edit-toggle__icon"
+        {onStartEditing && (
+          <button
+            type="button"
+            className="button ontology-edit-toggle"
+            onClick={onStartEditing}
+            title="Start editing session (Ctrl/Command+Shift+E)"
           >
-            <path
-              d="M11.5 1.5l3 3L5 14H2v-3L11.5 1.5z"
-              stroke="currentColor"
-              strokeWidth="1.4"
-              strokeLinejoin="round"
-            />
-          </svg>
-          Edit
-        </button>
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              aria-hidden="true"
+              className="ontology-edit-toggle__icon"
+            >
+              <path
+                d="M11.5 1.5l3 3L5 14H2v-3L11.5 1.5z"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                strokeLinejoin="round"
+              />
+            </svg>
+            Edit
+          </button>
+        )}
       </div>
     );
   }

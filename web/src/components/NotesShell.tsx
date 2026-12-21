@@ -122,10 +122,19 @@ function useSettledTrue(value: boolean, delay: number): boolean {
   return value && settled;
 }
 
+/** Where focus returns when editing ends: a note's Edit button, or a collection's Display button, which holds Edit. */
+function focusEditControl() {
+  document
+    .querySelector<HTMLButtonElement>(
+      "button.ontology-edit-toggle, .notes-shell__panel.is-active [data-edit-control]",
+    )
+    ?.focus();
+}
+
 /**
  * Whether the active tab's panel shows a collection view (Table, Cards, or
  * Board), the presentations a person can edit. Briefing and Overview have
- * nothing to edit, so the tab row offers Edit only where this is true.
+ * nothing to edit, so what the last save did shows only where this is true.
  */
 function usePanelShowsCollection(tabId: string): boolean {
   const [shows, setShows] = useState(false);
@@ -543,9 +552,7 @@ export function NotesShell({ active = true }: { active?: boolean }) {
 
     if (!hasNewerWork) {
       editSession.stopEditing();
-      window.requestAnimationFrame(() => {
-        document.querySelector<HTMLButtonElement>("button.ontology-edit-toggle")?.focus();
-      });
+      window.requestAnimationFrame(focusEditControl);
     }
   }, [editSession]);
 
@@ -556,9 +563,7 @@ export function NotesShell({ active = true }: { active?: boolean }) {
     window.dispatchEvent(new Event("rhizome:discard-editor-drafts"));
     await editSession.discard();
     editSession.stopEditing();
-    window.requestAnimationFrame(() => {
-      document.querySelector<HTMLButtonElement>("button.ontology-edit-toggle")?.focus();
-    });
+    window.requestAnimationFrame(focusEditControl);
 
     await refreshSidebar();
     await queryClient.invalidateQueries({ queryKey: queryKeys.views.all() });
@@ -818,8 +823,11 @@ export function NotesShell({ active = true }: { active?: boolean }) {
       vaultKey: editSession.vaultKey,
       busy: editSession.busy,
       unacknowledged: editSession.unacknowledged,
+      onStartEditing: editSession.editing ? undefined : startEditing,
     }),
     [
+      editSession.editing,
+      startEditing,
       editSession.busy,
       editSession.readLifecycle,
       editSession.session,
@@ -861,18 +869,16 @@ export function NotesShell({ active = true }: { active?: boolean }) {
 
   const vaultName = statusQuery.data?.vaultName;
 
-  // Each tab-row control shows only where it does something: Edit on notes and
-  // collection views (or while a session is open, to save or discard it), the
-  // pane toggle where the tab has a right pane.
+  // The tab row offers Edit on a note, and wherever a session is open, to
+  // resume it. A collection offers Edit in Display, so here it shows only the
+  // session's own controls and what the last save did.
   const showsCollection = usePanelShowsCollection(tabs.activeId);
   const noteActive = tabs.activeTab.kind === "note";
+  const offersEdit = (noteActive && !activeReadOnly) || Boolean(editSession.session);
 
-  const editApplies =
+  const showsSession =
     !searchActive &&
-    ((noteActive && !activeReadOnly) ||
-      showsCollection ||
-      editSession.editing ||
-      Boolean(editSession.session));
+    (offersEdit || editSession.editing || (showsCollection && Boolean(editSession.notice)));
 
   // The strip holds note tabs. With none open it has nothing to switch between:
   // it hides, and its controls sit in the page header's title row, so every
@@ -973,7 +979,7 @@ export function NotesShell({ active = true }: { active?: boolean }) {
             onClose={closeTab}
             hidden={soloHome}
           />
-          {editApplies ? (
+          {showsSession ? (
             <div className="notes-shell__session">
               <OntologyEditSessionPanel
                 session={editSession.session}
@@ -984,7 +990,7 @@ export function NotesShell({ active = true }: { active?: boolean }) {
                 warnings={editSession.warnings}
                 notice={editSession.notice}
                 hasLocalDrafts={hasLocalDrafts}
-                onStartEditing={startEditing}
+                onStartEditing={offersEdit ? startEditing : undefined}
                 onReview={() => selectCollection(PSEUDO_TYPE_MODIFIED)}
                 onCommit={() => void commit()}
                 onDiscard={() => void discard()}

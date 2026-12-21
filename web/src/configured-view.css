@@ -9,19 +9,6 @@
   color: var(--text);
 }
 
-.configured-view__tool-icon {
-  flex: none;
-  width: 15px;
-  height: 15px;
-}
-
-.configured-view__options-button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  white-space: nowrap;
-}
-
 .configured-view__tool-count {
   min-width: 18px;
   padding: 0 5px;
@@ -87,21 +74,6 @@
 .configured-view__tool-button:disabled {
   color: var(--text-faint);
   cursor: not-allowed;
-}
-
-/* The header's Filter and View are ghost buttons until hovered or open. */
-.configured-view__options > .configured-view__options-button {
-  height: 30px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: var(--fs-base);
-}
-
-.configured-view__options > .configured-view__options-button:hover,
-.configured-view__options > .configured-view__options-button[aria-expanded="true"] {
-  background: var(--surface-sunk);
-  color: var(--text);
 }
 
 .configured-view__refresh {
@@ -278,6 +250,35 @@
 .configured-view__columns-list legend small {
   color: var(--text-faint);
   font-weight: 400;
+}
+
+.configured-view__menu-edit {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  height: 40px;
+  padding: 0 var(--sp-5);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font: 500 var(--fs-base) / 20px var(--font-sans);
+  cursor: pointer;
+}
+
+.configured-view__menu-edit:hover {
+  background: var(--surface-sunk);
+}
+
+.configured-view__menu-edit svg,
+.configured-view__menu-edit kbd {
+  color: var(--text-muted);
+}
+
+.configured-view__menu-edit kbd {
+  margin-left: auto;
+  font: 500 var(--fs-xs) / 1 var(--font-sans);
 }
 
 .configured-view__options-actions {
@@ -2331,16 +2332,6 @@ tr:focus-within .configured-view__boolean-editor .configured-view__cell-clear {
   to {
     visibility: visible;
   }
-}
-
-.view-preferences-bar {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--sp-3);
-}
-
-.view-preferences-bar:not(:empty) {
-  padding: 2px var(--sp-3);
 }
 
 /* ---- Quick filters and presets in the Filter menu (SPEC-0112, SPEC-0126) ---- */

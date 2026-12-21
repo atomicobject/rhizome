@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ViewCatalogEntry, ViewExecuteResponse, ViewTableRow } from "../api/types";
@@ -159,6 +159,13 @@ describe("ViewTab", () => {
 
     expect(await screen.findByText("Next planning item")).toBeVisible();
     expect(onTitle).toHaveBeenCalledWith("view:planning.backlog", "Planning backlog");
+
+    // One layout needs no tabs, yet the page has the header line every page has.
+    const header = within(screen.getByRole("banner"));
+    expect(header.getByRole("heading", { name: "Planning backlog" })).toBeVisible();
+    expect(header.getByRole("button", { name: "Filter" })).toBeVisible();
+    expect(header.getByRole("button", { name: "Display options" })).toBeVisible();
+    expect(screen.queryByRole("toolbar", { name: "Workspace view" })).toBeNull();
   });
 
   it("opens a native row with its complete embedded node identity", async () => {

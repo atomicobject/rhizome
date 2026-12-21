@@ -8,8 +8,9 @@ import {
   type TaskStatus,
 } from "../../api/tasks";
 import { inDesktop, requestDesktop } from "../desktopHost";
+import { HeaderTool, ViewHeader } from "../ConfiguredViewHeader";
 import { StatusMark } from "../StatusMark";
-import { BackIcon } from "./TaskIcons";
+import { PlayIcon } from "./TaskIcons";
 import {
   formatDateTime,
   nextRunLabel,
@@ -403,13 +404,38 @@ export function TaskHeader({
   fromRuns?: boolean;
 }) {
   return (
-    <header className="task-head">
-      <button type="button" className="task-back task-back--tasks" onClick={onBack}>
-        <BackIcon />
-        {fromRuns ? "All runs" : "Tasks"}
-      </button>
-      <div className="task-head__title">
-        <h2>{task.name || task.id}</h2>
+    <>
+      <ViewHeader
+        lead={
+          <>
+            <button type="button" className="view-header__back" onClick={onBack}>
+              {fromRuns ? "All runs" : "Tasks"}
+            </button>
+            <span className="view-header__crumb" aria-hidden="true">
+              /
+            </span>
+          </>
+        }
+        title={task.name || task.id}
+        titleHint={task.name || task.id}
+        tools={
+          <>
+            {onRun ? (
+              <HeaderTool
+                icon={<PlayIcon />}
+                label="Run now"
+                disabled={Boolean(runBlocked)}
+                title={
+                  runBlocked ?? "Run the task's check now, then its work if the check finds any"
+                }
+                onClick={onRun}
+              />
+            ) : null}
+            {children}
+          </>
+        }
+      />
+      <div className="task-head">
         <p>
           <code>{task.id}</code>
           {task.land && <span>{task.land === "pr" ? "Pull request" : "In place"}</span>}
@@ -424,21 +450,11 @@ export function TaskHeader({
             <span>Not scheduled</span>
           )}
         </p>
+        {task.scheduled ? (
+          <ModeSelector task={task} pending={modePending} onChange={onMode} />
+        ) : null}
       </div>
-      {onRun ? (
-        <button
-          type="button"
-          className="task-button task-button--primary"
-          disabled={Boolean(runBlocked)}
-          title={runBlocked ?? "Run the task's check now, then its work if the check finds any"}
-          onClick={onRun}
-        >
-          Run now
-        </button>
-      ) : null}
-      {task.scheduled ? <ModeSelector task={task} pending={modePending} onChange={onMode} /> : null}
-      {children}
-    </header>
+    </>
   );
 }
 

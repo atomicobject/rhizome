@@ -1,7 +1,8 @@
-import { ChevronDown, Maximize, Minus, Plus, TriangleAlert } from "lucide-react";
+import { Maximize, Minus, Plus, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useMemo, useState } from "react";
 import { humanizeName } from "../lib/labels";
+import { HeaderTool } from "./ConfiguredViewHeader";
 import { publicTypeName } from "../lib/typeNames";
 import type { GraphEdge, GraphNode } from "../api/types";
 import { type GraphScope, type GraphViewNode, kindLabel } from "./graphViewShared";
@@ -212,15 +213,12 @@ export function GraphView({
 
   const displayMenu = (
     <div className="graph-display">
-      <button
-        type="button"
-        className="graph-display__button"
+      <HeaderTool
+        icon={<SlidersHorizontal aria-hidden="true" />}
+        label="Display"
         aria-expanded={graphExpanded}
         onClick={() => setGraphExpanded((prev) => !prev)}
-      >
-        Display
-        <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
-      </button>
+      />
       {graphExpanded && (
         <div className="graph-display__panel">
           <div className="graph-display__section">

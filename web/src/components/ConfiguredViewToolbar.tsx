@@ -4,8 +4,9 @@ import {
   filterSummary,
   filterCapabilitiesForDraft,
 } from "./ConfiguredViewFilterDrafts";
-import { Filter } from "lucide-react";
+import { ListFilter } from "lucide-react";
 import { ConfiguredViewFind } from "./ConfiguredViewFind";
+import { HeaderTool } from "./ConfiguredViewHeader";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import type {
@@ -56,6 +57,7 @@ type Props = {
   onDensityChange?: (density: "two-line" | "one-line") => void;
   /** Less frequent actions, such as Save view and refresh, shown under View. */
   viewActions?: ReactNode;
+  onStartEditing?: () => void;
   /** Forgets the reader's personal settings, shown under View. */
   reset?: ReactNode;
   /** The shared view has unsaved changes; View marks it while closed. */
@@ -70,7 +72,7 @@ type Props = {
   status?: ReactNode;
   /** Only the active view takes ⌘F. */
   active?: boolean;
-  /** Places Find, Filter, and View: in the page header, or in a row of their own. */
+  /** Places Filter, Display, and Find: in the page header, or in a row of their own. */
   placeTools: (tools: ReactNode) => ReactNode;
 };
 
@@ -94,6 +96,7 @@ export function ConfiguredViewToolbar({
   density,
   onDensityChange,
   viewActions,
+  onStartEditing,
   reset,
   optionsDirty = false,
   optionsPinned = false,
@@ -232,25 +235,18 @@ export function ConfiguredViewToolbar({
 
   const tools = (
     <>
-      <ConfiguredViewFind
-        active={active}
-        value={state.search ?? ""}
-        onChange={(search) => onResetPage({ search })}
-      />
       <div className="configured-view__options" ref={filterRef}>
-        <button
-          ref={filterButtonRef}
-          type="button"
-          className="configured-view__tool-button configured-view__options-button"
+        <HeaderTool
+          buttonRef={filterButtonRef}
+          icon={<ListFilter size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />}
+          label="Filter"
           aria-label={activeCount ? `Filter, ${activeCount} active` : "Filter"}
           aria-expanded={filterOpen}
           onClick={() => setFilterOpen((open) => !open)}
           disabled={capabilities.length === 0 && presets.length === 0}
         >
-          <Filter size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />
-          Filter
           {activeCount > 0 && <span className="configured-view__tool-count">{activeCount}</span>}
-        </button>
+        </HeaderTool>
         {/* Stays mounted while closed: quick filters remember the values the
             unfiltered collection offered, so the reader can add another. */}
         <div
@@ -324,9 +320,15 @@ export function ConfiguredViewToolbar({
         density={density}
         onDensityChange={onDensityChange}
         viewActions={viewActions}
+        onStartEditing={onStartEditing}
         reset={reset}
         dirty={optionsDirty}
         pinned={optionsPinned}
+      />
+      <ConfiguredViewFind
+        active={active}
+        value={state.search ?? ""}
+        onChange={(search) => onResetPage({ search })}
       />
     </>
   );

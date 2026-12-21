@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "./fixtures";
-import { expectView, workspaceView } from "./workspaceView";
+import { expect, test, type Locator, type Page } from "./fixtures";
+import { chooseView, expectView, workspaceView } from "./workspaceView";
 
 // The View demo efforts collection (fixtures/unified-views) has five custom
 // choices and three standard ones; its standard Briefing renders as custom.
@@ -78,6 +78,41 @@ test("the switcher shows custom views first and moves what does not fit into Mor
   await expect(
     workspaceView(page).getByRole("button", { name: "Table", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
+});
+
+test("the header line gives way in order: tools to icons, tabs to More, tabs to a second line", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1700, height: 900 });
+  await openEfforts(page);
+  await chooseView(page, "Table");
+
+  const header = page.locator(".view-header:visible");
+  const title = header.getByRole("heading", { level: 2 });
+  const filter = header.getByRole("button", { name: "Filter", exact: true });
+  const label = filter.getByText("Filter");
+  const top = async (locator: Locator) => (await locator.boundingBox())!.y;
+
+  await expect(label).toBeVisible();
+  expect((await header.boundingBox())!.height).toBe(50);
+
+  // The sidebar holds its width, so the header loses what the window loses.
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await expect(label).toBeHidden();
+  await expect(filter).toBeVisible();
+  await expect(workspaceView(page).locator("[aria-haspopup=menu]")).toBeVisible();
+  expect((await header.boundingBox())!.height).toBe(50);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(filter).toBeVisible();
+  await expect
+    .poll(async () => (await top(workspaceView(page))) - (await top(title)))
+    .toBeGreaterThan(30);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  // Growing back restores the whole line, so no step is one way.
+  await page.setViewportSize({ width: 1700, height: 900 });
+  await expect(label).toBeVisible();
 });
 
 // The Other view demo note (fixtures/unified-views) has three custom node views.

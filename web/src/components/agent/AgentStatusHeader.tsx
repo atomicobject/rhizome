@@ -1,5 +1,4 @@
-import { StatusMark } from "../StatusMark";
-import { DisclosureChevron } from "../DisclosureChevron";
+import { ViewHeader } from "../ConfiguredViewHeader";
 import type { AgentHarnessKind, AgentHarnessStatus, AgentSession } from "../../api/types";
 import { HARNESS_LABELS } from "./chatAgent";
 
@@ -35,61 +34,59 @@ export function AgentStatusHeader({ session, harness, status, messageCount, acti
 
   const shown = session?.harness || harness;
 
-  // The version and account are diagnostics: behind a disclosure, and the
+  // The version and account are diagnostics: in the title's info tip, and the
   // version only when the state line does not already name it.
   const version =
     status?.version && !(status.lastError ?? "").includes(status.version) ? status.version : "";
 
-  const details = session?.readOnly ? [] : [version, status?.account].filter(Boolean);
-
   return (
-    <header className="view-header agent-thread__head">
-      <div className="view-header__title-row">
-        <h2>{session?.title || "Rhizome agent"}</h2>
-        {session ? (
-          <span className="view-header__count">
-            {messageCount} {messageCount === 1 ? "message" : "messages"}
-          </span>
-        ) : null}
-        <span className="view-header__about">
-          {shown ? (
-            <>
-              {harnessName(shown)} ·{" "}
-              {state === "Ready" ? <StatusMark tone="success" label={state} /> : state}
-            </>
-          ) : session?.readOnly ? (
-            state
-          ) : (
-            "Chat not set up"
+    <ViewHeader
+      className="agent-thread__head"
+      title={session?.title || "Rhizome agent"}
+      titleHint={session?.title}
+      count={session ? messageCount : undefined}
+      about={
+        <>
+          {session && (
+            <span>
+              {messageCount} {messageCount === 1 ? "message" : "messages"}
+            </span>
           )}
-        </span>
-        {action}
-        {details.length ? (
-          <div className="view-header__actions">
-            <details className="header-details">
-              <summary className="button button--ghost">
-                Details <DisclosureChevron />
-              </summary>
-              <dl>
-                {version ? (
-                  <>
-                    <dt>Version</dt>
-                    <dd>
-                      <code>{version}</code>
-                    </dd>
-                  </>
-                ) : null}
-                {status?.account ? (
-                  <>
-                    <dt>Account</dt>
-                    <dd>{status.account}</dd>
-                  </>
-                ) : null}
-              </dl>
-            </details>
-          </div>
-        ) : null}
-      </div>
-    </header>
+          {shown && (
+            <span>
+              {harnessName(shown)}
+              {state === "Ready" && " · Ready"}
+            </span>
+          )}
+          {!session?.readOnly && (version || status?.account) && (
+            <dl>
+              {version ? (
+                <>
+                  <dt>Version</dt>
+                  <dd>
+                    <code>{version}</code>
+                  </dd>
+                </>
+              ) : null}
+              {status?.account ? (
+                <>
+                  <dt>Account</dt>
+                  <dd>{status.account}</dd>
+                </>
+              ) : null}
+            </dl>
+          )}
+        </>
+      }
+      // A ready agent needs no words on the line; what stops a chat does.
+      facts={
+        state !== "Ready" && (
+          <span className="view-header__fact" title={state}>
+            {shown || session?.readOnly ? state : "Chat not set up"}
+          </span>
+        )
+      }
+      tools={action}
+    />
   );
 }

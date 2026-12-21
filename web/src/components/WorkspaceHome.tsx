@@ -33,7 +33,7 @@ import { createPortal } from "react-dom";
 import { isString } from "../api/parse";
 import { vaultLabel } from "../lib/labels";
 import type { ViewRuntimeProps } from "../views/ViewHost";
-import { useViewHeaderSlots } from "./ConfiguredViewHeader";
+import { HeaderTool, useViewHeaderSlots } from "./ConfiguredViewHeader";
 import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
 import { useRecordFinderOpen } from "./useRecordFinderOpen";
 import { openModeFor } from "./useNoteTabs";
@@ -234,41 +234,32 @@ export function WorkspaceHome(props: ViewRuntimeProps) {
     <>
       {slots?.count &&
         home.total !== null &&
+        createPortal(home.total.toLocaleString("en-US"), slots.count)}
+      {slots?.subtitle &&
+        home.total !== null &&
         createPortal(
-          <>
-            {plural(home.total, "note")}
-            {bare && home.folders.length > 0 && (
-              <>
-                <span className="workspace-home__sep" aria-hidden="true">
-                  ·
-                </span>
-                {plural(home.folders.filter((entry) => entry.folder !== "/").length, "folder")}
-              </>
-            )}
-          </>,
-          slots.count,
+          `${plural(home.total, "note")}${bare && home.folders.length > 0 ? ` in ${plural(home.folders.filter((entry) => entry.folder !== "/").length, "folder")}` : ""}`,
+          slots.subtitle,
         )}
       {slots?.tools &&
         createPortal(
-          <div className="workspace-home__tools">
-            {!searchInBody && (
-              <button type="button" className="workspace-home__find" onClick={openFinder}>
-                <Search {...ICON} size={15} />
-                Find a note
-                <kbd>⌘ P</kbd>
-              </button>
-            )}
-            <button
-              type="button"
-              className="workspace-home__button"
+          <>
+            <HeaderTool
+              icon={<List {...ICON} />}
+              label="Browse all notes"
               onClick={() =>
                 go({ mode: "map", map: home.areaKind || home.groups.length ? "areas" : "folders" })
               }
-            >
-              <List {...ICON} size={15} />
-              Browse all notes
-            </button>
-          </div>,
+            />
+            {!searchInBody && (
+              <HeaderTool
+                icon={<Search {...ICON} />}
+                label="Find a note"
+                hint="⌘P"
+                onClick={openFinder}
+              />
+            )}
+          </>,
           slots.tools,
         )}
     </>

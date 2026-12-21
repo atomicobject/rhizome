@@ -2311,16 +2311,9 @@
   color: var(--text);
 }
 
-.changes-workspace__header {
-  padding: var(--sp-4) var(--sp-5) var(--sp-3);
-  border-bottom: 1px solid var(--border);
-}
-
-.changes-workspace__meta {
-  margin: 0 0 2px;
-  color: var(--text-faint);
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+.changes-workspace > .view-header {
+  position: sticky;
+  top: 0;
 }
 
 .changes-workspace__empty {
@@ -2328,20 +2321,6 @@
   padding: var(--sp-4) var(--sp-5);
   color: var(--text-muted);
   font-size: var(--fs-sm);
-}
-
-.changes-workspace__header h2 {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: var(--fs-2xl);
-  line-height: 1.2;
-}
-
-.changes-workspace__status {
-  margin: 4px 0 0;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
 }
 
 .changes-workspace__status-conflicts {
@@ -2996,45 +2975,12 @@
   gap: var(--sp-5, 20px);
 }
 
-/* The shared view header, inside the page column: Atlas / Type, count, role. */
-.ontology-type-detail__header .view-header__title-row {
-  gap: var(--sp-2);
-}
-
-.ontology-type-detail__header .view-header__count {
-  margin-left: var(--sp-2);
-}
-
-.ontology-type-detail__header .view-header__about {
-  margin-left: var(--sp-2);
-}
-
-.ontology-type-detail__crumb {
-  color: var(--text-faint);
-}
-
 .ontology-type-detail__tagline {
   max-width: 760px;
   margin: 0;
   color: var(--text-muted);
   font-size: var(--fs-base);
   line-height: 1.45;
-}
-
-.ontology-type-detail__back {
-  flex: none;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--link);
-  font: 500 var(--fs-xl) / 1.2 var(--font-sans);
-  cursor: pointer;
-}
-
-.ontology-type-detail__back:hover {
-  text-decoration: underline;
-  text-decoration-color: var(--link-line);
-  text-underline-offset: 3px;
 }
 
 .ontology-type-detail__error {
@@ -3482,55 +3428,6 @@
 
 .ontology-type-detail__example-stat--warn {
   color: var(--warning-ink);
-}
-
-/* ---- Tabs for type detail view: neutral underline, like the context rail ---- */
-
-/* The shared header tab bar (.view-header__tabs, .view-tabs): a full-bleed
-   rule under text tabs that start on the title's 22px line. */
-.ontology-type-detail__tabs {
-  display: flex;
-  align-items: stretch;
-  gap: var(--sp-6);
-}
-
-.ontology-type-detail__tab {
-  position: relative;
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  font: 500 var(--fs-base) / 1 var(--font-sans);
-  cursor: pointer;
-}
-
-.ontology-type-detail__tab:hover {
-  color: var(--text);
-}
-
-.ontology-type-detail__tab:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
-  border-radius: var(--r);
-}
-
-.ontology-type-detail__tab--active,
-.ontology-type-detail__tab[aria-selected="true"] {
-  color: var(--text);
-}
-
-.ontology-type-detail__tab[aria-selected="true"]::after {
-  content: "";
-  position: absolute;
-  right: 0;
-  bottom: -1px;
-  left: 0;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--text);
 }
 
 /* ---- Authoring guide rendered markdown ---- */
@@ -4062,9 +3959,9 @@
   font-size: var(--fs-base);
 }
 
-/* The shared view header, on the workspace's own gutter. */
-.problems-workspace__header .view-header__title-row {
-  padding: 0;
+/* The shared header line runs edge to edge, past the workspace's own gutter. */
+.problems-workspace__header {
+  margin: 0 calc(-1 * var(--sp-5)) 0 calc(-1 * var(--gutter));
 }
 
 .problems-workspace__scope {

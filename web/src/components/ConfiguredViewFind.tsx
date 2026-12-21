@@ -1,5 +1,6 @@
 import { Search } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { HeaderTool } from "./ConfiguredViewHeader";
 
 export function ConfiguredViewFind({
   active,
@@ -37,16 +38,19 @@ export function ConfiguredViewFind({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [active]);
 
+  // At rest only the tool shows. The field takes its place while it is focused
+  // or holds text (view-header.css), and is the one Tab stop of the two.
   return (
     <div className="configured-view__find-wrap">
-      <button
-        type="button"
-        className="configured-view__tool-button configured-view__find-toggle"
+      <HeaderTool
+        className="configured-view__find-toggle"
+        icon={<Search size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />}
+        label="Find"
+        hint="⌘F"
         aria-label="Find in view"
+        tabIndex={-1}
         onClick={() => searchRef.current?.focus()}
-      >
-        <Search size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />
-      </button>
+      />
       <label className="configured-view__find">
         <Search size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />
         <input
@@ -62,7 +66,6 @@ export function ConfiguredViewFind({
             if (event.key === "Escape") event.currentTarget.blur();
           }}
         />
-        {!value && <kbd aria-hidden="true">⌘F</kbd>}
       </label>
     </div>
   );

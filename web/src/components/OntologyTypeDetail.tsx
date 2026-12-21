@@ -9,6 +9,7 @@ import { useTypeAccentColor } from "../lib/typeAccent";
 
 import { tabKeyTarget } from "./focusManagement";
 import { Markdown } from "./markdown/Markdown";
+import { ViewHeader } from "./ConfiguredViewHeader";
 
 import { useActiveEditSession } from "./useOntologyEditSession";
 import { useOntologyTypeQuery } from "./useNotesQueries";
@@ -61,28 +62,31 @@ export function OntologyTypeDetail({ name, atlas, onBack, onSelectType }: Props)
       // SAFETY: React's CSSProperties omits `--*` custom properties; this object sets only one.
       style={{ "--type-accent": accent } as React.CSSProperties}
     >
-      <header className="view-header ontology-type-detail__header">
-        <div className="view-header__title-row">
-          <button type="button" className="ontology-type-detail__back" onClick={onBack}>
-            Atlas
-          </button>
-          <span className="ontology-type-detail__crumb" aria-hidden="true">
-            /
-          </span>
-          <h2 title={name}>{humanizeName(name)}</h2>
-          {data ? (
-            <span className="view-header__count">{data.count} implementing records</span>
-          ) : null}
-          {data?.type?.role ? (
-            <span className="view-header__about">{humanizeName(data.type.role.toLowerCase())}</span>
-          ) : null}
-        </div>
-        {data ? (
-          <div className="view-header__tabs">
-            <TabBar idPrefix={tabsID} active={tab} onSelect={setTab} />
-          </div>
-        ) : null}
-      </header>
+      <ViewHeader
+        className="ontology-type-detail__header"
+        lead={
+          <>
+            <button type="button" className="view-header__back" onClick={onBack}>
+              Atlas
+            </button>
+            <span className="view-header__crumb" aria-hidden="true">
+              /
+            </span>
+          </>
+        }
+        title={humanizeName(name)}
+        titleHint={name}
+        count={data?.count}
+        about={
+          data && (
+            <>
+              {data.type?.role && <span>{humanizeName(data.type.role.toLowerCase())}</span>}
+              <span>{data.count} implementing records</span>
+            </>
+          )
+        }
+        tabs={data && <TabBar idPrefix={tabsID} active={tab} onSelect={setTab} />}
+      />
       {error && !data ? (
         <div className="ontology-type-detail__error" role="alert">
           Failed to load type: {error}{" "}
@@ -140,12 +144,7 @@ function TabBar({
   };
 
   return (
-    <div
-      className="ontology-type-detail__tabs"
-      role="tablist"
-      aria-label="Type view"
-      aria-orientation="horizontal"
-    >
+    <div className="view-tabs" role="tablist" aria-label="Type view" aria-orientation="horizontal">
       {TAB_ORDER.map((id) => {
         const selected = id === active;
 
@@ -159,9 +158,6 @@ function TabBar({
             aria-controls={`${idPrefix}-panel`}
             tabIndex={selected ? 0 : -1}
             onKeyDown={onKeyDown}
-            className={`ontology-type-detail__tab${
-              selected ? " ontology-type-detail__tab--active" : ""
-            }`}
             onClick={() => onSelect(id)}
           >
             {TAB_LABELS[id]}

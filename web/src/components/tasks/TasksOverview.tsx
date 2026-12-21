@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 
 import type { TaskItem, TasksReport, TaskStatus } from "../../api/tasks";
+import { HeaderTool, ViewHeader } from "../ConfiguredViewHeader";
 import { DisclosureChevron } from "../DisclosureChevron";
 import { StatusMark } from "../StatusMark";
 import { PauseIcon, PlayIcon } from "./TaskIcons";
@@ -49,7 +50,7 @@ function scheduleSummary(report: TasksReport): string {
   return next ? `Next run ${formatRelative(next)}` : "";
 }
 
-/** Where tasks are read from, behind Details: diagnostics, not the page's message. */
+/** Where tasks are read from, in the title's info tip: diagnostics, not the page's message. */
 function SourceDetails({ report }: { report: TasksReport }) {
   if (!report.ref && !report.fetchedAt) return null;
 
@@ -62,49 +63,44 @@ function SourceDetails({ report }: { report: TasksReport }) {
     );
 
   return (
-    <details className="header-details">
-      <summary className="button button--ghost">
-        Details <DisclosureChevron />
-      </summary>
-      <dl>
-        {report.ref ? (
-          <>
-            <dt>Primary ref</dt>
-            <dd>
-              <code>{report.ref}</code>
-            </dd>
-          </>
-        ) : null}
-        {report.tokenCap && (
-          <>
-            <dt>Daily tokens</dt>
-            <dd>
-              {report.tokenCap.used.toLocaleString()} of {report.tokenCap.cap.toLocaleString()}
-            </dd>
-          </>
-        )}
-        {report.commit ? (
-          <>
-            <dt>Commit</dt>
-            <dd>
-              <code title={report.commit}>{shortCommit(report.commit)}</code>
-            </dd>
-          </>
-        ) : null}
-        {report.fetchedAt ? (
-          <>
-            <dt>Fetched</dt>
-            <dd className="num">{formatAgo(report.fetchedAt)}</dd>
-          </>
-        ) : null}
-        {modes.length ? (
-          <>
-            <dt>Mode</dt>
-            <dd>{modes.join(", ")}</dd>
-          </>
-        ) : null}
-      </dl>
-    </details>
+    <dl>
+      {report.ref ? (
+        <>
+          <dt>Primary ref</dt>
+          <dd>
+            <code>{report.ref}</code>
+          </dd>
+        </>
+      ) : null}
+      {report.tokenCap && (
+        <>
+          <dt>Daily tokens</dt>
+          <dd>
+            {report.tokenCap.used.toLocaleString()} of {report.tokenCap.cap.toLocaleString()}
+          </dd>
+        </>
+      )}
+      {report.commit ? (
+        <>
+          <dt>Commit</dt>
+          <dd>
+            <code title={report.commit}>{shortCommit(report.commit)}</code>
+          </dd>
+        </>
+      ) : null}
+      {report.fetchedAt ? (
+        <>
+          <dt>Fetched</dt>
+          <dd className="num">{formatAgo(report.fetchedAt)}</dd>
+        </>
+      ) : null}
+      {modes.length ? (
+        <>
+          <dt>Mode</dt>
+          <dd>{modes.join(", ")}</dd>
+        </>
+      ) : null}
+    </dl>
   );
 }
 
@@ -112,27 +108,22 @@ export function PauseButton({
   paused,
   pending,
   onToggle,
-  className = "button",
 }: {
   paused: boolean;
   pending: boolean;
   onToggle: () => void;
-  className?: string;
 }) {
   return (
-    <button
-      type="button"
-      className={className}
+    <HeaderTool
+      icon={paused ? <PlayIcon /> : <PauseIcon />}
+      label={paused ? "Resume all" : "Pause all"}
       disabled={pending}
       aria-pressed={paused}
       title={
         paused ? "Resume background work for every task" : "Pause background work for every task"
       }
       onClick={onToggle}
-    >
-      {paused ? <PlayIcon /> : <PauseIcon />}
-      {paused ? "Resume all" : "Pause all"}
-    </button>
+    />
   );
 }
 
@@ -468,21 +459,25 @@ export function TasksOverview({
 
   return (
     <div className="tasks-overview">
-      <header className="view-header">
-        <div className="view-header__title-row">
-          <h2>Tasks</h2>
-          <span className="view-header__count">{report.tasks.length}</span>
-          <span className="view-header__about">
-            {scheduleSummary(report)}
-            {failedRuns > 0 ? (
-              <>
-                {" "}
-                · {failedRuns} failed {failedRuns === 1 ? "run" : "runs"}
-              </>
-            ) : null}
-          </span>
-          <div className="view-header__actions">
+      <ViewHeader
+        title="Tasks"
+        count={report.tasks.length}
+        about={
+          <>
+            <span>
+              {scheduleSummary(report)}
+              {failedRuns > 0 ? (
+                <>
+                  {" "}
+                  · {failedRuns} failed {failedRuns === 1 ? "run" : "runs"}
+                </>
+              ) : null}
+            </span>
             <SourceDetails report={report} />
+          </>
+        }
+        tools={
+          <>
             {report.runHere !== undefined && onRunHere ? (
               <RunHereToggle
                 runHere={report.runHere}
@@ -491,9 +486,9 @@ export function TasksOverview({
               />
             ) : null}
             <PauseButton paused={report.paused} pending={pausePending} onToggle={onTogglePause} />
-          </div>
-        </div>
-      </header>
+          </>
+        }
+      />
       <div className="tasks-overview__body">
         {error}
         <FailureBanner tasks={report.tasks.filter((task) => task.lastRun?.outcome === "failed")} />

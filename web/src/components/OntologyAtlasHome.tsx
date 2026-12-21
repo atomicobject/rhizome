@@ -1,20 +1,14 @@
 import { lazy, Suspense } from "react";
 
 import type { OntologyAtlasResponse } from "../api/types";
+import { ViewHeader } from "./ConfiguredViewHeader";
 
 const OntologyGraph = lazy(() =>
   import("./OntologyGraph").then((m) => ({ default: m.OntologyGraph })),
 );
 
 function AtlasHeader({ about }: { about?: string }) {
-  return (
-    <header className="view-header">
-      <div className="view-header__title-row">
-        <h2>Ontology Atlas</h2>
-        {about ? <span className="view-header__about">{about}</span> : null}
-      </div>
-    </header>
-  );
+  return <ViewHeader title="Ontology Atlas" about={about} />;
 }
 
 const plural = (count: number, one: string, many: string) =>

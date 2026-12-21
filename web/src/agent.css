@@ -51,7 +51,8 @@
       .subagent-bar button,
       .subagent-rail button,
       .subagent-view button,
-      .delivery-card button
+      .delivery-card button,
+      .view-header button
     )
   ) {
   border: 1px solid var(--border-strong);

@@ -123,7 +123,6 @@ export function NativeCollectionView({
   choice,
   active,
   services,
-  embedded,
   context,
   preferenceSlot,
   viewParams,
@@ -233,7 +232,7 @@ export function NativeCollectionView({
       }
       issueCounts={issues}
       onOpenIssues={services.onOpenIssues}
-      embedded={embedded}
+      onStartEditing={services.onStartEditing}
       active={active}
       context={context}
       preferenceSlot={preferenceSlot}

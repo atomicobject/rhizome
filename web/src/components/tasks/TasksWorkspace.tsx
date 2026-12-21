@@ -1,6 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { PanelRight } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { HeaderTool, ViewHeader } from "../ConfiguredViewHeader";
 import { queryKeys } from "../../api/queryKeys";
 import {
   actOnTaskItem,
@@ -272,16 +274,23 @@ export function TasksWorkspace({
   } else if (!task && location.run) {
     body = (
       <>
-        <header className="task-head">
-          <button
-            type="button"
-            className="task-button"
-            onClick={() => navigateTasks({ allRuns: true })}
-          >
-            All runs
-          </button>
-          <h2>{location.task}</h2>
-        </header>
+        <ViewHeader
+          lead={
+            <>
+              <button
+                type="button"
+                className="view-header__back"
+                onClick={() => navigateTasks({ allRuns: true })}
+              >
+                All runs
+              </button>
+              <span className="view-header__crumb" aria-hidden="true">
+                /
+              </span>
+            </>
+          }
+          title={location.task}
+        />
         <RunView
           key={location.run}
           runID={location.run}
@@ -337,14 +346,12 @@ export function TasksWorkspace({
         >
           {chat.button}
           {selectedID && (
-            <button
-              type="button"
-              className="task-button"
+            <HeaderTool
+              icon={<PanelRight size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />}
+              label={details ? "Hide details" : "Details"}
               aria-expanded={details}
               onClick={() => setCollapsed(!collapsed)}
-            >
-              {details ? "Hide details" : "Details"}
-            </button>
+            />
           )}
         </TaskHeader>
         {pageError}

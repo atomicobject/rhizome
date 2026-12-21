@@ -58,10 +58,14 @@ describe("AgentWorkspace harness status", () => {
     const heading = await screen.findByRole("heading", { name: "Rhizome agent" });
     await waitFor(() => expect(heading.closest("header")).toHaveTextContent(expected));
 
-    // The version and account sit behind Details, not on the state line.
+    // The version and account sit in the title's info tip, not on the line.
     if (status.account) {
-      expect(screen.getByText(status.account)).not.toBeVisible();
-      expect(screen.getByText("Details")).toBeVisible();
+      expect(screen.getByRole("button", { name: "About this page" })).toHaveAccessibleDescription(
+        expect.stringContaining(status.account),
+      );
+      expect(
+        heading.parentElement?.querySelector(".view-header__fact")?.textContent ?? "",
+      ).not.toContain(status.account);
     }
 
     // A signed-out agent's notice gives the command to copy; one whose probe

@@ -33,6 +33,8 @@ export type ViewServices = {
   onStageOps: (ops: OntologyEditOp[]) => Promise<void>;
   onOpenIssues?: (scope?: ProblemsTarget) => void;
   onOpenSearch?: (search: OpenSearchRequest) => void;
+  /** Starts an edit session; absent while one is open. */
+  onStartEditing?: () => void;
 };
 
 export type ViewRuntimeProps = ViewModuleProps & {
@@ -40,7 +42,6 @@ export type ViewRuntimeProps = ViewModuleProps & {
   definition?: ViewCatalogEntry | null;
   active: boolean;
   services: ViewServices;
-  embedded?: boolean;
   /** The location's view params, for a native view's one-visit records limit (recordsFilter.ts). */
   viewParams?: string | null;
 };
@@ -70,8 +71,7 @@ export function hostPreferenceScope({
 
 /**
  * "Reset to shared" for a custom view or built-in presentation, shown only
- * while it has personal overrides. Hosts with a view selector render it in the
- * selector's row; a bare host draws it above the view.
+ * while it has personal overrides. Hosts render it beside their view selector.
  */
 export function ViewPreferenceReset({
   vaultKey,
@@ -87,16 +87,6 @@ export function ViewPreferenceReset({
       vaultKey={vaultKey}
       includeWidgets={props.choice.renderer === "custom"}
     />
-  );
-}
-
-function PreferencesBar(props: ViewRuntimeProps) {
-  if (props.embedded) return null;
-
-  return (
-    <div className="view-preferences-bar">
-      <ViewPreferenceReset {...props} vaultKey={props.services.vaultKey} />
-    </div>
   );
 }
 
@@ -120,37 +110,31 @@ export function ViewHost(
     // An experience's page renders in its experience's long-lived frame.
     if (experienceKey && layer)
       return (
-        <>
-          <PreferencesBar {...props} />
-          <ExperiencePlaceholder
-            layer={layer}
-            experienceKey={experienceKey}
-            view={definition}
-            context={context}
-            preferenceSlot={props.preferenceSlot}
-            services={services}
-          />
-        </>
-      );
-
-    return (
-      <>
-        <PreferencesBar {...props} />
-        <CustomViewFrame
+        <ExperiencePlaceholder
+          layer={layer}
+          experienceKey={experienceKey}
           view={definition}
           context={context}
           preferenceSlot={props.preferenceSlot}
-          session={services.session}
-          readLifecycle={services.readLifecycle}
-          onOpenNote={services.onOpenNote}
-          onOpenNode={services.onOpenNode}
-          onOpenView={services.onOpenView}
-          onStageOps={services.onStageOps}
-          onOpenIssues={services.onOpenIssues}
-          onSelectCollection={services.onSelectCollection}
-          onOpenSearch={services.onOpenSearch}
+          services={services}
         />
-      </>
+      );
+
+    return (
+      <CustomViewFrame
+        view={definition}
+        context={context}
+        preferenceSlot={props.preferenceSlot}
+        session={services.session}
+        readLifecycle={services.readLifecycle}
+        onOpenNote={services.onOpenNote}
+        onOpenNode={services.onOpenNode}
+        onOpenView={services.onOpenView}
+        onStageOps={services.onStageOps}
+        onOpenIssues={services.onOpenIssues}
+        onSelectCollection={services.onSelectCollection}
+        onOpenSearch={services.onOpenSearch}
+      />
     );
   }
 
@@ -165,10 +149,7 @@ export function ViewHost(
   const Renderer = renderers?.[choice.renderer];
 
   return Renderer ? (
-    <>
-      {choice.renderer === "overview" && <PreferencesBar {...props} />}
-      <Renderer {...props} />
-    </>
+    <Renderer {...props} />
   ) : (
     <p role="alert">This presentation is unavailable. Choose another view to continue.</p>
   );
