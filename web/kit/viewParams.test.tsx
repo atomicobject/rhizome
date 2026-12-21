@@ -149,6 +149,12 @@ describe("hosted view params", () => {
     // The host owns the URL; nothing changes until it answers.
     expect(result.current.tab).toBe("health");
 
+    kit.setViewParams({ tab: "memory" }, { replace: true });
+    expect(posted).toHaveBeenLastCalledWith(
+      { type: PARAMS_CHANGED_MESSAGE, params: { tab: "memory" }, replace: true },
+      window.location.origin,
+    );
+
     // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Tests send malformed host payloads.
     const answer = (source: MessageEventSource, data: unknown) =>
       act(() => {

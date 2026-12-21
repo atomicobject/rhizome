@@ -52,7 +52,10 @@ export const OPEN_NODE_MESSAGE = "rhizome:open-node";
 /** View → host: open a view. `{ id, context, params? }` */
 export const OPEN_VIEW_MESSAGE = "rhizome:open-view";
 
-/** View → host: change declared view params. `{ params }`, null resets one to its default. */
+/**
+ * View → host: change declared view params. `{ params, replace? }`, null resets
+ * one to its default. `replace` changes the address without a history entry.
+ */
 export const PARAMS_CHANGED_MESSAGE = "rhizome:params-changed";
 
 /** Host → view: the view's params after a change that did not remount it. `{ params }` */
@@ -300,7 +303,7 @@ export type ViewMessage = PageStamp &
         context: ViewContext;
         params?: Record<string, ViewParamValue>;
       }
-    | { type: typeof PARAMS_CHANGED_MESSAGE; params: ViewParamsPatch }
+    | { type: typeof PARAMS_CHANGED_MESSAGE; params: ViewParamsPatch; replace?: boolean }
     | { type: typeof OPEN_NOTE_MESSAGE; path: string; beside?: boolean }
     | { type: typeof EDIT_SESSION_HELLO_MESSAGE }
     | { type: typeof VIEW_RENDERED_MESSAGE }

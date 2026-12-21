@@ -30,7 +30,7 @@ import {
 import { isViewParamValues, type ViewParamValue, type ViewParamsPatch } from "../src/views/params";
 import { embedded } from "./editSession";
 import { activePageBinding, pageStamp, usePageBinding, type PageBinding } from "./pageBinding";
-import { setPageViewParams } from "./viewParams";
+import { setPageViewParams, type SetViewParamsOptions } from "./viewParams";
 
 type Page = PageBinding | null;
 
@@ -206,7 +206,8 @@ function pageNavigation(page: () => Page) {
     },
 
     /** See `setViewParams`; checked against this page's declarations. */
-    setViewParams: (patch: ViewParamsPatch) => setPageViewParams(page(), patch),
+    setViewParams: (patch: ViewParamsPatch, options?: SetViewParamsOptions) =>
+      setPageViewParams(page(), patch, options),
 
     /** See the `sendToChat` export. */
     sendToChat: (text: string, options?: SendToChatOptions) => chatRequest(page(), text, options),

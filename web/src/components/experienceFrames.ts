@@ -693,7 +693,7 @@ export class ExperienceFrames {
 
     if (request.kind === "params") {
       if (frame.activeTab === stamp.tabId && frame.showing?.ownsLocation)
-        pushViewParams(page.declarations, request.patch);
+        pushViewParams(page.declarations, request.patch, request.replace);
 
       return;
     }
