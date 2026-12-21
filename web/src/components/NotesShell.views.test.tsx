@@ -133,7 +133,8 @@ describe("NotesShell configured views", () => {
     );
 
     render(<NotesShell />);
-    const railRow = await screen.findByRole("button", { name: "Planning backlog" });
+    fireEvent.click(await screen.findByRole("button", { name: "Planning" }));
+    const railRow = screen.getByRole("button", { name: "Planning backlog" });
     fireEvent.click(railRow);
 
     await waitFor(() => expect(window.location.search).toBe("?view=planning.backlog"));
