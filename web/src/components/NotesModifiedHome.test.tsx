@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
 import type {
@@ -145,7 +145,7 @@ it("names the item an in-note change targets", async () => {
     <NotesModifiedHome session={session([itemOp])} onOpenNote={vi.fn()} onReplaceOps={vi.fn()} />,
   );
 
-  expect(await screen.findByText("Send the renewal quote")).toBeTruthy();
+  expect(await screen.findByText("in Send the renewal quote")).toBeTruthy();
 });
 
 it("reports an empty session as nothing staged", async () => {
@@ -154,7 +154,7 @@ it("reports an empty session as nothing staged", async () => {
   render(<NotesModifiedHome session={session([])} onOpenNote={vi.fn()} onReplaceOps={vi.fn()} />);
 
   await waitFor(() => expect(http.calls).toHaveLength(1));
-  expect(screen.getByRole("status")).toHaveTextContent("Computing diff…");
+  expect(screen.getByRole("status")).toHaveTextContent("Loading staged changes…");
   await act(async () => pending.resolve(emptyDiff));
   await screen.findByText("Nothing staged");
   expect(screen.queryByRole("status")).toBeNull();
@@ -169,11 +169,81 @@ it("ignores a diff that resolves after the session is discarded", async () => {
   );
 
   await waitFor(() => expect(http.calls).toHaveLength(1));
-  expect(screen.getByRole("status")).toHaveTextContent("Computing diff…");
+  expect(screen.getByRole("status")).toHaveTextContent("Loading staged changes…");
 
   rerender(<NotesModifiedHome session={null} onOpenNote={vi.fn()} onReplaceOps={vi.fn()} />);
   await act(async () => pending.resolve(twoNotes));
 
   expect(screen.getByText("Nothing staged")).toBeTruthy();
   expect(screen.queryByRole("status")).toBeNull();
+});
+
+it("opens the first note and discards every edit in it", async () => {
+  http.on("POST", DIFF_PATH, () => jsonReply(twoNotes));
+  const onReplaceOps = vi.fn();
+  render(
+    <NotesModifiedHome session={session(ops)} onOpenNote={vi.fn()} onReplaceOps={onReplaceOps} />,
+  );
+
+  const leaf = await screen.findByRole("article", { name: "Alpha" });
+  fireEvent.click(within(leaf).getByRole("button", { name: "Discard all in this note" }));
+
+  expect(onReplaceOps.mock.calls[0][0].map((op: OntologyEditOp) => op.id)).toEqual(["op-body"]);
+});
+
+it("puts a conflict first and settles it in the leaf", async () => {
+  http.on("POST", DIFF_PATH, () =>
+    jsonReply({
+      ...twoNotes,
+      conflicts: [
+        {
+          kind: "FIELD_CHANGED",
+          notePath: "notes/beta.md",
+          operationId: "op-body",
+          field: "owner",
+          message: "owner changed",
+          currentValue: "Theirs",
+          proposedValue: "Mine",
+        },
+      ],
+    }),
+  );
+  const onReplaceOps = vi.fn();
+  render(
+    <NotesModifiedHome session={session(ops)} onOpenNote={vi.fn()} onReplaceOps={onReplaceOps} />,
+  );
+
+  const leaf = await screen.findByRole("article", { name: "Beta" });
+  expect(leaf).toHaveTextContent("On diskTheirsYoursMine");
+  expect(await screen.findByRole("heading", { name: "Needs a choice 1" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Ready to save 1" })).toBeVisible();
+  fireEvent.click(within(leaf).getByRole("button", { name: "Keep current" }));
+  expect(onReplaceOps.mock.calls[0][0].map((op: OntologyEditOp) => op.id)).toEqual([
+    "op-title",
+    "op-tags",
+  ]);
+});
+
+it("keeps the last diff on screen and offers a retry when a read fails", async () => {
+  let reads = 0;
+  http.on("POST", DIFF_PATH, () =>
+    (reads += 1) === 1 ? jsonReply(twoNotes) : jsonReply({ error: "Index busy" }, 503),
+  );
+
+  const { rerender } = render(
+    <NotesModifiedHome session={session(ops)} onOpenNote={vi.fn()} onReplaceOps={vi.fn()} />,
+  );
+
+  await screen.findByRole("article", { name: "Alpha" });
+  rerender(
+    <NotesModifiedHome
+      session={{ ...session(ops), revision: 5 }}
+      onOpenNote={vi.fn()}
+      onReplaceOps={vi.fn()}
+    />,
+  );
+  expect(await screen.findByText(/Index busy/)).toBeVisible();
+  expect(screen.getByRole("article", { name: "Alpha" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /Retry|Try again/ }));
+  await waitFor(() => expect(reads).toBe(3));
 });
