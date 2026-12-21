@@ -47,6 +47,8 @@
   *::before,
   *::after {
     scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
+    /* Zero, not a hair above it: every property transitions by default, so any
+       other value makes a measurement right after a change read the old layout. */
+    transition-duration: 0s !important;
   }
 }
