@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { Fragment, useState, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { Band, Card, Empty, Flag, Row, RowAction } from "./rows";
+import { Answer, Band, Card, Empty, Flag, Row, RowAction } from "./rows";
 import { Ledger, type LedgerProps } from "./Ledger";
 import { Leaf, LeafAction } from "./Leaf";
 import { useLedgerSelection } from "./useLedgerSelection";
@@ -319,6 +319,39 @@ describe("Ledger states", () => {
     );
     expect(screen.queryByRole("heading", { name: "Stale" })).toBeNull();
     expect(screen.getByText("Nothing is waiting for you")).toBeTruthy();
+  });
+});
+
+describe("What sits around the rows", () => {
+  it("keeps the line under the list and the answer's action out of the table", () => {
+    const onCheck = vi.fn();
+
+    render(
+      <List
+        answer={
+          <Answer
+            verdict="Nothing needs fixing."
+            action={
+              <button type="button" onClick={onCheck}>
+                Check again
+              </button>
+            }
+          >
+            All 4 efforts were checked.
+          </Answer>
+        }
+        foot={<a href="#all">In this vault</a>}
+      />,
+    );
+
+    const table = screen.getByRole("table", { name: "Efforts" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(onCheck).toHaveBeenCalled();
+    expect(within(table).queryByRole("button", { name: "Check again" })).toBeNull();
+    expect(screen.getByRole("link", { name: "In this vault" }).closest("table, .rz-sheet")).toBe(
+      null,
+    );
   });
 });
 
