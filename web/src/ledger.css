@@ -144,6 +144,8 @@
   min-height: 0;
   height: var(--ledger-height, 100%);
   overflow: hidden;
+  /* Its sticky heads and leaf stack among themselves, under the page header's menus. */
+  isolation: isolate;
   background: var(--sheet);
   color: var(--text);
   font: 400 var(--fs-base) / 20px var(--font-sans);
@@ -1042,6 +1044,20 @@
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* A leaf that is the whole page: a record's settings, or a type. */
+.rz-leaf-page {
+  display: grid;
+  flex: 1 1 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+  background: var(--leaf);
+  font: 400 var(--fs-base) / 20px var(--font-sans);
+}
+
+.rz-leaf-page .rz-leaf-body {
+  margin-inline: auto;
 }
 
 /* ---- Marks ---- */
