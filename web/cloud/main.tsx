@@ -16,6 +16,7 @@ import "../src/ontology.css";
 import "../src/configured-view.css";
 import "../src/workbench.css";
 import "../src/notes-shell.css";
+import "../src/notes-rail.css";
 import "../src/workspace-home.css";
 import "../src/note-reader.css";
 import "../src/explorer-graph.css";

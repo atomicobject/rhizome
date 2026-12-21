@@ -262,6 +262,20 @@
   color: var(--chrome-muted);
 }
 
+:root[data-phone] .sidebar-panel__bar {
+  height: 44px;
+}
+
+:root[data-phone] :is(.sidebar-panel__title, .sidebar-panel__control) {
+  height: 44px;
+  min-width: 44px;
+}
+
+:root[data-phone] .files-panel__row {
+  height: 44px;
+  font-size: var(--fs-base);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sidebar-panel__title,
   .sidebar-panel__control,
