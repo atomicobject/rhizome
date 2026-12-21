@@ -273,6 +273,13 @@
   cursor: pointer;
 }
 
+.view-header__tab-count {
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
 /* A tablist has no More menu: its labels keep their width, which is how the
    header knows they do not fit. */
 .view-tabs[role="tablist"] > button {
@@ -306,12 +313,16 @@
 }
 
 /* A plain tab list has no More: it takes the second line whole, and scrolls there if it must. */
-.view-header__tabs > [role="tablist"] {
+.view-header__page-tabs {
+  display: contents;
+}
+
+.view-header__tabs [role="tablist"] {
   overflow-x: auto;
   scrollbar-width: none;
 }
 
-.view-header__tabs > [role="tablist"] > button {
+.view-header__tabs [role="tablist"] > button {
   flex: none;
 }
 

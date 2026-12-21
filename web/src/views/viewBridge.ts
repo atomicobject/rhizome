@@ -34,6 +34,7 @@ import {
   type PageStamp,
   type ViewHeaderAction,
   type ViewHeaderChrome,
+  type ViewHeaderSwitch,
 } from "../lib/customViewMessages";
 import { chatFromView } from "../components/ChatDrawer";
 import { isPseudoType } from "../components/notesRoute";
@@ -255,7 +256,7 @@ export function viewHeader(value: unknown): ViewHeaderChrome | null | string {
       control.options.length > HEADER_OPTIONS_MAX
     )
       return `switch: expected 2 to ${HEADER_OPTIONS_MAX} options`;
-    const options: { value: string; label: string }[] = [];
+    const options: ViewHeaderSwitch["options"] = [];
 
     for (const option of control.options) {
       if (
@@ -268,10 +269,23 @@ export function viewHeader(value: unknown): ViewHeaderChrome | null | string {
         !headerText(option.label, 40)
       )
         return "switch: expected options with a value and a label";
-      options.push({ value: option.value, label: option.label });
+      const next: (typeof options)[number] = { value: option.value, label: option.label };
+
+      if ("count" in option && option.count !== undefined) {
+        if (typeof option.count !== "number" || !Number.isInteger(option.count) || option.count < 0)
+          return "switch: an option's count must be a whole number";
+        next.count = option.count;
+      }
+
+      options.push(next);
     }
 
     header.switch = { id: switchId, label: control.label, value: control.value, options };
+
+    if ("place" in control && control.place !== undefined) {
+      if (control.place !== "tabs") return "switch: place must be tabs";
+      header.switch.place = control.place;
+    }
   }
 
   return header;

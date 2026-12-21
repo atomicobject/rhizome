@@ -222,12 +222,17 @@ export type ViewHeaderAction = {
   quiet?: boolean;
 };
 
-/** A segmented switch at the end of the tab row; `value` may name no option. */
+/**
+ * A segmented switch at the end of the tab row; `value` may name no option.
+ * `place: "tabs"` makes it the page's own sections, drawn as text tabs beside
+ * the title on a page that has no views to switch between.
+ */
 export type ViewHeaderSwitch = {
   id: string;
   label: string;
   value: string;
-  options: { value: string; label: string }[];
+  place?: "tabs";
+  options: { value: string; label: string; count?: number }[];
 };
 
 export type ViewHeaderChrome = {
