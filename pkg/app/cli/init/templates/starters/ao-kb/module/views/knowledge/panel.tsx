@@ -489,7 +489,7 @@ export default function KnowledgePanel() {
       {site ? (
         <Contents site={site} context={context} />
       ) : query.error ? (
-        <p className="akp-note" role="alert">
+        <p className="akp-note akp-failed" role="alert">
           Could not read the KB: {String((query.error as Error).message ?? query.error)}
         </p>
       ) : (

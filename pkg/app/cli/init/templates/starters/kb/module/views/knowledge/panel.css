@@ -83,6 +83,9 @@ body:has(.akp-panel) {
   padding: 2px 8px;
   font-size: 13px;
 }
+.akp-failed {
+  color: var(--panel-risk, var(--chrome-risk));
+}
 .akp-find {
   display: grid;
   gap: 2px;
@@ -136,7 +139,7 @@ body:has(.akp-panel) {
   stroke-linejoin: round;
   transition: transform 0.12s var(--ease, ease);
 }
-.akp-group[open] .akp-caret {
+.akp-group[open] > summary > .akp-caret {
   transform: rotate(90deg);
 }
 .akp-group > summary:hover {
