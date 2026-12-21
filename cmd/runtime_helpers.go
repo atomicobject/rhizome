@@ -38,6 +38,9 @@ func runBackgroundIndex(ctx context.Context, lease *indexlock.Lease, noteMetadat
 	}
 
 	bar := newCLIProgressBar(os.Stderr)
+	defer bar.Close()
+	restoreDiagnostics := bar.WrapDiagnostics(ctx)
+	defer restoreDiagnostics()
 	restoreLogs := withProgressLogOutput(bar, os.Stderr, dbg)
 
 	err := indexing.RunUnifiedCore(ctx, lease, indexing.UnifiedOptions{
@@ -55,6 +58,7 @@ func runBackgroundIndex(ctx context.Context, lease *indexlock.Lease, noteMetadat
 	})
 
 	restoreLogs()
+	restoreDiagnostics()
 	bar.Close()
 
 	if err != nil {

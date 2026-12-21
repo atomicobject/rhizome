@@ -21,6 +21,7 @@ func (commandOptions *indexInvocationOptions) runUnifiedIndex(cmd *cobra.Command
 	if bar == nil {
 		bar = newCLIProgressBar(cmd.ErrOrStderr())
 		defer bar.Close()
+		defer bar.WrapDiagnostics(cmd.Context())()
 	}
 
 	return indexing.RunUnifiedCore(cmd.Context(), lease, indexing.UnifiedOptions{

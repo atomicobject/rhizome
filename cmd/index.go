@@ -121,6 +121,7 @@ func (commandOptions *indexInvocationOptions) runResolvedIndexCommand(
 	origErr := cmd.ErrOrStderr()
 	bar := newCLIProgressBar(origErr)
 	defer bar.Close()
+	defer bar.WrapDiagnostics(ctx)()
 	cmd.SetErr(bar.WrapWriter(origErr))
 	defer cmd.SetErr(origErr)
 	restoreLogs := withProgressLogOutput(bar, origErr, commandOptions.indexTimings)

@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"log"
@@ -10,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atomicobject/rhizome/pkg/diagnostics"
 	"github.com/atomicobject/rhizome/pkg/logging"
 	"golang.org/x/term"
 )
@@ -104,6 +106,13 @@ func (p *progressBar) WrapWriter(out io.Writer) io.Writer {
 		return out
 	}
 	return &progressAwareWriter{bar: p, out: out}
+}
+
+func (p *progressBar) WrapDiagnostics(ctx context.Context) func() {
+	if p == nil {
+		return func() {}
+	}
+	return diagnostics.FromContext(ctx).WrapStderr(p.WrapWriter)
 }
 
 type progressLogFilterWriter struct {
@@ -463,6 +472,7 @@ func (w *progressAwareWriter) Write(p []byte) (int, error) {
 	}
 
 	w.bar.mu.Lock()
+	defer w.bar.mu.Unlock()
 	shouldRestore := w.bar.active && w.bar.lastLen > 0
 	if shouldRestore {
 		// Clear the live bar before any non-bar output so timing/debug logs do not
@@ -470,15 +480,9 @@ func (w *progressAwareWriter) Write(p []byte) (int, error) {
 		// the bar afterwards so long-running phases stay visually steady.
 		w.bar.eraseLocked()
 	}
-	w.bar.mu.Unlock()
-
 	n, err := w.out.Write(p)
-	if shouldRestore && n > 0 && bytes.IndexAny(p[:n], "\r\n") >= 0 {
-		w.bar.mu.Lock()
-		if w.bar.lastTotal > 0 || w.bar.lastDone > 0 {
-			w.bar.renderLocked()
-		}
-		w.bar.mu.Unlock()
+	if shouldRestore && n > 0 && bytes.IndexAny(p[:n], "\r\n") >= 0 && (w.bar.lastTotal > 0 || w.bar.lastDone > 0) {
+		w.bar.renderLocked()
 	}
 	return n, err
 }
