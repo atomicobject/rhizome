@@ -1,0 +1,2304 @@
+/* ==========================================================================
+   Ontology workspace — data-dense layout
+   Two columns: Type rail + note list (stacked) · Note detail (or Graph)
+   ========================================================================== */
+
+.workspace--ontology {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  background: var(--bg);
+}
+
+.ontology-sidebar-info {
+  min-height: 0;
+  background: var(--surface);
+}
+
+.ontology-sidebar-info__meta {
+  min-height: 0;
+}
+
+.ontology-sidebar-context__identity {
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--border-faint);
+}
+
+.ontology-sidebar-context__focus {
+  margin: 0 0 var(--sp-2);
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ontology-sidebar-context__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.ontology-sidebar-context__chips > span:not(.validation-issue-badge) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+  background: var(--surface-sunk);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.ontology-sidebar-context {
+  display: flex;
+  flex-direction: column;
+}
+
+.ontology-sidebar-context__group {
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--border-faint);
+}
+
+.ontology-sidebar-context__group:last-child {
+  border-bottom: none;
+}
+
+.ontology-sidebar-context__group h3 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0 0 var(--sp-1);
+  font: var(--label-font);
+  color: var(--label-color);
+}
+
+.ontology-sidebar-context__count,
+.rail-bucket__count {
+  color: var(--text-faint);
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.ontology-sidebar-context__owner {
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+
+.ontology-sidebar-context ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rail-bucket + .rail-bucket {
+  margin-top: var(--sp-2);
+}
+
+.rail-bucket__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-1);
+  min-width: 0;
+  padding: 3px 0 2px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+
+.rail-bucket__label {
+  flex: none;
+}
+
+.rail-bucket__dir {
+  color: var(--link);
+  font-weight: 500;
+}
+
+.rail-bucket__hint {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-bucket__hint::before {
+  content: "· ";
+}
+
+.rail-bucket__count {
+  margin-left: auto;
+}
+
+.rail-bucket__more {
+  padding: 2px 0 0 18px;
+  border: 0;
+  background: transparent;
+  color: var(--text-faint);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+
+.rail-bucket__more:hover {
+  color: var(--text);
+}
+
+.rail-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-1);
+  min-width: 0;
+  padding: 2px 0;
+  font-size: var(--fs-base);
+  line-height: 1.35;
+}
+
+.rail-row__dir {
+  flex: none;
+  width: 14px;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+
+.rail-row__dir--incoming,
+.rail-row__dir--both {
+  color: var(--link);
+}
+
+.rail-row > button,
+.rail-row__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-row > button {
+  cursor: pointer;
+}
+
+.rail-row > button:is(:hover, :focus-visible) {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+}
+
+.rail-row > button[aria-current="page"] {
+  font-weight: 700;
+}
+
+.rail-row--problem .rail-row__label {
+  white-space: normal;
+}
+
+.rail-row__type {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ontology-sidebar-context__empty {
+  margin-top: 2px;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+}
+
+.ontology-sidebar-context__empty--panel {
+  margin: 0;
+  padding: 0 var(--sp-4) var(--sp-4);
+}
+
+.ontology-sidebar-info__empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: var(--sp-5);
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+
+/* ---- Type workspace (shared header + Home/Table body) ---- */
+
+.type-workspace {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+  width: 100%;
+  background: var(--surface);
+}
+
+/* ---- Note pane ---- */
+
+.ontology-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  /*
+   * Stretch to fill .ontology-detail even when the note content is short,
+   * so the sidebars and main column backgrounds reach the bottom of the
+   * available area. Split mode overrides flex-basis below.
+   */
+  flex: 1 1 auto;
+  height: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.ontology-pane__header {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  background: var(--surface);
+}
+
+.ontology-pane__controls {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 40px;
+  min-height: 40px;
+  padding: 0 var(--sp-4);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-xs);
+  background: var(--surface-alt);
+  overflow: hidden;
+}
+
+.ontology-pane__controls-spacer {
+  flex: 1;
+}
+
+/* A record's read-only reason spans the pane above its controls. */
+.ontology-pane__reason {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+.notes-shell .ontology-pane__reason {
+  padding-inline: var(--sp-6);
+}
+
+.ontology-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--r-sm);
+  background: var(--surface-sunk);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  border: 1px solid var(--border);
+  line-height: 1.5;
+}
+
+.ontology-chip--warning {
+  background: var(--warning-soft);
+  color: var(--warning-ink);
+  border-color: var(--warning);
+}
+
+.ontology-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+  transition:
+    background 0.12s var(--ease),
+    color 0.12s var(--ease);
+}
+
+.ontology-icon-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.ontology-icon-btn:hover {
+  background: var(--bg-tint);
+  color: var(--text);
+}
+
+.ontology-icon-btn.is-active {
+  color: var(--accent-ink);
+}
+
+/* ---- Pane body: outline · main · relations ---- */
+
+.ontology-pane__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  flex: 1 1 auto;
+  height: 0;
+  position: relative;
+}
+
+.ontology-outline,
+.ontology-outline__children {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ontology-outline__children {
+  padding-left: 14px;
+  border-left: 1px solid var(--border-faint);
+  margin-left: 6px;
+}
+
+.ontology-outline__node {
+  min-width: 0;
+}
+
+.ontology-outline__row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ontology-outline__toggle,
+.ontology-outline__toggle-placeholder {
+  flex-shrink: 0;
+  width: 16px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ontology-outline__toggle {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  line-height: 1;
+  cursor: pointer;
+  border-radius: var(--r-sm);
+  transition:
+    color 0.12s var(--ease),
+    transform 0.15s var(--ease),
+    background 0.12s var(--ease);
+}
+
+.ontology-outline__toggle:hover {
+  background: var(--bg-tint);
+  color: var(--text);
+}
+
+.ontology-outline__toggle:focus-visible {
+  color: var(--text);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+
+.ontology-outline__title {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  border-radius: var(--r-sm);
+  padding: 3px 6px;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  line-height: 1.35;
+  transition:
+    background 0.12s var(--ease),
+    color 0.12s var(--ease);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ontology-outline__title:hover {
+  background: var(--bg-tint);
+  color: var(--text);
+}
+
+.ontology-outline__title:focus-visible {
+  color: var(--text);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.ontology-outline .ontology-outline__title[aria-current="location"] {
+  color: var(--accent-ink);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.ontology-outline__node--h1 > .ontology-outline__row > .ontology-outline__title {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.ontology-outline__node--h2 > .ontology-outline__row > .ontology-outline__title {
+  font-weight: 600;
+}
+
+.ontology-outline__node--h5 > .ontology-outline__row > .ontology-outline__title,
+.ontology-outline__node--h6 > .ontology-outline__row > .ontology-outline__title {
+  font-size: var(--fs-xs);
+}
+
+.ontology-pane__main {
+  min-width: 0;
+  padding: var(--sp-6);
+  overflow: auto;
+  background: var(--surface);
+}
+
+/* Structural view rendered by OntologyNotePane.tsx. */
+.ontology-struct {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+  min-width: 0;
+}
+
+.ontology-struct__sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+}
+
+.ontology-struct__section {
+  scroll-margin-top: 60px;
+}
+
+.ontology-struct__section-body {
+  color: var(--text);
+}
+
+.ontology-struct__section-body > :first-child {
+  margin-top: 0;
+}
+
+.ontology-struct__section-body > :last-child {
+  margin-bottom: 0;
+}
+
+.ontology-struct__children {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin-top: var(--sp-3);
+}
+
+.ontology-struct__child-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.ontology-struct__section-title {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text);
+  margin: 0;
+}
+
+.ontology-struct__section-badge {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text-faint);
+  line-height: 1.3;
+}
+
+.ontology-struct__section-heading-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  font: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  transition: color 0.12s var(--ease);
+}
+
+.ontology-struct__section-heading-link:hover {
+  color: var(--link);
+}
+
+.ontology-struct__section-heading-link > span:first-child {
+  min-width: 0;
+}
+
+.ontology-struct__section-collection {
+  margin-top: var(--sp-3);
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg-tint);
+}
+
+.ontology-struct__section-collection-label {
+  margin-bottom: var(--sp-2);
+  font: var(--label-font);
+  color: var(--label-color);
+}
+
+/* Full-width clickable list items within sections */
+
+.ontology-struct__section-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.ontology-struct__section-list-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: var(--sp-3) var(--sp-4);
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.1s var(--ease);
+}
+
+.ontology-struct__section-list-item:hover {
+  background: var(--bg-tint);
+}
+
+.ontology-struct__section-list-title {
+  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ontology-struct__section-list-meta {
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ontology-local-graph {
+  margin-top: var(--sp-6);
+  padding-top: var(--sp-5);
+  border-top: 1px solid var(--border-faint);
+}
+
+.ontology-local-graph__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-3);
+}
+
+.ontology-local-graph__header h3 {
+  margin: 0;
+}
+
+.ontology-local-graph__header p {
+  margin: 0.35rem 0 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.ontology-local-graph__toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+
+.ontology-local-graph__matches {
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+}
+
+.ontology-local-graph__canvas {
+  min-height: 320px;
+}
+
+.ontology-local-graph__empty-hint {
+  position: absolute;
+  left: var(--sp-4);
+  bottom: var(--sp-4);
+  padding: 0.45rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 92%, var(--bg-tint));
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  pointer-events: none;
+}
+
+.ontology-markdown {
+  min-width: 0;
+  font-size: var(--fs-md);
+  line-height: 1.6;
+  color: var(--text);
+  max-width: 80ch;
+}
+
+/* Merriweather stays with the note title; body headings use the UI face.
+   Sections separate by space alone: more above a heading than below it, and
+   size, not weight, tells H2 from H3. */
+.ontology-markdown h1,
+.ontology-markdown h2,
+.ontology-markdown h3,
+.ontology-markdown h4,
+.ontology-markdown h5,
+.ontology-markdown h6 {
+  scroll-margin-top: var(--sp-4);
+  font-family: var(--font-sans);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.005em;
+  color: var(--text);
+  margin-top: var(--sp-7);
+  margin-bottom: var(--sp-3);
+}
+
+.ontology-markdown h1 {
+  font-size: var(--fs-2xl);
+}
+
+.ontology-markdown h2 {
+  margin-top: calc(var(--sp-7) + var(--sp-1));
+  font-size: var(--fs-xl);
+}
+
+.ontology-markdown h3 {
+  font-size: var(--fs-lg);
+}
+
+.ontology-markdown h4,
+.ontology-markdown h5,
+.ontology-markdown h6 {
+  font-size: var(--fs-md);
+  color: var(--text-muted);
+}
+
+/* The first heading sits under the property rule, not a paragraph. */
+.ontology-markdown > :first-child,
+.ontology-markdown > .body-section:first-child > :first-child,
+.ontology-markdown > .body-disclosure:first-child > summary > :first-child {
+  margin-top: var(--sp-5);
+}
+
+/* Paragraph gaps stay well under the section gap. Margins collapse through
+   the narrative wrappers, so a heading keeps its own 8px below. */
+.ontology-markdown p {
+  margin: 0 0 0.75em;
+}
+
+.ontology-markdown .body-narrative > :first-child {
+  margin-top: 0;
+}
+
+.ontology-markdown .body-narrative > :last-child {
+  margin-bottom: 0;
+}
+
+.ontology-markdown ul,
+.ontology-markdown ol {
+  padding-left: 1.4em;
+}
+
+.ontology-markdown li {
+  margin: 0.2em 0;
+}
+
+.ontology-markdown li.task-list-item {
+  list-style: none;
+}
+
+.ontology-markdown li.task-list-item > input[type="checkbox"] {
+  margin: 0 0.45em 0 -1.3em;
+  accent-color: var(--accent-fill);
+  vertical-align: -1px;
+}
+
+.ontology-markdown pre {
+  background: var(--bg-tint);
+  border: 1px solid var(--border);
+  padding: var(--sp-5);
+  border-radius: var(--r-md);
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+}
+
+.ontology-markdown code {
+  background: var(--bg-tint);
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  color: var(--text);
+}
+
+.ontology-markdown pre code {
+  background: transparent;
+  padding: 0;
+}
+
+.ontology-markdown table {
+  width: 100%;
+  margin: 0.6em 0 1em;
+  border-collapse: collapse;
+  font-size: var(--fs-base);
+  line-height: 1.45;
+}
+
+.ontology-markdown th,
+.ontology-markdown td {
+  padding: 5px var(--sp-4) 5px 0;
+  border-bottom: 1px solid var(--border-faint);
+  text-align: left;
+  vertical-align: top;
+}
+
+.ontology-markdown th {
+  border-bottom-color: var(--border);
+  font: var(--label-font);
+  color: var(--label-color);
+}
+
+/* A quote is not a problem: a neutral hairline rule, no red tint. */
+.ontology-markdown blockquote {
+  margin: 1em 0;
+  padding: 0.1em var(--sp-5);
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+/* Plain anchors in rendered notes share the note-link style from base.css. */
+.ontology-markdown a {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.ontology-markdown a:hover {
+  text-decoration-color: currentcolor;
+}
+
+/* ---- Typed sections (walker + cards) ---------------------------------------
+ *
+ * When the ontology marks a section with a type + @preview template, the body
+ * walker wraps that section's content in a collapsible card. The headings stay
+ * part of the regular markdown flow (so outline-click-to-scroll still works)
+ * and the card sits beneath them with a compact summary row.
+ * -------------------------------------------------------------------------- */
+
+.ontology-section {
+  display: block;
+}
+
+.typed-section-card {
+  margin: 0.6em 0 1em;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-tint);
+  overflow: hidden;
+  transition:
+    border-color 0.15s var(--ease),
+    background 0.15s var(--ease);
+}
+
+.typed-section-card:hover {
+  border-color: var(--border-strong);
+}
+
+.typed-section-card__details {
+  display: block;
+}
+
+.typed-section-card__details[open] {
+  background: var(--surface);
+}
+
+.typed-section-card__summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 8px 12px;
+  cursor: pointer;
+  list-style: none;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  user-select: none;
+}
+
+.typed-section-card__summary::-webkit-details-marker {
+  display: none;
+}
+
+.typed-section-card__summary::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: var(--chevron-mask) center / 16px no-repeat;
+  flex-shrink: 0;
+  color: var(--text-faint);
+  transition: transform 0.15s var(--ease);
+  display: inline-block;
+}
+
+.typed-section-card__details[open] > .typed-section-card__summary::before {
+  transform: rotate(90deg);
+}
+
+.typed-section-card__preview {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.typed-section-card__preview code {
+  background: var(--bg);
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+}
+
+.typed-section-card__preview a {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+}
+
+.typed-section-card__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.typed-section-card__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: var(--fs-xs);
+  font-family: var(--font-mono);
+  line-height: 1.4;
+}
+
+.typed-section-card__chip-key {
+  color: var(--text-faint);
+  text-transform: lowercase;
+}
+
+.typed-section-card__chip-value {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.typed-section-card__body {
+  padding: 10px 14px 14px;
+  border-top: 1px solid var(--border-faint);
+}
+
+.typed-section-card__body > :first-child {
+  margin-top: 0;
+}
+
+.typed-section-card__body > :last-child {
+  margin-bottom: 0;
+}
+
+/* ---- Right rail: issues, metadata, relations ---- */
+
+/*
+ * Expandable issues block shown at the top of the right rail when the
+ * current note has any validation issues. Collapses to a one-line
+ * summary when open; clicking reveals grouped problems with code +
+ * message lines.
+ */
+.ontology-issues {
+  margin: 0 0 var(--sp-4);
+  border: 1px solid var(--warning);
+  background: var(--warning-soft);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+
+.ontology-issues__summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 6px 10px;
+  cursor: pointer;
+  list-style: none;
+  font-size: var(--fs-xs);
+  color: var(--warning-ink);
+  user-select: none;
+}
+
+.ontology-issues__summary::-webkit-details-marker {
+  display: none;
+}
+
+.ontology-issues__summary::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: var(--chevron-mask) center / 16px no-repeat;
+  color: var(--warning-ink);
+  transition: transform 0.15s var(--ease);
+  display: inline-block;
+}
+
+.ontology-issues[open] > .ontology-issues__summary::before {
+  transform: rotate(90deg);
+}
+
+.ontology-issues__count {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--warning-ink);
+}
+
+.ontology-issues__label {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.ontology-issues__body {
+  padding: 6px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  background: var(--surface);
+  border-top: 1px solid var(--warning);
+}
+
+.ontology-issues__group-label {
+  font: var(--label-font);
+  color: var(--label-color);
+  margin-bottom: 3px;
+}
+
+.ontology-issues__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ontology-issues__item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.ontology-issues__code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-transform: lowercase;
+  color: var(--warning-ink);
+  background: var(--warning-soft);
+  border-radius: 2px;
+  padding: 1px 5px;
+  flex-shrink: 0;
+}
+
+.ontology-issues__message {
+  color: var(--text-muted);
+  word-break: break-word;
+}
+
+.ontology-link-button {
+  height: 26px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: var(--r);
+  padding: 0 9px;
+  font: 500 var(--fs-sm) / 1 var(--font-sans);
+  cursor: pointer;
+  transition:
+    background 0.15s var(--ease),
+    border-color 0.15s var(--ease);
+}
+
+.ontology-link-button:hover {
+  background: var(--bg-tint);
+  border-color: var(--border-strong);
+}
+
+.ontology-link-button--primary {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  border-color: var(--accent-fill);
+}
+
+.ontology-link-button--primary:hover {
+  background: var(--accent-fill-hover);
+  border-color: var(--accent-fill-hover);
+  color: var(--on-accent);
+}
+
+.ontology-link-button--primary:disabled {
+  background: var(--surface-sunk);
+  border-color: var(--border);
+  color: var(--text-faint);
+  cursor: default;
+}
+
+/* ---- Edit toggle button (read-only mode) ---- */
+
+/* The toggle is the shared 28px .button; only its icon is set here. */
+.button .ontology-edit-toggle__icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+/* ---- Edit bar (editing mode, sits in header) ---- */
+
+/* Same height as the Edit toggle so entering edit mode never shifts the tab row. */
+.ontology-edit-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 28px;
+  padding: 0 1px 0 var(--sp-2);
+  border-radius: var(--r);
+  border: 1px solid transparent;
+  font-size: var(--fs-sm);
+  flex-shrink: 0;
+  transition:
+    background 0.2s var(--ease),
+    border-color 0.2s var(--ease);
+}
+
+.ontology-edit-toggle-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.ontology-edit-notice {
+  color: var(--success-ink);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.ontology-edit-bar.is-dirty {
+  background: var(--warning-soft);
+  border-color: color-mix(in srgb, var(--warning) 45%, var(--border));
+}
+
+.ontology-edit-bar.is-error {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+
+.ontology-edit-bar__label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.ontology-edit-bar.is-idle .ontology-edit-bar__label {
+  min-height: 22px;
+  padding: 0 7px;
+  border-radius: var(--r);
+  background: var(--warning-soft);
+  color: var(--warning-ink);
+}
+
+.ontology-edit-bar.is-idle .ontology-edit-bar__dot {
+  display: none;
+}
+
+.ontology-edit-bar.is-dirty .ontology-edit-bar__label {
+  color: var(--warning-ink);
+}
+
+.ontology-edit-bar.is-error .ontology-edit-bar__label {
+  color: var(--accent-ink);
+}
+
+.ontology-edit-bar__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  flex-shrink: 0;
+}
+
+.ontology-edit-bar.is-dirty .ontology-edit-bar__dot {
+  background: var(--warning);
+}
+
+.ontology-edit-bar.is-error .ontology-edit-bar__dot {
+  background: var(--accent);
+}
+
+.ontology-edit-bar__stats {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.ontology-edit-bar__sep {
+  color: var(--border);
+}
+
+.ontology-edit-bar__conflicts {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.ontology-edit-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-left: auto;
+}
+
+/* Session actions are the shared 28px .button; Done stands apart from
+   Review and Save so the exit is never mistaken for a commit. */
+.ontology-edit-bar__btn--discard {
+  margin-left: var(--sp-1);
+}
+
+/* Errors, conflicts, and warnings float below the bar so the fixed-height
+   tab row never clips them or pushes the actions off screen. */
+.ontology-edit-bar__messages {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 30;
+  display: grid;
+  gap: var(--sp-2);
+  width: min(480px, 80vw);
+  max-height: 40vh;
+  overflow: auto;
+  padding: var(--sp-2) var(--sp-6) var(--sp-2) var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  box-shadow: var(--shadow-lg);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.ontology-edit-bar__dismiss {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  border: 0;
+  background: none;
+  color: var(--text-faint);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+.ontology-edit-bar__dismiss:hover {
+  color: var(--text);
+}
+
+.ontology-edit-bar__error,
+.ontology-edit-bar__conflict-details {
+  display: grid;
+  gap: 4px;
+  padding-left: var(--sp-2);
+  border-left: 2px solid var(--accent);
+  color: var(--accent-ink);
+}
+
+.ontology-edit-bar__hint {
+  color: var(--text-muted);
+}
+
+.ontology-edit-bar__warnings {
+  color: var(--text-muted);
+}
+
+/* ---- Inline previews ---- */
+
+.ontology-inline-previews {
+  margin-top: var(--sp-6);
+  padding-top: var(--sp-5);
+  border-top: 1px solid var(--border);
+}
+
+.ontology-inline-previews__header {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  align-items: baseline;
+  margin-bottom: var(--sp-3);
+}
+
+.ontology-inline-previews__header h3 {
+  font: var(--label-font);
+  color: var(--label-color);
+  margin: 0;
+}
+
+.ontology-inline-previews__header p {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+}
+
+.ontology-preview-list {
+  display: grid;
+  gap: var(--sp-3);
+}
+
+.ontology-preview-card {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-alt);
+}
+
+.ontology-preview-card__title {
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.ontology-preview-card__body {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ontology-preview-card__actions {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.ontology-muted {
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+}
+
+.ontology-empty {
+  padding: var(--sp-7);
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+
+.ontology-empty--pane {
+  padding: 80px var(--sp-6);
+}
+
+.ontology-empty__icon {
+  display: block;
+  margin: 0 auto var(--sp-4);
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--border-strong);
+  border-radius: 50%;
+}
+
+.ontology-empty__hint {
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+  margin-top: var(--sp-2);
+}
+
+/* ──────────────────────────────────────────────────────────────────────── */
+/* Identity strip + property panel (structural-view phase 1)                */
+/* ──────────────────────────────────────────────────────────────────────── */
+
+.ontology-identity {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-1) 0 var(--sp-3);
+  border: 0;
+  background: var(--surface);
+}
+
+.ontology-identity.is-typed {
+  background: var(--surface);
+}
+
+.ontology-identity--placeholder {
+  border-left-color: var(--border-faint);
+  background: var(--surface-alt);
+}
+
+.ontology-identity__row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.ontology-identity__slot {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+/* The metadata line is one quiet Inter run: label and value share 13px
+   muted type, and dates use tabular figures. */
+.ontology-identity__slot-label {
+  font: 400 var(--fs-sm) / 1.45 var(--font-sans);
+  color: var(--text-muted);
+}
+
+.ontology-identity__row .widget-date {
+  color: var(--text-muted);
+}
+
+.ontology-identity__slot-prefix {
+  color: var(--text-faint);
+  font-weight: 500;
+}
+
+.ontology-identity__flex {
+  flex: 1;
+}
+
+.ontology-identity__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 2px var(--sp-3);
+  border-radius: var(--r);
+  font-size: var(--fs-xs);
+  background: var(--surface-sunk);
+  color: var(--text-muted);
+}
+
+.ontology-identity__chip--dirty {
+  background: var(--warning-soft);
+  color: var(--warning-ink);
+}
+
+.ontology-identity__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-2xl);
+  line-height: 1.18;
+  font-weight: 900;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.ontology-properties {
+  margin: 0 0 var(--sp-5);
+  padding: 0 0 var(--sp-5);
+  border: 0;
+  border-bottom: 1px solid var(--border-faint);
+  border-radius: 0;
+  background: transparent;
+}
+
+.ontology-properties__header {
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--sp-1);
+}
+
+.ontology-properties__label {
+  margin: 0;
+  font: var(--label-font);
+  color: var(--label-color);
+}
+
+.ontology-properties__details-toggle,
+.ontology-properties__empty-toggle {
+  border: 0;
+  border-radius: var(--r-sm);
+  padding: 2px var(--sp-2);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.ontology-properties__details-toggle {
+  margin-left: auto;
+}
+
+/* The chevron hangs in the gutter, so the label starts on the label
+   column, where the hidden rows would. */
+.ontology-properties__empty-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: 24px;
+  margin: var(--sp-1) 0 0 calc(-1 * (16px + var(--sp-1) + 4px));
+  padding-left: 4px;
+}
+
+.ontology-properties__details-toggle:hover,
+.ontology-properties__empty-toggle:hover {
+  color: var(--text);
+  background: var(--bg-tint);
+}
+
+.ontology-properties__details-toggle:focus-visible,
+.ontology-properties__empty-toggle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Rows separate by rhythm, not rules: a muted label column and 30px rows. */
+.ontology-properties__grid {
+  display: grid;
+  grid-template-columns: minmax(112px, 160px) minmax(0, 1fr);
+  column-gap: var(--sp-5);
+  row-gap: 0;
+  margin: 0;
+}
+
+.ontology-properties__row {
+  display: contents;
+}
+
+.ontology-properties__row.is-dirty .ontology-properties__key {
+  color: var(--warning-ink);
+}
+
+.ontology-properties__row.is-missing .ontology-properties__key {
+  color: var(--text-faint);
+  font-style: italic;
+}
+
+.ontology-properties__key {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--text-muted);
+  align-self: start;
+  padding: 5px 0;
+}
+
+.ontology-properties__value {
+  margin: 0;
+  font-size: var(--fs-base);
+  line-height: 20px;
+  color: var(--text);
+  align-self: stretch;
+  min-width: 0;
+  padding: 5px 0;
+}
+
+.ontology-properties__link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--link);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.ontology-properties__link:hover {
+  text-decoration-color: currentcolor;
+}
+
+.ontology-properties__locator-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* ── Widgets ───────────────────────────────────────────────────────────── */
+
+.widget-text {
+  display: inline-block;
+  color: var(--text);
+}
+
+.widget-text--empty {
+  color: var(--text-faint);
+  font-style: italic;
+}
+
+.widget-text--input {
+  display: block;
+  max-height: 12lh;
+  overflow-y: auto;
+  resize: none;
+  font: inherit;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  padding: 2px var(--sp-2);
+  background: var(--surface);
+  color: var(--text);
+  min-width: 120px;
+  width: 100%;
+  max-width: 42rem;
+  box-sizing: border-box;
+}
+
+.widget-text.is-dirty,
+.widget-date.is-dirty,
+.widget-enum.is-dirty {
+  background-color: var(--warning-soft);
+  color: var(--warning-ink);
+  border-radius: var(--r);
+  padding: 0 var(--sp-2);
+}
+
+.widget-enum {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.widget-enum--empty {
+  color: var(--text-faint);
+}
+
+.widget-enum--badge {
+  padding: 2px var(--sp-3);
+  border-radius: 999px;
+  background: var(--surface-sunk);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.widget-enum--unknown {
+  background: var(--warning-soft);
+  color: var(--warning-ink);
+  text-decoration: line-through wavy;
+}
+
+/* Matches .segmented in base.css: a tinted track whose chosen value is a
+   raised surface, never a solid ink fill. */
+.widget-enum--segmented {
+  display: inline-flex;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-sunk);
+  margin: 0;
+  padding: 2px;
+  min-width: 0;
+}
+
+.widget-enum__legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+
+.widget-enum__segment {
+  appearance: none;
+  height: 22px;
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  background: transparent;
+  padding: 0 10px;
+  font: 500 var(--fs-sm) / 1 var(--font-sans);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background 0.1s,
+    color 0.1s;
+}
+
+.widget-enum__segment:hover {
+  color: var(--text);
+}
+
+.widget-enum__segment.is-active {
+  border-color: var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* The identity strip's status edits through a chip that keeps read mode's
+   badge geometry; an invisible native select over it opens the menu. */
+.widget-enum--menu {
+  position: relative;
+  gap: var(--sp-1);
+  padding-right: var(--sp-2);
+  cursor: pointer;
+}
+
+.widget-enum--menu:hover {
+  background: var(--surface-strong);
+  color: var(--text);
+}
+
+.widget-enum--menu:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.widget-enum__chevron {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  color: var(--text-faint);
+}
+
+.widget-enum__select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.widget-enum__segment--unknown {
+  background: var(--warning-soft);
+  color: var(--warning-ink);
+  cursor: default;
+}
+
+.widget-date {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.widget-date-editor {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.widget-date-editor__offset {
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+}
+
+.widget-date-editor__invalid {
+  color: var(--warning-ink);
+  flex-basis: 100%;
+}
+
+.widget-date--empty {
+  color: var(--text-faint);
+}
+
+.widget-date--input {
+  font: inherit;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  padding: 2px var(--sp-2);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.field-editor,
+.field-editor--readonly {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.field-editor--readonly {
+  color: var(--text-muted);
+}
+
+.field-editor__reason {
+  max-width: 28ch;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+}
+
+/* A required-field or load error, unlike a read-only reason, is a problem. */
+.field-editor__reason[role="alert"] {
+  color: var(--accent-ink);
+}
+
+.field-editor__changed {
+  margin-inline-start: var(--sp-2);
+  color: var(--warning-ink);
+  font-size: var(--fs-xs);
+}
+
+.field-editor__select,
+.field-editor__number,
+.field-editor__list {
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.field-editor__select,
+.field-editor__number {
+  min-height: 28px;
+  padding: 3px var(--sp-2);
+}
+
+.field-editor__number {
+  width: 12ch;
+  font-variant-numeric: tabular-nums;
+}
+
+.field-editor__list {
+  min-width: 220px;
+  max-width: min(460px, 55vw);
+  padding: var(--sp-2);
+  resize: vertical;
+  line-height: 1.35;
+}
+
+.field-editor__select:focus-visible,
+.field-editor__number:focus-visible,
+.field-editor__list:focus-visible,
+.field-editor__multi-enum input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.field-editor__chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+
+.field-editor__chips > span {
+  border: 1px solid var(--border-faint);
+  border-radius: 999px;
+  background: var(--surface-sunk);
+  padding: 2px var(--sp-2);
+}
+
+.field-editor__multi-enum {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+.field-editor__multi-enum legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+.field-editor__multi-enum label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px var(--sp-2);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.field-editor__relation {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.field-editor__relation--list {
+  flex-direction: column;
+}
+
+.field-editor__relation-items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.field-editor__relation-item {
+  display: grid;
+  grid-template-columns: minmax(12ch, 1fr) repeat(3, 26px);
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--border-faint);
+  border-radius: var(--r-sm);
+  background: var(--surface-sunk);
+  padding: 2px 3px 2px var(--sp-2);
+}
+
+.field-editor__relation-item button,
+.widget-enum__clear {
+  min-width: 26px;
+  min-height: 26px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.field-editor__relation-item button:hover:not(:disabled),
+.widget-enum__clear:hover {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.field-editor__relation-item button:focus-visible,
+.widget-enum__clear:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.field-editor__relation-item button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.field-editor__empty {
+  color: var(--text-faint);
+  font-style: italic;
+}
+
+.field-editor__select.is-dirty,
+.field-editor__number.is-dirty,
+.field-editor__list.is-dirty,
+.field-editor__chips.is-dirty,
+.field-editor.is-dirty {
+  border-color: var(--warning);
+  background: var(--warning-soft);
+}
+
+/* ──────────────────────────────────────────────────────────────────────── */
+/* Body walker: typed structural view (phase 2)                             */
+/* ──────────────────────────────────────────────────────────────────────── */
+
+.body-narrative {
+  color: var(--text);
+}
+
+.body-narrative + .body-narrative {
+  margin-top: 0.75em;
+}
+
+/* A note's lead line of links ("Home: [[A]] · [[B]]") is metadata about the
+   note, not its prose: it reads quietly above the body in both modes. */
+.ontology-markdown .body-narrative--meta {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.body-section {
+  scroll-margin-top: var(--sp-4);
+}
+
+.body-section__title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+}
+
+.body-section__open {
+  margin-left: auto;
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-faint);
+  font-family: var(--font-sans);
+  font-size: var(--fs-xs);
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: 0;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s var(--ease);
+}
+
+.body-section__title:hover > .body-section__open,
+.body-section__open:focus-visible,
+.body-section__open.is-edit {
+  opacity: 1;
+}
+
+.body-section__open:hover {
+  background: var(--bg-tint);
+  color: var(--text);
+}
+
+/* Collapsible sections read as the note's own headings. The chevron sits in
+   the gutter beside the title, centred on its first line, so titles keep the
+   prose's left edge. It shows while collapsed, and on hover or focus. */
+.body-disclosure {
+  scroll-margin-top: var(--sp-4);
+}
+
+.body-disclosure__summary {
+  display: block;
+  cursor: pointer;
+  list-style: none;
+}
+
+.body-disclosure__summary::-webkit-details-marker {
+  display: none;
+}
+
+.body-disclosure__summary:focus-visible {
+  outline: none;
+}
+
+.body-disclosure__summary:focus-visible .body-disclosure__title {
+  border-radius: var(--r-sm);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.ontology-markdown .body-disclosure__heading {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+/* Collapsed neighbours read as a list of headings, not separate sections. */
+.ontology-markdown
+  .body-disclosure:not([open])
+  > .body-disclosure__summary
+  > .body-disclosure__heading {
+  margin-bottom: 0;
+}
+
+.body-disclosure:not([open])
+  + .body-disclosure
+  > .body-disclosure__summary
+  > .body-disclosure__heading {
+  margin-top: var(--sp-5);
+}
+
+.body-disclosure__chevron {
+  position: absolute;
+  top: calc(0.5lh - 7px);
+  left: -18px;
+  width: 14px;
+  height: 14px;
+  color: var(--text-faint);
+  opacity: 0;
+  transition:
+    opacity 0.12s var(--ease),
+    transform 0.12s var(--ease);
+}
+
+.body-disclosure:not([open]) > .body-disclosure__summary .body-disclosure__chevron,
+.body-disclosure__summary:hover .body-disclosure__chevron,
+.body-disclosure__summary:focus-visible .body-disclosure__chevron {
+  opacity: 1;
+}
+
+.body-disclosure[open] > .body-disclosure__summary .body-disclosure__chevron {
+  transform: rotate(90deg);
+}
+
+.body-disclosure__summary:hover .body-disclosure__chevron {
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .body-disclosure__chevron {
+    transition: none;
+  }
+}
+
+/* Long titles wrap; the excerpt gives way first, then the title. */
+.body-disclosure__title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.body-disclosure__id,
+.body-disclosure__meta,
+.body-disclosure__excerpt {
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+
+.body-disclosure__id {
+  flex: none;
+  font-family: var(--font-mono);
+}
+
+.body-disclosure__meta {
+  flex: none;
+}
+
+.body-disclosure__excerpt {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.body-disclosure[open] > .body-disclosure__summary .body-disclosure__excerpt {
+  visibility: hidden;
+}
+
+.body-disclosure__summary:hover > * > .body-section__open {
+  opacity: 1;
+}
+
+.body-disclosure__heading > .body-section__open {
+  flex: none;
+}
+
+.body-collection {
+  margin: var(--sp-5) 0;
+  border: 1px solid var(--border-faint);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.body-collection__header {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--border-faint);
+}
+
+.body-collection__label {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.body-collection__count {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.body-collection__search {
+  margin-left: auto;
+  min-width: 200px;
+  font: inherit;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  padding: 2px var(--sp-3);
+  background: var(--surface);
+}
+
+.body-collection__empty {
+  padding: var(--sp-5);
+  color: var(--text-faint);
+  font-style: italic;
+  text-align: center;
+}
+
+.body-collection__rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.body-collection__rows li + li .body-collection__row {
+  border-top: 1px solid var(--border-faint);
+}
+
+.body-collection__row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  width: 100%;
+  padding: var(--sp-3) var(--sp-4);
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text);
+  transition: background 0.1s;
+}
+
+.body-collection__row:hover {
+  background: var(--surface-alt);
+}
+
+.body-collection__row-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+/* A type names a note: the neutral .type-chip look, never red. */
+.body-collection__type {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface-sunk);
+  border: 1px solid var(--border);
+  padding: 1px 6px;
+  border-radius: var(--r-sm);
+  white-space: nowrap;
+}
+
+.body-collection__id {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.body-collection__title {
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
+}
+
+.body-collection__status {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.body-collection__summary {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-left: calc(var(--sp-3) * 2);
+}

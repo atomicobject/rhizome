@@ -11,7 +11,7 @@
    - The sigma-powered `.graph-*` chrome (GraphView)
    - Markdown / frontmatter / code-viewer primitives shared by file panes
 
-   Workspace-specific layout lives in `explorer.css` and `ontology.css`.
+   Workspace-specific layout lives in the per-screen stylesheets.
    ========================================================================== */
 
 @import "./fonts.css";
