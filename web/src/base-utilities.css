@@ -47,6 +47,8 @@
   *::before,
   *::after {
     scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
+    /* Zero, not a token 0.01ms: transition-property defaults to all, so any
+       length makes layout read stale widths for a frame, and fitHeader loops. */
+    transition-duration: 0s !important;
   }
 }
