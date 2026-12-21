@@ -95,7 +95,8 @@ test("tests a local-only task draft and reads its result", async ({ page }) => {
   const pause = await page.getByRole("button", { name: "Pause all" }).boundingBox();
   const table = await page.locator(".task-table").boundingBox();
 
-  expect(panel && pause && panel.x + panel.width - pause.x - pause.width).toBe(22);
+  // Pause all is a header tool: its own 9px of padding brings its words to the table's edge.
+  expect(panel && pause && panel.x + panel.width - pause.x - pause.width).toBe(14);
   expect(panel && table && panel.x + panel.width - table.x - table.width).toBe(0);
 
   await expect(page.locator(".task-table thead th").first()).toHaveCSS("padding-left", "22px");

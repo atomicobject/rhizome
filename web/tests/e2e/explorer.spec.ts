@@ -59,9 +59,12 @@ test("root folder containment and folder focus", async ({ page }, testInfo) => {
   await expect(src).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("heading", { name: "Repository totals", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Lines", exact: true })).toBeVisible();
-  await expect(page.locator(".explorer-header__breadcrumb")).toHaveText("src ·");
-  await expect(page.locator(".explorer-header__totals")).toContainText(
-    `of ${notes.toLocaleString("en-US")} notes`,
+  // The header names the folder and counts it; the whole graph's totals are in the tip.
+  await expect(page.locator(".view-header__fact")).toHaveText("src");
+  await expect(page.getByRole("button", { name: "About this page" })).toHaveAccessibleDescription(
+    new RegExp(
+      `${notes.toLocaleString("en-US")} notes · ${code.toLocaleString("en-US")} code files in all`,
+    ),
   );
 
   const expandedNodes = nodeCount(
