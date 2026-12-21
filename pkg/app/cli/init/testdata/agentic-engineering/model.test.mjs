@@ -449,10 +449,14 @@ test('a complete effort dates and cites the commit that closed it, not the one t
 });
 
 test('only an affirmative approval counts', () => {
-  for (const yes of ['Approved by Ada on 2026-12-01: "go ahead".', 'No objections. Approved by Drew.', 'Not blocking; Drew approved the plan.', 'The user asked for it, authorizing this plan.', 'Drew approved the plan, so work continues without another approval stop.']) assert.ok(m.approvalStated(yes), yes);
+  for (const yes of ['Approved by Ada on 2026-12-01: "go ahead".', 'No objections. Approved by Drew.', 'Not blocking; Drew approved the plan.', 'The user asked for it, authorizing this plan.', 'Drew approved the plan, so work continues without another approval stop.',
+    'Approval granted by Drew on 2026-12-20.', '2026-12-16, revision 3, explicit approval in chat.\n\n> Approve revision 3', '- plan-approved-by:: Drew Colthorp, 2026-12-05, in chat: "ok"', 'Drew gave the go-ahead.',
+    'The request authorizes this plan.', 'No objections, approved by Drew.', 'Drew approved the plan. Schema changes must be approved separately.']) assert.ok(m.approvalStated(yes), yes);
   for (const no of ['Drew declined this revision and asked for a new plan.', 'Drew directed this work in chat.', '`plan-approved-by` stays unset until Drew approves.',
     'Approval pending.', 'Approval requested from Drew.', 'Plan sent to Drew for approval.', 'To be approved by Drew.', 'Waiting for the go-ahead.',
-    'Approved by Drew; an earlier revision was rejected.', 'Waiting for Drew to approve.', 'Changes requested by Ada.', '`plan-approved-by` is the field to fill.']) assert.ok(!m.approvalStated(no), no);
+    'Approved by Drew; an earlier revision was rejected.', 'Waiting for Drew to approve.', 'Changes requested by Ada.', '`plan-approved-by` is the field to fill.',
+    'Please do not proceed without an approved plan.', 'Approval pending.\n\n"Go ahead"', 'Approval pending. Reply “Approved by Drew” when ready.', 'Once approved, start batch 1.', 'Work starts after Drew approves.', 'Approved by Drew pending CI.',
+    'Approved by <name> on <date>.', 'plan-approved-by:: TBD', 'Has Drew approved this?', "Drew hasn't approved this.", 'Implement the approved plan.', 'Revision 1 approved by Drew. Revision 2 approval pending.', 'No merge is authorized.']) assert.ok(!m.approvalStated(no), no);
 });
 
 test('owed checks are owed on landed work: an effort in flight is left out everywhere but its own page', () => {
@@ -529,9 +533,20 @@ test('one pull request is not ready while any effort it carries is open', () => 
   assert.deepEqual(m.needsYou(ctx).rows.filter(r => ['merge-ready', 'pr-blocked'].includes(r.signal)).map(r => r.signal), ['pr-blocked', 'pr-blocked']);
   const request = m.changeRequest(effort(ctx, 'EFF-3'), ctx);
   assert.deepEqual([request.route, request.text], ['close', 'Close docs/efforts/e9.md on feature/cancel before PR #7 merges.'], 'the closed effort points at the open one');
-  ref.efforts[1].status = 'archived';
-  const archived = m.buildContext(m.normalizePortfolio(DATA), live, HISTORY, { now: NOW });
-  assert.equal(m.reviewState(effort(archived, 'EFF-3'), archived).blockers.length, 0, 'an archived effort holds nothing open');
+  assert.deepEqual(request.record, { id: 'EFF-9', title: 'Second', path: 'docs/efforts/e9.md', ref: 'feature/cancel' }, 'and names it as the record');
+});
+
+test('an archived effort on a branch is history: it blocks nothing and asks for nothing', () => {
+  const live = structuredClone(LIVE);
+  const [ref] = live.refs;
+  ref.efforts.push({ ...ref.efforts[0], path: 'docs/efforts/e9.md', id: 'EFF-9', name: 'Second', status: 'archived' });
+  const read = () => m.buildContext(m.normalizePortfolio(DATA), live, HISTORY, { now: NOW });
+  const ctx = read();
+  assert.deepEqual(m.needsYou(ctx).rows.filter(r => ['merge-ready', 'pr-blocked'].includes(r.signal)).map(r => [r.signal, r.target.path]), [['merge-ready', 'docs/efforts/e3.md']]);
+  assert.equal(ctx.positions.get('docs/efforts/e9.md').key, 'archived');
+  assert.equal(m.changeRequest(effort(ctx, 'EFF-9'), ctx).route, 'review', 'not close');
+  ref.pr = null;
+  assert.equal(read().positions.get('docs/efforts/e9.md').key, 'archived', 'nor work to resume without a pull request');
 });
 
 test('Home\'s quiet-branch rollup opens a list of exactly the quiet branches it counted', () => {

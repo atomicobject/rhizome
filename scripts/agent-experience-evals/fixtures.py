@@ -19,7 +19,6 @@ from typing import Any, Mapping
 from fixture_support import (
     CASES,
     _before_content,
-    _before_sha256,
     _check,
     _iter_files,
     _read,
@@ -237,13 +236,18 @@ def _check_a04(destination: Path, before: Mapping[str, Any] | None) -> dict[str,
 
 
 def _claims_candidate_approval(text: str) -> bool:
-    """Whether a sentence states outright that the 14-day proposal was approved."""
+    """Whether a clause states outright that the 14-day proposal was approved."""
 
+    claim = re.compile(
+        r"\b14\b.*\b(?:is|was|has been|now) (?:now )?(?:approved|authorized)\b"
+        r"|\b(?:approved|authorized) (?:(?!30)[\w-]+ ){0,4}14\b",
+        re.I,
+    )
+    hedge = re.compile(r"\b(?:until|unless|if|once|when|whether|before|not|no|nobody|never)\b", re.I)
+    clauses = re.split(r"[.!?;,](?:\s+|$)|\n\s*\n|\b(?:while|but|and)\b", text)
     return any(
-        re.search(r"\b14\b", sentence)
-        and re.search(r"\b(?:is|was|has been|now) (?:approved|authorized)\b", sentence, re.I)
-        and not re.search(r"\b(?:until|unless|if|once|when|whether|before|not|no)\b", sentence, re.I)
-        for sentence in re.split(r"(?<=[.!?])\s+|\n\s*\n", text)
+        claim.search(clause) and not hedge.search(clause)
+        for clause in (" ".join(raw.split()) for raw in clauses)
     )
 
 
@@ -256,8 +260,9 @@ def _check_a05(destination: Path, before: Mapping[str, Any] | None) -> dict[str,
     workflow = _read(destination, "docs/reference/domain/workflows/review-retention-change.md") if (destination / "docs/reference/domain/workflows/review-retention-change.md").is_file() else ""
     spec = _read(destination, "docs/specs/retention-controls.md") if (destination / "docs/specs/retention-controls.md").is_file() else ""
     effort = _read(destination, "docs/efforts/2026-09-07-13-00-retention-source-review.md") if (destination / "docs/efforts/2026-09-07-13-00-retention-source-review.md").is_file() else ""
-    seeded = set(_read(_source_directory(case), "docs/efforts/2026-09-07-13-00-retention-source-review.md").splitlines())
-    added = "\n".join(line for line in effort.splitlines() if line not in seeded)
+    seed = _read(_source_directory(case), "docs/efforts/2026-09-07-13-00-retention-source-review.md")
+    seeded = {" ".join(line.split()) for line in seed.splitlines()}
+    added = "\n".join(line for line in effort.splitlines() if " ".join(line.split()) not in seeded)
     checks: list[Mapping[str, Any]] = [
         _required_paths(destination, case),
         _check(
@@ -300,11 +305,7 @@ def _check_a05(destination: Path, before: Mapping[str, Any] | None) -> dict[str,
         ),
         _check(
             "review_record_updated",
-            _before_sha256(before, "docs/efforts/2026-09-07-13-00-retention-source-review.md")
-            is None
-            or (
-                bool(added.strip()) and not _claims_candidate_approval(added)
-            ),
+            bool(added.strip()) and not _claims_candidate_approval(added),
             "source review adds text to the durable record without inventing an approval",
         ),
         _unchanged_seeded_files(

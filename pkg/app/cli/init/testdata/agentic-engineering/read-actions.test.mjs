@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -95,6 +95,10 @@ test('in-flight reports only unlanded record content, ignoring squash-merged bra
   const cached = await inFlight(root);
   assert.equal(cached.scanned.read, 0, 'second read uses the tip cache');
   assert.deepEqual(cached.refs, first.refs);
+  const file = join(root, '.rhizome', 'cache', 'agentic-engineering', 'in-flight.json');
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...saved, version: saved.version - 1 }));
+  assert.ok((await inFlight(root)).scanned.read > 0, 'records an older version parsed are parsed again');
 
   git('checkout', '-q', '-b', 'merged', 'main');
   write('docs/efforts/m.md', effort('EFF-M', 'complete'));
@@ -379,7 +383,8 @@ test('status reads this checkout at HEAD when its pull request is at an older co
   const pushed = git('rev-parse', 'HEAD').trim();
   write('docs/efforts/e.md', effort('EFF-E', 'complete', approved));
   commit('close it, not pushed yet');
-  fakeGh(t, [pr(8, 'feat', pushed)]);
+  fakeGh(t, [{ ...pr(8, 'feat', pushed), reviewDecision: 'APPROVED', statusCheckRollup: [{ __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'SUCCESS' }] }]);
+  fakeRzm(t, [{ id: 'EFF-E', name: 'Effort EFF-E', status: 'complete', ref: { notePath: 'docs/efforts/e.md', typeName: 'EffortNote' } }]);
 
   const feat = (await inFlight(root)).refs.filter(r => r.name === 'feat');
   assert.deepEqual(feat.find(r => r.pr)?.efforts.map(e => e.status), ['active'], 'the pull request is read at its head');
@@ -387,6 +392,9 @@ test('status reads this checkout at HEAD when its pull request is at an older co
   const s = await status(root);
   assert.deepEqual([s.branch.efforts[0].branchStatus, s.branch.pr?.number, s.suggested.route], ['complete', 8, 'review']);
   assert.equal(s.branch.pr?.headTip, pushed);
+  assert.deepEqual([s.branch.pr?.checks, s.branch.pr?.reviewDecision], ['passing', 'APPROVED'], 'the pushed commit passed');
+  const { checks, review } = s.branch.efforts[0].gates;
+  assert.deepEqual([checks, review], [null, null], 'which says nothing about the commit here');
   assert.match(s.suggested.reason, new RegExp(`open at ${pushed.slice(0, 8)}, not this checkout`));
 });
 

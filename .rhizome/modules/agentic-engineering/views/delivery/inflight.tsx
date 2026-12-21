@@ -50,7 +50,8 @@ const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 /** A change's state in words, said alike on Home and In flight: what blocks its pull request, or its position. */
 export function changeState(ctx: Context, r: FlightRow) {
   const read = reviewState(r.effort, ctx);
-  if (read) return cap(read.blockers.length ? read.blockers.join(", ") : "ready to merge");
+  if (read?.blockers.length) return cap(read.blockers.join(", "));
+  if (read) return `Ready to merge${read.pr.checks === "none" ? ", no checks reported" : ""}`;
   return r.position.label;
 }
 
@@ -66,13 +67,15 @@ export function changeAction(
   entry?: Parameters<typeof changeRequest>[2],
 ) {
   const pr = changeRequest(effort, ctx, entry ?? liveEntry(effort, ctx));
-  if (pr) return { label: pr.ask, text: modelRequest(pr, [at]), draft: pr.blocked };
+  if (pr) return { label: pr.ask, text: modelRequest(pr, [pr.record ?? at]), draft: pr.blocked };
   if (position?.key === "in-review")
     return {
       label: "Check it is ready to merge",
       text: reviewChange(at, null, position.reason),
       draft: false,
     };
+  if (position?.key === "archived")
+    return { label: "Review it", text: reviewChange(at, null, position.reason), draft: false };
   if (position?.key === "landed-open")
     return { label: "Close it", text: closeEffort(at, position.reason), draft: true };
   return { label: "Resume it", text: resumeEffort(at, position?.reason), draft: true };

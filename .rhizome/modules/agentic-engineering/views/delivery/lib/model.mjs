@@ -246,36 +246,55 @@ export function owedKind(title) {
   return m?.[1].replace(/:$/, "").trim() || "check";
 }
 
-// Words for the act only: the nouns ("approval", "sign-off") also name what is still being asked for.
-const APPROVED =
-  /\b(approv(ed|es)|authori[sz](ed|es|ing)|signed[- ]off|lgtm|go[- ]ahead|green-?lit|accepted)\b/i;
+// The act of approving. "An approved plan" only describes one, and "approval" alone may still be asked for.
+const APPROVES =
+  /(?<!\b(?:an?|the|any|each|every|no)\s|['’]s\s)\b(?:approve[ds]|authori[sz](?:ed|es|ing)|accepted|signed[- ]off|green-?lit|lgtm)\b|\bapproval (?:(?:is|was|has been) )?(?:granted|given|received|covers)\b|\b(?:gave|given|granted)\b[^,]*?\b(?:approval|sign-?off|go[- ]ahead)\b|\bgo[- ]ahead (?:from|by|counts)\b|\bexplicit approval (?:in|from|by)\b/gi;
+// Before the act in its sentence, these make it a condition, a request, or a denial.
+const NOT_YET =
+  /\b(?:if|until|unless|once|whether|without|not|never|nobody)\b|n['’]t\b|\b(?:awaiting|waiting|pending|needs?|requires?|requested|requesting|seeking|please)\b[^,]*$|\b(?:when(?:ever)?|before|after|to|must|should|will|would|can|may|could|no)(?: [\w'’]+){0,3} $/i;
+// Right after the act, these make it conditional.
+const ONLY_IF = /^(?: [\w'’-]+){0,6} (?:if|once|unless|until|provided|pending|subject to)\b/i;
+/** Anywhere in the section, a refusal or an approval still owed outweighs an approval of something else. */
 const NOT_APPROVED = new RegExp(
   [
     "\\b(declin|reject|denie|deny|withdr[ae]w|revok|rescind|veto|disapprov|unapprov)\\w*",
     "\\bchanges requested|\\brequested changes",
     "\\b(asked|asks|asking) for (a |an )?(new|revised|different|another) plan",
-    "\\b(not|never|no longer)( yet)? (approved|authori[sz]ed|signed off)",
+    "\\b(not|never|no longer)( yet)?( been)? (approved|authori[sz]ed|signed off)",
     "\\bno (approval|approver|sign-?off)",
     "\\b(awaiting|waiting|pending|needs?|requires?|until)\\b[^.;]*\\b(approv|authori[sz]|sign-?off|go[- ]ahead)",
-    "\\b(to|must|should|will) be (approved|authori[sz]ed|signed[- ]off|accepted)",
+    "\\bapproval( is| was| still| remains)* (pending|requested|outstanding|needed|required)\\b",
+    "\\bapproved by (<|_|tbd\\b|no one\\b|nobody\\b|none\\b)",
   ].join("|"),
   "i",
 );
 
 /**
- * Whether a Plan Approval section affirmatively states an approval: an approval word ("approved",
- * "authorized", "go-ahead") and no rejection or condition ("declined", "asked for a new plan", "not yet
- * approved", "until Drew approves"). Unclear prose is not an approval; an agent reads the section.
+ * Whether a Plan Approval section states an approval in its own words: a sentence that says someone
+ * approved ("Approved by Ada", "the request authorizes this plan", "approval granted"), with no
+ * condition or refusal. Quoted words do not count, since a quote may be an example or a request.
+ * Unclear prose is not an approval; an agent reads the section.
  */
 export function approvalStated(text) {
-  // The field name `plan-approved-by` is not an approval.
   const t = String(text ?? "")
     .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/plan-approved-by/gi, "")
-    .replace(/^[\s>*_-]+/gm, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return APPROVED.test(t) && !NOT_APPROVED.test(t);
+    // The field name is not an approval; the field with a name in it is.
+    .replace(/plan-approved-by::\s*(?=\[\[|[A-Z][a-z])/g, "Approved by ")
+    .replace(/plan-approved-by/gi, "");
+  if (NOT_APPROVED.test(t.replace(/\s+/g, " "))) return false;
+  return t
+    .replace(/^\s*>.*$/gm, "")
+    .replace(/"[^"]*"|“[^”]*”/g, "")
+    .split(/(?<=[.!?;])\s+|\n\s*\n|\n(?=\s*(?:[-*+]|\d+[.)])\s)/)
+    .map((s) => s.replace(/[*_\s]+/g, " "))
+    .some(
+      (s) =>
+        !/\?\s*$/.test(s) &&
+        [...s.matchAll(APPROVES)].some(
+          (m) =>
+            !NOT_YET.test(s.slice(0, m.index)) && !ONLY_IF.test(s.slice(m.index + m[0].length)),
+        ),
+    );
 }
 
 /** A decision item's bold title when it has one, else its first sentence. */
@@ -740,6 +759,12 @@ export function effortPosition(effort, ctx, entry = liveEntry(effort, ctx)) {
         ? `not on ${base}`
         : `different on ${base}`;
     const pr = entry.ref.pr;
+    if (entry.snapshot.status === "archived")
+      return {
+        key: "archived",
+        label: "Archived",
+        reason: `Archived on ${entry.ref.name}, ${where}${pr ? `; PR #${pr.number}` : ""}.`,
+      };
     if (pr && (pr.state ?? "OPEN") === "OPEN") {
       return {
         key: "in-review",
@@ -877,30 +902,37 @@ export function readyBySpec(ctx) {
 
 // ---------- Home: needs you ----------
 
+/** Authored statuses that leave an effort nothing to close. */
+const CLOSED = new Set(["complete", "archived"]);
+
 const prOf = (effort, ctx) => liveEntry(effort, ctx)?.ref.pr ?? null;
 
 /**
  * An effort's pull request with what blocks it from merging; null when no pull request is read.
  * `entry` names the live ref to read, as on a branch's page; by default the one liveEntry picks.
- * `unclosed` is the effort to close first: this one, else another the same pull request would land open.
+ * `sibling` is another effort the same pull request would land open, when this one is closed.
  */
 export function reviewState(effort, ctx, entry = liveEntry(effort, ctx)) {
   const pr = entry?.ref.pr;
   if (!pr) return null;
   const status = entry.snapshot.status ?? effort.status;
   const blockers = prBlockers(pr, status);
-  if (status !== "complete") return { pr, entry, blockers, unclosed: effort.path };
-  const other = (entry.ref.efforts ?? []).find((s) => {
-    const e = ctx.effortsByPath.get(s.path);
-    return (
-      s.path !== effort.path &&
-      !["complete", "archived"].includes(s.status) &&
-      !(e && staleCopy(e, ctx, { ref: entry.ref, snapshot: s }))
+  const closed = CLOSED.has(status);
+  const sibling = closed
+    ? (entry.ref.efforts ?? []).find((s) => {
+        const e = ctx.effortsByPath.get(s.path);
+        return (
+          s.path !== effort.path &&
+          !CLOSED.has(s.status ?? "") &&
+          !(e && staleCopy(e, ctx, { ref: entry.ref, snapshot: s }))
+        );
+      })
+    : undefined;
+  if (sibling)
+    blockers.push(
+      `${sibling.path} is not closed on the branch (status ${sibling.status || "unset"})`,
     );
-  });
-  if (other)
-    blockers.push(`${other.path} is not closed on the branch (status ${other.status || "unset"})`);
-  return { pr, entry, blockers, unclosed: other?.path ?? null };
+  return { pr, entry, blockers, closed, sibling };
 }
 
 export function prBlockers(pr, snapshotStatus) {
@@ -913,7 +945,7 @@ export function prBlockers(pr, snapshotStatus) {
   if (pr.mergeable === "CONFLICTING") out.push("it has conflicts");
   // GitHub reports UNKNOWN until it has computed mergeability; that is not yet a yes.
   else if (pr.mergeable !== "MERGEABLE") out.push("mergeability is not checked yet");
-  if (snapshotStatus !== "complete")
+  if (!CLOSED.has(snapshotStatus))
     out.push(`the effort is not closed on the branch (status ${snapshotStatus || "unset"})`);
   return out;
 }
@@ -921,7 +953,8 @@ export function prBlockers(pr, snapshotStatus) {
 /**
  * What to ask about an effort's pull request, alike on Home, In flight, and the effort pages: close
  * the effort on its branch first, clear what blocks the pull request, or confirm it is ready.
- * `ask` names the action for the control that sends it. Null when no live pull request was read.
+ * `ask` names the action for the control that sends it, and `record` the effort it is about when that
+ * is not this one. Null when no live pull request was read.
  * @param {Effort} e
  * @param {Context} ctx
  * @param {{ ref: LiveRef, snapshot: RefEffort } | null} [entry]
@@ -929,7 +962,7 @@ export function prBlockers(pr, snapshotStatus) {
 export function changeRequest(e, ctx, entry = liveEntry(e, ctx)) {
   const read = reviewState(e, ctx, entry);
   if (!read) return null;
-  const { pr, blockers, unclosed } = read;
+  const { pr, blockers, closed, sibling } = read;
   const on = read.entry.ref.name;
   if (!blockers.length)
     return {
@@ -938,12 +971,15 @@ export function changeRequest(e, ctx, entry = liveEntry(e, ctx)) {
       blocked: false,
       text: `Confirm PR #${pr.number} (${e.path} on ${on}) is ready to merge, then report what is left for me.`,
     };
-  return unclosed
+  return !closed || sibling
     ? {
         route: "close",
         ask: "Close it on the branch",
         blocked: true,
-        text: `Close ${unclosed} on ${on} before PR #${pr.number} merges.`,
+        text: `Close ${sibling?.path ?? e.path} on ${on} before PR #${pr.number} merges.`,
+        ...(sibling && {
+          record: { id: sibling.id, title: sibling.name, path: sibling.path, ref: on },
+        }),
       }
     : {
         route: "review",

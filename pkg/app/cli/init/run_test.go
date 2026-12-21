@@ -2786,6 +2786,7 @@ func TestRun_GeneratedClaudeMdIncludesTeamRulesInAgentsMd(t *testing.T) {
 		"created by an older init":   {"# Claude\n\n" + block + "\n\n" + starter + "\n", true},
 		"written by a person":        {"# Claude\n\nOur own rules.\n", false},
 		"person's text around block": {"# Claude\n\n" + block + "\n\nOur own rules.\n", false},
+		"person's heading":           {"# Claude Team Rules\n\nOur own rules.\n\n" + block + "\n", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -2811,6 +2812,31 @@ func TestRun_GeneratedClaudeMdIncludesTeamRulesInAgentsMd(t *testing.T) {
 				} else {
 					require.Contains(t, claude, "Our own rules.")
 				}
+			}
+		})
+	}
+}
+
+// The include can sit inside the managed block, where an update would drop it.
+func TestRun_ClaudeMdIncludeInsideManagedBlockIsKeptOnce(t *testing.T) {
+	t.Parallel()
+	block := managedRhizomeBlockStart + "\n@AGENTS.md\n" + managedRhizomeBlockEnd
+	for name, claude := range map[string]string{
+		"person's heading": "# Claude Team Rules\n\n" + block + "\n",
+		"generated header": "# Claude\n\n" + block + "\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			env := testkit.Env(t)
+			env.LookupEnv = os.LookupEnv
+			root := t.TempDir()
+			require.NoError(t, os.Mkdir(filepath.Join(root, ".claude"), 0o755))
+			writeTestFile(t, root, "CLAUDE.md", claude)
+			for range 2 {
+				require.NoError(t, Run(RunOptions{Env: env, Dir: root, Workflow: templateAgenticEngineering, Stdout: io.Discard, Stderr: io.Discard}))
+				got := readTestFile(t, root, "CLAUDE.md")
+				require.Equal(t, 1, strings.Count(got, "\n@AGENTS.md\n")+strings.Count(got[:min(len(got), 11)], "@AGENTS.md\n"), got)
+				require.Equal(t, strings.Contains(claude, "Team Rules"), strings.Contains(got, "# Claude Team Rules\n"), got)
 			}
 		})
 	}

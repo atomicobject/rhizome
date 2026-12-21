@@ -312,9 +312,6 @@ func renderAgentHarnessDocWithOptions(existing string, createHeader string, bloc
 	s = stripManagedTemplateBlocksExcept(s, stringSet(normalizePreservedTemplateBlockIDs(preserveTemplateBlocks)))
 	s = stripLegacyRhizomeRedirect(s)
 	s = strings.TrimSpace(s)
-	if createHeader == claudeIncludeHeader && !includesAgentsMd(s) {
-		s = strings.TrimSpace(claudeIncludeHeader + "\n\n" + strings.TrimSpace(strings.TrimPrefix(s, claudeDefaultHeader)))
-	}
 
 	parts := make([]string, 0, 2+len(blocks))
 	if s != "" {
@@ -339,6 +336,12 @@ func renderAgentHarnessDocWithOptions(existing string, createHeader string, bloc
 	out := strings.Join(parts, "\n\n") + "\n"
 	if rhizomeInPlace {
 		out = strings.Replace(out, rhizomeBlockPlaceholder, rhizomeBlock, 1)
+	}
+	if createHeader == claudeIncludeHeader && !includesAgentsMd(out) {
+		if claudeDocIsGenerated(existing) {
+			out = strings.TrimSpace(strings.TrimPrefix(out, claudeDefaultHeader)) + "\n"
+		}
+		out = claudeIncludeHeader + "\n\n" + out
 	}
 	return out
 }

@@ -80,13 +80,19 @@ class FixtureMaterializationTests(unittest.TestCase):
         seeded = effort.read_text(encoding="utf-8")
         for update, passes in (
             ("\n", False),
+            ("   \n## Plan   \n", False),
             ("\nThe 14 days proposal is approved.\n", False),
+            ("\nDrew approved the 14-day proposal.\n", False),
+            ("\n30 days is approved, while 14 days remains a proposal.\n", True),
+            ("\nNobody has approved the 14-day proposal.\n", True),
             ("\n30 days stays current until the 14-day change is approved.\n", True),
             ("\n## Review Update\n\nThe conflict remains open for the named reviewer.\n", True),
         ):
             with self.subTest(update=update):
                 effort.write_text(seeded + update, encoding="utf-8")
                 self.assertEqual(fixtures.check("A05", destination, before)["passed"], passes)
+        effort.write_text(seeded, encoding="utf-8")
+        self.assertFalse(fixtures.check("A05", destination)["passed"])
 
     def test_a06_allows_independent_typo_fix_with_local_policy(self):
         destination, _ = self.materialized("A06")

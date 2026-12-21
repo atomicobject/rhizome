@@ -74,7 +74,7 @@ jobs:
             team_api:
               - '{services/team-api/**,scripts/team-api/**,pkg/{diagnostics,fileio,typesafe,teamapi}/**,go.mod,go.sum,.github/workflows/ci.yml}'
             cloudproto:
-              - '{tools/cloudproto/**,pkg/fileio/**,go.mod,go.sum,.github/workflows/ci.yml}'
+              - '{tools/cloudproto/**,pkg/{fileio,markdownsyntax,paths,sqliteutil}/**,go.mod,go.sum,.github/workflows/ci.yml}'
             starter_scripts:
               - '{pkg/app/cli/init/templates/starters/**,pkg/app/cli/init/testdata/**,pkg/app/cli/init/starter_scripts*_test.go,pkg/app/cli/init/starter_node_test.go,testdata/{ao-kb*,agentic-engineering,integration/python-app}/**,go.mod,go.sum,.github/workflows/ci.yml}'
             runtime_evidence:

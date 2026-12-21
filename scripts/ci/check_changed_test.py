@@ -177,7 +177,13 @@ class GitDiscoveryTest(unittest.TestCase):
         self.assertIn("-race", mod_steps[0].command)
         relay = "tools/cloudproto/aws/relay"
         self.assertEqual(cc.affected_cloudproto_modules([f"{relay}/pooled_test.go"]), [relay])
+        aws = "tools/cloudproto/aws"
+        self.assertEqual(
+            cc.affected_cloudproto_modules([f"{aws}/direct/validate.go"]),
+            [f"{aws}/{m}" for m in ("cloudserver", "cloudsplit", "direct", "experiment", "nitropool")],
+        )
         self.assertIn(relay, cc.affected_cloudproto_modules(["pkg/fileio/atomic.go"]))
+        self.assertIn(f"{aws}/cloudsplit", cc.affected_cloudproto_modules(["pkg/markdownsyntax/x.go"]))
         self.assertEqual(cc.affected_cloudproto_modules(["docs/x.md"]), [])
 
 

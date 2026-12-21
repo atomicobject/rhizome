@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -87,6 +88,9 @@ CONTENT_DIRS = (
 
 CONTENT_FILES = ("AGENTS.md", "CLAUDE.md")
 
+
+# Root packages the nested Cloud modules import, also listed in the cloudproto filter in ci.yml.
+CLOUDPROTO_ROOT_DIRS = ("pkg/fileio/", "pkg/markdownsyntax/", "pkg/paths/", "pkg/sqliteutil/")
 
 CLOUDPROTO_OFFLINE_ENV = (
     ("AWS_EC2_METADATA_DISABLED", "true"),
@@ -243,9 +247,20 @@ def cloudproto_modules(root: str = ".") -> list[str]:
     return sorted(os.path.dirname(f) for f in out.splitlines())
 
 
+def cloudproto_dependents(module: str, modules: list[str], root: str = ".") -> set[str]:
+    """The module and the ones whose go.mod replaces it with its local directory."""
+    out = {module}
+    for mod in modules:
+        with open(os.path.join(root, mod, "go.mod"), encoding="utf-8") as f:
+            local = re.findall(r"=> (\.\S+)", f.read())
+        if module in (os.path.normpath(os.path.join(mod, path)) for path in local):
+            out.add(mod)
+    return out
+
+
 def affected_cloudproto_modules(changed: list[str]) -> list[str]:
     if any(
-        sel.under(f, "pkg/fileio/") or f in ("go.mod", "go.sum")
+        any(sel.under(f, d) for d in CLOUDPROTO_ROOT_DIRS) or f in ("go.mod", "go.sum")
         for f in changed
     ):
         return cloudproto_modules()
@@ -253,7 +268,7 @@ def affected_cloudproto_modules(changed: list[str]) -> list[str]:
         return []
     modules = cloudproto_modules()
     matched = [mod for mod in modules if any(sel.under(f, mod + "/") for f in changed)]
-    return matched or modules
+    return sorted(set().union(*(cloudproto_dependents(mod, modules) for mod in matched))) or modules
 
 
 def build_plan(
