@@ -74,7 +74,7 @@ body:has(.aep-panel) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.aep-name::first-letter {
+.aep-owed .aep-name::first-letter {
   text-transform: uppercase;
 }
 .aep-end {
