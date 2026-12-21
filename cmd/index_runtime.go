@@ -108,6 +108,8 @@ func (commandOptions *indexInvocationOptions) renderRuntimeIndexJob(ctx context.
 	stderr := cmd.ErrOrStderr()
 	bar := newCLIProgressBar(stderr)
 	defer bar.Close()
+	restoreDiagnostics := bar.WrapDiagnostics(ctx)
+	defer restoreDiagnostics()
 	logOut := bar.WrapWriter(stderr)
 
 	// The stream must survive the interrupt that cancels the job so the
@@ -150,6 +152,7 @@ func (commandOptions *indexInvocationOptions) renderRuntimeIndexJob(ctx context.
 		}
 		return nil
 	})
+	restoreDiagnostics()
 	bar.Close()
 	if err != nil {
 		if wasInterrupted(interrupted) {

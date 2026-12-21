@@ -104,14 +104,35 @@ func (r *Recorder) SetStderr(writer io.Writer) func() {
 	previous := r.opts.Stderr
 	r.opts.Stderr = writer
 	r.mu.Unlock()
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			r.mu.Lock()
-			r.opts.Stderr = previous
-			r.mu.Unlock()
-		})
+	return r.restoreStderr(previous)
+}
+
+// WrapStderr decorates the console destination for a scoped operation. It
+// returns an idempotent restore function and skips disabled destinations.
+func (r *Recorder) WrapStderr(wrap func(io.Writer) io.Writer) func() {
+	if r == nil || wrap == nil {
+		return func() {}
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	previous := r.opts.Stderr
+	if previous == nil || previous == io.Discard {
+		return func() {}
+	}
+	wrapped := wrap(previous)
+	if wrapped == nil {
+		wrapped = io.Discard
+	}
+	r.opts.Stderr = wrapped
+	return r.restoreStderr(previous)
+}
+
+func (r *Recorder) restoreStderr(previous io.Writer) func() {
+	return sync.OnceFunc(func() {
+		r.mu.Lock()
+		r.opts.Stderr = previous
+		r.mu.Unlock()
+	})
 }
 
 // Retains reports whether an event at level would be written to retained files.

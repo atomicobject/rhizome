@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"log"
+	"log/slog"
 	"os"
 	"strings"
 	"testing"
@@ -127,6 +128,43 @@ func TestProgressAwareWriterRestoresBarAfterLogLine(t *testing.T) {
 	require.GreaterOrEqual(t, strings.Count(text, "Indexing ["), 2)
 	bar.Update(10, 10)
 	require.Contains(t, raw.String(), "100%")
+}
+
+func TestProgressDiagnosticsClearsAndRepaintsBar(t *testing.T) {
+	t.Parallel()
+
+	var raw bytes.Buffer
+	tty := fakeTerminalWriter{Writer: &raw}
+	bar := newProgressBarWithLabel(tty, "Indexing code and notes")
+	bar.showCounts = false
+	recorder, err := diagnostics.Open(t.TempDir(), diagnostics.Options{Disabled: true, Stderr: tty})
+	require.NoError(t, err)
+	defer recorder.Close()
+	ctx := diagnostics.WithRecorder(t.Context(), recorder)
+	defer bar.WrapDiagnostics(ctx)()
+	bar.Update(77, 100)
+	recorder.Event(ctx, slog.LevelWarn, "index", "index.warning", "index warning")
+
+	output := raw.String()
+	require.NotContains(t, output, "77%WARN")
+	require.Regexp(t, `77%\r +\rWARN \[index\] index\.warning: index warning\n\rIndexing code and notes .*77%$`, output)
+}
+
+func TestProgressDiagnosticsKeepsDiscardedStderrQuiet(t *testing.T) {
+	t.Parallel()
+
+	var raw bytes.Buffer
+	bar := newProgressBarWithLabel(fakeTerminalWriter{Writer: &raw}, "Indexing code and notes")
+	recorder, err := diagnostics.Open(t.TempDir(), diagnostics.Options{Disabled: true, Stderr: io.Discard})
+	require.NoError(t, err)
+	defer recorder.Close()
+	ctx := diagnostics.WithRecorder(t.Context(), recorder)
+	defer bar.WrapDiagnostics(ctx)()
+	bar.Update(77, 100)
+	beforeWarning := raw.String()
+	require.Contains(t, beforeWarning, "77%")
+	recorder.Event(ctx, slog.LevelWarn, "index", "index.warning", "index warning")
+	require.Equal(t, beforeWarning, raw.String())
 }
 
 func TestProgressBarUpdatePercentOnly(t *testing.T) {

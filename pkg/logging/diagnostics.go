@@ -216,30 +216,44 @@ func (standardBridge) Write(data []byte) (int, error) {
 	if len(bounded) > 8192 {
 		bounded = bounded[:8192]
 	}
-	text := strings.ToLower(strings.TrimSpace(string(bounded)))
+	header, _, _ := strings.Cut(strings.TrimSpace(string(bounded)), "\n")
+	header = strings.ToLower(strings.TrimSpace(header))
+	component, body := "legacy", header
+	for _, prefix := range []string{"live:", "serve:", "http:", "codeanchor:", "index:", "watcher:", "semantic:", "validation refresh:"} {
+		if after, ok := strings.CutPrefix(header, prefix); ok {
+			component = strings.TrimSuffix(prefix, ":")
+			body = strings.TrimSpace(after)
+			break
+		}
+	}
 	level := slog.LevelInfo
-	if strings.Contains(text, "warning") || strings.Contains(text, "failed") || strings.Contains(text, "error") || strings.Contains(text, "unavailable") || strings.HasPrefix(text, "warn") {
+	if strings.Contains(header, "warning") || strings.Contains(header, "failed") || strings.Contains(header, "error") || strings.Contains(header, "unavailable") || strings.HasPrefix(body, "warn") || strings.HasPrefix(header, "warn") {
 		level = slog.LevelWarn
 	}
-	if strings.HasPrefix(text, "error") || strings.HasPrefix(text, "fatal") || strings.HasPrefix(text, "panic") {
+	runtimeError := strings.Contains(header, "runtime error:")
+	if runtimeError {
 		level = slog.LevelError
 	}
-	component := "legacy"
-	for _, prefix := range []string{"live:", "serve:", "codeanchor:", "index:", "watcher:", "semantic:", "validation refresh:"} {
-		if strings.HasPrefix(text, prefix) {
-			component = strings.TrimSuffix(prefix, ":")
+	for _, prefix := range []string{"error", "fatal", "panic"} {
+		if strings.HasPrefix(body, prefix) || strings.HasPrefix(header, prefix) {
+			level = slog.LevelError
 			break
 		}
 	}
 	reason := "legacy_payload_redacted"
-	for _, candidate := range []string{"started", "stopped", "ready", "closed", "shutdown", "cleanup"} {
-		if strings.Contains(text, candidate) {
-			reason = candidate
-			break
-		}
-	}
-	if category := ClassifyError(errors.New(text)); category != "operation_failed" {
+	if strings.HasPrefix(body, "panic serving") {
+		reason = "handler_panicked"
+	} else if strings.HasPrefix(body, "panic") || runtimeError {
+		reason = "panic"
+	} else if category := ClassifyError(errors.New(header)); category != "operation_failed" {
 		reason = category
+	} else {
+		for _, candidate := range []string{"started", "stopped", "ready", "closed", "shutdown", "cleanup"} {
+			if strings.Contains(header, candidate) {
+				reason = candidate
+				break
+			}
+		}
 	}
 	message := ""
 	if level >= slog.LevelWarn {

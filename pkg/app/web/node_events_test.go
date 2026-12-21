@@ -2,6 +2,7 @@ package web
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +15,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/atomicobject/rhizome/internal/testkit"
+	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 )
 
@@ -55,6 +59,81 @@ func awaitNodeEvent(t *testing.T, events chan ontology.NodeEvent) ontology.NodeE
 		t.Fatal("timed out waiting for ontology node event")
 	}
 	return ontology.NodeEvent{}
+}
+
+func prepareHTMLNodeEventsFixture(t *testing.T) fixtureVault {
+	t.Helper()
+	fixture := prepareOntologyFixtureVault(t)
+	fixture.vaultDef.Root = fixture.root
+	fixture.vaultDef.Includes = []string{"**/*.md", "**/*.htm"}
+	require.NoError(t, os.WriteFile(filepath.Join(fixture.root, "report.htm"), []byte("<html><head><title>Report</title></head><body>Report</body></html>"), 0o644))
+	return fixture
+}
+
+func TestOntologyNodeEventsRejectUnprojectedHTML(t *testing.T) {
+	t.Parallel()
+	fixture := prepareHTMLNodeEventsFixture(t)
+	initializing := &Runtime{IntelStore: fixture.intelStore}
+	initializing.EnableIndexGate()
+	ready := &Runtime{IntelStore: fixture.intelStore}
+	ready.EnableIndexGate()
+	ready.MarkIndexReady()
+	for _, tc := range []struct {
+		name         string
+		runtime      *Runtime
+		withoutStore bool
+		status       int
+		code         string
+		retryAfter   string
+	}{
+		{"without_store", &Runtime{}, true, http.StatusServiceUnavailable, PublicErrorIndexInitializing, "5"},
+		{"initializing", initializing, false, http.StatusServiceUnavailable, PublicErrorIndexInitializing, "5"},
+		{"ready", ready, false, http.StatusBadRequest, PublicErrorBadRequest, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newFixtureServer(t, fixture, tc.runtime)
+			if tc.withoutStore {
+				// Server construction can reopen the fixture store read-only.
+				tc.runtime.SetIntelStore(nil)
+			}
+			req := newApplicationRequest(http.MethodGet, "/api/v1/nodes/events?ref=report.htm", nil)
+			res := httptest.NewRecorder()
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					t.Fatalf("%s panicked: %v", req.URL, recovered)
+				}
+			}()
+			srv.Handler().ServeHTTP(res, req)
+			require.Equal(t, tc.status, res.Code, res.Body.String())
+			require.Equal(t, tc.retryAfter, res.Header().Get("Retry-After"))
+			var response ErrorResponse
+			require.NoError(t, json.Unmarshal(res.Body.Bytes(), &response))
+			require.Equal(t, tc.code, response.Code)
+		})
+	}
+}
+
+func TestOntologyNodeEventsPublishDeletedForUnprojectedHTML(t *testing.T) {
+	t.Parallel()
+	fixture := prepareHTMLNodeEventsFixture(t)
+	_, err := ontologytest.Publish(t.Context(), testkit.NoteMetadataIndexer(t), fixture.vaultDef, &obsidian.Note{}, fixture.intelStore)
+	require.NoError(t, err)
+	srv := newFixtureServer(t, fixture, &Runtime{IntelStore: fixture.intelStore})
+	httpSrv := httptest.NewServer(srv.Handler())
+	defer httpSrv.Close()
+
+	const notePath = "report.htm"
+	events, closeStream := subscribeNodeEvents(t, httpSrv.URL, notePath)
+	defer closeStream()
+	abs := filepath.Join(fixture.root, notePath)
+	require.NoError(t, os.Remove(abs))
+	_, err = fixture.intelStore.DeleteNote(t.Context(), notePath)
+	require.NoError(t, err)
+	srv.handleWatchHubEvents(t.Context(), []watchhub.WatchEvent{{RelPath: notePath, AbsPath: abs, Op: watchhub.OpRemove, Root: fixture.root}})
+
+	event := awaitNodeEvent(t, events)
+	require.Equal(t, "node.deleted", event.Kind)
+	require.Equal(t, notePath, event.Ref.NotePath)
 }
 
 // TestOntologyNodeEventsFollowRenumberedEmbeddedItemRefs covers the pane-stale

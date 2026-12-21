@@ -199,6 +199,7 @@ func (commandOptions *indexInvocationOptions) runNewWorktreeIndex(cmd *cobra.Com
 
 	bar := newCLIProgressBar(cmd.ErrOrStderr())
 	defer bar.Close()
+	defer bar.WrapDiagnostics(cmd.Context())()
 	noteMetadata, err := newNoteMetadataIndexer()
 	if err != nil {
 		return err

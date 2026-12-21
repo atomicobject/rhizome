@@ -1055,6 +1055,23 @@ paths:
             text/event-stream:
               schema:
                 type: string
+        "400":
+          description: Invalid or unresolvable node refs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: A requested projection is unavailable while the index initializes (`INDEX_INITIALIZING`)
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                example: 5
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/v1/graphql:
     post:
       operationId: queryPublicGraphQL
