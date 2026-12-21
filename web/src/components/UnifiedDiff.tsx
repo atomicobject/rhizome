@@ -41,7 +41,7 @@ export function UnifiedDiff({ diff, className = "" }: { diff: string; className?
 const HUNK_HEADER = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 
 /** Parse a line-based unified diff into rows numbered from each hunk header. */
-function diffLines(diff: string): DiffLine[] {
+export function diffLines(diff: string): DiffLine[] {
   let oldLine = 0;
   let newLine = 0;
   let inHunk = false;
