@@ -9,3 +9,5 @@ mount:
   kind: group
   group: "*"
   order: 0
+params:
+  - { name: record, kind: string }

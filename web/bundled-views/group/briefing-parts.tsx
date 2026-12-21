@@ -1,23 +1,11 @@
 // Small pieces the Briefing and Overview blocks share: running-text labels,
 // the block frame and its loading body, and the "+N more" toggle.
-import {
-  MoreToggle,
-  orderedEnumValues,
-  Section as Block,
-  SectionBody as BlockBody,
-} from "@rhizome/kit";
+import { MoreToggle, Section as Block, SectionBody as BlockBody, typeLabel } from "@rhizome/kit";
 import type { ReactNode } from "react";
 
-import type { MemberRecords } from "./activity.ts";
 import type { GroupModelState } from "./load.ts";
 import type { BlockStatus } from "./scope-load.ts";
-import {
-  lifecycleValue,
-  memberLabel,
-  type GroupModel,
-  type GroupRecord,
-  type Member,
-} from "./model.ts";
+import { fieldLabel, memberLabel, type GroupModel, type GroupRecord } from "./model.ts";
 
 /** A label lowercased for running text, unless it starts with an acronym. */
 export const lower = (label: string) =>
@@ -34,29 +22,37 @@ export const Rebuilding = () => (
 
 export const memberOf = (model: GroupModel, name: string) => model.memberIndex.get(name);
 
-/** "3 work items", with the member's label inside the group. */
-export function counted(model: GroupModel, name: string, count: number) {
-  const member = memberOf(model, name);
+/** A record's type label: its concrete type's, else its member's. */
+export function typeLabelOf(model: GroupModel, record: GroupRecord) {
+  const labels = model.typeLabels.get(record.type);
 
-  return `${count} ${member ? lower(memberLabel(model, member, { count })) : name}`;
+  if (labels) return typeLabel(labels, { count: 1 });
+  const member = memberOf(model, record.member);
+
+  return member ? memberLabel(model, member, { count: 1 }) : fieldLabel(record.type);
 }
 
-export function countedByMember(model: GroupModel, groups: readonly MemberRecords[]) {
-  return groups.map((group) => counted(model, group.member, group.records.length)).join(", ");
+/** A note type's label outside the records, or "untyped note". */
+export function outsideLabel(model: GroupModel, type: string | null, count: number) {
+  if (type === null) return plural(count, "untyped note", "untyped notes");
+  const labels = model.typeLabels.get(type);
+
+  return lower(labels ? typeLabel(labels, { count }) : fieldLabel(type));
+}
+
+const STAMPED = /^\d{4}-\d{2}-\d{2}(?:[-_T]\d{2}[-:]?\d{2})?[-_ ]+(?=\S)/;
+
+/** "2026-09-05-11-42-starter-skill-consolidation" reads "Starter skill consolidation"; other titles stay. */
+export function readableTitle(title: string) {
+  if (!STAMPED.test(title)) return null;
+  const rest = title.replace(STAMPED, "").replace(/\.md$/i, "").replace(/[-_]+/g, " ").trim();
+
+  return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : null;
 }
 
 // Blocks, their loading and failure bodies, and "+N more" are the kit's page
 // primitives; the names stay for the views written against them.
 export { Block, BlockBody, MoreToggle };
-
-/** Distinct labels of the lifecycle values the records hold, in lifecycle order. */
-export function heldLabels(member: Member, records: readonly GroupRecord[]) {
-  const held = new Set(records.map((record) => lifecycleValue(member, record)));
-
-  return orderedEnumValues(member.lifecycle?.values ?? [])
-    .flatMap((value) => (held.has(value.name) ? [value.label ?? value.name] : []))
-    .join(", ");
-}
 
 function modelStatus(state: GroupModelState): BlockStatus {
   if (state.status === "ready") return { status: "ready" };

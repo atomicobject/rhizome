@@ -21,8 +21,6 @@ import {
 import { createContext, useContext, type ReactNode } from "react";
 
 import "./group.css";
-import "./briefing.css";
-import "./briefing-guide.css";
 import { LastChanged, NoIssues, ValidationFreshness } from "./validation-freshness.tsx";
 import { RECORD_CAP } from "./api.ts";
 import type { GroupModelState } from "./load.ts";
@@ -37,15 +35,6 @@ import {
 
 export function openRecord(record: GroupRecord) {
   openNode(record.ref);
-}
-
-/**
- * Open two records as two tabs. Activating a tab hides this frame, so the
- * first opens beside and the second, sent last, takes focus.
- */
-export function openPair([first, second]: readonly [GroupRecord, GroupRecord]) {
-  openNode(first.ref, { beside: true });
-  openNode(second.ref);
 }
 
 export function openMemberIssues(member: Member) {

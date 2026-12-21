@@ -2,9 +2,9 @@
 
 import { describe, expect, it } from "vitest";
 
-import { foldedCounts, issueLead, issueSections, recentGroups } from "./issue-sections.ts";
+import { foldedCounts, issueLead, issueSections } from "./issue-sections.ts";
 import { findingText, issueKind } from "./issue-text.ts";
-import type { IssueGroup, RecentNote } from "./workspace-activity.ts";
+import type { IssueGroup } from "./workspace-activity.ts";
 
 const group = (
   code: string,
@@ -95,36 +95,6 @@ describe("issueSections", () => {
 
     expect(spread.focus).toBeNull();
     expect(spread.summary).toBe("2 checks found issues: 2 broken note links and 1 unknown type.");
-  });
-});
-
-describe("recentGroups", () => {
-  const note = (title: string, type: string | null, minutes: number): RecentNote => ({
-    ref: { notePath: `${title}.md`, kind: "NOTE" },
-    path: `${title}.md`,
-    title,
-    type,
-    updatedAt: 1_000_000 - minutes * 60_000,
-    folder: "",
-  });
-
-  it("groups a type with three or more notes and folds the rest into one row, newest first", () => {
-    const rows = recentGroups([
-      note("t1", "Visit", 1),
-      note("m1", "Meeting", 2),
-      note("t2", "Visit", 3),
-      note("u1", null, 4),
-      note("t3", "Visit", 5),
-    ]);
-
-    expect(rows?.map((row) => [row.type, row.notes.map((entry) => entry.title)])).toEqual([
-      ["Visit", ["t1", "t2", "t3"]],
-      [null, ["m1", "u1"]],
-    ]);
-  });
-
-  it("lists notes one by one when no type has three", () => {
-    expect(recentGroups([note("a", "Meeting", 1), note("b", null, 2)])).toBeNull();
   });
 });
 

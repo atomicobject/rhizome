@@ -1,185 +1,197 @@
-.gv-coverage .gv-sig-row {
+/* What the Briefings add to the kit's Ledger: the strip of days under the
+   answer, and what a leaf says about its record before the record's own text.
+   Loaded by briefing-ledger.tsx. */
+
+/* ---- Under the answer ---- */
+.rz-answer .gv-answer-note {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--fs-base);
+}
+
+.gv-strip {
+  max-width: 760px;
+  margin: 12px 0 2px;
+}
+
+.gv-strip-days {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  border-bottom: 1px solid var(--border-strong);
 }
-.gv-coverage .gv-sig-member {
-  margin: 6px 0 0;
-}
-.gv-coverage .gv-sig-row > span:first-child {
+
+.gv-strip-days > span {
+  display: flex;
+  flex-direction: column-reverse;
   min-width: 0;
+  padding: 0 1.5px;
 }
-.gv-coverage .gv-inline {
-  white-space: normal;
-  text-align: left;
+
+.gv-strip-days > span[data-weekend] {
+  background: color-mix(in srgb, var(--band) 60%, transparent);
 }
-/* The Guide takes the strip's leftover width and truncates rather than
-   wrapping the strip onto a second line. */
-.gv-facts > .gv-facts-note {
-  flex: 1 1 0;
-  min-width: 160px;
-  overflow: hidden;
-  text-align: right;
-  text-overflow: ellipsis;
+
+.gv-strip-days > span:hover {
+  background: var(--row-hover);
+}
+
+.gv-strip-days i {
+  display: block;
+  flex: none;
+  background: currentcolor;
+}
+
+/* One mark a record, with a hairline between them. */
+.gv-strip-days i[data-units] {
+  background: repeating-linear-gradient(to top, transparent 0 1px, currentcolor 1px var(--unit));
+}
+
+.gv-strip-axis {
+  display: grid;
+  grid-template-columns: repeat(42, minmax(0, 1fr));
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 20px;
   white-space: nowrap;
 }
 
-.gv-coverage .gv-sig-rows[data-subtypes] .gv-sig-row {
-  grid-template-columns: minmax(0, 1fr) 140px auto;
+.gv-strip-axis > span {
+  grid-row: 1;
 }
-.gv-coverage-subtype {
-  color: var(--text-muted);
-  font-size: 13px;
-  text-align: left;
-}
-.gv-coverage .gv-age {
+
+.gv-strip-axis > span[data-last] {
   text-align: right;
 }
-.gv-facts-list {
-  font-weight: 400;
+
+.gv-strip figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 20px;
 }
-.gv-facts-list b,
-.gv-facts .gv-num {
+
+.gv-strip-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gv-strip-key > i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+}
+
+/* On a phone the week labels would run together: today, and every other week. */
+@media (max-width: 560px) {
+  .gv-strip-axis > span:nth-child(even):not([data-last]) {
+    visibility: hidden;
+  }
+}
+
+/* ---- On the leaf ---- */
+.gv-leaf-findings b {
   font-weight: 600;
 }
-.gv-facts-list .gv-ok,
-.gv-facts-list .gv-sub {
-  font-weight: 400;
-}
-.gv-hint summary.rz-info {
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-}
-.gv-spread-head,
-.gv-composition-head {
-  color: var(--text-muted);
-  font: 600 13px / 1.4 var(--font-sans);
-}
-.gv-spread-head > .gv-sub {
-  margin-left: auto;
-  font-weight: 400;
-}
-.gv-composition-head > .gv-num {
-  font-weight: 400;
-  text-align: right;
-}
-.gv-hist {
-  border-bottom-color: var(--border-strong);
-}
-.gv-hist i {
-  min-height: 4px;
-  flex-shrink: 0;
-}
-.gv-outside-totals {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px 20px;
-  font-size: 13px;
-}
-.gv-outside-totals > span {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 8px;
-  align-items: baseline;
-}
-.gv-outside-totals > span > span {
-  grid-column: 1;
-  grid-row: 1;
-}
-.gv-outside-totals b {
-  grid-column: 2;
-  grid-row: 1;
-  text-align: right;
+
+.gv-leaf-findings .rz-leaf-item-detail {
+  color: var(--text);
+  font-size: var(--fs-base);
+  line-height: 21px;
 }
 
-.gv-motion .rz-section-controls {
-  flex: 1;
-  margin-left: 0;
+.gv-leaf-findings .rz-leaf-item > svg,
+.rz-gutter-mark > .gv-warn {
+  color: var(--warning);
 }
-.gv-motion-age-label {
-  margin-left: auto;
+
+.rz-leaf-lead .gv-leaf-summary {
+  margin-top: 14px;
+}
+
+.gv-leaf-path {
+  overflow-wrap: anywhere;
+}
+
+/* The leaf's title already names the one list under it. */
+.rz-leaf .gv-leaf-list {
+  padding-top: 13px;
+}
+
+.gv-leaf-code {
+  font-size: 0.93em;
+  overflow-wrap: anywhere;
+}
+
+/* ---- Records per month ---- */
+.gv-months {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 3px;
+  margin-top: 4px;
+}
+
+.gv-months > span {
+  min-width: 0;
+}
+
+.gv-month-bar {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 132px;
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.gv-month-bar b {
   color: var(--text-muted);
-  font-size: 13px;
-  font-weight: 500;
-  text-align: right;
+  font: 500 var(--fs-sm) / 20px var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.gv-month-bar i {
+  display: block;
+  min-height: 3px;
+  border-radius: 2px 2px 0 0;
+  background: var(--text-faint);
+}
+
+.gv-month-name {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 22px;
+  text-align: center;
   white-space: nowrap;
 }
 
-.gv-motion-metadata,
-.gv-stage-note {
+.rz-leaf .gv-leaf-note {
+  margin: 12px 0 0;
   color: var(--text-muted);
-  font: 400 13px / 1.4 var(--font-sans);
 }
-.gv-stage-note {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 0;
+
+/* The opening of a note reads as the leaf's own text, its headings as labels. */
+.gv-leaf-text {
+  overflow-wrap: anywhere;
 }
-.gv-change.gv-change-compact {
-  height: 36px;
-  box-sizing: border-box;
-  align-items: center;
-  padding: 0;
-}
-.gv-signal-toggle.disclosure-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 24px;
+
+.gv-leaf-text :is(h2, h3, h4, h5, h6) {
+  margin: 12px 0 4px;
   padding: 0;
   border: 0;
-  background: none;
-  color: var(--link);
-  font: 500 13px / 1.4 var(--font-sans);
-  cursor: pointer;
+  font: 600 var(--fs-base) / 21px var(--font-sans);
 }
 
-.gv-connection-bar {
-  height: 4px;
-  margin: 5px 0 4px;
-  background: var(--border-faint);
-}
-.gv-connection-bar i {
-  display: block;
-  height: 100%;
+.gv-leaf-text > :first-child {
+  margin-top: 0;
 }
 
-.gv-change .gv-age-repeat {
-  color: var(--text-faint);
-}
-
-.gv-stale-review {
-  display: inline-block;
-  position: relative;
-  margin-left: 8px;
-}
-.gv-stale-review summary {
-  display: inline-flex;
-  align-items: center;
-  min-width: 24px;
-  min-height: 24px;
-  gap: 4px;
-  list-style: none;
-  cursor: pointer;
-  color: var(--text-muted);
-}
-.gv-stale-review > div {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  z-index: 2;
-  width: 340px;
-  padding: 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  font-weight: 400;
-}
-
-.gv-stale-review summary::-webkit-details-marker {
-  display: none;
-}
-.gv-stale-review[open] .rz-disclosure-icon {
-  transform: rotate(90deg);
+.gv-leaf-text :is(ul, ol) {
+  padding-left: 18px;
 }

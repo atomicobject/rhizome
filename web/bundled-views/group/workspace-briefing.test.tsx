@@ -1,17 +1,38 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 
-import { OPEN_ISSUES_MESSAGE, OPEN_NODE_MESSAGE } from "../../src/lib/customViewMessages";
-import { jsonReply, type FakeFetchRequest } from "../../src/test/fakeFetch";
-import { AGGREGATE, AGGREGATE_PARTS, VALIDATION_ENVELOPE } from "./__fixtures__/aggregate.ts";
-import { NOW, TYPE_DOCS } from "./__fixtures__/groups.ts";
-import { renderGroupView, scopeRoutes } from "./__fixtures__/harness.tsx";
-import type { JsonObject } from "./api.ts";
 import {
-  MOTION_PER_TYPE,
+  OPEN_COLLECTION_MESSAGE,
+  OPEN_ISSUES_MESSAGE,
+  OPEN_NODE_MESSAGE,
+} from "../../src/lib/customViewMessages";
+import { jsonReply, type FakeFetchRequest } from "../../src/test/fakeFetch";
+import {
+  AGGREGATE,
+  AGGREGATE_MEMBERS,
+  AGGREGATE_PARTS,
+  VALIDATION_ENVELOPE,
+} from "./__fixtures__/aggregate.ts";
+import { NOW, TYPE_DOCS } from "./__fixtures__/groups.ts";
+import {
+  answer,
+  detail,
+  leaf,
+  listed,
+  open,
+  renderGroupView,
+  row,
+  scopeRoutes,
+  under,
+} from "./__fixtures__/harness.tsx";
+import { isJsonObject, type JsonObject } from "./api.ts";
+import {
   MOTION_READ,
+  RECENT_NOTES,
   activeRecordsQuery,
+  motionNote,
   motionTypes,
+  parseCaseNotes,
   parseIssueGroups,
   parseRecentNotes,
 } from "./workspace-activity.ts";
@@ -20,7 +41,16 @@ const loadBriefing = () => import("./workspace-briefing.tsx");
 
 const WORKSPACE = { kind: "workspace" } as const;
 
-const region = (name: string) => screen.getByRole("region", { name });
+const opened = (posted: readonly { type: string }[]) =>
+  posted.filter((message) => message.type.startsWith("rhizome:open-"));
+
+const sentence = () => {
+  const found = document.querySelector<HTMLElement>(".rz-answer");
+
+  if (!found) throw new Error("no answer above the list");
+
+  return within(found);
+};
 
 const ISSUE_GROUPS: JsonObject = {
   generation: 3,
@@ -42,6 +72,13 @@ const ISSUE_GROUPS: JsonObject = {
     },
   ],
 };
+
+/** Two notes behind the open row, one of them with two findings. */
+const CASE: JsonObject[] = [
+  { issueKey: "1", path: "log/kickoff.md", message: "matches Meeting and Person", line: 3 },
+  { issueKey: "2", path: "log/retro.md", message: "matches Meeting and Person", line: 3 },
+  { issueKey: "3", path: "log/retro.md", message: "matches Meeting and Person", line: 9 },
+];
 
 const seconds = (minutesAgo: number) => Math.floor((NOW - minutesAgo * 60_000) / 1000);
 
@@ -82,7 +119,7 @@ const record = (type: string, index: number, fields: JsonObject): JsonObject => 
   ...fields,
 });
 
-/** Active records as the server filters them: six stories (one past the cap) and one release. */
+/** Active records as the server filters them: six stories and one release. */
 function activeRecords(request: FakeFetchRequest) {
   const query = request.body ?? "";
 
@@ -91,7 +128,7 @@ function activeRecords(request: FakeFetchRequest) {
 
   return jsonReply({
     data: {
-      Story: Array.from({ length: MOTION_PER_TYPE + 1 }, (_, index) =>
+      Story: Array.from({ length: 6 }, (_, index) =>
         record("Story", index + 1, { stage: "doing" }),
       ),
       Bug: [],
@@ -103,9 +140,13 @@ function activeRecords(request: FakeFetchRequest) {
 function routes(overrides = {}) {
   return scopeRoutes({
     "POST /api/v1/validation/groups": () => jsonReply(ISSUE_GROUPS),
-    "POST /api/v1/graphql": activeRecords,
+    "POST /api/v1/graphql": (request) =>
+      request.body?.includes("ActiveRecords")
+        ? activeRecords(request)
+        : jsonReply({ data: { node: null } }),
+    "GET /api/v1/validation/diagnostics": () => jsonReply({ diagnostics: CASE }),
     "GET /api/v1/ontology/types/__all__": (request) =>
-      request.query.get("limit") === "12"
+      request.query.get("limit") === String(RECENT_NOTES)
         ? jsonReply(RECENT)
         : jsonReply({ error: "no limit" }, 400),
     ...overrides,
@@ -126,7 +167,7 @@ it("decodes issue groups by variant and recent notes, untyped included", () => {
   ]);
 });
 
-it("reads only active-stage records, up to a cap per type", () => {
+it("reads only active-stage records, up to a cap per type, with what each says about itself", () => {
   const types = motionTypes(AGGREGATE.members!, TYPE_DOCS);
 
   expect(types.map((entry) => [entry.type, entry.field, entry.active])).toEqual([
@@ -139,57 +180,82 @@ it("reads only active-stage records, up to a cap per type", () => {
   expect(query).toContain(
     `Story: story(first: ${MOTION_READ}, filters: [{ field: "stage", op: in, values: ["doing","blocked"] }]`,
   );
+  // Each record's next step and summary come with it, so its row needs no read of its own.
+  expect(query).toContain("path title updatedAt issueCount stage nextStep summary");
   expect(query).toContain("path title updatedAt issueCount releaseStatus");
   expect(activeRecordsQuery([])).toBe("");
 });
 
-it("briefs All notes: named findings that open their exact set, work in motion, recent notes", async () => {
+it("says an active record's next step, else its summary, else nothing", () => {
+  const [story] = motionTypes(AGGREGATE.members!, TYPE_DOCS);
+
+  if (!story) throw new Error("no Story lifecycle in the fixture");
+
+  const note = (values: Record<string, string>) =>
+    motionNote(story, new Map(Object.entries(values)));
+
+  expect(note({ nextStep: "Review it", summary: "Rebuild checkout." })).toEqual({
+    label: "Next step",
+    text: "Review it",
+  });
+  expect(note({ nextStep: " ", summary: "Rebuild checkout." })).toEqual({
+    label: null,
+    text: "Rebuild checkout.",
+  });
+  expect(note({})).toBeNull();
+});
+
+it("lists each note behind a case once, and says when there are more", () => {
+  expect(parseCaseNotes({ diagnostics: CASE, nextCursor: "50" })).toEqual({
+    notes: [
+      { path: "log/kickoff.md", messages: ["Line 3: matches Meeting and Person"] },
+      {
+        path: "log/retro.md",
+        messages: ["Line 3: matches Meeting and Person", "Line 9: matches Meeting and Person"],
+      },
+    ],
+    more: true,
+  });
+  expect(parseCaseNotes({ diagnostics: [{ message: "no path" }], nextCursor: "" })).toEqual({
+    notes: [],
+    more: false,
+  });
+});
+
+it("briefs All notes: named findings that open their exact set, active work, recent notes", async () => {
   const { posted } = await renderGroupView(loadBriefing, {
     context: WORKSPACE,
     routes: routes(),
     embedded: true,
   });
 
-  expect(screen.getByRole("heading", { name: "5 validation issues" })).toBeVisible();
-  expect(document.querySelector(".gv-reading p")).toHaveTextContent(
+  expect(answer()).toContain("5 validation issues");
+  expect(answer()).toContain(
     "Most of the findings concern the same case, Matches Meeting and Person.",
   );
-
-  const ambiguous = region("Type ambiguous");
-  expect(ambiguous).toHaveTextContent("3 findings: Matches Meeting and Person");
-  // One row needs no "Review all".
-  expect(within(ambiguous).queryByRole("button", { name: /Review all/ })).toBeNull();
-  expect(region("Missing required")).toHaveTextContent("2 findings without a specific case");
-
-  const motion = region("In motion");
-  expect(within(motion).getByText("Last changed")).toBeVisible();
-  expect(motion.querySelector(".rz-count")).toHaveTextContent("5");
-  expect(motion.querySelectorAll(".gv-change-meta")).toHaveLength(1);
-  // Doing and Shipping mix in this list, so each row carries its status.
-  expect(motion.querySelector(".gv-mark")).not.toBeNull();
-  expect(within(motion).queryByText(`Story ${MOTION_PER_TYPE + 1}`)).toBeNull();
-  fireEvent.click(within(motion).getByRole("button", { name: "Show 2 more" }));
-  expect(await within(motion).findByText(`Story ${MOTION_PER_TYPE + 1}`)).toBeVisible();
-
-  // No type has three recent notes, so each note gets its own row.
-  const recent = region("Recently changed");
-  expect(within(recent).getByText("Latest 3 notes")).toBeVisible();
-  expect([...recent.querySelectorAll(".gv-row-name")].map((entry) => entry.textContent)).toEqual([
-    "Loose thought",
-    "Checkout redesign",
-    "Top",
+  expect(listed()).toEqual([
+    ["Type ambiguous 3", "3 findings: Matches Meeting and Person"],
+    ["Missing required 2", expect.stringMatching(/^2 /)],
+    ["Active 7", "Story 1", "Release 1", "Story 2", "Story 3", "Story 4", "Story 5", "Story 6"],
+    ["Recently changed 2", "Loose thought", "Checkout redesign"],
+    ["No change time recorded 1"],
   ]);
+  // An untyped note is placed by its folder.
+  expect(detail(row("Loose thought"))).toBe("inbox");
 
-  expect(region("What these checks cover")).toHaveTextContent("Type ambiguousMissing required");
+  // The first case is open, with the notes behind it.
+  await waitFor(() => expect(leaf()).toHaveTextContent("kickoff"));
+  expect(leaf()).toHaveTextContent("retro2 findings");
+  fireEvent.click(within(leaf()).getByRole("button", { name: /^Open 3 in Problems/ }));
 
-  fireEvent.click(screen.getByRole("button", { name: "Review these 3 findings" }));
-  fireEvent.click(
-    within(region("Missing required")).getByRole("button", { name: "Inspect 2 findings" }),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "All 5 issues" }));
-  fireEvent.click(within(recent).getByRole("button", { name: "Loose thought" }));
+  open(under("Missing required")?.[0] ?? "");
+  fireEvent.click(within(leaf()).getByRole("button", { name: /^Open 2 in Problems/ }));
+  fireEvent.click(sentence().getByRole("button", { name: "See all 5 in Problems" }));
 
-  expect(posted.filter((message) => message.type.startsWith("rhizome:open-"))).toEqual([
+  open("Loose thought");
+  fireEvent.click(within(leaf()).getByRole("link", { name: "Loose thought" }));
+
+  expect(opened(posted)).toEqual([
     {
       type: OPEN_ISSUES_MESSAGE,
       scope: { kind: "group", check: "types", code: "type_ambiguous", variant: "Meeting|Person" },
@@ -199,7 +265,11 @@ it("briefs All notes: named findings that open their exact set, work in motion, 
       scope: { kind: "group", check: "schema", code: "missing_required", variant: "" },
     },
     { type: OPEN_ISSUES_MESSAGE },
-    { type: OPEN_NODE_MESSAGE, ref: { notePath: "inbox/loose-thought.md", kind: "NOTE" } },
+    {
+      type: OPEN_NODE_MESSAGE,
+      ref: { notePath: "inbox/loose-thought.md", kind: "NOTE" },
+      beside: false,
+    },
   ]);
 });
 
@@ -231,22 +301,20 @@ it("names the leading cases and folds the long tail behind one row", async () =>
     embedded: true,
   });
 
-  expect(screen.getByRole("heading", { name: "30 validation issues" })).toBeVisible();
-  const tags = region("Unknown types");
-  expect(
-    [...tags.querySelectorAll(":scope > ul > li > .gv-row-main .gv-row-name")].map(
-      (entry) => entry.textContent,
-    ),
-  ).toEqual([
+  expect(answer()).toContain("30 validation issues");
+  expect(under("Unknown types")).toEqual([
     expect.stringContaining("field-log"),
     expect.stringContaining("sketch-notes"),
     "3 other type names",
   ]);
+  expect(detail(row("3 other type names"))).toBe("a, b, c");
 
-  fireEvent.click(within(tags).getByRole("button", { name: "Show 3 names" }));
-  fireEvent.click(await within(tags).findByRole("button", { name: "b" }));
-  // The type name comes from the issue data.
-  fireEvent.click(screen.getByRole("button", { name: "Review 25 field-log files" }));
+  open("3 other type names");
+  fireEvent.click(within(leaf()).getByRole("button", { name: "b" }));
+  open(under("Unknown types")?.[0] ?? "");
+  // One case of the check, then the whole of it.
+  fireEvent.click(within(leaf()).getByRole("button", { name: /^Open 25 in Problems/ }));
+  fireEvent.click(within(leaf()).getByRole("button", { name: /^All 30/ }));
 
   expect(posted.filter((message) => message.type === OPEN_ISSUES_MESSAGE)).toEqual([
     {
@@ -261,6 +329,10 @@ it("names the leading cases and folds the long tail behind one row", async () =>
         code: "unknown_declared_type",
         variant: "field-log",
       },
+    },
+    {
+      type: OPEN_ISSUES_MESSAGE,
+      scope: { kind: "group", check: "types", code: "unknown_declared_type", variant: "" },
     },
   ]);
 });
@@ -288,11 +360,11 @@ it("says the roll-up of names past the API's limit opens the whole check", async
     embedded: true,
   });
 
-  const tags = await screen.findByRole("region", { name: "Unknown types" });
-  fireEvent.click(within(tags).getByRole("button", { name: "Show 4 names" }));
-  expect(within(tags).queryByRole("button", { name: /^4 more/ })).toBeNull();
-  expect(within(tags).getByText("4 more names")).toBeVisible();
-  fireEvent.click(within(tags).getByRole("button", { name: "Open all 29" }));
+  open("4 other type names");
+  // The roll-up has no key to filter by, so its line opens nothing.
+  expect(within(leaf()).getByText("4 more names")).toBeVisible();
+  expect(within(leaf()).queryByRole("button", { name: /^4 more/ })).toBeNull();
+  fireEvent.click(within(leaf()).getByRole("button", { name: /^All 29 in Problems/ }));
 
   expect(posted.filter((message) => message.type === OPEN_ISSUES_MESSAGE)).toEqual([
     {
@@ -302,31 +374,72 @@ it("says the roll-up of names past the API's limit opens the whole check", async
   ]);
 });
 
-it("fails one block without the others", async () => {
+it("gives the first three checks a band each and the rest one row each", async () => {
+  await renderGroupView(loadBriefing, {
+    context: WORKSPACE,
+    routes: routes({
+      "POST /api/v1/validation/groups": () =>
+        jsonReply({
+          generation: 3,
+          groups: [9, 7, 5, 3, 1].map((issueCount, index) => ({
+            check: "schema",
+            code: `code_${index}`,
+            issueCount,
+            affectedFileCount: issueCount,
+          })),
+        }),
+    }),
+  });
+
+  expect(
+    listed()
+      .slice(0, 4)
+      .map(([title]) => title),
+  ).toEqual(["Code 0 9", "Code 1 7", "Code 2 5", "Other checks 4"]);
+  expect(under("Other checks")).toHaveLength(2);
+});
+
+it("names a failed read above what did load, and retries only that", async () => {
   let fail = true;
 
   await renderGroupView(loadBriefing, {
     context: WORKSPACE,
-    settle: false,
     routes: routes({
       "GET /api/v1/ontology/types/__all__": () =>
         fail ? jsonReply({ error: "down" }, 500) : jsonReply(RECENT),
     }),
   });
 
-  const alert = await within(region("Recently changed")).findByRole("alert");
-  expect(alert).toHaveTextContent("Could not load recent changes");
   await waitFor(() =>
-    expect(region("In motion").querySelectorAll(".gv-change")).toHaveLength(MOTION_PER_TYPE),
+    expect(document.querySelector("main")).toHaveTextContent("Could not load recent changes."),
   );
-  expect(within(region("Type ambiguous")).queryByRole("alert")).toBeNull();
+  expect(under("Active")).toHaveLength(7);
+  expect(under("Type ambiguous")).toHaveLength(1);
+  expect(under("Recently changed")).toBeUndefined();
 
   fail = false;
-  fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
-  await waitFor(() =>
-    expect(within(region("Recently changed")).getByText("Loose thought")).toBeVisible(),
-  );
+  await waitFor(() => expect(under("Recently changed")).toContain("Loose thought"));
+  expect(document.querySelector("main")).not.toHaveTextContent("Could not load");
+});
+
+it("says a failed read of the notes behind a case, and retries it", async () => {
+  let fail = true;
+
+  await renderGroupView(loadBriefing, {
+    context: WORKSPACE,
+    routes: routes({
+      "GET /api/v1/validation/diagnostics": () =>
+        fail ? jsonReply({ error: "down" }, 500) : jsonReply({ diagnostics: CASE }),
+    }),
+  });
+
+  const alert = await within(leaf()).findByRole("alert");
+  expect(alert).toHaveTextContent("Could not read these notes.");
+  fail = false;
+  fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(leaf()).toHaveTextContent("kickoff"));
 });
 
 const envelopeAt = (generation: number) =>
@@ -357,7 +470,7 @@ it("reads issues at the published generation and rereads it when a read expires"
     }),
   });
 
-  expect(await screen.findByRole("heading", { name: "5 validation issues" })).toBeVisible();
+  await waitFor(() => expect(answer()).toContain("5 validation issues"));
   expect(view.http.count("POST", "/api/v1/validation/groups")).toBe(2);
   expect(screen.queryByText(/Could not load/)).toBeNull();
 });
@@ -374,16 +487,16 @@ it("shows a Retry when the published generation stays unreadable", async () => {
     }),
   });
 
-  const alert = await within(region("Validation")).findByRole("alert");
-  expect(alert).toHaveTextContent("Could not load validation results");
+  await waitFor(() => expect(answer()).toContain("Could not read the last validation run."));
+  expect(answer()).not.toContain("No validation issues");
 
   served = 3;
-  fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+  fireEvent.click(sentence().getByRole("button", { name: "Retry" }));
 
-  expect(await screen.findByRole("heading", { name: "5 validation issues" })).toBeVisible();
+  await waitFor(() => expect(answer()).toContain("5 validation issues"));
 });
 
-it("says when validation has not published results, and leaves out an empty In motion", async () => {
+it("says when validation has not published results, and leaves out an empty Active band", async () => {
   await renderGroupView(loadBriefing, {
     context: WORKSPACE,
     routes: routes({
@@ -393,13 +506,8 @@ it("says when validation has not published results, and leaves out an empty In m
     }),
   });
 
-  expect(
-    within(region("Validation")).getByText("Validation has not published results yet."),
-  ).toBeVisible();
-  expect(screen.queryByRole("region", { name: "In motion" })).toBeNull();
-  expect(
-    within(region("Last validation")).getByText(/Validation has not run yet|Checked/),
-  ).toBeVisible();
+  expect(answer()).toContain("Validation has not finished a run yet.");
+  expect(under("Active")).toBeUndefined();
 });
 
 it.each([
@@ -428,20 +536,46 @@ it.each([
   });
 
   if (clean) {
-    const cleanState = region("No validation issues");
-    expect(cleanState).toHaveTextContent("Nothing needs fixing.");
-    expect(cleanState).toHaveTextContent("Checked");
-    expect(screen.queryByRole("region", { name: "Validation" })).toBeNull();
-    expect(screen.queryByRole("region", { name: "What these checks cover" })).toBeNull();
+    expect(answer()).toContain("No validation issues. 49 notes pass the vault's checks.");
+    expect(answer()).toContain("Checked 2 hours ago.");
   } else {
-    expect(
-      await screen.findByText("The last validation run is out of date or unfinished."),
-    ).toBeVisible();
-    expect(screen.queryByText("No validation issues")).toBeNull();
+    expect(answer()).toContain("Validation is out of date.");
+    expect(answer()).not.toContain("No validation issues");
   }
+
+  // With nothing to fix, the page leads with the work itself.
+  expect(listed()[0]?.[0]).toBe("Active 7");
 });
 
-it("retries the type documentation In motion failed to read", async () => {
+it("claims nothing about a vault with no notes", async () => {
+  await renderGroupView(loadBriefing, {
+    context: WORKSPACE,
+    routes: routes({
+      "GET /api/v2/validate": () => jsonReply({ ...VALIDATION_ENVELOPE, health: "current_clean" }),
+      "POST /api/v1/validation/groups": () => jsonReply({ generation: 3, groups: [] }),
+      "GET /api/v1/ontology/types/__all__": () => jsonReply({ count: 0, notes: [] }),
+      "POST /api/v1/graphql": () => jsonReply({ data: { Story: [], Bug: [], Release: [] } }),
+    }),
+  });
+
+  expect(answer()).toContain("No notes yet.");
+  expect(answer()).not.toContain("No validation issues");
+});
+
+it("runs validation again from the answer, and says when that fails", async () => {
+  const view = await renderGroupView(loadBriefing, {
+    context: WORKSPACE,
+    routes: routes({
+      "POST /api/v2/validate/refresh": () => jsonReply({ error: "down" }, 503),
+    }),
+  });
+
+  fireEvent.click(sentence().getByRole("button", { name: "Check again" }));
+  expect(await sentence().findByRole("alert")).toHaveTextContent("Could not check again");
+  expect(view.http.count("POST", "/api/v2/validate/refresh")).toBe(1);
+});
+
+it("retries the type documentation active work failed to read", async () => {
   let fail = true;
 
   await renderGroupView(loadBriefing, {
@@ -453,17 +587,17 @@ it("retries the type documentation In motion failed to read", async () => {
     }),
   });
 
-  const alert = await within(region("In motion")).findByRole("alert");
+  await waitFor(() =>
+    expect(document.querySelector("main")).toHaveTextContent("Could not load work in progress."),
+  );
 
   fail = false;
-  fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
-  await waitFor(() =>
-    expect(region("In motion").querySelectorAll(".gv-change")).toHaveLength(MOTION_PER_TYPE),
-  );
+  await waitFor(() => expect(under("Active")).toHaveLength(7));
 });
 
-it("says In motion waits while the index rebuilds, reading no records", async () => {
+it("says active work waits while the index rebuilds, reading no records", async () => {
   const view = await renderGroupView(loadBriefing, {
     context: WORKSPACE,
     routes: routes({
@@ -472,68 +606,48 @@ it("says In motion waits while the index rebuilds, reading no records", async ()
     }),
   });
 
-  expect(within(region("In motion")).getByText(/The index is rebuilding/)).toBeVisible();
-  expect(view.http.count("POST", "/api/v1/graphql")).toBe(0);
+  expect(document.querySelector("main")).toHaveTextContent("The index is rebuilding.");
+  expect(under("Active")).toBeUndefined();
   expect(view.http.count("GET", "/api/v1/ontology/types/Story")).toBe(0);
 });
 
-it("states shared motion metadata once and keeps Recent changes metadata", async () => {
-  await renderGroupView(loadBriefing, {
+it("counts notes saved together as one row, and says when the read may have cut the save short", async () => {
+  const saved = Array.from({ length: RECENT_NOTES }, (_, index) => ({
+    ref: { notePath: `log/${index}.md`, kind: "NOTE", typeName: "Meeting" },
+    path: `log/${index}.md`,
+    title: `Entry ${index}`,
+    resolvedType: "Meeting",
+    hasIssues: false,
+    updatedAt: seconds(5),
+  }));
+
+  const { posted } = await renderGroupView(loadBriefing, {
     context: WORKSPACE,
     routes: routes({
-      "POST /api/v1/graphql": () =>
-        jsonReply({
-          data: {
-            Story: [record("Story", 1, { stage: "doing" }), record("Story", 2, { stage: "doing" })],
-            Bug: [],
-            Release: [],
-          },
-        }),
+      "GET /api/v1/ontology/types/__all__": () => jsonReply({ count: 900, notes: saved }),
     }),
+    embedded: true,
   });
-  const motion = region("In motion");
-  expect(motion.querySelectorAll(".gv-change-compact")).toHaveLength(2);
-  expect(motion.querySelector(".gv-change-meta")).toBeNull();
-  expect(motion.querySelector(".gv-motion-metadata")).toHaveTextContent("Story · story/");
-  expect(region("Recently changed").querySelectorAll(".gv-row")).toHaveLength(3);
+
+  expect(under("Recently changed")).toEqual([`At least ${RECENT_NOTES} notes saved together`]);
+  open(`At least ${RECENT_NOTES} notes saved together`);
+  expect(within(leaf()).getByRole("link", { name: "Entry 0" })).toBeVisible();
+
+  // What is older than the read is one press away.
+  expect(under("Before these")).toEqual(["Everything changed recently"]);
+  open("Everything changed recently");
+  fireEvent.click(within(leaf()).getByRole("button", { name: /^Open/ }));
+  expect(posted.at(-1)).toMatchObject({ params: { home: "recent" } });
 });
 
-it("restores row metadata when expanding reveals another folder", async () => {
+it("lists eight active records, then one row for the rest", async () => {
   await renderGroupView(loadBriefing, {
     context: WORKSPACE,
     routes: routes({
       "POST /api/v1/graphql": () =>
         jsonReply({
           data: {
-            Story: Array.from({ length: MOTION_PER_TYPE + 1 }, (_, index) =>
-              record("Story", index + 1, {
-                stage: "doing",
-                path: index === MOTION_PER_TYPE ? "archive/last.md" : `story/${index + 1}.md`,
-              }),
-            ),
-            Bug: [],
-            Release: [],
-          },
-        }),
-    }),
-  });
-  const motion = region("In motion");
-  expect(motion.querySelectorAll(".gv-change-compact")).toHaveLength(MOTION_PER_TYPE);
-  fireEvent.click(within(motion).getByRole("button", { name: "Show 1 more" }));
-  expect(motion.querySelector(".gv-motion-metadata")).toHaveTextContent("Story · story/");
-  expect(motion.querySelectorAll(".gv-change-meta")).toHaveLength(1);
-});
-
-it.each([14, 20, 23])("shows up to twenty motion rows when alone (%i records)", async (count) => {
-  await renderGroupView(loadBriefing, {
-    context: WORKSPACE,
-    routes: routes({
-      "GET /api/v2/validate": () => jsonReply({ ...VALIDATION_ENVELOPE, health: "current_clean" }),
-      "POST /api/v1/validation/groups": () => jsonReply({ generation: 3, groups: [] }),
-      "POST /api/v1/graphql": () =>
-        jsonReply({
-          data: {
-            Story: Array.from({ length: count }, (_, index) =>
+            Story: Array.from({ length: 23 }, (_, index) =>
               record("Story", index + 1, { stage: "doing" }),
             ),
             Bug: [],
@@ -542,13 +656,43 @@ it.each([14, 20, 23])("shows up to twenty motion rows when alone (%i records)", 
         }),
     }),
   });
-  const motion = region("In motion");
 
-  expect(screen.getByRole("region", { name: "No validation issues" })).toBeVisible();
-  expect(motion.querySelectorAll(".gv-change")).toHaveLength(Math.min(count, 20));
+  expect(listed().some(([title]) => title === "Active 23")).toBe(true);
+  expect(under("Active")).toHaveLength(9);
+  expect(under("Active")?.at(-1)).toBe("15 more active records");
+  open("15 more active records");
+  expect(within(leaf()).getAllByRole("listitem")).toHaveLength(15);
+});
 
-  if (count > 20) {
-    fireEvent.click(within(motion).getByRole("button", { name: `Show ${count - 20} more` }));
-    expect(motion.querySelectorAll(".gv-change")).toHaveLength(count);
-  } else expect(within(motion).queryByRole("button", { name: /Show .* more/ })).toBeNull();
+it("opens a type's own page for active records past the read's limit", async () => {
+  const members = {
+    ...AGGREGATE_MEMBERS,
+    types: (Array.isArray(AGGREGATE_MEMBERS.types) ? AGGREGATE_MEMBERS.types : []).map((type) =>
+      isJsonObject(type) && type.name === "Story"
+        ? { ...type, lifecycle: { field: "stage", values: [{ name: "doing", count: 80 }] } }
+        : type,
+    ),
+  };
+
+  const { posted } = await renderGroupView(loadBriefing, {
+    context: WORKSPACE,
+    routes: routes({
+      "GET /api/v1/ontology/shape": () => jsonReply({ ...AGGREGATE_PARTS.members, members }),
+      "POST /api/v1/graphql": () =>
+        jsonReply({
+          data: {
+            Story: Array.from({ length: MOTION_READ }, (_, index) =>
+              record("Story", index + 1, { stage: "doing" }),
+            ),
+            Bug: [],
+            Release: [],
+          },
+        }),
+    }),
+    embedded: true,
+  });
+
+  open("72 more active records");
+  fireEvent.click(within(leaf()).getByRole("button", { name: "Open stories" }));
+  expect(posted.at(-1)).toMatchObject({ type: OPEN_COLLECTION_MESSAGE, name: "Story" });
 });

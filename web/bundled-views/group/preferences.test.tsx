@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
 import { FakeFetch, jsonReply } from "../../src/test/fakeFetch";
@@ -113,13 +113,12 @@ it("keeps the Briefing's Checks view after a reload", async () => {
   const routes = groupRoutes();
 
   const first = await renderGroupView(loadBriefing, { routes, http });
-  const block = await screen.findByRole("region", { name: "Findings by record" });
-  fireEvent.click(within(block).getByRole("button", { name: "Checks" }));
+  fireEvent.click(await screen.findByRole("radio", { name: "Checks" }));
   await waitFor(() => expect(server.read(SCOPE).values).toHaveProperty("briefing.expanded"));
   first.unmount();
 
   await renderGroupView(loadBriefing, { routes, http });
-  expect(await screen.findByRole("region", { name: "Findings by check" })).toBeVisible();
+  expect(await screen.findByText("Needs a look, by check")).toBeVisible();
 });
 
 it("keeps Trace's remembered rows storable when row keys are long multibyte text", () => {

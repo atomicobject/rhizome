@@ -1,10 +1,9 @@
 // What a group's records say about its work: what needs attention, what is in
-// motion, what changed recently, and which notes outside the group touch it
+// motion, and which notes outside the group touch it
 // (SPEC-0111 Briefing). Pure; `now` is passed in.
 //
 // - needsAttention(model, graph, now): signals with counts and records.
 // - inMotion(model): active-stage records by member, newest first.
-// - recentChanges(model, limit): changes by day and minute, bursts collapsed.
 // - boundary(model): notes outside the group linked with its records.
 import type { EnumValueDoc } from "@rhizome/kit";
 
@@ -27,9 +26,6 @@ import {
 
 export const STALE_DAYS = 30;
 
-/** Records changed in the same minute collapse into one line from this many. */
-export const BURST_SIZE = 4;
-
 const DAY = 24 * 60 * 60 * 1000;
 
 const ATTENTION_TONES = ["danger", "risk", "warning"] as const;
@@ -39,7 +35,7 @@ export type AttentionTone = (typeof ATTENTION_TONES)[number];
 const isAttentionTone = (tone: string | undefined): tone is AttentionTone =>
   ATTENTION_TONES.some((candidate) => candidate === tone);
 
-export type MemberRecords = { member: string; records: readonly GroupRecord[] };
+type MemberRecords = { member: string; records: readonly GroupRecord[] };
 
 export type AttentionSignal =
   /** Records with validation issues. */
@@ -78,6 +74,10 @@ export type AttentionSignal =
       /** Records of the member whose type declares the field. */
       total: number;
     };
+
+/** Findings a record should not have; the other signals are optional checks. */
+export const isAttention = (signal: AttentionSignal) =>
+  signal.kind === "issues" || signal.kind === "tone";
 
 function byMember(model: GroupModel, records: readonly GroupRecord[]): MemberRecords[] {
   return model.members.flatMap((member) => {
@@ -268,7 +268,7 @@ export function needsAttention(
   return signals;
 }
 
-export type MotionEntry = {
+type MotionEntry = {
   record: GroupRecord;
   /** The first filled key text field, labeled, else the summary unlabeled. */
   note: { label: string | null; text: string } | null;
@@ -276,7 +276,7 @@ export type MotionEntry = {
 
 export type MotionGroup = { member: string; entries: readonly MotionEntry[] };
 
-export type InMotion = {
+type InMotion = {
   groups: readonly MotionGroup[];
   /** Members with records whose lifecycle has no `active` stage. */
   withoutActiveStage: readonly string[];
@@ -318,92 +318,6 @@ export function inMotion(model: GroupModel): InMotion {
     ),
     withoutLifecycle: populated.flatMap((member) => (member.lifecycle ? [] : [member.name])),
   };
-}
-
-export type ChangeMoment = {
-  /** The newest change time in the minute, in epoch milliseconds. */
-  time: number;
-  records: readonly GroupRecord[];
-  /** `BURST_SIZE` or more records changed in this minute. */
-  burst: boolean;
-  byMember: readonly { member: string; count: number }[];
-  /** The records by concrete type, in first-seen order, for a member that is an interface. */
-  byType: readonly { type: string; count: number }[];
-};
-
-export type ChangeDay = {
-  /** The local calendar day, `YYYY-MM-DD`. */
-  day: string;
-  moments: readonly ChangeMoment[];
-};
-
-const MINUTE = 60_000;
-
-function localDay(time: number) {
-  const date = new Date(time);
-  const pad = (part: number) => String(part).padStart(2, "0");
-
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-function countByType(records: readonly GroupRecord[]) {
-  const counts = new Map<string, number>();
-
-  for (const record of records) counts.set(record.type, (counts.get(record.type) ?? 0) + 1);
-
-  return [...counts].map(([type, count]) => ({ type, count }));
-}
-
-/**
- * Changed records newest first, by local day and minute. A minute with
- * `BURST_SIZE` or more changes is one burst line. `limit` counts lines: a
- * burst is one, other moments one per record.
- */
-export function recentChanges(model: GroupModel, limit = 20): ChangeDay[] {
-  const changed = [...model.records.values()].filter((record) => record.updatedAt !== null);
-
-  changed.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-
-  const days: { day: string; moments: ChangeMoment[] }[] = [];
-  const minutes: { at: number; records: GroupRecord[] }[] = [];
-
-  for (const record of changed) {
-    const at = Math.floor((record.updatedAt ?? 0) / MINUTE);
-    const minute = minutes.at(-1);
-
-    if (minute?.at === at) minute.records.push(record);
-    else minutes.push({ at, records: [record] });
-  }
-
-  let budget = limit;
-
-  for (const { records } of minutes) {
-    if (budget <= 0) break;
-    const burst = records.length >= BURST_SIZE;
-    const time = records[0]?.updatedAt ?? 0;
-    const day = localDay(time);
-    const shown = burst ? records : records.slice(0, budget);
-
-    budget -= burst ? 1 : shown.length;
-
-    const moment: ChangeMoment = {
-      time,
-      records: shown,
-      burst,
-      byMember: byMember(model, shown).map((entry) => ({
-        member: entry.member,
-        count: entry.records.length,
-      })),
-      byType: countByType(shown),
-    };
-
-    const last = days.at(-1);
-
-    if (last?.day === day) last.moments.push(moment);
-    else days.push({ day, moments: [moment] });
-  }
-
-  return days;
 }
 
 export type BoundaryNote = LinkedNote & {
