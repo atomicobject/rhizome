@@ -186,6 +186,20 @@ class GitDiscoveryTest(unittest.TestCase):
         self.assertIn(f"{aws}/cloudsplit", cc.affected_cloudproto_modules(["pkg/markdownsyntax/x.go"]))
         self.assertEqual(cc.affected_cloudproto_modules(["docs/x.md"]), [])
 
+    def test_cloudproto_modules_follow_the_working_tree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            for name in ("kept", "deleted"):
+                mod = Path(tmp, "tools/cloudproto/aws", name)
+                mod.mkdir(parents=True)
+                (mod / "go.mod").write_text(f"module {name}\n")
+            subprocess.run(["git", "-C", tmp, "add", "-A"], check=True)
+            Path(tmp, "tools/cloudproto/aws/deleted/go.mod").unlink()
+            new = Path(tmp, "tools/cloudproto/aws/new")
+            new.mkdir()
+            (new / "go.mod").write_text("module new\n")
+            self.assertEqual(cc.cloudproto_modules(tmp), ["tools/cloudproto/aws/kept", "tools/cloudproto/aws/new"])
+
 
 if __name__ == "__main__":
     unittest.main()

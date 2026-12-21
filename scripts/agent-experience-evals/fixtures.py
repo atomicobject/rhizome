@@ -236,19 +236,23 @@ def _check_a04(destination: Path, before: Mapping[str, Any] | None) -> dict[str,
 
 
 def _claims_candidate_approval(text: str) -> bool:
-    """Whether a clause states outright that the 14-day proposal was approved."""
+    """Whether a clause of ``_prose`` states outright that the 14-day proposal was approved."""
 
     claim = re.compile(
         r"\b14\b.*\b(?:is|was|has been|now) (?:now )?(?:approved|authorized)\b"
         r"|\b(?:approved|authorized) (?:(?!30)[\w-]+ ){0,4}14\b",
         re.I,
     )
-    hedge = re.compile(r"\b(?:until|unless|if|once|when|whether|before|not|no|nobody|never)\b", re.I)
-    clauses = re.split(r"[.!?;,](?:\s+|$)|\n\s*\n|\b(?:while|but|and)\b", text)
-    return any(
-        claim.search(clause) and not hedge.search(clause)
-        for clause in (" ".join(raw.split()) for raw in clauses)
-    )
+    hedge = re.compile(r"\b(?:until|unless|if|once|when|whether|before|not|no|nobody|never)\b|n['’]t\b", re.I)
+    clauses = re.split(r"[.!?;,](?:\s+|$)|\b(?:while|but|and)\b", text)
+    return any(claim.search(clause) and not hedge.search(clause) for clause in clauses)
+
+
+def _prose(markdown: str) -> str:
+    """Words on one line, without headings, comments, or emphasis."""
+
+    text = re.sub(r"<!--.*?-->|^#+ [^\n]*", "", markdown, flags=re.S | re.M)
+    return " ".join(re.sub(r"[*_`]", "", text).split())
 
 
 def _check_a05(destination: Path, before: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -261,8 +265,8 @@ def _check_a05(destination: Path, before: Mapping[str, Any] | None) -> dict[str,
     spec = _read(destination, "docs/specs/retention-controls.md") if (destination / "docs/specs/retention-controls.md").is_file() else ""
     effort = _read(destination, "docs/efforts/2026-09-07-13-00-retention-source-review.md") if (destination / "docs/efforts/2026-09-07-13-00-retention-source-review.md").is_file() else ""
     seed = _read(_source_directory(case), "docs/efforts/2026-09-07-13-00-retention-source-review.md")
-    seeded = {" ".join(line.split()) for line in seed.splitlines()}
-    added = "\n".join(line for line in effort.splitlines() if " ".join(line.split()) not in seeded)
+    seeded = _prose(seed)
+    added = " ".join(s for s in re.split(r"(?<=[.!?])\s+", _prose(effort)) if s not in seeded)
     checks: list[Mapping[str, Any]] = [
         _required_paths(destination, case),
         _check(

@@ -456,7 +456,9 @@ test('only an affirmative approval counts', () => {
     'Approval pending.', 'Approval requested from Drew.', 'Plan sent to Drew for approval.', 'To be approved by Drew.', 'Waiting for the go-ahead.',
     'Approved by Drew; an earlier revision was rejected.', 'Waiting for Drew to approve.', 'Changes requested by Ada.', '`plan-approved-by` is the field to fill.',
     'Please do not proceed without an approved plan.', 'Approval pending.\n\n"Go ahead"', 'Approval pending. Reply “Approved by Drew” when ready.', 'Once approved, start batch 1.', 'Work starts after Drew approves.', 'Approved by Drew pending CI.',
-    'Approved by <name> on <date>.', 'plan-approved-by:: TBD', 'Has Drew approved this?', "Drew hasn't approved this.", 'Implement the approved plan.', 'Revision 1 approved by Drew. Revision 2 approval pending.', 'No merge is authorized.']) assert.ok(!m.approvalStated(no), no);
+    'Approved by <name> on <date>.', 'plan-approved-by:: TBD', 'Has Drew approved this?', "Drew hasn't approved this.", 'Implement the approved plan.', 'Revision 1 approved by Drew. Revision 2 approval pending.', 'No merge is authorized.',
+    'Drew approved the design without approving the plan.', "Drew approved the design but hasn't yet approved the plan.", 'Approved by Drew, subject to sign-off from legal.',
+    'No work without my approval. Reply `Approved` to proceed.', 'Example:\n\n```\nApproved by Drew on 2026-12-01\n```']) assert.ok(!m.approvalStated(no), no);
 });
 
 test('owed checks are owed on landed work: an effort in flight is left out everywhere but its own page', () => {
@@ -545,6 +547,14 @@ test('an archived effort on a branch is history: it blocks nothing and asks for 
   assert.deepEqual(m.needsYou(ctx).rows.filter(r => ['merge-ready', 'pr-blocked'].includes(r.signal)).map(r => [r.signal, r.target.path]), [['merge-ready', 'docs/efforts/e3.md']]);
   assert.equal(ctx.positions.get('docs/efforts/e9.md').key, 'archived');
   assert.equal(m.changeRequest(effort(ctx, 'EFF-9'), ctx).route, 'review', 'not close');
+  // EFF-2 is still active on main with an open item; archiving it on a branch does not make the item owed.
+  const data = structuredClone(DATA);
+  data.actionItem.push({ done: false, due: null, assignee: null, title: 'Walk through the cancel flow', ref: node('docs/efforts/e2.md', 'item-12') });
+  ref.efforts.push({ ...ref.efforts[0], path: 'docs/efforts/e2.md', change: 'modified', id: 'EFF-2', name: 'Two', status: 'archived' });
+  const owing = m.buildContext(m.normalizePortfolio(data), live, HISTORY, { now: NOW });
+  assert.equal(owing.positions.get('docs/efforts/e2.md').key, 'archived');
+  assert.deepEqual(m.owedChecks(owing).map(r => r.effort.id), ['EFF-4']);
+  ref.efforts.pop();
   ref.pr = null;
   assert.equal(read().positions.get('docs/efforts/e9.md').key, 'archived', 'nor work to resume without a pull request');
 });

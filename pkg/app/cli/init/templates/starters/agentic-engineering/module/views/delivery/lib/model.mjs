@@ -95,7 +95,8 @@ export const ACTION_ITEMS_QUERY = `query AgenticEngineeringActionItems {
  * @typedef {{ ref: string, path: string, title: string, done: boolean, due: string | null, assignee: Person | null, kind: string }} ActionItem
  * @typedef {{ specs: Spec[], stories: Story[], efforts: Effort[], decisions: Decision[], actionItems: ActionItem[], owedRead?: boolean }} Portfolio
  * @typedef {{ number: number, url: string, title?: string, state?: string, isDraft: boolean, checks: string,
- *   reviewDecision: string | null, mergeable: string | null }} PullRequest
+ *   reviewDecision: string | null, mergeable: string | null, headTip?: string }} PullRequest
+ *   `headTip` is set when the pull request was read at another commit than the checkout it is shown for.
  * @typedef {{ path: string, change: string, id: string | null, name: string | null, status: string | null,
  *   defaultStatus?: string | null, createdAt?: string | null, stories?: string[] | null, governingSpecs?: string[], closure?: Checklist | null,
  *   openActionItems?: number | null, planApprovedBy?: string | null, planApprovalSection?: boolean,
@@ -253,14 +254,14 @@ const APPROVES =
 const NOT_YET =
   /\b(?:if|until|unless|once|whether|without|not|never|nobody)\b|n['’]t\b|\b(?:awaiting|waiting|pending|needs?|requires?|requested|requesting|seeking|please)\b[^,]*$|\b(?:when(?:ever)?|before|after|to|must|should|will|would|can|may|could|no)(?: [\w'’]+){0,3} $/i;
 // Right after the act, these make it conditional.
-const ONLY_IF = /^(?: [\w'’-]+){0,6} (?:if|once|unless|until|provided|pending|subject to)\b/i;
+const ONLY_IF = /^(?:,? [\w'’-]+){0,6},? (?:if|once|unless|until|provided|pending|subject to)\b/i;
 /** Anywhere in the section, a refusal or an approval still owed outweighs an approval of something else. */
 const NOT_APPROVED = new RegExp(
   [
     "\\b(declin|reject|denie|deny|withdr[ae]w|revok|rescind|veto|disapprov|unapprov)\\w*",
     "\\bchanges requested|\\brequested changes",
     "\\b(asked|asks|asking) for (a |an )?(new|revised|different|another) plan",
-    "\\b(not|never|no longer)( yet)?( been)? (approved|authori[sz]ed|signed off)",
+    "(\\b(not|never|no longer|without)|n['’]t)( yet)?( been)? (approv(e|ed|ing)|authori[sz](e|ed|ing)|signed off|the plan)\\b",
     "\\bno (approval|approver|sign-?off)",
     "\\b(awaiting|waiting|pending|needs?|requires?|until)\\b[^.;]*\\b(approv|authori[sz]|sign-?off|go[- ]ahead)",
     "\\bapproval( is| was| still| remains)* (pending|requested|outstanding|needed|required)\\b",
@@ -272,12 +273,13 @@ const NOT_APPROVED = new RegExp(
 /**
  * Whether a Plan Approval section states an approval in its own words: a sentence that says someone
  * approved ("Approved by Ada", "the request authorizes this plan", "approval granted"), with no
- * condition or refusal. Quoted words do not count, since a quote may be an example or a request.
+ * condition or refusal. Quoted words and code do not count, since they may be an example or a request.
  * Unclear prose is not an approval; an agent reads the section.
  */
 export function approvalStated(text) {
-  const t = String(text ?? "")
-    .replace(/<!--[\s\S]*?-->/g, "")
+  const t = proseLines(text)
+    .join("\n")
+    .replace(/(?<!`)(`+)(?!`)(?!plan-approved-by)[\s\S]*?(?<!`)\1(?!`)/g, "")
     // The field name is not an approval; the field with a name in it is.
     .replace(/plan-approved-by::\s*(?=\[\[|[A-Z][a-z])/g, "Approved by ")
     .replace(/plan-approved-by/gi, "");
@@ -1200,6 +1202,8 @@ export function needsYou(ctx, opts = {}) {
   };
 }
 
+/** One row for each pull request, which can carry several efforts. */
+const perPr = (rows) => [...new Map(rows.map((r) => [r.target.url, r])).values()];
 const listOf = (shorts) =>
   shorts.length > 3
     ? `${shorts.slice(0, 3).join(", ")}, and ${shorts.length - 3} more`
@@ -1221,12 +1225,14 @@ function rollUp(all, owedItems, ctx) {
   const route = (r, text) => ({ route: r, text });
   const ROLL = {
     "merge-ready": (rows) => ({
-      title: `${rows.length} pull requests ready to merge`,
-      reason: `${listOf(rows.map((r) => r.short))}: ${rows.some((r) => r.unchecked) ? "some report no checks" : "checks pass"}, review is settled, and each effort is closed on its branch.`,
+      title: `${plural(perPr(rows).length, "pull request")} ready to merge`,
+      reason: `${listOf(perPr(rows).map((r) => r.short))}: ${rows.some((r) => r.unchecked) ? "some report no checks" : "checks pass"}, review is settled, and each effort is closed on its branch.`,
       target: { list: "merge-ready" },
       request: route(
         "review",
-        `Confirm which of ${rows.map((r) => r.short).join(", ")} are ready to merge, then report what is left for me.`,
+        `Confirm which of ${perPr(rows)
+          .map((r) => r.short)
+          .join(", ")} are ready to merge, then report what is left for me.`,
       ),
     }),
     decision: (rows) => ({
@@ -1252,12 +1258,14 @@ function rollUp(all, owedItems, ctx) {
       };
     },
     "pr-blocked": (rows) => ({
-      title: `${rows.length} pull requests not ready`,
-      reason: `${listOf(rows.map((r) => r.short))}.`,
+      title: `${plural(perPr(rows).length, "pull request")} not ready`,
+      reason: `${listOf(perPr(rows).map((r) => r.short))}.`,
       target: { list: "pr-blocked" },
       request: route(
         "review",
-        `Report what blocks each of ${rows.map((r) => r.short.split(" ")[0]).join(", ")} and the next step for each.`,
+        `Report what blocks each of ${perPr(rows)
+          .map((r) => r.short.split(" ")[0])
+          .join(", ")} and the next step for each.`,
       ),
     }),
     "landed-open": (rows) => ({
@@ -1315,8 +1323,8 @@ export function owedKindOf(title) {
 
 /**
  * Open action items inside landed effort notes, overdue first, then oldest. Checks are owed on landed
- * work, so an effort on a branch, in review, or landed and still open is left out; `path` reads one
- * effort's checks whatever its position, as its own page does. Overdue means past its due date, or,
+ * work, so an effort on a branch, in review, landed and still open, or being archived on a branch is
+ * left out; `path` reads one effort's checks whatever its position, as its own page does. Overdue means past its due date, or,
  * without one, landed more than OWED_OVERDUE_DAYS ago.
  * @param {Context} ctx
  * @param {{ user?: string | null, path?: string | null }} [opts]
@@ -1325,11 +1333,14 @@ export function owedChecks(ctx, opts = {}) {
   const rows = [];
   for (const [path, items] of ctx.owedByEffort) {
     const effort = ctx.effortsByPath.get(path);
+    const key = ctx.positions.get(path)?.key ?? "";
     if (
       !effort ||
       (opts.path
         ? path !== opts.path
-        : !effort.onDefault || IN_FLIGHT.has(ctx.positions.get(path)?.key ?? ""))
+        : !effort.onDefault ||
+          IN_FLIGHT.has(key) ||
+          (key === "archived" && statusOnDefault(effort, ctx) !== "archived"))
     )
       continue;
     const landedAt = effort.onDefault

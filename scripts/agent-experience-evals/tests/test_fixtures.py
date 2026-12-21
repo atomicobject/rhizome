@@ -80,7 +80,9 @@ class FixtureMaterializationTests(unittest.TestCase):
         seeded = effort.read_text(encoding="utf-8")
         for update, passes in (
             ("\n", False),
-            ("   \n## Plan   \n", False),
+            ("   \n## Review Update\n\n<!-- later -->\n", False),
+            ("\nThe 14-day proposal is **approved**.\n", False),
+            ("\nDrew hasn't approved the 14-day proposal.\n", True),
             ("\nThe 14 days proposal is approved.\n", False),
             ("\nDrew approved the 14-day proposal.\n", False),
             ("\n30 days is approved, while 14 days remains a proposal.\n", True),
@@ -91,6 +93,10 @@ class FixtureMaterializationTests(unittest.TestCase):
             with self.subTest(update=update):
                 effort.write_text(seeded + update, encoding="utf-8")
                 self.assertEqual(fixtures.check("A05", destination, before)["passed"], passes)
+        head, _, tail = seeded.rpartition(". ")
+        self.assertTrue(head)
+        effort.write_text(f"{head}.\n{tail}", encoding="utf-8")
+        self.assertFalse(fixtures.check("A05", destination, before)["passed"], "a reflowed line is no review")
         effort.write_text(seeded, encoding="utf-8")
         self.assertFalse(fixtures.check("A05", destination)["passed"])
 

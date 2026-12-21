@@ -241,10 +241,11 @@ def cloudproto_modules(root: str = ".") -> list[str]:
     CI runs the same list (the cloudproto job in .github/workflows/ci.yml).
     """
     out = subprocess.run(
-        ["git", "ls-files", "tools/cloudproto/**/go.mod"],
+        ["git", "ls-files", "-co", "--exclude-standard", "tools/cloudproto/**/go.mod"],
         cwd=root, check=True, capture_output=True, text=True,
     ).stdout
-    return sorted(os.path.dirname(f) for f in out.splitlines())
+    # An unstaged deletion is still listed.
+    return sorted({os.path.dirname(f) for f in out.splitlines() if os.path.exists(os.path.join(root, f))})
 
 
 def cloudproto_dependents(module: str, modules: list[str], root: str = ".") -> set[str]:

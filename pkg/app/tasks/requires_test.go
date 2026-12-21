@@ -62,6 +62,7 @@ func TestTaskFilesDeclareRequiresAndDeny(t *testing.T) {
 		"an empty server":        "name: x\nevery: 1d\nrequires: {mcp: [\"\"]}\nprompt: x\n",
 		"an unknown requirement": "name: x\nevery: 1d\nrequires: {tools: [x]}\nprompt: x\n",
 		"deny without a prompt":  "name: x\nevery: 1d\ncheck: {command: [\"true\"]}\ndeny: [WebFetch]\n",
+		"a flag as a tool":       "name: x\nevery: 1d\ndeny: [WebFetch, \"--help\"]\nprompt: x\n",
 		"mcp without a prompt":   "name: x\nevery: 1d\ncheck: {command: [\"true\"]}\nrequires: {mcp: [linear]}\n",
 	} {
 		_, err := ParseDefinition(".rhizome/tasks/x.yml", []byte(body))
