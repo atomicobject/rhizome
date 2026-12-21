@@ -4,7 +4,7 @@ id: SPEC-0126
 aliases: [SPEC-0126, Workbench redesign]
 summary: "Redesigns the Rhizome workbench in the browser and in Rhizome Desktop: selectable chrome themes with light and dark appearance, an Inter type scale and neutral surfaces, a calmer view header with progressive disclosure, a table column policy that keeps titles readable, resizable side panels with one right pane, and fuzzy finders for notes and files (⌘P), repositories (⌘O), and worktrees (⇧⌘O)."
 spec-status: active
-last-updated: 2026-12-19
+last-updated: 2026-12-21
 last-verified: 2026-11-05 # Parallel hill climb
 ---
 
@@ -80,10 +80,10 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 
 #### Acceptance Criteria
 
-- The header shows the collection dot and title, its count, a short description that truncates, Find in view (⌘F), Filter, Display, saved Views, and the pane toggle on one row. Presentations appear as text tabs on the row below: saved and custom views first, then the standard Table, Board, Cards, and Briefing, with any that do not fit in More ([[ao-kb-knowledge-site|SPEC-0135]] R7).
+- The header is one 50px line (amended 2026-12-21, US16): the title and its count, the presentations as text tabs, then at most three quiet tools. A description sits in the title's info tip. Presentations keep their order: saved and custom views first, then the standard Table, Board, Cards, and Briefing, with any that do not fit in More ([[ao-kb-knowledge-site|SPEC-0135]] R7).
 - Display opens a popover holding Group by, Sort, Rows (a visible "1 line | 2 lines" segmented control), Columns, Reset to shared, and Save view.
 - The separate stats band and preset pill band no longer appear. Type and interface identities (such as "Interface: Effort") appear in the header info tooltip, which links to Ontology detail. Counts appear on group headers and in the title row, and active filters appear as removable chips under the header only while a filter is active.
-- On a 900px-tall window the first data row of an ungrouped table starts no more than about 166px below the top of the content panel (the 56px title row, 40px presentation tabs, and 34px column heads, plus the 36px note-tab strip only while a note is open); a grouped table adds its 44px group header.
+- On a 900px-tall window the first data row of an ungrouped table starts no more than about 84px below the top of the content panel (the 50px header line and 34px column heads, plus the 36px note-tab strip only while a note is open); a grouped table adds its 32px band.
 
 ### US4 - Keep titles readable in tables at any width
 
@@ -121,8 +121,9 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 
 #### Acceptance Criteria
 
-- One right pane hosts Record for the selected table or board item, and Info, Outline, and Graph for the active note. It replaces the separate Record rail and note context rail, with one width, one toggle, and one collapsed state. Below its fields, Record shows the same Relations and Linked notes blocks as the note Info rail, without repeating note identity.
-- With nothing selected on a collection, the pane is closed. Selecting a row opens it unless the user closed it explicitly, and ] toggles it.
+- Amended 2026-12-21 (US13): a list opens its selected record in a leaf beside it, inside the page. The right pane keeps Info, Outline, Graph, and Chat for the active note.
+- One right pane hosts Info, Outline, and Graph for the active note. It replaces the separate Record rail and note context rail, with one width, one toggle, and one collapsed state.
+- ] toggles the pane.
 - The pane title, field labels, and values use the new type scale: 15–17px semibold title, 13px labels, no 700 weights.
 
 ### US7 - Read wide-screen pages that stay composed
@@ -134,7 +135,7 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 #### Acceptance Criteria
 
 - The note body, properties, and prose centre at a 540px reading measure; its control row spans the panel gutter. Briefing and Overview use centred columns of about 1320px and 1520px respectively, shared by header, presentation tabs, status line, and body.
-- Data surfaces (Table, Board) fill the width. Board headers and every lane share the same 260–360px tracks; empty values use 140px strips above visible dashed drop lanes. Populated columns remain open; their chevron switches between "Compact cards" and "Full cards". Narrow windows scroll the board horizontally.
+- Lists fill the width up to about 1360px of columns, then centre while their two surfaces still run to the edges (amended 2026-12-21, US13). Board fills the width. Board headers and every lane share the same 260–360px tracks; empty values use 140px strips above visible dashed drop lanes. Populated columns remain open; their chevron switches between "Compact cards" and "Full cards". Narrow windows scroll the board horizontally.
 
 ### US8 - Jump to any note or file with ⌘P
 
@@ -207,7 +208,87 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 - Omarchy’s themed dock icons include Rhizome and Rhizome Dev. The Dev badge remains visible. Keep custom icons and the original artwork for users of the Original set.
 - Standalone browser sessions and desktops without Omarchy keep their existing options and defaults.
 
+### US13 - Read a record beside its list
+
+- id:: ^SPEC-0126-US13
+- summary:: Scan a list on a faint sheet and read the selected record on the white leaf that opens out of its row.
+- status:: ready
+
+#### Acceptance Criteria
+
+- On a page about 900px or wider, a list and its open record sit side by side. The first useful record is open on load. The selected row takes the leaf's colour and joins it.
+- A row holds a mark, a title at 14px, at most one supporting line, and short values such as people and a date. Prose, facts, relations, and sections are in the leaf.
+- Marks, titles, and dates align from top to bottom, bands included. A band names a record or states a threshold, with its count.
+- The edge between list and leaf drags and takes arrow keys. Its width is remembered per browser.
+- Below about 900px the record opens as a page over the list with a Back control. At 390px nothing scrolls sideways.
+- A list of several thousand rows opens and moves its selection without a visible delay, and reads no record it does not show.
+
+### US14 - Work through a list from the keyboard
+
+- id:: ^SPEC-0126-US14
+- summary:: Move with J and K or the arrows, open with Enter, act with the keys shown at the foot of the record, and go back with Escape.
+- status:: ready
+
+#### Acceptance Criteria
+
+- J, K, and the arrows move the selection and keep the row in view. Enter opens the full record and ⌘Enter opens it beside. Escape returns to the list.
+- Each action appears once, with its label and key at the foot of the leaf. Rows show the same actions as icons on hover, focus, or selection, and every one of them works without a pointer.
+- Rows are links or buttons with visible focus. The ring on a row is ink, because red in a list means a passed date.
+- When the view declares a param for it, the selection is on the URL. Moving through the list adds no history entries.
+
+### US15 - Build a view from the same parts
+
+- id:: ^SPEC-0126-US15
+- summary:: Write a custom view with the list, band, row, leaf, mark, and panel parts that Rhizome's own pages use.
+- status:: ready
+
+#### Acceptance Criteria
+
+- The kit exports the parts and the selection hook, and the host draws its own lists with the same components and stylesheet.
+- The kit reference shows one short, working example of each part.
+- Loading, failure with retry, partial data, and nothing to do each have a designed state. A failed or partial read says so and never shows as zero.
+
+### US16 - Find every page under one header line
+
+- id:: ^SPEC-0126-US16
+- summary:: See the title, tabs, and tools on one 50px line on every page, built in or custom.
+- status:: ready
+
+#### Acceptance Criteria
+
+- The line holds the title with its count, the tabs, and at most three quiet tools, on every page in the content panel.
+- When it does not fit, tools become icons, then tabs move into More, then the tabs drop to a second line.
+
+### US17 - Keep work in hand in the sidebar panel
+
+- id:: ^SPEC-0126-US17
+- summary:: See what is in hand and what the open record connects to in a small light panel under the navigation.
+- status:: ready
+
+#### Acceptance Criteria
+
+- The panel is a light card, set apart from the navigation above it. It never lists a page the navigation lists, so the sidebar has one highlight.
+- It drops a section the open page already shows. Collapsed, it is one bar with its name and one number.
+
+### US18 - Read the answer first
+
+- id:: ^SPEC-0126-US18
+- summary:: Open a briefing or review page and read one sentence with the verdict, then recorded content, even when nothing needs me.
+- status:: ready
+
+#### Acceptance Criteria
+
+- Where recorded data supports one, the page opens with a single sentence: the verdict in bold, then the fact that qualifies it. There is no row of figures.
+- When nothing needs attention the page still shows what changed and what is active.
+
 ## Requirements
+
+### Lists and records
+
+- MUST draw lists and records in the host, bundled views, starters, and custom views from one set of components and one stylesheet.
+- MUST let a mark's shape name the kind and its fill say whose move it is, and MUST give every mark a visible label or an accessible name. Generic pages use the schema's status marks and type colours, because "yours" exists only where the data records it.
+- MUST reserve red for a passed date or a failure and gold for a quiet, stale, or unsaved record. Titles are ink. Teal marks links and relationships in prose and in the leaf, never an action or navigation.
+- MUST group by hanging: a repeated date or parent prints once.
 
 ### Themes, appearance, and tokens
 
@@ -217,12 +298,12 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 - MUST apply appearance through one attribute on `<html>` with `prefers-color-scheme` as the Match system default, and keep the public kit token names locked by SPEC-0125 working.
 - MUST apply the theme and appearance before first paint in the host and in every custom-view frame.
 - MUST invalidate canvas colour caches (`web/src/lib/themeColors.ts`) and switch GraphiQL's theme on an appearance change, not only on the OS media query.
-- MUST use at most white plus two tinted neutral surfaces in the content area per appearance, separated by clear lightness steps. Selection uses a chrome-tinted neutral, not red-soft. AO red stays for brand, focus, and real risk.
+- MUST build the content area from white, the list's faint sheet, its band, and the one neutral tint, each with one job (amended 2026-12-21). Selection uses a chrome-tinted neutral, not red-soft. AO red stays for brand, focus, and real risk.
 - MUST keep `@media (prefers-reduced-motion)` respected for theme transitions.
 
 ### Typography and spacing
 
-- MUST replace Barlow with Inter as the UI face, self-hosted as variable woff2 (Latin and Latin Extended) under SIL OFL, with license notices generated through `scripts/licenses/generate.py`. Merriweather stays for document titles and JetBrains Mono for evidence.
+- MUST replace Barlow with Inter as the UI face, self-hosted as variable woff2 (Latin and Latin Extended) under SIL OFL, with license notices generated through `scripts/licenses/generate.py`. Merriweather stays for document titles, record titles in a leaf, and bands that are notes (amended 2026-12-21), and JetBrains Mono for evidence.
 - MUST apply tabular figures only to number-bearing elements (counts, dates, numeric cells), because Inter widens the hyphen under `tnum`.
 - MUST use a 14px-class UI base, 13px secondary text, column heads, and structural labels (500 weight), with 12px reserved for mono paths, IDs, and chart ticks, and an 18px view title, with weights 400, 500, and 600 in chrome and 650–700 only for titles.
 - MUST replace hard-coded Barlow references (graph labels, mermaid, docs, skill copies) and hard-coded font sizes in bundled group views with tokens.
@@ -289,3 +370,5 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 ## Change record
 
 2026-11-04: Reconciled Display/Views controls, the conditional note-tab strip and single replaceable page, collection Record overlay, centred reading/dashboard measures, board tracks, and shared type colours. Evidence: `1f1d0c9b..d91cd828` and `DESIGN.md` in [[docs/efforts/2026-11-04-15-30-workbench-design-hill-climb|Workbench design hill-climb]], opened retroactively at closure.
+
+2026-12-21: Drew approved the Ledger direction after reviewing four sets of comps, with three changes to `DESIGN.md`: a tinted sheet under lists, the title and tabs on one line, and Merriweather for bands that are notes. Added US13 to US18 and the list and record requirements, and amended US3, US6, and US7. Delivery is in [[docs/efforts/2026-12-21-17-07-ledger-views-redesign|Ledger views redesign]].

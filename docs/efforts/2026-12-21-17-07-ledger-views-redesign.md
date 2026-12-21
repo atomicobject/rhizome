@@ -1,0 +1,99 @@
+---
+type: EffortNote
+id: "EFF-2026-12-21-17-07"
+aliases: ["EFF-2026-12-21-17-07"]
+name: "Ledger views redesign"
+created-at: "2026-12-21T22:07:26Z"
+status: active
+plan-approved-by: "[[Drew Colthorp]]"
+summary: "Rebuild every built-in and starter view on one list and record system, one header line, and a sidebar panel that holds work."
+governing-specs: ["[[docs/specs/experience/workbench-redesign|SPEC-0126]]"]
+---
+
+# Ledger views redesign
+
+## Scope
+
+Every page that lists or opens records gets one design, called the Ledger: a faint sheet for the list, a white leaf for the open record, one header line, and a small light panel under the navigation. It covers the collection table, board, and cards, the bundled views, All notes Home, the note pages, the other host screens, and the starters that ship views.
+
+Out of scope: chat, the Desktop setup window, note typography, new data or new reads, and content in any vault.
+
+## Spec Set (Frozen)
+
+- [[docs/specs/experience/workbench-redesign|SPEC-0126]] (last updated 2026-12-21)
+
+## Stories In Scope (Frozen)
+
+- [[docs/specs/experience/workbench-redesign#^SPEC-0126-US13|SPEC-0126-US13]]: Scan a list on a faint sheet and read the selected record on the white leaf that opens out of its row.
+- [[docs/specs/experience/workbench-redesign#^SPEC-0126-US14|SPEC-0126-US14]]: Move with J and K or the arrows, open with Enter, act with the keys shown at the foot of the record, and go back with Escape.
+- [[docs/specs/experience/workbench-redesign#^SPEC-0126-US15|SPEC-0126-US15]]: Write a custom view with the list, band, row, leaf, mark, and panel parts that Rhizome's own pages use.
+- [[docs/specs/experience/workbench-redesign#^SPEC-0126-US16|SPEC-0126-US16]]: See the title, tabs, and tools on one 50px line on every page, built in or custom.
+- [[docs/specs/experience/workbench-redesign#^SPEC-0126-US17|SPEC-0126-US17]]: See what is in hand and what the open record connects to in a small light panel under the navigation.
+- [[docs/specs/experience/workbench-redesign#^SPEC-0126-US18|SPEC-0126-US18]]: Open a briefing or review page and read one sentence with the verdict, then recorded content, even when nothing needs me.
+
+## Spec Coverage Checklist
+
+- [ ] US13 record beside its list: foundation F1, then every view lane. Evidence: captures at 1920, 1440, 1100, and 390 in both appearances, and the timing with several thousand rows.
+- [ ] US14 keyboard: F1 selection hook and list, then every view lane. Evidence: unit tests and E2E.
+- [ ] US15 same parts for custom views: F1 exports and reference docs, then the starter lanes. Evidence: starters import the kit parts; the reference examples compile.
+- [ ] US16 one header line: F2. Evidence: header E2E at four widths.
+- [ ] US17 sidebar panel: F3 and the starter lanes. Evidence: captures open and collapsed.
+- [ ] US18 answer first: F1 answer and empty parts, then the briefing and review lanes. Evidence: captures with work, with nothing to do, and with a failed read.
+
+## Plan
+
+### Current gaps
+
+Each view draws its own rows, headings, and record pane. Page descriptions, repeated actions, and three header rows push records down the page. The right pane that shows a record sits far from its row, and the table, board, bundled views, and starters disagree about marks and spacing.
+
+### Approach
+
+- Shared list, band, row, leaf, mark, answer, empty, and panel parts live in `web/src/components/ledger/`, with one stylesheet, `web/src/ledger.css`. The kit re-exports them, so a custom view and the host draw the same thing.
+- New colour roles are tokens in `web/src/tokens.css`. No component names a colour.
+- Each lane deletes the components and CSS it replaces, and keeps every capability reachable.
+- Lanes work in separate worktrees with separate file ownership. A change in another lane's file is its own commit, prefixed `shared:`.
+
+### Batches
+
+| Batch | Lanes | Exit evidence |
+| --- | --- | --- |
+| 1. Foundation | F1 tokens, shared parts, kit, docs. F2 header and shell. F3 sidebar rail and panel. | Each lane's focused checks; captures beside the comps |
+| 2. Views, in parallel | Collection table, board, and cards with the record leaf. Bundled briefings. Bundled overview, trace, and sections. Agentic Engineering starter. Notes, All notes Home, and the HTML note. Other host screens. Knowledge base, AO knowledge base, and compounding starters. | Each lane's focused checks, E2E for its screens, captures beside the comps |
+| 3. Integration | Merge the lanes, remove what nothing uses, reconcile `DESIGN.md` | Full web, Go, content, and desktop checks |
+| 4. Captures | Every page in light and dark at 1920, 1440, 1100, and 390 | Every capture opened and compared |
+| 5. Review and delivery | Independent review, fixes, closure on the branch, one pull request | Drew merges it |
+
+## Plan Approval
+
+On 2026-12-21 Drew approved this direction and the three `DESIGN.md` changes (tinted sheet, title and tabs on one line, Merriweather for bands that are notes) in chat with "go", after seeing comps and the plan: shared pieces first, then parallel lanes, then one PR he merges.
+
+## Original Intended Delivery
+
+Drew asked for Rhizome's views to be great, not merely consistent, across the built-in views, the starters, and the sidebar panel. One pull request delivers all of it.
+
+## Actual Delivered
+
+Pending.
+
+## Execution Notes
+
+- 2026-12-21T22:07:26Z: Effort opened. SPEC-0126 gained US13 to US18 and amendments to US3, US6, and US7. Foundation lanes F1, F2, and F3 started from `4807c6ab3`.
+
+## Deviations
+
+None so far.
+
+## Closure Checklist
+
+- [ ] Required quality gates pass.
+- [ ] Alignment and actual outcomes are verified.
+- [ ] Specs and documentation are reconciled.
+- [ ] Follow-ups are triaged.
+
+## Compounding Follow-ups
+
+None so far.
+
+## Status
+
+Active. Foundation lanes F1, F2, and F3 are in progress. The view lanes start when F1's components are committed.
