@@ -1,169 +1,19 @@
-/* The Knowledge panel (SPEC-0135 US7): a leaf card on the sidebar. Colours are the host's --panel-*
-   tokens, or the sidebar's own on versions before the card. Rows are 14px on 28px, section labels
-   13/600 with 13px tabular counts. --chrome-link marks only the map's highlighted concepts and
-   lines, never text (SPEC-0136 R6); the card gives it a value that reads on the card. */
-html:has(.akp-panel),
-body:has(.akp-panel) {
-  background: var(--panel-bg, var(--chrome-bg));
-}
-.akp-panel {
-  --akp-text: var(--panel-text, var(--chrome-text));
-  --akp-muted: var(--panel-muted, var(--chrome-muted));
-  --akp-faint: var(--panel-faint, var(--chrome-muted));
-  --akp-hover: var(--panel-hover, var(--chrome-raised));
-  display: grid;
-  gap: 6px;
-  padding: 2px 6px 8px;
-  color: var(--akp-muted);
-  font: 400 14px / 20px var(--font-sans);
-}
-.akp-head,
-.akp-group > summary {
-  margin: 0;
-  color: var(--akp-text);
-  font: 600 13px / 20px var(--font-sans);
-}
-.akp-head {
-  padding: 3px 8px;
-}
-.akp-section {
-  display: grid;
-}
+/* The Knowledge panel's topic map (SPEC-0135 US7). The rest of the panel is the kit's Panel parts.
+   --chrome-link marks only the map's highlighted concepts and lines, never text (SPEC-0136 R6);
+   the panel's card gives it a value that reads there. */
 .akp-list {
-  display: grid;
   margin: 0;
-  padding: 0;
+  padding: 0 6px;
   list-style: none;
-}
-.akp-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 28px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--r-md, 6px);
-  background: transparent;
-  color: var(--akp-text);
-  font: inherit;
-  text-align: left;
-  text-decoration: none;
-  cursor: pointer;
-  transition: background-color 0.12s var(--ease, ease);
-}
-.akp-row:hover {
-  background: var(--akp-hover);
-}
-.akp-panel :focus-visible {
-  outline: 2px solid var(--akp-text);
-  outline-offset: -2px;
-}
-.akp-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.akp-count,
-.akp-aside {
-  flex: none;
-  color: var(--akp-faint);
-  font-size: 13px;
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-.akp-head .akp-count {
-  margin-left: 3px;
-  font-weight: 500;
-}
-.akp-note {
-  margin: 0;
-  padding: 2px 8px;
-  font-size: 13px;
-}
-.akp-failed {
-  color: var(--panel-risk, var(--chrome-risk));
-}
-.akp-find {
-  display: grid;
-  gap: 2px;
-}
-.akp-find form {
-  padding: 0 0 2px;
-}
-.akp-panel .akp-input {
-  box-sizing: border-box;
-  width: 100%;
-  height: 30px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--r-md, 6px);
-  background: var(--akp-hover);
-  color: var(--akp-text);
-  font: 400 14px / 1 var(--font-sans);
-}
-.akp-panel .akp-input::placeholder {
-  color: var(--akp-muted);
-}
-.akp-panel .akp-input:hover {
-  background: var(--panel-active, var(--chrome-active));
-}
-/* The engine's clear button is an off-palette blue; Escape still clears the field. */
-.akp-panel .akp-input::-webkit-search-cancel-button {
-  appearance: none;
-}
-.akp-group > summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 0 8px;
-  border-radius: var(--r-md, 6px);
-  cursor: pointer;
-  list-style: none;
-}
-.akp-group > summary::-webkit-details-marker {
-  display: none;
-}
-.akp-caret {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--akp-faint);
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition: transform 0.12s var(--ease, ease);
-}
-.akp-group[open] > summary > .akp-caret {
-  transform: rotate(90deg);
-}
-.akp-group > summary:hover {
-  background: var(--akp-hover);
-}
-.akp-group > .akp-list .akp-row {
-  padding-left: 28px;
-}
-/* Browse holds the counted lists, one level in. */
-.akp-group .akp-group > summary {
-  padding-left: 28px;
-  font-weight: 500;
-}
-.akp-group .akp-group > .akp-list .akp-row {
-  padding-left: 48px;
 }
 .akp-map {
   display: block;
-  width: calc(100% - 16px);
+  width: calc(100% - 28px);
   max-height: 120px;
-  margin: 6px 8px 4px;
+  margin: 6px 14px 4px;
 }
 .akp-edge {
-  stroke: var(--akp-muted);
+  stroke: var(--panel-muted);
   stroke-opacity: 0.3;
   stroke-width: 1;
   vector-effect: non-scaling-stroke;
@@ -174,7 +24,7 @@ body:has(.akp-panel) {
   stroke-width: 1.5;
 }
 .akp-node {
-  fill: var(--akp-muted);
+  fill: var(--panel-muted);
   fill-opacity: 0.3;
 }
 .akp-node.akp-on {
@@ -183,7 +33,7 @@ body:has(.akp-panel) {
 }
 .akp-node.akp-hollow {
   fill: none;
-  stroke: var(--akp-muted);
+  stroke: var(--panel-muted);
   stroke-opacity: 0.45;
   stroke-width: 1.25;
   vector-effect: non-scaling-stroke;
@@ -194,29 +44,7 @@ body:has(.akp-panel) {
 }
 .akp-ring {
   fill: none;
-  stroke: var(--akp-text);
+  stroke: var(--panel-text);
   stroke-width: 2;
   vector-effect: non-scaling-stroke;
-}
-/* An auto grid track grows to its widest row's unwrapped text, so the panel's grids take the
-   frame's width and their rows truncate instead. */
-.akp-panel,
-.akp-section,
-.akp-list,
-.akp-find {
-  grid-template-columns: minmax(0, 1fr);
-}
-@media (prefers-reduced-motion: reduce) {
-  .akp-row,
-  .akp-caret {
-    transition: none;
-  }
-}
-.akp-title.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }

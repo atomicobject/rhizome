@@ -257,7 +257,7 @@ test("the panel lists what is in hand, and collapsed keeps the one number", asyn
   await expect(flights).toBeVisible();
   // It names records, not the sidebar's pages, so the sidebar keeps the one highlight.
   await expect(panel(page).locator("[aria-current]")).toHaveCount(0);
-  const count = (await flights.locator(".aep-count").textContent()) ?? "";
+  const count = (await flights.getByRole("heading").locator("> span").last().textContent()) ?? "";
   await capture(page, info, "panel");
 
   const title = panelCard(page).getByRole("button", { name: "In hand", exact: true });

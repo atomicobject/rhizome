@@ -19,10 +19,10 @@ const panelFrame = (page: Page) => rail(page).locator("iframe.panel-frame[data-s
 
 const panel = (page: Page) => panelFrame(page).contentFrame();
 
-const recent = (page: Page) => panel(page).getByRole("list", { name: "Recent" });
+const recent = (page: Page) => panel(page).getByRole("region", { name: "Recent" });
 
 // Each Recent row names its record and, aside, the record's type.
-const recentNames = (page: Page) => recent(page).locator(".akp-name");
+const recentNames = (page: Page) => recent(page).locator(".rz-panel-text");
 
 // The panel's lists sit under one Browse disclosure.
 async function browse(page: Page, ...lists: string[]) {
@@ -128,9 +128,7 @@ test("Find by title matches aliases, Enter opens the first match, and Search all
   await page.goto(HOME);
   const find = panel(page).getByRole("searchbox", { name: "Find by title" });
   await find.fill("step-free");
-  await expect(panel(page).getByRole("list", { name: "Title matches" })).toContainText(
-    "Accessibility",
-  );
+  await expect(panel(page).getByRole("region", { name: "Matches" })).toContainText("Accessibility");
   await find.press("Enter");
   await expect(page).toHaveURL(/note=concepts%2Faccessibility\.md/);
   // The panel stayed mounted, so its find text is still there.
@@ -152,7 +150,7 @@ test("on a record page the map highlights its scope and the list names what it c
   await expect(
     p.getByRole("img", { name: /^Topic map with \d+ of 4 concepts highlighted$/ }),
   ).toBeVisible();
-  const scope = p.getByRole("list", { name: "Concepts in this record's scope" });
+  const scope = p.getByRole("region", { name: "Connects to" });
   await expect(scope.getByRole("link", { name: "Tickets" })).toBeVisible();
   await expect(scope.getByRole("link", { name: "Timetable" })).toHaveCount(0);
   await tagFrame(page);
