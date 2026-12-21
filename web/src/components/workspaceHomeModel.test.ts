@@ -6,23 +6,26 @@ import type { OntologySummaryResponse } from "../api/types";
 import {
   MAX_PINS,
   NO_PINS,
-  exploreGroups,
   areaTree,
   areaType,
+  byFolder,
+  changeSentence,
+  clockTime,
+  composition,
+  exploreGroups,
   folderEntries,
-  introContent,
+  isFreshCopy,
   isHomePins,
+  latestChange,
   noteDescription,
-  questionTarget,
-  recentBatches,
+  noteHeading,
+  noteText,
   rootIntroduction,
-  shortAge,
+  savedEvents,
   shortDate,
   sortFolders,
   splitAtMarker,
   togglePin,
-  resolveQuestions,
-  latestChange,
   typeNames,
   vaultNamedNote,
   vaultSlug,
@@ -115,7 +118,7 @@ describe("exploreGroups", () => {
 });
 
 describe("folderEntries", () => {
-  it("includes the vault root and counts the notes the folder opens", () => {
+  it("puts the vault root first and counts the notes the folder opens", () => {
     expect(
       folderEntries([
         { folder: "notes", total: 4, untyped: 3, typed: { Spec: 1 }, untypedLinksTo: {} },
@@ -124,10 +127,10 @@ describe("folderEntries", () => {
         { folder: "archive", total: 1, untyped: 1, typed: {}, untypedLinksTo: {} },
       ]),
     ).toEqual([
+      { folder: "/", count: 2 },
       { folder: "archive", count: 1 },
       { folder: "notes", count: 4 },
       { folder: "specs", count: 5 },
-      { folder: "/", count: 2 },
     ]);
   });
 });
@@ -216,8 +219,9 @@ describe("readable titles", () => {
   });
 });
 
-describe("recentBatches", () => {
-  const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime();
+describe("what changed", () => {
+  const at = (day: number, hour: number, minute = 0, second = 0) =>
+    new Date(2026, 11, day, hour, minute, second).getTime();
 
   const note = (path: string, updatedAt: number | null, type: string | null = null) => ({
     path,
@@ -235,26 +239,86 @@ describe("recentBatches", () => {
     ],
   });
 
-  it("groups each day's changes by note type, else by folder, newest group first", () => {
-    const batches = recentBatches(
-      [
-        note("n/a.md", at(12, 9), "Neighborhood"),
-        note("docs/x.md", at(12, 8)),
-        note("n/b.md", at(12, 7), "Neighborhood"),
-        note("n/c.md", at(12, 6), "Neighborhood"),
-        note("n/d.md", at(12, 5), "Neighborhood"),
-        note("docs/y.md", at(12, 4)),
-        note("areas/p.md", at(11, 9), "KbArea"),
-        note("README.md", at(11, 8)),
-      ],
-      names,
-    );
+  /** Notes saved one second apart, the newest at 9:00. */
+  const burst = (count: number, day = 12) =>
+    Array.from({ length: count }, (_, index) => note(`n/${index}.md`, at(day, 8, 59, 60 - index)));
 
-    expect(batches.map(({ label, detail, notes }) => [label, detail, notes.length])).toEqual([
-      ["4 neighborhoods", "Including a and b", 4],
-      ["2 notes in docs", "x and y", 2],
-      ["p", "kb area", 1],
-      ["README", "Vault root", 1],
+  it("joins four or more notes saved within a minute, and leaves fewer as rows", () => {
+    const events = savedEvents([
+      ...burst(4),
+      note("a.md", at(12, 7, 0, 30)),
+      note("b.md", at(12, 7, 0, 20)),
+      note("c.md", at(12, 7, 0, 10)),
+      note("d.md", at(12, 6, 59, 20)),
+      note("undated.md", null),
+    ]);
+
+    expect(events.map((event) => [event.key, event.notes.length])).toEqual([
+      [`together:${at(12, 9)}`, 4],
+      ["changed:a.md", 1],
+      ["changed:b.md", 1],
+      ["changed:c.md", 1],
+      ["changed:d.md", 1],
+      ["changed:undated.md", 1],
+    ]);
+  });
+
+  it("says how many moved since the marker, else today, else when the last one did", () => {
+    const now = at(12, 12);
+    const notes = [...burst(5), note("old.md", at(10, 9))];
+
+    const say = (marker: number | null, total = 6, list = notes) =>
+      changeSentence(list, { marker, total, now });
+
+    expect(say(null)).toBe("5 notes changed today, all of them together.");
+    expect(say(null, 7, [note("a.md", at(12, 11)), ...notes])).toBe(
+      "6 notes changed today, 5 of them together.",
+    );
+    expect(say(at(11, 0))).toBe(
+      `5 notes changed since you caught up on ${shortDate(at(11, 0), now)}.`,
+    );
+    expect(say(at(12, 9))).toBe(`Nothing changed since you caught up at ${clockTime(at(12, 9))}.`);
+    expect(say(null, 6, [notes[5]])).toBe(`The last change was on ${shortDate(at(10, 9), now)}.`);
+    // Every note in a bounded list is new, so there may be more.
+    expect(say(at(1, 0), 900)).toMatch(/^At least 6 notes changed since/);
+    expect(say(null, 0, [])).toBe("");
+  });
+
+  it("calls a vault a fresh copy when its first and last dates are minutes apart", () => {
+    expect(isFreshCopy(burst(9))).toBe(true);
+    expect(isFreshCopy([...burst(9), note("old.md", at(11, 9))])).toBe(false);
+    // Too few to tell.
+    expect(isFreshCopy(burst(3))).toBe(false);
+    expect(isFreshCopy([])).toBe(false);
+  });
+
+  it("names an event by its types, or by its titles when no note has one", () => {
+    expect(
+      composition(
+        [
+          note("areas/p.md", 1, "KbArea"),
+          note("n/a.md", 1, "Neighborhood"),
+          note("loose.md", 1),
+          note("n/b.md", 1, "Neighborhood"),
+        ],
+        names,
+      ),
+    ).toBe("2 neighborhoods, 1 kb area and 1 without a type");
+    expect(composition([note("a.md", 1), note("b.md", 1)], names)).toBe("a and b");
+  });
+
+  it("lists a copy by folder, the vault root first", () => {
+    expect(
+      byFolder([
+        note("log/b.md", 1),
+        note("z.md", 1),
+        note("log/a.md", 1),
+        note("areas/p.md", 1),
+      ]).map(([folder, notes]) => [folder, notes.map((each) => each.title)]),
+    ).toEqual([
+      ["", ["z"]],
+      ["areas", ["p"]],
+      ["log", ["a", "b"]],
     ]);
   });
 
@@ -276,129 +340,63 @@ describe("recentBatches", () => {
     expect(latestChange(notes, at(13, 0))).toBe(at(13, 0));
     expect(latestChange([note("c.md", null)], null)).toBeNull();
   });
-
-  it("gives short ages, then dates", () => {
-    const now = at(12, 12);
-
-    expect(shortAge(now - 30_000, now)).toBe("now");
-    expect(shortAge(now - 5 * 60_000, now)).toBe("5m");
-    expect(shortAge(at(12, 7), now)).toBe("5h");
-    expect(shortAge(at(8, 12), now)).toBe("4d");
-    expect(shortAge(at(1, 12), now)).toBe(shortDate(at(1, 12), now));
-    expect(shortAge(null, now)).toBe("");
-  });
 });
 
-describe("introContent", () => {
-  it("reads the heading, a lead paragraph, and the questions an introduction offers", () => {
+describe("a note's text in the leaf", () => {
+  it("leaves out the frontmatter, the title, block ids and id fields, and labels other fields", () => {
     const markdown = [
       "---",
       "title: Ignored",
       "---",
-      '<p align="center"><img src="logo.svg"></p>',
-      "",
       "# Field notes",
       "",
-      "**Rides, riders and dispatch.**",
+      "We collect what [riders](people/riders.md) tell us. ^intro",
       "",
-      "We collect what [riders](people/riders.md) tell us. Then we sort it.",
+      "## Status",
+      "",
+      "- id:: ^s-1",
+      "- reviewState:: ready",
       "",
       "```",
-      "# not a heading?",
+      "# not a heading",
+      "kept:: as written ^here",
       "```",
-      "",
-      "## How do riders change a pickup?",
-      "",
-      "They call dispatch. Then they wait.",
-      "",
-      "## Glossary",
-      "",
-      "- [Where do vans wait?](../stops/waiting.md) - Stops without shelter",
-      "- [[notes/late|What happens when a van is late?]]",
-      "- [Outside?](https://example.com)",
     ].join("\n");
 
-    expect(introContent(markdown, "guide/README.md")).toEqual({
-      heading: "Field notes",
-      summary: "Rides, riders and dispatch. We collect what riders tell us. Then we sort it.",
-      questions: [
-        {
-          text: "How do riders change a pickup?",
-          detail: "They call dispatch.",
-          path: "guide/README.md",
-          fragment: "How do riders change a pickup?",
-          link: null,
-          wiki: false,
-        },
-        {
-          text: "Where do vans wait?",
-          detail: "Stops without shelter",
-          path: "stops/waiting.md",
-          fragment: null,
-          link: "../stops/waiting.md",
-          wiki: false,
-        },
-        {
-          text: "What happens when a van is late?",
-          detail: null,
-          path: "notes/late",
-          fragment: null,
-          link: "notes/late",
-          wiki: true,
-        },
-      ],
+    expect(noteText(markdown)).toEqual({
+      cut: false,
+      text: [
+        "We collect what [riders](people/riders.md) tell us.",
+        "",
+        "## Status",
+        "",
+        "- **Review state** ready",
+        "",
+        "```",
+        "# not a heading",
+        "kept:: as written ^here",
+        "```",
+      ].join("\n"),
     });
+    expect(noteHeading(markdown)).toBe("Field notes");
+    expect(noteHeading("No heading here.")).toBeNull();
   });
 
-  it("points questions where the server resolved their links, and drops links to nothing", () => {
-    const { questions } = introContent(
-      [
-        "## Who drives?",
-        "",
-        "- [Where do vans wait?](../stops/waiting.md#shelter)",
-        "- [[late|What happens when a van is late?]]",
-        "- [[gone|Who wrote this?]]",
-        "- [[unknown|Is this known?]]",
-      ].join("\n"),
-      "guide/README.md",
-    );
+  it("cuts a long note between paragraphs, never inside a code block", () => {
+    const paragraph = "word ".repeat(400).trim();
 
-    const links = [
-      { text: "late", resolvedNotePath: "notes/late.md" },
-      { text: "gone" },
-      { text: "../stops/waiting.md#shelter", resolvedNotePath: "stops/waiting.md" },
+    const code = [
+      "```",
+      ...Array.from({ length: 300 }, () => "line of code that goes on\n"),
+      "```",
     ];
 
-    expect(
-      resolveQuestions(questions, links, false).map((question) => questionTarget(question)),
-    ).toEqual(["guide/README.md#Who drives?", "stops/waiting.md#shelter", "notes/late.md"]);
-    // Whole notes only: the same notes, without headings.
-    expect(
-      resolveQuestions(questions, links, true).map((question) => questionTarget(question)),
-    ).toEqual(["guide/README.md", "stops/waiting.md", "notes/late.md"]);
-  });
+    const long = noteText(Array.from({ length: 40 }, () => paragraph).join("\n\n"));
 
-  it("keeps a question's heading, and points a fragment-only link into the introduction", () => {
-    const { questions } = introContent(
-      [
-        "- [Where am I?](#context)",
-        "- [Who decides?](../people/roles.md#Decision%20makers)",
-        "- [[a-agent-reliable|Is an added agent reliable?]]",
-        "- [[notes/late#Delays|Why are vans late?]]",
-      ].join("\n"),
-      "guide/README.md",
-    );
-
-    expect(questions.map(questionTarget)).toEqual([
-      "guide/README.md#context",
-      "people/roles.md#Decision makers",
-      "a-agent-reliable",
-      "notes/late#Delays",
-    ]);
-  });
-
-  it("offers nothing it cannot read", () => {
-    expect(introContent("", "a.md")).toEqual({ heading: null, summary: null, questions: [] });
+    expect(long.cut).toBe(true);
+    expect(long.text.length).toBeLessThan(14_000);
+    expect(long.text.endsWith("word")).toBe(true);
+    expect(noteText([...code, "", "After."].join("\n")).text.match(/```/g)).toHaveLength(2);
   });
 });
 

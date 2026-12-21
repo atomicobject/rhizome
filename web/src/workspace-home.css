@@ -1,963 +1,391 @@
-/* All notes Home, after the vault-home comps: one centred column that splits
-   into a main column and a side column at working widths. Rows are 14/500
-   ink titles over 13px muted detail with hairlines between; section headings
-   are 15/600 with a teal action at the end. Teal is for actions only. */
+/* All notes' Home. The list, the leaf, and their marks are the Ledger's
+   (ledger.css); this adds only what Home's own rows, foot, and note text need. */
 .workspace-home {
-  --wh-line: var(--border);
-  --wh-muted: var(--text-muted);
-  --wh-soft: var(--text-faint);
-  --wh-glyph: light-dark(#ebeae7, #2d2c2a);
-  --wh-place: light-dark(#f7f6f3, #272624);
-  --wh-place-edge: light-dark(#dcdad5, #3f3d39);
-  --wh-place-on: light-dark(#e6f2f0, #273331);
-  --wh-place-on-edge: light-dark(#4f9e98, #79b8b3);
-  --wh-tone-0: light-dark(#2f7fd1, #70b3fa);
-  --wh-tone-1: light-dark(#7c5cd6, #baa4ff);
-  --wh-tone-2: light-dark(#2e9a6a, #68c79d);
-  --wh-tone-3: light-dark(#b2861f, #efc56e);
-  --wh-tone-4: light-dark(#b8579a, #e6a1ce);
-  --wh-tone-5: light-dark(#7d7a73, #b7b3aa);
-
-  /* Size, not only inline size: the map's sticky inspector fits the scroller's height. */
-  container-type: size;
+  display: flex;
   height: 100%;
-  overflow: auto;
+  min-height: 0;
 }
 
-.workspace-home__body {
-  max-width: 1200px;
-  margin-inline: auto;
-  padding: 23px var(--gutter) 32px;
-}
-
-/* ---- Header tools, portalled into the shared view header ---- */
-.workspace-home__button {
+/* ---- Quiet buttons on a band and beside the answer ---- */
+.workspace-home__tool {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
+  align-items: center;
   gap: 7px;
-  align-items: center;
-  height: 29px;
+  height: 28px;
+  margin-inline-end: -8px;
+  padding: 0 8px;
+  border: 0;
   border-radius: var(--r-md);
-  font: 500 var(--fs-sm) / 1 var(--font-sans);
+  background: none;
+  color: var(--text-muted);
+  font: 500 var(--fs-sm) / 18px var(--font-sans);
   white-space: nowrap;
   cursor: pointer;
 }
 
-.workspace-home__button {
-  padding: 0 10px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface-alt);
+.workspace-home__tool:enabled:hover {
+  background: var(--row-hover);
   color: var(--text);
 }
 
-.workspace-home__button svg {
-  color: var(--text-muted);
-}
-
-.workspace-home__button:disabled {
+.workspace-home__tool:disabled {
+  color: var(--text-faint);
   cursor: default;
-  opacity: 0.55;
 }
 
-.workspace-home__button:enabled:is(:hover, :focus-visible) {
+.rz-band .workspace-home__tool:enabled:hover {
   background: var(--surface-strong);
 }
 
-.workspace-home__sep {
-  margin: 0 7px;
-  color: var(--wh-soft);
-}
-
-/* ---- Columns ---- */
-.workspace-home__grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--sp-8) 30px;
-}
-
-@container (min-width: 820px) {
-  .workspace-home__grid {
-    grid-template-columns: minmax(0, 1.68fr) minmax(260px, 1fr);
-  }
-
-  .workspace-home__grid.is-map {
-    grid-template-columns: minmax(0, 1.92fr) minmax(260px, 1fr);
-  }
-
-  .workspace-home__grid.is-bare {
-    grid-template-columns: minmax(0, 1.2fr) minmax(260px, 1fr);
-    column-gap: 40px;
-  }
-
-  .workspace-home__side {
-    padding-left: 26px;
-    border-left: 1px solid var(--wh-line);
-  }
-
-  .workspace-home__grid.is-bare .workspace-home__side {
-    padding-left: 36px;
-  }
-}
-
-.workspace-home__main,
-.workspace-home__side {
+/* A band's button may be wider than the date column it ends in. */
+.workspace-home .rz-band > .rz-cell {
   display: flex;
-  flex-direction: column;
-  gap: 29px;
-  min-width: 0;
+  justify-content: flex-end;
+  overflow: visible;
 }
 
-.workspace-home__grid.is-map .workspace-home__main {
-  gap: 22px;
-}
-
-.workspace-home__side.is-inspector {
-  padding-top: 5px;
-}
-
-.workspace-home__inspector {
-  display: flex;
-  flex-direction: column;
-  gap: 28px;
-  min-width: 0;
-}
-
-/* Beside a long list, the inspector stays in view while the reader scrolls. */
-@container (min-width: 820px) {
-  .workspace-home__inspector {
-    position: sticky;
-    top: 16px;
-    max-height: calc(100cqh - 32px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-  }
-}
-
-/* ---- Sections ---- */
-.workspace-home__block {
-  min-width: 0;
-}
-
-.workspace-home__block.is-cut {
-  padding-top: 21px;
-  border-top: 1px solid var(--wh-line);
-}
-
-.workspace-home__heading {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  min-height: 25px;
-  margin-bottom: 10px;
-}
-
-.workspace-home__heading h3 {
-  margin: 0;
-  color: var(--text);
-  font: 600 var(--fs-md) / 1.4 var(--font-sans);
-  letter-spacing: -0.008em;
-}
-
-.workspace-home__tail {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  margin-left: auto;
-}
-
-.workspace-home__link {
-  display: inline-flex;
-  gap: 5px;
-  align-items: center;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--link);
-  font: 500 var(--fs-sm) / 20px var(--font-sans);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.workspace-home__link:is(:hover, :focus-visible) {
-  text-decoration: underline;
-  text-decoration-color: var(--link-line);
-  text-underline-offset: 2px;
-}
-
-.workspace-home__link.is-quiet {
-  color: var(--wh-muted);
-}
-
-.workspace-home__lead {
-  margin: 0 0 17px;
-  color: var(--wh-muted);
-}
-
-.workspace-home__text {
-  margin: 0;
+.workspace-home__moved,
+.workspace-home__muted {
   color: var(--text-muted);
-  line-height: 1.64;
 }
 
-.workspace-home__hint {
-  margin: 0;
-  color: var(--wh-muted);
-  font-size: var(--fs-sm);
-}
-
-/* ---- Rows ---- */
-.workspace-home__list,
-.workspace-home__feed,
-.workspace-home__pairs,
-.workspace-home__floor {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.workspace-home__row {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 11px 0;
-  border-top: 1px solid var(--wh-line);
-}
-
-.workspace-home__side .workspace-home__row {
-  padding-block: 12px;
-}
-
-.workspace-home__row.is-lg {
-  padding-block: 16px;
-}
-
-.workspace-home__grid.is-bare .workspace-home__row.is-lg {
-  padding-block: 19px;
-}
-
-/* The project layout (groups without areas), after the mixed comp. */
-.workspace-home__grid.is-project .workspace-home__row.is-lg {
-  padding-block: 13px;
-}
-
-.workspace-home__grid.is-project .workspace-home__intro h2 {
-  font-size: 20px;
-}
-
-.workspace-home__grid.is-project .workspace-home__side {
-  gap: 30px;
-}
-
-.workspace-home__facts {
-  display: grid;
-  gap: 6px;
-  margin: 10px 0 0;
-  padding-left: 18px;
-  color: var(--wh-muted);
-  font-size: var(--fs-sm);
-  line-height: 1.5;
-}
-
-.workspace-home__row[aria-current="true"] {
-  margin-inline: -10px;
-  padding-inline: 10px;
-  border-radius: var(--r-md);
-  background: var(--surface-strong);
-}
-
-.workspace-home__sym {
-  display: flex;
-  flex: none;
-  align-self: flex-start;
-  align-items: center;
-  height: 21px;
-  color: var(--wh-muted);
-}
-
-.workspace-home__row.is-lg .workspace-home__sym {
-  height: auto;
-  margin-top: 3px;
-}
-
-.workspace-home__grid.is-bare .workspace-home__row.is-lg .workspace-home__sym {
-  align-self: center;
-  margin-top: 0;
-}
-
-.workspace-home__glyph {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 7px;
-  background: var(--wh-glyph);
-  color: light-dark(#5b5955, #c4c1bb);
-}
-
-.workspace-home__grow {
-  flex: 1;
-  min-width: 0;
-}
-
-.workspace-home__name {
-  display: block;
-  max-width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: var(--title-weight) var(--fs-base) / 1.46 var(--font-sans);
-  text-align: start;
-  text-wrap: pretty;
-}
-
-.workspace-home__row.is-lg .workspace-home__name {
-  font-size: var(--fs-md);
-}
-
-button.workspace-home__name {
-  cursor: pointer;
-}
-
-button.workspace-home__name:is(:hover, :focus-visible) {
-  text-decoration: underline;
-  text-decoration-color: var(--link-line);
-  text-underline-offset: 3px;
-}
-
-/* The title's button covers the row, so the whole row opens it. */
-.workspace-home__row.is-action {
-  position: relative;
-}
-
-.workspace-home__row.is-action button.workspace-home__name::after {
-  position: absolute;
-  inset: 0;
-  content: "";
-}
-
-.workspace-home__row.is-action .workspace-home__edge :is(button, a) {
-  position: relative;
-  z-index: 1;
-}
-
-.workspace-home__detail {
-  margin-top: 3px;
-  color: var(--wh-muted);
-  font-size: var(--fs-sm);
-  line-height: 1.5;
-  text-wrap: pretty;
-}
-
-.workspace-home__edge {
-  display: flex;
-  flex-shrink: 0;
-  gap: 8px;
-  align-items: center;
-  color: var(--wh-muted);
-  font-size: var(--fs-sm);
-  font-variant-numeric: tabular-nums;
-}
-
-.workspace-home__edge > svg {
-  color: var(--wh-soft);
-}
-
-.workspace-home__pin {
-  display: inline-grid;
-  position: relative;
-  z-index: 1;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r);
-  background: none;
-  color: var(--wh-soft);
-  cursor: pointer;
-  opacity: 0;
-}
-
-.workspace-home__row:is(:hover, :focus-within) .workspace-home__pin,
-.workspace-home__pin[aria-pressed="true"] {
-  opacity: 1;
-}
-
-.workspace-home__pin[aria-pressed="true"] {
-  color: var(--text);
-}
-
-.workspace-home__pin:hover {
-  background: var(--surface-strong);
-}
-
-.workspace-home__pin[aria-disabled="true"] {
-  cursor: not-allowed;
-}
-
-.workspace-home__pin[aria-disabled="true"]:hover {
-  background: none;
-}
-
-/* ---- Introduction ---- */
-.workspace-home__intro h2 {
-  margin: 1px 0 0;
-  color: var(--text);
-  font: 600 21px / 1.34 var(--font-sans);
-  letter-spacing: -0.014em;
-  text-wrap: balance;
-}
-
-.workspace-home__intro > p {
-  max-width: 64ch;
-  margin: 8px 0 0;
-  color: light-dark(#3f3d3a, #d0cec8);
-  font-size: var(--fs-md);
-  line-height: 1.58;
-  text-wrap: pretty;
-}
-
-.workspace-home__credit {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 6px;
-  align-items: center;
-  margin-top: 10px;
-  color: var(--wh-muted);
-  font-size: var(--fs-sm);
-}
-
-.workspace-home__credit .workspace-home__sep {
-  margin: 0 2px;
-}
-
-.workspace-home__credit-item {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-}
-
-.workspace-home__picker {
-  display: grid;
-  grid-template-columns: minmax(0, 360px) auto;
-  gap: var(--sp-2) var(--sp-3);
-  align-items: center;
-  margin-top: 10px;
-}
-
-.workspace-home__picker > .workspace-home__list {
-  grid-column: 1 / -1;
-  max-width: 480px;
-}
-
-.workspace-home__picker input {
-  height: 32px;
-  min-width: 0;
-  padding: 0 var(--sp-3);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  color: var(--text);
-  font: 400 var(--fs-base) / 1.45 var(--font-sans);
-}
-
-/* ---- Explore by area: two columns of dotted names ---- */
-.workspace-home__pairs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  column-gap: 12px;
-}
-
-.workspace-home__pairs li {
-  border-top: 1px solid var(--wh-line);
-}
-
-.workspace-home__pairs button {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  width: 100%;
-  padding: 11px 0;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: 500 var(--fs-base) / 1.48 var(--font-sans);
-  text-align: start;
-  cursor: pointer;
-}
-
-.workspace-home__pairs button:is(:hover, :focus-visible) {
-  text-decoration: underline;
-  text-decoration-color: var(--link-line);
-  text-underline-offset: 3px;
-}
-
-.workspace-home__dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--wh-tone-0);
-}
-
-.tone-1.workspace-home__dot {
-  background: var(--wh-tone-1);
-}
-
-.tone-2.workspace-home__dot {
-  background: var(--wh-tone-2);
-}
-
-.tone-3.workspace-home__dot {
-  background: var(--wh-tone-3);
-}
-
-.tone-4.workspace-home__dot {
-  background: var(--wh-tone-4);
-}
-
-.tone-5.workspace-home__dot {
-  background: var(--wh-tone-5);
-}
-
-/* ---- Browse the vault: a two-column grid of index links ---- */
-.workspace-home__compact {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px 13px;
-  padding: 14px 0 1px;
-  border-top: 1px solid var(--wh-line);
-}
-
-.workspace-home__compact button {
-  display: flex;
-  gap: 9px;
-  align-items: center;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: 400 var(--fs-base) / 1.48 var(--font-sans);
-  text-align: start;
-  cursor: pointer;
-}
-
-.workspace-home__compact svg {
-  color: var(--wh-muted);
-}
-
-.workspace-home__compact button:is(:hover, :focus-visible) {
-  text-decoration: underline;
-  text-decoration-color: var(--link-line);
-  text-underline-offset: 3px;
-}
-
-/* ---- Recent change batches ---- */
-.workspace-home__batch {
-  padding: 12px 0;
-  border-top: 1px solid var(--wh-line);
-}
-
-.workspace-home__batch-head {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-}
-
-.workspace-home__batch-toggle {
-  display: flex;
-  flex: 1;
-  gap: 10px;
-  align-items: flex-start;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: 500 var(--fs-base) / 1.46 var(--font-sans);
-  text-align: start;
-  cursor: pointer;
-}
-
-.workspace-home__batch-toggle svg {
-  flex: none;
-  margin-top: 2px;
-  color: var(--wh-muted);
-}
-
-.workspace-home__batch-toggle:is(:hover, :focus-visible) .workspace-home__batch-label {
-  text-decoration: underline;
-  text-decoration-color: var(--link-line);
-  text-underline-offset: 3px;
-}
-
-.workspace-home__age {
-  flex: none;
-  color: var(--wh-muted);
-  font-size: var(--fs-sm);
+.rz-answer .workspace-home__moved {
+  margin-top: 1px;
+  font-size: var(--fs-base);
   line-height: 21px;
 }
 
-.workspace-home__batch-detail {
-  display: -webkit-box;
+/* ---- Rows ---- */
+.workspace-home__pin {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.workspace-home__pin > * {
+  grid-area: 1 / 1;
+}
+
+.workspace-home__pin:disabled {
+  cursor: default;
+}
+
+/* An unpinned note offers its bookmark under the pointer, and on the open row unless its type mark is there. */
+.workspace-home__pin[aria-pressed="false"] > svg {
+  opacity: 0;
+}
+
+.rz-row:hover .workspace-home__pin > svg,
+.rz-row[data-selected] .workspace-home__pin > svg:only-child,
+.workspace-home__pin:focus-visible > svg {
+  opacity: 1;
+}
+
+.rz-row:hover .workspace-home__pin > .rz-mark,
+.workspace-home__pin:focus-visible > .rz-mark {
+  display: none;
+}
+
+.workspace-home__pin:hover {
+  color: var(--text);
+}
+
+/* Without a pointer to show it, pinning is the open note's own action. */
+@media (hover: none) {
+  .workspace-home__pin[aria-pressed="false"] {
+    pointer-events: none;
+  }
+
+  .workspace-home__pin[aria-pressed="true"]::after {
+    position: absolute;
+    content: "";
+    inset: -11px;
+  }
+}
+
+.workspace-home .rz-cell .rz-mark {
+  display: flex;
+}
+
+/* A day tile is wider than the bookmarks it shares a column with. */
+.workspace-home .rz-day {
+  margin-inline: -6px;
+}
+
+.workspace-home .rz-mark-label,
+.workspace-home__folder code {
   overflow: hidden;
-  margin-top: 4px;
-  padding-left: 26px;
-  color: var(--wh-muted);
+  text-overflow: ellipsis;
+}
+
+.workspace-home__folder,
+.workspace-home__together {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.workspace-home__folder .rz-mark {
+  flex: none;
+}
+
+.workspace-home__folder code {
+  font: 400 12px / 19px var(--font-mono);
+}
+
+.workspace-home__together svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+/* "AGENTS  and 10 more": the name is cut short, never the count. */
+.workspace-home__pair {
+  display: flex;
+  gap: 9px;
+}
+
+.workspace-home__pair > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.workspace-home__pair > span + span {
+  flex: none;
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.workspace-home__state {
+  align-items: center;
+  min-height: 36px;
+  padding-block: 7px;
+  color: var(--text-muted);
   font-size: var(--fs-sm);
-  line-height: 1.5;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 
-/* Linked notes describe themselves at any length; rows keep two lines of it. */
-.workspace-home__row.is-lg .workspace-home__detail,
-.workspace-home__side .workspace-home__row .workspace-home__detail {
-  display: -webkit-box;
+.workspace-home__state > * {
+  grid-column: 2 / -1;
+}
+
+.workspace-home__state p {
+  margin: 0;
+}
+
+/* ---- The vault's groups, on one line ---- */
+.workspace-home__foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  height: 30px;
+  margin: 0;
   overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  line-height: 30px;
 }
 
-.workspace-home__batch.is-feed {
-  padding-block: 13px;
+.workspace-home__foot > span {
+  margin-inline-end: 4px;
 }
 
-.workspace-home__batch.is-feed .workspace-home__batch-toggle {
+.workspace-home__foot b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.workspace-home__foot > button {
+  max-width: 100%;
+  height: 30px;
+  padding: 0 7px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.workspace-home__foot > button:hover {
+  background: var(--row-hover);
+}
+
+/* ---- The open note's text ---- */
+.workspace-home__leaf .rz-leaf-kind code {
+  overflow: hidden;
+  font: 400 12px / 18px var(--font-mono);
+  text-overflow: ellipsis;
+}
+
+.workspace-home__text {
+  margin-top: 14px;
+}
+
+.workspace-home__text > * {
+  margin-block: 0 10px;
+}
+
+.workspace-home__text :is(h3, h4, h5) {
+  margin: 18px 0 5px;
+  color: var(--text);
+  font: 600 var(--fs-md) / 22px var(--font-sans);
+  text-wrap: balance;
+}
+
+.workspace-home__text > :first-child {
+  margin-top: 0;
+}
+
+/* With no summary field, a note's first paragraph is its lead. */
+.rz-leaf-title + .workspace-home__text > p:first-child {
   font-size: var(--fs-md);
-  font-weight: 550;
+  line-height: 23px;
 }
 
-.workspace-home__batch.is-feed .workspace-home__age {
-  color: var(--wh-soft);
+.workspace-home__text :is(h4, h5) {
+  font-size: var(--fs-base);
 }
 
-.workspace-home__batch-notes {
-  margin: 13px 0 0 26px;
-  padding: 1px 0 1px 17px;
-  border-left: 1px solid var(--border-strong);
+.workspace-home__text :is(ul, ol) {
+  padding-inline-start: 18px;
+}
+
+.workspace-home__text li + li {
+  margin-top: 4px;
+}
+
+.workspace-home__text li::marker {
+  color: var(--text-faint);
+}
+
+.workspace-home__text pre {
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: var(--r-md);
+  background: var(--sheet);
+  font: 400 12.5px / 19px var(--font-mono);
+  overflow-wrap: normal;
+}
+
+.workspace-home__text :not(pre) > code {
+  font: 400 0.9em / 1 var(--font-mono);
+}
+
+.workspace-home__text table {
+  display: block;
+  overflow: auto;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+  overflow-wrap: normal;
+}
+
+.workspace-home__text :is(th, td) {
+  padding: 5px 14px 5px 0;
+  border-bottom: 1px solid var(--rule-faint);
+  text-align: start;
+  vertical-align: top;
+}
+
+.workspace-home__text blockquote {
+  margin-inline: 0;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--rule);
+  color: var(--text-muted);
+}
+
+/* ---- Choosing the guide ---- */
+.workspace-home__picker {
+  margin-top: 14px;
+}
+
+.workspace-home__picker input {
+  width: 100%;
+  height: 34px;
+  padding: 0 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--leaf);
+  color: var(--text);
+  font: 400 var(--fs-base) / 20px var(--font-sans);
+}
+
+.workspace-home__picker input:focus-visible {
+  outline: 2px solid var(--text-faint);
+  outline-offset: -1px;
+}
+
+.workspace-home__picker ul {
+  margin: 6px 0 0;
+  padding: 0;
   list-style: none;
 }
 
-.workspace-home__batch-notes button {
-  display: flex;
-  gap: 9px;
-  align-items: center;
+.workspace-home__picker li button {
+  display: grid;
   width: 100%;
-  padding: 0;
+  padding: 7px 11px;
   border: 0;
+  border-radius: var(--r-md);
   background: none;
   color: var(--text);
-  font: 400 var(--fs-base) / 30px var(--font-sans);
+  font: 500 var(--fs-base) / 20px var(--font-sans);
   text-align: start;
   cursor: pointer;
 }
 
-.workspace-home__batch-notes svg {
-  flex: none;
-  color: var(--wh-soft);
+.workspace-home__picker li button:hover {
+  background: var(--row-hover);
 }
 
-.workspace-home__batch-notes span {
+.workspace-home__picker li :is(span, code) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.workspace-home__batch-notes button:is(:hover, :focus-visible) span {
-  text-decoration: underline;
-  text-decoration-color: var(--link-line);
-  text-underline-offset: 3px;
+.workspace-home__picker li code {
+  color: var(--text-muted);
+  font: 400 12px / 18px var(--font-mono);
 }
 
-/* The reader's marker, drawn as a rule across the list. */
-.workspace-home__caught {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-  margin: 12px 0 14px;
-  color: var(--wh-muted);
-  font-size: var(--fs-sm);
-}
-
-.workspace-home__caught .workspace-home__sep {
-  margin: 0 2px;
-}
-
-.workspace-home__caught > span:empty {
-  flex: 1;
-  height: 1px;
-  margin-right: 8px;
-  background: var(--border-strong);
-}
-
-.workspace-home__caught > span:empty:last-child {
-  margin: 0 0 0 8px;
-}
-
-.workspace-home__caught + .workspace-home__feed > .workspace-home__batch:first-child {
-  border-top: 0;
-}
-
-.workspace-home__feed + .workspace-home__link,
-.workspace-home__feed.is-earlier + .workspace-home__link {
-  margin-top: 13px;
-}
-
-.workspace-home__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 18px;
-  align-items: center;
-  margin-top: 7px;
-}
-
-.workspace-home__check {
-  display: flex;
-  gap: 10px;
-  color: var(--text);
-  line-height: 1.5;
-}
-
-.workspace-home__check > svg {
-  flex: none;
-  margin-top: 2px;
-  color: var(--wh-muted);
-}
-
-.workspace-home__check .workspace-home__detail {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-}
-
-/* ---- Bare vault: search first ---- */
-.workspace-home__search {
-  display: flex;
-  gap: 11px;
-  align-items: center;
-  height: 45px;
-  margin-bottom: 27px;
-  padding: 0 15px;
-  border: 1px solid var(--border-strong);
-  border-radius: 7px;
-  background: var(--surface-alt);
-  color: var(--wh-muted);
-}
-
-.workspace-home__search:focus-within {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -1px;
-}
-
-.workspace-home__search input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  outline: 0;
-  background: none;
-  color: var(--text);
-  font: 400 var(--fs-md) / 1 var(--font-sans);
-}
-
-.workspace-home__search kbd {
-  color: var(--wh-muted);
-  font: 450 var(--fs-xs) / 1 var(--font-mono);
-}
-
-.workspace-home__button.is-start {
-  margin-top: 13px;
-}
-
-/* ---- Vault map: a floor plan of places ---- */
-.workspace-home__floor {
-  display: grid;
-  grid-template-columns: 1.07fr 1fr;
-  gap: 4px;
-  padding: 0;
-  overflow: hidden;
-  border-radius: 6px;
-  background: light-dark(#ecebe7, #161514);
-}
-
-.workspace-home__place {
-  padding: 15px 17px;
-  border: 1px solid var(--wh-place-edge);
-  border-radius: 4px;
-  background: var(--wh-place);
-}
-
-.workspace-home__place[aria-current="true"] {
-  border-color: var(--wh-place-on-edge);
-  background: var(--wh-place-on);
-}
-
-.workspace-home__place > button {
-  display: flex;
-  gap: 9px;
-  align-items: center;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: 600 var(--fs-md) / 1.4 var(--font-sans);
-  text-align: start;
-  cursor: pointer;
-}
-
-.workspace-home__place > button::after {
-  position: absolute;
-  inset: 0;
-  content: "";
-}
-
-.workspace-home__place {
-  position: relative;
-}
-
-.workspace-home__place > button svg {
-  color: var(--wh-tone-0);
-}
-
-.workspace-home__place.tone-1 > button svg {
-  color: var(--wh-tone-1);
-}
-
-.workspace-home__place.tone-2 > button svg {
-  color: var(--wh-tone-3);
-}
-
-.workspace-home__place.tone-3 > button svg {
-  color: var(--wh-tone-4);
-}
-
-.workspace-home__place.tone-4 > button svg {
-  color: var(--wh-tone-0);
-}
-
-.workspace-home__place.tone-5 > button svg {
-  color: var(--wh-tone-2);
-}
-
-.workspace-home__place[aria-current="true"] > button svg {
-  color: var(--link);
-}
-
-.workspace-home__place > button:focus-visible {
-  outline: none;
-}
-
-.workspace-home__place:has(> button:focus-visible) {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
-}
-
-.workspace-home__place ul {
-  margin: 9px 0 0;
-  padding: 0 0 0 26px;
-  color: var(--wh-muted);
-  font-size: var(--fs-sm);
-  line-height: 25px;
-  list-style: none;
-}
-
-.workspace-home__place[aria-current="true"] ul {
-  color: light-dark(#2f4a47, #d3dfdb);
-}
-
-.workspace-home__place .is-more {
-  color: var(--wh-soft);
-}
-
-.workspace-home__place.is-leaf {
-  display: flex;
-  align-items: center;
-}
-
-.workspace-home__crumbs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  align-items: center;
-  color: var(--wh-muted);
-  font-size: var(--fs-sm);
-}
-
-.workspace-home__crumbs span {
-  display: inline-flex;
-  gap: 7px;
-  align-items: center;
-}
-
-.workspace-home__crumbs svg {
-  color: var(--wh-soft);
-}
-
-.workspace-home__reading {
-  margin-top: -12px;
-}
-
-.workspace-home__reading h2 {
-  margin: 0;
-  color: var(--text);
-  font: 600 20px / 1.34 var(--font-sans);
-  letter-spacing: -0.014em;
-  text-wrap: balance;
-}
-
-.workspace-home__reading p {
-  max-width: 66ch;
-  margin: 8px 0 0;
-  color: light-dark(#3f3d3a, #c9c6bf);
-  font-size: var(--fs-md);
-  line-height: 1.6;
-  text-wrap: pretty;
-}
-
-.workspace-home__reading .workspace-home__actions {
-  margin-top: 13px;
-}
-
-.workspace-home__empty {
-  padding-block: var(--sp-8);
-  color: var(--wh-muted);
-}
-
-.workspace-home__empty h3 {
-  margin: 0 0 var(--section-gap);
-  color: var(--text);
-  font: var(--section-font);
-}
-
-.workspace-home__empty p {
-  max-width: 540px;
-  margin: 0;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .workspace-home__pin {
-    transition: opacity 120ms var(--ease);
+/* A phone: the type goes under its title, and the groups are in the sidebar. */
+@container ledger (max-width: 620px) {
+  .workspace-home .rz-ledger .rz-row .rz-cell[data-narrow="hide"]:not(:empty) {
+    display: block;
   }
-}
 
-/* Inspector rows keep long record summaries to two lines; the note has the rest. */
-.workspace-home__side.is-inspector .workspace-home__detail {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
+  .workspace-home .rz-ledger > .rz-sheet-foot {
+    display: none;
+  }
 
-/* Home recalls the introduction in a few lines; the note itself has the rest. */
-.workspace-home .is-clamped {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
+  /* A day tile is taller than a title, so it hangs beside both lines. */
+  .workspace-home .rz-row > .rz-gutter-mark {
+    grid-row: 1 / span 2;
+  }
+
+  .workspace-home__pair {
+    display: block;
+  }
+
+  .workspace-home__pair > span + span {
+    margin-inline-start: 7px;
+  }
+
+  .workspace-home .rz-answer .workspace-home__tool > svg + span {
+    display: none;
+  }
 }

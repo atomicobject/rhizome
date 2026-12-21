@@ -1,7 +1,8 @@
 // Every read All notes' Home makes, bounded and shared across its modes. Home
 // derives everything it shows from these: the summary and catalog, recent
-// changes, opened notes, the reader's pins and marker, the introduction
-// note's text, and area records when the vault has an area-like note type.
+// changes, opened notes, the reader's pins and marker, and the guide's text.
+// Folder counts and area records wait until a mode shows them, and the open
+// row reads only its own note.
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
@@ -9,6 +10,7 @@ import {
   findItems,
   getFileView,
   getFolderCounts,
+  getNodePreview,
   getRecentNotes,
   getStatus,
   getTree,
@@ -29,16 +31,14 @@ import {
   areaType,
   exploreGroups,
   folderEntries,
-  introContent,
+  isFreshCopy,
   isHomePins,
-  noteDescription,
+  noteHeading,
   recentNotes,
-  resolveQuestions,
   rootIntroduction,
   typeNames,
   vaultNamedNote,
   vaultSlug,
-  viewSections,
   type AreaRecord,
 } from "./workspaceHomeModel";
 
@@ -47,7 +47,7 @@ export const RECENT_LIMIT = 100;
 
 const OPENED_LIMIT = 8;
 
-const ROOT_LIMIT = 200;
+export const ROOT_LIMIT = 200;
 
 /** The public GraphQL list's own cap; a vault with more areas is told the map is partial. */
 const AREA_LIMIT = 5000;
@@ -88,26 +88,8 @@ const TITLES_QUERY = /* GraphQL */ `
           path
           title
           resolvedType
-        }
-      }
-    }
-  }
-`;
-
-// A few notes with their text, to resolve short links and say what each note is about.
-const FACTS_QUERY = /* GraphQL */ `
-  query HomeNotes($refs: [String!]!, $first: Int!) {
-    nodes(refs: $refs, first: $first) {
-      items {
-        requestedRef
-        node {
-          path
-          title
-          resolvedType
-          ... on Note {
-            format
-            frontmatter
-            content
+          ... on NoteNode {
+            updatedAt
           }
         }
       }
@@ -119,73 +101,35 @@ type NodeItems = {
   nodes?: {
     items?: {
       requestedRef: string;
-      node: {
-        path: string;
-        title: string;
-        resolvedType?: string | null;
-        format?: string;
-        frontmatter?: JsonValue;
-        content?: string;
-      } | null;
+      node: { title: string; resolvedType?: string | null; updatedAt?: string | null } | null;
     }[];
   };
 };
 
-/** A note as the index resolved it from a link or path: its full path, title, type, and description. */
-export type NoteFact = {
-  path: string;
-  title: string;
-  type: string | null;
-  description: string | null;
-};
+/** What the index knows of a note that some other list names only by path. */
+export type IndexedNote = { title: string; type: string | null; updatedAt: number | null };
 
-const readNodes = (query: string, refs: readonly string[], signal: AbortSignal) =>
-  queryPublicGraphQLOperation<NodeItems>(
-    query,
-    { refs: [...refs], first: refs.length },
-    query === TITLES_QUERY ? "HomeTitles" : "HomeNotes",
-    undefined,
-    { signal },
-  );
-
-/**
- * Resolves a few links or paths (short wiki links included) to the notes they
- * name, with each note's description. Unresolved refs are simply absent.
- */
-export function useNoteFacts(refs: readonly string[], enabled = true) {
-  const sorted = useMemo(() => [...new Set(refs)].sort(), [refs]);
-
+/** A note's text, shared by the guide's row and every leaf. */
+export function useNoteText(path: string | null, enabled = true) {
   return useQuery({
-    queryKey: [...queryKeys.ontology.all(), "home-notes", sorted],
-    queryFn: async ({ signal }) => {
-      const result = await readNodes(FACTS_QUERY, sorted, signal);
+    queryKey: [...queryKeys.files.all(), "home-text", path ?? ""],
+    queryFn: ({ signal }) => getFileView(path ?? "", { signal }),
+    enabled: enabled && path !== null,
+  });
+}
 
-      const facts = new Map<string, NoteFact>();
-
-      for (const { requestedRef, node } of result.data?.nodes?.items ?? []) {
-        if (!node) continue;
-        facts.set(requestedRef, {
-          path: node.path,
-          title: node.title,
-          type: node.resolvedType || null,
-          // Only Markdown has a lead sentence; a data file's text is not a description.
-          description: noteDescription(
-            node.frontmatter,
-            node.format === "markdown" ? node.content : undefined,
-            node.title,
-          ),
-        });
-      }
-
-      return facts;
-    },
-    enabled: enabled && sorted.length > 0,
+/** A typed note's summary and key fields. */
+export function useNoteFacts(path: string | null) {
+  return useQuery({
+    queryKey: [...queryKeys.ontology.all(), "home-facts", path ?? ""],
+    queryFn: ({ signal }) => getNodePreview(path ?? "", undefined, { signal }),
+    enabled: path !== null,
   });
 }
 
 export type WorkspaceHomeData = ReturnType<typeof useWorkspaceHomeData>;
 
-export function useWorkspaceHomeData(props: ViewRuntimeProps, needsAreas: boolean) {
+export function useWorkspaceHomeData(props: ViewRuntimeProps, mapping: boolean) {
   const { active, services } = props;
   // HomeTab owns the summary and catalog reads and their retries; Home
   // follows the cache so a failed read is not fetched a second time.
@@ -195,12 +139,6 @@ export function useWorkspaceHomeData(props: ViewRuntimeProps, needsAreas: boolea
 
   // AppShell owns the status fetch; Home only reads its cached vault name.
   const status = useQuery({ queryKey: queryKeys.status(), queryFn: getStatus, enabled: false });
-
-  const folderCounts = useQuery({
-    queryKey: queryKeys.ontology.folderCounts(),
-    queryFn: ({ signal }) => getFolderCounts({ signal }),
-    enabled: active && Boolean(summary?.totalNotes),
-  });
 
   const root = useQuery({
     queryKey: queryKeys.files.tree(undefined, ROOT_LIMIT),
@@ -212,6 +150,20 @@ export function useWorkspaceHomeData(props: ViewRuntimeProps, needsAreas: boolea
     queryKey: queryKeys.ontology.recent(RECENT_LIMIT),
     queryFn: ({ signal }) => getRecentNotes(RECENT_LIMIT, { signal }),
     enabled: active,
+  });
+
+  const recentList = useMemo(() => recentNotes(recent.data?.notes), [recent.data]);
+  const recentTotal = recent.data?.count ?? recentList.length;
+  const fresh = useMemo(() => isFreshCopy(recentList), [recentList]);
+
+  // A large fresh copy has no dates to sort by and too many notes to list, so Home lists its folders.
+  const folderCounts = useQuery({
+    queryKey: queryKeys.ontology.folderCounts(),
+    queryFn: ({ signal }) => getFolderCounts({ signal }),
+    enabled:
+      active &&
+      Boolean(summary?.totalNotes) &&
+      (mapping || (fresh && recentTotal > recentList.length)),
   });
 
   const opened = useQuery({
@@ -228,6 +180,7 @@ export function useWorkspaceHomeData(props: ViewRuntimeProps, needsAreas: boolea
   const marker = useScopedViewPreference(scope, vaultKey, "home.caughtUp", MARKER);
 
   const vaultName = status.data?.vaultName;
+  const indexing = status.data?.indexState === "initializing";
   const rootIntro = rootIntroduction(root.data?.entries);
   const nameQuery = vaultSlug(vaultName).replace(/-/g, " ");
 
@@ -247,24 +200,18 @@ export function useWorkspaceHomeData(props: ViewRuntimeProps, needsAreas: boolea
 
   const intro = pins.value.skipIntro ? null : (pins.value.intro ?? suggested);
 
-  const introFile = useQuery({
-    queryKey: [...queryKeys.files.all(), "home-intro", intro?.path ?? ""],
-    queryFn: ({ signal }) => getFileView(intro?.path ?? "", { signal }),
-    enabled: active && Boolean(intro),
-  });
+  const introFile = useNoteText(intro?.path ?? null, active);
+
+  const guide = useMemo(
+    () =>
+      intro && {
+        path: intro.path,
+        title: noteHeading(introFile.data?.content ?? "") ?? intro.title,
+      },
+    [intro, introFile.data],
+  );
 
   const wholeNotesOnly = summary?.schemaPresent === false;
-
-  // Questions arrive with the server's resolution of the note's links, so none opens unresolved.
-  const introText = useMemo(() => {
-    if (!intro || !introFile.data?.content) return null;
-    const content = introContent(introFile.data.content, intro.path);
-
-    return {
-      ...content,
-      questions: resolveQuestions(content.questions, introFile.data.links, wholeNotesOnly),
-    };
-  }, [intro, introFile.data, wholeNotesOnly]);
 
   const areaKind = areaType(summary);
 
@@ -278,7 +225,7 @@ export function useWorkspaceHomeData(props: ViewRuntimeProps, needsAreas: boolea
         undefined,
         { signal },
       ),
-    enabled: active && needsAreas && Boolean(areaKind),
+    enabled: active && mapping && Boolean(areaKind),
   });
 
   const areas = useMemo(
@@ -299,27 +246,17 @@ export function useWorkspaceHomeData(props: ViewRuntimeProps, needsAreas: boolea
   const groups = useMemo(() => exploreGroups(summary, groupLabels), [summary, groupLabels]);
   const names = useMemo(() => typeNames(summary), [summary]);
 
-  const sections = useMemo(
-    () => viewSections(catalog?.views, new Set(groups.map((group) => group.name))),
-    [catalog?.views, groups],
-  );
-
   const folders = useMemo(
     () => folderEntries(folderCounts.data?.folders?.rows),
     [folderCounts.data],
   );
 
-  const recentList = useMemo(() => recentNotes(recent.data?.notes), [recent.data]);
-
   const recentByPath = useMemo(
-    () =>
-      new Map(
-        recentList.map((note) => [note.path, { title: note.title, type: note.type }] as const),
-      ),
+    () => new Map<string, IndexedNote>(recentList.map((note) => [note.path, note])),
     [recentList],
   );
 
-  // Recent notes carry display titles from the server; only opened and pinned notes outside that list need a title lookup.
+  // Recent notes carry their title and date; only opened and pinned notes outside that list need a lookup.
   const titledPaths = useMemo(
     () =>
       [
@@ -336,12 +273,27 @@ export function useWorkspaceHomeData(props: ViewRuntimeProps, needsAreas: boolea
   const titles = useQuery({
     queryKey: [...queryKeys.ontology.all(), "home-titles", titledPaths],
     queryFn: async ({ signal }) => {
-      const result = await readNodes(TITLES_QUERY, titledPaths, signal);
+      const result = await queryPublicGraphQLOperation<NodeItems>(
+        TITLES_QUERY,
+        { refs: titledPaths, first: titledPaths.length },
+        "HomeTitles",
+        undefined,
+        { signal },
+      );
 
-      return new Map(
+      return new Map<string, IndexedNote>(
         (result.data?.nodes?.items ?? []).flatMap(({ requestedRef, node }) =>
           node?.title
-            ? [[requestedRef, { title: node.title, type: node.resolvedType || null }] as const]
+            ? [
+                [
+                  requestedRef,
+                  {
+                    title: node.title,
+                    type: node.resolvedType || null,
+                    updatedAt: node.updatedAt ? Date.parse(node.updatedAt) || null : null,
+                  },
+                ] as const,
+              ]
             : [],
         ),
       );
@@ -372,27 +324,6 @@ export function useWorkspaceHomeData(props: ViewRuntimeProps, needsAreas: boolea
     [catalog?.targets],
   );
 
-  /** Standalone views mounted inside each display group, such as a group's boards. */
-  const groupViews = useMemo(() => {
-    const byGroup = new Map<string, { id: string; name: string; description?: string }[]>();
-
-    const sorted = [...(catalog?.views ?? [])].sort(
-      (a, b) => (a.mount.order ?? 0) - (b.mount.order ?? 0),
-    );
-
-    for (const view of sorted) {
-      const { kind, group, hidden } = view.mount;
-
-      if (kind !== "standalone" || !group || hidden) continue;
-      byGroup.set(group, [
-        ...(byGroup.get(group) ?? []),
-        { id: view.id, name: view.name, description: view.description },
-      ]);
-    }
-
-    return byGroup;
-  }, [catalog?.views]);
-
   const total = summaryCountsKnown(summary) ? (summary?.totalNotes ?? null) : null;
 
   return {
@@ -407,30 +338,34 @@ export function useWorkspaceHomeData(props: ViewRuntimeProps, needsAreas: boolea
     recent,
     recentList,
     /** How many notes the vault has in all, when the recent list holds only the newest. */
-    recentTotal: recent.data?.count ?? recentList.length,
+    recentTotal,
+    /** Every file read carries the same time, so dates say nothing here. */
+    fresh,
     opened,
     pins,
     marker,
     canPin: vaultKey !== null,
     intro,
-    introSuggested: Boolean(intro) && !pins.value.intro,
-    introFile,
-    introText,
+    /** The guide by its own first heading, once its text is read. */
+    guide,
+    /** The first index of a vault: its lists wait, but its files can be read. */
+    indexing,
+    /**
+     * The guide, pins and opened notes settle together, so the first open note
+     * does not change under the reader. The first index has no opened notes to wait for.
+     */
+    settled:
+      !pins.loading && (indexing || !opened.isPending) && !root.isPending && !named.isLoading,
+    wholeNotesOnly,
     areaKind,
     areaRecords,
     areas,
     areasTruncated: Boolean(areaRecords.data?.data?.notes?.pageInfo?.truncated),
     groups,
     groupHomes,
-    groupViews,
-    sections,
     names,
     typeLabel: (type: string | null) => (type ? names.get(type)?.label : undefined),
-    /** A note's display title from the index, when the list it came from named it by file. */
-    titleOf: (path: string, fallback: string) =>
-      recentByPath.get(path)?.title ?? extraTitles?.get(path)?.title ?? fallback,
-    /** A note's type from the index, for notes outside the recent list. */
+    /** What the index says of a note, for lists that name it only by path. */
     indexed: (path: string) => recentByPath.get(path) ?? extraTitles?.get(path),
-    hasCatalogView: (id: string) => Boolean(catalog?.views.some((view) => view.id === id)),
   };
 }

@@ -198,9 +198,10 @@ describe("NotesShell", () => {
       .json("GET", "/api/v1/views", { views: [] })
       .json("GET", "/api/v2/validate", { status: "never_ran", generation: 0 })
       .onGraphQL("PublicNodeDetail", (request) => jsonReply(nodeDetailReply(requestedRef(request))))
-      // All notes Home reads display titles and descriptions for the notes it lists.
+      // All notes Home reads display titles for the notes it lists, and the open one's fields and text.
       .onGraphQL("HomeTitles", () => jsonReply({ data: { nodes: { items: [] } } }))
-      .onGraphQL("HomeNotes", () => jsonReply({ data: { nodes: { items: [] } } }));
+      .json("GET", "/api/v1/nodes/preview", { error: "not found" }, 404)
+      .json("GET", "/api/v1/files/view", { path: "", content: "" });
   });
 
   it("hides Edit for an owned record using workspace capabilities", async () => {
@@ -475,8 +476,8 @@ describe("NotesShell", () => {
       });
     render(<NotesShell />);
 
-    const explore = await screen.findByRole("region", { name: "Explore the vault" });
-    fireEvent.click(within(explore).getByRole("button", { name: "Delivery" }));
+    const groups = await screen.findByRole("navigation", { name: "In this vault" });
+    fireEvent.click(within(groups).getByRole("button", { name: /^Delivery/ }));
     await waitFor(() =>
       expect(window.location.pathname).toBe(
         new URL(buildNotesLocation({ selection: { kind: "group", group: "Delivery" } }), "http://x")
@@ -485,11 +486,10 @@ describe("NotesShell", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: /^All notes/ }));
-    fireEvent.click(
-      within(await screen.findByRole("region", { name: "From Delivery" })).getByRole("button", {
-        name: /plan$/,
-      }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Browse all notes" }));
+    const types = await screen.findByRole("table", { name: "All notes by type" });
+    fireEvent.click(within(types).getByRole("button", { name: "Plans" }));
+    fireEvent.click(await screen.findByRole("button", { name: "List them all" }));
     await waitFor(() =>
       expect(window.location.pathname).toBe(
         new URL(buildNotesLocation({ selection: selectionForType("Plan") }), "http://x").pathname,

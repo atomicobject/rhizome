@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { queryKeys } from "../api/queryKeys";
@@ -7,8 +7,7 @@ import { deferredReply, graphQLRequestBody, jsonReply, withFakeFetch } from "../
 import { renderWithQueryClient } from "../test/renderWithQueryClient";
 import { HomeTab } from "./HomeTab";
 import { parseNotesLocation } from "./notesRoute";
-import { PinButton, ReadingList } from "./WorkspaceHomeParts";
-import { MAX_PINS } from "./workspaceHomeModel";
+import { MAX_PINS, type HomePins } from "./workspaceHomeModel";
 import { homeHref } from "./workspaceHomeRoute";
 
 const http = withFakeFetch();
@@ -32,6 +31,11 @@ const plain: OntologySummaryResponse = {
   typedNotes: 0,
   untypedNotes: 9,
   types: [],
+};
+
+const areas: OntologySummaryResponse = {
+  ...mixed,
+  types: [{ name: "Area", pluralLabel: "Areas", displayGroup: "Map", count: 4 }, ...mixed.types!],
 };
 
 const catalog: ViewCatalog = {
@@ -79,12 +83,61 @@ const opened = (path: string, title: string, type?: string) => ({
   pathMatches: [],
 });
 
+/** A row of the recent list: `updatedAt` in Unix seconds, as the server sends it. */
+const saved = (path: string, title: string, updatedAt: number, resolvedType?: string) => ({
+  ref: { notePath: path, kind: "NOTE" },
+  path,
+  title,
+  resolvedType,
+  hasIssues: false,
+  updatedAt,
+});
+
+const MONDAY = saved("journal/monday.md", "Monday standup", now - 60);
+
 const noNodes = () => jsonReply({ data: { nodes: { items: [] } } });
+
+const serveRecent = (notes: ReturnType<typeof saved>[], count = notes.length) =>
+  http.json("GET", "/api/v1/ontology/types/__all__", { count, notes });
+
+/** A finished check of the whole vault. */
+const checked = (issueCount: number, finishedAt = now - 3600) => ({
+  status: issueCount ? "current_issues" : "current_clean",
+  health: issueCount ? "current_issues" : "current_clean",
+  generation: 1,
+  publishedGeneration: 1,
+  snapshot: {
+    vaultIdentity: "vault",
+    generation: 1,
+    scope: "default",
+    selectedChecks: ["broken_links"],
+    startedAt: finishedAt - 5,
+    finishedAt,
+    durationMs: 4,
+    completion: "complete",
+    issueCount,
+    errorCount: issueCount,
+    affectedFileCount: issueCount ? 2 : 0,
+    affectedNoteCount: issueCount ? 2 : 0,
+    repairActionCount: 0,
+    checks: [{ check: "broken_links", outcome: "completed", issueCount, durationMs: 4 }],
+  },
+});
+
+function servePins(pins: HomePins) {
+  http.on("GET", "/api/v1/view-preferences", (request) =>
+    jsonReply({
+      scope: JSON.parse(request.query.get("scope") ?? "{}"),
+      revision: 1,
+      values: { "home.pins": pins },
+      migrationClosed: true,
+    }),
+  );
+}
 
 function registerReads(summary: OntologySummaryResponse, tree = ["README.md"]) {
   http
     .onGraphQL("HomeTitles", noNodes)
-    .onGraphQL("HomeNotes", noNodes)
     .json("GET", "/api/v1/ontology/summary", summary)
     .json("GET", "/api/v2/validate", { status: "never_ran", generation: 0 })
     .json("GET", "/api/v1/views", catalog)
@@ -92,7 +145,10 @@ function registerReads(summary: OntologySummaryResponse, tree = ["README.md"]) {
       path: "",
       entries: tree.map((path) => ({ name: path, path, kind: "note", hasChildren: false })),
     })
-    .json("GET", "/api/v1/files/view", { path: "README.md", content: README })
+    .on("GET", "/api/v1/files/view", (request) =>
+      jsonReply({ path: request.query.get("path"), content: README }),
+    )
+    .json("GET", "/api/v1/nodes/preview", { error: "not found" }, 404)
     .json("GET", "/api/v1/ontology/shape", {
       rebuilding: false,
       totalNotes: 9,
@@ -106,22 +162,11 @@ function registerReads(summary: OntologySummaryResponse, tree = ["README.md"]) {
         ],
       },
     })
-    .json("GET", "/api/v1/ontology/types/__all__", {
-      count: 9,
-      notes: [
-        {
-          ref: { notePath: "journal/monday.md", kind: "NOTE" },
-          path: "journal/monday.md",
-          title: "Monday standup",
-          hasIssues: false,
-          updatedAt: now - 60,
-        },
-      ],
-    })
     .json("GET", "/api/v1/find", {
       items: [opened("specs/search.md", "Search spec"), opened("specs/index.md", "Spec index")],
     })
     .on("POST", "/api/v1/find/opens", () => new Response(null, { status: 204 }));
+  serveRecent([MONDAY], 9);
 }
 
 function renderHome(services: Partial<Parameters<typeof HomeTab>[0]> = {}) {
@@ -132,6 +177,7 @@ function renderHome(services: Partial<Parameters<typeof HomeTab>[0]> = {}) {
     onSelectCollection: vi.fn(),
     onSelectGroup: vi.fn(),
     onOpenSearch: vi.fn(),
+    onOpenIssues: vi.fn(),
     ...services,
   };
 
@@ -156,7 +202,33 @@ function renderHome(services: Partial<Parameters<typeof HomeTab>[0]> = {}) {
   return { ...rendered, ...props };
 }
 
-const homeParam = () => new URLSearchParams(window.location.search).get("home");
+const table = (name = "Home") => screen.findByRole("table", { name });
+
+/** The titles of the list's rows, from the band with this heading to the next one. */
+function rowsUnder(list: HTMLElement, heading: RegExp) {
+  const titles: string[] = [];
+  let inside = false;
+
+  for (const row of within(list).getAllByRole("row")) {
+    const band = within(row).queryByRole("heading", { level: 2 });
+
+    if (band) inside = heading.test(band.textContent ?? "");
+    else if (inside) titles.push(row.querySelector(".rz-row-title")?.textContent ?? "");
+  }
+
+  return titles.filter(Boolean);
+}
+
+const leaf = (name: string | RegExp) => screen.findByRole("article", { name });
+
+const param = (name: string) => new URLSearchParams(window.location.search).get(name);
+
+function goBackTo(url: string) {
+  act(() => {
+    window.history.replaceState(null, "", url);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+}
 
 beforeEach(() => {
   window.history.replaceState(null, "", "/notes");
@@ -165,147 +237,152 @@ beforeEach(() => {
 });
 
 describe("All notes Home", () => {
-  it("opens with the vault's name, its introduction and questions, and its groups", async () => {
+  it("opens on the notes to go back to, what changed, and the vault's groups", async () => {
     registerReads(mixed);
     const home = renderHome();
+    const list = await table();
 
     expect(await screen.findByRole("heading", { name: "Field notes" })).toBeVisible();
-    expect(await screen.findByText("9 notes")).toBeVisible();
-    expect(await screen.findByRole("heading", { name: "Field guide" })).toBeVisible();
-    expect(screen.getByText(/Notes from field visits and the dispatch desk/)).toBeVisible();
+    // The guide goes by its own heading, not its file name.
+    expect(await within(list).findByRole("link", { name: "Field guide" })).toBeVisible();
+    await within(list).findByRole("link", { name: "Search spec" });
+    expect(rowsUnder(list, /^Continue/)).toEqual(["Field guide", "Search spec", "Spec index"]);
+    expect(rowsUnder(list, /^Changed/)).toEqual(["Monday standup"]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Open introduction" }));
+    const groups = screen.getByRole("navigation", { name: "In this vault" });
+    fireEvent.click(within(groups).getByRole("button", { name: "Delivery & planning 6" }));
+    expect(home.onSelectGroup).toHaveBeenCalledWith("Delivery");
+    fireEvent.click(within(groups).getByRole("button", { name: "No type 3" }));
+    expect(home.onSelectCollection).toHaveBeenCalledWith("__untyped__");
+
+    expect(screen.getByRole("button", { name: "About this page" })).toHaveAccessibleDescription(
+      /Counts come from the 9 notes Rhizome has indexed, 3 of them without a type\./,
+    );
+    expect(screen.getByRole("button", { name: "Find a note" })).toBeVisible();
+  });
+
+  it("shows the note opened last beside the list, and the guide where nothing was opened", async () => {
+    registerReads(mixed);
+    const home = renderHome();
+
+    expect(await leaf("Search spec")).toBeVisible();
+    fireEvent.click(await within(await table()).findByRole("link", { name: "Field guide" }));
+
+    const guide = await leaf("Field guide");
+    expect(within(guide).getByText(/Notes from field visits and the dispatch desk/)).toBeVisible();
+    // The leaf's title already says the guide's name.
+    expect(within(guide).getAllByRole("heading", { name: "Field guide" })).toHaveLength(1);
+    expect(param("open")).toBe("README.md");
+    fireEvent.click(within(guide).getByRole("link", { name: "Open" }));
     expect(home.onOpenNote).toHaveBeenCalledWith("README.md", "activate");
 
-    const questions = screen.getByRole("region", { name: "Start with a question" });
-    expect(within(questions).getByText("The dispatch desk routes every call.")).toBeVisible();
-    fireEvent.click(within(questions).getByRole("button", { name: "Who handles dispatch?" }));
-    expect(home.onOpenNote).toHaveBeenCalledWith("README.md#Who handles dispatch?", "activate");
-
-    const explore = screen.getByRole("region", { name: "Explore the vault" });
-    expect(within(explore).getByText("4 specs and 2 decisions")).toBeVisible();
-    fireEvent.click(within(explore).getByRole("button", { name: "Delivery & planning" }));
-    expect(home.onSelectGroup).toHaveBeenCalledWith("Delivery");
-
-    // A project's side column follows its largest group, then the reader, then the counts.
-    const group = screen.getByRole("region", { name: "From Delivery & planning" });
-    fireEvent.click(within(group).getByRole("button", { name: "2 decisions" }));
-    expect(home.onSelectCollection).toHaveBeenCalledWith("Decision");
-    expect(screen.getByRole("region", { name: "Available information" })).toHaveTextContent(
-      "Counts come from the 9 notes Rhizome has indexed, 3 of them without a note type.",
-    );
-    expect(screen.queryByRole("region", { name: "Browse the vault" })).toBeNull();
-
-    expect(screen.getByRole("region", { name: "Files and notes" })).toBeVisible();
-    expect(screen.queryByRole("searchbox", { name: "Search notes" })).toBeNull();
+    cleanup();
+    window.history.replaceState(null, "", "/notes");
+    http.json("GET", "/api/v1/find", { items: [] });
+    renderHome();
+    expect(await leaf("Field guide")).toBeVisible();
   });
 
-  it("lists folders, not groups, for a vault without types", async () => {
+  it("says where to type fields in a vault without types, and lists notes by folder", async () => {
     registerReads(plain);
-    const home = renderHome();
+    renderHome();
+    const list = await table();
 
-    const folders = await screen.findByRole("region", { name: "Folders" });
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "About this page" })).toHaveAccessibleDescription(
-        "9 notes in 2 folders",
-      ),
-    );
-    expect(screen.queryByRole("region", { name: "Explore the vault" })).toBeNull();
-    fireEvent.click(await within(folders).findByRole("button", { name: "journal" }));
-    expect(home.onOpenSearch).toHaveBeenCalledWith({ folder: "journal" });
-
-    // The feed holds 1 of 9 notes, so it never claims to show them all.
-    const recent = screen.getByRole("region", { name: "Recently changed" });
-    expect(within(recent).getByRole("button", { name: "Newest 1" })).toBeVisible();
-    expect(within(recent).queryByRole("button", { name: /View all/ })).toBeNull();
+    expect(await screen.findByText("No note has a type yet.")).toBeVisible();
+    expect(within(list).getByRole("columnheader", { name: "Folder" })).toBeVisible();
+    // The list holds 1 of 9 notes, so it says so and leads to the rest.
+    expect(within(list).getByText(/These are the newest 1 of 9 notes\./)).toBeVisible();
+    fireEvent.click(within(list).getByRole("button", { name: "Every note by folder" }));
+    expect(param("home")).toBe("map");
+    expect(param("map")).toBe("folders");
   });
 
-  it("offers search in the body of a folder vault without an introduction", async () => {
-    registerReads(plain, []);
-    const home = renderHome();
-    const search = await screen.findByRole("searchbox", { name: "Search notes" });
+  it("says what to do in an empty vault", async () => {
+    registerReads({ ...plain, totalNotes: 0, untypedNotes: 0 });
+    renderHome();
 
-    expect(screen.getByRole("region", { name: "Make this your starting point" })).toBeVisible();
-    fireEvent.change(search, { target: { value: " standup " } });
-    fireEvent.submit(search);
-    expect(home.onOpenSearch).toHaveBeenCalledWith({ query: "standup" });
+    expect(await screen.findByText("No notes yet")).toBeVisible();
   });
 
-  it("keeps opened notes beside a full reading list, which the reader can edit", async () => {
+  it("keeps opened notes in view beside a long list of pins, and expands to all of them", async () => {
     registerReads(mixed);
+    http.json("GET", "/api/v1/find", {
+      items: ["f", "g", "h"].map((name) =>
+        opened(`specs/${name}.md`, `Spec ${name.toUpperCase()}`),
+      ),
+    });
+    servePins({
+      intro: null,
+      notes: ["a", "b", "c", "d", "e"].map((name) => ({
+        path: `specs/${name}.md`,
+        title: `Spec ${name.toUpperCase()}`,
+      })),
+    });
+    renderHome();
+    const list = await table();
 
-    const notes = ["a", "b", "c", "d", "e", "f"].map((name) =>
-      opened(`specs/${name}.md`, `Spec ${name.toUpperCase()}`),
-    );
-
-    http.json("GET", "/api/v1/find", { items: notes });
-    // The index knows each note's type, so a note added by hand gets a detail line.
-    http.onGraphQL("HomeTitles", () =>
-      jsonReply({
-        data: {
-          nodes: {
-            items: notes.map((note) => ({
-              requestedRef: note.path,
-              node: {
-                path: note.path,
-                title: note.title,
-                resolvedType: "Spec",
-              },
-            })),
-          },
-        },
-      }),
-    );
-    const home = renderHome();
-    const reading = await screen.findByRole("region", { name: "Continue reading" });
-
-    fireEvent.click(await within(reading).findByRole("button", { name: "Spec A" }));
-    expect(home.onOpenNote).toHaveBeenCalledWith("specs/a.md", "activate");
+    await within(list).findByRole("link", { name: "Spec G" });
+    expect(rowsUnder(list, /^Continue 9/)).toEqual([
+      "Field guide",
+      "Spec A",
+      "Spec B",
+      "Spec C",
+      "Spec F",
+      "Spec G",
+    ]);
 
     const find = http.requests("GET", "/api/v1/find")[0];
     expect(Object.fromEntries(find.query)).toMatchObject({ q: "", kind: "note", opened: "true" });
 
-    // Pin four notes; the next opens still get rows of their own, and a fifth pin works.
-    for (const name of ["A", "B", "C", "D", "E"]) {
-      fireEvent.click(await screen.findByRole("button", { name: `Pin Spec ${name}` }));
-      await waitFor(() =>
-        expect(
-          within(screen.getByRole("region", { name: "Reading list" })).getByRole("button", {
-            name: `Spec ${name}`,
-          }),
-        ).toBeVisible(),
-      );
-    }
+    fireEvent.click(within(list).getByRole("button", { name: "3 more" }));
+    expect(rowsUnder(list, /^Continue 9/)).toHaveLength(9);
+    fireEvent.click(within(list).getByRole("button", { name: "Show fewer" }));
+    expect(rowsUnder(list, /^Continue 9/)).toHaveLength(6);
 
-    const list = screen.getByRole("region", { name: "Reading list" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(5);
-    expect(
-      within(screen.getByRole("region", { name: "Continue reading" })).getByRole("button", {
-        name: "Spec F",
-      }),
-    ).toBeVisible();
+    // Back, or a link, may name a row past the first few.
+    goBackTo(homeHref({ selected: "specs/h.md" }));
+    expect(await leaf("Spec H")).toBeVisible();
+    expect(rowsUnder(list, /^Continue 9/)).toHaveLength(9);
+  });
 
-    fireEvent.click(within(list).getByRole("button", { name: "Edit the reading list" }));
-    fireEvent.click(
-      within(list).getByRole("button", { name: "Remove Spec A from the reading list" }),
-    );
-    await waitFor(() => expect(within(list).queryByRole("button", { name: "Spec A" })).toBeNull());
+  it("pins and unpins from a row and from the leaf", async () => {
+    registerReads(mixed);
+    renderHome();
+    const list = await table();
+    fireEvent.click(await within(list).findByRole("link", { name: "Monday standup" }));
 
-    fireEvent.click(within(list).getByRole("button", { name: "Add a note" }));
-    fireEvent.change(within(list).getByRole("searchbox"), { target: { value: "spec" } });
-    const matches = await within(list).findByRole("list", { name: "Matching notes" });
-    fireEvent.click(await within(matches).findByRole("button", { name: "Spec F" }));
-    await waitFor(() =>
-      expect(within(list).getAllByRole("button", { name: /^Spec [A-F]$/ })).toHaveLength(5),
-    );
-    expect(within(list).getAllByText("Spec")).toHaveLength(5);
+    const note = await leaf("Monday standup");
+    fireEvent.click(within(note).getByRole("button", { name: "Pin" }));
+    await waitFor(() => expect(rowsUnder(list, /^Continue 4/)[1]).toBe("Monday standup"));
+    expect(within(note).getByRole("button", { name: "Unpin" })).toBeVisible();
+
+    fireEvent.click(within(list).getByRole("button", { name: "Unpin Monday standup" }));
+    await waitFor(() => expect(rowsUnder(list, /^Continue 3/)).not.toContain("Monday standup"));
+  });
+
+  it("says the pins are full instead of dropping one", async () => {
+    registerReads(mixed);
+    servePins({
+      intro: null,
+      notes: Array.from({ length: MAX_PINS }, (_, index) => ({
+        path: `n${index}.md`,
+        title: `Note ${index}`,
+      })),
+    });
+    renderHome();
+
+    const pin = await screen.findByRole("button", { name: "Pin Search spec" });
+    await waitFor(() => expect(pin).toBeDisabled());
+    expect(pin).toHaveAttribute("title", "12 notes are pinned. Unpin one to pin another.");
   });
 
   it("shows a new open even when the initial reading history is still loading", async () => {
-    registerReads(plain);
+    registerReads(plain, []);
     const first = deferredReply<{ items: [] }>();
     let initial = true;
-    http.on("GET", "/api/v1/find", () => {
+    http.on("GET", "/api/v1/find", (request) => {
+      if (request.query.get("opened") !== "true") return jsonReply({ items: [] });
+
       if (initial) {
         initial = false;
 
@@ -314,93 +391,356 @@ describe("All notes Home", () => {
 
       return jsonReply({ items: [opened("journal/monday.md", "Monday standup")] });
     });
-    renderHome();
-    const recent = await screen.findByRole("region", { name: "Recently changed" });
-    await waitFor(() => expect(initial).toBe(false));
-    fireEvent.click(await within(recent).findByRole("button", { name: "Monday standup" }), {
-      metaKey: true,
-    });
-    await waitFor(() => expect(http.count("POST", "/api/v1/find/opens")).toBe(1));
-    const reading = await screen.findByRole("region", { name: "Continue reading" });
-    expect(await within(reading).findByRole("button", { name: "Monday standup" })).toBeVisible();
-    first.resolve({ items: [] });
-  });
-
-  it("opens a recent change beside Home", async () => {
-    registerReads(plain);
     const home = renderHome();
-    const recent = await screen.findByRole("region", { name: "Recently changed" });
-
-    fireEvent.click(await within(recent).findByRole("button", { name: "Monday standup" }), {
+    const list = await table();
+    await waitFor(() => expect(initial).toBe(false));
+    fireEvent.click(await within(list).findByRole("link", { name: "Monday standup" }), {
       metaKey: true,
     });
     expect(home.onOpenNote).toHaveBeenCalledWith("journal/monday.md", "beside");
+    await waitFor(() => expect(http.count("POST", "/api/v1/find/opens")).toBe(1));
+    await waitFor(() => expect(rowsUnder(list, /^Continue/)).toEqual(["Monday standup"]));
+    first.resolve({ items: [] });
   });
 
-  it("maps the vault by group and folder, inspects a choice, and goes back", async () => {
+  it("puts files saved within a minute on one row, whose leaf names every note", async () => {
     registerReads(mixed);
+    serveRecent([
+      MONDAY,
+      saved("notes/loose.md", "Loose note", now - 600),
+      saved("specs/a.md", "Spec A", now - 601, "Spec"),
+      saved("specs/b.md", "Spec B", now - 602, "Spec"),
+      saved("specs/c.md", "Decision C", now - 603, "Decision"),
+      saved("old.md", "Old note", now - 3 * 24 * 3600),
+    ]);
     const home = renderHome();
+    const list = await table();
 
-    fireEvent.click(await screen.findByRole("button", { name: "All groups" }));
-    expect(homeParam()).toBe("map");
-    const map = await screen.findByRole("region", { name: "Vault map" });
-    expect(within(map).getByText("1 group. Choose a group to see what it holds.")).toBeVisible();
+    // A note with a type stands for the rest.
+    fireEvent.click(await within(list).findByRole("button", { name: "Spec A and 3 more" }));
+    expect(within(list).getByText("2 specs, 1 decision and 1 without a type")).toBeVisible();
 
-    fireEvent.click(within(map).getByRole("button", { name: "Delivery & planning" }));
-    expect(new URLSearchParams(window.location.search).get("area")).toBe("Delivery");
-    const inspector = screen.getByRole("complementary", { name: "Selected place" });
-    expect(within(inspector).getByRole("heading", { name: "Delivery & planning" })).toBeVisible();
-    fireEvent.click(within(inspector).getByRole("button", { name: "Specs" }));
-    expect(home.onSelectCollection).toHaveBeenCalledWith("Spec");
-
-    fireEvent.click(within(map).getByRole("button", { name: "Folders" }));
-    fireEvent.click(await within(map).findByRole("button", { name: "journal" }));
-    expect(within(inspector).getByText("Selected folder")).toBeVisible();
-    // Stacked below the list (no sticky column here), the inspector is brought into view.
-    await waitFor(() => expect(window.HTMLElement.prototype.scrollIntoView).toHaveBeenCalled());
-
-    act(() => {
-      window.history.replaceState(null, "", "/notes");
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
-    expect(await screen.findByRole("region", { name: "Start with a question" })).toBeVisible();
+    const event = await leaf("4 notes saved together");
+    expect(within(event).getAllByRole("listitem")).toHaveLength(4);
+    fireEvent.click(within(event).getByRole("link", { name: "Decision C" }));
+    expect(home.onOpenNote).toHaveBeenCalledWith("specs/c.md", "activate");
   });
 
-  it("catches up from a personal marker that only the reader moves", async () => {
-    registerReads(plain);
+  it("lists a fresh copy by folder, where every file has one date", async () => {
+    registerReads(plain, []);
+    http.json("GET", "/api/v1/find", { items: [] }).json("GET", "/api/v2/validate", checked(0));
+    serveRecent(
+      ["readings/river.md", "log/one.md", "Everything.md", "log/two.md"].map((path) =>
+        saved(path, path.split("/").at(-1)!.replace(".md", ""), now - 30),
+      ),
+    );
     renderHome();
+    const list = await table();
 
-    const recent = await screen.findByRole("region", { name: "Recently changed" });
-    fireEvent.click(await within(recent).findByRole("button", { name: "Newest 1" }));
-    expect(homeParam()).toBe("recent");
-
-    const feed = await screen.findByRole("region", { name: "Recently changed" });
-    expect(within(feed).getByText(/1 recent change, grouped by day and note type/)).toBeVisible();
-    fireEvent.click(within(feed).getByRole("button", { name: "Mark caught up" }));
-
-    const caught = await screen.findByRole("region", { name: "Since you caught up" });
-    expect(within(caught).getByText("Nothing changed after your marker.")).toBeVisible();
-    expect(within(caught).getByText(/Caught up to here/)).toBeVisible();
-
-    // The feed is bounded, so it says so and points at a complete index.
-    expect(within(caught).getByText(/These are the newest 1 of 9 notes\./)).toBeVisible();
-    fireEvent.click(within(caught).getByRole("button", { name: "Every note by folder" }));
-    expect(homeParam()).toBe("map");
-    expect(new URLSearchParams(window.location.search).get("map")).toBe("folders");
+    expect(await screen.findByText("4 notes in 2 folders,")).toBeVisible();
+    expect(rowsUnder(list, /^Top folder 1/)).toEqual(["Everything"]);
+    expect(rowsUnder(list, /^log 2/)).toEqual(["one", "two"]);
+    expect(within(list).queryByRole("heading", { name: /^Changed/ })).toBeNull();
+    // Home has every note in hand, so it does not count folders.
+    expect(http.count("GET", "/api/v1/ontology/shape")).toBe(0);
+    expect(await leaf("Everything")).toBeVisible();
   });
 
-  it("says what to do in an empty vault", async () => {
-    registerReads({ ...plain, totalNotes: 0, untypedNotes: 0 });
+  it("lists a large fresh copy's folders instead of a hundred notes with one date", async () => {
+    registerReads(plain, []);
+    http.json("GET", "/api/v1/find", { items: [] });
+    serveRecent(
+      Array.from({ length: 5 }, (_, index) =>
+        saved(`log/${index}.md`, `Entry ${index}`, now - 30 - index),
+      ),
+      9,
+    );
     renderHome();
+    const list = await table();
 
-    expect(await screen.findByRole("heading", { name: "No notes yet" })).toBeVisible();
+    await within(list).findByRole("button", { name: "journal" });
+    expect(rowsUnder(list, /^Folders/)).toEqual(["journal", "specs"]);
+    expect(within(list).queryByRole("link", { name: "Entry 0" })).toBeNull();
+    expect(await leaf("journal")).toBeVisible();
   });
 });
 
-const areas: OntologySummaryResponse = {
-  ...mixed,
-  types: [{ name: "Area", pluralLabel: "Areas", displayGroup: "Map", count: 4 }, ...mixed.types!],
-};
+describe("Home's answer", () => {
+  it("says nothing needs fixing only after a complete, current check", async () => {
+    registerReads(mixed);
+    http.json("GET", "/api/v2/validate", checked(0));
+    renderHome();
+
+    expect(await screen.findByText("Nothing needs fixing.")).toBeVisible();
+    expect(screen.queryByRole("heading", { name: /^Needs a look/ })).toBeNull();
+    // A clean check has no kinds of problem to read.
+    expect(http.count("POST", "/api/v1/validation/groups")).toBe(0);
+  });
+
+  it("lists the kinds of problem the last check found, dated from its Unix seconds", async () => {
+    registerReads(mixed);
+    // Ten days ago in seconds; read as milliseconds it would land in January 1970.
+    const at = now - 10 * 24 * 3600;
+    http.json("GET", "/api/v2/validate", checked(3, at)).json("POST", "/api/v1/validation/groups", {
+      generation: 1,
+      groups: [
+        { check: "broken_links", issueCount: 3, affectedFileCount: 2, applicableRepairCount: 0 },
+      ],
+    });
+    const home = renderHome();
+    const list = await table();
+
+    expect(await screen.findByText("3 problems in 2 notes.")).toBeVisible();
+
+    const day = new Date(at * 1000).toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric",
+    });
+
+    expect(
+      screen.getByText(new RegExp(`The other 7 have none\\. Checked on ${day}`)),
+    ).toBeVisible();
+
+    fireEvent.click(await within(list).findByRole("button", { name: "Broken links" }));
+    const finding = await leaf("Broken links");
+    expect(within(finding).getByText("2 files")).toBeVisible();
+    fireEvent.click(within(finding).getByRole("button", { name: "Open in Problems" }));
+    expect(home.onOpenIssues).toHaveBeenCalledWith({
+      kind: "group",
+      check: "broken_links",
+      code: "",
+      variant: "",
+    });
+  });
+
+  it.each([
+    ["never ran", { status: "never_ran", generation: 0 }, "This vault has not been checked yet."],
+    [
+      "is out of date",
+      { ...checked(0), status: "stale", health: "stale" },
+      "Notes changed since the last check.",
+    ],
+    [
+      "failed",
+      { ...checked(0), status: "failed", health: "failed", error: "Out of disk space." },
+      "The last check failed.",
+    ],
+  ])("never reads a check that %s as all clear", async (_, reply, verdict) => {
+    registerReads(mixed);
+    http.json("GET", "/api/v2/validate", reply);
+    renderHome();
+
+    expect(await screen.findByText(verdict)).toBeVisible();
+    expect(screen.queryByText("Nothing needs fixing.")).toBeNull();
+  });
+
+  it("says when the check cannot be read, and keeps every other block", async () => {
+    registerReads(mixed);
+    http.json("GET", "/api/v2/validate", { error: "boom" }, 500);
+    renderHome();
+    const list = await table();
+
+    expect(await screen.findByText("The last check could not be read.")).toBeVisible();
+    expect(await within(list).findByRole("link", { name: "Monday standup" })).toBeVisible();
+    expect(within(list).getByRole("link", { name: "Search spec" })).toBeVisible();
+  });
+});
+
+describe("Home's guide", () => {
+  it("suggests a note named for the vault, and changes or drops the guide on request", async () => {
+    registerReads(mixed, ["notes.md"]);
+    const named = opened("concepts/field-notes-overview.md", "Field notes overview", "Concept");
+    http
+      .on("GET", "/api/v1/find", (request) =>
+        jsonReply({
+          items:
+            request.query.get("opened") === "true"
+              ? []
+              : request.query.get("q") === "search"
+                ? [opened("specs/search.md", "Search spec")]
+                : [named],
+        }),
+      )
+      .on("GET", "/api/v1/files/view", (request) =>
+        jsonReply({
+          path: request.query.get("path"),
+          content: request.query.get("path")?.startsWith("concepts")
+            ? "# Field notes overview\n\nWhat the vault holds and how to read it.\n"
+            : "# Search spec\n",
+        }),
+      );
+    renderHome();
+    const list = await table();
+
+    const guide = await leaf("Field notes overview");
+    fireEvent.click(within(guide).getByRole("button", { name: "Use another guide" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: /introduce this vault/ }), {
+      target: { value: "search" },
+    });
+    const matches = await screen.findByRole("list", { name: "Matching notes" });
+    fireEvent.click(await within(matches).findByRole("button", { name: /Search spec/ }));
+    await waitFor(() => expect(rowsUnder(list, /^Continue/)).toEqual(["Search spec"]));
+
+    fireEvent.click(
+      within(await leaf("Search spec")).getByRole("button", { name: "Use another guide" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Use no guide" }));
+    // Neither the chosen guide nor the suggested one comes back.
+    await waitFor(() =>
+      expect(within(list).queryByRole("heading", { name: /^Continue/ })).toBeNull(),
+    );
+
+    // Any note can then be the guide.
+    const note = await leaf("Monday standup");
+    fireEvent.click(within(note).getByRole("button", { name: "Use as guide" }));
+    await waitFor(() => expect(rowsUnder(list, /^Continue/)).toHaveLength(1));
+  });
+
+  const GUIDE_LINKS = {
+    path: "README.md",
+    content: [
+      "# Field guide",
+      "",
+      "- [Where am I?](#context)",
+      "- [[a-agent-reliable|Is an added agent reliable?]]",
+      "- [Elsewhere](https://example.com/)",
+      "",
+      "## Context",
+      "",
+      "Notes from field visits.",
+    ].join("\n"),
+    links: [
+      {
+        target: "assertions/a-agent-reliable.md",
+        resolvedNotePath: "assertions/a-agent-reliable.md",
+        text: "a-agent-reliable",
+        kind: "wikilink",
+      },
+    ],
+  };
+
+  it("opens the guide's links where the server resolved them, headings included", async () => {
+    registerReads(mixed);
+    http.json("GET", "/api/v1/find", { items: [] }).json("GET", "/api/v1/files/view", GUIDE_LINKS);
+    const home = renderHome();
+    const guide = await leaf("Field guide");
+
+    fireEvent.click(await within(guide).findByRole("link", { name: "Where am I?" }));
+    expect(home.onOpenNote).toHaveBeenCalledWith("README.md#context", "activate");
+    fireEvent.click(within(guide).getByRole("link", { name: "Is an added agent reliable?" }));
+    expect(home.onOpenNote).toHaveBeenLastCalledWith("assertions/a-agent-reliable.md", "activate");
+    expect(within(guide).getByRole("link", { name: "Elsewhere" })).toHaveAttribute(
+      "href",
+      "https://example.com/",
+    );
+  });
+
+  it("opens whole notes in a vault without a schema, where a heading would be an error", async () => {
+    registerReads({ ...plain, schemaPresent: false });
+    http.json("GET", "/api/v1/find", { items: [] }).json("GET", "/api/v1/files/view", GUIDE_LINKS);
+    const home = renderHome();
+    const guide = await leaf("Field guide");
+
+    fireEvent.click(await within(guide).findByRole("link", { name: "Where am I?" }));
+    expect(home.onOpenNote).toHaveBeenCalledWith("README.md", "activate");
+  });
+});
+
+describe("Recently changed", () => {
+  const TUESDAY = saved("journal/tuesday.md", "Tuesday standup", now - 30);
+
+  const openRecent = () => {
+    window.history.replaceState(null, "", homeHref({ mode: "recent" }));
+
+    return renderHome();
+  };
+
+  it("catches up from a personal marker that only the reader moves", async () => {
+    registerReads(plain);
+    openRecent();
+    const list = await table("Recently changed");
+
+    expect(await screen.findByText(/changed today|last change was/)).toBeVisible();
+    fireEvent.click(await screen.findByRole("button", { name: "Mark caught up" }));
+    expect(await screen.findByText(/^Nothing changed since you caught up/)).toBeVisible();
+    expect(within(list).getByRole("heading", { name: "You were caught up here" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Mark caught up" })).toBeDisabled();
+    // The list is bounded, so it still says so.
+    expect(within(list).getByText(/These are the newest 1 of 9 notes\./)).toBeVisible();
+  });
+
+  it("moves the marker to a change in the middle, from its row and from the leaf", async () => {
+    registerReads(plain);
+    serveRecent([TUESDAY, MONDAY], 9);
+    openRecent();
+    const list = await table("Recently changed");
+
+    fireEvent.click(await within(list).findByRole("link", { name: "Monday standup" }));
+    fireEvent.click(
+      within(await leaf("Monday standup")).getByRole("button", { name: "Caught up" }),
+    );
+    expect(await screen.findByText(/^1 note changed since you caught up/)).toBeVisible();
+    expect(rowsUnder(list, /^Since you caught up/)).toEqual(["Tuesday standup"]);
+    expect(rowsUnder(list, /^You were caught up here/)).toEqual(["Monday standup"]);
+  });
+
+  it("never reports a failed read as nothing changed, and retries it", async () => {
+    registerReads(plain);
+    http.json("GET", "/api/v1/ontology/types/__all__", { error: "boom" }, 500);
+    openRecent();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Could not load recent changes/);
+    expect(screen.queryByText(/Nothing (has )?changed/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Mark caught up" })).toBeNull();
+
+    serveRecent([MONDAY]);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("button", { name: "Mark caught up" })).toBeEnabled();
+  });
+
+  it("withholds caught-up claims while a refresh runs or fails, and marks only what it showed", async () => {
+    registerReads(plain);
+    const { queryClient } = openRecent();
+    const list = await table("Recently changed");
+    const mark = await screen.findByRole("button", { name: "Mark caught up" });
+    await waitFor(() => expect(mark).toBeEnabled());
+    fireEvent.click(mark);
+    await screen.findByText(/^Nothing changed since you caught up/);
+
+    // A refresh is in flight: the cached list cannot vouch for what changed since.
+    const refresh = deferredReply<unknown>();
+    http.on("GET", "/api/v1/ontology/types/__all__", () => refresh.promise);
+    void queryClient.invalidateQueries({ queryKey: queryKeys.ontology.recent(100) });
+    expect(await screen.findByText("Checking for newer changes…")).toBeVisible();
+    expect(screen.queryByText(/^Nothing changed/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Mark caught up" })).toBeDisabled();
+    expect(within(list).queryByRole("button", { name: "Caught up to here" })).toBeNull();
+
+    refresh.resolve({ error: "boom" }, 500);
+    expect(await screen.findByText(/Newer changes could not be loaded/)).toBeVisible();
+    expect(screen.queryByText(/^Nothing changed/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Mark caught up" })).toBeNull();
+
+    // The marker sits at the newest change shown, so an edit made after it but
+    // before the click still counts as new.
+    serveRecent([TUESDAY, MONDAY]);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText(/^1 note changed since you caught up/)).toBeVisible();
+    expect(rowsUnder(list, /^Since you caught up/)).toEqual(["Tuesday standup"]);
+  });
+
+  it("fails in its own block on Home, with the rest still there", async () => {
+    registerReads(mixed);
+    http.json("GET", "/api/v1/ontology/types/__all__", { error: "boom" }, 500);
+    renderHome();
+    const list = await table();
+
+    expect(await within(list).findByRole("alert")).toHaveTextContent(/recent changes/);
+    expect(await within(list).findByRole("link", { name: "Search spec" })).toBeVisible();
+    expect(within(list).queryByText("Nothing has changed yet.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Mark caught up" })).toBeDisabled();
+  });
+});
 
 const areaNodes = [
   { path: "areas/riders.md", title: "Rider experience", frontmatter: {}, content: "" },
@@ -419,217 +759,33 @@ const areaNodes = [
   },
 ];
 
-describe("All notes Home, regressions from review", () => {
-  it("never reports a failed recent read as nothing changed, and keeps the marker still", async () => {
-    registerReads(plain);
-    http.json("GET", "/api/v1/ontology/types/__all__", { error: "boom" }, 500);
-    window.history.replaceState(null, "", homeHref({ mode: "recent" }));
-    renderHome();
-
-    const feed = await screen.findByRole("region", { name: "Recently changed" });
-    expect(await within(feed).findByText(/Recent changes could not be loaded/)).toBeVisible();
-    expect(within(feed).queryByText(/Nothing changed after your marker/)).toBeNull();
-    expect(within(feed).getByRole("button", { name: "Mark caught up" })).toBeDisabled();
-
-    http.json("GET", "/api/v1/ontology/types/__all__", {
-      count: 1,
-      notes: [
-        {
-          ref: { notePath: "journal/monday.md", kind: "NOTE" },
-          path: "journal/monday.md",
-          title: "Monday standup",
-          hasIssues: false,
-          updatedAt: now - 60,
-        },
-      ],
-    });
-    fireEvent.click(within(feed).getByRole("button", { name: "Retry" }));
-    await waitFor(() =>
-      expect(within(feed).getByRole("button", { name: "Mark caught up" })).toBeEnabled(),
-    );
-  });
-
-  it("resolves question links against the vault and opens a fragment in the introduction", async () => {
+describe("Browse all notes", () => {
+  it("lists the vault by type and folder, opens each full list, and goes back", async () => {
     registerReads(mixed);
-    http
-      .json("GET", "/api/v1/files/view", {
-        path: "README.md",
-        content: [
-          "# Field guide",
-          "",
-          "Notes from field visits.",
-          "",
-          "## Context",
-          "",
-          "- [Where am I?](#context)",
-          "- [[a-agent-reliable|Is an added agent reliable?]]",
-        ].join("\n"),
-        links: [
-          {
-            target: "assertions/a-agent-reliable.md",
-            resolvedNotePath: "assertions/a-agent-reliable.md",
-            text: "a-agent-reliable",
-            kind: "wikilink",
-          },
-        ],
-      })
-      .onGraphQL("HomeNotes", () =>
-        jsonReply({
-          data: {
-            nodes: {
-              items: [
-                {
-                  requestedRef: "assertions/a-agent-reliable.md",
-                  node: {
-                    path: "assertions/a-agent-reliable.md",
-                    title: "Is an added agent reliable?",
-                    resolvedType: "Assertion",
-                    format: "markdown",
-                    frontmatter: { headline: "Is an added agent reliable?" },
-                    content: "---\nid: a\n---\n\nThe team doubts an added agent. It needs evals.",
-                  },
-                },
-              ],
-            },
-          },
-        }),
-      );
     const home = renderHome();
-    const questions = await screen.findByRole("region", { name: "Start with a question" });
 
-    expect(await within(questions).findByText("The team doubts an added agent.")).toBeVisible();
-    fireEvent.click(within(questions).getByRole("button", { name: "Is an added agent reliable?" }));
-    expect(home.onOpenNote).toHaveBeenCalledWith("assertions/a-agent-reliable.md", "activate");
-    fireEvent.click(within(questions).getByRole("button", { name: "Where am I?" }));
-    expect(home.onOpenNote).toHaveBeenCalledWith("README.md#context", "activate");
-  });
+    fireEvent.click(await screen.findByRole("button", { name: "Browse all notes" }));
+    expect(param("home")).toBe("map");
+    const types = await table("All notes by type");
+    expect(await screen.findByText(/6 have a type and 3 do not\./)).toBeVisible();
+    expect(rowsUnder(types, /^Delivery & planning 6/)).toEqual(["Specs", "Decisions"]);
 
-  it("opens questions in a vault without a schema, before any lookup, and drops dead links", async () => {
-    registerReads({ ...plain, schemaPresent: false });
-    // The index lookup never answers (a schema-free vault rejects it); questions must not wait on it.
-    const lookup = deferredReply<unknown>();
-    http
-      .onGraphQL("HomeNotes", () => lookup.promise)
-      .json("GET", "/api/v1/files/view", {
-        path: "README.md",
-        content: [
-          "# Field guide",
-          "",
-          "Notes from field visits.",
-          "",
-          "## Context",
-          "",
-          "- [Where am I?](#context)",
-          "- [[first-snow-on-route-6|Which bus?]]",
-          "- [[nowhere|Who wrote this?]]",
-        ].join("\n"),
-        links: [
-          {
-            target: "field-visits/first-snow-on-route-6.md",
-            resolvedNotePath: "field-visits/first-snow-on-route-6.md",
-            text: "first-snow-on-route-6",
-            kind: "wikilink",
-          },
-          { target: "nowhere", text: "nowhere", kind: "wikilink" },
-        ],
-      });
-    const home = renderHome();
-    const questions = await screen.findByRole("region", { name: "Start with a question" });
+    fireEvent.click(within(types).getByRole("button", { name: "Decisions" }));
+    expect(param("area")).toBe("type:Decision");
+    const decisions = await leaf("Decisions");
+    fireEvent.click(within(decisions).getByRole("button", { name: "List them all" }));
+    expect(home.onSelectCollection).toHaveBeenCalledWith("Decision");
+    fireEvent.click(within(decisions).getByRole("button", { name: "Open group" }));
+    expect(home.onSelectGroup).toHaveBeenCalledWith("Delivery");
 
-    fireEvent.click(await within(questions).findByRole("button", { name: "Which bus?" }));
-    expect(home.onOpenNote).toHaveBeenCalledWith(
-      "field-visits/first-snow-on-route-6.md",
-      "activate",
-    );
-    // The schema-free reader opens whole notes, so the heading is dropped rather than an error opened.
-    fireEvent.click(within(questions).getByRole("button", { name: "Where am I?" }));
-    expect(home.onOpenNote).toHaveBeenCalledWith("README.md", "activate");
-    expect(within(questions).queryByRole("button", { name: "Who wrote this?" })).toBeNull();
-    lookup.resolve({ data: { nodes: { items: [] } } });
-  });
+    fireEvent.click(screen.getByRole("button", { name: "Folders" }));
+    const folders = await table("All notes by folder");
+    fireEvent.click(await within(folders).findByRole("button", { name: "specs" }));
+    fireEvent.click(within(await leaf("specs")).getByRole("button", { name: "List every note" }));
+    expect(home.onOpenSearch).toHaveBeenCalledWith({ folder: "specs" });
 
-  it("withholds caught-up claims while a refresh runs or fails, and marks only what it showed", async () => {
-    registerReads(plain);
-    window.history.replaceState(null, "", homeHref({ mode: "recent" }));
-    const { queryClient } = renderHome();
-
-    const feed = await screen.findByRole("region", { name: "Recently changed" });
-    const mark = await within(feed).findByRole("button", { name: "Mark caught up" });
-    await waitFor(() => expect(mark).toBeEnabled());
-    fireEvent.click(mark);
-    const caught = await screen.findByRole("region", { name: "Since you caught up" });
-    expect(within(caught).getByText("Nothing changed after your marker.")).toBeVisible();
-
-    // A refresh is in flight: the cached list cannot vouch for what changed since.
-    const refresh = deferredReply<unknown>();
-    http.on("GET", "/api/v1/ontology/types/__all__", () => refresh.promise);
-    void queryClient.invalidateQueries({ queryKey: queryKeys.ontology.recent(100) });
-    expect(await within(caught).findByText("Checking for newer changes…")).toBeVisible();
-    expect(within(caught).queryByText("Nothing changed after your marker.")).toBeNull();
-    expect(within(caught).getByRole("button", { name: "Mark caught up" })).toBeDisabled();
-    expect(within(caught).queryByRole("button", { name: "Move marker" })).toBeNull();
-
-    refresh.resolve({ error: "boom" }, 500);
-    expect(await within(caught).findByText(/Recent changes could not be loaded/)).toBeVisible();
-    expect(within(caught).getByRole("button", { name: "Mark caught up" })).toBeDisabled();
-    expect(within(caught).queryByText("Nothing changed after your marker.")).toBeNull();
-
-    // The marker sits at the newest change shown, so an edit made after it but
-    // before the click still counts as new.
-    http.json("GET", "/api/v1/ontology/types/__all__", {
-      count: 2,
-      notes: [
-        {
-          ref: { notePath: "journal/tuesday.md", kind: "NOTE" },
-          path: "journal/tuesday.md",
-          title: "Tuesday standup",
-          hasIssues: false,
-          updatedAt: now - 30,
-        },
-        {
-          ref: { notePath: "journal/monday.md", kind: "NOTE" },
-          path: "journal/monday.md",
-          title: "Monday standup",
-          hasIssues: false,
-          updatedAt: now - 60,
-        },
-      ],
-    });
-    fireEvent.click(within(caught).getByRole("button", { name: "Retry" }));
-    expect(await within(caught).findByText(/1 note changed after your marker/)).toBeVisible();
-    expect(within(caught).getByRole("button", { name: "Tuesday standup" })).toBeVisible();
-  });
-
-  it("says the reading list is full instead of dropping a pin", () => {
-    const notes = Array.from({ length: MAX_PINS }, (_, index) => ({
-      path: `n${index}.md`,
-      title: `Note ${index}`,
-    }));
-
-    const onAdd = vi.fn();
-    render(
-      <ReadingList
-        notes={notes}
-        details={new Map()}
-        onOpen={vi.fn()}
-        onRemove={vi.fn()}
-        onAdd={onAdd}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Edit the reading list" }));
-    expect(screen.queryByRole("button", { name: "Add a note" })).toBeNull();
-    expect(
-      screen.getByText("The reading list holds 12 notes. Remove one to add another."),
-    ).toBeVisible();
-
-    cleanup();
-    const onToggle = vi.fn();
-    render(<PinButton pinned={false} title="Fresh" full onToggle={onToggle} />);
-    const pin = screen.getByRole("button", { name: "Pin Fresh" });
-    expect(pin).toHaveAttribute("aria-disabled", "true");
-    fireEvent.click(pin);
-    expect(onToggle).not.toHaveBeenCalled();
+    goBackTo("/notes");
+    expect(await table()).toBeVisible();
   });
 
   it("opens a group's named default view, not the reader's last layout there", async () => {
@@ -648,379 +804,236 @@ describe("All notes Home, regressions from review", () => {
         },
       ],
     });
-
     const home = renderHome({ onOpenView: vi.fn() });
-    const explore = await screen.findByRole("region", { name: "Explore the vault" });
+    const groups = await screen.findByRole("navigation", { name: "In this vault" });
 
-    fireEvent.click(await within(explore).findByRole("button", { name: "Open Home" }));
+    fireEvent.click(await within(groups).findByRole("button", { name: /^Delivery & planning/ }));
     expect(home.onOpenView).toHaveBeenCalledWith('view:["delivery.home","custom"]', {
       kind: "group",
       group: "Delivery",
     });
-    fireEvent.click(screen.getByRole("button", { name: "Delivery & planning home" }));
-    expect(home.onOpenView).toHaveBeenCalledTimes(2);
     expect(home.onSelectGroup).not.toHaveBeenCalled();
   });
 
-  it("reads every area, keeps a subarea's card selected, and says when the map is partial", async () => {
+  it("reads every area only here, nests them, and says when they are partial", async () => {
     registerReads(areas);
-    let first = 0;
+    const first: unknown[] = [];
     http.onGraphQL("HomeAreas", (request) => {
-      // SAFETY: the HomeAreas operation always sends its typed variables.
-      first = (JSON.parse(request.body || "{}") as { variables: { first: number } }).variables
-        .first;
+      first.push(graphQLRequestBody(request).variables?.first);
 
       return jsonReply({ data: { notes: { nodes: areaNodes, pageInfo: { truncated: true } } } });
     });
     renderHome();
+    await within(await table()).findByRole("link", { name: "Search spec" });
+    expect(first).toEqual([]);
 
-    fireEvent.click(await screen.findByRole("button", { name: "All 4 areas" }));
-    expect(first).toBeGreaterThan(200);
-    const map = await screen.findByRole("region", { name: "Vault map" });
-    expect(await within(map).findByText(/The map shows the first 4 areas of 4/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Browse all notes" }));
+    const list = await table("All notes by type");
+    expect(await within(list).findByText(/These are the first 4 areas of 4/)).toBeVisible();
+    expect(first).toHaveLength(1);
+    expect(first[0]).toBeGreaterThan(200);
+    expect(rowsUnder(list, /^Areas 4/)).toEqual([
+      "Platform",
+      "API",
+      "Rider experience",
+      "Trip booking",
+    ]);
 
-    fireEvent.click(within(map).getByRole("button", { name: "Rider experience" }));
-    const inspector = screen.getByRole("complementary", { name: "Selected place" });
-    fireEvent.click(within(inspector).getByRole("button", { name: "Trip booking" }));
-    expect(new URLSearchParams(window.location.search).get("area")).toBe("areas/booking.md");
-    expect(within(map).getByRole("button", { name: "Rider experience" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    fireEvent.click(within(list).getByRole("link", { name: "Rider experience" }));
+    const area = await leaf("Rider experience");
+    fireEvent.click(within(area).getByRole("button", { name: "Trip booking" }));
+    expect(await leaf("Trip booking")).toBeVisible();
+    await waitFor(() => expect(param("area")).toBe("areas/booking.md"));
   });
 
-  it("lists folders in a vault without groups, with the folder selected in the inspector", async () => {
+  it("lists folders in a vault without groups, whose notes go by their titles", async () => {
     registerReads(plain, ["journal/monday.md"]);
     renderHome();
 
     fireEvent.click(await screen.findByRole("button", { name: "Browse all notes" }));
-    const map = await screen.findByRole("region", { name: "Vault map" });
-    fireEvent.click(within(map).getByRole("button", { name: "List" }));
-
-    expect(within(map).getByText("2 folders. Choose a folder to see what it holds.")).toBeVisible();
-    const inspector = screen.getByRole("complementary", { name: "Selected place" });
-    expect(await within(inspector).findByRole("heading", { name: "journal" })).toBeVisible();
-    // The folder's notes go by their titles, not their file names.
-    expect(await within(inspector).findByRole("button", { name: "Monday standup" })).toBeVisible();
+    const list = await table("All notes by folder");
+    expect(await screen.findByText("9 notes in 2 folders.")).toBeVisible();
+    expect(await within(list).findByRole("button", { name: "journal" })).toBeVisible();
+    const journal = await leaf("journal");
+    expect(
+      (await within(journal).findAllByRole("link", { name: "Monday standup" })).length,
+    ).toBeGreaterThan(0);
   });
 
   it("keeps the folder sort in the URL, so Back returns to it", async () => {
     registerReads(plain);
+    window.history.replaceState(null, "", homeHref({ mode: "map", map: "folders" }));
     renderHome();
-    const folders = await screen.findByRole("region", { name: "Folders" });
+    const list = await table("All notes by folder");
 
-    fireEvent.click(within(folders).getByRole("button", { name: "Last changed" }));
-    expect(new URLSearchParams(window.location.search).get("sort")).toBe("latest");
+    fireEvent.click(within(list).getByRole("button", { name: "Newest change" }));
+    expect(param("sort")).toBe("latest");
     const sorted = window.location.href;
 
-    fireEvent.click(screen.getByRole("button", { name: "Browse all notes" }));
-    expect(homeParam()).toBe("map");
-    act(() => {
-      window.history.replaceState(null, "", sorted);
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
+    goBackTo("/notes");
+    await table();
+    goBackTo(sorted);
     expect(
-      within(await screen.findByRole("region", { name: "Folders" })).getByRole("button", {
-        name: "Last changed",
+      within(await table("All notes by folder")).getByRole("columnheader", {
+        name: "Newest change",
       }),
-    ).toHaveAttribute("aria-pressed", "true");
+    ).toHaveAttribute("aria-sort", "descending");
   });
+});
 
-  it("dates the last vault check from its Unix seconds", async () => {
-    registerReads(plain);
-    // Ten days ago in seconds; read as milliseconds it would land in January 1970.
-    const checked = new Date(Date.now() - 10 * 24 * 3600 * 1000);
-    http
-      .json("GET", "/api/v2/validate", {
-        status: "current_clean",
-        health: "current_clean",
-        generation: 1,
-        publishedGeneration: 1,
-        snapshot: {
-          vaultIdentity: "vault",
-          generation: 1,
-          scope: "default",
-          selectedChecks: ["broken_links"],
-          startedAt: checked.getTime() / 1000 - 5,
-          finishedAt: checked.getTime() / 1000,
-          durationMs: 4,
-          completion: "complete",
-          issueCount: 3,
-          errorCount: 3,
-          affectedFileCount: 2,
-          affectedNoteCount: 2,
-          repairActionCount: 0,
-          checks: [{ check: "broken_links", outcome: "completed", issueCount: 3, durationMs: 4 }],
+describe("Home's reads", () => {
+  /** Records the notes each HomeTitles request asks about. */
+  function recordTitles(titles: Record<string, string>) {
+    const calls: string[][] = [];
+
+    http.onGraphQL("HomeTitles", (request) => {
+      const refs = graphQLRequestBody(request).variables?.refs;
+      calls.push(Array.isArray(refs) ? refs.map(String) : []);
+
+      return jsonReply({
+        data: {
+          nodes: {
+            items: Object.entries(titles).map(([path, title]) => ({
+              requestedRef: path,
+              node: { path, title, resolvedType: "Spec" },
+            })),
+          },
         },
-      })
-      .json("POST", "/api/v1/validation/groups", {
-        generation: 1,
-        groups: [
-          { check: "broken_links", issueCount: 3, affectedFileCount: 2, applicableRepairCount: 0 },
-        ],
       });
-    window.history.replaceState(null, "", homeHref({ mode: "recent" }));
+    });
+
+    return calls;
+  }
+
+  it("opens with bounded reads: no folder counts, area records or problem kinds", async () => {
+    registerReads(areas);
     renderHome();
+    await within(await table()).findByRole("link", { name: "Search spec" });
+    await leaf("Search spec");
 
-    const checks = await screen.findByRole("region", { name: "Vault checks" });
-    const day = checked.toLocaleString(undefined, { month: "short", day: "numeric" });
-    expect(within(checks).getByText(/^Checked/)).toHaveTextContent(`Checked ${day}`);
-  });
-
-  it("suggests a note named for the vault, which the reader can clear", async () => {
-    registerReads(areas, ["notes.md"]);
-    http
-      .json("GET", "/api/v1/find", {
-        items: [opened("concepts/field-notes-overview.md", "Field notes overview", "Concept")],
-      })
-      .json("GET", "/api/v1/files/view", {
-        path: "concepts/field-notes-overview.md",
-        content: "# Field notes overview\n\nWhat the vault holds and how to read it.\n",
-      });
-    http.onGraphQL("HomeAreas", () =>
-      jsonReply({ data: { notes: { nodes: areaNodes, pageInfo: { truncated: false } } } }),
+    expect(http.count("GET", "/api/v1/ontology/shape")).toBe(0);
+    expect(http.count("POST", "/api/v1/validation/groups")).toBe(0);
+    // The guide's text and the open note's, and no other note's.
+    await waitFor(() =>
+      expect(
+        http
+          .requests("GET", "/api/v1/files/view")
+          .map((request) => request.query.get("path"))
+          .sort(),
+      ).toEqual(["README.md", "specs/search.md"]),
     );
-    renderHome();
-
-    expect(await screen.findByRole("heading", { name: "Field notes overview" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
-    expect(
-      await screen.findByRole("region", { name: "Make this your starting point" }),
-    ).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Field notes overview" })).toBeNull();
   });
 
-  it("uses server-hydrated recent titles without issuing HomeTitles for recent notes", async () => {
-    registerReads(areas);
-    const titleCalls: string[][] = [];
-    http
-      .json("GET", "/api/v1/find", {
-        items: [opened("assertions/a-dec-guide-gaps.md", "a-dec-guide-gaps", "Spec")],
-      })
-      .json("GET", "/api/v1/ontology/types/__all__", {
-        count: 1,
-        notes: [
-          {
-            ref: { notePath: "assertions/a-dec-guide-gaps.md", kind: "NOTE" },
-            path: "assertions/a-dec-guide-gaps.md",
-            title: "Setup guide had gaps",
-            resolvedType: "Spec",
-            hasIssues: false,
-            updatedAt: now - 60,
-          },
-        ],
-      })
-      .onGraphQL("HomeTitles", (request) => {
-        const refs = graphQLRequestBody(request).variables?.refs;
-        titleCalls.push(Array.isArray(refs) ? refs.map(String) : []);
-
-        return noNodes();
-      })
-      .onGraphQL("HomeAreas", () =>
-        jsonReply({ data: { notes: { nodes: areaNodes, pageInfo: { truncated: false } } } }),
-      );
+  it("takes the titles of recent notes from the recent list", async () => {
+    registerReads(mixed);
+    http.json("GET", "/api/v1/find", {
+      items: [opened("assertions/a-dec-guide-gaps.md", "a-dec-guide-gaps", "Spec")],
+    });
+    serveRecent([
+      saved("assertions/a-dec-guide-gaps.md", "Setup guide had gaps", now - 60, "Spec"),
+    ]);
+    const calls = recordTitles({});
     renderHome();
+    const list = await table();
 
-    const recent = await screen.findByRole("region", { name: "Recently changed" });
-    expect(
-      await within(recent).findByRole("button", { name: "Setup guide had gaps" }),
-    ).toBeVisible();
-    const reading = await screen.findByRole("region", { name: "Continue reading" });
-    expect(
-      await within(reading).findByRole("button", { name: "Setup guide had gaps" }),
-    ).toBeVisible();
-    expect(titleCalls).toEqual([]);
+    await waitFor(() =>
+      expect(rowsUnder(list, /^Continue/)).toEqual(["Field guide", "Setup guide had gaps"]),
+    );
+    expect(calls).toEqual([]);
   });
 
-  it("reserves HomeTitles for opened and pinned notes outside recent, waits for recent, and updates on stale changes", async () => {
-    registerReads(areas);
-    const recentReply = deferredReply<unknown>();
-    const titleCalls: string[][] = [];
-
+  it("looks up only opened and pinned notes outside the recent list, once it has arrived", async () => {
+    registerReads(mixed);
+    const recent = deferredReply<unknown>();
+    servePins({ intro: null, notes: [{ path: "old/pinned.md", title: "pinned" }] });
     http
-      .on("GET", "/api/v1/view-preferences", (request) =>
-        jsonReply({
-          scope: JSON.parse(request.query.get("scope") ?? "{}"),
-          revision: 1,
-          values: {
-            "home.pins": {
-              intro: null,
-              notes: [{ path: "old/pinned.md", title: "pinned" }],
-            },
-          },
-          migrationClosed: true,
-        }),
-      )
       .json("GET", "/api/v1/find", {
         items: [opened("recent/in-list.md", "in-list", "Spec"), opened("old/opened.md", "opened")],
       })
-      .on("GET", "/api/v1/ontology/types/__all__", () => recentReply.promise)
-      .onGraphQL("HomeTitles", (request) => {
-        const refs = graphQLRequestBody(request).variables?.refs;
-        titleCalls.push(Array.isArray(refs) ? refs.map(String) : []);
+      .on("GET", "/api/v1/ontology/types/__all__", () => recent.promise);
 
-        return jsonReply({
-          data: {
-            nodes: {
-              items: [
-                {
-                  requestedRef: "old/opened.md",
-                  node: { path: "old/opened.md", title: "Old Opened Title", resolvedType: "Spec" },
-                },
-                {
-                  requestedRef: "old/pinned.md",
-                  node: {
-                    path: "old/pinned.md",
-                    title: "Old Pinned Title",
-                    resolvedType: "Spec",
-                  },
-                },
-              ],
-            },
-          },
-        });
-      })
-      .onGraphQL("HomeAreas", () =>
-        jsonReply({ data: { notes: { nodes: areaNodes, pageInfo: { truncated: false } } } }),
-      );
+    const calls = recordTitles({
+      "old/opened.md": "Old Opened Title",
+      "old/pinned.md": "Old Pinned Title",
+    });
 
     const { queryClient } = renderHome();
+    const list = await table();
 
-    // Opened notes and pins have arrived while recent is still pending: HomeTitles must wait so it
-    // does not fire a premature lookup for recent/in-list.md.
-    await screen.findByRole("region", { name: "Continue reading" });
-    expect(titleCalls).toEqual([]);
+    // Opened notes and pins are here while the recent list is not, so the lookup waits.
+    await within(list).findByRole("link", { name: "in-list" });
+    expect(calls).toEqual([]);
 
-    recentReply.resolve({
-      count: 120,
-      notes: [
-        {
-          ref: { notePath: "recent/in-list.md", kind: "NOTE" },
-          path: "recent/in-list.md",
-          title: "Recent Hydrated Title",
-          resolvedType: "Spec",
-          hasIssues: false,
-          updatedAt: now - 60,
-        },
+    const inList = saved("recent/in-list.md", "Recent Title", now - 60, "Spec");
+    recent.resolve({ count: 120, notes: [inList] });
+    await waitFor(() =>
+      expect(rowsUnder(list, /^Continue/)).toEqual([
+        "Field guide",
+        "Old Pinned Title",
+        "Recent Title",
+        "Old Opened Title",
+      ]),
+    );
+    expect(calls).toEqual([["old/opened.md", "old/pinned.md"]]);
+
+    // When both notes change, the recent list's titles win, with no further lookup.
+    serveRecent(
+      [
+        saved("old/pinned.md", "Fresh Pinned Title", now - 10, "Decision"),
+        saved("old/opened.md", "Fresh Opened Title", now - 20, "Decision"),
+        inList,
       ],
-    });
-
-    const reading = await screen.findByRole("region", { name: "Continue reading" });
-    expect(
-      await within(reading).findByRole("button", { name: "Recent Hydrated Title" }),
-    ).toBeVisible();
-    expect(await within(reading).findByRole("button", { name: "Old Opened Title" })).toBeVisible();
-    const list = await screen.findByRole("region", { name: "Reading list" });
-    expect(await within(list).findByRole("button", { name: "Old Pinned Title" })).toBeVisible();
-    expect(within(list).getByText("Spec")).toBeVisible();
-    expect(titleCalls).toEqual([["old/opened.md", "old/pinned.md"]]);
-
-    // When both notes change and enter the recent list, their fresh recent titles and types win
-    // immediately without firing another HomeTitles call or leaking stale placeholderData.
-    http.json("GET", "/api/v1/ontology/types/__all__", {
-      count: 120,
-      notes: [
-        {
-          ref: { notePath: "old/pinned.md", kind: "NOTE" },
-          path: "old/pinned.md",
-          title: "Fresh Pinned Title",
-          resolvedType: "Decision",
-          hasIssues: false,
-          updatedAt: now - 10,
-        },
-        {
-          ref: { notePath: "old/opened.md", kind: "NOTE" },
-          path: "old/opened.md",
-          title: "Fresh Opened Title",
-          resolvedType: "Decision",
-          hasIssues: false,
-          updatedAt: now - 20,
-        },
-        {
-          ref: { notePath: "recent/in-list.md", kind: "NOTE" },
-          path: "recent/in-list.md",
-          title: "Recent Hydrated Title",
-          resolvedType: "Spec",
-          hasIssues: false,
-          updatedAt: now - 60,
-        },
-      ],
-    });
+      120,
+    );
     await act(async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.ontology.all() });
     });
-
-    expect(await within(list).findByRole("button", { name: "Fresh Pinned Title" })).toBeVisible();
-    expect(within(list).getByText(/^Decision/)).toBeVisible();
-    expect(
-      await within(reading).findByRole("button", { name: "Fresh Opened Title" }),
-    ).toBeVisible();
-
-    // Once both notes are in the recent list, subsequent refreshes issue no further HomeTitles calls.
-    const callsAfterMove = titleCalls.length;
+    await waitFor(() =>
+      expect(rowsUnder(list, /^Continue/)).toEqual([
+        "Field guide",
+        "Fresh Pinned Title",
+        "Recent Title",
+        "Fresh Opened Title",
+      ]),
+    );
+    const settled = calls.length;
     await act(async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.ontology.all() });
     });
-    expect(titleCalls).toHaveLength(callsAfterMove);
+    expect(calls).toHaveLength(settled);
   });
 
-  it("still resolves opened note titles via HomeTitles when recent fails, and skips HomeTitles without a schema", async () => {
-    registerReads(areas);
-    const titleCalls: string[][] = [];
+  it("still finds opened titles when the recent list fails", async () => {
+    registerReads(mixed);
     http
       .json("GET", "/api/v1/ontology/types/__all__", { error: "boom" }, 500)
-      .json("GET", "/api/v1/find", { items: [opened("old/opened.md", "opened")] })
-      .onGraphQL("HomeTitles", (request) => {
-        const refs = graphQLRequestBody(request).variables?.refs;
-        titleCalls.push(Array.isArray(refs) ? refs.map(String) : []);
-
-        return jsonReply({
-          data: {
-            nodes: {
-              items: [
-                {
-                  requestedRef: "old/opened.md",
-                  node: { path: "old/opened.md", title: "Recovered Title", resolvedType: "Spec" },
-                },
-              ],
-            },
-          },
-        });
-      })
-      .onGraphQL("HomeAreas", () =>
-        jsonReply({ data: { notes: { nodes: areaNodes, pageInfo: { truncated: false } } } }),
-      );
-
+      .json("GET", "/api/v1/find", { items: [opened("old/opened.md", "opened")] });
+    const calls = recordTitles({ "old/opened.md": "Recovered Title" });
     renderHome();
-    const reading = await screen.findByRole("region", { name: "Continue reading" });
-    expect(await within(reading).findByRole("button", { name: "Recovered Title" })).toBeVisible();
-    expect(titleCalls).toEqual([["old/opened.md"]]);
 
-    cleanup();
-    titleCalls.length = 0;
-    const summaryReply = deferredReply<OntologySummaryResponse>();
-    registerReads({ ...plain, schemaPresent: false });
-    http
-      .on("GET", "/api/v1/ontology/summary", () => summaryReply.promise)
-      .json("GET", "/api/v1/find", { items: [opened("old/untyped.md", "Untyped Heading")] })
-      .onGraphQL("HomeTitles", (request) => {
-        const refs = graphQLRequestBody(request).variables?.refs;
-        titleCalls.push(Array.isArray(refs) ? refs.map(String) : []);
-
-        return jsonReply({ error: "ontology schema unavailable" }, 400);
-      });
-
-    renderHome();
-    // Recent and opened have settled while summary is still in flight; HomeTitles must wait.
-    const bareReading = await screen.findByRole("region", { name: "Continue reading" });
     expect(
-      await within(bareReading).findByRole("button", { name: "Untyped Heading" }),
+      await within(await table()).findByRole("link", { name: "Recovered Title" }),
     ).toBeVisible();
-    await screen.findByRole("region", { name: "Recently changed" });
-    expect(titleCalls).toEqual([]);
+    expect(calls).toEqual([["old/opened.md"]]);
+  });
 
-    summaryReply.resolve({ ...plain, schemaPresent: false });
-    await screen.findByRole("region", { name: "Folders" });
-    expect(titleCalls).toEqual([]);
+  it("never asks the ontology for titles in a vault without a schema", async () => {
+    registerReads({ ...plain, schemaPresent: false });
+    const summary = deferredReply<OntologySummaryResponse>();
+    http
+      .on("GET", "/api/v1/ontology/summary", () => summary.promise)
+      .json("GET", "/api/v1/find", { items: [opened("old/untyped.md", "Untyped Heading")] });
+    const calls = recordTitles({});
+    renderHome();
+    const list = await table();
+
+    // Recent and opened are here while the summary is not, so the lookup waits.
+    await within(list).findByRole("link", { name: "Untyped Heading" });
+    await within(list).findByRole("link", { name: "Monday standup" });
+    expect(calls).toEqual([]);
+
+    summary.resolve({ ...plain, schemaPresent: false });
+    await screen.findByText("No note has a type yet.");
+    expect(calls).toEqual([]);
   });
 });
