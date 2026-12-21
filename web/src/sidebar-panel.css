@@ -154,10 +154,15 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 0 0 8px;
   border-radius: 0 0 var(--r-lg) var(--r-lg);
   scrollbar-color: var(--panel-active) transparent;
   scrollbar-width: thin;
+}
+
+/* Content in this window, measured with its foot, sizes the card. */
+.sidebar-panel__content {
+  display: flow-root;
+  padding-bottom: 8px;
 }
 
 .sidebar-panel__body[hidden] {
@@ -193,9 +198,12 @@
 }
 
 .sidebar-panel .panel-resize:focus-visible::after {
+  top: 6px;
+  left: calc(50% - 22px);
+  width: 44px;
+  height: 5px;
   background: var(--panel-text);
-  outline: 2px solid var(--panel-text);
-  outline-offset: 2px;
+  outline: none;
 }
 
 /* ---- Files: the vault's folders and notes as an expandable tree ----
@@ -299,10 +307,6 @@
 .panel-frame[data-shown] {
   visibility: visible;
   pointer-events: auto;
-}
-
-.sidebar-panel__body:has(> .experience-placeholder) {
-  padding: 0;
 }
 
 .sidebar-panel .experience-placeholder__status {

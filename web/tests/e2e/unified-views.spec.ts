@@ -149,7 +149,7 @@ test("group specificity, wildcard context, fallback and native variant default w
   await expect(
     workspaceView(page).getByRole("button", { name: "Exact group dashboard", exact: true }),
   ).toHaveCount(0);
-  await collections.getByRole("button", { name: "Expand E2E Other", exact: true }).click();
+  // The open group's section opened with its page.
   await collections.getByRole("button", { name: "Other demos (1)", exact: true }).click();
   await expect(page.locator(".configured-card")).toHaveCount(1);
   await expect(page.locator(".configured-card")).toContainText("Other view demo");

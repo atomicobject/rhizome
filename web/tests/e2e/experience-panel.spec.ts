@@ -24,9 +24,9 @@ test("Files reveals the open note, opens notes, and remembers its folders and mi
   const tree = panel.getByRole("navigation", { name: "Files" });
 
   await expect(title).toHaveAttribute("aria-expanded", "true");
-  const decisions = tree.getByRole("button", { name: "decisions", exact: true });
+  const decisions = tree.getByRole("button", { name: /^decisions/ });
   await expect(decisions).toHaveAttribute("aria-expanded", "true");
-  await expect(tree.locator('[aria-current="page"]')).toHaveText("backlink-decision.md");
+  await expect(tree.locator('[aria-current="page"]')).toHaveText("backlink-decision");
   const siblings = tree.locator(".files-panel__row--note[title^='notes/decisions/']");
   await expect(siblings).toHaveCount(3);
 
@@ -95,7 +95,7 @@ test("the panel splits, covers, and minimises with keyboard-reachable controls",
   await expect(rail).toBeVisible();
 });
 
-test("the divider lies along the panel's top edge and resizes it with the pointer", async ({
+test("the grip lies along the panel's top edge and resizes it with the pointer", async ({
   page,
 }) => {
   const panel = await openNote(page);
@@ -108,13 +108,14 @@ test("the divider lies along the panel's top edge and resizes it with the pointe
   await expect(divider).toHaveCSS("cursor", "row-resize");
   const handle = (await divider.boundingBox())!;
   expect(handle.width).toBeCloseTo(box.width, 0);
-  expect(handle.height).toBe(8);
-  expect(Math.abs(handle.y + handle.height / 2 - box.y)).toBeLessThanOrEqual(1);
+  expect(handle.y).toBeLessThanOrEqual(box.y);
+  // Above the title row, so a drag never lands on its controls.
+  expect(handle.y + handle.height).toBeLessThanOrEqual((await title.boundingBox())!.y + 1);
 
   const x = box.x + box.width / 2;
-  await page.mouse.move(x, box.y + 1);
+  await page.mouse.move(x, box.y + 4);
   await page.mouse.down();
-  await page.mouse.move(x, box.y + 1 - 48, { steps: 4 });
+  await page.mouse.move(x, box.y + 4 - 48, { steps: 4 });
   await page.mouse.up();
   await expect(divider).toHaveAttribute("aria-valuenow", String(before + 48));
   await expect

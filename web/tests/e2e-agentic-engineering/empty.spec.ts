@@ -13,8 +13,7 @@ for (const colorScheme of colorSchemes) {
       await expect(start.getByRole("heading", { name: "No specs or efforts yet" })).toBeVisible();
       expect(await draftedRequest(page, start, "Write the first spec")).toContain("specify");
       await expect(content(page).getByRole("region", { name: "Needs you" })).toHaveCount(0);
-      await panel(page).getByText("Browse", { exact: true }).click();
-      await expect(panel(page).getByRole("button", { name: /^Specs\s*0$/ })).toBeVisible();
+      await expect(panel(page).getByText("No specs or efforts yet.")).toBeVisible();
       await capture(page, info, "empty-home");
     });
 

@@ -56,9 +56,11 @@ const divider = () => screen.getByRole("separator", { name: "Resize Contents pan
 // SAFETY: the slot always wraps the navigation in its own element.
 const navigation = () => screen.getByTestId("nav").parentElement as HTMLElement;
 
-// SAFETY: the panel's content renders directly inside the panel body.
+// SAFETY: the slot always wraps the panel's content in the panel body.
 const body = () =>
-  screen.getByRole("button", { name: /^a /, hidden: true }).parentElement as HTMLElement;
+  screen
+    .getByRole("button", { name: /^a /, hidden: true })
+    .closest(".sidebar-panel__body") as HTMLElement;
 
 const patches = () =>
   http

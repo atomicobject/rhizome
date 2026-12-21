@@ -13,6 +13,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -69,13 +70,11 @@ export function splitPanelHeight({
   return Math.min(Math.max(fit, PANEL_HEIGHT_RANGE.min), cap);
 }
 
-/** An element's current height, or null before it is laid out. */
-function useHeight(ref: RefObject<HTMLElement | null>) {
+/** An element's current height, or null before it is laid out, and the ref that measures it. */
+function useHeight() {
   const [height, setHeight] = useState<number | null>(null);
 
-  useLayoutEffect(() => {
-    const element = ref.current;
-
+  const ref = useCallback((element: HTMLElement | null) => {
     if (!element) return;
 
     const observer = new ResizeObserver(() =>
@@ -85,9 +84,9 @@ function useHeight(ref: RefObject<HTMLElement | null>) {
     observer.observe(element);
 
     return () => observer.disconnect();
-  }, [ref]);
+  }, []);
 
-  return height;
+  return [height, ref] as const;
 }
 
 /**
@@ -128,7 +127,7 @@ export type SidebarPanel = {
   title: string;
   /** The ID of the panel's frame, which lives outside the region so it never reloads. */
   owns?: string;
-  /** The content's height as the panel's page reports it; null fits nothing yet. */
+  /** The content's height as the panel's page reports it, null before it does; without it the slot measures. */
   contentHeight?: number | null;
 };
 
@@ -303,8 +302,8 @@ export function SidebarPanelSlot({
   const height = localPersistence ? localHeight : remoteHeight;
   const minimised = localPersistence ? localMinimised : remoteMinimised;
 
-  const slotRef = useRef<HTMLDivElement>(null);
-  const slotHeight = useHeight(slotRef);
+  const [slotHeight, slotRef] = useHeight();
+  const [measured, contentRef] = useHeight();
   const navRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -339,7 +338,7 @@ export function SidebarPanelSlot({
 
   const splitHeight = splitPanelHeight({
     saved: height.value,
-    content: panel?.contentHeight ?? null,
+    content: panel?.contentHeight === undefined ? measured : panel.contentHeight,
     slot: slotHeight,
   });
 
@@ -447,7 +446,15 @@ export function SidebarPanelSlot({
             inert={state === "minimised" ? true : undefined}
           >
             <PanelOpen.Provider value={shown && state !== "minimised"}>
-              <PanelBar.Provider value={bar}>{children}</PanelBar.Provider>
+              <PanelBar.Provider value={bar}>
+                {panel.contentHeight === undefined ? (
+                  <div ref={contentRef} className="sidebar-panel__content">
+                    {children}
+                  </div>
+                ) : (
+                  children
+                )}
+              </PanelBar.Provider>
             </PanelOpen.Provider>
           </div>
         </section>

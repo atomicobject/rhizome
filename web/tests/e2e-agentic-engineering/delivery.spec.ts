@@ -8,6 +8,7 @@ import {
   home,
   noOverflow,
   panel,
+  panelCard,
   record,
   specPath,
   specTitle,
@@ -234,7 +235,9 @@ test("trace lists a spec's stories, criteria, and efforts", async ({ page }, inf
 
 test("the panel finds a story by id and opens its spec focused on it", async ({ page }) => {
   await page.goto(home);
+  await panelCard(page).getByRole("button", { name: "Find a spec, story, or effort" }).click();
   const find = panel(page).getByRole("searchbox", { name: /Find a spec, story, or effort/ });
+  await expect(find).toBeFocused();
   await find.fill("SPEC-9001-US3");
   await panel(page)
     .getByRole("region", { name: "Matches" })
@@ -244,6 +247,26 @@ test("the panel finds a story by id and opens its spec focused on it", async ({ 
   await expect(
     content(page).getByRole("article", { name: /^US3 - Recover a saved itinerary/ }),
   ).toHaveClass(/aed-hit/);
+});
+
+test("the panel lists what is in hand, and collapsed keeps the one number", async ({
+  page,
+}, info) => {
+  await page.goto(area("specs", { tab: "specs" }));
+  const flights = panel(page).getByRole("region", { name: "In flight" });
+  await expect(flights).toBeVisible();
+  // It names records, not the sidebar's pages, so the sidebar keeps the one highlight.
+  await expect(panel(page).locator("[aria-current]")).toHaveCount(0);
+  const count = (await flights.locator(".aep-count").textContent()) ?? "";
+  await capture(page, info, "panel");
+
+  const title = panelCard(page).getByRole("button", { name: "In hand", exact: true });
+  await title.click();
+  await expect(title).toHaveAccessibleDescription(`${count} in flight`);
+  await page.reload();
+  await expect(title).toHaveAccessibleDescription(`${count} in flight`);
+  await title.click();
+  await expect(flights).toBeVisible();
 });
 
 test("a continuous visit logs no console errors", async ({ page }) => {

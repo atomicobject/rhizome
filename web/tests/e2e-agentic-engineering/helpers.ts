@@ -14,6 +14,9 @@ export const content = (page: Page) => page.frameLocator("iframe.experience-fram
 /** The Agentic Engineering panel under the sidebar. */
 export const panel = (page: Page) => page.frameLocator("iframe.panel-frame[data-shown]");
 
+/** That panel's card, whose title row holds its tools and, collapsed, its number. */
+export const panelCard = (page: Page) => page.getByRole("region", { name: "In hand panel" });
+
 export const home = `/notes/group/${encodeURIComponent("Agentic Engineering")}`;
 
 /** An Agentic Engineering area page (work, specs, decisions, upkeep) or hidden utility, with its params. */
