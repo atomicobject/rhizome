@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { Fragment, useState, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { Band, Empty, Flag, Row, RowAction } from "./rows";
+import { Answer, Band, Empty, Flag, Row, RowAction } from "./rows";
 import { Ledger, type LedgerProps } from "./Ledger";
 import { Leaf, LeafAction } from "./Leaf";
 import { useLedgerSelection } from "./useLedgerSelection";
@@ -380,5 +380,17 @@ describe("Row and Band", () => {
     expect(head.getAttribute("aria-sort")).toBe("descending");
     fireEvent.click(within(head).getByRole("button"));
     expect(onSort).toHaveBeenCalled();
+  });
+
+  it("reads out an answer that follows work in progress, and no other", () => {
+    const { rerender } = render(<Answer verdict="Nothing waits on you." />);
+
+    expect(screen.queryByRole("status")).toBeNull();
+    rerender(
+      <Answer live verdict="44 issues">
+        in 7 files.
+      </Answer>,
+    );
+    expect(screen.getByRole("status").textContent).toBe("44 issues in 7 files.");
   });
 });
