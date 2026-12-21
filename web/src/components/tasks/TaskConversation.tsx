@@ -118,9 +118,15 @@ export function TaskConversation({
   chat,
   future,
   onChangeTarget,
+  hidden,
+  onStatus,
 }: {
   future: boolean;
   onChangeTarget: (future: boolean) => void;
+  /** Behind another tab of the task. */
+  hidden: boolean;
+  /** What the tab says about the conversation: "1 waiting", "working", or nothing. */
+  onStatus: (status: string) => void;
   taskId: string;
   run?: TaskRunView;
   runID?: string;
@@ -154,9 +160,16 @@ export function TaskConversation({
   const ownSend = useRef(0);
 
   const timeline = useRef<HTMLDivElement>(null);
+  const message = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    // Opened by Ask, whose button is gone: go on typing. A tab keeps its own focus.
+    if (!hidden && document.activeElement === document.body) message.current?.focus();
+  }, [hidden]);
+
   useEffect(() => {
     if (timeline.current) timeline.current.scrollTop = timeline.current.scrollHeight;
-  }, [thread.messages, events]);
+  }, [thread.messages, events, hidden]);
   const retry = hasUnconfirmedSend(draft);
 
   const busy =
@@ -164,6 +177,10 @@ export function TaskConversation({
     thread.isSending ||
     thread.turnRunning ||
     (thread.sessionQuery.data === undefined && Boolean(chat.session?.turnRunning));
+
+  const status = requests.length ? `${requests.length} waiting` : busy ? "working" : "";
+
+  useEffect(() => onStatus(status), [onStatus, status]);
 
   const submit = async () => {
     if (busy) return;
@@ -227,9 +244,17 @@ export function TaskConversation({
   };
 
   return (
-    <section className="task-conversation" aria-label="Private task conversation">
+    <section className="task-conversation" aria-label="Private task conversation" hidden={hidden}>
       <div className="task-messages" ref={timeline}>
-        <h3>Private conversation</h3>
+        {!sessionID && (
+          <div className="rz-empty-body">
+            <p className="rz-empty-title">Nothing said yet</p>
+            <p>
+              This conversation is yours alone. Ask what a run did, suggest a correction, or say how
+              later runs should change.
+            </p>
+          </div>
+        )}
         <AgentTimeline
           messages={thread.messages}
           events={events}
@@ -254,49 +279,54 @@ export function TaskConversation({
           void submit();
         }}
       >
-        <div className="task-toolbar" role="group" aria-label="Reply target">
-          <span>Reply target</span>
-          {runID && (
-            <button type="button" aria-pressed={!future} onClick={() => onChangeTarget(false)}>
-              This run · {formatDateTime(run?.startedAt || run?.at) || runID}
+        <div className="task-toolbar">
+          <span>About</span>
+          <div className="segmented" role="group" aria-label="Reply target">
+            {runID && (
+              <button type="button" aria-pressed={!future} onClick={() => onChangeTarget(false)}>
+                This run · {formatDateTime(run?.startedAt || run?.at) || runID}
+              </button>
+            )}
+            <button type="button" aria-pressed={future} onClick={() => onChangeTarget(true)}>
+              Future runs
             </button>
-          )}
-          <button type="button" aria-pressed={future} onClick={() => onChangeTarget(true)}>
-            Future runs (instructions)
-          </button>
-        </div>
-        {future ? (
-          <p>
-            Changes to shared task instructions are proposed for review and take effect only after
-            reaching {primary}.
-          </p>
-        ) : (
-          <div className="task-toolbar">
-            <button
-              type="button"
-              disabled={!!draft.text}
-              onClick={() =>
-                setChatDraftText(key, "Explain this run’s result and any follow-up needed.")
-              }
-            >
-              Ask about this result
-            </button>
-            {run && (run.changed?.length || run.pr || run.branch || run.landed || run.commit) ? (
+          </div>
+          {future ? (
+            <p>
+              Changes to shared task instructions are proposed for review and take effect only after
+              reaching {primary}.
+            </p>
+          ) : (
+            <>
               <button
                 type="button"
+                className="rz-text-button"
                 disabled={!!draft.text}
                 onClick={() =>
-                  setChatDraftText(key, "Suggest a correction to this run’s changes: ")
+                  setChatDraftText(key, "Explain this run’s result and any follow-up needed.")
                 }
               >
-                Suggest a correction
+                Ask about this result
               </button>
-            ) : null}
-          </div>
-        )}
+              {run && (run.changed?.length || run.pr || run.branch || run.landed || run.commit) ? (
+                <button
+                  type="button"
+                  className="rz-text-button"
+                  disabled={!!draft.text}
+                  onClick={() =>
+                    setChatDraftText(key, "Suggest a correction to this run’s changes: ")
+                  }
+                >
+                  Suggest a correction
+                </button>
+              ) : null}
+            </>
+          )}
+        </div>
         {(stopError || draft.sendError) && <p role="alert">{stopError || draft.sendError}</p>}
         <div className="task-compose">
           <textarea
+            ref={message}
             aria-label="Message task"
             placeholder="Message this task privately…"
             value={draft.text}
@@ -309,12 +339,12 @@ export function TaskConversation({
             }}
           />
           {busy ? (
-            <button className="task-button" type="button" onClick={() => void stop()}>
+            <button className="button" type="button" onClick={() => void stop()}>
               Stop
             </button>
           ) : (
             <button
-              className="task-button task-button--primary"
+              className="button button--primary"
               type="submit"
               disabled={!retry && !draft.text.trim()}
             >

@@ -88,80 +88,59 @@ async function serveTasks(page: Page) {
 
 test("tests a local-only task draft and reads its result", async ({ page }) => {
   await serveTasks(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/tasks");
-  await expect(page.getByRole("columnheader", { name: "Action", exact: true })).toBeVisible();
-  await expect(page.getByRole("columnheader", { name: "Frequency", exact: true })).toBeVisible();
-  const panel = await page.locator(".tasks-overview").boundingBox();
-  const pause = await page.getByRole("button", { name: "Pause all" }).boundingBox();
-  const table = await page.locator(".task-table").boundingBox();
 
-  // Pause all is a header tool: its own 9px of padding brings its words to the table's edge.
-  expect(panel && pause && panel.x + panel.width - pause.x - pause.width).toBe(14);
-  expect(panel && table && panel.x + panel.width - table.x - table.width).toBe(0);
+  // One line per task: what it is, how it stands, how often it runs, and when it is next.
+  for (const name of ["Task", "Status", "Frequency", "Next"])
+    await expect(page.getByRole("columnheader", { name, exact: true })).toBeVisible();
 
-  await expect(page.locator(".task-table thead th").first()).toHaveCSS("padding-left", "22px");
-  await expect(page.locator(".task-table thead th").last()).toHaveCSS("padding-right", "22px");
-  await expect(page.locator(".task-table tbody tr").first().locator("th")).toHaveCSS(
-    "padding-left",
-    "22px",
-  );
-  await expect(page.locator(".task-table tbody tr").first().locator("td").last()).toHaveCSS(
-    "padding-right",
-    "22px",
-  );
+  const tasks = page.getByRole("table", { name: "Tasks" });
+  const local = tasks.getByRole("row", { name: /Session mining/ });
 
-  for (const width of [1440, 1920]) {
-    await page.setViewportSize({ width, height: 900 });
-    const title = await page.getByRole("columnheader", { name: "Task", exact: true }).boundingBox();
+  await expect(local).toContainText("Not scheduled");
+  await expect(tasks.getByRole("row", { name: /Docs drift check/ })).toContainText("Local changes");
 
-    expect(title?.width).toBeGreaterThanOrEqual(320);
-    expect(title?.width).toBeLessThanOrEqual(480);
-  }
-
-  await page.setViewportSize({ width: 1280, height: 720 });
-
-  const row = page.getByRole("row", { name: /Session mining/ });
-  await expect(row.getByText("Local only")).toBeVisible();
-  await expect(row.getByText("Not scheduled")).toBeVisible();
-  await expect(
-    page.getByRole("row", { name: /Docs drift check/ }).getByText("Local changes"),
-  ).toBeVisible();
-
-  await row.getByRole("button", { name: /Session mining/ }).click();
+  // A click reads the task beside the list; its page is one more step.
+  await local.getByRole("link", { name: /Session mining/ }).click();
+  await expect(page).toHaveURL(/\/tasks\?open=session-mining$/);
+  const leaf = page.getByRole("article");
+  await expect(leaf.getByRole("heading", { name: "Session mining" })).toBeVisible();
+  await expect(leaf.getByText(".rhizome/tasks/session-mining.yaml")).toBeVisible();
+  await expect(leaf.getByRole("group", { name: "Mode" })).toHaveCount(0);
+  await leaf.getByRole("link", { name: "Open", exact: true }).click();
   await expect(page).toHaveURL(/\/tasks\/session-mining$/);
-  await expect(page.getByRole("group", { name: "Mode" })).toHaveCount(0);
 
-  const strip = page.getByRole("region", { name: "Local version" });
-  await expect(strip.getByText(".rhizome/tasks/session-mining.yaml")).toBeVisible();
-  await strip.getByRole("button", { name: "Test once" }).click();
+  const version = page.getByRole("region", { name: "Local version" });
+  await expect(version.getByText(".rhizome/tasks/session-mining.yaml")).toBeVisible();
+  const test = page.getByRole("button", { name: "Test once" });
+  await test.click();
 
   await expect(page).toHaveURL(new RegExp(`/tasks/session-mining/runs/${TEST_ID}$`));
-  const run = page.getByRole("article", { name: `Run ${TEST_ID}` });
-  await expect(run.getByText("Not needed", { exact: true })).toBeVisible();
-  await expect(run.getByText("Test", { exact: true })).toBeVisible();
-  await expect(run.getByText("Snapshot")).toBeVisible();
-  await expect(run.getByText(SOURCE_CHECKOUT)).toBeVisible();
+  await expect(leaf.getByText("No work needed").first()).toBeVisible();
+  await expect(leaf.getByText("Test", { exact: true })).toBeVisible();
+  await expect(leaf.getByText("Snapshot")).toBeVisible();
+  await expect(leaf.getByText(SOURCE_CHECKOUT)).toBeVisible();
 
-  const history = page.getByRole("region", { name: "Run history" });
+  const history = page.getByRole("table", { name: "Run history" });
   await expect(history.getByText("Test", { exact: true })).toBeVisible();
-  await expect(strip.getByRole("button", { name: "Test once" })).toBeEnabled();
+  await expect(test).toBeEnabled();
 
-  // A narrow panel shows the run alone; its History button must lead back to the list.
+  // A narrow window shows the run alone, with the way back to the list.
   await page.setViewportSize({ width: 900, height: 900 });
   await expect(history).toBeHidden();
-  await run.getByRole("button", { name: "History" }).click();
+  await page.getByRole("button", { name: "Back to list" }).click();
   await expect(history).toBeVisible();
 });
 
-test("wraps a long schedule inside the Frequency column", async ({ page }) => {
+test("keeps a long schedule inside the Frequency column", async ({ page }) => {
   const now = Date.now();
   const report = reportFixture(now);
 
-  report.tasks[0] = {
-    ...report.tasks[0],
-    schedule:
-      "weekdays every 1h 08:00–17:00 (America/Detroit); weekends at 05:00 (America/Detroit)",
-  };
+  const schedule =
+    "weekdays every 1h 08:00–17:00 (America/Detroit); weekends at 05:00 (America/Detroit)";
+
+  report.tasks[0] = { ...report.tasks[0], schedule };
 
   await page.route(
     (url) => url.pathname.startsWith("/api/tasks"),
@@ -175,13 +154,25 @@ test("wraps a long schedule inside the Frequency column", async ({ page }) => {
       return route.fulfill({ json: { runs: [] } });
     },
   );
-  await page.setViewportSize({ width: 1100, height: 900 });
-  await page.goto("/tasks");
 
-  const cell = page.locator(".task-table tbody .task-table__time").first();
-  await expect(cell).toBeVisible();
-  await expect(cell).toContainText("weekends at 05:00");
-  expect(await cell.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const row = page.getByRole("row", { name: /Docs drift check/ });
+
+  // The row keeps its height, and nothing is pushed off the side of the table.
+  for (const width of [1100, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/tasks");
+    await expect(row).toBeVisible();
+    expect((await row.boundingBox())?.height).toBeLessThanOrEqual(54);
+    expect(
+      await page
+        .getByRole("table", { name: "Tasks" })
+        .evaluate((table) => table.scrollWidth <= table.clientWidth),
+    ).toBe(true);
+  }
+
+  // The open task has the whole schedule.
+  await row.getByRole("link").click();
+  await expect(page.getByRole("article")).toContainText("weekends at 05:00");
 });
 
 test.describe("phone task inspection", () => {
@@ -194,12 +185,16 @@ test.describe("phone task inspection", () => {
     if (await sidebar.isVisible()) await sidebar.tap();
     await page
       .getByRole("row", { name: /Session mining/ })
-      .getByRole("button", { name: /Session mining/ })
+      .getByRole("link", { name: /Session mining/ })
       .tap();
+    // The leaf is a page of its own here, with the way back at its top.
+    const leaf = page.getByRole("article");
+    await leaf.getByRole("link", { name: "Open", exact: true }).tap();
     await page.getByRole("button", { name: "Test once" }).tap();
-    await page.getByText("Check stderr").tap();
-    await expect(page.getByText("no sessions to mine")).toBeInViewport();
-    await page.getByRole("button", { name: "History" }).tap();
-    await expect(page.getByRole("region", { name: "Run history" })).toBeVisible();
+    await leaf.getByText("Check stderr").tap();
+    await leaf.getByText("no sessions to mine").scrollIntoViewIfNeeded();
+    await expect(leaf.getByText("no sessions to mine")).toBeInViewport();
+    await page.getByRole("button", { name: "Back to list" }).tap();
+    await expect(page.getByRole("table", { name: "Run history" })).toBeVisible();
   });
 });

@@ -52,8 +52,6 @@
   .search-workspace__result,
   .chat-message,
   .agent-message,
-  .task-head,
-  .task-run__head,
   .problem-detail {
     min-width: 0;
     overflow-wrap: anywhere;
@@ -232,8 +230,6 @@
   .configured-card__move,
   .configured-card__move-menu button,
   .search-workspace__filters :is(input, select),
-  .task-back,
-  .task-table__open,
   .problems-toolbar button,
   .problems-row {
     min-height: 44px;
@@ -248,26 +244,6 @@
     overflow-wrap: anywhere;
   }
 
-  .task-table {
-    min-width: 640px;
-  }
-
-  .task-table :is(th, td):first-child {
-    width: 180px;
-  }
-  .task-table :is(th, td):nth-child(2) {
-    width: 138px;
-  }
-
-  .task-local__path {
-    max-width: 100%;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .task-button,
-  .task-ghost-button,
-  .task-icon-button,
   .problems-toolbar :is(select, input),
   .problem-detail__back,
   .body-section__open,

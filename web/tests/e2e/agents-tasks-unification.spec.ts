@@ -251,34 +251,45 @@ test("shows honest task blockers, All runs, delivery defaults, and scoped task c
   await expect(page.getByText(/Next run in 3\d/)).toHaveCount(0);
 
   // Per-vault delivery default can be changed without altering existing task files.
+  await page.getByRole("button", { name: "New task" }).click();
   await page.getByLabel("Delivery default for new tasks").selectOption("in-place");
   await expect.poll(() => defaultLand).toBe("in-place");
 
   if (SHOT_DIR) await page.screenshot({ path: `${SHOT_DIR}/tasks-overview.png` });
 
   // All runs view is reachable and opens a dated run.
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "All runs" }).first().click();
   await expect(page).toHaveURL(/\/tasks\/runs$/);
-  await expect(page.getByText("Committed locally")).toBeVisible();
-  await expect(page.getByText("On origin/main")).toBeVisible();
+  const allRuns = page.getByRole("table", { name: "All runs" });
+  await expect(allRuns.getByText("Committed locally").first()).toBeVisible();
+  await expect(allRuns.getByText("On origin/main").first()).toBeVisible();
 
-  await page.locator(".task-run-card").first().click();
+  await allRuns.getByRole("link").first().click();
+  await page.getByRole("article").getByRole("link", { name: "Open task" }).click();
   await expect(page).toHaveURL(/\/tasks\/docs-drift\/runs\/20261213T100000Z-aaaa1111$/);
 
   // Draft isolation across runs and Future runs.
+  const views = page.getByRole("tablist", { name: "Task views" });
+  const history = page.getByRole("table", { name: "Run history" });
+  await views.getByRole("tab", { name: /Conversation/ }).click();
   const box = page.getByLabel("Message task");
   await box.fill("Draft for run 1");
 
-  await page.getByRole("button", { name: "Future runs (instructions)" }).click();
+  await page.getByRole("button", { name: "Future runs" }).click();
   await expect(box).toHaveValue("");
   await box.fill("Draft for future instructions");
 
-  // Select run 2 — its draft is blank, neither run 1 nor future draft leaks into it.
-  await page.getByRole("region", { name: "Run history" }).getByRole("button").nth(1).click();
+  // Select run 2: its draft is blank, neither run 1 nor future draft leaks into it.
+  await views.getByRole("tab", { name: "Runs" }).click();
+  await history.getByRole("link").nth(1).click();
+  await views.getByRole("tab", { name: /Conversation/ }).click();
   await expect(box).toHaveValue("");
 
-  // Switch back to run 1 — its draft is intact!
-  await page.getByRole("region", { name: "Run history" }).getByRole("button").first().click();
+  // Switch back to run 1: its draft is intact.
+  await views.getByRole("tab", { name: "Runs" }).click();
+  await history.getByRole("link").first().click();
+  await views.getByRole("tab", { name: /Conversation/ }).click();
   await expect(box).toHaveValue("Draft for run 1");
 
   if (SHOT_DIR) await page.screenshot({ path: `${SHOT_DIR}/task-conversation.png` });
