@@ -20,7 +20,7 @@ AO-specific GraphQL and code-mode shapes, and the traps that cost earlier sessio
 ```
 
 - Look a claim up by its AO id with `filters: [{field: "aoId", op: eq, value: "a-..."}]`, never `node(ref:)`: a logical id is not a Rhizome ref.
-- For a keyed model record, pass the full `<file>#record:v1:<digest>` locator to `node(ref:)` with its concrete type fragment. Verify the returned canonical ref. For a positional or other non-keyed record, use a `ref` equality filter on its kind's typed root. For a missing keyed record, check [runtime freshness](failures-and-freshness.md) before widening the read.
+- For a keyed model record whose file path contains no literal `#`, pass the full `<file>#record:v1:<digest>` locator to `node(ref:)` with its concrete type fragment. If the file path itself contains `#`, or the record is positional or otherwise non-keyed, filter its kind's typed root by `ref` equality using the full locator. Verify the returned type and canonical ref in both cases. For a missing keyed record, check [runtime freshness](failures-and-freshness.md) before widening the read.
 
 ## Paraphrase recall
 
