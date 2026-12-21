@@ -53,23 +53,35 @@ function layCells(columns: readonly LedgerColumn[], children: ReactNode) {
   return { span, cells };
 }
 
+const chevron = (open: boolean | undefined) => (
+  <svg viewBox="0 0 16 16" aria-hidden="true" className="rz-chevron" data-open={open || undefined}>
+    <path d="M6 3.5 10.5 8 6 12.5" />
+  </svg>
+);
+
 /**
  * A heading in the list: a record, such as a spec over its stories, or a
  * stated threshold, such as "Quiet for a month". It sticks under the column
  * head while its rows pass. `children` are its cells after the title, such as
  * a subtotal. With `onToggle` it opens and closes; the caller leaves out the
- * rows of a closed band.
+ * rows of a closed band. A `mark` keeps the mark column, and the band's arrow
+ * then follows its count.
  */
 export function Band({
+  id,
   title,
   count,
   note,
   mark,
   record = false,
+  depth = 0,
   open,
   onToggle,
+  className,
   children,
 }: {
+  /** Names the band in the DOM as `data-band`, for a caller that finds it there. */
+  id?: string;
   title: ReactNode;
   count?: ReactNode;
   /** A few quiet words after the count. */
@@ -77,11 +89,14 @@ export function Band({
   mark?: ReactNode;
   /** The band is a note, so its title wears the note face. */
   record?: boolean;
+  /** 1 or more for a band inside another band. It is quieter, and scrolls with its rows. */
+  depth?: number;
   open?: boolean;
   onToggle?: () => void;
+  className?: string;
   children?: ReactNode;
 }) {
-  const { columns } = useContext(LedgerContext);
+  const { columns, cards } = useContext(LedgerContext);
   const { span, cells } = layCells(columns, children);
 
   const name = (
@@ -92,17 +107,17 @@ export function Band({
   );
 
   return (
-    <div role="row" className="rz-band rz-grid" data-record={record || undefined}>
-      <div role="cell" className="rz-gutter-mark">
-        {onToggle ? (
-          <svg viewBox="0 0 16 16" aria-hidden="true" data-open={open || undefined}>
-            <path d="M6 3.5 10.5 8 6 12.5" />
-          </svg>
-        ) : (
-          mark
-        )}
+    <div
+      role={cards ? undefined : "row"}
+      className={clsx("rz-band rz-grid", className)}
+      data-band={id}
+      data-record={record || undefined}
+      data-depth={depth || undefined}
+    >
+      <div role={cards ? undefined : "cell"} className="rz-gutter-mark">
+        {mark ?? (onToggle && chevron(open))}
       </div>
-      <div role="cell" className="rz-band-main" style={span}>
+      <div role={cards ? undefined : "cell"} className="rz-band-main" style={span}>
         <h2>
           {onToggle ? (
             <button
@@ -112,6 +127,7 @@ export function Band({
               onClick={onToggle}
             >
               {name}
+              {mark !== undefined && chevron(open)}
             </button>
           ) : (
             name
@@ -124,48 +140,18 @@ export function Band({
   );
 }
 
-export type RowProps = {
+export type ItemTarget = {
   /** The record's id, the same one the selection uses. */
   id: string;
-  mark?: ReactNode;
-  title: ReactNode;
-  /** One supporting line under the title. Longer prose belongs in the leaf. */
-  detail?: ReactNode;
-  /** Let the title take two lines, for a sentence that names the record. */
-  wrap?: boolean;
   /** Where the full record is, so the title is a real link. */
   href?: string;
   /** Opens the full record. In a list with a leaf, a plain click selects instead. */
   onOpen?: (options: { beside: boolean }) => void;
-  /** `RowAction`s, shown on hover and focus. The leaf's foot has the same ones with labels. */
-  actions?: ReactNode;
-  className?: string;
-  /** What chat reads when someone attaches this row, from `citeTarget(...)`. */
-  "data-rhizome-cite"?: string;
-  /** The cells after the title, one child per column. */
-  children?: ReactNode;
 };
 
-/**
- * One record in the list. Its title is a link or a button stretched over the
- * row, so the whole row is the target. A link or a button in another cell
- * keeps its own click.
- */
-export function Row({
-  id,
-  mark,
-  title,
-  detail,
-  wrap = false,
-  href,
-  onOpen,
-  actions,
-  className,
-  children,
-  "data-rhizome-cite": cite,
-}: RowProps) {
-  const { columns, selected, select } = useContext(LedgerContext);
-  const { span, cells } = layCells(columns, children);
+/** What a row and a card share: whether the record is open, and what its title does. */
+function useItem({ id, href, onOpen }: ItemTarget, title: ReactNode) {
+  const { selected, select } = useContext(LedgerContext);
   const current = useSyncExternalStore(selected.subscribe, () => selected.get() === id);
 
   const onClick = (event: MouseEvent) => {
@@ -189,20 +175,106 @@ export function Row({
     children: title,
   };
 
+  return {
+    open: (current && select !== undefined) || undefined,
+    link: href === undefined ? <button type="button" {...target} /> : <a href={href} {...target} />,
+  };
+}
+
+/**
+ * One record as a card, for a `Ledger` with `cards`. Its title is the target,
+ * stretched over the card, and a link or a control inside it keeps its own
+ * click. `children` is the card's body, with the title where the caller puts it.
+ */
+export function Card({
+  id,
+  href,
+  onOpen,
+  title,
+  busy,
+  className,
+  children,
+  "data-rhizome-cite": cite,
+}: ItemTarget & {
+  title: ReactNode;
+  /** A change to the record is on its way. */
+  busy?: boolean;
+  className?: string;
+  "data-rhizome-cite"?: string;
+  /** Lays the card out around its title. */
+  children: (title: ReactNode) => ReactNode;
+}) {
+  const { open, link } = useItem({ id, href, onOpen }, title);
+
+  return (
+    <article
+      className={clsx("rz-card", className)}
+      data-row={id}
+      data-rhizome-cite={cite}
+      data-selected={open}
+      aria-busy={busy || undefined}
+    >
+      {children(link)}
+    </article>
+  );
+}
+
+export type RowProps = ItemTarget & {
+  mark?: ReactNode;
+  title: ReactNode;
+  /** One supporting line under the title. Longer prose belongs in the leaf. */
+  detail?: ReactNode;
+  /** Let the title take two lines, for a sentence that names the record. */
+  wrap?: boolean;
+  /** A change to the record is on its way. */
+  busy?: boolean;
+  /** `RowAction`s, shown on hover and focus. The leaf's foot has the same ones with labels. */
+  actions?: ReactNode;
+  className?: string;
+  /** What chat reads when someone attaches this row, from `citeTarget(...)`. */
+  "data-rhizome-cite"?: string;
+  /** The cells after the title, one child per column. */
+  children?: ReactNode;
+};
+
+/**
+ * One record in the list. Its title is a link or a button stretched over the
+ * row, so the whole row is the target. A link or a button in another cell
+ * keeps its own click.
+ */
+export function Row({
+  id,
+  mark,
+  title,
+  detail,
+  wrap = false,
+  href,
+  onOpen,
+  busy,
+  actions,
+  className,
+  children,
+  "data-rhizome-cite": cite,
+}: RowProps) {
+  const { columns } = useContext(LedgerContext);
+  const { span, cells } = layCells(columns, children);
+  const { open, link } = useItem({ id, href, onOpen }, title);
+
   return (
     <div
       role="row"
       className={clsx("rz-row rz-grid", className)}
       data-row={id}
       data-rhizome-cite={cite}
-      data-selected={(current && select !== undefined) || undefined}
+      data-selected={open}
+      aria-busy={busy || undefined}
       data-lines={detail || wrap ? "two" : undefined}
     >
       <div role="cell" className="rz-gutter-mark">
         {mark}
       </div>
       <div role="cell" className="rz-row-main" style={span} data-wrap={wrap || undefined}>
-        {href === undefined ? <button type="button" {...target} /> : <a href={href} {...target} />}
+        {link}
         {detail && <div className="rz-row-detail">{detail}</div>}
       </div>
       {cells}
@@ -312,9 +384,11 @@ export function Answer({
  * changed last, so the page is never blank.
  */
 export function Empty({ title, children }: { title: ReactNode; children?: ReactNode }) {
+  const { cards } = useContext(LedgerContext);
+
   return (
-    <div role="row" className="rz-empty rz-grid">
-      <div role="cell" className="rz-empty-body">
+    <div role={cards ? undefined : "row"} className="rz-empty rz-grid">
+      <div role={cards ? undefined : "cell"} className="rz-empty-body">
         <p className="rz-empty-title">{title}</p>
         {children && <div>{children}</div>}
       </div>

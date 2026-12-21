@@ -78,7 +78,13 @@ function head(children: ReactNode, limit: number): ReactNode {
 
 const track = (column: LedgerColumn) => column.width ?? "minmax(0, 1fr)";
 
-function ColumnHead({ columns }: { columns: readonly LedgerColumn[] }) {
+function ColumnHead({
+  columns,
+  markHead,
+}: {
+  columns: readonly LedgerColumn[];
+  markHead?: ReactNode;
+}) {
   const { free, span } = spanOf(
     columns,
     columns.slice(1).map((column) => column.label),
@@ -89,7 +95,9 @@ function ColumnHead({ columns }: { columns: readonly LedgerColumn[] }) {
 
   return (
     <div role="row" className="rz-column-head rz-grid">
-      <div role="cell" />
+      <div role="cell" className={markHead ? "rz-gutter-mark" : undefined}>
+        {markHead}
+      </div>
       {heads.map((column, index) => (
         <div
           key={index}
@@ -99,6 +107,7 @@ function ColumnHead({ columns }: { columns: readonly LedgerColumn[] }) {
           data-last={(index > 0 && index === heads.length - 1) || undefined}
           data-align={column.align}
           data-narrow={column.narrow}
+          aria-label={column.name}
           aria-sort={column.sort}
         >
           {column.onSort ? (
@@ -126,6 +135,10 @@ export type LedgerProps = {
   columns: readonly LedgerColumn[];
   /** The mark column's width in pixels: 16 for marks, 22 for initials, 34 for day tiles. */
   markWidth?: number;
+  /** The mark column's own head, such as a box that selects every row. */
+  markHead?: ReactNode;
+  /** The records are `Card`s and not `Row`s: there is no column head, and `className` lays them out. */
+  cards?: boolean;
   /** From `useLedgerSelection`. Without it, a row's click opens its record. */
   selection?: LedgerSelection;
   /** The open record, a `Leaf`. Without it the list takes the whole width. */
@@ -155,6 +168,8 @@ export type LedgerProps = {
 export function Ledger({
   label,
   markWidth = 16,
+  markHead,
+  cards = false,
   selection,
   leaf,
   answer,
@@ -191,8 +206,8 @@ export function Ledger({
   useLayoutEffect(() => store.set(selected), [store, selected]);
 
   const context = useMemo(
-    () => ({ columns, selected: store, select: selects ? select : undefined }),
-    [columns, store, selects, select],
+    () => ({ columns, selected: store, select: selects ? select : undefined, cards }),
+    [columns, store, selects, select, cards],
   );
 
   // A record chosen from elsewhere, such as by the URL, may be far down the list.
@@ -233,10 +248,18 @@ export function Ledger({
         {answer}
         {partial && <PartialNotice onRetry={onRetry}>{partial}</PartialNotice>}
         <LedgerContext value={context}>
-          <div role="table" aria-label={label} aria-rowcount={ready ? total + 1 : undefined}>
-            {columns.some((column) => column.label) && <ColumnHead columns={columns} />}
-            {ready && rows}
-          </div>
+          {cards ? (
+            <div role="group" aria-label={label} className="rz-cards">
+              {ready && rows}
+            </div>
+          ) : (
+            <div role="table" aria-label={label} aria-rowcount={ready ? total + 1 : undefined}>
+              {columns.some((column) => column.label) && (
+                <ColumnHead columns={columns} markHead={markHead} />
+              )}
+              {ready && rows}
+            </div>
+          )}
         </LedgerContext>
         {status?.status === "loading" && <LoadingRows what={what} />}
         {status?.status === "error" && (

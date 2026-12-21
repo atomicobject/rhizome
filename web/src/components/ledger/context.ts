@@ -3,6 +3,8 @@ import { createContext, type ReactNode } from "react";
 export type LedgerColumn = {
   /** The column's head. The first column is the title. */
   label?: ReactNode;
+  /** The head's accessible name, for a `label` that holds controls. */
+  name?: string;
   /** A CSS grid track, such as `minmax(140px, .5fr)` or `58px`. The title takes what is left. */
   width?: string;
   /** `end` for dates and numbers. */
@@ -45,6 +47,8 @@ export type LedgerContextValue = {
   columns: readonly LedgerColumn[];
   selected: SelectedStore;
   select: ((id: string) => void) | undefined;
+  /** The records are cards and not rows of a table, so bands and cards are not table rows. */
+  cards?: boolean;
 };
 
 export const LedgerContext = createContext<LedgerContextValue>({
