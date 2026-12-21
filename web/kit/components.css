@@ -334,7 +334,7 @@
   }
 }
 
-/* Record titles opt into ink; prose note links and actions remain teal. */
+/* Record titles are ink; note links in prose are teal. */
 .link-title {
   color: var(--text);
   font-weight: var(--title-weight);
