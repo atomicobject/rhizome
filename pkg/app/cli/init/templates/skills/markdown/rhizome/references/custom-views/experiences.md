@@ -86,7 +86,7 @@ export default function PolicyPage() {
 }
 ```
 
-The header also takes `facts` (one `Facts` line), `actions` (controls at the right), and `aside` (a side column). The title is one line in Merriweather, for a record that is a note. Set `wrapTitle` when titles are sentences, such as a requirement or a question: the whole title then wraps, in Inter. `partial` takes a notice for a body that shows less than the whole scope, from `typedRootCoverage(data)` or `truncation(data)`. `readNodes(refs, selection)` reads any number of refs in batches of 200 and returns `{ nodes, unresolved, errors, truncated, complete }`; use it whenever a record page reads a scope larger than one batch.
+The header also takes `facts` (one `Facts` line), `actions` (controls at the right), and `aside` (a side column). The title is in Merriweather, for a record that is a note. Set `sentence` when titles are sentences, such as a requirement or a question, to set them in Inter. `partial` takes a notice for a body that shows less than the whole scope, from `typedRootCoverage(data)` or `truncation(data)`. `readNodes(refs, selection)` reads any number of refs in batches of 200 and returns `{ nodes, unresolved, errors, truncated, complete }`; use it whenever a record page reads a scope larger than one batch.
 
 ## The panel
 

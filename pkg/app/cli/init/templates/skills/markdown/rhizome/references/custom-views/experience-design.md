@@ -17,7 +17,7 @@ Structure a multi-area experience so the sidebar stays calm and every record set
 
 - **Lead with "what now?"** Make Home one list of the decisions, blockers, and work that need someone, in bands named by why they are there, with the open record beside it (see [the Ledger](ledger.md)). Put the reason on each row: the date it passed, how long it has been quiet, who has it. Use one `Ask` in the leaf when an agent can help.
 - **Put history lower.** Give retrospective summaries ("since last run", recent changes) the last, closed band of Home, and move inventory bar charts into their own area tabs. Do not open with a row of figures.
-- **One shared record layout.** When a domain has many record kinds, build one shared `RecordPage` shell with kind-specific sections rather than maintaining dozens of separate templates. Pass `wrapTitle` when record titles are full sentences.
+- **One shared record layout.** When a domain has many record kinds, build one shared `RecordPage` shell with kind-specific sections rather than maintaining dozens of separate templates. Pass `sentence` when record titles are full sentences rather than names.
 
 ## Human text, unified counts, and global filters
 
@@ -60,7 +60,6 @@ When something breaks during verification, identify which layer owns it before w
 | Wrong font or wrapping depending on entry page | Missing CSS import or colliding global class | View (shared frame) |
 | Record resolves in CLI `ontology-query`, returns null in app | Compare CLI and running app on the same `node(ref:)` | Runtime |
 | Slugs or IDs in host tabs, breadcrumbs, or Recent | Title source in ontology/bindings vs host chrome | Ontology or host |
-| `RecordPage` truncates a sentence title | Pass `wrapTitle` prop | View / kit |
 | Selection or Back behaves differently between lists | A list drawn by hand instead of with `Ledger` and `useLedgerSelection` | View |
 | Wrong date or missing attribution inside a record | Inspect the source note or YAML directly | Data / upstream writer |
 | Unsupported mutation in an external tool | Check the tool's supported writer before adding edits | External writer |
