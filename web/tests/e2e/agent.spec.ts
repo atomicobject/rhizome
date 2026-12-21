@@ -34,6 +34,14 @@ test("runs an approval and interrupt journey against the fake harness", async ({
   await expect(reasoning.getByRole("radio", { name: "Default" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
+
+  const highSaved = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/agent/settings" &&
+      response.request().method() === "PUT" &&
+      response.request().postDataJSON().settings.harnesses.claude.effort === "high",
+  );
+
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Fake Opus · High" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -44,6 +52,7 @@ test("runs an approval and interrupt journey against the fake harness", async ({
   await expect(modes.locator(".chat-mode-menu__label")).toHaveText(["Ask first", "Auto"]);
   await page.keyboard.press("Escape");
   await expect(modes).toBeHidden();
+  expect((await highSaved).ok()).toBe(true);
   await page.reload();
   await expect(page.getByRole("button", { name: "Fake Opus · High" })).toBeVisible();
 

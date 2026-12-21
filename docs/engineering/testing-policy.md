@@ -10,6 +10,8 @@ Use `make check-changed` as the default branch-scoped check during iteration and
 
 The integration suites execute a prebuilt `rzm` binary. `make integration` and `make check-full` build one binary and run both integration targets with `RZM_TEST_BINARY` and `-count=1`, matching [CI](../../.github/workflows/ci.yml); direct `go test -tags "fts5 integration"` runs still need `-count=1` after executable inputs change.
 
+For a demonstrated performance regression, test the answer and the work required. Keep the result fixed while adding unrelated data. Bound observable work such as note bodies opened, property rows requested or refreshes per visible tab. Allow for linked records the result needs. Compare optimized paths with the general path or a fresh rebuild, including ordering, coverage and relevant invalidation cases. Use repeated timings on matched fixtures for speed claims. Keep CI assertions deterministic.
+
 ## Layers
 
 | Change shape | Evidence |

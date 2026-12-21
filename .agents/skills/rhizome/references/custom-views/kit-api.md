@@ -64,13 +64,13 @@ type ViewContext =
   | { kind: "node"; type: string; ref: NodeRef };
 ```
 
-`workspace` is the All notes page, which has no subject. `"*"` is an applicability pattern, never an invocation group. Node refs require `notePath` and `kind`; preserve all supplied identity fields. Query `ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }` for contextual navigation, using the alias to match the REST/kit field name, and pass it unchanged. Native rows already carry canonical refs. Ordinary `NoteLink`/`openNote` are conveniences for whole-note paths; use canonical node helpers for embedded nodes.
+`workspace` is the All notes page, which has no subject. `"*"` is an applicability pattern, never an invocation group. Node refs require `notePath` and `kind`; preserve all supplied identity fields. Query `ref { notePath kind fragment nodeId typeName structural }` for contextual navigation. Map the GraphQL field to the kit name with `const { structural, ...identity } = ref` and `const target = { ...identity, structuralFingerprint: structural }`. Native rows already carry canonical refs. Ordinary `NoteLink`/`openNote` are conveniences for whole-note paths; use canonical node helpers for embedded nodes.
 
 `useViewRows` accepts the public native execution request: `variant`, `search`, `filters`, `sort`, `group`, and `page`, among its schema-defined fields. Discover the existing definition and API before supplying field names. The hook handles the workspace session; do not pass a separately created session or duplicate collection logic. See `mounted-example.md`.
 
 Writes:
 
-- `target` is the node's `ref`. Always select `ref { notePath fragment nodeId structuralFingerprint }` on anything you intend to write, and pass that object unchanged.
+- `target` is the node's `ref`. For GraphQL rows, select `ref { notePath fragment nodeId structural }` and map `structural` to `structuralFingerprint` as above. It lets the kit track an embedded target across saved edits.
 - Bind edits to the query whose rows supply their targets: `const query = useGraphQL<Data>(queryText); const setField = useSetField(query.displaySession);`. Each reader retains its own saved-reference mappings until its canonical response arrives. Passing its display session safely maps edits on retained rows without changing fresh rows from another reader. `useSetField()` remains available for targets that need no retained-reference mapping.
 - `value` is a string, a string array for list fields, or `null` to unset. Checkbox-backed fields such as an action item's `done` take `"true"` or `"false"`.
 - Pass related changes from one click to `useSetFields`. Send one nonempty array, even when the targets are in different notes. In immediate mode, if any change conflicts, the whole commit fails. In workspace mode, the user saves the batch with their other staged edits.

@@ -402,12 +402,12 @@ func TestIndexedPageFirstParityAndBounds(t *testing.T) {
 	}{
 		{"tasks paged-3 offset 0", "custom.tasks-paged", ExecuteRequest{}, 3},
 		{"tasks paged-3 offset 5", "custom.tasks-paged", ExecuteRequest{Page: PageRequest{Offset: 5, First: 3}, PageSet: true}, 3},
-		{"tasks generated grouped status page 4", viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Page: PageRequest{Offset: 4, First: 4}, PageSet: true}, 4},
+		{"tasks generated grouped status page 4", viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Page: PageRequest{Offset: 4, First: 4}, PageSet: true}, 4 + 2}, // page plus linked project and owner statuses
 		{"tasks mixed-case bucket group (Alpha vs alpha)", "custom.tasks-paged", ExecuteRequest{Group: &viewconfig.GroupSpec{Field: "bucket"}, Page: PageRequest{Offset: 0, First: 10}, PageSet: true}, 10},
-		{"tasks kanban board with lanes", viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Variant: "kanban"}, 26},
+		{"tasks kanban board with lanes", viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Variant: "kanban"}, 26 + 3}, // all lanes plus one project and two owners
 		{"tasks card variant", viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Variant: "card", Page: PageRequest{Offset: 0, First: 3}, PageSet: true}, 3},
 		{"tasks filtered priority=high", "custom.tasks-paged", ExecuteRequest{Filters: []viewconfig.FilterSpec{{Field: "priority", Op: "eq", Value: "high"}}}, 3},
-		{"tasks filtered link project=p1", "custom.tasks-paged", ExecuteRequest{Filters: []viewconfig.FilterSpec{{Field: "project", Op: "eq", Value: "projects/p1.md"}}}, 3},
+		{"tasks filtered link project=p1", "custom.tasks-paged", ExecuteRequest{Filters: []viewconfig.FilterSpec{{Field: "project", Op: "eq", Value: "projects/p1.md"}}}, 2},
 		{"tasks empty match set", "custom.tasks-paged", ExecuteRequest{Filters: []viewconfig.FilterSpec{{Field: "priority", Op: "eq", Value: "missing"}}}, 0},
 		{"project generated table with reverse tasks", viewconfig.GeneratedTypeID("Project"), ExecuteRequest{}, 2},
 		{"action-items authored grouped by done", "action-items.open", ExecuteRequest{}, 0},
@@ -430,9 +430,7 @@ func TestIndexedPageFirstParityAndBounds(t *testing.T) {
 			if got.PageInfo.Returned > 0 {
 				require.Greater(t, spy.pageNodesCalls, 0, "expected SQL page fetch")
 			}
-			if tc.maxHydratedNotes >= 0 && tc.id == "custom.tasks-paged" && len(tc.req.Filters) == 0 && tc.req.Group == nil {
-				require.LessOrEqual(t, spy.propertyPathsTotal, tc.maxHydratedNotes, "must only hydrate requested page notes, not all 26")
-			}
+			require.LessOrEqual(t, spy.propertyPathsTotal, tc.maxHydratedNotes, "note property reads must stay within the page budget")
 			if tc.id == viewconfig.GeneratedTypeID("Task") && tc.req.Variant == "" {
 				require.NotNil(t, got.Stats)
 				require.Equal(t, 1, got.Stats.StaleCount)

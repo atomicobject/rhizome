@@ -317,8 +317,8 @@ export function useGraphQL<TData>(
 }
 
 /**
- * Commit one field on a note or embedded node. `target` is the node's GraphQL
- * `ref { notePath fragment nodeId structuralFingerprint }`. `null` unsets the field; an array writes
+ * Commit one field on a note or embedded node. For a GraphQL ref, map
+ * `structural` to `target.structuralFingerprint`. `null` unsets the field; an array writes
  * a list. Checkbox-backed fields take "true" or "false". Throws when Rhizome
  * does not commit the edit. This always commits; `useSetField` follows the
  * surrounding `EditSession`.

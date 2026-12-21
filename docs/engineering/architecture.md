@@ -8,6 +8,12 @@ Reuse an established pattern before proposing an abstraction. Keep a change insi
 
 Treat a new schema, public contract, ownership boundary, or reusable pattern as a decision to surface, with its tension and a recommendation, rather than something to introduce quietly inside an implementation.
 
+## Work proportional to the request
+
+During design and review, ask what grows when unrelated notes, links or open tabs multiply. Trace a representative request or edit through its callers. Filter and page before loading details, share repeated lookups within a request, and refresh only affected readers. A small response can hide a full scan.
+
+Explain when global work is necessary, such as a complete audit. For incremental work, identify the evidence that makes reuse safe and the fallback when it expires. Check the [testing policy](testing-policy.md#defaults) when a change affects that cost.
+
 ## Team extensions
 
 Load the owning subsystem note when a change touches behavior, contracts, or invariants, or when ownership is unclear; a mechanical edit needs no preflight. The constraints in those notes are normative, and a change that moves an invariant updates the note in the same change set and bumps `last-verified`. Map: [subsystems overview](../reference/subsystems/overview.md), folder to note table: [subsystems README](../reference/subsystems/README.md). No backward-compatibility shims: simplify and delete, and provide migration paths instead. The typed query layer, stores single-writer rule, and init template sources of truth (`docs/rhizome-md-templates/*`, `pkg/app/cli/init/templates/**`) are the boundaries most often crossed by accident.

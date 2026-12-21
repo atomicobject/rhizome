@@ -35,7 +35,7 @@ import { pageStamp, usePageBinding } from "./pageBinding";
 
 export type EditMode = "workspace" | "immediate";
 
-/** A node's `ref { notePath fragment nodeId structuralFingerprint }` selection from GraphQL. */
+/** Map the GraphQL ref field `structural` to `structuralFingerprint` for edits. */
 export type NodeTarget = {
   notePath: string;
   fragment?: string | null;

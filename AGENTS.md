@@ -4,6 +4,8 @@ Keep changes within the requested scope. Preserve existing behavior outside it. 
 
 Follow the [engineering policy](docs/engineering/README.md) and the affected [subsystem contract](docs/reference/subsystems/README.md). Use Rhizome's link-safe commands for note moves and linked heading renames. Keep local credential values out of agent context. Edit the source templates for shipped skills and regenerate with `rzm init`. Test installed examples against realistic evidence and missing data. When designing or editing Rhizome skills, recipes, or starters, reserve canned scripts for deterministic, repeatable operations (fixed audits, validated mutations, bounded packets, strict access filtering) and teach dynamic inline `rzm agent code execute <<'JS'` composition with tight output budgets for bespoke retrieval. In shipped skills and starters, use harness-neutral skill phrasing ("use the `<name>` skill", not `$name`, `/name`, or `.agents/skills/...`), put only real `rzm` commands and flags in backticks (`TestShippedGuidanceNamesRealCommandsAndFlags` parses every backticked `rzm` literal), separate fast read-only inquiry from mutation/audit gates, and follow the [starter authoring rules](pkg/app/cli/init/templates/starters/README.md).
 
+For changes to reads, indexing or rendering, check [what work grows with the vault](docs/engineering/architecture.md#work-proportional-to-the-request). Use the `rhizome-performance` skill for performance investigations.
+
 <!-- BEGIN RZM INIT RHIZOME BLOCK -->
 # Rhizome integration
 
