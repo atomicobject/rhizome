@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.59.0
   channel: dev
-  commit: 8415f732c
+  commit: db546d08a
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -149,7 +149,7 @@ written:
   .rhizome/modules/agentic-engineering/views/delivery/branch-effort.yaml: 145e0689f0c7eeba
   .rhizome/modules/agentic-engineering/views/delivery/charts.css: 9a588d7e75f55a15
   .rhizome/modules/agentic-engineering/views/delivery/compare.tsx: 29d79539bf9c0522
-  .rhizome/modules/agentic-engineering/views/delivery/data.tsx: 3ccbc08af4d2a058
+  .rhizome/modules/agentic-engineering/views/delivery/data.tsx: f1e566f8c901f3fb
   .rhizome/modules/agentic-engineering/views/delivery/decisions.tsx: 1fb75be309fa1795
   .rhizome/modules/agentic-engineering/views/delivery/decisions.yaml: b46efca75b178876
   .rhizome/modules/agentic-engineering/views/delivery/delivery.css: 062309eb273fc42b
@@ -166,11 +166,12 @@ written:
   .rhizome/modules/agentic-engineering/views/delivery/ledger.tsx: 4d80629d1b1267a6
   .rhizome/modules/agentic-engineering/views/delivery/lib/chart.tsx: 8200ecf3c9ae00be
   .rhizome/modules/agentic-engineering/views/delivery/lib/model.mjs: 5fee6e79e4ff39a5
+  .rhizome/modules/agentic-engineering/views/delivery/lib/panel.mjs: 06578058da48a186
   .rhizome/modules/agentic-engineering/views/delivery/lib/requests.mjs: 8e24fcfdd9abe090
   .rhizome/modules/agentic-engineering/views/delivery/owed.tsx: b830312bc60ec6e4
-  .rhizome/modules/agentic-engineering/views/delivery/panel.css: 46ee2644b8813621
-  .rhizome/modules/agentic-engineering/views/delivery/panel.tsx: 1cf6e65737ca4a13
-  .rhizome/modules/agentic-engineering/views/delivery/panel.yaml: b695592d4c7e9ec9
+  .rhizome/modules/agentic-engineering/views/delivery/panel.css: a32d705daa8e69cb
+  .rhizome/modules/agentic-engineering/views/delivery/panel.tsx: bd4ce0ed97f10602
+  .rhizome/modules/agentic-engineering/views/delivery/panel.yaml: a2c5133586f32226
   .rhizome/modules/agentic-engineering/views/delivery/parts.css: 9ba5e5e89d98fc04
   .rhizome/modules/agentic-engineering/views/delivery/parts.tsx: 068255eb6999c468
   .rhizome/modules/agentic-engineering/views/delivery/record-parts.tsx: 459dc12f32a83109
