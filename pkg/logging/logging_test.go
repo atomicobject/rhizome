@@ -76,6 +76,39 @@ func TestStandardBridgePreservesLegacyLogs(t *testing.T) {
 	require.Len(t, events.Events, 1)
 }
 
+func TestStandardBridgeClassifiesPanicHeaders(t *testing.T) {
+	for _, tc := range []struct {
+		name, header, reason string
+	}{
+		{"http", "http: panic serving 127.0.0.1:55499: runtime error: invalid memory address or nil pointer dereference", "handler_panicked"},
+		{"codeanchor", "codeanchor: panic indexing repository", "panic"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			var console bytes.Buffer
+			recorder, err := diagnostics.Open(root, diagnostics.Options{Stderr: &console})
+			require.NoError(t, err)
+			defer recorder.Close()
+			defer InstallStandard(diagnostics.WithRecorder(t.Context(), recorder))()
+
+			log.Print(tc.header + "\ngoroutine 91 [running]:\nmain.run()\n\t/path/pkg/app/cli/serve/http_shutdown.go:40 +0x1bc")
+			require.NoError(t, recorder.Close())
+			events, err := diagnostics.ReadEvents(root, diagnostics.Filter{})
+			require.NoError(t, err)
+			require.Len(t, events.Events, 1)
+			event := events.Events[0]
+			require.Equal(t, []any{"ERROR", tc.name, tc.reason}, []any{event.Level, event.Subsystem, event.Attributes["reason_code"]})
+			require.Contains(t, console.String(), "ERROR ["+tc.name+"] legacy.log:")
+			data, err := os.ReadFile(filepath.Join(root, ".rhizome", "diagnostics", "events", eventsFile(t, root)))
+			require.NoError(t, err)
+			for _, payload := range []string{tc.header, "127.0.0.1:55499", "panic indexing repository", "goroutine 91", "/path/pkg/app/cli/serve/http_shutdown.go"} {
+				require.NotContains(t, string(data), payload)
+				require.NotContains(t, console.String(), payload)
+			}
+		})
+	}
+}
+
 func TestStandardWithoutRecorderPreservesOriginalWriter(t *testing.T) {
 	writer, flags := log.Writer(), log.Flags()
 	restore := InstallStandard(context.Background())
