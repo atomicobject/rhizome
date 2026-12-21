@@ -76,6 +76,11 @@ type Workshop implements Event @node(paths: ["workshops/*.md"]) {
 type Area @node(paths: ["areas/*.md"]) {
   kind: AreaKind @field @display(importance: KEY)
 }
+
+type Choice implements Section @node(locator: EMBEDDED)
+  @source(shape: LIST_ITEM, marker: "#choice") {
+  status: ProjectStatus @field @display(importance: KEY)
+}
 `
 
 func newTypeViewsService(t *testing.T, files map[string]string, views ...viewconfig.ViewDefinition) (*Service, *semdb.Store) {

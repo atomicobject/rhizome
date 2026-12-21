@@ -367,6 +367,7 @@ func (s *Service) tryExecuteIndexedPageFirst(
 
 	pageInfo := PageInfo{
 		Total:    summary.Total,
+		Records:  summary.Total,
 		Offset:   offset,
 		First:    first,
 		Returned: len(pageRows),

@@ -3175,7 +3175,10 @@ export interface components {
       maxRows?: number;
     };
     ViewPageInfo: {
+      /** @description Matching rows. Grouping by a list field repeats a record in each of its groups. */
       total: number;
+      /** @description Matching records, each counted once. */
+      records?: number;
       offset: number;
       first: number;
       returned: number;

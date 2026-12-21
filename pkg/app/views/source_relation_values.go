@@ -55,6 +55,38 @@ func hydrateGroupAndFacetTitles(ctx context.Context, scope *noderead.Scope, rows
 	return rows, applyRelationTargetTitles(filtered, targets), nil
 }
 
+// hydrateNoteGroupTitles labels a page's groups of parent notes with those
+// notes' titles.
+func hydrateNoteGroupTitles(ctx context.Context, scope *noderead.Scope, groups []TableGroup) ([]TableGroup, error) {
+	var refs []ontology.NodeRef
+	for _, group := range groups {
+		if group.Field == parentNoteField && group.Value != "" {
+			refs = append(refs, ontology.NodeRef{NotePath: group.Value, Kind: ontology.NodeKindNote})
+		}
+	}
+	if len(refs) == 0 {
+		return groups, nil
+	}
+	notes, err := scope.Hydrate(ctx, refs, noderead.HydrateOptions{
+		Profile:    noderead.HydrateSummary,
+		NoteFields: &noderead.NoteHydrateFields{NeedMetadata: true, NeedTypes: true, NeedTitleRole: true},
+	})
+	if err != nil {
+		return groups, err
+	}
+	titles := make(map[string]string, len(notes))
+	for _, note := range notes {
+		titles[note.Ref.NotePath] = note.Title
+	}
+	out := append([]TableGroup(nil), groups...)
+	for i := range out {
+		if out[i].Field == parentNoteField {
+			out[i].Label = firstNonEmpty(titles[out[i].Value], out[i].Label)
+		}
+	}
+	return out, nil
+}
+
 // groupAndFacetRelationRefs lists untitled link targets of faceted fields over
 // every source row, since filter options include values the filters hide, and
 // of group-only fields over just the filtered rows.

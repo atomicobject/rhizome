@@ -71,3 +71,45 @@ func TestBoardFitsOpenWorkCountsOnlyOpenAndActiveValues(t *testing.T) {
 	require.False(t, boardFitsOpenWork(stages, map[string]int{"planned": 2, "doing": 59}))
 	require.False(t, boardFitsOpenWork(stages, map[string]int{"doing": 3, "done": 3}))
 }
+
+func TestMostlyBlankFieldIsNotADefaultGroup(t *testing.T) {
+	t.Parallel()
+	service, _ := newTypeViewsService(t, map[string]string{
+		"tasks/a.md":   "---\nstatus: doing\n---\n# A\n",
+		"tasks/b.md":   "---\nstatus: planned\n---\n# B\n",
+		"tasks/c.md":   "# C\n",
+		"tasks/d.md":   "# D\n",
+		"tasks/e.md":   "# E\n",
+		"notes/one.md": "# First note\n\n- Keep it #choice\n  status:: live\n- Drop it #choice\n",
+		"notes/two.md": "# Second note\n\n- Move it #choice\n- Sell it #choice\n",
+	})
+	ctx := context.Background()
+
+	tasks, err := service.Execute(ctx, viewconfig.GeneratedTypeID("Task"), ExecuteRequest{})
+	require.NoError(t, err)
+	require.Equal(t, "table", tasks.Variant, "a mostly blank status does not open a board")
+	require.Nil(t, tasks.State.Group)
+	require.Empty(t, tasks.Groups)
+
+	choices, err := service.Execute(ctx, viewconfig.GeneratedTypeID("Choice"), ExecuteRequest{})
+	require.NoError(t, err)
+	require.Equal(t, "notePath", choices.State.Group.Field, "embedded records fall back to their parent notes")
+	labels := map[string]int{}
+	for _, group := range choices.Groups {
+		labels[group.Label] = group.TotalCount
+	}
+	require.Equal(t, map[string]int{"First note": 2, "Second note": 2}, labels)
+
+	catalog, err := service.Catalog(ctx)
+	require.NoError(t, err)
+	for _, entry := range catalog.Views {
+		if entry.ID == viewconfig.GeneratedTypeID("Choice") {
+			require.Equal(t, "notePath", entry.Defaults.Group.Field)
+			require.Equal(t, "status", entry.Definition.Defaults.Group.Field, "the definition stays count-independent")
+		}
+	}
+
+	chosen, err := service.Execute(ctx, viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Group: &viewconfig.GroupSpec{Field: "status"}})
+	require.NoError(t, err)
+	require.Equal(t, "No status", chosen.Groups[len(chosen.Groups)-1].Label)
+}

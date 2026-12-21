@@ -428,7 +428,10 @@ type BoardColumn struct {
 	CollapsedByDefault bool   `json:"collapsedByDefault,omitempty"`
 }
 type PageInfo struct {
-	Total    int  `json:"total"`
+	// Total counts rows, which repeat a record in each of its groups.
+	Total int `json:"total"`
+	// Records counts each matching record once.
+	Records  int  `json:"records"`
 	Offset   int  `json:"offset"`
 	First    int  `json:"first"`
 	Returned int  `json:"returned"`

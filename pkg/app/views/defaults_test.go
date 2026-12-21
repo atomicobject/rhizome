@@ -76,7 +76,7 @@ func TestGeneratedColumnsCapAtTenKeepingDateAndChanged(t *testing.T) {
 		&ontoschema.Field{Name: "seen", Kind: ontoschema.FieldKindScalar, TypeName: "DateTime"},
 	)
 
-	columns := generatedColumns(nil, fields, profile, "", false)
+	columns := generatedColumns(nil, fields, profile, "", viewconfig.SourceSpec{})
 
 	require.Len(t, columns, generatedColumnLimit)
 	require.Equal(t, "g", columns[7].Field)

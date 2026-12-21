@@ -24,14 +24,10 @@ import (
 
 // nonViewPlanStore hides readmodel.ViewPlanStore so Service.Execute takes the
 // general full-materialization path without any production toggles, while still
-// exposing OntologyFieldValueCounts so generated default variants match.
+// exposing its field counts so count-derived defaults match.
 type nonViewPlanStore struct {
 	ontologyquery.Store
-	counts func(ctx context.Context, typeNames []string, fieldName string) (map[string]int, error)
-}
-
-func (s nonViewPlanStore) OntologyFieldValueCounts(ctx context.Context, typeNames []string, fieldName string) (map[string]int, error) {
-	return s.counts(ctx, typeNames, fieldName)
+	fieldValueCounter
 }
 
 // spyViewPlanStore records page-first view reads, aggregate calls, edit
@@ -267,7 +263,7 @@ func buildIndexedViewsFixtureWithMtimes(t *testing.T, schemaText string, files m
 		QueryDeps:  ontologyquery.Deps{VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: spy},
 		Views:      authored,
 	})
-	generalStore := nonViewPlanStore{Store: store, counts: store.OntologyFieldValueCounts}
+	generalStore := nonViewPlanStore{Store: store, fieldValueCounter: store}
 	generalSvc = New(ServiceOptions{
 		VaultPath:  root,
 		VaultDef:   vaultDef,
@@ -391,7 +387,7 @@ func TestIndexedPageFirstParityAndBounds(t *testing.T) {
 
 	spy := &spyViewPlanStore{Store: store}
 	fastSvc := New(ServiceOptions{VaultPath: root, VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: spy, Schema: runtime.Schema, ExecSchema: execSchema, QueryDeps: ontologyquery.Deps{VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: spy}, Views: authored})
-	generalStore := nonViewPlanStore{Store: store, counts: store.OntologyFieldValueCounts}
+	generalStore := nonViewPlanStore{Store: store, fieldValueCounter: store}
 	generalSvc := New(ServiceOptions{VaultPath: root, VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: generalStore, Schema: runtime.Schema, ExecSchema: execSchema, QueryDeps: ontologyquery.Deps{VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: generalStore}, Views: authored})
 
 	cases := []struct {

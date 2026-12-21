@@ -5101,7 +5101,12 @@ components:
       type: object
       required: [total, offset, first, returned, hasMore]
       properties:
-        total: { type: integer }
+        total:
+          type: integer
+          description: Matching rows. Grouping by a list field repeats a record in each of its groups.
+        records:
+          type: integer
+          description: Matching records, each counted once.
         offset: { type: integer }
         first: { type: integer }
         returned: { type: integer }

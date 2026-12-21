@@ -130,7 +130,7 @@ type VariantSet struct {
 
 type TableVariant struct {
 	Columns []ViewColumn `json:"columns" yaml:"columns"`
-	// Density is "two-line" (summary under the title) or "one-line"; empty uses two-line when the source type has a summary field.
+	// Density is "two-line" (summary under the title) or "one-line", the default.
 	Density string `json:"density,omitempty" yaml:"density,omitempty"`
 }
 

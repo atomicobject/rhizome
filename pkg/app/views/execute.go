@@ -400,6 +400,11 @@ func orderedBuckets(rows []TableRow, field string, cap FieldCapability, override
 			out[idx].rows = append(out[idx].rows, row)
 		}
 	}
+	if field == parentNoteField && len(overrides) == 0 {
+		// Bands of parent notes follow the rows' own order, so the list's sort
+		// decides which note comes first.
+		return out
+	}
 	enumRanks := enumRankMap(cap)
 	if ranks := lifecycleGroupRanks(cap, generated); ranks != nil {
 		enumRanks = ranks
@@ -571,9 +576,19 @@ func groupLabel(field string, value string, display string, cap FieldCapability,
 		return display
 	}
 	if strings.TrimSpace(value) == "" {
-		return "(empty)"
+		return blankGroupLabel(field, cap)
 	}
 	return value
+}
+
+// blankGroupLabel names the group of records that do not fill field, such as
+// "No status".
+func blankGroupLabel(field string, cap FieldCapability) string {
+	label := firstNonEmpty(cap.Label, labelForField(field))
+	if normalizedValueKind(cap.ValueKind) == "bool" {
+		return label + " not set"
+	}
+	return "No " + strings.ToLower(label)
 }
 
 // rowRelationValues indexes a row's link values for field by their raw text.
