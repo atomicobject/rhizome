@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # Build from the repository root. CGO keeps SQLite available for local runs;
 # musl's static libc lets the deployed image contain only the binary and CAs.
 FROM golang:1.27.5-alpine AS build
@@ -16,8 +15,7 @@ RUN go mod download
 RUN GOBIN=/scan go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
 COPY services/team-api ./
 ARG VERSION=dev
-RUN --mount=type=cache,target=/root/.cache/go-build \
- CGO_ENABLED=1 go build -trimpath -ldflags="-s -w -linkmode external -extldflags '-static' -X main.version=${VERSION}" -o /out/team-api ./cmd/team-api \
+RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w -linkmode external -extldflags '-static' -X main.version=${VERSION}" -o /out/team-api ./cmd/team-api \
  && mkdir -p /out/data /out/tmp
 # ECR cannot scan this scratch image. Check the actual binary before packaging.
 ARG SCAN_CACHE_BUST=0
