@@ -197,7 +197,7 @@ export function FilesPanel({
 
   if (!rows || rows.length === 0) {
     return (
-      <p className="files-panel__state">
+      <p className={`files-panel__state${isPending ? " is-pending" : ""}`}>
         {isPending ? "Loading files…" : isError ? "The files could not be read." : "No notes yet."}
       </p>
     );

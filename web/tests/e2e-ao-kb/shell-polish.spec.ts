@@ -102,8 +102,8 @@ test("a model record's node path starts on the presentation's left edge", async 
 
 test("the sidebar's model records list only kinds that hold records", async ({ page }) => {
   await page.goto("/notes");
-  // The Knowledge Base group opens with its pages; its types sit under Types.
-  await expect(page.getByRole("button", { name: "Collapse Knowledge Base" })).toBeVisible();
+  // A group opens by hand or with its pages; its types sit under Types.
+  await page.getByRole("button", { name: "Expand Knowledge Base" }).click();
   await page.getByRole("button", { name: "Knowledge Base types" }).click();
   await page.getByRole("button", { name: "Expand Model records" }).click();
 

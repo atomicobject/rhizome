@@ -11,9 +11,14 @@ async function openNote(page: Page, notePath = NOTE) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/notes?${new URLSearchParams({ note: notePath })}`);
 
-  return page
+  const panel = page
     .getByRole("complementary", { name: "Notes navigation" })
     .getByRole("region", { name: "Files panel" });
+
+  // The card fits its tree, so its height settles once the tree is read.
+  await expect(panel.getByRole("navigation", { name: "Files" })).toBeVisible();
+
+  return panel;
 }
 
 test("Files reveals the open note, opens notes, and remembers its folders and minimised state", async ({

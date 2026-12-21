@@ -219,6 +219,11 @@
   font-size: var(--fs-sm);
 }
 
+/* Holds the room most trees take, so the card does not jump as they arrive. */
+.files-panel__state.is-pending {
+  min-height: 232px;
+}
+
 .files-panel__row {
   position: relative;
   display: flex;
