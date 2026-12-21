@@ -110,3 +110,5 @@ None. Drew settled the shared state, Ontology type tree, shortcuts, and original
 2026-11-14: Drew asked for a file tree navigator at the bottom of the Notes sidebar. Files is now always docked there, below any experience panel, and replaces the Folder panel.
 
 2026-11-17: Drew asked for one bottom panel. An experience panel now replaces Files instead of stacking above it, and the Files tree is denser: 12px rows at 24px height, 10px indent per level, and a note's icon in the caret slot.
+
+2026-12-21: The bottom panel is a card on the chrome, and Files uses its 28px rows, 14px names without `.md`, and folder counts. Groups start closed except the current page's.

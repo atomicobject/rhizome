@@ -129,7 +129,8 @@ This contract replaces the buckets with two rules. **Evidence places the record*
 
 #### Acceptance Criteria
 
-- The panel never repeats the sidebar's area list. Its context block appears only on record pages, and Recent only after visits.
+- The panel lists what is in hand first: efforts in flight, open decisions and, on Home, open pull requests. On a record page it then names what that record connects to. It leaves out what the sidebar or the open page shows, and highlights no row.
+- Find opens from the panel's title row and starts from the records visited in this window. Upkeep takes one line at the foot, and the collapsed panel shows one number.
 - Trace shows hop columns either side of the focus record, capped per column with a count of the rest.
 
 ### US9 - Give agents the same evidence
