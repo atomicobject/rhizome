@@ -140,6 +140,8 @@ export type LeafActionProps = {
   disabled?: boolean;
   /** Pushes this and what follows to the far end of the foot. */
   end?: boolean;
+  /** What the action does, on hover, where its label cannot say it all or it is unavailable. */
+  title?: string;
   children: ReactNode;
 };
 
@@ -152,6 +154,7 @@ export function LeafAction({
   onClick,
   disabled,
   end,
+  title,
   children,
 }: LeafActionProps) {
   const act = (event: MouseEvent) => {
@@ -166,6 +169,7 @@ export function LeafAction({
     className: "rz-leaf-action",
     "data-end": end || undefined,
     "aria-keyshortcuts": shortcut,
+    title,
     onClick: act,
   };
 
