@@ -19,13 +19,15 @@ import { fittingChoices } from "../views/ViewSelector";
  * the configured view below it portals Filter, Display, and Find into `tools`
  * and its row count into `count`, so every page has one header line. A
  * framed view's header chrome (SET_HEADER_MESSAGE) fills `subtitle` (in the
- * title's info tip), `tools`, and `tabTools`, which sits before the tools.
+ * title's info tip), `tools`, `tabTools`, which sits before the tools, and
+ * `tabs`, beside the title of a page with one view, for the view's own sections.
  */
 export type ViewHeaderSlots = {
   tools: HTMLElement | null;
   count: HTMLElement | null;
   subtitle: HTMLElement | null;
   tabTools: HTMLElement | null;
+  tabs: HTMLElement | null;
 };
 
 const SlotsContext = createContext<ViewHeaderSlots | null>(null);
@@ -43,10 +45,11 @@ export function useViewHeaderSlotRefs() {
   const [count, setCount] = useState<HTMLElement | null>(null);
   const [subtitle, setSubtitle] = useState<HTMLElement | null>(null);
   const [tabTools, setTabTools] = useState<HTMLElement | null>(null);
+  const [tabs, setTabs] = useState<HTMLElement | null>(null);
 
   const slots = useMemo(
-    () => ({ tools, count, subtitle, tabTools }),
-    [tools, count, subtitle, tabTools],
+    () => ({ tools, count, subtitle, tabTools, tabs }),
+    [tools, count, subtitle, tabTools, tabs],
   );
 
   return {
@@ -55,6 +58,7 @@ export function useViewHeaderSlotRefs() {
     countRef: setCount,
     subtitleRef: setSubtitle,
     tabToolsRef: setTabTools,
+    tabsRef: setTabs,
   };
 }
 
@@ -81,6 +85,8 @@ type Props = {
   toolsRef?: (element: HTMLElement | null) => void;
   /** The page's views or sections: a `ViewSelector`, or a `role="tablist"`. */
   tabs?: ReactNode;
+  /** Takes a framed view's own sections as tabs. Leave it out where the page has views to switch. */
+  tabsRef?: (element: HTMLElement | null) => void;
   /** Before the tools: what a framed view's header chrome adds. */
   tabToolsRef?: (element: HTMLElement | null) => void;
 };
@@ -104,6 +110,7 @@ export function ViewHeader({
   tools,
   toolsRef,
   tabs,
+  tabsRef,
   tabToolsRef,
 }: Props) {
   const rowRef = useRef<HTMLDivElement>(null);
@@ -147,7 +154,12 @@ export function ViewHeader({
           {about && <HeaderInfo>{about}</HeaderInfo>}
           {facts}
         </div>
-        {tabs && <div className="view-header__tabs">{tabs}</div>}
+        {tabs && (
+          <div className="view-header__tabs">
+            {tabsRef && <div className="view-header__page-tabs" ref={tabsRef} />}
+            {tabs}
+          </div>
+        )}
         <div className="view-header__end">
           <div className="view-header__tab-tools" ref={tabToolsRef} />
           <div className="view-header__tools" ref={toolsRef}>
@@ -174,15 +186,14 @@ const READABLE_TITLE = 160;
 function fitHeader(row: HTMLElement) {
   const tabs = row.querySelector<HTMLElement>(":scope > .view-header__tabs");
   const heading = row.querySelector<HTMLElement>(":scope > .view-header__title > h2");
+  const list = tabs?.querySelector<HTMLElement>('[role="tablist"]');
   const selector = tabs?.querySelector<HTMLElement>(":scope > .view-selector") ?? null;
 
   // At least `least` choices stay inline, or all of them; a tablist shows all or none.
-  const tabsFit = (tabs: HTMLElement, least: number) => {
-    if (!selector) {
-      const list = tabs.firstElementChild;
+  const tabsFit = (least: number) => {
+    if (list) return list.scrollWidth <= list.clientWidth;
 
-      return !list || list.scrollWidth <= list.clientWidth;
-    }
+    if (!selector) return true;
 
     const { count, total } = fittingChoices(selector);
 
@@ -194,11 +205,10 @@ function fitHeader(row: HTMLElement) {
 
   row.dataset.fit = "full";
 
-  if (tabs ? tabsFit(tabs, Infinity) : titleFits(Infinity)) return;
+  if (tabs ? tabsFit(Infinity) : titleFits(Infinity)) return;
   row.dataset.fit = "icons";
 
-  if (!(tabs ? tabsFit(tabs, 2) : titleFits(READABLE_TITLE)))
-    row.dataset.fit = tabs ? "wrap" : "stack";
+  if (!(tabs ? tabsFit(2) : titleFits(READABLE_TITLE))) row.dataset.fit = tabs ? "wrap" : "stack";
 }
 
 /** What the page is, one keyboard stop or hover away from its title. Escape puts it away. */
