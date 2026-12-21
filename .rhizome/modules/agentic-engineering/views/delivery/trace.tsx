@@ -193,7 +193,7 @@ export default function Trace() {
   const spec0 = subj.specs[0];
   return (
     <Page>
-      <AreaHeader title={`Trace: ${subj.id}`}>
+      <AreaHeader title={`Trace: ${subj.id}`} record>
         {subj.title}: {plural(stories.length, "story", "stories")},{" "}
         {plural(crit.length, "criterion", "criteria")}, {plural(efforts.length, "effort")},{" "}
         {plural(prs.length, "pull request")}, and {plural(code.length, "code file")}.

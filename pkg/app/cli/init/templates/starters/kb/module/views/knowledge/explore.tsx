@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { useFullWindow, usePageNavigation, useViewParams } from "@rhizome/kit";
+import { useFullWindow, usePageNavigation, useViewHeader, useViewParams } from "@rhizome/kit";
 import { AreaTabs } from "./area-tabs.tsx";
 import { changeMode } from "./lib/explore.ts";
 import { useVaultOutline } from "./vault/data.ts";
@@ -38,6 +38,7 @@ export default function Explore() {
   const { data: outline, isPending } = useVaultOutline(String(params.product ?? ""));
   const { setViewParams } = usePageNavigation();
   const { full } = useFullWindow();
+  const { shown } = useViewHeader(null);
   const { value, description, page: Page } = modes.find((m) => m.value === params.mode) ?? modes[0];
   const [request, setRequest] = useState<{ mode: string; from: typeof params }>();
 
@@ -54,7 +55,7 @@ export default function Explore() {
     <div className="kx-explore" data-full={full || undefined}>
       {!full && (
         <header className="kx-explore-heading">
-          <h1>Explore</h1>
+          <h1 className={shown ? "sr-only" : undefined}>Explore</h1>
           <AreaTabs
             label="Explore the knowledge base"
             value={value}

@@ -11,6 +11,7 @@ import {
   useGraphQL,
   usePageNavigation,
   workspaceViewHref,
+  useViewHeader,
 } from "@rhizome/kit";
 import type { ViewNodeRef, ViewParamValue } from "@rhizome/kit";
 import { MarkdownDocument } from "@rhizome/kit/markdown";
@@ -359,12 +360,18 @@ export function ListHead({
   count: number;
   about?: ReactNode;
 }) {
+  const { shown } = useViewHeader(null);
   return (
     <header className="ak-site-head">
-      <h1>
+      <h1 className={shown ? "sr-only" : undefined}>
         {title} <span className="ak-head-count">{count.toLocaleString("en-US")}</span>
       </h1>
-      {about && <p>{about}</p>}
+      {about && (
+        <p>
+          {shown && `${count.toLocaleString("en-US")} ${title.toLowerCase()}. `}
+          {about}
+        </p>
+      )}
     </header>
   );
 }

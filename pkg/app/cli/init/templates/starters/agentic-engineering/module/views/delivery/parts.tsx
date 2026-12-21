@@ -8,6 +8,7 @@ import {
   useActionCommand,
   usePageNavigation,
   useViewConfiguration,
+  useViewHeader,
   useViewParams,
   workspaceViewHref,
 } from "@rhizome/kit";
@@ -69,17 +70,18 @@ export function Page({ children, label }: { children: ReactNode; label?: string 
 
 export function AreaHeader({
   title,
-  hideTitle,
+  record,
   children,
 }: {
   title: string;
-  /** The host already shows this title above the page (Home under the Agentic Engineering group header). */
-  hideTitle?: boolean;
+  /** The title names the record this page opened, which the workspace header does not. */
+  record?: boolean;
   children?: ReactNode;
 }) {
+  const { shown } = useViewHeader(null);
   return (
     <header className="aed-head">
-      <h1 className={hideTitle ? "aed-sr" : undefined}>{title}</h1>
+      <h1 className={shown && !record ? "aed-sr" : undefined}>{title}</h1>
       {children && <p>{children}</p>}
     </header>
   );

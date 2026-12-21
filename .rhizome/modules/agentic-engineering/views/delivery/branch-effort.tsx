@@ -44,7 +44,7 @@ export default function BranchEffort() {
   const error = shown.error as { status?: string; reason?: string; message?: string } | null;
   return (
     <Page>
-      <AreaHeader title={name}>
+      <AreaHeader title={name} record>
         {shown.data ? (
           <>
             Read from <span className="aed-id">{label}</span> at{" "}

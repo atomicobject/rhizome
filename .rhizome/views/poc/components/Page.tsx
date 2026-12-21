@@ -1,15 +1,16 @@
 // Shared by every view in this folder: the page frame and the column.
-import { embedded } from "@rhizome/kit";
+import { embedded, useViewHeader } from "@rhizome/kit";
 import { Badge, Button, Skeleton } from "@rhizome/ui";
 import { ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
 
 export function Page(props: { title: string; summary: string; toolbar?: ReactNode; children: ReactNode }) {
+  const { shown } = useViewHeader(null);
   return (
     <div className="flex h-screen flex-col">
       <header className="flex items-center gap-3 border-b bg-card px-4 py-2">
         <div className="min-w-0 flex-1">
-          <h1 className="font-serif text-lg leading-tight font-bold">{props.title}</h1>
+          <h1 className={shown ? "sr-only" : "font-serif text-lg leading-tight font-bold"}>{props.title}</h1>
           <p className="truncate text-xs text-muted-foreground">{props.summary}</p>
         </div>
         {props.toolbar}
