@@ -159,33 +159,46 @@ export function ViewHeader({
   );
 }
 
+/** A title still names its page at this width, however long it is. */
+const READABLE_TITLE = 160;
+
 /**
  * Sets `data-fit` on a header line from the room it really has. In order: the
  * whole line ("full"); tools as icons, while the tabs move into More on their
  * own ("icons"); and tabs on a second line once fewer than two would stay
- * beside the title ("wrap"). Every pass starts from "full", so the result
- * depends only on the widths, never on the step before.
+ * beside the title ("wrap"). A page without tabs gives its tools the second
+ * line instead, once they would cut its title short ("stack"). Every pass
+ * starts from "full", so the result depends only on the widths, never on the
+ * step before.
  */
 function fitHeader(row: HTMLElement) {
   const tabs = row.querySelector<HTMLElement>(":scope > .view-header__tabs");
   const heading = row.querySelector<HTMLElement>(":scope > .view-header__title > h2");
   const selector = tabs?.querySelector<HTMLElement>(":scope > .view-selector") ?? null;
 
-  const fits = (least: number) => {
-    if (!tabs) return !heading || heading.scrollWidth <= heading.clientWidth;
+  // At least `least` choices stay inline, or all of them; a tablist shows all or none.
+  const tabsFit = (tabs: HTMLElement, least: number) => {
+    if (!selector) {
+      const list = tabs.firstElementChild;
 
-    if (!selector) return tabs.scrollWidth <= tabs.clientWidth;
+      return !list || list.scrollWidth <= list.clientWidth;
+    }
+
     const { count, total } = fittingChoices(selector);
 
     return count >= Math.min(least, total);
   };
 
+  const titleFits = (least: number) =>
+    !heading || heading.clientWidth >= Math.min(heading.scrollWidth, least);
+
   row.dataset.fit = "full";
 
-  if (fits(Infinity)) return;
+  if (tabs ? tabsFit(tabs, Infinity) : titleFits(Infinity)) return;
   row.dataset.fit = "icons";
 
-  if (tabs && !fits(2)) row.dataset.fit = "wrap";
+  if (!(tabs ? tabsFit(tabs, 2) : titleFits(READABLE_TITLE)))
+    row.dataset.fit = tabs ? "wrap" : "stack";
 }
 
 /** What the page is, one keyboard stop or hover away from its title. Escape puts it away. */

@@ -56,7 +56,14 @@ export function ExplorerHeader({
       ? graph.nodes.filter((n) => (n.notePath || n.path || "").startsWith(`${path}/`))
       : graph.nodes;
 
-    return `${nodes.filter((n) => n.kind === "note").length.toLocaleString("en-US")} notes · ${nodes.filter((n) => n.kind === "code").length.toLocaleString("en-US")} code files`;
+    const count = (kind: string) =>
+      nodes.filter((n) => n.kind === kind).length.toLocaleString("en-US");
+
+    return (
+      <>
+        <span>{count("note")} notes</span> <span>· {count("code")} code files</span>
+      </>
+    );
   };
 
   return (

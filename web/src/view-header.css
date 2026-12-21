@@ -27,7 +27,7 @@
   border-bottom: 1px solid var(--border);
 }
 
-.view-header__title-row[data-fit="wrap"] {
+.view-header__title-row:is([data-fit="wrap"], [data-fit="stack"]) {
   flex-wrap: wrap;
   height: auto;
 }
@@ -43,6 +43,20 @@
 .view-header__title {
   flex: 0 1 auto;
   gap: 6px;
+}
+
+/* The title takes what the tools leave, so a long one never adds a third line. */
+[data-fit="wrap"] > .view-header__title {
+  flex: 1 1 0;
+}
+
+[data-fit="stack"] > .view-header__title {
+  flex: 0 0 100%;
+}
+
+[data-fit="stack"] > .view-header__end {
+  height: 40px;
+  margin-left: -9px;
 }
 
 .view-header h2 {
@@ -77,11 +91,19 @@
   color: var(--text-faint);
 }
 
+/* A count of two parts drops the second, whole, before the title is cut. The
+   weight is large enough that the title's own share rounds to no pixels. */
 .view-header__count {
-  flex: none;
+  flex: 0 1000000 auto;
+  min-width: min-content;
+  height: 24px;
+  overflow: hidden;
   color: var(--text-faint);
   font: 500 15px/24px var(--font-sans);
   font-variant-numeric: tabular-nums;
+}
+
+.view-header__count > span {
   white-space: nowrap;
 }
 
@@ -188,7 +210,7 @@
 
 /* An exception on the line, such as a login the agent needs. */
 .view-header__title > .view-header__fact {
-  flex: 0 1 auto;
+  flex: 0 1000000 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -249,6 +271,12 @@
   font: 500 var(--fs-base) / 20px var(--font-sans);
   white-space: nowrap;
   cursor: pointer;
+}
+
+/* A tablist has no More menu: its labels keep their width, which is how the
+   header knows they do not fit. */
+.view-tabs[role="tablist"] > button {
+  flex: none;
 }
 
 .view-tabs > button:hover,
@@ -476,15 +504,24 @@
   display: none;
 }
 
-/* On a short line the field opens over the other tools instead of moving them,
-   and folds back to a marked icon while it still holds text. */
+/* On a short line the field opens over the tabs, beside the tools, so nothing
+   moves and Filter and Display stay in reach. It folds back to a marked icon
+   while it still holds text. */
+:is([data-fit="icons"], [data-fit="wrap"]) > .view-header__end {
+  position: relative;
+}
+
+:is([data-fit="icons"], [data-fit="wrap"]) .configured-view__find-wrap {
+  position: static;
+}
+
 :is([data-fit="icons"], [data-fit="wrap"])
   .configured-view__find-wrap:has(input:focus)
   > .configured-view__find {
   position: absolute;
   z-index: 5;
-  top: 0;
-  right: 0;
+  top: calc(50% - 15px);
+  right: calc(100% + 4px);
 }
 
 :is([data-fit="icons"], [data-fit="wrap"])
@@ -519,7 +556,7 @@
 .configured-view .configured-view__find .configured-view__search,
 .configured-view__find .configured-view__search {
   flex: 1;
-  min-width: 0;
+  min-width: 1px;
   height: 28px;
   padding: 0;
   border: 0;
@@ -663,7 +700,7 @@
   font-weight: 400;
 }
 
-/* ---- Phone: 21px title on a 48px line, 40px tool targets, larger tabs ---- */
+/* ---- Phone: 21px title on a 48px line, 44px tool targets, larger tabs ---- */
 
 :root[data-phone] {
   .view-header__title-row {
@@ -672,7 +709,7 @@
     padding: 0 6px 0 16px;
   }
 
-  .view-header__title-row[data-fit="wrap"] {
+  .view-header__title-row:is([data-fit="wrap"], [data-fit="stack"]) {
     height: auto;
   }
 
@@ -687,6 +724,10 @@
 
   .view-header__tabs {
     font-size: 15px;
+  }
+
+  :not([data-fit="wrap"]) > .view-header__title + .view-header__tabs {
+    margin-left: 10px;
   }
 
   .view-tabs {

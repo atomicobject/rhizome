@@ -167,7 +167,7 @@
   white-space: nowrap;
 }
 
-.tasks-overview > * {
+.tasks-overview > :not(.view-header) {
   box-sizing: border-box;
   width: 100%;
   max-width: 1320px;

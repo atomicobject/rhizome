@@ -132,6 +132,12 @@
   font-size: var(--fs-sm);
 }
 
+/* The modes are longer than a phone is wide, so they scroll in their own strip. */
+.task-head > .segmented {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 .task-head code,
 .task-table code,
 .task-run__id {

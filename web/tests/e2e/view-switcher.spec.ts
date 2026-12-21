@@ -80,27 +80,27 @@ test("the switcher shows custom views first and moves what does not fit into Mor
   ).toHaveAttribute("aria-pressed", "true");
 });
 
-test("the header line gives way in order: tools to icons, tabs to More, tabs to a second line", async ({
+test("the header line gives way by its own width: tools to icons, then tabs to a second line", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1700, height: 900 });
-  await openEfforts(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/notes/tv-guide");
   await chooseView(page, "Table");
 
   const header = page.locator(".view-header:visible");
   const title = header.getByRole("heading", { level: 2 });
   const filter = header.getByRole("button", { name: "Filter", exact: true });
-  const label = filter.getByText("Filter");
+  // An icon keeps its label for assistive technology, clipped to a pixel.
+  const labelWidth = async () => (await filter.getByText("Filter").boundingBox())!.width;
   const top = async (locator: Locator) => (await locator.boundingBox())!.y;
 
-  await expect(label).toBeVisible();
+  await expect.poll(labelWidth).toBeGreaterThan(20);
   expect((await header.boundingBox())!.height).toBe(50);
 
   // The sidebar holds its width, so the header loses what the window loses.
-  await page.setViewportSize({ width: 1200, height: 900 });
-  await expect(label).toBeHidden();
+  await page.setViewportSize({ width: 960, height: 900 });
+  await expect.poll(labelWidth).toBeLessThanOrEqual(1);
   await expect(filter).toBeVisible();
-  await expect(workspaceView(page).locator("[aria-haspopup=menu]")).toBeVisible();
   expect((await header.boundingBox())!.height).toBe(50);
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -111,8 +111,8 @@ test("the header line gives way in order: tools to icons, tabs to More, tabs to 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
   // Growing back restores the whole line, so no step is one way.
-  await page.setViewportSize({ width: 1700, height: 900 });
-  await expect(label).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(labelWidth).toBeGreaterThan(20);
 });
 
 // The Other view demo note (fixtures/unified-views) has three custom node views.

@@ -46,8 +46,8 @@
 .explorer-suggestions {
   position: absolute;
   top: calc(100% + 4px);
-  left: 0;
   right: 0;
+  width: min(420px, 100vw - 24px);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--r-md);
@@ -89,6 +89,10 @@
 
 .explorer-suggestions button:last-child {
   border-bottom: none;
+}
+
+.explorer-suggestions button:focus-visible {
+  outline-offset: -2px;
 }
 
 .explorer-suggestions button:hover {

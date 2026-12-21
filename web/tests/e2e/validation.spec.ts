@@ -118,15 +118,17 @@ test("clean, stale, and failed validation stay calm and distinct at both desktop
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
-    const column = await page.locator(".problems-workspace__header").boundingBox();
+    const header = await page.locator(".problems-workspace__header").boundingBox();
+    const panel = await page.locator(".problems-workspace").boundingBox();
     const strip = await page.locator(".validation-status-strip").boundingBox();
     const checks = await page.locator(".validation-checks").boundingBox();
 
-    expect(column && column.width).toBeLessThanOrEqual(1320);
-    expect(strip?.x).toBe(column?.x);
-    expect(checks?.x).toBe(column?.x);
-    expect(strip?.width).toBe(column?.width);
-    expect(checks?.width).toBe(column?.width);
+    // The header line runs edge to edge; what is under it shares one column.
+    expect(header?.x).toBe(panel?.x);
+    expect(header?.width).toBe(panel?.width);
+    expect(strip && strip.width).toBeLessThanOrEqual(1320);
+    expect(checks?.x).toBe(strip?.x);
+    expect(checks?.width).toBe(strip?.width);
     const name = await page.locator(".validation-checks__list strong").first().boundingBox();
 
     expect(name?.width).toBe(160);
