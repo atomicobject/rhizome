@@ -246,8 +246,10 @@ describe("All notes Home", () => {
     // The guide goes by its own heading, not its file name.
     expect(await within(list).findByRole("link", { name: "Field guide" })).toBeVisible();
     await within(list).findByRole("link", { name: "Search spec" });
-    expect(rowsUnder(list, /^Continue/)).toEqual(["Field guide", "Search spec", "Spec index"]);
-    expect(rowsUnder(list, /^Changed/)).toEqual(["Monday standup"]);
+    await waitFor(() =>
+      expect(rowsUnder(list, /^Continue/)).toEqual(["Field guide", "Search spec", "Spec index"]),
+    );
+    await waitFor(() => expect(rowsUnder(list, /^Changed/)).toEqual(["Monday standup"]));
 
     const groups = screen.getByRole("navigation", { name: "In this vault" });
     fireEvent.click(within(groups).getByRole("button", { name: "Delivery & planning 6" }));
@@ -289,10 +291,10 @@ describe("All notes Home", () => {
     const list = await table();
 
     expect(await screen.findByText("No note has a type yet.")).toBeVisible();
-    expect(within(list).getByRole("columnheader", { name: "Folder" })).toBeVisible();
+    expect(await within(list).findByRole("columnheader", { name: "Folder" })).toBeVisible();
     // The list holds 1 of 9 notes, so it says so and leads to the rest.
-    expect(within(list).getByText(/These are the newest 1 of 9 notes\./)).toBeVisible();
-    fireEvent.click(within(list).getByRole("button", { name: "Every note by folder" }));
+    expect(await within(list).findByText(/These are the newest 1 of 9 notes\./)).toBeVisible();
+    fireEvent.click(await within(list).findByRole("button", { name: "Every note by folder" }));
     expect(param("home")).toBe("map");
     expect(param("map")).toBe("folders");
   });
@@ -321,28 +323,29 @@ describe("All notes Home", () => {
     renderHome();
     const list = await table();
 
-    await within(list).findByRole("link", { name: "Spec G" });
-    expect(rowsUnder(list, /^Continue 9/)).toEqual([
-      "Field guide",
-      "Spec A",
-      "Spec B",
-      "Spec C",
-      "Spec F",
-      "Spec G",
-    ]);
+    await waitFor(() =>
+      expect(rowsUnder(list, /^Continue 9/)).toEqual([
+        "Field guide",
+        "Spec A",
+        "Spec B",
+        "Spec C",
+        "Spec F",
+        "Spec G",
+      ]),
+    );
 
     const find = http.requests("GET", "/api/v1/find")[0];
     expect(Object.fromEntries(find.query)).toMatchObject({ q: "", kind: "note", opened: "true" });
 
-    fireEvent.click(within(list).getByRole("button", { name: "3 more" }));
-    expect(rowsUnder(list, /^Continue 9/)).toHaveLength(9);
-    fireEvent.click(within(list).getByRole("button", { name: "Show fewer" }));
-    expect(rowsUnder(list, /^Continue 9/)).toHaveLength(6);
+    fireEvent.click(await within(list).findByRole("button", { name: "3 more" }));
+    await waitFor(() => expect(rowsUnder(list, /^Continue 9/)).toHaveLength(9));
+    fireEvent.click(await within(list).findByRole("button", { name: "Show fewer" }));
+    await waitFor(() => expect(rowsUnder(list, /^Continue 9/)).toHaveLength(6));
 
     // Back, or a link, may name a row past the first few.
     goBackTo(homeHref({ selected: "specs/h.md" }));
     expect(await leaf("Spec H")).toBeVisible();
-    expect(rowsUnder(list, /^Continue 9/)).toHaveLength(9);
+    await waitFor(() => expect(rowsUnder(list, /^Continue 9/)).toHaveLength(9));
   });
 
   it("pins and unpins from a row and from the leaf", async () => {
@@ -356,7 +359,7 @@ describe("All notes Home", () => {
     await waitFor(() => expect(rowsUnder(list, /^Continue 4/)[1]).toBe("Monday standup"));
     expect(within(note).getByRole("button", { name: "Unpin" })).toBeVisible();
 
-    fireEvent.click(within(list).getByRole("button", { name: "Unpin Monday standup" }));
+    fireEvent.click(await within(list).findByRole("button", { name: "Unpin Monday standup" }));
     await waitFor(() => expect(rowsUnder(list, /^Continue 3/)).not.toContain("Monday standup"));
   });
 
@@ -418,7 +421,7 @@ describe("All notes Home", () => {
 
     // A note with a type stands for the rest.
     fireEvent.click(await within(list).findByRole("button", { name: "Spec A and 3 more" }));
-    expect(within(list).getByText("2 specs, 1 decision and 1 without a type")).toBeVisible();
+    expect(await within(list).findByText("2 specs, 1 decision and 1 without a type")).toBeVisible();
 
     const event = await leaf("4 notes saved together");
     expect(within(event).getAllByRole("listitem")).toHaveLength(4);
@@ -438,9 +441,11 @@ describe("All notes Home", () => {
     const list = await table();
 
     expect(await screen.findByText("4 notes in 2 folders,")).toBeVisible();
-    expect(rowsUnder(list, /^Top folder 1/)).toEqual(["Everything"]);
-    expect(rowsUnder(list, /^log 2/)).toEqual(["one", "two"]);
-    expect(within(list).queryByRole("heading", { name: /^Changed/ })).toBeNull();
+    await waitFor(() => expect(rowsUnder(list, /^Top folder 1/)).toEqual(["Everything"]));
+    await waitFor(() => expect(rowsUnder(list, /^log 2/)).toEqual(["one", "two"]));
+    await waitFor(() =>
+      expect(within(list).queryByRole("heading", { name: /^Changed/ })).toBeNull(),
+    );
     // Home has every note in hand, so it does not count folders.
     expect(http.count("GET", "/api/v1/ontology/shape")).toBe(0);
     expect(await leaf("Everything")).toBeVisible();
@@ -459,8 +464,8 @@ describe("All notes Home", () => {
     const list = await table();
 
     await within(list).findByRole("button", { name: "journal" });
-    expect(rowsUnder(list, /^Folders/)).toEqual(["journal", "specs"]);
-    expect(within(list).queryByRole("link", { name: "Entry 0" })).toBeNull();
+    await waitFor(() => expect(rowsUnder(list, /^Folders/)).toEqual(["journal", "specs"]));
+    await waitFor(() => expect(within(list).queryByRole("link", { name: "Entry 0" })).toBeNull());
     expect(await leaf("journal")).toBeVisible();
   });
 });
@@ -542,7 +547,7 @@ describe("Home's answer", () => {
 
     expect(await screen.findByText("The last check could not be read.")).toBeVisible();
     expect(await within(list).findByRole("link", { name: "Monday standup" })).toBeVisible();
-    expect(within(list).getByRole("link", { name: "Search spec" })).toBeVisible();
+    expect(await within(list).findByRole("link", { name: "Search spec" })).toBeVisible();
   });
 });
 
@@ -663,10 +668,12 @@ describe("Recently changed", () => {
     expect(await screen.findByText(/changed today|last change was/)).toBeVisible();
     fireEvent.click(await screen.findByRole("button", { name: "Mark caught up" }));
     expect(await screen.findByText(/^Nothing changed since you caught up/)).toBeVisible();
-    expect(within(list).getByRole("heading", { name: "You were caught up here" })).toBeVisible();
+    expect(
+      await within(list).findByRole("heading", { name: "You were caught up here" }),
+    ).toBeVisible();
     expect(screen.getByRole("button", { name: "Mark caught up" })).toBeDisabled();
     // The list is bounded, so it still says so.
-    expect(within(list).getByText(/These are the newest 1 of 9 notes\./)).toBeVisible();
+    expect(await within(list).findByText(/These are the newest 1 of 9 notes\./)).toBeVisible();
   });
 
   it("moves the marker to a change in the middle, from its row and from the leaf", async () => {
@@ -680,8 +687,12 @@ describe("Recently changed", () => {
       within(await leaf("Monday standup")).getByRole("button", { name: "Caught up" }),
     );
     expect(await screen.findByText(/^1 note changed since you caught up/)).toBeVisible();
-    expect(rowsUnder(list, /^Since you caught up/)).toEqual(["Tuesday standup"]);
-    expect(rowsUnder(list, /^You were caught up here/)).toEqual(["Monday standup"]);
+    await waitFor(() =>
+      expect(rowsUnder(list, /^Since you caught up/)).toEqual(["Tuesday standup"]),
+    );
+    await waitFor(() =>
+      expect(rowsUnder(list, /^You were caught up here/)).toEqual(["Monday standup"]),
+    );
   });
 
   it("never reports a failed read as nothing changed, and retries it", async () => {
@@ -714,7 +725,9 @@ describe("Recently changed", () => {
     expect(await screen.findByText("Checking for newer changes…")).toBeVisible();
     expect(screen.queryByText(/^Nothing changed/)).toBeNull();
     expect(screen.getByRole("button", { name: "Mark caught up" })).toBeDisabled();
-    expect(within(list).queryByRole("button", { name: "Caught up to here" })).toBeNull();
+    await waitFor(() =>
+      expect(within(list).queryByRole("button", { name: "Caught up to here" })).toBeNull(),
+    );
 
     refresh.resolve({ error: "boom" }, 500);
     expect(await screen.findByText(/Newer changes could not be loaded/)).toBeVisible();
@@ -726,7 +739,9 @@ describe("Recently changed", () => {
     serveRecent([TUESDAY, MONDAY]);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText(/^1 note changed since you caught up/)).toBeVisible();
-    expect(rowsUnder(list, /^Since you caught up/)).toEqual(["Tuesday standup"]);
+    await waitFor(() =>
+      expect(rowsUnder(list, /^Since you caught up/)).toEqual(["Tuesday standup"]),
+    );
   });
 
   it("fails in its own block on Home, with the rest still there", async () => {
@@ -737,7 +752,7 @@ describe("Recently changed", () => {
 
     expect(await within(list).findByRole("alert")).toHaveTextContent(/recent changes/);
     expect(await within(list).findByRole("link", { name: "Search spec" })).toBeVisible();
-    expect(within(list).queryByText("Nothing has changed yet.")).toBeNull();
+    await waitFor(() => expect(within(list).queryByText("Nothing has changed yet.")).toBeNull());
     expect(screen.getByRole("button", { name: "Mark caught up" })).toBeDisabled();
   });
 });
@@ -768,9 +783,11 @@ describe("Browse all notes", () => {
     expect(param("home")).toBe("map");
     const types = await table("All notes by type");
     expect(await screen.findByText(/6 have a type and 3 do not\./)).toBeVisible();
-    expect(rowsUnder(types, /^Delivery & planning 6/)).toEqual(["Specs", "Decisions"]);
+    await waitFor(() =>
+      expect(rowsUnder(types, /^Delivery & planning 6/)).toEqual(["Specs", "Decisions"]),
+    );
 
-    fireEvent.click(within(types).getByRole("button", { name: "Decisions" }));
+    fireEvent.click(await within(types).findByRole("button", { name: "Decisions" }));
     expect(param("area")).toBe("type:Decision");
     const decisions = await leaf("Decisions");
     fireEvent.click(within(decisions).getByRole("button", { name: "List them all" }));
@@ -832,14 +849,16 @@ describe("Browse all notes", () => {
     expect(await within(list).findByText(/These are the first 4 areas of 4/)).toBeVisible();
     expect(first).toHaveLength(1);
     expect(first[0]).toBeGreaterThan(200);
-    expect(rowsUnder(list, /^Areas 4/)).toEqual([
-      "Platform",
-      "API",
-      "Rider experience",
-      "Trip booking",
-    ]);
+    await waitFor(() =>
+      expect(rowsUnder(list, /^Areas 4/)).toEqual([
+        "Platform",
+        "API",
+        "Rider experience",
+        "Trip booking",
+      ]),
+    );
 
-    fireEvent.click(within(list).getByRole("link", { name: "Rider experience" }));
+    fireEvent.click(await within(list).findByRole("link", { name: "Rider experience" }));
     const area = await leaf("Rider experience");
     fireEvent.click(within(area).getByRole("button", { name: "Trip booking" }));
     expect(await leaf("Trip booking")).toBeVisible();
@@ -866,7 +885,7 @@ describe("Browse all notes", () => {
     renderHome();
     const list = await table("All notes by folder");
 
-    fireEvent.click(within(list).getByRole("button", { name: "Newest change" }));
+    fireEvent.click(await within(list).findByRole("button", { name: "Newest change" }));
     expect(param("sort")).toBe("latest");
     const sorted = window.location.href;
 
@@ -963,6 +982,8 @@ describe("Home's reads", () => {
     // Opened notes and pins are here while the recent list is not, so the lookup waits.
     await within(list).findByRole("link", { name: "in-list" });
     expect(calls).toEqual([]);
+    // A type nobody has looked up yet is not "No type".
+    expect(within(list).queryByText("No type")).toBeNull();
 
     const inList = saved("recent/in-list.md", "Recent Title", now - 60, "Spec");
     recent.resolve({ count: 120, notes: [inList] });

@@ -174,13 +174,15 @@ function AboutCounts({ home }: { home: WorkspaceHomeData }) {
 function continueNotes({ home, pinned }: HomeContext) {
   const { guide } = home;
 
-  const listed = (note: HomeNote, type?: string | null): ListedNote => {
+  const listed = (note: HomeNote, type?: string): ListedNote => {
     const indexed = home.indexed(note.path);
+    // Without a schema no note has a type, so there is none to look up.
+    const unread = type ?? (home.wholeNotesOnly ? null : undefined);
 
     return {
       path: note.path,
       title: indexed?.title ?? note.title,
-      type: indexed?.type ?? type ?? null,
+      type: indexed ? indexed.type : unread,
       updatedAt: indexed?.updatedAt ?? null,
     };
   };

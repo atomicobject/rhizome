@@ -419,7 +419,7 @@ const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 
 /** Markdown inline text as plain words: links keep their text, emphasis and code marks go. */
-export function inlineText(markdown: string): string {
+function inlineText(markdown: string): string {
   return markdown
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
@@ -434,7 +434,7 @@ export function inlineText(markdown: string): string {
 const SENTENCE_MAX = 220;
 
 /** The first sentence of a paragraph, cut at a word when a run-on sentence goes long. */
-export function firstSentence(text: string): string {
+function firstSentence(text: string): string {
   const match = /^.+?[.!?](?=\s+[A-Z0-9"“(]|$)/.exec(text);
   const sentence = (match ? match[0] : text).trim();
 

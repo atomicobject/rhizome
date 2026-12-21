@@ -329,9 +329,6 @@ export function useWorkspaceHomeData(props: ViewRuntimeProps, mapping: boolean) 
   return {
     summary,
     summaryQuery,
-    catalog,
-    vaultName,
-    validationAt: status.data?.validation?.computedAt,
     total,
     folderCounts,
     folders,
@@ -345,7 +342,6 @@ export function useWorkspaceHomeData(props: ViewRuntimeProps, mapping: boolean) 
     pins,
     marker,
     canPin: vaultKey !== null,
-    intro,
     /** The guide by its own first heading, once its text is read. */
     guide,
     /** The first index of a vault: its lists wait, but its files can be read. */
@@ -364,7 +360,7 @@ export function useWorkspaceHomeData(props: ViewRuntimeProps, mapping: boolean) 
     groups,
     groupHomes,
     names,
-    typeLabel: (type: string | null) => (type ? names.get(type)?.label : undefined),
+    typeLabel: (type: string | null | undefined) => (type ? names.get(type)?.label : undefined),
     /** What the index says of a note, for lists that name it only by path. */
     indexed: (path: string) => recentByPath.get(path) ?? extraTitles?.get(path),
   };

@@ -52,8 +52,14 @@ const ICON = { size: 16, strokeWidth: 1.5, absoluteStrokeWidth: true, "aria-hidd
 
 export const HomeIcon = ({ icon: Icon }: { icon: LucideIcon }) => <Icon {...ICON} />;
 
-/** A note as a Home list shows it, whichever read it came from. */
-export type ListedNote = HomeNote & { type: string | null; updatedAt: number | null };
+/**
+ * A note as a Home list shows it, whichever read it came from. Its type is null
+ * when it has none, and undefined until Home has looked it up.
+ */
+export type ListedNote = HomeNote & {
+  type: string | null | undefined;
+  updatedAt: number | null;
+};
 
 /** The folder that holds a note, in full, or "" at the top level. */
 export const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
@@ -66,7 +72,9 @@ function shortFolder(path: string) {
 }
 
 /** A note's type in its colour; the folder says more for a note without one. */
-export function TypeCell({ type, path, home }: { type: string | null; path: string } & Homed) {
+export function TypeCell({ type, path, home }: Pick<ListedNote, "type" | "path"> & Homed) {
+  if (type === undefined) return null;
+
   const label = home.typeLabel(type);
 
   if (type && label)

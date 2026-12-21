@@ -98,7 +98,7 @@ export function NoteLeaf({
           </>
         ) : (
           <>
-            <Mark kind="type" fill="ring" label="No type" />
+            {type === null && <Mark kind="type" fill="ring" label="No type" />}
             {folderOf(path) ? (
               <>
                 Note in <code>{folderOf(path)}</code>

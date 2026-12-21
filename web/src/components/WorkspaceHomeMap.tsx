@@ -461,8 +461,9 @@ export function FolderLeaf({ folder, context }: { folder: string; context: HomeC
 
   const entry = home.folders.find((each) => each.folder === folder);
 
+  // A folder whose name starts with a dot is an app's own, such as .obsidian.
   const entries = (tree.data?.entries ?? []).filter(
-    (item) => path !== undefined || item.kind === "note",
+    (item) => item.kind === "note" || (path !== undefined && !item.name.startsWith(".")),
   );
 
   const list = () => services.onOpenSearch?.({ folder });
