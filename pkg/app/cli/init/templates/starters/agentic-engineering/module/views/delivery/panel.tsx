@@ -292,7 +292,7 @@ function InHand({ ctx, page, path }: { ctx: Context; page: string; path: string 
       {!home && decide.length > 0 && (
         <Block title="Decide" count={decide.length} all={{ view: VIEW.work, tab: "owed" }}>
           {decide.slice(0, limit).map((d) => (
-            <li key={d.key} title={`${d.text}\nFrom ${d.from}`}>
+            <li key={d.key} className="aep-owed" title={`${d.text}\nFrom ${d.from}`}>
               <RecordLink path={d.path} className="aep-row">
                 <Row
                   icon={Diamond}
