@@ -1,4 +1,4 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import { getPublicValidationDiagnostics } from "../api/publicClient";
@@ -65,6 +65,8 @@ export function useValidationDiagnostics(
       ),
     initialPageParam: "",
     getNextPageParam: (page) => page.nextCursor,
+    // The open finding stays in place until a new filter or generation answers.
+    placeholderData: keepPreviousData,
     enabled: enabled && generation !== null && generation > 0,
   });
 

@@ -71,7 +71,12 @@ function envelope(actions: ValidationActionSnapshot[] = [], fingerprint = "plan-
       affectedNoteCount: 10,
       repairActionCount: actions.length,
       repairPlanFingerprint: fingerprint || undefined,
-      checks: [],
+      checks: ["ontology", "broken_links"].map((check) => ({
+        check,
+        outcome: "completed" as const,
+        issueCount: 1,
+        durationMs: 1,
+      })),
       issueCodes: ["type_ambiguous", "unknown_declared_type", "broken_link"],
       actions,
     },
@@ -80,6 +85,28 @@ function envelope(actions: ValidationActionSnapshot[] = [], fingerprint = "plan-
 
 function page(diagnostics: ValidationDiagnostic[], nextCursor?: string) {
   return jsonReply({ generation: 1, total: diagnostics.length, diagnostics, nextCursor });
+}
+
+/** Opens the kinds list, or the kind or case with this name in it. */
+async function openKind(name?: RegExp) {
+  fireEvent.click(await screen.findByRole("tab", { name: "By kind" }));
+  const kinds = await screen.findByRole("table", { name: "Issue kinds" });
+
+  if (name) fireEvent.click(await within(kinds).findByRole("button", { name }));
+
+  return kinds;
+}
+
+const COACHING_CASE = /^Ambiguous type:\s*CoachingSession, Meeting$/;
+
+function filterKind(option: RegExp) {
+  fireEvent.click(screen.getByRole("button", { name: /^Filter/ }));
+  const select = screen.getByRole("combobox", { name: "Issue kind" });
+  fireEvent.change(select, {
+    target: {
+      value: within(select).getByRole<HTMLOptionElement>("option", { name: option }).value,
+    },
+  });
 }
 
 const diagnosticRequests = () => http.requests("GET", "/api/v1/validation/diagnostics");
@@ -94,24 +121,21 @@ it("lists kinds with nested variants from one grouped read and collapses a singl
   http.on("GET", "/api/v1/validation/diagnostics", () => page([ambiguous("a.md")]));
   renderWithQueryClient(<NotesIssuesHome validationEnvelope={envelope()} onOpenNote={vi.fn()} />);
 
-  const kinds = screen.getByRole("group", { name: "Issue kinds" });
+  const kinds = await openKind();
 
   const rows = () =>
-    [...kinds.querySelectorAll<HTMLElement>("[data-kind-key]")].map((row) => [
-      row.querySelector(".problems-kinds__label")?.textContent,
-      row.querySelector(".problems-kind__count")?.textContent,
-      row.querySelector(".problems-kinds__meta")?.textContent ?? null,
-      row.classList.contains("is-variant"),
-    ]);
+    [...kinds.querySelectorAll<HTMLElement>("[data-row]")].map((row) =>
+      [...row.querySelectorAll("[role=cell]")].slice(1).map((cell) => cell.textContent),
+    );
 
-  await waitFor(() => expect(rows()).toHaveLength(6));
+  await waitFor(() => expect(rows()).toHaveLength(5));
+  // A case names its kind for assistive technology only. Fixable is empty: nothing here is.
   expect(rows()).toEqual([
-    ["All issues", "10", null, false],
-    ["Ambiguous type", "4", "Ontology", false],
-    ["CoachingSession, Meeting", "3", null, true],
-    ["Meeting, Note", "1", null, true],
-    ["Unknown declared type", "2", "Mtg", false],
-    ["Broken link", "4", "Broken links", false],
+    ["Ambiguous type", "Ontology", "", "4"],
+    ["Ambiguous type: CoachingSession, Meeting", "3"],
+    ["Ambiguous type: Meeting, Note", "1"],
+    ["Unknown declared type Mtg", "Ontology", "", "2"],
+    ["Broken link", "Broken links", "", "4"],
   ]);
   expect(http.count("POST", "/api/v1/validation/groups")).toBe(1);
 });
@@ -126,7 +150,9 @@ it("requests only the variant selected in Briefing from the first read", async (
       onOpenNote={vi.fn()}
     />,
   );
-  await screen.findByText(coaching.label, { selector: ".problems-findings__variant" });
+  const leaf = await screen.findByRole("article", { name: "Ambiguous type" });
+  expect(leaf).toHaveTextContent(`Case${coaching.label}`);
+  await waitFor(() => expect(diagnosticRequests()).not.toHaveLength(0));
   expect(diagnosticRequests().map(({ query }) => Object.fromEntries(query))).toEqual([
     expect.objectContaining(initialKind),
   ]);
@@ -136,12 +162,7 @@ it("reads the findings of a selected variant or collapsed kind by code and varia
   http.on("GET", "/api/v1/validation/diagnostics", () => page([ambiguous("a.md")]));
   renderWithQueryClient(<NotesIssuesHome validationEnvelope={envelope()} onOpenNote={vi.fn()} />);
 
-  const kinds = screen.getByRole("group", { name: "Issue kinds" });
-  fireEvent.click(
-    await within(kinds).findByRole("button", {
-      name: /^Ambiguous type: CoachingSession, Meeting,/,
-    }),
-  );
+  const kinds = await openKind(COACHING_CASE);
 
   await waitFor(() =>
     expect(
@@ -152,25 +173,14 @@ it("reads the findings of a selected variant or collapsed kind by code and varia
     ).toBe(true),
   );
 
-  const findings = screen.getByText("CoachingSession, Meeting", {
-    selector: ".problems-findings__variant",
-  });
-
-  expect(findings.closest("header")).toHaveTextContent("matches the selectors of more than one");
+  const leaf = screen.getByRole("article", { name: "Ambiguous type" });
+  expect(leaf).toHaveTextContent("matches the selectors of more than one");
+  expect(leaf).toHaveTextContent("CaseCoachingSession, Meeting");
 
   // Arrow keys move the kind selection without a pointer.
-  const variantRow = within(kinds).getByRole("button", {
-    name: /^Ambiguous type: CoachingSession, Meeting,/,
-  });
-
-  variantRow.focus();
-  fireEvent.keyDown(variantRow, { key: "ArrowDown" });
-  fireEvent.keyDown(
-    within(kinds).getByRole("button", { name: /^Ambiguous type: Meeting, Note,/ }),
-    {
-      key: "ArrowDown",
-    },
-  );
+  within(kinds).getByRole("button", { name: COACHING_CASE }).focus();
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
   await waitFor(() =>
     expect(within(kinds).getByRole("button", { name: /^Unknown declared type/ })).toHaveFocus(),
   );
@@ -187,44 +197,32 @@ it("reads the findings of a selected variant or collapsed kind by code and varia
 it("falls back to every issue when filters remove the selected variant", async () => {
   http.on("POST", "/api/v1/validation/groups", (request) => {
     // SAFETY: the component posts a typed issue-group request.
-    const body = JSON.parse(request.body || "{}") as { filter?: { code?: string } };
+    const body = JSON.parse(request.body || "{}") as { filter?: { check?: string } };
 
     return jsonReply({
       generation: 1,
-      groups: groups.filter((item) => !body.filter?.code || item.code === body.filter.code),
+      groups: groups.filter((item) => !body.filter?.check || item.check === body.filter.check),
     });
   });
   http.on("GET", "/api/v1/validation/diagnostics", () => page([ambiguous("a.md")]));
   renderWithQueryClient(<NotesIssuesHome validationEnvelope={envelope()} onOpenNote={vi.fn()} />);
 
-  const kinds = screen.getByRole("group", { name: "Issue kinds" });
-  fireEvent.click(
-    await within(kinds).findByRole("button", {
-      name: /^Ambiguous type: CoachingSession, Meeting,/,
-    }),
-  );
-  await screen.findByText("CoachingSession, Meeting", { selector: ".problems-findings__variant" });
+  await openKind(COACHING_CASE);
+  fireEvent.click(await screen.findByRole("button", { name: "Show findings" }));
+  await screen.findByText(/match CoachingSession, Meeting\./);
 
-  fireEvent.change(screen.getByRole("combobox", { name: "Issue" }), {
-    target: { value: "broken_link" },
+  fireEvent.click(screen.getByRole("button", { name: /^Filter/ }));
+  fireEvent.change(screen.getByRole("combobox", { name: "Check" }), {
+    target: { value: "broken_links" },
   });
 
-  expect(
-    await within(kinds).findByRole("button", { name: /^Broken link, .*, 4 issues$/ }),
-  ).toBeVisible();
-  await waitFor(() =>
-    expect(within(kinds).queryAllByRole("button", { name: /^Ambiguous type/ })).toHaveLength(0),
-  );
-  expect(
-    await screen.findByText("All issues", { selector: ".problems-findings__title *" }),
-  ).toBeVisible();
-  await waitFor(() =>
-    expect(
-      diagnosticRequests().some(
-        ({ query }) => query.get("code") === "broken_link" && !query.has("variant"),
-      ),
-    ).toBe(true),
-  );
+  expect(await screen.findByText(/match broken links\./i)).toBeVisible();
+  await waitFor(() => {
+    const last = diagnosticRequests().at(-1)?.query;
+
+    expect(last?.get("check")).toBe("broken_links");
+    expect(last?.has("variant")).toBe(false);
+  });
 });
 
 it("drops the selected case as soon as the check or kind filter changes", async () => {
@@ -233,18 +231,11 @@ it("drops the selected case as soon as the check or kind filter changes", async 
     <NotesIssuesHome validationEnvelope={envelope()} onOpenNote={vi.fn()} onStageOps={vi.fn()} />,
   );
 
-  const kinds = screen.getByRole("group", { name: "Issue kinds" });
-
-  fireEvent.click(
-    await within(kinds).findByRole("button", {
-      name: /^Ambiguous type: CoachingSession, Meeting,/,
-    }),
-  );
+  await openKind(COACHING_CASE);
   await screen.findByRole("button", { name: "Set type: Meeting on 3 notes" });
 
-  fireEvent.change(screen.getByRole("combobox", { name: "Issue" }), {
-    target: { value: "broken_link" },
-  });
+  fireEvent.click(screen.getByRole("tab", { name: "By file" }));
+  filterKind(/^Broken link/);
 
   // The previous counts may stay on screen, but the old case is no longer actionable.
   expect(screen.queryByRole("button", { name: /^Set type:/ })).toBeNull();
@@ -272,12 +263,7 @@ it("stages one type edit per note across every page in a single stageOps call", 
     />,
   );
 
-  const kinds = screen.getByRole("group", { name: "Issue kinds" });
-  fireEvent.click(
-    await within(kinds).findByRole("button", {
-      name: /^Ambiguous type: CoachingSession, Meeting,/,
-    }),
-  );
+  await openKind(COACHING_CASE);
   fireEvent.click(await screen.findByRole("button", { name: "Set type: Meeting on 3 notes" }));
 
   await waitFor(() => expect(stageOps).toHaveBeenCalledTimes(1));
@@ -317,12 +303,7 @@ it("reports a failed type choice without staging part of the case", async () => 
     <NotesIssuesHome validationEnvelope={envelope()} onOpenNote={vi.fn()} onStageOps={stageOps} />,
   );
 
-  const kinds = screen.getByRole("group", { name: "Issue kinds" });
-  fireEvent.click(
-    await within(kinds).findByRole("button", {
-      name: /^Ambiguous type: CoachingSession, Meeting,/,
-    }),
-  );
+  await openKind(COACHING_CASE);
   fireEvent.click(
     await screen.findByRole("button", { name: "Set type: CoachingSession on 3 notes" }),
   );

@@ -53,8 +53,7 @@
   .chat-message,
   .agent-message,
   .task-head,
-  .task-run__head,
-  .problem-detail {
+  .task-run__head {
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -233,19 +232,8 @@
   .configured-card__move-menu button,
   .search-workspace__filters :is(input, select),
   .task-back,
-  .task-table__open,
-  .problems-toolbar button,
-  .problems-row {
+  .task-table__open {
     min-height: 44px;
-  }
-
-  .validation-checks__list {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .validation-checks__list li > * {
-    padding-right: 8px;
-    overflow-wrap: anywhere;
   }
 
   .task-table {
@@ -268,8 +256,6 @@
   .task-button,
   .task-ghost-button,
   .task-icon-button,
-  .problems-toolbar :is(select, input),
-  .problem-detail__back,
   .body-section__open,
   .ontology-pane__controls button,
   .configured-view__enum-trigger,

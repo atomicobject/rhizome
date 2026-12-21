@@ -65,7 +65,7 @@ type Props = {
   onSelectCollection: (typeName: string) => void;
   onSelectGroup?: (group: string) => void;
   onOpenIssues?: (scope?: ProblemsTarget) => void;
-  onSelectIssue?: (issueKey: string | null) => void;
+  onSelectIssue?: (issueKey: string | null, options: { replace: boolean }) => void;
   onStageOps: (ops: OntologyEditOp[]) => Promise<void>;
   onPresentation?: (id: string | null) => void;
   onOpenNode?: ViewServices["onOpenNode"];
@@ -219,6 +219,7 @@ export const HomeTab = memo(function HomeTab({
         onStageOps={onStageOps}
         key={location.issueScope?.kind === "group" ? JSON.stringify(location.issueScope) : "scope"}
         scope={location.issueScope?.kind === "group" ? null : location.issueScope}
+        onShowAll={() => openIssues()}
         initialKind={location.issueScope?.kind === "group" ? location.issueScope : null}
         selectedIssueKey={location.issueKey}
         onSelectIssue={onSelectIssue}

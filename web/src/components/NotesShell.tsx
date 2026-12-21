@@ -331,7 +331,7 @@ export function NotesShell({ active = true }: { active?: boolean }) {
   }, []);
 
   const selectIssue = useCallback(
-    (issueKey: string | null) => {
+    (issueKey: string | null, { replace }: { replace: boolean }) => {
       if (
         tabs.activeId !== "collection:issues" ||
         location.selection.kind !== "issues" ||
@@ -344,7 +344,7 @@ export function NotesShell({ active = true }: { active?: boolean }) {
           issueScope: location.issueScope,
           issueKey,
         }),
-        true,
+        replace,
       );
     },
     [location.issueKey, location.issueScope, location.selection, tabs.activeId],

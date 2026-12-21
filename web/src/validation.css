@@ -1,55 +1,245 @@
-/* Problems: moved verbatim from notes-shell.css. */
+/* Problems and the repair review: what their lists and leaves add to the Ledger. */
 
-/* Problems, clean: the checks that ran, listed in place of an empty panel.
-   Each row leads with the check's name, then a compact success mark and what
-   the check found; the zero issue count is already in the strip. */
-.validation-checks {
-  padding: var(--sp-2) 0;
+.problems-workspace {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
 }
 
-.validation-checks__list {
-  display: grid;
-  grid-template-columns: 160px minmax(0, 1fr);
+.problems-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* When the result was made, then what can be done with all of it. */
+.problems-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 20px;
+}
+
+.problems-actions > .rz-text-button:disabled {
+  color: var(--text-faint);
+  text-decoration: none;
+  cursor: default;
+}
+
+.problems-actions__error,
+.problems-error,
+.problems-notice[data-tone="risk"] {
+  color: var(--accent-ink);
+}
+
+/* A condition of the result, in the column where titles sit. */
+.problems-notice {
   margin: 0;
+  padding: 9px 16px 9px calc(var(--gutter) + var(--gut) + var(--mark) + 12px - var(--no-marks));
+  border-bottom: 1px solid var(--rule-faint);
+  color: var(--warning-ink);
+  font-size: var(--fs-sm);
+  line-height: 20px;
+}
+
+.problems-quiet {
+  color: var(--text-muted);
+}
+
+.problems-workspace code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+.problems-more {
+  align-items: center;
+  min-height: 44px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.problems-more > div {
+  grid-column: 2 / -1;
+}
+
+/* A case hangs under its kind; the case is the lighter of the two. */
+.problems-case .rz-row-main {
+  padding-left: 18px;
+}
+
+.problems-case:not([data-selected]) .rz-row-title,
+.problems-variant {
+  font-weight: 400;
+}
+
+.problems-variant {
+  color: var(--text-muted);
+}
+
+/* A file in a leaf is a place to go, so it is a link in ink's place. */
+.problems-path {
+  max-width: 100%;
   padding: 0;
-  list-style: none;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
 }
 
-.validation-checks__list li {
-  display: contents;
+.problems-path:hover {
+  text-decoration-color: currentColor;
 }
 
-.validation-checks__list li > * {
+.problems-path:disabled {
+  color: inherit;
+  text-decoration: none;
+  cursor: default;
+}
+
+.problems-nav {
   display: flex;
   align-items: center;
-  min-height: 34px;
-  padding-right: var(--sp-7);
-  border-bottom: 1px solid var(--border-faint);
-  font-size: var(--fs-base);
+  gap: 2px;
+  margin: -3px -5px -3px 0;
+  font-variant-numeric: tabular-nums;
 }
 
-.validation-checks__list strong {
-  color: var(--text);
-  font-weight: 500;
-}
-
-.validation-checks__list .validation-checks__result {
-  font-size: var(--fs-sm);
-  gap: var(--sp-2);
-  overflow: hidden;
+.problems-nav button {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
   color: var(--text-muted);
+  cursor: pointer;
+}
+
+.problems-nav button:hover:enabled {
+  background: var(--row-hover);
+  color: var(--text);
+}
+
+.problems-nav button:disabled {
+  color: var(--border-strong);
+  cursor: default;
+}
+
+.problems-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.problems-types > p {
+  flex-basis: 100%;
+}
+
+/* ---- Repairs in a finding ---- */
+.problems-repairs {
+  display: grid;
+  margin-top: 10px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-md);
+}
+
+.problems-repair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 12px;
+}
+
+label.problems-repair {
+  grid-template-columns: auto minmax(0, 1fr);
+  cursor: pointer;
+}
+
+.problems-repair + .problems-repair {
+  border-top: 1px solid var(--rule-faint);
+}
+
+.problems-repair > input {
+  margin: 3px 0 0;
+}
+
+.problems-repair > span {
+  display: grid;
+  gap: 2px;
+}
+
+.problems-repair strong {
+  font-weight: 600;
+}
+
+.problems-repair :is(small, span > span) {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.problems-repair span > code {
+  display: block;
+  margin-top: 4px;
+  padding: 4px 8px;
+  overflow-x: auto;
+  border-radius: var(--r);
+  background: var(--row-hover);
   white-space: nowrap;
+  user-select: all;
 }
 
-.validation-checks__mark {
+/* ---- The step that ends a review, across the foot of the page ---- */
+.ledger-bar {
+  display: flex;
   flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 8px max(20px, (100% - var(--ledger-max)) / 2 + 20px);
+  border-top: 1px solid var(--rule);
+  background: var(--leaf);
   font-size: var(--fs-base);
-  color: var(--success);
-  font-weight: 700;
 }
 
-.problems-workspace > :not(.view-header) {
-  width: 100%;
-  max-width: 1320px;
-  margin-inline: auto;
+.ledger-bar > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (pointer: coarse) {
+  .problems-nav button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .problems-actions {
+    align-items: center;
+    row-gap: 0;
+    margin-block: 0 -11px;
+  }
+
+  .problems-actions > .rz-text-button,
+  .ledger-bar > button {
+    min-height: 44px;
+  }
+}
+
+/* A choice in the list is ticked in place, above the row's own target. */
+.problems-workspace .rz-gutter-mark > input {
+  position: relative;
+  z-index: 1;
+  margin: 0;
 }

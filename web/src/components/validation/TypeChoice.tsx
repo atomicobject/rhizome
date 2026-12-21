@@ -76,27 +76,33 @@ export function TypeChoice({
   };
 
   return (
-    <div className="problems-resolve" role="group" aria-label="Choose a type">
+    <div className="problems-types" role="group" aria-label="Choose a type">
       {types.map((type) => (
-        <button key={type} type="button" disabled={busy} onClick={() => void choose(type)}>
+        <button
+          key={type}
+          type="button"
+          className="button"
+          disabled={busy}
+          onClick={() => void choose(type)}
+        >
           {outcome && "staging" in outcome && outcome.staging === type
             ? "Staging…"
             : `Set type: ${type} on ${noteCount} ${noteCount === 1 ? "note" : "notes"}`}
         </button>
       ))}
       {outcome && "staged" in outcome && (
-        <p className="problems-resolve__status" role="status">
+        <p role="status">
           Staged <code>type: {outcome.staged}</code> on {outcome.count}{" "}
-          {outcome.count === 1 ? "note" : "notes"}.
+          {outcome.count === 1 ? "note" : "notes"}.{" "}
           {onReviewChanges && (
-            <button type="button" onClick={onReviewChanges}>
+            <button type="button" className="rz-text-button" onClick={onReviewChanges}>
               Review changes
             </button>
           )}
         </p>
       )}
       {outcome && "error" in outcome && (
-        <p className="problems-resolve__status is-error" role="alert">
+        <p className="problems-error" role="alert">
           Could not stage the type change. {outcome.error}
         </p>
       )}
