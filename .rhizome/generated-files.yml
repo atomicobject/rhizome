@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.59.0
   channel: dev
-  commit: 3d9cf8d5f
+  commit: d061a2973
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -34,9 +34,9 @@ written:
   .agents/skills/rhizome/references/custom-views.md: dfb730edf167c7df
   .agents/skills/rhizome/references/custom-views/example.md: 862d5fdcdf57ca1f
   .agents/skills/rhizome/references/custom-views/experience-design.md: be564f56fca3bc4a
-  .agents/skills/rhizome/references/custom-views/experiences.md: 07a7e299b0274931
+  .agents/skills/rhizome/references/custom-views/experiences.md: f68145c322a407ae
   .agents/skills/rhizome/references/custom-views/kit-api.md: 449045d4bcf203f0
-  .agents/skills/rhizome/references/custom-views/ledger.md: cf11670f6aac706f
+  .agents/skills/rhizome/references/custom-views/ledger.md: 039cad5c3b9b3146
   .agents/skills/rhizome/references/custom-views/module-example.md: 0bcc51feb1c7416c
   .agents/skills/rhizome/references/custom-views/mounted-example.md: 83539fcb248d5f19
   .agents/skills/rhizome/references/customization.md: 2b50c719473c50eb
@@ -91,9 +91,9 @@ written:
   .claude/skills/rhizome/references/custom-views.md: dfb730edf167c7df
   .claude/skills/rhizome/references/custom-views/example.md: 862d5fdcdf57ca1f
   .claude/skills/rhizome/references/custom-views/experience-design.md: be564f56fca3bc4a
-  .claude/skills/rhizome/references/custom-views/experiences.md: 07a7e299b0274931
+  .claude/skills/rhizome/references/custom-views/experiences.md: f68145c322a407ae
   .claude/skills/rhizome/references/custom-views/kit-api.md: 449045d4bcf203f0
-  .claude/skills/rhizome/references/custom-views/ledger.md: cf11670f6aac706f
+  .claude/skills/rhizome/references/custom-views/ledger.md: 039cad5c3b9b3146
   .claude/skills/rhizome/references/custom-views/module-example.md: 0bcc51feb1c7416c
   .claude/skills/rhizome/references/custom-views/mounted-example.md: 83539fcb248d5f19
   .claude/skills/rhizome/references/customization.md: 2b50c719473c50eb

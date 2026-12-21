@@ -78,6 +78,8 @@ Pending.
 ## Execution Notes
 
 - 2026-12-21T22:07:26Z: Effort opened. SPEC-0126 gained US13 to US18 and amendments to US3, US6, and US7. Foundation lanes F1, F2, and F3 started from `4807c6ab3`.
+- 2026-12-21T23:00:38Z: F1 is ready to merge. The tokens, the Ledger parts in `web/src/components/ledger/`, the kit exports, the `DESIGN.md` rules, and the reference page `references/custom-views/ledger.md` of the `rhizome` skill are committed. With 5,000 rows mounted, J answers in about 71 ms, and in about 22 ms with 1,000. The web unit tests, all browser suites including Agentic Engineering, KB, and AO KB, and the desktop check pass on its branch.
+- 2026-12-21T23:00:38Z: Two decisions made in F1. A finished status is a quiet check instead of a green dot, so the common state takes no colour. `RecordPage` always shows its whole title, in the note face, and takes `sentence` for a title that is not a name.
 
 ## Deviations
 
@@ -96,4 +98,4 @@ None so far.
 
 ## Status
 
-Active. Foundation lanes F1, F2, and F3 are in progress. The view lanes start when F1's components are committed.
+Active. Foundation lane F1 is ready to merge beside F2 and F3. The view lanes build on its parts.

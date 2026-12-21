@@ -25,7 +25,7 @@ export default function Efforts() {
     <Ledger
       label="Efforts"
       what="efforts"
-      columns={[{ label: "Effort" }, { label: "Governing specs", width: "220px", narrow: "hide" }, { label: "Created", width: "78px", align: "end" }]}
+      columns={[{ label: "Effort" }, { label: "Governing specs", width: "minmax(0, 0.4fr)", narrow: "hide" }, { label: "Created", width: "78px", align: "end" }]}
       status={sectionStatus(query)}
       selection={selection}
       leaf={open && (
@@ -65,7 +65,7 @@ What the reader gets:
 
 ## The parts
 
-`Ledger` takes `label`, `columns`, and its bands and rows as children. The first column is the title and takes the width that is left. The mark has a column of its own before it, 16px wide unless `markWidth` says otherwise. Give every row a mark; if no row has one, set `markWidth={0}`. A column takes `label`, a CSS `width`, `align: "end"` for dates and numbers, `narrow: "hide"` for one the leaf also shows, and `sort` with `onSort`. Without `selection` and `leaf` a row opens its record on a click.
+`Ledger` takes `label`, `columns`, and its bands and rows as children. The first column is the title and takes the width that is left. The mark has a column of its own before it, 16px wide unless `markWidth` says otherwise. Give every row a mark; if no row has one, set `markWidth={0}`. A column takes `label`, a CSS grid track as `width` (a share such as `minmax(0, 0.4fr)` for names, so titles keep the room, and pixels for a date), `align: "end"` for dates and numbers, `narrow: "hide"` for one the leaf also shows, and `sort` with `onSort`. Without `selection` and `leaf` a row opens its record on a click.
 
 **`Row`** is one record. Its children are the cells after the title, one for each column; pass `{null}` for an empty one, and the title runs on over the empty cells next to it. `detail` adds a second line, `wrap` lets a sentence take two, and `actions` are icons under the pointer that repeat the leaf's actions. Spread `citeTarget({ … })` on a `Row` or a `Leaf` so people can attach the record to chat with its data.
 
@@ -142,12 +142,12 @@ What the reader gets:
 
 ## A sidebar panel
 
-**`Panel`**, **`PanelSection`**, **`PanelRow`**, and **`PanelFooter`** draw a panel view (`mount: { kind: panel }`) in the sidebar's colours. A section with a count of 0 should not render. Mark the open record with `current`.
+**`Panel`**, **`PanelSection`**, **`PanelRow`**, and **`PanelFooter`** draw a panel view (`mount: { kind: panel }`) in the panel's own colors, light and dark. Lead with the work in hand, leave out a section with nothing in it and what the open page already shows, and end with one line of upkeep. No row is highlighted, since the sidebar already marks the open page.
 
 ```tsx
 <Panel label="In hand">
   {active.length > 0 && <PanelSection title="Active efforts" count={active.length}>
-    {active.map((effort) => <PanelRow key={effort.path} node={effort.ref} current={effort.path === openPath}
+    {active.map((effort) => <PanelRow key={effort.path} node={effort.ref}
       mark={<Mark fill="half" color="var(--info)" label="Active" />} note={age(effort)}>{effort.name}</PanelRow>)}
   </PanelSection>}
   <PanelFooter><NodeLink node={upkeep.ref}>12 stories to settle</NodeLink></PanelFooter>

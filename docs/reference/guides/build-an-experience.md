@@ -212,7 +212,7 @@ source: { kind: custom, entry: panel.tsx }
 mount: { kind: panel }
 ```
 
-`panel.tsx` lists every policy and marks the one open in the active tab. It reads the same query as the group home, so the server executes it once per index generation for both:
+`panel.tsx` lists the policies, without the one open in the active tab. It reads the same query as the group home, so the server executes it once per index generation for both:
 
 ```tsx
 import { Panel, PanelRow, PanelSection, useGraphQL, useViewContext } from "@rhizome/kit";
@@ -223,23 +223,23 @@ export default function HandbookPanel() {
   const current = context.kind === "node" ? context.ref.notePath : null;
   const query = useGraphQL<{ policy: { ref: { notePath: string; kind: string }; title: string }[] }>(POLICIES);
 
-  const policies = query.data?.policy ?? [];
+  const others = (query.data?.policy ?? []).filter((policy) => policy.ref.notePath !== current);
 
   return (
     <Panel label="Handbook">
-      <PanelSection title="Policies" count={policies.length}>
-        {policies.map((policy) => (
-          <PanelRow key={policy.ref.notePath} node={policy.ref} current={policy.ref.notePath === current}>
-            {policy.title}
-          </PanelRow>
-        ))}
-      </PanelSection>
+      {others.length > 0 && (
+        <PanelSection title={current ? "Other policies" : "Policies"} count={others.length}>
+          {others.map((policy) => (
+            <PanelRow key={policy.ref.notePath} node={policy.ref}>{policy.title}</PanelRow>
+          ))}
+        </PanelSection>
+      )}
     </Panel>
   );
 }
 ```
 
-The panel keeps one page whose subject changes in place, so its component and state survive navigation; `useViewContext()` gives the active subject. Its `useViewPreference` settings belong to the experience, not the subject. `Panel` and its parts take the sidebar's colours in light and dark. Anything else in a panel uses `--panel-text`, `--panel-muted`, and `--panel-faint`.
+The panel keeps one page whose subject changes in place, so its component and state survive navigation; `useViewContext()` gives the active subject. Its `useViewPreference` settings belong to the experience, not the subject. `Panel` and its parts take the panel's colours in light and dark. Anything else in a panel uses `--panel-text`, `--panel-muted`, and `--panel-faint`.
 
 Check the folder with `rzm validate views`, which reports every `experience.yml` problem with its file and field.
 
