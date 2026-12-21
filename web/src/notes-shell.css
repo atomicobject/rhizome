@@ -10,7 +10,7 @@
   margin-left: auto;
   max-width: 100%;
   color: var(--chrome-muted);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   white-space: nowrap;
 }
 
@@ -19,9 +19,21 @@
   font-weight: 600;
 }
 
-.app-shell__notes-tools .has-problems,
-.app-shell__notes-tools .has-problems b {
+/* The page's red and amber are inks for paper and fail on the chrome, so the
+   count takes the chrome's risk colour, and its quiet one while provisional. */
+.app-shell__notes-tools .validation-issue-badge {
+  min-height: 30px;
   color: var(--chrome-risk);
+  font: 500 var(--fs-sm) / 1 var(--font-sans);
+}
+
+.app-shell__notes-tools
+  :is(
+    .validation-issue-badge--running,
+    .validation-issue-badge--stale,
+    .validation-issue-badge--incomplete
+  ) {
+  color: var(--chrome-muted);
 }
 
 /* The vault's counts show in every section and down to the narrow layout,
@@ -868,24 +880,34 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   padding: 0;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--r-md);
-  background: var(--surface);
-  color: var(--text-muted);
+  background: transparent;
+  color: var(--chrome-muted);
   cursor: pointer;
 }
 
-.app-shell__full-window:hover,
+.app-shell__full-window:hover {
+  background: var(--chrome-raised);
+  color: var(--chrome-text);
+}
+
 .app-shell__full-window-exit:hover {
   color: var(--text);
 }
 
-.app-shell__full-window:focus-visible,
 .app-shell__full-window-exit:focus-visible {
   outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* The focus ring's red is too close to the chrome; the section menu's ring is not. */
+.app-shell__header-tools > button:focus-visible,
+.app-shell__notes-tools button:focus-visible {
+  outline: 2px solid var(--chrome-text);
   outline-offset: 1px;
 }
 
@@ -900,6 +922,9 @@
   z-index: 50;
   top: var(--sp-3);
   right: var(--sp-3);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
   box-shadow: var(--shadow);
 }
 
