@@ -1,37 +1,10 @@
 :where(:root[data-phone]) {
-  .view-header__title-row {
-    height: auto;
-    min-height: 48px;
-    flex-wrap: wrap;
-    gap: 4px 8px;
-    padding: 6px 14px;
-  }
-
-  .view-header h2 {
-    flex: 1 1 auto;
-    min-width: 0;
-    max-width: 100%;
-  }
-
-  .view-header__tabs {
-    padding-inline: 14px;
-    gap: 8px;
-    height: 44px;
-  }
-
-  .view-header__tools,
-  .workspace-home__tools,
   .configured-view__toolbar,
   .configured-view__filters-actions {
     max-width: 100%;
     flex-wrap: wrap;
   }
 
-  .workspace-home__tools {
-    gap: 8px;
-  }
-
-  .workspace-home__find kbd,
   .agent-composer__bar kbd,
   .agent-thread--empty .agent-thread__main::after {
     display: none;
@@ -209,15 +182,6 @@
     padding: 10px 12px;
   }
 
-  .view-header .configured-view__find-wrap:has(input:focus) .configured-view__find {
-    position: fixed;
-    inset: 8px 8px auto;
-    width: auto;
-    height: 44px;
-    z-index: 30;
-    box-shadow: var(--shadow);
-  }
-
   .configured-view__filter-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -257,7 +221,6 @@
     min-height: 44px;
   }
 
-  .workspace-home__find,
   .workspace-home__button,
   .chat-starters button,
   .agent-composer__bar button,

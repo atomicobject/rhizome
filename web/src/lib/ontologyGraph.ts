@@ -86,7 +86,7 @@ type VisibleSchemaField = {
  * multi-word name always breaks before its last word, see `nameLines`) and
  * one line of counts. Fields live on the type page, so a card's size follows
  * its text, not its schema, and the whole ontology fits at a zoom where names
- * read at about 14px. Sizes are in card units; ontology.css sets the same type
+ * read at about 14px. Sizes are in card units; atlas.css sets the same type
  * sizes.
  */
 export const NODE_WIDTH = 200;

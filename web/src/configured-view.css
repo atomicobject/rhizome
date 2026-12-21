@@ -1,4 +1,5 @@
 @import "./components/ConfiguredViewRefinements.css";
+@import "./view-header.css";
 .configured-view {
   display: flex;
   flex-direction: column;
@@ -6,380 +7,6 @@
   height: 100%;
   background: var(--surface);
   color: var(--text);
-}
-
-/* ---- View header (SPEC-0126 US3): a quiet title row, then presentation tabs ---- */
-
-.view-header {
-  flex: none;
-  min-width: 0;
-  background: var(--surface);
-  /* A query container is not a stacking context (unlike contain: layout), so
-     the header's menus still paint over the table's sticky headings. */
-  container: view-header / inline-size;
-}
-
-.view-header__title-row {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-4);
-  min-width: 0;
-  height: 56px;
-  padding: 0 var(--sp-4) 0 22px;
-}
-
-.view-header:not(:has(.view-header__tabs)) .view-header__title-row {
-  border-bottom: 1px solid var(--border);
-}
-
-.view-header h2 {
-  flex: none;
-  max-width: 40%;
-  margin: 0;
-  overflow: hidden;
-  color: var(--text);
-  font: 700 var(--fs-xl) / 1.2 var(--font-sans);
-  letter-spacing: -0.01em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.view-header__count {
-  flex: none;
-  color: var(--text-muted);
-  font-size: var(--fs-base);
-  font-variant-numeric: tabular-nums;
-}
-
-.view-header__count:empty:not([data-fallback]) {
-  display: none;
-}
-
-.view-header__count[data-fallback]:empty::before {
-  content: attr(data-fallback);
-}
-
-.view-header__about-info {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  margin-left: -6px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--text-faint);
-  cursor: help;
-}
-
-.view-header__about-info:hover {
-  color: var(--text-muted);
-}
-
-.view-header__about-info:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
-}
-
-.view-header__about {
-  flex: 0 1 auto;
-  min-width: 0;
-  margin-left: var(--sp-1);
-  overflow: hidden;
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.view-header__fact {
-  flex: none;
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-  white-space: nowrap;
-}
-
-.view-header__schema {
-  font: 400 var(--fs-xs) var(--font-mono);
-  text-decoration: none;
-}
-
-.view-header__schema:hover,
-.view-header__schema:focus-visible {
-  color: var(--link);
-  text-decoration: underline;
-}
-
-/* The tools never shrink; the description gives way first. */
-.view-header__tools {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--sp-1);
-  margin-left: auto;
-}
-
-.view-header__tabs {
-  display: flex;
-  align-items: stretch;
-  gap: var(--sp-5);
-  height: 40px;
-  padding: 0 22px;
-  border-bottom: 1px solid var(--border);
-}
-
-/* A group's subtitle beside its title: what its view sets, else the kind. */
-.view-header__subtitle {
-  font-size: var(--fs-base);
-}
-
-.view-header__subtitle:empty:not([data-fallback]) {
-  display: none;
-}
-
-.view-header__subtitle[data-fallback]:empty::before {
-  content: attr(data-fallback);
-}
-
-/* The end of the tab row, which a framed view's header chrome fills. */
-.view-header__tab-tools {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--sp-5);
-  margin-left: auto;
-}
-
-/* The switcher's fit counts its siblings' margins as taken, so its own margin pushes the tools right. */
-.view-header__tabs .view-selector:has(~ .view-header__tab-tools) {
-  margin-right: auto;
-}
-
-.view-header__tabs .view-selector ~ .view-header__tab-tools {
-  margin-left: 0;
-}
-
-.view-header-chrome__button {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 7px;
-  height: 30px;
-  padding: 0 var(--sp-4);
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  font: 500 var(--fs-sm) / 1 var(--font-sans);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.view-header-chrome__button svg {
-  color: var(--text-muted);
-}
-
-.view-header-chrome__button--quiet {
-  padding: 0 var(--sp-2);
-  border-color: transparent;
-  background: transparent;
-  color: var(--text-muted);
-}
-
-.view-header-chrome__button:hover {
-  background: var(--surface-strong);
-}
-
-.view-header-chrome__link {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--link);
-  font: 500 var(--fs-sm) / 20px var(--font-sans);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.view-header-chrome__link:hover {
-  text-decoration: underline;
-}
-
-.view-header-chrome__button:focus-visible,
-.view-header-chrome__link:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
-}
-
-.view-header-chrome__switch {
-  display: inline-flex;
-  flex: none;
-  gap: 2px;
-  height: 30px;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-}
-
-.view-header-chrome__segment {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 9px;
-  border-radius: var(--r);
-  color: var(--text-muted);
-  font: 500 var(--fs-sm) / 1 var(--font-sans);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.view-header-chrome__segment:hover {
-  color: var(--text);
-}
-
-.view-header-chrome__segment:has(:checked) {
-  background: var(--surface-strong);
-  box-shadow: inset 0 0 0 1px var(--border);
-  color: var(--text);
-}
-
-.view-header-chrome__segment:has(:focus-visible) {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
-}
-
-/* Presentations as text tabs with an underline (the selector keeps its toolbar
-   semantics: one Tab stop, arrow keys, pressed state). */
-.view-tabs {
-  display: flex;
-  align-items: stretch;
-  gap: var(--sp-6);
-  min-width: 0;
-  max-width: 100%;
-}
-
-.view-tabs > button {
-  position: relative;
-  display: inline-flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  font: 500 var(--fs-base) / 1 var(--font-sans);
-  cursor: pointer;
-}
-
-.view-tabs > button:hover {
-  color: var(--text);
-}
-
-.view-tabs > button[aria-pressed="true"] {
-  color: var(--text);
-}
-
-.view-tabs > button[aria-pressed="true"]::after {
-  content: "";
-  position: absolute;
-  right: 0;
-  bottom: -1px;
-  left: 0;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--text);
-}
-
-.view-tabs > button:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
-  border-radius: var(--r);
-}
-
-.view-header__tabs .view-selector {
-  align-items: stretch;
-}
-
-.view-header__tabs .view-selector__trailing {
-  align-self: center;
-}
-
-/* Find in view, Filter, and View: quiet ghost controls on the title row. */
-.configured-view__find {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--sp-3);
-  width: 220px;
-  height: 30px;
-  margin-right: var(--sp-2);
-  padding: 0 var(--sp-4);
-  border: 1px solid var(--border-strong);
-  border-radius: 7px;
-  color: var(--text-muted);
-  cursor: text;
-}
-
-.configured-view__find:focus-within {
-  border-color: var(--text-muted);
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
-}
-
-.configured-view__find kbd {
-  flex: none;
-  color: var(--text-faint);
-  font: 500 var(--fs-xs) var(--font-mono);
-}
-
-/* A narrow header drops its least useful text before anything wraps or scrolls. */
-@container view-header (max-width: 760px) {
-  .view-header__about,
-  .view-header__about-info,
-  .view-header__fact:not(.view-header__issues),
-  .configured-view__find kbd {
-    display: none;
-  }
-
-  .configured-view__find {
-    width: 160px;
-  }
-}
-
-.configured-view .configured-view__find .configured-view__search,
-.configured-view__find .configured-view__search {
-  flex: 1;
-  min-width: 0;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--text);
-  font: 400 var(--fs-base) / 28px var(--font-sans);
-}
-
-.configured-view__search::placeholder {
-  color: var(--text-muted);
-}
-
-.configured-view__tool-icon {
-  flex: none;
-  width: 15px;
-  height: 15px;
-}
-
-.configured-view__options-button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  white-space: nowrap;
 }
 
 .configured-view__tool-count {
@@ -447,21 +74,6 @@
 .configured-view__tool-button:disabled {
   color: var(--text-faint);
   cursor: not-allowed;
-}
-
-/* The header's Filter and View are ghost buttons until hovered or open. */
-.configured-view__options > .configured-view__options-button {
-  height: 30px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: var(--fs-base);
-}
-
-.configured-view__options > .configured-view__options-button:hover,
-.configured-view__options > .configured-view__options-button[aria-expanded="true"] {
-  background: var(--surface-sunk);
-  color: var(--text);
 }
 
 .configured-view__refresh {
@@ -638,6 +250,35 @@
 .configured-view__columns-list legend small {
   color: var(--text-faint);
   font-weight: 400;
+}
+
+.configured-view__menu-edit {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  height: 40px;
+  padding: 0 var(--sp-5);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font: 500 var(--fs-base) / 20px var(--font-sans);
+  cursor: pointer;
+}
+
+.configured-view__menu-edit:hover {
+  background: var(--surface-sunk);
+}
+
+.configured-view__menu-edit svg,
+.configured-view__menu-edit kbd {
+  color: var(--text-muted);
+}
+
+.configured-view__menu-edit kbd {
+  margin-left: auto;
+  font: 500 var(--fs-xs) / 1 var(--font-sans);
 }
 
 .configured-view__options-actions {
@@ -2693,16 +2334,6 @@ tr:focus-within .configured-view__boolean-editor .configured-view__cell-clear {
   }
 }
 
-.view-preferences-bar {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--sp-3);
-}
-
-.view-preferences-bar:not(:empty) {
-  padding: 2px var(--sp-3);
-}
-
 /* ---- Quick filters and presets in the Filter menu (SPEC-0112, SPEC-0126) ---- */
 
 .view-facets__set {
@@ -3161,15 +2792,6 @@ tr:focus-within .configured-view__boolean-editor .configured-view__cell-clear {
   margin: 0;
   color: var(--text-faint);
   font-size: var(--fs-xs);
-}
-
-/* The default view in the custom-view menu: a quiet word, not a dot. */
-.view-selector__menu .view-selector__default {
-  margin-left: auto;
-  padding-left: var(--sp-3);
-  color: var(--text-faint);
-  font-size: var(--fs-xs);
-  font-weight: 400;
 }
 
 /* An age ("3h", "30d") is a reading, not evidence: sans with tabular figures. */

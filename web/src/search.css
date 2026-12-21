@@ -1,10 +1,8 @@
 /* Search workspace: moved verbatim from notes-shell.css. */
 
 /* ---- Search ----
-   One centred column shared by the header, the banner, the status line, and
-   the results. The header follows the shared view header: an 18/700 title,
-   its count, and the query as the muted one-line description, then the
-   filters on one row. */
+   The shared header line, which stays while results scroll, then one centred
+   column for the filters, the banner, the status line, and the results. */
 .search-workspace {
   --search-measure: 720px;
   display: flex;
@@ -22,42 +20,15 @@
   margin-inline: auto;
 }
 
+.search-workspace > .view-header {
+  position: sticky;
+  top: 0;
+  width: 100%;
+}
+
 .search-workspace__header {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
   padding: var(--sp-5) 0 var(--sp-4);
   border-bottom: 1px solid var(--border);
-}
-
-.search-workspace__title-row {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-3);
-  min-width: 0;
-}
-
-.search-workspace h1 {
-  flex: none;
-  margin: 0;
-  color: var(--text);
-  font: 700 var(--fs-xl) / 1.2 var(--font-sans);
-  letter-spacing: -0.01em;
-}
-
-.search-workspace__query {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  color: var(--text-muted);
-  font-size: var(--fs-base);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.search-workspace h1 mark {
-  color: inherit;
-  background: transparent;
 }
 
 .search-workspace__filters {

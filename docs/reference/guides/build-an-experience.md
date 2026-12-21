@@ -66,21 +66,25 @@ id: handbook.home
 name: Handbook
 source: { kind: custom, entry: home.tsx }
 mount: { kind: group, group: Handbook, default: true }
+params:
+  - { name: record, kind: string }
 ```
 
 `home.tsx`:
 
 ```tsx
-import { NodeLink, Section, sectionStatus, useGraphQL, useMarkReady } from "@rhizome/kit";
+import { Ask, Empty, Leaf, LeafAction, Ledger, RelativeTime, Row, sectionStatus, useGraphQL, useLedgerSelection, useMarkReady } from "@rhizome/kit";
 import { useEffect } from "react";
 
-type Policy = { ref: { notePath: string; kind: string }; title: string; summary?: string | null };
+type Policy = { ref: { notePath: string; kind: string }; title: string; summary?: string | null; updatedAt: string };
 
-export const POLICIES = `{ policy(first: 500) { ref { notePath kind fragment nodeId } title summary } }`;
+export const POLICIES = `{ policy(first: 500) { ref { notePath kind fragment nodeId } title summary updatedAt } }`;
 
 export default function Home() {
   const query = useGraphQL<{ policy: Policy[] }>(POLICIES);
   const policies = query.data?.policy ?? [];
+  const selection = useLedgerSelection({ ids: policies.map((policy) => policy.ref.notePath), param: "record" });
+  const open = policies.find((policy) => policy.ref.notePath === selection.selected);
   const markReady = useMarkReady();
 
   useEffect(() => {
@@ -88,33 +92,41 @@ export default function Home() {
   }, [query.data, markReady]);
 
   return (
-    <main className="px-5 py-3">
-      <Section title="Policies" count={policies.length} status={sectionStatus(query)} what="policies"
-        empty={policies.length ? undefined : "No policies yet."}>
-        {() => (
-          <ul>
-            {policies.map((policy) => (
-              <li key={policy.ref.notePath} className="py-1">
-                <NodeLink node={policy.ref}>{policy.title}</NodeLink>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
-    </main>
+    <Ledger
+      label="Policies"
+      what="policies"
+      markWidth={0}
+      columns={[{ label: "Policy" }, { label: "Changed", width: "78px", align: "end" }]}
+      status={sectionStatus(query)}
+      selection={selection}
+      leaf={open && (
+        <Leaf kind="Policy" title={open.title} lead={open.summary} actions={<>
+          <LeafAction shortcut="Enter" node={open.ref}>Open</LeafAction>
+          <Ask text={`Explain ${open.ref.notePath}`} />
+        </>} />
+      )}
+    >
+      {policies.map((policy) => (
+        <Row key={policy.ref.notePath} id={policy.ref.notePath} node={policy.ref} title={policy.title}>
+          <RelativeTime value={policy.updatedAt} />
+        </Row>
+      ))}
+      {query.data && policies.length === 0 && <Empty title="No policies yet">Add a note of type Policy and it appears here.</Empty>}
+    </Ledger>
   );
 }
 ```
+
+`Ledger` and `Leaf` are the list and the open record that Rhizome's own pages use. They bring selection, the keyboard, long lists, loading and failure states, and the phone layout, and `param` keeps the open policy on the URL. The installed `rhizome` skill documents every part in `references/custom-views/ledger.md`.
 
 The component is the module's default export: the experience frame renders default exports. An HTML entry, or a module without one, still works but keeps a frame of its own, and validation warns about it.
 
 ### Let Chat inspect a displayed record
 
-People can quote text or pick a readable block in a custom view. If a row represents a record, put its reference and the values that produced the display on the row. For the policy list above, add this attribute to the `li`.
+People can quote text or pick a readable block in a custom view. If a row represents a record, put its reference and the values that produced the display on the row. For the policy list above, spread `citeTarget` from the kit on the `Row`.
 
 ```tsx
-data-rhizome-cite={JSON.stringify({
-  v: 1,
+{...citeTarget({
   label: policy.title,
   inspection: {
     primary: policy.ref,
@@ -129,6 +141,8 @@ data-rhizome-cite={JSON.stringify({
   },
 })}
 ```
+
+In static HTML, write the same object with `v: 1` as the `data-rhizome-cite` attribute.
 
 The user can inspect the saved values in Chat. Their agent can call `inspect_element` with the attachment ID and use the lookup to read the current policy. A computed count can also include the contributing record references, their roles and whether the list is complete. For example, [the Knowledge overview](../../../pkg/app/cli/init/templates/starters/ao-kb/module/views/knowledge/overview.tsx) records which assertions contributed to each topic’s member count. Use the full record locator when the source is an embedded item.
 
@@ -198,31 +212,34 @@ source: { kind: custom, entry: panel.tsx }
 mount: { kind: panel }
 ```
 
-`panel.tsx` lists every policy and marks the one open in the active tab. It reads the same query as the group home, so the server executes it once per index generation for both:
+`panel.tsx` lists the policies, without the one open in the active tab. It reads the same query as the group home, so the server executes it once per index generation for both:
 
 ```tsx
-import { NodeLink, useGraphQL, useViewContext } from "@rhizome/kit";
+import { Panel, PanelRow, PanelSection, useGraphQL, useViewContext } from "@rhizome/kit";
 import { POLICIES } from "./home.tsx";
 
-export default function Panel() {
+export default function HandbookPanel() {
   const context = useViewContext();
   const current = context.kind === "node" ? context.ref.notePath : null;
   const query = useGraphQL<{ policy: { ref: { notePath: string; kind: string }; title: string }[] }>(POLICIES);
 
+  const others = (query.data?.policy ?? []).filter((policy) => policy.ref.notePath !== current);
+
   return (
-    <nav aria-label="Policies" className="px-3 py-2 text-[var(--chrome-text)]">
-      {(query.data?.policy ?? []).map((policy) => (
-        <div key={policy.ref.notePath} aria-current={policy.ref.notePath === current ? "page" : undefined}
-          className={policy.ref.notePath === current ? "font-semibold" : "text-[var(--chrome-muted)]"}>
-          <NodeLink node={policy.ref}>{policy.title}</NodeLink>
-        </div>
-      ))}
-    </nav>
+    <Panel label="Handbook">
+      {others.length > 0 && (
+        <PanelSection title={current ? "Other policies" : "Policies"} count={others.length}>
+          {others.map((policy) => (
+            <PanelRow key={policy.ref.notePath} node={policy.ref}>{policy.title}</PanelRow>
+          ))}
+        </PanelSection>
+      )}
+    </Panel>
   );
 }
 ```
 
-The panel keeps one page whose subject changes in place, so its component and state survive navigation; `useViewContext()` gives the active subject. Its `useViewPreference` settings belong to the experience, not the subject. On the sidebar's chrome, text uses `--chrome-text` and `--chrome-muted`, and lines or highlighted marks use `--chrome-link`, never as text.
+The panel keeps one page whose subject changes in place, so its component and state survive navigation; `useViewContext()` gives the active subject. Its `useViewPreference` settings belong to the experience, not the subject. `Panel` and its parts take the panel's colours in light and dark. Anything else in a panel uses `--panel-text`, `--panel-muted`, and `--panel-faint`.
 
 Check the folder with `rzm validate views`, which reports every `experience.yml` problem with its file and field.
 

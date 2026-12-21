@@ -1,3 +1,4 @@
+import { GitCompare } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type {
@@ -7,6 +8,7 @@ import type {
   ValidationIssueGroup,
   ValidationScope,
 } from "../api/types";
+import { HeaderTool, ViewHeader } from "./ConfiguredViewHeader";
 import { useValidationDiagnostics, type DiagnosticFilters } from "./useValidationDiagnostics";
 import { useValidationRefresh } from "./useValidationRefresh";
 import { useValidationRepair, type ValidationRepairController } from "./useValidationRepair";
@@ -378,33 +380,36 @@ function NotesIssuesHomeContent({
 
   return (
     <section className="problems-workspace" aria-label="Problems">
-      <header className="view-header problems-workspace__header">
-        <div className="view-header__title-row">
-          <h2>Problems</h2>
-          {/* With no issues, the strip's "No issues" says it; a 0 here would repeat it. */}
-          {hasAnyIssues ? <span className="view-header__count is-risk">{totalIssues}</span> : null}
-          <span className="view-header__about">
-            {hasAnyIssues
-              ? `${totalIssues} ${totalIssues === 1 ? "issue" : "issues"} in ${affectedFiles} ${affectedFiles === 1 ? "file" : "files"}`
-              : "Validation results for this vault"}
-            {scope?.kind !== "global" && scope?.key ? (
-              <>
-                {" · "}
-                <span className="problems-workspace__scope">
-                  {scope.kind} · {scope.key}
-                </span>
-              </>
-            ) : null}
-          </span>
-          {pendingChangeCount > 0 && onReviewChanges ? (
-            <div className="view-header__actions">
-              <button type="button" className="button" onClick={onReviewChanges}>
-                Review {pendingChangeCount} staged {pendingChangeCount === 1 ? "change" : "changes"}
-              </button>
-            </div>
-          ) : null}
-        </div>
-      </header>
+      <ViewHeader
+        className="problems-workspace__header"
+        title="Problems"
+        // With no issues, the strip's "No issues" says it; a 0 here would repeat it.
+        count={hasAnyIssues ? totalIssues : undefined}
+        countRisk
+        about={
+          hasAnyIssues
+            ? `${totalIssues} ${totalIssues === 1 ? "issue" : "issues"} in ${affectedFiles} ${affectedFiles === 1 ? "file" : "files"}`
+            : "Validation results for this vault"
+        }
+        facts={
+          scope?.kind !== "global" &&
+          scope?.key && (
+            <span className="problems-workspace__scope">
+              {scope.kind} · {scope.key}
+            </span>
+          )
+        }
+        tools={
+          pendingChangeCount > 0 &&
+          onReviewChanges && (
+            <HeaderTool
+              icon={<GitCompare size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />}
+              label={`Review ${pendingChangeCount} staged ${pendingChangeCount === 1 ? "change" : "changes"}`}
+              onClick={onReviewChanges}
+            />
+          )
+        }
+      />
 
       <ValidationStatusStrip
         envelope={envelope}

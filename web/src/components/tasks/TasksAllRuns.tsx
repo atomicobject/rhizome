@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { ViewHeader } from "../ConfiguredViewHeader";
 import { queryKeys } from "../../api/queryKeys";
 import { setTasksDefaultLand, type TasksReport } from "../../api/tasks";
 import { setChatDraftText } from "../chat/chatSession";
@@ -87,11 +88,7 @@ export function TasksAllRuns({ report }: { report: TasksReport }) {
 
   return (
     <div className="tasks-overview">
-      <header className="view-header">
-        <div className="view-header__title-row">
-          <h2>All runs</h2>
-        </div>
-      </header>
+      <ViewHeader title="All runs" />
       <div className="tasks-overview__body">
         <div className="segmented" role="group" aria-label="Filter runs">
           {filters.map((option) => (

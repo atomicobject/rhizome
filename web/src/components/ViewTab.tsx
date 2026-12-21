@@ -15,7 +15,7 @@ type Props = {
   active: boolean;
   editSession: Pick<
     ViewServices,
-    "session" | "readLifecycle" | "vaultKey" | "busy" | "unacknowledged"
+    "session" | "readLifecycle" | "vaultKey" | "busy" | "unacknowledged" | "onStartEditing"
   >;
   onOpenNote: ViewServices["onOpenNote"];
   onOpenNode?: ViewServices["onOpenNode"];
@@ -91,38 +91,22 @@ export const ViewTab = memo(function ViewTab({
   const choice = selected.choice ?? fallback.choices[0];
   const viewTarget = target ?? fallback;
 
-  const host = (embedded: boolean) => (
-    <ViewHost
-      view={{ id: choice.viewId ?? choice.id, name: choice.name }}
-      choice={choice}
-      definition={entry}
-      configuration={isJsonObject(entry.configuration) ? entry.configuration : undefined}
-      context={{ kind: "standalone" }}
-      active={active}
-      services={{
-        ...editSession,
-        onOpenNote,
-        onOpenNode,
-        onOpenView,
-        onStageOps,
-        onOpenIssues,
-        onSelectCollection,
-        onOpenSearch,
-      }}
-      embedded={embedded}
-    />
-  );
-
-  if (viewTarget.choices.length < 2) return host(false);
-
   const sourceType = entry.source.type || entry.source.interface;
 
   return (
     <ViewHeaderSlotsProvider value={header.slots}>
       <ViewHeader
         title={name}
-        description={
-          entry.description || (!entry.generated && sourceType ? typeLabel(sourceType) : "")
+        titleHint={name ?? undefined}
+        about={
+          <>
+            {entry.description ? (
+              <span>{entry.description}</span>
+            ) : (
+              !entry.generated && sourceType && <span>{typeLabel(sourceType)}</span>
+            )}
+            <span className="view-header__subtitle" ref={header.subtitleRef} />
+          </>
         }
         countRef={header.countRef}
         toolsRef={header.toolsRef}
@@ -144,7 +128,28 @@ export const ViewTab = memo(function ViewTab({
           />
         }
       />
-      {selected.loading ? <p role="status">Loading view…</p> : host(true)}
+      {selected.loading && viewTarget.choices.length > 1 ? (
+        <p role="status">Loading view…</p>
+      ) : (
+        <ViewHost
+          view={{ id: choice.viewId ?? choice.id, name: choice.name }}
+          choice={choice}
+          definition={entry}
+          configuration={isJsonObject(entry.configuration) ? entry.configuration : undefined}
+          context={{ kind: "standalone" }}
+          active={active}
+          services={{
+            ...editSession,
+            onOpenNote,
+            onOpenNode,
+            onOpenView,
+            onStageOps,
+            onOpenIssues,
+            onSelectCollection,
+            onOpenSearch,
+          }}
+        />
+      )}
     </ViewHeaderSlotsProvider>
   );
 });

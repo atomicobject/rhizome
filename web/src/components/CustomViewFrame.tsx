@@ -197,7 +197,7 @@ export function CustomViewFrame({
 
       // Only the newest frame's params match the declarations.
       if (request.kind === "params" && source === frameRef.current?.contentWindow)
-        pushViewParams(declarations, request.patch);
+        pushViewParams(declarations, request.patch, request.replace);
 
       // Chat attaches the context on screen, and full window gives the window
       // to the view on screen, so neither is for a view in a hidden tab or one

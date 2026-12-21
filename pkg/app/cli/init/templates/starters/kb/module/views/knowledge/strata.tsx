@@ -16,6 +16,7 @@ import {
   useMarkReady,
   usePageNavigation,
   useViewParams,
+  useViewHeader,
 } from "@rhizome/kit";
 import { ProductFilter } from "./area-tabs.tsx";
 import { ZOOM_STEP, animateCamera, type CameraSource } from "./lib/camera.ts";
@@ -471,10 +472,12 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     win.end - win.start > Math.min(MIN_WINDOW_DAYS, span.end - span.start) + 0.05;
   const canZoomOut = !!span && !!win && !isWholeSpan(win, span);
 
+  const { shown } = useViewHeader(null);
+
   return (
     <>
       <header className="st-head">
-        <h1>Strata</h1>
+        <h1 className={shown ? "sr-only" : undefined}>Strata</h1>
         <p className="st-summary">
           {plural(outline.total, "claim")} · {plural(outline.sources.length, "source")} ·{" "}
           {plural(outline.byKind.decision ?? 0, "decision")}

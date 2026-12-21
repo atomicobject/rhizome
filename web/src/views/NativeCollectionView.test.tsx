@@ -166,7 +166,6 @@ describe("NativeCollectionView records named on the URL", () => {
         choice={{ id: baseView.id, viewId: baseView.id, name: "Table", renderer: "table" }}
         context={{ kind: "standalone" }}
         active
-        embedded
         viewParams="records=specs%2Fa.md"
         services={{ session: null, vaultKey: "vault", onOpenNote: vi.fn(), onStageOps: vi.fn() }}
       />,
@@ -198,7 +197,6 @@ describe("NativeCollectionView records named on the URL", () => {
         choice={{ id: baseView.id, viewId: baseView.id, name: "Table", renderer: "table" }}
         context={{ kind: "standalone" }}
         active
-        embedded
         viewParams="records=specs%2Fa.md%0Aspecs%2Fb.md"
         services={{ session: null, vaultKey: "vault", onOpenNote: vi.fn(), onStageOps: vi.fn() }}
       />,

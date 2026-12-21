@@ -54,7 +54,6 @@ function Tab({ id, view, active }: { id: string; view: string; active: boolean }
         context={{ kind: "standalone" }}
         active={active}
         services={services}
-        embedded
       />
     </ExperienceTabContext>
   );
@@ -224,7 +223,6 @@ describe("ExperienceFrameLayer", () => {
             context={{ kind: "standalone" }}
             active
             services={services}
-            embedded
           />
         </ExperienceTabContext>
       </Shell>

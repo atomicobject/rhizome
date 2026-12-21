@@ -18,6 +18,7 @@ import {
   useActionQuery,
   useViewParams,
   useViewRows,
+  useViewHeader,
 } from "@rhizome/kit";
 import { Button, Checkbox, Tabs, TabsContent, TabsList, TabsTrigger } from "@rhizome/ui";
 import {
@@ -41,9 +42,10 @@ export default function Workspace() {
   // The revision of each proposal the person has seen; a poll that brings a
   // redraft does not replace it until they open the proposal again.
   const reviewed = useState<Record<string, string>>({});
+  const { shown } = useViewHeader(null);
   return (
     <main className="px-5 py-3 text-base">
-      <h1 className="mb-2 text-xl font-bold">Compounding</h1>
+      <h1 className={shown ? "sr-only" : "mb-2 text-xl font-bold"}>Compounding</h1>
       <MiningStatus />
       <Tabs value={tab} onValueChange={(next) => setViewParams({ tab: next })}>
         <TabsList>

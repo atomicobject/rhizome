@@ -16,23 +16,11 @@
 
 /* ---- Header: the shared view header, with one search at the right ---- */
 
-.explorer-header .view-header__title-row {
-  border-bottom: 1px solid var(--border);
-}
-
-.explorer-header .explorer-bar__search {
+.explorer-header :is(.explorer-bar__search, .explorer-bar__display) {
   position: relative;
-  flex: 0 1 440px;
+  display: flex;
+  align-items: center;
   gap: var(--sp-3);
-  min-width: 0;
-}
-
-/* The shared find input (.configured-view__find), widened to the search column. */
-.explorer-bar__search .explorer-bar__find {
-  flex: 1;
-  width: auto;
-  min-width: 160px;
-  margin-right: 0;
 }
 
 .explorer-bar__matches {
@@ -58,8 +46,8 @@
 .explorer-suggestions {
   position: absolute;
   top: calc(100% + 4px);
-  left: 0;
   right: 0;
+  width: min(420px, 100vw - 24px);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--r-md);
@@ -101,6 +89,10 @@
 
 .explorer-suggestions button:last-child {
   border-bottom: none;
+}
+
+.explorer-suggestions button:focus-visible {
+  outline-offset: -2px;
 }
 
 .explorer-suggestions button:hover {
@@ -594,19 +586,6 @@
 
   .explorer-grid--with-pane .explorer-focus {
     display: none;
-  }
-}
-
-@media (max-width: 760px) {
-  .explorer-bar {
-    flex-wrap: wrap;
-    height: auto;
-    padding: var(--sp-3) var(--sp-5);
-  }
-
-  .explorer-bar__search {
-    margin-left: 0;
-    max-width: 100%;
   }
 }
 

@@ -1,3 +1,4 @@
+import { ViewHeader } from "./ConfiguredViewHeader";
 import { publicTypeName } from "../lib/typeNames";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -385,18 +386,23 @@ export function NotesModifiedHome({ session, onOpenNote, onReplaceOps }: Props) 
 
   return (
     <section className="changes-workspace" aria-label="Modified home">
-      <header className="changes-workspace__header">
-        <p className="changes-workspace__meta">staged edits</p>
-        <h2>Changes</h2>
-        <p className="changes-workspace__status">
-          {status}
-          {conflicts.length > 0 && (
+      <ViewHeader
+        title="Changes"
+        count={totals?.ops || undefined}
+        about={
+          <>
+            <span>Edits you staged and have not saved.</span>
+            <span>{status}</span>
+          </>
+        }
+        facts={
+          conflicts.length > 0 && (
             <span className="changes-workspace__status-conflicts">
-              {` · ${plural(conflicts.length, "conflict")}`}
+              {plural(conflicts.length, "conflict")}
             </span>
-          )}
-        </p>
-      </header>
+          )
+        }
+      />
 
       {!loading && !error && data && notes.length === 0 && (
         <p className="changes-workspace__empty">

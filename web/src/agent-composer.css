@@ -167,17 +167,6 @@
   }
 }
 
-.agent-thread__head .view-header__about {
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--text-muted);
-}
-
-.agent-thread__head .status-mark {
-  font: inherit;
-  color: inherit;
-}
-
 /* The agent controls (SPEC-0140): the model and reasoning picker and the
    permission mode menu, as ghost buttons in the composer bar. */
 .chat-agent-controls {

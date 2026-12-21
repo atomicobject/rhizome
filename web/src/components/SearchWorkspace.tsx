@@ -1,3 +1,4 @@
+import { ViewHeader } from "./ConfiguredViewHeader";
 import { InfoTip } from "./InfoTip";
 import { useEffect, useMemo, useState } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
@@ -181,13 +182,15 @@ function RankedSearchWorkspace({
         if (active) onScrollPosition(tab.id, event.currentTarget.scrollTop);
       }}
     >
-      <header className="search-workspace__header">
-        <div className="search-workspace__title-row">
-          <h1>Search results</h1>
-          <p className="search-workspace__query" title={tab.query}>
+      <ViewHeader
+        title="Search results"
+        facts={
+          <span className="view-header__fact" title={tab.query}>
             for “{tab.query}”
-          </p>
-        </div>
+          </span>
+        }
+      />
+      <div className="search-workspace__header">
         <div className="search-workspace__filters" aria-label="Search filters">
           <div className="segmented" role="group" aria-label="Search scope">
             {(["all", "notes", "code"] as const).map((scope) => (
@@ -253,7 +256,7 @@ function RankedSearchWorkspace({
             </button>
           ) : null}
         </div>
-      </header>
+      </div>
 
       {!query.isPending && (notices.length > 0 || backgroundError) ? (
         <div className="search-workspace__warnings" aria-label="Search warnings">

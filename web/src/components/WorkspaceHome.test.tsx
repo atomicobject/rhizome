@@ -205,7 +205,11 @@ describe("All notes Home", () => {
     const home = renderHome();
 
     const folders = await screen.findByRole("region", { name: "Folders" });
-    await waitFor(() => expect(screen.getByRole("banner")).toHaveTextContent("9 notes·2 folders"));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "About this page" })).toHaveAccessibleDescription(
+        "9 notes in 2 folders",
+      ),
+    );
     expect(screen.queryByRole("region", { name: "Explore the vault" })).toBeNull();
     fireEvent.click(await within(folders).findByRole("button", { name: "journal" }));
     expect(home.onOpenSearch).toHaveBeenCalledWith({ folder: "journal" });

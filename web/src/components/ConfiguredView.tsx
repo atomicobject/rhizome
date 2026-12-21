@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useId, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { isString } from "../api/parse";
@@ -21,7 +21,7 @@ import { BoardDensityControl, defaultBoardDensity } from "./BoardDensityControl"
 import { ConfiguredViewBoard } from "./ConfiguredViewBoard";
 import { ConfiguredViewCards } from "./ConfiguredViewCards";
 import { ConfiguredViewFacets } from "./ConfiguredViewFacets";
-import { useViewHeaderSlots, ViewHeader } from "./ConfiguredViewHeader";
+import { useViewHeaderSlots } from "./ConfiguredViewHeader";
 import {
   activeViewVariant,
   availableViewColumns,
@@ -64,7 +64,8 @@ export type ConfiguredViewProps = {
   editSession?: OntologyEditSessionResponse | null;
   vaultKey?: string | null;
   onStageOps?: (ops: OntologyEditOp[]) => Promise<void> | undefined;
-  embedded?: boolean;
+  /** Starts an edit session; Display offers it while none is open. */
+  onStartEditing?: () => void;
   issueCounts?: ReadonlyMap<string, number>;
   onOpenIssues?: (scope: ValidationScope) => void;
   /** Staged edits the server rows do not reflect yet, even when nothing is loading. */
@@ -93,7 +94,7 @@ export function ConfiguredView({
   editSession,
   vaultKey,
   onStageOps,
-  embedded = false,
+  onStartEditing,
   issueCounts,
   onOpenIssues,
   stagedEditsPending = false,
@@ -139,9 +140,7 @@ export function ConfiguredView({
   const [groupedColumns, setGroupedColumns] = useState<string[]>([]);
   const [movedColumns, setMovedColumns] = useState<string[]>([]);
   const [saveActive, setSaveActive] = useState(false);
-  const [ownTools, setOwnTools] = useState<HTMLElement | null>(null);
   const headerSlots = useViewHeaderSlots();
-  const titleID = useId();
   const typeLabel = useTypeLabel();
   const title = viewDisplayName(view, typeLabel);
   const activeVariant = activeViewVariant(view, state.variant, execution?.variant);
@@ -263,16 +262,14 @@ export function ConfiguredView({
     />
   );
 
-  // A standalone view draws its own header; an embedded one fills the page
-  // header's slots, or keeps a row of its own where the page has no header.
-  const toolsSlot = embedded ? (headerSlots?.tools ?? null) : ownTools;
-
+  // The tools fill the page header's slot, or keep a row of their own where
+  // the page has no header.
   const placeTools = (tools: ReactNode) =>
-    toolsSlot ? (
-      createPortal(tools, toolsSlot)
-    ) : embedded && !headerSlots ? (
+    headerSlots ? (
+      headerSlots.tools && createPortal(tools, headerSlots.tools)
+    ) : (
       <div className="configured-view__toolbar">{tools}</div>
-    ) : null;
+    );
 
   const total = pageInfo?.total ?? execution?.rows.length;
 
@@ -300,7 +297,7 @@ export function ConfiguredView({
 
   return (
     <section
-      className={`configured-view${embedded ? " configured-view--embedded" : ""}`}
+      className="configured-view"
       data-cite-view-id={view.id}
       data-cite-view-title={title}
       data-cite-view-state={JSON.stringify({
@@ -313,27 +310,10 @@ export function ConfiguredView({
         sort: execution?.state.sort,
         context,
       })}
-      aria-labelledby={embedded ? undefined : titleID}
-      aria-label={embedded ? `${title} view` : undefined}
+      aria-label={`${title} view`}
       aria-busy={loading}
     >
-      {!embedded && (
-        <ViewHeader
-          title={title}
-          titleId={titleID}
-          count={total}
-          description={
-            // A generated view is titled by its type already.
-            view.description ||
-            (view.generated ? "" : typeLabel(view.source.type || view.source.interface))
-          }
-          toolsRef={setOwnTools}
-        />
-      )}
-      {embedded &&
-        headerSlots?.count &&
-        total !== undefined &&
-        createPortal(String(total), headerSlots.count)}
+      {headerSlots?.count && total !== undefined && createPortal(String(total), headerSlots.count)}
 
       <ConfiguredViewToolbar
         state={state}
@@ -354,6 +334,7 @@ export function ConfiguredView({
         onDensityChange={layout.setDensity}
         onResetPage={resetPage}
         viewActions={viewActions}
+        onStartEditing={onStartEditing}
         reset={preferencesStatus("reset")}
         optionsDirty={save.dirty}
         optionsPinned={saveActive}

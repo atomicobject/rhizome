@@ -1,0 +1,44 @@
+/* PanelResizeHandle (components/PanelResizeHandle.tsx), for the host's side
+   panels and the edge of an open record. */
+.panel-resize {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.panel-resize--end {
+  right: -4px;
+}
+
+.panel-resize--start {
+  left: -4px;
+}
+
+.panel-resize::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background 0.15s var(--ease);
+}
+
+.panel-resize:hover::after,
+.panel-resize:active::after {
+  background: var(--border-strong);
+}
+
+.panel-resize:focus-visible {
+  outline: none;
+}
+
+.panel-resize:focus-visible::after {
+  background: var(--focus-ring);
+}

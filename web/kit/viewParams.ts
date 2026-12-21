@@ -6,7 +6,11 @@
 import { useSyncExternalStore } from "react";
 
 import { isPlainObject } from "../src/api/parse";
-import { PARAMS_CHANGED_MESSAGE, VIEW_PARAMS_MESSAGE } from "../src/lib/customViewMessages";
+import {
+  PARAMS_CHANGED_MESSAGE,
+  VIEW_PARAMS_MESSAGE,
+  type ViewMessage,
+} from "../src/lib/customViewMessages";
 import {
   applyViewParamsPatch,
   readViewParams,
@@ -155,27 +159,35 @@ export function useViewLocation(): ViewLocation {
 
 /**
  * Change declared params; `null` returns one to its default. A UI param adds a
- * history entry without remounting; an identity param remounts the view.
+ * history entry without remounting, or changes the current entry with
+ * `replace`, as for a selection that moves; an identity param remounts the view.
  * Throws when a name is not declared or a value does not match its kind. In an
  * experience frame it changes the page on screen; components use
  * `usePageNavigation().setViewParams` to change their own page's.
  */
-export function setViewParams(patch: ViewParamsPatch) {
-  setPageViewParams(activePageBinding(), patch);
+export function setViewParams(patch: ViewParamsPatch, options?: SetViewParamsOptions) {
+  setPageViewParams(activePageBinding(), patch, options);
 }
 
+export type SetViewParamsOptions = { replace?: boolean };
+
 /** `setViewParams` for `page`: checked against its declarations and stamped with it. */
-export function setPageViewParams(page: PageBinding | null, patch: ViewParamsPatch) {
+export function setPageViewParams(
+  page: PageBinding | null,
+  patch: ViewParamsPatch,
+  { replace = false }: SetViewParamsOptions = {},
+) {
   const declarations = declarationsOf(page);
   const error = viewParamsPatchError(declarations, patch);
 
   if (error) throw new Error(`setViewParams: ${error}`);
 
   if (embedded) {
-    window.parent.postMessage(
-      { type: PARAMS_CHANGED_MESSAGE, params: patch, ...pageStamp(page) },
-      window.location.origin,
-    );
+    const message: ViewMessage = { type: PARAMS_CHANGED_MESSAGE, params: patch };
+
+    if (replace) message.replace = true;
+
+    window.parent.postMessage({ ...message, ...pageStamp(page) }, window.location.origin);
 
     return;
   }
@@ -190,6 +202,8 @@ export function setPageViewParams(page: PageBinding | null, patch: ViewParamsPat
     return;
   }
 
-  window.history.pushState(window.history.state, "", url.href);
+  if (replace) window.history.replaceState(window.history.state, "", url.href);
+  else window.history.pushState(window.history.state, "", url.href);
+
   publish(next);
 }

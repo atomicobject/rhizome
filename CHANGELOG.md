@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Rhizome's views have a new design. Pages that list records show the list on a faint sheet with the open record beside it, so you can read one record after another without losing your place. J, K, and the arrow keys move through the list, Enter opens the full record, and Escape returns to the list. The record's pane has a width you can drag, and in a narrow window it becomes a page over the list with a Back button.
+- Status marks are simpler: finished records have a quiet check instead of a green dot, so the ones that need you stand out.
+- Custom views can use the same list, record, mark, and sidebar panel parts from `@rhizome/kit`: `Ledger`, `Band`, `Row`, `Leaf`, `Ask`, `Mark`, `Panel`, `useLedgerSelection`, and more. The `rhizome` skill installed by `rzm init` has an example of each. `setViewParams` also takes `{ replace: true }` to change a param without adding a step to Back.
+
 - The `rhizome` skill installed by `rzm init` now shows agents how to look up records directly and load collections a page at a time. Its example board filters action items before paging.
 
 - `rzm index` run while Rhizome is open now uses a configuration or ignore change saved just before it. AO KB setup no longer fails intermittently with `node ref did not resolve` for `.kb/curation` documents. A configuration Rhizome cannot load now fails that `rzm index` instead of indexing the previous settings.

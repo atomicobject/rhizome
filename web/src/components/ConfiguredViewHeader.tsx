@@ -1,20 +1,25 @@
 import {
+  type ButtonHTMLAttributes,
   createContext,
   type ReactNode,
+  type Ref,
   useContext,
+  useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { fittingChoices } from "../views/ViewSelector";
 
 /**
  * Where a page's view header takes the view's own controls. A type
  * collection or saved-view page draws the header (title, presentations), and
- * the configured view below it portals Find, Filter, and View into `tools`
- * and its row count into `count`, so the header stays one title row. A
- * framed view's header chrome (SET_HEADER_MESSAGE) fills `subtitle`, `tools`,
- * and `tabTools`, the end of the tab row.
+ * the configured view below it portals Filter, Display, and Find into `tools`
+ * and its row count into `count`, so every page has one header line. A
+ * framed view's header chrome (SET_HEADER_MESSAGE) fills `subtitle` (in the
+ * title's info tip), `tools`, and `tabTools`, which sits before the tools.
  */
 export type ViewHeaderSlots = {
   tools: HTMLElement | null;
@@ -57,167 +62,208 @@ type Props = {
   className?: string;
   title: ReactNode;
   titleId?: string;
-  /** Hover text for the title, such as the kind and schema name. */
+  /** Hover text for the title, for one that may be cut short. */
   titleHint?: string;
+  /** What comes before the title on its line, such as the way back to a list. */
+  lead?: ReactNode;
   /** A count the page knows; without one the header offers a slot the view fills. */
   count?: ReactNode;
   countRef?: (element: HTMLElement | null) => void;
   /** Shown in the count slot until a view below fills it, such as a type's record count on its Briefing. */
   countFallback?: string;
-  description?: string | null;
-  /** Quiet title-row facts after the description, such as a validation badge. */
+  /** A count of problems reads in the risk ink. */
+  countRisk?: boolean;
+  /** What the page is, behind the title's info mark; the line itself carries no description. */
+  about?: ReactNode;
+  /** An exception that must show without opening anything, such as a validation badge. */
   facts?: ReactNode;
-  info?: string;
-  infoLink?: { href: string; label: string };
   tools?: ReactNode;
   toolsRef?: (element: HTMLElement | null) => void;
-  /** The presentations row: text tabs and their trailing controls. */
+  /** The page's views or sections: a `ViewSelector`, or a `role="tablist"`. */
   tabs?: ReactNode;
-  /** The end of the tab row, which a framed view's header chrome fills. */
+  /** Before the tools: what a framed view's header chrome adds. */
   tabToolsRef?: (element: HTMLElement | null) => void;
 };
 
 /**
- * The collection header (SPEC-0126 US3): a quiet title row with the count, a
- * truncating description, and the view's tools, then presentations as tabs.
+ * The one header line every page has: title and count, tabs, and at most three
+ * quiet tools. What does not fit gives way in `fitHeader`'s order.
  */
 export function ViewHeader({
   className,
   title,
   titleId,
   titleHint,
+  lead,
   count,
   countRef,
   countFallback,
-  description,
+  countRisk,
+  about,
   facts,
-  info,
-  infoLink,
   tools,
   toolsRef,
   tabs,
   tabToolsRef,
 }: Props) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const hasTabs = Boolean(tabs);
+
+  useLayoutEffect(() => {
+    if (rowRef.current) fitHeader(rowRef.current);
+  });
+
+  // The view below fills the slots after the header paints, so refit when any part changes size.
+  useEffect(() => {
+    const row = rowRef.current;
+
+    if (!row || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => fitHeader(row));
+    observer.observe(row);
+
+    for (const part of row.querySelectorAll(
+      ":scope > *, .view-selector__ruler > *, .view-selector__trailing",
+    ))
+      observer.observe(part);
+
+    return () => observer.disconnect();
+  }, [hasTabs]);
+
   return (
     <header className={className ? `view-header ${className}` : "view-header"}>
-      <div className="view-header__title-row">
-        <h2 id={titleId} title={titleHint}>
-          {title}
-        </h2>
-        {count !== undefined && count !== null ? (
-          <span className="view-header__count">{count}</span>
-        ) : (
-          <span className="view-header__count" ref={countRef} data-fallback={countFallback} />
-        )}
-        {(description || info) && (
-          <HeaderDescription description={description ?? ""} info={info} infoLink={infoLink} />
-        )}
-        {facts}
-        <div className="view-header__tools" ref={toolsRef}>
-          {tools}
+      <div ref={rowRef} className="view-header__title-row">
+        <div className="view-header__title">
+          {lead}
+          <h2 id={titleId} title={titleHint}>
+            {title}
+          </h2>
+          {count !== undefined && count !== null ? (
+            <span className={`view-header__count${countRisk ? " is-risk" : ""}`}>{count}</span>
+          ) : (
+            countRef && (
+              <span className="view-header__count" ref={countRef} data-fallback={countFallback} />
+            )
+          )}
+          {about && <HeaderInfo>{about}</HeaderInfo>}
+          {facts}
+        </div>
+        {tabs && <div className="view-header__tabs">{tabs}</div>}
+        <div className="view-header__end">
+          <div className="view-header__tab-tools" ref={tabToolsRef} />
+          <div className="view-header__tools" ref={toolsRef}>
+            {tools}
+          </div>
         </div>
       </div>
-      {tabs && (
-        <div className="view-header__tabs">
-          {tabs}
-          <div className="view-header__tab-tools" ref={tabToolsRef} />
-        </div>
-      )}
     </header>
   );
 }
 
-/** The first sentence of a description; null when it is the whole of it. */
-export function leadSentence(text: string) {
-  const match = /^.+?[.!?](?=\s+\S)/s.exec(text.trim());
-
-  return match ? match[0] : null;
-}
-
-/** Below this much room the description is a fragment, so only its info mark shows. */
-const DESCRIPTION_MIN_WIDTH = 160;
+/** A title still names its page at this width, however long it is. */
+const READABLE_TITLE = 160;
 
 /**
- * The room the title row leaves the description: the row's width less every
- * other item and the gaps between them.
+ * Sets `data-fit` on a header line from the room it really has. In order: the
+ * whole line ("full"); tools as icons, while the tabs move into More on their
+ * own ("icons"); and tabs on a second line once fewer than two would stay
+ * beside the title ("wrap"). A page without tabs gives its tools the second
+ * line instead, once they would cut its title short ("stack"). Every pass
+ * starts from "full", so the result depends only on the widths, never on the
+ * step before.
  */
-function descriptionRoom(about: HTMLElement) {
-  const row = about.parentElement;
+function fitHeader(row: HTMLElement) {
+  const tabs = row.querySelector<HTMLElement>(":scope > .view-header__tabs");
+  const heading = row.querySelector<HTMLElement>(":scope > .view-header__title > h2");
+  const selector = tabs?.querySelector<HTMLElement>(":scope > .view-selector") ?? null;
 
-  if (!row) return Infinity;
-  const items = [...row.children].filter((child) => child !== about);
-  const style = getComputedStyle(row);
-  const px = (value: string) => Number.parseFloat(value) || 0;
-  const others = items.reduce((sum, item) => sum + item.getBoundingClientRect().width, 0);
-  const padding = px(style.paddingLeft) + px(style.paddingRight);
+  // At least `least` choices stay inline, or all of them; a tablist shows all or none.
+  const tabsFit = (tabs: HTMLElement, least: number) => {
+    if (!selector) {
+      const list = tabs.firstElementChild;
 
-  return row.clientWidth - padding - others - px(style.columnGap) * items.length;
+      return !list || list.scrollWidth <= list.clientWidth;
+    }
+
+    const { count, total } = fittingChoices(selector);
+
+    return count >= Math.min(least, total);
+  };
+
+  const titleFits = (least: number) =>
+    !heading || heading.clientWidth >= Math.min(heading.scrollWidth, least);
+
+  row.dataset.fit = "full";
+
+  if (tabs ? tabsFit(tabs, Infinity) : titleFits(Infinity)) return;
+  row.dataset.fit = "icons";
+
+  if (!(tabs ? tabsFit(tabs, 2) : titleFits(READABLE_TITLE)))
+    row.dataset.fit = tabs ? "wrap" : "stack";
 }
 
-/**
- * One line of description: its first sentence, with the rest behind an info
- * mark. When the title row leaves it under 160px, the line hides and the mark
- * alone carries the description.
- */
-function HeaderDescription({
-  description,
-  info,
-  infoLink,
-}: {
-  description: string;
-  info?: string;
-  infoLink?: Props["infoLink"];
-}) {
-  const tooltip = [description, info].filter(Boolean).join("\n");
-  const Info = infoLink ? "a" : "button";
-  const lead = leadSentence(description);
-  const aboutRef = useRef<HTMLSpanElement>(null);
-  const [narrow, setNarrow] = useState(false);
-
-  useLayoutEffect(() => {
-    const about = aboutRef.current;
-    const row = about?.parentElement;
-
-    if (!about || !row || typeof ResizeObserver === "undefined") return;
-    const measure = () => setNarrow(descriptionRoom(about) < DESCRIPTION_MIN_WIDTH);
-    const observer = new ResizeObserver(measure);
-
-    // The row, and each item in it: the tools fill in after the header paints.
-    for (const element of [row, ...row.children]) observer.observe(element);
-    measure();
-
-    return () => observer.disconnect();
-  }, []);
+/** What the page is, one keyboard stop or hover away from its title. Escape puts it away. */
+function HeaderInfo({ children }: { children: ReactNode }) {
+  const id = useId();
+  const [dismissed, setDismissed] = useState(false);
 
   return (
-    <>
-      <span
-        ref={aboutRef}
-        className="view-header__about"
-        title={description}
-        hidden={narrow || !description}
+    <div
+      className={`view-header__info${dismissed ? " is-dismissed" : ""}`}
+      onKeyDown={(event) => event.key === "Escape" && setDismissed(true)}
+      onMouseEnter={() => setDismissed(false)}
+      onFocus={() => setDismissed(false)}
+    >
+      <button
+        type="button"
+        className="view-header__about-info"
+        aria-label="About this page"
+        aria-describedby={id}
       >
-        {lead ?? description}
-      </span>
-      {(lead || narrow || info) && (
-        <Info
-          type={infoLink ? undefined : "button"}
-          href={infoLink?.href}
-          className="view-header__about-info"
-          title={tooltip}
-          aria-label={infoLink?.label ?? `Full description: ${tooltip}`}
-        >
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-            <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.25" />
-            <path
-              d="M8 7.2v3.8M8 5.1v.1"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            />
-          </svg>
-        </Info>
-      )}
-    </>
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.25" />
+          <path
+            d="M8 7.2v3.8M8 5.1v.1"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+        </svg>
+      </button>
+      <div id={id} className="view-header__about">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** A quiet header tool. Its label leaves the screen, not the accessible name, when the line runs short. */
+export function HeaderTool({
+  icon,
+  label,
+  hint,
+  children,
+  buttonRef,
+  className,
+  ...button
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  icon: ReactNode;
+  label: string;
+  /** The keyboard shortcut, shown as a small key. */
+  hint?: string;
+  buttonRef?: Ref<HTMLButtonElement>;
+}) {
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      title={label}
+      className={className ? `view-header__tool ${className}` : "view-header__tool"}
+      {...button}
+    >
+      {icon}
+      <span className="view-header__tool-label">{label}</span>
+      {hint && <kbd aria-hidden="true">{hint}</kbd>}
+      {children}
+    </button>
   );
 }

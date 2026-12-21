@@ -13,6 +13,7 @@ import {
   useMarkReady,
   usePageNavigation,
   useViewParams,
+  useViewHeader,
 } from "@rhizome/kit";
 import {
   ROOTS,
@@ -441,10 +442,11 @@ function OverviewBody({ site }: { site: Site }) {
     () => (product && claims.data ? productSite(site, productsOf, product, owners) : site),
     [site, productsOf, product, claims.data, owners],
   );
+  const { shown: titled } = useViewHeader(null);
   return (
     <>
       <header className="kb-viewhead">
-        <h1>Knowledge</h1>
+        <h1 className={titled ? "sr-only" : undefined}>Knowledge</h1>
         <span className="kb-subtitle">{plural(site.concepts.length, "topic")}</span>
         <span className="kb-headlinks">
           <ListLink view="kb.concepts" className="kb-act">

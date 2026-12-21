@@ -3,6 +3,7 @@ import { GraphiQL } from "graphiql";
 import "graphiql/style.css";
 import EditorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker";
 import JsonWorker from "monaco-editor/esm/vs/language/json/json.worker?worker";
+import { ViewHeader } from "./ConfiguredViewHeader";
 import GraphQLWorker from "./graphql.worker?worker";
 import {
   BookOpen,
@@ -331,15 +332,16 @@ function GraphQLExplorer({
         className="workbench__panel graphql-explorer"
         aria-labelledby="graphql-explorer-title"
       >
-        <header className="view-header">
-          <div className="view-header__title-row">
-            <h2 id="graphql-explorer-title">GraphQL</h2>
-            <span className="view-header__about">
+        <ViewHeader
+          title="GraphQL"
+          titleId="graphql-explorer-title"
+          about={
+            <span>
               Query {vaultName ? vaultLabel(vaultName) : "this vault"} through Rhizome&rsquo;s
               public API.
             </span>
-          </div>
-        </header>
+          }
+        />
         <div className="graphql-explorer__body">
           <GraphiQL
             forcedTheme={resolved}

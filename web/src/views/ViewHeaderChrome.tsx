@@ -1,11 +1,12 @@
 // What a framed view adds to the header above it (SET_HEADER_MESSAGE): a
 // subtitle, actions, and a switch, portaled into the enclosing header's slots.
+// Every action is one of the line's quiet tools, wherever the view placed it.
 // The frame host draws it for the page on screen and sends choices back.
 import { ArrowUpLeft, CircleHelp, Link2, ListFilter, Network, Search } from "lucide-react";
 import { useId } from "react";
 import { createPortal } from "react-dom";
 
-import { useViewHeaderSlots } from "../components/ConfiguredViewHeader";
+import { HeaderTool, useViewHeaderSlots } from "../components/ConfiguredViewHeader";
 import type { HeaderIcon, ViewHeaderAction, ViewHeaderChrome } from "../lib/customViewMessages";
 
 export const ICONS: Record<HeaderIcon, typeof Search> = {
@@ -25,21 +26,13 @@ type Props = {
 
 function Action({ action, onAction }: { action: ViewHeaderAction; onAction: Props["onAction"] }) {
   const Icon = action.icon && ICONS[action.icon];
-  const tabs = action.place === "tabs";
-
-  const className = tabs
-    ? "view-header-chrome__link"
-    : action.quiet
-      ? "view-header-chrome__button view-header-chrome__button--quiet"
-      : "view-header-chrome__button";
 
   return (
-    <button type="button" className={className} onClick={() => onAction(action.id)}>
-      {/* The title row leads with its icon; a tab-row link ends with it. */}
-      {!tabs && Icon && <Icon size={15} aria-hidden />}
-      {action.label}
-      {tabs && Icon && <Icon size={15} aria-hidden />}
-    </button>
+    <HeaderTool
+      icon={Icon && <Icon size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />}
+      label={action.label}
+      onClick={() => onAction(action.id)}
+    />
   );
 }
 

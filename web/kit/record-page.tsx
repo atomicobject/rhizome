@@ -13,7 +13,9 @@ export type RecordPageProps = {
   kind?: ReactNode;
   /** Shown at once, before any read finishes: the page's subject is already known. */
   title: ReactNode;
-  /** Wrap a long title, such as a sentence, onto more lines instead of truncating it to one. */
+  /** The title is a sentence, such as a requirement or a question, not a note's name. */
+  sentence?: boolean;
+  /** The older name for `sentence`. */
   wrapTitle?: boolean;
   /** One facts line under the title, usually `<Facts>`. */
   facts?: ReactNode;
@@ -39,6 +41,7 @@ export function RecordPage({
   kind,
   title,
   wrapTitle = false,
+  sentence = wrapTitle,
   facts,
   actions,
   status,
@@ -58,8 +61,11 @@ export function RecordPage({
           <h1
             id={titleId}
             className={cn(
-              "m-0 min-w-0 font-[family-name:var(--font-sans)] text-[length:var(--fs-xl)] leading-[1.2] font-bold tracking-[-0.01em] text-[var(--text)]",
-              wrapTitle ? "wrap-anywhere" : "truncate",
+              "m-0 min-w-0 text-[var(--text)] wrap-anywhere",
+              // A note's name wears the note face, as on its leaf; a sentence does not.
+              sentence
+                ? "font-[family-name:var(--font-sans)] text-[length:var(--fs-xl)] leading-[26px] font-semibold tracking-[-0.01em]"
+                : "font-[family-name:var(--font-display)] text-[20px] leading-[1.3] font-black tracking-[-0.012em]",
             )}
           >
             {title}

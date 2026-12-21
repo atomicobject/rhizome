@@ -9,6 +9,7 @@ import {
   useMarkReady,
   usePageNavigation,
   useViewParams,
+  useViewHeader,
 } from "@rhizome/kit";
 import { ArrowLeft, CircleHelp, Search } from "lucide-react";
 import { compareLists, driftGrid, liveEntry, upkeep } from "./lib/model.mjs";
@@ -216,12 +217,18 @@ export default function UpkeepArea() {
       {comparing ? "How the preview works" : "How these counts work"}
     </ActLink>
   );
+  const find = () => nav.openSearch({ folder: ctx ? specFolder(ctx) : undefined });
+  const { shown } = useViewHeader(
+    comparing
+      ? null
+      : { actions: [{ id: "find", label: "Find a story", icon: "search", onSelect: find }] },
+  );
   return (
     <Page>
       {comparing ? (
         <PageHead
           title="Compare review lists"
-          subtitle="Upkeep"
+          subtitle={shown ? undefined : "Upkeep"}
           actions={
             <Btn
               icon={ArrowLeft}
@@ -231,15 +238,14 @@ export default function UpkeepArea() {
             </Btn>
           }
         />
+      ) : shown ? (
+        <h1 className="aed-sr">Upkeep</h1>
       ) : (
         <PageHead
           title="Upkeep"
           subtitle="Agentic Engineering"
           actions={
-            <Btn
-              icon={Search}
-              onClick={() => nav.openSearch({ folder: ctx ? specFolder(ctx) : undefined })}
-            >
+            <Btn icon={Search} onClick={find}>
               Find a story
             </Btn>
           }

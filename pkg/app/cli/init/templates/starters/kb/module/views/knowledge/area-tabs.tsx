@@ -3,7 +3,7 @@
 // the product filter the areas share, labelled from the products registry.
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Segmented } from "@rhizome/kit";
+import { Segmented, useViewHeader } from "@rhizome/kit";
 import { readVaultText } from "./lib/passage.ts";
 import { parseProducts, productLabel } from "./lib/decisions.ts";
 import "./areas.css";
@@ -11,9 +11,10 @@ import "./areas.css";
 export type AreaTab = { value: string; label: string; count?: number };
 
 export function AreaHeader({ title, children }: { title: string; children?: ReactNode }) {
+  const { shown } = useViewHeader(null);
   return (
     <header className="ak-area-head">
-      <h1>{title}</h1>
+      <h1 className={shown ? "sr-only" : undefined}>{title}</h1>
       {children && <p>{children}</p>}
     </header>
   );

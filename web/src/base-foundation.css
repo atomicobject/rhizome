@@ -11,7 +11,7 @@
    - The sigma-powered `.graph-*` chrome (GraphView)
    - Markdown / frontmatter / code-viewer primitives shared by file panes
 
-   Workspace-specific layout lives in `explorer.css` and `ontology.css`.
+   Workspace-specific layout lives in the per-screen stylesheets.
    ========================================================================== */
 
 @import "./fonts.css";
@@ -278,16 +278,6 @@ input:where([type="checkbox"], [type="radio"]) {
   gap: var(--sp-2);
 }
 
-.view-header__about code {
-  font-size: var(--fs-xs);
-}
-
-/* A nonzero problem count is the one count in red ink; zero stays muted. */
-.view-header__count.is-risk {
-  color: var(--accent-ink);
-  font-weight: 600;
-}
-
 /* ---- Risk status mark ----
    Risk (Failed, Needs attention, errors) is an 11px red disc with an
    exclamation cut out, so it never reads as the brand diamond. The other
@@ -302,65 +292,6 @@ input:where([type="checkbox"], [type="radio"]) {
   transform: none;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill-rule='evenodd' d='M6 0a6 6 0 1 0 0 12A6 6 0 0 0 6 0ZM5.25 2.5h1.5v4.75h-1.5ZM5.25 8.25h1.5v1.5h-1.5Z'/%3E%3C/svg%3E")
     center / contain no-repeat;
-}
-
-/* ---- View header layout outside collections ----
-   Screens that are not configured views (Problems, Agent, Tasks) reuse the
-   .view-header classes from configured-view.css; this lets the title row
-   carry its own actions at the right. */
-.view-header__actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--sp-2);
-  margin-left: auto;
-}
-
-/* Header Details: diagnostics a reader rarely needs (versions, refs, commit
-   hashes, fetch times) sit behind one ghost "Details" button at the right of
-   the title row, as a small definition list. */
-.header-details {
-  position: relative;
-}
-
-.header-details > summary {
-  list-style: none;
-}
-
-.header-details > summary::-webkit-details-marker {
-  display: none;
-}
-
-.header-details[open] > summary {
-  background: var(--bg-tint);
-  color: var(--text);
-}
-
-.header-details dl {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 4px);
-  right: 0;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--sp-2) var(--sp-5);
-  min-width: 240px;
-  margin: 0;
-  padding: var(--sp-4) var(--sp-5);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  box-shadow: var(--shadow);
-  font-size: var(--fs-sm);
-}
-
-.header-details dt {
-  color: var(--text-muted);
-}
-
-.header-details dd {
-  margin: 0;
-  overflow-wrap: anywhere;
 }
 
 /* ==========================================================================

@@ -61,6 +61,18 @@
   --border-strong: light-dark(#cfcdc8, #45433f);
   --border-faint: light-dark(#edece9, #292826);
 
+  /* The Ledger: a list is a faint sheet and the open record a white leaf. The
+     selected row takes --leaf, so the record opens out of its row. --rule
+     parts the two and bounds bands; --rule-faint parts rows. A mark is ink
+     (--text) when it is yours and --mark-quiet when it is someone else's. */
+  --sheet: light-dark(#f8f8f7, #1c1b1a);
+  --leaf: light-dark(#ffffff, #252422);
+  --band: light-dark(#efeeec, #292826);
+  --row-hover: light-dark(#f1f1ee, #232220);
+  --rule: light-dark(#dddcd8, #3a3835);
+  --rule-faint: light-dark(#e9e8e5, #302e2b);
+  --mark-quiet: light-dark(#e4e2dd, #3a3835);
+
   --text: light-dark(#1f1e1d, #ecebe9);
   --muted: light-dark(#5b5955, #b8b5b0);
   --text-muted: light-dark(#5b5955, #b8b5b0);
@@ -139,6 +151,10 @@
   /* The content gutter: every view header, tab row, status line, and first
      column starts this far from the content panel's left edge. */
   --gutter: 22px;
+
+  /* A ledger fills the window to this width, then its columns centre while
+     its surfaces still run to the edges. */
+  --ledger-max: 1360px;
 
   /* ---- Radii (restrained, technical) ---- */
   --r-sm: 3px;
@@ -353,6 +369,13 @@
   --border-strong: color-mix(in srgb, var(--text) 30%, var(--surface));
   --card-border: var(--border);
   --panel-edge: var(--border);
+  --sheet: var(--surface-alt);
+  --leaf: var(--surface);
+  --band: var(--surface-strong);
+  --row-hover: color-mix(in srgb, var(--text) 6%, var(--surface));
+  --rule: var(--border);
+  --rule-faint: var(--border-faint);
+  --mark-quiet: var(--border);
   --text-muted: color-mix(in srgb, var(--text) 90%, var(--surface));
   --muted: var(--text-muted);
   --text-faint: var(--text-muted);

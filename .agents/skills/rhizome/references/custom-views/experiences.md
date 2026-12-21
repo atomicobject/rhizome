@@ -86,7 +86,7 @@ export default function PolicyPage() {
 }
 ```
 
-The header also takes `facts` (one `Facts` line), `actions` (controls at the right), and `aside` (a side column). The title truncates to one line; set `wrapTitle` when titles are long sentences, so the whole title wraps instead. `partial` takes a notice for a body that shows less than the whole scope, from `typedRootCoverage(data)` or `truncation(data)`. `readNodes(refs, selection)` reads any number of refs in batches of 200 and returns `{ nodes, unresolved, errors, truncated, complete }`; use it whenever a record page reads a scope larger than one batch.
+The header also takes `facts` (one `Facts` line), `actions` (controls at the right), and `aside` (a side column). The title is in Merriweather, for a record that is a note. Set `sentence` when titles are sentences, such as a requirement or a question, to set them in Inter. `partial` takes a notice for a body that shows less than the whole scope, from `typedRootCoverage(data)` or `truncation(data)`. `readNodes(refs, selection)` reads any number of refs in batches of 200 and returns `{ nodes, unresolved, errors, truncated, complete }`; use it whenever a record page reads a scope larger than one batch.
 
 ## The panel
 
@@ -106,6 +106,8 @@ Call `useViewHeader` to use the panel's title row. Its `actions` are icon button
 The sidebar sizes the panel to its page's height, up to 40% of the sidebar; a taller page scrolls inside the panel, and the sidebar's navigation keeps the rest. Let the page take its natural height: a root stretched to the frame (`height: 100%` or `100vh` on `html`, `body`, or the page's root) reports the frame's height instead, so the panel never shrinks to fit. Dragging the divider sets a height that is remembered and wins; a double-click on the divider returns to the fitted height.
 
 An experience panel may declare view params to read matching values from the active workspace URL. Keep these params non-identity to preserve the panel's local state as the active subject changes.
+
+Draw the panel with `Panel`, `PanelSection`, `PanelRow`, and `PanelFooter` from the kit, which carry its colors, row height, and foot line. See [the example](ledger.md#a-sidebar-panel).
 
 Design the panel to stay compact and contextual:
 
