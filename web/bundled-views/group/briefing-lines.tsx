@@ -35,10 +35,12 @@ import {
 import type { ReactNode } from "react";
 
 import { STALE_DAYS, inMotion, type AttentionSignal } from "./activity.ts";
-import { isJsonObject, isString, type JsonValue } from "./api.ts";
+import { isJsonObject, isString } from "./api.ts";
 import {
+  Items,
   ListLeaf,
   RecordLeaf,
+  labelFrom,
   openLines,
   pathLines,
   type Item,
@@ -62,7 +64,7 @@ import {
   type Flag as RecordFlag,
   type RecordFindings,
 } from "./findings.ts";
-import { findingText, issueKind, type Finding } from "./issue-text.ts";
+import { findingGroups, parseFindings, type Finding } from "./issue-text.ts";
 import { getJSON } from "./load.ts";
 import {
   fieldLabel,
@@ -82,8 +84,11 @@ const ROWS = 8;
 /** Rows of changes listed by day before the rest wait under "Earlier". */
 const CHANGE_ROWS = 24;
 
-/** Findings listed for one record before Problems takes over. */
-const PER_RECORD = 6;
+/** Findings read for one record before Problems takes over. */
+const PER_RECORD = 50;
+
+/** Places listed for one kind of finding before the reader asks for the rest. */
+const PLACES = 5;
 
 const DAY = 86_400_000;
 
@@ -180,9 +185,7 @@ export function MemberLeaf({
     <RecordLeaf
       subject={subject}
       summary={record.summary}
-      labelOf={(type) =>
-        type ? (model.typeLabels.get(type)?.label ?? fieldLabel(type)) : "Untyped note"
-      }
+      labelOf={(type) => labelFrom(model.typeLabels, type)}
       {...leaf}
     />
   );
@@ -239,19 +242,6 @@ const memberNames = (model: GroupModel) =>
   model.members.length === 1 ? model.members[0].pluralLabel : model.name;
 
 /* ---- Findings ---- */
-
-function parseFindings(json: JsonValue): (Finding & { nodes: readonly string[] })[] {
-  const list = isJsonObject(json) && Array.isArray(json.diagnostics) ? json.diagnostics : [];
-
-  return list.filter(isJsonObject).map((item, index) => ({
-    key: isString(item.issueKey) ? item.issueKey : String(index),
-    check: isString(item.check) ? item.check : "",
-    code: isString(item.code) ? item.code : null,
-    message: isString(item.message) ? item.message : "",
-    field: isString(item.field) ? item.field : null,
-    nodes: Array.isArray(item.affectedNodeIds) ? item.affectedNodeIds.filter(isString) : [],
-  }));
-}
 
 /**
  * The validation scope of a record's issues, the one its `issueCount` counts:
@@ -318,17 +308,13 @@ function FindingLeaf({ page, row }: { page: Page; row: RecordFindings }) {
   const read = useRecordFindings(row);
   const typeLabel = typeLabelOf(page.model, record);
 
-  const found = (read.data ?? []).map((finding) => ({
-    finding,
-    text: findingText(finding, typeLabel),
-  }));
-
-  const hidden = issues - found.length;
+  const found = findingGroups(read.data ?? [], typeLabel);
+  const hidden = issues - (read.data?.length ?? 0);
   // Problems opens at a note at the narrowest, so it can show more than this record's own.
   const whole = issueScope(record).kind === "node" || record.issueCount > issues;
 
   const named = [
-    ...found.map(({ text }) => text.title),
+    ...found.map(({ title }) => title),
     ...(hidden > 0 ? [`${hidden} ${found.length ? "more " : ""}validation issues`] : []),
     ...flags.map(flagTitle),
   ];
@@ -339,9 +325,19 @@ function FindingLeaf({ page, row }: { page: Page; row: RecordFindings }) {
       record={record}
       finding={
         <ul className="gv-leaf-findings">
-          {found.map(({ finding, text }) => (
-            <FindingItem key={finding.key} title={text.title}>
-              {text.detail} {issueKind(finding.check, finding.code).hint(1)}
+          {found.map(({ title, detail, places }) => (
+            <FindingItem key={title} title={title}>
+              {detail}
+              {places.length > 0 && (
+                <Items
+                  limit={PLACES}
+                  items={places.map(({ key, text, line }) => ({
+                    key,
+                    title: text,
+                    note: line && `line ${line}`,
+                  }))}
+                />
+              )}
             </FindingItem>
           ))}
           {hidden > 0 && (

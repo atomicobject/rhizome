@@ -2,8 +2,16 @@
 
 import { describe, expect, it } from "vitest";
 
+import type { JsonValue } from "./api.ts";
 import { foldedCounts, issueLead, issueSections } from "./issue-sections.ts";
-import { findingText, issueKind } from "./issue-text.ts";
+import {
+  caseNotes,
+  findingGroups,
+  findingText,
+  issueKind,
+  parseFindings,
+  type Finding,
+} from "./issue-text.ts";
 import type { IssueGroup } from "./workspace-activity.ts";
 
 const group = (
@@ -98,6 +106,22 @@ describe("issueSections", () => {
   });
 });
 
+const found = (fields: Partial<Finding>): Finding => ({
+  key: "1",
+  check: "ontology",
+  code: null,
+  message: "",
+  field: null,
+  target: null,
+  path: "work/a.md",
+  line: null,
+  nodes: [],
+  ...fields,
+});
+
+const broken = (key: string, target: string, line: number, path = "work/a.md") =>
+  found({ key, check: "broken_links", code: "broken_note_link", target, line, path });
+
 describe("issue text", () => {
   it("explains a known code and falls back to the check for an unknown one", () => {
     expect(issueKind("links", "broken_note_link").advice(3)).toBe(
@@ -107,13 +131,7 @@ describe("issue text", () => {
   });
 
   it("names a missing required field with its article", () => {
-    const missing = {
-      key: "1",
-      check: "schema",
-      code: "missing_required_field",
-      field: "severity",
-      message: "",
-    };
+    const missing = found({ code: "missing_required_field", field: "severity" });
 
     expect(findingText(missing, "Bug")).toEqual({
       title: "Severity is missing",
@@ -127,5 +145,113 @@ describe("issue text", () => {
       title: "Cost is missing",
       detail: "The schema requires a cost on each entry in tasks.",
     });
+  });
+
+  it("reads a page of diagnostics as the server sends it", () => {
+    const page: JsonValue = {
+      diagnostics: [
+        {
+          issueKey: "issue:v1:a",
+          check: "broken_links",
+          code: "broken_note_link",
+          message: "Missing note target [[plans/rollout]].",
+          primaryPath: "work/a.md",
+          target: "plans/rollout",
+          location: { unit: "line", start: 89, end: 89 },
+          affectedNodeIds: ["a"],
+        },
+        { issueKey: "issue:v1:b", check: "views" },
+      ],
+    };
+
+    expect(parseFindings(page)).toEqual([
+      found({
+        key: "issue:v1:a",
+        check: "broken_links",
+        code: "broken_note_link",
+        message: "Missing note target [[plans/rollout]].",
+        target: "plans/rollout",
+        line: 89,
+        nodes: ["a"],
+      }),
+      found({ key: "issue:v1:b", check: "views", path: null }),
+    ]);
+    expect(parseFindings({})).toEqual([]);
+  });
+
+  it("says each kind of finding on a record once, with every place it was found", () => {
+    const groups = findingGroups(
+      [
+        found({ code: "missing_required_field", field: "severity" }),
+        broken("2", "plans/rollout", 12),
+        broken("3", "plans/retro", 40),
+      ],
+      "Bug",
+    );
+
+    expect(groups).toEqual([
+      {
+        title: "Severity is missing",
+        detail:
+          "The schema requires a severity on every bug. Fill it in, or make the field optional in the schema.",
+        places: [],
+      },
+      {
+        title: "2 broken note links",
+        detail:
+          "A link points to a note Rhizome could not find. Check whether the target moved or needs a new note.",
+        places: [
+          { key: "2", text: "plans/rollout", line: 12 },
+          { key: "3", text: "plans/retro", line: 40 },
+        ],
+      },
+    ]);
+    // One finding says where it is in its own sentence.
+    expect(findingGroups([broken("2", "plans/rollout", 12)], "Bug")[0]).toMatchObject({
+      title: "Broken note link",
+      detail: expect.stringContaining("Line 12 links to “plans/rollout”, which does not exist."),
+      places: [],
+    });
+    // A field missing from several entries keeps its name.
+    expect(
+      findingGroups(
+        [1, 2].map((key) =>
+          found({ key: `${key}`, code: "missing_required_field", field: "tasks.cost" }),
+        ),
+        "Audit",
+      )[0].title,
+    ).toBe("Cost is missing in 2 places");
+  });
+
+  it("lists each note behind a case once, with only what the case does not say", () => {
+    const notes = caseNotes(
+      [
+        broken("1", "plans/rollout", 12),
+        broken("2", "plans/rollout", 3, "work/b.md"),
+        broken("3", "plans/rollout", 9, "work/b.md"),
+      ],
+      "plans/rollout",
+    );
+
+    expect(notes).toEqual([
+      { path: "work/a.md", detail: null, line: 12, findings: 1 },
+      { path: "work/b.md", detail: null, line: null, findings: 2 },
+    ]);
+    expect(
+      caseNotes(
+        [found({ code: "field_type_mismatch", message: "“paused” is not a status" })],
+        null,
+      ),
+    ).toMatchObject([{ detail: "“paused” is not a status" }]);
+    expect(caseNotes([found({ path: null })], null)).toEqual([]);
+    // What every note repeats is the case, not something about one of them.
+    expect(
+      caseNotes(
+        ["work/a.md", "work/b.md"].map((path) =>
+          found({ path, code: "type_ambiguous", message: "matches Bug and Meeting" }),
+        ),
+        "matches",
+      ).map(({ detail }) => detail),
+    ).toEqual([null, null]);
   });
 });

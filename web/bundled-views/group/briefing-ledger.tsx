@@ -50,7 +50,7 @@ import { dayTitle, shortDay, type DayStripData } from "./changes.ts";
 import { GroupPage } from "./components.tsx";
 import { listWords } from "./findings.ts";
 import type { GroupModelState } from "./load.ts";
-import { memberLabel } from "./model.ts";
+import { fieldLabel, memberLabel } from "./model.ts";
 import { noteOpening } from "./note-text.ts";
 
 /** One row, and the leaf it opens. */
@@ -414,6 +414,17 @@ function RecordContext({
 
 /** A note type's label, or "Untyped note" for null. */
 export type TypeLabel = (type: string | null) => string;
+
+/** Reads a type's label. One the schema never labelled carries its own name, "ActionItem". */
+export function labelFrom(
+  labels: ReadonlyMap<string, { label: string }> | null | undefined,
+  type: string | null,
+) {
+  if (!type) return "Untyped note";
+  const label = labels?.get(type)?.label ?? type;
+
+  return label === type && /[a-z][A-Z]/.test(type) ? fieldLabel(type) : label;
+}
 
 /**
  * A record on the leaf: what it is, what the Briefing says about it, then its

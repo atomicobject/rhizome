@@ -109,6 +109,10 @@
   color: var(--warning);
 }
 
+.gv-leaf-findings ul {
+  margin-top: 4px;
+}
+
 .rz-leaf-lead .gv-leaf-summary {
   margin-top: 14px;
 }

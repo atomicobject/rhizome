@@ -153,7 +153,7 @@ it("says nothing needs attention in a clean group, and leads with what changed",
   );
 
   // SPEC-0111: a lifecycle without an active stage is named, with the setup hint.
-  expect(open("Memos are never listed as active")).toHaveTextContent("@view(stage: active)");
+  expect(open("Memos have no Active list")).toHaveTextContent("@view(stage: active)");
 });
 
 it("lists active work newest first, with its next step or summary", async () => {

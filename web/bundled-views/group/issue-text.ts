@@ -2,11 +2,16 @@
 //
 // - issueKind(check, code): what a code means, what fixes it, and how to name
 //   one of its variants with a count ("25 files declare “field-log”").
+// - parseFindings(json): a page of `GET /api/v1/validation/diagnostics`.
 // - findingText(finding, typeLabel): one finding on one record, as a title and
 //   a line of explanation.
+// - findingGroups(findings, typeLabel): a record's findings, each kind once.
+// - caseNotes(findings, variant): the notes behind one case of a check.
 //
 // Codes this file does not know fall back to a humanized code and the check's
 // description, so a new check still reads as a sentence.
+
+import { isJsonObject, isNumber, isString, type JsonValue } from "./api.ts";
 
 export type IssueKind = {
   /** Section heading: "Unknown types". */
@@ -231,13 +236,48 @@ export type Finding = {
   code: string | null;
   message: string;
   field: string | null;
+  /** What a broken link points to. */
+  target: string | null;
+  /** The note it sits in; null for a finding about the vault. */
+  path: string | null;
+  line: number | null;
+  /** The records it touches, by node ID. */
+  nodes: readonly string[];
 };
+
+const text = (value: JsonValue | undefined) => (isString(value) && value ? value : null);
+
+/** A page of diagnostics, in the server's order. */
+export function parseFindings(json: JsonValue): Finding[] {
+  const list = isJsonObject(json) && Array.isArray(json.diagnostics) ? json.diagnostics : [];
+
+  return list.filter(isJsonObject).map((item, index) => {
+    const { location } = item;
+
+    return {
+      key: text(item.issueKey) ?? String(index),
+      check: text(item.check) ?? "",
+      code: text(item.code),
+      message: text(item.message) ?? "",
+      field: text(item.field),
+      target: text(item.target),
+      path: text(item.primaryPath),
+      line:
+        isJsonObject(location) && location.unit === "line" && isNumber(location.start)
+          ? location.start
+          : null,
+      nodes: Array.isArray(item.affectedNodeIds) ? item.affectedNodeIds.filter(isString) : [],
+    };
+  });
+}
 
 const fieldWords = (name: string) =>
   name
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/[_-]+/g, " ")
     .toLowerCase();
+
+const BROKEN_LINKS = new Set(["broken_note_link", "broken_heading_link", "broken_block_link"]);
 
 const article = (word: string) => (/^[aeiou]/i.test(word) ? "an" : "a");
 
@@ -259,5 +299,97 @@ export function findingText(finding: Finding, typeLabel: string) {
     };
   }
 
+  if (BROKEN_LINKS.has(finding.code ?? "") && finding.target)
+    return {
+      title: kind.one,
+      detail: finding.line
+        ? `Line ${finding.line} links to “${finding.target}”, which does not exist.`
+        : `A link to “${finding.target}” leads nowhere.`,
+    };
+
   return { title: kind.one, detail: finding.message || kind.about };
+}
+
+/** One kind of finding on a record: said once, with each place it was found. */
+export type FindingGroup = {
+  title: string;
+  /** What is wrong, and what settles it. */
+  detail: string;
+  /** Empty for a finding made once, whose `detail` says where. */
+  places: readonly { key: string; text: string; line: number | null }[];
+};
+
+/** A record's findings, each kind once, in the order they were first made. */
+export function findingGroups(findings: readonly Finding[], typeLabel: string): FindingGroup[] {
+  const byTitle = new Map<string, Finding[]>();
+
+  for (const finding of findings) {
+    const { title } = findingText(finding, typeLabel);
+
+    byTitle.set(title, [...(byTitle.get(title) ?? []), finding]);
+  }
+
+  return [...byTitle].map(([title, same]) => {
+    const [first] = same;
+    const kind = issueKind(first.check, first.code);
+    const count = same.length;
+
+    const words = (detail: string) => [detail, kind.hint(count)].filter(Boolean).join(" ");
+
+    if (count === 1)
+      return { title, detail: words(findingText(first, typeLabel).detail), places: [] };
+
+    return {
+      title:
+        title === kind.one && kind.title !== kind.one
+          ? `${count} ${kind.title.charAt(0).toLowerCase()}${kind.title.slice(1)}`
+          : `${title} in ${count} places`,
+      detail: words(kind.about),
+      places: same.map(({ key, target, message, line }) => ({
+        key,
+        text: target ?? message,
+        line,
+      })),
+    };
+  });
+}
+
+/** Codes whose case already names all there is to say: the type, the field, or the target. */
+const NAMED_BY_CASE = new Set(["unknown_declared_type", "missing_required_field"]);
+
+/** A note behind one case of a check. */
+export type CaseNote = {
+  path: string;
+  /** What its finding adds to the case's own title; null when that says it all. */
+  detail: string | null;
+  /** The line of its one finding. */
+  line: number | null;
+  findings: number;
+};
+
+/** The notes behind a case, each once, in the order they were found. */
+export function caseNotes(findings: readonly Finding[], variant: string | null): CaseNote[] {
+  const notes = new Map<string, Finding[]>();
+
+  for (const finding of findings)
+    if (finding.path) notes.set(finding.path, [...(notes.get(finding.path) ?? []), finding]);
+
+  const listed = [...notes].map(([path, [first, ...more]]) => {
+    const code = first.code ?? "";
+    const said = NAMED_BY_CASE.has(code) || (BROKEN_LINKS.has(code) && first.target === variant);
+
+    return {
+      path,
+      detail: said || more.length > 0 ? null : (first.target ?? (first.message || null)),
+      line: more.length > 0 ? null : first.line,
+      findings: more.length + 1,
+    };
+  });
+
+  // A detail every note repeats is the case itself, which its title already names.
+  const details = new Set(listed.flatMap(({ detail }) => detail ?? []));
+
+  return listed.length > 1 && details.size === 1
+    ? listed.map((note) => ({ ...note, detail: null }))
+    : listed;
 }

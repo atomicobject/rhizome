@@ -147,10 +147,7 @@ export const memberLines = ({ model, colors }: Page, open: (type: string) => voi
     ),
   }));
 
-/**
- * Why some types are never listed as active: their lifecycle marks no value
- * as active work, or they have none.
- */
+/** Why some types have no Active list: their lifecycle marks no value as work in progress. */
 export function stageHintLines({ model }: Page): Line[] {
   const { withoutActiveStage, withoutLifecycle } = inMotion(model);
 
@@ -170,13 +167,13 @@ export function stageHintLines({ model }: Page): Line[] {
     }),
   );
 
-  const title = `${listWords(names(withoutActiveStage))} are never listed as active`;
+  const title = `${listWords(names(withoutActiveStage))} have no Active list`;
 
   return [
     {
       id: "about:stages",
       title,
-      detail: `The schema marks no value of ${listWords([...enums])} as active work`,
+      detail: `The schema marks no value of ${listWords([...enums])} as work in progress`,
       mark: glyph(CircleDashed),
       leaf: () => (
         <Leaf
@@ -212,9 +209,12 @@ export function stageHintLines({ model }: Page): Line[] {
 
 /* ---- Connections ---- */
 
-/** "On all 7 materials", "On 9 of 10 stories". */
-const shareWords = (filled: number, total: number, many: string) =>
-  filled === total ? `all ${total} ${many}` : `${filled} of ${total} ${many}`;
+/** "all 7 materials", "9 of 10 stories", or "the only effort workspace". */
+function shareWords(filled: number, total: number, { label, pluralLabel }: Member) {
+  if (total === 1) return `the only ${lower(label)}`;
+
+  return `${filled === total ? "all" : `${filled} of`} ${total} ${lower(pluralLabel)}`;
+}
 
 /** A field's target type by its plural label, or the type name humanized. */
 const targetLabel = (model: GroupModel, type: string) =>
@@ -231,8 +231,8 @@ function connectionLine({ model, colors }: Page, connection: FieldConnection): L
     id: `connects:${field}`,
     title: name,
     detail: forward
-      ? `On ${shareWords(filled, total, many)}${most && most.count > 1 ? `, most often ${most.note.title}` : ""}`
-      : `Linked to ${shareWords(filled, total, many)}`,
+      ? `On ${shareWords(filled, total, model.members[0])}${most && most.count > 1 ? `, most often ${most.note.title}` : ""}`
+      : `Linked to ${shareWords(filled, total, model.members[0])}`,
     mark: people ? (
       glyph(UserRound)
     ) : (
@@ -630,7 +630,8 @@ export const fieldLines = ({ model }: Page, doc: TypeDoc | undefined): Line[] =>
       return {
         id: `field:${field.name}`,
         title: fieldLabel(field.name),
-        detail: field.summary,
+        // A row shows plain text, so code marks would show as themselves.
+        detail: field.summary?.replaceAll("`", ""),
         mark: glyph(FIELD_ICONS[field.kind]),
         when: field.required ? "Required" : null,
         leaf: () => (

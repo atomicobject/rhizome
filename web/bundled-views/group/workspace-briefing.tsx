@@ -54,6 +54,7 @@ import {
   BriefingLedger,
   ListLeaf,
   RecordLeaf,
+  labelFrom,
   pathLines,
   type Item,
   type Line,
@@ -61,10 +62,10 @@ import {
   type TypeLabel,
 } from "./briefing-ledger.tsx";
 import { ageOf, dayBands, glyph, noteWords, quietAges, savedLine } from "./briefing-lines.tsx";
-import { lower, plural } from "./briefing-parts.tsx";
+import { lower, plural, readableTitle } from "./briefing-parts.tsx";
 import "./components.tsx";
 import { foldedCounts, issueLead, issueSections, type IssueSection } from "./issue-sections.ts";
-import { issueKind } from "./issue-text.ts";
+import { caseNotes, issueKind, parseFindings } from "./issue-text.ts";
 import { getJSON, refetchFailedTypeDocs } from "./load.ts";
 import { fileTitle } from "./model.ts";
 import { useRememberedOpen } from "./remembered.ts";
@@ -83,7 +84,6 @@ import {
   activeRecordsQuery,
   motionNote,
   motionTypes,
-  parseCaseNotes,
   parseIssueGroups,
   parseRecentNotes,
   type IssueGroup,
@@ -100,9 +100,20 @@ const ACTIVE_ROWS = 8;
 /** Findings read for the open row. */
 const CASE_FINDINGS = 50;
 
+type Labels = ReturnType<typeof useTypeSummaries>["data"];
+
 const GLOBAL = [{ kind: "global" as const }];
 
 const fmt = (count: number) => count.toLocaleString("en-US");
+
+/** "EffortNote · status" with the type's own label: "effort note · status". */
+function withTypeLabel(group: IssueGroup, labels: Labels): IssueGroup {
+  const [type, field] = group.label.split(" · ");
+
+  return field && labels?.has(type)
+    ? { ...group, label: `${lower(labelFrom(labels, type))} · ${field}` }
+    : group;
+}
 
 /** A generation-bound read answered 410 Gone: a newer generation replaced it. */
 class GenerationExpired extends Error {}
@@ -240,21 +251,29 @@ function CaseLeaf({
 
       if (of.variant) params.set("variant", of.variant);
 
-      return parseCaseNotes(await getJSON(`/api/v1/validation/diagnostics?${params}`, signal));
+      const page = await getJSON(`/api/v1/validation/diagnostics?${params}`, signal);
+
+      return {
+        notes: caseNotes(parseFindings(page), of.variant),
+        more: isJsonObject(page) && isString(page.nextCursor) && page.nextCursor !== "",
+      };
     },
   });
 
   const notes = read.data?.notes ?? [];
   const hint = kind.hint(count);
 
-  const items = notes.map(({ path, messages }): Item => ({
-    key: path,
-    title: fileTitle(path),
-    path,
-    // The leaf already says what a repeated finding is; its own words add the value or the target.
-    detail: messages.length === 1 ? messages[0] : undefined,
-    note: messages.length > 1 ? `${messages.length} findings` : undefined,
-  }));
+  const items = notes.map(({ path, detail, line, findings }): Item => {
+    const name = fileTitle(path);
+
+    return {
+      key: path,
+      title: readableTitle(name) ?? name,
+      path,
+      detail: detail ?? path,
+      note: findings > 1 ? `${findings} findings` : line && `line ${line}`,
+    };
+  });
 
   return (
     <ListLeaf
@@ -275,7 +294,7 @@ function CaseLeaf({
           {count < section.issueCount && (
             <LeafAction
               icon={glyph(ListChecks)}
-              shortcut="A"
+              shortcut="P"
               onClick={() => inspect({ ...of, variant: null })}
             >
               All {fmt(section.issueCount)}
@@ -348,7 +367,7 @@ function CasesLeaf({
       actions={
         <LeafAction
           icon={glyph(ListChecks)}
-          shortcut="A"
+          shortcut="P"
           onClick={() => inspect({ ...section, variant: null })}
         >
           All {fmt(section.issueCount)} in Problems
@@ -493,7 +512,10 @@ function useRefresh(running: boolean) {
   return { busy: asked || running, failed, refresh };
 }
 
-/** When validation last ran, and a way to run it again. */
+const isCurrent = (health: IssueGroups["health"]) =>
+  health === "current_clean" || health === "current_issues";
+
+/** When validation last ran, whether that run still holds, and a way to run it again. */
 function Checked({ issues, children }: { issues: IssueGroups; children?: ReactNode }) {
   const checked = useCheckedTime();
   const { busy, failed, refresh } = useRefresh(issues.health === "running");
@@ -501,7 +523,10 @@ function Checked({ issues, children }: { issues: IssueGroups; children?: ReactNo
   return (
     <>
       <p className="gv-answer-note">
-        {checked ? `Checked ${checkedPhrase(checked)}.` : "Not checked yet."}{" "}
+        {checked ? `Checked ${checkedPhrase(checked)}.` : "Not checked yet."}
+        {issues.generation > 0 &&
+          !isCurrent(issues.health) &&
+          " That run is old or unfinished."}{" "}
         {busy ? (
           <span role="status">Checking again…</span>
         ) : (
@@ -569,7 +594,7 @@ function WorkspaceAnswer({
       </Answer>
     );
 
-  const current = health === "current_clean" || health === "current_issues";
+  const current = isCurrent(health);
 
   if (total === 0)
     return current ? (
@@ -584,7 +609,7 @@ function WorkspaceAnswer({
       </Answer>
     ) : (
       <Answer verdict="Validation is out of date." mark={unsure("Out of date")} after={checkedNote}>
-        The last run found nothing, but it is old or unfinished, so it may have missed issues.
+        The last run found nothing, but it may have missed issues.
       </Answer>
     );
 
@@ -598,7 +623,7 @@ function WorkspaceAnswer({
       mark={<TriangleAlert size={16} strokeWidth={1.75} className="gv-warn" aria-hidden />}
       after={
         <Checked issues={issues}>
-          {!current && " The last run is old or unfinished."}{" "}
+          {" · "}
           <button type="button" className="rz-text-button" onClick={() => openIssues()}>
             {total === 1 ? "See it" : `See all ${fmt(total)}`} in Problems
           </button>
@@ -715,10 +740,14 @@ export default function WorkspaceBriefing(_props: ViewModuleProps) {
   const colors = useTypeColors();
   const remembered = useRememberedOpen("briefing.expanded");
   const page = { now: Date.now(), remembered };
-  const sections = useMemo(() => issueSections(issues.groups), [issues.groups]);
   const labels = summaries.data;
 
-  const labelOf: TypeLabel = (type) => (type ? (labels?.get(type)?.label ?? type) : "Untyped note");
+  const sections = useMemo(
+    () => issueSections(issues.groups.map((group) => withTypeLabel(group, labels))),
+    [issues.groups, labels],
+  );
+
+  const labelOf: TypeLabel = (type) => labelFrom(labels, type);
 
   const pluralOf = (type: string) => labels?.get(type)?.pluralLabel ?? type;
   const colorOf = (type: string | null) => (type ? colors(type) : undefined);

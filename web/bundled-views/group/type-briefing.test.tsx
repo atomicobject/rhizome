@@ -181,7 +181,7 @@ it("says nothing needs attention for a clean type with a lifecycle but no active
   );
   // What changed leads, since nothing is flagged or active.
   expect(listed()[0]).toEqual(["Recently changed 2", "Style memo", "Naming memo"]);
-  expect(under("About library memos")).toContain("Library memos are never listed as active");
+  expect(under("About library memos")).toContain("Library memos have no Active list");
 });
 
 it("charts a dated type's primary date by month and folds records saved together", async () => {

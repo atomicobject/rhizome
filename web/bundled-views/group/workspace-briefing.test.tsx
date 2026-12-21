@@ -32,7 +32,6 @@ import {
   activeRecordsQuery,
   motionNote,
   motionTypes,
-  parseCaseNotes,
   parseIssueGroups,
   parseRecentNotes,
 } from "./workspace-activity.ts";
@@ -73,11 +72,20 @@ const ISSUE_GROUPS: JsonObject = {
   ],
 };
 
+const finding = (issueKey: string, primaryPath: string, line: number): JsonObject => ({
+  issueKey,
+  check: "types",
+  code: "type_ambiguous",
+  message: "matches Meeting and Person",
+  primaryPath,
+  location: { unit: "line", start: line, end: line },
+});
+
 /** Two notes behind the open row, one of them with two findings. */
-const CASE: JsonObject[] = [
-  { issueKey: "1", path: "log/kickoff.md", message: "matches Meeting and Person", line: 3 },
-  { issueKey: "2", path: "log/retro.md", message: "matches Meeting and Person", line: 3 },
-  { issueKey: "3", path: "log/retro.md", message: "matches Meeting and Person", line: 9 },
+const CASE = [
+  finding("1", "log/kickoff.md", 3),
+  finding("2", "log/retro.md", 3),
+  finding("3", "log/retro.md", 9),
 ];
 
 const seconds = (minutesAgo: number) => Math.floor((NOW - minutesAgo * 60_000) / 1000);
@@ -205,23 +213,6 @@ it("says an active record's next step, else its summary, else nothing", () => {
   expect(note({})).toBeNull();
 });
 
-it("lists each note behind a case once, and says when there are more", () => {
-  expect(parseCaseNotes({ diagnostics: CASE, nextCursor: "50" })).toEqual({
-    notes: [
-      { path: "log/kickoff.md", messages: ["Line 3: matches Meeting and Person"] },
-      {
-        path: "log/retro.md",
-        messages: ["Line 3: matches Meeting and Person", "Line 9: matches Meeting and Person"],
-      },
-    ],
-    more: true,
-  });
-  expect(parseCaseNotes({ diagnostics: [{ message: "no path" }], nextCursor: "" })).toEqual({
-    notes: [],
-    more: false,
-  });
-});
-
 it("briefs All notes: named findings that open their exact set, active work, recent notes", async () => {
   const { posted } = await renderGroupView(loadBriefing, {
     context: WORKSPACE,
@@ -245,7 +236,8 @@ it("briefs All notes: named findings that open their exact set, active work, rec
 
   // The first case is open, with the notes behind it.
   await waitFor(() => expect(leaf()).toHaveTextContent("kickoff"));
-  expect(leaf()).toHaveTextContent("retro2 findings");
+  expect(leaf()).toHaveTextContent("kickofflog/kickoff.mdline 3");
+  expect(leaf()).toHaveTextContent("retrolog/retro.md2 findings");
   fireEvent.click(within(leaf()).getByRole("button", { name: /^Open 3 in Problems/ }));
 
   open(under("Missing required")?.[0] ?? "");

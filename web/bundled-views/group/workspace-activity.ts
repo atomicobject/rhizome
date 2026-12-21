@@ -7,7 +7,6 @@
 // - activeRecordsQuery(types): one GraphQL query for the newest records of
 //   each type in an active value, up to MOTION_READ per type.
 // - motionNote(type, values): an active record's next step or summary.
-// - parseCaseNotes(json): the notes behind one issue group, each once.
 // - parseRecentNotes(json): the newest notes from
 //   `GET /api/v1/ontology/types/__all__?limit=N`, untyped notes included.
 import type { EnumValueDoc, TypeDoc } from "@rhizome/kit";
@@ -214,34 +213,4 @@ export function parseRecentNotes(json: JsonValue): RecentNote[] {
       },
     ];
   });
-}
-
-/** One note with findings of a case. */
-export type CaseNote = {
-  path: string;
-  /** What each finding on it says, in line order. */
-  messages: readonly string[];
-};
-
-export type CaseNotes = { notes: readonly CaseNote[]; more: boolean };
-
-/** A page of `GET /api/v1/validation/diagnostics` as the notes it touches, each once. */
-export function parseCaseNotes(json: JsonValue): CaseNotes {
-  const notes = new Map<string, string[]>();
-  const page = isJsonObject(json) ? json : {};
-
-  for (const finding of objects(page.diagnostics)) {
-    const path = text(finding.path);
-
-    if (path === null) continue;
-    const line = count(finding.line);
-    const message = text(finding.message) ?? "";
-
-    notes.set(path, [...(notes.get(path) ?? []), line > 0 ? `Line ${line}: ${message}` : message]);
-  }
-
-  return {
-    notes: [...notes].map(([path, messages]) => ({ path, messages })),
-    more: !!text(page.nextCursor),
-  };
 }
