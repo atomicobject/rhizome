@@ -33,6 +33,16 @@ Keep a small selected record whole when sampling would cost another turn. For a 
 
 ## Query structured records with GraphQL
 
+Choose the read by the answer you need. Check the live schema for supported fields and selectors.
+
+| Question | Start with |
+| --- | --- |
+| Which record is this? | Pass a supported canonical locator to `node(ref:)`. Verify the returned identity. For a business ID, filter its field on the typed root. |
+| Which of these records resolve? | Deduplicate canonical refs, skip an empty batch and use `nodes(refs:)`. Check per-item errors and page truncation. |
+| How many match? | Use a relationship count or indexed `groupCounts` with the intended filters and distinctness. |
+| What belongs on this page? | Filter and sort at the root. Select cheap fields, then batch expensive details only for the rows that need them. |
+| Did we check every match? | Follow each alias in `extensions.typedRoots` through its next offsets. Narrow or partition at an unknown candidate bound. Report any uncovered scope. |
+
 Use a saved recipe for a matching workflow question, and `rzm.ontologyQuery` for a custom structured or conceptual question. Put filters, sorting, `semantic:`/`text:` matching, field selection, and 1-hop related records (`neighborhood`, `localGraph`, or typed relations) in GraphQL; use JavaScript to coordinate calls, hydrate selected note bodies with `rzm.files`, filter/join across calls, and project a tight output. Conceptual or untyped content across notes and code uses `rzm.semanticQuery`; symbol and reference evidence uses the code operations.
 
 For open-ended questions over typed notes, prefer semantic-first (`semantic:` on a typed root, the notes-only `search(query:)` root, or `rzm.semanticQuery`) rather than a narrow lexical-only filter that can return 0–1 hits when wording varies. Keep lexical `text:` / `filters:` for exact identifiers, structured constraints, or honest fallback when semantic search is degraded—and always return warnings and degraded-lane status rather than treating a thin lexical fallback as empty.
