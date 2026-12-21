@@ -5,12 +5,19 @@
 // Recent visits live in sessionStorage keyed by vault and experience.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  Panel,
+  PanelFind,
+  PanelFooter,
+  PanelMessage,
+  PanelRow,
+  PanelSection,
   getViewInvocation,
   useGraphQL,
   useMarkReady,
   usePageNavigation,
   useViewHeader,
   useViewLocation,
+  workspaceViewHref,
 } from "@rhizome/kit";
 import { CircleDotDashed, Diamond, FileText, GitBranch, GitPullRequest } from "lucide-react";
 import { driftGrid, liveEntry } from "./lib/model.mjs";
@@ -19,7 +26,7 @@ import { useDelivery, type Context, type Effort } from "./data.tsx";
 import { flightRows } from "./inflight.tsx";
 import {
   InlineText,
-  RecordLink,
+  STANDALONE,
   VIEW,
   ViewLink,
   branchParams,
@@ -117,90 +124,55 @@ function index(ctx: Context): Hit[] {
   ];
 }
 
-/** A labelled block of rows. Its heading opens the whole list, when one page holds it. */
-function Block({
-  title,
-  count,
-  all,
-  children,
-}: {
-  title: string;
-  count: number;
-  all?: { view: string; tab?: string };
-  children: ReactNode;
-}) {
-  const heading = (
-    <>
-      {title} <span className="aep-count">{count}</span>
-    </>
-  );
-  return (
-    <section className="aep-section" aria-label={title}>
-      <h2 className="aep-head">
-        {all ? (
-          <ViewLink view={all.view} params={all.tab ? { tab: all.tab } : undefined} className="">
-            {heading}
-          </ViewLink>
-        ) : (
-          heading
-        )}
-      </h2>
-      <ul className="aep-list">{children}</ul>
-    </section>
-  );
-}
-
-/** A row's mark, name, and one trailing fact. */
-const Row = ({ icon: Icon, name, end, late }: RowParts) => (
-  <>
-    <Icon size={14} strokeWidth={1.75} aria-hidden />
-    <span className="aep-name">{name}</span>
-    {end && <span className={late ? "aep-end aep-late" : "aep-end"}>{end}</span>}
-  </>
+/** A section's heading, which opens the whole list where one page holds it. */
+const all = (title: string, tab: string) => (
+  <ViewLink view={VIEW.work} params={{ tab }} className="">
+    {title}
+  </ViewLink>
 );
-type RowParts = { icon: typeof Diamond; name: ReactNode; end?: ReactNode; late?: boolean };
 
 /** An effort's row opens its note, or the branch reader while only a branch has it. */
 function EffortRow({ ctx, effort, end }: { ctx: Context; effort: Effort; end?: string }) {
+  const nav = usePageNavigation();
   const entry = liveEntry(effort, ctx);
   const pr = entry?.ref.pr;
-  const position = ctx.positions.get(effort.path);
-  const icon = pr ? GitPullRequest : entry ? GitBranch : CircleDotDashed;
-  const row = (
-    <Row
-      icon={icon}
-      name={effort.name}
-      end={end ?? (pr ? `#${pr.number}` : age(entry?.ref.tipDate ?? effort.createdAt, ctx.now))}
-    />
-  );
+  const Icon = pr ? GitPullRequest : entry ? GitBranch : CircleDotDashed;
+  const branch =
+    effort.onDefault === false && entry
+      ? branchParams(effort.path, entry.ref.name, entry.ref.tip)
+      : null;
+  const href = branch ? workspaceViewHref(VIEW.branch, STANDALONE, branch) : undefined;
+  const opens = branch
+    ? {
+        href,
+        onOpen: ({ beside }: { beside: boolean }) =>
+          beside
+            ? void window.open(href, "_blank", "noopener")
+            : nav.openView(VIEW.branch, STANDALONE, branch),
+      }
+    : { node: noteRef(effort.path) };
   return (
-    <li title={`${effort.name}\n${position?.reason ?? effort.status}`}>
-      {effort.onDefault === false && entry ? (
-        <ViewLink
-          view={VIEW.branch}
-          params={branchParams(effort.path, entry.ref.name, entry.ref.tip)}
-          className="aep-row"
-        >
-          {row}
-        </ViewLink>
-      ) : (
-        <RecordLink path={effort.path} className="aep-row">
-          {row}
-        </RecordLink>
-      )}
-    </li>
+    <PanelRow
+      {...opens}
+      mark={<Icon strokeWidth={1.75} aria-hidden />}
+      note={end ?? (pr ? `#${pr.number}` : age(entry?.ref.tipDate ?? effort.createdAt, ctx.now))}
+      title={`${effort.name}\n${ctx.positions.get(effort.path)?.reason ?? effort.status}`}
+    >
+      {effort.name}
+    </PanelRow>
   );
 }
 
-function SpecRow({ path, title, end }: { path: string; title: string; end?: ReactNode }) {
-  return (
-    <li title={title}>
-      <RecordLink path={path} className="aep-row">
-        <Row icon={FileText} name={title} end={end} />
-      </RecordLink>
-    </li>
-  );
-}
+const SpecRow = ({ path, title, end }: { path: string; title: string; end?: ReactNode }) => (
+  <PanelRow
+    node={noteRef(path)}
+    mark={<FileText strokeWidth={1.75} aria-hidden />}
+    note={end}
+    title={title}
+  >
+    {title}
+  </PanelRow>
+);
 
 /** What the open spec or effort connects to that its own page does not name. */
 function Connections({ ctx, path }: { ctx: Context; path: string }) {
@@ -209,11 +181,11 @@ function Connections({ ctx, path }: { ctx: Context; path: string }) {
   const shared = useMemo(() => (spec ? sharedSpecs(ctx, spec.id) : []), [ctx, spec]);
   if (shared.length)
     return (
-      <Block title="Shares efforts with" count={shared.length}>
+      <PanelSection title="Shares efforts with" count={shared.length}>
         {shared.slice(0, 5).map((s) => (
           <SpecRow key={s.id} path={s.path} title={s.title} end={s.shared} />
         ))}
-      </Block>
+      </PanelSection>
     );
   if (!effort) return null;
   const specs = effort.governingSpecs.flatMap((id: string) => ctx.specsById.get(id) ?? []);
@@ -221,18 +193,18 @@ function Connections({ ctx, path }: { ctx: Context; path: string }) {
   return (
     <>
       {specs.length > 0 && (
-        <Block title="Governing specs" count={specs.length}>
+        <PanelSection title="Governing specs" count={specs.length}>
           {specs.map((s) => (
             <SpecRow key={s.id} path={s.path} title={s.title} end={s.status} />
           ))}
-        </Block>
+        </PanelSection>
       )}
       {next.length > 0 && (
-        <Block title="Followed up by" count={next.length}>
+        <PanelSection title="Followed up by" count={next.length}>
           {next.map((e) => (
             <EffortRow key={e.path} ctx={ctx} effort={e} end={effortDay(e.id)} />
           ))}
-        </Block>
+        </PanelSection>
       )}
     </>
   );
@@ -258,54 +230,59 @@ function InHand({ ctx, page, path }: { ctx: Context; page: string; path: string 
   return (
     <>
       {none && (
-        <p className="aep-note">
+        <PanelMessage>
           {ctx.efforts.length || ctx.portfolio.specs.length
             ? "Nothing in flight, and nothing to decide."
             : "No specs or efforts yet."}
-        </p>
+        </PanelMessage>
       )}
       {landed.length > 0 && (
-        <Block title="Last landed" count={landed.length} all={{ view: VIEW.work, tab: "shipped" }}>
+        <PanelSection title={all("Last landed", "shipped")} count={landed.length}>
           {landed.map((e) => (
             <EffortRow key={e.path} ctx={ctx} effort={e} end={day(e.closedAt)} />
           ))}
-        </Block>
+        </PanelSection>
       )}
       {pulls.length > 0 && (
-        <Block title="In review" count={pulls.length}>
+        <PanelSection title="In review" count={pulls.length}>
           {pulls.map((pr) => (
-            <li key={pr.number} title={pr.title}>
-              <a className="aep-row" href={pr.url} target="_blank" rel="noreferrer">
-                <Row icon={GitPullRequest} name={pr.title} end={`#${pr.number}`} />
-              </a>
-            </li>
+            <PanelRow
+              key={pr.number}
+              href={pr.url}
+              onOpen={() => void window.open(pr.url, "_blank", "noopener")}
+              mark={<GitPullRequest strokeWidth={1.75} aria-hidden />}
+              note={`#${pr.number}`}
+              title={pr.title}
+            >
+              {pr.title}
+            </PanelRow>
           ))}
-        </Block>
+        </PanelSection>
       )}
       {listsFlights && flights.length > 0 && (
-        <Block title="In flight" count={flights.length} all={{ view: VIEW.work, tab: "inflight" }}>
+        <PanelSection title={all("In flight", "inflight")} count={flights.length}>
           {flights.slice(0, limit).map((r) => (
             <EffortRow key={r.effort.path} ctx={ctx} effort={r.effort} />
           ))}
-        </Block>
+        </PanelSection>
       )}
       {!home && decide.length > 0 && (
-        <Block title="Decide" count={decide.length} all={{ view: VIEW.work, tab: "owed" }}>
+        <PanelSection title={all("Decide", "owed")} count={decide.length}>
           {decide.slice(0, limit).map((d) => (
-            <li key={d.key} className="aep-owed" title={`${d.text}\nFrom ${d.from}`}>
-              <RecordLink path={d.path} className="aep-row">
-                <Row
-                  icon={Diamond}
-                  name={<InlineText text={d.text} />}
-                  end={d.passed ? day(d.since) : age(d.since, ctx.now)}
-                  late={d.passed}
-                />
-              </RecordLink>
-            </li>
+            <PanelRow
+              key={d.key}
+              node={noteRef(d.path)}
+              mark={<Diamond strokeWidth={1.75} aria-hidden />}
+              note={d.passed ? day(d.since) : age(d.since, ctx.now)}
+              tone={d.passed ? "risk" : undefined}
+              title={`${d.text}\nFrom ${d.from}`}
+            >
+              <InlineText text={d.text.replace(/^[a-z]/, (letter) => letter.toUpperCase())} />
+            </PanelRow>
           ))}
-        </Block>
+        </PanelSection>
       )}
-      {!home && !ctx.reads.owed && <p className="aep-note">Owed checks were not read.</p>}
+      {!home && !ctx.reads.owed && <PanelMessage>Owed checks were not read.</PanelMessage>}
       {path && <Connections ctx={ctx} path={path} />}
     </>
   );
@@ -317,9 +294,11 @@ function Settle({ ctx, page }: { ctx: Context; page: string }) {
   const left = grid.drift.reduce((n, [row, col]) => n + grid.cells[row][col].length, 0);
   if (!left || page === "home" || page === VIEW.upkeep) return null;
   return (
-    <ViewLink view={VIEW.upkeep} params={{ tab: "settle" }} className="aep-foot">
-      {plural(left, "story", "stories")} to settle
-    </ViewLink>
+    <PanelFooter>
+      <ViewLink view={VIEW.upkeep} params={{ tab: "settle" }} className="">
+        {plural(left, "story", "stories")} to settle
+      </ViewLink>
+    </PanelFooter>
   );
 }
 
@@ -429,82 +408,75 @@ export default function DeliveryPanel() {
   useEffect(() => {
     if (finding) input.current?.focus();
   }, [finding]);
-  const HitRow = ({ h }: { h: Hit }) => (
-    <li title={h.kind === "effort" ? h.title : `${h.id}\n${h.title}`}>
-      <button type="button" className="aep-row" onClick={() => (done(), open(h))}>
-        <Row
-          icon={h.kind === "effort" ? CircleDotDashed : FileText}
-          name={h.title}
-          end={h.kind === "effort" ? effortDay(h.id) : specNumber(h.id)}
-        />
-      </button>
-    </li>
-  );
+  const HitRow = ({ h }: { h: Hit }) => {
+    const effort = h.kind === "effort";
+    const Icon = effort ? CircleDotDashed : FileText;
+    return (
+      <PanelRow
+        onOpen={() => (done(), open(h))}
+        mark={<Icon strokeWidth={1.75} aria-hidden />}
+        note={effort ? effortDay(h.id) : specNumber(h.id)}
+        title={effort ? h.title : `${h.id}\n${h.title}`}
+      >
+        {h.title}
+      </PanelRow>
+    );
+  };
   const visited = recent.map((k) => byKey.get(k)).filter((h): h is Hit => !!h && h.key !== path);
   return (
-    <aside className="aep-panel" aria-label="In hand">
+    <Panel label="In hand">
       {(finding || !header.shown) && (
-        <form
-          className="aep-find"
-          role="search"
-          onSubmit={(e) => (e.preventDefault(), matches[0] && (done(), open(matches[0])))}
-        >
-          <input
-            ref={input}
-            className="aep-input"
-            type="search"
-            placeholder="Find a spec, story, or effort"
-            aria-label="Find a spec, story, or effort by id or title"
-            value={find}
-            onFocus={() => setFinding(true)}
-            onChange={(e) => setFind(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && (e.preventDefault(), done())}
-          />
-        </form>
+        <PanelFind
+          ref={input}
+          label="Find a spec, story, or effort"
+          value={find}
+          onFocus={() => setFinding(true)}
+          onChange={(e) => setFind(e.target.value)}
+          onKeyDown={(e) => e.key === "Escape" && (e.preventDefault(), done())}
+          onSubmit={() => matches[0] && (done(), open(matches[0]))}
+        />
       )}
       {query.error && (
-        <p className="aep-note aep-late" role="alert">
-          Could not read the portfolio: {query.error.message}
-        </p>
+        <PanelMessage tone="risk">Could not read the portfolio: {query.error.message}</PanelMessage>
       )}
       {!ctx && !query.error && (
-        <p className="aep-wait" role="status">
-          Reading what is in hand…
-        </p>
+        <div className="aep-wait" role="status">
+          <PanelMessage>Reading what is in hand…</PanelMessage>
+        </div>
       )}
-      {ctx && finding && q && (
-        <Block title="Matches" count={matches.length}>
-          {matches.length ? (
-            matches.map((h) => <HitRow key={`${h.kind}:${h.key}`} h={h} />)
-          ) : (
-            <li className="aep-note">Nothing matches “{find.trim()}”.</li>
-          )}
-        </Block>
-      )}
-      {ctx && finding && !q && (
-        <>
-          {visited.length > 0 ? (
-            <Block title="Recent" count={visited.length}>
-              {visited.map((h) => (
-                <HitRow key={h.key} h={h} />
-              ))}
-            </Block>
-          ) : (
-            <p className="aep-note">Type an id, a title, or another name it goes by.</p>
-          )}
-        </>
-      )}
+      {ctx &&
+        finding &&
+        q &&
+        (matches.length ? (
+          <PanelSection title="Matches" count={matches.length}>
+            {matches.map((h) => (
+              <HitRow key={`${h.kind}:${h.key}`} h={h} />
+            ))}
+          </PanelSection>
+        ) : (
+          <PanelMessage>Nothing matches “{find.trim()}”.</PanelMessage>
+        ))}
+      {ctx &&
+        finding &&
+        !q &&
+        (visited.length ? (
+          <PanelSection title="Recent" count={visited.length}>
+            {visited.map((h) => (
+              <HitRow key={h.key} h={h} />
+            ))}
+          </PanelSection>
+        ) : (
+          <PanelMessage>Type an id, a title, or another name it goes by.</PanelMessage>
+        ))}
       {ctx && !finding && (
         <>
           <InHand ctx={ctx} page={page} path={path} />
           {unread && (
-            <p className="aep-note" title={live.read.git || live.read.gh || undefined}>
-              {unread}
-            </p>
+            <PanelMessage title={live.read.git || live.read.gh || undefined}>{unread}</PanelMessage>
           )}
           <Settle ctx={ctx} page={page} />
         </>
       )}
-    </aside>
+    </Panel>
   );
 }

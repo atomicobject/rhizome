@@ -142,7 +142,7 @@ What the reader gets:
 
 ## A sidebar panel
 
-**`Panel`**, **`PanelSection`**, **`PanelRow`**, and **`PanelFooter`** draw a panel view (`mount: { kind: panel }`) in the panel's own colors, light and dark. Lead with the work in hand, leave out a section with nothing in it and what the open page already shows, and end with one line of upkeep. No row is highlighted, since the sidebar already marks the open page.
+**`Panel`**, **`PanelSection`**, **`PanelRow`**, and **`PanelFooter`** draw a panel view (`mount: { kind: panel }`) in the panel's own colors, light and dark. Lead with the work in hand, leave out a section with nothing in it and what the open page already shows, and end with one line of upkeep. No row is highlighted, since the sidebar already marks the open page. A row's `mark` is optional: pass `null` to keep its column where other rows have one, and `label` when the row's words alone do not name it.
 
 ```tsx
 <Panel label="In hand">
@@ -153,6 +153,8 @@ What the reader gets:
   <PanelFooter><NodeLink node={upkeep.ref}>12 stories to settle</NodeLink></PanelFooter>
 </Panel>
 ```
+
+A panel can also hold **`PanelFind`** (a search field that stays in sight; Enter calls `onSubmit`), **`PanelGroup`** (a list that starts closed, around a `ul` of rows or more groups), and **`PanelMessage`** (an empty state or a read under way, and with `tone="risk"` a read that failed). Put controls and the collapsed number in the title row with `useViewHeader` ([Kit API](kit-api.md)).
 
 ## Check it
 

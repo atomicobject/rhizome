@@ -10,6 +10,6 @@ Story review: Home pairs the checks that need a person (filtered by owner) with 
 
 Requests: every agent request comes from a pure builder in `lib/requests.mjs` that names the skill route, the records, the scope, and a guard. Writes are never made from a page: a write action runs as a dry run in a sheet, and the previewed edits go to chat as a draft.
 
-Charts are hand-built SVG and HTML sharing one keyboard model (`lib/chart.tsx`); each has a caption that states its encoding and a table twin. CSS is plain token CSS prefixed `aed-` (pages) and `aep-` (panel).
+Charts are hand-built SVG and HTML sharing one keyboard model (`lib/chart.tsx`); each has a caption that states its encoding and a table twin. CSS is plain token CSS prefixed `aed-`; the panel is the kit's `Panel` parts.
 
 Tests live outside the shipped module, in `pkg/app/cli/init/testdata/agentic-engineering/` (`node --test` runs them; so does `TestAgenticEngineeringDeliveryLibrary`).
