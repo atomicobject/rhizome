@@ -16,6 +16,7 @@ import "./ontology.css";
 import "./configured-view.css";
 import "./markdown-editor.css";
 import "./workbench.css";
+import "./panel-resize.css";
 import "./notes-shell.css";
 import "./workspace-home.css";
 import "./chat-drawer.css";
