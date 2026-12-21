@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { Fragment, useState, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { Band, Empty, Flag, Row, RowAction } from "./rows";
+import { Band, Card, Empty, Flag, Row, RowAction } from "./rows";
 import { Ledger, type LedgerProps } from "./Ledger";
 import { Leaf, LeafAction } from "./Leaf";
 import { useLedgerSelection } from "./useLedgerSelection";
@@ -380,5 +380,91 @@ describe("Row and Band", () => {
     expect(head.getAttribute("aria-sort")).toBe("descending");
     fireEvent.click(within(head).getByRole("button"));
     expect(onSort).toHaveBeenCalled();
+  });
+});
+
+describe("Band marks, column controls, and cards", () => {
+  it("keeps a band's own mark beside its toggle, and names the band and its depth in the DOM", () => {
+    const onToggle = vi.fn();
+
+    render(
+      <Ledger label="Efforts" columns={COLUMNS}>
+        <Band
+          id="done"
+          title="Complete"
+          count={9}
+          depth={1}
+          mark={<i data-testid="mark" />}
+          open={false}
+          onToggle={onToggle}
+        />
+      </Ledger>,
+    );
+
+    const toggle = screen.getByRole("button", { name: "Complete 9", expanded: false });
+
+    expect(screen.getByTestId("mark").closest(".rz-gutter-mark")).toBeTruthy();
+    expect(toggle.querySelector(".rz-chevron")).toBeTruthy();
+    expect(toggle.closest<HTMLElement>("[data-band]")?.dataset).toMatchObject({
+      band: "done",
+      depth: "1",
+    });
+    fireEvent.click(toggle);
+    expect(onToggle).toHaveBeenCalled();
+  });
+
+  it("names a column whose head holds controls, and heads the mark column", () => {
+    render(
+      <Ledger
+        label="Efforts"
+        columns={[
+          { label: "Effort" },
+          { label: <button type="button">Sort Spec</button>, name: "Spec", sort: "ascending" },
+        ]}
+        markHead={<input type="checkbox" aria-label="Select all" />}
+      >
+        <Row id="a" title="A" busy>
+          Spec
+        </Row>
+      </Ledger>,
+    );
+
+    expect(screen.getByRole("columnheader", { name: "Spec" }).getAttribute("aria-sort")).toBe(
+      "ascending",
+    );
+    expect(screen.getByRole("checkbox", { name: "Select all" })).toBeTruthy();
+    expect(screen.getByRole("row", { name: /^A/ }).getAttribute("aria-busy")).toBe("true");
+  });
+
+  it("opens and moves through cards as it does rows, without calling them a table", () => {
+    function Cards() {
+      const selection = useLedgerSelection({ ids: ["a", "b"] });
+
+      return (
+        <Ledger
+          cards
+          label="Specs"
+          columns={[]}
+          selection={selection}
+          leaf={<Leaf title={`Leaf ${selection.selected}`} />}
+        >
+          <Band title="Active" count={2} />
+          {["a", "b"].map((id) => (
+            <Card key={id} id={id} href={`#${id}`} title={`Card ${id}`}>
+              {(title) => <h3>{title}</h3>}
+            </Card>
+          ))}
+        </Ledger>
+      );
+    }
+
+    render(<Cards />);
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("row")).toBeNull();
+    expect(screen.getByRole("link", { current: true }).textContent).toBe("Card a");
+
+    press("j");
+    expect(leafTitle()).toBe("Leaf b");
+    expect(document.activeElement?.textContent).toBe("Card b");
   });
 });
