@@ -15,8 +15,18 @@ async function openNote(page: Page, notePath = NOTE) {
     .getByRole("complementary", { name: "Notes navigation" })
     .getByRole("region", { name: "Files panel" });
 
-  // The card fits its tree, so its height settles once the tree is read.
-  await expect(panel.getByRole("navigation", { name: "Files" })).toBeVisible();
+  // The card grows as the note's folders open, so its height is read once it holds.
+  await expect(panel.locator('[aria-current="page"]')).toBeVisible();
+  let last = 0;
+  await expect
+    .poll(async () => {
+      const height = (await panel.boundingBox())?.height ?? 0;
+      const held = height === last;
+      last = height;
+
+      return held;
+    })
+    .toBe(true);
 
   return panel;
 }
