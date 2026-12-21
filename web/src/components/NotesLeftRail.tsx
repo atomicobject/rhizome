@@ -295,6 +295,7 @@ export const NotesLeftRail = memo(function NotesLeftRail({
     selectedType,
     activeAncestors,
     activeViewID,
+    `${vaultKey}:${catalog.length}`,
   );
 
   const { isExpanded, toggle } = expansion;

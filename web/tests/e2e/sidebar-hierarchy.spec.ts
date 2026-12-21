@@ -1,3 +1,7 @@
+import type { Locator, Page } from "@playwright/test";
+
+import type { ViewCatalogEntry } from "../../src/api/client";
+
 import { expect, test } from "./fixtures";
 
 test("indents each schema hierarchy level and lets the active branch collapse", async ({
@@ -84,7 +88,7 @@ test("indents each schema hierarchy level and lets the active branch collapse", 
   );
 });
 
-test("keeps the current row in sight above the panel in a long list", async ({ page }) => {
+async function openBerth(page: Page, number: string) {
   await page.route("**/api/v1/ontology/summary", (route) =>
     route.fulfill({
       contentType: "application/json",
@@ -107,19 +111,52 @@ test("keeps the current row in sight above the panel in a long list", async ({ p
     }),
   );
 
-  await page.goto("/notes/berth57");
+  await page.goto(`/notes/berth${number}`);
 
-  const row = page.getByRole("button", { name: "Berth 57 (1)", exact: true });
+  const row = page.getByRole("button", { name: `Berth ${number} (1)`, exact: true });
   await expect(row).toHaveAttribute("aria-current", "page");
 
-  // The list fades over its last 20px, where a row is on its way out of sight.
-  await expect
-    .poll(() =>
-      row.evaluate(
-        (element) =>
-          element.closest(".notes-left-rail__collections")!.getBoundingClientRect().bottom -
-          element.getBoundingClientRect().bottom,
-      ),
-    )
-    .toBeGreaterThanOrEqual(20);
+  return row;
+}
+
+// The list fades over its last 20px, where a row is on its way out of sight.
+const roomBelow = (row: Locator) =>
+  row.evaluate(
+    (element) =>
+      element.closest(".notes-left-rail__collections")!.getBoundingClientRect().bottom -
+      element.getBoundingClientRect().bottom,
+  );
+
+test("keeps the current row in sight above the panel in a long list", async ({ page }) => {
+  const row = await openBerth(page, "57");
+
+  await expect.poll(() => roomBelow(row)).toBeGreaterThanOrEqual(20);
+});
+
+test("keeps the current row in sight when groups arrive above it", async ({ page }) => {
+  let release = () => {};
+
+  const held = new Promise<void>((resolve) => (release = resolve));
+
+  await page.route("**/api/v1/views", async (route) => {
+    await held;
+    const response = await route.fetch();
+    const body = await response.json();
+    const view = body.views.find(({ mount }: ViewCatalogEntry) => mount.kind === "standalone");
+
+    const added = Array.from({ length: 20 }, (_, index) => ({
+      ...view,
+      id: `anchorage-${index}`,
+      name: "Map",
+      mount: { kind: "standalone", group: `Anchorage ${index}` },
+    }));
+
+    await route.fulfill({ response, json: { ...body, views: [...body.views, ...added] } });
+  });
+
+  const row = await openBerth(page, "10");
+  release();
+
+  await expect(page.getByRole("button", { name: "Anchorage 19", exact: true })).toBeAttached();
+  await expect.poll(() => roomBelow(row)).toBeGreaterThanOrEqual(20);
 });

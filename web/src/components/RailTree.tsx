@@ -204,6 +204,8 @@ export function useRail(
   selectedType: string | null,
   extraActiveAncestors: readonly string[] = [],
   activeSelectionKey: string | null = null,
+  /** Changes when rows outside the type tree arrive, such as views and pins. */
+  arrivalKey = "",
 ) {
   const [{ byHand, revealed }, setExpansion] = useState(() => ({
     byHand: storageKey ? readExpanded(storageKey) : {},
@@ -262,9 +264,10 @@ export function useRail(
     for (const row of rows) row.tabIndex = row === tabbable ? 0 : -1;
   });
 
-  // The current row stays in sight, clear of the fade, as the page changes or a
-  // panel below takes height. Background refreshes leave the reader's scrolling alone.
-  const ready = groups.length > 0;
+  // The current row stays in sight, clear of the fade, as the page changes, rows
+  // arrive above it, or a panel below takes height. New counts leave the
+  // reader's scrolling alone.
+  const groupCount = groups.length;
 
   useEffect(() => {
     const rail = railRef.current;
@@ -280,7 +283,7 @@ export function useRail(
     observer.observe(rail);
 
     return () => observer.disconnect();
-  }, [ready, revealed, activeAncestorKey, selectedType, activeSelectionKey]);
+  }, [groupCount, arrivalKey, revealed, activeAncestorKey, selectedType, activeSelectionKey]);
 
   const isExpanded = (key: string, openByDefault = false) =>
     byHand[key] ?? (revealed.has(key) || openByDefault);
