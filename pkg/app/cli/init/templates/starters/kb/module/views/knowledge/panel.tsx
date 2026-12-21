@@ -147,7 +147,7 @@ function Locator({ site, context }: { site: Site; context: ViewContext }) {
   );
   const linking = source.data?.node?.linkingAssertions;
   const extra = useMemo(
-    () => linking ? sourceFollowUp(site, path, linking) : [],
+    () => (linking ? sourceFollowUp(site, path, linking) : []),
     [site, path, linking],
   );
   const provenance = useQuery({
@@ -170,16 +170,23 @@ function Locator({ site, context }: { site: Site; context: ViewContext }) {
 
   // A page the locator cannot place, or a record with no concept in its scope, shows no locator.
   if (scope === null || (scope && scope.topics.size === 0)) return null;
+  // The open record is on its own page already; the list names what it connects to.
   const topics = scope
-    ? [...scope.topics].sort(
-        (a, b) =>
-          cmp(label(site.byPath.get(a)!).toLowerCase(), label(site.byPath.get(b)!).toLowerCase()) ||
-          cmp(a, b),
-      )
+    ? [...scope.topics]
+        .filter((p) => p !== path)
+        .sort(
+          (a, b) =>
+            cmp(
+              label(site.byPath.get(a)!).toLowerCase(),
+              label(site.byPath.get(b)!).toLowerCase(),
+            ) || cmp(a, b),
+        )
     : [];
   return (
-    <section className="akp-section" aria-label="Locator">
-      <h2 className="akp-head">Locator</h2>
+    <section className="akp-section" aria-label="Connects to">
+      <h2 className="akp-head">
+        Connects to {topics.length > 0 && <span className="akp-count">{topics.length}</span>}
+      </h2>
       {scope === undefined ? (
         <p className="akp-note">
           {source.error || provenance.error || artifact.error
@@ -188,21 +195,19 @@ function Locator({ site, context }: { site: Site; context: ViewContext }) {
         </p>
       ) : (
         <>
+          <ul className="akp-list" aria-label="Concepts in this record's scope">
+            {topics.map((p) => (
+              <li key={p}>
+                <RefLink record={site.byPath.get(p)!} className="akp-row">
+                  <span className="akp-name">{label(site.byPath.get(p)!)}</span>
+                </RefLink>
+              </li>
+            ))}
+          </ul>
           {drawable(site).map ? (
             <LocatorMap site={site} scope={scope} />
           ) : (
             <p className="akp-note">The topic map needs at least 3 concepts.</p>
-          )}
-          {topics.length ? (
-            <ul className="akp-list" aria-label="Concepts in this record's scope">
-              {topics.map((p) => (
-                <li key={p}>
-                  <RefLink record={site.byPath.get(p)!} className="akp-row" />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="akp-note">No concept is in this record's scope.</p>
           )}
         </>
       )}
@@ -314,15 +319,7 @@ function ModelName({ entry }: { entry: Extract<RecentEntry, { kind: "node" }> })
   return <>{model.isPending ? "Reading title…" : entry.ref.notePath.split("/").pop()}</>;
 }
 
-function RecentList({
-  site,
-  list,
-  current,
-}: {
-  site: Site;
-  list: RecentEntry[];
-  current?: string;
-}) {
+function RecentList({ site, list }: { site: Site; list: RecentEntry[] }) {
   const nav = usePageNavigation();
   const typeNames = [...new Set(list.map((e) => (e.kind === "node" ? e.type : e.name)))].sort();
   const names = useMemo(() => typeNames, [typeNames.join("|")]);
@@ -355,14 +352,12 @@ function RecentList({
   return (
     <ul className="akp-list" aria-label="Recent">
       {list.map((e) => {
-        const here = e.key === current ? "page" : undefined;
         if (e.kind !== "node")
           return (
             <li key={e.key}>
               <button
                 type="button"
                 className="akp-row akp-button"
-                aria-current={here}
                 onClick={() => nav.openCollection(e.name)}
               >
                 <span className="akp-name">{typeLabel(e.name, true)}</span>
@@ -373,7 +368,7 @@ function RecentList({
         const file = e.ref.notePath.split("/").pop()!.replace(/\.md$/, "");
         return (
           <li key={e.key}>
-            <NodeLink className="akp-row" node={e.ref} view={VIEW_OF[e.type]} aria-current={here}>
+            <NodeLink className="akp-row" node={e.ref} view={VIEW_OF[e.type]}>
               <span className="akp-name">
                 {r ? (
                   shown(r)
@@ -394,6 +389,8 @@ function RecentList({
 function Contents({ site, context }: { site: Site; context: ViewContext }) {
   const facts = useKbFacts();
   const { list, current } = useRecent(context);
+  // The open record is the page itself, so Recent starts with the one before it.
+  const recent = list.filter((e) => e.key !== current);
   const concepts = [...site.concepts].sort(
     (a, b) => cmp(label(a).toLowerCase(), label(b).toLowerCase()) || cmp(a.path, b.path),
   );
@@ -402,8 +399,7 @@ function Contents({ site, context }: { site: Site; context: ViewContext }) {
   const kinds = kindCounts(site);
   return (
     <>
-      {/* The host's panel header already names the group, as the comp shows; the title stays for
-          screen readers. */}
+      {/* The card's title row already names the panel; the KB's own title stays for screen readers. */}
       <h1 className="akp-title sr-only">
         {kbTitle(site.mocs, facts.data?.vault ?? "This KB").title}
       </h1>
@@ -414,10 +410,10 @@ function Contents({ site, context }: { site: Site; context: ViewContext }) {
       )}
       <Find site={site} />
       <Locator site={site} context={context} />
-      {list.length > 0 && (
+      {recent.length > 0 && (
         <section className="akp-section" aria-label="Recent">
           <h2 className="akp-head">Recent</h2>
-          <RecentList site={site} list={list} current={current} />
+          <RecentList site={site} list={recent} />
         </section>
       )}
       <Group title="Browse">
