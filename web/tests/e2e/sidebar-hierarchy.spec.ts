@@ -83,3 +83,43 @@ test("indents each schema hierarchy level and lets the active branch collapse", 
     "false",
   );
 });
+
+test("keeps the current row in sight above the panel in a long list", async ({ page }) => {
+  await page.route("**/api/v1/ontology/summary", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        schemaPresent: true,
+        totalNotes: 60,
+        typedNotes: 60,
+        untypedNotes: 0,
+        ambiguousNotes: 0,
+        issueNotes: 0,
+        types: Array.from({ length: 60 }, (_, index) => ({
+          name: `Berth${index}`,
+          pluralLabel: `Berth ${String(index).padStart(2, "0")}`,
+          displayGroup: "Harbour",
+          count: 1,
+          role: "note",
+        })),
+        interfaces: [],
+      }),
+    }),
+  );
+
+  await page.goto("/notes/berth57");
+
+  const row = page.getByRole("button", { name: "Berth 57 (1)", exact: true });
+  await expect(row).toHaveAttribute("aria-current", "page");
+
+  // The list fades over its last 20px, where a row is on its way out of sight.
+  await expect
+    .poll(() =>
+      row.evaluate(
+        (element) =>
+          element.closest(".notes-left-rail__collections")!.getBoundingClientRect().bottom -
+          element.getBoundingClientRect().bottom,
+      ),
+    )
+    .toBeGreaterThanOrEqual(20);
+});

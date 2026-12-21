@@ -55,6 +55,11 @@ type RailRowStyle = CSSProperties & {
   "--rail-count-digits"?: number;
 };
 
+/** A type's colour for its dot; the stylesheet lifts it off the sidebar. */
+export const railDotStyle = (color: string): CSSProperties & { "--rail-dot": string } => ({
+  "--rail-dot": color,
+});
+
 /** A row's indent and, where a caret sits beside its count, the room the count takes. */
 export function railDepthStyle(depth: number, count?: number): RailRowStyle {
   const style: RailRowStyle = { "--ontology-type-depth": depth };
@@ -256,6 +261,26 @@ export function useRail(
 
     for (const row of rows) row.tabIndex = row === tabbable ? 0 : -1;
   });
+
+  // The current row stays in sight, clear of the fade, as the page changes or a
+  // panel below takes height. Background refreshes leave the reader's scrolling alone.
+  const ready = groups.length > 0;
+
+  useEffect(() => {
+    const rail = railRef.current;
+
+    if (!rail || typeof ResizeObserver === "undefined") return;
+
+    const observer = new ResizeObserver(() =>
+      rail
+        .querySelector<HTMLElement>(`${ROW}[aria-current="page"]`)
+        ?.scrollIntoView?.({ block: "nearest" }),
+    );
+
+    observer.observe(rail);
+
+    return () => observer.disconnect();
+  }, [ready, revealed, activeAncestorKey, selectedType, activeSelectionKey]);
 
   const isExpanded = (key: string, openByDefault = false) =>
     byHand[key] ?? (revealed.has(key) || openByDefault);
@@ -488,7 +513,7 @@ export function TypeTree({
             <span className="notes-left-rail__type-slot" aria-hidden="true">
               <span
                 className="notes-left-rail__type-dot"
-                style={{ background: typeAccentColor(item.name) }}
+                style={railDotStyle(typeAccentColor(item.name))}
               />
             </span>
             <span className="ontology-type-row__label" title={label(item)}>

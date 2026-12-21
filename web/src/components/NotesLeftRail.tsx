@@ -26,6 +26,7 @@ import { type PanelServices, SidebarPanelFrames, SidebarPanelView } from "./Side
 import { PSEUDO_TYPE_ALL, PSEUDO_TYPE_ISSUES, PSEUDO_TYPE_MODIFIED } from "./notesRoute";
 import {
   railDepthStyle,
+  railDotStyle,
   RailFolder,
   RailIcon,
   type RailIconName,
@@ -398,7 +399,7 @@ export const NotesLeftRail = memo(function NotesLeftRail({
           <span className="notes-left-rail__type-slot" aria-hidden="true">
             <span
               className="notes-left-rail__type-dot"
-              style={{ background: typeAccentColor(name) }}
+              style={railDotStyle(typeAccentColor(name))}
             />
           </span>
           <span className="ontology-type-row__label" title={label(item)}>

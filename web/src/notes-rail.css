@@ -36,13 +36,14 @@
   cursor: pointer;
 }
 
-/* Rows fade out where the list runs on under the panel; the bottom padding
-   keeps the last row clear of the fade once it is scrolled to the end. */
+/* Rows fade out where the list runs on under the panel; the bottom paddings
+   keep the last row, and one scrolled into sight, clear of the fade. */
 .notes-left-rail__collections {
   flex: 1;
   min-height: 0;
   overflow: auto;
   padding: 2px 0 20px;
+  scroll-padding: 2px 0 24px;
   mask-image: linear-gradient(to top, transparent, #000 20px);
   scrollbar-color: var(--chrome-active) transparent;
   scrollbar-width: thin;
@@ -131,6 +132,12 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
+  /* Type colours are drawn for the page; a little of the sidebar's own text
+     colour keeps the dark ones visible here. */
+  background: color-mix(in oklab, var(--rail-dot) 65%, var(--chrome-text));
+}
+.notes-left-rail .is-selected .notes-left-rail__type-dot {
+  background: var(--rail-dot);
 }
 
 .notes-left-rail .ontology-type-row__label,
