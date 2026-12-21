@@ -1199,6 +1199,10 @@
   color: var(--panel-risk, var(--chrome-risk));
 }
 
+.rz-panel-message .rz-text-button {
+  color: var(--panel-text, var(--chrome-text));
+}
+
 .rz-panel-find {
   position: sticky;
   z-index: 1;

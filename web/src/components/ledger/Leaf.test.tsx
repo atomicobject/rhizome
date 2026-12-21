@@ -177,6 +177,7 @@ describe("panel", () => {
   });
 
   it("finds, browses, and says when a read failed", () => {
+    const onRetry = vi.fn();
     const onSubmit = vi.fn();
     const onChange = vi.fn();
 
@@ -190,7 +191,9 @@ describe("panel", () => {
             </PanelRow>
           </ul>
         </PanelGroup>
-        <PanelMessage tone="risk">Could not read the KB.</PanelMessage>
+        <PanelMessage tone="risk" onRetry={onRetry}>
+          Could not read the KB.
+        </PanelMessage>
         <PanelMessage>No title matches.</PanelMessage>
       </Panel>,
     );
@@ -205,6 +208,8 @@ describe("panel", () => {
     expect(row.closest("details")?.open).toBe(false);
     // No mark was given, so the row keeps no column for one.
     expect(row.querySelector(".rz-panel-mark")).toBeNull();
-    expect(screen.getByRole("alert").textContent).toBe("Could not read the KB.");
+    expect(screen.getByRole("alert").textContent).toBe("Could not read the KB. Retry");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });

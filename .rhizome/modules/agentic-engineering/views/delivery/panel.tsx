@@ -437,7 +437,9 @@ export default function DeliveryPanel() {
         />
       )}
       {query.error && (
-        <PanelMessage tone="risk">Could not read the portfolio: {query.error.message}</PanelMessage>
+        <PanelMessage tone="risk" onRetry={() => void query.refetch()}>
+          Could not read the portfolio: {query.error.message}
+        </PanelMessage>
       )}
       {!ctx && !query.error && (
         <div className="aep-wait" role="status">

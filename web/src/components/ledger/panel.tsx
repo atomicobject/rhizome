@@ -62,10 +62,12 @@ export function PanelGroup({
 export function PanelMessage({
   tone,
   title,
+  onRetry,
   children,
 }: {
   tone?: "risk";
   title?: string;
+  onRetry?: () => void;
   children: ReactNode;
 }) {
   return (
@@ -76,6 +78,14 @@ export function PanelMessage({
       title={title}
     >
       {children}
+      {onRetry && (
+        <>
+          {" "}
+          <button type="button" className="rz-text-button" onClick={onRetry}>
+            Retry
+          </button>
+        </>
+      )}
     </p>
   );
 }

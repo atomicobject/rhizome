@@ -154,7 +154,7 @@ What the reader gets:
 </Panel>
 ```
 
-A panel can also hold **`PanelFind`** (a search field that stays in sight; Enter calls `onSubmit`), **`PanelGroup`** (a list that starts closed, around a `ul` of rows or more groups), and **`PanelMessage`** (an empty state or a read under way, and with `tone="risk"` a read that failed). Put controls and the collapsed number in the title row with `useViewHeader` ([Kit API](kit-api.md)).
+A panel can also hold **`PanelFind`** (a search field that stays in sight; Enter calls `onSubmit`), **`PanelGroup`** (a list that starts closed, around a `ul` of rows or more groups), and **`PanelMessage`** (an empty state or a read under way, and with `tone="risk"` a read that failed, where `onRetry` adds Retry). Put controls and the collapsed number in the title row with `useViewHeader` ([Kit API](kit-api.md)).
 
 ## Check it
 
