@@ -2,7 +2,7 @@ export { Ledger, type LedgerProps } from "./Ledger";
 
 export type { LedgerColumn } from "./context";
 
-export { Answer, Band, Empty, Flag, Row, RowAction, type RowProps } from "./rows";
+export { Answer, Band, Empty, Flag, Names, Row, RowAction, type RowProps } from "./rows";
 
 export {
   Ask,

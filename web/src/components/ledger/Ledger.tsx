@@ -8,6 +8,7 @@ import {
   Fragment,
   isValidElement,
   useCallback,
+  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -19,7 +20,7 @@ import {
 
 import { PanelResizeHandle } from "../PanelResizeHandle";
 import { useLoadOnScroll } from "../useScrollLoading";
-import { LedgerContext, type LedgerColumn } from "./context";
+import { createSelectedStore, LedgerContext, type LedgerColumn } from "./context";
 import { LEAF_RANGE, setLeafWidth, useLeafWidth } from "./leafWidth";
 import { isNarrow, rowOf, useLedgerKeys } from "./ledgerKeys";
 import { PartialNotice } from "./notice";
@@ -153,23 +154,25 @@ export type LedgerProps = {
  */
 export function Ledger({
   label,
-  columns,
   markWidth = 16,
   selection,
   leaf,
   answer,
-  status,
   what = "records",
   partial,
   onRetry,
   onLoadMore,
   className,
-  children,
+  ...list
 }: LedgerProps) {
   const root = useRef<HTMLDivElement>(null);
   const width = useLeafWidth();
   const [grown, setGrown] = useState(ROWS_STEP);
   const selected = selection?.selected;
+  // A long list renders behind the leaf, and gives way to the next key press.
+  const columns = useDeferredValue(list.columns);
+  const status = useDeferredValue(list.status);
+  const children = useDeferredValue(list.children);
   const { total, selectedAt } = useMemo(() => measure(children, selected), [children, selected]);
   // A few past the open row, so J always finds the next one.
   const limit = Math.max(grown, selectedAt + 5);
@@ -182,10 +185,14 @@ export function Ledger({
 
   const { select, back } = useLedgerKeys(root, sheet, selection, showLeaf);
 
+  const selects = selection !== undefined;
+  const [store] = useState(() => createSelectedStore(selected));
+
+  useLayoutEffect(() => store.set(selected), [store, selected]);
+
   const context = useMemo(
-    () => ({ columns, selected, select: selection && select }),
-    // `columns` is usually written inline; its content is what the cells read.
-    [columns, selected, selection, select],
+    () => ({ columns, selected: store, select: selects ? select : undefined }),
+    [columns, store, selects, select],
   );
 
   // A record chosen from elsewhere, such as by the URL, may be far down the list.

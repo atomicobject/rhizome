@@ -1,5 +1,12 @@
 import { clsx } from "clsx";
-import { Children, useContext, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import {
+  Children,
+  useContext,
+  useSyncExternalStore,
+  type CSSProperties,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 
 import { LedgerContext, type LedgerColumn } from "./context";
 
@@ -156,7 +163,7 @@ export function Row({
 }: RowProps) {
   const { columns, selected, select } = useContext(LedgerContext);
   const { span, cells } = layCells(columns, children);
-  const current = selected === id;
+  const current = useSyncExternalStore(selected.subscribe, () => selected.get() === id);
 
   const onClick = (event: MouseEvent) => {
     const beside = event.metaKey || event.ctrlKey;
@@ -201,6 +208,20 @@ export function Row({
         </div>
       )}
     </div>
+  );
+}
+
+/** A cell with several names: the first, then how many more. All of them show on hover. */
+export function Names({ names }: { names: readonly string[] }) {
+  const [first, ...others] = names;
+
+  if (first === undefined) return null;
+
+  return (
+    <span className="rz-names" title={names.join(", ")}>
+      <span>{first}</span>
+      {others.length > 0 && <span>+{others.length}</span>}
+    </span>
   );
 }
 

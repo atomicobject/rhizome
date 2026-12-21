@@ -441,6 +441,17 @@
   text-align: end;
 }
 
+/* Only the name is cut short, never the count of the others. */
+.rz-names {
+  display: flex;
+  gap: 6px;
+}
+
+.rz-names > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Beside a two-line title, a second column may use both lines. */
 .rz-row[data-lines="two"] > .rz-cell:not([data-align="end"]) {
   display: -webkit-box;
@@ -486,13 +497,14 @@
 }
 
 /* The leaf's foot has the same actions with labels, so a row shows its icons
-   only under the pointer or with focus, over the cells before the date. */
+   only under the pointer, over the cells before the date. With no leaf, focus
+   shows them too. */
 .rz-row-actions {
   position: absolute;
   z-index: 1;
   right: 0;
-  bottom: 1px;
-  top: 1px;
+  bottom: 3px;
+  top: 3px;
   display: none;
   grid-column: 2 / -1;
   align-items: center;
@@ -505,7 +517,8 @@
   grid-column: 2 / -2;
 }
 
-.rz-row:is(:hover, :focus-within) > .rz-row-actions {
+.rz-row:hover > .rz-row-actions,
+.rz-ledger:not([data-leaf]) .rz-row:focus-within > .rz-row-actions {
   display: flex;
 }
 
@@ -652,6 +665,18 @@
   font-size: var(--fs-base);
   line-height: 21px;
   overflow-wrap: anywhere;
+}
+
+/* A link among the record's words is a relationship, so it wears the link colour. */
+.rz-leaf-body a:where(:not([class])) {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+}
+
+.rz-leaf-body a:where(:not([class])):hover {
+  text-decoration-color: currentColor;
 }
 
 .rz-leaf-kind {
@@ -1227,12 +1252,9 @@
     padding-bottom: 12px;
   }
 
-  .rz-ledger .rz-row-main {
+  /* .rz-grid outranks the span rules of the wider steps above. */
+  .rz-ledger .rz-grid > :is(.rz-row-main, .rz-band-main) {
     grid-area: 1 / 2;
-  }
-
-  .rz-ledger .rz-band-main {
-    grid-column: 2;
   }
 
   .rz-row-title {

@@ -28,6 +28,7 @@ export {
   LeafItem,
   Ledger,
   Mark,
+  Names,
   Panel,
   PanelFooter,
   PanelSection,

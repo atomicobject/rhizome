@@ -14,14 +14,41 @@ export type LedgerColumn = {
   onSort?: () => void;
 };
 
+/** Which record is open. Rows subscribe to it, so a move renders two rows and not the list. */
+export type SelectedStore = {
+  get: () => string | undefined;
+  set: (id: string | undefined) => void;
+  subscribe: (listener: () => void) => () => void;
+};
+
+export function createSelectedStore(initial: string | undefined): SelectedStore {
+  const listeners = new Set<() => void>();
+  let selected = initial;
+
+  return {
+    get: () => selected,
+    set: (id) => {
+      if (id === selected) return;
+      selected = id;
+
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+
+      return () => listeners.delete(listener);
+    },
+  };
+}
+
 export type LedgerContextValue = {
   columns: readonly LedgerColumn[];
-  selected: string | undefined;
+  selected: SelectedStore;
   select: ((id: string) => void) | undefined;
 };
 
 export const LedgerContext = createContext<LedgerContextValue>({
   columns: [],
-  selected: undefined,
+  selected: createSelectedStore(undefined),
   select: undefined,
 });

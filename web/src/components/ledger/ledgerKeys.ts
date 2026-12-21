@@ -16,6 +16,16 @@ const OWN_KEYS =
 const isShown = (element: Element) =>
   element.checkVisibility?.({ visibilityProperty: true }) ?? true;
 
+/** The workspace page around a framed view, or undefined for a page on its own. */
+function outerDocument() {
+  try {
+    return window.parent === window ? undefined : window.parent.document;
+  } catch {
+    // Another site framed the view.
+    return undefined;
+  }
+}
+
 /** The row for a record, if it is mounted. */
 export function rowOf(sheet: HTMLElement | null, id: string | undefined) {
   for (const row of sheet?.querySelectorAll<HTMLElement>("[data-row]") ?? [])
@@ -151,9 +161,25 @@ export function useLedgerKeys(
       } else if (key.length === 1) press(key);
     };
 
-    document.addEventListener("keydown", onKeyDown);
+    // A view just opened from the sidebar has no focus yet. A key that no
+    // element in the workspace has is then the list's.
+    const outer = outerDocument();
 
-    return () => document.removeEventListener("keydown", onKeyDown);
+    const onOuterKeyDown = (event: KeyboardEvent) => {
+      const frame = window.frameElement;
+
+      if (event.target !== outer?.body || !frame || !isShown(frame)) return;
+
+      if (!frame.closest("[inert], [hidden], [aria-hidden='true']")) onKeyDown(event);
+    };
+
+    document.addEventListener("keydown", onKeyDown);
+    outer?.addEventListener("keydown", onOuterKeyDown);
+
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      outer?.removeEventListener("keydown", onOuterKeyDown);
+    };
   }, [enabled, root, sheet, select, back]);
 
   return { select, back };
