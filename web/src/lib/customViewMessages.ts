@@ -177,16 +177,16 @@ export const FULL_WINDOW_MESSAGE = "rhizome:full-window";
 
 /**
  * View → host: what the view adds to the header the workspace draws above it:
- * a subtitle beside the title, a few actions, and a switch at the end of the
- * tab row. `{ header }`, null to remove them. The host answers every one with
- * HEADER_SHOWN_MESSAGE and draws them only for the page on screen.
+ * a subtitle in the title's info tip, a few actions, and a switch before the
+ * header's own tools. `{ header }`, null to remove them. The host answers every
+ * one with HEADER_SHOWN_MESSAGE and draws them only for the page on screen.
  */
 export const SET_HEADER_MESSAGE = "rhizome:set-header";
 
 /**
- * Host → view: whether a header shows what the view set. `{ shown }`. False
- * where the view has no workspace header above it, such as a sidebar panel,
- * so the view draws those controls itself. A note's presentation shows it.
+ * Host → view: whether a workspace header with the page's title sits above the
+ * view and shows what it set. `{ shown }`. False where there is none, such as a
+ * sidebar panel, so the view draws its title and those controls itself.
  */
 export const HEADER_SHOWN_MESSAGE = "rhizome:header-shown";
 

@@ -1,6 +1,6 @@
 // A view's additions to the workspace header above it (SET_HEADER_MESSAGE): a
-// subtitle beside the title, a few actions, and a switch at the end of the tab
-// row. The workspace draws them and sends a person's choice back here, where
+// subtitle in the title's info tip, a few actions, and a switch before the
+// header's own tools. The workspace draws them and sends a person's choice back here, where
 // the view's own handler runs. In an experience frame each page sets its own.
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
@@ -23,11 +23,11 @@ export type ViewHeaderActionInput = ViewHeaderAction & { onSelect: () => void };
 export type ViewHeaderSwitchInput = ViewHeaderSwitch & { onChange: (value: string) => void };
 
 export type ViewHeaderInput = {
-  /** Text beside the title, such as the product a knowledge base covers. */
+  /** Text in the title's info tip, such as the product a knowledge base covers. */
   subtitle?: string;
-  /** Up to four. `place: "title"` (default) is a button on the title row; `"tabs"` a link ending the tab row. */
+  /** Up to four quiet buttons at the end of the line; `place: "tabs"` puts one first. */
   actions?: ViewHeaderActionInput[];
-  /** A segmented switch ending the tab row, such as how to read the page. */
+  /** A segmented switch before the header's tools, such as how to read the page. */
   switch?: ViewHeaderSwitchInput;
 };
 
