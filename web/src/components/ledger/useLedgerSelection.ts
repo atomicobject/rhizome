@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 export type LedgerSelection = {
   /** The list's order, as J and K move through it. */
   ids: readonly string[];
-  /** The open record, or undefined when the list is empty. */
+  /** The open record, or undefined when there is none, as in an empty list. */
   selected: string | undefined;
   /** The reader chose the open record. On a narrow page it is then shown over the list. */
   reading: boolean;
@@ -11,6 +11,8 @@ export type LedgerSelection = {
   select: (id: string, options?: { push?: boolean }) => void;
   /** Back to the list, which matters only on a narrow page. */
   close: () => void;
+  /** Reports a move that waits its turn, before the page goes elsewhere. */
+  flush?: () => void;
 };
 
 /** Browsers refuse history changes that come too fast, as when J is held down. */
@@ -54,7 +56,8 @@ export function useLedgerSelection({
   const [state, setState] = useState({ chosen: value, value });
   // What the hook last reported, until it comes back as `value`.
   const reported = useRef<string | null | undefined>(undefined);
-  const report = useRef<{ at: number; timer?: number }>({ at: 0 });
+  // When the hook last reported, and the report that waits its turn.
+  const report = useRef<{ at: number; send?: () => void }>({ at: 0 });
   // The record last open, the list it was in, and the last choice found in a list.
   const last = useRef<{ id?: string; ids: readonly string[]; chosen?: string }>({ ids: [] });
 
@@ -86,14 +89,18 @@ export function useLedgerSelection({
   useEffect(() => {
     // The echo has arrived, or a choice from outside overrides a waiting report.
     if (value === reported.current) reported.current = undefined;
-    else window.clearTimeout(report.current.timer);
+    else report.current.send = undefined;
   }, [value]);
 
   useEffect(() => {
     const pending = report.current;
 
-    return () => window.clearTimeout(pending.timer);
+    return () => {
+      pending.send = undefined;
+    };
   }, []);
+
+  const flush = () => report.current.send?.();
 
   const change = (id: string | null, replace: boolean) => {
     setState((previous) => ({ ...previous, chosen: id }));
@@ -102,17 +109,17 @@ export function useLedgerSelection({
 
     const pending = report.current;
 
-    const send = () => {
+    pending.send = () => {
+      pending.send = undefined;
       pending.at = Date.now();
       reported.current = id;
       onChange(id, { replace });
     };
 
-    window.clearTimeout(pending.timer);
     const wait = replace ? pending.at + REPORT_MS - Date.now() : 0;
 
-    if (wait > 0) pending.timer = window.setTimeout(send, wait);
-    else send();
+    if (wait > 0) window.setTimeout(flush, wait);
+    else flush();
   };
 
   return {
@@ -121,5 +128,6 @@ export function useLedgerSelection({
     reading,
     select: (id, options) => change(id, !options?.push),
     close: () => change(null, true),
+    flush,
   };
 }

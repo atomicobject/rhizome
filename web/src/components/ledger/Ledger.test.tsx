@@ -160,6 +160,51 @@ describe("Ledger", () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
+  it("reports the record a run of J reached before Enter leaves the page", () => {
+    const log: string[] = [];
+
+    function Reported() {
+      const [value, setValue] = useState<string | null>(null);
+
+      const selection = useLedgerSelection({
+        ids: ["a", "b", "c"],
+        value,
+        onChange: (id) => {
+          log.push(`record ${id}`);
+          setValue(id);
+        },
+      });
+
+      return (
+        <Ledger
+          label="Efforts"
+          columns={COLUMNS}
+          selection={selection}
+          leaf={
+            <Leaf
+              title="Leaf"
+              actions={
+                <LeafAction shortcut="Enter" onOpen={() => log.push(`open ${selection.selected}`)}>
+                  Open
+                </LeafAction>
+              }
+            />
+          }
+        >
+          {["a", "b", "c"].map((id) => (
+            <Row key={id} id={id} title={id} />
+          ))}
+        </Ledger>
+      );
+    }
+
+    render(<Reported />);
+    press("j");
+    press("j");
+    press("Enter");
+    expect(log).toEqual(["record b", "record c", "open c"]);
+  });
+
   it("leaves keys alone in a field, a dialog, and once something else has handled them", () => {
     const onDone = vi.fn();
 

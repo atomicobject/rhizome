@@ -300,6 +300,8 @@ export function Ledger({
       data-leaf={showLeaf || undefined}
       data-reading={(showLeaf && reading) || undefined}
       style={style}
+      // Whatever a click opens, Back returns to the record that is open now.
+      onClickCapture={selection?.flush}
     >
       <div
         className="rz-sheet"
