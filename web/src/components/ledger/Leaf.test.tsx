@@ -42,6 +42,16 @@ describe("Leaf", () => {
     ]);
   });
 
+  it("keeps a named fact's editor with its own field when one above it goes", () => {
+    const fact = (id: string) => ({ id, label: id, value: <input aria-label={id} /> });
+    const { rerender } = render(<Leaf title="A spec" facts={["due", "owner", "team"].map(fact)} />);
+
+    fireEvent.change(screen.getByLabelText("owner"), { target: { value: "Ann" } });
+    rerender(<Leaf title="A spec" facts={["owner", "team"].map(fact)} />);
+    expect(screen.getByLabelText("owner")).toHaveValue("Ann");
+    expect(screen.getByLabelText("team")).toHaveValue("");
+  });
+
   it("puts its sections under its title", () => {
     render(
       <Leaf title="A spec">

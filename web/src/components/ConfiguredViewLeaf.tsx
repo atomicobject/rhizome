@@ -109,6 +109,7 @@ export function ConfiguredViewLeaf({
   }, [editing]);
 
   const fact = (capability: ViewFieldCapability): LeafFact => ({
+    id: capability.key,
     label: capabilityLabel(capability),
     count: relationValuesForField(row, capability.key, capability).length,
     value: (
