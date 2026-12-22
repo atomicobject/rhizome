@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ViewCatalogEntry } from "../api/types";
 import { graphQLRequestBody, jsonReply, withFakeFetch } from "../test/fakeFetch";
@@ -207,6 +207,65 @@ describe("NotesShell configured views", () => {
     const panel = screen.getByRole("tabpanel", { name: "Home" });
     expect(await within(panel).findByText("Showing only the record you chose.")).toBeVisible();
     expect(filters.at(-1)).toEqual([{ field: "path", op: "in", values: ["specs/alpha.md"] }]);
+  });
+
+  it("keeps the open record when the layout changes, except where it would cover the new one", async () => {
+    const productTable = viewEntry("products.default", "Product table", {
+      kind: "type",
+      type: "ProductSpec",
+      default: true,
+    });
+
+    registerReads([productTable], summary({ types: [productType] }));
+    const layout = { viewId: productTable.id };
+
+    http
+      .json("GET", "/api/v1/views", {
+        views: [productTable],
+        targets: [
+          {
+            kind: "type",
+            name: "ProductSpec",
+            defaultChoiceId: "table",
+            panel: { kind: "none" },
+            choices: [
+              { ...layout, id: "table", name: "Table", renderer: "table", variant: "table" },
+              { ...layout, id: "cards", name: "Cards", renderer: "card", variant: "card" },
+              { id: "builtin:overview", name: "Overview", renderer: "overview" },
+            ],
+          },
+        ],
+      })
+      .json(
+        "POST",
+        "/api/v1/views/products.default/execute",
+        execution(productTable, [noteRow("specs/alpha.md")]),
+      );
+    window.history.replaceState({}, "", "/notes/product-spec?record=note%3Aspecs%2Falpha.md");
+    const record = () => new URLSearchParams(window.location.search).get("record");
+
+    render(<NotesShell />);
+    const panel = screen.getByRole("tabpanel", { name: "Home" });
+    await waitFor(() =>
+      expect(inLeaf().getByRole("heading", { name: "Alpha Spec" })).toBeVisible(),
+    );
+
+    fireEvent.click(viewSegment("Cards", within(panel)));
+    await waitFor(() =>
+      expect(viewSegment("Cards", within(panel))).toHaveAttribute("aria-pressed", "true"),
+    );
+    expect(record()).toBe("note:specs/alpha.md");
+
+    // A narrow page shows the record over the list, so a new layout starts without it.
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(390);
+    fireEvent.click(viewSegment("Table", within(panel)));
+    await waitFor(() => expect(record()).toBeNull());
+    width.mockRestore();
+
+    // Only a collection reads `record` as its open one.
+    window.history.replaceState({}, "", "/notes/product-spec?record=note%3Aspecs%2Falpha.md");
+    fireEvent.click(viewSegment("Overview", within(panel)));
+    await waitFor(() => expect(record()).toBeNull());
   });
 
   it("shows a staged edit and keeps the table on screen while the view refetches", async () => {

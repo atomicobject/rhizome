@@ -69,6 +69,7 @@ import {
 import { useOntologyEditSession } from "./useOntologyEditSession";
 import type { OpenNodeOptions, ViewContext } from "../views/context";
 import { withViewParams, type ViewParamValue } from "../views/params";
+import { withRecord } from "../views/recordLocation";
 import type { OpenSearchRequest } from "../views/viewBridge";
 import { useValidationScopeSummaries, validationScopeKey } from "./useValidationScopeSummaries";
 import { validationHealth } from "./validation/validationPresentation";
@@ -464,9 +465,12 @@ export function NotesShell({ active = true }: { active?: boolean }) {
   );
 
   const selectPresentation = useCallback(
-    (id: string | null) =>
+    (id: string | null, record: string | null) =>
       navigate(
-        buildNotesLocation({ selection: tabs.homeLocation.selection, presentation: id }),
+        withRecord(
+          buildNotesLocation({ selection: tabs.homeLocation.selection, presentation: id }),
+          record,
+        ),
         true,
       ),
     [tabs.homeLocation.selection],
