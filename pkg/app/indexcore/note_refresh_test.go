@@ -313,6 +313,53 @@ type Decision @node(paths: ["notes/decision.md"]) {
 	}
 }
 
+// A note that gains the type a section asks for becomes that section's relation,
+// even when only a Markdown link or an item's plain field reaches it.
+func TestRetypedLinkTargetMatchesFreshRebuild(t *testing.T) {
+	t.Parallel()
+	const typeOnly, typeAndHeading = "---\ntags: [decision]\n---\n# Target\n\n## Old\n", "---\ntags: [decision]\n---\n# Target\n\n## New\n"
+	const link, item = "See [Decision](target.md).\n", "### Story\n\nowner:: target\n^s1\n"
+	for _, tt := range []struct{ name, reference, after string }{
+		{"Markdown link, type only", link, typeOnly},
+		{"Markdown link, type and heading", link, typeAndHeading},
+		{"item field, type only", item, typeOnly},
+		{"item field, type and heading", item, typeAndHeading},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f, fresh := newFixture(t), newFixture(t)
+			for _, fx := range []*fixture{f, fresh} {
+				writeFixtureNote(t, fx, ".rhizome/ontology/schema.graphql", `
+type Spec @node(paths: ["notes/spec.md"]) {
+  requirements: Requirements @contains(level: H2, heading: "Requirements")
+}
+type Requirements implements Section {
+  decisions: [Decision!] @neighbors(direction: OUTBOUND, type: "Decision", scope: SUBTREE)
+  stories: [Story!] @contains(level: H3)
+}
+type Story implements Section @node(locator: EMBEDDED) {
+  owner: Decision @link
+}
+type Decision @node(matches: ["tag:decision"]) { title: String }
+`)
+				writeFixtureNote(t, fx, "notes/spec.md", "# Spec\n\n## Requirements\n\n"+tt.reference)
+			}
+			writeFixtureNote(t, f, "notes/target.md", "# Target\n\n## Old\n")
+			f.publish(t, f.request)
+			scoped := f.request
+			scoped.Paths = []paths.RelPath{"notes/target.md"}
+			writeFixtureNote(t, f, "notes/target.md", tt.after)
+			require.False(t, f.publish(t, scoped).FullDiscovery)
+			writeFixtureNote(t, fresh, "notes/target.md", tt.after)
+			fresh.publish(t, fresh.request)
+			requireSamePublishedStructure(t, f, fresh)
+			edges, err := fresh.store.OntologyEdgesForPaths(t.Context(), []string{"notes/spec.md"}, false, "", 0)
+			require.NoError(t, err)
+			require.NotEmpty(t, edges, "a fresh build must have the relation")
+		})
+	}
+}
+
 // Positional records are numbered across every host file, so a link that makes
 // one host's backlinks stale must rebind them all.
 func TestLinkToRecordHostKeepsRecordNumbering(t *testing.T) {
