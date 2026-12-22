@@ -126,7 +126,10 @@ export function useDecisionScope(paths: string[], site: Site | undefined) {
     () => (records && universe ? replacements(records, supersedesEdges(records, universe)) : []),
     [records, universe],
   );
-  return { query, records, all, short: !!query.data?.short };
+  // A failed or partial read, or a claim list that lacks a link's target, can miss a replacement.
+  const short =
+    !!query.error || !!query.data?.short || !!site?.incomplete.some((r) => r.root === "assertion");
+  return { query, records, all, short };
 }
 
 export type AreaRow = {

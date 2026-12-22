@@ -323,13 +323,15 @@ function Page({ own, path, claim }: { own: Own; path: string; claim: string }) {
   }, [provenance.data, markReady]);
 
   const scope =
-    site && provenance.data
-      ? sourceScope(site, path, [...(linking ?? []), ...provenance.data.nodes])
+    site && (read.error || !provenance.isPending)
+      ? sourceScope(site, path, [...(linking ?? []), ...(provenance.data?.nodes ?? [])])
       : undefined;
   const extraction = site?.extraction.get(path) ?? { resolved: [], unresolved: [] };
   const citing = new Set(scope?.citing);
+  const status = sectionStatus(query, read, provenance);
   // Only when every claim that may cite it was read can one be said not to.
-  const whole = !!provenance.data?.complete && !site?.incomplete.length;
+  const whole =
+    status.status === "ready" && !!provenance.data?.complete && !site?.incomplete.length;
   const uncited = whole ? extraction.resolved.filter((p) => !citing.has(p)) : [];
   const extracted = extraction.resolved.length + extraction.unresolved.length;
   const date = site?.dates.get(path);
@@ -343,7 +345,7 @@ function Page({ own, path, claim }: { own: Own; path: string; claim: string }) {
     {
       id: "source",
       title: "The source",
-      read: site ? sectionStatus(read, provenance) : sectionStatus(query),
+      read: status,
       reading: "the claims that cite it",
       rows: [
         noteRow("What its note says", undefined, () => (
@@ -361,6 +363,7 @@ function Page({ own, path, claim }: { own: Own; path: string; claim: string }) {
               placeRow({
                 site,
                 scope,
+                read: status,
                 ring: path,
                 caption:
                   "In scope: the topics of the claims that cite this source. Ringed on the time axis: this source.",

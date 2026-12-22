@@ -1,5 +1,5 @@
 // A claim and the claim that replaced it, side by side: the earlier one on the left and the later
-// one on the right, each as it reads anywhere else, under one line that says which holds now, what
+// one on the right, each as it reads anywhere else, under one line that says which came later, what
 // the decision log records about them, and whether they cite the same words. Every word comes from
 // the records, their sources, the authored `supersedes` links and the log entry naming both.
 import { Answer } from "@rhizome/kit";
@@ -95,7 +95,7 @@ export function Comparison({
   const since = shortDate(r.current.validFrom);
   return (
     <>
-      <Answer verdict={next ? "Neither holds now." : "The later one holds now."}>
+      <Answer verdict={next ? "Neither holds now." : "The later one replaced the earlier one."}>
         {next && (
           <>
             <LeafLink record={next.current} /> replaced the later one
@@ -139,7 +139,9 @@ export function Comparison({
         {side(r.replaced, since ? `Earlier, until ${since}` : "Earlier")}
         {side(
           r.current,
-          next ? "Later, replaced since" : since ? `Holds now, since ${since}` : "Holds now",
+          next
+            ? "Later, replaced since"
+            : `Later, replaces the earlier one${since ? ` from ${since}` : ""}`,
         )}
       </div>
     </>

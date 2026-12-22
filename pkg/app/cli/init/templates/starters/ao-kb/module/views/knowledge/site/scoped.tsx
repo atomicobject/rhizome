@@ -1,6 +1,7 @@
 // The scoped pair (SPEC-0135 US2, R4): where a concept, source, or artifact sits on the KB
 // overview's map and time axis, each half with its own "not enough to draw yet" state.
 import { Section } from "@rhizome/kit";
+import type { SectionStatus } from "@rhizome/kit";
 import { scopedPair } from "../lib/site.ts";
 import type { Scope, Site } from "../lib/site.ts";
 import { MIN_CONCEPTS, MIN_DATED } from "../lib/site.ts";
@@ -46,15 +47,19 @@ function drawnCaption({
   return near + lines + rest;
 }
 
-/** `mapCaption` says what is in scope on the map; `ring` is the source ringed on the strip. */
+/** `mapCaption` says what is in scope on the map; `ring` is the source ringed on the strip. `read` is
+ * how the citations behind `scope` stand: they give a source its topics, and other records their
+ * sources. */
 export function ScopedPair({
   site,
   scope,
+  read,
   mapCaption,
   ring,
 }: {
   site: Site;
   scope: Scope;
+  read: SectionStatus;
   mapCaption: string;
   ring?: string;
 }) {
@@ -83,7 +88,11 @@ export function ScopedPair({
   ) : null;
   return (
     <div className="ak-scoped">
-      <Section title="Where it sits on the topic map">
+      <Section
+        title="Where it sits on the topic map"
+        status={ring ? read : undefined}
+        what="the claims that cite it"
+      >
         {pair.map.missing === "kb-map" ? (
           <NotEnough>
             The KB's topic map needs at least {MIN_CONCEPTS} topics; it has {pair.map.concepts}.{" "}
@@ -123,7 +132,11 @@ export function ScopedPair({
           )
         )}
       </Section>
-      <Section title="When its sources are dated">
+      <Section
+        title="When its sources are dated"
+        status={ring ? undefined : read}
+        what="the sources it cites"
+      >
         {!pair.strip.drawable ? (
           <NotEnough>
             The KB has {plural(pair.strip.datedInKb, "dated source")}; the time axis needs{" "}

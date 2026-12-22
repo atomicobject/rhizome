@@ -3,7 +3,13 @@
 // in `lib/record-scope.ts`.
 import { useQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
-import { graphql, readNodes, typedRootCoverage, useGraphQL } from "@rhizome/kit";
+import {
+  graphql,
+  readNodes,
+  responseGeneration,
+  typedRootCoverage,
+  useGraphQL,
+} from "@rhizome/kit";
 import { objectKey, sourceText } from "./lib/knowledge.ts";
 import type { Source } from "./lib/knowledge.ts";
 import { readPassage } from "./lib/passage.ts";
@@ -30,10 +36,10 @@ const reads = ({ client, signal }: { client: QueryClient; signal?: AbortSignal }
   graphql,
   nodes: (refs, selection) => readNodes(refs, selection, { signal }),
   complete: (data, root) => typedRootCoverage(data)?.[root]?.status === "complete",
-  // An index change invalidates it, as it does every read here.
-  sources: () =>
+  // Nothing observes it, so an index change does not refetch it: a newer claim reads its own.
+  sources: (claim) =>
     client.fetchQuery({
-      queryKey: ["kb", "source-inventory"],
+      queryKey: ["kb", "source-inventory", responseGeneration(claim)],
       queryFn: () => graphql(SOURCE_INVENTORY_QUERY),
       staleTime: Infinity,
     }),
