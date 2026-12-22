@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
@@ -82,6 +83,8 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+const openFilter = (page: Page) => page.getByRole("button", { name: /^Filter/ }).click();
+
 test("uses the indexed backend for search, filtering, pagination, and source opening", async ({
   page,
 }) => {
@@ -108,7 +111,7 @@ test("uses the indexed backend for search, filtering, pagination, and source ope
   const result = page.getByRole("button", { name: "Stable typed retrieval", exact: true });
   await expect(result).toBeVisible();
   await expect(page.getByLabel("Search status")).toBeVisible();
-  await expect(page.getByLabel("Search status")).toContainText("Showing");
+  await expect(page.getByLabel("Search status")).toContainText(/\d+ results? in notes and code/);
 
   const filteredRequest = page.waitForRequest(
     (request) =>
@@ -117,16 +120,35 @@ test("uses the indexed backend for search, filtering, pagination, and source ope
       request.url().includes("noteType=Spec"),
   );
 
+  await openFilter(page);
   await page.getByLabel("Search note type").selectOption("Spec");
   await filteredRequest;
+  await page.keyboard.press("Escape");
   await expect(result).toBeVisible();
 
   await result.click();
+  await page
+    .getByRole("article")
+    .getByRole("button", { name: /^Open note/ })
+    .click();
   await expect(page).toHaveURL(/note=notes%2Fspecs%2Fsearch-rewrite\.md/);
   await expect(page.getByRole("tab", { name: "Search Rewrite", exact: true })).toBeVisible();
-  await expect(
-    page.getByLabel("Info").getByRole("heading", { name: "Stable typed retrieval", exact: true }),
-  ).toBeVisible();
+  await expect(page.locator(".rz-leaf-title:visible")).toHaveText("Stable typed retrieval");
+});
+
+test("a reload keeps the chosen result open", async ({ page }) => {
+  await page.unroute("**/api/v1/search?*");
+  await page.goto("/notes?search=task");
+  const results = page.getByRole("table", { name: "Search results" }).locator("[data-row]");
+  const title = page.locator(".search-workspace .rz-leaf-title");
+  await expect(title).not.toBeEmpty();
+  const first = await title.textContent();
+  await results.nth(1).getByRole("button").first().click();
+  await expect(title).not.toHaveText(first ?? "");
+  const chosen = (await title.textContent()) ?? "";
+
+  await page.reload();
+  await expect(title).toHaveText(chosen);
 });
 
 test("searches from shared chrome in a full-width page", async ({ page }, testInfo) => {
@@ -153,13 +175,19 @@ test("searches from shared chrome in a full-width page", async ({ page }, testIn
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
     .toBe(0);
-  const column = await page.locator(".search-workspace__header").boundingBox();
-  const results = await page.locator(".search-workspace__results").boundingBox();
-  expect(column?.width).toBe(960);
-  expect(results?.x).toBe(column?.x);
-  expect(results?.width).toBe(column?.width);
+  // The page fills the pane: the list from its left edge, the open result to its right.
   const workspace = await page.locator(".search-workspace").boundingBox();
-  expect(column!.x - workspace!.x).toBeCloseTo((workspace!.width - 960) / 2, 0);
+  const header = await page.locator(".search-workspace .view-header").boundingBox();
+  const list = await page.locator(".search-workspace .rz-sheet").boundingBox();
+  const leaf = page.getByRole("article");
+  const pane = await leaf.boundingBox();
+  expect(header?.width).toBe(workspace?.width);
+  expect(list?.x).toBe(workspace?.x);
+  expect(pane!.x).toBeCloseTo(list!.x + list!.width, 0);
+  expect(pane!.x + pane!.width).toBeCloseTo(workspace!.x + workspace!.width, 0);
+  // The match shows in the open result, its inline code set in the running text.
+  const inlineCode = leaf.locator(".rz-leaf-lead code").first();
+  await expect(inlineCode.locator("mark").first()).toHaveCSS("font-weight", "650");
   await page.screenshot({ path: testInfo.outputPath("search-workspace-1280.png") });
 
   const filteredRequestPromise = page.waitForRequest(
@@ -167,6 +195,7 @@ test("searches from shared chrome in a full-width page", async ({ page }, testIn
       request.url().includes("/api/v1/search?") && request.url().includes("noteType=Spec"),
   );
 
+  await openFilter(page);
   await page.getByLabel("Search note type").selectOption("Spec");
   await expect(page).toHaveURL(/scope=notes/);
   await expect(page).toHaveURL(/noteType=Spec/);
@@ -176,46 +205,21 @@ test("searches from shared chrome in a full-width page", async ({ page }, testIn
   expect(new URL(filteredRequest.url()).searchParams.get("scope")).toBe("notes");
 
   await page.goBack();
-  await expect(page.getByLabel("Search note type")).toHaveValue("");
+  await expect(page.getByRole("tab", { name: "All" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("button", { name: "Filter", exact: true })).toBeVisible();
   // A search is a page under the page header: no tab strip without a note tab.
   await expect(page.getByRole("tablist", { name: "Open notes" })).toBeHidden();
   expect(new URL(page.url()).searchParams.get("searchTab")).toBe(searchTabID);
 
-  await page.getByRole("button", { name: "Load more results" }).click();
-  await expect(page.getByRole("button", { name: "main", exact: true })).toBeVisible();
-
-  const codeResult = page
-    .locator(".search-workspace__result")
-    .filter({ has: page.getByRole("button", { name: "main", exact: true }) });
-
-  const geometry = await codeResult.evaluate((result) => {
-    const title = result.querySelector(".search-workspace__result-link")!;
-    const meta = result.querySelector(".search-workspace__result-source")!;
-    const code = result.querySelector("pre")!;
-
-    return {
-      titleBottom: title.getBoundingClientRect().bottom,
-      metaTop: meta.getBoundingClientRect().top,
-      metaBottom: meta.getBoundingClientRect().bottom,
-      codeTop: code.getBoundingClientRect().top,
-      codeRight: code.getBoundingClientRect().right,
-      codeWidth: code.getBoundingClientRect().width,
-      resultWidth: result.getBoundingClientRect().width,
-      titleFont: getComputedStyle(title).fontFamily,
-      titleSize: getComputedStyle(title).fontSize,
-    };
-  });
-
-  expect(geometry.titleSize).toBe("14px");
-  expect(geometry.titleFont).toContain("JetBrains Mono");
-  expect(geometry.metaTop - geometry.titleBottom).toBeCloseTo(4, 0);
-  expect(geometry.codeTop - geometry.metaBottom).toBeCloseTo(8, 0);
-  expect(geometry.codeWidth).toBeCloseTo(Math.min(720, geometry.resultWidth), 0);
-  const inlineCode = page.locator(".search-workspace__result p code").first();
-  await expect(inlineCode).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  await expect(inlineCode).toHaveCSS("padding", "0px");
-  await expect(inlineCode.locator("mark").first()).toHaveCSS("font-weight", "650");
-  await page.getByRole("button", { name: "main", exact: true }).click();
+  // The next page is read as the end of the list comes into view.
+  const main = page.getByRole("button", { name: "main", exact: true });
+  await expect(main).toBeVisible();
+  await expect(main).toHaveCSS("font-size", "14px");
+  await expect(main.locator("code")).toHaveCSS("font-family", /JetBrains Mono/);
+  await main.click();
+  await expect(leaf).toContainText("src/todoapp/main.py:4");
+  await expect(leaf.locator("pre")).toContainText("from todoapp.services.tasks import add_task");
+  await leaf.getByRole("button", { name: /^Open source/ }).click();
   await expect(page).toHaveURL(/\/explorer\?file=src%2Ftodoapp%2Fmain.py&line=4/);
   await expect(page.locator('[data-line="4"]')).toHaveAttribute("aria-current", "location");
 
@@ -263,25 +267,32 @@ test("scrolls smoothly after returning to search and restores its position on re
   await page.goto("/notes?search=scrolling");
   const results = page.getByRole("main", { name: "Search results for scrolling" });
   await expect(results.getByRole("button", { name: "Result 39", exact: true })).toBeAttached();
-  const top = () => results.evaluate((element) => element.scrollTop);
+  const list = results.locator(".rz-sheet");
+  const top = () => list.evaluate((element) => element.scrollTop);
 
-  // Switching tabs blurs this unchanged filter without resetting the saved position.
-  await page.getByLabel("Search folder").focus();
-  await results.hover();
+  // Leaving an unchanged filter does not reset the position.
+  await openFilter(page);
+  await page.getByLabel("Search folder").press("Enter");
+  await page.keyboard.press("Escape");
+  await list.hover();
   await page.mouse.wheel(0, 400);
   await expect.poll(top).toBeGreaterThan(300);
   const saved = await top();
 
   // Opening a result keeps the search as the page behind the note tab. The result is already
   // in view, so the click opens it from the saved position instead of scrolling the list first.
-  const opened = results.getByRole("button", { name: "Result 6", exact: true });
+  const opened = results.getByRole("button", { name: "Result 12", exact: true });
   await expect(opened).toBeInViewport({ ratio: 1 });
   await opened.click({ scroll: "none" });
+  await results
+    .getByRole("article")
+    .getByRole("button", { name: /^Open note/ })
+    .click();
   const tabs = page.getByRole("tablist", { name: "Open notes" });
   await expect(tabs.getByRole("tab")).toHaveCount(2);
   await tabs.getByRole("tab", { name: /scrolling/i }).click();
   await expect.poll(top).toBe(saved);
-  await results.hover();
+  await list.hover();
   await page.mouse.wheel(0, 400);
   await expect.poll(top).toBeGreaterThan(saved + 300);
   const advanced = await top();
@@ -312,7 +323,7 @@ test("replaces the search page with a new search and restores it after reload", 
   await expect(tabs).toBeHidden();
 });
 
-test("keeps note context tabs fixed while removing redundant outline identity", async ({
+test("keeps the right pane's tabs fixed, with the page's outline and not its name", async ({
   page,
 }) => {
   await page.goto("/notes?note=notes%2Fspecs%2Fsearch-rewrite.md");
@@ -332,10 +343,10 @@ test("keeps note context tabs fixed while removing redundant outline identity", 
   const top = async () => contextTabs.evaluate((element) => element.getBoundingClientRect().top);
   const initialTop = await top();
 
-  await contextTabs.getByRole("tab", { name: "Outline", exact: true }).click();
+  await contextTabs.getByRole("tab", { name: "Info", exact: true }).click();
   await expect.poll(top).toBe(initialTop);
   const context = page.getByRole("complementary", { name: "Note context" });
-  await expect(context.getByText("OUTLINE", { exact: true })).toHaveCount(0);
+  await expect(context.getByRole("heading", { name: /^On this page/ })).toBeVisible();
   await expect(context.getByText("Search Rewrite", { exact: true })).toHaveCount(0);
   await expect(context.getByRole("button", { name: "Requirements", exact: true })).toBeVisible();
 

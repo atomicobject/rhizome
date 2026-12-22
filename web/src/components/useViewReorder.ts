@@ -171,8 +171,8 @@ export function useViewReorder({
     return moving && ops && ops.length > 0 ? stage(moving, ops, groupId) : null;
   }
 
-  function sideFor(event: DragEvent<HTMLElement>): DropSide {
-    const rect = event.currentTarget.getBoundingClientRect();
+  function sideFor(event: DragEvent<HTMLElement>, over: HTMLElement): DropSide {
+    const rect = over.getBoundingClientRect();
 
     return axis === "horizontal"
       ? event.clientX < rect.left + rect.width / 2
@@ -215,14 +215,15 @@ export function useViewReorder({
     /**
      * Props for a row or card that accepts drops beside it; a null row means
      * the group's end. A fixed side ignores which half the pointer is over.
+     * `over` is the row or card, for a list that handles drops for all of them.
      */
     dropTarget(groupId: string, row: ViewTableRow | null, fixedSide?: DropSide) {
       const rowKey = row ? configuredTableRowKey(row) : null;
 
       return {
-        onDragOver(event: DragEvent<HTMLElement>) {
+        onDragOver(event: DragEvent<HTMLElement>, over: HTMLElement = event.currentTarget) {
           if (!dragKey) return;
-          const side = fixedSide ?? (rowKey ? sideFor(event) : "after");
+          const side = fixedSide ?? (rowKey ? sideFor(event, over) : "after");
           const ops = opsAt(groupId, rowKey, side, dragKey);
 
           // Another handler may still take a drop this group cannot.
@@ -245,19 +246,19 @@ export function useViewReorder({
               : { groupId, rowKey, side },
           );
         },
-        onDragLeave(event: DragEvent<HTMLElement>) {
+        onDragLeave(event: DragEvent<HTMLElement>, over: HTMLElement = event.currentTarget) {
           const related = event.relatedTarget;
 
-          if (related instanceof Node && event.currentTarget.contains(related)) return;
+          if (related instanceof Node && over.contains(related)) return;
           setDrop((current) =>
             current?.groupId === groupId && current.rowKey === rowKey ? null : current,
           );
         },
-        onDrop(event: DragEvent<HTMLElement>) {
+        onDrop(event: DragEvent<HTMLElement>, over: HTMLElement = event.currentTarget) {
           if (!dragKey) return;
           event.preventDefault();
           event.stopPropagation();
-          const side = fixedSide ?? (rowKey ? sideFor(event) : "after");
+          const side = fixedSide ?? (rowKey ? sideFor(event, over) : "after");
           const movingKey = dragKey;
           setDragKey(null);
           setDrop(null);

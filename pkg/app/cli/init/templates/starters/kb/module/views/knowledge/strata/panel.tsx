@@ -3,8 +3,8 @@
 // (`useClaimDots`); and the hover card's decisions and risks, which fall back to counts past the
 // cap.
 import { useState } from "react";
-import { X } from "lucide-react";
 import { NoteLink } from "@rhizome/kit";
+import { sentence } from "../lib/labels.ts";
 import { useClaimDots, useClaimPage } from "../vault/data.ts";
 import type { ClaimDotVM, ClaimScope, VaultOutline } from "../vault/model.ts";
 import { format, type Band, type DatedSource } from "./layout.ts";
@@ -129,7 +129,9 @@ function ClaimRows({
             {r.title}
           </NoteLink>
           <span className="st-claim-meta">
-            {[scope.kind === undefined ? r.kind : null, r.confidence].filter(Boolean).join(" · ")}
+            {sentence(
+              [scope.kind === undefined ? r.kind : null, r.confidence].filter(Boolean).join(" · "),
+            )}
           </span>
         </li>
       ))}
@@ -214,14 +216,9 @@ export function SourcePanel({
 
   return (
     <aside className="st-panel" aria-label={`Claims from ${source.title}`}>
-      <div className="st-panel-head">
-        <button type="button" className="st-back" onClick={onClose}>
-          ← All areas
-        </button>
-        <button type="button" className="st-close" aria-label="Close the source" onClick={onClose}>
-          <X size={16} aria-hidden="true" />
-        </button>
-      </div>
+      <button type="button" className="st-back" title="Close the source (Esc)" onClick={onClose}>
+        ← All areas
+      </button>
       <span className="st-panel-k">
         {GLYPH_CHAR[sourceKind(source.kind, source.id)]} {kindName(source.kind, source.id)} ·{" "}
         {format(source.day, {
@@ -276,7 +273,6 @@ export function SourcePanel({
           open
         />
       )}
-      <p className="st-panel-note">Esc, × or All areas returns to where each area stands.</p>
     </aside>
   );
 }

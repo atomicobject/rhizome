@@ -24,15 +24,15 @@ export type TypeWorkspaceHeaderProps = {
    * row count. The collection issues badge stays either way.
    */
   showStats?: boolean;
-  /** Slots a collection view below fills with its count and its Find, Filter, and View. */
+  /** Slots a collection view below fills with its count and its Filter, Display, and Find. */
   countRef?: (element: HTMLElement | null) => void;
   toolsRef?: (element: HTMLElement | null) => void;
-  /** Slots a framed view below fills: the subtitle (else `eyebrow`), and the end of the tab row. */
+  /** Slots a framed view below fills: the info tip's subtitle (else `eyebrow`), and its own tools. */
   subtitleRef?: (element: HTMLElement | null) => void;
   tabToolsRef?: (element: HTMLElement | null) => void;
 };
 
-/** The type, interface, group, or All notes header: SPEC-0126's shared view header. */
+/** The type, interface, group, or All notes header: the shared header line. */
 export function TypeWorkspaceHeader({
   typeName,
   label,
@@ -61,35 +61,23 @@ export function TypeWorkspaceHeader({
       countRef={countRef}
       // A type's Briefing has no rows to count; it shows the type's record count.
       countFallback={typeName && totalNotes !== null ? String(totalNotes) : undefined}
-      description={description}
-      info={typeName ? `${eyebrow}: ${typeName}` : undefined}
-      infoLink={
-        typeName
-          ? {
-              href: `/ontology/type/${encodeURIComponent(typeName)}`,
-              label: `View ontology type ${typeName}`,
-            }
-          : undefined
-      }
-      facts={
+      about={
         <>
+          {description && <span>{description}</span>}
+          {typeName && (
+            <a
+              href={`/ontology/type/${encodeURIComponent(typeName)}`}
+              aria-label={`View ontology type ${typeName}`}
+            >
+              {eyebrow}: {typeName}
+            </a>
+          )}
           {!typeName && (
             <span
-              className="view-header__fact view-header__subtitle"
+              className="view-header__subtitle"
               ref={subtitleRef}
               data-fallback={eyebrow || undefined}
             />
-          )}
-          {(issueCount ?? 0) > 0 && (
-            <span className="view-header__fact view-header__issues">
-              <ValidationIssueBadge
-                count={issueCount}
-                health={validationHealth}
-                label={`Validation issues in ${label}`}
-                onClick={onOpenIssues}
-              />{" "}
-              <span>validation {issueCount === 1 ? "issue" : "issues"}</span>
-            </span>
           )}
           {showStats && (
             <span className="view-header__fact" title="Average relations per note">
@@ -97,6 +85,15 @@ export function TypeWorkspaceHeader({
             </span>
           )}
         </>
+      }
+      facts={
+        <ValidationIssueBadge
+          count={issueCount ?? 0}
+          health={validationHealth}
+          label={`Validation issues in ${label}`}
+          onClick={onOpenIssues}
+          showUnit
+        />
       }
       toolsRef={toolsRef}
       tabs={viewSelector}

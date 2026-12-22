@@ -49,7 +49,8 @@ function boardProps(execution: ViewExecuteResponse, { editable = true } = {}) {
 /** Cards move only on an editable board. */
 function expectCardsMovable(editable: boolean) {
   for (const card of screen.getAllByRole("article")) {
-    expect(card).toHaveAttribute("draggable", String(editable));
+    if (editable) expect(card).toHaveAttribute("draggable", "true");
+    else expect(card).not.toHaveAttribute("draggable");
   }
 }
 
@@ -66,7 +67,7 @@ const dataTransfer = {
 };
 
 function drag(title: string, cellLabel: string) {
-  const card = screen.getAllByRole("button", { name: title })[0]!.closest("article")!;
+  const card = screen.getAllByRole("link", { name: title })[0]!.closest("article")!;
   const cell = screen.getByLabelText(cellLabel);
   fireEvent.dragStart(card, { dataTransfer });
   fireEvent.dragEnter(cell, { dataTransfer });
@@ -74,8 +75,7 @@ function drag(title: string, cellLabel: string) {
 }
 
 function laneCount(name: string) {
-  return screen.getByRole("region", { name }).querySelector(".configured-view__board-count")
-    ?.textContent;
+  return screen.getByRole("region", { name }).querySelector(".rz-band-count")?.textContent;
 }
 
 function cardTitles(container: HTMLElement) {
@@ -95,7 +95,7 @@ describe("ConfiguredViewBoard with a type profile", () => {
     const strip = screen.getByLabelText("Exploring column");
     expect(strip).toHaveClass("is-empty");
 
-    const alpha = screen.getByRole("button", { name: "Alpha" }).closest("article");
+    const alpha = screen.getByRole("link", { name: "Alpha" }).closest("article");
 
     const dataTransfer = {
       effectAllowed: "none",
@@ -135,6 +135,18 @@ describe("ConfiguredViewBoard with a type profile", () => {
       expect(cardTitles(agents)).toEqual([]);
     },
   );
+
+  it("names an empty column in each lane's strip, clear of the lanes' own headings", () => {
+    render(<ConfiguredViewBoard {...boardProps(priorityLanes())} />);
+
+    for (const lane of ["High", "Low"]) {
+      const strip = screen.getByLabelText(`Parked column, ${lane} lane`);
+      expect(strip.querySelector(".configured-view__board-strip")).toHaveTextContent("Parked");
+    }
+
+    const head = screen.getByTitle("Parked: no records");
+    expect(within(head).getByText("Parked")).toHaveClass("sr-only");
+  });
 
   it("moves a card to another lane by staging the lane value with the column", async () => {
     const onStageOps = vi.fn(async () => {});
@@ -216,7 +228,7 @@ describe("ConfiguredViewBoard with a type profile", () => {
     rerender(<ConfiguredViewBoard {...props} execution={priorityLanes()} />);
 
     const laneToggles = [
-      ...container.querySelectorAll(".configured-view__board-lane-header button"),
+      ...container.querySelectorAll(".configured-view__board-lane .rz-band button"),
     ];
 
     expect(laneToggles.length).toBeGreaterThan(0);
@@ -239,13 +251,13 @@ describe("ConfiguredViewBoard with a type profile", () => {
 
       expectCardsMovable(editable);
       expect(screen.queryByRole("region", { name: /^[^,]+ lane$/ })).toBeNull();
-      expect(screen.getAllByRole("button", { name: "Bravo" })).toHaveLength(1);
+      expect(screen.getAllByRole("link", { name: "Bravo" })).toHaveLength(1);
     },
   );
 
   it("shows the profile's card content without the column and lane fields", () => {
     render(<ConfiguredViewBoard {...boardProps(ideaBoard(undefined, { lanes: false }))} />);
-    const alpha = screen.getByRole("button", { name: "Alpha" }).closest("article")!;
+    const alpha = screen.getByRole("link", { name: "Alpha" }).closest("article")!;
 
     expect(alpha).toHaveTextContent("Alpha summary");
     expect(within(alpha).getByText("Next step")).toBeVisible();
@@ -266,19 +278,22 @@ describe("ConfiguredViewBoard with a type profile", () => {
       <ConfiguredViewBoard {...boardProps(ideaBoard(undefined, { lanes: false }))} />,
     );
 
-    const bravo = screen.getByRole("button", { name: "Bravo" }).closest("article")!;
-    const charlie = screen.getByRole("button", { name: "Charlie" }).closest("article")!;
+    const bravo = screen.getByRole("link", { name: "Bravo" }).closest("article")!;
+    const charlie = screen.getByRole("link", { name: "Charlie" }).closest("article")!;
 
     // A compact clock carries the age; "Unchanged" is read, not shown.
-    const stale = bravo.querySelector(".configured-brief__stale");
+    const stale = bravo.querySelector(".configured-card__stale");
     expect(stale).toHaveTextContent(/^Unchanged \d+d$/);
     expect(stale?.querySelector(".sr-only")).toHaveTextContent("Unchanged");
-    expect(charlie.querySelector(".configured-brief__stale")).toBeNull();
+    expect(charlie.querySelector(".configured-card__stale")).toBeNull();
 
-    const headers = [...container.querySelectorAll(".configured-view__board-column-header")];
+    const headers = [
+      ...container.querySelectorAll(".configured-view__board-column-header:not(.is-empty)"),
+    ];
+
     expect(headers.map((header) => header.textContent)).toEqual([
-      expect.not.stringContaining("unchanged"),
-      expect.stringContaining("1 unchanged 30+ days"),
+      expect.not.stringContaining("quiet"),
+      expect.stringContaining("1 quiet 30+ days"),
     ]);
   });
 
@@ -308,10 +323,10 @@ describe("ConfiguredViewBoard with a type profile", () => {
     };
     result.card = { title: { field: "title" }, preview: { field: "summary" }, fields: [] };
 
-    const { container } = render(<ConfiguredViewBoard {...boardProps(result)} />);
+    render(<ConfiguredViewBoard {...boardProps(result)} />);
 
     expect(screen.getAllByRole("article")[0]).toHaveClass("configured-card--compact");
-    expect(container.querySelector(".configured-card__preview")).toBeNull();
+    expect(screen.getAllByRole("article")[0]).not.toHaveTextContent("summary");
   });
 
   it("switches the column and lane fields from the toolbar", () => {

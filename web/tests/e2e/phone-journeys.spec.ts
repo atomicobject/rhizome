@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures";
+import { lastValue, openRecord, recordFragments } from "./workspaceView";
 
 test.use({
   hasTouch: true,
@@ -45,6 +46,11 @@ test("pinning a collection stays inside navigation", async ({ page }) => {
   await page.goto("/notes");
   await page.getByRole("button", { name: "Show sidebar" }).tap();
   const drawer = page.getByRole("dialog", { name: "Navigation" });
+  // Groups start closed on a page outside them.
+  await drawer
+    .getByRole("button", { name: /^Expand / })
+    .first()
+    .tap();
   const pin = drawer.getByRole("button", { name: /^Pin / }).first();
   await expect(pin).toHaveCSS("opacity", "1");
   const label = await pin.getAttribute("aria-label");
@@ -58,21 +64,46 @@ test("pinning a collection stays inside navigation", async ({ page }) => {
   await expect(pin).toBeVisible();
 });
 
-test("a table selection shows its record in the phone pane", async ({ page }) => {
+test("a record opened from its note's list returns to that list on Back", async ({ page }) => {
+  await page.goto("/graphql");
+  const [fragment] = await recordFragments(page.request);
+  await page.goto(`/notes?note=notes%2Fmeetings%2Fsprint-planning.md#${fragment}`);
+  const title = page.locator(".record-page .rz-leaf-title");
+  await page.locator(".record-page .rz-leaf-back").tap();
+  const list = page.getByRole("table", { name: "Records in Sprint Planning" });
+  await list.getByRole("button", { name: "Confirm launch notes" }).tap();
+  await expect(title).toHaveText("Confirm launch notes");
+  await expect(list).toBeHidden();
+
+  await page.goBack();
+  await expect(list).toBeVisible();
+  await expect(title).toBeHidden();
+  await page.goForward();
+  await expect(title).toHaveText("Confirm launch notes");
+  await expect(title).toBeVisible();
+  await page.goBack();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/graphql$/);
+});
+
+test("a table selection opens its record over the list, and Back returns", async ({ page }) => {
   await page.goto("/notes/tv-work-item");
   await page
     .getByRole("toolbar", { name: "Workspace view" })
     .getByRole("button", { name: "Table", exact: true })
     .tap();
 
-  const row = page
-    .locator("tr.configured-view__row")
-    .filter({ hasText: "Anchor chain inspection" });
+  const row = page.locator(".configured-view__row").filter({ hasText: "Anchor chain inspection" });
 
-  await row.locator("td").last().tap();
-  await expect(row).toHaveClass(/is-selected/);
-  await page.getByRole("button", { name: "Show right pane" }).tap();
-  await expect(
-    page.getByRole("article", { name: "Selected record Anchor chain inspection" }),
-  ).toBeVisible();
+  await lastValue(row).tap();
+  const heading = openRecord(page).getByRole("heading", { name: "Anchor chain inspection" });
+  await expect(heading).toBeVisible();
+  await expect(row).toBeHidden();
+  // The browser's Back and the page's own both return to the list.
+  await page.goBack();
+  await expect(row).toBeVisible();
+  await lastValue(row).tap();
+  await expect(heading).toBeVisible();
+  await page.getByRole("button", { name: "Back to list" }).tap();
+  await expect(row).toBeVisible();
 });

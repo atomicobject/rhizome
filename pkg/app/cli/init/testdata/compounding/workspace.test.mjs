@@ -181,12 +181,16 @@ test("prompt names the selected references of both kinds and the publish stateme
     "finding:docs/memory/agent-findings/fix-teammate-a.md",
     "finding:docs/memory/agent-findings/fix-teammate-c.md",
   ];
-  const { prompt } = ws("prompt", { items: chosen });
+  const sent = chosen.map((ref) => {
+    const { revision } = listed.find((x) => x.ref === ref);
+    return revision ? `${ref}@${revision}` : ref;
+  });
+  const { prompt } = ws("prompt", { items: sent });
   for (const r of chosen) assert.ok(prompt.includes(`\`${r}\``), r);
   for (const r of refs.filter((r) => !chosen.includes(r))) assert.ok(!prompt.includes(r), r);
   assert.ok(prompt.includes(PUBLISH_STATEMENT));
   assert.match(prompt, /shards\.mjs show <cluster>/);
-  // Each proposal carries the revision the person reviewed, so a redraft is not covered.
+  // Each proposal carries the revision the person approved, so a redraft is not covered.
   for (const c of ["k-1", "k-3"]) {
     const { revision } = listed.find((x) => x.ref === `proposal:${c}`);
     assert.match(revision, /\S/);
@@ -204,10 +208,11 @@ test("prompt names the selected references of both kinds and the publish stateme
     ws("prompt", { items: [`proposal:k-1@${shown}`] }).prompt,
     new RegExp(`revision \`${shown}\``),
   );
-  assert.throws(
-    () => ws("prompt", { items: ["proposal:k-1@stale"] }),
-    /redrafted since you reviewed them: proposal:k-1/,
-  );
+  for (const ref of ["proposal:k-1@stale", "proposal:k-1"])
+    assert.throws(
+      () => ws("prompt", { items: [ref] }),
+      /redrafted since the workspace listed them: proposal:k-1/,
+    );
 });
 
 test("dismiss records a local dismissal that removes the proposal", () => {
@@ -311,6 +316,23 @@ test("health adds refs and the last mine run's spend and stop; shards-check is c
     ["2026-10-08T000000Z-b", { usd: 10 }, "budget"],
   );
   assert.deepEqual(ws("shards-check"), []);
+});
+
+test("health tells a run in progress from one that was interrupted or has finished", () => {
+  const { state, ws } = repo([]);
+  const store = openStore(state);
+  const running = (status) => {
+    store.write("runs/r1/manifest.json", { id: "r1", status });
+    return ws("health").lastRun.running;
+  };
+  assert.deepEqual(["open", "stopped", "done"].map(running), [false, false, false]);
+  store.lock();
+  try {
+    // A stopped run keeps that status while it is resumed.
+    assert.deepEqual(["open", "stopped", "done"].map(running), [true, true, false]);
+  } finally {
+    store.unlock();
+  }
 });
 
 test("health and CLI report identify their store and show unfinished verification without recommendations", () => {

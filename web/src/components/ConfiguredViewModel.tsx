@@ -3,6 +3,7 @@ import { isJsonObject, isString } from "../api/parse";
 import { enumLabel } from "../lib/labels";
 import type {
   OntologyEditSessionResponse,
+  TypeProfile,
   ViewCatalogEntry,
   ViewExecuteRequest,
   ViewExecuteResponse,
@@ -13,7 +14,7 @@ import type {
 import { configuredTableRowKey } from "./ConfiguredTableCell";
 import { humanizeLabel, stagedTargetForRow } from "./ConfiguredTableCellHelpers";
 import { changedFields } from "../staging/stagedState";
-import { StatusMark } from "./StatusMark";
+import { normalizeStatusTone, StatusMark } from "./StatusMark";
 import { viewFieldControl } from "./viewFieldControls";
 
 export type ConfiguredViewVariant = "table" | "kanban" | "card";
@@ -130,6 +131,19 @@ export function groupValueLabel(
 
   return label || value || "—";
 }
+
+/**
+ * Whether a value's mark tells the reader something. A plain ring stands for a
+ * stage; before a category, such as a kind of note, it would stand for nothing.
+ */
+export const saysStatus = (
+  capability: ViewFieldCapability | undefined,
+  tone: string | undefined,
+  profile: TypeProfile | undefined,
+) =>
+  normalizeStatusTone(tone) !== "neutral" ||
+  (capability !== undefined &&
+    [capability.key, capability.canonicalField].includes(profile?.lifecycleField));
 
 /** A group's name; a link or month group names a note or a period, not a status, so it has no status marker. */
 export function GroupValueMark({

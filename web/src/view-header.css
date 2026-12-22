@@ -1,0 +1,782 @@
+/* ==========================================================================
+   View header: one 50px line on every page. Title and count, tabs, then at
+   most three quiet tools. ViewHeader measures the line and sets data-fit:
+   "full", "icons" (tools drop their labels), or "wrap" (tabs take a second
+   line). Between the last two, ViewSelector moves tabs into More.
+   ========================================================================== */
+
+.view-header {
+  /* Past 1360px the content stops growing and centres; the rule still runs edge to edge. */
+  --view-header-inset: max(0px, (100% - 1360px) / 2);
+  position: relative;
+  /* Its menus and info tip paint over the sticky headings of the view below. */
+  z-index: 5;
+  flex: none;
+  min-width: 0;
+  background: var(--surface);
+}
+
+.view-header__title-row {
+  display: flex;
+  align-items: center;
+  column-gap: 22px;
+  min-width: 0;
+  height: 50px;
+  padding: 0 max(14px + var(--view-header-inset), var(--shell-actions-pad, 0px)) 0
+    calc(20px + var(--view-header-inset));
+  border-bottom: 1px solid var(--border);
+}
+
+.view-header__title-row:is([data-fit="wrap"], [data-fit="stack"]) {
+  flex-wrap: wrap;
+  height: auto;
+}
+
+.view-header__title,
+.view-header__end {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 49px;
+}
+
+.view-header__title {
+  flex: 0 1 auto;
+  gap: 6px;
+}
+
+/* The title takes what the tools leave, so a long one never adds a third line. */
+[data-fit="wrap"] > .view-header__title {
+  flex: 1 1 0;
+}
+
+[data-fit="stack"] > .view-header__title {
+  flex: 0 0 100%;
+}
+
+[data-fit="stack"] > .view-header__tabs {
+  display: none;
+}
+
+[data-fit="stack"] > .view-header__end {
+  height: 40px;
+  margin-left: -9px;
+}
+
+.view-header h2 {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font: 700 19px/24px var(--font-sans);
+  letter-spacing: -0.018em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The way back to the list this page came from: "Tasks / Nightly sweep". */
+.view-header__back {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: 500 15px/24px var(--font-sans);
+  cursor: pointer;
+}
+
+.view-header__back:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.view-header__crumb {
+  color: var(--text-faint);
+}
+
+/* A count of two parts drops the second, whole, before the title is cut. The
+   weight is large enough that the title's own share rounds to no pixels. */
+.view-header__count {
+  flex: 0 1000000 auto;
+  min-width: min-content;
+  height: 24px;
+  overflow: hidden;
+  color: var(--text-faint);
+  font: 500 15px/24px var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.view-header__count > span {
+  white-space: nowrap;
+}
+
+.view-header__count:empty:not([data-fallback]) {
+  display: none;
+}
+
+.view-header__count[data-fallback]:empty::before {
+  content: attr(data-fallback);
+}
+
+/* A nonzero problem count is the one count in red ink; zero stays faint. */
+.view-header__count.is-risk {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+/* What the page is, behind the title's info mark: shown on hover and on focus. */
+.view-header__info {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+/* A mark with nothing behind it does not show. */
+.view-header__info:has(> .view-header__about:empty),
+.view-header__info:has(
+  > .view-header__about > .view-header__subtitle:only-child:empty:not([data-fallback])
+) {
+  display: none;
+}
+
+.view-header__about-info {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-faint);
+  cursor: help;
+}
+
+.view-header__info:is(:hover, :focus-within) .view-header__about-info {
+  color: var(--text);
+}
+
+.view-header__about-info:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+
+.view-header__about {
+  position: absolute;
+  z-index: 30;
+  /* Touches the mark, so the pointer can reach a link in it. */
+  top: 100%;
+  left: -8px;
+  display: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  width: max-content;
+  max-width: min(380px, 70vw);
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  font: 400 var(--fs-base) / 20px var(--font-sans);
+  overflow-wrap: anywhere;
+}
+
+.view-header__info:is(:hover, :focus-within):not(.is-dismissed) > .view-header__about {
+  display: flex;
+}
+
+.view-header__about a {
+  color: var(--link);
+}
+
+.view-header__about code {
+  font-size: var(--fs-sm);
+}
+
+/* Diagnostics a reader rarely needs, such as versions and commit hashes. */
+.view-header__about dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 0;
+}
+
+.view-header__about dt {
+  color: var(--text-muted);
+}
+
+.view-header__about dd {
+  margin: 0;
+}
+
+/* An exception on the line, such as a login the agent needs. */
+.view-header__title > .view-header__fact {
+  flex: 0 1000000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.view-header__fact,
+.view-header__subtitle {
+  color: var(--text-muted);
+}
+
+.view-header__subtitle:empty:not([data-fallback]) {
+  display: none;
+}
+
+.view-header__subtitle[data-fallback]:empty::before {
+  content: attr(data-fallback);
+}
+
+/* The header measures itself as it changes its fit. The near-zero transition reduced motion gives every
+   property would have it measure the layout before the change. */
+@media (prefers-reduced-motion: reduce) {
+  .view-header__title-row,
+  .view-header__title-row * {
+    transition-property: none !important;
+  }
+}
+
+/* ---- Tabs ---- */
+
+.view-header__tabs {
+  display: flex;
+  flex: 1 1 0;
+  align-items: stretch;
+  gap: 18px;
+  min-width: 0;
+  height: 49px;
+}
+
+[data-fit="wrap"] > .view-header__tabs {
+  order: 3;
+  flex: 0 0 100%;
+  height: 40px;
+}
+
+/* The views of a page as text tabs with an underline (the selector keeps its
+   toolbar semantics: one Tab stop, arrow keys, pressed state). */
+.view-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 18px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.view-tabs > button {
+  position: relative;
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: 500 var(--fs-base) / 20px var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.view-header__tab-count {
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+/* A tablist has no More menu: its labels keep their width, which is how the
+   header knows they do not fit. */
+.view-tabs[role="tablist"] > button {
+  flex: none;
+}
+
+.view-tabs > button:hover,
+.view-tabs > button:is([aria-pressed="true"], [aria-selected="true"]) {
+  color: var(--text);
+}
+
+.view-tabs > button:is([aria-pressed="true"], [aria-selected="true"]) {
+  font-weight: 600;
+}
+
+.view-tabs > button:is([aria-pressed="true"], [aria-selected="true"])::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--text);
+}
+
+.view-tabs > button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+  border-radius: var(--r);
+}
+
+/* A plain tab list has no More: it takes the second line whole, and scrolls there if it must. */
+.view-header__page-tabs {
+  display: contents;
+}
+
+.view-header__tabs [role="tablist"] {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.view-header__tabs [role="tablist"] > button {
+  flex: none;
+}
+
+.view-header__tabs .view-selector {
+  align-items: stretch;
+}
+
+.view-header__tabs .view-selector__trailing {
+  align-self: center;
+}
+
+/* Which views are custom is the More menu's to say; tabs carry no marks. */
+.view-header__tabs .view-tabs .view-selector__icon {
+  display: none;
+}
+
+/* ---- Tools ---- */
+
+.view-header__end {
+  flex: none;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.view-header__tools,
+.view-header__tab-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.view-header__tab-tools:empty,
+.view-header__tools:empty {
+  display: none;
+}
+
+/* Every tool, from any page: icon, label, and an optional key. */
+.view-header__tool {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-muted);
+  font: 500 var(--fs-base) / 20px var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.view-header__tool > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.view-header__tool:hover:enabled,
+.view-header__tool[aria-expanded="true"] {
+  background: var(--surface-strong);
+  color: var(--text);
+}
+
+.view-header__tool:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.view-header__tool:disabled {
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+
+.view-header__tool kbd {
+  min-width: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  color: var(--text-faint);
+  font: 500 var(--fs-xs) / 17px var(--font-sans);
+  text-align: center;
+}
+
+/* The label leaves the screen but keeps naming the button; a tool with no icon keeps its label. */
+[data-fit="icons"] .view-header__tool:has(> svg) > .view-header__tool-label,
+[data-fit="wrap"] .view-header__tool:has(> svg) > .view-header__tool-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+:is([data-fit="icons"], [data-fit="wrap"]) .view-header__tool:has(> svg) {
+  min-width: 32px;
+  padding: 0 8px;
+}
+
+:is([data-fit="icons"], [data-fit="wrap"]) .view-header__tool > kbd {
+  display: none;
+}
+
+.view-header-chrome__switch {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  height: 30px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.view-header-chrome__segment {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 9px;
+  border-radius: var(--r);
+  color: var(--text-muted);
+  font: 500 var(--fs-sm) / 1 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.view-header-chrome__segment:hover {
+  color: var(--text);
+}
+
+.view-header-chrome__segment:has(:checked) {
+  background: var(--surface-strong);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text);
+}
+
+.view-header-chrome__segment:has(:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* ---- Find in view: a tool at rest, a field while it is used ---- */
+
+.configured-view__find-wrap {
+  position: relative;
+  display: flex;
+}
+
+.configured-view__find {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  width: 220px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text-muted);
+  cursor: text;
+}
+
+.configured-view__find:focus-within {
+  border-color: var(--text-muted);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+.configured-view__find > svg {
+  flex: none;
+}
+
+/* Off screen but focusable, so Tab and ⌘F both open it. */
+.configured-view__find-wrap:not(:has(input:focus, input:not(:placeholder-shown)))
+  > .configured-view__find {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  clip-path: inset(50%);
+}
+
+.configured-view__find-wrap:has(input:focus, input:not(:placeholder-shown))
+  > .configured-view__find-toggle {
+  display: none;
+}
+
+/* On a short line the field opens over the tabs, beside the tools, so nothing
+   moves and Filter and Display stay in reach. It folds back to a marked icon
+   while it still holds text. */
+:is([data-fit="icons"], [data-fit="wrap"]) > .view-header__end {
+  position: relative;
+}
+
+:is([data-fit="icons"], [data-fit="wrap"]) .configured-view__find-wrap {
+  position: static;
+}
+
+:is([data-fit="icons"], [data-fit="wrap"])
+  .configured-view__find-wrap:has(input:focus)
+  > .configured-view__find {
+  position: absolute;
+  z-index: 5;
+  top: calc(50% - 15px);
+  right: calc(100% + 4px);
+}
+
+:is([data-fit="icons"], [data-fit="wrap"])
+  .configured-view__find-wrap:has(input:not(:placeholder-shown)):not(:has(input:focus))
+  > .configured-view__find {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  clip-path: inset(50%);
+}
+
+:is([data-fit="icons"], [data-fit="wrap"])
+  .configured-view__find-wrap:has(input:not(:placeholder-shown), input:focus)
+  > .configured-view__find-toggle {
+  display: inline-flex;
+  color: var(--text);
+}
+
+:is([data-fit="icons"], [data-fit="wrap"])
+  .configured-view__find-wrap:has(input:not(:placeholder-shown))
+  > .configured-view__find-toggle::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.configured-view .configured-view__find .configured-view__search,
+.configured-view__find .configured-view__search {
+  flex: 1;
+  min-width: 1px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: 400 var(--fs-base) / 28px var(--font-sans);
+}
+
+.configured-view__search::placeholder {
+  color: var(--text-muted);
+}
+
+/* View switcher: custom views, then standard ones, as many inline as fit the
+   room its row leaves it and the rest behind "More" (ViewSelector measures). */
+.view-selector {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* Every choice at its natural width, measured and never seen. */
+.view-selector__ruler {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.view-selector__ruler > .view-tabs {
+  width: max-content;
+  max-width: none;
+}
+
+.view-selector__ruler > .view-tabs > button {
+  flex: none;
+}
+
+.view-selector > .view-preferences {
+  margin-left: var(--sp-2);
+  white-space: nowrap;
+}
+
+/* Controls for the selected view ("Reset to shared"), beside the selector. */
+.view-selector__trailing {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-left: var(--sp-2);
+  white-space: nowrap;
+}
+
+.view-selector__trailing:empty {
+  display: none;
+}
+
+.view-selector__label {
+  min-width: 0;
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.view-selector__icon,
+.view-selector__check {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+.view-selector__chevron {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-right: -3px;
+}
+
+.view-selector__menu {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  max-width: 320px;
+  padding: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.view-selector__menu > button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px 0 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font: 500 var(--fs-sm) / 1 var(--font-sans);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.view-selector__menu > button:hover {
+  background: var(--bg-tint);
+}
+
+.view-selector__menu > button:focus-visible {
+  outline-offset: -2px;
+}
+
+.view-selector__menu > button[aria-checked="false"] .view-selector__check {
+  visibility: hidden;
+}
+
+.view-selector__menu > button[aria-checked="true"] {
+  font-weight: 700;
+}
+
+/* The default view in the custom-view menu: a quiet word, not a dot. */
+.view-selector__menu .view-selector__default {
+  margin-left: auto;
+  padding-left: var(--sp-3);
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+
+/* ---- Phone: 21px title on a 48px line, 44px tool targets, larger tabs ---- */
+
+:root[data-phone] {
+  .view-header__title-row {
+    column-gap: 8px;
+    height: 48px;
+    padding: 0 6px 0 16px;
+  }
+
+  .view-header__title-row:is([data-fit="wrap"], [data-fit="stack"]) {
+    height: auto;
+  }
+
+  .view-header__title,
+  .view-header__end {
+    height: 47px;
+  }
+
+  .view-header h2 {
+    font-size: 21px;
+  }
+
+  .view-header__tabs {
+    font-size: 15px;
+  }
+
+  :not([data-fit="wrap"]) > .view-header__title + .view-header__tabs {
+    margin-left: 10px;
+  }
+
+  .view-tabs {
+    gap: 22px;
+  }
+
+  .view-tabs > button {
+    font-size: 15px;
+  }
+
+  .view-header__tool,
+  .view-header__about-info {
+    min-width: 44px;
+    height: 44px;
+  }
+
+  .view-header__tool > svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .view-header__tool kbd {
+    display: none;
+  }
+
+  .view-header .configured-view__find-wrap:has(input:focus) > .configured-view__find {
+    position: fixed;
+    inset: 8px 8px auto;
+    width: auto;
+    height: 44px;
+    z-index: 30;
+    box-shadow: var(--shadow);
+  }
+}

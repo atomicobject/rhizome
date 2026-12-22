@@ -11,45 +11,33 @@ import {
 } from "../../templates/starters/kb/module/views/knowledge/lib/assertion-window.ts";
 
 test("assertionWindowState keeps small lists untouched and bounds large lists with reachable expansion", () => {
-  const small = assertionWindowState(12, ASSERTIONS_PAGE_SIZE);
-  assert.deepEqual(small, {
+  assert.deepEqual(assertionWindowState(12, ASSERTIONS_PAGE_SIZE), {
     effectiveLimit: 12,
-    visibleCount: 12,
-    remaining: 0,
     limited: false,
-    expanded: false,
-    canStepMore: false,
-    nextStepCount: 0,
     nextLimit: 12,
-    showPager: false,
   });
-
-  const medium = assertionWindowState(65, ASSERTIONS_PAGE_SIZE);
-  assert.equal(medium.visibleCount, 40);
-  assert.equal(medium.remaining, 25);
-  assert.equal(medium.limited, true);
-  assert.equal(medium.canStepMore, false, "avoid a redundant step button when Show all covers the remainder");
-  assert.equal(medium.showPager, true);
-
-  const large = assertionWindowState(3958, ASSERTIONS_PAGE_SIZE);
-  assert.equal(large.visibleCount, 40);
-  assert.equal(large.remaining, 3918);
-  assert.equal(large.limited, true);
-  assert.equal(large.canStepMore, true);
-  assert.equal(large.nextStepCount, ASSERTIONS_PAGE_STEP);
-  assert.equal(large.nextLimit, 80);
-  assert.equal(large.showPager, true);
-
-  const expanded = assertionWindowState(3958, 3958);
-  assert.equal(expanded.visibleCount, 3958);
-  assert.equal(expanded.limited, false);
-  assert.equal(expanded.expanded, true);
-  assert.equal(expanded.showPager, true);
-
-  const printing = assertionWindowState(3958, ASSERTIONS_PAGE_SIZE, true);
-  assert.equal(printing.visibleCount, 3958);
-  assert.equal(printing.limited, false);
-  assert.equal(printing.showPager, false);
+  // The step after the first page never runs past the end.
+  assert.deepEqual(assertionWindowState(65, ASSERTIONS_PAGE_SIZE), {
+    effectiveLimit: 40,
+    limited: true,
+    nextLimit: 65,
+  });
+  assert.deepEqual(assertionWindowState(3958, ASSERTIONS_PAGE_SIZE), {
+    effectiveLimit: 40,
+    limited: true,
+    nextLimit: 40 + ASSERTIONS_PAGE_STEP,
+  });
+  assert.deepEqual(assertionWindowState(3958, 3958), {
+    effectiveLimit: 3958,
+    limited: false,
+    nextLimit: 3958,
+  });
+  // Printing takes every row, whatever has been scrolled to.
+  assert.deepEqual(assertionWindowState(3958, ASSERTIONS_PAGE_SIZE, true), {
+    effectiveLimit: 3958,
+    limited: false,
+    nextLimit: 3958,
+  });
 });
 
 test("evidenceRowsForTable bounds non-coverage sorts, keeps full coverage sort, and defers to panel pair reads", () => {
@@ -99,9 +87,10 @@ test("canonicalEvidencePaths and assertionScopeKey prevent cache collisions and 
     assert.notEqual(assertionScopeKey(base), assertionScopeKey({ ...base, ...patch }), JSON.stringify(patch));
   }
 
-  assert.match(
+  assert.equal(
     windowDisclosure(3958, 40, true),
-    /Showing 40 of 3,958 assertions\. Search and filters cover all 3,958\. Choose Show all to use browser Find or print every citation\./,
+    "Showing 40 of 3,958 assertions. The rest load as you scroll.",
   );
-  assert.equal(windowDisclosure(3958, 3958, false), "Showing all 3,958 assertions.");
+  assert.equal(windowDisclosure(3958, 3958, false), "3,958 assertions.");
+  assert.equal(windowDisclosure(1, 1, false), "1 assertion.");
 });

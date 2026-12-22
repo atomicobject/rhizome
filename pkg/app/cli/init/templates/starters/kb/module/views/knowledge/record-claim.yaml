@@ -8,3 +8,5 @@ mount:
   kind: node
   type: KbClaim
   default: true
+params:
+  - { name: record, kind: string }

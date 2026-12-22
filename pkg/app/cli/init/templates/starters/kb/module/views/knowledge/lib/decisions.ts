@@ -4,8 +4,9 @@
 import { noteBody } from "./locators.ts";
 import { productsOf } from "./model.ts";
 import { canonicalEdges, makeResolver } from "./relations.ts";
-import { conflictImpact, declaredConnections } from "./knowledge.ts";
+import { conflictImpact, dateNumber, declaredConnections } from "./knowledge.ts";
 import type { Declaring } from "./knowledge.ts";
+import { sentence } from "./labels.ts";
 
 export type Claim = {
   path: string;
@@ -214,6 +215,21 @@ export const nameSearchParams = (term: string, concept: string): Record<string, 
   assertionKind: "decision",
 });
 
+/** The statuses that say a decision is in force. Any other is shown as it is recorded. */
+const IN_FORCE = /^(active|accepted|approved|current|decided)$/i;
+/** Why a decision that no loaded decision replaces is still not known to hold today, if it is not. */
+export function doubt(
+  a: Partial<Record<"status" | "validFrom" | "validUntil" | "withdrawnAt", string | null>>,
+  today: string,
+) {
+  const status = a.status?.trim();
+  if (a.withdrawnAt) return "Withdrawn";
+  if (dateNumber(a.validUntil) < dateNumber(today)) return "Expired";
+  if (dateNumber(a.validFrom) > dateNumber(today)) return "Not in force yet";
+  if (!status) return "No status recorded";
+  return IN_FORCE.test(status) ? undefined : sentence(status);
+}
+
 /** Wikilinks flattened to their labels, and bare `([[slug]])` citations dropped, for plain text. */
 export const plain = (text: string) =>
   text
@@ -379,6 +395,7 @@ const clauseText = (text: string) =>
     .replace(/,?\s*\[\[[^\]]+\]\]/g, "")
     .replace(/\(\s*,?\s*\)/g, "")
     .replace(/\(\s*,\s*/g, "(")
+    .replace(/^[\s,;:]+/, "")
     .replace(/\s+/g, " ")
     .trim();
 

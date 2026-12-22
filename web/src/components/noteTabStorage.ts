@@ -14,6 +14,7 @@ type StoredTabs = {
   tabs: Array<{
     kind?: "note" | "search" | "view";
     id?: string;
+    key?: string;
     path?: string;
     title?: string;
     fragment?: string | null;
@@ -53,6 +54,8 @@ export function serializeTabs(tabs: Tab[]): string {
         const storedTab: StoredTabs["tabs"][number] = {
           path: tab.path,
         };
+
+        if (tab.key) storedTab.key = tab.key;
 
         if (tab.title !== undefined) storedTab.title = tab.title;
 
@@ -96,6 +99,7 @@ export function serializeTabs(tabs: Tab[]): string {
             noteType: tab.filters.noteType,
             folder: tab.filters.folder,
             scrollTop: tab.scrollTop,
+            viewParams: tab.viewParams ?? undefined,
           },
         ];
       }
@@ -186,6 +190,7 @@ export function parseStoredTabs(raw: string | null): Array<NoteTab | SearchTab |
         query: value.query.trim().replace(/\s+/g, " "),
         filters,
         scrollTop: isFiniteNumber(value.scrollTop) && value.scrollTop >= 0 ? value.scrollTop : 0,
+        viewParams: boundedViewParams(isString(value.viewParams) ? value.viewParams : null),
       });
       searchIdentities.add(identity);
       searchIDs.add(id);
@@ -206,6 +211,8 @@ export function parseStoredTabs(raw: string | null): Array<NoteTab | SearchTab |
       path,
       dirty: false,
     };
+
+    if (isString(value.key) && value.key) tab.key = value.key;
 
     if (title !== undefined) tab.title = title;
 

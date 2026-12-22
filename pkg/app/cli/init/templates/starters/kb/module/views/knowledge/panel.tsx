@@ -6,7 +6,12 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  NodeLink,
+  Panel,
+  PanelFind,
+  PanelGroup,
+  PanelMessage,
+  PanelRow,
+  PanelSection,
   getViewInvocation,
   useGraphQL,
   useMarkReady,
@@ -14,8 +19,9 @@ import {
   useTypeDocs,
   useViewActive,
   useViewLocation,
+  workspaceViewHref,
 } from "@rhizome/kit";
-import type { ViewContext, ViewNodeRef } from "@rhizome/kit";
+import type { ViewContext, ViewNodeRef, ViewParamValue } from "@rhizome/kit";
 import {
   drawable,
   folderCounts,
@@ -42,15 +48,7 @@ import { artifactScopeQuery, sourceScopeQuery } from "./lib/queries.ts";
 import { cmp } from "./lib/kinds.ts";
 import { kindLabel, useModel } from "./lib/lenses.ts";
 import { kindOf } from "./lib/model.ts";
-import {
-  ListLink,
-  RefLink,
-  VIEW_OF,
-  label,
-  readCitations,
-  useKbFacts,
-  useSite,
-} from "./site/data.tsx";
+import { VIEW_OF, contextOf, label, readCitations, useKbFacts, useSite } from "./site/data.tsx";
 import "./panel.css";
 
 /** Records by label, artifacts by name: AO's placeholder headline is not a title. */
@@ -147,7 +145,7 @@ function Locator({ site, context }: { site: Site; context: ViewContext }) {
   );
   const linking = source.data?.node?.linkingAssertions;
   const extra = useMemo(
-    () => linking ? sourceFollowUp(site, path, linking) : [],
+    () => (linking ? sourceFollowUp(site, path, linking) : []),
     [site, path, linking],
   );
   const provenance = useQuery({
@@ -170,43 +168,50 @@ function Locator({ site, context }: { site: Site; context: ViewContext }) {
 
   // A page the locator cannot place, or a record with no concept in its scope, shows no locator.
   if (scope === null || (scope && scope.topics.size === 0)) return null;
+  // The open record is on its own page already; the list names what it connects to.
   const topics = scope
-    ? [...scope.topics].sort(
-        (a, b) =>
-          cmp(label(site.byPath.get(a)!).toLowerCase(), label(site.byPath.get(b)!).toLowerCase()) ||
-          cmp(a, b),
-      )
+    ? [...scope.topics]
+        .filter((p) => p !== path)
+        .sort(
+          (a, b) =>
+            cmp(
+              label(site.byPath.get(a)!).toLowerCase(),
+              label(site.byPath.get(b)!).toLowerCase(),
+            ) || cmp(a, b),
+        )
     : [];
+  if (scope === undefined)
+    return source.error || provenance.error || artifact.error ? (
+      <PanelMessage
+        tone="risk"
+        onRetry={() => {
+          for (const read of [source, provenance, artifact]) if (read.error) void read.refetch();
+        }}
+      >
+        Could not read this record's scope.
+      </PanelMessage>
+    ) : (
+      <PanelMessage>Reading where this record sits…</PanelMessage>
+    );
   return (
-    <section className="akp-section" aria-label="Locator">
-      <h2 className="akp-head">Locator</h2>
-      {scope === undefined ? (
-        <p className="akp-note">
-          {source.error || provenance.error || artifact.error
-            ? "Could not read this record's scope."
-            : "Reading where this record sits…"}
-        </p>
+    <>
+      {topics.length > 0 ? (
+        <PanelSection title="Connects to" count={topics.length}>
+          {topics.map((p) => (
+            <RecordRow key={p} record={site.byPath.get(p)!}>
+              {label(site.byPath.get(p)!)}
+            </RecordRow>
+          ))}
+        </PanelSection>
       ) : (
-        <>
-          {drawable(site).map ? (
-            <LocatorMap site={site} scope={scope} />
-          ) : (
-            <p className="akp-note">The topic map needs at least 3 concepts.</p>
-          )}
-          {topics.length ? (
-            <ul className="akp-list" aria-label="Concepts in this record's scope">
-              {topics.map((p) => (
-                <li key={p}>
-                  <RefLink record={site.byPath.get(p)!} className="akp-row" />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="akp-note">No concept is in this record's scope.</p>
-          )}
-        </>
+        <PanelMessage>This record connects to no concepts.</PanelMessage>
       )}
-    </section>
+      {drawable(site).map ? (
+        <LocatorMap site={site} scope={scope} />
+      ) : (
+        <PanelMessage>The topic map needs at least 3 concepts.</PanelMessage>
+      )}
+    </>
   );
 }
 
@@ -223,79 +228,91 @@ function Find({ site }: { site: Site }) {
   const matches = findByTitle(index, text);
   const searchAll = () => nav.openSearch({ query: text.trim() });
   return (
-    <div className="akp-find">
-      <form
-        role="search"
-        aria-label="Find by title"
-        onSubmit={(e) => {
-          e.preventDefault();
+    <>
+      <PanelFind
+        label="Find by title"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onSubmit={() => {
           if (matches[0]) openRecord(nav, site.byPath.get(matches[0].path)!);
           else if (text.trim()) searchAll();
         }}
-      >
-        <input
-          type="search"
-          className="akp-input"
-          aria-label="Find by title"
-          placeholder="Find by title"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-      </form>
+      />
       {text.trim() && (
         <>
-          <ul className="akp-list" aria-label="Title matches">
-            {matches.map((m) => (
-              <li key={m.path}>
-                <RefLink record={site.byPath.get(m.path)!} className="akp-row">
-                  <span className="akp-name">{m.label}</span>
-                  {m.alias && <span className="akp-aside">also {m.alias}</span>}
-                </RefLink>
-              </li>
-            ))}
+          {matches.length > 0 ? (
+            <PanelSection title="Matches" count={matches.length}>
+              {matches.map((m) => (
+                <RecordRow
+                  key={m.path}
+                  record={site.byPath.get(m.path)!}
+                  note={m.alias && `also ${m.alias}`}
+                >
+                  {m.label}
+                </RecordRow>
+              ))}
+            </PanelSection>
+          ) : (
+            <PanelMessage>No title or alias matches.</PanelMessage>
+          )}
+          <ul className="akp-list">
+            <PanelRow onOpen={searchAll}>Search all text for “{text.trim()}”</PanelRow>
           </ul>
-          {!matches.length && <p className="akp-note">No title or alias matches.</p>}
-          <button type="button" className="akp-row akp-button" onClick={searchAll}>
-            <span className="akp-name">Search all text for “{text.trim()}”</span>
-          </button>
         </>
       )}
-    </div>
+    </>
   );
 }
 
 // ---- The panel ----
-function Group({
-  title,
-  count,
-  open,
+/** A record's row, which opens the record in its own view. */
+function RecordRow({
+  record,
+  note,
   children,
 }: {
-  title: string;
-  count?: number;
-  open?: boolean;
+  record: Root;
+  note?: ReactNode;
   children: ReactNode;
 }) {
+  const ref = record.ref as ViewNodeRef | undefined;
+  if (!ref) return null;
   return (
-    <details className="akp-group" open={open}>
-      <summary>
-        <svg className="akp-caret" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M6 4l4 4-4 4" />
-        </svg>
-        <span className="akp-name">{title}</span>
-        {count !== undefined && <span className="akp-count">{count}</span>}
-      </summary>
+    <PanelRow node={ref} view={VIEW_OF[ref.typeName ?? ""]} note={note}>
       {children}
-    </details>
+    </PanelRow>
   );
 }
 
-function Row({ children, count }: { children: ReactNode; count: number }) {
+/** A list's row, which opens the list with its filter on. */
+function ListRow({
+  view,
+  params,
+  count,
+  label,
+  children,
+}: {
+  view: string;
+  params: Record<string, ViewParamValue>;
+  count: number;
+  label?: string;
+  children: ReactNode;
+}) {
+  const nav = usePageNavigation();
+  const href = workspaceViewHref(view, contextOf(view), params);
   return (
-    <>
-      <span className="akp-name">{children}</span>
-      <span className="akp-count">{count.toLocaleString("en-US")}</span>
-    </>
+    <PanelRow
+      href={href}
+      onOpen={({ beside }) =>
+        beside
+          ? void window.open(href, "_blank", "noopener")
+          : nav.openView(view, contextOf(view), params)
+      }
+      note={count.toLocaleString("en-US")}
+      label={label}
+    >
+      {children}
+    </PanelRow>
   );
 }
 
@@ -314,15 +331,7 @@ function ModelName({ entry }: { entry: Extract<RecentEntry, { kind: "node" }> })
   return <>{model.isPending ? "Reading title…" : entry.ref.notePath.split("/").pop()}</>;
 }
 
-function RecentList({
-  site,
-  list,
-  current,
-}: {
-  site: Site;
-  list: RecentEntry[];
-  current?: string;
-}) {
+function RecentList({ site, list }: { site: Site; list: RecentEntry[] }) {
   const nav = usePageNavigation();
   const typeNames = [...new Set(list.map((e) => (e.kind === "node" ? e.type : e.name)))].sort();
   const names = useMemo(() => typeNames, [typeNames.join("|")]);
@@ -353,47 +362,37 @@ function RecentList({
   );
   const titleOf = (ref: string) => titles.data?.[`n${others.indexOf(ref)}`]?.title;
   return (
-    <ul className="akp-list" aria-label="Recent">
+    <PanelSection title="Recent">
       {list.map((e) => {
-        const here = e.key === current ? "page" : undefined;
         if (e.kind !== "node")
           return (
-            <li key={e.key}>
-              <button
-                type="button"
-                className="akp-row akp-button"
-                aria-current={here}
-                onClick={() => nav.openCollection(e.name)}
-              >
-                <span className="akp-name">{typeLabel(e.name, true)}</span>
-              </button>
-            </li>
+            <PanelRow key={e.key} onOpen={() => nav.openCollection(e.name)}>
+              {typeLabel(e.name, true)}
+            </PanelRow>
           );
         const r = site.byPath.get(e.ref.notePath);
         const file = e.ref.notePath.split("/").pop()!.replace(/\.md$/, "");
         return (
-          <li key={e.key}>
-            <NodeLink className="akp-row" node={e.ref} view={VIEW_OF[e.type]} aria-current={here}>
-              <span className="akp-name">
-                {r ? (
-                  shown(r)
-                ) : isModel(e.type) ? (
-                  <ModelName entry={e} />
-                ) : (
-                  (titleOf(refKeyOf(e.ref)) ?? file)
-                )}
-              </span>
-            </NodeLink>
-          </li>
+          <PanelRow key={e.key} node={e.ref} view={VIEW_OF[e.type]}>
+            {r ? (
+              shown(r)
+            ) : isModel(e.type) ? (
+              <ModelName entry={e} />
+            ) : (
+              (titleOf(refKeyOf(e.ref)) ?? file)
+            )}
+          </PanelRow>
         );
       })}
-    </ul>
+    </PanelSection>
   );
 }
 
 function Contents({ site, context }: { site: Site; context: ViewContext }) {
   const facts = useKbFacts();
   const { list, current } = useRecent(context);
+  // The open record is the page itself, so Recent starts with the one before it.
+  const recent = list.filter((e) => e.key !== current);
   const concepts = [...site.concepts].sort(
     (a, b) => cmp(label(a).toLowerCase(), label(b).toLowerCase()) || cmp(a.path, b.path),
   );
@@ -402,84 +401,75 @@ function Contents({ site, context }: { site: Site; context: ViewContext }) {
   const kinds = kindCounts(site);
   return (
     <>
-      {/* The host's panel header already names the group, as the comp shows; the title stays for
-          screen readers. */}
-      <h1 className="akp-title sr-only">
-        {kbTitle(site.mocs, facts.data?.vault ?? "This KB").title}
-      </h1>
+      {/* The card's title row already names the panel; the KB's own title stays for screen readers. */}
+      <h1 className="sr-only">{kbTitle(site.mocs, facts.data?.vault ?? "This KB").title}</h1>
       {site.incomplete.length > 0 && (
-        <p className="akp-note" role="alert">
+        <PanelMessage tone="risk">
           Some records were not read; counts cover only what was.
-        </p>
+        </PanelMessage>
       )}
       <Find site={site} />
       <Locator site={site} context={context} />
-      {list.length > 0 && (
-        <section className="akp-section" aria-label="Recent">
-          <h2 className="akp-head">Recent</h2>
-          <RecentList site={site} list={list} current={current} />
-        </section>
-      )}
-      <Group title="Browse">
-        <Group title="Concepts" count={concepts.length}>
-          <ul className="akp-list">
+      {recent.length > 0 && <RecentList site={site} list={recent} />}
+      <PanelGroup title="Browse">
+        <PanelGroup title="Concepts" count={concepts.length}>
+          <ul>
             {concepts.map((c) => (
-              <li key={c.path}>
-                <RefLink record={c} className="akp-row">
-                  <Row count={site.members.get(c.path)!.length}>{label(c)}</Row>
-                </RefLink>
-              </li>
+              <RecordRow
+                key={c.path}
+                record={c}
+                note={site.members.get(c.path)!.length.toLocaleString("en-US")}
+              >
+                {label(c)}
+              </RecordRow>
             ))}
           </ul>
-        </Group>
-        <Group title="Source folders" count={sources.length}>
-          <ul className="akp-list">
+        </PanelGroup>
+        <PanelGroup title="Source folders" count={sources.length}>
+          <ul>
             {sources.map((f) => (
-              <li key={f.folder}>
-                <ListLink
-                  view="kb.sources"
-                  params={{ recordFolder: f.folder }}
-                  className="akp-row"
-                  label={`${f.folder || "Vault root"}, ${f.count} sources`}
-                >
-                  <Row count={f.count}>{folderLabel(f.folder)}</Row>
-                </ListLink>
-              </li>
+              <ListRow
+                key={f.folder}
+                view="kb.sources"
+                params={{ recordFolder: f.folder }}
+                count={f.count}
+                label={`${f.folder || "Vault root"}, ${f.count} sources`}
+              >
+                {folderLabel(f.folder)}
+              </ListRow>
             ))}
           </ul>
-        </Group>
-        <Group title="Artifact folders" count={artifacts.length}>
-          <ul className="akp-list">
+        </PanelGroup>
+        <PanelGroup title="Artifact folders" count={artifacts.length}>
+          <ul>
             {artifacts.map((f) => (
-              <li key={f.folder}>
-                <ListLink
-                  view="kb.artifacts"
-                  params={{ recordFolder: f.folder }}
-                  className="akp-row"
-                  label={`${f.folder || "Vault root"}, ${f.count} artifacts`}
-                >
-                  <Row count={f.count}>{folderLabel(f.folder)}</Row>
-                </ListLink>
-              </li>
+              <ListRow
+                key={f.folder}
+                view="kb.artifacts"
+                params={{ recordFolder: f.folder }}
+                count={f.count}
+                label={`${f.folder || "Vault root"}, ${f.count} artifacts`}
+              >
+                {folderLabel(f.folder)}
+              </ListRow>
             ))}
           </ul>
-        </Group>
-        <Group title="Assertion kinds" count={kinds.length}>
-          <ul className="akp-list">
+        </PanelGroup>
+        <PanelGroup title="Assertion kinds" count={kinds.length}>
+          <ul>
             {kinds.map((k) => (
-              <li key={k.kind}>
-                <ListLink
-                  view="kb.assertions"
-                  params={{ assertionKind: k.kind }}
-                  className="akp-row"
-                >
-                  <Row count={k.count}>{k.kind}</Row>
-                </ListLink>
-              </li>
+              <ListRow
+                key={k.kind}
+                view="kb.assertions"
+                params={{ assertionKind: k.kind }}
+                count={k.count}
+              >
+                {k.kind}
+              </ListRow>
             ))}
           </ul>
-        </Group>
-      </Group>
+        </PanelGroup>
+      </PanelGroup>
     </>
   );
 }
@@ -488,16 +478,16 @@ export default function KnowledgePanel() {
   const { context } = useViewLocation();
   const { query, site } = useSite();
   return (
-    <div className="akp-panel">
+    <Panel label="Knowledge Base">
       {site ? (
         <Contents site={site} context={context} />
       ) : query.error ? (
-        <p className="akp-note" role="alert">
+        <PanelMessage tone="risk" onRetry={query.refetch}>
           Could not read the KB: {String((query.error as Error).message ?? query.error)}
-        </p>
+        </PanelMessage>
       ) : (
-        <p className="akp-note">Reading the KB…</p>
+        <PanelMessage>Reading the KB…</PanelMessage>
       )}
-    </div>
+    </Panel>
   );
 }

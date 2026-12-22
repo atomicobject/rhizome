@@ -27,37 +27,15 @@
   outline-offset: -2px;
 }
 
-/* Quiet actions stay teal; record titles use .link-title in ink. */
-.link-quiet {
-  color: var(--link);
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.link-quiet:is(:hover, :focus-visible) {
-  text-decoration: underline;
-  text-decoration-color: var(--link-line);
-  text-underline-offset: 2px;
-}
-
 /* Shared record titles, including native components and bundled views. */
-.link-title,
-.configured-view__title-button,
-.configured-card__title,
-.search-workspace__result-link,
-.ontology-type-detail__impl-name {
+.link-title {
   color: var(--text);
   font-weight: var(--title-weight);
   text-decoration: none;
   cursor: pointer;
 }
 
-:is(
-  .link-title,
-  .configured-view__title-button,
-  .configured-card__title,
-  .search-workspace__result-link
-):is(:hover, :focus-visible) {
+.link-title:is(:hover, :focus-visible) {
   text-decoration: underline;
   text-decoration-color: var(--link-line);
   text-underline-offset: 2px;
@@ -135,14 +113,7 @@ details[open] > summary .disclosure-chevron {
   font: var(--section-font);
 }
 
-/* Empty data recedes: a scattered empty cell or value is a muted dash at
-   reduced emphasis. A column whose values are all empty is hidden instead. */
-.empty-dash {
-  color: var(--text-faint);
-  font-weight: 400;
-}
-
-/* One overflow link: "Show N more" inside a list, in quiet teal, aligned to
+/* One overflow link: "Show N more" inside a list, in muted ink, aligned to
    the list's title column (set its inline start to the title inset). It is
    an expander, so it takes its own line --expander-gap below the items and
    never runs on from inline text or a comma list. Leaving the view is a
@@ -156,15 +127,15 @@ details[open] > summary .disclosure-chevron {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--link);
+  color: var(--text-muted);
   font: 500 var(--fs-sm) / 1.3 var(--font-sans);
   text-decoration: none;
   cursor: pointer;
 }
 
 .list-more:is(:hover, :focus-visible) {
+  color: var(--text);
   text-decoration: underline;
-  text-decoration-color: var(--link-line);
   text-underline-offset: 2px;
 }
 

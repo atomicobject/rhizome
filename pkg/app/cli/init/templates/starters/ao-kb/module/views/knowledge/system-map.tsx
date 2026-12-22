@@ -4,11 +4,12 @@
 // cannot, the frame scrolls and says there is more. Pointing at a box or a line lights what it
 // connects and fades the rest.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import * as icons from "lucide-react";
-import { NodeLink, usePageNavigation } from "@rhizome/kit";
+import { NodeLink } from "@rhizome/kit";
 import { layout } from "./lib/map-layout.ts";
 import type { Box, LEdge, LNode, Placed } from "./lib/map-layout.ts";
+import type { Ref } from "./lib/knowledge.ts";
 import { kindLabel } from "./lib/lenses.ts";
 import type { MapEdge, MapModel, MapNode } from "./lib/architecture.ts";
 import "./system.css";
@@ -17,7 +18,7 @@ type IconType = (props: {
   size?: number;
   className?: string;
   "aria-hidden"?: boolean;
-}) => JSX.Element | null;
+}) => ReactNode;
 // What each kind of thing is drawn with, and the word the legend gives it.
 const SHAPES: Record<string, [string, string]> = {
   actor: ["User", "Person"],
@@ -188,6 +189,33 @@ function fitted(model: MapModel, fit: number, measure: Measure): { sized: Sized;
   return { sized, placed };
 }
 
+/** A record on the map: a plain click opens it beside the map, a modified one follows the link. */
+function Opens({
+  node,
+  onOpen,
+  className,
+  children,
+}: {
+  node: Ref;
+  onOpen: (node: Ref) => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  const here = (e: MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onOpen(node);
+  };
+  return (
+    <span className="sm-opens" onClickCapture={here}>
+      <NodeLink node={node} className={className}>
+        {children}
+      </NodeLink>
+    </span>
+  );
+}
+
 type Exchange = { edge: MapEdge; top: number; h: number; lines: number; state: string };
 function NodeBox({
   node,
@@ -197,6 +225,7 @@ function NodeBox({
   exchanges,
   state,
   onHover,
+  onOpen,
 }: {
   node: MapNode;
   box: Box;
@@ -206,6 +235,7 @@ function NodeBox({
   exchanges: Exchange[];
   state: string;
   onHover: (id: string | null) => void;
+  onOpen: (node: Ref) => void;
 }) {
   const Icon = iconOf(node.shape);
   return (
@@ -214,11 +244,11 @@ function NodeBox({
         "sm-node",
         node.soft && "is-soft",
         PERSON.has(node.shape) && "is-person",
-        node.line && "is-line",
+        !!node.line && "is-line",
         state,
       )}
       style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
-      title={`${node.title} · ${shapeLabel(node.shape)}${node.soft ? " · open or not due yet" : ""}`}
+      title={`${node.title}, ${shapeLabel(node.shape).toLowerCase()}${node.soft ? ", open or not due yet" : ""}`}
       onMouseEnter={() => onHover(node.id)}
       onMouseLeave={() => onHover(null)}
       onFocus={() => onHover(node.id)}
@@ -227,9 +257,9 @@ function NodeBox({
       <div className="sm-node-head" style={{ height: head, ...clamp(lines) }}>
         <Icon size={14} className="sm-icon" aria-hidden />
         {node.rec ? (
-          <NodeLink node={node.rec.ref} className="sm-node-title">
+          <Opens node={node.rec.ref} onOpen={onOpen} className="sm-node-title">
             {node.title}
-          </NodeLink>
+          </Opens>
         ) : (
           <span className="sm-node-title">{node.title}</span>
         )}
@@ -242,10 +272,12 @@ function NodeBox({
               <li
                 key={r.rec.key}
                 className={r.soft ? "is-soft" : undefined}
-                title={`${r.rec.title} · ${shapeLabel(r.shape)}${r.soft ? ` · ${r.rec.scalar.horizon ?? r.rec.scalar.status}` : ""}`}
+                title={`${r.rec.title}, ${shapeLabel(r.shape).toLowerCase()}${r.soft ? `, ${r.rec.scalar.horizon ?? r.rec.scalar.status}` : ""}`}
               >
                 <RowIcon size={12} className="sm-icon" aria-hidden />
-                <NodeLink node={r.rec.ref}>{r.rec.title}</NodeLink>
+                <Opens node={r.rec.ref} onOpen={onOpen}>
+                  {r.rec.title}
+                </Opens>
               </li>
             );
           })}
@@ -261,7 +293,9 @@ function NodeBox({
           onMouseLeave={() => onHover(node.id)}
         >
           {edge.rec ? (
-            <NodeLink node={edge.rec.ref}>{edge.label}</NodeLink>
+            <Opens node={edge.rec.ref} onOpen={onOpen}>
+              {edge.label}
+            </Opens>
           ) : (
             <span>{edge.label}</span>
           )}
@@ -291,8 +325,7 @@ function Legend({ model }: { model: MapModel }) {
       })}
       {anySoft && (
         <li>
-          <span className="sm-legend-dash" aria-hidden="true" /> Dashed: open, or not due yet (near,
-          later)
+          <span className="sm-legend-dash" aria-hidden="true" /> Open, or not due yet
         </li>
       )}
     </ul>
@@ -302,16 +335,15 @@ function Legend({ model }: { model: MapModel }) {
 export function SystemMap({
   model,
   label,
-  hot,
-  onHot,
+  chosen,
+  onOpen,
 }: {
   model: MapModel;
   label: string;
-  /** An edge lit from outside the map (a table row), and a way to light one from inside. */
-  hot?: string | null;
-  onHot?: (edge: string | null) => void;
+  /** The open record, lit on the map with what it connects to. */
+  chosen?: string;
+  onOpen: (node: Ref) => void;
 }) {
-  const { openNode } = usePageNavigation();
   const [over, setOver] = useState<string | null>(null);
   // The frame's width, and whether the map runs past its right edge.
   const frame = useRef<HTMLDivElement>(null);
@@ -335,7 +367,9 @@ export function SystemMap({
   const sizeOf = new Map(sized.nodes.map((n) => [n.id, n]));
   const edgeOf = new Map(model.edges.map((e) => [e.id, e]));
   // What is lit: a pointed-at node with its lines and neighbours, or one line with its two ends.
-  const focus = over ?? hot ?? null;
+  const drawn = (id: string) => edgeOf.has(id) || sizeOf.has(id);
+  const holder = model.nodes.find((n) => n.rows?.some((r) => r.rec.key === chosen))?.id;
+  const focus = over ?? (chosen && drawn(chosen) ? chosen : (holder ?? null));
   const lit = new Set<string>();
   if (focus) {
     lit.add(focus);
@@ -344,10 +378,6 @@ export function SystemMap({
         (lit.add(e.id), lit.add(e.from), lit.add(e.to));
   }
   const state = (id: string) => (focus ? (lit.has(id) ? "is-lit" : "is-dim") : "");
-  const hover = (id: string | null) => {
-    setOver(id);
-    onHot?.(id && edgeOf.has(id) ? id : null);
-  };
 
   const regions = model.regions.flatMap((r) => {
     if (r.cols) {
@@ -400,7 +430,7 @@ export function SystemMap({
           onScroll={look}
         >
           <div
-            className={cx("sm", focus && "has-focus")}
+            className={cx("sm", !!focus && "has-focus")}
             style={{ width: placed.width, height: placed.height - cut }}
           >
             <div
@@ -430,9 +460,9 @@ export function SystemMap({
                         e.rec && "is-link",
                         state(p.id),
                       )}
-                      onMouseEnter={() => hover(p.id)}
-                      onMouseLeave={() => hover(null)}
-                      onClick={e.rec ? () => openNode(e.rec!.ref) : undefined}
+                      onMouseEnter={() => setOver(p.id)}
+                      onMouseLeave={() => setOver(null)}
+                      onClick={e.rec ? () => onOpen(e.rec!.ref) : undefined}
                     >
                       <title>{e.title}</title>
                       <path className="sm-hit" d={p.d} />
@@ -448,7 +478,13 @@ export function SystemMap({
                   className="sm-region-label"
                   style={{ left: x + (band ? 12 : 8), top: y + 5 }}
                 >
-                  {r.rec ? <NodeLink node={r.rec.ref}>{r.label}</NodeLink> : r.label}
+                  {r.rec ? (
+                    <Opens node={r.rec.ref} onOpen={onOpen}>
+                      {r.label}
+                    </Opens>
+                  ) : (
+                    r.label
+                  )}
                 </div>
               ))}
               {model.nodes.map((n) => (
@@ -466,7 +502,8 @@ export function SystemMap({
                     state: state(slot.edge),
                   }))}
                   state={state(n.id)}
-                  onHover={hover}
+                  onHover={setOver}
+                  onOpen={onOpen}
                 />
               ))}
             </div>

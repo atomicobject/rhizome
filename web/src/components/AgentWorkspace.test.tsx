@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { queryKeys } from "../api/queryKeys";
 import type { AgentEvent } from "../api/types";
 import { withFakeEventSource } from "../test/fakeEventSource";
 import { deferredReply, withFakeFetch } from "../test/fakeFetch";
@@ -87,7 +88,7 @@ describe("AgentWorkspace", () => {
       fireEvent.click(screen.getByRole("button", { name: `Confirm delete ${deleted.title}` }));
 
       if (action === "create another") {
-        fireEvent.click(screen.getByRole("button", { name: "New session" }));
+        fireEvent.click(screen.getByRole("button", { name: "New chat" }));
         await screen.findByRole("heading", { name: created.title });
       } else {
         const next = action === "select another" ? third : second;
@@ -111,6 +112,27 @@ describe("AgentWorkspace", () => {
       });
     },
   );
+
+  it("lists a chat made from Chats without opening it once the reader has gone elsewhere", async () => {
+    const created = session({ id: "created", title: "Created chat" });
+    const creation = deferredReply<{ session: typeof created }>();
+    setup(http, { current: session({ title: "First chat" }) });
+    http.on("POST", "/api/agent/sessions", () => creation.promise);
+    window.history.replaceState({}, "", "/agent/sessions");
+    onTestFinished(() => window.history.replaceState({}, "", "/"));
+    const { queryClient, unmount } = render(<AgentWorkspace />);
+    fireEvent.click((await screen.findAllByRole("button", { name: "New chat" }))[0]);
+    window.history.pushState({}, "", "/notes");
+    unmount();
+    await act(async () => creation.resolve({ session: created }));
+
+    await waitFor(() =>
+      expect(JSON.stringify(queryClient.getQueryData(queryKeys.agent.sessions()))).toContain(
+        "Created chat",
+      ),
+    );
+    expect(window.location.pathname).toBe("/notes");
+  });
 
   it("names every agent to install when none is installed", async () => {
     const response = settingsWith({ installed: false, loggedIn: false, capabilities });

@@ -28,6 +28,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1349,7 +1350,13 @@ func (s *Server) commitTransientOntologyEditSession(ctx context.Context, session
 			resp.Warnings = append(resp.Warnings, fmt.Sprintf("saved, but repair completion needs recovery: %v", applyErr))
 		}
 		if execution == nil || execution.AppliedTransactions == 0 {
-			return ontologyEditApplyConflictResponse(session, resp, ops, validationPlan, fmt.Errorf("repair transaction was not applied")), nil
+			refused := ontologyEditApplyConflictResponse(session, resp, ops, validationPlan, fmt.Errorf("repair transaction was not applied"))
+			if skippedAsHistory(execution) {
+				for i := range refused.Conflicts {
+					refused.Conflicts[i].Message = closedEffortMessage
+				}
+			}
+			return refused, nil
 		}
 	}
 	session.Ops = nil
@@ -1391,6 +1398,15 @@ func (s *Server) refreshCommittedOntologyEdit(ctx context.Context, resp Ontology
 		})
 	}
 	return resp
+}
+
+// closedEffortMessage says why SPEC-0051 kept an edit out of a closed effort.
+const closedEffortMessage = "This effort is closed, and Rhizome keeps a closed effort's note as it is. The change was not saved."
+
+func skippedAsHistory(execution *validate.FixExecution) bool {
+	return execution != nil && slices.ContainsFunc(execution.Transactions, func(transaction validate.RepairTransactionExecution) bool {
+		return transaction.Status == validate.RepairStatusSkippedLifecycle
+	})
 }
 
 func ontologyEditApplyConflictResponse(session *ontologyEditSession, resp OntologyEditSessionResponse, ops []OntologyEditOp, plan ontology.CommitPlan, err error) OntologyEditSessionResponse {

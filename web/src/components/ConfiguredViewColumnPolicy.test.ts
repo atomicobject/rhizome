@@ -2,125 +2,146 @@
 
 import { describe, expect, it } from "vitest";
 
-import { allocateColumns, type ColumnKind, columnKind } from "./ConfiguredViewColumnPolicy";
+import {
+  allocateColumns,
+  type ColumnKind,
+  columnKind,
+  contentWidth,
+  type PolicyColumn,
+} from "./ConfiguredViewColumnPolicy";
 
 // The Effort notes table: Title, ID, Status, Governing spec, Created.
-const effortColumns: { field: string; kind: ColumnKind }[] = [
-  { field: "title", kind: "title" },
-  { field: "id", kind: "id" },
-  { field: "status", kind: "enum" },
-  { field: "governingSpec", kind: "relation" },
-  { field: "createdAt", kind: "date" },
+const effortColumns: PolicyColumn[] = [
+  { field: "title", kind: "title", width: 0 },
+  { field: "id", kind: "id", width: 176 },
+  { field: "status", kind: "enum", width: 96 },
+  { field: "governingSpec", kind: "relation", width: 220 },
+  { field: "createdAt", kind: "date", width: 92 },
 ];
 
-// Table container widths for each window width, with a 260px sidebar and
-// the shell's insets; below 1200px the right pane starts collapsed.
-const AT_1100 = 820;
+// List widths beside the open record, for each window width.
+const AT_1440 = 720;
 
-const AT_1440_WITH_PANE = 790;
-
-const AT_1440 = 1150;
-
-const AT_1920_WITH_PANE = 1270;
+const AT_1920 = 1100;
 
 describe("allocateColumns", () => {
-  it("keeps every column at 1920 and leaves the slack to the title", () => {
-    const allocation = allocateColumns(effortColumns, AT_1920_WITH_PANE, false, {});
+  it("keeps every column when they fit, and when the list is not measured", () => {
+    for (const width of [AT_1920, Number.POSITIVE_INFINITY]) {
+      const allocation = allocateColumns(effortColumns, width);
 
-    expect(allocation.shown).toEqual(effortColumns.map((column) => column.field));
-    expect(allocation.moved).toEqual([]);
-    // 30 check + 320 title + 176 + 136 + 220 + 116.
-    expect(allocation.minWidth).toBe(998);
-    expect(AT_1920_WITH_PANE - allocation.minWidth + 320).toBeGreaterThan(590);
+      expect(allocation.shown).toEqual(effortColumns.map((column) => column.field));
+      expect(allocation.moved).toEqual([]);
+    }
   });
 
-  it("keeps every column at 1440 without the pane", () => {
-    expect(allocateColumns(effortColumns, AT_1440, false, {}).moved).toEqual([]);
+  it("moves relations first, then IDs, then dates", () => {
+    expect(allocateColumns(effortColumns, 800).moved).toEqual(["governingSpec"]);
+    expect(allocateColumns(effortColumns, 640).moved).toEqual(["id", "governingSpec"]);
+    expect(allocateColumns(effortColumns, AT_1440).moved).toEqual(["governingSpec"]);
   });
 
-  it("moves the relation column first when the table is too narrow", () => {
-    const allocation = allocateColumns(effortColumns, AT_1100, false, {});
-
-    expect(allocation.moved).toEqual(["governingSpec"]);
-    expect(allocation.minWidth).toBeLessThanOrEqual(AT_1100);
-  });
-
-  it("then moves the ID column, keeping the title minimum", () => {
-    const allocation = allocateColumns(effortColumns, 610, false, {});
-
-    expect(allocation.moved).toEqual(["id", "governingSpec"]);
-    expect(allocation.shown).toEqual(["title", "status", "createdAt"]);
-    expect(allocation.minWidth).toBe(30 + 320 + 136 + 116);
-  });
-
-  it("moves dates last and never the title or status", () => {
-    const allocation = allocateColumns(effortColumns, 300, false, {});
-
-    expect(allocation.shown).toEqual(["title", "status"]);
-    expect(allocation.minWidth).toBeGreaterThan(300);
-  });
-
-  it("raises the title minimum for two-line rows", () => {
-    expect(allocateColumns(effortColumns, AT_1440_WITH_PANE, false, {}).moved).toEqual([
-      "governingSpec",
-    ]);
-
-    const twoLine = allocateColumns(effortColumns, AT_1440_WITH_PANE, true, {});
-
-    expect(twoLine.moved).toEqual(["id", "governingSpec"]);
-    expect(twoLine.minWidth).toBe(30 + 480 + 136 + 116);
-  });
-
-  it("lets a docked record keep the remaining table within its container", () => {
-    const allocation = allocateColumns(
-      [
-        { field: "title", kind: "title" },
-        { field: "spec", kind: "relation" },
-        { field: "created", kind: "date" },
-        { field: "changed", kind: "age" },
-      ],
-      490,
-      true,
-      {},
-    );
-
-    expect(allocation.shown).toEqual(["title", "changed"]);
-    expect(allocation.minWidth).toBe(490);
-  });
-
-  it("drops the rightmost column of a kind first", () => {
-    const columns: { field: string; kind: ColumnKind }[] = [
-      { field: "title", kind: "title" },
-      { field: "owner", kind: "relation" },
-      { field: "spec", kind: "relation" },
+  it("moves the rightmost column of a kind first", () => {
+    const columns: PolicyColumn[] = [
+      { field: "title", kind: "title", width: 0 },
+      { field: "owner", kind: "relation", width: 220 },
+      { field: "spec", kind: "relation", width: 220 },
     ];
 
-    expect(allocateColumns(columns, 30 + 320 + 220 + 10, false, {}).moved).toEqual(["spec"]);
+    expect(allocateColumns(columns, 640).moved).toEqual(["spec"]);
   });
 
-  it("uses a user-resized width in place of the fixed width", () => {
-    const allocation = allocateColumns(effortColumns, AT_1920_WITH_PANE, false, {
-      status: 220,
-      title: 400,
-    });
+  it("then moves the last columns, and never the title", () => {
+    const wide: PolicyColumn[] = [
+      { field: "title", kind: "title", width: 0 },
+      { field: "assignee", kind: "person", width: 200 },
+      { field: "status", kind: "enum", width: 200 },
+      { field: "kind", kind: "enum", width: 200 },
+    ];
 
-    expect(allocation.minWidth).toBe(30 + 400 + 176 + 220 + 220 + 116);
+    expect(allocateColumns(wide, 640).shown).toEqual(["title", "assignee"]);
+  });
+
+  it("keeps one line under a phone's title, and the last column beside it", () => {
+    expect(allocateColumns(effortColumns, 390)).toEqual({
+      shown: ["title", "status", "createdAt"],
+      moved: ["id", "governingSpec"],
+    });
+  });
+
+  it("keeps a deadline on a phone, whatever comes after it", () => {
+    const column = (field: string, kind: PolicyColumn["kind"]) => ({ field, kind, width: 90 });
+
+    const items = [
+      column("title", "title"),
+      column("due", "deadline"),
+      column("assignee", "person"),
+      column("changed", "age"),
+      column("note", "relation"),
+    ];
+
+    expect(allocateColumns(items, 390).shown).toEqual(["title", "assignee", "due"]);
+  });
+
+  it("counts the width a reader dragged a column to", () => {
+    const dragged = effortColumns.map((column) =>
+      column.field === "status" ? { ...column, width: 400 } : column,
+    );
+
+    expect(allocateColumns(dragged, 1100).moved).toEqual(["governingSpec"]);
+    expect(allocateColumns(effortColumns, 960).moved).toEqual([]);
+  });
+});
+
+describe("contentWidth", () => {
+  it.each<Exclude<ColumnKind, "title">>([
+    "number",
+    "id",
+    "enum",
+    "date",
+    "deadline",
+    "age",
+    "flag",
+    "boolean",
+    "relation",
+    "person",
+  ])("never cuts the heading of a %s column", (kind) => {
+    for (const heading of ["Evidence", "Acceptance criteria", "Last verified by the author"])
+      // Inter's widest common letters average under 7px at 13px.
+      expect(contentWidth(kind, heading, [1, 2, 1])).toBeGreaterThanOrEqual(heading.length * 7);
+  });
+
+  it("fits what the column holds, and lets one long value be cut", () => {
+    const short = contentWidth("enum", "Status", Array(20).fill(8));
+
+    expect(short).toBe(8 * 7 + 21);
+    expect(contentWidth("enum", "Status", [...Array(20).fill(8), 40])).toBe(short);
+    // In a short list each value counts, so "Where to find" shows whole beside four short ones.
+    expect(contentWidth("enum", "Kind", [4, 4, 4, 4, 13])).toBeGreaterThanOrEqual(13 * 7);
+    expect(contentWidth("relation", "Spec", Array(20).fill(90))).toBe(240);
+    expect(contentWidth("number", "No", [])).toBe(40);
   });
 });
 
 describe("columnKind", () => {
-  it("reads the kind from cell classes and sizes plain text like an enum", () => {
-    const cell = (...kinds: string[]) =>
-      ["configured-view__cell", ...kinds.map((kind) => `configured-view__cell--${kind}`)].join(" ");
-
-    expect(columnKind(cell("identifier", "id"), false)).toBe("id");
-    expect(columnKind(cell("identifier"), false)).toBe("id");
-    expect(columnKind(cell("date"), false)).toBe("date");
-    expect(columnKind(cell("date", "age"), false)).toBe("age");
-    expect(columnKind(cell("numeric", "flag"), false)).toBe("flag");
-    expect(columnKind(cell("numeric"), false)).toBe("number");
-    expect(columnKind(cell("relation"), false)).toBe("relation");
-    expect(columnKind(cell(), false)).toBe("enum");
-    expect(columnKind(cell("relation"), true)).toBe("title");
+  it.each([
+    ["configured-view__cell configured-view__cell--numeric", "number"],
+    ["configured-view__cell configured-view__cell--identifier configured-view__cell--id", "id"],
+    ["configured-view__cell configured-view__cell--date configured-view__cell--age", "age"],
+    [
+      "configured-view__cell configured-view__cell--date configured-view__cell--deadline",
+      "deadline",
+    ],
+    ["configured-view__cell configured-view__cell--date", "date"],
+    [
+      "configured-view__cell configured-view__cell--relation configured-view__cell--person",
+      "person",
+    ],
+    ["configured-view__cell configured-view__cell--relation", "relation"],
+    ["configured-view__cell configured-view__cell--source", "relation"],
+    ["configured-view__cell configured-view__cell--enum", "enum"],
+    ["configured-view__cell", "enum"],
+  ])("reads %s", (className, kind) => {
+    expect(columnKind(className, false)).toBe(kind);
+    expect(columnKind(className, true)).toBe("title");
   });
 });

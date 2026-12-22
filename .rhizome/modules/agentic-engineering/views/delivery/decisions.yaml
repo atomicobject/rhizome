@@ -8,3 +8,4 @@ mount:
   order: 4
 params:
   - { name: tab, kind: string }
+  - { name: record, kind: string }

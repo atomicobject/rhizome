@@ -361,10 +361,12 @@ type TableRelationStatus struct {
 	Stage ontoschema.LifecycleStage `json:"stage,omitempty"`
 }
 type TableRow struct {
-	ReadOnlyReason string                          `json:"readOnlyReason,omitempty"`
-	Ref            ontology.NodeRef                `json:"ref"`
-	Path           string                          `json:"path,omitempty"`
-	Title          string                          `json:"title,omitempty"`
+	ReadOnlyReason string           `json:"readOnlyReason,omitempty"`
+	Ref            ontology.NodeRef `json:"ref"`
+	Path           string           `json:"path,omitempty"`
+	Title          string           `json:"title,omitempty"`
+	// NoteTitle is the title of the note an embedded record is written in.
+	NoteTitle      string                          `json:"noteTitle,omitempty"`
 	ResolvedType   string                          `json:"resolvedType,omitempty"`
 	UpdatedAt      int64                           `json:"updatedAt,omitempty"`
 	HasIssues      bool                            `json:"hasIssues,omitempty"`
@@ -428,7 +430,10 @@ type BoardColumn struct {
 	CollapsedByDefault bool   `json:"collapsedByDefault,omitempty"`
 }
 type PageInfo struct {
-	Total    int  `json:"total"`
+	// Total counts rows, which repeat a record in each of its groups.
+	Total int `json:"total"`
+	// Records counts each matching record once.
+	Records  int  `json:"records"`
 	Offset   int  `json:"offset"`
 	First    int  `json:"first"`
 	Returned int  `json:"returned"`

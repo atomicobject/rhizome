@@ -1,233 +1,234 @@
-import { contextOf } from "./lib/contexts.ts";
+// Every topic, with how many claims it holds and how they are cited. The open topic's leaf has its
+// claims by kind; `kb.concept` is the whole record.
+import { useMemo } from "react";
 import {
-  Count,
-  Fact,
-  Facts,
-  NodeLink,
+  Empty,
+  Ledger,
+  Row,
   Section,
   sectionStatus,
+  useLedgerSelection,
   usePageNavigation,
-  workspaceViewHref,
+  useViewParams,
 } from "@rhizome/kit";
-import { COVERAGE, filterAssertions } from "./lib/knowledge.ts";
+import { COVERAGE } from "./lib/knowledge.ts";
+import type { Coverage, RecordLink } from "./lib/knowledge.ts";
+import { conceptCite } from "./lib/cite.ts";
+import type { OConcept } from "./lib/site.ts";
 import { useListEvidence, type ListData } from "./list-data.ts";
-import type { RecordLink } from "./lib/knowledge.ts";
 import { useSavedAnalysis } from "./data.tsx";
-import { Empty, Filters, Fold, Page, useFilters, useMembership } from "./parts.tsx";
-import "./records.css";
+import { Filters, NoMatch, Page, useFilters, useMembership } from "./parts.tsx";
+import { CoverageBar, TopicLeaf } from "./leaves.tsx";
+import { Rule } from "./sheet.tsx";
+import { plural, useSite } from "./site/data.tsx";
 
 /** A concept by its title, as the topic map and its page name it; the headline is its meaning. */
 const conceptTitle = (c: RecordLink) => c.name || c.title;
 const meaning = (c: RecordLink) =>
   c.headline && c.headline !== conceptTitle(c) ? c.headline : undefined;
 
-function ConceptLink({ c }: { c: RecordLink }) {
-  return (
-    <NodeLink className="link-title" node={c.ref} view="kb.concept">
-      {conceptTitle(c)}
-    </NodeLink>
-  );
-}
-
 /** The one gap this list holds (its rule lives with the others in `lib/site.ts`). */
 const NO_MEMBERS = "concept-no-members";
 
-const COVERAGE_SERIES = ["link", 2, 3, 5, 6] as const;
+const PASSAGE: Coverage = "Recorded passage";
+/** How many of a topic's claims cite recorded words, quiet when they all do. */
+const Cited = ({ n, of }: { n: number; of: number }) =>
+  n === of ? <span className="ak-none">All</span> : <span>{`${n} of ${of}`}</span>;
 
-/** A concept's member assertions, as the assertion list filtered to it. */
-function AssertionsLink({ c, n }: { c: RecordLink; n: number }) {
-  const { openView } = usePageNavigation();
+/** What the kb scripts last saved for a topic, as they wrote it. Nothing here recalculates it. */
+function SavedOutput({ id }: { id?: string | null }) {
+  const saved = useSavedAnalysis();
+  const entry = id ? saved.data?.concepts[id] : undefined;
+  if (entry == null) return null;
+  const meta = saved.data?.meta;
   return (
-    <a
-      className="text-link hover:underline"
-      href={workspaceViewHref("kb.assertions", contextOf("kb.assertions"), {
-        concept: c.path,
-      })}
-      onClick={(e) => {
-        if (e.ctrlKey || e.metaKey) return;
-        e.preventDefault();
-        openView("kb.assertions", contextOf("kb.assertions"), { concept: c.path });
-      }}
-      aria-label={`Browse ${n} ${n === 1 ? "assertion" : "assertions"} for ${conceptTitle(c)}`}
-    >
-      <Count>{n}</Count> {n === 1 ? "assertion" : "assertions"}
-    </a>
+    <Section title="Saved analysis">
+      <dl className="ak-saved">
+        {Object.entries(typeof entry === "object" ? entry : { Value: entry }).map(([k, v]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd>{typeof v === "object" ? JSON.stringify(v) : String(v)}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="ak-state">
+        As of {meta?.asOf || "a date it does not record"}
+        {meta?.builder && `, by ${meta.builder}`}
+      </p>
+    </Section>
   );
 }
 
-function ConceptsBody({ data }: { data: ListData }) {
+/** How the foot says how many claims cite which way. */
+const CITED: Record<Coverage, string> = {
+  "Recorded passage": "with a recorded passage",
+  "Unsupported locator": "with a passage that cannot be shown",
+  "Document only": "naming only a document",
+  "Unresolved source/locator": "with a passage that was not found",
+  "No source": "with no source",
+};
+
+function List({ data, partial }: { data: ListData; partial?: string }) {
   const filters = useFilters(),
-    saved = useSavedAnalysis(),
-    { members, conceptsOf } = useMembership(data);
-  const assertions = filterAssertions(data.assertion, "", filters.concept, conceptsOf);
-  const coverage = useListEvidence(data, assertions);
-  const visible = data.concept.filter(
-    (c) =>
-      (!filters.concept || c.path === filters.concept) &&
-      (!filters.gap || (filters.gap === NO_MEMBERS && !members.get(c.path)?.length)) &&
-      (!filters.find ||
-        `${conceptTitle(c)} ${c.headline ?? ""} ${c.kbId ?? ""}`
-          .toLocaleLowerCase()
-          .includes(filters.find.toLocaleLowerCase())),
-  );
-  const inScope = new Set(assertions.map((a) => a.path));
-  const totals = COVERAGE.map((label) => ({
-    label,
-    count: assertions.filter((a) => coverage.data?.coverage?.get(a.path) === label).length,
-  }));
+    { sort } = useViewParams(),
+    { setViewParams } = usePageNavigation(),
+    { site } = useSite(),
+    { members } = useMembership(data);
+  const [key, direction] = (typeof sort === "string" && sort ? sort : "title-asc").split("-");
+  const evidence = useListEvidence(data, data.assertion);
+  const coverageOf = evidence.data?.coverage;
+  const count = (paths: readonly string[]) => {
+    const counts = new Map<Coverage, number>();
+    if (coverageOf)
+      for (const path of paths) {
+        const state = coverageOf.get(path);
+        if (state) counts.set(state, (counts.get(state) ?? 0) + 1);
+      }
+    return counts;
+  };
+  const claims = (c: RecordLink) => members.get(c.path) ?? [];
+  const rows = useMemo(() => {
+    const find = filters.find.toLocaleLowerCase().trim();
+    const factor = direction === "desc" ? -1 : 1;
+    return data.concept
+      .filter(
+        (c) =>
+          (!filters.concept || c.path === filters.concept) &&
+          (!filters.gap || (filters.gap === NO_MEMBERS && !members.get(c.path)?.length)) &&
+          `${conceptTitle(c)} ${c.headline ?? ""} ${c.kbId ?? ""}`
+            .toLocaleLowerCase()
+            .includes(find),
+      )
+      .sort(
+        (a, b) =>
+          (key === "claims"
+            ? (claims(a).length - claims(b).length) * factor
+            : conceptTitle(a).localeCompare(conceptTitle(b)) * factor) ||
+          conceptTitle(a).localeCompare(conceptTitle(b)) ||
+          a.path.localeCompare(b.path),
+      );
+  }, [data.concept, members, filters.find, filters.concept, filters.gap, key, direction]);
+  const selection = useLedgerSelection({ ids: rows.map((c) => c.path), param: "record" });
+  const open = rows.find((c) => c.path === selection.selected);
+  const totals = count(data.assertion.map((a) => a.path));
+  const head = (field: string, first: string) => ({
+    sort:
+      key === field
+        ? direction === "desc"
+          ? ("descending" as const)
+          : ("ascending" as const)
+        : undefined,
+    onSort: () =>
+      setViewParams({
+        sort: `${field}-${key === field ? (direction === "desc" ? "asc" : "desc") : first}`,
+      }),
+  });
   return (
-    <>
-      <Filters data={data} />
-      {filters.gap && (
-        <p className="ak-filter-note">
-          {filters.gap === NO_MEMBERS
-            ? "Showing concepts with no member assertions: no assertion links the concept, and the concept links no assertion."
-            : `No concept gap is named ${filters.gap}.`}
-        </p>
-      )}
-      <Facts note="A claim can belong to several concepts; the total counts it once.">
-        <Fact value={assertions.length}>
-          {assertions.length === 1 ? "assertion" : "assertions"} in scope
-        </Fact>
-        <Fact value={visible.length}>{visible.length === 1 ? "concept" : "concepts"} shown</Fact>
-      </Facts>
-      <Section title="Concepts" count={visible.length}>
-        {visible.length ? (
-          <ul className="akl-concepts">
-            {visible.map((c) => {
-              const n = (members.get(c.path) ?? []).filter((p) => inScope.has(p)).length;
-              const related = c.relatedConceptsSection?.relatedConcepts.length || 0;
-              return (
-                <li key={c.path}>
-                  <div>
-                    <ConceptLink c={c} />
-                    {meaning(c) && <p className="akl-meaning">{meaning(c)}</p>}
-                  </div>
-                  <span className="akl-counts">
-                    <AssertionsLink c={c} n={n} /> · {related} related
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <Empty />
-        )}
-      </Section>
-      <Section
-        title="Origin-citation coverage by concept"
-        caption="Locator coverage of one origin citation per assertion: where each claim's citation points, not whether the claim is true."
-        status={sectionStatus(coverage)}
-        what="locator coverage"
-      >
-        {() => (
+    <Ledger
+      label="Concepts"
+      what="concepts"
+      partial={
+        partial ?? (evidence.error ? "How the claims are cited could not be read." : undefined)
+      }
+      onRetry={evidence.error ? () => void evidence.refetch() : undefined}
+      answer={
+        <>
+          <Filters data={data} topics={false} count={rows.length} unit="concept" />
+          {filters.gap && (
+            <Rule>
+              {filters.gap === NO_MEMBERS
+                ? "No claim links these concepts, and they link no claim."
+                : `No concept gap is named ${filters.gap}.`}
+            </Rule>
+          )}
+        </>
+      }
+      columns={[
+        { label: "Concept", ...head("title", "asc") },
+        { label: "With a passage", width: "104px", align: "end", narrow: "hide" },
+        { label: "Related", width: "66px", align: "end", narrow: "hide" },
+        { label: "Claims", width: "66px", align: "end", ...head("claims", "desc") },
+      ]}
+      markWidth={0}
+      selection={selection}
+      foot={
+        coverageOf &&
+        data.assertion.length > 0 && (
           <>
-            <div className="ak-coverage-legend flex flex-wrap gap-x-5 gap-y-2 text-sm">
-              {totals.map(({ label, count }, i) => (
-                <span key={label}>
-                  <span
-                    className="inline-block h-2 w-2 mr-1"
-                    style={{ background: `var(--series-${COVERAGE_SERIES[i]})` }}
-                    aria-hidden="true"
-                  />
-                  {label} <Count>{count}</Count>
-                </span>
-              ))}
-            </div>
-            <div className="ak-table-wrap">
-              <table className="ak-table" role="table">
-                <thead role="rowgroup">
-                  <tr role="row">
-                    <th role="columnheader" scope="col">
-                      Concept
-                    </th>
-                    <th role="columnheader" scope="col">
-                      Assertions
-                    </th>
-                    {COVERAGE.map((s) => (
-                      <th role="columnheader" scope="col" key={s}>
-                        {s}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody role="rowgroup">
-                  {visible.map((c) => {
-                    const rows = (members.get(c.path) ?? []).filter((path) => inScope.has(path));
-                    const counts = COVERAGE.map(
-                      (label) => rows.filter((path) => coverage.data?.coverage?.get(path) === label).length,
-                    );
-                    return (
-                      <tr key={c.path} role="row">
-                        <td role="cell">
-                          <ConceptLink c={c} />
-                          {rows.length > 0 && (
-                            <div
-                              className="ak-coverage"
-                              role="img"
-                              aria-label={COVERAGE.map((s, i) => `${counts[i]} ${s}`).join(", ")}
-                            >
-                              {counts.map(
-                                (n, i) =>
-                                  n > 0 && (
-                                    <span
-                                      key={i}
-                                      style={{
-                                        flex: n,
-                                        background: `var(--series-${COVERAGE_SERIES[i]})`,
-                                      }}
-                                    />
-                                  ),
-                              )}
-                            </div>
-                          )}
-                        </td>
-                        <td role="cell">
-                          <AssertionsLink c={c} n={rows.length} />
-                        </td>
-                        {counts.map((n, i) => (
-                          <td key={COVERAGE[i]} role="cell" data-label={COVERAGE[i]}>
-                            <Count>{n}</Count>
-                          </td>
-                        ))}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            {plural(data.assertion.length, "claim")} in all:{" "}
+            {COVERAGE.filter((c) => totals.get(c))
+              .map((c) => `${totals.get(c)!.toLocaleString("en-US")} ${CITED[c]}`)
+              .join(", ")}
+            . A claim can belong to several concepts.
           </>
-        )}
-      </Section>
-      <Fold title="Saved concept output" defaultOpen={false}>
-        <p className="ak-footnote">
-          Saved output only, with its date. This presentation does not calculate rollups.
-        </p>
-        {saved.data ? (
-          <>
-            <p className="text-sm">
-              As of {saved.data.meta.asOf || "Not recorded"} ·{" "}
-              {saved.data.meta.builder || "Builder not recorded"} · .kb/index/kb-weights.json
-            </p>
-            {visible.map((c) => {
-              const entry = c.kbId && saved.data?.concepts[c.kbId];
-              return (
-                <div key={c.path} className="ak-observation">
-                  <NodeLink node={c.ref}>{conceptTitle(c)}</NodeLink>
-                  <pre className="whitespace-pre-wrap text-xs">
-                    {entry ? JSON.stringify(entry, null, 2) : "Not in snapshot"}
-                  </pre>
-                </div>
-              );
-            })}
-          </>
+        )
+      }
+      leaf={
+        open &&
+        site && (
+          <TopicLeaf
+            key={open.path}
+            topic={site.byPath.get(open.path) as OConcept}
+            site={site}
+            cited={
+              claims(open).length > 0 && (
+                <Section
+                  title="How its claims are cited"
+                  info="What each claim's origin citation points at, not whether the claim is true."
+                  status={sectionStatus(evidence)}
+                  what="its citations"
+                >
+                  {() => <CoverageBar counts={count(claims(open))} />}
+                </Section>
+              )
+            }
+          >
+            <SavedOutput id={open.kbId} />
+          </TopicLeaf>
+        )
+      }
+    >
+      {rows.map((c) => {
+        const paths = claims(c);
+        const related = site?.related.get(c.path)?.length;
+        return (
+          <Row
+            key={c.path}
+            id={c.path}
+            node={c.ref}
+            view="kb.concept"
+            title={conceptTitle(c)}
+            detail={meaning(c)}
+            {...conceptCite(
+              { id: c.path, title: conceptTitle(c), headline: c.headline, members: paths.length },
+              { claims: paths },
+            )}
+          >
+            {coverageOf && paths.length > 0 ? (
+              <Cited n={count(paths).get(PASSAGE) ?? 0} of={paths.length} />
+            ) : null}
+            {related || null}
+            {paths.length || <span className="ak-none">None</span>}
+          </Row>
+        );
+      })}
+      {rows.length === 0 &&
+        (data.concept.length ? (
+          <NoMatch what="concepts" />
         ) : (
-          <p>Unavailable: .kb/index/kb-weights.json. This is not a clean result.</p>
-        )}
-      </Fold>
-    </>
+          <Empty title="No concepts yet">
+            A concept groups the claims about one topic. The kb skill adds them as it ingests
+            sources.
+          </Empty>
+        ))}
+    </Ledger>
   );
 }
+const ABOUT = "Each topic the KB keeps, its claims, and what their origin citations point at.";
 export default function Concepts() {
-  return <Page concepts>{({ data }) => <ConceptsBody data={data} />}</Page>;
+  return (
+    <Page title="Concepts" about={ABOUT} concepts>
+      {(state) => <List {...state} />}
+    </Page>
+  );
 }

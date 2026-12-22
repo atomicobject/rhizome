@@ -129,6 +129,23 @@ describe("a view's header", () => {
       },
     });
     expect(header(null)).toEqual({ kind: "header", header: null });
+    expect(header({ parent: true })).toEqual({ kind: "header", header: { parent: true } });
+    expect(header({ parent: "yes" })).toEqual({ kind: "header", header: {} });
+  });
+
+  it("takes a page's own sections as tabs with their counts", () => {
+    const sections = {
+      id: "tab",
+      label: "Work",
+      value: "owed",
+      place: "tabs",
+      options: [
+        { value: "inflight", label: "In flight", count: 0 },
+        { value: "owed", label: "Owed checks" },
+      ],
+    };
+
+    expect(header({ switch: sections })).toEqual({ kind: "header", header: { switch: sections } });
   });
 
   it("refuses what the header cannot draw", () => {
@@ -147,6 +164,27 @@ describe("a view's header", () => {
     expect(action({ label: "" })).toBeNull();
     expect(
       header({ actions: Array.from({ length: 5 }, (_, i) => ({ id: `${i}`, label: "A" })) }),
+    ).toBeNull();
+    expect(
+      header({
+        switch: {
+          id: "s",
+          label: "S",
+          value: "a",
+          place: "footer",
+          options: [option, { value: "b", label: "B" }],
+        },
+      }),
+    ).toBeNull();
+    expect(
+      header({
+        switch: {
+          id: "s",
+          label: "S",
+          value: "a",
+          options: [option, { value: "b", label: "B", count: "many" }],
+        },
+      }),
     ).toBeNull();
     // An id names one control, so a choice reaches one handler.
     expect(

@@ -1,6 +1,6 @@
 // A view's additions to the workspace header above it (SET_HEADER_MESSAGE): a
-// subtitle beside the title, a few actions, and a switch at the end of the tab
-// row. The workspace draws them and sends a person's choice back here, where
+// subtitle in the title's info tip, a few actions, and a switch before the
+// header's own tools. The workspace draws them and sends a person's choice back here, where
 // the view's own handler runs. In an experience frame each page sets its own.
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
@@ -23,12 +23,17 @@ export type ViewHeaderActionInput = ViewHeaderAction & { onSelect: () => void };
 export type ViewHeaderSwitchInput = ViewHeaderSwitch & { onChange: (value: string) => void };
 
 export type ViewHeaderInput = {
-  /** Text beside the title, such as the product a knowledge base covers. */
+  /** Text in the title's info tip, such as the product a knowledge base covers. */
   subtitle?: string;
-  /** Up to four. `place: "title"` (default) is a button on the title row; `"tabs"` a link ending the tab row. */
+  /** Up to four quiet buttons at the end of the line; `place: "tabs"` puts one first. */
   actions?: ViewHeaderActionInput[];
-  /** A segmented switch ending the tab row, such as how to read the page. */
+  /** A segmented switch before the header's tools, such as how to read the page. */
   switch?: ViewHeaderSwitchInput;
+  /**
+   * True on a page that itself links to the note its record is in. The
+   * workspace then drops the line above the page that does the same.
+   */
+  parent?: boolean;
 };
 
 // The latest input and the host's answer, per page: its tab in an experience frame, else "".
@@ -79,6 +84,8 @@ function chrome(input: ViewHeaderInput | null): ViewHeaderChrome | null {
     header.switch = control;
   }
 
+  if (input.parent) header.parent = true;
+
   return header;
 }
 
@@ -105,9 +112,13 @@ function subscribe(listener: () => void) {
  * Add a subtitle, actions, or a switch to the workspace header above this
  * view; null removes them. A note's presentation shows them in the note's
  * control row: the subtitle after its type, the actions after its views.
- * Returns `shown`: false on a standalone page and in a sidebar panel, where no
- * workspace header sits above the view, so the view can draw those controls
- * itself. Labels and values must come from the vault, never sample text.
+ * In a sidebar panel the panel's title row is the header: the subtitle is the
+ * one number it keeps while collapsed ("6 to decide"), and the title actions
+ * are its icon buttons while open. A panel that calls this keeps running while
+ * collapsed, so its number stays current; any other panel pauses.
+ * Returns `shown`: false on a standalone page, and in a panel on versions
+ * before this, so the view can draw those controls itself. Labels and values
+ * must come from the vault, never sample text.
  */
 export function useViewHeader(input: ViewHeaderInput | null): ViewHeaderState {
   const page = usePageBinding();

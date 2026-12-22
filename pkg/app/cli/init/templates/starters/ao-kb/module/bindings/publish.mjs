@@ -1,7 +1,7 @@
 import {readFile, rm} from 'node:fs/promises';
 import path from 'node:path';
 import {json, readJSON, hash, fingerprint, adapter, validateSDL, dependencies} from './runtime.mjs';
-import {render, generatedView} from './render.mjs';
+import {render, unhashedView} from './render.mjs';
 import {knowledge, indexSignature, schemaVersion, notApplicable, MODEL_SCHEMA} from './knowledge.mjs';
 import {atomic, failure, manifestPath, publishSet, viewBaselines} from './generation.mjs';
 import {liftStarterOwnership} from '../scripts/lib/bindings-check.mjs';
@@ -23,8 +23,8 @@ async function liftOwnership(root) {
   return lifted.legacy;
 }
 
-// A manifest from before generated hashes were recorded is judged against what this compiler generates.
-const generated = name => generatedView(path.basename(name));
+// A manifest from before generated hashes were recorded is judged against the bytes those releases shipped.
+const generated = name => unhashedView(path.basename(name));
 
 const sdlPath = (directory, stage) => path.join(directory, `../ontology/ao-${stage}.generated.graphql`);
 async function readSDL(directory, stage) {

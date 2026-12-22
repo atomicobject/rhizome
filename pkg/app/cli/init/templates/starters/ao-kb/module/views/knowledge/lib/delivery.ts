@@ -8,7 +8,7 @@ import { productsOf } from "./model.ts";
 export const uniq = <T>(xs: T[]) => [...new Set(xs)];
 const wikilinks = (text: string) =>
   [...text.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1].trim().split("/").pop()!);
-const unlink = (text: string) =>
+export const unlink = (text: string) =>
   text.replace(/\[\[[^\]|]+\|([^\]]+)\]\]/g, "$1").replace(/\[\[([^\]]+)\]\]/g, "$1");
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** `project-brief` → `Project brief`. */
@@ -326,7 +326,8 @@ export type Deliverable = {
   sync: Sync;
 };
 const stem = (path: string) => path.split("/").pop()!.replace(/\.md$/, "");
-const day = (stamp?: string | null) => stamp?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+/** The day a recorded note begins with, such as a run note's "2026-03-05 — processed …". */
+export const day = (stamp?: string | null) => stamp?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
 /** Expected deliverables per phase, then artifacts in that phase the list does not expect. An
  * artifact is stale when the graph took in sources after its last sync. */
 export function deliverables(expected: Expected[], arts: Art[], lastIngestion?: string, artifactsComplete = true) {
@@ -451,7 +452,7 @@ export const OTHER_BRIEFS = [
 ];
 
 // ---- Requests for an agent. The view writes nothing; each names the exact files and records.
-const forProduct = (product: string) => (product ? `, product ${product}` : "");
+export const forProduct = (product: string) => (product ? `, product ${product}` : "");
 export const REQUESTS = {
   generate(d: Deliverable, phase: string, product: string) {
     const where = d.artifact ? ` Replace the placeholder at ${d.artifact.path}.` : "";

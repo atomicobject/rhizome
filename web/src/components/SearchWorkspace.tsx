@@ -1,14 +1,60 @@
-import { InfoTip } from "./InfoTip";
-import { useEffect, useMemo, useState } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowUpRight, FileCode2 } from "lucide-react";
+import { useEffect, useId, useMemo, useState } from "react";
+
 import { ApiError, searchWorkspace } from "../api/client";
-import type { OntologyTypeSummary } from "../api/types";
 import { queryKeys } from "../api/queryKeys";
+import type {
+  OntologyTypeSummary,
+  WorkspaceSearchMatch,
+  WorkspaceSearchResponse,
+} from "../api/types";
+import { humanizeName } from "../lib/labels";
+import { useTypeAccentKey } from "../lib/typeAccent";
 import type { StagedSession } from "../staging/stagedQuery";
+import { useRecordLocation } from "../views/recordLocation";
+import { ViewHeader } from "./ConfiguredViewHeader";
+import { HeaderTabs } from "./HeaderTabs";
+import { InfoTip } from "./InfoTip";
+import {
+  Answer,
+  Empty,
+  Ledger,
+  Row,
+  RowAction,
+  sectionStatus,
+  useLedgerSelection,
+  type LedgerColumn,
+} from "./ledger";
+import { MiddleTruncate } from "./MiddleTruncate";
+import { recordTarget } from "./nativeCitation";
+import { CodeLeaf } from "./search/CodeLeaf";
+import { FolderNotes } from "./search/FolderNotes";
+import {
+  Excerpt,
+  excerptParts,
+  fromMatch,
+  Highlighted,
+  isNoteMatch,
+  kindLabel,
+  matchLine,
+  noteTarget,
+  pathTail,
+  openCodeSource,
+  plainText,
+  resultLabel,
+  typeMark,
+} from "./search/matches";
+import { NoteLeaf } from "./search/NoteLeaf";
+import { SearchFilter } from "./search/SearchFilter";
+import {
+  folderLabel,
+  normalizeSearchFilters,
+  resultList,
+  useSearchScrollRestoration,
+  type SearchFilters,
+} from "./searchState";
 import type { OpenMode, SearchTab } from "./useNoteTabs";
-import { normalizeSearchFilters, type SearchFilters } from "./searchState";
-import { useSearchScrollRestoration } from "./searchState";
-import { SearchBanner, FolderNotesWorkspace, RankedResults } from "./SearchResults";
 
 const PAGE_SIZE = 40;
 
@@ -20,6 +66,21 @@ const TARGET_STATUS_LABELS = new Map([
   ["downgraded", "Target downgraded"],
   ["unresolved", "Target unresolved"],
 ]);
+
+const SCOPES = [
+  { id: "all", label: "All" },
+  { id: "notes", label: "Notes" },
+  { id: "code", label: "Code" },
+] as const;
+
+const COLUMNS: LedgerColumn[] = [
+  { label: "Result" },
+  { label: "Source", width: "minmax(170px, .6fr)" },
+];
+
+const NO_COLUMNS = [{}];
+
+const NO_IDS: string[] = [];
 
 export type SearchWorkspaceProps = {
   tab: SearchTab;
@@ -34,11 +95,7 @@ export type SearchWorkspaceProps = {
 
 /** A search tab with no query lists its folder's notes instead of running ranked search. */
 export function SearchWorkspace(props: SearchWorkspaceProps) {
-  return props.tab.query ? (
-    <RankedSearchWorkspace {...props} />
-  ) : (
-    <FolderNotesWorkspace {...props} />
-  );
+  return props.tab.query ? <RankedSearchWorkspace {...props} /> : <FolderNotes {...props} />;
 }
 
 function RankedSearchWorkspace({
@@ -50,7 +107,9 @@ function RankedSearchWorkspace({
   onOpenNote,
   onScrollPosition,
 }: SearchWorkspaceProps) {
-  const [folderDraft, setFolderDraft] = useState(tab.filters.folder || "");
+  const id = useId();
+  // Type colours follow the ontology summary, which can load after the results.
+  useTypeAccentKey();
   const queryClient = useQueryClient();
 
   const request = useMemo(
@@ -74,16 +133,47 @@ function RankedSearchWorkspace({
     enabled: active,
   });
 
-  const scrollRef = useSearchScrollRestoration(tab, active, restoreReady && Boolean(query.data));
-
-  useEffect(() => {
-    setFolderDraft(tab.filters.folder || "");
-  }, [tab.id, tab.filters.folder, tab.filters.noteType, tab.filters.scope]);
+  const pageRef = useSearchScrollRestoration(tab, active, restoreReady && Boolean(query.data));
 
   const pages = query.data?.pages ?? [];
-  const results = pages.flatMap((page) => page.matches || []);
+
+  const results = useMemo(
+    () =>
+      (query.data?.pages ?? [])
+        .flatMap((page) => page.matches ?? [])
+        .map((match) => ({
+          // What the server tells results apart by, so a URL finds the same one again. It gives
+          // a section's structural hash only some of the time.
+          id: `${match.path}#${match.nodeRef?.fragment || match.nodeID || match.fqn || ""}`,
+          match,
+        })),
+    [query.data],
+  );
+
+  const ids = useMemo(() => results.map(({ id }) => id), [results]);
+  const location = useRecordLocation(tab.viewParams, active);
+
+  // A later page can still hold the linked result, so nothing else opens until every page is read.
+  const seeking = location.record !== null && query.hasNextPage && !ids.includes(location.record);
+
+  const { fetchNextPage } = query;
+
+  useEffect(() => {
+    if (active && seeking && !query.isFetching && !query.isError) void fetchNextPage();
+  }, [active, seeking, query.isFetching, query.isError, fetchNextPage]);
+
+  const selection = {
+    ...useLedgerSelection({
+      ids: seeking ? NO_IDS : ids,
+      value: location.record,
+      onChange: location.onRecordChange,
+    }),
+    // The keys still move through the results on screen, as when a later page fails.
+    ids,
+  };
+
+  const open = results.find(({ id }) => id === selection.selected)?.match;
   const response = pages.at(-1);
-  const total = response?.total ?? null;
   const hasMore = query.hasNextPage;
 
   const continuationStale =
@@ -109,245 +199,401 @@ function RankedSearchWorkspace({
 
   const incomplete = degradedLanes.length > 0 || availabilityWarnings.length > 0;
 
-  // One banner: a summary line when sources are missing, with each source's
-  // own message behind its disclosure.
   // A single missing source is named by its warning's first clause ("Code
   // embeddings are unavailable"); the full message stays behind Details.
   const missingSources = availabilityWarnings.flatMap((warning) =>
     warning.message ? [warning.message.split(/[;.]/, 1)[0].trim()] : [],
   );
 
+  // A source whose whole message is its first clause has nothing more to say in Details.
   const notices = [
-    ...(incomplete && results.length > 0
-      ? [
-          missingSources.length === 1 && degradedLanes.length === 0
-            ? `${missingSources[0]}. Showing the usable results.`
-            : "Some search sources are unavailable. Showing the usable results.",
-        ]
-      : []),
-    ...displayWarnings.flatMap((warning) => (warning.message ? [warning.message] : [])),
+    ...new Set([
+      ...(incomplete
+        ? [
+            `${
+              missingSources.length === 1 && degradedLanes.length === 0
+                ? missingSources[0]
+                : "Some search sources are unavailable"
+            }.${results.length > 0 ? " Showing the usable results." : ""}`,
+          ]
+        : []),
+      ...displayWarnings.flatMap((warning) => (warning.message ? [warning.message] : [])),
+    ]),
   ];
 
-  const backgroundError = query.isError && !query.isFetchNextPageError && results.length > 0;
+  const refreshFailed = query.isError && !query.isFetchNextPageError && results.length > 0;
   const noteTypes = types.filter((type) => type.role === "note");
+  const { scope, noteType, folder } = tab.filters;
+  const hasFilters = Boolean(noteType) || Boolean(folder);
+  const refine = (filters: SearchFilters) => onRefineSearch(tab.id, filters);
+  const clearFilters = () => refine({ ...normalizeSearchFilters(), scope });
 
-  const hasFilters =
-    tab.filters.scope !== "all" || Boolean(tab.filters.noteType) || Boolean(tab.filters.folder);
-
-  // Confidence, target resolution, and coverage describe the whole search, so they come from the
-  // first page rather than whichever continuation page happens to be loaded last.
-  const firstPage = pages[0];
-
-  const statusSegments: { text: string; info?: string }[] = [
-    {
-      text: `Showing ${results.length}${total === null ? "" : ` of ${total}`} results${total !== null && total === response?.policy?.candidateWindow ? " (search limit)" : ""}`,
-    },
-  ];
-
-  const targetLabel = TARGET_STATUS_LABELS.get(firstPage?.targetStatus ?? "");
-
-  if (targetLabel) statusSegments.push({ text: targetLabel });
-  const confidenceLevel = firstPage?.confidence?.level;
-
-  if (confidenceLevel) {
-    const reason = firstPage?.confidence?.reason;
-
-    statusSegments.push({
-      text: `${confidenceLevel[0].toUpperCase()}${confidenceLevel.slice(1)} confidence`,
-      info: `Confidence is how much independent evidence supports the top results.${reason ? ` Here: ${reason}.` : ""}`,
-    });
-  }
-
-  const missingCoverage = firstPage?.coverage?.missing;
-
-  if (missingCoverage && missingCoverage.length > 0) {
-    statusSegments.push({ text: `Missing: ${missingCoverage.join(", ")}` });
-  }
-
-  const applyFolder = () => {
-    onRefineSearch(tab.id, normalizeSearchFilters({ ...tab.filters, folder: folderDraft }));
+  const openMatch = (match: WorkspaceSearchMatch, beside: boolean) => {
+    if (isNoteMatch(match)) onOpenNote(noteTarget(match), beside ? "beside" : "activate");
+    else openCodeSource(match.path || "", matchLine(match));
   };
 
-  const refreshFromFirstPage = () => queryClient.resetQueries({ queryKey, exact: true });
+  const searched = [
+    noteType
+      ? `${noteTypes.find((type) => type.name === noteType)?.label || noteType} notes`
+      : scope === "all"
+        ? "notes and code"
+        : scope,
+    folder && `under ${folderLabel(folder)}`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const more = () => {
+    if (continuationStale)
+      return (
+        <button
+          type="button"
+          className="rz-text-button"
+          onClick={() => void queryClient.resetQueries({ queryKey, exact: true })}
+        >
+          Results changed. Refresh search
+        </button>
+      );
+
+    if (query.isFetchNextPageError)
+      return (
+        <button type="button" className="rz-text-button" onClick={() => void query.fetchNextPage()}>
+          Retry loading more
+        </button>
+      );
+
+    if (hasMore)
+      return (
+        <button
+          type="button"
+          className="rz-text-button"
+          disabled={query.isFetchingNextPage}
+          onClick={() => void query.fetchNextPage()}
+        >
+          {query.isFetchingNextPage ? "Loading…" : "Load more results"}
+        </button>
+      );
+
+    return pages.length > 1 && "End of results";
+  };
+
+  const end = results.length > 0 && more();
 
   return (
     <main
-      ref={scrollRef}
+      ref={pageRef}
       className="search-workspace"
       aria-label={`Search results for ${tab.query}`}
-      onScroll={(event) => {
+      onScrollCapture={(event) => {
         // Keeping the scroll container local to each retained tab means tab switches do not
         // disturb another search's position. The tab model remains serializable and reload-safe.
-        if (active) onScrollPosition(tab.id, event.currentTarget.scrollTop);
+        const list = resultList(event.currentTarget);
+
+        if (active && list && event.target === list) onScrollPosition(tab.id, list.scrollTop);
       }}
     >
-      <header className="search-workspace__header">
-        <div className="search-workspace__title-row">
-          <h1>Search results</h1>
-          <p className="search-workspace__query" title={tab.query}>
+      <ViewHeader
+        title="Search results"
+        facts={
+          <span className="view-header__fact" title={tab.query}>
             for “{tab.query}”
-          </p>
-        </div>
-        <div className="search-workspace__filters" aria-label="Search filters">
-          <div className="segmented" role="group" aria-label="Search scope">
-            {(["all", "notes", "code"] as const).map((scope) => (
-              <button
-                key={scope}
-                type="button"
-                className={tab.filters.scope === scope ? "is-active" : undefined}
-                aria-pressed={tab.filters.scope === scope}
-                onClick={() =>
-                  onRefineSearch(tab.id, {
-                    ...tab.filters,
-                    scope,
-                    noteType: scope === "notes" ? tab.filters.noteType : null,
-                  })
-                }
-              >
-                {scope === "all" ? "All" : scope === "notes" ? "Notes" : "Code"}
-              </button>
-            ))}
-          </div>
-          {noteTypes.length > 0 && tab.filters.scope !== "code" ? (
-            <label>
-              <span>Type</span>
-              <select
-                aria-label="Search note type"
-                value={tab.filters.noteType || ""}
-                onChange={(event) =>
-                  onRefineSearch(tab.id, {
-                    ...tab.filters,
-                    noteType: event.target.value || null,
-                  })
-                }
-              >
-                <option value="">Any type</option>
-                {noteTypes.map((type) => (
-                  <option key={type.name} value={type.name}>
-                    {type.label || type.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : null}
-          <label>
-            <span>Folder</span>
-            <input
-              aria-label="Search folder"
-              placeholder="Anywhere"
-              value={folderDraft}
-              onChange={(event) => setFolderDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") applyFolder();
-              }}
-              onBlur={applyFolder}
-            />
-          </label>
-          {hasFilters ? (
-            <button
-              type="button"
-              className="search-workspace__clear"
-              onClick={() => onRefineSearch(tab.id, normalizeSearchFilters())}
-            >
-              Clear filters
-            </button>
-          ) : null}
-        </div>
-      </header>
-
-      {!query.isPending && (notices.length > 0 || backgroundError) ? (
-        <div className="search-workspace__warnings" aria-label="Search warnings">
-          {backgroundError ? (
-            <SearchBanner
-              tone="alert"
-              action={
-                <button type="button" onClick={() => void query.refetch()}>
-                  Retry refresh
-                </button>
-              }
-            >
-              Search refresh failed. The previous results remain visible.
-            </SearchBanner>
-          ) : null}
-          {notices.length > 0 ? (
-            <SearchBanner details={notices.slice(1)}>{notices[0]}</SearchBanner>
-          ) : null}
-        </div>
-      ) : null}
-      {query.isError && results.length === 0 ? (
-        <div className="search-workspace__state" role="alert">
-          <strong>Search unavailable</strong>
-          <span>The workspace could not complete this search.</span>
-          <button type="button" onClick={() => void query.refetch()}>
-            Retry
-          </button>
-        </div>
-      ) : query.isPending ? (
-        <div className="search-workspace__state" role="status">
-          Searching…
-        </div>
-      ) : results.length === 0 ? (
-        <div className="search-workspace__state" role="status">
-          <strong>{incomplete ? "Search incomplete" : "No matches"}</strong>
-          <span>
-            {incomplete
-              ? "Some search sources were unavailable, and no usable matches were returned."
-              : "No indexed source matches this query and filter set."}
           </span>
-          {hasFilters ? (
-            <button type="button" onClick={() => onRefineSearch(tab.id, normalizeSearchFilters())}>
-              Clear filters
-            </button>
-          ) : null}
-        </div>
-      ) : (
-        <>
-          <div className="search-workspace__meta">
-            <span className="search-workspace__status" aria-label="Search status">
-              {statusSegments.map((segment) => (
-                <span key={segment.text}>
-                  {segment.text}
-                  {segment.info ? (
-                    <InfoTip label="About search confidence">{segment.info}</InfoTip>
-                  ) : null}
-                </span>
-              ))}
-            </span>
-            {query.isFetching && !query.isFetchingNextPage ? <span>Refreshing…</span> : null}
-          </div>
-          <ol className="search-workspace__results">
-            <RankedResults matches={results} query={tab.query} onOpenNote={onOpenNote} />
-          </ol>
-          {continuationStale ? (
-            <button
-              type="button"
-              className="search-workspace__load-more"
-              onClick={() => void refreshFromFirstPage()}
-            >
-              Results changed. Refresh search
-            </button>
-          ) : query.isFetchNextPageError ? (
-            <button
-              type="button"
-              className="search-workspace__load-more"
-              onClick={() => void query.fetchNextPage()}
-            >
-              Retry loading more
-            </button>
-          ) : hasMore ? (
-            <button
-              type="button"
-              className="search-workspace__load-more"
-              disabled={query.isFetchingNextPage}
-              onClick={() => void query.fetchNextPage()}
-            >
-              {query.isFetchingNextPage ? "Loading…" : "Load more results"}
-            </button>
-          ) : (
-            <div className="search-workspace__end">End of results</div>
+        }
+        tabs={
+          <HeaderTabs
+            id={id}
+            label="Search in"
+            tabs={SCOPES}
+            active={scope}
+            onSelect={(next) =>
+              refine({ ...tab.filters, scope: next, noteType: next === "notes" ? noteType : null })
+            }
+          />
+        }
+        tools={
+          <SearchFilter
+            filters={tab.filters}
+            types={scope === "code" ? [] : noteTypes}
+            onChange={refine}
+            onClear={clearFilters}
+          />
+        }
+      />
+      <div
+        id={`${id}-panel`}
+        role="tabpanel"
+        aria-labelledby={`${id}-${scope}`}
+        className="search-body"
+      >
+        <Ledger
+          label="Search results"
+          columns={results.length > 0 || query.isPending ? COLUMNS : NO_COLUMNS}
+          selection={selection}
+          status={
+            seeking && !query.isError
+              ? { status: "loading" }
+              : query.data
+                ? { status: "ready" }
+                : sectionStatus(query)
+          }
+          what="search results"
+          partial={
+            (refreshFailed || notices.length > 0) && (
+              <>
+                {refreshFailed && "Search refresh failed. The previous results remain visible."}{" "}
+                {notices.length > 0 && <Notice messages={notices} />}
+              </>
+            )
+          }
+          onRetry={refreshFailed ? () => void query.refetch() : undefined}
+          onLoadMore={
+            hasMore && !query.isFetchingNextPage && !query.isFetchNextPageError
+              ? () => void query.fetchNextPage()
+              : undefined
+          }
+          answer={
+            results.length > 0 && (
+              <SearchAnswer
+                shown={results.length}
+                searched={searched}
+                // Confidence, target resolution, and coverage describe the whole search, so they
+                // come from the first page rather than whichever page happens to be loaded last.
+                response={pages[0]}
+                refreshing={query.isFetching && !query.isFetchingNextPage}
+                onClearFilters={hasFilters ? clearFilters : undefined}
+              />
+            )
+          }
+          leaf={
+            open && (
+              <ResultLeaf
+                key={selection.selected}
+                match={open}
+                query={tab.query}
+                onOpenNote={onOpenNote}
+              />
+            )
+          }
+        >
+          {results.map(({ id, match }) => (
+            <ResultRow
+              key={id}
+              id={id}
+              match={match}
+              query={tab.query}
+              onOpen={(beside) => openMatch(match, beside)}
+            />
+          ))}
+          {end && (
+            <div key="more" role="row" className="ledger-more rz-grid">
+              <div role="cell">{end}</div>
+            </div>
           )}
-        </>
-      )}
+          {query.data && results.length === 0 && (
+            <Empty key="empty" title={incomplete ? "Search incomplete" : "No matches"}>
+              <p>
+                {incomplete
+                  ? `Nothing matches “${tab.query}” in the sources that answered.`
+                  : `Nothing indexed in ${searched} matches “${tab.query}”.`}
+              </p>
+              {(hasFilters || scope !== "all") && (
+                <p>
+                  <button
+                    type="button"
+                    className="rz-text-button"
+                    onClick={
+                      hasFilters ? clearFilters : () => refine({ ...tab.filters, scope: "all" })
+                    }
+                  >
+                    {hasFilters ? "Clear filters" : "Search notes and code"}
+                  </button>
+                </p>
+              )}
+            </Empty>
+          )}
+        </Ledger>
+      </div>
     </main>
+  );
+}
+
+/** How much was found and where, then how far to trust it. */
+function SearchAnswer({
+  shown,
+  searched,
+  response,
+  refreshing,
+  onClearFilters,
+}: {
+  shown: number;
+  searched: string;
+  response: WorkspaceSearchResponse;
+  refreshing: boolean;
+  onClearFilters?: () => void;
+}) {
+  const total = response.total ?? shown;
+  const target = TARGET_STATUS_LABELS.get(response.targetStatus ?? "");
+  const { level, reason } = response.confidence ?? {};
+  const missing = response.coverage?.missing ?? [];
+  const facts = Boolean(level || target || missing.length || refreshing || onClearFilters);
+
+  return (
+    <div role="group" aria-label="Search status">
+      <Answer
+        verdict={`${total} ${total === 1 ? "result" : "results"}`}
+        after={
+          facts && (
+            <div className="answer-line">
+              {level && (
+                <span>
+                  {humanizeName(level)} confidence
+                  <InfoTip label="About search confidence">
+                    Confidence is how much independent evidence supports the top results.
+                    {reason && ` Here: ${reason}.`}
+                  </InfoTip>
+                </span>
+              )}
+              {target && <span>{target}</span>}
+              {missing.length > 0 && (
+                <span>Missing: {missing.map((name) => name.replaceAll("_", " ")).join(", ")}</span>
+              )}
+              {refreshing && <span>Refreshing…</span>}
+              {onClearFilters && (
+                <button type="button" className="rz-text-button" onClick={onClearFilters}>
+                  Clear filters
+                </button>
+              )}
+            </div>
+          )
+        }
+      >
+        in {searched}
+        {total === response.policy?.candidateWindow && ", the most one search returns"}.
+      </Answer>
+    </div>
+  );
+}
+
+/** A server message, with the commands it puts in backticks drawn as code. */
+const withCode = (message: string) =>
+  message
+    .split("`")
+    // oxlint-disable-next-line react/no-array-index-key -- the pieces only have their order
+    .map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part));
+
+/** What the search could not use, with each source's own message behind Details. */
+function Notice({ messages: [message, ...details] }: { messages: string[] }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+
+  if (details.length === 0) return withCode(message);
+
+  return (
+    <>
+      {withCode(message)}{" "}
+      <button
+        type="button"
+        className="rz-text-button"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen((shown) => !shown)}
+      >
+        {open ? "Hide details" : "Details"}
+      </button>
+      <span id={id} className="search-notice" hidden={!open}>
+        {details.map((detail) => (
+          <span key={detail}>{withCode(detail)}</span>
+        ))}
+      </span>
+    </>
+  );
+}
+
+function ResultRow({
+  id,
+  match,
+  query,
+  onOpen,
+}: {
+  /** The Ledger reads it to find the open row. */
+  id: string;
+  match: WorkspaceSearchMatch;
+  query: string;
+  onOpen: (beside: boolean) => void;
+}) {
+  const label = resultLabel(match);
+  const note = isNoteMatch(match);
+  const parts = excerptParts(match);
+  const excerpt = parts && plainText(parts);
+  const path = match.path || (note ? "Note" : "Code");
+  const line = matchLine(match);
+  const place = note || !line ? path : `${path}:${line}`;
+  const title = <Highlighted text={label} query={query} />;
+
+  return (
+    <Row
+      id={id}
+      mark={
+        note ? (
+          typeMark(match.noteType, kindLabel(match))
+        ) : (
+          <FileCode2 size={14} strokeWidth={1.5} absoluteStrokeWidth aria-label="Code" />
+        )
+      }
+      title={note ? title : <code className="search-symbol">{title}</code>}
+      // An excerpt that only repeats the title would show the match twice.
+      detail={
+        excerpt &&
+        excerpt !== label && <Highlighted text={fromMatch(excerpt, query)} query={query} />
+      }
+      onOpen={({ beside }) => onOpen(beside)}
+      data-rhizome-cite={
+        note && match.path
+          ? JSON.stringify(
+              recordTarget(label, match.nodeRef ?? { kind: "NOTE", notePath: match.path }),
+            )
+          : undefined
+      }
+      actions={
+        <RowAction
+          icon={<ArrowUpRight size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />}
+          label={note ? "Open note" : "Open source"}
+          onClick={() => onOpen(false)}
+        />
+      }
+    >
+      <span className="search-place">
+        <span>{kindLabel(match)}</span>
+        <MiddleTruncate text={place} tail={pathTail(place)} />
+      </span>
+    </Row>
+  );
+}
+
+function ResultLeaf({
+  match,
+  query,
+  onOpenNote,
+}: {
+  match: WorkspaceSearchMatch;
+  query: string;
+  onOpenNote: SearchWorkspaceProps["onOpenNote"];
+}) {
+  if (!isNoteMatch(match)) return <CodeLeaf match={match} onOpenNote={onOpenNote} />;
+  const parts = excerptParts(match);
+
+  return (
+    <NoteLeaf
+      target={noteTarget(match)}
+      title={resultLabel(match)}
+      path={match.path ?? ""}
+      kind={kindLabel(match)}
+      excerpt={
+        parts && { text: plainText(parts), content: <Excerpt parts={parts} query={query} /> }
+      }
+      query={query}
+      onOpenNote={onOpenNote}
+    />
   );
 }

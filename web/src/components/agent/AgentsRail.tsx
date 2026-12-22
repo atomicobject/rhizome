@@ -60,7 +60,8 @@ export function TasksRail({
   selected,
   allRuns,
 }: {
-  tasks: TaskStatus[];
+  /** Absent until the first read, which is not the same as none. */
+  tasks?: TaskStatus[];
   selected?: string;
   allRuns?: boolean;
 }) {
@@ -79,7 +80,7 @@ export function TasksRail({
             onClick={() => navigateTasks({})}
           >
             <span className="sidebar-nav__name">All tasks</span>
-            <span className="sidebar-nav__aside">{tasks.length}</span>
+            <span className="sidebar-nav__aside">{tasks?.length}</span>
           </button>
         </li>
         <li>
@@ -92,7 +93,7 @@ export function TasksRail({
             All runs
           </button>
         </li>
-        {tasks.map((task) => (
+        {tasks?.map((task) => (
           <li key={task.id}>
             <button
               type="button"

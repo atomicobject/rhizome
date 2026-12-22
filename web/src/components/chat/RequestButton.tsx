@@ -2,7 +2,7 @@
 // chosen action, sending the request to Rhizome chat or copying it; its menu
 // offers both, and picking one makes it the default of every request button.
 // Where there is no chat, as on a standalone page, sending copies instead.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { ChatMode } from "../../lib/customViewMessages";
 import { setRequestAction, useRequestAction, type RequestAction } from "./requestAction";
@@ -19,8 +19,15 @@ export type RequestButtonProps = {
   /** The task, e.g. "Investigate", shown on the main part in place of the action's name. */
   label?: string;
   disabled?: boolean;
+  /** Shown before the label. */
+  icon?: ReactNode;
+  /** The key that clicks the main part, as `aria-keyshortcuts`; `hint` shows it after the label. */
+  shortcut?: string;
+  hint?: ReactNode;
   /** Classes for the two buttons, in the caller's button style. */
   buttonClassName: string;
+  /** Called once chat has the request or it is on the clipboard. */
+  onSent?: () => void;
   /** Hands the request to chat; rejects where there is no chat. */
   send: (text: string, mode: ChatMode) => Promise<void>;
 };
@@ -31,7 +38,11 @@ export function RequestButton({
   count,
   label,
   disabled = false,
+  icon,
+  shortcut,
+  hint,
   buttonClassName,
+  onSent,
   send,
 }: RequestButtonProps) {
   const action = useRequestAction();
@@ -118,6 +129,7 @@ export function RequestButton({
       if (chosen === "chat") {
         try {
           await send(request, mode);
+          onSent?.();
           setOutcome({
             alert: false,
             message: mode === "draft" ? "Drafted in Rhizome chat." : "Sent to Rhizome chat.",
@@ -131,6 +143,7 @@ export function RequestButton({
 
       try {
         await navigator.clipboard.writeText(request);
+        onSent?.();
         setOutcome({ alert: false, message: copied });
       } catch {
         setOutcome({
@@ -164,9 +177,12 @@ export function RequestButton({
           className={buttonClassName}
           disabled={off}
           title={label ? labels[action] : undefined}
+          aria-keyshortcuts={shortcut}
           onClick={() => void run(action)}
         >
+          {icon}
           {label ? `${label}${suffix}` : labels[action]}
+          {hint}
         </button>
         <button
           type="button"

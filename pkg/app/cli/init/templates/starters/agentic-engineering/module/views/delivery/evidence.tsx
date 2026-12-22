@@ -4,8 +4,7 @@ import { useGraphQL } from "@rhizome/kit";
 import { bareId, deliveredWith, effortReports, pullRequestUrl } from "./lib/model.mjs";
 import type { Context, Effort } from "./data.tsx";
 import { refArg, type DecisionItem } from "./record-parts.tsx";
-import { RefreshCw } from "lucide-react";
-import { ActLink, noteRef } from "./parts.tsx";
+import { noteRef } from "./parts.tsx";
 
 export const SPEC_TYPES = [
   "ProcessSpec",
@@ -80,6 +79,17 @@ export function unalias(node: Record<string, unknown> | null): SpecRead | null {
   return out as SpecRead;
 }
 
+/** One story as its spec holds it, with its criteria: one read of the spec, only while it is open. */
+export function useSpecStory(path: string | null | undefined, id: string | undefined) {
+  const read = useGraphQL<{ node: Record<string, unknown> | null }>(
+    SPEC_QUERY,
+    { ref: refArg(noteRef(path ?? "")) },
+    { enabled: Boolean(path), partial: true },
+  );
+  const spec = unalias(read.data?.node ?? null);
+  return { read, story: spec?.userStories?.stories?.find((s) => s.id === id) ?? null };
+}
+
 /** A criterion's whole list item as Markdown: marker dropped, continuation lines dedented, and
  * the `verification::` hint and, unless `anchors` (for matching by id), block anchors (`^id`) left
  * out. The `summary` field is cut short. */
@@ -138,12 +148,6 @@ export function deliveryPr(effort: Effort, ctx: Context): string | null {
   return n ? `#${n}` : (raw ?? null);
 }
 
-/** An effort named as the comps do: by its pull request when one is on record, else its title. */
-export const effortName = (effort: Effort, ctx: Context) => {
-  const pr = deliveryPr(effort, ctx);
-  return pr ? `effort ${pr}` : effort.name;
-};
-
 /** The first pull request that delivered an effort as a link, or null when no URL can be known. */
 export function deliveryPrUrl(effort: Effort, ctx: Context): string | null {
   return pullRequestUrl(deliveredWith(effort, ctx).pullRequests[0], ctx);
@@ -163,16 +167,30 @@ export function reported(evidence: Evidence) {
   };
 }
 
-/** Said in place of any conclusion when an effort's report could not be read: unknown, not absent. */
-export function Unreadable({ evidence }: { evidence: Evidence }) {
-  const n = evidence.reports.filter((r) => r.unavailable).length;
-  return (
-    <p className="aed-subtle" role="status">
-      Couldn't load {n > 1 ? `${n} effort reports` : "the effort report"}, so nothing is concluded
-      from {n > 1 ? "them" : "it"}.{" "}
-      <ActLink icon={RefreshCw} onClick={evidence.retry}>
-        Retry
-      </ActLink>
-    </p>
+const SUMMARY_QUERY = `query AgenticEngineeringOpenRecord($ref: String!) {
+  node(ref: $ref) {
+    ... on SpecLike { summary }
+    ... on Effort { summary }
+    ... on EffortNote { ${REPORT} }
+    ... on EffortWorkspace { workLog { ${REPORT} } implementationPlan { ${REPORT} } }
+  }
+}`;
+type Opened = EffortReportRead & { summary?: string | null };
+
+/** The open record's own words, its summary and what it delivered: one read, only while it is open. */
+export function useOpenRecordRead(path: string | null | undefined) {
+  const read = useGraphQL<{ node: Opened | null }>(
+    SUMMARY_QUERY,
+    { ref: refArg(noteRef(path ?? "")) },
+    { enabled: Boolean(path), partial: true },
   );
+  const node = read.data?.node ?? null;
+  const from =
+    node?.actualDelivered || node?.deviations ? node : (node?.workLog ?? node?.implementationPlan);
+  return {
+    read,
+    summary: node?.summary ?? null,
+    delivered: from?.actualDelivered?.content ?? null,
+    deviations: from?.deviations?.content ?? null,
+  };
 }

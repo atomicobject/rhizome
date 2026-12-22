@@ -6,7 +6,7 @@
 //   recommendations                 pending proposals and open findings, by response
 //   item {ref}                      one recommendation in full
 //   prompt {items: [ref]}           one agent prompt for the selected recommendations;
-//                                   a proposal may carry the revision shown, `proposal:<cluster>@<revision>`
+//                                   a proposal carries the revision shown, `proposal:<cluster>@<revision>`
 //   dismiss {cluster, revision, reason} dismisses the reviewed proposal locally
 //   hide {path}                     hides a finding in this workspace, locally
 //   health                          the friction report and the last mine run
@@ -34,7 +34,7 @@ const rank = (r) => (RESPONSES.includes(r) ? RESPONSES.indexOf(r) : RESPONSES.le
 
 // The publication statement the compounding skill accepts as confirmation.
 export const PUBLISH_STATEMENT =
-  "The person reviewed these in the workspace and approves publishing them.";
+  "The person approves publishing these as the workspace listed them.";
 
 function recommendations(root, store) {
   const proposals = review(store, root).pending.map((p) => ({
@@ -128,7 +128,7 @@ function item(root, store, ref, { state, user }) {
 
 // The prompt names references, never their content, so the agent reads each
 // one where it lives. A view sends each proposal as `proposal:<cluster>@<revision>`,
-// the revision the person saw; a redraft since refuses, and the prompt pins
+// the revision first listed or last opened; a redraft since refuses, and the prompt pins
 // that revision so approving refuses a later one too.
 function prompt(root, store, refs) {
   if (!Array.isArray(refs) || !refs.length) throw new Refused("select at least one recommendation");
@@ -137,9 +137,12 @@ function prompt(root, store, refs) {
   const gone = asked.filter(([, ref]) => !listed.has(ref)).map(([r]) => r);
   if (gone.length)
     throw new Refused(`no longer recommendations: ${gone.join(", ")}; refresh the workspace`);
-  const changed = asked.filter(([, ref, rev]) => rev && listed.get(ref).revision !== rev).map(([, ref]) => ref);
+  // One sent without a revision was not read either, so it refuses the same way.
+  const changed = asked
+    .filter(([, ref, rev]) => listed.get(ref).kind === "proposal" && listed.get(ref).revision !== rev)
+    .map(([, ref]) => ref);
   if (changed.length)
-    throw new Refused(`redrafted since you reviewed them: ${changed.join(", ")}; refresh the workspace and review them again`);
+    throw new Refused(`redrafted since the workspace listed them: ${changed.join(", ")}; open each one to read its new draft`);
   const chosen = [...new Set(asked.map(([, ref]) => ref))].map((r) => listed.get(r));
   const line = (x) =>
     `- \`${x.ref}\`${x.response ? ` (${x.response})` : ""}${x.revision ? `, revision \`${x.revision}\`` : ""}`;
@@ -153,7 +156,7 @@ function prompt(root, store, refs) {
   if (proposals.length)
     out.push(
       "",
-      "Proposals: read each with `node .rhizome/modules/compounding/scripts/shards.mjs show <cluster>`, then approve it as drafted with `shards.mjs approve <cluster> --confirm-publish --revision <revision> --head <head>`, using the revision listed here and the head `show` printed. If `show` prints a different revision, the draft changed after the person reviewed it: do not approve it; show them what changed and ask. Apply each document edit an approval makes. A proposal with no response needs the person to choose one, so ask them.",
+      "Proposals: read each with `node .rhizome/modules/compounding/scripts/shards.mjs show <cluster>`, then approve it as drafted with `shards.mjs approve <cluster> --confirm-publish --revision <revision> --head <head>`, using the revision listed here and the head `show` printed. If `show` prints a different revision, the draft changed after the person approved it: do not approve it; show them what changed and ask. Apply each document edit an approval makes. A proposal with no response needs the person to choose one, so ask them.",
       ...proposals.map(line),
     );
   if (findings.length) out.push("", "Findings: read each note.", ...findings.map(line));

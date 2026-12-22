@@ -12,3 +12,5 @@ params:
   - { name: effort, kind: string }
   - { name: sort, kind: string }
   - { name: state, kind: string }
+  - { name: record, kind: string }
+  - { name: story, kind: string }

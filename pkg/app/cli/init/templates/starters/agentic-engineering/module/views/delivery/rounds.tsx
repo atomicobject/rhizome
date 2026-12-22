@@ -1,10 +1,8 @@
-// The review-rounds line on the effort page: one point per scored round of the effort's Review
-// Ledger, in ledger order, with the whole ledger as its table twin.
+// A reviewer's scores on the effort page: one point per scored round of the effort's Review Ledger, in
+// ledger order. The rounds are listed under it, so every point has its words beside it.
 import { reviewRounds } from "./lib/model.mjs";
 import { ChartBox, useChart } from "./lib/chart.tsx";
-import { Twin } from "./parts.tsx";
 
-/** Review rounds as a score line, with the ledger as its table twin. */
 export function RoundLine({ rounds }: { rounds: ReturnType<typeof reviewRounds>["rounds"] }) {
   const pts = rounds.filter((r) => r.score !== null);
   const chart = useChart(pts.length);
@@ -31,7 +29,7 @@ export function RoundLine({ rounds }: { rounds: ReturnType<typeof reviewRounds>[
             </g>
           ))}
           <polyline
-            className="aed-line"
+            className="aed-score"
             points={pts.map((r, i) => `${x(i)},${y(r.score!)}`).join(" ")}
           />
           {pts.map((r, i) => (
@@ -53,41 +51,9 @@ export function RoundLine({ rounds }: { rounds: ReturnType<typeof reviewRounds>[
           ))}
         </svg>
       </ChartBox>
-      <figcaption className="aed-cap">
-        Score each review round recorded, left to right in ledger order; higher is better. Rounds
-        without a score are left out of the line and kept in the table.
+      <figcaption>
+        Its score in each round, in the order they were run. Higher is better.
       </figcaption>
-      <Twin>
-        <table className="aed-table">
-          <thead>
-            <tr>
-              <th>Round</th>
-              <th>Reviewer</th>
-              <th>Score</th>
-              <th>Verdict</th>
-              <th>Findings</th>
-              <th>Head</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rounds.map((r, i) => (
-              <tr key={i}>
-                <td data-label="Round">{r.round}</td>
-                <td data-label="Reviewer">{r.reviewer}</td>
-                <td data-label="Score" className="aed-num">
-                  {r.score ?? ""}
-                  {r.max ? `/${r.max}` : ""}
-                </td>
-                <td data-label="Verdict">{r.verdict}</td>
-                <td data-label="Findings">{r.findings}</td>
-                <td data-label="Head" className="aed-id">
-                  {r.head}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Twin>
     </figure>
   );
 }

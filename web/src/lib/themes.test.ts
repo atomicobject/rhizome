@@ -94,6 +94,16 @@ function pick(map: Map<string, Pair>, name: string, side: 0 | 1): string {
 
 const AA = 4.5;
 
+const SURFACES = [
+  "--surface",
+  "--surface-sunk",
+  "--surface-strong",
+  "--sheet",
+  "--leaf",
+  "--band",
+  "--row-hover",
+];
+
 describe("content tokens", () => {
   it("keeps status mark ink above 3:1 in both appearances", () => {
     for (const side of [0, 1] as const) {
@@ -106,10 +116,23 @@ describe("content tokens", () => {
     }
   });
 
+  it("keeps risk and warning text at AA on a list and its open record", () => {
+    for (const side of [0, 1] as const) {
+      for (const token of ["--accent-ink", "--warning-ink"]) {
+        for (const surface of ["--sheet", "--leaf", "--band", "--row-hover"]) {
+          expect(
+            contrast(pick(content, token, side), pick(content, surface, side)),
+            `${token} on ${surface}, appearance ${side}`,
+          ).toBeGreaterThanOrEqual(AA);
+        }
+      }
+    }
+  });
+
   it("keeps every type fill at 3:1 and type text at AA on every content surface", () => {
     for (const side of [0, 1] as const) {
       for (let slot = 1; slot <= 13; slot++) {
-        for (const surface of ["--surface", "--surface-sunk", "--surface-strong"]) {
+        for (const surface of SURFACES) {
           for (const [suffix, minimum] of [
             ["", 3],
             ["-ink", AA],
@@ -131,7 +154,7 @@ describe("content tokens", () => {
   ] as const) {
     it(`keep text, muted, and faint text at AA on every surface (${label})`, () => {
       for (const text of ["--text", "--text-muted", "--text-faint"]) {
-        for (const surface of ["--surface", "--surface-sunk", "--surface-strong"]) {
+        for (const surface of SURFACES) {
           const ratio = contrast(pick(content, text, side), pick(content, surface, side));
 
           expect(ratio, `${text} on ${surface}`).toBeGreaterThanOrEqual(AA);
@@ -139,6 +162,34 @@ describe("content tokens", () => {
       }
     });
   }
+});
+
+describe("sidebar panel tokens", () => {
+  for (const [side, label] of [
+    [0, "light"],
+    [1, "dark"],
+  ] as const) {
+    it(`keep every panel ink at AA on the card and its row fills (${label})`, () => {
+      for (const ink of ["text", "muted", "faint", "risk", "warn"]) {
+        for (const fill of ["bg", "hover", "active"]) {
+          expect(
+            contrast(pick(content, `--panel-${ink}`, side), pick(content, `--panel-${fill}`, side)),
+            `--panel-${ink} on --panel-${fill}`,
+          ).toBeGreaterThanOrEqual(AA);
+        }
+      }
+    });
+  }
+
+  it("gives a panel's own document the card's colours under the chrome names", () => {
+    const own = ruleBody(/^:root\[data-rhizome-panel\]/m);
+    // Every chrome colour a theme sets must be mapped, or an old panel mixes the two.
+    const set = new Set([...theme("graphite").keys(), "--chrome-raised", "--chrome-active"]);
+
+    for (const token of set) {
+      if (token.startsWith("--chrome-")) expect(own).toMatch(new RegExp(`${token}: var\\(--`));
+    }
+  });
 });
 
 describe.each(THEMES.map((option) => option.id))("%s theme", (id) => {

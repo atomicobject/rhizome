@@ -8,3 +8,5 @@ mount:
   kind: node
   type: Concept
   default: true
+params:
+  - { name: record, kind: string }

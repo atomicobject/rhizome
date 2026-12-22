@@ -271,7 +271,7 @@ func resolveBoardLayout(def viewconfig.ViewDefinition, group *viewconfig.GroupSp
 	}
 	if empty := fullByValue[""]; empty.TotalCount > 0 {
 		rowStart, rowEnd := boardPageRange(empty, page)
-		columns = append(columns, BoardColumn{Key: groupKey("", field, ""), Value: "", Label: "(empty)", Count: empty.TotalCount, RowStart: rowStart, RowEnd: rowEnd})
+		columns = append(columns, BoardColumn{Key: groupKey("", field, ""), Value: "", Label: blankGroupLabel(field, capability), Count: empty.TotalCount, RowStart: rowStart, RowEnd: rowEnd})
 	}
 	return &BoardLayout{ColumnField: capability.Key, Editable: boardCapabilityEditable(capability), Columns: columns}, nil
 }

@@ -7,10 +7,9 @@
   align-items: center;
   gap: var(--sp-4);
   min-width: 0;
-  margin-left: auto;
   max-width: 100%;
   color: var(--chrome-muted);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   white-space: nowrap;
 }
 
@@ -19,9 +18,21 @@
   font-weight: 600;
 }
 
-.app-shell__notes-tools .has-problems,
-.app-shell__notes-tools .has-problems b {
+/* The page's red and amber are inks for paper and fail on the chrome, so the
+   count takes the chrome's risk colour, and its quiet one while provisional. */
+.app-shell__notes-tools .validation-issue-badge {
+  min-height: 30px;
   color: var(--chrome-risk);
+  font: 500 var(--fs-sm) / 1 var(--font-sans);
+}
+
+.app-shell__notes-tools
+  :is(
+    .validation-issue-badge--running,
+    .validation-issue-badge--stale,
+    .validation-issue-badge--incomplete
+  ) {
+  color: var(--chrome-muted);
 }
 
 /* The vault's counts show in every section and down to the narrow layout,
@@ -34,50 +45,6 @@
 
 /* The shell's layout is the shared workbench (workbench.css). */
 
-/* ---- Resize handles ---- */
-.panel-resize {
-  position: absolute;
-  z-index: 5;
-  top: 0;
-  bottom: 0;
-  width: 8px;
-  cursor: col-resize;
-  touch-action: none;
-}
-
-.panel-resize--end {
-  right: -4px;
-}
-
-.panel-resize--start {
-  left: -4px;
-}
-
-.panel-resize::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 3px;
-  width: 2px;
-  border-radius: 1px;
-  background: transparent;
-  transition: background 0.15s var(--ease);
-}
-
-.panel-resize:hover::after,
-.panel-resize:active::after {
-  background: var(--border-strong);
-}
-
-.panel-resize:focus-visible {
-  outline: none;
-}
-
-.panel-resize:focus-visible::after {
-  background: var(--focus-ring);
-}
-
 /* ---- Tab strip at the top of the content panel ---- */
 .notes-tabs {
   display: flex;
@@ -85,19 +52,62 @@
   scrollbar-width: none;
 }
 
-/* Fixed height: opening the first note tab must not push the workspace down. */
+/* Every page's 50px line. For open notes it holds Home, a tab for each note,
+   and the shown note's page switch and tools. */
 .notes-shell__tabs-row {
   display: flex;
   align-items: stretch;
   flex-shrink: 0;
-  height: 36px;
-  padding: 0 var(--sp-2);
-  border-bottom: 1px solid var(--border);
+  height: 50px;
+  padding: 0 14px 0 8px;
+  border-bottom: 1px solid var(--rule);
 }
 
 .notes-shell__tabs-row .notes-tabs {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
+}
+
+/* The note's page switch and tools (NoteHeaderSlot). The width never follows
+   its content, because the switch measures it to decide what fits. */
+.notes-shell__note-tools {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 190px;
+}
+
+.notes-shell__note-tools:has(.view-selector__ruler .view-tabs > :nth-child(5)) {
+  min-width: min(48%, 480px);
+}
+
+/* The editing bar takes much of the line. The other pages go behind "More", so
+   the open notes keep their names. */
+.notes-shell__tabs-row:has(.ontology-edit-bar) > .notes-shell__note-tools:not([hidden]) {
+  min-width: 190px;
+}
+
+.notes-shell__tabs-row:has(.ontology-edit-bar) .notes-tab.is-active:not(.notes-tab--pinned-home) {
+  min-width: 160px;
+}
+
+/* Review has the counts, and a Save that is off says there is nothing to save. */
+@media (max-width: 1240px) {
+  .notes-shell__tabs-row
+    :is(
+      .ontology-edit-bar__stats:not(:has(.ontology-edit-bar__conflicts)),
+      .ontology-edit-bar__actions > .ontology-edit-bar__hint
+    ) {
+    display: none;
+  }
+}
+
+.notes-shell__note-tools:not(:has(> :not([hidden]))),
+.notes-shell__frame--solo .notes-shell__note-tools {
+  display: none;
+}
+
+.notes-shell__session:last-child {
+  margin-left: auto;
 }
 
 .notes-tabs[hidden] {
@@ -105,7 +115,7 @@
 }
 
 /* No note tabs open: no strip. Its controls float into the right end of the view
-   header's 56px title row, which leaves them room, so the title sits at the
+   header's 50px line, which leaves them room, so the title sits at the
    same height as every other section's. Keep enough right inset to clear
    classic and overlay scrollbars (15-16px on macOS) in scrollable views and
    iframes. */
@@ -116,10 +126,10 @@
 
 .notes-shell__frame--solo .notes-shell__tabs-row {
   position: absolute;
-  z-index: 2;
+  z-index: 6;
   top: 0;
   right: var(--solo-actions-right);
-  height: 56px;
+  height: 50px;
   padding: 0;
   border-bottom: 0;
 }
@@ -134,65 +144,41 @@
   padding: 0 0 0 var(--sp-3);
 }
 
-.notes-shell__frame--solo .notes-shell__panel.is-active .view-header__title-row {
-  padding-right: var(--shell-actions-pad, var(--sp-4));
-}
-
-.notes-shell__pane-toggle {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  align-self: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-md);
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-
-.notes-shell__pane-toggle svg {
-  width: 16px;
-  height: 16px;
-}
-
-.notes-shell__pane-toggle:hover {
-  background: var(--surface-sunk);
-  color: var(--text);
-}
-
-.notes-shell__pane-toggle[aria-expanded="true"] {
-  color: var(--text);
-}
-
-.notes-shell__pane-toggle:disabled {
-  color: var(--text-faint);
-  opacity: 0.5;
-  cursor: default;
-  background: transparent;
-}
-
 .notes-shell__session {
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  padding: 0 var(--sp-3);
+  padding-left: 14px;
+}
+
+/* On the line, Edit is a quiet tool beside the page switch. */
+.notes-shell__tabs-row .ontology-edit-toggle {
+  height: 32px;
+  padding: 0 8px;
+  gap: 7px;
+  border-color: transparent;
+  background: none;
+  color: var(--text-muted);
+  font: 500 var(--fs-base) / 20px var(--font-sans);
+}
+
+.notes-shell__tabs-row .ontology-edit-toggle:hover {
+  background: var(--row-hover);
+  color: var(--text);
 }
 
 .notes-tab {
   position: relative;
   display: inline-flex;
+  /* Shrink factors under 1 in all would leave a lone tab wider than its room. */
+  flex: 0 2.5 auto;
   align-items: center;
-  gap: 6px;
-  min-width: 96px;
-  max-width: 320px;
-  padding: 0 6px 0 10px;
+  gap: 8px;
+  min-width: 110px;
+  max-width: 250px;
+  padding: 0 10px 0 12px;
   color: var(--text-muted);
-  font-size: var(--fs-sm);
-  font-weight: 500;
+  font: 500 var(--fs-base) / 20px var(--font-sans);
   cursor: default;
   user-select: none;
 }
@@ -205,16 +191,23 @@
 .notes-tab + .notes-tab::before {
   content: "";
   position: absolute;
-  top: 10px;
-  bottom: 10px;
+  top: 18px;
+  bottom: 18px;
   left: 0;
   width: 1px;
-  background: var(--border);
+  background: var(--rule);
 }
 
-.notes-tab.is-active::before,
-.notes-tab.is-active + .notes-tab::before {
+/* Home has no divider: its icon is a control, not an open note. */
+.notes-tab--pinned-home + .notes-tab::before {
   display: none;
+}
+
+.notes-tab__type {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
 }
 
 /* Home stays reachable however far the strip scrolls. */
@@ -224,7 +217,7 @@
   z-index: 1;
   flex: none;
   min-width: 0;
-  padding: 0 10px;
+  padding: 0 9px;
   justify-content: center;
   background: var(--surface);
 }
@@ -239,7 +232,15 @@
 }
 
 .notes-tab.is-active {
+  flex-shrink: 1;
+  max-width: 330px;
   color: var(--text);
+  font-weight: 600;
+}
+
+/* A page with its own tab, such as Home, is named by its icon or the page below. */
+.notes-tab--pinned-home.is-active,
+.notes-tab:is(.notes-tab--collection, .notes-tab--search, .notes-tab--view).is-active {
   box-shadow: inset 0 -2px var(--text);
 }
 
@@ -324,285 +325,6 @@
   display: none;
 }
 
-/* ---- Sidebar: quick items, Views, and the type tree on the chrome ----
-   30px rows, muted chrome text, and a light pill for the current row. */
-.notes-left-rail {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  color: var(--chrome-muted);
-  font-size: var(--fs-base);
-}
-
-/* A sidebar read that failed: a quiet line with a retry. */
-.notes-left-rail__state {
-  margin: 6px 18px;
-  color: var(--chrome-muted);
-  font-size: var(--fs-sm);
-}
-
-.notes-left-rail__state button {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--chrome-text);
-  font: inherit;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.notes-left-rail__collections {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 6px 0 16px;
-  scrollbar-color: var(--chrome-raised) transparent;
-  scrollbar-width: thin;
-}
-
-.notes-left-rail .ontology-type-list,
-.notes-left-rail .ontology-type-group,
-.notes-left-rail__nested-views {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.notes-left-rail .ontology-type-list {
-  padding: 0 8px;
-}
-
-.notes-left-rail .ontology-type-row-wrap {
-  display: flex;
-  align-items: center;
-  height: 30px;
-  transition: background-color 0.12s var(--ease);
-  /* Top-level rows and section headers sit at depth 0; nested items indent per level. */
-  padding-left: calc(max(0, var(--ontology-type-depth, 0)) * 12px);
-  border-radius: var(--r-md);
-}
-
-.notes-left-rail .ontology-type-row-wrap:hover {
-  background: var(--chrome-raised);
-}
-
-.notes-left-rail .ontology-type-row-wrap:has(> .is-selected) {
-  background: var(--chrome-pill);
-  color: var(--chrome-pill-text);
-}
-
-.notes-left-rail .ontology-type-row,
-.notes-left-rail .ontology-view-row {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  height: 100%;
-  padding: 0 10px 0 4px;
-  border: 0;
-  border-radius: inherit;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.notes-left-rail .ontology-type-row:focus-visible,
-.notes-left-rail .ontology-view-row:focus-visible {
-  outline: 2px solid var(--chrome-text);
-  outline-offset: -2px;
-}
-
-.notes-left-rail .is-selected {
-  font-weight: 600;
-}
-
-/* The selected pill is close to the chrome text in light themes, so its
-   focus ring takes the pill's own ink. */
-.notes-left-rail .is-selected:focus-visible {
-  outline-color: var(--chrome-pill-text);
-}
-
-/* Rows without an external caret gutter start where icon rows put their leading icon. */
-.notes-left-rail .ontology-type-row--pseudo,
-.notes-left-rail .ontology-type-row--folder,
-.notes-left-rail .ontology-type-row--pinned,
-.notes-left-rail .ontology-view-row {
-  padding-left: 8px;
-}
-
-.notes-left-rail .ontology-type-row--pseudo:not(.is-selected) {
-  color: var(--chrome-text);
-}
-
-.notes-left-rail__icon {
-  flex: none;
-  width: 16px;
-  height: 16px;
-}
-
-.notes-left-rail .ontology-type-row__collapse,
-.notes-left-rail .ontology-type-row__collapse-spacer {
-  display: inline-flex;
-  flex: 0 0 var(--disclosure-target);
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-}
-
-.notes-left-rail .ontology-type-row__collapse {
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-md);
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-
-.notes-left-rail .ontology-type-row__label,
-.notes-left-rail .ontology-view-row__label {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.notes-left-rail .ontology-type-row__count {
-  flex: none;
-  color: inherit;
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-  font-weight: 400;
-  opacity: 0.85;
-}
-
-/* Pin: shown on a row's hover in place of its count. */
-.notes-left-rail .ontology-type-row-wrap {
-  position: relative;
-}
-
-.notes-left-rail__pin {
-  position: absolute;
-  top: 50%;
-  right: 4px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-md);
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(-50%);
-}
-
-.notes-left-rail .ontology-type-row-wrap:hover > .notes-left-rail__pin,
-.notes-left-rail .ontology-type-row-wrap:has(> :focus-visible) > .notes-left-rail__pin {
-  opacity: 0.7;
-  pointer-events: auto;
-}
-
-.notes-left-rail .ontology-type-row-wrap > .notes-left-rail__pin:hover {
-  opacity: 1;
-}
-
-.notes-left-rail__pin[aria-pressed="true"] path {
-  fill: currentColor;
-}
-
-.notes-left-rail
-  .ontology-type-row-wrap:has(> .notes-left-rail__pin):hover
-  .ontology-type-row__count,
-.notes-left-rail
-  .ontology-type-row-wrap:has(> .notes-left-rail__pin):has(> :focus-visible)
-  .ontology-type-row__count {
-  visibility: hidden;
-}
-
-/* While the pin shows, a long name stops short of it. */
-.notes-left-rail .ontology-type-row-wrap:has(> .notes-left-rail__pin):hover > [data-rail-row],
-.notes-left-rail
-  .ontology-type-row-wrap:has(> .notes-left-rail__pin):has(> :focus-visible)
-  > [data-rail-row] {
-  padding-right: 32px;
-}
-
-.notes-left-rail .ontology-type-row__count.is-risk {
-  color: var(--chrome-risk);
-  font-weight: 600;
-  opacity: 1;
-}
-
-.notes-left-rail .is-selected .ontology-type-row__count.is-risk {
-  color: var(--accent-ink);
-}
-
-.notes-left-rail .validation-issue-badge {
-  color: var(--chrome-risk);
-}
-
-.notes-left-rail .validation-issue-badge--presence {
-  background: var(--chrome-risk);
-}
-
-.notes-left-rail .ontology-type-row--embedded {
-  opacity: 0.6;
-  font-style: italic;
-  cursor: default;
-}
-
-.notes-left-rail .ontology-type-row-wrap:has(> .ontology-type-row--embedded):hover {
-  background: transparent;
-}
-
-/* Section headers: Views and each type group, collapsible.
-   Keep collapsed display groups compact; separate the group block from the
-   quick rows above it, and give expanded groups breathing room below. */
-.notes-left-rail .ontology-type-row-wrap + .ontology-type-group--presentation {
-  margin-top: 10px;
-}
-
-.notes-left-rail .ontology-type-group--presentation.is-expanded {
-  padding-bottom: 10px;
-}
-
-.notes-left-rail .ontology-type-group--presentation.is-expanded:last-child {
-  padding-bottom: 0;
-}
-
-.notes-left-rail .ontology-type-row--group {
-  padding-left: 2px;
-  font-weight: 500;
-}
-
-.notes-left-rail
-  .notes-left-rail__section
-  .ontology-type-row__collapse
-  + .ontology-type-row--group {
-  padding-left: 0;
-}
-
-/* The Views header's caret sits inside its one button. */
-.notes-left-rail .ontology-type-row--group > .ontology-type-row__collapse {
-  flex-basis: 18px;
-  margin-left: -2px;
-}
-
-.notes-left-rail .ontology-type-row--group.is-selected {
-  font-weight: 600;
-}
-
 .notes-shell__panel {
   grid-column: 1;
   grid-row: 1;
@@ -646,11 +368,16 @@
 }
 
 /* Over a collection, the overlay starts below the view header and toolbar so
-   Find, Filter, and Display stay usable while a record is open.
-   ponytail: fixed offset matching the header height; measure .view-header if it starts to vary. */
+   Find, Filter, and Display stay usable while Chat is open.
+   The offsets are the header's one line, and its second line of tabs. */
 .notes-shell__frame:has(.notes-shell__panel.is-active .configured-view)
   .notes-right-rail.is-overlay {
-  top: var(--collection-header-height, 96px);
+  top: 50px;
+}
+
+.notes-shell__frame:has(.notes-shell__panel.is-active [data-fit="wrap"])
+  .notes-right-rail.is-overlay {
+  top: 90px;
 }
 
 .notes-right-rail__header {
@@ -739,10 +466,6 @@
 .notes-right-rail__content > [role="tabpanel"] {
   width: 100%;
   overflow: auto;
-}
-
-.notes-right-rail__outline {
-  padding: var(--sp-4) var(--sp-5);
 }
 
 .notes-right-rail__graph {
@@ -839,13 +562,7 @@
     .notes-right-rail,
     .chat-drawer,
     .notes-shell__panel.is-active
-      :is(
-        .view-header,
-        .home-workspace__header-slot,
-        .ontology-pane__header,
-        .notes-crumbs,
-        .view-preferences-bar
-      )
+      :is(.view-header, .home-workspace__header-slot, .ontology-pane__header, .notes-crumbs)
   ) {
   display: none;
 }
@@ -868,24 +585,34 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   padding: 0;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--r-md);
-  background: var(--surface);
-  color: var(--text-muted);
+  background: transparent;
+  color: var(--chrome-muted);
   cursor: pointer;
 }
 
-.app-shell__full-window:hover,
+.app-shell__full-window:hover {
+  background: var(--chrome-raised);
+  color: var(--chrome-text);
+}
+
 .app-shell__full-window-exit:hover {
   color: var(--text);
 }
 
-.app-shell__full-window:focus-visible,
 .app-shell__full-window-exit:focus-visible {
   outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* The focus ring's red is too close to the chrome; the section menu's ring is not. */
+.app-shell__header-tools > button:focus-visible,
+.app-shell__notes-tools button:focus-visible {
+  outline: 2px solid var(--chrome-text);
   outline-offset: 1px;
 }
 
@@ -900,6 +627,9 @@
   z-index: 50;
   top: var(--sp-3);
   right: var(--sp-3);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
   box-shadow: var(--shadow);
 }
 
@@ -920,25 +650,28 @@
 }
 .notes-crumbs {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: var(--sp-4);
+  gap: 5px;
+  min-width: 0;
   color: var(--text-muted);
-  font-size: var(--fs-sm);
+  font: 400 var(--fs-sm) / 18px var(--font-sans);
+  white-space: nowrap;
 }
 
 .notes-crumbs button {
+  min-width: 0;
+  overflow: hidden;
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--link);
+  color: var(--text);
   font: inherit;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
 
 .notes-crumbs button:hover {
   text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* Notes Home keeps one graph mounted while the compact information band changes. */
@@ -1204,155 +937,10 @@
 
 @media (prefers-reduced-motion: reduce) {
   .notes-tab,
-  .panel-resize::after,
-  .notes-left-rail .ontology-type-row-wrap,
-  .notes-left-rail .ontology-type-row__collapse .notes-left-rail__icon {
+  .panel-resize::after {
     scroll-behavior: auto;
     transition: none;
   }
-}
-
-/* View switcher: custom views, then standard ones, as many inline as fit the
-   room its row leaves it and the rest behind "More" (ViewSelector measures). */
-.view-selector {
-  position: relative;
-  display: flex;
-  flex: 0 1 auto;
-  min-width: 0;
-}
-
-/* Every choice at its natural width, measured and never seen. */
-.view-selector__ruler {
-  position: absolute;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.view-selector__ruler > .view-tabs {
-  width: max-content;
-  max-width: none;
-}
-
-.view-selector__ruler > .view-tabs > button {
-  flex: none;
-}
-
-.view-selector > .segmented {
-  max-width: 100%;
-}
-
-.view-selector > .view-preferences {
-  margin-left: var(--sp-2);
-  white-space: nowrap;
-}
-
-/* Controls for the selected view ("Reset to shared"), beside the selector. */
-.view-selector__trailing {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--sp-2);
-  margin-left: var(--sp-2);
-  white-space: nowrap;
-}
-
-.view-selector__trailing:empty {
-  display: none;
-}
-
-.view-selector > .segmented > button {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-
-.view-selector__label {
-  min-width: 0;
-  max-width: 24ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.view-selector__icon,
-.view-selector__check {
-  flex: none;
-  width: 12px;
-  height: 12px;
-}
-
-.view-selector__chevron {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  margin-right: -3px;
-}
-
-.view-selector__menu {
-  position: fixed;
-  z-index: 30;
-  display: flex;
-  flex-direction: column;
-  min-width: 180px;
-  max-width: 320px;
-  padding: 3px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r);
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
-
-.view-selector__menu > button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 10px 0 6px;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--text);
-  font: 500 var(--fs-sm) / 1 var(--font-sans);
-  text-align: left;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.view-selector__menu > button:hover {
-  background: var(--bg-tint);
-}
-
-.view-selector__menu > button:focus-visible {
-  outline-offset: -2px;
-}
-
-.view-selector__menu > button[aria-checked="false"] .view-selector__check {
-  visibility: hidden;
-}
-
-.view-selector__menu > button[aria-checked="true"] {
-  font-weight: 700;
-}
-
-/* Pane type scale (SPEC-0126 US6): a 16px semibold title, 13px labels,
-   14px values, and no 700 weights, for the record and the note's Info. */
-.notes-right-rail .view-record {
-  padding: var(--sp-4) var(--sp-5) var(--sp-6);
-  font-size: var(--fs-base);
-}
-
-.notes-right-rail .view-record__title {
-  font-size: var(--fs-lg);
-  font-weight: 600;
-  letter-spacing: -0.005em;
-}
-
-.notes-right-rail .view-record__fields dt,
-.notes-right-rail .view-record__reverse h4 {
-  font-size: var(--fs-sm);
-  font-weight: 500;
 }
 
 /* ---- Field editor ----
@@ -1611,16 +1199,20 @@
   min-height: 44px;
 }
 
-:root[data-phone] .notes-left-rail .ontology-type-row-wrap > .notes-left-rail__pin {
-  width: 44px;
-  height: 44px;
-  opacity: 1;
-  pointer-events: auto;
+/* The title keeps the rest of the line: the counts go, and gold with Save says
+   "unsaved" to the eye. An error or a conflict keeps its word. */
+:root[data-phone] .notes-shell__frame--solo {
+  --solo-actions-right: 8px;
 }
 
-:root[data-phone]
-  .notes-left-rail
-  .ontology-type-row-wrap:has(> .notes-left-rail__pin)
-  > [data-rail-row] {
-  padding-right: 48px;
+:root[data-phone] .ontology-edit-bar__stats {
+  display: none;
+}
+
+:root[data-phone] .ontology-edit-bar.is-dirty .ontology-edit-bar__label > :last-child {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }

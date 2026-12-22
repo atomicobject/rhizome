@@ -146,24 +146,17 @@ export function laterThan<T extends Dated>(path: string, all: Replacement<T>[]):
   }
 }
 
-/** How many claims a trace of `r` names: its two records and each later replacement. */
-export const chainClaims = (r: Replacement<Dated>, later: Replacement<Dated>[]) =>
-  new Set([r.replaced.path, r.current.path, ...later.map((l) => l.current.path)]).size;
-
 export type SharedEvidence = {
   /** Both origins resolve to the same source note. */
   sameSource: boolean;
   /** Both origins record the same passage locator in that source. */
   samePassage: boolean;
-  /** The recorded quote hashes: equal, different, or not recorded on one side. */
-  hash: "same" | "different" | "missing";
 };
 
 type Lines = { start: number; end: number };
-type Cited = { origin?: Citation; hash?: string | null; lines?: Lines };
+type Cited = { origin?: Citation; lines?: Lines };
 /** What two origin citations share. Two citations of one source share a passage only when their
- * resolved line ranges match; while either range is unresolved, only identical locators count.
- * Hashes are compared as recorded; nothing here verifies them. */
+ * resolved line ranges match; while either range is unresolved, only identical locators count. */
 export function sharedEvidence(current: Cited, replaced: Cited): SharedEvidence {
   const a = current.origin?.source?.path,
     b = replaced.origin?.source?.path;
@@ -177,21 +170,8 @@ export function sharedEvidence(current: Cited, replaced: Cited): SharedEvidence 
       (x && y
         ? x.start === y.start && x.end === y.end
         : !!current.origin?.locator && current.origin.locator === replaced.origin?.locator),
-    hash:
-      !current.hash || !replaced.hash
-        ? "missing"
-        : current.hash === replaced.hash
-          ? "same"
-          : "different",
   };
 }
-
-/** The last heading of a locator path ("A > B > 4.1 Pricing"), which names the passage. */
-export const passageName = (locator?: string) =>
-  locator
-    ?.split(/\s+>\s+/)
-    .pop()
-    ?.trim() || undefined;
 
 const MONTH = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" });
 const SHORT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });

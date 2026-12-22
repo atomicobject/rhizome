@@ -1,48 +1,61 @@
-// Trace (hidden utility): one spec's or effort's chain as hop columns, spec → story → criterion →
-// effort → pull request → code. Each column shows at most CAP items and counts the rest. Focusing
-// a story, from the `story` param or the keyboard, marks its route through the other columns.
-import { useEffect, useState } from "react";
+// Trace (hidden utility): one spec's or effort's chain on one page: its stories with their criteria and
+// the efforts and pull requests behind them, the efforts themselves, and the code and tests that cite
+// it. Opening a story shows its own route. Without a spec or effort in the address, it offers both.
+import { useEffect } from "react";
 import {
-  Section,
+  Ask,
+  Band,
+  Empty,
+  Leaf,
+  LeafAction,
+  Masthead,
+  RecordLedger,
+  Row,
   sectionStatus,
   useGraphQL,
   useMarkReady,
-  usePageNavigation,
   useViewParams,
 } from "@rhizome/kit";
-import { liveEntry, storyState } from "./lib/model.mjs";
-import { ChartBox, useChart } from "./lib/chart.tsx";
+import { ArrowUpRight, FileCode2 } from "lucide-react";
+import { deliveredWith, effortDate, liveEntry, storyState } from "./lib/model.mjs";
+import { cap, listed } from "./lib/answers.mjs";
+import { request } from "./lib/requests.mjs";
 import { useDelivery, type Context, type Effort, type Story } from "./data.tsx";
+import { STORY_TYPES } from "./evidence.tsx";
+import { flightRows } from "./inflight.tsx";
+import { EffortLeaf, ListedStory } from "./leaves.tsx";
+import { PickList } from "./pick.tsx";
+import { JumpLinks, recordColumns, useOpenPart } from "./record-parts.tsx";
+import { StoryEfforts, storyDate } from "./stories.tsx";
 import {
-  AreaHeader,
-  EffortLink,
-  Notices,
+  EffortMark,
   Page,
+  PrList,
   RecordLink,
-  STANDALONE,
+  SpecMark,
+  StoryBar,
+  StoryMark,
+  StoryName,
   VIEW,
-  branchParams,
-  StateMark,
-  StoryLink,
-  Twin,
+  day,
   noteRef,
   plural,
+  useOpenEffort,
+  useOpenRecord,
+  useOpenView,
+  noticeOf,
 } from "./parts.tsx";
-
-const CAP = 12;
-const STORY_TYPES = ["ProductSpec", "TechnicalSpec", "ExperienceSpec", "OperationsSpec"];
 
 type Criteria = {
   id: string;
   acceptanceCriteria?: { criteria?: { summary: string }[] | null } | null;
 };
 type CodePath = { path: string; title?: string | null; line?: number | null };
-type Read = Record<
-  string,
-  | Record<string, { stories?: Criteria[] | null } | null>
-  | { available: boolean; code: CodePath[]; tests: CodePath[] }
-  | null
->;
+type Cited = { codeForNote?: { available: boolean; code: CodePath[]; tests: CodePath[] } } | null;
+type Read = Record<string, Record<string, { stories?: Criteria[] | null } | null> | Cited | null>;
+
+/** The specs one page reads code and criteria for; an effort rarely crosses more. */
+const SPECS = 5;
 
 /**
  * One aliased read per spec: its stories' criteria and the code that cites it. User stories are
@@ -87,305 +100,320 @@ function subject(ctx: Context, path: string) {
   };
 }
 
-function effortsOf(ctx: Context, subj: NonNullable<ReturnType<typeof subject>>) {
-  const all = subj.stories
-    .flatMap((s) => ctx.frozenBy.get(s.id) ?? [])
-    .concat(subj.effort ? [subj.effort] : []);
-  return [...new Map<string, Effort>(all.map((e) => [e.path, e])).values()];
-}
-
+/** Every pull request on an effort: its open one, the one it landed from, and the ones its note names. */
 function prsOf(ctx: Context, e: Effort) {
   const live = liveEntry(e, ctx)?.ref.pr;
   const landed = ctx.history?.efforts?.[e.path]?.pr;
-  const all = [
-    live ? `#${live.number}` : null,
-    landed ? `#${landed}` : null,
-    ...(e.pullRequests ?? []).map((n: string) => (String(n).startsWith("#") ? n : `#${n}`)),
+  return [
+    ...new Set(
+      [
+        live && `#${live.number}`,
+        landed && `#${landed}`,
+        ...(e.pullRequests ?? []).map((n: string) => (String(n).startsWith("#") ? n : `#${n}`)),
+        ...deliveredWith(e, ctx).pullRequests,
+      ].filter((n): n is string => Boolean(n)),
+    ),
   ];
-  return [...new Set(all.filter(Boolean) as string[])].map((n) => ({
-    n,
-    url: live && n === `#${live.number}` ? live.url : null,
+}
+
+const isTest = (path: string) => /(_test\.|\.test\.|\.spec\.|\/tests?\/)/.test(path);
+
+function CodeLeaf({
+  file,
+  cites,
+}: {
+  file: CodePath;
+  cites: { title: string; path: string; id: string }[];
+}) {
+  const openRecord = useOpenRecord();
+  return (
+    <Leaf
+      kind={
+        <>
+          <CodeIcon /> {isTest(file.path) ? "Test" : "Code"}
+        </>
+      }
+      title={file.path.split("/").pop()}
+      sentence
+      facts={[
+        { label: "Path", value: <code>{file.path}</code> },
+        { label: "Line", value: file.line },
+        {
+          label: "Cites",
+          value: (
+            <>
+              {cites.map((c, i) => (
+                <span key={c.id}>
+                  {i > 0 && ", "}
+                  <RecordLink path={c.path}>{c.title}</RecordLink>
+                </span>
+              ))}
+            </>
+          ),
+        },
+      ]}
+      actions={
+        <>
+          <LeafAction icon={<ArrowUpRight />} shortcut="Enter" {...openRecord({ path: file.path })}>
+            Open file
+          </LeafAction>
+          <Ask
+            text={request({
+              route: "status",
+              ask: `Explain how ${file.path} meets what it cites.`,
+              records: cites,
+            })}
+          />
+        </>
+      }
+    />
+  );
+}
+const CodeIcon = () => (
+  <span className="aed-icon" aria-hidden="true">
+    <FileCode2 size={15} strokeWidth={1.75} />
+  </span>
+);
+
+function Chain({
+  ctx,
+  subj,
+  path,
+  notices,
+}: {
+  ctx: Context;
+  subj: NonNullable<ReturnType<typeof subject>>;
+  path: string;
+  notices: string[];
+}) {
+  const params = useViewParams();
+  const openTo = useOpenEffort();
+  const openRecord = useOpenRecord();
+  const specs = subj.specs.slice(0, SPECS);
+  const read = useGraphQL<Read>(
+    traceQuery(specs.length),
+    Object.fromEntries(
+      specs.flatMap((s, i) => [
+        [`r${i}`, JSON.stringify(noteRef(s.path))],
+        [`p${i}`, s.path],
+      ]),
+    ),
+    { enabled: specs.length > 0, partial: true },
+  );
+  const { stories } = subj;
+  const criteria = new Map<string, number>();
+  const code = new Map<string, { file: CodePath; cites: typeof specs }>();
+  let codeRead = true;
+  specs.forEach((spec, i) => {
+    const s = read.data?.[`s${i}`] as Record<string, { stories?: Criteria[] | null } | null> | null;
+    for (const st of STORY_TYPES.flatMap((t) => s?.[t]?.stories ?? []))
+      criteria.set(st.id.replace(/^\^/, ""), st.acceptanceCriteria?.criteria?.length ?? 0);
+    const c = (read.data?.[`c${i}`] as Cited | undefined)?.codeForNote;
+    if (!c?.available) codeRead = false;
+    for (const file of [...(c?.code ?? []), ...(c?.tests ?? [])]) {
+      const at = code.get(file.path) ?? { file, cites: [] };
+      if (!at.cites.includes(spec)) at.cites.push(spec);
+      code.set(file.path, at);
+    }
+  });
+  const efforts = [
+    ...new Map<string, Effort>(
+      stories
+        .flatMap((s) => ctx.frozenBy.get(s.id) ?? [])
+        .concat(subj.effort ? [subj.effort] : [])
+        .map((e) => [e.path, e]),
+    ).values(),
+  ];
+  const prs = new Set<string>(efforts.flatMap((e) => prsOf(ctx, e)));
+  const files = [...code.values()];
+  const all = stories.reduce((n, s) => n + (criteria.get(s.id) ?? 0), 0);
+  const selection = useOpenPart(
+    [...stories.map((s) => s.id), ...efforts.map((e) => e.path), ...files.map((f) => f.file.path)],
+    undefined,
+    { story: typeof params.story === "string" ? params.story : undefined },
+  );
+  const effort = efforts.find((e) => e.path === selection.selected);
+  const file = code.get(selection.selected ?? "");
+  const groups = [...new Set<string>(stories.map((s) => s.specId))].map((id) => ({
+    spec: ctx.specsById.get(id),
+    stories: stories.filter((s) => s.specId === id),
   }));
+  const counts = [
+    plural(stories.length, "story", "stories"),
+    read.data && all > 0 && plural(all, "criterion", "criteria"),
+    plural(efforts.length, "effort"),
+    prs.size > 0 && plural(prs.size, "pull request"),
+    read.data && codeRead && (files.length ? plural(files.length, "code file") : "no code"),
+  ].filter((x): x is string => Boolean(x));
+  return (
+    <RecordLedger
+      masthead={
+        <Masthead
+          kind={
+            <>
+              {subj.effort ? (
+                <EffortMark position={ctx.positions.get(path)} />
+              ) : (
+                <SpecMark spec={subj.specs[0]} />
+              )}{" "}
+              Traced from <code>{subj.id}</code>
+            </>
+          }
+          title={<RecordLink path={path}>{subj.title}</RecordLink>}
+        >
+          <p>{cap(listed(counts))}.</p>
+          {stories.length > 0 && (
+            <StoryBar states={stories.map((s) => storyState(s, ctx).key)} legend />
+          )}
+        </Masthead>
+      }
+      label="The chain"
+      what="the chain"
+      partial={noticeOf(
+        ...notices,
+        ...(read.isError ? ["Criteria and code could not be read."] : []),
+        ...(specs.length && read.data && !codeRead
+          ? ["Code links were not read: code intelligence is not available for this repository."]
+          : []),
+        ...(subj.specs.length > SPECS
+          ? [`Code is read for the first ${SPECS} of ${subj.specs.length} specs.`]
+          : []),
+      )}
+      onRetry={read.isError ? () => void read.refetch() : undefined}
+      columns={recordColumns(
+        <JumpLinks
+          selection={selection}
+          to={[
+            { label: "Stories", count: stories.length, id: stories[0]?.id },
+            { label: "Efforts", count: efforts.length, id: efforts[0]?.path },
+            { label: "Code and tests", count: files.length, id: files[0]?.file.path },
+          ]}
+        />,
+      )}
+      selection={selection}
+      leaf={
+        effort ? (
+          <EffortLeaf ctx={ctx} effort={effort} />
+        ) : file ? (
+          <CodeLeaf file={file.file} cites={file.cites} />
+        ) : (
+          selection.selected && <ListedStory ctx={ctx} id={selection.selected} />
+        )
+      }
+    >
+      {groups.flatMap((g) => [
+        <Band
+          key={g.spec?.id ?? "stories"}
+          record={Boolean(subj.effort && g.spec)}
+          title={
+            subj.effort && g.spec ? (
+              <RecordLink path={g.spec.path}>{g.spec.title}</RecordLink>
+            ) : (
+              "Stories"
+            )
+          }
+          count={g.stories.length}
+        />,
+        ...g.stories.map((s) => (
+          <Row
+            key={s.id}
+            id={s.id}
+            mark={<StoryMark state={storyState(s, ctx).key} />}
+            title={<StoryName id={s.id} title={s.title} />}
+            {...openRecord({ path: s.path, kind: g.spec?.kind, params: { story: s.id } })}
+          >
+            {storyDate(ctx, s.id) && <StoryEfforts ctx={ctx} id={s.id} />}
+            {criteria.has(s.id) ? plural(criteria.get(s.id)!, "check") : null}
+          </Row>
+        )),
+      ])}
+      {efforts.length > 0 && <Band key="efforts" title="Efforts" count={efforts.length} />}
+      {efforts.map((e) => {
+        const entry = liveEntry(e, ctx);
+        const numbers = prsOf(ctx, e);
+        return (
+          <Row
+            key={e.path}
+            id={e.path}
+            title={e.name}
+            mark={<EffortMark position={ctx.positions.get(e.path)} />}
+            {...openTo({ effort: e, refName: entry?.ref.name, tip: entry?.ref.tip })}
+          >
+            {numbers.length ? <PrList prs={numbers} ctx={ctx} /> : "No pull request"}
+            {day(effortDate(e, ctx).date)}
+          </Row>
+        );
+      })}
+      {files.length > 0 && <Band key="code" title="Code and tests" count={files.length} />}
+      {files.map(({ file: f }) => (
+        <Row
+          key={f.path}
+          id={f.path}
+          title={f.path.split("/").pop()}
+          mark={<CodeIcon />}
+          {...openRecord({ path: f.path })}
+        >
+          <span title={f.path}>{f.path.split("/").slice(0, -1).join("/")}</span>
+          {isTest(f.path) ? "Test" : null}
+        </Row>
+      ))}
+      {!stories.length && !efforts.length && !files.length && (
+        <Empty title="Nothing follows from it yet">
+          It has no stories, no effort has worked on it, and no code or test cites it.
+        </Empty>
+      )}
+    </RecordLedger>
+  );
 }
 
 export default function Trace() {
   const params = useViewParams();
-  const nav = usePageNavigation();
+  const view = useOpenView();
   const path = typeof params.path === "string" ? params.path : "";
-  const { ctx, query, notices } = useDelivery({ live: true, history: true });
-  const subj = ctx && path ? subject(ctx, path) : null;
-  const specs = subj?.specs.slice(0, 5) ?? [];
-  const vars = Object.fromEntries(
-    specs.flatMap((s, i) => [
-      [`r${i}`, JSON.stringify(noteRef(s.path))],
-      [`p${i}`, s.path],
-    ]),
-  );
-  const read = useGraphQL<Read>(traceQuery(specs.length), vars, {
-    enabled: specs.length > 0,
-    partial: true,
-  });
+  const { ctx, query, notices, pending } = useDelivery({ live: true, history: true });
   const markReady = useMarkReady();
   useEffect(() => {
-    if (ctx && (read.data || !specs.length)) markReady();
-  }, [ctx, read.data, specs.length, markReady]);
-  const [hover, setHover] = useState<string | null>(null);
-  const efforts = ctx && subj ? effortsOf(ctx, subj) : [];
-  const shownStories = subj?.stories.slice(0, CAP) ?? [];
-  const shownEfforts = efforts.slice(0, CAP);
-  // Keyboard order: stories, then efforts; the marks that carry a route.
-  const chart = useChart(shownStories.length + shownEfforts.length);
-  const keyed =
-    chart.hot !== null && chart.hot < shownStories.length ? shownStories[chart.hot].id : null;
-  const focus = hover ?? keyed ?? (typeof params.story === "string" ? params.story : null);
-
-  if (!ctx || !subj)
+    if (ctx) markReady();
+  }, [ctx, markReady]);
+  const subj = ctx && path ? subject(ctx, path) : null;
+  if (ctx && subj)
     return (
-      <Page>
-        <AreaHeader title="Trace" />
-        <Section
-          title="Trace"
-          status={sectionStatus(query)}
-          what="the chain"
-          empty={ctx ? `No spec or effort at ${path || "(no path given)"}.` : undefined}
-        >
-          {() => null}
-        </Section>
+      <Page pending={pending}>
+        <Chain ctx={ctx} subj={subj} path={path} notices={notices} />
       </Page>
     );
-
-  const criteria = new Map<string, string[]>();
-  const code: CodePath[] = [];
-  let codeRead = true;
-  specs.forEach((_, i) => {
-    const s = read.data?.[`s${i}`] as Record<string, { stories?: Criteria[] | null } | null> | null;
-    const stories = STORY_TYPES.flatMap((t) => s?.[t]?.stories ?? []);
-    for (const st of stories)
-      criteria.set(
-        st.id.replace(/^\^/, ""),
-        (st.acceptanceCriteria?.criteria ?? []).map((c) => c.summary),
-      );
-    const c = (
-      read.data?.[`c${i}`] as {
-        codeForNote?: { available: boolean; code: CodePath[]; tests: CodePath[] };
-      } | null
-    )?.codeForNote;
-    if (!c?.available) codeRead = false;
-    for (const p of [...(c?.code ?? []), ...(c?.tests ?? [])])
-      if (!code.some((x) => x.path === p.path)) code.push(p);
-  });
-  const stories = subj.stories;
-  const storyEfforts = (id: string) => (ctx.frozenBy.get(id) ?? []).map((e) => e.path);
-  const lit = focus ? new Set(storyEfforts(focus)) : null;
-  const prs = efforts.flatMap((e) => prsOf(ctx, e).map((p) => ({ ...p, effort: e.path })));
-  const crit = stories.flatMap((s) =>
-    (criteria.get(s.id) ?? []).map((text, i) => ({ story: s.id, text, key: `${s.id}-${i}` })),
-  );
-  const columns = [
-    { title: "Spec", total: subj.specs.length },
-    { title: "Stories", total: stories.length },
-    { title: "Criteria", total: crit.length },
-    { title: "Efforts", total: efforts.length },
-    { title: "Pull requests", total: prs.length },
-    { title: "Code and tests", total: code.length },
-  ];
-  const more = (n: number) => (n > CAP ? <li className="aed-faint">and {n - CAP} more</li> : null);
-  const spec0 = subj.specs[0];
+  const flying = ctx ? flightRows(ctx).map((r) => r.effort) : [];
+  const byDate = (a: Effort, b: Effort) =>
+    String(effortDate(b, ctx).date ?? "").localeCompare(String(effortDate(a, ctx).date ?? ""));
   return (
-    <Page>
-      <AreaHeader title={`Trace: ${subj.id}`}>
-        {subj.title}: {plural(stories.length, "story", "stories")},{" "}
-        {plural(crit.length, "criterion", "criteria")}, {plural(efforts.length, "effort")},{" "}
-        {plural(prs.length, "pull request")}, and {plural(code.length, "code file")}.
-      </AreaHeader>
-      <Notices
-        items={[
-          ...notices,
-          ...(specs.length && read.data && !codeRead
-            ? ["Code links not read: code intelligence is not available for this repository."]
-            : []),
-        ]}
+    <Page title="Trace" pending={pending}>
+      <PickList
+        ctx={ctx}
+        query={query}
+        label="Records to trace"
+        what="specs and efforts"
+        partial={noticeOf(...(ctx && path ? [`No spec or effort is at ${path}.`] : []), ...notices)}
+        head="Pick a spec or an effort to trace"
+        bands={
+          ctx
+            ? [
+                { title: "Efforts in flight", efforts: flying },
+                {
+                  title: "Specs",
+                  specs: [...ctx.portfolio.specs].sort((a, b) =>
+                    String(b.lastUpdated ?? "").localeCompare(String(a.lastUpdated ?? "")),
+                  ),
+                },
+                {
+                  title: "Landed efforts",
+                  efforts: ctx.efforts.filter((e) => !flying.includes(e)).sort(byDate),
+                },
+              ]
+            : []
+        }
+        open={(at) => view(VIEW.trace, { path: at })}
+        empty="A trace starts from a spec or an effort. There are none here yet."
       />
-      <ChartBox chart={chart} label="Trace columns">
-        <div
-          className="aed-trace"
-          data-tracing={focus ? "" : undefined}
-          onMouseLeave={() => setHover(null)}
-        >
-          <section className="aed-hop" aria-label="Spec">
-            <h2>Spec {columns[0].total}</h2>
-            <ul>
-              {subj.specs.map((s) => (
-                <li key={s.id}>
-                  <RecordLink path={s.path}>{s.title}</RecordLink>{" "}
-                  <span className="aed-id">{s.id}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-          <section className="aed-hop" aria-label="Stories">
-            <h2>Stories {columns[1].total}</h2>
-            <ul>
-              {shownStories.map((s, i) => {
-                const state = storyState(s, ctx);
-                return (
-                  <li
-                    key={s.id}
-                    data-focus={focus === s.id ? "" : undefined}
-                    onMouseEnter={() => setHover(s.id)}
-                  >
-                    <span
-                      {...chart.item(i, `${s.id} ${s.title}: ${state.label}`, () =>
-                        nav.setViewParams({ story: s.id }),
-                      )}
-                    >
-                      <StateMark state={state.key} label="" />
-                    </span>{" "}
-                    <StoryLink
-                      story={{ id: s.id, path: s.path }}
-                      specKind={ctx.specsById.get(s.specId)?.kind}
-                      className="aed-title"
-                    >
-                      {s.title}
-                    </StoryLink>
-                  </li>
-                );
-              })}
-              {more(stories.length)}
-            </ul>
-          </section>
-          <section className="aed-hop" aria-label="Criteria">
-            <h2>Criteria {columns[2].total}</h2>
-            <ul>
-              {(focus ? crit.filter((c) => c.story === focus) : crit).slice(0, CAP).map((c) => (
-                <li key={c.key} data-focus={focus === c.story ? "" : undefined}>
-                  <span className="aed-id">{c.story.split("-").pop()}</span>{" "}
-                  <span className="aed-clamp">{c.text}</span>
-                </li>
-              ))}
-              {more(focus ? crit.filter((c) => c.story === focus).length : crit.length)}
-              {!read.data && specs.length > 0 && <li className="aed-muted">Reading criteria…</li>}
-            </ul>
-          </section>
-          <section className="aed-hop" aria-label="Efforts">
-            <h2>Efforts {columns[3].total}</h2>
-            <ul>
-              {shownEfforts.map((e, i) => {
-                // A branch-only effort is not indexed; it opens from the branch it was read on.
-                const entry = e.onDefault ? null : liveEntry(e, ctx);
-                return (
-                  <li key={e.path} data-focus={lit?.has(e.path) ? "" : undefined}>
-                    <span
-                      {...chart.item(
-                        shownStories.length + i,
-                        `${e.id} ${e.name}: ${ctx.positions.get(e.path)?.label}`,
-                        () =>
-                          entry
-                            ? nav.openView(
-                                VIEW.branch,
-                                STANDALONE,
-                                branchParams(e.path, entry.ref.name, entry.ref.tip),
-                              )
-                            : nav.openNode(noteRef(e.path)),
-                      )}
-                    >
-                      <EffortLink effort={e} refName={entry?.ref.name} tip={entry?.ref.tip}>
-                        {e.name}
-                      </EffortLink>
-                    </span>{" "}
-                    <span className="aed-faint">{ctx.positions.get(e.path)?.label}</span>
-                  </li>
-                );
-              })}
-              {more(efforts.length)}
-              {!efforts.length && (
-                <li className="aed-muted">No effort has frozen these stories.</li>
-              )}
-            </ul>
-          </section>
-          <section className="aed-hop" aria-label="Pull requests">
-            <h2>Pull requests {columns[4].total}</h2>
-            <ul>
-              {prs.slice(0, CAP).map((p) => (
-                <li key={`${p.effort}-${p.n}`} data-focus={lit?.has(p.effort) ? "" : undefined}>
-                  {p.url ? (
-                    <a className="aed-pl" href={p.url} target="_blank" rel="noreferrer">
-                      {p.n}
-                    </a>
-                  ) : (
-                    <span className="aed-num">{p.n}</span>
-                  )}{" "}
-                  <span className="aed-faint">{ctx.effortsByPath.get(p.effort)?.id}</span>
-                </li>
-              ))}
-              {more(prs.length)}
-              {!prs.length && (
-                <li className="aed-muted">
-                  {efforts.length
-                    ? "No effort here records a pull request yet."
-                    : "None without an effort."}
-                </li>
-              )}
-            </ul>
-          </section>
-          <section className="aed-hop" aria-label="Code and tests">
-            <h2>Code and tests {columns[5].total}</h2>
-            <ul>
-              {code.slice(0, CAP).map((c) => (
-                <li key={c.path}>
-                  <RecordLink path={c.path} className="aed-pl">
-                    {c.path.split("/").pop()}
-                  </RecordLink>
-                  <span className="aed-sub aed-id">{c.path}</span>
-                </li>
-              ))}
-              {more(code.length)}
-              {!code.length && (
-                <li className="aed-muted">No code or test cites {spec0 ? spec0.id : "it"}.</li>
-              )}
-            </ul>
-          </section>
-        </div>
-      </ChartBox>
-      <p className="aed-cap">
-        Each column is one hop from {spec0 ? spec0.id : "the subject"}: its stories with their
-        derived state, their acceptance criteria, the efforts that froze them, those efforts' pull
-        requests, and code or tests that cite the spec. Hover or focus a story to mark its route;
-        Enter pins it.
-      </p>
-      <Twin>
-        <table className="aed-table">
-          <thead>
-            <tr>
-              <th>Story</th>
-              <th>State</th>
-              <th>Criteria</th>
-              <th>Efforts</th>
-              <th>Pull requests</th>
-            </tr>
-          </thead>
-          <tbody>
-            {stories.map((s) => {
-              const es = ctx.frozenBy.get(s.id) ?? [];
-              return (
-                <tr key={s.id}>
-                  <td data-label="Story">
-                    {s.id} {s.title}
-                  </td>
-                  <td data-label="State">{storyState(s, ctx).label}</td>
-                  <td data-label="Criteria" className="aed-num">
-                    {criteria.get(s.id)?.length ?? "—"}
-                  </td>
-                  <td data-label="Efforts">{es.map((e) => e.id).join(", ") || "none"}</td>
-                  <td data-label="Pull requests">
-                    {es.flatMap((e) => prsOf(ctx, e).map((p) => p.n)).join(", ") || "none"}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </Twin>
     </Page>
   );
 }

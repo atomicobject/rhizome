@@ -1,23 +1,9 @@
 import { expect, it } from "vitest";
-import { readableTitle } from "./briefing-activity.tsx";
+import { readableTitle } from "./briefing-parts.tsx";
 
-import {
-  BURST,
-  NOW,
-  PATHS,
-  RECORDS_DATA,
-  RELEASE_GUIDE,
-  TYPE_DOCS,
-} from "./__fixtures__/groups.ts";
+import { NOW, PATHS, RECORDS_DATA, RELEASE_GUIDE, TYPE_DOCS } from "./__fixtures__/groups.ts";
 import { fixtureModel } from "./__fixtures__/harness.tsx";
-import {
-  BURST_SIZE,
-  boundary,
-  inMotion,
-  needsAttention,
-  recentChanges,
-  type AttentionSignal,
-} from "./activity.ts";
+import { boundary, inMotion, needsAttention, type AttentionSignal } from "./activity.ts";
 import { isJsonObject } from "./api.ts";
 import { linkGraph } from "./graph.ts";
 import type { GroupRecord } from "./model.ts";
@@ -342,40 +328,6 @@ it("takes key text from the profile's key text fields", () => {
     label: null,
     text: "Rebuild checkout around saved payment methods.",
   });
-});
-
-it("lists changes newest first by day, collapsing a burst in one minute", () => {
-  const days = recentChanges(planning, 6);
-
-  const moments = days.map((day) =>
-    day.moments.map((moment) => (moment.burst ? moment.byMember : titles(moment.records))),
-  );
-
-  expect(moments).toEqual([
-    [["Checkout redesign"], ["Tax rounding"]],
-    [
-      [
-        { member: "Area", count: 2 },
-        { member: "Release", count: 2 },
-      ],
-      ["Fall checklist"],
-    ],
-    [["Gift cards"]],
-    // The limit counts lines: the burst is one, so Wishlist and older fall off.
-    [["Login loop"]],
-  ]);
-  expect(days[1].moments[0]).toMatchObject({ burst: true, time: BURST + 30_000 });
-  expect(days[1].moments[0].records).toHaveLength(BURST_SIZE);
-  expect(new Set(days.map((day) => day.day)).size).toBe(days.length);
-});
-
-it("does not collapse fewer than four changes in a minute", () => {
-  const records = [...planning.records.values()].filter((record) => record.path !== PATHS.loopB);
-  const model = { ...planning, records: new Map(records.map((record) => [record.key, record])) };
-  const burst = recentChanges(model, 20)[1].moments[0];
-
-  expect(burst.burst).toBe(false);
-  expect(titles(burst.records)).toEqual(["Loop A", "Winter release", "Fall release"]);
 });
 
 it("counts notes outside the group by resolved type, excluding the guide", () => {

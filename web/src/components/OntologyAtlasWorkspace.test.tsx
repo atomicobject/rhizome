@@ -82,7 +82,9 @@ describe("OntologyAtlasWorkspace sidebar", () => {
     fireEvent.click(within(nav).getByRole("button", { name: "Documents (3)" }));
 
     expect(window.location.pathname).toBe("/ontology/type/Document");
-    expect(await screen.findByRole("heading", { name: "Document", level: 2 })).toBeVisible();
+    expect(
+      within(await screen.findByRole("banner")).getByRole("heading", { name: "Document" }),
+    ).toBeVisible();
     expect(within(nav).getByRole("button", { name: "Documents (3)" })).toHaveAttribute(
       "aria-current",
       "page",
@@ -119,5 +121,36 @@ describe("OntologyAtlasWorkspace sidebar", () => {
     fireEvent.click(within(sidebar).getByRole("button", { name: "Retry" }));
     expect(await within(sidebar).findByRole("button", { name: "Delivery" })).toBeVisible();
     expect(within(sidebar).queryByRole("status")).toBeNull();
+  });
+
+  it("lists the types by group, opens one beside the list, and returns to it from its page", async () => {
+    http.json("GET", "/api/v1/ontology/atlas", {
+      schemaPresent: true,
+      types: [
+        {
+          count: 2,
+          type: { name: "Spec", description: "Says what to build.", implements: ["Document"] },
+        },
+        { count: 0, type: { name: "Story", locator: "EMBEDDED", fields: [] } },
+      ],
+      interfaces: [{ name: "Document", fields: [] }],
+    });
+    render(<OntologyAtlasWorkspace />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Types" }));
+    expect(window.location.pathname).toBe("/ontology/types");
+
+    const list = await screen.findByRole("table", { name: "Types" });
+    expect(await within(list).findByRole("heading", { name: /^Delivery/ })).toBeVisible();
+    expect(screen.getByText("2 types and 1 interface.")).toBeVisible();
+    expect(screen.getByText(/One type has no records yet/)).toBeVisible();
+
+    fireEvent.click(within(list).getByText("Spec"));
+    expect(window.location.search).toBe("?open=Spec");
+    expect(await screen.findByRole("heading", { name: "Spec", level: 2 })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("link", { name: /^Open type/ }));
+    expect(window.location.pathname).toBe("/ontology/type/Spec");
+    fireEvent.click(await screen.findByRole("button", { name: "Types" }));
+    expect(window.location.pathname + window.location.search).toBe("/ontology/types?open=Spec");
   });
 });

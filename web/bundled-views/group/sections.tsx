@@ -1,49 +1,77 @@
-// Sections (SPEC-0111): each member of the group as a compact table of its most
-// advanced, then newest, records. Hierarchical members render as tree tables.
-import { Info } from "lucide-react";
-import { RelativeTime, openCollection, typeLabel, type ViewModuleProps } from "@rhizome/kit";
-import { useMemo } from "react";
-
+// Sections (SPEC-0111): each member of the group as one band of the Ledger,
+// with its most advanced, then newest, records under it. Hierarchical members
+// nest. A member without records has no band. The leaf holds the open record,
+// its other fields, and what it links with.
 import {
+  Answer,
+  Band,
   Dash,
-  GroupFacts,
-  GroupPage,
-  IssueCount,
-  LifecycleCounts,
-  LifecycleLabel,
-  LinkedTitles,
-  MemberHeading,
-  RecordMark,
-  RecordTitle,
-  openMemberIssues,
-} from "./components.tsx";
+  Empty,
+  HighlightProvider,
+  Ledger,
+  MoreToggle,
+  Names,
+  NoteLink,
+  RelativeTime,
+  Row,
+  openCollection,
+  openNode,
+  orderedEnumValues,
+  useLedgerSelection,
+  type LedgerColumn,
+  type ViewModuleProps,
+} from "@rhizome/kit";
+import { ArrowUpRight } from "lucide-react";
+import { useMemo, type ReactNode } from "react";
+
+import { lower, plural } from "./briefing-parts.tsx";
+import { openMemberIssues } from "./components.tsx";
 import {
   linkGraph,
   sectionColumns,
   sectionOrder,
   sectionRows,
   type SectionColumn,
-  type TreeNode,
 } from "./graph.ts";
-import { MoreToggle, lower } from "./briefing-parts.tsx";
+import {
+  GroupProblems,
+  MissingGroup,
+  NestedTitle,
+  RecordLeaf,
+  RowMark,
+  fmt,
+  inWords,
+  ledgerState,
+  list,
+  shownValue,
+  typeName,
+} from "./group-ledger.tsx";
 import { useGroupModel } from "./load.ts";
-import { useRememberedOpen } from "./remembered.ts";
 import {
   fieldLabel,
   fieldValue,
-  firstSentence,
   isEmptyValue,
   lifecycleValue,
   linkTargets,
   memberLabel,
-  valueText,
   type GroupModel,
   type GroupRecord,
   type Member,
-  type MemberField,
 } from "./model.ts";
+import { useRememberedOpen } from "./remembered.ts";
 
 import "./trace-sections.css";
+
+/** Rows shown per member before "Show N more". */
+export const SECTION_ROWS = 8;
+
+/** Fields shown beside the title; the leaf has the others. */
+const DETAILS = 2;
+
+/** Members the answer names before it only counts them. */
+const NAMED = 5;
+
+type DetailColumn = Exclude<SectionColumn, { kind: "lifecycle" }>;
 
 /** True when one concrete type holds more than 90% of the member's records. */
 function oneTypeDominates(member: Member) {
@@ -54,269 +82,272 @@ function oneTypeDominates(member: Member) {
   return Math.max(0, ...counts.values()) > member.records.length * 0.9;
 }
 
-/** Rows shown per member before "Show N more". */
-export const SECTION_ROWS = 8;
+/** The fields beside a member's titles. Its status is the mark before them. */
+const detailColumns = (member: Member, shown: readonly GroupRecord[]) =>
+  sectionColumns(member, shown)
+    .filter(
+      (column): column is DetailColumn =>
+        column.kind === "field" || (column.kind === "type" && !oneTypeDominates(member)),
+    )
+    .slice(0, DETAILS);
 
-function columnLabel(member: Member, column: SectionColumn) {
-  if (column.kind === "type") return "Type";
+function Detail({
+  model,
+  record,
+  column,
+}: {
+  model: GroupModel;
+  record: GroupRecord;
+  column: DetailColumn;
+}) {
+  if (column.kind === "type") return typeName(model, record.type);
 
-  // Every lifecycle reads as "Status", whatever its field is called ("Spec status").
-  return column.kind === "lifecycle" ? "Status" : column.label;
-}
+  const { field } = column;
 
-function FieldCell({ record, field }: { record: GroupRecord; field: MemberField }) {
   if (field.kind === "link") {
-    return (
-      <LinkedTitles
-        notes={linkTargets(record, { field: field.name, declaredBy: field.declaredBy })}
-      />
+    const notes = linkTargets(record, { field: field.name, declaredBy: field.declaredBy });
+
+    if (notes.length === 0) return <Dash />;
+
+    return notes.length === 1 ? (
+      <NoteLink path={notes[0].path} className="tr-chip">
+        {notes[0].title}
+      </NoteLink>
+    ) : (
+      <Names names={notes.map((note) => note.title)} />
     );
   }
 
   const value = fieldValue(record, field);
 
-  if (isEmptyValue(value)) return <Dash />;
-
-  const label = field.values.find((entry) => entry.name === value)?.label;
-
-  return <span className="gv-clamp">{label ?? valueText(value)}</span>;
+  return isEmptyValue(value) ? <Dash /> : shownValue(field, value);
 }
 
-function Cell({
-  model,
-  member,
-  record,
-  column,
-}: {
-  model: GroupModel;
-  member: Member;
-  record: GroupRecord;
-  column: SectionColumn;
-}) {
-  if (column.kind === "type") {
-    const labels = model.typeLabels.get(record.type);
+/** "4 active, 112 complete, 1 archived": the statuses the member's records hold, in lifecycle order. */
+function stages(member: Member) {
+  const counts = new Map<string | null, number>();
 
-    return <span>{labels ? typeLabel(labels) : fieldLabel(record.type)}</span>;
+  for (const record of member.records) {
+    const value = lifecycleValue(member, record);
+    counts.set(value, (counts.get(value) ?? 0) + 1);
   }
 
-  if (column.kind === "lifecycle") return <LifecycleLabel member={member} record={record} />;
+  return orderedEnumValues(member.lifecycle?.values ?? [])
+    .flatMap(({ name, label }) => {
+      const count = counts.get(name);
 
-  return <FieldCell record={record} field={column.field} />;
+      return count ? [`${fmt(count)} ${lower(label ?? fieldLabel(name))}`] : [];
+    })
+    .join(", ");
 }
 
-function Row({
-  model,
-  member,
-  node,
-  columns,
-  marked,
-}: {
-  model: GroupModel;
-  member: Member;
-  node: TreeNode;
-  columns: readonly SectionColumn[];
-  /** False when the section's rows share one status, which the heading already counts. */
-  marked: boolean;
-}) {
-  const { record, depth, parent } = node;
-  const lifecycleShown = !marked || columns.some((column) => column.kind === "lifecycle");
+function SectionsAnswer({ model, members }: { model: GroupModel; members: readonly Member[] }) {
+  const total = members.reduce((sum, member) => sum + member.count, 0);
+
+  const verdict =
+    members.length > NAMED
+      ? `${fmt(total)} notes in ${members.length} types,`
+      : `${list.format(members.map((member) => inWords(model, member, member.count)))},`;
 
   return (
-    <tr data-record-key={record.key} data-depth={depth || undefined}>
-      <td>
-        <div className="gv-title" style={{ paddingLeft: depth * 16 }}>
-          {depth > 0 && <span className="gv-branch" aria-hidden="true" />}
-          {/* The Status column already names the lifecycle value. */}
-          {!lifecycleShown && <RecordMark member={member} record={record} />}
-          <RecordTitle record={record} />
-          {parent && <span className="sr-only">, under {parent.title}</span>}
-          <IssueCount record={record} />
-        </div>
-        {record.summary && (
-          <div
-            className="gv-summary"
-            style={{ marginLeft: depth * 16 + (lifecycleShown ? 0 : 16) }}
-          >
-            {record.summary}
-          </div>
-        )}
-      </td>
-      {columns.map((column) => (
-        <td
-          key={column.kind === "field" ? column.id : column.kind}
-          className={
-            column.kind === "lifecycle"
-              ? "gv-col-status"
-              : column.kind === "type"
-                ? "gv-col-type"
-                : undefined
-          }
-        >
-          <Cell model={model} member={member} record={record} column={column} />
-        </td>
-      ))}
-      <td className="gv-age gv-right">
-        {record.updatedAt === null ? <Dash /> : <RelativeTime value={record.updatedAt} />}
-      </td>
-    </tr>
+    <Answer
+      verdict={verdict}
+      after={
+        model.guide && (
+          <p className="tr-quiet">
+            Guide: <NoteLink path={model.guide.path}>{model.guide.title}</NoteLink>
+          </p>
+        )
+      }
+    >
+      <GroupProblems model={model} />
+    </Answer>
   );
 }
 
-function Section({ model, member }: { model: GroupModel; member: Member }) {
-  const rows = useMemo(() => sectionRows(member), [member]);
-  const expanded = useRememberedOpen("sections.expanded");
-  const open = expanded.isOpen(member.name, false);
-  const shown = open ? rows : rows.slice(0, SECTION_ROWS);
-
-  // A section whose records all share one status omits it: the heading's
-  // counts already say it, including records behind Show more.
-  const oneStatus =
-    Boolean(member.lifecycle) &&
-    new Set(rows.map((node) => lifecycleValue(member, node.record))).size <= 1;
-
-  // An interface's Type column says nothing when one type holds nearly every record.
-  const columns = sectionColumns(
-    member,
-    shown.map((node) => node.record),
-  ).filter(
-    (column) =>
-      (column.kind !== "type" || !oneTypeDominates(member)) &&
-      (column.kind !== "lifecycle" || !oneStatus),
-  );
-
-  const label = memberLabel(model, member, { plural: true });
-  const total = Math.max(member.count, rows.length);
-
-  return (
-    <section className="gv-section" id={sectionId(member)} aria-label={label}>
-      <header className="gv-section-head">
-        <h2>
-          <MemberHeading model={model} member={member} />
-        </h2>
-        <span className="gv-num">{member.count}</span>
-        {member.description && <span className="gv-desc">{firstSentence(member.description)}</span>}
-        <span
-          className="rz-info"
-          tabIndex={0}
-          title={member.lifecycle ? "Most advanced first, then newest" : "Newest first"}
-          aria-label={member.lifecycle ? "Most advanced first, then newest" : "Newest first"}
-        >
-          <Info size={14} aria-hidden="true" />
-        </span>
-        {member.issueCount > 0 && (
-          <button type="button" className="gv-issues" onClick={() => openMemberIssues(member)}>
-            {member.issueCount} {member.issueCount === 1 ? "issue" : "issues"}
-          </button>
-        )}
-        <LifecycleCounts member={member} />
-      </header>
-      {rows.length === 0 ? (
-        <p className="gv-none">None recorded yet.</p>
-      ) : (
-        <table className="gv-table">
-          <thead>
-            <tr>
-              <th scope="col">Title</th>
-              {columns.map((column) => (
-                <th
-                  scope="col"
-                  key={column.kind === "field" ? column.id : column.kind}
-                  className={
-                    column.kind === "lifecycle"
-                      ? "gv-col-status"
-                      : column.kind === "type"
-                        ? "gv-col-type"
-                        : undefined
-                  }
-                >
-                  {columnLabel(member, column)}
-                </th>
-              ))}
-              <th scope="col" className="gv-right gv-changed">
-                Changed
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((node) => (
-              <Row
-                key={node.record.key}
-                model={model}
-                member={member}
-                node={node}
-                columns={columns}
-                marked={!oneStatus}
-              />
-            ))}
-          </tbody>
-        </table>
-      )}
-      {rows.length > SECTION_ROWS && (
-        <p className="gv-foot">
-          <MoreToggle
-            hidden={rows.length - SECTION_ROWS}
-            open={open}
-            onToggle={() => expanded.setOpen(member.name, !open)}
-          />
-        </p>
-      )}
-      {open && total > rows.length && (
-        <p className="gv-foot">
-          <button
-            type="button"
-            className="gv-link gv-more"
-            onClick={() => openCollection(member.name)}
-          >
-            Open {lower(label)}
-          </button>
-        </p>
-      )}
-    </section>
-  );
-}
-
-function SectionsBody({ model }: { model: GroupModel }) {
+function Sections({ model, partial }: { model: GroupModel; partial: ReactNode }) {
   const graph = useMemo(() => linkGraph(model), [model]);
-  const members = useMemo(() => sectionOrder(model, graph), [model, graph]);
+
+  const members = useMemo(
+    () =>
+      sectionOrder(model, graph).filter((member) => member.count > 0 || member.records.length > 0),
+    [model, graph],
+  );
+
+  const expanded = useRememberedOpen("sections.expanded");
+  const folded = useRememberedOpen("sections.open");
+
+  const sections = members.map((member) => {
+    const rows = sectionRows(member);
+    // A lone member has the page to itself.
+    const all = members.length === 1 || expanded.isOpen(member.name, false);
+    const shown = all ? rows : rows.slice(0, SECTION_ROWS);
+
+    return {
+      member,
+      rows,
+      all,
+      open: folded.isOpen(member.name, true),
+      shown,
+      details: detailColumns(
+        member,
+        shown.map((node) => node.record),
+      ),
+    };
+  });
+
+  const ids = sections.flatMap(({ open, shown }) =>
+    open ? shown.map((node) => node.record.key) : [],
+  );
+
+  const selection = useLedgerSelection({ ids, param: "open" });
+
+  const record =
+    selection.selected === undefined ? undefined : model.records.get(selection.selected);
+
+  const width = Math.max(0, ...sections.map(({ details }) => details.length));
+
+  const columns = useMemo(
+    (): LedgerColumn[] => [
+      { label: "Note", width: "minmax(0, 1.7fr)" },
+      ...Array.from({ length: width }, (_, index): LedgerColumn => ({
+        // Each band names its own.
+        label: "",
+        width: "minmax(0, 1fr)",
+        narrow: index > 0 ? "hide" : undefined,
+      })),
+      { label: "Changed", width: "58px", align: "end" },
+    ],
+    [width],
+  );
 
   return (
-    <>
-      <GroupFacts model={model} />
-      {members.length > 1 && (
-        <nav className="gv-jump" aria-label="Jump to section">
-          <span className="gv-jump-label">Jump to</span>
-          {members.map((member) => (
-            <button
-              key={member.name}
-              type="button"
-              className="gv-link"
-              disabled={member.count === 0}
-              data-empty={member.count === 0 || undefined}
-              aria-label={`${memberLabel(model, member, { plural: true })} ${member.count}`}
-              title={`${memberLabel(model, member, { plural: true })} ${member.count}`}
-              onClick={() =>
-                document
-                  .getElementById(sectionId(member))
-                  ?.scrollIntoView({ behavior: "smooth", block: "start" })
+    <HighlightProvider>
+      <Ledger
+        label={`${model.name} by type`}
+        columns={columns}
+        selection={selection}
+        leaf={record && <RecordLeaf model={model} graph={graph} record={record} />}
+        what="the group"
+        partial={partial}
+        answer={members.length > 0 && <SectionsAnswer model={model} members={members} />}
+      >
+        {sections.flatMap(({ member, rows, all, open, shown, details }) => {
+          const label = memberLabel(model, member, { plural: true });
+          const held = stages(member);
+          const total = Math.max(member.count, rows.length);
+
+          return [
+            <Band
+              key={`band:${member.name}`}
+              title={label}
+              count={fmt(member.count)}
+              note={
+                (held || member.issueCount > 0) && (
+                  <>
+                    {/* First, so a narrow band cuts the stages and never the problems. */}
+                    {member.issueCount > 0 && (
+                      <button
+                        type="button"
+                        className="tr-problems"
+                        onClick={() => openMemberIssues(member)}
+                      >
+                        {fmt(member.issueCount)} {plural(member.issueCount, "problem", "problems")}
+                      </button>
+                    )}
+                    {held && member.issueCount > 0 && ", "}
+                    {held}
+                  </>
+                )
               }
+              open={open}
+              onToggle={() => folded.setOpen(member.name, !open)}
             >
-              {memberLabel(model, member, { plural: true })}{" "}
-              <span className="num">{member.count}</span>
-            </button>
-          ))}
-        </nav>
-      )}
-      {members.map((member) => (
-        <Section key={member.name} model={model} member={member} />
-      ))}
-    </>
+              {Array.from({ length: width }, (_, index) => {
+                const column = details.at(index);
+
+                return column && (column.kind === "type" ? "Type" : column.label);
+              })}
+              <button
+                type="button"
+                className="tr-open"
+                aria-label={`Open the list of ${lower(label)}`}
+                title={`Open the list of ${lower(label)}`}
+                onClick={() => openCollection(member.name)}
+              >
+                <ArrowUpRight aria-hidden="true" />
+              </button>
+            </Band>,
+            ...(open ? shown : []).map(({ record: each, depth, parent }) => (
+              <Row
+                key={each.key}
+                id={each.key}
+                mark={<RowMark member={member} record={each} />}
+                title={<NestedTitle record={each} depth={depth} parent={parent} />}
+                onOpen={(options) => openNode(each.ref, options)}
+              >
+                {Array.from({ length: width }, (_, index) => {
+                  const column = details.at(index);
+
+                  return column && <Detail model={model} record={each} column={column} />;
+                })}
+                {each.updatedAt !== null && <RelativeTime value={each.updatedAt} />}
+              </Row>
+            )),
+            open &&
+              (rows.length > shown.length ||
+                (all && members.length > 1 && rows.length > SECTION_ROWS)) && (
+                <div key={`more:${member.name}`} role="row" className="rz-grid tr-more">
+                  <div role="cell" />
+                  <div role="cell">
+                    <MoreToggle
+                      hidden={rows.length - SECTION_ROWS}
+                      open={all}
+                      onToggle={() => expanded.setOpen(member.name, !all)}
+                    />
+                    {all && total > rows.length && (
+                      <button
+                        type="button"
+                        className="rz-text-button rz-more"
+                        onClick={() => openCollection(member.name)}
+                      >
+                        Open all {fmt(total)}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ),
+          ];
+        })}
+        {members.length === 0 && (
+          <Empty title={`No notes in ${model.name} yet`}>
+            It holds{" "}
+            {list.format(
+              model.members.map((member) => lower(memberLabel(model, member, { plural: true }))),
+            )}
+            . Overview says what each one is for.
+          </Empty>
+        )}
+      </Ledger>
+    </HighlightProvider>
   );
 }
 
-const sectionId = (member: Member) => `section-${member.name}`;
+const WAITING: readonly LedgerColumn[] = [{ label: "" }];
 
-export default function Sections(_props: ViewModuleProps) {
+export default function SectionsView(_props: ViewModuleProps) {
   const state = useGroupModel();
+  const { status, partial } = ledgerState(state);
 
-  return <GroupPage state={state}>{(model) => <SectionsBody model={model} />}</GroupPage>;
+  return (
+    <main aria-busy={(state.status === "ready" && state.refreshing) || undefined}>
+      {state.status === "ready" ? (
+        <Sections model={state.model} partial={partial} />
+      ) : (
+        <Ledger label="Notes by type" columns={WAITING} status={status} what="the group">
+          <MissingGroup state={state} />
+        </Ledger>
+      )}
+    </main>
+  );
 }

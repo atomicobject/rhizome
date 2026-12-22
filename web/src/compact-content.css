@@ -1,60 +1,13 @@
 :where(:root[data-phone]) {
-  .view-header__title-row {
-    height: auto;
-    min-height: 48px;
-    flex-wrap: wrap;
-    gap: 4px 8px;
-    padding: 6px 14px;
-  }
-
-  .view-header h2 {
-    flex: 1 1 auto;
-    min-width: 0;
-    max-width: 100%;
-  }
-
-  .view-header__tabs {
-    padding-inline: 14px;
-    gap: 8px;
-    height: 44px;
-  }
-
-  .view-header__tools,
-  .workspace-home__tools,
   .configured-view__toolbar,
   .configured-view__filters-actions {
     max-width: 100%;
     flex-wrap: wrap;
   }
 
-  .workspace-home__tools {
-    gap: 8px;
-  }
-
-  .workspace-home__find kbd,
   .agent-composer__bar kbd,
   .agent-thread--empty .agent-thread__main::after {
     display: none;
-  }
-
-  .workspace-home__floor,
-  .workspace-home__pairs,
-  .workspace-home__compact {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .notes-shell .ontology-pane__controls {
-    flex-wrap: wrap;
-    padding-inline: 12px;
-    gap: 4px 8px;
-  }
-
-  .notes-shell .ontology-pane__controls > .ontology-pane__toolbar-path {
-    flex: 1 1 65%;
-  }
-
-  .notes-shell .ontology-pane__controls > .view-selector {
-    flex: 1 1 auto;
   }
 
   .ontology-pane__toolbar-path.middle-truncate {
@@ -65,9 +18,7 @@
     overflow-wrap: anywhere;
   }
 
-  .search-workspace__result-source > .middle-truncate,
-  .middle-truncate.ontology-pane__toolbar-path > span,
-  .search-workspace__result-source .middle-truncate > span {
+  .middle-truncate.ontology-pane__toolbar-path > span {
     display: inline;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -76,12 +27,8 @@
   .markdown,
   .body-narrative,
   .ontology-pane__title,
-  .search-workspace__result,
   .chat-message,
-  .agent-message,
-  .task-head,
-  .task-run__head,
-  .problem-detail {
+  .agent-message {
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -139,8 +86,7 @@
   .draft-field > :is(textarea, .draft-field__layer),
   .markdown-editor .cm-content,
   .configured-view__search,
-  .configured-view__filter-row :is(input, select),
-  .search-workspace__filters input {
+  .configured-view__filter-row :is(input, select) {
     font-size: 16px;
   }
 
@@ -153,15 +99,19 @@
     grid-template-columns: minmax(0, 1fr) 34%;
   }
 
-  .workspace-home__pin,
   .agent-session__delete,
   .body-section__open,
   .body-disclosure__chevron,
   .mermaid-block--editor::after,
   .configured-card__move,
-  .configured-view__relation-edit,
-  .configured-view__check-cell input {
+  .configured-view__relation-edit {
     opacity: 1;
+  }
+
+  /* Room for Move, now that it always shows. */
+  .configured-card--board .configured-card__foot,
+  .configured-card--inline > .configured-card__end {
+    padding-right: 34px;
   }
 
   .configured-view__bulk-bar {
@@ -183,39 +133,15 @@
     min-height: 36px;
   }
 
-  .configured-card__move {
-    min-width: 44px;
-    color: var(--link);
-  }
-
   .configured-card__move-menu {
     max-height: 45dvh;
     overflow-y: auto;
-  }
-
-  .configured-view__check-cell input {
-    width: 22px;
-    height: 22px;
-  }
-
-  .configured-view__table :is(th, td).configured-view__check-cell {
-    width: 44px;
-    padding-inline: 10px;
   }
 
   .configured-view__filters {
     max-height: 48dvh;
     overflow-y: auto;
     padding: 10px 12px;
-  }
-
-  .view-header .configured-view__find-wrap:has(input:focus) .configured-view__find {
-    position: fixed;
-    inset: 8px 8px auto;
-    width: auto;
-    height: 44px;
-    z-index: 30;
-    box-shadow: var(--shadow);
   }
 
   .configured-view__filter-row {
@@ -251,14 +177,11 @@
 
   .graph-container .zoom-btn,
   .chat-pane-actions button,
-  .chat-tabs__close,
-  .workspace-home__pin {
+  .chat-tabs__close {
     min-width: 44px;
     min-height: 44px;
   }
 
-  .workspace-home__find,
-  .workspace-home__button,
   .chat-starters button,
   .agent-composer__bar button,
   .chat-agent-trigger,
@@ -266,47 +189,7 @@
   .configured-view__tool-button,
   .configured-view__menu-toggle,
   .configured-view__filter-row :is(select, input, button),
-  .configured-card__move,
   .configured-card__move-menu button,
-  .search-workspace__filters :is(input, select),
-  .task-back,
-  .task-table__open,
-  .problems-toolbar button,
-  .problems-row {
-    min-height: 44px;
-  }
-
-  .validation-checks__list {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .validation-checks__list li > * {
-    padding-right: 8px;
-    overflow-wrap: anywhere;
-  }
-
-  .task-table {
-    min-width: 640px;
-  }
-
-  .task-table :is(th, td):first-child {
-    width: 180px;
-  }
-  .task-table :is(th, td):nth-child(2) {
-    width: 138px;
-  }
-
-  .task-local__path {
-    max-width: 100%;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .task-button,
-  .task-ghost-button,
-  .task-icon-button,
-  .problems-toolbar :is(select, input),
-  .problem-detail__back,
   .body-section__open,
   .ontology-pane__controls button,
   .configured-view__enum-trigger,
@@ -347,27 +230,11 @@
     min-width: 44px;
     min-height: 44px;
   }
-}
 
-.configured-view__edit-title {
-  display: none;
-}
-
-@media (pointer: coarse) {
-  .configured-view__table td:has(.configured-view__edit-title) {
-    position: relative;
-    padding-right: 44px;
-  }
-
-  .configured-view__edit-title {
-    display: grid;
-    place-items: center;
-    position: absolute;
-    inset: 0 0 0 auto;
-    width: 44px;
-    padding: 0;
-    border: none;
-    background: transparent;
-    color: var(--muted);
+  /* Run keeps its 44px target but fills only the middle of the bar. */
+  .graphql-explorer .graphiql-toolbar button.graphiql-execute-button {
+    border: 5px solid transparent;
+    border-radius: 12px;
+    background-clip: padding-box;
   }
 }

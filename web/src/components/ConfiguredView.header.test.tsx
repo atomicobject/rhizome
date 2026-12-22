@@ -6,25 +6,25 @@ import { useViewHeaderSlotRefs, ViewHeader, ViewHeaderSlotsProvider } from "./Co
 import { TypeWorkspaceHeader } from "./TypeWorkspaceHeader";
 import { typeView } from "./ConfiguredView.typeFixtures";
 
-function Page() {
+function Page(props: Parameters<typeof typeView>[0]) {
   const header = useViewHeaderSlotRefs();
 
   return (
     <ViewHeaderSlotsProvider value={header.slots}>
       <ViewHeader
         title="Specs"
-        description="Contracts the product commits to."
+        about="Contracts the product commits to."
         countRef={header.countRef}
         toolsRef={header.toolsRef}
         tabs={<span>Tabs</span>}
       />
-      {typeView({ embedded: true })}
+      {typeView(props)}
     </ViewHeaderSlotsProvider>
   );
 }
 
 describe("view header slots", () => {
-  it("puts an embedded view's count, Find, Filter, and View on the page's title row", () => {
+  it("puts a view's count, Filter, Display, and Find on the page's title row", () => {
     render(<Page />);
 
     const header = screen.getByRole("banner");
@@ -35,10 +35,20 @@ describe("view header slots", () => {
     // The view's own row count, beside the title.
     expect(header.querySelector(".view-header__count")).toHaveTextContent(/^\d+$/);
     expect(document.querySelector(".configured-view__toolbar")).toBeNull();
+    // The description waits behind the title's info mark.
+    expect(
+      within(header).getByRole("button", { name: "About this page" }),
+    ).toHaveAccessibleDescription("Contracts the product commits to.");
+  });
+
+  it("shows no count until the first read has one", () => {
+    render(<Page execution={null} loading />);
+
+    expect(document.querySelector(".view-header__count")).toBeEmptyDOMElement();
   });
 
   it("keeps the tools in a row of their own when no page header encloses the view", () => {
-    render(typeView({ embedded: true }));
+    render(typeView({}));
 
     const toolbar = document.querySelector<HTMLElement>(".configured-view__toolbar");
 
@@ -49,7 +59,7 @@ describe("view header slots", () => {
 
 describe("type header schema information", () => {
   it.each(["Shared identity. More context.", ""])(
-    "keeps the identifier in the info tooltip with description %s",
+    "links the schema from the title's info with description %s",
     (description) => {
       render(
         <TypeWorkspaceHeader
@@ -62,10 +72,11 @@ describe("type header schema information", () => {
           meanRelations={0}
         />,
       );
-      const info = screen.getByRole("link", { name: "View ontology type Effort" });
-      expect(info).toHaveAttribute("title", expect.stringContaining("Interface: Effort"));
-      expect(info).toHaveAttribute("href", "/ontology/type/Effort");
-      expect(info).not.toHaveTextContent("Effort");
+      const info = screen.getByRole("button", { name: "About this page" });
+      const link = screen.getByRole("link", { name: "View ontology type Effort" });
+      expect(link).toHaveTextContent("Interface: Effort");
+      expect(link).toHaveAttribute("href", "/ontology/type/Effort");
+      expect(info).toHaveAccessibleDescription(expect.stringContaining(description));
     },
   );
 });

@@ -7,3 +7,5 @@ source:
 mount:
   kind: workspace
   order: 1
+params:
+  - { name: open, kind: string }

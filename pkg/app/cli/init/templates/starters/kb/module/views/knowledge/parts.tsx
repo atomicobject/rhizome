@@ -1,44 +1,33 @@
-import { contextOf } from "./lib/contexts.ts";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useMemo } from "react";
 import type { ReactNode } from "react";
 import {
-  Count,
-  DisclosureIcon,
+  Empty,
+  Ledger,
   NodeLink,
-  Section,
-  SectionBody,
   sectionStatus,
   usePageNavigation,
   useViewParams,
-  useViewPreference,
-  workspaceViewHref,
 } from "@rhizome/kit";
-import { Button } from "@rhizome/ui";
-import { ChevronDown, Search, X } from "lucide-react";
-import { badges, name, refKey } from "./lib/knowledge.ts";
+import { name } from "./lib/knowledge.ts";
 import type { Assertion, RecordLink } from "./lib/knowledge.ts";
 import type { Edge } from "./lib/relations.ts";
 import { useList, type ListData } from "./list-data.ts";
 import { useBindingFreshness } from "./data.tsx";
 import { GAPS, membership } from "./lib/site.ts";
-import { STORED_LABEL } from "./lib/kinds.ts";
+import { KNOWN_CONFIDENCE, STORED_LABEL, breakdown } from "./lib/kinds.ts";
 import { sentence } from "./lib/labels.ts";
-import { useProductLabels } from "./area-tabs.tsx";
+import { useProductLabels } from "./products.tsx";
 import { productLabel } from "./lib/decisions.ts";
+import { Chip, Count, Find, Pick, SheetPage, Tools } from "./sheet.tsx";
 import "./knowledge.css";
 
 /** Today's local date as YYYY-MM-DD (what "en-CA" formats), without an Intl formatter per call. */
 export const today = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-/** Shown wherever model data appears: published bindings that are not ready are never
- * presented as current. Nothing while reading or when ready. */
-export function ModelFreshness({ className = "ak-footnote" }: { className?: string }) {
+/** What a page over the model says when its bindings are not ready. */
+export function useFreshnessNote() {
   const freshness = useBindingFreshness().data;
-  return freshness && freshness.state !== "ready" ? (
-    <p className={className} role="status">
-      {freshness.notice}
-    </p>
-  ) : null;
+  return freshness && freshness.state !== "ready" ? freshness.notice : undefined;
 }
 // One formatter for every date cell; building one per cell cost 55 ms per render of a long list.
 const DATE = new Intl.DateTimeFormat("en-US", {
@@ -47,11 +36,14 @@ const DATE = new Intl.DateTimeFormat("en-US", {
   year: "numeric",
   timeZone: "UTC",
 });
-export function DateValue({ value }: { value?: string | null }) {
+const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+/** A recorded date. `short` leaves the year out while it is this year. */
+export function DateValue({ value, short = false }: { value?: string | null; short?: boolean }) {
   const time = value ? Date.parse(value) : NaN;
+  const format = short && value?.startsWith(today().slice(0, 4)) ? DAY : DATE;
   return (
     <span title={value || undefined}>
-      {Number.isFinite(time) ? DATE.format(time) : value || "Not recorded"}
+      {Number.isFinite(time) ? format.format(time) : value || "Not recorded"}
     </span>
   );
 }
@@ -68,49 +60,22 @@ export function Record({ record }: { record: RecordLink }) {
     </NodeLink>
   );
 }
-export function TraceLink({ record }: { record: RecordLink }) {
-  const { openView } = usePageNavigation();
-  return (
-    <a
-      className="text-link underline-offset-2 hover:underline"
-      href={workspaceViewHref("kb.trace", contextOf("kb.trace"), {
-        focus: refKey(record.ref),
-      })}
-      onClick={(e) => {
-        if (e.metaKey || e.ctrlKey) return;
-        e.preventDefault();
-        openView("kb.trace", contextOf("kb.trace"), { focus: refKey(record.ref) });
-      }}
-    >
-      Open in Trace
-    </a>
-  );
-}
-export function StatusBadges({ a, edges }: { a: Assertion; edges: Edge[] }) {
-  return (
-    <>
-      {badges(a, edges, today()).map((label) => (
-        <span key={label} className="ak-status">
-          {label}
-        </span>
-      ))}
-    </>
-  );
-}
-export function Field({ label, children }: { label: string; children?: ReactNode }) {
-  return (
-    <div className="ak-field">
-      <dt>{label}</dt>
-      <dd>{children || "Not recorded"}</dd>
-    </div>
-  );
-}
+/** A list of claims or topics: its title and tabs on the header line, and the read its rows need. */
 export function Page({
+  title,
+  about,
   concepts = false,
   children,
 }: {
+  title: string;
+  about: string;
   concepts?: boolean;
-  children: (state: { data: ListData; edges: Edge[]; searching: boolean }) => ReactNode;
+  children: (state: {
+    data: ListData;
+    edges: Edge[];
+    searching: boolean;
+    partial?: string;
+  }) => ReactNode;
 }) {
   const params = useViewParams();
   const filters = useFilters();
@@ -118,23 +83,24 @@ export function Page({
   const query = useList(concepts, searchBody);
   const state = query.data;
   return (
-    <main className="ak-page">
-      <SectionBody status={sectionStatus(query)} what="knowledge">
-        {() =>
-          state ? (
-            <>
-              {state.incomplete.length > 0 && (
-                <p role="alert" className="text-risk">
-                  Incomplete: not every {state.incomplete.join(", ")} record was read. References
-                  and observations cover the records read; unresolved IDs may lie outside them.
-                </p>
-              )}
-              {children({ ...state, searching: query.isPlaceholderData })}
-            </>
-          ) : null
-        }
-      </SectionBody>
-    </main>
+    <SheetPage title={title} about={about}>
+      {state && !query.error ? (
+        children({
+          ...state,
+          searching: query.isPlaceholderData,
+          partial: state.incomplete.length
+            ? `Incomplete: not every ${state.incomplete.join(", ")} record was read. References cover the records read; unresolved IDs may lie outside them.`
+            : undefined,
+        })
+      ) : (
+        <Ledger
+          label={title}
+          what={title.toLowerCase()}
+          columns={[{ label: title }]}
+          status={sectionStatus(query)}
+        />
+      )}
+    </SheetPage>
   );
 }
 /** The shared membership (D1) over the evidence read: a link in either direction. */
@@ -165,309 +131,178 @@ export function useFilters() {
     product: text(params.product),
   };
 }
-/** One active filter as a removable chip. */
-function Chip({
-  children,
-  onClear,
-  label,
-}: {
-  children: ReactNode;
-  onClear: () => void;
-  label: string;
-}) {
-  return (
-    <span className="kb-chip">
-      {children}
-      <button type="button" aria-label={`Remove ${label}`} onClick={onClear}>
-        <X size={13} aria-hidden />
-      </button>
-    </span>
-  );
+/** Every stored confidence among `rows` with its count, the known ones first. */
+function confidences(rows: { confidence?: string | null }[]) {
+  const counts = new Map<string, number>();
+  for (const { confidence } of rows)
+    if (confidence) counts.set(confidence, (counts.get(confidence) ?? 0) + 1);
+  const rank = (v: string) => KNOWN_CONFIDENCE.indexOf(v) + 1 || KNOWN_CONFIDENCE.length + 1;
+  return [...counts]
+    .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
+    .map(([value, count]) => ({ value, label: sentence(value), count }));
 }
-/** The filter bar: a search term, a chip per active filter (each removable), a topic and product
- * picker while none is chosen, Clear filters, and at the right the result count and `trailing`. */
+/** The line above a list: a search, then one menu per filter, which turns into a chip while it is
+ * on, and at the end what they leave. */
 export function Filters({
   data,
-  concepts = true,
+  topics = true,
+  rows,
   products = [],
   count,
-  trailing,
+  unit = "assertion",
   pinned,
 }: {
   data: ListData;
-  concepts?: boolean;
+  topics?: boolean;
+  /** The claims shown, for the counts beside each kind and stored confidence. */
+  rows?: Parameters<typeof breakdown>[0];
   products?: string[];
   count?: number;
-  trailing?: ReactNode;
+  unit?: string;
   /** A pin the list holds beside its filters (a comparison), shown and cleared as one. */
   pinned?: { label: ReactNode; clear: Record<string, null> };
 }) {
   const productLabels = useProductLabels();
   const { find, concept, assertionKind, confidence, gap, product } = useFilters();
   const { setViewParams } = usePageNavigation();
-  const conceptId = useId();
-  const productId = useId();
-  const [draft, setDraft] = useState(find);
-  useEffect(() => {
-    setDraft(find);
-  }, [find]);
-  useEffect(() => {
-    if (draft === find) return;
-    const timer = setTimeout(() => setViewParams({ find: draft || null }), 400);
-    return () => clearTimeout(timer);
-  }, [draft, find]);
+  const kinds = useMemo(() => breakdown(rows ?? []), [rows]);
+  const topic = (c: ListData["concept"][number]) => c.name || c.title || name(c);
   const chosen = concept ? data.concept.find((c) => c.path === concept) : undefined;
-  const gapLabel = GAPS.find((g) => g.id === gap)?.label ?? gap;
-  const confidenceLabel =
-    confidence === "hypothesis,guess"
-      ? STORED_LABEL
-      : `Stored confidence: ${confidence.split(",").join(" or ")}`;
   const active =
-    pinned ||
-    find ||
-    concept ||
-    assertionKind ||
-    confidence ||
-    gap ||
-    (product && products.includes(product));
+    pinned || find || concept || assertionKind || confidence || gap || (product && products.length);
   return (
-    <div className="ak-filters kb-filterbar">
-      <label className="kb-term">
-        <Search size={15} aria-hidden />
-        <input
-          aria-label="Find text"
-          value={draft}
-          placeholder="Find in knowledge"
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") setViewParams({ find: draft || null });
-          }}
+    <Tools>
+      <Find
+        value={find}
+        placeholder={`Find ${unit}s`}
+        onChange={(value) => setViewParams({ find: value || null })}
+      />
+      {(topics || concept) && (
+        <Pick
+          label="Topic"
+          clear="the topic filter"
+          all="All topics"
+          value={concept}
+          shown={chosen ? topic(chosen) : undefined}
+          options={data.concept
+            .map((c) => ({ value: c.path, label: topic(c) }))
+            .sort((a, b) => a.label.localeCompare(b.label))}
+          onChange={(value) => setViewParams({ concept: value })}
         />
-        {draft && (
-          <button
-            type="button"
-            aria-label="Clear the search"
-            onClick={() => {
-              setDraft("");
-              setViewParams({ find: null });
-            }}
-          >
-            <X size={13} aria-hidden />
-          </button>
+      )}
+      <Pick
+        label="Kind"
+        clear="the kind filter"
+        all="All kinds"
+        value={assertionKind}
+        shown={sentence(assertionKind)}
+        options={kinds.groups.flatMap((g) =>
+          g.kinds.flatMap((k) =>
+            k.kind
+              ? [{ value: k.kind, label: sentence(k.kind), count: k.count, group: g.label }]
+              : [],
+          ),
         )}
-      </label>
-      {concepts &&
-        (concept ? (
-          <Chip label="the topic filter" onClear={() => setViewParams({ concept: null })}>
-            {chosen ? chosen.name || chosen.title || name(chosen) : concept}
-          </Chip>
-        ) : (
-          <span className="kb-pick">
-            <label htmlFor={conceptId} className="sr-only">
-              Topic
-            </label>
-            <select
-              id={conceptId}
-              value=""
-              onChange={(e) => setViewParams({ concept: e.target.value || null })}
-            >
-              <option value="">All topics</option>
-              {[...data.concept]
-                .sort((a, b) =>
-                  (a.name || a.title || name(a)).localeCompare(b.name || b.title || name(b)),
-                )
-                .map((c) => (
-                  <option key={c.path} value={c.path}>
-                    {c.name || c.title || name(c)}
-                  </option>
-                ))}
-            </select>
-            <ChevronDown size={14} aria-hidden />
-          </span>
-        ))}
-      {assertionKind && (
-        <Chip label="the kind filter" onClear={() => setViewParams({ assertionKind: null })}>
-          {sentence(assertionKind)}
-        </Chip>
-      )}
-      {confidence && (
-        <Chip label="the confidence filter" onClear={() => setViewParams({ confidence: null })}>
-          {confidenceLabel}
-        </Chip>
-      )}
+        onChange={(value) => setViewParams({ assertionKind: value })}
+      />
+      <Pick
+        label="Stored confidence"
+        clear="the confidence filter"
+        all="Any confidence"
+        value={confidence}
+        shown={
+          confidence === "hypothesis,guess"
+            ? STORED_LABEL
+            : `Stored confidence: ${confidence.split(",").join(" or ")}`
+        }
+        options={confidences(rows ?? [])}
+        onChange={(value) => setViewParams({ confidence: value })}
+      />
       {gap && (
         <Chip label="the gap filter" onClear={() => setViewParams({ gap: null })}>
-          {gapLabel}
+          {GAPS.find((g) => g.id === gap)?.label ?? gap}
         </Chip>
       )}
-      {products.length > 0 &&
-        (product && products.includes(product) ? (
-          <Chip label="the product filter" onClear={() => setViewParams({ product: null })}>
-            {productLabel(productLabels, product)}
-          </Chip>
-        ) : (
-          <span className="kb-pick">
-            <label htmlFor={productId} className="sr-only">
-              Product tag
-            </label>
-            <select
-              id={productId}
-              value=""
-              onChange={(e) => setViewParams({ product: e.target.value || null })}
-            >
-              <option value="">All products</option>
-              {products.map((slug) => (
-                <option key={slug} value={slug}>
-                  {productLabel(productLabels, slug)}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={14} aria-hidden />
-          </span>
-        ))}
+      {products.length > 0 && (
+        <Pick
+          label="Product tag"
+          clear="the product filter"
+          all="All products"
+          value={product}
+          shown={productLabel(productLabels, product)}
+          options={products.map((slug) => ({
+            value: slug,
+            label: productLabel(productLabels, slug),
+          }))}
+          onChange={(value) => setViewParams({ product: value })}
+        />
+      )}
       {pinned && (
         <Chip label="the comparison" onClear={() => setViewParams(pinned.clear)}>
           {pinned.label}
         </Chip>
       )}
-      {active && <ClearFilters link />}
-      {(count !== undefined || trailing) && (
-        <span className="kb-filtertail">
-          {count !== undefined && (
-            <span className="kb-results" role="status">
-              {count.toLocaleString("en-US")} {count === 1 ? "result" : "results"}
-            </span>
-          )}
-          {trailing}
-        </span>
-      )}
-    </div>
+      {active && <ClearFilters />}
+      {count !== undefined && <Count n={count} one={unit} />}
+    </Tools>
   );
 }
-export function ClearFilters({ link = false }: { link?: boolean }) {
+export function ClearFilters() {
   const { setViewParams } = usePageNavigation();
   const declared = useViewParams();
-  const clear = () =>
-    setViewParams(
-      Object.fromEntries(
-        [
-          "find",
-          "concept",
-          "assertionKind",
-          "confidence",
-          "gap",
-          "product",
-          "compare",
-          "with",
-          "mode",
-          "match",
-        ]
-          .filter((k) => k in declared)
-          .map((k) => [k, null]),
-      ),
-    );
-  return link ? (
-    <button type="button" className="kb-act" onClick={clear}>
+  return (
+    <button
+      type="button"
+      className="ak-clear"
+      onClick={() =>
+        setViewParams(
+          Object.fromEntries(
+            [
+              "find",
+              "concept",
+              "assertionKind",
+              "confidence",
+              "gap",
+              "product",
+              "compare",
+              "with",
+              "mode",
+              "match",
+              "recordFolder",
+              "topic",
+              "area",
+            ]
+              .filter((k) => k in declared)
+              .map((k) => [k, null]),
+          ),
+        )
+      }
+    >
       Clear filters
     </button>
-  ) : (
-    <Button size="sm" variant="ghost" onClick={clear}>
-      Clear filters
-    </Button>
   );
 }
-export function Empty() {
-  return (
-    <p className="ak-empty">
-      None match the current filter. <ClearFilters />
-    </p>
-  );
-}
-export function Fold({
-  title,
-  count,
+/** A list whose filters leave nothing, with the way back. */
+export const NoMatch = ({ what }: { what: string }) => (
+  <Empty title={`No ${what} match these filters`}>
+    <ClearFilters />
+  </Empty>
+);
+/** A file outside the notes, such as a source's capture, in Explorer. */
+export function FileLink({
+  path,
+  line,
   children,
-  defaultOpen = true,
 }: {
-  title: string;
-  count?: number;
+  path: string;
+  line?: number;
   children: ReactNode;
-  defaultOpen?: boolean;
 }) {
-  const pref = useViewPreference(`group.${title}`, {
-    defaultValue: defaultOpen,
-    validate: (v: unknown): v is boolean => typeof v === "boolean",
-  });
+  const params = new URLSearchParams({ file: path });
+  if (line) params.set("line", String(line));
   return (
-    <section className="ak-fold">
-      <button
-        className="ak-fold-title"
-        aria-expanded={pref.value}
-        disabled={pref.loading}
-        onClick={() => {
-          void pref.set(!pref.value).catch(() => {});
-        }}
-      >
-        <DisclosureIcon open={pref.value} />
-        {title}
-        {count !== undefined && <Count>{count}</Count>}
-      </button>
-      {pref.pending && (
-        <span role="status" className="text-xs text-muted-foreground">
-          Saving display choice…
-        </span>
-      )}
-      {pref.error && (
-        <p role="alert">
-          {pref.error.message}{" "}
-          <Button
-            onClick={() => {
-              void pref.retry().catch(() => {});
-            }}
-          >
-            Retry
-          </Button>
-        </p>
-      )}
-      {pref.value && children}
-    </section>
-  );
-}
-export function Basis({ id, children }: { id: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen(!open)}
-      >
-        Basis <DisclosureIcon open={open} />
-      </Button>
-      {open && (
-        <p id={id} className="ak-basis">
-          {children}
-        </p>
-      )}
-    </>
-  );
-}
-export function LinkList({ title, records }: { title: string; records: RecordLink[] }) {
-  return (
-    <Section
-      title={title}
-      count={records.length}
-      empty={records.length ? undefined : "None recorded"}
-    >
-      <ul className="ak-list">
-        {records.map((r) => (
-          <li key={r.path}>
-            <Record record={r} />
-          </li>
-        ))}
-      </ul>
-    </Section>
+    <a href={`/explorer?${params}`} target="_top">
+      {children}
+    </a>
   );
 }

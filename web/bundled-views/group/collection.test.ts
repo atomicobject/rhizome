@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { COLLECTION_DATA, COLLECTION_DOCS } from "./__fixtures__/collections.ts";
 import { NOW, PATHS, PLANNING_GUIDE } from "./__fixtures__/groups.ts";
 import { collectionModel } from "./__fixtures__/harness.tsx";
-import { boundary, recentChanges, reverseGaps } from "./activity.ts";
+import { boundary, reverseGaps } from "./activity.ts";
 import { isJsonObject, type JsonValue } from "./api.ts";
 import { dateMonths, distributions, fieldConnections } from "./collection.ts";
 
@@ -61,30 +61,6 @@ it("puts values outside the enum in an Other bucket", () => {
   expect(kind?.values.map(({ value, count }) => `${value.name} ${count}`)).toEqual([
     "feature 2",
     "chore 1",
-  ]);
-});
-
-it("counts a burst by implementing type in an interface's collection", () => {
-  // Every work item changes in one minute: one Work member says nothing, its types do.
-  const at = new Date(NOW - 3 * 60 * 60 * 1000).toISOString();
-
-  const sameMinute = (rows: JsonValue | undefined) =>
-    (Array.isArray(rows) ? rows : []).map((row) =>
-      isJsonObject(row) ? { ...row, updatedAt: at } : row,
-    );
-
-  const data = {
-    ...COLLECTION_DATA,
-    Story: sameMinute(COLLECTION_DATA.Story),
-    Bug: sameMinute(COLLECTION_DATA.Bug),
-  };
-
-  const [burst] = recentChanges(collectionModel("Work", { data }))[0]?.moments ?? [];
-
-  expect(burst?.burst).toBe(true);
-  expect(burst?.byType).toEqual([
-    { type: "Story", count: 4 },
-    { type: "Bug", count: 2 },
   ]);
 });
 

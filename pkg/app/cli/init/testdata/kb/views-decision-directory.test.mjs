@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  chainClaims,
   comparisonRows,
   laterThan,
   monthOf,
   pairFor,
   pairParams,
-  passageName,
   readDecisionChain,
   replacements,
   replacementsOf,
@@ -17,6 +15,7 @@ import {
   unreadEnds,
 } from "../../templates/starters/kb/module/views/knowledge/lib/replacements.ts";
 import {
+  doubt,
   logEntryKey,
   loggedReplacement,
   nameMatches,
@@ -24,18 +23,9 @@ import {
   parseLog,
 } from "../../templates/starters/kb/module/views/knowledge/lib/decisions.ts";
 import {
-  showsChip,
-  termStart,
-  termStep,
-} from "../../templates/starters/kb/module/views/knowledge/lib/term-field.ts";
-import {
-  chosenTopic,
   directory,
   filterDirectory,
-  placeOf,
-  topicAlias,
-  topicQuestions,
-  topicTitle,
+  topicChanges,
 } from "../../templates/starters/kb/module/views/knowledge/lib/directory.ts";
 
 const claim = (path, validFrom) => ({ path, validFrom, title: path });
@@ -68,21 +58,34 @@ test("replacements read supersedes edges newest first, once each", () => {
   assert.equal(pairFor(all, [a, b], "missing.md"), undefined);
 });
 
-test("shared evidence compares origins and recorded hashes without verifying them", () => {
+test("a decision holds now only when its status says so and its dates include today", () => {
+  const day = "2026-06-01";
+  for (const [decision, expected] of [
+    [{ status: "active" }, undefined],
+    [{ status: "Accepted", validFrom: "2026-06-01", validUntil: "2026-06-01" }, undefined],
+    [{ status: "active", validUntil: "2026-05-31" }, "Expired"],
+    [{ status: "active", validFrom: "2026-06-02" }, "Not in force yet"],
+    [{ status: "active", withdrawnAt: "2026-05-01" }, "Withdrawn"],
+    [{ status: "superseded" }, "Superseded"],
+    [{ status: "draft" }, "Draft"],
+    [{ status: null }, "No status recorded"],
+  ])
+    assert.equal(doubt(decision, day), expected, JSON.stringify(decision));
+});
+
+test("shared evidence compares the origins and passages two claims record", () => {
   const source = { path: "sources/research.md" };
   const loc = "Research > 4. Agreed > 4.1 Steps 1 and 2 UI";
   const same = sharedEvidence(
-    { origin: { source, locator: loc }, hash: "sha256:1" },
-    { origin: { source, locator: loc }, hash: "sha256:1" },
+    { origin: { source, locator: loc } },
+    { origin: { source, locator: loc } },
   );
-  assert.deepEqual(same, { sameSource: true, samePassage: true, hash: "same" });
+  assert.deepEqual(same, { sameSource: true, samePassage: true });
   const other = sharedEvidence(
-    { origin: { source, locator: loc }, hash: "sha256:1" },
+    { origin: { source, locator: loc } },
     { origin: { source: { path: "sources/other.md" }, locator: loc } },
   );
-  assert.deepEqual(other, { sameSource: false, samePassage: false, hash: "missing" });
-  assert.equal(passageName(loc), "4.1 Steps 1 and 2 UI");
-  assert.equal(passageName(undefined), undefined);
+  assert.deepEqual(other, { sameSource: false, samePassage: false });
   assert.equal(monthOf("2026-11-13"), "November");
   assert.equal(shortDate("2026-10-15"), "Oct 15");
   assert.equal(shortDate("someday"), undefined);
@@ -135,10 +138,10 @@ test("the directory files concepts under top-level areas, largest first, unfiled
     found.map((g) => g.concepts),
     [["c/s2.md"]],
   );
-  assert.equal(placeOf(groups, "c/s2.md").section.title, "Checkout steps");
-  assert.equal(topicTitle(byPath.get("c/s2.md")), "Shipping to saved addresses");
-  assert.equal(topicAlias(byPath.get("c/s2.md")), "Step 2");
-  assert.equal(topicAlias(byPath.get("c/import.md")), undefined);
+  assert.deepEqual(
+    found.map((g) => g.sections.map((section) => section.title)),
+    [["Checkout steps"]],
+  );
   // With no areas at all, every concept is one plain group.
   assert.deepEqual(
     directory([], concepts, () => 0).map((g) => g.title),
@@ -315,6 +318,21 @@ Shipping to saved addresses only replaced the 2026-10-15 plan.
     paths["a-step-3-first-jan-2026"],
   );
   assert.equal(steps.rejected, "Step 3 first (2026-01-26)");
+  // A clause that opens with the link it rejects reads from its first word.
+  const linked = parseLog(`## 2026-11-25 — One text per order
+
+Riders get one text ([[a-shipping-saved-only]]).
+**Rejected:** [[a-shipping-every-address-oct-2026]], because most changes touch one order.
+`);
+  assert.equal(
+    loggedReplacement(
+      linked,
+      resolve,
+      paths["a-shipping-saved-only"],
+      paths["a-shipping-every-address-oct-2026"],
+    ).rejected,
+    "because most changes touch one order.",
+  );
   // An entry that names only one record is not evidence for the pair.
   assert.equal(
     loggedReplacement(entries, resolve, paths["a-shipping-saved-only"], "assertions/none.md"),
@@ -322,31 +340,23 @@ Shipping to saved addresses only replaced the 2026-10-15 plan.
   );
 });
 
-test("topic questions list recorded questions before comparisons and keep the product", () => {
-  const members = [
-    { path: "a/q1.md", kind: "question", title: "q1", headline: "Which addresses appear?" },
-    { path: "a/new.md", kind: "decision", title: "new", headline: "Saved only" },
-    { path: "a/old.md", kind: "decision", title: "old" },
-    { path: "a/q2.md", kind: "question", title: "q2" },
-  ];
+test("a topic's changed positions open its list on the pair, and keep the product", () => {
+  const members = ["a/q1.md", "a/new.md", "a/old.md", "a/q2.md"];
   const pairs = [
     {
       current: { path: "a/new.md", title: "new", headline: "Saved only" },
       replaced: { path: "a/old.md" },
     },
     { current: { path: "a/far.md", title: "far" }, replaced: { path: "a/q2.md" } },
+    { current: { path: "a/else.md", title: "else" }, replaced: { path: "a/where.md" } },
   ];
-  const { rows, questions } = topicQuestions("c/s2.md", members, pairs, "storefront");
-  assert.equal(questions, 2);
+  const rows = topicChanges("c/s2.md", members, pairs, "storefront");
+  // A pair with neither record in the topic is not the topic's.
   assert.deepEqual(
-    rows.map((r) => [r.kind, r.title]),
-    [
-      ["question", "Which addresses appear?"],
-      ["question", "q2"],
-      ["replacement", "Saved only"],
-    ],
+    rows.map((r) => r.title),
+    ["Saved only", "far"],
   );
-  assert.deepEqual(rows[2].params, {
+  assert.deepEqual(rows[0].params, {
     concept: "c/s2.md",
     compare: "a/old.md",
     with: "a/new.md",
@@ -354,51 +364,9 @@ test("topic questions list recorded questions before comparisons and keep the pr
     product: "storefront",
   });
   // A pair half outside the topic opens without the topic filter, so the comparison can lead.
-  const outside = topicQuestions("c/s2.md", members, pairs, "", 5).rows.at(-1);
-  assert.equal(outside.params.concept, undefined);
-  assert.equal(outside.params.product, undefined);
-});
-
-test("Home's search term commits only on Enter or blur, and the header opens a chip to edit", () => {
-  const run = (state, events) => {
-    const commits = [];
-    for (const e of events) {
-      const r = termStep(state, e);
-      state = r.state;
-      if (r.commit !== undefined) commits.push(r.commit);
-    }
-    return { state, commits };
-  };
-  // Typing "sh", pausing, then "ipping" never commits and never shows the chip mid-word.
-  let { state, commits } = run(termStart(""), [
-    { type: "open" },
-    { type: "input", text: "sh" },
-    { type: "input", text: "shipping" },
-  ]);
-  assert.deepEqual(commits, []);
-  assert.equal(showsChip(state), false);
-  assert.equal(state.draft, "shipping");
-  ({ state, commits } = run(state, [{ type: "enter" }]));
-  assert.deepEqual(commits, ["shipping"]);
-  assert.equal(showsChip(state), true);
-  // A blur after Enter (the input unmounting) writes nothing more.
-  assert.equal(termStep(state, { type: "blur" }).commit, undefined);
-  // Search the KB in chip mode switches to editing, keeping the term.
-  ({ state, commits } = run(state, [
-    { type: "open" },
-    { type: "input", text: " beta " },
-    { type: "blur" },
-  ]));
-  assert.deepEqual(commits, ["beta"]);
-  assert.equal(state.find, "beta");
-  // Clearing writes null; Back while closed replaces the term, while editing keeps the draft.
-  assert.equal(termStep(state, { type: "clear" }).commit, null);
-  assert.deepEqual(termStep(state, { type: "external", find: "ai" }).state, termStart("ai"));
-  const editing = termStep(
-    { find: "ai", draft: "a", editing: true },
-    { type: "external", find: "" },
-  );
-  assert.equal(editing.state.draft, "a");
+  assert.equal(rows[1].params.concept, undefined);
+  assert.equal(rows[1].params.product, "storefront");
+  assert.equal(topicChanges("c/s2.md", members, pairs).at(-1).params.product, undefined);
 });
 
 test("Home counts the decisions the assertion list opens: names and IDs, never claim text", () => {
@@ -437,7 +405,7 @@ test("Home counts the decisions the assertion list opens: names and IDs, never c
   });
 });
 
-test("the directory never inspects a topic its list leaves out", () => {
+test("a searched directory holds only the topics that match, in every area", () => {
   const areas = [
     { path: "areas/ux.md", title: "UX", parent: null, concepts: ["c/s1.md", "c/s2.md", "c/s3.md"] },
   ];
@@ -451,29 +419,14 @@ test("the directory never inspects a topic its list leaves out", () => {
   const members = (p) => counts[p] ?? 0;
   const groups = directory(areas, concepts, members);
   const byPath = new Map(concepts.map((c) => [c.path, c]));
-  const steps = filterDirectory(groups, byPath, "step");
-  // No topic chosen: the listed topic with most members, not the KB's largest topic.
-  assert.equal(chosenTopic(groups, "", members), "c/search.md");
-  assert.equal(chosenTopic(steps, "", members), "c/s2.md");
-  assert.equal(chosenTopic(steps, "c/search.md", members), "c/s2.md");
-  assert.equal(chosenTopic(steps, "c/s3.md", members), "c/s3.md");
-  assert.equal(chosenTopic(filterDirectory(groups, byPath, "zzz"), "c/s2.md", members), undefined);
+  assert.deepEqual(
+    filterDirectory(groups, byPath, "step").flatMap((g) => g.concepts),
+    ["c/s1.md", "c/s2.md", "c/s3.md"],
+  );
+  assert.deepEqual(filterDirectory(groups, byPath, "zzz"), []);
 });
 
-test("a trace counts every claim in the chain it lists, and a scope read follows the chain", () => {
-  const a = claim("a.md", "2025-10-01"),
-    b = claim("b.md", "2026-01-10"),
-    c = claim("c.md", "2026-03-01");
-  const all = replacements(
-    [a, b, c],
-    [
-      { from: "b.md", to: "a.md", rel: "supersedes" },
-      { from: "c.md", to: "b.md", rel: "supersedes" },
-    ],
-  );
-  const r = all.find((x) => x.replaced.path === "a.md");
-  assert.equal(chainClaims(r, laterThan(r.current.path, all)), 3);
-  assert.equal(chainClaims(r, []), 2);
+test("a scope read follows a chain of replacements past the records it was given", () => {
   // A read of `a` alone names its replacement through the incoming declaration; the next read
   // fetches `b`, whose own link names `c`.
   const universe = [
@@ -500,17 +453,4 @@ test("complete batches leave a decision chain incomplete when a replacement is s
     assert.equal(scope.records.length, 8);
     assert.equal(scope.short, length === 9);
   }
-});
-
-test("every directory question row keeps the product, questions included", () => {
-  const members = [
-    { path: "a/q1.md", kind: "question", title: "q1" },
-    { path: "a/new.md", kind: "decision", title: "new" },
-    { path: "a/old.md", kind: "decision", title: "old" },
-  ];
-  const pairs = [{ current: { path: "a/new.md", title: "new" }, replaced: { path: "a/old.md" } }];
-  const { rows } = topicQuestions("c/s2.md", members, pairs, "storefront");
-  assert.equal(rows.length, 2);
-  for (const row of rows) assert.equal(row.params.product, "storefront");
-  assert.deepEqual(topicQuestions("c/s2.md", members, pairs).rows[0].params, {});
 });

@@ -1,0 +1,380 @@
+/* === Ontology: the type list, a type's leaf and page, and its schema === */
+
+/* A row's own words for the type, beside its name. */
+.type-about {
+  color: var(--text-muted);
+}
+
+.rz-cell [data-none] {
+  color: var(--text-faint);
+}
+
+.type-leaf code,
+.type-schema code,
+.type-guide :not(pre) > code {
+  color: inherit;
+  font-family: var(--font-mono);
+  font-size: 0.93em;
+}
+
+.type-leaf .rz-leaf-kind code,
+.type-schema .rz-leaf-kind code {
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+}
+
+.type-leaf .rz-leaf-lead,
+.type-schema .rz-leaf-lead {
+  max-width: 720px;
+}
+
+.type-ident {
+  white-space: nowrap;
+}
+
+.type-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+
+.type-codes {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.type-codes .rz-leaf-item-detail {
+  margin-bottom: 4px;
+}
+
+.type-fields ul:has(> .rz-leaf-item) {
+  gap: 9px;
+}
+
+.type-field__name {
+  font-weight: 500;
+}
+
+.type-field__name + code {
+  margin-left: 7px;
+  color: var(--text-muted);
+}
+
+.type-field__source {
+  margin-left: 7px;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+
+.type-field__values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 12px;
+}
+
+/* An embedded record is often a whole sentence. */
+.type-example {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--link);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* A page's width takes a type in two columns: what it holds, then the rest. */
+@container leaf (min-width: 920px) {
+  .type-page .type-leaf .rz-leaf-body {
+    display: grid;
+    grid-template: auto auto auto 1fr / minmax(0, 1.55fr) minmax(300px, 1fr);
+    column-gap: 52px;
+    max-width: 1200px;
+  }
+
+  .type-page .type-leaf :is(.rz-leaf-kind, .rz-leaf-lead) {
+    grid-column: 1 / -1;
+  }
+
+  .type-page .type-leaf .rz-leaf-facts {
+    grid-area: 3 / 2;
+  }
+
+  .type-page .type-leaf .type-main {
+    grid-area: 3 / 1 / span 2;
+    margin-top: 16px;
+  }
+
+  .type-page .type-leaf .type-side {
+    grid-area: 4 / 2;
+  }
+
+  .type-page .type-schema .rz-leaf-body {
+    max-width: 1080px;
+  }
+}
+
+/* ---- The authoring guide, long prose with its own headings ---- */
+.type-guide .rz-leaf-body {
+  line-height: 23px;
+}
+
+.type-guide .rz-leaf-body :is(h1, h2, h3, h4, h5) {
+  margin: 1.5em 0 0.4em;
+  color: var(--text);
+  font: 600 var(--fs-md) / 22px var(--font-sans);
+  text-wrap: balance;
+}
+
+.type-guide .rz-leaf-body h1 {
+  font-size: var(--fs-xl);
+  line-height: 26px;
+}
+
+.type-guide .rz-leaf-body h2:not(.rz-leaf-title) {
+  font-size: var(--fs-lg);
+}
+
+.type-guide .rz-leaf-body > :nth-child(-n + 2) {
+  margin-top: 0;
+}
+
+.type-guide :is(p, ul, ol, pre, blockquote, table) {
+  margin: 0 0 0.75em;
+}
+
+.type-guide :is(ul, ol) {
+  padding-left: 1.4em;
+}
+
+.type-guide li + li {
+  margin-top: 0.25em;
+}
+
+.type-guide pre {
+  overflow: auto;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--sheet);
+  font: 400 var(--fs-sm) / 19px var(--font-mono);
+}
+
+.type-guide pre code {
+  background: none;
+  font: inherit;
+}
+
+.type-guide blockquote {
+  padding-left: 14px;
+  border-left: 2px solid var(--rule);
+  color: var(--text-muted);
+}
+
+.type-guide :is(th, td) {
+  padding: 6px 14px 6px 0;
+  border-bottom: 1px solid var(--rule-faint);
+  text-align: left;
+  vertical-align: top;
+}
+
+/* ---- The schema: one field, enum or value per rule, its signature beside its words ---- */
+.type-schema dd :is(p, ul, ol):last-child {
+  margin-bottom: 0;
+}
+
+.type-schema dd :is(p, ul, ol):first-child {
+  margin-top: 0;
+}
+
+.schema-list {
+  display: grid;
+  padding: 0;
+  list-style: none;
+}
+
+.schema-list > li {
+  display: grid;
+  gap: 6px;
+  padding: 11px 0;
+  border-top: 1px solid var(--rule-faint);
+}
+
+.schema-list > li:first-child {
+  border-top: 0;
+}
+
+.schema-signature {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+
+.schema-signature strong {
+  font-weight: 600;
+}
+
+.schema-signature .type-codes {
+  color: var(--text-muted);
+}
+
+.schema-directive {
+  color: var(--syntax-keyword);
+}
+
+.schema-guidance {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0;
+}
+
+.schema-guidance dt {
+  color: var(--text-muted);
+  font: 500 var(--fs-sm) / 21px var(--font-sans);
+}
+
+.schema-guidance dd {
+  margin: 0;
+}
+
+.schema-settings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  color: var(--text-muted);
+}
+
+.schema-settings code {
+  color: var(--text);
+}
+
+.schema-color {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+}
+
+.schema-color > span {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+}
+
+@container leaf (min-width: 720px) {
+  .schema-list > li {
+    grid-template-columns: minmax(0, 0.62fr) minmax(0, 1fr);
+    column-gap: 36px;
+  }
+
+  .schema-list > .schema-enum-value .schema-signature {
+    padding-left: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ontology-edit-bar,
+  .ontology-edit-bar__btn,
+  .widget-enum__segment {
+    animation: none;
+    transition: none;
+  }
+}
+.ontology-pane .is-issue-target {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.ontology-pane__target-fallback {
+  margin: var(--sp-2) var(--sp-4) 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* A problem count reads like every other count (mono, unboxed); red ink says
+   "problems", and the row or stat label beside it says what is counted. */
+.validation-issue-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1;
+}
+
+button.validation-issue-badge {
+  cursor: pointer;
+}
+
+button.validation-issue-badge:hover {
+  text-decoration: underline;
+}
+
+.validation-issue-badge--presence {
+  min-width: 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: transparent;
+}
+
+.validation-issue-badge--running,
+.validation-issue-badge--stale,
+.validation-issue-badge--incomplete {
+  color: var(--warning-ink);
+}
+
+.validation-issue-badge--failed {
+  color: var(--accent-ink);
+}
+
+/* Shared unified diff (repair review, Changes). */
+
+.unified-diff {
+  margin: 0;
+  padding: var(--sp-1) 0;
+  overflow: auto;
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: 1.55;
+}
+
+.unified-diff__line {
+  display: block;
+  min-width: max-content;
+  padding: 0 var(--sp-3);
+  white-space: pre;
+}
+
+.unified-diff__line.is-add {
+  background: var(--success-soft);
+  color: var(--success-ink);
+}
+
+.unified-diff__line.is-remove {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.unified-diff__line.is-hunk {
+  color: var(--text-faint);
+}
+
+.unified-diff__num {
+  display: inline-block;
+  width: var(--unified-diff-gutter, 3ch);
+  margin-right: var(--sp-2);
+  color: var(--text-faint);
+  text-align: right;
+  user-select: none;
+}

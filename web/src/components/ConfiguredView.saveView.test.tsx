@@ -122,7 +122,7 @@ describe("Save view", () => {
       onStateChange,
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /^Sort Title/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Sort Product spec/ }));
     expect(onStateChange).toHaveBeenCalledWith(
       expect.objectContaining({ sort: [{ field: "title", direction: "desc" }] }),
     );

@@ -1,0 +1,139 @@
+/* Changes: what its leaf adds to the Ledger, and the diff that a leaf shows. */
+
+.changes-workspace {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.changes-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* ---- One file's diff in a leaf: prose wraps, and code keeps its indents ---- */
+.diff-stat {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.file-diff {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.file-diff > .unified-diff {
+  justify-self: stretch;
+  border: 1px solid var(--rule-faint);
+  border-radius: var(--r-md);
+  background: none;
+}
+
+.unified-diff--wrap .unified-diff__line {
+  display: grid;
+  grid-template-columns: repeat(2, var(--unified-diff-gutter, 3ch)) minmax(0, 1fr);
+  column-gap: 8px;
+  min-width: 0;
+  padding: 0 10px 0 8px;
+  white-space: pre-wrap;
+}
+
+.unified-diff--wrap .unified-diff__num {
+  width: auto;
+  margin: 0;
+}
+
+/* ---- Edits in a leaf: the field, its old and new value, and the way to drop it ---- */
+.changes-ops {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.changes-ops > li {
+  display: grid;
+  grid-template-columns: minmax(72px, 0.32fr) minmax(0, 1fr) auto;
+  gap: 0 12px;
+  align-items: start;
+  padding: 5px 0;
+}
+
+.changes-ops__name {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.changes-ops__item {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.changes-ops .rz-row-action {
+  margin: -2px -5px -2px 0;
+}
+
+.changes-ops del {
+  color: var(--text-muted);
+  text-decoration-color: var(--text-faint);
+}
+
+.changes-ops ins {
+  text-decoration: none;
+}
+
+.changes-ops pre {
+  max-height: 240px;
+  margin: 0;
+  overflow: auto;
+  font: inherit;
+  white-space: pre-wrap;
+}
+
+.changes-conflict + .changes-conflict {
+  margin-top: 16px;
+}
+
+.changes-conflict > p {
+  margin: 0;
+}
+
+.changes-conflict > dl {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+}
+
+.changes-conflict dl > div {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.changes-conflict dt {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.changes-conflict dd {
+  margin: 0;
+}
+
+.changes-conflict__actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+@media (pointer: coarse) {
+  .changes-ops .rz-row-action {
+    width: 44px;
+    height: 44px;
+  }
+
+  .changes-conflict__actions > .button {
+    min-height: 44px;
+  }
+}

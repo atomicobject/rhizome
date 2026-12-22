@@ -712,6 +712,59 @@ describe("useNoteTabs", () => {
     expect(notePaths(result.current.tabs)).toEqual([]);
   });
 
+  it("moves through a note's records in one tab and one history entry", () => {
+    const record = (nodeId: string) => ({
+      kind: "EMBEDDED",
+      notePath: "docs/a.md",
+      fragment: nodeId,
+      nodeId: `docs/a.md#${nodeId}`,
+    });
+
+    const { result } = renderHook(() => useNoteTabs("vault"));
+    act(() => result.current.open("docs/a.md", { nodeRef: record("^one") }));
+    const [, first] = result.current.tabs;
+    const entries = window.history.length;
+
+    act(() =>
+      result.current.open("docs/a.md", {
+        nodeRef: record("^two"),
+        mode: "replace",
+        title: "The second",
+      }),
+    );
+
+    const [, second, ...others] = result.current.tabs;
+    expect(others).toEqual([]);
+    expect(second).toMatchObject({ kind: "note", title: "The second", key: first.id });
+    expect(second.id).not.toBe(first.id);
+    expect(result.current.activeId).toBe(second.id);
+    expect(window.location.search).toContain(encodeURIComponent("^two"));
+    expect(window.history.length).toBe(entries);
+
+    // A phone opens a record over its list, so Back returns to the list in the same tab.
+    act(() =>
+      result.current.open("docs/a.md", { nodeRef: record("^three"), mode: "replace", push: true }),
+    );
+    expect(window.history.length).toBe(entries + 1);
+    act(() => {
+      window.history.replaceState(
+        {},
+        "",
+        "/notes?nodeId=docs%2Fa.md%23%5Etwo&kind=EMBEDDED&note=docs%2Fa.md#%5Etwo",
+      );
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(result.current.tabs).toHaveLength(2);
+    expect(result.current.tabs[1]).toMatchObject({ id: second.id, key: first.id });
+    expect(result.current.activeId).toBe(second.id);
+
+    // Another note opens beside it as ever, whatever the mode.
+    act(() => result.current.open("docs/b.md", { mode: "replace" }));
+    expect(notePaths(result.current.tabs)).toEqual(["docs/a.md", "docs/b.md"]);
+    // The tab's key outlives a reload, so Back still finds the tab a record gave way in.
+    expect(parseStoredTabs(serializeTabs(result.current.tabs))[0]).toMatchObject({ key: first.id });
+  });
+
   it("opens and restores retained HTML tabs with fragments and beside behavior", async () => {
     const first = renderHook(() => useNoteTabs("vault-a"));
 

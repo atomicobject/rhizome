@@ -39,14 +39,8 @@ export function assertionScopeKey(parts: AssertionScopeParts): string {
 
 export type AssertionWindowState = {
   effectiveLimit: number;
-  visibleCount: number;
-  remaining: number;
   limited: boolean;
-  expanded: boolean;
-  canStepMore: boolean;
-  nextStepCount: number;
   nextLimit: number;
-  showPager: boolean;
 };
 
 /** Compute bounded window state over the full sorted match count `total`. Printing expands all rows. */
@@ -56,24 +50,13 @@ export function assertionWindowState(
   printing = false,
 ): AssertionWindowState {
   const clampedTotal = Math.max(0, total);
-  const clampedLimit = Math.max(ASSERTIONS_PAGE_SIZE, limit);
-  const effectiveLimit = printing ? clampedTotal : Math.min(clampedTotal, clampedLimit);
-  const remaining = Math.max(0, clampedTotal - effectiveLimit);
-  const limited = !printing && remaining > 0;
-  const expanded = !printing && clampedTotal > ASSERTIONS_PAGE_SIZE && !limited;
-  const canStepMore = limited && remaining > ASSERTIONS_PAGE_STEP;
-  const nextStepCount = Math.min(ASSERTIONS_PAGE_STEP, remaining);
-  const nextLimit = Math.min(clampedTotal, effectiveLimit + ASSERTIONS_PAGE_STEP);
+  const effectiveLimit = printing
+    ? clampedTotal
+    : Math.min(clampedTotal, Math.max(ASSERTIONS_PAGE_SIZE, limit));
   return {
     effectiveLimit,
-    visibleCount: effectiveLimit,
-    remaining,
-    limited,
-    expanded,
-    canStepMore,
-    nextStepCount,
-    nextLimit,
-    showPager: !printing && clampedTotal > ASSERTIONS_PAGE_SIZE,
+    limited: effectiveLimit < clampedTotal,
+    nextLimit: Math.min(clampedTotal, effectiveLimit + ASSERTIONS_PAGE_STEP),
   };
 }
 
@@ -97,10 +80,10 @@ export function canonicalEvidencePaths(paths: readonly string[]): string[] {
   return [...new Set(paths)].sort();
 }
 
-/** Plain-language disclosure of bounded DOM and citation state for Find, accessibility, and printing. */
-export function windowDisclosure(total: number, visibleCount: number, limited: boolean): string {
-  const totalText = total.toLocaleString("en-US");
-  if (!limited) return `Showing all ${totalText} assertions.`;
-  const shownText = visibleCount.toLocaleString("en-US");
-  return `Showing ${shownText} of ${totalText} assertions. Search and filters cover all ${totalText}. Choose Show all to use browser Find or print every citation.`;
+/** How much of the list is here. The rest comes as the reader scrolls, or all at once to print. */
+export function windowDisclosure(total: number, shown: number, limited: boolean): string {
+  const all = `${total.toLocaleString("en-US")} ${total === 1 ? "assertion" : "assertions"}`;
+  return limited
+    ? `Showing ${shown.toLocaleString("en-US")} of ${all}. The rest load as you scroll.`
+    : `${all}.`;
 }

@@ -1,32 +1,15 @@
-// The KB's agent actions. `ChatAction` is one compact control: a chat icon and the task as its
-// label, with a caret for the other ways to hand it over. `SelectBox` and `ChatTray` batch several
-// items into one request with a note. Selection lives in lib/selection.ts.
-//
-// Row variant: the control is borderless and hidden until its row is hovered or holds focus. A row
-// is any `tr`, `li`, or element with the `kb-chat-row` class. Pages pad their bottom by
-// `var(--kb-tray-h)` (0px when the tray is closed); `html.kb-tray-open` pads the body already.
+// One request to an agent, gathered from several records: `AddAll` puts a whole list in it, and
+// `ChatTray` shows what it holds, takes a note and hands it over. The selection lives in
+// lib/selection.ts, so it follows the person from page to page. `html.kb-tray-open` takes the
+// tray's height, `var(--kb-tray-h)`, off the page.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from "react";
 import { usePageNavigation } from "@rhizome/kit";
-import { composeMessage, selection, useSelection, useSent } from "./lib/selection.ts";
+import { composeMessage, selection, useSelection } from "./lib/selection.ts";
 import type { ChatItem } from "./lib/selection.ts";
-import { severity } from "./lib/labels.ts";
 import "./chat-action.css";
 
 export type { ChatItem };
-
-type ChatActionProps = {
-  /** The task as the button's label, e.g. "Investigate". */
-  label: string;
-  /** The request sent for this action. */
-  prompt: string;
-  /** When given, the caret menu offers "Add to selection" for this item. */
-  item?: ChatItem;
-  /** `row`: borderless, shown on row hover/focus. `default`: a small bordered button. */
-  variant?: "default" | "row";
-  /** What the main click does: `send` (default) submits, `draft` leaves it in the composer. */
-  mode?: "send" | "draft";
-};
 
 // ---- Icons
 const Icon = ({ d, size = 14 }: { d: ReactNode; size?: number }) => (
@@ -34,7 +17,6 @@ const Icon = ({ d, size = 14 }: { d: ReactNode; size?: number }) => (
     {d}
   </svg>
 );
-const CHAT = <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />;
 const SEND = <path d="M22 2 11 13M22 2l-7 20-4-9-9-4z" />;
 const PEN = <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />;
 const COPY = (
@@ -43,8 +25,6 @@ const COPY = (
     <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
   </>
 );
-const PLUS = <path d="M12 5v14M5 12h14" />;
-const MINUS = <path d="M5 12h14" />;
 const CHECK = <path d="M20 6 9 17l-5-5" />;
 const CARET = <path d="m6 9 6 6 6-6" />;
 const X = <path d="M18 6 6 18M6 6l12 12" />;
@@ -86,17 +66,21 @@ function useFlash(ms = 2000) {
 }
 
 // ---- A small accessible menu: focus moves in, arrows move, Escape or a click outside closes.
-type MenuEntry = { key: string; label: string; icon: ReactNode; hint?: string; run: () => void } | "sep";
+type MenuEntry = {
+  key: string;
+  label: string;
+  icon: ReactNode;
+  hint?: string;
+  run: () => void;
+};
 function Menu({
   entries,
   onClose,
   anchor,
-  up,
 }: {
   entries: MenuEntry[];
   onClose: (refocus: boolean) => void;
   anchor: RefObject<HTMLElement | null>;
-  up?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -127,28 +111,24 @@ function Menu({
     }
   };
   return (
-    <div ref={ref} role="menu" className={`kb-menu${up ? " kb-menu-up" : ""}`} onKeyDown={onKey}>
-      {entries.map((e, i) =>
-        e === "sep" ? (
-          <div key={`sep${i}`} role="separator" className="kb-menu-sep" />
-        ) : (
-          <button
-            key={e.key}
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            className="kb-menu-item"
-            onClick={() => {
-              onClose(true);
-              e.run();
-            }}
-          >
-            <Icon d={e.icon} />
-            <span>{e.label}</span>
-            {e.hint && <kbd>{e.hint}</kbd>}
-          </button>
-        ),
-      )}
+    <div ref={ref} role="menu" className="kb-menu" onKeyDown={onKey}>
+      {entries.map((e) => (
+        <button
+          key={e.key}
+          type="button"
+          role="menuitem"
+          tabIndex={-1}
+          className="kb-menu-item"
+          onClick={() => {
+            onClose(true);
+            e.run();
+          }}
+        >
+          <Icon d={e.icon} />
+          <span>{e.label}</span>
+          {e.hint && <kbd>{e.hint}</kbd>}
+        </button>
+      ))}
     </div>
   );
 }
@@ -163,126 +143,20 @@ function useMenu() {
   return { open, setOpen, caret, close };
 }
 
-/** One task for an agent: the main part sends it, the caret offers the other ways. */
-export function ChatAction({ label, prompt, item, variant = "default", mode = "send" }: ChatActionProps) {
-  const handOver = useHandOver();
-  const [flash, setFlash] = useFlash();
-  const menu = useMenu();
-  const sel = useSelection();
-  const picked = !!item && sel.items.some((i) => i.id === item.id);
-  const run = async (how: "send" | "draft" | "copy") => {
-    const out = await handOver(prompt, how);
-    setFlash(out);
-    if (out.sent && item) selection.markSent([item.id]);
-  };
-  const entries: MenuEntry[] = [
-    { key: "send", label: "Send to chat", icon: SEND, hint: mode === "send" ? "↵" : undefined, run: () => void run("send") },
-    { key: "draft", label: "Put in composer", icon: PEN, hint: mode === "draft" ? "↵" : undefined, run: () => void run("draft") },
-    { key: "copy", label: "Copy prompt", icon: COPY, run: () => void run("copy") },
-    ...(item
-      ? (["sep", picked
-          ? { key: "sel", label: "Remove from selection", icon: MINUS, run: () => selection.remove([item.id]) }
-          : {
-              key: "sel",
-              label: "Add to selection",
-              icon: PLUS,
-              run: () => {
-                selection.add([item]);
-                setFlash({ ok: true, text: "Added" });
-              },
-            }] as MenuEntry[])
-      : []),
-  ];
+/** Adds a whole list to the request being gathered, or takes it out again. */
+export function AddAll({ items }: { items: ChatItem[] }) {
+  const have = new Set(useSelection().items.map((i) => i.id));
+  if (items.length < 2) return null;
+  const all = items.every((i) => have.has(i.id));
+  const count = items.length.toLocaleString("en-US");
   return (
-    <span
-      className={`kb-chat-action kb-chat-action-${variant}${menu.open || flash ? " is-active" : ""}`}
-      data-flash={flash ? (flash.ok ? "ok" : "fail") : undefined}
+    <button
+      type="button"
+      className="ak-clear"
+      onClick={() => (all ? selection.remove(items.map((i) => i.id)) : selection.add(items))}
     >
-      <button
-        type="button"
-        className="kb-ca-main"
-        title={prompt.length > 300 ? `${prompt.slice(0, 300)}…` : prompt}
-        onClick={() => void run(mode)}
-      >
-        <Icon d={flash?.ok ? CHECK : CHAT} />
-        <span aria-live="polite">{flash ? flash.text : label}</span>
-      </button>
-      <button
-        ref={menu.caret}
-        type="button"
-        className="kb-ca-caret"
-        aria-label={`More ways to ${label.toLowerCase()}`}
-        aria-haspopup="menu"
-        aria-expanded={menu.open}
-        onClick={() => menu.setOpen((v) => !v)}
-      >
-        <Icon d={CARET} size={12} />
-      </button>
-      {menu.open && <Menu entries={entries} onClose={menu.close} anchor={menu.caret} />}
-    </span>
-  );
-}
-
-/** A severity as a dot and a word (styles live in chat-action.css, shared by every KB page). */
-export function SeverityMark({ value }: { value?: string | null }) {
-  const s = severity(value);
-  return s.word ? (
-    <span className="kb-sev" data-tone={s.tone} data-level={s.level}>
-      {s.word}
-    </span>
-  ) : null;
-}
-
-/** A quiet "sent" mark for an item handed to chat this session. */
-export function SentMark({ id }: { id: string }) {
-  const sent = useSent();
-  return sent.has(id) ? (
-    <span className="kb-sent">
-      <Icon d={CHECK} size={12} />
-      sent
-    </span>
-  ) : null;
-}
-
-/** A row checkbox that adds the item to the KB's chat selection. */
-export function SelectBox({ item }: { item: ChatItem }) {
-  const sel = useSelection();
-  const on = sel.items.some((i) => i.id === item.id);
-  return (
-    <input
-      type="checkbox"
-      className="kb-select"
-      aria-label={`Select ${item.title}`}
-      checked={on}
-      onClick={(e) => e.stopPropagation()}
-      onChange={(e) => selection.toggle(item, e.target.checked)}
-    />
-  );
-}
-
-/** "Select all N" for a list: checked when all are in the selection, part-checked when some are. */
-export function SelectAll({ items, label }: { items: ChatItem[]; label?: ReactNode }) {
-  const sel = useSelection();
-  const ids = new Set(sel.items.map((i) => i.id));
-  const n = items.filter((i) => ids.has(i.id)).length;
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (ref.current) ref.current.indeterminate = n > 0 && n < items.length;
-  }, [n, items.length]);
-  if (!items.length) return null;
-  return (
-    <label className="kb-select-all">
-      <input
-        ref={ref}
-        type="checkbox"
-        className="kb-select"
-        checked={n > 0 && n === items.length}
-        onChange={(e) =>
-          e.target.checked ? selection.add(items) : selection.remove(items.map((i) => i.id))
-        }
-      />
-      {label ?? `Select all ${items.length}`}
-    </label>
+      {all ? `Take all ${count} out of the request` : `Add all ${count} to a request`}
+    </button>
   );
 }
 
@@ -298,7 +172,7 @@ export function ChatTray() {
   const n = sel.items.length;
   const open = n > 0 || !!flash;
 
-  // Publish the tray's height so pages can keep their last rows clear of it.
+  // The page gives up the tray's height, so nothing sits behind it.
   useLayoutEffect(() => {
     const html = document.documentElement;
     const el = root.current;
@@ -307,7 +181,7 @@ export function ChatTray() {
       html.style.setProperty("--kb-tray-h", "0px");
       return;
     }
-    const set = () => html.style.setProperty("--kb-tray-h", `${el.offsetHeight + 24}px`);
+    const set = () => html.style.setProperty("--kb-tray-h", `${el.offsetHeight}px`);
     set();
     html.classList.add("kb-tray-open");
     const ro = new ResizeObserver(set);
@@ -417,7 +291,7 @@ export function ChatTray() {
             >
               <Icon d={CARET} size={12} />
             </button>
-            {menu.open && <Menu entries={entries} onClose={menu.close} anchor={menu.caret} up />}
+            {menu.open && <Menu entries={entries} onClose={menu.close} anchor={menu.caret} />}
           </span>
           <button
             type="button"

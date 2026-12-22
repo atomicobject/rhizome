@@ -49,6 +49,15 @@ export function isEnumField(field: WorkspaceFieldNode): boolean {
   return field.field.capability?.valueKind === "enum" || (field.field.enumValues?.length ?? 0) > 0;
 }
 
+/** Whether a field has something to show: a value, a link, or a section. */
+export function hasValue({ field }: WorkspaceFieldNode): boolean {
+  return (
+    field.present &&
+    ((field.values || []).some((value) => value.trim()) ||
+      Boolean(field.links?.length || field.sectionRefs?.length))
+  );
+}
+
 /**
  * Partition a workspace's field nodes into the identity slots + everything
  * else. Heuristics, not contracts:

@@ -44,8 +44,22 @@ export type Trace = {
   diagnostics: string[];
 };
 export const edgeKey = (e: Edge) => `${e.from}\u0000${e.rel}\u0000${e.to}`;
-export const label = (record: Record) => record.headline || record.name || record.title;
-export const kind = (record: Record) => record.kind ?? record.__typename;
+/** A topic or source goes by its name, as it does on every other page; its headline describes it. */
+export const label = (record: Record) =>
+  (["Concept", "Source"].includes(record.__typename) && record.name) ||
+  record.headline || record.name || record.title;
+const TYPE_NAMES: { [type: string]: string } = {
+  Assertion: "Claim",
+  Concept: "Topic",
+  KbItem: "Model part",
+  KbClaim: "Model claim",
+  KbRule: "Rule",
+  KbAttribute: "Attribute",
+  KbTransition: "Transition",
+  KbCheck: "Check",
+};
+export const kind = (record: Record) =>
+  record.kind ?? TYPE_NAMES[record.__typename] ?? record.__typename;
 export const presentation = (record: Record) =>
   record.__typename === "Assertion"
     ? "kb.assertion"

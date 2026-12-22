@@ -8,6 +8,9 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
 )
 
+// parentNoteField is the row field that names the note a record lives in.
+const parentNoteField = "notePath"
+
 // generatedColumnLimit caps SPEC-0112 generated table columns.
 const generatedColumnLimit = 10
 
@@ -84,7 +87,7 @@ func generatedViewName(typeName, label, plural string) string {
 func generatedDefault(schema *ontoschema.Schema, name string, fields []*ontoschema.Field, profile ontoschema.TypeProfile, source viewconfig.SourceSpec, mount viewconfig.MountSpec, id string) viewconfig.ViewDefinition {
 	identifier := generatedIdentifierField(fields)
 	variants := viewconfig.VariantSet{
-		Table: &viewconfig.TableVariant{Columns: generatedColumns(schema, fields, profile, identifier, source.Kind == viewconfig.SourceKindOntologyInterface)},
+		Table: &viewconfig.TableVariant{Columns: generatedColumns(schema, fields, profile, identifier, source)},
 	}
 	if profile.SummaryField != "" {
 		variants.Card = &viewconfig.CardSpec{Eyebrow: identifier, Title: "title"}
@@ -143,10 +146,11 @@ func generatedGroup(profile ontoschema.TypeProfile) *viewconfig.GroupSpec {
 }
 
 // generatedColumns lists, up to ten: title, identifier, implementing type for
-// interfaces, lifecycle, KEY ordered and category fields, key text, people,
-// relation, and reverse fields, then a date and Changed, which keep their two
-// slots when the list runs long. DETAIL fields stay available but hidden.
-func generatedColumns(schema *ontoschema.Schema, fields []*ontoschema.Field, profile ontoschema.TypeProfile, identifier string, iface bool) []viewconfig.ViewColumn {
+// interfaces, the parent note for embedded types, lifecycle, KEY ordered and
+// category fields, key text, people, relation, and reverse fields, then a date
+// and, for notes, Changed, which keep their two slots when the list runs long.
+// DETAIL fields stay available but hidden.
+func generatedColumns(schema *ontoschema.Schema, fields []*ontoschema.Field, profile ontoschema.TypeProfile, identifier string, source viewconfig.SourceSpec) []viewconfig.ViewColumn {
 	seen := map[string]bool{}
 	add := func(columns []viewconfig.ViewColumn, field, label string) []viewconfig.ViewColumn {
 		if field == "" || seen[field] {
@@ -164,8 +168,12 @@ func generatedColumns(schema *ontoschema.Schema, fields []*ontoschema.Field, pro
 	}
 	head := add(nil, "title", "")
 	head = add(head, identifier, "")
-	if iface {
+	if source.Kind == viewconfig.SourceKindOntologyInterface {
 		head = add(head, "resolvedType", "Type")
+	}
+	embedded := source.Type != "" && allEmbedded(schema, []string{source.Type})
+	if embedded {
+		head = add(head, parentNoteField, "Note")
 	}
 	head = add(head, profile.LifecycleField, "")
 	for _, field := range fields {
@@ -187,7 +195,9 @@ func generatedColumns(schema *ontoschema.Schema, fields []*ontoschema.Field, pro
 		}
 	}
 	tail := add(nil, generatedDateField(fields, profile), "")
-	tail = add(tail, "updatedAt", "Changed")
+	if !embedded { // a record inside a note has only its note's change time
+		tail = add(tail, "updatedAt", "Changed")
+	}
 	if limit := generatedColumnLimit - len(tail); len(head) > limit {
 		head = head[:limit]
 	}

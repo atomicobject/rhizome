@@ -1,17 +1,16 @@
-// What an Overview scope holds and how its members link (SPEC-0117). Pure.
+// What an Overview scope holds and how its types link (SPEC-0117). Pure.
 //
-// A group scope's members are its member roots and the types nested under
-// them, as `planMembers` finds them, without embedded types. All notes holds
-// each named display group (collapsed into one node until expanded), each type
-// no named group lists, and untyped notes as one member.
+// The table lists every note type once under a band. At All notes a band is a
+// named display group; on a group it is an interface its types share. A closed
+// band stands for its types as one node on the map.
 //
 // - scopeOf(context): the scope a view was opened for.
-// - scopeModel(input): the scope's nodes, its table sections, and which nodes
-//   each concrete type counts toward.
-// - linkModel(model, pairs, labels): member edges, links among a node's own
-//   records, and the types outside a group that link in.
-// - declaredRelations(model, docs, pairs): a group's relation fields toward
-//   other members, each marked used or unused.
+// - scopeModel(input): the scope's bands, the types in none, and its totals.
+// - mapNodes(model, closed): what the map draws.
+// - linkModel(nodes, pairs): the links between drawn nodes.
+// - typeLinks(type, pairs), outsideTypes(model, pairs, label): one type's
+//   links, and the types outside a group that link with it.
+// - relationUse(doc, pairs, summaries): a type's relation fields and their links.
 import {
   sharedLabelPrefix,
   typeLabel,
@@ -20,6 +19,7 @@ import {
   type ViewContext,
 } from "@rhizome/kit";
 
+import { pluralLabelOf, wordsOf } from "./members.ts";
 import { planMembers, type MemberPlan } from "./model.ts";
 import {
   UNGROUPED,
@@ -27,7 +27,7 @@ import {
   type FieldCount,
   type LinkPair,
   type MemberFigures,
-  type MemberStats,
+  type TypeFigures,
   type TypeSummary,
 } from "./aggregate.ts";
 
@@ -39,50 +39,53 @@ export function scopeOf(context: ViewContext): Scope | null {
   return context.kind === "group" ? { kind: "group", group: context.group } : null;
 }
 
-export type NodeKind = "type" | "interface" | "group" | "untyped";
-
 export type ScopeNode = {
-  /** The type or interface name, `group:<name>` for a collapsed group, or `UNTYPED`. */
+  /** The type's name, `group:<name>` or `interface:<name>` for a band, or `UNTYPED`. */
   id: string;
-  kind: NodeKind;
-  /** The type, interface, or group name. */
-  name: string;
+  kind: "type" | "band" | "untyped";
   label: string;
-  description: string;
   /** Concrete note types the node stands for. */
   types: readonly string[];
-  /** Records, each counted once. */
+  /** Notes, each counted once. */
   count: number;
   issueCount: number;
   lastChanged: number | null;
-  /** The named display group that colors the node; null when it has none. */
-  group: string | null;
-  /** A collapsed group's members, empty otherwise. */
-  members: readonly ScopeNode[];
-  /** The type's or interface's own figures from the shape; null for groups and untyped notes. */
-  stats: MemberStats | null;
 };
 
-/** At All notes, one named group and its members, or the ungrouped types (`group: null`). */
-export type ScopeSection = { group: ScopeNode | null; members: readonly ScopeNode[] };
+/** A type's row. */
+export type TypeNode = ScopeNode & {
+  kind: "type";
+  /** Its label for one note. */
+  one: string;
+  description: string;
+  stats: TypeFigures | null;
+};
+
+/** A heading over types: a named group at All notes, or an interface on a group. */
+export type ScopeBand = ScopeNode & {
+  kind: "band";
+  /** Types with notes, most first. */
+  members: readonly TypeNode[];
+};
+
+export type Family = { name: string; label: string };
 
 export type ScopeModel = {
   scope: Scope;
-  /** The map's nodes, most records first. */
-  nodes: readonly ScopeNode[];
-  nodeIndex: ReadonlyMap<string, ScopeNode>;
-  /** The node ids each concrete type counts toward; several for a type two members or named groups hold. */
-  nodesOf: ReadonlyMap<string, readonly string[]>;
-  /** Every concrete type inside the scope. */
-  types: ReadonlySet<string>;
-  /** Each interface's note implementors, as the shape counts them. */
-  implementors: ReadonlyMap<string, readonly string[]>;
-  /** Records and issues of the scope's types, each type counted once however many members hold it. */
+  bands: readonly ScopeBand[];
+  /** Types with notes that no band holds, most notes first. */
+  loose: readonly TypeNode[];
+  /** Types without notes, and the group each belongs to. */
+  empty: readonly { node: TypeNode; group: string | null }[];
+  /** Every note type inside the scope. */
+  types: ReadonlyMap<string, TypeNode>;
+  /** The interfaces navigation lists that each type implements. */
+  families: ReadonlyMap<string, readonly Family[]>;
+  /** The named group each type belongs to. */
+  groupOf: ReadonlyMap<string, string>;
+  /** Notes and problems of the scope's types, each type counted once. */
   totals: { count: number; issueCount: number };
-  /** Named groups in API order, then the ungrouped types; empty for a group scope. */
-  sections: readonly ScopeSection[];
-  /** Named groups, for colors and the legend. */
-  groupNames: readonly string[];
+  /** Notes without one decided type; null on a group. */
   untyped: ScopeNode | null;
 };
 
@@ -91,27 +94,33 @@ export type ScopeInput = {
   groups: readonly DisplayGroup[];
   members: MemberFigures;
   summaries: ReadonlyMap<string, TypeSummary>;
-  /** Named groups expanded on the All notes map. */
-  expanded: ReadonlySet<string>;
 };
 
-export const groupNodeId = (group: string) => `group:${group}`;
+export const groupBandId = (group: string) => `group:${group}`;
+
+export const interfaceBandId = (name: string) => `interface:${name}`;
 
 export const byCount = (a: ScopeNode, b: ScopeNode) =>
   b.count - a.count || a.label.localeCompare(b.label);
 
-const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
+/** Notes, problems, and last change of concrete types, each type counted once. */
+function totalsOf(types: Iterable<string>, members: MemberFigures) {
+  const totals = { count: 0, issueCount: 0, lastChanged: 0 };
 
-const latest = (values: readonly (number | null)[]) => {
-  const times = values.filter((value): value is number => value !== null);
+  for (const type of new Set(types)) {
+    const stats = members.types.get(type);
+    totals.count += stats?.count ?? 0;
+    totals.issueCount += stats?.issueCount ?? 0;
+    totals.lastChanged = Math.max(totals.lastChanged, stats?.lastChanged ?? 0);
+  }
 
-  return times.length ? Math.max(...times) : null;
-};
+  return { ...totals, lastChanged: totals.lastChanged || null };
+}
 
 /**
- * A group's members without embedded types. A member stands for every note
- * type its figures count: a type for itself, an interface for each note type
- * the shape counts as its implementor, even one an earlier member also holds.
+ * A group's members without embedded types, each with every note type it
+ * stands for: itself, or the types the shape counts as its implementors, even
+ * one an earlier member also holds.
  */
 function notePlans(group: DisplayGroup, input: ScopeInput): MemberPlan[] {
   const isNote = (type: string) => !input.summaries.get(type)?.embedded;
@@ -120,125 +129,80 @@ function notePlans(group: DisplayGroup, input: ScopeInput): MemberPlan[] {
     if (plan.kind === "type")
       return isNote(plan.name) ? [{ ...plan, concreteTypes: [plan.name] }] : [];
 
-    const concreteTypes =
-      input.members.interfaces.get(plan.name)?.implementors ?? plan.concreteTypes.filter(isNote);
-
-    if (!concreteTypes.length && plan.concreteTypes.length) return [];
-
-    return [{ ...plan, concreteTypes }];
+    return [
+      {
+        ...plan,
+        concreteTypes:
+          input.members.interfaces.get(plan.name)?.implementors ??
+          plan.concreteTypes.filter(isNote),
+      },
+    ];
   });
 }
 
-function planNode(
-  plan: MemberPlan,
-  input: ScopeInput,
-  group: string | null,
-  prefix: string,
-): ScopeNode {
-  const stats =
-    plan.kind === "interface"
-      ? (input.members.interfaces.get(plan.name) ?? null)
-      : (input.members.types.get(plan.name) ?? null);
+const typesOf = (plans: readonly MemberPlan[]) => [
+  ...new Set(plans.flatMap((plan) => plan.concreteTypes)),
+];
 
-  const typeStats = plan.concreteTypes.flatMap((type) => input.members.types.get(type) ?? []);
-
-  return {
-    id: plan.name,
-    kind: plan.kind,
-    name: plan.name,
-    label: typeLabel(plan, { plural: true, prefix }),
-    description: plan.description || input.summaries.get(plan.name)?.description || "",
-    types: plan.concreteTypes,
-    count: stats?.count ?? sum(typeStats.map((type) => type.count)),
-    issueCount: stats?.issueCount ?? sum(typeStats.map((type) => type.issueCount)),
-    lastChanged: stats ? stats.lastChanged : latest(typeStats.map((type) => type.lastChanged)),
-    group,
-    members: [],
-    stats,
-  };
-}
-
-function typeNode(name: string, input: ScopeInput): ScopeNode {
+function typeNode(name: string, input: ScopeInput, prefix = ""): TypeNode {
   const summary = input.summaries.get(name);
   const stats = input.members.types.get(name) ?? null;
+
+  const labels = {
+    label: summary && summary.label !== name ? summary.label : wordsOf(name),
+    pluralLabel: pluralLabelOf(name, summary?.pluralLabel),
+  };
 
   return {
     id: name,
     kind: "type",
-    name,
-    label: summary?.pluralLabel ?? name,
+    label: typeLabel(labels, { plural: true, prefix }),
+    one: typeLabel(labels, { prefix }),
     description: summary?.description ?? "",
     types: [name],
     count: stats?.count ?? 0,
     issueCount: stats?.issueCount ?? 0,
     lastChanged: stats?.lastChanged ?? null,
-    group: null,
-    members: [],
     stats,
   };
 }
 
-/** Records, issues, and last change of concrete types, each type counted once. */
-function totalsOf(types: Iterable<string>, input: ScopeInput) {
-  const stats = [...new Set(types)].flatMap((type) => input.members.types.get(type) ?? []);
+const withNotes = (nodes: readonly TypeNode[]) =>
+  nodes.filter((node) => node.count > 0).sort(byCount);
 
+function band(
+  id: string,
+  label: string,
+  names: readonly string[],
+  nodes: ReadonlyMap<string, TypeNode>,
+  input: ScopeInput,
+): ScopeBand {
   return {
-    count: sum(stats.map((type) => type.count)),
-    issueCount: sum(stats.map((type) => type.issueCount)),
-    lastChanged: latest(stats.map((type) => type.lastChanged)),
+    id,
+    kind: "band",
+    label,
+    types: names,
+    ...totalsOf(names, input.members),
+    members: withNotes(names.flatMap((name) => nodes.get(name) ?? [])),
   };
 }
 
-function groupNode(name: string, members: readonly ScopeNode[], input: ScopeInput): ScopeNode {
-  const types = [...new Set(members.flatMap((member) => member.types))];
+function familiesOf(plans: readonly MemberPlan[]) {
+  const families = new Map<string, Family[]>();
 
-  return {
-    id: groupNodeId(name),
-    kind: "group",
-    name,
-    label: name,
-    description: "",
-    types,
-    ...totalsOf(types, input),
-    group: name,
-    members,
-    stats: null,
-  };
-}
+  for (const plan of plans) {
+    if (plan.kind !== "interface") continue;
 
-function untypedNode(input: ScopeInput): ScopeNode {
-  return {
-    id: UNTYPED,
-    kind: "untyped",
-    name: UNTYPED,
-    label: "Untyped notes",
-    description: "",
-    types: [UNTYPED],
-    count: input.members.untyped.count,
-    issueCount: 0,
-    lastChanged: null,
-    group: null,
-    members: [],
-    stats: null,
-  };
-}
+    for (const type of plan.concreteTypes) {
+      const held = families.get(type) ?? [];
 
-const implementorsOf = (input: ScopeInput) =>
-  new Map([...input.members.interfaces.values()].map((entry) => [entry.name, entry.implementors]));
-
-function indexNodes(nodes: readonly ScopeNode[]) {
-  const nodesOf = new Map<string, string[]>();
-
-  for (const node of nodes) {
-    for (const type of node.types) {
-      const ids = nodesOf.get(type) ?? [];
-
-      if (!ids.includes(node.id)) ids.push(node.id);
-      nodesOf.set(type, ids);
+      if (!held.some((family) => family.name === plan.name))
+        held.push({ name: plan.name, label: plan.pluralLabel });
+      families.set(type, held);
     }
   }
 
-  return nodesOf;
+  return families;
 }
 
 function groupScope(input: ScopeInput, name: string): ScopeModel | null {
@@ -246,91 +210,118 @@ function groupScope(input: ScopeInput, name: string): ScopeModel | null {
 
   if (!group) return null;
   const plans = notePlans(group, input);
-  const prefix = sharedLabelPrefix(plans.map((plan) => plan.pluralLabel));
-  const color = name === UNGROUPED ? null : name;
-  const nodes = plans.map((plan) => planNode(plan, input, color, prefix)).sort(byCount);
-  const types = new Set(nodes.flatMap((node) => node.types));
-  const { count, issueCount } = totalsOf(types, input);
+  const names = typesOf(plans);
+  const plurals = names.map((type) => pluralLabelOf(type, input.summaries.get(type)?.pluralLabel));
+  const prefix = sharedLabelPrefix(plurals);
+  const types = new Map(names.map((type) => [type, typeNode(type, input, prefix)]));
+
+  // An interface with one type to show adds nothing over that type's own row.
+  const bands = plans
+    .flatMap((plan) =>
+      plan.kind === "interface"
+        ? [
+            band(
+              interfaceBandId(plan.name),
+              typeLabel(plan, { plural: true }),
+              plan.concreteTypes,
+              types,
+              input,
+            ),
+          ]
+        : [],
+    )
+    .filter((entry) => entry.members.length > 1)
+    .sort(byCount);
+
+  const banded = new Set(bands.flatMap((entry) => entry.types));
+  const { count, issueCount } = totalsOf(names, input.members);
 
   return {
     scope: input.scope,
-    nodes,
-    nodeIndex: new Map(nodes.map((node) => [node.id, node])),
-    nodesOf: indexNodes(nodes),
+    bands,
+    loose: withNotes([...types.values()].filter((node) => !banded.has(node.id))),
+    empty: [...types.values()]
+      .filter((node) => node.count === 0)
+      .sort(byCount)
+      .map((node) => ({ node, group: null })),
     types,
-    implementors: implementorsOf(input),
+    families: familiesOf(plans),
+    groupOf: new Map(name === UNGROUPED ? [] : names.map((type) => [type, name])),
     totals: { count, issueCount },
-    sections: [],
-    groupNames: color ? [color] : [],
     untyped: null,
   };
 }
 
 function workspaceScope(input: ScopeInput): ScopeModel {
-  const named = input.groups.filter((group) => group.name !== UNGROUPED);
-  const seen = new Set<string>();
-  const sections: ScopeSection[] = [];
-  const nodes: ScopeNode[] = [];
+  const named = input.groups
+    .filter((group) => group.name !== UNGROUPED)
+    .map((group) => ({ name: group.name, plans: notePlans(group, input) }));
 
-  for (const group of named) {
-    const members = notePlans(group, input)
-      .map((plan) => planNode(plan, input, group.name, ""))
-      .sort(byCount);
+  const groupOf = new Map<string, string>();
 
-    const node = groupNode(group.name, members, input);
-    sections.push({ group: node, members });
+  for (const { name, plans } of named)
+    for (const type of typesOf(plans)) if (!groupOf.has(type)) groupOf.set(type, name);
 
-    // A member an earlier expanded group already drew keeps that group's node.
-    const drawn = input.expanded.has(group.name)
-      ? members.filter((member) => !seen.has(member.id))
-      : [node];
+  const names = new Set([
+    ...groupOf.keys(),
+    ...[...input.members.types.keys()].filter((type) => !input.summaries.get(type)?.embedded),
+  ]);
 
-    for (const member of drawn) seen.add(member.id);
-    nodes.push(...drawn);
-  }
-
-  const grouped = new Set(sections.flatMap((section) => section.group?.types ?? []));
-
-  const ungrouped = [...input.members.types.keys()]
-    .flatMap((type) =>
-      grouped.has(type) || input.summaries.get(type)?.embedded ? [] : [typeNode(type, input)],
-    )
-    .sort(byCount);
-
-  if (ungrouped.length) sections.push({ group: null, members: ungrouped });
-  const untyped = untypedNode(input);
-  const all = [...nodes, ...ungrouped, untyped].sort(byCount);
-
-  const types = new Set(
-    [...input.members.types.keys()].filter((type) => !input.summaries.get(type)?.embedded),
-  );
-
-  const { count, issueCount } = totalsOf(types, input);
+  const types = new Map([...names].map((type) => [type, typeNode(type, input)]));
+  const { count, issueCount } = totalsOf(names, input.members);
 
   return {
     scope: input.scope,
-    nodes: all,
-    nodeIndex: new Map(
-      [...all, ...sections.flatMap((section) => section.group ?? [])].map((node) => [
-        node.id,
-        node,
-      ]),
-    ),
-    nodesOf: indexNodes(all),
+    bands: named
+      .map(({ name, plans }) => band(groupBandId(name), name, typesOf(plans), types, input))
+      .filter((entry) => entry.members.length > 0),
+    loose: withNotes([...types.values()].filter((node) => !groupOf.has(node.id))),
+    empty: [...types.values()]
+      .filter((node) => node.count === 0)
+      .sort(byCount)
+      .map((node) => ({ node, group: groupOf.get(node.id) ?? null })),
     types,
-    implementors: implementorsOf(input),
+    families: familiesOf(input.groups.flatMap((group) => notePlans(group, input))),
+    groupOf,
     totals: { count, issueCount },
-    sections,
-    groupNames: named.map((group) => group.name),
-    untyped,
+    untyped: {
+      id: UNTYPED,
+      kind: "untyped",
+      label: NO_TYPE,
+      types: [UNTYPED],
+      count: input.members.untyped.count,
+      issueCount: 0,
+      lastChanged: null,
+    },
   };
 }
 
-/** The scope's nodes and sections; null when the group no longer exists. */
+/** What a note without one decided type is called. */
+export const NO_TYPE = "No type";
+
+/** The scope's bands and types; null when the group no longer exists. */
 export function scopeModel(input: ScopeInput): ScopeModel | null {
   return input.scope.kind === "workspace"
     ? workspaceScope(input)
     : groupScope(input, input.scope.group);
+}
+
+/**
+ * What the map draws, most notes first: each type with notes, or its band
+ * while that is closed, and the notes without a type. A type two open bands
+ * hold is drawn once.
+ */
+export function mapNodes(model: ScopeModel, isClosed: (band: ScopeBand) => boolean): ScopeNode[] {
+  const drawn = new Map<string, ScopeNode>();
+
+  for (const entry of model.bands)
+    for (const node of isClosed(entry) ? [entry] : entry.members) drawn.set(node.id, node);
+
+  for (const node of model.loose) drawn.set(node.id, node);
+
+  if (model.untyped?.count) drawn.set(model.untyped.id, model.untyped);
+
+  return [...drawn.values()].sort(byCount);
 }
 
 export type MapEdge = {
@@ -346,23 +337,12 @@ export type MapEdge = {
   relation: boolean;
 };
 
-export type OutsideNeighbor = {
-  /** A type outside the group, or `UNTYPED`. */
-  id: string;
-  label: string;
-  links: number;
-  /** Links by member node. */
-  byMember: ReadonlyMap<string, number>;
-};
-
 export type LinkModel = {
   /** Edges between two distinct nodes, most links first. */
   edges: readonly MapEdge[];
   edgeIndex: ReadonlyMap<string, MapEdge>;
-  /** Links among a node's own records. */
+  /** Links among a node's own notes. */
   self: ReadonlyMap<string, number>;
-  /** A group's outside neighbors, most links first; empty at All notes. */
-  outside: readonly OutsideNeighbor[];
 };
 
 export const edgeKey = (a: string, b: string) => (a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`);
@@ -376,162 +356,172 @@ function mergeFields(into: FieldCount[], fields: readonly FieldCount[]) {
   }
 }
 
-/** Label of a type outside the scope, or of untyped notes. */
-export const outsideLabel = (id: string, summaries: ReadonlyMap<string, TypeSummary>) =>
-  id === UNTYPED ? "Untyped notes" : (summaries.get(id)?.pluralLabel ?? id);
+/** Relation links are at least half of the links. */
+const isRelation = (pair: { links: number; relationLinks: number }) =>
+  pair.relationLinks * 2 >= pair.links;
+
+function nodesByType(nodes: readonly ScopeNode[]) {
+  const held = new Map<string, string[]>();
+
+  for (const node of nodes)
+    for (const type of node.types) held.set(type, [...(held.get(type) ?? []), node.id]);
+
+  return held;
+}
 
 /**
- * Type-pair links rolled up to the scope's nodes. Links among one type's own
- * records stay on its nodes, and so does a link whose two ends two groups both
- * hold, so groups sharing records get no edge from them. A pair joining the
+ * Type-pair links rolled up to the drawn nodes. Links among one type's own
+ * notes stay on its nodes, and so does a link whose two ends two groups both
+ * hold, so groups sharing notes get no edge from them. A pair joining the
  * same node from both ends counts once there.
  */
-export function linkModel(
-  model: ScopeModel,
-  pairs: readonly LinkPair[],
-  summaries: ReadonlyMap<string, TypeSummary>,
-): LinkModel {
+export function linkModel(nodes: readonly ScopeNode[], pairs: readonly LinkPair[]): LinkModel {
+  const nodesOf = nodesByType(nodes);
   const edges = new Map<string, Omit<MapEdge, "relation"> & { fields: FieldCount[] }>();
   const self = new Map<string, number>();
-  const outside = new Map<string, { links: number; byMember: Map<string, number> }>();
-
   const addSelf = (node: string, links: number) => self.set(node, (self.get(node) ?? 0) + links);
 
   for (const pair of pairs) {
-    const from = model.nodesOf.get(pair.a) ?? [];
-    const to = model.nodesOf.get(pair.b) ?? [];
+    const from = nodesOf.get(pair.a) ?? [];
+    const to = nodesOf.get(pair.b) ?? [];
 
     if (pair.a === pair.b) {
       for (const node of from) addSelf(node, pair.links);
       continue;
     }
 
-    if (from.length && to.length) {
-      const counted = new Set<string>();
+    const counted = new Set<string>();
 
-      for (const a of from) {
-        for (const b of to) {
-          const key = edgeKey(a, b);
+    for (const a of from) {
+      for (const b of to) {
+        const key = edgeKey(a, b);
 
-          // Two groups that both hold both ends hold the link inside each.
-          if (counted.has(key) || (a !== b && to.includes(a) && from.includes(b))) continue;
-          counted.add(key);
+        // Two groups that both hold both ends hold the link inside each.
+        if (counted.has(key) || (a !== b && to.includes(a) && from.includes(b))) continue;
+        counted.add(key);
 
-          if (a === b) {
-            addSelf(a, pair.links);
-            continue;
-          }
-
-          const edge = edges.get(key) ?? {
-            key,
-            a: a < b ? a : b,
-            b: a < b ? b : a,
-            links: 0,
-            relationLinks: 0,
-            plainLinks: 0,
-            fields: [],
-          };
-
-          edge.links += pair.links;
-          edge.relationLinks += pair.relationLinks;
-          edge.plainLinks += pair.plainLinks;
-          mergeFields(edge.fields, pair.fields);
-          edges.set(key, edge);
+        if (a === b) {
+          addSelf(a, pair.links);
+          continue;
         }
+
+        const edge = edges.get(key) ?? {
+          key,
+          a: a < b ? a : b,
+          b: a < b ? b : a,
+          links: 0,
+          relationLinks: 0,
+          plainLinks: 0,
+          fields: [],
+        };
+
+        edge.links += pair.links;
+        edge.relationLinks += pair.relationLinks;
+        edge.plainLinks += pair.plainLinks;
+        mergeFields(edge.fields, pair.fields);
+        edges.set(key, edge);
       }
-
-      continue;
     }
-
-    if (model.scope.kind !== "group" || (!from.length && !to.length)) continue;
-    const [members, other] = from.length ? [from, pair.b] : [to, pair.a];
-    const entry = outside.get(other) ?? { links: 0, byMember: new Map<string, number>() };
-    entry.links += pair.links;
-
-    for (const member of members)
-      entry.byMember.set(member, (entry.byMember.get(member) ?? 0) + pair.links);
-    outside.set(other, entry);
   }
 
-  const edgeList = [...edges.values()]
-    .map((edge) => ({ ...edge, relation: edge.relationLinks * 2 >= edge.links }))
+  const list = [...edges.values()]
+    .map((edge) => ({ ...edge, relation: isRelation(edge) }))
     .sort((a, b) => b.links - a.links || a.key.localeCompare(b.key));
 
-  return {
-    edges: edgeList,
-    edgeIndex: new Map(edgeList.map((edge) => [edge.key, edge])),
-    self,
-    outside: [...outside]
-      .map(([id, entry]) => ({ id, label: outsideLabel(id, summaries), ...entry }))
-      .sort((a, b) => b.links - a.links || a.id.localeCompare(b.id)),
-  };
+  return { edges: list, edgeIndex: new Map(list.map((edge) => [edge.key, edge])), self };
 }
 
-export type DeclaredRelation = {
-  /** The declaring member node. */
-  member: string;
-  field: string;
-  /** The member node the field's declared target belongs to. */
-  target: string;
-  /** Record links through the field, across the member's types declaring it. */
-  count: number;
+export type TypeLink = {
+  /** The type at the other end, or `UNTYPED`. */
+  type: string;
+  links: number;
+  relation: boolean;
+  fields: readonly FieldCount[];
+  plainLinks: number;
 };
 
-/** The member nodes a field's declared target type or interface reaches, through an interface's implementors. */
-function targetsOf(model: ScopeModel, typeName: string): readonly string[] {
-  if (model.nodeIndex.has(typeName)) return [typeName];
-  const types = model.implementors.get(typeName) ?? [typeName];
+const byLinks = (a: { links: number; type: string }, b: { links: number; type: string }) =>
+  b.links - a.links || a.type.localeCompare(b.type);
 
-  return [...new Set(types.flatMap((type) => model.nodesOf.get(type) ?? []))];
-}
-
-/**
- * Each member's relation fields toward another member, merged across the
- * concrete types that declare them, with the record links they carry to that
- * member. Read from each concrete type's documentation. A broad field typed
- * by `Note` relates to nothing in particular, so it never counts.
- */
-export function declaredRelations(
-  model: ScopeModel,
-  docs: Readonly<Record<string, TypeDoc>>,
-  pairs: readonly LinkPair[],
-): DeclaredRelation[] {
-  // Relation links by declaring type, field, and the type at the other end.
-  const used = new Map<string, number>();
+/** The other types one type's notes link with, in either direction, most links first. */
+export function typeLinks(type: string, pairs: readonly LinkPair[]) {
+  let own = 0;
+  const others: TypeLink[] = [];
 
   for (const pair of pairs) {
-    for (const field of pair.fields) {
-      const other = pair.a === field.type ? pair.b : pair.a;
-      const key = `${field.type}\u0000${field.field}\u0000${other}`;
-      used.set(key, (used.get(key) ?? 0) + field.count);
-    }
+    if ((pair.a !== type && pair.b !== type) || pair.links === 0) continue;
+
+    if (pair.a === pair.b) own += pair.links;
+    else
+      others.push({
+        type: pair.a === type ? pair.b : pair.a,
+        links: pair.links,
+        relation: isRelation(pair),
+        fields: pair.fields,
+        plainLinks: pair.plainLinks,
+      });
   }
 
-  const found = new Map<string, DeclaredRelation>();
+  return { own, others: others.sort(byLinks) };
+}
 
-  for (const node of model.nodes) {
-    for (const type of node.types) {
-      for (const field of docs[type]?.fields ?? []) {
-        if (field.kind !== "link" || !field.typeName || field.typeName === "Note") continue;
+export type OutsideType = {
+  /** A type outside the group, or `UNTYPED`. */
+  type: string;
+  links: number;
+  /** Its links with each of the group's types, most first. */
+  byMember: readonly { type: string; links: number }[];
+};
 
-        for (const target of targetsOf(model, field.typeName)) {
-          if (target === node.id) continue;
-          const key = `${node.id}\u0000${field.name}\u0000${target}`;
+/** The types outside a group whose notes link with its own; empty at All notes. */
+export function outsideTypes(model: ScopeModel, pairs: readonly LinkPair[]): OutsideType[] {
+  if (model.scope.kind !== "group") return [];
+  const found = new Map<string, { type: string; links: number }[]>();
 
-          const relation = found.get(key) ?? {
-            member: node.id,
-            field: field.name,
-            target,
-            count: 0,
-          };
+  for (const pair of pairs) {
+    const inside = model.types.has(pair.a);
 
-          for (const other of model.nodeIndex.get(target)?.types ?? [])
-            relation.count += used.get(`${type}\u0000${field.name}\u0000${other}`) ?? 0;
-          found.set(key, relation);
-        }
-      }
-    }
+    if (inside === model.types.has(pair.b) || pair.links === 0) continue;
+    const [member, other] = inside ? [pair.a, pair.b] : [pair.b, pair.a];
+    found.set(other, [...(found.get(other) ?? []), { type: member, links: pair.links }]);
   }
 
-  return [...found.values()];
+  return [...found]
+    .map(([type, byMember]) => ({
+      type,
+      links: byMember.reduce((sum, entry) => sum + entry.links, 0),
+      byMember: byMember.sort(byLinks),
+    }))
+    .sort(byLinks);
+}
+
+export type RelationUse = { field: string; count: number };
+
+/**
+ * A type's relation fields and the links its notes make through each, most
+ * used first. A broad field typed by `Note` relates to nothing in particular,
+ * and the link counts leave out types written inside other notes, so neither
+ * is listed.
+ */
+export function relationUse(
+  doc: TypeDoc,
+  pairs: readonly LinkPair[],
+  summaries: ReadonlyMap<string, TypeSummary>,
+): RelationUse[] {
+  const counts = new Map<string, number>();
+
+  for (const field of pairs.flatMap((pair) => pair.fields))
+    if (field.type === doc.name)
+      counts.set(field.field, (counts.get(field.field) ?? 0) + field.count);
+
+  return doc.fields
+    .filter(
+      (field) =>
+        field.kind === "link" &&
+        field.typeName &&
+        field.typeName !== "Note" &&
+        !summaries.get(field.typeName)?.embedded,
+    )
+    .map((field) => ({ field: field.name, count: counts.get(field.name) ?? 0 }))
+    .sort((a, b) => b.count - a.count);
 }

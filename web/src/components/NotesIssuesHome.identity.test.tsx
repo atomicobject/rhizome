@@ -1,5 +1,6 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { queryKeys } from "../api/queryKeys";
 import type { ValidateEnvelope, ValidationDiagnostic } from "../api/types";
 import {
   deferredReply,
@@ -59,6 +60,11 @@ function envelope(generation: number): ValidateEnvelope {
   };
 }
 
+/** The finding beside the list. */
+const leaf = () => screen.getByRole("article");
+
+const openFilter = () => fireEvent.click(screen.getByRole("button", { name: /^Filter/ }));
+
 beforeEach(() => {
   sessionStorage.clear();
   http.on("POST", "/api/v1/validation/summaries", emptyValidationSummariesReply);
@@ -80,7 +86,7 @@ it("retained details cannot select current-generation repairs and old selections
   fireEvent.click(await screen.findByRole("checkbox"));
   expect(screen.getByRole("button", { name: "Stage 1 fix" })).toBeVisible();
   view.rerender(<NotesIssuesHome validationEnvelope={envelope(2)} onOpenNote={vi.fn()} />);
-  expect(screen.getByText("Original finding")).toBeVisible();
+  expect(within(leaf()).getByText("Original finding")).toBeVisible();
   expect(screen.queryByText("Generation 2 repair")).toBeNull();
   expect(screen.queryByRole("checkbox")).toBeNull();
   expect(screen.queryByRole("button", { name: "Stage 1 fix" })).toBeNull();
@@ -89,12 +95,20 @@ it("retained details cannot select current-generation repairs and old selections
     total: 201,
     diagnostics: [{ ...diagnostic, message: "Current finding" }],
   });
-  expect(await screen.findByText("Current finding")).toBeVisible();
+  await waitFor(() => expect(within(leaf()).getByText("Current finding")).toBeVisible());
   expect(screen.getByText("Generation 2 repair")).toBeVisible();
   expect(screen.getByRole("checkbox")).not.toBeChecked();
 });
 
 it("offers later-page issue codes before loading those pages and retains options when filtered", async () => {
+  const kind = { affectedFileCount: 1, applicableRepairCount: 0 };
+  http.json("POST", "/api/v1/validation/groups", {
+    generation: 1,
+    groups: [
+      { ...kind, check: "broken_links", code: "broken_link", issueCount: 200 },
+      { ...kind, check: "ontology", code: "missing_required_field", issueCount: 1 },
+    ],
+  });
   http.json("GET", "/api/v1/validation/diagnostics", {
     generation: 1,
     total: 201,
@@ -102,11 +116,11 @@ it("offers later-page issue codes before loading those pages and retains options
     diagnostics: [diagnostic],
   });
   renderWithQueryClient(<NotesIssuesHome validationEnvelope={envelope(1)} onOpenNote={vi.fn()} />);
-  await screen.findByText("Original finding");
-  const select = screen.getByRole("combobox", { name: "Issue" });
-  const later = within(select).getByRole("option", { name: "Missing required field" });
-  expect(later).toHaveValue("missing_required_field");
-  fireEvent.change(select, { target: { value: "missing_required_field" } });
+  await screen.findByRole("article");
+  openFilter();
+  const select = screen.getByRole("combobox", { name: "Issue kind" });
+  const later = await within(select).findByRole("option", { name: "Missing required field (1)" });
+  fireEvent.change(select, { target: { value: later.getAttribute("value") } });
   await waitFor(() =>
     expect(
       http
@@ -134,11 +148,12 @@ it("Next on the last loaded issue loads the next page and selects its first issu
   );
   renderWithQueryClient(<NotesIssuesHome validationEnvelope={envelope(1)} onOpenNote={vi.fn()} />);
 
-  await screen.findByText("Original finding");
+  await screen.findByRole("article");
+  expect(within(leaf()).getByText("Original finding")).toBeVisible();
   expect(screen.getByText("1 / 2")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Next issue" }));
 
-  expect(await screen.findByText("Second finding")).toBeVisible();
+  await waitFor(() => expect(within(leaf()).getByText("Second finding")).toBeVisible());
   expect(screen.getByText("2 / 2")).toBeVisible();
 });
 
@@ -164,9 +179,8 @@ it("Next from a later-kind issue continues into the next page in server order", 
   );
   renderWithQueryClient(<NotesIssuesHome validationEnvelope={envelope(1)} onOpenNote={vi.fn()} />);
 
-  await screen.findByText("First A");
-  fireEvent.click(document.querySelector('[data-issue-key="b1"]')!);
-  expect(await screen.findByText("Only B")).toBeVisible();
+  fireEvent.click(await screen.findByText("Only B"));
+  expect(within(leaf()).getByText("Only B")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Next issue" }));
 
   expect(await screen.findByText("Later A", { selector: "article *" })).toBeVisible();
@@ -199,17 +213,12 @@ it("shows server file totals for file groups in server order before every page l
   );
   renderWithQueryClient(<NotesIssuesHome validationEnvelope={envelope(1)} onOpenNote={vi.fn()} />);
 
-  await screen.findAllByText(diagnostic.message!);
-  fireEvent.click(screen.getByRole("button", { name: "By file" }));
+  const files = () =>
+    within(screen.getByRole("table", { name: "Findings" }))
+      .queryAllByRole("button", { expanded: true })
+      .map((file) => file.textContent?.trim());
 
-  const pathLabels = () =>
-    [
-      ...screen.getByRole("group", { name: "Issue list" }).querySelectorAll(".problems-row__path"),
-    ].map((path) => path.textContent);
-
-  await waitFor(() => expect(pathLabels()).toEqual(["notes/z.md", "Vault-wide", "notes/a.md"]));
-  const zGroup = screen.getByText("z.md", { selector: "summary *" }).closest("summary");
-  expect(zGroup?.querySelector(".problems-kind__count")).toHaveTextContent(/^4$/);
+  await waitFor(() => expect(files()).toEqual(["z.md 4", "Vault-wide", "a.md"]));
 });
 
 it("requests file order and repair applicability from the diagnostics API", async () => {
@@ -222,8 +231,8 @@ it("requests file order and repair applicability from the diagnostics API", asyn
   });
   renderWithQueryClient(<NotesIssuesHome validationEnvelope={envelope(1)} onOpenNote={vi.fn()} />);
 
-  await screen.findAllByText(diagnostic.message!);
-  fireEvent.click(screen.getByRole("button", { name: "By file" }));
+  await screen.findByRole("article");
+  openFilter();
   fireEvent.change(screen.getByRole("combobox", { name: "Repair" }), {
     target: { value: "applicable" },
   });
@@ -237,6 +246,72 @@ it("requests file order and repair applicability from the diagnostics API", asyn
   );
   expect(screen.getByRole("option", { name: "Fixable here" })).toBeInTheDocument();
   expect(screen.getByRole("option", { name: "Not fixable here" })).toBeInTheDocument();
+});
+
+it("reads on to a linked issue on a later page before it opens anything", async () => {
+  const second = { ...diagnostic, issueKey: "second", message: "Second finding" };
+  const later = deferredReply();
+
+  http.on("GET", "/api/v1/validation/diagnostics", (request) =>
+    request.query.get("cursor")
+      ? later.promise
+      : jsonReply({ generation: 1, total: 2, nextCursor: "later", diagnostics: [diagnostic] }),
+  );
+
+  const page = (issueKey: string) => (
+    <NotesIssuesHome
+      validationEnvelope={envelope(1)}
+      onOpenNote={vi.fn()}
+      selectedIssueKey={issueKey}
+    />
+  );
+
+  const view = renderWithQueryClient(page("second"));
+
+  await waitFor(() =>
+    expect(
+      http
+        .requests("GET", "/api/v1/validation/diagnostics")
+        .some((request) => request.query.has("cursor")),
+    ).toBe(true),
+  );
+  expect(screen.queryByRole("article")).toBeNull();
+  later.resolve({ generation: 1, total: 2, diagnostics: [second] });
+  expect(await screen.findByText("Second finding", { selector: "article *" })).toBeVisible();
+  expect(screen.queryByText(/linked issue is no longer/)).toBeNull();
+
+  view.rerender(page("fixed since"));
+  expect(await screen.findByText(/linked issue is no longer/)).toBeVisible();
+});
+
+it("says a failed refresh left old findings, and offers no repair until it succeeds", async () => {
+  let failing = false;
+
+  http.on("GET", "/api/v1/validation/diagnostics", () =>
+    failing
+      ? jsonReply({ error: "index is closed", code: "INTERNAL" }, 500)
+      : jsonReply({ generation: 1, total: 1, diagnostics: [diagnostic] }),
+  );
+
+  const { queryClient } = renderWithQueryClient(
+    <NotesIssuesHome validationEnvelope={envelope(1)} onOpenNote={vi.fn()} />,
+  );
+
+  fireEvent.click(await screen.findByRole("checkbox"));
+  expect(screen.getByRole("button", { name: "Review fix" })).toBeVisible();
+  failing = true;
+  await act(() => queryClient.refetchQueries({ queryKey: queryKeys.validationAll() }));
+
+  expect(await screen.findByText(/before a refresh that failed/)).toBeVisible();
+  expect(within(leaf()).getByText("Original finding")).toBeVisible();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Review fix" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Stage 1 fix" })).toBeNull();
+  failing = false;
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+  expect(await screen.findByRole("button", { name: "Review fix" })).toBeVisible();
+  expect(screen.queryByText(/before a refresh that failed/)).toBeNull();
 });
 
 it("reports a failed issue load without claiming no issues match the filters", async () => {

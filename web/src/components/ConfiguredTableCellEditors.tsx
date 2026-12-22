@@ -6,7 +6,6 @@ import type {
   ViewFieldCapability,
   ViewTableRow,
 } from "../api/types";
-import { publicWorkspaceRef } from "../api/client";
 import type { OpenMode } from "./useNoteTabs";
 import { type JsonValue } from "../api/parse";
 import { enumLabel } from "../lib/labels";
@@ -16,20 +15,14 @@ import {
   cellValues,
   editPathForRow,
   firstScalar,
-  recordDisplayTitle,
   stringifyCell,
   workspaceFieldNodeForTableCell,
 } from "./ConfiguredTableCellHelpers";
-import {
-  relationTargetRow,
-  renderReadOnlyCell,
-  rowTitleGestures,
-} from "./ConfiguredTableCellReadOnly";
+import { relationTargetRow, renderReadOnlyCell } from "./ConfiguredTableCellReadOnly";
 import { StatusMark } from "./StatusMark";
 import { ListValueEditor } from "./ConfiguredTableNodeEditor";
 import { FieldEditor, fieldExpectedFromNode, fieldOperationTarget } from "./editing/FieldEditor";
 import { useReturnFocusOnClose } from "./focusManagement";
-import { useNotePreviewTrigger } from "./notePreview/NoteLinkPreview";
 import { ConfiguredCellText, hasCellLinks } from "./ConfiguredCellText";
 
 export function EnumEditableCell({
@@ -228,7 +221,6 @@ export function ScalarEditableCell({
   dirty,
   vaultKey,
   onStage,
-  onOpenRow,
   onOpenRelation,
 }: {
   row: ViewTableRow;
@@ -245,31 +237,12 @@ export function ScalarEditableCell({
     list?: boolean,
     expected?: OntologyEditOp["expected"],
   ) => Promise<void> | undefined;
-  onOpenRow?: (row: ViewTableRow, mode?: OpenMode) => void;
   onOpenRelation?: (row: ViewTableRow, mode?: OpenMode) => void;
 }) {
   const displayValue = stringifyCell(list ? value : firstScalar(value));
   const [editing, setEditing] = useState(false);
   const editorRef = useRef<HTMLSpanElement>(null);
   const triggerRef = useReturnFocusOnClose<HTMLButtonElement>(editing);
-  const previewTarget = publicWorkspaceRef(row.ref);
-
-  const previewTrigger = useNotePreviewTrigger<HTMLButtonElement>({
-    target: previewTarget,
-    from: row.ref.notePath || row.path,
-    open: (target, mode) =>
-      onOpenRow?.(
-        target === previewTarget ? row : relationTargetRow(target),
-        mode === "beside" ? "beside" : "activate",
-      ),
-  });
-
-  const { ref: previewRef, ...previewTriggerProps } = previewTrigger.triggerProps;
-
-  const gestures = rowTitleGestures((mode) => {
-    previewTrigger.close();
-    onOpenRow?.(row, mode);
-  });
 
   const operationTarget = fieldOperationTarget(editPathForRow(row), row.ref.nodeId, edit.field);
   const node = workspaceFieldNodeForTableCell(row, capability, edit, value, list);
@@ -326,7 +299,7 @@ export function ScalarEditableCell({
     );
   }
 
-  if (!onOpenRow && onOpenRelation && hasCellLinks(displayValue)) {
+  if (onOpenRelation && hasCellLinks(displayValue)) {
     return (
       <span
         className={`configured-view__scalar-cell configured-view__linked-cell${dirty ? " is-dirty" : ""}`}
@@ -354,67 +327,21 @@ export function ScalarEditableCell({
   }
 
   return (
-    <>
-      <button
-        {...(onOpenRow ? previewTriggerProps : {})}
-        ref={(element) => {
-          triggerRef.current = element;
-
-          if (onOpenRow) previewRef.current = element;
-        }}
-        type="button"
-        className={`configured-view__scalar-cell${dirty ? " is-dirty" : ""}`}
-        aria-label={
-          onOpenRow
-            ? `Open ${displayValue || row.title || "Untitled"}`
-            : `Edit ${capabilityLabel(capability)}`
-        }
-        // The label names the action; the value is read after it.
-        aria-description={onOpenRow ? undefined : displayValue || "Empty"}
-        title={onOpenRow ? `F2 to edit ${capabilityLabel(capability)}` : undefined}
-        data-row-title={onOpenRow ? true : undefined}
-        onDoubleClick={() => {
-          if (onOpenRow) return;
-          previewTrigger.close();
-          setEditing(true);
-        }}
-        onMouseDown={onOpenRow ? gestures.onMouseDown : undefined}
-        onClick={(event) => (onOpenRow ? gestures.onClick(event) : setEditing(true))}
-        onKeyDown={(event) => {
-          if (onOpenRow) previewTriggerProps.onKeyDown?.(event);
-
-          if (event.defaultPrevented) return;
-
-          // The open affordance keeps Enter for opening; F2 is the edit key there.
-          if (event.key === "F2" || (event.key === "Enter" && !onOpenRow)) {
-            event.preventDefault();
-            previewTrigger.close();
-            setEditing(true);
-          } else if (onOpenRow) gestures.onKeyDown(event);
-        }}
-      >
-        {renderReadOnlyCell(
-          row,
-          field,
-          columnIndex,
-          onOpenRow ? recordDisplayTitle(row, field, displayValue) : displayValue,
-          capability,
-        )}
-      </button>
-      {onOpenRow ? (
-        <button
-          type="button"
-          className="configured-view__edit-title"
-          aria-label={`Edit ${capabilityLabel(capability)} for ${displayValue || row.title || "Untitled"}`}
-          onClick={() => {
-            previewTrigger.close();
-            setEditing(true);
-          }}
-        >
-          <Pencil size={16} aria-hidden="true" />
-        </button>
-      ) : null}
-      {onOpenRow ? previewTrigger.preview : null}
-    </>
+    <button
+      ref={triggerRef}
+      type="button"
+      className={`configured-view__scalar-cell${dirty ? " is-dirty" : ""}`}
+      aria-label={`Edit ${capabilityLabel(capability)}`}
+      // The label names the action; the value is read after it.
+      aria-description={displayValue || "Empty"}
+      onClick={() => setEditing(true)}
+      onKeyDown={(event) => {
+        if (event.key !== "F2" && event.key !== "Enter") return;
+        event.preventDefault();
+        setEditing(true);
+      }}
+    >
+      {renderReadOnlyCell(row, field, columnIndex, displayValue, capability)}
+    </button>
   );
 }

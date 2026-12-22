@@ -1,6 +1,7 @@
 // Run with: node --test pkg/app/cli/init/testdata/agentic-engineering/model.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { stageSummary, stages } from '../../templates/starters/agentic-engineering/module/views/delivery/lib/answers.mjs';
 import * as m from '../../templates/starters/agentic-engineering/module/views/delivery/lib/model.mjs';
 
 const NOW = '2026-12-04T12:00:00Z';
@@ -291,6 +292,33 @@ test('gateTrack marks evidence as filled, hollow, or unknown', () => {
   assert.equal(marks('EFF-4').owed, 'hollow');
 });
 
+test('a planned effort on the default branch has not landed, so its next step is not to close it', () => {
+  const data = { ...DATA, effort: DATA.effort.map(e => e.id === 'EFF-2' ? { ...e, status: 'planned' } : e) };
+  const ctx = m.buildContext(m.normalizePortfolio(data), null, null, { now: NOW });
+  const e = effort(ctx, 'EFF-2');
+  assert.deepEqual([m.effortPosition(e, ctx).key, m.effortPosition(e, ctx).label], ['landed-open', 'Planned']);
+  assert.equal(m.gateTrack(e, ctx).find(g => g.key === 'landed').detail, 'Not yet');
+  const frozen = { ...e, frozenStories: ['SPEC-0001-US3'] };
+  assert.equal(stageSummary(stages(m.gateTrack(frozen, ctx))).next, 'start the work');
+  // The same holds for a branch whose own copy is still planned.
+  const live = structuredClone(LIVE);
+  live.refs[0].efforts[0].status = 'planned';
+  const branch = m.buildContext(m.normalizePortfolio(DATA), live, null, { now: NOW });
+  assert.equal(m.gateTrack(effort(branch, 'EFF-3'), branch).find(g => g.key === 'closed').next, 'start the work');
+});
+
+test('a draft pull request is marked ready before it lands', () => {
+  const live = structuredClone(LIVE);
+  const next = () => {
+    const ctx = m.buildContext(m.normalizePortfolio(DATA), live, null, { now: NOW });
+    return stageSummary(stages(m.gateTrack(effort(ctx, 'EFF-3'), ctx))).next;
+  };
+  live.refs[0].efforts[0].planApprovedBy = 'Ada';
+  assert.equal(next(), 'land it');
+  live.refs[0].pr.isDraft = true;
+  assert.equal(next(), 'mark it ready for review');
+});
+
 test('ledgerRows, driftGrid, cadence, upkeep, and releaseWindow read the whole corpus', () => {
   const ctx = full();
   const rows = m.ledgerRows(ctx);
@@ -355,10 +383,10 @@ test('evidence edge cases: approval text, gates, grid precedence, dates, and own
   const ctx = m.buildContext(m.normalizePortfolio(data), live, history, { now: NOW });
   const gates = id => Object.fromEntries(m.gateTrack(effort(ctx, id), ctx).map(g => [g.key, [g.state, g.detail]]));
 
-  assert.deepEqual(gates('EFF-2').approval, ['hollow', 'not recorded'], 'a heading that says no approver is not an approval');
+  assert.deepEqual(gates('EFF-2').approval, ['hollow', 'Not recorded'], 'a heading that says no approver is not an approval');
   assert.deepEqual(gates('EFF-4').pr, ['filled', '#41']);
-  assert.deepEqual(gates('EFF-3').review, ['filled', 'not required']);
-  assert.deepEqual(gates('EFF-5').checks, ['hollow', 'no open pull request'], 'gh read and no pull request is not unknown');
+  assert.deepEqual(gates('EFF-3').review, ['filled', 'Not required']);
+  assert.deepEqual(gates('EFF-5').checks, ['hollow', 'No pull request'], 'gh read and no pull request is not unknown');
   assert.equal(m.effortPosition(effort(ctx, 'EFF-5'), ctx).label, 'On a branch, quiet', 'quiet from the seventh day');
 
   assert.equal(m.storyState(story(ctx, 'SPEC-0001-US3'), ctx).key, 'delivered');
@@ -521,7 +549,7 @@ test('a pull request with no checks is never described as passing', () => {
   live.refs[0].pr.checks = 'none';
   const ctx = m.buildContext(m.normalizePortfolio(DATA), live, HISTORY, { now: NOW });
   const checks = m.gateTrack(effort(ctx, 'EFF-3'), ctx).find(g => g.key === 'checks');
-  assert.deepEqual([checks.state, checks.detail], ['unknown', 'none reported']);
+  assert.deepEqual([checks.state, checks.detail, checks.clear], ['unknown', 'None reported', true]);
   const [first] = live.refs;
   for (let i = 0; i < 3; i++) live.refs.push({ ...first, name: `f${i}`, tip: `t${i}`, pr: { ...first.pr, number: 20 + i, checks: 'passing' },
     efforts: [{ ...first.efforts[0], path: `docs/efforts/f${i}.md`, id: `EFF-F${i}` }] });
@@ -559,6 +587,7 @@ test('an archived effort on a branch is history: it blocks nothing and asks for 
   const ctx = read();
   assert.deepEqual(m.needsYou(ctx).rows.filter(r => ['merge-ready', 'pr-blocked'].includes(r.signal)).map(r => [r.signal, r.target.path]), [['merge-ready', 'docs/efforts/e3.md']]);
   assert.equal(ctx.positions.get('docs/efforts/e9.md').key, 'archived');
+  assert.equal(stageSummary(stages(m.gateTrack(ctx.effortsByPath.get('docs/efforts/e9.md'), ctx))).next, null);
   assert.equal(m.changeRequest(effort(ctx, 'EFF-9'), ctx).route, 'review', 'not close');
   // EFF-2 is still active on main with an open item; archiving it on a branch does not make the item owed.
   const data = structuredClone(DATA);

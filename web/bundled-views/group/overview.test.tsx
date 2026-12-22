@@ -5,18 +5,26 @@ import {
   OPEN_COLLECTION_MESSAGE,
   OPEN_ISSUES_MESSAGE,
   OPEN_NOTE_MESSAGE,
-  OPEN_SEARCH_MESSAGE,
   OPEN_VIEW_MESSAGE,
 } from "../../src/lib/customViewMessages";
 import { jsonReply } from "../../src/test/fakeFetch";
-import { isJsonObject } from "./api.ts";
+import { isJsonObject, isString } from "./api.ts";
 import {
   AGGREGATE_MEMBERS,
   AGGREGATE_PARTS,
+  SCOPE_GROUPS,
   VALIDATION_ENVELOPE,
 } from "./__fixtures__/aggregate.ts";
 import { PATHS, PLANNING_GUIDE } from "./__fixtures__/groups.ts";
-import { fixtureModel, renderGroupView, scopeRoutes } from "./__fixtures__/harness.tsx";
+import {
+  leaf,
+  leafFact,
+  ledgerLines,
+  ledgerRow,
+  openRow,
+  renderGroupView,
+  scopeRoutes,
+} from "./__fixtures__/harness.tsx";
 
 const loadOverview = () => import("./overview.tsx");
 
@@ -30,43 +38,138 @@ beforeAll(async () => {
 
 const WORKSPACE = { kind: "workspace" } as const;
 
-const region = (name: string) => screen.getByRole("region", { name });
-
 const map = () => screen.getByRole("group", { name: /map$/ });
 
-/** Member nodes in keyboard order. */
+const table = () => screen.getByRole("table", { name: /by type$/ });
+
+const node = (id: string) => {
+  const found = map().querySelector<SVGGElement>(`[data-node='${id}']`);
+
+  if (!found) throw new Error(`no node ${id}`);
+
+  return found;
+};
+
+/** Every node in keyboard order, the group's own after the types outside it. */
 const nodeNames = () =>
-  [...map().querySelectorAll<SVGGElement>("g[tabindex='0']")].map((node) =>
-    node.getAttribute("aria-label"),
+  [...map().querySelectorAll<SVGGElement>("g[tabindex='0']")].map((each) =>
+    each.getAttribute("aria-label"),
   );
 
 const opened = (posted: readonly { type: string }[]) =>
   posted.filter((message) => message.type.startsWith("rhizome:open-"));
 
-function rowNamed(table: HTMLElement, name: string) {
-  const row = within(table)
-    .getAllByRole("row")
-    .find((candidate) => candidate.querySelector("td")?.textContent?.includes(name));
+it("lists a group's types once each, an interface's under its band, and says how the group is", async () => {
+  const { posted } = await renderGroupView(loadOverview, { routes: scopeRoutes(), embedded: true });
 
-  if (!row) throw new Error(`no row ${name}`);
+  expect(ledgerLines()).toEqual([
+    "Work items 6",
+    ["Stories", "4", "2 problems, 2 doing, 1 backlog +1", "4h"],
+    ["Bugs", "2", "1 blocked, 1 doing", "2h"],
+    "Other types 9",
+    ["Areas", "6", "", "6h"],
+    ["Releases", "2", "1 planned, 1 shipping", "2h"],
+    ["Checklists", "1", "", "1h"],
+    "Outside the group",
+    ["No type", "3 links", ""],
+    ["People", "2 links", ""],
+  ]);
+  const answer = screen.getByText("15 notes of 5 types,").closest<HTMLElement>(".rz-answer")!;
+  expect(answer).toHaveTextContent("15 notes of 5 types, with 2 problems.");
 
-  return row;
-}
+  // One type has them all, so its problems open alone.
+  fireEvent.click(within(answer).getByRole("button", { name: "2 problems" }));
+  expect(opened(posted)).toEqual([
+    { type: OPEN_ISSUES_MESSAGE, scope: { kind: "type", key: "Story" } },
+  ]);
+});
 
-it("draws a group's members most records first, with keyboard focus in that order", async () => {
+it("opens the first type in the leaf, with its statuses, links, relations, and guide", async () => {
+  const { posted } = await renderGroupView(loadOverview, { routes: scopeRoutes(), embedded: true });
+
+  expect(ledgerRow("Stories")).toHaveAttribute("data-selected", "true");
+  expect(within(leaf()).getByRole("heading", { level: 2 })).toHaveTextContent("4 stories");
+  await waitFor(() =>
+    expect(within(leaf()).getByRole("link", { name: "Planning guide" })).toBeVisible(),
+  );
+  expect(within(leaf()).getByRole("region", { name: "Newest changes" })).toHaveTextContent(
+    "Checkout redesign1h",
+  );
+  // Every status its notes hold, in lifecycle order.
+  expect(leafFact("Status")).toBe("Backlog1Doing2Done1");
+  expect(leafFact("Linked")).toBe("Every one links with another type");
+  expect(leafFact("Relations")).toBe("Area 4, Owner 2, Blocked by 2");
+  expect(leafFact("Left empty")).toBe("Area on 2 of 4, Next step on 1 of 4");
+  expect(leafFact("Listed in")).toBe("Work items");
+
+  const links = within(leaf()).getByRole("region", { name: "Links" });
+
+  expect(
+    within(links)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent),
+  ).toEqual(["Areas5 links", "No type3 links", "Bugs2 links", "People2 links"]);
+  expect(within(links).getByRole("button", { name: /Areas/ })).toHaveAttribute(
+    "title",
+    "Area 4, In the text 1",
+  );
+
+  fireEvent.click(within(leaf()).getByRole("button", { name: "2 problems" }));
+  fireEvent.click(within(leaf()).getByRole("button", { name: "Work items" }));
+  fireEvent.click(within(leaf()).getByRole("link", { name: "Planning guide" }));
+  fireEvent.click(within(leaf()).getByRole("button", { name: "Open the list" }));
+  fireEvent.click(within(leaf()).getByRole("button", { name: "Trace" }));
+
+  expect(opened(posted)).toEqual([
+    { type: OPEN_ISSUES_MESSAGE, scope: { kind: "type", key: "Story" } },
+    { type: OPEN_COLLECTION_MESSAGE, name: "Work" },
+    { type: OPEN_NOTE_MESSAGE, path: PLANNING_GUIDE, beside: false },
+    { type: OPEN_COLLECTION_MESSAGE, name: "Story" },
+    { type: OPEN_VIEW_MESSAGE, id: "group.trace", context: { kind: "group", group: "Planning" } },
+  ]);
+});
+
+it("names the relations a type declares and no note uses, and the links among its own notes", async () => {
   await renderGroupView(loadOverview, { routes: scopeRoutes() });
 
+  openRow("Releases");
+  await waitFor(() =>
+    expect(leafFact("Relations")).toBe("Works 1, Checklist 1. Not used yet: area"),
+  );
+
+  openRow("Areas");
+  await waitFor(() => expect(leaf()).toHaveTextContent("A product or platform area."));
+  // One line of the description; the rest is its tooltip.
+  expect(leaf()).not.toHaveTextContent("Areas nest.");
+  expect(within(leaf()).getByRole("region", { name: "Links" })).toHaveTextContent(
+    "2 more links among themselves",
+  );
+});
+
+it("moves between types with the arrow keys and opens a type's list with Enter", async () => {
+  const { posted } = await renderGroupView(loadOverview, { routes: scopeRoutes(), embedded: true });
+
+  fireEvent.keyDown(document.body, { key: "j" });
+  await waitFor(() => expect(ledgerRow("Bugs")).toHaveAttribute("data-selected", "true"));
+  fireEvent.keyDown(document.body, { key: "Enter" });
+  expect(opened(posted)).toEqual([{ type: OPEN_COLLECTION_MESSAGE, name: "Bug" }]);
+});
+
+it("draws the types over the leaf, most notes first, with keyboard focus in that order", async () => {
+  await renderGroupView(loadOverview, { routes: scopeRoutes() });
+
+  expect(leaf()).toContainElement(map());
   expect(nodeNames()).toEqual([
-    "Areas, 6 records, 6 links to other members",
-    "Work items, 6 records, 7 links to other members",
-    "Releases, 2 records, 2 links to other members",
-    "Checklists, 1 record, 1 link to other members",
+    "No type, outside the group, 3 links",
+    "People, outside the group, 2 links",
+    "Areas, 6 notes, 6 links",
+    "Stories, 4 notes, 7 links",
+    "Bugs, 2 notes, 4 links",
+    "Releases, 2 notes, 2 links",
+    "Checklists, 1 note, 1 link",
   ]);
-  // Outside neighbors sit on the ring with their link counts, and the unused relation is a hairline.
-  expect(map().querySelectorAll("g[data-outside='true']")).toHaveLength(2);
-  expect(map()).toHaveTextContent("Untyped notes 3 links");
-  expect(map().querySelectorAll(".gv-map-unused")).toHaveLength(1);
-  expect(region("Map")).toHaveTextContent("declared, unused");
+  expect(map()).toHaveTextContent("Stories 4");
+  expect(leaf()).toHaveTextContent("Sized by notesrelationsin the text");
 });
 
 it("lays the map out the same way on every load", async () => {
@@ -85,224 +188,267 @@ it("lays the map out the same way on every load", async () => {
   expect(positions()).toEqual(drawn);
 });
 
-it("highlights a focused node's edges and shows its figures", async () => {
+it("lights the open type's links, and a focused node's instead", async () => {
   await renderGroupView(loadOverview, { routes: scopeRoutes() });
-  const work = map().querySelector<SVGGElement>("[data-node='Work']");
+  const lit = () => map().querySelectorAll(".ov-line[data-lit]").length;
 
-  if (!work) throw new Error("no Work node");
-  fireEvent.focus(work);
+  // Stories link with areas and bugs, and outside with people and untyped notes.
+  expect(node("Story")).toHaveAttribute("aria-pressed", "true");
+  expect(lit()).toBe(4);
+  expect(node("Checklist")).toHaveAttribute("data-quiet", "true");
 
-  expect(map()).toHaveAttribute("data-dim", "true");
-  expect(work).toHaveAttribute("data-hot", "true");
-  expect(map().querySelector("[data-node='Checklist']")).not.toHaveAttribute("data-hot");
-  expect(screen.getByRole("tooltip")).toHaveTextContent(
-    "Work items6 records · 7 links in the group2 among themselves",
-  );
+  fireEvent.focus(node("Checklist"));
+  expect(lit()).toBe(1);
+  expect(node("Checklist")).not.toHaveAttribute("data-quiet");
+  expect(node("Area")).toHaveAttribute("data-quiet", "true");
 });
 
-it("opens a member from its node and the group's Trace from a relation edge", async () => {
+it("opens a type's row from its node, keeping focus on the map, and Trace from a relation line", async () => {
   const { posted } = await renderGroupView(loadOverview, { routes: scopeRoutes(), embedded: true });
-  const areas = map().querySelector<SVGGElement>("[data-node='Area']");
 
-  if (!areas) throw new Error("no Area node");
-  fireEvent.keyDown(areas, { key: "Enter" });
-  fireEvent.click(map().querySelector("[data-action='trace']") ?? areas);
+  node("Area").focus();
+  fireEvent.keyDown(node("Area"), { key: "Enter" });
+  await waitFor(() => expect(ledgerRow("Areas")).toHaveAttribute("data-selected", "true"));
+  expect(within(leaf()).getByRole("heading", { level: 2 })).toHaveTextContent("6 areas");
+  await waitFor(() => expect(node("Area")).toHaveFocus());
+  expect(opened(posted)).toEqual([]);
 
+  // Every line says what it counts when it is pointed at.
+  const targets = [...map().querySelectorAll(".ov-line-target[data-action='trace']")];
+
+  const tips = targets.map((line) => {
+    fireEvent.mouseEnter(line);
+
+    return screen.getByRole("tooltip").textContent;
+  });
+
+  expect(tips).toContain("Areas and Stories5 linksStory: Area 4In the text 1Click to open Trace");
+  fireEvent.click(targets[0]);
   expect(opened(posted)).toEqual([
-    { type: OPEN_COLLECTION_MESSAGE, name: "Area" },
     { type: OPEN_VIEW_MESSAGE, id: "group.trace", context: { kind: "group", group: "Planning" } },
   ]);
 });
 
-it("switches to the Matrix, with self links, an Outside column, and unused relations", async () => {
+it("switches to the Matrix, with links among a type's own notes and an Outside column", async () => {
   await renderGroupView(loadOverview, { routes: scopeRoutes() });
-  fireEvent.click(within(region("Map")).getByRole("radio", { name: "Matrix" }));
-  const table = within(region("Map")).getByRole("table");
+  fireEvent.click(within(leaf()).getByRole("radio", { name: "Matrix" }));
+  const matrix = await within(leaf()).findByRole("table");
 
   expect(
-    within(table)
+    within(matrix)
       .getAllByRole("columnheader")
       .map((header) => header.textContent),
-  ).toEqual(["Areas", "Work items", "Releases", "Checklists", "Outside"]);
+  ).toEqual(["Areas", "Stories", "Bugs", "Releases", "Checklists", "Outside"]);
 
   const cells = (name: string) =>
     [
-      ...(within(table).getByRole("rowheader", { name }).closest("tr")?.querySelectorAll("td") ??
+      ...(within(matrix).getByRole("rowheader", { name }).closest("tr")?.querySelectorAll("td") ??
         []),
-    ].map((cell) => [cell.getAttribute("data-cell"), cell.textContent]);
+    ].map((cell) => [cell.getAttribute("data-kind"), cell.textContent]);
 
-  expect(cells("Work items")).toEqual([
-    ["relation", "6 (5 relation, 1 plain)"],
-    ["self", "2 among its own records"],
-    ["relation", "1 (1 relation, 0 plain)"],
+  expect(cells("Areas")).toEqual([
+    ["own", "2 among themselves"],
+    ["relation", "5 (4 relations, 1 in the text)"],
+    ["relation", "1 (1 relation, 0 in the text)"],
     [null, ""],
-    ["plain", "5"],
+    [null, ""],
+    ["plain", ""],
   ]);
-  expect(cells("Releases")[0]).toEqual(["unused", "declared, unused"]);
-  expect(within(region("Map")).getByRole("radio", { name: "Matrix" })).toBeChecked();
+  expect(cells("Stories").at(-1)).toEqual(["plain", "5"]);
+
+  fireEvent.click(within(matrix).getByRole("button", { name: "Releases" }));
+  await waitFor(() => expect(ledgerRow("Releases")).toHaveAttribute("data-selected", "true"));
+  // The Matrix stays over the next type.
+  expect(within(leaf()).getByRole("radio", { name: "Matrix" })).toBeChecked();
 });
 
-it("compares members in one table, nesting an interface's implementors", async () => {
-  const { posted } = await renderGroupView(loadOverview, { routes: scopeRoutes(), embedded: true });
-  const table = within(region("Members")).getByRole("table");
-  const work = rowNamed(table, "Work items");
-
-  expect(work).toHaveAttribute("title", "Planned work.");
-  expect(work).toHaveTextContent("Work items6");
-  // The stage bar has a visible key: each held stage and its count.
-  expect(work).toHaveTextContent("Backlog 1 · Doing 3 · Blocked 1 · Done 1");
-  expect(within(work).getByRole("img", { name: /^Stages: .+ \d+/ })).toBeInTheDocument();
-  expect(work).toHaveTextContent("Next step 3/6");
-  expect(work).toHaveTextContent("67%");
-  // Optional gaps stay neutral.
-  expect(work.querySelector("[data-required='true']")).toBeNull();
-  // An interface starts folded; its chevron shows the implementing types.
-  expect(within(table).queryByText("Stories")).toBeNull();
-  fireEvent.click(
-    within(work).getByRole("button", { name: "Show the types implementing Work items" }),
-  );
-  await waitFor(() =>
-    expect(rowNamed(table, "Stories")).toHaveAttribute("data-kind", "implementor"),
-  );
-  expect(rowNamed(table, "Areas")).toHaveTextContent("no lifecycle");
-
-  fireEvent.click(within(rowNamed(table, "Areas")).getByRole("button", { name: /Areas/ }));
-  fireEvent.click(within(work).getByRole("button", { name: "2 issues in Work items" }));
-
-  expect(opened(posted)).toEqual([
-    { type: OPEN_COLLECTION_MESSAGE, name: "Area" },
-    { type: OPEN_ISSUES_MESSAGE, scope: { kind: "interface", key: "Work" } },
-  ]);
-});
-
-it("lists relations declared between members that no record uses", async () => {
+it("folds an interface's types into one node, and opens them from it", async () => {
   await renderGroupView(loadOverview, { routes: scopeRoutes() });
-  const unused = region("Declared relations with no links");
 
-  expect(within(unused).getByText("1")).toBeVisible();
-  // Fields read by their display labels, not schema names.
-  expect(unused).toHaveTextContent("ReleasesAreaAreas");
-  expect(within(unused).getByRole("columnheader", { name: "Owner type" })).toBeVisible();
-  expect(within(unused).getByRole("columnheader", { name: "Field" })).toBeVisible();
+  fireEvent.click(within(table()).getByRole("button", { name: "Work items 6" }));
+  await waitFor(() =>
+    expect(within(table()).queryByRole("button", { name: "Stories" })).toBeNull(),
+  );
+  expect(within(table()).getByRole("button", { name: "Work items 6" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  expect(nodeNames()).toContain("Work items, 6 notes, 7 links, closed group of 2 types");
+  expect(node("interface:Work").querySelectorAll(".ov-arc")).toHaveLength(2);
+
+  fireEvent.click(node("interface:Work"));
+  await waitFor(() => expect(ledgerRow("Stories")).toHaveAttribute("data-selected", "true"));
+  expect(node("Story")).toBeVisible();
 });
 
-it("lists the notes outside the group most connected first, then the guide and views", async () => {
-  const { posted } = await renderGroupView(loadOverview, { routes: scopeRoutes(), embedded: true });
-  const outside = region("Outside the group");
+it("lists the notes a type outside the group links through, from a bounded read", async () => {
+  const view = await renderGroupView(loadOverview, { routes: scopeRoutes(), embedded: true });
 
-  expect(within(outside).getByText("4 notes")).toBeVisible();
-  expect(region("Outside the group")).toHaveTextContent("1 person3 untyped notes");
-  expect([...outside.querySelectorAll("li")].map((entry) => entry.textContent)).toEqual([
-    "Ada LovelacePerson · people/2 linked records",
-    "KickoffUntyped note · notes/2 linked records",
-    "Release guideUntyped note · docs/1 linked record",
-  ]);
+  // Nothing is read about them until such a row is open.
+  const outsideReads = () =>
+    view.http
+      .requests("POST", "/api/v1/graphql")
+      .filter((request) => request.body?.includes("neighborhood"));
 
-  fireEvent.click(within(outside).getByRole("button", { name: "Show 1 more" }));
-  expect(outside.querySelectorAll("li")).toHaveLength(4);
-  fireEvent.click(within(outside).getByRole("button", { name: "Show fewer" }));
-  expect(outside.querySelectorAll("li")).toHaveLength(3);
+  expect(outsideReads()).toEqual([]);
 
-  fireEvent.click(within(outside).getByRole("button", { name: "Kickoff" }));
-  fireEvent.click(
-    within(region("Guide and views")).getByRole("button", { name: "Planning board" }),
+  openRow("People");
+  expect(within(leaf()).getByRole("heading", { level: 2 })).toHaveTextContent(
+    "2 links with people",
   );
-  fireEvent.click(
-    within(region("Guide and views")).getByRole("button", { name: "Planning guide" }),
-  );
+  const linked = within(leaf()).getByRole("region", { name: "Linked most" });
+  expect(await within(linked).findByText("Ada Lovelace")).toBeVisible();
+  expect(
+    within(linked)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent),
+  ).toEqual(["Ada Lovelace2 notes"]);
 
-  expect(opened(posted)).toEqual([
+  // At most 200 neighbors per member: 20 records with 10 neighbors each, the
+  // Work interface's records shared by Story and Bug.
+  const [read] = outsideReads();
+  expect(read.body).toContain("neighborhood(direction: BOTH, first: 10)");
+  expect(read.body).toContain("area(first: 21,");
+  expect(read.body).toContain("story(first: 11,");
+
+  openRow("No type");
+  const untyped = within(leaf()).getByRole("region", { name: "Linked most" });
+  fireEvent.click(await within(untyped).findByRole("link", { name: "Kickoff" }));
+  expect(opened(view.posted)).toEqual([
     { type: OPEN_NOTE_MESSAGE, path: PATHS.kickoff, beside: false },
-    {
-      type: OPEN_VIEW_MESSAGE,
-      id: "planning.board",
-      context: { kind: "group", group: "Planning" },
-    },
-    { type: OPEN_NOTE_MESSAGE, path: PLANNING_GUIDE, beside: false },
   ]);
 });
 
-it("says when no member records link and keeps the Matrix, and draws a one-member group", async () => {
+it("draws no map where nothing links, such as a group with one type", async () => {
   const library = await renderGroupView(loadOverview, { group: "Library", routes: scopeRoutes() });
 
-  expect(region("Map")).toHaveTextContent("No member records link to each other.");
-  // With nothing linked, members spread over the map instead of a bottom row.
-  expect(map()).not.toHaveTextContent("No member links");
-  expect(within(region("Map")).getByRole("radio", { name: "Matrix" })).toBeEnabled();
+  expect(ledgerLines()).toEqual([
+    ["Glossaries", "3", "", "3h"],
+    ["Memos", "2", "2 draft", "2h"],
+    "Outside the group",
+    ["No type", "2 links", ""],
+  ]);
+  expect(screen.queryByRole("group", { name: /map$/ })).toBeNull();
+  expect(screen.queryByRole("radio", { name: "Matrix" })).toBeNull();
   library.unmount();
 
   await renderGroupView(loadOverview, { group: "People", routes: scopeRoutes() });
 
-  expect(nodeNames()).toEqual(["People, 2 records, 0 links to other members"]);
-  expect(map()).toHaveTextContent("Meetings 4 links");
-  expect(within(region("Members")).getAllByRole("row")).toHaveLength(2);
+  expect(screen.getByText("2 people,").parentElement).toHaveTextContent(
+    "2 people, and none has a problem.",
+  );
+  expect(screen.queryByRole("group", { name: /map$/ })).toBeNull();
+  // Its links are still in the leaf.
+  expect(within(leaf()).getByRole("region", { name: "Links" })).toHaveTextContent(
+    "Meetings4 linksStories2 links",
+  );
+});
+
+it("claims a clean group only from a current validation run, and dates an older count", async () => {
+  const stale = scopeRoutes({
+    "GET /api/v2/validate": () => jsonReply({ ...VALIDATION_ENVELOPE, health: "never_checked" }),
+  });
+
+  const people = await renderGroupView(loadOverview, { group: "People", routes: stale });
+
+  await waitFor(() =>
+    expect(screen.getByText("2 people,").parentElement).toHaveTextContent(
+      "2 people, with no current check for problems.",
+    ),
+  );
+  people.unmount();
+
+  await renderGroupView(loadOverview, { routes: stale });
+  await waitFor(() =>
+    expect(screen.getByText("15 notes of 5 types,").parentElement).toHaveTextContent(
+      "with 2 problems at the last check.",
+    ),
+  );
+});
+
+it("says what a group holds when no note has one of its types", async () => {
+  await renderGroupView(loadOverview, {
+    routes: scopeRoutes({
+      "GET /api/v1/ontology/shape": (request) =>
+        jsonReply(
+          request.query.get("parts") === "members"
+            ? {
+                ...AGGREGATE_PARTS.members,
+                members: { ...AGGREGATE_MEMBERS, types: [], interfaces: [] },
+              }
+            : { ...AGGREGATE_PARTS.links, links: { pairs: [] } },
+        ),
+    }),
+  });
+
+  expect(screen.getByText("Nothing here yet.")).toBeVisible();
+  expect(ledgerLines()[0]).toBe("No notes yet");
+  expect(within(leaf()).getByRole("heading", { level: 2 })).toHaveTextContent(/^No .+ yet$/);
 });
 
 it("names a display group that no longer exists", async () => {
   await renderGroupView(loadOverview, { group: "Gone", routes: scopeRoutes() });
 
-  expect(screen.getByText("No display group named Gone.")).toBeVisible();
-  expect(screen.queryByRole("region", { name: "Map" })).toBeNull();
+  expect(screen.getByText("No group named Gone")).toBeVisible();
+  expect(screen.queryByRole("article")).toBeNull();
 });
 
-it("states All notes' facts and draws named groups collapsed beside ungrouped types and untyped notes", async () => {
+it("lists All notes by group, the ungrouped types, the folders, and the types inside notes", async () => {
   const { posted } = await renderGroupView(loadOverview, {
     context: WORKSPACE,
     routes: scopeRoutes(),
     embedded: true,
   });
 
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Validation: 5 issues" })).toBeVisible(),
-  );
-  expect(document.querySelector(".gv-facts-list")).toHaveTextContent(
-    "49 notes59% decided types10 note typesTyping: 3 ambiguous notesValidation: 5 issues",
-  );
-  expect(nodeNames()).toEqual([
-    "Untyped + ambiguous, 20 notes, 11 links",
-    "Planning, 15 records, 5 links, collapsed group of 4 types",
-    "Library, 5 records, 2 links, collapsed group of 2 types",
-    "Meetings, 5 records, 10 links",
-    "People, 2 records, 6 links, collapsed group of 1 type",
+  const answer = screen
+    .getByText("29 of 49 notes have a type,")
+    .closest<HTMLElement>(".rz-answer")!;
+
+  await waitFor(() => expect(answer).toHaveTextContent("with 5 problems."));
+  expect(answer).toHaveTextContent("3 more match two types and count as neither. Show them");
+  expect(ledgerLines().filter(isString)).toEqual([
+    "Library 5",
+    "People 2",
+    "Planning 15",
+    "No group 5",
+    "No type, by folder 20",
+    "Written inside other notes",
+    "No notes yet",
   ]);
-  expect(within(region("Map")).queryByText("No member links:")).toBeNull();
-  expect(rowNamed(within(region("Members")).getByRole("table"), "Notices")).toBeVisible();
+  // Every type with links, and not the one without any.
+  expect(nodeNames()).toHaveLength(9);
+  expect(nodeNames()[0]).toBe("No type, 20 notes, 11 links");
 
-  fireEvent.click(screen.getByRole("button", { name: "Typing: 3 ambiguous notes" }));
-  expect(opened(posted)).toEqual([{ type: OPEN_ISSUES_MESSAGE }]);
+  fireEvent.click(within(answer).getByRole("button", { name: "Show them" }));
+  fireEvent.click(within(answer).getByRole("button", { name: "5 problems" }));
+  expect(opened(posted)).toEqual([{ type: OPEN_ISSUES_MESSAGE }, { type: OPEN_ISSUES_MESSAGE }]);
 
-  // Untyped notes open their listing from the map and the table, like every other member.
-  const untyped = map().querySelector<SVGGElement>("[data-node='__untyped__']");
+  // The node of the notes without a type opens the first folder that holds some.
+  fireEvent.click(node("__untyped__"));
+  await waitFor(() => expect(ledgerRow("Notes")).toHaveAttribute("data-selected", "true"));
 
-  if (!untyped) throw new Error("no untyped node");
-  expect(untyped).toHaveAttribute("role", "button");
-  fireEvent.keyDown(untyped, { key: "Enter" });
-  const table = within(region("Members")).getByRole("table");
-  fireEvent.click(within(rowNamed(table, "Untyped + ambiguous")).getByRole("button"));
-  expect(opened(posted).slice(1)).toEqual([
-    { type: OPEN_COLLECTION_MESSAGE, name: "__untyped__" },
-    { type: OPEN_COLLECTION_MESSAGE, name: "__untyped__" },
-  ]);
+  openRow("Tasks");
+  expect(leaf()).toHaveTextContent("Written inside other notes7 tasks");
+  openRow("Notices");
+  expect(leaf()).toHaveTextContent("No notices yet");
+  // A type in no group says so, and offers no Trace.
+  expect(leaf()).toHaveTextContent("Type");
+  expect(within(leaf()).queryByRole("button", { name: "Trace" })).toBeNull();
 });
 
-it("expands a group in place on the map and in the table, and collapses it from the legend", async () => {
+it("folds a group into one node on the map and out of the table, and opens it again", async () => {
   await renderGroupView(loadOverview, { context: WORKSPACE, routes: scopeRoutes() });
-  const planning = map().querySelector<SVGGElement>("[data-node='group:Planning']");
 
-  if (!planning) throw new Error("no Planning node");
-  fireEvent.keyDown(planning, { key: " " });
+  fireEvent.click(within(table()).getByRole("button", { name: "Planning 15" }));
+  await waitFor(() => expect(within(table()).queryByRole("button", { name: "Areas" })).toBeNull());
+  expect(nodeNames()).toContain("Planning, 15 notes, 5 links, closed group of 5 types");
 
-  await waitFor(() => expect(map().querySelector("[data-node='Area']")).not.toBeNull());
-  const table = within(region("Members")).getByRole("table");
-  expect(within(rowNamed(table, "Planning")).getByRole("button", { expanded: true })).toBeVisible();
-  expect(rowNamed(table, "Areas")).toBeVisible();
-
-  fireEvent.click(within(region("Map")).getByRole("button", { name: "Collapse" }));
-  await waitFor(() => expect(map().querySelector("[data-node='group:Planning']")).not.toBeNull());
-  expect(within(table).queryByText("Areas")).toBeNull();
+  fireEvent.keyDown(node("group:Planning"), { key: " " });
+  await waitFor(() => expect(ledgerRow("Areas")).toHaveAttribute("data-selected", "true"));
+  expect(node("Area")).toBeVisible();
 });
 
-it("paints every block's heading at once and fills each in as its part arrives", async () => {
+it("shows the types before the links arrive", async () => {
   let release = () => {};
 
   const held = new Promise<void>((resolve) => {
@@ -329,23 +475,16 @@ it("paints every block's heading at once and fills each in as its part arrives",
     }),
   });
 
-  // The folder block needs no links; the map and table wait for them.
-  await waitFor(() =>
-    expect(within(region("Untyped notes by folder")).getByRole("table")).toBeVisible(),
-  );
-  expect(within(region("Map")).getByRole("status")).toHaveTextContent("Loading the map…");
-  expect(within(region("Members")).getByRole("status")).toHaveTextContent("Loading members…");
-  // Members wait for the validation envelope's generation, not for the links.
-  await waitFor(() =>
-    expect(document.querySelector(".gv-facts-list")).toHaveTextContent("49 notes"),
-  );
+  await waitFor(() => expect(ledgerRow("Areas")).toBeVisible());
+  expect(await within(leaf()).findByText("Loading the links…")).toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: /map$/ })).toBeNull();
 
   release();
 
-  await waitFor(() => expect(within(region("Members")).getByRole("table")).toBeVisible());
+  await waitFor(() => expect(map()).toBeVisible());
 });
 
-it("fails one block without the others and retries it", async () => {
+it("fails one read without the others and retries it", async () => {
   let fail = true;
 
   await renderGroupView(loadOverview, {
@@ -355,28 +494,56 @@ it("fails one block without the others and retries it", async () => {
       "GET /api/v1/ontology/shape": (request) => {
         const part = request.query.get("parts");
 
-        if (part === "folders")
-          return fail ? jsonReply({ error: "down" }, 500) : jsonReply(AGGREGATE_PARTS.folders);
+        if (part !== "members" && fail) return jsonReply({ error: "down" }, 500);
 
-        return jsonReply(part === "members" ? AGGREGATE_PARTS.members : AGGREGATE_PARTS.links);
+        return jsonReply(
+          part === "members"
+            ? AGGREGATE_PARTS.members
+            : part === "links"
+              ? AGGREGATE_PARTS.links
+              : AGGREGATE_PARTS.folders,
+        );
       },
     }),
   });
 
-  const alert = await within(region("Untyped notes by folder")).findByRole("alert");
-  expect(alert).toHaveTextContent("Could not load folders");
-  await waitFor(() => expect(within(region("Members")).getByRole("table")).toBeVisible());
-  expect(within(region("Map")).queryByRole("alert")).toBeNull();
+  await waitFor(() => expect(ledgerRow("Areas")).toBeVisible());
+  const notice = await screen.findByText(/Could not read the links or the folders\./);
+  // The page does not say that there are no links or folders.
+  expect(within(leaf()).getByRole("alert")).toHaveTextContent("Could not load the links");
+  expect(screen.queryByText("No type, by folder")).toBeNull();
+
+  fail = false;
+  fireEvent.click(
+    within(notice.closest<HTMLElement>("[role=status]")!).getByRole("button", { name: "Retry" }),
+  );
+
+  await waitFor(() => expect(map()).toBeVisible());
+  await waitFor(() => expect(ledgerRow("Inbox")).toBeVisible());
+  expect(screen.queryByText(/Could not read/)).toBeNull();
+});
+
+it("says that the types could not be read, and tries again", async () => {
+  let fail = true;
+
+  await renderGroupView(loadOverview, {
+    settle: false,
+    routes: scopeRoutes({
+      "GET /api/v1/display-groups": () =>
+        fail ? jsonReply({ error: "down" }, 500) : jsonReply(SCOPE_GROUPS),
+    }),
+  });
+
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Could not load the types");
+  expect(screen.queryByText("Nothing here yet.")).toBeNull();
 
   fail = false;
   fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
-
-  await waitFor(() =>
-    expect(within(region("Untyped notes by folder")).getByRole("table")).toBeVisible(),
-  );
+  await waitFor(() => expect(ledgerRow("Areas")).toBeVisible());
 });
 
-it("says the index is rebuilding instead of drawing empty counts", async () => {
+it("says the index is rebuilding instead of listing empty counts", async () => {
   await renderGroupView(loadOverview, {
     context: WORKSPACE,
     routes: scopeRoutes({
@@ -393,12 +560,12 @@ it("says the index is rebuilding instead of drawing empty counts", async () => {
     }),
   });
 
-  expect(document.querySelector(".gv-facts")).toHaveTextContent("The index is rebuilding");
-  expect(within(region("Map")).getByText(/index is rebuilding/)).toBeVisible();
-  expect(within(region("Members")).queryByRole("table")).toBeNull();
+  expect(screen.getByText("The index is rebuilding")).toBeVisible();
+  expect(ledgerLines()).toHaveLength(1);
+  expect(document.querySelector(".rz-answer")).toBeNull();
 });
 
-it("rereads member issue counts when validation publishes a new generation", async () => {
+it("rereads problem counts when validation publishes a new generation", async () => {
   let generation = 3;
   let storyIssues = 2;
 
@@ -425,48 +592,12 @@ it("rereads member issue counts when validation publishes a new generation", asy
     }),
   });
 
-  expect(screen.getByText("2 issues")).toBeVisible();
+  expect(ledgerRow("Stories")).toHaveTextContent("2 problems");
   generation = 4;
   storyIssues = 5;
   await view.emit("validation.invalidated");
 
-  await waitFor(() => expect(screen.getByText("5 issues")).toBeVisible());
-});
-
-it("reads Outside the group and Guide and views on their own, so one failing leaves the other", async () => {
-  let fail = true;
-
-  const view = await renderGroupView(loadOverview, {
-    settle: false,
-    routes: scopeRoutes({
-      "GET /api/v1/views": () =>
-        fail ? jsonReply({ error: "down" }, 500) : jsonReply({ views: [] }),
-    }),
-  });
-
-  const alert = await within(region("Guide and views")).findByRole("alert");
-  expect(alert).toHaveTextContent("Could not load the guide and views");
-  await waitFor(() =>
-    expect(within(region("Outside the group")).getByText("4 notes")).toBeVisible(),
-  );
-
-  // Outside reads at most 200 neighbors per member: 20 records with 10 neighbors
-  // each, the Work interface's records shared by Story and Bug.
-  const outsideQuery = view.http
-    .requests("POST", "/api/v1/graphql")
-    .find((request) => request.body?.includes("neighborhood"))?.body;
-
-  expect(outsideQuery).toContain("neighborhood(direction: BOTH, first: 10)");
-  expect(outsideQuery).toContain("area(first: 21,");
-  expect(outsideQuery).toContain("story(first: 11,");
-
-  fail = false;
-  fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
-
-  await waitFor(() => expect(within(region("Guide and views")).queryByRole("alert")).toBeNull());
-  expect(
-    within(region("Guide and views")).getByRole("button", { name: "Planning guide" }),
-  ).toBeVisible();
+  await waitFor(() => expect(ledgerRow("Stories")).toHaveTextContent("5 problems"));
 });
 
 it("reads the members part once, with the published validation generation", async () => {
@@ -479,42 +610,55 @@ it("reads the members part once, with the published validation generation", asyn
   expect(members).toHaveLength(1);
 });
 
-it("reveals exactly the advertised outside notes and exposes incomplete reads", async () => {
-  const model = fixtureModel("Planning");
+it("draws only the open row's group type by type when All notes holds many types", async () => {
+  const many = Array.from({ length: 26 }, (_, index) => `Kind${index}`);
+  const types = Array.isArray(AGGREGATE_MEMBERS.types) ? AGGREGATE_MEMBERS.types : [];
 
-  const notes = Array.from({ length: 21 }, (_, index) => ({
-    key: `outside-${index}`,
-    path: `outside-${index}.md`,
-    title: `Outside ${index}`,
-    type: null,
-    touches: ["record"],
+  await renderGroupView(loadOverview, {
+    context: WORKSPACE,
+    routes: scopeRoutes({
+      "GET /api/v1/ontology/shape": (request) => {
+        const part = request.query.get("parts");
+
+        return jsonReply(
+          part === "members"
+            ? {
+                ...AGGREGATE_PARTS.members,
+                members: {
+                  ...AGGREGATE_MEMBERS,
+                  types: [...types, ...many.map((name) => ({ name, kind: "type", count: 1 }))],
+                },
+              }
+            : part === "links"
+              ? AGGREGATE_PARTS.links
+              : AGGREGATE_PARTS.folders,
+        );
+      },
+    }),
+  });
+
+  // The first row is a Library type, so Planning is one node.
+  expect(nodeNames()).toContain("Planning, 15 notes, 5 links, closed group of 5 types");
+  openRow("Areas");
+  await waitFor(() => expect(node("Area")).toHaveAttribute("aria-pressed", "true"));
+  expect(map().querySelector("[data-node='group:Planning']")).toBeNull();
+});
+
+it("keeps tiny ring segments at least four pixels long while filling the circle", async () => {
+  const { compositionArcs } = await import("./overview-map-parts.tsx");
+
+  const types = ["A", "B", "C", "D", "None"].map((name, index) => ({
+    name,
+    count: name === "None" ? 0 : index ? 1 : 10_000,
   }));
 
-  const { posted } = await renderGroupView(
-    async () => {
-      const { OutsideNotes } = await import("./briefing-activity.tsx");
+  const radius = 30;
+  const circumference = 2 * Math.PI * (radius - (radius * 0.32) / 2);
+  const arcs = compositionArcs(types, (name) => name, radius);
 
-      return {
-        default: () => (
-          <OutsideNotes
-            model={model}
-            outside={{ notes, byType: [], incomplete: true }}
-            title="Outside the group"
-            info="Linked notes"
-            empty="None"
-            limit={3}
-          />
-        ),
-      };
-    },
-    { embedded: true },
-  );
+  expect(arcs.map((arc) => arc.name)).toEqual(["A", "B", "C", "D"]);
+  expect(arcs.reduce((sum, arc) => sum + arc.share, 0)).toBeCloseTo(1);
 
-  const outside = region("Outside the group");
-  expect(outside.querySelectorAll("li")).toHaveLength(3);
-  fireEvent.click(within(outside).getByRole("button", { name: "Show 18 more" }));
-  expect(outside.querySelectorAll("li")).toHaveLength(21);
-  expect(outside).toHaveTextContent("More notes may link to this group than are listed.");
-  fireEvent.click(within(outside).getByRole("button", { name: "Search all notes" }));
-  expect(posted).toContainEqual({ type: OPEN_SEARCH_MESSAGE, folder: "" });
+  for (const arc of arcs) expect(arc.share * circumference).toBeGreaterThanOrEqual(4 - 1e-9);
+  expect(arcs[0].share).toBeGreaterThan(arcs[1].share);
 });

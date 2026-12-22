@@ -19,13 +19,10 @@ const panelFrame = (page: Page) => rail(page).locator("iframe.panel-frame[data-s
 
 const panel = (page: Page) => panelFrame(page).contentFrame();
 
-const recent = (page: Page) => panel(page).getByRole("list", { name: "Recent" });
+const recent = (page: Page) => panel(page).getByRole("region", { name: "Recent" });
 
 // Each Recent row names its record and, aside, the record's type.
-const recentNames = (page: Page) => recent(page).locator(".akp-name");
-
-const recentConcept = (page: Page, title: string) =>
-  recent(page).getByRole("link", { name: `${title} Concept`, exact: true });
+const recentNames = (page: Page) => recent(page).locator(".rz-panel-text");
 
 // The panel's lists sit under one Browse disclosure.
 async function browse(page: Page, ...lists: string[]) {
@@ -53,7 +50,13 @@ async function openRecord(page: Page, notePath: string, title: string) {
       .first()
       .getByRole("heading", { name: title, level: 1 }),
   ).toBeVisible();
-  await expect(recentConcept(page, title)).toHaveAttribute("aria-current", "page");
+  // The panel follows, and leaves the page's highlight to the sidebar.
+  await expect(
+    panel(page)
+      .getByRole("region", { name: "Connects to" })
+      .or(panel(page).getByText("This record connects to no concepts.")),
+  ).toBeVisible();
+  await expect(panel(page).locator("[aria-current]")).toHaveCount(0);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -96,14 +99,14 @@ test("an untyped note outside the experience shows Files only, not the Knowledge
   await expect(knowledgePanel(page)).toHaveCount(0);
 });
 
-test("inside the experience: title, counted lists, no locator off a record, and the area pages", async ({
+test("inside the experience: title, counted lists, nothing connected off a record, and the area pages", async ({
   page,
 }) => {
   await page.goto(HOME);
   const p = panel(page);
   await expect(p.getByRole("heading", { name: "Harbor Ferry", level: 1 })).toBeVisible();
   // Off a record there is nothing to locate.
-  await expect(p.getByRole("region", { name: "Locator" })).toHaveCount(0);
+  await expect(p.getByRole("region", { name: "Connects to" })).toHaveCount(0);
 
   await browse(page, "Concepts");
   await expect(p.getByRole("link", { name: /^Timetable\s*31$/ })).toBeVisible();
@@ -129,9 +132,7 @@ test("Find by title matches aliases, Enter opens the first match, and Search all
   await page.goto(HOME);
   const find = panel(page).getByRole("searchbox", { name: "Find by title" });
   await find.fill("step-free");
-  await expect(panel(page).getByRole("list", { name: "Title matches" })).toContainText(
-    "Accessibility",
-  );
+  await expect(panel(page).getByRole("region", { name: "Matches" })).toContainText("Accessibility");
   await find.press("Enter");
   await expect(page).toHaveURL(/note=concepts%2Faccessibility\.md/);
   // The panel stayed mounted, so its find text is still there.
@@ -145,7 +146,7 @@ test("Find by title matches aliases, Enter opens the first match, and Search all
   await expect(page).not.toHaveURL(/folder=/);
 });
 
-test("on a record page the locator highlights its scope and lists its concepts", async ({
+test("on a record page the map highlights its scope and the list names what it connects to", async ({
   page,
 }) => {
   await openRecord(page, "concepts/timetable.md", "Timetable");
@@ -153,8 +154,9 @@ test("on a record page the locator highlights its scope and lists its concepts",
   await expect(
     p.getByRole("img", { name: /^Topic map with \d+ of 4 concepts highlighted$/ }),
   ).toBeVisible();
-  const scope = p.getByRole("list", { name: "Concepts in this record's scope" });
+  const scope = p.getByRole("region", { name: "Connects to" });
   await expect(scope.getByRole("link", { name: "Tickets" })).toBeVisible();
+  await expect(scope.getByRole("link", { name: "Timetable" })).toHaveCount(0);
   await tagFrame(page);
   await scope.getByRole("link", { name: "Tickets" }).click();
   await expect(page).toHaveURL(/note=concepts%2Ftickets\.md/);
@@ -180,7 +182,7 @@ test("a long row truncates instead of widening the panel past the sidebar", asyn
 test("Recent survives the panel frame being evicted and recreated", async ({ page }) => {
   await openRecord(page, "concepts/timetable.md", "Timetable");
   await openRecord(page, "concepts/tickets.md", "Tickets");
-  await expect(recentNames(page)).toHaveText(["Tickets", "Timetable"]);
+  await expect(recentNames(page)).toHaveText(["Timetable"]);
   await panel(page).getByRole("searchbox", { name: "Find by title" }).fill("draft");
   await tagFrame(page);
 
@@ -191,8 +193,7 @@ test("Recent survives the panel frame being evicted and recreated", async ({ pag
   await openRecord(page, "concepts/accessibility.md", "Accessibility");
 
   expect(await frameTag(page)).toBeNull();
-  await expect(recentNames(page)).toHaveText(["Accessibility", "Tickets", "Timetable"]);
-  await expect(recentConcept(page, "Accessibility")).toHaveAttribute("aria-current", "page");
+  await expect(recentNames(page)).toHaveText(["Tickets", "Timetable"]);
   // Find text starts fresh in a new frame.
   await expect(panel(page).getByRole("searchbox", { name: "Find by title" })).toHaveValue("");
 });
@@ -203,10 +204,13 @@ test("two windows keep separate Recent lists", async ({ page, context }) => {
   await other.setViewportSize({ width: 1440, height: 900 });
   await openRecord(other, "concepts/tickets.md", "Tickets");
 
+  await openRecord(other, "concepts/accessibility.md", "Accessibility");
   await expect(recentNames(other)).toHaveText(["Tickets"]);
   await page.bringToFront();
   await openRecord(page, "concepts/weather.md", "Weather");
-  await expect(recentNames(page)).toHaveText(["Weather", "Timetable"]);
+  await expect(recentNames(page)).toHaveText(["Timetable"]);
+  // A concept with no links says so.
+  await expect(panel(page).getByText("This record connects to no concepts.")).toBeVisible();
   await other.close();
 });
 
@@ -232,14 +236,14 @@ test("the panel fits its content up to 40% of the sidebar, and a dragged height 
 
   const cap = Math.floor(slot * 0.4);
 
-  // The fitted height, from the content the frame holds now: its title bar and border add 33px.
+  // The fitted height, from the content the frame holds now: its grip and title row add 39px.
   const fitted = () =>
     panelFrame(page).evaluate((frame: HTMLIFrameElement, max) => {
       const content = Math.ceil(
         frame.contentDocument!.documentElement.getBoundingClientRect().height,
       );
 
-      return Math.min(Math.max(content + 33, 120), max);
+      return Math.min(Math.max(content + 39, 120), max);
     }, cap);
 
   await expect.poll(async () => (await height()) - (await fitted())).toBe(0);

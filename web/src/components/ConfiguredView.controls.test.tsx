@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { ViewCatalogEntry, ViewExecuteResponse } from "../api/types";
+import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { clearPreferenceStores } from "../viewPreferences/store";
 import { ConfiguredView } from "./ConfiguredView";
 import {
@@ -14,8 +15,12 @@ import {
   firstRow,
   flushFilterDebounce,
   holdFilterDebounce,
+  inSheet,
   openViewOptions,
   renderView,
+  rowOf,
+  rowTitle,
+  rowTitles,
 } from "./ConfiguredView.testFixtures";
 
 describe("ConfiguredView states and controls", () => {
@@ -90,6 +95,8 @@ describe("ConfiguredView states and controls", () => {
   });
 
   it("renders loading, error, and empty states", () => {
+    const onStateChange = vi.fn();
+
     const { rerender } = render(
       <ConfiguredView
         view={baseView}
@@ -103,7 +110,7 @@ describe("ConfiguredView states and controls", () => {
       />,
     );
 
-    expect(screen.getByRole("status")).toHaveTextContent("Loading view…");
+    expect(screen.getByRole("status")).toHaveTextContent("Loading product spec records…");
 
     rerender(
       <ConfiguredView
@@ -117,11 +124,12 @@ describe("ConfiguredView states and controls", () => {
         onOpenRow={() => {}}
       />,
     );
-    expect(screen.getByText("Refreshing view…")).toBeVisible();
-    expect(screen.getByText("Alpha Spec")).toBeVisible();
-    expect(
-      screen.getByText("Refreshing view…").closest(".configured-view__loading-overlay"),
-    ).not.toBeNull();
+    // A refresh keeps the rows on screen and marks the region busy.
+    expect(screen.getByRole("region", { name: "Spec Table view" })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    expect(rowTitles()).toEqual(["Alpha Spec", "Bravo Spec"]);
 
     rerender(
       <ConfiguredView
@@ -135,6 +143,7 @@ describe("ConfiguredView states and controls", () => {
         onOpenRow={() => {}}
       />,
     );
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load product spec records");
     expect(screen.getByRole("alert")).toHaveTextContent("View failed");
 
     rerender(
@@ -155,9 +164,26 @@ describe("ConfiguredView states and controls", () => {
       />,
     );
     expect(screen.getByRole("alert")).toHaveTextContent("View failed with details");
+    expect(screen.queryByText(/ran into a problem/)).toBeNull();
     fireEvent.click(screen.getByText("Details"));
     expect(screen.getByText(/invalid_request/)).toBeVisible();
     expect(screen.getByText(/"field": "done"/)).toBeVisible();
+
+    // A server fault says so in plain words, and keeps its own under Details.
+    rerender(
+      <ConfiguredView
+        view={baseView}
+        execution={null}
+        loading={false}
+        error={{ message: "ambiguous source span identity", status: 500, code: "INTERNAL" }}
+        state={{}}
+        onStateChange={() => {}}
+        onRefresh={() => {}}
+        onOpenRow={() => {}}
+      />,
+    );
+    expect(screen.getByText(/ran into a problem/)).toBeVisible();
+    expect(screen.getByText(/ambiguous source span identity/)).toHaveTextContent("Status: 500");
 
     rerender(
       <ConfiguredView
@@ -165,22 +191,27 @@ describe("ConfiguredView states and controls", () => {
         execution={execution([])}
         loading={false}
         error={null}
-        state={{}}
-        onStateChange={() => {}}
+        state={{ search: "nothing" }}
+        onStateChange={onStateChange}
         onRefresh={() => {}}
         onOpenRow={() => {}}
       />,
     );
-    // Empty results and the footer count announce through status regions.
-    expect(screen.getAllByRole("status").map((status) => status.textContent)).toEqual(
-      expect.arrayContaining(["No rows match this view.", "0 rows"]),
+    // No match offers a way back; the count is announced.
+    expect(screen.getByText("No product spec records match “nothing”")).toBeVisible();
+    expect(screen.getAllByRole("status").map((status) => status.textContent)).toContain(
+      "0 records",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear search and filters" }));
+    expect(onStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: "", filters: [], filterPreset: "" }),
     );
   });
   it("renders configured columns, group header rows, rows, and row identity", () => {
     const onOpenRow = vi.fn();
     renderView({ onOpenRow });
 
-    expect(screen.getByRole("heading", { name: "Spec Table" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "Spec Table view" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Active 1" })).toHaveAttribute(
       "aria-expanded",
       "true",
@@ -191,19 +222,17 @@ describe("ConfiguredView states and controls", () => {
     );
 
     const headers = screen.getAllByRole("columnheader").map((header) => header.textContent?.trim());
-    // The first column holds the row selection checkboxes.
+    // The title's head says what the rows are.
     // The table groups by Status, so its column would only repeat the group.
-    expect(headers).toEqual(["", "Title", "ID", "Updated"]);
+    expect(headers).toEqual(["Product spec", "ID", "Updated"]);
 
-    const first = screen.getByRole("button", { name: /Open Alpha Spec/ });
-    const firstTableRow = first.closest("tr");
-    expect(first).toHaveTextContent("Alpha Spec");
+    const firstTableRow = rowOf("Alpha Spec");
     expect(firstTableRow).toHaveTextContent("Alpha Spec");
     expect(firstTableRow).not.toHaveTextContent("active");
     expect(firstTableRow).toHaveTextContent("SPEC-0001");
     expect(firstTableRow).not.toHaveTextContent("docs/specs/alpha.md");
 
-    fireEvent.click(first);
+    fireEvent.keyDown(rowTitle("Alpha Spec"), { key: "Enter" });
     expect(onOpenRow).toHaveBeenCalledWith(firstRow, "activate");
   });
   it("does not expose a sort action for an explicitly unsortable column", () => {
@@ -214,8 +243,11 @@ describe("ConfiguredView states and controls", () => {
 
     renderView({ execution: result });
 
-    expect(screen.queryByRole("button", { name: /Sort Title/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: "Title" })).toHaveTextContent("Title");
+    expect(screen.getByRole("button", { name: /^Sort ID/ })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Sort Product spec/ })).toBeNull();
+    expect(screen.getByRole("columnheader", { name: "Product spec" })).toHaveTextContent(
+      "Product spec",
+    );
   });
   it("shows execution warnings once in every presentation, including an unavailable board", () => {
     const variants = ["table", "card", "kanban"] as const;
@@ -315,7 +347,7 @@ describe("ConfiguredView states and controls", () => {
       "false",
     );
     expect(screen.queryByRole("button", { name: "SPEC-0002 1" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Open Bravo Spec/ })).toBeNull();
+    expect(inSheet().queryByRole("link", { name: "Bravo Spec" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Active 1" }));
     expect(screen.getByRole("button", { name: "Active 1" })).toHaveAttribute(
@@ -323,7 +355,7 @@ describe("ConfiguredView states and controls", () => {
       "false",
     );
     expect(screen.queryByRole("button", { name: "SPEC-0001 1" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Open Alpha Spec/ })).toBeNull();
+    expect(inSheet().queryByRole("link", { name: "Alpha Spec" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Draft 1" }));
     expect(screen.getByRole("button", { name: "Draft 1" })).toHaveAttribute(
@@ -331,7 +363,7 @@ describe("ConfiguredView states and controls", () => {
       "true",
     );
     expect(screen.getByRole("button", { name: "SPEC-0002 1" })).toBeVisible();
-    expect(screen.getByRole("button", { name: /Open Bravo Spec/ })).toBeVisible();
+    expect(rowTitle("Bravo Spec")).toBeVisible();
   });
   it("resets column visibility to the new view's columns when the view changes", () => {
     const viewFor = (id: string, fields: string[]): ViewCatalogEntry => ({
@@ -353,8 +385,7 @@ describe("ConfiguredView states and controls", () => {
     const viewB = viewFor("view.b", ["title", "charlie", "delta"]);
 
     const columnHeaderLabels = () =>
-      // The leading selection column has no label.
-      screen.getAllByRole("columnheader").flatMap((header) => header.textContent || []);
+      screen.getAllByRole("columnheader").map((header) => header.textContent);
 
     const rendered = render(
       <ConfiguredView
@@ -369,7 +400,7 @@ describe("ConfiguredView states and controls", () => {
       />,
     );
 
-    expect(columnHeaderLabels()).toEqual(["title", "alpha"]);
+    expect(columnHeaderLabels()).toEqual(["Product spec", "alpha"]);
 
     rendered.rerender(
       <ConfiguredView
@@ -384,7 +415,7 @@ describe("ConfiguredView states and controls", () => {
       />,
     );
 
-    expect(columnHeaderLabels()).toEqual(["title", "charlie", "delta"]);
+    expect(columnHeaderLabels()).toEqual(["Product spec", "charlie", "delta"]);
   });
   it("orders all available columns by importance and keeps detail fields hidden by default", () => {
     const baseExecution = execution([
@@ -424,7 +455,7 @@ describe("ConfiguredView states and controls", () => {
 
     fireEvent.click(within(columns).getByLabelText("Detail note"));
     expect(screen.getByRole("columnheader", { name: "Detail note" })).toBeVisible();
-    expect(screen.getByText("More context")).toBeVisible();
+    expect(inSheet().getByText("More context")).toBeVisible();
   });
   it("remembers the column choice for the view after a remount", async () => {
     onTestFinished(clearPreferenceStores);
@@ -442,7 +473,7 @@ describe("ConfiguredView states and controls", () => {
     renderView({ vaultKey: "vault" });
 
     await waitFor(() => expect(screen.queryByRole("columnheader", { name: "Status" })).toBeNull());
-    expect(screen.getByRole("columnheader", { name: "Title" })).toBeVisible();
+    expect(screen.getByRole("columnheader", { name: "Product spec" })).toBeVisible();
   });
   it("offers boolean fields as value-pick filters", () => {
     holdFilterDebounce();
@@ -591,7 +622,7 @@ describe("ConfiguredView states and controls", () => {
       ],
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Sort Title ascending" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sort Product spec ascending" }));
     expect(onStateChange).toHaveBeenLastCalledWith({
       page: { offset: 0, first: 25 },
       sort: [{ field: "title", direction: "asc" }],
@@ -607,6 +638,32 @@ describe("ConfiguredView states and controls", () => {
     fireEvent.click(within(columns).getByLabelText("Status"));
     expect(screen.queryByRole("columnheader", { name: "Status" })).toBeNull();
   });
+  it("counts a view's own filters, and keeps the rest when the reader removes one", () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const onStateChange = vi.fn();
+    const own = { field: "frontmatter.spec-status", op: "eq", value: "active" };
+    const mine = { field: "owner", op: "eq", valueFrom: "ontology.currentUser.resolvedRef" };
+
+    renderView({
+      view: { ...baseView, defaults: { ...baseView.defaults, filters: [own, mine] } },
+      state: {},
+      onStateChange,
+    });
+
+    const filter = screen.getByRole("button", { name: "Filter, 2 active" });
+    // They are part of the view, so no line above the rows repeats them.
+    expect(screen.queryByRole("button", { name: /^Remove filter/ })).toBeNull();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(onStateChange).not.toHaveBeenCalled();
+
+    fireEvent.click(filter);
+    fireEvent.click(screen.getByRole("button", { name: "Edit filters (2)" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(onStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ filters: [mine] }));
+  });
+
   it("sends in filters and explicit empty state when defaults are cleared", () => {
     holdFilterDebounce();
     const onStateChange = vi.fn();

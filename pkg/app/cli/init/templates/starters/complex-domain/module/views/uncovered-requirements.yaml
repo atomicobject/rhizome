@@ -1,7 +1,7 @@
 apiVersion: rhizome.view.v1
 id: complex-domain.uncovered-requirements
 name: Uncovered Requirements
-description: Accepted or high-priority requirements whose structural spec, story, or criterion coverage needs review.
+description: Candidate and accepted requirements that no acceptance criterion covers yet. Clear the filters to check the rest.
 source:
   kind: ontology_type
   type: Requirement
@@ -12,6 +12,12 @@ mount:
 defaults:
   variant: table
   first: 100
+  filters:
+    - field: status
+      op: in
+      values: [candidate, accepted]
+    - field: acceptanceCriterionRefs
+      op: missing
   group:
     field: status
   sort:
@@ -51,5 +57,3 @@ variants:
         label: Specs
       - field: storyRefs
         label: Story Refs
-      - field: acceptanceCriterionRefs
-        label: Criterion Refs

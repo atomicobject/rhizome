@@ -1,6 +1,7 @@
 import { AgentComposer } from "./agent/AgentComposer";
 import { ExamplePrompts } from "./agent/ExamplePrompts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, MessageSquare } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createAgentSession,
@@ -14,6 +15,9 @@ import { useAttention } from "./agent/attentionStore";
 import { AttentionDock } from "./agent/AttentionDock";
 import { useChatAgent } from "./agent/ChatAgentControls";
 import { AgentSessionRail } from "./agent/AgentSessionRail";
+import { AgentSessions, isWaiting, isWorking, SESSIONS_PATH } from "./agent/AgentSessions";
+import { HeaderTool } from "./ConfiguredViewHeader";
+import { sectionStatus } from "./ledger";
 import { AgentStatusHeader } from "./agent/AgentStatusHeader";
 import { AgentTimeline } from "./agent/AgentTimeline";
 import { SubagentBar, SubagentRail } from "./agent/SubagentPanel";
@@ -94,12 +98,19 @@ export function AgentWorkspace({
   // open; Stop then cancels it, since there is no turn to interrupt.
   const [waiting, setWaiting] = useState(false);
 
+  const { pathname, search } = useLocationSnapshot();
+  const listing = pathname === SESSIONS_PATH;
+
   const sessionsQuery = useQuery({
     queryKey: queryKeys.agent.sessions(),
     queryFn: ({ signal }) => listAgentSessions({ signal }),
+    // Only the open chat streams its changes, so the list asks after the others at work.
+    refetchInterval: ({ state }) =>
+      listing && state.data?.sessions?.some((item) => isWaiting(item) || isWorking(item))
+        ? 5000
+        : false,
   });
 
-  const { search } = useLocationSnapshot();
   const params = new URLSearchParams(search);
   const urlSession = params.get("session") || "";
   const newChatLink = params.has("session") && !urlSession;
@@ -268,25 +279,53 @@ export function AgentWorkspace({
     setSelectedID("");
   };
 
+  const showSessions = (open?: string, replace = false) => {
+    const url = open ? `${SESSIONS_PATH}?${new URLSearchParams({ open })}` : SESSIONS_PATH;
+
+    window.history[replace ? "replaceState" : "pushState"]({}, "", url);
+    notifyLocationChange();
+  };
+
+  // Counts the chats opened. On `/agent` the address does not say which one is on screen.
+  const opened = useRef(0);
+
+  const openSession = (id: string, { beside = false } = {}) => {
+    if (beside) {
+      window.open(subagentURL(id), "_blank", "noopener,noreferrer");
+
+      return;
+    }
+
+    if (id !== selectedID) cancelWaiting();
+    opened.current += 1;
+    setDeleteConfirmID("");
+    setSelectedID(id);
+
+    // Among the chats, the chat on screen changes in place; the list is a page of its own.
+    if (listing) {
+      window.history.pushState({ from: "sessions" }, "", subagentURL(id));
+      notifyLocationChange();
+    }
+  };
+
   const startSession = async () => {
+    const { href: from } = window.location;
+    const at = opened.current;
+
     cancelWaiting();
 
     try {
       const response = await createAgentSession("Rhizome agent chat");
       upsertListedSession(queryClient, response.session);
-      setSelectedID(response.session.id);
+
+      // The reader can have gone elsewhere while the chat was made; it stays listed.
+      if (window.location.href === from && opened.current === at) openSession(response.session.id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
   };
 
   const deleteSession = async (sessionID: string) => {
-    if (deleteConfirmID !== sessionID) {
-      setDeleteConfirmID(sessionID);
-
-      return;
-    }
-
     if (sessionID === selectedID) cancelWaiting();
 
     try {
@@ -439,167 +478,209 @@ export function AgentWorkspace({
         <AgentsRail active="chats" />
         <AgentSessionRail
           sessions={sessions}
-          selectedID={selectedID}
+          selectedID={listing ? "" : selectedID}
+          listing={listing}
           loading={sessionsQuery.isPending}
           error={sessionsQuery.isError}
           deleteConfirmID={deleteConfirmID}
-          onSelect={(id) => {
-            if (id !== selectedID) cancelWaiting();
-
-            setDeleteConfirmID("");
-            setSelectedID(id);
-          }}
+          onSelect={openSession}
+          onShowAll={() => showSessions()}
           onNew={startSession}
           onOpenDraft={selectedID && !isDraftBlank(newDraft) ? openUnsentDraft : undefined}
-          onDelete={deleteSession}
+          onDelete={(id) =>
+            deleteConfirmID === id ? void deleteSession(id) : setDeleteConfirmID(id)
+          }
           onRetry={() => sessionsQuery.refetch()}
         />
       </WorkbenchSidebar>
-      <section
-        className={`workbench__panel agent-thread${showExamples ? " agent-thread--empty" : ""}`}
-        aria-label="Agent chat"
-      >
-        <AgentStatusHeader
-          session={selectedSession}
-          harness={harness}
-          status={status}
-          messageCount={messages.length}
-          action={
-            returnTo || selectedID ? (
-              <button
-                type="button"
-                className="button button--ghost"
-                onClick={() => {
-                  if (selectedID)
-                    openSidebarTab({ sessionID: selectedID, title: selectedSession?.title });
-                  toggleChat(false);
-
-                  if (returnTo) {
-                    setChatReturnTo("");
-                    window.history.pushState({}, "", returnTo);
-                    notifyLocationChange();
-                  }
-                }}
-              >
-                {returnTo
-                  ? "Back to note"
-                  : sidebarIDs.has(selectedID)
-                    ? "In sidebar"
-                    : "Open in sidebar"}
-              </button>
-            ) : null
-          }
-        />
-        {selectedSession?.readOnly ? (
-          <p className="agent-error" role="status">
-            Read-only history from before harness sessions were introduced.
-          </p>
-        ) : null}
-        <SubagentBar
-          {...listProps}
-          onError={setError}
-          wide={wide}
-          railOpen={railOpen}
-          onToggleRail={() => setRailOpen((open) => !open)}
-        />
-        <div className="agent-thread__columns">
-          <div className="agent-thread__main">
-            {subagentNode ? (
-              <SubagentView
-                key={subagentNode.id}
-                rootID={selectedID}
-                rootTitle={selectedSession?.title || "Rhizome agent"}
-                node={subagentNode}
-                nodes={tree.nodes}
-                rootEvents={rootEvents}
-                compact={false}
-                describePage={describeAgentPage}
-                footer={
-                  <>
-                    {visibleError ? (
-                      <p className="agent-error" role="alert">
-                        {visibleError}
-                      </p>
-                    ) : null}
-                    {dock}
-                  </>
-                }
-                onBack={closeSubagent}
-                onOpen={openSubagent}
-                onError={setError}
-              />
-            ) : subagentID ? (
-              <div className="agent-thread__body">
-                <nav className="subagent-crumbs" aria-label="Breadcrumb">
-                  <button type="button" className="subagent-crumbs__back" onClick={closeSubagent}>
-                    ← {selectedSession?.title || "Rhizome agent"}
+      {listing ? (
+        <section className="workbench__panel" aria-label="Chats">
+          <AgentSessions
+            sessions={sessions}
+            open={params.get("open") ?? undefined}
+            status={sessionsQuery.data ? undefined : sectionStatus(sessionsQuery)}
+            partial={
+              error || (sessionsQuery.data && sessionsQuery.error && "The list could not refresh.")
+            }
+            onRetry={() => {
+              setError("");
+              void sessionsQuery.refetch();
+            }}
+            onSelect={(id, { replace }) => showSessions(id, replace)}
+            onOpen={openSession}
+            onNew={startSession}
+            onDelete={(id) => void deleteSession(id)}
+          />
+        </section>
+      ) : (
+        <section
+          className={`workbench__panel agent-thread${showExamples ? " agent-thread--empty" : ""}`}
+          aria-label="Agent chat"
+        >
+          <AgentStatusHeader
+            session={selectedSession}
+            harness={harness}
+            status={status}
+            messageCount={messages.length}
+            lead={
+              window.history.state?.from === "sessions" && (
+                <>
+                  <button
+                    type="button"
+                    className="view-header__back"
+                    onClick={() => showSessions(selectedID)}
+                  >
+                    Chats
                   </button>
-                </nav>
-                {tree.error ? (
-                  <p className="subagent-view__error" role="alert">
-                    Couldn't open this subagent:{" "}
-                    {tree.error instanceof Error ? tree.error.message : String(tree.error)}{" "}
-                    <button type="button" className="button" onClick={tree.retry}>
-                      Retry
+                  <span className="view-header__crumb" aria-hidden="true">
+                    /
+                  </span>
+                </>
+              )
+            }
+            action={
+              returnTo || selectedID ? (
+                <HeaderTool
+                  icon={
+                    returnTo ? (
+                      <ArrowLeft size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />
+                    ) : (
+                      <MessageSquare size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />
+                    )
+                  }
+                  label={
+                    returnTo
+                      ? "Back to note"
+                      : sidebarIDs.has(selectedID)
+                        ? "In sidebar"
+                        : "Open in sidebar"
+                  }
+                  onClick={() => {
+                    if (selectedID)
+                      openSidebarTab({ sessionID: selectedID, title: selectedSession?.title });
+                    toggleChat(false);
+
+                    if (returnTo) {
+                      setChatReturnTo("");
+                      window.history.pushState({}, "", returnTo);
+                      notifyLocationChange();
+                    }
+                  }}
+                />
+              ) : null
+            }
+          />
+          {selectedSession?.readOnly ? (
+            <p className="agent-error" role="status">
+              Read-only history from before harness sessions were introduced.
+            </p>
+          ) : null}
+          <SubagentBar
+            {...listProps}
+            onError={setError}
+            wide={wide}
+            railOpen={railOpen}
+            onToggleRail={() => setRailOpen((open) => !open)}
+          />
+          <div className="agent-thread__columns">
+            <div className="agent-thread__main">
+              {subagentNode ? (
+                <SubagentView
+                  key={subagentNode.id}
+                  rootID={selectedID}
+                  rootTitle={selectedSession?.title || "Rhizome agent"}
+                  node={subagentNode}
+                  nodes={tree.nodes}
+                  rootEvents={rootEvents}
+                  compact={false}
+                  describePage={describeAgentPage}
+                  footer={
+                    <>
+                      {visibleError ? (
+                        <p className="agent-error" role="alert">
+                          {visibleError}
+                        </p>
+                      ) : null}
+                      {dock}
+                    </>
+                  }
+                  onBack={closeSubagent}
+                  onOpen={openSubagent}
+                  onError={setError}
+                />
+              ) : subagentID ? (
+                <div className="agent-thread__body">
+                  <nav className="subagent-crumbs" aria-label="Breadcrumb">
+                    <button type="button" className="subagent-crumbs__back" onClick={closeSubagent}>
+                      ← {selectedSession?.title || "Rhizome agent"}
                     </button>
-                  </p>
-                ) : (
-                  <p className="agent-muted" role="status">
-                    Opening subagent…
-                  </p>
-                )}
-              </div>
-            ) : (
-              <>
-                <div className="agent-thread__body" ref={threadRef}>
-                  {showExamples ? (
-                    <ExamplePrompts
-                      onPick={(text) => {
-                        setChatDraftText(rootKey, text);
-                        composerRef.current?.focus();
+                  </nav>
+                  {tree.error ? (
+                    <p className="subagent-view__error" role="alert">
+                      Couldn't open this subagent:{" "}
+                      {tree.error instanceof Error ? tree.error.message : String(tree.error)}{" "}
+                      <button type="button" className="button" onClick={tree.retry}>
+                        Retry
+                      </button>
+                    </p>
+                  ) : (
+                    <p className="agent-muted" role="status">
+                      Opening subagent…
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div className="agent-thread__body" ref={threadRef}>
+                    {showExamples ? (
+                      <ExamplePrompts
+                        onPick={(text) => {
+                          setChatDraftText(rootKey, text);
+                          composerRef.current?.focus();
+                        }}
+                      />
+                    ) : null}
+                    <AgentTimeline
+                      messages={messages}
+                      events={events}
+                      subagents={{
+                        byTurn: nodesByTurn(tree.nodes, selectedID),
+                        nodes: tree.nodes,
+                        onOpen: openSubagent,
                       }}
                     />
+                  </div>
+                  {visibleError ? (
+                    <p className="agent-error" role="alert">
+                      {visibleError}
+                    </p>
                   ) : null}
-                  <AgentTimeline
-                    messages={messages}
-                    events={events}
-                    subagents={{
-                      byTurn: nodesByTurn(tree.nodes, selectedID),
-                      nodes: tree.nodes,
-                      onOpen: openSubagent,
-                    }}
+                  {dock}
+                  <AgentComposer
+                    // Until its send reply, the server may not have begun the turn, and
+                    // would refuse an interrupt.
+                    runningID={
+                      selectedSession?.turnRunning && sendingID !== selectedSession.id
+                        ? selectedSession.id
+                        : ""
+                    }
+                    onError={setError}
+                    draftKey={rootKey}
+                    onSubmit={submitDraft}
+                    composerRef={composerRef}
+                    busy={busy}
+                    blocked={blocked}
+                    readOnly={Boolean(selectedSession?.readOnly)}
+                    agent={agent}
+                    onStop={waiting ? cancelWaiting : undefined}
                   />
-                </div>
-                {visibleError ? (
-                  <p className="agent-error" role="alert">
-                    {visibleError}
-                  </p>
-                ) : null}
-                {dock}
-                <AgentComposer
-                  // Until its send reply, the server may not have begun the turn, and
-                  // would refuse an interrupt.
-                  runningID={
-                    selectedSession?.turnRunning && sendingID !== selectedSession.id
-                      ? selectedSession.id
-                      : ""
-                  }
-                  onError={setError}
-                  draftKey={rootKey}
-                  onSubmit={submitDraft}
-                  composerRef={composerRef}
-                  busy={busy}
-                  blocked={blocked}
-                  readOnly={Boolean(selectedSession?.readOnly)}
-                  agent={agent}
-                  onStop={waiting ? cancelWaiting : undefined}
-                />
-              </>
-            )}
+                </>
+              )}
+            </div>
+            {wide && railOpen ? <SubagentRail {...listProps} /> : null}
           </div>
-          {wide && railOpen ? <SubagentRail {...listProps} /> : null}
-        </div>
-      </section>
+        </section>
+      )}
     </main>
   );
 }

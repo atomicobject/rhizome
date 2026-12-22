@@ -9,6 +9,7 @@
 // - parseTargetViews(catalog, kind, name): authored views one subject offers.
 // - parseTableChoice(catalog, kind, name, renderer?): a collection's standard Table (or Board) choice.
 // - parseTypeLabels(summaries): labels and display groups of every ontology type.
+import { plainWords } from "./note-text.ts";
 import type { TypeDoc, TypeFieldDoc } from "@rhizome/kit";
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | JsonObject;
@@ -391,6 +392,26 @@ function parseRecord(
   };
 }
 
+/** A note as a list line names it: what opens it, its title, and when it changed. */
+export type ListedNote = { key: string; ref: RecordRef; title: string; updatedAt: number | null };
+
+/** Decode a GraphQL list of records read with `ref`, `path`, `title`, and `updatedAt`. */
+export const parseNotes = (value: JsonValue | undefined): ListedNote[] =>
+  objects(value).flatMap((entry) => {
+    const path = text(entry.path) ?? text(isJsonObject(entry.ref) ? entry.ref.notePath : null);
+
+    if (path === null) return [];
+
+    return [
+      {
+        key: recordKey(path, entry.ref),
+        ref: parseRef(entry.ref, path),
+        title: text(entry.title) ?? path,
+        updatedAt: parseTime(entry.updatedAt),
+      },
+    ];
+  });
+
 function parseGuide(value: JsonValue | undefined): GuideNote | null {
   if (!isJsonObject(value)) return null;
   const path = text(value.path);
@@ -398,7 +419,9 @@ function parseGuide(value: JsonValue | undefined): GuideNote | null {
   if (path === null) return null;
   const frontmatter: JsonObject = isJsonObject(value.frontmatter) ? value.frontmatter : {};
 
-  return { path, title: text(value.title) ?? path, summary: text(frontmatter.summary) };
+  const summary = text(frontmatter.summary);
+
+  return { path, title: text(value.title) ?? path, summary: summary && plainWords(summary) };
 }
 
 /**

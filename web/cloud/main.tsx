@@ -5,25 +5,26 @@ import { createRoot } from "react-dom/client";
 import logo from "../../docs/brand/rhizome-wordmark-reversed.svg";
 import { AppearanceControls } from "../src/components/AppearanceMenu";
 import { FinderPalette, IS_MAC } from "../src/components/FinderPalette";
-import { ICON } from "../src/components/WorkspaceHomeParts";
 import { applyStored } from "../src/lib/appearance";
 import { api, client, Failure, post, type Account, type Vault } from "./api";
-import { ErrorNotice, Menu, Sheet, useShortcut } from "./parts";
+import { ErrorNotice, ICON, Menu, Sheet, useShortcut } from "./parts";
 import { Library, AddVault, RemoveVault } from "./Vaults";
 import { Reader } from "./Reader";
 import "../src/base.css";
-import "../src/ontology.css";
+import "../src/note-page.css";
 import "../src/configured-view.css";
 import "../src/workbench.css";
+import "../src/panel-resize.css";
 import "../src/notes-shell.css";
-import "../src/workspace-home.css";
+import "../src/notes-rail.css";
+import "../src/ledger.css";
+import "../src/ledger-host.css";
 import "../src/note-reader.css";
 import "../src/explorer-graph.css";
 import "../src/finder.css";
 import "../src/compact-content.css";
 import { SidebarToggle } from "../src/components/WorkbenchSidebar";
 import "./cloud.css";
-import "./reader.css";
 import "./browse.css";
 
 function Switcher({
@@ -80,7 +81,7 @@ function Switcher({
       search={find}
       recentHeading="My vaults"
       emptyText={() => "No matching vaults."}
-      hue={(item) => (item.vault ? "var(--wh-tone-0)" : "var(--text-faint)")}
+      hue={(item) => (item.vault ? "var(--type-1)" : "var(--text-faint)")}
       onOpen={(item) => (item.vault ? open(item.vault) : add())}
       onClose={close}
     />
@@ -264,7 +265,7 @@ function Session({ me }: { me: UseQueryResult<Account | null> }) {
           )}
         </div>
       </header>
-      <div className={"workspace-home cloud" + (active ? " reading" : "")}>
+      <div className={"cloud" + (active ? " reading" : "")}>
         {error ? (
           <main className="login">
             {me.error instanceof Failure && me.error.status === 403 ? (

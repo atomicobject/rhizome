@@ -32,7 +32,7 @@ export const ORIENTATION_QUERY = `{
  * links, frontmatter `connections:` and the incoming Connections declarations), through the kit's
  * `readNodes`. Index fields and link edges only, no bodies or workspace data. */
 export const DECISION_SELECTION = `... on Assertion {
-  ${REF} path kbId title headline kind confidence validFrom provenanceSource
+  ${REF} path kbId title headline kind confidence status validFrom validUntil withdrawnAt provenanceSource
   frontmatterSupersedes frontmatterSupersededBy
   connectionsSection { supersedes { path } supersededBy { path } }
   replacedBy: supersededBy { ref { notePath } }

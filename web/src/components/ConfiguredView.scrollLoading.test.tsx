@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
 import type { ViewExecuteResponse, ViewTableRow } from "../api/types";
 import {
@@ -9,11 +9,22 @@ import {
   withFakeFetch,
 } from "../test/fakeFetch";
 import { renderWithQueryClient } from "../test/renderWithQueryClient";
-import { baseView, execution, firstRow } from "./ConfiguredView.testFixtures";
+import {
+  baseView,
+  execution,
+  firstRow,
+  holdRecordRead,
+  inSheet,
+  sheet,
+} from "./ConfiguredView.testFixtures";
 import { ViewTab } from "./ViewTab";
 import { viewStorageKey } from "./useViewState";
 
 const http = withFakeFetch();
+
+beforeEach(() => {
+  holdRecordRead(http);
+});
 
 const EXECUTE = `/api/v1/views/${baseView.id}/execute`;
 
@@ -65,7 +76,7 @@ it("grows the table one request at a time, keeps its rows, and loads until they 
   );
 
   await screen.findByText("Spec 2");
-  const wrap = document.querySelector(".configured-view__table-wrap")!;
+  const wrap = sheet();
   setGeometry(wrap, 2000, 600, 1300);
   fireEvent.scroll(wrap);
   await waitFor(() => expect(http.count("POST", EXECUTE)).toBe(2));
@@ -76,7 +87,7 @@ it("grows the table one request at a time, keeps its rows, and loads until they 
 
   // The grown refetch keeps the loaded rows on screen, and scrolling waits for it.
   expect(await screen.findByText("Loading more rows…")).toBeVisible();
-  expect(screen.getByText("Spec 1")).toBeVisible();
+  expect(inSheet().getByText("Spec 1")).toBeVisible();
   expect(screen.queryByText("Refreshing view…")).toBeNull();
   fireEvent.scroll(wrap);
   expect(http.count("POST", EXECUTE)).toBe(2);
@@ -117,7 +128,8 @@ it("restores a saved later page as one window from the first row", async () => {
       />,
     );
 
-    expect(await screen.findByText("Spec 1")).toBeVisible();
+    expect(await screen.findByText("6 records")).toBeInTheDocument();
+    expect(inSheet().getByText("Spec 1")).toBeVisible();
 
     const pages = http
       .requests("POST", EXECUTE)

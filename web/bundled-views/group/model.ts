@@ -16,6 +16,7 @@
 // - memberLabel, firstSentence, fieldLabel, isEmptyValue, valueText,
 //   lifecycleValue, keyText, recordField, reverseField, fileTitle: small
 //   readers the views share.
+import { plainWords } from "./note-text.ts";
 import {
   sharedLabelPrefix,
   typeLabel,
@@ -461,11 +462,12 @@ function buildMember(
     records: pages.flatMap((page) =>
       page.records.map((record) => {
         const field = input.docs[record.type]?.summaryField;
+        const summary = field ? stringValue(record.values.get(field)) : null;
 
         return {
           ...record,
           member: plan.name,
-          summary: field ? stringValue(record.values.get(field)) : null,
+          summary: summary && plainWords(summary),
         };
       }),
     ),

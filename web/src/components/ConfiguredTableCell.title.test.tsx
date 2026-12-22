@@ -15,7 +15,6 @@ it.each([false, true])(
         }}
         field="name"
         columnIndex={0}
-        onOpenRow={vi.fn()}
         capability={
           editable
             ? {
@@ -33,7 +32,7 @@ it.each([false, true])(
     expect(screen.queryByText("Full catalog title")).toBeNull();
 
     if (editable) {
-      fireEvent.keyDown(cell, { key: "F2" });
+      fireEvent.click(cell);
       expect(screen.getByRole("textbox")).toHaveValue("Authored name");
     }
   },

@@ -30,7 +30,7 @@ import { publishVaultEvent } from "../query/vaultEvents";
 import { setChatAvailable } from "./chat/chatSession";
 import { CustomViewFrame } from "./CustomViewFrame";
 import { TypeWorkspaceHeader } from "./TypeWorkspaceHeader";
-import { useViewHeaderSlotRefs, ViewHeaderSlotsProvider } from "./ConfiguredViewHeader";
+import { useViewHeaderSlotRefs, ViewHeader, ViewHeaderSlotsProvider } from "./ConfiguredViewHeader";
 
 /** A group's header above a framed view, as HomeTab draws it. */
 function GroupPage() {
@@ -50,6 +50,24 @@ function GroupPage() {
         subtitleRef={header.subtitleRef}
         tabToolsRef={header.tabToolsRef}
         viewSelector={<span>Home</span>}
+      />
+      <CustomViewFrame view={view} session={null} onOpenNote={vi.fn()} onStageOps={vi.fn()} />
+    </ViewHeaderSlotsProvider>
+  );
+}
+
+/** A standalone page's header, which has one view, so its tabs are the view's to fill. */
+function StandalonePage() {
+  const header = useViewHeaderSlotRefs();
+
+  return (
+    <ViewHeaderSlotsProvider value={header.slots}>
+      <ViewHeader
+        title="Work"
+        toolsRef={header.toolsRef}
+        tabToolsRef={header.tabToolsRef}
+        tabsRef={header.tabsRef}
+        tabs={<span />}
       />
       <CustomViewFrame view={view} session={null} onOpenNote={vi.fn()} onStageOps={vi.fn()} />
     </ViewHeaderSlotsProvider>
@@ -84,6 +102,76 @@ function newestFrame() {
 }
 
 describe("CustomViewFrame", () => {
+  it("draws a page's own sections as tabs beside its title", () => {
+    render(<StandalonePage />);
+    const frame = screen.getByTitle<HTMLIFrameElement>("Action Board");
+    const sent = vi.spyOn(frame.contentWindow!, "postMessage");
+
+    act(() =>
+      post(frame.contentWindow, window.location.origin, {
+        type: SET_HEADER_MESSAGE,
+        header: {
+          switch: {
+            id: "tab",
+            label: "Work",
+            value: "inflight",
+            place: "tabs",
+            options: [
+              { value: "inflight", label: "In flight", count: 3 },
+              { value: "owed", label: "Owed checks", count: 21 },
+              { value: "shipped", label: "Shipped" },
+            ],
+          },
+        },
+      }),
+    );
+
+    const open = screen.getByRole("tab", { name: "In flight 3" });
+    expect(screen.getByRole("tablist", { name: "Work" })).toContainElement(open);
+    expect(open).toHaveAttribute("aria-selected", "true");
+
+    const choice = (value: string) => [
+      { type: HEADER_ACTION_MESSAGE, id: "tab", value },
+      window.location.origin,
+    ];
+
+    fireEvent.click(screen.getByRole("tab", { name: "Owed checks 21" }));
+    expect(sent).toHaveBeenLastCalledWith(...choice("owed"));
+    fireEvent.keyDown(open, { key: "ArrowLeft" });
+    expect(sent).toHaveBeenLastCalledWith(...choice("shipped"));
+    expect(screen.getByRole("tab", { name: "Shipped" })).toHaveFocus();
+  });
+
+  it("gives sections that arrive late a second line when they do not fit the first", async () => {
+    vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(function (this: Element) {
+      return this.getAttribute("role") === "tablist" ? 500 : 0;
+    });
+    const { container } = render(<StandalonePage />);
+    const frame = screen.getByTitle<HTMLIFrameElement>("Action Board");
+    const row = container.querySelector(".view-header__title-row");
+    expect(row).toHaveAttribute("data-fit", "full");
+
+    act(() =>
+      post(frame.contentWindow, window.location.origin, {
+        type: SET_HEADER_MESSAGE,
+        header: {
+          switch: {
+            id: "tab",
+            label: "Work",
+            value: "owed",
+            place: "tabs",
+            options: [
+              { value: "owed", label: "Owed checks" },
+              { value: "shipped", label: "Shipped" },
+            ],
+          },
+        },
+      }),
+    );
+    await waitFor(() => expect(row).toHaveAttribute("data-fit", "wrap"));
+    vi.restoreAllMocks();
+  });
+
   it("draws the view's header chrome in the header above it and sends choices back", () => {
     const { container } = render(<GroupPage />);
     const frame = screen.getByTitle<HTMLIFrameElement>("Action Board");
@@ -787,6 +875,26 @@ describe("CustomViewFrame params", () => {
       }),
     );
     expect(window.location.search).toBe("?view=poc.action-board");
+  });
+
+  it("changes the current history entry when the view replaces a UI param", () => {
+    const { frame, posted } = renderAt("/notes?view=poc.action-board");
+    const before = window.history.length;
+
+    act(() =>
+      post(frame.contentWindow, window.location.origin, {
+        type: PARAMS_CHANGED_MESSAGE,
+        params: { tab: "memory" },
+        replace: true,
+      }),
+    );
+
+    expect(window.location.search).toBe("?view=poc.action-board&tab=memory");
+    expect(window.history.length).toBe(before);
+    expect(viewParamsPosts(posted).at(-1)).toEqual({
+      type: VIEW_PARAMS_MESSAGE,
+      params: { tab: "memory" },
+    });
   });
 
   it("remounts the frame when an identity param changes", () => {

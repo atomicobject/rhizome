@@ -10,3 +10,4 @@ mount:
   default: true
 params:
   - { name: recordFolder, kind: string }
+  - { name: record, kind: string }

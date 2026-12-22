@@ -1,61 +1,45 @@
-// Invariant coverage tab for Curation (SPEC-0144 v5): deterministic cross-surface
-// coverage matrix computed from authored KbRule, KbItem(kind: component), KbTransition,
-// KbCheck, and KbClaim records. Read-only; every gap offers a chat action.
-import { useEffect } from "react";
-import { NodeLink, Section, sectionStatus, useMarkReady } from "@rhizome/kit";
-import type { ViewNodeRef } from "@rhizome/kit";
-import { Incomplete } from "./site/data.tsx";
-import { ChatAction, SeverityMark } from "./chat-action.tsx";
-import { plural, surfaceLabel } from "./lib/labels.ts";
+// Curation's Invariant coverage tab (SPEC-0144): every rule against the surfaces it applies to,
+// computed from the authored rules, components, transitions, checks and claims. A row shows where
+// the rule holds at a glance; its leaf names what enforces it on each surface.
+import { Fragment, useEffect } from "react";
+import type { ReactNode } from "react";
+import {
+  Answer,
+  Band,
+  Empty,
+  LeafItem,
+  Ledger,
+  Mark,
+  Row,
+  Section,
+  sectionStatus,
+  useLedgerSelection,
+  useMarkReady,
+} from "@rhizome/kit";
+import { incompleteNote } from "./site/data.tsx";
+import { plural, severity, surfaceLabel } from "./lib/labels.ts";
 import type {
-  InvariantCoverageData,
   InvariantCoverageResult,
   InvariantCoverageRow,
-  KbClaimRow,
-  KbItemRow,
-  KbRecordBase,
-  KbTransitionRow,
+  InvariantCoverageStatus,
+  NativeModelSnapshotResult,
 } from "./lib/modeling.ts";
-import "./knowledge.css";
-import "./areas.css";
-import "./curation.css";
-import "./system.css";
+import { idOf } from "./lib/records.ts";
+import { AddAll } from "./chat-action.tsx";
+import { Gathered, PickAction, Tasks } from "./asks.tsx";
+import { ModelLeaf, RecordName } from "./model-leaf.tsx";
+import type { Named, Task } from "./model-record.tsx";
 
-/** A column heading; behavior coverage comes from transitions. */
-const columnLabel = (surface: string) => (surface === "behavior" ? "Transitions" : surfaceLabel(surface));
-
-function recordId(record: KbRecordBase): string {
-  return String(record.kbId ?? record.id ?? record.ref?.notePath ?? "");
-}
-
-function recordLabel(record: KbRecordBase & { name?: string | null; title?: string | null; headline?: string | null }): string {
-  return (record.name || record.title || record.headline || recordId(record)) as string;
-}
-
-function RecordLink({
-  record,
-  label,
-}: {
-  record: KbRecordBase & { name?: string | null; title?: string | null; headline?: string | null };
-  label?: string;
-}) {
-  const text = label ?? recordLabel(record);
-  const ref = record.ref;
-  if (ref && ref.notePath && ref.kind) {
-    return (
-      <NodeLink node={ref as ViewNodeRef} className="link-title">
-        {text}
-      </NodeLink>
-    );
-  }
-  return <span className="ak-key">{text}</span>;
-}
+/** A column's name; what a behavior enforces comes from its transitions. */
+const columnLabel = (surface: string) =>
+  surface === "behavior" ? "Transitions" : surfaceLabel(surface);
 
 function coverageRequest(row: InvariantCoverageRow): string {
-  const ruleLabel = row.title && row.title !== row.ruleId ? `${row.ruleId} (${row.title})` : row.ruleId;
+  const ruleLabel =
+    row.title && row.title !== row.ruleId ? `${row.ruleId} (${row.title})` : row.ruleId;
   const asks: string[] = [];
   if (row.violatingClaims.length > 0) {
-    const claims = row.violatingClaims.map((c) => recordId(c)).filter(Boolean);
+    const claims = row.violatingClaims.map(idOf).filter(Boolean);
     asks.push(`resolve active violation(s) (${claims.join(", ")})`);
   }
   if (row.missingSurfaces.length > 0) {
@@ -71,216 +55,255 @@ function coverageRequest(row: InvariantCoverageRow): string {
   const summary = asks.length > 0 ? asks.join(" and ") : "close the coverage gap";
   return `Using the kb skill (references/challenge.md), resolve the invariant coverage gap for rule ${ruleLabel}: propose how to ${summary}, citing the exact model/ records. Write nothing until I confirm.`;
 }
+const taskOf = (row: InvariantCoverageRow): Task | undefined =>
+  row.coverageStatus === "covered"
+    ? undefined
+    : { label: "Add coverage", prompt: coverageRequest(row) };
 
-function CoverageCell({
+/** How a rule stands on one surface, and what makes it so. */
+function standing(row: InvariantCoverageRow, surface: string) {
+  const cell = row.surfaces[surface];
+  const find = (ids: string[] | undefined, records: Named[]) =>
+    (ids ?? []).flatMap((id) => records.filter((r) => idOf(r) === id));
+  if (cell?.covered) {
+    const direct = [
+      ...(surface === "behavior" ? [] : find(cell.componentIds, row.enforcingComponents)),
+      ...find(cell.transitionIds, row.enforcingTransitions),
+    ];
+    return {
+      state: "covered" as const,
+      by: direct.length ? direct : find(cell.claimIds, row.enforcingClaims),
+    };
+  }
+  if (cell?.plannedComponentIds?.length)
+    return {
+      state: "planned" as const,
+      by: find(cell.plannedComponentIds, [...row.enforcingComponents, ...row.plannedEnforcers]),
+    };
+  return {
+    state: row.requiredSurfaces.includes(surface) ? ("missing" as const) : undefined,
+    by: [],
+  };
+}
+const STATE = {
+  covered: { fill: "solid", word: "Enforced", color: undefined },
+  planned: { fill: "dashed", word: "Planned", color: undefined },
+  missing: { fill: "ring", word: "Missing", color: "var(--accent-ink)" },
+} as const;
+const StateMark = ({ state, on }: { state?: keyof typeof STATE; on: string }) =>
+  state ? (
+    <span title={`${STATE[state].word} on ${on}`}>
+      <Mark
+        kind="outcome"
+        fill={STATE[state].fill}
+        color={STATE[state].color}
+        label={`${STATE[state].word} on ${on}`}
+      />
+    </span>
+  ) : (
+    <span className="sr-only">Does not apply to {on}</span>
+  );
+
+const BANDS: [InvariantCoverageStatus, string][] = [
+  ["violated", "Broken by a claim"],
+  ["uncovered", "Enforced nowhere"],
+  ["partial", "Missing somewhere"],
+  ["planned_only", "Only planned"],
+  ["covered", "Enforced everywhere it applies"],
+];
+
+function CoverageLeaf({
   row,
-  surface,
+  surfaces,
+  native,
 }: {
   row: InvariantCoverageRow;
-  surface: string;
+  surfaces: string[];
+  native: NativeModelSnapshotResult;
 }) {
-  const cell = row.surfaces[surface];
-  if (cell?.covered) {
-    const componentsById = new Map<string, KbItemRow>(
-      row.enforcingComponents.map((c) => [recordId(c), c]),
-    );
-    const transitionsById = new Map<string, KbTransitionRow>(
-      row.enforcingTransitions.map((t) => [recordId(t), t]),
-    );
-    const claimsById = new Map<string, KbClaimRow>(
-      row.enforcingClaims.map((c) => [recordId(c), c]),
-    );
-
-    const targets: Array<
-      KbRecordBase & { name?: string | null; title?: string | null; headline?: string | null }
-    > = [];
-    const seen = new Set<string>();
-    const pushUnique = (
-      id: string,
-      rec:
-        | (KbRecordBase & { name?: string | null; title?: string | null; headline?: string | null })
-        | undefined,
-    ) => {
-      if (!rec || seen.has(id)) return;
-      seen.add(id);
-      targets.push(rec);
-    };
-
-    if (surface === "behavior") {
-      const names = cell.transitionIds.map((tid) => transitionsById.get(tid)).filter(Boolean).map((t) => recordLabel(t!));
-      return (
-        <td title={names.join("\n")} style={{ whiteSpace: "nowrap" }}>
-          {plural(cell.transitionIds.length, "transition")}
-        </td>
-      );
-    } else {
-      for (const cid of cell.componentIds) pushUnique(cid, componentsById.get(cid));
-      for (const tid of cell.transitionIds) pushUnique(tid, transitionsById.get(tid));
-      if (targets.length === 0) {
-        for (const clmId of cell.claimIds) pushUnique(clmId, claimsById.get(clmId));
-      }
-    }
-
-    if (targets.length > 0) {
-      return (
-        <td>
-          {targets.map((target, index) => (
-            <span key={recordId(target) || index}>
-              {index > 0 && ", "}
-              <RecordLink record={target} />
-            </span>
-          ))}
-        </td>
-      );
-    }
-    return <td>Covered</td>;
-  }
-
-  if (cell?.plannedComponentIds?.length) {
-    const componentsById = new Map<string, KbItemRow>(
-      [...row.enforcingComponents, ...(row.plannedEnforcers ?? [])].map((c) => [recordId(c), c]),
-    );
-    const plannedTargets = cell.plannedComponentIds
-      .map((cid) => componentsById.get(cid))
-      .filter((c): c is KbItemRow => Boolean(c));
-    return (
-      <td>
-        <span className="ak-risk text-risk">Planned</span>
-        {plannedTargets.length > 0 && (
-          <span className="ak-meta">
-            {" "}
-            (
-            {plannedTargets.map((target, index) => (
-              <span key={recordId(target) || index}>
-                {index > 0 && ", "}
-                <RecordLink record={target} />
-              </span>
-            ))}
-            )
-          </span>
+  const task = taskOf(row);
+  const applies = surfaces.filter((s) => standing(row, s).state);
+  return (
+    <ModelLeaf
+      snap={native}
+      record={row.rule}
+      without={["enforced-by"]}
+      facts={[
+        {
+          label: "Broken by",
+          count: row.violatingClaims.length,
+          value: row.violatingClaims.length > 0 && (
+            <ul>
+              {row.violatingClaims.map((c) => (
+                <LeafItem key={idOf(c)}>
+                  <RecordName record={c} />
+                </LeafItem>
+              ))}
+            </ul>
+          ),
+        },
+      ]}
+      ask={task && <Tasks id={`coverage:${row.ruleId}`} title={row.title} tasks={[task]} pick />}
+    >
+      <Section title="Where it holds" count={applies.length}>
+        {!row.rule.appliesToSurfaceKinds?.length && (
+          <p className="ak-note">Surfaces not declared, so all are assumed.</p>
         )}
-      </td>
-    );
-  }
-
-  if (row.requiredSurfaces.includes(surface)) {
-    return (
-      <td>
-        <span className="ak-risk text-risk">Missing</span>
-      </td>
-    );
-  }
-
-  return (
-    <td>
-      <span className="sr-only">Not applicable</span>
-    </td>
-  );
-}
-
-function CoverageTable({ matrix }: { matrix: InvariantCoverageData }) {
-  const showActions = matrix.rows.some((row) => row.coverageStatus !== "covered");
-  // Only surfaces some rule applies to, or that something enforces, get a column.
-  const surfaces = matrix.surfaces.filter((s) =>
-    matrix.rows.some(
-      (r) => r.requiredSurfaces.includes(s) || r.surfaces[s]?.covered || r.surfaces[s]?.plannedComponentIds?.length,
-    ),
-  );
-  return (
-    <div className="sm-table-scroll">
-      <table className="sm-table">
-        <thead>
-          <tr>
-            <th scope="col">Rule</th>
-            {surfaces.map((surface) => (
-              <th key={surface} scope="col">
-                {columnLabel(surface)}
-              </th>
-            ))}
-            {showActions && <th scope="col">Action</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {matrix.rows.map((row) => {
-            const surfacesUndeclared = !(row.rule.appliesToSurfaceKinds?.length);
+        <ul>
+          {applies.map((surface) => {
+            const { state, by } = standing(row, surface);
             return (
-              <tr key={row.ruleId}>
-                <th
-                  scope="row"
-                  style={{
-                    minWidth: 240,
-                    whiteSpace: "normal",
-                    fontSize: "13px",
-                    fontWeight: 400,
-                    color: "var(--text)",
-                    borderBottom: "1px solid var(--border-faint)",
-                    verticalAlign: "top",
-                  }}
-                >
-                  <div className="ak-mrow-head">
-                    <RecordLink record={row.rule} label={row.title || row.ruleId} />
-                  </div>
-                  <span className="akc-meta">
-                    <SeverityMark value={row.severity} />
-                    {row.unverifiedByChecks && <span>No passing check</span>}
-                  </span>
-                  {row.violatingClaims.length > 0 && (
-                    <span className="ak-meta">
-                      Violated by:{" "}
-                      {row.violatingClaims.map((claim, index) => (
-                        <span key={recordId(claim) || index}>
-                          {index > 0 && ", "}
-                          <RecordLink record={claim} />
-                        </span>
-                      ))}
-                    </span>
-                  )}
-                  {surfacesUndeclared && (
-                    <span className="ak-meta">Surfaces not declared, so all are assumed.</span>
-                  )}
-                </th>
-                {surfaces.map((surface) => (
-                  <CoverageCell key={surface} row={row} surface={surface} />
+              <LeafItem
+                key={surface}
+                mark={<StateMark state={state} on={columnLabel(surface)} />}
+                note={STATE[state!].word}
+                detail={by.map((r, i) => (
+                  <Fragment key={idOf(r)}>
+                    {i > 0 && ", "}
+                    <RecordName record={r} />
+                  </Fragment>
                 ))}
-                {showActions && (
-                  <td>
-                    {row.coverageStatus !== "covered" && (
-                      <ChatAction variant="row" label="Add coverage" prompt={coverageRequest(row)} />
-                    )}
-                  </td>
-                )}
-              </tr>
+              >
+                {columnLabel(surface)}
+              </LeafItem>
             );
           })}
-        </tbody>
-      </table>
-    </div>
+        </ul>
+      </Section>
+    </ModelLeaf>
   );
 }
 
-export function CoverageTab({ coverage }: { coverage: InvariantCoverageResult }) {
+export function CoverageTab({
+  coverage,
+  native,
+}: {
+  coverage: InvariantCoverageResult;
+  native: NativeModelSnapshotResult;
+}) {
   const markReady = useMarkReady();
   useEffect(() => {
     if (!coverage.loading) markReady();
   }, [coverage.loading, markReady]);
-
+  const rows = coverage.data?.rows ?? [];
+  // Only surfaces some rule applies to, or that something enforces, get a column.
+  const surfaces = (coverage.data?.surfaces ?? []).filter((s) =>
+    rows.some((r) => standing(r, s).state),
+  );
+  const bands = BANDS.map(([status, title]) => ({
+    status,
+    title,
+    rows: rows.filter((r) => r.coverageStatus === status),
+  })).filter((b) => b.rows.length);
+  const selection = useLedgerSelection({
+    ids: bands.flatMap((b) => b.rows.map((r) => r.ruleId)),
+    param: "item",
+  });
+  const open = rows.find((r) => r.ruleId === selection.selected);
+  const whole = rows.filter((r) => r.coverageStatus === "covered").length;
+  const unchecked = rows.filter((r) => r.unverifiedByChecks).length;
+  const item = (row: InvariantCoverageRow) => {
+    const task = taskOf(row);
+    return (
+      task && {
+        id: `coverage:${row.ruleId}`,
+        title: row.title || row.ruleId,
+        task: task.label,
+        prompt: task.prompt,
+      }
+    );
+  };
+  /** The state in words, for the end of the row and for a phone. */
+  const word = (row: InvariantCoverageRow): ReactNode => {
+    if (row.violatingClaims.length) return "Broken";
+    const missing = row.missingSurfaces.length;
+    if (missing) return `${missing} missing`;
+    return row.coverageStatus === "planned_only" ? "Planned" : row.unverifiedByChecks && "No check";
+  };
   return (
-    <main className="ak-page ak-site akc-tab">
-      {coverage.truncated && <Incomplete site={{ incomplete: coverage.incomplete }} />}
-      <Section
-        title="Invariant coverage"
-        count={coverage.data ? coverage.data.rows.length : undefined}
-        caption="Computed from authored rules, components, transitions and checks."
-        status={sectionStatus(coverage.query)}
-        what="invariant coverage"
-        empty={
-          coverage.data && !coverage.hasRules
-            ? "No rules recorded under model/."
-            : undefined
-        }
-      >
-        {() => coverage.data && <CoverageTable matrix={coverage.data} />}
-      </Section>
-    </main>
+    <Ledger
+      label="Invariant coverage"
+      what="invariant coverage"
+      status={sectionStatus(coverage.query)}
+      partial={coverage.truncated ? incompleteNote(coverage) : undefined}
+      selection={selection}
+      columns={[
+        { label: "Rule" },
+        ...surfaces.map((s) => ({
+          label: columnLabel(s),
+          // Each row lays its own columns out, so a width comes from the name and not from the row.
+          width: `${Math.max(44, Math.round(columnLabel(s).length * 8 + 4))}px`,
+          narrow: "hide" as const,
+        })),
+        { label: "To do", width: "72px", align: "end" as const },
+      ]}
+      answer={
+        rows.length > 0 && (
+          <Answer
+            verdict={`${whole} of ${plural(rows.length, "rule")} ${whole === 1 ? "is" : "are"} enforced everywhere ${rows.length === 1 ? "it applies" : "they apply"}.`}
+            action={<AddAll items={rows.flatMap((r) => item(r) ?? [])} />}
+          >
+            {unchecked > 0 &&
+              `${plural(unchecked, "rule")} ${unchecked === 1 ? "has" : "have"} no passing check.`}
+          </Answer>
+        )
+      }
+      foot={
+        rows.length > 0 && (
+          <span className="ak-cover-key">
+            {(Object.keys(STATE) as (keyof typeof STATE)[]).map((s) => (
+              <span key={s}>
+                <Mark kind="outcome" fill={STATE[s].fill} color={STATE[s].color} label="" />{" "}
+                {STATE[s].word}
+              </span>
+            ))}
+          </span>
+        )
+      }
+      leaf={
+        open && <CoverageLeaf key={open.ruleId} row={open} surfaces={surfaces} native={native} />
+      }
+    >
+      {bands.map((b) => (
+        <Fragment key={b.status}>
+          <Band title={b.title} count={b.rows.length} />
+          {b.rows.map((row) => {
+            const pick = item(row);
+            return (
+              <Row
+                key={row.ruleId}
+                id={row.ruleId}
+                wrap
+                title={
+                  <>
+                    {row.title || row.ruleId} <Gathered id={`coverage:${row.ruleId}`} />
+                  </>
+                }
+                detail={[
+                  row.severity && severity(row.severity).word,
+                  row.unverifiedByChecks && row.missingSurfaces.length > 0 && "No passing check",
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+                actions={pick && <PickAction item={pick} />}
+              >
+                {[
+                  ...surfaces.map((s) => (
+                    <StateMark key={s} state={standing(row, s).state} on={columnLabel(s)} />
+                  )),
+                  word(row) || null,
+                ]}
+              </Row>
+            );
+          })}
+        </Fragment>
+      ))}
+      {coverage.data && !rows.length && (
+        <Empty title="No rules are modelled yet">
+          Once the model has rules, each is listed here with the surfaces it holds on and the ones
+          it is missing from.
+        </Empty>
+      )}
+    </Ledger>
   );
 }

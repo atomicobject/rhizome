@@ -97,26 +97,6 @@
   position: relative;
 }
 
-.graph-display__button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  height: 30px;
-  padding: 0 var(--sp-3);
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  background: var(--surface);
-  color: var(--text);
-  font-size: var(--fs-base);
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.graph-display__button:hover,
-.graph-display__button[aria-expanded="true"] {
-  background: var(--bg-tint);
-}
-
 .graph-display__panel {
   position: absolute;
   z-index: 20;
@@ -151,16 +131,6 @@
 
 .graph-display .cluster-item {
   font-size: var(--fs-sm);
-}
-
-.explorer-bar__display {
-  display: flex;
-  flex: none;
-  margin-left: auto;
-}
-
-.explorer-header .explorer-bar__search {
-  margin-left: 0;
 }
 
 /* ---- Type legend: a band below the canvas, grouped by what the colors mean ---- */
@@ -346,13 +316,6 @@
   border-top: 1px solid var(--border);
 }
 
-.explorer-count-info {
-  border: 0;
-  background: none;
-  color: var(--text-muted);
-  cursor: help;
-  padding: 4px;
-}
 .graph-type-legend__keys .graph-type-legend__title {
   min-width: 36px;
 }
@@ -391,13 +354,4 @@
 }
 .explorer-focus .graph-edge-legend__line--explorer-tests {
   border-top: 1.5px dashed var(--type-8);
-}
-
-.explorer-header__breadcrumb,
-.explorer-header__totals {
-  color: var(--text-muted);
-}
-.explorer-header__totals {
-  display: block;
-  font-size: 13px;
 }

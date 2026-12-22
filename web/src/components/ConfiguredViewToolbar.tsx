@@ -4,8 +4,9 @@ import {
   filterSummary,
   filterCapabilitiesForDraft,
 } from "./ConfiguredViewFilterDrafts";
-import { Filter } from "lucide-react";
+import { ListFilter } from "lucide-react";
 import { ConfiguredViewFind } from "./ConfiguredViewFind";
+import { HeaderTool } from "./ConfiguredViewHeader";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import type {
@@ -33,8 +34,12 @@ import {
 import type { SortSpec } from "./ConfiguredViewTableModel";
 import { ConfiguredViewViewMenu } from "./ConfiguredViewViewMenu";
 
+type FilterSpec = NonNullable<ViewExecuteRequest["filters"]>[number];
+
 type Props = {
   state: ViewExecuteRequest;
+  /** The filters in force: the reader's, or else the view's own. */
+  filters: FilterSpec[];
   capabilities: ViewFieldCapability[];
   columns: ViewTableColumn[];
   visibleFields: string[];
@@ -56,6 +61,7 @@ type Props = {
   onDensityChange?: (density: "two-line" | "one-line") => void;
   /** Less frequent actions, such as Save view and refresh, shown under View. */
   viewActions?: ReactNode;
+  onStartEditing?: () => void;
   /** Forgets the reader's personal settings, shown under View. */
   reset?: ReactNode;
   /** The shared view has unsaved changes; View marks it while closed. */
@@ -70,14 +76,22 @@ type Props = {
   status?: ReactNode;
   /** Only the active view takes ⌘F. */
   active?: boolean;
-  /** Places Find, Filter, and View: in the page header, or in a row of their own. */
+  /** Places Filter, Display, and Find: in the page header, or in a row of their own. */
   placeTools: (tools: ReactNode) => ReactNode;
 };
 
 const FILTER_DEBOUNCE_MS = 300;
 
+const runnable = (drafts: DraftFilter[]) =>
+  drafts.flatMap((draft) => {
+    const filter = filterSpecForDraft(draft);
+
+    return filterIsRunnable(filter) ? [filter] : [];
+  });
+
 export function ConfiguredViewToolbar({
   state,
+  filters,
   capabilities,
   columns,
   visibleFields,
@@ -94,6 +108,7 @@ export function ConfiguredViewToolbar({
   density,
   onDensityChange,
   viewActions,
+  onStartEditing,
   reset,
   optionsDirty = false,
   optionsPinned = false,
@@ -112,7 +127,7 @@ export function ConfiguredViewToolbar({
   const [filtersExpanded, setFiltersExpanded] = useState(false);
 
   const [draftFilters, setDraftFilters] = useState<DraftFilter[]>(() =>
-    draftsFromState(state.filters ?? [], capabilities),
+    draftsFromState(filters, capabilities),
   );
 
   const filterRef = useRef<HTMLDivElement | null>(null);
@@ -121,29 +136,24 @@ export function ConfiguredViewToolbar({
   usePopoverDismiss(filterOpen, filterRef, () => setFilterOpen(false));
 
   useEffect(() => {
-    const stateFiltersKey = JSON.stringify(state.filters ?? []);
+    const stateFiltersKey = JSON.stringify(filters);
 
     if (lastEmittedFiltersKeyRef.current === stateFiltersKey) return;
     // A different external value supersedes the echo, so a later return to
     // the emitted filters must resync instead of being mistaken for it.
     lastEmittedFiltersKeyRef.current = null;
-    setDraftFilters(draftsFromState(state.filters ?? [], displayCapabilities));
-  }, [displayCapabilities, state.filters]);
+    setDraftFilters(draftsFromState(filters, displayCapabilities));
+  }, [displayCapabilities, filters]);
 
-  const executableFilters = useMemo(
-    () =>
-      draftFilters.flatMap((draft) => {
-        const filter = filterSpecForDraft(draft);
-
-        return filterIsRunnable(filter) ? [filter] : [];
-      }),
-    [draftFilters],
-  );
+  const executableFilters = useMemo(() => runnable(draftFilters), [draftFilters]);
 
   const executableFiltersKey = JSON.stringify(executableFilters);
 
   useEffect(() => {
-    if (JSON.stringify(state.filters ?? []) === executableFiltersKey) return;
+    // As the drafts would write the filters in force, so only an edit counts as one.
+    const inForce = runnable(draftsFromState(filters, displayCapabilities));
+
+    if (JSON.stringify(inForce) === executableFiltersKey) return;
 
     const timer = window.setTimeout(() => {
       lastEmittedFiltersKeyRef.current = executableFiltersKey;
@@ -151,7 +161,7 @@ export function ConfiguredViewToolbar({
     }, FILTER_DEBOUNCE_MS);
 
     return () => window.clearTimeout(timer);
-  }, [executableFilters, executableFiltersKey, onResetPage, state.filters]);
+  }, [displayCapabilities, executableFilters, executableFiltersKey, filters, onResetPage]);
 
   const filterButtonRef = useRef<HTMLButtonElement | null>(null);
   const filtersRef = useRef<HTMLDivElement | null>(null);
@@ -195,6 +205,7 @@ export function ConfiguredViewToolbar({
       op: viewFieldControl(capability).defaultOp,
       value: "",
       values: [],
+      valueFrom: undefined,
     });
   }
 
@@ -232,25 +243,18 @@ export function ConfiguredViewToolbar({
 
   const tools = (
     <>
-      <ConfiguredViewFind
-        active={active}
-        value={state.search ?? ""}
-        onChange={(search) => onResetPage({ search })}
-      />
       <div className="configured-view__options" ref={filterRef}>
-        <button
-          ref={filterButtonRef}
-          type="button"
-          className="configured-view__tool-button configured-view__options-button"
+        <HeaderTool
+          buttonRef={filterButtonRef}
+          icon={<ListFilter size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />}
+          label="Filter"
           aria-label={activeCount ? `Filter, ${activeCount} active` : "Filter"}
           aria-expanded={filterOpen}
           onClick={() => setFilterOpen((open) => !open)}
           disabled={capabilities.length === 0 && presets.length === 0}
         >
-          <Filter size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />
-          Filter
           {activeCount > 0 && <span className="configured-view__tool-count">{activeCount}</span>}
-        </button>
+        </HeaderTool>
         {/* Stays mounted while closed: quick filters remember the values the
             unfiltered collection offered, so the reader can add another. */}
         <div
@@ -324,9 +328,15 @@ export function ConfiguredViewToolbar({
         density={density}
         onDensityChange={onDensityChange}
         viewActions={viewActions}
+        onStartEditing={onStartEditing}
         reset={reset}
         dirty={optionsDirty}
         pinned={optionsPinned}
+      />
+      <ConfiguredViewFind
+        active={active}
+        value={state.search ?? ""}
+        onChange={(search) => onResetPage({ search })}
       />
     </>
   );
@@ -359,10 +369,13 @@ export function ConfiguredViewToolbar({
     ];
   });
 
+  // A view's own filters are part of it: Filter counts them, and its menu opens them.
+  const changed = state.filters !== undefined;
+
   // The editor shows only while it has rows; removing the last one returns
   // the chips, so an active preset never hides with nothing to edit.
   const editingFilters = filtersExpanded && draftFilters.length > 0;
-  const showChips = !editingFilters && (chips.length > 0 || activePreset);
+  const showChips = !editingFilters && ((changed && chips.length > 0) || activePreset);
 
   return (
     <>
@@ -382,7 +395,7 @@ export function ConfiguredViewToolbar({
               </button>
             </span>
           )}
-          {showChips && chips}
+          {showChips && changed && chips}
           {showChips && draftFilters.length > 0 && (
             <button
               type="button"

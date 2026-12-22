@@ -1,14 +1,23 @@
 import { Search } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { HeaderTool } from "./ConfiguredViewHeader";
 
 export function ConfiguredViewFind({
   active,
   value,
   onChange,
+  label = "Search view",
+  placeholder = "Find in view",
+  onSubmit,
 }: {
   active: boolean;
   value: string;
   onChange: (value: string) => void;
+  /** Names the field for assistive technology. */
+  label?: string;
+  placeholder?: string;
+  /** Runs on Enter, for a field that searches once it is asked to. */
+  onSubmit?: () => void;
 }) {
   const searchRef = useRef<HTMLInputElement | null>(null);
 
@@ -37,32 +46,36 @@ export function ConfiguredViewFind({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [active]);
 
+  // At rest only the tool shows. The field takes its place while it is focused
+  // or holds text (view-header.css), and is the one Tab stop of the two.
   return (
     <div className="configured-view__find-wrap">
-      <button
-        type="button"
-        className="configured-view__tool-button configured-view__find-toggle"
-        aria-label="Find in view"
+      <HeaderTool
+        className="configured-view__find-toggle"
+        icon={<Search size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />}
+        label="Find"
+        hint="⌘F"
+        aria-label={placeholder}
+        tabIndex={-1}
         onClick={() => searchRef.current?.focus()}
-      >
-        <Search size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />
-      </button>
+      />
       <label className="configured-view__find">
         <Search size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />
         <input
           ref={searchRef}
           className="configured-view__search"
           type="search"
-          aria-label="Search view"
+          aria-label={label}
           aria-keyshortcuts="Meta+F Control+F"
-          placeholder="Find in view"
+          placeholder={placeholder}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Escape") event.currentTarget.blur();
+
+            if (event.key === "Enter") onSubmit?.();
           }}
         />
-        {!value && <kbd aria-hidden="true">⌘F</kbd>}
       </label>
     </div>
   );

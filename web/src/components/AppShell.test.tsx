@@ -103,7 +103,10 @@ describe("AppShell", () => {
 
   it("uses the Tasks workspace count without loading task state on Notes or opening a second chat", async () => {
     statusReplies({ vaultName: "testvault", vaultPath: "/tmp/x" });
-    http.json("GET", "/api/tasks", reportFixture()).json("GET", "/api/tasks/state", stateFixture());
+    http
+      .json("GET", "/api/tasks", reportFixture())
+      .json("GET", "/api/tasks/state", stateFixture())
+      .json("GET", "/api/tasks/runs", { runs: [] });
     render(<AppShell />);
     await screen.findByRole("navigation", { name: "Primary" });
     expect(http.count("GET", "/api/tasks/state")).toBe(0);
@@ -574,7 +577,7 @@ describe("AppShell", () => {
       const state = {
         [tabsKey]: JSON.stringify({ v: 3, tabs: [{ kind: "note", path: "docs/a.md" }] }),
         [homeKey]: "/notes/spec",
-        [railKey]: "outline",
+        [railKey]: "chat",
         [viewKey]: viewState("draft"),
       };
 
@@ -686,6 +689,7 @@ describe("AppShell", () => {
         }
 
         noteReplies();
+        http.onGraphQL("PublicLocalGraph", () => jsonReply({ errors: [{ message: "no graph" }] }));
         window.history.replaceState({}, "", "/notes?note=docs%2Fa.md");
         window.__RHIZOME_DESKTOP_VIEW_STATE_HOST__ = true;
 
@@ -708,7 +712,7 @@ describe("AppShell", () => {
                     ],
                   }),
                   [homeKey]: "/notes/spec",
-                  [railKey]: "outline",
+                  [railKey]: "graph",
                 },
               },
             }),
@@ -720,7 +724,7 @@ describe("AppShell", () => {
           "aria-selected",
           "true",
         );
-        expect(sessionStorage.getItem(railKey)).toBe("outline");
+        expect(sessionStorage.getItem(railKey)).toBe("graph");
         await act(async () => {
           fireEvent.click(screen.getByRole("tab", { name: "Home" }));
         });
@@ -750,7 +754,7 @@ describe("AppShell", () => {
                   tabs: [{ kind: "note", path: "docs/a.md", title: "First note" }],
                 }),
                 [homeKey]: "/notes/spec",
-                [railKey]: "outline",
+                [railKey]: "chat",
               },
             },
           }),
@@ -959,7 +963,8 @@ describe("AppShell", () => {
     it("opens Tasks on the app's section command and reports it", async () => {
       http
         .json("GET", "/api/tasks", reportFixture())
-        .json("GET", "/api/tasks/state", stateFixture());
+        .json("GET", "/api/tasks/state", stateFixture())
+        .json("GET", "/api/tasks/runs", { runs: [] });
       render(<AppShell />);
 
       await send({ command: "section", section: "tasks" });
@@ -967,7 +972,7 @@ describe("AppShell", () => {
       await waitFor(() => expect(report()).toMatchObject({ v: 1, section: "tasks", search: "" }));
       expect(report().paneCollapsed).toBeUndefined();
       expect(report().pick).toBeUndefined();
-      expect(await screen.findByRole("table")).toHaveTextContent("Docs drift check");
+      await waitFor(() => expect(screen.getByRole("table")).toHaveTextContent("Docs drift check"));
     });
 
     it("reports the task items that need the person from any section", async () => {

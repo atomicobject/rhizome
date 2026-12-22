@@ -34,6 +34,10 @@ export type KindFields = { path: string; kind?: string | null; legacyKind?: stri
 /** Both `kind` and `assertionKind` recorded, with different values; `kind` is shown (R2). */
 export const kindConflict = (a: KindFields) => a.kind != null && a.legacyKind != null && a.kind !== a.legacyKind;
 
+/** Statuses that close a risk or a question; anything else (or none) is open. */
+const CLOSED = /^(closed|resolved|mitigated|answered|accepted|retired|done|withdrawn|superseded)$/i;
+export const isOpen = (d: { status?: string | null }) => !d.status || !CLOSED.test(d.status);
+
 export const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** US4: the Assertions list's one-line breakdown of the rows it shows. `kind: null`

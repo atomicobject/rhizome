@@ -1,5 +1,8 @@
 import { buildRailGroups, label } from "../components/noteRailGroups";
 import { buildNotesLocation } from "../components/notesRoute";
+import { TypeDot } from "../components/CollectionMark";
+import { Empty, Ledger, Row } from "../components/ledger";
+import { groupStandaloneViews } from "../components/viewCatalog";
 import { useCallback, useMemo } from "react";
 import { isBoolean, isJsonObject } from "../api/parse";
 import { HomeGraphLayout } from "../components/HomeGraphLayout";
@@ -10,6 +13,7 @@ import {
   useOntologySummaryQuery,
   useOntologyTypeQuery,
   useValidationQuery,
+  useViewCatalogQuery,
 } from "../components/useNotesQueries";
 import { useValidationScopeSummaries } from "../components/useValidationScopeSummaries";
 import type { GraphDisplay } from "../components/useSigmaGraph";
@@ -81,6 +85,7 @@ export function BuiltinOverview(props: ViewRuntimeProps) {
         : null;
 
   const summary = useOntologySummaryQuery(active);
+  const catalog = useViewCatalogQuery(active && context.kind === "group");
 
   const detail = useOntologyTypeQuery(
     selectedType,
@@ -136,34 +141,47 @@ export function BuiltinOverview(props: ViewRuntimeProps) {
         </div>
       );
 
-    const group = buildRailGroups(summary.data ?? null).find(
-      (group) => group.name === context.group,
-    );
+    if (summary.isPending)
+      return <Ledger label={context.group} columns={[{}]} status={{ status: "loading" }} />;
 
-    if (!group?.children.length)
-      return <p className="ontology-empty">No types are in {context.group}.</p>;
+    const types =
+      buildRailGroups(summary.data ?? null).find((group) => group.name === context.group)
+        ?.children ?? [];
+
+    const views =
+      groupStandaloneViews(catalog.data?.views ?? []).find((group) => group.group === context.group)
+        ?.views ?? [];
 
     return (
-      <nav className="ontology-empty" aria-label={`${context.group} types`}>
-        {group.children.map((node) => {
-          const item = node.kind === "type" ? node.type : node.interface;
+      <Ledger label={context.group} columns={[{}]}>
+        {types.map((node) => {
+          const { name } = node.kind === "type" ? node.type : node.interface;
 
           return (
-            <p key={item.name}>
-              <a
-                href={buildNotesLocation({ selection: { kind: "type", typeName: item.name } })}
-                onClick={(event) => {
-                  if (!services.onSelectCollection || event.metaKey || event.ctrlKey) return;
-                  event.preventDefault();
-                  services.onSelectCollection(item.name);
-                }}
-              >
-                {label(item)}
-              </a>
-            </p>
+            <Row
+              key={name}
+              id={name}
+              away
+              mark={<TypeDot typeName={name} typeColor={(type) => colors.get(type) ?? ""} />}
+              title={label({ name })}
+              href={buildNotesLocation({ selection: { kind: "type", typeName: name } })}
+              onOpen={() => services.onSelectCollection?.(name)}
+            />
           );
         })}
-      </nav>
+        {views.map((view) => (
+          <Row
+            key={view.id}
+            id={view.id}
+            away
+            title={view.name}
+            detail={view.description}
+            href={buildNotesLocation({ selection: { kind: "all" }, view: view.id })}
+            onOpen={() => services.onOpenView?.(view.id, { kind: "standalone" })}
+          />
+        ))}
+        {types.length + views.length === 0 && <Empty title={`No types are in ${context.group}.`} />}
+      </Ledger>
     );
   }
 

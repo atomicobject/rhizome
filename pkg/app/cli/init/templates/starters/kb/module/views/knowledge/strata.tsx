@@ -9,6 +9,7 @@ import type { RefObject } from "react";
 import { CircleHelp, Pin } from "lucide-react";
 import { Button } from "@rhizome/ui";
 import {
+  Empty,
   NoteLink,
   SectionBody,
   Segmented,
@@ -17,7 +18,8 @@ import {
   usePageNavigation,
   useViewParams,
 } from "@rhizome/kit";
-import { ProductFilter } from "./area-tabs.tsx";
+import { CanvasPage, NoAreas } from "./canvas-page.tsx";
+import type { CanvasProps } from "./canvas-page.tsx";
 import { ZOOM_STEP, animateCamera, type CameraSource } from "./lib/camera.ts";
 import { CanvasHint, Crumbs, ZoomControl, type CrumbItem } from "./lib/canvas-chrome.tsx";
 import { DOT_CAP, useClaimDots, useVaultOutline } from "./vault/data.ts";
@@ -43,9 +45,10 @@ import {
   type Span,
 } from "./strata/layout.ts";
 import { spanLabel } from "./strata/pins.ts";
+import { ProductPick } from "./products.tsx";
+import { Tools } from "./sheet.tsx";
 import { CardClaims, SourcePanel, type BySource } from "./strata/panel.tsx";
 import { River } from "./strata/river.tsx";
-import "./knowledge.css";
 import "./strata/style.css";
 
 /** strata.yaml's params. */
@@ -471,24 +474,22 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     win.end - win.start > Math.min(MIN_WINDOW_DAYS, span.end - span.start) + 0.05;
   const canZoomOut = !!span && !!win && !isWholeSpan(win, span);
 
-  return (
-    <>
-      <header className="st-head">
-        <h1>Strata</h1>
-        <p className="st-summary">
-          {plural(outline.total, "claim")} · {plural(outline.sources.length, "source")} ·{" "}
-          {plural(outline.byKind.decision ?? 0, "decision")}
-          {data ? ` · ${dateRange(data)}` : ""}
-        </p>
-        <span className="st-spacer" />
-        <ProductFilter
-          products={outline.products}
-          value={outline.product}
-          onChange={(v) =>
-            setViewParams({ product: v || null, focus: null, from: null, to: null, source: null })
-          }
-        />
-        {span && (
+  const controls = (
+    <Tools>
+      <ProductPick
+        products={outline.products}
+        value={outline.product ?? ""}
+        onChange={(v) =>
+          setViewParams({ product: v, focus: null, from: null, to: null, source: null })
+        }
+      />
+      <span className="st-summary">
+        {plural(outline.total, "claim")} · {plural(outline.sources.length, "source")} ·{" "}
+        {plural(outline.byKind.decision ?? 0, "decision")}
+        {data ? ` · ${dateRange(data)}` : ""}
+      </span>
+      {span && (
+        <span className="ak-tools-end">
           <Segmented
             label="Height"
             value={compressed ? "compressed" : "true"}
@@ -502,26 +503,30 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
               },
             ]}
           />
-        )}
-        {span && (
           <button
             type="button"
-            className="st-help"
+            className="ak-tool"
             aria-label="How to read Strata"
             aria-expanded={helpOpen}
             onClick={() => setHelpOpen((open) => !open)}
           >
             <CircleHelp size={16} aria-hidden="true" />
           </button>
-        )}
-        {helpOpen && <HowToRead onClose={() => setHelpOpen(false)} />}
-      </header>
+          {helpOpen && <HowToRead onClose={() => setHelpOpen(false)} />}
+        </span>
+      )}
+    </Tools>
+  );
+
+  return (
+    <>
+      {(top.length > 0 || !!outline.product) && controls}
       {!top.length ? (
-        <NoAreas />
+        <NoAreas canvas="Strata" filtered={!!outline.product} />
       ) : !span || !win ? (
-        <p className="ak-footnote">
-          No claim or source in this KB has a date yet, so there is no timeline to draw.
-        </p>
+        <Empty title="No dates yet">
+          No claim or source in this knowledge base has a date, so there is no timeline to draw.
+        </Empty>
       ) : (
         <div ref={layout} className={`st-layout${selected ? " is-reading" : ""}`}>
           <div className="st-stage">
@@ -561,7 +566,7 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
                 </>
               }
             />
-            <p className="st-caption">
+            <p className="kx-note">
               ◆ Decisions
               {events
                 ? " by the week they were made, the day when zoomed in"
@@ -852,20 +857,9 @@ function HowToRead({ onClose }: { onClose: () => void }) {
   );
 }
 
-function NoAreas() {
-  return (
-    <div className="ak-footnote" role="note">
-      <p>
-        Strata draws one band per top-level Area note, and this KB has none yet. Add the first few
-        under <code>areas/</code>: each names its concepts and its <code>domain/</code> tags, and
-        its claims are counted from those links. The Areas reference in the kb skill explains how to
-        write them.
-      </p>
-    </div>
-  );
-}
-
-export default function Strata() {
+export default function Strata({
+  head = { title: "Strata", about: "Follow the sources over time." },
+}: CanvasProps) {
   const product = useViewParams<Params>().product ?? "";
 
   const outline = useVaultOutline(product),
@@ -876,10 +870,10 @@ export default function Strata() {
   }, [outline.data, markReady]);
 
   return (
-    <main className="ak-page st-page">
+    <CanvasPage className="st-page" {...head}>
       <SectionBody status={sectionStatus(outline)} what="the strata">
         {() => outline.data && <StrataBody outline={outline.data} />}
       </SectionBody>
-    </main>
+    </CanvasPage>
   );
 }

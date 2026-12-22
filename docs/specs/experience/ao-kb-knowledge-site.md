@@ -6,7 +6,7 @@ aliases:
   - AO KB Knowledge site
 summary: "Turns the AO KB starter's Knowledge group into a navigable site for newcomers and maintainers: a KB overview with a topic map, sources by date, and a topic-by-kind matrix; record pages that show where a record sits; a Review page of live gaps; a sidebar panel; and a view switcher that puts custom views first. Every mark comes from authored AO data, labelled for what it is, and legacy KBs on AO schema 4 to 7 read and set up without migrating."
 spec-status: active
-last-updated: 2026-12-13
+last-updated: 2026-12-21
 ---
 
 # AO KB Knowledge site
@@ -79,11 +79,11 @@ The site is one experience ([[experiences|SPEC-0136]]): the starter's Knowledge 
 
 #### Acceptance Criteria
 
-- Concept, source, and artifact pages open with their title, headline, and authored body, followed by a scoped pair: a neighbourhood cropped from the KB overview's map at the same positions, and a one-row strip on the overview's time axis.
+- Concept, source, and artifact pages open with their title, headline, recorded facts and authored body. Their "Where it sits" row opens the scoped pair: a neighbourhood cropped from the Knowledge page's map at the same positions, and a one-row strip on its time axis.
 - Highlighting follows R4's highlight rule. A concept's strip highlights the sources cited by its member assertions. A source's map highlights the concepts of the assertions that cite it, and its strip rings the source. An artifact's map highlights the concepts it references and the concepts of the assertions it references or records as support, and its strip highlights the sources those assertions cite. Each page gets these sets from its scope read (R5).
 - Each strip says how many dated sources it is drawn against and how many sources in its scope have no date, and lists the undated ones as links.
-- A concept page lists its member assertions under "What the KB says about it", grouped by kind group, showing each assertion's kind and stored confidence.
-- An artifact page lists the assertions recorded in `supported_by` (or the legacy `supportingAssertions`) as "Supported by (recorded)", separately from other assertions it links, listed as "Assertions it links". Recorded support values that resolve to no assertion, or to more than one, are listed with their raw value under "Recorded but not resolved". A list ordered by stored confidence says so above the list.
+- A concept page lists its member assertions in a band per kind group, showing each assertion's kind and stored confidence.
+- An artifact page lists the assertions recorded in `supported_by` (or the legacy `supportingAssertions`) as "Claims it rests on", separately from other assertions it links, listed as "Other claims it refers to". Recorded support values that resolve to no assertion, or to more than one, are listed with their raw value under "Support that matches no claim".
 
 ### US3 - Read an assertion and its sources without overclaiming
 
@@ -93,19 +93,19 @@ The site is one experience ([[experiences|SPEC-0136]]): the starter's Knowledge 
 
 #### Acceptance Criteria
 
-- The assertion page shows the claim first, then inline facts: raw kind with its kind group, stored confidence, concept chips, and each cited source with its date and the date's basis. It has no scoped pair, by Drew's decision D7: a single assertion needs no visual. Orientation across many assertions comes from the Assertions list's breakdown (US4) and the KB overview's matrix, and once the panel ships, its locator shows where the assertion sits (US7).
+- The assertion page shows the claim first, then its facts: raw kind, stored confidence and concepts. Each cited source is a row under "Where it comes from", with its date; choosing it shows the citation beside the list. It has no scoped pair, by Drew's decision D7: a single assertion needs no visual. Orientation across many assertions comes from the Assertions list's Kind and Confidence menus (US4) and the Knowledge page's matrix, and once the panel ships, its locator shows where the assertion sits (US7).
 - Each citation shows one state and offers "Open in source" as follows. The states in the first, second, and last rows are SPEC-0133's existing evidence states.
 
 | Citation state | Shown inline | "Open in source" |
 | --- | --- | --- |
 | A recorded locator resolves | "Recorded passage", with the passage | Opens the source at that passage |
 | A recorded locator does not resolve (unsupported, malformed, or out of range) | SPEC-0133's state for that case, unchanged | Opens the source at its top; nothing is highlighted |
-| No locator; the source body links the assertion | "No passage locator recorded" | Opens the source at the innermost rendered block (a paragraph, list item, heading, or table row) holding the first authored link to the assertion, highlighted and labelled "This source links to the assertion here" |
-| No locator; the source body never links the assertion | "No passage locator recorded" | Opens the source at its top with "This source does not link to the assertion"; nothing is highlighted |
+| No locator; the source body links the assertion | "No passage recorded" | Opens the source at the innermost rendered block (a paragraph, list item, heading, or table row) holding the first authored link to the assertion, highlighted and named as the place the note links to it |
+| No locator; the source body never links the assertion | "No passage recorded" | Opens the source at its top and says the source does not link to the claim; nothing is highlighted |
 | The cited source does not resolve | The unresolved state, with the raw value | Not offered |
 
 - An authored link to the assertion is a wikilink or Markdown link in the source body that the shared resolver (R2) maps to the assertion's record. The highlight is never labelled a passage or evidence, never moves to a nearby block, and never uses extraction IDs. The source body renders as one Markdown document through the kit's `MarkdownDocument` ([[custom-view-apps|SPEC-0105]] US3), and the same parse that renders it finds the link, so a link inside code or a bare reference definition is never a citation and a reference-style link is one (amended 2026-11-10). "Open in source" passes the assertion as the source view's `assertion` param (R2), so the source's node reference and fragment are unchanged and the target survives tab switches and reloads (R6a).
-- A source page lists "Assertions extracted from it" (from `extractedAssertionIds`) separately from "Assertions that cite it". Extraction IDs that resolve to no assertion are listed with their raw value.
+- A source page lists "Claims that cite it", and separately "Extracted from it, but not citing it" (from `extractedAssertionIds`). Extraction IDs that resolve to no assertion are listed with their raw value.
 
 ### US4 - Answer a question from the matrix
 
@@ -116,10 +116,10 @@ The site is one experience ([[experiences|SPEC-0136]]): the starter's Knowledge 
 #### Acceptance Criteria
 
 - Activating a matrix cell opens the Assertions list with its `concept` and `assertionKind` params set; the list's count equals the cell's number.
-- The Assertions list opens with a one-line text breakdown of the rows it currently shows: a count per kind group, each naming its raw kinds with their counts, then the "Stored confidence" counts for `hypothesis` and `guess`. Kind-group counts are text, because a group spans several kinds and `assertionKind` takes one value; each raw-kind count sets `assertionKind`, each stored-confidence count sets `confidence`, and the counts follow the list's other filters. It is text, not a chart (D7).
+- The Assertions list's Kind menu names each raw kind under its kind group with its count, and its Confidence menu names each stored confidence with its count. Choosing one sets `assertionKind` or `confidence`, and the counts follow the list's other filters. A column that would read the same on every row is left out and the foot names its value once.
 - Activating the stored-confidence cell of a row opens the list with `concept` set and `confidence` set to `hypothesis,guess`.
 - The matrix header shows each column's total counting every assertion once, even when it belongs to several concepts, and states that rows can share assertions.
-- Concepts with no members are listed under the matrix by name with a link, not dropped silently.
+- Concepts with no members are named under the matrix with a link, not dropped silently.
 - Returning to the filtered list through its tab, after opening one of its assertions, shows the same filter and count (R6a).
 
 ### US5 - Keep the KB in shape from Review
@@ -130,11 +130,11 @@ The site is one experience ([[experiences|SPEC-0136]]): the starter's Knowledge 
 
 #### Acceptance Criteria
 
-- Review shows a Gaps block with each gap's count, the rule it applies, a link to the matching records, and a copyable AO KB command. Counts come from the current index on every load.
-- The Gaps block covers at least: assertions with no concept membership; concepts with no member assertions; sources with no recorded date; sources with no recorded extraction; extraction IDs that resolve to no assertion; assertions whose stored confidence is outside `validated`, `hypothesis`, and `guess`, with each such value named; and assertions that record both `kind` and `assertionKind` with different values.
-- "Submissions" lists the `Submission` records (R2) that are not findings, grouped by recorded `status`; the headline count is `status: pending` only. "Findings" lists records whose recorded `type` is `finding`, grouped by status, with no headline count. A status AO does not document is shown verbatim, not mapped. A line under the lists says archived submissions are not listed.
-- "Curation registries and reports" lists every Markdown document directly under `.kb/curation/`, the conflict registry included, with its authored `updatedAt` when present and "No recorded date" otherwise. The index's file modification time is never shown as a curation date.
-- Stored confidence shows counts for `hypothesis` and `guess`, labelled "Stored confidence", each linking to the filtered list.
+- Curation's Gaps & drift tab lists sync drift first, then a band per gap with its count, a row per record, the rule beside the open record, a link to the matching list, and one AO KB request for the whole band. Counts come from the current index on every load.
+- The bands cover at least: assertions with no concept membership; concepts with no member assertions; sources with no recorded date; sources with no recorded extraction; extraction IDs that resolve to no assertion; assertions whose stored confidence is outside `validated`, `hypothesis`, and `guess`, with each such value named; and assertions that record both `kind` and `assertionKind` with different values.
+- Suggestions & findings lists the `Submission` records (R2) that are not findings in a band per recorded `status`; the tab's count is `status: pending` only. Records whose recorded `type` is `finding` have bands of their own by status, with no headline count. A status AO does not document is shown verbatim, not mapped. The foot says archived suggestions are not listed.
+- "Registries and reports" lists every Markdown document directly under `.kb/curation/`, the conflict registry included, with its authored `updatedAt` when present and nothing in its place otherwise. The index's file modification time is never shown as a curation date.
+- Check first's foot counts stored `hypothesis` and `guess` confidence, each linking to the filtered list.
 - A KB with no submissions, no findings, no curation documents, or no gaps says so in place; a missing document is never reported as healthy.
 
 ### US6 - Read and set up a KB written on an older AO schema
@@ -160,8 +160,8 @@ The site is one experience ([[experiences|SPEC-0136]]): the starter's Knowledge 
 #### Acceptance Criteria
 
 - The panel appears at the bottom of the Notes sidebar while the Knowledge experience presents the active tab's subject (SPEC-0136 R1 and R6), and gives way to the panel that fits any other subject. Returning to the group, by history or by tab, shows the same panel with its Recent list, find text, and scroll intact; if the panel frame was evicted (SPEC-0136 R3), the Recent list survives and find text and scroll start fresh.
-- The panel holds: the KB title; "Find by title", which matches titles and concept aliases, opens the first match on Enter, and offers "Search all text" to hand the query to Rhizome search across the whole vault; links to KB overview and Review; concepts with member counts; source folders and artifact folders with counts; assertion kinds with counts; a locator on record pages; and a "Recent" list of the site pages visited in this window, newest first, kept in `sessionStorage` keyed by vault and experience.
-- On a record page the locator draws the map by R4's highlight rule with R6's panel colours (in-scope concepts filled with the panel highlight, the rest faint, the current one ringed), without labels, and lists the in-scope concepts below it as links. On other pages the locator is collapsed to one line saying what it shows on record pages.
+- The panel holds: the KB title; "Find by title", which matches titles and concept aliases, opens the first match on Enter, and offers "Search all text" to hand the query to Rhizome search across the whole vault; links to KB overview and Review; concepts with member counts; source folders and artifact folders with counts; assertion kinds with counts; a locator on record pages; and a "Recent" list of the site pages visited in this window before the open one, newest first, kept in `sessionStorage` keyed by vault and experience.
+- On a record page the locator draws the map by R4's highlight rule with R6's panel colours (in-scope concepts filled with the panel highlight, the rest faint, the current one ringed), without labels, and names the other in-scope concepts above it as links. On other pages the locator is collapsed to one line saying what it shows on record pages.
 - The panel has three states: split, with a draggable and keyboard-operable divider; minimised to its title bar; and cover, filling the sidebar's contents. Escape returns from cover to split. Height, minimised state, and every other panel behaviour follow SPEC-0136 R6.
 - Arriving at the site never shows a sidebar the person hid, changes its width, or moves its toggle.
 
@@ -192,12 +192,12 @@ The site is one experience ([[experiences|SPEC-0136]]): the starter's Knowledge 
 | placed on the date it happened | the basis of each date (recorded, or from the file name) | The KB records neither event dates nor learning dates in general |
 | When this was learned | When its sources are dated | Same |
 | against every source in the KB | against the N dated sources | Undated sources are not on the axis |
-| What we know about it | What the KB says about it | Many member assertions are hypotheses or guesses |
-| Evidence it cites | Supported by (recorded) and Assertions it links | Only recorded support values are support; other links are references |
-| A highlighted source passage | This source links to the assertion here | A backlink is not a recorded passage locator (US3) |
+| What we know about it | The kind group of each band | Many member assertions are hypotheses or guesses |
+| Evidence it cites | Claims it rests on and Other claims it refers to | Only recorded support values are support; other links are references |
+| A highlighted source passage | The place the note links to it | A backlink is not a recorded passage locator (US3) |
 | Lines are links people wrote between concepts | Lines are the Related Concepts people recorded | Only that section is relatedness |
-| Pending submissions (all statuses) | Submissions by status; pending count only | Ready and applied are not pending |
-| Curation reports | Curation registries and reports | The folder also holds registries and logs |
+| Pending submissions (all statuses) | Suggestions by status; pending count only | Ready and applied are not pending |
+| Curation reports | Registries and reports | The folder also holds registries and logs |
 | Find in this KB | Find by title | It does not search text |
 | not validated | Stored confidence: hypothesis or guess | Other confidence values are neither validated nor unvalidated |
 
@@ -324,7 +324,7 @@ Every visual is deterministic for the same index, has a text or table equivalent
 - The panel's platform behaviour (which subjects show it, its frame lifetime, suspension, states, divider, persistence, shortcuts, motion, and the outer sidebar's independence) is SPEC-0136 R3 and R6. This spec defines only what the panel holds (US7).
 - **Shared group names.** No module owns a group name. Among this repository's starters alone, "Knowledge" holds the AO KB types, the Agentic Engineering starter's `ReferenceDoc`, and the compounding starter's `ContextShard` and `AgentFinding`, and a vault may put its own types there too. Because the experience presents the Knowledge group, its panel shows for those records as well. It draws its locator only for records it knows and otherwise shows the locator collapsed, keeping its other navigation. A module that wants its own panel for its types declares an experience with those `types`, which outranks the group (SPEC-0136 R6).
 - **Reference and policy documents (D6, decided).** Rhizome is the home for engineering, reference, and policy documents, and they may be separate sections rather than one site. A reference doc's home is the group its type declares: the Agentic Engineering starter's `ReferenceDoc` is in "Knowledge", a section apart from Delivery, so leaving Delivery for a reference doc hides the Delivery panel and shows that group's panel, if any. An untyped policy note under `docs/engineering/` shows the built-in Folder panel (SPEC-0136 R6); it gets a section when the Engineering starter gives policy documents a type, which belongs to the Agentic Engineering effort (D8). That starter may also give `ReferenceDoc` a group of its own, so that a vault with the AO KB starter keeps reference docs apart from the KB. Neither needs a platform change.
-- **Locator colours.** The panel draws on the chrome surface, where `--link` fails R8's 3:1 rule, so the locator uses SPEC-0136 R6's `--chrome-link` for in-scope concepts and relationship lines, faint `--chrome-muted` for the rest, and a `--chrome-text` ring for the current concept. It draws no kind hues, because no kind palette passes both the colour-vision check and 3:1 on every chrome background. R8's contrast check records each pair on every chrome background.
+- **Locator colours.** The panel is a card with SPEC-0136 R6's colours: `--chrome-link` for in-scope concepts and relationship lines, faint `--panel-muted` for the rest, and a `--panel-text` ring for the current concept. It draws no kind hues, because no kind palette passes both the colour-vision check and 3:1 on every chrome background. R8's contrast check records each pair on every chrome background.
 - Open-search's `folder` becomes optional in the kit, and omitting it searches the whole vault, so "Search all text" can hand a query to Rhizome search.
 
 #### R6a. View params survive tabs
@@ -348,9 +348,9 @@ Every visual is deterministic for the same index, has a text or table equivalent
 ### R9. Verification
 
 - Synthetic fixtures only. They MUST be shaped like the observed real KBs (a schema-5 vocabulary legacy KB with a scaffold manifest that has no `siteEngine`, a schema-4 stamp variant, the current-schema booking fixture, and the product fixture) and never contain real client text.
-- Library tests MUST cover: shuffled input gives identical layout and counts; both vocabularies group as R3 says; confidence `high` is never counted as `hypothesis` or `guess`; a file-name date is never reported as recorded; membership in both directions, deduplicated, including an assertion linked only from the concept side; every "not enough to draw yet" threshold on generated sparse inputs, including each half of the scoped pair; a root that is not complete is disclosed; support values resolving by AO ID, by file name, ambiguously, and not at all; each US3 citation state; a source's scope set including an assertion that cites it only through `provenanceSource`, with that assertion's concepts in the source's map; the Assertions list breakdown under filters; the matrix tint scale; the kind conflict gap; no two topic-map nodes overlapping, and the unlabelled-name count, at 48 concepts with no Related Concepts; distinct row labels for sibling source folders with a long shared parent; and layout timing at 21, 48, and 200 concepts.
+- Library tests MUST cover: shuffled input gives identical layout and counts; both vocabularies group as R3 says; confidence `high` is never counted as `hypothesis` or `guess`; a file-name date is never reported as recorded; membership in both directions, deduplicated, including an assertion linked only from the concept side; every "not enough to draw yet" threshold on generated sparse inputs, including each half of the scoped pair; a root that is not complete is disclosed; support values resolving by AO ID, by file name, ambiguously, and not at all; each US3 citation state; a source's scope set including an assertion that cites it only through `provenanceSource`, with that assertion's concepts in the source's map; the Assertions list's menu counts under filters; the matrix tint scale; the kind conflict gap; no two topic-map nodes overlapping, and the unlabelled-name count, at 48 concepts with no Related Concepts; distinct row labels for sibling source folders with a long shared parent; and layout timing at 21, 48, and 200 concepts.
 - Ontology and starter tests MUST cover: each R2 field, including `Source.linkingAssertions` returning every row for a source linked by more than 20 assertions; legacy admission at schemaVersion 4 and 5; a scaffold manifest without `siteEngine` against a mismatched pin; the knowledge-only route from refresh to check to index to check, with uv absent from PATH, reporting `bindingsReady` and `indexReady` with the model `not applicable` and each named check row as R2b states; the site source signature going stale when a newly bound document (a map of content, a submission, a curation document) is edited, added, or deleted and when an underscore-named artifact changes, and reindexing restoring `indexReady`, on both schema routes; a both-keys kind conflict; `supportValues` precedence with an empty current list; submission and finding selection with archive, pending-attachment, and guide files present; curation documents with and without `updatedAt`, the registry included; product-mode document admission; the exported orientation query run against the legacy, booking, and product fixtures; and a generated 600-assertion KB read completely.
-- E2E MUST run the site journey against the legacy fixture: KB overview to concept to assertion to source and Back; the matrix count agreeing with its list, keyboard included; a concept's count on the Concepts page agreeing with the Assertions list filtered by it; a breakdown count agreeing with the list it opens; a Review gap opening its list; each "Open in source" state; a filtered list and a source's `assertion` param surviving a tab switch, a reload, and a copied URL; light and dark. The booking suite keeps running unchanged. The journey also covers opening records in new tabs within one frame. The panel spec covers the panel inside and outside the experience (Folder on an untyped note); the switcher spec covers wide and narrow widths. Panel resolution over the AO KB starter alone, the three starters together, a vault-local type in Knowledge, and a team experience whose `types` outranks the group is covered by SPEC-0136's Go tests.
+- E2E MUST run the site journey against the legacy fixture: KB overview to concept to assertion to source and Back; the matrix count agreeing with its list, keyboard included; a concept's count on the Concepts page agreeing with the Assertions list filtered by it; a menu count agreeing with the list it opens; a Curation gap opening its list; each "Open in source" state; a filtered list and a source's `assertion` param surviving a tab switch, a reload, and a copied URL; light and dark. The booking suite keeps running unchanged. The journey also covers opening records in new tabs within one frame. The panel spec covers the panel inside and outside the experience (Folder on an untyped note); the switcher spec covers wide and narrow widths. Panel resolution over the AO KB starter alone, the three starters together, a vault-local type in Knowledge, and a team experience whose `types` outranks the group is covered by SPEC-0136's Go tests.
 - Before the pull request that delivers the site, the site MUST be exercised on disposable copies of three real KBs (a large legacy KB, a medium legacy KB, and a current-schema KB) with the built binary. Screenshots stay on the local machine.
 
 ## Amendments
@@ -362,6 +362,7 @@ Every visual is deterministic for the same index, has a text or table equivalent
 
 - **2026-12-13.** R5's scope reads gain Home's topic search and the topic directory, which replace a whole-KB decision read and Home's reading of matched claims' text.
 - **2026-12-13.** Standalone KB Home opens the area reader. The previous Home remains available as Decision check with its original search parameters. Explore puts Boards, Atlas, Strata and Structure together under Knowledge Base.
+- **2026-12-21.** Every list, area page and record page in both starters is drawn on the kit's Ledger: the workspace header holds the title, its tabs and its description, a list of banded rows sits on the left, and the open record is read beside it. A page opens with one sentence that says what it found. The Knowledge page (US1's "KB overview") has Topics, Map, Holdings by topic and Sources by date as tabs, so the map, axis and matrix no longer stack on one page; the counts are in its first sentence and its links to all claims and sources. The kit's Ask replaces the copyable commands. Choosing a circle, mark, row or matrix cell keeps its earlier meaning, and the open row is in the URL.
 
 ## Open Questions
 

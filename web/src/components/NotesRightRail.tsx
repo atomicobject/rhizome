@@ -10,20 +10,16 @@ import {
   useState,
 } from "react";
 
-import type {
-  OntologyEditSessionResponse,
-  RenderedSection,
-  StructuralNode,
-  ValidationHealth,
-} from "../api/types";
+import type { OntologyEditSessionResponse, RenderedSection, StructuralNode } from "../api/types";
 import { tabKeyTarget, trapTab, useModalOverlayFocus } from "./focusManagement";
 import type { NoteTabContext } from "./noteTabContext";
 import { NotesSidebarInfo } from "./NotesSidebarInfo";
+import { InfoBand } from "./body/NoteInfoRows";
 import { useFocusedWorkspaceGraphQuery } from "./useNotesQueries";
 import { DisclosureChevron } from "./DisclosureChevron";
 import { notifyDesktopViewState } from "./desktopHost";
 
-type RailTab = "info" | "outline" | "graph";
+type RailTab = "info" | "graph";
 
 type OpenTarget = "current" | "stack" | "beside";
 
@@ -31,7 +27,6 @@ const RAIL_TAB_KEY = "rhizome:notes:right-rail:tab:v1";
 
 const RAIL_TABS: Array<{ id: RailTab; label: string }> = [
   { id: "info", label: "Info" },
-  { id: "outline", label: "Outline" },
   { id: "graph", label: "Graph" },
 ];
 
@@ -170,16 +165,19 @@ function OutlineNode({
   section,
   depth,
   current,
+  expanded,
   onNavigate,
 }: {
   section: RenderedSection;
   depth: number;
   current: string | null;
+  /** Whether the sections under this one show at first. */
+  expanded: boolean;
   onNavigate: (section: RenderedSection) => void;
 }) {
   const children = section.children || [];
   const hasChildren = children.length > 0;
-  const [open, setOpen] = useState(depth === 0);
+  const [open, setOpen] = useState(expanded);
   // A collapsed parent stands in for its current descendant.
   const isCurrent = section.id === current || (!open && containsSection(section, current));
 
@@ -219,6 +217,7 @@ function OutlineNode({
               section={child}
               depth={depth + 1}
               current={current}
+              expanded={false}
               onNavigate={onNavigate}
             />
           ))}
@@ -228,28 +227,34 @@ function OutlineNode({
   );
 }
 
-function OutlinePanel({ context }: { context: NoteTabContext }) {
+/** A longer outline starts with its top sections alone, so the note's links stay in reach. */
+const SHORT_OUTLINE = 16;
+
+function OutlineBand({ context }: { context: NoteTabContext }) {
   const sections = context.outline.sections;
   const [current, navigate] = useCurrentSection(context.outline);
 
+  const length = flattenOutline(sections).length;
+
+  // One heading is the title again, not a way around the page.
+  if (length < 2) return null;
+  const expanded = length <= SHORT_OUTLINE;
+
   return (
-    <section className="notes-right-rail__outline" aria-label="Note outline">
-      {sections.length === 0 ? (
-        <p className="ontology-muted">No headings in this note.</p>
-      ) : (
-        <ul className="ontology-outline">
-          {sections.map((section, index) => (
-            <OutlineNode
-              key={section.id || `root-${index}`}
-              section={section}
-              depth={0}
-              current={current}
-              onNavigate={navigate}
-            />
-          ))}
-        </ul>
-      )}
-    </section>
+    <InfoBand title="On this page" count={sections.length}>
+      <ul className="ontology-outline">
+        {sections.map((section, index) => (
+          <OutlineNode
+            key={section.id || `root-${index}`}
+            section={section}
+            depth={0}
+            current={current}
+            expanded={expanded}
+            onNavigate={navigate}
+          />
+        ))}
+      </ul>
+    </InfoBand>
   );
 }
 
@@ -264,11 +269,8 @@ export type NotesRightRailProps = {
   onClose: () => void;
   onOpen: (path: string, target?: OpenTarget) => void;
   onOpenNode: (node: StructuralNode) => void;
-  validationIssueCount?: number;
-  validationHealth?: ValidationHealth;
-  /** A collection view has a selected record; the pane renders it into its slot. */
-  record?: boolean;
-  onRecordSlot?: (element: HTMLElement | null) => void;
+  /** The active tab is a note, whose `context` comes once it is read. */
+  note?: boolean;
   /** The drag handle on the pane's inner edge. */
   resizeHandle?: ReactNode;
   /** PROTOTYPE: the pane shows its Chat tab. */
@@ -291,8 +293,8 @@ function CloseIcon() {
 }
 
 /**
- * The Notes workspace's one right pane (SPEC-0126 US6): Info, Outline, and
- * Graph for the active note tab, or the record a collection view selected.
+ * The Notes workspace's one right pane (SPEC-0126 US6): Info and Graph for the
+ * active note tab, and Chat.
  * It renders nothing while closed; NotesShell opens it only when there is
  * something to show.
  */
@@ -305,10 +307,7 @@ export function NotesRightRail({
   onClose,
   onOpen,
   onOpenNode,
-  validationIssueCount,
-  validationHealth,
-  record = false,
-  onRecordSlot,
+  note = Boolean(context),
   resizeHandle,
   chat = false,
 }: NotesRightRailProps) {
@@ -326,9 +325,6 @@ export function NotesRightRail({
     active && activeTab === "graph" && !chat && open && Boolean(context),
   );
 
-  // A note tab's context wins; otherwise the active collection view's record.
-  const showRecord = record && !context;
-
   useEffect(() => {
     writeSessionValue(RAIL_TAB_KEY, activeTab);
   }, [activeTab]);
@@ -336,21 +332,17 @@ export function NotesRightRail({
   if (!open) return null;
 
   // PROTOTYPE: Chat is the pane's last tab everywhere. With nothing else to
-  // show (a loading note, Home), the pane shows Chat alone.
-  const baseTabs: { id: RailTab | "record"; label: string }[] = showRecord
-    ? [{ id: "record", label: "Record" }]
-    : context
-      ? RAIL_TABS
-      : [];
+  // show (Home), the pane shows Chat alone.
+  const baseTabs = note ? RAIL_TABS : [];
 
   const chatShowing = chat || baseTabs.length === 0;
-  const selectedId = chatShowing ? "chat" : showRecord ? "record" : activeTab;
+  const selectedId = chatShowing ? "chat" : activeTab;
   const tabs = [...baseTabs, { id: "chat" as const, label: "Chat" }];
 
-  const select = (id: RailTab | "record" | "chat") => {
+  const select = (id: RailTab | "chat") => {
     setPaneChat(id === "chat");
 
-    if (id !== "chat" && id !== "record") setActiveTab(id);
+    if (id !== "chat") setActiveTab(id);
   };
 
   const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -372,7 +364,7 @@ export function NotesRightRail({
       tabIndex={modal ? -1 : undefined}
       aria-modal={modal || undefined}
       className={`notes-right-rail${overlay ? " is-overlay" : ""}`}
-      aria-label={chatShowing ? "Chat" : context ? "Note context" : "Record"}
+      aria-label={chatShowing ? "Chat" : "Note context"}
       onKeyDown={(event) => {
         // An overlay covers the content, so Escape gives the content back.
         if (overlay && event.key === "Escape" && !event.defaultPrevented) {
@@ -429,14 +421,6 @@ export function NotesRightRail({
         >
           {active ? <ChatPanel compactHeader={baseTabs.length === 0} /> : null}
         </div>
-      ) : showRecord ? (
-        <div
-          className="notes-right-rail__content"
-          id="notes-right-rail-panel-record"
-          role="tabpanel"
-          aria-labelledby="notes-right-rail-tab-record"
-          ref={onRecordSlot}
-        />
       ) : context ? (
         <div className="notes-right-rail__content">
           <div
@@ -447,21 +431,12 @@ export function NotesRightRail({
           >
             {activeTab === "info" ? (
               <NotesSidebarInfo
-                noteReader
                 workspace={context.workspace}
                 onOpen={onOpen}
-                validationIssueCount={validationIssueCount}
-                validationHealth={validationHealth}
+                factsShown={context.factsShown}
+                before={<OutlineBand context={context} />}
               />
             ) : null}
-          </div>
-          <div
-            id="notes-right-rail-panel-outline"
-            role="tabpanel"
-            aria-labelledby="notes-right-rail-tab-outline"
-            hidden={activeTab !== "outline"}
-          >
-            {activeTab === "outline" ? <OutlinePanel context={context} /> : null}
           </div>
           <div
             id="notes-right-rail-panel-graph"
@@ -482,7 +457,16 @@ export function NotesRightRail({
             ) : null}
           </div>
         </div>
-      ) : null}
+      ) : (
+        <div
+          className="notes-right-rail__content"
+          id={`notes-right-rail-panel-${activeTab}`}
+          role="tabpanel"
+          aria-labelledby={`notes-right-rail-tab-${activeTab}`}
+        >
+          <p className="note-info__none">What this note links to shows here once it opens.</p>
+        </div>
+      )}
     </aside>
   );
 }

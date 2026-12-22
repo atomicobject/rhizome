@@ -7,3 +7,5 @@ source:
 mount:
   kind: standalone
   hidden: true
+params:
+  - { name: item, kind: string }

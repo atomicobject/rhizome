@@ -63,8 +63,10 @@ test('refresh records what it generated, and keeps and reports a generated view 
   await refresh(options);
   let manifest = await readJSON(path.join(options.directory, 'manifest.json'));
   // Every model record, by perspective, mounts on the generated umbrella interface.
-  assert.match(render(recorded).views['AOKBModel_records.yaml'], /id: ao-kb.model-records[\s\S]*entry: model-list.tsx[\s\S]*mount: \{kind: interface, interface: AOKBModelRecord, default: true\}\nparams:\n  - \{name: tab, kind: string\}\n$/);
+  assert.match(render(recorded).views['AOKBModel_records.yaml'], /id: ao-kb.model-records[\s\S]*entry: model-list.tsx[\s\S]*mount: \{kind: interface, interface: AOKBModelRecord, default: true\}\nparams:\n  - \{name: tab, kind: string\}\n/);
   for (const [name, bytes] of Object.entries(render(recorded).views)) {
+    // The open record is on the link, so a list or a record page reopens as it was left.
+    assert.match(bytes, /\nparams:\n(?:  - \{name: \w+, kind: string\}\n)*  - \{name: record, kind: string\}\n$/, name);
     assert.equal(await readFile(view(options, name), 'utf8'), bytes, name);
     assert.equal(manifest.generatedHashes[`../views/knowledge/${name}`], hash(bytes), name);
   }
@@ -198,14 +200,18 @@ test('an edited view whose kind is dropped moves aside only after the refresh su
 test('a KB refreshed before collection views gains them, keeping a view edited or authored outside refresh', async t => {
   const options = await fixture(t);
   await refresh(options);
-  // The previous release recorded record views only, and no hashes.
+  // Releases up to 0.55 wrote record views only, with no params, and recorded no hashes.
   const file = path.join(options.directory, 'manifest.json');
   const legacy = await readJSON(file);
   const later = name => name.endsWith('_list.yaml') || name.endsWith('/AOKBModel_records.yaml') || name === 'AOKBModel_records.yaml';
   delete legacy.generatedHashes;
   legacy.generatedFiles = legacy.generatedFiles.filter(name => !later(name));
   await writeFile(file, JSON.stringify(legacy));
-  for (const name of Object.keys(render(recorded).views)) if (later(name)) await rm(view(options, name));
+  for (const name of Object.keys(render(recorded).views)) {
+    const type = name.replace('.yaml', '');
+    if (later(name)) await rm(view(options, name));
+    else await writeFile(view(options, name), `apiVersion: rhizome.view.v1\nid: ao-kb.model.${type}\nname: Model record\nsource: {kind: custom, entry: model.tsx}\nmount: {kind: node, type: ${type}, default: true}\n`);
+  }
   const record = view(options, 'AOKBModel_service_product.yaml');
   await writeFile(record, '# local record page\n');
   const authored = view(options, 'AOKBModel_user_product_list.yaml');

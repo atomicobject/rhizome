@@ -1,0 +1,1486 @@
+/* A type's table, cards, and board, drawn on the shared Ledger (ledger.css).
+   Only what a collection adds is here: checks and handles, sorting and sizing
+   columns, editing in place, the cards, and the board's columns. */
+
+/* ---- The list ---- */
+.configured-view__list {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Fresh rows on their way: a line along the top, and only when they are slow.
+   The rows never move for it. */
+.configured-view[aria-busy="true"] > .configured-view__list::before {
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  left: 0;
+  width: 30%;
+  height: 2px;
+  background: var(--text-faint);
+  content: "";
+  visibility: hidden;
+  animation: configured-view-busy 1.2s 400ms ease-in-out infinite;
+}
+
+@keyframes configured-view-busy {
+  from {
+    visibility: visible;
+    transform: translateX(-100%);
+  }
+
+  to {
+    visibility: visible;
+    transform: translateX(340%);
+  }
+}
+
+/* ---- Column heads ---- */
+.configured-view__list .rz-column-head > * {
+  position: relative;
+  overflow: visible;
+}
+
+.configured-view__header-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* How many of a column's dates have passed, where most have. */
+.configured-view__header-note {
+  flex: none;
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.configured-view__title-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.configured-view__title-head > :first-child {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.configured-view__title-head > :last-child:not(:first-child) {
+  flex: none;
+  margin-left: auto;
+}
+
+.configured-view__sort-arrow {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.configured-view__sort-rank {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The title takes the slack, so every other column grows to its left. */
+.configured-view__column-resize {
+  position: absolute;
+  z-index: 1;
+  top: -8px;
+  bottom: -8px;
+  left: -11px;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.configured-view__column-resize::after {
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  left: 4px;
+  width: 1px;
+  background: var(--border-strong);
+  content: "";
+  opacity: 0;
+}
+
+.rz-column-head:hover .configured-view__column-resize::after {
+  opacity: 0.6;
+}
+
+.configured-view__column-resize:is(:hover, :focus-visible, :active)::after {
+  left: 3px;
+  width: 2px;
+  background: var(--text);
+  opacity: 1;
+}
+
+.configured-view__column-resize:focus-visible {
+  outline: none;
+}
+
+/* ---- The gutter: a mark, or a check under the pointer ---- */
+.configured-view__row > .rz-gutter-mark {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.configured-view__row [data-row-select] {
+  position: absolute;
+  width: 15px;
+  height: 15px;
+  margin: auto;
+  accent-color: var(--text);
+  cursor: pointer;
+  inset: 0;
+  opacity: 0;
+  pointer-events: auto;
+}
+
+.has-checked .configured-view__row [data-row-select],
+.configured-view__row [data-row-select]:focus-visible {
+  opacity: 1;
+}
+
+.has-checked .configured-view__row .rz-mark {
+  opacity: 0;
+}
+
+.configured-view__list .rz-column-head input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--text);
+  opacity: 0;
+}
+
+.has-checked .rz-column-head input[type="checkbox"],
+.configured-view__list .rz-column-head:hover input[type="checkbox"],
+.configured-view__list .rz-column-head input[type="checkbox"]:focus-visible {
+  opacity: 1;
+}
+
+.configured-view__drag-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -18px;
+  width: 16px;
+  opacity: 0;
+}
+
+.configured-view__drag-handle::before {
+  position: absolute;
+  top: calc(50% - 6px);
+  left: 5px;
+  width: 8px;
+  height: 12px;
+  background: radial-gradient(circle, currentColor 1px, transparent 1.5px) 0 0 / 4px 4px;
+  content: "";
+}
+
+@media (hover: hover) {
+  .configured-view__row:hover [data-row-select] {
+    opacity: 1;
+  }
+
+  .configured-view__row:hover .rz-mark {
+    opacity: 0;
+  }
+
+  .configured-view__row:hover > .rz-gutter-mark > .configured-view__drag-handle {
+    cursor: grab;
+    opacity: 0.6;
+    pointer-events: auto;
+  }
+
+  .configured-view__row:hover > .rz-gutter-mark > .configured-view__drag-handle.is-disabled {
+    cursor: not-allowed;
+    opacity: 0.25;
+  }
+}
+
+/* A finger has no hover: the mark is the target, so it is larger. */
+@media (hover: none) {
+  .configured-view__row [data-row-select] {
+    width: 22px;
+    height: 22px;
+    margin: auto -3px;
+  }
+
+  .configured-view__list .rz-column-head input[type="checkbox"] {
+    opacity: 1;
+  }
+}
+
+.configured-view__list .configured-view__row.is-checked {
+  background: color-mix(in srgb, var(--text) 6%, var(--sheet));
+}
+
+.is-dragging {
+  opacity: 0.45;
+}
+
+/* Where a dragged record lands. */
+.configured-view__list .configured-view__row.is-drop-before {
+  box-shadow: inset 0 2px 0 var(--text);
+}
+
+.configured-view__list .configured-view__row.is-drop-after {
+  box-shadow: inset 0 -2px 0 var(--text);
+}
+
+/* ---- Cells ----
+   A cell is one line. A value that can change is the same words as one that
+   cannot, and its editor opens over the row. */
+.configured-view__row.rz-row[data-lines="two"] > .rz-cell:not([data-align="end"]) {
+  display: block;
+  white-space: nowrap;
+}
+
+.configured-view__row > .rz-cell > span {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.configured-view__row > .rz-cell .status-mark {
+  gap: 0;
+  font-weight: inherit;
+}
+
+/* The gutter's mark already says it. */
+.configured-view__row > .rz-cell .status-mark > svg {
+  display: none;
+}
+
+.configured-view__row .configured-view__cell--identifier {
+  font: 500 12px / 19px var(--font-mono);
+}
+
+.configured-view__row .is-repeat,
+.configured-view__row .is-repeat a {
+  color: var(--text-faint);
+}
+
+.configured-view__issues {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.configured-view__issues:hover {
+  text-decoration: underline;
+}
+
+/* Several linked records are the first one and how many more; the open record
+   names them all. */
+.configured-view__row :is(.configured-view__relation-cell, .configured-view__relation-value),
+.configured-card .configured-view__relation-value {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+
+.configured-view__row .configured-view__relation-display {
+  flex: 0 1 auto;
+}
+
+:is(.configured-view__row, .configured-card) .configured-view__relation-value > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:is(.configured-view__row, .configured-card) .configured-view__relation-value > span + span {
+  display: none;
+}
+
+:is(.configured-view__row, .configured-card) .configured-view__relation-value[data-more]::after {
+  flex: none;
+  color: var(--text-faint);
+  content: attr(data-more);
+}
+
+.configured-view__source-link a,
+.configured-view__row [data-configured-relation-link] a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.configured-view__source-link a:is(:hover, :focus-visible),
+.configured-view__row [data-configured-relation-link] a:is(:hover, :focus-visible) {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 2px;
+}
+
+/* A blank value that can be filled in shows where, under the pointer. */
+.configured-view__row:hover
+  :is(.configured-view__scalar-cell, .configured-view__relation-display):empty::before {
+  color: var(--text-faint);
+  content: "—";
+}
+
+.configured-view__row :is(.configured-view__scalar-cell, .configured-view__enum-trigger) {
+  display: block;
+  width: 100%;
+}
+
+.configured-view__row .rz-cell[data-align="end"] :is(button, .configured-view__scalar-cell) {
+  text-align: end;
+}
+
+.configured-view__row .configured-view__enum-trigger .status-mark__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.configured-view__relation-edit {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.configured-view__relation-edit:hover {
+  background: var(--surface-strong);
+  color: var(--text);
+}
+
+/* Over the end of the value, so a value never loses room to it. */
+.configured-view__row .rz-cell .configured-view__relation-edit {
+  position: absolute;
+  top: 0;
+  right: 0;
+  background: var(--row-hover);
+  opacity: 0;
+}
+
+/* The last value shares its end with the row's own action, so its pencil stands before that. */
+.configured-view__row .rz-cell:has(+ .rz-row-actions) .configured-view__relation-edit {
+  z-index: 2;
+  right: 28px;
+}
+
+.configured-view__row .rz-cell:hover .configured-view__relation-edit,
+.configured-view__row .rz-cell .configured-view__relation-edit:focus-visible {
+  opacity: 1;
+}
+
+.configured-view__row .is-dirty {
+  box-shadow: none;
+}
+
+.configured-view__staged-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--warning);
+  vertical-align: 2px;
+}
+
+/* An open editor is wider than its cell, so it floats over the row. */
+.configured-view__row:has(.configured-view__cell-editor, .field-editor) {
+  z-index: 6;
+}
+
+.configured-view__row > .rz-cell:has(.configured-view__cell-editor, .field-editor),
+.configured-view__row > .rz-cell:has(.configured-view__cell-editor, .field-editor) > span {
+  overflow: visible;
+}
+
+.configured-view__row .configured-view__relation-editor--list,
+.configured-view__row .rz-cell .field-editor {
+  position: absolute;
+  z-index: 6;
+  top: -12px;
+  right: -8px;
+  width: max-content;
+  min-width: calc(100% + 16px);
+  max-width: 340px;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--leaf);
+  box-shadow: var(--shadow-lg);
+  white-space: normal;
+}
+
+/* ---- The foot ---- */
+.configured-view__foot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 20px;
+  min-height: 34px;
+  padding: 7px 16px 7px calc(var(--gutter) + 28px);
+  border-top: 1px solid var(--rule);
+  background: var(--sheet);
+  color: var(--text-muted);
+  font: 400 var(--fs-sm) / 20px var(--font-sans);
+}
+
+.configured-view__warning {
+  display: flex;
+  gap: 7px;
+  min-width: 0;
+  color: var(--warning-ink);
+}
+
+.configured-view__warning > svg {
+  flex: none;
+  margin-top: 3px;
+}
+
+.configured-view__warning summary {
+  cursor: pointer;
+}
+
+.configured-view__warning pre,
+.configured-view__message pre {
+  max-width: 100%;
+  margin: 6px 0 0;
+  overflow: auto;
+  color: var(--text-muted);
+  font: 400 12px / 18px var(--font-mono);
+  white-space: pre-wrap;
+}
+
+.configured-view__staged-count {
+  color: var(--warning-ink);
+}
+
+.configured-view__message {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 4px;
+  justify-items: start;
+  padding: 26px 16px 30px calc(var(--gutter) + 28px);
+  background: var(--sheet);
+  color: var(--text-muted);
+  font: 400 var(--fs-base) / 21px var(--font-sans);
+}
+
+.configured-view__message p {
+  max-width: 68ch;
+  margin: 0;
+}
+
+.configured-view__message .rz-empty-title {
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.configured-view__message details {
+  margin-top: 8px;
+}
+
+.configured-view__message summary {
+  cursor: pointer;
+}
+
+/* ---- Checked rows: what to do with them ---- */
+.configured-view__bulk-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 7px 16px 7px calc(var(--gutter) + 28px);
+  border-top: 1px solid var(--rule);
+  background: var(--leaf);
+  color: var(--text);
+  font: 400 var(--fs-sm) / 20px var(--font-sans);
+}
+
+.configured-view__bulk-count {
+  margin-right: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.configured-view__bulk-count b {
+  font-weight: 600;
+}
+
+.configured-view__bulk-bar :is(select, .configured-view__tool-button) {
+  max-width: 220px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-md);
+  background: var(--leaf);
+  color: var(--text);
+  font: 500 var(--fs-sm) / 20px var(--font-sans);
+  cursor: pointer;
+}
+
+.configured-view__bulk-bar :is(select, .configured-view__tool-button):hover {
+  background: var(--row-hover);
+}
+
+.configured-view__bulk-error {
+  color: var(--accent-ink);
+}
+
+.configured-view__bulk-hint {
+  margin-left: auto;
+  color: var(--text-muted);
+}
+
+.configured-view__bulk-bar kbd {
+  margin-left: 6px;
+  color: var(--text-faint);
+  font: 500 12px / 1 var(--font-sans);
+}
+
+/* ---- The open record ---- */
+.collection-leaf {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.collection-leaf .rz-leaf-kind-name > * {
+  flex: none;
+}
+
+.collection-leaf__id {
+  color: var(--text-muted);
+  font: 500 12px / 18px var(--font-mono);
+}
+
+/* The note a record sits in is named in full, on a second line where it needs one. */
+.collection-leaf .rz-leaf-kind-name > .collection-leaf__kind {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: normal;
+}
+
+.collection-leaf
+  :is(.configured-view__source-link, [data-configured-relation-link])
+  a.markdown-link {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+}
+
+.collection-leaf
+  :is(.configured-view__source-link, [data-configured-relation-link])
+  a.markdown-link:hover {
+  color: var(--link);
+  text-decoration-color: currentColor;
+}
+
+/* People are names, not records to browse. */
+.collection-leaf
+  .configured-view__relation-value--person
+  [data-configured-relation-link]
+  a.markdown-link {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.collection-leaf
+  .configured-view__relation-value--person
+  [data-configured-relation-link]
+  a.markdown-link:hover {
+  text-decoration: underline;
+}
+
+:is(.collection-leaf__copy, .collection-leaf__close) {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-block: -3px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.collection-leaf__copy {
+  opacity: 0;
+}
+
+.rz-leaf-kind:hover .collection-leaf__copy,
+.collection-leaf__copy:focus-visible {
+  opacity: 1;
+}
+
+.collection-leaf__close {
+  margin-right: -6px;
+  width: 28px;
+  height: 28px;
+}
+
+/* As tall as the kind line, so a close button does not push the title down. */
+.collection-leaf__aside {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 18px;
+}
+
+:is(.collection-leaf__copy, .collection-leaf__close):hover {
+  background: var(--row-hover);
+  color: var(--text);
+}
+
+/* The page over the list has Back, so it needs no second way out. */
+@container ledger (max-width: 899.98px) {
+  .collection-leaf__close {
+    display: none;
+  }
+}
+
+/* A field's name breaks between words, not inside one. */
+@container leaf (min-width: 440px) {
+  .collection-leaf .rz-leaf-facts > div {
+    grid-template-columns: 112px minmax(0, 1fr);
+  }
+}
+
+.collection-leaf__value {
+  display: block;
+  min-width: 0;
+}
+
+.collection-leaf__value
+  :is(
+    .configured-view__scalar-cell,
+    .configured-view__enum-trigger,
+    .configured-view__relation-display
+  ) {
+  overflow: visible;
+  white-space: normal;
+}
+
+.collection-leaf__value .configured-view__scalar-cell:empty::before,
+.collection-leaf__value .configured-view__relation-display:empty::before {
+  color: var(--text-faint);
+  content: "Not recorded";
+}
+
+.collection-leaf__value :is(.configured-view__scalar-cell, .configured-view__enum-trigger):hover {
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.collection-leaf__value .status-mark {
+  gap: 7px;
+  font-weight: inherit;
+}
+
+.collection-leaf__value[data-late] {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+/* A plain ring stands for a stage, a linked record's too. On a category it
+   would stand for nothing. */
+.collection-leaf__value:not([data-status])
+  :not(.configured-card__link-status)
+  > .status-mark--neutral
+  > svg {
+  display: none;
+}
+
+.collection-leaf__value .configured-view__relation-edit {
+  opacity: 0;
+}
+
+.rz-leaf-facts > div:is(:hover, :focus-within) .configured-view__relation-edit {
+  opacity: 1;
+}
+
+.collection-leaf__value .configured-view__cell-editor {
+  min-height: 30px;
+  padding: 0 8px;
+  border-color: var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--leaf);
+}
+
+/* While the fields are being edited, each one looks like a field. */
+.collection-leaf[data-editing]
+  .collection-leaf__value
+  > :is(
+    .configured-view__scalar-cell,
+    .configured-view__enum-trigger,
+    .configured-view__relation-cell
+  ) {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--leaf);
+  text-decoration: none;
+}
+
+.collection-leaf[data-editing]
+  .collection-leaf__value
+  > :is(
+    .configured-view__scalar-cell,
+    .configured-view__enum-trigger,
+    .configured-view__relation-cell
+  ):hover {
+  border-color: var(--text-muted);
+}
+
+.collection-leaf[data-editing] .configured-view__relation-edit {
+  opacity: 1;
+}
+
+.collection-leaf[data-editing] .rz-leaf-facts > div {
+  padding-block: 5px;
+  border-color: transparent;
+}
+
+/* The label sits on the first line of its field. */
+.collection-leaf[data-editing] .rz-leaf-facts dt {
+  padding-top: 5px;
+}
+
+.collection-leaf__note {
+  margin: 0;
+  padding: 11px 0 12px;
+  border-top: 1px solid var(--rule-faint);
+  color: var(--text-muted);
+}
+
+.rz-leaf-lead + .collection-leaf__note,
+.rz-leaf-title + .collection-leaf__note {
+  margin-top: 16px;
+}
+
+.collection-leaf .rz-section > .rz-text-button {
+  margin-top: 8px;
+}
+
+.collection-leaf__sibling {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.collection-leaf__sibling:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 2px;
+}
+
+/* ---- Cards ----
+   The title and summary share a set number of lines, and the facts sit at the
+   foot, so every card is one height. */
+.rz-card.configured-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.configured-card.is-staged {
+  border-color: var(--warning);
+}
+
+.configured-card__top,
+.configured-card__foot {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+  min-height: 20px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.configured-card__foot {
+  margin-top: auto;
+}
+
+.configured-card__type {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+}
+
+.configured-card__id {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+  font: 500 12px / 20px var(--font-mono);
+}
+
+.configured-card__end {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.configured-card__text {
+  display: -webkit-box;
+  height: calc(var(--card-lines) * 20px);
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--card-lines);
+}
+
+.configured-card .configured-card__text > .rz-row-title {
+  display: block;
+  overflow: visible;
+}
+
+.configured-card__text > p {
+  margin: 2px 0 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 19px;
+}
+
+.configured-card__key-text {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.configured-card__key-text > span,
+.configured-card__fields dt {
+  color: var(--text-muted);
+}
+
+.configured-card__fields {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 20px;
+}
+
+.configured-card__fields > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+}
+
+.configured-card__fields dd {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.configured-card .status-mark {
+  flex: none;
+  gap: 7px;
+  font-weight: inherit;
+}
+
+.configured-card__relation {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.configured-card__relation > [data-configured-relation-link],
+.configured-card__relation > span:not(.rz-mark, .sr-only):first-of-type {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.configured-card__relation a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.configured-card__relation a:is(:hover, :focus-visible) {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 2px;
+}
+
+.configured-card__link-status {
+  margin-right: 6px;
+}
+
+.configured-card__link-status .status-mark {
+  gap: 0;
+  vertical-align: -2px;
+}
+
+.configured-card__count {
+  flex: none;
+}
+
+.configured-card__stale {
+  color: var(--warning-ink);
+  font-weight: 600;
+}
+
+.configured-card__issues {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.configured-card__issues:hover {
+  text-decoration: underline;
+}
+
+.configured-card__tag-menu,
+.configured-card__move-wrap {
+  position: relative;
+}
+
+.configured-card__tag {
+  margin: 0 -4px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+button.configured-card__tag {
+  cursor: pointer;
+}
+
+button.configured-card__tag:hover {
+  background: var(--row-hover);
+}
+
+.configured-card__tag.is-dirty {
+  background: var(--warning-soft);
+}
+
+.configured-card__error {
+  color: var(--accent-ink);
+}
+
+/* A card with an open menu paints over the ones after it. */
+.configured-card:has([role="menu"]) {
+  z-index: 6;
+}
+
+.configured-card__move-menu {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  left: 0;
+  display: grid;
+  min-width: 160px;
+  max-height: 280px;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--leaf);
+  box-shadow: var(--shadow-lg);
+}
+
+.configured-card__move-menu button {
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text);
+  font: 400 var(--fs-base) / 20px var(--font-sans);
+  text-align: start;
+  cursor: pointer;
+}
+
+.configured-card__move-menu button:is(:hover, :focus-visible) {
+  background: var(--row-hover);
+}
+
+.configured-view__cards .rz-card.is-drop-before {
+  box-shadow: -3px 0 0 var(--text);
+}
+
+.configured-view__cards .rz-card.is-drop-after {
+  box-shadow: 3px 0 0 var(--text);
+}
+
+/* ---- The board ----
+   The heads and every lane share one set of tracks. A column with no records
+   is a narrow strip that still takes a drop. */
+.configured-view__board .rz-sheet {
+  overflow: auto;
+}
+
+.configured-view__board .rz-cards {
+  display: block;
+  padding: 0;
+}
+
+.configured-view__board-columns {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: min-content;
+  min-height: 100%;
+}
+
+.configured-view__board-head,
+.configured-view__board-cells {
+  display: grid;
+  grid-template-columns: var(--board-columns);
+  gap: 14px;
+  padding: 0 16px 0 calc(var(--gutter) + var(--gut));
+}
+
+.configured-view__board-head {
+  position: sticky;
+  z-index: 4;
+  top: 0;
+  height: 40px;
+  background: var(--sheet);
+}
+
+.configured-view__board-column-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 2px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.configured-view__board-column-header :is(.status-mark, .configured-view__group-label) {
+  color: var(--text);
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+
+.configured-view__board-count {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.configured-view__board-stale {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The strip's name hangs down over the strip and stays in reach of a drop. */
+.configured-view__board-column-header.is-empty {
+  position: relative;
+  align-items: start;
+  justify-self: center;
+  width: 20px;
+  padding: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.configured-view__board-column-header.is-empty > * {
+  position: absolute;
+  top: 56px;
+  left: 0;
+  display: inline-flex;
+  max-width: none;
+  max-height: 220px;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  line-height: 20px;
+  writing-mode: vertical-rl;
+}
+
+.configured-view__board-column-header.is-empty > .configured-view__board-count {
+  display: none;
+}
+
+.configured-view__board-strip {
+  overflow: hidden;
+  max-height: 200px;
+  margin: 12px auto;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+}
+
+.configured-view__board-lane:only-of-type,
+.configured-view__board-lane:only-of-type > .configured-view__board-cells {
+  flex: 1;
+}
+
+.configured-view__board-lane {
+  display: flex;
+  flex-direction: column;
+}
+
+.configured-view__board-lane > .rz-band {
+  top: 40px;
+}
+
+.configured-view__board-lane > .rz-band > * {
+  position: sticky;
+  left: calc(var(--gutter) + var(--gut));
+}
+
+.configured-view__board-cells {
+  padding-block: 4px 24px;
+}
+
+.configured-view__board-lane > .rz-band + .configured-view__board-cells {
+  padding-top: 12px;
+}
+
+.configured-view__board-column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  border-radius: var(--r-lg);
+}
+
+.configured-view__board-column.is-empty {
+  min-height: 160px;
+  border: 1px solid var(--rule-faint);
+  background: var(--row-hover);
+}
+
+.configured-view__board-column.is-drop-target {
+  outline: 1.5px solid var(--text-faint);
+  outline-offset: 4px;
+}
+
+.configured-view__board-column.is-empty.is-drop-target {
+  background: var(--surface-strong);
+  outline-offset: -1px;
+}
+
+.configured-view__board-drop-slot {
+  height: 42px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-lg);
+}
+
+.is-empty > .configured-view__board-drop-slot {
+  display: none;
+}
+
+.configured-view__board-more {
+  margin: 0;
+  padding: 4px 2px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.rz-card.configured-card--board {
+  gap: 6px;
+  padding: 11px 13px 10px;
+  scroll-margin-block: 52px 16px;
+}
+
+.configured-card--board[draggable="true"] {
+  cursor: grab;
+}
+
+.configured-card--compact {
+  --card-lines: 2;
+}
+
+/* A compact note is its title and its age, side by side. */
+.rz-card.configured-card--inline {
+  flex-direction: row;
+  align-items: start;
+  gap: 8px;
+}
+
+.configured-card--inline > .rz-mark {
+  height: 20px;
+}
+
+.configured-card--inline > .configured-card__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.configured-card--inline > .configured-card__end {
+  flex-direction: column;
+  align-items: end;
+  gap: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 20px;
+}
+
+.configured-view__board .rz-card.is-drop-before {
+  box-shadow: 0 -3px 0 var(--text);
+}
+
+.configured-view__board .rz-card.is-drop-after {
+  box-shadow: 0 3px 0 var(--text);
+}
+
+/* In place of the age, which the open record repeats. */
+.configured-card:is(:hover, :focus-within):has(.configured-card__move) .configured-card__age {
+  visibility: hidden;
+}
+
+.configured-card__move-wrap {
+  position: absolute;
+  z-index: 2;
+  right: 8px;
+  bottom: 7px;
+}
+
+.configured-card--inline > .configured-card__move-wrap {
+  top: 8px;
+  bottom: auto;
+}
+
+.configured-card__move {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: var(--leaf);
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.configured-card:is(:hover, :focus-within) .configured-card__move,
+.configured-card__move[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.configured-card__move:hover {
+  background: var(--row-hover);
+  color: var(--text);
+}
+
+.configured-card__move-wrap > .configured-card__move-menu {
+  right: 0;
+  left: auto;
+}
+
+@media (hover: none) {
+  .configured-card__move {
+    opacity: 1;
+  }
+
+  .configured-card:has(.configured-card__move) .configured-card__age {
+    visibility: visible;
+  }
+
+  .configured-card--board .configured-card__foot,
+  .configured-card--inline > .configured-card__end {
+    padding-right: 34px;
+  }
+}
+
+/* A value to tap stays 36px tall without spreading its row or its fact. */
+:root[data-phone]
+  :is(.rz-row .rz-cell, .collection-leaf:not([data-editing]) .collection-leaf__value)
+  :is(.configured-view__scalar-cell, .configured-view__enum-trigger) {
+  margin-block: -8px;
+}
+
+:root[data-phone]
+  .rz-row
+  .rz-cell
+  :is(.configured-view__scalar-cell, .configured-view__enum-trigger) {
+  line-height: 36px;
+}
+
+:root[data-phone] .collection-leaf__value .configured-view__relation-edit {
+  margin-block: -8px;
+}
+
+:root[data-phone]
+  .collection-leaf[data-editing]
+  .collection-leaf__value
+  > :is(
+    .configured-view__scalar-cell,
+    .configured-view__enum-trigger,
+    .configured-view__relation-cell
+  ) {
+  align-items: center;
+  min-height: 44px;
+}
+
+/* A phone shows one column at a time, with the edge of the next. */
+@container ledger (max-width: 620px) {
+  /* A blank value would only leave a hole under the title. The open record offers it. */
+  .configured-view__row
+    > .rz-cell:has(.configured-view__scalar-cell:empty, .configured-view__relation-display:empty) {
+    display: none;
+  }
+
+  .configured-view__board .rz-sheet {
+    scroll-padding-inline: 16px;
+    scroll-snap-type: x proximity;
+  }
+
+  .configured-view__board-columns {
+    --board-column: calc(var(--ledger-width) - 92px);
+  }
+
+  .configured-view__board-column {
+    scroll-snap-align: start;
+  }
+}
+
+/* ---- A type with no records yet ---- */
+.configured-view__none .configured-view__none-lead {
+  row-gap: 4px;
+  padding-block: 18px 16px;
+}
+
+.configured-view__none-lead > * {
+  grid-column: 2 / -1;
+  justify-self: start;
+}
+
+.configured-view__none-lead h2 {
+  margin: 0;
+  color: var(--text);
+  font: 600 var(--fs-xl) / 26px var(--font-sans);
+}
+
+.configured-view__none-lead p {
+  margin: 0;
+  max-width: 62ch;
+  color: var(--text-muted);
+}
+
+.configured-view__about.rz-grid {
+  padding-block: 26px 22px;
+}
+
+.configured-view__about h2 {
+  font-size: var(--fs-lg);
+}
+
+.configured-view__about p {
+  margin-top: 6px;
+}
+
+.configured-view__about h2 + p {
+  color: var(--text);
+}
+
+.configured-view__none-field.rz-grid {
+  grid-template-columns: var(--mark) minmax(120px, 180px) minmax(0, 1fr) 72px;
+  align-items: baseline;
+  min-height: 36px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--rule-faint);
+  color: var(--text-muted);
+  line-height: 20px;
+}
+
+.configured-view__none-field > :nth-child(2) {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.configured-view__none-field > :last-child {
+  text-align: end;
+}
+
+.configured-view__none-paths {
+  display: grid;
+  gap: 4px;
+}
+
+.configured-view__none-paths code {
+  font: 500 12.5px / 20px var(--font-mono);
+}
+
+/* A phone: what a field holds goes under its name. */
+@container ledger (max-width: 620px) {
+  .configured-view__none-field > :nth-child(3) {
+    grid-area: 2 / 2 / auto / -1;
+  }
+
+  .configured-view__none-field > :last-child {
+    grid-area: 1 / 3;
+  }
+
+  .configured-view__none-field.rz-grid {
+    grid-template-columns: var(--mark) minmax(0, 1fr) auto;
+    row-gap: 2px;
+  }
+}
+
+/* A wide page has the guidance beside the list already. */
+@container ledger (min-width: 900px) {
+  .configured-view__none-lead > button {
+    display: none;
+  }
+}

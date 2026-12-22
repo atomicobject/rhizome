@@ -59,9 +59,12 @@ test("root folder containment and folder focus", async ({ page }, testInfo) => {
   await expect(src).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("heading", { name: "Repository totals", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Lines", exact: true })).toBeVisible();
-  await expect(page.locator(".explorer-header__breadcrumb")).toHaveText("src ·");
-  await expect(page.locator(".explorer-header__totals")).toContainText(
-    `of ${notes.toLocaleString("en-US")} notes`,
+  // The header names the folder and counts it; the whole graph's totals are in the tip.
+  await expect(page.getByRole("heading", { name: "src", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "About this page" })).toHaveAccessibleDescription(
+    new RegExp(
+      `${notes.toLocaleString("en-US")} notes · ${code.toLocaleString("en-US")} code files in all`,
+    ),
   );
 
   const expandedNodes = nodeCount(
@@ -103,6 +106,15 @@ test("root folder containment and folder focus", async ({ page }, testInfo) => {
   await expect(page.locator('.explorer-rail .tree-row[aria-current="page"]')).toHaveText(
     /main\.py/i,
   );
-  await expect(page.locator(".explorer-pane__header h2")).toHaveCSS("font-size", "16px");
-  await expect(page.locator(".explorer-pane__header h2")).toHaveCSS("font-weight", "600");
+  await expect(page.getByRole("heading", { name: "main.py", exact: true })).toBeVisible();
+  await expect(page.locator('.source-code [data-line="1"]')).toBeVisible();
+
+  // On a phone the file covers the graph, and its whole path shows.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("heading", { name: "main.py", exact: true })).toBeInViewport();
+  const path = page.getByRole("definition").filter({ hasText: "main.py" });
+  await expect(path).toBeInViewport({ ratio: 1 });
+  expect(await path.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  await page.getByRole("button", { name: "Close file details" }).click();
+  await expect(page.locator('[data-graph-ready="true"]')).toBeVisible();
 });

@@ -170,7 +170,7 @@ export function RelationEditor({
     return (
       <span className="field-editor__relation field-editor__relation--list">
         <span className="field-editor__relation-items">
-          {draftValues.length === 0 ? <span className="field-editor__empty">Empty</span> : null}
+          {draftValues.length === 0 ? <span className="field-editor__empty">None yet</span> : null}
           {draftValues.map((value, index) => {
             const occurrence = itemKeyCounts.get(value) || 0;
             itemKeyCounts.set(value, occurrence + 1);
@@ -272,7 +272,7 @@ export function RelationEditor({
           stage(fieldValueFromScalar(next[0] || ""));
         }}
       >
-        <option value="">Empty</option>
+        <option value="">Not set</option>
         {current && !currentCandidate ? <option value={current}>{labelFor(current)}</option> : null}
         {candidates.map((candidate) => (
           <option key={candidate.value} value={candidate.value}>
@@ -302,7 +302,11 @@ function linkTarget(value: string) {
 }
 
 export function displayValues(values: string[]) {
-  return values.length > 0 ? values.join(", ") : <span className="field-editor__empty">Empty</span>;
+  return values.length > 0 ? (
+    values.join(", ")
+  ) : (
+    <span className="field-editor__empty">Not recorded</span>
+  );
 }
 
 function relationDraftValues(

@@ -1,332 +1,721 @@
-/* Delivery pages: plain token CSS, every class prefixed aed-, imported by each entry so a cold
-   open matches a warm one. 14px body, 12-13px meta, ink titles with a teal hover; teal is kept
-   for prose and action links. Delivery-state marks were checked with the dataviz validator in
-   both appearances: ink, house orange, blue and the neutral gray clear the normal-vision floor
-   (worst pair 15.6) and CVD separation (worst 9.1); draft is told apart by shape (hollow). */
-.aed-page,
-.aep-panel {
-  --aed-satisfied: var(--text);
-  --aed-delivered: light-dark(#d05200, #ff9848);
-  --aed-inflight: light-dark(#0b5cad, #6aa8ff);
-  --aed-ready: light-dark(#8a8682, #a29d97);
-  --aed-draft: light-dark(#8a8682, #a29d97);
-  --aed-muted-mark: var(--border-strong);
-}
-html:has(.aed-page),
-body:has(.aed-page) {
-  background: var(--surface);
+/* What these pages add to the kit's Ledger: the story bar, the stage track, the Atlas's tiles, the
+   Drift table and two charts. Lists, rows, bands, the leaf and the record's masthead are the kit's.
+   Every class starts with aed-. */
+
+/* One reading for every bar and track: solid is done, grey has landed, blue is moving, hollow is
+   still to come, dashed is a draft or was not read. */
+.aed-page {
+  --aed-done: var(--text);
+  --aed-landed: var(--series-4);
+  --aed-moving: var(--info);
+  --aed-open: var(--text-faint);
 }
 .aed-page {
-  container: delivery / inline-size;
-  max-width: 1240px;
-  margin-inline: auto;
-  padding: 23px 22px 32px;
-  font-size: 14px;
-  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  height: var(--ledger-height, 100%);
   color: var(--text);
+  font: 400 var(--fs-base) / 20px var(--font-sans);
 }
-/* The reset sits at class weight (:where) and before every spacing rule, so the page rhythm below
-   and the kit's rendered Markdown (.markdown p, ul, ol, h2) both win over it. */
-.aed-page :where(h1, h2, h3, p, ul, ol, dl, dd, figure) {
-  margin: 0;
-}
-.aed-page :where(ul, ol) {
-  padding: 0;
-  list-style: none;
-}
-.aed-page > * + * {
-  margin-top: 18px;
-}
-/* Rendered Markdown keeps its lists, paragraphs and checkboxes, in the product's sans headings. */
-.aed-page .markdown :is(h1, h2, h3, h4, h5, h6) {
-  font-family: var(--font-sans);
-  letter-spacing: normal;
-}
-.aed-page .markdown :is(h1, h2) {
-  font-size: 15px;
-  font-weight: 600;
-}
-.aed-page .markdown :is(h3, h4, h5, h6) {
-  font-size: 14px;
-  font-weight: 600;
-}
-.aed-page .rz-facts-list {
-  margin-left: 0;
-}
-.aed-page :focus-visible {
-  outline: 2px solid var(--focus-ring, var(--ring));
-  outline-offset: 2px;
-  border-radius: 2px;
+.aed-page > :is(.rz-ledger, .rz-record) {
+  height: auto;
 }
 
-/* ---- Area anatomy: title, one sentence of linked totals, underline tabs, filters ---- */
-.aed-head {
-  display: grid;
-  gap: 3px;
-}
-.aed-head h1 {
-  font: 700 18px/1.25 var(--font-sans);
-  letter-spacing: -0.01em;
-}
-.aed-head p {
-  font-size: 13px;
+/* ---- Words and small controls ---- */
+.aed-quiet {
   color: var(--text-muted);
-  max-width: 96ch;
 }
-.aed-tabs {
-  display: flex;
-  gap: 0 22px;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-  border-bottom: 1px solid var(--border);
+.aed-page code,
+.aed-sheet code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
 }
-.aed-tab {
-  appearance: none;
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  margin-bottom: -1px;
-  padding: 8px 0 9px;
-  border: 0;
-  border-bottom: 2px solid transparent;
+.aed-page .rz-leaf code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--band);
+}
+.aed-page .rz-leaf-title code {
+  padding: 0;
   background: none;
-  font: 400 14px/1.2 var(--font-sans);
+}
+.aed-page .rz-leaf-kind code {
+  padding: 0;
+  background: none;
+  font: inherit;
+}
+.aed-icon {
+  display: inline-grid;
+  place-items: center;
+}
+/* Beside a name of several lines, on its first. */
+.rz-leaf-item > .aed-icon {
+  align-self: start;
+  height: 21px;
+}
+/* The id keeps its own column, so the names after it line up. */
+.aed-sid {
+  display: inline-block;
+  min-width: 2.6em;
+  margin-right: 6px;
   color: var(--text-muted);
-  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+.aed-page :is(.rz-leaf, .rz-masthead) .aed-sid {
+  min-width: 0;
+}
+.aed-page :is(.aed-link, .rz-answer a) {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+}
+.aed-page :is(.aed-link, .rz-answer a):hover {
+  text-decoration-color: currentColor;
+}
+/* A record's name in a list on the leaf: ink, so a dozen of them do not read as a dozen links. */
+.aed-name {
+  color: inherit;
+  text-decoration: none;
+}
+.aed-name:hover {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+}
+.aed-text-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 2px;
   cursor: pointer;
 }
-.aed-tab:hover {
-  color: var(--text);
+.rz-partial .aed-text-button {
+  color: inherit;
 }
-.aed-tab[aria-selected="true"] {
-  color: var(--text);
-  font-weight: 500;
-  border-bottom-color: var(--text);
+.aed-text-button:hover {
+  text-decoration-color: currentColor;
 }
-.aed-tab-n {
-  font: 12px var(--font-mono);
-  color: var(--text-faint);
-}
-.aed-filters {
+/* The page's own controls, where no header line shows them. */
+.aed-line {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 20px;
-  min-width: 0;
-  font-size: 13px;
+  padding: 9px var(--gutter);
+  border-bottom: 1px solid var(--rule);
+  background: var(--leaf);
+}
+.aed-title-wait {
+  display: inline-block;
+  width: min(320px, 60cqw);
+  height: 0.6em;
+  border-radius: 5px;
+  background: var(--rule-faint);
+}
+/* A band's one way on. */
+.rz-band > .rz-cell:has(> .aed-go) {
+  justify-self: end;
+  overflow: visible;
+}
+.aed-go :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--text-muted);
-}
-.aed-filters:empty {
-  display: none;
-}
-.aed-filters .rz-segmented-wrap,
-.aed-filters .rz-segmented {
-  flex-wrap: wrap;
-  min-width: 0;
-  max-width: 100%;
-}
-.aed-page .rz-section-head {
-  flex-wrap: wrap;
-}
-
-/* ---- Text ---- */
-.aed-title {
-  color: var(--text);
-  font-weight: 500;
+  font: 500 var(--fs-sm) / 20px var(--font-sans);
   text-decoration: none;
   cursor: pointer;
 }
-button.aed-title {
-  appearance: none;
+.aed-go :is(a, button)::after {
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  content: "";
+  transform: rotate(45deg);
+}
+.aed-go :is(a, button):hover {
+  color: var(--text);
+}
+/* Links to a record's parts, at the head of its list, from the marks' edge. */
+.rz-column-head > :has(> .aed-jump) {
+  overflow: visible;
+}
+.aed-jump {
+  display: flex;
+  gap: 18px;
+  margin-left: calc(-12px - var(--mark, 16px));
+}
+.aed-jump button {
+  flex: none;
   padding: 0;
   border: 0;
   background: none;
+  color: inherit;
   font: inherit;
+  cursor: pointer;
+}
+.aed-jump button:hover {
+  color: var(--text);
+}
+/* A sentence in the column head that ends in a choice. */
+.aed-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.aed-pick > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.aed-pick > .aed-pick + .aed-pick {
+  margin-left: 10px;
+}
+.aed-pick select {
+  min-width: 0;
+  max-width: 280px;
+  height: 24px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text);
+  font: 500 var(--fs-sm) / 18px var(--font-sans);
+  text-overflow: ellipsis;
+  cursor: pointer;
+  field-sizing: content;
+}
+.aed-pick select:hover {
+  background: var(--row-hover);
+}
+/* A note's own text on the leaf, headings in the product's face. */
+.aed-page .aed-prose {
+  font-size: var(--fs-md);
+  line-height: 23px;
+}
+.aed-page .aed-prose > :first-child {
+  margin-top: 0;
+}
+.aed-page .aed-prose :is(h1, h2, h3, h4, h5, h6) {
+  margin: 18px 0 6px;
+  font: 600 var(--fs-base) / 20px var(--font-sans);
+  letter-spacing: normal;
+}
+.aed-page .rz-leaf-item .aed-prose {
+  font-size: var(--fs-base);
+  line-height: 21px;
+}
+.aed-criteria {
+  display: grid;
+  gap: 11px !important;
+}
+/* What an effort wrote about a check, quoted under it. */
+.aed-said {
+  margin-top: 4px !important;
+  padding-left: 11px;
+  border-left: 2px solid var(--rule);
+}
+.aed-after {
+  margin: 3px 0 0;
+  color: var(--text-muted);
+}
+.aed-fault {
+  color: var(--accent-ink);
+}
+.aed-lead-figure {
+  margin-top: 14px;
+}
+.aed-lead-figure > p {
+  margin-top: 7px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 18px;
+}
+.aed-lead-figure > p b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ---- Bars and tracks ---- */
+.aed-bar {
+  display: flex;
+  gap: 3px;
+  height: 10px;
+}
+.rz-masthead-say > .aed-bar {
+  margin-top: 11px;
+}
+.aed-bar[data-small] {
+  gap: 2px;
+  max-width: 150px;
+  height: 8px;
+}
+.aed-bar > i {
+  flex: 1 1 0;
+  min-width: 3px;
+}
+:is(.aed-bar, .aed-bar-key, .aed-track, .aed-track-mini) i {
+  border-radius: 2.5px;
+}
+:is(.aed-bar, .aed-bar-key) i[data-state="satisfied"],
+:is(.aed-track li[data-state="done"], .aed-track-mini) > i[data-state="done"],
+.aed-track li[data-state="done"] > i {
+  background: var(--aed-done);
+}
+:is(.aed-bar, .aed-bar-key) i[data-state="delivered"] {
+  background: var(--aed-landed);
+}
+:is(.aed-bar, .aed-bar-key) i[data-state="in-flight"] {
+  background: var(--aed-moving);
+}
+:is(.aed-bar, .aed-bar-key) i[data-state="ready"],
+.aed-track-mini > i[data-state="open"],
+.aed-track li[data-state="open"] > i {
+  box-shadow: inset 0 0 0 1.5px var(--aed-open);
+}
+:is(.aed-bar, .aed-bar-key) i[data-state="draft"],
+.aed-track-mini > i[data-state="unread"],
+.aed-track li[data-state="unread"] > i {
+  border: 1.5px dashed var(--aed-open);
+}
+/* The step the effort is at. */
+.aed-track-mini > i[data-state="next"],
+.aed-track li[data-state="next"] > i {
+  box-shadow: inset 0 0 0 2px var(--aed-done);
+}
+.aed-bar-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-top: 7px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 18px;
+}
+.aed-bar-key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.aed-bar-key i {
+  flex: none;
+  width: 11px;
+  height: 10px;
+}
+.aed-bar-key b {
+  color: var(--text);
+  font-weight: 600;
+}
+.aed-track {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 0 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.aed-track > li {
+  min-width: 0;
+}
+.aed-track i {
+  display: block;
+  height: 10px;
+  margin-bottom: 7px;
+}
+.aed-track :is(b, .aed-track-detail) {
+  display: block;
+  padding-right: 8px;
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aed-track b {
+  font-weight: 500;
+}
+.aed-track-detail {
+  color: var(--text-muted);
+}
+.aed-track li[data-state="next"] b {
+  font-weight: 650;
+}
+.aed-track li:is([data-state="open"], [data-state="unread"]) b {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.aed-track[aria-busy] {
+  opacity: 0.45;
+}
+.aed-track-mini {
+  display: flex;
+  gap: 2px;
+  width: 100%;
+  max-width: 150px;
+  height: 8px;
+}
+.aed-track-mini > i {
+  flex: 1 1 0;
+}
+.aed-lead-figure .aed-track-mini {
+  gap: 3px;
+  max-width: none;
+  height: 10px;
+}
+.rz-row[data-lines="two"] > .rz-cell :is(.aed-bar, .aed-track-mini) {
+  margin-top: 5px;
+}
+.rz-row-detail .aed-bar {
+  margin: 5px 0;
+}
+.aed-track-said {
+  display: none;
+}
+/* Beside no leaf the names still fit, but a longer detail takes a second line. */
+@container (max-width: 1040px) {
+  .aed-track .aed-track-detail {
+    white-space: normal;
+  }
+}
+/* On a phone the track keeps its bars, and one line says where it is. */
+@container (max-width: 640px) {
+  .aed-track i {
+    margin: 0;
+  }
+  .aed-track :is(b, .aed-track-detail) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .aed-track-said {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 16px;
+    margin: 6px 0 0;
+    color: var(--text-muted);
+    font-size: var(--fs-sm);
+    line-height: 18px;
+  }
+  .aed-track-said b {
+    color: var(--text);
+    font-weight: 600;
+  }
+}
+
+/* ---- The Atlas: every spec as a tile, its whole name on it ---- */
+.aed-atlas [role="table"] {
+  display: grid;
+  grid-auto-rows: max-content;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  align-content: start;
+  gap: 0;
+  padding: 0 0 16px var(--gut, 0px);
+}
+.aed-atlas [role="table"] > :not(.rz-row) {
+  grid-column: 1 / -1;
+  margin-left: calc(-1 * var(--gut, 0px));
+}
+.aed-atlas [role="table"] > .rz-row {
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-content: start;
+  column-gap: 8px;
+  height: auto;
+  min-height: 76px;
+  margin: 0;
+  padding: 10px 14px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--rule-faint);
+  box-shadow: 1px 0 0 var(--rule-faint);
+}
+.aed-atlas .rz-row > .rz-row-main {
+  display: flex;
+  grid-column: 2;
+  flex-direction: column;
+  align-self: stretch;
+}
+.aed-atlas .rz-row-main > .rz-row-title {
+  margin-bottom: 7px;
+  -webkit-line-clamp: 4;
+}
+.aed-atlas .rz-row-main > .rz-row-detail {
+  margin-top: auto;
+}
+.aed-atlas [role="table"] > .rz-row[data-selected] {
+  margin: 0;
+  background: var(--leaf);
+  box-shadow: inset 0 0 0 1.5px var(--text);
+}
+.aed-atlas .rz-row.aed-retired .rz-row-title,
+.aed-atlas .rz-row.aed-off .rz-row-title {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.aed-atlas .rz-row.aed-off > * {
+  opacity: 0.55;
+}
+.aed-tile-line {
+  display: block;
+}
+.aed-heat {
+  display: block;
+  height: 8px;
+  margin-bottom: 3px;
+  border-radius: 2.5px;
+  background: var(--aed-landed);
+}
+
+/* ---- Drift: written status against the work that included each story ---- */
+.aed-matrix {
+  width: min(500px, 100% - 40px);
+  margin: 12px 0 14px calc(var(--gutter) + var(--gut, 0px));
+  border-spacing: 0;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.aed-matrix caption {
+  padding-bottom: 8px;
+  color: var(--text);
+  font-size: var(--fs-md);
+  line-height: 23px;
+  text-align: left;
+}
+.aed-matrix caption b {
+  font-weight: 650;
+}
+.aed-matrix th {
+  padding: 4px 8px 4px 0;
+  color: var(--text-muted);
   font-weight: 500;
   text-align: left;
 }
-.aed-title:hover,
-.aed-title:focus-visible {
-  color: var(--link);
-  text-decoration: underline;
-  text-decoration-color: var(--link-line);
-  text-underline-offset: 2px;
+.aed-matrix thead th:not(:first-child) {
+  width: 24%;
+  padding: 4px;
+  text-align: center;
 }
-.aed-pl {
-  appearance: none;
-  padding: 0;
+.aed-matrix tbody th {
+  color: var(--text);
+  white-space: nowrap;
+}
+.aed-matrix tbody th .rz-mark {
+  margin-right: 5px;
+  vertical-align: -2px;
+}
+.aed-matrix td {
+  padding: 2px;
+  border-top: 1px solid var(--rule-faint);
+}
+.aed-matrix tbody th {
+  border-top: 1px solid var(--rule-faint);
+}
+.aed-matrix button {
+  width: 100%;
+  height: 28px;
   border: 0;
+  border-radius: var(--r-md);
   background: none;
-  font: inherit;
-  color: var(--link);
-  text-decoration: underline;
-  text-decoration-color: var(--link-line);
-  text-underline-offset: 2px;
+  color: var(--text);
+  font: 500 var(--fs-base) / 20px var(--font-sans);
   cursor: pointer;
 }
-.aed-pl:hover {
-  text-decoration-color: currentColor;
+.aed-matrix button:hover:enabled {
+  background: var(--row-hover);
 }
-.aed-id {
-  font: 500 12px/1.4 var(--font-mono);
+.aed-matrix button:disabled {
   color: var(--text-faint);
-  overflow-wrap: anywhere;
-}
-.aed-muted {
-  color: var(--text-muted);
-}
-.aed-faint {
-  color: var(--text-faint);
-}
-.aed-num {
-  font-variant-numeric: tabular-nums;
-}
-.aed-cap {
-  font-size: 13px;
-  color: var(--text-muted);
-  max-width: 96ch;
-}
-.aed-cap + *,
-* + .aed-cap {
-  margin-top: 8px;
-}
-/* Every tab opens the same distance under its tab bar, and groups stand clear of their caption. */
-.aed-page > .aed-tabs + * {
-  margin-top: 16px;
-}
-.aed-cap + .aed-group,
-.rz-caption + .aed-group {
-  margin-top: 14px;
-}
-.aed-about {
-  color: var(--text-faint);
-  font-size: 12px;
-  text-decoration: underline dotted;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.aed-about:hover,
-.aed-about[aria-expanded="true"] {
-  color: var(--link);
-}
-.aed-about-text {
-  display: block;
-  margin-top: 4px;
-  max-width: 72ch;
-}
-.aed-clamp1 {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
-  overflow: hidden;
-}
-.aed-clamp {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-.aed-sub {
-  display: block;
-  margin-top: 2px;
-  font-size: 13px;
-  color: var(--text-muted);
-}
-.aed-tag {
-  display: inline-block;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-.aed-tag-faint {
-  color: var(--text-faint);
-  border-color: var(--border);
   font-weight: 400;
+  cursor: default;
 }
-.aed-tag-dashed {
-  border-style: dashed;
+.aed-matrix button[data-review] {
+  box-shadow: inset 0 0 0 1.5px var(--aed-open);
 }
-.aed-sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
+.aed-matrix button[aria-pressed="true"] {
+  background: var(--text);
+  color: var(--leaf);
 }
 
-/* ---- Notices: what was not read, said once, above what it qualifies ---- */
-.aed-notices {
+/* ---- Previews: what an action would change, before anyone applies it ---- */
+.aed-sheet {
   display: grid;
-  gap: 4px;
+  gap: 10px;
+  min-width: 0;
+  font-size: var(--fs-base);
+  line-height: 21px;
 }
-.aed-notices:not(:last-child) {
-  margin-bottom: 12px;
+.aed-sheet :is(p, ul) {
+  margin: 0;
 }
-.aed-notice {
+.aed-ids {
   display: flex;
   flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.aed-hand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.aed-refused {
+  color: var(--accent-ink);
+}
+/* The edits scroll between what the preview covers and the way to hand it over. */
+.aed-sheet-body {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  max-height: min(52vh, 480px);
+  margin: 0 -4px;
+  padding: 0 4px;
+  overflow: auto;
+}
+.aed-sheet-body ul {
+  padding: 0;
+  list-style: none;
+}
+.aed-edits {
   overflow-wrap: anywhere;
-  gap: 4px 8px;
-  align-items: baseline;
-  padding: 6px 10px;
-  border: 1px dashed var(--border-strong);
-  border-radius: 6px;
-  font-size: 13px;
+}
+.aed-edits > code {
   color: var(--text-muted);
 }
-.aed-notice b {
-  font-weight: 500;
-  color: var(--text);
+.aed-sheet-body summary {
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.aed-sheet-body details li {
+  margin-top: 8px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 
-.aed-prose {
-  max-width: 80ch;
-  font-size: 14px;
-  line-height: 1.55;
+/* ---- Charts: one tab stop each, arrow keys inside, a tooltip on hover and focus ---- */
+.aed-chart {
+  position: relative;
+  min-width: 0;
 }
-.aed-start {
-  display: grid;
-  gap: 8px;
-  max-width: 76ch;
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+.aed-chart svg {
+  display: block;
+  overflow: visible;
 }
-.aed-start h2 {
-  font: 600 15px/1.35 var(--font-sans);
+.aed-chart text {
+  fill: var(--text-muted);
+  font: 400 12px var(--font-sans);
 }
-
-@container delivery (max-width: 760px) {
-  .aed-tabs {
-    gap: 0 16px;
-  }
+.aed-chart [role="button"] {
+  outline: none;
+  cursor: pointer;
 }
-@container delivery (max-width: 639px) {
-  /* Tabs scroll sideways here; a faded edge says there are more. */
-  .aed-tabs {
-    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-  }
-  /* Every fact carries its dot, and the list is shifted left under its parent's clip, so a dot
-     at a line's start is hidden. */
-  .aed-page .rz-record-head .rz-facts {
-    overflow: hidden;
-  }
-  .aed-page .rz-record-head .rz-facts-list {
-    margin-left: -14px;
-    column-gap: 0;
-  }
-  .aed-page .rz-record-head .rz-facts-list > *::before {
-    display: inline-block;
-    width: 14px;
-    margin-right: 0;
-    color: var(--text-faint);
-    text-align: center;
-    content: "·";
-  }
+.aed-tip {
+  position: absolute;
+  z-index: 5;
+  width: max-content;
+  max-width: 320px;
+  padding: 6px 9px;
+  border-radius: var(--r-md);
+  background: var(--text);
+  color: var(--leaf);
+  font-size: var(--fs-sm);
+  line-height: 18px;
+  white-space: pre-line;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 8px));
+}
+.aed-shipped {
+  margin: 0;
+  padding: 14px 20px 12px calc(var(--gutter) + var(--gut, 0px));
+}
+.aed-shipped figcaption,
+.aed-under {
+  margin: 8px 0 0;
+  max-width: 86ch;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 19px;
+}
+.aed-under {
+  margin: 0 20px 14px calc(var(--gutter) + var(--gut, 0px));
+}
+.aed-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 18px;
+}
+.aed-key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.aed-river text.aed-week-n {
+  fill: var(--text);
+  font-weight: 600;
+}
+.aed-river .aed-rule {
+  stroke: var(--border-strong);
+  stroke-dasharray: 3 3;
+}
+.aed-base {
+  stroke: var(--border-strong);
+}
+/* A folded run of empty weeks. */
+.aed-base-gap {
+  stroke-dasharray: 2 4;
+}
+.aed-dot-clean {
+  fill: var(--aed-done);
+}
+.aed-dot-unchecked {
+  fill: var(--sheet);
+  stroke: var(--aed-done);
+  stroke-width: 1.5;
+}
+.aed-dot-owed {
+  fill: var(--aed-landed);
+}
+.aed-dot-active {
+  fill: var(--aed-moving);
+}
+.aed-dot-ring {
+  fill: none;
+  stroke: transparent;
+}
+.aed-river [role="button"]:is(:hover, :focus-visible) .aed-dot-ring {
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+.aed-rounds {
+  margin: 12px 0 0;
+}
+.aed-rounds .aed-score {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2;
+}
+.aed-rounds .aed-pt {
+  fill: var(--leaf);
+  stroke: var(--text);
+  stroke-width: 2;
+}
+.aed-rounds .aed-gridline {
+  stroke: var(--rule);
 }

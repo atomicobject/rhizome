@@ -13,8 +13,6 @@ import { enumLabel } from "../lib/labels";
 import { useStagedQuery } from "../staging/stagedQuery";
 import { stagedFieldValue } from "../staging/stagedState";
 import { describeLocation } from "./chat/viewContext";
-import { selectedRowText } from "./citations/tableRowText";
-import { configuredTableRowKey } from "./ConfiguredTableCell";
 import {
   EMPTY_EDIT_CANDIDATES,
   candidateForInput,
@@ -31,6 +29,8 @@ import { rowTarget } from "./nativeCitation";
 
 type Props = {
   rows: ViewTableRow[];
+  /** What each row says, for a chat that quotes it. */
+  textFor: (row: ViewTableRow) => string;
   profile?: TypeProfile;
   capabilities: ViewFieldCapability[];
   viewID: string;
@@ -46,6 +46,7 @@ type Props = {
  */
 export function ConfiguredViewBulkBar({
   rows,
+  textFor,
   profile,
   capabilities,
   viewID,
@@ -102,16 +103,12 @@ export function ConfiguredViewBulkBar({
         const detail = rows.map((row) => {
           const { label, inspection } = rowTarget(row, capabilities);
 
-          const tr = view?.querySelector<HTMLTableRowElement>(
-            `tr[data-row-key="${CSS.escape(configuredTableRowKey(row))}"]`,
-          );
-
           return {
             kind: "element",
             source,
             label,
             inspection,
-            text: tr ? selectedRowText(tr) || label : label,
+            text: textFor(row) || label,
           };
         });
 

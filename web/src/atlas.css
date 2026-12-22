@@ -1,0 +1,285 @@
+/* === Ontology Atlas (web app page) === */
+
+/* Every Ontology page is a header over a pane that scrolls on its own. */
+.ontology-atlas-workspace {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--sheet);
+}
+
+.ontology-atlas__map {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.atlas-workbench {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.atlas-canvas {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  background: var(--sheet);
+}
+.atlas-canvas__status {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 5;
+  margin: 0;
+}
+.atlas-node--dimmed {
+  opacity: 0.24;
+}
+
+.ontology-node.atlas-node--focused {
+  border-color: var(--text);
+  box-shadow: 0 0 0 1px var(--text);
+}
+
+/* The legend is a band below the canvas, never over a card. */
+.atlas-legend {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-5);
+  min-height: 40px;
+  padding: var(--sp-2) var(--sp-5);
+  border-top: 1px solid var(--rule);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.atlas-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.atlas-legend__trace {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+}
+
+.atlas-legend__trace strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.atlas-legend s {
+  display: inline-block;
+  width: 22px;
+  margin-right: 6px;
+  border-top: 2px solid var(--type-8);
+  vertical-align: 0.3em;
+}
+.atlas-legend s[data-kind="implements"] {
+  border-top-style: dashed;
+}
+.atlas-legend s[data-kind="neighbor"] {
+  border-top-style: dotted;
+}
+.atlas-legend__hint {
+  margin-left: auto;
+  color: var(--text-faint);
+}
+
+/* The finder's matches drop from it. */
+.atlas-find__list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  width: max(100%, 260px);
+  padding: 4px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.atlas-find__list {
+  max-height: 320px;
+  overflow: auto;
+}
+/* The field opens beside the tools on a short line, and over the top bar on a phone. */
+:is([data-fit="icons"], [data-fit="wrap"]) .atlas-find__list {
+  right: calc(100% + 4px);
+}
+@media (max-width: 620px) {
+  .view-header .atlas-find__list {
+    position: fixed;
+    inset: 56px 8px auto;
+    width: auto;
+  }
+}
+.atlas-find__list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  width: 100%;
+  min-height: 30px;
+  padding: 0 var(--sp-3);
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-base);
+  text-align: left;
+  cursor: pointer;
+}
+.atlas-find__list button:hover,
+.atlas-find__list button:focus-visible {
+  background: var(--bg-tint);
+}
+.atlas-find__list button[aria-pressed="true"] {
+  background: var(--selection);
+  box-shadow: inset 2px 0 var(--selection-edge);
+}
+.atlas-find__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.atlas-find__count {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.atlas-find__empty {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+/* Edges keep a 1.5px screen stroke at every zoom, so they hold 3:1 at fit scale. */
+.atlas-canvas .react-flow__edge-path {
+  vector-effect: non-scaling-stroke;
+}
+/* React Flow reads these for its canvas, dots, and zoom controls. */
+.atlas-canvas .react-flow {
+  /* Dots sit a step under the edges, so lines read first. */
+  --xy-background-pattern-dots-color: var(--border);
+  --xy-controls-button-background-color: var(--surface);
+  --xy-controls-button-background-color-hover: var(--bg-tint);
+  --xy-controls-button-color: var(--text-muted);
+  --xy-controls-button-color-hover: var(--text);
+  --xy-controls-button-border-color: var(--border);
+  --xy-node-background-color: var(--surface);
+  --xy-node-color: var(--text);
+}
+.atlas-canvas .react-flow__controls {
+  box-shadow: none;
+  border: 1px solid var(--border);
+}
+
+/* On a phone the legend gives its line to what is being traced. */
+@media (max-width: 760px) {
+  .atlas-legend > span,
+  .atlas-legend:not(:has(.atlas-legend__trace)) {
+    display: none;
+  }
+}
+
+/* A card's type color is a bar on its left edge (and its edges while traced);
+   text stays ink. In dark mode the card sits a lightness step above the canvas. */
+.ontology-node {
+  --type-accent: var(--type-8);
+  position: relative;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  background: light-dark(var(--surface), var(--surface-strong));
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  box-shadow: inset 6px 0 var(--type-accent);
+  color: var(--text);
+}
+.ontology-node__card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 8px 12px 8px 18px;
+  color: inherit;
+  text-decoration: none;
+  border-radius: inherit;
+  overflow: hidden;
+}
+.ontology-node--interface {
+  border-style: dashed;
+}
+/* The name on one line, at NAME_LINE in lib/ontologyGraph.ts: 13px at the least zoom a map opens at. */
+.ontology-node__name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ontology-node__card:hover .ontology-node__name,
+.ontology-node__card:focus-visible .ontology-node__name {
+  text-decoration: underline;
+}
+/* A relation to the card's own type: a small badge in the corner, not a line. */
+.ontology-node__self {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1.3;
+}
+.ontology-node__meta {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 20px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ontology-node__badge {
+  font-weight: 500;
+}
+.ontology-node__count {
+  font-variant-numeric: tabular-nums;
+}
+.ontology-node__issues {
+  color: var(--warning-ink);
+  font-weight: 600;
+}
+.ontology-node__handle {
+  opacity: 0 !important;
+}
+
+/* The count alone, until the card is the one in hand. */
+.ontology-node__self-label {
+  display: none;
+}
+.react-flow__node:is(:hover, .selected) .ontology-node__self-label,
+.ontology-node:is(:focus-within, .atlas-node--focused) .ontology-node__self-label {
+  display: inline;
+}

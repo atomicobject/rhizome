@@ -633,7 +633,7 @@ for (const engine of [chromium, webkit]) {
         .tap();
       await drawer
         .getByRole("navigation", { name: "Files" })
-        .getByRole("button", { name: "week.md" })
+        .getByRole("button", { name: "week" })
         .tap();
       await expect(drawer).toBeHidden();
 
@@ -732,6 +732,34 @@ for (const engine of [chromium, webkit]) {
     },
   );
 }
+
+test("a directory read that fails says so on the Graph tab, with Retry", async (t) => {
+  let failing = true;
+
+  const page = await visit(t, (path) => {
+    if (!path.endsWith("/browse")) return;
+
+    if (failing) return { status: 500 };
+
+    return {
+      json: {
+        generation: 1,
+        results: [
+          { handle: stable, path: note.path, title: "Week", collection: "Updates", links: [] },
+        ],
+        next: 0,
+      },
+    };
+  });
+
+  await button(page, vault.name).click();
+  await button(page, "Graph").click();
+  await expect(button(page, "Retry")).toBeVisible();
+  await expect(page.getByText("No notes to graph")).toHaveCount(0);
+  failing = false;
+  await button(page, "Retry").click();
+  await expect(page.locator(".graph-surface")).toBeVisible();
+});
 
 test("browse 409 with unchanged status does not loop and read 404 immediately revalidates revoked vault", async (t) => {
   let browseCalls = 0;

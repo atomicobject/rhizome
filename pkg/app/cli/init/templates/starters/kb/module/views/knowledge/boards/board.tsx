@@ -18,6 +18,7 @@ import {
   kindLabel,
   plural,
   resolveBoard,
+  shortDate,
   splitPath,
   step,
   type Board,
@@ -26,6 +27,22 @@ import { LedgerSubBoard, SourcesSubBoard } from "./overview-sub.tsx";
 import { TopBoard } from "./top.tsx";
 import { useZoomLanding, zoomTo } from "./zoom.ts";
 import "./style.css";
+
+/** What the areas are drawn from. */
+function totals(outline: VaultOutline) {
+  const latest = outline.sources
+    .map((s) => s.date?.slice(0, 10) ?? "")
+    .sort()
+    .at(-1);
+  return [
+    plural(outline.concepts.length, "topic"),
+    plural(outline.total, "claim"),
+    plural(outline.sources.length, "source"),
+    latest && `Latest source ${shortDate(latest, new Date())}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 export function BoardScreen({
   outline,
@@ -119,6 +136,7 @@ export function BoardScreen({
                   {productTitle || "Areas"}{" "}
                   <span>{productTitle ? plural(v.areas.length, "area") : v.areas.length}</span>
                 </h2>
+                <p>{totals(outline)}</p>
                 <div className="kbb-legend">
                   {kindBreakdown(outline.byKind).map((g) => (
                     <span key={g.group} title={plural(g.total, "claim")}>

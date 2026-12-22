@@ -70,7 +70,7 @@ Every type and interface gets a generated view built from its schema profile (sh
 | `catalog` (enum without stages) | first category field | title | Table, Cards when a summary exists |
 | `reference` | none | title | Table, Cards when a summary exists |
 
-Generated table columns, up to ten: title, identifier, implementing type for interfaces, lifecycle, `KEY` ordered and category fields, key text, people, relation fields, reverse fields as counts headed by the target's plural label, the primary or first date, and Changed. Issues stays available as a column but is not a default. A workflow type opens as a Board when at least two `open` or `active` lifecycle values have records and at most 60 records are open or active; otherwise it opens as a Table. Board columns keep the enum's order.
+Generated table columns, up to ten: title, identifier, implementing type for interfaces, the note it is written in for embedded types, lifecycle, `KEY` ordered and category fields, key text, people, relation fields, reverse fields as counts headed by the target's plural label, the primary or first date, and Changed for notes. Issues stays available as a column but is not a default. A workflow type opens as a Board when at least two `open` or `active` lifecycle values have records and at most 60 records are open or active; otherwise it opens as a Table. Board columns keep the enum's order. When fewer than half the records fill the grouping field, the view opens as a Table without that grouping; embedded records then group by the note they are written in.
 
 An authored view keeps its own configuration; the profile fills only what it leaves unset, such as the board's lane field, and the stage order of lifecycle groups when the enum declares its stages (an enum with only inferred stages keeps its enum order in authored views).
 
@@ -78,7 +78,7 @@ An authored view keeps its own configuration; the profile fills only what it lea
 
 - `defaults.group: {field: none}` says the view is explicitly ungrouped; no default grouping applies.
 - `defaults.group.bucket: month` groups one `Date` or `DateTime` field by calendar month (`YYYY-MM`, labeled like `Sep 2026`), newest first, with undated records last. Validation rejects it on any other field.
-- `variants.table.density` is `two-line` (summary under the title) or `one-line`; when unset, tables use two lines if the type has a summary field.
+- `variants.table.density` is `two-line` (summary under the title) or `one-line`; when unset, tables use one line. The open record shows the summary either way.
 - `variants.kanban.laneField` splits a board into lanes. When unset, the board uses the first `KEY` ordered field with values, else the first `KEY` relation whose filled records average at most 1.25 targets, else no lanes; `none` turns lanes off. A record with several lane targets appears in each lane. Readers can switch the board's column field among the lifecycle and ordered fields.
 - The `missing` filter operator matches records with no value in a scalar, enum, or link field: `{field: owner, op: missing}`.
 

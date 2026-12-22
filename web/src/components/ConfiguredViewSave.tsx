@@ -133,7 +133,7 @@ function layoutChanges({
     );
   }
 
-  if (densityChoice && densityChoice !== (view.variants.table?.density ?? "two-line")) {
+  if (densityChoice && densityChoice !== (view.variants.table?.density ?? "one-line")) {
     changes.density = densityChoice;
   }
 

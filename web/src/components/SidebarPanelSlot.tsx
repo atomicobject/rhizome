@@ -1,7 +1,9 @@
 // The Notes sidebar's one panel slot (SPEC-0136 R6): the navigation above,
-// one panel below it in split, minimised, or cover state. The slot owns the
-// shared panel rules (states, inert regions, focus, Escape, the divider, and
-// persistence); a panel's content is the child it hosts.
+// one panel below it, a light card in split, minimised, or cover state. The
+// slot owns the
+// shared panel rules (states, inert regions, focus, Escape, the grip, and
+// persistence); a panel's content is the child it hosts, which may add to the
+// title row (PanelBarItems).
 
 import "../sidebar-panel.css";
 
@@ -11,13 +13,16 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
+  useCallback,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 
 import type { ViewTarget } from "../api/types";
 
@@ -35,8 +40,8 @@ export const PANEL_HEIGHT_RANGE: PanelRange = { min: 120, max: 640, initial: 280
 /** The share of the slot a panel sized to its content may take; above it the panel scrolls. */
 export const CONTENT_SHARE = 0.4;
 
-/** A split panel's chrome around its body: the 32px title bar and the 1px top border. */
-const PANEL_CHROME = 33;
+/** A split panel's chrome above its body: the 9px grip and the 30px title row. */
+const PANEL_CHROME = 39;
 
 /**
  * A split panel's height (SPEC-0136 R6). The height the person set by
@@ -65,13 +70,11 @@ export function splitPanelHeight({
   return Math.min(Math.max(fit, PANEL_HEIGHT_RANGE.min), cap);
 }
 
-/** An element's current height, or null before it is laid out. */
-function useHeight(ref: RefObject<HTMLElement | null>) {
+/** An element's current height, or null before it is laid out, and the ref that measures it. */
+function useHeight() {
   const [height, setHeight] = useState<number | null>(null);
 
-  useLayoutEffect(() => {
-    const element = ref.current;
-
+  const ref = useCallback((element: HTMLElement | null) => {
     if (!element) return;
 
     const observer = new ResizeObserver(() =>
@@ -81,9 +84,9 @@ function useHeight(ref: RefObject<HTMLElement | null>) {
     observer.observe(element);
 
     return () => observer.disconnect();
-  }, [ref]);
+  }, []);
 
-  return height;
+  return [height, ref] as const;
 }
 
 /**
@@ -124,7 +127,7 @@ export type SidebarPanel = {
   title: string;
   /** The ID of the panel's frame, which lives outside the region so it never reloads. */
   owns?: string;
-  /** The content's height as the panel's page reports it; null fits nothing yet. */
+  /** The content's height as the panel's page reports it, null before it does; without it the slot measures. */
   contentHeight?: number | null;
 };
 
@@ -134,6 +137,45 @@ const PanelOpen = createContext(true);
 
 /** False while the hosting panel is minimised, so its content can skip reads. */
 export const usePanelOpen = () => useContext(PanelOpen);
+
+const PanelBar = createContext<HTMLElement | null>(null);
+
+export type PanelTool = { id: string; label: string; icon: ReactNode; onSelect: () => void };
+
+/**
+ * What a panel adds to its title row: icon tools while it is open and, while
+ * it is collapsed, the one number that matters ("6 to decide").
+ */
+export function PanelBarItems({
+  number,
+  tools = [],
+}: {
+  number?: string | null;
+  tools?: PanelTool[];
+}) {
+  const bar = useContext(PanelBar);
+  const open = usePanelOpen();
+
+  if (!bar) return null;
+
+  return createPortal(
+    open
+      ? tools.map((tool) => (
+          <button
+            key={tool.id}
+            type="button"
+            className="sidebar-panel__control"
+            aria-label={tool.label}
+            title={tool.label}
+            onClick={tool.onSelect}
+          >
+            {tool.icon}
+          </button>
+        ))
+      : number,
+    bar,
+  );
+}
 
 export type PanelState = "split" | "minimised" | "cover";
 
@@ -260,13 +302,15 @@ export function SidebarPanelSlot({
   const height = localPersistence ? localHeight : remoteHeight;
   const minimised = localPersistence ? localMinimised : remoteMinimised;
 
-  const slotRef = useRef<HTMLDivElement>(null);
-  const slotHeight = useHeight(slotRef);
+  const [slotHeight, slotRef] = useHeight();
+  const [measured, contentRef] = useHeight();
   const navRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const titleRef = useRef<HTMLButtonElement>(null);
   const coverRef = useRef<HTMLButtonElement>(null);
+  const [bar, setBar] = useState<HTMLElement | null>(null);
+  const barId = useId();
 
   // A different panel (or none) starts in split; cover is never remembered.
   useEffect(() => setCover(false), [panel?.identity]);
@@ -294,7 +338,7 @@ export function SidebarPanelSlot({
 
   const splitHeight = splitPanelHeight({
     saved: height.value,
-    content: panel?.contentHeight ?? null,
+    content: panel?.contentHeight === undefined ? measured : panel.contentHeight,
     slot: slotHeight,
   });
 
@@ -311,8 +355,6 @@ export function SidebarPanelSlot({
 
   const toggleCover = () => {
     if (!covering) rescueFocus(navRef, coverRef);
-
-    if (minimised.value) setMinimised(false);
     setCover(!covering);
   };
 
@@ -364,24 +406,28 @@ export function SidebarPanelSlot({
               type="button"
               className="sidebar-panel__title"
               aria-expanded={state !== "minimised"}
+              aria-describedby={state === "minimised" ? barId : undefined}
               onClick={() => setMinimised(state !== "minimised")}
             >
-              <span className="sidebar-panel__caret" aria-hidden="true">
-                <DisclosureChevron open={state !== "minimised"} />
-              </span>
               {panel.title}
             </button>
-            <button
-              ref={coverRef}
-              type="button"
-              className="sidebar-panel__control"
-              aria-label={`Fill the sidebar with ${panel.title}`}
-              aria-pressed={covering}
-              title={covering ? "Show navigation (Esc)" : "Fill the sidebar"}
-              onClick={toggleCover}
-            >
-              <CoverIcon covering={covering} />
-            </button>
+            <span ref={setBar} id={barId} className="sidebar-panel__items" />
+            {state === "minimised" ? null : (
+              <button
+                ref={coverRef}
+                type="button"
+                className="sidebar-panel__control"
+                aria-label={`Fill the sidebar with ${panel.title}`}
+                aria-pressed={covering}
+                title={covering ? "Show navigation (Esc)" : "Fill the sidebar"}
+                onClick={toggleCover}
+              >
+                <CoverIcon covering={covering} />
+              </button>
+            )}
+            <span className="sidebar-panel__caret" aria-hidden="true">
+              <DisclosureChevron open />
+            </span>
           </div>
           <div
             ref={bodyRef}
@@ -400,7 +446,15 @@ export function SidebarPanelSlot({
             inert={state === "minimised" ? true : undefined}
           >
             <PanelOpen.Provider value={shown && state !== "minimised"}>
-              {children}
+              <PanelBar.Provider value={bar}>
+                {panel.contentHeight === undefined ? (
+                  <div ref={contentRef} className="sidebar-panel__content">
+                    {children}
+                  </div>
+                ) : (
+                  children
+                )}
+              </PanelBar.Provider>
             </PanelOpen.Provider>
           </div>
         </section>

@@ -12,6 +12,8 @@ export type DraftFilter = {
   op: string;
   value: string;
   values: string[];
+  /** Set by the vault when the view runs, such as to the current user, until the reader picks a value. */
+  valueFrom?: string;
 };
 
 const OP_LABELS = new Map([
@@ -162,6 +164,9 @@ function filterValueMenuLabel(capability: ViewFieldCapability | undefined, value
 
 /** The filter a draft row describes. */
 export function filterSpecForDraft(draft: DraftFilter): FilterSpec {
+  if (draft.valueFrom && !draft.value)
+    return { field: draft.field, op: draft.op, valueFrom: draft.valueFrom };
+
   if (draft.op === "in") {
     return {
       field: draft.field,
@@ -183,7 +188,7 @@ export function filterSpecForDraft(draft: DraftFilter): FilterSpec {
 export function filterIsRunnable(filter: FilterSpec) {
   if (!filter.field || !filter.op) return false;
 
-  if (filter.op === "exists" || filter.op === "missing") return true;
+  if (filter.op === "exists" || filter.op === "missing" || filter.valueFrom) return true;
 
   if (filter.op === "in") return (filter.values ?? []).length > 0;
 

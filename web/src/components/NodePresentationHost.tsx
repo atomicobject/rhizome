@@ -13,7 +13,7 @@ const renderers = { read: NativeNodePresentation, source: NativeNodePresentation
 export function NodePresentationHost({ body, ...runtime }: ViewRuntimeProps & { body: ReactNode }) {
   return (
     <NodeBodyContext.Provider value={body}>
-      <ViewHost {...runtime} renderers={renderers} embedded />
+      <ViewHost {...runtime} renderers={renderers} />
     </NodeBodyContext.Provider>
   );
 }

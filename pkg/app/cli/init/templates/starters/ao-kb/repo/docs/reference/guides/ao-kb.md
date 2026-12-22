@@ -34,18 +34,18 @@ Every index receipt carries a site source signature over every Markdown file the
 
 ## The Knowledge Base site
 
-Opening the **Knowledge Base** group shows **Home**, the site's default page. The group's areas are Home, Knowledge, Decisions, System, Definition & delivery, and Curation. Assertion, Concept, Source, and Artifact records, and every product model record, open in their own pages, and each type has a list page; model records list under their kind and together under Model records. All of them share one frame, so records opened in new tabs reuse it.
+Opening the **Knowledge Base** group shows **Home**, the site's default page. The group's areas are Home, Knowledge, Decisions, System, Definition & delivery, and Curation. Assertion, Concept, Source, and Artifact records, and every product model record, open in their own pages, and each type has a list page; model records list under their kind and together under Model records. All of them share one frame, so records opened in new tabs reuse it. A page is a list with the open record beside it, and its first line says what the page found.
 
-- **Home** puts where the project stands first: the phase and last ingestion, the next moves with their reasons, open tensions, the products side by side, one line per area, and what the last ingestion recorded. Each number opens the area that holds it and counts what that area counts.
-- **Knowledge** holds the claims, concepts, and sources in tabs: Topics, Holdings by topic, and Sources by date.
+- **Home** starts with what comes next and why, then open tensions, the products, one line per area, and what came in since the last ingestion. Its foot says the phase and when the KB was last ingested, curated and briefed. Each number opens the area that holds it and counts what that area counts.
+- **Knowledge** holds the claims, concepts, and sources in tabs: Topics, Map, Holdings by topic, and Sources by date.
 - **Decisions** shows what waits on a call: tensions and conflicts, open questions ranked by the model rows each holds up, scope calls with their options, and the decision log beside the decision claims not yet in it.
-- **System** draws the product model from `artifacts/_assets/_model/`: a map of its typed connections, an overview of what the model waits on and what it rests on, and one tab per perspective, such as agents and automation, records and lifecycles, integrations, and people and screens.
+- **System** draws the product model from `artifacts/_assets/_model/`: a map of its typed connections with every connection listed under it, an overview of what the model waits on and what it rests on, and one tab per perspective, such as agents and automation, records and lifecycles, integrations, and people and screens.
 - **Definition & delivery** covers scope and horizons, phase readiness, the deliverables each phase expects, the follow-ups people owe, and briefings.
 - **Curation** keeps the KB sound: files waiting in `_inbox/`, AO's check-first list, structural gaps beside sync drift, and suggestions with the curation registries.
 
 Knowledge, Decisions, System, and Definition & delivery filter by the products their records tag, named as `.kb/config/products.md` labels them. A record counts toward a product when it tags that product or `"*"`. A model record written under `products/<slug>/` belongs to that product without a tag, and an account model record applies to the product the bindings were refreshed for. The pages read the model's kinds from the schema, so a KB whose metamodel has no question, scope-question, status-set, follow-up, or agent kind leaves out the sections those kinds would fill instead of showing them empty.
 
-The pages write nothing. Every request they offer, such as preparing an ask or recording a resolution, names the exact records and is sent to Rhizome chat or copied, whichever the person last chose in a request button's menu. The record pages' **Change this in AO KB** commands open in chat as drafts to finish.
+The pages write nothing. Every request they offer, such as preparing an ask or recording a resolution, names the exact records and is sent to Rhizome chat or copied, whichever the person last chose in a request button's menu. The record pages' **Change it in AO KB** commands open in chat as drafts to finish.
 
 While a tab shows a Knowledge Base subject, the **Knowledge Base** panel at the bottom of the Notes sidebar offers Find by title, a locator on record pages, a Recent list for this window, and Browse: concepts, source and artifact folders, and assertion kinds with counts.
 
@@ -57,22 +57,22 @@ Every mark and number comes from indexed authored records or a computation the c
 | Stored confidence | The confidence value an assertion records. Counts name `hypothesis` and `guess` only; other values are neither validated nor unvalidated. Kind `hypothesis` and confidence `hypothesis` appear under different headings. |
 | Kind not recorded | The assertion has neither `kind` nor `assertionKind`. |
 | Sources by date | Sources plotted on a time axis by the date each records, not the KB's construction history. A filled mark is a recorded date (`sourceDate`, `meetingDate`, or `date`); a hollow mark labelled "Date in file name" takes its date from the file name. |
-| No recorded date | The source records no date; an unreadable recorded date is counted separately. |
+| No date | The source records no date; an unreadable recorded date is counted separately. |
 | against the N dated sources | A record's strip is drawn against the dated sources only; undated ones in its scope are listed as links. |
-| No resolved extraction, mixed or none | A dated source whose extraction IDs resolve to no assertion; a mark whose resolved extracted assertions have no majority kind group. |
+| No extraction recorded, mixed or none | A dated source whose extraction IDs resolve to no assertion; a mark whose resolved extracted assertions have no majority kind group. |
 | Lines are the Related Concepts people recorded | Topic-map lines come only from each concept's `## Related Concepts` section. A solid neutral node is too small for kind arcs, not a node of Other kinds. |
-| What the KB says about it | A concept's member assertions: those that link it and those it links, deduplicated. Many are hypotheses or guesses. |
-| Supported by (recorded), Assertions it links, Recorded but not resolved | An artifact's `supported_by` (legacy `supportingAssertions`) values that resolve to an assertion; other assertions it only links; recorded support values that match no assertion, or several, shown with their raw text. |
-| Assertions extracted from it, Assertions that cite it | A source's `extractedAssertionIds`, and the assertions that cite it as a source or as their `provenanceSource`. |
+| Claims, on a concept | A concept's member assertions: those that link it and those it links, deduplicated. Many are hypotheses or guesses. |
+| Claims it rests on, Other claims it refers to, Support that matches no claim | An artifact's `supported_by` (legacy `supportingAssertions`) values that resolve to an assertion; other assertions it only links; recorded support values that match no assertion, or several, shown with their raw text. |
+| Claims that cite it, Extracted from it, but not citing it | The assertions that cite a source, or name it as their `provenanceSource`, and the rest of its `extractedAssertionIds`. |
 | Recorded passage | The citation's recorded locator resolves, and "Open in source" opens at that passage. |
-| No passage locator recorded | The citation records no locator. "Open in source" then opens at the first paragraph that links the assertion, labelled "This source links to the assertion here" (a backlink, not a passage or evidence), or at the top with "This source does not link to the assertion". |
-| Source kind, Source folder | The source's own `kind` (legacy `format`), and the folder it sits in; folders are groupings, not kinds. |
+| No passage recorded | The citation records no locator. "Open in source" then opens at the first paragraph that links the assertion, named as the place the note links to it (a backlink, not a passage or evidence), or at the top, saying the source does not link to the claim. |
+| Source folder | The folder a source sits in. Folders are groupings, not kinds; the record shows the source's own `kind` (legacy `format`). |
 | Suggestions, Findings | `_improvements/` records: suggestions with the status each records, verbatim, counting `pending` only, and findings listed separately. Archived submissions are not listed. |
-| Curation registries and reports | Every Markdown document directly under `.kb/curation/`, with its authored `updatedAt` or "No recorded date". |
+| Registries and reports | Every Markdown document directly under `.kb/curation/`, with its authored `updatedAt` when it has one. |
 | Find by title | Matches titles and concept aliases, not text; "Search all text" hands the query to Rhizome search. |
 | not enough to draw yet | A visual has too little data; it names what is missing and links to the matching gap on Curation. |
 
-Curation's Gaps & drift tab counts live gaps from the current index on every load, each with its rule, a link to the matching records, and a request that names them. A legacy KB browses the same site; its raw kinds show as stored and group through AO's retired-name table.
+Curation's Gaps & drift tab counts live gaps from the current index on every load. Each has a row per record, its rule beside the open record, a link to the matching list, and a request that names them. A legacy KB browses the same site; its raw kinds show as stored and group through AO's retired-name table.
 
 ## Supported versions and syntax limits
 

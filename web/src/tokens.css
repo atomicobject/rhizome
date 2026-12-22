@@ -61,6 +61,18 @@
   --border-strong: light-dark(#cfcdc8, #45433f);
   --border-faint: light-dark(#edece9, #292826);
 
+  /* The Ledger: a list is a faint sheet and the open record a white leaf. The
+     selected row takes --leaf, so the record opens out of its row. --rule
+     parts the two and bounds bands; --rule-faint parts rows. A mark is ink
+     (--text) when it is yours and --mark-quiet when it is someone else's. */
+  --sheet: light-dark(#f8f8f7, #1c1b1a);
+  --leaf: light-dark(#ffffff, #252422);
+  --band: light-dark(#efeeec, #292826);
+  --row-hover: light-dark(#f1f1ee, #232220);
+  --rule: light-dark(#dddcd8, #3a3835);
+  --rule-faint: light-dark(#e9e8e5, #302e2b);
+  --mark-quiet: light-dark(#e4e2dd, #3a3835);
+
   --text: light-dark(#1f1e1d, #ecebe9);
   --muted: light-dark(#5b5955, #b8b5b0);
   --text-muted: light-dark(#5b5955, #b8b5b0);
@@ -140,6 +152,10 @@
      column starts this far from the content panel's left edge. */
   --gutter: 22px;
 
+  /* A ledger fills the window to this width, then its columns centre while
+     its surfaces still run to the edges. */
+  --ledger-max: 1360px;
+
   /* ---- Radii (restrained, technical) ---- */
   --r-sm: 3px;
   --r: 4px;
@@ -169,6 +185,22 @@
   --success-ink: light-dark(#1e6b3b, #7fd69c);
   --info-soft: light-dark(#e1f0f7, #1b2c34);
   --info-ink: light-dark(#1f6f91, #8ccbe6);
+
+  /* ---- Sidebar panel card ----
+     The lower-left panel is a small leaf on the chrome: page ink on a light
+     (dark: raised) card, so work never reads as navigation. --panel-hover and
+     --panel-active fill rows; --panel-faint is counts and ages. The same in
+     every chrome theme. A panel in a vault reads each with the chrome colour
+     older hosts had, as in var(--panel-bg, var(--chrome-bg)). */
+  --panel-bg: light-dark(#ffffff, #353330);
+  --panel-text: light-dark(#1f1e1d, #ecebe9);
+  --panel-muted: light-dark(#5b5955, #c4c1bb);
+  --panel-faint: light-dark(#6b6965, #b8b5af);
+  --panel-hover: light-dark(#f3f2ef, #3e3c38);
+  --panel-active: light-dark(#ebeae7, #474541);
+  --panel-rule: light-dark(#e9e8e5, #474541);
+  --panel-risk: light-dark(#9c1d24, #ffa3a8);
+  --panel-warn: light-dark(#8a5a0f, #e8c27e);
 
   /* ---- Type palette ----
      Categorical colors for ontology types in graphs, atlas cards, and type
@@ -337,6 +369,13 @@
   --border-strong: color-mix(in srgb, var(--text) 30%, var(--surface));
   --card-border: var(--border);
   --panel-edge: var(--border);
+  --sheet: var(--surface-alt);
+  --leaf: var(--surface);
+  --band: var(--surface-strong);
+  --row-hover: color-mix(in srgb, var(--text) 6%, var(--surface));
+  --rule: var(--border);
+  --rule-faint: var(--border-faint);
+  --mark-quiet: var(--border);
   --text-muted: color-mix(in srgb, var(--text) 90%, var(--surface));
   --muted: var(--text-muted);
   --text-faint: var(--text-muted);
@@ -355,6 +394,15 @@
   --link-line: var(--accent-line);
   --selection: var(--accent-soft);
   --selection-edge: var(--focus-ring);
+
+  --panel-bg: var(--surface);
+  --panel-text: var(--text);
+  --panel-muted: var(--text-muted);
+  --panel-faint: var(--text-muted);
+  --panel-hover: var(--surface-alt);
+  --panel-active: var(--surface-strong);
+  --panel-rule: var(--surface-strong);
+  --panel-risk: light-dark(#9c1d24, #fccfd2);
 
   --syntax-keyword: var(--accent);
   --syntax-string: var(--text);
@@ -407,4 +455,24 @@
   --chrome-pill-text: var(--on-accent);
   --chrome-link: var(--omarchy-emphasis);
   --chrome-risk: light-dark(#9c1d24, #fccfd2);
+}
+
+/* ---- A sidebar panel's own document ----
+   The kit marks the page in a sidebar panel's frame (kit/experienceFrame.tsx).
+   There the chrome names mean the card, so a panel written for the dark
+   sidebar of older versions draws page ink on the card, never light on white. */
+:root[data-rhizome-panel] {
+  --background: var(--panel-bg);
+  --chrome-bg: var(--panel-bg);
+  --chrome-top: var(--panel-bg);
+  --chrome-text: var(--panel-text);
+  --chrome-muted: var(--panel-muted);
+  --chrome-raised: var(--panel-hover);
+  --chrome-active: var(--panel-active);
+  --chrome-pill: var(--panel-active);
+  --chrome-pill-text: var(--panel-text);
+  --chrome-link: var(--link);
+  --chrome-risk: var(--panel-risk);
+  --selection: var(--panel-active);
+  --selection-edge: var(--panel-muted);
 }

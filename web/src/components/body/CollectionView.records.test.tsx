@@ -59,6 +59,6 @@ it("keeps all 201 child refs counted when only 199 bodies are loaded and avoids 
   expect(screen.getByRole("status")).toHaveTextContent("2 more not loaded");
   const first = screen.getByRole("button", { name: "Check availability" });
   expect(within(first).getAllByText("Check availability")).toHaveLength(1);
-  expect(screen.getByRole("button", { name: "JOB-1Job 1" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Job 1JOB-1" })).toBeVisible();
   expect(container.querySelectorAll(".body-collection__row")).toHaveLength(199);
 });

@@ -19,7 +19,8 @@ it("uses the same blue half circle for Active across conflicting schema tones", 
 
   expect(container.querySelector("[data-tone]")).toHaveAttribute("data-tone", "progress");
   expect(container.querySelector("svg")).toHaveStyle({ color: "var(--info)" });
-  expect(container.querySelector("path")).not.toBeNull();
+  // The left half is a filled copy of the ring, clipped.
+  expect(container.querySelector("svg svg circle")).not.toBeNull();
 });
 
 it("shows a labelled green check-circle for clean validation", () => {

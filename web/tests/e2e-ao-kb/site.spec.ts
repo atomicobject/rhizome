@@ -2,18 +2,22 @@ import { readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
-import { area, consoleErrors, content as frame, list, record } from "./kb";
+import { area, consoleErrors, content as frame, leaf, list, record, row, tab } from "./kb";
 
 // The Knowledge site (SPEC-0135 R9) on the legacy fixture (testdata/ao-kb-legacy, AO schema 5),
 // served by playwright.ao-kb.config.ts's second server. The topic map, the holdings matrix, and
-// Sources by date are the Knowledge page's three tabs.
+// Sources by date are three of the Knowledge page's tabs.
 
-async function assertionsShown(page: Page) {
-  const heading = frame(page).getByRole("region", { name: "Assertions", exact: true });
-  await expect(heading).toBeVisible();
+/** A list says how many it holds; it draws the first 40. */
+const listed = (page: Page, count: string) =>
+  expect(frame(page).getByRole("status").filter({ hasText: count })).toHaveText(count);
 
-  return heading.locator("tbody tr");
-}
+const h1 = (page: Page, name: string) =>
+  frame(page).getByRole("heading", { name, exact: true, level: 1 });
+
+/** Opens the record beside a list on its own page. */
+const openLeaf = (page: Page) =>
+  leaf(page).getByRole("link", { name: "Open", exact: true }).click();
 
 for (const source of ["artifacts/plans/service-plan.md", "sources/documents/schedule-memo.md"]) {
   test(`an HTML link from ${source} opens the boarding section`, async ({ page }) => {
@@ -38,58 +42,54 @@ test("Knowledge to concept to assertion to source, and Back", async ({ page }) =
   const errors = consoleErrors(page);
   await page.goto(area("overview"));
   const f = frame(page);
-  await expect(f.getByRole("heading", { name: "Knowledge", exact: true })).toBeVisible();
-  await expect(f.getByText("What the KB holds:")).toBeVisible();
-  await expect(f.getByRole("link", { name: "43 assertions", exact: true })).toHaveAttribute(
+  await expect(h1(page, "Knowledge")).toBeVisible();
+  await expect(
+    f.getByText("1 of 43 claims is in no topic. 4 topics, with 2 recorded links between them."),
+  ).toBeVisible();
+  await expect(f.getByRole("link", { name: "All 43 claims", exact: true })).toHaveAttribute(
     "href",
     /presentation=ao-kb\.assertions/,
   );
-  await expect(f.getByRole("tab")).toHaveText(["Topics", "Holdings by topic", "Sources by date"]);
-  await expect(f.getByRole("heading", { name: /^Topics and how they connect/ })).toBeVisible();
-  await expect(f.getByText("42 of 43 assertions belong to at least one concept.")).toBeVisible();
+  await expect(tab(page, /^(Topics|Map|Holdings|Sources)/)).toHaveCount(4);
 
-  // The map is one tab stop; its first mark is the concept with the most members.
-  const map = f.getByRole("group", { name: /^Topic map, 4 concepts/ });
+  // The map is one tab stop; its first mark is the topic with the most claims.
+  await tab(page, "Map").click();
+  const map = f.getByRole("group", { name: /^Topic map, 4 topics/ });
   await map.getByRole("link").first().focus();
   await expect(f.getByRole("tooltip")).toContainText("Timetable");
   await page.keyboard.press("ArrowRight");
   await expect(f.getByRole("tooltip")).toContainText("Tickets");
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Enter");
+  await expect(
+    leaf(page).getByRole("heading", { name: "Timetable", exact: true, level: 2 }),
+  ).toBeVisible();
+  await openLeaf(page);
   await expect(page).toHaveURL(/note=concepts%2Ftimetable.md/);
+  await expect(h1(page, "Timetable")).toBeVisible();
+  await expect(f.getByRole("heading", { name: "Statements 7", level: 2 })).toBeVisible();
+  await row(page, "Where it sits").getByRole("button").click();
   await expect(
-    frame(page).getByRole("heading", { name: "Timetable", exact: true, level: 1 }),
-  ).toBeVisible();
-  await expect(
-    frame(page).getByRole("heading", { name: /What the KB says about it/ }),
-  ).toBeVisible();
-  await expect(
-    frame(page).getByRole("group", {
-      name: "Where it sits on the topic map. Arrow keys move between concepts by member count; Enter opens one.",
+    leaf(page).getByRole("group", {
+      name: "Where it sits on the topic map. Arrow keys move between topics by number of claims; Enter opens one.",
     }),
   ).toBeVisible();
 
-  await frame(page).getByRole("link", { name: "Body linked", exact: true }).click();
-  await expect(
-    frame(page).getByRole("heading", { name: "Body linked", exact: true, level: 1 }),
-  ).toBeVisible();
-  await expect(frame(page).getByText("fact · Statements")).toBeVisible();
-  const sources = frame(page).getByRole("region", { name: "Sources", exact: true });
-  await expect(sources.getByText("No passage locator recorded", { exact: true })).toBeVisible();
-  await expect(sources.getByText("Recorded date", { exact: true })).toBeVisible();
-  await sources.getByRole("link", { name: "Open in source", exact: true }).click();
-  await expect(
-    frame(page).getByRole("heading", { name: "ferry handbook", exact: true, level: 1 }),
-  ).toBeVisible();
+  await row(page, /^FactBody linked/)
+    .getByRole("link")
+    .click();
+  await openLeaf(page);
+  await expect(h1(page, "Body linked")).toBeVisible();
+  const source = row(page, "ferry handbook");
+  await expect(source).toContainText("No passage recorded");
+  await expect(source).toContainText("Nov 20");
+  await leaf(page).getByRole("link", { name: "Open in source", exact: true }).click();
+  await expect(h1(page, "ferry handbook")).toBeVisible();
 
   await page.goBack();
-  await expect(
-    frame(page).getByRole("heading", { name: "Body linked", exact: true, level: 1 }),
-  ).toBeVisible();
+  await expect(h1(page, "Body linked")).toBeVisible();
   await page.goBack();
-  await expect(
-    frame(page).getByRole("heading", { name: "Timetable", exact: true, level: 1 }),
-  ).toBeVisible();
+  await expect(h1(page, "Timetable")).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -103,57 +103,57 @@ test("a matrix cell, by keyboard, opens a list whose count is the cell's", async
   for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
 
   await expect(frame(page).getByRole("tooltip")).toContainText("Timetable · rule");
-  await expect(frame(page).getByRole("tooltip")).toContainText("21 assertions");
+  await expect(frame(page).getByRole("tooltip")).toContainText("21 claims");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/presentation=ao-kb.assertions/);
   await expect(page).toHaveURL(/assertionKind=rule/);
   await expect(page).toHaveURL(/concept=concepts%2Ftimetable.md/);
-  await expect(await assertionsShown(page)).toHaveCount(21);
+  await listed(page, "21 assertions");
   expect(errors).toEqual([]);
 });
 
 test("the stored-confidence cell lists hypothesis and guess for its concept", async ({ page }) => {
   await page.goto(area("overview", { tab: "holdings" }));
 
-  const row = frame(page)
+  const timetable = frame(page)
     .getByRole("row")
     .filter({ has: frame(page).getByRole("rowheader", { name: "Timetable" }) });
 
-  const cell = row.getByRole("gridcell").last();
+  const cell = timetable.getByRole("gridcell").last();
   await expect(cell).toHaveAttribute(
     "aria-label",
-    /Stored confidence: hypothesis or guess, 3 assertions/,
+    /Stored confidence: hypothesis or guess, 3 claims/,
   );
   await cell.click();
   await expect(page).toHaveURL(/confidence=hypothesis%2Cguess/);
-  await expect(await assertionsShown(page)).toHaveCount(3);
+  await listed(page, "3 assertions");
 });
 
 test("a concept's count on Concepts agrees with the Assertions list filtered by it", async ({
   page,
 }) => {
   await page.goto(list("concept"));
-
-  const link = frame(page)
-    .getByRole("region", { name: "Concepts", exact: true })
-    .getByRole("link", { name: /^Browse \d+ assertions for Timetable$/ });
-
-  const name = await link.getAttribute("aria-label");
-  const count = Number(/Browse (\d+)/.exec(name ?? "")![1]);
-  expect(count).toBe(31);
-  await link.click();
-  await expect(await assertionsShown(page)).toHaveCount(count);
+  await expect(row(page, "Timetable")).toContainText("31");
+  await row(page, "Timetable").getByRole("link").click();
+  await leaf(page).getByRole("link", { name: "31 claims", exact: true }).click();
+  await listed(page, "31 assertions");
 });
 
-test("a breakdown count opens a list of that many, keeping the other filters", async ({ page }) => {
+test("a kind in the menu lists as many as it counts, keeping the other filters", async ({
+  page,
+}) => {
   await page.goto(list("assertion", { concept: "concepts/timetable.md" }));
-  await expect(await assertionsShown(page)).toHaveCount(31);
-  const breakdown = frame(page).locator(".ak-breakdown");
-  await expect(breakdown).toContainText("Intent and rules 22");
-  await breakdown.getByRole("link", { name: "decision 1", exact: true }).click();
+  await listed(page, "31 assertions");
+  const kind = frame(page).getByRole("combobox", { name: "Kind" });
+  await expect(kind.locator("optgroup", { hasText: "Rule" })).toHaveAttribute(
+    "label",
+    /Intent and rules/,
+  );
+  await expect(kind.getByRole("option", { name: "Decision (1)" })).toBeAttached();
+  await kind.selectOption("decision");
   await expect(page).toHaveURL(/assertionKind=decision/);
   await expect(page).toHaveURL(/concept=concepts%2Ftimetable.md/);
-  await expect(await assertionsShown(page)).toHaveCount(1);
+  await listed(page, "1 assertion");
 });
 
 test("a Curation gap opens its list, and suggestions keep their recorded statuses", async ({
@@ -162,25 +162,24 @@ test("a Curation gap opens its list, and suggestions keep their recorded statuse
   const errors = consoleErrors(page);
   await page.goto(area("review"));
   const f = frame(page);
-  await expect(f.getByRole("tab", { name: /^Gaps & drift/ })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  await expect(f.getByText("Recorded values: high 1")).toBeVisible();
-  await f.getByRole("link", { name: "Assertions in no concept", exact: true }).click();
+  await expect(tab(page, /^Gaps/)).toHaveAttribute("aria-selected", "true");
+
+  const band = (name: string) =>
+    f.getByRole("row").filter({ has: f.getByRole("heading", { name, exact: true, level: 2 }) });
+
+  await expect(row(page, "Fare is flat").last()).toBeVisible();
+  await band("Claims in no topic 1").getByRole("link", { name: "Claims" }).click();
   await expect(page).toHaveURL(/gap=assertion-no-concept/);
-  await expect(await assertionsShown(page)).toHaveCount(1);
-  await expect(frame(page).getByRole("link", { name: "Orphan claim", exact: true })).toBeVisible();
+  await listed(page, "1 assertion");
+  await expect(row(page, "Orphan claim")).toBeVisible();
   await page.goBack();
-  await frame(page).getByRole("link", { name: "Sources with no date at all", exact: true }).click();
+  await f.getByRole("link", { name: "Sources", exact: true }).last().click();
   await expect(page).toHaveURL(/presentation=ao-kb.sources/);
-  await expect(frame(page).getByRole("heading", { name: /^Sources/, level: 1 })).toContainText("2");
   await page.goto(area("review", { tab: "suggestions" }));
-  await expect(frame(page).getByRole("heading", { name: /^Suggestions/ })).toContainText(
-    "2 pending",
-  );
-  await expect(frame(page).getByRole("heading", { name: /^parked/ })).toBeVisible();
-  await expect(frame(page).getByText(/Archived submissions .* are not listed/)).toBeVisible();
+  await expect(f.getByText("2 suggestions wait on a review.")).toBeVisible();
+  await expect(band("Pending suggestions 2")).toBeVisible();
+  await expect(band("Parked suggestions 1")).toBeVisible();
+  await expect(f.getByText(/Archived suggestions.* are not listed/)).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -195,21 +194,26 @@ test("Sources by date is one tab stop; arrows move by date and Enter opens a sou
   await expect(frame(page).getByRole("tooltip")).toContainText("Recorded date");
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
+  await expect(leaf(page).getByRole("heading", { name: "storm briefing", level: 2 })).toBeVisible();
+  await openLeaf(page);
   await expect(page).toHaveURL(/presentation=ao-kb.source/);
 });
 
 for (const [slug, inline, landing] of [
-  ["recorded-passage", "Recorded passage", "Recorded passage"],
-  ["bad-locator", "Unresolved source/locator", "Nothing is highlighted"],
-  ["not-body-linked", "No passage locator recorded", "This source does not link to the assertion."],
-  ["body-linked", "No passage locator recorded", "This source links to the assertion here"],
+  ["recorded-passage", "Lines", "It cites these words:"],
+  ["bad-locator", "Passage not found", "Passage not found, so nothing is marked."],
+  [
+    "not-body-linked",
+    "No passage recorded",
+    "This source does not link to the claim, and no passage is recorded.",
+  ],
+  ["body-linked", "No passage recorded", "The place the note links to it is marked below."],
 ] as const) {
   test(`Open in source: ${slug} passes the assertion and lands on its state`, async ({ page }) => {
     const assertion = `assertions/${slug}.md`;
     await page.goto(record(assertion));
-    const sources = frame(page).getByRole("region", { name: "Sources", exact: true });
-    await expect(sources.getByText(inline, { exact: true })).toBeVisible();
-    await sources.getByRole("link", { name: "Open in source", exact: true }).click();
+    await expect(frame(page).locator('[data-row^="citation:"]:visible')).toContainText(inline);
+    await leaf(page).getByRole("link", { name: "Open in source", exact: true }).click();
     await expect(page).toHaveURL(/presentation=ao-kb\.source/);
     expect(new URL(page.url()).searchParams.get("assertion")).toBe(assertion);
     await expect(frame(page).getByRole("status").filter({ hasText: "Opened from" })).toContainText(
@@ -226,7 +230,6 @@ for (const [slug, inline, landing] of [
     await expect(
       marks.getByRole("link", { name: "the boarding claim", exact: true }),
     ).toHaveAttribute("href", /note=assertions%2Fbody-linked\.md/);
-    await expect(marks).toContainText("This source links to the assertion here");
     await expect(marks).toBeInViewport();
     await expect(frame(page).locator(".ak-body pre code")).toContainText("[[body-linked]]");
     await expect(frame(page).locator(".ak-body pre a")).toHaveCount(0);
@@ -242,27 +245,24 @@ for (const [slug, inline, landing] of [
 
 test("a cited source that does not resolve offers no Open in source", async ({ page }) => {
   await page.goto(record("assertions/missing-source.md"));
-  const sources = frame(page).getByRole("region", { name: "Sources", exact: true });
-  await expect(
-    sources.getByText("The cited source does not resolve", { exact: true }),
-  ).toBeVisible();
-  await expect(sources.getByRole("link", { name: "Open in source" })).toHaveCount(0);
+  await expect(row(page, "no-such-source")).toContainText("Source not found");
+  await expect(leaf(page)).toContainText("The source it names was not found");
+  await expect(leaf(page).getByRole("link", { name: "Open in source" })).toHaveCount(0);
 });
 
 test("a filtered list survives a reload and a copied URL", async ({ page, context }) => {
   await page.goto(list("assertion", { concept: "concepts/timetable.md", assertionKind: "rule" }));
-  await expect(await assertionsShown(page)).toHaveCount(21);
+  await listed(page, "21 assertions");
   await page.reload();
-  await expect(await assertionsShown(page)).toHaveCount(21);
+  await listed(page, "21 assertions");
   const copy = await context.newPage();
   await copy.goto(page.url());
-  await expect(await assertionsShown(copy)).toHaveCount(21);
+  await listed(copy, "21 assertions");
   await copy.close();
 });
 
 test("a source's assertion param survives a reload and a copied URL", async ({ page, context }) => {
-  const linked = (p: Page) =>
-    frame(p).getByText("This source links to the assertion here", { exact: true });
+  const linked = (p: Page) => leaf(p).getByText("The place the note links to it is marked below.");
 
   await page.goto(
     record("sources/documents/ferry-handbook.md", "source", {
@@ -290,7 +290,7 @@ test("a source keeps its scroll position when an edit shifts the citation highli
   const updated = original.replace("\n- Boarding:", `${"\n".repeat(100)}- Updated boarding:`);
   expect(updated).not.toBe(original);
 
-  await page.setViewportSize({ width: 1280, height: 400 });
+  await page.setViewportSize({ width: 1280, height: 320 });
   await page.goto(
     `/notes?note=${note}&presentation=ao-kb.source&assertion=assertions/body-linked.md`,
   );
@@ -298,15 +298,18 @@ test("a source keeps its scroll position when an edit shifts the citation highli
   const mark = f.locator(".rz-markdown-mark:visible");
   await expect(mark).toContainText("Boarding:");
   await expect(mark).toBeInViewport();
-  const citing = f.getByRole("region", { name: "Assertions that cite it" });
-  const nextAssertion = citing.getByRole("link", { name: "Handbook rule 01", exact: true });
-  await expect(nextAssertion).toBeVisible();
+  const nextAssertion = row(page, "Handbook rule 01").getByRole("link");
+  await expect(nextAssertion).toBeAttached();
+
+  // The note scrolls in its own surface beside the list.
+  const scroller = f.locator(".rz-leaf-scroll:visible");
 
   const offset = await mark.evaluate((el) => {
-    const win = el.ownerDocument.defaultView!;
-    win.scrollTo(0, Math.ceil(win.scrollY + el.getBoundingClientRect().bottom + 100));
+    const surface = el.closest(".rz-leaf-scroll")!;
+    const below = el.getBoundingClientRect().bottom - surface.getBoundingClientRect().top;
+    surface.scrollTop += Math.ceil(below + 100);
 
-    return win.scrollY;
+    return surface.scrollTop;
   });
 
   await expect(mark).not.toBeInViewport();
@@ -316,14 +319,16 @@ test("a source keeps its scroll position when an edit shifts the citation highli
     await rename(`${file}.tmp`, file);
     await expect(mark).toContainText("Updated boarding:", { timeout: 15000 });
     await expect(mark.getByRole("link", { name: "the boarding claim" })).toBeVisible();
-    expect(await mark.evaluate((el) => el.ownerDocument.defaultView!.scrollY)).toBe(offset);
+    // The note is briefly shorter until its citation is read again.
+    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(offset);
     await expect(mark).not.toBeInViewport();
 
+    // The rest only follows links, so it gets a window tall enough to show them.
+    await page.setViewportSize({ width: 1280, height: 800 });
     await nextAssertion.click();
-    await f
-      .getByRole("region", { name: "Sources", exact: true })
-      .getByRole("link", { name: "Open in source", exact: true })
-      .click();
+    await openLeaf(page);
+    await expect(h1(page, "Handbook rule 01")).toBeVisible();
+    await leaf(page).getByRole("link", { name: "Open in source", exact: true }).click();
     await expect(page).toHaveURL(/[?&]assertion=assertions%2Fhandbook-rule-01\.md/);
     await expect(mark).toContainText("Fares:");
     await expect(mark).toBeInViewport();
@@ -333,7 +338,7 @@ test("a source keeps its scroll position when an edit shifts the citation highli
   }
 });
 
-const tab = (page: Page, name: RegExp) =>
+const noteTab = (page: Page, name: RegExp) =>
   page.getByRole("tablist", { name: "Open notes" }).getByRole("tab", { name });
 
 // A marker set in the experience frame's window on the first call; a new frame would not have it.
@@ -353,39 +358,36 @@ test("records opened in new tabs share one experience frame, and each tab return
 }) => {
   const errors = consoleErrors(page);
 
-  const recordHeading = (name: string) =>
-    frame(page).getByRole("heading", { name, exact: true, level: 1 });
-
   const landing = frame(page).getByRole("status").filter({ hasText: "Opened from" });
 
-  const map = frame(page).getByRole("group", { name: /^Topic map, 4 concepts/ });
+  const map = frame(page).getByRole("group", { name: /^Topic map, 4 topics/ });
 
-  await page.goto(area("overview"));
-  await expect(frame(page).getByRole("heading", { name: "Knowledge", exact: true })).toBeVisible();
+  await page.goto(area("overview", { tab: "map" }));
+  await expect(h1(page, "Knowledge")).toBeVisible();
   const identity = await frameIdentity(page);
 
   // Each record opens in a tab of its own: Timetable from the Knowledge page, then an assertion
   // and its source.
   await map.getByRole("link").first().focus();
   await page.keyboard.press("Enter");
-  await expect(recordHeading("Timetable")).toBeVisible();
-  await frame(page).getByRole("link", { name: "Body linked", exact: true }).click();
-  await frame(page)
-    .getByRole("region", { name: "Sources", exact: true })
-    .getByRole("link", { name: "Open in source", exact: true })
+  await openLeaf(page);
+  await expect(h1(page, "Timetable")).toBeVisible();
+  await row(page, /^FactBody linked/)
+    .getByRole("link")
     .click();
-  await expect(recordHeading("ferry handbook")).toBeVisible();
-  await expect(landing).toContainText("This source links to the assertion here");
+  await openLeaf(page);
+  await expect(h1(page, "Body linked")).toBeVisible();
+  await leaf(page).getByRole("link", { name: "Open in source", exact: true }).click();
+  await expect(h1(page, "ferry handbook")).toBeVisible();
+  await expect(landing).toContainText("The place the note links to it is marked below.");
 
   // Two retained source pages each keep their own citation target and scroll position.
-  await tab(page, /^Timetable/).click();
-  await frame(page).getByRole("link", { name: "winter-schedule-thin", exact: true }).click();
-  await expect(recordHeading("Winter schedule thin")).toBeVisible();
-  await frame(page)
-    .getByRole("region", { name: "Sources", exact: true })
-    .getByRole("link", { name: "Open in source", exact: true })
-    .click();
-  await expect(recordHeading("schedule memo")).toBeVisible();
+  await noteTab(page, /^Timetable/).click();
+  await row(page, "Winter schedule thin").getByRole("link").click();
+  await openLeaf(page);
+  await expect(h1(page, "Winter schedule thin")).toBeVisible();
+  await leaf(page).getByRole("link", { name: "Open in source", exact: true }).click();
+  await expect(h1(page, "schedule memo")).toBeVisible();
   const activeMark = frame(page).locator(".rz-markdown-mark:visible");
   await expect(activeMark).toHaveCount(1);
   await expect(
@@ -394,41 +396,45 @@ test("records opened in new tabs share one experience frame, and each tab return
   await expect(activeMark).toBeInViewport();
 
   // From the Knowledge page again, Tickets.
-  await tab(page, /^Knowledge$/).click();
+  await noteTab(page, /^Knowledge$/).click();
   await map.getByRole("link").first().focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
-  await expect(recordHeading("Tickets")).toBeVisible();
-  await expect(tab(page, /Tickets/)).toHaveAttribute("aria-selected", "true");
+  await expect(leaf(page).getByRole("heading", { name: "Tickets", level: 2 })).toBeVisible();
+  await openLeaf(page);
+  await expect(h1(page, "Tickets")).toBeVisible();
+  await expect(noteTab(page, /Tickets/)).toHaveAttribute("aria-selected", "true");
 
   // Returning to a tab shows its record; the source keeps the assertion it was opened from.
-  await tab(page, /ferry handbook/i).click();
-  await expect(recordHeading("ferry handbook")).toBeVisible();
-  await expect(landing).toContainText("This source links to the assertion here");
+  await noteTab(page, /ferry handbook/i).click();
+  await expect(h1(page, "ferry handbook")).toBeVisible();
+  await expect(landing).toContainText("The place the note links to it is marked below.");
   await expect(activeMark).toHaveCount(1);
   await expect(
     activeMark.getByRole("link", { name: "the boarding claim", exact: true }),
   ).toBeVisible();
   await expect(activeMark).toBeInViewport();
-  await tab(page, /schedule memo/i).click();
+  await noteTab(page, /schedule memo/i).click();
   await expect(
     activeMark.getByRole("link", { name: "Winter crossings", exact: true }),
   ).toBeVisible();
   await expect(activeMark).toBeInViewport();
-  await tab(page, /^Timetable/).click();
-  await expect(recordHeading("Timetable")).toBeVisible();
-  await tab(page, /Tickets/).click();
-  await expect(recordHeading("Tickets")).toBeVisible();
+  await noteTab(page, /^Timetable/).click();
+  await expect(h1(page, "Timetable")).toBeVisible();
+  await noteTab(page, /Tickets/).click();
+  await expect(h1(page, "Tickets")).toBeVisible();
 
   await expect(page.locator("main iframe:not(.panel-frame)")).toHaveCount(1);
   expect(await frameIdentity(page)).toBe(identity);
   expect(errors).toEqual([]);
 });
 
-const scopedMap = (page: Page, path: string, view: string) =>
-  page
-    .goto(record(path, view))
-    .then(() => frame(page).getByRole("region", { name: "Where it sits on the topic map" }));
+const scopedMap = async (page: Page, path: string, view: string) => {
+  await page.goto(record(path, view));
+  await row(page, "Where it sits").getByRole("button").click();
+
+  return leaf(page).getByRole("region", { name: "Where it sits on the topic map" });
+};
 
 test("a scoped map's caption names only what it draws", async ({ page }) => {
   const section = await scopedMap(page, "concepts/timetable.md", "concept");
@@ -437,19 +443,17 @@ test("a scoped map's caption names only what it draws", async ({ page }) => {
   await expect(map.locator(".ak-node-faint")).toHaveCount(0);
   await expect(map.locator("line")).toHaveCount(2);
   const caption = section.locator(".rz-caption");
-  await expect(caption).toContainText(
-    "Lines are the Related Concepts people recorded between the concepts drawn.",
-  );
-  await expect(caption).toContainText("1 other concept of the KB lies outside this crop.");
+  await expect(caption).toContainText("Lines join the topics recorded as related.");
+  await expect(caption).toContainText("1 other topic of the KB lies outside this crop.");
   await expect(caption).not.toContainText("faint");
 });
 
 // Weather has no Related Concepts and sits apart; storm-briefing is cited by no assertion in a
 // concept; fare-review's scope is one concept with nothing near it.
 for (const [path, view, text] of [
-  ["concepts/weather.md", "concept", "No other concept falls inside its crop"],
-  ["artifacts/reviews/fare-review.md", "artifact", "No other concept falls inside its crop"],
-  ["sources/meetings/storm-briefing.md", "source", "This record's scope holds no concept"],
+  ["concepts/weather.md", "concept", "No other topic falls inside its crop"],
+  ["artifacts/reviews/fare-review.md", "artifact", "No other topic falls inside its crop"],
+  ["sources/meetings/storm-briefing.md", "source", "This record's scope holds no topic"],
 ] as const) {
   test(`${path} has nothing to draw on its scoped map, and says why`, async ({ page }) => {
     const section = await scopedMap(page, path, view);
@@ -457,8 +461,14 @@ for (const [path, view, text] of [
     await expect(note).toContainText("Not enough to draw yet");
     await expect(note).toContainText(text);
     await expect(section.locator("svg")).toHaveCount(0);
+
+    // The two with no dated source say so too, in place of an axis with nothing marked on it.
+    if (view !== "source")
+      await expect(
+        leaf(page).getByRole("region", { name: "When its sources are dated" }).getByRole("note"),
+      ).toContainText("This record's scope holds no dated source to mark among the 5");
     await note.getByRole("link", { name: /the KB's topic map/i }).click();
-    await expect(page).toHaveURL(/view=ao-kb.overview/);
+    await expect(page).toHaveURL(/view=ao-kb.overview&tab=map/);
   });
 }
 
@@ -480,21 +490,15 @@ test("Curation discloses incomplete document counts", async ({ page }) => {
     await route.fulfill({ response, json: body });
   });
   await page.goto(area("review", { tab: "suggestions" }));
-  await expect(frame(page).getByRole("alert")).toContainText(
-    "submission read 5,000 records (capped)",
-  );
-  await expect(frame(page).getByRole("alert")).toContainText(
-    "Counts below cover only what was read.",
+  await expect(frame(page).getByRole("status").filter({ hasText: "Incomplete" })).toHaveText(
+    "Incomplete: submission read 5,000 records (capped). Counts here cover only what was read.",
   );
 });
 
 test("a topic row exposes the records behind its member count", async ({ page, request }) => {
   await page.goto(area("overview"));
 
-  const topic = frame(page)
-    .getByRole("table", { name: "Concepts with member and Related Concepts counts" })
-    .getByRole("row")
-    .filter({ hasText: "Timetable" });
+  const topic = row(page, "Timetable");
 
   await expect(topic).toBeVisible();
   const descriptor = await topic.getAttribute("data-rhizome-cite");

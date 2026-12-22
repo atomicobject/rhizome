@@ -767,7 +767,7 @@ describe("usePaneStack model bug paths", () => {
     const view = render(<Tab anchor={null} />);
     await screen.findByText("Alpha body");
     view.rerender(<Tab anchor={null} editSession={STAGED_EDIT} />);
-    await screen.findByText("read failed");
+    await screen.findByTitle("read failed");
     view.rerender(
       <Tab anchor={null} editSession={{ ...STAGED_EDIT, sessionId: "session-2", revision: 2 }} />,
     );

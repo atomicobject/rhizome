@@ -400,6 +400,11 @@ func orderedBuckets(rows []TableRow, field string, cap FieldCapability, override
 			out[idx].rows = append(out[idx].rows, row)
 		}
 	}
+	if field == parentNoteField && len(overrides) == 0 {
+		// Bands of parent notes follow the rows' own order, so the list's sort
+		// decides which note comes first.
+		return out
+	}
 	enumRanks := enumRankMap(cap)
 	if ranks := lifecycleGroupRanks(cap, generated); ranks != nil {
 		enumRanks = ranks
@@ -558,24 +563,6 @@ func enumOrderMap(cap FieldCapability) map[string]int {
 
 // groupLabel prefers an authored override, then an enum label, then the
 // bucket's own display label, such as a link target's title.
-func groupLabel(field string, value string, display string, cap FieldCapability, overrides map[string]viewconfig.GroupValueSpec) string {
-	if override, ok := overrides[groupOverrideKey(field, value)]; ok && strings.TrimSpace(override.Label) != "" {
-		return override.Label
-	}
-	for _, enumValue := range cap.EnumValues {
-		if enumValue.Value == value && strings.TrimSpace(enumValue.Label) != "" {
-			return enumValue.Label
-		}
-	}
-	if display != "" {
-		return display
-	}
-	if strings.TrimSpace(value) == "" {
-		return "(empty)"
-	}
-	return value
-}
-
 // rowRelationValues indexes a row's link values for field by their raw text.
 func rowRelationValues(row TableRow, field string, cap FieldCapability) map[string]TableRelationValue {
 	for _, key := range append([]string{field, cap.Key, cap.CanonicalField}, cap.SourceKeys...) {

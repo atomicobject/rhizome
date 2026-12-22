@@ -16,3 +16,4 @@ params:
   - { name: confidence, kind: string }
   - { name: gap, kind: string }
   - { name: product, kind: string }
+  - { name: record, kind: string }

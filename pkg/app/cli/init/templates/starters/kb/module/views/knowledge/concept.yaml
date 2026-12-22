@@ -9,4 +9,5 @@ mount:
   type: Concept
   default: true
 params:
+  - { name: record, kind: string }
   - { name: product, kind: string }

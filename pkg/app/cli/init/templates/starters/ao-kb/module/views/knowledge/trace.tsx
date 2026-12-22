@@ -1,10 +1,13 @@
+// Trace: one record in the middle, what it rests on to the left and what rests on it to the right,
+// or the same relationships as a list. Without a record to start from, it lists the ones to choose.
 import { contextOf } from "./lib/contexts.ts";
 import {
-  Count,
+  Band,
   DisclosureIcon,
-  Fact,
-  Facts,
+  Empty,
+  Ledger,
   NodeLink,
+  Row,
   Section,
   Segmented,
   graphql,
@@ -16,14 +19,18 @@ import {
   type ViewModuleProps,
 } from "@rhizome/kit";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { Fragment, useState } from "react";
+import type { ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
 import { DIRECTORY_QUERY, createReader, directory, type DirectoryData } from "./trace/data.ts";
 import { Graph, Legend } from "./trace/graph.tsx";
 import { readTypeSpecs, useBindingFreshness, useModelBindings } from "./data.tsx";
-import { ModelFreshness } from "./parts.tsx";
-import { columns } from "./trace/layout.ts";
-import { depth, label, queryBudget, type Record as KnowledgeRecord } from "./trace/model.ts";
-import { ExtractionHistory, Relationships } from "./trace/relationships.tsx";
+import { plural } from "./lib/labels.ts";
+import { NoMatch, useFreshnessNote } from "./parts.tsx";
+import { Count, Find, PageHead, Rule, Tools } from "./sheet.tsx";
+import { depth, label, queryBudget } from "./trace/model.ts";
+import type { Record as KnowledgeRecord, Stop } from "./trace/model.ts";
+import { Links, RecordMark } from "./trace/links.tsx";
 import { traverse } from "./trace/traverse.ts";
 import "./trace/style.css";
 
@@ -33,6 +40,22 @@ const HOPS = [1, 2, 3].map((n) => ({
   description: `${n} ${n === 1 ? "hop" : "hops"}`,
 }));
 const KNOWLEDGE = ["Assertion", "Source", "Concept", "Artifact"];
+/** The picker's groups, and the bands of the list a trace starts from. */
+const TYPES: [string, (type: string) => boolean][] = [
+  ["Claims", (t) => t === "Assertion"],
+  ["Sources", (t) => t === "Source"],
+  ["Topics", (t) => t === "Concept"],
+  ["Artifacts", (t) => t === "Artifact"],
+  ["Product model", (t) => !KNOWLEDGE.includes(t)],
+];
+const grouped = (records: KnowledgeRecord[]) =>
+  TYPES.map(([title, holds]) => ({
+    title,
+    rows: records.filter((r) => holds(r.__typename)),
+  })).filter((g) => g.rows.length);
+
+const TITLE = "Trace";
+const ABOUT = "What a record rests on, and what rests on it, one step at a time.";
 const focusQuery = (model: boolean) => `query TraceFocus($ref: String!) {
   node(ref: $ref) {
     __typename path title ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }
@@ -55,11 +78,7 @@ function TraceBody({
   model: boolean;
 }) {
   const params = useViewParams();
-  const notApplicable = useBindingFreshness().data?.state === "not applicable";
-  const focusPath =
-    typeof params.focus === "string"
-      ? params.focus
-      : listedRecords.find((r) => r.__typename === "Assertion")?.path;
+  const focusPath = typeof params.focus === "string" && params.focus ? params.focus : undefined;
   const listedFocus = listedRecords.find((r) => r.path === focusPath);
   const lookup = useGraphQL<{
     node:
@@ -92,14 +111,6 @@ function TraceBody({
       if (!focus) throw new Error("Choose a record to trace.");
       const reader = createReader(graphql, records, budget, model);
       const trace = await traverse(focus, { up, down, mentions, budget }, reader.read);
-      if (capped)
-        trace.stop ??= {
-          direction: "the requested scope",
-          hop: 0,
-          reason: "field",
-          detail:
-            "The reference directory reached its 200-identities-per-type ceiling; relationships outside that directory may be unavailable.",
-        };
       const reached = [...trace.nodes.values()].map((n) => n.record);
       const [specs, history] = await Promise.all([
         readTypeSpecs(
@@ -129,217 +140,297 @@ function TraceBody({
     setViewParams({ expand: [...expanded].join(",") });
   };
   const trace = result.data?.trace;
-  const counts = (lane: string) =>
-    trace ? [...trace.nodes.values()].filter((n) => n.lane === lane).length : 0;
-  const visible = trace ? columns(trace, up, down, expanded).shown.size : 0;
+  const freshness = useFreshnessNote();
+  const notApplicable = useBindingFreshness().data?.state === "not applicable";
+  const list = params.rows === true;
   const href = workspaceViewHref("ao-kb.trace", contextOf("ao-kb.trace"), {
     focus: focusPath ?? "",
     up,
     down,
     expand: [...expanded].join(","),
-    rows: params.rows === true,
+    rows: list,
     mentions,
   });
-  return (
+  const tools = (
+    <Tools>
+      <span className="ak-pick ao-trace-picker">
+        <select
+          aria-label="Trace focus"
+          value={focusPath ?? ""}
+          onChange={(event) => refocus(event.target.value)}
+        >
+          {!focus && <option value={focusPath ?? ""}>{focusPath || "Choose a record"}</option>}
+          {grouped(records).map((group) => (
+            <optgroup label={group.title} key={group.title}>
+              {group.rows.map((r) => (
+                <option key={r.path} value={r.path}>
+                  {label(r)}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+        <ChevronDown size={14} aria-hidden />
+      </span>
+      <Segmented
+        showLabel
+        label="Upstream"
+        value={String(up)}
+        options={HOPS}
+        onChange={(value) => setViewParams({ up: Number(value), expand: "" })}
+      />
+      <Segmented
+        showLabel
+        label="Downstream"
+        value={String(down)}
+        options={HOPS}
+        onChange={(value) => setViewParams({ down: Number(value), expand: "" })}
+      />
+      <label className="ao-trace-mentions">
+        <input
+          type="checkbox"
+          checked={mentions}
+          onChange={(event) => setViewParams({ mentions: event.target.checked })}
+        />
+        Topic mentions
+      </label>
+      {trace && (
+        <span className="ak-tools-end" role="status">
+          {plural(trace.nodes.size, "record")}, {plural(trace.edges.length, "relationship")}
+        </span>
+      )}
+    </Tools>
+  );
+  const notes = [
+    capped &&
+      "Incomplete: only the first 200 records of each type were read, so a link to any other may be missing.",
+    model && freshness,
+    trace?.stop && stopped(trace.stop, budget),
+  ].filter((note) => typeof note === "string");
+  const page = (children: ReactNode, tabs = false) => (
+    <main className="ak-sheet ao-trace">
+      <PageHead
+        title={TITLE}
+        about={ABOUT}
+        tabs={
+          tabs
+            ? {
+                label: "Trace as",
+                value: list ? "links" : "map",
+                options: [
+                  { value: "map", label: "Map" },
+                  { value: "links", label: "Links", count: trace?.edges.length },
+                ],
+                onChange: (value) => setViewParams({ rows: value === "links" }),
+              }
+            : undefined
+        }
+      />
+      {children}
+    </main>
+  );
+  const chooser = (
+    <Chooser records={records} capped={capped} onFocus={refocus} missing={focusPath} />
+  );
+  if (!focusPath) return page(chooser);
+  if (!focus && !lookup.isPending && !lookup.error) return page(chooser);
+  if (!focus)
+    return page(
+      <div className="ak-document">
+        {tools}
+        <Section title="Find the record" status={sectionStatus(lookup)} what="the record" />
+      </div>,
+    );
+  const link = (
+    <a className="ak-foot-end" href={href}>
+      Link to this trace
+    </a>
+  );
+  if (!trace)
+    return page(
+      <div className="ak-document">
+        {tools}
+        <Section title="Relationship navigation" status={sectionStatus(result)} what="the trace" />
+      </div>,
+      true,
+    );
+  if (list)
+    return page(
+      <>
+        {tools}
+        <Links
+          trace={trace}
+          records={[...records, ...[...trace.nodes.values()].map((n) => n.record)]}
+          extraction={focus.__typename === "Source" ? (result.data?.history ?? []) : []}
+          total={result.data?.extractionTotal ?? 0}
+          partial={notes.length > 0 && notes.join(" ")}
+          foot={link}
+          onFocus={refocus}
+        />
+      </>,
+      true,
+    );
+  return page(
     <>
-      <div className="ao-trace-toolbar">
-        <label className="ao-trace-picker">
-          Focus{" "}
-          <select
-            aria-label="Trace focus"
-            value={focusPath ?? ""}
-            onChange={(event) => refocus(event.target.value)}
-          >
-            {!focus && <option value={focusPath ?? ""}>{focusPath || "Choose a record"}</option>}
-            {[...KNOWLEDGE, "Product model"].map((type) => {
-              const group = records.filter((r) =>
-                type === "Product model"
-                  ? !KNOWLEDGE.includes(r.__typename)
-                  : r.__typename === type,
-              );
-              return (
-                group.length > 0 && (
-                  <optgroup label={type} key={type}>
-                    {group.map((r) => (
-                      <option key={r.path} value={r.path}>
-                        {label(r)}
-                      </option>
-                    ))}
-                  </optgroup>
-                )
-              );
-            })}
-          </select>
-        </label>
-        <Segmented
-          showLabel
-          label="Upstream"
-          value={String(up)}
-          options={HOPS}
-          onChange={(value) => setViewParams({ up: Number(value), expand: "" })}
+      {tools}
+      {notes.map((note) => (
+        <Rule key={note} alert>
+          {note}
+        </Rule>
+      ))}
+      <section className="ao-trace-room" aria-label="Relationship navigation">
+        <Graph
+          trace={trace}
+          up={up}
+          down={down}
+          expanded={expanded}
+          onExpand={expand}
+          onFocus={refocus}
+          active={active}
+          onActive={setActive}
         />
-        <Segmented
-          showLabel
-          label="Downstream"
-          value={String(down)}
-          options={HOPS}
-          onChange={(value) => setViewParams({ down: Number(value), expand: "" })}
-        />
-        <label className="ao-trace-mentions">
-          <input
-            type="checkbox"
-            checked={mentions}
-            onChange={(event) => setViewParams({ mentions: event.target.checked })}
-          />
-          Concept mentions
-        </label>
-        <a className="text-link text-sm" href={href}>
-          Link to this trace
-        </a>
+        <details className="ao-trace-details">
+          <summary>
+            <DisclosureIcon open={false} />
+            What this trace can and cannot show
+            {trace.diagnostics.length > 0 && ` · ${plural(trace.diagnostics.length, "diagnostic")}`}
+          </summary>
+          <p>
+            A line joins a record to the one it was reached from, and its arrow points the way the
+            link was written. A column shows six records until you ask for the rest. A trace reads
+            at most {budget} records.
+          </p>
+          <p>
+            Only links the model knows a direction for are followed. The others are at the end of
+            the Links tab, and any in the record’s own Connections section stay there.
+          </p>
+          {!model && (
+            <p>
+              {notApplicable
+                ? "Product model bindings are not applicable below schemaVersion 8, so model records are not traced."
+                : "Product model bindings are not ready, so model records are not traced."}
+            </p>
+          )}
+          {result.data?.connectionsRef && (
+            <NodeLink node={result.data.connectionsRef}>
+              Open this record’s Connections section
+            </NodeLink>
+          )}
+          {trace.diagnostics.length > 0 && (
+            <ul>
+              {trace.diagnostics.map((message) => (
+                <li key={message}>{message}</li>
+              ))}
+            </ul>
+          )}
+        </details>
+      </section>
+      <div className="ao-trace-foot">
+        <Legend />
+        {link}
       </div>
-      {capped && (
-        <p className="text-sm text-muted-foreground">
-          The picker and reference directory contain the first 200 identities per type. References
-          beyond that ceiling may remain unresolved; the graph is read separately by hop.
-        </p>
-      )}
-      {!focus && !!focusPath && !listedFocus && (lookup.isPending || lookup.error) ? (
-        <Section title="Find the focus" status={sectionStatus(lookup)} what="focus record" />
-      ) : !focus ? (
-        <p role="status">
-          {focusPath
-            ? `No record named ${focusPath} here`
-            : "No assertions here yet. Choose a source, concept, or artifact to trace."}
-        </p>
-      ) : (
-        <Section title="Relationship navigation" status={sectionStatus(result)} what="trace">
-          {() =>
-            trace && (
-              <>
-                <Facts note="Unique records include the focus. Counts cover the requested scope.">
-                  <Fact value={trace.nodes.size}>
-                    {trace.nodes.size === 1 ? "record" : "records"}
-                  </Fact>
-                  <Fact value={trace.edges.length}>
-                    {trace.edges.length === 1 ? "relationship" : "relationships"}
-                  </Fact>
-                </Facts>
-                <p className="ao-trace-count" aria-live="polite">
-                  <Count>{counts("up")}</Count> upstream within {up} {up === 1 ? "hop" : "hops"} ·{" "}
-                  <Count>{counts("related")}</Count> related · <Count>{counts("down")}</Count>{" "}
-                  downstream within {down} {down === 1 ? "hop" : "hops"}
-                  {trace.nodes.size > visible
-                    ? ` · ${trace.nodes.size - visible} ${trace.nodes.size - visible === 1 ? "record" : "records"} behind Show more`
-                    : ""}
-                </p>
-                {!model && (
-                  <p className="ao-trace-model">
-                    {notApplicable
-                      ? "Product model bindings are not applicable below schemaVersion 8, so model records are not traced."
-                      : "Product model bindings are not ready, so model records are not traced."}
-                  </p>
-                )}
-                {model && <ModelFreshness className="ao-trace-model" />}
-                {trace.stop && (
-                  <p className="ao-trace-incomplete" role="status">
-                    {trace.stop.reason === "budget"
-                      ? `Incomplete: the query stopped at its ${budget}-record budget while reading ${trace.stop.direction}${trace.stop.hop === 0 || trace.stop.direction === "related records" ? "" : ` hop ${trace.stop.hop}`}`
-                      : `Incomplete: a bounded relationship read stopped while reading ${trace.stop.direction}${trace.stop.hop === 0 || trace.stop.direction === "related records" ? "" : ` hop ${trace.stop.hop}`}. ${trace.stop.detail}`}{" "}
-                    Counts cover only what was read. Reduce depth or focus a closer record.
-                  </p>
-                )}
-                <Graph
-                  trace={trace}
-                  up={up}
-                  down={down}
-                  expanded={expanded}
-                  onExpand={expand}
-                  onFocus={refocus}
-                  active={active}
-                  onActive={setActive}
-                />
-                <Legend />
-                <p className="ao-trace-note">
-                  Each drawn line joins a record to the one it was reached from; arrows keep
-                  authored direction. Cards name that relationship and refocus this trace. Related
-                  records stay beside the focus. Links between boundary records requiring another
-                  hop are outside the count.
-                </p>
-                <Relationships
-                  trace={trace}
-                  records={[...records, ...[...trace.nodes.values()].map((n) => n.record)]}
-                  up={up}
-                  down={down}
-                  expanded={expanded}
-                  open={params.rows === true}
-                  onToggle={() => setViewParams({ rows: params.rows !== true })}
-                  active={active}
-                />
-                {focus.__typename === "Source" && (
-                  <ExtractionHistory
-                    source={focus}
-                    rows={result.data?.history ?? []}
-                    total={result.data?.extractionTotal ?? 0}
-                  />
-                )}
-                <details className="ao-trace-details">
-                  <summary>
-                    <DisclosureIcon open={false} />
-                    Read limits and declarations
-                    {trace.diagnostics.length ? ` · ${trace.diagnostics.length} diagnostics` : ""}
-                  </summary>
-                  <p>
-                    Query budget: {budget} unique record reads, including the focus and candidate
-                    owners. Each column displays six records until expanded. The identity directory
-                    contains at most 200 records per type and reads no relationships. Depth,
-                    expansion, and refocus each add a browser history entry.
-                  </p>
-                  <p>
-                    Only bound declarations participate. Unknown or unresolved body declarations
-                    remain inspectable in their authored Connections section; sequence-shaped
-                    frontmatter connections are not projected in this slice.
-                  </p>
-                  {result.data?.connectionsRef && (
-                    <NodeLink node={result.data.connectionsRef}>
-                      Inspect the focus record’s Connections section
-                    </NodeLink>
-                  )}
-                  {trace.diagnostics.length > 0 && (
-                    <ul>
-                      {trace.diagnostics.map((message) => (
-                        <li className="text-risk" key={message}>
-                          {message}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </details>
-              </>
-            )
-          }
-        </Section>
-      )}
-    </>
+    </>,
+    true,
   );
 }
+
+/** Why a trace is not whole, in one sentence. */
+const stopped = (stop: Stop, budget: number) => {
+  const where = `${stop.direction}${stop.hop === 0 || stop.direction === "related records" ? "" : ` hop ${stop.hop}`}`;
+  return `${
+    stop.reason === "budget"
+      ? `Incomplete: the query stopped at its ${budget}-record budget while reading ${where}.`
+      : `Incomplete: the read of ${where} stopped early. ${stop.detail}`
+  } Counts cover only what was read. Trace fewer hops, or start from a closer record.`;
+};
+
+/** Where a trace starts when no link names a record. */
+function Chooser({
+  records,
+  capped,
+  missing,
+  onFocus,
+}: {
+  records: KnowledgeRecord[];
+  capped: boolean;
+  /** The path a link asked for, when no record has it. */
+  missing?: string;
+  onFocus: (path: string) => void;
+}) {
+  const { find: raw } = useViewParams();
+  const find = typeof raw === "string" ? raw : "";
+  const text = find.trim().toLocaleLowerCase();
+  const rows = text
+    ? records.filter((r) =>
+        `${label(r)} ${r.headline ?? ""} ${r.aoId ?? ""}`.toLocaleLowerCase().includes(text),
+      )
+    : records;
+  return (
+    <Ledger
+      label="Records to trace"
+      columns={[{ label: "Choose a record to trace" }]}
+      partial={
+        missing
+          ? `No record named ${missing} here. Choose another below.`
+          : capped && "Only the first 200 records of each type are listed."
+      }
+      answer={
+        records.length > 0 && (
+          <Tools>
+            <Find
+              value={find}
+              onChange={(value) => setViewParams({ find: value || null }, { replace: true })}
+              placeholder="Find a record"
+              label="Find a record"
+            />
+            <Count n={rows.length} one="record" />
+          </Tools>
+        )
+      }
+    >
+      {grouped(rows).map((group) => (
+        <Fragment key={group.title}>
+          <Band title={group.title} count={group.rows.length} />
+          {group.rows.map((r) => (
+            <Row
+              key={r.path}
+              id={r.path}
+              mark={<RecordMark record={r} />}
+              title={label(r)}
+              onOpen={() => onFocus(r.path)}
+            />
+          ))}
+        </Fragment>
+      ))}
+      {!records.length && (
+        <Empty title="Nothing to trace yet">
+          Once the knowledge base has claims, sources or topics, start from any of them here to see
+          what it rests on.
+        </Empty>
+      )}
+      {records.length > 0 && !rows.length && <NoMatch what="record" />}
+    </Ledger>
+  );
+}
+
 export default function TracePage({ configuration }: ViewModuleProps) {
   const query = useGraphQL<DirectoryData>(DIRECTORY_QUERY);
   const bindings = useModelBindings();
-  return (
-    <main className="ao-trace">
-      {query.data && !query.error && bindings.data ? (
-        <TraceBody
-          {...directory(query.data)}
-          configuration={configuration}
-          model={bindings.data.ready}
-        />
-      ) : (
-        <Section
-          title="Trace a record"
-          status={sectionStatus(query, bindings)}
-          what="knowledge records"
-        />
-      )}
+  return query.data && !query.error && bindings.data ? (
+    <TraceBody
+      {...directory(query.data)}
+      configuration={configuration}
+      model={bindings.data.ready}
+    />
+  ) : (
+    <main className="ak-sheet ao-trace">
+      <PageHead title={TITLE} about={ABOUT} />
+      <Ledger
+        label="Records to trace"
+        what="the records"
+        columns={[{ label: "Choose a record to trace" }]}
+        status={sectionStatus(query, bindings)}
+      />
     </main>
   );
 }

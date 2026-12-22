@@ -1,13 +1,11 @@
 // Decisions: what is waiting on a call, on whom, and what it holds up. Tensions and conflicts,
 // open questions for meeting prep, scope calls, and the decision log beside the decision claims
 // not yet in it. The view writes nothing: every action is a request for an agent, naming the exact
-// records, sent to chat or copied through the kit's SendToChatButton.
+// records, sent to chat or copied.
 import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Fact,
-  Facts,
-  SectionBody,
+  Ledger,
   graphql,
   sectionStatus,
   useMarkReady,
@@ -23,7 +21,6 @@ import {
   SETTLING_FIELDS,
   claimBody,
   conflictOrder,
-  fullNames,
   indexClaims,
   inProduct,
   knowledgeProducts,
@@ -40,19 +37,16 @@ import {
   toScopeCall,
 } from "./lib/decisions.ts";
 import type { Claim } from "./lib/decisions.ts";
-import { Incomplete, productSlug, useKbFacts, useResolve, useSite } from "./site/data.tsx";
-import { AreaHeader, AreaTabs, ProductFilter } from "./area-tabs.tsx";
-import { ModelFreshness } from "./parts.tsx";
-import { modelRows } from "./delivery-parts.tsx";
-import { LOG, uniq } from "./decisions-parts.tsx";
+import { incompleteNote, productSlug, useKbFacts, useSite } from "./site/data.tsx";
+import { ProductPick } from "./products.tsx";
+import { useFreshnessNote } from "./parts.tsx";
+import { PageHead } from "./sheet.tsx";
+import { LOG, uniq, useNames } from "./decisions-parts.tsx";
 import type { Shared } from "./decisions-parts.tsx";
 import { QuestionsTab, ScopeTab } from "./decisions-tabs.tsx";
 import { LogTab } from "./decisions-log-tab.tsx";
 import { TensionsTab, tensionItems } from "./decisions-tensions.tsx";
 import type { Item } from "./decisions-tensions.tsx";
-import "./knowledge.css";
-import "./areas.css";
-import "./decisions.css";
 
 const PHASE_STATE = ".kb/config/phase-state.md";
 
@@ -85,7 +79,8 @@ type RawRecord = Parameters<typeof toModelQuestion>[0];
 async function readModelCalls() {
   const ref = "ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }";
   const { rows: kinds, incomplete } = await readKinds<RawRecord>(
-    ["question", "scope-question"], `title content ${ref}`,
+    ["question", "scope-question"],
+    `title content ${ref}`,
   );
   return {
     questions: (kinds.question ?? []).map(toModelQuestion),
@@ -102,10 +97,12 @@ async function readLogs(products: string[]) {
     { path: LOG, product: "" },
     ...products.map((product) => ({ path: `products/${product}/${LOG}`, product })),
   ];
-  const logs = await Promise.all(files.map(async (file) => {
-    const text = await readVaultText(file.path);
-    return text === undefined ? undefined : { ...file, entries: parseLog(text) };
-  }));
+  const logs = await Promise.all(
+    files.map(async (file) => {
+      const text = await readVaultText(file.path);
+      return text === undefined ? undefined : { ...file, entries: parseLog(text) };
+    }),
+  );
   return logs.filter((log) => log !== undefined);
 }
 
@@ -189,9 +186,14 @@ export async function readDecisions(
   const claimOf = indexClaims(claims);
   return {
     claims,
-    declaredProducts: [...knowledgeOwners, ...knowledge.all.flatMap((claim) => claim.products ?? [])],
+    declaredProducts: [
+      ...knowledgeOwners,
+      ...knowledge.all.flatMap((claim) => claim.products ?? []),
+    ],
     claimOf,
-    conflicts: knowledge.conflictEntry.map((entry) => toConflict(entry, claimOf)).sort(conflictOrder),
+    conflicts: knowledge.conflictEntry
+      .map((entry) => toConflict(entry, claimOf))
+      .sort(conflictOrder),
     tensions: phase ? parseTensions(phase) : [],
     logs,
     selectedProduct,
@@ -217,15 +219,20 @@ export function useDecisions() {
   });
 }
 // ---- The page
+const TITLE = "Decisions";
+const ABOUT = "What is waiting on a call, on whom, and what it holds up.";
+
 function Body({
   site,
   d,
   model,
+  partial,
   includeUntagged,
 }: {
   site: Site;
   d: Data;
   model?: ModelRow[];
+  partial?: string;
   includeUntagged: boolean;
 }) {
   const params = useViewParams(),
@@ -234,27 +241,12 @@ function Body({
   const products = useMemo(
     () =>
       uniq([...d.declaredProducts, ...d.claims.flatMap((c) => c.products)])
-        .filter((p) => p !== "*")
+        .filter((p) => p && p !== "*")
         .sort(),
     [d],
   );
-  const resolve = useResolve(site);
-  const rowOf = useMemo(() => modelRows(model), [model]);
-  const expand = useMemo(() => fullNames(d.claims), [d]);
-  const k: Shared = {
-    site,
-    d,
-    product,
-    rowOf,
-    pathOf: (target) => {
-      if (site.byPath.has(target)) return target;
-      if (site.byPath.has(`${target}.md`)) return `${target}.md`;
-      return resolve?.(target);
-    },
-    expand,
-    open: (tab, item) =>
-      setViewParams({ tab: tab === "tensions" ? null : tab, item: item ?? null }),
-  };
+  const names = useNames(site, d, model);
+  const { expand } = names;
   const shown = useMemo(() => {
     const all = tensionItems(d);
     const keep = (i: Item) => !i.products.length || inProduct(i.products, product);
@@ -268,7 +260,11 @@ function Body({
     };
   }, [d, product, expand, includeUntagged]);
   const logs = d.logs.filter((log) => !product || !log.product || log.product === product);
-  const TABS = [
+  const logged = loggedClaimPaths(
+    logs.flatMap((log) => log.entries),
+    d.claimOf,
+  );
+  const tabs = [
     { value: "tensions", label: "Tensions & conflicts", count: shown.items.open.length },
     {
       value: "questions",
@@ -276,59 +272,45 @@ function Body({
       count: shown.questions.filter((r) => openQuestion(r.claim)).length,
     },
     ...(d.scopeCalls ? [{ value: "scope", label: "Scope calls", count: shown.calls.length }] : []),
-    { value: "log", label: "Decision log", count: logs.reduce((sum, log) => sum + log.entries.length, 0) },
+    {
+      value: "log",
+      label: "Decision log",
+      count: logs.reduce((sum, log) => sum + log.entries.length, 0),
+    },
   ];
-  const tab = TABS.some((t) => t.value === params.tab) ? (params.tab as string) : "tensions";
-  const blocking = uniq(
-    shown.items.open.flatMap((i) =>
-      i.conflicts.filter((c) => c.open && c.blocking).map((c) => c.id),
-    ),
-  ).length;
-  const logged = loggedClaimPaths(logs.flatMap((log) => log.entries), d.claimOf);
-  return (
-    <>
-      <AreaHeader title="Decisions">
-        What is waiting on a call, on whom, and what it holds up.
-      </AreaHeader>
-      <Incomplete site={site} />
-      <Incomplete site={d} />
-      <ModelFreshness className="ak-incomplete" />
-      <Facts>
-        <Fact value={blocking} tone={blocking ? "risk" : undefined}>
-          blocking conflicts
-        </Fact>
-        <Fact value={TABS[1].count}>open questions</Fact>
-        {d.modelQuestions && (
-          <Fact
-            value={shown.questions.filter((r) => openQuestion(r.claim) && r.gates.length).length}
-          >
-            hold up model rows
-          </Fact>
-        )}
-        {d.scopeCalls && <Fact value={shown.calls.length}>scope calls</Fact>}
-        <Fact value={shown.decisions.filter((c) => !logged.has(c.path)).length}>
-          decisions not logged
-        </Fact>
-      </Facts>
-      <AreaTabs
-        label="Decisions perspective"
-        value={tab}
-        onChange={(t) => k.open(t)}
-        options={TABS}
-      />
-      <ProductFilter
+  const tab = tabs.some((t) => t.value === params.tab) ? (params.tab as string) : "tensions";
+  const k: Shared = {
+    ...names,
+    product,
+    partial,
+    products: (
+      <ProductPick
         products={products}
         value={product}
-        onChange={(v) => setViewParams({ product: v || null })}
+        onChange={(v) => setViewParams({ product: v })}
+      />
+    ),
+  };
+  return (
+    <>
+      <PageHead
+        title={TITLE}
+        about={ABOUT}
+        tabs={{
+          label: "Decisions perspective",
+          value: tab,
+          options: tabs,
+          onChange: (t) => setViewParams({ tab: t === "tensions" ? null : t, item: null }),
+        }}
       />
       {tab === "tensions" ? (
-        <TensionsTab k={k} items={shown.items} />
+        <TensionsTab key={tab} k={k} items={shown.items} />
       ) : tab === "questions" ? (
-        <QuestionsTab k={k} rows={shown.questions} />
+        <QuestionsTab key={tab} k={k} rows={shown.questions} />
       ) : tab === "scope" ? (
-        <ScopeTab k={k} calls={shown.calls} />
+        <ScopeTab key={tab} k={k} calls={shown.calls} />
       ) : (
-        <LogTab k={k} decisions={shown.decisions} logs={logs} logged={logged} />
+        <LogTab key={tab} k={k} decisions={shown.decisions} logs={logs} logged={logged} />
       )}
     </>
   );
@@ -339,29 +321,35 @@ export default function Decisions() {
     decisions = useDecisions(),
     model = useModel(),
     facts = useKbFacts(),
+    freshness = useFreshnessNote(),
     { product } = useViewParams(),
     markReady = useMarkReady();
   useEffect(() => {
     if (site && decisions.data && (!product || !facts.isPending)) markReady();
   }, [site, decisions.data, product, facts.isPending, markReady]);
+  const status = product ? sectionStatus(query, decisions, facts) : sectionStatus(query, decisions);
+  const partial = [
+    ...[site, decisions.data, model.data].map((read) => read && incompleteNote(read)),
+    freshness,
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
-    <main className="ak-page ak-site">
-      {model.data && <Incomplete site={model.data} />}
-      <SectionBody
-        status={product ? sectionStatus(query, decisions, facts) : sectionStatus(query, decisions)}
-        what="decisions"
-      >
-        {() =>
-          site && decisions.data && (
-            <Body
-              site={site}
-              d={decisions.data}
-              model={model.data?.rows}
-              includeUntagged={facts.data?.includeUntagged === true}
-            />
-          )
-        }
-      </SectionBody>
+    <main className="ak-sheet">
+      {status.status === "ready" && site && decisions.data ? (
+        <Body
+          site={site}
+          d={decisions.data}
+          model={model.data?.rows}
+          partial={partial || undefined}
+          includeUntagged={facts.data?.includeUntagged === true}
+        />
+      ) : (
+        <>
+          <PageHead title={TITLE} about={ABOUT} />
+          <Ledger label={TITLE} what="decisions" columns={[{ label: "Tension" }]} status={status} />
+        </>
+      )}
     </main>
   );
 }

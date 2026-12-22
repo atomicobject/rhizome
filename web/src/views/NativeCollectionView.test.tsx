@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { isJsonObject } from "../api/parse";
 import { queryKeys } from "../api/queryKeys";
 import type { OntologyEditSessionResponse, ViewExecuteRequest } from "../api/types";
-import { baseView, execution } from "../components/ConfiguredView.testFixtures";
+import { baseView, execution, leaf, secondRow } from "../components/ConfiguredView.testFixtures";
 import { ViewTab } from "../components/ViewTab";
 import { NativeCollectionView } from "./NativeCollectionView";
 import {
@@ -166,7 +166,6 @@ describe("NativeCollectionView records named on the URL", () => {
         choice={{ id: baseView.id, viewId: baseView.id, name: "Table", renderer: "table" }}
         context={{ kind: "standalone" }}
         active
-        embedded
         viewParams="records=specs%2Fa.md"
         services={{ session: null, vaultKey: "vault", onOpenNote: vi.fn(), onStageOps: vi.fn() }}
       />,
@@ -198,7 +197,6 @@ describe("NativeCollectionView records named on the URL", () => {
         choice={{ id: baseView.id, viewId: baseView.id, name: "Table", renderer: "table" }}
         context={{ kind: "standalone" }}
         active
-        embedded
         viewParams="records=specs%2Fa.md%0Aspecs%2Fb.md"
         services={{ session: null, vaultKey: "vault", onOpenNote: vi.fn(), onStageOps: vi.fn() }}
       />,
@@ -218,5 +216,70 @@ describe("NativeCollectionView records named on the URL", () => {
     // The host reads the URL again and draws the Table without the limit.
     fireEvent.click(screen.getByRole("button", { name: "Show all" }));
     expect(window.location.search).toBe("");
+  });
+
+  it("opens a linked record that the first page does not reach, and never another in its place", async () => {
+    const path = "docs/specs/zulu.md";
+    const row = { ...secondRow, ref: { notePath: path, kind: "NOTE" }, path, title: "Zulu Spec" };
+    preferenceServer(http);
+    http
+      .json("GET", "/api/v2/validate", { status: "never_ran", generation: 0 })
+      .on("POST", "/api/v1/validation/summaries", emptyValidationSummariesReply)
+      .on("POST", EXECUTE, (request) =>
+        jsonReply(
+          decodeJSONBody(request, isRequest).filters?.some(({ values }) => values?.includes(path))
+            ? execution([row])
+            : execution(),
+        ),
+      );
+
+    renderWithQueryClient(
+      <NativeCollectionView
+        view={{ id: baseView.id, name: baseView.name }}
+        definition={baseView}
+        choice={{ id: baseView.id, viewId: baseView.id, name: "Table", renderer: "table" }}
+        context={{ kind: "standalone" }}
+        active
+        viewParams={`record=${encodeURIComponent(path)}`}
+        services={{ session: null, vaultKey: "vault", onOpenNote: vi.fn(), onStageOps: vi.fn() }}
+      />,
+    );
+
+    expect(await screen.findByRole("link", { name: "Alpha Spec" })).toBeVisible();
+    await waitFor(() => expect(leaf()).toHaveTextContent("Zulu Spec"));
+    expect(screen.queryByRole("link", { name: "Zulu Spec", current: true })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Alpha Spec", current: true })).toBeNull();
+  });
+
+  it("offers a linked record that saved filters hide along with every other", async () => {
+    const path = "docs/specs/zulu.md";
+    const row = { ...secondRow, ref: { notePath: path, kind: "NOTE" }, path, title: "Zulu Spec" };
+    const onOpenNote = vi.fn();
+    preferenceServer(http).change(SCOPE, { "native.filters": [kept] });
+    http
+      .json("GET", "/api/v2/validate", { status: "never_ran", generation: 0 })
+      .on("POST", "/api/v1/validation/summaries", emptyValidationSummariesReply)
+      .on("POST", EXECUTE, (request) =>
+        jsonReply(
+          decodeJSONBody(request, isRequest).filters?.some(({ values }) => values?.includes(path))
+            ? execution([row])
+            : execution([]),
+        ),
+      );
+
+    renderWithQueryClient(
+      <NativeCollectionView
+        view={{ id: baseView.id, name: baseView.name }}
+        definition={baseView}
+        choice={{ id: baseView.id, viewId: baseView.id, name: "Table", renderer: "table" }}
+        context={{ kind: "standalone" }}
+        active
+        viewParams={`record=${encodeURIComponent(path)}`}
+        services={{ session: null, vaultKey: "vault", onOpenNote, onStageOps: vi.fn() }}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open it" }));
+    expect(onOpenNote).toHaveBeenCalledTimes(1);
   });
 });

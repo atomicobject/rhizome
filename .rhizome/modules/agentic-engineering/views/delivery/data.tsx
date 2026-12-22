@@ -9,12 +9,25 @@ import {
   buildContext,
   normalizePortfolio,
 } from "./lib/model.mjs";
+import { listed, reasonOf } from "./lib/answers.mjs";
 
 export type Context = ReturnType<typeof buildContext>;
 export type Portfolio = ReturnType<typeof normalizePortfolio>;
 export type Effort = Context["efforts"][number];
 export type Spec = Portfolio["specs"][number];
 export type Story = Portfolio["stories"][number];
+/** One spec as `ledgerRows` gives it: its stories with their states, and its efforts, oldest first. */
+export type SpecRow = Pick<Spec, "id" | "title" | "path" | "kind" | "status" | "lastUpdated"> & {
+  stories: (Pick<Story, "id" | "title" | "status"> & { state: { key: string; label: string } })[];
+  efforts: {
+    id: string;
+    name: string;
+    path: string;
+    position: string | null;
+    date: string | null;
+  }[];
+  open: number;
+};
 
 type Live = Parameters<typeof buildContext>[1];
 type History = Parameters<typeof buildContext>[2];
@@ -38,24 +51,29 @@ export function usePortfolio() {
     partial: true,
   });
   const owedItems = owed.data?.actionItem;
+  const owedCoverage = owed.data && typedRootCoverage(owed.data)?.actionItem;
   const owedReason = owed.error
     ? `owed checks not read (${owed.error.message}); the action-items add-on may be off`
-    : null;
+    : owedCoverage && owedCoverage.status !== "complete"
+      ? "owed checks not all read"
+      : null;
   const portfolio = useMemo(
     () =>
       query.data && !owed.isPending
-        ? normalizePortfolio(
-            Array.isArray(owedItems) ? { ...query.data, actionItem: owedItems } : query.data,
-          )
+        ? {
+            ...normalizePortfolio({ ...query.data, actionItem: owedItems }),
+            // Checks from a capped or failed read still show; only a whole read can say none are owed.
+            owedRead: Array.isArray(owedItems) && !owedReason,
+          }
         : null,
-    [query.data, owed.isPending, owedItems],
+    [query.data, owed.isPending, owedItems, owedReason],
   );
-  const partial = useMemo(() => {
+  const { notices, leftOut } = useMemo(() => {
     const out: string[] = [];
     const coverage = query.data
       ? { ...typedRootCoverage(query.data), ...(owed.data ? typedRootCoverage(owed.data) : {}) }
       : undefined;
-    for (const [alias, label] of Object.entries(ROOTS)) {
+    for (const [alias, [, label]] of Object.entries(ROOTS)) {
       const c = coverage?.[alias];
       if (c && c.status !== "complete")
         out.push(`Read ${c.returnedCount} ${label}; more exist, so ${label} counts are partial.`);
@@ -67,13 +85,19 @@ export function usePortfolio() {
       const f = failed.get(root) ?? { n: 0, why: e.message };
       failed.set(root, { ...f, n: f.n + 1 });
     }
-    for (const [root, { n, why }] of failed)
+    const leftOut = [...failed].map(([root, { n, why }]) => ({
+      what: `${n} ${(ROOTS[root] ?? ["record", "records"])[n === 1 ? 0 : 1]}`,
+      why,
+    }));
+    if (leftOut.length) {
+      const one = failed.size === 1 && [...failed.values()][0].n === 1;
       out.push(
-        `${n} ${(ROOTS[root] ?? ["record", "records"])[n === 1 ? 0 : 1]} could not be read whole and ${n === 1 ? "is" : "are"} left out (${why}).`,
+        `${listed(leftOut.map((l) => l.what))} could not be read whole and ${one ? "is" : "are"} left out.`,
       );
-    return out;
+    }
+    return { notices: out, leftOut };
   }, [query.data, query.partialErrors, owed.data, owed.partialErrors]);
-  return { query, portfolio, partial, owedReason };
+  return { query, portfolio, notices, leftOut, owedReason };
 }
 
 /** What the live read said about itself, as one sentence each for Git and for pull requests. */
@@ -84,11 +108,11 @@ export type LiveRead = {
 };
 
 /** Work on branches, worktrees and pull requests, from the in-flight action. */
-export function useLive(enabled = true) {
+export function useLive(enabled = true, every = 60_000) {
   const query = useActionQuery<NonNullable<Live>>(
     "agentic-engineering/in-flight",
     {},
-    { enabled, refetchInterval: 60_000, retry: false },
+    { enabled, refetchInterval: every, retry: false },
   );
   const read: LiveRead = {
     pending: enabled && query.isPending,
@@ -96,7 +120,7 @@ export function useLive(enabled = true) {
     gh: null,
   };
   if (enabled && !query.isPending) {
-    if (query.error) read.git = query.error.reason ?? query.error.message;
+    if (query.error) read.git = reasonOf(query.error);
     else if (!query.data?.read.git) read.git = query.data?.read.reason ?? "Git was not read";
     else if (!query.data.read.gh) read.gh = query.data.read.reason ?? "gh not found";
   }
@@ -113,7 +137,7 @@ export function useHistory(enabled = true) {
   const reason =
     enabled && !query.isPending
       ? query.error
-        ? (query.error.reason ?? query.error.message)
+        ? reasonOf(query.error)
         : query.data && !query.data.read.git
           ? (query.data.read.reason ?? "Git history was not read")
           : null
@@ -142,13 +166,15 @@ export function useCurrentUser(enabled = true): User | null {
 export function useDelivery(
   options: {
     live?: boolean;
+    /** Milliseconds between live reads, when once a minute is more than the page needs. */
+    liveEvery?: number;
     history?: boolean;
     /** False when the page says what Git and pull requests it read in a block of its own. */
     readNotices?: boolean;
   } = {},
 ) {
-  const { query, portfolio, partial, owedReason } = usePortfolio();
-  const live = useLive(options.live ?? true);
+  const { query, portfolio, notices: partial, leftOut, owedReason } = usePortfolio();
+  const live = useLive(options.live ?? true, options.liveEvery);
   const history = useHistory(options.history ?? false);
   const ctx = useMemo(
     () => (portfolio ? buildContext(portfolio, live.live, history.history, { owedReason }) : null),
@@ -159,10 +185,23 @@ export function useDelivery(
   if (unread) notices.push(`${unread[0].toUpperCase()}${unread.slice(1)}.`);
   const reads = options.readNotices !== false;
   if (reads && options.live !== false) {
-    if (live.read.git) notices.push(`Showing the default branch only: ${live.read.git}.`);
-    else if (live.read.gh) notices.push(`Pull request state not read: ${live.read.gh}.`);
+    if (live.read.git && history.reason === live.read.git)
+      notices.push(
+        `Git was not read, so this shows the default branch and the notes' own dates: ${live.read.git}.`,
+      );
+    else if (live.read.git) notices.push(`Only the default branch is shown: ${live.read.git}.`);
+    else if (live.read.gh) notices.push(`Pull requests were not read: ${live.read.gh}.`);
   }
-  if (reads && options.history && history.reason)
-    notices.push(`Landing dates are authored, not read from Git: ${history.reason}.`);
-  return { query, ctx, notices, live, history };
+  if (reads && options.history && history.reason && history.reason !== live.read.git)
+    notices.push(`Landing dates are the notes' own, not read from Git: ${history.reason}.`);
+  /** A read that places records has not answered, so the order of a list may still change. */
+  const pending = live.read.pending || (options.history === true && history.query.isPending);
+  /** Every record and branch was read, so a page may say that no effort has taken something. */
+  const whole =
+    !query.error &&
+    partial.length === 0 &&
+    !live.read.pending &&
+    !live.read.git &&
+    !live.live?.refs.some((ref) => ref.unread);
+  return { query, ctx, notices, leftOut, live, history, pending, whole };
 }

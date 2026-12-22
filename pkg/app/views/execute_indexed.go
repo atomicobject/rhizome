@@ -367,6 +367,7 @@ func (s *Service) tryExecuteIndexedPageFirst(
 
 	pageInfo := PageInfo{
 		Total:    summary.Total,
+		Records:  summary.Total,
 		Offset:   offset,
 		First:    first,
 		Returned: len(pageRows),
@@ -376,6 +377,8 @@ func (s *Service) tryExecuteIndexedPageFirst(
 	var relationErr error
 	if len(pageRows) > 0 {
 		var rErr error
+		pageRows, rErr = hydrateParentNoteTitles(ctx, scope, pageRows)
+		relationErr = cmp.Or(relationErr, rErr)
 		pageRows, rErr = hydrateRelationValueTitles(ctx, scope, pageRows)
 		relationErr = cmp.Or(relationErr, rErr)
 		if variant == "card" || variant == "kanban" {

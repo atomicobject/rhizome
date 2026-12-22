@@ -109,6 +109,30 @@ func TestGroupDefaultFollowsShapeWithoutAuthoredDefault(t *testing.T) {
 	}
 }
 
+// The schema says what a group may hold; the default follows what it does hold.
+func TestGroupDefaultFollowsTheMembersThatHoldNotes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{"two members with notes", map[string]string{"tasks/a.md": "# A\n", "meetings/m.md": "# M\n"}, BriefingViewID},
+		{"one member with notes", map[string]string{"tasks/a.md": "# A\n", "tasks/b.md": "# B\n"}, SectionsViewID},
+		{"two types of one interface", map[string]string{"meetings/m.md": "# M\n", "workshops/w.md": "# W\n"}, SectionsViewID},
+		{"no notes", nil, SectionsViewID},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			service, _ := newTypeViewsService(t, tc.files)
+			service.opts.Bundled = bundledGroupViews()
+			catalog, err := service.Catalog(context.Background())
+			require.NoError(t, err)
+			require.Equal(t, viewChoiceID(tc.want, "custom"), findTarget(t, catalog, viewconfig.MountKindGroup, "Other").DefaultChoiceID)
+		})
+	}
+}
+
 func TestGroupDefaultFallsBackToTheOtherBundledView(t *testing.T) {
 	t.Parallel()
 	broken := bundledGroupViews()

@@ -38,10 +38,13 @@ test("a custom view takes the whole window and gives it back", async ({ page }) 
   await expect(params.getByLabel("Params")).toHaveText("tab=first item=one");
   const started = await params.getByLabel("Mount").textContent();
 
-  // In the normal window the view spans its pane, with no row above it.
+  // In the normal window the view spans its pane, under the one header line.
   const pane = await box(page.locator(".notes-shell__panel.is-active"));
+  const header = await box(page.locator(".notes-shell__panel.is-active .view-header"));
   const normal = await box(page.locator(VIEW));
-  expect(normal.y).toBe(pane.y);
+  expect(header.y).toBe(pane.y);
+  expect(header.height).toBe(50);
+  expect(normal.y).toBe(header.y + header.height);
   expect(Math.abs(normal.width - pane.width)).toBeLessThanOrEqual(2);
   await expect(page.locator(".app-shell__nav")).toBeVisible();
 
@@ -95,6 +98,6 @@ test("full window fills a phone screen", async ({ page }) => {
 
 test("a built-in view has no full window control", async ({ page }) => {
   await page.goto("/notes/tv-guide");
-  await expect(page.locator("tr.configured-view__row").first()).toBeVisible();
+  await expect(page.locator(".configured-view__row").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Full window", exact: true })).toBeHidden();
 });

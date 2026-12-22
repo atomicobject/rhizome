@@ -96,7 +96,7 @@ export function AreaCard({ area, step, onOpen }: { area: AreaVM; step: string; o
         {area.conceptIds.length > 0 && ` · ${plural(area.conceptIds.length, "concept")}`}
       </span>
       <span className="kbb-title">{area.title}</span>
-      <span className="kbb-summary">{area.summary || "No summary yet."}</span>
+      {area.summary && <span className="kbb-summary">{area.summary}</span>}
       <KindBar byKind={s.byKind} />
       <span className="kbb-stats">
         <span>{plural(s.members, "claim")}</span>

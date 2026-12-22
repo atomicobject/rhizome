@@ -20,7 +20,7 @@ import { GAPS, buildSite, folderLabel } from "../lib/site.ts";
 import type { CitationRead, OConcept, Orientation, Root, Site } from "../lib/site.ts";
 import { makeResolver, resolvedNoteLinks } from "../lib/relations.ts";
 import type { FileLink } from "../lib/relations.ts";
-import { NO_KIND, groupOf } from "../lib/kinds.ts";
+import { plainNote, sentence } from "../lib/labels.ts";
 import { readVaultText } from "../lib/passage.ts";
 import { BINDING_MANIFESTS } from "../lib/model.ts";
 import "./site.css";
@@ -63,8 +63,18 @@ export function useSite() {
       for (const read of [orientation, related]) if (read.error) void read.refetch();
     },
   };
-  const site =
+  const read =
     orientation.data && related.data ? siteFor(orientation.data, related.data) : undefined;
+  const failed = !!query.error;
+  // Records kept after a refetch failed can lack newer ones, so they cover no more than was read.
+  const site = useMemo((): Site | undefined => {
+    if (!read || !failed || read.incomplete.length) return read;
+    const { length } = read.assertions;
+    return {
+      ...read,
+      incomplete: [{ root: "assertion", status: "not refreshed", returned: length }],
+    };
+  }, [read, failed]);
   return { query, site };
 }
 
@@ -72,6 +82,14 @@ export function useSite() {
 export function readCitations(refs: string[], signal?: AbortSignal) {
   return readNodes<CitationRead>(refs, CITATION_SELECTION, { signal });
 }
+/** What a short `readCitations` leaves out: `missing` says it in the page's words. */
+export const citationsNote = (
+  read: Awaited<ReturnType<typeof readCitations>> | undefined,
+  missing: string,
+) =>
+  read && !read.complete
+    ? `Incomplete: ${plural(read.unresolved.length, "claim")} did not resolve and ${plural(read.errors.length, "read")} failed, so ${missing}.`
+    : undefined;
 
 // The binding compiler admits only simple, nonempty directory names as product slugs.
 export const productSlug = (value: unknown): value is string =>
@@ -98,8 +116,10 @@ export function useKbFacts() {
       const data = context && typeof context === "object" ? context : undefined;
       const knownContext =
         !!data &&
-        "accountRoot" in data && data.accountRoot === "." &&
-        "product" in data && "productRoot" in data &&
+        "accountRoot" in data &&
+        data.accountRoot === "." &&
+        "product" in data &&
+        "productRoot" in data &&
         ((data.product === null && data.productRoot === ".") ||
           (productSlug(data.product) && data.productRoot === `products/${data.product}`));
       // The compiler omits products in a single or selected product context. A shared context
@@ -113,14 +133,16 @@ export function useKbFacts() {
         data.products.every(productSlug) &&
         new Set(data.products).size === data.products.length
           ? data.products
-          : includeUntagged ? [] : undefined;
+          : includeUntagged
+            ? []
+            : undefined;
       const selectedProduct = knownContext && productSlug(data.product) ? data.product : undefined;
       return {
         profile:
           data && "profile" in data && typeof data.profile === "string" ? data.profile : undefined,
         products,
         selectedProduct,
-        knowledgeOwners: selectedProduct ? [selectedProduct] : products ?? [],
+        knowledgeOwners: selectedProduct ? [selectedProduct] : (products ?? []),
         includeUntagged,
         // A vault registered by path shows its folder name, as the workspace shows it.
         vault:
@@ -203,29 +225,35 @@ export function RecordTitle({
 }
 
 /** A link to one of the Knowledge group's lists with its params; the count it shows is the list's count. */
+/** `node` opens a record page instead, so the link can carry params such as the product. */
 export function ListLink({
   view,
   params,
   children,
   className = "ak-quiet-link",
   label,
+  node,
 }: {
   view: string;
   params?: Record<string, ViewParamValue>;
   children: ReactNode;
   className?: string;
   label?: string;
+  node?: ViewNodeRef;
 }) {
   const { openView } = usePageNavigation();
+  const context = node
+    ? ({ kind: "node", type: node.typeName ?? "", ref: node } as const)
+    : contextOf(view);
   return (
     <a
       className={className}
       aria-label={label}
-      href={workspaceViewHref(view, contextOf(view), params)}
+      href={workspaceViewHref(view, context, params)}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
         e.preventDefault();
-        openView(view, contextOf(view), params);
+        openView(view, context, params);
       }}
     >
       {children}
@@ -240,22 +268,26 @@ export const GapLink = ({ id, children }: { id: string; children: ReactNode }) =
   </ListLink>
 );
 
-/** Roots a query did not read completely, said where their numbers appear (R2c). */
+/** What a short read left out, said where its numbers appear (R2c). */
+export const incompleteNote = (site: {
+  incomplete: { root: string; status: string; returned: number }[];
+}) =>
+  site.incomplete.length
+    ? `Incomplete: ${site.incomplete
+        .map((r) => `${r.root} read ${plural(r.returned, "record")} (${r.status})`)
+        .join("; ")}. Counts here cover only what was read.`
+    : undefined;
 export function Incomplete({
   site,
 }: {
   site: { incomplete: { root: string; status: string; returned: number }[] };
 }) {
-  if (!site.incomplete.length) return null;
-  return (
+  const note = incompleteNote(site);
+  return note ? (
     <p role="alert" className="ak-incomplete">
-      Incomplete:{" "}
-      {site.incomplete
-        .map((r) => `${r.root} read ${plural(r.returned, "record")} (${r.status})`)
-        .join("; ")}
-      . Counts below cover only what was read.
+      {note}
     </p>
-  );
+  ) : null;
 }
 
 /** R4's state for a visual without enough data: what is missing, and where to go instead. */
@@ -280,6 +312,16 @@ export function useResolve(site: Site | undefined) {
   );
 }
 
+/** `plainNote` with this knowledge base's names. */
+export function usePlainNote(site: Site | undefined) {
+  const resolve = useResolve(site);
+  return (text: string) =>
+    plainNote(text, (target) => {
+      const record = site?.byPath.get(resolve?.(target) ?? "");
+      return record && label(record);
+    });
+}
+
 const NO_LINKS = resolvedNoteLinks([]);
 
 /** The relative Markdown links in the note at `from` that the host resolved to vault notes. */
@@ -293,7 +335,9 @@ function useNoteLinks(from: string | undefined) {
       if (!data || typeof data !== "object") return NO_LINKS;
       const links: FileLink[] = "links" in data && Array.isArray(data.links) ? data.links : [];
       const definitions: FileLink[] =
-        "linkDefinitions" in data && Array.isArray(data.linkDefinitions) ? data.linkDefinitions : [];
+        "linkDefinitions" in data && Array.isArray(data.linkDefinitions)
+          ? data.linkDefinitions
+          : [];
       return resolvedNoteLinks([...links, ...definitions]);
     },
   });
@@ -349,86 +393,18 @@ export function Body({
   );
 }
 
-/** The list page's header: its name, the count it shows, and what it says about it. */
-export function ListHead({
-  title,
-  count,
-  about,
-}: {
-  title: string;
-  count: number;
-  about?: ReactNode;
-}) {
-  return (
-    <header className="ak-site-head">
-      <h1>
-        {title} <span className="ak-head-count">{count.toLocaleString("en-US")}</span>
-      </h1>
-      {about && <p>{about}</p>}
-    </header>
-  );
-}
-
-/** Folder links with counts; the chosen folder is the list's `recordFolder` param. */
-export function FolderFilter({
-  view,
-  folders,
-  current,
-  label,
-  keep,
-}: {
-  view: string;
-  folders: { folder: string; count: number }[];
-  current: string;
-  label: string;
-  keep?: Record<string, string>;
-}) {
-  return (
-    <nav className="ak-folders" aria-label={label}>
-      <ListLink view={view} params={keep} className={current ? "ak-folder" : "ak-folder ak-on"}>
-        All
-      </ListLink>
-      {folders.map(({ folder, count }) => (
-        <ListLink
-          key={folder}
-          view={view}
-          params={{ ...keep, recordFolder: folder }}
-          className={folder === current ? "ak-folder ak-on" : "ak-folder"}
-        >
-          {folderLabel(folder)} <span className="ak-num">{count}</span>
-        </ListLink>
-      ))}
-    </nav>
-  );
-}
+/** A record folder in words: "Meetings" for `sources/meetings`. */
+export const folderName = (folder: string) => sentence(folderLabel(folder));
 
 /** The opened record's own fields and body (`content` goes in the type's fragment, since `Node` has none): read alone, so the page shows it before the orientation query answers (R5). */
 export function useOwnRecord<T extends Root & { content?: string | null }>(
   path: string,
   fields: string,
+  enabled = true,
 ) {
   return useGraphQL<{ node: T | null }>(
     `query Record($ref: String!) { node(ref: $ref) { ref { notePath kind fragment nodeId typeName structuralFingerprint: structural } path title ${fields} } }`,
     { ref: path },
-  );
-}
-
-/** An assertion in a list: its title, raw kind with the kind group's colour, and stored confidence. */
-export function AssertionItem({ site, path }: { site: Site; path: string }) {
-  const a = site.byPath.get(path) as
-    | (Root & { kind?: string | null; confidence?: string | null })
-    | undefined;
-  return (
-    <li className="ak-assertion-item">
-      <RecordTitle site={site} path={path} />
-      <span className="ak-meta">
-        <i
-          className="ak-swatch"
-          style={{ background: `var(--kind-${groupOf(a?.kind)})` }}
-          aria-hidden="true"
-        />
-        {a?.kind ?? NO_KIND} · Stored confidence: {a?.confidence ?? "not recorded"}
-      </span>
-    </li>
+    { enabled },
   );
 }

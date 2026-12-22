@@ -9,4 +9,5 @@ mount:
   type: Assertion
   default: true
 params:
+  - { name: record, kind: string }
   - { name: product, kind: string }

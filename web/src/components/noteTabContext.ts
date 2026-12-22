@@ -13,6 +13,8 @@ export type NoteOutlineContext = {
 export type NoteTabContext = {
   workspace: NodeWorkspace;
   outline: NoteOutlineContext;
+  /** The page lists the note's fields, so what is beside it need not. */
+  factsShown?: boolean;
   openNode?: (node: StructuralNode) => void;
 };
 
@@ -25,6 +27,7 @@ export function sameNoteTabContext(
     current?.outline.sections === next?.outline.sections &&
     current?.outline.navigate === next?.outline.navigate &&
     current?.outline.target === next?.outline.target &&
+    current?.factsShown === next?.factsShown &&
     current?.openNode === next?.openNode
   );
 }

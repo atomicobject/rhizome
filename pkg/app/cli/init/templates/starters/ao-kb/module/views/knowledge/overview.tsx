@@ -1,11 +1,13 @@
-// Knowledge: how the KB's topics connect, what it holds on each topic, and when its sources are
-// dated, one perspective per tab, all from the orientation query. Home (home.tsx) orients. Every
-// tab can be narrowed to one product: its claims, the concepts holding them, and its sources.
-import { useEffect, useMemo } from "react";
+// Knowledge: what the KB holds, one tab per question. Topics ranks them by the claims they
+// hold, Map shows how they connect, Holdings counts each topic's claims by kind, and Sources puts the evidence
+// on one time axis, all from the orientation query. Every tab can be narrowed to one product: its
+// claims, the topics holding them, and its sources.
+import { Fragment, useEffect, useMemo } from "react";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Section,
+  Answer,
+  Empty,
   SectionBody,
   graphql,
   sectionStatus,
@@ -14,91 +16,55 @@ import {
   useViewParams,
 } from "@rhizome/kit";
 import {
+  MIN_CONCEPTS,
+  MIN_DATED,
   ROOTS,
   buildSite,
   drawable,
   layout,
   matrix,
+  timeAxis,
   timeline,
-  MIN_CONCEPTS,
-  MIN_DATED,
 } from "./lib/site.ts";
-import type { OConcept, Site } from "./lib/site.ts";
-import { cmp } from "./lib/kinds.ts";
-import { inProduct, knowledgeProductOwner, knowledgeProducts, productLabel } from "./lib/decisions.ts";
+import type { Site } from "./lib/site.ts";
 import {
-  GapLink,
-  Incomplete,
-  ListLink,
-  NotEnough,
-  RecordTitle,
-  label,
-  plural,
-  useKbFacts,
-  useSite,
-} from "./site/data.tsx";
-import { KindLegend, TopicMap } from "./site/map.tsx";
+  inProduct,
+  knowledgeProductOwner,
+  knowledgeProducts,
+  productLabel,
+} from "./lib/decisions.ts";
+import { GapLink, NotEnough, RecordTitle, incompleteNote } from "./site/data.tsx";
+import { useKbFacts, useSite } from "./site/data.tsx";
+import { allOf, plural } from "./lib/labels.ts";
+import { TopicMap } from "./site/map.tsx";
 import { MarkLegend, Timeline } from "./site/timeline.tsx";
 import { Matrix } from "./site/matrix.tsx";
-import "./knowledge.css";
-import { AreaHeader, AreaTabs, ProductFilter, useProductLabels } from "./area-tabs.tsx";
-
-// Use the site's displayed counts and contributors. The live lookup reads the
-// concept's full relations, which can include records outside a product filter.
-function topicTarget(site: Site, concept: OConcept, product: string) {
-  const members = site.members.get(concept.path) ?? [];
-  const neighbors = site.related.get(concept.path) ?? [];
-  const inputs = [
-    ...members.map((path) => ({ role: "member assertion", path })),
-    ...neighbors.map((path) => ({ role: "related concept", path })),
-  ];
-  const related = inputs.slice(0, 8).flatMap(({ role, path }) => {
-    const ref = site.byPath.get(path)?.ref;
-    return ref ? [{ role, ref }] : [];
-  });
-  return JSON.stringify({
-    v: 1,
-    label: label(concept),
-    inspection: {
-      primary: concept.ref,
-      related,
-      coverage: inputs.length === related.length && !site.incomplete.length ? "complete" : "partial",
-      values: {
-        members: members.length,
-        relatedConcepts: neighbors.length,
-        ...(product ? { product, lookupScope: "All products" } : {}),
-      },
-      lookups: [
-        {
-          tool: "ontology_query",
-          arguments: {
-            query: `query TopicInputs($ref: String!) {
-              node(ref: $ref) { ... on Concept {
-                linkedAssertions { path } linkingAssertions { path }
-                relatedConceptsSection { relatedConcepts { path } }
-              } }
-            }`,
-            variables: { ref: concept.path },
-          },
-        },
-      ],
-    },
-  });
-}
+import { DateValue } from "./parts.tsx";
+import { PageLink } from "./leaves.tsx";
+import { ProductPick, useProductLabels } from "./products.tsx";
+import { Rule, SheetPage, Tools } from "./sheet.tsx";
+import { SourceLedger } from "./sources.tsx";
+import { KindKey, TopicLedger } from "./topics.tsx";
+import "./overview.css";
 
 type Tagged = { path: string; products: string[] | null };
 /** The site narrowed to one product's claims and sources (and those tagged for every product), with
  * only the concepts that hold any of the claims. Artifacts and maps of content stay whole. */
 function productSite(
-  site: Site, productsOf: Map<string, string[]>, product: string, owners: readonly string[] = [],
+  site: Site,
+  productsOf: Map<string, string[]>,
+  product: string,
+  owners: readonly string[] = [],
 ): Site {
   const tagged = (path: string) => inProduct(productsOf.get(path) ?? [], product);
   const assertion = site.assertions.filter((a) => tagged(a.path));
   const keep = new Set(assertion.map((a) => a.path));
   const concept = site.concepts.filter((c) => {
     const owner = knowledgeProductOwner(c.path, owners);
-    return (!owner || owner === product) &&
-      [...(c.linkedAssertions ?? []), ...(c.linkingAssertions ?? [])].some((l) => keep.has(l.path));
+    return (
+      (!owner || owner === product) &&
+      [...(c.linkedAssertions ?? []), ...(c.linkingAssertions ?? [])].some((l) => keep.has(l.path))
+    );
   });
   const coverage = Object.fromEntries(
     ROOTS.map((root) => {
@@ -116,229 +82,185 @@ function productSite(
   );
 }
 
-function Topics({ site, product, dropped }: { site: Site; product: string; dropped: number }) {
-  const labels = useProductLabels();
-  const n = site.concepts.length,
-    members = (c: string) => site.members.get(c)!.length;
-  if (!drawable(site).map)
-    return (
-      <Section title="Topics and how they connect" count={n}>
-        <NotEnough>
-          The topic map needs at least {MIN_CONCEPTS} concepts;{" "}
-          {product ? `${productLabel(labels, product)}'s claims fall in ${n}` : `this KB has ${n}`}.{" "}
-          <ListLink view="ao-kb.concepts">List the concepts</ListLink>.
-        </NotEnough>
-      </Section>
-    );
-  const l = layout(site),
-    hollow = site.concepts.filter((c) => !members(c.path)).length;
-  const inAny = site.assertions.filter((a) => site.conceptsOf.get(a.path)?.length).length,
-    rest = site.assertions.length - inAny;
-  const list = [...site.concepts].sort(
-    (a, b) => members(b.path) - members(a.path) || cmp(label(a), label(b)) || cmp(a.path, b.path),
-  );
-  return (
-    <Section
-      title="Topics and how they connect"
-      count={n}
-      caption={
-        <>
-          {product
-            ? `Showing ${productLabel(labels, product)}'s claims and the claims tagged for every product${dropped ? `; ${plural(dropped, "concept")} with none of them ${dropped === 1 ? "is" : "are"} left off` : ""}. `
-            : ""}
-          Each circle is a concept, its area set by its member assertions: assertions it links, or
-          that link it.{" "}
-          {site.edges.length
-            ? `Lines are the Related Concepts people recorded (${plural(site.edges.length, "pair")}).`
-            : "No Related Concepts are recorded, so the map has no lines."}
-          {hollow
-            ? ` ${plural(hollow, "hollow circle")} ${hollow === 1 ? "has" : "have"} no members.`
-            : ""}{" "}
-          Rings show the kind-group mix on concepts large enough to read it; a solid grey circle is
-          too small for rings, not a concept of Other kinds.
-          {l.unlabelled
-            ? ` ${plural(l.unlabelled, "concept")} ${l.unlabelled === 1 ? "is" : "are"} left unlabelled where a name would overlap; hover or focus a circle for its name, or use the list beside the map.`
-            : ""}
-        </>
-      }
-    >
-      <KindLegend site={site} />
-      <div className="ak-overmap">
-        <TopicMap site={site} label={`Topic map, ${plural(n, "concept")}`} />
-        <div>
-          <p className="ak-coverage-line">
-            <b>{inAny.toLocaleString("en-US")}</b> of {plural(site.assertions.length, "assertion")}{" "}
-            belong to at least one concept.
-            {rest > 0 && (
-              <>
-                {" "}
-                <ListLink
-                  view="ao-kb.assertions"
-                  params={{ gap: "assertion-no-concept", ...(product ? { product } : {}) }}
-                >
-                  {rest.toLocaleString("en-US")} {rest === 1 ? "belongs" : "belong"} to none
-                </ListLink>
-                .
-              </>
-            )}
-          </p>
-          <div
-            className="ak-concept-list"
-            role="table"
-            aria-label="Concepts with member and Related Concepts counts"
-          >
-            <div role="row" className="ak-concept-row ak-concept-head">
-              <span role="columnheader">Concept</span>
-              <span role="columnheader">Members · Related</span>
-            </div>
-            {list.map((c) => (
-              <div
-                role="row"
-                key={c.path}
-                className="ak-concept-row"
-                data-rhizome-cite={topicTarget(site, c, product)}
-              >
-                <span role="cell">
-                  <RecordTitle site={site} path={c.path} />
-                </span>
-                <span role="cell" className="ak-num">
-                  {members(c.path)} · {site.related.get(c.path)?.length ?? 0}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </Section>
-  );
-}
-
-/** "Showing Alpha's claims and those tagged for every product. ", or nothing for All. */
-function Narrowed({ product, what }: { product: string; what: string }) {
+/** What the product filter leaves on the page. */
+function Narrowed({ product, what, left }: { product: string; what: string; left?: ReactNode }) {
   const labels = useProductLabels();
   return product ? (
-    <>
-      Showing {productLabel(labels, product)}'s {what} and those tagged for every product.{" "}
-    </>
+    <Rule>
+      {productLabel(labels, product)}'s {what}, and those tagged for every product.{left}
+    </Rule>
   ) : null;
 }
 
-function SourcesByDate({ site, product }: { site: Site; product: string }) {
+/** How the topics connect, over the list of them; the open topic is ringed. */
+function MapChart({
+  site,
+  chosen,
+  choose,
+}: {
+  site: Site;
+  chosen?: string;
+  choose: (path: string) => void;
+}) {
+  const n = site.concepts.length;
+  // With no topic at all, the list under the map says so.
+  if (!n) return null;
+  if (!drawable(site).map)
+    return (
+      <NotEnough>
+        The map needs at least {MIN_CONCEPTS} topics, and there {n === 1 ? "is" : "are"}{" "}
+        {n || "none"} here.
+      </NotEnough>
+    );
+  const { unlabelled } = layout(site);
+  const hollow = site.concepts.filter((c) => !site.members.get(c.path)!.length).length;
+  return (
+    <figure className="ak-figure">
+      <div className="ak-map-room">
+        <TopicMap
+          site={site}
+          mark={chosen}
+          onOpen={choose}
+          label={`Topic map, ${plural(n, "topic")}`}
+        />
+      </div>
+      <figcaption>
+        <p className="ak-kinds-key">
+          <KindKey />
+        </p>
+        Each circle is a topic, as large as it holds many claims, ringed by their kinds once it
+        holds enough.{" "}
+        {site.edges.length
+          ? `Lines join topics recorded as related (${plural(site.edges.length, "pair")}).`
+          : "No two topics are recorded as related, so there are no lines."}
+        {hollow > 0 &&
+          ` ${plural(hollow, "hollow circle")} ${hollow === 1 ? "holds" : "hold"} none.`}
+        {unlabelled > 0 &&
+          ` ${plural(unlabelled, "name")} would overlap: point at a circle to read its name.`}
+      </figcaption>
+    </figure>
+  );
+}
+
+/** When the evidence was gathered, over the list of it; the open source is ringed. */
+function DateChart({
+  site,
+  product,
+  chosen,
+  choose,
+}: {
+  site: Site;
+  product: string;
+  chosen?: string;
+  choose: (path: string) => void;
+}) {
   const { counts } = timeline(site);
   // The gap lists hold every product's sources, so a narrowed count is not linked to them.
   const gapped = (id: string, text: ReactNode) =>
     product ? text : <GapLink id={id}>{text}</GapLink>;
-  const summary = (
-    <>
-      {plural(counts.recorded, "source")} with a recorded date,{" "}
-      {counts.file
-        ? gapped("source-file-name-date", `${counts.file} dated by a date in the file name`)
-        : "none dated by a date in the file name"}
-      ,{" "}
-      {counts.none ? gapped("source-undated", `${counts.none} with no date`) : "none with no date"}
-      {counts.unreadable ? (
-        <>
-          , and{" "}
-          {gapped(
-            "source-unreadable-date",
-            `${counts.unreadable} with an unreadable recorded date`,
-          )}
-        </>
-      ) : null}
-      .
-    </>
-  );
+  const basis = [
+    counts.recorded && `${counts.recorded} ${counts.recorded === 1 ? "records" : "record"} a date`,
+    counts.file &&
+      gapped("source-file-name-date", `${counts.file} dated by a date in the file name`),
+    counts.none && gapped("source-undated", `${counts.none} with no date`),
+    counts.unreadable &&
+      gapped("source-unreadable-date", `${counts.unreadable} with an unreadable recorded date`),
+  ]
+    .filter(Boolean)
+    .map((part, i) => (
+      <Fragment key={i}>
+        {i > 0 && ", "}
+        {part}
+      </Fragment>
+    ));
+  if (!site.sources.length) return null;
   if (!drawable(site).timeline)
     return (
-      <Section title="Sources by date" count={site.dated.length}>
-        <NotEnough>
-          <Narrowed product={product} what="sources" />
-          Sources by date needs at least {MIN_DATED} dated sources. {summary}
-        </NotEnough>
-      </Section>
+      <NotEnough>
+        Sources by date needs at least {MIN_DATED} dated sources. {basis}
+        {basis.length > 0 && "."}
+      </NotEnough>
     );
+  const dateOf = (path: string) => site.dates.get(path)!.date;
   return (
-    <Section
-      title="Sources by date"
-      count={site.dated.length}
-      caption={
-        <>
-          <Narrowed product={product} what="sources" />
-          One row per source folder. {summary}{" "}
-          {counts.recorded === 0
-            ? "No source in this KB records a date, so every mark comes from a file name. "
-            : ""}
-          Dates from titles are not used, and long stretches with no sources are drawn as axis
-          breaks, so no dated source is trimmed.
-        </>
-      }
-    >
-      <MarkLegend />
-      <Timeline site={site} />
-    </Section>
+    <>
+      <Answer verdict={`${plural(site.dated.length, "dated source")}.`}>
+        The first is from <DateValue value={dateOf(site.dated[0])} />, the latest from{" "}
+        <DateValue value={dateOf(site.dated.at(-1)!)} />. {basis}.
+      </Answer>
+      <figure className="ak-figure">
+        <Timeline site={site} mark={chosen} onOpen={choose} />
+        <figcaption>
+          <MarkLegend />
+          {timeAxis(site)!.segments.length > 1 && "A shaded gap is a stretch with no sources."}
+        </figcaption>
+      </figure>
+    </>
   );
 }
 
 function Holdings({ site, product }: { site: Site; product: string }) {
   if (!drawable(site).matrix)
     return (
-      <Section title="What the KB holds on each topic" count={0}>
-        <NotEnough>
-          <Narrowed product={product} what="claims" />
-          No concept has member assertions.{" "}
-          <GapLink id="assertion-no-concept">See the assertions in no concept</GapLink>.
-        </NotEnough>
-      </Section>
+      <div className="ak-bare">
+        <Empty title="No topic holds a claim yet">
+          {site.assertions.length > 0 ? (
+            <GapLink id="assertion-no-concept">See the claims in no topic</GapLink>
+          ) : (
+            "Each topic's claims are counted here by kind, once an ingested source has some."
+          )}
+        </Empty>
+      </div>
     );
   const m = matrix(site);
   return (
-    <Section
-      title="What the KB holds on each topic"
-      count={m.rows.length}
-      caption={
-        <>
-          <Narrowed product={product} what="claims" />
-          Rows are concepts with members; columns are the raw kinds this KB records, under their
-          kind groups, then stored confidence. The number under each column counts every assertion
-          once; rows can share assertions, because an assertion can belong to several concepts.
-          Activate a cell to list exactly those assertions.
-        </>
-      }
-    >
+    <div className="ak-holdings">
       <Matrix site={site} product={product} />
-      <p className="ak-legend">
-        Tint grows with the count, from a faint floor at one to the cap at the table's largest cell
-        ({m.max}), in the column's kind-group colour.
+      <p>
+        A cell counts the topic's claims of one kind, darker as it holds more (the most is {m.max}),
+        and opens that list. Under each kind is its count in all, each claim once, because a claim
+        can belong to several topics.
+        {m.emptyConcepts.length > 0 && (
+          <>
+            {" "}
+            Topics with no claims are left out:{" "}
+            {m.emptyConcepts.map((c, i) => (
+              <span key={c}>
+                {i > 0 && ", "}
+                <RecordTitle site={site} path={c} className="ak-prose-link" />
+              </span>
+            ))}
+            .
+          </>
+        )}
       </p>
-      {m.emptyConcepts.length > 0 && (
-        <p className="rz-caption">
-          Concepts with no members, not shown as rows:{" "}
-          {m.emptyConcepts.map((c, i) => (
-            <span key={c}>
-              {i > 0 && ", "}
-              <RecordTitle site={site} path={c} className="ak-prose-link" />
-            </span>
-          ))}
-          .
-        </p>
-      )}
-    </Section>
+    </div>
   );
 }
 
 const TABS = [
   { value: "topics", label: "Topics" },
+  { value: "map", label: "Map" },
   { value: "holdings", label: "Holdings by topic" },
   { value: "sources", label: "Sources by date" },
-] as const;
+];
 
-function OverviewBody({ site }: { site: Site }) {
-  const params = useViewParams(),
-    { setViewParams } = usePageNavigation();
+const text = (v: unknown) => (typeof v === "string" ? v : "");
+
+export default function Overview() {
+  const { query, site: whole } = useSite();
+  const params = useViewParams();
+  const { setViewParams } = usePageNavigation();
+  const markReady = useMarkReady();
+  useEffect(() => {
+    if (whole) markReady();
+  }, [whole, markReady]);
   const facts = useKbFacts();
   const owners = facts.data?.knowledgeOwners;
-  const tab = TABS.some((t) => t.value === params.tab) ? (params.tab as string) : "topics";
-  const product = typeof params.product === "string" ? params.product : "";
+  // The map was the Topics tab's second layout, and links still name it that way.
+  const wanted = params.layout === "map" ? "map" : params.tab;
+  const tab = TABS.find((t) => t.value === wanted)?.value ?? "topics";
+  const product = text(params.product);
   // Claims and sources each carry products:; one read tags both by path.
   const claims = useQuery({
     queryKey: ["ao-kb", "knowledge-product-tags"],
@@ -368,85 +290,162 @@ function OverviewBody({ site }: { site: Site }) {
   );
   const products = useMemo(
     () =>
-      [...new Set([
-        ...(owners ?? []),
-        ...(claims.data?.assertion ?? []).flatMap((a) => a.products ?? []),
-        ...[...productsOf.values()].flat(),
-      ])]
+      [
+        ...new Set([
+          ...(owners ?? []),
+          ...(claims.data?.assertion ?? []).flatMap((a) => a.products ?? []),
+          ...[...productsOf.values()].flat(),
+        ]),
+      ]
         .filter((p) => p !== "*")
         .sort(),
     [productsOf, owners, claims.data],
   );
-  const productRead = sectionStatus(claims, facts);
-  const shown = useMemo(
-    () => (product && claims.data ? productSite(site, productsOf, product, owners) : site),
-    [site, productsOf, product, claims.data, owners],
+  const tags = sectionStatus(claims, facts);
+  // Never show the whole KB under one product's name while its tags are unread.
+  const unread = !!product && tags.status !== "ready";
+  const site = useMemo(
+    () => (whole && !unread && product ? productSite(whole, productsOf, product, owners) : whole),
+    [whole, productsOf, product, unread, owners],
   );
-  return (
-    <>
-      <AreaHeader title="Knowledge">
-        What the KB holds:{" "}
-        <ListLink view="ao-kb.assertions">{plural(site.assertions.length, "assertion")}</ListLink>,{" "}
-        <ListLink view="ao-kb.concepts">{plural(site.concepts.length, "concept")}</ListLink>,{" "}
-        <ListLink view="ao-kb.sources">{plural(site.sources.length, "source")}</ListLink>.
-      </AreaHeader>
-      <AreaTabs
-        label="Knowledge perspective"
-        value={tab}
-        onChange={(value: string) => setViewParams({ tab: value === "topics" ? null : value })}
-        options={TABS.map((t) => ({ value: t.value, label: t.label }))}
-      />
-      <Incomplete site={site} />
-      <ProductFilter
-        products={products}
-        value={product}
-        onChange={(v) => setViewParams({ product: v || null })}
-      />
-      {product && productRead.status !== "ready" ? (
-        // Never show the whole KB under one product's name while its tags are unread.
-        productRead.status === "error" ? (
-          <p role="alert" className="ak-footnote">
-            Could not read product tags, so nothing is shown for this product:{" "}
-            {productRead.error.message}
-          </p>
-        ) : (
-          <p role="status" className="ak-footnote">
-            Reading product tags…
-          </p>
+  const read = {
+    site: unread ? undefined : site,
+    query: unread
+      ? {
+          isPending: tags.status === "loading",
+          error:
+            tags.status === "error"
+              ? new Error(
+                  `The product tags could not be read, so nothing is shown for this product: ${tags.error.message}`,
+                )
+              : null,
+          refetch: () => {
+            if (tags.status === "error") tags.retry();
+          },
+        }
+      : query,
+  };
+  const picks = (
+    <ProductPick
+      products={products}
+      value={product}
+      onChange={(value) => setViewParams({ product: value })}
+    />
+  );
+  const dropped = whole && read.site ? whole.concepts.length - read.site.concepts.length : 0;
+  const narrowed = product && read.site && (
+    <Narrowed
+      product={product}
+      what={tab === "sources" ? "sources" : "claims"}
+      left={
+        tab !== "sources" &&
+        dropped > 0 &&
+        ` ${plural(dropped, "topic")} with none of them ${dropped === 1 ? "is" : "are"} left out.`
+      }
+    />
+  );
+  const inTopics = read.site?.assertions.filter((a) => read.site!.conceptsOf.get(a.path)?.length);
+  const stray = read.site ? read.site.assertions.length - inTopics!.length : 0;
+  const answer = read.site && read.site.assertions.length > 0 && (
+    <Answer
+      verdict={
+        stray
+          ? `${stray.toLocaleString("en-US")} of ${plural(read.site.assertions.length, "claim")} ${stray === 1 ? "is" : "are"} in no topic.`
+          : "Every claim has a topic."
+      }
+      action={
+        stray > 0 && (
+          <PageLink
+            view="ao-kb.assertions"
+            params={{ gap: "assertion-no-concept", ...(product ? { product } : {}) }}
+          >
+            See {stray === 1 ? "it" : "them"}
+          </PageLink>
         )
-      ) : null}
-      {(!product || productRead.status === "ready") && tab === "topics" && (
-        <Topics
-          site={shown}
-          product={product}
-          dropped={site.concepts.length - shown.concepts.length}
+      }
+    >
+      {plural(read.site.concepts.length, "topic")}
+      {read.site.concepts.length > 1 &&
+        `, with ${plural(read.site.edges.length, "recorded link")} between them`}
+      .
+    </Answer>
+  );
+  const topics = {
+    read,
+    product,
+    picks,
+    foot: <PageLink view="ao-kb.review">Gaps and findings</PageLink>,
+  };
+
+  return (
+    <SheetPage
+      title="Knowledge"
+      about="The topics this KB holds, how they connect, and the evidence behind them."
+      tabs={{
+        label: "Knowledge perspective",
+        value: tab,
+        options: TABS,
+        onChange: (value) =>
+          setViewParams({
+            tab: value === "topics" ? null : value,
+            layout: null,
+            find: null,
+            record: null,
+            recordFolder: null,
+          }),
+      }}
+    >
+      {tab === "topics" && (
+        <TopicLedger
+          key="topics"
+          {...topics}
+          answer={narrowed || answer}
+          links={
+            whole && (
+              <>
+                {whole.assertions.length > 0 && (
+                  <PageLink view="ao-kb.assertions">
+                    {allOf(whole.assertions.length, "claim")}
+                  </PageLink>
+                )}
+                {whole.sources.length > 0 && (
+                  <PageLink view="ao-kb.sources">{allOf(whole.sources.length, "source")}</PageLink>
+                )}
+              </>
+            )
+          }
         />
       )}
-      {(!product || productRead.status === "ready") && tab === "holdings" && (
-        <Holdings site={shown} product={product} />
+      {tab === "map" && (
+        <TopicLedger
+          key="map"
+          {...topics}
+          answer={narrowed}
+          chart={(chosen, choose) => <MapChart site={read.site!} chosen={chosen} choose={choose} />}
+        />
       )}
-      {(!product || productRead.status === "ready") && tab === "sources" && (
-        <SourcesByDate site={shown} product={product} />
+      {tab === "holdings" && (
+        <>
+          {(products.length > 1 || product) && <Tools>{picks}</Tools>}
+          {narrowed}
+          {read.site && incompleteNote(read.site) && <Rule alert>{incompleteNote(read.site)}</Rule>}
+          <SectionBody status={sectionStatus(read.query)} what="what each topic holds">
+            {() => read.site && <Holdings site={read.site} product={product} />}
+          </SectionBody>
+        </>
       )}
-      <p className="ak-footnote">
-        Gaps, submissions, findings, and curation documents are on{" "}
-        <ListLink view="ao-kb.review">Curation</ListLink>.
-      </p>
-    </>
-  );
-}
-
-export default function Overview() {
-  const { query, site } = useSite(),
-    markReady = useMarkReady();
-  useEffect(() => {
-    if (site) markReady();
-  }, [site, markReady]);
-  return (
-    <main className="ak-page ak-site">
-      <SectionBody status={sectionStatus(query)} what="the knowledge map">
-        {() => site && <OverviewBody site={site} />}
-      </SectionBody>
-    </main>
+      {tab === "sources" && (
+        <SourceLedger
+          read={read}
+          picks={picks}
+          chart={(chosen, choose) => (
+            <>
+              {narrowed}
+              <DateChart site={read.site!} product={product} chosen={chosen} choose={choose} />
+            </>
+          )}
+        />
+      )}
+    </SheetPage>
   );
 }

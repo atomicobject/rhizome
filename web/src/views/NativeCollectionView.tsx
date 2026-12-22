@@ -3,9 +3,10 @@ import { useEffect, useMemo, useState } from "react";
 import { queryKeys } from "../api/queryKeys";
 import { publicWorkspaceRef } from "../api/client";
 import type { JsonObject } from "../api/parse";
-import type { ViewCatalogEntry, ViewExecuteRequest } from "../api/types";
+import type { ViewCatalogEntry, ViewExecuteRequest, ViewTableRow } from "../api/types";
+import { recordId } from "../components/collectionRows";
 import { ConfiguredView } from "../components/ConfiguredView";
-import { activeViewVariant } from "../components/ConfiguredViewModel";
+import type { OpenMode } from "../components/useNoteTabs";
 import { viewErrorFromUnknown } from "./viewErrors";
 import { useValidationQuery, useViewExecutionQuery } from "../components/useNotesQueries";
 import {
@@ -24,7 +25,39 @@ import { sanitizeNativePreferences } from "../viewPreferences/sanitize";
 import type { PreferenceStore } from "../viewPreferences/store";
 import { preferenceScopeKey } from "../viewPreferences/types";
 import { notifyLocationChange } from "../components/locationStore";
+import { useRecordLocation } from "./recordLocation";
 import { recordsFilter, recordsFromViewParams, withoutRecords } from "./recordsFilter";
+
+/** Says why the record the address names is not open, and offers what can be done about it. */
+function UnopenedLink({
+  lookup,
+  found,
+  onOpen,
+}: {
+  lookup: ReturnType<typeof useViewExecutionQuery>;
+  found: boolean;
+  onOpen?: () => void;
+}) {
+  if (lookup.isFetching || (found && !onOpen)) return null;
+  const failed = lookup.isError;
+  const act = failed ? () => void lookup.refetch() : onOpen;
+  const absent = found || !lookup.displayData?.pageInfo.hasMore;
+
+  return (
+    <div className="configured-view__status" role="status">
+      {failed
+        ? "The linked record could not be read."
+        : absent
+          ? `The linked record is not in this ${found ? "list" : "view"}.`
+          : "The linked record may be further down this list."}
+      {act && (
+        <button type="button" className="configured-view__status-action" onClick={act}>
+          {failed ? "Retry" : "Open it"}
+        </button>
+      )}
+    </div>
+  );
+}
 
 /** Query overrides naming fields or presets the view may no longer offer. */
 const FIELD_KEYS = ["filters", "filterPreset", "sort", "group", "columnField", "laneField"].map(
@@ -123,7 +156,6 @@ export function NativeCollectionView({
   choice,
   active,
   services,
-  embedded,
   context,
   preferenceSlot,
   viewParams,
@@ -159,12 +191,14 @@ export function NativeCollectionView({
     const next = { ...checked.state, variant };
     const offset = next.page?.offset ?? 0;
 
-    // The table grows one window from offset 0 and has no Previous control, so
-    // a restored later page widens to a window that starts at the first row.
-    return offset > 0 && activeViewVariant(definition, next.variant, undefined) === "table"
+    // Every layout grows one window from offset 0 and has no Previous control,
+    // so a restored later page widens to a window that starts at the first row.
+    return offset > 0
       ? { ...next, page: { offset: 0, first: offset + (next.page?.first ?? 25) } }
       : next;
-  }, [checked.state, variant, definition]);
+  }, [checked.state, variant]);
+
+  const location = useRecordLocation(viewParams, active);
 
   // Records named on the URL limit this visit's query only; `state` stays what is remembered.
   const recordsKey = recordsFromViewParams(viewParams).join("\n");
@@ -192,6 +226,32 @@ export function NativeCollectionView({
     active && checked.ready,
     services.readLifecycle,
   );
+
+  // A link can name a record further down than the rows read so far, or one the reader's own
+  // filters hide. Only the record itself is read then, not the pages before it.
+  const { record } = location;
+  const holds = (row: ViewTableRow) => recordId(row) === record;
+
+  const lookup = useViewExecutionQuery(
+    definition.id,
+    {
+      variant,
+      group: { field: "none" },
+      // A record that is part of a note is found among the note's others.
+      filters: record ? [recordsFilter([record, record.split("#")[0]])] : [],
+      page: { offset: 0, first: 200 },
+    },
+    services.session,
+    active && record !== null && query.displayData?.rows.some(holds) === false,
+    services.readLifecycle,
+  );
+
+  const linked = lookup.displayData?.rows.find(holds);
+
+  const openRow = (row: ViewTableRow, mode?: OpenMode) =>
+    services.onOpenNode
+      ? services.onOpenNode(row.ref, { beside: mode === "beside" })
+      : services.onOpenNote(publicWorkspaceRef(row.ref), mode);
 
   const validation = useValidationQuery(active);
 
@@ -221,11 +281,7 @@ export function NativeCollectionView({
       state={state}
       onStateChange={setState}
       onRefresh={() => void query.refetch()}
-      onOpenRow={(row, mode) =>
-        services.onOpenNode
-          ? services.onOpenNode(row.ref, { beside: mode === "beside" })
-          : services.onOpenNote(publicWorkspaceRef(row.ref), mode)
-      }
+      onOpenRow={openRow}
       editSession={query.displaySession}
       vaultKey={services.vaultKey}
       onStageOps={(ops) =>
@@ -233,10 +289,26 @@ export function NativeCollectionView({
       }
       issueCounts={issues}
       onOpenIssues={services.onOpenIssues}
-      embedded={embedded}
+      onStartEditing={services.onStartEditing}
       active={active}
+      location={{ ...location, row: linked }}
       context={context}
       preferenceSlot={preferenceSlot}
+      linkNotice={
+        record !== null &&
+        query.displayData?.rows.some(holds) === false && (
+          <UnopenedLink
+            lookup={lookup}
+            found={linked !== undefined}
+            // An empty list has no leaf for it to open in.
+            onOpen={
+              linked && query.displayData.rows.length === 0
+                ? () => openRow(linked, "activate")
+                : undefined
+            }
+          />
+        )
+      }
       notice={
         recordsKey && (
           <>

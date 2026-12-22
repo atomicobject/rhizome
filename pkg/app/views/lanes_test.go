@@ -233,3 +233,22 @@ func TestBoardAndCardRelationValuesCarryTheLinkedRecordsStatus(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, rowByTitle(table, "A").RelationValues["project"][0].Status, "tables read no linked statuses")
 }
+
+func TestEnumLanesFollowTheViewOrderNotTheDeclaration(t *testing.T) {
+	t.Parallel()
+	capability := FieldCapability{Key: "priority", ValueKind: "enum", EnumValues: []FieldEnumValue{
+		{Value: "low", Label: "Low", Rank: 30},
+		{Value: "critical", Label: "Critical", Rank: 10},
+		{Value: "high", Label: "High", Rank: 20},
+	}}
+	rows := make([]TableRow, 0, 3)
+	for _, value := range []string{"low", "high", "critical"} {
+		rows = append(rows, TableRow{Fields: map[string]any{"priority": value}})
+	}
+	board := &BoardLayout{Columns: []BoardColumn{{RowEnd: len(rows)}}}
+	var labels []string
+	for _, lane := range boardLanes(board, capability, rows) {
+		labels = append(labels, lane.Label)
+	}
+	require.Equal(t, []string{"Critical", "High", "Low"}, labels)
+}

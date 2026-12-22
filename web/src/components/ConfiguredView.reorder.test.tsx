@@ -1,11 +1,20 @@
-import { createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createEvent, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ViewExecuteResponse, ViewTableRow } from "../api/types";
+import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { ConfiguredViewBoard } from "./ConfiguredViewBoard";
 import { ConfiguredViewCards } from "./ConfiguredViewCards";
 import { ConfiguredViewTable } from "./ConfiguredViewTable";
-import { configuredCardLayout, execution, rendererProps } from "./ConfiguredView.testFixtures";
+import {
+  configuredCardLayout,
+  execution,
+  inSheet,
+  rendererProps,
+  rowOf,
+  rowTitle,
+  rowTitles,
+} from "./ConfiguredView.testFixtures";
 
 function rankedRow(name: string, rank: number): ViewTableRow {
   return {
@@ -66,18 +75,6 @@ function fakeDataTransfer() {
   };
 }
 
-function closest(name: string, selector: string): HTMLElement {
-  const element = screen.getByText(name).closest<HTMLElement>(selector);
-
-  if (!element) throw new Error(`${name} has no ${selector}`);
-
-  return element;
-}
-
-const rowElement = (name: string) => closest(name, "tr");
-
-const cardElement = (name: string) => closest(name, "article");
-
 /** Fires a drag event at a pointer position; jsdom drag events otherwise have none. */
 function dragAt(
   type: "dragOver" | "drop",
@@ -112,7 +109,7 @@ describe("manual ordering", () => {
   it("stages a midpoint rank when a table row is dropped between two others", async () => {
     const onStageOps = vi.fn(async () => {});
     const { container } = render(<ConfiguredViewTable {...props(rankedExecution(), onStageOps)} />);
-    const handle = rowElement("Charlie").querySelector(".configured-view__drag-handle");
+    const handle = rowOf("Charlie").querySelector(".configured-view__drag-handle");
 
     if (!handle) throw new Error("Charlie has no drag handle");
     const transfer = fakeDataTransfer();
@@ -121,9 +118,9 @@ describe("manual ordering", () => {
       container.querySelectorAll(".configured-view__drag-handle[draggable=true]"),
     ).toHaveLength(3);
     fireEvent.dragStart(handle, { dataTransfer: transfer });
-    dragAt("dragOver", rowElement("Bravo"), transfer, -1);
-    expect(rowElement("Bravo")).toHaveClass("is-drop-before");
-    dragAt("drop", rowElement("Bravo"), transfer, -1);
+    dragAt("dragOver", rowOf("Bravo"), transfer, -1);
+    expect(rowOf("Bravo")).toHaveClass("is-drop-before");
+    dragAt("drop", rowOf("Bravo"), transfer, -1);
 
     await waitFor(() => expect(onStageOps).toHaveBeenCalledTimes(1));
     expect(onStageOps).toHaveBeenCalledWith([stagedRank("1.5", "ideas/Charlie.md")]);
@@ -133,7 +130,7 @@ describe("manual ordering", () => {
     const onStageOps = vi.fn(async () => {});
     render(<ConfiguredViewTable {...props(rankedExecution(), onStageOps)} />);
 
-    fireEvent.keyDown(rowElement("Bravo"), { key: "ArrowUp", altKey: true });
+    fireEvent.keyDown(rowTitle("Bravo"), { key: "ArrowUp", altKey: true });
 
     await waitFor(() =>
       expect(onStageOps).toHaveBeenCalledWith([stagedRank("0", "ideas/Bravo.md")]),
@@ -149,7 +146,7 @@ describe("manual ordering", () => {
     const handle = container.querySelector(".configured-view__drag-handle");
     expect(handle).toHaveAttribute("title", "Show all items to reorder");
     expect(handle).not.toHaveAttribute("draggable", "true");
-    fireEvent.keyDown(rowElement("Bravo"), { key: "ArrowUp", altKey: true });
+    fireEvent.keyDown(rowTitle("Bravo"), { key: "ArrowUp", altKey: true });
     expect(onStageOps).not.toHaveBeenCalled();
   });
 
@@ -174,10 +171,10 @@ describe("manual ordering", () => {
     );
     const transfer = fakeDataTransfer();
 
-    expect(cardElement("Alpha")).toHaveAttribute("draggable", "true");
-    fireEvent.dragStart(cardElement("Alpha"), { dataTransfer: transfer });
-    dragAt("dragOver", cardElement("Charlie"), transfer);
-    dragAt("drop", cardElement("Charlie"), transfer);
+    expect(rowOf("Alpha")).toHaveAttribute("draggable", "true");
+    fireEvent.dragStart(rowOf("Alpha"), { dataTransfer: transfer });
+    dragAt("dragOver", rowOf("Charlie"), transfer);
+    dragAt("drop", rowOf("Charlie"), transfer);
 
     await waitFor(() =>
       expect(onStageOps).toHaveBeenCalledWith([stagedRank("4", "ideas/Alpha.md")]),
@@ -202,9 +199,9 @@ describe("manual ordering", () => {
     render(<ConfiguredViewBoard {...props(board, onStageOps)} />);
     const transfer = fakeDataTransfer();
 
-    fireEvent.dragStart(cardElement("Charlie"), { dataTransfer: transfer });
-    dragAt("dragOver", cardElement("Alpha"), transfer, -1);
-    dragAt("drop", cardElement("Alpha"), transfer, -1);
+    fireEvent.dragStart(rowOf("Charlie"), { dataTransfer: transfer });
+    dragAt("dragOver", rowOf("Alpha"), transfer, -1);
+    dragAt("drop", rowOf("Alpha"), transfer, -1);
 
     await waitFor(() =>
       expect(onStageOps).toHaveBeenCalledWith([stagedRank("0", "ideas/Charlie.md")]),
@@ -219,10 +216,10 @@ describe("manual ordering", () => {
       />,
     );
 
-    cardElement("Bravo").focus();
-    fireEvent.keyDown(cardElement("Bravo"), { key: "ArrowLeft", altKey: true });
+    rowTitle("Bravo").focus();
+    fireEvent.keyDown(rowTitle("Bravo"), { key: "ArrowLeft", altKey: true });
 
-    expect(cardElement("Bravo")).toHaveFocus();
+    expect(rowTitle("Bravo")).toHaveFocus();
     await waitFor(() =>
       expect(onStageOps).toHaveBeenCalledWith([stagedRank("0", "ideas/Bravo.md")]),
     );
@@ -233,15 +230,15 @@ describe("manual ordering", () => {
     render(<ConfiguredViewBoard {...props(draftBoard(), onStageOps)} />);
     const transfer = fakeDataTransfer();
 
-    fireEvent.dragStart(cardElement("Alpha"), { dataTransfer: transfer });
+    fireEvent.dragStart(rowOf("Alpha"), { dataTransfer: transfer });
 
     for (const at of [-1, 1]) {
-      dragAt("dragOver", cardElement("Alpha"), transfer, at);
-      expect(cardElement("Alpha").className).not.toMatch(/is-drop/);
+      dragAt("dragOver", rowOf("Alpha"), transfer, at);
+      expect(rowOf("Alpha").className).not.toMatch(/is-drop/);
     }
 
-    dragAt("drop", cardElement("Alpha"), transfer);
-    fireEvent.dragEnd(cardElement("Alpha"), { dataTransfer: transfer });
+    dragAt("drop", rowOf("Alpha"), transfer);
+    fireEvent.dragEnd(rowOf("Alpha"), { dataTransfer: transfer });
 
     render(
       <ConfiguredViewCards
@@ -280,7 +277,7 @@ describe("manual ordering", () => {
     const transfer = fakeDataTransfer();
     const draft = screen.getByLabelText("Draft column");
 
-    fireEvent.dragStart(cardElement("Alpha"), { dataTransfer: transfer });
+    fireEvent.dragStart(rowOf("Alpha"), { dataTransfer: transfer });
     fireEvent.dragEnter(draft, { dataTransfer: transfer });
     fireEvent.dragOver(draft, { dataTransfer: transfer });
     fireEvent.drop(draft, { dataTransfer: transfer });
@@ -316,16 +313,16 @@ describe("manual ordering", () => {
         : capability,
     );
     render(<ConfiguredViewTable {...props(byStatus, onStageOps)} />);
-    const handle = rowElement("Alpha").querySelector(".configured-view__drag-handle");
+    const handle = rowOf("Alpha").querySelector(".configured-view__drag-handle");
 
     if (!handle) throw new Error("Alpha has no drag handle");
     const transfer = fakeDataTransfer();
     fireEvent.dragStart(handle, { dataTransfer: transfer });
-    dragAt("dragOver", rowElement("Bravo"), transfer, 1);
-    expect(rowElement("Bravo").className).not.toMatch(/is-drop/);
+    dragAt("dragOver", rowOf("Bravo"), transfer, 1);
+    expect(rowOf("Bravo").className).not.toMatch(/is-drop/);
     fireEvent.dragEnd(handle, { dataTransfer: transfer });
 
-    fireEvent.keyDown(rowElement("Alpha"), { key: "ArrowDown", altKey: true });
+    fireEvent.keyDown(rowTitle("Alpha"), { key: "ArrowDown", altKey: true });
 
     await waitFor(() =>
       expect(onStageOps).toHaveBeenCalledWith([
@@ -368,12 +365,11 @@ describe("manual ordering", () => {
     ];
     const { container } = render(<ConfiguredViewTable {...props(grouped)} showStagedEdits />);
 
-    const order = [...container.querySelectorAll("tbody tr")].map((row) => row.textContent ?? "");
-    const draftHeader = order.findIndex((text) => text.includes("Draft"));
-    const bravo = order.findIndex((text) => text.includes("Bravo"));
+    const draft = container.querySelector("[data-band=draft]")!;
 
-    expect(draftHeader).toBeGreaterThan(-1);
-    expect(bravo).toBeLessThan(draftHeader);
+    expect(rowTitles()).toEqual(["Alpha", "Bravo", "Charlie"]);
+    expect(rowOf("Bravo").compareDocumentPosition(draft)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(draft.compareDocumentPosition(rowOf("Charlie"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("reorders a row within each group of a list field it appears in", async () => {
@@ -399,30 +395,30 @@ describe("manual ordering", () => {
     }));
     const onStageOps = vi.fn(async () => {});
     render(<ConfiguredViewTable {...props(grouped, onStageOps)} />);
-    const [, bravoInTwo] = screen.getAllByText("Bravo").map((name) => name.closest("tr"));
-
-    if (!bravoInTwo) throw new Error("Bravo is not in the second group");
+    const copies = inSheet().getAllByRole("link", { name: "Bravo" });
+    const bravoTitle = copies[1];
+    const bravoInTwo = bravoTitle.closest("[data-row]")!;
     const transfer = fakeDataTransfer();
     const handle = bravoInTwo.querySelector(".configured-view__drag-handle");
 
     if (!handle) throw new Error("Bravo has no drag handle");
     fireEvent.dragStart(handle, { dataTransfer: transfer });
-    dragAt("drop", rowElement("Charlie"), transfer, 1);
+    dragAt("drop", rowOf("Charlie"), transfer, 1);
 
     await waitFor(() =>
       expect(onStageOps).toHaveBeenCalledWith([stagedRank("4", "ideas/Bravo.md")]),
     );
 
     onStageOps.mockClear();
-    bravoInTwo.focus();
-    fireEvent.keyDown(bravoInTwo, { key: "ArrowDown", altKey: true });
+    bravoTitle.focus();
+    fireEvent.keyDown(bravoTitle, { key: "ArrowDown", altKey: true });
 
     await waitFor(() =>
       expect(onStageOps).toHaveBeenCalledWith([stagedRank("4", "ideas/Bravo.md")]),
     );
     // Focus stays on the copy that moved, not the first copy in the other group.
     await new Promise((resolve) => window.requestAnimationFrame(resolve));
-    expect(bravoInTwo).toHaveFocus();
+    expect(bravoTitle).toHaveFocus();
   });
 
   it("moves a board card within its column with Alt+ArrowDown", async () => {
@@ -441,7 +437,7 @@ describe("manual ordering", () => {
     });
 
     render(<ConfiguredViewBoard {...props(board, onStageOps)} />);
-    fireEvent.keyDown(cardElement("Alpha"), { key: "ArrowDown", altKey: true });
+    fireEvent.keyDown(rowTitle("Alpha"), { key: "ArrowDown", altKey: true });
 
     await waitFor(() =>
       expect(onStageOps).toHaveBeenCalledWith([stagedRank("2.5", "ideas/Alpha.md")]),

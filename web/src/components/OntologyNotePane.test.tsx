@@ -1,6 +1,6 @@
 import { EditorView } from "@codemirror/view";
 import { undo } from "@codemirror/commands";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { nodeWorkspaceFromPublicGraphQL } from "../api/nodeWorkspaceAdapter";
 import type {
@@ -568,11 +568,11 @@ describe("OntologyNotePane", () => {
 
     expect(document.querySelector(".body-narrative")).not.toBeNull();
     expect(screen.getByText("BodyWalker narrative.")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Properties" })).toBeInTheDocument();
-    expect(screen.getAllByText("Public summary")).not.toHaveLength(0);
+    // The summary is the page's lead, and nowhere else.
+    expect(screen.getAllByText("Public summary")).toHaveLength(1);
     expect(screen.getByText("Public story")).toBeInTheDocument();
     expect(screen.getByText("STORY-1")).toBeInTheDocument();
-    expect(screen.getByText("planned")).toBeInTheDocument();
+    expect(screen.getByText("Planned")).toBeInTheDocument();
     expect(screen.getByText("Collection identity survives.")).toBeInTheDocument();
     expect(screen.queryByText("Raw markdown fallback.")).not.toBeInTheDocument();
   });
@@ -669,8 +669,7 @@ describe("OntologyNotePane", () => {
       <OntologyNotePane workspace={workspace} onOpen={onOpen} onStageOps={onStageOps} />,
     );
 
-    expect(screen.getByRole("heading", { name: "Properties" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "specs/api.md" }));
+    fireEvent.click(screen.getByRole("link", { name: "specs/api.md" }));
     expect(onOpen).toHaveBeenCalledWith("specs/api.md", "stack");
 
     fireEvent.click(screen.getByRole("button", { name: "Make linkable" }));
@@ -927,7 +926,12 @@ describe("OntologyNotePane", () => {
       <OntologyNotePane workspace={workspace} onOpen={vi.fn()} error="Could not refresh note." />,
     );
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Could not refresh note.");
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(
+      "This is the last copy Rhizome read. This note could not be opened.",
+    );
+    // The server's own words are there on hover.
+    expect(within(alert).getByTitle("Could not refresh note.")).toBeVisible();
   });
 
   it("stages the block-id fix instead of copying a fragile locator", async () => {
@@ -1322,7 +1326,7 @@ describe("OntologyNotePane", () => {
                 capabilities,
               },
               {
-                id: "field:locator:frontmatter",
+                id: "field:alias:frontmatter",
                 kind: "field",
                 parentId: "node:spec",
                 ref: {
@@ -1332,7 +1336,7 @@ describe("OntologyNotePane", () => {
                 },
                 notePath: "notes/spec.md",
                 field: {
-                  name: "locator",
+                  name: "alias",
                   valueKind: "scalar",
                   present: true,
                   values: ["frontmatter"],
@@ -1342,7 +1346,7 @@ describe("OntologyNotePane", () => {
                 capabilities,
               },
               {
-                id: "field:locator:embedded",
+                id: "field:alias:embedded",
                 kind: "field",
                 parentId: "node:spec",
                 ref: {
@@ -1352,7 +1356,7 @@ describe("OntologyNotePane", () => {
                 },
                 notePath: "notes/spec.md",
                 field: {
-                  name: "locator",
+                  name: "alias",
                   valueKind: "scalar",
                   present: true,
                   values: ["embedded"],
@@ -1367,9 +1371,9 @@ describe("OntologyNotePane", () => {
         />,
       );
 
-      expect(screen.getAllByText("Locator").length).toBeGreaterThanOrEqual(2);
-      expect(screen.getByText("^frontmatter")).toBeVisible();
-      expect(screen.getByText("^embedded")).toBeVisible();
+      expect(screen.getAllByText("Alias")).toHaveLength(2);
+      expect(screen.getByText("frontmatter")).toBeVisible();
+      expect(screen.getByText("embedded")).toBeVisible();
       expect(
         consoleError.mock.calls.some((call) =>
           call.join(" ").includes("Encountered two children with the same key"),
@@ -1716,7 +1720,7 @@ describe("OntologyNotePane", () => {
               path: "specs/demo/spec.md",
               title: "Demo spec",
               resolvedType: "Spec",
-              rendered: "# Demo spec\n\n## Summary\n\nBody.",
+              rendered: "# Demo spec\n\n## Summary\n\nThe search page keeps its filters.",
               links: [],
               embeds: [],
               sections: [],
@@ -1783,7 +1787,7 @@ describe("OntologyNotePane", () => {
                 level: "H2",
                 locator: "SECTION",
                 fragment: "Summary",
-                markdown: "Body.",
+                markdown: "The search page keeps its filters.",
                 binding: {
                   typeName: "SummarySection",
                   fieldName: "summary",
@@ -1817,7 +1821,7 @@ describe("OntologyNotePane", () => {
                 name: "summary",
                 valueKind: "scalar",
                 present: true,
-                values: ["Body."],
+                values: ["The search page keeps its filters."],
                 range: { start: 1, end: 10 },
               },
             },
@@ -1887,10 +1891,8 @@ describe("OntologyNotePane", () => {
     );
 
     expect(screen.getByRole("heading", { name: "Summary" })).toBeInTheDocument();
-    // "Body." appears in the rendered markdown body and the canonical field value.
-    expect(screen.getAllByText("Body.")).toHaveLength(2);
-    // The property is labelled "Note summary" so it can't be confused with the body's Summary heading.
-    expect(screen.getByText("Note summary")).toBeInTheDocument();
+    // The summary field and the section that holds it say the same thing, so it reads once.
+    expect(screen.getAllByText("The search page keeps its filters.")).toHaveLength(1);
   });
 
   it("renders collection rows from content nodes when owner field nodes share the same ref", () => {
@@ -2812,6 +2814,98 @@ describe("OntologyNotePane", () => {
   });
 });
 
+it("offers a record's identifier to change while it is edited, and only then", () => {
+  const ref = { ref: "note.md#^T-1", kind: "EMBEDDED", notePath: "note.md", fragment: "^T-1" };
+
+  const field = {
+    name: "id",
+    kind: "INLINE_FIELD",
+    present: true,
+    status: {
+      dirty: false,
+      validation: { issueCount: 0 },
+      freshness: {},
+      session: {},
+      hasWarnings: false,
+    },
+    range: { start: 0, end: 7 },
+    valueRanges: [{ start: 4, end: 7 }],
+    values: ["T-1"],
+    sectionNodes: [],
+    capability: {
+      ownerRef: ref,
+      ownerType: "Task",
+      typeName: "String",
+      valueKind: "text",
+      list: false,
+      required: false,
+      enumValues: [],
+      enumOptions: [],
+      valueOrigin: "authored",
+      identifier: true,
+      preferredIdentifier: true,
+      displayImportance: "NORMAL" as const,
+      writeOperation: "setField",
+    },
+  };
+
+  const publicData: PublicNodeDetailData = {
+    node: {
+      ref,
+      nodeId: ref.ref,
+      nodeKind: "EMBEDDED",
+      path: ref.ref,
+      title: "Chart the harbor",
+      resolvedType: "Task",
+      locator: { sourceLocator: ref.ref, status: "linkable", exists: true, requiresFix: false },
+      localGraph: { nodes: [], edges: [], truncated: false },
+      workspace: {
+        ...publicWorkspaceDefaults,
+        fields: [],
+        sourceLinks: [],
+        collections: [],
+        relationGroups: [],
+        bodies: [
+          {
+            ref,
+            title: "Chart the harbor",
+            resolvedType: "Task",
+            locator: "EMBEDDED",
+            markdown: "Chart the harbor",
+            fields: [field],
+            collections: [],
+            blocks: [],
+          },
+        ],
+      },
+    },
+  };
+
+  const workspace = nodeWorkspaceFromPublicGraphQL(publicData, ref.ref);
+
+  const pane = (editing: boolean) => (
+    <OntologyNotePane
+      workspace={workspace}
+      editing={editing}
+      onStageOps={async () => {}}
+      onOpen={vi.fn()}
+      recordNote={{
+        workspace,
+        requested: null,
+        title: "Chart the harbor",
+        onSelect: vi.fn(),
+        onOpen: vi.fn(),
+      }}
+    />
+  );
+
+  const { rerender } = renderWithQueryClient(pane(false));
+  // The line above the title says it already.
+  expect(screen.queryByRole("textbox", { name: "id" })).toBeNull();
+  rerender(pane(true));
+  expect(screen.getByRole("textbox", { name: "id" })).toHaveValue("T-1");
+});
+
 describe("note body retention", () => {
   const section: RenderedSection = {
     id: "note.md#details",
@@ -2887,18 +2981,18 @@ describe("note body retention", () => {
     );
 
     const view = render(pane(true, true));
-    fireEvent.change(screen.getByRole("searchbox", { name: "Filter stories" }), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "Filter Stories" }), {
       target: { value: "Beta" },
     });
-    fireEvent.change(screen.getByRole("searchbox", { name: "Filter references" }), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "Filter References" }), {
       target: { value: "Delta" },
     });
     view.rerender(pane(false, true));
     view.rerender(pane(false, false));
     expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
     view.rerender(pane(true, true));
-    expect(screen.getByRole("searchbox", { name: "Filter stories" })).toHaveValue("Beta");
-    expect(screen.getByRole("searchbox", { name: "Filter references" })).toHaveValue("Delta");
+    expect(screen.getByRole("searchbox", { name: "Filter Stories" })).toHaveValue("Beta");
+    expect(screen.getByRole("searchbox", { name: "Filter References" })).toHaveValue("Delta");
     expect(screen.queryByRole("button", { name: "Alpha" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Beta" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delta" })).toBeInTheDocument();
@@ -3344,7 +3438,7 @@ describe("note body retention", () => {
       const observer = [...observers]
         .reverse()
         .find((entry) =>
-          entry.observed.some((element) => element.classList.contains("ontology-markdown")),
+          entry.observed.some((element) => element.classList.contains("note-page")),
         )!;
 
       anchorTop = 200;
@@ -3366,7 +3460,7 @@ describe("note body retention", () => {
       const nextObserver = [...observers]
         .reverse()
         .find((entry) =>
-          entry.observed.some((element) => element.classList.contains("ontology-markdown")),
+          entry.observed.some((element) => element.classList.contains("note-page")),
         )!;
 
       fireEvent.wheel(body);

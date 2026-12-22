@@ -6,20 +6,26 @@
 //   values, with those values.
 // - activeRecordsQuery(types): one GraphQL query for the newest records of
 //   each type in an active value, up to MOTION_READ per type.
+// - motionNote(type, values): an active record's next step or summary.
 // - parseRecentNotes(json): the newest notes from
 //   `GET /api/v1/ontology/types/__all__?limit=N`, untyped notes included.
 import type { EnumValueDoc, TypeDoc } from "@rhizome/kit";
 
 import type { MemberFigures } from "./aggregate.ts";
-import { isJsonObject, isNumber, isString, type JsonValue, type RecordRef } from "./api.ts";
+import {
+  isJsonObject,
+  isNumber,
+  isString,
+  type FieldValue,
+  type JsonValue,
+  type RecordRef,
+} from "./api.ts";
+import { fieldLabel } from "./model.ts";
 
-/** Recent changes listed at All notes. */
-export const RECENT_NOTES = 12;
+/** The newest notes read at All notes: a few days of work, or one large save. */
+export const RECENT_NOTES = 60;
 
-/** In-motion records listed per type before "Show N more". */
-export const MOTION_PER_TYPE = 8;
-
-/** In-motion records read per type, so "Show N more" opens in place. */
+/** Active records read per type, so the page can list all but the longest queues. */
 export const MOTION_READ = 50;
 
 export type IssueGroup = {
@@ -74,7 +80,29 @@ export type MotionType = {
   active: readonly string[];
   /** Records in an active value, from the type's lifecycle counts. */
   total: number;
+  /** What each record says about itself: its key text fields, then its summary. */
+  texts: readonly { field: string; label: string | null; section: boolean }[];
 };
+
+/** A type's key text fields, labeled, then its summary, read as text or as a section's body. */
+function textFields(doc: TypeDoc | undefined): MotionType["texts"] {
+  const fields = new Map(doc?.fields.map((field) => [field.name, field.kind]));
+
+  return [
+    ...(doc?.profile?.keyTextFields ?? []).flatMap((field) =>
+      fields.get(field) === "scalar" ? [{ field, label: fieldLabel(field), section: false }] : [],
+    ),
+    ...(doc?.summaryField && fields.has(doc.summaryField)
+      ? [
+          {
+            field: doc.summaryField,
+            label: null,
+            section: fields.get(doc.summaryField) === "section",
+          },
+        ]
+      : []),
+  ];
+}
 
 /** Note types whose lifecycle declares active values, most records first. */
 export function motionTypes(
@@ -94,9 +122,29 @@ export function motionTypes(
         .reduce((sum, value) => sum + value.count, 0);
 
       return field && figures.count > 0 && active.length
-        ? [{ type: figures.name, field, values, active, total }]
+        ? [
+            {
+              type: figures.name,
+              field,
+              values,
+              active,
+              total,
+              texts: textFields(docs[figures.name]),
+            },
+          ]
         : [];
     });
+}
+
+/** What an active record says about itself: its first filled key text field, else its summary. */
+export function motionNote({ texts }: MotionType, values: ReadonlyMap<string, FieldValue>) {
+  for (const { field, label } of texts) {
+    const value = values.get(field);
+
+    if (isString(value) && value.trim()) return { label, text: value };
+  }
+
+  return null;
 }
 
 const lowerFirst = (name: string) => name.charAt(0).toLowerCase() + name.slice(1);
@@ -107,10 +155,10 @@ const lowerFirst = (name: string) => name.charAt(0).toLowerCase() + name.slice(1
  */
 export function activeRecordsQuery(types: readonly MotionType[]) {
   const selections = types.map(
-    ({ type, field, active }) =>
+    ({ type, field, active, texts }) =>
       `  ${type}: ${lowerFirst(type)}(first: ${MOTION_READ}, filters: [{ field: ${JSON.stringify(field)}, op: in, values: ${JSON.stringify(active)} }], sort: [{ field: "updatedAt", direction: desc }]) {\n` +
       `    ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }\n` +
-      `    path title updatedAt issueCount ${field}\n  }`,
+      `    path title updatedAt issueCount ${field}${texts.map((text) => ` ${text.field}${text.section ? " { content }" : ""}`).join("")}\n  }`,
   );
 
   return types.length ? `query ActiveRecords {\n${selections.join("\n")}\n}` : "";

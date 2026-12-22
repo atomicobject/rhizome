@@ -145,8 +145,8 @@ Parallel slice leads worked: each slice climbed on its own, and Lead C moved the
 
 ## Follow-ups
 
-- [ ] Split `web/src/ontology.css` (5,361 lines) by surface. #action-item
-  It holds rules for other surfaces, such as the note edit bar (`.ontology-edit-bar`). Fold the `note-reader.css` edit-bar override and the Notes Info toggle rule back into their owning rules.
+- [ ] Move rules in the stylesheets split from `ontology.css` to the surface that uses them. #action-item
+  The split into `note-page.css`, `changes.css`, `atlas.css` and `type-detail.css` landed on 2026-12-21. Fold the `note-reader.css` edit-bar override and the Notes Info toggle rule back into their owning rules.
   assignee:: [[docs/people/Drew Colthorp|Drew Colthorp]]
 - [ ] Refresh the stale `.impeccable/design.json` sidecar with `impeccable document`. #action-item
   This carries forward the still-open sidecar item in EFF-2026-11-04-15-30.

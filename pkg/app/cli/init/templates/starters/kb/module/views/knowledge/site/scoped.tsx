@@ -1,6 +1,7 @@
 // The scoped pair (SPEC-0135 US2, R4): where a concept, source, or artifact sits on the KB
 // overview's map and time axis, each half with its own "not enough to draw yet" state.
 import { Section } from "@rhizome/kit";
+import type { SectionStatus } from "@rhizome/kit";
 import { scopedPair } from "../lib/site.ts";
 import type { Scope, Site } from "../lib/site.ts";
 import { MIN_CONCEPTS, MIN_DATED } from "../lib/site.ts";
@@ -34,27 +35,31 @@ function drawnCaption({
 }) {
   const near = faint.length
     ? faint.length === 1
-      ? "The faint circle is another concept near it on the Knowledge topic map. "
-      : `The ${faint.length} faint circles are other concepts near it on the Knowledge topic map. `
+      ? "The faint circle is another topic near it on the Knowledge topic map. "
+      : `The ${faint.length} faint circles are other topics near it on the Knowledge topic map. `
     : "";
   const lines = edges.length
-    ? "Lines are the Related Concepts people recorded between the concepts drawn."
-    : "No Related Concepts are recorded between the concepts drawn.";
+    ? "Lines join the topics recorded as related."
+    : "None of the topics drawn are recorded as related.";
   const rest = outside
-    ? ` ${plural(outside, "other concept")} of the KB ${outside === 1 ? "lies" : "lie"} outside this crop.`
+    ? ` ${plural(outside, "other topic")} of the KB ${outside === 1 ? "lies" : "lie"} outside this crop.`
     : "";
   return near + lines + rest;
 }
 
-/** `mapCaption` says what is in scope on the map; `ring` is the source ringed on the strip. */
+/** `mapCaption` says what is in scope on the map; `ring` is the source ringed on the strip. `read` is
+ * how the citations behind `scope` stand: they give a source its topics, and other records their
+ * sources. */
 export function ScopedPair({
   site,
   scope,
+  read,
   mapCaption,
   ring,
 }: {
   site: Site;
   scope: Scope;
+  read: SectionStatus;
   mapCaption: string;
   ring?: string;
 }) {
@@ -66,11 +71,11 @@ export function ScopedPair({
   const topics = [...scope.topics].sort((a, b) => cmp(name(a), name(b)) || cmp(a, b));
   const own = topics.length ? (
     <>
-      This record's scope holds {plural(topics.length, "concept")}:{" "}
+      This record's scope holds {plural(topics.length, "topic")}:{" "}
       <Links site={site} paths={topics} />.
     </>
   ) : (
-    "Its scope holds no concept."
+    "Its scope holds no topic."
   );
   const undated = pair.strip.undated.length ? (
     <>
@@ -83,26 +88,30 @@ export function ScopedPair({
   ) : null;
   return (
     <div className="ak-scoped">
-      <Section title="Where it sits on the topic map">
+      <Section
+        title="Where it sits on the topic map"
+        status={ring ? read : undefined}
+        what="the claims that cite it"
+      >
         {pair.map.missing === "kb-map" ? (
           <NotEnough>
-            The KB's topic map needs at least {MIN_CONCEPTS} concepts; it has {pair.map.concepts}.{" "}
-            {own} <ListLink view="kb.concepts">List the concepts</ListLink>.
+            The KB's topic map needs at least {MIN_CONCEPTS} topics; it has {pair.map.concepts}.{" "}
+            {own} <ListLink view="kb.concepts">List the topics</ListLink>.
           </NotEnough>
         ) : pair.map.missing === "no-concept" ? (
           <NotEnough>
-            This record's scope holds no concept, so there is nothing to place on the map.{" "}
-            <GapLink id="assertion-no-concept">Assertions in no concept</GapLink> ·{" "}
-            <ListLink view="kb.overview" params={{ layout: "map" }}>
-              The KB's topic map
+            This record's scope holds no topic, so there is nothing to place on the map. See the{" "}
+            <GapLink id="assertion-no-concept">claims in no topic</GapLink> or{" "}
+            <ListLink view="kb.overview" params={{ tab: "map" }}>
+              the KB's topic map
             </ListLink>
             .
           </NotEnough>
         ) : pair.map.missing === "alone" ? (
           <NotEnough>
-            {own} No other concept falls inside its crop of the Knowledge topic map, so there is
+            {own} No other topic falls inside its crop of the Knowledge topic map, so there is
             nothing to place it against.{" "}
-            <ListLink view="kb.overview" params={{ layout: "map" }}>
+            <ListLink view="kb.overview" params={{ tab: "map" }}>
               See it on the KB's topic map
             </ListLink>
             .
@@ -123,7 +132,11 @@ export function ScopedPair({
           )
         )}
       </Section>
-      <Section title="When its sources are dated">
+      <Section
+        title="When its sources are dated"
+        status={ring ? undefined : read}
+        what="the sources it cites"
+      >
         {!pair.strip.drawable ? (
           <NotEnough>
             The KB has {plural(pair.strip.datedInKb, "dated source")}; the time axis needs{" "}
@@ -134,17 +147,20 @@ export function ScopedPair({
             </ListLink>
             .
           </NotEnough>
+        ) : !pair.strip.dated.length ? (
+          <NotEnough>
+            This record's scope holds no dated source to mark among the{" "}
+            {plural(pair.strip.datedInKb, "dated source")} in the KB.{undated}
+          </NotEnough>
         ) : (
           <>
-            {pair.strip.dated.length > 0 && (
-              <Strip site={site} dated={pair.strip.dated} ring={ring} />
-            )}
+            <Strip site={site} dated={pair.strip.dated} ring={ring} />
             <p className="rz-caption">
               Drawn against the {plural(pair.strip.datedInKb, "dated source")} in the KB;{" "}
               {plural(pair.strip.dated.length, "dated source")} in this record's scope{" "}
               {pair.strip.dated.length === 1 ? "is" : "are"} marked and the rest are faint.{undated}
             </p>
-            {pair.strip.dated.length > 0 && <MarkLegend />}
+            <MarkLegend />
           </>
         )}
       </Section>

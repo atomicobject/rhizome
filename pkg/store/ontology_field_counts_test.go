@@ -26,4 +26,9 @@ func TestOntologyFieldValueCountsGroupNodesByNormalizedValue(t *testing.T) {
 	counts, err := store.OntologyFieldValueCounts(ctx, []string{"Task", "Chore"}, "Status")
 	require.NoError(t, err)
 	require.Equal(t, map[string]int{"doing": 2, "planned": 1}, counts)
+
+	filled, total, err := store.OntologyFieldFill(ctx, []string{"Task", "Chore"}, "Status")
+	require.NoError(t, err)
+	require.Equal(t, 3, filled)
+	require.Equal(t, 4, total)
 }

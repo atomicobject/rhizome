@@ -4,14 +4,12 @@ import { useCallback, useMemo } from "react";
 import { getOntologyAtlas } from "../api/client";
 import { queryKeys } from "../api/queryKeys";
 import { OntologyAtlasHome } from "./OntologyAtlasHome";
+import { sectionStatus } from "./ledger";
 import { OntologyTypeDetail } from "./OntologyTypeDetail";
 import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
 import { buildRailGroups, groupLabel } from "./noteRailGroups";
-import {
-  buildOntologyPath,
-  type OntologyRouteSelection,
-  parseOntologyRoute,
-} from "./ontologyRoute";
+import { buildOntologyPath, parseOntologyRoute } from "./ontologyRoute";
+import type { NavigateOntology } from "./OntologyTypeList";
 import { RailIcon, TypeTree, useRail } from "./RailTree";
 import {
   summaryCountsKnown,
@@ -30,8 +28,8 @@ export function OntologyAtlasWorkspace({
   sidebarTitle?: string | null;
   sidebarHint?: string | null;
 }) {
-  const { pathname } = useLocationSnapshot();
-  const selection = parseOntologyRoute(pathname);
+  const { pathname, search } = useLocationSnapshot();
+  const selection = parseOntologyRoute(pathname, search);
   const selected = selection.kind === "type" ? selection.name : null;
   const sidebarShown = !useWorkbenchSidebar().collapsed;
   const summaryQuery = useOntologySummaryQuery();
@@ -69,19 +67,17 @@ export function OntologyAtlasWorkspace({
 
   const atlas = atlasQuery.data ?? null;
 
-  const atlasError =
-    !atlas && atlasQuery.error
-      ? atlasQuery.error instanceof Error
-        ? atlasQuery.error.message
-        : String(atlasQuery.error)
-      : null;
-
-  const navigate = useCallback((next: OntologyRouteSelection) => {
+  const navigate = useCallback<NavigateOntology>((next, { replace, from, beside } = {}) => {
     const url = buildOntologyPath(next);
 
-    if (url !== window.location.pathname) {
-      window.history.pushState({}, "", url);
+    if (beside) {
+      window.open(url, "_blank", "noopener,noreferrer");
+
+      return;
     }
+
+    if (url !== `${window.location.pathname}${window.location.search}`)
+      window.history[replace ? "replaceState" : "pushState"]({ from }, "", url);
 
     notifyLocationChange();
   }, []);
@@ -130,18 +126,20 @@ export function OntologyAtlasWorkspace({
       </WorkbenchSidebar>
       <div className="workbench__panel">
         <div className="ontology-atlas-workspace">
-          {selection.kind === "atlas" ? (
-            <OntologyAtlasHome
-              atlas={atlas}
-              error={atlasError}
-              onRetry={() => void atlasQuery.refetch()}
-            />
-          ) : (
+          {selection.kind === "type" ? (
             <OntologyTypeDetail
               name={selection.name}
               atlas={atlas}
-              onBack={onBack}
-              onSelectType={onSelectType}
+              groups={groups}
+              onNavigate={navigate}
+            />
+          ) : (
+            <OntologyAtlasHome
+              atlas={atlas}
+              status={atlas ? undefined : sectionStatus(atlasQuery)}
+              groups={groups}
+              view={selection}
+              onNavigate={navigate}
             />
           )}
         </div>

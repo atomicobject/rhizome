@@ -1,9 +1,9 @@
 ---
 type: ExperienceSpec
 id: SPEC-0117
-summary: "Home introduces the whole vault. Briefing shows activity and Overview shows structure for the vault and its display groups."
+summary: "Home says what needs a look, what to go back to, and what changed in the whole vault. Briefing shows activity and Overview shows structure for the vault and its display groups."
 spec-status: active
-last-updated: 2026-12-13
+last-updated: 2026-12-21
 last-verified: 2026-11-04 # Round 7
 aliases:
   - SPEC-0117
@@ -13,7 +13,7 @@ aliases:
 
 ## Summary
 
-All notes opens on **Home**. A first visit shows what the vault contains and where to start. Returning readers can resume a note and see what changed. A vault can have no starter, one or several. The same Home follows the available structure in each case.
+All notes opens on **Home**, one list with the open note beside it. It says whether anything needs a look, then lists the notes to go back to and what changed by day. A first visit opens the vault's guide. A vault can have no starter, one or several. The same Home follows the available structure in each case.
 
 **Briefing** shows what needs attention, what is in motion and what changed. **Overview** shows the members of a scope, how they connect and what the schema covers. It summarizes groups and types so readers can explore even when there are thousands of notes.
 
@@ -56,29 +56,30 @@ This spec revises [[group-views-and-view-platform|SPEC-0111]], whose Briefing lo
 
 #### Acceptance Criteria
 
-- The map draws one node per member, with area proportional to its record count. A member with no records is drawn hollow.
-- An edge joins two members when at least one link connects their records. Its width follows the link count and its label shows the count. An edge is drawn as a relation edge when relation links are at least half its links, and as a plain edge otherwise.
-- A relation field that a member declares toward another member but no record uses is drawn as a dashed hairline with no count.
-- Types and untyped notes outside the group that link to its records appear as faded nodes on a ring at the map's edge, at most seven, each with its link count; the legend says how many more exist.
-- Members with no links to other members sit in a labeled row along the bottom of the map, below the linked members. Each row is tall enough for its largest node and clears the legend. When no member links to another, there is no row: the members spread across the whole map.
-- Hovering or focusing a node highlights its edges and shows its record count, its links to other members, and links among its own records. Hovering an edge shows its relation fields with counts and its plain-link count.
-- Activating a member node opens that type. Activating an edge with relation links between two members opens the group's Trace; Trace keeps its own row choice, because it has no contract for opening on a chosen pair. Plain-only edges and edges to outside neighbors have no action.
-- A Matrix toggle, always available, replaces the map with a table of the same counts: members as rows and columns, the diagonal showing links among a member's own records, and an Outside column summing links that leave the group. It is the accessible alternative to the map.
+- The map draws one node per type that links with another, with area proportional to its record count. The table lists the types nothing links with.
+- An edge joins two types when at least one link connects their records. Its width follows the link count. An edge is drawn as a relation edge when relation links are at least half its links, and as a plain edge otherwise. Pointing at an edge or opening one of its types gives the count.
+- A relation field that a type declares toward another member but no record uses is named in the type's own panel.
+- Types and untyped notes outside the group that link to its records appear as small dashed nodes, at most five. The table lists every one with its link count.
+- A scope whose types do not link with each other has no map and no Matrix. The panel still lists the links that leave the group.
+- Every name on the map is whole and inside the pane. A crowded map leaves the smallest nodes unnamed until one is open or pointed at.
+- Hovering or focusing a node highlights its edges. The open row's node stays marked and its edges stay lit.
+- Activating a node opens its row. Activating an edge with relation links between two members opens the group's Trace; Trace keeps its own row choice, because it has no contract for opening on a chosen pair. Plain-only edges and edges to outside neighbors have no action.
+- A Matrix toggle, available wherever the map is, replaces the map with a table of the same counts: types as rows and columns, the diagonal showing links among a type's own records, and an Outside column summing links that leave the group. It is the accessible alternative to the map.
 - The layout is deterministic: the same data draws the same positions on every load.
 
 ### US2 - Compare members in one table
 
 - id:: ^SPEC-0117-US2
-- summary:: Compare every member's size, progress, completeness, and connection in one dense table, which replaces Briefing's "In this group" block.
+- summary:: Compare every type's size, progress, and last change in one dense table, and open one to see its completeness and connections beside the list.
 - status:: satisfied
 
 #### Acceptance Criteria
 
-- On a group, each member row shows record count, a lifecycle bar by stage with the active count named, gap fields with how many records leave each empty, linked share, links to other members, links outside the group, issue count, and last change. At All notes, the two link columns become one total link count.
+- The page says first how many notes the scope holds, of how many types, and how many problems they have. The problem count opens Problems.
+- Each type is one row: its record count, its problem count, its two most common statuses, and its last change. An interface is a band over its implementing types. The first screenful shows every type of an ordinary group.
+- The open row's panel shows the type's description, its records by status, linked share, links to each other type, relations in use and not yet used, fields left empty, interfaces that list it, its shared guide note, and its newest changes. Its actions open the type's collection, Trace, and Ask.
 - Gap counts use neutral styling unless a policy marks the field required, because an optional field left empty is not a problem.
-- A member without a lifecycle field says so instead of drawing a bar. A member with no records reads as empty.
-- Hovering a row shows the first sentence of the type's description. An interface member lists its implementing types with record counts as nested rows.
-- Activating a row opens the member's type. The issue count opens Problems scoped to the member.
+- Types with no records sit in their own band at the end. A field, status or section with nothing to say is left out.
 
 ### US3 - See the whole vault's shape from All notes
 
@@ -88,10 +89,10 @@ This spec revises [[group-views-and-view-platform|SPEC-0111]], whose Briefing lo
 
 #### Acceptance Criteria
 
-- The All notes map draws each named display group as one node, collapsed by default and marked as a group, plus one node per ungrouped type and one Untyped node. Links among a collapsed group's own records appear in its hover, not as edges.
-- Activating a group node expands it in place into its member types, each using its shared type hue; the legend offers to collapse it again. Expansion is remembered and shared with the member table.
-- The member table lists each named group as a row with summed counts, expanding into its types, then ungrouped types under a "No group" heading, then Untyped.
-- The page header states total notes, typed share, note type count, ambiguous notes, and issue count, each once on the page. The ambiguous and issue counts open Problems.
+- The All notes table has a band for each named group, then the types without a group, then untyped notes by folder, embedded types, and types with no records.
+- The map draws every type of an open band and one node for a closed band, plus one node for untyped notes. Past 24 types it draws type by type only the band of the open row, so it stays readable at any vault size.
+- Closing or opening a band is remembered, and activating a closed band's node opens it. Links among a closed band's own records are not drawn as edges.
+- The page says first how many of the notes have a type and how many problems there are, then how many match two types and count as neither. The ambiguous and problem counts open Problems.
 
 ### US4 - Understand the untyped part of the vault
 
@@ -101,10 +102,10 @@ This spec revises [[group-views-and-view-platform|SPEC-0111]], whose Briefing lo
 
 #### Acceptance Criteria
 
-- At All notes, an "Untyped notes by folder" block lists top-level folders by untyped count, each with its untyped notes, their share of the folder, and the two types its untyped notes link to most.
+- At All notes, a "No type, by folder" band lists top-level folders by untyped count, each with how many more of its notes have a type. The open folder's panel names the types its untyped notes link to most.
 - Activating a folder opens a project search tab filtered to that folder, through the existing search folder filter.
-- A coverage line beneath names types with no records, types with records but no links, and embedded types with their record counts, which the map does not draw.
-- This block appears only at All notes.
+- Types with no records and embedded types have their own bands, which the map does not draw.
+- These bands appear only at All notes, except types with no records.
 
 ### US5 - Start the day from the All notes Briefing
 
@@ -115,7 +116,8 @@ This spec revises [[group-views-and-view-platform|SPEC-0111]], whose Briefing lo
 #### Acceptance Criteria
 
 - All notes offers Briefing and Overview. US8 supersedes the original default of Briefing.
-- The All notes Briefing shows findings (US9, including issues on untyped and ambiguous notes) and In motion (records in an active lifecycle stage across all types) in one column, and Recent changes across all notes, untyped notes included, in the other. In motion uses one flat, newest-first list with the Recent changes two-line row template, type and folder metadata, and status marks only when statuses mix.
+- The All notes Briefing opens with one sentence, then lists findings (US9, including issues on untyped and ambiguous notes), Active (records in an active lifecycle stage across all types, newest change first) and what changed across all notes, untyped notes included. Four or more notes saved in the same minute are one row that opens on all of them. The selected row explains itself on the leaf beside the list (amended 2026-12-21, [[workbench-redesign#^SPEC-0126-US18|SPEC-0126-US18]]).
+- With nothing to flag, the page leads with what changed and what is active. With no notes it says so and claims nothing.
 - "Most linked" and the note graph no longer appear on All notes. Explorer remains the graph's home.
 
 ### US6 - Keep the group Briefing to activity
@@ -126,12 +128,11 @@ This spec revises [[group-views-and-view-platform|SPEC-0111]], whose Briefing lo
 
 #### Acceptance Criteria
 
-- The group Briefing shows findings (US9), In motion and Recent changes, using the same flat In motion list as All notes and type Briefings, and drops "In this group", Connections, "Outside the group", Views, and Guide.
-- The group Overview's side column shows "Declared, unused" (each member's relation fields toward other members that no record uses), "Outside the group" (the notes outside the group linking to the most of its records, without the group's guide note), and "Guide and views" (the shared guide note and the group's authored views).
-- Expanded Recent changes bursts indent their member rows under an ink summary with a disclosure chevron, `aria-expanded`, and a thin left guide; collapsing restores one row.
+- The group Briefing opens with one sentence, then lists findings (US9), Active, what changed by day and the optional checks, with the same rows as the All notes and type Briefings. It closes with the group's guide. Each record appears once among the findings, and what changed leaves out records an open list above already shows (amended 2026-12-21). "In this group", Connections, "Outside the group" and Views stay on Overview.
+- The group Overview lists the types outside the group that link with it. Opening one shows the notes that link to the most of the group's records, without the group's guide note. The header's tabs offer the group's authored views.
+- Four or more records saved in the same minute are one row, such as "12 notes saved together". Its leaf lists each one (amended 2026-12-21).
 - Outside notes expand to all loaded rows without a nested scroll area. "Show N more" counts only rows it can reveal. Incomplete reads show a visible explanation and a Search all notes action.
-- Composite map ring segments are at least 4px wide in both appearances. Legend labels use only the member name and a colon.
-- The group default stays as [[group-views-and-view-platform|SPEC-0111]] sets it: Briefing for groups with two or more member roots, Sections for one.
+- The group default stays as [[group-views-and-view-platform|SPEC-0111]] sets it: Briefing for groups with notes of two or more member roots, Sections otherwise.
 
 ### US7 - Every scope opens fast and fits its data
 
@@ -144,8 +145,10 @@ This spec revises [[group-views-and-view-platform|SPEC-0111]], whose Briefing lo
 - Activating a scope paints the header, view switcher, and every block's heading at once, without waiting for any block's data.
 - Each block loads from its own request and shows a localized loading indicator in space reserved for it, so blocks fill in independently without shifting the page. A page-level loading state appears only while the scope's own facts are still loading.
 - A block whose request fails says what failed and offers retry, without affecting the other blocks.
+- The group Briefing is one list built from one read, because its sentence and its order depend on all of it (amended 2026-12-21). It shows one loading state, and a failed read says so and offers retry.
 - One implementation serves All notes and every group, including `Other`: a workspace definition and a group definition share one entry module, as the type and interface Briefings already do, because a view definition carries a single mount.
-- A group whose members have no links draws the nodes and says that no member records link to each other; the Matrix stays available, since self-links and outside neighbors may remain. A one-member group shows the map with its outside neighbors and a one-row table.
+- A group whose types have no links between them, or with only one type, shows the table and the open type's panel without a map. A group with no notes says so and still names its types.
+- Below about 900px the panel, with the map in it, opens over the list, and the page never scrolls sideways.
 - While the index is rebuilding, the page says so instead of drawing empty counts.
 
 ### US8 - Find a starting point in any vault
@@ -172,11 +175,30 @@ This spec revises [[group-views-and-view-platform|SPEC-0111]], whose Briefing lo
 
 - All notes names the finding and distinguishes the number of issues from the number of affected files. Opening a specific case selects its check, code and variant in Problems on the first read.
 - A group lists each affected record once with its reasons. Checks regroups the findings by check. Optional checks stay separate from the finding count.
+- The selected record's leaf says what is wrong, why it matters and what fixes it, each kind of finding once with every place it was found.
 - A type separates blanks on records with a declared done or dropped stage from blanks on unfinished work. An inferred stage never hides a blank.
 - An action that names a set opens that set even when the page previews fewer rows. Briefing distinguishes stale or unavailable validation results from a clean run.
 
+### US10 - See the state of the vault at a glance
+
+- id:: ^SPEC-0117-US10
+- summary:: Open Home and learn in one sentence whether anything needs a look, then read a note without leaving the list.
+- status:: ready
+
+#### Acceptance Criteria
+
+- One sentence gives the last vault check: what it found, how many notes it covered, and when. A check that is running, out of date, unfinished, failed, unreadable or never run says so. Only a complete, current check says that nothing needs fixing. A second line says how many notes changed since the reader caught up, or today.
+- When the check found problems, Home lists the most widespread kinds first, at most five, and leads to the rest in Problems. When it found none, the list has no such section.
+- Continue lists the guide, then pinned notes, then the notes opened last, each once. It shows six rows and expands to all of them. At most three pins show before the opened notes when space is short.
+- Changed lists the newest notes by day, with each day's date once. Four or more notes whose files were saved within a minute share a row worded as saved together, because file times do not say who or what changed them. The reader's catch-up marker sits in the list where it was set.
+- A vault whose files all carry one date, as after a clone, is listed by folder instead. When it has more notes than Home reads, Home lists its folders.
+- The open row's note reads beside the list with its summary, key fields and text. On a page too narrow for both, it opens over the list. Home opens on the note the reader opened last, else the guide, else the first row.
+- Readers can pin any listed note, choose or turn off the guide, search by name, and reach every note by type, area or folder. The page title explains what its counts cover.
+- A read that fails says so in its own block with a retry, and the other blocks stay.
+
 ## Requirements
 
+- MUST open Home on a fixed number of bounded reads: the newest 100 notes, the last eight opened notes, the top folder, and the text and fields of the open note and the guide. Folder counts, area records and problem kinds are read only when Home shows them. No read may grow with the number of rows on the page.
 - MUST ship Overview as a bundled kit view in `web/bundled-views/group/` and follow its module rules: public kit and APIs only, derivations in plain TypeScript, and ejection with the other group views.
 - MUST derive every block from schema metadata, type profiles, and links. It MUST NOT branch on type, field, or group names.
 - MUST give every block its own loader and failure state. Overview's counts come from a public aggregate endpoint, proposed as `GET /api/v1/ontology/shape`, which accepts a `parts` selector (`members`, `links`, `folders`) so each block requests only its part; Overview loads no records and no note graph for its counts. The endpoint returns per member type: record count, lifecycle value counts, gap-field empty counts, issue count, last change, and enough to compute linked share for any scope (such as record counts by the set of types each record links to). It also returns type-pair link counts split by relation field and plain links, with untyped notes as one node, and the untyped folder rollup. It MUST respond within 200 ms on a 2,500-note vault and within one second on a 20,000-note vault with a warm index.
@@ -188,7 +210,8 @@ This spec revises [[group-views-and-view-platform|SPEC-0111]], whose Briefing lo
 - MUST remember the map/matrix toggle per scope and the expanded groups at All notes through the kit's view preferences ([[view-preferences|SPEC-0114]]).
 - MUST add a kit host action, `openSearch({ folder })`, that opens a project search tab with the existing folder filter, for US4's folder action. The rail's note-list filter stays private to the rail.
 - MUST give map nodes keyboard focus in descending record-count order, activation with Enter or Space, and accessible names, and keep the Matrix a complete text alternative.
-- MUST use the kit's theme tokens and stay dense: hairline dividers, Inter numbers with tabular figures, no cards inside cards. Descriptive section help belongs in the heading's title and accessible description; only computed judgements such as "Review suggested" keep an info icon. Briefing and Overview share their centred column with the header and presentation tabs (about 1320px and 1520px respectively). Overview places Members across the full width below the compact map (260px tall, growing by at most 120px when a crowded map needs room for labels), uses solid relation links and dashed plain links, and legends only the link kinds drawn. Unused declared relations retain their separate dashed hairline treatment. The page MUST fit without horizontal scrolling at 1280px with the rail open, and the member table SHOULD begin above the fold at 1440 by 1000.
+- MUST use the kit's theme tokens and shared Ledger parts, and stay dense: hairline dividers, Inter numbers with tabular figures, no cards. The table and the open row's panel fill the window up to the Ledger's page width. The map and its one-line legend sit at the top of the panel, no taller than three quarters of its width. Relations draw solid and in the link colour when lit; links found only in the text draw thin. The page MUST fit without horizontal scrolling at 390px and up, and at 1440 by 900 the table, the map and the open type's facts MUST share the first screenful.
+- MUST keep the open row in the page's address, so a link or Back returns to it.
 - SHOULD reuse the Briefing building blocks, including the existing "Outside the group" list and the views-and-guide block, instead of duplicating them.
 - SHOULD keep Overview's modules under about 500 lines each, like the other group views.
 
@@ -198,7 +221,7 @@ Confirmed by the product owner on 2026-10-06:
 
 - **All notes gets a `workspace` mount kind.** All notes renders today as a context-free standalone page, which a view cannot target, and `standalone` already means rail-listed views. Treating All notes as a reserved group would leak a fake group into the display-groups API and the rail.
 - **The record-level "Outside the group" list moves from Briefing to Overview.** Which notes touch a group is shape, not activity, and the move gives Briefing the same three blocks at every level.
-- **Named groups always start collapsed on the All notes map,** rather than collapsing past a type-count threshold. This keeps the map readable at any vault size and avoids redrawing a group's internal structure, which the group's own Overview already shows.
+- **Named groups always start collapsed on the All notes map.** Superseded on 2026-12-21 by the Ledger layout, whose map uses the table's dots as its legend: bands start open and the map draws their types, up to the limit in US3. A closed band is still one node.
 
 ## Open Questions
 
@@ -237,6 +260,12 @@ A throwaway prototype drew these pages from a snapshot of a real personal vault 
 - Update `web/bundled-views/group/README.md` with the Overview modules, their data, and the moved blocks.
 
 ## Change record
+
+2026-12-21. US10 records Home as one list with the open note beside it. It replaces the cards, the map and the reading-list panel that US8 first shipped with. US5 and US8 stay as written, and Briefing keeps its own tab.
+
+2026-12-21. US5, US6, US7 and US9 follow the Ledger design of SPEC-0126 US13 to US18: one sentence, one list and a leaf in place of columns of blocks. The evidence each finding rests on has not changed.
+
+2026-12-21. The Overview moved to the shared Ledger: one table of types, with the map or Matrix over the open row's panel. US1 to US4, US6 and US7 describe that layout. The member table's gap, link and share columns, the side column and the coverage line became facts in the panel or bands in the table. A scope whose types do not link has no map. Bands start open at All notes, which replaces the 2026-10-06 decision to start them collapsed.
 
 2026-12-13. US9 revises how US5 and US6 present findings. The group and type requirements in SPEC-0111 and SPEC-0112 define which checks contribute. US8 retains its original scope.
 

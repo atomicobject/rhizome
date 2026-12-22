@@ -34,6 +34,7 @@ import {
   type PageStamp,
   type ViewHeaderAction,
   type ViewHeaderChrome,
+  type ViewHeaderSwitch,
 } from "../lib/customViewMessages";
 import { chatFromView } from "../components/ChatDrawer";
 import { isPseudoType } from "../components/notesRoute";
@@ -64,7 +65,7 @@ export type ViewRequest =
       context: ViewContext;
       params?: Record<string, ViewParamValue>;
     }
-  | { kind: "params"; patch: ViewParamsPatch }
+  | { kind: "params"; patch: ViewParamsPatch; replace: boolean }
   | { kind: "open-note"; path: string; mode: "activate" | "beside" }
   | { kind: "hello" }
   | { kind: "rendered" }
@@ -255,7 +256,7 @@ export function viewHeader(value: unknown): ViewHeaderChrome | null | string {
       control.options.length > HEADER_OPTIONS_MAX
     )
       return `switch: expected 2 to ${HEADER_OPTIONS_MAX} options`;
-    const options: { value: string; label: string }[] = [];
+    const options: ViewHeaderSwitch["options"] = [];
 
     for (const option of control.options) {
       if (
@@ -268,11 +269,26 @@ export function viewHeader(value: unknown): ViewHeaderChrome | null | string {
         !headerText(option.label, 40)
       )
         return "switch: expected options with a value and a label";
-      options.push({ value: option.value, label: option.label });
+      const next: (typeof options)[number] = { value: option.value, label: option.label };
+
+      if ("count" in option && option.count !== undefined) {
+        if (typeof option.count !== "number" || !Number.isInteger(option.count) || option.count < 0)
+          return "switch: an option's count must be a whole number";
+        next.count = option.count;
+      }
+
+      options.push(next);
     }
 
     header.switch = { id: switchId, label: control.label, value: control.value, options };
+
+    if ("place" in control && control.place !== undefined) {
+      if (control.place !== "tabs") return "switch: place must be tabs";
+      header.switch.place = control.place;
+    }
   }
+
+  if ("parent" in value && value.parent === true) header.parent = true;
 
   return header;
 }
@@ -402,10 +418,14 @@ export function viewRequest(
     const patch = "params" in data ? data.params : undefined;
     const error = viewParamsPatchError(params, patch);
 
-    // SAFETY: viewParamsPatchError accepted every key and value.
-    return error
-      ? reject(`Invalid params: ${error}`)
-      : { kind: "params", patch: patch as ViewParamsPatch };
+    if (error) return reject(`Invalid params: ${error}`);
+
+    return {
+      kind: "params",
+      // SAFETY: viewParamsPatchError accepted every key and value.
+      patch: patch as ViewParamsPatch,
+      replace: "replace" in data && data.replace === true,
+    };
   }
 
   if (data.type === STAGE_OPS_MESSAGE) {
@@ -592,16 +612,24 @@ export const offScreenChatResult = (requestId: string) =>
   chatResult(requestId, "This page is not on screen, so its chat request was not sent.");
 
 /**
- * A params change from a view becomes a workspace history entry; the location
- * change then updates the view in place or replaces it.
+ * A params change from a view becomes a workspace history entry, or changes the
+ * current one with `replace`; the location change then updates the view in
+ * place or replaces it.
  */
-export function pushViewParams(params: readonly ViewParamDeclaration[], patch: ViewParamsPatch) {
+export function pushViewParams(
+  params: readonly ViewParamDeclaration[],
+  patch: ViewParamsPatch,
+  replace = false,
+) {
   const url = new URL(window.location.href);
   applyViewParamsPatch(params, url.searchParams, patch);
   const next = `${url.pathname}${url.search}${url.hash}`;
 
   if (next === `${window.location.pathname}${window.location.search}${window.location.hash}`)
     return;
-  window.history.pushState({}, "", next);
+
+  if (replace) window.history.replaceState(window.history.state, "", next);
+  else window.history.pushState({}, "", next);
+
   notifyLocationChange();
 }

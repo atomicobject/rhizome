@@ -1,466 +1,407 @@
-import { mapLabelLine } from "./map-labels.ts";
-// The Overview map (SPEC-0117 US1, US3): one node per member, sized by its
-// records, edges counting the record links between members, faded outside
-// neighbors on a ring, and members without links listed in the side panel. Nodes take
-// keyboard focus most records first; hovering or focusing one highlights its
-// edges and shows its figures. The Matrix is the text alternative.
-import { openCollection, openView, useTypeColors } from "@rhizome/kit";
-import { useEffect, useMemo, useRef, useState } from "react";
+// The Overview map (SPEC-0117 US1): one node per type, sized by its notes and
+// joined by their links, over the chosen type in the leaf. The table is its
+// legend: each row's dot wears the node's colour. The chosen type's links are
+// drawn strongly, and pointing at another node shows that one's instead. The
+// Matrix holds the same links as text.
+import { openView, useTypeColors } from "@rhizome/kit";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
-import { layoutMap, outsideOrigin, OUTSIDE_RADIUS, type Point } from "./map-layout.ts";
-import { edgeKey, type MapEdge, type ScopeNode } from "./scope.ts";
+import { UNTYPED, type TypeSummary } from "./aggregate.ts";
+import { plural } from "./briefing-parts.tsx";
+import { layoutMap, type Point } from "./map-layout.ts";
+import { compositionArcs, EdgeTip, nodeRadius } from "./overview-map-parts.tsx";
+import {
+  edgeKey,
+  type LinkModel,
+  type MapEdge,
+  type OutsideType,
+  type ScopeModel,
+  type ScopeNode,
+} from "./scope.ts";
+import { fmt } from "./overview-parts.tsx";
 
-/** The layout width before the canvas is measured, and where it cannot be measured. */
-const WIDTH = 760;
+/** Types outside a group drawn beside its own; the table lists every one. */
+const OUTSIDE_NODES = 5;
 
-/** The map's height: with its title and separate line-style legend the block stays within about 360px. */
-const HEIGHT = 260;
+const OUTSIDE_RADIUS = 6;
 
-/** A count's pill: 5px of surface beside its digits, on the edge it counts. */
-const COUNT_PAD = 4;
+/** Lines run from 1px to this many, by link count, so none outweighs the nodes it joins. */
+const MAX_STROKE = 4;
 
-const COUNT_DIGIT = 7;
+const DEFAULT_WIDTH = 448;
 
-const COUNT_HEIGHT = 17;
+/**
+ * The map's width in CSS pixels. The page holds it, because the leaf is drawn
+ * again for every type the reader opens.
+ */
+export function useMapWidth() {
+  const [width, setWidth] = useState(DEFAULT_WIDTH);
 
-/** Edge strokes run from 1px to this many, by link count, so no edge outweighs the nodes it joins. */
-const MAX_STROKE = 2.75;
+  const ref = useMemo(() => {
+    let observer: ResizeObserver | undefined;
 
-/** The canvas's width in CSS pixels, so the map fills its column and labels draw at their real size. */
-function useCanvasWidth() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(WIDTH);
+    return (element: HTMLDivElement | null) => {
+      observer?.disconnect();
 
-  useEffect(() => {
-    const element = ref.current;
+      if (!element) return;
+      const measure = () => element.clientWidth > 0 && setWidth(element.clientWidth);
+      measure();
 
-    if (!element) return;
-    const measure = (next: number) => next > 0 && setWidth(Math.round(next));
-
-    // Without ResizeObserver, measure once so the layout and tooltips match the drawn canvas.
-    if (typeof ResizeObserver === "undefined") {
-      measure(element.clientWidth);
-
-      return;
-    }
-
-    const observer = new ResizeObserver(([entry]) => measure(entry.contentRect.width));
-    observer.observe(element);
-
-    return () => observer.disconnect();
+      if (typeof ResizeObserver === "undefined") return;
+      observer = new ResizeObserver(measure);
+      observer.observe(element);
+    };
   }, []);
 
   return { ref, width };
 }
 
-import {
-  OUTSIDE_RING,
-  compositionArcs,
-  nodeHue,
-  unusedPairs,
-  nodeRadius,
-  nodeText,
-  nodeName,
-  NodeTip,
-  EdgeTip,
-  OutsideTip,
-  MapLegend,
-  type Hot,
-  type MapProps,
-} from "./overview-map-parts.tsx";
+/** Taller as it holds more, within three quarters of its width. */
+const mapHeight = (width: number, nodes: number) =>
+  Math.round(Math.min(Math.max(190, 130 + 17 * nodes), Math.max(190, width * 0.72), 480));
 
-export { nodeHue, unusedPairs, OUTSIDE_RING } from "./overview-map-parts.tsx";
+type OutsideNode = { id: string; label: string; links: number };
 
-const fmt = (count: number) => count.toLocaleString("en-US");
+export type MapDrawing = {
+  nodes: readonly ScopeNode[];
+  outside: readonly OutsideNode[];
+  links: LinkModel;
+  /** Lines to the types outside the group. */
+  spokes: readonly { key: string; a: string; b: string; links: number }[];
+  positions: ReadonlyMap<string, Point>;
+  labels: ReadonlyMap<string, Point>;
+  radius: (count: number) => number;
+  width: number;
+  height: number;
+};
 
-export function ScopeMap({ model, links, relations, summaries, expanded, onExpand }: MapProps) {
-  const [hot, setHot] = useState<Hot>(null);
-  const color = useTypeColors();
-  const { ref: canvas, width } = useCanvasWidth();
-  const group = model.scope.kind === "group" ? model.scope.group : null;
-  const ring = links.outside.slice(0, OUTSIDE_RING);
-  const unused = useMemo(() => unusedPairs(links, relations), [links, relations]);
-  const radius = nodeRadius(model);
+const nodeText = (node: ScopeNode) => `${node.label} ${fmt(node.count)}`;
 
-  const maxLinks = Math.max(
-    1,
-    ...links.edges.map((edge) => edge.links),
-    ...ring.map((neighbor) => neighbor.links),
-  );
+/** The drawing for one width, kept by the page while the reader moves between types. */
+export function useMapDrawing(
+  nodes: readonly ScopeNode[],
+  links: LinkModel,
+  outsideTypes: readonly OutsideType[],
+  labelOf: (type: string) => string,
+  width: number,
+): MapDrawing {
+  return useMemo(() => {
+    const nodeOf = new Map(nodes.flatMap((node) => node.types.map((type) => [type, node.id])));
 
-  const layout = useMemo(() => {
-    const size = nodeRadius(model);
+    const outside = outsideTypes
+      .slice(0, OUTSIDE_NODES)
+      .map(({ type, links: count }) => ({ id: type, label: labelOf(type), links: count }));
 
-    return layoutMap({
-      width,
-      height: HEIGHT,
-      nodes: model.nodes.map((node) => ({
-        id: node.id,
-        radius: size(node),
-        label: nodeText(node),
-        alignToNode: node.kind === "group",
-      })),
-      edges: links.edges.map((edge) => ({
-        ...edge,
-        label: { key: edge.key, text: fmt(edge.links) },
-      })),
-      outside: links.outside.slice(0, OUTSIDE_RING).map((neighbor) => ({
-        ...neighbor,
-        label: `${neighbor.label}\n${fmt(neighbor.links)} links`,
-      })),
-    });
-  }, [model, links, group, maxLinks, width]);
+    const spokes = new Map<string, { key: string; a: string; b: string; links: number }>();
 
-  const at = (id: string): Point => layout.positions.get(id) ?? { x: 0, y: 0 };
+    for (const { type, byMember } of outsideTypes.slice(0, OUTSIDE_NODES)) {
+      for (const member of byMember) {
+        const from = nodeOf.get(member.type);
 
-  const stroke = (count: number) => 1 + (MAX_STROKE - 1) * Math.sqrt(count / maxLinks);
-  const label = (id: string) => model.nodeIndex.get(id)?.label ?? id;
-  const traceable = (edge: MapEdge) => group !== null && edge.relationLinks > 0;
-
-  // What the highlight keeps lit: the hot node and its edges and neighbors, or the hot edge and its ends.
-  const lit = new Set<string>();
-
-  if (hot?.kind === "node") {
-    lit.add(hot.id);
-
-    for (const edge of links.edges) {
-      if (edge.a !== hot.id && edge.b !== hot.id) continue;
-      lit.add(edge.key);
-      lit.add(edge.a);
-      lit.add(edge.b);
-    }
-
-    for (const neighbor of ring) {
-      if (neighbor.id !== hot.id && !neighbor.byMember.has(hot.id)) continue;
-      lit.add(neighbor.id);
-
-      for (const member of neighbor.byMember.keys()) {
-        if (neighbor.id === hot.id || member === hot.id) {
-          lit.add(member);
-          lit.add(`out:${member}:${neighbor.id}`);
-        }
+        if (from === undefined) continue;
+        const key = edgeKey(from, type);
+        const known = spokes.get(key);
+        spokes.set(key, { key, a: from, b: type, links: (known?.links ?? 0) + member.links });
       }
     }
-  } else if (hot?.kind === "edge") {
-    const edge = links.edgeIndex.get(hot.key);
-    lit.add(hot.key);
 
-    if (edge) {
-      lit.add(edge.a);
-      lit.add(edge.b);
-    }
-  }
+    // A type nothing links with would drift to an edge and say nothing; the table lists it.
+    const linked = new Set(
+      [...links.edges, ...spokes.values()].flatMap((edge) => [edge.a, edge.b]),
+    );
 
-  const on = (id: string) => (hot && lit.has(id) ? "true" : undefined);
-  const hotEdge = hot?.kind === "edge" ? links.edgeIndex.get(hot.key) : undefined;
-  const hotNode = hot?.kind === "node" ? model.nodeIndex.get(hot.id) : undefined;
+    const drawn = nodes.filter((node) => linked.has(node.id));
+    const height = mapHeight(width, drawn.length + outside.length);
+    const radius = nodeRadius(drawn, width);
 
-  const hotOutside =
-    hot?.kind === "node" ? ring.find((neighbor) => neighbor.id === hot.id) : undefined;
+    const layout = layoutMap({
+      width,
+      height,
+      nodes: [
+        ...drawn.map((node) => ({
+          id: node.id,
+          radius: radius(node.count),
+          label: nodeText(node),
+        })),
+        ...outside.map((node) => ({ id: node.id, radius: OUTSIDE_RADIUS, label: node.label })),
+      ],
+      edges: [...links.edges, ...spokes.values()],
+    });
 
-  const tipAt = hotEdge
-    ? { x: (at(hotEdge.a).x + at(hotEdge.b).x) / 2, y: (at(hotEdge.a).y + at(hotEdge.b).y) / 2 }
-    : hot?.kind === "node"
-      ? at(hot.id)
-      : null;
+    return {
+      nodes: drawn,
+      outside,
+      links,
+      spokes: [...spokes.values()],
+      ...layout,
+      radius,
+      width,
+      height,
+    };
+  }, [nodes, links, outsideTypes, labelOf, width]);
+}
 
-  const activate = (node: ScopeNode) => {
-    if (node.kind === "group") onExpand(node.name, true);
-    else openCollection(node.name);
+type Hot = { kind: "node"; id: string } | { kind: "edge"; edge: MapEdge } | null;
+
+function nodeName(drawing: MapDrawing, node: ScopeNode) {
+  const linked = drawing.links.edges.reduce(
+    (sum, edge) => sum + (edge.a === node.id || edge.b === node.id ? edge.links : 0),
+    0,
+  );
+
+  const closed =
+    node.kind === "band"
+      ? `, closed group of ${node.types.length} ${plural(node.types.length, "type", "types")}`
+      : "";
+
+  return `${node.label}, ${fmt(node.count)} ${plural(node.count, "note", "notes")}, ${fmt(linked)} ${plural(linked, "link", "links")}${closed}`;
+}
+
+export function ScopeMap({
+  model,
+  drawing,
+  summaries,
+  selected,
+  onSelect,
+  canvas,
+  labelOf,
+}: {
+  model: ScopeModel;
+  drawing: MapDrawing;
+  summaries: ReadonlyMap<string, TypeSummary>;
+  /** The node the open row stands for, if the map draws it. */
+  selected: string | null;
+  onSelect: (id: string, options: { keyboard: boolean }) => void;
+  canvas: (element: HTMLDivElement | null) => void;
+  labelOf: (type: string) => string;
+}) {
+  const [hot, setHot] = useState<Hot>(null);
+  const color = useTypeColors();
+  const { nodes, outside, links, spokes, positions, labels, width, height } = drawing;
+  const group = model.scope.kind === "group" ? model.scope.group : null;
+  const at = (id: string): Point => positions.get(id) ?? { x: 0, y: 0 };
+
+  const maxLinks = Math.max(1, ...links.edges.map((edge) => edge.links));
+  const stroke = (count: number) => 1 + (MAX_STROKE - 1) * Math.sqrt(Math.min(count / maxLinks, 1));
+
+  // Pointing at a node shows its links; otherwise the open row's show.
+  const shown =
+    hot?.kind === "node" ? hot.id : selected !== null && positions.has(selected) ? selected : null;
+
+  const isLit = (edge: { key: string; a: string; b: string }) =>
+    hot?.kind === "edge" ? hot.edge.key === edge.key : edge.a === shown || edge.b === shown;
+
+  const near = new Set([
+    shown,
+    ...[...links.edges, ...spokes].filter(isLit).flatMap((edge) => [edge.a, edge.b]),
+  ]);
+
+  const isQuiet = (id: string) => (near.size > 1 || hot !== null) && !near.has(id);
+
+  const name = (id: string) => nodes.find((node) => node.id === id)?.label ?? labelOf(id);
+
+  const traceable = (edge: MapEdge) => group !== null && edge.relationLinks > 0;
+
+  const label = (id: string, text: string) => {
+    const strong = id === selected || (hot?.kind === "node" && hot.id === id);
+    // A crowded map leaves small nodes unnamed until one is open or pointed at.
+    const place = labels.get(id) ?? (strong ? { x: at(id).x, y: at(id).y - 12 } : undefined);
+
+    return (
+      place && (
+        <text
+          key={id}
+          x={Math.min(Math.max(place.x, text.length * 3.5 + 2), width - text.length * 3.5 - 2)}
+          y={place.y}
+          data-strong={strong || undefined}
+          data-quiet={isQuiet(id) || undefined}
+        >
+          {text}
+        </text>
+      )
+    );
   };
 
-  const looseIds = new Set(layout.loose);
+  const point = (id: string) => ({
+    "data-quiet": isQuiet(id) || undefined,
+    onMouseEnter: () => setHot({ kind: "node", id }),
+    onMouseLeave: () => setHot(null),
+    onFocus: () => setHot({ kind: "node", id }),
+    onBlur: () => setHot(null),
+    // The browser reports a key press on a button role as a click only for real buttons.
+    onClick: () => onSelect(id, { keyboard: false }),
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      event.stopPropagation();
+      onSelect(id, { keyboard: true });
+    },
+    tabIndex: 0,
+    role: "button",
+    "aria-pressed": id === selected,
+  });
 
-  // A declared relation to a member listed in the legend has no line to draw.
-  const drawnUnused = unused.filter(
-    (pair) => layout.positions.has(pair.a) && layout.positions.has(pair.b),
-  );
+  const tip = hot?.kind === "edge" ? hot.edge : null;
 
-  const ordered = [...model.nodes]
-    .filter((node) => !looseIds.has(node.id))
-    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
-
-  const countAt = (edge: MapEdge) => layout.edgeLabels.get(edge.key);
+  const byLit = (
+    a: { key: string; a: string; b: string },
+    b: { key: string; a: string; b: string },
+  ) => Number(isLit(a)) - Number(isLit(b));
 
   return (
-    <div className="gv-map-wrap">
-      <div className="gv-map-canvas" ref={canvas} style={{ height: `${layout.height}px` }}>
-        <svg
-          className="gv-map"
-          viewBox={`0 0 ${width} ${layout.height}`}
-          role="group"
-          aria-label={`${group ?? "All notes"} map`}
-          data-dim={hot ? "true" : undefined}
-        >
-          {drawnUnused.map((pair) => (
+    <div className="ov-map" ref={canvas} style={{ height: `${height}px` }}>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        width={width}
+        height={height}
+        role="group"
+        aria-label={`${group ?? "All notes"} map`}
+      >
+        {spokes.map((edge) => (
+          <line
+            key={edge.key}
+            className="ov-line"
+            data-kind="outside"
+            data-lit={isLit(edge) || undefined}
+            x1={at(edge.a).x}
+            y1={at(edge.a).y}
+            x2={at(edge.b).x}
+            y2={at(edge.b).y}
+          />
+        ))}
+        {[...links.edges].sort(byLit).map((edge) => (
+          <g key={edge.key} className="ov-edge">
             <line
-              key={`unused:${edgeKey(pair.a, pair.b)}`}
-              className="gv-map-unused"
-              x1={at(pair.a).x}
-              y1={at(pair.a).y}
-              x2={at(pair.b).x}
-              y2={at(pair.b).y}
-            />
-          ))}
-          {ring.map((neighbor) => {
-            const members = [...neighbor.byMember];
-            const from = outsideOrigin(layout.positions, neighbor.byMember);
-
-            const details =
-              hot?.kind === "node" && (hot.id === neighbor.id || neighbor.byMember.has(hot.id));
-
-            return (
-              <g key={neighbor.id}>
-                {details ? (
-                  members.map(([member, count]) => (
-                    <line
-                      key={member}
-                      className="gv-map-spoke"
-                      data-hot="true"
-                      x1={at(member).x}
-                      y1={at(member).y}
-                      x2={at(neighbor.id).x}
-                      y2={at(neighbor.id).y}
-                      strokeWidth={Math.max(1.25, stroke(count) * 0.6)}
-                    />
-                  ))
-                ) : (
-                  <line
-                    className="gv-map-spoke"
-                    x1={from.x}
-                    y1={from.y}
-                    x2={at(neighbor.id).x}
-                    y2={at(neighbor.id).y}
-                    strokeWidth={Math.max(1.25, stroke(neighbor.links) * 0.6)}
-                  >
-                    <title>
-                      {neighbor.links} links to {neighbor.label}
-                    </title>
-                  </line>
-                )}
-              </g>
-            );
-          })}
-          {[...layout.labels].map(
-            ([id, place]) =>
-              place.leader && (
-                <line
-                  key={`leader:${id}`}
-                  className="gv-map-leader"
-                  x1={at(id).x}
-                  y1={at(id).y}
-                  x2={place.leader.x}
-                  y2={place.leader.y}
-                />
-              ),
-          )}
-          {links.edges.map((edge) => (
-            <g
-              key={edge.key}
-              className="gv-map-edge"
+              className="ov-line"
               data-kind={edge.relation ? "relation" : "plain"}
-              data-hot={on(edge.key)}
-            >
-              <line
-                x1={at(edge.a).x}
-                y1={at(edge.a).y}
-                x2={at(edge.b).x}
-                y2={at(edge.b).y}
-                strokeWidth={stroke(edge.links)}
-              />
-              <path
-                className="gv-map-hit"
-                data-action={traceable(edge) ? "trace" : undefined}
-                d={`M${at(edge.a).x},${at(edge.a).y} L${at(edge.b).x},${at(edge.b).y}`}
-                onMouseEnter={() => setHot({ kind: "edge", key: edge.key })}
-                onMouseLeave={() => setHot(null)}
-                onClick={() => {
-                  if (group !== null && traceable(edge))
-                    openView("group.trace", { kind: "group", group });
-                }}
-              />
-            </g>
-          ))}
-          {ring.map((neighbor) => {
-            const point = at(neighbor.id);
-
-            return (
-              <g
-                key={neighbor.id}
-                className="gv-map-node"
-                data-outside="true"
-                data-hot={on(neighbor.id)}
-                onMouseEnter={() => setHot({ kind: "node", id: neighbor.id })}
-                onMouseLeave={() => setHot(null)}
-              >
-                <title>{`${neighbor.label}, ${fmt(neighbor.links)} links, outside the group`}</title>
-                <circle cx={point.x} cy={point.y} r={OUTSIDE_RADIUS} strokeDasharray="3 3" />
-              </g>
-            );
-          })}
-          {ordered.map((node) => {
-            const point = at(node.id);
-            const r = radius(node);
-            const hue = nodeHue(node, color);
-            const arcs = compositionArcs(node, summaries, color, r);
-
-            return (
-              <g
-                key={node.id}
-                className="gv-map-node"
-                data-node={node.id}
-                data-kind={node.kind}
-                data-hot={on(node.id)}
-                tabIndex={0}
-                role="button"
-                aria-label={nodeName(model, links, node)}
-                onMouseEnter={() => setHot({ kind: "node", id: node.id })}
-                onMouseLeave={() => setHot(null)}
-                onFocus={() => setHot({ kind: "node", id: node.id })}
-                onBlur={() => setHot(null)}
-                onClick={() => activate(node)}
-                onKeyDown={(event) => {
-                  if (event.key !== "Enter" && event.key !== " ") return;
-                  event.preventDefault();
-                  activate(node);
-                }}
-              >
-                <circle
-                  cx={point.x}
-                  cy={point.y}
-                  r={r}
-                  data-composite={arcs.length > 0 ? "true" : undefined}
-                  fill={node.count === 0 ? "var(--surface)" : hue}
-                  stroke={node.count === 0 ? hue : "var(--surface)"}
-                />
-                {arcs.map((arc) => {
-                  // A donut inside the node's edge: each member type's share of the records.
-                  const band = Math.max(4, r * 0.32);
-
-                  return (
-                    <circle
-                      key={arc.name}
-                      className="gv-map-arc"
-                      cx={point.x}
-                      cy={point.y}
-                      r={r - band / 2}
-                      stroke={arc.color}
-                      strokeWidth={band}
-                      pathLength={100}
-                      strokeDasharray={`${arc.share * 100} ${100 - arc.share * 100}`}
-                      strokeDashoffset={25 - arc.start * 100}
-                    />
-                  );
-                })}
-              </g>
-            );
-          })}
-          {/* Text sits above every node and edge, on a halo of the surface color. */}
-          <g className="gv-map-labels" aria-hidden="true">
-            {links.edges.map((edge) => {
-              const spot = countAt(edge);
-
-              const text = fmt(edge.links);
-              const w = text.length * COUNT_DIGIT + 2 * COUNT_PAD;
-
-              return (
-                spot && (
-                  <g
-                    key={edge.key}
-                    data-hot={on(edge.key)}
-                    data-kind={edge.relation ? "relation" : "plain"}
-                    className="gv-map-count-wrap"
-                  >
-                    <rect
-                      className="gv-map-count-halo"
-                      x={spot.x - w / 2}
-                      y={spot.y - COUNT_HEIGHT / 2}
-                      width={w}
-                      height={COUNT_HEIGHT}
-                      rx={COUNT_HEIGHT / 2}
-                    />
-                    <text className="gv-map-count" x={spot.x} y={spot.y + 4}>
-                      {text}
-                    </text>
-                  </g>
-                )
-              );
-            })}
-            {ring.map((neighbor) => {
-              const place = layout.labels.get(neighbor.id);
-
-              return (
-                place && (
-                  <text
-                    key={neighbor.id}
-                    data-outside="true"
-                    data-hot={on(neighbor.id)}
-                    x={place.x}
-                    y={place.y}
-                    textAnchor={place.anchor}
-                  >
-                    <title>{neighbor.label}</title>
-                    {mapLabelLine(neighbor.label, width)}{" "}
-                    <tspan className="gv-map-n" x={place.x} dy={17}>
-                      {mapLabelLine(`${fmt(neighbor.links)} links`, width)}
-                    </tspan>
-                  </text>
-                )
-              );
-            })}
-            {ordered.map((node) => {
-              const place = layout.labels.get(node.id);
-
-              return (
-                place && (
-                  <text
-                    key={node.id}
-                    data-hot={on(node.id)}
-                    data-group={node.kind === "group" ? "true" : undefined}
-                    x={place.x}
-                    y={place.y}
-                    textAnchor={place.anchor}
-                  >
-                    <title>{node.label}</title>
-                    {mapLabelLine(node.label, width)}{" "}
-                    <tspan className="gv-map-n" x={place.x} dy={17}>
-                      {mapLabelLine(nodeText(node).split("\n")[1] ?? "", width)}
-                    </tspan>
-                  </text>
-                )
-              );
-            })}
+              data-lit={isLit(edge) || undefined}
+              x1={at(edge.a).x}
+              y1={at(edge.a).y}
+              x2={at(edge.b).x}
+              y2={at(edge.b).y}
+              strokeWidth={stroke(edge.links)}
+            />
+            <line
+              className="ov-line-target"
+              data-action={traceable(edge) ? "trace" : undefined}
+              x1={at(edge.a).x}
+              y1={at(edge.a).y}
+              x2={at(edge.b).x}
+              y2={at(edge.b).y}
+              onMouseEnter={() => setHot({ kind: "edge", edge })}
+              onMouseLeave={() => setHot(null)}
+              onClick={() => {
+                if (group !== null && traceable(edge))
+                  openView("group.trace", { kind: "group", group });
+              }}
+            />
           </g>
-        </svg>
-        {tipAt && (hotNode || hotEdge || hotOutside) && (
-          <div
-            className="gv-map-tip"
-            role="tooltip"
-            style={{ left: `${tipAt.x}px`, top: `${tipAt.y}px` }}
+        ))}
+        {outside.map((node) => (
+          <g
+            key={node.id}
+            className="ov-node"
+            data-node={node.id}
+            data-kind="outside"
+            aria-label={`${node.label}, outside the group, ${fmt(node.links)} ${plural(node.links, "link", "links")}`}
+            {...point(node.id)}
           >
-            {hotNode && <NodeTip model={model} links={links} node={hotNode} />}
-            {hotEdge && (
-              <EdgeTip
-                edge={hotEdge}
-                label={label}
-                summaries={summaries}
-                trace={traceable(hotEdge)}
+            {node.id === selected && (
+              <circle
+                className="ov-ring"
+                cx={at(node.id).x}
+                cy={at(node.id).y}
+                r={OUTSIDE_RADIUS + 4}
               />
             )}
-            {hotOutside && <OutsideTip model={model} neighbor={hotOutside} />}
-          </div>
-        )}
-      </div>
-      <MapLegend
-        model={model}
-        links={links}
-        drawn={ordered}
-        summaries={summaries}
-        color={color}
-        unused={drawnUnused.length > 0}
-        expanded={expanded}
-        onExpand={onExpand}
-      />
+            <circle
+              cx={at(node.id).x}
+              cy={at(node.id).y}
+              r={OUTSIDE_RADIUS}
+              stroke={node.id === UNTYPED ? undefined : color(node.id)}
+            />
+          </g>
+        ))}
+        {nodes.map((node) => {
+          const { x, y } = at(node.id);
+          const r = drawing.radius(node.count);
+          const band = Math.max(4, r * 0.32);
+
+          return (
+            <g
+              key={node.id}
+              className="ov-node"
+              data-node={node.id}
+              data-kind={node.kind}
+              aria-label={nodeName(drawing, node)}
+              {...point(node.id)}
+            >
+              {node.id === selected && <circle className="ov-ring" cx={x} cy={y} r={r + 4} />}
+              <circle
+                cx={x}
+                cy={y}
+                r={r}
+                fill={node.kind === "type" ? color(node.id) : undefined}
+              />
+              {node.kind === "band" &&
+                compositionArcs(
+                  node.types.map((type) => ({
+                    name: type,
+                    count: model.types.get(type)?.count ?? 0,
+                  })),
+                  color,
+                  r,
+                ).map((arc) => (
+                  <circle
+                    key={arc.name}
+                    className="ov-arc"
+                    cx={x}
+                    cy={y}
+                    r={r - band / 2}
+                    stroke={arc.color}
+                    strokeWidth={band}
+                    pathLength={100}
+                    strokeDasharray={`${arc.share * 100} ${100 - arc.share * 100}`}
+                    strokeDashoffset={25 - arc.start * 100}
+                  />
+                ))}
+            </g>
+          );
+        })}
+        {/* Names sit above every node and line, on a halo of the leaf's colour. */}
+        <g className="ov-labels" aria-hidden="true">
+          {outside.map((node) => label(node.id, node.label))}
+          {nodes.map((node) => label(node.id, nodeText(node)))}
+        </g>
+      </svg>
+      {tip && (
+        <div
+          className="ov-tip"
+          role="tooltip"
+          data-low={(at(tip.a).y + at(tip.b).y) / 2 > height * 0.6 || undefined}
+          style={{
+            left: `${Math.min(Math.max((at(tip.a).x + at(tip.b).x) / 2, 110), width - 110)}px`,
+            top: `${(at(tip.a).y + at(tip.b).y) / 2}px`,
+          }}
+        >
+          <EdgeTip edge={tip} label={name} summaries={summaries} trace={traceable(tip)} />
+        </div>
+      )}
     </div>
   );
+}
+
+/** Puts focus back on the map node a key press chose, once the leaf is drawn for it. */
+export function useMapFocus(selected: string | null) {
+  const chosen = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (chosen.current === null || chosen.current !== selected) return;
+
+    for (const node of document.querySelectorAll<SVGGElement>(".ov-node"))
+      if (node.dataset.node === chosen.current) node.focus({ preventScroll: true });
+    chosen.current = null;
+  }, [selected]);
+
+  return chosen;
 }

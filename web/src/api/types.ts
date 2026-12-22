@@ -151,13 +151,16 @@ export type OntologyEditFieldValue =
   | { kind: "scalar"; scalar: string }
   | { kind: "list"; items: string[] };
 
-type OntologyConflict = {
+export type OntologyConflict = {
   kind: string;
   operationId?: string;
   notePath: string;
   nodeRef?: string;
   field?: string;
   message: string;
+  /** The values on disk now, and the one the edit would write. */
+  currentValue?: string;
+  proposedValue?: string;
   currentValues?: string[];
   currentValueKind?: OntologyEditFieldValue["kind"];
 };
@@ -520,6 +523,8 @@ export type NodeWorkspace = {
   capabilities: NodeCapabilities;
   status: NodeStatus;
   version: string;
+  /** When a whole note's file last changed. */
+  updatedAt?: string;
   sourceRevision?: {
     notePath: string;
     contentFingerprint: string;

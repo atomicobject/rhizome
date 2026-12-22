@@ -25,6 +25,8 @@ import { type OpenNodeOptions, type ViewContext } from "../views/context";
 import { ViewPreferenceReset, type ViewServices } from "../views/ViewHost";
 import { flushEditors } from "./editing/editorFlush";
 import { noteCitationRoute } from "./citations/noteCitationRoute";
+import type { RecordNote } from "./NoteRecordPage";
+import type { Crumb } from "./NodePath";
 import { OntologyNotePane } from "./OntologyNotePane";
 import { setPaneViewPage } from "./shellPanes";
 import { buildNoteWebHref, normalizeNotePath } from "../lib/content";
@@ -80,6 +82,7 @@ export const NoteTab = memo(function NoteTab({
   schemaPresent,
   onPresentation,
   onOpenNode: openCanonicalNode,
+  onStartEditing,
   onOpenView,
   onOpenSearch,
 }: {
@@ -105,7 +108,12 @@ export const NoteTab = memo(function NoteTab({
   /** Opens issues for a scope a presentation names; without one, the note's own issues. */
   onSelectIssues?: (scope: ProblemsTarget) => void;
   onSelectCollection?: (typeName: string) => void;
-  onOpenNode?: (ref: NodeRef, options: OpenNodeOptions) => void;
+  onOpenNode?: (
+    ref: NodeRef,
+    options: OpenNodeOptions & { replace?: boolean; push?: boolean; title?: string },
+  ) => void;
+  /** Turns editing on; absent while it is on. */
+  onStartEditing?: () => void;
   onOpenView?: (id: string, context: ViewContext) => void;
   onOpenSearch?: ViewServices["onOpenSearch"];
   views?: ViewCatalog;
@@ -468,9 +476,37 @@ export const NoteTab = memo(function NoteTab({
 
   const definition = views?.views.find((view) => view.id === choice?.viewId) ?? null;
 
-  // A view on screen takes the full width; the pane stays one click away. Set
-  // before paint, so the view never lays out beside a pane that then closes.
-  const viewPage = active && viewMode === "custom";
+  // A record inside a Markdown note reads beside the note's other records.
+  const shownKind = workspace?.node.ref.kind ?? subjectKind;
+
+  const recordRoot =
+    needsFullWorkspace &&
+    shownKind === "EMBEDDED" &&
+    rootWorkspace?.node.ref.kind === "NOTE" &&
+    !rootWorkspace.content.source &&
+    (rootWorkspace.content.format ?? "markdown") === "markdown"
+      ? rootWorkspace
+      : null;
+
+  const recordNote = useMemo<RecordNote | null>(
+    () =>
+      recordRoot && {
+        workspace: recordRoot,
+        requested: requestedNodeRef,
+        title: tab.title ?? "",
+        onSelect: (ref, title, options) =>
+          openCanonicalNode
+            ? openCanonicalNode(ref, { ...options, replace: true, title })
+            : onOpen(publicWorkspaceRef(ref), "activate"),
+        onOpen: (target, beside) => onOpen(target, beside ? "beside" : "activate"),
+      },
+    [onOpen, openCanonicalNode, recordRoot, requestedNodeRef, tab.title],
+  );
+
+  // A view or a record's page takes the full width; the pane stays one click
+  // away. Set before paint, so neither lays out beside a pane that then closes.
+  const viewPage =
+    active && (viewMode === "custom" || (recordNote !== null && viewMode === "read"));
 
   useLayoutEffect(() => {
     if (!viewPage) return;
@@ -567,6 +603,32 @@ export const NoteTab = memo(function NoteTab({
     }
   };
 
+  const crumbs: Crumb[] = paneStack.slice(0, -1).map((pane) => ({
+    key: pane.id,
+    title: readableTitle(
+      pane.workspace?.content?.title,
+      crumbStem(pane.anchor, pane.path) || "Note",
+      crumbStem(pane.anchor, pane.path),
+    ),
+    open: () =>
+      onOpen(
+        pane.resolvedRef ? publicWorkspaceRef(pane.resolvedRef) : pane.requestedRef,
+        "activate",
+      ),
+  }));
+
+  const ref = effectiveWorkspace?.node.ref;
+
+  if (crumbs.length === 0 && ref && ref.kind !== "NOTE") {
+    const stem = crumbStem(null, ref.notePath);
+
+    crumbs.push({
+      key: ref.notePath,
+      title: readableTitle(effectiveWorkspace.node.parentTitle, stem || "Note", stem),
+      open: () => openParentNote(ref.notePath),
+    });
+  }
+
   return (
     <div
       className="notes-note-tab"
@@ -652,59 +714,12 @@ export const NoteTab = memo(function NoteTab({
                 )
               : undefined
         }
-        breadcrumbs={
-          paneStack.length > 1 ? (
-            <nav className="notes-crumbs" aria-label="Node path">
-              {paneStack.slice(0, -1).map((pane) => (
-                <button
-                  key={pane.id}
-                  type="button"
-                  onClick={() =>
-                    onOpen(
-                      pane.resolvedRef ? publicWorkspaceRef(pane.resolvedRef) : pane.requestedRef,
-                      "activate",
-                    )
-                  }
-                >
-                  {readableTitle(
-                    pane.workspace?.content?.title,
-                    crumbStem(pane.anchor, pane.path) || "Note",
-                    crumbStem(pane.anchor, pane.path),
-                  )}
-                </button>
-              ))}
-              <span aria-hidden="true">›</span>
-              <span>
-                {readableTitle(
-                  current?.workspace?.content?.title,
-                  crumbAnchor(effectiveAnchor) || "Node",
-                  crumbAnchor(effectiveAnchor),
-                )}
-              </span>
-            </nav>
-          ) : effectiveWorkspace && effectiveWorkspace.node.ref.kind !== "NOTE" ? (
-            <nav className="notes-crumbs" aria-label="Node path">
-              <button
-                type="button"
-                onClick={() => openParentNote(effectiveWorkspace.node.ref.notePath)}
-              >
-                {readableTitle(
-                  effectiveWorkspace.node.parentTitle,
-                  crumbStem(null, effectiveWorkspace.node.ref.notePath) || "Note",
-                  crumbStem(null, effectiveWorkspace.node.ref.notePath),
-                )}
-              </button>
-              <span aria-hidden="true">›</span>
-              <span>
-                {readableTitle(
-                  effectiveWorkspace.content?.title,
-                  crumbAnchor(effectiveAnchor) || "Node",
-                  crumbAnchor(effectiveAnchor),
-                )}
-              </span>
-            </nav>
-          ) : null
-        }
+        recordNote={recordNote}
+        failedTarget={requestedTarget}
+        onOpenNote={tab.nodeRef || targetFragment ? () => openParentNote(tab.path) : undefined}
+        onStartEditing={onStartEditing}
+        onViewModeChange={(mode) => void changePresentation(`builtin:${mode}`)}
+        crumbs={crumbs}
         onContextChange={handleContextChange}
         onOpen={openPath}
         onOpenNode={openNode}

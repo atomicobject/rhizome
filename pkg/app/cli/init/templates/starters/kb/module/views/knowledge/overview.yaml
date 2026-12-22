@@ -14,4 +14,6 @@ params:
   - { name: layout, kind: string }
   - { name: concept, kind: string }
   - { name: find, kind: string }
-  - { name: open, kind: string }
+  - { name: area, kind: string }
+  - { name: record, kind: string }
+  - { name: recordFolder, kind: string }

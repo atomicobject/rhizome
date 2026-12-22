@@ -1,12 +1,9 @@
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 
-import { area, consoleErrors, list } from "./kb";
+import { area, consoleErrors, content, leaf, list, record, row } from "./kb";
 
 // SPEC-0133 R7 / Batch 4: knowledge browsing reaches product-model records through their
 // evidence, and each YAML row keeps its own identity in the list, the record, and Trace.
-
-// The content's frame, not the sidebar panel's.
-const frame = (page: Page) => page.frameLocator("iframe:not(.panel-frame)");
 
 // The Knowledge experience's one frame, on screen (SPEC-0136 R2).
 const traceFrame = (page: Page) => page.frameLocator("iframe.experience-frame[data-shown]");
@@ -17,25 +14,36 @@ async function heading(f: FrameLocator, name: string) {
   await expect(f.getByRole("heading", { name, exact: true, level: 1 })).toBeVisible();
 }
 
+/** The page a leaf's record has of its own. */
+const openLeaf = (page: Page) =>
+  leaf(page).getByRole("link", { name: "Open", exact: true }).click();
+
 /** Browse Assertions to the claim, read its recorded passage, and open the feature resting on it. */
 async function featureFromClaim(page: Page) {
   await page.goto(list("assertion", { find: "Patients book" }));
-  const f = frame(page);
-  await f.getByRole("link", { name: "Patients book their own slots", exact: true }).click();
+  const f = content(page);
+  await row(page, "Patients book their own slots")
+    .getByRole("link", { name: "Patients book their own slots", exact: true })
+    .click();
+  await openLeaf(page);
   await heading(f, "Patients book their own slots");
-  await expect(f.getByText("Recorded passage · L12-L18", { exact: true })).toBeVisible();
-  const citers = f.getByRole("region", { name: "Cited by", exact: true });
-  const feature = citers.getByRole("listitem").filter({ hasText: "Feature · FEAT-book" });
-  await expect(feature).toContainText("knowledge updated since file synced (Oct 20, 2026)");
+  await expect(row(page, "Clinic operations sync")).toContainText("Lines 12 to 18");
+  const feature = row(page, "Feature FEAT-book");
+  await expect(feature).toContainText("Out of date");
+  await expect(feature).toContainText("The claim was updated after this was synced Oct 20");
   await feature.getByRole("link", { name: "Book an appointment", exact: true }).click();
+  await openLeaf(page);
   await heading(f, "Book an appointment");
 
   return f;
 }
 
-/** The model record page's header: its kind, key, and file. */
+/** The model record page's header: its kind and key, over its parts. */
 const recordHead = (f: FrameLocator, title: string) =>
-  f.getByRole("article", { name: title }).filter({ visible: true });
+  f
+    .locator(".rz-masthead")
+    .filter({ visible: true })
+    .filter({ has: f.getByRole("heading", { name: title, exact: true, level: 1 }) });
 
 test("an assertion's exact evidence leads to the model record resting on it, and back", async ({
   page,
@@ -44,54 +52,51 @@ test("an assertion's exact evidence leads to the model record resting on it, and
   await expect(page).toHaveURL(/note=artifacts%2F_assets%2F_model%2Ffeatures.yaml/);
   expect(decodeURIComponent(new URL(page.url()).hash)).toMatch(/^#record:v1:[0-9a-f]+$/);
   await expect(recordHead(f, "Book an appointment")).toContainText("Feature");
-  await expect(recordHead(f, "Book an appointment")).toContainText("FEAT-book in features.yaml");
-  const connections = f.getByRole("region", { name: "Connections", exact: true });
-  // The listed row, not the diagram above it, which shows once the frame is wide enough.
-  await expect(
-    connections
-      .getByRole("listitem")
-      .getByRole("link", { name: "Appointment booking", exact: true }),
-  ).toBeVisible();
-  // Each listed occurrence of its evidence stays a row, and an ID nothing resolves says so.
-  const known = f.getByRole("region", { name: "What we know", exact: true });
-  await expect(
-    known.getByRole("link", { name: "Patients book their own slots", exact: true }),
-  ).toHaveCount(2);
-  await expect(known.getByText("No claim with this ID", { exact: true })).toBeVisible();
-  await expect(known).toContainText("a-missing");
+  await expect(recordHead(f, "Book an appointment")).toContainText("FEAT-book");
+  await expect(row(page, "Everything recorded")).toContainText("As features.yaml has it");
+  await expect(row(page, "Appointment booking")).toContainText("Serves");
+  // Each listed occurrence of its evidence stays a row, and an id nothing resolves says so.
+  await expect(f.getByRole("heading", { name: "What it rests on 3" })).toBeVisible();
+  await expect(row(page, "Patients book their own slots")).toHaveCount(2);
+  await expect(row(page, "a-missing")).toContainText("No claim has this id");
   await page.goBack();
-  await heading(frame(page), "Patients book their own slots");
+  await heading(content(page), "Patients book their own slots");
   await page.goForward();
-  await heading(frame(page), "Book an appointment");
+  await heading(content(page), "Book an appointment");
 });
 
 test("two rows of one YAML file open from their kind's list as distinct records with their own locators", async ({
   page,
 }) => {
   await page.goto("/notes/aokb-model-feature-single");
-  const f = frame(page);
-  const rows = f.getByRole("listitem");
-  await expect(rows).toHaveCount(2);
-  await expect(rows.filter({ hasText: "FEAT-book" })).toContainText("3 claims");
-  await f.getByRole("link", { name: "Cancel an appointment", exact: true }).click();
-  await heading(f, "Cancel an appointment");
-  // The frame keeps the list's page mounted, hidden.
-  await expect(recordHead(f, "Cancel an appointment")).toContainText("FEAT-cancel");
-  await expect(
-    f.locator(".ak-r-meta").filter({ visible: true }).filter({ hasText: "Authored in" }),
-  ).toContainText("features.yaml › /features/1");
-  const cancel = page.url();
+  const f = content(page);
+  await expect(row(page, "")).toHaveCount(2);
+
+  // Each opens at its own place in the file.
+  const open = async (title: string, id: string, place: string) => {
+    await row(page, title).getByRole("link", { name: title, exact: true }).click();
+    await openLeaf(page);
+    await heading(f, title);
+    await expect(recordHead(f, title)).toContainText(id);
+    const { href } = new URL(page.url());
+    await row(page, "Everything recorded").click();
+    await expect(leaf(page).getByText(place, { exact: true })).toBeVisible();
+    await expect(
+      leaf(page).getByRole("link", { name: "artifacts/_assets/_model/features.yaml" }),
+    ).toBeVisible();
+
+    return href;
+  };
+
+  await expect(row(page, "Book an appointment")).toContainText("3");
+  const cancel = await open("Cancel an appointment", "FEAT-cancel", "/features/1");
   expect(decodeURIComponent(new URL(cancel).hash)).toMatch(/^#record:v1:[0-9a-f]+$/);
-  await page.goBack();
-  await frame(page).getByRole("link", { name: "Book an appointment", exact: true }).click();
-  await heading(frame(page), "Book an appointment");
-  await expect(
-    frame(page).locator(".ak-r-meta").filter({ visible: true }).filter({ hasText: "Authored in" }),
-  ).toContainText("features.yaml › /features/0");
-  expect(page.url()).not.toBe(cancel);
+  await page.goto("/notes/aokb-model-feature-single");
+  const book = await open("Book an appointment", "FEAT-book", "/features/0");
+  expect(book).not.toBe(cancel);
   await page.goBack();
   await page.goForward();
-  await heading(frame(page), "Book an appointment");
+  await heading(content(page), "Book an appointment");
 });
 
 test("a direct link and a Trace link restore the record and its Trace with Back and Forward", async ({
@@ -105,10 +110,10 @@ test("a direct link and a Trace link restore the record and its Trace with Back 
 
   try {
     await fresh.goto(direct);
-    const f = frame(fresh);
+    const f = content(fresh);
     await heading(f, "Book an appointment");
     await expect(recordHead(f, "Book an appointment")).toContainText("FEAT-book");
-    await f.getByRole("link", { name: "Open in Trace", exact: true }).click();
+    await f.getByRole("link", { name: "Trace", exact: true }).first().click();
     await expect(fresh).toHaveURL(/view=ao-kb.trace/);
     await expect(fresh).toHaveURL(
       new RegExp(`focus=${encodeURIComponent(`${FEATURES}#record:v1:`)}`),
@@ -145,7 +150,7 @@ test("a direct link and a Trace link restore the record and its Trace with Back 
     ).toBeChecked();
     await fresh.goBack();
     await fresh.goBack();
-    await heading(frame(fresh), "Book an appointment");
+    await heading(content(fresh), "Book an appointment");
   } finally {
     await fresh.close();
   }
@@ -169,47 +174,43 @@ test("Attention groups model sync by file and opens each affected row as its own
   page,
 }) => {
   await page.goto(area("attention"));
-  const f = frame(page);
-
-  const file = f
-    .locator(".ak-observation")
-    .filter({ has: f.getByText("features.yaml", { exact: true }) })
-    .first();
+  const f = content(page);
+  const file = row(page, "features.yaml");
 
   await expect(file).toContainText("Model file");
-  await expect(file).toContainText("synced Oct 20, 2026 · 1 row cites claims updated later");
-  await expect(file).toContainText("FEAT-book cites Patients book their own slots");
-  await expect(f.getByText("flows.yaml", { exact: true })).toHaveCount(0);
-  await expect(f.getByText("Unresolved declared evidence", { exact: true })).toBeVisible();
-  await file.getByRole("link", { name: "Book an appointment", exact: true }).click();
+  await expect(file).toContainText("1 record cites claims updated since");
+  await file.getByRole("button", { name: "features.yaml" }).click();
+  await expect(leaf(page)).toContainText("Oct 20, 2026");
+  await expect(leaf(page).getByRole("region", { name: "Records in it" })).toContainText(
+    "Cites Patients book their own slots, updated Oct 28, 2026",
+  );
+  await expect(row(page, "flows.yaml")).toHaveCount(0);
+  await expect(f.getByRole("heading", { name: "Links that lead nowhere 3" })).toBeVisible();
+  await leaf(page).getByRole("link", { name: "Book an appointment", exact: true }).click();
   await heading(f, "Book an appointment");
   await expect(recordHead(f, "Book an appointment")).toContainText("FEAT-book");
 });
 
 test("a component's code paths open only at their exact path", async ({ page }) => {
-  await featureFromClaim(page);
-  const f = frame(page);
-  await page.goBack();
-  const citers = f.getByRole("region", { name: "Cited by", exact: true });
-  await citers
-    .getByRole("listitem")
-    .filter({ hasText: "Component · booking-form" })
+  await page.goto(record("assertions/clinic-patient-books-own-slot.md"));
+  const f = content(page);
+  await row(page, "Component booking-form")
     .getByRole("link", { name: "Booking form", exact: true })
     .click();
+  await openLeaf(page);
   await heading(f, "Booking form");
   // Both screens name the component in their regions.
-  const connections = f.getByRole("region", { name: "Connections", exact: true });
-  await expect(connections.getByRole("heading", { name: "Named by" })).toBeVisible();
-  await expect(connections).toContainText("made of · Screen");
-  await expect(connections.getByRole("listitem")).toHaveCount(2);
-  const code = f.getByRole("region", { name: "Referenced code paths", exact: true });
-  await expect(code.getByRole("link", { name: "src/booking.go", exact: true })).toHaveAttribute(
+  await expect(row(page, /^Screen/)).toHaveCount(2);
+  await expect(f.getByRole("heading", { name: "Code it names 2" })).toBeVisible();
+  await expect(row(page, "src/not-implemented.go")).toContainText("Not here");
+  await row(page, "src/not-implemented.go").click();
+  await expect(leaf(page).getByRole("link")).toHaveCount(0);
+  await expect(row(page, "src/booking.go")).toContainText("In this repository");
+  await row(page, "src/booking.go").click();
+  await expect(leaf(page).getByRole("link", { name: /src\/booking\.go/ })).toHaveAttribute(
     "href",
     /file=src%2Fbooking.go/,
   );
-  await expect(code.getByRole("link")).toHaveCount(1);
-  await expect(code.getByText("src/not-implemented.go", { exact: true })).toBeVisible();
-  await expect(code.getByText("Not available in this repository", { exact: true })).toBeVisible();
 });
 
 test("a keyed model record opens through direct node(ref:) instead of scanning its typed root", async ({
@@ -225,14 +226,14 @@ test("a keyed model record opens through direct node(ref:) instead of scanning i
   });
 
   const f = await featureFromClaim(page);
-  await expect(recordHead(f, "Book an appointment")).toContainText("FEAT-book in features.yaml");
+  await expect(recordHead(f, "Book an appointment")).toContainText("FEAT-book");
 
   const modelRecordQueries = queries.filter((q) => q.includes("query ModelRecord($ref: String!)"));
-  expect(modelRecordQueries.length).toBeGreaterThan(0);
+  // The page and the leaves beside it read one record each, whatever its kind.
+  expect(modelRecordQueries.some((q) => q.includes("... on AOKBModel_feature_single"))).toBe(true);
 
   for (const query of modelRecordQueries) {
     expect(query).toContain("r: node(ref: $ref)");
-    expect(query).toContain("... on AOKBModel_feature_single");
     expect(query).not.toContain('filters: [{field: "ref"');
   }
 
@@ -268,7 +269,7 @@ test("missing or wrong-type keyed model records render empty state instead of a 
         return route.continue();
       });
       await fresh.goto(direct);
-      const f = frame(fresh);
+      const f = content(fresh);
       await expect(
         f.getByText(/No model record at artifacts\/_assets\/_model\/features\.yaml#record:v1:/),
       ).toBeVisible();

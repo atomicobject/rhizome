@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { FileView } from "../api/types";
@@ -39,14 +39,12 @@ describe("FilePanel", () => {
         }}
       />,
     );
-    expect(screen.getByRole("heading", { name: "Mentioned in1 note" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Documented by1 note" })).toBeVisible();
     expect(
       screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent),
-    ).toEqual(["Documented by1 note", "Mentioned in1 note", "Related in graph1 note"]);
+    ).toEqual(["Documented by1", "Mentioned in1", "Related in graph1", "Source"]);
     expect(screen.getByTitle("2 mentions")).toHaveAttribute("aria-label", "2 mentions");
-    const link = screen.getByRole("button", { name: /Guide/ });
-    expect(link).toHaveTextContent("docs/guide.md×2");
+    const link = screen.getByRole("link", { name: /Guide/ });
+    expect(link.closest("li")).toHaveTextContent("Guidedocs/guide.md×2");
     fireEvent.click(link);
     expect(onSelectFile).toHaveBeenCalledWith("docs/guide.md", "note");
   });
@@ -79,9 +77,9 @@ describe("FilePanel", () => {
         onSelectFile={onSelectFile}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /First item/ }));
+    fireEvent.click(screen.getByRole("link", { name: /First item/ }));
     expect(onSelectFile).toHaveBeenLastCalledWith("docs/guide.md#^one", "note");
-    fireEvent.click(screen.getByRole("button", { name: /Second item/ }));
+    fireEvent.click(screen.getByRole("link", { name: /Second item/ }));
     expect(onSelectFile).toHaveBeenLastCalledWith("docs/guide.md#^two", "note");
   });
 
@@ -181,9 +179,9 @@ describe("FilePanel", () => {
       />,
     );
 
-    screen
-      .getAllByRole("button", { name: /implementation/ })
-      .forEach((link) => fireEvent.click(link));
+    // Once among the note's links, and once in its text.
+    fireEvent.click(screen.getByRole("link", { name: /implementation/ }));
+    fireEvent.click(screen.getByRole("button", { name: /implementation/ }));
     expect(onSelectFile.mock.calls).toEqual([["src/main.go", undefined], ["src/main.go"]]);
 
     rerender(
@@ -196,10 +194,69 @@ describe("FilePanel", () => {
         }}
       />,
     );
-    const guide = screen.getByRole("button", { name: /Guide/ });
+    const guide = screen.getByRole("link", { name: /Guide/ });
 
-    expect(guide.querySelector("svg.lucide-file-text")).not.toBeNull();
+    expect(guide.closest("li")?.querySelector("svg.lucide-file-text")).not.toBeNull();
     fireEvent.click(guide);
     expect(onSelectFile).toHaveBeenLastCalledWith("docs/guide.md", "note");
+  });
+
+  it.each([
+    ["a binary file", "PNG\0\0\uFFFD", "This file is not text, so it cannot be shown here."],
+    ["an empty file", "", "This file is empty."],
+  ])("says so instead of showing %s", (_, content, message) => {
+    const { container } = render(
+      <FilePanel
+        file={{ path: "assets/logo.bin", kind: "file", content }}
+        onClose={vi.fn()}
+        onSelectFile={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(message)).toBeVisible();
+    expect(container.querySelector("[data-line]")).toBeNull();
+  });
+
+  it("highlights every line once, across a comment that spans several", async () => {
+    const { container } = render(
+      <FilePanel
+        file={{ path: "src/a.go", kind: "code", content: "/* one\n<two> */\nfunc main() {}\n" }}
+        line={2}
+        onClose={vi.fn()}
+        onSelectFile={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => expect(container.querySelectorAll(".hljs-comment")).toHaveLength(2));
+    expect([...container.querySelectorAll("[data-line]")].map((line) => line.textContent)).toEqual([
+      "/* one\n",
+      "<two> */\n",
+      "func main() {}\n",
+    ]);
+    expect(container.querySelector('[data-line="2"]')).toHaveAttribute("aria-current", "location");
+  });
+
+  it("shows a note's properties as facts, and names a link that has no words", () => {
+    render(
+      <FilePanel
+        file={{
+          path: "docs/guide.md",
+          kind: "note",
+          content: "Text",
+          frontmatter: { tags: ["a", "b"], owner: { name: "Ada" } },
+          links: [{ target: "../src/plan.md", text: "../src/plan.md", kind: "markdown" }],
+        }}
+        onClose={vi.fn()}
+        onSelectFile={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("a, b")).toBeVisible();
+    expect(screen.getByText('{"name":"Ada"}')).toBeVisible();
+    expect(screen.getByRole("link", { name: "plan" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open note" })).toHaveAttribute(
+      "href",
+      "/notes?note=docs%2Fguide.md",
+    );
   });
 });

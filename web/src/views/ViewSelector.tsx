@@ -69,24 +69,59 @@ function Chevron() {
   );
 }
 
+const LAYOUTS = new Map([
+  ["table", "Table"],
+  ["kanban", "Board"],
+  ["card", "Cards"],
+]);
+
+/**
+ * The choices in the order the tabs show them, and what each is called. The
+ * layouts a repository wrote for a type come first and take the plain names,
+ * "Table" and "Board". The generated layouts they stand in for show the same
+ * records, so those always wait under More as "Standard table". Two authored
+ * views keep their own names, which tell them apart.
+ */
+function arrange(choices: readonly ViewChoice[]) {
+  // Rank by the custom flag, not the renderer: bundled standard views render as custom.
+  const custom = choices.filter((choice) => choice.custom);
+  const layouts = custom.filter((choice) => LAYOUTS.has(choice.variant ?? ""));
+  const oneView = new Set(layouts.map((choice) => choice.viewId)).size === 1;
+  const authored = new Set(layouts.map((choice) => choice.variant));
+  const isTwin = (choice: ViewChoice) => !choice.custom && authored.has(choice.variant);
+  const standard = choices.filter((choice) => !choice.custom);
+
+  return {
+    tabs: [...custom, ...standard.filter((choice) => !isTwin(choice))],
+    twins: standard.filter(isTwin),
+    nameOf: (choice: ViewChoice) => {
+      const layout = LAYOUTS.get(choice.variant ?? "");
+
+      if (layout && isTwin(choice)) return `Standard ${layout.toLowerCase()}`;
+
+      return layout && choice.custom && oneView ? layout : choice.name;
+    },
+  };
+}
+
 /**
  * How many of the choices, `widths` wide in visual order, fit inline in
- * `available`. When some do not, the trigger takes room after the inline ones:
- * `selectedMore` wide when it names the selected choice (at `selected`), else
- * `more` wide.
+ * `available`. When some do not, or when others always wait in the menu
+ * (`menu`), the trigger takes room after the inline ones: `selectedMore` wide
+ * when it names the selected choice (at `selected`), else `more` wide.
  */
 function inlineCount(
   widths: number[],
-  { gap, available, more, selectedMore, selected }: Record<string, number>,
+  { gap, available, more, selectedMore, selected, menu }: Record<string, number>,
 ) {
   // Half a pixel absorbs rounding in widths that sum to the space exactly.
   const room = available + 0.5;
   let used = -gap;
   const ends = widths.map((width) => (used += gap + width));
 
-  if ((ends.at(-1) ?? 0) <= room) return widths.length;
+  if (!menu && (ends.at(-1) ?? 0) <= room) return widths.length;
 
-  for (let count = widths.length - 1; count > 0; count--) {
+  for (let count = menu ? widths.length : widths.length - 1; count > 0; count--) {
     if (ends[count - 1] + gap + (selected >= count ? selectedMore : more) <= room) return count;
   }
 
@@ -98,8 +133,7 @@ const px = (value: string) => Number.parseFloat(value) || 0;
 const width = (element: Element | null) => element?.getBoundingClientRect().width ?? 0;
 
 /** An element's width with its horizontal margins. */
-function outerWidth(element: HTMLElement | null) {
-  if (!element) return 0;
+function outerWidth(element: HTMLElement) {
   const style = getComputedStyle(element);
 
   return width(element) + px(style.marginLeft) + px(style.marginRight);
@@ -153,6 +187,44 @@ function roomFor(root: HTMLElement) {
   );
 }
 
+/**
+ * How many of a switcher's choices fit inline in the room its row leaves it,
+ * read from the hidden ruler, so it never depends on what shows now.
+ */
+export function fittingChoices(root: HTMLElement) {
+  const ruler = root.querySelector<HTMLElement>(":scope > .view-selector__ruler > .view-tabs");
+
+  // One choice draws no tabs.
+  if (!ruler) return { count: 0, total: 0 };
+  const style = getComputedStyle(ruler);
+  const [more, selectedMore, ...widths] = [...ruler.children].map(width);
+
+  const isPressed = (choice: Element) => choice.getAttribute("aria-pressed") === "true";
+  const selected = [...ruler.children].slice(2).findIndex(isPressed);
+
+  const beside = root.querySelectorAll<HTMLElement>(
+    ":scope > .view-selector__trailing, :scope > .view-preferences",
+  );
+
+  const count = inlineCount(widths, {
+    gap: px(style.columnGap),
+    available:
+      roomFor(root) -
+      [...beside].reduce((sum, element) => sum + outerWidth(element), 0) -
+      px(style.paddingLeft) -
+      px(style.paddingRight) -
+      px(style.borderLeftWidth) -
+      px(style.borderRightWidth),
+    more,
+    selectedMore,
+    menu: ruler.hasAttribute("data-menu") ? 1 : 0,
+    // The trigger names a selected choice that is always in the menu.
+    selected: selected < 0 && isPressed(ruler.children[1]) ? widths.length : selected,
+  });
+
+  return { count, total: widths.length };
+}
+
 /** Persistence state of the remembered selection, from `useViewSelection`. */
 export type ViewSelectionStatus = {
   pending: boolean;
@@ -163,9 +235,10 @@ export type ViewSelectionStatus = {
 /**
  * Switches a workspace between its views: custom choices first, then standard
  * ones, as many inline as the measured width holds, and the rest behind
- * "More". The selected view is always visible, inline or named on the
- * trigger. The default view says so in its tooltip and, in the menu, with a
- * quiet label; tabs carry no unexplained marks.
+ * "More" with the generated layouts that an authored one stands in for. The
+ * selected view is always visible, inline or named on the trigger. The default
+ * view says so in its tooltip and, in the menu, with a quiet label; tabs carry
+ * no unexplained marks.
  */
 export function ViewSelector({
   target,
@@ -189,7 +262,6 @@ export function ViewSelector({
   const toolbarRef = useRef<HTMLDivElement>(null);
   const rulerRef = useRef<HTMLDivElement>(null);
   const trailingRef = useRef<HTMLSpanElement>(null);
-  const statusRef = useRef<HTMLSpanElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const refocus = useRef(false);
@@ -201,39 +273,17 @@ export function ViewSelector({
   const { choices, defaultChoiceId } = target;
   const switcher = choices.length > 1;
 
-  // Rank by the custom flag, not the renderer: bundled standard views render as custom.
-  const ordered = [
-    ...choices.filter((choice) => choice.custom),
-    ...choices.filter((choice) => !choice.custom),
-  ];
-
-  const count = Math.min(fit, ordered.length);
+  const { tabs, twins, nameOf } = arrange(choices);
+  const ordered = [...tabs, ...twins];
+  const count = Math.min(fit, tabs.length);
   const inline = ordered.slice(0, count);
   const overflow = ordered.slice(count);
   const open = menuPlace !== null && overflow.length > 0;
   usePopoverDismiss(open, rootRef, close);
 
   measureRef.current = () => {
-    const ruler = rulerRef.current;
-
-    if (!rootRef.current || !ruler) return;
-    const style = getComputedStyle(ruler);
-    const [more, selectedMore, ...widths] = [...ruler.children].map(width);
-
-    const next = inlineCount(widths, {
-      gap: px(style.columnGap),
-      available:
-        roomFor(rootRef.current) -
-        outerWidth(trailingRef.current) -
-        outerWidth(statusRef.current) -
-        px(style.paddingLeft) -
-        px(style.paddingRight) -
-        px(style.borderLeftWidth) -
-        px(style.borderRightWidth),
-      more,
-      selectedMore,
-      selected: ordered.findIndex((choice) => choice.id === selectedId),
-    });
+    if (!rootRef.current || !rulerRef.current) return;
+    const next = fittingChoices(rootRef.current).count;
 
     if (next === count) return;
     // Removing the focused choice drops focus; the next render restores it.
@@ -300,7 +350,8 @@ export function ViewSelector({
 
   const selected = ordered.find((choice) => choice.id === selectedId);
   const selectedInMenu = overflow.find((choice) => choice.id === selectedId);
-  const iconColumn = overflow.some((choice) => choice.custom);
+  const hasIcon = (choice: ViewChoice) => Boolean(choice.custom) && nameOf(choice) === choice.name;
+  const iconColumn = overflow.some(hasIcon);
   const keys = [...inline.map((choice) => choice.id), ...(overflow.length ? [MORE] : [])];
 
   const stopFor = (id: string | null) =>
@@ -323,8 +374,8 @@ export function ViewSelector({
 
   const content = (choice: ViewChoice) => (
     <>
-      {choice.custom && <CustomViewIcon />}
-      <span className="view-selector__label">{choice.name}</span>
+      {hasIcon(choice) && <CustomViewIcon />}
+      <span className="view-selector__label">{nameOf(choice)}</span>
     </>
   );
 
@@ -403,14 +454,14 @@ export function ViewSelector({
       </div>
       {/* Every choice and both trigger labels at their natural widths, to measure what fits. */}
       <div className="view-selector__ruler" aria-hidden="true" inert>
-        <div ref={rulerRef} className="view-tabs">
+        <div ref={rulerRef} className="view-tabs" data-menu={twins.length > 0 || undefined}>
           <button type="button" tabIndex={-1}>
             {triggerContent(undefined)}
           </button>
           <button type="button" tabIndex={-1} aria-pressed={selected !== undefined}>
             {triggerContent(selected)}
           </button>
-          {ordered.map((choice) => (
+          {tabs.map((choice) => (
             <button
               key={choice.id}
               type="button"
@@ -461,7 +512,7 @@ export function ViewSelector({
                 <path d="m3.5 8.5 3 3 6-7" />
               </svg>
               {/* Labels share one column when custom and standard choices mix. */}
-              {!choice.custom && iconColumn && <span className="view-selector__icon" />}
+              {!hasIcon(choice) && iconColumn && <span className="view-selector__icon" />}
               {content(choice)}
               {choice.id === defaultChoiceId && (
                 <span className="view-selector__default" aria-hidden="true">
@@ -473,7 +524,7 @@ export function ViewSelector({
         </div>
       )}
       {status?.error && (
-        <span ref={statusRef} className="view-preferences view-preferences--error" role="alert">
+        <span className="view-preferences view-preferences--error" role="alert">
           {status.pending ? "View choice not saved." : "Saved view choice could not load."}
           <button type="button" onClick={() => void status.retry().catch(() => {})}>
             Retry

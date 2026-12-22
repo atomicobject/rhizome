@@ -69,6 +69,11 @@ func (r defaultSourceResolver) capabilitiesForTypes(ctx context.Context, scope *
 			byKey[cap.Key] = mergeOntologyEditCapability(byKey[cap.Key], cap)
 		}
 	}
+	if _, ok := byKey[parentNoteField]; !ok && allEmbedded(r.opts.Schema, typeNames) {
+		note := capability(parentNoteField, "builtin", "")
+		note.Label, note.cardinalityKnown = "Note", true
+		byKey[parentNoteField] = note
+	}
 	keys := make([]string, 0, len(byKey))
 	for key := range byKey {
 		keys = append(keys, key)

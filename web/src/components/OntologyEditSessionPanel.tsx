@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { changeSummary } from "../staging/stagedState";
 import type { OntologyEditSessionResponse } from "../api/types";
+import { conflictWords } from "./NoteFailure";
 
 export function OntologyEditSessionPanel({
   session,
@@ -25,14 +26,17 @@ export function OntologyEditSessionPanel({
   warnings?: string[];
   notice?: string | null;
   hasLocalDrafts?: boolean;
-  onStartEditing: () => void;
-  onReview: () => void;
+  /** Absent where the page offers Edit itself. */
+  onStartEditing?: () => void;
+  /** Absent on Changes, which is the review and shows each conflict itself. */
+  onReview?: () => void;
   onCommit: () => void;
   onDiscard: () => void;
 }) {
   const { nodeCount, touchedPaths, opCount } = changeSummary(session);
   const noteCount = touchedPaths.size || nodeCount;
   const conflicts = session?.conflicts?.length || 0;
+  const explainsConflicts = conflicts > 0 && onReview !== undefined;
   const conflicted = session?.status === "conflicted";
   const hasStagedChanges = Boolean(session?.hasUncommittedChanges);
   const hasChanges = hasStagedChanges || hasLocalDrafts;
@@ -65,7 +69,8 @@ export function OntologyEditSessionPanel({
   const [dismissedKey, setDismissedKey] = useState("");
 
   const hasMessages =
-    (Boolean(error) || conflicts > 0 || Boolean(warnings?.length)) && messageKey !== dismissedKey;
+    (Boolean(error) || explainsConflicts || Boolean(warnings?.length)) &&
+    messageKey !== dismissedKey;
 
   if (!editing) {
     return (
@@ -75,27 +80,29 @@ export function OntologyEditSessionPanel({
             {notice}
           </span>
         ) : null}
-        <button
-          type="button"
-          className="button ontology-edit-toggle"
-          onClick={onStartEditing}
-          title="Start editing session (Ctrl/Command+Shift+E)"
-        >
-          <svg
-            viewBox="0 0 16 16"
-            fill="none"
-            aria-hidden="true"
-            className="ontology-edit-toggle__icon"
+        {onStartEditing && (
+          <button
+            type="button"
+            className="button ontology-edit-toggle"
+            onClick={onStartEditing}
+            title="Start editing session (Ctrl/Command+Shift+E)"
           >
-            <path
-              d="M11.5 1.5l3 3L5 14H2v-3L11.5 1.5z"
-              stroke="currentColor"
-              strokeWidth="1.4"
-              strokeLinejoin="round"
-            />
-          </svg>
-          Edit
-        </button>
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              aria-hidden="true"
+              className="ontology-edit-toggle__icon"
+            >
+              <path
+                d="M11.5 1.5l3 3L5 14H2v-3L11.5 1.5z"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                strokeLinejoin="round"
+              />
+            </svg>
+            Edit
+          </button>
+        )}
       </div>
     );
   }
@@ -104,7 +111,7 @@ export function OntologyEditSessionPanel({
     <div className={`ontology-edit-bar is-${tone}`}>
       <div className="ontology-edit-bar__label" role="status" aria-live="polite">
         <span className="ontology-edit-bar__dot" aria-hidden="true" />
-        {lifecycle}
+        <span>{lifecycle}</span>
       </div>
       {hasStagedChanges && (
         <div className="ontology-edit-bar__stats">
@@ -128,7 +135,7 @@ export function OntologyEditSessionPanel({
       <div className="ontology-edit-bar__actions">
         {!hasChanges && <span className="ontology-edit-bar__hint">No changes</span>}
         {/* Review appears once there is something staged to review. */}
-        {hasStagedChanges && (
+        {hasStagedChanges && onReview && (
           <button
             type="button"
             className="button ontology-edit-bar__btn"
@@ -179,13 +186,13 @@ export function OntologyEditSessionPanel({
               {error}
             </div>
           )}
-          {conflicts > 0 && (
+          {explainsConflicts && (
             <div className="ontology-edit-bar__conflict-details" role="alert">
               {session?.conflicts?.map((conflict) => (
                 <div
                   key={`${conflict.notePath}:${conflict.nodeRef || ""}:${conflict.field || ""}:${conflict.kind}`}
                 >
-                  {conflict.message}
+                  <span title={conflict.message}>{conflictWords(conflict.message)}</span>
                 </div>
               ))}
               <div className="ontology-edit-bar__hint">

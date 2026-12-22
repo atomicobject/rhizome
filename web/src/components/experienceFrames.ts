@@ -19,6 +19,7 @@ import {
   HEADER_SHOWN_MESSAGE,
   LOCATION_ACCEPT_TIMEOUT_MS,
   LOCATION_MESSAGE,
+  PANEL_TAB_ID,
   RESUME_MESSAGE,
   SUSPEND_MESSAGE,
   VAULT_EVENT_MESSAGE,
@@ -131,13 +132,24 @@ export class ExperienceFrames {
   panelContentHeight = (experienceKey: string) =>
     this.frames.get(frameKey({ experienceKey, panel: true }))?.contentHeight ?? null;
 
-  /** What a tab's page of an experience set in its header, if anything. */
+  /** What a tab's page of an experience, or its panel's, set in its header, if anything. */
   header = (experienceKey: string, tabId: string) =>
-    this.frames.get(frameKey({ experienceKey }))?.pages.get(tabId)?.header ?? null;
+    this.frameOf(experienceKey, tabId)?.pages.get(tabId)?.header ?? null;
+
+  private frameOf = (experienceKey: string, tabId: string) =>
+    this.frames.get(frameKey({ experienceKey, panel: tabId === PANEL_TAB_ID }));
+
+  /**
+   * Whether an experience's panel runs on while collapsed: its page set a
+   * header, so it keeps a number in the bar, or it has yet to paint and say.
+   */
+  panelRunsCollapsed = (experienceKey: string) =>
+    !this.frameOf(experienceKey, PANEL_TAB_ID)?.rendered ||
+    this.header(experienceKey, PANEL_TAB_ID) !== null;
 
   /** A person chose a header action of a tab's page; only its current navigation hears it. */
   headerAction(experienceKey: string, tabId: string, id: string, value?: string) {
-    const frame = this.frames.get(frameKey({ experienceKey }));
+    const frame = this.frameOf(experienceKey, tabId);
     const page = frame?.pages.get(tabId);
 
     if (!frame || !page) return;
@@ -693,16 +705,20 @@ export class ExperienceFrames {
 
     if (request.kind === "params") {
       if (frame.activeTab === stamp.tabId && frame.showing?.ownsLocation)
-        pushViewParams(page.declarations, request.patch);
+        pushViewParams(page.declarations, request.patch, request.replace);
 
       return;
     }
 
     if (request.kind === "header" && stamp.tabId !== undefined) {
+      // A suspended page clears what it set as it hides. A panel's bar keeps it:
+      // that is how a collapsed one is known to run again with the sidebar.
+      if (frame.panel && frame.suspended && request.header === null) return;
+
       frame.pages.set(stamp.tabId, { ...page, header: request.header });
       reply({
         type: HEADER_SHOWN_MESSAGE,
-        shown: !frame.panel && page.headerShown === true,
+        shown: page.headerShown === true,
         tabId: stamp.tabId,
       });
       this.publish();

@@ -34,6 +34,8 @@ export type ExperienceShowing = {
   ownsLocation: boolean;
   /** The experience's sidebar panel frame, not its page frame. */
   panel?: boolean;
+  /** Runs without showing: a collapsed panel, whose page still supplies its bar's number. */
+  quiet?: boolean;
   /** Whether the view catalog reports this view as bundled; only a server invocation confirms it. */
   bundled?: boolean;
   /** A view header above the tab draws what its page sets (SET_HEADER_MESSAGE). */
@@ -262,9 +264,10 @@ export function frameView(frame: Frame): FrameView {
     frame.rendered.navigationId === page?.navigationId;
 
   const showing = frame.showing;
+  const onScreen = active && !showing?.quiet;
 
   const citation =
-    active &&
+    onScreen &&
     painted &&
     showing &&
     page &&
@@ -279,8 +282,8 @@ export function frameView(frame: Frame): FrameView {
     panel: frame.panel,
     src: frame.src,
     title: showing?.viewName ?? frame.title,
-    visible: active && painted,
-    starting: active && !painted,
+    visible: onScreen && painted,
+    starting: onScreen && !painted,
     onActivePage: active && frame.acceptedTab === frame.activeTab,
     citation,
   };

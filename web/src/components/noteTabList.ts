@@ -24,7 +24,7 @@ import type {
   CollectionTab,
   HomeTab,
   NoteTab,
-  OpenMode,
+  TabOpenMode,
   SearchTab,
   Tab,
   ViewTab,
@@ -317,6 +317,7 @@ export function collectionLocation(tab: CollectionTab): string {
     selection: { kind: tab.collection },
     issueScope: tab.collection === "issues" ? tab.issueScope : null,
     issueKey: tab.collection === "issues" ? tab.issueKey : null,
+    viewParams: tab.collection === "modified" ? tab.viewParams : null,
   });
 }
 
@@ -348,6 +349,7 @@ export function tabLocation(tab: Tab, selection: NotesLocation["selection"]): st
         noteType: tab.filters.noteType,
         folder: tab.filters.folder,
         searchTabID: tab.id,
+        viewParams: tab.viewParams,
       });
     default: {
       const exhaustive: never = tab;
@@ -410,9 +412,10 @@ export function sameTabs(left: Tab[], right: Tab[]): boolean {
     if (tab.kind === "home" || other.kind === "home") return true;
 
     if (isCollectionTab(tab) && isCollectionTab(other)) {
-      if (tab.collection !== other.collection) return false;
+      if (tab.collection === "modified" && other.collection === "modified")
+        return (tab.viewParams ?? null) === (other.viewParams ?? null);
 
-      if (tab.collection === "modified" || other.collection === "modified") return true;
+      if (tab.collection === "modified" || other.collection === "modified") return false;
 
       return (
         sameProblemsTarget(tab.issueScope, other.issueScope) && tab.issueKey === other.issueKey
@@ -433,7 +436,8 @@ export function sameTabs(left: Tab[], right: Tab[]): boolean {
         tab.filters.scope === other.filters.scope &&
         tab.filters.noteType === other.filters.noteType &&
         tab.filters.folder === other.filters.folder &&
-        tab.scrollTop === other.scrollTop
+        tab.scrollTop === other.scrollTop &&
+        (tab.viewParams ?? null) === (other.viewParams ?? null)
       );
     }
 
@@ -460,12 +464,16 @@ export function nextActiveAfterClose(tabs: Tab[], closedIndex: number): string {
   return tabs[closedIndex + 1]?.id || tabs[closedIndex - 1]?.id || HOME_TAB.id;
 }
 
+/** Names a tab's page on screen; it stays while a note's records take each other's place. */
+export const pageKey = (tab: Tab) => (isNoteTab(tab) && tab.key) || tab.id;
+
 export function openInto(
   tabs: Tab[],
   activeId: string,
   parsed: NoteTarget,
-  mode: OpenMode,
+  mode: TabOpenMode,
   ref?: NodeRef,
+  title?: string,
 ): OpenIntoResult {
   const normalizedPath = normalizeNotePath(parsed.path);
 
@@ -492,7 +500,21 @@ export function openInto(
     };
   }
 
-  const nextTab = makeNoteTab(normalizedPath, parsed.query, parsed.fragment, undefined, ref);
+  const nextTab = makeNoteTab(normalizedPath, parsed.query, parsed.fragment, title, ref);
+  const replaced = mode === "replace" ? tabs.find((tab) => tab.id === activeId) : undefined;
+
+  if (replaced && isNoteTab(replaced) && replaced.path === normalizedPath) {
+    nextTab.key = pageKey(replaced);
+
+    return {
+      tabs: tabs.map((tab) => (tab === replaced ? nextTab : tab)),
+      activeId: nextTab.id,
+    };
+  }
+
+  // A tab that took this one's place may still hold its key.
+  while (tabs.some((tab) => pageKey(tab) === pageKey(nextTab)))
+    nextTab.key = `${pageKey(nextTab)}+`;
 
   if (mode === "beside") {
     const activeIndex = tabs.findIndex((tab) => tab.id === activeId);

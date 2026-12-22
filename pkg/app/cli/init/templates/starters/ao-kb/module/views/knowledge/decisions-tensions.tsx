@@ -1,29 +1,16 @@
-// Decisions' Tensions & conflicts tab: tensions with the conflicts and claims on each side, the
-// brief that names who decides, and the requests that prepare and record the call.
-import { useState } from "react";
-import { NodeLink, Section, useViewParams } from "@rhizome/kit";
-import type { ViewNodeRef } from "@rhizome/kit";
-import { REQUESTS } from "./lib/decision-requests.ts";
-import { answerers, callsFor, sidesOf } from "./lib/decisions.ts";
-import type { Conflict, Tagged, Tension } from "./lib/decisions.ts";
-import { Request } from "./request.tsx";
+// Decisions' Tensions & conflicts tab: everything waiting on a call, in bands by what it blocks,
+// with the open item's sides, options and next request on its leaf (decisions-brief.tsx).
+import { Fragment } from "react";
+import { Answer, Band, Empty, Ledger, Mark, Row, useLedgerSelection } from "@rhizome/kit";
+import { plain } from "./lib/decisions.ts";
+import type { Conflict, Tension } from "./lib/decisions.ts";
+import { capital, listed, plural } from "./lib/labels.ts";
 import type { Data } from "./decisions.tsx";
-import {
-  CallButton,
-  ClaimLink,
-  ClaimRow,
-  ConflictMark,
-  Gate,
-  Linked,
-  Mark,
-  NOT_STATED,
-  Options,
-  day,
-  uniq,
-} from "./decisions-parts.tsx";
+import { TensionLeaf, briefParts, kindWord } from "./decisions-brief.tsx";
+import { conflictState, uniq } from "./decisions-parts.tsx";
 import type { Shared } from "./decisions-parts.tsx";
+import { Tools, useFold } from "./sheet.tsx";
 
-// ---- Tensions & conflicts
 export type Item = {
   key: string;
   title: string;
@@ -36,8 +23,7 @@ export type Item = {
 
 export function tensionItems(d: Data): { open: Item[]; settled: Item[] } {
   const headline = (slug: string) => d.claimOf(slug)?.headline ?? slug;
-  const productsOf = (slugs: string[]) =>
-    uniq(slugs.flatMap((s) => d.claimOf(s)?.products ?? []));
+  const productsOf = (slugs: string[]) => uniq(slugs.flatMap((s) => d.claimOf(s)?.products ?? []));
   const named = new Set(d.tensions.flatMap((t) => t.conflicts));
   const fromTension = d.tensions.map((t): Item => {
     const conflicts = d.conflicts.filter((c) => t.conflicts.includes(c.id));
@@ -48,7 +34,7 @@ export function tensionItems(d: Data): { open: Item[]; settled: Item[] } {
     return {
       key: t.key,
       title: t.title,
-      sub: t.text,
+      sub: capital(t.text),
       tension: t,
       conflicts,
       slugs,
@@ -78,294 +64,116 @@ export function tensionItems(d: Data): { open: Item[]; settled: Item[] } {
   };
 }
 
-/** The question claims a tension is asked as, their model questions, and who the text names as
- * deciding. Home's Decides column reads the same. */
-export function briefParts(d: Data, item: Item, expand: (name: string) => string) {
-  const questions = item.slugs.flatMap((s) => {
-    const c = d.claimOf(s);
-    return c?.kind === "question" ? [c] : [];
-  });
-  const asked = questions.map((q) => q.slug);
-  const modelQuestions = d.questions.filter((q) => asked.includes(q.slug));
-  const who = uniq(
-    answerers(
-      [item.tension?.text, ...questions.map((q) => q.text), ...modelQuestions.map((q) => q.note)]
-        .filter(Boolean)
-        .join("\n"),
-    ).map(expand),
-  );
-  return { questions, asked, modelQuestions, who };
-}
-
-function Sides({ k, conflicts }: { k: Shared; conflicts: Conflict[] }) {
-  const column = (claims: Tagged[]) => (
-    <div className="ak-d-side">
-      {claims.map((c) => (
-        <ClaimRow key={c.slug} k={k} slug={c.slug} tag={c.tag} />
-      ))}
-    </div>
-  );
-  return (
-    <div>
-      {sidesOf(conflicts).map((s) => (
-        <div key={s.key} className="ak-d-sides">
-          {column(s.left)}
-          {column(s.right)}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function Brief({ k, item }: { k: Shared; item: Item }) {
-  const { d } = k;
-  const claimOf = d.claimOf;
-  const { questions, asked, modelQuestions, who } = briefParts(d, item, k.expand);
-  const calls = callsFor(
-    d.calls,
-    asked,
-    item.conflicts.map((c) => c.id),
-  );
-  const openConflicts = item.conflicts.filter((c) => c.open);
-  const settled = item.conflicts.length > 0 && !openConflicts.length;
-  const inPairs = new Set(item.conflicts.flatMap((c) => c.pair));
-  const questionPaths = new Set(questions.map((q) => q.path));
-  const also = item.slugs.filter((s) => !inPairs.has(s) && !questionPaths.has(s));
-  const gates = uniq([
-    ...modelQuestions.flatMap((q) => q.gates),
-    ...calls.flatMap((s) => s.touches),
-  ]);
-  const dependents = item.conflicts.flatMap((c) => c.dependents);
-  const claims = item.slugs.map(claimOf);
-  const request =
-    item.conflicts.length || calls.length || who.length
-      ? REQUESTS.prepareAsk({
-          title: item.title,
-          who,
-          conflicts: openConflicts.map((c) => c.id),
-          claims,
-          calls,
-          product: k.product,
-        })
-      : REQUESTS.tensionBrief({ title: item.title, claims, product: k.product });
-  return (
-    <div className="ak-d-brief">
-      <header>
-        <h2>{item.title}</h2>
-        {item.tension && item.sub && <p className="ak-d-sub">{item.sub}</p>}
-        <dl className="ak-d-kv">
-          {!settled && (
-            <>
-              <dt>Who decides</dt>
-              <dd>
-                {who.length ? (
-                  <>
-                    <span className="ak-d-b">{who.join(", ")}</span>{" "}
-                    <span className="ak-d-muted">
-                      inferred from the question text, not a recorded field
-                    </span>
-                  </>
-                ) : (
-                  <span className="ak-d-muted">{NOT_STATED}</span>
-                )}
-              </dd>
-            </>
-          )}
-          {questions.length > 0 && (
-            <>
-              <dt>Asked as</dt>
-              <dd className="ak-d-list">
-                {questions.map((q) => (
-                  <ClaimLink key={q.path} k={k} slug={q.path} className="ak-prose-link" />
-                ))}
-              </dd>
-            </>
-          )}
-          {item.conflicts.map((c) => (
-            <Conflicted key={c.id} k={k} c={c} />
-          ))}
-        </dl>
-        {openConflicts
-          .filter((c) => c.fields.Rule)
-          .map((c) => (
-            <p key={c.id} className="ak-d-note">
-              <span className="ak-mrow-id">{c.id}</span> Still open because: {c.fields.Rule}.
-            </p>
-          ))}
-        {!settled && (
-          <div className="ak-d-btns ak-d-brief-btns">
-            <Request
-              label={
-                item.conflicts.length || calls.length || who.length
-                  ? "Prepare the ask"
-                  : "Draft a tension brief"
-              }
-              text={request}
-            />
-            {openConflicts.length > 0 && (
-              <Request
-                label="Record the resolution"
-                text={REQUESTS.recordResolution(openConflicts, claimOf)}
-              />
-            )}
-          </div>
-        )}
-      </header>
-      {item.conflicts.length > 0 && <Sides k={k} conflicts={item.conflicts} />}
-      {also.length > 0 && (
-        <div>
-          <h3 className="ak-d-h3">
-            {item.conflicts.length ? "Also bears on it" : "Claims on this tension"}
-          </h3>
-          {also.map((s) => (
-            <ClaimRow key={s} k={k} slug={s} />
-          ))}
-        </div>
-      )}
-      {!settled &&
-        (calls.length ? (
-          calls.map((s) => (
-            <Section
-              key={s.id}
-              title="Options"
-              count={s.options.length}
-              caption={
-                <>
-                  Scope call: <CallButton k={k} call={s} />
-                </>
-              }
-            >
-              {() => <Options call={s} />}
-            </Section>
-          ))
-        ) : (
-          <p className="ak-empty">
-            No options are modelled for this tension yet. A scope call in scope-questions.yaml would
-            add them.
-          </p>
-        ))}
-      {!settled && (
-        <Section
-          title="What rests on it"
-          count={dependents.length + gates.length}
-          caption="Claims that rest on one side, and model rows that wait for the answer."
-          empty={
-            dependents.length + gates.length
-              ? undefined
-              : "Nothing is recorded as waiting on this yet."
-          }
-        >
-          {() => (
-            <ul className="ak-d-rows">
-              {dependents.map((x) => (
-                <li key={`${x.slug}>${x.on}`}>
-                  <ClaimLink k={k} slug={x.slug} />{" "}
-                  <span className="ak-d-muted">{x.kind === "artifact" ? "cites" : "rests on"}</span>{" "}
-                  <ClaimLink k={k} slug={x.on} className="ak-prose-link" />
-                </li>
-              ))}
-              {gates.map((g) => (
-                <li key={g}>
-                  <Gate k={k} gate={g} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </Section>
-      )}
-    </div>
-  );
-}
-
-/** One conflict entry's facts as rows of the brief's list. */
-function Conflicted({ k, c }: { k: Shared; c: Conflict }) {
-  return (
-    <>
-      <dt>Conflict</dt>
-      <dd className="ak-d-list">
-        <NodeLink node={c.ref as ViewNodeRef} className="ak-mrow-id">
-          {c.id}
-        </NodeLink>
-        <ConflictMark c={c} />
-        {c.fields.Detected && <span className="ak-d-muted">detected {day(c.fields.Detected)}</span>}
-      </dd>
-      {!c.open && c.fields.Winner && (
-        <>
-          <dt>Stands</dt>
-          <dd>
-            <ClaimLink k={k} slug={c.fields.Winner} className="ak-prose-link" />
-          </dd>
-        </>
-      )}
-      {!c.open && c.fields.Rule && (
-        <>
-          <dt>Rule</dt>
-          <dd>{c.fields.Rule}</dd>
-        </>
-      )}
-      {c.fields.Resolution && (
-        <>
-          <dt>Resolution</dt>
-          <dd>
-            <Linked k={k} text={c.fields.Resolution} />
-          </dd>
-        </>
-      )}
-    </>
-  );
-}
+const blocks = (i: Item) => i.conflicts.some((c) => c.open && c.blocking);
+/** An open item's band: whether other records wait on it, then whether two claims conflict. */
+const BANDS = ["Blocking conflicts", "Other conflicts", "Tensions"];
+const bandOf = (i: Item) =>
+  blocks(i)
+    ? "Blocking conflicts"
+    : i.conflicts.some((c) => c.open)
+      ? "Other conflicts"
+      : "Tensions";
 
 export function TensionsTab({ k, items }: { k: Shared; items: { open: Item[]; settled: Item[] } }) {
-  const params = useViewParams();
-  const selected =
-    [...items.open, ...items.settled].find((i) => i.key === params.item) ??
-    items.open[0] ??
-    items.settled[0];
-  const [showSettled, setShowSettled] = useState(false);
-  const entry = (i: Item) => (
-    <button
+  const { open, settled } = items;
+  const fold = useFold("item", (id) => settled.some((i) => i.key === id), !open.length);
+  const selection = useLedgerSelection({
+    ids: [...open, ...(fold.open ? settled : [])].map((i) => i.key),
+    param: "item",
+  });
+  const selected = [...open, ...settled].find((i) => i.key === selection.selected);
+  const decides = new Map([...open, ...settled].map((i) => [i, briefParts(k.d, i, k.expand).who]));
+  const waits = (i: Item) => i.conflicts.reduce((n, c) => n + c.dependents.length, 0);
+  const anyone = [...decides.values()].some((who) => who.length);
+  const resting = open.some(waits);
+  const blocking = open.filter(blocks).length;
+  const nobody = open.filter((i) => !decides.get(i)!.length).length;
+  const bands = BANDS.filter((b) => open.some((i) => bandOf(i) === b));
+  const row = (i: Item) => (
+    <Row
       key={i.key}
-      type="button"
-      className="ak-d-item"
-      aria-current={i === selected}
-      onClick={() => k.open("tensions", i.key)}
+      id={i.key}
+      mark={
+        <Mark
+          kind="decision"
+          fill={settled.includes(i) ? "done" : "ring"}
+          label={settled.includes(i) ? "Settled" : "Open"}
+        />
+      }
+      title={i.title}
+      wrap
+      detail={
+        settled.includes(i) ? conflictState(i.conflicts[0]) : i.tension ? plain(i.sub) : undefined
+      }
     >
-      <span className="ak-d-item-title">{i.title}</span>
-      {i.tension && i.sub && <span className="ak-d-sub ak-d-clamp">{i.sub}</span>}
-      <span className="ak-d-item-marks">
-        {i.conflicts.length ? (
-          i.conflicts.map((c) => (
-            <span key={c.id} className="ak-d-list">
-              <ConflictMark c={c} />
-              <span className="ak-mrow-id">{c.id}</span>
-            </span>
-          ))
-        ) : (
-          <Mark tone="neutral" label="tension, no conflict pair" />
-        )}
-      </span>
-    </button>
+      {[
+        kindWord(i),
+        ...(anyone ? [listed(decides.get(i)!)] : []),
+        ...(resting ? [waits(i) || null] : []),
+      ]}
+    </Row>
   );
-  if (!selected) return <p className="ak-empty">No tensions or conflicts match this product.</p>;
   return (
-    <div className="ak-d-md">
-      <nav aria-label="Tensions and conflicts">
-        {items.open.map(entry)}
-        {!items.open.length && <p className="ak-empty">Nothing is open for this product.</p>}
-        {items.settled.length > 0 && (
-          <details
-            className="ak-d-fold"
-            open={showSettled || items.settled.includes(selected)}
-            onToggle={(e) => setShowSettled(e.currentTarget.open)}
-          >
-            <summary>
-              Settled conflicts <span className="ak-d-cnt">{items.settled.length}</span>
-            </summary>
-            {items.settled.map(entry)}
-          </details>
-        )}
-      </nav>
-      <Brief key={selected.key} k={k} item={selected} />
-    </div>
+    <Ledger
+      label="Tensions and conflicts"
+      what="tensions and conflicts"
+      status={k.status}
+      partial={k.partial}
+      selection={selection}
+      columns={[
+        { label: "Tension" },
+        { label: "Kind", width: "76px" },
+        ...(anyone ? [{ label: "Who decides", width: "132px", narrow: "hide" as const }] : []),
+        ...(resting ? [{ label: "Rests on it", width: "76px", align: "end" as const }] : []),
+      ]}
+      answer={
+        <>
+          {open.length > 0 && (
+            <Answer
+              mark={<Mark kind="decision" fill="ring" label="Open" />}
+              verdict={
+                blocking
+                  ? `${plural(blocking, "conflict")} ${blocking === 1 ? "blocks" : "block"} other records.`
+                  : `${plural(open.length, "item")} ${open.length === 1 ? "waits" : "wait"} on a call, and nothing is blocked.`
+              }
+              after={[
+                blocking > 0 &&
+                  `${plural(open.length, "item")} ${open.length === 1 ? "waits" : "wait"} on a call.`,
+                nobody > 0 &&
+                  `${nobody === open.length ? "None names" : `${nobody} ${nobody === 1 ? "does" : "do"} not name`} who decides.`,
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            />
+          )}
+          {k.products && <Tools>{k.products}</Tools>}
+        </>
+      }
+      leaf={selected && <TensionLeaf key={selected.key} k={k} item={selected} />}
+    >
+      {bands.map((band) => {
+        const list = open.filter((i) => bandOf(i) === band);
+        return (
+          <Fragment key={band}>
+            <Band title={band} count={list.length} />
+            {list.map(row)}
+          </Fragment>
+        );
+      })}
+      {settled.length > 0 && (
+        <Fragment key="settled">
+          <Band title="Settled" count={settled.length} open={fold.open} onToggle={fold.toggle} />
+          {fold.open && settled.map(row)}
+        </Fragment>
+      )}
+      {!open.length && !settled.length && (
+        <Empty
+          title={k.product ? "Nothing is waiting for this product" : "Nothing is waiting on a call"}
+        >
+          Tensions from phase-state.md and conflicts from the registry show here, the ones that
+          block other records first.
+        </Empty>
+      )}
+    </Ledger>
   );
 }

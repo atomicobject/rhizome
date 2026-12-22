@@ -10,3 +10,4 @@ mount:
   default: true
 params:
   - { name: assertion, kind: string }
+  - { name: record, kind: string }

@@ -10,9 +10,10 @@ import { content } from "./kb";
 type Fixture = {
   /** The KB's title: its map of content, else the vault's folder. */
   title: string;
+  /** The links from Knowledge to the full lists. */
   holds: string[];
-  /** Home's line for Knowledge. */
-  areas: string;
+  /** Home's row for Knowledge. */
+  knowledge: string;
   /** Product filter choices; none when every claim belongs to one product. */
   products: string[];
   claim: { path: string; headline: string };
@@ -29,15 +30,15 @@ type Fixture = {
     claims: string[];
     unresolved: string[];
   };
-  /** System's perspective tabs: Map and Overview, then one per lens the model fills. */
+  /** System's tabs in the page's header: Map and Overview, then one per lens the model fills. */
   systemTabs: string[];
 };
 
 const FIXTURES = {
   booking: {
     title: "booking",
-    holds: ["22 assertions", "7 concepts", "9 sources"],
-    areas: "22 claims, 7 concepts, 9 sources",
+    holds: ["All 22 claims", "All 9 sources"],
+    knowledge: "7 topics, 9 sources",
     products: [],
     claim: {
       path: "assertions/clinic-patient-books-own-slot.md",
@@ -48,19 +49,19 @@ const FIXTURES = {
     artifact: { path: "artifacts/booking-prd.md", title: "Booking product brief" },
     feature: {
       list: "/notes/aokb-model-feature-single",
-      rows: ["Cancel an appointment", "Book an appointment"],
+      rows: ["Book an appointment", "Cancel an appointment"],
       title: "Book an appointment",
       key: "FEAT-book",
       claims: ["Patients book their own slots", "Patients book their own slots"],
       unresolved: ["a-missing"],
     },
-    systemTabs: ["Map", "Overview", "People & screens5"],
+    systemTabs: ["Map", "Overview", "People & screens 5"],
   },
   product: {
     title: "Account",
-    holds: ["8 assertions", "1 concept", "1 source"],
-    areas: "8 claims, 1 concept, 1 source",
-    products: ["All", "Alpha", "Beta"],
+    holds: ["All 8 claims", "The source"],
+    knowledge: "1 topic, 1 source, 8 claims in no topic",
+    products: ["All products", "Alpha", "Beta"],
     claim: { path: "assertions/shared.md", headline: "Synthetic shared.md" },
     concept: { path: "concepts/alpha/record.md", title: "Synthetic alpha" },
     source: { path: "sources/alpha/record.md", title: "Synthetic alpha" },
@@ -96,7 +97,11 @@ const FIXTURES = {
 } satisfies Record<string, Fixture>;
 
 export const AREAS = [
-  { name: "Knowledge", view: "overview", tabs: ["Topics", "Holdings by topic", "Sources by date"] },
+  {
+    name: "Knowledge",
+    view: "overview",
+    tabs: ["Topics", "Map", "Holdings by topic", "Sources by date"],
+  },
   { name: "Decisions", view: "decisions", tabs: ["Tensions & conflicts", "Open questions"] },
   { name: "System", view: "system", tabs: ["Map", "Overview"] },
   {

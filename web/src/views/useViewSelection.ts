@@ -60,6 +60,10 @@ const LEGACY_MODES = "rhizome:notes:viewModeByType";
 
 const NATIVE_RENDERERS = ["table", "card", "kanban"];
 
+/** Whether a choice draws its records as a table, cards, or a board. */
+export const isCollectionChoice = (choice: ViewChoice | null) =>
+  choice !== null && NATIVE_RENDERERS.includes(choice.renderer);
+
 function legacyVariantKeys(vaultKey: string | null, viewId: string) {
   return [
     `rhizome:view:variant:v2:${encodeURIComponent(vaultKey ?? "")}:${viewId}`,

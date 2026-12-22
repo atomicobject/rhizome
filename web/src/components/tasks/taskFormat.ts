@@ -83,10 +83,12 @@ export function formatEvery(every: string): string {
   return `${count} ${word}${count === "1" ? "" : "s"}`;
 }
 
-/** "every 1 day", or a task's wall-clock schedule. */
+/** "every day", "every 7 days", or a task's wall-clock schedule. */
 export function formatCadence(task: { every: string; schedule?: string }): string {
-  return task.schedule || `every ${formatEvery(task.every)}`;
+  return task.schedule || `every ${formatEvery(task.every).replace(/^1 /, "")}`;
 }
+
+export const sentenceCase = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export function formatDuration(from?: string, to?: string): string {
   if (!from || !to) return "";
@@ -119,7 +121,7 @@ const OUTCOMES = {
   ready: ["Ready", "success"],
   landed: ["Landed", "success"],
   "no-changes": ["No changes", "neutral"],
-  "not-needed": ["Not needed", "muted"],
+  "not-needed": ["No work needed", "muted"],
   notified: ["Notified", "info"],
   started: ["Started", "progress"],
   skipped: ["Skipped", "muted"],
@@ -182,6 +184,12 @@ const BLOCKERS = new Map(
   }),
 );
 
+/** What stops every task in the repository. The page says it once, so no single task needs you for it. */
+const REPOSITORY_BLOCKERS = new Set(["no-host", "not-run-here", "untrusted", "paused"]);
+
+export const blockedForAll = (task: TaskStatus) =>
+  task.blockedBy !== undefined && REPOSITORY_BLOCKERS.has(task.blockedBy);
+
 export function nextRunLabel(task: TaskStatus) {
   if (task.blockedBy) return BLOCKERS.get(task.blockedBy) ?? task.blockedBy;
 
@@ -211,7 +219,7 @@ function lastRunClosed(task: TaskStatus) {
 export function taskNeedsAttention(task: TaskStatus) {
   return Boolean(
     (task.item && !["running", "done", "dismissed"].includes(task.item.state)) ||
-    (task.blockedBy && !["off", "paused", "open-item"].includes(task.blockedBy)) ||
+    (task.blockedBy && !blockedForAll(task) && !["off", "open-item"].includes(task.blockedBy)) ||
     task.local?.state === "invalid" ||
     (task.lastRun && !lastRunClosed(task) && runNeedsAttention(task.lastRun)),
   );
@@ -234,13 +242,109 @@ export function deliveryPresentation(run: TaskRunRecord) {
   } else if (run.outcome === "ready") {
     label = run.pr ? "PR open" : "Branch ready";
     detail = [run.branch, detail].filter(Boolean).join(" · ");
-  } else if (["not-needed", "no-changes"].includes(run.outcome)) {
-    label = "Checked, no work needed";
+  } else if (run.outcome === "not-needed") {
+    label = "No work needed";
     detail = "";
   }
 
   return {
     label: review ? "Needs review" : label,
     detail: [review && label, detail].filter(Boolean).join(" · "),
+  };
+}
+
+/** What a run needed and did not find, such as a command that is not installed. */
+const missingLabel = (run?: TaskRunRecord) =>
+  run?.missing?.length ? `Missing ${run.missing.join(", ")}` : "";
+
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
+/** What a run did, in one line: its own summary, its failure, or what became of its work. */
+export function runHeadline(run: TaskRunRecord): string {
+  if (run.outcome === "running" || !run.outcome)
+    return run.stage === "check" ? "Running its check" : "Agent working";
+
+  // These end in a sentence of the runner's; any other message is the agent's own, often long.
+  const noted = ["failed", "interrupted", "notified", "not-needed", "skipped"].includes(
+    run.outcome,
+  );
+
+  return (
+    run.result?.summary ||
+    run.result?.error ||
+    (noted && run.message?.trim().split("\n", 1)[0]) ||
+    missingLabel(run) ||
+    (run.changed?.length && `Changed ${plural(run.changed.length, "file", "files")}`) ||
+    (!run.test && deliveryPresentation(run).label) ||
+    outcomePresentation(run.outcome).label
+  );
+}
+
+/** Where a run's work ended up, unless its headline already says so. */
+export function runResult(run: TaskRunRecord): string {
+  const { label } = outcomePresentation(run.outcome || "running");
+  const result = (!run.test && deliveryPresentation(run).label) || label;
+
+  return result === runHeadline(run) ? "" : result;
+}
+
+/** The mark a run wears: a run left for someone to look at is gold, though it finished. */
+export function runPresentation(run: TaskRunRecord): StatusPresentation {
+  const outcome = outcomePresentation(run.outcome || "running");
+
+  return !run.test && deliveryPresentation(run).label === "Needs review"
+    ? { label: "Needs review", tone: "warning" }
+    : outcome;
+}
+
+export type TaskState = StatusPresentation & { at?: string };
+
+/** The one thing to know about a task now: its open item, what stops it, or its last run. */
+export function taskState(task: TaskStatus): TaskState {
+  const { item, lastRun: run } = task;
+
+  if (item && item.state !== "done" && item.state !== "dismissed") {
+    // The item says a person is needed; a failed run says why.
+    if (item.state === "needs-attention" && run && ["failed", "interrupted"].includes(run.outcome))
+      return { ...outcomePresentation(run.outcome), at: run.at };
+
+    return { ...itemStatePresentation(item.state), at: item.updated };
+  }
+
+  if (task.local?.state === "invalid") return localStatePresentation("invalid");
+
+  if (task.blockedBy && !blockedForAll(task) && !["off", "open-item"].includes(task.blockedBy))
+    return { label: missingLabel(run) || nextRunLabel(task), tone: "warning", at: run?.at };
+
+  if (!run) return { label: "Never run", tone: "neutral" };
+
+  if (run.missing?.length) return { label: missingLabel(run), tone: "warning", at: run.at };
+
+  if (run.notifyError) return { label: "Notification failed", tone: "risk", at: run.at };
+
+  const { label, tone } = runPresentation(run);
+
+  return { label: deliveryPresentation(run).label || label, tone, at: run.at };
+}
+
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+
+const monthFormat = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
+
+/**
+ * Where a run sits in a history: "Today", "Yesterday", "Last 7 days", then its
+ * month. `time` is when it started, as far as the period leaves it open.
+ */
+export function runPeriod(value: string, now = Date.now()) {
+  const started = new Date(value);
+  const day = (time: Date) => new Date(time.getFullYear(), time.getMonth(), time.getDate());
+  const days = Math.round((day(new Date(now)).getTime() - day(started).getTime()) / 86_400_000);
+
+  if (days <= 1)
+    return { period: days === 1 ? "Yesterday" : "Today", time: timeFormat.format(started) };
+
+  return {
+    period: days <= 7 ? "Last 7 days" : monthFormat.format(started),
+    time: formatDateTime(value),
   };
 }

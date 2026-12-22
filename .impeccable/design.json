@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-26T01:18:00Z",
+  "generatedAt": "2026-12-21T22:45:00Z",
   "title": "Design System: Rhizome",
   "extensions": {
     "colorMeta": {
@@ -154,6 +154,111 @@
           "#ffffff"
         ]
       },
+      "sheet": {
+        "role": "neutral",
+        "displayName": "Sheet",
+        "canonical": "#f8f8f7",
+        "tonalRamp": [
+          "#1f1e1d",
+          "#45433f",
+          "#5b5955",
+          "#6b6965",
+          "#cfcdc8",
+          "#e3e2de",
+          "#f5f5f3",
+          "#ffffff"
+        ]
+      },
+      "leaf": {
+        "role": "neutral",
+        "displayName": "Leaf",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#1f1e1d",
+          "#45433f",
+          "#5b5955",
+          "#6b6965",
+          "#cfcdc8",
+          "#e3e2de",
+          "#f5f5f3",
+          "#ffffff"
+        ]
+      },
+      "band": {
+        "role": "neutral",
+        "displayName": "Band",
+        "canonical": "#efeeec",
+        "tonalRamp": [
+          "#1f1e1d",
+          "#45433f",
+          "#5b5955",
+          "#6b6965",
+          "#cfcdc8",
+          "#e3e2de",
+          "#f5f5f3",
+          "#ffffff"
+        ]
+      },
+      "row-hover": {
+        "role": "neutral",
+        "displayName": "Row Hover",
+        "canonical": "#f1f1ee",
+        "tonalRamp": [
+          "#1f1e1d",
+          "#45433f",
+          "#5b5955",
+          "#6b6965",
+          "#cfcdc8",
+          "#e3e2de",
+          "#f5f5f3",
+          "#ffffff"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "canonical": "#dddcd8",
+        "tonalRamp": [
+          "#1f1e1d",
+          "#45433f",
+          "#5b5955",
+          "#6b6965",
+          "#cfcdc8",
+          "#e3e2de",
+          "#f5f5f3",
+          "#ffffff"
+        ]
+      },
+      "rule-faint": {
+        "role": "neutral",
+        "displayName": "Faint Rule",
+        "canonical": "#e9e8e5",
+        "tonalRamp": [
+          "#1f1e1d",
+          "#45433f",
+          "#5b5955",
+          "#6b6965",
+          "#cfcdc8",
+          "#e3e2de",
+          "#f5f5f3",
+          "#ffffff"
+        ]
+      },
+      "mark-quiet": {
+        "role": "neutral",
+        "displayName": "Quiet Mark",
+        "canonical": "#e4e2dd",
+        "tonalRamp": [
+          "#1f1e1d",
+          "#45433f",
+          "#5b5955",
+          "#6b6965",
+          "#cfcdc8",
+          "#e3e2de",
+          "#f5f5f3",
+          "#ffffff"
+        ]
+      },
       "surface-tint": {
         "role": "neutral",
         "displayName": "Tint",
@@ -278,11 +383,19 @@
     "typographyMeta": {
       "display": {
         "displayName": "Document Title",
-        "purpose": "Merriweather note titles and workspace headings."
+        "purpose": "A note's title on its own page."
       },
       "headline": {
         "displayName": "View Title",
-        "purpose": "A collection or view title in its header row."
+        "purpose": "A page's title in its header line."
+      },
+      "leaf-title": {
+        "displayName": "Leaf Title",
+        "purpose": "The open record's name on its leaf."
+      },
+      "band-record": {
+        "displayName": "Record Band",
+        "purpose": "A band whose heading is itself a note."
       },
       "section": {
         "displayName": "Section Heading",
@@ -290,7 +403,7 @@
       },
       "title": {
         "displayName": "Pane Title",
-        "purpose": "H3, the right pane's record title, and the sidebar's vault name."
+        "purpose": "H3 in a note and the sidebar's vault name."
       },
       "prose": {
         "displayName": "Note Prose",
@@ -306,18 +419,18 @@
       },
       "label": {
         "displayName": "Label",
-        "purpose": "Section heads, Properties, finder group headings, and fact labels."
+        "purpose": "Rail group heads, column heads, Properties, finder group headings, and fact labels."
       },
       "mono": {
         "displayName": "Evidence Mono",
-        "purpose": "Ids, paths, dates, kbd hints, and the footer status line."
+        "purpose": "Ids, paths, code, and kbd hints."
       }
     },
     "shadows": [
       {
         "name": "resting-surface",
         "value": "none",
-        "purpose": "The content panel, tables, panes, sidebar rows, board columns, and cards at rest."
+        "purpose": "The content panel, the sheet, the leaf, panes, sidebar rows, board columns, and cards at rest."
       },
       {
         "name": "low-lift",
@@ -371,7 +484,7 @@
       {
         "name": "header-compact",
         "value": "760px",
-        "purpose": "View header container width below which the description and hints drop out."
+        "purpose": "Header line container width below which its tools show icons only."
       },
       {
         "name": "notes-tools",
@@ -382,6 +495,11 @@
         "name": "pane-overlay",
         "value": "1200px",
         "purpose": "Below this window width the right pane overlays the content."
+      },
+      {
+        "name": "ledger-narrow",
+        "value": "900px",
+        "purpose": "Ledger container width below which the leaf becomes a page over the list."
       }
     ]
   },
@@ -435,12 +553,12 @@
       "css": ".ds-sidebar { display: flex; flex-direction: column; gap: 1px; width: 240px; padding: 8px; background: var(--chrome-bg, #45433f); font: 400 14px/1 Inter, -apple-system, system-ui, sans-serif; } .ds-sidebar__row { display: flex; align-items: center; height: 30px; padding: 0 10px 0 8px; border-radius: 6px; color: var(--chrome-muted, #cbc7c1); cursor: pointer; } .ds-sidebar__row span { margin-left: auto; font-size: 12px; font-variant-numeric: tabular-nums; opacity: 0.85; } .ds-sidebar__row span.is-risk { color: var(--chrome-risk, #fccfd2); font-weight: 600; opacity: 1; } .ds-sidebar__row:hover { background: var(--chrome-raised, #55534f); } .ds-sidebar__row.is-current { background: var(--chrome-pill, #f1efec); color: var(--chrome-pill-text, #2b2a28); font-weight: 600; }"
     },
     {
-      "name": "Table Rows",
+      "name": "Ledger",
       "kind": "custom",
-      "refersTo": "table-row",
-      "description": "36px rows with fixed evidence columns, a status mark, and a chrome-tinted selection with a left edge.",
-      "html": "<table class='ds-table'><thead><tr><th>Title</th><th class='ds-w-id'>ID</th><th class='ds-w-enum'>Status</th></tr></thead><tbody><tr><td class='ds-title'>Workbench redesign</td><td class='ds-id'>EFF-2026-10-25-15-15</td><td><span class='ds-mark ds-mark--progress'></span>Active</td></tr><tr class='is-selected'><td class='ds-title'>Note link hover preview</td><td class='ds-id'>EFF-2026-09-19-18-09</td><td><span class='ds-mark ds-mark--success'></span>Done</td></tr></tbody></table>",
-      "css": ".ds-table { width: 100%; border-collapse: collapse; table-layout: fixed; font: 400 14px/1.45 Inter, -apple-system, system-ui, sans-serif; color: var(--text, #1f1e1d); } .ds-table th { height: 34px; padding: 0 10px; text-align: left; color: var(--text-muted, #5b5955); font: 500 13px/1.3 Inter, -apple-system, system-ui, sans-serif; border-bottom: 1px solid var(--border, #e3e2de); } .ds-w-id { width: 176px; } .ds-w-enum { width: 136px; } .ds-table td { height: 36px; padding: 0 10px; border-bottom: 1px solid var(--border-faint, #edece9); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ds-title { font-weight: 500; } .ds-id { color: var(--text-muted, #5b5955); font: 500 12px 'JetBrains Mono', ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; } .ds-table tbody tr:hover td { background: var(--surface-sunk, #f5f5f3); } .ds-table tr.is-selected td { background: var(--selection, #f0f0ef); } .ds-table tr.is-selected td:first-child { box-shadow: inset 3px 0 0 var(--selection-edge, #45433f); } .ds-mark { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; vertical-align: -1px; } .ds-mark--progress { border: 1.5px solid var(--info, #3295bd); background: linear-gradient(90deg, var(--info, #3295bd) 50%, transparent 50%); } .ds-mark--success { border: 1.5px solid var(--success-ink, #0b6a66); background: var(--success-ink, #0b6a66); }"
+      "refersTo": "ledger-row",
+      "description": "A list on the sheet with the open record on the leaf beside it. 34px column head, 32px bands, 36px rows. The selected row turns white and joins the leaf.",
+      "html": "<div class='ds-ledger'><div class='ds-sheet'><div class='ds-row ds-head'><i></i><span>Effort</span><span>Created</span></div><div class='ds-row ds-band'><i></i><b>Active <small>2</small></b></div><div class='ds-row is-selected'><i class='ds-mark'></i><b>Workbench redesign</b><span>2d</span></div><div class='ds-row'><i class='ds-mark'></i><b>Note link hover preview</b><span>5d</span></div></div><article class='ds-leaf'><p class='ds-kind'>Effort</p><h2>Workbench redesign</h2><p>Rebuild every view on one list and record system.</p><footer>Open <kbd>↵</kbd></footer></article></div>",
+      "css": ".ds-ledger { display: grid; grid-template-columns: minmax(0, 1fr) 300px; background: var(--sheet, #f8f8f7); color: var(--text, #1f1e1d); font: 400 14px/20px Inter, -apple-system, system-ui, sans-serif; } .ds-sheet { min-width: 0; border-right: 1px solid var(--rule, #dddcd8); } .ds-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 12px; align-items: center; height: 36px; padding: 0 16px 0 22px; border-bottom: 1px solid var(--rule-faint, #e9e8e5); } .ds-row b { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; } .ds-row span { color: var(--text-muted, #5b5955); font-size: 13px; font-variant-numeric: tabular-nums; } .ds-row:hover { background: var(--row-hover, #f1f1ee); } .ds-head { height: 34px; border: 0; } .ds-head span { font-weight: 500; } .ds-band { height: 32px; background: var(--band, #efeeec); } .ds-band b { font-weight: 600; } .ds-band small { margin-left: 8px; color: var(--text-muted, #5b5955); font-size: 13px; font-weight: 500; } .ds-row.is-selected { margin-right: -1px; background: var(--leaf, #ffffff); } .ds-row.is-selected b { font-weight: 650; } .ds-mark { width: 12px; height: 12px; border: 1.5px solid var(--info, #3295bd); border-radius: 50%; background: linear-gradient(90deg, var(--info, #3295bd) 50%, transparent 50%); } .ds-leaf { display: flex; flex-direction: column; padding: 20px 28px 0; background: var(--leaf, #ffffff); } .ds-leaf p { margin: 0; } .ds-leaf .ds-kind { color: var(--text-muted, #5b5955); font-size: 13px; } .ds-leaf h2 { margin: 9px 0 10px; font: 900 22px/1.3 Merriweather, Georgia, serif; letter-spacing: -0.012em; } .ds-leaf footer { display: flex; align-items: center; gap: 7px; height: 46px; margin: auto -28px 0; padding: 0 28px; border-top: 1px solid var(--rule, #dddcd8); font-weight: 500; } .ds-leaf kbd { padding: 0 4px; border: 1px solid var(--rule, #dddcd8); border-radius: 4px; color: var(--text-faint, #6b6965); font: 500 12px/16px Inter, -apple-system, system-ui, sans-serif; }"
     },
     {
       "name": "Segmented Control",
@@ -461,13 +579,14 @@
   ],
   "narrative": {
     "northStar": "The Structured Workbench",
-    "overview": "**Creative North Star: \"The Structured Workbench\"**\n\nRhizome is a precise professional workbench for structured markdown, code context, ontology, and agent collaboration. It is not a consumer notes app and not an AI chat wrapper. Developers and technical leads use it mid-task, so its surfaces stay dense while exposing provenance, relations, status, and next actions.\n\nThe shipped workbench follows a Slack-like model. One soft, tinted chrome colour carries the top bar and the sidebar; the work sits on a white content panel inset from the window with a rounded corner; headers stay quiet and keep rarely used controls one click away; and fuzzy finders (⌘P, and in Rhizome Desktop ⌘O and ⇧⌘O) replace long navigation lists. Five chrome themes, each with light and dark appearance, change the chrome only. Content tokens are shared by every theme and vary only by appearance.\n\nThe identity stays Atomic Object's: warm near-black ink, AO red for focus and risk, teal for connection, Merriweather for document titles, and JetBrains Mono for evidence. Inter carries the working UI. The compact red diamond in the top bar remains a temporary app-shell marker; the runner-r mark in `docs/brand/` is the reviewed identity.\n\nThe supported product surface is desktop web and Rhizome Desktop. Optimize for 1100 to 1920px working widths; narrower windows reflow where layouts naturally allow it.",
+    "overview": "**Creative North Star: \"The Structured Workbench\"**\n\nRhizome is a precise professional workbench for structured markdown, code context, ontology, and agent collaboration. It is not a consumer notes app and not an AI chat wrapper. Developers and technical leads use it mid-task, so its surfaces stay dense while exposing provenance, relations, status, and next actions.\n\nThe shipped workbench follows a Slack-like model. One soft, tinted chrome colour carries the top bar and the sidebar; the work sits on a white content panel inset from the window with a rounded corner; one header line stays quiet and keeps rarely used controls one click away; and fuzzy finders (⌘P, and in Rhizome Desktop ⌘O and ⇧⌘O) replace long navigation lists. Inside the panel, a page that lists records is a **Ledger**: the list is a faint sheet, the open record a white leaf beside it, and the selected row turns white and joins the leaf. Five presets share the same light and dark content colours. Linux Desktop can also follow the active Omarchy palette across the whole workbench.\n\nThe identity stays Atomic Object's: warm near-black ink, AO red for focus and risk, teal for connection, Merriweather for a note's name, and JetBrains Mono for identifiers, paths, and code. Inter carries the working UI. The compact red diamond in the top bar remains a temporary app-shell marker; the runner-r mark in `docs/brand/` is the reviewed identity.\n\nThe supported product surface is desktop web and Rhizome Desktop. Optimize for 1100 to 1920px working widths; narrower windows reflow where layouts naturally allow it.",
     "keyCharacteristics": [
       "Dense but calm: a 14px UI base, 30–36px rows, and progressive disclosure instead of stacked control bands.",
-      "One tinted chrome layer, white work surfaces, one tinted neutral, and hairlines.",
-      "Typography that separates roles: Merriweather for document titles, Inter for UI and prose, JetBrains Mono for evidence.",
-      "Red is rare; selection is a neutral chrome tint, never red.",
-      "Status always pairs colour with shape, text, or position."
+      "One tinted chrome layer, a white content panel, a faint sheet under every list, and hairlines.",
+      "Prose lives in the open record. A list keeps a mark, a title, one supporting line, people, and a date.",
+      "Typography that separates roles: Merriweather for a note's name, Inter for UI, prose, and every number, JetBrains Mono for identifiers, paths, and code.",
+      "Red is rare and marks the exception: a passed date or a failure. Selection is the leaf's white, never red.",
+      "Status always pairs colour with shape, text, or position. Each status word keeps one mark everywhere: Active is a blue half circle; Complete, Done and Success are a quiet check; unsaved changes use gold triangles; failure, Blocked and Risk use red exclamation discs; Draft, Planned and Proposed use neutral rings; Archived, Dropped and Cancelled use muted dashed rings. Schema tones and lifecycle positions cannot override these words."
     ],
     "rules": [
       {
@@ -477,27 +596,37 @@
       },
       {
         "name": "The Teal Means Connection Rule",
-        "body": "Teal means relationship, provenance, success, or a confirmed link. It is never decoration.",
+        "body": "Teal means a link, a relationship, or provenance, inside prose or a record's leaf. It is never an action, navigation, a record title in a list, decoration, or a status: success is green (`--success`), and people (assignees) are ink, not links.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Validation State Rule",
+        "body": "Clean validation uses the shared `ValidationCheck` green check-circle. A clean validation result reads \"✓ No validation issues\" in Briefings and the answer sentence on Problems and Home (\"Nothing needs fixing.\"), once per screen, with the ✓ in `--success` and the words in `--success-ink` or ink. A result with problems reads as a count, \"3 issues\". Never \"No issues found\", \"0 issues\", \"Valid\", or a second clean badge on the same screen.",
         "section": "colors"
       },
       {
         "name": "The Chrome Owns the Theme Rule",
-        "body": "Themes recolour the top bar, sidebar, and selection only. Content surfaces never take a theme colour, so every theme reads the same inside the panel.",
+        "body": "Presets recolour only the top bar, sidebar, and selection. Follow Omarchy also colours the content panel.",
         "section": "colors"
       },
       {
-        "name": "The One Tint Rule",
-        "body": "The content area uses white, one tinted neutral, and hairlines. Do not introduce a third near-white; adjacent surfaces must differ by a visible step.",
+        "name": "The Sheet and Leaf Rule",
+        "body": "A list sits on the sheet and the open record on the leaf. A page that lists nothing, such as a note, is white. These and the band are the only near-whites; adjacent surfaces must differ by a visible step or a rule.",
+        "section": "colors"
+      },
+      {
+        "name": "The Exception Rule",
+        "body": "Colour marks the exception. Red is a passed date or a failure; gold is quiet, stale, or unsaved. Colour the value, not its row, and say why in its label. If most rows would be coloured, colour none and put the count in the column head.",
         "section": "colors"
       },
       {
         "name": "The Product Type Rule",
-        "body": "Inter owns the working UI and note prose. Merriweather appears only as a document or workspace title. Neither font appears in the other's role.",
+        "body": "Inter owns the working UI and note prose. Merriweather is a note's name and nothing else: on its own page, on its leaf, and on a band that is that note. Page titles are Inter 19/700, and a record's title in a row is Inter 14/500.",
         "section": "typography"
       },
       {
         "name": "The Scoped Figures Rule",
-        "body": "Tabular figures (`font-variant-numeric: tabular-nums`) apply only to number-bearing elements: counts, dates, ids, and numeric cells. Never set them globally; Inter widens the hyphen under `tnum`, which breaks titles and prose.",
+        "body": "Tabular figures (`font-variant-numeric: tabular-nums`) apply only to number-bearing elements: counts, dates, ages, ids, and numeric cells. `.num` (base.css) sets Inter with tabular figures for any number or date outside a styled cell. Never set them globally; Inter widens the hyphen under `tnum`, which breaks titles and prose.",
         "section": "typography"
       },
       {
@@ -507,12 +636,42 @@
       },
       {
         "name": "The Human Label Rule",
-        "body": "Show schema labels, never identifiers: type `label`/`pluralLabel`, humanized field names (\"Next step\", not `nextStep`), enum labels, and note titles with their Markdown stripped. Raw identifiers stay available in `title` attributes and in mono where they are evidence. The helpers live in `web/src/lib/labels.ts` and `useTypeLabel`.",
+        "body": "Outside the Ontology Schema tab and code, show types and fields by their human display labels in sentence case (\"Acceptance criteria\", \"Technical spec\", \"Effort note\", \"Next step\"), never raw identifiers (`AcceptanceCriterion`, `featureAreas`): type `label`/`pluralLabel`, humanized field names, enum labels, and note titles with their Markdown stripped. An exact identifier appears only as secondary mono evidence where a reader inspects schema, and otherwise stays in `title` attributes. The helpers live in `web/src/lib/labels.ts` and `useTypeLabel`.",
+        "section": "typography"
+      },
+      {
+        "name": "The Structural Label Floor",
+        "body": "Sub-group headers, sidebar sublabels, rail sections and groups, legends, and column headers are at least 13px/500. Use `--label-structure: 500 13px/1.35 var(--font-sans)`. 12px is reserved for mono paths, IDs, and data ticks such as chart axes. Sidebar rows share one 16px leading slot: All notes, Recently changed, and Problems have an icon, groups have their disclosure chevron, and views and types leave it empty. Sibling labels align in one column; nested types retain their hierarchy indentation. An empty type row is hidden only when a saved view with the same display name exists in its group.",
+        "section": "typography"
+      },
+      {
+        "name": "The Section Outranks Rows Rule",
+        "body": "A block or section heading is 15/600 with 10px below (`--section-font`, `--section-gap`, `.section-heading`); row titles under it stay 14/500 and metadata 13px. A 12px label never heads a block of rows.",
         "section": "typography"
       },
       {
         "name": "The Mono Evidence Rule",
-        "body": "Use JetBrains Mono when the text is evidence: paths, ids, schema fields, commands, dates, query fragments, and code references.",
+        "body": "Use JetBrains Mono only for identifiers, paths, and code: ids, file paths, schema fields, commands, query fragments, and code references.",
+        "section": "typography"
+      },
+      {
+        "name": "The Numbers and Dates Rule",
+        "body": "Counts, absolute dates, relative times, intervals (\"3d\", \"in 6d\", \"27h ago\", \"every 7d\"), and stats strips are Inter with tabular figures (`.num`) on every surface, never mono.",
+        "section": "typography"
+      },
+      {
+        "name": "The Plain Reader Rule",
+        "body": "Readers never see developer language: schema setup hints, internal field names, and system diagnostics (versions, accounts, probe output) sit behind an info disclosure, with at most one plain sentence visible. An empty cell or value is a muted \"—\".",
+        "section": "typography"
+      },
+      {
+        "name": "The Distinguishing Truncation Rule",
+        "body": "Truncation keeps the part that tells items apart: paths and ids truncate in the middle, record titles take two lines before they cut where a sentence names the record (one line in a dense table, with the whole title in the leaf), and prose cuts at a word boundary with \"…\". A path's directories give way before its filename (the finder splits them into a shrinking directory span and a filename span).",
+        "section": "typography"
+      },
+      {
+        "name": "The Empty Data Recedes Rule",
+        "body": "A column whose values are all empty is hidden, not shown as a column of dashes. A scattered empty cell or value is a muted \"—\" at reduced emphasis (faint ink, weight 400).",
         "section": "typography"
       },
       {
@@ -521,8 +680,18 @@
         "section": "layout"
       },
       {
-        "name": "The Reading Measure Rule",
-        "body": "Reading surfaces cap and centre; data surfaces fill. Never stretch prose or Briefing blocks across a 1920px window.",
+        "name": "The Fill the Window Rule",
+        "body": "A page of records fills the window to 1360px of ledger, then centres. Half-blank windows are a defect: the open record, or what changed last, takes the room. Note prose still caps and centres; never stretch a paragraph across a 1920px window.",
+        "section": "layout"
+      },
+      {
+        "name": "The Narrow Page Rule",
+        "body": "Under 900px of page width, whatever the window's, the leaf becomes a page over the list with a Back control, and the list keeps its place under it. At 390px everything stays usable and nothing scrolls sideways.",
+        "section": "layout"
+      },
+      {
+        "name": "The One Grid Rule",
+        "body": "A page has one grid. Marks, titles, and dates line up from the column head to the last row, through every band.",
         "section": "layout"
       },
       {
@@ -534,13 +703,30 @@
         "name": "The Overlay Only Rule",
         "body": "Large soft shadows belong to transient overlays only.",
         "section": "elevation"
+      },
+      {
+        "name": "The Selection Rule",
+        "body": "A click selects a row, and J, K, and the arrows move. Enter opens the full record, ⌘Enter opens it beside, a letter runs the leaf's action with that hint, and Escape goes back to the list. On a wide page the first useful record is open on load, so the leaf is never blank. The selection sits on the URL where the view declares a param for it, and moving adds no history. Titles are real links or buttons.",
+        "section": "components"
+      },
+      {
+        "name": "The Actions Appear Once Rule",
+        "body": "An action has one home, the leaf's foot. A row repeats it only as an icon under the pointer, or on focus where no leaf is open. One \"Ask\" takes the open record to chat; never repeat a chat button on each row or block.",
+        "section": "components"
+      },
+      {
+        "name": "The Group by Hanging Rule",
+        "body": "A repeated date, project, or parent prints once, in a band or in the first row that has it.",
+        "section": "components"
       }
     ],
     "dos": [
-      "Do keep the shell's model: themed chrome around a white inset panel, one right pane, and finders for navigation.",
-      "Do keep supporting table columns fixed and let the title take the slack, with a 240px minimum (320px in two-line rows).",
-      "Do cap reading surfaces (1120px for Briefing and Overview, 540px prose in a 680px note column) and let data surfaces fill.",
-      "Do use Merriweather only for document and workspace titles, Inter for UI and prose, and JetBrains Mono for paths, ids, dates, GraphQL, and schema evidence.",
+      "Do keep the shell's model: themed chrome around an inset content panel, one header line, one right pane, and finders for navigation.",
+      "Do build every list of records from the Ledger, with one row style, one leaf, and one set of marks.",
+      "Do put prose in the leaf, and let a long title clip in the list when the leaf shows it whole.",
+      "Do keep supporting table columns fixed and let the title take the slack, with a 240px minimum.",
+      "Do cap note prose (540px in a 660px note column), and let every page of records fill the window to 1360px of ledger before it centres.",
+      "Do use Merriweather only for a note's name: its page title, its leaf title, and a band that is that note. Use Inter for UI, prose, numbers, and dates, and JetBrains Mono only for identifiers, paths, and code.",
       "Do read semantic tokens so every surface follows appearance and theme.",
       "Do pair colour with labels, icons, shape, or position for validation, graph state, risk, and status.",
       "Do target WCAG AA in all five themes and both appearances, keep visible focus, and respect reduced motion.",
@@ -549,13 +735,18 @@
     "donts": [
       "Don't set tabular figures globally or on titles and prose.",
       "Don't use red for selection, active tabs, chosen enum values, or theme chrome.",
-      "Don't add a third near-white surface, beige tints, or theme colours inside the content panel.",
-      "Don't stack equal-weight bands (stats, presets, toolbars) above a table; put rarely used controls behind View or Filter.",
+      "Don't add a near-white beyond the sheet, the leaf, and the band, or use beige tints or preset chrome colours inside the content panel.",
+      "Don't stack rows of figures, presets, or toolbars above a list; put rarely used controls behind Display or Filter, and never open with figure cards.",
+      "Don't repeat an action or a chat button on every row, or use teal for one.",
+      "Don't show a failed or partial read as zero, as empty, or as all clear.",
       "Don't use 700 weights in the sidebar, labels, or pane fields; 700 is for view titles only.",
       "Don't use AI-slop aesthetics: purple-on-white gradients, glassmorphism, oversized hero layouts, decorative blobs or orbs, or soft marketing polish that reduces density.",
       "Don't turn Notion or Coda inspiration into a blocky consumer document editor; Rhizome is closer to Obsidian plus Linear plus Raycast, filtered through AO identity.",
       "Don't use thick coloured side stripes as decoration, nested cards, decorative shadows, or card grids as default scaffolding.",
-      "Don't use display fonts in labels, buttons, tables, or data.",
+      "Don't use display fonts in labels, buttons, cells, or data.",
+      "Don't colour a routine action red; Refresh, Pause, Dismiss, and similar actions are secondary or ghost buttons.",
+      "Don't set counts, dates, or times in mono, or show a raw identifier as a control's value or label.",
+      "Don't show readers schema hints, internal field names, or diagnostics outside an info disclosure.",
       "Don't treat the temporary red diamond as the final identity."
     ]
   }

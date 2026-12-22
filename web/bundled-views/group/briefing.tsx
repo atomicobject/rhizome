@@ -1,205 +1,198 @@
-// Briefing (SPEC-0111, SPEC-0117 US6): a display group's findings, each record
-// once with every finding on it explained, and a Checks view for maintainers;
-// beside them, active work, optional checks, and recent changes. The group's
-// structure is on Overview. The frame and every block's heading paint at once.
-// Each block reads only the record fields it shows, in its own request, so it
-// fills in when its read arrives and fails on its own with a retry.
+// Briefing (SPEC-0111, SPEC-0117 US6): what a display group's records say
+// needs a look, each record once with every finding on it, then the work in an
+// active stage, what else changed, and the optional checks. The open row
+// explains itself on the leaf. A group with nothing flagged leads with when its
+// records last changed. The group's structure is on Overview.
 import {
-  HighlightProvider,
-  openView,
-  useValidationSummaries,
-  useViewContext,
+  Answer,
+  Segmented,
+  openCollection,
+  openIssues,
+  useTypeColors,
+  useViewHeader,
   type ViewModuleProps,
 } from "@rhizome/kit";
+import { TriangleAlert } from "lucide-react";
 import { useMemo } from "react";
 
-import { needsAttention } from "./activity.ts";
-import { typeLabelOf } from "./briefing-activity.tsx";
-import { SignalList, isAttention } from "./briefing-attention.tsx";
-import { ActiveWork, CheckRows, FindingsByRecord, RecentRows } from "./briefing-findings.tsx";
-import { Guide, Reading, Seg } from "./briefing-guide.tsx";
-import { Block, ModelBlock, lower } from "./briefing-parts.tsx";
-import { GroupFrame, openPair, openRecord } from "./components.tsx";
-import { findingsByRecord, findingsLead } from "./findings.ts";
+import { isAttention, needsAttention } from "./activity.ts";
+import { guideLines, memberLines, stageHintLines } from "./briefing-about.tsx";
+import { BriefingLedger, BriefingState, DayStrip, modelNotice } from "./briefing-ledger.tsx";
+import {
+  QuietAnswer,
+  WorthALook,
+  activeBand,
+  changeBands,
+  checkBand,
+  findingBand,
+  findingCheckBand,
+  optionalSignals,
+  type Page,
+} from "./briefing-lines.tsx";
+import { lower, plural } from "./briefing-parts.tsx";
+import { dayStrip } from "./changes.ts";
+import { openMemberIssues } from "./components.tsx";
+import { findingsByRecord, findingsLead, listWords } from "./findings.ts";
 import { linkGraph } from "./graph.ts";
-import { useGroupModel, type GroupRead } from "./load.ts";
+import { useGroupModel, type GroupModelState, type GroupRead } from "./load.ts";
 import { memberLabel, type GroupModel } from "./model.ts";
 import { useRememberedOpen } from "./remembered.ts";
-import { checkedPhrase, useCheckedTime } from "./validation-freshness.tsx";
 
-const NO_SCOPES: Parameters<typeof useValidationSummaries>[0] = [];
+/** Everything but the notes linking in from outside, which Overview counts. */
+const READ: GroupRead = { neighbors: "NONE" };
 
-/**
- * Records of each type Recent changes reads, newest first.
- * ponytail: a burst past this many records in one minute shows this many; raise it if that matters.
- */
-export const RECENT_RECORDS = 100;
+const BY_CHECK = "findings:by-check";
 
-/** The frame: each record's change time and issue count, and the guide. */
-const FACTS_READ: GroupRead = { neighbors: "NONE", links: false, scalars: false };
+const LIST_BY = [
+  { value: "records", label: "Records" },
+  { value: "checks", label: "Checks" },
+] as const;
 
-/** Values, gap fields, and the links among records; no neighbors. */
-const ATTENTION_READ: GroupRead = { neighbors: "NONE", guide: false };
+function GroupBriefing({
+  model,
+  state,
+}: {
+  model: GroupModel;
+  state: Extract<GroupModelState, { status: "ready" }>;
+}) {
+  const colors = useTypeColors();
+  const remembered = useRememberedOpen("briefing.expanded");
+  const byCheck = remembered.isOpen(BY_CHECK, false);
+  const now = Date.now();
+  const page: Page = { model, colors, now, remembered };
+  const signals = useMemo(() => needsAttention(model, linkGraph(model), Date.now()), [model]);
+  const flagged = useMemo(() => signals.filter(isAttention), [signals]);
+  const rows = useMemo(() => findingsByRecord(model, flagged), [model, flagged]);
+  const optional = optionalSignals(signals);
+  const records = [...model.records.values()];
 
-/** Lifecycle values, key text, and summaries; no links. */
-const MOTION_READ: GroupRead = { neighbors: "NONE", links: false, guide: false };
+  const listBy = {
+    id: "findings",
+    label: "List findings by",
+    value: byCheck ? "checks" : "records",
+    options: [...LIST_BY],
+    onChange: (value: string) => remembered.setOpen(BY_CHECK, value === "checks"),
+  };
 
-/** The newest records of each type, with the lifecycle values their marks show. */
-const RECENT_READ: GroupRead = {
-  neighbors: "NONE",
-  links: false,
-  guide: false,
-  perType: RECENT_RECORDS,
-};
-
-const signalsOf = (model: GroupModel) => needsAttention(model, linkGraph(model), Date.now());
-
-/** The lead, then the findings by record or by check. */
-function GroupFindings({ model }: { model: GroupModel }) {
-  const expanded = useRememberedOpen("briefing.expanded");
-  const byCheck = expanded.isOpen("findings:by-check", false);
-  const signals = useMemo(() => signalsOf(model), [model]);
-  const attention = signals.filter(isAttention);
-  const rows = useMemo(() => findingsByRecord(model, attention), [model, attention]);
+  const { shown } = useViewHeader(rows.length > 0 ? { switch: listBy } : null);
   const { title, lead } = findingsLead(model, rows);
-  const { health } = useValidationSummaries(NO_SCOPES);
-  const checked = useCheckedTime();
+  // The read stops at the newest records, so only a type's own count can speak for its older ones.
+  const older = model.members.filter((member) => member.truncated && member.issueCount > 0);
 
-  if (!rows.length) {
-    const count = `${model.records.size} ${model.records.size === 1 ? "record" : "records"}`;
+  const strip = dayStrip(
+    records,
+    (record) => record.updatedAt,
+    (record) => record.member,
+    now,
+  );
 
-    // Only a current run may call the group clean.
-    return health === "current_clean" || health === "current_issues" ? (
-      <Reading title="Nothing needs attention">
-        Validation found no issues on these {count}, and none holds a value the schema flags.
-        {checked && ` Checked ${checkedPhrase(checked)}.`}
-      </Reading>
-    ) : (
-      <Reading title="Validation out of date">
-        None of these {count} holds a value the schema flags, but the last validation run is out of
-        date or unfinished, so it may have missed issues.
-      </Reading>
-    );
-  }
+  const above = [
+    byCheck ? findingCheckBand(page, flagged) : findingBand(page, rows),
+    activeBand(page),
+  ];
 
   return (
-    <>
-      <Reading title={title}>{lead}</Reading>
-      <Block
-        title={byCheck ? "Findings by check" : "Findings by record"}
-        info={{ text: "Validation issues and declared warning values.", display: "title" }}
-        controls={
-          <Seg
-            label="List findings by"
-            value={byCheck ? "checks" : "records"}
-            options={[
-              { value: "records", label: "Records" },
-              { value: "checks", label: "Checks" },
-            ]}
-            onChange={(value) => expanded.setOpen("findings:by-check", value === "checks")}
-          />
-        }
-      >
-        {byCheck ? (
-          <SignalList model={model} signals={attention} />
+    <BriefingLedger
+      // Either listing opens on its own first row.
+      key={listBy.value}
+      label={`${model.name} briefing`}
+      typed
+      busy={state.refreshing}
+      partial={modelNotice(state)}
+      answer={(select) =>
+        records.length === 0 ? (
+          <Answer verdict="No records yet.">
+            Nothing has been written in {model.name}. Its types are below, with what each one is
+            for.
+          </Answer>
+        ) : rows.length > 0 ? (
+          <Answer
+            verdict={`${title}.`}
+            mark={<TriangleAlert size={16} strokeWidth={1.75} className="gv-warn" aria-hidden />}
+            after={
+              !shown && (
+                <Segmented
+                  label={listBy.label}
+                  value={listBy.value}
+                  options={listBy.options}
+                  onChange={listBy.onChange}
+                />
+              )
+            }
+          >
+            {lead}
+          </Answer>
+        ) : older.length > 0 ? (
+          <Answer
+            verdict={`Older ${listWords(older.map((member) => lower(memberLabel(model, member, { plural: true }))))} have validation issues.`}
+            mark={<TriangleAlert size={16} strokeWidth={1.75} className="gv-warn" aria-hidden />}
+          >
+            The most recently changed records show none.{" "}
+            <button
+              type="button"
+              className="rz-text-button"
+              onClick={() => (older.length === 1 ? openMemberIssues(older[0]) : openIssues())}
+            >
+              See them in Problems
+            </button>
+          </Answer>
         ) : (
-          <FindingsByRecord model={model} rows={rows} />
-        )}
-      </Block>
-    </>
-  );
-}
+          <QuietAnswer
+            verdict={model.truncated ? "Nothing recent needs attention." : undefined}
+            subject={`${model.truncated ? "most recently changed " : ""}${records.length.toLocaleString("en-US")} ${plural(records.length, "record", "records")}`}
+            after={
+              <>
+                <WorthALook model={model} signals={optional} select={select} />
+                {strip && (
+                  <DayStrip
+                    strip={strip}
+                    noun="records"
+                    kind={(name) => {
+                      const member = model.memberIndex.get(name);
 
-function FindingsBlock() {
-  const state = useGroupModel({ views: false, read: ATTENTION_READ });
-
-  return (
-    <ModelBlock state={state} title="Findings" what="what needs attention">
-      {(model) => <GroupFindings model={model} />}
-    </ModelBlock>
-  );
-}
-
-function ActiveBlock() {
-  const state = useGroupModel({ views: false, read: MOTION_READ });
-
-  return (
-    <ModelBlock state={state} title="Active work" what="active work">
-      {(model) => <ActiveWork model={model} />}
-    </ModelBlock>
-  );
-}
-
-function OptionalChecks({ model }: { model: GroupModel }) {
-  const signals = useMemo(() => signalsOf(model).filter((signal) => !isAttention(signal)), [model]);
-
-  if (!signals.length) return null;
-
-  return (
-    <Block
-      title="Optional checks"
-      info={{
-        text: "Optional fields, connections, and update age. These observations do not imply required work.",
-        display: "title",
-      }}
-    >
-      <CheckRows
-        model={model}
-        signals={signals}
-        action={(records, member) =>
-          records.length === 1
-            ? {
-                label: `View ${lower(member ? memberLabel(model, member, { count: 1 }) : typeLabelOf(model, records[0]))}`,
-                run: () => openRecord(records[0]),
-              }
-            : { label: "Open 2", run: () => openPair([records[0], records[1]]) }
-        }
-      />
-    </Block>
-  );
-}
-
-function ChecksBlock() {
-  const state = useGroupModel({ views: false, read: ATTENTION_READ });
-
-  if (state.status !== "ready") return null;
-
-  return <OptionalChecks model={state.model} />;
-}
-
-function RecentBlock() {
-  const state = useGroupModel({ views: false, read: RECENT_READ });
-  const context = useViewContext();
-
-  return (
-    <ModelBlock state={state} title="Recent changes" what="recent changes">
-      {(model) => (
-        <Block title="Recent changes">
-          <RecentRows model={model} onSeeAll={() => openView("group.sections", context)} />
-        </Block>
-      )}
-    </ModelBlock>
+                      return {
+                        label: member ? memberLabel(model, member, { plural: true }) : name,
+                        color: colors(name),
+                      };
+                    }}
+                  />
+                )}
+              </>
+            }
+          />
+        )
+      }
+      bands={
+        records.length === 0
+          ? [
+              {
+                key: "types",
+                title: "What goes here",
+                count: model.members.length,
+                lines: memberLines(page, openCollection),
+              },
+            ]
+          : [
+              ...above,
+              ...changeBands(page, records, above),
+              checkBand(page, optional),
+              {
+                key: "about",
+                title: `About ${model.name}`,
+                lines: [...guideLines(page), ...stageHintLines(page)],
+              },
+            ]
+      }
+    />
   );
 }
 
 export default function Briefing(_props: ViewModuleProps) {
-  const state = useGroupModel({ views: false, read: FACTS_READ });
+  const state = useGroupModel({ views: false, read: READ });
 
-  return (
-    <GroupFrame state={state} warningsOnly>
-      <HighlightProvider>
-        <Guide
-          className="gv-guide-group"
-          main={<FindingsBlock />}
-          side={
-            <>
-              <ActiveBlock />
-              <ChecksBlock />
-              <RecentBlock />
-            </>
-          }
-        />
-      </HighlightProvider>
-    </GroupFrame>
+  return state.status === "ready" ? (
+    <GroupBriefing model={state.model} state={state} />
+  ) : (
+    <BriefingState state={state} subject="group" typed />
   );
 }

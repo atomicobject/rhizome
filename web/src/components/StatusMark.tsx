@@ -1,3 +1,5 @@
+import { MarkGlyph, type MarkFill } from "./ledger/marks";
+
 export type StatusTone = "neutral" | "info" | "progress" | "success" | "warning" | "risk" | "muted";
 
 type Props = {
@@ -86,69 +88,46 @@ export function statusWordTone(word: string, fallback?: string): StatusTone {
   }
 }
 
-const TONE_COLOR: Record<StatusTone, string> = {
-  neutral: "var(--text-faint)",
-  info: "var(--info)",
-  progress: "var(--info)",
-  success: "var(--success)",
-  warning: "var(--warning-ink)",
-  risk: "var(--accent)",
-  muted: "var(--text-faint)",
+const TONE_MARK: Record<Exclude<StatusTone, "warning" | "risk">, [MarkFill, color: string]> = {
+  neutral: ["ring", "var(--text-faint)"],
+  info: ["half", "var(--info)"],
+  progress: ["half", "var(--info)"],
+  success: ["done", "var(--text-muted)"],
+  muted: ["dashed", "var(--text-faint)"],
 };
 
-// The host's 9px shape set (DESIGN.md, Status Marks): a hollow ring, a
-// half-filled ring for progress, a filled dot for success, a triangle for a
-// warning, a disc with an exclamation cut out for risk (never the brand
-// diamond), and a dashed ring for a muted value.
-function ToneMark({ tone }: { tone: StatusTone }) {
-  switch (tone) {
-    case "warning":
-      return <path d="M4.5 0.5L8.8 8.3H0.2Z" fill="currentColor" />;
-    case "risk":
-      // A disc with an exclamation cut out, as the host draws it (base.css).
-      return (
-        <path
-          transform="scale(0.75)"
-          fillRule="evenodd"
-          d="M6 0a6 6 0 1 0 0 12A6 6 0 0 0 6 0ZM5.25 2.5h1.5v4.75h-1.5ZM5.25 8.25h1.5v1.5h-1.5Z"
-          fill="currentColor"
-        />
-      );
-    case "success":
-      return <circle cx="4.5" cy="4.5" r="4.5" fill="currentColor" />;
-    case "info":
-    case "progress":
-      return (
-        <>
-          <circle cx="4.5" cy="4.5" r="3.75" fill="none" stroke="currentColor" strokeWidth="1.5" />
-          <path d="M4.5 0.75A3.75 3.75 0 0 0 4.5 8.25Z" fill="currentColor" />
-        </>
-      );
-    default:
-      return (
-        <circle
-          cx="4.5"
-          cy="4.5"
-          r="3.75"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeDasharray={tone === "muted" ? "1.8 1.4" : undefined}
-        />
-      );
-  }
-}
-
+/**
+ * A status as a mark (DESIGN.md, Status Marks), drawn as the Ledger draws its
+ * own: a ring, a blue half disc in progress, a quiet check when done, and a
+ * dashed ring when muted. The two that need a look have a drawing of their
+ * own: a gold triangle, and a red disc with an exclamation cut out, never the
+ * brand diamond.
+ */
 export function StatusIcon({ tone }: { tone: StatusTone }) {
+  if (tone !== "warning" && tone !== "risk") {
+    const [fill, color] = TONE_MARK[tone];
+
+    return <MarkGlyph fill={fill} color={color} />;
+  }
+
   return (
     <svg
       aria-hidden="true"
-      viewBox="0 0 9 9"
-      width="9"
-      height="9"
-      style={{ color: TONE_COLOR[tone], flexShrink: 0 }}
+      viewBox="0 0 14 14"
+      width="14"
+      height="14"
+      fill="currentColor"
+      style={{ color: tone === "risk" ? "var(--accent)" : "var(--warning-ink)", flexShrink: 0 }}
     >
-      <ToneMark tone={tone} />
+      {tone === "risk" ? (
+        <path
+          transform="translate(1 1)"
+          fillRule="evenodd"
+          d="M6 0a6 6 0 1 0 0 12A6 6 0 0 0 6 0ZM5.25 2.5h1.5v4.75h-1.5ZM5.25 8.25h1.5v1.5h-1.5Z"
+        />
+      ) : (
+        <path d="M7 1.8 12.6 12H1.4Z" />
+      )}
     </svg>
   );
 }

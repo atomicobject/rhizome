@@ -8,3 +8,5 @@ source:
 mount:
   kind: type
   type: "*"
+params:
+  - { name: record, kind: string }

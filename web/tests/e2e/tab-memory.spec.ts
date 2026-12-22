@@ -1,6 +1,7 @@
 import type { PublicNodeDetailData } from "../../src/api/publicGraphQLTypes";
 import { isJsonObject, isString } from "../../src/api/parse";
 import { expect, test, type Page } from "./fixtures";
+import { recordFragments } from "./workspaceView";
 
 const notePath = (index: number) => `memory-fixture/note-${index}.md`;
 
@@ -184,10 +185,60 @@ test("fresh fragment navigation selects the requested node after its old body wa
     window.history.pushState({}, "", "/notes?note=notes%2Fspecs%2Fsearch-rewrite.md#%5Estory-001");
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
-  await expect(page.locator(".ontology-identity__title:visible")).toHaveText(
-    "Stable typed retrieval",
-  );
-  await expect(page.getByRole("navigation", { name: "Node path" })).toContainText("Search Rewrite");
+  await expect(page.locator(".rz-leaf-title:visible")).toHaveText("Stable typed retrieval");
+  await expect(page.locator(".record-page__note-title:visible")).toHaveText("Search Rewrite");
+});
+
+test("moving to another record of a note keeps its list, scroll and focus while it loads", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 230 });
+  const [fragment, next] = await recordFragments(page.request);
+  await page.goto(`/notes?note=notes%2Fmeetings%2Fsprint-planning.md#${fragment}`);
+  const list = page.getByRole("table", { name: "Records in Sprint Planning" });
+  const first = list.getByRole("button", { name: "Follow up on dashboard rollout" });
+  const second = list.getByRole("button", { name: "Confirm launch notes" });
+  await expect(second).toBeAttached();
+
+  let release = () => {};
+
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  await page.route("**/api/v1/graphql", async (route) => {
+    const body: unknown = JSON.parse(route.request().postData() || "{}");
+
+    if (
+      isJsonObject(body) &&
+      isJsonObject(body.variables) &&
+      isString(body.variables.ref) &&
+      body.variables.ref.includes(next)
+    )
+      await held;
+    await route.fallback();
+  });
+  await first.focus();
+  const sheet = page.locator(".record-page .rz-sheet");
+
+  const top = await sheet.evaluate((element) => {
+    element.scrollTop = 1_000;
+
+    return element.scrollTop;
+  });
+
+  expect(top).toBeGreaterThan(0);
+
+  await page.keyboard.press("j");
+  await expect(page.locator(".record-page .rz-leaf-title")).toHaveText("Confirm launch notes");
+  await expect(first).toBeAttached();
+  await expect(second).toBeFocused();
+  release();
+  await expect(
+    page.locator(".record-page .rz-leaf").getByRole("link", { name: "Bob" }),
+  ).toBeVisible();
+  await expect(second).toBeFocused();
+  expect(await sheet.evaluate((element) => element.scrollTop)).toBe(top);
 });
 
 test("keeps collection filters when an older note body is restored", async ({ page }) => {
@@ -262,10 +313,8 @@ test("keeps an active editor and its undo history when more than five other note
 }) => {
   await installNotes(page);
   await page.goto("/notes?note=notes%2Fspecs%2Fsearch-rewrite.md#%5Estory-001");
-  await expect(page.locator(".ontology-identity__title:visible")).toHaveText(
-    "Stable typed retrieval",
-  );
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(page.locator(".rz-leaf-title:visible")).toHaveText("Stable typed retrieval");
+  await page.getByRole("button", { name: "Edit fields", exact: true }).click();
   const editor = page.getByRole("textbox", { name: "Narrative markdown" });
   await expect(editor).toBeVisible();
   const originalText = (await editor.locator(".cm-line").allTextContents()).join("\n");

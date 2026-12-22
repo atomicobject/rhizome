@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { HOME, area, content, overflows } from "./kb";
+import { HOME, area, content, leaf, overflows, row, tab } from "./kb";
 
 test("Home browses filed and unfiled topics without fetching the visual outline or decision details", async ({
   page,
@@ -14,30 +14,34 @@ test("Home browses filed and unfiled topics without fetching the visual outline 
   const sidebar = page.getByRole("navigation", { name: "Knowledge Base", exact: true });
   await expect(sidebar.getByRole("button").first()).toHaveAccessibleName("Explore");
   await expect(sidebar.getByText("Experimental")).toHaveCount(0);
-  await expect(view.getByRole("heading", { name: "Orders", exact: true })).toBeVisible();
-  await expect(view.getByRole("heading", { name: "Intake", exact: true })).toBeVisible();
-  await expect(view.getByText("Intake pipeline across web UI and MCP server")).toBeVisible();
+  await expect(view.getByRole("heading", { name: "Orders 1", exact: true })).toBeVisible();
+  await expect(view.getByRole("heading", { name: "Intake 1", exact: true })).toBeVisible();
+  await expect(row(page, "Order Intake")).toContainText(
+    "Intake pipeline across web UI and MCP server",
+  );
   expect(reads.some((q) => q.includes("area(first:"))).toBe(true);
   expect(reads.join(" ")).not.toMatch(/groupCounts|\bcontent\b|\bnodes\s*\(|\bkbItem\b/);
   const firstReads = reads.length;
-  await view.getByRole("button", { name: "1 claim in Order Intake" }).click();
-  await expect(view.getByText("Example claims", { exact: true })).toBeVisible();
-  await expect(view.getByRole("link", { name: /Failed MCP retries/ })).toBeVisible();
-  await view.getByRole("button", { name: /Other topics/ }).click();
-  await expect(view.getByText("Billing account owning intake orders")).toBeVisible();
-  await expect(view.getByRole("link", { name: "Open in Boards" })).toHaveCount(0);
+  // A topic opens beside the list with its claims by kind.
+  await row(page, "Order Intake").getByRole("link", { name: "Order Intake" }).click();
+  await expect(leaf(page).getByRole("link", { name: /Failed MCP retries/ })).toBeVisible();
+  // Topics filed under no area have their own band, with no board to open.
+  await expect(view.getByRole("heading", { name: "Other topics 1", exact: true })).toBeVisible();
+  await expect(row(page, "Account")).toContainText("Billing account owning intake orders");
+  await expect(view.getByRole("link", { name: "Open in Boards" })).toHaveCount(1);
   await view.getByRole("searchbox", { name: "Find a topic" }).fill("pipeline");
-  await expect(view.getByRole("heading", { name: "Orders", exact: true })).toBeVisible();
+  await expect(view.getByRole("heading", { name: "Orders 1", exact: true })).toBeVisible();
+  await expect(row(page, "Account")).toHaveCount(0);
   expect(reads.length).toBe(firstReads);
   expect(await overflows(page)).toBe(false);
   await view.getByRole("link", { name: "Open in Boards" }).click();
-  await expect(view.getByRole("tab", { name: "Boards" })).toHaveAttribute("aria-selected", "true");
+  await expect(tab(page, "Boards")).toHaveAttribute("aria-selected", "true");
   await expect(page).toHaveURL(/board=a%3Aareas%2Forders.md/i);
-  await view.getByRole("tab", { name: "Atlas" }).click();
+  await tab(page, "Atlas").click();
   await expect(page).toHaveURL(/area=areas%2Forders.md/i);
   await expect(view.locator(".atlas-head")).toContainText("Orders");
   await page.goBack();
-  await expect(view.getByRole("tab", { name: "Boards" })).toHaveAttribute("aria-selected", "true");
+  await expect(tab(page, "Boards")).toHaveAttribute("aria-selected", "true");
 });
 
 test("the four standalone canvas URLs still open", async ({ page }) => {
@@ -65,16 +69,16 @@ test("legacy decision filters on Home open Decision check with the original sear
     "find=retries&concept=concepts%2Forder-intake.md",
   ]) {
     await page.goto(`${HOME}?${query}`);
-    await expect(view.getByRole("heading", { name: "Check a product decision" })).toBeVisible();
+    await expect(view.getByRole("table", { name: "Decisions found" })).toBeVisible();
     await expect(page).toHaveURL(/presentation=kb\.home/);
 
     if (query.includes("find="))
-      await expect(view.getByRole("button", { name: /Edit the search .*retries/ })).toBeVisible();
+      await expect(view.getByRole("searchbox", { name: "Find a decision by name" })).toHaveValue(
+        "retries",
+      );
 
     if (query.includes("concept="))
-      await expect(view.getByLabel("Topic", { exact: true })).toHaveValue(
-        "concepts/order-intake.md",
-      );
+      await expect(view.getByRole("button", { name: "Remove the topic" })).toBeVisible();
     await page.goBack();
     await expect(view.getByRole("searchbox", { name: "Find a topic" })).toBeVisible();
   }
@@ -85,9 +89,7 @@ test("Explore shows Boards totals and latest source without repeating the title"
 }) => {
   await page.goto(area("explore"));
   const view = content(page);
-  await expect(
-    view.getByText(/2 concepts · 1 claim · 1 source · Latest source Dec 1/),
-  ).toBeVisible();
+  await expect(view.getByText(/2 topics · 1 claim · 1 source · Latest source Dec 1/)).toBeVisible();
   await expect(view.getByRole("heading", { name: "Boards" })).toHaveCount(0);
 });
 
@@ -102,7 +104,7 @@ test("a Strata area selected with the keyboard carries into Boards", async ({ pa
   await expect(orders).toHaveAttribute("aria-pressed", "false");
   await orders.press("Enter");
   await expect(orders).toHaveAttribute("aria-pressed", "true");
-  await view.getByRole("tab", { name: "Boards" }).click();
+  await tab(page, "Boards").click();
   await expect(view.getByRole("navigation", { name: "Board path" })).toContainText("Orders");
 });
 
@@ -174,7 +176,7 @@ test("Back and Forward restore a Strata zoom into an area folded into Other", as
     await expect(orders).toHaveAttribute("aria-pressed", "true");
   };
 
-  await view.getByRole("tab", { name: "Boards" }).click();
+  await tab(page, "Boards").click();
   await expect(view.getByRole("navigation", { name: "Board path" })).toContainText("Orders");
   await page.goBack();
   await expectOrdersZoom();
@@ -282,12 +284,12 @@ test("Atlas follows the shared board when a product filter excludes its topic", 
   page,
 }) => {
   const { view, path } = await openProductBoard(page);
-  await view.getByText("Billing", { exact: true }).click();
+  await view.getByRole("combobox", { name: "Product" }).selectOption("billing");
   await expect(path.getByText("Intake", { exact: true })).toHaveAttribute(
     "aria-current",
     "location",
   );
-  await view.getByRole("tab", { name: "Atlas" }).click();
+  await tab(page, "Atlas").click();
   await expect(page).toHaveURL(/area=areas%2Fintake.md/i);
   await expect(page).toHaveURL(/product=billing/);
   await expect(view.locator(".atlas-head")).toContainText("Intake");
@@ -307,9 +309,9 @@ test("switching to Atlas while the product outline loads leaves the excluded top
     if (route.request().postDataJSON().query.includes("area(first:")) await pending;
     await route.fallback();
   });
-  await view.getByText("Billing", { exact: true }).click();
+  await view.getByRole("combobox", { name: "Product" }).selectOption("billing");
   await expect(path).toHaveCount(0);
-  await view.getByRole("tab", { name: "Atlas" }).click();
+  await tab(page, "Atlas").click();
   release();
   await expect(page).toHaveURL(/mode=atlas/);
   await expect(page).toHaveURL(/product=billing/);

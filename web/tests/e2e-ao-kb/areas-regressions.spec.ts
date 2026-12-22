@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { HOME, area, content, list, overflows, record } from "./kb";
+import { HOME, area, content, copyRequest, leaf, list, overflows, record, row, tab } from "./kb";
 
 import { AREAS, fixture, h1, rail } from "./area-fixtures";
 
@@ -23,9 +23,7 @@ test(
 
     for (const url of [HOME, area("review", { tab: "inbox" })]) {
       await page.goto(url);
-      await expect(content(page).getByRole("alert")).toContainText(
-        "At least 2 entries were omitted.",
-      );
+      await expect(content(page).getByText(/At least 2 entries were omitted\./)).toBeVisible();
     }
   },
 );
@@ -64,9 +62,14 @@ for (const { name, url, matches } of failedReads) {
 
     await page.goto(url);
     // The view's query client retries failed reads before showing the error.
-    await expect(content(page).getByRole("alert")).toContainText("Synthetic read failure", {
+    await expect(
+      content(page)
+        .getByText(/Synthetic read failure/)
+        .first(),
+    ).toBeVisible({
       timeout: 15_000,
     });
+    await expect(content(page).getByRole("button", { name: "Retry" }).first()).toBeVisible();
   });
 }
 
@@ -75,15 +78,14 @@ test("a request button is the kit's chat button, and copies its request", async 
   context,
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await page.goto(area("review"));
+  await page.goto(area("review", { tab: "drift" }));
   const f = content(page);
-  const section = f.getByRole("region", { name: /^Dangling declared references/ });
-  await expect(section.getByRole("button", { name: "Send to Rhizome chat" })).toBeVisible();
-  await section.getByRole("button", { name: "More ways to use this request" }).click();
-  await expect(f.getByRole("menuitemradio")).toHaveText(["Send to Rhizome chat", "Copy request"]);
-  await f.getByRole("menuitemradio", { name: /^Copy request/ }).click();
-  await expect(f.getByText("Copied.", { exact: true })).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^\/ao-kb:/);
+  const band = f.getByRole("row", { name: /^Older than what they cite/ });
+  await expect(band.getByRole("button", { name: "Write all back" })).toBeVisible();
+  await band.getByRole("button", { name: "More ways to use this request" }).click();
+  await expect(f.getByRole("menuitemradio")).toHaveText(["Draft in Rhizome chat", "Copy request"]);
+  await page.keyboard.press("Escape");
+  expect(await copyRequest(page, band)).toMatch(/^\/ao-kb:/);
 });
 
 // Every Knowledge Base page plus a record page, checked at each width. Each width is its own
@@ -153,39 +155,46 @@ test("narrow frames do not scroll sideways beside the chat pane, or in the panel
 });
 
 test.describe("booking only", { tag: "@booking-fixture" }, () => {
-  test("the host tab, the Info rail, and section crumbs read an assertion's headline", async ({
-    page,
-  }) => {
+  test("the host tab and the page of a section read an assertion's headline", async ({ page }) => {
     await page.goto(record("assertions/same-day-cancellation-free.md"));
     await expect(h1(page, "Same-day cancellation is free")).toBeVisible();
     const tabs = page.getByRole("tablist", { name: "Open notes" });
     await expect(tabs.getByRole("tab", { selected: true })).toHaveText(
       /^Same-day cancellation is free/,
     );
-    await content(page).getByRole("link", { name: "Authored Connections section" }).click();
-    const crumbs = page.getByRole("navigation", { name: "Node path" });
-    await expect(crumbs.getByRole("button").first()).toHaveText("Same-day cancellation is free");
-    await expect(crumbs).not.toContainText("same-day-cancellation-free");
-    const info = page.getByRole("tabpanel", { name: "Info" });
+    await row(page, "Everything recorded").click();
+    await leaf(page).getByRole("link", { name: "As its author wrote them" }).click();
+    // The section opens as a record of its note, under the note's own title.
+    const shown = page.locator(".record-page:visible");
     await expect(
-      info.getByRole("button", { name: "Same-day cancellation has fee", exact: true }),
+      shown.getByRole("button", { name: "Same-day cancellation is free", exact: true }),
     ).toBeVisible();
+    await expect(
+      shown.getByRole("link", { name: "Same-day cancellation has fee", exact: true }).first(),
+    ).toBeVisible();
+    await expect(shown).not.toContainText("same-day-cancellation-free");
   });
 
-  test("record titles are ink with a teal hover, and nothing offers to show zero more", async ({
+  test("record titles stay ink, the row under the pointer shows, and nothing offers to show zero more", async ({
     page,
   }) => {
     await page.goto(area("delivery"));
     const f = content(page);
-    const capability = f.getByRole("link", { name: "Appointment booking", exact: true });
-    const ink = await f.locator("h1").evaluate((e) => getComputedStyle(e).color);
-    await expect(capability).toHaveCSS("color", ink);
-    await capability.hover();
-    await expect(capability).not.toHaveCSS("color", ink);
-    await expect(f.getByRole("button", { name: "Show 0 more" })).toHaveCount(0);
-    await expect(f.locator(".rz-fact").filter({ hasText: "capability" })).toHaveText(
-      "1 capability",
-    );
+    const feature = row(page, "Cancel an appointment").getByRole("link");
+
+    const ink = await f
+      .getByRole("heading", { name: /^No horizon/ })
+      .evaluate((e) => getComputedStyle(e).color);
+
+    // The capability's row is the one open beside the list, so another row takes the pointer.
+    const line = row(page, "Cancel an appointment");
+    const rest = await line.evaluate((e) => getComputedStyle(e).backgroundColor);
+    await expect(feature).toHaveCSS("color", ink);
+    await feature.hover();
+    await expect(feature).toHaveCSS("color", ink);
+    await expect(line).not.toHaveCSS("background-color", rest);
+    await expect(f.getByRole("button", { name: /^Show 0/ })).toHaveCount(0);
+    await expect(f.getByText("The one capability is not in scope now.")).toBeVisible();
   });
 
   test("a long model-record title wraps instead of truncating", async ({ page }) => {
@@ -193,6 +202,7 @@ test.describe("booking only", { tag: "@booking-fixture" }, () => {
     await page.goto("/notes/aokb-model-requirement-single");
     const title = "The patient shall see the cancellation policy.";
     await content(page).getByRole("link", { name: title, exact: true }).click();
+    await leaf(page).getByRole("link", { name: "Open", exact: true }).click();
     const heading = h1(page, title);
 
     await expect(heading).toBeVisible();
@@ -208,41 +218,39 @@ test.describe("booking only", { tag: "@booking-fixture" }, () => {
   test("System's map draws untagged screens for the single product", async ({ page }) => {
     await page.goto(area("system", { product: "booking" }));
     const f = content(page);
-    const map = f.getByRole("region", { name: /^System map/ });
-    await expect(map).toContainText("Nothing in the model for this map and filter yet.");
-    await map
-      .getByRole("radiogroup", { name: "Map" })
-      .getByText("People & screens", { exact: true })
-      .click();
+    const choice = f.getByRole("radiogroup", { name: "Map" });
+    // With nothing to draw as systems or events, the page opens on the map that has records.
+    await expect(choice.getByRole("radio", { name: "People" })).toBeChecked();
+    await choice.getByText("Systems", { exact: true }).click();
+    await expect(page).toHaveURL(/map=architecture/);
+    await expect(f.getByText("Nothing in the model for this map and filter yet.")).toBeVisible();
+    await choice.getByText("People", { exact: true }).click();
     await expect(page).toHaveURL(/map=people/);
-    await map.getByRole("link", { name: "Book an appointment", exact: true }).click();
+    await f.getByRole("figure").getByRole("link", { name: "Book an appointment" }).click();
+    await expect(leaf(page)).toContainText("SCR-BOOK");
+    await leaf(page).getByRole("link", { name: "Open", exact: true }).click();
     await expect(h1(page, "Book an appointment")).toBeVisible();
-    await expect(f.getByRole("article", { name: "Book an appointment" })).toContainText("SCR-BOOK");
   });
 
   test("Decisions opens a conflict's brief and the claims on each side", async ({ page }) => {
     await page.goto(area("decisions"));
     const f = content(page);
-    await expect(f.getByRole("tab", { name: /^Tensions & conflicts/ })).toHaveText(
-      "Tensions & conflicts1",
-    );
+    await expect(tab(page, /^Tensions & conflicts/)).toHaveText("Tensions & conflicts 1");
     await expect(
       f.getByRole("heading", {
         name: "Same-day cancellation has fee vs Same-day cancellation is free",
       }),
     ).toBeVisible();
-    await f.getByRole("tab", { name: /^Decision log/ }).click();
+    await expect(
+      leaf(page).getByRole("region", { name: "The two sides" }).getByRole("link"),
+    ).toHaveText(["Same-day cancellation has fee", "Same-day cancellation is free"]);
+    await tab(page, /^Decision log/).click();
     await expect(page).toHaveURL(/tab=log/);
   });
 
   test("Select for chat picks tension cards on Decisions from the top bar", async ({ page }) => {
     await page.goto(area("decisions"));
-    const f = content(page);
-
-    const tension = f
-      .getByRole("navigation", { name: "Tensions and conflicts" })
-      .getByRole("button")
-      .first();
+    const tension = row(page, "Same-day cancellation has fee").first();
 
     await expect(tension).toBeVisible();
 
@@ -276,11 +284,13 @@ test(
   async ({ page }) => {
     await page.goto(area("system", { tab: "overview", product: "booking" }));
 
-    const gates = content(page).getByRole("region", {
-      name: /^Questions holding up the most of the model/,
-    });
-
-    await expect(gates.getByRole("link", { name: "Check referral before booking?" })).toBeVisible();
+    await expect(
+      content(page).getByRole("heading", { name: "Questions holding up the model 1" }),
+    ).toBeVisible();
+    await expect(row(page, "Check the referral")).toBeVisible();
+    await expect(
+      leaf(page).getByRole("link", { name: "Check referral before booking?" }),
+    ).toBeVisible();
   },
 );
 
@@ -304,8 +314,13 @@ test(
     await page.goto(area("system", { tab: "overview" }));
     const frame = content(page);
 
-    await expect(frame.getByRole("alert")).toContainText("assertion read 1 record (capped)");
-    await expect(frame.getByText("No open question holds up a model record.")).toHaveCount(0);
+    await expect(frame.getByText(/assertion read 1 record \(capped\)/)).toBeVisible();
+    await expect(frame.getByText(/no open question holds up/i)).toHaveCount(0);
+
+    // With no record left to list, the page still does not say the model waits on nothing.
+    await page.goto(area("system", { tab: "overview", horizon: "none-set" }));
+    await expect(frame.getByText("Nothing found in what was read")).toBeVisible();
+    await expect(frame.getByText("Nothing holds the model up")).toHaveCount(0);
   },
 );
 
@@ -315,18 +330,12 @@ test(
   async ({ page }) => {
     await page.goto(area("decisions", { tab: "questions" }));
     const frame = content(page);
-    const agenda = frame.getByRole("region", { name: /^Open questions/ });
 
-    await expect(
-      agenda.getByRole("link", { name: "Check referral before booking?" }),
-    ).toBeVisible();
-    await expect(agenda.getByRole("link", { name: "Eligibility rules?" })).toHaveCount(0);
+    await expect(row(page, "Check referral before booking?")).toBeVisible();
+    await expect(row(page, "Eligibility rules?")).toHaveCount(0);
 
-    await frame.getByText(/Settled questions/).click();
-    const settled = frame.locator("details[open]").filter({ hasText: "Settled questions" });
-
-    await expect(settled.getByRole("link", { name: "Eligibility rules?" })).toBeVisible();
-    await expect(settled.getByText("Withdrawn", { exact: true })).toBeVisible();
+    await frame.getByRole("button", { name: /^Settled/ }).click();
+    await expect(row(page, "Eligibility rules?")).toContainText("Superseded");
   },
 );
 
@@ -338,10 +347,8 @@ test(
     const view = content(page);
     await expect(view.getByRole("link", { name: "Alpha feature", exact: true })).toBeVisible();
 
-    await view
-      .getByRole("radiogroup", { name: "Product" })
-      .getByText("Beta", { exact: true })
-      .click();
+    await view.getByRole("button", { name: "Remove the product filter" }).click();
+    await view.getByRole("combobox", { name: "Product" }).selectOption("Beta");
     await expect(page).toHaveURL(/product=beta/);
     await expect(view.getByRole("link", { name: "Alpha feature", exact: true })).toHaveCount(0);
   },
@@ -352,13 +359,8 @@ test(
   { tag: "@booking-fixture" },
   async ({ page }) => {
     await page.goto(area("delivery", { product: "booking" }));
-    const view = content(page);
-    await expect(
-      view.getByRole("link", { name: "Appointment booking", exact: true }),
-    ).toBeVisible();
-    await expect(
-      view.getByRole("link", { name: "Book an appointment", exact: true }),
-    ).toBeVisible();
+    await expect(row(page, /^Capability/)).toBeVisible();
+    await expect(row(page, "Book an appointment")).toBeVisible();
   },
 );
 
@@ -383,13 +385,11 @@ for (const { name, malformed } of [
           await route.fulfill({ response, json: file });
         },
       );
-      await page.goto(area("delivery", { product: "booking" }));
+      await page.goto(area("delivery", { product: "booking", tab: "scope" }));
 
       const view = content(page);
 
-      await expect(
-        view.getByText(/No capabilities or features are modelled for booking yet/),
-      ).toBeVisible();
+      await expect(view.getByText("No capability is modelled yet.")).toBeVisible();
       await expect(
         view.getByRole("link", { name: "Book an appointment", exact: true }),
       ).toHaveCount(0);
@@ -403,18 +403,13 @@ test(
   async ({ page }) => {
     await page.goto(area("decisions", { product: "booking", tab: "scope" }));
     const view = content(page);
-    const calls = view.getByRole("region", { name: /^Scope calls/ });
 
-    await expect(calls).toContainText("Keep booking as it is?");
+    await expect(row(page, "Keep booking as it is?")).toBeVisible();
     await page.goto(area("delivery", { product: "booking" }));
-    await expect(view.getByRole("region", { name: /^Open scope calls/ })).toContainText(
-      "Keep booking as it is?",
-    );
-    await expect(
-      view
-        .getByRole("region", { name: /^Other scope records/ })
-        .getByRole("link", { name: "Keep the plan?" }),
-    ).toBeVisible();
+    // One call is open and one is decided, so each has its own band.
+    await expect(view.getByRole("heading", { name: "Open scope calls 1" })).toBeVisible();
+    await expect(row(page, /^Open.*Keep booking as it is\?/)).toBeVisible();
+    await expect(row(page, /^Scope question.*Keep the plan\?/)).toBeVisible();
   },
 );
 
@@ -424,18 +419,15 @@ test(
   async ({ page }) => {
     await page.goto(area("system", { product: "alpha" }));
     await content(page)
-      .getByRole("link", { name: "scope records in Definition & delivery" })
+      .getByRole("link", { name: /scope records in Definition & delivery$/ })
       .click();
     await expect(page).toHaveURL(/product=alpha/);
     const view = content(page);
-    const openCalls = view.getByRole("region", { name: "Open scope calls" });
-    const other = view.getByRole("region", { name: "Other scope records" });
-    await expect(openCalls.getByRole("link", { name: "Open Alpha question" })).toBeVisible();
-    await expect(other.getByRole("link", { name: "Decided Alpha question" })).toBeVisible();
-    await expect(other.getByRole("link", { name: "Open Alpha question" })).toHaveCount(0);
-    const release = other.getByRole("link", { name: "Alpha release", exact: true });
-    await expect(release).toBeVisible();
-    await release.click();
+    await expect(view.getByRole("heading", { name: "Open scope calls 1" })).toBeVisible();
+    await expect(row(page, "Open Alpha question")).toHaveCount(1);
+    await expect(row(page, /^Scope question.*Decided Alpha question/)).toBeVisible();
+    await row(page, "Alpha release").click();
+    await leaf(page).getByRole("link", { name: "Open", exact: true }).click();
     await expect(h1(page, "Alpha release")).toBeVisible();
   },
 );

@@ -2,7 +2,6 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { graphql, responseGeneration, typedRootCoverage, useGraphQL } from "@rhizome/kit";
 import {
-  citations,
   coverage,
   origin,
   objectKey,
@@ -63,8 +62,8 @@ export const QUERY = `{
 }`;
 
 const ROOTS = ["assertion", "source", "concept", "artifact", "conflictRegistry"] as const;
-export function useKnowledge() {
-  const query = useGraphQL<Knowledge>(QUERY);
+export function useKnowledge(enabled = true) {
+  const query = useGraphQL<Knowledge>(QUERY, undefined, { enabled });
   const graph = useMemo(() => (query.data ? relationships(query.data) : undefined), [query.data]);
   // Roots whose typed-root coverage is not complete; unknown coverage is never complete.
   const coverage = typedRootCoverage(query.data);
@@ -76,7 +75,10 @@ export function useKnowledge() {
 export function useSavedAnalysis() {
   return useQuery({ queryKey: ["ao-kb", "saved-analysis"], queryFn: () => readSavedAnalysis() });
 }
-const coverageCache = new WeakMap<Knowledge, { generation?: string; rows: Map<string, Coverage> }>();
+const coverageCache = new WeakMap<
+  Knowledge,
+  { generation?: string; rows: Map<string, Coverage> }
+>();
 
 /** Origin-citation coverage for `rows` (every loaded claim by default). */
 export function useCoverage(
@@ -88,12 +90,11 @@ export function useCoverage(
   const generation = responseGeneration(data);
   const dataKey = data ? `${objectKey(data)}:${generation ?? ""}` : undefined;
   const keyPaths = canonicalEvidencePaths(selected.map((a) => a.path));
-  return useQuery({
+  return useQuery<Map<string, Coverage>>({
     queryKey: ["ao-kb", "origin-coverage", dataKey, keyPaths],
     enabled: !!data,
     placeholderData: keepPrevious
-      ? (previous, previousQuery) =>
-          previousQuery?.queryKey[2] === dataKey ? previous : undefined
+      ? (previous, previousQuery) => (previousQuery?.queryKey[2] === dataKey ? previous : undefined)
       : undefined,
     queryFn: async ({ signal, client, queryKey }) => {
       if (!data) return new Map<string, Coverage>();
@@ -137,19 +138,6 @@ export function useCoverage(
       }
       return new Map<string, Coverage>(uniqueRows.map((a) => [a.path, cache.get(a.path)!]));
     },
-  });
-}
-export function useCitationPassages(a: Assertion, data: Knowledge) {
-  const rows = citations(a, data.source);
-  return useQuery({
-    queryKey: ["ao-kb", "citations", a.path, objectKey(data)],
-    queryFn: async () =>
-      Promise.all(
-        rows.map(async (c) => ({
-          citation: c,
-          passage: await readPassage(c.source && sourceText(c.source), c.locator, c.raw),
-        })),
-      ),
   });
 }
 /** Whether product-model bindings are published: the generated SDL declares

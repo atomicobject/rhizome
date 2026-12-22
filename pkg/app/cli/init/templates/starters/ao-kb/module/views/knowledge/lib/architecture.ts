@@ -459,8 +459,8 @@ export function peopleMap(g: ModelGraph, f: MapFilter): MapModel {
 }
 
 export const MAPS = [
-  { value: "architecture", label: "Systems & integrations" },
-  { value: "events", label: "Agents & events" },
-  { value: "people", label: "People & screens" },
+  { value: "architecture", label: "Systems" },
+  { value: "events", label: "Events" },
+  { value: "people", label: "People" },
 ];
 export { kindLabel };

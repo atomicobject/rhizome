@@ -8,7 +8,7 @@ The code runs with the user's full Rhizome authority, like a build script in the
 
 1. **Find the target and data.** Read `views.md` for `rzm agent view list`, actual targets, existing choices/defaults, and mount rules. The GraphQL schema differs per vault: discover the relevant type and query arguments rather than guessing them. A display group organizes navigation; its dashboard must query its chosen types explicitly.
 2. **Prove the query** before writing UI: `rzm agent ontology-query --query '{ notes(find: "design", first: 3) { nodes { title path } } }'`. Errors name the exact field or enum value.
-3. **Write** the definition and entry (see [Files](#files)). Read `custom-views/kit-api.md` for context, native collection execution, schema and membership hooks, components, navigation, freshness, and editing. For a group dashboard linking to node presentations, read `custom-views/mounted-example.md`.
+3. **Write** the definition and entry (see [Files](#files)). For a page that lists records, start from the worked example in `custom-views/ledger.md`. Read `custom-views/kit-api.md` for context, native collection execution, schema and membership hooks, components, navigation, freshness, and editing. For a group dashboard linking to node presentations, read `custom-views/mounted-example.md`.
 4. **Check** with `rzm validate views`. It reports definition problems and every transform error in the folder as `file:line:column: message`, plus relative imports that resolve to no file, bare imports outside the import map, and GraphQL documents that fail against the vault's schema. Only a document written inline as the first argument of `graphql` or `useGraphQL`, without `${}` interpolation, is checked; a query held in a constant is not.
 5. **Run it.** `rzm serve --port 8787` if no server is up. A standalone view opens at `http://127.0.0.1:8787/views/<id>`; for a mounted page's direct launch, use `customViewHref(id, context)` with its concrete subject. Node and generic group mounts need that context. Saving a file in the definition's folder reloads a script-entry view; an HTML entry needs a manual reload. Data refreshes without a reload when the vault, schema, or validation changes. Load failures show diagnostics; `/views/_files/<folder>/<file>.tsx` returns the transformed module or HTTP 422 with the error.
 6. **Verify the mounted UI** when a browser is available: click the type/group or open the node, clear any remembered override by selecting the view the switcher marks as the default, switch presentations, and exercise contextual links, `SendToChatButton` handoffs, and staged writes. Also verify its direct contextual URL. For experiences, follow the [cross-page checks](custom-views/experiences.md#verify-across-pages). For remembered controls, reload, open another concrete subject using the same definition, reset to the authored default, and exercise a failed write and retry. Report any unavailable browser check.
@@ -39,13 +39,14 @@ mount:
 
 Rhizome's pages are dense, flat, and quiet, and a view built from the kit's defaults matches them. Drift starts when a view hand-rolls what the kit already provides.
 
-- Build pages from the kit's [page primitives](custom-views/kit-api.md#page-primitives): `Section` for each block (heading, mono count, caption, controls, and its loading, failure, and one-line empty states), `Facts` and `Fact` for the figures under a title, `Count` for numbers, `Dash` for empty values, `Segmented` for a mode switch, `MoreToggle` for "+N more", and `BarList` for a handful of named amounts.
-- On a type, interface, group, or All notes mount the host already shows the title, so start with the facts strip or the first section. A node presentation or standalone page draws one title in Inter (`text-xl font-bold`).
-- Inter everywhere inside the page; `font-serif` is never for panel or card titles. Text sizes are `text-xs` (12px), `text-sm` (13px), `text-base` (14px), `text-lg` (16px), and `text-xl` (18px); go no smaller.
-- Flat and white: separate blocks with space and hairlines (`border-b`), not cards on a gray page. A `Card` holds one item in a set of comparable items, never page scaffolding, and never nests.
+- List records with [the Ledger](custom-views/ledger.md): a list on a faint sheet with the open record on a white leaf beside it. It brings selection, the keyboard, long lists, loading and failure states, and the phone layout. Never stack a card per record.
+- Build the leaf's body, and pages of prose or figures, from the kit's [page primitives](custom-views/kit-api.md#page-primitives): `Section` for each block (heading, mono count, caption, controls, and its loading, failure, and one-line empty states), `Facts` and `Fact` for the figures under a title, `Count` for numbers, `Dash` for empty values, `Segmented` for a mode switch, `MoreToggle` for "+N more", and `BarList` for a handful of named amounts.
+- On a type, interface, group, or All notes mount the host already shows the title, so start with the list, or with one sentence that answers the page's question. A record's page takes its title from `RecordPage`.
+- Inter everywhere inside the page, except a note's own name as a record title or a band, which `Leaf`, `RecordPage`, and `<Band record>` set in Merriweather. Do not use `font-serif` yourself. Text sizes are `text-xs` (12px), `text-sm` (13px), `text-base` (14px), `text-lg` (16px), and `text-xl` (18px); go no smaller.
+- Flat: separate blocks with space and hairlines (`border-b`), not cards on a gray page. The only tint is the Ledger's sheet, and prose always sits on white. A `Card` holds one item in a set of comparable items, never page scaffolding, and never nests.
 - Red means commit or risk. `<Button>` is neutral; give the one save, run, or commit action `variant="primary"`. Show problems with `text-risk` or `<Count tone="risk">` beside a word saying what is counted. Never flag an absent optional field as risk on a record kind that does not use it. Status is `StatusMark` (shape and label), never color alone.
 - Show human titles and resolved names throughout the view. Keep slugs and file names as identifiers. Fix ID-like titles at the schema or binding source so host tabs, breadcrumbs, and Recent match. Hide columns that hold the same value on every row (with a note), show sparse fields as inline tags, and mark inferred values or recorded-at dates explicitly.
-- Link notes with `NoteLink` and nodes with `NodeLink`; both use the teal link style.
+- Link notes with `NoteLink` and nodes with `NodeLink`; both use the teal link style. A row's title is ink, because the whole row opens.
 - Charts and bars use `--series-1` through `--series-8` (`Diagram` and `BarList` already do). Reserve teal (`series: "link"`) for linked or connected amounts, and never use red for a category.
 - While loading, show the shape of what is coming: `Section` does, and a `Skeleton` sized like its content does elsewhere. An empty section is one line, and a disclosure or panel whose count is zero is not rendered at all.
 - The light and dark themes come from the kit and follow the operating system. Use the theme classes (`bg-background`, `bg-sunk`, `text-foreground`, `text-muted-foreground`, `text-faint`, `text-link`, `text-risk`, `border`) or tokens, never hex colors or a per-view theme.
@@ -54,7 +55,7 @@ Rhizome's pages are dense, flat, and quiet, and a view built from the kit's defa
 
 Use `useViewPreference` for meaningful display choices such as filters, selected row type, and stable expansion controls, so the host's "Reset to shared" can clear them. Supply defaults from the definition's `configuration`, validate values, and write only in response to interaction. The kit scopes preferences to the current view and concrete type, interface, group, node, or standalone context, with an optional stable authored widget `slot` nested within the host instance. A widget slot supplements the inherited host identity; it never replaces it. Reusing one generic view does not merge its subjects' settings. Do not construct browser-storage keys or persist drag state, menus, focus, scroll, temporary search, or camera motion.
 
-Personal overrides live in ignored repository-local SQLite, survive reloads and server restarts, and remain separate from shared YAML and staged Markdown edits. Reset removes overrides so current authored defaults apply. Show loading, pending writes, errors, and retry; a failed write is not saved. Read [Personal view preferences](custom-views/kit-api.md#personal-view-preferences) for the React and subscribed HTML APIs and the board example for an interaction using them.
+Personal overrides live in ignored repository-local SQLite, survive reloads and server restarts, and remain separate from shared YAML and staged Markdown edits. Reset removes overrides so current authored defaults apply. Show loading, pending writes, errors, and retry; a failed write is not saved. Read [Personal view preferences](custom-views/kit-api.md#personal-view-preferences) for the React and subscribed HTML APIs and `custom-views/example.md` for an interaction using them.
 
 ## Link to a view's state
 
@@ -66,7 +67,7 @@ A view in a module can run the module's declared actions: `useActionQuery("<modu
 
 ## Hand work to an agent
 
-Use `SendToChatButton` for agent requests. Include the canonical record locator, active scope, and requested outcome in the prompt. Use `mode="draft"` when the user needs to finish the request. When another tool owns the file format, route edits through its supported writer using a module action or an agent handoff.
+Use `Ask` in the foot of a record's leaf, and `SendToChatButton` elsewhere. One request for each record or page is enough; a button on every row is noise. Include the canonical record locator, active scope, and requested outcome in the prompt. Use `mode="draft"` when the user needs to finish the request. When another tool owns the file format, route edits through its supported writer using a module action or an agent handoff.
 
 ## Diagrams
 
@@ -114,7 +115,7 @@ Decide what the user needs to see and do first. Reuse the host's subject and ret
 - `graphql` rejects the whole response when one nested field fails. When one bad record must not hide the rest, retry that page without the nested part.
 - Measure before and after. Call `markReady()` when the required reads finish so diagnostics time data-ready, and compare cold and repeat time to visible rows, requests, response bytes and cache behavior. Verify the first correct row and its evidence. Try a match beyond page one, a failed expansion, an edit and a reconnect. Confirm the refreshed page drops stale details.
 
-Read `custom-views/example.md` for a standalone board with a shared component and staged write. The mounted example covers a specific group dashboard, parameterized node page, and HTML accessor.
+Read `custom-views/example.md` for a standalone list with a shared component, a personal preference, paging, and a staged write. The mounted example covers a specific group dashboard, parameterized node page, and HTML accessor.
 
 ## An experience: pages that run as one site
 

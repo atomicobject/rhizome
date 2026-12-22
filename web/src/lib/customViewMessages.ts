@@ -52,7 +52,10 @@ export const OPEN_NODE_MESSAGE = "rhizome:open-node";
 /** View → host: open a view. `{ id, context, params? }` */
 export const OPEN_VIEW_MESSAGE = "rhizome:open-view";
 
-/** View → host: change declared view params. `{ params }`, null resets one to its default. */
+/**
+ * View → host: change declared view params. `{ params, replace? }`, null resets
+ * one to its default. `replace` changes the address without a history entry.
+ */
 export const PARAMS_CHANGED_MESSAGE = "rhizome:params-changed";
 
 /** Host → view: the view's params after a change that did not remount it. `{ params }` */
@@ -177,16 +180,17 @@ export const FULL_WINDOW_MESSAGE = "rhizome:full-window";
 
 /**
  * View → host: what the view adds to the header the workspace draws above it:
- * a subtitle beside the title, a few actions, and a switch at the end of the
- * tab row. `{ header }`, null to remove them. The host answers every one with
- * HEADER_SHOWN_MESSAGE and draws them only for the page on screen.
+ * a subtitle in the title's info tip, a few actions, and a switch before the
+ * header's own tools. `{ header }`, null to remove them. The host answers every
+ * one with HEADER_SHOWN_MESSAGE and draws them only for the page on screen.
  */
 export const SET_HEADER_MESSAGE = "rhizome:set-header";
 
 /**
- * Host → view: whether a header shows what the view set. `{ shown }`. False
- * where the view has no workspace header above it, such as a sidebar panel,
- * so the view draws those controls itself. A note's presentation shows it.
+ * Host → view: whether the workspace shows the page's title and what the view
+ * set. `{ shown }`. A page's header does, and so does a sidebar panel's title
+ * row. False on a standalone page, so the view draws its title and those
+ * controls itself.
  */
 export const HEADER_SHOWN_MESSAGE = "rhizome:header-shown";
 
@@ -218,18 +222,25 @@ export type ViewHeaderAction = {
   quiet?: boolean;
 };
 
-/** A segmented switch at the end of the tab row; `value` may name no option. */
+/**
+ * A segmented switch at the end of the tab row; `value` may name no option.
+ * `place: "tabs"` makes it the page's own sections, drawn as text tabs beside
+ * the title on a page that has no views to switch between.
+ */
 export type ViewHeaderSwitch = {
   id: string;
   label: string;
   value: string;
-  options: { value: string; label: string }[];
+  place?: "tabs";
+  options: { value: string; label: string; count?: number }[];
 };
 
 export type ViewHeaderChrome = {
   subtitle?: string;
   actions?: ViewHeaderAction[];
   switch?: ViewHeaderSwitch;
+  /** The page links to the note its record is in, so the workspace drops its own line that does. */
+  parent?: true;
 };
 
 /** The tab ID of a panel frame's one page (SPEC-0136 R6). */
@@ -300,7 +311,7 @@ export type ViewMessage = PageStamp &
         context: ViewContext;
         params?: Record<string, ViewParamValue>;
       }
-    | { type: typeof PARAMS_CHANGED_MESSAGE; params: ViewParamsPatch }
+    | { type: typeof PARAMS_CHANGED_MESSAGE; params: ViewParamsPatch; replace?: boolean }
     | { type: typeof OPEN_NOTE_MESSAGE; path: string; beside?: boolean }
     | { type: typeof EDIT_SESSION_HELLO_MESSAGE }
     | { type: typeof VIEW_RENDERED_MESSAGE }

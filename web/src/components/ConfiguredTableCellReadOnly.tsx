@@ -1,7 +1,5 @@
-import type { KeyboardEvent, MouseEvent } from "react";
-
 import type { ViewFieldCapability, ViewTableRow } from "../api/types";
-import { openModeFor, type OpenMode } from "./useNoteTabs";
+import type { OpenMode } from "./useNoteTabs";
 import { publicWorkspaceRef } from "../api/client";
 import { displayTitle, enumLabel } from "../lib/labels";
 import {
@@ -9,10 +7,10 @@ import {
   candidateForInput,
   cellValues,
   fieldValue,
-  recordDisplayTitle,
   rawFieldValue,
 } from "./ConfiguredTableCellHelpers";
-import { NoteLinkPreview, useNotePreviewTrigger } from "./notePreview/NoteLinkPreview";
+import { NoteLinkPreview } from "./notePreview/NoteLinkPreview";
+import { RelationStatus } from "./RelationStatus";
 import { StatusMark } from "./StatusMark";
 import { viewFieldControl } from "./viewFieldControls";
 import { ConfiguredCellText, hasCellLinks } from "./ConfiguredCellText";
@@ -23,7 +21,6 @@ export function renderReadOnlyCell(
   columnIndex: number,
   valueOverride?: string,
   capability?: ViewFieldCapability,
-  onOpenRow?: (row: ViewTableRow, mode?: OpenMode) => void,
   onOpenRelation?: (row: ViewTableRow, mode?: OpenMode) => void,
 ) {
   const value = valueOverride === undefined ? fieldValue(row, field) : valueOverride;
@@ -40,7 +37,10 @@ export function renderReadOnlyCell(
 
     if (relationValues.length > 0) {
       return (
-        <span className={relationClass}>
+        <span
+          className={relationClass}
+          data-more={relationValues.length > 1 ? `+${relationValues.length - 1}` : undefined}
+        >
           {relationValues.map((relation, index) => {
             const target = relation.ref ? publicWorkspaceRef(relation.ref) : "";
             const text = displayTitle(relation.title) || relationDisplayValue(relation.value);
@@ -58,6 +58,7 @@ export function renderReadOnlyCell(
                 }}
               >
                 {index > 0 && ", "}
+                <RelationStatus status={relation.status} />
                 {target && onOpenRelation ? (
                   <NoteLinkPreview
                     target={target}
@@ -84,15 +85,6 @@ export function renderReadOnlyCell(
         </span>
       );
     }
-  }
-
-  if (onOpenRow) {
-    const path = row.path || row.ref.notePath;
-
-    const display =
-      recordDisplayTitle(row, field, displayTitle(displayValue || row.title)) || path || "Untitled";
-
-    return <PrimaryReadOnlyCell row={row} path={path} display={display} onOpenRow={onOpenRow} />;
   }
 
   if (control.kind === "enum" && value) {
@@ -149,86 +141,6 @@ export function renderReadOnlyCell(
   }
 
   return value;
-}
-
-function PrimaryReadOnlyCell({
-  row,
-  path,
-  display,
-  onOpenRow,
-}: {
-  row: ViewTableRow;
-  path: string;
-  display: string;
-  onOpenRow: (row: ViewTableRow, mode?: OpenMode) => void;
-}) {
-  const target = publicWorkspaceRef(row.ref);
-
-  const previewTrigger = useNotePreviewTrigger<HTMLButtonElement>({
-    target,
-    from: row.ref.notePath || row.path,
-    open: (nextTarget, mode) =>
-      onOpenRow(
-        nextTarget === target ? row : relationTargetRow(nextTarget),
-        mode === "beside" ? "beside" : "activate",
-      ),
-  });
-
-  const gestures = rowTitleGestures((mode) => {
-    previewTrigger.close();
-    onOpenRow(row, mode);
-  });
-
-  return (
-    <span className="configured-view__primary-cell">
-      <button
-        {...previewTrigger.triggerProps}
-        type="button"
-        className="configured-view__title-button link-quiet link-title"
-        data-row-title
-        aria-label={`Open ${display}`}
-        title={display}
-        onMouseDown={gestures.onMouseDown}
-        onClick={gestures.onClick}
-        onKeyDown={(event) => {
-          previewTrigger.triggerProps.onKeyDown(event);
-
-          if (!event.defaultPrevented) gestures.onKeyDown(event);
-        }}
-      >
-        {display}
-      </button>
-      {(!row.title || row.title === path) && display !== path && path ? (
-        <small>{path}</small>
-      ) : null}
-      {previewTrigger.preview}
-    </span>
-  );
-}
-
-/**
- * A table row title's gestures (SPEC-0112): it is a link, so a click or Enter
- * opens the note, Cmd/Ctrl-click beside, without selecting the row. A
- * shift-click falls through to the row, which extends the checked range; the
- * rest of the row selects.
- */
-export function rowTitleGestures(open: (mode: OpenMode) => void) {
-  return {
-    // A mouse press would focus the title, and the row selects on focus.
-    onMouseDown: (event: MouseEvent) => {
-      if (!event.shiftKey) event.preventDefault();
-    },
-    onClick: (event: MouseEvent) => {
-      if (event.shiftKey) return;
-      event.stopPropagation();
-      open(openModeFor(event));
-    },
-    onKeyDown: (event: KeyboardEvent) => {
-      if (event.key !== "Enter") return;
-      event.preventDefault();
-      open("activate");
-    },
-  };
 }
 
 export function hasResolvedRelations(

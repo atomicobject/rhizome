@@ -371,6 +371,9 @@ export function retiredSpec(spec) {
   return spec?.status === "archived" || spec?.status === "superseded";
 }
 
+/** A check that asks for a decision, however its note writes the kind. @param {string} kind */
+export const isDecision = (kind) => kind.toLowerCase() === "decision";
+
 /** Owed-check kinds only a person can do: a click-through at the app, or a decision only they can make. */
 export const HUMAN_ONLY_KINDS = ["click-through", "decision"];
 export const humanOnly = (kind) => HUMAN_ONLY_KINDS.includes(String(kind ?? "").toLowerCase());
@@ -669,7 +672,7 @@ function frozenScope(effort, ctx) {
   return entry?.snapshot.stories ?? defaultCopy(effort, ctx)?.stories ?? effort.frozenStories ?? [];
 }
 
-const landingOf = (effort, ctx) => ctx.history?.efforts?.[effort.path] ?? null;
+export const landingOf = (effort, ctx) => ctx.history?.efforts?.[effort.path] ?? null;
 /** The default-branch commit that set a complete effort's status to complete, when `history` found it. */
 const closureOf = (effort, ctx) =>
   statusOnDefault(effort, ctx) === "complete"
@@ -804,8 +807,8 @@ export function effortPosition(effort, ctx, entry = liveEntry(effort, ctx)) {
   if (copy.status !== "complete") {
     return {
       key: "landed-open",
-      label: "Landed, still open",
-      reason: `On ${base} with authored status ${copy.status || "unset"}.`,
+      label: copy.status === "planned" ? "Planned" : "Landed, still open",
+      reason: copy.status ? `Still marked ${copy.status} on ${base}.` : `No status recorded on ${base}.`,
     };
   }
   const owed = ctx.owedByEffort.get(effort.path) ?? [];
@@ -877,7 +880,7 @@ export function storyState(story, ctx) {
       : "";
     return {
       key: "delivered",
-      label: "Delivered, not settled",
+      label: "Landed, to settle",
       reason: `Authored ${story.status}; frozen into ${delivered[0].id}${text}, which landed complete.`,
     };
   }
@@ -977,7 +980,7 @@ export function changeRequest(e, ctx, entry = liveEntry(e, ctx)) {
   if (!blockers.length)
     return {
       route: "review",
-      ask: "Check it is ready to merge",
+      ask: "Check it can merge",
       blocked: false,
       text: `Confirm PR #${pr.number} (${e.path} on ${on}) is ready to merge, then report what is left for me.`,
     };
@@ -1281,7 +1284,7 @@ function rollUp(all, owedItems, ctx) {
     }),
     "landed-open": (rows) => ({
       title: `${rows.length} landed efforts still open`,
-      reason: `On ${ctx.defaultBranch ?? "the default branch"} with an authored status other than complete: ${listOf(rows.map((r) => r.short))}.`,
+      reason: `Not marked complete on ${ctx.defaultBranch ?? "the default branch"}: ${listOf(rows.map((r) => r.short))}.`,
       target: { list: "landed-open" },
       request: route(
         "close",
@@ -1801,7 +1804,8 @@ export function compareLists(review, preview, specOf) {
 
 // ---------- Whole-corpus reads ----------
 
-function effortDate(e, ctx) {
+/** When an effort landed, and what says so; before that, its branch's last commit or the day it was opened. */
+export function effortDate(e, ctx) {
   // A complete effort shipped when its closure landed, which is often later than the commit that added it.
   const closure = closureOf(e, ctx);
   if (closure?.date) return { date: closure.date, source: "git" };
@@ -1923,6 +1927,9 @@ export function settleSet(ctx, settle, cell) {
  * On a branch, plan approval comes from that branch's copy only, never the index's or another ref's.
  * @param {Effort} effort @param {Context} ctx @param {{ ref: LiveRef, snapshot: RefEffort } | null} [entry]
  */
+/** "passing" as "Passing". @param {string | undefined} words */
+const sentence = (words) => (words ?? "").replace(/^./, (c) => c.toUpperCase());
+
 export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
   const pr = entry?.ref.pr ?? null;
   const landing = landingOf(effort, ctx);
@@ -1941,20 +1948,22 @@ export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
   const prLabel =
     prNumber === null ? null : /^\d+$/.test(String(prNumber)) ? `#${prNumber}` : String(prNumber);
   const ghUnknown = !ctx.reads.gh && !landing;
-  const landedHere = effort.onDefault && !entry;
+  // A planned effort's note is on the default branch from the start; its work is not.
+  const here = effort.onDefault && !entry;
+  const landedHere = here && status !== "planned";
   // With gh read and no open pull request, checks and review are absent, not unknown.
   const prGate = (filled) =>
     pr ? (filled ? "filled" : "hollow") : landedHere || !ctx.reads.gh ? "unknown" : "hollow";
   // Checks and review belong to the commit GitHub ran them on, not to a checkout at another one.
-  const elsewhere = pr?.headTip ? `read at ${pr.headTip.slice(0, 8)}, not this commit` : null;
+  const elsewhere = pr?.headTip ? `Read at ${pr.headTip.slice(0, 8)}, not this commit` : null;
   const prDetail = (value) =>
     pr
       ? value
       : landedHere
-        ? "not read for merged work"
+        ? "Not read after merge"
         : ctx.reads.gh
-          ? "no open pull request"
-          : "PR state not read";
+          ? "No pull request"
+          : "Not read";
   return [
     mark(
       "scope",
@@ -1967,22 +1976,32 @@ export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
       "Plan approval recorded",
       approval || approvalSection ? "filled" : "hollow",
       approval
-        ? "recorded in the field"
+        ? "Recorded"
         : approvalSection
-          ? "stated under Plan Approval"
-          : "not recorded",
+          ? "In the note"
+          : "Not recorded",
     ),
-    mark(
-      "closed",
-      "Closed",
-      status === "complete" ? "filled" : "hollow",
-      `authored ${status || "unset"}${entry ? ` on ${entry.ref.name}` : ""}`,
-    ),
+    {
+      ...mark(
+        "closed",
+        "Closed",
+        status === "complete" ? "filled" : "hollow",
+        status === "complete"
+          ? "Marked complete"
+          : status === "archived"
+            ? "Archived"
+            : status
+              ? `Still ${status}`
+              : "No status",
+      ),
+      ...(status === "archived" && { stopped: true }),
+      ...(status === "planned" && { next: "start the work" }),
+    },
     mark(
       "pr",
       "Pull request",
       prLabel ? "filled" : ghUnknown ? "unknown" : "hollow",
-      prLabel ?? (ghUnknown ? "PR state not read" : "none found"),
+      prLabel ?? (ghUnknown ? "Not read" : "None found"),
     ),
     // A pull request with conflicts cannot merge whatever its checks say, so its next step is to resolve them;
     // one whose mergeability GitHub has not computed (UNKNOWN) is pending, not ready to land.
@@ -1990,26 +2009,38 @@ export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
       ? mark("checks", "Checks", "unknown", elsewhere)
       : pr?.mergeable === "CONFLICTING"
         ? {
-            ...mark("checks", "Checks", "hollow", `${pr.checks}; it has conflicts`),
+            ...mark("checks", "Checks", "hollow", "It has conflicts"),
             next: "resolve conflicts",
           }
         : pr && pr.mergeable !== "MERGEABLE" && (pr.checks === "passing" || pr.checks === "none")
           ? {
-              ...mark("checks", "Checks", "unknown", `${pr.checks}; mergeability not checked yet`),
+              ...mark("checks", "Checks", "unknown", "Conflicts not checked"),
               next: "verify mergeability",
             }
           : pr?.checks === "none"
-            ? mark("checks", "Checks", "unknown", "none reported")
-            : mark("checks", "Checks", prGate(pr?.checks === "passing"), prDetail(pr?.checks)),
-    // No review decision means the repository requires none, as needsYou reads it.
-    elsewhere
-      ? mark("review", "Review", "unknown", elsewhere)
-      : mark(
-          "review",
-          "Review",
-          prGate(!pr?.reviewDecision || pr.reviewDecision === "APPROVED"),
-          prDetail((pr?.reviewDecision ?? "not required").toLowerCase().replace("_", " ")),
-        ),
+            ? { ...mark("checks", "Checks", "unknown", "None reported"), clear: true }
+            : mark(
+                "checks",
+                "Checks",
+                prGate(pr?.checks === "passing"),
+                prDetail(sentence(pr?.checks)),
+              ),
+    // No review decision means the repository requires none, as needsYou reads it. A draft cannot merge.
+    pr?.isDraft
+      ? {
+          ...mark("review", "Review", "hollow", "Still a draft"),
+          next: "mark it ready for review",
+        }
+      : elsewhere
+        ? mark("review", "Review", "unknown", elsewhere)
+        : mark(
+            "review",
+            "Review",
+            prGate(!pr?.reviewDecision || pr.reviewDecision === "APPROVED"),
+            prDetail(
+              sentence((pr?.reviewDecision ?? "not required").toLowerCase().replace("_", " ")),
+            ),
+          ),
     {
       ...mark(
         "landed",
@@ -2017,9 +2048,9 @@ export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
         landedHere ? "filled" : "hollow",
         landedHere
           ? landing?.date
-            ? `${landing.date.slice(0, 10)}${landing.pr ? ` (#${landing.pr})` : ""}`
-            : `on ${ctx.defaultBranch ?? "the default branch"}`
-          : "not yet",
+            ? landing.date.slice(0, 10)
+            : `On ${ctx.defaultBranch ?? "the default branch"}`
+          : "Not yet",
       ),
       ...(sibling && { next: `close ${sibling.id ?? sibling.path}` }),
     },
@@ -2027,7 +2058,7 @@ export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
       "owed",
       "Owed checks settled",
       owed === null ? "unknown" : owed ? "hollow" : "filled",
-      owed === null ? ctx.reads.owedReason : owed ? `${plural(owed, "open check")}` : "none open",
+      owed === null ? "Not read" : owed ? `${owed} open` : "None open",
     ),
   ];
 }

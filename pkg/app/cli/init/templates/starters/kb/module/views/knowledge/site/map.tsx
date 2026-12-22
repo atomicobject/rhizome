@@ -8,11 +8,12 @@ import type { ViewNodeRef } from "@rhizome/kit";
 import { layout } from "../lib/site.ts";
 import { neighbourhood } from "../lib/neighbourhood.ts";
 import type { MapNode, Site } from "../lib/site.ts";
-import { KIND_GROUPS, cmp, groupOf } from "../lib/kinds.ts";
+import { KIND_GROUPS } from "../lib/kinds.ts";
 import { ChartBox, kindColor, useChart } from "./chart.tsx";
 import { plural } from "./data.tsx";
 
-const SCOPED_WIDTH = 696;
+/** The leaf it is drawn in: names stay readable at this width. */
+const SCOPED_WIDTH = 420;
 
 function Node({ n }: { n: MapNode }) {
   if (n.hollow) return <circle className="ak-node-hollow" cx={n.x} cy={n.y} r={n.r} />;
@@ -49,45 +50,63 @@ function Node({ n }: { n: MapNode }) {
   );
 }
 
-export const nodeTip = (site: Site, n: MapNode) =>
-  `${n.title}\n${n.members ? plural(n.members, "member assertion") : "No member assertions"} · ${plural(site.related.get(n.path)?.length ?? 0, "Related Concept")}`;
+/** The whole map without the empty sides its layout can leave, so a narrow page starts on a topic. */
+function drawn(l: ReturnType<typeof layout>) {
+  const spans = l.nodes.map((n) =>
+    n.label.hidden
+      ? [n.x - n.r, n.x + n.r]
+      : [Math.min(n.x - n.r, n.label.x), Math.max(n.x + n.r, n.label.x + n.label.w)],
+  );
+  const from = Math.max(0, Math.min(l.width, ...spans.map((s) => s[0])) - 12);
+  const to = Math.min(l.width, Math.max(0, ...spans.map((s) => s[1])) + 12);
+  return to > from
+    ? { x: from, y: 0, w: to - from, h: l.height }
+    : { x: 0, y: 0, w: l.width, h: l.height };
+}
 
-/** The map. With `scope`, the cropped neighbourhood of a record page; `mark` is ringed in ink. */
+export const nodeTip = (site: Site, n: MapNode) =>
+  `${n.title}\n${n.members ? plural(n.members, "claim") : "No claims"} · ${plural(site.related.get(n.path)?.length ?? 0, "related topic")}`;
+
+/** The map. With `scope`, the cropped neighbourhood of a record page; `mark` is ringed in ink, and
+ * so are its lines on the whole map. `onOpen` takes a click that would open the topic's page. */
 export function TopicMap({
   site,
   scope,
   mark,
   label,
+  onOpen,
 }: {
   site: Site;
   scope?: Set<string>;
   mark?: string;
   label: string;
+  onOpen?: (path: string) => void;
 }) {
   const l = layout(site);
   const { openNode } = usePageNavigation();
   const order = scope ? l.order.filter((i) => scope.has(l.nodes[i].path)) : l.order;
   const chart = useChart(order.length);
   const hood = scope ? neighbourhood(l, scope) : null;
-  const box = hood?.box;
-  const scale = box ? box.w / SCOPED_WIDTH : 1;
+  const box = hood?.box ?? drawn(l);
+  const scale = scope ? box.w / SCOPED_WIDTH : 1;
   const hotNode = chart.hot === null ? null : l.nodes[order[chart.hot]];
   const near = hotNode ? new Set([hotNode.path, ...(site.related.get(hotNode.path) ?? [])]) : null;
   const inScope = (path: string) => !scope || scope.has(path);
   const refOf = (n: MapNode) => site.byPath.get(n.path)?.ref as ViewNodeRef | undefined;
   const open = (n: MapNode) => {
     const ref = refOf(n);
-    if (ref) openNode(ref, { view: "kb.concept" });
+    if (onOpen) onOpen(n.path);
+    else if (ref) openNode(ref, { view: "kb.concept" });
   };
   return (
     <ChartBox
       chart={chart}
       className={`ak-map${scope ? " ak-map-scoped" : ""}`}
-      label={`${label}. Arrow keys move between concepts by member count; Enter opens one.`}
+      label={`${label}. Arrow keys move between topics by number of claims; Enter opens one.`}
     >
       <svg
-        viewBox={box ? `${box.x} ${box.y} ${box.w} ${box.h}` : `0 0 ${l.width} ${l.height}`}
-        style={{ maxWidth: scope ? SCOPED_WIDTH : l.width }}
+        viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
+        style={{ maxWidth: scope ? SCOPED_WIDTH * 1.15 : box.w }}
         data-hover={near ? "" : undefined}
       >
         {(hood?.edges ?? l.edges).map(([a, b]) => {
@@ -98,7 +117,7 @@ export function TopicMap({
             ? near.has(pa.path) &&
               near.has(pb.path) &&
               (pa.path === hotNode!.path || pb.path === hotNode!.path)
-            : false;
+            : !scope && (pa.path === mark || pb.path === mark);
           return (
             <line
               key={`${a}-${b}`}
@@ -181,29 +200,5 @@ export function TopicMap({
         </g>
       </svg>
     </ChartBox>
-  );
-}
-
-/** The kind groups with the raw kinds this KB records in each, and their counts (R3). */
-export function KindLegend({ site }: { site: Site }) {
-  const counts = new Map<string, number>();
-  for (const a of site.assertions) if (a.kind) counts.set(a.kind, (counts.get(a.kind) ?? 0) + 1);
-  return (
-    <div className="ak-legend">
-      {KIND_GROUPS.map((g) => {
-        const kinds = [...counts].filter(([k]) => groupOf(k) === g.id);
-        if (!kinds.length) return null;
-        return (
-          <span key={g.id}>
-            <i className="ak-swatch" style={{ background: kindColor(g.id) }} aria-hidden="true" />
-            <b>{g.label}</b>{" "}
-            {kinds
-              .sort((x, y) => y[1] - x[1] || cmp(x[0], y[0]))
-              .map(([k, n]) => `${k} ${n}`)
-              .join(", ")}
-          </span>
-        );
-      })}
-    </div>
   );
 }

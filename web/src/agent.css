@@ -43,6 +43,8 @@
     :not(
       .button,
       .agent-session__open,
+      .sidebar-nav__row,
+      .rz-ledger button,
       .agents-switch button,
       .agent-examples button,
       .agent-composer button,
@@ -51,7 +53,8 @@
       .subagent-bar button,
       .subagent-rail button,
       .subagent-view button,
-      .delivery-card button
+      .delivery-card button,
+      .view-header button
     )
   ) {
   border: 1px solid var(--border-strong);
@@ -66,6 +69,8 @@
     :not(
       .button,
       .agent-session__open,
+      .sidebar-nav__row,
+      .rz-ledger button,
       .agents-switch button,
       .agent-examples button,
       .agent-composer button,
@@ -86,6 +91,8 @@
     :not(
       .button,
       .agent-session__open,
+      .sidebar-nav__row,
+      .rz-ledger button,
       .agents-switch button,
       .agent-examples button,
       .agent-composer button,
@@ -113,12 +120,16 @@
   scrollbar-width: thin;
 }
 
+.agent-session-list > .sidebar-nav__row {
+  flex: none;
+}
+
 .agent-session-list > p {
   padding: 6px 8px;
 }
 
 /* Controls keep their own ink on the chrome; status text takes the chrome's. */
-.agent-workspace__rail button:not(.agent-session__open),
+.agent-workspace__rail button:not(.agent-session__open, .sidebar-nav__row),
 .agent-workspace__rail input {
   color: var(--text);
 }
@@ -224,6 +235,12 @@
   padding: 0 var(--sp-3);
   font-size: var(--fs-sm);
   font-weight: 700;
+}
+
+.agent-leaf__asked {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 .agent-thread {

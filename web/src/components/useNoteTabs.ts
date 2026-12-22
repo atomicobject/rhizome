@@ -51,12 +51,15 @@ type ModifiedTab = {
   id: "collection:modified";
   kind: "collection";
   collection: "modified";
+  viewParams?: string | null;
 };
 
 export type CollectionTab = ProblemsTab | ModifiedTab;
 
 export type NoteTab = {
   id: string;
+  /** Names the tab's page on screen, when the tab took another's place and so its page. */
+  key?: string;
   kind: "note";
   path: string;
   dirty: boolean;
@@ -78,6 +81,7 @@ export type SearchTab = {
   query: string;
   filters: SearchFilters;
   scrollTop: number;
+  viewParams?: string | null;
 };
 
 export type ViewTab = {
@@ -91,6 +95,9 @@ export type ViewTab = {
 export type Tab = HomeTab | CollectionTab | NoteTab | SearchTab | ViewTab;
 
 export type OpenMode = "activate" | "beside";
+
+/** `replace` takes the open note's own tab and history entry, as when moving through its records. */
+export type TabOpenMode = OpenMode | "replace";
 
 export function openModeFor(event: { metaKey: boolean; ctrlKey: boolean }): OpenMode {
   return event.metaKey || event.ctrlKey ? "beside" : "activate";
