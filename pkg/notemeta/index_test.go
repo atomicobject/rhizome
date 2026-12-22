@@ -45,6 +45,16 @@ type: Decision
 	require.NoError(t, err)
 	require.True(t, result.Dirty)
 
+	// Validation skips the structural parse of exactly these bytes.
+	accepted, err := testIndexer(t).AcceptedSourceHashes(context.Background(), store)
+	require.NoError(t, err)
+	sources, err := testIndexer(t).BuildNoteLinkSources(context.Background(), obsidian.VaultDefinition{Path: root}, &obsidian.Note{}, nil)
+	require.NoError(t, err)
+	require.Len(t, accepted, 2)
+	for _, source := range sources {
+		require.Equal(t, source.ContentHash, accepted[source.Path.String()])
+	}
+
 	projects, err := store.CurrentNotePathsByPropertyValue(context.Background(), "status", "active", 0)
 	require.NoError(t, err)
 	require.Equal(t, []string{"notes/project.md"}, projects)

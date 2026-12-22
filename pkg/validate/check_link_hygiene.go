@@ -72,7 +72,7 @@ func RunLinkHygiene(runCtx RunContext) CheckResult {
 			continue
 		}
 		content := source.Content
-		for _, fact := range source.Projection.Facts.Links {
+		for _, fact := range source.AuthoredLinks {
 			raw := content[fact.RawRange.StartByte:fact.RawRange.EndByte]
 			line := 1 + strings.Count(content[:fact.RawRange.StartByte], "\n")
 			var replacement, code, reason string
