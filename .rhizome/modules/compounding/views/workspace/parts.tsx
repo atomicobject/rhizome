@@ -17,6 +17,7 @@ import {
   sectionStatus,
   useActionCommand,
   useActionQuery,
+  workspaceViewHref,
   type LeafFact,
 } from "@rhizome/kit";
 import { Markdown } from "@rhizome/kit/markdown";
@@ -191,8 +192,13 @@ export const codes = (values: string[] = []) =>
     </ul>
   );
 
-export const openItem = (ref: string) =>
-  openView("compounding-item", { kind: "standalone" }, { item: ref });
+/** Where a recommendation opens: a finding's note, or a proposal's own page. */
+export function opens(ref: string) {
+  if (ref.startsWith("finding:"))
+    return { node: { notePath: ref.slice("finding:".length), kind: "note" } } as const;
+  const place = ["compounding-item", { kind: "standalone" }, { item: ref }] as const;
+  return { href: workspaceViewHref(...place), onOpen: () => openView(...place) };
+}
 
 /** Builds the module's request for some recommendations, each pinned to the draft that was read. */
 export function useRequest() {
@@ -555,12 +561,8 @@ export function ItemLeaf({
           Hide
         </LeafAction>
       )}
-      {finding && (
-        <LeafAction
-          icon={<ArrowUpRight />}
-          shortcut={key("Enter")}
-          node={{ notePath: id, kind: "note" }}
-        >
+      {(finding || !page) && (
+        <LeafAction icon={<ArrowUpRight />} shortcut={key("Enter")} {...opens(itemRef)}>
           Open
         </LeafAction>
       )}
@@ -583,20 +585,7 @@ export function ItemLeaf({
           "Agent finding"
         ) : (
           <>
-            Proposal
-            {page ? (
-              <code>{id}</code>
-            ) : (
-              <button
-                type="button"
-                className="rz-text-button"
-                title="Open on its own page (Enter)"
-                aria-keyshortcuts="Enter"
-                onClick={() => openItem(itemRef)}
-              >
-                <code>{id}</code>
-              </button>
-            )}
+            Proposal <code>{id}</code>
           </>
         )
       }

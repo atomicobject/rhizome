@@ -2,9 +2,9 @@
 # runs update files nobody edited and ask about files someone did. Commit it.
 version: 1
 writtenBy:
-  version: v0.59.0
+  version: v0.60.0
   channel: dev
-  commit: 18a9f94a2
+  commit: b41cedc9a
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -24,7 +24,7 @@ written:
   .agents/skills/agentic-engineering/references/spec-template.md: a9f185c032fe7e2d
   .agents/skills/agentic-engineering/references/specify.md: a5781cb5f3b05e88
   .agents/skills/agentic-engineering/references/status.md: a95f5fd1550cb1b9
-  .agents/skills/compounding/SKILL.md: d89bca8377bed6e4
+  .agents/skills/compounding/SKILL.md: b122c943e11f2dcc
   .agents/skills/compounding/references/models.md: ba80e96ccd08f5db
   .agents/skills/rhizome/SKILL.md: c306dc487d3ff6b6
   .agents/skills/rhizome/references/automation.md: 2b8d42d5d5886993
@@ -81,7 +81,7 @@ written:
   .claude/skills/agentic-engineering/references/spec-template.md: a9f185c032fe7e2d
   .claude/skills/agentic-engineering/references/specify.md: a5781cb5f3b05e88
   .claude/skills/agentic-engineering/references/status.md: a95f5fd1550cb1b9
-  .claude/skills/compounding/SKILL.md: d89bca8377bed6e4
+  .claude/skills/compounding/SKILL.md: b122c943e11f2dcc
   .claude/skills/compounding/references/models.md: ba80e96ccd08f5db
   .claude/skills/rhizome/SKILL.md: c306dc487d3ff6b6
   .claude/skills/rhizome/references/automation.md: 2b8d42d5d5886993
@@ -245,16 +245,16 @@ written:
   .rhizome/modules/compounding/scripts/sessions.mjs: 4cf33f17d765ff00
   .rhizome/modules/compounding/scripts/shards.mjs: 64b5db8fed09cc64
   .rhizome/modules/compounding/scripts/task-check.mjs: ed8f0cea634b62a0
-  .rhizome/modules/compounding/scripts/workspace.mjs: 84aa78df9e59b58a
+  .rhizome/modules/compounding/scripts/workspace.mjs: a24e021b528c7fa6
   .rhizome/modules/compounding/tasks/mine.yml: 9542f649f119cb9e
   .rhizome/modules/compounding/views/agent-findings.yaml: 5a58188d9b288c84
   .rhizome/modules/compounding/views/context-shards.yaml: 952700dae28a3a40
   .rhizome/modules/compounding/views/workspace/compounding-item.yaml: 11445f67f5b303ac
   .rhizome/modules/compounding/views/workspace/item.tsx: 8f390fde959ffd48
   .rhizome/modules/compounding/views/workspace/mining.tsx: 8cb076f554c50dcf
-  .rhizome/modules/compounding/views/workspace/parts.tsx: ff546f261dac4cf5
+  .rhizome/modules/compounding/views/workspace/parts.tsx: 5692b338813e8406
   .rhizome/modules/compounding/views/workspace/stale.tsx: 355949294e762dd4
-  .rhizome/modules/compounding/views/workspace/workspace.tsx: 65451a51c7844d98
+  .rhizome/modules/compounding/views/workspace/workspace.tsx: b43fe4adae52940e
   .rhizome/modules/compounding/views/workspace/workspace.yaml: 5b1cba53e584d3c1
   .rhizome/modules/core/ontology/core.graphql: f428b3096d62bde1
   .rhizome/modules/core/recipes/core.yaml: b827188339002edb

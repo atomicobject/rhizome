@@ -1,7 +1,7 @@
 // The compounding workspace (SPEC-0124 US9): the proposals that wait for a
 // decision, then the approved work that is still open, what came back, what to
 // verify again, and the latest mining run, with the open one in the leaf.
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   Answer,
   Band,
@@ -29,6 +29,7 @@ import {
   ItemLeaf,
   Prose,
   RESPONSE_USE,
+  opens,
   personOf,
   plural,
   responseLabel,
@@ -97,15 +98,19 @@ export default function Workspace() {
   const [bands, setBands] = useState<Record<string, boolean>>({});
   const [held, setHeld] = useState<Set<string>>(new Set());
   const [asked, setAsked] = useState<Set<string>>(new Set());
-  // The draft of each proposal the person has read. A redraft does not replace
-  // it until they open the proposal again, so it is never approved unread.
-  const [read, setRead] = useState<Record<string, string>>({});
+  // The draft of each proposal as it was first listed, or as the person last
+  // opened it. A later redraft never replaces it by itself, so approving is refused.
+  const [pinned, setPinned] = useState<Record<string, string>>({});
   const request = useRequest();
   const approved = useApproved();
   const { shown } = useViewHeader(null);
 
   const health = report.data;
   const items = list.data?.items ?? [];
+  useEffect(() => {
+    const listed = list.data?.items.flatMap((x) => (x.revision ? [[x.ref, x.revision]] : []));
+    if (listed?.length) setPinned((all) => ({ ...Object.fromEntries(listed), ...all }));
+  }, [list.data]);
   // The report's order is the most repeated first.
   const friction = new Map(health?.open.map((row, k) => [row.ref, { ...row, rank: k }]));
   const rank = (x: Recommendation) => friction.get(x.ref)?.rank ?? Infinity;
@@ -122,7 +127,7 @@ export default function Workspace() {
   const mining = health && miningState(health);
   const locked = mining === "running";
 
-  const revisionOf = (x: Recommendation) => read[x.ref] ?? x.revision;
+  const revisionOf = (x: Recommendation) => pinned[x.ref] ?? x.revision;
   const batch = items.filter((x) => !held.has(x.ref) && !asked.has(x.ref));
   const batching = items.length > 1;
   const toApprove = batch.filter((x) => x.kind === "proposal").length;
@@ -154,7 +159,7 @@ export default function Workspace() {
             ? `, open${yours ? " and yours" : ""}`
             : ", to decide"
     }`;
-    const redrafted = x.revision && read[x.ref] && read[x.ref] !== x.revision;
+    const redrafted = x.revision !== revisionOf(x);
     return (
       <Row
         key={x.ref}
@@ -165,6 +170,7 @@ export default function Workspace() {
               inspection: { primary: { notePath: x.path, kind: "note" } },
             })
           : undefined)}
+        {...opens(x.ref)}
         wrap
         mark={<Mark kind={finding ? "commitment" : "decision"} fill={fill} label={label} />}
         title={<Prose>{sentences(x.summary)[0]}</Prose>}
@@ -209,6 +215,7 @@ export default function Workspace() {
       <Row
         key={row.ref}
         id={row.ref}
+        {...opens(row.ref)}
         mark={
           <Mark
             kind="commitment"
@@ -299,7 +306,7 @@ export default function Workspace() {
   const past = [...recurring, ...done, ...hidden].find((x) => x.ref === selected);
   const staleOne = stale.find((x) => staleId(x) === selected);
   const onRead = useCallback(
-    (revision: string) => selected && setRead((all) => ({ ...all, [selected]: revision })),
+    (revision: string) => selected && setPinned((all) => ({ ...all, [selected]: revision })),
     [selected],
   );
 
@@ -330,7 +337,10 @@ export default function Workspace() {
     setAsked((set) => new Set([...set, ...batch.map((x) => x.ref)]));
     return text;
   };
-  const nothing = proposals.length + findings.length + recurring.length + stale.length === 0;
+  const nothing =
+    !report.error &&
+    !check.error &&
+    proposals.length + findings.length + recurring.length + stale.length === 0;
   const never = ready && mining === "none" && ids.length === 0;
 
   return (
