@@ -2,6 +2,7 @@
 // relationships over body-free inventory every page shares. The query text and the assembly are
 // in `lib/record-scope.ts`.
 import { useQuery } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { graphql, readNodes, typedRootCoverage, useGraphQL } from "@rhizome/kit";
 import { objectKey, sourceText } from "./lib/knowledge.ts";
 import type { Source } from "./lib/knowledge.ts";
@@ -10,6 +11,7 @@ import { ORIENTATION_QUERY } from "./lib/queries.ts";
 import {
   CONFLICT_REGISTRY_QUERY,
   FRONTMATTER_QUERY,
+  SOURCE_INVENTORY_QUERY,
   readAssertionEvidence,
   readAssertionScope,
   readSourceCiters,
@@ -24,10 +26,17 @@ import type {
 import type { Orientation } from "./lib/site.ts";
 import { loadSourceDocument } from "./lib/source-document.ts";
 
-const reads = (signal?: AbortSignal): Reads => ({
+const reads = ({ client, signal }: { client: QueryClient; signal?: AbortSignal }): Reads => ({
   graphql,
   nodes: (refs, selection) => readNodes(refs, selection, { signal }),
   complete: (data, root) => typedRootCoverage(data)?.[root]?.status === "complete",
+  // An index change invalidates it, as it does every read here.
+  sources: () =>
+    client.fetchQuery({
+      queryKey: ["kb", "source-inventory"],
+      queryFn: () => graphql(SOURCE_INVENTORY_QUERY),
+      staleTime: Infinity,
+    }),
 });
 
 /** Every record the orientation query names, with the resolvers record links use. The query is
@@ -43,7 +52,7 @@ export function useAssertionEvidence(path: string) {
   return useQuery({
     queryKey: ["kb", "assertion-evidence", path],
     enabled: !!path,
-    queryFn: ({ signal }) => readAssertionEvidence(path, reads(signal)),
+    queryFn: (context) => readAssertionEvidence(path, reads(context)),
   });
 }
 
@@ -81,7 +90,7 @@ export function useAssertionScope(evidence: AssertionEvidence | null | undefined
       inventory && Object.values(inventory).map(objectKey),
     ],
     enabled: !!evidence && !!inventory,
-    queryFn: ({ signal }) => readAssertionScope(evidence!, inventory!, reads(signal)),
+    queryFn: (context) => readAssertionScope(evidence!, inventory!, reads(context)),
     // Any change to the KB's inventory makes a new key; the same record keeps showing its last
     // relationships until the new ones arrive, as it did when one read held them all.
     placeholderData: (previous, query) =>
@@ -102,8 +111,8 @@ export function useSourceDocument(source: Source, enabled: boolean) {
       orientation.data && objectKey(orientation.data),
     ],
     enabled: enabled && !!orientation.data,
-    queryFn: async ({ signal }) => {
-      const citers = await readSourceCiters(source, orientation.data!, reads(signal));
+    queryFn: async (context) => {
+      const citers = await readSourceCiters(source, orientation.data!, reads(context));
       return { ...(await loadSourceDocument(source, citers)), incomplete: citers.incomplete };
     },
   });

@@ -13,14 +13,15 @@ export type Reads = {
   nodes<T>(refs: string[], selection: string): Promise<{ nodes: T[]; complete: boolean }>;
   /** Whether typed root `root` of a read's `data` reports complete coverage. */
   complete(data: object, root: string): boolean;
+  /** The answer to `SOURCE_INVENTORY_QUERY`, read once and kept while a reader moves through claims. */
+  sources(): Promise<{ source: RecordLink[] }>;
 };
 
 const REF = "ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }";
 const LINK = `${REF} path aoId title headline`;
 const SOURCE = `${LINK} name content frontmatter sourcePaths locatorScheme kind speakerRole ingestedAt extractedAssertionIds workspace { capabilities { readOnlyReason } }`;
 
-/** The opened claim, its cited sources with their text, and the source inventory its
- * `provenance.source` resolves against (IDs and slugs, ambiguity included). */
+/** The opened claim and its cited sources with their text. */
 export const ASSERTION_EVIDENCE_QUERY = `query AssertionEvidence($ref: String!) {
   node(ref: $ref) { ... on Assertion {
     ${LINK} content kind confidence status attestation validFrom validUntil products
@@ -32,8 +33,10 @@ export const ASSERTION_EVIDENCE_QUERY = `query AssertionEvidence($ref: String!) 
     sourcesSection { citations { recordedLink sources { ${SOURCE} } } }
     concepts { ${LINK} name }
   } }
-  source(first: ${ROOT_MAX}) { ${LINK} name }
 }`;
+/** Every source, without its text: what a claim's `provenance.source` resolves against (IDs and
+ * slugs, ambiguity included). */
+export const SOURCE_INVENTORY_QUERY = `{ source(first: ${ROOT_MAX}) { ${LINK} name } }`;
 export const SOURCE_SELECTION = `... on Source { ${SOURCE} }`;
 
 const links = <T>(rows: T[]) => rows as (T & RecordLink)[];
@@ -79,20 +82,19 @@ export async function readAssertionEvidence(
   path: string,
   reads: Reads,
 ): Promise<AssertionEvidence | null> {
-  const data = await reads.graphql<{ node: Opened | null; source: RecordLink[] }>(
-    ASSERTION_EVIDENCE_QUERY,
-    { ref: noteRef(path) },
-  );
-  if (!data.node?.path) return null;
-  const a = data.node;
-  let short = !reads.complete(data, "source");
+  const [{ node: a }, inventory] = await Promise.all([
+    reads.graphql<{ node: Opened | null }>(ASSERTION_EVIDENCE_QUERY, { ref: noteRef(path) }),
+    reads.sources(),
+  ]);
+  if (!a?.path) return null;
+  let short = !reads.complete(inventory, "source");
   const cited = new Map<string, Source>();
   for (const c of a.sourcesSection?.citations ?? [])
     for (const s of c.sources) cited.set(s.path, s);
-  const listed = new Set(data.source.map((s) => s.path));
+  const listed = new Set(inventory.source.map((s) => s.path));
   // Each source once: a duplicate would make the origin's own ID ambiguous.
   const pool = () => [
-    ...data.source.map((s) => cited.get(s.path) ?? stub(s)),
+    ...inventory.source.map((s) => cited.get(s.path) ?? stub(s)),
     ...[...cited.values()].filter((s) => !listed.has(s.path)),
   ];
   let rows = citations(a, pool());
