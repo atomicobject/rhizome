@@ -98,7 +98,10 @@ test("on a phone, a band whose name is cut short keeps the whole of its count", 
   await page.goto(area("curation", { tab: "gaps" }));
   const bands = content(page).locator(".rz-band:visible");
 
-  await expect(bands.first()).toBeVisible();
+  // Without this, a page that drew no count at all would pass.
+  await expect(
+    bands.filter({ hasText: "Rule never checked" }).locator(".rz-band-count"),
+  ).toHaveText("2");
 
   const cut = await bands.evaluateAll((all) =>
     all
