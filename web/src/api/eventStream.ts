@@ -1,91 +1,54 @@
 import { isCallable } from "./parse";
+import { joinStreamKeepers } from "./streamKeeper";
 
 const RECONNECT_DELAY_MS = 3_000;
 
 /** `EventSource.CLOSED`; test doubles do not define the static constants. */
 export const EVENT_SOURCE_CLOSED = 2;
 
-/** The part of an open stream that its page's visibility drives. */
-type PageStream = { settle: () => void; resume: () => void };
+/** Per open stream: opens or closes it to match whether the page needs it now. */
+const settlers = new Set<() => void>();
 
-const pageStreams = new Set<PageStream>();
+let joined = false;
 
-/** How long hidden pages wait for a shown page before one takes over from a page that left. */
-const TAKE_OVER_DELAY_MS = 1_000;
+let keepsStreams = () => true;
 
-/** What this page posts to claim the streams; among several claims the lowest wins. */
-const claim = `claim ${Math.random()}`;
-
-let pages: BroadcastChannel | undefined;
-
-/** This page is hidden and leaves the streams to another page. */
-let yielded = false;
-
-const pageState = () => (document.visibilityState === "hidden" ? "hidden" : "shown");
-
-const announce = () => pages?.postMessage(pageState());
-
-function takeStreams() {
-  yielded = false;
-
-  for (const stream of pageStreams) stream.resume();
-}
-
-/** Reopens busy streams, and closes the others if the page yielded. Call it when one starts or stops being busy. */
+/**
+ * Closes the streams this page does not need and reopens those it does. Call
+ * it when a stream starts or stops being busy.
+ */
 export function settleStreams() {
-  for (const stream of pageStreams) stream.settle();
+  for (const settle of settlers) settle();
 }
 
 /**
  * A browser allows a server six HTTP/1.1 connections across all its tabs, and
  * a stream holds one for as long as it is open: a few tabs in the background
  * would leave none for reading, and every page would hang. So a hidden page
- * gives its streams up once another page is shown, or opens hidden after it.
- * One page always keeps its streams, which also keep the server from idling:
- * when that page leaves and none is shown, one hidden page takes over.
+ * gives its streams up while another page keeps some. One page always does,
+ * since they also keep the server from idling. Without Web Locks (an old
+ * browser, or plain HTTP to another host) every page keeps its streams.
  */
 function joinPages() {
-  if (pages || typeof BroadcastChannel === "undefined") return;
-  pages = new BroadcastChannel("rhizome-event-streams");
-  let takeOver: ReturnType<typeof setTimeout> | undefined;
-  let left = false;
+  if (joined) return;
+  joined = true;
 
-  pages.addEventListener("message", ({ data }: MessageEvent<string>) => {
-    if (pageState() === "shown") {
-      // Answer, so that the page that just hid, opened hidden or claimed the streams releases them.
-      if (data !== "shown") announce();
+  if (!navigator.locks) return;
+  const isShown = () => document.visibilityState !== "hidden";
 
-      return;
-    }
+  const keepers = joinStreamKeepers(
+    (name, options, granted) => navigator.locks.request(name, options, granted),
+    isShown,
+    settleStreams,
+  );
 
-    if (data === "left") {
-      clearTimeout(takeOver);
-      takeOver = setTimeout(() => {
-        if (pageState() === "shown") return;
-        takeStreams();
-        pages?.postMessage(claim);
-      }, TAKE_OVER_DELAY_MS);
-    } else if (data === "hidden" || data === "shown" || data < claim) {
-      clearTimeout(takeOver);
-      yielded = true;
-      settleStreams();
-    }
-  });
+  keepsStreams = keepers.keeps;
+
+  if (isShown()) keepers.take();
 
   document.addEventListener("visibilitychange", () => {
-    if (pageState() === "shown") {
-      left = false;
-      takeStreams();
-    }
-
-    // A page that navigates away hides after it left; saying so would stop the takeover.
-    if (!left) announce();
-  });
-
-  window.addEventListener("pagehide", () => {
-    left = true;
-
-    if (!yielded && pageStreams.size > 0) pages?.postMessage("left");
+    if (isShown()) keepers.take();
+    settleStreams();
   });
 }
 
@@ -94,9 +57,9 @@ function joinPages() {
  * retry network errors on their own but close for good on an HTTP error, which
  * is what a proxy answers while the Rhizome server restarts. `setup` wires each
  * new source; `reconnected` is true for every source after the first, and
- * `resumed` for one opened after a hidden page gave the stream up. A hidden
- * page's stream may close until the page is shown again, unless `busy` says it
- * is still needed; call `settleStreams` when that changes.
+ * `resumed` for one opened after a hidden page went without. A hidden page's
+ * stream may stay closed until the page is shown, unless `busy` says it is
+ * still needed; call `settleStreams` when that changes.
  */
 export function openReconnectingEventSource(
   url: string | (() => string),
@@ -125,27 +88,21 @@ export function openReconnectingEventSource(
     current = null;
   };
 
-  const resume = () => {
-    if (!current) connect(true, true);
-  };
+  const isNeeded = () => keepsStreams() || busy();
 
-  const pageStream: PageStream = {
-    resume,
-    settle: () => {
-      if (busy()) resume();
-      else if (yielded) close();
-    },
+  const settle = () => {
+    if (!isNeeded()) close();
+    else if (!current) connect(true, true);
   };
 
   joinPages();
-  pageStreams.add(pageStream);
-  yielded = false;
-  connect(false);
-  announce();
+  settlers.add(settle);
+
+  if (isNeeded()) connect(false);
 
   return () => {
     stopped = true;
-    pageStreams.delete(pageStream);
+    settlers.delete(settle);
     close();
   };
 }

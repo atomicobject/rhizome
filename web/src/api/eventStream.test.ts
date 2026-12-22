@@ -1,46 +1,47 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { withFakeEventSource } from "../test/fakeEventSource";
+import { FakeLocks, settleLocks } from "../test/fakeLocks";
+import { withOtherPage } from "../test/otherPage";
 import { openReconnectingEventSource, settleStreams } from "./eventStream";
 
 describe("streams across pages", () => {
   const sources = withFakeEventSource();
-  const otherPage = new BroadcastChannel("rhizome-event-streams");
-  const heard: unknown[] = [];
-  otherPage.addEventListener("message", ({ data }) => heard.push(data));
+  const page = withOtherPage();
 
-  function show(state: DocumentVisibilityState) {
-    vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
-    document.dispatchEvent(new Event("visibilitychange"));
-  }
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-    heard.length = 0;
-  });
-
-  it("closes a hidden page's stream for another page, and catches up when shown", async () => {
+  it("closes a hidden page's stream while another page has some, and catches up when shown", async () => {
     const setup = vi.fn();
     const stop = openReconnectingEventSource("/events", setup);
     const stream = sources.latest();
+    await page.show();
 
-    show("hidden");
-    // Alone, it keeps its stream, which keeps the server from idling.
-    await vi.waitFor(() => expect(heard).toContain("hidden"));
+    await page.hideAll();
     expect(stream.closed).toBe(false);
 
-    otherPage.postMessage("shown");
-    await vi.waitFor(() => expect(stream.closed).toBe(true));
+    await page.hide();
+    expect(stream.closed).toBe(true);
     expect(sources.instances).toHaveLength(1);
 
-    show("visible");
+    await page.show();
     expect(sources.instances).toHaveLength(2);
     expect(setup).toHaveBeenLastCalledWith(sources.latest(), true, true);
     stop();
     expect(sources.latest().closed).toBe(true);
   });
 
-  it("keeps a hidden page's busy stream", async () => {
+  it("takes over when the page that kept the streams leaves", async () => {
+    const stop = openReconnectingEventSource("/events", () => {});
+    await page.show();
+    await page.hide();
+    expect(sources.latest().closed).toBe(true);
+
+    await page.otherLeaves();
+    expect(sources.instances).toHaveLength(2);
+    expect(sources.latest().closed).toBe(false);
+    stop();
+  });
+
+  it("keeps a hidden page's busy stream, and reopens one that turns busy", async () => {
     let busy = true;
 
     const stop = openReconnectingEventSource(
@@ -52,9 +53,8 @@ describe("streams across pages", () => {
     const idle = openReconnectingEventSource("/other", () => {});
     const [busyStream, idleStream] = sources.instances;
 
-    show("hidden");
-    otherPage.postMessage("shown");
-    await vi.waitFor(() => expect(idleStream.closed).toBe(true));
+    await page.hide();
+    expect(idleStream.closed).toBe(true);
     expect(busyStream.closed).toBe(false);
 
     busy = false;
@@ -67,57 +67,33 @@ describe("streams across pages", () => {
     stop();
     idle();
   });
+});
 
-  it("takes over when the page holding the streams leaves, unless a lower claim wins", async () => {
-    const setup = vi.fn();
-    const stop = openReconnectingEventSource("/events", setup);
-    show("hidden");
-    otherPage.postMessage("hidden");
-    await vi.waitFor(() => expect(sources.latest().closed).toBe(true));
+describe("pages hidden at the same moment", () => {
+  const sources = withFakeEventSource();
 
-    otherPage.postMessage("left");
-    await vi.waitFor(() => expect(sources.instances).toHaveLength(2), 3_000);
-    expect(setup).toHaveBeenLastCalledWith(sources.latest(), true, true);
-    await vi.waitFor(() => expect(heard.at(-1)).toMatch(/^claim/));
+  it("leaves exactly one with its stream", async () => {
+    const locks = new FakeLocks();
+    const stops: (() => void)[] = [];
 
-    otherPage.postMessage("claim 1");
-    otherPage.postMessage("left");
-    otherPage.postMessage("claim ");
-    await vi.waitFor(() => expect(sources.latest().closed).toBe(true));
-    await new Promise((resolve) => setTimeout(resolve, 1_100));
-    expect(sources.instances).toHaveLength(2);
-    stop();
-  });
+    for (const url of ["/first", "/second"]) {
+      Object.defineProperty(navigator, "locks", { configurable: true, value: locks.page() });
+      vi.resetModules();
+      const page = await import("./eventStream");
+      stops.push(page.openReconnectingEventSource(url, () => {}));
+    }
 
-  it("says when the page holding the streams leaves", async () => {
-    const stop = openReconnectingEventSource("/events", () => {});
-    await vi.waitFor(() => expect(heard).toEqual(["shown"]));
-    window.dispatchEvent(new Event("pagehide"));
-    // A page that navigates away hides after `pagehide`, and must not say so.
-    show("hidden");
-    otherPage.postMessage("shown");
-    await vi.waitFor(() => expect(sources.latest().closed).toBe(true));
-    expect(heard).toEqual(["shown", "left"]);
+    await settleLocks(locks);
+    // One event hides both, as minimizing two windows together does.
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settleLocks(locks);
+    await new Promise((resolve) => setTimeout(resolve, 100));
 
-    show("visible");
-    show("hidden");
-    otherPage.postMessage("shown");
-    await vi.waitFor(() => expect(sources.latest().closed).toBe(true));
-    heard.length = 0;
-    // It holds none now, so nobody needs to take over.
-    window.dispatchEvent(new Event("pagehide"));
-    show("visible");
-    await vi.waitFor(() => expect(heard).toEqual(["shown"]));
-    stop();
-  });
+    expect(sources.instances.filter((source) => !source.closed)).toHaveLength(1);
+    visibility.mockRestore();
+    Reflect.deleteProperty(navigator, "locks");
 
-  it("keeps a shown page's stream, and tells a hidden page to close its own", async () => {
-    const stop = openReconnectingEventSource("/events", () => {});
-    await vi.waitFor(() => expect(heard).toEqual(["shown"]));
-
-    otherPage.postMessage("hidden");
-    await vi.waitFor(() => expect(heard).toEqual(["shown", "shown"]));
-    expect(sources.latest().closed).toBe(false);
-    stop();
+    for (const stop of stops) stop();
   });
 });

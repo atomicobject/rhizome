@@ -151,7 +151,9 @@ export function useAgentThread(
   const describePageRef = useRef(describePage);
   const onTreeEventRef = useRef(onTreeEvent);
   const mounted = useRef(true);
-  const turnRunningRef = useRef(false);
+  const needsStreamRef = useRef(true);
+  // The session whose stream has reported a subagent, which its session read may not count yet.
+  const delegatedIDRef = useRef("");
 
   useEffect(() => {
     mounted.current = true;
@@ -248,6 +250,7 @@ export function useAgentThread(
       }
 
       if (isTreeEvent(event)) {
+        delegatedIDRef.current = sessionID;
         onTreeEventRef.current?.(event);
 
         return;
@@ -302,8 +305,8 @@ export function useAgentThread(
         if (reconnected)
           queryClient.invalidateQueries({ queryKey: queryKeys.agent.tree(sessionID) });
       },
-      // A running turn may ask for the page's text, hidden or not.
-      () => turnRunningRef.current,
+      // A turn may ask for the page's text, hidden or not.
+      () => needsStreamRef.current || delegatedIDRef.current === sessionID,
     );
 
     return () => {
@@ -409,9 +412,16 @@ export function useAgentThread(
     (Boolean(sessionID) && startedID === sessionID) ||
     Boolean(sessionQuery.data?.session.turnRunning);
 
-  turnRunningRef.current = turnRunning;
+  // The server starts turns by itself only to deliver subagents' results to
+  // their parent and a parent's messages to a subagent.
+  const session = sessionQuery.data?.session;
 
-  useEffect(settleStreams, [turnRunning]);
+  const mayRunTurn =
+    !session || turnRunning || session.role === "subagent" || Boolean(session.subagents?.total);
+
+  needsStreamRef.current = mayRunTurn;
+
+  useEffect(settleStreams, [mayRunTurn]);
 
   return {
     sessionQuery,

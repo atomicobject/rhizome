@@ -14,6 +14,9 @@ import { VaultInvalidationBridge } from "./VaultInvalidationBridge";
 import { subscribeVaultEvents, type VaultEvent } from "./vaultEvents";
 
 import { FakeEventSource } from "../test/fakeEventSource";
+import { withOtherPage } from "../test/otherPage";
+
+const page = withOtherPage();
 
 describe("VaultInvalidationBridge", () => {
   beforeEach(() => {
@@ -108,23 +111,16 @@ describe("VaultInvalidationBridge", () => {
     expect(graphCalls).toHaveLength(1);
   });
 
-  it("refetches everything when a page that gave its stream up while loading is shown", async () => {
-    const otherPage = new BroadcastChannel("rhizome-event-streams");
-    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-    const { client, source } = mountWithCachedQueries();
+  it("refetches everything when a page that opened hidden, without a stream, is shown", async () => {
+    await page.hide();
+    const { client } = mountWithCachedQueries();
+    expect(FakeEventSource.instances).toHaveLength(0);
 
-    otherPage.postMessage("shown");
-    await waitFor(() => expect(source.closed).toBe(true));
-    visibility.mockReturnValue("visible");
-    act(() => {
-      document.dispatchEvent(new Event("visibilitychange"));
-      FakeEventSource.latest().open();
-    });
+    await act(page.show);
+    act(() => FakeEventSource.latest().open());
 
     expect(isInvalidated(client, queryKeys.ontology.summary())).toBe(true);
     expect(isInvalidated(client, globalGraphKey)).toBe(true);
-    visibility.mockRestore();
-    otherPage.close();
   });
 
   it("drops the pending graph invalidation when the stream reconnects", () => {
