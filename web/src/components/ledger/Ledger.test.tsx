@@ -219,6 +219,16 @@ describe("Ledger on a narrow page", () => {
     expect(leafTitle()).toBe("Leaf r3");
   });
 
+  it("opens the full record with Enter from the page that just opened", () => {
+    setWidth(390);
+    const onOpen = vi.fn();
+    render(<List onOpen={onOpen} />);
+
+    fireEvent.click(screen.getByRole("link", { name: "Row r3" }));
+    press("Enter");
+    expect(onOpen).toHaveBeenCalledWith("r3", { beside: false });
+  });
+
   it("goes back to the row it came from, by Back and by Escape", () => {
     setWidth(390);
     const { container } = render(<List />);
