@@ -9,7 +9,8 @@ import (
 	"path/filepath"
 	"runtime/metrics"
 	"testing"
-	"time"
+
+	"github.com/mattn/go-sqlite3"
 )
 
 const countTo = `WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x < ?) `
@@ -27,19 +28,37 @@ func openCancellationDB(t *testing.T) *sql.DB {
 
 func TestCancellationInterruptsRunningStepAndSparesNextQuery(t *testing.T) {
 	db := openCancellationDB(t)
+	conn, err := db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	const last = 50_000_000
+	var cancel context.CancelFunc
+	finished := false
+	if err := conn.Raw(func(raw any) error {
+		return raw.(*sqlite3.SQLiteConn).RegisterFunc("mark", func(x int64) int64 {
+			if x == 1 {
+				cancel()
+			}
+			finished = finished || x == last
+			return x
+		}, false)
+	}); err != nil {
+		t.Fatal(err)
+	}
 	for range 20 {
-		ctx, cancel := context.WithCancel(context.Background())
-		timer := time.AfterFunc(5*time.Millisecond, cancel)
+		var ctx context.Context
+		ctx, cancel = context.WithCancel(t.Context())
+		// One long step that cancels its own context when it starts.
 		var n int64
-		// One step that would run for hours.
-		err := db.QueryRowContext(ctx, countTo+`SELECT count(*) FROM c`, int64(1)<<40).Scan(&n)
-		timer.Stop()
+		err := conn.QueryRowContext(ctx, countTo+`SELECT count(CASE WHEN x IN (1, ?) THEN mark(x) END) FROM c`, last, last).Scan(&n)
 		cancel()
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("cancelled query: %v, want context.Canceled", err)
+		if !errors.Is(err, context.Canceled) || finished {
+			t.Fatalf("cancelled query: err=%v finished=%v, want an interrupted step", err, finished)
 		}
-		// The pool holds one connection, so a late interrupt would land here.
-		if err := db.QueryRowContext(t.Context(), countTo+`SELECT count(*) FROM c`, 1000).Scan(&n); err != nil || n != 1000 {
+		// A late interrupt would land on this next query of the same connection.
+		if err := conn.QueryRowContext(t.Context(), countTo+`SELECT count(*) FROM c`, 1000).Scan(&n); err != nil || n != 1000 {
 			t.Fatalf("query after cancellation: n=%d err=%v", n, err)
 		}
 	}
