@@ -154,23 +154,27 @@ func (s *Store) upsertIntelFTSRowsTx(ctx context.Context, tx *sql.Tx, rows []cod
 			return err
 		}
 	}
+	// Assign rowids here so the id map never has to find these rows again:
+	// matching on FTS5 columns scans the whole index.
+	var base int64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT rowid FROM intel_fts ORDER BY rowid DESC LIMIT 1), 0)`).Scan(&base); err != nil {
+		return err
+	}
 	ftsInsertStarted := time.Now()
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO intel_fts (item_type, item_id, path, title, body)
-		SELECT item_type, item_id, path, title, body
+		INSERT INTO intel_fts (rowid, item_type, item_id, path, title, body)
+		SELECT ? + rowid, item_type, item_id, path, title, body
 		FROM temp_intel_fts_rows
-	`); err != nil {
+		ORDER BY rowid
+	`, base); err != nil {
 		return err
 	}
 	indexingperf.ObserveLatency(ctx, indexingperf.CodepersistIntelFtsInsert, time.Since(ftsInsertStarted))
 	if _, err := tx.ExecContext(ctx, `
 		INSERT OR REPLACE INTO intel_fts_rowid (item_type, item_id, fts_rowid)
-		SELECT t.item_type, t.item_id, f.rowid
-		FROM temp_intel_fts_rows t
-		JOIN intel_fts f
-		  ON f.item_type = t.item_type
-		 AND f.item_id = t.item_id
-	`); err != nil {
+		SELECT item_type, item_id, ? + rowid
+		FROM temp_intel_fts_rows
+	`, base); err != nil {
 		return err
 	}
 	return nil
