@@ -1566,6 +1566,17 @@
     line-height: 19px;
   }
 
+  /* Beside its action, a phone's answer would wrap at three words a line. */
+  .rz-answer:has(> .rz-answer-action) {
+    grid-template-columns: var(--mark) minmax(0, 1fr);
+  }
+
+  .rz-answer > .rz-answer-action {
+    grid-column: 2;
+    justify-self: start;
+    margin-top: 9px;
+  }
+
   .rz-leaf-body {
     padding: 16px 16px 24px;
   }
