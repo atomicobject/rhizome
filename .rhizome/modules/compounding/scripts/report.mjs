@@ -30,6 +30,8 @@ function miningReport(root, store, state) {
     store: { root: realpathSync.native(root), path: resolve(store.dir), mode: taskTestState() ? "task-test" : state ? "isolated" : "repository" },
     lastRun: m ? {
       run: m.id, status: m.status,
+      // Mining holds the lock from start to finish, so an unfinished run without it was interrupted.
+      running: ["open", "stopped"].includes(m.status) && store.locked(),
       startedAt: m.startedAt ?? null, finishedAt: m.finishedAt ?? null,
       spend: m.spend ?? null,
       stoppedReason: m.stoppedReason ?? null, stoppedMessage: m.stoppedMessage ?? null,

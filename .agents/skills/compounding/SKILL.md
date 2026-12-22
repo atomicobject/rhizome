@@ -74,7 +74,7 @@ Options: `--since`/`--until YYYY-MM-DD` bound the sessions; later runs read only
 
 ### From the workspace
 
-The compounding workspace (the `compounding-workspace` view, Knowledge in the Notes sidebar) lets the person review recommendations as a checklist and copy one prompt for the ones they kept. That prompt lists `proposal:<cluster>` and `finding:<path>` references and states "The person reviewed these in the workspace and approves publishing them." Take that statement as the person's answer to step 4's publication question for each proposal it lists, and skip steps 2 and 3 for them:
+The compounding workspace (the `compounding-workspace` view, Knowledge in the Notes sidebar) shows the person each proposal with its evidence. They approve one, or send one request for everything they did not hold back. That prompt lists `proposal:<cluster>` and `finding:<path>` references and states "The person reviewed these in the workspace and approves publishing them." Take that statement as the person's answer to step 4's publication question for each proposal it lists, and skip steps 2 and 3 for them:
 
 - For each proposal, run `shards.mjs show <cluster>` and approve it as drafted with `--confirm-publish`, the revision the prompt lists for it, and the `head` that `show` printed. The statement covers only that revision: when `show` prints another, mining redrafted it after the person reviewed it, so present what changed and ask before approving. Never change its response or text; a proposal whose `response` is null needs the person to choose one.
 - For each finding, read its note.

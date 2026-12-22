@@ -1,417 +1,469 @@
-// The compounding workspace (SPEC-0124 US9): review recommendations as a
-// checklist and copy one agent prompt for the selected ones, read the
-// friction report, and see the memory the team has approved.
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+// The compounding workspace (SPEC-0124 US9): the proposals that wait for a
+// decision, then the approved work that is still open, what came back, what to
+// verify again, and the latest mining run, with the open one in the leaf.
+import { useCallback, useState, type ReactNode } from "react";
 import {
-  Count,
-  Dash,
-  Fact,
-  Facts,
-  MoreToggle,
-  NoteLink,
-  Section,
+  Answer,
+  Band,
+  Empty,
+  Flag,
+  Ledger,
+  Mark,
+  RelativeTime,
+  Row,
+  RowAction,
   SendToChatButton,
+  citeTarget,
   openView,
   sectionStatus,
-  setViewParams,
-  useActionCommand,
   useActionQuery,
+  useGraphQL,
+  useLedgerSelection,
+  useViewHeader,
   useViewParams,
   useViewRows,
-  useViewHeader,
+  type MarkFill,
 } from "@rhizome/kit";
-import { Button, Checkbox, Tabs, TabsContent, TabsList, TabsTrigger } from "@rhizome/ui";
+import { CirclePause, CirclePlay } from "lucide-react";
 import {
-  ItemDetail,
-  Person,
-  RESPONSES,
-  RESPONSE_LABEL,
-  RemoveControl,
+  ItemLeaf,
+  Prose,
+  RESPONSE_USE,
+  personOf,
+  plural,
+  responseLabel,
+  sentences,
+  shortDay,
+  useRequest,
   type Recommendation,
 } from "./parts.tsx";
-import { MiningStatus, type MiningData } from "./mining.tsx";
+import {
+  MINING,
+  MiningFact,
+  MiningLeaf,
+  MiningRow,
+  START_MINING,
+  miningState,
+  type MiningData,
+} from "./mining.tsx";
+import { StaleLeaf, StaleRow, staleId, type Stale } from "./stale.tsx";
 
-const TABS = ["recommendations", "health", "memory"];
+type Friction = {
+  ref: string;
+  response: string | null;
+  statement: string;
+  toolCalls?: number;
+  lastSeen?: string | null;
+  status?: "resolved" | "recurring";
+  completedOn?: string | null;
+  checkedThrough?: string | null;
+  episodes?: { date: string | null }[];
+};
+type Health = MiningData & { open: Friction[]; completed: Friction[] };
+
+const COLUMNS = [
+  { label: "Recommendation" },
+  { label: "Response", width: "118px" },
+  { label: "Tool calls", width: "68px", align: "end", narrow: "hide" },
+  { label: "Last seen", width: "68px", align: "end" },
+] as const;
+
+const USER = `query CompoundingCurrentUser { ontology { currentUser { found path } } }`;
+type UserRead = { ontology?: { currentUser?: { found: boolean; path?: string | null } } };
+
+const toggled = (set: Set<string>, id: string) => {
+  const next = new Set(set);
+  if (!next.delete(id)) next.add(id);
+  return next;
+};
+
+/** The finding a completed or hidden row names, as the leaf reads it. */
+const asFinding = (row: Friction): Recommendation => ({
+  ref: row.ref,
+  kind: "finding",
+  response: row.response,
+  summary: row.statement,
+  path: row.ref.slice("finding:".length),
+});
 
 export default function Workspace() {
-  const params = useViewParams() as { tab?: string; item?: string };
-  const tab = TABS.includes(params.tab ?? "") ? params.tab! : "recommendations";
-  // Held here, not in Recommendations, which unmounts on another tab: an
-  // item the person unchecked must stay unchecked when they come back.
-  const unchecked = useState<Set<string>>(new Set());
-  // The revision of each proposal the person has seen; a poll that brings a
-  // redraft does not replace it until they open the proposal again.
-  const reviewed = useState<Record<string, string>>({});
+  const list = useActionQuery<{ items: Recommendation[] }>("compounding/recommendations");
+  const report = useActionQuery<Health>("compounding/health");
+  const check = useActionQuery<Stale[]>("compounding/shards-check");
+  const user = useGraphQL<UserRead>(USER, undefined, { partial: true }).data?.ontology?.currentUser;
+  const linked = useViewParams().item;
+  // The record a link names, whose band starts open.
+  const [arrived] = useState(typeof linked === "string" ? linked : "");
+  const [bands, setBands] = useState<Record<string, boolean>>({});
+  const [held, setHeld] = useState<Set<string>>(new Set());
+  const [asked, setAsked] = useState<Set<string>>(new Set());
+  // The draft of each proposal the person has read. A redraft does not replace
+  // it until they open the proposal again, so it is never approved unread.
+  const [read, setRead] = useState<Record<string, string>>({});
+  const request = useRequest();
+  const approved = useApproved();
   const { shown } = useViewHeader(null);
+
+  const health = report.data;
+  const items = list.data?.items ?? [];
+  // The report's order is the most repeated first.
+  const friction = new Map(health?.open.map((row, k) => [row.ref, { ...row, rank: k }]));
+  const rank = (x: Recommendation) => friction.get(x.ref)?.rank ?? Infinity;
+  const ranked = [...items].sort((a, b) => rank(a) - rank(b) || 0);
+  const proposals = ranked.filter((x) => x.kind === "proposal");
+  const findings = ranked.filter((x) => x.kind === "finding");
+  const known = new Set(items.map((x) => x.ref));
+  const hidden = (health?.open ?? []).filter(
+    (row) => row.ref.startsWith("finding:") && !known.has(row.ref),
+  );
+  const recurring = (health?.completed ?? []).filter((row) => row.status === "recurring");
+  const done = (health?.completed ?? []).filter((row) => row.status !== "recurring");
+  const stale = check.data ?? [];
+  const mining = health && miningState(health);
+  const locked = mining === "running";
+
+  const revisionOf = (x: Recommendation) => read[x.ref] ?? x.revision;
+  const batch = items.filter((x) => !held.has(x.ref) && !asked.has(x.ref));
+  const batching = items.length > 1;
+  const toApprove = batch.filter((x) => x.kind === "proposal").length;
+  const toStart = batch.length - toApprove;
+
+  // What one request for everything asks: "Approve 6, start 3".
+  const all = [toApprove && `approve ${toApprove}`, toStart && `start ${toStart}`]
+    .filter(Boolean)
+    .join(", ")
+    .replace(/^./, (letter) => letter.toUpperCase());
+
+  // All three, so the first record is not a later band's while the others load.
+  const ready = !list.isPending && !report.isPending && !check.isPending;
+
+  const ItemRow = (x: Recommendation) => {
+    const cost = friction.get(x.ref);
+    const owner = personOf(x.assignee);
+    const sent = asked.has(x.ref);
+    const kept = held.has(x.ref);
+    const finding = x.kind === "finding";
+    const yours = !finding || (user?.found && owner?.path === user.path);
+    const fill: MarkFill = sent ? "half" : kept ? "dashed" : yours ? "solid" : "ring";
+    const label = `${finding ? "Finding" : "Proposal"}${
+      sent
+        ? ", with your agent"
+        : kept
+          ? ", held"
+          : finding
+            ? `, open${yours ? " and yours" : ""}`
+            : ", to decide"
+    }`;
+    const redrafted = x.revision && read[x.ref] && read[x.ref] !== x.revision;
+    return (
+      <Row
+        key={x.ref}
+        id={x.ref}
+        {...(x.path
+          ? citeTarget({
+              label: sentences(x.summary)[0],
+              inspection: { primary: { notePath: x.path, kind: "note" } },
+            })
+          : undefined)}
+        wrap
+        mark={<Mark kind={finding ? "commitment" : "decision"} fill={fill} label={label} />}
+        title={<Prose>{sentences(x.summary)[0]}</Prose>}
+        actions={
+          batching && (
+            <RowAction
+              icon={kept ? <CirclePlay /> : <CirclePause />}
+              label={kept ? "Include it in the request for everything" : "Hold it back"}
+              onClick={() => setHeld((set) => toggled(set, x.ref))}
+            />
+          )
+        }
+      >
+        <>
+          {responseLabel(x.response)}
+          {redrafted ? (
+            <>
+              <br />
+              <Flag tone="warning" label="open it to read the new draft">
+                Redrafted
+              </Flag>
+            </>
+          ) : (
+            owner && (
+              <>
+                <br />
+                {owner.name}
+              </>
+            )
+          )}
+        </>
+        {cost?.toolCalls ? cost.toolCalls.toLocaleString("en") : null}
+        {cost?.lastSeen ? <RelativeTime value={cost.lastSeen} /> : null}
+      </Row>
+    );
+  };
+
+  const FindingRow = (row: Friction) => {
+    const again = row.status === "recurring";
+    const seen = row.episodes?.length ?? 0;
+    return (
+      <Row
+        key={row.ref}
+        id={row.ref}
+        mark={
+          <Mark
+            kind="commitment"
+            fill={row.status ? "done" : "dashed"}
+            label={again ? "Done, but it came back" : row.status ? "Done" : "Hidden"}
+          />
+        }
+        title={<Prose>{sentences(row.statement)[0]}</Prose>}
+        detail={
+          again ? (
+            <Flag tone="risk" label="the finding was marked done">
+              Seen {plural(seen, "more time")} since it was done
+              {row.completedOn && ` on ${shortDay(row.completedOn)}`}
+            </Flag>
+          ) : (
+            row.completedOn &&
+            `Done ${shortDay(row.completedOn)}${
+              row.checkedThrough && row.checkedThrough >= row.completedOn
+                ? `, and not seen again by ${shortDay(row.checkedThrough)}`
+                : ""
+            }`
+          )
+        }
+      >
+        {responseLabel(row.response)}
+      </Row>
+    );
+  };
+
+  const sections: {
+    key: string;
+    title: string;
+    note?: ReactNode;
+    /** Starts closed: finished or set aside. */
+    quiet?: boolean;
+    ids: string[];
+    rows: () => ReactNode;
+  }[] = [
+    {
+      key: "decide",
+      title: "To decide",
+      note: proposals.length > 1 && "most repeated first",
+      ids: proposals.map((x) => x.ref),
+      rows: () => proposals.map(ItemRow),
+    },
+    {
+      key: "open",
+      title: "Approved, not done",
+      ids: findings.map((x) => x.ref),
+      rows: () => findings.map(ItemRow),
+    },
+    {
+      key: "again",
+      title: "Came back",
+      ids: recurring.map((row) => row.ref),
+      rows: () => recurring.map(FindingRow),
+    },
+    {
+      key: "verify",
+      title: "To verify again",
+      ids: stale.map(staleId),
+      rows: () => stale.map((x) => <StaleRow key={x.path} stale={x} />),
+    },
+    {
+      key: "done",
+      title: "Done",
+      quiet: true,
+      ids: done.map((row) => row.ref),
+      rows: () => done.map(FindingRow),
+    },
+    {
+      key: "hidden",
+      title: "Hidden by you",
+      quiet: true,
+      ids: hidden.map((row) => row.ref),
+      rows: () => hidden.map(FindingRow),
+    },
+  ];
+  const isOpen = ({ key, quiet, ids }: (typeof sections)[number]) =>
+    bands[key] ?? (!quiet || ids.includes(arrived));
+  const listed = sections.filter(({ ids }) => ids.length > 0);
+  const ids = listed.flatMap((section) => (isOpen(section) ? section.ids : []));
+  if (health?.lastRun) ids.push(MINING);
+
+  const selection = useLedgerSelection({ ids: ready ? ids : [], param: "item" });
+  const selected = selection.selected;
+  const row = items.find((x) => x.ref === selected);
+  const past = [...recurring, ...done, ...hidden].find((x) => x.ref === selected);
+  const staleOne = stale.find((x) => staleId(x) === selected);
+  const onRead = useCallback(
+    (revision: string) => selected && setRead((all) => ({ ...all, [selected]: revision })),
+    [selected],
+  );
+
+  const leaf =
+    selected === MINING && health ? (
+      <MiningLeaf data={health} />
+    ) : staleOne ? (
+      <StaleLeaf stale={staleOne} />
+    ) : (
+      selected && (
+        <ItemLeaf
+          itemRef={selected}
+          row={row ?? (past && asFinding(past))}
+          revision={row && revisionOf(row)}
+          onRead={onRead}
+          locked={locked}
+          asked={asked.has(selected)}
+          onAsked={() => setAsked((set) => new Set(set).add(selected))}
+          held={held.has(selected)}
+          batch={all}
+          onHold={batching ? () => setHeld((set) => toggled(set, selected)) : undefined}
+        />
+      )
+    );
+
+  const askAll = async () => {
+    const text = await request(batch.map((x) => ({ ref: x.ref, revision: revisionOf(x) })));
+    setAsked((set) => new Set([...set, ...batch.map((x) => x.ref)]));
+    return text;
+  };
+  const nothing = proposals.length + findings.length + recurring.length + stale.length === 0;
+  const never = ready && mining === "none" && ids.length === 0;
+
   return (
-    <main className="px-5 py-3 text-base">
-      <h1 className={shown ? "sr-only" : "mb-2 text-xl font-bold"}>Compounding</h1>
-      <MiningStatus />
-      <Tabs value={tab} onValueChange={(next) => setViewParams({ tab: next })}>
-        <TabsList>
-          <TabsTrigger value="recommendations">Recommendations</TabsTrigger>
-          <TabsTrigger value="health">Health</TabsTrigger>
-          <TabsTrigger value="memory">Memory</TabsTrigger>
-        </TabsList>
-        <TabsContent value="recommendations">
-          <Recommendations initial={params.item} unchecked={unchecked} reviewed={reviewed} />
-        </TabsContent>
-        <TabsContent value="health">
-          <Health />
-        </TabsContent>
-        <TabsContent value="memory">
-          <Memory />
-        </TabsContent>
-      </Tabs>
+    <main>
+      {!shown && <h1 className="sr-only">Compounding</h1>}
+      <Ledger
+        label="Recommendations"
+        what="recommendations"
+        columns={COLUMNS}
+        // No column head over an empty page.
+        cards={never}
+        status={
+          list.error ? sectionStatus(list) : ready ? { status: "ready" } : { status: "loading" }
+        }
+        partial={
+          list.error
+            ? undefined
+            : report.error
+              ? `The friction report and the mining run could not be read: ${report.error.message}`
+              : check.error
+                ? `What to verify again could not be read: ${check.error.message}`
+                : undefined
+        }
+        onRetry={() => {
+          void report.refetch();
+          void check.refetch();
+        }}
+        selection={selection}
+        leaf={ready && !list.error && leaf}
+        foot={approved}
+        answer={
+          ready &&
+          !list.error &&
+          !never && (
+            <Answer
+              verdict={
+                proposals.length
+                  ? `${plural(proposals.length, "proposal")} ${proposals.length === 1 ? "waits" : "wait"} for your decision.`
+                  : findings.length
+                    ? `No proposal waits for you, and ${plural(findings.length, "approved finding")} ${findings.length === 1 ? "is" : "are"} still open.`
+                    : nothing
+                      ? "Nothing waits for you."
+                      : "No proposal waits for you."
+              }
+              mark={
+                nothing && mining !== "failed" ? (
+                  <Mark fill="done" color="var(--success)" label="All clear" />
+                ) : undefined
+              }
+              action={
+                batching &&
+                (batch.length > 1 || asked.size > 0) && (
+                  <SendToChatButton
+                    size="sm"
+                    disabled={!batch.length || locked}
+                    label={all || "All sent"}
+                    text={askAll}
+                  />
+                )
+              }
+            >
+              {health?.lastRun ? (
+                <MiningFact data={health} onOpen={() => selection.select(MINING)} />
+              ) : (
+                health && "No agent sessions have been mined in this repository yet."
+              )}
+            </Answer>
+          )
+        }
+      >
+        {listed.map((section) => [
+          <Band
+            key={section.key}
+            title={section.title}
+            count={section.ids.length}
+            note={section.note}
+            open={isOpen(section)}
+            onToggle={() => setBands((all) => ({ ...all, [section.key]: !isOpen(section) }))}
+          />,
+          isOpen(section) && section.rows(),
+        ])}
+        {health?.lastRun && [
+          <Band key="mining" title="Latest mining run" />,
+          <MiningRow key="run" data={health} />,
+        ]}
+        {never && (
+          <Empty title="No agent sessions have been mined yet">
+            <p>
+              Mining reads this repository's past agent sessions and proposes one response to each
+              lesson it can confirm. You decide on them here.
+            </p>
+            <Responses />
+            <p>
+              <SendToChatButton size="sm" mode="draft" label="Start mining" text={START_MINING} />
+            </p>
+          </Empty>
+        )}
+      </Ledger>
     </main>
   );
 }
 
-function Recommendations({
-  initial,
-  unchecked: [unchecked, setUnchecked],
-  reviewed: [reviewed, setReviewed],
-}: {
-  initial?: string;
-  unchecked: [Set<string>, Dispatch<SetStateAction<Set<string>>>];
-  reviewed: [Record<string, string>, Dispatch<SetStateAction<Record<string, string>>>];
-}) {
-  const query = useActionQuery("compounding/recommendations", {});
-  const promptCommand = useActionCommand("compounding/prompt");
-  const items = ((query.data as { items?: Recommendation[] })?.items ?? []) as Recommendation[];
-  const [open, setOpen] = useState<Set<string>>(new Set(initial ? [initial] : []));
-  useEffect(() => {
-    const unseen = items.filter((x) => x.revision && !(x.ref in reviewed));
-    if (unseen.length)
-      setReviewed((r) => ({
-        ...r,
-        ...Object.fromEntries(unseen.map((x) => [x.ref, x.revision!])),
-      }));
-  }, [items, reviewed, setReviewed]);
-  const redrafted = (x: Recommendation) =>
-    Boolean(x.revision && reviewed[x.ref] && reviewed[x.ref] !== x.revision);
-  // A proposal goes with the revision the person reviewed, so a redraft since is refused.
-  const selected = items
-    .filter((x) => !unchecked.has(x.ref))
-    .map((x) => {
-      const revision = reviewed[x.ref] ?? x.revision;
-      return revision ? `${x.ref}@${revision}` : x.ref;
-    });
-  const toggle = (set: Set<string>, ref: string) => {
-    const next = new Set(set);
-    next.has(ref) ? next.delete(ref) : next.add(ref);
-    return next;
-  };
-  const groups = [...RESPONSES, "none"]
-    .map((r) => ({ response: r, items: items.filter((x) => (x.response ?? "none") === r) }))
-    .filter((g) => g.items.length);
-
-  const buildPrompt = async () => {
-    const { prompt } = (await promptCommand.mutateAsync({ items: selected })) as {
-      prompt: string;
-    };
-    return prompt;
-  };
-
+/** The five responses, for a reader who has not seen a proposal yet. */
+function Responses() {
   return (
-    <Section
-      title="Recommendations"
-      count={items.length}
-      caption="Checked items go into one prompt for your agent. Removing one changes only your own review."
-      status={sectionStatus(query)}
-      what="recommendations"
-      empty={
-        items.length
-          ? undefined
-          : "No recommendations to review. Health shows what mining examined and what still awaits verification."
-      }
-      controls={
-        <SendToChatButton
-          variant="primary"
-          size="sm"
-          disabled={!selected.length}
-          count={selected.length}
-          text={buildPrompt}
-        />
-      }
-    >
-      {() => (
-        <>
-          {groups.map((g) => (
-            <div key={g.response} className="pt-2">
-              <h3 className="flex items-baseline gap-2 text-sm font-semibold">
-                {RESPONSE_LABEL[g.response]} <Count>{g.items.length}</Count>
-              </h3>
-              <ul className="divide-y divide-[var(--border-faint)]">
-                {g.items.map((x) => (
-                  <li key={x.ref} className="py-1">
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        aria-label={`Include ${x.title}`}
-                        checked={!unchecked.has(x.ref)}
-                        onCheckedChange={() => setUnchecked((s) => toggle(s, x.ref))}
-                      />
-                      <button
-                        className="min-w-0 flex-1 truncate text-left"
-                        aria-expanded={open.has(x.ref)}
-                        onClick={() => {
-                          // Opening a proposal shows its current draft, which the person then has reviewed.
-                          if (!open.has(x.ref) && x.revision)
-                            setReviewed((r) => ({ ...r, [x.ref]: x.revision! }));
-                          setOpen((s) => toggle(s, x.ref));
-                        }}
-                      >
-                        {x.title}
-                      </button>
-                      {redrafted(x) ? (
-                        <span className="shrink-0 text-xs text-[var(--warning-ink)]">
-                          redrafted; open it to review
-                        </span>
-                      ) : null}
-                      <span className="shrink-0 text-xs text-muted-foreground">
-                        {x.kind === "finding" ? (
-                          <>
-                            finding · <Person link={x.assignee} />
-                          </>
-                        ) : x.status === "missing" ? (
-                          "approved before, file missing"
-                        ) : (
-                          `proposal · tier ${x.tier} · ${x.families} families`
-                        )}
-                      </span>
-                      <RemoveControl item={x} revision={reviewed[x.ref] ?? x.revision} />
-                    </div>
-                    {open.has(x.ref) ? (
-                      <div className="py-1 pl-7">
-                        <ItemDetail itemRef={x.ref} />
-                      </div>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </>
-      )}
-    </Section>
+    <dl className="my-3 grid grid-cols-[84px_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-0 border-y border-solid border-[var(--rule-faint)] py-3">
+      {Object.entries(RESPONSE_USE).map(([response, use]) => [
+        <dt key={response} className="font-medium text-foreground">
+          {responseLabel(response)}
+        </dt>,
+        <dd key={`${response}:use`} className="m-0">
+          {use}
+        </dd>,
+      ])}
+    </dl>
   );
 }
 
-type HealthRow = {
-  ref: string;
-  response: string | null;
-  statement: string;
-  families: number;
-  familiesApproximate?: boolean;
-  sessions?: number;
-  toolCalls?: number;
-  lastSeen?: string | null;
-  status?: string;
-  completedOn?: string | null;
-};
-type HealthData = MiningData & {
-  open: HealthRow[];
-  completed: HealthRow[];
-};
-
-const openItem = (ref: string) =>
-  openView("compounding-item", { kind: "standalone" }, { item: ref });
-
-function Health() {
-  const query = useActionQuery("compounding/health", {});
-  const h = query.data as HealthData | undefined;
-  const [more, setMore] = useState(false);
-  const recurring = h?.completed.filter((c) => c.status === "recurring") ?? [];
-  const open = h?.open ?? [];
-  const shown = more ? open : open.slice(0, 10);
-  return (
-    <>
-      <MiningStatus detail />
-      {h ? (
-        <Facts>
-          <Fact value={open.length}>open</Fact>
-          <Fact tone={recurring.length ? "risk" : undefined} value={recurring.length}>
-            recurring
-          </Fact>
-        </Facts>
-      ) : null}
-      <Section
-        title="Where agents lose effort"
-        count={open.length}
-        caption="Open findings and pending proposals, ranked by families, then sessions, then tool calls."
-        status={sectionStatus(query)}
-        what="the friction report"
-        empty={open.length ? undefined : "No open friction."}
-      >
-        {() => (
-          <>
-            <HealthRows rows={shown} />
-            {open.length > 10 ? (
-              <MoreToggle hidden={open.length - 10} open={more} onToggle={() => setMore(!more)} />
-            ) : null}
-          </>
-        )}
-      </Section>
-      <Section
-        title="Completed"
-        count={h?.completed.length}
-        status={sectionStatus(query)}
-        what="completed findings"
-        empty={h?.completed.length ? undefined : "No completed findings yet."}
-      >
-        {() => <HealthRows rows={h!.completed} />}
-      </Section>
-    </>
+/** What approving has built up, and where to read it. */
+function useApproved() {
+  const total = (query: ReturnType<typeof useViewRows>) => query.data?.pageInfo?.total ?? 0;
+  const shards = total(useViewRows("context-shards", { page: { first: 1 } }));
+  const findings = total(useViewRows("agent-findings", { page: { first: 1 } }));
+  const link = (view: string, text: string) => (
+    <button type="button" className="rz-text-button" onClick={() => openView(view)}>
+      {text}
+    </button>
   );
-}
-
-function HealthRows({ rows }: { rows: HealthRow[] }) {
+  if (!shards && !findings) return undefined;
   return (
-    <ul className="divide-y divide-[var(--border-faint)]">
-      {rows.map((r) => (
-        <li key={r.ref} className="flex items-baseline gap-2 py-1">
-          <button
-            className="min-w-0 flex-1 truncate text-left text-link"
-            onClick={() => openItem(r.ref)}
-          >
-            {r.statement}
-          </button>
-          <span className="shrink-0 text-xs text-muted-foreground">
-            {RESPONSE_LABEL[r.response ?? "none"]}
-            {r.status ? (
-              <span className={r.status === "recurring" ? "text-risk" : undefined}>
-                {" "}
-                · {r.status}
-              </span>
-            ) : (
-              ` · ${r.familiesApproximate ? "~" : ""}${r.families} families · ${r.sessions} sessions · ${r.toolCalls} tool calls`
-            )}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-type Row = {
-  ref: { notePath: string };
-  path?: string;
-  title?: string;
-  fields?: Record<string, unknown>;
-};
-
-const PAGE = 100;
-
-function Memory() {
-  // Each list grows a page at a time with Show more.
-  const [shardPages, setShardPages] = useState(1);
-  const [findingPages, setFindingPages] = useState(1);
-  const shards = useViewRows("context-shards", {
-    variant: "table",
-    page: { first: PAGE * shardPages },
-  });
-  const findings = useViewRows("agent-findings", {
-    variant: "table",
-    page: { first: PAGE * findingPages },
-  });
-  const check = useActionQuery("compounding/shards-check", {});
-  const attention =
-    (check.data as { path: string; statement: string; reasons: string[] }[] | undefined) ?? [];
-  const shardRows = (shards.data?.rows ?? []) as Row[];
-  const findingRows = (findings.data?.rows ?? []) as Row[];
-  return (
-    <>
-      <Section
-        title="Needs attention"
-        count={attention.length}
-        caption="Shards and guard rules to re-verify. Ask your agent to maintain them with the compounding skill."
-        status={sectionStatus(check)}
-        what="shards to re-verify"
-        empty={attention.length ? undefined : "Every shard is current."}
-      >
-        {() => (
-          <ul className="divide-y divide-[var(--border-faint)]">
-            {attention.map((a) => (
-              <li key={a.path} className="py-1">
-                <NoteLink path={a.path}>{a.statement}</NoteLink>
-                <span className="text-xs text-risk"> · {a.reasons.join("; ")}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
-      <MemoryRows
-        title="Context shards"
-        query={shards}
-        rows={shardRows}
-        total={shards.data?.pageInfo?.total}
-        more={shards.data?.pageInfo?.hasMore ? () => setShardPages((n) => n + 1) : undefined}
-        field="kind"
-        what="context shards"
-        empty="No approved shards yet."
-      />
-      <MemoryRows
-        title="Agent findings"
-        query={findings}
-        rows={findingRows}
-        total={findings.data?.pageInfo?.total}
-        more={findings.data?.pageInfo?.hasMore ? () => setFindingPages((n) => n + 1) : undefined}
-        field="response"
-        what="agent findings"
-        empty="No findings yet."
-      />
-    </>
-  );
-}
-
-function MemoryRows({
-  title,
-  query,
-  rows,
-  total,
-  more,
-  field,
-  what,
-  empty,
-}: {
-  title: string;
-  query: Parameters<typeof sectionStatus>[0];
-  rows: Row[];
-  total?: number;
-  more?: () => void;
-  field: string;
-  what: string;
-  empty: string;
-}) {
-  return (
-    <Section
-      title={title}
-      count={total ?? rows.length}
-      status={sectionStatus(query)}
-      what={what}
-      empty={rows.length ? undefined : empty}
-    >
-      {() => (
-        <>
-          <ul className="divide-y divide-[var(--border-faint)]">
-            {rows.map((r) => (
-              <li key={r.ref.notePath} className="flex items-baseline gap-2 py-1">
-                <NoteLink path={r.ref.notePath} className="min-w-0 flex-1 truncate">
-                  {String(r.fields?.summary ?? r.title ?? r.ref.notePath)}
-                </NoteLink>
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {r.fields?.[field] ? String(r.fields[field]) : <Dash />}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {more ? (
-            <Button variant="ghost" size="sm" onClick={more}>
-              Show more ({rows.length} of {total})
-            </Button>
-          ) : null}
-        </>
-      )}
-    </Section>
+    <span>
+      Approved so far: {link("context-shards", plural(shards, "context shard"))} and{" "}
+      {link("agent-findings", plural(findings, "agent finding"))}
+    </span>
   );
 }
