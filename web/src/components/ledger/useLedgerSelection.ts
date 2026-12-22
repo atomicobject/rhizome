@@ -123,7 +123,12 @@ export function useLedgerSelection({
       pending.send = undefined;
 
       // The page may have gone to another list, which has no such record.
-      if (id !== null && ids.includes(id) && !latest.current.ids.includes(id)) return;
+      if (id !== null && ids.includes(id) && !latest.current.ids.includes(id)) {
+        reported.current = [];
+
+        return;
+      }
+
       pending.at = Date.now();
       reported.current.push(id);
       latest.current.onChange?.(id, { replace });

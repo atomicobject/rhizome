@@ -137,6 +137,10 @@ describe("useLedgerSelection with a stored value", () => {
     rerender({ ids: ["x", "y"], onChange });
     act(() => void vi.runAllTimers());
     expect(onChange.mock.calls).toEqual([["b", { replace: true }]]);
+
+    // Back to the first list opens the record its address names.
+    rerender({ ids: ["a", "b", "c"], value: "b", onChange });
+    expect(result.current.selected).toBe("b");
   });
 
   it("pushes at once when a page opens over the list", () => {

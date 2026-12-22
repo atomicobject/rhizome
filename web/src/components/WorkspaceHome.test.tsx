@@ -181,8 +181,9 @@ function renderHome(services: Partial<Parameters<typeof HomeTab>[0]> = {}) {
     ...services,
   };
 
-  const rendered = renderWithQueryClient(
+  const tab = (active: boolean) => (
     <HomeTab
+      active={active}
       summary={null}
       selection={location.selection}
       selectedType="__all__"
@@ -190,8 +191,10 @@ function renderHome(services: Partial<Parameters<typeof HomeTab>[0]> = {}) {
       editSession={{ session: null, replaceOps: async () => undefined, vaultKey: "vault" }}
       onStageOps={async () => undefined}
       {...props}
-    />,
+    />
   );
+
+  const rendered = renderWithQueryClient(tab(true));
 
   act(() =>
     rendered.queryClient.setQueryData(queryKeys.status(), {
@@ -199,7 +202,7 @@ function renderHome(services: Partial<Parameters<typeof HomeTab>[0]> = {}) {
     }),
   );
 
-  return { ...rendered, ...props };
+  return { ...rendered, ...props, hide: () => rendered.rerender(tab(false)) };
 }
 
 const table = (name = "Home") => screen.findByRole("table", { name });
@@ -283,6 +286,19 @@ describe("All notes Home", () => {
     http.json("GET", "/api/v1/find", { items: [] });
     renderHome();
     expect(await leaf("Field guide")).toBeVisible();
+  });
+
+  it("leaves the address to the tab opened while its own waits to be written", async () => {
+    registerReads(mixed);
+    const home = renderHome();
+    const list = await table();
+    fireEvent.click(await within(list).findByRole("link", { name: "Field guide" }));
+    fireEvent.click(await within(list).findByRole("link", { name: "Search spec" }));
+
+    window.history.replaceState(null, "", "/notes?note=other.md");
+    home.hide();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(window.location.search).toBe("?note=other.md");
   });
 
   it("says where to type fields in a vault without types, and lists notes by folder", async () => {
