@@ -339,3 +339,17 @@ export function tabKeyTarget(key: string, index: number, count: number): number 
 
   return null;
 }
+
+/**
+ * A ref for the selected tab. On a phone a row of tabs scrolls sideways, so
+ * the open one comes into view, once the header has settled its layout.
+ */
+export function selectedTabRef(tab: HTMLElement | null) {
+  if (!tab) return;
+
+  const frame = requestAnimationFrame(() =>
+    tab.scrollIntoView?.({ block: "nearest", inline: "nearest" }),
+  );
+
+  return () => cancelAnimationFrame(frame);
+}

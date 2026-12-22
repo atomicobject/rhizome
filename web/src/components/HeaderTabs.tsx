@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useId } from "react";
 
-import { tabKeyTarget } from "./focusManagement";
+import { selectedTabRef, tabKeyTarget } from "./focusManagement";
 
 /**
  * The tab pattern in a page's header: one Tab stop, and arrows move and open.
@@ -37,6 +37,7 @@ export function HeaderTabs<Tab extends string>({
       {tabs.map((tab, index) => (
         <button
           key={tab.id}
+          ref={tab.id === active ? selectedTabRef : undefined}
           id={`${prefix}${tab.id}`}
           type="button"
           role="tab"

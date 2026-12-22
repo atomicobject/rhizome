@@ -116,3 +116,10 @@ test("on a phone, a band whose name is cut short keeps the whole of its count", 
 
   expect(cut).toEqual([]);
 });
+
+test("on a phone, the open page's tab is in view", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(area("curation", { tab: "coverage" }));
+
+  await expect(page.getByRole("tab", { name: "Invariant coverage" })).toBeInViewport({ ratio: 1 });
+});

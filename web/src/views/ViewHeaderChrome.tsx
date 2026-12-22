@@ -3,6 +3,7 @@
 // Every action is one of the line's quiet tools, wherever the view placed it.
 // A switch placed in the tabs is the page's sections, beside its title.
 // The frame host draws it for the page on screen and sends choices back.
+import { selectedTabRef } from "../components/focusManagement";
 import { ArrowUpLeft, CircleHelp, Link2, ListFilter, Network, Search } from "lucide-react";
 import { useId, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
@@ -95,6 +96,7 @@ function PageTabs({
       {options.map((option, index) => (
         <button
           key={option.value}
+          ref={index === current ? selectedTabRef : undefined}
           type="button"
           role="tab"
           aria-selected={index === current}

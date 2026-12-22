@@ -9,6 +9,7 @@
 - Agentic Engineering pages are rebuilt. A spec or an effort opens with where it stands, an effort follows its delivery stages, and every list works from the keyboard. The sidebar panel shows what is in hand.
 - Tasks opens with what needs you, and a task's runs, conversation, and settings are tabs. A new **All chats** page lists every chat with its last question and answer. Ontology has a list of types beside the map, and Explorer shows source with line numbers.
 - Compounding is one review list, with the evidence beside each proposal. Action Items keeps due dates in view on a phone, and Uncovered Requirements starts with the accepted and candidate requirements that no criterion covers.
+- Both knowledge base starters are rebuilt: every page is a list with the open record beside it and starts with what it found, and Boards, Atlas, Strata, and Structure fill the window. Comparing two claims is one page with both side by side. If you edited your installed copies of these views, `rzm init` asks which version to keep.
 - Tables, cards, and boards share one design, with the open record beside the list. Long lists answer the keyboard about three times faster, records name their note by its title, and board columns follow the order a schema gives with `@view(order:)`.
 - In GraphQL, the response no longer covers the Run button when Docs or History is open in a narrow window. Page titles no longer disappear when your system reduces motion.
 - The Rhizome Cloud reader has the same lists and page header, and its note page has more room on a phone.
