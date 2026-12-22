@@ -180,8 +180,8 @@ function RankedSearchWorkspace({
       value: location.record,
       onChange: location.onRecordChange,
     }),
-    // The keys still move through the results on screen, as when a later page fails.
-    ids: seeking && previewing ? NO_IDS : ids,
+    // The keys wait for the full order, then move through the results on screen even while seeking.
+    ids: previewing ? NO_IDS : ids,
   };
 
   const open = results.find(({ id }) => id === selection.selected)?.match;

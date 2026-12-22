@@ -448,6 +448,8 @@ describe("SearchWorkspace", () => {
       );
       expect(screen.queryByRole("article")).toBeNull();
       expect(http.count("GET", "/api/v1/nodes/preview")).toBe(0);
+      fireEvent.keyDown(document.body, { key: "j" });
+      expect(new URLSearchParams(window.location.search).get("record")).toBeNull();
 
       full.resolve({ count: 2, total: 2, matches: [best, early] });
       await waitFor(() => expect(leaf()).toHaveAccessibleName("Best match"));
