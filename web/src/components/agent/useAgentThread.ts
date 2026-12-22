@@ -151,6 +151,7 @@ export function useAgentThread(
   const describePageRef = useRef(describePage);
   const onTreeEventRef = useRef(onTreeEvent);
   const mounted = useRef(true);
+  const turnRunningRef = useRef(false);
 
   useEffect(() => {
     mounted.current = true;
@@ -301,6 +302,8 @@ export function useAgentThread(
         if (reconnected)
           queryClient.invalidateQueries({ queryKey: queryKeys.agent.tree(sessionID) });
       },
+      // A running turn may ask for the page's text, hidden or not.
+      () => turnRunningRef.current,
     );
 
     return () => {
@@ -401,16 +404,20 @@ export function useAgentThread(
 
   const current = thread.sessionID === sessionID;
 
+  /** A turn runs: one this window started, or one the server reports. */
+  const turnRunning =
+    (Boolean(sessionID) && startedID === sessionID) ||
+    Boolean(sessionQuery.data?.session.turnRunning);
+
+  turnRunningRef.current = turnRunning;
+
   return {
     sessionQuery,
     messages: current ? thread.messages : [],
     events: current ? thread.events : [],
     isSending,
     sendingID,
-    /** A turn runs: one this window started, or one the server reports. */
-    turnRunning:
-      (Boolean(sessionID) && startedID === sessionID) ||
-      Boolean(sessionQuery.data?.session.turnRunning),
+    turnRunning,
     send,
   };
 }

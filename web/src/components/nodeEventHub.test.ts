@@ -1,5 +1,3 @@
-// @vitest-environment node
-
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { NodeEvent, NodeRef } from "../api/types";

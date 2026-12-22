@@ -161,7 +161,10 @@ export function VaultInvalidationBridge() {
       for (const command of commands) run(command);
     };
 
-    const stop = openReconnectingEventSource(getPublicEventsUrl(), (source) => {
+    const stop = openReconnectingEventSource(getPublicEventsUrl(), (source, reconnected) => {
+      // Also after a hidden page gave its stream up, which is no error.
+      if (reconnected) dispatch({ type: "streamFailed" });
+
       if (!isCallable(source.addEventListener)) {
         source.close();
 
