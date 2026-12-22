@@ -8,6 +8,7 @@ status: complete
 closed-at: "2026-12-22T16:49:26Z"
 summary: "Show every agent chat in one quiet transcript with inline chips, and let a person steer, queue into, and retry a turn from any of them."
 governing-specs: ["[[docs/specs/product/in-app-chat|SPEC-0140]]"]
+pull-requests: ["#321"]
 ---
 
 # Agent chat transcript, chips, and steering
