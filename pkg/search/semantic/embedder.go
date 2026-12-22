@@ -135,7 +135,7 @@ func embedOnce(ctx context.Context, provider embeddings.Provider, text string) (
 		}
 	}
 	indexingperf.AddCount(ctx, indexingperf.ProviderCalls, 1)
-	vecs, err := provider.EmbedTexts(ctx, []string{text})
+	vecs, err := provider.EmbedTexts(embeddings.ForQuery(ctx), []string{text})
 	if err != nil {
 		return nil, err
 	}

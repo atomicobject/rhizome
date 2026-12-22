@@ -3,6 +3,7 @@ package validate
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -73,6 +74,11 @@ func RunSuiteOncePrepared(ctx context.Context, opts ScanOptions, preparedRuntime
 	start := time.Now()
 	executionCtx := *runCtx
 	executionCtx.unresolvedLinks = &sharedUnresolvedLinkScan{}
+	if slices.Contains(checks, CheckBrokenLinks) || slices.Contains(checks, CheckPlaceholderLinks) {
+		historyCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		executionCtx.unresolvedLinks.history = startLinkHistory(historyCtx, runCtx.VaultDef.BasePath())
+	}
 	if len(opts.postcheckPaths) > 0 {
 		executionCtx.postcheckPaths = make(map[string]struct{}, len(opts.postcheckPaths))
 		for _, notePath := range opts.postcheckPaths {

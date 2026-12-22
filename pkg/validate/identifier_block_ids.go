@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/ontology"
@@ -27,6 +28,10 @@ type identifierBlockIDMigration struct {
 // eager "every embedded node needs a generated anchor" policy.
 func RunIdentifierBlockIDMigration(ctx context.Context, runCtx RunContext, runtime *ontology.Runtime) ([]Issue, []FixAction, error) {
 	if runtime == nil || runtime.Schema == nil {
+		return nil, nil, nil
+	}
+	propertyNames := ontology.EmbeddedIdentifierPropertyNames(runtime.Schema)
+	if len(propertyNames) == 0 {
 		return nil, nil, nil
 	}
 	sources, err := markdownValidationSources(ctx, runCtx)
@@ -54,7 +59,7 @@ func RunIdentifierBlockIDMigration(ctx context.Context, runCtx RunContext, runti
 			continue
 		}
 		content := getContent(notePath)
-		if strings.TrimSpace(content) == "" {
+		if !mayAuthorProperty(content, propertyNames) {
 			continue
 		}
 		snapshot, err := ontology.BuildDocumentSnapshot(notePath, content, time.Time{})
@@ -206,6 +211,31 @@ func RunIdentifierBlockIDMigration(ctx context.Context, runCtx RunContext, runti
 		})
 	}
 	return issues, fixes, nil
+}
+
+// mayAuthorProperty reports whether content writes any of the names directly
+// before `::`. Authored embedded identifiers always do, so a note without one
+// needs no structural parse. It over-matches on purpose: code blocks and longer
+// keys that end in a name still reach the real parser.
+func mayAuthorProperty(content string, names []string) bool {
+	for {
+		key, rest, found := strings.Cut(content, "::")
+		if !found {
+			return false
+		}
+		key = strings.TrimSpace(key)
+		for _, name := range names {
+			start := len(key)
+			for range name {
+				_, size := utf8.DecodeLastRuneInString(key[:start])
+				start -= size
+			}
+			if strings.EqualFold(key[start:], name) {
+				return true
+			}
+		}
+		content = rest
+	}
 }
 
 // firstIdentifierValue returns the first authored identifier value on the

@@ -422,8 +422,8 @@ func (p *voyageProvider) doEmbeddingRequestWithRetry(ctx context.Context, body [
 				return nil, fmt.Errorf("network error before adaptive recovery: %w", lastErr)
 			}
 			httpAttempts++
-			// Non-transient errors: use normal retry count
-			if httpAttempts >= maxAttempts {
+			// Non-transient errors: use normal retry count, but a search does not wait for a missing network.
+			if httpAttempts >= maxAttempts || IsQuery(ctx) && connectionImpossible(err) {
 				return nil, lastErr
 			}
 		} else if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {

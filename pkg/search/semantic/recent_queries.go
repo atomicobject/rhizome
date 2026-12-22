@@ -21,6 +21,9 @@ const recentQueryLimit = 128
 // changed embedding configuration builds a new provider, and so an empty memory.
 // Errors and unusable vectors are not kept. Indexing uses the provider
 // underneath, which keeps document vectors out.
+//
+// shortcut: searches that overlap on a new text each send it. Share the pending
+// request, as QueryEmbeddingMemo does, if that shows up in provider calls.
 type RecentQueries struct {
 	embeddings.Provider
 	mu      sync.Mutex

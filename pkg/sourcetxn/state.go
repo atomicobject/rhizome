@@ -25,6 +25,7 @@ type preparedTransaction struct {
 	Manifest       Manifest
 	Files          []fileState
 	Installed      int
+	syncs          transactionSyncs
 }
 
 type Hooks struct {
