@@ -21,6 +21,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	sqlite "github.com/atomicobject/rhizome/pkg/store"
+	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
 
@@ -356,6 +357,65 @@ type Decision @node(matches: ["tag:decision"]) { title: String }
 			edges, err := fresh.store.OntologyEdgesForPaths(t.Context(), []string{"notes/spec.md"}, false, "", 0)
 			require.NoError(t, err)
 			require.NotEmpty(t, edges, "a fresh build must have the relation")
+		})
+	}
+}
+
+// A section link the graph cannot settle leaves no edge to its target, so a note
+// that changes type and shape in one save must rebuild its neighbors' neighbors.
+func TestRetypedAndReshapedTargetReachesUnsettledSectionLinks(t *testing.T) {
+	t.Parallel()
+	const alias, tag = "aliases: [Shared]\n", "tags: [decision]\n"
+	note := func(properties, body string) string {
+		if properties != "" {
+			properties = "---\n" + properties + "---\n"
+		}
+		return properties + body
+	}
+	for _, tt := range []struct {
+		name, links, reference string
+		source, before, after  string
+	}{
+		{"ambiguous alias gains its type", obsidian.LinkTypeBoth, "[[Shared]]",
+			note(alias, "# Source\n\n[[target]]\n"), note(alias, "# Target\n\n## Old\n"), note(alias+tag, "# Target\n\n## New\n")},
+		{"ambiguous alias loses one type", obsidian.LinkTypeBoth, "[[Shared]]",
+			note(alias+tag, "# Source\n\n[[target]]\n"), note(alias+tag, "# Target\n\n## Old\n"), note(alias, "# Target\n\n## New\n")},
+		{"ambiguous alias gains its type and a link", obsidian.LinkTypeBoth, "[[Shared]]",
+			note(alias, "# Source\n\n[[target]]\n"), note(alias, "# Target\n"), note(alias+tag, "# Target\n\n[[untouched]]\n")},
+		{"link syntax the vault does not index", obsidian.LinkTypeWikilinks, "[D](target.md)",
+			"# Source\n\n[[target]]\n", "# Target\n\n## Old\n", note(tag, "# Target\n\n## New\n")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f, fresh := newFixture(t), newFixture(t)
+			for _, fx := range []*fixture{f, fresh} {
+				fx.request.VaultDefinition.Links = tt.links
+				writeFixtureNote(t, fx, ".rhizome/ontology/schema.graphql", `
+type Spec @node(paths: ["notes/spec.md"]) {
+  requirements: Requirements @contains(level: H2, heading: "Requirements")
+}
+type Requirements implements Section {
+  decisions: [Decision!] @neighbors(direction: OUTBOUND, type: "Decision", scope: SUBTREE)
+}
+type Decision @node(matches: ["tag:decision"]) { title: String }
+`)
+				writeFixtureNote(t, fx, "notes/source.md", tt.source)
+				writeFixtureNote(t, fx, "notes/spec.md", "# Spec\n\n[[source]]\n\n## Requirements\n\n"+tt.reference+"\n")
+			}
+			writeFixtureNote(t, f, "notes/target.md", tt.before)
+			f.publish(t, f.request)
+			scoped := f.request
+			scoped.Paths = []paths.RelPath{"notes/target.md"}
+			writeFixtureNote(t, f, "notes/target.md", tt.after)
+			require.False(t, f.publish(t, scoped).FullDiscovery)
+			writeFixtureNote(t, fresh, "notes/target.md", tt.after)
+			fresh.publish(t, fresh.request)
+			requireSamePublishedStructure(t, f, fresh)
+			edges, err := fresh.store.OntologyEdgesForPaths(t.Context(), []string{"notes/spec.md"}, false, "", 0)
+			require.NoError(t, err)
+			require.True(t, slices.ContainsFunc(edges, func(e sqlite.OntologyEdgeRow) bool {
+				return e.SrcPath == "notes/spec.md" && e.RelationName == "decisions"
+			}), "a fresh build must have the relation; have %v", edges)
 		})
 	}
 }

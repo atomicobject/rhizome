@@ -1,10 +1,48 @@
 package ontology
 
 import (
+	"context"
+	"errors"
 	"maps"
 
+	"github.com/atomicobject/rhizome/pkg/notemeta"
+	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 )
+
+// NoteTypesChange reports whether any edited source resolves to a different root
+// type than its published one.
+func NoteTypesChange(ctx context.Context, store *semdb.Store, vaultRoot string, edited []notemeta.NoteSourceSnapshot) (bool, error) {
+	schema, err := ontoschema.LoadSchema(vaultRoot)
+	if err != nil {
+		if errors.Is(err, ontoschema.ErrNoOntologyFiles) {
+			return false, nil
+		}
+		return true, nil // the sync reports an unreadable schema
+	}
+	paths := make([]string, len(edited))
+	for i, source := range edited {
+		paths[i] = source.NotePathString()
+	}
+	published, err := store.OntologyTypesByPaths(ctx, paths)
+	if err != nil {
+		return false, err
+	}
+	for _, source := range edited {
+		doc, err := projectNoteSource(source)
+		if err != nil {
+			return false, err
+		}
+		typeName := ""
+		if assessment := resolveNoteAssessment(doc, schema); assessment != nil {
+			typeName = assessment.ResolvedType
+		}
+		if typeName != published[doc.Path].TypeName {
+			return true, nil
+		}
+	}
+	return false, nil
+}
 
 // keepsOntologyDependenciesBatch reports whether every changed note was
 // assessed, and no assessed note changed what the rest of the vault reads from it.

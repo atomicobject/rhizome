@@ -47,7 +47,8 @@ func (d Discovery) inPlaceCandidates(request Request, plan noteownership.Transit
 
 // inPlaceRefresh replaces the rows of edited notes without retiring them, so
 // links from unedited notes stay published. The zero value means the batch needs
-// the ownership transition instead: a path, alias, provider or format changed.
+// the ownership transition instead: a path, alias, provider or format changed, or
+// a type changed along with a title, heading, block ID or link.
 type inPlaceRefresh struct {
 	paths       []string
 	relinked    []string // other notes that gained or lost a link
@@ -107,6 +108,15 @@ func prepareInPlaceNoteRefreshBatch(ctx context.Context, request Request, store 
 	for _, n := range delta.Notes {
 		if n.Title != rows[n.Path].Title || !slices.Equal(before[n.Path], after[n.Path]) {
 			redisplayed = append(redisplayed, n.Path)
+		}
+	}
+	// A section link picks among its candidates by type, and the graph has no edge
+	// for one it could not settle. The ownership transition also rebuilds the
+	// neighbors' neighbors, which reaches those sections.
+	if len(redisplayed) > 0 {
+		retyped, err := ontology.NoteTypesChange(ctx, store, request.VaultDefinition.BasePath(), preparation.SourceFacts())
+		if err != nil || retyped {
+			return none, err
 		}
 	}
 	for i := range transitions {
