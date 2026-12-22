@@ -65,6 +65,12 @@ func SuggestFixes(assessment *NoteAssessment, schema *ontoschema.Schema, assessm
 	return fixes
 }
 
+// HasSuggestedFix reports whether SuggestFixes can produce an edit for the
+// issue code, so callers need not load the assessments of any other note.
+func HasSuggestedFix(issueCode string) bool {
+	return issueCode == "inverse_mismatch" || issueCode == "declared_type_mismatch"
+}
+
 // WHY: missing_embedded_block_id is no longer a default-emitted issue per the
 // SPEC-0023 usage-driven block-id lifecycle, so SuggestFixes does not have a
 // branch for it. Insertion is driven through EnsureLinkTargetApply
