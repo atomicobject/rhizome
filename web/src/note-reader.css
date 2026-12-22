@@ -216,10 +216,10 @@
 }
 
 /* A custom presentation runs edge to edge, so the node path above it sits on
-   the control row's gutter, the left edge a view's page also starts on. */
+   the Ledger's inset, the left edge its masthead also starts on. */
 .notes-shell .ontology-pane__main:has(> .custom-view-frames) > .notes-crumbs {
   flex: none;
-  padding: 10px var(--sp-6) 0;
+  padding: 10px 22px 0;
 }
 
 /* The page switch and the note's tools, in the 50px line of the open notes
