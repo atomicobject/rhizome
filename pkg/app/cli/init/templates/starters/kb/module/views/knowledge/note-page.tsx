@@ -207,30 +207,38 @@ export const noteRow = (title: string, detail: ReactNode, leaf: () => ReactNode)
   leaf,
 });
 
-/** Where the record sits in the whole KB: on its topic map, and among its dated sources. */
+/** Where the record sits in the whole KB: on its topic map, and among its dated sources. `read` is
+ * how the citations behind `scope` stand. */
 export function placeRow({
   site,
   scope,
+  read,
   caption,
   ring,
 }: {
   site: Site;
   scope: Scope;
+  read: SectionStatus;
   caption: string;
   ring?: string;
 }): NoteRow {
   const near = [
     scope.topics.size > 0 && plural(scope.topics.size, "topic"),
     scope.sources.size > 0 && plural(scope.sources.size, "source"),
-  ].filter(Boolean);
+  ]
+    .filter(Boolean)
+    .join(" and ");
   return {
     id: PLACE,
     mark: <MapIcon size={14} className="ak-faint" />,
     title: "Where it sits",
-    detail: near.join(" and ") || "No topic and no source",
+    detail:
+      read.status === "error"
+        ? `${near || "No topic"}; some citations could not be read`
+        : near || "No topic and no source",
     leaf: () => (
       <Leaf kind="In the whole knowledge base" title="Where it sits" sentence>
-        <ScopedPair site={site} scope={scope} mapCaption={caption} ring={ring} />
+        <ScopedPair site={site} scope={scope} read={read} mapCaption={caption} ring={ring} />
       </Leaf>
     ),
   };

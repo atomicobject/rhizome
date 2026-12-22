@@ -118,3 +118,26 @@ test("the opened claim leads to its source and loads margin citations on request
   expect(queries.some((query) => query.includes("query SourceCiters"))).toBe(true);
   expect(queries.filter(readsClaimBodies)).toEqual([]);
 });
+
+test("a source whose citations fail keeps its place, and Retry reads its topics", async ({
+  page,
+}) => {
+  let fail = true;
+
+  await page.route("**/api/v1/graphql", (route) =>
+    fail && route.request().postData()?.includes("on Source { path linkingAssertions")
+      ? route.fulfill({ json: { data: null, errors: [{ message: "Simulated outage" }] } })
+      : route.fallback(),
+  );
+  await page.goto(record("sources/audit-notes.md"));
+  await row(page, "Where it sits").getByRole("button").click({ timeout: 15000 });
+  const topics = leaf(page).getByRole("region", { name: "Where it sits on the topic map" });
+
+  await expect(topics).toContainText("Could not load the claims that cite it");
+  await expect(leaf(page)).toContainText("1 dated source");
+  await expect(content(page).getByText("No claim cites this source.")).toHaveCount(0);
+
+  fail = false;
+  await topics.getByRole("button", { name: "Retry" }).click();
+  await expect(topics).toContainText("Order Intake");
+});

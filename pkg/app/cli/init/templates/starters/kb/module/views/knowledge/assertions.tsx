@@ -299,9 +299,11 @@ function List({
   const at = rows.findIndex((a) => a.path === selection.selected);
   const open = at < 0 ? undefined : rows[at];
   // A chosen record past the rows loaded so far is listed first, so it has a row to return to
-  // without loading every row before it.
-  const away = selection.reading && at >= visibleRows.length ? open : undefined;
+  // without loading every row before it, and keeps that row once it is closed.
+  const away =
+    at >= visibleRows.length && (selection.reading || pin === open?.path) ? open : undefined;
   if (pin !== away?.path) setPin(away?.path);
+  const listed = away ? [away, ...visibleRows] : visibleRows;
   // What the links and dates say, then a closed status they do not already say.
   const states = (a: Assertion) => {
     const said = badges(a, edges, today());
@@ -430,7 +432,7 @@ function List({
       answer={tools}
       partial={partial}
       status={status}
-      selection={selection}
+      selection={{ ...selection, ids: listed.map((a) => a.path) }}
       columns={shown.map(({ field, label, ...c }) => ({
         ...c,
         label,
@@ -448,12 +450,7 @@ function List({
       foot={
         (long || same.length > 0) && (
           <>
-            {long &&
-              windowDisclosure(
-                rows.length,
-                visibleRows.length + (away ? 1 : 0),
-                paging.limited,
-              )}{" "}
+            {long && windowDisclosure(rows.length, listed.length, paging.limited)}{" "}
             {paging.limited && (
               <button
                 type="button"
@@ -498,7 +495,7 @@ function List({
     >
       {away && (
         <>
-          <Band title="Open record, further down the list" />
+          <Band title="Further down the list" />
           {row(away)}
         </>
       )}

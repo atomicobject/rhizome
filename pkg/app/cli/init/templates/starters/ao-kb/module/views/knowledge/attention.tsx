@@ -351,9 +351,9 @@ export function useDrift(site: Site | undefined) {
     return driftGroups(site, data, model);
   }, [site, data, index.data]);
   const failed = ready ? index.error : null;
-  const noModel = !!bindings.data && !ready;
-  const read = !!found && !capped && !site?.incomplete.length;
-  const modelRead = noModel || (!!index.data && !index.data.capped && !freshness);
+  const noModel = bindings.isSuccess && !ready;
+  const read = !!found && !query.error && !capped && !site?.incomplete.length;
+  const modelRead = noModel || (index.isSuccess && !index.data.capped && !freshness);
   const notes = [
     capped &&
       `Not every ${incomplete.join(", ")} record was read, so this covers only the records read.`,
@@ -377,6 +377,7 @@ export function useDrift(site: Site | undefined) {
       !read && "artifact sync dates",
       !read && "links",
       !modelRead && "model file sync dates",
+      !modelRead && "model links",
     ],
   };
 }

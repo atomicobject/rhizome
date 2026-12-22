@@ -311,6 +311,17 @@ test("a link to a claim past the first page shows its row without reading the cl
   await leaf(page).getByRole("button").first().focus();
   await page.keyboard.press("Escape");
   await expect(row.getByRole("link").first()).toBeFocused();
+
+  // J goes on to the row drawn below it, not to the next one in the whole list.
+  await page.keyboard.press("j");
+  await expect(rowOf(page, "Failed MCP retries").getByRole("link").first()).toBeFocused();
+
+  // On a phone the record covers the list, and closing it still returns to its row.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(list("assertion", { record: "assertions/bulk-028.md" }));
+  await expect(leaf(page).getByRole("heading", { name: "Bulk claim 028" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(row.getByRole("link").first()).toBeFocused();
 });
 
 for (const failedExpansion of [false, true]) {

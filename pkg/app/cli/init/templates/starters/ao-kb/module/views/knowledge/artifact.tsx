@@ -57,6 +57,7 @@ function Page({ own, path }: { own: Own; path: string }) {
   }, [reads.data, markReady]);
 
   const scope = site && node ? artifactScope(site, node, reads.data?.nodes ?? []) : undefined;
+  const status = site ? sectionStatus(read, reads) : sectionStatus(query);
   const title = (p: string) => {
     const r = site?.byPath.get(p);
     return r ? label(r) : p;
@@ -72,7 +73,7 @@ function Page({ own, path }: { own: Own; path: string }) {
     {
       id: "artifact",
       title: "The artifact",
-      read: site ? sectionStatus(read, reads) : sectionStatus(query),
+      read: status,
       reading: "its links",
       rows: [
         noteRow(blank ? "Not written yet" : "What it says", undefined, () => (
@@ -84,11 +85,12 @@ function Page({ own, path }: { own: Own; path: string }) {
             <Body text={text} site={site} from={path} />
           </Leaf>
         )),
-        ...(site && scope && reads.data
+        ...(site && scope && !reads.isPending
           ? [
               placeRow({
                 site,
                 scope: { topics: scope.topics, sources: scope.sources },
+                read: status,
                 caption:
                   "In scope: the topics it links, and those of the claims it links or rests on.",
               }),
@@ -158,6 +160,7 @@ function Page({ own, path }: { own: Own; path: string }) {
             </p>
           ) : (
             scope &&
+            !read.error &&
             !count && (
               <p>
                 <b>It names no supporting claim.</b>

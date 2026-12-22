@@ -77,14 +77,16 @@ function TopicPage({ own, path }: { own: Own; path: string }) {
   const text = stripComments(noteBody(own.content ?? "")).trim();
   const words = text.replace(/^#\s.*\n+/, "").trim();
   const lead = own.headline && own.headline !== title ? own.headline : opening(text);
-  const place = site && reads.data ? conceptScope(site, path, reads.data.nodes) : undefined;
+  const status = site ? sectionStatus(reads) : sectionStatus(query);
+  const place =
+    site && !reads.isPending ? conceptScope(site, path, reads.data?.nodes ?? []) : undefined;
   const dates = [...(place?.sources ?? [])].flatMap((s) => site?.dates.get(s)?.date ?? []).sort();
 
   const parts: NotePart[] = [
     {
       id: "topic",
       title: "The topic",
-      read: site ? sectionStatus(reads) : sectionStatus(query),
+      read: status,
       reading: "the sources its claims cite",
       rows: [
         ...(words && words !== lead
@@ -101,6 +103,7 @@ function TopicPage({ own, path }: { own: Own; path: string }) {
               placeRow({
                 site,
                 scope: place,
+                read: status,
                 caption: "Ringed: this topic. In scope: it and the topics its note relates it to.",
               }),
             ]

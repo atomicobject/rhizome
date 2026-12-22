@@ -115,7 +115,7 @@ export function OverviewTab({
   const held = new Set(waiting.flatMap((q) => q.gates)).size;
   const bare = rows.filter(unsupported);
   // The questions are read on their own, so what they cannot say is left unsaid.
-  const known = gating.data && !gating.data.incomplete.length;
+  const known = gating.isSuccess && !gating.data?.incomplete.length;
   const whole = known && !partial;
   const notes = [
     partial,

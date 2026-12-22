@@ -55,9 +55,10 @@ export function useFoundDecisions(term: string, concept: string): Listing {
     site,
   );
   const { all } = scoped;
+  const short = !!query.error || scoped.short;
   // A replacement that was not read could be the one that ends it.
   const why = (a: DecisionRecord) =>
-    doubt(a, today()) ?? (scoped.short ? "May have been replaced" : undefined);
+    doubt(a, today()) ?? (short ? "May have been replaced" : undefined);
   const { unreplaced, replaced } = useMemo(() => {
     const byPath = new Map((scoped.records ?? []).map((a) => [a.path, a]));
     const gone = new Set(all.map((r) => r.replaced.path));
@@ -122,8 +123,8 @@ export function useFoundDecisions(term: string, concept: string): Listing {
     what: "decisions",
     ids: [...holding, ...unsettled, ...(fold.open ? replaced : [])].map((a) => a.path),
     status: sectionStatus(query, ...(n ? [scoped.query] : [])),
-    partial: scoped.short
-      ? "Some of these decisions could not be read in full, so a replacement may be missing."
+    partial: short
+      ? "Not every decision was read in full, so one may be missing or already replaced."
       : undefined,
     columns: [
       { label: "Decision" },
@@ -135,8 +136,10 @@ export function useFoundDecisions(term: string, concept: string): Listing {
         mark={<Mark kind="decision" fill="done" label="Decisions" />}
         verdict={`${plural(n, "decision")} ${about}.`}
         after={
-          unreplaced.length
-            ? holding.length < n &&
+          replaced.length === n
+            ? `${n === 1 ? "It has" : "All have"} been replaced by a decision this search does not name.`
+            : unreplaced.length + replaced.length > 0 &&
+              holding.length < n &&
               `${[
                 holding.length &&
                   `${holding.length} ${holding.length === 1 ? "holds" : "hold"} now`,
@@ -147,8 +150,6 @@ export function useFoundDecisions(term: string, concept: string): Listing {
               ]
                 .filter(Boolean)
                 .join("; ")}.`
-            : replaced.length > 0 &&
-              `${replaced.length === 1 ? "It has" : "All have"} been replaced by a decision this search does not name.`
         }
         action={
           <PageLink view="kb.assertions" params={nameSearchParams(term, concept)}>
@@ -200,9 +201,11 @@ export function useFoundDecisions(term: string, concept: string): Listing {
         {site && !n && (
           <Empty
             title={
-              term
-                ? `No decision ${topic ? "on this topic " : ""}is named “${term}”`
-                : "No decision is recorded on this topic"
+              short
+                ? "Nothing found in what was read"
+                : term
+                  ? `No decision ${topic ? "on this topic " : ""}is named “${term}”`
+                  : "No decision is recorded on this topic"
             }
           >
             <PageLink

@@ -13,8 +13,9 @@ export type Reads = {
   nodes<T>(refs: string[], selection: string): Promise<{ nodes: T[]; complete: boolean }>;
   /** Whether typed root `root` of a read's `data` reports complete coverage. */
   complete(data: object, root: string): boolean;
-  /** The answer to `SOURCE_INVENTORY_QUERY`, read once and kept while a reader moves through claims. */
-  sources(): Promise<{ source: RecordLink[] }>;
+  /** The answer to `SOURCE_INVENTORY_QUERY` at the generation `claim` was read at, read once and kept
+   * while a reader moves through claims. */
+  sources(claim: object): Promise<{ source: RecordLink[] }>;
 };
 
 const REF = "ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }";
@@ -82,11 +83,12 @@ export async function readAssertionEvidence(
   path: string,
   reads: Reads,
 ): Promise<AssertionEvidence | null> {
-  const [{ node: a }, inventory] = await Promise.all([
-    reads.graphql<{ node: Opened | null }>(ASSERTION_EVIDENCE_QUERY, { ref: noteRef(path) }),
-    reads.sources(),
-  ]);
+  const read = await reads.graphql<{ node: Opened | null }>(ASSERTION_EVIDENCE_QUERY, {
+    ref: noteRef(path),
+  });
+  const a = read.node;
   if (!a?.path) return null;
+  const inventory = await reads.sources(read);
   let short = !reads.complete(inventory, "source");
   const cited = new Map<string, Source>();
   for (const c of a.sourcesSection?.citations ?? [])

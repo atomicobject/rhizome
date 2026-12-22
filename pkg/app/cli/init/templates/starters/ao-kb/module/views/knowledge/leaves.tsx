@@ -574,8 +574,9 @@ export function SourceLeaf({
     : [];
   const extraction = site.extraction.get(source.path) ?? { resolved: [], unresolved: [] };
   const cites = new Set(citing);
+  const status = sectionStatus(read, provenance);
   // Only when every claim that may cite it was read can one be said not to.
-  const whole = !!provenance.data?.complete && !site.incomplete.length;
+  const whole = status.status === "ready" && !!provenance.data?.complete && !site.incomplete.length;
   const uncited = whole ? extraction.resolved.filter((p) => !cites.has(p)) : [];
   const unresolved = site.incomplete.length ? [] : extraction.unresolved;
   const date = site.dates.get(source.path);
@@ -632,7 +633,7 @@ export function SourceLeaf({
       <Section
         title="Claims that cite it"
         count={citing.length || undefined}
-        status={sectionStatus(read, provenance)}
+        status={status}
         what="the claims that cite it"
         empty={
           provenance.data && !citing.length
