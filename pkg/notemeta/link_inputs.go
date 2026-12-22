@@ -1,6 +1,7 @@
 package notemeta
 
 import (
+	"context"
 	"path"
 	"strings"
 
@@ -57,4 +58,26 @@ func topologyLookupKeys(pathsList []string, oldAliases, newAliases map[string][]
 		}
 	}
 	return sortedKeys(keys)
+}
+
+// topologyDependentPaths returns the lookup keys whose resolution the created,
+// deleted or re-aliased notes can change, and the other persisted sources that
+// use those keys.
+func topologyDependentPaths(ctx context.Context, store Store, storedAliases map[string][]string, entries []projectedNoteEntry, deletedPaths []string) (keys, dependents []string, err error) {
+	touched := append(projectedPaths(entries), deletedPaths...)
+	keys = topologyLookupKeys(touched, storedAliases, overlayProjectionAliasesForDelta(storedAliases, entries, deletedPaths))
+	sources, err := store.NoteLinkInputSources(ctx, keys)
+	if err != nil {
+		return nil, nil, err
+	}
+	included := make(map[string]bool, len(touched))
+	for _, path := range touched {
+		included[path] = true
+	}
+	for _, source := range sources {
+		if !included[source] {
+			dependents = append(dependents, source)
+		}
+	}
+	return keys, dependents, nil
 }

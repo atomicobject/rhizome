@@ -44,7 +44,7 @@ func publishDerivedTestSave(t *testing.T, w *unifiedSemanticWatcher, schema *ont
 		if err != nil {
 			return err
 		}
-		delta, full, err := w.noteMetadataIndexer.BuildPublishedPathMetadataDeltaFromPreparation(ctx, w.vaultDef, w.intelStore, baseline, prep, nil)
+		delta, full, err := w.noteMetadataIndexer.BuildPublishedPathMetadataDeltaFromPreparation(ctx, w.vaultDef, &obsidian.Note{}, w.intelStore, baseline, prep, nil)
 		if full {
 			return fmt.Errorf("direct-save fixture unexpectedly needs full metadata")
 		}

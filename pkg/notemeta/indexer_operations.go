@@ -174,25 +174,10 @@ func (i Indexer) BuildPathDelta(ctx context.Context, vaultDef obsidian.VaultDefi
 	}
 	var affectedLinkKeys []string
 	if topologyChanged {
-		aliases := overlayProjectionAliasesForDelta(storedAliases, entries, deletedPaths)
-		affectedKeys := topologyLookupKeys(append(projectedPaths(entries), deletedPaths...), storedAliases, aliases)
-		affectedLinkKeys = affectedKeys
-		sources, err := store.NoteLinkInputSources(ctx, affectedKeys)
+		var additional []string
+		affectedLinkKeys, additional, err = topologyDependentPaths(ctx, store, storedAliases, entries, deletedPaths)
 		if err != nil {
 			return nil, err
-		}
-		included := map[string]bool{}
-		for _, p := range projectedPaths(entries) {
-			included[p] = true
-		}
-		for _, p := range deletedPaths {
-			included[p] = true
-		}
-		var additional []string
-		for _, p := range sources {
-			if !included[p] {
-				additional = append(additional, p)
-			}
 		}
 		dependents, err := i.loadProjectedEntriesForPaths(ctx, vaultDef, noteMgr, additional)
 		if err != nil {

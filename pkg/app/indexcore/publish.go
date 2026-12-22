@@ -278,7 +278,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	}
 	if !fullMetadata && metadata == nil {
 		var needsFull bool
-		metadata, needsFull, err = request.NoteMetadata.BuildPublishedPathMetadataDeltaFromPreparation(ctx, request.VaultDefinition, store, d.baseline, preparation, deletedNotes)
+		metadata, needsFull, err = request.NoteMetadata.BuildPublishedPathMetadataDeltaFromPreparation(ctx, request.VaultDefinition, &obsidian.Note{}, store, d.baseline, preparation, deletedNotes)
 		if err != nil {
 			return result, err
 		}
