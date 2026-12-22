@@ -40,7 +40,7 @@ func (s *Service) drainEvents(sessionID string, kind harness.Kind, live *liveSes
 		}
 		if finished, woken := s.finishLiveTurn(live, remaining, turnOutcome{
 			status: statusFailed, failure: transportErr.Error(), requestStatus: requestExpired,
-		}); finished {
+		}, failedEnd(sessionID, remainingID)); finished {
 			if !s.errorShown(remaining) {
 				s.persistHarnessError(sessionID, remainingID, kind, transportErr)
 			}
@@ -194,6 +194,12 @@ func completionOutcome(event harness.Event) turnOutcome {
 		}
 	}
 	return outcome
+}
+
+// failedEnd reports the end of a failed turn the harness did not complete. A
+// window that read the turn's error while it still ran has no other sign of it.
+func failedEnd(sessionID, turnID string) Event {
+	return Event{SessionID: sessionID, Type: string(harness.EventTurnCompleted), Result: &EventResult{Status: statusFailed, TurnID: turnID}}
 }
 
 // turnWake is whom a finished turn wakes, with each one's stop generation

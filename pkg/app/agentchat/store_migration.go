@@ -31,7 +31,7 @@ func chatMigrationPlan() migration.DomainPlan {
 		}},
 		{To: 6, Name: "steered_messages", Run: func(ctx context.Context, tx *sql.Tx) error {
 			// steered_into names the running turn a waiting message was sent
-			// into, and maybe_read says a failed turn may have read its message;
+			// into, and maybe_read says the agent may have read a turn's message;
 			// message_json carries a message-updated event's message.
 			_, err := tx.ExecContext(ctx, `ALTER TABLE agent_turns ADD COLUMN steered_into TEXT REFERENCES agent_turns(id);
 				ALTER TABLE agent_turns ADD COLUMN maybe_read INTEGER NOT NULL DEFAULT 0;

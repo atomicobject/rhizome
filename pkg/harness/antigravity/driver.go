@@ -348,7 +348,9 @@ func (s *session) SendTurn(ctx context.Context, prompt string) error {
 		if s.lifetime.Err() != nil {
 			return s.transportError()
 		}
-		return classifyError(ctx, harness.ErrTurnStart, err)
+		// The turn is already announced, so this is no refusal: the caller
+		// settles a closed transport after the events queued before it.
+		return classifyError(ctx, harness.ErrTransportClosed, err)
 	}
 	// A Stop that came before the prompt was written cancels it now.
 	if cancelNow {

@@ -3,7 +3,10 @@ package antigravity
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -33,7 +36,7 @@ func (f *fakeRunner) Run(_ context.Context, spec command.Spec) (command.Result, 
 	return f.results[strings.Join(spec.Args, " ")], nil
 }
 
-func testDriver(script *harnesstest.ScriptedIO, launched *[]string) *Driver {
+func testDriver(script io.ReadWriteCloser, launched *[]string) *Driver {
 	return &Driver{
 		binary: "agy", runner: &fakeRunner{}, cancelTimeout: time.Second, shutdownTimeout: time.Second,
 		start: func(_ context.Context, _ string, args []string, _ string, _ []string) (transport, error) {
@@ -380,4 +383,31 @@ func TestCommandOutputIsBounded(t *testing.T) {
 	require.Len(t, event.Text, harness.MaxOutputBytes)
 	require.True(t, event.Truncated)
 	require.LessOrEqual(t, len(event.Output), harness.MaxOutputBytes)
+}
+
+// brokenPipe is a connection whose agy is gone before its reader sees EOF.
+type brokenPipe struct {
+	*harnesstest.ScriptedIO
+	broken atomic.Bool
+}
+
+func (b *brokenPipe) Write(p []byte) (int, error) {
+	if b.broken.Load() {
+		return 0, syscall.EPIPE
+	}
+	return b.ScriptedIO.Write(p)
+}
+
+// The turn is announced before its prompt is written, so a refusal here would
+// let the caller settle it before it reads the announcement.
+func TestSendTurnReportsAPromptItCannotWriteAsAClosedTransport(t *testing.T) {
+	pipe := &brokenPipe{ScriptedIO: harnesstest.NewScriptedIO()}
+	reply(pipe.ScriptedIO, initialized, opened)
+	session, err := testDriver(pipe, nil).StartSession(context.Background(), harness.SessionOptions{Cwd: "/vault"})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, session.Stop()) }()
+	pipe.broken.Store(true)
+	err = session.SendTurn(context.Background(), "work")
+	require.ErrorIs(t, err, harness.ErrTransportClosed)
+	require.NotErrorIs(t, err, harness.ErrTurnStart)
 }
