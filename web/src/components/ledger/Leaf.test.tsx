@@ -46,6 +46,17 @@ describe("Leaf", () => {
     expect(screen.getByRole("heading", { name: "Scope", level: 3 })).toBeTruthy();
   });
 
+  it("keeps its cover over the title while the record loads", () => {
+    const { container } = render(
+      <Leaf title="A spec" cover={<svg aria-label="Map" />} status={{ status: "loading" }} />,
+    );
+
+    const cover = container.querySelector(".rz-leaf-cover");
+
+    expect(cover?.contains(screen.getByLabelText("Map"))).toBe(true);
+    expect(cover?.nextElementSibling?.contains(screen.getByRole("heading"))).toBe(true);
+  });
+
   it("keeps the title while the record loads or fails", () => {
     const { rerender } = render(<Leaf title="A spec" status={{ status: "loading" }} lead="Lead" />);
 
