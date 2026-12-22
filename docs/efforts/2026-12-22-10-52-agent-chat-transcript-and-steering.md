@@ -65,6 +65,7 @@ Drew asked for agent chat that is quiet and good to look at, the same in every p
 
 - 2026-12-22T16:49:26Z: Independent reviews by GPT-6.2 Sol, Gemini 4 Neon, and GPT-6.3 Astra found 10, 21, and 8 defects, and Astra's re-check of the fixes found 3 more. Most were timing: two ways to start a turn at once, a failure that arrives before the event that names its turn, a restart, or a window left behind. The fixes are in `7b9b48368`, `1384c1305`, `931228df2`, `52396a0e9`, and `61d6ac154`. The last two were tested but not reviewed again.
 - 2026-12-22T16:49:26Z: At `61d6ac154` the web unit tests, lint, type check, Go tests for the touched packages, `make build`, the chat, citation, task, and phone browser tests, and a live Antigravity steer pass.
+- 2026-12-22T17:05:44Z: Drew decided that subscriptions stay on the person's own computer and that a hosted Rhizome will use API keys. [[harness]] and the [[coding-agent-harness]] spec record the rule, so the sign-ins need no redesign here.
 
 ## Deviations
 
@@ -85,12 +86,10 @@ Drew asked for agent chat that is quiet and good to look at, the same in every p
 - [ ] **Click-through**: In Rhizome Desktop, send, steer, stop, and retry with each agent you use, on the Agent page and in the side pane, in light and dark. #action-item assignee:: [[docs/people/Drew Colthorp]]
 - [ ] **Click-through**: Dictate into the message box, and type with an input method such as Japanese, then press Enter. #action-item assignee:: [[docs/people/Drew Colthorp]]
 - [ ] **Decision**: Pick the colour of your own messages. They are white with a thin outline now; gray and sand were rejected. #action-item assignee:: [[docs/people/Drew Colthorp]]
-- [ ] **Decision**: Say whether Rhizome will be sold or hosted. If so, Codex sign-in with a ChatGPT account needs a redesign. #action-item assignee:: [[docs/people/Drew Colthorp]]
 
 ## Compounding Follow-ups
 
 - On All notes Home, times in the Changed list wrap to "1…" at 1280 px with the sidebar open. This came with the Ledger views redesign.
-- Scheduled Claude runs with nobody watching are a gray area in Anthropic's terms, and scheduled Codex tasks run with full disk access.
 
 ## Status
 

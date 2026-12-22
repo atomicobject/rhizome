@@ -46,6 +46,8 @@ A submitted user message owns its captured citations. Each keeps its origin and 
 
 ## Design constraints
 
+- **Agent chat is local.** It runs the person's own agent CLI under their own subscription, on their own computer. A hosted Rhizome uses provider API keys instead; see "Subscriptions stay on the person's own computer" in [[harness]].
+
 **Native read transport (SPEC-0133).** Agent read surfaces continue using noderead and canonical NodeRefs. Rich NodeRecords may carry native source-value content with media type, representation, owner address and source provenance; do not reinterpret it as Markdown or synthesize a heading. IndexOnly cannot certify a positional RECORD locator. Readability and child navigation grant no write capability; existing ownership admission remains authoritative.
 
 - Each code operation is constructed with its routing, schemas, metadata and conditional input validation in `pkg/app/agentapi/code_operations_*.go`. The final catalog is the shared immutable surface; do not recreate name-keyed contract tables.
