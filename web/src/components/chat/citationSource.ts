@@ -10,8 +10,7 @@ import { useSyncExternalStore } from "react";
 import { getAgentSession } from "../../api/internalAgentClient";
 import { decodeJson, isJsonObject, isString } from "../../api/parse";
 import { queryKeys } from "../../api/queryKeys";
-import { SELECT_RECORD_FOR_CITATION } from "../recordRail";
-import { openRecordPane } from "../shellPanes";
+import { SELECT_RECORD_FOR_CITATION } from "../nativeCitation";
 import { notifyLocationChange } from "../locationStore";
 import { type ChatCitation, citationRoute } from "./citation";
 
@@ -248,19 +247,12 @@ async function revealSource(
 
   if (viewId && isString(panelRow) && panelRow) {
     const view = `[data-cite-view-id="${CSS.escape(viewId)}"]`;
-    const row = `tr[data-row-key="${CSS.escape(panelRow)}"]`;
     const panel = `[data-cite-reading-panel="${CSS.escape(panelRow)}"]`;
 
     const selected = await whenSettled(
       () => {
-        const match = [...document.querySelectorAll<HTMLElement>(`${view} ${row}`)].find((el) =>
-          readable(el),
-        );
-
-        if (match) return { kind: "here", element: match };
-
-        const table = [
-          ...document.querySelectorAll<HTMLTableElement>(`${view} table.configured-view__table`),
+        const list = [
+          ...document.querySelectorAll<HTMLElement>(`${view} .configured-view__list`),
         ].find((el) => readable(el));
 
         const select = new CustomEvent(SELECT_RECORD_FOR_CITATION, {
@@ -268,8 +260,8 @@ async function revealSource(
           cancelable: true,
         });
 
-        return table && !table.dispatchEvent(select)
-          ? { kind: "here", element: table }
+        return list && !list.dispatchEvent(select)
+          ? { kind: "here", element: list }
           : { kind: "gone" };
       },
       queryClient,
@@ -279,8 +271,6 @@ async function revealSource(
     if (!selected) return;
 
     if (selected.kind === "here") {
-      selected.element.focus({ preventScroll: true });
-      openRecordPane();
       find = () => {
         const record = [...document.querySelectorAll(`${view}${panel}`)].find((el) => readable(el));
 

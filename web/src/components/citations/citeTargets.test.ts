@@ -75,6 +75,25 @@ describe("picking an element", () => {
     );
   });
 
+  it("names a list row's values by their columns and leaves the blank ones out", () => {
+    const root = page(
+      `<div role="table"><div role="row" id="record">
+        <div role="cell"><input type="checkbox" aria-label="Select Harbor"/></div>
+        <div role="cell"><a href="/notes/harbor"><span data-column="Project">Harbor</span></a></div>
+        <div role="cell"><span data-column="Owner"></span></div>
+        <div role="cell"><span data-column="Status"><button id="status">Active</button></span></div>
+      </div></div>`,
+    );
+
+    const status = root.querySelector("#status");
+    const target = status && targetFor(status, root);
+    expect(target?.element.id).toBe("record");
+    expect(target && elementContent(target, root, "renderer-declared")).toMatchObject({
+      label: "Harbor",
+      text: "Project: Harbor\nStatus: Active",
+    });
+  });
+
   it("treats a control inside a row as the row, and a bare control as nothing", () => {
     const root = page(`${TENSIONS}<div><button id="alone">Refresh</button></div>`);
     const inRow = root.querySelector("td button");

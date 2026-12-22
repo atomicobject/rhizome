@@ -8,6 +8,9 @@ import type {
   ViewTableRow,
 } from "../api/types";
 
+/** Asks a collection's list to open the record a citation names, by its row key. */
+export const SELECT_RECORD_FOR_CITATION = "rhizome:select-record-for-citation";
+
 type CapturedValues = NonNullable<ViewTableRow["fields"]>;
 
 type Related = { role: string; ref: NodeRef };

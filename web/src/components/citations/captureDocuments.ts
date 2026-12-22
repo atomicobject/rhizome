@@ -145,7 +145,7 @@ function watchDocument(
 
     const measure = () => {
       const rect = element.getBoundingClientRect();
-      const clip = element.closest(".configured-view__table-wrap")?.getBoundingClientRect();
+      const clip = element.closest(".rz-sheet")?.getBoundingClientRect();
 
       if (!clip) return toViewport(rect, frame);
       const left = Math.max(clip.left, rect.left);

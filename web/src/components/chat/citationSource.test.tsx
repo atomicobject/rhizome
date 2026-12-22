@@ -9,6 +9,9 @@ import type { NativeSourceContent } from "../../api/nativeSource";
 import { workspaceWithEmbeddedRelation } from "../body/noteInfoFixtures.test-support";
 import { NativeRecordValue } from "../NativeRecordValue";
 import { elementLabel } from "../citations/citeTargets";
+import { configuredTableRowKey } from "../ConfiguredTableCell";
+import { baseView, firstRow, inLeaf, secondRow } from "../ConfiguredView.testFixtures";
+import { summaryRow, typeExecution, typeView } from "../ConfiguredView.typeFixtures";
 import { useLocationSnapshot } from "../locationStore";
 import type { ChatCitation } from "./citation";
 import { CitationSourceStatus, MessageCitations } from "./CitationParts";
@@ -385,57 +388,53 @@ describe("Open source", () => {
     },
   );
 
-  it("restores a record pane when its row appears in two table groups", async () => {
-    const key = "review.md:";
+  it("opens the closed band that holds a cited record, once for a record in two bands", async () => {
+    const key = configuredTableRowKey(secondRow);
+    const base = typeExecution({}, [firstRow, summaryRow(secondRow, "Friday is confirmed")]);
+    const [, bravo] = base.rows;
+
+    const band = (label: string, rowStart: number, collapsedByDefault: boolean) => ({
+      field: "opportunities",
+      key: label,
+      value: label,
+      label,
+      count: 1,
+      depth: 0,
+      rowStart,
+      rowEnd: rowStart + 1,
+      collapsedByDefault,
+    });
+
+    const execution = {
+      ...base,
+      rows: [base.rows[0], bravo, bravo],
+      groups: [band("North", 0, false), band("East", 1, true), band("West", 2, true)],
+    };
 
     const citation: ChatCitation = {
       ...chatQuote("session", "1"),
       source: {
         kind: "view",
-        title: "Review",
+        title: "Bravo Spec",
         route: "/notes/pilot",
-        viewId: "review",
+        viewId: baseView.id,
         state: JSON.stringify({ recordPanelRow: key }),
       },
     };
 
-    const revealRecord = () => {
-      screen.getByTestId("record").hidden = false;
-    };
-
-    render(
-      <Page citations={[]}>
-        <section data-cite-view-id="review">
-          <table>
-            <tbody>
-              {["East", "West"].map((group) => (
-                <tr
-                  key={group}
-                  data-row-key={key}
-                  data-group-key={group}
-                  tabIndex={-1}
-                  onFocus={revealRecord}
-                >
-                  <td>Review</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-        <article
-          hidden
-          data-testid="record"
-          data-cite-view-id="review"
-          data-cite-reading-panel={key}
-          data-cite-record-path="review.md"
-        >
-          <p>{citation.text}</p>
-        </article>
-      </Page>,
+    http.on("POST", "/api/v1/graphql", () => new Promise(() => {}));
+    render(<Page citations={[]}>{typeView({ execution })}</Page>);
+    expect(screen.getByRole("button", { name: "East 1" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
     );
+
     await openCitationSource(citation, new QueryClient());
+
+    expect(screen.getByRole("button", { name: "East 1" })).toHaveAttribute("aria-expanded", "true");
+    expect(inLeaf().getByRole("heading", { name: "Bravo Spec" })).toBeVisible();
     expect(screen.getByText(citation.text)).toHaveFocus();
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(document.querySelector(".citation-source-status")?.textContent ?? "").toBe("");
   });
 
   it("does not mark a different warning with the same title and owning note", async () => {
