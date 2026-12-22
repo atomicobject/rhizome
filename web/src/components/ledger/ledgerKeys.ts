@@ -67,15 +67,20 @@ export function useLedgerKeys(
 
   const back = useCallback(() => latest.current.selection?.close(), []);
 
-  // Leaving a record's page returns focus to its row, by Back, Escape, or the browser.
-  const reading = selection?.reading ?? false;
-  const wasReading = useRef(reading);
+  // Leaving a record's page returns focus to its row, by Back, Escape, or the browser. So does
+  // closing a leaf that a wide page shows only for a chosen record.
+  const read = selection?.reading ? selection.selected : undefined;
+  const lastRead = useRef(read);
 
   useLayoutEffect(() => {
-    if (wasReading.current && !reading && isNarrow(root.current))
-      focusRow(sheet.current, latest.current.selection?.selected);
-    wasReading.current = reading;
-  }, [reading, root, sheet]);
+    const { selection: list, showLeaf: open } = latest.current;
+    const left = read === undefined ? lastRead.current : undefined;
+
+    lastRead.current = read;
+
+    if (left !== undefined && list?.ids.includes(left) && (!open || isNarrow(root.current)))
+      focusRow(sheet.current, left);
+  }, [read, root, sheet]);
 
   const enabled = selection !== undefined;
 
@@ -127,7 +132,7 @@ export function useLedgerKeys(
 
       const move = (by: number) => {
         event.preventDefault();
-        const from = (listOnly ? focusedRow : undefined) ?? list.selected;
+        const from = (listOnly ? focusedRow : undefined) ?? list.selected ?? focusedRow;
         const next = list.ids.at(Math.max(0, list.ids.indexOf(from ?? "") + by));
 
         if (next === undefined || next === from) return;

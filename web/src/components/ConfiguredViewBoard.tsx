@@ -137,7 +137,17 @@ export function ConfiguredViewBoard(props: Props) {
   const order = listed.map((entry) => entry.id).join("\n");
   const entries = new Map(listed.map((entry) => [entry.id, entry]));
   const ids = useMemo(() => (order ? order.split("\n") : []), [order]);
-  const selection = useCollectionSelection({ entries, ids, location, root, active });
+
+  const selection = useCollectionSelection({
+    entries,
+    ids,
+    location,
+    root,
+    active,
+    settled: !props.showStagedEdits,
+    rows: props.rows,
+  });
+
   const { card, style } = useCardContext(props, "board", typeColor);
 
   if (!board || !placement) {
@@ -461,7 +471,8 @@ export function ConfiguredViewBoard(props: Props) {
         cards
         label={props.label ?? "Board"}
         columns={NO_COLUMNS}
-        selection={selection}
+        // Until a card is chosen no leaf is open, so none may look chosen either.
+        selection={chosen ? selection : { ...selection, selected: undefined }}
         onLoadMore={props.onLoadMore}
         leaf={
           chosen && (

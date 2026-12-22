@@ -3,7 +3,7 @@ import type { ConfiguredTableGroup } from "./ConfiguredViewTableModel";
 
 /** One row as a list shows it. A record grouped by a list field has one under each of its groups. */
 export type CollectionEntry = {
-  /** The row's name in the DOM, in the selection, and on the URL. */
+  /** The row's name in the DOM and in the selection. The URL has its `recordId`. */
   id: string;
   row: ViewTableRow;
   groupId: string;
@@ -67,17 +67,14 @@ export function groupsHolding(
 /**
  * The groups that are open until the reader says otherwise: the ones the view
  * opens, then the next closed ones while the open rows leave the window part
- * empty, and the one that holds `record`, which a link or a citation named.
+ * empty.
  */
 export function openGroups(
   groups: readonly ConfiguredTableGroup[],
-  rows: readonly ViewTableRow[],
   height: number,
-  { record, rowHeight = ROW_HEIGHT }: { record?: string | null; rowHeight?: number } = {},
+  rowHeight = ROW_HEIGHT,
 ): ReadonlySet<string> {
   const open = new Set<string>();
-  const wanted = record?.replace(/~\d+$/, "");
-  const holding = new Set(wanted === undefined ? [] : groupsHolding(groups, rows, wanted));
 
   const heightOf = (group: ConfiguredTableGroup): number =>
     group.children.length > 0
@@ -91,7 +88,7 @@ export function openGroups(
     for (const group of items) {
       visit(group.children);
 
-      if (!group.collapsedByDefault || holding.has(group)) open.add(group.key);
+      if (!group.collapsedByDefault) open.add(group.key);
     }
   };
 

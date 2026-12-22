@@ -152,6 +152,17 @@ export function ConfiguredView({
     [capabilities, defaultColumns],
   );
 
+  // An authored card can name an inline field, which the columns never offer. A compact board
+  // leaves it off its cards, so the open record has to list it.
+  const card = execution?.card;
+
+  const recordColumns = useMemo(() => {
+    if (!card) return columns;
+    const named = [...card.fields, ...(card.preview ? [card.preview] : [])];
+
+    return availableViewColumns([...defaultColumns, ...named], capabilities);
+  }, [capabilities, card, columns, defaultColumns]);
+
   const layout = useViewLayout(
     view,
     vaultKey ?? null,
@@ -235,7 +246,7 @@ export function ConfiguredView({
         execution: rendererExecution,
         rows: stagedRows,
         columns: visibleColumns,
-        allColumns: columns,
+        allColumns: recordColumns,
         capabilities,
         state,
         viewID: view.id,

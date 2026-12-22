@@ -60,8 +60,6 @@ describe("collectionEntries", () => {
 });
 
 describe("openGroups", () => {
-  const rows = Array.from({ length: 120 }, (_, index) => row(`${index}.md`));
-
   const groups = [
     group("active", 0, 3),
     group("complete", 3, 115, true),
@@ -69,19 +67,12 @@ describe("openGroups", () => {
   ];
 
   it("opens the next closed group when the open ones leave the window part empty", () => {
-    expect([...openGroups(groups, rows, 800)]).toEqual(["active", "complete"]);
+    expect([...openGroups(groups, 800)]).toEqual(["active", "complete"]);
   });
 
   it("leaves closed groups closed when the open rows fill the window, or it is not measured", () => {
-    expect([...openGroups(groups, rows, 200)]).toEqual(["active"]);
-    expect([...openGroups(groups, rows, 0)]).toEqual(["active"]);
-  });
-
-  it("opens the group that holds the record a link names", () => {
-    expect([...openGroups(groups, rows, 200, { record: "117.md" })]).toEqual([
-      "active",
-      "archived",
-    ]);
+    expect([...openGroups(groups, 200)]).toEqual(["active"]);
+    expect([...openGroups(groups, 0)]).toEqual(["active"]);
   });
 });
 

@@ -157,7 +157,15 @@ export type ItemTarget = {
 function useItem({ id, href, onOpen, shortcuts, away = false }: ItemTarget, title: ReactNode) {
   const { selected, ...list } = useContext(LedgerContext);
   const select = away ? undefined : list.select;
-  const current = useSyncExternalStore(selected.subscribe, () => selected.get() === id);
+
+  // This row's id when it is open, undefined when no row is, and null when another one is.
+  const open = useSyncExternalStore(selected.subscribe, () => {
+    const at = selected.get();
+
+    return at === undefined || at === id ? at : null;
+  });
+
+  const current = open === id;
 
   const onClick = (event: MouseEvent) => {
     const beside = event.metaKey || event.ctrlKey;
@@ -174,7 +182,7 @@ function useItem({ id, href, onOpen, shortcuts, away = false }: ItemTarget, titl
 
   const target = {
     className: "rz-row-title",
-    tabIndex: select && !current ? -1 : 0,
+    tabIndex: select && open === null ? -1 : 0,
     onClick,
     "aria-current": current && select ? ("true" as const) : undefined,
     "aria-keyshortcuts": shortcuts,

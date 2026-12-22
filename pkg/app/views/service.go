@@ -129,7 +129,8 @@ func (s *Service) Execute(ctx context.Context, id string, req ExecuteRequest) (E
 	// The fingerprint names the definition, not the count-derived defaults, so
 	// a Save request does not conflict when counts move.
 	defFP := fingerprintDefinition(def)
-	if strings.TrimSpace(req.Variant) == "" || req.Group == nil {
+	// A Board groups by its column field, so only its choice as the layout needs the counts.
+	if asked := strings.TrimSpace(req.Variant); asked == "" || req.Group == nil && asked != "kanban" {
 		entry.Defaults = s.countedDefaults(ctx, entry)
 		def.Defaults.Variant, def.Defaults.Group = entry.Defaults.Variant, entry.Defaults.Group
 	}

@@ -7,7 +7,13 @@ import { PartialNotice } from "./notice";
 import { InLeaf, SectionBody, type SectionStatus } from "./section";
 
 /** One labelled value. A blank value drops the fact, so list every field and let the record decide. */
-export type LeafFact = { label: ReactNode; value: ReactNode; count?: number };
+export type LeafFact = {
+  /** Names a value that can be edited, so its editor stays with it when the facts around it change. */
+  id?: string;
+  label: ReactNode;
+  value: ReactNode;
+  count?: number;
+};
 
 export type LeafProps = {
   /** A picture over the record, from edge to edge, such as a map with the record marked on it. */
@@ -86,8 +92,8 @@ export function Leaf({
             {lead && <div className="rz-leaf-lead">{lead}</div>}
             {shown.length > 0 && (
               <dl className="rz-leaf-facts">
-                {shown.map(({ label, value, count }, index) => (
-                  <div key={index}>
+                {shown.map(({ id: fact, label, value, count }, index) => (
+                  <div key={fact ?? index}>
                     <dt>
                       {label}
                       {count !== undefined && count > 1 && <span> {count}</span>}

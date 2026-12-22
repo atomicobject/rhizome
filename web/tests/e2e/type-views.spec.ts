@@ -162,6 +162,24 @@ test("a selected row opens beside the list, and its full record in a tab", async
   ).toContainText("Anchor chain inspection");
 });
 
+test("Back from a full record returns to the one that J reached, however fast", async ({
+  page,
+}) => {
+  await page.goto("/notes/tv-work-item");
+  await chooseView(page, "Table");
+  await lastValue(rows(page).first()).click();
+
+  // Faster than the page may write its URL.
+  for (const key of ["j", "j", "Enter"]) await page.keyboard.press(key);
+  await expect(page).toHaveURL(/[?&]note=/);
+  await page.goBack();
+  // The list still shows the right record without its URL; a reload has only the URL.
+  await expect(recordTitle(rows(page).nth(2))).toBeVisible();
+  await page.reload();
+  await expect(recordTitle(rows(page).nth(2))).toHaveAttribute("aria-current", "true");
+  await expect(openRecord(page)).toBeVisible();
+});
+
 test("a bulk edit adds a link to every selected row, stages, and saves", async ({ page }) => {
   // Wide enough that the Attendees relation column stays in the table beside
   // the open record (SPEC-0126 US4).

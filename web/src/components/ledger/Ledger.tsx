@@ -236,9 +236,11 @@ export function Ledger({
   const { select, back } = useLedgerKeys(root, sheet, selection, showLeaf);
 
   const selects = selection !== undefined;
-  const [store] = useState(() => createSelectedStore(selected));
+  // A link can open a record that has no row here yet.
+  const listed = selected !== undefined && selection?.ids.includes(selected) ? selected : undefined;
+  const [store] = useState(() => createSelectedStore(listed));
 
-  useLayoutEffect(() => store.set(selected), [store, selected]);
+  useLayoutEffect(() => store.set(listed), [store, listed]);
 
   const context = useMemo(
     () => ({ columns, selected: store, select: selects ? select : undefined, cards }),
@@ -271,12 +273,16 @@ export function Ledger({
     return () => window.removeEventListener("beforeprint", all);
   }, []);
 
-  // A page that opens over the list takes focus, so its text is read out.
+  // A page that opens over the list takes focus, and so does the next record on it, so its text
+  // is read out.
   const page = useRef<HTMLElement>(null);
 
   useEffect(() => {
+    // Not from a field elsewhere, such as chat, when the list moves on by itself.
+    if (document.activeElement?.closest("input, textarea, [contenteditable]")) return;
+
     if (reading && showLeaf && isNarrow(root.current)) page.current?.focus({ preventScroll: true });
-  }, [reading, showLeaf]);
+  }, [reading, showLeaf, selected]);
 
   const style: CSSProperties & Record<`--${string}`, string> = {
     "--leaf-width": `${width}px`,
@@ -296,6 +302,8 @@ export function Ledger({
       data-leaf={showLeaf || undefined}
       data-reading={(showLeaf && reading) || undefined}
       style={style}
+      // Whatever a click opens, Back returns to the record that is open now.
+      onClickCapture={selection?.flush}
     >
       <div
         className="rz-sheet"

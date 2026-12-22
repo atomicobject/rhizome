@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { ViewTableRow } from "../api/types";
 import type { NATIVE_EXPANSION_KEYS } from "../viewPreferences/native";
@@ -73,16 +73,29 @@ export function useCollectionGroups(
     groupIdentity(execution.state.group),
   );
 
-  // The record the page opened on, whose group must be open for it to show.
-  const linked = useRef(location?.record).current;
-
   const openAtFirst = useMemo(
-    () => openGroups(groups, rows, height, { record: linked, rowHeight }),
-    [groups, height, linked, rowHeight, rows],
+    () => openGroups(groups, height, rowHeight),
+    [groups, height, rowHeight],
   );
 
+  // Open for now, over the reader's saved choice, because they hold a record that a link, Back, or
+  // a citation named.
+  const [revealed, setRevealed] = useState<ReadonlySet<string>>(() => new Set());
+
+  const reveal = (record: string) => {
+    const holding = groupsHolding(groups, rows, record);
+
+    if (holding.length > 0)
+      setRevealed((keys) => new Set([...keys, ...holding.map((group) => group.key)]));
+  };
+
   const isOpen = (group: ConfiguredTableGroup) =>
-    expansion.isExpanded(group.key, openAtFirst.has(group.key));
+    revealed.has(group.key) || expansion.isExpanded(group.key, openAtFirst.has(group.key));
+
+  const toggle = (group: ConfiguredTableGroup) => {
+    setRevealed((keys) => new Set([...keys].filter((key) => key !== group.key)));
+    expansion.setExpanded(group.key, !isOpen(group));
+  };
 
   // The rows on screen in order, so J, ranges, and "select all" follow what the
   // reader sees and never reach into a closed group.
@@ -119,17 +132,24 @@ export function useCollectionGroups(
 
   const ids = useMemo(() => [...entries.keys()], [entries]);
 
+  const record = location?.record ?? null;
+  const lastRecord = useRef<string | null>(null);
+
+  // Only when the URL changes, so the reader can close the group again.
+  useLayoutEffect(() => {
+    if (record !== null && record !== lastRecord.current && !entries.has(record)) reveal(record);
+    lastRecord.current = record;
+  });
+
   const selection = useCollectionSelection({
     entries,
     ids,
     location,
     root,
     active,
+    settled: !props.showStagedEdits,
     rows,
-    reveal: (record) => {
-      for (const group of groupsHolding(groups, rows, record))
-        if (!isOpen(group)) expansion.setExpanded(group.key, true);
-    },
+    reveal,
   });
 
   return {
@@ -138,7 +158,7 @@ export function useCollectionGroups(
     groups,
     reorder,
     isOpen,
-    toggle: (group: ConfiguredTableGroup) => expansion.setExpanded(group.key, !isOpen(group)),
+    toggle,
     entries,
     /** The rows of one group, in order. */
     rowsOf: (groupId: string) => byGroup.get(groupId) ?? [],
