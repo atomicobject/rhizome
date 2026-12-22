@@ -9,7 +9,12 @@
  * same way and marks an edit as soon as it is made.
  */
 import type { JsonValue } from "../api/parse";
-import type { NodeRef, OntologyEditOp, OntologyEditSessionResponse } from "../api/types";
+import type {
+  NodeRef,
+  OntologyEditFieldValue,
+  OntologyEditOp,
+  OntologyEditSessionResponse,
+} from "../api/types";
 import { remapCommittedEditOps } from "../components/editing/editSessionState";
 import { canonicalNodeRefKey } from "../components/nodeRef";
 
@@ -128,13 +133,16 @@ export function changedCollections(session: Session, target: StagedTarget): Set<
   return changed;
 }
 
-/** The latest value staged for a field on this node, or null when none is staged. */
+/**
+ * The latest value staged for a field on this node, or null when none is
+ * staged. `expected` is the file's value, which later edits keep.
+ */
 export function stagedFieldValue(
   session: Session,
   target: StagedTarget,
   field: string,
-): { value: JsonValue | undefined } | null {
-  let staged: { value: JsonValue | undefined } | null = null;
+): { value: JsonValue | undefined; expected?: OntologyEditFieldValue } | null {
+  let staged: ReturnType<typeof stagedFieldValue> = null;
 
   for (const op of session?.ops || []) {
     if (
@@ -143,7 +151,7 @@ export function stagedFieldValue(
       !opTargets(op, target, session?.refLineage ?? [])
     )
       continue;
-    staged = { value: stagedOpValue(op) };
+    staged = { value: stagedOpValue(op), expected: op.expected?.field };
   }
 
   return staged;

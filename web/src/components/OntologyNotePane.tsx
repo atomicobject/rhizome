@@ -260,6 +260,10 @@ function mergeStatus(base: NodeStatus, patch: Partial<NodeStatus>): NodeStatus {
   };
 }
 
+function isCheckbox(node: WorkspaceFieldNode): boolean {
+  return effectiveFieldCapability(node).sourceKind === "CHECKBOX";
+}
+
 function applyDirtyToFieldNodes(
   fields: WorkspaceFieldNode[],
   changedFieldNames: Set<string>,
@@ -1095,38 +1099,56 @@ export function OntologyNotePane({
     setCopyLinkMessage(locatorDiagnostic(locator));
   };
 
-  // Clicking back to the saved value leaves nothing staged, while this workspace
-  // still has the staged one. The saved value holds until the next read arrives.
-  const [undone, setUndone] = useState<{
-    workspace: NodeWorkspace | null;
-    saved: boolean;
-  } | null>(null);
-
-  // Canonical field-node graph (with schema typeName + enumValues) feeds the
-  // identity strip and property panel directly.
-  const workspaceFieldNodes = useMemo<WorkspaceFieldNode[]>(() => {
+  const readFieldNodes = useMemo(() => {
     const focusedID = canonicalWorkspace?.focusedNodeId || "";
 
-    const fields = (canonicalWorkspace?.nodes || []).filter(
+    return (canonicalWorkspace?.nodes || []).filter(
       (node): node is WorkspaceFieldNode =>
         node.kind === "field" && (!focusedID || node.parentId === focusedID),
     );
+  }, [canonicalWorkspace]);
 
-    // A record shows as done when it is clicked, not when the server has staged
-    // the edit and answered a read that includes it.
-    return applyDirtyToFieldNodes(fields, changedFieldNames).map((node) => {
-      if (effectiveFieldCapability(node).sourceKind !== "CHECKBOX") return node;
+  const checkboxName = readFieldNodes.find(isCheckbox)?.field.name;
 
-      const staged = stagedFieldValue(editSession, stagedTarget, node.field.name);
+  const stagedDone = checkboxName
+    ? stagedFieldValue(editSession, stagedTarget, checkboxName)
+    : null;
 
-      const done =
-        staged?.value ?? (undone?.workspace === canonicalWorkspace ? undone?.saved : undefined);
+  // An edit back to the file's value ends with nothing staged, while this
+  // workspace can still have the value staged before it. The file's value holds
+  // until the next read. Any other edit can end saved or discarded, so once it
+  // is gone only a read can tell.
+  const [lastStaged, setLastStaged] = useState<{
+    workspace: NodeWorkspace | null;
+    fileValue: string | undefined;
+  } | null>(null);
 
-      if (done === undefined) return node;
+  if (stagedDone) {
+    const inFile = stagedDone.expected?.kind === "scalar" ? stagedDone.expected.scalar : "false";
+    const fileValue = String(stagedDone.value) === inFile ? inFile : undefined;
 
-      return { ...node, field: { ...node.field, values: [String(done)] } };
-    });
-  }, [canonicalWorkspace, changedFieldNames, editSession, stagedTarget, undone]);
+    if (lastStaged?.workspace !== canonicalWorkspace || lastStaged.fileValue !== fileValue) {
+      setLastStaged({ workspace: canonicalWorkspace, fileValue });
+    }
+  }
+
+  // A record shows as done when it is clicked, not when the server has staged
+  // the edit and answered a read that includes it.
+  const shownDone =
+    stagedDone?.value ??
+    (lastStaged?.workspace === canonicalWorkspace ? lastStaged?.fileValue : undefined);
+
+  // Canonical field-node graph (with schema typeName + enumValues) feeds the
+  // identity strip and property panel directly.
+  const workspaceFieldNodes = useMemo<WorkspaceFieldNode[]>(
+    () =>
+      applyDirtyToFieldNodes(readFieldNodes, changedFieldNames).map((node) =>
+        shownDone === undefined || node.field.name !== checkboxName || !isCheckbox(node)
+          ? node
+          : { ...node, field: { ...node.field, values: [String(shownDone)] } },
+      ),
+    [changedFieldNames, checkboxName, readFieldNodes, shownDone],
+  );
 
   const identityPartition = useMemo(
     () => pickIdentityFields(workspaceFieldNodes),
@@ -1628,9 +1650,7 @@ export function OntologyNotePane({
       ? summaryText
       : "");
 
-  const checkbox = workspaceFieldNodes.find(
-    (node) => effectiveFieldCapability(node).sourceKind === "CHECKBOX",
-  );
+  const checkbox = workspaceFieldNodes.find(isCheckbox);
 
   // What sort of its type it is, such as a reference doc's `referenceKind`,
   // reads on the line that names the type.
@@ -2163,10 +2183,6 @@ export function OntologyNotePane({
 
   const setDone = (next: boolean) => {
     if (!checkbox || !nodeRef) return;
-
-    if (stagedFieldValue(editSession, stagedTarget, checkbox.field.name)) {
-      setUndone({ workspace: canonicalWorkspace, saved: next });
-    }
 
     // The path the property panel uses, so either control replaces the other's edit.
     const op = buildFieldEditOp(

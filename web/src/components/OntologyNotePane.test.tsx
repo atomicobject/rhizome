@@ -19,6 +19,7 @@ import type {
 import { withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient } from "../test/renderWithQueryClient";
 import { writePersistedEditorDraft } from "./editing/draftStorage";
+import { compactOperations, consolidateSourceOperations } from "./editing/editSessionState";
 import { OntologyNotePane } from "./OntologyNotePane";
 import type { NoteTabContext } from "./noteTabContext";
 import type { IssueTarget } from "./validation/issueNavigation";
@@ -2955,10 +2956,12 @@ it("follows Mark done and Reopen before the server answers each one", () => {
 
   const { container, rerender } = renderWithQueryClient(pane(saved, [], false));
 
-  const click = (name: RegExp) => {
+  // Returns what the session then holds, as useOntologyEditSession stages it.
+  const click = (name: RegExp, staged: OntologyEditOp[] = []) => {
     fireEvent.click(screen.getByRole("button", { name }));
+    const next = consolidateSourceOperations(staged, onStageOps.mock.lastCall?.[0] ?? [], []);
 
-    return onStageOps.mock.lastCall?.[0] ?? [];
+    return compactOperations(next.current, next.incoming);
   };
 
   const editor = () => container.querySelector('[data-field="done"] select');
@@ -2973,15 +2976,51 @@ it("follows Mark done and Reopen before the server answers each one", () => {
   rerender(pane(saved, []));
   expect(screen.getByRole("button", { name: /Mark done/ })).toBeInTheDocument();
 
-  // Reopening matches the file, so the server keeps nothing staged.
+  // Reopening matches the file, so the server keeps nothing staged. The page
+  // shows each local edit before the server answers it.
   rerender(pane(stagedRead, done));
   // The editor's own Yes is still on its way to the server.
   writePersistedEditorDraft("vault", done[0].id ?? "", "true");
-  const reopened = click(/Reopen/);
+  const reopened = click(/Reopen/, done);
+  // One edit for the field, not a second beside the first.
+  expect(reopened).toHaveLength(1);
   expect(reopened[0].id).toBe(done[0].id);
+  rerender(pane(stagedRead, reopened));
   rerender(pane(stagedRead, []));
   expect(screen.getByRole("button", { name: /Mark done/ })).toBeInTheDocument();
   expect(editor()).toHaveValue("false");
+
+  // Clicks Reopen and Mark done with an edit already staged, then clears the
+  // session, all on one read.
+  const reopenAndRedo = (workspace: NodeWorkspace, staged: OntologyEditOp[]) => {
+    rerender(pane(workspace, staged));
+    staged = click(/Reopen/, staged);
+    rerender(pane(workspace, staged));
+    staged = click(/Mark done/, staged);
+    rerender(pane(workspace, staged));
+    expect(screen.getByRole("button", { name: /Reopen/ })).toBeInTheDocument();
+    rerender(pane(workspace, []));
+  };
+
+  // Discarded before the server answers the first click, and no read follows.
+  rerender(pane(saved, []));
+  reopenAndRedo(saved, click(/Mark done/));
+  expect(screen.getByRole("button", { name: /Mark done/ })).toBeInTheDocument();
+  expect(editor()).toHaveValue("false");
+
+  // A refused Reopen brings back the staged Done, which is then saved, and no
+  // read follows.
+  rerender(pane(stagedRead, done));
+  rerender(pane(stagedRead, click(/Reopen/, done)));
+  expect(screen.getByRole("button", { name: /Mark done/ })).toBeInTheDocument();
+  rerender(pane(stagedRead, done));
+  rerender(pane(stagedRead, []));
+  expect(screen.getByRole("button", { name: /Reopen/ })).toBeInTheDocument();
+
+  // Saved after the read that has the staged value, and no read follows.
+  reopenAndRedo(stagedRead, done);
+  expect(screen.getByRole("button", { name: /Reopen/ })).toBeInTheDocument();
+  expect(editor()).toHaveValue("true");
 });
 
 describe("note body retention", () => {
