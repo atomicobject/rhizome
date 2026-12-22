@@ -241,7 +241,7 @@ describe("NotesShell configured views", () => {
         "/api/v1/views/products.default/execute",
         execution(productTable, [noteRow("specs/alpha.md")]),
       );
-    window.history.replaceState({}, "", "/notes/product-spec?record=note%3Aspecs%2Falpha.md");
+    window.history.replaceState({}, "", "/notes/product-spec?record=specs%2Falpha.md");
     const record = () => new URLSearchParams(window.location.search).get("record");
 
     render(<NotesShell />);
@@ -254,7 +254,7 @@ describe("NotesShell configured views", () => {
     await waitFor(() =>
       expect(viewSegment("Cards", within(panel))).toHaveAttribute("aria-pressed", "true"),
     );
-    expect(record()).toBe("note:specs/alpha.md");
+    expect(record()).toBe("specs/alpha.md");
 
     // A narrow page shows the record over the list, so a new layout starts without it.
     const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(390);
@@ -263,7 +263,7 @@ describe("NotesShell configured views", () => {
     width.mockRestore();
 
     // Only a collection reads `record` as its open one.
-    window.history.replaceState({}, "", "/notes/product-spec?record=note%3Aspecs%2Falpha.md");
+    window.history.replaceState({}, "", "/notes/product-spec?record=specs%2Falpha.md");
     fireEvent.click(viewSegment("Overview", within(panel)));
     await waitFor(() => expect(record()).toBeNull());
   });
