@@ -7,6 +7,7 @@ import (
 	anchors "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	sqlite "github.com/atomicobject/rhizome/pkg/store"
+	"github.com/atomicobject/rhizome/pkg/vault/notediscovery"
 )
 
 func (d *Discovery) affectEveryCandidate() {
@@ -18,9 +19,9 @@ func (d *Discovery) affectEveryCandidate() {
 }
 
 // affectInterruptedCode adds the paths recovery must read again. Code whose rows
-// already match its source was committed whole and is not reparsed: replacing it
-// would drop relationships that unchanged files hold with it. Its edges, and
-// those of callers left stale, are rebuilt when the structure is finalized.
+// already match its source is not reparsed. Its note links commit before those
+// rows, so they are resolved again; its edges, and those of callers left stale,
+// are rebuilt when the structure is finalized.
 // Recovery observes every note already. Changed configuration needs every file.
 func (d *Discovery) affectInterruptedCode(ctx context.Context, formats noteformat.Runtime, store *sqlite.Store, reconfigured bool) error {
 	if !d.scopedRecovery {
@@ -31,16 +32,15 @@ func (d *Discovery) affectInterruptedCode(ctx context.Context, formats noteforma
 		d.affectEveryCandidate()
 		return nil
 	}
-	code := map[string]struct{}{}
-	for _, c := range d.Snapshot.CodeCandidates() {
-		if c.Present {
-			code[c.Path.String()] = struct{}{}
-		}
+	code := map[string]bool{}
+	for _, c := range d.Snapshot.Candidates() {
+		code[c.Path.String()] = c.Present && c.Owner == notediscovery.Code
 	}
 	for _, path := range d.interrupted {
-		if _, ok := code[path]; ok {
+		if isCode, found := code[path]; isCode {
 			d.unlinkedCode = append(d.unlinkedCode, path)
-		} else {
+			d.codeDocLinkRescan[path] = struct{}{}
+		} else if found {
 			d.affected[path] = struct{}{}
 		}
 	}

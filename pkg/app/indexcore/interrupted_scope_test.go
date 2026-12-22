@@ -237,6 +237,23 @@ func TestInterruptedPublicationRecoversItsOwnScope(t *testing.T) {
 		require.Contains(t, strings.Join(structuralRows(t, f)["anchors"], "\n"), "gamma.Edited")
 	})
 
+	t.Run("between a file's note links and its hash, then restored", func(t *testing.T) {
+		f := newInterruptibleFixture(t)
+		file := filepath.Join(f.root, "pkg", "gamma", "unrelated.go")
+		original, err := os.ReadFile(file)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(file, []byte("package gamma\n\nfunc Alone() { helper() }\n\nfunc helper() {}\n"), 0o600))
+		_, err = f.store.DB().ExecContext(t.Context(), `CREATE TRIGGER stop_code BEFORE INSERT ON files BEGIN SELECT RAISE(ABORT, 'interrupted'); END`)
+		require.NoError(t, err)
+		_, err = f.publishThrough(f.writer)
+		require.ErrorContains(t, err, "interrupted")
+		_, err = f.store.DB().ExecContext(t.Context(), `DROP TRIGGER stop_code`)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(file, original, 0o600))
+		replaceWriter(t, f)
+		recoverAndCheck(t, f)
+	})
+
 	t.Run("between call edges and Go relationships", func(t *testing.T) {
 		f := newInterruptibleFixture(t)
 		_, err := f.store.DB().ExecContext(t.Context(), `CREATE TRIGGER stop_relationships BEFORE INSERT ON intel_go_package_relationship_state BEGIN SELECT RAISE(ABORT, 'interrupted'); END`)
@@ -245,11 +262,17 @@ func TestInterruptedPublicationRecoversItsOwnScope(t *testing.T) {
 		require.ErrorContains(t, err, "interrupted")
 		_, err = f.store.DB().ExecContext(t.Context(), `DROP TRIGGER stop_relationships`)
 		require.NoError(t, err)
-		_ = f.writer.Close()
-		f.writer = indexwriter.New(context.Background(), indexcore.BindWriterHandlers(indexwriter.Handlers{}, f.service, f.store))
-		t.Cleanup(func() { _ = f.writer.Close() })
+		replaceWriter(t, f)
 		recoverAndCheck(t, f)
 	})
+}
+
+// replaceWriter stands in for a restart: a writer that failed stays failed.
+func replaceWriter(t *testing.T, f *fixture) {
+	t.Helper()
+	_ = f.writer.Close()
+	f.writer = indexwriter.New(context.Background(), indexcore.BindWriterHandlers(indexwriter.Handlers{}, f.service, f.store))
+	t.Cleanup(func() { _ = f.writer.Close() })
 }
 
 // A version that does not record its scope leaves callers unnamed, so its debt
