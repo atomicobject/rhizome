@@ -286,6 +286,13 @@
     min-width: 44px;
     min-height: 44px;
   }
+
+  /* Run keeps its 44px target but fills only the middle of the bar. */
+  .graphql-explorer .graphiql-toolbar button.graphiql-execute-button {
+    border: 5px solid transparent;
+    border-radius: 12px;
+    background-clip: padding-box;
+  }
 }
 
 .configured-view__edit-title {

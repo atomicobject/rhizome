@@ -106,6 +106,23 @@
   color: var(--text);
 }
 
+/* A narrow pane, such as beside Docs or History, keeps the glyphs and drops the words, so Run
+   never slides under Response. */
+.graphql-explorer .graphiql-container .graphiql-query-editor {
+  container: graphql-query / inline-size;
+}
+
+@container graphql-query (max-width: 359px) {
+  .graphql-explorer .graphiql-toolbar-label {
+    display: none;
+  }
+
+  .graphql-explorer button.graphiql-toolbar-button:has(.graphiql-toolbar-label) {
+    width: 28px;
+    padding: 0;
+  }
+}
+
 .graphql-explorer .graphiql-toolbar-icon {
   width: 16px;
   height: 16px;
@@ -198,6 +215,30 @@
 .graphql-explorer .graphiql-toggle-editor-tools::after {
   content: "Variables and headers";
   font: 500 var(--fs-base) / 1.4 var(--font-sans);
+}
+
+/* Docs and History head their pane like a leaf's sections, not like a page. */
+.graphql-explorer :is(.graphiql-doc-explorer-title, .graphiql-history-header) {
+  font: 600 var(--fs-lg) / 1.4 var(--font-sans);
+}
+
+.graphql-explorer .graphiql-doc-explorer-search [role="combobox"] {
+  padding: 0;
+  font-size: var(--fs-sm);
+}
+
+.graphql-explorer .graphiql-doc-explorer-section-title {
+  color: var(--label-color);
+  font: var(--label-font);
+}
+
+/* GraphiQL shows nothing at all before the first query. */
+.graphql-explorer .graphiql-history:not(:has(li))::after {
+  display: block;
+  margin-top: var(--sp-3);
+  content: "Queries you run are kept here.";
+  color: var(--text-muted);
+  font: 400 var(--fs-base) / 1.5 var(--font-sans);
 }
 
 /* Docs uses the editor's syntax roles: types in type ink, root operations
