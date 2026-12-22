@@ -68,6 +68,57 @@ describe("useOntologyEditSession", () => {
     await waitFor(() => expect(result.current.busy).toBe(false));
   });
 
+  it.each([true, false])(
+    "restores accepted edits and rechecks a pending item on reload (valid: %s)",
+    async (valid) => {
+      const accepted = { ...setField("high"), id: "alpha" };
+
+      const click = {
+        ...setField("true"),
+        field: "done",
+        nodeId: "notes/a.md#item-73",
+        id: "bravo",
+      };
+
+      const canonical = { ...click, structuralFingerprint: "bravo" };
+      const api = "/api/v1/edit-sessions/edit-1";
+      sessionStorage.setItem("rhizome:ontology-edit-session:tab-id", "reload");
+      localStorage.setItem(
+        "rhizome:ontology-edit-session:%2Ftest-vault:reload",
+        JSON.stringify({ version: 3, sessionId: "edit-1", revision: 1, ops: [accepted, click] }),
+      );
+      http.on("POST", api + "/preview", ({ body }) => {
+        const { snapshot } = JSON.parse(body || "{}");
+
+        return snapshot.ops.length === 1
+          ? jsonReply({ ...sessionResponse(), revision: 1, ops: [accepted] })
+          : jsonReply({ error: "Unverified item" }, 400);
+      });
+      http.on("POST", api + "/stage", () =>
+        valid
+          ? jsonReply({ ...sessionResponse(), revision: 2, ops: [accepted, canonical] })
+          : jsonReply({ error: "Please reload" }, 400),
+      );
+      http.json("POST", api + "/commit", {
+        ...sessionResponse(),
+        revision: 3,
+        outcome: "committed",
+        hasUncommittedChanges: false,
+      });
+      const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+      await waitFor(() => expect(result.current.busy).toBe(false));
+      const expected = valid ? [accepted, canonical] : [accepted];
+      expect(result.current.session?.ops).toEqual(expected);
+
+      if (!valid) expect(result.current.error).toContain("reload");
+      await act(async () => {
+        await result.current.commit();
+      });
+      const saved = http.requests("POST", api + "/commit")[0];
+      expect(JSON.parse(saved.body || "{}").snapshot.ops).toEqual(expected);
+    },
+  );
+
   it("stays busy until every queued edit operation settles", async () => {
     const create = deferredReply<ReturnType<typeof sessionResponse>>();
     const stage = deferredReply<ReturnType<typeof sessionResponse>>();

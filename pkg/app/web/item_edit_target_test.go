@@ -310,6 +310,24 @@ func TestItemEditTargetsTheItemThePageShowed(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, alpha+"  priority:: high\n"+done("Bravo"), f.save())
 	})
+	t.Run("a restart restores accepted edits before checking each queued click", func(t *testing.T) {
+		f := newItemEditFixture(t, alpha+bravo+todo("Zulu1"))
+		page := f.read()
+		staged := f.mustStage(page.markDone("Alpha"))
+		first, second := page.markDone("Bravo"), page.markDone("Zulu1")
+		require.True(t, f.srv.deleteOntologyEditSession(f.sessionID))
+		recovered, err := f.srv.stageOntologyEditSessionResponse(context.Background(), f.sessionID, OntologyEditSessionStageRequest{
+			Ops: []OntologyEditOp{first},
+			Snapshot: &OntologyEditSessionSnapshot{
+				Version: 3, SessionID: f.sessionID, Ops: append(staged.Ops, first, second),
+				BaseDocuments: staged.BaseDocuments, BaseFingerprints: staged.BaseFingerprints,
+			},
+		})
+		require.NoError(t, err)
+		require.Len(t, recovered.Ops, 2)
+		f.mustStage(second)
+		require.Equal(t, done("Alpha")+done("Bravo")+done("Zulu1"), f.save())
+	})
 	t.Run("operations sent again keep their items", func(t *testing.T) {
 		f := newItemEditFixture(t, alpha+bravo)
 		f.mustStage(f.read().set("Alpha", 0, "priority", "high"))
