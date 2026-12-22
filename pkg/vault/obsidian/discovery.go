@@ -182,8 +182,10 @@ func discoverByWalk(cfg VaultDefinition, root string) ([]string, error) {
 		if !cfg.IsCollection() && !IsDefaultNoteExtension(filepath.Ext(d.Name())) {
 			return nil
 		}
-		if d.Type()&fs.ModeSymlink != 0 && !symlinkStaysInside(root, relPath) {
-			return nil
+		if d.Type()&fs.ModeSymlink != 0 {
+			if _, inside := SymlinkTargetInside(root, relPath); !inside {
+				return nil
+			}
 		}
 		if !notePathMatchesSelection(cfg, relPath, pathCase) {
 			return nil
@@ -209,20 +211,20 @@ func discoverByWalk(cfg VaultDefinition, root string) ([]string, error) {
 	return results, nil
 }
 
-// symlinkStaysInside reports whether a symlinked entry resolves to a path under
-// the (resolved) vault root. RelStrict cannot decide this: it deliberately
+// SymlinkTargetInside resolves a symlinked entry and reports whether its target
+// is under the (resolved) vault root. RelStrict cannot decide this: it deliberately
 // retries against the unresolved root so vaults reached through a symlink keep
 // stable keys, which also admits a file that links outside the vault.
-func symlinkStaysInside(root, relPath string) bool {
+func SymlinkTargetInside(root, relPath string) (string, bool) {
 	resolvedRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
-		return false
+		return "", false
 	}
 	target, err := filepath.EvalSymlinks(filepath.Join(root, filepath.FromSlash(relPath)))
 	if err != nil {
-		return false
+		return "", false
 	}
-	return target == resolvedRoot || strings.HasPrefix(target, resolvedRoot+string(filepath.Separator))
+	return target, target == resolvedRoot || strings.HasPrefix(target, resolvedRoot+string(filepath.Separator))
 }
 
 // DefaultNoteExtensions are the extensions of the note formats that own
