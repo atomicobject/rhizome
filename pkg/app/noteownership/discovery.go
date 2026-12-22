@@ -301,7 +301,11 @@ func keepIndexedContextNotes(ctx context.Context, selector Selector, previous ma
 		if _, found := candidates[path]; found || owner != notediscovery.Note || !ignore.IsSystemContextPath(path) || !inScope(path) {
 			continue
 		}
-		if name, ok := selector.vaultPaths.ExistingSpelling(paths.RelPath(path)); !ok || name.String() != path || !walkReaches(selector.vaultPaths.Root(), path) {
+		// Checked first: ExistingSpelling would list a folder that became a symlink out of the vault.
+		if !walkReaches(selector.vaultPaths.Root(), path) {
+			continue
+		}
+		if name, ok := selector.vaultPaths.ExistingSpelling(paths.RelPath(path)); !ok || name.String() != path {
 			continue
 		}
 		if err := discoverScope(ctx, selector, paths.RelPath(path), candidates); err != nil {
