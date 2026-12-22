@@ -398,15 +398,17 @@ func TestRetryRunsTheFailedTurnsMessageWithoutStoringItAgain(t *testing.T) {
 	require.ErrorIs(t, err, ErrConflict, "a running turn cannot be retried")
 
 	chat.fake.session.turnResults <- fmt.Errorf("%w: context deadline exceeded", harness.ErrTimeout)
-	require.Eventually(t, func() bool { return !chat.service.turnRunning(chat.sessionID) }, 5*time.Second, time.Millisecond)
-	thread, err := chat.service.GetSession(chat.ctx, chat.sessionID)
-	require.NoError(t, err)
 	var errorsShown []Event
-	for _, event := range thread.Events {
-		if event.Type == string(harness.EventError) {
-			errorsShown = append(errorsShown, event)
+	require.Eventually(t, func() bool {
+		thread, err := chat.service.GetSession(chat.ctx, chat.sessionID)
+		errorsShown = nil
+		for _, event := range thread.Events {
+			if event.Type == string(harness.EventError) {
+				errorsShown = append(errorsShown, event)
+			}
 		}
-	}
+		return err == nil && len(errorsShown) > 0 && !chat.service.turnRunning(chat.sessionID)
+	}, 5*time.Second, time.Millisecond)
 	require.Len(t, errorsShown, 1)
 	require.Equal(t, "Codex didn't respond in time. Retry to send the message again.", errorsShown[0].Content)
 	require.Contains(t, errorsShown[0].Error, "context deadline exceeded")
@@ -418,7 +420,7 @@ func TestRetryRunsTheFailedTurnsMessageWithoutStoringItAgain(t *testing.T) {
 	require.Contains(t, prompt, "work")
 	chat.finish("turn-2")
 	require.Eventually(t, func() bool { return !chat.service.turnRunning(chat.sessionID) }, 5*time.Second, time.Millisecond)
-	thread, err = chat.service.GetSession(chat.ctx, chat.sessionID)
+	thread, err := chat.service.GetSession(chat.ctx, chat.sessionID)
 	require.NoError(t, err)
 	require.Len(t, thread.Messages, 1, "the retry reuses the stored message")
 	_, err = chat.service.Retry(chat.ctx, chat.sessionID, "")

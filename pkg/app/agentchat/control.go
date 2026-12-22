@@ -68,7 +68,8 @@ func (s *Service) sendTurn(session Session, live *liveSession, turn *turnState, 
 	if err == nil && turn.record.trigger == deliveryTrigger {
 		err = s.store.MarkDispatched(turn.ctx, turn.record.id)
 	}
-	if err == nil {
+	sent := err == nil
+	if sent {
 		err = live.session.SendTurn(turn.ctx, content)
 	}
 	if errors.Is(err, harness.ErrTransportClosed) {
@@ -86,7 +87,9 @@ func (s *Service) sendTurn(session Session, live *liveSession, turn *turnState, 
 		s.mu.Lock()
 		notStarted, turnID := turn.record.providerID == "", turn.record.eventID()
 		s.mu.Unlock()
-		outcome := turnOutcome{status: statusFailed, failure: err.Error(), requestStatus: statusCancelled, notStarted: notStarted}
+		outcome := turnOutcome{status: statusFailed, failure: err.Error(), requestStatus: statusCancelled, notStarted: notStarted,
+			// The failure can come before the event that names the turn.
+			maybeRead: sent && !errors.Is(err, harness.ErrTurnStart)}
 		finished, woken := s.finishLiveTurn(live, turn, outcome)
 		if finished && s.ctx.Err() == nil {
 			if !s.errorShown(turn) {

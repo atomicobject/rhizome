@@ -176,6 +176,8 @@ type turnOutcome struct {
 	// The send failed before the harness started a turn, so a delivery's
 	// results can go again rather than wait for review.
 	notStarted bool
+	// The agent may have read the message, though no turn id says so.
+	maybeRead bool
 }
 
 func (s *Store) FinishTurn(ctx context.Context, turn turnRecord, outcome turnOutcome) (events []Event, wake string, err error) {
@@ -191,8 +193,8 @@ func (s *Store) FinishTurn(ctx context.Context, turn turnRecord, outcome turnOut
 func finishStoredTurn(ctx context.Context, tx *sql.Tx, turn turnRecord, outcome turnOutcome, events *[]Event) (string, error) {
 	now := formatTime(time.Now().UTC())
 	var dispatched bool
-	err := tx.QueryRowContext(ctx, `UPDATE agent_turns SET status = ?, failure = ?, completed_at = ?
-		WHERE id = ? AND status IN ('queued', 'running') RETURNING dispatched`, outcome.status, outcome.failure, now, turn.id).Scan(&dispatched)
+	err := tx.QueryRowContext(ctx, `UPDATE agent_turns SET status = ?, failure = ?, completed_at = ?, maybe_read = maybe_read OR ?
+		WHERE id = ? AND status IN ('queued', 'running') RETURNING dispatched`, outcome.status, outcome.failure, now, outcome.maybeRead, turn.id).Scan(&dispatched)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
