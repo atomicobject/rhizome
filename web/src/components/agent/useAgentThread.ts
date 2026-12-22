@@ -148,6 +148,7 @@ export function useAgentThread(
   const [sendingID, setSendingID] = useState("");
   // The session whose turn this window started and has not seen end.
   const [startedID, setStartedID] = useState("");
+  const [isRetrying, setIsRetrying] = useState(false);
   // The newest event seen of the session shown; the stream resumes after it.
   const cursorRef = useRef({ sessionID: "", eventID: 0 });
   // Counts terminal turn events per session, so a slow send reply cannot revive a finished turn.
@@ -439,10 +440,16 @@ export function useAgentThread(
   /** Runs a failed turn's message again. */
   const retry = async (turnID?: string) => {
     const terminalsBefore = terminalEventsRef.current.get(sessionID) ?? 0;
-    const { session } = await retryAgentTurn(sessionID, turnID);
+    setIsRetrying(true);
 
-    settle(session, terminalsBefore);
-    await queryClient.invalidateQueries({ queryKey: queryKeys.agent.session(sessionID) });
+    try {
+      const { session } = await retryAgentTurn(sessionID, turnID);
+
+      settle(session, terminalsBefore);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.agent.session(sessionID) });
+    } finally {
+      setIsRetrying(false);
+    }
   };
 
   const current = thread.sessionID === sessionID;
@@ -472,6 +479,7 @@ export function useAgentThread(
     !session ||
     sessionQuery.isFetching ||
     turnRunning ||
+    isRetrying ||
     session.role === "subagent" ||
     Boolean(session.subagents?.total) ||
     messages.some((message) => message.queued);

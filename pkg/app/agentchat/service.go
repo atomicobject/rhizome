@@ -117,6 +117,7 @@ type chatStore interface {
 	UnclaimSteer(context.Context, string) ([]Event, error)
 	ReadSteer(context.Context, string, string) ([]Event, error)
 	HasWaitingTurn(context.Context, string) (bool, error)
+	TurnStarting(context.Context, string) (bool, error)
 	QueueRetry(context.Context, string, string) (turnRecord, []Event, error)
 	PendingDestinations(context.Context) ([]string, error)
 	StopTree(context.Context, string, bool, *callerTurn, map[string]turnOutcome) (stoppedTree, error)
@@ -383,10 +384,17 @@ func (s *Service) Subscribe(sessionID string) (<-chan Event, func()) {
 	return s.broker.Subscribe(sessionID)
 }
 
+// turnRunning reports whether a turn runs or has been claimed to run: starting
+// the agent takes a while, and the thread no longer shows its message waiting.
 func (s *Service) turnRunning(sessionID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.live[sessionID] != nil && s.live[sessionID].running
+	if s.live[sessionID] != nil && s.live[sessionID].running {
+		return true
+	}
+	// Under s.mu, so the turn cannot start between the two checks.
+	starting, err := s.store.TurnStarting(s.ctx, sessionID)
+	return err == nil && starting
 }
 
 func sessionError(err error) error {

@@ -124,4 +124,25 @@ describe("useAgentThread on a hidden page", () => {
     await act(async () => read.resolve({ session: idle, messages: [], events: [] }));
     await waitFor(() => expect(sources.latest().closed).toBe(true));
   });
+
+  it("keeps the stream while Retry waits for the server, which starts the turn first", async () => {
+    http.json("GET", "/api/agent/sessions/agt-1", {
+      session: { ...session({ id: "agt-1" }), turnRunning: false },
+      messages: [],
+      events: [],
+    });
+    const result = await openChat();
+    const reply = deferredReply();
+    http.on("POST", "/api/agent/sessions/agt-1/retry", () => reply.promise);
+    let retried = Promise.resolve();
+    act(() => void (retried = result.current.retry()));
+    await act(page.hide);
+    expect(sources.latest().closed).toBe(false);
+
+    await act(async () => {
+      reply.reject(new Error("refused"));
+      await retried.catch(() => {});
+    });
+    expect(sources.latest().closed).toBe(true);
+  });
 });

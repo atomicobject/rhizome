@@ -18,6 +18,7 @@ import { canonicalNodeRefKey } from "./nodeRef";
 import { subscribeNodeEvents } from "./nodeEventHub";
 import {
   initialState,
+  isUnconfirmed,
   paneState,
   step,
   workspaceOf,
@@ -236,8 +237,9 @@ function subscribedRefs(panes: readonly Pane[]): NodeRef[] {
 
   for (const pane of panes) {
     // The server refuses the whole stream for one node it cannot find. A failed
-    // pane retries when the index moves on, so it needs no subscription.
-    if (pane.view.status === "failed") continue;
+    // pane retries when the index moves on, so it needs no subscription until a
+    // read finds its node again.
+    if (isUnconfirmed(pane.view)) continue;
     const ref = workspaceOf(pane.view)?.node?.ref;
 
     if (ref) refs.set(canonicalNodeRefKey(ref), ref);

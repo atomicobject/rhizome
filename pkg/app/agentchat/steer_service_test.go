@@ -196,6 +196,24 @@ func TestSteerMessagesWaitInOrderWhenTheHarnessCannotSteer(t *testing.T) {
 	require.Contains(t, receive(t, chat.fake.session.turns), "second")
 }
 
+// A hidden page keeps its connection for a turn that is about to ask for its text.
+func TestClaimedTurnShowsAsRunningBeforeItsAgentStarts(t *testing.T) {
+	chat := newSteerChat(t, false)
+	created, err := chat.service.CreateSession(chat.ctx, "Claimed")
+	require.NoError(t, err)
+	chat.sessionID = created.Session.ID
+	turn, _, err := chat.service.store.QueueTurn(chat.ctx, makeTurn(chat.sessionID, humanTrigger, "user", "then this", nil), nil)
+	require.NoError(t, err)
+	require.False(t, chat.message(t, "then this").Queued)
+	thread, err := chat.service.GetSession(chat.ctx, chat.sessionID)
+	require.NoError(t, err)
+	require.True(t, thread.Session.TurnRunning)
+
+	_, _, err = chat.service.store.FinishTurn(chat.ctx, turn, turnOutcome{status: statusFailed, requestStatus: statusCancelled})
+	require.NoError(t, err)
+	require.False(t, chat.service.turnRunning(chat.sessionID))
+}
+
 func TestSteerNeverOvertakesAMessageThatWaits(t *testing.T) {
 	chat := newSteerChat(t, true)
 	for _, content := range []string{"/compact", "then this"} {

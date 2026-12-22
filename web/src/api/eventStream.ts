@@ -13,6 +13,9 @@ let joined = false;
 
 let keepsStreams = () => true;
 
+/** The streams, by settler, that went without for a time and have not opened since. */
+const catchingUp = new Set<() => void>();
+
 /** The page was left for another address; the browser may keep it, frozen, for the Back button. */
 let left = false;
 
@@ -73,7 +76,8 @@ function joinPages() {
  * retry network errors on their own but close for good on an HTTP error, which
  * is what a proxy answers while the Rhizome server restarts. `setup` wires each
  * new source; `reconnected` is true for every source after the first, and
- * `resumed` for one opened after a hidden page went without. A hidden page's
+ * `resumed` for one opened after a hidden page went without, and for a new one
+ * opened before the page's other streams are back from that. A hidden page's
  * stream may stay closed until the page is shown, unless `busy` says it is
  * still needed; call `settleStreams` when that changes.
  */
@@ -89,17 +93,21 @@ export function openReconnectingEventSource(
   const connect = (reconnected: boolean, resumed = false) => {
     const source = new EventSource(isCallable(url) ? url() : url);
     current = source;
+
+    if (resumed) catchingUp.add(settle);
+    source.addEventListener?.("open", () => catchingUp.delete(settle));
     source.addEventListener?.("error", () => {
       if (stopped || source !== current || source.readyState !== EVENT_SOURCE_CLOSED) return;
       // ponytail: fixed delay, matching the browser's own retry; back off if a
       // long outage ever makes the polling noticeable.
       timer = setTimeout(() => connect(true), RECONNECT_DELAY_MS);
     });
-    setup(source, reconnected, resumed);
+    setup(source, reconnected, resumed || (!reconnected && catchingUp.size > 0));
   };
 
   const close = () => {
     clearTimeout(timer);
+    catchingUp.delete(settle);
     current?.close();
     current = null;
   };

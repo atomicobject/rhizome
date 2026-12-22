@@ -23,6 +23,7 @@ import {
 } from "../test/fakeFetch";
 import { withFakeEventSource } from "../test/fakeEventSource";
 import { withOtherPage } from "../test/otherPage";
+import { advanceVaultIndexRevision } from "../query/vaultIndexRevision";
 import { publishVaultEvent, STREAM_RECONNECTED_EVENT } from "../query/vaultEvents";
 import { targetRefForNode, usePaneStack } from "./usePaneStack";
 
@@ -424,6 +425,19 @@ describe("usePaneStack", () => {
       sources.latest().emitJSON(nodeChangedEvent({ notePath: "notes/kept.md", kind: "NOTE" })),
     );
     await waitFor(() => expect(readCount()).toBe(reads + 1));
+
+    // The next index revision reads the missing note again, beside that stream.
+    const streams = sources.instances.length;
+    const retry = deferredReply<NodeDetailReply>();
+    http.onGraphQL("PublicNodeDetail", () => retry.promise);
+    act(() => advanceVaultIndexRevision());
+    await waitFor(() => expect(gone.result.current.paneStack[0]?.loading).toBe(true));
+    expect(sources.instances).toHaveLength(streams);
+
+    await act(async () => retry.resolve(nodeDetailReply("notes/foo.md")));
+    expect(
+      new URL(sources.latest().url, "http://localhost").searchParams.getAll("ref").sort(),
+    ).toEqual(["notes/foo.md", "notes/kept.md"]);
   });
 
   it("starts a first read over when the page's streams resume, since it may be out of date", async () => {

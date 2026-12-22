@@ -29,6 +29,24 @@ describe("streams across pages", () => {
     expect(sources.latest().closed).toBe(true);
   });
 
+  it("tells a stream first opened before the others are back that the page was away", async () => {
+    const setup = vi.fn();
+    const stops = [openReconnectingEventSource("/events", () => {})];
+    await page.hide();
+    await page.show();
+    const reopened = sources.latest();
+
+    // What it follows was read while the page could not hear of changes to it.
+    stops.push(openReconnectingEventSource("/note", setup));
+    expect(setup).toHaveBeenLastCalledWith(sources.latest(), false, true);
+
+    reopened.open();
+    stops.push(openReconnectingEventSource("/note", setup));
+    expect(setup).toHaveBeenLastCalledWith(sources.latest(), false, false);
+
+    for (const stop of stops) stop();
+  });
+
   it("takes over when the page that kept the streams leaves", async () => {
     const stop = openReconnectingEventSource("/events", () => {});
     await page.show();
@@ -102,7 +120,6 @@ describe("pages hidden at the same moment", () => {
     const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     document.dispatchEvent(new Event("visibilitychange"));
     await settleLocks(locks);
-    await new Promise((resolve) => setTimeout(resolve, 100));
 
     expect(sources.instances.filter((source) => !source.closed)).toHaveLength(1);
     visibility.mockRestore();
