@@ -16,16 +16,17 @@ import type {
 import type { ViewContext } from "../views/context";
 import { nativePreferenceScope } from "../viewPreferences/native";
 import type { OpenMode } from "./useNoteTabs";
+import { recordCount } from "./collectionRows";
 import { rowsWithStagedValues } from "./ConfiguredTableCellHelpers";
 import { BoardDensityControl, defaultBoardDensity } from "./BoardDensityControl";
 import { ConfiguredViewBoard } from "./ConfiguredViewBoard";
 import { ConfiguredViewCards } from "./ConfiguredViewCards";
+import { ConfiguredViewEmpty } from "./ConfiguredViewEmpty";
 import { ConfiguredViewFacets } from "./ConfiguredViewFacets";
 import { useViewHeaderSlots } from "./ConfiguredViewHeader";
 import {
   activeViewVariant,
   availableViewColumns,
-  columnLabel,
   configuredColumns,
   filterPresets,
   stagedChangeCount,
@@ -33,12 +34,15 @@ import {
 import { ConfiguredViewTable } from "./ConfiguredViewTable";
 import { DiagnosticRegion } from "../diagnostics/DiagnosticRegion";
 import { SaveViewAction, saveViewProps } from "./ConfiguredViewSave";
-import { ConfiguredViewFooter, ViewErrorStatus } from "./ConfiguredViewStatus";
+import { ConfiguredViewFoot, ViewErrorStatus } from "./ConfiguredViewStatus";
 import { effectiveSort, nextSort } from "./ConfiguredViewTableModel";
 import { ConfiguredViewToolbar } from "./ConfiguredViewToolbar";
-import { type TypeLabelFn, useTypeLabel, viewDisplayName } from "./typeLabels";
+import { Empty, Ledger } from "./ledger";
+import { useTypeColor } from "./RecordMark";
+import { recordsNamed, useTypeLabel, viewDisplayName } from "./typeLabels";
+import type { RecordLocation } from "./useCollectionSelection";
 import { growingWindow } from "./useScrollLoading";
-import { dominantColumnValue, useViewLayout } from "./useViewLayout";
+import { useViewLayout } from "./useViewLayout";
 import { ViewPreferencesStatus } from "./ViewPreferencesStatus";
 
 const EMPTY_CAPABILITIES: NonNullable<ViewExecuteResponse["capabilities"]> = [];
@@ -70,8 +74,10 @@ export type ConfiguredViewProps = {
   onOpenIssues?: (scope: ValidationScope) => void;
   /** Staged edits the server rows do not reflect yet, even when nothing is loading. */
   stagedEditsPending?: boolean;
-  /** Only the active view shows its selected record in the workspace rail. */
+  /** Only the active view answers a citation. */
   active?: boolean;
+  /** Where the open record is kept, such as the page's URL; without it the view keeps it. */
+  location?: RecordLocation;
   /** Called after Save writes the view; a generated view comes back under a new id. */
   onViewSaved?: (response: ViewSaveResponse) => Promise<void> | void;
   /** The invocation whose personal preferences this view remembers; none keeps them per mount. */
@@ -103,6 +109,7 @@ export function ConfiguredView({
   notice,
   context,
   preferenceSlot,
+  location,
 }: ConfiguredViewProps) {
   const preferenceScope = nativePreferenceScope(view, context, preferenceSlot);
 
@@ -131,27 +138,14 @@ export function ConfiguredView({
 
   const { visibleFields, emptyFields, repeatedFields, density } = layout;
 
-  const [collapsedGroupCount, setCollapsedGroupCount] = useState(0);
-
-  const [collapsedGroups, setCollapsedGroups] = useState<
-    { key: string; label: string; count: number }[]
-  >([]);
-
-  const [groupedColumns, setGroupedColumns] = useState<string[]>([]);
-  const [movedColumns, setMovedColumns] = useState<string[]>([]);
   const [saveActive, setSaveActive] = useState(false);
   const headerSlots = useViewHeaderSlots();
   const typeLabel = useTypeLabel();
+  const typeColor = useTypeColor();
   const title = viewDisplayName(view, typeLabel);
   const activeVariant = activeViewVariant(view, state.variant, execution?.variant);
   const presets = filterPresets(view);
   const viewError = normalizeViewError(error);
-
-  const executionWarnings =
-    execution?.warnings
-      ?.map((warning) => warning.message)
-      .filter(Boolean)
-      .join(" ") ?? "";
 
   const profile = execution?.profile;
   const stats = execution?.stats;
@@ -191,23 +185,25 @@ export function ConfiguredView({
   const visibleColumns = columns.filter((column) => visibleFields.includes(column.field));
   const stagedCount = stagedChangeCount(execution?.rows ?? [], editSession);
   const pageInfo = execution?.pageInfo;
-  const first = pageInfo?.first ?? state.page?.first ?? 25;
-  const offset = pageInfo?.offset ?? state.page?.offset ?? 0;
-  const paged = offset > 0 || Boolean(pageInfo?.hasMore);
-  const scrolls = activeVariant === "table";
 
-  const { loadMore, loadingMore } = growingWindow(scrolls, state, pageInfo, loading, (page) =>
+  const { loadMore, loadingMore } = growingWindow(true, state, pageInfo, loading, (page) =>
     updateState({ page }),
   );
+
+  const source = view.source;
+  const typeName = source.type || source.interface;
+  const plural = typeName ? recordsNamed(typeName, typeLabel) : title.toLowerCase();
 
   const rendererProps = rendererExecution
     ? {
         execution: rendererExecution,
         rows: stagedRows,
         columns: visibleColumns,
+        allColumns: columns,
         capabilities,
         state,
         viewID: view.id,
+        label: title,
         loading: loading && !loadingMore,
         showStagedEdits,
         editSession,
@@ -220,10 +216,6 @@ export function ConfiguredView({
           resetPage({
             sort: nextSort(effectiveSort(state, rendererExecution.state), column.field, additive),
           }),
-        onCollapsedGroupCountChange: setCollapsedGroupCount,
-        onCollapsedGroupsChange: setCollapsedGroups,
-        onMovedColumnsChange: setMovedColumns,
-        onGroupedColumnsChange: setGroupedColumns,
         profile,
         density,
         boardDensity: layout.boardDensityChoice ?? undefined,
@@ -232,6 +224,7 @@ export function ConfiguredView({
         onColumnWidthsChange: layout.setColumnWidths,
         active,
         preferenceScope,
+        location,
       }
     : null;
 
@@ -271,7 +264,17 @@ export function ConfiguredView({
       <div className="configured-view__toolbar">{tools}</div>
     );
 
-  const total = pageInfo?.total ?? execution?.rows.length;
+  // A list grouped by several links repeats a record; the count does not.
+  const shownRecords = recordCount(execution?.rows ?? EMPTY_ROWS);
+  const total = execution && (pageInfo?.records ?? pageInfo?.total ?? shownRecords);
+
+  const narrowed = Boolean(
+    notice ||
+    state.search ||
+    state.filters?.length ||
+    state.filterPreset ||
+    execution?.state.search,
+  );
 
   const viewActions = (
     <>
@@ -363,36 +366,18 @@ export function ConfiguredView({
           {notice}
         </div>
       )}
-      {executionWarnings && (
-        <div className="configured-view__status" role="status">
-          {executionWarnings}
-        </div>
-      )}
 
-      {loading && !execution && (
-        <div className="configured-view__status" role="status">
-          Loading view…
-        </div>
-      )}
-      {viewError && <ViewErrorStatus error={viewError} />}
-      {!viewError && execution && stagedRows.length === 0 && activeVariant !== "kanban" && (
-        <div className="configured-view__status" role="status">
-          No rows match this view.
-          {state.search || state.filters?.length ? (
-            <button
-              type="button"
-              className="configured-view__status-action"
-              onClick={() => resetPage({ search: "", filters: [] })}
-            >
-              Clear search and filters
-            </button>
-          ) : null}
-        </div>
-      )}
-      {!viewError &&
-        rendererProps &&
-        (stagedRows.length > 0 || activeVariant === "kanban") &&
-        (activeVariant === "kanban" ? (
+      {viewError ? (
+        <ViewErrorStatus error={viewError} what={plural} onRetry={onRefresh} />
+      ) : !rendererProps ? (
+        <Ledger
+          label={title}
+          what={plural}
+          columns={[{}]}
+          status={loading ? { status: "loading" } : undefined}
+        />
+      ) : stagedRows.length > 0 ? (
+        activeVariant === "kanban" ? (
           <ConfiguredViewBoard {...rendererProps} />
         ) : activeVariant === "card" ? (
           <ConfiguredViewCards {...rendererProps} />
@@ -400,72 +385,50 @@ export function ConfiguredView({
           <DiagnosticRegion name="view-table">
             <ConfiguredViewTable {...rendererProps} />
           </DiagnosticRegion>
-        ))}
+        )
+      ) : narrowed ? (
+        <Ledger label={title} columns={[{}]}>
+          <Empty title={`No ${plural} match`}>
+            <button
+              type="button"
+              className="rz-text-button"
+              onClick={() => resetPage({ search: "", filters: [], filterPreset: "" })}
+            >
+              Clear search and filters
+            </button>
+          </Empty>
+        </Ledger>
+      ) : typeName && !execution?.state.filters?.length ? (
+        <ConfiguredViewEmpty typeName={typeName} session={editSession} typeColor={typeColor} />
+      ) : (
+        <Ledger label={title} columns={[{}]}>
+          <Empty title="Nothing to show">
+            {view.description || `This view lists only some ${plural}, and none fit it now.`}
+          </Empty>
+        </Ledger>
+      )}
 
       {execution && (
-        <ConfiguredViewFooter
-          duplicateCount={!paged}
-          summary={
-            paged && pageInfo
-              ? `${offset + 1}–${Math.min(offset + first, pageInfo.total)} of ${rowCountLabel(pageInfo.total)}`
-              : rowCountLabel(pageInfo?.total ?? execution.rows.length)
-          }
-          loadingMore={loadingMore}
-          collapsed={
-            collapsedGroupCount > 0
-              ? `${collapsedGroupCount} ${activeVariant === "kanban" ? "column" : "group"}${collapsedGroupCount === 1 ? "" : "s"} collapsed`
-              : ""
-          }
-          collapsedGroups={activeVariant !== "kanban" ? collapsedGroups : []}
-          stagedCount={stagedCount}
-          moved={activeVariant === "table" ? movedColumns : []}
-          hidden={
-            activeVariant === "table"
-              ? [
-                  ...groupedColumns,
-                  ...columns.flatMap((column) =>
-                    repeatedFields.includes(column.field) && !visibleFields.includes(column.field)
-                      ? [
-                          repeatedColumnNote(
-                            column.field,
-                            columnLabel(column, capabilities),
-                            execution,
-                            typeLabel,
-                          ),
-                        ]
-                      : [],
-                  ),
-                ]
-              : []
-          }
-          pager={
-            paged && !scrolls
-              ? { offset, first, hasMore: pageInfo ? pageInfo.hasMore : true }
-              : null
-          }
-          onPage={(page) => updateState({ page })}
-        />
+        <>
+          <p role="status" className="sr-only">
+            {recordsLabel(shownRecords, total ?? shownRecords)}
+          </p>
+          <ConfiguredViewFoot
+            warnings={execution.warnings}
+            stagedCount={stagedCount}
+            loadingMore={loadingMore}
+          />
+        </>
       )}
     </section>
   );
 }
 
-/** Says in plain words why a repeated column is hidden: "Type column hidden: 51 of 52 rows are Effort notes". */
-function repeatedColumnNote(
-  field: string,
-  label: string,
-  execution: Parameters<typeof dominantColumnValue>[1],
-  typeLabel: TypeLabelFn,
-) {
-  const { value, count, total } = dominantColumnValue(field, execution);
-  const shown = field === "resolvedType" ? typeLabel(value, count !== 1) : value;
-  const share = count >= total ? `all ${total}` : `${count} of ${total}`;
+/** "29 records", or "200 of 2398 records" while more are on their way. */
+function recordsLabel(shown: number, total: number) {
+  const noun = total === 1 ? "record" : "records";
 
-  return `${label} column hidden: ${share} rows are ${shown || "empty"}`;
-}
-
-function rowCountLabel(count: number) {
-  return `${count} ${count === 1 ? "row" : "rows"}`;
+  return shown < total ? `${shown} of ${total} ${noun}` : `${total} ${noun}`;
 }
 
 function normalizeViewError(error: string | ViewErrorInfo | null): ViewErrorInfo | null {

@@ -1,3 +1,4 @@
+import { ArrowRightLeft } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import type { TypeProfile, ViewExecuteRequest, ViewFieldCapability } from "../api/types";
@@ -8,7 +9,7 @@ import {
   boardLaneFieldOptions,
   NO_LANES,
 } from "./boardLayout";
-import { capabilityLabel, GroupValueMark } from "./ConfiguredViewModel";
+import { capabilityLabel, GroupValueMark, saysStatus } from "./ConfiguredViewModel";
 import { moveMenuFocus } from "./focusManagement";
 import { STALE_DAYS } from "./viewProfile";
 
@@ -46,13 +47,14 @@ export function BoardMoveMenu({
         ref={buttonRef}
         type="button"
         className="configured-card__move"
+        title="Move to another column (M)"
         aria-label={`Move ${title}`}
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={busy}
         onClick={() => onOpenChange(!open)}
       >
-        Move
+        <ArrowRightLeft size={15} aria-hidden />
       </button>
       {open && (
         <div
@@ -175,50 +177,42 @@ type HeaderItem = {
   stale: number;
 };
 
-/** Column headings; empty values use narrow tracks. */
+/** The columns' heads. An empty column has only its name, on its side. */
 export function BoardColumnHeaders({
   items,
   capability,
+  profile,
 }: {
   items: HeaderItem[];
   capability: ViewFieldCapability | undefined;
+  profile: TypeProfile | undefined;
 }) {
-  return items.map((item) => {
-    const { column, label, count } = item;
-    const mark = <GroupValueMark capability={capability} tone={column.tone} label={label} />;
-
-    if (item.strip) {
-      return (
-        <div
+  return (
+    <div className="configured-view__board-head">
+      {items.map(({ column, label, count, strip, stale }) => (
+        <header
           key={column.key}
-          className="configured-view__board-strip is-empty"
-          title={`${label}: no records`}
+          className={`configured-view__board-column-header${strip ? " is-empty" : ""}`}
+          title={strip ? `${label}: no records` : undefined}
         >
-          {mark}
-          <span className="configured-view__board-count">0</span>
-        </div>
-      );
-    }
-
-    return (
-      <header key={column.key} className="configured-view__board-column-header">
-        <span className="configured-view__board-column-title">
-          {mark}
+          {saysStatus(capability, column.tone, profile) ? (
+            <GroupValueMark capability={capability} tone={column.tone} label={label} />
+          ) : (
+            <span className="configured-view__group-label">{label}</span>
+          )}
           <span className="configured-view__board-count">{count}</span>
-        </span>
-        <div className="configured-view__board-column-details">
-          {item.stale > 0 && (
+          {stale > 0 && (
             <span
               className="configured-view__board-stale"
-              title={`${item.stale} active ${item.stale === 1 ? "record" : "records"} unchanged for ${STALE_DAYS}+ days`}
+              title={`${stale} in progress, unchanged for ${STALE_DAYS} days or more`}
             >
-              {item.stale} unchanged {STALE_DAYS}+ days
+              {stale} quiet {STALE_DAYS}+ days
             </span>
           )}
-        </div>
-      </header>
-    );
-  });
+        </header>
+      ))}
+    </div>
+  );
 }
 
 /** A lane names an enum value or a link target; a toned target shows its status mark. */

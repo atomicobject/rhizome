@@ -1,224 +1,132 @@
-import { useCollapsedGroupNotes } from "./ConfiguredViewCollapsedGroups";
-import { ChevronRight } from "lucide-react";
-import { type ComponentProps, Fragment, useEffect, useMemo } from "react";
+import { type CSSProperties, type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
 
-import type { ViewExecuteResponse, ViewTableRow } from "../api/types";
+import type { ViewTableRow } from "../api/types";
+import { moveByPlace } from "./cardPlaces";
+import { eventTarget, reorderHandlers } from "./collectionHandlers";
+import type { CollectionProps } from "./collectionProps";
 import { configuredTableRowKey } from "./ConfiguredTableCell";
-import { ConfiguredViewCard, focusCard } from "./ConfiguredViewCard";
-import { capabilityFor, coveredGroupField, groupValueLabel } from "./ConfiguredViewModel";
-import { RecordBriefBody, RecordBriefHeader } from "./ConfiguredViewBrief";
-import { ConfiguredViewTable } from "./ConfiguredViewTable";
-import { groupIdentity } from "./ConfiguredViewSave";
-import { StatusMark } from "./StatusMark";
-import { useRememberedExpansion } from "./useRememberedExpansion";
-import { recordFacts } from "./viewProfile";
 import { fieldValue } from "./ConfiguredTableCellHelpers";
-import { type ReorderGroup, useViewReorder, type ViewReorder } from "./useViewReorder";
+import { type CardContext, ConfiguredViewCard } from "./ConfiguredViewCard";
+import { ConfiguredViewLeaf } from "./ConfiguredViewLeaf";
+import { coveredGroupField } from "./ConfiguredViewModel";
+import { groupHeading, noteTitle } from "./ConfiguredViewTable";
+import { type ConfiguredTableGroup, UNGROUPED } from "./ConfiguredViewTableModel";
+import { Band, Ledger } from "./ledger";
+import { identifierField } from "./recordFields";
+import { useTypeColor } from "./RecordMark";
+import { useCollectionGroups } from "./useCollectionGroups";
+import { mostCommon } from "./useViewLayout";
 
-type Props = ComponentProps<typeof ConfiguredViewTable>;
+/** About what one card adds to the page's height, three to a line. */
+const CARD_ROOM = 56;
 
-type ViewGroup = NonNullable<ViewExecuteResponse["groups"]>[number];
+/** A collection as cards of one size, with the open record beside them. */
+export function ConfiguredViewCards(props: CollectionProps) {
+  const { execution, capabilities } = props;
+  const typeColor = useTypeColor();
+  const [editing, setEditing] = useState<string | null>(null);
 
-export function ConfiguredViewCards(props: Props) {
-  const groups = props.execution.groups ?? [];
-  const grouped = groups.length > 0 && !(groups.length === 1 && !groups[0]?.value);
-
-  const reorderGroups = useMemo(
-    () => cardReorderGroups(grouped ? groups : [], props.rows, props.capabilities),
-    [grouped, groups, props.capabilities, props.rows],
-  );
-
-  const reorder = useViewReorder({
-    execution: props.execution,
-    rows: props.rows,
-    capabilities: props.capabilities,
-    onStageOps: props.onStageOps,
-    groups: reorderGroups,
-    showStagedEdits: props.showStagedEdits,
-    titleFor: (row) => fieldValue(row, props.execution.card?.title.field ?? "title"),
+  const list = useCollectionGroups(props, {
+    titleFor: (row) => fieldValue(row, execution.card?.title.field ?? "title"),
     axis: "horizontal",
+    preference: "native.cardGroups",
+    rowHeight: CARD_ROOM,
   });
 
-  const rowsFor = (group: ViewGroup) =>
-    reorder.groups.find((candidate) => candidate.id === group.key)?.rows ??
-    props.rows.slice(group.rowStart, group.rowEnd);
+  const { root, groups, reorder, isOpen, toggle, rowsOf, entries, selection } = list;
+  const { entry } = selection;
+  const { card, style } = useCardContext(props, "cards", typeColor);
+  const move = reorderHandlers({ entries, reorder, flows: true });
+  const { moveByKey, ...drag } = move;
 
-  const expansion = useRememberedExpansion(
-    props.preferenceScope,
-    props.vaultKey,
-    "native.cardGroups",
-    groupIdentity(props.execution.state.group),
-  );
+  const renderCards = (groupId: string, grouped: string[]) =>
+    rowsOf(groupId).map(({ id, row }) => {
+      const key = configuredTableRowKey(row);
 
-  const isCollapsed = (group: ViewGroup) =>
-    !expansion.isExpanded(group.key, !group.collapsedByDefault);
+      return (
+        <ConfiguredViewCard
+          key={id}
+          id={id}
+          row={row}
+          omitFields={coveredFields(row, grouped, capabilities)}
+          busy={reorder.pendingKeys.has(key)}
+          draggable={reorder.dragSource(row).draggable}
+          dragging={reorder.dragKey === key}
+          dropClass={reorder.dropClass(groupId, row)}
+          {...card}
+        />
+      );
+    });
 
-  useCollapsedGroupNotes(
-    grouped ? groups : [],
-    expansion.choices,
-    props.capabilities,
-    props.onCollapsedGroupsChange,
-    false,
-  );
+  const renderGroup = (group: ConfiguredTableGroup, above: string[] = []): ReactNode[] => {
+    const open = isOpen(group);
+    const grouped = [...above, group.field];
 
-  const collapsedCount = groups.filter(isCollapsed).length;
-
-  useEffect(() => {
-    props.onCollapsedGroupCountChange(collapsedCount);
-
-    return () => props.onCollapsedGroupCountChange(0);
-  }, [collapsedCount, props.onCollapsedGroupCountChange]);
-
-  function toggleGroup(group: ViewGroup) {
-    expansion.toggle(group.key, !group.collapsedByDefault);
-  }
-
-  function handleGridKeyDown(event: React.KeyboardEvent<HTMLElement>) {
-    // Alt+Arrow keys move the card itself; see ConfiguredViewCard.
-    if (event.defaultPrevented || event.altKey) return;
-
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-    const target = event.target;
-
-    if (!(target instanceof HTMLElement) || !target.matches("[data-configured-card]")) return;
-    const cards = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-configured-card]")];
-    const index = cards.indexOf(target);
-    const next = cards[index + (event.key === "ArrowRight" ? 1 : -1)];
-
-    if (!next) return;
-    event.preventDefault();
-    next.focus();
-  }
-
-  const { profile, view } = props.execution;
-
-  // An authored card layout wins; generated cards become record briefs (SPEC-0112).
-  const briefFor =
-    profile && (view.generated || !view.variants.card)
-      ? (row: ViewTableRow, omitField?: string) => ({
-          className: " configured-card--brief",
-          summary: recordFacts(row, profile, props.capabilities).summary,
-          header: (
-            <RecordBriefHeader
-              row={row}
-              profile={profile}
-              capabilities={props.capabilities}
-              omitField={omitField}
-              // Every grid card carries the same metadata row: type at left, age at right.
-              showType
-              editSession={props.editSession}
-              onStageOps={props.onStageOps}
-            />
-          ),
-          body: (
-            <RecordBriefBody
-              omitSummary
-              row={row}
-              profile={profile}
-              capabilities={props.capabilities}
-              hiddenFields={omitField ? [omitField] : []}
-              onOpenRow={props.onOpenRow}
-            />
-          ),
-        })
-      : undefined;
-
-  const cardProps = {
-    layout: props.execution.card,
-    mode: "cards" as const,
-    capabilities: props.capabilities,
-    viewID: props.viewID,
-    editSession: props.editSession,
-    vaultKey: props.vaultKey,
-    onOpenRow: props.onOpenRow,
-    issueCounts: props.issueCounts,
-    onOpenIssues: props.onOpenIssues,
+    return [
+      <Band
+        key={`band:${group.key}`}
+        id={group.key}
+        {...groupHeading(group, capabilities, execution.profile)}
+        count={group.count}
+        depth={group.depth}
+        open={open}
+        onToggle={() => toggle(group)}
+      />,
+      ...(!open
+        ? []
+        : group.children.length > 0
+          ? group.children.flatMap((child) => renderGroup(child, grouped))
+          : renderCards(group.key, grouped)),
+    ];
   };
 
   return (
-    <div className="configured-view__cards" onKeyDown={handleGridKeyDown}>
-      {props.loading && (
-        <div className="configured-view__loading-overlay" aria-live="polite">
-          <span>Refreshing view…</span>
-        </div>
-      )}
+    <div
+      ref={root}
+      className="configured-view__list configured-view__cards"
+      style={style}
+      {...drag}
+      onDoubleClick={(event) => {
+        const { target, entry: at } = eventTarget(entries, event);
+
+        if (at && target?.closest(".rz-row-title")) props.onOpenRow(at.row);
+      }}
+      onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
+        if (!moveByKey(event)) moveByPlace(event, selection.select);
+      }}
+    >
       {reorder.error && (
         <div className="configured-view__status configured-view__status--error" role="alert">
           {reorder.error}
         </div>
       )}
-      {grouped ? (
-        groups.map((group) => {
-          const collapsed = isCollapsed(group);
-          const capability = capabilityFor(props.capabilities, group.field ?? "");
-          const label = groupValueLabel(capability, group.value, group.label);
-
-          const tone =
-            group.tone ??
-            capability?.enumValues?.find((option) => option.value === group.value)?.tone;
-
-          return (
-            <section className="configured-view__card-section" key={group.key}>
-              <h3 className="configured-view__card-section-header">
-                <button
-                  type="button"
-                  data-group-key={group.key}
-                  aria-expanded={!collapsed}
-                  onClick={() => toggleGroup(group)}
-                >
-                  <ChevronRight
-                    size={16}
-                    className="configured-view__disclosure-icon"
-                    aria-hidden
-                  />
-                  {tone ? <StatusMark tone={tone} label={label} /> : <span>{label}</span>}
-                  <span className="configured-view__card-section-count">
-                    {group.totalCount ?? group.count}
-                  </span>
-                </button>
-              </h3>
-              {!collapsed &&
-                (group.children && group.children.length > 0 ? (
-                  flattenLeafGroups(group.children).map((child) => (
-                    <Fragment key={child.key}>
-                      <h4 className="configured-view__card-subheader">
-                        {groupValueLabel(
-                          capabilityFor(props.capabilities, child.field ?? ""),
-                          child.value,
-                          child.label,
-                        )}
-                      </h4>
-                      <CardGrid
-                        briefFor={briefFor}
-                        rows={rowsFor(child)}
-                        groupId={child.key}
-                        reorder={reorder}
-                        cardProps={{ ...cardProps, omitField: group.field }}
-                      />
-                    </Fragment>
-                  ))
-                ) : (
-                  <CardGrid
-                    briefFor={briefFor}
-                    rows={rowsFor(group)}
-                    groupId={group.key}
-                    reorder={reorder}
-                    // The section header already names the grouped value.
-                    cardProps={{ ...cardProps, omitField: group.field }}
-                  />
-                ))}
-            </section>
-          );
-        })
-      ) : (
-        <CardGrid
-          briefFor={briefFor}
-          rows={reorder.groups[0]?.rows ?? props.rows}
-          groupId={UNGROUPED}
-          reorder={reorder}
-          cardProps={cardProps}
-        />
-      )}
+      <Ledger
+        cards
+        label={props.label ?? "Records"}
+        columns={NO_COLUMNS}
+        selection={selection}
+        onLoadMore={props.onLoadMore}
+        leaf={
+          entry && (
+            <ConfiguredViewLeaf
+              {...props}
+              row={entry.row}
+              columns={props.allColumns ?? props.columns}
+              source={execution.view.source}
+              complete={!execution.pageInfo.hasMore}
+              noteTitle={noteTitle(groups, entry.row)}
+              onSelectRow={selection.selectRow}
+              typeColor={typeColor}
+              editing={editing === entry.id}
+              onEditingChange={(next) => setEditing(next ? entry.id : null)}
+            />
+          )
+        }
+      >
+        {groups.length > 0
+          ? groups.flatMap((group) => renderGroup(group))
+          : renderCards(UNGROUPED, [])}
+      </Ledger>
       <div className="sr-only" aria-live="polite">
         {reorder.announcement}
       </div>
@@ -226,116 +134,111 @@ export function ConfiguredViewCards(props: Props) {
   );
 }
 
-type CardGridProps = Pick<
-  ComponentProps<typeof ConfiguredViewCard>,
-  | "layout"
-  | "mode"
-  | "capabilities"
-  | "viewID"
-  | "editSession"
-  | "vaultKey"
-  | "onOpenRow"
-  | "issueCounts"
-  | "onOpenIssues"
-  | "omitField"
->;
+const NO_COLUMNS = [{}];
 
-function CardGrid({
-  rows,
-  groupId,
-  reorder,
-  cardProps,
-  briefFor,
-}: {
-  rows: ViewTableRow[];
-  groupId: string;
-  reorder: ViewReorder;
-  cardProps: CardGridProps;
-  briefFor?: (
-    row: ViewTableRow,
-    omitField?: string,
-  ) => Pick<ComponentProps<typeof ConfiguredViewCard>, "className" | "header" | "body" | "summary">;
-}) {
-  return (
-    <div
-      className={`configured-view__card-grid${briefFor ? " configured-view__card-grid--briefs" : ""}${reorder.dropClass(groupId, null)}`}
-      {...(reorder.dragKey ? reorder.dropTarget(groupId, null) : {})}
-    >
-      {rows.map((row) => {
-        const rowKey = configuredTableRowKey(row);
-        const source = reorder.dragSource(row);
-        // The section header already names the grouped value.
-        const omitField = coveredGroupField(row, cardProps.omitField, cardProps.capabilities);
-        const brief = briefFor?.(row, omitField);
+/** Card facts that fewer records than this fill are left to the open record. */
+const FOOT_SHARE = 0.1;
 
-        return (
-          <ConfiguredViewCard
-            key={rowKey}
-            row={row}
-            {...cardProps}
-            omitField={omitField}
-            header={brief?.header}
-            body={brief?.body}
-            summary={brief?.summary}
-            busy={reorder.pendingKeys.has(rowKey)}
-            draggable={source.draggable}
-            dragging={reorder.dragKey === rowKey}
-            onDragStart={source.onDragStart}
-            onDragEnd={source.onDragEnd}
-            dropTarget={reorder.dragKey ? reorder.dropTarget(groupId, row) : undefined}
-            className={`${brief?.className ?? ""}${reorder.dropClass(groupId, row)}`}
-            onReorder={
-              reorder.enabled
-                ? (delta) => void reorder.moveByKeyboard(row, delta).then(() => focusCard(rowKey))
-                : undefined
-            }
-          />
-        );
-      })}
-    </div>
-  );
+/** About how many characters of a title fit on two lines of a card. */
+const TWO_LINES = 62;
+
+/** The title and the summary share these lines, so every card is one height. */
+const linesOf = (lines: number): CSSProperties & Record<"--card-lines", number> => ({
+  "--card-lines": lines,
+});
+
+/** The fields a card's headings already state. A list or a date keeps its own value on the card. */
+export function coveredFields(
+  row: ViewTableRow,
+  fields: string[],
+  capabilities: CollectionProps["capabilities"],
+) {
+  return fields.flatMap((field) => coveredGroupField(row, field, capabilities) ?? []).join(" ");
 }
 
-const UNGROUPED = "__all__";
+/** What every card of a layout shares, steady while only the selection moves. */
+export function useCardContext(
+  props: CollectionProps,
+  mode: CardContext["mode"],
+  typeColor: CardContext["typeColor"],
+) {
+  const { execution, capabilities, viewID, vaultKey, editSession, onStageOps } = props;
+  const { onOpenRow, issueCounts, onOpenIssues, rows } = props;
+  const { profile, stats, view } = execution;
+  const authored = mode === "board" ? view.variants.kanban?.card : view.variants.card;
+  // A generated view's card comes from its type's profile, which says more.
+  const layout = !profile || (authored && !view.generated) ? execution.card : undefined;
+  const summary = layout ? layout.preview?.field : profile?.summaryField;
+  const commonType = useMemo(() => mostCommon(rows.map((row) => row.resolvedType)), [rows]);
+  const embedded = rows.some((row) => row.ref.kind === "EMBEDDED");
 
-/** Leaf card groups with their group-field path, or one group holding every card. */
-function cardReorderGroups(
-  groups: ViewGroup[],
-  rows: ViewTableRow[],
-  capabilities: Props["capabilities"],
-): ReorderGroup[] {
-  if (groups.length === 0) return [{ id: UNGROUPED, label: "", path: [], rows }];
+  // Room for a summary, or for a third line of the title, only where the records use it.
+  const lines = useMemo(() => {
+    if (summary !== undefined && rows.some((row) => fieldValue(row, summary) !== "")) return 4;
 
-  const leaves: ReorderGroup[] = [];
+    const long = rows.filter((row) => (row.title ?? "").length > TWO_LINES).length;
 
-  const visit = (group: ViewGroup, path: ReorderGroup["path"]) => {
-    const here = [...path, { field: group.field ?? "", value: group.value }];
+    return long * 8 > rows.length ? 3 : 2;
+  }, [rows, summary]);
 
-    if (group.children && group.children.length > 0) {
-      for (const child of group.children) visit(child, here);
+  const lifecycle = profile?.lifecycleField;
 
-      return;
-    }
+  const topped =
+    Boolean(layout?.eyebrow) ||
+    (mode === "cards" &&
+      Boolean(
+        identifierField(capabilities) ||
+        (!layout && lifecycle && execution.state.group?.field !== lifecycle),
+      ));
 
-    leaves.push({
-      id: group.key,
-      label: groupValueLabel(
-        capabilityFor(capabilities, group.field ?? ""),
-        group.value,
-        group.label,
-      ),
-      path: here,
-      rows: rows.slice(group.rowStart, group.rowEnd),
-    });
-  };
+  const footed =
+    embedded ||
+    !topped ||
+    layout !== undefined ||
+    [profile?.orderedFields, profile?.relationFields, profile?.reverseFields, profile?.peopleFields]
+      .flatMap((fields) => fields ?? [])
+      .some((field) => {
+        const filled = stats?.fields?.find((item) => item.field === field)?.filled;
 
-  for (const group of groups) visit(group, []);
+        return filled === undefined || filled > (stats?.total ?? 0) * FOOT_SHARE;
+      });
 
-  return leaves;
-}
-
-function flattenLeafGroups(groups: ViewGroup[]): ViewGroup[] {
-  return groups.flatMap((group) =>
-    group.children && group.children.length > 0 ? flattenLeafGroups(group.children) : [group],
+  const card = useMemo(
+    () => ({
+      layout,
+      mode,
+      commonType,
+      topped,
+      footed,
+      typeColor,
+      capabilities,
+      profile,
+      viewID,
+      vaultKey,
+      editSession,
+      onStageOps,
+      onOpenRow,
+      issueCounts,
+      onOpenIssues,
+    }),
+    [
+      capabilities,
+      commonType,
+      editSession,
+      footed,
+      issueCounts,
+      layout,
+      mode,
+      onOpenIssues,
+      onOpenRow,
+      onStageOps,
+      profile,
+      topped,
+      typeColor,
+      vaultKey,
+      viewID,
+    ],
   );
+
+  return { card, style: linesOf(lines) };
 }

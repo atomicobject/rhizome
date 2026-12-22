@@ -13,10 +13,18 @@ import { withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { nativePreferenceScope } from "../viewPreferences/native";
 import { getPreferenceStore } from "../viewPreferences/store";
-import { baseView, openViewOptions, secondRow } from "./ConfiguredView.testFixtures";
+import {
+  baseView,
+  inLeaf,
+  inSheet,
+  leaf,
+  openViewOptions,
+  rowOf,
+  rowTitle,
+  secondRow,
+} from "./ConfiguredView.testFixtures";
 import {
   executedWith,
-  RailHarness,
   STATUS,
   typeExecution,
   typeView as view,
@@ -80,18 +88,15 @@ describe("type collection table columns", () => {
 });
 
 describe("type collection table rows", () => {
-  it("opens a row on a double-click of a plain cell, not of its controls", () => {
+  it("opens a record on a double-click of its title, not of a control in its row", () => {
     const onOpenRow = vi.fn();
     render(view({ onOpenRow, onStageOps: vi.fn(), execution: typeExecution({ groups: [] }) }));
-    const alphaRow = screen.getByRole("button", { name: "Open Alpha Spec" }).closest("tr")!;
 
-    fireEvent.doubleClick(within(alphaRow).getByRole("button", { name: "Edit Status" }));
+    fireEvent.doubleClick(within(rowOf("Alpha Spec")).getByRole("button", { name: "Edit Status" }));
     expect(onOpenRow).not.toHaveBeenCalled();
-    fireEvent.doubleClick(alphaRow.cells[3]);
-    expect(onOpenRow).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Alpha Spec" }),
-      "activate",
-    );
+    // The title covers its row, so a double-click between the controls is on it too.
+    fireEvent.doubleClick(rowTitle("Alpha Spec"));
+    expect(onOpenRow).toHaveBeenCalledWith(expect.objectContaining({ title: "Alpha Spec" }));
   });
 
   it("reads Changed in the same steps as board cards: hours under one day, days under two months", () => {
@@ -105,39 +110,35 @@ describe("type collection table rows", () => {
 
     render(view({ execution: typeExecution({ groups: [] }, rows) }));
 
-    expect(screen.getAllByRole("time").map((time) => time.textContent)).toEqual([
-      "1d",
-      "45d",
-      "13mo",
-    ]);
+    expect(
+      inSheet()
+        .getAllByRole("time")
+        .map((time) => time.textContent),
+    ).toEqual(["1d", "45d", "13mo"]);
   });
 
-  it("opens a row from a click on its title and selects it from a click elsewhere in the row", () => {
+  it("shows a record beside the list on a click, and opens it from the leaf, a key, or its row", () => {
     const onOpenRow = vi.fn();
-    render(<RailHarness>{view({ onOpenRow })}</RailHarness>);
-    const rail = screen.getByRole("complementary", { name: "Rail" });
-    const title = screen.getByRole("button", { name: "Open Alpha Spec" });
-    const alpha = expect.objectContaining({ title: "Alpha Spec" });
+    render(view({ onOpenRow }));
+    const bravo = expect.objectContaining({ title: "Bravo Spec" });
 
-    // The title is a link: a click opens the note without selecting the row.
-    fireEvent.mouseDown(title);
-    fireEvent.click(title);
-    expect(onOpenRow).toHaveBeenLastCalledWith(alpha, "activate");
-    expect(within(rail).queryByRole("article", { name: "Selected record Alpha Spec" })).toBeNull();
+    expect(inLeaf().getByRole("heading", { name: "Alpha Spec" })).toBeVisible();
+    fireEvent.click(rowTitle("Bravo Spec"));
+    expect(inLeaf().getByRole("heading", { name: "Bravo Spec" })).toBeVisible();
+    expect(leaf()).toHaveAttribute("data-cite-record-path", "docs/specs/bravo.md");
+    expect(onOpenRow).not.toHaveBeenCalled();
 
-    // The rest of the row selects it into the rail without opening it.
-    fireEvent.click(title.closest("tr")!.cells[3]);
-    expect(onOpenRow).toHaveBeenCalledTimes(1);
-    expect(within(rail).getByRole("article", { name: "Selected record Alpha Spec" })).toBeVisible();
+    fireEvent.click(inLeaf().getByRole("link", { name: /^Open/ }));
+    expect(onOpenRow).toHaveBeenLastCalledWith(bravo, "activate");
+    fireEvent.click(within(rowOf("Bravo Spec")).getByRole("button", { name: "Open Bravo Spec" }));
+    expect(onOpenRow).toHaveBeenCalledTimes(2);
 
     // Cmd-click opens beside, and Enter opens too.
-    fireEvent.click(title, { metaKey: true });
-    expect(onOpenRow).toHaveBeenLastCalledWith(alpha, "beside");
-    fireEvent.keyDown(title, { key: "Enter" });
-    expect(onOpenRow).toHaveBeenLastCalledWith(alpha, "activate");
-    // A double-click on the title opens once per click, not again from the row.
-    fireEvent.doubleClick(title);
-    expect(onOpenRow).toHaveBeenCalledTimes(3);
+    fireEvent.click(rowTitle("Bravo Spec"), { metaKey: true });
+    expect(onOpenRow).toHaveBeenLastCalledWith(bravo, "beside");
+    fireEvent.keyDown(rowTitle("Bravo Spec"), { key: "Enter" });
+    expect(onOpenRow).toHaveBeenLastCalledWith(bravo, "activate");
+    expect(onOpenRow).toHaveBeenCalledTimes(4);
   });
 });
 
@@ -222,9 +223,8 @@ describe("type collection bulk edits", () => {
     render(view({ execution: typeExecution({ groups: [] }), onStageOps: vi.fn() }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all shown rows" }));
 
-    // Checked rows are announced by their checkboxes, not as selected table rows.
-    const alpha = screen.getByRole("button", { name: "Open Alpha Spec" }).closest("tr")!;
-    expect(alpha).not.toHaveAttribute("aria-selected");
+    // Checked rows are announced by their checkboxes, apart from the record that is open.
+    expect(rowTitle("Bravo Spec")).not.toHaveAttribute("aria-current");
 
     const set = within(bar()).getByLabelText("Set Status");
     set.focus();
@@ -330,7 +330,7 @@ describe("type collection table sorting", () => {
       "aria-sort",
       "descending",
     );
-    fireEvent.click(screen.getByRole("button", { name: "Sort Title ascending" }), {
+    fireEvent.click(screen.getByRole("button", { name: "Sort Product spec ascending" }), {
       shiftKey: true,
     });
     expect(onStateChange).toHaveBeenLastCalledWith(
@@ -349,11 +349,17 @@ describe("type collection column resizing", () => {
     return Object.hasOwn(values, "native.widths") ? JSON.stringify(values["native.widths"]) : null;
   };
 
-  function statusHeader() {
-    const header = screen.getByRole("columnheader", { name: "Status" });
-    vi.spyOn(header, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 120, 26));
+  /** The Status column's own track; jsdom lays nothing out, so its head says 120px. */
+  function statusColumn() {
+    const head = screen.getByRole("columnheader", { name: "Status" });
+    Object.defineProperty(head, "offsetWidth", { configurable: true, value: 120 });
 
-    return header;
+    const columns = document
+      .querySelector<HTMLElement>(".rz-ledger")!
+      .style.getPropertyValue("--columns");
+
+    // The mark and the title come first.
+    return columns.replace("minmax(0, 1fr)", "1fr").split(" ")[2];
   }
 
   function drag(handle: Element, to: number) {
@@ -366,43 +372,45 @@ describe("type collection column resizing", () => {
   it("sizes the column while dragging and keeps the width on release", () => {
     // Ungrouped, so the Status column shows.
     render(view({ vaultKey: "vault", execution: typeExecution({ groups: [] }) }));
-    const header = statusHeader();
+    statusColumn();
 
-    drag(screen.getByRole("separator", { name: "Resize Status" }), 160);
-    expect(header).toHaveStyle({ width: "180px" });
+    // The handle is on the column's left edge, so a drag to the left widens it.
+    drag(screen.getByRole("separator", { name: "Resize Status" }), 40);
+    expect(statusColumn()).toBe("180px");
     expect(storedWidths()).toBeNull();
 
     act(() => {
       window.dispatchEvent(new MouseEvent("pointerup"));
     });
-    expect(header).toHaveStyle({ width: "180px" });
+    expect(statusColumn()).toBe("180px");
     expect(JSON.parse(storedWidths() ?? "{}")).toEqual({ "frontmatter.spec-status": 180 });
   });
 
   it("puts the width back when the pointer is canceled", () => {
     // Ungrouped, so the Status column shows.
     render(view({ vaultKey: "vault", execution: typeExecution({ groups: [] }) }));
-    const header = statusHeader();
+    const before = statusColumn();
 
-    drag(screen.getByRole("separator", { name: "Resize Status" }), 160);
+    drag(screen.getByRole("separator", { name: "Resize Status" }), 40);
+    expect(statusColumn()).toBe("180px");
     act(() => {
       window.dispatchEvent(new MouseEvent("pointercancel"));
       window.dispatchEvent(new MouseEvent("pointermove", { clientX: 220 }));
     });
 
-    expect(header.style.width).toBe("");
+    expect(statusColumn()).toBe(before);
     expect(storedWidths()).toBeNull();
   });
 
   it("resizes from the keyboard with the arrow keys on the focused handle", () => {
     // Ungrouped, so the Status column shows.
     render(view({ vaultKey: "vault", execution: typeExecution({ groups: [] }) }));
-    const header = statusHeader();
+    const width = Number.parseInt(statusColumn(), 10);
     const handle = screen.getByRole("separator", { name: "Resize Status" });
 
     handle.focus();
     fireEvent.keyDown(handle, { key: "ArrowRight" });
-    expect(header).toHaveStyle({ width: "136px" });
-    expect(handle).toHaveAttribute("aria-valuenow", "136");
+    expect(statusColumn()).toBe(`${width + 16}px`);
+    expect(handle).toHaveAttribute("aria-valuenow", String(width + 16));
   });
 });

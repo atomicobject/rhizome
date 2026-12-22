@@ -217,72 +217,90 @@ export function usePopoverDismiss(
   }, [open, containerRef, close]);
 }
 
-// A row's selection checkbox is reached with X or a click, not arrow keys.
+// A row's checkbox is reached with X or a click, not the arrow keys.
 const CELL_CONTROL =
   "a[href], button:not(:disabled), input:not(:disabled):not([data-row-select]), select, textarea";
 
-/**
- * Arrow keys move between rows and between cells (Up/Down keep the column);
- * Escape leaves a cell for its row. Text fields and selects keep their own
- * arrow keys and Escape. Returns whether the key was handled.
- */
-export function moveTableFocus(
-  rowElement: HTMLTableRowElement,
-  target: EventTarget,
-  key: string,
-): boolean {
-  if (!(target instanceof HTMLElement) || !rowElement.contains(target)) return false;
-  const onRow = target === rowElement;
+/** What the arrow keys stop at in a list's row: its title, then the first control of each cell. */
+function rowStops(row: HTMLElement) {
+  const fields = [...row.querySelectorAll<HTMLElement>("[data-field]")];
 
-  const control = target.matches("a, button, [type=checkbox]") ? target : null;
+  const controls = fields.flatMap((field) => {
+    const control = field.querySelector<HTMLElement>(CELL_CONTROL);
 
-  if (!onRow && !control) return false;
+    return control ? [{ field: field.dataset.field, control }] : [];
+  });
 
-  const cellIndex = control?.closest("td")?.cellIndex ?? -1;
+  const title = row.querySelector<HTMLElement>(".rz-row-title");
 
-  if (key === "Escape" && !onRow) {
-    rowElement.focus();
-
-    return true;
-  }
-
-  if (key === "ArrowUp" || key === "ArrowDown") {
-    const rows = [
-      ...(rowElement.parentElement?.querySelectorAll<HTMLTableRowElement>("tr[data-row-key]") ??
-        []),
-    ];
-
-    const next = rows[rows.indexOf(rowElement) + (key === "ArrowDown" ? 1 : -1)];
-
-    if (next && (onRow || !focusCell(next, cellIndex))) next.focus();
-
-    return true;
-  }
-
-  if (key === "ArrowRight" || (key === "ArrowLeft" && !onRow)) {
-    const step = key === "ArrowRight" ? 1 : -1;
-
-    for (
-      let index = cellIndex + step;
-      index >= 0 && index < rowElement.cells.length;
-      index += step
-    ) {
-      if (focusCell(rowElement, index)) return true;
-    }
-
-    if (step < 0) rowElement.focus();
-
-    return true;
-  }
-
-  return false;
+  return title ? [{ field: undefined, control: title }, ...controls] : controls;
 }
 
-function focusCell(rowElement: HTMLTableRowElement, index: number) {
-  const control = rowElement.cells[index]?.querySelector<HTMLElement>(CELL_CONTROL);
-  control?.focus();
+/**
+ * Left and Right move between a row's title and the controls in its cells. Up
+ * and Down from a cell keep its column, and Escape goes back to the title.
+ * Text fields and selects keep their own keys. Returns the row that now has
+ * focus, or null for a key the list handles itself.
+ */
+export function moveCellFocus(
+  row: HTMLElement,
+  target: HTMLElement,
+  key: string,
+): HTMLElement | null {
+  if (!target.matches("a, button, [type=checkbox]")) return null;
+  const stops = rowStops(row);
+  const field = target.closest<HTMLElement>("[data-field]")?.dataset.field;
+  const at = stops.findIndex((stop) => stop.field === field);
 
-  return Boolean(control);
+  const focus = (control: HTMLElement | undefined, inRow = row) => {
+    control?.focus();
+
+    return control ? inRow : null;
+  };
+
+  if (key === "ArrowRight") return focus(stops[at + 1]?.control);
+
+  if (field === undefined) return null;
+
+  if (key === "ArrowLeft") return focus(stops[at - 1]?.control);
+
+  if (key === "Escape") return focus(stops[0]?.control);
+
+  if (key !== "ArrowUp" && key !== "ArrowDown") return null;
+  const rows = [...(row.parentElement?.querySelectorAll<HTMLElement>("[data-row]") ?? [])];
+  const next = rows[rows.indexOf(row) + (key === "ArrowDown" ? 1 : -1)];
+
+  if (!next) return row;
+  const nextStops = rowStops(next);
+
+  return focus((nextStops.find((stop) => stop.field === field) ?? nextStops[0])?.control, next);
+}
+
+/** Focuses a record's row or card once a change has settled, such as a move to a new place. */
+export function focusRecord(root: HTMLElement | null, id: string) {
+  window.requestAnimationFrame(() => {
+    const row = root?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`);
+
+    row?.querySelector<HTMLElement>(".rz-row-title")?.focus({ preventScroll: true });
+    row?.scrollIntoView?.({ block: "nearest" });
+  });
+}
+
+/** Focuses the open record's row, or the first in view, without moving the list. */
+export function focusRowInView(sheet: HTMLElement | null, id: string | undefined) {
+  window.requestAnimationFrame(() => {
+    if (!sheet) return;
+    const view = sheet.getBoundingClientRect();
+
+    const shown = [...sheet.querySelectorAll<HTMLElement>("[data-row]")].filter((row) => {
+      const { top, bottom } = row.getBoundingClientRect();
+
+      return bottom > view.top && top < view.bottom;
+    });
+
+    const row = shown.find((each) => each.dataset.row === id) ?? shown[0];
+    row?.querySelector<HTMLElement>(".rz-row-title")?.focus({ preventScroll: true });
+  });
 }
 
 /**
@@ -316,48 +334,4 @@ export function tabKeyTarget(key: string, index: number, count: number): number 
   if (key === "End") return count - 1;
 
   return null;
-}
-
-const toolbarSpace = "--dismissed-toolbar-space";
-
-/** Release the trailing space as soon as removing it leaves the reader in place. */
-export function releaseTableToolbarSpace(container: HTMLElement) {
-  const space = Number.parseFloat(container.style.getPropertyValue(toolbarSpace));
-
-  if (space && container.scrollTop <= container.scrollHeight - container.clientHeight - space) {
-    container.style.removeProperty(toolbarSpace);
-  }
-}
-
-/** Keep keyboard focus in the visible part of this table when the bulk toolbar closes. */
-export function focusVisibleTableRow(container: HTMLElement, preferredKey: string | undefined) {
-  // At the very bottom, removing the sticky toolbar would also shorten the
-  // scroll range. Keep only the space currently needed by the viewport.
-  const bar = container.querySelector<HTMLElement>(".configured-view__bulk-bar");
-  const remaining = container.scrollHeight - container.clientHeight - container.scrollTop;
-  const space = Math.max(0, (bar?.offsetHeight ?? 0) - remaining);
-
-  if (space > 0) container.style.setProperty(toolbarSpace, `${space}px`);
-  else container.style.removeProperty(toolbarSpace);
-
-  window.requestAnimationFrame(() => {
-    const viewport = container.getBoundingClientRect();
-    const rows = Array.from(container.querySelectorAll<HTMLElement>("tbody tr[data-row-key]"));
-
-    const visible = (row: HTMLElement) => {
-      const rect = row.getBoundingClientRect();
-      const top = Math.max(rect.top, viewport.top, 0);
-      const bottom = Math.min(rect.bottom, viewport.bottom, window.innerHeight);
-
-      if (bottom <= top) return false;
-
-      const x = (Math.max(viewport.left, 0) + Math.min(viewport.right, window.innerWidth)) / 2;
-      const atRow = document.elementFromPoint(x, (top + bottom) / 2);
-
-      return row.contains(atRow);
-    };
-
-    const preferred = rows.find((row) => row.dataset.rowKey === preferredKey && visible(row));
-    (preferred ?? rows.find(visible))?.focus({ preventScroll: true });
-  });
 }

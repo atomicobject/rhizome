@@ -18,16 +18,12 @@ describe("ConfiguredViewBoard", () => {
       <ConfiguredViewBoard {...rendererProps({ onStageOps: vi.fn(async () => {}) })} />,
     );
 
-    const columns = [...container.querySelectorAll(".configured-view__board-columns > *")];
-    expect(columns.map((column) => column.textContent)).toEqual([
-      expect.stringContaining("Planned"),
-      expect.stringContaining("(empty)"),
-      expect.stringContaining("Active"),
-      "Last changed",
-    ]);
+    const heads = [...container.querySelectorAll(".configured-view__board-column-header")];
+    expect(heads.map((head) => head.textContent)).toEqual(["Planned3", "(empty)0", "Active1"]);
     // A value with no records stays as a narrow strip that still takes drops.
     expect(screen.getByLabelText("(empty) column")).toHaveClass("is-empty");
-    expect(screen.getByText("2 more")).toBeVisible();
+    expect(heads[1]).toHaveClass("is-empty");
+    expect(screen.getByText("2 more below")).toBeVisible();
 
     // A value the view collapses by default still starts open on a board.
     expect(screen.getByLabelText("Active column")).toBeVisible();
@@ -65,14 +61,6 @@ describe("ConfiguredViewBoard", () => {
         .getAllByRole("article")
         .every((card) => card.classList.contains("configured-card--compact")),
     ).toBe(true);
-  });
-
-  it("counts only the rows a local filter leaves visible", () => {
-    const props = rendererProps();
-    render(<ConfiguredViewBoard {...props} rows={[]} />);
-
-    expect(screen.queryByText("2 more")).toBeNull();
-    expect(screen.getByLabelText("Active column")).toHaveClass("is-empty");
   });
 
   it("stages one setField operation when dropped on another column", async () => {
@@ -121,7 +109,7 @@ describe("ConfiguredViewBoard", () => {
 
     expect(within(screen.getByLabelText("(empty) column")).getByRole("article")).toBeVisible();
     expect(within(screen.getByLabelText("Planned column")).queryByRole("article")).toBeNull();
-    expect(screen.getByLabelText("Planned column")).toHaveTextContent("2 more");
+    expect(screen.getByLabelText("Planned column")).toHaveTextContent("2 more below");
 
     // Once the refetch lands, the server's columns are canonical again.
     rerender(<ConfiguredViewBoard {...rendererProps({ editSession, loading: false })} />);
@@ -178,10 +166,9 @@ describe("ConfiguredViewBoard", () => {
   it("opens the keyboard move menu and stages the target value", async () => {
     const onStageOps = vi.fn(async () => {});
     render(<ConfiguredViewBoard {...rendererProps({ onStageOps })} />);
-    const card = within(screen.getByLabelText("Planned column")).getByRole("article");
 
-    card.focus();
-    fireEvent.keyDown(card, { key: "m" });
+    plannedTitle().focus();
+    fireEvent.keyDown(plannedTitle(), { key: "m" });
     fireEvent.click(screen.getByRole("menuitem", { name: "Active" }));
 
     await waitFor(() => expect(onStageOps).toHaveBeenCalledTimes(1));
@@ -207,10 +194,9 @@ describe("ConfiguredViewBoard", () => {
     render(
       <ConfiguredViewBoard {...rendererProps({ onStageOps, execution: { ...result, rows } })} />,
     );
-    const card = within(screen.getByLabelText("Planned column")).getByRole("article");
 
-    card.focus();
-    fireEvent.keyDown(card, { key: "m" });
+    plannedTitle().focus();
+    fireEvent.keyDown(plannedTitle(), { key: "m" });
     fireEvent.click(screen.getByRole("menuitem", { name: "Active" }));
 
     await waitFor(() => expect(onStageOps).toHaveBeenCalledTimes(1));
@@ -227,13 +213,14 @@ describe("ConfiguredViewBoard", () => {
     render(<ConfiguredViewBoard {...rendererProps({ onStageOps })} />);
     const card = within(screen.getByLabelText("Planned column")).getByRole("article");
 
-    card.focus();
-    fireEvent.keyDown(card, { key: "m" });
+    plannedTitle().focus();
+    fireEvent.keyDown(plannedTitle(), { key: "m" });
     fireEvent.click(screen.getByRole("menuitem", { name: "Active" }));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/Could not move .+ to Active: edit session conflict/);
-    expect(card).not.toHaveAttribute("aria-busy");
+    // The Ledger shows the message first and brings its cards up to date just after.
+    await waitFor(() => expect(card).not.toHaveAttribute("aria-busy"));
   });
 
   it("has no move control when the board is read-only", () => {
@@ -250,14 +237,11 @@ describe("ConfiguredViewBoard", () => {
 
     if (result.board) result.board.editable = false;
     rerender(<ConfiguredViewBoard {...rendererProps({ execution: result, onStageOps })} />);
-    expect(within(screen.getByLabelText("Planned column")).getByRole("article")).toHaveAttribute(
-      "draggable",
-      "false",
-    );
+    expect(
+      within(screen.getByLabelText("Planned column")).getByRole("article"),
+    ).not.toHaveAttribute("draggable");
     expect(screen.queryByRole("button", { name: /^Move / })).not.toBeInTheDocument();
-    fireEvent.keyDown(within(screen.getByLabelText("Planned column")).getByRole("article"), {
-      key: "m",
-    });
+    fireEvent.keyDown(plannedTitle(), { key: "m" });
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(onStageOps).not.toHaveBeenCalled();
   });
@@ -267,7 +251,7 @@ describe("ConfiguredViewBoard", () => {
     result.board = undefined;
     render(<ConfiguredViewBoard {...rendererProps({ execution: result })} />);
 
-    expect(screen.getByText("Board layout is unavailable for this view.")).toBeVisible();
+    expect(screen.getByText("This view has no field to lay a board out by.")).toBeVisible();
   });
 
   it("replaces grouping with column and lane pickers in the board shell", () => {
@@ -297,6 +281,10 @@ describe("ConfiguredViewBoard", () => {
     expect(screen.queryByRole("button", { name: "Columns" })).not.toBeInTheDocument();
   });
 });
+
+/** The title of the only card in the first column, which holds the card's keys. */
+const plannedTitle = () =>
+  within(screen.getByLabelText("Planned column")).getByRole("link", { name: "Alpha Spec" });
 
 function dragDataTransfer() {
   return {

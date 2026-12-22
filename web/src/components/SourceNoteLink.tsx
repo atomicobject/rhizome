@@ -15,9 +15,12 @@ import type { OpenMode } from "./useNoteTabs";
  */
 export function SourceNoteLink({
   path,
+  title: known,
   onOpen,
 }: {
   path: string;
+  /** The note's title, for a caller that has read it. */
+  title?: string;
   onOpen?: (row: ViewTableRow, mode?: OpenMode) => void;
 }) {
   const preview = useStagedQuery({
@@ -32,7 +35,7 @@ export function SourceNoteLink({
 
   if (!path) return null;
 
-  const title = preview.data?.title || fileTitle(path);
+  const title = preview.data?.title || known || fileTitle(path);
 
   return (
     <span

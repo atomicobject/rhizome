@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { ViewCatalogEntry } from "../api/types";
 import { graphQLRequestBody, jsonReply, withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
+import { inLeaf, inSheet } from "./ConfiguredView.testFixtures";
 import { NotesShell } from "./NotesShell";
 import { viewSegment } from "../test/workspaceView";
 import {
@@ -142,7 +143,7 @@ describe("NotesShell configured views", () => {
 
     const panel = screen.getByRole("tabpanel", { name: "Planning backlog" });
     expect(panel).toHaveAttribute("id", "panel-view:planning.backlog");
-    expect(await within(panel).findByText("Next planning item")).toBeVisible();
+    expect(await within(panel).findByRole("link", { name: "Next planning item" })).toBeVisible();
     expect(http.count("POST", "/api/v1/views/planning.backlog/execute")).toBe(1);
 
     // The rail follows the active tab: the view row is selected, no collection is.
@@ -181,7 +182,7 @@ describe("NotesShell configured views", () => {
     await waitFor(() =>
       expect(viewSegment("Table", within(panel))).toHaveAttribute("aria-pressed", "true"),
     );
-    expect(await within(panel).findByText("Alpha Spec")).toBeVisible();
+    expect(await within(panel).findByRole("link", { name: "Alpha Spec" })).toBeVisible();
   });
 
   it("limits the type workspace's Table to the records its URL names", async () => {
@@ -245,21 +246,23 @@ describe("NotesShell configured views", () => {
 
     window.history.replaceState({}, "", "/notes?view=editable.notes");
     render(<NotesShell />);
-    fireEvent.click(await screen.findByRole("button", { name: "Edit Status" }));
+    const view = await screen.findByRole("region", { name: "Editable notes view" });
+    await screen.findByText("1 record");
+    fireEvent.click(inSheet().getByRole("button", { name: "Edit Status" }));
     await waitFor(() => expect(http.count("POST", "/api/v1/graphql")).toBeGreaterThan(0));
-    fireEvent.change(await screen.findByRole("combobox", { name: "Edit Status" }), {
+    fireEvent.change(inSheet().getByRole("combobox", { name: "Edit Status" }), {
       target: { value: "published" },
     });
 
-    expect(await screen.findByText("Refreshing view…")).toBeVisible();
-    expect(screen.queryByText("Loading view…")).toBeNull();
-    expect(screen.getByRole("button", { name: "Edit Status" })).toHaveTextContent("Published");
-    // The footer stays in place; a single page shows its row count, not a pager.
-    expect(document.querySelector(".configured-view__footer")).toHaveTextContent("1 row");
+    await waitFor(() => expect(executions).toBe(2));
+    expect(view).toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByText(/^Loading/)).toBeNull();
+    expect(inSheet().getByRole("button", { name: "Edit Status" })).toHaveTextContent("Published");
+    expect(inSheet().getByRole("img", { name: "Staged changes" })).toBeVisible();
 
     releaseRefetch();
-    await waitFor(() => expect(screen.queryByText("Refreshing view…")).toBeNull());
-    expect(screen.getByRole("button", { name: "Edit Status" })).toHaveTextContent("Published");
+    await waitFor(() => expect(view).toHaveAttribute("aria-busy", "false"));
+    expect(inSheet().getByRole("button", { name: "Edit Status" })).toHaveTextContent("Published");
   });
 
   it("refreshes the active configured view after saving an edit session", async () => {
@@ -302,20 +305,20 @@ describe("NotesShell configured views", () => {
 
     window.history.replaceState({}, "", "/notes?view=editable.notes");
     render(<NotesShell />);
-    fireEvent.click(await screen.findByRole("button", { name: "Edit Status" }));
-    const statusEditor = await screen.findByRole("combobox", { name: "Edit Status" });
+    await screen.findByText("1 record");
+    fireEvent.click(inSheet().getByRole("button", { name: "Edit Status" }));
+    const statusEditor = inSheet().getByRole("combobox", { name: "Edit Status" });
     await waitFor(() => expect(http.count("POST", "/api/v1/graphql")).toBeGreaterThan(0));
     fireEvent.change(statusEditor, { target: { value: "published" } });
     await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).not.toBeDisabled());
 
-    const record = await screen.findByRole("article", { name: "Selected record Alpha Spec" });
-    await within(record).findByText("No relationship context has been indexed for this note yet.");
+    expect(await inLeaf().findByText("No other note links to this one yet.")).toBeVisible();
 
     const executionsBeforeSave = http.count("POST", "/api/v1/views/editable.notes/execute");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Edit Status" })).toHaveTextContent("Published"),
+      expect(inSheet().getByRole("button", { name: "Edit Status" })).toHaveTextContent("Published"),
     );
     expect(http.count("POST", "/api/v1/edit-sessions/edit-1/commit")).toBe(1);
     expect(http.count("POST", "/api/v1/views/editable.notes/execute")).toBeGreaterThan(

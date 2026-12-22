@@ -7,10 +7,14 @@ import { readPersistedEditorDraftRecord } from "./editing/draftStorage";
 import {
   actionItemRow,
   baseView,
+  editInLeaf,
   execution,
   firstRow,
-  openEnumEditor,
+  inLeaf,
+  inSheet,
+  leaf,
   renderView,
+  rowTitle,
 } from "./ConfiguredView.testFixtures";
 
 describe("ConfiguredView scalar and boolean editing", () => {
@@ -74,8 +78,8 @@ describe("ConfiguredView scalar and boolean editing", () => {
       },
     });
 
-    expect(screen.getByText("Old action #action-item")).toBeVisible();
-    expect(screen.getByText("Computed old")).toBeVisible();
+    expect(rowTitle("Old action #action-item")).toBeVisible();
+    expect(inSheet().getByText("Computed old")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Edit Action" })).toBeNull();
     expect(screen.queryByText("New action #action-item")).toBeNull();
   });
@@ -111,8 +115,8 @@ describe("ConfiguredView scalar and boolean editing", () => {
     });
 
     expect(screen.queryByRole("textbox", { name: "Edit Summary" })).toBeNull();
-    fireEvent.keyDown(screen.getByRole("button", { name: /^Open / }), { key: "F2" });
-    const input = screen.getByRole("textbox", { name: "Edit Summary" });
+    editInLeaf("Summary");
+    const input = inLeaf().getByRole("textbox", { name: "Edit Summary" });
     fireEvent.change(input, { target: { value: "New summary" } });
     fireEvent.blur(input);
 
@@ -154,8 +158,8 @@ describe("ConfiguredView scalar and boolean editing", () => {
       onStageOps,
     });
 
-    fireEvent.keyDown(screen.getByRole("button", { name: /^Open / }), { key: "F2" });
-    const input = screen.getByLabelText<HTMLInputElement>("Edit Due");
+    editInLeaf("Due");
+    const input = inLeaf().getByLabelText<HTMLInputElement>("Edit Due");
     // Dates are edited as ISO text with a picker button beside the field.
     expect(input.type).toBe("text");
     fireEvent.change(input, { target: { value: "2026-05-01" } });
@@ -166,8 +170,8 @@ describe("ConfiguredView scalar and boolean editing", () => {
       expect(readPersistedEditorDraftRecord("/vault", operationTarget)?.value).toBe("2026-05-01"),
     );
     renderView({ execution: tableExecution, vaultKey: "/vault", onStageOps });
-    fireEvent.keyDown(screen.getByRole("button", { name: /^Open / }), { key: "F2" });
-    expect(screen.getByLabelText<HTMLInputElement>("Edit Due")).toHaveValue("2026-05-01");
+    editInLeaf("Due");
+    expect(inLeaf().getByLabelText<HTMLInputElement>("Edit Due")).toHaveValue("2026-05-01");
   });
   it("preserves present-empty and unset scalar witnesses", () => {
     const onStageOps = vi.fn().mockResolvedValue(undefined);
@@ -195,8 +199,8 @@ describe("ConfiguredView scalar and boolean editing", () => {
       onStageOps,
     });
 
-    fireEvent.keyDown(screen.getByRole("button", { name: /^Open / }), { key: "F2" });
-    const input = screen.getByRole("textbox", { name: "Edit Summary" });
+    editInLeaf("Summary");
+    const input = inLeaf().getByRole("textbox", { name: "Edit Summary" });
     fireEvent.change(input, { target: { value: "Filled" } });
     fireEvent.blur(input);
 
@@ -221,8 +225,8 @@ describe("ConfiguredView scalar and boolean editing", () => {
         onStageOps={onStageOps}
       />,
     );
-    fireEvent.keyDown(screen.getByRole("button", { name: /^Open / }), { key: "F2" });
-    const missingInput = screen.getByRole("textbox", { name: "Edit Summary" });
+    editInLeaf("Summary");
+    const missingInput = inLeaf().getByRole("textbox", { name: "Edit Summary" });
     fireEvent.change(missingInput, { target: { value: "Filled" } });
     fireEvent.blur(missingInput);
 
@@ -254,9 +258,9 @@ describe("ConfiguredView scalar and boolean editing", () => {
       onStageOps: vi.fn().mockResolvedValue(undefined),
     });
 
-    expect(screen.getByRole("button", { name: /^Open / })).toHaveTextContent("0");
+    expect(rowTitle("0")).toBeVisible();
   });
-  it("opens an editable primary cell on click or Enter and keeps F2 for editing", () => {
+  it("selects a record on a click, opens it on Enter, and keeps F2 for editing", () => {
     const onOpenRow = vi.fn();
     const onStageOps = vi.fn(() => Promise.resolve());
     renderView({
@@ -280,13 +284,18 @@ describe("ConfiguredView scalar and boolean editing", () => {
       onStageOps,
     });
 
-    const open = screen.getByRole("button", { name: "Open Old summary" });
-    fireEvent.click(open);
-    fireEvent.keyDown(open, { key: "Enter" });
-    expect(onOpenRow).toHaveBeenCalledTimes(2);
+    fireEvent.click(rowTitle("Old summary"));
+    expect(onOpenRow).not.toHaveBeenCalled();
+    fireEvent.keyDown(rowTitle("Old summary"), { key: "Enter" });
+    expect(onOpenRow).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("textbox", { name: "Edit Summary" })).toBeNull();
-    fireEvent.keyDown(open, { key: "F2" });
-    expect(screen.getByRole("textbox", { name: "Edit Summary" })).toHaveFocus();
+
+    // F2 lists the fields the open record can change and goes to the first of them.
+    fireEvent.keyDown(rowTitle("Old summary"), { key: "F2" });
+    expect(inLeaf().getByRole("button", { name: "Done" })).toBeVisible();
+    expect(leaf().querySelector(".rz-leaf-facts :focus")).not.toBeNull();
+    fireEvent.click(inLeaf().getByRole("button", { name: "Edit Summary" }));
+    expect(inLeaf().getByRole("textbox", { name: "Edit Summary" })).toHaveFocus();
   });
 
   it("starts scalar editing with Enter or F2 and cancels with Escape", () => {
@@ -323,47 +332,41 @@ describe("ConfiguredView scalar and boolean editing", () => {
       onStageOps,
     });
 
-    fireEvent.keyDown(screen.getByRole("button", { name: "Edit Summary" }), {
-      key: "F2",
-    });
-    let input = screen.getByRole("textbox", { name: "Edit Summary" });
+    const cell = () => inSheet().getByRole("button", { name: "Edit Summary" });
+
+    fireEvent.keyDown(cell(), { key: "F2" });
+    let input = inSheet().getByRole("textbox", { name: "Edit Summary" });
     expect(input).toHaveFocus();
     fireEvent.keyDown(input, { key: "Escape" });
     expect(onStageOps).not.toHaveBeenCalled();
     // Closing the editor hands focus back to the cell, not the page.
-    expect(screen.getByRole("button", { name: "Edit Summary" })).toHaveFocus();
-    expect(screen.getByRole("button", { name: "Edit Summary" })).toHaveAccessibleDescription(
-      "Old summary",
-    );
+    expect(cell()).toHaveFocus();
+    expect(cell()).toHaveAccessibleDescription("Old summary");
 
-    // Arrow keys walk cells and rows; Escape leaves a cell for its row.
-    const row = screen.getByRole("button", { name: "Edit Summary" }).closest("tr")!;
-    fireEvent.keyDown(screen.getByRole("button", { name: "Edit Summary" }), { key: "ArrowLeft" });
-    // Cell 0 holds the row's selection checkbox.
-    const titleCell = row.cells[1].querySelector("button")!;
-    expect(titleCell).toHaveFocus();
-    fireEvent.keyDown(titleCell, { key: "ArrowRight" });
-    expect(screen.getByRole("button", { name: "Edit Summary" })).toHaveFocus();
-    fireEvent.keyDown(screen.getByRole("button", { name: "Edit Summary" }), { key: "Escape" });
-    expect(row).toHaveFocus();
-    expect(row).toHaveAttribute("tabindex", "0");
-    fireEvent.keyDown(row, { key: "ArrowRight" });
-    expect(titleCell).toHaveFocus();
+    // Arrow keys walk a row's cells; Escape leaves a cell for the row's title.
+    const title = rowTitle("Alpha Spec");
+    fireEvent.keyDown(cell(), { key: "ArrowLeft" });
+    expect(title).toHaveFocus();
+    fireEvent.keyDown(title, { key: "ArrowRight" });
+    expect(cell()).toHaveFocus();
+    fireEvent.keyDown(cell(), { key: "Escape" });
+    expect(title).toHaveFocus();
+    expect(title).toHaveAttribute("tabindex", "0");
 
-    fireEvent.keyDown(screen.getByRole("button", { name: "Edit Summary" }), {
+    fireEvent.keyDown(cell(), {
       key: "Enter",
     });
-    input = screen.getByRole("textbox", { name: "Edit Summary" });
+    input = inSheet().getByRole("textbox", { name: "Edit Summary" });
     expect(input).toHaveFocus();
     // Leaving an unchanged editor closes it instead of stranding an input in the cell.
     fireEvent.blur(input);
-    expect(screen.queryByRole("textbox", { name: "Edit Summary" })).toBeNull();
+    expect(inSheet().queryByRole("textbox", { name: "Edit Summary" })).toBeNull();
     expect(onStageOps).not.toHaveBeenCalled();
 
-    fireEvent.keyDown(screen.getByRole("button", { name: "Edit Summary" }), {
+    fireEvent.keyDown(cell(), {
       key: "Enter",
     });
-    input = screen.getByRole("textbox", { name: "Edit Summary" });
+    input = inSheet().getByRole("textbox", { name: "Edit Summary" });
     fireEvent.change(input, { target: { value: "Committed summary" } });
     fireEvent.keyDown(input, { key: "Enter" });
 
@@ -410,8 +413,8 @@ describe("ConfiguredView scalar and boolean editing", () => {
       onStageOps,
     });
 
-    fireEvent.keyDown(screen.getByRole("button", { name: /^Open / }), { key: "F2" });
-    const input = screen.getByRole("spinbutton", { name: "Edit Estimate" });
+    editInLeaf("Estimate");
+    const input = inLeaf().getByRole("spinbutton", { name: "Edit Estimate" });
     fireEvent.change(input, { target: { value: "3.5" } });
     fireEvent.keyDown(input, { key: "Enter" });
 
@@ -445,8 +448,8 @@ describe("ConfiguredView scalar and boolean editing", () => {
       onStageOps,
     });
 
-    fireEvent.keyDown(screen.getByRole("button", { name: /^Open / }), { key: "F2" });
-    const input = screen.getByRole("spinbutton", { name: "Edit Estimate" });
+    editInLeaf("Estimate");
+    const input = inLeaf().getByRole("spinbutton", { name: "Edit Estimate" });
     expect(input).toHaveAttribute("step", "any");
     expect(input).toBeRequired();
     fireEvent.change(input, { target: { value: "" } });
@@ -467,20 +470,12 @@ describe("ConfiguredView scalar and boolean editing", () => {
       onOpenRow,
     });
 
-    const firstEditableRow = screen
-      .getAllByRole("button", { name: "Edit Status" })[0]
-      .closest("tr");
-
-    fireEvent.change(openEnumEditor(), {
+    editInLeaf("Status");
+    fireEvent.change(inLeaf().getByLabelText("Edit Status"), {
       target: { value: "archived" },
     });
 
-    if (!(firstEditableRow instanceof HTMLTableRowElement)) {
-      throw new Error("Editable status is not inside a table row");
-    }
-
-    fireEvent.focus(firstEditableRow);
-    fireEvent.keyDown(firstEditableRow, { key: "Enter" });
+    fireEvent.keyDown(inSheet().getAllByRole("link")[0], { key: "Enter" });
     const headers = screen.getAllByRole("columnheader").map((header) => header.textContent?.trim());
 
     expect(onStageOps).toHaveBeenCalledWith([
@@ -494,8 +489,8 @@ describe("ConfiguredView scalar and boolean editing", () => {
         expected: { field: { kind: "scalar", scalar: "active" } },
       },
     ]);
-    expect(onOpenRow).toHaveBeenCalledWith(expect.objectContaining(firstRow));
-    expect(headers).toEqual(["", "Status"]);
+    expect(onOpenRow).toHaveBeenCalledWith(expect.objectContaining(firstRow), "activate");
+    expect(headers).toEqual(["Status"]);
   });
   it("stages boolean edits through view cells", () => {
     const onStageOps = vi.fn().mockResolvedValue(undefined);
@@ -532,9 +527,9 @@ describe("ConfiguredView scalar and boolean editing", () => {
       onStageOps,
     });
 
-    fireEvent.click(screen.getByLabelText("Edit Done"));
+    fireEvent.click(inSheet().getByLabelText("Edit Done"));
 
-    expect(screen.getByLabelText("Edit Done")).toBeChecked();
+    expect(inSheet().getByLabelText("Edit Done")).toBeChecked();
     expect(onStageOps).toHaveBeenCalledWith([
       {
         id: "field:meetings%2Fplanning.md%23%5EAI-1:AI-1:done",

@@ -287,7 +287,8 @@ export function ConfiguredViewViewMenu({
               <small>
                 {visibleFields.length}/{columns.length}
                 {hiddenEmpty.length > 0 && ` · ${hiddenEmpty.length} hidden empty`}
-                {hiddenRepeated.length > 0 && ` · ${hiddenRepeated.length} hidden, one value`}
+                {hiddenRepeated.length > 0 &&
+                  ` · ${hiddenRepeated.length} hidden, nearly all the same`}
               </small>
             </legend>
             {columnOptions.map((column) => (
@@ -302,7 +303,7 @@ export function ConfiguredViewViewMenu({
                   <small className="configured-view__column-note">hidden empty</small>
                 )}
                 {hiddenRepeated.includes(column.field) && (
-                  <small className="configured-view__column-note">one value</small>
+                  <small className="configured-view__column-note">nearly all the same</small>
                 )}
               </label>
             ))}

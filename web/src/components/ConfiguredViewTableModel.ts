@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useState } from "react";
+import { type RefObject, useLayoutEffect, useState } from "react";
 import type {
   ViewExecuteRequest,
   ViewExecuteResponse,
@@ -6,7 +6,19 @@ import type {
   ViewTableColumn,
   ViewTableRow,
 } from "../api/types";
-import { fieldValue } from "./ConfiguredTableCellHelpers";
+import { enumLabel } from "../lib/labels";
+import {
+  booleanCellValue,
+  cellValues,
+  fieldValue,
+  rawFieldValue,
+} from "./ConfiguredTableCellHelpers";
+import {
+  readableDate,
+  relationDisplayValue,
+  relationValuesForField,
+} from "./ConfiguredTableCellReadOnly";
+import { fileTitle } from "./SourceNoteLink";
 import { capabilityFor, groupValueLabel } from "./ConfiguredViewModel";
 import type { ReorderGroup } from "./useViewReorder";
 import { viewFieldControl } from "./viewFieldControls";
@@ -191,8 +203,11 @@ export function nextSort(sort: SortSpec[], field: string, additive: boolean): So
   return sort.filter((item) => item.field !== field);
 }
 
+/** The groups the rows here fall in. One group of blanks says nothing, so those rows stand alone. */
 export function normalizeTableGroups(groups: ServerGroup[], rows: ViewTableRow[]) {
-  return normalizeGroupsForRowCount(groups, rows.length);
+  const shown = normalizeGroupsForRowCount(groups, rows.length);
+
+  return shown.length === 1 && shown[0]?.value === "" ? [] : shown;
 }
 
 function normalizeGroupsForRowCount(groups: ServerGroup[], rowCount: number) {
@@ -229,60 +244,97 @@ function normalizeGroup(
   };
 }
 
-/** The rows a grouped table renders, in order; a collapsed group renders none. */
-export function renderedGroupRows(
-  groups: ConfiguredTableGroup[],
-  rowsForGroup: (group: ConfiguredTableGroup) => ViewTableRow[],
-  isExpanded: (group: ConfiguredTableGroup) => boolean,
-): ViewTableRow[] {
-  return groups.flatMap((group) => {
-    if (!isExpanded(group)) return [];
-
-    return group.children.length > 0
-      ? renderedGroupRows(group.children, rowsForGroup, isExpanded)
-      : rowsForGroup(group);
-  });
-}
-
-export function countCollapsedGroups(
-  groups: ConfiguredTableGroup[],
-  expandedGroups: Record<string, boolean>,
-): number {
-  return groups.reduce((count, group) => {
-    const expanded = expandedGroups[group.key] ?? !group.collapsedByDefault;
-
-    return count + (expanded ? countCollapsedGroups(group.children, expandedGroups) : 1);
-  }, 0);
-}
-
-export function groupTone(capabilities: ViewFieldCapability[], group: ConfiguredTableGroup) {
+export function groupTone(
+  capabilities: ViewFieldCapability[],
+  group: Pick<ConfiguredTableGroup, "field" | "value">,
+) {
   const capability = capabilityFor(capabilities, group.field);
 
   return capability?.enumValues?.find((option) => option.value === group.value)?.tone;
+}
+
+/** Each value of a cell in the words the list shows, such as a linked record's title. */
+export function cellWords(
+  row: ViewTableRow,
+  field: string,
+  capability: ViewFieldCapability | undefined,
+): string[] {
+  const { kind } = viewFieldControl(capability);
+  const value = fieldValue(row, field);
+
+  if (field === "notePath") return value ? [fileTitle(value)] : [];
+
+  if (kind === "relation") {
+    const relations = relationValuesForField(row, field, capability);
+
+    if (relations.length > 0)
+      return relations.map((relation) => relation.title || relationDisplayValue(relation.value));
+
+    return cellValues(rawFieldValue(row, field)).filter(Boolean).map(relationDisplayValue);
+  }
+
+  if (!value) return [];
+
+  if (kind === "enum")
+    return cellValues(rawFieldValue(row, field)).map((each) =>
+      enumLabel(each, capability?.enumValues?.find((option) => option.value === each)?.label),
+    );
+
+  if (kind === "boolean") return [booleanCellValue(rawFieldValue(row, field)) ? "Yes" : "No"];
+
+  return (kind === "date" || kind === "datetime") && /^\d{4}-\d{2}-\d{2}(T|$)/.test(value)
+    ? [readableDate(value)]
+    : [value];
 }
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
 }
 
-/** The element's content width, or Infinity until it is measured. */
-export function useElementWidth(ref: RefObject<HTMLElement | null>) {
-  const [width, setWidth] = useState(Number.POSITIVE_INFINITY);
+/** A list's scrolling part, inside `root`. */
+export const sheetOf = (root: HTMLElement | null) =>
+  root?.querySelector<HTMLElement>(".rz-sheet") ?? null;
 
-  useEffect(() => {
-    const element = ref.current;
+/** The columns stop growing here. Matches --ledger-max. */
+const LEDGER_MAX = 1360;
 
-    if (!element) return;
+/** The gutter before the marks, and the padding after the last column. */
+const LEDGER_PADDING = 22 + 16;
 
-    const observer = new ResizeObserver(() => {
-      // A hidden table measures zero; it keeps its columns until it shows.
-      if (element.clientWidth > 0) setWidth(element.clientWidth);
-    });
+/**
+ * The room a list has for its columns, and the tallest it has been, so a
+ * window that shrinks never closes a group the reader is in. Before it is
+ * measured the width is Infinity and the height 0.
+ */
+export function useSheetSize(root: RefObject<HTMLElement | null>) {
+  const [size, setSize] = useState({ width: Number.POSITIVE_INFINITY, height: 0 });
 
-    observer.observe(element);
+  // Measured before the first paint, so columns never leave under the reader's eyes.
+  useLayoutEffect(() => {
+    const sheet = sheetOf(root.current);
+
+    if (!sheet) return;
+
+    const measure = () => {
+      // A hidden list measures zero; it keeps its columns until it shows.
+      if (sheet.clientWidth === 0) return;
+      const full = root.current?.clientWidth ?? sheet.clientWidth;
+      const gutter = Math.max(0, (full - LEDGER_MAX) / 2);
+      const width = sheet.clientWidth - LEDGER_PADDING - gutter;
+
+      setSize((last) =>
+        last.width === width && last.height >= sheet.clientHeight
+          ? last
+          : { width, height: Math.max(last.height, sheet.clientHeight) },
+      );
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(sheet);
 
     return () => observer.disconnect();
-  }, [ref]);
+  }, [root]);
 
-  return width;
+  return size;
 }

@@ -1,33 +1,54 @@
-import { type BoardDensity, defaultBoardDensity } from "./BoardDensityControl";
-import { ChevronRight } from "lucide-react";
-import { type ComponentProps, type DragEvent, useEffect, useState } from "react";
+import {
+  type CSSProperties,
+  type DragEvent,
+  type KeyboardEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import type { OntologyEditOp, ViewTableRow } from "../api/types";
+import { type BoardDensity, defaultBoardDensity } from "./BoardDensityControl";
+import { type BoardColumn, type BoardLane, boardLanes, placeStagedCards } from "./boardLayout";
+import { moveByPlace } from "./cardPlaces";
+import { eventTarget, reorderHandlers } from "./collectionHandlers";
+import type { CollectionProps } from "./collectionProps";
+import { collectionEntries, recordId } from "./collectionRows";
 import { configuredTableRowKey } from "./ConfiguredTableCell";
 import { editOpForCell, fieldValue } from "./ConfiguredTableCellHelpers";
-import { ConfiguredViewCard, focusCard } from "./ConfiguredViewCard";
 import { BoardColumnHeaders, BoardMoveMenu, LaneMark } from "./ConfiguredViewBoardParts";
-import {
-  capabilityFor,
-  coveredGroupField,
-  fieldCapability,
-  groupValueLabel,
-} from "./ConfiguredViewModel";
-import { BoardCardBody } from "./ConfiguredViewBrief";
-import { ConfiguredViewTable } from "./ConfiguredViewTable";
-import { type BoardColumn, type BoardLane, boardLanes, placeStagedCards } from "./boardLayout";
-import { groupValueOp, useViewReorder } from "./useViewReorder";
+import { ConfiguredViewCard } from "./ConfiguredViewCard";
+import { coveredFields, useCardContext } from "./ConfiguredViewCards";
+import { ConfiguredViewLeaf } from "./ConfiguredViewLeaf";
+import { capabilityFor, fieldCapability, groupValueLabel } from "./ConfiguredViewModel";
+import { Band, Ledger } from "./ledger";
+import { useTypeColor } from "./RecordMark";
+import { useCollectionSelection } from "./useCollectionSelection";
 import { useRememberedExpansion } from "./useRememberedExpansion";
-import { mostCommon } from "./useViewLayout";
+import { groupValueOp, useViewReorder } from "./useViewReorder";
 import { isStaleRow } from "./viewProfile";
 
-type Props = ComponentProps<typeof ConfiguredViewTable> & { boardDensity?: BoardDensity };
+type Props = CollectionProps & { boardDensity?: BoardDensity };
 
 type DraggedCard = { row: ViewTableRow; columnKey: string };
 
+type Cell = { key: string; column: BoardColumn; lane: BoardLane | null };
+
+const NO_COLUMNS = [{}];
+
+const cellKeyOf = (column: BoardColumn, lane: BoardLane | null) =>
+  lane ? `${lane.key}\u0000${column.key}` : column.key;
+
+/**
+ * A collection as columns of cards, one column for each value of a field. It
+ * has the whole width until a card is chosen, whose record then opens beside it.
+ */
 export function ConfiguredViewBoard(props: Props) {
-  const { execution, onCollapsedGroupCountChange, capabilities } = props;
+  const { execution, capabilities, location, active = true } = props;
   const board = execution.board;
+  const root = useRef<HTMLDivElement>(null);
+  const typeColor = useTypeColor();
   // Server columns and lanes already reflect acknowledged moves; bridge only the gap.
   const stagedSession = props.loading || props.showStagedEdits ? props.editSession : null;
   const laneCapability = fieldCapability(capabilities, board?.laneField);
@@ -42,21 +63,18 @@ export function ConfiguredViewBoard(props: Props) {
 
   const [dragged, setDragged] = useState<DraggedCard | null>(null);
   const [dropCellKey, setDropCellKey] = useState<string | null>(null);
-  const [menuCardKey, setMenuCardKey] = useState<string | null>(null);
+  const [menuCard, setMenuCard] = useState<string | null>(null);
   const [pendingRowKeys, setPendingRowKeys] = useState<Set<string>>(() => new Set());
   const [announcement, setAnnouncement] = useState("");
   const [moveError, setMoveError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
 
   useEffect(() => {
     setDragged(null);
     setDropCellKey(null);
-    setMenuCardKey(null);
+    setMenuCard(null);
     setMoveError(null);
   }, [execution.executionFingerprint, board?.columnField]);
-
-  useEffect(() => {
-    onCollapsedGroupCountChange(0);
-  }, [onCollapsedGroupCountChange]);
 
   const columnCapability = capabilityFor(capabilities, board?.columnField ?? "");
 
@@ -73,6 +91,9 @@ export function ConfiguredViewBoard(props: Props) {
   const titleFor = (row: ViewTableRow) =>
     fieldValue(row, execution.card?.title.field ?? "title") || row.title || "Untitled";
 
+  const labelFor = (column: BoardColumn) =>
+    groupValueLabel(columnCapability, column.value, column.label);
+
   const reorder = useViewReorder({
     execution,
     rows: props.rows,
@@ -80,67 +101,76 @@ export function ConfiguredViewBoard(props: Props) {
     onStageOps: props.onStageOps,
     groups: (board?.columns ?? []).map((column) => ({
       id: column.key,
-      label: groupValueLabel(columnCapability, column.value, column.label),
+      label: labelFor(column),
       path: [{ field: board?.columnField ?? "", value: column.value }],
       rows: placement?.rows.get(column.key) ?? [],
     })),
     showStagedEdits: props.loading || props.showStagedEdits,
     titleFor,
     axis: "vertical",
-    // Columns change through the Move menu; Alt+Arrow keys reorder within one.
+    // Columns change through the Move menu; Alt with an arrow reorders within one.
     keyboardCrossesGroups: false,
   });
+
+  const laneList: Array<BoardLane | null> = lanes ? lanes.lanes : [null];
+  const laneOpen = (lane: BoardLane | null) => !lane || laneExpansion.isExpanded(lane.key, true);
+
+  const inLane = (rowKey: string, lane: BoardLane | null) =>
+    !lane || Boolean(lanes?.membership.get(rowKey)?.includes(lane.key));
+
+  // Lane by lane, then column by column: the order J and K follow.
+  const cells: Cell[] = laneList.flatMap((lane) =>
+    laneOpen(lane)
+      ? (board?.columns ?? []).map((column) => ({ key: cellKeyOf(column, lane), column, lane }))
+      : [],
+  );
+
+  const listed = collectionEntries(
+    cells.map(({ key, column, lane }) => ({
+      id: key,
+      rows: (reorder.groups.find((group) => group.id === column.key)?.rows ?? []).filter((row) =>
+        inLane(configuredTableRowKey(row), lane),
+      ),
+    })),
+  );
+
+  const order = listed.map((entry) => entry.id).join("\n");
+  const entries = new Map(listed.map((entry) => [entry.id, entry]));
+  const ids = useMemo(() => (order ? order.split("\n") : []), [order]);
+  const selection = useCollectionSelection({ entries, ids, location, root, active });
+  const { card, style } = useCardContext(props, "board", typeColor);
 
   if (!board || !placement) {
     return (
       <div className="configured-view__status configured-view__board-warning">
-        Board layout is unavailable for this view.
+        This view has no field to lay a board out by.
       </div>
     );
   }
 
-  const visibleRowKeys = new Set(props.rows.map(configuredTableRowKey));
-  // Server totals describe the unfiltered set, so a local row filter shows its own counts.
-  const locallyFiltered = props.rows.length !== execution.rows.length;
   const columnField = board.columnField;
-
   const canMove = Boolean(board.editable && props.onStageOps && columnCapability?.edit);
-
   const profile = execution.profile;
-  const view = execution.view;
-  // An authored card layout wins over the profile's; generated boards use the profile.
-  const profileCards = profile && (view.generated || !view.variants.kanban?.card);
-  const hiddenFields = [columnField, lanes?.field ?? ""];
   const now = Date.now();
-  // An interface board names a card's type only when it differs from the one most share.
-  const dominantType = mostCommon(props.rows.map((row) => row.resolvedType));
+  const compact = (props.boardDensity ?? defaultBoardDensity(board)) === "compact";
+  const hiddenFields = [columnField, lanes?.field ?? ""];
 
-  const labelFor = (column: BoardColumn) =>
-    groupValueLabel(columnCapability, column.value, column.label);
+  const isStale = (row: ViewTableRow) => isStaleRow(row, profile, capabilities, now);
 
   const columns = board.columns.map((column) => {
-    const rows = (reorder.groups.find((group) => group.id === column.key)?.rows ?? []).filter(
-      (row) => visibleRowKeys.has(configuredTableRowKey(row)),
-    );
-
-    const count = locallyFiltered
-      ? rows.length
-      : column.count + (placement.countDelta.get(column.key) ?? 0);
+    const rows = reorder.groups.find((group) => group.id === column.key)?.rows ?? [];
+    const count = column.count + (placement.countDelta.get(column.key) ?? 0);
 
     return {
       column,
       rows,
       count,
-      // Empty values retain a narrow drop track.
+      // An empty column keeps a narrow track that still takes a drop.
       strip: count === 0,
-      stale: profile ? rows.filter((row) => isStaleRow(row, profile, capabilities, now)).length : 0,
-      compact: (props.boardDensity ?? defaultBoardDensity(board)) === "compact",
+      stale: rows.filter(isStale).length,
       label: labelFor(column),
     };
   });
-
-  const inLane = (rowKey: string, lane: BoardLane | null) =>
-    !lane || Boolean(lanes?.membership.get(rowKey)?.includes(lane.key));
 
   const columnOp = (row: ViewTableRow, target: BoardColumn) =>
     canMove && !row.readOnlyReason && columnCapability?.edit
@@ -203,132 +233,150 @@ export function ConfiguredViewBoard(props: Props) {
     }
   }
 
-  /** Drop handlers for one cell: a column, or a column within a lane. */
-  function dropProps(column: BoardColumn, lane: BoardLane | null, cellKey: string) {
-    const accepts = () => dragged !== null && dropOps(dragged, column, lane) !== null;
+  const cellAt = (target: Element | null) => {
+    const key = target?.closest<HTMLElement>("[data-cell]")?.dataset.cell;
 
-    return {
-      onDragEnter(event: DragEvent<HTMLElement>) {
-        if (!accepts()) return;
-        event.preventDefault();
-        setDropCellKey(cellKey);
-      },
-      onDragOver(event: DragEvent<HTMLElement>) {
-        if (!accepts()) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = "move";
-      },
-      onDragLeave(event: DragEvent<HTMLElement>) {
-        const related = event.relatedTarget;
+    return cells.find((cell) => cell.key === key);
+  };
 
-        if (!(related instanceof Node) || !event.currentTarget.contains(related)) {
-          setDropCellKey((current) => (current === cellKey ? null : current));
-        }
-      },
-      onDrop(event: DragEvent<HTMLElement>) {
+  const { moveByKey } = reorderHandlers({ entries, reorder });
+
+  /** Another card in the dragged one's own lanes, which it can be placed beside. */
+  const reorderTarget = (event: DragEvent<HTMLElement>) => {
+    const { target, entry, row } = eventTarget(entries, event);
+    const cell = cellAt(target);
+
+    return entry && row && cell && reorder.dragKey && inLane(reorder.dragKey, cell.lane)
+      ? { over: row, ...reorder.dropTarget(cell.column.key, entry.row) }
+      : null;
+  };
+
+  const endDrag = () => {
+    setDragged(null);
+    setDropCellKey(null);
+  };
+
+  const dragHandlers = {
+    onDragStart: (event: DragEvent<HTMLElement>) => {
+      const { target, entry, row } = eventTarget(entries, event);
+      const cell = cellAt(target);
+
+      if (!entry || !row || !cell) return;
+
+      // A link inside a card is not a handle for the card.
+      if (target?.closest("[data-configured-relation-link]")) {
         event.preventDefault();
-        const current = dragged;
-        setDragged(null);
+
+        return;
+      }
+
+      const source = reorder.dragSource(entry.row);
+      const movable = canMove && !entry.row.readOnlyReason;
+
+      if (!movable && !source.draggable) return;
+      event.dataTransfer.setDragImage?.(row, 16, 16);
+
+      if (source.draggable) source.onDragStart(event);
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", configuredTableRowKey(entry.row));
+
+      if (movable) setDragged({ row: entry.row, columnKey: cell.column.key });
+    },
+    onDragEnd: (event: DragEvent<HTMLElement>) => {
+      const { entry } = eventTarget(entries, event);
+
+      if (entry) reorder.dragSource(entry.row).onDragEnd();
+      endDrag();
+    },
+    onDragOver: (event: DragEvent<HTMLElement>) => {
+      const beside = reorderTarget(event);
+      beside?.onDragOver(event, beside.over);
+
+      if (event.isPropagationStopped()) {
         setDropCellKey(null);
-        // A drop back in the card's own cell leaves it where it is.
-        const ops = current && dropOps(current, column, lane);
 
-        if (!current || !ops) return;
-        const rowKey = configuredTableRowKey(current.row);
+        return;
+      }
 
-        // An orderable board places the card in the top slot of its own lane's column.
-        const placed =
-          reorder.enabled && inLane(rowKey, lane) ? reorder.dropAtStart(column.key, rowKey) : null;
+      const cell = cellAt(event.target instanceof Element ? event.target : null);
+      const takes = cell && dragged && dropOps(dragged, cell.column, cell.lane) !== null;
+      setDropCellKey(takes ? cell.key : null);
 
-        const where = lane ? `${labelFor(column)}, ${lane.label} lane` : labelFor(column);
+      if (!takes) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+    },
+    onDragLeave: (event: DragEvent<HTMLElement>) => {
+      const beside = reorderTarget(event);
+      beside?.onDragLeave(event, beside.over);
+      const related = event.relatedTarget;
 
-        if (!placed) void stage(current.row, ops, where);
-      },
-    };
-  }
+      if (!(related instanceof Node) || !event.currentTarget.contains(related))
+        setDropCellKey(null);
+    },
+    onDrop: (event: DragEvent<HTMLElement>) => {
+      const cell = cellAt(event.target instanceof Element ? event.target : null);
 
-  // Headers and lanes share tracks, leaving most space to populated columns.
-  const template = columns.map((item) => (item.strip ? "96px" : "minmax(260px, 1fr)")).join(" ");
+      if (!cell) return;
+      const { column, lane } = cell;
+      const beside = reorderTarget(event);
 
-  const maxWidth =
-    columns.reduce((width, item) => width + (item.strip ? 96 : 440), 0) + (columns.length - 1) * 12;
+      // Beside a card in its own column, a drop only orders it.
+      if (beside && (!dragged || dragged.columnKey === column.key)) {
+        beside.onDrop(event, beside.over);
+        endDrag();
 
-  const laneList: Array<BoardLane | null> = lanes ? lanes.lanes : [null];
+        return;
+      }
 
-  function renderCard(row: ViewTableRow, item: (typeof columns)[number], lane: BoardLane | null) {
-    const rowCanMove = canMove && !row.readOnlyReason;
+      event.preventDefault();
+      const current = dragged;
+      endDrag();
+      // A drop back in the card's own cell leaves it where it is.
+      const ops = current && dropOps(current, column, lane);
+
+      if (!current || !ops) return;
+      const rowKey = configuredTableRowKey(current.row);
+
+      // A board in a set order places the card first in its own lane's column.
+      const placed =
+        reorder.enabled && inLane(rowKey, lane) ? reorder.dropAtStart(column.key, rowKey) : null;
+
+      const where = lane ? `${labelFor(column)}, ${lane.label} lane` : labelFor(column);
+
+      if (!placed) void stage(current.row, ops, where);
+    },
+  };
+
+  function renderCard({ id, row }: (typeof listed)[number], item: (typeof columns)[number]) {
     const rowKey = configuredTableRowKey(row);
-    const cardKey = lane ? `${lane.key}\u0000${rowKey}` : rowKey;
     const busy = pendingRowKeys.has(rowKey) || reorder.pendingKeys.has(rowKey);
-    const source = reorder.dragSource(row);
-    const { column } = item;
     const memberships = lanes?.membership.get(rowKey)?.length ?? 0;
 
     return (
       <ConfiguredViewCard
-        key={cardKey}
-        {...props}
+        key={id}
+        id={id}
         row={row}
-        layout={execution.card}
-        mode="board"
-        omitField={coveredGroupField(row, columnField, capabilities)}
+        {...card}
+        omitFields={coveredFields(row, hiddenFields, capabilities)}
+        compact={compact}
+        stale={isStale(row)}
+        otherLanes={Math.max(0, memberships - 1)}
         busy={busy}
-        compact={item.compact}
-        body={
-          profileCards && profile ? (
-            <BoardCardBody
-              row={row}
-              profile={profile}
-              capabilities={capabilities}
-              hiddenFields={hiddenFields.filter((field) =>
-                coveredGroupField(row, field, capabilities),
-              )}
-              otherLanes={Math.max(0, memberships - 1)}
-              stale={isStaleRow(row, profile, capabilities, now)}
-              compact={item.compact}
-              showType={Boolean(view.source.interface) && row.resolvedType !== dominantType}
-              onOpenRow={props.onOpenRow}
-            />
-          ) : undefined
-        }
-        draggable={rowCanMove || source.draggable}
+        draggable={(canMove && !row.readOnlyReason) || reorder.dragSource(row).draggable}
         dragging={dragged !== null && configuredTableRowKey(dragged.row) === rowKey}
-        onMoveShortcut={rowCanMove ? () => setMenuCardKey(cardKey) : undefined}
-        onDragStart={(event: DragEvent<HTMLElement>) => {
-          event.dataTransfer.effectAllowed = "move";
-          event.dataTransfer.setData("text/plain", rowKey);
-
-          if (source.draggable) source.onDragStart(event);
-
-          if (rowCanMove) setDragged({ row, columnKey: column.key });
-        }}
-        onDragEnd={() => {
-          source.onDragEnd();
-          setDragged(null);
-          setDropCellKey(null);
-        }}
-        // Reordering stays within the dragged card's own lanes.
-        dropTarget={
-          reorder.dragKey && inLane(reorder.dragKey, lane)
-            ? reorder.dropTarget(column.key, row)
-            : undefined
-        }
-        className={reorder.dropClass(column.key, row)}
-        onReorder={
-          reorder.enabled
-            ? (delta) => void reorder.moveByKeyboard(row, delta).then(() => focusCard(rowKey))
-            : undefined
-        }
+        dropClass={reorder.dropClass(item.column.key, row)}
         actions={
-          rowCanMove ? (
+          canMove && !row.readOnlyReason ? (
             <BoardMoveMenu
               title={titleFor(row)}
-              open={menuCardKey === cardKey}
+              open={menuCard === id}
               busy={busy}
               targets={columns
-                .filter((candidate) => candidate.column.key !== column.key)
+                .filter((candidate) => candidate.column.key !== item.column.key)
                 .map((candidate) => ({ key: candidate.column.key, label: candidate.label }))}
-              onOpenChange={(open) => setMenuCardKey(open ? cardKey : null)}
+              onOpenChange={(open) => setMenuCard(open ? id : null)}
               onChoose={(key) => {
                 const target = board?.columns.find((candidate) => candidate.key === key);
                 const op = target && columnOp(row, target);
@@ -343,121 +391,118 @@ export function ConfiguredViewBoard(props: Props) {
   }
 
   function renderCell(item: (typeof columns)[number], lane: BoardLane | null) {
-    const { column, label } = item;
-    const cellKey = lane ? `${lane.key}\u0000${column.key}` : column.key;
-    const cellLabel = lane ? `${label} column, ${lane.label} lane` : `${label} column`;
-    const isDropTarget = dropCellKey === cellKey;
-
-    const rows = lane
-      ? item.rows.filter((row) =>
-          lanes?.membership.get(configuredTableRowKey(row))?.includes(lane.key),
-        )
-      : item.rows;
-
-    if (item.strip) {
-      return (
-        <div
-          key={cellKey}
-          className={`configured-view__board-strip-cell is-empty${isDropTarget ? " is-drop-target" : ""}`}
-          aria-label={cellLabel}
-          {...dropProps(column, lane, cellKey)}
-        ></div>
-      );
-    }
-
-    const moreCount = lane ? 0 : Math.max(0, item.count - rows.length);
+    const key = cellKeyOf(item.column, lane);
+    const isTarget = dropCellKey === key;
+    const cards = listed.filter((entry) => entry.groupId === key);
+    const label = lane ? `${item.label} column, ${lane.label} lane` : `${item.label} column`;
+    const more = lane ? 0 : Math.max(0, item.count - cards.length);
 
     return (
       <section
-        key={cellKey}
-        className={`configured-view__board-column${isDropTarget ? " is-drop-target" : ""}`}
-        aria-label={cellLabel}
-        {...dropProps(column, lane, cellKey)}
+        key={key}
+        data-cell={key}
+        className={`configured-view__board-column${item.strip ? " is-empty" : ""}${isTarget ? " is-drop-target" : ""}`}
+        aria-label={label}
       >
-        <div className="configured-view__board-stack">
-          {isDropTarget && <div className="configured-view__board-drop-slot" aria-hidden />}
-          {rows.length === 0 && !isDropTarget && !lane && (
-            <p className="configured-view__board-empty">No items</p>
-          )}
-          {rows.map((row) => renderCard(row, item, lane))}
-          {moreCount > 0 && <p className="configured-view__board-more">{moreCount} more</p>}
-        </div>
+        {isTarget && <div className="configured-view__board-drop-slot" aria-hidden />}
+        {cards.map((entry) => renderCard(entry, item))}
+        {more > 0 && <p className="configured-view__board-more">{more} more below</p>}
       </section>
     );
   }
 
+  const tracks: CSSProperties & Record<"--board-columns", string> = {
+    "--board-columns": columns
+      .map((item) => (item.strip ? "44px" : "minmax(var(--board-column, 232px), 1fr)"))
+      .join(" "),
+  };
+
+  const chosen = selection.reading ? selection.entry : undefined;
+
   return (
-    <div className="configured-view__board" aria-label="Board">
-      {props.loading && (
-        <div className="configured-view__loading-overlay" aria-live="polite">
-          <span>Refreshing view…</span>
-        </div>
-      )}
+    <div
+      ref={root}
+      className="configured-view__list configured-view__board"
+      style={style}
+      {...dragHandlers}
+      onDoubleClick={(event) => {
+        const { target, entry } = eventTarget(entries, event);
+
+        if (entry && target?.closest(".rz-row-title")) props.onOpenRow(entry.row);
+      }}
+      onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
+        const { target, entry } = eventTarget(entries, event);
+
+        if (moveByKey(event)) return;
+        const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
+
+        if (plain && event.key.toLowerCase() === "m" && target?.matches(".rz-row-title") && entry) {
+          event.preventDefault();
+
+          if (canMove && !entry.row.readOnlyReason) setMenuCard(entry.id);
+        } else if (event.key === "Escape" && chosen && !event.defaultPrevented) {
+          event.preventDefault();
+          selection.close();
+        } else moveByPlace(event, selection.select);
+      }}
+    >
       {(moveError || reorder.error) && (
         <div className="configured-view__status configured-view__status--error" role="alert">
           {moveError || reorder.error}
         </div>
       )}
-      <div className="configured-view__board-scroll">
-        <div
-          className="configured-view__board-columns"
-          style={{
-            gridTemplateColumns: template,
-            maxWidth,
-          }}
-        >
-          <BoardColumnHeaders items={columns} capability={columnCapability} />
-          <div className="configured-view__board-age-label">Last changed</div>
-        </div>
-        {laneList.map((lane) => {
-          const collapsed = lane ? !laneExpansion.isExpanded(lane.key, true) : false;
-
-          return (
+      <Ledger
+        cards
+        label={props.label ?? "Board"}
+        columns={NO_COLUMNS}
+        selection={selection}
+        onLoadMore={props.onLoadMore}
+        leaf={
+          chosen && (
+            <ConfiguredViewLeaf
+              {...props}
+              key={recordId(chosen.row)}
+              row={chosen.row}
+              columns={props.allColumns ?? props.columns}
+              source={execution.view.source}
+              complete={!execution.pageInfo.hasMore}
+              onSelectRow={selection.selectRow}
+              typeColor={typeColor}
+              editing={editing === chosen.id}
+              onEditingChange={(next) => setEditing(next ? chosen.id : null)}
+              onClose={selection.close}
+            />
+          )
+        }
+      >
+        <div className="configured-view__board-columns" style={tracks}>
+          <BoardColumnHeaders items={columns} capability={columnCapability} profile={profile} />
+          {laneList.map((lane) => (
             <section
               key={lane?.key ?? "all"}
               className="configured-view__board-lane"
               aria-label={lane ? `${lane.label} lane` : undefined}
             >
               {lane && (
-                <h3 className="configured-view__board-lane-header">
-                  <button
-                    type="button"
-                    aria-expanded={!collapsed}
-                    onClick={() => laneExpansion.toggle(lane.key, true)}
-                  >
-                    <ChevronRight
-                      size={16}
-                      className="configured-view__disclosure-icon"
-                      aria-hidden
-                    />
-                    <LaneMark lane={lane} />
-                    <span className="configured-view__board-count">
-                      {locallyFiltered
-                        ? props.rows.filter((row) =>
-                            lanes?.membership.get(configuredTableRowKey(row))?.includes(lane.key),
-                          ).length
-                        : lane.count}
-                    </span>
-                  </button>
-                </h3>
+                <Band
+                  id={lane.key}
+                  title={<LaneMark lane={lane} />}
+                  count={lane.count}
+                  open={laneOpen(lane)}
+                  onToggle={() => laneExpansion.toggle(lane.key, true)}
+                />
               )}
-              {!collapsed && (
-                <div
-                  className="configured-view__board-cells"
-                  style={{
-                    gridTemplateColumns: template,
-                    maxWidth,
-                  }}
-                >
+              {laneOpen(lane) && (
+                <div className="configured-view__board-cells">
                   {columns.map((item) => renderCell(item, lane))}
                 </div>
               )}
             </section>
-          );
-        })}
-      </div>
+          ))}
+        </div>
+      </Ledger>
       <div className="sr-only" aria-live="polite">
-        {announcement}
+        {announcement || reorder.announcement}
       </div>
     </div>
   );

@@ -1,335 +1,368 @@
-import { rowTarget } from "./nativeCitation";
-import "../collection-view-refinements.css";
-import {
-  useLayoutEffect,
-  useRef,
-  useState,
-  type DragEvent,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
+import { memo, type ReactNode } from "react";
 
-import type {
-  OntologyEditSessionResponse,
-  ValidationScope,
-  ViewExecuteResponse,
-  ViewFieldCapability,
-  ViewTableRow,
-} from "../api/types";
 import { publicWorkspaceRef } from "../api/client";
-import { openModeFor, type OpenMode } from "./useNoteTabs";
-import {
-  ConfiguredTableCellContent,
-  configuredTableRowHasChanges,
-  configuredTableRowKey,
-} from "./ConfiguredTableCell";
+import type { ViewExecuteResponse, ViewTableRow } from "../api/types";
+import { buildNoteWebHref } from "../lib/content";
 import { displayTitle } from "../lib/labels";
-import { fieldValue } from "./ConfiguredTableCellHelpers";
-import { relationTargetRow } from "./ConfiguredTableCellReadOnly";
+import type { CollectionProps } from "./collectionProps";
+import { titleWithoutId } from "./collectionRows";
+import { ConfiguredTableCellContent, configuredTableRowHasChanges } from "./ConfiguredTableCell";
+import { fieldValue, recordDisplayTitle } from "./ConfiguredTableCellHelpers";
+import { ChangedCell } from "./ConfiguredTableCellReadOnly";
+import { TagMenu } from "./TagMenu";
 import { capabilityFor, columnLabel, isIssueColumn } from "./ConfiguredViewModel";
-import { useNotePreviewTrigger } from "./notePreview/NoteLinkPreview";
-import { reorderDelta } from "./useViewReorder";
+import { RelationLink } from "./RelationLink";
+import { Card, Initials } from "./ledger";
+import { rowTarget } from "./nativeCitation";
+import { TypeDot, type TypeColor } from "./RecordMark";
+import { recordIdentifier } from "./recordFields";
+import { SourceNoteLink } from "./SourceNoteLink";
+import { useTypeLabel } from "./typeLabels";
+import {
+  lifecycleTag,
+  recordFacts,
+  type RelationFact,
+  relationTitle,
+  STALE_DAYS,
+} from "./viewProfile";
 
-type CardLayout = NonNullable<ViewExecuteResponse["card"]>;
-
-type Props = {
-  row: ViewTableRow;
-  layout?: CardLayout;
+/** What every card of a layout shares. The layout keeps it stable while only the selection moves. */
+export type CardContext = Pick<
+  CollectionProps,
+  | "capabilities"
+  | "profile"
+  | "viewID"
+  | "vaultKey"
+  | "editSession"
+  | "onStageOps"
+  | "onOpenRow"
+  | "issueCounts"
+  | "onOpenIssues"
+> & {
+  /** The card a view writes itself. It wins over the one its type's profile gives. */
+  layout?: NonNullable<ViewExecuteResponse["card"]>;
   mode: "board" | "cards";
-  capabilities: ViewFieldCapability[];
-  viewID: string;
-  editSession?: OntologyEditSessionResponse | null;
-  vaultKey?: string | null;
-  onOpenRow: (row: ViewTableRow, mode?: OpenMode) => void;
-  issueCounts?: ReadonlyMap<string, number>;
-  onOpenIssues?: (scope: ValidationScope) => void;
-  actions?: ReactNode;
+  /** The type most rows have. Only a card of another type names its own. */
+  commonType?: string;
+  /** Cards open with a line for a status or an ID. Without one, their age sits at the foot. */
+  topped: boolean;
+  /** Some card has facts for its last line, so every card keeps one. */
+  footed: boolean;
+  typeColor: TypeColor;
+};
+
+type Props = CardContext & {
+  id: string;
+  row: ViewTableRow;
+  /** Fields a heading already states, such as a board's column. One space between each. */
+  omitFields?: string;
+  /** Only the title and its age. */
+  compact?: boolean;
+  /** In progress, and unchanged for a month. */
+  stale?: boolean;
+  /** Other lanes this record is in too. */
+  otherLanes?: number;
   busy?: boolean;
   draggable?: boolean;
   dragging?: boolean;
-  onMoveShortcut?: () => void;
-  onDragStart?: (event: DragEvent<HTMLElement>) => void;
-  onDragEnd?: (event: DragEvent<HTMLElement>) => void;
-  /** Drop handlers for placing another card beside this one. */
-  dropTarget?: {
-    onDragOver: (event: DragEvent<HTMLElement>) => void;
-    onDragLeave: (event: DragEvent<HTMLElement>) => void;
-    onDrop: (event: DragEvent<HTMLElement>) => void;
-  };
-  /** Extra classes, such as the drop indicator. */
-  className?: string;
-  /** Moves the card one place earlier or later; Alt+Arrow keys call it. */
-  onReorder?: (delta: -1 | 1) => void;
-  /** A field the surrounding layout already shows, such as the board column field. */
-  omitField?: string;
-  /** Profile-driven content above and below the title, replacing the card layout's slots. */
-  header?: ReactNode;
-  body?: ReactNode;
-  /** Title and markers only, for crowded board columns. */
-  compact?: boolean;
-  summary?: string;
+  dropClass?: string;
+  /** Such as a board's Move menu. */
+  actions?: ReactNode;
 };
 
-export function ConfiguredViewCard({
-  row,
-  layout,
-  mode,
-  capabilities,
-  viewID,
-  editSession,
-  vaultKey,
-  onOpenRow,
-  issueCounts,
-  onOpenIssues,
-  actions,
-  busy = false,
-  draggable = false,
-  dragging = false,
-  onMoveShortcut,
-  onDragStart,
-  onDragEnd,
-  dropTarget,
-  className = "",
-  onReorder,
-  omitField,
-  header,
-  body,
-  compact = false,
-  summary,
-}: Props) {
-  const titleRef = useRef<HTMLSpanElement>(null);
-  const [twoLineTitle, setTwoLineTitle] = useState(false);
-  useLayoutEffect(() => {
-    const title = titleRef.current;
-
-    if (mode !== "cards" || !title) return;
-    const measure = () => setTwoLineTitle(title.getBoundingClientRect().height > 19);
-    const observer = new ResizeObserver(measure);
-    measure();
-    observer.observe(title);
-
-    return () => observer.disconnect();
-  }, [mode]);
-  const custom = header !== undefined || body !== undefined;
-  // A compact card keeps its title; the layout's slots would crowd the column.
-  const layoutSlots = !custom && !compact;
-  const titleField = layout?.title.field ?? "title";
-  const title = displayTitle(fieldValue(row, titleField) || row.title) || "Untitled";
-  const eyebrow = layout?.eyebrow?.field === omitField ? undefined : layout?.eyebrow;
-  const eyebrowValue = eyebrow ? fieldValue(row, eyebrow.field) : "";
-  const preview = layout?.preview?.field === omitField ? undefined : layout?.preview;
-  const previewValue = preview ? fieldValue(row, preview.field) : "";
+/** A record as a card: what it is, its title and summary, and one line of facts. */
+export const ConfiguredViewCard = memo(function ConfiguredViewCard(props: Props) {
+  const { id, row, mode, layout, capabilities, profile, compact, editSession } = props;
+  const omitted = (props.omitFields ?? "").split(" ");
   const dirty = configuredTableRowHasChanges(row, editSession);
-  const titleTarget = publicWorkspaceRef(row.ref);
+  const facts = layout || !profile ? null : recordFacts(row, profile, capabilities);
+  const titleField = layout?.title.field ?? "title";
+  const identifier = recordIdentifier(row, capabilities);
+  const { preview } = layout ?? {};
+  // A note's compact card is its title and its age, on one line.
+  const inline = compact && row.ref.kind !== "EMBEDDED";
 
-  const titlePreview = useNotePreviewTrigger<HTMLButtonElement>({
-    target: titleTarget,
-    from: row.ref.notePath || row.path,
-    open: (target, openMode) =>
-      onOpenRow(
-        target === titleTarget ? row : relationTargetRow(target),
-        openMode === "beside" ? "beside" : "activate",
-      ),
-  });
+  const title =
+    titleWithoutId(
+      recordDisplayTitle(row, titleField, displayTitle(fieldValue(row, titleField) || row.title)),
+      mode === "cards" ? identifier : "",
+    ) || "Untitled";
 
-  // Empty values, the omitted field, and a hasIssues flag the issue count
-  // below replaces would only add labels with nothing to say.
-  const visibleFields = (layout?.fields ?? []).filter(
-    (field) =>
-      field.field !== omitField &&
-      fieldValue(row, field.field) !== "" &&
-      !isIssueColumn(field.field, issueCounts),
-  );
+  const summary =
+    facts?.summary ??
+    (preview && !omitted.includes(preview.field) ? fieldValue(row, preview.field) : "");
 
-  const path = row.ref.notePath || row.path || "";
-  const issueCount = issueCounts?.get(path);
-
-  function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (event.target !== event.currentTarget || busy) return;
-
-    if (event.key === "Enter") {
-      event.preventDefault();
-      onOpenRow(row);
-
-      return;
-    }
-
-    // Grid cards flow left to right; board cards stack in a column.
-    const delta = onReorder ? reorderDelta(event, mode === "cards") : null;
-
-    if (delta !== null) {
-      event.preventDefault();
-      onReorder?.(delta);
-
-      return;
-    }
-
-    const modified = event.metaKey || event.ctrlKey || event.altKey;
-
-    if (event.key.toLowerCase() === "m" && !modified && onMoveShortcut) {
-      event.preventDefault();
-      onMoveShortcut();
-    }
-  }
+  // A view may preview any field. Statuses and links keep their marks there.
+  const kind = preview && capabilityFor(capabilities, preview.field)?.valueKind;
 
   return (
-    <article
-      className={`configured-card configured-card--${mode}${twoLineTitle ? " configured-card--two-line-title" : ""}${compact ? " configured-card--compact" : ""}${dirty ? " is-staged" : ""}${dragging ? " is-dragging" : ""}${className}`}
+    <Card
+      id={id}
+      href={buildNoteWebHref(publicWorkspaceRef(row.ref))}
+      onOpen={({ beside }) => props.onOpenRow(row, beside ? "beside" : "activate")}
+      busy={props.busy}
+      draggable={props.draggable && !props.busy}
+      className={`configured-card configured-card--${mode}${compact ? " configured-card--compact" : ""}${inline ? " configured-card--inline" : ""}${dirty ? " is-staged" : ""}${props.dragging ? " is-dragging" : ""}${props.dropClass ?? ""}`}
       data-rhizome-cite={JSON.stringify(rowTarget(row, capabilities, title))}
-      data-configured-card={configuredTableRowKey(row)}
-      tabIndex={busy ? -1 : 0}
-      inert={busy ? true : undefined}
-      draggable={draggable && !busy}
-      aria-busy={busy || undefined}
-      onKeyDown={handleKeyDown}
-      onDragStart={(event) => {
-        const target = event.target;
-
-        if (!(target instanceof Node) || !event.currentTarget.contains(target)) return;
-
-        if (target instanceof Element && target.closest("[data-configured-relation-link]")) {
-          event.preventDefault();
-          event.stopPropagation();
-
-          return;
-        }
-
-        onDragStart?.(event);
-      }}
-      onDragEnd={onDragEnd}
-      {...dropTarget}
-    >
-      <CardContent mode={mode}>
-        <div
-          // Only the hover-revealed actions may float over the title.
-          className={`configured-card__topline${(custom ? header : layoutSlots && eyebrowValue) ? "" : " configured-card__topline--bare"}`}
-        >
-          {custom && header}
-          {layoutSlots && eyebrow && eyebrowValue && (
-            <span className="configured-card__eyebrow">
-              <ConfiguredTableCellContent
-                viewID={viewID}
-                vaultKey={vaultKey}
-                row={row}
-                field={eyebrow.field}
-                columnIndex={0}
-                capability={capabilityFor(capabilities, eyebrow.field)}
-                editSession={editSession}
-                onOpenRelation={onOpenRow}
-              />
-            </span>
-          )}
+      title={
+        <span title={title} className="configured-card__title">
+          {title}
           {dirty && (
-            // A dot, like the table's, so staging never pushes the title down.
             <span
-              className="configured-card__staged configured-view__staged-dot"
+              className="configured-view__staged-dot"
               role="img"
               aria-label="Staged changes"
               title="Staged changes"
             />
           )}
-          {actions}
-        </div>
+        </span>
+      }
+    >
+      {(link) => (
+        <>
+          {props.topped && <CardTop {...props} omitted={omitted} identifier={identifier} />}
+          {inline && row.resolvedType !== props.commonType && (
+            <TypeDot typeName={row.resolvedType} typeColor={props.typeColor} />
+          )}
+          <div className="configured-card__text">
+            {link}
+            {summary && !compact && (
+              <p>
+                {preview && (kind === "enum" || kind === "relation") ? (
+                  <LayoutValue {...props} field={preview.field} />
+                ) : (
+                  displayTitle(summary)
+                )}
+              </p>
+            )}
+          </div>
+          {!compact && !keyInFoot(props) && <KeyText facts={facts} />}
+          {layout && !compact && <LayoutFields {...props} layout={layout} omitted={omitted} />}
+          {inline ? (
+            <span className="configured-card__end">
+              <CardAge {...props} />
+              <CardFlags {...props} />
+            </span>
+          ) : (
+            props.footed && <CardFoot {...props} facts={compact ? null : facts} omitted={omitted} />
+          )}
+          {props.actions}
+        </>
+      )}
+    </Card>
+  );
+});
+
+type PartProps = Props & { omitted: string[] };
+
+type Facts = ReturnType<typeof recordFacts> | null;
+
+/** Cards with no first line have room for the key text at the foot, across from the age. */
+const keyInFoot = (props: Props) => props.mode === "cards" && !props.topped;
+
+/** The first filled key text field, by name. */
+function KeyText({ facts }: { facts: Facts }) {
+  const [fact] = facts?.keyTexts ?? [];
+
+  return (
+    fact && (
+      <p className="configured-card__key-text" title={fact.value}>
+        <span>{fact.label}</span> {fact.value}
+      </p>
+    )
+  );
+}
+
+/** When a note changed, marked where its work has stood still. */
+function CardAge({ row, stale }: Props) {
+  if (row.ref.kind === "EMBEDDED" || !row.updatedAt) return null;
+
+  return (
+    <span
+      className={`configured-card__age${stale ? " configured-card__stale" : ""}`}
+      title={stale ? `Unchanged for ${STALE_DAYS}+ days` : undefined}
+    >
+      {stale && <span className="sr-only">Unchanged </span>}
+      <ChangedCell value={row.updatedAt} />
+    </span>
+  );
+}
+
+/** Problems found in the record's note, and other lanes it is in. */
+function CardFlags({ row, issueCounts, onOpenIssues, otherLanes = 0 }: Props) {
+  const path = row.ref.notePath || row.path || "";
+  const issues = issueCounts?.get(path) ?? 0;
+
+  return (
+    <>
+      {issues > 0 && (
         <button
-          {...titlePreview.triggerProps}
           type="button"
-          className="configured-card__title"
-          onClick={(event) => {
-            titlePreview.close();
-            onOpenRow(row, openModeFor(event));
-          }}
-          disabled={busy}
+          className="configured-card__issues"
+          aria-label={`Open ${issues} ${issues === 1 ? "problem" : "problems"} for ${path}`}
+          onClick={() => onOpenIssues?.({ kind: "note", key: path })}
         >
-          <span ref={titleRef} className="configured-card__title-text">
-            {title}
-          </span>
+          {issues} {issues === 1 ? "issue" : "issues"}
         </button>
-        {titlePreview.preview}
-        {summary && (
-          <p className="configured-brief__summary configured-brief__summary--brief configured-card__summary">
-            {summary}
-          </p>
-        )}
-        {layoutSlots && preview && previewValue && (
-          <p
-            className={`configured-card__preview${mode === "cards" ? " configured-card__summary" : ""}`}
-          >
-            <ConfiguredTableCellContent
-              viewID={viewID}
-              vaultKey={vaultKey}
-              row={row}
-              field={preview.field}
-              columnIndex={1}
-              capability={capabilityFor(capabilities, preview.field)}
-              editSession={editSession}
-              onOpenRelation={onOpenRow}
-            />
-          </p>
-        )}
-      </CardContent>
-      {custom && body}
-      {custom && issueCount !== undefined && issueCount > 0 && (
-        <span className="configured-card__issues">
-          <button
-            type="button"
-            aria-label={`Open ${issueCount} ${issueCount === 1 ? "problem" : "problems"} for ${path}`}
-            onClick={() => onOpenIssues?.({ kind: "note", key: path })}
-          >
-            {issueCount} {issueCount === 1 ? "issue" : "issues"}
-          </button>
+      )}
+      {otherLanes > 0 && (
+        <span title={`Also in ${otherLanes} other ${otherLanes === 1 ? "lane" : "lanes"}`}>
+          +{otherLanes} {otherLanes === 1 ? "lane" : "lanes"}
         </span>
       )}
-      {layoutSlots &&
-        (visibleFields.length > 0 || (issueCount !== undefined && issueCount > 0)) && (
-          <dl className="configured-card__fields">
-            {visibleFields.map((field, index) => (
-              <div className="configured-card__field" key={`${field.field}:${index}`}>
-                {mode === "cards" && <dt>{columnLabel(field, capabilities)}</dt>}
-                <dd title={mode === "board" ? columnLabel(field, capabilities) : undefined}>
-                  <ConfiguredTableCellContent
-                    viewID={viewID}
-                    vaultKey={vaultKey}
-                    row={row}
-                    field={field.field}
-                    columnIndex={index}
-                    capability={capabilityFor(capabilities, field.field)}
-                    editSession={editSession}
-                    onOpenRelation={onOpenRow}
-                  />
-                </dd>
-              </div>
-            ))}
-            {issueCount !== undefined && issueCount > 0 && (
-              <div className="configured-card__field configured-card__issues">
-                {mode === "cards" && <dt>Issues</dt>}
-                <dd>
-                  <button
-                    type="button"
-                    aria-label={`Open ${issueCount} ${issueCount === 1 ? "problem" : "problems"} for ${path}`}
-                    onClick={() => onOpenIssues?.({ kind: "note", key: path })}
-                  >
-                    {issueCount} {issueCount === 1 ? "issue" : "issues"}
-                  </button>
-                </dd>
-              </div>
-            )}
-          </dl>
+    </>
+  );
+}
+
+/** A card's first line: its status, or what it is where its heading states the status. */
+function CardTop(props: PartProps & { identifier: string }) {
+  const { row, layout, capabilities, profile, omitted, identifier } = props;
+  const typeLabel = useTypeLabel();
+  const eyebrow = layout?.eyebrow;
+  const lifecycle = layout ? null : lifecycleTag(row, profile, capabilities);
+  const status = lifecycle && !omitted.includes(lifecycle.field) ? lifecycle : null;
+
+  return (
+    <div className="configured-card__top">
+      {eyebrow && !omitted.includes(eyebrow.field) && fieldValue(row, eyebrow.field) ? (
+        <LayoutValue {...props} field={eyebrow.field} />
+      ) : (
+        status && (
+          <TagMenu
+            row={row}
+            tag={status}
+            editSession={props.editSession}
+            onStageOps={props.onStageOps}
+          />
+        )
+      )}
+      {row.resolvedType !== props.commonType && (
+        <span className="configured-card__type">
+          <TypeDot typeName={row.resolvedType} typeColor={props.typeColor} />
+          <span aria-hidden="true">{typeLabel(row.resolvedType)}</span>
+        </span>
+      )}
+      {!eyebrow && identifier && <code className="configured-card__id">{identifier}</code>}
+      <span className="configured-card__end">
+        {row.ref.kind !== "EMBEDDED" && <ChangedCell value={row.updatedAt} />}
+      </span>
+    </div>
+  );
+}
+
+/** A card's last line: how it ranks, what it links to, who it is with, and when it changed. */
+function CardFoot(props: PartProps & { facts: Facts }) {
+  const { row, facts, omitted } = props;
+  const typeLabel = useTypeLabel();
+  const tags = facts?.orderedTags.filter((tag) => !omitted.includes(tag.field)) ?? [];
+  const relation = facts?.relations.find((fact) => !omitted.includes(fact.field));
+  const people = facts?.people.filter((fact) => !omitted.includes(fact.field)) ?? [];
+
+  return (
+    <div className="configured-card__foot">
+      {!props.topped && row.resolvedType !== props.commonType && (
+        <span className="configured-card__type">
+          <TypeDot typeName={row.resolvedType} typeColor={props.typeColor} />
+          <span aria-hidden="true">{typeLabel(row.resolvedType)}</span>
+        </span>
+      )}
+      {keyInFoot(props) && <KeyText facts={facts} />}
+      {tags.map((tag) => (
+        <TagMenu
+          key={tag.field}
+          row={row}
+          tag={tag}
+          editSession={props.editSession}
+          onStageOps={props.onStageOps}
+        />
+      ))}
+      {row.ref.kind === "EMBEDDED" && !omitted.includes("notePath") && (
+        <SourceNoteLink path={row.ref.notePath} onOpen={props.onOpenRow} />
+      )}
+      {relation && <FirstRelation {...props} fact={relation} />}
+      {facts?.reverse.map((fact) => (
+        <span key={fact.field} className="configured-card__count">
+          {fact.count} {fact.label.toLowerCase()}
+        </span>
+      ))}
+      <span className="configured-card__end">
+        <CardFlags {...props} />
+        {people.flatMap((fact) =>
+          fact.values.map((value, index) => (
+            <Initials key={`${fact.field}:${index}`} name={relationTitle(value)} />
+          )),
         )}
-    </article>
+        {!props.topped && <CardAge {...props} />}
+      </span>
+    </div>
   );
 }
 
-/** Keeps keyboard focus on a moved card once it re-renders in its new place. */
-export function focusCard(rowKey: string) {
-  window.requestAnimationFrame(() =>
-    document.querySelector<HTMLElement>(`[data-configured-card="${CSS.escape(rowKey)}"]`)?.focus(),
+/** The first record a field links to, and how many more there are. The open record lists them. */
+function FirstRelation({
+  fact,
+  row,
+  onOpenRow,
+  typeColor,
+}: Pick<Props, "row" | "onOpenRow" | "typeColor"> & { fact: RelationFact }) {
+  const [first] = fact.values;
+
+  if (!first) return null;
+
+  return (
+    <span
+      className="configured-card__relation"
+      title={`${fact.label}: ${fact.values.map(relationTitle).join(", ")}`}
+    >
+      <span className="sr-only">{fact.label}: </span>
+      {first.ref?.typeName && !first.status && (
+        <TypeDot typeName={first.ref.typeName} typeColor={typeColor} />
+      )}
+      <RelationLink row={row} value={first} onOpenRow={onOpenRow} />
+      {fact.values.length > 1 && <span>+{fact.values.length - 1}</span>}
+    </span>
   );
 }
 
-function CardContent({ mode, children }: { mode: Props["mode"]; children: ReactNode }) {
-  return mode === "cards" ? (
-    <div className="configured-card__content">{children}</div>
-  ) : (
-    <>{children}</>
+/** One field a view's own card layout names, shown as a table cell shows it. */
+function LayoutValue(props: Props & { field: string }) {
+  return (
+    <ConfiguredTableCellContent
+      viewID={props.viewID}
+      vaultKey={props.vaultKey}
+      row={props.row}
+      field={props.field}
+      columnIndex={1}
+      capability={capabilityFor(props.capabilities, props.field)}
+      editSession={props.editSession}
+      onOpenRelation={props.onOpenRow}
+    />
+  );
+}
+
+/** The fields a view's own card layout lists, blank ones left out. */
+function LayoutFields(props: PartProps & { layout: NonNullable<Props["layout"]> }) {
+  const { row, layout, capabilities, omitted, issueCounts } = props;
+
+  const fields = (layout.fields ?? []).filter(
+    ({ field }) =>
+      !omitted.includes(field) &&
+      fieldValue(row, field) !== "" &&
+      !isIssueColumn(field, issueCounts),
+  );
+
+  if (fields.length === 0) return null;
+
+  return (
+    <dl className="configured-card__fields">
+      {fields.map((column, index) => (
+        <div key={`${column.field}:${index}`} title={columnLabel(column, capabilities)}>
+          <dt>{columnLabel(column, capabilities)}</dt>
+          <dd>
+            <LayoutValue {...props} field={column.field} />
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }

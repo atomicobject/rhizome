@@ -1,13 +1,11 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
-import { ConfiguredViewFooter } from "./ConfiguredViewStatus";
-import { RailHarness, typeView as view } from "./ConfiguredView.typeFixtures";
+import { inLeaf, inSheet, rowTitles } from "./ConfiguredView.testFixtures";
+import { typeExecution, typeView as view } from "./ConfiguredView.typeFixtures";
 
-const WRAP = "configured-view__table-wrap";
-
-/** Lays the table out at `width` pixels and reports it to its observer. */
+/** Lays the list out at `width` pixels and reports it to its observer. */
 function tableWidth(width: number) {
   const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
   const originalObserver = globalThis.ResizeObserver;
@@ -15,7 +13,7 @@ function tableWidth(width: number) {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", {
     configurable: true,
     get(this: HTMLElement) {
-      return this.classList.contains(WRAP) ? width : 0;
+      return this.matches(".rz-sheet, .configured-view__list") ? width : 0;
     },
   });
 
@@ -36,71 +34,78 @@ function tableWidth(width: number) {
   };
 }
 
-describe("table column overflow", () => {
+describe("columns that do not fit", () => {
   let restore = () => {};
 
   afterEach(() => restore());
 
-  describe("in a narrow table", () => {
-    // Status is grouped; the title, ID, Updated, and selection need 778px.
+  describe("in a narrow list", () => {
     beforeEach(() => {
-      restore = tableWidth(700);
+      restore = tableWidth(330);
     });
 
-    it("moves the ID column to the Record pane and names it in the footer", () => {
-      render(<RailHarness>{view()}</RailHarness>);
+    it("leaves the ID out of the row and keeps it on the open record", () => {
+      render(view({ execution: typeExecution({ groups: [] }) }));
 
+      expect(rowTitles()).toEqual(["Alpha Spec", "Bravo Spec"]);
       expect(screen.queryByRole("columnheader", { name: "ID" })).toBeNull();
-      expect(screen.getByRole("columnheader", { name: "Updated" })).toBeVisible();
-      expect(screen.getAllByText(/fields? in Record/)[0]).toBeVisible();
-      expect(screen.getByText(/ID shows in the Record pane/)).toBeInTheDocument();
-
-      const alphaRow = screen.getByRole("button", { name: "Open Alpha Spec" }).closest("tr")!;
-      fireEvent.click(alphaRow.cells[alphaRow.cells.length - 1]);
-      const record = screen.getByRole("article", { name: "Selected record Alpha Spec" });
-      expect(within(record).getByText("ID")).toBeVisible();
+      expect(inSheet().queryByText("SPEC-0001")).toBeNull();
+      expect(inSheet().getAllByText("Active")[0]).toBeVisible();
+      expect(inLeaf().getByText("SPEC-0001")).toBeVisible();
     });
   });
 
-  describe("in a wide table", () => {
+  describe("in a wide list", () => {
     beforeEach(() => {
       restore = tableWidth(1200);
     });
 
-    it("keeps every column and lets the title take the slack", () => {
-      render(<RailHarness>{view()}</RailHarness>);
+    it("keeps every column but the grouped one, and lets the title take the slack", () => {
+      render(view());
 
-      expect(screen.getByRole("columnheader", { name: "ID" })).toBeVisible();
-      expect(screen.queryByText(/fields? in Record/)).toBeNull();
-      expect(screen.getByText("Hidden: Status")).toBeVisible();
-      expect(screen.getByRole("columnheader", { name: "Title" }).style.width).toBe("");
-      // The grouped Status leaves 480 title + 176 ID + 92 Updated + 30 selection.
-      expect(screen.getByRole("table")).toHaveStyle({ minWidth: "778px" });
+      expect(
+        screen.getAllByRole("columnheader").map((head) => head.getAttribute("aria-label")),
+      ).toEqual(["Product spec", "ID", "Updated"]);
+
+      const columns = document
+        .querySelector<HTMLElement>(".rz-ledger")!
+        .style.getPropertyValue("--columns");
+
+      expect(columns).toMatch(/^16px minmax\(0, 1fr\) \d+px \d+px$/);
+    });
+
+    it("makes a short number column at least as wide as its own name", () => {
+      const base = typeExecution();
+
+      const execution = {
+        ...base,
+        columns: [
+          { field: "title", label: "Title" },
+          { field: "evidenceCount", label: "Evidence" },
+        ],
+        capabilities: [
+          ...base.capabilities!,
+          {
+            key: "evidenceCount",
+            label: "Evidence",
+            valueKind: "number",
+            sortable: true,
+            groupable: false,
+          },
+        ],
+        rows: base.rows.map((row) => ({ ...row, fields: { ...row.fields, evidenceCount: 3 } })),
+        groups: [],
+      };
+
+      render(view({ execution }));
+
+      const columns = document
+        .querySelector<HTMLElement>(".rz-ledger")!
+        .style.getPropertyValue("--columns");
+
+      const width = Number(/ (\d+)px$/.exec(columns)?.[1]);
+      // "Evidence" at 13px is about 56px wide, and a sortable head adds its arrow.
+      expect(width).toBeGreaterThanOrEqual(68);
     });
   });
-});
-
-it("names every moved and hidden field in the visible summary", () => {
-  render(
-    <ConfiguredViewFooter
-      summary="52 rows"
-      collapsed="1 group collapsed"
-      loadingMore={false}
-      stagedCount={0}
-      moved={["Governing specs", "Created at"]}
-      hidden={["Status column hidden", "Type column hidden"]}
-      pager={null}
-      onPage={() => {}}
-    />,
-  );
-  const summary = screen.getByText("2 fields in Record · Hidden: Status, Type").closest("summary")!;
-  expect(summary).toBeVisible();
-  expect(summary).toHaveAttribute(
-    "title",
-    "In Record: Governing specs, Created at. Hidden: Status, Type",
-  );
-  fireEvent.click(summary);
-  expect(screen.getByText(/Governing specs, Created at show in the Record pane/)).toBeVisible();
-  expect(screen.getByText(/Status column hidden/)).toBeVisible();
-  expect(screen.getByText("1 group collapsed")).toBeVisible();
 });

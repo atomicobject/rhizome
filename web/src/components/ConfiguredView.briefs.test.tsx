@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { OntologyEditSessionResponse, ViewExecuteResponse } from "../api/types";
+import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { ConfiguredViewCards } from "./ConfiguredViewCards";
 import { idea, ideaBoard } from "./ConfiguredView.profileFixtures";
 import { rendererProps } from "./ConfiguredView.testFixtures";
@@ -54,110 +55,94 @@ function ideaBriefs(): ViewExecuteResponse {
 }
 
 function brief(title: string) {
-  const card = screen.getByRole("button", { name: title }).closest("article");
+  const card = screen
+    .getAllByRole("link", { name: new RegExp(`^${title}\\s*(Staged changes)?$`) })
+    .map((link) => link.closest<HTMLElement>(".rz-card"))
+    .find(Boolean);
 
   if (!card) throw new Error(`No brief for ${title}`);
 
   return card;
 }
 
-describe("ConfiguredViewCards record briefs", () => {
-  it("groups briefs into lifecycle sections in the generated order", () => {
+const leaf = (container: HTMLElement) => {
+  const open = container.querySelector<HTMLElement>(".collection-leaf");
+
+  if (!open) throw new Error("No record is open");
+
+  return open;
+};
+
+describe("ConfiguredViewCards with a type profile", () => {
+  it("groups cards under bands in the generated order", () => {
     const { container } = render(
       <ConfiguredViewCards {...rendererProps({ execution: ideaBriefs() })} />,
     );
 
-    const sections = [...container.querySelectorAll(".configured-view__card-section")];
-    expect(sections.map((section) => section.querySelector("h3")?.textContent)).toEqual([
-      expect.stringContaining("Pursuing"),
-      expect.stringContaining("Captured"),
+    const order = [...container.querySelectorAll(".rz-band-title, .rz-card .rz-row-title")];
+    expect(order.map((item) => item.textContent)).toEqual([
+      "Pursuing",
+      "Bravo",
+      "Captured",
+      "Alpha",
     ]);
-    expect(sections[0]).toContainElement(brief("Bravo"));
-    expect(brief("Bravo")).toHaveClass("configured-card--brief");
   });
 
-  it("shows the type, tags, people, Changed, summary, callouts, chips, and reverse lists", () => {
+  it("shows tags, people, Changed, summary, key text, and the first link on a card", () => {
     render(<ConfiguredViewCards {...rendererProps({ execution: ideaBriefs() })} />);
     const bravo = brief("Bravo");
 
-    // Every grid card carries the same metadata row, type first.
-    expect(within(bravo).getByText("IP idea")).toBeVisible();
-    // Its section names the status, so the brief leaves it out.
+    // Every card is an idea, so none says so. Its band names the status.
+    expect(within(bravo).queryByText("IP idea")).toBeNull();
     expect(within(bravo).queryByText("Pursuing")).toBeNull();
     expect(within(bravo).getByText("Low")).toBeVisible();
     expect(within(bravo).getByTitle("Drew Colthorp")).toHaveTextContent("DC");
     expect(within(bravo).getByText("3d")).toBeVisible();
-    expect(bravo.querySelector(".configured-brief__summary--brief")).toHaveTextContent(
-      "Bravo summary",
+    expect(within(bravo).getByText("Bravo summary")).toBeVisible();
+    expect(within(bravo).getByTitle("Bravo next step")).toHaveTextContent(
+      "Next step Bravo next step",
     );
-    expect(bravo.querySelector(".configured-brief__callout")).toHaveTextContent(
-      "Next stepBravo next step",
-    );
-
-    const links = bravo.querySelector<HTMLElement>(".configured-brief__links");
-
-    if (!links) throw new Error("Bravo has no link list");
-    expect(within(links).getByText("Opportunities")).toBeVisible();
-    expect(within(links).getByRole("link", { name: "Products" })).toBeVisible();
-    // A reverse field lists four records and counts the rest.
-    expect(
-      within(links)
-        .getAllByRole("listitem")
-        .map((item) => item.textContent),
-    ).toEqual(["One", "Two", "Three", "Four", "+2 more"]);
-    // A reverse field known only by count reads as a labeled count.
+    expect(within(bravo).getByRole("link", { name: "Agents" })).toBeVisible();
+    expect(within(bravo).getByTitle("Opportunities: Agents, Products")).toHaveTextContent("+1");
+    expect(bravo).toHaveTextContent("6 ideas");
     expect(brief("Alpha")).toHaveTextContent("3 ideas");
   });
 
-  it("counts a reverse field from its total when the listed targets stop at the server's cap", () => {
+  it("names the type only on a card that differs from the rest", () => {
     const result = ideaBriefs();
-    const bravo = result.rows[0]!;
+    const rows = [...result.rows, idea("Charlie", "captured")];
+    rows[1] = { ...rows[1]!, resolvedType: "ProductSpec" };
 
-    const listed = ["A", "B", "C", "D", "E", "F", "G", "H"].map((title) => ({
-      value: `[[ideas/${title}.md|${title}]]`,
-      ref: { notePath: `ideas/${title}.md`, kind: "NOTE" as const },
-      title,
-    }));
+    render(
+      <ConfiguredViewCards {...rendererProps({ execution: { ...result, rows, groups: [] } })} />,
+    );
 
-    bravo.fields = { ...bravo.fields, ideas: 12 };
-    bravo.relationValues = { ...bravo.relationValues, ideas: listed };
-
-    render(<ConfiguredViewCards {...rendererProps({ execution: result })} />);
-    const links = brief("Bravo").querySelector<HTMLElement>(".configured-brief__links")!;
-
-    expect(within(links).getAllByRole("listitem").at(-1)).toHaveTextContent("+8 more");
+    expect(within(brief("Alpha")).getByTitle("Product spec")).toBeVisible();
+    expect(within(brief("Bravo")).queryByTitle("IP idea")).toBeNull();
   });
 
-  it("marks linked and reverse records with their lifecycle status", () => {
+  it("lists every linked record in the open one, with their statuses", () => {
     const result = ideaBriefs();
     const bravo = result.rows[0]!;
-    const done = { value: "done", label: "Done", tone: "success", stage: "done" as const };
-    const active = { value: "active", label: "Active", tone: "progress", stage: "active" as const };
 
     bravo.relationValues = {
       ...bravo.relationValues,
       opportunities: bravo.relationValues!.opportunities!.map((value) => ({
         ...value,
-        status: active,
+        // Active records may sit on a done-stage schema tone; the word still wins.
+        status: { value: "active", label: "Active", tone: "success", stage: "active" as const },
       })),
-      ideas: bravo.relationValues!.ideas!.map((value, index) =>
-        index === 0 ? { ...value, status: done } : value,
-      ),
     };
 
-    render(<ConfiguredViewCards {...rendererProps({ execution: result })} />);
-    const links = brief("Bravo").querySelector<HTMLElement>(".configured-brief__links")!;
-    const [first, second] = within(links).getAllByRole("listitem");
+    const { container } = render(<ConfiguredViewCards {...rendererProps({ execution: result })} />);
 
-    expect(first!.querySelector(".status-mark--success")).not.toBeNull();
-    expect(within(first!).getByText("Done")).toHaveClass("sr-only");
-    expect(second!.querySelector(".status-mark")).toBeNull();
-    expect(
-      within(links)
-        .getByRole("link", { name: "Products" })
-        .closest(".configured-brief__chip")!
-        .querySelector(".status-mark--progress"),
-    ).not.toBeNull();
+    const open = leaf(container);
+    expect(within(open).getByRole("heading", { name: "Bravo" })).toBeVisible();
+    expect(within(open).getByText("Bravo summary")).toBeVisible();
+    expect(within(open).getByRole("link", { name: "Agents" })).toBeVisible();
+    expect(within(open).getByRole("link", { name: "Products" })).toBeVisible();
+    expect(open.querySelectorAll(".status-mark--progress").length).toBeGreaterThan(1);
+    expect(open.querySelector(".status-mark--success")).toBeNull();
   });
 
   it("stages a tag change through the edit session like a table cell edit", async () => {
@@ -165,10 +150,8 @@ describe("ConfiguredViewCards record briefs", () => {
     render(<ConfiguredViewCards {...rendererProps({ execution: ideaBriefs(), onStageOps })} />);
     const bravo = brief("Bravo");
 
-    // The group already names the status, so its editor waits for hover or focus.
-    expect(
-      within(bravo).getByText("Pursuing").closest(".configured-brief__group-echo"),
-    ).not.toBeNull();
+    // The band already names the status. The open record edits it.
+    expect(within(bravo).queryByRole("button", { name: "Edit Status" })).toBeNull();
     fireEvent.click(within(bravo).getByRole("button", { name: "Edit Priority" }));
     fireEvent.click(within(bravo).getByRole("menuitemradio", { name: "High" }));
 

@@ -5,7 +5,6 @@ import { publicWorkspaceRef } from "../api/client";
 import type { JsonObject } from "../api/parse";
 import type { ViewCatalogEntry, ViewExecuteRequest } from "../api/types";
 import { ConfiguredView } from "../components/ConfiguredView";
-import { activeViewVariant } from "../components/ConfiguredViewModel";
 import { viewErrorFromUnknown } from "./viewErrors";
 import { useValidationQuery, useViewExecutionQuery } from "../components/useNotesQueries";
 import {
@@ -24,6 +23,7 @@ import { sanitizeNativePreferences } from "../viewPreferences/sanitize";
 import type { PreferenceStore } from "../viewPreferences/store";
 import { preferenceScopeKey } from "../viewPreferences/types";
 import { notifyLocationChange } from "../components/locationStore";
+import { useRecordLocation } from "./recordLocation";
 import { recordsFilter, recordsFromViewParams, withoutRecords } from "./recordsFilter";
 
 /** Query overrides naming fields or presets the view may no longer offer. */
@@ -158,12 +158,14 @@ export function NativeCollectionView({
     const next = { ...checked.state, variant };
     const offset = next.page?.offset ?? 0;
 
-    // The table grows one window from offset 0 and has no Previous control, so
-    // a restored later page widens to a window that starts at the first row.
-    return offset > 0 && activeViewVariant(definition, next.variant, undefined) === "table"
+    // Every layout grows one window from offset 0 and has no Previous control,
+    // so a restored later page widens to a window that starts at the first row.
+    return offset > 0
       ? { ...next, page: { offset: 0, first: offset + (next.page?.first ?? 25) } }
       : next;
-  }, [checked.state, variant, definition]);
+  }, [checked.state, variant]);
+
+  const location = useRecordLocation(viewParams, active);
 
   // Records named on the URL limit this visit's query only; `state` stays what is remembered.
   const recordsKey = recordsFromViewParams(viewParams).join("\n");
@@ -234,6 +236,7 @@ export function NativeCollectionView({
       onOpenIssues={services.onOpenIssues}
       onStartEditing={services.onStartEditing}
       active={active}
+      location={location}
       context={context}
       preferenceSlot={preferenceSlot}
       notice={
