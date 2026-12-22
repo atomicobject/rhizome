@@ -97,6 +97,17 @@ describe("Ledger", () => {
     expect(leafTitle()).toBe("Leaf r1");
   });
 
+  it("keeps its width on itself for the gutters, through a change of its other sizes", () => {
+    setWidth(1500);
+    const { rerender } = render(<List />);
+    const ledger = screen.getByRole("table").closest<HTMLElement>(".rz-ledger");
+
+    expect(ledger?.style.getPropertyValue("--ledger-width")).toBe("1500px");
+    rerender(<List markWidth={34} />);
+    expect(ledger?.style.getPropertyValue("--mark")).toBe("34px");
+    expect(ledger?.style.getPropertyValue("--ledger-width")).toBe("1500px");
+  });
+
   it("opens the record a click names, and leaves Cmd+click to open it beside", () => {
     const beside = vi.fn();
 

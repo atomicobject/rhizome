@@ -16,6 +16,7 @@ import {
   useState,
   type CSSProperties,
   type ReactNode,
+  type RefObject,
 } from "react";
 
 import { PanelResizeHandle } from "../PanelResizeHandle";
@@ -163,6 +164,25 @@ export type LedgerProps = {
   children?: ReactNode;
 };
 
+/** Keeps the list's own width on it as a length, for the gutters and the leaf in ledger.css. */
+function useLedgerWidth(root: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const ledger = root.current;
+
+    if (!ledger) return;
+    const measure = () => ledger.style.setProperty("--ledger-width", `${ledger.clientWidth}px`);
+
+    measure();
+
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+
+    observer.observe(ledger);
+
+    return () => observer.disconnect();
+  }, [root]);
+}
+
 /**
  * A list and its open record. Give it a height: it fills its container and
  * scrolls the list and the leaf apart. Only the rows in reach are mounted, so
@@ -188,6 +208,8 @@ export function Ledger({
 }: LedgerProps) {
   const root = useRef<HTMLDivElement>(null);
   const width = useLeafWidth();
+
+  useLedgerWidth(root);
   const [grown, setGrown] = useState(ROWS_STEP);
   const selected = selection?.selected;
   // A long list renders behind the leaf, and gives way to the next key press.

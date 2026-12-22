@@ -6,7 +6,7 @@
 }
 
 .record-page > .rz-sheet {
-  width: calc(clamp(320px, 36cqw, 420px) + var(--gut));
+  width: calc(clamp(320px, 0.36 * var(--ledger-width, 0px), 420px) + var(--gut));
 }
 
 .record-page > .rz-leaf-pane {
