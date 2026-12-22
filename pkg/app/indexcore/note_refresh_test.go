@@ -3,10 +3,12 @@ package indexcore_test
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -161,21 +163,111 @@ func (w stopBeforeOntology) SubmitOntologyDelta(context.Context, sqlite.Ontology
 	return w.err
 }
 
-// Positional records are numbered across every host file, so a link that makes
-// one host's backlinks stale must rebind them all.
-func TestLinkToRecordHostKeepsRecordNumbering(t *testing.T) {
-	t.Parallel()
+func recordFixture(t *testing.T) *fixture {
+	t.Helper()
 	registry, err := noteformat.NewRegistry(markdown.New(), structured.NewYAML())
 	require.NoError(t, err)
 	runtime, err := noteformat.NewRuntime(registry, markdown.New(), structured.NewYAML())
 	require.NoError(t, err)
 	indexer, err := notemeta.NewIndexer(runtime)
 	require.NoError(t, err)
-	f, fresh := newFixture(t), newFixture(t)
+	f := newFixture(t)
+	f.request.NoteMetadata = indexer
+	f.request.VaultDefinition.Includes = []string{"notes/*.md", "model/*.yaml"}
+	require.NoError(t, os.MkdirAll(filepath.Join(f.root, "model"), 0o755))
+	return f
+}
+
+// Unedited notes and records refer to an item inside the edited note. Nothing
+// they published may go stale when that item is renamed, removed or retyped.
+// The schema compiler rejects @link fields typed as an embedded item, and record
+// references resolve only to records and whole notes.
+func TestEditedReferenceTargetsMatchFreshRebuild(t *testing.T) {
+	t.Parallel()
+	const story = "# Target\n\n## Details\n\nBody. ^story\n\n- [ ] Task #todo ^item\n"
+	for _, tt := range []struct {
+		name  string
+		edits []string // successive contents of notes/target.md
+	}{
+		{"rename a block ID", []string{strings.ReplaceAll(story, "^story", "^tale")}},
+		{"remove a block ID, then restore it", []string{strings.ReplaceAll(story, " ^story", ""), story}},
+		{"rename a heading", []string{strings.ReplaceAll(story, "Details", "Summary")}},
+		{"remove a heading, then restore it", []string{strings.ReplaceAll(story, "## Details\n\n", ""), story}},
+		{"rename the title", []string{strings.ReplaceAll(story, "# Target", "# Renamed")}},
+		{"retype an embedded item", []string{strings.ReplaceAll(story, "#todo", "#question"), story}},
+		{"rename an embedded item's block ID", []string{strings.ReplaceAll(story, "^item", "^task")}},
+		{"remove an embedded item, then restore it", []string{strings.ReplaceAll(story, "- [ ] Task #todo ^item\n", ""), story}},
+	} {
+		for _, cited := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/cited by a record %t", tt.name, cited), func(t *testing.T) {
+				t.Parallel()
+				f, fresh := recordFixture(t), recordFixture(t)
+				for _, fx := range []*fixture{f, fresh} {
+					writeFixtureNote(t, fx, ".rhizome/ontology/schema.graphql", `
+type Record @node(paths: ["notes/*.md"]) {
+  title: String
+  peer: Record @link
+  peers: [Record!] @link(inverse: "peers")
+}
+type Todo implements Section @node(locator: EMBEDDED) @source(shape: CHECKBOX_ITEM, marker: "#todo", paths: ["notes/*.md"]) {
+  done: Boolean! @field(sourceKind: CHECKBOX)
+  about: Record @link
+}
+type Question implements Section @node(locator: EMBEDDED) @source(shape: CHECKBOX_ITEM, marker: "#question", paths: ["notes/*.md"]) {
+  done: Boolean! @field(sourceKind: CHECKBOX)
+}
+type Row @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["model/*.yaml"], select: "rows", key: {field: "id"}, title: ["$key"], space: "test", logicalKind: "row") {
+  cites: [String!] @field(path: "cites") @references(to: ["Record"], targetKey: "$fileStem", mode: STRICT, values: ELEMENTS, edge: {name: "cites"})
+}
+`)
+					writeFixtureNote(t, fx, "notes/block.md", "---\npeer: \"[[target#^story]]\"\n---\n# Block\n")
+					writeFixtureNote(t, fx, "notes/heading.md", "---\npeer: \"[[target#Details]]\"\npeers: [\"[[target#Details]]\"]\n---\n# Heading\n")
+					writeFixtureNote(t, fx, "notes/item.md", "---\npeer: \"[[target#^item]]\"\n---\n# Item\n\n- [ ] Ask #todo\n  about:: [[target#^item]]\n")
+					if cited {
+						writeFixtureNote(t, fx, "model/rows.yaml", "rows:\n  - id: A\n    cites: [target]\n")
+					}
+				}
+				writeFixtureNote(t, f, "notes/target.md", story)
+				f.publish(t, f.request)
+				scoped := f.request
+				scoped.Paths = []paths.RelPath{"notes/target.md"}
+				for _, text := range tt.edits {
+					writeFixtureNote(t, f, "notes/target.md", text)
+					result := f.publish(t, scoped)
+					require.False(t, result.FullDiscovery)
+					if !cited { // a cited note rebinds its records through the full plan
+						require.Equal(t, 1, result.Ontology.Assessed)
+					}
+					writeFixtureNote(t, fresh, "notes/target.md", text)
+					fresh.publish(t, fresh.request)
+					requireSamePublishedStructure(t, f, fresh)
+				}
+				edges, err := f.store.OntologyEdgesForPaths(t.Context(), []string{"notes/target.md"}, false, "", 0)
+				require.NoError(t, err)
+				incoming := map[string]bool{}
+				for _, edge := range edges {
+					if edge.DstPath == "notes/target.md" {
+						incoming[edge.SrcPath+" "+edge.RelationName] = true
+					}
+				}
+				wanted := []string{"notes/block.md peer", "notes/heading.md peer", "notes/heading.md peers", "notes/item.md peer", "notes/item.md about"}
+				if cited {
+					wanted = append(wanted, "model/rows.yaml cites")
+				}
+				for _, want := range wanted {
+					require.True(t, incoming[want], "%s must point at the edited note; have %v", want, incoming)
+				}
+			})
+		}
+	}
+}
+
+// Positional records are numbered across every host file, so a link that makes
+// one host's backlinks stale must rebind them all.
+func TestLinkToRecordHostKeepsRecordNumbering(t *testing.T) {
+	t.Parallel()
+	f, fresh := recordFixture(t), recordFixture(t)
 	for _, fx := range []*fixture{f, fresh} {
-		fx.request.NoteMetadata = indexer
-		fx.request.VaultDefinition.Includes = []string{"notes/*.md", "model/*.yaml"}
-		require.NoError(t, os.MkdirAll(filepath.Join(fx.root, "model"), 0o755))
 		writeFixtureNote(t, fx, "model/a.yaml", "positions: [one]\n")
 		writeFixtureNote(t, fx, "model/b.yaml", "positions: [two]\n")
 		writeFixtureNote(t, fx, ".rhizome/ontology/schema.graphql", `
