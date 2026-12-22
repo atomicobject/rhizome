@@ -136,7 +136,7 @@ export function useFoundDecisions(term: string, concept: string): Listing {
         mark={<Mark kind="decision" fill="done" label="Decisions" />}
         verdict={`${plural(n, "decision")} ${about}.`}
         after={
-          replaced.length === n
+          replaced.length === n && !short
             ? `${n === 1 ? "It has" : "All have"} been replaced by a decision this search does not name.`
             : unreplaced.length + replaced.length > 0 &&
               holding.length < n &&

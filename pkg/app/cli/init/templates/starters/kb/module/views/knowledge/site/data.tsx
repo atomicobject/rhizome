@@ -71,8 +71,18 @@ export function useSite() {
       for (const read of [orientation, related]) if (read.error) void read.refetch();
     },
   };
-  const site =
+  const read =
     orientation.data && related.data ? siteFor(orientation.data, related.data) : undefined;
+  const failed = !!query.error;
+  // Records kept after a refetch failed can lack newer ones, so they cover no more than was read.
+  const site = useMemo((): Site | undefined => {
+    if (!read || !failed || read.incomplete.length) return read;
+    const { length } = read.assertions;
+    return {
+      ...read,
+      incomplete: [{ root: "assertion", status: "not refreshed", returned: length }],
+    };
+  }, [read, failed]);
   return { query, site };
 }
 

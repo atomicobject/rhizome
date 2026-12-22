@@ -311,9 +311,7 @@ function Page({ own, path, claim }: { own: Own; path: string; claim: string }) {
   }, [provenance.data, markReady]);
 
   const scope =
-    site && (read.error || !provenance.isPending)
-      ? sourceScope(site, path, [...(linking ?? []), ...(provenance.data?.nodes ?? [])])
-      : undefined;
+    site && sourceScope(site, path, [...(linking ?? []), ...(provenance.data?.nodes ?? [])]);
   const extraction = site?.extraction.get(path) ?? { resolved: [], unresolved: [] };
   const citing = new Set(scope?.citing);
   const status = sectionStatus(query, read, provenance);

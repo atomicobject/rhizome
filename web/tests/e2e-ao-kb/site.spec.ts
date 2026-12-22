@@ -319,7 +319,8 @@ test("a source keeps its scroll position when an edit shifts the citation highli
     await rename(`${file}.tmp`, file);
     await expect(mark).toContainText("Updated boarding:", { timeout: 15000 });
     await expect(mark.getByRole("link", { name: "the boarding claim" })).toBeVisible();
-    expect(await scroller.evaluate((el) => el.scrollTop)).toBe(offset);
+    // The note is briefly shorter until its citation is read again.
+    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(offset);
     await expect(mark).not.toBeInViewport();
 
     // The rest only follows links, so it gets a window tall enough to show them.

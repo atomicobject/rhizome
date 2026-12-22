@@ -229,7 +229,7 @@ export function placeRow({
     detail:
       read.status === "error"
         ? `${near || "No topic"}; some citations could not be read`
-        : near || "No topic and no source",
+        : near || (read.status === "loading" ? undefined : "No topic and no source"),
     leaf: () => (
       <Leaf kind="In the whole knowledge base" title="Where it sits" sentence>
         <ScopedPair site={site} scope={scope} read={read} mapCaption={caption} ring={ring} />

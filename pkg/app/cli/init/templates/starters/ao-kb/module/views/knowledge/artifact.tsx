@@ -85,7 +85,7 @@ function Page({ own, path }: { own: Own; path: string }) {
             <Body text={text} site={site} from={path} />
           </Leaf>
         )),
-        ...(site && scope && !reads.isPending
+        ...(site && scope
           ? [
               placeRow({
                 site,

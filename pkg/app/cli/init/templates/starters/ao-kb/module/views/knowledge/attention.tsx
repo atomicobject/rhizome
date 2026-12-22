@@ -21,7 +21,13 @@ import { observations } from "./lib/knowledge.ts";
 import type { Knowledge, Observation, RecordLink } from "./lib/knowledge.ts";
 import { modelObservations } from "./lib/model.ts";
 import type { ModelSync } from "./lib/model.ts";
-import { MODEL_CEILING, useKnowledge, useModelBindings, useModelIndex } from "./data.tsx";
+import {
+  MODEL_CEILING,
+  useBindingFreshness,
+  useKnowledge,
+  useModelBindings,
+  useModelIndex,
+} from "./data.tsx";
 import { listed, plural } from "./lib/labels.ts";
 import { artifactName, folderNote, notWritten as placeholder } from "./lib/artifact-name.ts";
 import type { OAssertion, Site } from "./lib/site.ts";
@@ -342,6 +348,7 @@ export function useDrift(site: Site | undefined) {
   const bindings = useModelBindings();
   const ready = !!bindings.data?.ready;
   const index = useModelIndex(ready);
+  const binding = useBindingFreshness();
   const freshness = useFreshnessNote();
   const found = useMemo(() => {
     if (!site || !data) return undefined;
@@ -353,7 +360,13 @@ export function useDrift(site: Site | undefined) {
   const failed = ready ? index.error : null;
   const noModel = bindings.isSuccess && !ready;
   const read = !!found && !query.error && !capped && !site?.incomplete.length;
-  const modelRead = noModel || (index.isSuccess && !index.data.capped && !freshness);
+  const modelRead =
+    noModel ||
+    (bindings.isSuccess &&
+      index.isSuccess &&
+      !index.data.capped &&
+      binding.isSuccess &&
+      binding.data.state === "ready");
   const notes = [
     capped &&
       `Not every ${incomplete.join(", ")} record was read, so this covers only the records read.`,
@@ -367,7 +380,7 @@ export function useDrift(site: Site | undefined) {
     notWritten: found?.notWritten ?? 0,
     query,
     /** The product model is still being compared, so more may be listed. */
-    reading: ready && index.isPending,
+    reading: ready && (index.isPending || binding.isPending),
     /** There is no product model to compare. */
     noModel,
     notes,

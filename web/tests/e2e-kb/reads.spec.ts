@@ -130,10 +130,12 @@ test("a source whose citations fail keeps its place, and Retry reads its topics"
       : route.fallback(),
   );
   await page.goto(record("sources/audit-notes.md"));
-  await row(page, "Where it sits").getByRole("button").click({ timeout: 15000 });
+  await row(page, "Where it sits").getByRole("button").click();
   const topics = leaf(page).getByRole("region", { name: "Where it sits on the topic map" });
 
-  await expect(topics).toContainText("Could not load the claims that cite it");
+  await expect(topics).toContainText("Could not load the claims that cite it", {
+    timeout: 15000,
+  });
   await expect(leaf(page)).toContainText("1 dated source");
   await expect(content(page).getByText("No claim cites this source.")).toHaveCount(0);
 

@@ -87,8 +87,7 @@ function TopicPage({ own, path }: { own: Own; path: string }) {
   const lead = own.headline && own.headline !== title ? own.headline : opening(text);
   const area = areas?.find((a) => a.concepts?.some((c) => c.path === path));
   const status = site ? sectionStatus(reads) : sectionStatus(query);
-  const place =
-    site && !reads.isPending ? conceptScope(site, path, reads.data?.nodes ?? []) : undefined;
+  const place = site && conceptScope(site, path, reads.data?.nodes ?? []);
   const dates = [...(place?.sources ?? [])].flatMap((s) => site?.dates.get(s)?.date ?? []).sort();
   const keys = conceptKeys(own as Named & { path: string });
   // A topic can be a data-model entity: attributes that name it as their owner.
@@ -186,7 +185,7 @@ function TopicPage({ own, path }: { own: Own; path: string }) {
           facts={[
             { label: "Area", wide: true, value: area?.title },
             { label: "Also called", wide: true, value: own.aliases?.join(", ") },
-            { label: "Claims", wide: true, value: site && (members.length || "None yet") },
+            { label: "Claims", wide: true, value: site && (members.length || (site.incomplete.length ? undefined : "None yet")) },
             {
               label: "Sources",
               wide: true,
