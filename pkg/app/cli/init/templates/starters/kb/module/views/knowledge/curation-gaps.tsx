@@ -2,7 +2,7 @@
 // leave out, as one list of records to fix. Every request names its records and goes to chat.
 import { useEffect } from "react";
 import type { ReactNode } from "react";
-import { Answer, Empty, Leaf, LeafItem, Section, sectionStatus, useMarkReady } from "@rhizome/kit";
+import { Answer, Leaf, LeafItem, Section, sectionStatus, useMarkReady } from "@rhizome/kit";
 import { Files } from "lucide-react";
 import {
   capital,
@@ -19,7 +19,7 @@ import { cmp } from "./lib/kinds.ts";
 import type { DeterministicFlag, NativeModelSnapshotResult } from "./lib/modeling.ts";
 import type { ChatItem } from "./lib/selection.ts";
 import { incompleteNote, label, useSite } from "./site/data.tsx";
-import { NotWritten, useDrift } from "./attention.tsx";
+import { NotWritten, NothingFound, useDrift } from "./attention.tsx";
 import { AddAll } from "./chat-action.tsx";
 import { KindMark, LeafLink, PageLink, RecordLeaf, TypeMark } from "./leaves.tsx";
 import { ModelLeaf, RecordName } from "./model-leaf.tsx";
@@ -350,12 +350,16 @@ export function GapsTab({ native }: { native: NativeModelSnapshotResult }) {
       }
       foot={drift.notWritten > 0 && <NotWritten n={drift.notWritten} />}
     >
-      <Empty
-        title={drift.whole && !notes.length ? "Nothing to fix" : "Nothing found in what was read"}
+      <NothingFound
+        drift={drift}
+        title="Nothing to fix"
+        unread={[
+          (!!native.error || native.truncated) && "the model's checks",
+          !!site?.incomplete.length && "gaps in the notes",
+        ]}
       >
-        Every check passes, every artifact and model file was synced after the claims it cites, and
-        every link leads somewhere.
-      </Empty>
+        Every check passes.{" "}
+      </NothingFound>
     </Problems>
   );
 }

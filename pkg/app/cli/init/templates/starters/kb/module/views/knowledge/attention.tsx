@@ -41,6 +41,7 @@ import { artifactName, folderNote, notWritten as placeholder } from "./lib/artif
 import type { OAssertion, Site } from "./lib/site.ts";
 import { DateValue, today, useFreshnessNote } from "./parts.tsx";
 import { KindMark, LeafLink, PageLink, RecordLeaf, TypeMark } from "./leaves.tsx";
+import { listed } from "./model-record.tsx";
 import type { Task } from "./model-record.tsx";
 import { Problems } from "./problems.tsx";
 import type { Problem, ProblemGroup } from "./problems.tsx";
@@ -410,6 +411,9 @@ export function useDrift(site: Site | undefined) {
     return driftGroups(site, state.data.knowledge, model, (raw) => capped || !!resolve(raw));
   }, [site, state.data, native.data, index.data, capped]);
   const failed = ready ? index.error : null;
+  const noModel = !!bindings.data && !ready;
+  const read = !!found && !state.data?.incomplete.length && !site?.incomplete.length;
+  const modelRead = noModel || (!!index.data && !index.data.capped && !freshness);
   const notes = [
     state.data?.incomplete.length &&
       `Not every ${state.data.incomplete.join(", ")} record was read, so this covers only the records read.`,
@@ -425,10 +429,16 @@ export function useDrift(site: Site | undefined) {
     queries: [state, native],
     /** The product model is still being compared, so more may be listed. */
     reading: ready && index.isPending,
+    /** There is no product model to compare. */
+    noModel,
     notes,
     onRetry: failed ? () => void index.refetch() : undefined,
-    /** Everything was read, so an empty list means nothing is out of step. */
-    whole: !notes.length && !(ready && !index.data),
+    /** Checks these reads left unfinished, so an empty list says nothing about them. */
+    unverified: [
+      !read && "artifact sync dates",
+      (!read || capped) && "links",
+      !modelRead && "model file sync dates",
+    ],
   };
 }
 
@@ -441,6 +451,31 @@ export const NotWritten = ({ n }: { n: number }) => (
     {n === 1 ? "is" : "are"} not written yet, so there is nothing to sync.
   </>
 );
+
+/** An empty list: an all-clear only once every check behind it was finished. */
+export function NothingFound({
+  drift,
+  title,
+  unread = [],
+  children,
+}: {
+  drift: ReturnType<typeof useDrift>;
+  title: string;
+  /** Checks of the page's own that its reads left unfinished. */
+  unread?: (string | false)[];
+  children?: ReactNode;
+}) {
+  const unverified = [...unread, ...drift.unverified].filter((check) => typeof check === "string");
+  return unverified.length ? (
+    <Empty title="Nothing found in what was read">Not verified: {listed(unverified)}.</Empty>
+  ) : (
+    <Empty title={title}>
+      {children}
+      Every artifact {drift.noModel ? "was" : "and model file was"} synced after the claims it
+      cites, and every link leads somewhere.
+    </Empty>
+  );
+}
 
 export default function Attention() {
   const { query, site } = useSite();
@@ -467,10 +502,7 @@ export default function Attention() {
         }
         foot={drift.notWritten > 0 && <NotWritten n={drift.notWritten} />}
       >
-        <Empty title={drift.whole ? "Nothing is out of step" : "Nothing found in what was read"}>
-          Every artifact and model file was synced after the claims it cites, and every link leads
-          somewhere.
-        </Empty>
+        <NothingFound drift={drift} title="Nothing is out of step" />
       </Problems>
     </SheetPage>
   );
