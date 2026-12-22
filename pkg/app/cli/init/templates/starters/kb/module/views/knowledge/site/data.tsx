@@ -30,6 +30,7 @@ import type { CitationRead, OConcept, Orientation, Root, Site } from "../lib/sit
 import { makeResolver, resolvedNoteLinks } from "../lib/relations.ts";
 import type { FileLink } from "../lib/relations.ts";
 import { NO_KIND, groupOf } from "../lib/kinds.ts";
+import { sentence } from "../lib/labels.ts";
 import { readVaultText } from "../lib/passage.ts";
 import { BINDING_MANIFESTS } from "../lib/model.ts";
 import "./site.css";
@@ -321,22 +322,20 @@ export const GapLink = ({ id, children }: { id: string; children: ReactNode }) =
   </ListLink>
 );
 
-/** Roots a query did not read completely, said where their numbers appear (R2c). */
-export function Incomplete({
-  site,
-}: {
-  site: { incomplete: { root: string; status: string; returned: number }[] };
-}) {
-  if (!site.incomplete.length) return null;
-  return (
-    <p role="alert" className="ak-incomplete">
-      Incomplete:{" "}
-      {site.incomplete
+/** What a short read left out, said where its numbers appear (R2c). */
+export const incompleteNote = (site: { incomplete: Read["incomplete"] }) =>
+  site.incomplete.length
+    ? `Incomplete: ${site.incomplete
         .map((r) => `${r.root} read ${plural(r.returned, "record")} (${r.status})`)
-        .join("; ")}
-      . Counts below cover only what was read.
+        .join("; ")}. Counts here cover only what was read.`
+    : undefined;
+export function Incomplete({ site }: { site: { incomplete: Read["incomplete"] } }) {
+  const note = incompleteNote(site);
+  return note ? (
+    <p role="alert" className="ak-incomplete">
+      {note}
     </p>
-  );
+  ) : null;
 }
 
 /** R4's state for a visual without enough data: what is missing, and where to go instead. */
@@ -457,6 +456,9 @@ export function ListHead({
     </header>
   );
 }
+
+/** A record folder in words: "Meetings" for `sources/meetings`. */
+export const folderName = (folder: string) => sentence(folderLabel(folder));
 
 /** Folder links with counts; the chosen folder is the list's `recordFolder` param. */
 export function FolderFilter({

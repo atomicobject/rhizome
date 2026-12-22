@@ -300,3 +300,7 @@ export function sourceCite(source: {
     lookups: [{ tool: "ontology_query", arguments: { query: SOURCE, variables: { refs } } }],
   });
 }
+
+/** An artifact note, which states no figures of its own. */
+export const artifactCite = (path: string, title: string): CiteProps =>
+  cite(title, { primary: path, values: { type: "artifact" } });

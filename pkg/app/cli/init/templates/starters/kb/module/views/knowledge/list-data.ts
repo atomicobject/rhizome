@@ -105,6 +105,13 @@ export function useList(concepts: boolean, searchBody: boolean) {
   });
 }
 
+/** Each claim's citations and what its origin points at, or the two claims a comparison reads. */
+type ListEvidence = {
+  counts?: Map<string, number>;
+  coverage?: Map<string, Coverage>;
+  pair?: { current: Assertion; replaced: Assertion };
+  source: Source[];
+};
 type RowEvidence = { count: number; coverage: Coverage };
 // Per-ListData table-mode citation cache: expanding a bounded window fetches only newly
 // visible rows without leaking across generations or colliding with comparison pair reads.
@@ -122,7 +129,7 @@ export function useListEvidence(
   const keyPaths = pair
     ? selected.map((a) => a.path)
     : canonicalEvidencePaths(selected.map((a) => a.path));
-  return useQuery({
+  return useQuery<ListEvidence>({
     enabled,
     queryKey: ["kb", "list-evidence", dataKey, !!pair, keyPaths],
     placeholderData:
@@ -192,6 +199,7 @@ export function useListEvidence(
       return {
         counts: new Map(uniqueRows.map((a) => [a.path, cache.get(a.path)!.count])),
         coverage: new Map(uniqueRows.map((a) => [a.path, cache.get(a.path)!.coverage])),
+        source: data.source,
       };
     },
   });

@@ -20,3 +20,4 @@ params:
   - { name: with, kind: string }
   - { name: mode, kind: string }
   - { name: match, kind: string }
+  - { name: record, kind: string }

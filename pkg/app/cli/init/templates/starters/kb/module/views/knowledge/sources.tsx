@@ -1,126 +1,167 @@
 // Sources (SPEC-0135 R2a): every source, by folder or gap, with its date and the basis of that date,
 // and its recorded extraction, from the orientation query.
-import { useEffect } from "react";
-import { SectionBody, sectionStatus, useMarkReady, useViewParams } from "@rhizome/kit";
-import { GAPS, folderCounts, folderOf, gap } from "./lib/site.ts";
-import type { Site } from "./lib/site.ts";
-import { cmp } from "./lib/kinds.ts";
+import { Fragment, useEffect } from "react";
 import {
-  FolderFilter,
-  Incomplete,
-  ListHead,
-  ListLink,
-  RecordTitle,
-  label,
-  useSite,
-} from "./site/data.tsx";
-import "./knowledge.css";
+  Band,
+  DayTile,
+  Empty,
+  Flag,
+  Ledger,
+  Row,
+  sectionStatus,
+  useLedgerSelection,
+  useMarkReady,
+  usePageNavigation,
+  useViewParams,
+} from "@rhizome/kit";
+import { sourceCite } from "./lib/cite.ts";
+import { GAPS, folderCounts, folderOf, gap } from "./lib/site.ts";
+import { cmp } from "./lib/kinds.ts";
+import { ClearFilters, NoMatch } from "./parts.tsx";
+import { SourceLeaf } from "./leaves.tsx";
+import { Chip, Count, Find, Pick, Rule, SheetPage, Tools } from "./sheet.tsx";
+import { folderName, incompleteNote, label, plural, useSite } from "./site/data.tsx";
 
-const BASIS = { recorded: "Recorded date", file: "Date in file name", none: "No recorded date" };
-
-function SourcesBody({ site, folder, gapId }: { site: Site; folder: string; gapId: string }) {
-  const g = gapId ? gap(site, gapId) : undefined;
-  const known = !gapId || GAPS.some((d) => d.id === gapId && d.list === "sources");
-  const pool = g ? new Set(g.items) : null;
-  const rows = site.sources
-    .filter(
-      (s) => (!folder || folderOf(s.path) === folder) && (!gapId || (known && pool!.has(s.path))),
-    )
-    .sort((a, b) => cmp(label(a), label(b)) || cmp(a.path, b.path));
-  return (
-    <>
-      <ListHead
-        title="Sources"
-        count={rows.length}
-        about={
-          g
-            ? `${g.label}. ${g.rule}`
-            : !known
-              ? `No source gap is named ${gapId}.`
-              : "Each source with the basis of its date and its recorded extraction."
-        }
-      />
-      <Incomplete site={site} />
-      {gapId && (
-        <p className="ak-filter-note">
-          Showing one gap.{" "}
-          <ListLink view="kb.sources" params={folder ? { recordFolder: folder } : undefined}>
-            Show every source
-          </ListLink>
-        </p>
-      )}
-      <FolderFilter
-        view="kb.sources"
-        label="Source folder"
-        folders={folderCounts(site.sources.map((s) => s.path))}
-        current={folder}
-        keep={gapId ? { gap: gapId } : undefined}
-      />
-      {rows.length ? (
-        <div className="ak-table-wrap">
-          <table className="ak-table">
-            <thead>
-              <tr>
-                <th scope="col">Source</th>
-                <th scope="col">Date</th>
-                <th scope="col">Recorded extraction</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((s) => {
-                const d = site.dates.get(s.path)!,
-                  x = site.extraction.get(s.path)!;
-                return (
-                  <tr key={s.path}>
-                    <td>
-                      <RecordTitle site={site} path={s.path} />
-                      <span className="ak-path">{s.path}</span>
-                    </td>
-                    <td data-label="Date">
-                      {d.date ?? "No date"}
-                      <span className="ak-meta">
-                        {d.unreadable
-                          ? `${BASIS[d.basis]}; unreadable recorded date`
-                          : BASIS[d.basis]}
-                      </span>
-                    </td>
-                    <td data-label="Recorded extraction">
-                      {x.resolved.length + x.unresolved.length
-                        ? `${x.resolved.length} resolved`
-                        : "None recorded"}
-                      {x.unresolved.length > 0 && (
-                        <span className="ak-meta">
-                          {x.unresolved.length} resolve to no assertion
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="ak-empty">No source matches.</p>
-      )}
-    </>
-  );
-}
+const MONTH = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+const text = (v: unknown) => (typeof v === "string" ? v : "");
 
 export default function Sources() {
   const { query, site } = useSite(),
     params = useViewParams(),
+    { setViewParams } = usePageNavigation(),
     markReady = useMarkReady();
   useEffect(() => {
     if (site) markReady();
   }, [site, markReady]);
-  const folder = typeof params.recordFolder === "string" ? params.recordFolder : "";
-  const gapId = typeof params.gap === "string" ? params.gap : "";
+  const folder = text(params.recordFolder),
+    gapId = text(params.gap),
+    find = text(params.find);
+  const known = GAPS.find((d) => d.id === gapId && d.list === "sources");
+  const only = site && known ? new Set(gap(site, gapId)!.items) : undefined;
+  const dateOf = (path: string) => site!.dates.get(path)?.date ?? "";
+  // Newest first; a source without a date comes last.
+  const rows = (site?.sources ?? [])
+    .filter(
+      (s) =>
+        (!folder || folderOf(s.path) === folder) &&
+        (!gapId || only?.has(s.path)) &&
+        `${label(s)} ${s.kbId ?? ""}`.toLocaleLowerCase().includes(find.toLocaleLowerCase().trim()),
+    )
+    .sort(
+      (a, b) =>
+        cmp(dateOf(b.path), dateOf(a.path)) || cmp(label(a), label(b)) || cmp(a.path, b.path),
+    );
+  const bandOf = (path: string) => {
+    const at = Date.parse(dateOf(path));
+    return Number.isFinite(at) ? MONTH.format(at) : "No date";
+  };
+  const totals = new Map<string, number>();
+  for (const s of rows) totals.set(bandOf(s.path), (totals.get(bandOf(s.path)) ?? 0) + 1);
+  const selection = useLedgerSelection({ ids: rows.map((s) => s.path), param: "record" });
+  const open = rows.find((s) => s.path === selection.selected);
   return (
-    <main className="ak-page ak-site">
-      <SectionBody status={sectionStatus(query)} what="sources">
-        {() => site && <SourcesBody site={site} folder={folder} gapId={gapId} />}
-      </SectionBody>
-    </main>
+    <SheetPage
+      title="Sources"
+      about="Everything the KB was built from, by the date it records, with the claims extracted from it."
+    >
+      <Ledger
+        label="Sources"
+        what="sources"
+        status={sectionStatus(query)}
+        partial={site && incompleteNote(site)}
+        markWidth={34}
+        selection={selection}
+        columns={[
+          { label: "Source" },
+          { label: "Extracted", width: "minmax(110px, 0.3fr)", align: "end" },
+        ]}
+        answer={
+          <>
+            <Tools>
+              <Find
+                value={find}
+                placeholder="Find sources"
+                onChange={(v) => setViewParams({ find: v || null })}
+              />
+              <Pick
+                label="Source folder"
+                clear="the folder filter"
+                all="All folders"
+                value={folder}
+                shown={folderName(folder)}
+                options={folderCounts((site?.sources ?? []).map((s) => s.path)).map((f) => ({
+                  value: f.folder,
+                  label: folderName(f.folder),
+                  count: f.count,
+                }))}
+                onChange={(v) => setViewParams({ recordFolder: v })}
+              />
+              {gapId && (
+                <Chip label="the gap filter" onClear={() => setViewParams({ gap: null })}>
+                  {known?.label ?? gapId}
+                </Chip>
+              )}
+              {(find || folder || gapId) && <ClearFilters />}
+              {site && <Count n={rows.length} one="source" />}
+            </Tools>
+            {gapId && <Rule>{known?.rule ?? `No source gap is named ${gapId}.`}</Rule>}
+          </>
+        }
+        leaf={open && <SourceLeaf key={open.path} source={open} site={site!} />}
+      >
+        {rows.map((s, i) => {
+          const d = site!.dates.get(s.path)!,
+            x = site!.extraction.get(s.path)!,
+            band = bandOf(s.path);
+          const lost = x.unresolved.length;
+          return (
+            <Fragment key={s.path}>
+              {(i === 0 || band !== bandOf(rows[i - 1].path)) && (
+                <Band title={band} count={totals.get(band)} />
+              )}
+              <Row
+                id={s.path}
+                node={s.ref as Parameters<typeof Row>[0]["node"]}
+                view="kb.source"
+                mark={d.date && <DayTile date={d.date} />}
+                title={label(s)}
+                detail={[
+                  folderName(folderOf(s.path)),
+                  d.basis === "file" && "Date from its file name",
+                  d.unreadable && "Its recorded date is not a date",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                {...sourceCite({ id: s.path, title: label(s), date: d.date, kbId: s.kbId })}
+              >
+                <span>
+                  {x.resolved.length > 0
+                    ? plural(x.resolved.length, "claim")
+                    : lost === 0 && <span className="ak-none">None recorded</span>}
+                  {lost > 0 && (
+                    <>
+                      {x.resolved.length > 0 && ", "}
+                      <Flag tone="warning" label="extracted IDs that match no claim">
+                        {lost} unmatched
+                      </Flag>
+                    </>
+                  )}
+                </span>
+              </Row>
+            </Fragment>
+          );
+        })}
+        {site &&
+          rows.length === 0 &&
+          (site.sources.length ? (
+            <NoMatch what="sources" />
+          ) : (
+            <Empty title="No sources yet">
+              Ask Rhizome chat to ingest an interview, a document or a page. It is kept here whole,
+              with the claims drawn from it.
+            </Empty>
+          ))}
+      </Ledger>
+    </SheetPage>
   );
 }
