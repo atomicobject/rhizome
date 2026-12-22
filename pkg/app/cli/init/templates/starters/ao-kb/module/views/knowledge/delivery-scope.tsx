@@ -23,7 +23,15 @@ import type { LeafFact, ViewNodeRef } from "@rhizome/kit";
 import { ArrowUpRight } from "lucide-react";
 import { inProduct, slugOf } from "./lib/decisions.ts";
 import type { ScopeCall } from "./lib/decisions.ts";
-import { NO_HORIZON, SCOPE_KINDS, horizonGrid, rowLabel, str, titled } from "./lib/delivery.ts";
+import {
+  NO_HORIZON,
+  SCOPE_KINDS,
+  forProduct,
+  horizonGrid,
+  rowLabel,
+  str,
+  titled,
+} from "./lib/delivery.ts";
 import type { ScopeBullet, ScopeRow } from "./lib/delivery.ts";
 import { refKey } from "./lib/knowledge.ts";
 import { listed, plural, sentence } from "./lib/labels.ts";
@@ -373,7 +381,7 @@ export function ScopeTab({ k, model }: { k: K; model: ModelRow[] }) {
             </>
           }
           title={rowName(row)}
-          actions={<OpenAsk node={row.ref as ViewNodeRef} name={rowName(row)} />}
+          actions={<OpenAsk k={k} node={row.ref as ViewNodeRef} name={rowName(row)} />}
         />
       );
     const bullet =
@@ -488,12 +496,14 @@ function sourceScope({ d, product }: K) {
   };
 }
 
-const OpenAsk = ({ node, name }: { node: ViewNodeRef; name: string }) => (
+const OpenAsk = ({ k, node, name }: { k: K; node: ViewNodeRef; name: string }) => (
   <>
     <LeafAction icon={<ArrowUpRight />} shortcut="Enter" node={node}>
       Open
     </LeafAction>
-    <Ask text={`/ao-kb:system-model help me with "${name}": `} />
+    <Ask
+      text={`/ao-kb:system-model help me with "${name}" (${refKey(node)}${forProduct(k.product)}): `}
+    />
   </>
 );
 
@@ -501,6 +511,7 @@ const OpenAsk = ({ node, name }: { node: ViewNodeRef; name: string }) => (
 function SourceLine({ k, bullet, title }: { k: K; bullet: ScopeBullet; title: string }) {
   const { source } = k.d;
   const record = source && k.site.byPath.get(source.path);
+  const claims = bullet.claims.map((slug) => k.pathOf(slug) ?? slug);
   return (
     <Leaf
       kind={bullet.out ? "Not included" : "In the scope of record"}
@@ -511,7 +522,11 @@ function SourceLine({ k, bullet, title }: { k: K; bullet: ScopeBullet; title: st
         { label: "Under", value: !bullet.out && bullet.label },
         { label: "From", value: record ? <LeafLink record={record} /> : source?.name },
       ]}
-      actions={<Ask text={`/ao-kb:definition help me with this line of the scope: "${title}" `} />}
+      actions={
+        <Ask
+          text={`/ao-kb:definition help me with this line of the scope in ${source?.path}: "${title}"${claims.length ? ` (${claims.join(", ")})` : ""}${forProduct(k.product)}. `}
+        />
+      }
     >
       <Claims k={k} slugs={bullet.claims} title="Claims that record it" />
     </Leaf>
@@ -592,7 +607,7 @@ function ScopeLeaf({
         fact("Read", "cadence"),
         { label: "Measured by", value: str(r, "measure") },
       ]}
-      actions={<OpenAsk node={r.ref as ViewNodeRef} name={title} />}
+      actions={<OpenAsk k={k} node={r.ref as ViewNodeRef} name={title} />}
     >
       {count > 0 && (
         <Section title="Waits on" count={count}>

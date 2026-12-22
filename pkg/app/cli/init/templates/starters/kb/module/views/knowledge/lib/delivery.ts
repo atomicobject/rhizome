@@ -444,7 +444,7 @@ export const OTHER_BRIEFS = [
 ];
 
 // ---- Requests for an agent. The view writes nothing; each names the exact files and records.
-const forProduct = (product: string) => (product ? `, product ${product}` : "");
+export const forProduct = (product: string) => (product ? `, product ${product}` : "");
 export const REQUESTS = {
   generate(d: Deliverable, phase: string, product: string) {
     const where = d.artifact ? ` Replace the placeholder at ${d.artifact.path}.` : "";
