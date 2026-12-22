@@ -364,6 +364,9 @@ function Page({ own, path, claim }: { own: Own; path: string; claim: string }) {
   ];
   return (
     <NotePage
+      // "Open in source" on a claim in this page's own pane arrives as a new claim to mark, so the
+      // page opens at the note again.
+      key={claim}
       record={own}
       name={title}
       heads={["Part", "Kind", "Confidence"]}
