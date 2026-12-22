@@ -254,6 +254,17 @@ func TestLiveRestartUnchangedVaultDoesZeroStartupRework(t *testing.T) {
 	root, noteCount := createIndexedRestartFixtureVault(t)
 	cfg, err := repoconfig.Load(root)
 	require.NoError(t, err)
+	// Skipped where creating a symlink needs a privilege, as on Windows.
+	if os.Symlink("untyped.md", filepath.Join(root, "notes", "linked.md")) == nil {
+		noteCount++
+		runUnifiedIndexOnFixture(t, root)
+		store, err := semdb.Open(cfg.Code.IndexPath)
+		require.NoError(t, err)
+		paths, err := store.NotePaths(t.Context())
+		require.NoError(t, err)
+		require.NoError(t, store.Close())
+		require.Contains(t, paths, "notes/linked.md")
+	}
 	fullSeqBefore, totalSeqBefore := derivedSequenceTotals(t, cfg.Code.IndexPath)
 
 	totalProjections := installCountingLiveNoteRuntime(t)

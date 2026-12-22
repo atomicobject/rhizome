@@ -229,6 +229,15 @@ func DiscoverScoped(ctx context.Context, input DiscoveryInput, requested []paths
 	candidates := make(map[string]Candidate)
 	walkStarted := time.Now()
 	for _, scope := range scopes {
+		name := filepath.Join(vaultPaths.Root(), filepath.FromSlash(scope.String()))
+		if link, err := os.Lstat(name); err == nil && link.Mode()&fs.ModeSymlink != 0 {
+			if target, err := os.Stat(name); err != nil || !target.IsDir() {
+				if err := discoverSymlinkedNote(ctx, selector, scope, candidates); err != nil {
+					return Snapshot{}, err
+				}
+				continue
+			}
+		}
 		abs, err := vaultPaths.Abs(scope)
 		if err != nil {
 			return Snapshot{}, err
@@ -324,7 +333,17 @@ func discoveryWalk(ctx context.Context, selector Selector, candidates map[string
 			}
 			return nil
 		}
-		if strings.HasPrefix(entry.Name(), ".") || entry.Type()&fs.ModeType != 0 {
+		if strings.HasPrefix(entry.Name(), ".") {
+			return nil
+		}
+		if entry.Type()&fs.ModeSymlink != 0 {
+			rel, err := filepath.Rel(selector.vaultPaths.Root(), abs)
+			if err != nil {
+				return err
+			}
+			return discoverSymlinkedNote(ctx, selector, paths.RelPath(filepath.ToSlash(rel)), candidates)
+		}
+		if entry.Type()&fs.ModeType != 0 {
 			return nil
 		}
 		return discoverFile(ctx, selector, abs, entry, candidates)
@@ -359,6 +378,32 @@ func discoverFile(ctx context.Context, selector Selector, abs string, entry fs.D
 		language = ""
 	}
 	candidates[selection.Path.String()] = Candidate{Path: selection.Path, Owner: selection.Owner, Provider: selection.Provider, Language: language, Present: true, AbsPath: absPath, ModTime: info.ModTime().Unix(), Size: info.Size()}
+	return nil
+}
+
+// discoverSymlinkedNote admits a note symlink under its own in-vault name, as
+// obsidian.DiscoverFiles does. Without it, validation adds the note, the next
+// full walk retires it, and every start repeats a complete publication.
+func discoverSymlinkedNote(ctx context.Context, selector Selector, rel paths.RelPath, candidates map[string]Candidate) error {
+	root := selector.vaultPaths.Root()
+	if !obsidian.SymlinkStaysInside(root, rel.String()) {
+		return nil
+	}
+	statStarted := time.Now()
+	info, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel.String())))
+	indexingperf.ObserveLatency(ctx, indexingperf.FsStat, time.Since(statStarted))
+	if err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	selection, err := selector.Select(rel)
+	if err != nil || selection.Owner != notediscovery.Note {
+		return err
+	}
+	absPath, err := selector.vaultPaths.Abs(rel)
+	if err != nil || absPath == "" {
+		return fmt.Errorf("resolve ownership candidate %q: %w", rel, err)
+	}
+	candidates[selection.Path.String()] = Candidate{Path: selection.Path, Owner: selection.Owner, Provider: selection.Provider, Present: true, AbsPath: absPath, ModTime: info.ModTime().Unix(), Size: info.Size()}
 	return nil
 }
 

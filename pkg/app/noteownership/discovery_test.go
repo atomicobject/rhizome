@@ -110,3 +110,64 @@ func candidatePathStrings(snapshot Snapshot) []string {
 	}
 	return result
 }
+
+// Both discoveries must admit the same symlinked notes. When they differ,
+// validation adds a note that the next start retires, so no start is a no-op.
+func TestDiscoverAdmitsTheSymlinkedNotesObsidianDiscoveryAdmits(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	for name, body := range map[string]string{
+		filepath.Join(root, "notes", "real.md"): "# Real\n",
+		filepath.Join(root, "src", "real.go"):   "package src\n",
+		filepath.Join(outside, "secret.md"):     "# Secret\n",
+	} {
+		require.NoError(t, os.MkdirAll(filepath.Dir(name), 0o755))
+		require.NoError(t, os.WriteFile(name, []byte(body), 0o600))
+	}
+	for link, target := range map[string]string{
+		"linked.md":     filepath.Join("notes", "real.md"),
+		"escape.md":     filepath.Join(outside, "secret.md"),
+		"missing.md":    "nowhere.md",
+		"src/linked.go": "real.go",
+	} {
+		if err := os.Symlink(target, filepath.Join(root, filepath.FromSlash(link))); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+	}
+	runtime, err := builtin.NewRuntime()
+	require.NoError(t, err)
+	input := DiscoveryInput{
+		VaultDefinition: obsidian.VaultDefinition{Root: root},
+		Registry:        runtime.Registry(),
+		CodeRoots:       []paths.AbsPath{paths.ResolveSymlinks(filepath.Join(root, "src"))},
+		CodeLanguage:    func(paths.CodePathRef) codeanchor.Lang { return codeanchor.LangGo },
+	}
+	owned := func(snapshot Snapshot, owner notediscovery.Owner) []string {
+		var out []string
+		for _, candidate := range snapshot.Candidates() {
+			if candidate.Owner == owner {
+				out = append(out, candidate.Path.String())
+			}
+		}
+		return out
+	}
+	full, err := Discover(t.Context(), input)
+	require.NoError(t, err)
+	want, err := obsidian.DiscoverFiles(input.VaultDefinition)
+	require.NoError(t, err)
+	require.Equal(t, []string{"linked.md", "notes/real.md"}, want)
+	require.ElementsMatch(t, want, owned(full, notediscovery.Note))
+	require.Equal(t, []string{"src/real.go"}, owned(full, notediscovery.Code))
+
+	scoped, err := DiscoverScoped(t.Context(), input, []paths.RelPath{"linked.md", "escape.md", "missing.md", "src/linked.go"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"linked.md"}, owned(scoped, notediscovery.Note))
+	require.Empty(t, owned(scoped, notediscovery.Code))
+
+	vaultPaths, err := paths.NewVaultPaths(root)
+	require.NoError(t, err)
+	plan, err := BuildTransitionPlan(t.Context(), TransitionInput{VaultPaths: vaultPaths, Snapshot: full, Runtime: runtime, AffectedPaths: map[string]struct{}{"linked.md": {}}})
+	require.NoError(t, err)
+	source, ok := plan.Source("linked.md")
+	require.True(t, ok)
+	require.Equal(t, "# Real\n", string(source.Bytes()))
+}

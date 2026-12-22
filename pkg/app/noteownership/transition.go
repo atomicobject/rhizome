@@ -173,12 +173,8 @@ func verifyPath(vault paths.VaultPaths, abs paths.AbsPath, expected paths.NotePa
 	if abs == "" {
 		return fmt.Errorf("note-owned candidate has no absolute path")
 	}
-	actual, err := vault.RelNotePathStrict(abs.String())
-	if err != nil {
-		return err
-	}
-	if actual != expected {
-		return fmt.Errorf("candidate absolute path resolves to %q, not canonical path %q", actual, expected)
+	if !vault.NoteResolvesTo(expected, abs.String()) {
+		return fmt.Errorf("candidate absolute path resolves to %q, not canonical path %q", abs, expected)
 	}
 	return nil
 }

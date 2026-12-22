@@ -182,7 +182,7 @@ func discoverByWalk(cfg VaultDefinition, root string) ([]string, error) {
 		if !cfg.IsCollection() && !IsDefaultNoteExtension(filepath.Ext(d.Name())) {
 			return nil
 		}
-		if d.Type()&fs.ModeSymlink != 0 && !symlinkStaysInside(root, relPath) {
+		if d.Type()&fs.ModeSymlink != 0 && !SymlinkStaysInside(root, relPath) {
 			return nil
 		}
 		if !notePathMatchesSelection(cfg, relPath, pathCase) {
@@ -209,11 +209,11 @@ func discoverByWalk(cfg VaultDefinition, root string) ([]string, error) {
 	return results, nil
 }
 
-// symlinkStaysInside reports whether a symlinked entry resolves to a path under
+// SymlinkStaysInside reports whether a symlinked entry resolves to a path under
 // the (resolved) vault root. RelStrict cannot decide this: it deliberately
 // retries against the unresolved root so vaults reached through a symlink keep
 // stable keys, which also admits a file that links outside the vault.
-func symlinkStaysInside(root, relPath string) bool {
+func SymlinkStaysInside(root, relPath string) bool {
 	resolvedRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return false
