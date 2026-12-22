@@ -1,12 +1,13 @@
-// @vitest-environment node
-
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { NodeEvent, NodeRef } from "../api/types";
 import { FakeEventSource, withFakeEventSource } from "../test/fakeEventSource";
+import { withOtherPage } from "../test/otherPage";
 import { subscribeNodeEvents } from "./nodeEventHub";
 
 const sources = withFakeEventSource();
+
+const page = withOtherPage();
 
 const activeUnsubscribes = new Set<() => void>();
 
@@ -128,6 +129,70 @@ describe("nodeEventHub", () => {
     expect(listener).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "node.stale", ref: secondRef }),
     );
+  });
+
+  it("marks nodes stale once when the server refuses the reopened stream", () => {
+    vi.useFakeTimers();
+
+    try {
+      const listener = vi.fn();
+      subscribe([firstRef, secondRef], listener);
+      FakeEventSource.latest().open();
+      FakeEventSource.latest().fail();
+      expect(listener).not.toHaveBeenCalled();
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        vi.advanceTimersByTime(3_000);
+        FakeEventSource.latest().fail();
+        expect(listener).toHaveBeenCalledTimes(2);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("marks nodes stale after each time hidden, though the server refuses the stream", async () => {
+    const listener = vi.fn();
+    subscribe([firstRef], listener);
+
+    for (const times of [1, 2]) {
+      await page.hide();
+      expect(FakeEventSource.latest().closed).toBe(true);
+      await page.show();
+      FakeEventSource.latest().fail();
+      expect(listener).toHaveBeenCalledTimes(times);
+    }
+  });
+
+  it("catches up after a time hidden though the refs changed before the stream opened", async () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribe([firstRef], listener);
+    FakeEventSource.latest().open();
+    await page.hide();
+    await page.show();
+    unsubscribe();
+    subscribe([firstRef, secondRef], listener);
+
+    FakeEventSource.latest().open();
+    expect(listener).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "node.stale", ref: firstRef }),
+    );
+  });
+
+  it("catches up again when the server also refuses the stream without the first missing node", async () => {
+    const thirdRef: NodeRef = { notePath: "notes/c.md", kind: "NOTE" };
+    const listener = vi.fn();
+    const unsubscribe = subscribe([firstRef, secondRef, thirdRef], listener);
+    FakeEventSource.latest().open();
+    await page.hide();
+    await page.show();
+    FakeEventSource.latest().fail();
+    unsubscribe();
+    listener.mockClear();
+
+    subscribe([secondRef, thirdRef], listener);
+    FakeEventSource.latest().fail();
+    expect(listener).toHaveBeenCalledTimes(2);
   });
 
   it("reopens a stream the browser gave up on and marks its nodes stale", () => {

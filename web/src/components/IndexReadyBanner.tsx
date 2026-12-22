@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { getPublicEventsUrl, getStatus } from "../api/client";
-import { isCallable } from "../api/parse";
+import { openReconnectingEventSource } from "../api/eventStream";
 import type { StatusResponse } from "../api/types";
 import { useReportBackgroundActivity } from "./backgroundActivity";
 
@@ -34,29 +34,24 @@ export function IndexReadyBanner({
 
   useEffect(() => {
     let cancelled = false;
-    let source: EventSource | null = null;
+    let stop: (() => void) | null = null;
     // Apply a reply only if no newer reply has landed, so a stale reply cannot
     // undo a newer one and a failed newer refresh does not discard an older one.
     let issuedRefresh = 0;
     let appliedRefresh = 0;
 
     const closeSource = () => {
-      source?.close();
-      source = null;
+      stop?.();
+      stop = null;
     };
 
     const subscribe = (refresh: () => void) => {
-      if (source || typeof EventSource === "undefined") return;
-      const nextSource = new EventSource(getPublicEventsUrl());
-      source = nextSource;
+      if (stop || typeof EventSource === "undefined") return;
+      stop = openReconnectingEventSource(getPublicEventsUrl(), (source, reconnected) => {
+        source.addEventListener("index.changed", refresh);
 
-      if (!isCallable(nextSource.addEventListener)) {
-        closeSource();
-
-        return;
-      }
-
-      nextSource.addEventListener("index.changed", refresh);
+        if (reconnected) refresh();
+      });
     };
 
     const refresh = () => {

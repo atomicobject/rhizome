@@ -1,4 +1,12 @@
-import { useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { QueryClientContext, type QueryClient } from "@tanstack/react-query";
 import { queryKeys } from "../api/queryKeys";
@@ -12,12 +20,13 @@ import type {
   StructuralNode,
 } from "../api/types";
 import { getVaultIndexRevision, subscribeVaultIndexRevision } from "../query/vaultIndexRevision";
-import { subscribeVaultEvents } from "../query/vaultEvents";
+import { STREAM_RECONNECTED_EVENT, subscribeVaultEvents } from "../query/vaultEvents";
 import { editSessionFingerprint } from "../staging/stagedQuery";
-import { canonicalNodeRefKey } from "./nodeRef";
+import { canonicalNodeRefKey, nodeRefMatches } from "./nodeRef";
 import { subscribeNodeEvents } from "./nodeEventHub";
 import {
   initialState,
+  isUnconfirmed,
   paneState,
   step,
   workspaceOf,
@@ -235,6 +244,10 @@ function subscribedRefs(panes: readonly Pane[]): NodeRef[] {
   const refs = new Map<string, NodeRef>();
 
   for (const pane of panes) {
+    // The server refuses the whole stream for one node it cannot find. A failed
+    // pane retries when the index moves on, so it needs no subscription until a
+    // read finds its node again.
+    if (isUnconfirmed(pane.view)) continue;
     const ref = workspaceOf(pane.view)?.node?.ref;
 
     if (ref) refs.set(canonicalNodeRefKey(ref), ref);
@@ -314,9 +327,22 @@ function usePaneStackRunner(
   // later; this render takes the runner's update with it.
   useSyncExternalStore(subscribeVaultIndexRevision, getVaultIndexRevision);
 
+  // The nodes the page follows, so the shown ones that it does not follow yet are known.
+  const followed = useRef<readonly NodeRef[]>([]);
+
   useEffect(
     () =>
       subscribeVaultEvents((event) => {
+        // A first read may predate a change this page did not hear of, whether it is under way
+        // or its node is shown and React has yet to follow it.
+        if (event.event === STREAM_RECONNECTED_EVENT) {
+          void runner.dispatch({ type: "resumed" });
+
+          for (const ref of subscribedRefs(runner.getState().panes))
+            if (!followed.current.some((other) => nodeRefMatches(other, ref)))
+              void runner.dispatch({ type: "nodeChanged", ref });
+        }
+
         if (event.event !== "node.changed") return;
         const data = decodeJson(event.data, isJsonObject)?.data;
 
@@ -328,6 +354,7 @@ function usePaneStackRunner(
 
   useEffect(() => {
     const refs = subscribedRefs(runner.getState().panes);
+    followed.current = refs;
 
     if (refs.length === 0) return;
 

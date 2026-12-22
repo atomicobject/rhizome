@@ -22,7 +22,9 @@ import {
   withFakeFetch,
 } from "../test/fakeFetch";
 import { withFakeEventSource } from "../test/fakeEventSource";
-import { publishVaultEvent } from "../query/vaultEvents";
+import { withOtherPage } from "../test/otherPage";
+import { advanceVaultIndexRevision } from "../query/vaultIndexRevision";
+import { publishVaultEvent, STREAM_RECONNECTED_EVENT } from "../query/vaultEvents";
 import { targetRefForNode, usePaneStack } from "./usePaneStack";
 
 type NodeDetailReply = PublicGraphQLResult<PublicNodeDetailData>;
@@ -121,6 +123,7 @@ function movedEvent(ref: NodeRef, canonicalRef: NodeRef): NodeEvent {
 describe("usePaneStack", () => {
   const http = withFakeFetch();
   const sources = withFakeEventSource();
+  const page = withOtherPage();
 
   it.each([
     [
@@ -391,6 +394,83 @@ describe("usePaneStack", () => {
     expect(result.current.paneStack[0]?.workspace).toBeNull();
     expect(readCount()).toBe(1);
     expect(sources.latest().closed).toBe(true);
+  });
+
+  it("keeps following the other notes when one was deleted while the page was hidden", async () => {
+    serveWorkspaces();
+    const gone = renderHook(() => usePaneStack());
+    const kept = renderHook(() => usePaneStack());
+
+    await act(async () => {
+      await gone.result.current.openRootPane("notes/foo.md");
+      await kept.result.current.openRootPane("notes/kept.md");
+    });
+    await act(page.hide);
+    http.onGraphQL("PublicNodeDetail", (request) =>
+      requestedRef(request) === "notes/foo.md"
+        ? jsonReply({ data: { node: null }, errors: [{ message: "node not found" }] })
+        : jsonReply(nodeDetailReply(requestedRef(request))),
+    );
+    await act(page.show);
+    // The server answers 400 for a stream that names a missing node.
+    await act(async () => sources.latest().fail());
+
+    await waitFor(() => expect(gone.result.current.paneStack[0]?.error).toBeTruthy());
+    const followed = new URL(sources.latest().url, "http://localhost").searchParams.getAll("ref");
+    expect(followed).toEqual(["notes/kept.md"]);
+    expect(sources.latest().closed).toBe(false);
+
+    const reads = readCount();
+    act(() =>
+      sources.latest().emitJSON(nodeChangedEvent({ notePath: "notes/kept.md", kind: "NOTE" })),
+    );
+    await waitFor(() => expect(readCount()).toBe(reads + 1));
+
+    // The next index revision reads the missing note again, beside that stream.
+    const streams = sources.instances.length;
+    const retry = deferredReply<NodeDetailReply>();
+    http.onGraphQL("PublicNodeDetail", () => retry.promise);
+    act(() => advanceVaultIndexRevision());
+    await waitFor(() => expect(gone.result.current.paneStack[0]?.loading).toBe(true));
+    expect(sources.instances).toHaveLength(streams);
+
+    await act(async () => retry.resolve(nodeDetailReply("notes/foo.md")));
+    expect(
+      new URL(sources.latest().url, "http://localhost").searchParams.getAll("ref").sort(),
+    ).toEqual(["notes/foo.md", "notes/kept.md"]);
+  });
+
+  it("starts a first read over when the page's streams resume, since it may be out of date", async () => {
+    const replies = [deferredReply<NodeDetailReply>(), deferredReply<NodeDetailReply>()];
+    let read = 0;
+    http.onGraphQL("PublicNodeDetail", () => replies[read++].promise);
+    const { result } = renderHook(() => usePaneStack());
+    act(() => void result.current.openRootPane("notes/foo.md"));
+    await waitFor(() => expect(readCount()).toBe(1));
+
+    act(() => publishVaultEvent({ event: STREAM_RECONNECTED_EVENT }));
+    await waitFor(() => expect(readCount()).toBe(2));
+    await act(async () => replies[1].resolve(nodeDetailReply("notes/foo.md")));
+    expect(result.current.paneStack[0]?.workspace).toBeTruthy();
+  });
+
+  it("reads a note again when the streams resume before React follows its first read", async () => {
+    serveWorkspaces();
+    const { result } = renderHook(() => usePaneStack());
+
+    // Nothing renders, so no effect runs, until the act ends.
+    await act(async () => {
+      void result.current.openRootPane("notes/foo.md");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(readCount()).toBe(1);
+      publishVaultEvent({ event: STREAM_RECONNECTED_EVENT });
+    });
+    await waitFor(() => expect(readCount()).toBe(2));
+    await waitFor(() => expect(result.current.paneStack[0]?.workspace).toBeTruthy());
+
+    // A note the page already follows is caught up by its own stream.
+    act(() => publishVaultEvent({ event: STREAM_RECONNECTED_EVENT }));
+    expect(readCount()).toBe(2);
   });
 
   it("uses the current edit session when an existing subscription refreshes", async () => {

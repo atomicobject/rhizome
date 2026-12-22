@@ -196,6 +196,38 @@ func TestSteerMessagesWaitInOrderWhenTheHarnessCannotSteer(t *testing.T) {
 	require.Contains(t, receive(t, chat.fake.session.turns), "second")
 }
 
+// A hidden page keeps its connection for a turn that is about to ask for its text.
+func TestTurnShowsAsPendingBeforeItsAgentRuns(t *testing.T) {
+	chat := newSteerChat(t, false)
+	created, err := chat.service.CreateSession(chat.ctx, "Claimed")
+	require.NoError(t, err)
+	chat.sessionID = created.Session.ID
+	turn, _, err := chat.service.store.QueueTurn(chat.ctx, makeTurn(chat.sessionID, humanTrigger, "user", "then this", nil), nil)
+	require.NoError(t, err)
+	require.False(t, chat.message(t, "then this").Queued)
+	thread, err := chat.service.GetSession(chat.ctx, chat.sessionID)
+	require.NoError(t, err)
+	require.True(t, thread.Session.TurnPending)
+	require.False(t, thread.Session.TurnRunning, "Stop has nothing to interrupt yet")
+
+	// A steer its turn ended without reading waits again until the next claim.
+	setStatus := func(status string) {
+		_, err := chat.service.store.(*Store).execWrite(chat.ctx, `UPDATE agent_turns SET status = ? WHERE id = ?`, status, turn.id)
+		require.NoError(t, err)
+	}
+	setStatus(statusWaiting)
+	thread, err = chat.service.GetSession(chat.ctx, chat.sessionID)
+	require.NoError(t, err)
+	require.True(t, thread.Session.TurnPending)
+	setStatus(statusQueued)
+
+	_, _, err = chat.service.store.FinishTurn(chat.ctx, turn, turnOutcome{status: statusFailed, requestStatus: statusCancelled})
+	require.NoError(t, err)
+	thread, err = chat.service.GetSession(chat.ctx, chat.sessionID)
+	require.NoError(t, err)
+	require.False(t, thread.Session.TurnPending)
+}
+
 func TestSteerNeverOvertakesAMessageThatWaits(t *testing.T) {
 	chat := newSteerChat(t, true)
 	for _, content := range []string{"/compact", "then this"} {
