@@ -7,6 +7,7 @@
 // - changeBands: what changed, by day, with records saved together as one row;
 //   dayBands and savedLine do the same for the All notes Briefing's notes.
 // - QuietAnswer: what a page says when nothing is flagged, and when it cannot tell.
+import { plainWords } from "./note-text.ts";
 import {
   Answer,
   Flag,
@@ -424,7 +425,7 @@ export const findingBand = (page: Page, rows: readonly RecordFindings[]): LineBa
 /** What the schema says about a flagged value, and what clears it. */
 const FlagFinding = ({ flag }: { flag: RecordFlag }) => (
   <FindingItem title={flagTitle(flag)}>
-    {flag.value.summary && `${flag.value.summary.replace(/\.?$/, ".")} `}
+    {flag.value.summary && `${plainWords(flag.value.summary).replace(/\.?$/, ".")} `}
     The schema marks this value as a {flag.tone}
     {flag.lifecycle && flag.value.stage === "active" ? ", and still counts the work as active" : ""}
     . The record leaves this list when the value changes.

@@ -77,17 +77,12 @@ export const SURFACES = [
   },
   {
     id: "type-table-record",
-    title: "Type (Efforts) · Table with Record pane",
+    title: "Type (Efforts) · Table with a record open",
     url: `/notes/effort?${view("generated.interface.Effort.table", "table")}`,
     widths: [1440, 1100],
     act: async (p) => {
-      await p.locator(".configured-view:visible tr.configured-view__row").nth(1).click();
-      // The pane opens on selection at 1200px and up; below that it opens over the table from the toggle.
-      const toggle = p.locator(".notes-shell__pane-toggle:enabled");
-      await toggle.waitFor();
-
-      if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-      await p.locator("#notes-right-pane").waitFor();
+      await p.locator(".configured-view:visible [data-row]").nth(1).click();
+      await p.locator(".configured-view:visible .collection-leaf").waitFor();
     },
   },
   {

@@ -9,6 +9,7 @@
 // - parseTargetViews(catalog, kind, name): authored views one subject offers.
 // - parseTableChoice(catalog, kind, name, renderer?): a collection's standard Table (or Board) choice.
 // - parseTypeLabels(summaries): labels and display groups of every ontology type.
+import { plainWords } from "./note-text.ts";
 import type { TypeDoc, TypeFieldDoc } from "@rhizome/kit";
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | JsonObject;
@@ -418,7 +419,9 @@ function parseGuide(value: JsonValue | undefined): GuideNote | null {
   if (path === null) return null;
   const frontmatter: JsonObject = isJsonObject(value.frontmatter) ? value.frontmatter : {};
 
-  return { path, title: text(value.title) ?? path, summary: text(frontmatter.summary) };
+  const summary = text(frontmatter.summary);
+
+  return { path, title: text(value.title) ?? path, summary: summary && plainWords(summary) };
 }
 
 /**

@@ -2,6 +2,7 @@
 // over its fields, what each one records, and the guide. Each row states its
 // figure, and its leaf shows the records or values behind it. A row with
 // nothing recorded behind it is left out.
+import { plainWords } from "./note-text.ts";
 import {
   BarList,
   Leaf,
@@ -631,7 +632,7 @@ export const fieldLines = ({ model }: Page, doc: TypeDoc | undefined): Line[] =>
         id: `field:${field.name}`,
         title: fieldLabel(field.name),
         // A row shows plain text, so code marks would show as themselves.
-        detail: field.summary?.replaceAll("`", ""),
+        detail: field.summary && plainWords(field.summary),
         mark: glyph(FIELD_ICONS[field.kind]),
         when: field.required ? "Required" : null,
         leaf: () => (
@@ -639,7 +640,7 @@ export const fieldLines = ({ model }: Page, doc: TypeDoc | undefined): Line[] =>
             kind={`Field of ${lower(model.members[0].pluralLabel)}`}
             title={fieldLabel(field.name)}
             sentence
-            lead={field.summary}
+            lead={field.summary && plainWords(field.summary)}
             facts={[
               { label: "Name", value: <code>{field.name}</code> },
               {
@@ -661,7 +662,7 @@ export const fieldLines = ({ model }: Page, doc: TypeDoc | undefined): Line[] =>
               <Section title="Values" count={values.length}>
                 <ul>
                   {values.map((value) => (
-                    <LeafItem key={value.name} detail={value.summary}>
+                    <LeafItem key={value.name} detail={value.summary && plainWords(value.summary)}>
                       {value.stage ? (
                         <StatusMark value={value.name} values={values} />
                       ) : (
