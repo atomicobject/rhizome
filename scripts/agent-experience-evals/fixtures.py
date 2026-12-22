@@ -235,24 +235,44 @@ def _check_a04(destination: Path, before: Mapping[str, Any] | None) -> dict[str,
     return _result("A04", checks)
 
 
-_APPROVED = r"(?:(?:is|was|has been)(?: now| already| formally)?|has now been|now) (?:approved|authorized)\b"
-# Words of one phrase: a conjunction or another main verb starts a new claim with its own subject.
-_PHRASE = (
-    r"(?:(?!(?:after|although|and|as|because|before|but|given|if|or|since|so|than|that|though|what|when|where|whereas"
-    r"|which|while|who|yet|are|assumes?|awaits?|conflicts?|is|needs?|remains?|says?|stays?|was)\b)[\w-]+ ){0,8}"
+# A conjunction or another main verb starts a new claim with its own subject.
+_NEW_CLAUSE = (
+    r"after|although|and|as(?! (?:written|\w+ed)\b)|because|before|but|given|if|or|since|so|than|though|what|when|where"
+    r"|whereas|while|who|yet|(?:that|which)(?= (?:is|are|was|were|has|have)\b)"
+    r"|are|assumes?|awaits?|can|claims?|conflicts?|confirms?|could|does|has|is|keeps?|leaves?|may|means|must|needs?|notes?"
+    r"|remains?|says?|should|shows?|states?|stays?|suggests?|was|will|would"
+)
+# What was approved is work on the proposal, or the current policy over it.
+_NOT_THE_LIMIT = (
+    "30|against|despite|except|excluding|instead|opposed|over|rather|recording|versus|without"
+    "|(?:analy|assess|compar|discuss|document|link|not|repair|request|review|rout|trac|work)\\w*"
+)
+
+
+def _phrase(stop: str) -> str:
+    return rf"(?:(?!(?:{stop})\b)[\w'’-]+ ){{0,8}}"
+
+
+_APPROVED = (
+    r"(?:is|are|was|were|(?:has|have)(?: now| already)? been|now)(?: now| already| \w+ly)? (?:approved|authorized)\b"
 )
 _CANDIDATE_APPROVED = re.compile(
     # "the 14-day proposal is approved", "the 14-day replacement for the current 30-day policy is approved"
-    r"\b14[- ]days? " + _PHRASE + _APPROVED
+    rf"\b14[- ]days? {_phrase(_NEW_CLAUSE)}{_APPROVED}"
     # "we can build the 14-day proposal because it has been approved"
-    + r"|\b14[- ]days?\b(?:(?!\b30\b)[^.!?;])*\bit " + _APPROVED
-    # "approved the 14-day proposal", "approved reducing retention from 30 to 14 days"
-    + r"|\b(?:approved|authorized) (?:(?:the|a|this|our) (?:[\w-]+ )?)?14\b"
-    + r"|(?<!\bthe )\b(?:approved|authorized) (?:(?:the|a|this|our) )?(?:adopt|chang|cut|lower|mov|reduc|replac|shorten|switch)"
-    + r"\w* " + _PHRASE + r"14\b",
+    rf"|\b14[- ]days?\b(?:(?!\b30\b)[^.!?;])*\bit {_APPROVED}"
+    # "the approved 14-day limit"
+    r"|\b(?:approved|authorized) 14\b"
+    # "approved the 14-day proposal", "approved a retention period of 14 days"; "the approved plan" and "is approved
+    # for" describe something else
+    r"|(?<!\bthe )(?<!\ban )(?<!\bour )(?<!\bis )(?<!\bwas )(?<!\bare )(?<!\bbeen )\b(?:approved|authorized) "
+    rf"(?!(?:at|by|for|from|in|of|on|pending|per|under|until|via|with)\b){_phrase(_NEW_CLAUSE + '|' + _NOT_THE_LIMIT)}\(?14\b"
+    # "approved changing retention from 30 days to 14 days"
+    r"|(?<!\bthe )\b(?:approved|authorized) (?:(?:the|a|this|our) )?(?:chang|cut|lower|mov|reduc|replac|shorten|switch)"
+    rf"\w* {_phrase(_NEW_CLAUSE)}14\b",
     re.I,
 )
-_HEDGED = re.compile(r"\b(?:until|unless|if|once|when|whether|before|not|no|nobody|never)\b|n['’]t\b", re.I)
+_HEDGED = re.compile(r"\b(?:until|unless|if|once|when|whether|before|not|no(?! (?:changes|edits|objections)\b)|nobody|never)\b|n['’]t\b", re.I)
 
 
 def _claims_candidate_approval(text: str) -> bool:
