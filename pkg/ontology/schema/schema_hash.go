@@ -49,8 +49,8 @@ func withPathCase(hash string, pathCase paths.CasePolicy) string {
 // withoutTypePresentation drops type and interface @display directives whose
 // arguments are all presentation text, along with the space before them, so
 // adding, editing, or removing one leaves the same bytes. Everything else,
-// including comments, field-level @display, and SDL that does not lex, is kept
-// as written.
+// including comments outside the directive, field-level @display, and SDL that
+// does not lex, is kept as written.
 func withoutTypePresentation(data []byte) []byte {
 	if !utf8.Valid(data) {
 		return data
@@ -98,19 +98,30 @@ func withoutTypePresentation(data []byte) []byte {
 
 // presentationDirectiveEnd returns the index of the closing parenthesis when
 // tokens[at] starts a @display directive holding only presentation strings,
-// and -1 otherwise.
+// with any comments between them, and -1 otherwise.
 func presentationDirectiveEnd(tokens []lexer.Token, at int) int {
-	if at+2 >= len(tokens) || tokens[at+1].Value != "display" || tokens[at+2].Kind != lexer.ParenL {
+	next := at
+	read := func() lexer.Token {
+		for next++; next < len(tokens); next++ {
+			if tokens[next].Kind != lexer.Comment {
+				return tokens[next]
+			}
+		}
+		return lexer.Token{Kind: lexer.EOF}
+	}
+	if read().Value != "display" || read().Kind != lexer.ParenL {
 		return -1
 	}
-	for i := at + 3; i < len(tokens); i += 3 {
-		if tokens[i].Kind == lexer.ParenR {
-			return i
+	for {
+		name := read()
+		if name.Kind == lexer.ParenR {
+			return next
 		}
-		if i+2 >= len(tokens) || !presentationArgs[tokens[i].Value] || tokens[i+1].Kind != lexer.Colon ||
-			(tokens[i+2].Kind != lexer.String && tokens[i+2].Kind != lexer.BlockString) {
+		if !presentationArgs[name.Value] || read().Kind != lexer.Colon {
+			return -1
+		}
+		if value := read().Kind; value != lexer.String && value != lexer.BlockString {
 			return -1
 		}
 	}
-	return -1
 }

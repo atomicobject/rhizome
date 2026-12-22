@@ -3,6 +3,7 @@ package codeanchor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	pathpkg "path"
 	"path/filepath"
@@ -1271,7 +1272,8 @@ func (s *Service) updateIntelForMarkdownSource(ctx context.Context, path, conten
 	for i := range sections {
 		sections[i].UpdatedAt = mtime
 	}
-	mentions := s.resolveNoteMentions(ctx, intelPath, sections, content)
+	// Ingestion keeps the mentions that resolved when a lookup fails.
+	mentions, _ := s.resolveNoteMentions(ctx, intelPath, sections, content)
 	return intel.ReplaceIntelDocSections(ctx, intelPath, sections, mentions, ftsRows)
 }
 
@@ -1297,34 +1299,38 @@ type intelAnchorsByPathsLookup interface {
 }
 
 // NoteMentions resolves a note's code mentions against the current code index
-// and returns them under the note's indexed path, without its sections.
-func (s *Service) NoteMentions(ctx context.Context, notePath, content string) IntelDocReplace {
+// and returns them under the note's indexed path, without its sections. It fails
+// when a lookup fails, so a caller never replaces good mentions with fewer.
+func (s *Service) NoteMentions(ctx context.Context, notePath, content string) (IntelDocReplace, error) {
 	note := IntelDocReplace{Path: string(paths.NormalizeNotePath(notePath))}
 	if len(extractMentionCandidates(note.Path, content)) == 0 {
-		return note
+		return note, nil
 	}
 	sections, _, _ := extractMarkdownIntelDocSections(note.Path, content)
-	note.Mentions = s.resolveNoteMentions(ctx, note.Path, sections, content)
-	return note
+	var err error
+	note.Mentions, err = s.resolveNoteMentions(ctx, note.Path, sections, content)
+	return note, err
 }
 
-func (s *Service) resolveNoteMentions(ctx context.Context, intelPath string, sections []IntelDocSection, content string) []IntelEdge {
+// resolveNoteMentions returns the mentions it could resolve, and an error when
+// a lookup failed and some may be missing.
+func (s *Service) resolveNoteMentions(ctx context.Context, intelPath string, sections []IntelDocSection, content string) ([]IntelEdge, error) {
 	started := time.Now()
 	defer func() {
 		indexingperf.ObserveLatency(ctx, indexingperf.NoteindexMentionsResolve, time.Since(started))
 	}()
 	lookup, ok := s.store.(intelNoteMentionLookup)
 	if !ok || len(sections) == 0 {
-		return nil
+		return nil, nil
 	}
 	srcSectionID := sections[0].SectionID
 	if srcSectionID == "" {
-		return nil
+		return nil, nil
 	}
 
 	candidates := extractMentionCandidates(intelPath, content)
 	if len(candidates) == 0 {
-		return nil
+		return nil, nil
 	}
 	indexingperf.ObserveSample(ctx, indexingperf.NoteindexMentionsCandidates, int64(len(candidates)))
 
@@ -1341,6 +1347,7 @@ func (s *Service) resolveNoteMentions(ctx context.Context, intelPath string, sec
 		uniqueTargets = append(uniqueTargets, c.TargetPath)
 	}
 
+	var lookupErrs []error
 	var anchorsByPath map[string][]IntelAnchor
 	var failedTargets map[string]bool
 	if len(uniqueTargets) > 0 {
@@ -1353,6 +1360,7 @@ func (s *Service) resolveNoteMentions(ctx context.Context, intelPath string, sec
 				batch, err := batchLookup.IntelAnchorsByPaths(ctx, chunk)
 				if err != nil {
 					indexingperf.AddCount(ctx, indexingperf.NoteindexMentionsLookupError, 1)
+					lookupErrs = append(lookupErrs, err)
 					if failedTargets == nil {
 						failedTargets = make(map[string]bool, len(chunk))
 					}
@@ -1371,6 +1379,7 @@ func (s *Service) resolveNoteMentions(ctx context.Context, intelPath string, sec
 				anchors, err := lookup.IntelAnchorsByPath(ctx, target)
 				if err != nil {
 					indexingperf.AddCount(ctx, indexingperf.NoteindexMentionsLookupError, 1)
+					lookupErrs = append(lookupErrs, err)
 					if failedTargets == nil {
 						failedTargets = make(map[string]bool)
 					}
@@ -1455,6 +1464,7 @@ func (s *Service) resolveNoteMentions(ctx context.Context, intelPath string, sec
 				anchors, err := lookup.IntelAnchorsBySymbol(ctx, c.Symbol, 250)
 				if err != nil {
 					indexingperf.AddCount(ctx, indexingperf.NoteindexMentionsLookupError, 1)
+					lookupErrs = append(lookupErrs, err)
 					entry = symbolLookupEntry{failed: true}
 				} else {
 					indexingperf.ObserveSample(ctx, indexingperf.NoteindexMentionsLookupSymbolResults, int64(len(anchors)))
@@ -1490,7 +1500,7 @@ func (s *Service) resolveNoteMentions(ctx context.Context, intelPath string, sec
 	}
 
 	indexingperf.ObserveSample(ctx, indexingperf.NoteindexMentionsEdges, int64(len(out)))
-	return out
+	return out, errors.Join(lookupErrs...)
 }
 
 func matchesTailQualifier(anchorPath, qualifier string) bool {

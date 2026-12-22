@@ -66,6 +66,23 @@ func TestPublicGraphQLStopsWaitingForNewerIndex(t *testing.T) {
 	require.Less(t, time.Since(started), queryPublicationWait/2)
 }
 
+func TestPublicGraphQLRejectsSchemaReplacedWhileWaiting(t *testing.T) {
+	srv, fixture := newGraphQLReadCacheServer(t)
+	setReady := func(ready int) error {
+		_, err := fixture.intelStore.DB().Exec("UPDATE ontology_schema_state SET ready = ?", ready)
+		return err
+	}
+	require.NoError(t, setReady(0))
+	written := make(chan error, 1)
+	time.AfterFunc(exactNoteAvailabilityPollInterval/2, func() {
+		renameQueryFixturePlan(t, fixture)
+		written <- setReady(1)
+	})
+	reply := postGraphQL(t, srv, map[string]any{"query": `{ plan(first: 2) { path } }`})
+	require.NoError(t, <-written)
+	require.Equal(t, http.StatusServiceUnavailable, reply.status, string(reply.body))
+}
+
 func TestPublicGraphQLWaitsForPendingSchemaPublication(t *testing.T) {
 	for name, query := range map[string]string{
 		"typed root":    `{ updatedPlan(first: 2) { path } }`,

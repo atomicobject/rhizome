@@ -54,6 +54,7 @@ The three fixes above, merged after an Astra review.
 ## Actual Delivered
 
 - `pkg/ontology/schema/schema_hash.go` computes both hashes. Vaults without type labels keep their old hash.
+- Only a type that lists `Section` among its interfaces takes the Section fields. Label text no longer adds them. Materialization version 33 rebuilds saved rows once.
 - `pkg/app/indexcore/publish.go` publishes the ontology before `index_code`, and `note_mentions.go` replaces the mentions of the ingested notes once code is current. An ontology build failure is reported after code is indexed, as before. A failed ontology write now ends the run before code is indexed, because it cancels the shared writer.
 - `pkg/app/web/ontology.go` waits for a pending publication through `awaitPublishedQuerySchema`.
 - A label-only edit in a running app still tells open pages to reload the schema.
@@ -76,13 +77,14 @@ A disposable clone of this repository, embeddings off, on an Apple silicon Mac. 
 
 The mention refresh took 46 to 61 ms in an ordinary run and 111 to 127 ms in recovery runs that checked every note. The slowest new run (0.80 s, 18.2 s) was the first launch of a freshly built binary, with the round 1 review fixes.
 
-The first start after upgrading rebuilds the ontology once in a vault that has type labels, because the saved hash included them. Typed reads waited 5.6 seconds in that run.
+The first start after upgrading rebuilds the ontology once, because the materialization version changed. Typed reads waited 5.6 seconds for a full rebuild in this repository.
 
 ## Review Ledger
 
 | Round | Reviewer | Head | Verdict | Findings and resolution |
 | --- | --- | --- | --- | --- |
 | 1 | Codex GPT-6.3 Astra (xhigh) | `572e5660e` | `CHANGES` | R1 (blocker): a display group named `Section` could add fields to a type. Section detection now reads only the interface list. R2: the wait now bounds every database read and stops when a newer Rhizome wrote the index. R3: a failed ontology write cancels the shared writer, so code cannot be indexed after it; the docs now limit the promise to build failures. R4: the embedding signature uses the type name in place of its label. R5: the refresh replaces a note's mentions. R6: the refresh stops on cancellation. Both nits fixed. |
+| 2 | Codex GPT-6.3 Astra (xhigh) | `92b59e0c8` | `CHANGES` | R1 to R6 resolved for their original cases. R7 (blocker): the Section fix changes fields for the same schema hash, so the materialization version moves to 33. R8: a failed lookup during the refresh now fails the run, so recovery repairs it. R9: a request that waited checks the schema on disk again before it runs. R10: comments between label arguments no longer count as a schema change. R11: comment corrected. |
 
 ## Deviations
 

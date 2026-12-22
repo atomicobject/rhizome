@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -961,13 +962,16 @@ func (s *Server) awaitPublishedQuerySchema(ctx context.Context, store *semdb.Sto
 	defer cancel()
 	ticker := time.NewTicker(exactNoteAvailabilityPollInterval)
 	defer ticker.Stop()
-	for {
+	for waited := false; ; waited = true {
 		err := s.requirePublishedQuerySchema(ctx, store, schema)
-		if err == nil || store == nil || errors.Is(err, ontology.ErrFutureOntologyMaterialization) {
+		if (err == nil && !waited) || store == nil || errors.Is(err, ontology.ErrFutureOntologyMaterialization) {
 			return err
 		}
 		if defs, defsErr := s.ontologyDefinitions(); defsErr != nil || defs == nil || defs.schema.Hash != schema.Hash {
-			return err
+			return cmp.Or(err, fmt.Errorf("%w: ontology schema changed while waiting", errIndexInitializing))
+		}
+		if err == nil {
+			return nil
 		}
 		select {
 		case <-ctx.Done():

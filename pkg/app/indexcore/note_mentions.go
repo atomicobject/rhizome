@@ -1,7 +1,9 @@
 package indexcore
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -42,6 +44,7 @@ func refreshNoteMentions(ctx context.Context, service *anchors.Service, store *s
 	}
 	return indexingperf.RunPhase(ctx, "refresh_note_mentions", func(ctx context.Context) error {
 		resolved := make([]anchors.IntelDocReplace, len(notes))
+		failed := make([]error, len(notes))
 		jobs := make(chan int)
 		var workers sync.WaitGroup
 		for range min(codeintel.ClampIndexWorkers(runtime.GOMAXPROCS(0)), len(notes)) {
@@ -55,7 +58,7 @@ func refreshNoteMentions(ctx context.Context, service *anchors.Service, store *s
 					} else {
 						continue
 					}
-					resolved[i] = service.NoteMentions(ctx, notes[i].RelPath, string(content))
+					resolved[i], failed[i] = service.NoteMentions(ctx, notes[i].RelPath, string(content))
 				}
 			})
 		}
@@ -69,8 +72,8 @@ func refreshNoteMentions(ctx context.Context, service *anchors.Service, store *s
 		}
 		close(jobs)
 		workers.Wait()
-		if err := ctx.Err(); err != nil {
-			return err
+		if err := cmp.Or(ctx.Err(), errors.Join(failed...)); err != nil {
+			return fmt.Errorf("resolve note mentions: %w", err)
 		}
 		resolved = slices.DeleteFunc(resolved, func(note anchors.IntelDocReplace) bool { return note.Path == "" })
 		if err := writer.SubmitMaintenance(ctx, func(ctx context.Context) error {

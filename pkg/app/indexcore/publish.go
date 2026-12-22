@@ -350,8 +350,8 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		return writer.FlushAndWait(ctx)
 	}
 	// Notes and the ontology publish before code, which is usually the longest
-	// phase, so typed reads stop waiting as early as possible. A failure in
-	// either still lets code indexing finish before it is reported.
+	// phase, so typed reads stop waiting as early as possible. A failure to
+	// build either is reported after code indexing finishes.
 	err = indexingperf.RunPhase(ctx, "ingest_notes", func(ctx context.Context) error {
 		var err error
 		result.Notes, err = codeintel.IngestMarkdownCandidatesWithSources(ctx, service, writer, request.NoteMetadata, vp.Root(), noteCandidates, sources, progress)

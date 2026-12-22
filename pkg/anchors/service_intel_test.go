@@ -486,10 +486,22 @@ func TestService_IntelNoteExtraction_StoresMentionsEdges(t *testing.T) {
 
 	// Resolving again replaces the note's mentions, so one that no longer
 	// resolves does not outlive the refresh.
-	require.NoError(t, store.ReplaceIntelMentions(ctx, []codeanchor.IntelDocReplace{svc.NoteMentions(ctx, "notes/foo.md", "# Foo\nSee @elsewhere.types.Item\n")}))
+	refresh := func(content string) {
+		note, err := svc.NoteMentions(ctx, "notes/foo.md", content)
+		require.NoError(t, err)
+		require.NoError(t, store.ReplaceIntelMentions(ctx, []codeanchor.IntelDocReplace{note}))
+	}
+	refresh("# Foo\nSee @elsewhere.types.Item\n")
 	require.Zero(t, mentions())
-	require.NoError(t, store.ReplaceIntelMentions(ctx, []codeanchor.IntelDocReplace{svc.NoteMentions(ctx, "notes/foo.md", "# Foo\nSee @embeddings.codeindex.types.Item\n")}))
+	refresh("# Foo\nSee @embeddings.codeindex.types.Item\n")
 	require.Equal(t, 1, mentions())
+
+	// A failed lookup must not read as a note without mentions.
+	require.NoError(t, store.Close())
+	for _, content := range []string{"# Foo\nSee @embeddings.codeindex.types.Item\n", "# Foo\nSee [Item](pkg/embeddings/codeindex/types.go#Item)\n"} {
+		_, err := svc.NoteMentions(ctx, "notes/foo.md", content)
+		require.Error(t, err)
+	}
 }
 
 func TestService_RebuildCallEdgesFromRefs(t *testing.T) {

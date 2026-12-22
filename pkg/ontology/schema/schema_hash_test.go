@@ -28,6 +28,7 @@ func TestSchemaHashIgnoresOnlyTypePresentation(t *testing.T) {
 	for name, display := range map[string]string{
 		"singular and plural": ` @display(singular: "Café", plural: "Cafés")`,
 		"own line":            "\n  @display(singular: \"Spot\", group: \"Travel\")",
+		"comment inside":      " @display(singular: \"Spot\", # shown in lists\n  plural: \"Spots\")",
 		"block string":        ` @display(plural: """Many places""")`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -60,9 +61,9 @@ func TestDisplayTextDoesNotImplementSection(t *testing.T) {
 	root := t.TempDir()
 	dir := OntologyDir(root)
 	require.NoError(t, os.MkdirAll(dir, 0o755))
-	load := func(group string) (hash string, fields []string) {
+	load := func(node, group string) (hash string, fields []string) {
 		t.Helper()
-		sdl := "interface Named {\n  name: String\n}\ntype Place implements Named @node(paths: [\"places/*.md\"]) @display(group: \"" + group + "\") {\n  name: String\n  level: Int\n  children: [String!]\n}\n"
+		sdl := "interface Named {\n  name: String\n}\ntype Place implements Named @node(paths: [\"places/*.md\"]" + node + ") @display(group: \"" + group + "\") {\n  name: String\n  level: Int\n  children: [String!]\n}\n"
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "schema.graphql"), []byte(sdl), 0o644))
 		schema, err := LoadSchema(root)
 		require.NoError(t, err)
@@ -71,10 +72,12 @@ func TestDisplayTextDoesNotImplementSection(t *testing.T) {
 		}
 		return schema.Hash, fields
 	}
-	workHash, workFields := load("Work")
-	sectionHash, sectionFields := load("Section")
+	workHash, workFields := load("", "Work")
+	sectionHash, sectionFields := load("", "Section")
 	require.Equal(t, workHash, sectionHash)
 	require.Equal(t, workFields, sectionFields)
+	_, labelFields := load(`, label: "Section"`, "Work")
+	require.Equal(t, workFields, labelFields)
 }
 
 func TestWithoutTypePresentationKeepsUnlexableSource(t *testing.T) {
