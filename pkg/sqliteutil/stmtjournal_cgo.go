@@ -15,9 +15,9 @@ import "C"
 // Keep statement journals in memory however large they grow. By default, once
 // one statement passes 64 KiB the journal is a file for the rest of the
 // transaction, and later statements that need one write original pages to it.
-// A larger threshold is no safe middle ground: over 128 KiB, SQLite's unix
-// layer cuts the spill write short and the statement fails with "database or
-// disk is full". One statement can therefore hold as much memory as the
+// A large threshold is no safe middle ground: SQLite spills what it holds with
+// one write, its unix layer cuts a write to less than 128 KiB, and the statement
+// fails with "database or disk is full". One statement can therefore hold as much memory as the
 // existing pages it rewrites, until it finishes. Like memory statistics, SQLite
 // accepts this setting only before it initializes.
 const stmtJournalNeverSpill = -1

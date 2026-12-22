@@ -12,9 +12,9 @@ func TestStatementJournalSettingIsAccepted(t *testing.T) {
 	}
 }
 
-// Any threshold over 128 KiB fails here on macOS and Linux with "database or
-// disk is full": SQLite writes the journal's first chunk, which is as large as
-// the threshold, with one call that its unix layer cuts short.
+// With a 64 MiB threshold this failed on macOS and Linux with "database or disk
+// is full": SQLite spilled the 64 MiB it held with one write, and its unix layer
+// cuts a write to less than 128 KiB.
 func TestStatementThatRewritesManyPagesSucceeds(t *testing.T) {
 	tx, err := openCancellationDB(t).Begin()
 	if err != nil {
