@@ -68,6 +68,7 @@ Drew asked for agent chat that is quiet and good to look at, the same in every p
 - 2026-12-22T16:49:26Z: At `61d6ac154` the web unit tests, lint, type check, Go tests for the touched packages, `make build`, the chat, citation, task, and phone browser tests, and a live Antigravity steer pass.
 - 2026-12-22T17:05:44Z: Drew decided that subscriptions stay on the person's own computer and that a hosted Rhizome will use API keys. [[harness]] and the [[coding-agent-harness]] spec record the rule, so the sign-ins need no redesign here.
 - 2026-12-22T17:26:27Z: A last Astra review of the unreviewed fixes found 3 timing defects, all around an agent that dies early in a turn: Retry lost its note, a second window kept showing Stop, and a late start event could hold up the retried turn. Each has a test that failed before its fix.
+- 2026-12-22T17:38:13Z: Astra's re-check found the late start event still possible when Antigravity rejects a message, and a Stop that a slow database write could lose. The rule is now the same for every agent: a turn that was announced ends with an ordered event or a closed connection. Greptile's four comments are fixed too.
 
 ## Deviations
 

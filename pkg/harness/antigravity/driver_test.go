@@ -385,6 +385,26 @@ func TestCommandOutputIsBounded(t *testing.T) {
 	require.LessOrEqual(t, len(event.Output), harness.MaxOutputBytes)
 }
 
+// The caller settles an error from SendTurn at once, which could be before it
+// reads the announced start; an ordered completion cannot be.
+func TestAPromptAgyRejectsEndsItsTurnWithAnEvent(t *testing.T) {
+	for _, response := range []string{
+		`{"jsonrpc":"2.0","id":3,"error":{"code":-32603,"message":"quota exceeded"}}`,
+		`{"jsonrpc":"2.0","id":3,"result":"quota exceeded"}`,
+	} {
+		script, session := started(t, harness.SessionOptions{Cwd: "/vault"})
+		reply(script, response)
+		require.NoError(t, session.SendTurn(context.Background(), "work"))
+		events := collect(session.Events(), harness.EventTurnCompleted)
+		require.Equal(t, harness.EventTurnStarted, events[0].Kind)
+		last := events[len(events)-1]
+		require.Equal(t, events[0].TurnID, last.TurnID)
+		require.Equal(t, harness.PhaseFailed, last.Phase)
+		require.NotEmpty(t, last.Reason)
+		require.NoError(t, session.Stop())
+	}
+}
+
 // brokenPipe is a connection whose agy is gone before its reader sees EOF.
 type brokenPipe struct {
 	*harnesstest.ScriptedIO

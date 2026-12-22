@@ -14,9 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// newUnnamedChat opens a chat whose first turn, "work", the harness has but
-// has not named yet.
-func newUnnamedChat(t *testing.T) steerChat {
+func newIdleChat(t *testing.T) steerChat {
 	t.Helper()
 	env := setTestSettings(t, Settings{Harness: harness.KindCodex})
 	chat := steerChat{ctx: vaultconfig.WithEnv(context.Background(), env), fake: newFakeHarness(), vaultPath: t.TempDir()}
@@ -27,7 +25,15 @@ func newUnnamedChat(t *testing.T) steerChat {
 	created, err := chat.service.CreateSession(chat.ctx, "Unnamed")
 	require.NoError(t, err)
 	chat.sessionID = created.Session.ID
-	_, err = chat.service.SendMessage(chat.ctx, chat.sessionID, "work")
+	return chat
+}
+
+// newUnnamedChat opens a chat whose first turn, "work", the harness has but
+// has not named yet.
+func newUnnamedChat(t *testing.T) steerChat {
+	t.Helper()
+	chat := newIdleChat(t)
+	_, err := chat.service.SendMessage(chat.ctx, chat.sessionID, "work")
 	require.NoError(t, err)
 	require.Equal(t, "work", receive(t, chat.fake.session.turns))
 	return chat
@@ -100,4 +106,29 @@ func TestRetryRefusesAMessageWhoseAttachmentIsGone(t *testing.T) {
 	_, err = chat.service.Retry(chat.ctx, chat.sessionID, "")
 	require.ErrorContains(t, err, "Attachment notes.pdf is no longer available. Attach it again.")
 	require.False(t, chat.service.turnRunning(chat.sessionID))
+}
+
+// dispatchHeldStore holds a turn's dispatch write until the turn is canceled.
+type dispatchHeldStore struct {
+	chatStore
+	writing chan struct{}
+}
+
+func (s dispatchHeldStore) MarkDispatched(ctx context.Context, _ string) error {
+	close(s.writing)
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestStopDuringTheDispatchWriteSendsNothing(t *testing.T) {
+	chat := newIdleChat(t)
+	held := dispatchHeldStore{chatStore: chat.service.store, writing: make(chan struct{})}
+	chat.service.store = held
+	_, err := chat.service.SendMessage(chat.ctx, chat.sessionID, "stop me")
+	require.NoError(t, err)
+	receive(t, held.writing)
+	require.NoError(t, chat.service.Interrupt(chat.ctx, chat.sessionID))
+	chat.settled(t)
+	require.Empty(t, chat.fake.session.interrupts, "the harness has no turn to interrupt")
+	require.Empty(t, chat.fake.session.turns, "the message was not sent")
 }

@@ -422,13 +422,15 @@ func (s *session) completeTurn(message rpcMessage) {
 	var err error
 	var response promptResponse
 	if message.Error != nil {
-		err = harness.Phase(harness.ErrTurnStart, fmt.Errorf("session/prompt: %w", message.Error))
+		err = fmt.Errorf("session/prompt: %w", message.Error)
 	} else if len(message.Result) > 0 {
-		if decodeErr := json.Unmarshal(message.Result, &response); decodeErr != nil {
-			err = harness.Phase(harness.ErrDecode, decodeErr)
-		}
+		err = json.Unmarshal(message.Result, &response)
 	}
-	if err == nil {
+	// The turn is announced, so it ends with an event, in order after its
+	// start. An error from SendTurn could reach the caller before either.
+	if err != nil {
+		s.emit(harness.Event{Kind: harness.EventTurnCompleted, SessionID: sessionID, TurnID: turnID, Status: "failed", Phase: harness.PhaseFailed, Reason: err.Error()})
+	} else {
 		usage := harness.TokenUsage{
 			InputTokens: response.Usage.InputTokens, CachedInputTokens: response.Usage.CachedReadTokens,
 			OutputTokens: response.Usage.OutputTokens, ReasoningOutputTokens: response.Usage.ThoughtTokens,
@@ -444,7 +446,7 @@ func (s *session) completeTurn(message rpcMessage) {
 		s.emit(harness.Event{Kind: harness.EventTurnCompleted, SessionID: sessionID, TurnID: turnID, Status: status, Phase: phase, Reason: response.StopReason})
 	}
 	if done != nil {
-		done <- err
+		done <- nil
 	}
 }
 

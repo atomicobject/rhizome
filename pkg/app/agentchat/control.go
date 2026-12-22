@@ -51,6 +51,10 @@ func (s *Service) sendTurn(session Session, live *liveSession, turn *turnState, 
 	defer turn.cancel()
 	defer close(turn.sendDone)
 	err := live.session.SetModel(turn.ctx, turn.model, turn.effort)
+	if err == nil {
+		// Before the check below, so a Stop during the write still stops it.
+		err = s.store.MarkDispatched(turn.ctx, turn.record.id)
+	}
 	live.steering.Lock()
 	s.mu.Lock()
 	interrupted := turn.interrupted
@@ -64,9 +68,6 @@ func (s *Service) sendTurn(session Session, live *liveSession, turn *turnState, 
 	}
 	if !started {
 		return
-	}
-	if err == nil {
-		err = s.store.MarkDispatched(turn.ctx, turn.record.id)
 	}
 	sent := err == nil
 	if sent {
@@ -138,7 +139,7 @@ func (s *Service) retryDelivery(sessionID string, generation int) {
 // with the events a harness interrupt would leave.
 func (s *Service) endInterruptedTurn(sessionID string, live *liveSession, turn *turnState) {
 	turnID := turn.record.id
-	finished, woken := s.finishLiveTurn(live, turn, turnOutcome{status: statusCancelled, requestStatus: statusCancelled},
+	finished, woken := s.finishLiveTurn(live, turn, turnOutcome{status: statusCancelled, requestStatus: statusCancelled, notStarted: true, refused: true},
 		Event{SessionID: sessionID, Type: "interrupt-requested", Result: &EventResult{Status: "requested", TurnID: turnID}},
 		Event{SessionID: sessionID, Type: string(harness.EventTurnCompleted), Result: &EventResult{Status: "interrupted", TurnID: turnID}},
 	)
