@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { isString } from "../api/parse";
@@ -89,6 +89,31 @@ export type ConfiguredViewProps = {
   /** A status line above the rows, such as why only some records show. */
   notice?: ReactNode;
 };
+
+/**
+ * The page's handlers under one identity. Each move to another record changes
+ * the address and draws the page again, and its rows must not follow.
+ */
+function useStableHandlers(
+  handlers: Pick<ConfiguredViewProps, "onOpenRow" | "onStageOps" | "onOpenIssues">,
+) {
+  const latest = useRef(handlers);
+
+  useLayoutEffect(() => {
+    latest.current = handlers;
+  });
+
+  const [stages, opensIssues] = [Boolean(handlers.onStageOps), Boolean(handlers.onOpenIssues)];
+
+  return useMemo<typeof handlers>(
+    () => ({
+      onOpenRow: (...args) => latest.current.onOpenRow(...args),
+      onStageOps: stages ? (ops) => latest.current.onStageOps?.(ops) : undefined,
+      onOpenIssues: opensIssues ? (scope) => latest.current.onOpenIssues?.(scope) : undefined,
+    }),
+    [opensIssues, stages],
+  );
+}
 
 export function ConfiguredView({
   view,
@@ -185,7 +210,15 @@ export function ConfiguredView({
     return { ...execution, rows: stagedRows };
   }, [execution, stagedRows]);
 
-  const visibleColumns = columns.filter((column) => visibleFields.includes(column.field));
+  const visibleKey = visibleFields.join("\n");
+
+  const visibleColumns = useMemo(() => {
+    const shown = new Set(visibleKey.split("\n"));
+
+    return columns.filter((column) => shown.has(column.field));
+  }, [columns, visibleKey]);
+
+  const handlers = useStableHandlers({ onOpenRow, onStageOps, onOpenIssues });
   const stagedCount = stagedChangeCount(execution?.rows ?? [], editSession);
   const pageInfo = execution?.pageInfo;
 
@@ -211,10 +244,8 @@ export function ConfiguredView({
         showStagedEdits,
         editSession,
         vaultKey,
-        onStageOps,
-        onOpenRow,
+        ...handlers,
         issueCounts,
-        onOpenIssues,
         onSort: (column: ViewTableColumn, additive = false) =>
           resetPage({
             sort: nextSort(effectiveSort(state, rendererExecution.state), column.field, additive),

@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 
-import { recordFromViewParams, useRecordLocation, withRecord } from "./recordLocation";
+import { recordFromViewParams, recordHref, useRecordLocation, withRecord } from "./recordLocation";
 
 afterEach(() => window.history.replaceState({}, "", "/"));
 
@@ -35,4 +35,12 @@ it("adds a history entry only when asked, and never writes for a hidden tab", ()
   rerender({ active: false });
   act(() => result.current.onRecordChange("d.md", { replace: true }));
   expect(window.location.search).toBe("?type=Effort&record=c.md");
+});
+
+it("links to a record without the one the list has open", () => {
+  window.history.replaceState({}, "", "/notes/effort?view=table&record=a.md");
+
+  expect(recordHref({ ref: { notePath: "b.md", kind: "NOTE" }, path: "b.md", title: "B" })).toBe(
+    "/notes/effort?view=table&note=b.md",
+  );
 });

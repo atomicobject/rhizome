@@ -1387,7 +1387,7 @@ button.configured-card__tag:hover {
   }
 
   .configured-view__board-columns {
-    --board-column: calc(100cqw - 92px);
+    --board-column: calc(var(--ledger-width) - 92px);
   }
 
   .configured-view__board-column {

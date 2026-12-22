@@ -11,7 +11,7 @@ import type {
   ViewTableColumn,
   ViewTableRow,
 } from "../api/types";
-import { buildNoteWebHref } from "../lib/content";
+import { recordHref } from "../views/recordLocation";
 import { displayTitle } from "../lib/labels";
 import { sendToChatPane } from "./ChatDrawer";
 import { recordId, titleWithoutId } from "./collectionRows";
@@ -199,7 +199,7 @@ export function ConfiguredViewLeaf({
             <LeafAction
               icon={<ArrowUpRight aria-hidden />}
               shortcut="Enter"
-              href={buildNoteWebHref(publicWorkspaceRef(row.ref))}
+              href={recordHref(row)}
               onOpen={({ beside }) => onOpenRow(row, beside ? "beside" : "activate")}
             >
               Open

@@ -178,6 +178,52 @@ describe("ConfiguredView shell interactions", () => {
     expect(onOpenRow).toHaveBeenLastCalledWith(rows[0]);
   });
 
+  it("draws only the rows it moves between when the open record changes the address", () => {
+    let draws = 0;
+
+    const counted: ViewTableRow = {
+      ref: { notePath: "notes/counted.md", kind: "NOTE" },
+      path: "notes/counted.md",
+      title: "Counted",
+      fields: { area: "North" },
+    };
+
+    // A row reads this for its values' tooltips each time it is drawn.
+    Object.defineProperty(counted, "readOnlyReason", { get: () => void draws++ });
+
+    const execution = response({
+      rows: [...rows, counted],
+      columns: [
+        { field: "title", label: "Title" },
+        { field: "area", label: "Area" },
+      ],
+    });
+
+    // As the page does: new handlers and a new address each time it is drawn.
+    const page = (record: string) => (
+      <ConfiguredView
+        view={view}
+        execution={execution}
+        loading={false}
+        error={null}
+        state={{}}
+        onStateChange={() => {}}
+        onRefresh={() => {}}
+        location={{ record, onRecordChange: () => {} }}
+        onOpenRow={() => {}}
+        onStageOps={async () => {}}
+        onOpenIssues={() => {}}
+      />
+    );
+
+    const { rerender } = render(page("notes/alpha.md"));
+    expect(draws).toBeGreaterThan(0);
+    draws = 0;
+    rerender(page("notes/bravo.md"));
+    expect(rowTitle("Bravo")).toHaveAttribute("aria-current", "true");
+    expect(draws).toBe(0);
+  });
+
   it("takes a click on a value as a click on its row", () => {
     const onOpenRow = vi.fn();
 

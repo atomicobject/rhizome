@@ -1,8 +1,7 @@
 import { memo, type ReactNode } from "react";
 
-import { publicWorkspaceRef } from "../api/client";
 import type { ViewExecuteResponse, ViewTableRow } from "../api/types";
-import { buildNoteWebHref } from "../lib/content";
+import { recordHref } from "../views/recordLocation";
 import { countOf, displayTitle } from "../lib/labels";
 import type { CollectionProps } from "./collectionProps";
 import { titleWithoutId } from "./collectionRows";
@@ -101,7 +100,7 @@ export const ConfiguredViewCard = memo(function ConfiguredViewCard(props: Props)
   return (
     <Card
       id={id}
-      href={buildNoteWebHref(publicWorkspaceRef(row.ref))}
+      href={recordHref(row)}
       onOpen={({ beside }) => props.onOpenRow(row, beside ? "beside" : "activate")}
       busy={props.busy}
       draggable={props.draggable && !props.busy}

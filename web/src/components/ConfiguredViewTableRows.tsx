@@ -1,7 +1,6 @@
 import { ArrowUpRight } from "lucide-react";
 import { createContext, memo, type ReactNode, use } from "react";
 
-import { publicWorkspaceRef } from "../api/client";
 import type {
   OntologyEditOp,
   OntologyEditSessionResponse,
@@ -11,7 +10,7 @@ import type {
   ViewTableColumn,
   ViewTableRow,
 } from "../api/types";
-import { buildNoteWebHref } from "../lib/content";
+import { recordHref } from "../views/recordLocation";
 import { displayTitle } from "../lib/labels";
 import { titleWithoutId } from "./collectionRows";
 import { ConfiguredTableCellContent } from "./ConfiguredTableCell";
@@ -206,7 +205,7 @@ export const ConfiguredViewTableRow = memo(function ConfiguredViewTableRow(props
       className={`configured-view__row${checked ? " is-checked" : ""}${props.dragging ? " is-dragging" : ""}${props.dropClass}`}
       data-rhizome-cite={JSON.stringify(rowTarget(row, capabilities))}
       busy={pending}
-      href={buildNoteWebHref(publicWorkspaceRef(row.ref))}
+      href={recordHref(row)}
       onOpen={({ beside }) => props.onOpenRow(row, beside ? "beside" : "activate")}
       shortcuts={`Enter ArrowUp ArrowDown X F2${props.reorderEnabled ? " Alt+ArrowUp Alt+ArrowDown" : ""}`}
       wrap={props.wrapTitles}

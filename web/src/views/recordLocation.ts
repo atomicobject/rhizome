@@ -2,8 +2,11 @@
 // param `record`, so Back, a copied link, and a restored tab return to it.
 import { useEffect, useMemo, useRef } from "react";
 
+import { publicWorkspaceRef } from "../api/client";
+import type { ViewTableRow } from "../api/types";
 import { notifyLocationChange } from "../components/locationStore";
 import type { RecordLocation } from "../components/useCollectionSelection";
+import { buildNoteWebHref } from "../lib/content";
 
 const RECORD_PARAM = "record";
 
@@ -21,6 +24,10 @@ export function withRecord(href: string, record: string | null) {
 
   return `${url.pathname}${url.search}${url.hash}`;
 }
+
+/** A link to a list's record in full, without the one the list has open. */
+export const recordHref = (row: ViewTableRow) =>
+  withRecord(buildNoteWebHref(publicWorkspaceRef(row.ref)), null);
 
 /** Reads the open record from the page's view params, and writes it back to the URL. */
 export function useRecordLocation(
