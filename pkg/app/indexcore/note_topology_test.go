@@ -65,12 +65,13 @@ func (f *fixture) useAllFormats(t *testing.T) {
 	require.NoError(t, err)
 	f.request.NoteMetadata, err = notemeta.NewIndexer(formats)
 	require.NoError(t, err)
-	f.request.VaultDefinition.Includes = []string{"notes/*"}
+	f.request.VaultDefinition.Includes = []string{"notes/**", "notes/*.json"}
 }
 
 // writeStamped fixes the modification time so two vaults store equal rows.
 func (f *fixture) writeStamped(t *testing.T, name, body string) {
 	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(f.root, "notes", name)), 0o755))
 	writeFixtureNote(t, f, "notes/"+name, body)
 	stamp := time.Unix(1_700_000_000, 0)
 	require.NoError(t, os.Chtimes(filepath.Join(f.root, "notes", name), stamp, stamp))
@@ -112,6 +113,9 @@ func (f *fixture) requireMatchesRebuild(t *testing.T, notes map[string]string, l
 	gotState, err := f.store.GetNoteMetadataState(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, wantState.RawNotesHash, gotState.RawNotesHash, label)
+	indexed, err := f.store.AllNoteMetadataPaths(t.Context())
+	require.NoError(t, err)
+	require.Len(t, indexed, len(notes), "%s: every note is indexed", label)
 	require.True(t, gotState.Ready, label)
 }
 
