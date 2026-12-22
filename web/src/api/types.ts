@@ -930,7 +930,7 @@ export type AgentMessage = {
   citations?: ChatCitation[];
   /** The id the browser gave its send, so a retry of the same send is recognized. */
   clientSubmissionId?: string;
-  /** Sent while a turn runs that cannot take it; it starts the next turn. */
+  /** Waits for a turn of its own behind the running turn; a steered message is not queued. */
   queued?: boolean;
   createdAt: string;
 };
@@ -942,8 +942,6 @@ export type AgentEvent = {
   role?: string;
   content?: string;
   toolName?: string;
-  /** A `message-updated` event's message as it now stands. */
-  message?: AgentMessage;
   result?: {
     turnId?: string;
     itemId?: string;
@@ -976,6 +974,8 @@ export type AgentEvent = {
   subagent?: AgentSubagentNode;
   /** `descendant-request` and `descendant-request-resolved` on an ancestor's stream. */
   request?: AgentInputRequest;
+  /** `message-updated`: the stored message as it now is, to upsert by id. */
+  message?: AgentMessage;
   error?: string;
   createdAt: string;
 };
