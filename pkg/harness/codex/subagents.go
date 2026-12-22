@@ -34,6 +34,10 @@ func (s *session) handleNotification(message rpcMessage) {
 		if s.handleCollabItem(params) {
 			return
 		}
+		if params.Item.Type == "userMessage" && params.Item.ClientID != "" {
+			s.readSteer(params.ThreadID, params.Item.ClientID)
+			return
+		}
 		itemMessagePhase = params.Item.MessagePhase
 		event, completed = mapDecodedNotification(message.Method, params)
 	} else {
