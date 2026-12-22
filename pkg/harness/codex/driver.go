@@ -29,18 +29,16 @@ type commandRunner interface {
 }
 
 type Driver struct {
-	binary               string
-	start                transportStarter
-	startSkills          transportStarter
-	runner               commandRunner
-	cancelTimeout        time.Duration
-	shutdownTimeout      time.Duration
-	pluginRefreshTimeout time.Duration
-	versions             versioncache.Cache
+	binary          string
+	start           transportStarter
+	runner          commandRunner
+	cancelTimeout   time.Duration
+	shutdownTimeout time.Duration
+	versions        versioncache.Cache
 }
 
 func New() *Driver {
-	return &Driver{binary: "codex", start: startStdio, startSkills: startSkillsStdio, runner: command.OSRunner{Label: "codex command"}, cancelTimeout: turnCancelTimeout, shutdownTimeout: defaultShutdownTimeout}
+	return &Driver{binary: "codex", start: startStdio, runner: command.OSRunner{Label: "codex command"}, cancelTimeout: turnCancelTimeout, shutdownTimeout: defaultShutdownTimeout}
 }
 
 func (d *Driver) StartSession(ctx context.Context, options harness.SessionOptions) (harness.Session, error) {
@@ -109,7 +107,7 @@ func (d *Driver) StartSession(ctx context.Context, options harness.SessionOption
 }
 
 // newSession starts the read loop. A non-nil observe receives every
-// notification in place of event mapping; Generate uses it.
+// notification in place of event mapping; Generate and ListSkills use it.
 func newSession(connection transport, options harness.SessionOptions, cwd string, cancelTimeout, shutdownTimeout time.Duration, interactive bool, observe func(rpcMessage)) *session {
 	lifetime, cancel := context.WithCancel(context.Background())
 	s := &session{

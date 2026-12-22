@@ -142,15 +142,6 @@ func (c *client) models(ctx context.Context) (modelListResponse, error) {
 	}
 }
 
-func (c *client) refreshPlugins(ctx context.Context, dir string) error {
-	var params pluginListParams
-	if strings.TrimSpace(dir) != "" {
-		params.Cwds = []string{dir}
-	}
-	var result json.RawMessage
-	return c.request(ctx, harness.ErrInitialize, "plugin/list", params, &result, nil)
-}
-
 func (c *client) skills(ctx context.Context, dir string, forceReload bool) (skillsListResponse, error) {
 	params := skillsListParams{ForceReload: forceReload}
 	if strings.TrimSpace(dir) != "" {
