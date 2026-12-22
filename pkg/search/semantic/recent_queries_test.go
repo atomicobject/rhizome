@@ -56,6 +56,27 @@ func TestRecentQueriesSendsEachTextOnce(t *testing.T) {
 	require.Equal(t, []string{"budget", "Budget"}, provider.sent, "only the exact text matches")
 }
 
+func TestRecentQueriesKeepsOnlyUsableVectors(t *testing.T) {
+	t.Parallel()
+
+	for name, bad := range map[string]embeddings.Embedding{"empty": {}, "zero": {0, 0, 0, 0}, "wrong size": {1}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			queries := NewRecentQueries(&controlledQueryProvider{embed: func(_ context.Context, _ string, call int32) (embeddings.Embedding, error) {
+				if call == 1 {
+					return bad, nil
+				}
+				return embeddings.Embedding{1, 0, 0, 0}, nil
+			}})
+			_, err := embedOnce(t.Context(), queries, "budget")
+			require.NoError(t, err)
+			got, err := embedOnce(t.Context(), queries, "budget")
+			require.NoError(t, err)
+			require.Equal(t, embeddings.Embedding{1, 0, 0, 0}, got)
+		})
+	}
+}
+
 func TestRecentQueriesForgetsErrorsAndTheOldestText(t *testing.T) {
 	t.Parallel()
 

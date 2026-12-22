@@ -141,7 +141,8 @@ func embedOnce(ctx context.Context, provider embeddings.Provider, text string) (
 	if len(vecs) != 1 {
 		return nil, fmt.Errorf("unexpected vector count: want 1, got %d", len(vecs))
 	}
-	if recent != nil {
+	// A provider can answer after its caller gave up; the request memo drops that answer too.
+	if recent != nil && ctx.Err() == nil {
 		recent.put(text, vecs[0])
 	}
 	return vecs[0], nil

@@ -107,12 +107,12 @@ func (rt *LiveRuntime) publishNoteProvider(provider embeddings.Provider) {
 	rt.noteQueries.Store(semantic.NewRecentQueries(provider))
 }
 
-// publishCodeProvider shares the note side's query memory when both embed with
-// the same model, so one search sends its text once.
+// publishCodeProvider keeps one query memory where notes and code already use one
+// provider, so QueryEmbedder still sees one provider and sends a text once.
 func (rt *LiveRuntime) publishCodeProvider(provider embeddings.Provider) {
 	rt.codeEmbProvider.Store(&provider)
-	noteCfg, codeCfg, queries := rt.embCfg.Load(), rt.codeEmbCfg.Load(), rt.noteQueries.Load()
-	if queries == nil || noteCfg == nil || codeCfg == nil || !queryEmbeddingConfigsCompatible(*noteCfg, *codeCfg) {
+	queries := rt.noteQueries.Load()
+	if queries == nil || queries.Provider != provider {
 		queries = semantic.NewRecentQueries(provider)
 	}
 	rt.codeQueries.Store(queries)
