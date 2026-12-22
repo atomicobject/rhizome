@@ -58,6 +58,21 @@ it("lists what the record fills in, without repeating the title, type, ID, or su
   expect(blank.map(({ key }) => key)).toEqual(["due"]);
 });
 
+it("leaves out a count of none, which its own section says", () => {
+  const references = field("references", { semanticRole: "count" });
+
+  const shown = (count: number) =>
+    recordFacts({
+      row: { ...row, fields: { ...row.fields, references: count } },
+      profile,
+      columns: [{ field: "references" }],
+      capabilities: [references],
+    }).filled.map(({ key }) => key);
+
+  expect(shown(3)).toEqual(["references"]);
+  expect(shown(0)).toEqual([]);
+});
+
 it("edits each field once, by its own name where it has one", () => {
   const keys = (extra: ViewFieldCapability[]) =>
     editableFields(row, profile, [...extra, ...capabilities]).map(({ key }) => key);

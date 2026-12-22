@@ -3,7 +3,7 @@ import { memo, type ReactNode } from "react";
 import { publicWorkspaceRef } from "../api/client";
 import type { ViewExecuteResponse, ViewTableRow } from "../api/types";
 import { buildNoteWebHref } from "../lib/content";
-import { displayTitle } from "../lib/labels";
+import { countOf, displayTitle } from "../lib/labels";
 import type { CollectionProps } from "./collectionProps";
 import { titleWithoutId } from "./collectionRows";
 import { ConfiguredTableCellContent, configuredTableRowHasChanges } from "./ConfiguredTableCell";
@@ -78,7 +78,7 @@ export const ConfiguredViewCard = memo(function ConfiguredViewCard(props: Props)
   const facts = layout || !profile ? null : recordFacts(row, profile, capabilities);
   const titleField = layout?.title.field ?? "title";
   const identifier = recordIdentifier(row, capabilities);
-  const { preview } = layout ?? {};
+  const { preview, eyebrow } = layout ?? {};
   // A note's compact card is its title and its age, on one line.
   const inline = compact && row.ref.kind !== "EMBEDDED";
   const showsTop = props.topped && !inline;
@@ -86,7 +86,7 @@ export const ConfiguredViewCard = memo(function ConfiguredViewCard(props: Props)
   const cut =
     titleWithoutId(
       recordDisplayTitle(row, titleField, displayTitle(fieldValue(row, titleField) || row.title)),
-      showsTop && !layout?.eyebrow ? identifier : "",
+      showsTop && (!eyebrow || fieldValue(row, eyebrow.field) === identifier) ? identifier : "",
     ) || "Untitled";
 
   const { title, summary } = titleAndSummary(
@@ -285,7 +285,7 @@ function CardFoot(props: PartProps & { facts: Facts }) {
       {relation && <FirstRelation {...props} fact={relation} />}
       {facts?.reverse.map((fact) => (
         <span key={fact.field} className="configured-card__count">
-          {fact.count} {fact.label.toLowerCase()}
+          {countOf(fact.count, fact.label)}
         </span>
       ))}
       <span className="configured-card__end">

@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { displayTitle, enumLabel, humanizeName, readableTitle } from "./labels";
+import { countOf, displayTitle, enumLabel, humanizeName, readableTitle } from "./labels";
 
 describe("humanizeName", () => {
   it("sentence-cases camelCase and PascalCase identifiers", () => {
@@ -86,4 +86,12 @@ describe("enumLabel", () => {
     expect(enumLabel("active", "active")).toBe("Active");
     expect(enumLabel("in_progress")).toBe("In progress");
   });
+});
+
+it("counts one of a plural label in the singular", () => {
+  expect(countOf(1, "Efforts")).toBe("1 effort");
+  expect(countOf(1, "User stories")).toBe("1 user story");
+  expect(countOf(1, "Branches")).toBe("1 branch");
+  expect(countOf(1, "Progress")).toBe("1 progress");
+  expect(countOf(0, "Efforts")).toBe("0 efforts");
 });

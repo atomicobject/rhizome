@@ -243,6 +243,41 @@ describe("ConfiguredViewCards", () => {
     expect(screen.getByText("Needs help").closest(".status-mark")).toHaveClass("status-mark--risk");
   });
 
+  it("leaves an ID out of the title where the card's first line is that ID", () => {
+    const row = {
+      ...actionItemRow,
+      title: "US7 - Group by readiness",
+      fields: { ...actionItemRow.fields, title: "US7 - Group by readiness", id: "SPEC-0014-US7" },
+    };
+
+    const id = {
+      key: "id",
+      label: "ID",
+      valueKind: "string",
+      semanticRole: "identifier",
+      sortable: true,
+      groupable: false,
+    };
+
+    const card = (eyebrow: string) => (
+      <ConfiguredViewCard
+        row={row}
+        layout={{ title: { field: "title" }, eyebrow: { field: eyebrow }, fields: [] }}
+        mode="board"
+        capabilities={[id]}
+        viewID="stories"
+        onOpenRow={() => {}}
+        {...cardProps}
+      />
+    );
+
+    const { rerender } = render(card("id"));
+
+    expect(screen.getByRole("link", { name: "Group by readiness" })).toBeVisible();
+    rerender(card("status"));
+    expect(screen.getByRole("link", { name: "US7 - Group by readiness" })).toBeVisible();
+  });
+
   it("marks a card whose row has staged changes", () => {
     const editSession: OntologyEditSessionResponse = {
       sessionId: "session",

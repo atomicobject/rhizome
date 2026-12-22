@@ -93,6 +93,10 @@ export function recordFacts({
     ...new Map([...own, ...others].map((field) => [field.key, field])).values(),
   ].filter((field) => !skipped.has(field.key));
 
+  // A count of none says nothing that the open record's sections do not.
+  const countsNone = (field: ViewFieldCapability) =>
+    field.semanticRole === "count" && fieldValue(row, field.key) === "0";
+
   const isFilled = (field: ViewFieldCapability) =>
     fieldValue(row, field.key) !== "" || relationValuesForField(row, field.key, field).length > 0;
 
@@ -104,7 +108,8 @@ export function recordFacts({
 
   return {
     filled: fields.filter(
-      (field) => isFilled(field) && !said.has(squash(fieldValue(row, field.key))),
+      (field) =>
+        isFilled(field) && !countsNone(field) && !said.has(squash(fieldValue(row, field.key))),
     ),
     blank: fields.filter((field) => !isFilled(field)),
   };
