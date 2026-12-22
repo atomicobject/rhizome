@@ -201,6 +201,8 @@ function NotesIssuesHomeContent({
   const updating = query.isPlaceholderData;
   // The findings are the last ones read, and may be gone or fixed by now.
   const stale = query.isRefetchError;
+  // Their repairs also depend on the result they came with.
+  const unsure = updating || stale || Boolean(error);
 
   const fileList = useMemo(
     () => fileGroups(query.diagnostics, query.fileTotals),
@@ -229,12 +231,12 @@ function NotesIssuesHomeContent({
     !diagnostics.some((item) => item.issueKey === selectedIssueKey);
 
   // A later page can still hold it, so nothing else opens until every page is read.
-  const seeking = linkedIssueMissing && query.hasNextPage && !query.isFetchNextPageError;
+  const seeking = linkedIssueMissing && query.hasNextPage;
   const { fetchNextPage } = query;
 
   useEffect(() => {
-    if (seeking && !query.isFetching) void fetchNextPage();
-  }, [seeking, query.isFetching, fetchNextPage]);
+    if (seeking && !query.isFetching && !query.isFetchNextPageError) void fetchNextPage();
+  }, [seeking, query.isFetching, query.isFetchNextPageError, fetchNextPage]);
 
   const selection = useLedgerSelection({
     ids: seeking ? NO_IDS : ids,
@@ -300,7 +302,7 @@ function NotesIssuesHomeContent({
 
   const fixableActionIds = useMemo(
     () =>
-      updating || stale
+      unsure
         ? []
         : [
             ...new Set(
@@ -311,7 +313,7 @@ function NotesIssuesHomeContent({
               ),
             ),
           ],
-    [actionMap, diagnostics, selectedActions, stale, updating],
+    [actionMap, diagnostics, selectedActions, unsure],
   );
 
   /** Stage `actionIds` for review; a connected-transaction expansion keeps the requested count. */
@@ -552,7 +554,11 @@ function NotesIssuesHomeContent({
         selection={selection}
         answer={answer}
         status={
-          seeking ? { status: "loading" } : query.data ? { status: "ready" } : sectionStatus(query)
+          seeking && !query.isFetchNextPageError
+            ? { status: "loading" }
+            : query.data
+              ? { status: "ready" }
+              : sectionStatus(query)
         }
         remaining={query.total - query.diagnostics.length}
         loadingMore={query.isFetchingNextPage}
@@ -575,7 +581,7 @@ function NotesIssuesHomeContent({
               actions={
                 updating ? [] : (open.actionIds?.flatMap((id) => actionMap.get(id) ?? []) ?? [])
               }
-              updating={updating || stale}
+              updating={unsure}
               canReview={planFingerprint !== undefined}
               staging={staging}
               selectedActions={selectedActions}
@@ -701,7 +707,7 @@ function NotesIssuesHomeContent({
         {list()}
       </div>
       <RepairActionBar
-        selectedCount={stale ? 0 : selectedActions.size}
+        selectedCount={stale || error ? 0 : selectedActions.size}
         canReview={planFingerprint !== undefined}
         staging={staging}
         onClear={() => selectActions(NO_ACTIONS)}

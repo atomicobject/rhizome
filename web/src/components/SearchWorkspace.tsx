@@ -154,17 +154,13 @@ function RankedSearchWorkspace({
   const location = useRecordLocation(tab.viewParams, active);
 
   // A later page can still hold the linked result, so nothing else opens until every page is read.
-  const seeking =
-    location.record !== null &&
-    query.hasNextPage &&
-    !query.isError &&
-    !ids.includes(location.record);
+  const seeking = location.record !== null && query.hasNextPage && !ids.includes(location.record);
 
   const { fetchNextPage } = query;
 
   useEffect(() => {
-    if (active && seeking && !query.isFetching) void fetchNextPage();
-  }, [active, seeking, query.isFetching, fetchNextPage]);
+    if (active && seeking && !query.isFetching && !query.isError) void fetchNextPage();
+  }, [active, seeking, query.isFetching, query.isError, fetchNextPage]);
 
   const selection = useLedgerSelection({
     ids: seeking ? NO_IDS : ids,
@@ -331,7 +327,7 @@ function RankedSearchWorkspace({
           columns={results.length > 0 || query.isPending ? COLUMNS : NO_COLUMNS}
           selection={selection}
           status={
-            seeking
+            seeking && !query.isError
               ? { status: "loading" }
               : query.data
                 ? { status: "ready" }

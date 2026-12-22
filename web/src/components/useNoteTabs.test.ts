@@ -761,8 +761,8 @@ describe("useNoteTabs", () => {
     // Another note opens beside it as ever, whatever the mode.
     act(() => result.current.open("docs/b.md", { mode: "replace" }));
     expect(notePaths(result.current.tabs)).toEqual(["docs/a.md", "docs/b.md"]);
-    // The page's key is for this window only.
-    expect(serializeTabs(result.current.tabs)).not.toContain('"key"');
+    // The tab's key outlives a reload, so Back still finds the tab a record gave way in.
+    expect(parseStoredTabs(serializeTabs(result.current.tabs))[0]).toMatchObject({ key: first.id });
   });
 
   it("opens and restores retained HTML tabs with fragments and beside behavior", async () => {

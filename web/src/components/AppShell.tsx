@@ -60,12 +60,7 @@ import {
   useChatShortcut,
 } from "./ChatDrawer";
 import { FullWindowToggle } from "./FullWindowToggle";
-import {
-  FULL_WINDOW_PARAM,
-  postFullWindow,
-  setFullWindow,
-  useFullWindow,
-} from "../views/fullWindow";
+import { postFullWindow, setFullWindow, useFullWindow } from "../views/fullWindow";
 import { setChatAvailable, setChatReturnTo } from "./chat/chatSession";
 import { CitationSourceStatus } from "./chat/CitationParts";
 import { setPaneOwnContent, usePhone, useShellPanes } from "./shellPanes";
@@ -149,17 +144,10 @@ function runProjectSearch(text: string) {
   const query = text.trim();
 
   if (!query) return;
-  const { pathname, search } = window.location;
-  const inNotes = isNotesPath(pathname);
-  const params = new URLSearchParams(inNotes ? search : "");
-  params.delete("note");
-  params.delete("scope");
-  params.delete("noteType");
-  params.delete("folder");
-  params.delete("searchTab");
-  params.delete(FULL_WINDOW_PARAM);
-  params.set("search", query);
-  window.history.pushState({}, "", `${inNotes ? pathname : NOTES_ROOT_PATH}?${params.toString()}`);
+  const { pathname } = window.location;
+  const page = isNotesPath(pathname) ? pathname : NOTES_ROOT_PATH;
+  // The page's own params, such as its open record, say nothing about a new search.
+  window.history.pushState({}, "", `${page}?${new URLSearchParams({ search: query }).toString()}`);
   notifyLocationChange();
 }
 

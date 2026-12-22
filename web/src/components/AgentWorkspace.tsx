@@ -305,7 +305,7 @@ export function AgentWorkspace({
   };
 
   const startSession = async () => {
-    const { pathname: from } = window.location;
+    const { href: from } = window.location;
 
     cancelWaiting();
 
@@ -314,7 +314,7 @@ export function AgentWorkspace({
       upsertListedSession(queryClient, response.session);
 
       // The reader can have gone elsewhere while the chat was made; it stays listed.
-      if (window.location.pathname === from) openSession(response.session.id);
+      if (window.location.href === from) openSession(response.session.id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
