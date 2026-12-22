@@ -5,6 +5,8 @@ import (
 	"path"
 	"strings"
 
+	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
+	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
@@ -32,7 +34,13 @@ func projectionLinkInputRows(vault obsidian.VaultDefinition, entry projectedNote
 		if !resolutionSupported(vault, link.Resolution) {
 			continue
 		}
-		for _, key := range linkInputKeys(linkLookupPath(entry.Source.Path().String(), entry.Projection.Facts.DocumentBase, link)) {
+		lookup := linkLookupPath(entry.Source.Path().String(), entry.Projection.Facts.DocumentBase, link)
+		inputs := linkInputKeys(lookup)
+		if link.Resolution == noteformat.LinkResolutionRelativePath {
+			// Resolution decodes Markdown destinations, so [x](My%20Note.md) names "My Note".
+			inputs = append(inputs, linkInputKeys(markdownsyntax.DecodeMarkdownPath(lookup))...)
+		}
+		for _, key := range inputs {
 			keys[key] = struct{}{}
 		}
 	}

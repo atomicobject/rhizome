@@ -59,6 +59,62 @@ func (f *fixture) publishCountedWith(t *testing.T, writer indexcore.Writer, chan
 	return result, totals
 }
 
+func (f *fixture) useAllFormats(t *testing.T) {
+	t.Helper()
+	formats, err := builtin.NewRuntime()
+	require.NoError(t, err)
+	f.request.NoteMetadata, err = notemeta.NewIndexer(formats)
+	require.NoError(t, err)
+	f.request.VaultDefinition.Includes = []string{"notes/*"}
+}
+
+// writeStamped fixes the modification time so two vaults store equal rows.
+func (f *fixture) writeStamped(t *testing.T, name, body string) {
+	t.Helper()
+	writeFixtureNote(t, f, "notes/"+name, body)
+	stamp := time.Unix(1_700_000_000, 0)
+	require.NoError(t, os.Chtimes(filepath.Join(f.root, "notes", name), stamp, stamp))
+}
+
+func (f *fixture) requireMatchesRebuild(t *testing.T, notes map[string]string, label string) {
+	t.Helper()
+	fresh := newFixture(t)
+	fresh.useAllFormats(t)
+	for _, name := range []string{"source.md", "target.md", "untouched.md"} {
+		require.NoError(t, os.Remove(filepath.Join(fresh.root, "notes", name)))
+	}
+	writeFixtureNote(t, fresh, ".rhizome/ontology/schema.graphql", topologySchema)
+	for name, body := range notes {
+		fresh.writeStamped(t, name, body)
+	}
+	fresh.publish(t, fresh.request)
+	want := dumpPersistedNoteAndOntologyRows(t, t.Context(), fresh.store.DB())
+	for table, got := range dumpPersistedNoteAndOntologyRows(t, t.Context(), f.store.DB()) {
+		if table == "ontology_note_state" {
+			// Any edit that drops a link leaves an untyped target's skip
+			// fingerprint stale; it only costs a later reassessment.
+			for _, rows := range [][]string{got, want[table]} {
+				for i := range rows {
+					rows[i] = untypedFingerprint.ReplaceAllString(rows[i], "$1")
+				}
+			}
+		}
+		if table == "ontology_schema_state" {
+			// An empty issue list is null after a rebuild and [] after a delta.
+			for i := range got {
+				got[i] = strings.Replace(got[i], `"[]"`, `"null"`, 1)
+			}
+		}
+		require.Equal(t, want[table], got, "%s: %s", label, table)
+	}
+	wantState, err := fresh.store.GetNoteMetadataState(t.Context())
+	require.NoError(t, err)
+	gotState, err := f.store.GetNoteMetadataState(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, wantState.RawNotesHash, gotState.RawNotesHash, label)
+	require.True(t, gotState.Ready, label)
+}
+
 func TestScopedNoteCreatesDeletesAndRenamesMatchFreshRebuild(t *testing.T) {
 	t.Parallel()
 	// Every body resolves differently as the other notes come and go: unresolved
@@ -66,7 +122,7 @@ func TestScopedNoteCreatesDeletesAndRenamesMatchFreshRebuild(t *testing.T) {
 	names := []string{"source.md", "target.md", "untouched.md", "Alpha.md", "beta.md", "Gamma Ray.md", "page.html", "target.html", "data.json"}
 	bodies := []string{
 		"# Plain\n",
-		"See [[target]], [[Alpha#Details]], [[Nick]] and [md](beta.md).\n",
+		"See [[target]], [[Alpha#Details]], [[Nick]] [md](beta.md) and [enc](Gamma%20Ray.md).\n",
 		"---\naliases: [Nick]\npeer: \"[[Alpha]]\"\n---\n# One\n[[source]]\n",
 		"---\naliases: [Nick, Other]\nlinks: [\"[[beta]]\", \"[[Nick]]\", \"[[missing]]\"]\n---\n## Details\n[[Gamma Ray|shown]]\n",
 		"---\ntype: Alternate\naliases: [target]\npeer: Nick\n---\n[[Other]] [[alpha]]\n",
@@ -76,10 +132,6 @@ func TestScopedNoteCreatesDeletesAndRenamesMatchFreshRebuild(t *testing.T) {
 		`<!doctype html><title>One</title><a href="Alpha">a</a> <a href="target.html#x">t</a> <a href="data.json">d</a>`,
 		`<!doctype html><base href="target.html"><title>Two</title><a href="#x">t</a>`,
 	}
-	formats, err := builtin.NewRuntime()
-	require.NoError(t, err)
-	indexer, err := notemeta.NewIndexer(formats)
-	require.NoError(t, err)
 	extensions := func(notes map[string]string) map[string]bool {
 		out := map[string]bool{}
 		for name := range notes {
@@ -87,25 +139,16 @@ func TestScopedNoteCreatesDeletesAndRenamesMatchFreshRebuild(t *testing.T) {
 		}
 		return out
 	}
-	useAllFormats := func(f *fixture) {
-		f.request.NoteMetadata = indexer
-		f.request.VaultDefinition.Includes = []string{"notes/*"}
-	}
-	stamp := time.Unix(1_700_000_000, 0)
 	for _, seed := range []int64{3, 11, 27, 29} {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
 			random := rand.New(rand.NewSource(seed))
-			write := func(f *fixture, name, body string) {
-				writeFixtureNote(t, f, "notes/"+name, body)
-				require.NoError(t, os.Chtimes(filepath.Join(f.root, "notes", name), stamp, stamp))
-			}
 			f := newFixture(t)
-			useAllFormats(f)
+			f.useAllFormats(t)
 			writeFixtureNote(t, f, ".rhizome/ontology/schema.graphql", topologySchema)
 			notes := map[string]string{"source.md": bodies[1], "target.md": bodies[2], "untouched.md": bodies[3]}
 			for name, body := range notes {
-				write(f, name, body)
+				f.writeStamped(t, name, body)
 			}
 			ackAll(t, f, f.publish(t, f.request).DerivedWork)
 			for step := range 14 {
@@ -124,7 +167,7 @@ func TestScopedNoteCreatesDeletesAndRenamesMatchFreshRebuild(t *testing.T) {
 					destination := names[random.Intn(len(names))]
 					if destination != name && filepath.Ext(destination) == filepath.Ext(name) {
 						notes[destination] = notes[name]
-						write(f, destination, notes[name])
+						f.writeStamped(t, destination, notes[name])
 						changed = append(changed, "notes/"+destination)
 						delete(notes, name)
 						require.NoError(t, os.Remove(filepath.Join(f.root, "notes", name)))
@@ -134,7 +177,7 @@ func TestScopedNoteCreatesDeletesAndRenamesMatchFreshRebuild(t *testing.T) {
 					require.NoError(t, os.Remove(filepath.Join(f.root, "notes", name)))
 				default:
 					notes[name] = body
-					write(f, name, body)
+					f.writeStamped(t, name, body)
 				}
 				if step%4 == 3 {
 					changed = nil // a restart finds the change by a full scan
@@ -145,42 +188,7 @@ func TestScopedNoteCreatesDeletesAndRenamesMatchFreshRebuild(t *testing.T) {
 					require.Zero(t, counters["metadata.publication.complete"], "step %d %v", step, changed)
 				}
 
-				fresh := newFixture(t)
-				useAllFormats(fresh)
-				for _, name := range []string{"source.md", "target.md", "untouched.md"} {
-					require.NoError(t, os.Remove(filepath.Join(fresh.root, "notes", name)))
-				}
-				writeFixtureNote(t, fresh, ".rhizome/ontology/schema.graphql", topologySchema)
-				for name, body := range notes {
-					write(fresh, name, body)
-				}
-				fresh.publish(t, fresh.request)
-				label := fmt.Sprintf("step %d %v", step, changed)
-				want := dumpPersistedNoteAndOntologyRows(t, t.Context(), fresh.store.DB())
-				for table, got := range dumpPersistedNoteAndOntologyRows(t, t.Context(), f.store.DB()) {
-					if table == "ontology_note_state" {
-						// Any edit that drops a link leaves an untyped target's skip
-						// fingerprint stale; it only costs a later reassessment.
-						for _, rows := range [][]string{got, want[table]} {
-							for i := range rows {
-								rows[i] = untypedFingerprint.ReplaceAllString(rows[i], "$1")
-							}
-						}
-					}
-					if table == "ontology_schema_state" {
-						// An empty issue list is null after a rebuild and [] after a delta.
-						for i := range got {
-							got[i] = strings.Replace(got[i], `"[]"`, `"null"`, 1)
-						}
-					}
-					require.Equal(t, want[table], got, "%s: %s", label, table)
-				}
-				wantState, err := fresh.store.GetNoteMetadataState(t.Context())
-				require.NoError(t, err)
-				gotState, err := f.store.GetNoteMetadataState(t.Context())
-				require.NoError(t, err)
-				require.Equal(t, wantState.RawNotesHash, gotState.RawNotesHash, label)
-				require.True(t, gotState.Ready, label)
+				f.requireMatchesRebuild(t, notes, fmt.Sprintf("step %d %v", step, changed))
 			}
 		})
 	}
@@ -256,4 +264,57 @@ func TestNoteCreateRepublishesCompletelyWhenDependentChangedOnDisk(t *testing.T)
 	edges, err := f.store.GraphDocNoteEdgesForPaths(t.Context(), []string{"notes/created.md"})
 	require.NoError(t, err)
 	require.NotEmpty(t, edges)
+}
+
+// Each source resolves its link only through a key or rule that is easy to
+// miss when choosing which unchanged notes a created note affects.
+func TestNoteCreateRedirectsUnusualLinks(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		notes         map[string]string
+		created, body string
+		legacy        bool
+	}{
+		"encoded path": {map[string]string{"a.md": "[x](Gamma%20Ray.md)\n"}, "Gamma Ray.md", "# G\n", false},
+		"first valid note of an extension": {map[string]string{
+			"broken.json": "{", "report.json.md": "# R\n", "a.html": `<!doctype html><title>A</title><a href="report.json">r</a>`,
+		}, "other.json", `{"title": "Data"}`, false},
+		"query on a base note": {map[string]string{
+			"Nick.md": "# N\n", "a.html": `<!doctype html><base href="Nick"><title>A</title><a href="?v=1">n</a>`,
+		}, "b.md", "---\naliases: [Nick]\n---\n", false},
+		"index without current link keys": {map[string]string{"a.md": "[[Later]]\n"}, "Later.md", "# L\n", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.useAllFormats(t)
+			for _, name := range []string{"source.md", "target.md", "untouched.md"} {
+				require.NoError(t, os.Remove(filepath.Join(f.root, "notes", name)))
+			}
+			writeFixtureNote(t, f, ".rhizome/ontology/schema.graphql", topologySchema)
+			for name, body := range tc.notes {
+				f.writeStamped(t, name, body)
+			}
+			ackAll(t, f, f.publish(t, f.request).DerivedWork)
+			if tc.legacy {
+				_, err := f.store.DB().Exec(`DELETE FROM note_link_inputs`)
+				require.NoError(t, err)
+				_, err = f.store.DB().Exec(`DELETE FROM index_metadata WHERE key = ?`, sqlite.MetaKeyNoteLinkInputs)
+				require.NoError(t, err)
+			}
+			tc.notes[tc.created] = tc.body
+			f.writeStamped(t, tc.created, tc.body)
+			result, _ := f.publishCounted(t, "notes/"+tc.created)
+			ackAll(t, f, result.DerivedWork)
+			f.requireMatchesRebuild(t, tc.notes, name)
+
+			// The next create is scoped again, whatever the first one needed.
+			tc.notes["next.md"] = "# Next\n"
+			f.writeStamped(t, "next.md", "# Next\n")
+			result, counters := f.publishCounted(t, "notes/next.md")
+			require.Zero(t, counters["metadata.publication.complete"])
+			ackAll(t, f, result.DerivedWork)
+			f.requireMatchesRebuild(t, tc.notes, name+", next create")
+		})
+	}
 }

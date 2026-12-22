@@ -354,16 +354,20 @@ func (i Indexer) buildPublishedPathMetadataDeltaFromPreparation(ctx context.Cont
 	// including SQL link lookup. Resolve against the captured path/alias
 	// inventory instead of treating that pending state as an empty target set.
 	selected := selectedPathsAfterDelta(baseline.paths, changed, deletedPaths)
-	if len(namespaceChanges) > 0 && !maps.Equal(noteExtensions(baseline.paths), noteExtensions(selected)) {
+	// Only current notes are link targets, as in complete publication.
+	blocked := func(path string) bool {
+		row, existed := baseline.rows[path]
+		return existed && row.Projection.Status != semdb.NoteProjectionStatusCurrent
+	}
+	linkTargets := slices.DeleteFunc(slices.Clone(selected), func(path string) bool {
+		_, resealed := durable[path]
+		return !resealed && blocked(path)
+	})
+	if len(namespaceChanges) > 0 && !maps.Equal(noteExtensions(slices.DeleteFunc(slices.Clone(baseline.paths), blocked)), noteExtensions(linkTargets)) {
 		// URI links read a suffix as a file extension only while some note has
 		// that extension, so the first or last such note can redirect any of them.
 		return nil, true, nil
 	}
-	linkTargets := slices.DeleteFunc(slices.Clone(selected), func(path string) bool {
-		row, existed := baseline.rows[path]
-		_, resealed := durable[path]
-		return existed && !resealed && row.Projection.Status != semdb.NoteProjectionStatusCurrent
-	})
 	cache := obsidian.BuildNotePathCacheWithAliases(linkTargets, overlayProjectionAliasesForDelta(aliases, changed, deletedPaths))
 
 	rawHash, err := incrementalProjectedNotesHash(ctx, prior, baseline.state.RawNotesHash, changed, deletedPaths)

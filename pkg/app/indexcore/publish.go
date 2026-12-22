@@ -283,6 +283,15 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 			return result, err
 		}
 		fullMetadata = needsFull
+		if !needsFull && metadata != nil && len(metadata.AffectedLinkKeys) > 0 {
+			// An index written before these keys existed can miss a dependent
+			// until one complete publication rewrites every note's link inputs.
+			_, complete, err := store.GetMetadata(ctx, sqlite.MetaKeyNoteLinkInputs)
+			if err != nil {
+				return result, err
+			}
+			fullMetadata = !complete
+		}
 	}
 	if fullMetadata && !markedNoteGlobal {
 		work, err := writer.SubmitDerivedDirty(ctx, dirtyNoteGlobalScopes())
@@ -364,6 +373,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	}
 	var metadataChanges, metadataDeletes []string
 	if metadata != nil {
+		rewritesLinkInputs := fullMetadata && metadata.FullLinkRebuild
 		if err := narrowMetadataLinkRebuild(ctx, request, d, runtime, store, metadata, retiredFatal, fatal); err != nil {
 			return result, err
 		}
@@ -374,6 +384,13 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		if err := indexingperf.RunPhase(ctx, "sync_note_metadata", func(ctx context.Context) error {
 			if err := writer.SubmitNoteMetadataDelta(ctx, *metadata); err != nil {
 				return err
+			}
+			if rewritesLinkInputs {
+				if err := writer.SubmitMaintenance(ctx, func(ctx context.Context) error {
+					return store.SetMetadata(ctx, sqlite.MetaKeyNoteLinkInputs, "1")
+				}); err != nil {
+					return err
+				}
 			}
 			return writer.FlushAndWait(ctx)
 		}); err != nil {
