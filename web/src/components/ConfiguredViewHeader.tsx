@@ -212,15 +212,19 @@ function fitHeader(row: HTMLElement) {
     return count >= Math.min(least, total);
   };
 
+  // A page with one view has the selector and draws no tabs.
+  const tabbed = Boolean(list || (selector && fittingChoices(selector).total > 0));
+
   const titleFits = (least: number) =>
     !heading || heading.clientWidth >= Math.min(heading.scrollWidth, least);
 
   row.dataset.fit = "full";
 
-  if (tabs ? tabsFit(Infinity) : titleFits(Infinity)) return;
+  if (tabbed ? tabsFit(Infinity) : titleFits(Infinity)) return;
   row.dataset.fit = "icons";
 
-  if (!(tabs ? tabsFit(2) : titleFits(READABLE_TITLE))) row.dataset.fit = tabs ? "wrap" : "stack";
+  if (!(tabbed ? tabsFit(2) : titleFits(READABLE_TITLE)))
+    row.dataset.fit = tabbed ? "wrap" : "stack";
 }
 
 /** What the page is, one keyboard stop or hover away from its title. Escape puts it away. */
