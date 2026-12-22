@@ -114,6 +114,20 @@ describe("deleting a reference's chip", () => {
     expect(undone.removedMentions).toEqual([]);
   });
 
+  it("keeps a deleted file's number when a send settles, so undo cannot make a duplicate", () => {
+    const first = withText(EMPTY_DRAFT, "Hello");
+    const sent = prepareSubmission(first, mint)!;
+    const going = takeSubmission(first, sent);
+    const uploaded = finishUpload(beginUpload(going, "f", 0), "f", file, now);
+    const settled = settleDraft(withText(uploaded, "", 0), sent, "delivered");
+    const second = finishUpload(beginUpload(settled, "g", 0), "g", file, now);
+    const undone = withText(second, `${uploaded.text} ${second.text}`, uploaded.text.length);
+    const numbers = undone.citations.map((citation) => citation.number);
+
+    expect(numbers).toHaveLength(2);
+    expect(new Set(numbers).size).toBe(2);
+  });
+
   it("finds the deleted chip's place after later edits, and an edit elsewhere keeps it out", () => {
     const deleted = withText(attached(), "Read  now", 5);
     const typedBefore = withText(deleted, "So: Read  now", 4);

@@ -5,7 +5,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { deferredReply, jsonReply } from "../../test/fakeFetch";
 import { renderWithQueryClient } from "../../test/renderWithQueryClient";
 import type { AgentSkill } from "../../api/types";
-import { moveChatDraft, resetChatPaneForTests, setChatDraftText } from "../chat/chatSession";
+import {
+  addChatCitations,
+  moveChatDraft,
+  resetChatPaneForTests,
+  setChatDraftText,
+  takeChatSubmission,
+} from "../chat/chatSession";
 import type { DraftFieldHandle } from "../chat/draftEditor";
 import {
   draftSelection,
@@ -175,6 +181,34 @@ describe("AgentComposer", () => {
     expect(draftText(field)).toBe("Read ");
     step(undo);
     expect(draftText(field)).toBe("Read ");
+  });
+
+  it("cannot redo a file into the draft after a send of attachments alone", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonReply({ name: "a.txt", size: 1, path: ".rhizome/agent/attachments/id/a.txt" }),
+    );
+    renderWithQueryClient(<AgentComposer {...props} />);
+    const field = screen.getByRole("textbox", { name: "Message" });
+
+    act(() => {
+      addChatCitations(props.draftKey, [
+        {
+          kind: "quote",
+          label: "Notes",
+          text: "Quoted.",
+          source: { kind: "note", title: "Notes" },
+        },
+      ]);
+    });
+    fireEvent.paste(field, { clipboardData: { files: [new File(["x"], "a.txt")] } });
+    await within(field).findByRole("button", { name: /a\.txt/ });
+    act(() => void undo(draftView(field)));
+    expect(draftText(field)).toBe("");
+    act(() => {
+      expect(takeChatSubmission(props.draftKey)?.citations).toHaveLength(1);
+    });
+    act(() => void redo(draftView(field)));
+    expect(draftText(field)).toBe("");
   });
 
   it("undoes a picked skill that replaced the typed letters", () => {

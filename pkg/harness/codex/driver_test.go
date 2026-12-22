@@ -227,6 +227,25 @@ func TestProtocolDecodeFailureNamesPhase(t *testing.T) {
 	require.ErrorIs(t, err, harness.ErrDecode)
 }
 
+func TestUnreadableTurnStartResponseIsNoRefusal(t *testing.T) {
+	for name, result := range map[string]string{"no turn id": `{"turn":{}}`, "malformed": `{"turn":"turn_1"}`} {
+		t.Run(name, func(t *testing.T) {
+			script := harnesstest.NewScriptedIO(
+				`{"jsonrpc":"2.0","id":1,"result":{"userAgent":"codex-cli/0.154.0"}}`,
+				`{"jsonrpc":"2.0","id":2,"result":{"thread":{"id":"thr_1"}}}`,
+				`{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"thr_1","turn":{"id":"turn_1","status":"inProgress"}}}`,
+				`{"jsonrpc":"2.0","id":3,"result":`+result+`}`,
+			)
+			session, err := testDriver(script).StartSession(context.Background(), harness.SessionOptions{Cwd: "/tmp/project"})
+			require.NoError(t, err)
+			err = session.SendTurn(context.Background(), "hello")
+			require.ErrorIs(t, err, harness.ErrTransportClosed)
+			require.NotErrorIs(t, err, harness.ErrTurnStart)
+			require.NoError(t, session.Stop())
+		})
+	}
+}
+
 func TestPermissionModeMapping(t *testing.T) {
 	tests := []struct {
 		mode     harness.PermissionMode

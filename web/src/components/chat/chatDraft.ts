@@ -410,7 +410,12 @@ export function settleDraft(
   if (draft.delivery?.status !== "sending" || draft.delivery.submission !== sent) return draft;
 
   if (outcome === "delivered" || outcome === "retired")
-    return { ...draft, delivery: undefined, next: draft.citations.length ? draft.next : 1 };
+    // Undo can still bring back a deleted citation under its own number.
+    return {
+      ...draft,
+      delivery: undefined,
+      next: draft.citations.length || draft.removedMentions.length ? draft.next : 1,
+    };
 
   if (outcome !== "failed")
     return {

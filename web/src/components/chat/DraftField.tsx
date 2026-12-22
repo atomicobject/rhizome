@@ -165,8 +165,14 @@ export function DraftField({
   ];
 
   const settingsKey = JSON.stringify([disabled, placeholder, attributes]);
+
   // What the editor shows, so a render only dispatches what changed.
-  const shown = useRef({ key: draftKey, chips: "", settings: settingsKey });
+  const shown = useRef({
+    key: draftKey,
+    chips: "",
+    settings: settingsKey,
+    sent: draft.delivery?.submission,
+  });
 
   // The editor's handlers read the latest render's values.
   const latest = useRef({ draftKey, skills, onKeyDown, attach });
@@ -255,7 +261,12 @@ export function DraftField({
     });
 
     editor.current = view;
-    shown.current = { key: latest.current.draftKey, chips: "", settings: settingsKey };
+    shown.current = {
+      ...shown.current,
+      key: latest.current.draftKey,
+      chips: "",
+      settings: settingsKey,
+    };
     fieldRef.current = {
       focus: () => view.focus(),
       selection: () => selected(view),
@@ -281,7 +292,13 @@ export function DraftField({
 
     if (!view || !looks.current) return;
 
-    if (shown.current.key !== draftKey || view.state.doc.toString() !== draft.text) {
+    const sent = draft.delivery?.submission;
+    // A message of attachments alone leaves the empty text as it was.
+    const emptied = sent !== undefined && sent !== shown.current.sent && !draft.text;
+
+    shown.current.sent = sent;
+
+    if (shown.current.key !== draftKey || emptied || view.state.doc.toString() !== draft.text) {
       const change = storeChange(view.state, draft.text);
 
       // A picked skill or an uploaded file can be undone. Another draft, a
