@@ -1,6 +1,7 @@
 // Run with: node --test pkg/app/cli/init/testdata/agentic-engineering/model.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { stageSummary, stages } from '../../templates/starters/agentic-engineering/module/views/delivery/lib/answers.mjs';
 import * as m from '../../templates/starters/agentic-engineering/module/views/delivery/lib/model.mjs';
 
 const NOW = '2026-12-04T12:00:00Z';
@@ -297,6 +298,20 @@ test('a planned effort on the default branch has not landed, so its next step is
   const e = effort(ctx, 'EFF-2');
   assert.deepEqual([m.effortPosition(e, ctx).key, m.effortPosition(e, ctx).label], ['landed-open', 'Planned']);
   assert.equal(m.gateTrack(e, ctx).find(g => g.key === 'landed').detail, 'Not yet');
+  const frozen = { ...e, frozenStories: ['SPEC-0001-US3'] };
+  assert.equal(stageSummary(stages(m.gateTrack(frozen, ctx))).next, 'start the work');
+});
+
+test('a draft pull request is marked ready before it lands', () => {
+  const live = structuredClone(LIVE);
+  const next = () => {
+    const ctx = m.buildContext(m.normalizePortfolio(DATA), live, null, { now: NOW });
+    return stageSummary(stages(m.gateTrack(effort(ctx, 'EFF-3'), ctx))).next;
+  };
+  live.refs[0].efforts[0].planApprovedBy = 'Ada';
+  assert.equal(next(), 'land it');
+  live.refs[0].pr.isDraft = true;
+  assert.equal(next(), 'mark it ready for review');
 });
 
 test('ledgerRows, driftGrid, cadence, upkeep, and releaseWindow read the whole corpus', () => {

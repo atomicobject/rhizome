@@ -220,6 +220,7 @@ function NextLeaf({
   const gate = (key: string) => gates.find((g) => g.key === key)?.detail;
   const here = statusOnDefault(effort, ctx);
   const there = entry?.snapshot.status;
+  const planned = position.key === "landed-open" && here === "planned";
   return (
     <Leaf
       kind={
@@ -233,9 +234,11 @@ function NextLeaf({
       title={title}
       sentence
       lead={
-        step === "closed" && position.key === "landed-open"
-          ? `Its work is on ${ctx.defaultBranch ?? "the default branch"}, but the note is still marked ${effort.status || "open"}. Closing it writes down what it delivered.`
-          : WHY[step ?? ""]
+        step === "closed" && planned
+          ? "Its scope is frozen and its plan is approved, so work can begin."
+          : step === "closed" && position.key === "landed-open"
+            ? `Its work is on ${ctx.defaultBranch ?? "the default branch"}, but the note is still marked ${effort.status || "open"}. Closing it writes down what it delivered.`
+            : WHY[step ?? ""]
       }
       facts={[
         {
@@ -282,7 +285,7 @@ function NextLeaf({
             </LeafAction>
           )}
           {/* A note previews its closing here; a workspace has no preview, so it asks. */}
-          {opened && !workspace && there !== "complete" && (
+          {opened && !planned && !workspace && there !== "complete" && (
             <WriteAction
               shortcut="S"
               action="effort-close"
@@ -298,7 +301,7 @@ function NextLeaf({
         </>
       }
     >
-      {step === "closed" && missing.length > 0 && (
+      {step === "closed" && !planned && missing.length > 0 && (
         <Section title="Closing still needs" count={missing.length}>
           <ul>
             {missing.map((m) => (
@@ -681,7 +684,7 @@ export default function EffortPage() {
           from={(said ? report : left ? strayed : checklist).from}
           actions={
             <>
-              {todo && opened && effort && !workspace && (
+              {todo && read?.status === "active" && effort && !workspace && (
                 <WriteAction
                   shortcut="S"
                   action="effort-close"
@@ -695,12 +698,15 @@ export default function EffortPage() {
               )}
               <Ask
                 text={
-                  todo && effort
+                  todo && effort && read?.status !== "planned"
                     ? closeEffort(
                         effortLocator(effort),
                         `Unchecked on its closure list: ${item.lead}`,
                       )
-                    : about(said ? "delivered item" : "deviation", item.lead)
+                    : about(
+                        said ? "delivered item" : todo ? "closure item" : "deviation",
+                        item.lead,
+                      )
                 }
               />
             </>

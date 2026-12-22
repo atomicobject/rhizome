@@ -210,7 +210,7 @@ export default function SpecPage() {
     ? specAnswer({
         states,
         questions: questions.length,
-        efforts: row?.efforts,
+        efforts: ctx ? row?.efforts : null,
         status,
         successor: spec.successor?.title ?? spec.successor?.id,
         contract: {
@@ -265,7 +265,7 @@ export default function SpecPage() {
           <b>{answer.verdict}</b> {answer.rest}
         </p>
       )}
-      {states.length > 0 && (ctx || query.isError) && <StoryBar states={states} legend />}
+      {states.length > 0 && ctx && <StoryBar states={states} legend />}
     </Masthead>
   );
 
@@ -381,7 +381,11 @@ export default function SpecPage() {
           leaf={leafOf()}
         >
           {bands.flatMap((b) => [
-            <Band key={b.key} title={b.title} count={b.stories.length}>
+            <Band
+              key={b.key}
+              title={!ctx && b.key === "ready" ? "Ready" : b.title}
+              count={b.stories.length}
+            >
               {null}
               {b.key === "delivered" && b.stories.length > 1 ? (
                 <BandLink view={VIEW.upkeep} params={{ tab: "settle", spec: id }}>

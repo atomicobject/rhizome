@@ -130,13 +130,16 @@ test("Home's quiet-branch and in-flight links open Work filtered to what they co
 });
 
 test("a planned effort is not told to close", async ({ page }) => {
-  await page.goto(
-    area("work", { tab: "inflight", record: "docs/efforts/2026-11-09-10-01-harbor.md" }),
-  );
+  const planned = "docs/efforts/2026-11-09-10-01-harbor.md";
+  await page.goto(area("work", { tab: "inflight", record: planned }));
   await expect(leaf(page).getByRole("heading", { name: "Plan harbor boarding" })).toBeVisible();
   await expect(leaf(page)).toContainText("Next: record the plan approval");
   await expect(leaf(page).getByRole("button", { name: "Start it" })).toBeVisible();
   await expect(leaf(page).getByRole("button", { name: "Close it" })).toHaveCount(0);
+  // Its own page offers no closing either.
+  await page.goto(record(planned));
+  await expect(leaf(page).getByRole("button", { name: "Start it" })).toBeVisible();
+  await expect(leaf(page).getByRole("button", { name: "Preview closing" })).toHaveCount(0);
 });
 
 test("owed checks on landed efforts are read and listed where they are counted", async ({

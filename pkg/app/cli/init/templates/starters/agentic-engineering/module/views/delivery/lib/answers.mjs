@@ -49,11 +49,11 @@ export function storyBands(stories, stateOf) {
   })).filter((band) => band.stories.length);
 }
 
-/** How a state reads after a count that is not the sentence's subject. @type {Record<string, (n: number) => string>} */
+/** How a state reads after a count that is not the sentence's subject. @type {Record<string, (n: number, read: boolean) => string>} */
 const REST = {
   delivered: (n) => `${inline(n)} ${n === 1 ? "waits" : "wait"} for you to settle`,
   "in-flight": (n) => `${inline(n)} ${n === 1 ? "is" : "are"} in flight`,
-  ready: (n) => `${inline(n)} ${n === 1 ? "is" : "are"} ready with no effort`,
+  ready: (n, read) => `${inline(n)} ${n === 1 ? "is" : "are"} ready${read ? " with no effort" : ""}`,
   draft: (n) => `${inline(n)} ${n === 1 ? "is a draft" : "are drafts"}`,
   satisfied: (n) => `${inline(n)} ${n === 1 ? "is" : "are"} satisfied`,
 };
@@ -67,12 +67,13 @@ export const reasonOf = (error) =>
     .replace(/(`rzm trust`) in .+? to let/, "$1 to let")
     .replace(/\.\s*$/, "");
 
-/** @type {Record<string, (n: number, all: boolean) => string>} */
+/** @type {Record<string, (n: number, all: boolean, read: boolean) => string>} */
 const VERDICT = {
   delivered: (n) =>
     n === 1 ? "has landed and waits for you to settle it" : "have landed and wait for you to settle them",
   "in-flight": (n) => `${n === 1 ? "is" : "are"} in flight`,
-  ready: (n) => `${n === 1 ? "is" : "are"} ready, and no effort has taken ${n === 1 ? "it" : "them"}`,
+  ready: (n, _, read) =>
+    `${n === 1 ? "is" : "are"} ready${read ? `, and no effort has taken ${n === 1 ? "it" : "them"}` : ""}`,
   draft: (n, all) => `${n === 1 ? "is" : "are"} still ${n === 1 ? "a draft" : "drafts"}${all ? ", so nothing is ready to build" : ""}`,
   satisfied: (n) => `${n === 1 ? "is" : "are"} satisfied`,
 };
@@ -81,10 +82,10 @@ const VERDICT = {
  * A spec's answer: how far its stories have come, or, with none, what its contract holds and what is
  * still open. Null when nothing recorded gives one.
  * @param {{
- *   states: string[], questions?: number, efforts?: { position: string | null }[],
+ *   states: string[], questions?: number, efforts?: { position: string | null }[] | null,
  *   status?: string | null, successor?: string | null,
  *   contract?: { goals: number, rules: number, groups: number } | null,
- * }} spec `states` holds one derived state for each story
+ * }} spec `states` holds one derived state for each story; `efforts` is null when they were not read
  * @returns {{ verdict: string, rest: string } | null}
  */
 export function specAnswer({ states, questions = 0, efforts = [], status, successor, contract }) {
@@ -117,21 +118,25 @@ export function specAnswer({ states, questions = 0, efforts = [], status, succes
           ? "Its one story"
           : `All ${total} stories`
         : `${n} of ${total} stories`;
-    const rest = order.slice(1).map((key) => REST[key](count(key)));
+    const rest = order.slice(1).map((key) => REST[key](count(key), efforts !== null));
     return {
-      verdict: `${subject} ${VERDICT[lead](n, n === total)}.`,
+      verdict: `${subject} ${VERDICT[lead](n, n === total, efforts !== null)}.`,
       rest: [rest.length ? `${cap(listed(rest))}.` : "", open].filter(Boolean).join(" "),
     };
   }
-  const done = efforts.filter((e) => ["done", "to-settle", "checks-owed"].includes(e.position ?? ""));
-  const working = efforts.length - done.length;
-  const landed = !efforts.length
-    ? "no effort has worked on it"
-    : working
-      ? `${inline(working)} of its ${plural(efforts.length, "effort")} ${working === 1 ? "is" : "are"} still open`
-      : efforts.length === 1
-        ? "its one effort is done"
-        : `its ${efforts.length} efforts are done`;
+  const done = (efforts ?? []).filter((e) =>
+    ["done", "to-settle", "checks-owed"].includes(e.position ?? ""),
+  );
+  const working = (efforts ?? []).length - done.length;
+  const landed = !efforts
+    ? ""
+    : !efforts.length
+      ? "no effort has worked on it"
+      : working
+        ? `${inline(working)} of its ${plural(efforts.length, "effort")} ${working === 1 ? "is" : "are"} still open`
+        : efforts.length === 1
+          ? "its one effort is done"
+          : `its ${efforts.length} efforts are done`;
   const holds =
     contract && (contract.goals || contract.rules)
       ? `The contract holds ${listed(
@@ -141,8 +146,8 @@ export function specAnswer({ states, questions = 0, efforts = [], status, succes
               ? `${plural(contract.rules, "rule")}${contract.groups > 1 ? ` in ${contract.groups} groups` : ""}`
               : "",
           ].filter(Boolean),
-        )}, and ${landed}.`
-      : `${cap(landed)}.`;
+        )}${landed && `, and ${landed}`}.`
+      : landed && `${cap(landed)}.`;
   return open
     ? { verdict: open, rest: holds }
     : { verdict: "No question is open.", rest: holds };
@@ -399,12 +404,15 @@ export function effortAnswer(e) {
             e.unchecked ? `${plural(e.unchecked, "closure item")} unchecked` : "",
           ].filter(Boolean),
         )}.`,
-        rest: "No check is owed.",
+        rest: e.owedRead === false ? "" : "No check is owed.",
       };
     default:
-      return {
-        verdict: `Landed${landed ? ` ${landed}` : ""}, and nothing is left.`,
-        rest: e.owedRead === false ? "Owed checks were not read." : "Every story is settled, and no check is owed.",
-      };
+      // The page says once that owed checks were not read; here they are only not claimed.
+      return e.owedRead === false
+        ? { verdict: `Landed${landed ? ` ${landed}` : ""}, and its record is closed.`, rest: "Every story is settled." }
+        : {
+            verdict: `Landed${landed ? ` ${landed}` : ""}, and nothing is left.`,
+            rest: "Every story is settled, and no check is owed.",
+          };
   }
 }
