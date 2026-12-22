@@ -447,6 +447,7 @@ export function ConfiguredViewTable(props: Props) {
           }
         >
           {groups.length > 0 ? groups.flatMap(renderGroup) : renderRows(UNGROUPED)}
+          {props.about}
         </Ledger>
       </CheckedRows>
       <div className="sr-only" aria-live="polite">

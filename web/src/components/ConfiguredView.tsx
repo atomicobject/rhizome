@@ -21,7 +21,7 @@ import { rowsWithStagedValues } from "./ConfiguredTableCellHelpers";
 import { BoardDensityControl, defaultBoardDensity } from "./BoardDensityControl";
 import { ConfiguredViewBoard } from "./ConfiguredViewBoard";
 import { ConfiguredViewCards } from "./ConfiguredViewCards";
-import { ConfiguredViewEmpty } from "./ConfiguredViewEmpty";
+import { ConfiguredViewAbout, ConfiguredViewEmpty, SHORT_LIST } from "./ConfiguredViewEmpty";
 import { ConfiguredViewFacets } from "./ConfiguredViewFacets";
 import { useViewHeaderSlots } from "./ConfiguredViewHeader";
 import {
@@ -414,7 +414,18 @@ export function ConfiguredView({
           <ConfiguredViewCards {...rendererProps} />
         ) : (
           <DiagnosticRegion name="view-table">
-            <ConfiguredViewTable {...rendererProps} />
+            <ConfiguredViewTable
+              {...rendererProps}
+              about={
+                typeName &&
+                stagedRows.length <= SHORT_LIST &&
+                !narrowed &&
+                !execution?.state.filters?.length &&
+                !execution?.pageInfo.hasMore && (
+                  <ConfiguredViewAbout typeName={typeName} session={editSession} />
+                )
+              }
+            />
           </DiagnosticRegion>
         )
       ) : narrowed ? (

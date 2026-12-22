@@ -1418,7 +1418,24 @@ button.configured-card__tag:hover {
   color: var(--text-muted);
 }
 
-.configured-view__none .configured-view__none-field {
+.configured-view__about.rz-grid {
+  padding-block: 26px 22px;
+}
+
+.configured-view__about h2 {
+  font-size: var(--fs-lg);
+}
+
+.configured-view__about p {
+  margin-top: 6px;
+}
+
+.configured-view__about h2 + p {
+  color: var(--text);
+}
+
+.configured-view__none-field.rz-grid {
+  grid-template-columns: var(--mark) minmax(120px, 180px) minmax(0, 1fr) 72px;
   align-items: baseline;
   min-height: 36px;
   padding-block: 8px;
@@ -1455,7 +1472,7 @@ button.configured-card__tag:hover {
     grid-area: 1 / 3;
   }
 
-  .configured-view__none .configured-view__none-field {
+  .configured-view__none-field.rz-grid {
     grid-template-columns: var(--mark) minmax(0, 1fr) auto;
     row-gap: 2px;
   }

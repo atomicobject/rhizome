@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { isJsonObject, isString } from "../api/parse";
 import type { OntologyEditSessionResponse, TypeDoc, TypeFieldDoc } from "../api/types";
-import { enumLabel, humanizeName } from "../lib/labels";
+import { displayTitle, enumLabel, humanizeName } from "../lib/labels";
 import { sendToChatPane } from "./ChatDrawer";
 import { Ask, Band, Leaf, LeafAction, type LeafFact, Ledger } from "./ledger";
 import { TypeDot, type TypeColor } from "./CollectionMark";
@@ -31,17 +31,12 @@ export function ConfiguredViewEmpty({
   const one = typeLabel(typeName);
   const many = recordsNamed(typeName, typeLabel);
 
-  // What links here is read from the other side; nobody writes it down.
-  const fields = (type?.fields ?? []).filter(
-    ({ kind }) => kind !== "reverse" && kind !== "neighbor",
-  );
-
   return (
     <Ledger
       className="configured-view__none"
       label={`What a ${one.toLowerCase()} records`}
       what={`the ${one.toLowerCase()} schema`}
-      columns={[{ width: "minmax(120px, 180px)" }, {}, { width: "72px", align: "end" }]}
+      columns={[{}]}
       selection={{
         ids: [],
         selected: typeName,
@@ -52,7 +47,7 @@ export function ConfiguredViewEmpty({
       answer={
         <div className="configured-view__none-lead rz-grid">
           <h2>No {many} yet</h2>
-          {type?.description && <p>{oneLine(type.description)}</p>}
+          {type?.description && <p>{displayTitle(type.description)}</p>}
           <button type="button" className="rz-text-button" onClick={() => setReading(true)}>
             How one is made
           </button>
@@ -89,35 +84,84 @@ export function ConfiguredViewEmpty({
         )
       }
     >
-      {fields.length > 0 && [
-        <Band
-          key="fields"
-          title="What each one records"
-          count={fields.length === 1 ? "1 field" : `${fields.length} fields`}
-        >
-          {null}
-          Required
-        </Band>,
-        ...fields.map((field) => (
-          <div key={field.name} role="row" className="configured-view__none-field rz-grid">
-            <div role="cell" />
-            <div role="cell">{humanizeName(field.name ?? "")}</div>
-            <div role="cell">{oneLine(field.summary ?? "") || holds(field, typeLabel)}</div>
-            <div role="cell">{field.required ? "Yes" : ""}</div>
-          </div>
-        )),
-      ]}
+      {type && <Fields type={type} typeLabel={typeLabel} />}
     </Ledger>
   );
 }
 
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+/** A list this short leaves most of its window for what its type is about. */
+export const SHORT_LIST = 3;
+
+/**
+ * Under a type's only few records: what they are, how to write one, and what
+ * each one records. It uses what the type's own page has read, so a view that
+ * lists some of the type's records elsewhere goes without.
+ */
+export function ConfiguredViewAbout({
+  typeName,
+  session,
+}: {
+  typeName: string;
+  session: OntologyEditSessionResponse | null | undefined;
+}) {
+  const typeLabel = useTypeLabel();
+  const type = useOntologyTypeMetadataQuery(typeName, session ?? null, false).data?.type;
+
+  if (!type) return null;
+
+  return (
+    <>
+      <div role="row" className="configured-view__none-lead configured-view__about rz-grid">
+        <div role="cell">
+          <h2>About {recordsNamed(typeName, typeLabel)}</h2>
+          {type.description && <p>{displayTitle(type.description)}</p>}
+          <p>{displayTitle(type.authoring) || writtenHow(type, typeLabel(typeName))}</p>
+        </div>
+      </div>
+      <Fields type={type} typeLabel={typeLabel} />
+    </>
+  );
+}
+
+/** `howMade`, naming the place where there is one. */
+const writtenHow = (type: TypeDoc, label: string) =>
+  type.role === "NOTE" && type.paths?.length
+    ? `A note saved in ${oneOf(type.paths)} becomes one.`
+    : `${howMade(type, label)}.`;
+
+function Fields({ type, typeLabel }: { type: TypeDoc; typeLabel: TypeLabelFn }) {
+  // What links here is read from the other side; nobody writes it down.
+  const fields = (type.fields ?? []).filter(
+    ({ kind }) => kind !== "reverse" && kind !== "neighbor",
+  );
+
+  return (
+    fields.length > 0 && (
+      <>
+        <Band
+          title="What each one records"
+          count={fields.length === 1 ? "1 field" : `${fields.length} fields`}
+        />
+        {fields.map((field) => (
+          <div key={field.name} role="row" className="configured-view__none-field rz-grid">
+            <div role="cell" />
+            <div role="cell">{humanizeName(field.name ?? "")}</div>
+            <div role="cell">{displayTitle(field.summary) || holds(field, typeLabel)}</div>
+            <div role="cell">{field.required ? "Required" : ""}</div>
+          </div>
+        ))}
+      </>
+    )
+  );
+}
 
 /** What a field holds, for one the schema does not describe. */
 export function holds(field: TypeFieldDoc, typeLabel: TypeLabelFn): string {
   const values = field.enum?.values?.map((value) => enumLabel(value.name ?? "", value.label)) ?? [];
 
   if (values.length > 0) return oneOf(values.map((value, at) => (at ? lowerFirst(value) : value)));
+
+  if (field.kind === "section" && !field.list) return "A section of the note";
 
   const linked = ["link", "reverse", "section", "neighbor"].includes(field.kind ?? "");
 
@@ -177,9 +221,9 @@ function guidance(type: TypeDoc): LeafFact[] {
   const paths = type.paths ?? (Array.isArray(written) ? written.filter(isString) : []);
 
   return [
-    { label: "What it is for", value: oneLine(type.meaning ?? "") },
-    { label: "Changing one", value: oneLine(type.authoring ?? "") },
-    { label: "For agents", value: oneLine(type.agentImplications ?? "") },
+    { label: "What it is for", value: displayTitle(type.meaning) },
+    { label: "Changing one", value: displayTitle(type.authoring) },
+    { label: "For agents", value: displayTitle(type.agentImplications) },
     {
       label: type.role === "NOTE" ? "Saved in" : "Written in",
       value: paths.length > 0 && (

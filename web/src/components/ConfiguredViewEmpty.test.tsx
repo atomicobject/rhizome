@@ -1,10 +1,22 @@
-import { fireEvent, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { TypeDoc } from "../api/types";
+import type { TypeDoc, ViewTableRow } from "../api/types";
 import { withFakeFetch } from "../test/fakeFetch";
-import { execution, renderView } from "./ConfiguredView.testFixtures";
+import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
+import { ConfiguredView } from "./ConfiguredView";
+import {
+  baseView,
+  execution,
+  firstRow,
+  holdRecordRead,
+  inSheet,
+  renderView,
+  rowTitle,
+  secondRow,
+} from "./ConfiguredView.testFixtures";
 import { holds, howMade } from "./ConfiguredViewEmpty";
+import { useOntologyTypeMetadataQuery } from "./useNotesQueries";
 
 const http = withFakeFetch();
 
@@ -58,6 +70,57 @@ describe("a type with no records", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear search and filters" }));
     expect(onStateChange).toHaveBeenCalledWith(expect.objectContaining({ filters: [] }));
     expect(http.count("GET", "/api/v1/ontology/types/ProductSpec")).toBe(0);
+  });
+});
+
+describe("a type with only a few records", () => {
+  /** The page's own read of the type, which its header makes. */
+  function Page({ rows }: { rows: ViewTableRow[] }) {
+    useOntologyTypeMetadataQuery("ProductSpec", null);
+
+    return <ConfiguredView view={baseView} execution={execution(rows)} loading={false} {...page} />;
+  }
+
+  const page = {
+    error: null,
+    state: {},
+    vaultKey: null,
+    onStateChange: () => {},
+    onRefresh: () => {},
+    onOpenRow: () => {},
+  };
+
+  const about = () => screen.queryByRole("heading", { name: "About product spec records" });
+
+  beforeEach(() => holdRecordRead(http));
+
+  it("follows them with what the type is about", async () => {
+    http.json("GET", "/api/v1/ontology/types/ProductSpec", {
+      count: 2,
+      type: { ...spec, authoring: "Write one under `docs/specs`." },
+    });
+    render(<Page rows={[firstRow, secondRow]} />);
+
+    expect(await screen.findByText("Write one under docs/specs.")).toBeVisible();
+    expect(about()).toBeVisible();
+    expect(inSheet().getByText("Where the spec stands")).toBeVisible();
+    expect(rowTitle("Alpha Spec")).toBeVisible();
+  });
+
+  it("leaves a longer list to its records", async () => {
+    http.json("GET", "/api/v1/ontology/types/ProductSpec", { count: 4, type: spec });
+    render(
+      <Page
+        rows={[1, 2, 3, 4].map((n) => ({
+          ...firstRow,
+          ref: { ...firstRow.ref, notePath: `docs/${n}.md` },
+          path: `docs/${n}.md`,
+        }))}
+      />,
+    );
+
+    await waitFor(() => expect(http.count("GET", "/api/v1/ontology/types/ProductSpec")).toBe(1));
+    expect(about()).toBeNull();
   });
 });
 

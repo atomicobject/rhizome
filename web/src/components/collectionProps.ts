@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import type {
   OntologyEditOp,
   OntologyEditSessionResponse,
@@ -41,6 +43,8 @@ export type CollectionProps = {
   active?: boolean;
   /** The view instance whose expansion choices this layout remembers. */
   preferenceScope?: ViewPreferenceScope | null;
+  /** What follows the rows of a very short list. */
+  about?: ReactNode;
   /** Where the open record is kept; without it the layout keeps it itself. */
   location?: RecordLocation;
 };

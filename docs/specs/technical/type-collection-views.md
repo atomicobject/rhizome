@@ -114,7 +114,7 @@ Amended 2026-12-21 by [[workbench-redesign#^SPEC-0126-US13|SPEC-0126-US13]] and 
 - The reader MUST be able to select several rows (checkbox, shift-range, `x`) and set an enum field or add a link value on all of them. Bulk edits MUST stage through the edit session exactly like single-cell edits. Escape clears the selection.
 - The Table MUST load further pages as the reader scrolls instead of showing a pager. Grouped tables keep group headers and counts across loaded pages.
 - The Table SHOULD support column resizing and multi-key sort with shift-activation, persisted with the view state.
-- A type with no records MUST say so, state what the type is for, list what each record holds, and say how one is made, all from the schema. A filter or search that matches nothing MUST name the search and offer to clear it. A view that could not be read MUST say so in plain words and keep the server's own text under Details.
+- A type with no records MUST say so, state what the type is for, list what each record holds, and say how one is made, all from the schema. A type's Table with three records or fewer MUST follow them with the same: what the type is for, how one is made, and what each one records. It MUST use the schema the page has already read. A filter or search that matches nothing MUST name the search and offer to clear it. A view that could not be read MUST say so in plain words and keep the server's own text under Details.
 
 ### Board
 
