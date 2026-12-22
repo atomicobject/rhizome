@@ -52,9 +52,10 @@ export function joinStreamKeepers(
   return {
     /** A page the browser refuses the lock keeps its streams, as if alone. */
     keeps: () => refused || isShown() || held > 0,
-    /** Call when the page is shown, also when it opens shown. */
-    take: () => {
-      if (held === 0) void hold({ steal: true });
-    },
+    /**
+     * Call when the page is shown, also when it opens shown. Takes the lock even
+     * if it seems held: news that another page took it may still be on its way.
+     */
+    take: () => void hold({ steal: true }),
   };
 }

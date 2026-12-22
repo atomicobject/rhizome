@@ -41,11 +41,19 @@ describe("joinStreamKeepers", () => {
     for (let seed = 1; seed <= 400; seed++) {
       const random = randomFrom(seed);
       const locks = new FakeLocks();
-      let pages = [openPage(locks, true), openPage(locks, random(2) === 0)];
+      const pages = [openPage(locks, true), openPage(locks, random(2) === 0)];
+      let lastShown = pages.findLast((page) => page.shown);
+
+      const open = (shown: boolean) => {
+        const page = openPage(locks, shown);
+        pages.push(page);
+
+        if (shown) lastShown = page;
+      };
 
       const steps = [
-        () => pages.push(openPage(locks, true)),
-        () => pages.push(openPage(locks, false)),
+        () => open(true),
+        () => open(false),
         // Closing, navigating away and dying look the same from here.
         () => pages.splice(random(pages.length), 1)[0]?.leave(),
         () => pages.splice(random(pages.length), 1)[0]?.leave(),
@@ -63,6 +71,7 @@ describe("joinStreamKeepers", () => {
           if (!page) return;
           page.shown = true;
           page.take();
+          lastShown = page;
         },
       ];
 
@@ -85,7 +94,9 @@ describe("joinStreamKeepers", () => {
       expect(kept.length - shown.length, `seed ${seed}`).toBeLessThanOrEqual(1);
 
       if (pages.length > 0 && shown.length === 0) expect(kept, `seed ${seed}`).toHaveLength(1);
-      pages = [];
+
+      // The page shown last holds the lock, so no hidden page keeps streams too.
+      if (lastShown && shown.includes(lastShown)) expect(kept, `seed ${seed}`).toEqual(shown);
     }
   });
 

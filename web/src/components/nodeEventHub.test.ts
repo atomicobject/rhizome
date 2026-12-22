@@ -164,6 +164,21 @@ describe("nodeEventHub", () => {
     }
   });
 
+  it("catches up after a time hidden though the refs changed before the stream opened", async () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribe([firstRef], listener);
+    FakeEventSource.latest().open();
+    await page.hide();
+    await page.show();
+    unsubscribe();
+    subscribe([firstRef, secondRef], listener);
+
+    FakeEventSource.latest().open();
+    expect(listener).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "node.stale", ref: firstRef }),
+    );
+  });
+
   it("reopens a stream the browser gave up on and marks its nodes stale", () => {
     vi.useFakeTimers();
 

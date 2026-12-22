@@ -19,6 +19,15 @@ let activeStream: (() => void) | null = null;
 
 let activeUnionKey = "";
 
+/**
+ * Events may have been missed since the panes last caught up. Outlives the
+ * stream, which is replaced when the refs change, maybe before it opens.
+ */
+let behind = false;
+
+/** The server refused the stream, and the panes caught up without it. */
+let refused = false;
+
 function refsByCanonicalKey(refs: readonly NodeRef[]): Map<string, NodeRef> {
   const result = new Map<string, NodeRef>();
   refs.forEach((ref) => {
@@ -86,29 +95,30 @@ function syncSource(): void {
 
   if (refs.length === 0 || typeof EventSource === "undefined") return;
 
-  let refused = false;
-
   const stream = openReconnectingEventSource(
     getNodeEventsUrl(refs),
-    (source, reconnected, resumed) => {
-      let opened = reconnected;
-
-      if (resumed) refused = false;
+    (source, _reconnected, resumed) => {
+      if (resumed) {
+        behind = true;
+        refused = false;
+      }
 
       source.onopen = () => {
         if (stream !== activeStream) return;
+        const missed = behind;
+        behind = refused = false;
 
-        if (opened) dispatchStaleAll();
-        opened = true;
-        refused = false;
+        if (missed) dispatchStaleAll();
       };
 
       // One node deleted meanwhile makes the server refuse the whole stream, so
       // catch up without it: once after each time away, not on every retry.
       source.onerror = () => {
-        if (stream !== activeStream || !reconnected || refused) return;
+        if (stream !== activeStream) return;
+        const missed = behind;
+        behind = true;
 
-        if (source.readyState !== EVENT_SOURCE_CLOSED) return;
+        if (!missed || refused || source.readyState !== EVENT_SOURCE_CLOSED) return;
         refused = true;
         dispatchStaleAll();
       };
