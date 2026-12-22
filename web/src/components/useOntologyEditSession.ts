@@ -117,6 +117,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
           next,
           pendingCommitRef.current,
           Object.fromEntries(localRevisionsRef.current),
+          acknowledgedItems.current,
         ),
       );
     },
@@ -302,7 +303,19 @@ function useOntologyEditSessionState(vaultKey: string | null) {
               setNotice("Saved earlier changes");
             }
           } else {
-            if (!submission && pending.length) localOpsRef.current = accepted;
+            if (!submission && pending.length) {
+              // A stage can succeed just before reload interrupts its response.
+              // Keep unsent drafts, but never overlay a superseded server edit.
+              const known = new Set(snapshot.acknowledgedItemKeys);
+              localOpsRef.current =
+                (next.revision || 0) > (snapshot.revision || 0)
+                  ? compactOperations(
+                      next.ops || [],
+                      accepted.filter((op) => !known.has(operationKey(op))),
+                    )
+                  : accepted;
+            }
+
             applyServerSession(submission ? { ...next, hasUncommittedChanges: true } : next);
 
             if (!submission) resumeClicks(pending);
