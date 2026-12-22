@@ -182,7 +182,8 @@ describe("NotesIssuesHome", () => {
       diagnostics: [issueDiagnostics[2]],
     });
     expect(await screen.findByText("Missing required field: status")).toBeVisible();
-    expect(screen.queryByText("Target does not exist: Missing B")).toBeNull();
+    // The leaf changes before the list draws its new rows.
+    await waitFor(() => expect(screen.queryByText("Target does not exist: Missing B")).toBeNull());
     expect(screen.getByText(/The linked issue is no longer in the results/)).toBeVisible();
   });
 

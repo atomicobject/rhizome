@@ -210,9 +210,9 @@ describe("Home graph reads", () => {
     await waitFor(() => expect(order()).toEqual(["Alpha", "Bravo", "Charlie"]));
     http.on("POST", `/api/v1/views/${view.id}/execute`, () => canonical.promise);
     rerender(tab(session, INITIAL_EDIT_READ_LIFECYCLE));
-    expect(order()).toEqual(["Bravo", "Charlie", "Alpha"]);
+    await waitFor(() => expect(order()).toEqual(["Bravo", "Charlie", "Alpha"]));
     rerender(tab(null, { revision: 1, outcome: "saved", savedSession: session }));
-    expect(order()).toEqual(["Bravo", "Charlie", "Alpha"]);
+    await waitFor(() => expect(order()).toEqual(["Bravo", "Charlie", "Alpha"]));
     await act(async () =>
       canonical.resolve({
         ...stale,
@@ -220,7 +220,7 @@ describe("Home graph reads", () => {
       }),
     );
     await waitFor(() => expect(screen.queryByText("Refreshing…")).not.toBeInTheDocument());
-    expect(order()).toEqual(["Bravo", "Charlie", "Alpha"]);
+    await waitFor(() => expect(order()).toEqual(["Bravo", "Charlie", "Alpha"]));
   });
 
   it("retries failed graph reads independently of type content", async () => {

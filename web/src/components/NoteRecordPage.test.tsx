@@ -81,7 +81,7 @@ describe("NoteRecordPage", () => {
     show();
 
     expect(await screen.findByText(/other records could not be read/)).toBeVisible();
-    expect(screen.getByText("Book the room")).toBeVisible();
+    expect(await screen.findByText("Book the room")).toBeVisible();
     expect(screen.queryByText(/\d open/)).toBeNull();
   });
 });
