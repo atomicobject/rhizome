@@ -129,6 +129,9 @@ func (e *QueryEmbedder) compute(ctx context.Context, text string) (QueryEmbeddin
 func embedOnce(ctx context.Context, provider embeddings.Provider, text string) (embeddings.Embedding, error) {
 	recent, _ := provider.(*RecentQueries)
 	if recent != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err // as the provider would
+		}
 		if vector, ok := recent.get(text); ok {
 			return vector, nil
 		}
