@@ -12,7 +12,7 @@
   height: calc(100vh - 50px);
   height: calc(var(--phone-viewport-height, 100dvh) - 50px);
   overflow: hidden;
-  container-type: normal;
+  --ledger-max: 1360px;
 }
 
 .cloud-workbench {
@@ -32,30 +32,23 @@
   min-height: 0;
 }
 
-.cloud.reading .view-header h2 {
-  font-size: var(--fs-lg);
+/* At the end of the tabs, where a long vault name cannot push it out. */
+.view-header__tabs > .view-header__fact {
+  flex: none;
+  align-self: center;
 }
 
-.cloud.reading .cloud-view-header .view-header__title-row {
-  padding-right: var(--sp-5);
+.view-header__tabs:has(> .view-header__fact) > .view-selector {
+  flex: 1;
 }
 
-.cloud-source-fact {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
+.view-header__back > svg {
+  display: none;
 }
 
-.cloud-header-tools {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-3);
-  flex-wrap: wrap;
-}
-
-.cloud-search-trigger {
-  height: 30px;
+/* A vault that is not ready yet: its header, and what it waits for. */
+.cloud-state > :not(.view-header) {
+  margin: var(--sp-5) 20px 0;
 }
 
 .cloud-home-body {
@@ -71,25 +64,27 @@
   overflow: hidden;
 }
 
-.cloud-home-content {
-  max-width: 820px;
-  margin-inline: 0;
-  padding-block: var(--sp-5) var(--sp-8);
+.cloud-home-body:not(.is-graph) {
+  background: var(--sheet);
 }
 
-.cloud-home-content .workspace-home__block {
+/* Sol Medium: under the note list, and under a note's text. */
+.cloud-sol {
+  max-width: 660px;
+}
+
+.cloud-sol > .rz-section-head {
+  align-items: center;
+}
+
+.cloud-home-body > .cloud-sol {
+  padding: var(--sp-6) 20px var(--sp-8);
+}
+
+.note-page > .cloud-sol {
   margin-top: var(--sp-7);
   padding-top: var(--sp-5);
-  border-top: 1px solid var(--border);
-}
-
-.cloud-empty-hint {
-  color: var(--text-muted);
-  margin: var(--sp-4) 0;
-}
-
-.cloud-note-list__more {
-  margin-top: var(--sp-4);
+  border-top: 1px solid var(--rule);
 }
 
 /* Vault Graph stage (real desktop Sigma GraphView) */
@@ -125,55 +120,80 @@
   min-height: 0;
 }
 
-.cloud-type-chip-btn {
-  display: inline-flex;
+/* Search and the pane toggle end the line that holds the open notes. */
+.cloud-note-tools {
+  display: flex;
+  flex: none;
   align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  padding-left: var(--sp-3);
+}
+
+.cloud-pane-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 30px;
   padding: 0;
   border: 0;
+  border-radius: var(--r-md);
   background: transparent;
+  color: var(--text-muted);
   cursor: pointer;
 }
 
-.cloud-toolbar-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.cloud-pane-toggle svg {
+  width: 16px;
+  height: 16px;
+}
+
+.cloud-pane-toggle:hover:enabled {
+  background: var(--surface-strong);
+  color: var(--text);
+}
+
+.cloud-pane-toggle:disabled {
   color: var(--text-faint);
-  font-size: var(--fs-xs);
-  white-space: nowrap;
+  cursor: default;
 }
 
-.cloud-toolbar-search {
+/* The line above a note: its collection, its place, and the revision it was read from. */
+.cloud-type-link {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.cloud-type-link:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.cloud-fact {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 9px;
-  font-size: var(--fs-xs);
-}
-
-.cloud-toolbar-search kbd {
-  color: var(--text-muted);
-  font: 400 var(--fs-xs) var(--font-sans);
+  gap: 5px;
 }
 
 .cloud-note-scroll {
   overscroll-behavior: contain;
 }
 
-.cloud-note-fallback-title {
+/* A note's first heading is its title. */
+.cloud-prose > h1:first-child {
   margin: 0 0 var(--sp-4);
-  font: 900 var(--fs-2xl)/1.18 var(--font-display);
-  letter-spacing: -0.015em;
+  font: 900 28px / 1.24 var(--font-display);
+  letter-spacing: -0.014em;
   overflow-wrap: anywhere;
-}
-
-.cloud.reading .cloud-prose h2 {
-  font-size: var(--fs-xl);
-}
-
-.cloud-prose > :first-child {
-  margin-top: 0;
+  text-wrap: balance;
 }
 
 .cloud-prose .note-link {
@@ -194,27 +214,40 @@
   text-decoration-color: currentColor;
 }
 
+/* The links stand beside the text, or under it where there is no room; the app's note page
+   hides them there. */
 .cloud-inline-connections {
-  margin-top: var(--sp-7);
-  padding-top: var(--sp-5);
-  border-top: 1px solid var(--border);
-  display: grid;
-  gap: var(--sp-5);
+  margin-top: var(--sp-5);
 }
 
-.cloud-note-scroll .workspace-home__block {
-  margin-top: var(--sp-7);
-  padding-top: var(--sp-5);
-  border-top: 1px solid var(--border);
+.note-page > .cloud-inline-connections > .note-info {
+  display: block;
 }
 
-.cloud-note-scroll .note-label {
-  margin: 0 0 var(--sp-3);
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
+@container note-main (min-width: 980px) {
+  .note-page > .cloud-inline-connections {
+    grid-row: 2 / span 2;
+    margin-top: 0;
+  }
+
+  .note-page:has(> .cloud-inline-connections) {
+    grid-template-rows: auto auto 1fr;
+  }
 }
 
-/* Sol Medium question form inside desktop measure */
+.question label,
+.question textarea {
+  display: block;
+  width: 100%;
+  margin-block: var(--sp-4);
+}
+
+.question textarea {
+  padding: var(--sp-3);
+  font: inherit;
+  resize: vertical;
+}
+
 .cloud .question pre {
   font: var(--fs-base)/1.65 var(--font-mono);
   white-space: pre-wrap;
@@ -240,7 +273,7 @@
   justify-content: center;
 }
 
-:root[data-phone] .cloud:not(.reading) :is(button, select, input) {
+:root[data-phone] .cloud:not(.reading) :is(button:not(.rz-row-title), select, input) {
   min-height: 44px;
 }
 
@@ -252,54 +285,43 @@
   display: none;
 }
 
-:root[data-phone] .cloud-header-tools {
-  width: 100%;
-  justify-content: space-between;
-}
-
-:root[data-phone] .cloud-header-tools button,
-:root[data-phone] .cloud-toolbar-search,
-:root[data-phone] .notes-shell__pane-toggle,
-:root[data-phone] .cloud .question button,
-:root[data-phone] .cloud .workspace-home__block > .workspace-home__heading button {
-  min-height: 44px;
+:root[data-phone] :is(.cloud-note-tools button, .cloud .question button, .cloud-sol button) {
   min-width: 44px;
+  min-height: 44px;
 }
 
-:root[data-phone] .cloud-view-header .cloud-source-fact {
-  display: inline-flex;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  font-size: 11px;
+:root[data-phone] .cloud:not(.reading) .view-header__title-row {
+  padding-right: 16px;
 }
 
-:root[data-phone] .notes-shell .ontology-pane__controls > .cloud-toolbar-meta {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  font-size: 11px;
+:root[data-phone] .view-header__tabs > .view-header__fact {
+  margin-right: 10px;
 }
 
-:root[data-phone] .notes-shell .ontology-pane__controls > .cloud-toolbar-meta svg {
-  flex: none;
+/* A vault's name needs the line, so the way back is an arrow. */
+:root[data-phone] .view-header__back {
+  width: 44px;
+  height: 44px;
+  margin: 0 -6px 0 -14px;
 }
 
-:root[data-phone] .cloud-toolbar-search span {
+:root[data-phone] .view-header__back > svg {
+  display: inline;
+  vertical-align: -3px;
+}
+
+:root[data-phone] .view-header__crumb {
   display: none;
 }
 
-:root[data-phone] .cloud-note-scroll,
-:root[data-phone] .cloud-home-content {
-  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+:root[data-phone] :is(.cloud-note-tools .view-header__tool-label, .view-header__back > span) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
-:root[data-phone] .cloud .rail-row .link-quiet {
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
+:root[data-phone] :is(.cloud-home-body, .cloud-note-scroll, .library) {
+  padding-bottom: env(safe-area-inset-bottom);
 }

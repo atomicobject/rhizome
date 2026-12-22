@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, BookMarked, Eye, GitBranch, Search } from "lucide-react";
+import { ArrowLeft, Eye, GitBranch, Search } from "lucide-react";
 import {
   type CSSProperties,
   useCallback,
@@ -11,9 +11,10 @@ import {
   useState,
 } from "react";
 import type { ViewTarget } from "../src/api/types";
-import { ViewHeader } from "../src/components/ConfiguredViewHeader";
+import { HeaderTool, ViewHeader } from "../src/components/ConfiguredViewHeader";
 import { FinderPalette, IS_MAC } from "../src/components/FinderPalette";
 import { typingIn } from "../src/components/KeyboardShortcuts";
+import { Section, sectionStatus } from "../src/components/ledger";
 import { MiddleTruncate } from "../src/components/MiddleTruncate";
 import { NotesLeftRail } from "../src/components/NotesLeftRail";
 import { PSEUDO_TYPE_ALL } from "../src/components/notesRoute";
@@ -36,7 +37,6 @@ import {
   WorkbenchSidebar,
   useSidebarShortcut,
 } from "../src/components/WorkbenchSidebar";
-import { ActionLink, Glyph, ICON, Section } from "../src/components/WorkspaceHomeParts";
 import { ViewSelector } from "../src/views/ViewSelector";
 import { isString } from "../src/api/parse";
 import { api, Failure, stableHandle, vaultPath, type Note, type Status, type Vault } from "./api";
@@ -49,12 +49,13 @@ import {
   CloudNoteList,
   CloudRightPane,
   CloudVaultGraph,
+  collectionOf,
   label,
   type Entry,
   type Page,
 } from "./Browse";
 import { Document, extractHeadings } from "./Markdown";
-import { ErrorNotice, useShortcut } from "./parts";
+import { ErrorNotice, ICON, TextButton, useShortcut } from "./parts";
 
 type Props = {
   vault: Vault;
@@ -80,6 +81,8 @@ type SelectedNote = {
 };
 
 type ShellStyle = CSSProperties & { "--pane-width": string };
+
+const SEARCH_KEY = IS_MAC ? "⌘K" : "Ctrl+K";
 
 const EMPTY_TOUCHED = new Set<string>();
 
@@ -114,6 +117,37 @@ function headingFromContent(text: string): string | null {
 
   return null;
 }
+
+/** The way back to the library, before a vault's title. */
+const BackToVaults = ({ back }: { back: () => void }) => (
+  <>
+    <button type="button" className="view-header__back" onClick={back}>
+      <ArrowLeft {...ICON} />
+      <span>My vaults</span>
+    </button>
+    <span className="view-header__crumb" aria-hidden="true">
+      /
+    </span>
+  </>
+);
+
+/** Where the vault's notes come from, behind the title's info mark. */
+const VaultSource = ({ vault, revision }: { vault: Vault; revision?: string }) => (
+  <dl>
+    <dt>Repository</dt>
+    <dd>{vault.path}</dd>
+    <dt>Branch</dt>
+    <dd>{vault.branch}</dd>
+    {revision && (
+      <>
+        <dt>Commit</dt>
+        <dd>{revision.slice(0, 8)}</dd>
+      </>
+    )}
+  </dl>
+);
+
+const READ_ONLY = <span className="view-header__fact">Read-only</span>;
 
 export function Reader({
   vault,
@@ -346,51 +380,37 @@ export function Reader({
   return (
     <>
       {!ready && (
-        <main className="workspace-home__body vault-reader">
-          <div className="reader-nav">
-            <ActionLink onClick={back}>
-              <ArrowLeft {...ICON} /> My vaults
-            </ActionLink>
-            <span>
-              <Eye {...ICON} /> Read-only
-            </span>
-          </div>
-          <h1>
-            <span className={"mark tone-" + (vault.id.charCodeAt(0) % 5)}>
-              <Glyph icon={BookMarked} />
-            </span>
-            {vault.name}
-          </h1>
-          <div className="reader-source">
-            <span>{vault.path}</span>
-            <span>
-              <GitBranch {...ICON} size={14} />
-              {vault.branch}
-            </span>
-          </div>
+        <main className="cloud-state">
+          <ViewHeader
+            lead={<BackToVaults back={back} />}
+            title={vault.name}
+            titleHint={vault.path}
+            about={<VaultSource vault={vault} />}
+            facts={READ_ONLY}
+          />
           {blocked || status.isError ? (
             <>
               <ErrorNotice error={blocked || status.error} />
-              <ActionLink
+              <TextButton
                 onClick={() => {
                   block(null);
                   refresh((n) => n + 1);
                 }}
               >
                 Retry
-              </ActionLink>
+              </TextButton>
             </>
           ) : browseStalled ? (
             <>
               <p role="status">Waiting for the latest index…</p>
-              <ActionLink
+              <TextButton
                 onClick={() => {
                   setConflict(null);
                   refresh((n) => n + 1);
                 }}
               >
                 Retry
-              </ActionLink>
+              </TextButton>
             </>
           ) : !snapshot ? (
             <p role="status">Checking vault…</p>
@@ -778,17 +798,17 @@ function Snapshot({
     if (isPhone()) togglePaneOpen(true);
   }, []);
 
+  const all = collection === PSEUDO_TYPE_ALL;
+
   const removed =
     content.isError && content.error instanceof Failure && content.error.status === 404;
 
   const title = content.isSuccess ? active?.path || note?.path || content.data.path : null;
+  const headed = content.isSuccess && headingFromContent(content.data.content) !== null;
 
   const filteredNotes = useMemo(
-    () =>
-      collection === PSEUDO_TYPE_ALL
-        ? notes
-        : notes.filter((n) => (n.collection || "Notes") === collection),
-    [notes, collection],
+    () => (all ? notes : notes.filter((n) => collectionOf(n) === collection)),
+    [notes, collection, all],
   );
 
   const soloHome = visibleTabs.length === 0;
@@ -798,7 +818,8 @@ function Snapshot({
   const solSection = (chatAvailable || vault.chat) && (
     <Section
       title="Sol Medium"
-      action={
+      className="cloud-sol"
+      controls={
         <button
           type="button"
           className="button"
@@ -871,60 +892,62 @@ function Snapshot({
             onClose={closeTab}
             hidden={soloHome}
           />
+          {note && (
+            <div className="cloud-note-tools">
+              <HeaderTool
+                icon={<Search {...ICON} />}
+                label="Search notes"
+                hint={SEARCH_KEY}
+                onClick={() => show(true)}
+              />
+              <button
+                type="button"
+                className="cloud-pane-toggle"
+                data-cloud-pane-toggle
+                aria-label={paneOpen ? "Hide right pane" : "Show right pane"}
+                aria-expanded={paneOpen}
+                aria-keyshortcuts="]"
+                title={paneOpen ? "Hide right pane (])" : "Show right pane (])"}
+                disabled={!content.isSuccess}
+                onClick={(event) => {
+                  event.currentTarget.focus();
+                  togglePaneOpen();
+                }}
+              >
+                <PanelIcon side="right" />
+              </button>
+            </div>
+          )}
         </div>
         <div className="notes-shell__body">
           <div className="notes-shell__note-surfaces">
             <section className="notes-shell__panel is-active">
               {!note ? (
-                <div
-                  className={collection === PSEUDO_TYPE_ALL ? "home-workspace" : "type-workspace"}
-                >
+                <div className={all ? "home-workspace" : "type-workspace"}>
                   <div className="home-workspace__header-slot">
                     <ViewHeader
-                      className="type-workspace-header cloud-view-header"
-                      title={collection === PSEUDO_TYPE_ALL ? vault.name : collection}
+                      lead={<BackToVaults back={back} />}
+                      title={all ? vault.name : collection}
                       titleHint={vault.path}
-                      count={!directory.isPending ? filteredNotes.length : undefined}
-                      facts={
-                        <>
-                          <span className="view-header__fact cloud-source-fact">{vault.path}</span>
-                          <span className="view-header__fact cloud-source-fact">
-                            <GitBranch {...ICON} size={13} />
-                            {vault.branch}
-                          </span>
-                          {revision && (
-                            <span className="view-header__fact cloud-source-fact">
-                              {revision.slice(0, 8)}
-                            </span>
-                          )}
-                          <span className="view-header__fact cloud-source-fact">
-                            <Eye {...ICON} size={13} />
-                            Read-only
-                          </span>
-                        </>
-                      }
+                      count={directory.isSuccess ? filteredNotes.length : undefined}
+                      about={<VaultSource vault={vault} revision={revision} />}
                       tools={
-                        <div className="cloud-header-tools">
-                          <ActionLink onClick={back}>
-                            <ArrowLeft {...ICON} size={14} /> My vaults
-                          </ActionLink>
-                          <button
-                            type="button"
-                            className="workspace-home__find cloud-search-trigger"
-                            onClick={() => show(true)}
-                          >
-                            <Search {...ICON} size={15} />
-                            Search notes
-                            <kbd>{IS_MAC ? "⌘K" : "Ctrl+K"}</kbd>
-                          </button>
-                        </div>
+                        <HeaderTool
+                          icon={<Search {...ICON} />}
+                          label="Search notes"
+                          hint={SEARCH_KEY}
+                          onClick={() => show(true)}
+                        />
                       }
                       tabs={
-                        <ViewSelector
-                          target={HOME_VIEW_TARGET}
-                          selectedId={graph ? "graph" : "notes"}
-                          onSelect={(id) => selectCollection(collection, id === "graph")}
-                        />
+                        <>
+                          <ViewSelector
+                            target={HOME_VIEW_TARGET}
+                            selectedId={graph ? "graph" : "notes"}
+                            onSelect={(id) => selectCollection(collection, id === "graph")}
+                          />
+                          {READ_ONLY}
+                        </>
                       }
                     />
                   </div>
@@ -940,12 +963,6 @@ function Snapshot({
                       }
                     }}
                   >
-                    {directory.isError && (
-                      <div className="cloud-home-content">
-                        <ErrorNotice error={directory.error} />
-                        <ActionLink onClick={() => directory.refetch()}>Retry browsing</ActionLink>
-                      </div>
-                    )}
                     {graph ? (
                       <CloudVaultGraph
                         notes={notes}
@@ -953,95 +970,29 @@ function Snapshot({
                         open={openNote}
                       />
                     ) : (
-                      <div className="workspace-home__body cloud-home-content">
-                        <section
-                          aria-label={collection === PSEUDO_TYPE_ALL ? "All notes" : collection}
-                        >
-                          <h2 className="sr-only">
-                            {collection === PSEUDO_TYPE_ALL ? "All notes" : collection}
-                          </h2>
-                          {directory.isPending ? (
-                            <p role="status">Loading notes…</p>
-                          ) : filteredNotes.length > 0 ? (
-                            <CloudNoteList
-                              notes={filteredNotes}
-                              open={openNote}
-                              limit={listLimit}
-                              onShowMore={() =>
-                                setListLimits((prev) => {
-                                  const next = new Map(prev);
-                                  next.set(collection, (prev.get(collection) ?? 50) + 50);
+                      <>
+                        <CloudNoteList
+                          notes={filteredNotes}
+                          collection={collection}
+                          status={sectionStatus(directory)}
+                          open={openNote}
+                          limit={listLimit}
+                          onShowMore={() =>
+                            setListLimits((prev) => {
+                              const next = new Map(prev);
+                              next.set(collection, (prev.get(collection) ?? 50) + 50);
 
-                                  return next;
-                                })
-                              }
-                            />
-                          ) : (
-                            <p className="cloud-empty-hint">Search for a note to read it here.</p>
-                          )}
-                        </section>
+                              return next;
+                            })
+                          }
+                        />
                         {solSection}
-                      </div>
+                      </>
                     )}
                   </div>
                 </div>
               ) : (
                 <article className="ontology-pane cloud-note-pane" key={note.handle}>
-                  <header className="ontology-pane__controls">
-                    <ActionLink onClick={back}>
-                      <ArrowLeft {...ICON} size={14} /> My vaults
-                    </ActionLink>
-                    {active?.collection && (
-                      <button
-                        type="button"
-                        className="cloud-type-chip-btn"
-                        onClick={() => selectCollection(active.collection, false)}
-                      >
-                        <TypeChip name={active.collection} className="ontology-pane__type">
-                          {active.collection}
-                        </TypeChip>
-                      </button>
-                    )}
-                    {title && (
-                      <MiddleTruncate className="ontology-pane__toolbar-path" text={title} />
-                    )}
-                    <div className="ontology-pane__controls-spacer" />
-                    <span className="cloud-toolbar-meta">
-                      <GitBranch {...ICON} size={13} />
-                      {vault.branch}
-                      {revision ? ` · ${revision.slice(0, 8)}` : ""}
-                    </span>
-                    <span className="cloud-toolbar-meta cloud-readonly-badge">
-                      <Eye {...ICON} size={13} />
-                      Read-only
-                    </span>
-                    <button
-                      type="button"
-                      className="button cloud-toolbar-search"
-                      aria-label="Search notes"
-                      onClick={() => show(true)}
-                    >
-                      <Search {...ICON} size={14} />
-                      <span>Search</span>
-                      <kbd>{IS_MAC ? "⌘K" : "Ctrl+K"}</kbd>
-                    </button>
-                    <button
-                      type="button"
-                      className="notes-shell__pane-toggle"
-                      data-cloud-pane-toggle
-                      aria-label={paneOpen ? "Hide right pane" : "Show right pane"}
-                      aria-expanded={paneOpen}
-                      aria-keyshortcuts="]"
-                      title={paneOpen ? "Hide right pane (])" : "Show right pane (])"}
-                      disabled={!content.isSuccess}
-                      onClick={(event) => {
-                        event.currentTarget.focus();
-                        togglePaneOpen();
-                      }}
-                    >
-                      <PanelIcon side="right" />
-                    </button>
-                  </header>
                   <div className="ontology-pane__body">
                     <div
                       ref={noteScrollRef}
@@ -1055,40 +1006,71 @@ function Snapshot({
                         }
                       }}
                     >
-                      {content.isPending ? (
-                        <p role="status">Opening note…</p>
-                      ) : removed ? (
-                        <p role="status">This note is no longer available in this revision.</p>
-                      ) : content.isError ? (
-                        <>
-                          <ErrorNotice error={content.error} />
-                          <ActionLink onClick={() => content.refetch()}>Retry</ActionLink>
-                        </>
-                      ) : (
-                        <>
-                          {headingFromContent(content.data.content) ? null : title ? (
-                            <h2 className="cloud-note-fallback-title">{title}</h2>
-                          ) : (
-                            <p className="note-label" role="status">
-                              Note path unavailable for this revision.
-                            </p>
+                      <div className="note-page">
+                        <header className="ontology-identity">
+                          <div className="ontology-identity__row">
+                            {active?.collection && (
+                              <button
+                                type="button"
+                                className="cloud-type-link"
+                                onClick={() => selectCollection(active.collection, false)}
+                              >
+                                <TypeChip name={active.collection}>{active.collection}</TypeChip>
+                              </button>
+                            )}
+                            {title && headed && (
+                              <MiddleTruncate
+                                className="ontology-pane__toolbar-path"
+                                text={title}
+                              />
+                            )}
+                            <span className="cloud-fact">
+                              <GitBranch {...ICON} size={13} />
+                              {vault.branch}
+                              {revision ? ` · ${revision.slice(0, 8)}` : ""}
+                            </span>
+                            <span className="cloud-fact">
+                              <Eye {...ICON} size={13} />
+                              Read-only
+                            </span>
+                          </div>
+                          {title && !headed && (
+                            <h2 className="ontology-identity__title">{title}</h2>
                           )}
-                          <Document
-                            body={content.data.content}
+                        </header>
+                        <div className="note-page__text">
+                          {content.isPending ? (
+                            <p role="status">Opening note…</p>
+                          ) : removed ? (
+                            <p role="status">This note is no longer available in this revision.</p>
+                          ) : content.isError ? (
+                            <>
+                              <ErrorNotice error={content.error} />
+                              <TextButton onClick={() => content.refetch()}>Retry</TextButton>
+                            </>
+                          ) : (
+                            <>
+                              {!title && !headed && (
+                                <p role="status">Note path unavailable for this revision.</p>
+                              )}
+                              <Document
+                                body={content.data.content}
+                                notes={notes}
+                                handle={note.handle}
+                                open={openNote}
+                              />
+                            </>
+                          )}
+                        </div>
+                        {content.isSuccess && !paneOpen && (
+                          <CloudInlineConnections
                             notes={notes}
                             handle={note.handle}
                             open={openNote}
                           />
-                          {!paneOpen && (
-                            <CloudInlineConnections
-                              notes={notes}
-                              handle={note.handle}
-                              open={openNote}
-                            />
-                          )}
-                        </>
-                      )}
-                      {solSection}
+                        )}
+                        {solSection}
+                      </div>
                     </div>
                   </div>
                 </article>

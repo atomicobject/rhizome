@@ -378,19 +378,3 @@ button.validation-issue-badge:hover {
   text-align: right;
   user-select: none;
 }
-
-/* No status to show (validation never ran, nothing staged): drop the strip. */
-.ontology-sidebar-context__identity:has(> .ontology-sidebar-context__chips:empty):not(
-    :has(.ontology-sidebar-context__focus)
-  ) {
-  display: none;
-}
-
-.ontology-sidebar-context__chips:empty {
-  display: none;
-}
-
-/* Rows without a direction mark line up under their bucket label. */
-.rail-bucket .rail-row:not(:has(.rail-row__dir)) {
-  padding-left: 18px;
-}

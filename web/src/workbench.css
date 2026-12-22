@@ -219,11 +219,6 @@
   border-top: 1px solid var(--chrome-raised);
 }
 
-/* Record-rail type groups are structural labels too. */
-.workbench .notes-right-rail .rail-row > .rail-row__type {
-  font: var(--label-structure);
-}
-
 /* ---- Phone drawer (SPEC-0152) ----
    On a phone the content has the whole width and the sidebar is a modal
    drawer over it, behind a scrim (WorkbenchSidebar.tsx). */

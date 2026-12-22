@@ -1,8 +1,16 @@
 import { Failure } from "./api";
 import { Ellipsis, Search, X } from "lucide-react";
 import { useState, useEffect, useRef, type ReactNode } from "react";
-import { ICON } from "../src/components/WorkspaceHomeParts";
 import { usePopoverDismiss } from "../src/components/focusManagement";
+
+export const ICON = { size: 16, strokeWidth: 1.5, absoluteStrokeWidth: true, "aria-hidden": true };
+
+/** An action that reads as text, such as Retry. */
+export const TextButton = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
+  <button type="button" className="rz-text-button" onClick={onClick}>
+    {children}
+  </button>
+);
 
 export function Menu({
   label,

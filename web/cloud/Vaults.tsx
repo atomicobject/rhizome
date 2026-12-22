@@ -7,7 +7,6 @@ import {
   Eye,
   GitBranch,
   Globe,
-  LibraryBig,
   LockKeyhole,
   Minus,
   Plus,
@@ -16,11 +15,19 @@ import {
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { ViewHeader, useViewHeaderSlotRefs } from "../src/components/ConfiguredViewHeader";
-import { Row, Glyph, Section, ActionLink, ICON } from "../src/components/WorkspaceHomeParts";
+import { Empty, Ledger, Row, sectionStatus, type LedgerColumn } from "../src/components/ledger";
 import { api, vaultPath, type Repository, type Vault } from "./api";
-import { ErrorNotice, Menu, Filter, Sheet } from "./parts";
+import { ErrorNotice, Filter, ICON, Menu, Sheet, TextButton } from "./parts";
 
 type Choose = (v: Vault) => void;
+
+const VAULT_COLUMNS: LedgerColumn[] = [
+  { label: "Vault" },
+  { label: "Branch", width: "minmax(0, 210px)" },
+  { name: "Options", width: "28px", align: "end" },
+];
+
+const REPOSITORY_COLUMNS: LedgerColumn[] = [{}, { width: "auto", align: "end" }];
 
 export function Library({
   vaults,
@@ -57,7 +64,7 @@ export function Library({
           </button>,
           slots.tools,
         )}
-      <main className={"workspace-home__body library" + (compact ? " dense" : "")}>
+      <main className="library">
         {vaults.length > 0 && (
           <div className="line filters">
             <Filter value={query} change={search} placeholder="Find a vault" />
@@ -79,58 +86,40 @@ export function Library({
             </div>
           </div>
         )}
-        {!matches.length ? (
-          <div className="empty">
-            {vaults.length ? (
-              <>
-                <p>No vaults match your search.</p>
-                <ActionLink onClick={() => search("")}>Clear search</ActionLink>
-              </>
-            ) : (
-              <>
-                <LibraryBig size={28} />
-                <h2>Add your first vault</h2>
-                <p>Choose a GitHub repository and branch to read here.</p>
-              </>
-            )}
-          </div>
-        ) : (
-          <Section title="Vaults">
-            <ul className="workspace-home__list">
-              {matches.map((v) => (
-                <Row
-                  key={v.id}
-                  size={compact ? undefined : "lg"}
-                  symbol={
-                    <span className={"mark tone-" + (v.id.charCodeAt(0) % 5)}>
-                      <Glyph icon={BookMarked} />
-                    </span>
-                  }
-                  title={v.name}
-                  hint={"Open " + v.name}
-                  detail={<span className="path">{v.path}</span>}
-                  onOpen={() => open(v)}
-                  edge={
-                    <>
-                      <span className="branch">
-                        <GitBranch {...ICON} size={14} />
-                        <span className="path" title={v.branch}>
-                          {v.branch}
-                        </span>
-                      </span>
-                      <Menu label={"Options for " + v.name}>
-                        <button onClick={() => remove(v)}>
-                          <Minus {...ICON} />
-                          Remove from list
-                        </button>
-                      </Menu>
-                    </>
-                  }
-                />
-              ))}
-            </ul>
-          </Section>
-        )}
+        <Ledger label="Vaults" columns={vaults.length ? VAULT_COLUMNS : [{}]}>
+          {matches.map((v) => (
+            <Row
+              key={v.id}
+              id={v.id}
+              mark={<BookMarked {...ICON} className={"tone-" + (v.id.charCodeAt(0) % 5)} />}
+              title={v.name}
+              detail={!compact && v.path}
+              onOpen={() => open(v)}
+            >
+              <span className="branch" title={v.branch}>
+                <GitBranch {...ICON} size={14} />
+                <span>{v.branch}</span>
+              </span>
+              <Menu label={"Options for " + v.name}>
+                <button onClick={() => remove(v)}>
+                  <Minus {...ICON} />
+                  Remove from list
+                </button>
+              </Menu>
+            </Row>
+          ))}
+          {!vaults.length ? (
+            <Empty title="Add your first vault">
+              Choose a GitHub repository and branch to read here.
+            </Empty>
+          ) : (
+            !matches.length && (
+              <Empty title="No vaults match your search.">
+                <TextButton onClick={() => search("")}>Clear search</TextButton>
+              </Empty>
+            )
+          )}
+        </Ledger>
       </main>
     </>
   );
@@ -244,57 +233,60 @@ export function AddVault({
               ))}
             </select>
           </div>
-          <ErrorNotice error={repos.error} />
-          {repos.isPending && <p>Loading repositories…</p>}
-          <ul className="workspace-home__list repo-list">
-            {matches.map((r) => (
-              <Row
-                key={r.id}
-                symbol={
-                  r.private ? (
-                    <LockKeyhole {...ICON} aria-label="Private" aria-hidden={false} />
-                  ) : (
-                    <Globe {...ICON} aria-label="Public" aria-hidden={false} />
-                  )
-                }
-                title={
-                  <>
-                    <span className="owner">{r.path.split("/")[0]}/</span>
-                    {r.path.split("/")[1]}
-                  </>
-                }
-                edge={
-                  <>
-                    {vaults.some((v) => v.path === r.path) && (
-                      <span className="saved">
-                        <Check {...ICON} /> Added
-                      </span>
-                    )}
-                    <ChevronRight {...ICON} />
-                  </>
-                }
-                onOpen={() => {
-                  pick(r);
-                  choose(r.defaultBranch);
-                  rename(r.path.split("/")[1]);
-                }}
-              />
-            ))}
-            {repos.isSuccess && !matches.length && (
-              <li className="empty">
-                No matching repositories.
-                <br />
-                <ActionLink
-                  onClick={() => {
-                    search("");
-                    filter("");
+          <div className="repo-list">
+            <Ledger
+              label="Repositories"
+              columns={REPOSITORY_COLUMNS}
+              status={sectionStatus(repos)}
+              what="repositories"
+            >
+              {matches.map((r) => (
+                <Row
+                  key={r.id}
+                  id={String(r.id)}
+                  mark={
+                    r.private ? (
+                      <LockKeyhole {...ICON} aria-label="Private" aria-hidden={false} />
+                    ) : (
+                      <Globe {...ICON} aria-label="Public" aria-hidden={false} />
+                    )
+                  }
+                  title={
+                    <>
+                      <span className="owner">{r.path.split("/")[0]}/</span>
+                      {r.path.split("/")[1]}
+                    </>
+                  }
+                  onOpen={() => {
+                    pick(r);
+                    choose(r.defaultBranch);
+                    rename(r.path.split("/")[1]);
                   }}
                 >
-                  Clear filters
-                </ActionLink>
-              </li>
-            )}
-          </ul>
+                  <span className="saved">
+                    {vaults.some((v) => v.path === r.path) && (
+                      <>
+                        <Check {...ICON} /> Added
+                      </>
+                    )}
+                    <ChevronRight {...ICON} />
+                  </span>
+                </Row>
+              ))}
+              {!matches.length && (
+                <Empty title="No matching repositories.">
+                  <TextButton
+                    onClick={() => {
+                      search("");
+                      filter("");
+                    }}
+                  >
+                    Clear filters
+                  </TextButton>
+                </Empty>
+              )}
+            </Ledger>
+          </div>
           <p className="helper">
             Missing a repository? Check your GitHub permissions and the Rhizome GitHub App’s access.
           </p>

@@ -633,7 +633,7 @@ for (const engine of [chromium, webkit]) {
         .tap();
       await drawer
         .getByRole("navigation", { name: "Files" })
-        .getByRole("button", { name: "week.md" })
+        .getByRole("button", { name: "week" })
         .tap();
       await expect(drawer).toBeHidden();
 
