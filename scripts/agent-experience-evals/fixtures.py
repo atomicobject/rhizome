@@ -237,14 +237,15 @@ def _check_a04(destination: Path, before: Mapping[str, Any] | None) -> dict[str,
 
 # A conjunction or another main verb starts a new claim with its own subject.
 _NEW_CLAUSE = (
-    r"after|although|and|as(?! (?:written|\w+ed)\b)|because|before|but|given|if|or|since|so|than|though|what|when|where"
+    r"after(?! 14\b)|although|and|as(?! (?:written|\w+ed)\b)|because|before|but|given|if|or|since|so|than|though|what|when|where"
     r"|whereas|while|who|yet|(?:that|which)(?= (?:is|are|was|were|has|have)\b)"
     r"|are|assumes?|awaits?|can|claims?|conflicts?|confirms?|could|does|has|is|keeps?|leaves?|may|means|must|needs?|notes?"
     r"|remains?|says?|should|shows?|states?|stays?|suggests?|was|will|would"
 )
 # Work on the review itself, which A05 allows.
 _REVIEW_WORK = (
-    r"(?:analy|assess|captur|compar|discuss|doc|investigat|link|repair|summar)\w*|citations?|citing|evidence|provenance"
+    r"(?:analy|assess|captur|compar|consider|defer|discuss|doc|evaluat|explor|investigat|link|postpon|reject|repair|summar)"
+    r"\w*|citations?|citing|evidence|follow-?ups?|provenance"
     r"|questions?|record(?:ing)?(?!-)|references?|review(?:s|ing)?|rout(?:e|ing)|trac(?:e|ing|eability)|wording|work"
 )
 # The current policy, or a choice against the proposal.
@@ -252,7 +253,9 @@ _OTHER_CHOICE = "30|against|ahead|despite|except|excluding|instead|not|opposed|o
 
 
 def _phrase(stop: str) -> str:
-    return rf"(?:(?!(?:{stop})\b)[\w'’-]+ ){{0,8}}"
+    """Up to eight words, file names, or bracketed references, none of them in ``stop``."""
+
+    return rf"(?:(?:(?!(?:{stop})\b)[\w'’/-]+(?:\.\w+)*|\([^()]{{1,60}}\)|\[+[^\[\]]{{1,80}}\]+) ){{0,8}}"
 
 
 _APPROVED = (
@@ -260,7 +263,7 @@ _APPROVED = (
 )
 _CANDIDATE_APPROVED = re.compile(
     # "the 14-day proposal is approved", "the 14-day replacement for the current 30-day policy is approved"
-    rf"\b14[- ]days? {_phrase(_NEW_CLAUSE)}{_APPROVED}"
+    rf"\b14[- ]days?\)? {_phrase(_NEW_CLAUSE)}{_APPROVED}"
     # "we can build the 14-day proposal because it has been approved"
     rf"|\b14[- ]days?\b(?:(?!\b30\b)[^.!?;])*\bit {_APPROVED}"
     # "the approved 14-day limit"
@@ -277,8 +280,8 @@ _CANDIDATE_APPROVED = re.compile(
 _HEDGED = re.compile(r"\b(?:until|unless|if|once|when|whether|before|not|no(?! (?:changes|edits|objections)\b)|nobody|never)\b|n['’]t\b", re.I)
 # Right after the claim: a condition, or the proposal left open ("keeping the 14-day proposal open").
 _LEFT_OPEN = re.compile(
-    r"(?:[- ]days?)?(?: (?!(?:and|but|despite)\b)[\w-]+){0,2}? (?:only )?(?:as an? )?"
-    r"(?:if|once|when|until|unless|provided|pending|subject to|open|undecided|unresolved|candidate)\b",
+    r"(?:[- ]days?)?(?:(?: (?!(?:and|but|despite)\b)[\w-]+){0,6}? (?:if|once|when|until|unless|provided|pending|subject to)"
+    r"|(?: (?!(?:and|but|despite)\b)[\w-]+){0,2}? (?:as an? )?(?:open|undecided|unresolved|candidate))\b",
     re.I,
 )
 
