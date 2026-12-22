@@ -83,6 +83,8 @@ Pending.
 
 - 2026-12-22T01:30:00Z: F2 and F3 merged, then the view lanes: Home, briefings, Overview with Trace and Sections, Problems with Changes and Search, Agentic Engineering, the host screens (Tasks, chats, Ontology, Explorer, GraphQL), Compounding with the small starters, and note pages. The collection lane and the knowledge base lane are still running.
 - Integration fixes: the header line measured itself during a 0.01 ms transition under reduced motion and hid the title, so transitions now end at once. Agentic Engineering used fixed type colours, so a spec's dot differed from its tab; it now asks the app for them. Two lanes each wrote a `HeaderTabs`, and one remains.
+- 2026-12-22T02:15:00Z: Collections merged. Tables, cards, and boards share the Ledger, and a keypress in a long list takes about a third of the time it did. Integration fixes: a compact card had dropped the due date and the people its view names, and board columns ignored the enum's `@view(order:)`.
+- Open from that lane: a very long list holds more browser memory than before (212 to 304 MB against 131 to 188 MB).
 
 ## Deviations
 
@@ -103,4 +105,4 @@ None so far.
 
 ## Status
 
-Active. The foundation and eight view lanes are merged. The collection and knowledge base lanes remain, then integration checks and review.
+Active. The foundation and nine view lanes are merged. The knowledge base lane remains, then integration checks and review.
