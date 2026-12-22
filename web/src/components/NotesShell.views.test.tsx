@@ -309,7 +309,7 @@ describe("NotesShell configured views", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).not.toBeDisabled());
 
     const record = await screen.findByRole("article", { name: "Selected record Alpha Spec" });
-    await within(record).findByText("No relationship context has been indexed for this note yet.");
+    await within(record).findByText("Nothing links here, and it links to no other note.");
 
     const executionsBeforeSave = http.count("POST", "/api/v1/views/editable.notes/execute");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));

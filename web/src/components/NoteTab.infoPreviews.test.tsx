@@ -35,7 +35,7 @@ function renderSidebar(workspace: NodeWorkspace, onOpen = vi.fn()) {
 
   return {
     onOpen,
-    ...render(<NotesSidebarInfo noteReader workspace={workspace} onOpen={onOpen} />, {
+    ...render(<NotesSidebarInfo workspace={workspace} onOpen={onOpen} />, {
       wrapper: Wrapper,
     }),
   };
@@ -49,20 +49,8 @@ async function advance(ms: number) {
 
 import {
   workspaceWithEmbeddedRelation,
-  workspaceWithSectionsAndNearby,
+  workspaceWithSections,
 } from "./body/noteInfoFixtures.test-support";
-
-function groupSection(title: string): HTMLElement {
-  const section = screen
-    .getByRole("heading", {
-      name: (name) => name.replace(/\d+\s*(materials?)?$/, "").trim() === title,
-    })
-    .closest<HTMLElement>("section, details");
-
-  if (!section) throw new Error(`no sidebar section rendered for ${title}`);
-
-  return section;
-}
 
 describe("NotesSidebarInfo note previews", () => {
   const http = withFakeFetch();
@@ -84,7 +72,7 @@ describe("NotesSidebarInfo note previews", () => {
       function (this: HTMLElement) {
         if (this.classList.contains("note-preview")) return new DOMRect(0, 0, 240, 180);
 
-        if (this.classList.contains("ontology-sidebar-info")) {
+        if (this.classList.contains("note-info")) {
           return new DOMRect(880, 0, 320, 700);
         }
 
@@ -96,7 +84,7 @@ describe("NotesSidebarInfo note previews", () => {
 
     const view = renderSidebar(workspaceWithEmbeddedRelation());
 
-    const button = within(groupSection("Relations")).getByRole("button", {
+    const button = within(screen.getByRole("region", { name: /^Links to/ })).getByRole("button", {
       name: "Decide rain-date contingency by end of May",
     });
 
@@ -134,7 +122,7 @@ describe("NotesSidebarInfo note previews", () => {
     workspace.relations![0].items![0].path = "docs/playground/pizza-party-2026.md#item-1030";
     const view = renderSidebar(workspace);
 
-    const button = within(groupSection("Relations")).getByRole("button", {
+    const button = within(screen.getByRole("region", { name: /^Links to/ })).getByRole("button", {
       name: "Decide rain-date contingency by end of May",
     });
 
@@ -151,11 +139,11 @@ describe("NotesSidebarInfo note previews", () => {
     );
   });
 
-  it("previews and opens section and nearby refs by their stable targets", async () => {
+  it("previews and opens a section by its stable target", async () => {
     http.json("GET", "/api/v1/nodes/preview", preview);
-    const view = renderSidebar(workspaceWithSectionsAndNearby());
+    const view = renderSidebar(workspaceWithSections());
 
-    const section = within(groupSection("Relations")).getByRole("button", {
+    const section = within(screen.getByRole("region", { name: /^Links to/ })).getByRole("button", {
       name: "Old section heading",
     });
 
@@ -171,22 +159,6 @@ describe("NotesSidebarInfo note previews", () => {
       "docs/sections.md#struct:section-stable",
       "beside",
     );
-
-    const nearby = within(groupSection("Nearby nodes")).getByRole("button", {
-      name: "Nearby section",
-    });
-
-    fireEvent.mouseEnter(nearby);
-    await advance(300);
-
-    expect(http.requests("GET", "/api/v1/nodes/preview")[1]?.query.get("ref")).toBe(
-      "docs/people/drew.md#struct:nearby-stable",
-    );
-    fireEvent.click(nearby);
-    expect(view.onOpen).toHaveBeenLastCalledWith(
-      "docs/people/drew.md#struct:nearby-stable",
-      "stack",
-    );
   });
 
   it("shrinks a left preview to remain outside a narrow rail", async () => {
@@ -195,7 +167,7 @@ describe("NotesSidebarInfo note previews", () => {
       function (this: HTMLElement) {
         if (this.classList.contains("note-preview")) return new DOMRect(0, 0, 440, 180);
 
-        if (this.classList.contains("ontology-sidebar-info")) {
+        if (this.classList.contains("note-info")) {
           return new DOMRect(400, 0, 300, 700);
         }
 
@@ -207,7 +179,7 @@ describe("NotesSidebarInfo note previews", () => {
 
     renderSidebar(workspaceWithEmbeddedRelation());
 
-    const button = within(groupSection("Relations")).getByRole("button", {
+    const button = within(screen.getByRole("region", { name: /^Links to/ })).getByRole("button", {
       name: "Decide rain-date contingency by end of May",
     });
 
@@ -226,7 +198,7 @@ describe("NotesSidebarInfo note previews", () => {
     http.json("GET", "/api/v1/nodes/preview", preview);
     const view = renderSidebar(workspaceWithEmbeddedRelation());
 
-    const button = within(groupSection("Relations")).getByRole("button", {
+    const button = within(screen.getByRole("region", { name: /^Links to/ })).getByRole("button", {
       name: "Decide rain-date contingency by end of May",
     });
 

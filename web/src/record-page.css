@@ -1,0 +1,237 @@
+/* A record that is part of a note: its note's list on the sheet, and the record
+   on the leaf. The leaf is the page here, so it has the width and the sheet is
+   fixed, unlike a list with a record open beside it (ledger.css). */
+.rz-ledger.record-page {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.record-page > .rz-sheet {
+  width: calc(clamp(320px, 36cqw, 420px) + var(--gut));
+}
+
+.record-page > .rz-leaf-pane {
+  width: auto;
+}
+
+.record-page > .rz-leaf-pane > .panel-resize {
+  display: none;
+}
+
+.record-page__note {
+  padding: 14px 16px 15px calc(var(--gutter) + var(--gut));
+}
+
+.record-page__note-kind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 20px;
+}
+
+.record-page__note-kind code,
+.record-page .rz-leaf-kind code {
+  font: 400 var(--fs-xs) / 18px var(--font-mono);
+}
+
+.record-page__note-status {
+  margin-left: auto;
+}
+
+.record-page__note-title {
+  display: block;
+  margin-top: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: 900 16.5px / 23px var(--font-display);
+  letter-spacing: -0.01em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.record-page__note-title:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.record-page__hash {
+  width: 14px;
+  color: var(--text-faint);
+  text-align: center;
+}
+
+/* A section or another note is a way out, not one of the records. */
+.record-page .rz-row:has(.record-page__hash) .rz-row-title {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.record-page__limit {
+  margin: 0;
+  padding: 10px 16px 10px calc(var(--gutter) + var(--gut) + 28px);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* ---- The record ---- */
+.record-page .rz-leaf-body {
+  --note-measure: 660px;
+}
+
+/* A section of a record is a part of it, not a chapter. */
+.record-page__body .body-section__title {
+  margin: 0 0 6px;
+  color: var(--text);
+  font: 600 var(--fs-md) / 22px var(--font-sans);
+}
+
+.record-page__body .body-narrative > ul:only-child,
+.record-page__body .body-narrative > ol:only-child {
+  padding: 0;
+  list-style-position: outside;
+}
+
+.record-page__body .body-narrative > :is(ul, ol):only-child > li {
+  margin-left: 18px;
+  padding: 9px 0 10px 4px;
+}
+
+.record-page__body .body-narrative > :is(ul, ol):only-child > li + li {
+  border-top: 1px solid var(--rule-faint);
+}
+
+.record-page__body .body-narrative > :is(ul, ol):only-child > li::marker {
+  color: var(--text-faint);
+}
+
+.record-page .rz-leaf-body {
+  max-width: 740px;
+  padding: 26px 40px 60px;
+}
+
+.record-page .rz-leaf-title {
+  margin: 10px 0 12px;
+  font-size: 27px;
+  line-height: 34px;
+}
+
+.record-page .rz-leaf-title[data-sentence] {
+  font-size: 21px;
+  line-height: 30px;
+  letter-spacing: -0.008em;
+}
+
+.record-page .rz-leaf-lead {
+  font-size: var(--fs-lg);
+  line-height: 25px;
+}
+
+.record-page .ontology-properties {
+  margin-block: 18px 24px;
+}
+
+.record-page__failure {
+  min-height: 0;
+  padding-inline: 24px;
+  overflow: auto;
+}
+
+.record-page__source > h3 {
+  margin: 0 0 6px;
+  color: var(--text-muted);
+  font: 500 var(--fs-sm) / 21px var(--font-sans);
+}
+
+.record-page__source > pre {
+  margin: 0 0 8px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--sheet);
+  color: var(--text);
+  font: 400 var(--fs-sm) / 20px var(--font-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* The page names its note over the record, with the record's place in the list. */
+.record-page__back {
+  display: flex;
+  flex: 1;
+  gap: 12px;
+  min-width: 0;
+  color: var(--text);
+  text-align: left;
+}
+
+.record-page__back > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.record-page__back > :last-child:not(:first-child) {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+/* The leaf's foot has the record's own Edit fields. */
+.notes-shell__frame:has(
+    [role="tabpanel"]:not([hidden], [aria-hidden="true"]) .record-page .rz-leaf-foot
+  )
+  .notes-shell__tabs-row
+  .ontology-edit-toggle {
+  display: none;
+}
+
+/* Matches NARROW in ledgerKeys.ts. */
+@container ledger (max-width: 899.98px) {
+  .record-page > .rz-leaf-pane {
+    display: none;
+  }
+
+  .record-page > .rz-sheet {
+    grid-column: 1 / -1;
+    width: auto;
+  }
+
+  .record-page .rz-leaf-body {
+    padding: 20px 20px 40px;
+  }
+}
+
+@container ledger (max-width: 480px) {
+  .record-page .rz-leaf-body {
+    padding-inline: 16px;
+  }
+
+  .record-page .ontology-properties__row {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 2px;
+  }
+
+  /* The record's actions keep to one row. */
+  .record-page .rz-leaf-foot {
+    justify-content: space-between;
+    padding-inline: 8px;
+  }
+
+  .record-page .rz-leaf-foot .rz-leaf-action {
+    gap: 5px;
+    padding-inline: 6px;
+    white-space: nowrap;
+  }
+
+  .record-page__wide {
+    display: none;
+  }
+
+  .record-page .rz-leaf-foot > :last-child {
+    margin-left: 0;
+  }
+}

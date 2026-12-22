@@ -520,6 +520,8 @@ export type NodeWorkspace = {
   capabilities: NodeCapabilities;
   status: NodeStatus;
   version: string;
+  /** When a whole note's file last changed. */
+  updatedAt?: string;
   sourceRevision?: {
     notePath: string;
     contentFingerprint: string;

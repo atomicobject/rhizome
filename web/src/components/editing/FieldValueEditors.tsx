@@ -37,6 +37,14 @@ function normalizedBooleanValue(value: string): string {
   return normalized === "true" || normalized === "false" ? normalized : "";
 }
 
+function booleanLabel(value: string) {
+  const normalized = normalizedBooleanValue(value);
+
+  if (normalized) return normalized === "true" ? "Yes" : "No";
+
+  return value || <span className="field-editor__empty">Not recorded</span>;
+}
+
 export function BooleanEditor({
   value,
   editing,
@@ -78,7 +86,7 @@ export function BooleanEditor({
   if (!editing) {
     return (
       <span className={dirty ? "field-editor is-dirty" : "field-editor"}>
-        {value || <span className="field-editor__empty">Empty</span>}
+        {booleanLabel(value)}
       </span>
     );
   }
@@ -106,13 +114,13 @@ export function BooleanEditor({
           }
         }}
       >
-        {!required ? <option value="">Empty</option> : null}
-        <option value="true">True</option>
-        <option value="false">False</option>
+        {!required ? <option value="">Not set</option> : null}
+        <option value="true">Yes</option>
+        <option value="false">No</option>
       </select>
       {currentInvalid ? (
         <small id={errorID} className="field-editor__reason" role="alert">
-          Current value: {value}. Choose True or False.
+          Current value: {value}. Choose Yes or No.
         </small>
       ) : null}
     </span>
@@ -236,7 +244,7 @@ export function NumberEditor({
   if (!editing) {
     return (
       <span className={dirty ? "field-editor is-dirty" : "field-editor"}>
-        {value || <span className="field-editor__empty">Empty</span>}
+        {value || <span className="field-editor__empty">Not recorded</span>}
       </span>
     );
   }
@@ -459,7 +467,7 @@ export function ListEditor({
         {values.length ? (
           values.map((item) => <span key={item}>{item}</span>)
         ) : (
-          <span className="field-editor__empty">Empty</span>
+          <span className="field-editor__empty">Not recorded</span>
         )}
       </span>
     );

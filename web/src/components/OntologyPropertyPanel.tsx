@@ -1,8 +1,8 @@
 import { recordTarget } from "./nativeCitation";
 import { DisclosureChevron } from "./DisclosureChevron";
+import { Initials } from "./ledger";
 import { LocatorWidget } from "./body/PropertyLocatorWidget";
 import { EditablePropertyMark } from "./body/EditablePropertyMark";
-import { ChevronRight } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type {
   NodeRef,
@@ -12,18 +12,20 @@ import type {
   RenderedFile,
   WorkspaceFieldNode,
 } from "../api/types";
-import { publicWorkspaceRef } from "../api/client";
 import { resolveRenderedLinkTarget } from "../lib/content";
 import { FieldEditor, fieldExpectedFromNode, fieldOperationTarget } from "./editing/FieldEditor";
-import { FieldLinkValues, fieldLinksForValues } from "./FieldLinkValues";
-import { NoteLinkPreview, useNotePreviewTrigger } from "./notePreview/NoteLinkPreview";
-import { buildFieldEditOp, effectiveFieldCapability } from "./ontologyFieldPicking";
-import { displayTitle, humanizeName } from "../lib/labels";
+import { FieldLinkValues, fieldLinkLabel, fieldLinksForValues } from "./FieldLinkValues";
+import { NoteLinkPreview } from "./notePreview/NoteLinkPreview";
+import {
+  buildFieldEditOp,
+  effectiveFieldCapability,
+  hasValue,
+  isEnumField,
+} from "./ontologyFieldPicking";
+import { humanizeName } from "../lib/labels";
 import { notifyDesktopViewState } from "./desktopHost";
 
 const DETAIL_DISCLOSURE_KEY_PREFIX = "rhizome:ontology-properties:details:v1:";
-
-const EMPTY_DISCLOSURE_KEY_PREFIX = "rhizome:ontology-properties:empty:v1:";
 
 type Props = {
   workspace: NodeWorkspace;
@@ -39,17 +41,20 @@ type Props = {
   /** Resolves wikilinks in field values the way the note body does. */
   rendered?: RenderedFile | null;
   linkFrom?: string;
+  /** Turns editing on, so an empty field can take a value from read mode. */
+  onStartEditing?: () => void;
+  /** Rows after the fields: what the page knows about the record besides them. */
+  children?: ReactNode;
 };
 
 /**
- * Structured properties panel for the root workspace note. Renders one row
- * per schema-declared field, picking a widget based on the field's TypeName
- * and EnumValues. Hides entirely when there are no fields to render so
- * untyped notes — which never populate field nodes — look unchanged.
+ * A note's or a record's facts: one row per schema field with a value, picking
+ * a widget from the field's TypeName and EnumValues, then one line that names
+ * the fields with nothing in them. Hides entirely when there is nothing to
+ * say, so untyped notes, which have no field nodes, look unchanged.
  *
- * Section/collection field kinds are excluded here because they describe
- * structural containers rather than scalar values and belong in the body
- * region (phase 3 of the structural-view redesign).
+ * Section and collection fields are left out because they are parts of the
+ * body, not values.
  */
 export function OntologyPropertyPanel({
   workspace,
@@ -61,61 +66,70 @@ export function OntologyPropertyPanel({
   vaultKey = null,
   rendered = null,
   linkFrom,
+  onStartEditing,
+  children,
 }: Props) {
-  const orderedFields = orderPropertyFields(
-    fields.filter(isScalarDisplayable),
-    workspace.node.ref.kind === "EMBEDDED",
+  const displayable = fields.filter(
+    // A block id is part of the note's text, not something it says.
+    (node) => isScalarDisplayable(node) && (editing || node.field.name !== "locator"),
   );
 
-  const keyFields = orderedFields.filter(
-    (node) => effectiveFieldCapability(node).displayImportance === "KEY",
+  const having = (importance: "KEY" | "NORMAL" | "DETAIL") =>
+    displayable.filter((node) => effectiveFieldCapability(node).displayImportance === importance);
+
+  const detailFields = having("DETAIL").filter(
+    (node) => editing || hasValue(node) || mustStayVisible(node),
   );
 
-  const normalFields = orderedFields.filter(
-    (node) => effectiveFieldCapability(node).displayImportance === "NORMAL",
-  );
-
-  const detailFields = orderedFields.filter(
-    (node) => effectiveFieldCapability(node).displayImportance === "DETAIL",
-  );
-
-  const forceDetailsOpen = detailFields.some(detailFieldMustStayVisible);
+  // A line that offers one more field is no shorter than the field.
+  const forceDetailsOpen = detailFields.length === 1 || detailFields.some(mustStayVisible);
   const disclosureKey = disclosureKeyFor(DETAIL_DISCLOSURE_KEY_PREFIX, workspace);
-  const emptyKey = disclosureKeyFor(EMPTY_DISCLOSURE_KEY_PREFIX, workspace);
   const [detailsOpen, setDetailsOpen] = useState(() => readDisclosure(disclosureKey));
-  const [emptyOpen, setEmptyOpen] = useState(() => readDisclosure(emptyKey));
+  // Empty fields the reader chose to fill, which then have rows of their own.
+  const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
+  const [focus, setFocus] = useState<string | null>(null);
+  const rows = useRef<HTMLDListElement>(null);
 
   useEffect(() => {
     setDetailsOpen(readDisclosure(disclosureKey));
   }, [disclosureKey]);
 
   useEffect(() => {
-    setEmptyOpen(readDisclosure(emptyKey));
-  }, [emptyKey]);
+    if (!editing || !focus) return;
+    rows.current
+      ?.querySelector<HTMLElement>(
+        `[data-field="${CSS.escape(focus)}"] :is(input, select, textarea, button)`,
+      )
+      ?.focus();
+    setFocus(null);
+  }, [editing, focus]);
 
   const shown = [
-    ...keyFields,
-    ...normalFields,
+    ...having("KEY"),
+    ...having("NORMAL"),
     ...(editing || detailsOpen || forceDetailsOpen ? detailFields : []),
   ];
 
-  // A field with nothing to say waits behind one toggle, in edit mode too, so
-  // entering edit mode keeps read mode's geometry. Fields with issues or
-  // staged changes stay visible.
-  const emptyFields = shown.filter(
-    (node) =>
-      isEmptyField(node) &&
-      !detailFieldMustStayVisible(node) &&
-      !changedFieldNames.has(node.field.name),
-  );
+  // An empty field has no row in either mode, so editing keeps the page's
+  // geometry. One with an issue, a staged change, or an open editor has one.
+  const isMissing = (node: WorkspaceFieldNode) =>
+    !hasValue(node) &&
+    !mustStayVisible(node) &&
+    !changedFieldNames.has(node.field.name) &&
+    !(editing && added.has(node.field.name));
 
-  const emptyCount = emptyFields.length;
-  const displayable = emptyOpen ? shown : shown.filter((node) => !emptyFields.includes(node));
+  const missing = shown.filter(isMissing);
+  const visible = shown.filter((node) => !isMissing(node));
+  const statusNamed = fields.some((node) => isEnumField(node) && /status$/i.test(node.field.name));
 
-  const parentRef = workspace.node.parentRef;
-  const parentPath = parentRef ? publicWorkspaceRef(parentRef) : "";
+  if (visible.length === 0 && missing.length === 0 && detailFields.length === 0 && !children) {
+    return null;
+  }
 
-  if (orderedFields.length === 0 && !parentPath) return null;
+  const add = (names: string[]) => {
+    setAdded(new Set([...added, ...names]));
+    setFocus(names[0]);
+  };
 
   const path = nodeRefPath(workspace.node.ref) || workspace.node.notePath || workspace.content.path;
   const nodeId = workspace.node.ref.nodeId;
@@ -153,49 +167,15 @@ export function OntologyPropertyPanel({
 
   return (
     <section className="ontology-properties">
-      {/* The divider above already frames the fields, so a visible label would
-          stack on the first field's label. */}
       <h3 className="sr-only">Properties</h3>
-      {!editing && !forceDetailsOpen && detailFields.length > 0 && (
-        <div className="ontology-properties__header">
-          <button
-            type="button"
-            className="ontology-properties__details-toggle"
-            aria-expanded={detailsOpen}
-            onClick={() => {
-              setDetailsOpen((open) => {
-                const next = !open;
-
-                writeDisclosure(disclosureKey, next);
-
-                return next;
-              });
-            }}
-          >
-            {detailsOpen ? "Hide details" : `${detailFields.length} more`}
-          </button>
-        </div>
-      )}
-      <dl className="ontology-properties__grid">
-        {parentRef && parentPath && (
-          <div className="ontology-properties__row">
-            <dt className="ontology-properties__key">Parent</dt>
-            <dd className="ontology-properties__value">
-              <ParentPropertyLink
-                parentRef={parentRef}
-                title={workspace.node.parentTitle}
-                from={linkFrom || path}
-                onOpen={onOpen}
-              />
-            </dd>
-          </div>
-        )}
-        {displayable.map((node) => (
+      <dl ref={rows} className="ontology-properties__grid">
+        {visible.map((node) => (
           <PropertyRow
             owner={workspace.node.ref}
             key={node.id}
             node={node}
             editing={editing}
+            status={!statusNamed}
             dirty={changedFieldNames.has(node.field.name)}
             vaultKey={vaultKey}
             operationTarget={fieldOperationTarget(path, nodeId, node.field.name)}
@@ -209,63 +189,104 @@ export function OntologyPropertyPanel({
             }
           />
         ))}
+        {children}
       </dl>
-      {emptyCount > 0 && (
+      {missing.length > 0 && (
+        <MissingFields
+          fields={missing}
+          editing={editing}
+          onAdd={
+            editing
+              ? (name) => add([name])
+              : onStartEditing &&
+                (() => {
+                  add(missing.flatMap((node) => (isWritable(node) ? [node.field.name] : [])));
+                  onStartEditing();
+                })
+          }
+        />
+      )}
+      {!editing && !forceDetailsOpen && detailFields.length > 0 && (
         <button
           type="button"
-          className="ontology-properties__empty-toggle"
-          aria-expanded={emptyOpen}
+          className="ontology-properties__details-toggle"
+          aria-expanded={detailsOpen}
           onClick={() => {
-            const next = !emptyOpen;
-
-            writeDisclosure(emptyKey, next);
-            setEmptyOpen(next);
+            writeDisclosure(disclosureKey, !detailsOpen);
+            setDetailsOpen(!detailsOpen);
           }}
         >
-          <ChevronRight className="disclosure-chevron" size={16} aria-hidden="true" />
-          {emptyOpen
-            ? `Hide ${emptyCount} empty field${emptyCount === 1 ? "" : "s"}`
-            : `Show ${emptyCount} empty field${emptyCount === 1 ? "" : "s"}`}
+          <DisclosureChevron open={detailsOpen} />
+          {detailsOpen
+            ? "Hide details"
+            : `${detailFields.length} more ${detailFields.length === 1 ? "field" : "fields"}`}
         </button>
       )}
     </section>
   );
 }
 
-function ParentPropertyLink({
-  parentRef,
-  title,
-  from,
-  onOpen,
-}: {
-  parentRef: NodeRef;
-  title?: string;
-  from: string;
-  onOpen?: Props["onOpen"];
-}) {
-  const target = publicWorkspaceRef(parentRef);
+function isWritable(node: WorkspaceFieldNode): boolean {
+  const capability = effectiveFieldCapability(node);
 
-  const previewTrigger = useNotePreviewTrigger<HTMLButtonElement>({
-    target,
-    from,
-    open: (path, mode) => onOpen?.(path, mode),
-  });
+  return Boolean(capability.writeOperation) && !capability.readOnlyReason;
+}
+
+/** A field's label inside a sentence: "Due date" is "due date", and "IP owner" stays. */
+function inSentence(label: string): string {
+  return /^\p{Lu}(?!\p{Lu})/u.test(label) ? label[0].toLowerCase() + label.slice(1) : label;
+}
+
+/** The fields with nothing in them, once: a sentence to read, and a button each to edit. */
+function MissingFields({
+  fields,
+  editing,
+  onAdd,
+}: {
+  fields: WorkspaceFieldNode[];
+  editing: boolean;
+  onAdd?: (name: string) => void;
+}) {
+  const writable = fields.filter(isWritable);
+
+  if (editing) {
+    return writable.length > 0 ? (
+      <div className="ontology-properties__missing" role="group" aria-label="Empty fields">
+        {writable.map(({ field }) => (
+          <button
+            key={field.name}
+            type="button"
+            className="ontology-properties__add"
+            data-field={field.name}
+            onClick={() => onAdd?.(field.name)}
+          >
+            <span aria-hidden="true">+</span> {humanizeName(field.name)}
+          </button>
+        ))}
+      </div>
+    ) : null;
+  }
 
   return (
-    <>
-      <button
-        {...previewTrigger.triggerProps}
-        type="button"
-        className="ontology-properties__link"
-        onClick={(event) => {
-          previewTrigger.close();
-          onOpen?.(target, event.metaKey || event.ctrlKey ? "beside" : "stack");
-        }}
-      >
-        {displayTitle(title) || nodeRefPath(parentRef)}
-      </button>
-      {previewTrigger.preview}
-    </>
+    <p className="ontology-properties__missing">
+      Not recorded:{" "}
+      {fields.map(({ field }, index) => (
+        <span key={field.name} data-field={field.name}>
+          {index > 0 && ", "}
+          {inSentence(humanizeName(field.name))}
+        </span>
+      ))}
+      .{" "}
+      {onAdd && writable.length > 0 && (
+        <button
+          type="button"
+          className="ontology-properties__add"
+          onClick={() => onAdd(writable[0].field.name)}
+        >
+          Add
+        </button>
+      )}
+    </p>
   );
 }
 
@@ -278,23 +299,13 @@ function isScalarDisplayable(node: WorkspaceFieldNode): boolean {
   return effectiveFieldCapability(node).valueKind !== "section";
 }
 
-function detailFieldMustStayVisible(node: WorkspaceFieldNode): boolean {
+function mustStayVisible(node: WorkspaceFieldNode): boolean {
   const capability = effectiveFieldCapability(node);
 
   return (
     node.status.validation.issueCount > 0 ||
     (node.field.issues?.length ?? 0) > 0 ||
     (capability.required && !node.field.present)
-  );
-}
-
-// Empty means nothing to show: no value text, links, or bound sections.
-function isEmptyField(node: WorkspaceFieldNode): boolean {
-  const { present, values, links, sectionRefs } = node.field;
-
-  return (
-    !present ||
-    (!(values || []).some((value) => value.trim()) && !links?.length && !sectionRefs?.length)
   );
 }
 
@@ -326,25 +337,11 @@ function writeDisclosure(key: string, open: boolean): void {
   }
 }
 
-function orderPropertyFields(
-  fields: WorkspaceFieldNode[],
-  embedded: boolean,
-): WorkspaceFieldNode[] {
-  if (!embedded) return fields;
-
-  return [...fields].sort((left, right) => {
-    if (left.field.name === "locator") return -1;
-
-    if (right.field.name === "locator") return 1;
-
-    return 0;
-  });
-}
-
 function PropertyRow({
   owner,
   node,
   editing,
+  status,
   dirty,
   vaultKey,
   operationTarget,
@@ -356,6 +353,8 @@ function PropertyRow({
   node: WorkspaceFieldNode;
   owner: NodeRef;
   editing: boolean;
+  /** A checkbox may read as the record's status: nothing else is named that. */
+  status: boolean;
   dirty: boolean;
   vaultKey: string | null;
   operationTarget: string;
@@ -370,7 +369,10 @@ function PropertyRow({
   const { name, values = [], present } = node.field;
   const value = values[0] || "";
   const isLocator = name === "locator";
-  const relation = effectiveFieldCapability(node).valueKind === "relation";
+  const capability = effectiveFieldCapability(node);
+  const relation = capability.valueKind === "relation";
+  const checkbox = capability.sourceKind === "CHECKBOX" && status && !editing;
+  const people = relation && capability.targetType === "Person";
   // Long text runs full width under its label, in read and edit mode alike.
   const long = !relation && values.join(", ").length > LONG_TEXT;
   const [opened, setOpened] = useState(false);
@@ -414,7 +416,7 @@ function PropertyRow({
       data-field={name}
     >
       <dt className="ontology-properties__key" title={name}>
-        {name === "summary" ? "Note summary" : humanizeName(name)}
+        {checkbox ? "Status" : humanizeName(name)}
         {editing &&
           (isLocator ||
             (node.field.capability?.writeOperation && !node.field.capability.readOnlyReason)) && (
@@ -422,17 +424,34 @@ function PropertyRow({
           )}
       </dt>
       <dd className="ontology-properties__value">
-        {preview ? (
+        {checkbox && hasValue(node) ? (
+          <span className={`widget-text${dirty ? " is-dirty" : ""}`}>
+            {value === "true" ? "Done" : "Open"}
+          </span>
+        ) : preview ? (
           <span ref={previewRef} className="ontology-properties__preview-text">
             {links ? linkedText(values.join(", "), links) : values.join(", ")}
           </span>
         ) : links && !editing && relation && values.length > 0 ? (
-          <span className={`widget-text${dirty ? " is-dirty" : ""}`}>
-            <FieldLinkValues
-              links={fieldLinksForValues(values, node.field.links)}
-              from={links.from}
-              open={links.open}
-            />
+          <span
+            className={`widget-text${dirty ? " is-dirty" : ""}${people ? " ontology-properties__people" : ""}`}
+          >
+            {people ? (
+              fieldLinksForValues(values, node.field.links).map((link, index) => (
+                <span key={`${link.value}:${index}`}>
+                  <span aria-hidden="true">
+                    <Initials name={fieldLinkLabel(link)} />
+                  </span>
+                  <FieldLinkValues links={[link]} from={links.from} open={links.open} />
+                </span>
+              ))
+            ) : (
+              <FieldLinkValues
+                links={fieldLinksForValues(values, node.field.links)}
+                from={links.from}
+                open={links.open}
+              />
+            )}
           </span>
         ) : links && !editing && values.some((item) => WIKILINK.test(item)) ? (
           <span className={`widget-text${dirty ? " is-dirty" : ""}`}>

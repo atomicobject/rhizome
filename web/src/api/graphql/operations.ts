@@ -132,6 +132,9 @@ export const PUBLIC_NODE_DETAIL_QUERY = /* GraphQL */ `
       path
       title
       resolvedType
+      ... on NoteNode {
+        updatedAt
+      }
       locator {
         ref {
           ref

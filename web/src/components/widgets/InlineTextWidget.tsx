@@ -54,7 +54,7 @@ export function InlineTextWidget({
   editing,
   dirty = false,
   present = true,
-  placeholder = "—",
+  placeholder = "Not recorded",
   onStage,
   ariaLabel,
   vaultKey = null,
@@ -235,7 +235,7 @@ export function InlineTextWidget({
       rows={1}
       className={`widget-text widget-text--input${dirty ? " is-dirty" : ""}`}
       value={draft}
-      placeholder={placeholder}
+      placeholder="Add a value"
       aria-label={ariaLabel}
       onChange={(event) => {
         // Pasted line breaks become spaces, as a single-line field would keep one value.

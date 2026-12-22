@@ -1,57 +1,28 @@
-import { RelationArrow } from "./RelationArrow";
-import { useState } from "react";
-import { useNotePreviewTrigger } from "../notePreview/NoteLinkPreview";
+import { Fragment, type ReactNode, useId, useState } from "react";
+import { useTypeAccentColor } from "../../lib/typeAccent";
+import { DisclosureChevron } from "../DisclosureChevron";
+import { NoteLinkPreview, useNotePreviewTrigger } from "../notePreview/NoteLinkPreview";
 
-type Direction = "outgoing" | "incoming" | "both";
-
-const DIRECTION_LABEL: Record<Direction, string> = {
-  outgoing: "Links to",
-  incoming: "Links here",
-  both: "Linked both ways",
-};
-
-export type RailRow = {
-  key: string;
+export type InfoRow = {
   target: string;
   label: string;
   title: string;
-  typeName: string;
-  direction: Direction;
+  /** Its type's name, or "" for an untyped note. */
+  type: string;
+  /** Its type and the field that links it, or the folder of an untyped note. */
+  detail: string;
   current?: boolean;
   openable: boolean;
-  /** Folder shown beside an untyped note, in place of a type. */
-  folder?: string;
 };
 
-export type RailBucket = {
-  key: string;
-  label: string;
-  hint?: string;
-  direction?: Direction;
-  rows: RailRow[];
-};
+export type OpenFn = (path: string, target?: "current" | "stack" | "beside") => void;
 
-function SidebarPreviewButton({
-  target,
-  label,
-  title,
-  current,
-  from,
-  onOpen,
-}: {
-  target: string;
-  label: string;
-  title?: string;
-  current?: boolean;
-  from: string;
-  onOpen: (path: string, target?: "current" | "stack" | "beside") => void;
-}) {
+function InfoLink({ row, from, onOpen }: { row: InfoRow; from: string; onOpen: OpenFn }) {
   const previewTrigger = useNotePreviewTrigger<HTMLButtonElement>({
-    target,
+    target: row.target,
     from,
     placement: "left",
-    placementBoundary: (trigger) =>
-      trigger.closest(".ontology-sidebar-info")?.getBoundingClientRect() ?? null,
+    placementBoundary: (trigger) => trigger.closest(".note-info")?.getBoundingClientRect() ?? null,
     open: (path, mode) => onOpen(path, mode),
   });
 
@@ -60,147 +31,176 @@ function SidebarPreviewButton({
       <button
         {...previewTrigger.triggerProps}
         type="button"
-        className="link-quiet link-title"
-        title={title || target}
-        aria-current={current ? "page" : undefined}
+        className="note-info__title"
+        title={row.title || row.target}
+        aria-current={row.current ? "page" : undefined}
         onClick={(event) => {
           previewTrigger.close();
-          onOpen(target, event.metaKey || event.ctrlKey ? "beside" : "stack");
+          onOpen(row.target, event.metaKey || event.ctrlKey ? "beside" : "stack");
         }}
       >
-        {label}
+        {row.label}
       </button>
       {previewTrigger.preview}
     </>
   );
 }
 
-export type OpenFn = (path: string, target?: "current" | "stack" | "beside") => void;
-
-export function RailRowItem({
-  row,
-  showDirection,
-  groupLabel,
+/** Links in a line, for a few that are a fact about a record. */
+export function InfoLinks({
+  rows,
   from,
   onOpen,
 }: {
-  row: RailRow;
-  showDirection: boolean;
-  /** The bucket's label; a type line that repeats it is left out. */
-  groupLabel?: string;
+  rows: Array<Pick<InfoRow, "target" | "label">>;
   from: string;
   onOpen: OpenFn;
 }) {
   return (
-    <li className="rail-row">
-      {showDirection && (
-        <span
-          className={`rail-row__dir rail-row__dir--${row.direction}`}
-          role="img"
-          aria-label={DIRECTION_LABEL[row.direction]}
-          title={DIRECTION_LABEL[row.direction]}
-        >
-          <RelationArrow direction={row.direction} />
-        </span>
-      )}
-      {row.openable ? (
-        <SidebarPreviewButton
-          target={row.target}
-          label={row.label}
-          title={row.title}
-          current={row.current}
-          from={from}
-          onOpen={onOpen}
-        />
-      ) : (
-        <span className="rail-row__label" title={row.title}>
-          {row.label}
-        </span>
-      )}
-      {row.typeName && row.typeName !== groupLabel && (
-        <span className="rail-row__type">{row.typeName}</span>
-      )}
-      {row.folder && (
-        // Truncates from the start (CSS rtl) so the deepest folder stays; the
-        // marks keep the path itself in left-to-right order.
-        <span className="rail-row__path" title={row.folder}>
-          {`\u200e${row.folder}\u200e`}
-        </span>
-      )}
+    <span className="widget-text">
+      {rows.map(({ target, label }, index) => (
+        <Fragment key={target}>
+          {index > 0 && ", "}
+          <NoteLinkPreview target={target} from={from} open={onOpen}>
+            {label}
+          </NoteLinkPreview>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+function InfoItem({
+  row,
+  detail,
+  from,
+  onOpen,
+}: {
+  row: InfoRow;
+  detail: string;
+  from: string;
+  onOpen: OpenFn;
+}) {
+  const color = useTypeAccentColor(row.type);
+
+  return (
+    <li className="note-info__row">
+      <i aria-hidden="true" data-untyped={!row.type || undefined} style={{ background: color }} />
+      <div>
+        {row.openable ? (
+          <InfoLink row={row} from={from} onOpen={onOpen} />
+        ) : (
+          <span className="note-info__title" title={row.title}>
+            {row.label}
+          </span>
+        )}
+        {detail && <span className="note-info__detail">{detail}</span>}
+      </div>
     </li>
   );
 }
 
-const BUCKET_LIMIT = 5;
+/** A titled group in the Info pane. With `open` it folds. */
+export function InfoBand({
+  title,
+  count,
+  open,
+  children,
+}: {
+  title: string;
+  count?: number;
+  open?: boolean;
+  children: ReactNode;
+}) {
+  const id = useId();
 
-export function RailBucketList({
-  bucket,
-  showDirection,
+  const heading = (
+    <h3 id={id}>
+      {title}
+      {count !== undefined && <span className="note-info__count">{count}</span>}
+    </h3>
+  );
+
+  return open === undefined ? (
+    <section className="note-info__band" aria-labelledby={id}>
+      {heading}
+      {children}
+    </section>
+  ) : (
+    <details className="note-info__band" open={open}>
+      <summary>
+        {heading}
+        <DisclosureChevron />
+      </summary>
+      {children}
+    </details>
+  );
+}
+
+const ROW_LIMIT = 8;
+
+/** From this many rows in a run that say the same, one line over them says it. */
+const RUN = 3;
+
+/** How many rows in a run have the detail of the one at `index`, or 0 when it is not the first. */
+function runAt(rows: InfoRow[], index: number): number {
+  const { detail } = rows[index];
+
+  if (!detail || rows[index - 1]?.detail === detail) return 0;
+  const end = rows.findIndex((row, at) => at > index && row.detail !== detail);
+
+  return (end < 0 ? rows.length : end) - index;
+}
+
+export function InfoRows({
+  rows,
   from,
   onOpen,
 }: {
-  bucket: RailBucket;
-  showDirection: boolean;
+  rows: InfoRow[];
   from: string;
   onOpen: OpenFn;
 }) {
   const [expanded, setExpanded] = useState(false);
-  // Show everything when only one row would hide behind the toggle.
-  const limit = bucket.rows.length <= BUCKET_LIMIT + 1 ? bucket.rows.length : BUCKET_LIMIT;
-  const rows = expanded ? bucket.rows : bucket.rows.slice(0, limit);
-  const hidden = bucket.rows.length - rows.length;
+  // Show everything when only one row would hide behind the button.
+  const limit = rows.length <= ROW_LIMIT + 1 ? rows.length : ROW_LIMIT;
+  let hung = "";
 
   return (
-    <div className="rail-bucket">
-      <div className="rail-bucket__head">
-        <span className="rail-bucket__label">{bucket.label}</span>
-        {bucket.hint && <span className="rail-bucket__hint">{bucket.hint}</span>}
-        <span className="rail-bucket__count num">{bucket.rows.length}</span>
-      </div>
+    <>
       <ul>
-        {rows.map((row) => (
-          <RailRowItem
-            key={row.key}
-            row={row}
-            showDirection={showDirection}
-            groupLabel={bucket.label}
-            from={from}
-            onOpen={onOpen}
-          />
-        ))}
+        {(expanded ? rows : rows.slice(0, limit)).map((row, index) => {
+          const run = runAt(rows, index);
+
+          if (run) hung = run >= RUN ? row.detail : "";
+
+          return (
+            <Fragment key={`${row.target}:${index}`}>
+              {run >= RUN && (
+                <li className="note-info__run">
+                  {row.detail} {run < rows.length && <span>{run}</span>}
+                </li>
+              )}
+              <InfoItem
+                row={row}
+                detail={row.detail === hung ? "" : row.detail}
+                from={from}
+                onOpen={onOpen}
+              />
+            </Fragment>
+          );
+        })}
       </ul>
-      {bucket.rows.length > limit && (
+      {rows.length > limit && (
         <button
           type="button"
-          className="rail-bucket__more"
+          className="note-info__more"
           aria-expanded={expanded}
-          onClick={() => setExpanded((value) => !value)}
+          onClick={() => setExpanded(!expanded)}
         >
-          {expanded ? "Show fewer" : `${hidden} more`}
+          {expanded ? "Show fewer" : `${rows.length - limit} more`}
         </button>
       )}
-    </div>
-  );
-}
-
-// Names the arrows that appear in a list, once, above it.
-export function DirectionLegend({ buckets }: { buckets: RailBucket[] }) {
-  const present = new Set(buckets.flatMap((bucket) => bucket.rows.map((row) => row.direction)));
-
-  return (
-    <p className="rail-legend">
-      {(["incoming", "outgoing", "both"] as const).flatMap((direction) =>
-        present.has(direction)
-          ? [
-              <span key={direction}>
-                <span className={`rail-legend__dir rail-row__dir--${direction}`} aria-hidden="true">
-                  <RelationArrow direction={direction} />
-                </span>
-                {DIRECTION_LABEL[direction]}
-              </span>,
-            ]
-          : [],
-      )}
-    </p>
+    </>
   );
 }
