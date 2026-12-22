@@ -313,6 +313,23 @@ test("health adds refs and the last mine run's spend and stop; shards-check is c
   assert.deepEqual(ws("shards-check"), []);
 });
 
+test("health tells a run in progress from one that was interrupted or has finished", () => {
+  const { state, ws } = repo([]);
+  const store = openStore(state);
+  const running = (status) => {
+    store.write("runs/r1/manifest.json", { id: "r1", status });
+    return ws("health").lastRun.running;
+  };
+  assert.deepEqual(["open", "stopped", "done"].map(running), [false, false, false]);
+  store.lock();
+  try {
+    // A stopped run keeps that status while it is resumed.
+    assert.deepEqual(["open", "stopped", "done"].map(running), [true, true, false]);
+  } finally {
+    store.unlock();
+  }
+});
+
 test("health and CLI report identify their store and show unfinished verification without recommendations", () => {
   const { root, state, ws } = repo([]);
   const store = openStore(state);
