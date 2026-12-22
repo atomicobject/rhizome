@@ -144,43 +144,6 @@
   padding: 0 0 0 var(--sp-3);
 }
 
-.notes-shell__pane-toggle {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  align-self: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-md);
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-
-.notes-shell__pane-toggle svg {
-  width: 16px;
-  height: 16px;
-}
-
-.notes-shell__pane-toggle:hover {
-  background: var(--surface-sunk);
-  color: var(--text);
-}
-
-.notes-shell__pane-toggle[aria-expanded="true"] {
-  color: var(--text);
-}
-
-.notes-shell__pane-toggle:disabled {
-  color: var(--text-faint);
-  opacity: 0.5;
-  cursor: default;
-  background: transparent;
-}
-
 .notes-shell__session {
   display: flex;
   align-items: center;

@@ -27,20 +27,6 @@
   outline-offset: -2px;
 }
 
-/* An action or a title in a list is ink; teal is for links in prose and in a
-   record's leaf. Record titles add .link-title for their weight. */
-.link-quiet {
-  color: var(--text);
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.link-quiet:is(:hover, :focus-visible) {
-  text-decoration: underline;
-  text-decoration-color: var(--link-line);
-  text-underline-offset: 2px;
-}
-
 /* Shared record titles, including native components and bundled views. */
 .link-title {
   color: var(--text);
