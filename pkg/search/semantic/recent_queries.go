@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"crypto/sha256"
+	"math"
 	"slices"
 	"sync"
 
@@ -40,8 +41,13 @@ func (r *RecentQueries) get(text string) (embeddings.Embedding, bool) {
 }
 
 func (r *RecentQueries) put(text string, vector embeddings.Embedding) {
-	// Search rejects such a vector, and a later try may do better.
-	if len(vector) != r.Dimensions() || !slices.ContainsFunc(vector, func(v float32) bool { return v != 0 }) {
+	// Search rejects a vector of another size, or whose norm is zero or not a
+	// number, and a later try may do better.
+	var norm float64
+	for _, v := range vector {
+		norm += float64(v) * float64(v)
+	}
+	if len(vector) != r.Dimensions() || !(norm > 0) || math.IsInf(norm, 0) {
 		return
 	}
 	key := sha256.Sum256([]byte(text))

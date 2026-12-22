@@ -12,6 +12,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	codeemb "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 
+	"github.com/atomicobject/rhizome/pkg/search/semantic"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
@@ -80,6 +81,10 @@ func TestLiveRuntimeClosesCachedProviders(t *testing.T) {
 					require.Same(t, rt.NoteProvider(), codeProvider)
 					// Only the shared provider cache and existing Intel reader.
 					require.Eventually(t, func() bool { return providerDatabaseOwners() == before+2 }, 3*time.Second, 10*time.Millisecond)
+				} else {
+					codeQueries, ok := codeProvider.(*semantic.RecentQueries)
+					require.True(t, ok)
+					require.Same(t, *rt.codeEmbProvider.Load(), codeQueries.Provider, "code queries must not use the note provider")
 				}
 				require.NoError(t, rt.Close())
 				require.NoError(t, rt.Close())

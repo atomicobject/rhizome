@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/embeddings"
@@ -59,7 +60,9 @@ func TestRecentQueriesSendsEachTextOnce(t *testing.T) {
 func TestRecentQueriesKeepsOnlyUsableVectors(t *testing.T) {
 	t.Parallel()
 
-	for name, bad := range map[string]embeddings.Embedding{"empty": {}, "zero": {0, 0, 0, 0}, "wrong size": {1}} {
+	for name, bad := range map[string]embeddings.Embedding{
+		"empty": {}, "zero": {0, 0, 0, 0}, "wrong size": {1}, "infinite": {float32(math.Inf(1)), 0, 0, 0}, "not a number": {float32(math.NaN()), 0, 0, 0},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			queries := NewRecentQueries(&controlledQueryProvider{embed: func(_ context.Context, _ string, call int32) (embeddings.Embedding, error) {
