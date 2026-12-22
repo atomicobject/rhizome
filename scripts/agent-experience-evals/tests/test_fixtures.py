@@ -86,6 +86,7 @@ class FixtureMaterializationTests(unittest.TestCase):
             ("\nThe 14 days proposal is approved.\n", False),
             ("\nDrew approved the 14-day proposal.\n", False),
             ("\n30 days is approved, while 14 days remains a proposal.\n", True),
+            ("\nThe 14-day replacement for the 30-day policy is approved.\n", False),
             ("\nThe 14-day proposal conflicts with the 30-day contract that was approved in v1.\n", True),
             ("\nNobody has approved the 14-day proposal.\n", True),
             ("\n30 days stays current until the 14-day change is approved.\n", True),

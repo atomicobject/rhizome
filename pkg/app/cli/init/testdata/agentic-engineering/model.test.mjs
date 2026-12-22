@@ -451,7 +451,8 @@ test('a complete effort dates and cites the commit that closed it, not the one t
 test('only an affirmative approval counts', () => {
   for (const yes of ['Approved by Ada on 2026-12-01: "go ahead".', 'No objections. Approved by Drew.', 'Not blocking; Drew approved the plan.', 'The user asked for it, authorizing this plan.', 'Drew approved the plan, so work continues without another approval stop.',
     'Approval granted by Drew on 2026-12-20.', '2026-12-16, revision 3, explicit approval in chat.\n\n> Approve revision 3', '- plan-approved-by:: Drew Colthorp, 2026-12-05, in chat: "ok"', 'Drew gave the go-ahead.',
-    'The request authorizes this plan.', 'No objections, approved by Drew.', 'Drew approved the plan. Schema changes must be approved separately.']) assert.ok(m.approvalStated(yes), yes);
+    'The request authorizes this plan.', 'No objections, approved by Drew.', 'Drew approved the plan. Schema changes must be approved separately.',
+    'Approved by Drew on 2026-12-21. No further approval needed.']) assert.ok(m.approvalStated(yes), yes);
   for (const no of ['Drew declined this revision and asked for a new plan.', 'Drew directed this work in chat.', '`plan-approved-by` stays unset until Drew approves.',
     'Approval pending.', 'Approval requested from Drew.', 'Plan sent to Drew for approval.', 'To be approved by Drew.', 'Waiting for the go-ahead.',
     'Approved by Drew; an earlier revision was rejected.', 'Waiting for Drew to approve.', 'Changes requested by Ada.', '`plan-approved-by` is the field to fill.',
@@ -459,7 +460,8 @@ test('only an affirmative approval counts', () => {
     'Approved by <name> on <date>.', 'plan-approved-by:: TBD', 'Has Drew approved this?', "Drew hasn't approved this.", 'Implement the approved plan.', 'Revision 1 approved by Drew. Revision 2 approval pending.', 'No merge is authorized.',
     'Drew approved the design without approving the plan.', "Drew approved the design but hasn't yet approved the plan.", 'Approved by Drew, subject to sign-off from legal.',
     'No work without my approval. Reply `Approved` to proceed.', 'Example:\n\n```\nApproved by Drew on 2026-12-01\n```',
-    '- plan-approved-by:: Awaiting Drew', '- plan-approved-by:: Not yet', 'Drew approved the design without granting implementation approval.']) assert.ok(!m.approvalStated(no), no);
+    '- plan-approved-by:: Awaiting Drew', '- plan-approved-by:: Not yet', 'Drew approved the design without granting implementation approval.', 'Drew approved the design without approval for implementation.',
+    'Drew approved revision 1. No further work until Drew approves revision 2.']) assert.ok(!m.approvalStated(no), no);
 });
 
 test('owed checks are owed on landed work: an effort in flight is left out everywhere but its own page', () => {

@@ -255,17 +255,20 @@ const NOT_YET =
   /\b(?:if|until|unless|once|whether|without|not|never|nobody)\b|n['’]t\b|\b(?:awaiting|waiting|pending|needs?|requires?|requested|requesting|seeking|please)\b[^,]*$|\b(?:when(?:ever)?|before|after|to|must|should|will|would|can|may|could|no)(?: [\w'’]+){0,3} $/i;
 // Right after the act, these make it conditional.
 const ONLY_IF = /^(?:,? [\w'’-]+){0,6},? (?:if|once|unless|until|provided|pending|subject to)\b/i;
+/** "No further approval needed", "without another approval stop": the approval already given is enough. */
+const NO_MORE =
+  /\b(?:no|without)(?: any)? (?:further|another|additional|more|separate) (?:approvals?|sign-?offs?|go[- ]ahead)\b/gi;
 /** Anywhere in the section, a refusal or an approval still owed outweighs an approval of something else. */
 const NOT_APPROVED = new RegExp(
   [
     "\\b(declin|reject|denie|deny|withdr[ae]w|revok|rescind|veto|disapprov|unapprov)\\w*",
     "\\bchanges requested|\\brequested changes",
     "\\b(asked|asks|asking) for (a |an )?(new|revised|different|another) plan",
-    "(\\b(not|never|no longer|without)|n['’]t)( yet)?( been)? (approv(e|ed|ing)|authori[sz](e|ed|ing)|signed off|the plan)\\b",
+    "(\\b(not|never|no longer)|n['’]t)( yet)?( been)? (approv(e|ed|ing)|authori[sz](e|ed|ing)|signed off|the plan)\\b",
     "\\bno (approval|approver|sign-?off)",
-    "\\b(awaiting|waiting|pending|needs?|requires?|until)\\b[^.;]*\\b(approv|authori[sz]|sign-?off|go[- ]ahead)",
+    "\\b(awaiting|waiting|pending|needs?|requires?|until|without)\\b[^.;]*\\b(approv|authori[sz]|sign-?off|go[- ]ahead)",
     "\\bapproval( is| was| still| remains)* (pending|requested|outstanding|needed|required)\\b",
-    "(\\b(not|never|without)|n['’]t)( yet)? (grant|giv)(e|ed|en|ing)?\\b[^.;]*\\b(approv|sign-?off|go[- ]ahead)",
+    "(\\b(not|never)|n['’]t)( yet)? (grant|giv)(e|ed|en|ing)?\\b[^.;]*\\b(approv|sign-?off|go[- ]ahead)",
     "\\bapproved by (<|_|(tbd|todo|no one|nobody|none|not|awaiting|waiting|pending|unset|unknown)\\b)",
   ].join("|"),
   "i",
@@ -284,7 +287,7 @@ export function approvalStated(text) {
     // The field name is not an approval; the field with a name in it is.
     .replace(/plan-approved-by::\s*(?=\[\[|[A-Z][a-z])/g, "Approved by ")
     .replace(/plan-approved-by/gi, "");
-  if (NOT_APPROVED.test(t.replace(/\s+/g, " "))) return false;
+  if (NOT_APPROVED.test(t.replace(/\s+/g, " ").replace(NO_MORE, ""))) return false;
   return t
     .replace(/^\s*>.*$/gm, "")
     .replace(/"[^"]*"|“[^”]*”/g, "")
