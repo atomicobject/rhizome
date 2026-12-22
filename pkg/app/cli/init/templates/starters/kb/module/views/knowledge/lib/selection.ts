@@ -123,10 +123,6 @@ export const selection = {
     const cur = selectionSnapshot();
     save({ ...cur, items: cur.items.filter((i) => !drop.has(i.id)) });
   },
-  toggle(item: ChatItem, on: boolean) {
-    if (on) selection.add([item]);
-    else selection.remove([item.id]);
-  },
   setNote: (note: string) => save({ ...selectionSnapshot(), note }),
   clear: () => save(EMPTY),
   /** After a batch went to chat: mark it sent and drop its items, and clear the note it carried
