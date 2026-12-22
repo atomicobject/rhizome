@@ -42,7 +42,7 @@ type Record @node(matches: ["tag:record"]) {
 	runCtx := RunContext{
 		NoteMetadata: testkit.NoteMetadataIndexer(tb),
 		sourceSnapshot: &validationRunSnapshot{
-			sources: []notemeta.NoteSourceSnapshot{{
+			sources: []notemeta.NoteLinkSource{{
 				Path:    paths.NotePath("record.md"),
 				Format:  noteformat.FormatID("markdown"),
 				Content: content.String(),
@@ -124,7 +124,7 @@ type Record @node(matches: ["tag:record"], propertyCase: SNAKE) {
 	}
 	run := func(t *testing.T, schema *ontoschema.Schema, content string) (int, float64) {
 		runCtx := RunContext{NoteMetadata: testkit.NoteMetadataIndexer(t), sourceSnapshot: &validationRunSnapshot{
-			sources: []notemeta.NoteSourceSnapshot{{Path: "record.md", Format: "markdown", Content: content}},
+			sources: []notemeta.NoteLinkSource{{Path: "record.md", Format: "markdown", Content: content}},
 		}}
 		var issues []Issue
 		allocs := testing.AllocsPerRun(1, func() {

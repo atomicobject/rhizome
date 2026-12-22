@@ -42,6 +42,7 @@ func (i Indexer) projectSource(source noteformat.AuthoredSource) (projectedNoteE
 }
 
 func (i Indexer) loadPublishedEntries(ctx context.Context, vault obsidian.VaultDefinition, reader obsidian.NoteReader, pathsList []string, rows map[string]semdb.NoteMetadataRow) ([]projectedNoteEntry, error) {
+	resolveDisk := diskNoteResolver(vault, reader)
 	return loadBounded(ctx, len(pathsList), func(index int) (projectedNoteEntry, error) {
 		path := pathsList[index]
 		row := rows[path]
@@ -54,6 +55,6 @@ func (i Indexer) loadPublishedEntries(ctx context.Context, vault obsidian.VaultD
 				}
 			}
 		}
-		return i.readProjectedEntry(vault, reader, path)
+		return i.readProjectedEntry(vault, reader, resolveDisk, path)
 	})
 }

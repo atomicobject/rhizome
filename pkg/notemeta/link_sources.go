@@ -1,0 +1,84 @@
+package notemeta
+
+import (
+	"context"
+	"fmt"
+	"sort"
+
+	"github.com/atomicobject/rhizome/pkg/noteformat"
+	"github.com/atomicobject/rhizome/pkg/paths"
+	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
+)
+
+// NoteLinkSource is one authored note with only the facts that link checks
+// read. It is a separate type from NoteSourceSnapshot so a reader cannot
+// mistake a fact that was never extracted for one the note lacks.
+type NoteLinkSource struct {
+	Path        paths.NotePath
+	Format      noteformat.FormatID
+	Content     string
+	ContentHash string
+	Mtime       int64
+
+	Title        string
+	Aliases      []string
+	DocumentBase *noteformat.DocumentBaseFact
+	// AuthoredLinks are unresolved and name no structural owner.
+	AuthoredLinks   []noteformat.UnresolvedAuthoredLinkFact
+	FragmentTargets []noteformat.FragmentTargetFact
+}
+
+// BuildNoteLinkSources reads every selected note once, in path order.
+func (i Indexer) BuildNoteLinkSources(ctx context.Context, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader) ([]NoteLinkSource, error) {
+	if _, err := i.runtime(); err != nil {
+		return nil, err
+	}
+	if noteMgr == nil {
+		return nil, fmt.Errorf("note reader is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	notePaths, err := noteMgr.GetNotesList(vaultDef)
+	if err != nil {
+		return nil, err
+	}
+	notePaths = dedupeStrings(notePaths)
+	resolveDisk := diskNoteResolver(vaultDef, noteMgr)
+	sources, err := loadBounded(ctx, len(notePaths), func(index int) (NoteLinkSource, error) {
+		content, mtime, err := readNoteFile(vaultDef, noteMgr, resolveDisk, notePaths[index])
+		if err != nil {
+			return NoteLinkSource{}, err
+		}
+		return i.ProjectNoteLinkSource(notePaths[index], content, mtime)
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.SliceStable(sources, func(left, right int) bool { return sources[left].Path < sources[right].Path })
+	return sources, nil
+}
+
+// ProjectNoteLinkSource extracts link facts from caller-supplied content.
+func (i Indexer) ProjectNoteLinkSource(path, content string, mtime int64) (NoteLinkSource, error) {
+	if _, err := i.runtime(); err != nil {
+		return NoteLinkSource{}, err
+	}
+	source, err := i.authoredSource(path, content, mtime)
+	if err != nil {
+		return NoteLinkSource{}, err
+	}
+	projection, err := i.formats.ProjectLinks(source)
+	if err != nil {
+		return NoteLinkSource{}, fmt.Errorf("project note %q: %w", source.Path().String(), err)
+	}
+	if projection.Status != noteformat.ProjectionStatusCurrent {
+		return NoteLinkSource{}, ErrProjectionNotCurrent
+	}
+	facts := projection.Facts
+	return NoteLinkSource{
+		Path: source.Path(), Format: source.Format(), Content: content, ContentHash: source.ContentHash(), Mtime: mtime,
+		Title: projectedTitle(source, facts.Title), Aliases: aliasValuesFromFacts(facts.Aliases), DocumentBase: facts.DocumentBase,
+		AuthoredLinks: facts.Links, FragmentTargets: facts.FragmentTargets,
+	}, nil
+}

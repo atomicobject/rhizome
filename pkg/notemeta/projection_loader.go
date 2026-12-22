@@ -3,8 +3,10 @@ package notemeta
 import (
 	"context"
 	"fmt"
+	"os"
 	"sort"
 
+	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
@@ -23,8 +25,9 @@ func (i Indexer) loadProjectedEntries(ctx context.Context, vaultDef obsidian.Vau
 
 func (i Indexer) loadProjectedEntriesForPaths(ctx context.Context, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, pathsList []string) ([]projectedNoteEntry, error) {
 	pathsList = dedupeStrings(pathsList)
+	resolveDisk := diskNoteResolver(vaultDef, noteMgr)
 	entries, err := loadBounded(ctx, len(pathsList), func(index int) (projectedNoteEntry, error) {
-		return i.readProjectedEntry(vaultDef, noteMgr, pathsList[index])
+		return i.readProjectedEntry(vaultDef, noteMgr, resolveDisk, pathsList[index])
 	})
 	if err != nil {
 		return nil, err
@@ -35,16 +38,33 @@ func (i Indexer) loadProjectedEntriesForPaths(ctx context.Context, vaultDef obsi
 	return entries, nil
 }
 
-func (i Indexer) readProjectedEntry(vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, notePath string) (projectedNoteEntry, error) {
+func (i Indexer) readProjectedEntry(vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, resolveDisk func(string) (paths.AbsPath, bool), notePath string) (projectedNoteEntry, error) {
+	content, mtime, err := readNoteFile(vaultDef, noteMgr, resolveDisk, notePath)
+	if err != nil {
+		return projectedNoteEntry{}, err
+	}
+	return i.projectEntry(notePath, content, mtime)
+}
+
+// readNoteFile returns a note's content and modification time.
+func readNoteFile(vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, resolveDisk func(string) (paths.AbsPath, bool), notePath string) (string, int64, error) {
+	if abs, ok := resolveDisk(notePath); ok {
+		// A failed read falls through, so the reader words the error.
+		if content, err := os.ReadFile(abs.String()); err == nil {
+			if info, err := os.Stat(abs.String()); err == nil {
+				return string(content), info.ModTime().Unix(), nil
+			}
+		}
+	}
 	content, err := noteMgr.GetContents(vaultDef, notePath)
 	if err != nil {
-		return projectedNoteEntry{}, fmt.Errorf("read note %s: %w", notePath, err)
+		return "", 0, fmt.Errorf("read note %s: %w", notePath, err)
 	}
 	modTime, err := noteMgr.GetModTime(vaultDef, notePath)
 	if err != nil {
-		return projectedNoteEntry{}, fmt.Errorf("stat note %s: %w", notePath, err)
+		return "", 0, fmt.Errorf("stat note %s: %w", notePath, err)
 	}
-	return i.projectEntry(notePath, content, modTime.Unix())
+	return content, modTime.Unix(), nil
 }
 
 func (i Indexer) projectEntry(path, content string, mtime int64) (projectedNoteEntry, error) {
