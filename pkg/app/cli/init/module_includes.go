@@ -128,7 +128,7 @@ func prepareModuleGuidance(root string, cfg repoconfig.LocalConfig) (*preparedFi
 		if err = checkManagedFences(rel, string(data)); err != nil {
 			return nil, err
 		}
-		if rel == "CLAUDE.md" && (claudeDocIncludesAgentsMd(file) || sameFile(filepath.Join(root, "AGENTS.md"), file)) {
+		if rel == "CLAUDE.md" && (includesAgentsMd(string(data)) || sameFile(filepath.Join(root, "AGENTS.md"), file)) {
 			continue
 		}
 		if _, found := managedBlockBody(string(data), "rhizome"); !found {

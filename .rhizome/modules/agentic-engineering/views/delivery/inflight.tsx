@@ -78,9 +78,11 @@ export function changeAction(
   entry?: Entry,
 ) {
   const pr = changeRequest(effort, ctx, entry ?? liveEntry(effort, ctx));
-  if (pr) return { label: pr.ask, text: modelRequest(pr, [at]) };
+  if (pr) return { label: pr.ask, text: modelRequest(pr, [pr.record ?? at]) };
   if (position?.key === "in-review")
     return { label: "Check it can merge", text: reviewChange(at, null, position.reason) };
+  if (position?.key === "archived")
+    return { label: "Review it", text: reviewChange(at, null, position.reason) };
   if (position?.key === "landed-open" && statusOnDefault(effort, ctx) === "planned")
     return { label: "Start it", text: startEffort(at, position.reason) };
   if (position?.key === "landed-open")

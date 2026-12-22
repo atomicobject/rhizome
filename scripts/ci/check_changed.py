@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -88,7 +89,9 @@ CONTENT_DIRS = (
 CONTENT_FILES = ("AGENTS.md", "CLAUDE.md")
 
 
-CLOUDPROTO_AWS_MODULES = ("cloudserver", "modelbroker", "nitropool")
+# Root packages the nested Cloud modules import, also listed in the cloudproto filter in ci.yml.
+CLOUDPROTO_ROOT_DIRS = ("pkg/fileio/", "pkg/markdownsyntax/", "pkg/paths/", "pkg/sqliteutil/")
+
 CLOUDPROTO_OFFLINE_ENV = (
     ("AWS_EC2_METADATA_DISABLED", "true"),
     ("AWS_SHARED_CREDENTIALS_FILE", os.devnull),
@@ -232,21 +235,46 @@ def needs_ci_scripts(changed: list[str]) -> bool:
     return any(sel.under(f, "scripts/ci/") for f in changed)
 
 
+def cloudproto_modules(root: str = ".") -> list[str]:
+    """Directories of the nested Cloud modules, which the root `go test ./...` skips.
+
+    CI runs the same list (the cloudproto job in .github/workflows/ci.yml).
+    """
+    out = subprocess.run(
+        ["git", "ls-files", "-co", "--exclude-standard", "tools/cloudproto/**/go.mod"],
+        cwd=root, check=True, capture_output=True, text=True,
+    ).stdout
+    # An unstaged deletion is still listed.
+    return sorted({os.path.dirname(f) for f in out.splitlines() if os.path.exists(os.path.join(root, f))})
+
+
+def cloudproto_dependents(module: str, modules: list[str], root: str = ".") -> set[str]:
+    """The module and the ones whose go.mod replaces it with its local directory."""
+    out = {module}
+    for mod in modules:
+        with open(os.path.join(root, mod, "go.mod"), encoding="utf-8") as f:
+            local = re.findall(r"=> (\.\S+)", f.read())
+        if module in (os.path.normpath(os.path.join(mod, path)) for path in local):
+            out.add(mod)
+    return out
+
+
 def affected_cloudproto_modules(changed: list[str]) -> list[str]:
     if any(
-        sel.under(f, "pkg/fileio/") or f in ("go.mod", "go.sum")
+        any(sel.under(f, d) for d in CLOUDPROTO_ROOT_DIRS) or f in ("go.mod", "go.sum")
         for f in changed
     ):
-        return list(CLOUDPROTO_AWS_MODULES)
-    matched = [
-        mod for mod in CLOUDPROTO_AWS_MODULES
-        if any(sel.under(f, f"tools/cloudproto/aws/{mod}/") for f in changed)
-    ]
-    if matched:
-        return matched
-    if any(sel.under(f, "tools/cloudproto/") for f in changed):
-        return list(CLOUDPROTO_AWS_MODULES)
-    return []
+        return cloudproto_modules()
+    modules = cloudproto_modules()
+    affected: set[str] = set()
+    for f in changed:
+        if not sel.under(f, "tools/cloudproto/"):
+            continue
+        matched = [mod for mod in modules if sel.under(f, mod + "/")]
+        if not matched:
+            return modules  # shared by the modules, such as tools/cloudproto/internal
+        affected.update(*(cloudproto_dependents(mod, modules) for mod in matched))
+    return sorted(affected)
 
 
 def build_plan(
@@ -290,14 +318,14 @@ def build_plan(
 
     if os_name != "windows":
         for mod in affected_cloudproto_modules(changed):
-            cmd = ["go", "test", "-mod=readonly"]
+            cmd = ["go", "test", "-mod=readonly", "-tags", "fts5"]
             if race:
                 cmd.append("-race")
             cmd.extend(["-count=1", "./..."])
             steps.append(Step(
-                f"cloudproto-{mod}",
+                f"cloudproto-{os.path.relpath(mod, 'tools/cloudproto')}",
                 tuple(cmd),
-                cwd=f"tools/cloudproto/aws/{mod}",
+                cwd=mod,
                 env=CLOUDPROTO_OFFLINE_ENV,
             ))
 

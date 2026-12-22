@@ -109,6 +109,7 @@ test("an effort's answer says where it is and what is left", () => {
   assert.equal(say({ position: 'done', owedRead: false }), 'Landed, and its record is closed. Every story is settled.');
   assert.equal(say({ position: 'to-settle', unsettled: 1, owedRead: false }), 'Landed, with 1 story to settle.');
   assert.equal(say({ position: 'landed-open', status: 'planned' }), 'Planned, and not started. No branch has work on it.');
+  assert.equal(say({ position: 'in-review', pr: { number: 7, checks: 'none' } }), 'Ready to land. #7 closes this effort, and no checks were reported.');
   assert.equal(say({ position: 'landed-open', status: 'planned', gitRead: false }), 'Planned. Branches were not read, so work on it may have begun.');
   assert.equal(say({ position: 'landed-open', status: 'active' }), 'Landed, but still marked active. Closing it records what it delivered.');
 });

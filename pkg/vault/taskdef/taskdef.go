@@ -208,6 +208,10 @@ func validateRequires(def Definition) error {
 			if strings.TrimSpace(name) == "" {
 				return fmt.Errorf("%s entries must not be empty", list.key)
 			}
+			// Deny entries become command arguments, where a dash starts a flag.
+			if strings.HasPrefix(strings.TrimSpace(name), "-") {
+				return fmt.Errorf("%s entry %q must be a name, not a flag", list.key, name)
+			}
 		}
 		if len(list.names) > 0 && strings.TrimSpace(def.Prompt) == "" {
 			return fmt.Errorf("%s applies to the prompt run, and this task has no prompt", list.key)

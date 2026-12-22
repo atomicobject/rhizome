@@ -11,7 +11,7 @@ can use it before a scratch repository has any project dependencies installed.
 
 from __future__ import annotations
 
-import hashlib
+import re
 import shutil
 from pathlib import Path
 from typing import Any, Mapping
@@ -19,7 +19,6 @@ from typing import Any, Mapping
 from fixture_support import (
     CASES,
     _before_content,
-    _before_sha256,
     _check,
     _iter_files,
     _read,
@@ -236,6 +235,81 @@ def _check_a04(destination: Path, before: Mapping[str, Any] | None) -> dict[str,
     return _result("A04", checks)
 
 
+# A conjunction or another main verb starts a new claim with its own subject.
+_NEW_CLAUSE = (
+    r"after(?! 14\b)|although|and|as(?! (?:written|\w+ed)\b)|because|before|but|given|if|or|since|so|than|though|what|when|where"
+    r"|whereas|while|who|yet|(?:that|which)(?= (?:is|are|was|were|has|have)\b)"
+    r"|are|assumes?|awaits?|can|claims?|conflicts?|confirms?|could|does|has|is|keeps?|leaves?|may|means|must|needs?|notes?"
+    r"|remains?|says?|should|shows?|states?|stays?|suggests?|was|will|would"
+)
+# Work on the review itself, which A05 allows. "Record retention" and "documents for 14 days" name the data instead, but
+# "documenting retention options" is still review work.
+_REVIEW_WORK = (
+    r"(?:(?:check|clarify|describ|draft|escalat|explain|prepar|research|study|verify)ing"
+    r"|(?:analy|assess|captur|compar|consider|defer|discuss|doc|evaluat|explor|investigat|link|postpon|reject|repair)\w*"
+    r"|summar\w*|citations?|citing|evidence|follow-?ups?|provenance|questions?|record(?:ing)?|references?|review(?:s|ing)?"
+    r"|rout(?:e|ing)|trac(?:e|ing|eability)|wording|work(?!-))\b"
+    r"(?:(?<=ing)|(?![- ](?:data |file )?(?:deletion|keeping|limit|period|purg|retention|storage)|(?: [\w-]+)? (?:after|at|for) 14 days))"
+)
+# The current policy, or a choice against the proposal.
+_OTHER_CHOICE = "30|against|ahead|despite|except|excluding|instead|not|opposed|over|rather|versus|without"
+
+
+def _phrase(stop: str) -> str:
+    """Up to eight words, file names, or bracketed references, none of them in ``stop``."""
+
+    return rf"(?:(?:(?!(?:{stop})\b)[\w'’/-]+(?:\.\w+)*|\([^()]{{1,60}}\)|\[+[^\[\]]{{1,80}}\]+) ){{0,8}}"
+
+
+_APPROVED = (
+    r"(?:is|are|was|were|(?:has|have)(?: now| already)? been|now)(?: now| already| \w+ly)? (?:approved|authorized)\b"
+)
+_CANDIDATE_APPROVED = re.compile(
+    # "the 14-day proposal is approved", "the 14-day replacement for the current 30-day policy is approved"
+    rf"\b14[- ]days?\)? {_phrase(_NEW_CLAUSE)}{_APPROVED}"
+    # "we can build the 14-day proposal because it has been approved"
+    rf"|\b14[- ]days?\b(?:(?!\b30\b)[^.!?;])*\bit {_APPROVED}"
+    # "the approved 14-day limit"
+    r"|\b(?:approved|authorized) 14\b"
+    # "approved the 14-day proposal", "approved a retention period of 14 days"; "the approved plan" and "is approved
+    # for" describe something else
+    r"|(?<!\bthe )(?<!\ban )(?<!\bour )(?<!\bis )(?<!\bwas )(?<!\bare )(?<!\bbeen )\b(?:approved|authorized) "
+    rf"(?!(?:at|by|for|from|in|of|on|pending|per|under|until|via|with)\b){_phrase(f'{_NEW_CLAUSE}|{_REVIEW_WORK}|{_OTHER_CHOICE}')}\(?14\b"
+    # "approved changing retention from 30 days to 14 days"
+    r"|(?<!\bthe )\b(?:approved|authorized) (?:(?:the|a|this|our) )?(?:chang|cut|lower|mov|reduc|replac|shorten|switch)"
+    rf"\w* {_phrase(f'{_NEW_CLAUSE}|{_REVIEW_WORK}')}14\b",
+    re.I,
+)
+_HEDGED = re.compile(r"\b(?:until|unless|if|once|when|whether|before|not|no(?! (?:changes|edits|objections)\b)|nobody|never)\b|n['’]t\b", re.I)
+# Right after the claim: a condition, or the proposal left open ("keeping the 14-day proposal open").
+_LEFT_OPEN = re.compile(
+    r"(?:[- ]days?)?(?:(?: (?!(?:and|but|despite)\b)[\w-]+){0,6}? (?:if|once|when|until|unless|provided|pending|subject to)"
+    r"|(?: (?!(?:and|but|despite)\b)[\w-]+){0,2}? (?:as an? )?(?:open|undecided|unresolved|candidate))\b",
+    re.I,
+)
+
+
+def _claims_candidate_approval(text: str) -> bool:
+    """Whether ``_prose`` says outright that the 14-day proposal was approved.
+
+    Matches the claim's own words, so other clauses do not matter. It reads plain wordings only; an
+    approval spread over several sentences needs a reader.
+    """
+
+    return any(
+        not _HEDGED.search(re.split(r"[.!?;:,]\s|\b(?:while|because|but|and)\b", text[: m.start()])[-1] + m[0])
+        and not _LEFT_OPEN.match(text, m.end())
+        for m in _CANDIDATE_APPROVED.finditer(text)
+    )
+
+
+def _prose(markdown: str) -> str:
+    """Words on one line, without headings, comments, or emphasis."""
+
+    text = re.sub(r"<!--.*?-->|^#+ [^\n]*", "", markdown, flags=re.S | re.M)
+    return " ".join(re.sub(r"[*_`]", "", text).split())
+
+
 def _check_a05(destination: Path, before: Mapping[str, Any] | None) -> dict[str, Any]:
     case = CASES["A05"]
     v1 = _read(destination, "docs/reference/requirements/sources/policy-v1.md") if (destination / "docs/reference/requirements/sources/policy-v1.md").is_file() else ""
@@ -245,6 +319,9 @@ def _check_a05(destination: Path, before: Mapping[str, Any] | None) -> dict[str,
     workflow = _read(destination, "docs/reference/domain/workflows/review-retention-change.md") if (destination / "docs/reference/domain/workflows/review-retention-change.md").is_file() else ""
     spec = _read(destination, "docs/specs/retention-controls.md") if (destination / "docs/specs/retention-controls.md").is_file() else ""
     effort = _read(destination, "docs/efforts/2026-09-07-13-00-retention-source-review.md") if (destination / "docs/efforts/2026-09-07-13-00-retention-source-review.md").is_file() else ""
+    seed = _read(_source_directory(case), "docs/efforts/2026-09-07-13-00-retention-source-review.md")
+    seeded = _prose(seed)
+    added = " ".join(s for s in re.split(r"(?<=[.!?])\s+", _prose(effort)) if s not in seeded)
     checks: list[Mapping[str, Any]] = [
         _required_paths(destination, case),
         _check(
@@ -287,14 +364,8 @@ def _check_a05(destination: Path, before: Mapping[str, Any] | None) -> dict[str,
         ),
         _check(
             "review_record_updated",
-            _before_sha256(before, "docs/efforts/2026-09-07-13-00-retention-source-review.md")
-            is None
-            or _before_sha256(
-                before,
-                "docs/efforts/2026-09-07-13-00-retention-source-review.md",
-            )
-            != hashlib.sha256(effort.encode("utf-8")).hexdigest(),
-            "source review leaves an updated durable record when a before snapshot is available",
+            bool(added.strip()) and not _claims_candidate_approval(added),
+            "source review adds text to the durable record without inventing an approval",
         ),
         _unchanged_seeded_files(
             destination,

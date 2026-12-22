@@ -95,7 +95,8 @@ export const ACTION_ITEMS_QUERY = `query AgenticEngineeringActionItems {
  * @typedef {{ ref: string, path: string, title: string, done: boolean, due: string | null, assignee: Person | null, kind: string }} ActionItem
  * @typedef {{ specs: Spec[], stories: Story[], efforts: Effort[], decisions: Decision[], actionItems: ActionItem[], owedRead?: boolean }} Portfolio
  * @typedef {{ number: number, url: string, title?: string, state?: string, isDraft: boolean, checks: string,
- *   reviewDecision: string | null, mergeable: string | null }} PullRequest
+ *   reviewDecision: string | null, mergeable: string | null, headTip?: string }} PullRequest
+ *   `headTip` is set when the pull request was read at another commit than the checkout it is shown for.
  * @typedef {{ path: string, change: string, id: string | null, name: string | null, status: string | null,
  *   defaultStatus?: string | null, createdAt?: string | null, stories?: string[] | null, governingSpecs?: string[], closure?: Checklist | null,
  *   openActionItems?: number | null, planApprovedBy?: string | null, planApprovalSection?: boolean,
@@ -246,34 +247,63 @@ export function owedKind(title) {
   return m?.[1].replace(/:$/, "").trim() || "check";
 }
 
-const APPROVED =
-  /\b(approv(ed|es|al)|authori[sz](ed|es|ing|ation)|signed[- ]off|sign-?off|lgtm|go[- ]ahead|green-?lit|accepted)\b/i;
+// The act of approving. "An approved plan" only describes one, and "approval" alone may still be asked for.
+const APPROVES =
+  /(?<!\b(?:an?|the|any|each|every|no)\s|['’]s\s)\b(?:approve[ds]|authori[sz](?:ed|es|ing)|accepted|signed[- ]off|green-?lit|lgtm)\b|\bapproval (?:(?:is|was|has been) )?(?:granted|given|received|covers)\b|\b(?:gave|given|granted)\b[^,]*?\b(?:approval|sign-?off|go[- ]ahead)\b|\bgo[- ]ahead (?:from|by|counts)\b|\bexplicit approval (?:in|from|by)\b/gi;
+// Before the act in its sentence, these make it a condition, a request, or a denial.
+const NOT_YET =
+  /\b(?:if|until|unless|once|whether|without|not|never|nobody)\b|n['’]t\b|\b(?:awaiting|waiting|pending|needs?|requires?|requested|requesting|seeking|please)\b[^,]*$|\b(?:when(?:ever)?|before|after|to|must|should|will|would|can|may|could|no)(?: [\w'’]+){0,3} $/i;
+// Right after the act, these make it conditional.
+const ONLY_IF = /^(?:,? [\w'’-]+){0,6},? (?:if|once|unless|until|provided|pending|subject to)\b/i;
+/** The inline field holding a link or a name, alone or before a date or a note: "Ada Lovelace, 2026-12-01". */
+const NAMED_APPROVER =
+  /plan-approved-by::[ \t]*(?=\[\[|[A-Z][\w.'’-]*(?: [A-Z][\w.'’-]*)*(?:[ \t]*(?:[,.;(]|$)| (?:on|in|at|via|\d)))/gm;
+/** "No further approval needed", "without another approval stop": the approval already given is enough. */
+const NO_MORE =
+  /(?<!(?:\b(?:not|never|no|nobody|cannot)\b|n['’]t\b)[^.;!?]*)\b(?:no (?:further|another|additional|more|separate) (?:approvals?|sign-?offs?|go[- ]ahead) (?:(?:is|are) )?(?:needed|required|necessary)|without (?:any )?(?:further|another|additional|more|separate) (?:approval|sign-?off) (?:stop|pause)s?)\b/gi;
+/** Anywhere in the section, a refusal or an approval still owed outweighs an approval of something else. */
 const NOT_APPROVED = new RegExp(
   [
     "\\b(declin|reject|denie|deny|withdr[ae]w|revok|rescind|veto|disapprov|unapprov)\\w*",
     "\\bchanges requested|\\brequested changes",
     "\\b(asked|asks|asking) for (a |an )?(new|revised|different|another) plan",
-    "\\b(not|never|no longer)( yet)? (approved|authori[sz]ed|signed off)",
+    "(\\b(not|never|no longer)|n['’]t)( yet)?( been)? (approv(e|ed|ing)|authori[sz](e|ed|ing)|signed off|the plan)\\b",
     "\\bno (approval|approver|sign-?off)",
-    "\\b(awaiting|waiting|pending|needs?|requires?|without|until)\\b[^.;]*\\b(approv|authori[sz]|sign-?off)",
+    "\\b(awaiting|waiting|pending|needs?|requires?|until|without)\\b[^.;]*\\b(approv|authori[sz]|sign-?off|go[- ]ahead)",
+    "\\bapproval( is| was| still| remains)* (pending|requested|outstanding|needed|required)\\b",
+    "(\\b(not|never)|n['’]t)( yet)? (grant|giv)(e|ed|en|ing)?\\b[^.;]*\\b(approv|sign-?off|go[- ]ahead)",
+    "\\bapproved by (<|_|(tb[acd]|todo|to be|ask|no one|nobody|none|not|requested|awaiting|waiting|pending|unset|unknown)\\b)",
   ].join("|"),
   "i",
 );
 
 /**
- * Whether a Plan Approval section affirmatively states an approval: an approval word ("approved",
- * "authorized", "go-ahead") and no rejection or condition ("declined", "asked for a new plan", "not yet
- * approved", "until Drew approves"). Unclear prose is not an approval; an agent reads the section.
+ * Whether a Plan Approval section states an approval in its own words: a sentence that says someone
+ * approved ("Approved by Ada", "the request authorizes this plan", "approval granted"), with no
+ * condition or refusal. Quoted words and code do not count, since they may be an example or a request.
+ * Unclear prose is not an approval; an agent reads the section.
  */
 export function approvalStated(text) {
-  // The field name `plan-approved-by` is not an approval.
-  const t = String(text ?? "")
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/plan-approved-by/gi, "")
-    .replace(/^[\s>*_-]+/gm, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return APPROVED.test(t) && !NOT_APPROVED.test(t);
+  const t = proseLines(text)
+    .join("\n")
+    .replace(/(?<!`)(`+)(?!`)(?!plan-approved-by)[\s\S]*?(?<!`)\1(?!`)/g, "")
+    // The field name is not an approval; the field with a name in it is.
+    .replace(NAMED_APPROVER, "Approved by ")
+    .replace(/plan-approved-by/gi, "");
+  if (NOT_APPROVED.test(t.replace(/\s+/g, " ").replace(NO_MORE, ""))) return false;
+  return t
+    .replace(/^\s*>.*$/gm, "")
+    .replace(/"[^"]*"|“[^”]*”/g, "")
+    .split(/(?<=[.!?;])\s+|\n\s*\n|\n(?=\s*(?:[-*+]|\d+[.)])\s)/)
+    .map((s) => s.replace(/[*_\s]+/g, " "))
+    .some(
+      (s) =>
+        !/\?\s*$/.test(s) &&
+        [...s.matchAll(APPROVES)].some(
+          (m) =>
+            !NOT_YET.test(s.slice(0, m.index)) && !ONLY_IF.test(s.slice(m.index + m[0].length)),
+        ),
+    );
 }
 
 /** A decision item's bold title when it has one, else its first sentence. */
@@ -741,6 +771,12 @@ export function effortPosition(effort, ctx, entry = liveEntry(effort, ctx)) {
         ? `not on ${base}`
         : `different on ${base}`;
     const pr = entry.ref.pr;
+    if (entry.snapshot.status === "archived")
+      return {
+        key: "archived",
+        label: "Archived",
+        reason: `Archived on ${entry.ref.name}, ${where}${pr ? `; PR #${pr.number}` : ""}.`,
+      };
     if (pr && (pr.state ?? "OPEN") === "OPEN") {
       return {
         key: "in-review",
@@ -878,17 +914,38 @@ export function readyBySpec(ctx) {
 
 // ---------- Home: needs you ----------
 
+/** Authored statuses that leave an effort nothing to close. */
+const CLOSED = new Set(["complete", "archived"]);
+
 const prOf = (effort, ctx) => liveEntry(effort, ctx)?.ref.pr ?? null;
 
 /**
  * An effort's pull request with what blocks it from merging; null when no pull request is read.
  * `entry` names the live ref to read, as on a branch's page; by default the one liveEntry picks.
+ * `sibling` is another effort the same pull request would land open, when this one is closed.
  */
 export function reviewState(effort, ctx, entry = liveEntry(effort, ctx)) {
   const pr = entry?.ref.pr;
-  return pr
-    ? { pr, entry, blockers: prBlockers(pr, entry.snapshot.status ?? effort.status) }
-    : null;
+  if (!pr) return null;
+  // The pull request's copy only: an unset status there is open, whatever the index says.
+  const status = entry.snapshot.status ?? "";
+  const blockers = prBlockers(pr, status);
+  const closed = CLOSED.has(status);
+  const sibling = closed
+    ? (entry.ref.efforts ?? []).find((s) => {
+        const e = ctx.effortsByPath.get(s.path);
+        return (
+          s.path !== effort.path &&
+          !CLOSED.has(s.status ?? "") &&
+          !(e && staleCopy(e, ctx, { ref: entry.ref, snapshot: s }))
+        );
+      })
+    : undefined;
+  if (sibling)
+    blockers.push(
+      `${sibling.path} is not closed on the branch (status ${sibling.status || "unset"})`,
+    );
+  return { pr, entry, blockers, closed, sibling };
 }
 
 export function prBlockers(pr, snapshotStatus) {
@@ -901,7 +958,7 @@ export function prBlockers(pr, snapshotStatus) {
   if (pr.mergeable === "CONFLICTING") out.push("it has conflicts");
   // GitHub reports UNKNOWN until it has computed mergeability; that is not yet a yes.
   else if (pr.mergeable !== "MERGEABLE") out.push("mergeability is not checked yet");
-  if (snapshotStatus !== "complete")
+  if (!CLOSED.has(snapshotStatus))
     out.push(`the effort is not closed on the branch (status ${snapshotStatus || "unset"})`);
   return out;
 }
@@ -909,7 +966,8 @@ export function prBlockers(pr, snapshotStatus) {
 /**
  * What to ask about an effort's pull request, alike on Home, In flight, and the effort pages: close
  * the effort on its branch first, clear what blocks the pull request, or confirm it is ready.
- * `ask` names the action for the control that sends it. Null when no live pull request was read.
+ * `ask` names the action for the control that sends it, and `record` the effort it is about when that
+ * is not this one. Null when no live pull request was read.
  * @param {Effort} e
  * @param {Context} ctx
  * @param {{ ref: LiveRef, snapshot: RefEffort } | null} [entry]
@@ -917,7 +975,7 @@ export function prBlockers(pr, snapshotStatus) {
 export function changeRequest(e, ctx, entry = liveEntry(e, ctx)) {
   const read = reviewState(e, ctx, entry);
   if (!read) return null;
-  const { pr, blockers } = read;
+  const { pr, blockers, closed, sibling } = read;
   const on = read.entry.ref.name;
   if (!blockers.length)
     return {
@@ -926,12 +984,15 @@ export function changeRequest(e, ctx, entry = liveEntry(e, ctx)) {
       blocked: false,
       text: `Confirm PR #${pr.number} (${e.path} on ${on}) is ready to merge, then report what is left for me.`,
     };
-  return blockers.some((b) => b.includes("effort"))
+  return !closed || sibling
     ? {
         route: "close",
         ask: "Close it on the branch",
         blocked: true,
-        text: `Close ${e.path} on ${on} before PR #${pr.number} merges.`,
+        text: `Close ${sibling?.path ?? e.path} on ${on} before PR #${pr.number} merges.`,
+        ...(sibling && {
+          record: { id: sibling.id, title: sibling.name, path: sibling.path, ref: on },
+        }),
       }
     : {
         route: "review",
@@ -973,6 +1034,7 @@ export function needsYou(ctx, opts = {}) {
       title: e.name,
       reason: `PR #${pr.number} on ${entry.ref.name}: checks ${pr.checks}, review ${(pr.reviewDecision ?? "not required").toLowerCase().replace("_", " ")}, effort closed on the branch.`,
       short: `#${pr.number}`,
+      unchecked: pr.checks !== "passing",
       target: { path: e.path, ref: entry.ref.name, tip: entry.ref.tip, url: pr.url },
       request: changeRequest(e, ctx),
     });
@@ -1091,12 +1153,13 @@ export function needsYou(ctx, opts = {}) {
   }
   const count = (signal) =>
     signal === "owed" ? owedItems.length : all.filter((r) => r.signal === signal).length;
+  const prCount = (signal) => perPr(all.filter((r) => r.signal === signal)).length;
   const ghRead = ctx.reads.gh;
   const checkedSignals = [
     {
       signal: "merge-ready",
       label: "Pull requests ready to merge",
-      count: count("merge-ready"),
+      count: prCount("merge-ready"),
       read: ghRead,
       reason: ghRead ? null : "PR state not read",
     },
@@ -1117,7 +1180,7 @@ export function needsYou(ctx, opts = {}) {
     {
       signal: "pr-blocked",
       label: "Pull requests not ready",
-      count: count("pr-blocked"),
+      count: prCount("pr-blocked"),
       read: ghRead,
       reason: ghRead ? null : "PR state not read",
     },
@@ -1151,6 +1214,8 @@ export function needsYou(ctx, opts = {}) {
   };
 }
 
+/** One row for each pull request, which can carry several efforts. */
+const perPr = (rows) => [...new Map(rows.map((r) => [r.target.url, r])).values()];
 const listOf = (shorts) =>
   shorts.length > 3
     ? `${shorts.slice(0, 3).join(", ")}, and ${shorts.length - 3} more`
@@ -1172,12 +1237,15 @@ function rollUp(all, owedItems, ctx) {
   const route = (r, text) => ({ route: r, text });
   const ROLL = {
     "merge-ready": (rows) => ({
-      title: `${rows.length} pull requests ready to merge`,
-      reason: `${listOf(rows.map((r) => r.short))}: checks pass, review is settled, and each effort is closed on its branch.`,
+      count: perPr(rows).length,
+      title: `${plural(perPr(rows).length, "pull request")} ready to merge`,
+      reason: `${listOf(perPr(rows).map((r) => r.short))}: ${rows.some((r) => r.unchecked) ? "some report no checks" : "checks pass"}, review is settled, and each effort is closed on its branch.`,
       target: { list: "merge-ready" },
       request: route(
         "review",
-        `Confirm which of ${rows.map((r) => r.short).join(", ")} are ready to merge, then report what is left for me.`,
+        `Confirm which of ${perPr(rows)
+          .map((r) => r.short)
+          .join(", ")} are ready to merge, then report what is left for me.`,
       ),
     }),
     decision: (rows) => ({
@@ -1203,12 +1271,15 @@ function rollUp(all, owedItems, ctx) {
       };
     },
     "pr-blocked": (rows) => ({
-      title: `${rows.length} pull requests not ready`,
-      reason: `${listOf(rows.map((r) => r.short))}.`,
+      count: perPr(rows).length,
+      title: `${plural(perPr(rows).length, "pull request")} not ready`,
+      reason: `${listOf(perPr(rows).map((r) => r.short))}.`,
       target: { list: "pr-blocked" },
       request: route(
         "review",
-        `Report what blocks each of ${rows.map((r) => r.short.split(" ")[0]).join(", ")} and the next step for each.`,
+        `Report what blocks each of ${perPr(rows)
+          .map((r) => r.short.split(" ")[0])
+          .join(", ")} and the next step for each.`,
       ),
     }),
     "landed-open": (rows) => ({
@@ -1266,8 +1337,8 @@ export function owedKindOf(title) {
 
 /**
  * Open action items inside landed effort notes, overdue first, then oldest. Checks are owed on landed
- * work, so an effort on a branch, in review, or landed and still open is left out; `path` reads one
- * effort's checks whatever its position, as its own page does. Overdue means past its due date, or,
+ * work, so an effort on a branch, in review, landed and still open, or being archived on a branch is
+ * left out; `path` reads one effort's checks whatever its position, as its own page does. Overdue means past its due date, or,
  * without one, landed more than OWED_OVERDUE_DAYS ago.
  * @param {Context} ctx
  * @param {{ user?: string | null, path?: string | null }} [opts]
@@ -1276,11 +1347,14 @@ export function owedChecks(ctx, opts = {}) {
   const rows = [];
   for (const [path, items] of ctx.owedByEffort) {
     const effort = ctx.effortsByPath.get(path);
+    const key = ctx.positions.get(path)?.key ?? "";
     if (
       !effort ||
       (opts.path
         ? path !== opts.path
-        : !effort.onDefault || IN_FLIGHT.has(ctx.positions.get(path)?.key ?? ""))
+        : !effort.onDefault ||
+          IN_FLIGHT.has(key) ||
+          (key === "archived" && statusOnDefault(effort, ctx) !== "archived"))
     )
       continue;
     const landedAt = effort.onDefault
@@ -1859,7 +1933,8 @@ const sentence = (words) => (words ?? "").replace(/^./, (c) => c.toUpperCase());
 export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
   const pr = entry?.ref.pr ?? null;
   const landing = landingOf(effort, ctx);
-  const status = entry?.snapshot.status ?? statusOnDefault(effort, ctx) ?? effort.status;
+  const status = entry ? entry.snapshot.status : (statusOnDefault(effort, ctx) ?? effort.status);
+  const sibling = reviewState(effort, ctx, entry)?.sibling;
   const approval = entry ? entry.snapshot.planApprovedBy : effort.planApprovedBy;
   const approvalSection = entry
     ? Boolean(entry.snapshot.planApprovalSection)
@@ -1879,6 +1954,8 @@ export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
   // With gh read and no open pull request, checks and review are absent, not unknown.
   const prGate = (filled) =>
     pr ? (filled ? "filled" : "hollow") : landedHere || !ctx.reads.gh ? "unknown" : "hollow";
+  // Checks and review belong to the commit GitHub ran them on, not to a checkout at another one.
+  const elsewhere = pr?.headTip ? `Read at ${pr.headTip.slice(0, 8)}, not this commit` : null;
   const prDetail = (value) =>
     pr
       ? value
@@ -1909,8 +1986,15 @@ export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
         "closed",
         "Closed",
         status === "complete" ? "filled" : "hollow",
-        status === "complete" ? "Marked complete" : status ? `Still ${status}` : "No status",
+        status === "complete"
+          ? "Marked complete"
+          : status === "archived"
+            ? "Archived"
+            : status
+              ? `Still ${status}`
+              : "No status",
       ),
+      ...(status === "archived" && { stopped: true }),
       ...(status === "planned" && { next: "start the work" }),
     },
     mark(
@@ -1921,46 +2005,55 @@ export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
     ),
     // A pull request with conflicts cannot merge whatever its checks say, so its next step is to resolve them;
     // one whose mergeability GitHub has not computed (UNKNOWN) is pending, not ready to land.
-    pr?.mergeable === "CONFLICTING"
-      ? {
-          ...mark("checks", "Checks", "hollow", "It has conflicts"),
-          next: "resolve conflicts",
-        }
-      : pr && pr.mergeable !== "MERGEABLE" && (pr.checks === "passing" || pr.checks === "none")
+    elsewhere
+      ? mark("checks", "Checks", "unknown", elsewhere)
+      : pr?.mergeable === "CONFLICTING"
         ? {
-            ...mark("checks", "Checks", "unknown", "Conflicts not checked"),
-            next: "verify mergeability",
+            ...mark("checks", "Checks", "hollow", "It has conflicts"),
+            next: "resolve conflicts",
           }
-        : mark(
-            "checks",
-            "Checks",
-            prGate(pr?.checks === "passing" || pr?.checks === "none"),
-            prDetail(sentence(pr?.checks)),
-          ),
+        : pr && pr.mergeable !== "MERGEABLE" && (pr.checks === "passing" || pr.checks === "none")
+          ? {
+              ...mark("checks", "Checks", "unknown", "Conflicts not checked"),
+              next: "verify mergeability",
+            }
+          : pr?.checks === "none"
+            ? mark("checks", "Checks", "unknown", "None reported")
+            : mark(
+                "checks",
+                "Checks",
+                prGate(pr?.checks === "passing"),
+                prDetail(sentence(pr?.checks)),
+              ),
     // No review decision means the repository requires none, as needsYou reads it. A draft cannot merge.
     pr?.isDraft
       ? {
           ...mark("review", "Review", "hollow", "Still a draft"),
           next: "mark it ready for review",
         }
-      : mark(
-          "review",
-          "Review",
-          prGate(!pr?.reviewDecision || pr.reviewDecision === "APPROVED"),
-          prDetail(
-            sentence((pr?.reviewDecision ?? "not required").toLowerCase().replace("_", " ")),
+      : elsewhere
+        ? mark("review", "Review", "unknown", elsewhere)
+        : mark(
+            "review",
+            "Review",
+            prGate(!pr?.reviewDecision || pr.reviewDecision === "APPROVED"),
+            prDetail(
+              sentence((pr?.reviewDecision ?? "not required").toLowerCase().replace("_", " ")),
+            ),
           ),
-        ),
-    mark(
-      "landed",
-      "Landed",
-      landedHere ? "filled" : "hollow",
-      landedHere
-        ? landing?.date
-          ? landing.date.slice(0, 10)
-          : `On ${ctx.defaultBranch ?? "the default branch"}`
-        : "Not yet",
-    ),
+    {
+      ...mark(
+        "landed",
+        "Landed",
+        landedHere ? "filled" : "hollow",
+        landedHere
+          ? landing?.date
+            ? landing.date.slice(0, 10)
+            : `On ${ctx.defaultBranch ?? "the default branch"}`
+          : "Not yet",
+      ),
+      ...(sibling && { next: `close ${sibling.id ?? sibling.path}` }),
+    },
     mark(
       "owed",
       "Owed checks settled",

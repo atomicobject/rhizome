@@ -293,29 +293,6 @@ func renderAgentHarnessDocWithOptions(existing string, createHeader string, bloc
 	s := existing
 	s = stripDelimitedBlock(s, rhizomeStart, rhizomeEnd)
 
-	// WHY: old init embedded the same guidance without modern managed fences;
-	// strip it so reruns converge to one refreshable block while preserving
-	// unrelated repo instructions.
-	// Docs: [[init-starter-workflow#^spec-0038-us3-ac1]]
-	// Legacy embedded RHIZOME.md docs sometimes started with this heading.
-	if idx := strings.Index(s, "## Rhizome (vault + agent CLI) guidelines"); idx >= 0 {
-		afterHeader := s[idx+len("## Rhizome (vault + agent CLI) guidelines"):]
-		nextHeading := strings.Index(afterHeader, "\n## ")
-		if nextHeading >= 0 {
-			before := strings.TrimRight(s[:idx], "\n")
-			after := strings.TrimLeft(afterHeader[nextHeading+1:], "\n")
-			if before != "" && after != "" {
-				s = before + "\n\n" + after
-			} else if before != "" {
-				s = before
-			} else {
-				s = after
-			}
-		} else {
-			s = strings.TrimRight(s[:idx], "\n")
-		}
-	}
-
 	s = stripDelimitedBlock(s, legacyManagedAgentBlockStart, legacyManagedAgentBlockEnd)
 
 	// WHY: preserved template blocks stay in place, so the refreshed core block
@@ -359,6 +336,12 @@ func renderAgentHarnessDocWithOptions(existing string, createHeader string, bloc
 	out := strings.Join(parts, "\n\n") + "\n"
 	if rhizomeInPlace {
 		out = strings.Replace(out, rhizomeBlockPlaceholder, rhizomeBlock, 1)
+	}
+	if createHeader == claudeIncludeHeader && !includesAgentsMd(out) {
+		if claudeDocIsGenerated(existing) {
+			out = strings.TrimSpace(strings.TrimPrefix(out, claudeDefaultHeader)) + "\n"
+		}
+		out = claudeIncludeHeader + "\n\n" + out
 	}
 	return out
 }

@@ -101,7 +101,7 @@ Rhizome checks every requirement before the run's check or prompt, so a missing 
 
 Background runs and tests load your own MCP configuration: in Claude Code your user, project, plugin, and claude.ai connector servers; in Codex the servers in `~/.codex/config.toml`. Agent chat keeps its own fixed set.
 
-`deny` passes its names to Claude Code as disallowed tools, in the syntax of Claude Code's `--disallowedTools`. Codex cannot refuse a named tool, so under Codex a task with `deny` fails before it runs; use Claude Code for that task or remove `deny`. `requires.mcp` and `deny` apply to the prompt, so a task without one cannot declare them.
+`deny` passes its names to Claude Code as disallowed tools, in the syntax of Claude Code's `--disallowedTools`. The same names apply when you start the task interactively. Codex cannot refuse a named tool, so under Codex a task with `deny` fails before it runs or starts; use Claude Code for that task or remove `deny`. `requires.mcp` and `deny` apply to the prompt, so a task without one cannot declare them.
 
 ## Choose how tasks run
 

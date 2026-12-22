@@ -285,19 +285,21 @@ const STEP = {
  * An effort's eight stages from its gates: `done`, `next` (the first still open), `open` after it, or
  * `unread` when the source was not read. Once the work has landed, a change stage left open is history,
  * so only closing it and its owed checks can be next. A plan approval nobody recorded does not hold up a
- * change that is ready to merge.
- * @param {{ key: string, label: string, state: string, detail: string, next?: string }[]} gates
+ * change that is ready to merge. An archived effort was stopped, so nothing is next.
+ * @param {{ key: string, label: string, state: string, detail: string, next?: string, stopped?: boolean }[]} gates
  */
 export function stages(gates) {
   const landed = gates.some((g) => g.key === "landed" && g.state === "filled");
   const ready = ["closed", "pr", "checks", "review"].every((key) =>
     gates.some((g) => g.key === key && g.state === "filled"),
   );
-  const first = landed
-    ? gates.find((g) => (g.key === "closed" || g.key === "owed") && g.state === "hollow")
-    : ready
-      ? gates.find((g) => g.key === "landed")
-      : gates.find((g) => g.state === "hollow" || (g.state === "unknown" && Boolean(g.next)));
+  const first = gates.some((g) => g.stopped)
+    ? undefined
+    : landed
+      ? gates.find((g) => (g.key === "closed" || g.key === "owed") && g.state === "hollow")
+      : ready
+        ? gates.find((g) => g.key === "landed")
+        : gates.find((g) => g.state === "hollow" || (g.state === "unknown" && Boolean(g.next)));
   return gates.map((g) => ({
     key: g.key,
     label: STAGE[g.key] ?? g.label,
@@ -337,7 +339,7 @@ function kinds(checks) {
  * An effort's answer: where it is, and what that leaves for you.
  * @param {{
  *   position: string, quiet?: boolean, status?: string | null, now: Date,
- *   pr?: { number: number, isDraft?: boolean } | null, blockers?: string[],
+ *   pr?: { number: number, isDraft?: boolean, checks?: string } | null, blockers?: string[],
  *   ghRead?: boolean, owedRead?: boolean, tipDate?: string | null, landedAt?: string | null,
  *   checks?: { kind: string }[], unsettled?: number, stories?: number, unchecked?: number,
  *   gitRead?: boolean,
@@ -360,7 +362,7 @@ export function effortAnswer(e) {
     case "in-review": {
       const pr = e.pr ? `#${e.pr.number}` : "Its pull request";
       if (e.pr && !e.blockers?.length)
-        return { verdict: "Ready to land.", rest: rest(`${pr} closes this effort, and its checks pass.`, commit) };
+        return { verdict: "Ready to land.", rest: rest(`${pr} closes this effort, and ${e.pr.checks === "none" ? "no checks were reported" : "its checks pass"}.`, commit) };
       return {
         verdict: "Not ready to land yet.",
         rest: rest(

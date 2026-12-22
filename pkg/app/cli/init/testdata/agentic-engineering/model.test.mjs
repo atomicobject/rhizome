@@ -477,9 +477,20 @@ test('a complete effort dates and cites the commit that closed it, not the one t
 });
 
 test('only an affirmative approval counts', () => {
-  for (const yes of ['Approved by Ada on 2026-12-01: "go ahead".', 'No objections. Approved by Drew.', 'Not blocking; Drew approved the plan.', 'The user asked for it, authorizing this plan.']) assert.ok(m.approvalStated(yes), yes);
+  for (const yes of ['Approved by Ada on 2026-12-01: "go ahead".', 'No objections. Approved by Drew.', 'Not blocking; Drew approved the plan.', 'The user asked for it, authorizing this plan.', 'Drew approved the plan, so work continues without another approval stop.',
+    'Approval granted by Drew on 2026-12-20.', '2026-12-16, revision 3, explicit approval in chat.\n\n> Approve revision 3', '- plan-approved-by:: Drew Colthorp, 2026-12-05, in chat: "ok"', 'Drew gave the go-ahead.',
+    'The request authorizes this plan.', 'No objections, approved by Drew.', 'Drew approved the plan. Schema changes must be approved separately.',
+    'Approved by Drew on 2026-12-21. No further approval needed.']) assert.ok(m.approvalStated(yes), yes);
   for (const no of ['Drew declined this revision and asked for a new plan.', 'Drew directed this work in chat.', '`plan-approved-by` stays unset until Drew approves.',
-    'Approved by Drew; an earlier revision was rejected.', 'Waiting for Drew to approve.', 'Changes requested by Ada.', '`plan-approved-by` is the field to fill.']) assert.ok(!m.approvalStated(no), no);
+    'Approval pending.', 'Approval requested from Drew.', 'Plan sent to Drew for approval.', 'To be approved by Drew.', 'Waiting for the go-ahead.',
+    'Approved by Drew; an earlier revision was rejected.', 'Waiting for Drew to approve.', 'Changes requested by Ada.', '`plan-approved-by` is the field to fill.',
+    'Please do not proceed without an approved plan.', 'Approval pending.\n\n"Go ahead"', 'Approval pending. Reply “Approved by Drew” when ready.', 'Once approved, start batch 1.', 'Work starts after Drew approves.', 'Approved by Drew pending CI.',
+    'Approved by <name> on <date>.', 'plan-approved-by:: TBD', 'Has Drew approved this?', "Drew hasn't approved this.", 'Implement the approved plan.', 'Revision 1 approved by Drew. Revision 2 approval pending.', 'No merge is authorized.',
+    'Drew approved the design without approving the plan.', "Drew approved the design but hasn't yet approved the plan.", 'Approved by Drew, subject to sign-off from legal.',
+    'No work without my approval. Reply `Approved` to proceed.', 'Example:\n\n```\nApproved by Drew on 2026-12-01\n```',
+    '- plan-approved-by:: Awaiting Drew', '- plan-approved-by:: TBC', '- plan-approved-by:: Not yet', '- plan-approved-by:: Requested from Drew', '- plan-approved-by:: To be determined', '- plan-approved-by::\nDrew will read it.', 'Drew approved the design without granting implementation approval.', 'Drew approved the design without approval for implementation.',
+    'Drew approved revision 1. No further work until Drew approves revision 2.',
+    'Drew approved the design. Do not start implementation without separate approval.', 'Drew approved the design. Nobody starts batch 2 without another approval request.']) assert.ok(!m.approvalStated(no), no);
 });
 
 test('owed checks are owed on landed work: an effort in flight is left out everywhere but its own page', () => {
@@ -531,6 +542,63 @@ test('a pull request GitHub has not checked for mergeability is pending, not rea
   const ctx = m.buildContext(m.normalizePortfolio(DATA), live, HISTORY, { now: NOW });
   const checks = m.gateTrack(effort(ctx, 'EFF-3'), ctx).find(g => g.key === 'checks');
   assert.deepEqual([checks.state, checks.next], ['unknown', 'verify mergeability']);
+});
+
+test('a pull request with no checks is never described as passing', () => {
+  const live = structuredClone(LIVE);
+  live.refs[0].pr.checks = 'none';
+  const ctx = m.buildContext(m.normalizePortfolio(DATA), live, HISTORY, { now: NOW });
+  const checks = m.gateTrack(effort(ctx, 'EFF-3'), ctx).find(g => g.key === 'checks');
+  assert.deepEqual([checks.state, checks.detail], ['unknown', 'None reported']);
+  const [first] = live.refs;
+  for (let i = 0; i < 3; i++) live.refs.push({ ...first, name: `f${i}`, tip: `t${i}`, pr: { ...first.pr, number: 20 + i, checks: 'passing' },
+    efforts: [{ ...first.efforts[0], path: `docs/efforts/f${i}.md`, id: `EFF-F${i}` }] });
+  const rollup = () => m.needsYou(m.buildContext(m.normalizePortfolio(DATA), live, HISTORY, { now: NOW })).rows.find(r => r.signal === 'merge-ready');
+  assert.match(rollup().reason, /some report no checks/);
+  first.pr.checks = 'passing';
+  assert.match(rollup().reason, /checks pass,/);
+});
+
+test('one pull request is not ready while any effort it carries is open', () => {
+  const live = structuredClone(LIVE);
+  const [ref] = live.refs;
+  ref.efforts.push({ ...ref.efforts[0], path: 'docs/efforts/e9.md', id: 'EFF-9', name: 'Second', status: 'active' });
+  const ctx = m.buildContext(m.normalizePortfolio(DATA), live, HISTORY, { now: NOW });
+  assert.deepEqual(m.needsYou(ctx).rows.filter(r => ['merge-ready', 'pr-blocked'].includes(r.signal)).map(r => r.signal), ['pr-blocked', 'pr-blocked']);
+  const request = m.changeRequest(effort(ctx, 'EFF-3'), ctx);
+  assert.deepEqual([request.route, request.text], ['close', 'Close docs/efforts/e9.md on feature/cancel before PR #7 merges.'], 'the closed effort points at the open one');
+  assert.deepEqual(request.record, { id: 'EFF-9', title: 'Second', path: 'docs/efforts/e9.md', ref: 'feature/cancel' }, 'and names it as the record');
+  const landed = m.gateTrack(effort(ctx, 'EFF-3'), ctx).find(g => g.key === 'landed');
+  assert.equal(landed.next, 'close EFF-9', 'the closed effort does not say to land it');
+  assert.equal(m.needsYou(ctx).checkedSignals.find(s => s.signal === 'pr-blocked').count, 1, 'one pull request, though two efforts');
+  // The branch copy decides: an unset status there is open even when the index has the effort complete.
+  ref.efforts[1].status = null;
+  const data = structuredClone(DATA);
+  data.effort.push({ ...data.effort[0], id: 'EFF-9', name: 'Second', status: 'complete', ref: { ...data.effort[0].ref, notePath: 'docs/efforts/e9.md' } });
+  const unset = m.buildContext(m.normalizePortfolio(data), live, HISTORY, { now: NOW });
+  assert.deepEqual([...new Set(m.needsYou(unset).rows.filter(r => ['merge-ready', 'pr-blocked'].includes(r.signal)).map(r => r.signal))], ['pr-blocked']);
+});
+
+test('an archived effort on a branch is history: it blocks nothing and asks for nothing', () => {
+  const live = structuredClone(LIVE);
+  const [ref] = live.refs;
+  ref.efforts.push({ ...ref.efforts[0], path: 'docs/efforts/e9.md', id: 'EFF-9', name: 'Second', status: 'archived' });
+  const read = () => m.buildContext(m.normalizePortfolio(DATA), live, HISTORY, { now: NOW });
+  const ctx = read();
+  assert.deepEqual(m.needsYou(ctx).rows.filter(r => ['merge-ready', 'pr-blocked'].includes(r.signal)).map(r => [r.signal, r.target.path]), [['merge-ready', 'docs/efforts/e3.md']]);
+  assert.equal(ctx.positions.get('docs/efforts/e9.md').key, 'archived');
+  assert.equal(stageSummary(stages(m.gateTrack(ctx.effortsByPath.get('docs/efforts/e9.md'), ctx))).next, null);
+  assert.equal(m.changeRequest(effort(ctx, 'EFF-9'), ctx).route, 'review', 'not close');
+  // EFF-2 is still active on main with an open item; archiving it on a branch does not make the item owed.
+  const data = structuredClone(DATA);
+  data.actionItem.push({ done: false, due: null, assignee: null, title: 'Walk through the cancel flow', ref: node('docs/efforts/e2.md', 'item-12') });
+  ref.efforts.push({ ...ref.efforts[0], path: 'docs/efforts/e2.md', change: 'modified', id: 'EFF-2', name: 'Two', status: 'archived' });
+  const owing = m.buildContext(m.normalizePortfolio(data), live, HISTORY, { now: NOW });
+  assert.equal(owing.positions.get('docs/efforts/e2.md').key, 'archived');
+  assert.deepEqual(m.owedChecks(owing).map(r => r.effort.id), ['EFF-4']);
+  ref.efforts.pop();
+  ref.pr = null;
+  assert.equal(read().positions.get('docs/efforts/e9.md').key, 'archived', 'nor work to resume without a pull request');
 });
 
 test('Home\'s quiet-branch rollup opens a list of exactly the quiet branches it counted', () => {
