@@ -11,3 +11,8 @@ mount:
 params:
   - { name: tab, kind: string, default: topics }
   - { name: product, kind: string }
+  - { name: layout, kind: string }
+  - { name: concept, kind: string }
+  - { name: find, kind: string }
+  - { name: record, kind: string }
+  - { name: recordFolder, kind: string }

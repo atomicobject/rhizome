@@ -31,9 +31,7 @@ export function markTip(site: Site, path: string) {
     : "mixed or none";
   const r = site.byPath.get(path);
   return `${r ? label(r) : path}\n${day(d.date!)} · ${d.basis === "recorded" ? "Recorded date" : "Date in file name"}\n${
-    m.resolved
-      ? `${plural(m.resolved, "resolved extracted assertion")} · ${group}`
-      : "No resolved extraction"
+    m.resolved ? `${plural(m.resolved, "claim")} extracted · ${group}` : "No extraction recorded"
   }`;
 }
 
@@ -118,7 +116,7 @@ function Axis({
   );
 }
 
-function useOpenSource(site: Site) {
+function useOpenSource(site: Site, onOpen?: (path: string) => void) {
   const { openNode } = usePageNavigation();
   const ref = (path: string) => site.byPath.get(path)?.ref as ViewNodeRef | undefined;
   return {
@@ -126,26 +124,38 @@ function useOpenSource(site: Site) {
       ref(path) ? nodeHref(ref(path)!, { view: "ao-kb.source" }) : undefined,
     open: (path: string) => {
       const r = ref(path);
-      if (r) openNode(r, { view: "ao-kb.source" });
+      if (onOpen) onOpen(path);
+      else if (r) openNode(r, { view: "ao-kb.source" });
     },
   };
 }
 
-const TL_W = 1076,
-  LABEL_W = 170,
-  ROW_H = 44,
+const TL_W = 1360,
   TOP = 6;
 /** The KB overview's chart: every dated source, one row per folder. */
-export function Timeline({ site }: { site: Site }) {
+export function Timeline({
+  site,
+  mark,
+  onOpen,
+}: {
+  site: Site;
+  /** The open source, ringed. */
+  mark?: string;
+  onOpen?: (path: string) => void;
+}) {
   const t = timeline(site),
     axis = timeAxis(site)!;
   const chart = useChart(t.order.length),
-    link = useOpenSource(site);
+    link = useOpenSource(site, onOpen);
   const k = new Map(t.order.map((p, i) => [p, i]));
-  // Drawn at the frame's width (up to the natural width) so labels stay 13px.
-  const W = Math.max(480, Math.min(TL_W, chart.width || TL_W));
-  const H = TOP + t.rows.length * ROW_H + 30,
-    x = (u: number) => LABEL_W + u * (W - LABEL_W - 12);
+  // Drawn at the frame's width (up to the natural width) so labels stay 13px. A narrow one puts
+  // each folder's name over its line.
+  const W = Math.max(320, Math.min(TL_W, chart.width || TL_W));
+  const narrow = W < 560,
+    left = narrow ? 10 : 150,
+    rowHeight = narrow ? 54 : 44;
+  const H = TOP + t.rows.length * rowHeight + 30,
+    x = (u: number) => left + u * (W - left - 12);
   return (
     <ChartBox
       chart={chart}
@@ -155,7 +165,7 @@ export function Timeline({ site }: { site: Site }) {
       <svg viewBox={`0 0 ${W} ${H}`} style={{ maxWidth: W }}>
         <Axis site={site} x={x} y0={TOP} y1={H - 24} yt={H - 6} />
         {t.rows.map((row, ri) => {
-          const y = TOP + ri * ROW_H + ROW_H / 2;
+          const y = TOP + ri * rowHeight + rowHeight / 2 + (narrow ? 10 : 0);
           const xs = row.marks.map((p) => ({
             x: x(axis.at(site.dates.get(p)!.date!)),
             r: sourceMark(site, p).r,
@@ -163,11 +173,11 @@ export function Timeline({ site }: { site: Site }) {
           const off = stackOffsets(xs);
           return (
             <g key={row.folder}>
-              <text className="ak-row-label" x={0} y={y + 4}>
+              <text className="ak-row-label" x={0} y={narrow ? y - 16 : y + 4}>
                 {row.label}
                 <title>{folderLabel(row.folder)}</title>
               </text>
-              <line className="ak-baseline" x1={LABEL_W} x2={W - 12} y1={y} y2={y} />
+              <line className="ak-baseline" x1={narrow ? 0 : left} x2={W - 12} y1={y} y2={y} />
               {row.marks.map((p, i) => (
                 <a
                   key={p}
@@ -175,7 +185,7 @@ export function Timeline({ site }: { site: Site }) {
                   href={link.href(p)}
                   {...chart.item(k.get(p)!, markTip(site, p), () => link.open(p))}
                 >
-                  <Mark site={site} path={p} cx={xs[i].x} cy={y + off[i]} />
+                  <Mark site={site} path={p} cx={xs[i].x} cy={y + off[i]} ring={p === mark} />
                 </a>
               ))}
             </g>
@@ -254,8 +264,8 @@ export function MarkLegend() {
         </svg>
         Date in file name
       </span>
-      <span>Area: resolved extracted assertions; the smallest mark is none</span>
-      <span>Colour: a kind group holding more than half of them; grey: mixed or none</span>
+      <span>Larger: more claims extracted</span>
+      <span>Coloured by the kind most of them are; grey when mixed</span>
     </div>
   );
 }
