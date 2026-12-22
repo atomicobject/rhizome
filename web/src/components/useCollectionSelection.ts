@@ -9,6 +9,8 @@ import { SELECT_RECORD_FOR_CITATION } from "./nativeCitation";
 /** Where a collection keeps the record it has open, usually the page's URL. */
 export type RecordLocation = {
   record: string | null;
+  /** The record's own row, once it is found, where the list has not read it. */
+  row?: ViewTableRow;
   onRecordChange: (id: string | null, options: { replace: boolean }) => void;
 };
 
@@ -30,6 +32,7 @@ export function useCollectionSelection({
   location,
   root,
   active,
+  settled,
   rows,
   reveal,
 }: {
@@ -39,20 +42,55 @@ export function useCollectionSelection({
   location?: RecordLocation;
   root: RefObject<HTMLElement | null>;
   active: boolean;
+  /** The rows hold every edit so far, so a record that is gone has left the list. */
+  settled: boolean;
   /** Every row read so far, and how to open the groups that hold one. */
-  rows?: readonly ViewTableRow[];
+  rows: readonly ViewTableRow[];
   reveal?: (record: string) => void;
 }): CollectionSelection {
+  const record = location?.record ?? null;
+  // The row the reader chose. Groups can repeat a record, and the URL names only the record.
+  const picked = useRef<string | null>(null);
+  const pickedRow = entries.get(picked.current ?? "")?.row;
+
   const selection = useLedgerSelection({
     ids,
-    ...(location && { value: location.record, onChange: location.onRecordChange }),
+    ...(location && {
+      value: pickedRow && recordId(pickedRow) === record ? picked.current : record,
+      onChange: (id, options) => {
+        const row = entries.get(id ?? "")?.row;
+
+        picked.current = id;
+        location.onRecordChange(row ? recordId(row) : id, options);
+      },
+    }),
   });
 
-  const latest = useRef({ entries, rows, reveal, select: selection.select });
+  const { select, selected, reading } = selection;
+  const missing = record !== null && !entries.has(record);
+  const latest = useRef({ entries, rows, reveal, select });
 
   useLayoutEffect(() => {
-    latest.current = { entries, rows, reveal, select: selection.select };
+    latest.current = { entries, rows, reveal, select };
   });
+
+  // An open record that left the list gives its place on the URL to the one now open.
+  const left = missing && reading && settled;
+
+  useEffect(() => {
+    if (left && selected !== undefined) latest.current.select(selected);
+  }, [left, selected]);
+
+  // One the list has never shown, such as one further down than it has read, opens without a
+  // place in it. Until its row is found nothing is open, because the URL names no other record.
+  const unlisted = missing && !reading;
+
+  const found = unlisted
+    ? (rows.find((row) => recordId(row) === record) ?? location?.row)
+    : undefined;
+
+  const linked = unlisted && found ? { id: record, row: found, groupId: "" } : undefined;
+  const entry = unlisted ? linked : entries.get(selected ?? "");
 
   useEffect(() => {
     const list = root.current;
@@ -62,9 +100,9 @@ export function useCollectionSelection({
     const select = (event: Event) => {
       if (!(event instanceof CustomEvent)) return;
 
-      const { entries: shown, rows: read = [], reveal: open, select: choose } = latest.current;
+      const { entries: listed, rows: read, reveal: open, select: choose } = latest.current;
       const cited = (row: ViewTableRow) => configuredTableRowKey(row) === event.detail;
-      let id = [...shown.values()].find((entry) => cited(entry.row))?.id;
+      let id = [...listed.values()].find((entry) => cited(entry.row))?.id;
 
       if (id === undefined && open) {
         const row = read.find(cited);
@@ -86,12 +124,14 @@ export function useCollectionSelection({
 
   return {
     ...selection,
-    entry: selection.selected === undefined ? undefined : entries.get(selection.selected),
+    selected: entry?.id,
+    reading: reading || linked !== undefined,
+    entry,
     selectRow: (row) => {
       const id = recordId(row);
 
       if (!entries.has(id)) return false;
-      selection.select(id);
+      select(id);
 
       return true;
     },
