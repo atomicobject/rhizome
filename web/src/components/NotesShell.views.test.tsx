@@ -258,7 +258,7 @@ describe("NotesShell configured views", () => {
 
     await waitFor(() => expect(executions).toBe(2));
     expect(view).toHaveAttribute("aria-busy", "true");
-    expect(screen.queryByText(/^Loading/)).toBeNull();
+    expect(within(view).queryByText(/^Loading/)).toBeNull();
     expect(inSheet().getByRole("button", { name: "Edit Status" })).toHaveTextContent("Published");
     expect(inSheet().getByRole("img", { name: "Staged changes" })).toBeVisible();
 

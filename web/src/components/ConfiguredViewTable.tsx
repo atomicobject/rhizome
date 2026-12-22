@@ -73,6 +73,9 @@ type Props = CollectionProps & {
 /** Rows whose values set the columns. The first ones are what the reader sees. */
 const SAMPLED_ROWS = 100;
 
+/** More characters than one line holds beside an open record. */
+const SENTENCE = 60;
+
 /**
  * A collection as a table: groups as bands, one record on each row, and the
  * selected record open beside them.
@@ -167,6 +170,16 @@ export function ConfiguredViewTable(props: Props) {
     [capabilities, rows, shownFields, tableColumns, titleColumn, titleLabel],
   );
 
+  // A record inside a note is named by a sentence. So are some notes, such as
+  // requirements, and a list that has many of those gives every title two lines.
+  const wrapTitles = useMemo(() => {
+    const sampled = rows.slice(0, SAMPLED_ROWS);
+    const field = titleColumn?.field ?? "title";
+    const long = sampled.filter((row) => rowTitle(row, field, "").length > SENTENCE);
+
+    return sampled.some((row) => row.ref.kind === "EMBEDDED") || long.length * 4 > sampled.length;
+  }, [rows, titleColumn]);
+
   const [editing, setEditing] = useState<string | null>(null);
 
   const checks = useRowSelection(ids);
@@ -246,6 +259,7 @@ export function ConfiguredViewTable(props: Props) {
       reorderEnabled: reorder.enabled,
       reorderBlockedReason: reorder.blockedReason,
       summaryField,
+      wrapTitles,
       idField: cells.find((cell) => cell.capability?.semanticRole === "identifier")?.column.field,
       flagOverdue: !mostlyLate,
       sortFields: new Set(effectiveSort(state, execution.state).map((item) => item.field)),
@@ -269,6 +283,7 @@ export function ConfiguredViewTable(props: Props) {
       typeColor,
       vaultKey,
       viewID,
+      wrapTitles,
     ],
   );
 

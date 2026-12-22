@@ -223,7 +223,7 @@ function part(selector: string, name: string) {
 }
 
 /** The rows, cards, or columns, without the open record beside them. */
-export const sheet = () => part(".rz-sheet", "list");
+export const sheet = () => part(".configured-view__list .rz-sheet", "list");
 
 export const inSheet = () => within(sheet());
 

@@ -68,6 +68,20 @@ describe("allocateColumns", () => {
     });
   });
 
+  it("keeps a deadline on a phone, whatever comes after it", () => {
+    const column = (field: string, kind: PolicyColumn["kind"]) => ({ field, kind, width: 90 });
+
+    const items = [
+      column("title", "title"),
+      column("due", "deadline"),
+      column("assignee", "person"),
+      column("changed", "age"),
+      column("note", "relation"),
+    ];
+
+    expect(allocateColumns(items, 390).shown).toEqual(["title", "assignee", "due"]);
+  });
+
   it("counts the width a reader dragged a column to", () => {
     const dragged = effortColumns.map((column) =>
       column.field === "status" ? { ...column, width: 400 } : column,
@@ -101,6 +115,8 @@ describe("contentWidth", () => {
 
     expect(short).toBe(8 * 7 + 21);
     expect(contentWidth("enum", "Status", [...Array(20).fill(8), 40])).toBe(short);
+    // In a short list each value counts, so "Where to find" shows whole beside four short ones.
+    expect(contentWidth("enum", "Kind", [4, 4, 4, 4, 13])).toBeGreaterThanOrEqual(13 * 7);
     expect(contentWidth("relation", "Spec", Array(20).fill(90))).toBe(240);
     expect(contentWidth("number", "No", [])).toBe(40);
   });

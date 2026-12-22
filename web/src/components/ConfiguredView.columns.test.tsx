@@ -100,6 +100,26 @@ describe("a table's columns", () => {
     expect(cell("Record 3", "team")).not.toBeNull();
   });
 
+  it("gives titles two lines where many of them are sentences", () => {
+    const named = (titles: string[]) => titles.map((title, at) => ({ ...record(at, {}), title }));
+    const sentence = "The export keeps every heading, link and table of the note it came from";
+
+    const { container, rerender } = render(
+      typeView({ execution: typeExecution({ groups: [] }, named([sentence, "Exports"])) }),
+    );
+
+    const wrapped = () => container.querySelectorAll(".rz-row-main[data-wrap]").length;
+
+    expect(wrapped()).toBe(2);
+    // One long name among short ones is cut, so the list keeps its rhythm.
+    rerender(
+      typeView({
+        execution: typeExecution({ groups: [] }, named([sentence, "A", "B", "C", "D"])),
+      }),
+    );
+    expect(wrapped()).toBe(0);
+  });
+
   it("draws no band around records that all have the group's field blank", () => {
     const group = { field: STATUS, key: "none", value: "", label: "No status", depth: 0 };
     const rows = [record(1, {}), record(2, {})];

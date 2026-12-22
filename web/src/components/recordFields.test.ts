@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import type { TypeProfile, ViewFieldCapability, ViewTableRow } from "../api/types";
-import { editableFields, recordFacts } from "./recordFields";
+import { editableFields, recordFacts, titleAndSummary } from "./recordFields";
 
 const field = (key: string, extra: Partial<ViewFieldCapability> = {}): ViewFieldCapability => ({
   key,
@@ -72,4 +72,32 @@ it("edits each field once, by its own name where it has one", () => {
   expect(editableFields({ ...row, readOnlyReason: "Generated" }, profile, capabilities)).toEqual(
     [],
   );
+});
+
+it("names a record in full where its title is the start of its summary", () => {
+  const statement = "Browser tests that share one port fail in ways that look like product bugs";
+
+  // Cut mid-sentence: the statement's first sentence is the title.
+  expect(titleAndSummary(statement.slice(0, 57), `${statement}. Give each run its own.`)).toEqual({
+    title: statement,
+    summary: "Give each run its own.",
+  });
+  expect(titleAndSummary("Browser tests…", statement)).toEqual({ title: statement, summary: "" });
+  // A whole first sentence is not said twice.
+  expect(titleAndSummary("Hub links count less", "Hub links count less. They say little.")).toEqual(
+    {
+      title: "Hub links count less",
+      summary: "They say little.",
+    },
+  );
+  expect(titleAndSummary("Decisions", "Decisions")).toEqual({ title: "Decisions", summary: "" });
+  // A name that its summary happens to open with stays a name.
+  expect(titleAndSummary("Efforts", "Efforts hold work in progress.")).toEqual({
+    title: "Efforts",
+    summary: "Efforts hold work in progress.",
+  });
+  expect(titleAndSummary("Rhizome", "A graph of notes")).toEqual({
+    title: "Rhizome",
+    summary: "A graph of notes",
+  });
 });

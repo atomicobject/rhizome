@@ -4,8 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { OntologyEditSessionResponse, ViewExecuteResponse } from "../api/types";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { ConfiguredViewCards } from "./ConfiguredViewCards";
+import { ConfiguredViewTable } from "./ConfiguredViewTable";
 import { idea, ideaBoard } from "./ConfiguredView.profileFixtures";
-import { rendererProps } from "./ConfiguredView.testFixtures";
+import { inSheet, rendererProps } from "./ConfiguredView.testFixtures";
 
 function ideaBriefs(): ViewExecuteResponse {
   const alpha = idea("Alpha", "captured", { opportunities: ["Agents"], priority: "high" });
@@ -74,6 +75,19 @@ const leaf = (container: HTMLElement) => {
 };
 
 describe("ConfiguredViewCards with a type profile", () => {
+  it.each([
+    { layout: "cards", Layout: ConfiguredViewCards },
+    { layout: "rows", Layout: ConfiguredViewTable },
+  ])("shows $layout a whole title where a note's own was cut from its summary", ({ Layout }) => {
+    const cut = idea("The board keeps a column for every status and", "captured");
+
+    cut.fields = { ...cut.fields, summary: `${cut.title} a strip for an empty one. Drag to move.` };
+    render(<Layout {...rendererProps({ execution: { ...ideaBoard([cut]), board: undefined } })} />);
+
+    const whole = "The board keeps a column for every status and a strip for an empty one";
+    expect(inSheet().getByRole("link", { name: whole })).toBeVisible();
+  });
+
   it("groups cards under bands in the generated order", () => {
     const { container } = render(
       <ConfiguredViewCards {...rendererProps({ execution: ideaBriefs() })} />,

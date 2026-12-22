@@ -123,10 +123,13 @@ export function contentWidth(
 export const holdsProse = (kind: ColumnKind, lengths: readonly number[]) =>
   kind === "enum" && contentRoom(kind, lengths) > COLUMN_LIMITS.enum.max;
 
-/** The room nearly all the values fit in. One long value should not widen the column for the rest. */
+/**
+ * The room nearly all the values fit in. In a long list one long value should
+ * not widen the column for the rest; a short list shows every value whole.
+ */
 function contentRoom(kind: ColumnKind, lengths: readonly number[]) {
   const sorted = [...lengths].sort((left, right) => left - right);
-  const typical = sorted[Math.floor((sorted.length - 1) * 0.9)] ?? 0;
+  const typical = sorted[Math.ceil((sorted.length - 1) * 0.9)] ?? 0;
 
   const character =
     kind === "id"
@@ -170,7 +173,13 @@ export function allocateColumns(
 
   if (available < STACKED) {
     const rest = columns.filter((column) => column.kind !== "title");
-    const end = rest.at(-1);
+
+    // The date or count that says most about the record: a deadline before when it changed.
+    const end =
+      rest.find(({ kind }) => kind === "deadline") ??
+      rest.filter(({ kind }) => alignsEnd(kind)).at(-1) ??
+      rest.at(-1);
+
     // A second date or count under the title would only push the next record away.
     const others = rest.filter((column) => column !== end && !alignsEnd(column.kind));
 
@@ -179,8 +188,8 @@ export function allocateColumns(
       others.find(({ kind }) => kind !== "id") ??
       others[0];
 
-    shown = columns.filter(
-      (column) => column.kind === "title" || column === end || column === line,
+    shown = [...columns.filter(({ kind }) => kind === "title"), line, end].filter(
+      (column) => column !== undefined,
     );
   } else {
     const total = () =>

@@ -15,7 +15,7 @@ import { RelationLink } from "./RelationLink";
 import { Card, Initials } from "./ledger";
 import { rowTarget } from "./nativeCitation";
 import { TypeDot, type TypeColor } from "./RecordMark";
-import { recordIdentifier } from "./recordFields";
+import { recordIdentifier, titleAndSummary } from "./recordFields";
 import { SourceNoteLink } from "./SourceNoteLink";
 import { useTypeLabel } from "./typeLabels";
 import {
@@ -83,15 +83,17 @@ export const ConfiguredViewCard = memo(function ConfiguredViewCard(props: Props)
   const inline = compact && row.ref.kind !== "EMBEDDED";
   const showsTop = props.topped && !inline;
 
-  const title =
+  const cut =
     titleWithoutId(
       recordDisplayTitle(row, titleField, displayTitle(fieldValue(row, titleField) || row.title)),
       showsTop && !layout?.eyebrow ? identifier : "",
     ) || "Untitled";
 
-  const summary =
+  const { title, summary } = titleAndSummary(
+    cut,
     facts?.summary ??
-    (preview && !omitted.includes(preview.field) ? fieldValue(row, preview.field) : "");
+      (preview && !omitted.includes(preview.field) ? fieldValue(row, preview.field) : ""),
+  );
 
   // A view may preview any field. Statuses and links keep their marks there.
   const kind = preview && capabilityFor(capabilities, preview.field)?.valueKind;

@@ -136,6 +136,18 @@ describe("ConfiguredViewBoard with a type profile", () => {
     },
   );
 
+  it("names an empty column in each lane's strip, clear of the lanes' own headings", () => {
+    render(<ConfiguredViewBoard {...boardProps(priorityLanes())} />);
+
+    for (const lane of ["High", "Low"]) {
+      const strip = screen.getByLabelText(`Parked column, ${lane} lane`);
+      expect(strip.querySelector(".configured-view__board-strip")).toHaveTextContent("Parked");
+    }
+
+    const head = screen.getByTitle("Parked: no records");
+    expect(within(head).getByText("Parked")).toHaveClass("sr-only");
+  });
+
   it("moves a card to another lane by staging the lane value with the column", async () => {
     const onStageOps = vi.fn(async () => {});
     render(<ConfiguredViewBoard {...rendererProps({ execution: priorityLanes(), onStageOps })} />);

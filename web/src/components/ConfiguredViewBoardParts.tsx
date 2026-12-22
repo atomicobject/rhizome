@@ -182,10 +182,13 @@ export function BoardColumnHeaders({
   items,
   capability,
   profile,
+  laned,
 }: {
   items: HeaderItem[];
   capability: ViewFieldCapability | undefined;
   profile: TypeProfile | undefined;
+  /** With lanes, each lane's strip carries an empty column's name. */
+  laned: boolean;
 }) {
   return (
     <div className="configured-view__board-head">
@@ -195,7 +198,9 @@ export function BoardColumnHeaders({
           className={`configured-view__board-column-header${strip ? " is-empty" : ""}`}
           title={strip ? `${label}: no records` : undefined}
         >
-          {saysStatus(capability, column.tone, profile) ? (
+          {strip && laned ? (
+            <span className="sr-only">{label}</span>
+          ) : saysStatus(capability, column.tone, profile) ? (
             <GroupValueMark capability={capability} tone={column.tone} label={label} />
           ) : (
             <span className="configured-view__group-label">{label}</span>

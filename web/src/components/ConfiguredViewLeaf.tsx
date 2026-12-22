@@ -23,7 +23,7 @@ import { capabilityLabel, fieldCapability } from "./ConfiguredViewModel";
 import { isDeadlineField, isOverdue } from "./ConfiguredViewTableModel";
 import { Ask, Leaf, LeafAction, type LeafFact, LeafItem, Section } from "./ledger";
 import { rowTarget } from "./nativeCitation";
-import { editableFields, recordFacts, recordIdentifier } from "./recordFields";
+import { editableFields, recordFacts, recordIdentifier, titleAndSummary } from "./recordFields";
 import { RecordMark, TypeDot, type TypeColor } from "./RecordMark";
 import { SourceNoteLink } from "./SourceNoteLink";
 import { useTypeLabel } from "./typeLabels";
@@ -57,6 +57,9 @@ type Props = {
   onClose?: () => void;
 };
 
+/** A title longer than this reads as a statement, not a name. */
+const STATEMENT = 90;
+
 /**
  * The open record of a table, a board, or a set of cards: its title, summary,
  * and fields from the row the view already read, and the first records it is
@@ -89,10 +92,11 @@ export function ConfiguredViewLeaf({
   const embedded = row.ref.kind === "EMBEDDED";
   const identifier = recordIdentifier(row, capabilities);
 
-  const title =
-    titleWithoutId(recordDisplayTitle(row, "title", displayTitle(row.title)), identifier) || path;
+  const { title, summary } = titleAndSummary(
+    titleWithoutId(recordDisplayTitle(row, "title", displayTitle(row.title)), identifier) || path,
+    profile?.summaryField ? displayTitle(fieldValue(row, profile.summaryField)) : "",
+  );
 
-  const summary = profile?.summaryField ? fieldValue(row, profile.summaryField) : "";
   const { filled, blank } = recordFacts({ row, profile, columns, capabilities });
   const editable = onStageOps ? editableFields(row, profile, capabilities) : [];
   const siblings = embedded ? siblingsOf(row, rows) : [];
@@ -186,8 +190,8 @@ export function ConfiguredViewLeaf({
           </span>
         }
         title={title}
-        sentence={embedded}
-        lead={summary && !editing ? <p>{displayTitle(summary)}</p> : undefined}
+        sentence={embedded || title.length > STATEMENT}
+        lead={summary && !editing ? <p>{summary}</p> : undefined}
         facts={(editing ? editable : filled).map(fact)}
         actions={
           <>

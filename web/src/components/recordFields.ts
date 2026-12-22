@@ -148,3 +148,29 @@ export function editableFields(
 
   return [...editable.values()];
 }
+
+/** A title this long that its summary opens with, and goes on from mid-sentence, was cut. */
+const CUT_TITLE = 40;
+
+/**
+ * What a record is called in full, and what its summary adds. Some notes take
+ * their title from the first words of a statement they also hold whole, so the
+ * statement's first sentence is the title and only the rest is the summary.
+ */
+export function titleAndSummary(title: string, summary: string) {
+  const stem = title.replace(/\s*(…|\.{3})$/, "");
+  const after = summary.slice(stem.length);
+
+  if (!stem || !summary.startsWith(stem)) return { title, summary };
+
+  if (/^[.;:!?]?(\s|$)/.test(after) && (/^[.;:!?]/.test(after) || !after.trim()))
+    return { title: stem, summary: after.slice(1).trim() };
+
+  if (stem === title && title.length < CUT_TITLE) return { title, summary };
+
+  const end = after.search(/[.!?](\s|$)/);
+
+  return end < 0
+    ? { title: summary, summary: "" }
+    : { title: stem + after.slice(0, end), summary: after.slice(end + 1).trim() };
+}

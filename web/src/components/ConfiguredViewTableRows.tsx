@@ -22,6 +22,7 @@ import { isOverdue } from "./ConfiguredViewTableModel";
 import { Flag, Row, RowAction } from "./ledger";
 import { rowTarget } from "./nativeCitation";
 import { RecordMark, type TypeColor } from "./RecordMark";
+import { titleAndSummary } from "./recordFields";
 import { SourceNoteLink } from "./SourceNoteLink";
 import { useTypeLabel } from "./typeLabels";
 import type { OpenMode } from "./useNoteTabs";
@@ -58,6 +59,8 @@ export type TableRowProps = {
   reorderBlockedReason: ViewReorder["blockedReason"];
   /** Set when rows show this field as a second line under the title. */
   summaryField?: string;
+  /** Titles that are sentences get two lines before they are cut. */
+  wrapTitles: boolean;
   /** The field whose value an ID prefix in a title would only repeat. */
   idField?: string;
   /** False when most dates have passed, so the column head says so instead. */
@@ -166,8 +169,15 @@ export const ConfiguredViewTableRow = memo(function ConfiguredViewTableRow(props
 
   const typeLabel = useTypeLabel();
   const field = titleColumn?.column.field ?? "title";
-  const title = rowTitle(row, field, props.idField ? fieldValue(row, props.idField) : "");
-  const summary = props.summaryField ? displayTitle(fieldValue(row, props.summaryField)) : "";
+
+  const summaryField = props.profile?.summaryField;
+
+  // A title cut from the summary is shown whole, as the open record shows it.
+  const { title, summary } = titleAndSummary(
+    rowTitle(row, field, props.idField ? fieldValue(row, props.idField) : ""),
+    summaryField ? displayTitle(fieldValue(row, summaryField)) : "",
+  );
+
   const showHandle = props.reorderEnabled || props.reorderBlockedReason !== "unsupported";
 
   return (
@@ -178,9 +188,8 @@ export const ConfiguredViewTableRow = memo(function ConfiguredViewTableRow(props
       busy={pending}
       href={buildNoteWebHref(publicWorkspaceRef(row.ref))}
       onOpen={({ beside }) => props.onOpenRow(row, beside ? "beside" : "activate")}
-      // A record inside a note is named by a sentence, which may need two lines.
-      wrap={row.ref.kind === "EMBEDDED"}
-      detail={summary || undefined}
+      wrap={props.wrapTitles}
+      detail={(props.summaryField && summary) || undefined}
       mark={
         <>
           {showHandle && (

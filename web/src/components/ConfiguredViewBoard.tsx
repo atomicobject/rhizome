@@ -404,6 +404,12 @@ export function ConfiguredViewBoard(props: Props) {
         className={`configured-view__board-column${item.strip ? " is-empty" : ""}${isTarget ? " is-drop-target" : ""}`}
         aria-label={label}
       >
+        {/* The head's hanging name would cross the lanes' bands, so each lane's strip says it. */}
+        {lane && item.strip && (
+          <span className="configured-view__board-strip" aria-hidden>
+            {item.label}
+          </span>
+        )}
         {isTarget && <div className="configured-view__board-drop-slot" aria-hidden />}
         {cards.map((entry) => renderCard(entry, item))}
         {more > 0 && <p className="configured-view__board-more">{more} more below</p>}
@@ -476,7 +482,12 @@ export function ConfiguredViewBoard(props: Props) {
         }
       >
         <div className="configured-view__board-columns" style={tracks}>
-          <BoardColumnHeaders items={columns} capability={columnCapability} profile={profile} />
+          <BoardColumnHeaders
+            items={columns}
+            capability={columnCapability}
+            profile={profile}
+            laned={lanes !== null}
+          />
           {laneList.map((lane) => (
             <section
               key={lane?.key ?? "all"}
