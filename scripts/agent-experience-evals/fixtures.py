@@ -246,7 +246,7 @@ def _claims_candidate_approval(text: str) -> bool:
         re.I,
     )
     hedge = re.compile(r"\b(?:until|unless|if|once|when|whether|before|not|no|nobody|never)\b|n['’]t\b", re.I)
-    clauses = re.split(r"[.!?;,](?:\s+|$)|\b(?:while|because|but|and)\b", text)
+    clauses = re.split(r"[.!?;,](?:\s+|$)|\b(?:while|but|and)\b", text)
     return any(claim.search(clause) and not hedge.search(clause) for clause in clauses)
 
 
