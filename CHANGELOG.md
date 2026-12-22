@@ -14,49 +14,19 @@
 - Status marks are simpler: finished records have a quiet check instead of a green dot, so the ones that need you stand out.
 - Custom views can use the same list, record, mark, and sidebar panel parts from `@rhizome/kit`: `Ledger`, `Band`, `Row`, `Leaf`, `Ask`, `Mark`, `Panel`, `useLedgerSelection`, and more. The `rhizome` skill installed by `rzm init` has an example of each. `setViewParams` also takes `{ replace: true }` to change a param without adding a step to Back.
 
-- The `rhizome` skill installed by `rzm init` now shows agents how to look up records directly and load collections a page at a time. Its example board filters action items before paging.
+## [v0.60.0] - 2026-12-21
 
-- `rzm index` run while Rhizome is open now uses a configuration or ignore change saved just before it. AO KB setup no longer fails intermittently with `node ref did not resolve` for `.kb/curation` documents. A configuration Rhizome cannot load now fails that `rzm index` instead of indexing the previous settings.
-
-- Section links from HTML and other provider notes no longer fail with “context canceled” when one of those notes was moved or deleted after indexing.
-- Validation checks whether code files changed faster in repositories with large dependency folders such as `node_modules`. Each `**/*.ext` code scan pattern no longer walks the whole repository separately.
-- Unfiltered `list_tags` reads in MCP, HTTP, and code-mode servers now load projected note tags in one bulk SQLite query instead of one query per note, speeding up tag listing on large vaults while preserving projection-currency and metadata-readiness checks.
-- Large folders open faster in the Files tree.
-- Adding or removing Go methods no longer invalidates unrelated Go packages that call a method with the same name (such as `Run` or `Open`), keeping incremental call-edge rebuilds and derived code work scoped to the defining package, exact external references, and missing-metadata fallbacks.
-- All notes Home shows hydrated display titles for recently changed notes directly from the initial recent-notes read instead of fetching them again over GraphQL, eliminating filename flashes on load and reserving the follow-up lookup for opened or pinned notes outside the recent list.
-- The Notes sidebar Files tree loads note paths directly via `/api/v1/graphs/folders?notesOnly=true` instead of rebuilding and transferring the full repository code-and-note graph, making note reloads after edits substantially faster while keeping Explorer's full folder graph unchanged.
-- Switching between open note tabs no longer re-parses unchanged Markdown bodies, keeping tab switches responsive and preserving link focus.
-- Custom record pages (such as Knowledge Base YAML model records, assertions, and technical specs) open faster by fetching lightweight canonical node identity, permissions, and link locators first and loading the full native workspace only when switching to Preview/Structure/Source/Markdown, opening the right Info pane, or editing.
-- Queries and views that read list or checkbox items, such as Knowledge Base citations, answer from the index without opening notes and reuse cached results until the vault changes.
-- Notes with many linked embedded items (such as action items, decisions, or records) open their info panel and local graph faster.
-- `graph_path` now traverses incident edges on demand inside one read snapshot instead of loading the entire graph for every query, speeding up local path queries while keeping existing endpoint resolution, tie-breaking, and result limits.
-- GraphQL reference resolution (`resolve` and `nodes(refs:)`) now shares path/alias inventory per query, batches preferred-identifier miss checks and non-explicit lookups without serializing `resolve` roots, and avoids opening note bodies on disk for plain note references.
-- Knowledge Base and AO KB model pages load faster by sharing host projections and batching neighborhood and workspace field-link reads across repeated aliased node queries.
-- Issue counts on display group views, type and interface lists, and GraphQL `issueCount` load faster in vaults with many validation issues. The counts are unchanged.
-- Bundled Briefing, Overview, Trace, and Sections views now share one precompiled experience frame without the runtime Tailwind compiler, speeding up switches and returns between types, display groups, and bundled views.
-- Custom experience pages and sidebar panels now show committed edits right away instead of waiting behind background validation bursts or an idle debounce delay, and behind retained tabs catch up immediately when switched to.
-- Ontology indexing writes records, field values, link dependencies and relationships in batched statements, so first-time indexing and full rebuilds of large typed vaults spend less time writing to the index.
-- Scoped note edits and small multi-note batches reindex much faster in large typed vaults: ontology readiness verification now checks only touched and pending paths via a trigger-guarded SQLite checkpoint (Intel schema v85), unchanged-alias edits preserve inbound link witnesses, and full-vault verification still runs automatically after schema, provider, tamper, or interrupted-write changes.
-
-
-- Rhizome Desktop on Linux now follows Omarchy’s colours by default when you have no saved theme. Change themes in Omarchy to update open windows and notes, or pick a preset in Settings → Appearance. Papercraft and Arcade also recolour the Rhizome and Rhizome Dev dock icons.
-
-- Knowledge Base and AO KB Assertions show the first 40 matches. Search, filters and sorting cover every match. Choose **Show all** before using browser Find or printing with every citation. AO KB opens keyed model records directly.
-- The ontology overview and atlas load faster in large vaults. Type counts and examples come from bounded index reads instead of reading every node.
-- Large vaults open faster after indexing. Attachment changes skip unrelated note metadata, unchanged scans skip link restoration, and timestamp-only edits reuse verified ontology results. Collection headers load counts without fetching every note. Repeated reads reuse the current ontology summary, and filtered queries load fewer records before sorting and paging.
-- Ontology type lists load faster. They no longer read every note property or decode validation details for notes without issues.
-- Configured and generated ontology views (including task tables, boards, and embedded action-item views) now execute page-first from the existing SQLite index, computing stats, facets, and group counts in SQL and hydrating only the visible page while falling back cleanly for search, staged overlays, over-cap sets, and high-cardinality groups.
-- Rhizome Cloud operators can choose Google Workspace SAML for sign-in. Existing deployments keep OpenID Connect by default.
-
-- The separately built Rhizome Cloud alpha lets AO members link GitHub, add approved branches to My Vaults, switch with ⌘O, and search or read notes. Optional Sol Medium chat uses only the selected note. Deployment is separate.
-
-- Rhizome Cloud now ships split-authority AWS services (`cloudpolicy`, `cloudrouter`, `cloudpublisher`), measured EIF browser-to-VM P-256 E2E encryption with atomic DeliveryGate key unwrapping in `web/cloud`, repeatable CloudFormation IaC behind an AWS-default CloudFront (`*.cloudfront.net`) origin with manual child-org bootstrap, and an opt-in release deployment workflow.
-
-- Desktop opens Keyboard Shortcuts from Help. In the browser, find Appearance and Keyboard shortcuts under More.
-
-- Opening an older index for writing now repairs empty vector tables that could prevent embeddings from saving. Background indexing pauses the affected work after a schema failure and keeps it queued for restart.
-
-- Indexing limits how much embedding work queues up when providers are busy. Ontology indexing can now use more than eight concurrent requests when the provider allows it.
+- Large vaults are faster: tables and boards load only the rows on screen, tabs, records, and large folders open sooner, and small edits no longer recheck the whole vault. Queries for list items, references, and tags are faster too.
+- Knowledge Base and AO KB Assertions show the first 40 matches. Search, filters, and sorting cover every match. Choose **Show all** before printing or using browser Find.
+- Workspaces served by `rzm serve` have a phone layout with a full-screen sidebar, search, and chat, and touch controls for boards and graphs.
+- Rhizome Desktop on Linux follows Omarchy themes unless you have chosen a theme. Papercraft and Arcade also recolor the dock icon.
+- `rzm index` picks up configuration changes saved just before it runs while Rhizome is open, and fails if the configuration cannot be loaded. This fixes an intermittent AO KB setup failure.
+- Older indexes that could not save new embeddings are repaired automatically.
+- `rzm serve` no longer hits repeated internal errors or logs false shutdown warnings when a browser tab reconnects to an HTML note that has not been indexed yet. Warnings no longer garble the indexing progress bar.
+- Section links in HTML and other provider notes no longer fail after a note is moved or deleted.
+- Keyboard Shortcuts is under Help in Desktop. In the browser, Appearance and Keyboard shortcuts are under More.
+- The `rhizome` skill teaches agents to look up records directly and load collections a page at a time.
+- The repository includes an early alpha of Rhizome Cloud, a hosted reader for GitHub vaults. It is built and deployed separately and is not part of the CLI or Desktop.
 
 ## [v0.59.0] - 2026-12-14
 
