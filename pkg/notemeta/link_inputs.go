@@ -36,7 +36,7 @@ func projectionLinkInputRows(vault obsidian.VaultDefinition, entry projectedNote
 		}
 		lookup := linkLookupPath(entry.Source.Path().String(), entry.Projection.Facts.DocumentBase, link)
 		inputs := linkInputKeys(lookup)
-		if link.Resolution == noteformat.LinkResolutionRelativePath {
+		if lookup != "" && link.Resolution == noteformat.LinkResolutionRelativePath {
 			// Resolution decodes Markdown destinations, so [x](My%20Note.md) names "My Note".
 			// Keys use only the file name; the folder may hold a literal percent sign.
 			inputs = append(inputs, linkInputKeys(markdownsyntax.DecodeMarkdownPath(path.Base(lookup)))...)
