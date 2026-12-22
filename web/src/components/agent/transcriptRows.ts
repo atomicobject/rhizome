@@ -174,6 +174,12 @@ function mergedContent(previous: AgentEvent, event: AgentEvent) {
 
 const time = (value: string) => new Date(value).getTime();
 
+const fraction = (value: string) => (/\.(\d+)/.exec(value)?.[1] ?? "").padEnd(9, "0");
+
+/** Dates stop at milliseconds, within which a short turn can end and the next begin. */
+const compareTime = (left: string, right: string) =>
+  time(left) - time(right) || Number(fraction(left)) - Number(fraction(right));
+
 const messageKey = (message: AgentMessage) => message.clientSubmissionId || String(message.id);
 
 /**
@@ -202,7 +208,7 @@ function splitTurns(messages: AgentMessage[], events: AgentEvent[], running: boo
         ? [{ kind: "message", message, at }]
         : [];
     }),
-  ].sort((left, right) => time(left.at) - time(right.at));
+  ].sort((left, right) => compareTime(left.at, right.at));
 
   // Where each turn's own events end, so a message in between is a steer.
   const ends = new Map<string, number>();

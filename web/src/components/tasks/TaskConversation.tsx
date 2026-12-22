@@ -24,6 +24,7 @@ import {
   settleChatSubmission,
   useChatDraft,
   useChatPane,
+  useEnterToSend,
   useSidebarSessionIDs,
 } from "../chat/chatSession";
 import { openChatBeside } from "../chat/openBeside";
@@ -216,6 +217,8 @@ export function TaskConversation({
     }
   };
 
+  const pressEnter = useEnterToSend(draft, sending || thread.isSending, () => void submit());
+
   const stop = async () => {
     if (ownSend.current && cancelChatSend()) {
       ownSend.current = 0;
@@ -334,7 +337,7 @@ export function TaskConversation({
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
-                void submit();
+                pressEnter();
               }
             }}
           />

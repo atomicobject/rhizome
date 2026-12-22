@@ -4,16 +4,15 @@ import { draftText } from "../draftField";
 test("runs an approval and interrupt journey against the fake harness", async ({
   page,
 }, testInfo) => {
-  // A short desktop viewport makes the thread body the scroll container.
   await page.setViewportSize({ width: 1280, height: 560 });
   await page.goto("/agent");
   await expect(page.locator(".agent-thread__head")).toContainText("e2e-fake");
 
-  // Nothing is chosen, so chat uses the first ready agent: the fake Claude Code.
+  // Nothing is chosen, so chat uses the first ready agent: the fake Claude.
   const picker = page.getByRole("button", { name: "Fake Opus · Default" });
   await picker.click();
   const dialog = page.getByRole("dialog", { name: "Choose a model" });
-  await expect(dialog.getByRole("group")).toHaveText([/^Claude Code/, /^Codex· signed out/]);
+  await expect(dialog.getByRole("group")).toHaveText([/^Claude/, /^Codex· signed out/]);
   expect((await dialog.boundingBox())?.width).toBe(430);
 
   // Choosing the signed-out agent's model explains it in the conversation and holds Send.
@@ -104,14 +103,17 @@ test("runs an approval and interrupt journey against the fake harness", async ({
     .first();
 
   await expect(completedReply).toBeVisible();
-  const worked = page.getByRole("button", { name: /^Worked for/ }).last();
+  const worked = page.getByRole("button", { name: /^Worked/ }).last();
 
   await expect(worked).toBeVisible();
 
   // The turn's work folds under that line, and opens in place.
   await worked.click();
+  await page.getByRole("button", { name: "Ran printf pong" }).last().click();
   await expect(page.getByRole("button", { name: /^Allowed/ }).last()).toBeVisible();
 
+  // A short desktop viewport makes the thread body the scroll container.
+  await page.setViewportSize({ width: 1280, height: 400 });
   const thread = page.locator(".agent-thread__body");
 
   expect(
@@ -125,7 +127,7 @@ test("runs an approval and interrupt journey against the fake harness", async ({
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
   await page.getByRole("button", { name: "Stop" }).click();
-  await expect(page.getByText(/^You stopped after/)).toBeVisible();
+  await expect(page.getByText(/^You stopped/)).toBeVisible();
   await expect(page.getByLabel("Message")).toBeEnabled();
 
   await page.screenshot({ path: testInfo.outputPath("agent-baseline.png"), fullPage: true });

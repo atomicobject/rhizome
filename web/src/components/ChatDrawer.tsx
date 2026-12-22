@@ -56,6 +56,7 @@ import {
   useChatDestination,
   useChatDraft,
   useChatPane,
+  useEnterToSend,
 } from "./chat/chatSession";
 import { ContextChip } from "./chat/ContextChip";
 import { DraftField } from "./chat/DraftField";
@@ -584,6 +585,8 @@ function ChatConversation() {
     }
   };
 
+  const pressEnter = useEnterToSend(draft, sending || thread.isSending, () => void send());
+
   // A view's text sends once the pane can take it: once settings and the open
   // chat load, after a running turn, and never while the agent is unavailable,
   // when it stays in the composer.
@@ -732,7 +735,7 @@ function ChatConversation() {
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
               event.preventDefault();
-              void send();
+              pressEnter();
             }
           }}
         >

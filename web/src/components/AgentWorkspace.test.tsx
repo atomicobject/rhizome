@@ -207,6 +207,42 @@ describe("AgentWorkspace", () => {
     expect(http.count("POST", "/api/agent/sessions")).toBe(1);
   });
 
+  it("sends a second message pressed while the first is on its way, unless its text changed", async () => {
+    const current = session();
+    const path = `/api/agent/sessions/${current.id}/messages`;
+    setup(http, { current });
+
+    const replies = [
+      deferredReply<{ session: typeof current }>(),
+      deferredReply<{ session: typeof current }>(),
+    ];
+
+    let sent = 0;
+    http.on("POST", path, () => replies[sent++]?.promise ?? { session: current });
+    render(<AgentWorkspace />);
+    await waitFor(() => expect(sources.instances).toHaveLength(1));
+
+    const composer = await screen.findByLabelText("Message");
+    const enter = () => fireEvent.keyDown(composer, { key: "Enter" });
+    typeDraft(composer, "first");
+    enter();
+    await waitFor(() => expect(http.count("POST", path)).toBe(1));
+
+    typeDraft(composer, "second");
+    enter();
+    expect(http.count("POST", path)).toBe(1);
+    await act(async () => replies[0]!.resolve({ session: current }));
+    await waitFor(() => expect(http.count("POST", path)).toBe(2));
+    expect(JSON.parse(http.requests("POST", path)[1]!.body ?? "").content).toBe("second");
+
+    typeDraft(composer, "third");
+    enter();
+    typeDraft(composer, "third, and more");
+    await act(async () => replies[1]!.resolve({ session: current }));
+    expect(draftText(composer)).toBe("third, and more");
+    expect(http.count("POST", path)).toBe(2);
+  });
+
   it("opens the pane's unsent new chat apart from existing sessions", async () => {
     window.history.replaceState({}, "", "/agent?session=");
     onTestFinished(() => window.history.replaceState({}, "", "/"));

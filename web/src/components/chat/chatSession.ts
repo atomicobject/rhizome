@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
 import { ApiError } from "../../api/client";
 import { createAgentSession, uploadAgentAttachment } from "../../api/internalAgentClient";
@@ -660,6 +660,29 @@ export function cancelChatSend(): boolean {
   update({ sending: false });
 
   return true;
+}
+
+/**
+ * Sends for Enter. While another message is still on its way, which takes as
+ * long as the agent takes to start, it waits and then sends this draft, unless
+ * the person has changed the text or the earlier message came back.
+ */
+export function useEnterToSend(draft: ChatDraft, inFlight: boolean, send: () => void) {
+  const held = useRef<string>(undefined);
+
+  useEffect(() => {
+    if (held.current === undefined || inFlight) return;
+    const unchanged = held.current === draft.text && !draft.delivery;
+
+    held.current = undefined;
+
+    if (unchanged) send();
+  });
+
+  return () => {
+    if (inFlight) held.current = draft.text;
+    else send();
+  };
 }
 
 export function endChatSend(id: number) {

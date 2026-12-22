@@ -13,6 +13,7 @@ import {
   settleChatSubmission,
   takeChatSubmission,
   useChatDraft,
+  useEnterToSend,
 } from "../chat/chatSession";
 import { DraftField } from "../chat/DraftField";
 import type { DraftFieldHandle } from "../chat/draftEditor";
@@ -69,6 +70,12 @@ function SubagentComposer({
     }
   };
 
+  const pressEnter = useEnterToSend(
+    draft,
+    draft.delivery?.status === "sending",
+    () => void submit(),
+  );
+
   return (
     <form
       className={`agent-composer subagent-composer${compact ? " chat-composer" : ""}`}
@@ -87,7 +94,7 @@ function SubagentComposer({
 
           if (enter && !event.shiftKey) {
             event.preventDefault();
-            void submit();
+            pressEnter();
           }
         }}
       >

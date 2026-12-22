@@ -1,7 +1,7 @@
 import { interruptAgentSession } from "../../api/internalAgentClient";
 import type { RefObject } from "react";
 import { canSubmitDraft, hasUnconfirmedSend } from "../chat/chatDraft";
-import { setChatDraftText, useChatDraft } from "../chat/chatSession";
+import { setChatDraftText, useChatDraft, useChatPane, useEnterToSend } from "../chat/chatSession";
 import { DraftField } from "../chat/DraftField";
 import type { DraftFieldHandle } from "../chat/draftEditor";
 import { type ChatAgent, ChatAgentControls } from "./ChatAgentControls";
@@ -38,6 +38,12 @@ export function AgentComposer({
   const draft = useChatDraft(draftKey);
   const retry = hasUnconfirmedSend(draft);
   const canSend = !busy && !blocked && canSubmitDraft(draft) && !readOnly;
+
+  const { sending } = useChatPane();
+
+  const pressEnter = useEnterToSend(draft, busy || sending, () => {
+    if (canSend) onSubmit();
+  });
 
   const skills = useSkillAutocomplete({
     draft: draft.text,
@@ -77,8 +83,7 @@ export function AgentComposer({
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
               event.preventDefault();
-
-              if (canSend) onSubmit();
+              pressEnter();
             }
           }}
         >

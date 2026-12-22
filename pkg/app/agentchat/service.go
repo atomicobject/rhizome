@@ -19,7 +19,8 @@ var (
 	ErrNotFound = errors.New("agent session not found")
 )
 
-var harnessLabels = map[harness.Kind]string{harness.KindClaude: "Claude Code", harness.KindCodex: "Codex", harness.KindAntigravity: "Antigravity"}
+// harnessLabels name the agents as chat does.
+var harnessLabels = map[harness.Kind]string{harness.KindClaude: "Claude", harness.KindCodex: "Codex", harness.KindAntigravity: "Antigravity"}
 
 // turnedOff refuses a turn for an agent turned off in Settings, in words the
 // composer shows as they are.

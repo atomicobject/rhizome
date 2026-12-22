@@ -971,7 +971,7 @@ describe("Chat in the right pane", () => {
     expect(persisted[1]?.clientSubmissionId).not.toBe(persisted[0]?.clientSubmissionId);
   });
 
-  it("keeps a pending first send across a remount without losing newer typing", async () => {
+  it("sends newer typing after a first send that was still pending across a remount", async () => {
     const creation = deferredReply<{ session: ReturnType<typeof session> }>();
     http
       .on("POST", "/api/agent/sessions", () => creation.promise)
@@ -993,9 +993,14 @@ describe("Chat in the right pane", () => {
     fireEvent.keyDown(again, { key: "Enter" });
     await act(async () => creation.resolve({ session: session() }));
 
-    await waitFor(() => expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(1));
+    await waitFor(() => expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(2));
     expect(http.count("POST", "/api/agent/sessions")).toBe(1);
-    expect(draftText(screen.getByRole("textbox", { name: "Message" }))).toBe("a newer thought");
+
+    const sent = http.requests("POST", "/api/agent/sessions/agt-1/messages");
+    expect(sent.map(({ body }) => JSON.parse(body ?? "").content)).toEqual([
+      "first question",
+      "a newer thought",
+    ]);
   });
 
   it("restores a rejected message when retry confirms it was never saved", async () => {

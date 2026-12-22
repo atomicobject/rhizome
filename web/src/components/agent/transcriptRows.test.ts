@@ -143,6 +143,30 @@ describe("buildTranscript", () => {
     ]);
   });
 
+  it("keeps a retried turn's reply out of the turn that failed", () => {
+    const within = (id: number, micros: number) => at(id).replace("Z", `${micros}Z`);
+
+    const turns = buildTranscript(
+      [
+        message(1, "user", 0, "Check it"),
+        { ...message(2, "assistant", 3, "Recovered."), createdAt: within(3, 900) },
+      ],
+      [
+        event(1, "turn-started", { turnId: "t1" }),
+        event(2, "error", { turnId: "t1", status: "failed" }, { content: "It stopped." }),
+        event(3, "turn-started", { turnId: "t2" }, { createdAt: within(3, 100) }),
+        { ...says(4, "t2", "m1", "Recovered."), createdAt: within(3, 200) },
+        event(5, "turn-completed", { turnId: "t2", status: "completed" }),
+      ],
+      { running: false },
+    );
+
+    expect(turns.map((turn) => turn.spans.map((span) => kinds(span.rows)))).toEqual([
+      [["error"]],
+      [["text"]],
+    ]);
+  });
+
   it("keeps a background agent's command whole across the root turns it spans", () => {
     const spanning = (id: number, turnId: string, phase: string) =>
       event(id, "command-execution", {
