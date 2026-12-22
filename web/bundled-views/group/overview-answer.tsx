@@ -3,42 +3,11 @@ import { Answer, openIssues, useValidationSummaries, validationScopeKey } from "
 
 import { lower, plural } from "./briefing-parts.tsx";
 import { fmt } from "./overview-parts.tsx";
-import type { ScopeModel, TypeNode } from "./scope.ts";
+import type { ScopeModel } from "./scope.ts";
 import type { useScopeModel } from "./scope-load.ts";
+import { Problems } from "./validation-freshness.tsx";
 
 const GLOBAL = [{ kind: "global" as const }];
-
-/** "and none has a problem.", or how many there are, or that nobody knows. */
-function Problems({
-  count,
-  failed = false,
-  only,
-}: {
-  count: number | undefined;
-  failed?: boolean;
-  /** The one type that has them all, whose problems open alone. */
-  only?: TypeNode;
-}) {
-  if (failed) return <>and their problems could not be read.</>;
-
-  if (count === undefined) return null;
-
-  if (count === 0) return <>and none has a problem.</>;
-
-  return (
-    <>
-      with{" "}
-      <button
-        type="button"
-        className="rz-text-button"
-        onClick={() => openIssues(only && { kind: "type", key: only.id })}
-      >
-        {fmt(count)} {plural(count, "problem", "problems")}
-      </button>
-      .
-    </>
-  );
-}
 
 /** On a narrow page the leaf, and the map in it, is over the list instead of beside it. */
 const openMap = (onMap: (() => void) | null) =>
@@ -89,7 +58,7 @@ export function WorkspaceAnswer({
         </>
       }
     >
-      <Problems count={issues} failed={validation.error !== null} />
+      <Problems count={issues} failed={validation.error !== null} open={() => openIssues()} />
     </Answer>
   );
 }
@@ -111,7 +80,12 @@ export function GroupAnswer({ model, onMap }: { model: ScopeModel; onMap: (() =>
       }
       after={openMap(onMap)}
     >
-      <Problems count={issueCount} only={troubled.length === 1 ? troubled[0] : undefined} />
+      <Problems
+        count={issueCount}
+        open={() =>
+          openIssues(troubled.length === 1 ? { kind: "type", key: troubled[0].id } : undefined)
+        }
+      />
     </Answer>
   );
 }

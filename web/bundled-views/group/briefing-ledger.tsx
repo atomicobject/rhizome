@@ -122,7 +122,7 @@ function LineRow({ line, typed }: { line: Line; typed: boolean }) {
 
 export function BriefingLedger({
   label,
-  bands,
+  bands: given,
   typed = false,
   columns: [first, last] = RECORDS,
   answer,
@@ -153,6 +153,20 @@ export function BriefingLedger({
     [first, last, typed],
   );
 
+  // A link may name a row in a closed band, so the page arrives with that band open.
+  const { record } = useViewParams();
+  const [arrived, setArrived] = useState(isString(record) ? record : null);
+
+  const bands = useMemo(
+    () =>
+      given.map((band) =>
+        band.open === false && band.lines.some((line) => line.id === arrived)
+          ? { ...band, open: true, onToggle: () => setArrived(null) }
+          : band,
+      ),
+    [given, arrived],
+  );
+
   // Moving the selection leaves the bands as they are, so their rows are kept.
   const rows = useMemo(
     () =>
@@ -174,7 +188,6 @@ export function BriefingLedger({
     [bands, typed],
   );
 
-  const { record } = useViewParams();
   const lines = status && status.status !== "ready" ? [] : openLines(bands);
 
   // The row the address names may still be on its way; another must not open in its place.

@@ -46,6 +46,7 @@ import {
 } from "./model.ts";
 import { wordsOf } from "./members.ts";
 import { TypeDot } from "./overview-parts.tsx";
+import { Problems } from "./validation-freshness.tsx";
 
 import "./trace-sections.css";
 
@@ -94,25 +95,16 @@ export function MissingGroup({ state }: { state: GroupModelState }) {
   );
 }
 
-/** "and none has a problem.", or how many problems the group's types have. */
+/** How many problems the group's types have. */
 export function GroupProblems({ model }: { model: GroupModel }) {
   const troubled = model.members.filter((member) => member.issueCount > 0);
   const count = troubled.reduce((sum, member) => sum + member.issueCount, 0);
 
-  if (count === 0) return <>and none has a problem.</>;
-
   return (
-    <>
-      with{" "}
-      <button
-        type="button"
-        className="rz-text-button"
-        onClick={() => (troubled.length === 1 ? openMemberIssues(troubled[0]) : openIssues())}
-      >
-        {fmt(count)} {plural(count, "problem", "problems")}
-      </button>
-      .
-    </>
+    <Problems
+      count={count}
+      open={() => (troubled.length === 1 ? openMemberIssues(troubled[0]) : openIssues())}
+    />
   );
 }
 

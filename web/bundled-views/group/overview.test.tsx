@@ -344,6 +344,28 @@ it("draws no map where nothing links, such as a group with one type", async () =
   );
 });
 
+it("claims a clean group only from a current validation run, and dates an older count", async () => {
+  const stale = scopeRoutes({
+    "GET /api/v2/validate": () => jsonReply({ ...VALIDATION_ENVELOPE, health: "never_checked" }),
+  });
+
+  const people = await renderGroupView(loadOverview, { group: "People", routes: stale });
+
+  await waitFor(() =>
+    expect(screen.getByText("2 people,").parentElement).toHaveTextContent(
+      "2 people, with no current check for problems.",
+    ),
+  );
+  people.unmount();
+
+  await renderGroupView(loadOverview, { routes: stale });
+  await waitFor(() =>
+    expect(screen.getByText("15 notes of 5 types,").parentElement).toHaveTextContent(
+      "with 2 problems at the last check.",
+    ),
+  );
+});
+
 it("says what a group holds when no note has one of its types", async () => {
   await renderGroupView(loadOverview, {
     routes: scopeRoutes({
