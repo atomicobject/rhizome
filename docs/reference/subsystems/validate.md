@@ -1,7 +1,7 @@
 ---
 summary: "Design constraints and review checklist for vault validation checks (pkg/validate) and their CLI/agent/web surfaces."
 reference-kind: guide
-last-verified: 2026-12-03
+last-verified: 2026-12-22
 code-paths:
   - pkg/validate
   - pkg/app/validationrun
