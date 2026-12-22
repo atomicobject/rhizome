@@ -6,7 +6,7 @@ import type { OntologyEditSessionResponse, TypeDoc, TypeFieldDoc } from "../api/
 import { enumLabel, humanizeName } from "../lib/labels";
 import { sendToChatPane } from "./ChatDrawer";
 import { Ask, Band, Leaf, LeafAction, type LeafFact, Ledger } from "./ledger";
-import { TypeDot, type TypeColor } from "./RecordMark";
+import { TypeDot, type TypeColor } from "./CollectionMark";
 import { recordsNamed, type TypeLabelFn, useTypeLabel } from "./typeLabels";
 import { useOntologyTypeMetadataQuery } from "./useNotesQueries";
 

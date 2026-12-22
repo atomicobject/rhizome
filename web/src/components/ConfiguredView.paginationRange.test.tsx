@@ -33,6 +33,7 @@ it("counts a record once in the header when a list puts it in several bands", as
     subtitle: null,
     tabTools: null,
     tabs: null,
+    setOwnParent: () => {},
   };
 
   const base = typeExecution();

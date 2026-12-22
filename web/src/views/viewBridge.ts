@@ -288,6 +288,8 @@ export function viewHeader(value: unknown): ViewHeaderChrome | null | string {
     }
   }
 
+  if ("parent" in value && value.parent === true) header.parent = true;
+
   return header;
 }
 

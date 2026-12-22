@@ -49,7 +49,7 @@ test("keeps context scoped to the active note while relations open beside it", a
   await expect(contextTabs).toBeVisible();
   await contextTabs.getByRole("tab", { name: "Info", exact: true }).click();
   const context = page.getByRole("complementary", { name: "Note context" });
-  const related = context.getByRole("region", { name: "Focused note context" });
+  const related = context.getByRole("tabpanel", { name: "Info" });
   await related
     .getByRole("button", { name: "Engineering", exact: true })
     .first()
@@ -60,8 +60,7 @@ test("keeps context scoped to the active note while relations open beside it", a
     "aria-selected",
     "true",
   );
-  // Context follows the active tab: Task Flow lists Engineering, and
-  // Engineering lists Task Flow as a note that links to it.
+  // Context follows the active tab: each note links to the other.
   await expect(related.getByRole("button", { name: "Engineering", exact: true })).toBeVisible();
   await tabs.getByRole("tab", { name: /engineering/i }).click();
   await expect(related.getByRole("button", { name: "Task Flow", exact: true })).toBeVisible();

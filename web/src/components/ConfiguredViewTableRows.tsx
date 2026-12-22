@@ -21,7 +21,7 @@ import { isIssueColumn } from "./ConfiguredViewModel";
 import { isOverdue } from "./ConfiguredViewTableModel";
 import { Flag, Row, RowAction } from "./ledger";
 import { rowTarget } from "./nativeCitation";
-import { RecordMark, type TypeColor } from "./RecordMark";
+import { CollectionMark, type TypeColor } from "./CollectionMark";
 import { titleAndSummary } from "./recordFields";
 import { SourceNoteLink } from "./SourceNoteLink";
 import { useTypeLabel } from "./typeLabels";
@@ -225,7 +225,7 @@ export const ConfiguredViewTableRow = memo(function ConfiguredViewTableRow(props
               }
             />
           )}
-          <RecordMark
+          <CollectionMark
             row={row}
             profile={props.profile}
             capabilities={capabilities}

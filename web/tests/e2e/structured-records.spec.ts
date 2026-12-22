@@ -60,27 +60,29 @@ test("reads owned YAML records as first-class records in both appearances and wi
   await expect(value.locator("dt").filter({ hasText: /^absent$/ })).toHaveCount(0);
   await expect(value.getByText("Booking service", { exact: true })).toHaveCount(0);
   const job = page.locator(".body-collection__row").filter({ hasText: "Check availability" });
-  await expect(job).toHaveText("NativeJobCheck availability");
+  await expect(job).toHaveText("Native jobCheck availability");
   const info = page.getByRole("complementary", { name: "Note context" });
-  await expect(info.getByRole("heading", { name: /^Relations/ })).not.toHaveText("Relations0");
-  await expect(info.getByRole("button", { name: "services", exact: true })).toBeVisible();
-  await expect(info.getByRole("button", { name: "Check availability", exact: true })).toBeVisible();
-  await expect(info.getByRole("button", { name: "Billing service", exact: true })).toHaveCount(2);
+  // The page says what holds the record and lists what it holds; the pane says what links to it.
+  await expect(page.getByRole("link", { name: "services", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Billing service", exact: true })).toHaveCount(2);
+  await expect(info.getByRole("heading", { name: /^Linked from/ })).toBeVisible();
+  await expect(info.getByRole("button", { name: "Billing service", exact: true })).toHaveCount(1);
   await expect(info.getByRole("button", { name: "Booking workflow", exact: true })).toBeVisible();
-  await expect(info.getByText("No relationship context", { exact: false })).toHaveCount(0);
-  await expect(info.locator(".lucide-arrow-left").first()).toBeVisible();
-  await expect(info.locator(".lucide-arrow-right").first()).toBeVisible();
+  await expect(info.getByRole("button", { name: "services", exact: true })).toHaveCount(0);
+  await expect(info.getByRole("button", { name: "Check availability", exact: true })).toHaveCount(
+    0,
+  );
 
   for (const width of [1280, 728]) {
     await page.setViewportSize({ width, height: 1000 });
 
     if (width === 728) {
-      const controls = await page.locator(".ontology-pane__controls").boundingBox();
-      const copy = await page.getByRole("button", { name: "Copy link", exact: true }).boundingBox();
-
-      if (!controls || !copy) throw new Error("Record controls are missing");
-
-      expect(copy.y + copy.height).toBeLessThanOrEqual(controls.y + controls.height);
+      await expect(page.locator(".ontology-pane__controls")).toBeInViewport({ ratio: 0.99 });
+      await expect(
+        page
+          .locator(".ontology-identity__row")
+          .getByRole("button", { name: "Copy link", exact: true }),
+      ).toBeInViewport({ ratio: 0.99 });
       await expect(page.getByRole("button", { name: "Show sidebar", exact: true })).toBeVisible();
       await expect(
         page.getByRole("button", { name: "Show right pane", exact: true }),

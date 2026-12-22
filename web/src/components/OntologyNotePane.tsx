@@ -1,11 +1,19 @@
 import { isString } from "../api/parse";
 import { recordTarget } from "./nativeCitation";
 import { targetRefForNode } from "./usePaneStack";
-import { TypeChip } from "./TypeChip";
 import { useViewHeaderSlotRefs, ViewHeaderSlotsProvider } from "./ConfiguredViewHeader";
 import { publicTypeName } from "../lib/typeNames";
 import type { MutableRefObject, ReactNode } from "react";
-import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createElement,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import type { ExtraProps, Components as MarkdownComponents } from "react-markdown";
 import type {
   NodeLocator,
@@ -19,13 +27,15 @@ import type {
   ValidationHealth,
   WorkspaceFieldNode,
 } from "../api/types";
+import { isContentNode } from "../api/types";
 import {
   buildNoteWebHref,
   convertWikilinks,
   resolveKnownRenderedLinkTarget,
   resolveRenderedLinkTarget,
 } from "../lib/content";
-import { displayTitle } from "../lib/labels";
+import { publicWorkspaceRef } from "../api/client";
+import { displayTitle, enumLabel } from "../lib/labels";
 import { nodeReadOnlyReason } from "../lib/readOnly";
 import { BodyWalker } from "./body/BodyWalker";
 import { CollectionView } from "./body/CollectionView";
@@ -42,15 +52,32 @@ import {
   sessionStateLabel,
 } from "../staging/stagedState";
 import { HTMLNoteViewer } from "./HTMLNoteViewer";
-import { Markdown } from "./markdown/Markdown";
+import { NoteMarkdown } from "./markdown/NoteMarkdown";
 import { NoteLinkPreview } from "./notePreview/NoteLinkPreview";
+import { failureWords, NoteFailure } from "./NoteFailure";
+import { NodePath, type Crumb } from "./NodePath";
+import { NoteHeaderSlot } from "./noteHeaderSlot";
+import { NotesSidebarInfo } from "./NotesSidebarInfo";
+import { itemText, fieldNames, repeatedIn, splitHeadline, withoutIdPrefix } from "./noteText";
+import { NoteRecordPage, recordContext, type OpenRecord, type RecordNote } from "./NoteRecordPage";
+import { Ask, Leaf, LeafAction, Mark } from "./ledger";
+import { sendToChatPane } from "./ChatDrawer";
+import { titleText } from "./TitleText";
+import { TypeChip } from "./TypeChip";
+import { useShellPanes } from "./shellPanes";
 import { MarkdownEditor } from "./markdownEditor/MarkdownEditor";
 import type { MarkdownEditorHandle } from "./markdownEditor/types";
 import { useRhizomeMarkdownLinks } from "./markdownEditor/useRhizomeMarkdownLinks";
 import { HTMLRootMetadataPanel } from "./HTMLRootMetadataPanel";
 import { OntologyIdentityStrip } from "./OntologyIdentityStrip";
 import { OntologyPropertyPanel } from "./OntologyPropertyPanel";
-import { pickIdentityFields } from "./ontologyFieldPicking";
+import {
+  buildFieldEditOp,
+  effectiveFieldCapability,
+  hasValue,
+  isEnumField,
+  pickIdentityFields,
+} from "./ontologyFieldPicking";
 import { TypedSectionCard } from "./TypedSectionCard";
 import { selectWorkspaceRenderedSections, selectWorkspaceStructuralView } from "./workspaceGraph";
 import {
@@ -60,7 +87,11 @@ import {
   utf8ByteRangeToLineRange,
 } from "./validation/issueNavigation";
 import { useTypeLabel } from "./typeLabels";
+import { Check, Link2, Pencil, RotateCcw } from "lucide-react";
+import { ValidationIssueBadge } from "./validation/ValidationIssueBadge";
 import { NoteDisclosure, NoteReadingStateContext, useNoteReadingState } from "./noteReadingState";
+
+const NO_CRUMBS: Crumb[] = [];
 
 type Props = {
   active?: boolean;
@@ -84,7 +115,16 @@ type Props = {
   presentationControls?: ReactNode;
   renderPresentation?: (body: ReactNode) => ReactNode;
   onViewModeChange?: (mode: NoteViewMode) => void;
-  breadcrumbs?: ReactNode;
+  /** The notes and sections this one is inside, outermost first. */
+  crumbs?: Crumb[];
+  /** The note this record is part of, which its page lists beside it. */
+  recordNote?: RecordNote | null;
+  /** Opens the whole note, from a record or a place in it that could not be read. */
+  onOpenNote?: () => void;
+  /** Where the note was looked for, which a failed read names. */
+  failedTarget?: string;
+  /** Turns editing on; absent while it is on. */
+  onStartEditing?: () => void;
   editing?: boolean;
   editSession?: OntologyEditSessionResponse | null;
   issueTarget?: IssueTarget | null;
@@ -412,10 +452,6 @@ type HeadingTag = "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
 
 type RegisterHeading = (sectionId: string) => (element: HTMLElement | null) => void;
 
-// Keeps a URL as authored; Rhizome resolves note links itself. Module-level so
-// the memoized Markdown body sees a stable prop.
-const keepUrl = (url: string) => url;
-
 /**
  * Heading components for a whole-document Markdown body. Each heading
  * registers by its source offset, so the component types stay stable across
@@ -502,9 +538,7 @@ function SectionWalker({
         const ownContent = convertWikilinks(section.content || "");
 
         const bodyMarkdown = ownContent ? (
-          <Markdown urlTransform={keepUrl} components={markdownComponents}>
-            {ownContent}
-          </Markdown>
+          <NoteMarkdown components={markdownComponents}>{ownContent}</NoteMarkdown>
         ) : null;
 
         const childWalker =
@@ -828,9 +862,7 @@ function StructuralNodeView({
       <>
         {markdown && (
           <div className="ontology-struct__section-body">
-            <Markdown urlTransform={keepUrl} components={markdownComponents}>
-              {markdown}
-            </Markdown>
+            <NoteMarkdown components={markdownComponents}>{markdown}</NoteMarkdown>
           </div>
         )}
         {listNodes.length > 0 && (
@@ -890,6 +922,20 @@ function StructuralNodeView({
   );
 }
 
+/** The page's shape while its note loads: a kind, a title, and a few lines. */
+function NoteLoading() {
+  return (
+    <div className="note-loading">
+      <p role="status" className="sr-only">
+        Loading note…
+      </p>
+      {[18, 62, 94, 88, 71].map((width) => (
+        <i key={width} aria-hidden="true" style={{ inlineSize: `${width}%` }} />
+      ))}
+    </div>
+  );
+}
+
 export function OntologyNotePane({
   active = true,
   bodyResident = true,
@@ -910,7 +956,11 @@ export function OntologyNotePane({
   onViewModeChange,
   presentationControls,
   renderPresentation,
-  breadcrumbs,
+  crumbs = NO_CRUMBS,
+  recordNote = null,
+  onOpenNote,
+  failedTarget = "",
+  onStartEditing,
   editing: requestedEditing = false,
   editSession,
   issueTarget,
@@ -928,10 +978,20 @@ export function OntologyNotePane({
   const [focusUnavailable, setFocusUnavailable] = useState(false);
   const locator = useMemo(() => focusedNodeLocator(canonicalWorkspace), [canonicalWorkspace]);
   const [copyLinkMessage, setCopyLinkMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!copyLinkMessage) return;
+    const timer = window.setTimeout(() => setCopyLinkMessage(null), 4000);
+
+    return () => window.clearTimeout(timer);
+  }, [copyLinkMessage]);
+
+  const headerSlot = useContext(NoteHeaderSlot);
+  const { paneCollapsed } = useShellPanes();
   // A view presenting the note adds its subtitle and actions to this header.
   const viewHeader = useViewHeaderSlotRefs();
   const framedView = viewMode === "custom";
-  // An HTML preview's Refresh and Open sit in its compact head row.
+  // An HTML preview's Refresh and Open sit in the header line.
   const [htmlActions, setHTMLActions] = useState<HTMLElement | null>(null);
   const content = canonicalWorkspace?.content || null;
   const renderedBase = content?.rendered || renderedProp || null;
@@ -1405,16 +1465,19 @@ export function OntologyNotePane({
     [outlineParents, outlineTarget, sourceSectionLines],
   );
 
+  const factsShown = viewMode === "read" && !isActiveHTML;
+
   const tabContext = useMemo<NoteTabContext | null>(
     () =>
       canonicalWorkspace
         ? {
             workspace: canonicalWorkspace,
             outline: { sections: outlineRoots, navigate: navigateOutline, target: outlineTarget },
+            factsShown,
             openNode: onOpenNode,
           }
         : null,
-    [canonicalWorkspace, navigateOutline, onOpenNode, outlineRoots, outlineTarget],
+    [canonicalWorkspace, factsShown, navigateOutline, onOpenNode, outlineRoots, outlineTarget],
   );
 
   useEffect(() => {
@@ -1485,36 +1548,255 @@ export function OntologyNotePane({
     viewMode,
   ]);
 
-  const propertyPanel = viewMode === "read" &&
-    canonicalWorkspace &&
-    (workspaceFieldNodes.length > 0 || canonicalWorkspace.node.parentRef) && (
-      <OntologyPropertyPanel
+  const nodeRef = canonicalWorkspace?.node.ref;
+  const wholeNote = !nodeRef || nodeRef.kind === "NOTE";
+
+  const focusedData =
+    focusedWorkspaceNode && isContentNode(focusedWorkspaceNode) ? focusedWorkspaceNode.data : null;
+
+  // A record written as a list item has no heading level; its text is a sentence.
+  const item = nodeRef?.kind === "EMBEDDED" && isMarkdownSource && !focusedData?.level;
+  const identifier = identityPartition.identifier?.field.values?.[0];
+
+  const knownFields = useMemo(
+    () =>
+      fieldNames(
+        workspaceFieldNodes.filter((node) => node.field.present).map((node) => node.field.name),
+      ),
+    [workspaceFieldNodes],
+  );
+
+  const itemParts = useMemo(() => {
+    if (!item) return null;
+    const { headline, rest } = itemText(content?.markdown ?? "", knownFields);
+
+    return { ...splitHeadline(headline), nested: rest };
+  }, [content?.markdown, item, knownFields]);
+
+  // The served title of a record is cut short, so its own text names it.
+  const fullTitle =
+    itemParts?.title ||
+    withoutIdPrefix(
+      (wholeNote ? null : focusedData?.title) ||
+        content?.title ||
+        canonicalWorkspace?.node.title ||
+        rendered?.title ||
+        "",
+      wholeNote ? undefined : identifier,
+    );
+
+  const title = displayTitle(fullTitle);
+
+  // What the page prints under its facts, which they need not print again.
+  const repeated = useMemo(
+    () => repeatedIn([content?.markdown || rendered?.rendered || "", fullTitle].join("\n\n")),
+    [content?.markdown, fullTitle, rendered?.rendered],
+  );
+
+  const summary = workspaceFieldNodes.find(
+    (node) => node.field.name === "summary" && hasValue(node),
+  );
+
+  const summaryText = summary?.field.values?.[0] ?? "";
+
+  const leadText =
+    itemParts?.rest ||
+    (summary && !item && !editing && viewMode === "read" && !repeated(summaryText)
+      ? summaryText
+      : "");
+
+  const checkbox = workspaceFieldNodes.find(
+    (node) => effectiveFieldCapability(node).sourceKind === "CHECKBOX",
+  );
+
+  // What sort of its type it is, such as a reference doc's `referenceKind`,
+  // reads on the line that names the type.
+  const kindField = editing
+    ? undefined
+    : workspaceFieldNodes.find(
+        (node) => /kind$/i.test(node.field.name) && isEnumField(node) && hasValue(node),
+      );
+
+  // Reading, a fact is left out where the page's text already says it in full.
+  // Editing shows every field, because each is a place to type.
+  const factFields = useMemo(() => {
+    const { identifier: id, status, version, lastUpdated, others } = identityPartition;
+
+    // A note's own line has these, so its facts name the empty ones. A record's
+    // line has only its id.
+    const fields = recordNote
+      ? [
+          status,
+          ...(checkbox ? [checkbox] : []),
+          ...others.filter((node) => node !== checkbox),
+          version,
+          lastUpdated,
+          ...(id && !hasValue(id) ? [id] : []),
+        ]
+      : [
+          ...others,
+          ...[id, status, version, lastUpdated].filter((node) => node && !hasValue(node)),
+        ];
+
+    return fields.filter((node): node is WorkspaceFieldNode => {
+      if (!node) return false;
+
+      const { sourceKind, valueKind, readOnlyReason } = effectiveFieldCapability(node);
+      const ownText = sourceKind === "ITEM_SUMMARY" || sourceKind === "ITEM_DETAIL";
+
+      if (editing) return !ownText || !readOnlyReason;
+
+      // An item's own sentence and its nested lines are its title and its body.
+      if (ownText) return false;
+
+      if (node === summary || node === kindField) return false;
+
+      // The page has a name, wherever the note writes it.
+      if (node.field.name === "title" && !hasValue(node)) return false;
+
+      return (
+        valueKind !== "text" ||
+        !(node.field.values || []).some(
+          (value) => repeated(value) || displayTitle(value) === displayTitle(fullTitle),
+        )
+      );
+    });
+  }, [checkbox, editing, fullTitle, identityPartition, kindField, recordNote, repeated, summary]);
+
+  const proseLine = (text: string) => (
+    <NoteMarkdown components={markdownComponents}>{convertWikilinks(text)}</NoteMarkdown>
+  );
+
+  const context =
+    recordNote && canonicalWorkspace && viewMode === "read"
+      ? recordContext({
+          note: recordNote,
+          workspace: canonicalWorkspace,
+          item,
+          links: paneCollapsed,
+          typeLabel,
+          prose: proseLine,
+        })
+      : [];
+
+  const propertyPanel = viewMode === "read" && canonicalWorkspace && (
+    <OntologyPropertyPanel
+      workspace={canonicalWorkspace}
+      fields={factFields}
+      editing={editing}
+      changedFieldNames={changedFieldNames}
+      onStageOps={onStageOps}
+      vaultKey={vaultKey}
+      onOpen={onOpen}
+      rendered={rendered}
+      linkFrom={toolbarPath}
+      onStartEditing={readOnlyReason ? undefined : onStartEditing}
+    >
+      {context.length > 0 && context}
+    </OntologyPropertyPanel>
+  );
+
+  const needsFix = locator?.status === "requires_fix";
+
+  const copyLink = locator && (
+    <>
+      <button
+        type="button"
+        className={`ontology-link-button${needsFix ? "" : " ontology-link-button--icon"}`}
+        aria-label={needsFix ? undefined : "Copy link"}
+        onClick={(event) => {
+          event.stopPropagation();
+          void handleCopyLocatorLink();
+        }}
+        disabled={Boolean(readOnlyReason && needsFix)}
+        title={
+          needsFix
+            ? (readOnlyReason ?? locatorDiagnostic(locator))
+            : locator.status === "linkable"
+              ? "Copy link"
+              : locatorDiagnostic(locator)
+        }
+      >
+        <Link2 size={15} aria-hidden="true" />
+        {needsFix && "Make linkable"}
+      </button>
+      {copyLinkMessage && (
+        <span className="ontology-identity__said" role="status">
+          {copyLinkMessage}
+        </span>
+      )}
+    </>
+  );
+
+  const parentRef = canonicalWorkspace?.node.parentRef;
+  const folder = toolbarPath.slice(0, Math.max(0, toolbarPath.lastIndexOf("/")));
+
+  const place = (
+    <>
+      {parentRef ? (
+        <span className="ontology-identity__parent">
+          in{" "}
+          <NoteLinkPreview
+            target={publicWorkspaceRef(parentRef)}
+            from={toolbarPath}
+            open={(target, mode) => onOpen(target, mode)}
+          >
+            {displayTitle(canonicalWorkspace.node.parentTitle) || parentRef.notePath}
+          </NoteLinkPreview>
+        </span>
+      ) : crumbs.length > 0 ? (
+        <NodePath crumbs={crumbs} />
+      ) : (
+        folder && (
+          <MiddleTruncate
+            className="ontology-pane__toolbar-path"
+            text={folder}
+            title={toolbarPath}
+            tail={folder.length - folder.lastIndexOf("/")}
+          />
+        )
+      )}
+      {copyLink}
+    </>
+  );
+
+  const kind = resolvedType ? typeLabel(resolvedType) : wholeNote ? "Note" : "Section";
+  const kindValue = kindField?.field.values?.[0];
+
+  const kindLine = kindValue
+    ? `${kind}, ${enumLabel(
+        kindValue,
+        kindField.field.capability?.enumOptions?.find((option) => option.value === kindValue)
+          ?.label,
+      ).toLowerCase()}`
+    : kind;
+
+  const leadNode = leadText ? proseLine(leadText) : null;
+
+  const masthead = (heading: "full" | "line" | "named") =>
+    canonicalWorkspace && (
+      <OntologyIdentityStrip
         workspace={canonicalWorkspace}
-        fields={identityPartition.others}
-        editing={editing}
+        kind={kindLine}
+        title={fullTitle}
+        sentence={item}
+        place={place}
+        heading={heading}
+        lead={heading === "full" ? leadNode : undefined}
+        identity={identityPartition}
+        // The source below is the editor there.
+        editing={editing && viewMode === "read"}
         changedFieldNames={changedFieldNames}
+        issueCount={validationIssueCount}
+        validationHealth={validationHealth}
+        onOpenIssues={onOpenIssues}
+        dirty={effectiveStatus.dirty}
         onStageOps={onStageOps}
         vaultKey={vaultKey}
-        onOpen={onOpen}
-        rendered={rendered}
-        linkFrom={toolbarPath}
       />
     );
 
-  const identityStrip = canonicalWorkspace ? (
-    <OntologyIdentityStrip
-      workspace={canonicalWorkspace}
-      identity={identityPartition}
-      editing={editing}
-      changedFieldNames={changedFieldNames}
-      issueCount={validationIssueCount}
-      validationHealth={validationHealth}
-      onOpenIssues={onOpenIssues}
-      dirty={effectiveStatus.dirty}
-      onStageOps={onStageOps}
-      vaultKey={vaultKey}
-    />
-  ) : (
+  const identityStrip = masthead("full") || (
     <div className="ontology-identity ontology-identity--placeholder">
       <h2 className="ontology-identity__title">
         {displayTitle(rendered?.title || "") || "Untitled"}
@@ -1522,14 +1804,13 @@ export function OntologyNotePane({
     </div>
   );
 
-  // A previewed HTML note puts its host identity, metadata disclosure, and the
-  // viewer's actions in the control row, so the authored page starts right
-  // under one 40px bar and carries its own heading.
-  const htmlHeadInControls = isActiveHTML && viewMode === "read" && Boolean(rendered);
+  // An HTML note carries its own heading, so its line leaves the title to it
+  // and offers its fields behind Metadata.
+  const showsHTML = isActiveHTML && viewMode === "read" && Boolean(rendered);
 
-  const htmlHead = htmlHeadInControls && rendered && (
+  const htmlHead = showsHTML && rendered && (
     <div className="ontology-pane__html-head">
-      {identityStrip}
+      {masthead("named")}
       <HTMLRootMetadataPanel
         path={toolbarPath}
         fallbackTitle={content?.title || rendered.title || ""}
@@ -1567,6 +1848,445 @@ export function OntologyNotePane({
     [canonicalWorkspace, editing, onOpen, onOpenNode, onStageOps, rendered, vaultKey],
   );
 
+  const controls = (
+    <div className="ontology-pane__controls" hidden={headerSlot ? !active : undefined}>
+      {framedView && <span className="ontology-pane__subtitle" ref={viewHeader.subtitleRef} />}
+      {structuralTabs.length > 0 && onOpenNode ? (
+        <div className="ontology-pane__section-tabs segmented" role="toolbar" aria-label="Sections">
+          {structuralTabs.map((tab) => {
+            const target = tab.nodes?.[0];
+
+            const current = Boolean(
+              target?.nodeId && target.nodeId === canonicalWorkspace?.node.ref.nodeId,
+            );
+
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                aria-pressed={current}
+                disabled={!target}
+                onClick={() => target && onOpenNode(target)}
+              >
+                {tab.label}
+                {tab.count > 0 ? ` ${tab.count}` : ""}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+      <div className="ontology-pane__controls-spacer" />
+      {showsHTML && <div className="ontology-pane__html-actions" ref={setHTMLActions} />}
+      {presentationControls ?? (
+        <div className="view-tabs" role="group" aria-label="View mode">
+          <button
+            type="button"
+            aria-pressed={viewMode === "read"}
+            onClick={() => onViewModeChange?.("read")}
+          >
+            {isMarkdownSource ? "Structure" : "Preview"}
+          </button>
+          <button
+            type="button"
+            aria-pressed={viewMode === "source"}
+            onClick={() => onViewModeChange?.("source")}
+          >
+            {isMarkdownSource ? "Markdown" : "Source"}
+          </button>
+        </div>
+      )}
+      {framedView && (
+        <>
+          <div className="ontology-pane__view-tools" ref={viewHeader.tabToolsRef} />
+          <div className="ontology-pane__view-tools" ref={viewHeader.toolsRef} />
+        </>
+      )}
+      {sessionStateLabel(effectiveStatus.session.state) && (
+        <span
+          className={`ontology-chip${effectiveStatus.session.state === "conflicted" ? "" : " ontology-chip--warning"}`}
+        >
+          {sessionStateLabel(effectiveStatus.session.state)}
+        </span>
+      )}
+      {/* A view draws the note's page itself, so the link waits here. */}
+      {framedView && copyLink}
+    </div>
+  );
+
+  const issuesNode = viewMode === "read" && issueCount > 0 && issueSections.length > 0 && (
+    <NoteDisclosure disclosureId="issues" className="ontology-issues">
+      <summary className="ontology-issues__summary">
+        <span className="ontology-issues__count">{issueCount}</span>
+        <span className="ontology-issues__label">issue{issueCount === 1 ? "" : "s"}</span>
+      </summary>
+      <div className="ontology-issues__body">
+        {issueSections.map((section) => (
+          <div
+            key={section.key}
+            className="ontology-issues__group"
+            data-field={section.key.startsWith("field-") ? section.key.slice(6) : undefined}
+            data-relation={section.key.startsWith("relation-") ? section.key.slice(9) : undefined}
+          >
+            <div className="ontology-issues__group-label">{section.label}</div>
+            <ul className="ontology-issues__list">
+              {section.issues.map((issue) => (
+                <li
+                  key={`${section.key}-${issue.code ?? ""}-${issue.message ?? ""}`}
+                  className="ontology-issues__item"
+                >
+                  {issue.code && <span className="ontology-issues__code">{issue.code}</span>}
+                  <span className="ontology-issues__message">
+                    {issue.message || issue.code || "Unknown issue"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </NoteDisclosure>
+  );
+
+  // The facts above say it all.
+  const onlyFields =
+    viewMode === "read" &&
+    Boolean(focusedWorkspaceNode?.body?.length) &&
+    focusedWorkspaceNode?.body?.every((block) => block.kind === "inline_field");
+
+  const bodyNode = (
+    <div className={`ontology-markdown${isActiveHTML ? " ontology-markdown--html" : ""}`}>
+      {viewMode !== "source" && content?.source ? (
+        <div>
+          {focusedWorkspaceNode &&
+            bodyContext &&
+            canonicalWorkspace?.collections?.map((collection, index) => (
+              <CollectionView
+                key={collection.name}
+                block={{
+                  fieldName: collection.name,
+                  childRefs: (collection.items || []).map((item) => item.ref),
+                }}
+                context={bodyContext}
+                node={focusedWorkspaceNode}
+                kindOrdinal={index}
+              />
+            ))}
+          {canonicalWorkspace && (
+            <NativeRecordValue source={content.source} workspace={canonicalWorkspace} />
+          )}
+        </div>
+      ) : null}
+      {viewMode === "source" ? (
+        editing &&
+        canonicalWorkspace?.sourceRevision &&
+        content?.sourceCapabilities?.includes("structural_content_mutation") &&
+        onStageOps ? (
+          <SourceEditor
+            revision={canonicalWorkspace.sourceRevision}
+            vaultKey={vaultKey}
+            targetLine={sourceTargetLine}
+            rendered={rendered ?? canonicalWorkspace.content.rendered}
+            onOpen={onOpen}
+            onStageOps={onStageOps}
+          />
+        ) : isMarkdownSource ? (
+          <div className="ontology-source-view">
+            <MarkdownEditor
+              value={sourceText}
+              readOnly
+              ariaLabel="Note source"
+              documentId={`source:${encodeURIComponent(toolbarPath)}`}
+              revealLine={sourceTargetLine}
+              links={sourceLinks}
+              onChange={() => undefined}
+              editorRef={sourceEditorRef}
+            />
+          </div>
+        ) : (
+          <ReadonlySource
+            source={sourceText}
+            sections={sourceSections}
+            sectionRefs={sourceSectionRefs}
+            targetLine={sourceTargetLine}
+          />
+        )
+      ) : isActiveHTML ? null : viewMode === "read" &&
+        focusedWorkspaceNode &&
+        bodyContext &&
+        focusedWorkspaceNode.body?.some((block) => block.kind !== "inline_field") ? (
+        <BodyWalker node={focusedWorkspaceNode} context={bodyContext} />
+      ) : content?.source || onlyFields ? null : useStructuralMode ? (
+        <StructuralNodeView
+          rootNodes={structuralNodes}
+          initialAnchor={readingState.restoring ? null : initialAnchor}
+          sectionRefs={structuralSectionRefs}
+          onOpenNode={onOpenNode}
+          markdownComponents={markdownComponents}
+        />
+      ) : useSectionWalker ? (
+        <>
+          {prefaceMarkdown && (
+            <NoteMarkdown components={markdownComponents}>{prefaceMarkdown}</NoteMarkdown>
+          )}
+          <SectionWalker
+            sections={rendered?.sections || []}
+            registerHeading={registerHeading}
+            markdownComponents={markdownComponents}
+          />
+        </>
+      ) : viewMode === "read" && editing && canonicalWorkspace?.sourceRevision && onStageOps ? (
+        <EmptyNarrativeEditor
+          revision={canonicalWorkspace.sourceRevision}
+          nodeRef={canonicalWorkspace.node.ref}
+          vaultKey={vaultKey}
+          onStageOps={onStageOps}
+        />
+      ) : (
+        <NoteMarkdown components={documentMarkdownComponents}>{markdown}</NoteMarkdown>
+      )}
+      {isActiveHTML && (
+        <HTMLNoteViewer
+          path={toolbarPath}
+          query={documentQuery}
+          fragment={initialAnchor}
+          generation={canonicalWorkspace?.version}
+          visible={viewMode === "read"}
+          applicationHref={applicationHref || buildNoteWebHref(toolbarPath)}
+          actionsSlot={viewMode === "read" ? htmlActions : null}
+          onNavigate={(target, beside, authored) =>
+            onOpen(
+              resolveKnownRenderedLinkTarget(authored, rendered) || target,
+              beside ? "beside" : "current",
+            )
+          }
+        />
+      )}
+    </div>
+  );
+
+  const embedsNode = viewMode === "read" && rendered?.embeds && rendered.embeds.length > 0 && (
+    <section className="ontology-inline-previews">
+      <div className="ontology-inline-previews__header">
+        <h3>Inline previews</h3>
+        <p className="ontology-muted">Open embedded notes in this note tab or another tab.</p>
+      </div>
+      <div className="ontology-preview-list">
+        {rendered.embeds.map((embed) => (
+          <div key={embed.target} className="ontology-preview-card">
+            <div>
+              <div className="ontology-preview-card__title">{embed.title || embed.target}</div>
+              {embed.preview && <p className="ontology-preview-card__body">{embed.preview}</p>}
+            </div>
+            <div className="ontology-preview-card__actions">
+              {embed.kind === "note" && (
+                <>
+                  <button
+                    type="button"
+                    className="ontology-link-button ontology-link-button--primary"
+                    onClick={(event) => openFromClick(event, embed.target, onOpen, "stack")}
+                  >
+                    Open
+                  </button>
+                  <button
+                    type="button"
+                    className="ontology-link-button"
+                    onClick={(event) => openFromClick(event, embed.target, onOpen, "current")}
+                  >
+                    Open here
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+
+  const showsRecord = recordNote !== null && viewMode === "read";
+
+  const failure = (
+    <NoteFailure
+      error={error ?? ""}
+      target={failedTarget}
+      onRetry={onRetry}
+      onOpenNote={onOpenNote}
+    />
+  );
+
+  // The first read of a record names it, and the second has its fields.
+  const openRecord: OpenRecord | null =
+    recordNote && canonicalWorkspace?.fields && nodeRef && nodeRef.kind !== "NOTE"
+      ? {
+          source: {
+            ref: nodeRef,
+            title: focusedData?.title || content?.title || "",
+            content: content?.markdown ?? "",
+            item,
+            identifier,
+            status: identityPartition.status?.field.values?.[0],
+            done: checkbox ? checkbox.field.values?.[0] === "true" : undefined,
+          },
+          typeName: resolvedType,
+          fields: { checkbox: checkbox?.field.name, status: identityPartition.status?.field.name },
+          known: knownFields,
+          statuses: identityPartition.status?.field.capability?.enumOptions,
+        }
+      : null;
+
+  const done = openRecord?.source.done;
+
+  const setDone = (next: boolean) => {
+    if (!checkbox || !nodeRef) return;
+
+    void onStageOps?.([
+      buildFieldEditOp(
+        publicWorkspaceRef(nodeRef),
+        nodeRef.nodeId,
+        checkbox,
+        { kind: "scalar", scalar: String(next) },
+        canonicalWorkspace?.sourceRevision?.contentFingerprint,
+        canonicalWorkspace?.sourceRevision?.content,
+      ),
+    ]);
+  };
+
+  // The rest of a list item, below its sentence. Its fields and marks are in
+  // the facts, so only editing shows the lines as the note has them.
+  const itemBody = item && canonicalWorkspace && (
+    <>
+      {editing ? (
+        <section className="record-page__source">
+          <h3>In the note</h3>
+          <pre>{content?.markdown}</pre>
+          {onViewModeChange && (
+            <button
+              type="button"
+              className="rz-text-button"
+              onClick={() => onViewModeChange("source")}
+            >
+              Edit as Markdown
+            </button>
+          )}
+        </section>
+      ) : (
+        itemParts?.nested && <div className="ontology-markdown">{proseLine(itemParts.nested)}</div>
+      )}
+    </>
+  );
+
+  // The index names a list item by its first 80 characters, which can end inside a word.
+  const pendingTitle = displayTitle(recordNote?.title) || "Untitled";
+  const pendingCut = (recordNote?.title.length ?? 0) >= 80;
+
+  const pendingItem = Boolean(
+    recordNote?.requested && publicWorkspaceRef(recordNote.requested).includes("#item-"),
+  );
+
+  const recordLeaf = !hasReadableContent ? (
+    loading || !error ? (
+      <Leaf
+        title={pendingCut ? `${pendingTitle.replace(/\s+\S*$/, "")}…` : pendingTitle}
+        sentence={pendingCut || pendingItem}
+        status={{ status: "loading" }}
+      />
+    ) : (
+      <div className="record-page__failure">{failure}</div>
+    )
+  ) : (
+    <Leaf
+      kind={
+        <>
+          {done === undefined ? (
+            <TypeChip name={content?.resolvedType ?? ""}>{kindLine}</TypeChip>
+          ) : (
+            <Mark
+              kind="commitment"
+              fill={done ? "done" : "ring"}
+              label={kind}
+              showLabel
+              color="var(--text-muted)"
+            />
+          )}
+          {identifier && <code>{identifier}</code>}
+        </>
+      }
+      aside={
+        <>
+          <ValidationIssueBadge
+            count={validationIssueCount}
+            health={validationHealth}
+            showUnit
+            label={`Open ${validationIssueCount} issues for this record`}
+            onClick={onOpenIssues}
+          />
+          {effectiveStatus.dirty && (
+            <span className="ontology-identity__chip ontology-identity__chip--dirty">Staged</span>
+          )}
+        </>
+      }
+      title={titleText(fullTitle) || "Untitled"}
+      sentence={item}
+      lead={leadNode}
+      partial={
+        error
+          ? `This is the last copy Rhizome read. ${failureWords(error, failedTarget).title}.`
+          : ""
+      }
+      onRetry={onRetry}
+      actions={
+        <>
+          {done !== undefined && !readOnlyReason && onStageOps && (
+            <LeafAction
+              icon={done ? <RotateCcw /> : <Check />}
+              shortcut="E"
+              onClick={() => setDone(!done)}
+            >
+              {done ? "Reopen" : "Mark done"}
+            </LeafAction>
+          )}
+          {/* It stays while editing, or a second click would meet the next action. */}
+          {!readOnlyReason && (onStartEditing || editing) && (
+            <LeafAction icon={<Pencil />} shortcut="F" disabled={editing} onClick={onStartEditing}>
+              <span>
+                Edit<span className="record-page__wide"> fields</span>
+              </span>
+            </LeafAction>
+          )}
+          {locator && (
+            <LeafAction
+              icon={<Link2 />}
+              shortcut="L"
+              disabled={Boolean(readOnlyReason && needsFix)}
+              onClick={() => void handleCopyLocatorLink()}
+            >
+              <span role="status">
+                {copyLinkMessage ?? (needsFix ? "Make linkable" : "Copy link")}
+              </span>
+            </LeafAction>
+          )}
+          <Ask
+            text={`About the ${kind.toLowerCase()} "${title}" in ${toolbarPath}: `}
+            send={sendToChatPane}
+          />
+        </>
+      }
+    >
+      {/* The leaf scrolls, so its place is what the note remembers. */}
+      <div
+        className="record-page__body"
+        ref={(element) => {
+          scrollRef.current = element?.closest<HTMLDivElement>(".rz-leaf-scroll") ?? null;
+        }}
+      >
+        {propertyPanel}
+        {issuesNode}
+        {item ? itemBody : bodyNode}
+        {embedsNode}
+      </div>
+    </Leaf>
+  );
+
   const article = (
     <article
       data-cite-note-path={canonicalWorkspace?.node.ref.notePath || rendered?.path}
@@ -1574,127 +2294,13 @@ export function OntologyNotePane({
       className={`ontology-pane${content?.source ? " ontology-pane--record" : ""}${editing ? " is-editing" : ""}`}
       ref={paneRef}
     >
-      <header className="ontology-pane__header">
-        {readOnlyReason ? <p className="ontology-pane__reason">{readOnlyReason}</p> : null}
-        <div
-          className={`ontology-pane__controls${isActiveHTML ? " ontology-pane__controls--html" : ""}`}
-        >
-          <TypeChip name={resolvedType || ""} className="ontology-pane__type">
-            {resolvedType ? typeLabel(resolvedType) : "Untyped"}
-          </TypeChip>
-          {framedView && <span className="ontology-pane__subtitle" ref={viewHeader.subtitleRef} />}
-          {htmlHead ||
-            (toolbarPath && (
-              <MiddleTruncate
-                className="ontology-pane__toolbar-path"
-                text={toolbarPath}
-                tail={toolbarPath.length - toolbarPath.lastIndexOf("/")}
-              />
-            ))}
-          {structuralTabs.length > 0 && onOpenNode ? (
-            <div
-              className="ontology-pane__section-tabs segmented"
-              role="toolbar"
-              aria-label="Sections"
-            >
-              {structuralTabs.map((tab) => {
-                const target = tab.nodes?.[0];
-
-                const active = Boolean(
-                  target?.nodeId && target.nodeId === canonicalWorkspace?.node.ref.nodeId,
-                );
-
-                return (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    aria-pressed={active}
-                    disabled={!target}
-                    onClick={() => target && onOpenNode(target)}
-                  >
-                    {tab.label}
-                    {tab.count > 0 ? ` ${tab.count}` : ""}
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-          <div className="ontology-pane__controls-spacer" />
-          {htmlHeadInControls && (
-            <div className="ontology-pane__html-actions" ref={setHTMLActions} />
-          )}
-          {presentationControls ?? (
-            <div
-              className="ontology-pane__view-toggle segmented"
-              role="group"
-              aria-label="View mode"
-            >
-              <button
-                type="button"
-                aria-pressed={viewMode === "read"}
-                className={viewMode === "read" ? "is-active" : ""}
-                onClick={() => onViewModeChange?.("read")}
-              >
-                {isMarkdownSource ? "Structure" : "Preview"}
-              </button>
-              <button
-                type="button"
-                aria-pressed={viewMode === "source"}
-                className={viewMode === "source" ? "is-active" : ""}
-                onClick={() => onViewModeChange?.("source")}
-              >
-                {isMarkdownSource ? "Markdown" : "Source"}
-              </button>
-            </div>
-          )}
-          {framedView && (
-            <>
-              <div className="ontology-pane__view-tools" ref={viewHeader.tabToolsRef} />
-              <div className="ontology-pane__view-tools" ref={viewHeader.toolsRef} />
-            </>
-          )}
-          {sessionStateLabel(effectiveStatus.session.state) && (
-            <span
-              className={`ontology-chip${effectiveStatus.session.state === "conflicted" ? "" : " ontology-chip--warning"}`}
-            >
-              {sessionStateLabel(effectiveStatus.session.state)}
-            </span>
-          )}
-          {locator && (
-            <button
-              type="button"
-              className="ontology-link-button"
-              onClick={(event) => {
-                event.stopPropagation();
-                void handleCopyLocatorLink();
-              }}
-              disabled={Boolean(readOnlyReason && locator.status === "requires_fix")}
-              title={
-                locator.status === "requires_fix" && readOnlyReason
-                  ? readOnlyReason
-                  : locatorDiagnostic(locator)
-              }
-            >
-              <svg
-                viewBox="0 0 16 16"
-                aria-hidden="true"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              >
-                <path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1" />
-              </svg>
-              {locator.status === "requires_fix" ? "Make linkable" : "Copy link"}
-            </button>
-          )}
-          {copyLinkMessage && (
-            <span className="ontology-chip" role="status">
-              {copyLinkMessage}
-            </span>
-          )}
-        </div>
-      </header>
+      {(readOnlyReason || !headerSlot) && (
+        <header className="ontology-pane__header">
+          {readOnlyReason ? <p className="ontology-pane__reason">{readOnlyReason}</p> : null}
+          {!headerSlot && controls}
+        </header>
+      )}
+      {headerSlot && createPortal(controls, headerSlot)}
 
       {(issueFallback || focusUnavailable) && (
         <div className="ontology-pane__target-fallback" role="status">
@@ -1702,21 +2308,20 @@ export function OntologyNotePane({
         </div>
       )}
 
-      {!hasReadableContent && breadcrumbs}
-      {loading && !hasReadableContent && (
-        <div className="ontology-empty">Loading note workspace…</div>
-      )}
-      {!loading && error && !hasReadableContent && (
-        <div className="ontology-empty" role="alert">
-          <div>{error}</div>
-          {onRetry && (
-            <button type="button" onClick={onRetry}>
-              Retry
-            </button>
+      {showsRecord && (
+        <div className="ontology-pane__body" data-note-body={bodyResident ? "resident" : undefined}>
+          {bodyResident && (
+            <NoteReadingStateContext.Provider value={readingState.reading} key={readingIdentity}>
+              <NoteRecordPage note={recordNote} record={openRecord} session={editSession ?? null}>
+                {recordLeaf}
+              </NoteRecordPage>
+            </NoteReadingStateContext.Provider>
           )}
         </div>
       )}
-      {!loading && !error && !hasReadableContent && (
+      {!showsRecord && loading && !hasReadableContent && <NoteLoading />}
+      {!showsRecord && !loading && error && !hasReadableContent && failure}
+      {!showsRecord && !loading && !error && !hasReadableContent && (
         <div className="ontology-empty ontology-empty--pane">
           <span className="ontology-empty__icon" aria-hidden="true" />
           <div>Pick a note to open the ontology workspace.</div>
@@ -1724,7 +2329,7 @@ export function OntologyNotePane({
         </div>
       )}
 
-      {hasReadableContent && (
+      {!showsRecord && hasReadableContent && (
         <div className="ontology-pane__body">
           <div
             ref={scrollRef}
@@ -1732,7 +2337,8 @@ export function OntologyNotePane({
             className={`ontology-pane__main${isActiveHTML && viewMode === "read" ? " ontology-pane__main--html" : ""}`}
             role="presentation"
           >
-            {breadcrumbs}
+            {/* The way to the parent, unless the view's page has one of its own. */}
+            {framedView && !viewHeader.ownParent && <NodePath crumbs={crumbs} />}
             {loading && (
               <div className="ontology-pane__refresh-status" role="status">
                 Refreshing note…
@@ -1740,9 +2346,11 @@ export function OntologyNotePane({
             )}
             {error && (
               <div className="ontology-pane__refresh-status is-error" role="alert">
-                <span>{error}</span>
+                <span title={error}>
+                  This is the last copy Rhizome read. {failureWords(error, failedTarget).title}.
+                </span>
                 {onRetry && (
-                  <button type="button" onClick={onRetry}>
+                  <button type="button" className="rz-text-button" onClick={onRetry}>
                     Retry
                   </button>
                 )}
@@ -1754,225 +2362,36 @@ export function OntologyNotePane({
                 key={isActiveHTML ? undefined : readingIdentity}
               >
                 {(renderPresentation ?? ((body) => body))(
-                  <>
-                    {viewMode === "read" && !isActiveHTML && identityStrip}
-                    {viewMode === "read" && !isActiveHTML && propertyPanel}
-                    {viewMode === "read" && issueCount > 0 && issueSections.length > 0 && (
-                      <NoteDisclosure disclosureId="issues" className="ontology-issues">
-                        <summary className="ontology-issues__summary">
-                          <span className="ontology-issues__count">{issueCount}</span>
-                          <span className="ontology-issues__label">
-                            issue{issueCount === 1 ? "" : "s"}
-                          </span>
-                        </summary>
-                        <div className="ontology-issues__body">
-                          {issueSections.map((section) => (
-                            <div
-                              key={section.key}
-                              className="ontology-issues__group"
-                              data-field={
-                                section.key.startsWith("field-") ? section.key.slice(6) : undefined
-                              }
-                              data-relation={
-                                section.key.startsWith("relation-")
-                                  ? section.key.slice(9)
-                                  : undefined
-                              }
-                            >
-                              <div className="ontology-issues__group-label">{section.label}</div>
-                              <ul className="ontology-issues__list">
-                                {section.issues.map((issue) => (
-                                  <li
-                                    key={`${section.key}-${issue.code ?? ""}-${issue.message ?? ""}`}
-                                    className="ontology-issues__item"
-                                  >
-                                    {issue.code && (
-                                      <span className="ontology-issues__code">{issue.code}</span>
-                                    )}
-                                    <span className="ontology-issues__message">
-                                      {issue.message || issue.code || "Unknown issue"}
-                                    </span>
-                                  </li>
-                                ))}
-                              </ul>
-                            </div>
-                          ))}
-                        </div>
-                      </NoteDisclosure>
-                    )}
-
-                    <div
-                      className={`ontology-markdown${isActiveHTML ? " ontology-markdown--html" : ""}`}
-                    >
-                      {viewMode !== "source" && content?.source ? (
-                        <div>
-                          {focusedWorkspaceNode &&
-                            bodyContext &&
-                            canonicalWorkspace?.collections?.map((collection, index) => (
-                              <CollectionView
-                                key={collection.name}
-                                block={{
-                                  fieldName: collection.name,
-                                  childRefs: (collection.items || []).map((item) => item.ref),
-                                }}
-                                context={bodyContext}
-                                node={focusedWorkspaceNode}
-                                kindOrdinal={index}
-                              />
-                            ))}
-                          {canonicalWorkspace && (
-                            <NativeRecordValue
-                              source={content.source}
-                              workspace={canonicalWorkspace}
-                            />
-                          )}
-                        </div>
-                      ) : null}
-                      {viewMode === "source" ? (
-                        editing &&
-                        canonicalWorkspace?.sourceRevision &&
-                        content?.sourceCapabilities?.includes("structural_content_mutation") &&
-                        onStageOps ? (
-                          <SourceEditor
-                            revision={canonicalWorkspace.sourceRevision}
-                            vaultKey={vaultKey}
-                            targetLine={sourceTargetLine}
-                            rendered={rendered ?? canonicalWorkspace.content.rendered}
+                  viewMode === "read" && !isActiveHTML ? (
+                    <div className="note-page">
+                      {identityStrip}
+                      {/* Beside the text where there is room, and above it where there is not. */}
+                      <div className="note-page__aside">
+                        {propertyPanel}
+                        {paneCollapsed && canonicalWorkspace && (
+                          <NotesSidebarInfo
+                            workspace={canonicalWorkspace}
                             onOpen={onOpen}
-                            onStageOps={onStageOps}
+                            factsShown
+                            quiet
                           />
-                        ) : isMarkdownSource ? (
-                          <div className="ontology-source-view">
-                            <MarkdownEditor
-                              value={sourceText}
-                              readOnly
-                              ariaLabel="Note source"
-                              documentId={`source:${encodeURIComponent(toolbarPath)}`}
-                              revealLine={sourceTargetLine}
-                              links={sourceLinks}
-                              onChange={() => undefined}
-                              editorRef={sourceEditorRef}
-                            />
-                          </div>
-                        ) : (
-                          <ReadonlySource
-                            source={sourceText}
-                            sections={sourceSections}
-                            sectionRefs={sourceSectionRefs}
-                            targetLine={sourceTargetLine}
-                          />
-                        )
-                      ) : isActiveHTML ? null : viewMode === "read" &&
-                        focusedWorkspaceNode &&
-                        bodyContext &&
-                        focusedWorkspaceNode.body?.some(
-                          (block) => block.kind !== "inline_field",
-                        ) ? (
-                        <BodyWalker node={focusedWorkspaceNode} context={bodyContext} />
-                      ) : content?.source ? null : useStructuralMode ? (
-                        <StructuralNodeView
-                          rootNodes={structuralNodes}
-                          initialAnchor={readingState.restoring ? null : initialAnchor}
-                          sectionRefs={structuralSectionRefs}
-                          onOpenNode={onOpenNode}
-                          markdownComponents={markdownComponents}
-                        />
-                      ) : useSectionWalker ? (
-                        <>
-                          {prefaceMarkdown && (
-                            <Markdown urlTransform={keepUrl} components={markdownComponents}>
-                              {prefaceMarkdown}
-                            </Markdown>
-                          )}
-                          <SectionWalker
-                            sections={rendered?.sections || []}
-                            registerHeading={registerHeading}
-                            markdownComponents={markdownComponents}
-                          />
-                        </>
-                      ) : viewMode === "read" &&
-                        editing &&
-                        canonicalWorkspace?.sourceRevision &&
-                        onStageOps ? (
-                        <EmptyNarrativeEditor
-                          revision={canonicalWorkspace.sourceRevision}
-                          nodeRef={canonicalWorkspace.node.ref}
-                          vaultKey={vaultKey}
-                          onStageOps={onStageOps}
-                        />
-                      ) : (
-                        <Markdown urlTransform={keepUrl} components={documentMarkdownComponents}>
-                          {markdown}
-                        </Markdown>
-                      )}
-                      {isActiveHTML && (
-                        <HTMLNoteViewer
-                          path={toolbarPath}
-                          query={documentQuery}
-                          fragment={initialAnchor}
-                          generation={canonicalWorkspace?.version}
-                          visible={viewMode === "read"}
-                          applicationHref={applicationHref || buildNoteWebHref(toolbarPath)}
-                          actionsSlot={viewMode === "read" ? htmlActions : null}
-                          onNavigate={(target, beside, authored) =>
-                            onOpen(
-                              resolveKnownRenderedLinkTarget(authored, rendered) || target,
-                              beside ? "beside" : "current",
-                            )
-                          }
-                        />
-                      )}
+                        )}
+                      </div>
+                      <div className="note-page__text">
+                        {issuesNode}
+                        {bodyNode}
+                        {embedsNode}
+                      </div>
                     </div>
-
-                    {viewMode === "read" && rendered?.embeds && rendered.embeds.length > 0 && (
-                      <section className="ontology-inline-previews">
-                        <div className="ontology-inline-previews__header">
-                          <h3>Inline previews</h3>
-                          <p className="ontology-muted">
-                            Open embedded notes in this note tab or another tab.
-                          </p>
-                        </div>
-                        <div className="ontology-preview-list">
-                          {rendered.embeds.map((embed) => (
-                            <div key={embed.target} className="ontology-preview-card">
-                              <div>
-                                <div className="ontology-preview-card__title">
-                                  {embed.title || embed.target}
-                                </div>
-                                {embed.preview && (
-                                  <p className="ontology-preview-card__body">{embed.preview}</p>
-                                )}
-                              </div>
-                              <div className="ontology-preview-card__actions">
-                                {embed.kind === "note" && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      className="ontology-link-button ontology-link-button--primary"
-                                      onClick={(event) =>
-                                        openFromClick(event, embed.target, onOpen, "stack")
-                                      }
-                                    >
-                                      Open
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="ontology-link-button"
-                                      onClick={(event) =>
-                                        openFromClick(event, embed.target, onOpen, "current")
-                                      }
-                                    >
-                                      Open here
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </section>
-                    )}
-                  </>,
+                  ) : (
+                    <>
+                      {viewMode === "source" && masthead("line")}
+                      {htmlHead}
+                      {issuesNode}
+                      {bodyNode}
+                      {embedsNode}
+                    </>
+                  ),
                 )}
               </NoteReadingStateContext.Provider>
             )}

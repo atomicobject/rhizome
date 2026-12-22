@@ -17,14 +17,10 @@ test("follows a relative extensionless wikilink to an embedded node without a re
     "/notes?note=notes%2Fspecs%2Fsearch-rewrite.md#%5Estory-001",
   );
   await link.click();
-  await expect(page.locator(".ontology-identity__title:visible")).toHaveText(
-    "Stable typed retrieval",
-  );
+  await expect(page.locator(".rz-leaf-title:visible")).toHaveText("Stable typed retrieval");
   await expect(page.getByRole("alert")).toHaveCount(0);
   await page.reload();
-  await expect(page.locator(".ontology-identity__title:visible")).toHaveText(
-    "Stable typed retrieval",
-  );
+  await expect(page.locator(".rz-leaf-title:visible")).toHaveText("Stable typed retrieval");
 });
 
 test("recovers an initially missing node after an index event without reloading", async ({
@@ -61,18 +57,14 @@ test("recovers an initially missing node after an index event without reloading"
       source.dispatchEvent(new MessageEvent("index.changed", { data: "{}" }));
     }
   });
-  await expect(page.locator(".ontology-identity__title:visible")).toHaveText(
-    "Stable typed retrieval",
-  );
+  await expect(page.locator(".rz-leaf-title:visible")).toHaveText("Stable typed retrieval");
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
 test("opens an embedded user story pane with its title and body", async ({ page }) => {
   // A hand-written link may leave the block-id fragment unencoded.
   await page.goto("/notes?note=notes%2Fspecs%2Fsearch-rewrite.md#^story-001");
-  await expect(page.locator(".ontology-identity__title:visible")).toHaveText(
-    "Stable typed retrieval",
-  );
+  await expect(page.locator(".rz-leaf-title:visible")).toHaveText("Stable typed retrieval");
   await expect(page.getByText("Choose a note").filter({ visible: true })).toHaveCount(0);
   await expect(
     page.getByText(/retrieve typed story sections with bounded parent context/),
@@ -83,9 +75,7 @@ test("opens an embedded user story pane from a percent-encoded fragment", async 
   // The app writes fragments percent-encoded; the browser hands the hash back
   // encoded, so the workspace decodes it.
   await page.goto("/notes?note=notes%2Fspecs%2Fsearch-rewrite.md#%5Estory-001");
-  await expect(page.locator(".ontology-identity__title:visible")).toHaveText(
-    "Stable typed retrieval",
-  );
+  await expect(page.locator(".rz-leaf-title:visible")).toHaveText("Stable typed retrieval");
   await expect(page.getByText("Choose a note").filter({ visible: true })).toHaveCount(0);
 });
 

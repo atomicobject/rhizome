@@ -86,7 +86,7 @@ test("outline skips collapsed sections and expands them on navigation", async ({
   const requirements = page.locator('.body-disclosure[data-field="requirements"]');
   await expect(requirements).not.toHaveAttribute("open");
   const context = page.getByRole("complementary", { name: "Note context" });
-  await context.getByRole("tab", { name: "Outline", exact: true }).click();
+  await context.getByRole("tab", { name: "Info", exact: true }).click();
   const details = context.getByRole("button", { name: "Details", exact: true });
 
   // A section hidden inside a collapsed disclosure never becomes current.
@@ -104,7 +104,7 @@ test("keeps focused note previews open and returns focus after Escape", async ({
   await page.goto("/notes?note=notes%2Fspecs%2Fsearch-rewrite.md");
   const context = page.getByRole("complementary", { name: "Note context" });
   await context.getByRole("tab", { name: "Info", exact: true }).click();
-  const linked = context.getByRole("heading", { name: /^Linked notes/ }).locator("..");
+  const linked = context.getByRole("heading", { name: /^Linked from/ }).locator("..");
   const section = linked.getByRole("button").first();
   const title = await section.innerText();
   await section.focus();

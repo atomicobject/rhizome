@@ -2,6 +2,7 @@ import { recordTarget } from "../nativeCitation";
 import { EditablePropertyMark } from "./EditablePropertyMark";
 import { createElement } from "react";
 import { isContentNode, type NodeBodyBlock, type WorkspaceNode } from "../../api/types";
+import { displayTitle } from "../../lib/labels";
 import { BodyWalker } from "./BodyWalker";
 import { structuralNodeFromWorkspace } from "./childIdentity";
 import { ChildSectionRouter } from "./ChildSectionRouter";
@@ -20,7 +21,15 @@ export function ChildSectionInline({ block, context }: BodyRendererProps) {
   const child = resolveChild(block.childRef?.nodeId, context);
 
   if (!child) return null;
-  const title = childTitle(child);
+  const { focusedNodeId, content } = context.workspace;
+
+  // The page's masthead already has the note's name.
+  const isNoteName =
+    child.parentId === focusedNodeId &&
+    headingTag(child) === "h1" &&
+    displayTitle(childTitle(child)) === displayTitle(content.title);
+
+  const title = isNoteName ? "" : childTitle(child);
   const childNodeID = child.ref.nodeId;
   const projected = hasBodyBlocks(child);
   const structural = context.onOpenNode ? structuralNodeFromWorkspace(child) : null;

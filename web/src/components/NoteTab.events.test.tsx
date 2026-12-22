@@ -158,9 +158,7 @@ describe("note tab event isolation", () => {
 
     view.rerender(<ControlledTab path="notes/a.md" />);
     await screen.findByText("Updated section body");
-    expect(screen.getByRole("navigation", { name: "Node path" })).toHaveTextContent(
-      "Alpha›Details",
-    );
+    expect(screen.getByRole("navigation", { name: "Node path" })).toHaveTextContent("in Alpha");
     expect(sectionReads).toBe(2);
   });
 
@@ -216,12 +214,12 @@ describe("note tab event isolation", () => {
     act(() => sources.latest().emitJSON(event));
     await waitFor(() => expect(sectionReads).toBe(2));
     expect(viewSegment("Markdown", alpha)).toHaveAttribute("aria-pressed", "true");
-    expect(alpha.getByRole("navigation", { name: "Node path" })).toHaveTextContent("Alpha›Details");
+    expect(alpha.getByRole("navigation", { name: "Node path" })).toHaveTextContent("in Alpha");
     expect(beta.getByText("Beta stays unchanged")).toBeInTheDocument();
     await act(async () => refresh.resolve(nodeReply("notes/a.md", true, true)));
     await alpha.findByText("Updated section body");
     expect(viewSegment("Markdown", alpha)).toHaveAttribute("aria-pressed", "true");
-    expect(alpha.getByRole("navigation", { name: "Node path" })).toHaveTextContent("Alpha›Details");
+    expect(alpha.getByRole("navigation", { name: "Node path" })).toHaveTextContent("in Alpha");
     expect(body.isConnected).toBe(true);
     expect(body.scrollTop).toBe(135);
     expect(reads).toEqual(["notes/a.md", "notes/b.md", "notes/a.md#details", "notes/a.md#details"]);

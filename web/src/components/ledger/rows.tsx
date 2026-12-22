@@ -149,11 +149,14 @@ export type ItemTarget = {
   onOpen?: (options: { beside: boolean }) => void;
   /** Keys the caller handles on the title, in `aria-keyshortcuts` form, such as "Alt+ArrowUp". */
   shortcuts?: string;
+  /** It leads to another page and is no record of this list, so a click always opens it. */
+  away?: boolean;
 };
 
 /** What a row and a card share: whether the record is open, and what its title does. */
-function useItem({ id, href, onOpen, shortcuts }: ItemTarget, title: ReactNode) {
-  const { selected, select } = useContext(LedgerContext);
+function useItem({ id, href, onOpen, shortcuts, away = false }: ItemTarget, title: ReactNode) {
+  const { selected, ...list } = useContext(LedgerContext);
+  const select = away ? undefined : list.select;
   const current = useSyncExternalStore(selected.subscribe, () => selected.get() === id);
 
   const onClick = (event: MouseEvent) => {
@@ -259,6 +262,7 @@ export function Row({
   href,
   onOpen,
   shortcuts,
+  away,
   busy,
   actions,
   className,
@@ -267,7 +271,7 @@ export function Row({
 }: RowProps) {
   const { columns } = useContext(LedgerContext);
   const { span, cells } = layCells(columns, children);
-  const { open, link } = useItem({ id, href, onOpen, shortcuts }, title);
+  const { open, link } = useItem({ id, href, onOpen, shortcuts, away }, title);
 
   return (
     <div

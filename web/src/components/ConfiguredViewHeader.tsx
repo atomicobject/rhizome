@@ -28,6 +28,8 @@ export type ViewHeaderSlots = {
   subtitle: HTMLElement | null;
   tabTools: HTMLElement | null;
   tabs: HTMLElement | null;
+  /** Called with true while the framed view on screen links to its record's note itself. */
+  setOwnParent: (own: boolean) => void;
 };
 
 const SlotsContext = createContext<ViewHeaderSlots | null>(null);
@@ -46,14 +48,16 @@ export function useViewHeaderSlotRefs() {
   const [subtitle, setSubtitle] = useState<HTMLElement | null>(null);
   const [tabTools, setTabTools] = useState<HTMLElement | null>(null);
   const [tabs, setTabs] = useState<HTMLElement | null>(null);
+  const [ownParent, setOwnParent] = useState(false);
 
   const slots = useMemo(
-    () => ({ tools, count, subtitle, tabTools, tabs }),
+    () => ({ tools, count, subtitle, tabTools, tabs, setOwnParent }),
     [tools, count, subtitle, tabTools, tabs],
   );
 
   return {
     slots,
+    ownParent,
     toolsRef: setTools,
     countRef: setCount,
     subtitleRef: setSubtitle,

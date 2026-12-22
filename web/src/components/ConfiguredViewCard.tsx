@@ -14,7 +14,7 @@ import { capabilityFor, columnLabel, isIssueColumn } from "./ConfiguredViewModel
 import { RelationLink } from "./RelationLink";
 import { Card, Initials } from "./ledger";
 import { rowTarget } from "./nativeCitation";
-import { TypeDot, type TypeColor } from "./RecordMark";
+import { TypeDot, type TypeColor } from "./CollectionMark";
 import { recordIdentifier, titleAndSummary } from "./recordFields";
 import { SourceNoteLink } from "./SourceNoteLink";
 import { useTypeLabel } from "./typeLabels";

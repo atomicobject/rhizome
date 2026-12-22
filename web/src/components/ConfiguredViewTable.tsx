@@ -54,7 +54,7 @@ import {
 } from "./ConfiguredViewTableRows";
 import { focusRowInView, moveCellFocus } from "./focusManagement";
 import { Band, Ledger, type LedgerColumn } from "./ledger";
-import { useTypeColor } from "./RecordMark";
+import { useTypeColor } from "./CollectionMark";
 import { StatusIcon, statusWordTone } from "./StatusMark";
 import { type TypeLabelFn, useTypeLabel } from "./typeLabels";
 import { useCollectionGroups } from "./useCollectionGroups";

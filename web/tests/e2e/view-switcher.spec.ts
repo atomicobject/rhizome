@@ -138,14 +138,14 @@ test("the note bar keeps one line and moves the views that do not fit into More"
 
   expect(shown.slice(0, -1)).toEqual(noteChoices.slice(0, shown.length - 1));
 
-  // One line: the switcher and Copy link share a row inside the bar.
+  // One line: the switcher shares the header line with the open notes and Edit.
   const row = (await bar.boundingBox())!;
   const switcher = (await workspaceView(page).boundingBox())!;
-  const copy = (await bar.getByRole("button", { name: "Copy link" }).boundingBox())!;
+  const edit = (await page.getByRole("button", { name: "Edit", exact: true }).boundingBox())!;
 
-  expect(row.height).toBeLessThan(48);
-  expect(Math.abs(switcher.y + switcher.height / 2 - (copy.y + copy.height / 2))).toBeLessThan(2);
-  expect(copy.x + copy.width).toBeLessThanOrEqual(row.x + row.width);
+  expect(row.height).toBeLessThanOrEqual(50);
+  expect(Math.abs(switcher.y + switcher.height / 2 - (edit.y + edit.height / 2))).toBeLessThan(2);
+  expect(switcher.x + switcher.width).toBeLessThanOrEqual(edit.x);
   await screenshot(page, "note-narrow");
 
   await more.click();

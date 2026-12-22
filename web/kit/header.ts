@@ -29,6 +29,11 @@ export type ViewHeaderInput = {
   actions?: ViewHeaderActionInput[];
   /** A segmented switch before the header's tools, such as how to read the page. */
   switch?: ViewHeaderSwitchInput;
+  /**
+   * True on a page that itself links to the note its record is in. The
+   * workspace then drops the line above the page that does the same.
+   */
+  parent?: boolean;
 };
 
 // The latest input and the host's answer, per page: its tab in an experience frame, else "".
@@ -78,6 +83,8 @@ function chrome(input: ViewHeaderInput | null): ViewHeaderChrome | null {
     const { onChange: _onChange, ...control } = input.switch;
     header.switch = control;
   }
+
+  if (input.parent) header.parent = true;
 
   return header;
 }

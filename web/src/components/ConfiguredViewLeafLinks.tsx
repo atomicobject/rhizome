@@ -24,7 +24,7 @@ import {
 import { capabilityLabel, fieldCapability } from "./ConfiguredViewModel";
 import { LeafItem, Section, sectionStatus, type SectionStatus } from "./ledger";
 import { NoteLinkPreview } from "./notePreview/NoteLinkPreview";
-import { TypeDot, type TypeColor } from "./RecordMark";
+import { TypeDot, type TypeColor } from "./CollectionMark";
 import { StatusIcon, statusWordTone } from "./StatusMark";
 import { type TypeLabelFn, useTypeLabel } from "./typeLabels";
 import {

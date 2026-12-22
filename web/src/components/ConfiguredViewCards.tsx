@@ -13,7 +13,7 @@ import { groupHeading, noteTitle } from "./ConfiguredViewTable";
 import { type ConfiguredTableGroup, UNGROUPED } from "./ConfiguredViewTableModel";
 import { Band, Ledger } from "./ledger";
 import { identifierField } from "./recordFields";
-import { useTypeColor } from "./RecordMark";
+import { useTypeColor } from "./CollectionMark";
 import { useCollectionGroups } from "./useCollectionGroups";
 import { mostCommon } from "./useViewLayout";
 

@@ -134,7 +134,7 @@ export function DateWidget({
 
   if (!editing) {
     if (!trimmed) {
-      return <span className="widget-date widget-date--empty">—</span>;
+      return <span className="widget-date widget-date--empty">Not recorded</span>;
     }
 
     return (
@@ -142,7 +142,7 @@ export function DateWidget({
         className={`widget-date${dirty ? " is-dirty" : ""}`}
         title={relative ? `${trimmed} · ${relative}` : trimmed}
       >
-        {kind === "date" && inputValue ? readableDate(inputValue) : trimmed}
+        {inputValue ? readable(kind, inputValue, trimmed) : trimmed}
       </span>
     );
   }
@@ -158,7 +158,7 @@ export function DateWidget({
   return (
     <span className="widget-date-editor">
       <span className="widget-date-editor__rest" aria-hidden="true">
-        {kind === "date" && isValidDate(draft) ? readableDate(draft) : draft || "—"}
+        {draft ? readable(kind, draft, trimmed) : "Not set"}
       </span>
       <input
         ref={inputRef}
@@ -265,6 +265,17 @@ export function DateWidget({
       ) : null}
     </span>
   );
+}
+
+const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+/** A date in words; a time in the reader's own zone. What is not a date yet stays as typed. */
+function readable(kind: "date" | "datetime", input: string, previous: string): string {
+  if (kind === "date") return isValidDate(input) ? readableDate(input) : input;
+
+  return isValidDateTimeLocal(input)
+    ? timeFormat.format(new Date(toRFC3339(input, previous)))
+    : input;
 }
 
 /**

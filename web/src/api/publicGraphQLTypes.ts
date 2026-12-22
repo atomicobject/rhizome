@@ -117,6 +117,7 @@ export type PublicNode = {
   path?: string | null;
   title: string;
   resolvedType?: string | null;
+  updatedAt?: string | null;
   locator: PublicNodeLocator;
   localGraph?: PublicLocalGraph | null;
   content?: string;

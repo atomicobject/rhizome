@@ -22,6 +22,7 @@ it("reads a type's own labels, and writes out the name of one without any", asyn
       { name: "Effort", label: "Effort", pluralLabel: "Efforts" },
       // The server sends the raw name where the schema has no label.
       { name: "SalesCall", label: "SalesCall" },
+      { name: "ActionItem", label: "ActionItem", pluralLabel: "Open actions" },
     ],
     interfaces: [{ name: "SpecLike", label: "Spec", pluralLabel: "Specs" }],
   });
@@ -31,6 +32,9 @@ it("reads a type's own labels, and writes out the name of one without any", asyn
 
   expect(result.current("SpecLike", true)).toBe("Specs");
   expect(result.current("SalesCall")).toBe("Sales call");
+  expect(result.current("ActionItem")).toBe("Action item");
+  expect(result.current("ActionItem", true)).toBe("Open actions");
+  expect(result.current("EffortNote")).toBe("Effort note");
   expect(recordsNamed("Effort", result.current)).toBe("efforts");
   expect(recordsNamed("SalesCall", result.current)).toBe("sales call records");
 });

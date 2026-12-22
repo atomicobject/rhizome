@@ -38,7 +38,7 @@ import { ConfiguredViewFoot, ViewErrorStatus } from "./ConfiguredViewStatus";
 import { effectiveSort, nextSort } from "./ConfiguredViewTableModel";
 import { ConfiguredViewToolbar } from "./ConfiguredViewToolbar";
 import { Empty, Ledger } from "./ledger";
-import { useTypeColor } from "./RecordMark";
+import { useTypeColor } from "./CollectionMark";
 import { recordsNamed, useTypeLabel, viewDisplayName } from "./typeLabels";
 import type { RecordLocation } from "./useCollectionSelection";
 import { growingWindow } from "./useScrollLoading";

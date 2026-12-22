@@ -4,7 +4,7 @@
 // A switch placed in the tabs is the page's sections, beside its title.
 // The frame host draws it for the page on screen and sends choices back.
 import { ArrowUpLeft, CircleHelp, Link2, ListFilter, Network, Search } from "lucide-react";
-import { useId } from "react";
+import { useId, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
 
 import { HeaderTool, useViewHeaderSlots } from "../components/ConfiguredViewHeader";
@@ -130,6 +130,15 @@ function nextInRow(key: string, from: number, count: number) {
 /** Draws `header` into the enclosing view header; nothing where there is none. */
 export function ViewHeaderChromePortals({ header, onAction }: Props) {
   const slots = useViewHeaderSlots();
+  const setOwnParent = slots?.setOwnParent;
+  const ownParent = header?.parent === true;
+
+  useLayoutEffect(() => {
+    if (!ownParent) return;
+    setOwnParent?.(true);
+
+    return () => setOwnParent?.(false);
+  }, [ownParent, setOwnParent]);
 
   if (!header || !slots) return null;
   const actions = header.actions ?? [];

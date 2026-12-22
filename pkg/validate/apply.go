@@ -366,7 +366,7 @@ func ApplyFixPlan(ctx context.Context, runCtx RunContext, plan *FixPlan, opts Ap
 			}
 			var lifecycleErr lifecycleProtectedError
 			if errors.As(err, &lifecycleErr) {
-				record.Status = "skipped_lifecycle"
+				record.Status = RepairStatusSkippedLifecycle
 				record.Reason = err.Error()
 				exec.Skipped = append(exec.Skipped, actionIDs...)
 				exec.RemainingIssueKeys = append(exec.RemainingIssueKeys, issueKeysForOperations(operations)...)

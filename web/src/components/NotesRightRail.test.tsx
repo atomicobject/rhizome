@@ -173,7 +173,7 @@ describe("NotesRightRail", () => {
     expect(http.requests()).toHaveLength(0);
   });
 
-  it("shows note context, preserves outline hierarchy, and opens relations with tab targets", async () => {
+  it("shows the page's outline above its links, and opens relations with tab targets", async () => {
     graphFailure();
     const navigate = vi.fn();
     const onOpen = vi.fn();
@@ -188,7 +188,7 @@ describe("NotesRightRail", () => {
       within(tabs)
         .getAllByRole("tab")
         .map((tab) => tab.textContent),
-    ).toEqual(["Info", "Outline", "Graph", "Chat"]);
+    ).toEqual(["Info", "Graph", "Chat"]);
     expect(within(tabs).getByRole("tab", { name: "Info" })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -196,14 +196,12 @@ describe("NotesRightRail", () => {
     expect(await screen.findByRole("button", { name: "Beta" })).toBeVisible();
     expect(within(rail).queryByText("A useful summary")).not.toBeInTheDocument();
     expect(within(rail).queryByText("notes/alpha.md#details")).not.toBeInTheDocument();
-    // The note's own sections are on the page and in Outline, not in Info.
-    expect(within(rail).queryByRole("button", { name: "details" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Beta" }));
     expect(onOpen).toHaveBeenCalledWith("notes/beta.md", "stack");
     fireEvent.click(screen.getByRole("button", { name: "Beta" }), { ctrlKey: true });
     expect(onOpen).toHaveBeenLastCalledWith("notes/beta.md", "beside");
 
-    fireEvent.click(within(tabs).getByRole("tab", { name: "Outline" }));
+    expect(screen.getByRole("heading", { name: /^On this page/ })).toBeVisible();
     expect(screen.getByRole("button", { name: "Introduction" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Details" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Collapse Introduction" }));
@@ -228,18 +226,36 @@ describe("NotesRightRail", () => {
       <RailHarness context={context()} editSession={null} onOpen={vi.fn()} onOpenNode={vi.fn()} />,
     );
 
-    fireEvent.click(screen.getByRole("tab", { name: "Outline" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Graph" }));
     fireEvent.click(screen.getByRole("button", { name: "Hide right pane" }));
     expect(screen.queryByRole("tablist", { name: "Right pane" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Toggle pane" }));
-    expect(screen.getByRole("tab", { name: "Outline" })).toHaveAttribute("aria-selected", "true");
-    expect(window.sessionStorage.getItem(tabKey)).toBe("outline");
+    expect(screen.getByRole("tab", { name: "Graph" })).toHaveAttribute("aria-selected", "true");
+    expect(window.sessionStorage.getItem(tabKey)).toBe("graph");
 
     first.unmount();
     render(
       <RailHarness context={context()} editSession={null} onOpen={vi.fn()} onOpenNode={vi.fn()} />,
     );
-    expect(screen.getByRole("tab", { name: "Outline" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Graph" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("leaves out an outline that has only the title", () => {
+    const only = context();
+    only.outline.sections = [{ id: "intro", title: "Introduction", level: "H1" }];
+    render(<RailHarness context={only} editSession={null} onOpen={vi.fn()} onOpenNode={vi.fn()} />);
+
+    expect(screen.getByRole("button", { name: "Beta" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: /^On this page/ })).toBeNull();
+  });
+
+  it("opens Info for a session that had the old Outline tab open", () => {
+    window.sessionStorage.setItem(tabKey, "outline");
+    render(
+      <RailHarness context={context()} editSession={null} onOpen={vi.fn()} onOpenNode={vi.fn()} />,
+    );
+
+    expect(screen.getByRole("tab", { name: "Info" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("uses cached graph data without showing a loading flash", () => {

@@ -49,7 +49,7 @@ export function EnumPillWidget({
 
   if (!editing) {
     if (!trimmed) {
-      return <span className="widget-enum widget-enum--empty">No value</span>;
+      return <span className="widget-enum widget-enum--empty">Not recorded</span>;
     }
 
     const tone = known ? optionFor(trimmed)?.tone : undefined;
@@ -84,7 +84,7 @@ export function EnumPillWidget({
         {tone ? (
           <StatusMark tone={tone} label={labelFor(trimmed)} />
         ) : (
-          <span>{trimmed ? (known ? labelFor(trimmed) : trimmed) : "No value"}</span>
+          <span>{trimmed ? (known ? labelFor(trimmed) : trimmed) : "Not set"}</span>
         )}
         <ChevronDown className="widget-enum__chevron" aria-hidden="true" />
         <select
@@ -95,7 +95,7 @@ export function EnumPillWidget({
             if (event.target.value !== trimmed) onStage?.(event.target.value);
           }}
         >
-          {(!trimmed || clearable) && <option value="">No value</option>}
+          {(!trimmed || clearable) && <option value="">Not set</option>}
           {trimmed && !known && (
             <option value={trimmed} disabled>
               {trimmed}

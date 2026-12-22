@@ -81,22 +81,21 @@ test("a model record's node path starts on the presentation's left edge", async 
   const head = frame.getByRole("article", { name: "Book an appointment" });
   const panel = page.locator(".notes-shell__panel.is-active");
   const crumbs = panel.getByRole("navigation", { name: "Node path" });
-  const controls = panel.locator(".ontology-pane__controls");
-  await expect(crumbs).toContainText("Book an appointment");
+  await expect(crumbs).toHaveText(/^in /);
+  // The page's own title is not one of its parents.
+  await expect(crumbs).not.toContainText("Book an appointment");
 
   for (const width of [1280, 1000]) {
     await page.setViewportSize({ width, height: 900 });
 
-    const [path, title, row, inset] = await Promise.all([
-      crumbs.getByRole("button").first().boundingBox(),
+    const [path, inset, title] = await Promise.all([
+      crumbs.boundingBox(),
+      crumbs.evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft)),
       head.boundingBox(),
-      controls.boundingBox(),
-      controls.evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft)),
     ]);
 
-    // The path, the control row's contents, and the record header share one left edge.
-    expect(Math.abs(path!.x - (row!.x + inset))).toBeLessThanOrEqual(1);
-    expect(Math.abs(title!.x - path!.x)).toBeLessThanOrEqual(1);
+    // The path and the record header share one left edge.
+    expect(Math.abs(title!.x - (path!.x + inset))).toBeLessThanOrEqual(1);
   }
 });
 
@@ -124,18 +123,24 @@ test("the sidebar's model records list only kinds that hold records", async ({ p
   ]);
 });
 
-test("at 728px the note controls wrap and the knowledge tables stack instead of clipping", async ({
+test("at 728px the note's pages and tools stay on screen and the knowledge tables stack instead of clipping", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 728, height: 900 });
   await page.goto("/notes?note=assertions%2Fclinic-patient-books-own-slot.md");
-  const panel = page.locator(".notes-shell__panel.is-active");
-  const row = panel.locator(".ontology-pane__controls");
-  const copy = row.getByRole("button", { name: "Copy link", exact: true });
+  // The page switch takes a line of its own at this width; Edit stays beside the tab.
+  const pages = page.locator(".ontology-pane__controls:visible");
+  const tabs = page.locator(".notes-shell__tabs-row");
+  const view = pages.getByRole("button", { name: "Assertion", exact: true });
+  const edit = tabs.getByRole("button", { name: "Edit", exact: true });
 
-  await expect(copy).toBeVisible();
+  await expect(view).toBeVisible();
+  await expect(edit).toBeVisible();
 
-  for (const control of [copy, row.getByRole("button", { name: "Assertion", exact: true })]) {
+  for (const [control, row] of [
+    [view, pages],
+    [edit, tabs],
+  ]) {
     const [box, bounds] = await Promise.all([control.boundingBox(), row.boundingBox()]);
 
     expect(box!.x + box!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width);

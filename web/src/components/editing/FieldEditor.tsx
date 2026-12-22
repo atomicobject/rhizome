@@ -347,7 +347,6 @@ export function FieldEditor({
             present={node.field.present}
             vaultKey={vaultKey}
             operationTarget={operationTarget}
-            placeholder="—"
             onStage={(next) => {
               if (stage(fieldValueFromScalar(next)))
                 clearPersistedEditorDraft(vaultKey, operationTarget);

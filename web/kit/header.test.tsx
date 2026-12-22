@@ -128,3 +128,20 @@ it("sends nothing on a standalone page, where no header shows", async () => {
   expect(screen.getByText("Drawn here")).toBeInTheDocument();
   expect(sent).not.toHaveBeenCalled();
 });
+
+it("tells the workspace when the page links to its record's note itself", async () => {
+  const { workspace, asked } = workspaceWindow();
+  const kit = await framedKit(workspace);
+
+  function Page({ parent }: { parent: boolean }) {
+    kit.useViewHeader({ parent });
+
+    return null;
+  }
+
+  const view = render(<Page parent />);
+  expect(asked()).toEqual([{ type: SET_HEADER_MESSAGE, header: { parent: true } }]);
+
+  view.rerender(<Page parent={false} />);
+  expect(asked().at(-1)).toEqual({ type: SET_HEADER_MESSAGE, header: {} });
+});

@@ -522,3 +522,46 @@ func postJSONWithStatus(t *testing.T, url string, body any, wantStatus int, out 
 	require.Equal(t, wantStatus, response.StatusCode)
 	require.NoError(t, json.NewDecoder(response.Body).Decode(out))
 }
+
+func TestOntologyEditSessions_ClosedEffortSaysWhyItWasNotSaved(t *testing.T) {
+	fixture := prepareOntologyFixtureVault(t)
+	schemaPath := filepath.Join(fixture.root, ".rhizome", "ontology", "schema.graphql")
+	schema, err := os.ReadFile(schemaPath)
+	require.NoError(t, err)
+	schema = append(schema, []byte("\ntype EffortNote @node(paths: [\"efforts/*.md\"], label: \"Effort\") {\n  summary: String @field\n}\n")...)
+	require.NoError(t, os.WriteFile(schemaPath, schema, 0o644))
+	effortPath := filepath.Join(fixture.root, "efforts", "done.md")
+	require.NoError(t, os.MkdirAll(filepath.Dir(effortPath), 0o755))
+	content := "---\ntype: EffortNote\nstatus: complete\nsummary: Before\n---\n# Done\n"
+	require.NoError(t, os.WriteFile(effortPath, []byte(content), 0o644))
+	_, err = ontologytest.Publish(
+		context.Background(),
+		testkit.NoteMetadataIndexer(t),
+		fixture.vaultDef,
+		&obsidian.Note{},
+		fixture.intelStore,
+	)
+	require.NoError(t, err)
+
+	srv := newFixtureServer(t, fixture, nil)
+	httpSrv := httptest.NewServer(srv.Handler())
+	defer httpSrv.Close()
+
+	var created OntologyEditSessionResponse
+	postJSON(t, httpSrv.URL+"/api/v1/edit-sessions", OntologyEditSessionCreateRequest{
+		Ops: []OntologyEditOp{{Kind: "setField", Path: "efforts/done.md", Field: "summary", Value: "After"}},
+	}, &created)
+	require.Equal(t, OntologyEditSessionStatusDirty, created.Status)
+
+	response, err := http.Post(httpSrv.URL+"/api/v1/edit-sessions/"+created.SessionID+"/commit", "application/json", strings.NewReader("{}"))
+	require.NoError(t, err)
+	defer response.Body.Close()
+	require.Equal(t, http.StatusConflict, response.StatusCode)
+	var refused OntologyEditSessionResponse
+	require.NoError(t, json.NewDecoder(response.Body).Decode(&refused))
+	require.Len(t, refused.Conflicts, 1)
+	require.Equal(t, closedEffortMessage, refused.Conflicts[0].Message)
+	saved, err := os.ReadFile(effortPath)
+	require.NoError(t, err)
+	require.Equal(t, content, string(saved))
+}

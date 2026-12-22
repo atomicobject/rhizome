@@ -24,7 +24,7 @@ import { isDeadlineField, isOverdue } from "./ConfiguredViewTableModel";
 import { Ask, Leaf, LeafAction, type LeafFact, LeafItem, Section } from "./ledger";
 import { rowTarget } from "./nativeCitation";
 import { editableFields, recordFacts, recordIdentifier, titleAndSummary } from "./recordFields";
-import { RecordMark, TypeDot, type TypeColor } from "./RecordMark";
+import { CollectionMark, TypeDot, type TypeColor } from "./CollectionMark";
 import { SourceNoteLink } from "./SourceNoteLink";
 import { useTypeLabel } from "./typeLabels";
 import type { OpenMode } from "./useNoteTabs";
@@ -240,7 +240,7 @@ export function ConfiguredViewLeaf({
             rows={siblings}
             complete={complete}
             mark={(sibling) => (
-              <RecordMark
+              <CollectionMark
                 row={sibling}
                 profile={profile}
                 capabilities={capabilities}

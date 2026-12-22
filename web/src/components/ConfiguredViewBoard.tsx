@@ -23,7 +23,7 @@ import { coveredFields, useCardContext } from "./ConfiguredViewCards";
 import { ConfiguredViewLeaf } from "./ConfiguredViewLeaf";
 import { capabilityFor, fieldCapability, groupValueLabel } from "./ConfiguredViewModel";
 import { Band, Ledger } from "./ledger";
-import { useTypeColor } from "./RecordMark";
+import { useTypeColor } from "./CollectionMark";
 import { useCollectionSelection } from "./useCollectionSelection";
 import { useRememberedExpansion } from "./useRememberedExpansion";
 import { groupValueOp, useViewReorder } from "./useViewReorder";

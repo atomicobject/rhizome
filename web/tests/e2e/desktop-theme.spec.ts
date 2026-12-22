@@ -157,7 +157,7 @@ test("forced Dark keeps syntax legible in Markdown and its editor", async ({ pag
 
   await expect(pane.locator(".hljs-comment").first()).toHaveCSS("--syntax-comment", muted);
 
-  await chooseView(pane, "Markdown");
+  await chooseView(page, "Markdown");
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   const editor = pane.getByRole("textbox", { name: "Markdown source" });
 
