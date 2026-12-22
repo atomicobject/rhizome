@@ -3,6 +3,7 @@ package schema
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -78,6 +79,16 @@ func TestDisplayTextDoesNotImplementSection(t *testing.T) {
 	require.Equal(t, workFields, sectionFields)
 	_, labelFields := load(`, label: "Section"`, "Work")
 	require.Equal(t, workFields, labelFields)
+}
+
+func TestWithoutTypePresentationAfterComment(t *testing.T) {
+	const plain = "type A # note\n  @node(paths: [\"a/*.md\"]) # note\n{\n  name: String\n}\n"
+	labelled := strings.Replace(plain, "# note\n{", "# note\n  @display(plural: \"As\")\n{", 1)
+	require.NotEqual(t, plain, labelled)
+	require.Equal(t, plain, string(withoutTypePresentation([]byte(labelled))))
+
+	const shared = "type A # note\n  @display(plural: \"As\") @node(paths: [\"a/*.md\"]) {\n  name: String\n}\n"
+	require.Contains(t, string(withoutTypePresentation([]byte(shared))), "# note\n", "the comment must not absorb the next directive")
 }
 
 func TestWithoutTypePresentationKeepsUnlexableSource(t *testing.T) {

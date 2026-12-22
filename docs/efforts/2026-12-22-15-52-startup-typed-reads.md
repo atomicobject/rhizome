@@ -71,7 +71,7 @@ A disposable clone of this repository, embeddings off, on an Apple silicon Mac. 
 | Change since the last run | Build | Runs | First answer (s) | Failed requests before it | Index complete (s) |
 | --- | --- | ---: | ---: | ---: | ---: |
 | Type labels, notes, code | Old | 7 | 11.5 to 13.9 | 43 to 52 | 13.8 to 17.0 |
-| Type labels, notes, code | New | 5 | 0.13 to 0.80 | 0 | 13.8 to 18.2 |
+| Type labels, notes, code | New | 6 | 0.13 to 0.80 | 0 | 13.8 to 18.2 |
 | New schema field, notes, code | Old | 2 | 12.8, 13.8 | 48, 51 | 15.9, 16.9 |
 | New schema field, notes, code | New | 2 | 6.3, 5.7 | 0 | 16.6, 16.0 |
 
@@ -85,6 +85,7 @@ The first start after upgrading rebuilds the ontology once, because the material
 | --- | --- | --- | --- | --- |
 | 1 | Codex GPT-6.3 Astra (xhigh) | `572e5660e` | `CHANGES` | R1 (blocker): a display group named `Section` could add fields to a type. Section detection now reads only the interface list. R2: the wait now bounds every database read and stops when a newer Rhizome wrote the index. R3: a failed ontology write cancels the shared writer, so code cannot be indexed after it; the docs now limit the promise to build failures. R4: the embedding signature uses the type name in place of its label. R5: the refresh replaces a note's mentions. R6: the refresh stops on cancellation. Both nits fixed. |
 | 2 | Codex GPT-6.3 Astra (xhigh) | `92b59e0c8` | `CHANGES` | R1 to R6 resolved for their original cases. R7 (blocker): the Section fix changes fields for the same schema hash, so the materialization version moves to 33. R8: a failed lookup during the refresh now fails the run, so recovery repairs it. R9: a request that waited checks the schema on disk again before it runs. R10: comments between label arguments no longer count as a schema change. R11: comment corrected. |
+| 3 | Codex GPT-6.3 Astra (xhigh) | `8c3394845` | `CHANGES` | R7 to R11 resolved. R12: a label edit during the wait left the current user unresolved; the request now keeps the schema it was prepared with. R13: schema admission reads the files again on every check, so a selected-note read that waited is covered (0.18 ms per check). R14: a label line after a comment no longer causes a rebuild. |
 
 ## Deviations
 

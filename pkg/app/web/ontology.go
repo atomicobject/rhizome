@@ -142,6 +142,11 @@ func (s *Server) ontologyQueryDepsForExactPaths(service *ontology.Service, noteR
 		schema, exec = s.ontologyDefs.schema, s.ontologyDefs.exec
 	}
 	s.ontologyMu.RUnlock()
+	if exec == nil && service != nil && schema != nil {
+		// A label edit replaced the cached definitions after this request was
+		// prepared. The request keeps the schema it was prepared with.
+		exec, _ = ontologyquery.BuildExecutableSchema(schema)
+	}
 	providers := runtimeproviders.New(schema, exec, deps, s.codeAnchorService())
 	deps.OntologyRuntime, deps.CodeRuntime = providers, providers
 	return deps, nil
@@ -962,11 +967,13 @@ func (s *Server) awaitPublishedQuerySchema(ctx context.Context, store *semdb.Sto
 	defer cancel()
 	ticker := time.NewTicker(exactNoteAvailabilityPollInterval)
 	defer ticker.Stop()
-	for waited := false; ; waited = true {
+	for {
 		err := s.requirePublishedQuerySchema(ctx, store, schema)
-		if (err == nil && !waited) || store == nil || errors.Is(err, ontology.ErrFutureOntologyMaterialization) {
+		if store == nil || errors.Is(err, ontology.ErrFutureOntologyMaterialization) {
 			return err
 		}
+		// The files are read again even when the index matches, because the
+		// request may have waited for the index or a selected note since then.
 		if defs, defsErr := s.ontologyDefinitions(); defsErr != nil || defs == nil || defs.schema.Hash != schema.Hash {
 			return cmp.Or(err, fmt.Errorf("%w: ontology schema changed while waiting", errIndexInitializing))
 		}

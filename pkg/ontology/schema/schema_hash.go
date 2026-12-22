@@ -82,7 +82,8 @@ func withoutTypePresentation(data []byte) []byte {
 				continue
 			}
 			cut := tokens[i-1].Pos.End
-			if tokens[i-1].Kind == lexer.Comment {
+			if tokens[i-1].Kind == lexer.Comment && !endsLine(runes[tokens[last].Pos.End:]) {
+				// Keep the line break, or the comment would absorb what follows.
 				cut = tokens[i].Pos.Start
 			}
 			kept = append(kept, runes[copied:cut]...)
@@ -94,6 +95,15 @@ func withoutTypePresentation(data []byte) []byte {
 		return data
 	}
 	return []byte(string(append(kept, runes[copied:]...)))
+}
+
+func endsLine(rest []rune) bool {
+	for _, r := range rest {
+		if r != ' ' && r != '\t' {
+			return r == '\n' || r == '\r'
+		}
+	}
+	return true
 }
 
 // presentationDirectiveEnd returns the index of the closing parenthesis when

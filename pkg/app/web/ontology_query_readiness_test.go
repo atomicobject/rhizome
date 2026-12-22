@@ -14,6 +14,7 @@ import (
 	"github.com/atomicobject/rhizome/internal/testkit"
 	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
 	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
+	"github.com/atomicobject/rhizome/pkg/vault/identity"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
@@ -83,6 +84,16 @@ func TestPublicGraphQLRejectsSchemaReplacedWhileWaiting(t *testing.T) {
 	require.Equal(t, http.StatusServiceUnavailable, reply.status, string(reply.body))
 }
 
+// A selected-note read can wait for its note after the schema was admitted once.
+func TestSchemaAdmissionRejectsPublishedSchemaReplacedOnDisk(t *testing.T) {
+	srv, fixture := newGraphQLReadCacheServer(t)
+	defs, err := srv.ontologyDefinitions()
+	require.NoError(t, err)
+	require.NoError(t, srv.awaitPublishedQuerySchema(t.Context(), fixture.intelStore, defs.schema))
+	renameQueryFixturePlan(t, fixture)
+	require.ErrorIs(t, srv.awaitPublishedQuerySchema(t.Context(), fixture.intelStore, defs.schema), errIndexInitializing)
+}
+
 func TestPublicGraphQLWaitsForPendingSchemaPublication(t *testing.T) {
 	for name, query := range map[string]string{
 		"typed root":    `{ updatedPlan(first: 2) { path } }`,
@@ -111,12 +122,7 @@ func TestPublicGraphQLServesIndexAcrossLabelEdit(t *testing.T) {
 	before := postGraphQL(t, srv, query)
 	require.Equal(t, http.StatusOK, before.status, string(before.body))
 
-	path := filepath.Join(fixture.root, ".rhizome/ontology/schema.graphql")
-	sdl, err := os.ReadFile(path)
-	require.NoError(t, err)
-	labelled := strings.Replace(string(sdl), "type Plan\n", "type Plan @display(singular: \"Roadmap\")\n", 1)
-	require.NotEqual(t, string(sdl), labelled)
-	require.NoError(t, os.WriteFile(path, []byte(labelled), 0o644))
+	labelQueryFixturePlan(t, fixture)
 
 	start := time.Now()
 	after := postGraphQL(t, srv, query)
@@ -127,6 +133,27 @@ func TestPublicGraphQLServesIndexAcrossLabelEdit(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Roadmap", defs.schema.Types["Plan"].Label)
 	require.NotEqual(t, replyGeneration(t, before), replyGeneration(t, after), "open pages must refetch the new label")
+}
+
+func TestPublicGraphQLResolvesCurrentUserAcrossLabelEdit(t *testing.T) {
+	srv, fixture := newGraphQLReadCacheServer(t)
+	_, err := identity.WriteCurrentUser(fixture.root, "specs/100-demo/plan.md")
+	require.NoError(t, err)
+	setReady := func(ready int) error {
+		_, err := fixture.intelStore.DB().Exec("UPDATE ontology_schema_state SET ready = ?", ready)
+		return err
+	}
+	require.NoError(t, setReady(0))
+	written := make(chan error, 1)
+	time.AfterFunc(exactNoteAvailabilityPollInterval/2, func() {
+		labelQueryFixturePlan(t, fixture)
+		written <- setReady(1)
+	})
+	reply := postGraphQL(t, srv, map[string]any{"query": `{ ontology { currentUser { path } } }`})
+	require.NoError(t, <-written)
+	require.Equal(t, http.StatusOK, reply.status, string(reply.body))
+	require.NotContains(t, string(reply.body), "executable schema")
+	require.Contains(t, string(reply.body), "specs/100-demo/plan.md")
 }
 
 func TestPreparedGraphQLRejectsSchemaChangedBeforeAdmission(t *testing.T) {
@@ -172,6 +199,16 @@ func TestPublicGraphQLRejectsSchemaChangedDuringSelectedPathPolling(t *testing.T
 	require.Equal(t, http.StatusOK, after.status, string(after.body))
 	require.NotContains(t, after.decoded, "errors")
 	require.Contains(t, string(after.body), path)
+}
+
+func labelQueryFixturePlan(t *testing.T, fixture fixtureVault) {
+	t.Helper()
+	path := filepath.Join(fixture.root, ".rhizome/ontology/schema.graphql")
+	sdl, err := os.ReadFile(path)
+	require.NoError(t, err)
+	labelled := strings.Replace(string(sdl), "type Plan\n", "type Plan @display(singular: \"Roadmap\")\n", 1)
+	require.NotEqual(t, string(sdl), labelled)
+	require.NoError(t, os.WriteFile(path, []byte(labelled), 0o644))
 }
 
 func renameQueryFixturePlan(t *testing.T, fixture fixtureVault) {
