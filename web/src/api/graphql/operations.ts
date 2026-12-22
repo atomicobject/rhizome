@@ -114,6 +114,9 @@ export const PUBLIC_NODE_IDENTITY_QUERY = /* GraphQL */ `
   }
 `;
 
+/** When a note's file last changed. Only for a vault with no `updatedAt` field of its own. */
+export const NOTE_CHANGED_FRAGMENT = "... on NoteNode { updatedAt }";
+
 export const PUBLIC_NODE_DETAIL_QUERY = /* GraphQL */ `
   query PublicNodeDetail($ref: String!, $nodeLimit: Int = 50, $edgeLimit: Int = 100) {
     node(ref: $ref) {
@@ -132,9 +135,7 @@ export const PUBLIC_NODE_DETAIL_QUERY = /* GraphQL */ `
       path
       title
       resolvedType
-      ... on NoteNode {
-        updatedAt
-      }
+      ${NOTE_CHANGED_FRAGMENT}
       locator {
         ref {
           ref

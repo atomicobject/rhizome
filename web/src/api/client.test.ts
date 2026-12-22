@@ -859,6 +859,35 @@ describe("api client", () => {
     expect(workspace.content.rendered?.rendered).toContain("# Spec");
   });
 
+  it("reads a note without its date when the vault's schema refuses the date", async () => {
+    vi.resetModules();
+    const client = await import("./client");
+
+    const refusal = {
+      data: null,
+      errors: [
+        {
+          message: 'Cannot query field "updatedAt" on type "NoteNode".',
+          extensions: { code: "GRAPHQL_VALIDATION_FAILED" },
+        },
+      ],
+    };
+
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) =>
+      Response.json(
+        String(init.body).includes("updatedAt") ? refusal : publicWorkspaceResponse("a.md"),
+      ),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(client.getNodeWorkspace("a.md")).resolves.toMatchObject({ requestedRef: "a.md" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await client.getNodeWorkspace("a.md");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
   it("reads a note whose path holds # by its serialized reference", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
