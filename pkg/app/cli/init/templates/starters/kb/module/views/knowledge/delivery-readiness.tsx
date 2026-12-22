@@ -15,7 +15,7 @@ import {
 } from "@rhizome/kit";
 import { ListChecks } from "lucide-react";
 import { inProduct } from "./lib/decisions.ts";
-import { CONFIDENCES, REQUESTS, coverage, phaseLabel, phaseSlug } from "./lib/delivery.ts";
+import { CONFIDENCES, REQUESTS, coverage, day, phaseLabel, phaseSlug } from "./lib/delivery.ts";
 import type { Phase, Tracked } from "./lib/delivery.ts";
 import { plural, sentence } from "./lib/labels.ts";
 import type { Data, K } from "./delivery-parts.tsx";
@@ -142,7 +142,8 @@ export function ReadinessTab({ k }: { k: K }) {
               `${plural(Number(d.state.iterations) || 0, "iteration")} completed. `}
             {d.state.lastIngestion && (
               <>
-                Sources were last added <DateValue value={d.state.lastIngestion} />.
+                Sources were last added{" "}
+                <DateValue value={day(d.state.lastIngestion) ?? d.state.lastIngestion} />.
               </>
             )}
           </span>

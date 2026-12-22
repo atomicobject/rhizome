@@ -326,7 +326,8 @@ export type Deliverable = {
   sync: Sync;
 };
 const stem = (path: string) => path.split("/").pop()!.replace(/\.md$/, "");
-const day = (stamp?: string | null) => stamp?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+/** The day a recorded note begins with, such as a run note's "2026-03-05 — processed …". */
+export const day = (stamp?: string | null) => stamp?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
 /** Expected deliverables per phase, then artifacts in that phase the list does not expect. An
  * artifact is stale when the graph took in sources after its last sync. */
 export function deliverables(expected: Expected[], arts: Art[], lastIngestion?: string, artifactsComplete = true) {

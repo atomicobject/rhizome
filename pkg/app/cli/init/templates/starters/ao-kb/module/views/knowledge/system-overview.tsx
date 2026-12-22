@@ -76,7 +76,8 @@ async function readGating() {
       ref: raw.ref,
       gates: q.gates,
       products: q.products,
-      headline: claim?.headline || claim?.title,
+      // Its own words where the model has them; without any, its title is only the claim it asks about.
+      headline: raw.title === q.slug ? claim?.headline || claim?.title : raw.title,
       open:
         !claim ||
         openQuestion({

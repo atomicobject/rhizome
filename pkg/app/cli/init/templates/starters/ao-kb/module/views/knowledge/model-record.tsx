@@ -265,7 +265,7 @@ function describe(
                 return {
                   ...recLine(rec, { detail: (r) => val(r, "text") ?? val(r, "note") }),
                   id: `question:${rec.key}`,
-                  title: claim ? name(claim) : inWords(rec.title),
+                  title: claim && rec.title === claimId ? name(claim) : inWords(rec.title),
                   what: "Open question",
                 };
               }),
