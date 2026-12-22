@@ -154,7 +154,7 @@ export function TasksWorkspace({
   const rail = (
     <WorkbenchSidebar title={sidebarTitle} titleHint={sidebarHint}>
       <AgentsRail active="tasks" />
-      <TasksRail allRuns={location.allRuns} tasks={report?.tasks ?? []} selected={location.task} />
+      <TasksRail allRuns={location.allRuns} tasks={report?.tasks} selected={location.task} />
     </WorkbenchSidebar>
   );
 
