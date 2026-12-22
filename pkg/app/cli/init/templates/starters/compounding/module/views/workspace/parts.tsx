@@ -491,12 +491,6 @@ export function ItemLeaf({
   const p = item?.proposal;
   const off = locked || !item;
 
-  const hand = async () => {
-    const text = await request([{ ref: itemRef, revision }]);
-    onAsked?.();
-    return text;
-  };
-
   // In the leaf and not in its foot, which has room for one line of actions.
   const inBatch: LeafFact = {
     label: "All at once",
@@ -537,7 +531,8 @@ export function ItemLeaf({
           label={finding ? START[known?.response ?? "fix"] : "Approve"}
           shortcut={key("Y") ?? null}
           disabled={off || Boolean(redrafted)}
-          text={hand}
+          text={() => request([{ ref: itemRef, revision }])}
+          onSent={onAsked}
         />
       )}
       {current && !finding && (

@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.60.0
   channel: dev
-  commit: e5233840b
+  commit: 9fa5be4dc
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -252,9 +252,9 @@ written:
   .rhizome/modules/compounding/views/workspace/compounding-item.yaml: 11445f67f5b303ac
   .rhizome/modules/compounding/views/workspace/item.tsx: 8f390fde959ffd48
   .rhizome/modules/compounding/views/workspace/mining.tsx: 8cb076f554c50dcf
-  .rhizome/modules/compounding/views/workspace/parts.tsx: 5692b338813e8406
+  .rhizome/modules/compounding/views/workspace/parts.tsx: 4c7149b020f6b757
   .rhizome/modules/compounding/views/workspace/stale.tsx: 355949294e762dd4
-  .rhizome/modules/compounding/views/workspace/workspace.tsx: b43fe4adae52940e
+  .rhizome/modules/compounding/views/workspace/workspace.tsx: 19e2799cc9eaddba
   .rhizome/modules/compounding/views/workspace/workspace.yaml: 5b1cba53e584d3c1
   .rhizome/modules/core/ontology/core.graphql: f428b3096d62bde1
   .rhizome/modules/core/recipes/core.yaml: b827188339002edb
@@ -274,7 +274,7 @@ written:
   docs/feature-areas/README.md: 4db58d08cb351500
   docs/reference/analysis/README.md: f440da110978dca2
   docs/reference/architecture/README.md: 0ab61f8d6baa118c
-  docs/reference/guides/compounding.md: 0f7f2efc69277c70
+  docs/reference/guides/compounding.md: 410e09f8a2f8d2e7
   docs/reference/guides/core-identity.md: 8a593f277edf2906
   docs/reference/guides/harness-capabilities.md: 08103bcfbaf38b6f
   docs/reference/guides/ontology-driven-transcript-ingestion.md: cde8f07831b4a5a5

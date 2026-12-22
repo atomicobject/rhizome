@@ -26,6 +26,8 @@ export type RequestButtonProps = {
   hint?: ReactNode;
   /** Classes for the two buttons, in the caller's button style. */
   buttonClassName: string;
+  /** Called once chat has the request or it is on the clipboard. */
+  onSent?: () => void;
   /** Hands the request to chat; rejects where there is no chat. */
   send: (text: string, mode: ChatMode) => Promise<void>;
 };
@@ -40,6 +42,7 @@ export function RequestButton({
   shortcut,
   hint,
   buttonClassName,
+  onSent,
   send,
 }: RequestButtonProps) {
   const action = useRequestAction();
@@ -126,6 +129,7 @@ export function RequestButton({
       if (chosen === "chat") {
         try {
           await send(request, mode);
+          onSent?.();
           setOutcome({
             alert: false,
             message: mode === "draft" ? "Drafted in Rhizome chat." : "Sent to Rhizome chat.",
@@ -139,6 +143,7 @@ export function RequestButton({
 
       try {
         await navigator.clipboard.writeText(request);
+        onSent?.();
         setOutcome({ alert: false, message: copied });
       } catch {
         setOutcome({

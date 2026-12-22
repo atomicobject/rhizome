@@ -1085,6 +1085,12 @@
   }
 }
 
+@container leaf-foot (max-width: 450px) {
+  .rz-leaf-foot:has(> :nth-child(4)) .rz-leaf-action > kbd {
+    display: none;
+  }
+}
+
 .rz-leaf-action[data-end],
 .rz-leaf-ask[data-end] {
   margin-left: auto;

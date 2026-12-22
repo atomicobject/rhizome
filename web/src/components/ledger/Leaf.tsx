@@ -211,6 +211,8 @@ export type AskProps = {
   /** `false` keeps it in line, for a request that is the record's main action, such as "Approve". */
   end?: boolean;
   disabled?: boolean;
+  /** Called once chat has the request or it is on the clipboard. */
+  onSent?: () => void;
 };
 
 /** Takes the open record to Rhizome chat. One "Ask" per leaf, at the end of the foot. */
@@ -226,6 +228,7 @@ export function Ask({
   ),
   end = true,
   disabled,
+  onSent,
   send,
 }: AskProps & { send: (text: string, mode: ChatMode) => Promise<void> }) {
   return (
@@ -235,6 +238,7 @@ export function Ask({
         mode={mode}
         label={label}
         disabled={disabled}
+        onSent={onSent}
         send={send}
         shortcut={shortcut ?? undefined}
         icon={icon}

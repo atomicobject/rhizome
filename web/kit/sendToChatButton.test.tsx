@@ -72,12 +72,15 @@ it("copies the request where there is no chat", async () => {
   const write = stubClipboard(async () => undefined);
   const kit = await standaloneKit();
 
-  render(<kit.SendToChatButton text="Prepare a brief" mode="draft" />);
+  const onSent = vi.fn();
+
+  render(<kit.SendToChatButton text="Prepare a brief" mode="draft" onSent={onSent} />);
   fireEvent.click(screen.getByRole("button", { name: "Draft in Rhizome chat" }));
   expect(await screen.findByRole("status")).toHaveTextContent(
     "Rhizome chat is not available here, so the request was copied.",
   );
   expect(write).toHaveBeenCalledWith("Prepare a brief");
+  expect(onSent).toHaveBeenCalledOnce();
   // Falling back to a copy does not change the person's choice.
   expect(screen.getByRole("button", { name: "Draft in Rhizome chat" })).toBeVisible();
 });
@@ -123,12 +126,17 @@ it("makes a choice from any button's menu every button's default, and remembers 
 it("shows the request to copy by hand when the clipboard refuses, and a build failure", async () => {
   stubClipboard(async () => Promise.reject(new Error("denied")));
   const kit = await standaloneKit();
-  const { rerender } = render(<kit.SendToChatButton text={async () => "Built request"} />);
+  const onSent = vi.fn();
+
+  const { rerender } = render(
+    <kit.SendToChatButton text={async () => "Built request"} onSent={onSent} />,
+  );
 
   fireEvent.click(screen.getByRole("button", { name: "More ways to use this request" }));
   fireEvent.click(screen.getByRole("menuitemradio", { name: "Copy request" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not copy.");
   expect(screen.getByRole("textbox", { name: "Request" })).toHaveValue("Built request");
+  expect(onSent).not.toHaveBeenCalled();
 
   rerender(<kit.SendToChatButton text={async () => Promise.reject(new Error("stale item"))} />);
   fireEvent.click(screen.getByRole("button", { name: "Copy request" }));

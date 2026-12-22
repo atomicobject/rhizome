@@ -332,11 +332,6 @@ export default function Workspace() {
       )
     );
 
-  const askAll = async () => {
-    const text = await request(batch.map((x) => ({ ref: x.ref, revision: revisionOf(x) })));
-    setAsked((set) => new Set([...set, ...batch.map((x) => x.ref)]));
-    return text;
-  };
   const nothing =
     !report.error &&
     !check.error &&
@@ -397,7 +392,10 @@ export default function Workspace() {
                     size="sm"
                     disabled={!batch.length || locked}
                     label={all || "All sent"}
-                    text={askAll}
+                    text={() =>
+                      request(batch.map((x) => ({ ref: x.ref, revision: revisionOf(x) })))
+                    }
+                    onSent={() => setAsked((set) => new Set([...set, ...batch.map((x) => x.ref)]))}
                   />
                 )
               }
