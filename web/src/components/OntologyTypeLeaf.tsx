@@ -9,6 +9,7 @@ import { Leaf, LeafItem, type LeafProps, Mark, Section } from "./ledger";
 import { notifyLocationChange } from "./locationStore";
 import { type OpenNote, useNotePreviewTrigger } from "./notePreview/NoteLinkPreview";
 import { buildNotesPath } from "./notesRoute";
+import { PathText } from "./PathText";
 import { buildOntologyPath } from "./ontologyRoute";
 import { implementors, isRelation, ontologyEntries, referencesTo } from "./ontologyTypes";
 import type { OntologyEntry } from "./ontologyTypes";
@@ -164,7 +165,7 @@ function Example({ note }: { note: OntologyNoteListItem }) {
 
   return (
     <LeafItem
-      detail={<code className="type-path">{note.path}</code>}
+      detail={<PathText path={note.path} />}
       note={note.hasIssues ? <span className="rz-failure">Has problems</span> : undefined}
     >
       <a
@@ -185,7 +186,7 @@ function Codes({ values }: { values: readonly string[] }) {
     <ul className="type-codes">
       {values.map((value) => (
         <li key={value}>
-          <code>{value}</code>
+          <PathText path={value} />
         </li>
       ))}
     </ul>

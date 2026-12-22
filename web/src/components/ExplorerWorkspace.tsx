@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { FolderOpen } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ApiError,
   getFileView,
   getFolderGraph,
   getLocalGraph,
@@ -18,8 +19,11 @@ import { useDebouncedValue, useFolderExplorer } from "./useFolderExplorer";
 import { folderSearchMatches } from "./folderSearchMatches";
 import { useExplorerGraph, useRevealRail } from "./explorerGraph";
 import { ExplorerHeader } from "./ExplorerHeader";
+import { FileLeaf } from "./FileLeaf";
 import { buildTypeColors, graphNodeNavigationTarget, type GraphScope } from "./graphViewShared";
 import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
+import { Section, sectionStatus } from "./ledger";
+import { PathText } from "./PathText";
 import { TreeList } from "./TreeList";
 import { useExplorerListings } from "./useExplorerListings";
 import { WorkbenchSidebar } from "./WorkbenchSidebar";
@@ -88,6 +92,7 @@ export function ExplorerWorkspace({
   });
 
   const file: FileView | null = selection.kind === "file" ? (fileQuery.data ?? null) : null;
+  const missing = fileQuery.error instanceof ApiError && fileQuery.error.status === 404;
 
   const globalGraphQuery = useQuery({
     queryKey: queryKeys.graph.folders(),
@@ -126,6 +131,11 @@ export function ExplorerWorkspace({
   const graphQuery = selection.kind === "file" ? localGraphQuery : globalGraphQuery;
   const graph = selection.kind === "file" ? (localGraphQuery.data ?? EMPTY_GRAPH) : folderGraph;
   const atRoot = selection.kind !== "file";
+
+  // The server refuses to draw a file it does not index, and asking again would not help.
+  const offGraph =
+    !graphQuery.data && graphQuery.error instanceof ApiError && graphQuery.error.status < 500;
+
   const [displaySlot, setDisplaySlot] = useState<HTMLDivElement | null>(null);
 
   const graphScope: GraphScope =
@@ -395,9 +405,9 @@ export function ExplorerWorkspace({
       <div className="workbench__panel workspace--explorer">
         <ExplorerHeader
           graph={drawn.sourceGraph ?? graph}
-          filePath={selection.kind === "file" ? selection.path : undefined}
           focusedPath={selection.kind === "module" ? selection.path : undefined}
           graphScopeLabel={graphScopeLabel}
+          onShowAll={onVaultRootClick}
           displaySlot={setDisplaySlot}
           searchActive={searchActive}
           searching={searching}
@@ -425,10 +435,19 @@ export function ExplorerWorkspace({
                   <div className="graph-notice-title">Loading graph</div>
                   <div className="graph-notice-body">Preparing graph workspace…</div>
                 </div>
+              ) : offGraph ? (
+                <div className="graph-notice" role="status">
+                  <div className="graph-notice-title">Not in the graph</div>
+                  <div className="graph-notice-body">
+                    {missing
+                      ? "There is no file here to draw links for."
+                      : "The graph holds notes and code files. This file is neither, so it has no links to draw."}
+                  </div>
+                </div>
               ) : graphQuery.isError && !graphQuery.data ? (
                 <div className="graph-notice" role="alert">
                   <div className="graph-notice-title">Graph unavailable</div>
-                  <button type="button" onClick={() => graphQuery.refetch()}>
+                  <button type="button" className="button" onClick={() => graphQuery.refetch()}>
                     Retry
                   </button>
                 </div>
@@ -475,55 +494,47 @@ export function ExplorerWorkspace({
             </div>
           </section>
 
-          {hasPanel &&
-            (fileQuery.isPending && !fileQuery.data ? (
-              <section className="explorer-pane" role="status">
-                <div className="explorer-pane__header">
-                  <div className="explorer-pane__head-main">
-                    <span className="explorer-pane__label">Loading</span>
-                    <h2>Preparing pane…</h2>
-                  </div>
-                </div>
-              </section>
-            ) : fileQuery.isError && !fileQuery.data ? (
-              <section className="explorer-pane" role="alert">
-                <div className="explorer-pane__header">
-                  <div className="explorer-pane__head-main">
-                    <span className="explorer-pane__label">Unavailable</span>
-                    <h2>Could not load selection</h2>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void fileQuery.refetch();
-                    }}
-                  >
-                    Retry
-                  </button>
-                </div>
-              </section>
-            ) : (
-              <Suspense
-                fallback={
-                  <section className="explorer-pane">
-                    <div className="explorer-pane__header">
-                      <div className="explorer-pane__head-main">
-                        <span className="explorer-pane__label">Loading</span>
-                        <h2>Preparing pane…</h2>
-                      </div>
-                    </div>
-                  </section>
-                }
-              >
-                <FilePanel
-                  file={file}
-                  graph={drawn.sourceGraph ?? graph}
-                  line={selectedLine}
+          {hasPanel && (
+            <section className="explorer-pane" aria-label="File">
+              {file ? (
+                <Suspense
+                  fallback={
+                    <FileLeaf
+                      path={selection.path}
+                      onClose={closePanel}
+                      status={{ status: "loading" }}
+                    />
+                  }
+                >
+                  <FilePanel
+                    file={file}
+                    graph={drawn.sourceGraph ?? graph}
+                    line={selectedLine}
+                    onClose={closePanel}
+                    onSelectFile={onSelectFile}
+                  />
+                </Suspense>
+              ) : missing ? (
+                <FileLeaf
+                  kind="File"
+                  path={selection.path}
                   onClose={closePanel}
-                  onSelectFile={onSelectFile}
+                  facts={[{ label: "Path", value: <PathText path={selection.path} /> }]}
+                >
+                  <Section
+                    title="Source"
+                    empty="No file is at this path. It may have been moved, renamed, or deleted."
+                  />
+                </FileLeaf>
+              ) : (
+                <FileLeaf
+                  path={selection.path}
+                  onClose={closePanel}
+                  status={sectionStatus(fileQuery)}
                 />
-              </Suspense>
-            ))}
+              )}
+            </section>
+          )}
         </div>
       </div>
     </div>

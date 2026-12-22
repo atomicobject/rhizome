@@ -9,17 +9,20 @@ export function isNoteTarget(path: string, kind?: string): boolean {
   return /\.(?:md|html?)$/i.test(barePath);
 }
 
-export function openNoteWorkspace(path: string) {
+function noteHref(path: string) {
   const hashIndex = path.indexOf("#");
   const notePath = hashIndex >= 0 ? path.slice(0, hashIndex) : path;
   const noteHash = hashIndex >= 0 ? path.slice(hashIndex) : "";
-  const params = new URLSearchParams();
-  params.set("note", notePath);
-  window.history.pushState(
-    {},
-    "",
-    `${NOTES_ROOT_PATH}?${params.toString()}${encodeURLFragment(noteHash)}`,
-  );
+
+  return `${NOTES_ROOT_PATH}?${new URLSearchParams({ note: notePath })}${encodeURLFragment(noteHash)}`;
+}
+
+/** Where a file opens: a note in Notes, and anything else beside its graph. */
+export const explorerHref = (path: string, kind?: string) =>
+  isNoteTarget(path, kind) ? noteHref(path) : `/explorer?${new URLSearchParams({ file: path })}`;
+
+export function openNoteWorkspace(path: string) {
+  window.history.pushState({}, "", noteHref(path));
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
 

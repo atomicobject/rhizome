@@ -7,8 +7,9 @@ import { folderCoverage } from "./explorerNavigation";
 type Props = {
   graph: GraphResponse;
   focusedPath?: string;
-  filePath?: string;
   graphScopeLabel: string;
+  /** Back from a folder to the whole vault. */
+  onShowAll: () => void;
   displaySlot: (element: HTMLDivElement | null) => void;
   searchActive: boolean;
   searching: boolean;
@@ -30,8 +31,8 @@ type Props = {
 export function ExplorerHeader({
   graph,
   focusedPath,
-  filePath,
   graphScopeLabel,
+  onShowAll,
   displaySlot: setDisplaySlot,
   searchActive,
   searching,
@@ -56,12 +57,15 @@ export function ExplorerHeader({
       ? graph.nodes.filter((n) => (n.notePath || n.path || "").startsWith(`${path}/`))
       : graph.nodes;
 
-    const count = (kind: string) =>
-      nodes.filter((n) => n.kind === kind).length.toLocaleString("en-US");
+    const count = (kind: string, one: string) => {
+      const total = nodes.filter((n) => n.kind === kind).length;
+
+      return `${total.toLocaleString("en-US")} ${one}${total === 1 ? "" : "s"}`;
+    };
 
     return (
       <>
-        <span>{count("note")} notes</span> <span>· {count("code")} code files</span>
+        <span>{count("note", "note")}</span> <span>· {count("code", "code file")}</span>
       </>
     );
   };
@@ -69,22 +73,26 @@ export function ExplorerHeader({
   return (
     <ViewHeader
       className="explorer-header"
-      title="Explorer"
+      lead={
+        focusedPath && (
+          <>
+            <button type="button" className="view-header__back" onClick={onShowAll}>
+              Explorer
+            </button>
+            <span className="view-header__crumb" aria-hidden="true">
+              /
+            </span>
+          </>
+        )
+      }
+      title={focusedPath ? focusedPath.split("/").at(-1) : "Explorer"}
+      titleHint={focusedPath}
       count={graph.nodes.length ? counts(focusedPath) : undefined}
       about={
         <>
           <span>{`${graphScopeLabel}. ${folderCoverage(graph)}`}</span>
           {focusedPath && <span>{counts()} in all.</span>}
         </>
-      }
-      facts={
-        (filePath || focusedPath) && (
-          <span className="view-header__fact" title={filePath ?? focusedPath}>
-            {filePath
-              ? `${filePath.split("/").pop()} neighbourhood`
-              : focusedPath?.split("/").join(" / ")}
-          </span>
-        )
       }
       tools={
         <>
@@ -167,7 +175,12 @@ export function ExplorerHeader({
                       setShowSuggestions(false);
                     }}
                   >
-                    <span className="explorer-suggestions__path">{suggestion.path}</span>
+                    <span className="explorer-suggestions__name">
+                      {suggestion.path?.split("/").at(-1)}
+                    </span>{" "}
+                    <span className="explorer-suggestions__path" title={suggestion.path}>
+                      {suggestion.path?.split("/").slice(0, -1).join("/")}
+                    </span>{" "}
                     <span className="explorer-suggestions__kind">{suggestion.kind}</span>
                   </button>
                 ))}
