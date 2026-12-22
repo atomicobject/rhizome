@@ -56,6 +56,22 @@ describe("complete folder model", () => {
       relationLabel: "1 note–code links",
     });
   });
+  it("formats a label per drawn edge, not per link", () => {
+    const notes = Array.from({ length: 200 }, (_, i) => note(`docs/${i}.md`));
+
+    const tree = buildFolderTree({
+      nodes: [...notes, code("src/a.ts")],
+      edges: notes.map(({ id }) => ({ source: id, target: "code:src/a.ts", kind: "mentions" })),
+    });
+
+    const format = vi.spyOn(Number.prototype, "toLocaleString");
+    const graph = visibleFolderGraph(tree, state(), color);
+    const formatted = format.mock.calls.length;
+    format.mockRestore();
+
+    expect(graph.edges.at(-1)?.relationLabel).toBe("200 note–code links");
+    expect(formatted).toBeLessThan(30);
+  });
   it("budgets children without losing any file and reveals another bounded batch", () => {
     const tree = buildFolderTree({
       nodes: Array.from({ length: 40 }, (_, i) => code(`src/part${i}/a.ts`)),
