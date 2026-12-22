@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	anchors "github.com/atomicobject/rhizome/pkg/anchors"
@@ -415,18 +414,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		ontologyChanged = noteStrings(d.CompleteNotePaths())
 	}
 	ontologyQueue := newOntologyDeltaDirtyMarker(store, writer, request, result.Notes.ChangedPaths, result.Notes.DeletedPaths, tickets, &markedOntologyGlobal)
-	err = indexingperf.RunPhase(ctx, "sync_ontology", func(ctx context.Context) error {
-		var err error
-		if len(inPlacePaths) > 0 && slices.Equal(ontologyChanged, inPlacePaths) && len(result.Notes.DeletedPaths) == 0 {
-			result.Ontology, err = ontology.SyncPublishedNoteEdits(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, ontologyQueue, inPlacePaths)
-		} else {
-			result.Ontology, err = ontology.SyncPublishedPathsWithOptions(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, ontologyQueue, ontologyChanged, result.Notes.DeletedPaths, ontology.SyncOptions{
-				RetiredRoots: d.retiredOntologyRoots(),
-				ForceRebind:  d.Recovery,
-			})
-		}
-		return err
-	})
+	result.Ontology, err = syncPublishedOntology(ctx, request, d, store, ontologyQueue, ontologyChanged, result.Notes.DeletedPaths, inPlacePaths)
 	var ontologyErr error
 	if err != nil {
 		ontologyErr = fmt.Errorf("sync structural ontology: %w", err)
@@ -503,19 +491,9 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 			return result, fmt.Errorf("acknowledge structural ownership: %w", err)
 		}
 	}
-	if d.FullDiscovery && (request.ParserConfigHash != "" || request.ScopeConfigHash != "") {
-		if err := writer.SubmitMaintenance(ctx, func(ctx context.Context) error {
-			if request.ParserConfigHash != "" {
-				if err := store.SetMetadata(ctx, sqlite.MetaKeyParserConfigHash, request.ParserConfigHash); err != nil {
-					return err
-				}
-			}
-			if request.ScopeConfigHash != "" {
-				return store.SetScopeConfigHash(ctx, request.ScopeConfigHash)
-			}
-			return nil
-		}); err != nil {
-			return result, fmt.Errorf("stamp structural configuration hashes: %w", err)
+	if d.FullDiscovery {
+		if err := stampConfigHashes(ctx, store, writer, request); err != nil {
+			return result, err
 		}
 	}
 	return result, nil
