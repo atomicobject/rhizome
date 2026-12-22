@@ -1039,7 +1039,7 @@
 }
 
 .rz-leaf-action[data-end],
-.rz-leaf-ask {
+.rz-leaf-ask[data-end] {
   margin-left: auto;
 }
 
