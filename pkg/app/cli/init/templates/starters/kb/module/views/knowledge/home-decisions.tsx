@@ -1,18 +1,18 @@
-// Decision check's search: the decisions a name or a topic finds, the ones that hold now first and
-// the ones replaced since below them. The search matches decision names in the orientation query;
-// the decisions it matched then get the decision scope read (dates and supersedes links, no
-// bodies; SPEC-0135 R5).
+// Decision check's search: the decisions a name or a topic finds, the ones that hold now first, then
+// the ones not known to hold, and the ones replaced since below them. The search matches decision
+// names in the orientation query; the decisions it matched then get the decision scope read (status,
+// dates and supersedes links, no bodies; SPEC-0135 R5).
 import { Fragment, useMemo } from "react";
 import type { ReactNode } from "react";
 import { Answer, Band, Empty, Mark, Row, sectionStatus } from "@rhizome/kit";
 import type { LedgerProps } from "@rhizome/kit";
 import { claimCite } from "./lib/cite.ts";
-import { nameMatches, nameSearchParams } from "./lib/decisions.ts";
+import { doubt, nameMatches, nameSearchParams } from "./lib/decisions.ts";
 import { plural } from "./lib/labels.ts";
 import { laterThan, monthOf, replacementsOf, shortDate } from "./lib/replacements.ts";
 import type { OAssertion, OConcept, Site } from "./lib/site.ts";
 import { ClaimLeaf, PageLink } from "./leaves.tsx";
-import { DateValue } from "./parts.tsx";
+import { DateValue, today } from "./parts.tsx";
 import { useFold } from "./sheet.tsx";
 import { label, useDecisionScope, useSite } from "./site/data.tsx";
 import type { DecisionRecord } from "./site/data.tsx";
@@ -55,17 +55,22 @@ export function useFoundDecisions(term: string, concept: string): Listing {
     site,
   );
   const { all } = scoped;
-  const { holding, replaced } = useMemo(() => {
+  // A replacement that was not read could be the one that ends it.
+  const why = (a: DecisionRecord) =>
+    doubt(a, today()) ?? (scoped.short ? "May have been replaced" : undefined);
+  const { unreplaced, replaced } = useMemo(() => {
     const byPath = new Map((scoped.records ?? []).map((a) => [a.path, a]));
     const gone = new Set(all.map((r) => r.replaced.path));
     const found = named
       .flatMap((a) => byPath.get(a.path) ?? [])
       .sort((a, b) => (b.validFrom ?? "").localeCompare(a.validFrom ?? ""));
     return {
-      holding: found.filter((a) => !gone.has(a.path)),
+      unreplaced: found.filter((a) => !gone.has(a.path)),
       replaced: found.filter((a) => gone.has(a.path)),
     };
   }, [named, scoped.records, all]);
+  const holding = unreplaced.filter((a) => !why(a));
+  const unsettled = unreplaced.filter(why);
   const fold = useFold("item", (id) => replaced.some((a) => a.path === id), true);
   const n = named.length;
   const about = [
@@ -77,7 +82,9 @@ export function useFoundDecisions(term: string, concept: string): Listing {
 
   const row = (a: DecisionRecord) => {
     const by = replacementsOf(a.path, all).find((r) => r.replaced.path === a.path)?.current;
-    const head = by && !scoped.short ? laterThan(by.path, all).at(-1)?.current : undefined;
+    const last = by && laterThan(by.path, all).at(-1)?.current;
+    const head = last && !why(last) ? last : undefined;
+    const open = by ? undefined : why(a);
     return (
       <Row
         key={a.path}
@@ -87,20 +94,21 @@ export function useFoundDecisions(term: string, concept: string): Listing {
         mark={
           <Mark
             kind="decision"
-            fill={by ? "dashed" : "done"}
-            label={by ? "Replaced" : "Holds now"}
+            fill={by ? "dashed" : open ? "ring" : "done"}
+            label={by ? "Replaced" : (open ?? "Holds now")}
           />
         }
         title={label(a)}
         wrap
         detail={
-          by &&
-          [
-            `Replaced by the ${monthOf(by.validFrom) ?? "later"} ${kindWord(by)}`,
-            head && `the ${monthOf(head.validFrom) ?? "later"} ${kindWord(head)} holds now`,
-          ]
-            .filter(Boolean)
-            .join("; ")
+          by
+            ? [
+                `Replaced by the ${monthOf(by.validFrom) ?? "later"} ${kindWord(by)}`,
+                head && `the ${monthOf(head.validFrom) ?? "later"} ${kindWord(head)} holds now`,
+              ]
+                .filter(Boolean)
+                .join("; ")
+            : open
         }
         {...claimCite({ ...a, title: label(a) })}
       >
@@ -112,7 +120,7 @@ export function useFoundDecisions(term: string, concept: string): Listing {
   return {
     label: "Decisions found",
     what: "decisions",
-    ids: [...holding, ...(fold.open ? replaced : [])].map((a) => a.path),
+    ids: [...holding, ...unsettled, ...(fold.open ? replaced : [])].map((a) => a.path),
     status: sectionStatus(query, ...(n ? [scoped.query] : [])),
     partial: scoped.short
       ? "Some of these decisions could not be read in full, so a replacement may be missing."
@@ -127,10 +135,20 @@ export function useFoundDecisions(term: string, concept: string): Listing {
         mark={<Mark kind="decision" fill="done" label="Decisions" />}
         verdict={`${plural(n, "decision")} ${about}.`}
         after={
-          replaced.length > 0 &&
-          (holding.length
-            ? `${holding.length} ${holding.length === 1 ? "holds" : "hold"} now; ${replaced.length} ${replaced.length === 1 ? "has" : "have"} been replaced.`
-            : `${replaced.length === 1 ? "It has" : "All have"} been replaced by a decision this search does not name.`)
+          unreplaced.length
+            ? holding.length < n &&
+              `${[
+                holding.length &&
+                  `${holding.length} ${holding.length === 1 ? "holds" : "hold"} now`,
+                unsettled.length &&
+                  `${unsettled.length} ${unsettled.length === 1 ? "is" : "are"} not known to hold`,
+                replaced.length &&
+                  `${replaced.length} ${replaced.length === 1 ? "has" : "have"} been replaced`,
+              ]
+                .filter(Boolean)
+                .join("; ")}.`
+            : replaced.length > 0 &&
+              `${replaced.length === 1 ? "It has" : "All have"} been replaced by a decision this search does not name.`
         }
         action={
           <PageLink view="kb.assertions" params={nameSearchParams(term, concept)}>
@@ -141,24 +159,33 @@ export function useFoundDecisions(term: string, concept: string): Listing {
     ),
     leafOf: (path) => {
       const claim = site?.byPath.get(path) as OAssertion | undefined;
+      const read = scoped.records?.find((a) => a.path === path);
+      const open = read && why(read);
       return (
         claim &&
         site && (
           <ClaimLeaf
-            claim={{ ...claim, validFrom: scoped.records?.find((a) => a.path === path)?.validFrom }}
+            claim={{
+              ...claim,
+              status: read?.status,
+              validFrom: read?.validFrom,
+              validUntil: read?.validUntil,
+            }}
             site={site}
             all={all as never}
-            states={replaced.some((a) => a.path === path) ? ["Replaced"] : []}
+            states={replaced.some((a) => a.path === path) ? ["Replaced"] : open ? [open] : []}
           />
         )
       );
     },
     children: (
       <>
-        {replaced.length > 0 && holding.length > 0 && (
+        {holding.length > 0 && holding.length < n && (
           <Band title="Holds now" count={holding.length} />
         )}
         {holding.map(row)}
+        {unsettled.length > 0 && <Band title="Not known to hold" count={unsettled.length} />}
+        {unsettled.map(row)}
         {replaced.length > 0 && (
           <Fragment key="replaced">
             <Band

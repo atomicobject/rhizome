@@ -98,7 +98,10 @@ export type DecisionRecord = Superseding & {
   headline?: string | null;
   kind?: string | null;
   confidence?: string | null;
+  status?: string | null;
   validFrom?: string | null;
+  validUntil?: string | null;
+  withdrawnAt?: string | null;
   provenanceSource?: string | null;
 };
 /** The decision scope read (R5) for `paths`: their dates and supersedes links, then the records at

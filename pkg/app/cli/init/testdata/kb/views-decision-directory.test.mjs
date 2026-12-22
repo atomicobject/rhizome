@@ -15,6 +15,7 @@ import {
   unreadEnds,
 } from "../../templates/starters/kb/module/views/knowledge/lib/replacements.ts";
 import {
+  doubt,
   logEntryKey,
   loggedReplacement,
   nameMatches,
@@ -55,6 +56,21 @@ test("replacements read supersedes edges newest first, once each", () => {
   assert.equal(pairFor(all, [a, c]), undefined);
   assert.equal(pairFor(all, [], "d.md").current.path, "c.md");
   assert.equal(pairFor(all, [a, b], "missing.md"), undefined);
+});
+
+test("a decision holds now only when its status says so and its dates include today", () => {
+  const day = "2026-06-01";
+  for (const [decision, expected] of [
+    [{ status: "active" }, undefined],
+    [{ status: "Accepted", validFrom: "2026-06-01", validUntil: "2026-06-01" }, undefined],
+    [{ status: "active", validUntil: "2026-05-31" }, "Expired"],
+    [{ status: "active", validFrom: "2026-06-02" }, "Not in force yet"],
+    [{ status: "active", withdrawnAt: "2026-05-01" }, "Withdrawn"],
+    [{ status: "superseded" }, "Superseded"],
+    [{ status: "draft" }, "Draft"],
+    [{ status: null }, "No status recorded"],
+  ])
+    assert.equal(doubt(decision, day), expected, JSON.stringify(decision));
 });
 
 test("shared evidence compares the origins and passages two claims record", () => {
