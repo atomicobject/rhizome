@@ -108,6 +108,12 @@
     opacity: 1;
   }
 
+  /* Room for Move, now that it always shows. */
+  .configured-card--board .configured-card__foot,
+  .configured-card--inline > .configured-card__end {
+    padding-right: 34px;
+  }
+
   .configured-view__bulk-bar {
     max-height: 34dvh;
     overflow-y: auto;
