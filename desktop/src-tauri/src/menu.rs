@@ -438,6 +438,30 @@ pub fn refresh_panels(app: &AppHandle) {
     }
 }
 
+/// macOS matches the typed character, so ⌘+ (⇧⌘=, or the number pad's plus)
+/// needs its own item beside ⌘=.
+const ZOOM_IN_PLUS: &str = "zoom-in-plus";
+
+/// Keeps the second Zoom In out of the menu; its key still works.
+#[cfg(target_os = "macos")]
+fn hide_zoom_in_plus() {
+    use objc2_app_kit::NSApplication;
+    use objc2_foundation::MainThreadMarker;
+    let Some(menu) =
+        MainThreadMarker::new().and_then(|main| NSApplication::sharedApplication(main).mainMenu())
+    else {
+        return;
+    };
+    for item in menu.itemArray().iter().filter_map(|item| item.submenu()) {
+        for item in item.itemArray().iter() {
+            if item.keyEquivalent().to_string() == "+" {
+                item.setAllowsKeyEquivalentWhenHidden(true);
+                item.setHidden(true);
+            }
+        }
+    }
+}
+
 fn change_zoom(app: &AppHandle, step: Step, window: Option<Window>) {
     if let (Err(message), Some(window)) = (zoom::change(app, step), window) {
         app.state::<Panes>().deliver(
@@ -612,6 +636,14 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
     #[cfg(not(target_os = "macos"))]
     let fullscreen = item("fullscreen", "Toggle Full Screen", true)?;
     let zoom_in = item("zoom-in", "Zoom In", true)?;
+    #[cfg(target_os = "macos")]
+    let zoom_in_plus = MenuItem::with_id(
+        app,
+        ZOOM_IN_PLUS,
+        "Zoom In",
+        true,
+        Some("CmdOrCtrl+NumpadAdd"),
+    )?;
     let zoom_out = item("zoom-out", "Zoom Out", true)?;
     let zoom_reset = item("zoom-reset", "Actual Size", true)?;
     let view_menu = Submenu::with_items(
@@ -627,6 +659,8 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
             &theme_menu,
             &PredefinedMenuItem::separator(app)?,
             &zoom_in,
+            #[cfg(target_os = "macos")]
+            &zoom_in_plus,
             &zoom_out,
             &zoom_reset,
             &PredefinedMenuItem::separator(app)?,
@@ -685,6 +719,8 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
             &help_menu,
         ],
     )?)?;
+    #[cfg(target_os = "macos")]
+    hide_zoom_in_plus();
     app.manage(ShortcutItems(shortcuts));
     app.on_menu_event(|app, event| dispatch(app, event.id().as_ref(), focused_window(app)));
     Ok(())
@@ -755,7 +791,7 @@ fn dispatch(app: &AppHandle, id: &str, window: Option<Window>) {
             }
         }
         "sidebar" => toggle_sidebar(app, window),
-        "zoom-in" => change_zoom(app, Step::In, window),
+        "zoom-in" | ZOOM_IN_PLUS => change_zoom(app, Step::In, window),
         "zoom-out" => change_zoom(app, Step::Out, window),
         "zoom-reset" => change_zoom(app, Step::Reset, window),
         "chat" => {

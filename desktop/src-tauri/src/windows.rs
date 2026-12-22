@@ -211,13 +211,12 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
     let expected = pane.expected.clone();
     app.state::<Panes>().insert(label.clone(), pane);
 
-    let zoom = zoom::factor(app);
     let shell = shell_label(&label);
     let shell_builder = WebviewBuilder::new(&shell, WebviewUrl::App("index.html".into()));
     #[cfg(target_os = "linux")]
     let shell_builder = shell_builder.initialization_script(page::PINCH_GUARD);
     #[cfg(target_os = "macos")]
-    let shell_builder = shell_builder.initialization_script(zoom::shell_style(zoom));
+    let shell_builder = shell_builder.initialization_script(zoom::shell_style(zoom::factor(app)));
     let shell_view = window.add_child(
         shell_builder
             .disable_drag_drop_handler()
@@ -236,7 +235,7 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
         LogicalPosition::new(0.0, 0.0),
         LogicalSize::new(width, height),
     )?;
-    zoom::apply(&shell_view, zoom)?;
+    zoom::apply(&shell_view)?;
     crate::startup_stage("shell webview created");
     crate::menu::install_shortcuts(&shell_view).inspect_err(|_| discard_failed_window(&window))?;
     #[cfg(target_os = "linux")]
@@ -370,7 +369,7 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
         LogicalPosition::new(0.0, 0.0),
         LogicalSize::new(1.0, 1.0),
     )?;
-    zoom::apply(&content, zoom)?;
+    zoom::apply(&content)?;
     crate::startup_stage("content webview created");
     #[cfg(target_os = "linux")]
     crate::linux_webviews::mount_overlay(&content)?;

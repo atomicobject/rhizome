@@ -110,7 +110,7 @@ fn ensure_view(window: &Window) -> Result<Webview, String> {
         // A concurrent request may have created and hooked it first.
         Err(error) => return window.get_webview(&finder).ok_or(error.to_string()),
     };
-    let _ = zoom::apply(&view, zoom::factor(window.app_handle()));
+    let _ = zoom::apply(&view);
     if let Err(error) = crate::menu::install_shortcuts(&view) {
         let _ = view.close();
         return Err(error.to_string());

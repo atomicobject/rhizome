@@ -77,16 +77,16 @@ pub fn change(app: &AppHandle, step: Step) -> Result<(), String> {
     }
     let handle = app.clone();
     app.run_on_main_thread(move || {
-        let factor = factor(&handle);
         for view in handle.webviews().values() {
-            let _ = apply(view, factor);
+            let _ = apply(view);
         }
     })
     .map_err(|error| error.to_string())
 }
 
-/// Shows `view` at the display size. New webviews start at 100%.
-pub fn apply(view: &Webview, factor: f64) -> tauri::Result<()> {
+/// Shows `view` at the saved display size. New webviews start at 100%.
+pub fn apply(view: &Webview) -> tauri::Result<()> {
+    let factor = factor(view.app_handle());
     #[cfg(target_os = "macos")]
     if view.label().starts_with("shell-") {
         view.eval(shell_style(factor))?;

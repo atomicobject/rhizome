@@ -131,17 +131,15 @@ body,
 .shell[data-macos="true"] .toolbar-start {
   padding-left: calc(72px / var(--zoom, 1));
 }
-html[data-platform="linux"] .toolbar-viewport {
+/* Set by main.tsx when the window can be narrower than the toolbar. */
+html[data-compact] .toolbar-viewport {
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: thin;
 }
-html[data-platform="linux"] .toolbar {
+html[data-compact] .toolbar {
   min-width: 480px;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-}
-html[data-platform="linux"] .toolbar-start {
-  padding-left: 0;
 }
 .toolbar-end {
   justify-content: flex-end;
@@ -418,10 +416,10 @@ html[data-platform="linux"] .toolbar-start {
   }
 }
 @media (max-width: 1180px) {
-  html[data-platform="linux"] .toolbar {
+  html[data-compact] .toolbar {
     grid-template-columns: minmax(0, 1fr) auto max-content;
   }
-  html[data-platform="linux"] .toolbar-pill {
+  html[data-compact] .toolbar-pill {
     max-width: 140px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -435,22 +433,22 @@ html[data-platform="linux"] .toolbar-start {
   .page-search {
     min-width: 56px;
   }
-  html[data-platform="linux"] .page-search {
+  html[data-compact] .page-search {
     flex-basis: 26px;
     min-width: 26px;
   }
-  html[data-platform="linux"] .page-search:not(:focus-within) {
+  html[data-compact] .page-search:not(:focus-within) {
     flex: 0 0 26px;
     max-width: 26px;
   }
-  html[data-platform="linux"] .page-search:not(:focus-within) input {
+  html[data-compact] .page-search:not(:focus-within) input {
     padding: 0;
     color: transparent;
   }
-  html[data-platform="linux"] .page-search:not(:focus-within) input::placeholder {
+  html[data-compact] .page-search:not(:focus-within) input::placeholder {
     color: transparent;
   }
-  html[data-platform="linux"] .page-search:not(:focus-within) .compact-search-icon {
+  html[data-compact] .page-search:not(:focus-within) .compact-search-icon {
     display: block;
     position: absolute;
     top: 5px;
@@ -462,7 +460,7 @@ html[data-platform="linux"] .toolbar-start {
     stroke-width: 1.5;
     pointer-events: none;
   }
-  html[data-platform="linux"] .page-search:focus-within {
+  html[data-compact] .page-search:focus-within {
     flex-basis: 220px;
     min-width: 120px;
   }
@@ -1700,19 +1698,19 @@ label.choice {
 }
 
 @media (max-width: 640px) {
-  html[data-platform="linux"] .toolbar {
+  html[data-compact] .toolbar {
     gap: 4px;
     padding: 0 4px;
   }
-  html[data-platform="linux"] .toolbar-start,
-  html[data-platform="linux"] .toolbar-end {
+  html[data-compact] .toolbar-start,
+  html[data-compact] .toolbar-end {
     gap: 2px;
   }
-  html[data-platform="linux"] .switch-repository,
-  html[data-platform="linux"] .switch-worktree {
+  html[data-compact] .switch-repository,
+  html[data-compact] .switch-worktree {
     padding: 0 4px;
   }
-  html[data-platform="linux"] .page-search:focus-within {
+  html[data-compact] .page-search:focus-within {
     position: absolute;
     right: 4px;
     width: 240px;
@@ -1722,10 +1720,10 @@ label.choice {
 }
 
 @media (max-width: 479px) {
-  html[data-platform="linux"] .shell {
+  html[data-compact] .shell {
     grid-template-rows: 46px minmax(0, 1fr);
   }
-  html[data-platform="linux"] .content > * {
+  html[data-compact] .content > * {
     min-width: 480px;
   }
 }
