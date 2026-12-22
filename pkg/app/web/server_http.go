@@ -223,12 +223,9 @@ func (s *Server) registerRoutes() {
 					return
 				}
 			}
-			// Vite names every file here by its content hash. If-Match is the one
-			// condition an asset can fail, and a 412 must not be stored.
-			if strings.HasPrefix(clean, "assets/") && r.Header.Get("If-Match") == "" {
-				if info, err := fs.Stat(s.assets, clean); err == nil && !info.IsDir() {
-					w.Header().Set("Cache-Control", immutableCacheControl)
-				}
+			if strings.HasPrefix(clean, "assets/") {
+				// Vite names every file here by its content hash.
+				w = immutableOnOK{w}
 			}
 			serveFile(w, r, root, clean)
 		}))
@@ -239,6 +236,17 @@ const (
 	kitPrefix             = "/kit/v1/"
 	immutableCacheControl = "public, max-age=31536000, immutable"
 )
+
+// immutableOnOK marks only a whole, successful response as immutable. A miss, a
+// failed precondition or a partial range must not be kept for a year.
+type immutableOnOK struct{ http.ResponseWriter }
+
+func (w immutableOnOK) WriteHeader(status int) {
+	if status == http.StatusOK {
+		w.Header().Set("Cache-Control", immutableCacheControl)
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
 
 // kitBase is the build-stamped kit prefix the view shell references
 // (SPEC-0136 R5).

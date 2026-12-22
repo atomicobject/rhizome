@@ -39,13 +39,21 @@ func TestOnlyContentHashedAssetsAreImmutable(t *testing.T) {
 		require.Empty(t, get(target).Header().Get("Cache-Control"), target)
 	}
 
-	// Errors for a file that exists must not outlive the request either.
-	for header, value := range map[string]string{"If-Match": `"stale"`, "Range": "bytes=99-"} {
-		req := httptest.NewRequest(http.MethodGet, "/assets/index-AbCd1234.js", nil)
-		req.Header.Set(header, value)
+	// Nor is any answer about an existing file other than the whole file.
+	for _, c := range []struct {
+		method, header, value string
+		status                int
+	}{
+		{http.MethodGet, "If-Match", `"stale"`, http.StatusPreconditionFailed},
+		{http.MethodPost, "If-None-Match", "*", http.StatusPreconditionFailed},
+		{http.MethodGet, "Range", "bytes=99-", http.StatusRequestedRangeNotSatisfiable},
+		{http.MethodGet, "Range", "bytes=-0", http.StatusPartialContent},
+	} {
+		req := httptest.NewRequest(c.method, "/assets/index-AbCd1234.js", nil)
+		req.Header.Set(c.header, c.value)
 		rec := httptest.NewRecorder()
 		s.mux.ServeHTTP(rec, req)
-		require.GreaterOrEqual(t, rec.Code, 400, header)
-		require.Empty(t, rec.Header().Get("Cache-Control"), header)
+		require.Equal(t, c.status, rec.Code, c.header+": "+c.value)
+		require.Empty(t, rec.Header().Get("Cache-Control"), c.header+": "+c.value)
 	}
 }
