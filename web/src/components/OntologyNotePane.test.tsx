@@ -12,11 +12,13 @@ import type {
   NodePreview,
   NodeRef,
   NodeWorkspace,
+  OntologyEditOp,
   RenderedSection,
   WorkspaceContentNode,
 } from "../api/types";
 import { withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient } from "../test/renderWithQueryClient";
+import { writePersistedEditorDraft } from "./editing/draftStorage";
 import { OntologyNotePane } from "./OntologyNotePane";
 import type { NoteTabContext } from "./noteTabContext";
 import type { IssueTarget } from "./validation/issueNavigation";
@@ -2814,11 +2816,16 @@ describe("OntologyNotePane", () => {
   });
 });
 
-it("offers a record's identifier to change while it is edited, and only then", () => {
+/** A record with one field, as the server reads it. */
+function recordWithField(
+  name: string,
+  value: string,
+  capability: Record<string, string | boolean>,
+) {
   const ref = { ref: "note.md#^T-1", kind: "EMBEDDED", notePath: "note.md", fragment: "^T-1" };
 
   const field = {
-    name: "id",
+    name,
     kind: "INLINE_FIELD",
     present: true,
     status: {
@@ -2830,7 +2837,7 @@ it("offers a record's identifier to change while it is edited, and only then", (
     },
     range: { start: 0, end: 7 },
     valueRanges: [{ start: 4, end: 7 }],
-    values: ["T-1"],
+    values: [value],
     sectionNodes: [],
     capability: {
       ownerRef: ref,
@@ -2842,10 +2849,11 @@ it("offers a record's identifier to change while it is edited, and only then", (
       enumValues: [],
       enumOptions: [],
       valueOrigin: "authored",
-      identifier: true,
-      preferredIdentifier: true,
       displayImportance: "NORMAL" as const,
       writeOperation: "setField",
+      identifier: false,
+      preferredIdentifier: false,
+      ...capability,
     },
   };
 
@@ -2881,7 +2889,11 @@ it("offers a record's identifier to change while it is edited, and only then", (
     },
   };
 
-  const workspace = nodeWorkspaceFromPublicGraphQL(publicData, ref.ref);
+  return nodeWorkspaceFromPublicGraphQL(publicData, ref.ref);
+}
+
+it("offers a record's identifier to change while it is edited, and only then", () => {
+  const workspace = recordWithField("id", "T-1", { identifier: true, preferredIdentifier: true });
 
   const pane = (editing: boolean) => (
     <OntologyNotePane
@@ -2904,6 +2916,72 @@ it("offers a record's identifier to change while it is edited, and only then", (
   expect(screen.queryByRole("textbox", { name: "id" })).toBeNull();
   rerender(pane(true));
   expect(screen.getByRole("textbox", { name: "id" })).toHaveValue("T-1");
+});
+
+it("follows Mark done and Reopen before the server answers each one", () => {
+  const checkbox = { valueKind: "boolean", typeName: "Boolean", sourceKind: "CHECKBOX" };
+  const saved = recordWithField("done", "false", checkbox);
+  const stagedRead = recordWithField("done", "true", checkbox);
+  const onStageOps = vi.fn(async (_ops: OntologyEditOp[]) => {});
+
+  const pane = (workspace: NodeWorkspace, ops: OntologyEditOp[], editing = true) => (
+    <OntologyNotePane
+      workspace={workspace}
+      editing={editing}
+      vaultKey="vault"
+      editSession={
+        ops.length
+          ? {
+              sessionId: "local",
+              status: "dirty",
+              ops,
+              hasUncommittedChanges: true,
+              createdAt: "",
+              updatedAt: "",
+            }
+          : null
+      }
+      onStageOps={onStageOps}
+      onOpen={vi.fn()}
+      recordNote={{
+        workspace,
+        requested: null,
+        title: "Chart the harbor",
+        onSelect: vi.fn(),
+        onOpen: vi.fn(),
+      }}
+    />
+  );
+
+  const { container, rerender } = renderWithQueryClient(pane(saved, [], false));
+
+  const click = (name: RegExp) => {
+    fireEvent.click(screen.getByRole("button", { name }));
+
+    return onStageOps.mock.lastCall?.[0] ?? [];
+  };
+
+  const editor = () => container.querySelector('[data-field="done"] select');
+
+  const done = click(/Mark done/);
+  // Staging opens the fields, and the page still has the saved read.
+  rerender(pane(saved, done));
+  expect(screen.getByRole("button", { name: /Reopen/ })).toBeInTheDocument();
+  expect(editor()).toHaveValue("true");
+
+  // Refused or discarded before another read.
+  rerender(pane(saved, []));
+  expect(screen.getByRole("button", { name: /Mark done/ })).toBeInTheDocument();
+
+  // Reopening matches the file, so the server keeps nothing staged.
+  rerender(pane(stagedRead, done));
+  // The editor's own Yes is still on its way to the server.
+  writePersistedEditorDraft("vault", done[0].id ?? "", "true");
+  const reopened = click(/Reopen/);
+  expect(reopened[0].id).toBe(done[0].id);
+  rerender(pane(stagedRead, []));
+  expect(screen.getByRole("button", { name: /Mark done/ })).toBeInTheDocument();
+  expect(editor()).toHaveValue("false");
 });
 
 describe("note body retention", () => {

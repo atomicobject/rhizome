@@ -41,15 +41,18 @@ import { BodyWalker } from "./body/BodyWalker";
 import { CollectionView } from "./body/CollectionView";
 import { NativeRecordValue } from "./NativeRecordValue";
 import { MiddleTruncate } from "./MiddleTruncate";
+import { clearPersistedEditorDraft } from "./editing/draftStorage";
+import { operationKey } from "./editing/editSessionState";
 import { EmptyNarrativeEditor, SourceEditor } from "./editing/SourceEditor";
 import type { BodyRenderContext } from "./body/registry";
 import type { NoteTabContext, NoteViewMode } from "./noteTabContext";
-import { canonicalNodeRefKey } from "./nodeRef";
+import { canonicalNodeRefKey, nodeRefPath } from "./nodeRef";
 import {
   changedCollections,
   changedFields,
   isTouched,
   sessionStateLabel,
+  stagedFieldValue,
 } from "../staging/stagedState";
 import { HTMLNoteViewer } from "./HTMLNoteViewer";
 import { NoteMarkdown } from "./markdown/NoteMarkdown";
@@ -1092,6 +1095,13 @@ export function OntologyNotePane({
     setCopyLinkMessage(locatorDiagnostic(locator));
   };
 
+  // Clicking back to the saved value leaves nothing staged, while this workspace
+  // still has the staged one. The saved value holds until the next read arrives.
+  const [undone, setUndone] = useState<{
+    workspace: NodeWorkspace | null;
+    saved: boolean;
+  } | null>(null);
+
   // Canonical field-node graph (with schema typeName + enumValues) feeds the
   // identity strip and property panel directly.
   const workspaceFieldNodes = useMemo<WorkspaceFieldNode[]>(() => {
@@ -1102,8 +1112,21 @@ export function OntologyNotePane({
         node.kind === "field" && (!focusedID || node.parentId === focusedID),
     );
 
-    return applyDirtyToFieldNodes(fields, changedFieldNames);
-  }, [canonicalWorkspace?.focusedNodeId, canonicalWorkspace?.nodes, changedFieldNames]);
+    // A record shows as done when it is clicked, not when the server has staged
+    // the edit and answered a read that includes it.
+    return applyDirtyToFieldNodes(fields, changedFieldNames).map((node) => {
+      if (effectiveFieldCapability(node).sourceKind !== "CHECKBOX") return node;
+
+      const staged = stagedFieldValue(editSession, stagedTarget, node.field.name);
+
+      const done =
+        staged?.value ?? (undone?.workspace === canonicalWorkspace ? undone?.saved : undefined);
+
+      if (done === undefined) return node;
+
+      return { ...node, field: { ...node.field, values: [String(done)] } };
+    });
+  }, [canonicalWorkspace, changedFieldNames, editSession, stagedTarget, undone]);
 
   const identityPartition = useMemo(
     () => pickIdentityFields(workspaceFieldNodes),
@@ -2141,16 +2164,23 @@ export function OntologyNotePane({
   const setDone = (next: boolean) => {
     if (!checkbox || !nodeRef) return;
 
-    void onStageOps?.([
-      buildFieldEditOp(
-        publicWorkspaceRef(nodeRef),
-        nodeRef.nodeId,
-        checkbox,
-        { kind: "scalar", scalar: String(next) },
-        canonicalWorkspace?.sourceRevision?.contentFingerprint,
-        canonicalWorkspace?.sourceRevision?.content,
-      ),
-    ]);
+    if (stagedFieldValue(editSession, stagedTarget, checkbox.field.name)) {
+      setUndone({ workspace: canonicalWorkspace, saved: next });
+    }
+
+    // The path the property panel uses, so either control replaces the other's edit.
+    const op = buildFieldEditOp(
+      nodeRefPath(nodeRef),
+      nodeRef.nodeId,
+      checkbox,
+      { kind: "scalar", scalar: String(next) },
+      canonicalWorkspace?.sourceRevision?.contentFingerprint,
+      canonicalWorkspace?.sourceRevision?.content,
+    );
+
+    // An editor still sending its own value must show this one instead.
+    clearPersistedEditorDraft(vaultKey, operationKey(op));
+    void onStageOps?.([op]);
   };
 
   // The rest of a list item, below its sentence. Its fields and marks are in
