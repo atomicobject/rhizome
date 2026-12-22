@@ -1296,6 +1296,16 @@ type intelAnchorsByPathsLookup interface {
 	IntelAnchorsByPaths(ctx context.Context, paths []string) (map[string][]IntelAnchor, error)
 }
 
+// NoteMentions resolves a note's code mentions against the current code index.
+func (s *Service) NoteMentions(ctx context.Context, notePath, content string) []IntelEdge {
+	intelPath := string(paths.NormalizeNotePath(notePath))
+	if len(extractMentionCandidates(intelPath, content)) == 0 {
+		return nil
+	}
+	sections, _, _ := extractMarkdownIntelDocSections(intelPath, content)
+	return s.resolveNoteMentions(ctx, intelPath, sections, content)
+}
+
 func (s *Service) resolveNoteMentions(ctx context.Context, intelPath string, sections []IntelDocSection, content string) []IntelEdge {
 	started := time.Now()
 	defer func() {

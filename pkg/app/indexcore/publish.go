@@ -2,6 +2,7 @@ package indexcore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -337,15 +338,21 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	if progressCallbacks != nil {
 		progress = progressCallbacks(len(codeCandidates), len(noteCandidates))
 	}
-	err = indexingperf.RunPhase(ctx, "index_code", func(ctx context.Context) error {
-		var err error
-		result.Code, err = codeintel.IndexCandidates(ctx, codeService, writer, vp.Root(), codeCandidates, progress)
-		return err
-	})
-	if err != nil {
-		return result, err
+	indexCode := func() error {
+		err := indexingperf.RunPhase(ctx, "index_code", func(ctx context.Context) error {
+			var err error
+			result.Code, err = codeintel.IndexCandidates(ctx, codeService, writer, vp.Root(), codeCandidates, progress)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		result.Code.Unchanged += candidateSet.unchangedCode
+		return writer.FlushAndWait(ctx)
 	}
-	result.Code.Unchanged += candidateSet.unchangedCode
+	// Notes and the ontology publish before code, which is usually the longest
+	// phase, so typed reads stop waiting as early as possible. A failure in
+	// either still lets code indexing finish before it is reported.
 	err = indexingperf.RunPhase(ctx, "ingest_notes", func(ctx context.Context) error {
 		var err error
 		result.Notes, err = codeintel.IngestMarkdownCandidatesWithSources(ctx, service, writer, request.NoteMetadata, vp.Root(), noteCandidates, sources, progress)
@@ -355,7 +362,11 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		return result, err
 	}
 	result.Notes.Unchanged += candidateSet.unchangedNotes
+	ingestedNotes := result.Notes.ChangedPaths
 	if len(result.Notes.BuildErrors) > 0 {
+		if err := indexCode(); err != nil {
+			return result, err
+		}
 		first := result.Notes.BuildErrors[0]
 		return result, fmt.Errorf("note indexing failed for %d source(s); first failure: %s: %s", len(result.Notes.BuildErrors), first.Path, first.Error)
 	}
@@ -380,13 +391,6 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 			return result, err
 		}
 	}
-	if err := syncCodeNoteRefsAfterMetadata(ctx, codeRefSyncInput{
-		vp: vp, request: request, discovery: d, runtime: runtime, store: store, writer: writer,
-		metadata: metadata, freshCodePaths: result.Code.IndexedPaths, retiredCode: retiredCode,
-		deletedNotes: mergePaths(deletedNotes, metadataDeletes), tickets: tickets, forceRescan: anchors.IsForceReindex(ctx),
-	}); err != nil {
-		return result, err
-	}
 	if stampPaths := publishedNoteStampPaths(d, fullMetadata); len(stampPaths) > 0 {
 		if err := writer.SubmitMaintenance(ctx, func(ctx context.Context) error {
 			return store.StampNoteIndexerVersion(ctx, stampPaths, anchors.NoteIndexerVersion)
@@ -410,6 +414,40 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	if request.ForceOntology {
 		ontologyChanged = noteStrings(d.CompleteNotePaths())
 	}
+	ontologyQueue := newOntologyDeltaDirtyMarker(store, writer, request, result.Notes.ChangedPaths, result.Notes.DeletedPaths, tickets, &markedOntologyGlobal)
+	err = indexingperf.RunPhase(ctx, "sync_ontology", func(ctx context.Context) error {
+		var err error
+		if len(inPlacePaths) > 0 && slices.Equal(ontologyChanged, inPlacePaths) && len(result.Notes.DeletedPaths) == 0 {
+			result.Ontology, err = ontology.SyncPublishedNoteEdits(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, ontologyQueue, inPlacePaths)
+		} else {
+			result.Ontology, err = ontology.SyncPublishedPathsWithOptions(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, ontologyQueue, ontologyChanged, result.Notes.DeletedPaths, ontology.SyncOptions{
+				RetiredRoots: d.retiredOntologyRoots(),
+				ForceRebind:  d.Recovery,
+			})
+		}
+		return err
+	})
+	var ontologyErr error
+	if err != nil {
+		ontologyErr = fmt.Errorf("sync structural ontology: %w", err)
+	} else if err := writer.FlushAndWait(ctx); err != nil {
+		return result, err
+	}
+	if err := indexCode(); err != nil {
+		return result, errors.Join(ontologyErr, err)
+	}
+	if result.Code.Indexed > 0 || d.Recovery {
+		if err := refreshNoteMentions(ctx, service, store, writer, mentionRefreshCandidates(noteCandidates, ingestedNotes, d.Recovery), sources); err != nil {
+			return result, err
+		}
+	}
+	if err := syncCodeNoteRefsAfterMetadata(ctx, codeRefSyncInput{
+		vp: vp, request: request, discovery: d, runtime: runtime, store: store, writer: writer,
+		metadata: metadata, freshCodePaths: result.Code.IndexedPaths, retiredCode: retiredCode,
+		deletedNotes: mergePaths(deletedNotes, metadataDeletes), tickets: tickets, forceRescan: anchors.IsForceReindex(ctx),
+	}); err != nil {
+		return result, err
+	}
 	extraCodePlan, err := extraDerivedCodeScopes(ctx, service, store, anchorLinks, result.Code, retiredCode, result.Notes.ChangedPaths, result.Notes.DeletedPaths, tickets, markedGlobal, d.Recovery)
 	if err != nil {
 		return result, err
@@ -428,21 +466,8 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	if err := writer.SubmitStructuralFinalize(ctx, indexwriter.StructuralFinalize{ChangedCodePaths: mergePaths(result.Code.IndexedPaths, retiredCode), ChangedCallerPaths: result.Code.ChangedCallerPaths, DefDeltas: result.Code.DefDeltas, PlannedCallEdgePaths: extraCodePlan.plannedCallEdgePaths, HasPlannedCallEdgePaths: extraCodePlan.hasPlannedCallEdgePaths, AffectedAnchorIDs: d.Reconciliation.AffectedAnchorIDs(), Complete: d.FullDiscovery, RecomputeScopes: result.Code.Indexed > 0 || len(result.Notes.ChangedPaths) > 0 || len(result.Notes.DeletedPaths) > 0 || d.Recovery}); err != nil {
 		return result, err
 	}
-	ontologyQueue := newOntologyDeltaDirtyMarker(store, writer, request, result.Notes.ChangedPaths, result.Notes.DeletedPaths, tickets, &markedOntologyGlobal)
-	err = indexingperf.RunPhase(ctx, "sync_ontology", func(ctx context.Context) error {
-		var err error
-		if len(inPlacePaths) > 0 && slices.Equal(ontologyChanged, inPlacePaths) && len(result.Notes.DeletedPaths) == 0 {
-			result.Ontology, err = ontology.SyncPublishedNoteEdits(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, ontologyQueue, inPlacePaths)
-		} else {
-			result.Ontology, err = ontology.SyncPublishedPathsWithOptions(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, ontologyQueue, ontologyChanged, result.Notes.DeletedPaths, ontology.SyncOptions{
-				RetiredRoots: d.retiredOntologyRoots(),
-				ForceRebind:  d.Recovery,
-			})
-		}
-		return err
-	})
-	if err != nil {
-		return result, fmt.Errorf("sync structural ontology: %w", err)
+	if ontologyErr != nil {
+		return result, ontologyErr
 	}
 	ontologyQueue.applyChangedPaths(&result)
 	if err := writer.FlushAndWait(ctx); err != nil {

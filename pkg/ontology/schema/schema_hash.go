@@ -1,0 +1,113 @@
+package schema
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"unicode/utf8"
+
+	"github.com/vektah/gqlparser/v2/ast"
+	"github.com/vektah/gqlparser/v2/lexer"
+
+	"github.com/atomicobject/rhizome/pkg/paths"
+)
+
+// presentationArgs are the type-level @display arguments. They name and group
+// types on screen and never reach a stored ontology row.
+var presentationArgs = map[string]bool{"singular": true, "plural": true, "group": true, "parent": true}
+
+// hashAuthoredFiles fingerprints each file's repository-relative path and the
+// bytes content returns for it.
+func hashAuthoredFiles(files []authoredSchemaFile, content func([]byte) []byte) string {
+	hasher := sha256.New()
+	for _, file := range files {
+		_, _ = hasher.Write([]byte(file.rel))
+		_, _ = hasher.Write([]byte{0})
+		_, _ = hasher.Write(content(file.data))
+		_, _ = hasher.Write([]byte{0})
+	}
+	return hex.EncodeToString(hasher.Sum(nil))
+}
+
+func sourceHash(files []authoredSchemaFile, pathCase paths.CasePolicy) string {
+	return withPathCase(hashAuthoredFiles(files, func(data []byte) []byte { return data }), pathCase)
+}
+
+func materializationHash(files []authoredSchemaFile, pathCase paths.CasePolicy) string {
+	return withPathCase(hashAuthoredFiles(files, withoutTypePresentation), pathCase)
+}
+
+// withPathCase qualifies a schema hash by case policy. Path selectors admit
+// different notes under each policy, so a vault copied to a filesystem with
+// the other policy rematerializes; exact roots keep the authored hash.
+func withPathCase(hash string, pathCase paths.CasePolicy) string {
+	if pathCase == paths.CaseExact {
+		return hash
+	}
+	return hash + "-case" + pathCase.String()
+}
+
+// withoutTypePresentation drops type and interface @display directives whose
+// arguments are all presentation text, along with the space before them, so
+// adding, editing, or removing one leaves the same bytes. Everything else,
+// including field-level @display and SDL that does not lex, is kept as written.
+func withoutTypePresentation(data []byte) []byte {
+	if !utf8.Valid(data) {
+		return data
+	}
+	var tokens []lexer.Token
+	lex := lexer.New(&ast.Source{Input: string(data)})
+	for {
+		token, err := lex.ReadToken()
+		if err != nil {
+			return data
+		}
+		if token.Kind == lexer.EOF {
+			break
+		}
+		if token.Kind != lexer.Comment {
+			tokens = append(tokens, token)
+		}
+	}
+	runes := []rune(string(data))
+	var kept []rune
+	copied, depth := 0, 0
+	for i := 0; i < len(tokens); i++ {
+		switch tokens[i].Kind {
+		case lexer.BraceL:
+			depth++
+		case lexer.BraceR:
+			depth--
+		case lexer.At:
+			last := presentationDirectiveEnd(tokens, i)
+			if depth != 0 || i == 0 || last < 0 {
+				continue
+			}
+			kept = append(kept, runes[copied:tokens[i-1].Pos.End]...)
+			copied = tokens[last].Pos.End
+			i = last
+		}
+	}
+	if copied == 0 {
+		return data
+	}
+	return []byte(string(append(kept, runes[copied:]...)))
+}
+
+// presentationDirectiveEnd returns the index of the closing parenthesis when
+// tokens[at] starts a @display directive holding only presentation strings,
+// and -1 otherwise.
+func presentationDirectiveEnd(tokens []lexer.Token, at int) int {
+	if at+2 >= len(tokens) || tokens[at+1].Value != "display" || tokens[at+2].Kind != lexer.ParenL {
+		return -1
+	}
+	for i := at + 3; i < len(tokens); i += 3 {
+		if tokens[i].Kind == lexer.ParenR {
+			return i
+		}
+		if i+2 >= len(tokens) || !presentationArgs[tokens[i].Value] || tokens[i+1].Kind != lexer.Colon ||
+			(tokens[i+2].Kind != lexer.String && tokens[i+2].Kind != lexer.BlockString) {
+			return -1
+		}
+	}
+	return -1
+}

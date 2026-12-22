@@ -55,18 +55,18 @@ func (s *Server) ontologyDefinitions() (*ontologyDefinitions, error) {
 	if err != nil {
 		return nil, err
 	}
-	currentHash := schema.Hash
+	currentHash := schema.SourceHash
 
 	s.ontologyMu.RLock()
 	cached := s.ontologyDefs
 	s.ontologyMu.RUnlock()
-	if cached != nil && cached.schema != nil && cached.schema.Hash == currentHash {
+	if cached != nil && cached.schema != nil && cached.schema.SourceHash == currentHash {
 		return cached, nil
 	}
 
 	s.ontologyMu.Lock()
 	defer s.ontologyMu.Unlock()
-	if s.ontologyDefs != nil && s.ontologyDefs.schema != nil && s.ontologyDefs.schema.Hash == currentHash {
+	if s.ontologyDefs != nil && s.ontologyDefs.schema != nil && s.ontologyDefs.schema.SourceHash == currentHash {
 		return s.ontologyDefs, nil
 	}
 
@@ -897,6 +897,13 @@ func (s *Server) waitForPreparedQuery(ctx context.Context, defs *ontologyDefinit
 					continue
 				}
 			}
+			// Admit the schema first: the wait can span a publication, and facts
+			// loaded before it would describe the previous one.
+			if !rawOnly {
+				if err := s.awaitPublishedQuerySchema(gateCtx, store, defs.schema); err != nil {
+					return nil, nil, err
+				}
+			}
 			facts, loadErr := s.exactNoteFactsFromStore(gateCtx, store, notePaths, links)
 			if loadErr != nil {
 				return nil, nil, fmt.Errorf("%w: load exact note facts: %v", errIndexInitializing, loadErr)
@@ -909,11 +916,6 @@ func (s *Server) waitForPreparedQuery(ctx context.Context, defs *ontologyDefinit
 				if !s.runtime.IndexReady() || !s.exactNoteSourceMissing(notePath) {
 					allAccountedFor = false
 					break
-				}
-			}
-			if !rawOnly {
-				if err := s.requirePublishedQuerySchema(gateCtx, store, defs.schema); err != nil {
-					return nil, nil, err
 				}
 			}
 			if allAccountedFor && !rawOnly {
@@ -946,7 +948,36 @@ func (s *Server) waitForPreparedQuery(ctx context.Context, defs *ontologyDefinit
 		return nil, nil, fmt.Errorf("%w: %v", errIndexInitializing, err)
 	}
 	store := s.runtime.Intel()
-	return store, nil, s.requirePublishedQuerySchema(gateCtx, store, defs.schema)
+	return store, nil, s.awaitPublishedQuerySchema(gateCtx, store, defs.schema)
+}
+
+// awaitPublishedQuerySchema admits a query once the index holds the schema it
+// was prepared with. A startup catch-up or a schema edit usually publishes that
+// schema within seconds, so the request waits up to queryPublicationWait
+// instead of failing. It fails at once when waiting cannot help: the files on
+// disk no longer match the prepared schema, or a newer Rhizome wrote the index.
+func (s *Server) awaitPublishedQuerySchema(ctx context.Context, store *semdb.Store, schema *ontoschema.Schema) error {
+	err := s.requirePublishedQuerySchema(ctx, store, schema)
+	if err == nil || store == nil || errors.Is(err, ontology.ErrFutureOntologyMaterialization) {
+		return err
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, queryPublicationWait)
+	defer cancel()
+	ticker := time.NewTicker(exactNoteAvailabilityPollInterval)
+	defer ticker.Stop()
+	for {
+		if defs, defsErr := s.ontologyDefinitions(); defsErr != nil || defs == nil || defs.schema.Hash != schema.Hash {
+			return err
+		}
+		select {
+		case <-waitCtx.Done():
+			return err
+		case <-ticker.C:
+		}
+		if err = s.requirePublishedQuerySchema(ctx, store, schema); err == nil {
+			return nil
+		}
+	}
 }
 
 func (s *Server) requirePublishedQuerySchema(ctx context.Context, store *semdb.Store, schema *ontoschema.Schema) error {
@@ -957,6 +988,9 @@ func (s *Server) requirePublishedQuerySchema(ctx context.Context, store *semdb.S
 	if err != nil {
 		return fmt.Errorf("%w: load ontology publication: %v", errIndexInitializing, err)
 	}
+	if published.MaterializationVersion > ontology.OntologyMaterializationVersion {
+		return fmt.Errorf("%w: %w", errIndexInitializing, ontology.ErrFutureOntologyMaterialization)
+	}
 	if !published.Ready || published.MaterializationVersion != ontology.OntologyMaterializationVersion {
 		return fmt.Errorf("%w: ontology publication is not ready", errIndexInitializing)
 	}
@@ -966,7 +1000,12 @@ func (s *Server) requirePublishedQuerySchema(ctx context.Context, store *semdb.S
 	return nil
 }
 
-const exactNoteAvailabilityPollInterval = 250 * time.Millisecond
+const (
+	exactNoteAvailabilityPollInterval = 250 * time.Millisecond
+	// queryPublicationWait bounds how long one request holds its connection for
+	// a pending publication. Clients retry the 503 once after Retry-After.
+	queryPublicationWait = 10 * time.Second
+)
 
 func (s *Server) exactNoteSourceMissing(notePath string) bool {
 	reader := s.defaultOntologyNoteReader()
