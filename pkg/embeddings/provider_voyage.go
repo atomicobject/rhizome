@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math/rand"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -244,6 +246,13 @@ func (p *voyageProvider) shouldSplit(ctx context.Context, err error) bool {
 	return ctx.Err() == nil && errors.As(err, &gatewayErr) && gatewayErr.Code == wire.CodeTooLarge
 }
 
+// connectionImpossible reports a request that never left this machine: its host
+// name could not be looked up, or the system refused the connection.
+func connectionImpossible(err error) bool {
+	var dns *net.DNSError
+	return errors.As(err, &dns) || errors.Is(err, fs.ErrPermission)
+}
+
 func shouldSplitVoyageBatchError(ctx context.Context, err error) bool {
 	if err == nil || ctx.Err() != nil {
 		return false
@@ -420,6 +429,10 @@ func (p *voyageProvider) doEmbeddingRequestWithRetry(ctx context.Context, body [
 			if isTransientNetworkError(err) {
 				indexingperf.AddCount(ctx, indexingperf.ProviderRequestVoyageNetworkFailures, 1)
 				return nil, fmt.Errorf("network error before adaptive recovery: %w", lastErr)
+			}
+			// Offline, or in a sandbox without network, waiting changes nothing.
+			if connectionImpossible(err) {
+				return nil, err
 			}
 			httpAttempts++
 			// Non-transient errors: use normal retry count
