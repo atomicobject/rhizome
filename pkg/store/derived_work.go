@@ -124,16 +124,20 @@ func (s *Store) InterruptedScope(ctx context.Context) (paths []string, known boo
 	if err != nil || !known {
 		return nil, false, err
 	}
-	// Files that declare the same type (C# partial classes, Go build variants)
-	// share one symbol row, so replacing one can drop rows the others wrote.
+	// Files that declare the same name (C# partial classes, Go build variants)
+	// share one symbol row. Replacing its owner deletes the inheritance and
+	// annotation rows of every declaration, so those files recover together.
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT path FROM derived_work WHERE ready=0 AND path<>''
-		UNION
-		SELECT other.path FROM derived_work w
-		JOIN intel_code_anchors a ON a.path=w.path
-		JOIN intel_code_anchors other ON other.lang=a.lang AND other.fqn=a.fqn
-		WHERE w.ready=0 AND a.fqn<>''
-		ORDER BY 1`)
+		WITH RECURSIVE scope(path) AS (
+			SELECT path FROM derived_work WHERE ready=0 AND path<>''
+			UNION
+			SELECT other.path FROM scope
+			CROSS JOIN intel_code_anchors a ON a.path=scope.path
+			CROSS JOIN intel_code_anchors other ON other.fqn=a.fqn AND other.lang IN (SELECT DISTINCT lang FROM intel_code_anchors)
+			WHERE a.fqn<>'' AND (EXISTS (SELECT 1 FROM super_edges WHERE child_fqn=a.fqn)
+				OR EXISTS (SELECT 1 FROM annotations WHERE owner_fqn=a.fqn))
+		)
+		SELECT path FROM scope ORDER BY path`)
 	if err != nil {
 		return nil, false, err
 	}
