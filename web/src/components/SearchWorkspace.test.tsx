@@ -454,9 +454,12 @@ describe("SearchWorkspace", () => {
       full.resolve({ count: 2, total: 2, matches: [best, early] });
       await waitFor(() => expect(leaf()).toHaveAccessibleName("Best match"));
       expect(screen.getByRole("group", { name: "Search status" })).toHaveTextContent("2 results");
-      expect(
-        screen.getAllByRole("button", { name: /match$/ }).map((row) => row.textContent),
-      ).toEqual(["Best match", "Early match"]);
+      // The Ledger draws its rows in a later pass than the open result.
+      await waitFor(() =>
+        expect(
+          screen.getAllByRole("button", { name: /match$/ }).map((row) => row.textContent),
+        ).toEqual(["Best match", "Early match"]),
+      );
     });
 
     it("keeps an early match the reader opened", async () => {
