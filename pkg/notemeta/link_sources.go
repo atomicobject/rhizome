@@ -30,10 +30,10 @@ type NoteLinkSource struct {
 	FragmentTargets []noteformat.FragmentTargetFact
 }
 
-// BuildNoteLinkSources reads every selected note once, in path order. Sync the
-// metadata index first: that rejects a note whose structure is invalid, which
-// this cheaper projection does not detect.
-func (i Indexer) BuildNoteLinkSources(ctx context.Context, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader) ([]NoteLinkSource, error) {
+// BuildNoteLinkSources reads every selected note once, in path order. Pass
+// indexed only when a metadata sync has just accepted every selected note: the
+// cheaper projection it allows does not detect a note with invalid structure.
+func (i Indexer) BuildNoteLinkSources(ctx context.Context, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, indexed bool) ([]NoteLinkSource, error) {
 	if _, err := i.runtime(); err != nil {
 		return nil, err
 	}
@@ -49,13 +49,17 @@ func (i Indexer) BuildNoteLinkSources(ctx context.Context, vaultDef obsidian.Vau
 	}
 	notePaths = dedupeStrings(notePaths)
 	resolveDisk := diskNoteResolver(vaultDef, noteMgr)
+	project := i.formats.Project
+	if indexed {
+		project = i.formats.ProjectLinks
+	}
 	var notCurrent atomic.Bool // reported after the batch, so an unreadable note is named first
 	sources, err := loadBounded(ctx, len(notePaths), func(index int) (NoteLinkSource, error) {
 		content, mtime, err := readNoteFile(vaultDef, noteMgr, resolveDisk, notePaths[index])
 		if err != nil {
 			return NoteLinkSource{}, err
 		}
-		source, err := i.noteLinkSource(notePaths[index], content, mtime, i.formats.ProjectLinks)
+		source, err := i.noteLinkSource(notePaths[index], content, mtime, project)
 		if errors.Is(err, ErrProjectionNotCurrent) {
 			notCurrent.Store(true)
 			return source, nil

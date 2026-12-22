@@ -35,7 +35,7 @@ func captureValidationRunSnapshot(ctx context.Context, runCtx RunContext) (*vali
 	if runCtx.postcheckPaths != nil {
 		reader = scopedPostcheckNoteReader{NoteReader: reader, paths: runCtx.postcheckPaths}
 	}
-	sources, err := runCtx.NoteMetadata.BuildNoteLinkSources(ctx, runCtx.VaultDef, reader)
+	sources, err := runCtx.NoteMetadata.BuildNoteLinkSources(ctx, runCtx.VaultDef, reader, !runCtx.postApply)
 	if err != nil {
 		return nil, fmt.Errorf("capture validation source snapshot: %w", err)
 	}

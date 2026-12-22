@@ -165,3 +165,24 @@ func TestPreparedOntologyPostcheckCapturesOnlyAffectedSources(t *testing.T) {
 		})
 	}
 }
+
+// Recovering an interrupted repair re-indexes only the repaired paths, so its
+// check must itself reject an unrelated note with invalid structure instead of
+// letting the recovery finish and drop its journal.
+func TestPostRepairCheckRejectsUnindexedInvalidStructure(t *testing.T) {
+	t.Parallel()
+	reader := &countingValidationReader{contents: map[string]string{
+		"notes/edited.md": "# Edited\n",
+		"notes/bad.md":    "- a ^dup\n  - b ^dup\n",
+	}}
+	root := t.TempDir()
+	require.NoError(t, writeFixtureFiles(root, reader.contents))
+	runCtx := &RunContext{
+		VaultDef:  obsidian.VaultDefinition{Name: "snapshot", Path: root, Links: obsidian.LinkTypeBoth},
+		VaultPath: root, NoteReader: reader, NoteMetadata: testNoteMetadata(t),
+	}
+	_, _, err := RunSuiteOncePrepared(t.Context(), ScanOptions{
+		Checks: []string{CheckLinkHygiene}, RunContext: runCtx, postApplyJournalValidation: true,
+	}, nil, nil)
+	require.ErrorContains(t, err, `project note "notes/bad.md"`)
+}

@@ -74,6 +74,7 @@ func RunSuiteOncePrepared(ctx context.Context, opts ScanOptions, preparedRuntime
 	start := time.Now()
 	executionCtx := *runCtx
 	executionCtx.unresolvedLinks = &sharedUnresolvedLinkScan{}
+	executionCtx.postApply = opts.postApplyJournalValidation
 	if slices.Contains(checks, CheckBrokenLinks) || slices.Contains(checks, CheckPlaceholderLinks) {
 		historyCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
