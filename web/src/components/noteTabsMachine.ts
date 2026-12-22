@@ -48,7 +48,7 @@ import {
   withTarget,
   type StoredTab,
 } from "./noteTabList";
-import type { CollectionKind, CollectionTab, OpenMode, Tab, ViewTab } from "./useNoteTabs";
+import type { CollectionKind, CollectionTab, Tab, TabOpenMode, ViewTab } from "./useNoteTabs";
 
 export type Url = { readonly pathname: string; readonly search: string; readonly hash: string };
 
@@ -56,11 +56,13 @@ export type HomeLocation = Pick<NotesLocation, "selection" | "presentation" | "v
 
 export type OpenOptions = {
   nodeRef?: NodeRef;
-  mode?: OpenMode;
+  mode?: TabOpenMode;
   presentation?: string | null;
   nodeId?: string | null;
   nodeKind?: string | null;
   structural?: string | null;
+  /** The tab's name until the note loads, when the opener knows it. */
+  title?: string;
 };
 
 type PendingScroll = { readonly scrollTop: number; readonly identity: string };
@@ -704,6 +706,7 @@ function open(
     { path, query: target.query, fragment: target.fragment },
     mode,
     ref,
+    options.title,
   );
 
   const id = noteTabID(path, ref);
@@ -730,6 +733,7 @@ function open(
       nodeKind: opened?.nodeKind,
       structural: opened?.structural,
     }),
+    mode === "replace",
   );
 
   return next;

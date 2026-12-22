@@ -27,6 +27,8 @@ import { activePanel } from "./activePanel";
 import { sameNoteTabContext, type NoteTabContext } from "./noteTabContext";
 import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
 import { NoteTab } from "./NoteTab";
+import { NoteHeaderSlot } from "./noteHeaderSlot";
+import { pageKey } from "./noteTabList";
 import { NoteTabStrip, tabTitle, visibleTabs } from "./NoteTabStrip";
 import { SearchWorkspace } from "./SearchWorkspace";
 import { ViewTab } from "./ViewTab";
@@ -36,7 +38,7 @@ import { RecordRailProvider, useRecordRailState } from "./recordRail";
 import { inDesktop } from "./desktopHost";
 import { togglePane } from "./ChatDrawer";
 import { publishNotesTitle } from "./chat/viewContext";
-import { PANE_RANGE, setPaneChat, setPaneOwnContent, useShellPanes } from "./shellPanes";
+import { PANE_RANGE, setPaneChat, setPaneOwnContent, usePhone, useShellPanes } from "./shellPanes";
 import { isSidebarShortcut, WorkbenchSidebar } from "./WorkbenchSidebar";
 import { useWorkbenchSidebar } from "./sidebarState";
 import {
@@ -52,7 +54,12 @@ import {
 } from "./notesRoute";
 import { UNTYPED_NOTES } from "./searchState";
 import { OntologyEditSessionPanel } from "./OntologyEditSessionPanel";
-import { type CollectionTab, type OpenMode, useNoteTabs } from "./useNoteTabs";
+import {
+  type CollectionTab,
+  type NoteTab as NoteTabModel,
+  type OpenMode,
+  useNoteTabs,
+} from "./useNoteTabs";
 import { useRetainedNoteTabs } from "./useRetainedNoteTabs";
 import { useFinderNoteRequests } from "./FinderQuickOpen";
 import {
@@ -400,12 +407,13 @@ export function NotesShell({ active = true }: { active?: boolean }) {
   useFinderNoteRequests(openTab);
 
   const openNode = useCallback(
-    (ref: NodeRef, options: OpenNodeOptions) => {
+    (ref: NodeRef, options: OpenNodeOptions & { replace?: boolean; title?: string }) => {
       const fragment = ref.fragment?.replace(/^#/, "") || null;
       tabs.open(
         { path: ref.notePath, query: null, fragment },
         {
-          mode: options.beside ? "beside" : "activate",
+          mode: options.beside ? "beside" : options.replace ? "replace" : "activate",
+          title: options.title,
           nodeRef: ref,
           presentation: options.view,
           nodeId: ref.nodeId,
@@ -885,6 +893,8 @@ export function NotesShell({ active = true }: { active?: boolean }) {
   // page (Home, a view, Problems, a search) puts its title at the same height.
   const soloHome = !tabs.tabs.some((tab) => tab.kind === "note");
   const [tabsRow, setTabsRow] = useState<HTMLDivElement | null>(null);
+  const [noteTools, setNoteTools] = useState<HTMLDivElement | null>(null);
+  const phone = usePhone();
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
 
   // The top bar's page tools: Full window while the active tab shows a custom view, and
@@ -913,6 +923,12 @@ export function NotesShell({ active = true }: { active?: boolean }) {
       setPageTools({ fullWindow: false });
     };
   }, [frame, active]);
+
+  // A tab learns its type when its note loads.
+  const typeOf = useCallback(
+    (tab: NoteTabModel) => contexts.get(tab.id)?.workspace?.node.resolvedType,
+    [contexts],
+  );
 
   const pickDisabled = active && editSession.editing;
 
@@ -978,7 +994,9 @@ export function NotesShell({ active = true }: { active?: boolean }) {
             onActivate={tabs.activate}
             onClose={closeTab}
             hidden={soloHome}
+            typeOf={typeOf}
           />
+          {!phone && <div ref={setNoteTools} className="notes-shell__note-tools" />}
           {showsSession ? (
             <div className="notes-shell__session">
               <OntologyEditSessionPanel
@@ -1107,7 +1125,8 @@ export function NotesShell({ active = true }: { active?: boolean }) {
                   tab.kind === "note"
                     ? [
                         <section
-                          key={tab.id}
+                          // A record that takes this tab's place keeps the page, and its list, on screen.
+                          key={pageKey(tab)}
                           id={`panel-${tab.id}`}
                           role="tabpanel"
                           aria-labelledby={`tab-${tab.id}`}
@@ -1116,48 +1135,51 @@ export function NotesShell({ active = true }: { active?: boolean }) {
                         >
                           <DiagnosticRegion name="note-view">
                             <ExperienceTabContext value={tab.id}>
-                              <NoteTab
-                                tab={tab}
-                                views={viewCatalogQuery.data}
-                                viewsLoading={
-                                  viewCatalogQuery.isPending && summary?.schemaPresent !== false
-                                }
-                                schemaPresent={summary?.schemaPresent}
-                                onPresentation={tabs.setPresentation}
-                                onOpenNode={openNode}
-                                onOpenView={openView}
-                                onOpenSearch={openSearch}
-                                active={noteSurfacesActive && tabs.activeId === tab.id}
-                                bodyResident={
-                                  tabs.activeId === tab.id || residentNoteTabs.has(tab.id)
-                                }
-                                anchor={
-                                  tabs.activeId === tab.id &&
-                                  location.note !== null &&
-                                  normalizeNotePath(location.note) === tab.path
-                                    ? location.fragment
-                                    : null
-                                }
-                                editSession={editSession.session}
-                                readLifecycle={editSession.readLifecycle}
-                                savedWorkspaces={editSession.savedWorkspaces}
-                                editing={editSession.editing}
-                                infoPaneOpen={panes.viewPaneOpen && !panes.chat}
-                                onOpen={openTab}
-                                onTitle={tabs.setTitle}
-                                onFocusedTarget={tabs.setFocusedTarget}
-                                registerContext={registerTabContext}
-                                onStageOps={stageOps}
-                                vaultKey={editSession.vaultKey}
-                                validationIssueCount={
-                                  tab.path === activeNotePath
-                                    ? activeValidationIssueCount
-                                    : undefined
-                                }
-                                validationHealth={activeValidationHealth}
-                                onSelectIssues={selectIssues}
-                                onSelectCollection={selectCollection}
-                              />
+                              <NoteHeaderSlot value={phone ? null : noteTools}>
+                                <NoteTab
+                                  tab={tab}
+                                  views={viewCatalogQuery.data}
+                                  viewsLoading={
+                                    viewCatalogQuery.isPending && summary?.schemaPresent !== false
+                                  }
+                                  schemaPresent={summary?.schemaPresent}
+                                  onPresentation={tabs.setPresentation}
+                                  onOpenNode={openNode}
+                                  onOpenView={openView}
+                                  onOpenSearch={openSearch}
+                                  active={noteSurfacesActive && tabs.activeId === tab.id}
+                                  bodyResident={
+                                    tabs.activeId === tab.id || residentNoteTabs.has(tab.id)
+                                  }
+                                  anchor={
+                                    tabs.activeId === tab.id &&
+                                    location.note !== null &&
+                                    normalizeNotePath(location.note) === tab.path
+                                      ? location.fragment
+                                      : null
+                                  }
+                                  editSession={editSession.session}
+                                  readLifecycle={editSession.readLifecycle}
+                                  savedWorkspaces={editSession.savedWorkspaces}
+                                  editing={editSession.editing}
+                                  infoPaneOpen={panes.viewPaneOpen && !panes.chat}
+                                  onOpen={openTab}
+                                  onTitle={tabs.setTitle}
+                                  onFocusedTarget={tabs.setFocusedTarget}
+                                  registerContext={registerTabContext}
+                                  onStageOps={stageOps}
+                                  vaultKey={editSession.vaultKey}
+                                  validationIssueCount={
+                                    tab.path === activeNotePath
+                                      ? activeValidationIssueCount
+                                      : undefined
+                                  }
+                                  validationHealth={activeValidationHealth}
+                                  onSelectIssues={selectIssues}
+                                  onSelectCollection={selectCollection}
+                                  onStartEditing={editSession.editing ? undefined : startEditing}
+                                />
+                              </NoteHeaderSlot>
                             </ExperienceTabContext>
                           </DiagnosticRegion>
                         </section>,
@@ -1168,14 +1190,13 @@ export function NotesShell({ active = true }: { active?: boolean }) {
               <NotesRightRail
                 active={noteSurfacesActive}
                 context={activeContext}
+                note={tabs.activeTab.kind === "note"}
                 editSession={editSession.session}
                 open={paneOpen}
                 overlay={panes.paneOverlay}
                 onClose={togglePane}
                 onOpen={openFromContext}
                 onOpenNode={openNodeFromContext}
-                validationIssueCount={activeValidationIssueCount}
-                validationHealth={activeValidationHealth}
                 record={record}
                 chat={panes.chat}
                 onRecordSlot={recordRail.setSlot}

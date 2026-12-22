@@ -52,19 +52,41 @@
   scrollbar-width: none;
 }
 
-/* Fixed height: opening the first note tab must not push the workspace down. */
+/* Every page's 50px line. For open notes it holds Home, a tab for each note,
+   and the shown note's page switch and tools. */
 .notes-shell__tabs-row {
   display: flex;
   align-items: stretch;
   flex-shrink: 0;
-  height: 36px;
-  padding: 0 var(--sp-2);
-  border-bottom: 1px solid var(--border);
+  height: 50px;
+  padding: 0 14px 0 8px;
+  border-bottom: 1px solid var(--rule);
 }
 
 .notes-shell__tabs-row .notes-tabs {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
+}
+
+/* The note's page switch and tools (NoteHeaderSlot). The width never follows
+   its content, because the switch measures it to decide what fits. */
+.notes-shell__note-tools {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 190px;
+}
+
+.notes-shell__note-tools:has(.view-selector__ruler .view-tabs > :nth-child(5)) {
+  min-width: min(48%, 480px);
+}
+
+.notes-shell__note-tools:not(:has(> :not([hidden]))),
+.notes-shell__frame--solo .notes-shell__note-tools {
+  display: none;
+}
+
+.notes-shell__session:last-child {
+  margin-left: auto;
 }
 
 .notes-tabs[hidden] {
@@ -142,20 +164,36 @@
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  padding: 0 var(--sp-3);
+  padding-left: 14px;
+}
+
+/* On the line, Edit is a quiet tool beside the page switch. */
+.notes-shell__tabs-row .ontology-edit-toggle {
+  height: 32px;
+  padding: 0 8px;
+  gap: 7px;
+  border-color: transparent;
+  background: none;
+  color: var(--text-muted);
+  font: 500 var(--fs-base) / 20px var(--font-sans);
+}
+
+.notes-shell__tabs-row .ontology-edit-toggle:hover {
+  background: var(--row-hover);
+  color: var(--text);
 }
 
 .notes-tab {
   position: relative;
   display: inline-flex;
+  flex: 0 1 auto;
   align-items: center;
-  gap: 6px;
-  min-width: 96px;
-  max-width: 320px;
-  padding: 0 6px 0 10px;
+  gap: 8px;
+  min-width: 110px;
+  max-width: 250px;
+  padding: 0 10px 0 12px;
   color: var(--text-muted);
-  font-size: var(--fs-sm);
-  font-weight: 500;
+  font: 500 var(--fs-base) / 20px var(--font-sans);
   cursor: default;
   user-select: none;
 }
@@ -168,16 +206,23 @@
 .notes-tab + .notes-tab::before {
   content: "";
   position: absolute;
-  top: 10px;
-  bottom: 10px;
+  top: 18px;
+  bottom: 18px;
   left: 0;
   width: 1px;
-  background: var(--border);
+  background: var(--rule);
 }
 
-.notes-tab.is-active::before,
-.notes-tab.is-active + .notes-tab::before {
+/* Home has no divider: its icon is a control, not an open note. */
+.notes-tab--pinned-home + .notes-tab::before {
   display: none;
+}
+
+.notes-tab__type {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
 }
 
 /* Home stays reachable however far the strip scrolls. */
@@ -187,7 +232,7 @@
   z-index: 1;
   flex: none;
   min-width: 0;
-  padding: 0 10px;
+  padding: 0 9px;
   justify-content: center;
   background: var(--surface);
 }
@@ -202,7 +247,15 @@
 }
 
 .notes-tab.is-active {
+  flex-shrink: 0.4;
+  max-width: 330px;
   color: var(--text);
+  font-weight: 600;
+}
+
+/* A page with its own tab, such as Home, is named by its icon or the page below. */
+.notes-tab--pinned-home.is-active,
+.notes-tab:is(.notes-tab--collection, .notes-tab--search, .notes-tab--view).is-active {
   box-shadow: inset 0 -2px var(--text);
 }
 
@@ -709,10 +762,6 @@
   overflow: auto;
 }
 
-.notes-right-rail__outline {
-  padding: var(--sp-4) var(--sp-5);
-}
-
 .notes-right-rail__graph {
   height: 100%;
   min-height: 0;
@@ -895,25 +944,28 @@
 }
 .notes-crumbs {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: var(--sp-4);
+  gap: 5px;
+  min-width: 0;
   color: var(--text-muted);
-  font-size: var(--fs-sm);
+  font: 400 var(--fs-sm) / 18px var(--font-sans);
+  white-space: nowrap;
 }
 
 .notes-crumbs button {
+  min-width: 0;
+  overflow: hidden;
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--link);
+  color: var(--text);
   font: inherit;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
 
 .notes-crumbs button:hover {
   text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* Notes Home keeps one graph mounted while the compact information band changes. */
