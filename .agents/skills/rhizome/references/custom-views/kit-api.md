@@ -137,7 +137,7 @@ const dismiss = useActionCommand<null, { cluster: string; reason: string }>("com
 
 Preferences persist in ignored `.rhizome/user-state.sqlite` for this checkout, independently of the rebuildable index. They survive browser-origin changes but are not cloud-synced or shared across separate checkouts. Matching mounted clients receive acknowledged changes; refresh after focus or reconnect covers missed notifications. Shared structure remains in `.rhizome/views/`: promote it only through an explicit repository configuration save, never every click. Personal-only widths and expansion choices remain after that save.
 
-See `example.md` for a board toggle and `mounted-example.md` for an HTML subscription.
+See `example.md` for a list's toggle and `mounted-example.md` for an HTML subscription.
 
 ## Schema, membership, and validation
 

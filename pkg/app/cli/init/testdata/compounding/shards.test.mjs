@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { scratchRepo } from "./fakes.mjs";
 
 const scripts = new URL("../../templates/starters/compounding/module/scripts/", import.meta.url);
-const { globRegExp, loadShards, parseShard, approvedHash } = await import(new URL("lib/shards.mjs", scripts));
+const { globRegExp, loadShards, parseShard, approvedHash, titleOf } = await import(new URL("lib/shards.mjs", scripts));
 const { run } = await import(new URL("shards.mjs", scripts));
 const { lookup } = await import(new URL("lookup.mjs", scripts));
 
@@ -45,6 +45,12 @@ const proposal = (cluster, over = {}) => ({
 test("the pattern matcher agrees with the shared doublestar case table", () => {
   const cases = JSON.parse(readFileSync(new URL("patterns.json", import.meta.url), "utf8"));
   for (const [pattern, path, want] of cases) assert.equal(globRegExp(pattern).test(path), want, `${pattern} vs ${path}`);
+});
+
+test("a title that is cut at a word says so", () => {
+  const statement = "Every page load runs git status over the whole checkout, which takes two seconds in a large repository.";
+  assert.equal(titleOf(statement), "Every page load runs git status over the whole checkout, which takes two…");
+  assert.equal(titleOf("Short enough. The rest."), "Short enough");
 });
 
 test("approving writes a current shard that lookup returns and review no longer lists", () => {

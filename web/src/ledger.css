@@ -336,11 +336,8 @@
   inset: 0;
 }
 
-.rz-band .rz-gutter-mark > svg[data-open] {
-  transform: rotate(90deg);
-}
-
-.rz-band .rz-gutter-mark > svg {
+.rz-chevron {
+  flex: none;
   width: 16px;
   height: 16px;
   fill: none;
@@ -349,6 +346,42 @@
   stroke-linecap: round;
   stroke-linejoin: round;
   transition: transform 120ms var(--ease);
+}
+
+.rz-chevron[data-open] {
+  transform: rotate(90deg);
+}
+
+/* After a band with its own mark, the arrow says only that the band is closed. */
+.rz-band-toggle > .rz-chevron {
+  width: 14px;
+  height: 14px;
+  margin-left: 5px;
+  color: var(--text-faint);
+  vertical-align: -2.5px;
+}
+
+@media (hover: hover) {
+  .rz-band:not(:hover)
+    > .rz-band-main
+    .rz-band-toggle:not(:focus-visible)
+    > .rz-chevron[data-open] {
+    opacity: 0;
+  }
+}
+
+/* A band inside a band: only the outer one sticks, so two never stack up. */
+.rz-ledger .rz-band[data-depth] {
+  position: relative;
+  z-index: auto;
+  top: auto;
+  background-color: transparent;
+  border-bottom: 1px solid var(--rule-faint);
+}
+
+.rz-band[data-depth] h2 {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
 }
 
 /* ---- Rows ---- */
@@ -579,6 +612,70 @@
 .rz-row-action svg {
   width: 16px;
   height: 16px;
+}
+
+.rz-row[aria-busy] > .rz-row-main,
+.rz-card[aria-busy] {
+  opacity: 0.6;
+}
+
+/* ---- Cards ----
+   The caller sets the columns with --cards. A band spans them. */
+.rz-cards {
+  display: grid;
+  grid-template-columns: var(--cards, repeat(auto-fill, minmax(min(100%, 280px), 1fr)));
+  gap: 12px;
+  padding: 14px 16px 24px calc(var(--gutter) + var(--gut));
+}
+
+.rz-cards > :is(.rz-band, .rz-empty) {
+  grid-column: 1 / -1;
+  margin-right: -16px;
+  margin-left: calc(-1 * (var(--gutter) + var(--gut)));
+}
+
+.rz-cards > .rz-band:first-child {
+  margin-top: -14px;
+}
+
+.rz-card {
+  position: relative;
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  padding: 13px 14px 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-lg);
+  background: var(--leaf);
+  scroll-margin-block: 44px 12px;
+}
+
+.rz-card:hover {
+  border-color: var(--border-strong);
+}
+
+.rz-card .rz-row-title {
+  display: -webkit-box;
+  font-weight: 600;
+  line-height: 20px;
+  text-wrap: pretty;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.rz-card :is(a, button, input, select, [role="button"]):not(.rz-row-title) {
+  position: relative;
+  z-index: 1;
+}
+
+.rz-card .rz-row-title:focus-visible::after {
+  border-radius: calc(var(--r-lg) - 1px);
+}
+
+.rz-ledger[data-leaf] .rz-card[data-selected] {
+  border-color: var(--text);
+  box-shadow: 0 0 0 0.5px var(--text);
 }
 
 /* ---- The answer, and a list with nothing in it ---- */
@@ -961,7 +1058,7 @@
 }
 
 .rz-leaf-action[data-end],
-.rz-leaf-ask {
+.rz-leaf-ask[data-end] {
   margin-left: auto;
 }
 
@@ -1536,6 +1633,11 @@
     font-weight: 500;
   }
 
+  .rz-ledger[data-leaf] .rz-card[data-selected] {
+    border-color: var(--rule);
+    box-shadow: none;
+  }
+
   .rz-ledger[data-leaf] .rz-row:hover {
     background: var(--row-hover);
   }
@@ -1624,6 +1726,17 @@
     line-height: 19px;
   }
 
+  /* Beside its action, a phone's answer would wrap at three words a line. */
+  .rz-answer:has(> .rz-answer-action) {
+    grid-template-columns: var(--mark) minmax(0, 1fr);
+  }
+
+  .rz-answer > .rz-answer-action {
+    grid-column: 2;
+    justify-self: start;
+    margin-top: 9px;
+  }
+
   .rz-leaf-body {
     padding: 16px 16px 24px;
   }
@@ -1673,7 +1786,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rz-band .rz-gutter-mark > svg {
+  .rz-chevron {
     transition: none;
   }
 }

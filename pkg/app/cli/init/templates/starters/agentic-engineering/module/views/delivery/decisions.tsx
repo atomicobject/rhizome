@@ -25,13 +25,15 @@ import {
   Page,
   RECORD,
   RecordLink,
+  SpecMark,
+  TypeMark,
   day,
+  noticeOf,
   plural,
   useHeaderLine,
   useOpenRecord,
-  useTab,
   useOpenRow,
-  noticeOf,
+  useTab,
 } from "./parts.tsx";
 
 type Decision = Context["portfolio"]["decisions"][number];
@@ -288,7 +290,7 @@ function DocLeaf({ doc }: { doc: RefDoc }) {
     <Leaf
       kind={
         <>
-          <Mark kind="type" color="var(--type-9)" label="Decision record" /> Decision record
+          <TypeMark type="ReferenceDoc" label="Decision record" /> Decision record
         </>
       }
       aside={doc.lastVerified ? `Verified ${day(doc.lastVerified)}` : undefined}
@@ -416,7 +418,7 @@ export default function DecisionsArea() {
               record
               title={s.title}
               count={items.length}
-              mark={<Mark kind="type" color="var(--type-11)" label="Spec" />}
+              mark={<SpecMark spec={s} />}
             />,
             ...items.map(({ id, q }) => (
               <Row
@@ -499,7 +501,7 @@ export default function DecisionsArea() {
                 x.d ? (
                   <DecisionMark status={x.d.status} />
                 ) : (
-                  <Mark kind="type" color="var(--type-9)" label="Decision record" />
+                  <TypeMark type="ReferenceDoc" label="Decision record" />
                 )
               }
               {...(x.d

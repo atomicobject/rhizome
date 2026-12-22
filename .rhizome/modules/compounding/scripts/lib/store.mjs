@@ -74,6 +74,8 @@ export function openStore(dir) {
   const cacheFile = (key) => join(dir, "cache", key.slice(0, 2), `${key}.json`);
   const ownerFile = join(lockDir, "owner.json");
   let held = null;
+  // An owner on another host counts as live, since its process cannot be checked.
+  const live = (owner) => Boolean(owner) && (owner.host !== hostname() || alive(owner.pid));
   // A dead owner's lock is removed only under a second lock, after checking
   // the owner is still the one seen dead, so a contender acting on an old
   // reading cannot remove a lock another process has just taken.
@@ -121,7 +123,7 @@ export function openStore(dir) {
             if (!["EEXIST", "ENOTEMPTY", "EPERM"].includes(err.code)) throw err;
           }
           const owner = readJson(ownerFile, null);
-          if (owner && (owner.host !== hostname() || alive(owner.pid))) throw new Refused(`${dir} is locked by pid ${owner.pid} on ${owner.host} since ${owner.at}`);
+          if (live(owner)) throw new Refused(`${dir} is locked by pid ${owner.pid} on ${owner.host} since ${owner.at}`);
           reclaim(owner);
         }
         throw new Refused(`could not take the lock at ${lockDir}`);
@@ -133,6 +135,9 @@ export function openStore(dir) {
       if (held && readJson(ownerFile, null)?.token === held) rmSync(lockDir, { recursive: true, force: true });
       held = null;
     },
+
+    // Whether another process is changing this state now, without taking the lock.
+    locked: () => live(readJson(ownerFile, null)),
 
     cacheGet: (key) => readJson(cacheFile(key), null),
     cachePut: (key, value) => writeJson(cacheFile(key), value),

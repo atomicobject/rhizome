@@ -9,6 +9,7 @@ import {
   useActionCommand,
   useLedgerSelection,
   usePageNavigation,
+  useTypeColors,
   useViewConfiguration,
   useViewHeader,
   useViewParams,
@@ -489,11 +490,17 @@ export function StoryMark({ state, showLabel }: { state: string; showLabel?: boo
 /** "Experience" from "ExperienceSpec": the type without the word every spec shares. */
 export const kindLabel = (kind: string) => kind.replace(/Spec$/, "") || "Spec";
 
+/** A note type's dot, in the color the whole app gives that type. */
+export function TypeMark({ type, label, quiet }: { type: string; label: string; quiet?: boolean }) {
+  const colorOf = useTypeColors();
+  return <Mark kind="type" color={quiet ? "var(--mark-quiet)" : colorOf(type)} label={label} />;
+}
+
 /** A spec's dot, grey once the spec is archived or superseded. */
 export const SpecMark = ({ spec }: { spec: { kind: string; status: string } }) => (
-  <Mark
-    kind="type"
-    color={retiredSpec(spec) ? "var(--mark-quiet)" : "var(--type-11)"}
+  <TypeMark
+    type={spec.kind}
+    quiet={retiredSpec(spec)}
     label={`${kindLabel(spec.kind)} spec, ${spec.status}`}
   />
 );

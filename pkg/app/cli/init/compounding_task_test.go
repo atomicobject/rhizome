@@ -69,7 +69,7 @@ func TestCompoundingTemplateShipsTheWorkspaceActionsAndViews(t *testing.T) {
 		require.NoError(t, err, op)
 		require.Contains(t, string(data), `command: [node, "{module}/scripts/workspace.mjs", "`+op+`"]`, op)
 	}
-	for _, file := range []string{"scripts/workspace.mjs", "views/workspace/workspace.yaml", "views/workspace/workspace.tsx", "views/workspace/compounding-item.yaml", "views/workspace/item.tsx", "views/workspace/parts.tsx"} {
+	for _, file := range []string{"scripts/workspace.mjs", "views/workspace/workspace.yaml", "views/workspace/workspace.tsx", "views/workspace/compounding-item.yaml", "views/workspace/item.tsx", "views/workspace/parts.tsx", "views/workspace/mining.tsx", "views/workspace/stale.tsx"} {
 		_, err := agentHelperTemplates.ReadFile(module + file)
 		require.NoError(t, err, file)
 	}

@@ -57,10 +57,11 @@ variants:
         label: Action
       - field: assignee
         label: Assignee
-      - field: due
-        label: Due
       - field: notePath
         label: Source
+      # Last, because a phone keeps the last column beside the title.
+      - field: due
+        label: Due
   kanban:
     columnField: done
     card:

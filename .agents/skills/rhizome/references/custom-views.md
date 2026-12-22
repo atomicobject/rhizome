@@ -55,7 +55,7 @@ Rhizome's pages are dense, flat, and quiet, and a view built from the kit's defa
 
 Use `useViewPreference` for meaningful display choices such as filters, selected row type, and stable expansion controls, so the host's "Reset to shared" can clear them. Supply defaults from the definition's `configuration`, validate values, and write only in response to interaction. The kit scopes preferences to the current view and concrete type, interface, group, node, or standalone context, with an optional stable authored widget `slot` nested within the host instance. A widget slot supplements the inherited host identity; it never replaces it. Reusing one generic view does not merge its subjects' settings. Do not construct browser-storage keys or persist drag state, menus, focus, scroll, temporary search, or camera motion.
 
-Personal overrides live in ignored repository-local SQLite, survive reloads and server restarts, and remain separate from shared YAML and staged Markdown edits. Reset removes overrides so current authored defaults apply. Show loading, pending writes, errors, and retry; a failed write is not saved. Read [Personal view preferences](custom-views/kit-api.md#personal-view-preferences) for the React and subscribed HTML APIs and the board example for an interaction using them.
+Personal overrides live in ignored repository-local SQLite, survive reloads and server restarts, and remain separate from shared YAML and staged Markdown edits. Reset removes overrides so current authored defaults apply. Show loading, pending writes, errors, and retry; a failed write is not saved. Read [Personal view preferences](custom-views/kit-api.md#personal-view-preferences) for the React and subscribed HTML APIs and `custom-views/example.md` for an interaction using them.
 
 ## Link to a view's state
 
@@ -115,7 +115,7 @@ Decide what the user needs to see and do first. Reuse the host's subject and ret
 - `graphql` rejects the whole response when one nested field fails. When one bad record must not hide the rest, retry that page without the nested part.
 - Measure before and after. Call `markReady()` when the required reads finish so diagnostics time data-ready, and compare cold and repeat time to visible rows, requests, response bytes and cache behavior. Verify the first correct row and its evidence. Try a match beyond page one, a failed expansion, an edit and a reconnect. Confirm the refreshed page drops stale details.
 
-Read `custom-views/example.md` for a standalone board with a shared component and staged write. The mounted example covers a specific group dashboard, parameterized node page, and HTML accessor.
+Read `custom-views/example.md` for a standalone list with a shared component, a personal preference, paging, and a staged write. The mounted example covers a specific group dashboard, parameterized node page, and HTML accessor.
 
 ## An experience: pages that run as one site
 
