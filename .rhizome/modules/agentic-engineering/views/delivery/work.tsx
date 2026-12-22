@@ -54,7 +54,7 @@ function effortCells(ctx: Context, effort: FlightRow["effort"]) {
   return {
     mark: <EffortMark position={position} />,
     pr: pr ? `#${pr.number}${pr.isDraft ? " draft" : ""}` : null,
-    track: <StageTrack gates={gates} />,
+    track: ctx.lastRead ? null : <StageTrack gates={gates} />,
     date: day(landedAt ?? entry?.ref.tipDate ?? effort.createdAt),
   };
 }
@@ -87,7 +87,7 @@ function InFlight({
   const quiet = params.quiet === "true";
   const changes = params.changes === "true";
   const reviewed = (r: FlightRow) => {
-    const read = reviewState(r.effort, ctx);
+    const read = ctx.lastRead ? null : reviewState(r.effort, ctx);
     return read ? (read.blockers.length ? "blocked" : "ready") : null;
   };
   const shown = rows.filter(

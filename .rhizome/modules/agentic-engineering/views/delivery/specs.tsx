@@ -275,7 +275,7 @@ function AreasTab({ areas, ctx, partial }: { areas: Area[]; ctx: Context; partia
 }
 
 export default function SpecsArea() {
-  const { ctx, query, notices, pending } = useDelivery({ live: true, history: true, last: true });
+  const { ctx, query, notices, pending } = useDelivery({ live: true, history: true });
   const areas = useGraphQL<{ featureArea?: Area[] }>(AREAS, undefined, { partial: true });
   const markReady = useMarkReady();
   useEffect(() => {
