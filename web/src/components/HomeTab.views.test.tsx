@@ -487,6 +487,21 @@ describe("mounted collection defaults", () => {
     expect(await screen.findByText("No types are in Empty.")).toBeVisible();
   });
 
+  it("lists a group's own views when it has no types", async () => {
+    registerReads();
+    const view = { ...custom, id: "action-items.open", name: "Action Items" };
+    http.json("GET", "/api/v1/views", {
+      views: [{ ...view, mount: { kind: "standalone", group: "Work" } }],
+      targets: [],
+    });
+    renderGroup("Work");
+    expect(await screen.findByRole("link", { name: "Action Items" })).toHaveAttribute(
+      "href",
+      "/notes?view=action-items.open",
+    );
+    expect(screen.queryByText(/No types are in/)).toBeNull();
+  });
+
   it("opens All notes on the workspace target's default with a workspace context", async () => {
     registerReads();
 
