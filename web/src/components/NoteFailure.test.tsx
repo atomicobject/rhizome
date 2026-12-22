@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
-import { NoteFailure } from "./NoteFailure";
+import { conflictWords, NoteFailure } from "./NoteFailure";
 
 it.each([
   ["ambiguous source span identity: structural fingerprint 1f", "a.md#item-9", "more than one"],
@@ -34,4 +34,11 @@ it("offers Retry, and the note a record is in", () => {
   fireEvent.click(screen.getByRole("button", { name: "Open the note" }));
   expect(onRetry).toHaveBeenCalledOnce();
   expect(onOpenNote).toHaveBeenCalledOnce();
+});
+
+it("says why an edit was not saved, and leaves words that already do", () => {
+  expect(conflictWords("structural fingerprint did not resolve an embedded item in a.md")).toMatch(
+    /^This record changed in the file/,
+  );
+  expect(conflictWords("This effort is closed.")).toBe("This effort is closed.");
 });

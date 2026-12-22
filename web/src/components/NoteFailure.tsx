@@ -35,6 +35,13 @@ export function failureWords(error: string, target: string): FailureWords {
   };
 }
 
+/** Why an edit was not saved, in the reader's words, where the server names its own parts. */
+export function conflictWords(message: string): string {
+  return /structural fingerprint|ambiguous source span/i.test(message)
+    ? "This record changed in the file after you opened it, so the change was not saved."
+    : message;
+}
+
 /** A note or a record that could not be read, and the ways on from here. */
 export function NoteFailure({
   error,

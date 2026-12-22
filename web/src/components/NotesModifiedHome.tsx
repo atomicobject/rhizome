@@ -10,6 +10,7 @@ import type {
   OntologyEditOp,
   OntologyEditSessionResponse,
 } from "../api/types";
+import { conflictWords } from "./NoteFailure";
 import { normalizeNotePath } from "./notesRoute";
 import { relationDisplayValue } from "./ConfiguredTableCellReadOnly";
 import { UnifiedDiff } from "./UnifiedDiff";
@@ -430,7 +431,7 @@ export function NotesModifiedHome({ session, onOpenNote, onReplaceOps }: Props) 
                 key={`${conflict.notePath}:${conflict.nodeRef ?? ""}:${conflict.kind}:${conflict.message}`}
               >
                 <strong>{conflict.notePath}</strong>
-                <span>{conflict.message}</span>
+                <span title={conflict.message}>{conflictWords(conflict.message)}</span>
                 {conflict.operationId ? (
                   <span className="changes-conflicts__actions">
                     <button
