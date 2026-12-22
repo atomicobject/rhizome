@@ -54,7 +54,7 @@ export function usePortfolio() {
   const owedCoverage = owed.data && typedRootCoverage(owed.data)?.actionItem;
   const owedReason = owed.error
     ? `owed checks not read (${owed.error.message}); the action-items add-on may be off`
-    : (owedCoverage && owedCoverage.status !== "complete") || owed.partialErrors?.length
+    : owedCoverage && owedCoverage.status !== "complete"
       ? "owed checks not all read"
       : null;
   const portfolio = useMemo(
