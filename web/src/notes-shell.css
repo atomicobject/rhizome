@@ -186,7 +186,8 @@
 .notes-tab {
   position: relative;
   display: inline-flex;
-  flex: 0 1 auto;
+  /* Shrink factors under 1 in all would leave a lone tab wider than its room. */
+  flex: 0 2.5 auto;
   align-items: center;
   gap: 8px;
   min-width: 110px;
@@ -247,7 +248,7 @@
 }
 
 .notes-tab.is-active {
-  flex-shrink: 0.4;
+  flex-shrink: 1;
   max-width: 330px;
   color: var(--text);
   font-weight: 600;
