@@ -590,12 +590,6 @@
   font: 400 var(--fs-base) / 28px var(--font-sans);
 }
 
-.configured-view__tool-icon {
-  flex: none;
-  width: 15px;
-  height: 15px;
-}
-
 .configured-view__search::placeholder {
   color: var(--text-muted);
 }

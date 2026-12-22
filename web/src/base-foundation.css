@@ -235,54 +235,6 @@ input:where([type="checkbox"], [type="radio"]) {
   flex: none;
 }
 
-/* ---- Banner (DESIGN.md, Banners) ----
-   One 36px tinted band: a mark, concise text, and an optional action at the
-   right. Repeated conditions merge into one banner with a disclosure. */
-.banner {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--sp-3);
-  min-height: 36px;
-  padding: 4px var(--sp-3) 4px var(--sp-4);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--bg-tint);
-  color: var(--text);
-  font-size: var(--fs-sm);
-}
-
-.banner--warning {
-  border-color: color-mix(in srgb, var(--warning) 45%, var(--border));
-  background: var(--warning-soft);
-}
-
-.banner--risk {
-  border-color: var(--accent-line);
-  background: var(--accent-soft);
-}
-
-.banner__text {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-}
-
-.banner__aside {
-  color: var(--text-muted);
-}
-
-.banner > .button,
-.banner__actions {
-  margin-left: auto;
-}
-
-.banner__actions {
-  display: flex;
-  flex: none;
-  gap: var(--sp-2);
-}
-
 /* ---- Risk status mark ----
    Risk (Failed, Needs attention, errors) is an 11px red disc with an
    exclamation cut out, so it never reads as the brand diamond. The other

@@ -671,7 +671,7 @@
       },
       {
         "name": "The Empty Data Recedes Rule",
-        "body": "A column whose values are all empty is hidden, not shown as a column of dashes. A scattered empty cell or value is a muted \"—\" at reduced emphasis (`.empty-dash`, faint ink, weight 400).",
+        "body": "A column whose values are all empty is hidden, not shown as a column of dashes. A scattered empty cell or value is a muted \"—\" at reduced emphasis (faint ink, weight 400).",
         "section": "typography"
       },
       {

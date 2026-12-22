@@ -127,13 +127,6 @@ details[open] > summary .disclosure-chevron {
   font: var(--section-font);
 }
 
-/* Empty data recedes: a scattered empty cell or value is a muted dash at
-   reduced emphasis. A column whose values are all empty is hidden instead. */
-.empty-dash {
-  color: var(--text-faint);
-  font-weight: 400;
-}
-
 /* One overflow link: "Show N more" inside a list, in muted ink, aligned to
    the list's title column (set its inline start to the title inset). It is
    an expander, so it takes its own line --expander-gap below the items and

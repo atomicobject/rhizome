@@ -283,7 +283,7 @@ The scale is fixed: `--fs-xs` 12, `--fs-sm` 13, `--fs-base` 14, `--fs-md` 15, `-
 
 **The Distinguishing Truncation Rule.** Truncation keeps the part that tells items apart: paths and ids truncate in the middle, record titles take two lines before they cut where a sentence names the record (one line in a dense table, with the whole title in the leaf), and prose cuts at a word boundary with "…". A path's directories give way before its filename (the finder splits them into a shrinking directory span and a filename span).
 
-**The Empty Data Recedes Rule.** A column whose values are all empty is hidden, not shown as a column of dashes. A scattered empty cell or value is a muted "—" at reduced emphasis (`.empty-dash`, faint ink, weight 400).
+**The Empty Data Recedes Rule.** A column whose values are all empty is hidden, not shown as a column of dashes. A scattered empty cell or value is a muted "—" at reduced emphasis (faint ink, weight 400).
 
 ## 4. Layout
 
@@ -429,9 +429,9 @@ Status is a 14px mark plus a label driven by the schema tone: hollow ring for ne
 
 **Every ledger row has its mark.** The mark column runs the length of the page, so rows keep their mark under a band that already names the status: the band scrolls away and the column still reads. Outside a ledger, on a board column or a card, a heading that states one status for everything in it is enough, and its cards omit the mark.
 
-### Banners
+### Page Conditions
 
-A condition that affects a whole screen (a new task, a paused queue, unavailable search sources, a refused ref) is one `.banner`: a 36px band on the content gutter with 6px corners, a status mark with its label, concise 13px text (`.banner__text`, `.banner__aside` for a muted time), and an optional 28px `.button` action at the right (`.banner__actions` for two). Tones: neutral tint by default, `.banner--warning` (warning-soft, gold border), and `.banner--risk` (red soft, red line). Repeated conditions merge into one banner whose details sit behind a disclosure; never stack several bands. A banner is never louder than the failure it sits above, and a list never needs one: its answer and its first band say what waits. Tasks opens with "4 tasks need you. 1 failed run." over a Needs you band, and a task's mode, schedule, and history are in its leaf.
+A condition that affects a whole page (failed runs, a paused queue, a source that could not answer) is the page's answer or one gold line above the list, never a band of its own. Tasks opens with "4 tasks need you. 1 failed run." over a Needs you band, and a task's mode, schedule, and history are in its leaf. Repeated conditions share one line whose details open from it. It is never louder than the failure it describes. Only a server that cannot index keeps a banner, because no page can load without it.
 
 ### Right Pane
 

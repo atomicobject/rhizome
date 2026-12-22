@@ -219,9 +219,8 @@
   border-top: 1px solid var(--chrome-raised);
 }
 
-/* Record-rail type groups and legends are structural labels too. */
-.workbench .notes-right-rail .rail-row > .rail-row__type,
-.workbench .notes-right-rail .rail-legend {
+/* Record-rail type groups are structural labels too. */
+.workbench .notes-right-rail .rail-row > .rail-row__type {
   font: var(--label-structure);
 }
 
