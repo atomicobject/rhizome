@@ -331,6 +331,9 @@
   .ak-kinds-wide {
     display: none;
   }
+  .rz-sheet-foot:has(> .ak-kinds-wide:only-child) {
+    display: none;
+  }
 }
 .ak-foot-end {
   margin-left: auto;
@@ -705,6 +708,12 @@
 }
 .rz-band-main:has(.ak-band-end) {
   align-items: center;
+}
+/* On a phone a claim says its citation only when it lacks a recorded passage. */
+@container ledger (max-width: 620px) {
+  .rz-row .rz-cell:has(> .ak-cite-plain) {
+    display: none;
+  }
 }
 /* On a phone the request drops its icon, so the band keeps its name and count. */
 @container ledger (max-width: 620px) {

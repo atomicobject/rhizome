@@ -723,7 +723,7 @@ function ruleDescription(snap: Snapshot, rule: KbRuleRow, x: Extra) {
       { label: "Except when", wide: true, value: fieldValues(x.fields, "exception")[0] },
       { label: "Severity", value: sentence(rule.severity) },
       { label: "Category", value: sentence(fieldValues(x.fields, "category")[0]) },
-      { label: "Confirmed", value: sentence(rule.confirmationStatus) },
+      { label: "Standing", value: sentence(rule.confirmationStatus) },
       { label: "Applies to", value: surfaces.length > 0 && capital(listed(surfaces.map(words))) },
       {
         label: "Not enforced on",

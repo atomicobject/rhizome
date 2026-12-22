@@ -521,7 +521,10 @@ function CitationCell({
       {COVERAGE_LABEL[coverage]}
     </Flag>
   ) : (
-    <span title={count ? `${count} source ${count === 1 ? "link" : "links"}` : undefined}>
+    <span
+      className={coverage === "Recorded passage" ? "ak-cite-plain" : undefined}
+      title={count ? `${count} source ${count === 1 ? "link" : "links"}` : undefined}
+    >
       {COVERAGE_LABEL[coverage]}
     </span>
   );

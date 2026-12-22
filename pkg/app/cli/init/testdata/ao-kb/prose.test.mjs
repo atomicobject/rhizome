@@ -5,7 +5,7 @@ import {
   collapseContradictions,
   makeResolver,
 } from "../../templates/starters/ao-kb/module/views/knowledge/lib/relations.ts";
-import { plainNote } from "../../templates/starters/ao-kb/module/views/knowledge/lib/labels.ts";
+import { manyOf, plainNote } from "../../templates/starters/ao-kb/module/views/knowledge/lib/labels.ts";
 
 const resolve = makeResolver([
   { key: "concepts/cancellation.md", notePath: "concepts/cancellation.md", aoId: "cpt-1" },
@@ -62,4 +62,14 @@ test("a line a script wrote reads as words: record names, days, and no field nam
     "one source, and “late fee” disputes it since Nov 3",
   );
   assert.equal(plainNote("tied on authority and date", nameOf), "tied on authority and date");
+});
+
+test("a band of one kind is named in the plural", () => {
+  assert.deepEqual(["Agent", "Boundary", "Status", "Survey", "Non user"].map(manyOf), [
+    "Agents",
+    "Boundaries",
+    "Statuses",
+    "Surveys",
+    "Non users",
+  ]);
 });

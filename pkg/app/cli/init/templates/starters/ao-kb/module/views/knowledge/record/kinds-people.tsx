@@ -3,7 +3,7 @@ import { Leaf, LeafItem } from "@rhizome/kit";
 import { entries, scalars } from "../lib/model.ts";
 import { findByKey, namedBy, targets, val, vals } from "./data.ts";
 import type { Rec } from "./data.ts";
-import { T, entry, join, part, text } from "./kind-parts.tsx";
+import { T, entry, join, namesOf, part, text } from "./kind-parts.tsx";
 import type { Ctx, KindSays } from "./kind-parts.tsx";
 import { RecLink } from "./shared.tsx";
 
@@ -14,6 +14,8 @@ export function screen({ own, index, label }: Ctx): KindSays {
   const regions = entry(value, "regions")?.items ?? [];
   const actions = entry(value, "actions")?.items ?? [];
   const kind = (r: Rec) => label(r.typeName);
+  /** A region's or action's roles are user codes. */
+  const people = (item: typeof value) => namesOf(index, scalars(entry(item, "roles")));
   return {
     missing: home ? [] : ["It belongs to no app."],
     facts: [
@@ -42,14 +44,14 @@ export function screen({ own, index, label }: Ctx): KindSays {
             id: `region:${i}`,
             title: name,
             what: "Region",
-            state: text(region, "roles"),
+            state: people(region),
             detail: components.map((c) => c.rec?.title ?? c.key).join(", "),
             leaf: () => (
               <Leaf
                 kind={`Region of ${own.title}`}
                 title={name}
                 facts={[
-                  { label: "Shown to", value: text(region, "roles") },
+                  { label: "Shown to", value: people(region) },
                   {
                     label: "Made of",
                     count: components.length,
@@ -87,14 +89,14 @@ export function screen({ own, index, label }: Ctx): KindSays {
             id: `action:${i}`,
             title: name,
             what: lands,
-            state: text(action, "roles"),
+            state: people(action),
             detail: moves.length ? `Moves ${moves.join(", ")}` : undefined,
             leaf: () => (
               <Leaf
                 kind={`Action on ${own.title}`}
                 title={name}
                 facts={[
-                  { label: "Open to", value: text(action, "roles") },
+                  { label: "Open to", value: people(action) },
                   {
                     label: "Leads to",
                     value:
@@ -113,7 +115,7 @@ export function screen({ own, index, label }: Ctx): KindSays {
       },
       part("permitted", "Permitted actions", namedBy(index, own.key, "screens", T.action), {
         what: kind,
-        detail: (r) => vals(r, "roles").length > 0 && `By ${vals(r, "roles").join(", ")}`,
+        detail: (r) => vals(r, "roles").length > 0 && `By ${namesOf(index, vals(r, "roles"))}`,
       }),
       part("flows", "Use cases that pass through it", namedBy(index, own.key, "screens", T.flow), {
         what: (r) => targets(index, r, "user")[0]?.title,

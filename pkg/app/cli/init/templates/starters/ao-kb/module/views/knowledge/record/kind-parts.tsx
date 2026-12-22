@@ -6,6 +6,7 @@ import { ownerKey } from "../lib/knowledge.ts";
 import { inWords } from "../lib/lenses.ts";
 import { entries, scalars } from "../lib/model.ts";
 import type { SourceValue } from "../lib/model.ts";
+import { findByKey } from "./data.ts";
 import type { Asks, Claim, ModelIndex, Own, Rec } from "./data.ts";
 
 /** The AO kinds that get a description of their own, by the name used here. */
@@ -78,6 +79,9 @@ export const entry = (value: SourceValue | null | undefined, key: string) =>
   entries(value).find((e) => e.key === key)?.value;
 export const text = (value: SourceValue | null | undefined, key: string) =>
   scalars(entry(value, key)).join(", ");
+/** People by name, where the model stores their codes. */
+export const namesOf = (index: ModelIndex, codes: string[]) =>
+  codes.map((code) => findByKey(index, T.user, code)?.title ?? code).join(", ");
 
 type Say = { what?: (r: Rec) => ReactNode; detail?: (r: Rec) => ReactNode };
 export const recLine = (r: Rec, say: Say = {}): Line => {

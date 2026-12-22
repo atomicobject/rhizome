@@ -8,7 +8,7 @@ import type { SourceValue } from "../lib/model.ts";
 import { plural, sentence } from "../lib/labels.ts";
 import { findByKey, namedBy, targets, val, vals } from "./data.ts";
 import type { Rec } from "./data.ts";
-import { T, edged, entry, join, part, recLine, text, unique } from "./kind-parts.tsx";
+import { T, edged, entry, join, namesOf, part, recLine, text, unique } from "./kind-parts.tsx";
 import type { Ctx, KindSays } from "./kind-parts.tsx";
 import { app, flow, nonUser, screen, user } from "./kinds-people.tsx";
 import { RecLink } from "./shared.tsx";
@@ -63,7 +63,7 @@ function agent(ctx: Ctx): KindSays {
           r.kind === T.transition
             ? join(`${val(r, "from")} to ${val(r, "to")}`, val(r, "actor"))
             : join(
-                vals(r, "roles").length ? `By ${vals(r, "roles").join(", ")}` : "",
+                vals(r, "roles").length ? `By ${namesOf(index, vals(r, "roles"))}` : "",
                 val(r, "note"),
               ),
       }),

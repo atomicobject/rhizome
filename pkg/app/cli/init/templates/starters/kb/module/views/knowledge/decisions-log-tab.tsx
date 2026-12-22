@@ -148,6 +148,7 @@ export function LogTab({
     if (chosen && chosen === k.d.selectedProduct) return `products/${chosen}/${LOG}`;
     return logs.find((file) => chosen && file.product === chosen)?.path ?? LOG;
   };
+  const named = [...entries, ...inactive].some((e) => e.by);
   const row = (e: Entry) => (
     <Row
       key={e.id}
@@ -163,8 +164,10 @@ export function LogTab({
       wrap
       detail={inactive.includes(e) && sentence(e.native?.status)}
     >
-      {group === "date" && e.by}
-      {e.date && <DateValue value={e.date} short />}
+      {[
+        ...(named ? [group === "date" && e.by] : []),
+        e.date && <DateValue key="date" value={e.date} short />,
+      ]}
     </Row>
   );
   const unconfirmed = entries.filter((e) => !e.by).length;
@@ -194,7 +197,9 @@ export function LogTab({
       selection={selection}
       columns={[
         { label: "Decision" },
-        { label: "Confirmed by", width: "150px", narrow: "hide", ...sort("by") },
+        ...(named
+          ? [{ label: "Confirmed by", width: "150px", narrow: "hide" as const, ...sort("by") }]
+          : []),
         { label: "Decided", width: "72px", align: "end", ...sort("date") },
       ]}
       answer={
@@ -258,8 +263,10 @@ export function LogTab({
                   .filter(Boolean)
                   .join(". ")}
               >
-                {null}
-                {c.date && <DateValue value={c.date} short />}
+                {[
+                  ...(named ? [null] : []),
+                  c.date && <DateValue key="date" value={c.date} short />,
+                ]}
               </Row>
             ))}
         </Fragment>

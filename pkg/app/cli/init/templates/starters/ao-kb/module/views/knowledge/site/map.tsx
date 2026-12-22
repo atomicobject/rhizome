@@ -50,6 +50,20 @@ function Node({ n }: { n: MapNode }) {
   );
 }
 
+/** The whole map without the empty sides its layout can leave, so a narrow page starts on a topic. */
+function drawn(l: ReturnType<typeof layout>) {
+  const spans = l.nodes.map((n) =>
+    n.label.hidden
+      ? [n.x - n.r, n.x + n.r]
+      : [Math.min(n.x - n.r, n.label.x), Math.max(n.x + n.r, n.label.x + n.label.w)],
+  );
+  const from = Math.max(0, Math.min(l.width, ...spans.map((s) => s[0])) - 12);
+  const to = Math.min(l.width, Math.max(0, ...spans.map((s) => s[1])) + 12);
+  return to > from
+    ? { x: from, y: 0, w: to - from, h: l.height }
+    : { x: 0, y: 0, w: l.width, h: l.height };
+}
+
 export const nodeTip = (site: Site, n: MapNode) =>
   `${n.title}\n${n.members ? plural(n.members, "claim") : "No claims"} · ${plural(site.related.get(n.path)?.length ?? 0, "related topic")}`;
 
@@ -73,8 +87,8 @@ export function TopicMap({
   const order = scope ? l.order.filter((i) => scope.has(l.nodes[i].path)) : l.order;
   const chart = useChart(order.length);
   const hood = scope ? neighbourhood(l, scope) : null;
-  const box = hood?.box;
-  const scale = box ? box.w / SCOPED_WIDTH : 1;
+  const box = hood?.box ?? drawn(l);
+  const scale = scope ? box.w / SCOPED_WIDTH : 1;
   const hotNode = chart.hot === null ? null : l.nodes[order[chart.hot]];
   const near = hotNode ? new Set([hotNode.path, ...(site.related.get(hotNode.path) ?? [])]) : null;
   const inScope = (path: string) => !scope || scope.has(path);
@@ -91,8 +105,8 @@ export function TopicMap({
       label={`${label}. Arrow keys move between topics by number of claims; Enter opens one.`}
     >
       <svg
-        viewBox={box ? `${box.x} ${box.y} ${box.w} ${box.h}` : `0 0 ${l.width} ${l.height}`}
-        style={{ maxWidth: scope ? SCOPED_WIDTH * 1.15 : l.width }}
+        viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
+        style={{ maxWidth: scope ? SCOPED_WIDTH * 1.15 : box.w }}
         data-hover={near ? "" : undefined}
       >
         {(hood?.edges ?? l.edges).map(([a, b]) => {
