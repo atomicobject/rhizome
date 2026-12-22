@@ -92,6 +92,8 @@ function syncSource(): void {
 
   closeActiveStream();
   activeUnionKey = nextUnionKey;
+  // The server may refuse these nodes too, for another one.
+  refused = false;
 
   if (refs.length === 0 || typeof EventSource === "undefined") return;
 

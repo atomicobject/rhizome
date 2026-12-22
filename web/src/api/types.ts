@@ -741,8 +741,8 @@ export type AgentSession = {
   model?: string;
   readOnly?: boolean;
   turnRunning?: boolean;
-  /** Only from a read of this session: a turn is claimed and its agent is still starting. */
-  turnStarting?: boolean;
+  /** Only from a read of this session: none runs, but one waits or its agent is starting. */
+  turnPending?: boolean;
   createdAt: string;
   updatedAt: string;
   archived?: boolean;

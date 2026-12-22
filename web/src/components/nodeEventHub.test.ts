@@ -179,6 +179,22 @@ describe("nodeEventHub", () => {
     );
   });
 
+  it("catches up again when the server also refuses the stream without the first missing node", async () => {
+    const thirdRef: NodeRef = { notePath: "notes/c.md", kind: "NOTE" };
+    const listener = vi.fn();
+    const unsubscribe = subscribe([firstRef, secondRef, thirdRef], listener);
+    FakeEventSource.latest().open();
+    await page.hide();
+    await page.show();
+    FakeEventSource.latest().fail();
+    unsubscribe();
+    listener.mockClear();
+
+    subscribe([secondRef, thirdRef], listener);
+    FakeEventSource.latest().fail();
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
   it("reopens a stream the browser gave up on and marks its nodes stale", () => {
     vi.useFakeTimers();
 

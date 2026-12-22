@@ -117,7 +117,7 @@ type chatStore interface {
 	UnclaimSteer(context.Context, string) ([]Event, error)
 	ReadSteer(context.Context, string, string) ([]Event, error)
 	HasWaitingTurn(context.Context, string) (bool, error)
-	TurnStarting(context.Context, string) (bool, error)
+	TurnPending(context.Context, string) (bool, error)
 	QueueRetry(context.Context, string, string) (turnRecord, []Event, error)
 	PendingDestinations(context.Context) ([]string, error)
 	StopTree(context.Context, string, bool, *callerTurn, map[string]turnOutcome) (stoppedTree, error)
@@ -346,7 +346,7 @@ func (s *Service) GetSession(ctx context.Context, id string) (SessionResponse, e
 	}
 	// Read last: a turn that ends meanwhile then shows as ended, not as
 	// running beside its own last event.
-	session.TurnRunning, session.TurnStarting, err = s.turnState(ctx, id)
+	session.TurnRunning, session.TurnPending, err = s.turnState(ctx, id)
 	return SessionResponse{Session: session, Messages: messages, Events: events}, err
 }
 
@@ -393,16 +393,16 @@ func (s *Service) turnRunning(sessionID string) bool {
 	return s.live[sessionID] != nil && s.live[sessionID].running
 }
 
-// turnState reports whether a turn runs, or else whether one is claimed whose
-// agent is still starting. Both under s.mu, so a turn cannot start in between.
-func (s *Service) turnState(ctx context.Context, sessionID string) (running, starting bool, err error) {
+// turnState reports whether a turn runs, or else whether one waits or has its
+// agent starting. Both under s.mu, so a turn cannot start in between.
+func (s *Service) turnState(ctx context.Context, sessionID string) (running, pending bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.live[sessionID] != nil && s.live[sessionID].running {
 		return true, false, nil
 	}
-	starting, err = s.store.TurnStarting(ctx, sessionID)
-	return false, starting, err
+	pending, err = s.store.TurnPending(ctx, sessionID)
+	return false, pending, err
 }
 
 func sessionError(err error) error {

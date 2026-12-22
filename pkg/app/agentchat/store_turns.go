@@ -156,12 +156,12 @@ func requireChanged(result sql.Result, err error) error {
 	return err
 }
 
-// TurnStarting reports whether the session has a turn that is claimed but does
-// not run yet.
-func (s *Store) TurnStarting(ctx context.Context, sessionID string) (bool, error) {
-	var starting bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agent_turns WHERE session_id = ? AND status = 'queued')`, sessionID).Scan(&starting)
-	return starting, err
+// TurnPending reports whether the session has a turn that waits, or that is
+// claimed but does not run yet.
+func (s *Store) TurnPending(ctx context.Context, sessionID string) (bool, error) {
+	var pending bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agent_turns WHERE session_id = ? AND status IN ('waiting', 'queued'))`, sessionID).Scan(&pending)
+	return pending, err
 }
 
 func (s *Store) TurnQueued(ctx context.Context, id string) error {

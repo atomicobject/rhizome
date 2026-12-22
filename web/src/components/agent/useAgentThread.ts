@@ -157,6 +157,7 @@ export function useAgentThread(
   const mounted = useRef(true);
   // Sends and retries the server has not answered yet.
   const requestsRef = useRef(0);
+  const startedIDRef = useRef(startedID);
   // The session whose stream has reported a subagent, which its session read may not count yet.
   const delegatedIDRef = useRef("");
 
@@ -184,6 +185,7 @@ export function useAgentThread(
   // A window that leaves a session no longer hears its turn end.
   useEffect(() => () => clearStarted(sessionID), [clearStarted, sessionID]);
 
+  startedIDRef.current = startedID;
   describePageRef.current = describePage;
   onTreeEventRef.current = onTreeEvent;
 
@@ -211,12 +213,12 @@ export function useAgentThread(
       read.fetchStatus !== "idle" ||
       read.isInvalidated ||
       requestsRef.current > 0 ||
+      startedIDRef.current === sessionID ||
       Boolean(session.turnRunning) ||
-      Boolean(session.turnStarting) ||
+      Boolean(session.turnPending) ||
       session.role === "subagent" ||
       Boolean(session.subagents?.total) ||
-      delegatedIDRef.current === sessionID ||
-      Boolean(read.data?.messages?.some((message) => message.queued))
+      delegatedIDRef.current === sessionID
     );
   }, [queryClient, sessionID]);
 
@@ -224,6 +226,7 @@ export function useAgentThread(
     sessionQuery.data,
     sessionQuery.dataUpdatedAt,
     sessionQuery.fetchStatus,
+    startedID,
   ]);
 
   const updateListed = useCallback(
@@ -489,17 +492,21 @@ export function useAgentThread(
   /** Runs a failed turn's message again. */
   const retry = async (turnID?: string) => {
     const terminalsBefore = terminalEventsRef.current.get(sessionID) ?? 0;
+    let reread: Promise<void>;
     requestsRef.current += 1;
 
     try {
       const { session } = await retryAgentTurn(sessionID, turnID);
 
       settle(session, terminalsBefore);
-      await queryClient.invalidateQueries({ queryKey: queryKeys.agent.session(sessionID) });
     } finally {
+      // Without an answer the turn may still have started, which this read tells.
+      reread = queryClient.invalidateQueries({ queryKey: queryKeys.agent.session(sessionID) });
       requestsRef.current -= 1;
       settleStreams();
     }
+
+    await reread;
   };
 
   const current = thread.sessionID === sessionID;
