@@ -9,9 +9,10 @@
 // - renderGroupView(load, options): renders a view module for a group, or for
 //   another `context`, as the workspace frames it when `embedded`, and records
 //   what it posts to the host, and waits for every block to load.
+// - seenText(element), ledgerLines(), ledgerRow(title): what a page's Ledger shows.
 import type { DisplayGroup, TypeDoc, ViewContext, ViewModuleProps } from "@rhizome/kit";
 import type { ComponentType } from "react";
-import { waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, onTestFinished, vi } from "vitest";
 
 import { jsonReply, type FakeFetch } from "../../../src/test/fakeFetch";
@@ -42,6 +43,8 @@ import {
 import {
   DISPLAY_GROUPS,
   NOW,
+  PATHS,
+  PLANNING_GUIDE,
   RECORDS_DATA,
   TYPE_DOCS,
   TYPE_SUMMARIES,
@@ -112,6 +115,19 @@ export function collectionModel(
   });
 }
 
+/** The Overview's read for one type: its newest notes and its guide's title. */
+const TYPE_DETAIL: JsonObject = {
+  newest: [
+    {
+      ref: { notePath: PATHS.checkout, kind: "NOTE", typeName: "Story" },
+      path: PATHS.checkout,
+      title: "Checkout redesign",
+      updatedAt: new Date(NOW - 3_600_000).toISOString(),
+    },
+  ],
+  guide: { path: PLANNING_GUIDE, title: "Planning guide" },
+};
+
 /** `GET /api/v1/ontology/summary`, which type colors follow; names fall back to a stable hash. */
 const ONTOLOGY_SUMMARY = { types: [], interfaces: [] };
 
@@ -143,6 +159,8 @@ export function scopeRoutes(overrides: ViewRoutes = {}): ViewRoutes {
   const routes: ViewRoutes = {
     "GET /api/v2/validate": () => jsonReply(VALIDATION_ENVELOPE),
     ...groupRoutes(),
+    "POST /api/v1/graphql": (request) =>
+      jsonReply({ data: request.body?.includes("OverviewType") ? TYPE_DETAIL : RECORDS_DATA }),
     "GET /api/v1/display-groups": () => jsonReply(SCOPE_GROUPS),
     "GET /api/v1/ontology/types": () => jsonReply(SUMMARIES_JSON),
     "GET /api/v1/ontology/shape": (request) => {
@@ -278,18 +296,76 @@ export async function renderGroupView(
   const view = await renderView(load, {
     context: options.context ?? { kind: "group", group: options.group ?? "Planning" },
     view: { id: "group.test", name: "Group test", origin: "bundled" },
+    // Every view with a Ledger keeps its open row in the URL.
+    params: [{ name: "open", kind: "string" }],
     routes: options.routes ?? groupRoutes(),
     http: options.http,
   });
 
-  // Blocks that load on their own show a spinner until their reads arrive.
+  // Blocks that load on their own show a spinner, and a list its bars, until their reads arrive.
   // After resetModules each block re-evaluates the kit and its view modules,
   // which can outlast waitFor's 1s default while the suite's parallel workers
   // share the CPU. 3s stays inside vitest's 5s test timeout.
   if (options.settle ?? true)
-    await waitFor(() => expect(document.querySelector(".rz-loading")).toBeNull(), {
-      timeout: 3_000,
-    });
+    await waitFor(
+      () => expect(document.querySelector(".rz-loading, .rz-loading-rows")).toBeNull(),
+      {
+        timeout: 3_000,
+      },
+    );
 
   return { ...view, posted };
 }
+
+/** An element's text without what only a screen reader gets. */
+export function seenText(element: Element) {
+  const copy = document.createElement("div");
+  copy.innerHTML = element.innerHTML;
+
+  for (const unseen of copy.querySelectorAll(".sr-only, [hidden]")) unseen.remove();
+
+  return copy.textContent.trim();
+}
+
+const ledger = () => document.querySelector<HTMLElement>(".rz-sheet [role=table]")!;
+
+/** The Ledger's lines, in order: each band as its text, each row as its cells. */
+export const ledgerLines = () =>
+  within(ledger())
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) =>
+      row.hasAttribute("data-row")
+        ? [...row.querySelectorAll(":scope > [role=cell]")].slice(1).map(seenText)
+        : seenText(row),
+    );
+
+export const ledgerHeads = () =>
+  within(ledger())
+    .getAllByRole("columnheader")
+    .map((head) => head.textContent);
+
+/** The Ledger's row with this title. */
+export function ledgerRow(title: string) {
+  const row = within(ledger())
+    .getAllByRole("button")
+    .find((button) => button.matches(".rz-row-title") && seenText(button) === title)
+    ?.closest<HTMLElement>("[role=row]");
+
+  if (!row) throw new Error(`no row for ${title}`);
+
+  return row;
+}
+
+/** Open a row in the leaf. */
+export const openRow = (title: string) =>
+  fireEvent.click(ledgerRow(title).querySelector(".rz-row-title")!);
+
+/** The open record. */
+export const leaf = () => screen.getByRole("article");
+
+/** The value beside a fact's label in the leaf. */
+export const leafFact = (label: string) =>
+  within(leaf())
+    .getAllByRole("term")
+    .find((term) => term.textContent === label)?.nextElementSibling?.textContent;

@@ -6,13 +6,13 @@
 // - `GET /api/v1/ontology/shape?parts=<part>`, one request per part;
 // - `GET /api/v1/ontology/types` for type labels, roles, and descriptions,
 //   under the same query the group model reads labels from;
-// - display groups and type documentation through the kit.
+// - display groups through the kit.
 //
 // - readOf(query), blockStatus(reads): one block's loading, failure, and retry.
-// - useAggregatePart(part), useTypeSummaries(), useScopeModel(scope, expanded),
-//   useScopeDocs(model): the queries, each with its read.
-import { useDisplayGroups, useTypeDocs, useValidationSummaries, type TypeDoc } from "@rhizome/kit";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+// - useAggregatePart(part), useTypeSummaries(), useScopeModel(scope): the
+//   queries, each with its read.
+import { useDisplayGroups, useValidationSummaries } from "@rhizome/kit";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import {
@@ -21,8 +21,8 @@ import {
   parseTypeSummaries,
   type AggregatePart,
 } from "./aggregate.ts";
-import { getJSON, groupViewKeys, refetchFailedTypeDocs } from "./load.ts";
-import { scopeModel, type Scope, type ScopeModel } from "./scope.ts";
+import { getJSON, groupViewKeys } from "./load.ts";
+import { scopeModel, type Scope } from "./scope.ts";
 
 /** One query's part in a block's state. */
 export type Read = { pending: boolean; error: Error | null; retry: () => void };
@@ -88,7 +88,7 @@ export function useTypeSummaries() {
  * The scope's model, from the members part, display groups, and type
  * summaries. `missing` is true once loaded when the group no longer exists.
  */
-export function useScopeModel(scope: Scope, expanded: ReadonlySet<string>) {
+export function useScopeModel(scope: Scope) {
   const members = useAggregatePart("members");
   const groups = useDisplayGroups();
   const summaries = useTypeSummaries();
@@ -97,18 +97,11 @@ export function useScopeModel(scope: Scope, expanded: ReadonlySet<string>) {
   const model = useMemo(
     () =>
       figures && groups.groups && summaries.data
-        ? scopeModel({
-            scope,
-            groups: groups.groups,
-            members: figures,
-            summaries: summaries.data,
-            expanded,
-          })
+        ? scopeModel({ scope, groups: groups.groups, members: figures, summaries: summaries.data })
         : null,
-    [scope, figures, groups.groups, summaries.data, expanded],
+    [scope, figures, groups.groups, summaries.data],
   );
 
-  const reads = [members.read, readOf(groups), summaries.read];
   const loaded = !!figures && !!groups.groups && !!summaries.data;
 
   return {
@@ -116,42 +109,6 @@ export function useScopeModel(scope: Scope, expanded: ReadonlySet<string>) {
     missing: loaded && model === null,
     facts: members.data?.facts ?? null,
     summaries: summaries.data ?? null,
-    reads,
+    reads: [members.read, readOf(groups), summaries.read],
   };
-}
-
-const NO_DOCS: Readonly<Record<string, TypeDoc>> = {};
-
-/**
- * Documentation for every member, its concrete types, and an interface
- * member's own profile. Retrying refetches whichever documentation failed.
- */
-export function useScopeDocs(model: ScopeModel | null) {
-  const queryClient = useQueryClient();
-
-  const names = useMemo(() => {
-    if (!model) return [];
-
-    const nodes =
-      model.scope.kind === "group"
-        ? model.nodes
-        : model.sections.flatMap((section) => section.members);
-
-    return [
-      ...new Set(
-        nodes.flatMap((node) => [...(node.kind === "interface" ? [node.name] : []), ...node.types]),
-      ),
-    ];
-  }, [model]);
-
-  const docs = useTypeDocs(names);
-  const ready = names.every((name) => docs.docs[name] !== undefined);
-
-  const read: Read = {
-    pending: !model || (!ready && !docs.error),
-    error: docs.error,
-    retry: () => refetchFailedTypeDocs(queryClient),
-  };
-
-  return { docs: ready ? docs.docs : NO_DOCS, read };
 }
