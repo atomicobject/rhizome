@@ -106,7 +106,7 @@ export function slugify(text) {
 export function titleOf(statement) {
   const first = norm(statement).split(/(?<=[.;:])\s/)[0].replace(/[.;:]$/, "");
   if (first.length <= 80) return first;
-  return first.slice(0, 80).replace(/\s+\S*$/, "");
+  return `${first.slice(0, 80).replace(/\s+\S*$/, "")}…`;
 }
 
 const q = (s) => JSON.stringify(String(s));

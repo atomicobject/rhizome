@@ -652,7 +652,7 @@ export function ItemLeaf({
                 label: "Action item",
                 // As approved, it repeats the title.
                 value: known?.actionItem &&
-                  !known.summary.startsWith(known.actionItem.replace(/^[^:]+: /, "")) && (
+                  !known.summary.startsWith(known.actionItem.replace(/^[^:]+: |…$/g, "")) && (
                     <Prose>{known.actionItem}</Prose>
                   ),
               },
