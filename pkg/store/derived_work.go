@@ -125,19 +125,21 @@ func (s *Store) InterruptedScope(ctx context.Context) (paths []string, known boo
 		return nil, false, err
 	}
 	// Files that declare the same name (C# partial classes, Go build variants)
-	// share one symbol row. Replacing its owner deletes the inheritance and
-	// annotation rows of every declaration, so those files recover together.
+	// share its symbol row and whatever hangs on it. Recovering a whole group
+	// keeps every other file's rows out of reach. The recursion alternates
+	// between paths and names, so its cost grows with the declarations.
 	rows, err := s.db.QueryContext(ctx, `
-		WITH RECURSIVE scope(path) AS (
-			SELECT path FROM derived_work WHERE ready=0 AND path<>''
+		WITH RECURSIVE scope(path, fqn) AS (
+			SELECT path, '' FROM derived_work WHERE ready=0 AND path<>''
 			UNION
-			SELECT other.path FROM scope
-			CROSS JOIN intel_code_anchors a ON a.path=scope.path
-			CROSS JOIN intel_code_anchors other ON other.fqn=a.fqn AND other.lang IN (SELECT DISTINCT lang FROM intel_code_anchors)
-			WHERE a.fqn<>'' AND (EXISTS (SELECT 1 FROM super_edges WHERE child_fqn=a.fqn)
-				OR EXISTS (SELECT 1 FROM annotations WHERE owner_fqn=a.fqn))
+			SELECT '', a.fqn FROM scope CROSS JOIN intel_code_anchors a ON a.path=scope.path
+			WHERE scope.path<>'' AND a.fqn<>''
+			UNION
+			SELECT a.path, '' FROM scope CROSS JOIN intel_code_anchors a ON a.fqn=scope.fqn
+				AND a.lang IN (SELECT DISTINCT lang FROM intel_code_anchors)
+			WHERE scope.fqn<>''
 		)
-		SELECT path FROM scope ORDER BY path`)
+		SELECT path FROM scope WHERE path<>'' ORDER BY path`)
 	if err != nil {
 		return nil, false, err
 	}

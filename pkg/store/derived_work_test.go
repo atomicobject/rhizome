@@ -224,9 +224,9 @@ func TestDerivedGraphWitnessIncludesPersistedCodeToNoteEdges(t *testing.T) {
 	require.NotEqual(t, before, after, "persisted coderef edges feed document graph scores")
 }
 
-// Replacing a file deletes the inheritance and annotations of every type whose
-// symbol row it owns, so recovery follows shared names through any chain of files.
-func TestInterruptedScopeIncludesFilesWhoseRowsReplacementWouldDelete(t *testing.T) {
+// Files that declare the same name share its symbol row, so recovery follows
+// shared names through any chain of files.
+func TestInterruptedScopeIncludesFilesThatShareNames(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
@@ -235,14 +235,12 @@ func TestInterruptedScopeIncludesFilesWhoseRowsReplacementWouldDelete(t *testing
 		{"cs", "a.cs", "App.X"},
 		{"cs", "b.cs", "App.X"}, {"cs", "b.cs", "App.Y"},
 		{"python", "c.py", "App.Y"},
-		{"cs", "plain.cs", "App.Z"}, {"cs", "a.cs", "App.Z"},
+		{"cs", "plain.cs", "App.Z"}, {"cs", "a.cs", ""}, {"cs", "plain.cs", ""},
 	} {
-		_, err := s.db.ExecContext(ctx, `INSERT INTO intel_code_anchors(anchor_id,lang,kind,path,symbol,fqn,start_byte,end_byte,start_line,end_line,fingerprint,updated_at) VALUES(?,?,'type',?,?,?,0,1,1,1,'f',1)`, i+1, row[0], row[1], row[2], row[2])
+		_, err := s.db.ExecContext(ctx, `INSERT INTO intel_code_anchors(anchor_id,lang,kind,path,symbol,fqn,start_byte,end_byte,start_line,end_line,fingerprint,updated_at) VALUES(?,?,'type',?,'S',?,0,1,1,1,'f',1)`, i+1, row[0], row[1], row[2])
 		require.NoError(t, err)
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO super_edges(child_fqn,parent_fqn,kind) VALUES('App.X','App.Base','extends'); INSERT INTO annotations(owner_fqn,ann_name) VALUES('App.Y','Mark')`)
-	require.NoError(t, err)
-	_, err = s.MarkDerivedDirty(ctx, []anchors.DerivedScope{{Kind: anchors.DerivedCode, Path: "a.cs"}})
+	_, err := s.MarkDerivedDirty(ctx, []anchors.DerivedScope{{Kind: anchors.DerivedCode, Path: "a.cs"}})
 	require.NoError(t, err)
 	paths, known, err := s.InterruptedScope(ctx)
 	require.NoError(t, err)
