@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/paths"
@@ -33,15 +34,20 @@ var discoveryFS = os.DirFS
 // vault types share one walk that prunes ignored directories before reading
 // them.
 func DiscoverFiles(cfg VaultDefinition) ([]string, error) {
+	walk, err := discover(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return walk.files, nil
+}
+
+func discover(cfg VaultDefinition) (*discoveryWalk, error) {
 	for _, pattern := range cfg.Includes {
 		if !doublestar.ValidatePattern(filepath.ToSlash(pattern)) {
 			return nil, fmt.Errorf("include pattern %q: %w", pattern, doublestar.ErrBadPattern)
 		}
 	}
-	root := cfg.Path
-	if cfg.IsCollection() {
-		root = cfg.Root
-	}
+	root := discoveryRoot(cfg)
 	if root == "" {
 		return nil, errors.New(RhizomeVaultPathInvalidError)
 	}
@@ -57,14 +63,11 @@ func DiscoverFiles(cfg VaultDefinition) ([]string, error) {
 //
 // All patterns use gitignore-like syntax (including negations: !pattern).
 func LoadVaultIgnoreMatcher(root string, userExcludes []string) *ignore.Matcher {
-	cleaned := make([]string, 0, len(userExcludes))
-	for _, ex := range userExcludes {
-		if ex == "" {
-			continue
-		}
-		cleaned = append(cleaned, ex)
-	}
-	return ignore.LoadUnifiedMatcher(root, cleaned)
+	return ignore.LoadUnifiedMatcher(root, withoutEmpty(userExcludes))
+}
+
+func withoutEmpty(patterns []string) []string {
+	return slices.DeleteFunc(slices.Clone(patterns), func(p string) bool { return p == "" })
 }
 
 // LoadVaultHardIgnoreMatcher builds the visibility matcher for system notes.
@@ -136,18 +139,17 @@ func notePathMatchesSelection(cfg VaultDefinition, relPath string, pathCase path
 // discoverByWalk walks root once, pruning hidden and ignored directories, and
 // admits note files the vault definition selects. Collection includes are
 // matched per file, so ignored subtrees such as node_modules are never read.
-func discoverByWalk(cfg VaultDefinition, root string) ([]string, error) {
-	root = filepath.Clean(root)
-	vaultPaths, _ := paths.NewVaultPaths(root)
-	if vaultPaths.Root() != "" {
-		root = vaultPaths.Root()
+func discoverByWalk(cfg VaultDefinition, root string) (*discoveryWalk, error) {
+	cfg.Includes, cfg.Excludes = slices.Clone(cfg.Includes), slices.Clone(cfg.Excludes)
+	walk := &discoveryWalk{
+		FS: discoveryFS(root), cfg: cfg, root: root,
+		listings: map[string][]fs.DirEntry{}, ignores: map[string][]string{}, links: map[string]bool{},
 	}
-	matcher := LoadVaultIgnoreMatcher(root, cfg.Excludes)
-	hardMatcher := LoadVaultHardIgnoreMatcher(root)
+	matcher := ignore.LoadUnifiedMatcherWithReader(root, withoutEmpty(cfg.Excludes), walk.readIgnore)
+	hardMatcher := ignore.LoadUnifiedMatcherWithReader(root, nil, walk.readIgnore)
 	pathCase := paths.CasePolicyFor(root)
 
-	var results []string
-	err := fs.WalkDir(discoveryFS(root), ".", func(relPath string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(walk, ".", func(relPath string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if relPath == "." {
 				return err
@@ -183,7 +185,8 @@ func discoverByWalk(cfg VaultDefinition, root string) ([]string, error) {
 			return nil
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
-			if _, inside := SymlinkTargetInside(root, relPath); !inside {
+			_, walk.links[relPath] = SymlinkTargetInside(root, relPath)
+			if !walk.links[relPath] {
 				return nil
 			}
 		}
@@ -202,13 +205,14 @@ func discoverByWalk(cfg VaultDefinition, root string) ([]string, error) {
 			return nil
 		}
 
-		results = append(results, paths.NormalizeNotePath(relPath).String())
+		walk.files = append(walk.files, paths.NormalizeNotePath(relPath).String())
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	return results, nil
+	walk.dropListedAbsences()
+	return walk, nil
 }
 
 // SymlinkTargetInside resolves a symlinked entry and reports whether its target

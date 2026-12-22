@@ -120,6 +120,16 @@ type LiveRuntime struct {
 	// hash-confirmed each note against its row (live_sync.go).
 	sourcesMu       sync.Mutex
 	verifiedSources map[string]sourceWitness
+	// discovery and storedSources let an unchanged vault prove its currency
+	// without repeating the note walk or reloading every row (live_sync.go).
+	discovery     obsidian.Discovery
+	storedSources atomic.Pointer[storedSources]
+	// sourceChecks numbers currency checks as they start; cleanSourceCheck is
+	// the last one that found nothing to apply.
+	sourceChecks     atomic.Uint64
+	sourceCheckOnce  sync.Once
+	sourceCheckSlot  chan struct{}
+	cleanSourceCheck uint64
 
 	// Embeddings config (for syncer creation)
 	embCfg            atomic.Pointer[embeddings.Config]

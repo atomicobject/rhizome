@@ -16,7 +16,7 @@ import (
 func LoadUnifiedMatcher(root string, userPatterns []string) *Matcher {
 	root = resolveRoot(root)
 	return LoadUnifiedMatcherWithReader(root, userPatterns, func(rel string) []string {
-		return readIgnoreLines(filepath.Join(root, filepath.FromSlash(rel)))
+		return ReadLines(filepath.Join(root, filepath.FromSlash(rel)))
 	})
 }
 
