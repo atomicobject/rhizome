@@ -42,7 +42,7 @@ describe("joinStreamKeepers", () => {
       const random = randomFrom(seed);
       const locks = new FakeLocks();
       const pages = [openPage(locks, true), openPage(locks, random(2) === 0)];
-      let lastShown = pages.findLast((page) => page.shown);
+      let lastShown = pages[1].shown ? pages[1] : pages[0];
 
       const open = (shown: boolean) => {
         const page = openPage(locks, shown);
@@ -96,7 +96,7 @@ describe("joinStreamKeepers", () => {
       if (pages.length > 0 && shown.length === 0) expect(kept, `seed ${seed}`).toHaveLength(1);
 
       // The page shown last holds the lock, so no hidden page keeps streams too.
-      if (lastShown && shown.includes(lastShown)) expect(kept, `seed ${seed}`).toEqual(shown);
+      if (shown.includes(lastShown)) expect(kept, `seed ${seed}`).toEqual(shown);
     }
   });
 
