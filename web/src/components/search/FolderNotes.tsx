@@ -5,6 +5,7 @@ import { publicOntologyListItemRef } from "../../api/client";
 import { humanizeName } from "../../lib/labels";
 import { useTypeAccentKey } from "../../lib/typeAccent";
 import { publicTypeName } from "../../lib/typeNames";
+import { useRecordLocation } from "../../views/recordLocation";
 import { ConfiguredViewFind } from "../ConfiguredViewFind";
 import { ViewHeader } from "../ConfiguredViewHeader";
 import {
@@ -84,7 +85,14 @@ export function FolderNotes({
   );
 
   const ids = useMemo(() => notes.map((note) => note.path), [notes]);
-  const selection = useLedgerSelection({ ids });
+  const location = useRecordLocation(tab.viewParams, active);
+
+  const selection = useLedgerSelection({
+    ids,
+    value: location.record,
+    onChange: location.onRecordChange,
+  });
+
   const open = notes.find((note) => note.path === selection.selected);
   const where = folder ? ` in ${folderLabel(folder)}` : "";
   const columns = untyped ? UNTYPED_COLUMNS : COLUMNS;

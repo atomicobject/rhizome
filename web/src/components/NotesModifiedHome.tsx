@@ -9,6 +9,7 @@ import type {
   OntologyEditOp,
   OntologyEditSessionResponse,
 } from "../api/types";
+import { useRecordLocation } from "../views/recordLocation";
 import { ChangeLeaf, opName } from "./changes/ChangeLeaf";
 import { ViewHeader } from "./ConfiguredViewHeader";
 import { DiffStat } from "./FileDiff";
@@ -28,6 +29,9 @@ import { StatusIcon } from "./StatusMark";
 
 type Props = {
   session: OntologyEditSessionResponse | null;
+  /** The page's view params, which name the open note. */
+  viewParams?: string | null;
+  active?: boolean;
   onOpenNote: (path: string) => void;
   onReplaceOps: (ops: OntologyEditOp[]) => void;
 };
@@ -105,7 +109,13 @@ function useStagedDiff(session: OntologyEditSessionResponse | null) {
 }
 
 /** Every note with staged edits: which wait on a choice, and the diff each one saves. */
-export function NotesModifiedHome({ session, onOpenNote, onReplaceOps }: Props) {
+export function NotesModifiedHome({
+  session,
+  viewParams,
+  active = true,
+  onOpenNote,
+  onReplaceOps,
+}: Props) {
   const { data, loading, error, retry } = useStagedDiff(session);
   const totals = data?.totals;
   const notes = data?.notes ?? NO_NOTES;
@@ -139,7 +149,14 @@ export function NotesModifiedHome({ session, onOpenNote, onReplaceOps }: Props) 
 
   const entries = useMemo(() => groups.flatMap((group) => group.entries), [groups]);
   const ids = useMemo(() => entries.map((entry) => entry.path), [entries]);
-  const selection = useLedgerSelection({ ids });
+  const location = useRecordLocation(viewParams, active);
+
+  const selection = useLedgerSelection({
+    ids,
+    value: location.record,
+    onChange: location.onRecordChange,
+  });
+
   const open = entries.find((entry) => entry.path === selection.selected);
   const conflictsOf = (path: string) => conflicts.filter((conflict) => conflict.notePath === path);
   const staged = session?.ops ?? [];

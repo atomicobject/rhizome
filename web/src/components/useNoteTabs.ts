@@ -51,6 +51,7 @@ type ModifiedTab = {
   id: "collection:modified";
   kind: "collection";
   collection: "modified";
+  viewParams?: string | null;
 };
 
 export type CollectionTab = ProblemsTab | ModifiedTab;
@@ -80,6 +81,7 @@ export type SearchTab = {
   query: string;
   filters: SearchFilters;
   scrollTop: number;
+  viewParams?: string | null;
 };
 
 export type ViewTab = {

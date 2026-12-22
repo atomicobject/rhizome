@@ -96,6 +96,7 @@ export function serializeTabs(tabs: Tab[]): string {
             noteType: tab.filters.noteType,
             folder: tab.filters.folder,
             scrollTop: tab.scrollTop,
+            viewParams: tab.viewParams ?? undefined,
           },
         ];
       }
@@ -186,6 +187,7 @@ export function parseStoredTabs(raw: string | null): Array<NoteTab | SearchTab |
         query: value.query.trim().replace(/\s+/g, " "),
         filters,
         scrollTop: isFiniteNumber(value.scrollTop) && value.scrollTop >= 0 ? value.scrollTop : 0,
+        viewParams: boundedViewParams(isString(value.viewParams) ? value.viewParams : null),
       });
       searchIdentities.add(identity);
       searchIDs.add(id);

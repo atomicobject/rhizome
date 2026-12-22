@@ -136,6 +136,21 @@ test("uses the indexed backend for search, filtering, pagination, and source ope
   await expect(page.locator(".rz-leaf-title:visible")).toHaveText("Stable typed retrieval");
 });
 
+test("a reload keeps the chosen result open", async ({ page }) => {
+  await page.unroute("**/api/v1/search?*");
+  await page.goto("/notes?search=task");
+  const results = page.getByRole("table", { name: "Search results" }).locator("[data-row]");
+  const title = page.locator(".search-workspace .rz-leaf-title");
+  await expect(title).not.toBeEmpty();
+  const first = await title.textContent();
+  await results.nth(1).getByRole("button").first().click();
+  await expect(title).not.toHaveText(first ?? "");
+  const chosen = (await title.textContent()) ?? "";
+
+  await page.reload();
+  await expect(title).toHaveText(chosen);
+});
+
 test("searches from shared chrome in a full-width page", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/explorer");

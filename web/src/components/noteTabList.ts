@@ -317,6 +317,7 @@ export function collectionLocation(tab: CollectionTab): string {
     selection: { kind: tab.collection },
     issueScope: tab.collection === "issues" ? tab.issueScope : null,
     issueKey: tab.collection === "issues" ? tab.issueKey : null,
+    viewParams: tab.collection === "modified" ? tab.viewParams : null,
   });
 }
 
@@ -348,6 +349,7 @@ export function tabLocation(tab: Tab, selection: NotesLocation["selection"]): st
         noteType: tab.filters.noteType,
         folder: tab.filters.folder,
         searchTabID: tab.id,
+        viewParams: tab.viewParams,
       });
     default: {
       const exhaustive: never = tab;
@@ -410,9 +412,10 @@ export function sameTabs(left: Tab[], right: Tab[]): boolean {
     if (tab.kind === "home" || other.kind === "home") return true;
 
     if (isCollectionTab(tab) && isCollectionTab(other)) {
-      if (tab.collection !== other.collection) return false;
+      if (tab.collection === "modified" && other.collection === "modified")
+        return (tab.viewParams ?? null) === (other.viewParams ?? null);
 
-      if (tab.collection === "modified" || other.collection === "modified") return true;
+      if (tab.collection === "modified" || other.collection === "modified") return false;
 
       return (
         sameProblemsTarget(tab.issueScope, other.issueScope) && tab.issueKey === other.issueKey
@@ -433,7 +436,8 @@ export function sameTabs(left: Tab[], right: Tab[]): boolean {
         tab.filters.scope === other.filters.scope &&
         tab.filters.noteType === other.filters.noteType &&
         tab.filters.folder === other.filters.folder &&
-        tab.scrollTop === other.scrollTop
+        tab.scrollTop === other.scrollTop &&
+        (tab.viewParams ?? null) === (other.viewParams ?? null)
       );
     }
 
