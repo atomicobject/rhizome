@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { WorkspaceFieldNode } from "../api/types";
-import { buildFieldEditOp, pickIdentityFields } from "./ontologyFieldPicking";
+import { buildFieldEditOp, fieldEditTarget, pickIdentityFields } from "./ontologyFieldPicking";
 
 function singularRelationField(): WorkspaceFieldNode {
   const ref = { notePath: "notes/tasks.md", kind: "NOTE" as const, typeName: "Task" };
@@ -81,7 +81,7 @@ function enumField(
 
 describe("buildFieldEditOp", () => {
   it("uses list witnesses for singular relations", () => {
-    const op = buildFieldEditOp("notes/tasks.md", undefined, singularRelationField(), {
+    const op = buildFieldEditOp({ path: "notes/tasks.md" }, singularRelationField(), {
       kind: "scalar",
       scalar: "[[notes/people/bob]]",
     });
@@ -91,6 +91,28 @@ describe("buildFieldEditOp", () => {
       values: ["[[notes/people/bob]]"],
       expected: { field: { kind: "list", items: ["[[notes/people/alice]]"] } },
     });
+  });
+});
+
+describe("fieldEditTarget", () => {
+  const ref = { notePath: "a.md", kind: "EMBEDDED", structuralFingerprint: "clicked" };
+
+  it("names an item without a block ID by its fingerprint", () => {
+    const item = { ...ref, fragment: "item-130", nodeId: "a.md#item-130" };
+
+    expect(fieldEditTarget(item)).toEqual({
+      path: "a.md#struct:clicked",
+      nodeId: "a.md#item-130",
+      structuralFingerprint: "clicked",
+    });
+  });
+
+  it("leaves a note, section or block ID as its own name", () => {
+    for (const fragment of [undefined, "details", "^done"])
+      expect(fieldEditTarget({ ...ref, fragment, nodeId: "n" })).toEqual({
+        path: fragment ? `a.md#${fragment}` : "a.md",
+        nodeId: "n",
+      });
   });
 });
 

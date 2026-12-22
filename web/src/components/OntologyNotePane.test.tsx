@@ -3062,15 +3062,15 @@ it("follows Mark done and Reopen before the server answers each one", () => {
 
   rerender(pane(item("second"), []));
   const second = click(/Mark done/);
+  expect(second[0]).toMatchObject({ nodeId: "note.md#item-130", structuralFingerprint: "second" });
   rerender(pane(item("second"), second));
   expect(screen.getByRole("button", { name: /Reopen/ })).toBeInTheDocument();
-  // The server's answer keeps the path and adds the fingerprint of the item it
-  // found.
-  const answered = [{ ...second[0], structuralFingerprint: "second" }];
-  rerender(pane(item("second"), answered));
+  // An edit staged elsewhere can have the fingerprint in its path alone.
+  const inPath = [{ ...second[0], structuralFingerprint: undefined }];
+  rerender(pane(item("second"), inPath));
   expect(screen.getByRole("button", { name: /Reopen/ })).toBeInTheDocument();
 
-  for (const staged of [second, answered]) {
+  for (const staged of [second, inPath]) {
     rerender(pane(item("first"), staged));
     expect(screen.getByRole("button", { name: /Mark done/ })).toBeInTheDocument();
     expect(editor()).toHaveValue("false");

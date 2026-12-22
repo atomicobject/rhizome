@@ -541,6 +541,39 @@ describe("OntologyPropertyPanel", () => {
     ]);
   });
 
+  it("names an item without a block ID by its fingerprint", () => {
+    const onStageOps = vi.fn();
+
+    const ref = {
+      notePath: "docs/example.md",
+      fragment: "item-130",
+      nodeId: "docs/example.md#item-130",
+      kind: "EMBEDDED",
+      structuralFingerprint: "clicked",
+    };
+
+    render(
+      <OntologyPropertyPanel
+        workspace={makeWorkspace({
+          node: { ref, notePath: ref.notePath, title: "Item", locator: "EMBEDDED" },
+        })}
+        fields={[makeField("estimate", ["M"], { typeName: "Estimate", enumValues: ["M", "L"] })]}
+        editing={true}
+        changedFieldNames={new Set()}
+        onStageOps={onStageOps}
+      />,
+    );
+    fireEvent.click(screen.getByText("L"));
+
+    expect(onStageOps).toHaveBeenCalledWith([
+      expect.objectContaining({
+        path: "docs/example.md#struct:clicked",
+        nodeId: ref.nodeId,
+        structuralFingerprint: "clicked",
+      }),
+    ]);
+  });
+
   it("renders locator with a caret and stages block-id edits without the caret", () => {
     const onStageOps = vi.fn();
     render(

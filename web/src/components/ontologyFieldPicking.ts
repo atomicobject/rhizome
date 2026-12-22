@@ -1,5 +1,7 @@
+import { publicWorkspaceRef } from "../api/client";
 import type {
   NodeFieldCapability,
+  NodeRef,
   OntologyEditFieldValue,
   OntologyEditOp,
   WorkspaceFieldNode,
@@ -143,9 +145,31 @@ function stableFieldOperationID(path: string, nodeId: string | undefined, fieldN
   return `field:${encodeURIComponent(path)}:${encodeURIComponent(nodeId || "note")}:${encodeURIComponent(fieldName)}`;
 }
 
+/**
+ * How an edit names its node. An item without a block ID is named by its offset,
+ * which another item takes once the note changes, so its fingerprint must go with
+ * the edit or the server writes to whichever item is there.
+ */
+export function fieldEditTarget(ref: NodeRef): EditTarget {
+  const fingerprint = ref.fragment?.startsWith("item-") ? ref.structuralFingerprint : undefined;
+
+  if (fingerprint)
+    return {
+      path: publicWorkspaceRef(ref),
+      nodeId: ref.nodeId,
+      structuralFingerprint: fingerprint,
+    };
+
+  return {
+    path: ref.fragment ? `${ref.notePath}#${ref.fragment}` : ref.notePath,
+    nodeId: ref.nodeId,
+  };
+}
+
+type EditTarget = Pick<OntologyEditOp, "path" | "nodeId" | "structuralFingerprint">;
+
 export function buildFieldEditOp(
-  notePath: string,
-  nodeId: string | undefined,
+  target: EditTarget,
   node: WorkspaceFieldNode,
   desired: OntologyEditFieldValue,
   sourceFingerprint?: string,
@@ -164,10 +188,9 @@ export function buildFieldEditOp(
     desired.kind === "list" ? desired.items : desired.kind === "scalar" ? [desired.scalar] : [];
 
   return {
-    id: stableFieldOperationID(notePath, nodeId, node.field.name),
+    id: stableFieldOperationID(target.path, target.nodeId, node.field.name),
     kind: capability?.writeOperation || (relation ? "setLinkField" : "setField"),
-    path: notePath,
-    nodeId,
+    ...target,
     field: node.field.name,
     value: !list ? (values[0] ?? "") : undefined,
     values: list || relation ? values : undefined,

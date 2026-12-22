@@ -134,8 +134,7 @@ function stageHTMLRootField(
 
   return onStageOps([
     buildFieldEditOp(
-      path,
-      undefined,
+      { path },
       node,
       value,
       sourceRevision?.contentFingerprint,

@@ -18,6 +18,7 @@ import { FieldLinkValues, fieldLinkLabel, fieldLinksForValues } from "./FieldLin
 import { NoteLinkPreview } from "./notePreview/NoteLinkPreview";
 import {
   buildFieldEditOp,
+  fieldEditTarget,
   effectiveFieldCapability,
   hasValue,
   isEnumField,
@@ -131,8 +132,7 @@ export function OntologyPropertyPanel({
     setFocus(names[0]);
   };
 
-  const path = nodeRefPath(workspace.node.ref) || workspace.node.notePath || workspace.content.path;
-  const nodeId = workspace.node.ref.nodeId;
+  const target = fieldEditTarget(workspace.node.ref);
 
   const stageFieldOp = (
     node: WorkspaceFieldNode,
@@ -145,8 +145,7 @@ export function OntologyPropertyPanel({
       return onStageOps([
         {
           kind: "setBlockID",
-          path,
-          nodeId,
+          ...target,
           blockId: value.kind === "scalar" ? value.scalar : "",
         },
       ]);
@@ -154,8 +153,7 @@ export function OntologyPropertyPanel({
 
     return onStageOps([
       buildFieldEditOp(
-        path,
-        nodeId,
+        target,
         node,
         value,
         workspace.sourceRevision?.contentFingerprint,
@@ -178,13 +176,17 @@ export function OntologyPropertyPanel({
             status={!statusNamed}
             dirty={changedFieldNames.has(node.field.name)}
             vaultKey={vaultKey}
-            operationTarget={fieldOperationTarget(path, nodeId, node.field.name)}
+            operationTarget={fieldOperationTarget(target.path, target.nodeId, node.field.name)}
             sourceHash={workspace.sourceRevision?.contentFingerprint}
             sourceContent={workspace.sourceRevision?.content}
             onStage={(values, expected) => stageFieldOp(node, values, expected)}
             links={
               onOpen
-                ? { rendered, from: linkFrom || path, open: (target, mode) => onOpen(target, mode) }
+                ? {
+                    rendered,
+                    from: linkFrom || nodeRefPath(workspace.node.ref),
+                    open: (target, mode) => onOpen(target, mode),
+                  }
                 : undefined
             }
           />

@@ -7,6 +7,7 @@ import {
   isStringArray,
   type JsonValue,
 } from "../../api/parse";
+import { publicWorkspaceRef } from "../../api/client";
 import type {
   OntologyEditOp,
   OntologyEditSessionResponse,
@@ -145,8 +146,10 @@ export function remapCommittedEditOps(
         ? `${original.notePath}#${original.fragment}`
         : original.notePath;
 
+      const byFingerprint = mapped.path === publicWorkspaceRef(original);
+
       if (
-        mapped.path !== originalPath ||
+        (mapped.path !== originalPath && !byFingerprint) ||
         (mapped.nodeId ?? "") !== (original.nodeId ?? "") ||
         mapped.structuralFingerprint !== original.structuralFingerprint ||
         !preview.structuralFingerprint ||
@@ -158,7 +161,13 @@ export function remapCommittedEditOps(
       if (mapped === op) mapped = { ...op };
       // Keep the local revision key stable even when an authored kit op omitted its ID.
       mapped.id ||= operationKey(op);
-      mapped.path = preview.fragment ? `${preview.notePath}#${preview.fragment}` : preview.notePath;
+
+      if (byFingerprint) mapped.path = publicWorkspaceRef(preview);
+      else
+        mapped.path = preview.fragment
+          ? `${preview.notePath}#${preview.fragment}`
+          : preview.notePath;
+
       mapped.nodeId = preview.nodeId;
       mapped.structuralFingerprint = preview.structuralFingerprint;
     }

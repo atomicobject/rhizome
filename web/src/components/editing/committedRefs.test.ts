@@ -84,6 +84,16 @@ it("chains only exact committed strong refs while preserving operation and sourc
   ]);
   expect(op.nodeId).toBe(original.nodeId);
 
+  const byFingerprint = { ...op, path: "a.md#struct:first" };
+  expect(remapCommittedEditOps([byFingerprint], lineage)).toEqual([
+    {
+      ...op,
+      path: "a.md#struct:third",
+      nodeId: final.nodeId,
+      structuralFingerprint: final.structuralFingerprint,
+    },
+  ]);
+
   for (const id of [undefined, ""]) {
     const anonymous = { ...op, id };
     expect(remapCommittedEditOps([anonymous], lineage)[0].id).toBe(operationKey(anonymous));

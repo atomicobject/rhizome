@@ -7,7 +7,12 @@ import type {
   WorkspaceFieldNode,
 } from "../api/types";
 import { FieldEditor, fieldExpectedFromNode, fieldOperationTarget } from "./editing/FieldEditor";
-import { buildFieldEditOp, hasValue, type IdentityFields } from "./ontologyFieldPicking";
+import {
+  buildFieldEditOp,
+  fieldEditTarget,
+  hasValue,
+  type IdentityFields,
+} from "./ontologyFieldPicking";
 import { ValidationIssueBadge } from "./validation/ValidationIssueBadge";
 import { titleText } from "./TitleText";
 import { TypeChip } from "./TypeChip";
@@ -71,11 +76,7 @@ export function OntologyIdentityStrip({
   vaultKey = null,
   onOpenIssues,
 }: Props) {
-  const path = workspace.node.ref.fragment
-    ? `${workspace.node.ref.notePath}#${workspace.node.ref.fragment}`
-    : workspace.node.notePath || workspace.content.path;
-
-  const nodeId = workspace.node.ref.nodeId;
+  const target = fieldEditTarget(workspace.node.ref);
 
   const stageFieldOp = (
     node: WorkspaceFieldNode,
@@ -86,8 +87,7 @@ export function OntologyIdentityStrip({
 
     return onStageOps([
       buildFieldEditOp(
-        path,
-        nodeId,
+        target,
         node,
         value,
         workspace.sourceRevision?.contentFingerprint,
@@ -108,7 +108,7 @@ export function OntologyIdentityStrip({
         editing={editing}
         changedFieldNames={changedFieldNames}
         vaultKey={vaultKey}
-        operationTarget={fieldOperationTarget(path, nodeId, node.field.name)}
+        operationTarget={fieldOperationTarget(target.path, target.nodeId, node.field.name)}
         sourceHash={workspace.sourceRevision?.contentFingerprint}
         sourceContent={workspace.sourceRevision?.content}
         onStage={(values, expected) => stageFieldOp(node, values, expected)}

@@ -78,6 +78,7 @@ import { OntologyIdentityStrip } from "./OntologyIdentityStrip";
 import { OntologyPropertyPanel } from "./OntologyPropertyPanel";
 import {
   buildFieldEditOp,
+  fieldEditTarget,
   effectiveFieldCapability,
   hasValue,
   isEnumField,
@@ -269,8 +270,7 @@ function isCheckbox(node: WorkspaceFieldNode): boolean {
 /**
  * Whether an edit that matches this node changes it. An item without a block ID
  * is named by its offset, which another item can take once the note changes, so
- * only its fingerprint tells. The server's answer has the fingerprint of the item
- * it will change; until then the edit's path has the one that was clicked.
+ * only its fingerprint tells. An edit staged elsewhere can have it in its path.
  */
 function isOwnEdit(op: OntologyEditOp, ref: NodeRef | undefined): boolean {
   if (!ref?.fragment?.startsWith("item-")) return true;
@@ -2208,8 +2208,7 @@ export function OntologyNotePane({
     if (!checkbox || !nodeRef) return;
 
     const op = buildFieldEditOp(
-      publicWorkspaceRef(nodeRef),
-      nodeRef.nodeId,
+      fieldEditTarget(nodeRef),
       checkbox,
       { kind: "scalar", scalar: String(next) },
       canonicalWorkspace?.sourceRevision?.contentFingerprint,
