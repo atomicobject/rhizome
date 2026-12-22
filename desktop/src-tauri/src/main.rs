@@ -31,6 +31,7 @@ mod test_support;
 mod tray;
 mod updater;
 mod windows;
+mod zoom;
 use tauri::Manager;
 
 fn main() {

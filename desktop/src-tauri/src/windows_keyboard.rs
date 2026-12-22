@@ -9,6 +9,8 @@ fn binding(accelerator: &str) -> Option<(u32, u8)> {
     let (modifiers, key) = accelerator.rsplit_once('+').unwrap_or(("", accelerator));
     let key = match key {
         "," => 0xbc,
+        "=" => 0xbb,
+        "-" => 0xbd,
         "F11" => 0x7a,
         key if key.len() == 1
             && (key.as_bytes()[0].is_ascii_uppercase() || key.as_bytes()[0].is_ascii_digit()) =>
@@ -33,9 +35,21 @@ fn binding(accelerator: &str) -> Option<(u32, u8)> {
     Some((key, modifiers))
 }
 
+/// The number pad's keys, and `+` typed as Shift+`=`, stand for the main ones.
+fn main_key(key: u32, modifiers: u8) -> (u32, u8) {
+    match key {
+        0xbb => (0xbb, modifiers & !SHIFT),
+        0x6b => (0xbb, modifiers),
+        0x6d => (0xbd, modifiers),
+        0x60 => (u32::from(b'0'), modifiers),
+        _ => (key, modifiers),
+    }
+}
+
 fn action(key: u32, modifiers: u8, enabled: impl Fn(&str) -> bool) -> Option<&'static str> {
+    let pressed = main_key(key, modifiers);
     super::SHORTCUTS.iter().find_map(|(id, accelerator)| {
-        (binding(accelerator) == Some((key, modifiers)) && enabled(id)).then_some(*id)
+        (binding(accelerator) == Some(pressed) && enabled(id)).then_some(*id)
     })
 }
 
@@ -136,6 +150,13 @@ mod tests {
             (b'O' as u32, CTRL | SHIFT, "worktrees"),
             (b'P' as u32, CTRL, "find"),
             (b'R' as u32, CTRL, "reload"),
+            (0xbb, CTRL, "zoom-in"),
+            (0xbb, CTRL | SHIFT, "zoom-in"),
+            (0x6b, CTRL, "zoom-in"),
+            (0xbd, CTRL, "zoom-out"),
+            (0x6d, CTRL, "zoom-out"),
+            (b'0' as u32, CTRL, "zoom-reset"),
+            (0x60, CTRL, "zoom-reset"),
             (b'B' as u32, CTRL, "sidebar"),
             (b'B' as u32, CTRL | ALT, "chat"),
             (0x7a, 0, "fullscreen"),
@@ -171,6 +192,7 @@ mod tests {
         assert_eq!(action(b'B' as u32, CTRL | ALT, |_| false), None);
         assert_eq!(action(b'S' as u32, CTRL | ALT, |_| true), None);
         assert_eq!(action(b'1' as u32, CTRL, |_| false), None);
-        assert_eq!(action(b'0' as u32, CTRL, |_| true), None);
+        assert_eq!(action(0xbb, 0, |_| true), None);
+        assert_eq!(action(0xbd, CTRL | SHIFT, |_| true), None);
     }
 }

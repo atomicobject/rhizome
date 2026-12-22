@@ -3220,6 +3220,8 @@ dependencies = [
  "fs2",
  "gtk",
  "libc",
+ "objc2-app-kit",
+ "objc2-foundation",
  "plist",
  "reqwest",
  "rustls",

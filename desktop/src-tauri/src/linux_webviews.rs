@@ -1,11 +1,13 @@
 //! GTK owns Linux webview layout. Wry's Wayland set_bounds does not position
 //! views created in Tauri's default GtkBox, so they must share an overlay host.
-use gtk::prelude::*;
+use gtk::{gdk, glib, glib::translate::ToGlibPtr, prelude::*};
+use std::cell::Cell;
 use tauri::{Rect, Webview};
 
 pub fn mount_shell(shell: &Webview) -> tauri::Result<()> {
     shell.with_webview(|platform| {
         let widget = platform.inner();
+        forward_pinch(&widget);
         let parent = widget.parent().expect("shell GTK parent");
         let parent = parent.downcast::<gtk::Box>().expect("Tauri GTK box");
         for child in parent.children() {
@@ -47,6 +49,7 @@ pub fn mount_overlay(view: &Webview) -> tauri::Result<()> {
             .into_iter()
             .find_map(|child| child.downcast::<gtk::Overlay>().ok())
             .expect("shell overlay host");
+        forward_pinch(&widget);
         parent.remove(&widget);
         widget.set_halign(gtk::Align::Fill);
         widget.set_valign(gtk::Align::Fill);
@@ -72,9 +75,70 @@ pub fn layout(content: &Webview, bounds: Rect) -> tauri::Result<()> {
     })
 }
 
+/// WebKit magnifies the whole page on a touchpad pinch, before the page hears
+/// of it. Send the page Ctrl+wheel instead, as Chromium does, so a canvas under
+/// the pointer zooms itself.
+fn forward_pinch(view: &impl IsA<gtk::Widget>) {
+    let last_scale = Cell::new(1.0);
+    view.connect_event(move |view, event| {
+        let Some(pinch) = event.downcast_ref::<gdk::EventTouchpadPinch>() else {
+            return glib::Propagation::Proceed;
+        };
+        let raw = pinch.as_ref();
+        let delta_y = match raw.phase as i32 {
+            // Too small to see, but WebKit drops a zero: it puts the page's
+            // guard (page::PINCH_GUARD) in place before the first movement.
+            gdk::ffi::GDK_TOUCHPAD_GESTURE_PHASE_BEGIN => 0.001,
+            gdk::ffi::GDK_TOUCHPAD_GESTURE_PHASE_UPDATE => {
+                wheel_steps(raw.scale / last_scale.get(), view.allocated_height())
+            }
+            _ => return glib::Propagation::Stop,
+        };
+        last_scale.set(raw.scale);
+        let mut wheel = gdk::Event::new(gdk::EventType::Scroll);
+        wheel.set_device(event.device().as_ref());
+        wheel.set_source_device(event.source_device().as_ref());
+        if let Some(scroll) = wheel.downcast_mut::<gdk::EventScroll>() {
+            let scroll = scroll.as_mut();
+            // The event owns its window and releases it when dropped.
+            scroll.window = event.window().to_glib_full();
+            scroll.time = raw.time;
+            (scroll.x, scroll.y) = (raw.x, raw.y);
+            (scroll.x_root, scroll.y_root) = (raw.x_root, raw.y_root);
+            scroll.state = gdk::ModifierType::CONTROL_MASK.bits();
+            scroll.direction = gdk::ffi::GDK_SCROLL_SMOOTH;
+            scroll.delta_y = delta_y;
+        }
+        view.event(&wheel);
+        glib::Propagation::Stop
+    });
+}
+
+/// The wheel movement that makes a page scale by `ratio`. Pages scale by
+/// exp(-deltaY / 100), and WebKitGTK turns one step into height^(2/3) pixels.
+fn wheel_steps(ratio: f64, height: i32) -> f64 {
+    if !ratio.is_finite() || ratio <= 0.0 {
+        return 0.0;
+    }
+    -100.0 * ratio.ln() / f64::from(height.max(1)).powf(2.0 / 3.0)
+}
+
+/// The number pad's keys, and `+` typed as Shift+`=`, stand for the main ones.
+fn main_key(key: u32, modifiers: gdk::ModifierType) -> (u32, gdk::ModifierType) {
+    use gdk::keys::constants;
+    match gdk::keys::Key::from(key) {
+        constants::plus => (*constants::equal, modifiers - gdk::ModifierType::SHIFT_MASK),
+        constants::KP_Add => (*constants::equal, modifiers),
+        constants::KP_Subtract => (*constants::minus, modifiers),
+        constants::KP_0 => (*constants::_0, modifiers),
+        _ => (key, modifiers),
+    }
+}
+
 fn activate_shortcut(window: &gtk::Window, key: u32, modifiers: gtk::gdk::ModifierType) -> bool {
     use gtk::gdk::{keys::constants, ModifierType};
     let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
+    let (key, modifiers) = main_key(key, modifiers);
     let lower = gtk::gdk::keys::Key::from(key).to_lower();
     // Let the focused editor implement its own select/copy/paste/undo history.
     // Every other key still needs a matching registered accelerator to stop.
@@ -120,7 +184,38 @@ fn prepare_hidden_menu(bar: &gtk::MenuBar) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{cell::Cell, rc::Rc};
+    use std::rc::Rc;
+
+    #[test]
+    fn a_pinch_scales_a_page_by_the_same_ratio_at_any_height() {
+        for height in [300, 823, 2160] {
+            for ratio in [0.5, 0.99, 1.0, 1.01, 2.0] {
+                let delta_y = wheel_steps(ratio, height) * f64::from(height).powf(2.0 / 3.0);
+                assert!(((-delta_y * 0.01).exp() - ratio).abs() < 1e-9);
+            }
+        }
+        for broken in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(wheel_steps(broken, 823), 0.0);
+        }
+    }
+
+    #[test]
+    fn every_way_to_type_a_zoom_key_reaches_its_shortcut() {
+        use gdk::{keys::constants, ModifierType};
+        let ctrl = ModifierType::CONTROL_MASK;
+        let shift = ctrl | ModifierType::SHIFT_MASK;
+        for (key, modifiers, expected) in [
+            (constants::equal, ctrl, constants::equal),
+            (constants::plus, shift, constants::equal),
+            (constants::plus, ctrl, constants::equal),
+            (constants::KP_Add, ctrl, constants::equal),
+            (constants::KP_Subtract, ctrl, constants::minus),
+            (constants::KP_0, ctrl, constants::_0),
+        ] {
+            assert_eq!(main_key(*key, modifiers), (*expected, ctrl));
+        }
+        assert_eq!(main_key(*constants::O, shift), (*constants::O, shift));
+    }
 
     #[test]
     fn hidden_menu_keeps_shortcuts_and_respects_disabled_items() {

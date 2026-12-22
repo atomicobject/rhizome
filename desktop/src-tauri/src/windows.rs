@@ -9,6 +9,7 @@ use crate::{
     sessions::WindowSnapshot,
     state::{Preferences, Session, WindowSession},
     terminal::Focus,
+    zoom,
 };
 use serde::Deserialize;
 use std::sync::{
@@ -211,8 +212,13 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
     app.state::<Panes>().insert(label.clone(), pane);
 
     let shell = shell_label(&label);
+    let shell_builder = WebviewBuilder::new(&shell, WebviewUrl::App("index.html".into()));
+    #[cfg(target_os = "linux")]
+    let shell_builder = shell_builder.initialization_script(page::PINCH_GUARD);
+    #[cfg(target_os = "macos")]
+    let shell_builder = shell_builder.initialization_script(zoom::shell_style(zoom::factor(app)));
     let shell_view = window.add_child(
-        WebviewBuilder::new(&shell, WebviewUrl::App("index.html".into()))
+        shell_builder
             .disable_drag_drop_handler()
             .auto_resize()
             // The shell paints the saved theme before it can ask for settings.
@@ -229,6 +235,7 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
         LogicalPosition::new(0.0, 0.0),
         LogicalSize::new(width, height),
     )?;
+    zoom::apply(&shell_view)?;
     crate::startup_stage("shell webview created");
     crate::menu::install_shortcuts(&shell_view).inspect_err(|_| discard_failed_window(&window))?;
     #[cfg(target_os = "linux")]
@@ -261,7 +268,9 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
     // reaches only windows opened afterward.
     #[cfg(target_os = "linux")]
     {
-        view = view.initialization_script(page::LINUX_SCROLL_CANVAS);
+        view = view
+            .initialization_script(page::LINUX_SCROLL_CANVAS)
+            .initialization_script_for_all_frames(page::PINCH_GUARD);
     }
     if page::profiling_for(app).enabled {
         view = view.initialization_script(page::RENDER_PROFILING);
@@ -360,6 +369,7 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
         LogicalPosition::new(0.0, 0.0),
         LogicalSize::new(1.0, 1.0),
     )?;
+    zoom::apply(&content)?;
     crate::startup_stage("content webview created");
     #[cfg(target_os = "linux")]
     crate::linux_webviews::mount_overlay(&content)?;

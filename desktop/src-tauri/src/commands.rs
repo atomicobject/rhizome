@@ -12,6 +12,7 @@ use crate::{
     state::{valid_id, Discovery, Library, Preferences},
     updater,
     windows::{self, Sessions},
+    zoom,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -917,9 +918,10 @@ pub async fn desktop_request(
             height,
             covered,
         } => {
+            let zoom = zoom::factor(&app);
             let bounds = Rect {
-                position: LogicalPosition::new(x, y).into(),
-                size: LogicalSize::new(width.max(1.0), height.max(1.0)).into(),
+                position: LogicalPosition::new(x * zoom, y * zoom).into(),
+                size: LogicalSize::new((width * zoom).max(1.0), (height * zoom).max(1.0)).into(),
             };
             windows::layout(&window, bounds, covered)?;
             Ok(Value::Null)
@@ -928,13 +930,15 @@ pub async fn desktop_request(
             let menu = app
                 .menu()
                 .ok_or_else(|| "Application menu is unavailable.".to_string())?;
+            let zoom = zoom::factor(&app);
             window
-                .popup_menu_at(&menu, LogicalPosition::new(x, y))
+                .popup_menu_at(&menu, LogicalPosition::new(x * zoom, y * zoom))
                 .map_err(|e| e.to_string())?;
             Ok(Value::Null)
         }
         Action::Menu { x, y, items } => {
-            menu::popup(&window, x, y, &items)?;
+            let zoom = zoom::factor(&app);
+            menu::popup(&window, x * zoom, y * zoom, &items)?;
             Ok(Value::Null)
         }
         Action::Finder {
