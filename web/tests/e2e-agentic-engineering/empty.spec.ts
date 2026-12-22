@@ -9,10 +9,12 @@ for (const colorScheme of colorSchemes) {
       page,
     }, info) => {
       await page.goto(home);
-      const start = content(page).getByRole("region", { name: "Start" });
-      await expect(start.getByRole("heading", { name: "No specs or efforts yet" })).toBeVisible();
+      const start = content(page).getByRole("table", { name: "Getting started" });
+      await expect(start.getByText("No specs or efforts yet")).toBeVisible();
       expect(await draftedRequest(page, start, "Write the first spec")).toContain("specify");
-      await expect(content(page).getByRole("region", { name: "Needs you" })).toHaveCount(0);
+      await expect(content(page).getByRole("table", { name: "What needs a person" })).toHaveCount(
+        0,
+      );
       await panel(page).getByText("Browse", { exact: true }).click();
       await expect(panel(page).getByRole("button", { name: /^Specs\s*0$/ })).toBeVisible();
       await capture(page, info, "empty-home");
@@ -20,14 +22,14 @@ for (const colorScheme of colorSchemes) {
 
     test("each area says what it will hold instead of empty tabs", async ({ page }, info) => {
       for (const [id, text] of [
-        ["work", /^No efforts yet\./],
-        ["specs", /^No specs yet\./],
-        ["decisions", /^No decisions are recorded yet\./],
-        ["upkeep", /^No stories or efforts are recorded yet/],
+        ["work", "No effort yet"],
+        ["specs", "No specs yet"],
+        ["decisions", "No decision is recorded yet"],
+        ["upkeep", "Nothing to keep up yet"],
       ] as const) {
         await page.goto(area(id));
         await expect(content(page).getByText(text)).toBeVisible();
-        await expect(content(page).getByRole("tablist")).toHaveCount(0);
+        await expect(page.locator("header").getByRole("tablist")).toHaveCount(0);
         await capture(page, info, `empty-${id}`);
       }
     });

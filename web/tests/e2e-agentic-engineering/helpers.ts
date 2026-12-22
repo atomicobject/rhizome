@@ -1,12 +1,6 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
-import {
-  expect,
-  type FrameLocator,
-  type Locator,
-  type Page,
-  type TestInfo,
-} from "@playwright/test";
+import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 
 /** The page frame: the Agentic Engineering area pages and its spec and effort pages render here. */
 export const content = (page: Page) => page.frameLocator("iframe.experience-frame[data-shown]");
@@ -31,9 +25,20 @@ export function record(note: string, params: Record<string, string> = {}) {
 export const workspace = (variant: string, minute: string) =>
   `docs/efforts/harbor-${variant}/2026-11-09-11-${minute}-effort.html`;
 
-/** A tab in an area's tab bar, by its label and count. */
-export const tab = (f: FrameLocator, label: string) =>
-  f.getByRole("tab", { name: new RegExp(`^${label}\\s*\\d*$`) });
+/** A tab in an area's tab bar on the header line, by its label and count. */
+export const tab = (page: Page, label: string) =>
+  page.getByRole("tab", { name: new RegExp(`^${label}\\s*\\d*$`) });
+
+/** The open record, on the leaf beside the list. */
+export const leaf = (page: Page) =>
+  content(page).getByRole("region", { name: "Open record" }).getByRole("article");
+
+/** One fact on the open record, by its label. */
+export const fact = (page: Page, label: string) =>
+  leaf(page)
+    .getByRole("term")
+    .filter({ hasText: new RegExp(`^${label}$`) })
+    .locator("xpath=following-sibling::dd[1]");
 
 /** The text a row request drafts: press it and read the chat composer the draft lands in. */
 export async function draftedRequest(page: Page, scope: Locator, label: string) {

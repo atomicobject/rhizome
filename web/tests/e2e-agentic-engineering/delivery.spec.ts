@@ -5,7 +5,9 @@ import {
   colorSchemes,
   content,
   draftedRequest,
+  fact,
   home,
+  leaf,
   noOverflow,
   panel,
   record,
@@ -19,8 +21,12 @@ const effort = "docs/efforts/2026-11-09-10-02-harbor.md";
 
 const check = /Walk the harbor booking flow in the packaged app/;
 
-/** The Upkeep queue's story rows, in order. */
-const queueRows = (page: Page) => content(page).locator(".aed-queue [data-story]");
+/** The records a list holds: its rows, without its column heads and bands. */
+const records = (page: Page) => content(page).locator(".rz-ledger .rz-row[data-row]");
+
+/** A list row by the name of the record it opens. */
+const row = (page: Page, name: string | RegExp) =>
+  content(page).getByRole("row").filter({ hasText: name });
 
 for (const colorScheme of colorSchemes) {
   test.describe(colorScheme, () => {
@@ -35,69 +41,72 @@ for (const colorScheme of colorSchemes) {
       await expect(f.getByRole("heading", { name: "Agentic Engineering", level: 1 })).toHaveCount(
         1,
       );
-      await expect(f.getByRole("heading", { name: "1 check needs a person" })).toBeVisible();
-      await expect(f.getByText(check).first()).toBeVisible();
-      await expect(f.getByRole("heading", { name: "2 stories in 1 spec" })).toBeVisible();
-      await expect(f.getByRole("link", { name: "Review 1 ready" })).toBeVisible();
-      await expect(f.getByRole("link", { name: "Review 1 draft" })).toBeVisible();
-      await expect(f.getByRole("link", { name: /^5 specs/ })).toBeVisible();
-      await expect(f.getByRole("link", { name: /^13 efforts/ })).toBeVisible();
+      await expect(f.getByText("1 check only a person can close")).toBeVisible();
+      await expect(row(page, check)).toBeVisible();
+      const settle = f.getByRole("link", { name: /^2 stories in completed efforts/ });
+      await expect(row(page, /^2 stories in completed efforts/)).toContainText(
+        "1 ready and 1 draft in 1 spec",
+      );
+      await expect(settle).toBeVisible();
+      // The row opens beside the list, and each way on names the set it opens.
+      await row(page, /^2 stories in completed efforts/).click({ position: { x: 8, y: 20 } });
+      await expect(leaf(page).getByRole("link", { name: "Review 1 ready" })).toBeVisible();
+      await expect(leaf(page).getByRole("link", { name: "Review 1 draft" })).toBeVisible();
       // The fixture repository is untrusted, so Git and history are not read; Home says so.
       await expect(
-        f.getByText(
-          "Using records on the default branch. Git history, active branches and pull requests were not read.",
-        ),
-      ).toBeVisible();
-      // Find and About sit in the workspace header, so the page draws neither itself.
+        f.getByText(/^1 effort and 1 action item could not be read whole and are left out\./),
+      ).toContainText("Git was not read, so this shows the default branch");
+      await f.getByRole("link", { name: "What was read" }).click();
+      await expect(fact(page, "The index")).toContainText("5 specs, 7 stories, 13 efforts");
+      await expect(fact(page, "Branches")).toContainText(/^Not read: .*not trusted/);
+      await expect(fact(page, "Pull requests")).toContainText(/^Not read: .*not trusted/);
+      await expect(fact(page, "Left out").first()).toContainText("1 effort.");
+      // Find sits in the workspace header, so the page draws none itself.
       await expect(page.getByRole("button", { name: "Find a spec or effort" })).toBeVisible();
-      await expect(f.getByRole("button", { name: "About this view" })).toHaveCount(0);
-      await page.getByRole("button", { name: "About this view" }).click();
-      await expect(f.getByText(/^Story review counts the stories/)).toBeVisible();
-      await expect(page.getByRole("button", { name: "Hide about this view" })).toBeVisible();
       await capture(page, info, "home");
     });
 
     test("each area opens with tabs that carry their counts", async ({ page }, info) => {
       const areas = [
         ["work", "Work", ["In flight", "Owed checks", "Shipped"]],
-        ["specs", "Specs", ["Atlas", "Ledger", "Next"]],
-        ["upkeep", "Upkeep", ["Settle", "Drift", "Unclosed", "Record gaps"]],
+        ["specs", "Specs", ["All specs", "Atlas", "Ready stories"]],
+        ["upkeep", "Upkeep", ["Settle", "Drift", "Unclosed", "Record gaps", "Compare"]],
       ] as const;
 
       for (const [id, title, tabs] of areas) {
         await page.goto(area(id));
         const f = content(page);
-        await expect(f.getByRole("heading", { name: title, level: 1 })).toBeVisible();
-        await expect(f.getByRole("tablist", { name: title }).getByRole("tab")).toHaveCount(
+        await expect(f.getByRole("heading", { name: title, level: 1 })).toHaveCount(1);
+        await expect(page.getByRole("tablist", { name: title }).getByRole("tab")).toHaveCount(
           tabs.length,
         );
 
-        for (const label of tabs) await expect(tab(f, label)).toBeVisible();
+        for (const label of tabs) await expect(tab(page, label)).toBeVisible();
         await capture(page, info, `area-${id}`);
       }
 
       // Areas appears only when a FeatureArea exists; the fixture has none.
       await page.goto(area("specs"));
-      await expect(tab(content(page), "Areas")).toHaveCount(0);
+      await expect(tab(page, "Areas")).toHaveCount(0);
       // The fixture records no decision and no open question, so Decisions is one line, not tabs.
       await page.goto(area("decisions"));
-      await expect(content(page).getByText(/^No decisions are recorded yet\./)).toBeVisible();
-      await expect(content(page).getByRole("tablist")).toHaveCount(0);
+      await expect(content(page).getByText("No decision is recorded yet")).toBeVisible();
+      await expect(page.getByRole("tablist", { name: "Decisions" })).toHaveCount(0);
     });
   });
 }
 
 test("a count opens exactly the records it counts", async ({ page }) => {
-  await page.goto(home);
-  const f = content(page);
-  await f.getByRole("link", { name: "Review 1 ready" }).click();
+  await page.goto(area("home", { record: "stories-to-settle" }));
+  await leaf(page).getByRole("link", { name: "Review 1 ready" }).click();
   await expect(page).toHaveURL(/view=agentic-engineering\.upkeep.*cell=ready%3Adelivered/);
-  await expect(f.getByRole("heading", { name: /^Ready stories\s*1$/ })).toBeVisible();
-  await expect(queueRows(page)).toHaveCount(1);
+  await expect(content(page).getByText("1 story ready in a completed effort.")).toBeVisible();
+  await expect(records(page)).toHaveCount(1);
   await page.goto(area("upkeep", { tab: "unclosed" }));
-  await expect(tab(f, "Unclosed")).toHaveAttribute("aria-selected", "true");
+  await expect(tab(page, "Unclosed")).toHaveAttribute("aria-selected", "true");
   // Unclosed groups its efforts by reason; together the groups hold exactly the eleven counted.
-  await expect(f.getByRole("main").getByRole("region").getByRole("listitem")).toHaveCount(11);
+  await expect(tab(page, "Unclosed")).toHaveAccessibleName(/^Unclosed\s*11$/);
+  await expect(records(page)).toHaveCount(11);
 });
 
 test("Home's quiet-branch and in-flight links open Work filtered to what they counted", async ({
@@ -113,8 +122,20 @@ test("Home's quiet-branch and in-flight links open Work filtered to what they co
   ] as const) {
     await page.goto(area("work", { tab: "inflight", [param]: "true" }));
     await expect(f.getByText(`Showing ${label} only.`)).toBeVisible();
-    await expect(f.getByRole("heading", { name: /^Landed, still open/ })).toHaveCount(0);
+    await expect(records(page)).toHaveCount(0);
+    await f.getByRole("button", { name: "Show all 10" }).click();
+    await expect(records(page)).toHaveCount(10);
   }
+});
+
+test("a planned effort is not told to close", async ({ page }) => {
+  await page.goto(
+    area("work", { tab: "inflight", record: "docs/efforts/2026-11-09-10-01-harbor.md" }),
+  );
+  await expect(leaf(page).getByRole("heading", { name: "Plan harbor boarding" })).toBeVisible();
+  await expect(leaf(page)).toContainText("Next: record the plan approval");
+  await expect(leaf(page).getByRole("button", { name: "Start it" })).toBeVisible();
+  await expect(leaf(page).getByRole("button", { name: "Close it" })).toHaveCount(0);
 });
 
 test("owed checks on landed efforts are read and listed where they are counted", async ({
@@ -122,13 +143,14 @@ test("owed checks on landed efforts are read and listed where they are counted",
 }) => {
   await page.goto(home);
   const f = content(page);
-  await expect(f.getByText(check).first()).toBeVisible();
-  await f.getByRole("link", { name: "See all 1" }).click();
-  await expect(page).toHaveURL(/view=agentic-engineering\.work.*tab=owed/);
-  await expect(tab(f, "Owed checks")).toHaveAccessibleName(/^Owed checks\s*1$/);
-  await expect(f.locator(".aed-check", { hasText: check })).toBeVisible();
-  await expect(f.getByText(/^Owed checks were not read/)).toHaveCount(0);
-  await expect(f.getByText("Click-through", { exact: true })).toBeVisible();
+  await expect(row(page, check)).toBeVisible();
+  await page.goto(area("work", { tab: "owed", who: "everyone" }));
+  await expect(tab(page, "Owed checks")).toHaveAccessibleName(/^Owed checks\s*1$/);
+  await expect(records(page)).toHaveCount(1);
+  await expect(records(page).filter({ hasText: check })).toBeVisible();
+  await expect(f.getByText(/owed checks not read/i)).toHaveCount(0);
+  await expect(leaf(page)).toContainText("Walkthrough left by an effort");
+  await expect(fact(page, "Due")).toContainText("Nov 20");
 });
 
 test("a cold-opened spec focuses the story in its URL and shows whole criteria", async ({
@@ -138,11 +160,14 @@ test("a cold-opened spec focuses the story in its URL and shows whole criteria",
   await page.goto(record(specPath, { story: "SPEC-9001-US3" }));
   const f = content(page);
   await expect(f.getByRole("heading", { name: specTitle, level: 1 })).toBeVisible();
-  const story = f.getByRole("article", { name: /^US3 - Recover a saved itinerary/ });
-  await expect(story).toHaveClass(/aed-hit/);
+  const story = leaf(page);
+  await expect(
+    story.getByRole("heading", { name: "Recover a saved itinerary across devices" }),
+  ).toBeVisible();
+  await expect(row(page, /Recover a saved itinerary/)).toHaveAttribute("data-selected", "true");
   await expect(story.getByText(/harbor confirmation ends here\.$/)).toBeVisible();
   await expect(f.getByText("^ae-c-confirmation")).toHaveCount(0);
-  await expect(f.getByRole("article", { name: /^US2 - / })).not.toHaveClass(/aed-hit/);
+  await expect(story.getByText(/still says/)).toHaveCount(0);
   await capture(page, info, "spec-story");
 });
 
@@ -168,9 +193,11 @@ test("criteria links open the notes they name, resolved from the spec", async ({
 
 test("a spec request names its skill route and the spec", async ({ page }) => {
   await page.goto(record(specPath));
-  const article = content(page).getByRole("article", { name: specTitle });
-  await expect(article.getByRole("heading", { name: specTitle, level: 1 })).toBeVisible();
-  const text = await draftedRequest(page, article, "Revise this spec");
+  await expect(content(page).getByRole("heading", { name: specTitle, level: 1 })).toBeVisible();
+  await row(page, /^Goals$/)
+    .getByRole("button", { name: "Goals" })
+    .click();
+  const text = await draftedRequest(page, leaf(page), "Revise");
   expect(text).toContain("specify");
   expect(text).toContain(specPath);
 });
@@ -179,7 +206,8 @@ test("closing an effort runs as a preview and falls back to a request", async ({
   await page.goto(record(effort));
   const f = content(page);
   await expect(f.getByRole("heading", { name: "Active all checked", level: 1 })).toBeVisible();
-  await expect(f.getByRole("list", { name: "Gate track" })).toContainText("Plan approval");
+  await expect(f.getByRole("list", { name: "Stages" })).toContainText("Closed");
+  await expect(leaf(page).getByRole("heading", { name: "Close the effort" })).toBeVisible();
   await f.getByRole("button", { name: "Preview closing" }).click();
   const sheet = f.getByRole("dialog", { name: "Preview closing" });
   await expect(sheet.getByText(/action did not run: .*not trusted/)).toBeVisible();
@@ -192,43 +220,43 @@ test("old stage bookmarks land on Home and stage ids open their tabs", async ({ 
   // The previous release mounted each stage on the group. The host matches a group's
   // presentation only among its listed views, so such a bookmark opens the group's default, Home.
   await page.goto(`${home}?presentation=agentic-engineering.stage.planned`);
-  await expect(f.getByRole("heading", { name: "1 check needs a person" })).toBeVisible();
+  await expect(f.getByText("1 check only a person can close")).toBeVisible();
 
   await page.goto(area("stage.planned"));
-  await expect(f.getByRole("heading", { name: "Work", level: 1 })).toBeVisible();
-  await expect(tab(f, "In flight")).toHaveAttribute("aria-selected", "true");
+  await expect(f.getByRole("heading", { name: "Work", level: 1 })).toHaveCount(1);
+  await expect(tab(page, "In flight")).toHaveAttribute("aria-selected", "true");
 
   await page.goto(area("stage.ready"));
-  await expect(tab(f, "Next")).toHaveAttribute("aria-selected", "true");
+  await expect(tab(page, "Ready stories")).toHaveAttribute("aria-selected", "true");
 
   // The Review bookmark renders Settle; its links set params the alias must declare.
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(area("stage", { stage: "review" }));
-  await expect(tab(f, "Settle")).toHaveAttribute("aria-selected", "true");
-  await f.getByRole("button", { name: "Next story" }).click();
+  await expect(tab(page, "Settle")).toHaveAttribute("aria-selected", "true");
+  await leaf(page).getByRole("button", { name: "Leave ready" }).click();
   await expect(page).toHaveURL(/stage=review.*story=SPEC-9001-US2/);
-  await f.getByRole("button", { name: "Back to Drift" }).click();
-  await expect(tab(f, "Drift")).toHaveAttribute("aria-selected", "true");
+  await tab(page, "Drift").click();
+  await expect(tab(page, "Drift")).toHaveAttribute("aria-selected", "true");
   await f.getByRole("button", { name: "1 ready in a completed effort" }).click();
-  await f.locator("label.rz-segment", { hasText: "List" }).click();
-  await expect(page).toHaveURL(/stage=review.*show=list/);
+  await expect(page).toHaveURL(/stage=review.*cell=ready%3Adelivered/);
   expect(errors).toEqual([]);
 });
 
 test("Shipped lists landed efforts before there are enough to chart", async ({ page }) => {
   await page.goto(area("work", { tab: "shipped" }));
   const f = content(page);
-  await expect(f.getByText(/^2 efforts landed so far\. The chart draws when 3/)).toBeVisible();
+  await expect(f.getByText(/^2 efforts landed\. The chart draws when 3/)).toBeVisible();
   await expect(f.getByRole("link", { name: "Complete with unselected ready story" })).toBeVisible();
 });
 
 test("trace lists a spec's stories, criteria, and efforts", async ({ page }, info) => {
   await page.goto(area("trace", { path: specPath }));
   const f = content(page);
-  await expect(f.getByRole("heading", { name: "Trace: SPEC-9001", level: 1 })).toBeVisible();
+  await expect(f.getByRole("heading", { name: specTitle, level: 1 })).toBeVisible();
+  await expect(f.getByText(/^4 stories, 8 criteria, 7 efforts/)).toBeVisible();
   await expect(f.getByRole("heading", { name: "Stories 4" })).toBeVisible();
-  await expect(f.getByRole("heading", { name: "Criteria 8" })).toBeVisible();
+  await expect(f.getByRole("heading", { name: "Efforts 7" })).toBeVisible();
   await capture(page, info, "trace");
 });
 
@@ -242,8 +270,8 @@ test("the panel finds a story by id and opens its spec focused on it", async ({ 
     .click();
   await expect(page).toHaveURL(/story=SPEC-9001-US3/);
   await expect(
-    content(page).getByRole("article", { name: /^US3 - Recover a saved itinerary/ }),
-  ).toHaveClass(/aed-hit/);
+    leaf(page).getByRole("heading", { name: "Recover a saved itinerary across devices" }),
+  ).toBeVisible();
 });
 
 test("a continuous visit logs no console errors", async ({ page }) => {
@@ -251,19 +279,20 @@ test("a continuous visit logs no console errors", async ({ page }) => {
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   page.on("pageerror", (e) => errors.push(String(e)));
 
-  for (const [url, heading] of [
-    [home, "1 check needs a person"],
-    [area("upkeep", { tab: "settle" }), "What still needs verification"],
-    [area("work", { tab: "shipped" }), "Work"],
-    [area("specs", { tab: "ledger" }), "Specs"],
-    [area("upkeep", { tab: "drift" }), "Upkeep"],
+  for (const [url, text] of [
+    [home, "1 check only a person can close"],
+    [area("upkeep", { tab: "settle" }), "landed and not settled"],
+    [area("work", { tab: "shipped" }), "2 efforts landed"],
+    [area("specs", { tab: "ledger" }), specTitle],
+    [area("specs", { tab: "atlas" }), specTitle],
+    [area("upkeep", { tab: "drift" }), "The outlined counts are the ones to settle"],
     [record(specPath), specTitle],
     [record(effort), "Active all checked"],
     [record(workspace("explicit", "00")), "Harbor explicit workspace"],
-    [area("trace", { path: specPath }), "Criteria 8"],
+    [area("trace", { path: specPath }), "8 criteria"],
   ]) {
     await page.goto(url);
-    await expect(content(page).getByRole("heading", { name: heading }).first()).toBeVisible();
+    await expect(content(page).getByText(text).first()).toBeVisible();
   }
 
   expect(errors).toEqual([]);
@@ -300,12 +329,13 @@ test("a failed data transport remains an error rather than an empty portfolio", 
   await page.route("**/api/v1/graphql", (route) => route.abort("failed"));
   await page.goto(home);
   // The kit retries a failed read with backoff (about 7 s) before it reports the error.
-  await expect(content(page).getByText(/^Could not load the portfolio:/)).toBeVisible({
+  await expect(content(page).getByText("Could not load the portfolio")).toBeVisible({
     timeout: 20_000,
   });
+  await expect(content(page).getByRole("button", { name: "Retry" })).toBeVisible();
   await expect(panel(page).getByText(/^Could not read the portfolio:/)).toBeVisible();
   await expect(content(page).getByText(/No specs or efforts yet/)).toHaveCount(0);
-  await expect(content(page).getByRole("link", { name: /^\d+ specs?$/ })).toHaveCount(0);
+  await expect(records(page)).toHaveCount(0);
 });
 
 async function narrow(page: Page, width: number) {
@@ -314,7 +344,9 @@ async function narrow(page: Page, width: number) {
   for (const url of [
     home,
     area("work"),
-    area("specs", { tab: "ledger" }),
+    area("specs"),
+    area("specs", { tab: "atlas" }),
+    area("decisions"),
     area("upkeep", { tab: "unclosed" }),
     area("upkeep", { tab: "settle" }),
     area("upkeep", { tab: "drift" }),
@@ -328,7 +360,7 @@ async function narrow(page: Page, width: number) {
   }
 }
 
-for (const width of [760, 640])
+for (const width of [760, 640, 390])
   test(`pages fit ${width}px without horizontal scroll`, async ({ page }) => {
     await narrow(page, width);
   });
@@ -342,28 +374,27 @@ test.describe("story review", () => {
     await page.goto(area("upkeep", { tab: "drift" }));
     const f = content(page);
     await f.getByRole("button", { name: "1 ready in a completed effort" }).click();
-    await expect(f.getByRole("complementary", { name: "Selected story" })).toContainText(
-      "Reserve a seat with an accessible confirmation",
-    );
-    await f.locator("label.rz-segment", { hasText: "List" }).click();
-    await f.getByRole("button", { name: "Review these 1" }).click();
-    await expect(tab(f, "Settle")).toHaveAttribute("aria-selected", "true");
-    await expect(f.getByRole("heading", { name: /^Ready stories\s*1$/ })).toBeVisible();
-    await expect(queueRows(page)).toHaveCount(1);
+    await expect(leaf(page)).toContainText("Reserve a seat with an accessible confirmation");
+    await f.getByRole("button", { name: "Review it" }).click();
+    await expect(tab(page, "Settle")).toHaveAttribute("aria-selected", "true");
+    await expect(f.getByText("1 story ready in a completed effort.")).toBeVisible();
+    await expect(records(page)).toHaveCount(1);
     await capture(page, info, "settle-from-drift");
-    // Back to Drift keeps the set and the List mode it was read in.
-    await f.getByRole("button", { name: "Back to Drift" }).click();
+    // Back to Drift keeps the set it was read from.
+    await tab(page, "Drift").click();
     await expect(page).toHaveURL(/cell=ready%3Adelivered/);
-    await expect(page).toHaveURL(/show=list/);
-    await expect(f.getByRole("radio", { name: "List" })).toBeChecked();
+    await expect(f.getByRole("button", { name: "1 ready in a completed effort" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
 
     // A Drift cell with nothing in it never widens to every story to settle.
     await page.goto(area("upkeep", { tab: "settle", cell: "draft:in-flight" }));
-    await expect(f.getByRole("heading", { name: "Nothing to settle" })).toBeVisible();
-    await expect(queueRows(page)).toHaveCount(0);
-    await expect(f.getByText("What still needs verification")).toHaveCount(0);
-    await f.getByRole("button", { name: "Clear filter" }).click();
-    await expect(queueRows(page)).toHaveCount(2);
+    await expect(f.getByText("Nothing here is left to settle")).toBeVisible();
+    await expect(records(page)).toHaveCount(0);
+    await expect(leaf(page)).toHaveCount(0);
+    await f.getByRole("button", { name: "Show all 2" }).click();
+    await expect(records(page)).toHaveCount(2);
   });
 
   test("leaving a story moves on, writes nothing, and Back does not call it the last", async ({
@@ -371,68 +402,72 @@ test.describe("story review", () => {
   }) => {
     await page.goto(area("upkeep", { tab: "settle" }));
     const f = content(page);
-    const side = f.getByRole("complementary", { name: "Story under review" });
-    await expect(side.getByText("Reserve a seat with an accessible confirmation")).toBeVisible();
-    await side.getByRole("button", { name: "Leave ready and continue" }).click();
+    const title = (name: string) => leaf(page).getByRole("heading", { name });
+    await expect(title("Reserve a seat with an accessible confirmation")).toBeVisible();
+    await leaf(page).getByRole("button", { name: "Leave ready" }).click();
     await expect(page).toHaveURL(/story=SPEC-9001-US2/);
-    await expect(side.getByText("Left US1 as it was. Nothing was written.")).toBeVisible();
-    await page.goBack();
-    await expect(page).not.toHaveURL(/story=/);
-    await expect(side.getByText("Reserve a seat with an accessible confirmation")).toBeVisible();
-    await expect(side.getByText(/^Left US/)).toHaveCount(0);
-    // The last story says so, and stays put.
-    await f.getByRole("button", { name: "Next story" }).click();
-    await side.getByRole("button", { name: "Leave draft and continue" }).click();
-    await expect(
-      side.getByText("Left US2 as it was. It is the last story in this set; nothing was written."),
-    ).toBeVisible();
+    await expect(leaf(page)).toContainText("US1 stays as it was. Nothing was written.");
+    await row(page, /Reserve a seat/).click({ position: { x: 8, y: 16 } });
+    await expect(title("Reserve a seat with an accessible confirmation")).toBeVisible();
+    await expect(leaf(page).getByText(/as it was/)).toHaveCount(0);
+    // Its key does the same, and the last story says so and stays put.
+    await page.keyboard.press("l");
+    await expect(title("Explain a service disruption before booking")).toBeVisible();
+    await leaf(page).getByRole("button", { name: "Leave draft" }).click();
+    await expect(leaf(page)).toContainText(
+      "Left US2 as it was. It is the last story in this list; nothing was written.",
+    );
     await expect(page).toHaveURL(/story=SPEC-9001-US2/);
 
     // The last story of a Drift set is not the last once the filter is cleared.
     await page.goto(area("upkeep", { tab: "settle", cell: "ready:delivered" }));
-    await side.getByRole("button", { name: "Leave ready and continue" }).click();
-    await expect(side.getByText(/It is the last story in this set/)).toBeVisible();
-    await f.getByRole("button", { name: "Clear filter" }).click();
-    await expect(f.getByText("1 of 2")).toBeVisible();
-    await expect(side.getByText(/It is the last story in this set/)).toHaveCount(0);
+    await leaf(page).getByRole("button", { name: "Leave ready" }).click();
+    await expect(leaf(page).getByText(/It is the last story in this list/)).toBeVisible();
+    await f.getByRole("button", { name: "Show all 2" }).click();
+    await expect(records(page)).toHaveCount(2);
+    await expect(leaf(page).getByText(/It is the last story in this list/)).toHaveCount(0);
   });
 
-  test("Criteria takes the note's header: Trace and the way back to the set", async ({ page }) => {
-    await page.goto(area("upkeep", { tab: "settle", cell: "ready:delivered" }));
-    const f = content(page);
-    await f.getByText("Compare all 2 criteria", { exact: true }).click();
-    await expect(f.getByRole("heading", { name: "Did US1 meet both criteria?" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Trace" })).toBeVisible();
-    // The way back sits in the note's control row, not in the page.
-    await expect(f.getByRole("link", { name: /^Back to 1 ready story/ })).toHaveCount(0);
-    await page.getByRole("button", { name: "Back to 1 ready story" }).click();
-    await expect(page).toHaveURL(/tab=settle/);
-    await expect(page).toHaveURL(/cell=ready%3Adelivered/);
-    await expect(page).toHaveURL(/story=SPEC-9001-US1/);
-  });
-
-  test("Criteria places the effort's exceptions on the story they name", async ({ page }, info) => {
+  test("J and K move through the list, and Enter opens the record", async ({ page }) => {
     await page.goto(area("upkeep", { tab: "settle" }));
-    const f = content(page);
-    await f.getByText("Compare all 2 criteria", { exact: true }).click();
-    await expect(f.getByRole("heading", { name: "Did US1 meet both criteria?" })).toBeVisible();
+    const title = (name: string) => leaf(page).getByRole("heading", { name });
+    await expect(title("Reserve a seat with an accessible confirmation")).toBeVisible();
+    await page.keyboard.press("j");
+    await expect(title("Explain a service disruption before booking")).toBeVisible();
+    await page.keyboard.press("k");
+    await expect(title("Reserve a seat with an accessible confirmation")).toBeVisible();
+    await page.goto(area("work", { tab: "shipped" }));
+    await expect(title("Complete with stories left to settle")).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/note=docs%2Fefforts%2F2026-11-09-10-05-harbor\.md/);
+  });
+
+  test("criteria place the effort's exceptions on the story they name", async ({ page }, info) => {
+    await page.goto(area("upkeep", { tab: "settle" }));
     // "SPEC-9001 US1-AC1" is a qualified id with a space; its verdict is worded from the lead.
-    await expect(
-      f.locator(".aed-criterion", { hasText: "A confirmation remains readable" }),
-    ).toContainText("Deferred");
-    await expect(
-      f.locator(".aed-criterion", { hasText: "A cancellation preserves" }),
-    ).toContainText("Reported");
+
+    const criterion = (text: string) =>
+      leaf(page)
+        .getByRole("region", { name: "Acceptance criteria" })
+        .getByRole("listitem")
+        .filter({ hasText: text })
+        .first();
+
+    await expect(criterion("A confirmation remains readable")).toContainText("Deferred");
+    await expect(criterion("A cancellation preserves")).toContainText("Reported");
     await capture(page, info, "criteria");
 
     // "SPEC-9002 US2-AC1" names another spec's US2; it is never an exception on this spec's US2.
-    await page.goto(area("upkeep", { tab: "settle", story: "SPEC-9001-US2" }));
-    const side = f.getByRole("complementary", { name: "Story under review" });
-    await expect(side.getByText(/Its delivery notes do not name this story\./)).toBeVisible();
-    await expect(side.getByText("Shared disruption copy")).toHaveCount(0);
-    await page.goto(record(specPath, { story: "SPEC-9001-US2" }));
-    await expect(f.locator(".aed-criterion").first()).toContainText("Not mentioned");
-    await expect(f.getByText("Exception", { exact: true })).toHaveCount(0);
+    for (const url of [
+      area("upkeep", { tab: "settle", story: "SPEC-9001-US2" }),
+      record(specPath, { story: "SPEC-9001-US2" }),
+    ]) {
+      await page.goto(url);
+      await expect(fact(page, "To settle")).toContainText("the report does not name this story");
+      await expect(criterion("B confirmation remains readable")).toContainText("Not mentioned");
+      await expect(leaf(page).getByText("Shared disruption copy")).toHaveCount(0);
+      await expect(leaf(page).getByText("Exception", { exact: true })).toHaveCount(0);
+    }
   });
 
   test("an effort report that fails to load is unknown, never unmentioned", async ({ page }) => {
@@ -443,27 +478,27 @@ test.describe("story review", () => {
 
       return route.fallback();
     });
-    await page.goto(area("upkeep", { tab: "settle" }));
-    const f = content(page);
-    const side = f.getByRole("complementary", { name: "Story under review" });
-    await expect(side.getByText(/^Couldn't load the effort report/)).toBeVisible({
-      timeout: 20_000,
-    });
-    await expect(side.getByText(/records nothing still to verify/)).toHaveCount(0);
-    await expect(
-      side.getByText("Its delivery notes could not be read.", { exact: false }),
-    ).toBeVisible();
 
-    await page.goto(record(specPath, { story: "SPEC-9001-US1" }));
-    await expect(f.getByText(/^Couldn't load the effort report/).first()).toBeVisible({
-      timeout: 20_000,
-    });
-    await expect(f.getByText("Not mentioned")).toHaveCount(0);
-    await expect(f.getByText("Unknown").first()).toBeVisible();
+    for (const url of [
+      area("upkeep", { tab: "settle", story: "SPEC-9001-US1" }),
+      record(specPath, { story: "SPEC-9001-US1" }),
+    ]) {
+      await page.goto(url);
+      await expect(leaf(page).getByText("An effort's report could not be read.")).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(fact(page, "To settle")).toContainText("the report could not be read");
+      await expect(leaf(page).getByText("Not mentioned")).toHaveCount(0);
+      await expect(leaf(page).getByText("Not read").first()).toBeVisible();
+    }
+
     fail = false;
-    await f.getByRole("button", { name: "Retry" }).first().click();
+    await leaf(page).getByRole("button", { name: "Retry" }).click();
     await expect(
-      f.locator(".aed-criterion", { hasText: "A confirmation remains readable" }),
+      leaf(page)
+        .getByRole("listitem")
+        .filter({ hasText: "A confirmation remains readable" })
+        .first(),
     ).toContainText("Deferred");
   });
 
@@ -487,41 +522,38 @@ test.describe("story review", () => {
     await page.route("**/api/v1/actions/agentic-engineering/settle", (route) =>
       route.fulfill({ json: { status: "ok", result: { ...result, refused } } }),
     );
-    await page.goto(area("upkeep", { tab: "settle" }));
+    await page.goto(area("upkeep", { tab: "compare" }));
     const f = content(page);
-    await f.getByRole("button", { name: "Compare with the default preview" }).click();
-    await expect(
-      f.getByRole("heading", { name: "Both lists show 2. Only 1 match." }),
-    ).toBeVisible();
-    await expect(tab(f, "Differences")).toHaveAccessibleName(/^Differences\s*2$/);
-    await expect(tab(f, "In both")).toHaveAccessibleName(/^In both\s*1$/);
-    await expect(tab(f, "All stories")).toHaveAccessibleName(/^All stories\s*3$/);
-    // One spec differs both ways; the inspector explains each direction.
-    await expect(f.getByRole("heading", { name: "Why 1 is missing from Settle" })).toBeVisible();
-    await expect(
-      f.getByRole("heading", { name: "Why 1 is missing from the preview" }),
-    ).toBeVisible();
+    const verdict = f.getByText("Settle and the preview both list 2 stories, but only 1 match.");
+    const again = f.getByRole("button", { name: "Compare again" }).first();
+    await expect(verdict).toBeVisible();
+    // One spec differs both ways; its row says each, and the leaf explains each direction.
+    await expect(row(page, "US2 only in Settle, US3 only in the preview")).toBeVisible();
+    await expect(leaf(page)).toContainText("US3 is missing from Settle.");
+    await expect(leaf(page)).toContainText("US2 is missing from the preview.");
+    await expect(fact(page, "Not in Settle")).toContainText("does not place the story");
+    await expect(fact(page, "Not in the preview")).toContainText("in no completed effort");
     await capture(page, info, "compare");
 
     refused = ["no effort on main matches EFF-X"];
-    await f.getByRole("button", { name: "Compare again" }).first().click();
-    await expect(f.getByRole("heading", { name: "The default preview refused" })).toBeVisible();
+    await again.click();
+    await expect(f.getByText("The preview refused")).toBeVisible();
     await expect(f.getByText(/It refused: no effort on main matches EFF-X\./)).toBeVisible();
-    await expect(tab(f, "Differences")).toHaveAccessibleName(/^Differences$/);
+    await expect(verdict).toHaveCount(0);
+    await expect(records(page)).toHaveCount(0);
 
     // A failed run after a good one shows no counts from the earlier run.
     refused = undefined;
-    await f.getByRole("button", { name: "Compare again" }).first().click();
-    await expect(tab(f, "Differences")).toHaveAccessibleName(/^Differences\s*2$/);
+    await again.click();
+    await expect(verdict).toBeVisible();
     await page.unroute("**/api/v1/actions/agentic-engineering/settle");
     await page.route("**/api/v1/actions/agentic-engineering/settle", (route) =>
       route.fulfill({ status: 503, json: { error: "unavailable" } }),
     );
-    await f.getByRole("button", { name: "Compare again" }).first().click();
-    await expect(f.getByRole("heading", { name: "The default preview did not run" })).toBeVisible();
-    await expect(tab(f, "Differences")).toHaveAccessibleName(/^Differences$/);
-    await expect(tab(f, "In both")).toHaveAccessibleName(/^In both$/);
-    await expect(tab(f, "All stories")).toHaveAccessibleName(/^All stories$/);
+    await again.click();
+    await expect(f.getByText("The preview did not run")).toBeVisible();
+    await expect(verdict).toHaveCount(0);
+    await expect(records(page)).toHaveCount(0);
   });
 
   test("Compare gives each kind of omission its own reason and links every effort", async ({
@@ -549,29 +581,38 @@ test.describe("story review", () => {
         },
       }),
     );
-    await page.goto(area("upkeep", { tab: "compare", spec: "SPEC-9001" }));
-    const f = content(page);
-    const why = f.getByRole("complementary", { name: "Why the lists differ" });
+    await page.goto(area("upkeep", { tab: "compare", record: "SPEC-9001" }));
+    const why = fact(page, "Not in the preview");
+    await expect(why).toContainText("US1 is mentioned only as plain text");
+    await expect(why).toContainText("US2 is in no completed effort the preview found");
+    await expect(why).toContainText("names a story range");
+    const behind = leaf(page).getByRole("region", { name: "The efforts" });
+    await expect(behind.getByRole("link", { name: "Active all checked" })).toBeVisible();
     await expect(
-      why.getByRole("heading", { name: "Why 2 are missing from the preview" }),
+      behind.getByRole("link", { name: "Complete with stories left to settle" }),
     ).toBeVisible();
-    await expect(why.getByText(/US1 is mentioned only as plain text/)).toBeVisible();
-    await expect(
-      why.getByText(/US2 is in no completed effort the default preview found/),
-    ).toBeVisible();
-    await expect(why.getByText(/names a story range/)).toBeVisible();
-    const skipped = f.locator(".aed-block", { hasText: "Why the preview skips 1 in" });
-    await expect(skipped.getByRole("link", { name: /^US1 in / })).toHaveCount(2);
   });
 
-  test("on a narrow page the evidence opens under the chosen row", async ({ page }, info) => {
-    await page.setViewportSize({ width: 760, height: 900 });
+  test("on a phone a story opens as a page over the list, and goes back", async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(area("upkeep", { tab: "settle" }));
-    const f = content(page);
-    const row = f.locator('.aed-queue [data-story="SPEC-9001-US1"]');
-    await expect(row.locator(".aed-inline")).toContainText("What still needs verification");
-    await expect(f.getByRole("complementary", { name: "Story under review" })).toHaveCount(0);
-    await capture(page, info, "settle-760");
+
+    const title = leaf(page).getByRole("heading", {
+      name: "Reserve a seat with an accessible confirmation",
+    });
+
+    await expect(records(page)).toHaveCount(2);
+    await expect(title).toHaveCount(0);
+    await content(page)
+      .getByRole("link", { name: /Reserve a seat/ })
+      .click();
+    await expect(title).toBeVisible();
+    await expect(records(page).first()).toBeHidden();
+    await capture(page, info, "settle-390");
     await noOverflow(page);
+    await content(page).getByRole("button", { name: "Back to list" }).click();
+    await expect(records(page).first()).toBeVisible();
   });
 });
