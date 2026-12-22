@@ -515,6 +515,21 @@ test('history: origin on GitHub gives the repository page; no origin or another 
   assert.equal(history(root).github, null);
 });
 
+/** What read() answers, and the subcommand of every Git process it starts. */
+function gitRuns(t, read) {
+  const dir = mkdtempSync(join(tmpdir(), 'ae-trace-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'trace');
+  writeFileSync(file, '');
+  process.env.GIT_TRACE = file;
+  try {
+    const answer = read();
+    return { answer, ran: [...readFileSync(file, 'utf8').matchAll(/built-in: git (\S+)/g)].map(m => m[1]) };
+  } finally {
+    delete process.env.GIT_TRACE;
+  }
+}
+
 test('in-flight: the last answer is the one the newest whole read gave, without reading GitHub again', { skip: shellStubs }, async t => {
   const { root, git, write, commit } = repo(t);
   write('docs/efforts/a.md', effort('EFF-A', 'active'));
@@ -526,7 +541,8 @@ test('in-flight: the last answer is the one the newest whole read gave, without 
   fakeGh(t, [pr(5, 'work', git('rev-parse', 'work').trim())]);
   const fresh = await inFlight(root);
   rmSync(join(bin, 'gh'));
-  const last = lastInFlight(root);
+  const { answer: last, ran } = gitRuns(t, () => lastInFlight(root));
+  assert.deepEqual(ran, [], 'it runs no Git');
   assert.deepEqual(last, JSON.parse(JSON.stringify(fresh)));
   assert.equal(last.refs[0].pr.number, 5);
   await inFlight(root, { stale: true });
@@ -540,7 +556,7 @@ test('in-flight: the last answer is the one the newest whole read gave, without 
   assert.equal(lastInFlight(root), null, 'an older version\'s answer is not shown');
 });
 
-test('history: an answer is kept until the default tip, a tag, or origin changes, and never for a shallow clone', t => {
+test('history: an answer is kept until the default tip, a tag, a replaced object, or origin changes, and never for a shallow clone', t => {
   const { root, git, write, commit } = repo(t);
   write('README.md', '# Repo\n');
   commit('start');
@@ -554,7 +570,10 @@ test('history: an answer is kept until the default tip, a tag, or origin changes
   const first = history(root);
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).answer, JSON.parse(JSON.stringify(first)));
   mark();
-  assert.equal(history(root).kept, true, 'unchanged Git gives the kept answer');
+  const { answer, ran } = gitRuns(t, () => history(root));
+  assert.equal(answer.kept, true, 'unchanged Git gives the kept answer');
+  assert.ok(ran.includes('for-each-ref'));
+  assert.deepEqual(ran.filter(x => ['log', 'ls-tree', 'cat-file'].includes(x)), [], 'it reads no commit, tree, or blob');
 
   write('docs/efforts/b.md', effort('EFF-B', 'active'));
   commit('feat: b (#2)');
@@ -562,6 +581,12 @@ test('history: an answer is kept until the default tip, a tag, or origin changes
   mark();
   git('tag', 'v1.0.0');
   assert.deepEqual(history(root).tags.map(x => x.name), ['v1.0.0'], 'a new tag is read');
+  mark();
+  const tip = git('rev-parse', 'HEAD').trim();
+  git('replace', tip, git('commit-tree', '-p', 'HEAD^', '-m', 'feat: b (#9)', 'HEAD^{tree}').trim());
+  assert.equal(history(root).efforts['docs/efforts/b.md'].pr, 9, 'a replaced commit is read');
+  git('replace', '-d', tip);
+  history(root);
   mark();
   git('remote', 'add', 'origin', 'https://github.com/team/proj.git');
   assert.equal(history(root).github, 'https://github.com/team/proj', 'a new origin is read');

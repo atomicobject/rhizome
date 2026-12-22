@@ -312,7 +312,7 @@ export default function DeliveryPanel() {
       : context.kind === "standalone"
         ? String((context as { view?: string }).view ?? "")
         : "";
-  const { ctx, query, live } = useDelivery({ live: true, liveEvery: LIVE_EVERY_MS });
+  const { ctx, query, live } = useDelivery({ live: true, liveEvery: LIVE_EVERY_MS, last: true });
   const markReady = useMarkReady();
   useEffect(() => {
     if (ctx) markReady();

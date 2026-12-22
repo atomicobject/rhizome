@@ -102,34 +102,31 @@ export function usePortfolio() {
 
 /** What the live read said about itself, as one sentence each for Git and for pull requests. */
 export type LiveRead = {
-  /** Nothing to show yet: neither a fresh answer nor the last one. */
+  /** No fresh answer yet, also while the last one shows. */
   pending: boolean;
-  /** The last answer shows while a fresh one is read, so it may be out of date. */
-  last: boolean;
   git: string | null;
   gh: string | null;
 };
 
 /**
  * Work on branches, worktrees and pull requests, from the in-flight action. GitHub takes a second or
- * more, so the action's last answer places records until the fresh one arrives.
+ * more, so with `last` the action's last answer places records until the fresh one arrives.
  */
-export function useLive(enabled = true, every = 60_000) {
+export function useLive(enabled = true, every = 60_000, showLast = false) {
   const query = useActionQuery<NonNullable<Live>>(
     "agentic-engineering/in-flight",
     {},
     { enabled, refetchInterval: every, retry: false },
   );
-  const waiting = enabled && query.isPending;
+  const pending = enabled && query.isPending;
   const last = useActionQuery<Live>(
     "agentic-engineering/in-flight",
     { last: true },
-    { enabled: waiting, refetchInterval: false, retry: false },
+    { enabled: pending && showLast, refetchInterval: false, retry: false },
   );
-  const live = query.data ?? (waiting ? last.data : null) ?? null;
+  const live = query.data ?? (pending && showLast ? last.data : null) ?? null;
   const read: LiveRead = {
-    pending: waiting && !live,
-    last: waiting && live !== null,
+    pending,
     git: null,
     gh: null,
   };
@@ -175,7 +172,7 @@ export function useCurrentUser(enabled = true): User | null {
 /**
  * The model context for a page. Pages that show nothing from Git pass live/history false and read
  * only the index. The context rebuilds when any read lands; until the live read answers, the
- * default branch alone places records.
+ * default branch alone, or the last live answer with `last`, places records.
  */
 export function useDelivery(
   options: {
@@ -183,12 +180,17 @@ export function useDelivery(
     /** Milliseconds between live reads, when once a minute is more than the page needs. */
     liveEvery?: number;
     history?: boolean;
+    /**
+     * Place records by the last live answer until the fresh one lands. For lists: a record's page
+     * says what to do next, such as merge, so it waits.
+     */
+    last?: boolean;
     /** False when the page says what Git and pull requests it read in a block of its own. */
     readNotices?: boolean;
   } = {},
 ) {
   const { query, portfolio, notices: partial, leftOut, owedReason } = usePortfolio();
-  const live = useLive(options.live ?? true, options.liveEvery);
+  const live = useLive(options.live ?? true, options.liveEvery, options.last);
   const history = useHistory(options.history ?? false);
   const ctx = useMemo(
     () => (portfolio ? buildContext(portfolio, live.live, history.history, { owedReason }) : null),
@@ -215,7 +217,6 @@ export function useDelivery(
     !query.error &&
     partial.length === 0 &&
     !live.read.pending &&
-    !live.read.last &&
     !live.read.git &&
     !live.live?.refs.some((ref) => ref.unread);
   return { query, ctx, notices, leftOut, live, history, pending, whole };

@@ -7,7 +7,7 @@
 // when those efforts landed or closed: their entries keep the commit but carry `date: null`, the commit
 // date as `committed`, and a `bulk` reason. `github` is origin's GitHub repository page, when origin is
 // on GitHub, so a view can link a recorded pull request number. The answer is a function of the default
-// tip, the tags, and origin, so it is kept until one of them changes.
+// tip, the tags, replaced objects, and origin, so it is kept until one of them changes.
 //
 //   node .rhizome/modules/agentic-engineering/scripts/history.mjs < /dev/null
 
@@ -29,7 +29,7 @@ export function history(root) {
   const github = githubOrigin(root);
   // Deepening a shallow clone adds history under the same tip, so its answer is never kept.
   const store = git(root, ['rev-parse', '--is-shallow-repository']).trim() === 'false' ? cache(root, 'history') : null;
-  const key = JSON.stringify([CACHE_VERSION, base.name, base.tip, github, tagLines]);
+  const key = JSON.stringify([CACHE_VERSION, base.name, base.tip, github, tagLines, git(root, ['for-each-ref', 'refs/replace'])]);
   if (store?.data.key === key) return store.data.answer;
   // `-m` with `--first-parent` diffs a merge against its first parent on every Git version.
   const log = extra => git(root, ['-c', 'core.quotepath=false', 'log', '--first-parent', '-m', '--no-renames', '--name-only', ...extra, '--format=%x00%H%x09%P%x09%cI%x09%s', base.tip, '--', EFFORTS_DIR]);

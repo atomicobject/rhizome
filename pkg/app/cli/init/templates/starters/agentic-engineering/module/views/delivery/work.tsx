@@ -183,7 +183,7 @@ function InFlight({
 }
 
 export function WorkArea() {
-  const { ctx, query, notices, pending } = useDelivery({ live: true, history: true });
+  const { ctx, query, notices, pending } = useDelivery({ live: true, history: true, last: true });
   const markReady = useMarkReady();
   useEffect(() => {
     if (ctx) markReady();

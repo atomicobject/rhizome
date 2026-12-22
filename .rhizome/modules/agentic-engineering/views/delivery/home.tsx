@@ -162,7 +162,6 @@ type LeftOut = ReturnType<typeof useDelivery>["leftOut"];
 /** The sources behind this page, and why any was not read. */
 function sources(ctx: Context, live: LiveRead, history: string | null, leftOut: LeftOut) {
   const p = ctx.portfolio;
-  const reading = live.pending || live.last;
   const rows: { label: string; read: string; missing?: string }[] = [
     {
       label: "The index",
@@ -173,10 +172,10 @@ function sources(ctx: Context, live: LiveRead, history: string | null, leftOut: 
       read: "Read",
       missing: ctx.reads.owed ? undefined : (ctx.reads.owedReason ?? "not read"),
     },
-    { label: "Branches", read: reading ? "Reading…" : "Read", missing: live.git ?? undefined },
+    { label: "Branches", read: live.pending ? "Reading…" : "Read", missing: live.git ?? undefined },
     {
       label: "Pull requests",
-      read: reading ? "Reading…" : "Read",
+      read: live.pending ? "Reading…" : "Read",
       missing: live.git ?? live.gh ?? undefined,
     },
     {
@@ -414,7 +413,7 @@ function Desk({
       )}
       <Band key="page" title="This page" />
       <Row key={READ} id={READ} title="What this page read" mark={<ReadIcon />}>
-        {live.pending || live.last
+        {live.pending
           ? "Reading branches…"
           : missing
             ? cap(`${missing} of ${reads.length} sources not read`)
@@ -466,6 +465,7 @@ export default function Home() {
   const { ctx, query, notices, leftOut, live, history, pending } = useDelivery({
     live: true,
     history: true,
+    last: true,
   });
   const markReady = useMarkReady();
   useEffect(() => {
