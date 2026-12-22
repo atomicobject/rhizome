@@ -372,9 +372,11 @@ export const folderName = (folder: string) => sentence(folderLabel(folder));
 export function useOwnRecord<T extends Root & { content?: string | null }>(
   path: string,
   fields: string,
+  enabled = true,
 ) {
   return useGraphQL<{ node: T | null }>(
     `query Record($ref: String!) { node(ref: $ref) { ref { notePath kind fragment nodeId typeName structuralFingerprint: structural } path title ${fields} } }`,
     { ref: path },
+    { enabled },
   );
 }

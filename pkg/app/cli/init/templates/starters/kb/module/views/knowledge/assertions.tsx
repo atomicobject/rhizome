@@ -419,7 +419,18 @@ function List({
               <button
                 type="button"
                 className="ak-clear"
-                onClick={() => setWindowState({ scope: scopeKey, limit: rows.length })}
+                onClick={({ currentTarget, detail }) => {
+                  // The button goes with its click, so a key press goes on from the last row shown.
+                  if (!detail)
+                    [
+                      ...currentTarget
+                        .closest(".rz-ledger")!
+                        .querySelectorAll<HTMLElement>("[data-row] .rz-row-title"),
+                    ]
+                      .at(-1)
+                      ?.focus();
+                  setWindowState({ scope: scopeKey, limit: rows.length });
+                }}
               >
                 Show all {rows.length.toLocaleString("en-US")}
               </button>

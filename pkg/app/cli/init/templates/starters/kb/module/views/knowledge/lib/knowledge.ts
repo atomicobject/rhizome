@@ -126,7 +126,9 @@ export type Knowledge = {
   artifact: Artifact[];
   conflictRegistry: { groups: { entries: Conflict[] }[] }[];
 };
-export const name = (r: RecordLink) => r.headline || r.name || r.title;
+/** A topic or source goes by its name; every other record's headline says what it holds. */
+export const name = (r: RecordLink) =>
+  (["Concept", "Source"].includes(r.ref?.typeName ?? "") && r.name) || r.headline || r.name || r.title;
 export const claimText = (a: Assertion) =>
   noteBody(a.content)
     .split(/^##[ \t]+(?:Connections|Sources|Referenced By)[ \t]*$/im)[0]

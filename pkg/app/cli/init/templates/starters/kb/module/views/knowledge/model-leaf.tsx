@@ -88,7 +88,7 @@ export function resolveSource(sources: SourceNote[], raw: string) {
   return { note: direct, rawPath: TEXT_FILE_EXT.test(raw) ? raw : undefined };
 }
 export const sourceName = (s: SourceNote) =>
-  String(s.frontmatter?.headline || s.title || s.name || s.path.split("/").pop());
+  String(s.name || s.frontmatter?.headline || s.title || s.path.split("/").pop());
 
 type Cited = Pick<KbClaimRow, "provenanceSource" | "passageLocator">;
 function usePassage(claim: Cited, sources: SourceNote[] | undefined) {

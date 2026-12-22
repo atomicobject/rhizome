@@ -39,26 +39,17 @@ const Cited = ({ n, of }: { n: number; of: number }) =>
 function SavedOutput({ id }: { id?: string | null }) {
   const saved = useSavedAnalysis();
   const entry = id ? saved.data?.concepts[id] : undefined;
-  if (saved.isPending || (saved.data && !entry)) return null;
+  if (entry == null) return null;
   const meta = saved.data?.meta;
   return (
-    <Section
-      title="Saved analysis"
-      empty={
-        saved.data
-          ? undefined
-          : "The saved analysis could not be read, so nothing is shown from it."
-      }
-    >
+    <Section title="Saved analysis">
       <dl className="ak-saved">
-        {Object.entries(entry && typeof entry === "object" ? entry : { Value: entry }).map(
-          ([k, v]) => (
-            <div key={k}>
-              <dt>{k}</dt>
-              <dd>{typeof v === "object" ? JSON.stringify(v) : String(v)}</dd>
-            </div>
-          ),
-        )}
+        {Object.entries(typeof entry === "object" ? entry : { Value: entry }).map(([k, v]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd>{typeof v === "object" ? JSON.stringify(v) : String(v)}</dd>
+          </div>
+        ))}
       </dl>
       <p className="ak-state">
         As of {meta?.asOf || "a date it does not record"}

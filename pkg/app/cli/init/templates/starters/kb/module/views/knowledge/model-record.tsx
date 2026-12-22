@@ -681,13 +681,6 @@ function ruleDescription(snap: Snapshot, rule: KbRuleRow, x: Extra) {
   const { supports, breaks } = supportOf(snap, id);
   const risks = openRisksFor(snap, id);
   const nobody = !enforcers.items.length && !enforcers.transitions.length;
-  const enforced = nobody
-    ? "Nothing records enforcing it"
-    : gapSteps.length
-      ? `Not enforced at ${gapSteps.length} of the ${plural(steps.length, "step")} that ${steps.length === 1 ? "needs" : "need"} it`
-      : steps.length
-        ? "Enforced at every step that needs it"
-        : `Enforced in ${plural(enforcers.items.length + enforcers.transitions.length, "place")}`;
   const missing = [
     ...new Map(gapSteps.flatMap((s) => s.coverage.missing).map((h) => [idOf(h), h])).values(),
   ].filter((h) => !enforcers.items.includes(h));
@@ -696,6 +689,17 @@ function ruleDescription(snap: Snapshot, rule: KbRuleRow, x: Extra) {
       !enforcers.items.some((i) => i.surfaceKind === s) &&
       !missing.some((i) => i.surfaceKind === s),
   );
+  // Every step may keep the rule while a surface it applies to has nothing on it.
+  const bare = !nobody && !gapSteps.length && uncovered.length > 0;
+  const enforced = nobody
+    ? "Nothing records enforcing it"
+    : gapSteps.length
+      ? `Not enforced at ${gapSteps.length} of the ${plural(steps.length, "step")} that ${steps.length === 1 ? "needs" : "need"} it`
+      : bare
+        ? `Not enforced on ${listed(uncovered.map(words))}`
+        : steps.length
+          ? "Enforced at every step that needs it"
+          : `Enforced in ${plural(enforcers.items.length + enforcers.transitions.length, "place")}`;
   return {
     kind: "Rule",
     verdict:
@@ -721,7 +725,10 @@ function ruleDescription(snap: Snapshot, rule: KbRuleRow, x: Extra) {
       { label: "Category", value: sentence(fieldValues(x.fields, "category")[0]) },
       { label: "Confirmed", value: sentence(rule.confirmationStatus) },
       { label: "Applies to", value: surfaces.length > 0 && listed(surfaces.map(words)) },
-      { label: "Not enforced on", value: uncovered.length > 0 && listed(uncovered.map(words)) },
+      {
+        label: "Not enforced on",
+        value: !bare && uncovered.length > 0 && listed(uncovered.map(words)),
+      },
     ],
     parts: [
       ...part("gaps", "Where it is not enforced", [

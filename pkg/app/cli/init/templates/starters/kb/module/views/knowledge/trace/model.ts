@@ -44,7 +44,10 @@ export type Trace = {
   diagnostics: string[];
 };
 export const edgeKey = (e: Edge) => `${e.from}\u0000${e.rel}\u0000${e.to}`;
-export const label = (record: Record) => record.headline || record.name || record.title;
+/** A topic or source goes by its name, as it does on every other page; its headline describes it. */
+export const label = (record: Record) =>
+  (["Concept", "Source"].includes(record.__typename) && record.name) ||
+  record.headline || record.name || record.title;
 const TYPE_NAMES: { [type: string]: string } = {
   Assertion: "Claim",
   Concept: "Topic",

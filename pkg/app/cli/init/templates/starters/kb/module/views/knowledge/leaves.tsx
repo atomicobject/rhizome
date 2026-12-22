@@ -462,19 +462,19 @@ export function TopicLeaf({
   ask?: ReactNode;
   children?: ReactNode;
 }) {
+  const name = topic.name || topic.title;
+  const headline = topic.headline && topic.headline !== name ? topic.headline : undefined;
+  // Its note is read only when no headline says what it is.
   const own = useOwnRecord<OConcept & { abstract?: string | null; content?: string | null }>(
     topic.path,
     "... on Concept { abstract content }",
+    !headline,
   );
   const members = site.members.get(topic.path) ?? [];
   const related = site.related.get(topic.path) ?? [];
-  const name = topic.name || topic.title;
   const scope = { concept: topic.path, ...(product ? { product } : {}) };
   const node = own.data?.node;
-  const lead =
-    topic.headline && topic.headline !== name
-      ? topic.headline
-      : node?.abstract?.trim() || opening(node?.content ?? "");
+  const lead = headline ?? (node?.abstract?.trim() || opening(node?.content ?? ""));
   return (
     <Leaf
       {...conceptCite(

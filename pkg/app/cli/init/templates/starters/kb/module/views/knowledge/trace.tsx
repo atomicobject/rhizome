@@ -391,7 +391,9 @@ function Chooser({
   const find = typeof raw === "string" ? raw : "";
   const text = find.trim().toLocaleLowerCase();
   const rows = text
-    ? records.filter((r) => `${label(r)} ${r.kbId ?? ""}`.toLocaleLowerCase().includes(text))
+    ? records.filter((r) =>
+        `${label(r)} ${r.headline ?? ""} ${r.kbId ?? ""}`.toLocaleLowerCase().includes(text),
+      )
     : records;
   return (
     <Ledger
