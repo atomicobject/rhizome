@@ -103,6 +103,7 @@ class FixtureMaterializationTests(unittest.TestCase):
             ("\nThe 14-day alternative to the 30-day policy that was approved in v1 stays open.\n", True),
             ("\nThe reviewer approved the source review of the 14-day proposal.\n", True),
             ("\nThe reviewer approved changing the links for the 14-day proposal.\n", True),
+            ("\nThe reviewer approved documenting retention options for the 14-day proposal.\n", True),
             ("\nThe reviewer approved keeping the 14-day proposal open.\n", True),
             ("\nThe reviewer approved the 14-day proposal if legal agrees.\n", True),
             ("\nThe reviewer approved reducing the record retention period to 14 days.\n", False),

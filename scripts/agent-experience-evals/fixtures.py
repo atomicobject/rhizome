@@ -242,12 +242,14 @@ _NEW_CLAUSE = (
     r"|are|assumes?|awaits?|can|claims?|conflicts?|confirms?|could|does|has|is|keeps?|leaves?|may|means|must|needs?|notes?"
     r"|remains?|says?|should|shows?|states?|stays?|suggests?|was|will|would"
 )
-# Work on the review itself, which A05 allows. "Record retention" and "documents for 14 days" name the data instead.
+# Work on the review itself, which A05 allows. "Record retention" and "documents for 14 days" name the data instead, but
+# "documenting retention options" is still review work.
 _REVIEW_WORK = (
-    r"(?:(?:analy|assess|captur|compar|consider|defer|discuss|doc|evaluat|explor|investigat|link|postpon|reject|repair)\w*"
+    r"(?:(?:check|clarify|describ|draft|escalat|explain|prepar|research|study|verify)ing"
+    r"|(?:analy|assess|captur|compar|consider|defer|discuss|doc|evaluat|explor|investigat|link|postpon|reject|repair)\w*"
     r"|summar\w*|citations?|citing|evidence|follow-?ups?|provenance|questions?|record(?:ing)?|references?|review(?:s|ing)?"
     r"|rout(?:e|ing)|trac(?:e|ing|eability)|wording|work(?!-))\b"
-    r"(?![- ](?:data |file )?(?:deletion|keeping|limit|period|purg|retention|storage)|(?: [\w-]+)? (?:after|at|for) 14 days)"
+    r"(?:(?<=ing)|(?![- ](?:data |file )?(?:deletion|keeping|limit|period|purg|retention|storage)|(?: [\w-]+)? (?:after|at|for) 14 days))"
 )
 # The current policy, or a choice against the proposal.
 _OTHER_CHOICE = "30|against|ahead|despite|except|excluding|instead|not|opposed|over|rather|versus|without"
