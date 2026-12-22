@@ -136,6 +136,7 @@ func ontologyProviderHashChanged(ctx context.Context, store *sqlite.Store, provi
 
 type hashFirstScan struct {
 	changedPaths      []string
+	staleCallers      []string
 	directSavedPaths  []string
 	sourceTouches     []sqlite.NoteSourceTouch
 	unchangedCode     int
@@ -186,6 +187,7 @@ func detectChangedPaths(
 	type checkOutcome struct {
 		path          string
 		changed       bool
+		staleCaller   bool
 		directSaved   bool
 		touch         *sqlite.NoteSourceTouch
 		unchangedCode bool
@@ -225,10 +227,12 @@ func detectChangedPaths(
 					continue
 				}
 				changed := checkCodeCandidateChanged(c, codeStates)
+				stale := !changed && codeStates[path].CallEdgesStale
 				outcomes[idx] = checkOutcome{
 					path:          path,
 					changed:       changed,
-					unchangedCode: !changed,
+					staleCaller:   stale,
+					unchangedCode: !changed && !stale,
 				}
 			}
 		}()
@@ -246,6 +250,9 @@ func detectChangedPaths(
 				scan.directSavedPaths = append(scan.directSavedPaths, out.path)
 			}
 			continue
+		}
+		if out.staleCaller {
+			scan.staleCallers = append(scan.staleCallers, out.path)
 		}
 		if out.touch != nil {
 			scan.sourceTouches = append(scan.sourceTouches, *out.touch)
@@ -329,7 +336,7 @@ func checkNoteCandidateChanged(
 
 func checkCodeCandidateChanged(c noteownership.Candidate, states map[string]sqlite.FileHashState) bool {
 	state, ok := states[c.Path.String()]
-	if !ok || state.Hash == "" || state.IndexerVersion != anchors.IndexerVersion || !state.ParseStatus.TrustedForIndexing() || state.CallEdgesStale {
+	if !ok || state.Hash == "" || state.IndexerVersion != anchors.IndexerVersion || !state.ParseStatus.TrustedForIndexing() {
 		return true
 	}
 	data, err := os.ReadFile(c.AbsPath.String())

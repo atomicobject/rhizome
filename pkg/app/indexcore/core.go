@@ -68,6 +68,7 @@ type Discovery struct {
 	Recovery          bool
 	scopedRecovery    bool
 	interrupted       []string
+	unlinkedCode      []string
 	GraphRecovery     bool
 	CodeRecovery      bool
 	NotesRecovery     bool

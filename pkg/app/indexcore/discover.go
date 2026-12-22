@@ -147,11 +147,7 @@ func Discover(ctx context.Context, request Request, store *sqlite.Store) (result
 	for _, c := range d.Snapshot.OwnershipChangeCandidates() {
 		d.affected[c.Path.String()] = struct{}{}
 	}
-	if d.scopedRecovery {
-		for _, path := range d.interrupted {
-			d.affected[path] = struct{}{}
-		}
-	} else if d.Recovery {
+	if d.Recovery && !d.scopedRecovery {
 		d.affectEveryCandidate()
 	}
 	if d.FullDiscovery {

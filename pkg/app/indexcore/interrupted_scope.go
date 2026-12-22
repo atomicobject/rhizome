@@ -17,9 +17,11 @@ func (d *Discovery) affectEveryCandidate() {
 	}
 }
 
-// affectInterruptedCode adds the code files the interrupted run did not cover:
-// those edited since, and callers whose call edges it left stale. Recovery
-// observes every note already. Changed configuration needs every file instead.
+// affectInterruptedCode adds the paths recovery must read again. Code whose rows
+// already match its source was committed whole and is not reparsed: replacing it
+// would drop relationships that unchanged files hold with it. Its edges, and
+// those of callers left stale, are rebuilt when the structure is finalized.
+// Recovery observes every note already. Changed configuration needs every file.
 func (d *Discovery) affectInterruptedCode(ctx context.Context, formats noteformat.Runtime, store *sqlite.Store, reconfigured bool) error {
 	if !d.scopedRecovery {
 		return nil
@@ -28,6 +30,19 @@ func (d *Discovery) affectInterruptedCode(ctx context.Context, formats noteforma
 		d.scopedRecovery = false
 		d.affectEveryCandidate()
 		return nil
+	}
+	code := map[string]struct{}{}
+	for _, c := range d.Snapshot.CodeCandidates() {
+		if c.Present {
+			code[c.Path.String()] = struct{}{}
+		}
+	}
+	for _, path := range d.interrupted {
+		if _, ok := code[path]; ok {
+			d.unlinkedCode = append(d.unlinkedCode, path)
+		} else {
+			d.affected[path] = struct{}{}
+		}
 	}
 	skip := maps.Clone(d.affected)
 	for _, c := range d.Snapshot.PresentNoteCandidates() {
@@ -40,6 +55,7 @@ func (d *Discovery) affectInterruptedCode(ctx context.Context, formats noteforma
 	for _, path := range scan.changedPaths {
 		d.affected[path] = struct{}{}
 	}
+	d.unlinkedCode = mergePaths(d.unlinkedCode, scan.staleCallers)
 	return nil
 }
 

@@ -91,7 +91,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		if err != nil {
 			return result, err
 		}
-		for _, p := range scan.changedPaths {
+		for _, p := range mergePaths(scan.changedPaths, scan.staleCallers) {
 			d.affected[p] = struct{}{}
 		}
 		directSavedPaths = scan.directSavedPaths
@@ -345,6 +345,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		return result, err
 	}
 	result.Code.Unchanged += candidateSet.unchangedCode
+	result.Code.ChangedCallerPaths = mergePaths(result.Code.ChangedCallerPaths, d.unlinkedCode)
 	err = indexingperf.RunPhase(ctx, "ingest_notes", func(ctx context.Context) error {
 		var err error
 		result.Notes, err = codeintel.IngestMarkdownCandidatesWithSources(ctx, service, writer, request.NoteMetadata, vp.Root(), noteCandidates, sources, progress)
