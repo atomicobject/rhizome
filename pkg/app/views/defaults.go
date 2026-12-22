@@ -148,8 +148,8 @@ func generatedGroup(profile ontoschema.TypeProfile) *viewconfig.GroupSpec {
 // generatedColumns lists, up to ten: title, identifier, implementing type for
 // interfaces, the parent note for embedded types, lifecycle, KEY ordered and
 // category fields, key text, people, relation, and reverse fields, then a date
-// and Changed, which keep their two slots when the list runs long. DETAIL
-// fields stay available but hidden.
+// and, for notes, Changed, which keep their two slots when the list runs long.
+// DETAIL fields stay available but hidden.
 func generatedColumns(schema *ontoschema.Schema, fields []*ontoschema.Field, profile ontoschema.TypeProfile, identifier string, source viewconfig.SourceSpec) []viewconfig.ViewColumn {
 	seen := map[string]bool{}
 	add := func(columns []viewconfig.ViewColumn, field, label string) []viewconfig.ViewColumn {
@@ -171,7 +171,8 @@ func generatedColumns(schema *ontoschema.Schema, fields []*ontoschema.Field, pro
 	if source.Kind == viewconfig.SourceKindOntologyInterface {
 		head = add(head, "resolvedType", "Type")
 	}
-	if source.Type != "" && allEmbedded(schema, []string{source.Type}) {
+	embedded := source.Type != "" && allEmbedded(schema, []string{source.Type})
+	if embedded {
 		head = add(head, parentNoteField, "Note")
 	}
 	head = add(head, profile.LifecycleField, "")
@@ -194,7 +195,9 @@ func generatedColumns(schema *ontoschema.Schema, fields []*ontoschema.Field, pro
 		}
 	}
 	tail := add(nil, generatedDateField(fields, profile), "")
-	tail = add(tail, "updatedAt", "Changed")
+	if !embedded { // a record inside a note has only its note's change time
+		tail = add(tail, "updatedAt", "Changed")
+	}
 	if limit := generatedColumnLimit - len(tail); len(head) > limit {
 		head = head[:limit]
 	}

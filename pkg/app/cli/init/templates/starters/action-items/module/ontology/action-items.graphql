@@ -2,6 +2,7 @@
 Checkbox action item that can appear in any in-scope note.
 """
 type ActionItem implements Section
+  @display(singular: "Action item", plural: "Action items")
   @node(locator: EMBEDDED)
   @source(shape: CHECKBOX_ITEM, marker: "#action-item", paths: ["**/*.md"]) {
   done: Boolean! @display(importance: KEY) @field(sourceKind: CHECKBOX) @authoring(style: CHECKBOX)

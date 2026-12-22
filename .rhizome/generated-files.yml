@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.59.0
   channel: dev
-  commit: 49cf43ca7
+  commit: 370f7bcbc
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -61,7 +61,7 @@ written:
   .agents/skills/rhizome/references/structured-markdown.md: 854c3c460c33f429
   .agents/skills/rhizome/references/usage.md: 87ab6c5862ca4938
   .agents/skills/rhizome/references/validation-and-repair.md: d19b7023dc899b6c
-  .agents/skills/rhizome/references/views.md: f21f52519117af6b
+  .agents/skills/rhizome/references/views.md: 6eaff5c0db5e3766
   .claude/settings.json#rhizome-sandbox: a17fcf0a2f50e2d4
   .claude/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .claude/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -118,9 +118,9 @@ written:
   .claude/skills/rhizome/references/structured-markdown.md: 854c3c460c33f429
   .claude/skills/rhizome/references/usage.md: 87ab6c5862ca4938
   .claude/skills/rhizome/references/validation-and-repair.md: d19b7023dc899b6c
-  .claude/skills/rhizome/references/views.md: f21f52519117af6b
+  .claude/skills/rhizome/references/views.md: 6eaff5c0db5e3766
   .codex/config.toml#rhizome-sandbox: 54d9924328c49a3b
-  .rhizome/modules/action-items/ontology/action-items.graphql: b2b177dd9acbd65c
+  .rhizome/modules/action-items/ontology/action-items.graphql: 00df1c82e4584554
   .rhizome/modules/action-items/recipes/action-items.yaml: 7b7e12dfa5f63abd
   .rhizome/modules/action-items/views/action-items.yaml: 8a2b90e98887652d
   .rhizome/modules/agentic-engineering/actions/decision-record.yaml: c286cb45b626fc84
@@ -132,7 +132,7 @@ written:
   .rhizome/modules/agentic-engineering/actions/settle.yaml: 84ba659f62fac3b2
   .rhizome/modules/agentic-engineering/actions/show.yaml: b2d333dd94e50857
   .rhizome/modules/agentic-engineering/actions/status.yaml: 1882e4732e3adb86
-  .rhizome/modules/agentic-engineering/ontology/spec-driven.graphql: d0b95d0f25219ae7
+  .rhizome/modules/agentic-engineering/ontology/spec-driven.graphql: 959af6f692ef13f2
   .rhizome/modules/agentic-engineering/recipes/spec-driven.yaml: 5d05f3be408b677a
   .rhizome/modules/agentic-engineering/scripts/drift.mjs: 874f8db8775af1e6
   .rhizome/modules/agentic-engineering/scripts/history.mjs: bdf2b8a7b36617dc

@@ -172,6 +172,7 @@ handle. Add a plain block locator only when the criterion needs a durable extern
 """
 type AcceptanceCriterion
   implements Section
+  @display(singular: "Acceptance criterion", plural: "Acceptance criteria")
   @node(locator: EMBEDDED)
   @guidance(
     meaning: "Observable criterion for satisfying a user story; individually addressable when externally cited.",
@@ -808,6 +809,7 @@ and the currently associated execution effort.
 """
 type UserStory
   implements Section
+  @display(singular: "User story", plural: "User stories")
   @node(locator: EMBEDDED)
   @title(pattern: "^US[0-9]+ - .+", notPattern: "(?i)^As an?\\b")
   @guidance(

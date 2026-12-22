@@ -106,6 +106,12 @@ func TestMostlyBlankFieldIsNotADefaultGroup(t *testing.T) {
 		if entry.ID == viewconfig.GeneratedTypeID("Choice") {
 			require.Equal(t, "notePath", entry.Defaults.Group.Field)
 			require.Equal(t, "status", entry.Definition.Defaults.Group.Field, "the definition stays count-independent")
+			fields := map[string]bool{}
+			for _, column := range entry.Definition.Variants.Table.Columns {
+				fields[column.Field] = true
+			}
+			require.True(t, fields["notePath"], "an embedded record names the note it is in")
+			require.False(t, fields["updatedAt"], "it has no change time of its own")
 		}
 	}
 
