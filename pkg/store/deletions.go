@@ -13,7 +13,7 @@ func (s *Store) DeleteFile(ctx context.Context, path string) error {
 	path = normalizeCodeLookupPath(path)
 	ctx = indexingperf.WithOp(ctx, "intel.delete_file")
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM super_edges WHERE child_fqn IN (SELECT fqn FROM symbols WHERE file = ?) OR parent_fqn IN (SELECT fqn FROM symbols WHERE file = ?)`, path, path); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM super_edges WHERE child_fqn IN (SELECT fqn FROM symbols WHERE file = ?)`, path); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM annotations WHERE owner_fqn IN (SELECT fqn FROM symbols WHERE file = ?)`, path); err != nil {

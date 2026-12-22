@@ -237,6 +237,29 @@ func TestInterruptedPublicationRecoversItsOwnScope(t *testing.T) {
 		require.Contains(t, strings.Join(structuralRows(t, f)["anchors"], "\n"), "gamma.Edited")
 	})
 
+	t.Run("then restored", func(t *testing.T) {
+		// The interrupted run moves one file's functions and retires a base type.
+		for step := 0; step < steps; step++ {
+			f := newInterruptibleFixture(t)
+			moved, base := filepath.Join(f.root, "pkg", "gamma"), filepath.Join(f.root, "pkg", "beta", "caller.go")
+			unrelated, err := os.ReadFile(filepath.Join(moved, "unrelated.go"))
+			require.NoError(t, err)
+			caller, err := os.ReadFile(base)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(filepath.Join(moved, "unrelated.go"), []byte("package gamma\n"), 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(moved, "aaa.go"), unrelated, 0o600))
+			require.NoError(t, os.Remove(base))
+			_, err = f.publishThrough(&interruptedWriter{Writer: f.writer, remaining: step})
+			require.ErrorIs(t, err, errInterrupted)
+			require.NoError(t, os.WriteFile(filepath.Join(moved, "unrelated.go"), unrelated, 0o600))
+			require.NoError(t, os.Remove(filepath.Join(moved, "aaa.go")))
+			require.NoError(t, os.WriteFile(base, caller, 0o600))
+			_, err = f.publishThrough(f.writer)
+			require.NoError(t, err)
+			require.Equal(t, want, structuralRows(t, f), "before step %d", step)
+		}
+	})
+
 	t.Run("between a file's note links and its hash, then restored", func(t *testing.T) {
 		f := newInterruptibleFixture(t)
 		file := filepath.Join(f.root, "pkg", "gamma", "unrelated.go")
@@ -251,7 +274,9 @@ func TestInterruptedPublicationRecoversItsOwnScope(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(file, original, 0o600))
 		replaceWriter(t, f)
-		recoverAndCheck(t, f)
+		_, err = f.publishThrough(f.writer)
+		require.NoError(t, err)
+		require.Equal(t, want, structuralRows(t, f))
 	})
 
 	t.Run("between call edges and Go relationships", func(t *testing.T) {

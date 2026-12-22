@@ -345,7 +345,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		return result, err
 	}
 	result.Code.Unchanged += candidateSet.unchangedCode
-	result.Code.ChangedCallerPaths = mergePaths(result.Code.ChangedCallerPaths, d.unlinkedCode)
+	result.Code.ChangedCallerPaths = mergePaths(result.Code.ChangedCallerPaths, d.staleCallers)
 	err = indexingperf.RunPhase(ctx, "ingest_notes", func(ctx context.Context) error {
 		var err error
 		result.Notes, err = codeintel.IngestMarkdownCandidatesWithSources(ctx, service, writer, request.NoteMetadata, vp.Root(), noteCandidates, sources, progress)

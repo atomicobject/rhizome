@@ -394,7 +394,6 @@ func (s *Store) deleteCodeOwnedArtifactsForPathsTx(ctx context.Context, tx *sql.
 	holders, args := placeholders(paths)
 	for _, statement := range []string{
 		`DELETE FROM super_edges WHERE child_fqn IN (SELECT fqn FROM symbols WHERE file IN (%s))`,
-		`DELETE FROM super_edges WHERE parent_fqn IN (SELECT fqn FROM symbols WHERE file IN (%s))`,
 		`DELETE FROM annotations WHERE owner_fqn IN (SELECT fqn FROM symbols WHERE file IN (%s))`,
 		`DELETE FROM anchor_scopes WHERE symbol_fqn IN (SELECT fqn FROM symbols WHERE file IN (%s))`,
 		`DELETE FROM anchor_scopes WHERE call_file IN (%s)`,
