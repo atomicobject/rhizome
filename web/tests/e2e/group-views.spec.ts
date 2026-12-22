@@ -156,14 +156,16 @@ test("Sections renders member tables from metadata and navigates to records, col
   await page.goBack();
   await work.locator("header").getByRole("button", { name: "1 issue" }).click();
   const problems = page.getByRole("region", { name: "Problems" });
-  await expect(problems).toContainText("interface · GvWork");
-  await expect(problems.locator("[data-issue-key]")).toHaveCount(1);
-  await expect(problems.locator("[data-issue-key]")).toContainText("severity");
+  await expect(problems.locator(".rz-answer")).toContainText(
+    "1 issue in 1 file for interface GvWork",
+  );
+  await expect(problems.locator("[data-row] .rz-row-title")).toHaveCount(1);
+  await expect(problems.locator("[data-row] .rz-row-title")).toContainText("severity");
   await page.goBack();
   await crash.getByRole("button", { name: "1 issue" }).click();
   await expect(problems).toContainText("notes/group-views/work/bug-crash.md");
-  await expect(problems.locator("[data-issue-key]")).toHaveCount(1);
-  await expect(problems.locator("[data-issue-key]")).toContainText("severity");
+  await expect(problems.locator("[data-row] .rz-row-title")).toHaveCount(1);
+  await expect(problems.locator("[data-row] .rz-row-title")).toContainText("severity");
 });
 
 test("Briefing summarizes the group from metadata and navigates to records, collections, and issues", async ({
@@ -224,8 +226,8 @@ test("Briefing summarizes the group from metadata and navigates to records, coll
   await page.goBack();
   await finding("Crash on empty vault").getByRole("button", { name: "Inspect issue" }).click();
   const problems = page.getByRole("region", { name: "Problems" });
-  await expect(problems.locator("[data-issue-key]")).toHaveCount(1);
-  await expect(problems.locator("[data-issue-key]")).toContainText("bug-crash.md");
+  await expect(problems.locator("[data-row] .rz-row-title")).toHaveCount(1);
+  await expect(problems.getByRole("article")).toContainText("bug-crash.md");
 });
 
 test("Trace defaults to the area tree, nests and rolls up rows, and switches its rows", async ({

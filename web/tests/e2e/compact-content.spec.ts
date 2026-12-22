@@ -126,9 +126,9 @@ test("phone can edit a field in the table and discard it", async ({ page }) => {
 
 test("phone opens a diagnostic and returns to the list", async ({ page }) => {
   await open(page, "/notes/issues");
-  const issue = page.locator(".problems-row").first();
+  const issue = page.locator('[role="row"][data-row] .rz-row-title').first();
   await issue.tap();
-  const back = page.locator(".problem-detail__back");
+  const back = page.getByRole("button", { name: "Back to list" });
   await expect(back).toBeInViewport();
   await back.tap();
   await expect(issue).toBeInViewport();
