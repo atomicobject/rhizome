@@ -63,6 +63,7 @@ import {
   useOpenEffort,
   useOpenView,
   useLate,
+  TitleWait,
   noticeOf,
 } from "./parts.tsx";
 
@@ -232,7 +233,7 @@ export default function SpecPage() {
           <SpecMark spec={{ kind, status }} /> {kindLabel(kind)} spec <code>{id}</code>
         </>
       }
-      title={spec?.title ?? "Spec"}
+      title={spec?.title ?? (own.isPending ? <TitleWait /> : "Spec")}
       facts={[
         { label: "Status", value: status && cap(status) },
         { label: "Updated", value: spec?.lastUpdated && day(spec.lastUpdated) },

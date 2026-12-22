@@ -247,6 +247,13 @@ export function InlineText({ text }: { text: string }) {
   );
 }
 
+/** Holds a masthead title's line while the note is read. */
+export const TitleWait = () => (
+  <span className="aed-title-wait">
+    <span className="sr-only">Loading</span>
+  </span>
+);
+
 /** What a page could not read, as one line above its list; nothing when it read everything. */
 export const noticeOf = (...notices: (string | false | null | undefined)[]) => {
   const text = notices.filter(Boolean).join(" ");
@@ -722,7 +729,7 @@ export type WriteProps = {
   /** Names the dialog: what the preview would change. */
   label: string;
   fallback: string;
-  /** Where the stories came from, said beside the exact count ("authored ready, from Drift"). */
+  /** Where the stories came from, said beside the counts ("ready in a completed effort, picked in Drift"). */
   scope?: string;
 };
 
@@ -741,6 +748,9 @@ export function useWritePreview({ action, input, route, label, fallback, scope }
   };
   const result = command.data;
   const edits = result?.edits ?? [];
+  const byNote = new Map<string, string[]>();
+  for (const e of edits) byNote.set(e.path, [...(byNote.get(e.path) ?? []), e.summary]);
+  const notes = [...byNote];
   // `refused` is the action's own answer (stale plan, bad input); `notRun` is the runtime declining
   // to run it at all (untrusted repository, action not installed), which falls back to a request.
   const refused = result?.refused ?? null;
@@ -760,15 +770,6 @@ export function useWritePreview({ action, input, route, label, fallback, scope }
           </DialogDescription>
         </DialogHeader>
         <div className="aed-sheet">
-          {asked && (
-            <>
-              <p>
-                Scope: exactly {plural(asked.length, "story", "stories")}
-                {scope ? `, ${scope}` : ""}.
-              </p>
-              <IdList ids={asked} />
-            </>
-          )}
           {command.isPending && <p className="aed-quiet">Running the dry run…</p>}
           {refused != null && (
             <>
@@ -793,37 +794,51 @@ export function useWritePreview({ action, input, route, label, fallback, scope }
           )}
           {result && !refused && (
             <>
-              {asked && result.stories && (
-                <p>
-                  {result.stories.length === asked.length
-                    ? asked.length === 1
-                      ? "The selected story is in the preview."
-                      : `All ${asked.length} are in the preview.`
-                    : `${result.stories.length} of ${asked.length} are in the preview.`}
-                </p>
-              )}
-              {missing.length > 0 && (
-                <>
-                  <p className="aed-quiet">
-                    Left out of the preview, with the reason in the notes below:
-                  </p>
-                  <IdList ids={missing} />
-                </>
-              )}
-              <p>{plural(edits.length, "edit")} previewed:</p>
-              <ul className="aed-edits">
-                {edits.map((e, i) => (
-                  <li key={`${e.path}-${i}`}>
-                    <code>{e.path}</code>
-                    <span>{e.summary}</span>
-                  </li>
+              <p>
+                <b>
+                  {plural(edits.length, "edit")} in {plural(notes.length, "note")}
+                </b>
+                {asked && result.stories && (
+                  <>
+                    {scope ? `, for ${scope}` : ""}.{" "}
+                    {missing.length
+                      ? `${result.stories.length} of ${plural(asked.length, "story", "stories")} are covered.`
+                      : asked.length === 1
+                        ? "The one story in scope is covered."
+                        : `All ${asked.length} stories in scope are covered.`}
+                  </>
+                )}
+              </p>
+              <div className="aed-sheet-body">
+                {missing.length > 0 && (
+                  <>
+                    <p className="aed-quiet">Left out, for the reasons the run gives below:</p>
+                    <IdList ids={missing} />
+                  </>
+                )}
+                {notes.map(([path, summaries]) => (
+                  <div key={path} className="aed-edits">
+                    <code>{path}</code>
+                    <ul>
+                      {summaries.map((said) => (
+                        <li key={said}>{said}</li>
+                      ))}
+                    </ul>
+                  </div>
                 ))}
-              </ul>
-              {result.notes?.map((n) => (
-                <p key={n} className="aed-quiet">
-                  {n}
-                </p>
-              ))}
+                {result.notes && result.notes.length > 0 && (
+                  <details open={missing.length > 0 || !edits.length}>
+                    <summary>What the run did not read ({result.notes.length})</summary>
+                    <ul>
+                      {result.notes.map((n) => (
+                        <li key={n}>
+                          <InlineText text={n} />
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </div>
               {edits.length > 0 && (
                 <Hand
                   text={applyPreview(action, input, edits, route, result.plan ?? null)}

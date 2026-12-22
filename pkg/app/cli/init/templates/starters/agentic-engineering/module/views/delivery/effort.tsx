@@ -78,6 +78,7 @@ import {
   useOpenRecord,
   useOpenView,
   useLate,
+  TitleWait,
   noticeOf,
 } from "./parts.tsx";
 
@@ -562,7 +563,7 @@ export default function EffortPage() {
           <EffortMark position={state?.position} /> Effort <code>{read?.id}</code>
         </>
       }
-      title={read?.name ?? read?.title ?? "Effort"}
+      title={read?.name ?? read?.title ?? (own.isPending ? <TitleWait /> : "Effort")}
       facts={[
         {
           label: "Status",

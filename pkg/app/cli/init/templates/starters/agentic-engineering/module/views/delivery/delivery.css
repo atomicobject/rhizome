@@ -119,6 +119,13 @@
   border-bottom: 1px solid var(--rule);
   background: var(--leaf);
 }
+.aed-title-wait {
+  display: inline-block;
+  width: min(320px, 60cqw);
+  height: 0.6em;
+  border-radius: 5px;
+  background: var(--rule-faint);
+}
 /* A band's one way on. */
 .rz-band > .rz-cell:has(> .aed-go) {
   justify-self: end;
@@ -582,21 +589,34 @@
 .aed-refused {
   color: var(--accent-ink);
 }
-.aed-edits {
+/* The edits scroll between what the preview covers and the way to hand it over. */
+.aed-sheet-body {
   display: grid;
-  gap: 8px;
-  max-height: 40vh;
-  padding: 0;
+  align-content: start;
+  gap: 12px;
+  max-height: min(52vh, 480px);
+  margin: 0 -4px;
+  padding: 0 4px;
   overflow: auto;
+}
+.aed-sheet-body ul {
+  padding: 0;
   list-style: none;
 }
-.aed-edits li {
-  display: grid;
-  gap: 1px;
+.aed-edits {
   overflow-wrap: anywhere;
 }
-.aed-edits code {
+.aed-edits > code {
   color: var(--text-muted);
+}
+.aed-sheet-body summary {
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.aed-sheet-body details li {
+  margin-top: 8px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 
 /* ---- Charts: one tab stop each, arrow keys inside, a tooltip on hover and focus ---- */
