@@ -80,6 +80,10 @@ func TestSyncWatcherAppliesChangesWhoseEventsHaveNotArrived(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, changes, "a current projection has nothing to apply")
 	require.False(t, waiting)
+	rows := rt.storedSources.Load()
+	_, _, err = rt.sourceChanges(ctx, w)
+	require.NoError(t, err)
+	require.Same(t, rows, rt.storedSources.Load(), "an unchanged store reloads no rows")
 
 	// Same size, written within the same second as the indexed version.
 	note("a.md", "---\nstatus: done\n---\n# A\n")
@@ -116,6 +120,17 @@ func TestSyncWatcherAppliesChangesWhoseEventsHaveNotArrived(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, changes)
 	require.False(t, waiting)
+
+	// An ownership transition drops the metadata state until its batch ends.
+	// Rows missing for that reason are not every note newly created.
+	_, err = store.DB().ExecContext(ctx, `DELETE FROM note_metadata_state`)
+	require.NoError(t, err)
+	rt.storedSources.Store(nil)
+	changes, _, err = rt.sourceChanges(ctx, w)
+	require.ErrorIs(t, err, errSourceRowsUnpublished)
+	require.Empty(t, changes)
+	require.NoError(t, rt.SyncWatcher(ctx))
+	require.Equal(t, current, hashes())
 
 	// A late event for a change already applied needs no batch; a
 	// configuration-class event and a stored note that selection no longer

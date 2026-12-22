@@ -11,14 +11,18 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap/lane"
-	"github.com/atomicobject/rhizome/pkg/paths"
+	"github.com/atomicobject/rhizome/pkg/fileio"
+	vaultpaths "github.com/atomicobject/rhizome/pkg/paths"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
 // ErrWatcherPending reports that the runtime cannot yet show that its read
 // models reflect every note change completed before the call.
 var ErrWatcherPending = errors.New("vault runtime has unapplied filesystem changes")
+
+// errSourceRowsUnpublished reports that a batch dropped the metadata state and
+// has not republished it, so the stored rows say nothing about the sources.
+var errSourceRowsUnpublished = errors.New("note metadata rows are not published")
 
 // SyncWatcher returns once every selected note change completed before the
 // call is applied to the persisted metadata rows the read models are built
@@ -39,30 +43,63 @@ func (rt *LiveRuntime) SyncWatcher(ctx context.Context) error {
 	if status := w.lane.Status(); status.Busy && (status.JobKind == lane.KindBootCatchUp || status.JobKind == lane.KindExplicitIndex) {
 		return ErrWatcherPending
 	}
-	changed, waiting, err := rt.sourceChanges(ctx, w)
+	changed, waiting, err := rt.sharedSourceChanges(ctx, w, rt.sourceChecks.Load())
+	if errors.Is(err, errSourceRowsUnpublished) {
+		// Usually a running batch has yet to republish its rows. The batch
+		// after it also repairs a transition that was interrupted.
+		if err := w.awaitOwnershipBatch(ctx); err != nil {
+			return err
+		}
+		changed, waiting, err = rt.sharedSourceChanges(ctx, w, rt.sourceChecks.Load())
+		if errors.Is(err, errSourceRowsUnpublished) {
+			// This index has never published rows, so discover every note.
+			w.retainInputs(nil, true, map[string]int64{"unspecified_resync": 1})
+			waiting, err = true, nil
+		}
+	}
 	if err != nil || (len(changed) == 0 && !waiting) {
 		return err
 	}
 	w.prepareSync(changed)
+	if err := w.awaitOwnershipBatch(ctx); err != nil {
+		return err
+	}
+	changed, waiting, err = rt.sourceChanges(ctx, w)
+	if errors.Is(err, errSourceRowsUnpublished) || (err == nil && (len(changed) > 0 || waiting)) {
+		return ErrWatcherPending
+	}
+	return err
+}
+
+// awaitOwnershipBatch waits for one batch that starts after the call.
+func (w *unifiedSemanticWatcher) awaitOwnershipBatch(ctx context.Context) error {
 	handle := w.processOwnershipBatch()
 	if handle == nil {
 		return ErrWatcherPending
 	}
 	select {
 	case <-handle.Done():
+		return handle.Err()
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	if err := handle.Err(); err != nil {
-		return err
+}
+
+// sharedSourceChanges lets concurrent callers share one clean check. begun is
+// the number of checks started when the caller arrived, so a later check saw
+// every change completed before the call.
+func (rt *LiveRuntime) sharedSourceChanges(ctx context.Context, w *unifiedSemanticWatcher, begun uint64) (map[string]watchDirtyKind, bool, error) {
+	rt.sourceCheckMu.Lock()
+	defer rt.sourceCheckMu.Unlock()
+	if rt.cleanSourceCheck > begun {
+		return nil, false, nil
 	}
-	if changed, waiting, err = rt.sourceChanges(ctx, w); err != nil {
-		return err
+	check := rt.sourceChecks.Add(1)
+	changed, waiting, err := rt.sourceChanges(ctx, w)
+	if err == nil && len(changed) == 0 && !waiting {
+		rt.cleanSourceCheck = check
 	}
-	if len(changed) > 0 || waiting {
-		return ErrWatcherPending
-	}
-	return nil
+	return changed, waiting, err
 }
 
 // sourceChanges reports selected notes created, removed, or rewritten since
@@ -84,69 +121,51 @@ func (rt *LiveRuntime) sourceChanges(ctx context.Context, w *unifiedSemanticWatc
 		return nil, false, err
 	}
 	vaultDef := rt.currentOwnershipVaultDefinition()
-	discovered, err := obsidian.DiscoverFiles(vaultDef)
+	discovered, err := rt.discovery.Files(vaultDef)
 	if err != nil {
 		return nil, false, err
 	}
-	rows, err := store.CurrentNoteMetadataRows(ctx)
+	stored, err := rt.sourceRows(ctx, store)
 	if err != nil {
 		return nil, false, err
-	}
-	stored := make(map[string]semdb.NoteMetadataRow, len(rows))
-	for _, row := range rows {
-		stored[row.Path] = row
 	}
 	abs := func(rel string) string { return filepath.Join(vaultDef.BasePath(), filepath.FromSlash(rel)) }
 	changed := map[string]watchDirtyKind{}
 	pending, resync := w.waitingInput()
-	unseen := make(map[string]struct{}, len(rows))
 	selected := make(map[string]struct{}, len(discovered))
-	for path := range stored {
-		unseen[path] = struct{}{}
-	}
+	paths := make([]string, 0, len(discovered))
 	for _, raw := range discovered {
-		if err := ctx.Err(); err != nil {
-			return nil, false, err
-		}
-		notePath, err := paths.CleanNotePath(raw)
+		notePath, err := vaultpaths.CleanNotePath(raw)
 		if err != nil {
 			continue
 		}
 		rel := notePath.String()
-		row, known := stored[rel]
 		// Stored notes were admitted when indexed; only a new path needs the
 		// ownership selector.
-		if !known && policy.admit != nil && !policy.admit(notePath) {
+		if _, known := stored[rel]; !known && policy.admit != nil && !policy.admit(notePath) {
 			continue
 		}
-		delete(unseen, rel)
-		selected[rel] = struct{}{}
-		info, err := os.Stat(abs(rel))
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			if known {
-				changed[rel] = watchDirtyRemoved
-			}
-		case err != nil:
-			return nil, false, err
-		case !known:
-			changed[rel] = watchDirtyCreated
-		case info.Size() != row.Size || info.ModTime().Unix() != row.Mtime:
-			changed[rel] = watchDirtyModified
-		// A new event for the note voids its remembered stat, so a rewrite
-		// that kept its size and exact timestamp, such as a restore, is
-		// hashed once more.
-		case rt.sourceVerified(rel, info, row.ContentHash, w.events(rel)):
-		default:
-			kind, err := contentChange(abs(rel), row)
-			if err != nil {
-				return nil, false, err
-			}
-			if kind != "" {
-				changed[rel] = kind
-			} else {
-				rt.rememberSource(rel, info, row.ContentHash, w.events(rel))
-			}
+		if _, seen := selected[rel]; !seen {
+			selected[rel] = struct{}{}
+			paths = append(paths, rel)
+		}
+	}
+	kinds := make([]watchDirtyKind, len(paths))
+	err = fileio.Each(len(paths), func(i int) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		row, known := stored[paths[i]]
+		kind, err := rt.sourceChange(w, paths[i], abs(paths[i]), row, known)
+		kinds[i] = kind
+		return err
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	for i, kind := range kinds {
+		if kind != "" {
+			changed[paths[i]] = kind
 		}
 	}
 	// Bookkeeping follows the selected notes, so paths that were deleted,
@@ -154,7 +173,10 @@ func (rt *LiveRuntime) sourceChanges(ctx context.Context, w *unifiedSemanticWatc
 	w.pruneEvents(selected)
 	rt.pruneSources(selected)
 	waiting := false
-	for rel := range unseen {
+	for rel := range stored {
+		if _, ok := selected[rel]; ok {
+			continue
+		}
 		if _, err := os.Stat(abs(rel)); errors.Is(err, fs.ErrNotExist) {
 			changed[rel] = watchDirtyRemoved
 		} else {
@@ -168,6 +190,69 @@ func (rt *LiveRuntime) sourceChanges(ctx context.Context, w *unifiedSemanticWatc
 		waiting = waiting || classifyInternalChange(rel).any()
 	}
 	return changed, waiting, nil
+}
+
+// sourceChange compares one selected note with its stored row. An empty kind
+// means the row is current.
+func (rt *LiveRuntime) sourceChange(w *unifiedSemanticWatcher, rel, abs string, row semdb.NoteMetadataRow, known bool) (watchDirtyKind, error) {
+	info, err := os.Stat(abs)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		if known {
+			return watchDirtyRemoved, nil
+		}
+		return "", nil
+	case err != nil:
+		return "", err
+	case !known:
+		return watchDirtyCreated, nil
+	case info.Size() != row.Size || info.ModTime().Unix() != row.Mtime:
+		return watchDirtyModified, nil
+	}
+	// A new event for the note voids its remembered stat, so a rewrite that
+	// kept its size and exact timestamp, such as a restore, is hashed once more.
+	events := w.events(rel)
+	if rt.sourceVerified(rel, info, row.ContentHash, events) {
+		return "", nil
+	}
+	kind, err := contentChange(abs, row)
+	if err == nil && kind == "" {
+		rt.rememberSource(rel, info, row.ContentHash, events)
+	}
+	return kind, err
+}
+
+// storedSources is the metadata rows of one store at one write generation.
+type storedSources struct {
+	store      *semdb.Store
+	generation int64
+	rows       map[string]semdb.NoteMetadataRow
+}
+
+// sourceRows returns the stored rows by path. Every store write, from any
+// process, moves the generation, which is read before the rows so a write in
+// between only makes the next call load them again.
+func (rt *LiveRuntime) sourceRows(ctx context.Context, store *semdb.Store) (map[string]semdb.NoteMetadataRow, error) {
+	generation, err := store.WriteGeneration(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if held := rt.storedSources.Load(); held != nil && held.store == store && held.generation == generation {
+		return held.rows, nil
+	}
+	rows, published, err := store.PublishedNoteMetadataRows(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !published {
+		return nil, errSourceRowsUnpublished
+	}
+	stored := make(map[string]semdb.NoteMetadataRow, len(rows))
+	for _, row := range rows {
+		stored[row.Path] = row
+	}
+	rt.storedSources.Store(&storedSources{store: store, generation: generation, rows: stored})
+	return stored, nil
 }
 
 // sourceWitness is the exact stat at which a note's content matched its row.
