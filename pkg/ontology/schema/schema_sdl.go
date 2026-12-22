@@ -3,6 +3,7 @@ package schema
 import (
 	"fmt"
 	"github.com/vektah/gqlparser/v2/ast"
+	"github.com/vektah/gqlparser/v2/lexer"
 	"github.com/vektah/gqlparser/v2/parser"
 	"regexp"
 	"slices"
@@ -215,8 +216,6 @@ func renderDirectiveList(dirs ast.DirectiveList) string {
 var (
 	sectionDeclarationStartPattern = regexp.MustCompile(`(?m)^[ \t]*(type|interface)\s+[A-Za-z_][A-Za-z0-9_]*\b`)
 	sectionFieldNamePattern        = regexp.MustCompile(`(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s*\([^)]*\))?\s*:`)
-	implementsWordPattern          = regexp.MustCompile(`\bimplements\b`)
-	sectionWordPattern             = regexp.MustCompile(`\bSection\b`)
 )
 
 func injectSectionPreludeFields(input string) string {
@@ -255,15 +254,25 @@ func injectSectionPreludeFields(input string) string {
 	return out.String()
 }
 
+// implementsSectionHeader reports whether a declaration header lists Section
+// among its interfaces. Directives follow that list, so their text, such as a
+// display group named Section, never counts.
 func implementsSectionHeader(header string) bool {
-	header = strings.TrimSpace(header)
-	if header == "" {
-		return false
+	lex := lexer.New(&ast.Source{Input: header})
+	implements := false
+	for {
+		token, err := lex.ReadToken()
+		if err != nil || token.Kind == lexer.EOF || token.Kind == lexer.At {
+			return false
+		}
+		if token.Kind != lexer.Name {
+			continue
+		}
+		if implements && token.Value == "Section" {
+			return true
+		}
+		implements = implements || token.Value == "implements"
 	}
-	if !implementsWordPattern.MatchString(header) {
-		return false
-	}
-	return sectionWordPattern.MatchString(header)
 }
 
 func findGraphQLBodyEnd(input string, open int) int {
