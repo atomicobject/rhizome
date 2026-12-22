@@ -13,32 +13,6 @@ import (
 	"time"
 )
 
-// symbolRefMatchSQL finds the targets of the requested refs. A first index runs
-// before ANALYZE, and without statistics SQLite prefers the covering unique index
-// and scans every target of the language per ref, so the seek indexes are named.
-var symbolRefMatchSQL = []string{
-	`
-		INSERT OR IGNORE INTO temp_symbol_ref_matches(key, target_id)
-		SELECT t.key, dst.target_id
-		FROM temp_symbol_refs t
-		JOIN intel_symbol_ref_targets dst INDEXED BY idx_intel_symbol_ref_targets_name
-		  ON t.pkg = ''
-		 AND dst.dst_lang = t.lang
-		 AND dst.dst_name = t.name
-		 AND dst.dst_member = t.member
-	`,
-	`
-		INSERT OR IGNORE INTO temp_symbol_ref_matches(key, target_id)
-		SELECT t.key, dst.target_id
-		FROM temp_symbol_refs t
-		JOIN intel_symbol_ref_targets dst INDEXED BY idx_intel_symbol_ref_targets_fqn
-		  ON t.pkg != ''
-		 AND dst.dst_lang = t.lang
-		 AND dst.dst_fqn = t.fqn
-		 AND dst.dst_member = t.member
-	`,
-}
-
 // ReferrerPathsBySymbolRefs returns caller paths keyed by symbolRefKey.
 func (s *Store) ReferrerPathsBySymbolRefs(ctx context.Context, refs []codeanchor.SymbolRef) (map[string][]string, error) {
 	if len(refs) == 0 {
