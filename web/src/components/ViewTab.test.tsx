@@ -212,6 +212,21 @@ describe("ViewTab", () => {
 
     renderTab(viewTab("planning.retired", "Retired view"));
 
-    expect(await screen.findByText(/This view is no longer available/)).toBeVisible();
+    expect(await screen.findByText("This view is no longer available")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Retired view" })).toBeVisible();
+  });
+
+  it("says a view could not be read, instead of gone, when the server fails", async () => {
+    http
+      .json("GET", "/api/v1/views", { views: [] })
+      .json("GET", "/api/v1/views/planning.retired", { error: "index is locked" }, 500)
+      .json("GET", "/api/v2/validate", { status: "never_ran", generation: 0 })
+      .on("POST", "/api/v1/validation/summaries", emptyValidationSummariesReply);
+
+    renderTab(viewTab("planning.retired", "Retired view"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load this view");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+    expect(screen.queryByText("This view is no longer available")).toBeNull();
   });
 });
