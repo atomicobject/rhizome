@@ -48,8 +48,8 @@ func (d Discovery) inPlaceCandidates(request Request, plan noteownership.Transit
 // the ownership transition instead: a path, alias, provider or format changed.
 type inPlaceRefresh struct {
 	paths       []string
-	relinked    []string
-	retitled    []string
+	relinked    []string // other notes that gained or lost a link
+	relabelled  []string // edited notes whose title or fragment targets changed
 	metadata    *notemeta.MetadataDelta
 	transitions []sqlite.OwnershipTransition
 }
@@ -92,20 +92,25 @@ func prepareInPlaceNoteRefreshBatch(ctx context.Context, request Request, store 
 	if !slices.Equal(deltaPaths, candidatePaths) {
 		return none, nil
 	}
-	var retitled []string
-	for _, n := range delta.Notes {
-		if n.Title != rows[n.Path].Title {
-			retitled = append(retitled, n.Path)
-		}
-	}
 	relinked, err := relinkedNotes(ctx, store, candidatePaths, delta)
 	if err != nil {
 		return none, err
 	}
+	targets, err := store.CurrentNoteFragmentTargets(ctx, candidatePaths, "", "")
+	if err != nil {
+		return none, err
+	}
+	before, after := fragmentTargets(targets), fragmentTargets(delta.FragmentTargets)
+	var relabelled []string
+	for _, n := range delta.Notes {
+		if n.Title != rows[n.Path].Title || !slices.Equal(before[n.Path], after[n.Path]) {
+			relabelled = append(relabelled, n.Path)
+		}
+	}
 	for i := range transitions {
 		transitions[i].RefreshInPlace = true
 	}
-	return inPlaceRefresh{paths: candidatePaths, relinked: relinked, retitled: retitled, metadata: delta, transitions: transitions}, nil
+	return inPlaceRefresh{paths: candidatePaths, relinked: relinked, relabelled: relabelled, metadata: delta, transitions: transitions}, nil
 }
 
 // relinkedNotes lists the notes outside candidatePaths that the delta adds or
@@ -140,6 +145,46 @@ func relinkedNotes(ctx context.Context, store *sqlite.Store, candidatePaths []st
 		delete(changed, path)
 	}
 	return sortedSet(changed), nil
+}
+
+func fragmentTargets(rows []sqlite.NoteFragmentTargetRow) map[string][]string {
+	out := map[string][]string{}
+	for _, row := range rows {
+		out[row.NotePath] = append(out[row.NotePath], fmt.Sprintf("%s %d %q", row.Kind, row.Ordinal, row.Target))
+	}
+	for _, targets := range out {
+		sort.Strings(targets)
+	}
+	return out
+}
+
+// notesReferencing lists the notes that link to or from paths, by any link or
+// typed relation. They can display the titles and sections of those notes.
+func notesReferencing(ctx context.Context, store *sqlite.Store, paths []string) ([]string, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	links, err := store.GraphDocEdgesWithConfidenceForPaths(ctx, paths)
+	if err != nil {
+		return nil, err
+	}
+	relations, err := store.OntologyEdgesForPaths(ctx, paths, false, "", 0)
+	if err != nil {
+		return nil, err
+	}
+	out, err := store.OntologyNodeLinkDependencySources(ctx, paths, nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, link := range links {
+		if link.Kind == sqlite.GraphDocEdgeKindWikilink || link.Kind == sqlite.GraphDocEdgeKindMarkdownLink {
+			out = append(out, link.SrcPath, link.DstPath)
+		}
+	}
+	for _, relation := range relations {
+		out = append(out, relation.SrcPath, relation.DstPath)
+	}
+	return out, nil
 }
 
 // ontologyDeltaDirtyMarker wraps Writer as an ontology.DeltaWriteQueue so any

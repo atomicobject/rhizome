@@ -444,17 +444,12 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		return result, fmt.Errorf("sync structural ontology: %w", err)
 	}
 	ontologyQueue.applyChangedPaths(&result)
-	if len(inPlace.retitled) > 0 {
-		// Linked notes show this title, so open views of them must refresh.
-		edges, err := store.GraphDocNoteEdgesForPaths(ctx, inPlace.retitled)
-		if err != nil {
-			return result, err
-		}
-		for _, edge := range edges {
-			result.Notes.ChangedPaths = append(result.Notes.ChangedPaths, edge.SrcPath, edge.DstPath)
-		}
-		result.Notes.ChangedPaths = mergePaths(result.Notes.ChangedPaths)
+	// Open views of these notes must refresh, though their rows are unchanged.
+	referencing, err := notesReferencing(ctx, store, inPlace.relabelled)
+	if err != nil {
+		return result, err
 	}
+	result.Notes.ChangedPaths = mergePaths(result.Notes.ChangedPaths, referencing)
 	if err := writer.FlushAndWait(ctx); err != nil {
 		return result, err
 	}

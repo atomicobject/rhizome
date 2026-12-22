@@ -197,16 +197,29 @@ type Position @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["model/*.y
 	requireSamePublishedStructure(t, f, fresh)
 }
 
-func TestRetitledNoteReportsLinkedNotesChanged(t *testing.T) {
+func TestRelabelledNoteReportsReferencingNotesChanged(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
-	f.publish(t, f.request)
-	writeFixtureNote(t, f, "notes/target.md", "# Renamed\nSee [[source]].\n")
-	scoped := f.request
-	scoped.Paths = []paths.RelPath{"notes/target.md"}
-	result := f.publish(t, scoped)
-	require.Equal(t, 1, result.Ontology.Assessed)
-	require.Equal(t, []string{"notes/source.md", "notes/target.md"}, result.Notes.ChangedPaths)
+	for _, tt := range []struct{ name, source, after string }{
+		{"title through a wikilink", "# Source\nSee [[target]].\n", "# Renamed\n\n### Old ^story\n"},
+		{"title through a Markdown link", "# Source\nSee [Target](target.md).\n", "# Renamed\n\n### Old ^story\n"},
+		{"title through a typed relation", "---\npeer: target\n---\n# Source\n", "# Renamed\n\n### Old ^story\n"},
+		{"embedded section", "# Source\n![[target#^story]]\n", "# Target\n\n### New ^story\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			writeFixtureNote(t, f, ".rhizome/ontology/schema.graphql", `type Record @node(paths: ["notes/*.md"]) { title: String peer: Record @link }`)
+			writeFixtureNote(t, f, "notes/source.md", tt.source)
+			writeFixtureNote(t, f, "notes/target.md", "# Target\n\n### Old ^story\n")
+			f.publish(t, f.request)
+			writeFixtureNote(t, f, "notes/target.md", tt.after)
+			scoped := f.request
+			scoped.Paths = []paths.RelPath{"notes/target.md"}
+			result := f.publish(t, scoped)
+			require.Equal(t, 1, result.Ontology.Assessed)
+			require.Equal(t, []string{"notes/source.md", "notes/target.md"}, result.Notes.ChangedPaths)
+		})
+	}
 }
 
 func TestInPlaceNoteEditRepairsStaleOntologyWitness(t *testing.T) {
@@ -318,7 +331,11 @@ type Alternate @node(matches: ["type:Alternate"]) { title: String }
 			switch tt.name {
 			case "in_place_body_batch", "heading_change_in_one_note":
 				require.Equal(t, tt.expectAssessed, result.Ontology.Assessed)
-				require.Equal(t, []string{"notes/source.md", "notes/target.md"}, result.Notes.ChangedPaths)
+				changed := []string{"notes/source.md", "notes/target.md"}
+				if tt.name == "heading_change_in_one_note" {
+					changed = append(changed, "notes/watcher.md") // may display the old heading
+				}
+				require.Equal(t, changed, result.Notes.ChangedPaths)
 				require.Equal(t, []string{"notes/source.md", "notes/target.md"}, ontologyTickets)
 				require.Equal(t, []string{"notes/source.md", "notes/target.md"}, noteTickets)
 				require.False(t, orderWriter.watcherMarkedBeforeDelta, "a batch that keeps every link must not mark unrelated watcher dirty")
