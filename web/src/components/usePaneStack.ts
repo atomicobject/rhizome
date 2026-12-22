@@ -12,7 +12,7 @@ import type {
   StructuralNode,
 } from "../api/types";
 import { getVaultIndexRevision, subscribeVaultIndexRevision } from "../query/vaultIndexRevision";
-import { subscribeVaultEvents } from "../query/vaultEvents";
+import { STREAM_RECONNECTED_EVENT, subscribeVaultEvents } from "../query/vaultEvents";
 import { editSessionFingerprint } from "../staging/stagedQuery";
 import { canonicalNodeRefKey } from "./nodeRef";
 import { subscribeNodeEvents } from "./nodeEventHub";
@@ -320,6 +320,9 @@ function usePaneStackRunner(
   useEffect(
     () =>
       subscribeVaultEvents((event) => {
+        // A first read under way may predate a change this page did not hear of.
+        if (event.event === STREAM_RECONNECTED_EVENT) void runner.dispatch({ type: "resumed" });
+
         if (event.event !== "node.changed") return;
         const data = decodeJson(event.data, isJsonObject)?.data;
 

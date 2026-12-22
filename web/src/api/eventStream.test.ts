@@ -41,9 +41,9 @@ describe("streams across pages", () => {
     stop();
   });
 
-  it("closes its stream when left for another address, and reopens it on Back", async () => {
+  it("closes even a busy stream when left for another address, and reopens it on Back", async () => {
     const setup = vi.fn();
-    const stop = openReconnectingEventSource("/events", setup);
+    const stop = openReconnectingEventSource("/events", setup, () => true);
     await page.show();
 
     window.dispatchEvent(new Event("pagehide"));

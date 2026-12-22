@@ -27,6 +27,7 @@ export function joinStreamKeepers(
   /** Holds the lock until another page takes it: true then, false if this page left or was refused. */
   const hold = async (options: LockOptions, { signal }: AbortController) => {
     let granted = false;
+    let release = () => {};
 
     try {
       await request(LOCK_NAME, options, () => {
@@ -35,13 +36,17 @@ export function joinStreamKeepers(
         changed();
 
         return new Promise((resolve) => {
-          if (signal.aborted) resolve();
-          signal.addEventListener("abort", () => resolve());
+          release = resolve;
+
+          if (signal.aborted) release();
+          signal.addEventListener("abort", release);
         });
       });
     } catch {
       if (!granted && !signal.aborted) refused = true;
     }
+
+    signal.removeEventListener("abort", release);
 
     if (granted) held -= 1;
     changed();
@@ -59,7 +64,7 @@ export function joinStreamKeepers(
 
   return {
     /** A page the browser refuses the lock keeps its streams, as if alone. */
-    keeps: () => !stay.signal.aborted && (refused || isShown() || held > 0),
+    keeps: () => refused || isShown() || held > 0,
     /**
      * Call when the page is shown, also when it opens shown. Takes the lock even
      * if it seems held: news that another page took it may still be on its way.

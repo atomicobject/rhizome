@@ -23,7 +23,7 @@ import {
 } from "../test/fakeFetch";
 import { withFakeEventSource } from "../test/fakeEventSource";
 import { withOtherPage } from "../test/otherPage";
-import { publishVaultEvent } from "../query/vaultEvents";
+import { publishVaultEvent, STREAM_RECONNECTED_EVENT } from "../query/vaultEvents";
 import { targetRefForNode, usePaneStack } from "./usePaneStack";
 
 type NodeDetailReply = PublicGraphQLResult<PublicNodeDetailData>;
@@ -424,6 +424,20 @@ describe("usePaneStack", () => {
       sources.latest().emitJSON(nodeChangedEvent({ notePath: "notes/kept.md", kind: "NOTE" })),
     );
     await waitFor(() => expect(readCount()).toBe(reads + 1));
+  });
+
+  it("starts a first read over when the page's streams resume, since it may be out of date", async () => {
+    const replies = [deferredReply<NodeDetailReply>(), deferredReply<NodeDetailReply>()];
+    let read = 0;
+    http.onGraphQL("PublicNodeDetail", () => replies[read++].promise);
+    const { result } = renderHook(() => usePaneStack());
+    act(() => void result.current.openRootPane("notes/foo.md"));
+    await waitFor(() => expect(readCount()).toBe(1));
+
+    act(() => publishVaultEvent({ event: STREAM_RECONNECTED_EVENT }));
+    await waitFor(() => expect(readCount()).toBe(2));
+    await act(async () => replies[1].resolve(nodeDetailReply("notes/foo.md")));
+    expect(result.current.paneStack[0]?.workspace).toBeTruthy();
   });
 
   it("uses the current edit session when an existing subscription refreshes", async () => {

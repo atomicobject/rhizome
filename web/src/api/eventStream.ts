@@ -13,6 +13,9 @@ let joined = false;
 
 let keepsStreams = () => true;
 
+/** The page was left for another address; the browser may keep it, frozen, for the Back button. */
+let left = false;
+
 /**
  * Closes the streams this page does not need and reopens those it does. Call
  * it when a stream starts or stops being busy.
@@ -51,11 +54,13 @@ function joinPages() {
     settleStreams();
   });
   window.addEventListener("pagehide", () => {
+    left = true;
     keepers.leave();
     settleStreams();
   });
   window.addEventListener("pageshow", ({ persisted }) => {
     if (!persisted) return;
+    left = false;
     keepers.rejoin();
 
     if (isShown()) keepers.take();
@@ -99,7 +104,7 @@ export function openReconnectingEventSource(
     current = null;
   };
 
-  const isNeeded = () => keepsStreams() || busy();
+  const isNeeded = () => !left && (keepsStreams() || busy());
 
   const settle = () => {
     if (!isNeeded()) close();
