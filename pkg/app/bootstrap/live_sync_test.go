@@ -42,6 +42,60 @@ func TestSyncWatcherPublishesWhileEmbeddingsAreBlocked(t *testing.T) {
 	require.NotEqual(t, before[path].ContentHash, after[path].ContentHash)
 }
 
+// A caller's arrival is the number of checks started by then, so passing it
+// directly stands in for callers that overlap a running check.
+func TestSharedSourceCheckServesOnlyCallersThatArrivedBeforeIt(t *testing.T) {
+	t.Parallel()
+	rt, w, _ := liveWorkloadWatcher(t)
+	rt.liveWatcher.Store(w)
+	require.NoError(t, rt.SyncWatcher(t.Context()))
+
+	beforeCheck := rt.sourceChecks.Load()
+	changed, waiting, err := rt.sharedSourceChanges(t.Context(), w, beforeCheck)
+	require.NoError(t, err)
+	require.Empty(t, changed)
+	require.False(t, waiting)
+	duringCheck := rt.sourceChecks.Load()
+	require.Equal(t, beforeCheck+1, duringCheck)
+
+	path := "notes/project-0000.md"
+	require.NoError(t, os.WriteFile(filepath.Join(rt.VaultPath, path), []byte(indexingworkload.Note(0, 16, "Edited during the check")), 0o600))
+
+	changed, waiting, err = rt.sharedSourceChanges(t.Context(), w, beforeCheck)
+	require.NoError(t, err)
+	require.Empty(t, changed)
+	require.False(t, waiting)
+	require.Equal(t, duringCheck, rt.sourceChecks.Load(), "a caller that arrived before the check reuses it")
+
+	changed, _, err = rt.sharedSourceChanges(t.Context(), w, duringCheck)
+	require.NoError(t, err)
+	require.Contains(t, changed, path, "a caller that arrived after the check started sees the edit")
+	require.Equal(t, duringCheck+1, rt.sourceChecks.Load())
+}
+
+func TestSharedSourceCheckStopsWaitingWhenItsCallerCancels(t *testing.T) {
+	t.Parallel()
+	rt, w, _ := liveWorkloadWatcher(t)
+	rt.liveWatcher.Store(w)
+	require.NoError(t, rt.SyncWatcher(t.Context()))
+	arrived := rt.sourceChecks.Load()
+
+	rt.sourceCheckSlot <- struct{}{} // another caller's check is running
+	ctx, cancel := context.WithCancel(t.Context())
+	stopped := make(chan error, 1)
+	go func() {
+		_, _, err := rt.sharedSourceChanges(ctx, w, arrived)
+		stopped <- err
+	}()
+	cancel()
+	require.ErrorIs(t, <-stopped, context.Canceled)
+	require.Equal(t, arrived, rt.sourceChecks.Load(), "a cancelled caller starts no check")
+
+	<-rt.sourceCheckSlot
+	_, _, err := rt.sharedSourceChanges(t.Context(), w, arrived)
+	require.NoError(t, err, "a cancelled caller leaves the slot free")
+}
+
 // The watcher in this test never receives filesystem events, as when a write's
 // event is still in flight. SyncWatcher must apply the change anyway.
 func TestSyncWatcherAppliesChangesWhoseEventsHaveNotArrived(t *testing.T) {
