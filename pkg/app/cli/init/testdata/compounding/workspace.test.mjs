@@ -186,7 +186,7 @@ test("prompt names the selected references of both kinds and the publish stateme
   for (const r of refs.filter((r) => !chosen.includes(r))) assert.ok(!prompt.includes(r), r);
   assert.ok(prompt.includes(PUBLISH_STATEMENT));
   assert.match(prompt, /shards\.mjs show <cluster>/);
-  // Each proposal carries the revision the person reviewed, so a redraft is not covered.
+  // Each proposal carries the revision the person approved, so a redraft is not covered.
   for (const c of ["k-1", "k-3"]) {
     const { revision } = listed.find((x) => x.ref === `proposal:${c}`);
     assert.match(revision, /\S/);
@@ -206,7 +206,7 @@ test("prompt names the selected references of both kinds and the publish stateme
   );
   assert.throws(
     () => ws("prompt", { items: ["proposal:k-1@stale"] }),
-    /redrafted since you reviewed them: proposal:k-1/,
+    /redrafted since the workspace listed them: proposal:k-1/,
   );
 });
 

@@ -127,8 +127,10 @@ it("leaves out a member without records, and drops the group's shared label pref
 
   expect(bandNames()).toEqual(["Glossaries 3"]);
   expect(screen.queryByText(/Memos/)).toBeNull();
-  expect(document.querySelector(".rz-answer")).toHaveTextContent(
-    "3 glossaries, and none has a problem.",
+  await waitFor(() =>
+    expect(document.querySelector(".rz-answer")).toHaveTextContent(
+      "3 glossaries, and none has a problem.",
+    ),
   );
 });
 

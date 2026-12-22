@@ -75,7 +75,7 @@ import {
   type GroupRecord,
 } from "./model.ts";
 import type { useRememberedOpen } from "./remembered.ts";
-import { checkedPhrase, useCheckedTime } from "./validation-freshness.tsx";
+import { checkedPhrase, useCheckedTime, useValidationRun } from "./validation-freshness.tsx";
 
 const NO_SCOPES: Parameters<typeof useValidationSummaries>[0] = [];
 
@@ -872,24 +872,6 @@ export function changeBands(
 
 /* ---- The answer when nothing is flagged ---- */
 
-/** Whether the published validation run can vouch for these records. */
-function useValidationRun() {
-  const { health, isLoading, error, refreshGeneration } = useValidationSummaries(NO_SCOPES);
-  const checked = useCheckedTime();
-
-  return {
-    state: isLoading
-      ? ("reading" as const)
-      : error
-        ? ("unread" as const)
-        : health === "current_clean" || health === "current_issues"
-          ? ("current" as const)
-          : ("stale" as const),
-    checked: checked ? checkedPhrase(checked) : null,
-    retry: () => void refreshGeneration(),
-  };
-}
-
 /**
  * The answer for records with nothing flagged. Only a current validation run
  * may call them clean; an old, unfinished, or unread one says so instead.
@@ -908,7 +890,8 @@ export function QuietAnswer({
   children?: ReactNode;
   after?: ReactNode;
 }) {
-  const { state, checked, retry } = useValidationRun();
+  const { state, retry } = useValidationRun();
+  const checked = useCheckedTime();
 
   switch (state === "current" && unread ? "reading" : state) {
     case "current":
@@ -918,7 +901,7 @@ export function QuietAnswer({
           mark={<Mark fill="done" color="var(--success)" label="Checked" />}
           after={after}
         >
-          {capital(subject)} checked{checked && ` ${checked}`}. {children}
+          {capital(subject)} checked{checked && ` ${checkedPhrase(checked)}`}. {children}
         </Answer>
       );
     case "stale":

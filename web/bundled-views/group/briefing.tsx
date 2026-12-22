@@ -7,6 +7,7 @@ import {
   Answer,
   Segmented,
   openCollection,
+  openIssues,
   useTypeColors,
   useViewHeader,
   type ViewModuleProps,
@@ -28,9 +29,10 @@ import {
   optionalSignals,
   type Page,
 } from "./briefing-lines.tsx";
-import { plural } from "./briefing-parts.tsx";
+import { lower, plural } from "./briefing-parts.tsx";
 import { dayStrip } from "./changes.ts";
-import { findingsByRecord, findingsLead } from "./findings.ts";
+import { openMemberIssues } from "./components.tsx";
+import { findingsByRecord, findingsLead, listWords } from "./findings.ts";
 import { linkGraph } from "./graph.ts";
 import { useGroupModel, type GroupModelState, type GroupRead } from "./load.ts";
 import { memberLabel, type GroupModel } from "./model.ts";
@@ -74,6 +76,8 @@ function GroupBriefing({
 
   const { shown } = useViewHeader(rows.length > 0 ? { switch: listBy } : null);
   const { title, lead } = findingsLead(model, rows);
+  // The read stops at the newest records, so only a type's own count can speak for its older ones.
+  const older = model.members.filter((member) => member.truncated && member.issueCount > 0);
 
   const strip = dayStrip(
     records,
@@ -118,9 +122,23 @@ function GroupBriefing({
           >
             {lead}
           </Answer>
+        ) : older.length > 0 ? (
+          <Answer
+            verdict={`Older ${listWords(older.map((member) => lower(memberLabel(model, member, { plural: true }))))} have validation issues.`}
+            mark={<TriangleAlert size={16} strokeWidth={1.75} className="gv-warn" aria-hidden />}
+          >
+            The most recently changed records show none.{" "}
+            <button
+              type="button"
+              className="rz-text-button"
+              onClick={() => (older.length === 1 ? openMemberIssues(older[0]) : openIssues())}
+            >
+              See them in Problems
+            </button>
+          </Answer>
         ) : (
           <QuietAnswer
-            subject={`${records.length.toLocaleString("en-US")} ${plural(records.length, "record", "records")}`}
+            subject={`${model.truncated ? "most recently changed " : ""}${records.length.toLocaleString("en-US")} ${plural(records.length, "record", "records")}`}
             after={
               <>
                 <WorthALook model={model} signals={optional} select={select} />

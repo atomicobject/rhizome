@@ -26,6 +26,13 @@ test('a spec with no stories answers from its questions, contract and efforts', 
   assert.equal(a.specAnswer({ states: [] }).rest, 'No effort has worked on it.');
 });
 
+test('a spec whose efforts were not read claims nothing about them', () => {
+  assert.deepEqual(a.specAnswer({ states: of({ ready: 2 }), efforts: null }), { verdict: 'All 2 stories are ready.', rest: '' });
+  assert.equal(a.specAnswer({ states: ['draft', 'ready'], efforts: null }).verdict, '1 of 2 stories is ready.');
+  assert.deepEqual(a.specAnswer({ states: [], efforts: null }), { verdict: 'No question is open.', rest: '' });
+  assert.equal(a.specAnswer({ states: [], efforts: null, contract: { goals: 1, rules: 0, groups: 0 } }).rest, 'The contract holds 1 goal.');
+});
+
 test('a retired spec says so before anything else', () => {
   assert.equal(a.specAnswer({ states: of({ delivered: 2 }), status: 'superseded', successor: 'SPEC-0002' }).verdict, 'Replaced by SPEC-0002.');
   assert.equal(a.specAnswer({ states: [], status: 'archived' }).verdict, 'This spec is archived.');
@@ -98,7 +105,9 @@ test("an effort's answer says where it is and what is left", () => {
   );
   assert.equal(say({ position: 'checks-owed', checks: [{ kind: 'check' }] }), 'Landed, and 1 check still waits.');
   assert.equal(say({ position: 'to-settle', unsettled: 2, unchecked: 1 }), 'Landed, with 2 stories to settle and 1 closure item unchecked. No check is owed.');
-  assert.equal(say({ position: 'done', owedRead: false }), 'Landed, and nothing is left. Owed checks were not read.');
+  assert.equal(say({ position: 'done' }), 'Landed, and nothing is left. Every story is settled, and no check is owed.');
+  assert.equal(say({ position: 'done', owedRead: false }), 'Landed, and its record is closed. Every story is settled.');
+  assert.equal(say({ position: 'to-settle', unsettled: 1, owedRead: false }), 'Landed, with 1 story to settle.');
   assert.equal(say({ position: 'landed-open', status: 'planned' }), 'Planned, and not started. No branch has work on it.');
   assert.equal(say({ position: 'landed-open', status: 'planned', gitRead: false }), 'Planned. Branches were not read, so work on it may have begun.');
   assert.equal(say({ position: 'landed-open', status: 'active' }), 'Landed, but still marked active. Closing it records what it delivered.');

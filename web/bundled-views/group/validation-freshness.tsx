@@ -1,7 +1,9 @@
 import { useValidationSummaries } from "@rhizome/kit";
 import { useQuery } from "@tanstack/react-query";
 import { isJsonObject, isNumber, isString, type JsonValue } from "./api.ts";
+import { plural } from "./briefing-parts.tsx";
 import { getJSON } from "./load.ts";
+import { fmt } from "./overview-parts.tsx";
 
 /** Published validation time, matching Problems' snapshot-first selection. */
 function checkedTime(value: JsonValue): Date | null {
@@ -52,4 +54,56 @@ export function useCheckedTime() {
   });
 
   return data === undefined ? null : checkedTime(data);
+}
+
+/** Whether the published validation run can vouch for the records. */
+export function useValidationRun() {
+  const { health, isLoading, error, refreshGeneration } = useValidationSummaries(NO_SCOPES);
+
+  return {
+    state: isLoading
+      ? ("reading" as const)
+      : error
+        ? ("unread" as const)
+        : health === "current_clean" || health === "current_issues"
+          ? ("current" as const)
+          : ("stale" as const),
+    retry: () => void refreshGeneration(),
+  };
+}
+
+/** What follows a count of notes: "and none has a problem.", how many there are, or that nobody knows. */
+export function Problems({
+  count,
+  failed = false,
+  open,
+}: {
+  count: number | undefined;
+  failed?: boolean;
+  open: () => void;
+}) {
+  const { state } = useValidationRun();
+
+  if (failed || state === "unread") return <>and their problems could not be read.</>;
+
+  if (count === undefined) return null;
+
+  if (count === 0)
+    return state === "current" ? (
+      <>and none has a problem.</>
+    ) : state === "reading" ? (
+      <>and their problems are being read.</>
+    ) : (
+      <>with no current check for problems.</>
+    );
+
+  return (
+    <>
+      with{" "}
+      <button type="button" className="rz-text-button" onClick={open}>
+        {fmt(count)} {plural(count, "problem", "problems")}
+      </button>
+      {state === "stale" && " at the last check"}.
+    </>
+  );
 }

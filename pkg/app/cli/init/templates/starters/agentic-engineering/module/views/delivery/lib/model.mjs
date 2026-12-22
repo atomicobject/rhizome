@@ -1874,7 +1874,8 @@ export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
     prNumber === null ? null : /^\d+$/.test(String(prNumber)) ? `#${prNumber}` : String(prNumber);
   const ghUnknown = !ctx.reads.gh && !landing;
   // A planned effort's note is on the default branch from the start; its work is not.
-  const landedHere = effort.onDefault && !entry && status !== "planned";
+  const here = effort.onDefault && !entry;
+  const landedHere = here && status !== "planned";
   // With gh read and no open pull request, checks and review are absent, not unknown.
   const prGate = (filled) =>
     pr ? (filled ? "filled" : "hollow") : landedHere || !ctx.reads.gh ? "unknown" : "hollow";
@@ -1903,12 +1904,15 @@ export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
           ? "In the note"
           : "Not recorded",
     ),
-    mark(
-      "closed",
-      "Closed",
-      status === "complete" ? "filled" : "hollow",
-      status === "complete" ? "Marked complete" : status ? `Still ${status}` : "No status",
-    ),
+    {
+      ...mark(
+        "closed",
+        "Closed",
+        status === "complete" ? "filled" : "hollow",
+        status === "complete" ? "Marked complete" : status ? `Still ${status}` : "No status",
+      ),
+      ...(here && status === "planned" && { next: "start the work" }),
+    },
     mark(
       "pr",
       "Pull request",
@@ -1933,13 +1937,20 @@ export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
             prGate(pr?.checks === "passing" || pr?.checks === "none"),
             prDetail(sentence(pr?.checks)),
           ),
-    // No review decision means the repository requires none, as needsYou reads it.
-    mark(
-      "review",
-      "Review",
-      prGate(!pr?.reviewDecision || pr.reviewDecision === "APPROVED"),
-      prDetail(sentence((pr?.reviewDecision ?? "not required").toLowerCase().replace("_", " "))),
-    ),
+    // No review decision means the repository requires none, as needsYou reads it. A draft cannot merge.
+    pr?.isDraft
+      ? {
+          ...mark("review", "Review", "hollow", "Still a draft"),
+          next: "mark it ready for review",
+        }
+      : mark(
+          "review",
+          "Review",
+          prGate(!pr?.reviewDecision || pr.reviewDecision === "APPROVED"),
+          prDetail(
+            sentence((pr?.reviewDecision ?? "not required").toLowerCase().replace("_", " ")),
+          ),
+        ),
     mark(
       "landed",
       "Landed",

@@ -554,12 +554,14 @@ it("finds a note's own issue after a full page of embedded issues without counti
   });
 });
 
-it("says when a type holds more records than it read", async () => {
+/** Planning with one more area than a read takes, saved an hour apart, and `data` for the rest. */
+function manyAreas(data: JsonObject = RECORDS_DATA, issueCount = 0) {
   const groups = structuredClone(DISPLAY_GROUPS);
   const area = groups.groups[2]?.members.find((member) => member.name === "Area");
 
   if (!area) throw new Error("no Area member");
   area.count = 700;
+  area.issueCount = issueCount;
 
   const areas = Array.from({ length: 501 }, (_, index) => ({
     ref: { notePath: `areas/${index}.md`, kind: "NOTE", typeName: "Area" },
@@ -568,12 +570,45 @@ it("says when a type holds more records than it read", async () => {
     updatedAt: new Date(NOW - index * 3_600_000).toISOString(),
   }));
 
-  await renderGroupView(loadBriefing, {
-    routes: groupRoutes({
-      "GET /api/v1/display-groups": () => jsonReply(groups),
-      "POST /api/v1/graphql": () => jsonReply({ data: { ...RECORDS_DATA, Area: areas } }),
-    }),
+  return groupRoutes({
+    "GET /api/v1/display-groups": () => jsonReply(groups),
+    "POST /api/v1/graphql": () => jsonReply({ data: { ...data, Area: areas } }),
   });
+}
+
+it("does not call a group clean while an older record it did not read has an issue", async () => {
+  const none = { Story: [], Bug: [], Release: [], ReleaseChecklist: [] };
+
+  const { posted, unmount } = await renderGroupView(loadBriefing, {
+    routes: manyAreas(none, 1),
+    embedded: true,
+  });
+
+  expect(answer()).toContain("Older areas have validation issues.");
+  fireEvent.click(screen.getByRole("button", { name: "See them in Problems" }));
+  expect(posted.at(-1)).toEqual({
+    type: OPEN_ISSUES_MESSAGE,
+    scope: { kind: "type", key: "Area" },
+  });
+  unmount();
+
+  await renderGroupView(loadBriefing, { routes: manyAreas(none) });
+  expect(answer()).toContain("Nothing needs attention. Most recently changed 500 records checked");
+});
+
+it("opens the closed band that holds the record a link names", async () => {
+  window.history.replaceState(null, "", "/?record=areas/300.md");
+  await renderGroupView(loadBriefing, { routes: manyAreas() });
+
+  expect(within(leaf()).getByRole("heading", { level: 2 })).toHaveTextContent("Area 300");
+  const earlier = screen.getByRole("button", { name: /^Earlier/ });
+  expect(earlier).toHaveAttribute("aria-expanded", "true");
+  fireEvent.click(earlier);
+  expect(earlier).toHaveAttribute("aria-expanded", "false");
+});
+
+it("says when a type holds more records than it read", async () => {
+  await renderGroupView(loadBriefing, { routes: manyAreas() });
 
   expect(document.querySelector("main")).toHaveTextContent(
     "Showing the 500 most recently changed records of each type; Areas have more.",
