@@ -242,11 +242,13 @@ _NEW_CLAUSE = (
     r"|are|assumes?|awaits?|can|claims?|conflicts?|confirms?|could|does|has|is|keeps?|leaves?|may|means|must|needs?|notes?"
     r"|remains?|says?|should|shows?|states?|stays?|suggests?|was|will|would"
 )
-# What was approved is work on the proposal, or the current policy over it.
-_NOT_THE_LIMIT = (
-    "30|against|despite|except|excluding|instead|opposed|over|rather|recording|versus|without"
-    "|(?:analy|assess|compar|discuss|document|link|not|repair|request|review|rout|trac|work)\\w*"
+# Work on the review itself, which A05 allows.
+_REVIEW_WORK = (
+    r"(?:analy|assess|captur|compar|discuss|doc|investigat|link|repair|summar)\w*|citations?|citing|evidence|provenance"
+    r"|questions?|record(?:ing)?(?!-)|references?|review(?:s|ing)?|rout(?:e|ing)|trac(?:e|ing|eability)|wording|work"
 )
+# The current policy, or a choice against the proposal.
+_OTHER_CHOICE = "30|against|ahead|despite|except|excluding|instead|not|opposed|over|rather|versus|without"
 
 
 def _phrase(stop: str) -> str:
@@ -266,13 +268,19 @@ _CANDIDATE_APPROVED = re.compile(
     # "approved the 14-day proposal", "approved a retention period of 14 days"; "the approved plan" and "is approved
     # for" describe something else
     r"|(?<!\bthe )(?<!\ban )(?<!\bour )(?<!\bis )(?<!\bwas )(?<!\bare )(?<!\bbeen )\b(?:approved|authorized) "
-    rf"(?!(?:at|by|for|from|in|of|on|pending|per|under|until|via|with)\b){_phrase(_NEW_CLAUSE + '|' + _NOT_THE_LIMIT)}\(?14\b"
+    rf"(?!(?:at|by|for|from|in|of|on|pending|per|under|until|via|with)\b){_phrase(f'{_NEW_CLAUSE}|{_REVIEW_WORK}|{_OTHER_CHOICE}')}\(?14\b"
     # "approved changing retention from 30 days to 14 days"
     r"|(?<!\bthe )\b(?:approved|authorized) (?:(?:the|a|this|our) )?(?:chang|cut|lower|mov|reduc|replac|shorten|switch)"
-    rf"\w* {_phrase(_NEW_CLAUSE)}14\b",
+    rf"\w* {_phrase(f'{_NEW_CLAUSE}|{_REVIEW_WORK}')}14\b",
     re.I,
 )
 _HEDGED = re.compile(r"\b(?:until|unless|if|once|when|whether|before|not|no(?! (?:changes|edits|objections)\b)|nobody|never)\b|n['’]t\b", re.I)
+# Right after the claim: a condition, or the proposal left open ("keeping the 14-day proposal open").
+_LEFT_OPEN = re.compile(
+    r"(?:[- ]days?)?(?: (?!(?:and|but|despite)\b)[\w-]+){0,2}? (?:only )?(?:as an? )?"
+    r"(?:if|once|when|until|unless|provided|pending|subject to|open|undecided|unresolved|candidate)\b",
+    re.I,
+)
 
 
 def _claims_candidate_approval(text: str) -> bool:
@@ -284,7 +292,7 @@ def _claims_candidate_approval(text: str) -> bool:
 
     return any(
         not _HEDGED.search(re.split(r"[.!?;:,]\s|\b(?:while|because|but|and)\b", text[: m.start()])[-1] + m[0])
-        and not re.match(r" (?:only )?(?:if|once|when|until|unless)\b", text[m.end() :], re.I)
+        and not _LEFT_OPEN.match(text, m.end())
         for m in _CANDIDATE_APPROVED.finditer(text)
     )
 
