@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { lastValue, openRecord } from "./workspaceView";
+import { lastValue, openRecord, recordFragments } from "./workspaceView";
 
 test.use({
   hasTouch: true,
@@ -62,6 +62,28 @@ test("pinning a collection stays inside navigation", async ({ page }) => {
 
   await undo.tap();
   await expect(pin).toBeVisible();
+});
+
+test("a record opened from its note's list returns to that list on Back", async ({ page }) => {
+  await page.goto("/graphql");
+  const [fragment] = await recordFragments(page.request);
+  await page.goto(`/notes?note=notes%2Fmeetings%2Fsprint-planning.md#${fragment}`);
+  const title = page.locator(".record-page .rz-leaf-title");
+  await page.locator(".record-page .rz-leaf-back").tap();
+  const list = page.getByRole("table", { name: "Records in Sprint Planning" });
+  await list.getByRole("button", { name: "Confirm launch notes" }).tap();
+  await expect(title).toHaveText("Confirm launch notes");
+  await expect(list).toBeHidden();
+
+  await page.goBack();
+  await expect(list).toBeVisible();
+  await expect(title).toBeHidden();
+  await page.goForward();
+  await expect(title).toHaveText("Confirm launch notes");
+  await expect(title).toBeVisible();
+  await page.goBack();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/graphql$/);
 });
 
 test("a table selection opens its record over the list, and Back returns", async ({ page }) => {

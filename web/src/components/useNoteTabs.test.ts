@@ -741,6 +741,23 @@ describe("useNoteTabs", () => {
     expect(window.location.search).toContain(encodeURIComponent("^two"));
     expect(window.history.length).toBe(entries);
 
+    // A phone opens a record over its list, so Back returns to the list in the same tab.
+    act(() =>
+      result.current.open("docs/a.md", { nodeRef: record("^three"), mode: "replace", push: true }),
+    );
+    expect(window.history.length).toBe(entries + 1);
+    act(() => {
+      window.history.replaceState(
+        {},
+        "",
+        "/notes?nodeId=docs%2Fa.md%23%5Etwo&kind=EMBEDDED&note=docs%2Fa.md#%5Etwo",
+      );
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(result.current.tabs).toHaveLength(2);
+    expect(result.current.tabs[1]).toMatchObject({ id: second.id, key: first.id });
+    expect(result.current.activeId).toBe(second.id);
+
     // Another note opens beside it as ever, whatever the mode.
     act(() => result.current.open("docs/b.md", { mode: "replace" }));
     expect(notePaths(result.current.tabs)).toEqual(["docs/a.md", "docs/b.md"]);

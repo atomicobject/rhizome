@@ -57,6 +57,8 @@ export type HomeLocation = Pick<NotesLocation, "selection" | "presentation" | "v
 export type OpenOptions = {
   nodeRef?: NodeRef;
   mode?: TabOpenMode;
+  /** Adds a history entry although `mode` keeps the tab, as when a phone opens a record over its list. */
+  push?: boolean;
   presentation?: string | null;
   nodeId?: string | null;
   nodeKind?: string | null;
@@ -361,7 +363,7 @@ function syncCollections(state: State, out: Command[]): State {
   return next;
 }
 
-function syncNote(state: State, out: Command[]): State {
+function syncNote(state: State, prev: NotesLocation | null, out: Command[]): State {
   const { location } = state;
 
   if (!location.note) return state;
@@ -369,10 +371,12 @@ function syncNote(state: State, out: Command[]): State {
   const ref = locationNodeRef(location);
 
   const opened = openInto(
+  const left = prev && noteForId(state.tabs, activeIdForLocation(state.tabs, prev));
     state.tabs,
-    HOME_TAB.id,
+    left?.id ?? HOME_TAB.id,
     { path: location.note, query: location.query, fragment: location.fragment },
-    "activate",
+    // Back to a record whose tab another one took returns it to that tab.
+    left?.key ? "replace" : "activate",
     ref,
   );
 
@@ -481,7 +485,7 @@ function changed(
 function followAddress(state: State, prev: NotesLocation | null, out: Command[]): State {
   let next = syncCollections(state, out);
 
-  if (changed(prev, next.location, noteKeys)) next = syncNote(next, out);
+  if (changed(prev, next.location, noteKeys)) next = syncNote(next, prev, out);
   next = syncHome(next, out);
 
   if (changed(prev, next.location, viewKeys)) next = syncView(next, out);
@@ -733,7 +737,7 @@ function open(
       nodeKind: opened?.nodeKind,
       structural: opened?.structural,
     }),
-    mode === "replace",
+    mode === "replace" && !options.push,
   );
 
   return next;

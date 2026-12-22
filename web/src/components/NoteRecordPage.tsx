@@ -42,7 +42,7 @@ export type RecordNote = {
   requested: NodeRef | null;
   title: string;
   /** Shows another of the note's records in this page. */
-  onSelect: (ref: NodeRef, title: string) => void;
+  onSelect: (ref: NodeRef, title: string, options?: { push?: boolean }) => void;
   /** Opens a note, or a section of this one. */
   onOpen: (target: string, beside: boolean) => void;
 };
@@ -305,8 +305,9 @@ export function NoteRecordPage({
   const { workspace, requested, onSelect, onOpen } = note;
   const typeLabel = useTypeLabel();
   const palette = useTypePalette();
-  // The page opens on its record, and Back shows the note's list.
-  const [reading, setReading] = useState(true);
+  // The page opens on its record. Null shows the note's list, as does the
+  // browser's Back from a record chosen there.
+  const [chosen, setChosen] = useState<string | null>();
   // The list outlives the record that is open.
   const [open, setOpen] = useState(record);
 
@@ -372,15 +373,15 @@ export function NoteRecordPage({
         ids: entries.map((entry) => entry.id),
         // The page always has its record, also before the list knows it.
         selected: selected ?? "",
-        reading,
-        select: (id) => {
+        reading: chosen === undefined || chosen === selected,
+        select: (id, options) => {
           const entry = entries.find((each) => each.id === id);
 
-          setReading(true);
+          setChosen(id);
 
-          if (entry && id !== selected) onSelect(entry.ref, entry.title);
+          if (entry && id !== selected) onSelect(entry.ref, entry.title, options);
         },
-        close: () => setReading(false),
+        close: () => setChosen(null),
       }}
       leaf={children}
     >

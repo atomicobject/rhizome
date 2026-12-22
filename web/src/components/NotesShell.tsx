@@ -384,13 +384,17 @@ export function NotesShell({ active = true }: { active?: boolean }) {
   useFinderNoteRequests(openTab);
 
   const openNode = useCallback(
-    (ref: NodeRef, options: OpenNodeOptions & { replace?: boolean; title?: string }) => {
+    (
+      ref: NodeRef,
+      options: OpenNodeOptions & { replace?: boolean; push?: boolean; title?: string },
+    ) => {
       const fragment = ref.fragment?.replace(/^#/, "") || null;
       tabs.open(
         { path: ref.notePath, query: null, fragment },
         {
           mode: options.beside ? "beside" : options.replace ? "replace" : "activate",
           title: options.title,
+          push: options.push,
           nodeRef: ref,
           presentation: options.view,
           nodeId: ref.nodeId,

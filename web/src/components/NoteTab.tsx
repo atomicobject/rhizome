@@ -110,7 +110,7 @@ export const NoteTab = memo(function NoteTab({
   onSelectCollection?: (typeName: string) => void;
   onOpenNode?: (
     ref: NodeRef,
-    options: OpenNodeOptions & { replace?: boolean; title?: string },
+    options: OpenNodeOptions & { replace?: boolean; push?: boolean; title?: string },
   ) => void;
   /** Turns editing on; absent while it is on. */
   onStartEditing?: () => void;
@@ -494,9 +494,9 @@ export const NoteTab = memo(function NoteTab({
         workspace: recordRoot,
         requested: requestedNodeRef,
         title: tab.title ?? "",
-        onSelect: (ref, title) =>
+        onSelect: (ref, title, options) =>
           openCanonicalNode
-            ? openCanonicalNode(ref, { replace: true, title })
+            ? openCanonicalNode(ref, { ...options, replace: true, title })
             : onOpen(publicWorkspaceRef(ref), "activate"),
         onOpen: (target, beside) => onOpen(target, beside ? "beside" : "activate"),
       },
