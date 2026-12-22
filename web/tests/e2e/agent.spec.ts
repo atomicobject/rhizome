@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures";
+import { draftText } from "../draftField";
 
 test("runs an approval and interrupt journey against the fake harness", async ({
   page,
@@ -25,7 +26,7 @@ test("runs an approval and interrupt journey against the fake harness", async ({
   await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
   await page.getByRole("button", { name: "Use Fake Opus instead" }).click();
   await expect(page.getByText(/signed out/)).toBeHidden();
-  await expect(page.getByLabel("Message")).toHaveValue("draft kept");
+  await expect.poll(() => draftText(page.getByLabel("Message"))).toBe("draft kept");
   await page.getByLabel("Message").fill("");
 
   // ⇧⌘E opens on Reasoning; the choice saves for the next chats.
@@ -75,9 +76,9 @@ test("runs an approval and interrupt journey against the fake harness", async ({
 
   await rows.first().focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByLabel("Message")).toHaveValue(
-    "What changed in this repository this week?",
-  );
+  await expect
+    .poll(() => draftText(page.getByLabel("Message")))
+    .toBe("What changed in this repository this week?");
   await expect(page.getByLabel("Message")).toBeFocused();
 
   await page.getByRole("button", { name: "New chat", exact: true }).click();
