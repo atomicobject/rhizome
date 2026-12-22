@@ -609,7 +609,7 @@
 }
 
 /* Over a collection, the overlay starts below the view header and toolbar so
-   Find, Filter, and Display stay usable while a record is open.
+   Find, Filter, and Display stay usable while Chat is open.
    The offsets are the header's one line, and its second line of tabs. */
 .notes-shell__frame:has(.notes-shell__panel.is-active .configured-view)
   .notes-right-rail.is-overlay {
@@ -1185,25 +1185,6 @@
     scroll-behavior: auto;
     transition: none;
   }
-}
-
-/* Pane type scale (SPEC-0126 US6): a 16px semibold title, 13px labels,
-   14px values, and no 700 weights, for the record and the note's Info. */
-.notes-right-rail .view-record {
-  padding: var(--sp-4) var(--sp-5) var(--sp-6);
-  font-size: var(--fs-base);
-}
-
-.notes-right-rail .view-record__title {
-  font-size: var(--fs-lg);
-  font-weight: 600;
-  letter-spacing: -0.005em;
-}
-
-.notes-right-rail .view-record__fields dt,
-.notes-right-rail .view-record__reverse h4 {
-  font-size: var(--fs-sm);
-  font-weight: 500;
 }
 
 /* ---- Field editor ----

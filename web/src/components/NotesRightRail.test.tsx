@@ -173,28 +173,6 @@ describe("NotesRightRail", () => {
     expect(http.requests()).toHaveLength(0);
   });
 
-  it("shows the selected record's slot under a Record tab, with Chat beside it", () => {
-    const onRecordSlot = vi.fn();
-    render(
-      <RailHarness
-        context={null}
-        record
-        onRecordSlot={onRecordSlot}
-        editSession={null}
-        onOpen={vi.fn()}
-        onOpenNode={vi.fn()}
-      />,
-    );
-
-    const pane = screen.getByRole("complementary", { name: "Record" });
-    const tabs = within(pane).getAllByRole("tab");
-    expect(tabs.map((tab) => tab.textContent)).toEqual(["Record", "Chat"]);
-    expect(tabs[0]).toHaveAttribute("aria-selected", "true");
-    expect(onRecordSlot).toHaveBeenCalledWith(expect.any(HTMLElement));
-    fireEvent.click(within(pane).getByRole("button", { name: "Hide right pane" }));
-    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
-  });
-
   it("shows note context, preserves outline hierarchy, and opens relations with tab targets", async () => {
     graphFailure();
     const navigate = vi.fn();

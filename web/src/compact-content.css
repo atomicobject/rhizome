@@ -132,8 +132,7 @@
   .body-disclosure__chevron,
   .mermaid-block--editor::after,
   .configured-card__move,
-  .configured-view__relation-edit,
-  .configured-view__check-cell input {
+  .configured-view__relation-edit {
     opacity: 1;
   }
 
@@ -156,24 +155,9 @@
     min-height: 36px;
   }
 
-  .configured-card__move {
-    min-width: 44px;
-    color: var(--link);
-  }
-
   .configured-card__move-menu {
     max-height: 45dvh;
     overflow-y: auto;
-  }
-
-  .configured-view__check-cell input {
-    width: 22px;
-    height: 22px;
-  }
-
-  .configured-view__table :is(th, td).configured-view__check-cell {
-    width: 44px;
-    padding-inline: 10px;
   }
 
   .configured-view__filters {
@@ -229,7 +213,6 @@
   .configured-view__tool-button,
   .configured-view__menu-toggle,
   .configured-view__filter-row :is(select, input, button),
-  .configured-card__move,
   .configured-card__move-menu button,
   .search-workspace__filters :is(input, select),
   .task-back,
@@ -309,28 +292,5 @@
   .graphql-explorer .graphiql-toolbar button {
     min-width: 44px;
     min-height: 44px;
-  }
-}
-
-.configured-view__edit-title {
-  display: none;
-}
-
-@media (pointer: coarse) {
-  .configured-view__table td:has(.configured-view__edit-title) {
-    position: relative;
-    padding-right: 44px;
-  }
-
-  .configured-view__edit-title {
-    display: grid;
-    place-items: center;
-    position: absolute;
-    inset: 0 0 0 auto;
-    width: 44px;
-    padding: 0;
-    border: none;
-    background: transparent;
-    color: var(--muted);
   }
 }

@@ -266,9 +266,6 @@ export type NotesRightRailProps = {
   onOpenNode: (node: StructuralNode) => void;
   validationIssueCount?: number;
   validationHealth?: ValidationHealth;
-  /** A collection view has a selected record; the pane renders it into its slot. */
-  record?: boolean;
-  onRecordSlot?: (element: HTMLElement | null) => void;
   /** The drag handle on the pane's inner edge. */
   resizeHandle?: ReactNode;
   /** PROTOTYPE: the pane shows its Chat tab. */
@@ -292,7 +289,7 @@ function CloseIcon() {
 
 /**
  * The Notes workspace's one right pane (SPEC-0126 US6): Info, Outline, and
- * Graph for the active note tab, or the record a collection view selected.
+ * Graph for the active note tab, and Chat.
  * It renders nothing while closed; NotesShell opens it only when there is
  * something to show.
  */
@@ -307,8 +304,6 @@ export function NotesRightRail({
   onOpenNode,
   validationIssueCount,
   validationHealth,
-  record = false,
-  onRecordSlot,
   resizeHandle,
   chat = false,
 }: NotesRightRailProps) {
@@ -326,9 +321,6 @@ export function NotesRightRail({
     active && activeTab === "graph" && !chat && open && Boolean(context),
   );
 
-  // A note tab's context wins; otherwise the active collection view's record.
-  const showRecord = record && !context;
-
   useEffect(() => {
     writeSessionValue(RAIL_TAB_KEY, activeTab);
   }, [activeTab]);
@@ -337,20 +329,16 @@ export function NotesRightRail({
 
   // PROTOTYPE: Chat is the pane's last tab everywhere. With nothing else to
   // show (a loading note, Home), the pane shows Chat alone.
-  const baseTabs: { id: RailTab | "record"; label: string }[] = showRecord
-    ? [{ id: "record", label: "Record" }]
-    : context
-      ? RAIL_TABS
-      : [];
+  const baseTabs = context ? RAIL_TABS : [];
 
   const chatShowing = chat || baseTabs.length === 0;
-  const selectedId = chatShowing ? "chat" : showRecord ? "record" : activeTab;
+  const selectedId = chatShowing ? "chat" : activeTab;
   const tabs = [...baseTabs, { id: "chat" as const, label: "Chat" }];
 
-  const select = (id: RailTab | "record" | "chat") => {
+  const select = (id: RailTab | "chat") => {
     setPaneChat(id === "chat");
 
-    if (id !== "chat" && id !== "record") setActiveTab(id);
+    if (id !== "chat") setActiveTab(id);
   };
 
   const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -372,7 +360,7 @@ export function NotesRightRail({
       tabIndex={modal ? -1 : undefined}
       aria-modal={modal || undefined}
       className={`notes-right-rail${overlay ? " is-overlay" : ""}`}
-      aria-label={chatShowing ? "Chat" : context ? "Note context" : "Record"}
+      aria-label={chatShowing ? "Chat" : "Note context"}
       onKeyDown={(event) => {
         // An overlay covers the content, so Escape gives the content back.
         if (overlay && event.key === "Escape" && !event.defaultPrevented) {
@@ -429,14 +417,6 @@ export function NotesRightRail({
         >
           {active ? <ChatPanel compactHeader={baseTabs.length === 0} /> : null}
         </div>
-      ) : showRecord ? (
-        <div
-          className="notes-right-rail__content"
-          id="notes-right-rail-panel-record"
-          role="tabpanel"
-          aria-labelledby="notes-right-rail-tab-record"
-          ref={onRecordSlot}
-        />
       ) : context ? (
         <div className="notes-right-rail__content">
           <div

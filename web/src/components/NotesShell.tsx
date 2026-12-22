@@ -32,11 +32,10 @@ import { SearchWorkspace } from "./SearchWorkspace";
 import { ViewTab } from "./ViewTab";
 import { NotesRightRail } from "./NotesRightRail";
 import { PanelResizeHandle } from "./PanelResizeHandle";
-import { RecordRailProvider, useRecordRailState } from "./recordRail";
 import { inDesktop } from "./desktopHost";
 import { togglePane } from "./ChatDrawer";
 import { publishNotesTitle } from "./chat/viewContext";
-import { PANE_RANGE, setPaneChat, setPaneOwnContent, useShellPanes } from "./shellPanes";
+import { PANE_RANGE, setPaneOwnContent, useShellPanes } from "./shellPanes";
 import { isSidebarShortcut, WorkbenchSidebar } from "./WorkbenchSidebar";
 import { useWorkbenchSidebar } from "./sidebarState";
 import {
@@ -99,28 +98,6 @@ const FOCUS_REGIONS =
   ".notes-left-rail, .notes-shell__tabs-row, .notes-shell__panel.is-active, .notes-right-rail";
 
 type ShellStyle = CSSProperties & { "--pane-width": string };
-
-/** Longer than a typical double-click interval. */
-const RECORD_PANE_DELAY_MS = 400;
-
-/** `value`, but it turns true only after staying true for `delay` ms; it turns false at once. */
-function useSettledTrue(value: boolean, delay: number): boolean {
-  const [settled, setSettled] = useState(value);
-
-  useEffect(() => {
-    if (!value) {
-      setSettled(false);
-
-      return;
-    }
-
-    const timer = window.setTimeout(() => setSettled(true), delay);
-
-    return () => window.clearTimeout(timer);
-  }, [value, delay]);
-
-  return value && settled;
-}
 
 /** Where focus returns when editing ends: a note's Edit button, or a collection's Display button, which holds Edit. */
 function focusEditControl() {
@@ -260,7 +237,6 @@ export function NotesShell({ active = true }: { active?: boolean }) {
   const viewCatalogQuery = useViewCatalogQuery(active);
   const [contexts, setContexts] = useState<Map<string, NoteTabContext>>(new Map());
   const panes = useShellPanes();
-  const recordRail = useRecordRailState();
   const [desktop] = useState(inDesktop);
 
   const { touchedPaths } = editSession.summary;
@@ -726,25 +702,9 @@ export function NotesShell({ active = true }: { active?: boolean }) {
 
   const openRecent = useCallback(() => navigate(homeHref({ mode: "recent" })), []);
 
-  // One right pane: the active note's context, or the selected record of the
-  // active collection view. With neither, it stays closed. A first selection
-  // opens it a beat later, so the second click of a double-click still lands
-  // on the row instead of a table the opening pane just narrowed.
-  const recordSelected =
-    recordRail.showing && recordRail.selected && tabs.activeTab.kind !== "note";
-
-  const settledRecord = useSettledTrue(recordSelected, RECORD_PANE_DELAY_MS);
-  const record = settledRecord || (recordSelected && (panes.paneOverlay || !panes.paneCollapsed));
-
-  // Choose Record on selection. The delay only opens the pane; it must
-  // not switch tabs after a subsequent Add to chat.
-  useEffect(() => {
-    if (recordSelected) setPaneChat(false);
-  }, [recordSelected]);
-
-  // The pane has something of Notes' own for a note or a selected record;
-  // elsewhere, such as Home, it shows only once the person chooses Chat.
-  const paneOwnContent = !searchActive && (tabs.activeTab.kind === "note" || record);
+  // The pane has something of Notes' own for a note. Elsewhere, such as Home
+  // or a list, it shows only once the person chooses Chat.
+  const paneOwnContent = !searchActive && tabs.activeTab.kind === "note";
 
   useEffect(() => {
     if (active) setPaneOwnContent(paneOwnContent);
@@ -1024,177 +984,169 @@ export function NotesShell({ active = true }: { active?: boolean }) {
                 ]
               : [],
           )}
-          <RecordRailProvider value={recordRail.rail}>
-            <div
-              className="notes-shell__note-surfaces"
-              hidden={searchActive}
-              inert={searchActive ? true : undefined}
+          <div
+            className="notes-shell__note-surfaces"
+            hidden={searchActive}
+            inert={searchActive ? true : undefined}
+          >
+            <ExperienceFrameLayer
+              frames={experienceFrames}
+              session={editSession.session}
+              readLifecycle={editSession.readLifecycle}
+              openTabIds={openTabIds}
+              vaultKey={editSession.vaultKey}
             >
-              <ExperienceFrameLayer
-                frames={experienceFrames}
-                session={editSession.session}
-                readLifecycle={editSession.readLifecycle}
-                openTabIds={openTabIds}
-                vaultKey={editSession.vaultKey}
+              <section
+                id="panel-home"
+                role="tabpanel"
+                aria-labelledby="tab-home"
+                className={`notes-shell__panel${tabs.activeId === "home" ? " is-active" : ""}`}
+                inert={tabs.activeId === "home" ? undefined : true}
               >
-                <section
-                  id="panel-home"
-                  role="tabpanel"
-                  aria-labelledby="tab-home"
-                  className={`notes-shell__panel${tabs.activeId === "home" ? " is-active" : ""}`}
-                  inert={tabs.activeId === "home" ? undefined : true}
-                >
-                  <ExperienceTabContext value="home">
-                    {renderHomeTab("home", homeSelection, homeSelectedType, homeLocation)}
-                  </ExperienceTabContext>
-                </section>
-                {tabs.tabs.flatMap((tab) =>
-                  tab.kind === "collection"
-                    ? [
-                        <section
-                          key={tab.id}
-                          id={`panel-${tab.id}`}
-                          role="tabpanel"
-                          aria-labelledby={`tab-${tab.id}`}
-                          className={`notes-shell__panel${tabs.activeId === tab.id ? " is-active" : ""}`}
-                          inert={tabs.activeId === tab.id ? undefined : true}
-                        >
+                <ExperienceTabContext value="home">
+                  {renderHomeTab("home", homeSelection, homeSelectedType, homeLocation)}
+                </ExperienceTabContext>
+              </section>
+              {tabs.tabs.flatMap((tab) =>
+                tab.kind === "collection"
+                  ? [
+                      <section
+                        key={tab.id}
+                        id={`panel-${tab.id}`}
+                        role="tabpanel"
+                        aria-labelledby={`tab-${tab.id}`}
+                        className={`notes-shell__panel${tabs.activeId === tab.id ? " is-active" : ""}`}
+                        inert={tabs.activeId === tab.id ? undefined : true}
+                      >
+                        <ExperienceTabContext value={tab.id}>
+                          {renderHomeTab(
+                            tab.id,
+                            COLLECTION_SELECTIONS[tab.collection],
+                            tab.collection === "issues" ? PSEUDO_TYPE_ISSUES : PSEUDO_TYPE_MODIFIED,
+                            locationForCollection(tab),
+                          )}
+                        </ExperienceTabContext>
+                      </section>,
+                    ]
+                  : [],
+              )}
+              {tabs.tabs.flatMap((tab) =>
+                tab.kind === "view"
+                  ? [
+                      <section
+                        key={tab.id}
+                        id={`panel-${tab.id}`}
+                        role="tabpanel"
+                        aria-labelledby={`tab-${tab.id}`}
+                        className={`notes-shell__panel${tabs.activeId === tab.id ? " is-active" : ""}`}
+                        inert={tabs.activeId === tab.id ? undefined : true}
+                      >
+                        <ExperienceTabContext value={tab.id}>
+                          <ViewTab
+                            tab={tab}
+                            active={noteSurfacesActive && tabs.activeId === tab.id}
+                            editSession={viewEditSession}
+                            onOpenNote={openTab}
+                            onOpenNode={openNode}
+                            onOpenView={openView}
+                            onOpenSearch={openSearch}
+                            onStageOps={stageOps}
+                            onOpenIssues={selectIssues}
+                            onSelectCollection={selectCollection}
+                            onTitle={tabs.setTitle}
+                          />
+                        </ExperienceTabContext>
+                      </section>,
+                    ]
+                  : [],
+              )}
+              {tabs.tabs.flatMap((tab) =>
+                tab.kind === "note"
+                  ? [
+                      <section
+                        key={tab.id}
+                        id={`panel-${tab.id}`}
+                        role="tabpanel"
+                        aria-labelledby={`tab-${tab.id}`}
+                        className={`notes-shell__panel${tabs.activeId === tab.id ? " is-active" : ""}`}
+                        inert={tabs.activeId === tab.id ? undefined : true}
+                      >
+                        <DiagnosticRegion name="note-view">
                           <ExperienceTabContext value={tab.id}>
-                            {renderHomeTab(
-                              tab.id,
-                              COLLECTION_SELECTIONS[tab.collection],
-                              tab.collection === "issues"
-                                ? PSEUDO_TYPE_ISSUES
-                                : PSEUDO_TYPE_MODIFIED,
-                              locationForCollection(tab),
-                            )}
-                          </ExperienceTabContext>
-                        </section>,
-                      ]
-                    : [],
-                )}
-                {tabs.tabs.flatMap((tab) =>
-                  tab.kind === "view"
-                    ? [
-                        <section
-                          key={tab.id}
-                          id={`panel-${tab.id}`}
-                          role="tabpanel"
-                          aria-labelledby={`tab-${tab.id}`}
-                          className={`notes-shell__panel${tabs.activeId === tab.id ? " is-active" : ""}`}
-                          inert={tabs.activeId === tab.id ? undefined : true}
-                        >
-                          <ExperienceTabContext value={tab.id}>
-                            <ViewTab
+                            <NoteTab
                               tab={tab}
-                              active={noteSurfacesActive && tabs.activeId === tab.id}
-                              editSession={viewEditSession}
-                              onOpenNote={openTab}
+                              views={viewCatalogQuery.data}
+                              viewsLoading={
+                                viewCatalogQuery.isPending && summary?.schemaPresent !== false
+                              }
+                              schemaPresent={summary?.schemaPresent}
+                              onPresentation={tabs.setPresentation}
                               onOpenNode={openNode}
                               onOpenView={openView}
                               onOpenSearch={openSearch}
-                              onStageOps={stageOps}
-                              onOpenIssues={selectIssues}
-                              onSelectCollection={selectCollection}
+                              active={noteSurfacesActive && tabs.activeId === tab.id}
+                              bodyResident={
+                                tabs.activeId === tab.id || residentNoteTabs.has(tab.id)
+                              }
+                              anchor={
+                                tabs.activeId === tab.id &&
+                                location.note !== null &&
+                                normalizeNotePath(location.note) === tab.path
+                                  ? location.fragment
+                                  : null
+                              }
+                              editSession={editSession.session}
+                              readLifecycle={editSession.readLifecycle}
+                              savedWorkspaces={editSession.savedWorkspaces}
+                              editing={editSession.editing}
+                              infoPaneOpen={panes.viewPaneOpen && !panes.chat}
+                              onOpen={openTab}
                               onTitle={tabs.setTitle}
+                              onFocusedTarget={tabs.setFocusedTarget}
+                              registerContext={registerTabContext}
+                              onStageOps={stageOps}
+                              vaultKey={editSession.vaultKey}
+                              validationIssueCount={
+                                tab.path === activeNotePath ? activeValidationIssueCount : undefined
+                              }
+                              validationHealth={activeValidationHealth}
+                              onSelectIssues={selectIssues}
+                              onSelectCollection={selectCollection}
                             />
                           </ExperienceTabContext>
-                        </section>,
-                      ]
-                    : [],
-                )}
-                {tabs.tabs.flatMap((tab) =>
-                  tab.kind === "note"
-                    ? [
-                        <section
-                          key={tab.id}
-                          id={`panel-${tab.id}`}
-                          role="tabpanel"
-                          aria-labelledby={`tab-${tab.id}`}
-                          className={`notes-shell__panel${tabs.activeId === tab.id ? " is-active" : ""}`}
-                          inert={tabs.activeId === tab.id ? undefined : true}
-                        >
-                          <DiagnosticRegion name="note-view">
-                            <ExperienceTabContext value={tab.id}>
-                              <NoteTab
-                                tab={tab}
-                                views={viewCatalogQuery.data}
-                                viewsLoading={
-                                  viewCatalogQuery.isPending && summary?.schemaPresent !== false
-                                }
-                                schemaPresent={summary?.schemaPresent}
-                                onPresentation={tabs.setPresentation}
-                                onOpenNode={openNode}
-                                onOpenView={openView}
-                                onOpenSearch={openSearch}
-                                active={noteSurfacesActive && tabs.activeId === tab.id}
-                                bodyResident={
-                                  tabs.activeId === tab.id || residentNoteTabs.has(tab.id)
-                                }
-                                anchor={
-                                  tabs.activeId === tab.id &&
-                                  location.note !== null &&
-                                  normalizeNotePath(location.note) === tab.path
-                                    ? location.fragment
-                                    : null
-                                }
-                                editSession={editSession.session}
-                                readLifecycle={editSession.readLifecycle}
-                                savedWorkspaces={editSession.savedWorkspaces}
-                                editing={editSession.editing}
-                                infoPaneOpen={panes.viewPaneOpen && !panes.chat}
-                                onOpen={openTab}
-                                onTitle={tabs.setTitle}
-                                onFocusedTarget={tabs.setFocusedTarget}
-                                registerContext={registerTabContext}
-                                onStageOps={stageOps}
-                                vaultKey={editSession.vaultKey}
-                                validationIssueCount={
-                                  tab.path === activeNotePath
-                                    ? activeValidationIssueCount
-                                    : undefined
-                                }
-                                validationHealth={activeValidationHealth}
-                                onSelectIssues={selectIssues}
-                                onSelectCollection={selectCollection}
-                              />
-                            </ExperienceTabContext>
-                          </DiagnosticRegion>
-                        </section>,
-                      ]
-                    : [],
-                )}
-              </ExperienceFrameLayer>
-              <NotesRightRail
-                active={noteSurfacesActive}
-                context={activeContext}
-                editSession={editSession.session}
-                open={paneOpen}
-                overlay={panes.paneOverlay}
-                onClose={togglePane}
-                onOpen={openFromContext}
-                onOpenNode={openNodeFromContext}
-                validationIssueCount={activeValidationIssueCount}
-                validationHealth={activeValidationHealth}
-                record={record}
-                chat={panes.chat}
-                onRecordSlot={recordRail.setSlot}
-                resizeHandle={
-                  panes.paneOverlay ? null : (
-                    <PanelResizeHandle
-                      label="Resize right pane"
-                      range={PANE_RANGE}
-                      value={panes.paneWidth}
-                      edge="start"
-                      cssVar="--pane-width"
-                      target={shellRef}
-                      onResize={panes.setPaneWidth}
-                    />
-                  )
-                }
-              />
-            </div>
-          </RecordRailProvider>
+                        </DiagnosticRegion>
+                      </section>,
+                    ]
+                  : [],
+              )}
+            </ExperienceFrameLayer>
+            <NotesRightRail
+              active={noteSurfacesActive}
+              context={activeContext}
+              editSession={editSession.session}
+              open={paneOpen}
+              overlay={panes.paneOverlay}
+              onClose={togglePane}
+              onOpen={openFromContext}
+              onOpenNode={openNodeFromContext}
+              validationIssueCount={activeValidationIssueCount}
+              validationHealth={activeValidationHealth}
+              chat={panes.chat}
+              resizeHandle={
+                panes.paneOverlay ? null : (
+                  <PanelResizeHandle
+                    label="Resize right pane"
+                    range={PANE_RANGE}
+                    value={panes.paneWidth}
+                    edge="start"
+                    cssVar="--pane-width"
+                    target={shellRef}
+                    onResize={panes.setPaneWidth}
+                  />
+                )
+              }
+            />
+          </div>
         </div>
       </div>
     </main>

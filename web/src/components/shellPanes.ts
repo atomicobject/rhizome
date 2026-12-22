@@ -133,7 +133,7 @@ export function useMediaQuery(query: string): boolean {
 // One pane for the whole app, so every section and the top bar's toggle share
 // this state. The narrow overlay's open flag is shared too.
 // `own` says whether the shown section has something of its own for the pane,
-// a note's context or a selected record. Without it the pane shows only once
+// a note's context. Without it the pane shows only once
 // the person chooses Chat, so Home and other sections keep their width.
 // `viewPage` says the shown note is a view (a starter's page), which takes the
 // full width until the reader opens the pane there (`viewPaneOpen`).
@@ -227,14 +227,9 @@ export function toggleChat(
   });
 }
 
-/** The shown section says whether it has a note's context or a record for the pane. */
+/** The shown section says whether it has a note's context for the pane. */
 export function setPaneOwnContent(own: boolean) {
   if (current().own !== own) update(() => ({ own }));
-}
-
-export function openRecordPane() {
-  const narrow = window.matchMedia?.(NARROW_QUERY).matches ?? false;
-  update((value) => ({ chat: false, ...choose(value, true, narrow) }));
 }
 
 /**
