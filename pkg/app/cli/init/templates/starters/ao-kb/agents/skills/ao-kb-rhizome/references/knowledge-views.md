@@ -10,8 +10,9 @@ The Knowledge Base group opens on its home page. Its display group is `Knowledge
 
 - `experience.yml` lists the experience's types, its panel, and `tailwind: false`: only utilities the kit precompiles work, so use plain CSS in the experience's stylesheets.
 - `lib/queries.ts` and `data.tsx` hold the shared knowledge queries; reuse them before writing a new one. `lib/model.ts` and `lib/architecture.ts` read the product model.
-- `model.tsx` is the static record page for every model kind and `model-list.tsx` its list page. `refresh-bindings` generates the per-kind `AOKBModel_<kind>_<origin>.yaml` and `_list.yaml` mounts that point at them; edit the entries, not the generated mounts. Model kinds differ by KB, so read them from the schema (`readKinds` in `lib/lenses.ts`), never from a fixed list of roots. Long record titles use `RecordPage`'s `wrapTitle`.
-- Existing class names (`.ak-*` in `knowledge.css`, and the site, system, and delivery stylesheets) are shared across pages. Check before naming a class; reusing a name changes another page's layout.
+- Lists and record pages use the kit's `Ledger`: `sheet.tsx` has the page head, tools line, and menus, `leaves.tsx` what an open record shows beside a list, and `note-page.tsx` the record page of a claim, concept, source, or artifact. Put a new page on these rather than drawing its own head, tabs, or table.
+- `model.tsx` is the static record page for every model kind (its bands are in `record/`) and `model-list.tsx` its list page. `refresh-bindings` generates the per-kind `AOKBModel_<kind>_<origin>.yaml` and `_list.yaml` mounts that point at them; edit the entries, not the generated mounts. Model kinds differ by KB, so read them from the schema (`readKinds` in `lib/lenses.ts`), never from a fixed list of roots.
+- Existing class names (`.ak-*` in `sheet.css` and `knowledge.css`, and the overview and system stylesheets) are shared across pages. Check before naming a class; reusing a name changes another page's layout.
 - A starter refresh restores a deleted starter file. To hide a starter view, keep the file and change its mount (`mount: {kind: standalone, hidden: true}`) so the refresh treats it as edited.
 
 ## Data rules
@@ -24,7 +25,7 @@ The Knowledge Base group opens on its home page. Its display group is `Knowledge
 
 ## Handing work to an agent
 
-Views never run AO skills. A button hands the person a request through the kit's `SendToChatButton`, which sends it to Rhizome chat or copies it, as the person last chose; use `mode="draft"` for bare `/ao-kb:*` commands so the person finishes them. `request.tsx` in this experience pairs a label with that button. Chat exists only in the framed workspace, and the chat pane narrows the frame, so layouts must tolerate a narrow width.
+Views never run AO skills. A page hands the person a request through the kit's `Ask`, which sends it to Rhizome chat or copies it, as the person last chose; use `mode="draft"` for bare `/ao-kb:*` commands so the person finishes them. `asks.tsx` in this experience builds a leaf's requests from it. Chat exists only in the framed workspace, and the chat pane narrows the frame, so layouts must tolerate a narrow width.
 
 ## Checking a view
 

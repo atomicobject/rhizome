@@ -6,7 +6,7 @@ aliases:
   - kb-abstraction-layer-and-vault-views
 summary: "Adds a maintained abstraction layer to the kb starter (region Area notes holding judgment only, with membership, rollups and staleness computed on read), an engine grouped-count read (`groupCounts`) so views get totals without downloading rows, a citation checker, audience filtering, a weekly scored maintenance task, and four views on one outline read: Atlas, Boards, Strata and Structure."
 spec-status: proposed
-last-updated: 2026-12-13
+last-updated: 2026-12-21
 ---
 
 # KB abstraction layer and vault views
@@ -190,6 +190,7 @@ This spec adds three things to the `kb` starter and one to the engine, following
 
 - Every custom view has a "Full window" control that hides Rhizome's sidebar, top bar and pane chrome so the view fills the window; Esc or the same control returns, and the state survives a reload of the view's URL.
 - Atlas, Boards, Strata and Structure fill the width and height of the space they get and grow when it grows; none draws at a fixed pixel size with empty space below.
+- The four views are tabs of Explore's header, with the product menu and each view's own controls on one line above a canvas that reaches the page's edges (2026-12-21).
 - At phone width (390 px) each view stays usable: its side panel becomes a drawer or bottom sheet, and touch can pan, zoom and select.
 - A responsive replacement for Rhizome's left sidebar on phones is out of scope (Drew, 2026-12-06).
 
