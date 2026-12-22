@@ -38,6 +38,7 @@ type Selector struct {
 	vaultPaths paths.VaultPaths
 	plan       *notediscovery.Plan
 	matcher    *ignore.Matcher
+	hard       *ignore.Matcher
 	codeRoots  map[string]struct{}
 	language   func(paths.CodePathRef) codeanchor.Lang
 	ignored    map[string]bool
@@ -55,16 +56,23 @@ func CompileSelector(input SelectorInput) (Selector, error) {
 		mode = notediscovery.CollectionVault
 	}
 	matcher := obsidian.LoadVaultIgnoreMatcher(vaultPaths.Root(), input.VaultDefinition.Excludes)
+	hard := obsidian.LoadVaultHardIgnoreMatcher(vaultPaths.Root())
 	pathCase := vaultPaths.Case()
 	plan, err := notediscovery.Compile(notediscovery.Config{
 		Mode: mode, Includes: input.VaultDefinition.Includes, Registry: input.Registry,
-		Ignore: func(rel paths.RelPath) bool { return matcher.IsIgnored(rel.String(), false) },
-		Case:   pathCase,
+		Ignore: func(rel paths.RelPath) bool {
+			// System context notes bypass user excludes, as in obsidian.DiscoverFiles.
+			if ignore.IsSystemContextPath(rel.String()) {
+				return ignore.IsDefaultInfrastructurePath(rel.String()) || hard.IsIgnored(rel.String(), false)
+			}
+			return matcher.IsIgnored(rel.String(), false)
+		},
+		Case: pathCase,
 	})
 	if err != nil {
 		return Selector{}, err
 	}
-	return Selector{vaultPaths: vaultPaths, plan: plan, matcher: matcher, codeRoots: codeRoots(input.CodeRoots), language: input.CodeLanguage, ignored: defaultIgnoredDirs(), includes: input.VaultDefinition.Includes, pathCase: pathCase}, nil
+	return Selector{vaultPaths: vaultPaths, plan: plan, matcher: matcher, hard: hard, codeRoots: codeRoots(input.CodeRoots), language: input.CodeLanguage, ignored: defaultIgnoredDirs(), includes: input.VaultDefinition.Includes, pathCase: pathCase}, nil
 }
 
 func (s Selector) Select(raw paths.RelPath) (Selection, error) {
@@ -139,7 +147,7 @@ func (s Selector) skipDirectory(abs string, name string) (bool, error) {
 	if abs != s.vaultPaths.Root() && (strings.HasPrefix(name, ".") && !s.explicitlyIncluded(rel.String()) || s.ignored[name]) {
 		return true, nil
 	}
-	return rel != "" && s.matcher.IsIgnoredShallow(rel.String(), true), nil
+	return rel != "" && s.matcher.IsIgnoredShallow(rel.String(), true) && s.hard.IsIgnoredShallow(rel.String(), true), nil
 }
 
 // explicitlyIncluded reports whether an include names a path inside the hidden

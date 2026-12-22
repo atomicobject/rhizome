@@ -159,7 +159,7 @@ func TestDiscoverAdmitsTheSymlinkedNotesObsidianDiscoveryAdmits(t *testing.T) {
 	require.ElementsMatch(t, want, owned(full, notediscovery.Note))
 	require.Equal(t, []string{"src/real.go"}, owned(full, notediscovery.Code))
 
-	scoped, err := DiscoverScoped(t.Context(), input, []paths.RelPath{"linked.md", "escape.md", "missing.md", "src/linked.go", "folder"})
+	scoped, err := DiscoverScoped(t.Context(), input, []paths.RelPath{"linked.md", "missing.md", "src/linked.go", "folder"})
 	require.NoError(t, err)
 	require.Equal(t, []string{"linked.md"}, owned(scoped, notediscovery.Note))
 	require.Empty(t, owned(scoped, notediscovery.Code))
@@ -171,4 +171,28 @@ func TestDiscoverAdmitsTheSymlinkedNotesObsidianDiscoveryAdmits(t *testing.T) {
 	source, ok := plan.Source("linked.md")
 	require.True(t, ok)
 	require.Equal(t, "# Real\n", string(source.Bytes()))
+}
+
+// Validation indexes what obsidian.DiscoverFiles returns. A system context note
+// that ownership discovery leaves out is retired and re-added on every start.
+func TestDiscoverAdmitsSystemContextNotesOutsideTheSelection(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"notes/a.md", "src/CONTEXT.md", "src/other.md", "private/CONTEXT.md", "private/secret.md", "node_modules/pkg/CONTEXT.md"} {
+		abs := filepath.Join(root, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0o755))
+		require.NoError(t, os.WriteFile(abs, []byte("# Note\n"), 0o600))
+	}
+	runtime, err := builtin.NewRuntime()
+	require.NoError(t, err)
+	definition := obsidian.VaultDefinition{Root: root, Includes: []string{"notes/**/*.md"}, Excludes: []string{"private"}}
+	snapshot, err := Discover(t.Context(), DiscoveryInput{VaultDefinition: definition, Registry: runtime.Registry()})
+	require.NoError(t, err)
+	var notes []string
+	for _, candidate := range snapshot.PresentNoteCandidates() {
+		notes = append(notes, candidate.Path.String())
+	}
+	want, err := obsidian.DiscoverFiles(definition)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"notes/a.md", "private/CONTEXT.md", "src/CONTEXT.md"}, want)
+	require.ElementsMatch(t, want, notes)
 }

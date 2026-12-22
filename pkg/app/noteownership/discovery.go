@@ -231,10 +231,12 @@ func DiscoverScoped(ctx context.Context, input DiscoveryInput, requested []paths
 	for _, scope := range scopes {
 		name := filepath.Join(vaultPaths.Root(), filepath.FromSlash(scope.String()))
 		if link, err := os.Lstat(name); err == nil && link.Mode()&fs.ModeSymlink != 0 {
-			if err := discoverSymlinkedNote(ctx, selector, scope, candidates); err != nil {
-				return Snapshot{}, err
+			if _, inside := obsidian.SymlinkTargetInside(vaultPaths.Root(), scope.String()); inside {
+				if err := discoverSymlinkedNote(ctx, selector, scope, candidates); err != nil {
+					return Snapshot{}, err
+				}
+				continue
 			}
-			continue
 		}
 		abs, err := vaultPaths.Abs(scope)
 		if err != nil {
