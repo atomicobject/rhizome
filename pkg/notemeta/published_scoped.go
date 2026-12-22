@@ -3,6 +3,8 @@ package notemeta
 import (
 	"context"
 	"fmt"
+	"maps"
+	"path"
 	"slices"
 	"sort"
 	"strings"
@@ -352,6 +354,11 @@ func (i Indexer) buildPublishedPathMetadataDeltaFromPreparation(ctx context.Cont
 	// including SQL link lookup. Resolve against the captured path/alias
 	// inventory instead of treating that pending state as an empty target set.
 	selected := selectedPathsAfterDelta(baseline.paths, changed, deletedPaths)
+	if len(namespaceChanges) > 0 && !maps.Equal(noteExtensions(baseline.paths), noteExtensions(selected)) {
+		// URI links read a suffix as a file extension only while some note has
+		// that extension, so the first or last such note can redirect any of them.
+		return nil, true, nil
+	}
 	linkTargets := slices.DeleteFunc(slices.Clone(selected), func(path string) bool {
 		row, existed := baseline.rows[path]
 		_, resealed := durable[path]
@@ -386,6 +393,14 @@ func (i Indexer) buildPublishedPathMetadataDeltaFromPreparation(ctx context.Cont
 		}
 	}
 	return delta, false, err
+}
+
+func noteExtensions(notePaths []string) map[string]bool {
+	extensions := map[string]bool{}
+	for _, notePath := range notePaths {
+		extensions[strings.ToLower(path.Ext(notePath))] = true
+	}
+	return extensions
 }
 
 type publishedBaselineStore struct {

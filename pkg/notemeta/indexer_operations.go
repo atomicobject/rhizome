@@ -186,10 +186,6 @@ func (i Indexer) BuildPathDelta(ctx context.Context, vaultDef obsidian.VaultDefi
 			return nil, missingSourceNotCurrent(err)
 		}
 		entries = append(entries, dependents...)
-		durable, err = store.CurrentNoteMetadataRowsByPaths(ctx, projectedPaths(entries))
-		if err != nil {
-			return nil, err
-		}
 	}
 	// Content-identical entries keep their derived rows and the published
 	// generation; only their persisted freshness evidence is refreshed.
