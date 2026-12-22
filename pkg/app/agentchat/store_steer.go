@@ -146,10 +146,10 @@ func (s *Store) QueueRetry(ctx context.Context, sessionID, turnID string) (turnR
 			return err
 		}
 		turn = turnRecord{id: newID("turn"), sessionID: sessionID, trigger: last.trigger, status: statusQueued, message: msg}
-		// Any earlier try the provider started may have done part of the work.
-		err = tx.QueryRowContext(ctx, `SELECT provider_turn_id FROM agent_turns
-			WHERE message_id = ? AND provider_turn_id != '' ORDER BY rowid DESC LIMIT 1`, messageID).Scan(&turn.retryOf)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		// Any earlier try that reached the agent may have done part of the work.
+		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agent_turns
+			WHERE message_id = ? AND (provider_turn_id != '' OR maybe_read))`, messageID).Scan(&turn.retry)
+		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO agent_turns (id, session_id, message_id, trigger, status, created_at)

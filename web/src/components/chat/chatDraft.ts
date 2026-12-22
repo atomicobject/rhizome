@@ -159,9 +159,10 @@ export function withText(draft: ChatDraft, text: string, caret?: number): ChatDr
 
   for (const file of files.values()) {
     const tag = citationReference(file);
-    let start = text.indexOf(tag, prefix);
+    // The edit can share the tag's ends with the text it replaced.
+    let start = text.indexOf(tag, Math.max(0, prefix - tag.length + 1));
 
-    for (; start >= 0 && start + tag.length <= insertedEnd; start = text.indexOf(tag, start + 1)) {
+    for (; start >= 0 && start < insertedEnd; start = text.indexOf(tag, start + 1)) {
       const end = start + tag.length;
 
       if (mentions.some((mention) => mention.start < end && mention.end > start)) continue;

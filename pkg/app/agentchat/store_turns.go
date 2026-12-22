@@ -201,10 +201,9 @@ func finishStoredTurn(ctx context.Context, tx *sql.Tx, turn turnRecord, outcome 
 	}
 	// A steer the turn ended without reading waits for a turn of its own, in
 	// its place among waiting messages. A failed turn may have read it without
-	// saying so; it keeps that turn's provider id, so its own turn says so.
-	unread, err := tx.QueryContext(ctx, `UPDATE agent_turns SET steered_into = NULL, provider_turn_id = CASE WHEN ? = 'failed'
-			THEN (SELECT ended.provider_turn_id FROM agent_turns ended WHERE ended.id = ?) ELSE '' END
-		WHERE steered_into = ? AND status = 'waiting' RETURNING message_id`, outcome.status, turn.id, turn.id)
+	// saying so, which its own turn then tells the agent.
+	unread, err := tx.QueryContext(ctx, `UPDATE agent_turns SET steered_into = NULL, maybe_read = maybe_read OR ? = 'failed'
+		WHERE steered_into = ? AND status = 'waiting' RETURNING message_id`, outcome.status, turn.id)
 	if err != nil {
 		return "", err
 	}
@@ -294,9 +293,9 @@ func (s *Store) ClaimNextTurn(ctx context.Context, sessionID string) (turnRecord
 func claimFollowup(ctx context.Context, tx *sql.Tx, sessionID string, events *[]Event) (turnRecord, error) {
 	var next turnRecord
 	var messageID int64
-	err := tx.QueryRowContext(ctx, `SELECT t.id, t.trigger, t.message_id, t.provider_turn_id FROM agent_turns t
+	err := tx.QueryRowContext(ctx, `SELECT t.id, t.trigger, t.message_id, t.maybe_read FROM agent_turns t
 		WHERE t.session_id = ? AND t.status = 'waiting' AND t.steered_into IS NULL ORDER BY t.message_id LIMIT 1`, sessionID).
-		Scan(&next.id, &next.trigger, &messageID, &next.retryOf)
+		Scan(&next.id, &next.trigger, &messageID, &next.retry)
 	if errors.Is(err, sql.ErrNoRows) {
 		return next, nil
 	}
@@ -304,7 +303,7 @@ func claimFollowup(ctx context.Context, tx *sql.Tx, sessionID string, events *[]
 		return next, err
 	}
 	next.sessionID, next.status = sessionID, statusQueued
-	if _, err = tx.ExecContext(ctx, `UPDATE agent_turns SET status = 'queued', provider_turn_id = '' WHERE id = ?`, next.id); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE agent_turns SET status = 'queued' WHERE id = ?`, next.id); err != nil {
 		return next, err
 	}
 	// The turn sends the message with its view, citations and task run.
@@ -345,8 +344,17 @@ func claimDeliveries(ctx context.Context, tx *sql.Tx, sessionID string) (turnRec
 	return turn, err
 }
 
+// WaitingSessions lists the chats that hold a person's unsent messages.
+func (s *Store) WaitingSessions(ctx context.Context) ([]string, error) {
+	return s.sessionIDs(ctx, `SELECT DISTINCT session_id FROM agent_turns WHERE status = 'waiting'`)
+}
+
 func (s *Store) PendingDestinations(ctx context.Context) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT destination_session_id FROM agent_deliveries WHERE state = 'pending'`)
+	return s.sessionIDs(ctx, `SELECT DISTINCT destination_session_id FROM agent_deliveries WHERE state = 'pending'`)
+}
+
+func (s *Store) sessionIDs(ctx context.Context, query string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}

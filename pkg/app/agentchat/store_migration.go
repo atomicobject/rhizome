@@ -31,8 +31,10 @@ func chatMigrationPlan() migration.DomainPlan {
 		}},
 		{To: 6, Name: "steered_messages", Run: func(ctx context.Context, tx *sql.Tx) error {
 			// steered_into names the running turn a waiting message was sent
-			// into; message_json carries a message-updated event's message.
+			// into, and maybe_read says one that failed may have read it;
+			// message_json carries a message-updated event's message.
 			_, err := tx.ExecContext(ctx, `ALTER TABLE agent_turns ADD COLUMN steered_into TEXT REFERENCES agent_turns(id);
+				ALTER TABLE agent_turns ADD COLUMN maybe_read INTEGER NOT NULL DEFAULT 0;
 				CREATE INDEX agent_turns_steered ON agent_turns(steered_into) WHERE steered_into IS NOT NULL;
 				ALTER TABLE agent_events ADD COLUMN message_json TEXT NOT NULL DEFAULT '';`)
 			return err
@@ -240,7 +242,7 @@ func validateSubagentSchema(ctx context.Context, tx *sql.Tx) error {
 		`SELECT ` + eventColumns + ` FROM agent_events LIMIT 0`,
 		`SELECT ` + messageColumns + ` FROM agent_messages LIMIT 0`,
 		`SELECT client_submission_id FROM agent_sessions INDEXED BY agent_sessions_scheduled_task WHERE scheduled_task_id IS NOT NULL AND archived = 0 LIMIT 0`,
-		`SELECT id, trigger, process_generation, status, steered_into FROM agent_turns LIMIT 0`,
+		`SELECT id, trigger, process_generation, status, steered_into, maybe_read FROM agent_turns LIMIT 0`,
 		`SELECT child_session_id, request_hash, status FROM agent_delegations LIMIT 0`,
 		`SELECT session_id, payload_json, response_json FROM agent_input_requests LIMIT 0`,
 		`SELECT destination_session_id, attached_turn_id, state FROM agent_deliveries LIMIT 0`,

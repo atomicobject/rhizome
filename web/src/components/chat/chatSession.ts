@@ -677,7 +677,8 @@ export function useEnterToSend(draftKey: string, inFlight: boolean, send: () => 
     const { key, text, citations } = held.current;
 
     // A new chat's draft moves to the chat's own key; one left behind stays.
-    const left = key !== draftKey && readChatDraft(key).text === text;
+    const old = readChatDraft(key);
+    const left = key !== draftKey && old.text === text && old.citations === citations;
 
     held.current = undefined;
 

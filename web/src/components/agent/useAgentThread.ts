@@ -148,7 +148,8 @@ export function useAgentThread(
   const [sendingID, setSendingID] = useState("");
   // The session whose turn this window started and has not seen end.
   const [startedID, setStartedID] = useState("");
-  const latestEventIDRef = useRef(0);
+  // The newest event seen of the session shown; the stream resumes after it.
+  const cursorRef = useRef({ sessionID: "", eventID: 0 });
   // Counts terminal turn events per session, so a slow send reply cannot revive a finished turn.
   const terminalEventsRef = useRef(new Map<string, number>());
   const describePageRef = useRef(describePage);
@@ -205,7 +206,6 @@ export function useAgentThread(
   useEffect(() => {
     if (!sessionID) {
       setThread({ sessionID: "", messages: [], events: [] });
-      latestEventIDRef.current = 0;
 
       return;
     }
@@ -225,15 +225,18 @@ export function useAgentThread(
       events: mergeEvents(current.sessionID === sessionID ? current.events : [], incomingEvents),
     }));
     upsertListedSession(queryClient, incoming.session);
-    latestEventIDRef.current = Math.max(
-      latestEventIDRef.current,
-      ...incomingEvents.map((event) => event.id),
-      0,
-    );
+    const seen = cursorRef.current.sessionID === sessionID ? cursorRef.current.eventID : 0;
+    cursorRef.current = {
+      sessionID,
+      eventID: Math.max(seen, ...incomingEvents.map((event) => event.id)),
+    };
   }, [sessionID, sessionQuery.data, queryClient]);
 
+  // The stream resumes from the snapshot, so it does not replay the whole chat.
+  const isLoaded = sessionQuery.data !== undefined;
+
   useEffect(() => {
-    if (!sessionID) return;
+    if (!sessionID || !isLoaded) return;
 
     const handleEvent = (message: Event) => {
       if (!(message instanceof MessageEvent)) return;
@@ -250,9 +253,7 @@ export function useAgentThread(
         return;
       }
 
-      if (event.id > 0) {
-        latestEventIDRef.current = Math.max(latestEventIDRef.current, event.id);
-      }
+      cursorRef.current.eventID = Math.max(cursorRef.current.eventID, event.id);
 
       if (isTreeEvent(event)) {
         onTreeEventRef.current?.(event);
@@ -298,7 +299,7 @@ export function useAgentThread(
     let removeListener = () => {};
 
     const stop = openReconnectingEventSource(
-      () => getAgentEventsUrl(sessionID, latestEventIDRef.current),
+      () => getAgentEventsUrl(sessionID, cursorRef.current.eventID),
       (source, reconnected) => {
         removeListener();
         source.addEventListener("agent_event", handleEvent);
@@ -314,8 +315,10 @@ export function useAgentThread(
     return () => {
       removeListener();
       stop();
+      // This window no longer hears that session's turn end.
+      clearStarted(sessionID);
     };
-  }, [clearStarted, queryClient, sessionID, updateSession]);
+  }, [clearStarted, isLoaded, queryClient, sessionID, updateSession]);
 
   /**
    * Takes a send's or retry's reply, and reports whether its turn runs. The

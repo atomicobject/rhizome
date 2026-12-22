@@ -3,6 +3,7 @@ package antigravity
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
 	"github.com/atomicobject/rhizome/pkg/harness/harnesstest"
@@ -152,6 +153,32 @@ func TestSteerThatWasNotWrittenLeavesNothingToWaitFor(t *testing.T) {
 	cancel()
 	require.Error(t, session.Steer(expired, "a", "Say MANGO"))
 	script.Push(answersSent("3", "end_turn"))
+	require.NoError(t, <-done)
+	require.NotContains(t, order(collect(session.Events(), harness.EventTurnCompleted)), "read a")
+	require.NoError(t, session.Stop())
+}
+
+// agy can answer the prompt while a steer is still being written, and that
+// write can fail.
+func TestSteerWhoseWriteFailsBesideTheAnswerDoesNotHoldTheTurn(t *testing.T) {
+	script, session, done := startTurn(t, "1.6.1")
+	script.Push(toolStarts)
+	collect(session.Events(), harness.EventCommandExecution)
+	session.turnWrite.Lock()
+	session.mu.Lock()
+	first := session.prompts
+	session.prompts = append(first[:1:1], openPrompt{id: "4", steer: "a"})
+	session.mu.Unlock()
+	script.Push(answersSent("3", "end_turn"))
+	select {
+	case err := <-done:
+		t.Fatalf("turn ended early: %v", err)
+	case <-time.After(20 * time.Millisecond):
+	}
+	session.mu.Lock()
+	session.prompts = first
+	session.mu.Unlock()
+	session.turnWrite.Unlock()
 	require.NoError(t, <-done)
 	require.NotContains(t, order(collect(session.Events(), harness.EventTurnCompleted)), "read a")
 	require.NoError(t, session.Stop())

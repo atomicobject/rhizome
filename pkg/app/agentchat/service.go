@@ -183,11 +183,22 @@ func NewService(ctx context.Context, vaultPath string, harnesses map[harness.Kin
 		_ = store.Close()
 		return nil, err
 	}
+	// Messages a restart left waiting run once the person sends again, not
+	// when a subagent's results arrive.
+	waiting, err := store.WaitingSessions(ctx)
+	if err != nil {
+		_ = store.Close()
+		return nil, err
+	}
+	held := make(map[string]bool)
+	for _, id := range waiting {
+		held[id] = true
+	}
 	serviceCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	return &Service{
 		ctx: serviceCtx, cancel: cancel, store: store, vaultPath: vaultPath,
 		harnesses: harnesses, broker: NewBroker(), live: make(map[string]*liveSession), stopping: make(map[string]bool),
-		deliveryRetries: make(map[string]int), stopGenerations: make(map[string]int), held: make(map[string]bool),
+		deliveryRetries: make(map[string]int), stopGenerations: make(map[string]int), held: held,
 		status:         make(map[harness.Kind]statusCacheEntry),
 		skills:         make(map[harness.Kind]skillsCacheEntry),
 		skillsInFlight: make(map[harness.Kind]*skillsCall),

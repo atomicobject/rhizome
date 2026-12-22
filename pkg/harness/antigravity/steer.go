@@ -110,6 +110,9 @@ func (s *session) sendWaitingSteers() {
 // answerPrompt takes the response to one of the running turn's prompts and
 // reports whether it ends the turn: the last open one does, or a cancelled one.
 func (s *session) answerPrompt(message rpcMessage) bool {
+	// A steer still being written may yet fail, and then this answer ends the
+	// turn.
+	s.turnWrite.Lock()
 	s.mu.Lock()
 	at := -1
 	for i, prompt := range s.prompts {
@@ -119,6 +122,7 @@ func (s *session) answerPrompt(message rpcMessage) bool {
 	}
 	if at < 0 {
 		s.mu.Unlock()
+		s.turnWrite.Unlock()
 		return false
 	}
 	answered := s.prompts[at]
@@ -139,6 +143,7 @@ func (s *session) answerPrompt(message rpcMessage) bool {
 		}
 	}
 	s.mu.Unlock()
+	s.turnWrite.Unlock()
 	if ends {
 		s.endReply()
 	} else {

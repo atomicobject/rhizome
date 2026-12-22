@@ -140,6 +140,29 @@ describe("deleting a reference's chip", () => {
     expect(dragged.citations.map(({ id }) => id)).toEqual(["f"]);
   });
 
+  it("moves a file's chip onto or before another that starts and ends the same", () => {
+    const upload = (name: string) => ({ name, path: `.rhizome/agent/attachments/id/${name}` });
+    const a = finishUpload(beginUpload(EMPTY_DRAFT, "a", 0), "a", upload("a.txt"), now);
+    const [tagA, tagB] = ["📎 a.txt [1]", "📎 b.txt [2]"];
+
+    const both = finishUpload(
+      beginUpload(withText(a, `${tagA} `), "b", 13),
+      "b",
+      upload("b.txt"),
+      now,
+    );
+
+    expect(linked(both)).toEqual([tagA, tagB]);
+    const pasted = withText(withText(both, `${tagA} `, 13), `${tagB} `, tagB.length);
+
+    expect(linked(pasted)).toEqual([tagB]);
+    expect(pasted.citations.map(({ id }) => id)).toEqual(["b"]);
+    const dragged = withText(both, `${tagB}${tagA} `, tagB.length);
+
+    expect(linked(dragged)).toEqual([tagB, tagA]);
+    expect(dragged.citations.map(({ id }) => id)).toEqual(["a", "b"]);
+  });
+
   it("keeps a file while a copy of its chip remains", () => {
     const copied = withText(attached(), "Read 📎 plan.pdf [1] now📎 plan.pdf [1]", 39);
     expect(copied.mentions).toHaveLength(2);

@@ -99,6 +99,12 @@ func (s *Service) handleHarnessEvent(sessionID string, kind harness.Kind, live *
 		if incoming.TurnID == "" || incoming.ParentItemID != "" || incoming.Kind == harness.EventSubagent {
 			incoming.TurnID = turn.record.providerID
 		}
+		// A turn that ends before the provider names it still says which one
+		// it was, so Retry cannot run another.
+		if incoming.TurnID == "" && incoming.ParentItemID == "" &&
+			(incoming.Kind == harness.EventTurnCompleted || incoming.Kind == harness.EventError && incoming.Status != "retrying") {
+			incoming.TurnID = turn.record.id
+		}
 	}
 	if turn != nil && incoming.Kind == harness.EventAssistantTextDelta && incoming.ParentItemID == "" {
 		if incoming.ItemID != turn.assistantItem && turn.assistant.Len() > 0 {

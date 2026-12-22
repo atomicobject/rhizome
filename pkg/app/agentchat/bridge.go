@@ -146,7 +146,11 @@ func (s *Service) bridgeTaskAction(ctx context.Context, caller callerTurn, call 
 		if record.status == statusQueued {
 			s.startBackgroundTurn(record)
 		} else {
-			// Nothing may run ahead of it: a restart left messages waiting.
+			// Nothing may run ahead of it: a restart left messages waiting,
+			// which run now with it.
+			s.mu.Lock()
+			delete(s.held, node.SessionID)
+			s.mu.Unlock()
 			s.wake(node.SessionID)
 		}
 		return bridgeJSON(DelegateResult{TaskID: node.ID, ChildSessionID: node.SessionID, Status: record.status}, nil)

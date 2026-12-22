@@ -162,6 +162,17 @@ describe("Enter while another message is on its way", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("follows a new chat's draft that is only a quote", () => {
+    addChatCitations(chatDraftKey(""), [
+      { kind: "quote", label: "A", text: "a", source: { kind: "note", title: "A", route: "/a" } },
+    ]);
+    const { hook, send } = press(chatDraftKey(""));
+
+    act(() => void moveChatDraft(chatDraftKey(""), chatDraftKey("one")));
+    hook.rerender({ draftKey: chatDraftKey("one"), inFlight: false });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it("follows a new chat's draft to the chat's own key", () => {
     setChatDraftText(chatDraftKey(""), "continue");
     const { hook, send } = press(chatDraftKey(""));

@@ -529,7 +529,10 @@ export function buildTranscript(
     return {
       key: turn.key,
       turnId: turn.turnId,
-      failed: ending?.type === "error" || ending?.result?.status === "failed",
+      failed:
+        ending?.type === "error" ||
+        ending?.result?.phase === "failed" ||
+        ending?.result?.status === "failed",
       spans,
     };
   });

@@ -423,6 +423,37 @@ describe("AgentWorkspace", () => {
     expect(draftText(screen.getByLabelText("Message"))).toBe("hello");
   });
 
+  it("learns on return that a turn failed while another chat was open", async () => {
+    const [first, second] = [
+      session({ id: "first", title: "First chat" }),
+      session({ id: "second", title: "Second chat" }),
+    ];
+
+    setup(http, { current: first });
+    http.json("GET", "/api/agent/sessions", { sessions: [first, second] });
+    http.json("GET", "/api/agent/sessions/second", {
+      session: second,
+      messages: [],
+      events: [
+        { id: 90, sessionId: "second", type: "diagnostic", createdAt: "2026-09-12T12:05:00Z" },
+      ],
+    });
+    http.json("POST", "/api/agent/sessions/first/messages", {
+      session: { ...first, turnRunning: true },
+    });
+    render(<AgentWorkspace />);
+    await waitFor(() => expect(sources.instances).toHaveLength(1));
+    typeDraft(await screen.findByLabelText("Message"), "work");
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByRole("button", { name: "Stop" });
+
+    fireEvent.click(screen.getByRole("button", { name: /^Second chat / }));
+    await waitFor(() => expect(sources.latest().url).toContain("/second/events?after=90"));
+    fireEvent.click(screen.getByRole("button", { name: /^First chat / }));
+    await waitFor(() => expect(sources.latest().url).toMatch(/\/first\/events$/));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
+  });
+
   it("drops a waiting message when another conversation is opened", async () => {
     const response = settingsWith(readyStatus);
     const first = session({ id: "first", title: "First chat" });

@@ -84,6 +84,20 @@ describe("buildTranscript", () => {
     expect(failure && span.folded.has(failure)).toBe(false);
   });
 
+  it("keeps a turn failed when its error is followed by the CLI's own status", () => {
+    const [turn] = buildTranscript(
+      [message(1, "user", 0, "Check it")],
+      [
+        event(1, "turn-started", { turnId: "t1" }),
+        event(2, "error", { turnId: "t1", phase: "failed" }, { content: "It stopped." }),
+        event(3, "turn-completed", { turnId: "t1", phase: "failed", status: "error_max_turns" }),
+      ],
+      { running: false },
+    );
+
+    expect(turn!.failed).toBe(true);
+  });
+
   it("shows the stored reply when the streamed text does not match it", () => {
     const [turn] = buildTranscript(
       [message(1, "user", 0, "Hi"), message(2, "assistant", 5, "The whole reply.")],

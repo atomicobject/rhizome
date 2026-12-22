@@ -235,6 +235,13 @@ func TestSteerAFailedTurnMayHaveReadSaysSoWhenItRuns(t *testing.T) {
 	prompt := receive(t, chat.fake.session.turns)
 	require.Contains(t, prompt, "[Rhizome retry]")
 	require.Contains(t, prompt, "also check the tests")
+
+	// The note stays until a try gets through, also when one never starts.
+	chat.fake.session.turnResults <- harness.Phase(harness.ErrTurnStart, errors.New("mcp reload failed"))
+	require.Eventually(t, func() bool { return !chat.service.turnRunning(chat.sessionID) }, 5*time.Second, time.Millisecond)
+	_, err := chat.service.Retry(chat.ctx, chat.sessionID, "")
+	require.NoError(t, err)
+	require.Contains(t, receive(t, chat.fake.session.turns), "[Rhizome retry]")
 }
 
 // T3 queues input while a run is still starting, so steering cannot reject it.
@@ -343,6 +350,23 @@ func TestSteerARestartPausesWaitingMessagesUntilTheNextSend(t *testing.T) {
 	require.Contains(t, receive(t, fake.session.turns), "resume")
 }
 
+// A subagent's results wake its parent, which must not send what the restart paused.
+func TestSteerARestartsWakesLeaveWaitingMessagesPaused(t *testing.T) {
+	chat := newSteerChat(t, false)
+	_, err := chat.service.SendMessage(chat.ctx, chat.sessionID, "afterwards")
+	require.NoError(t, err)
+	require.NoError(t, chat.service.Close())
+	fake := newFakeHarness()
+	reopened, err := NewService(chat.ctx, chat.vaultPath, map[harness.Kind]harness.Harness{harness.KindCodex: fake})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+	chat.service, chat.fake = reopened, fake
+	reopened.wake(chat.sessionID)
+	reopened.workers.Wait()
+	require.True(t, chat.message(t, "afterwards").Queued)
+	require.Empty(t, fake.session.turns)
+}
+
 func TestSteerASubmissionRepeatedStoresAndSteersOnce(t *testing.T) {
 	chat := newSteerChat(t, true)
 	request := SendMessageRequest{Content: "also check the tests", ClientSubmissionID: "submit-1"}
@@ -437,6 +461,28 @@ func TestRetryFromAWindowLeftBehindDoesNotRerunALaterTurn(t *testing.T) {
 	_, err = chat.service.Retry(chat.ctx, chat.sessionID, seen[1])
 	require.NoError(t, err)
 	require.Contains(t, receive(t, chat.fake.session.turns), "later")
+}
+
+// Codex can exit before it answers turn/start, and the error then has no turn id.
+func TestRetryAnErrorBeforeTheProviderNamesTheTurnNamesItAnyway(t *testing.T) {
+	env := setTestSettings(t, Settings{Harness: harness.KindCodex})
+	ctx := vaultconfig.WithEnv(context.Background(), env)
+	fake := newFakeHarness()
+	service, err := NewService(ctx, t.TempDir(), map[harness.Kind]harness.Harness{harness.KindCodex: fake})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, service.Close()) })
+	created, err := service.CreateSession(ctx, "Unnamed")
+	require.NoError(t, err)
+	_, err = service.SendMessage(ctx, created.Session.ID, "work")
+	require.NoError(t, err)
+	receive(t, fake.session.turns)
+	fake.session.events <- harness.Event{Kind: harness.EventError, Text: "codex exited"}
+	require.Eventually(t, func() bool {
+		thread, err := service.GetSession(ctx, created.Session.ID)
+		return err == nil && len(thread.Events) > 0 && thread.Events[len(thread.Events)-1].Result != nil &&
+			thread.Events[len(thread.Events)-1].Result.TurnID != ""
+	}, 5*time.Second, time.Millisecond)
+	fake.session.turnResults <- errors.New("codex exited")
 }
 
 func TestRestartLeavesTheInterruptedTurnAFailureToRetry(t *testing.T) {

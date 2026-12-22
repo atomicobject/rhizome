@@ -204,7 +204,7 @@ func (s *Service) startQueuedTurn(session Session, record turnRecord, settings S
 		return err
 	}
 	text := turnText(record.message, s.currentProblems())
-	if record.retryOf != "" {
+	if record.retry {
 		// The failed turn reached the agent, so its resumed history may
 		// already hold this request and part of the work.
 		text = "[Rhizome retry] Your previous turn on the request below ended before it finished. Check what is already done, then continue.\n\n" + text
