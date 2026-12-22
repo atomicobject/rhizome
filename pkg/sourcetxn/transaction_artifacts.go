@@ -19,7 +19,10 @@ func createOwnedRepairArtifact(
 	content []byte,
 	mode os.FileMode,
 ) error {
-	created, err := writeExclusiveSyncedFile(path, content, mode)
+	created, err := writeExclusiveFile(path, content, mode, (*os.File).Sync)
+	if err == nil {
+		err = syncDirectory(filepath.Dir(path))
+	}
 	if err != nil {
 		if !created {
 			return err
@@ -32,6 +35,45 @@ func createOwnedRepairArtifact(
 			return errors.Join(err, removeErr)
 		}
 		return err
+	}
+	return nil
+}
+
+// createStagedArtifacts writes every backup and stage, then records them all in
+// one manifest update. After a crash in between, recovery adopts the exact files
+// the first manifest announced. On failure the manifest owns what was created.
+func createStagedArtifacts(dir string, manifest *Manifest, states []fileState, syncs transactionSyncs) error {
+	var parents []string
+	create := func(path string, content []byte, mode os.FileMode) error {
+		if path == "" {
+			return nil
+		}
+		created, err := writeExclusiveFile(path, content, mode, syncs.file)
+		if err != nil {
+			if created {
+				err = errors.Join(err, removeJustCreatedRepairArtifact(path))
+			}
+			return err
+		}
+		manifest.OwnedArtifacts = append(manifest.OwnedArtifacts, path)
+		parents = append(parents, filepath.Dir(path))
+		return nil
+	}
+	for i, state := range states {
+		if err := create(manifest.Entries[i].BackupPath, state.OriginalContent, state.OriginalMode); err != nil {
+			return err
+		}
+		if err := create(manifest.Entries[i].StagePath, state.FinalContent, state.FinalMode); err != nil {
+			return err
+		}
+	}
+	for _, parent := range sortedUnique(parents) {
+		if err := syncs.directory(parent); err != nil {
+			return err
+		}
+	}
+	if err := publishManifest(dir, *manifest, syncs); err != nil {
+		return fmt.Errorf("persist repair artifact ownership: %w", err)
 	}
 	return nil
 }

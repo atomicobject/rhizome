@@ -95,7 +95,7 @@ func (s *Service) BuildNoteIndexWorkFromSource(ctx context.Context, src NoteSour
 	// vault-relative authored identity resolved above rather than its original
 	// (possibly absolute) input spelling.
 	note.Path = relPath
-	mentions := s.resolveNoteMentions(ctx, intelPath, sections, content)
+	mentions, _ := s.resolveNoteMentions(ctx, intelPath, sections, content)
 
 	var docLinks []DocLink
 	if s.linker != nil {

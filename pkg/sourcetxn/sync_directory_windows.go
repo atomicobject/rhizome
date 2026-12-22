@@ -11,3 +11,8 @@ func syncDirectory(path string) error {
 	_, err := os.Lstat(path)
 	return err
 }
+
+func flushDirectory(path string) error { return syncDirectory(path) }
+
+// Every flush is durable on Windows, so order across drives needs nothing more.
+func sameDrive(string, []string) bool { return true }

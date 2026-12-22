@@ -46,7 +46,7 @@ func commitPreparedRepairTransaction(runCtx writerContext, prepared *preparedTra
 					return err
 				}
 			}
-			if err := syncDirectory(filepath.Dir(mustEntryAbs(prepared.Files, entry.Path))); err != nil {
+			if err := prepared.syncs.directory(filepath.Dir(mustEntryAbs(prepared.Files, entry.Path))); err != nil {
 				return err
 			}
 		} else {
@@ -77,7 +77,7 @@ func commitPreparedRepairTransaction(runCtx writerContext, prepared *preparedTra
 					return hooks.BeforeInstallDirectorySync(index, entry.Path)
 				}
 				return nil
-			})
+			}, prepared.syncs.directory)
 			if published {
 				prepared.Installed = index + 1
 			}
@@ -142,6 +142,9 @@ func commitPreparedRepairTransaction(runCtx writerContext, prepared *preparedTra
 		return nil
 	}
 	if err := runCtx.Lease.Validate(runCtx.VaultPath); err != nil {
+		return err
+	}
+	if err := prepared.syncs.order(prepared.Directory); err != nil {
 		return err
 	}
 	decisionErr := markRepairJournalCommitted(prepared.Directory)

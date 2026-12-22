@@ -275,10 +275,15 @@ func repairJournalDir(runCtx writerContext, transactionID string) (string, error
 }
 
 func writeRepairJournalManifest(dir string, manifest Manifest) error {
+	return publishManifest(dir, manifest, durableSyncs)
+}
+
+// publishManifest replaces the manifest and keeps it ahead of every later write.
+func publishManifest(dir string, manifest Manifest, syncs transactionSyncs) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create repair journal: %w", err)
 	}
-	if err := syncRepairJournalHierarchy(dir); err != nil {
+	if err := syncRepairJournalHierarchy(dir, syncs); err != nil {
 		return fmt.Errorf("sync repair journal root: %w", err)
 	}
 	manifest.Version = repairJournalVersion
@@ -294,19 +299,25 @@ func writeRepairJournalManifest(dir string, manifest Manifest) error {
 	}
 	encoded = append(encoded, '\n')
 	tmp := filepath.Join(dir, "manifest.json.tmp")
-	if err := writeSyncedFile(tmp, encoded, 0o600); err != nil {
+	if err := writeFile(tmp, encoded, 0o600, syncs.file); err != nil {
+		return err
+	}
+	if err := syncs.order(tmp); err != nil {
 		return err
 	}
 	if err := publishRepairJournalManifest(tmp, filepath.Join(dir, "manifest.json")); err != nil {
 		return fmt.Errorf("publish repair journal: %w", err)
 	}
-	return syncDirectory(dir)
+	if err := syncs.directory(dir); err != nil {
+		return err
+	}
+	return syncs.order(dir)
 }
 
-func syncRepairJournalHierarchy(dir string) error {
+func syncRepairJournalHierarchy(dir string, syncs transactionSyncs) error {
 	current := filepath.Dir(dir)
 	for i := 0; i < 3; i++ {
-		if err := syncDirectory(current); err != nil {
+		if err := syncs.directory(current); err != nil {
 			return err
 		}
 		current = filepath.Dir(current)
@@ -334,7 +345,14 @@ func readRepairJournalManifest(dir string) (Manifest, error) {
 }
 
 func markRepairJournalCommitted(dir string) error {
-	return writeSyncedFile(filepath.Join(dir, "COMMITTED"), []byte("committed\n"), 0o600)
+	// The transaction's one full sync: it persists the marker and every install
+	// and artifact flushed before it.
+	return writeFile(filepath.Join(dir, "COMMITTED"), []byte("committed\n"), 0o600, func(file *os.File) error {
+		if err := flushDirectory(dir); err != nil {
+			return err
+		}
+		return durableSyncs.file(file)
+	})
 }
 
 func verifyCommittedRepairJournal(runCtx writerContext, manifest Manifest) error {

@@ -127,7 +127,7 @@ func (e *QueryEmbedder) compute(ctx context.Context, text string) (QueryEmbeddin
 // embedOnce embeds a single text and returns the embedding.
 func embedOnce(ctx context.Context, provider embeddings.Provider, text string) (embeddings.Embedding, error) {
 	indexingperf.AddCount(ctx, indexingperf.ProviderCalls, 1)
-	vecs, err := provider.EmbedTexts(ctx, []string{text})
+	vecs, err := provider.EmbedTexts(embeddings.ForQuery(ctx), []string{text})
 	if err != nil {
 		return nil, err
 	}
