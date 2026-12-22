@@ -1,7 +1,7 @@
 ---
 summary: "Operational constraints for the SQLite store layer: shared single-writer mutex, retrying write transactions, DSN/pragma policy, domain-versioned migrations, FTS5 build tag, and store contracts."
 reference-kind: guide
-last-verified: 2026-12-20
+last-verified: 2026-12-22
 code-paths:
   - pkg/sqliteutil
   - pkg/indexstore
