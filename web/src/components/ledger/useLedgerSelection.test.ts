@@ -124,4 +124,21 @@ describe("useLedgerSelection with a stored value", () => {
     rerender({ ids, value: "c", onChange });
     expect(result.current.selected).toBe("c");
   });
+
+  it("keeps the last move when a view in a frame hears of the first one late", () => {
+    const onChange = vi.fn();
+    const ids = ["a", "b", "c"];
+    const { result, rerender } = render({ ids, value: null, onChange });
+
+    act(() => result.current.select("b"));
+    act(() => result.current.select("c"));
+    act(() => void vi.runAllTimers());
+    expect(onChange).toHaveBeenCalledTimes(2);
+
+    // Both reports are out before either comes back.
+    rerender({ ids, value: "b", onChange });
+    expect(result.current.selected).toBe("c");
+    rerender({ ids, value: "c", onChange });
+    expect(result.current.selected).toBe("c");
+  });
 });

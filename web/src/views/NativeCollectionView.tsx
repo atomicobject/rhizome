@@ -6,6 +6,7 @@ import type { JsonObject } from "../api/parse";
 import type { ViewCatalogEntry, ViewExecuteRequest, ViewTableRow } from "../api/types";
 import { recordId } from "../components/collectionRows";
 import { ConfiguredView } from "../components/ConfiguredView";
+import type { OpenMode } from "../components/useNoteTabs";
 import { viewErrorFromUnknown } from "./viewErrors";
 import { useValidationQuery, useViewExecutionQuery } from "../components/useNotesQueries";
 import {
@@ -26,6 +27,34 @@ import { preferenceScopeKey } from "../viewPreferences/types";
 import { notifyLocationChange } from "../components/locationStore";
 import { useRecordLocation } from "./recordLocation";
 import { recordsFilter, recordsFromViewParams, withoutRecords } from "./recordsFilter";
+
+/** Says why the record the address names is not open, and offers what can be done about it. */
+function UnopenedLink({
+  lookup,
+  found,
+  onOpen,
+}: {
+  lookup: ReturnType<typeof useViewExecutionQuery>;
+  found: boolean;
+  onOpen?: () => void;
+}) {
+  if (lookup.isFetching || (found && !onOpen)) return null;
+  const failed = lookup.isError;
+  const act = failed ? () => void lookup.refetch() : onOpen;
+
+  return (
+    <div className="configured-view__status" role="status">
+      {failed
+        ? "The linked record could not be read."
+        : `The linked record is not in this ${found ? "list" : "view"}.`}
+      {act && (
+        <button type="button" className="configured-view__status-action" onClick={act}>
+          {failed ? "Retry" : "Open it"}
+        </button>
+      )}
+    </div>
+  );
+}
 
 /** Query overrides naming fields or presets the view may no longer offer. */
 const FIELD_KEYS = ["filters", "filterPreset", "sort", "group", "columnField", "laneField"].map(
@@ -214,6 +243,13 @@ export function NativeCollectionView({
     services.readLifecycle,
   );
 
+  const linked = lookup.displayData?.rows.find(holds);
+
+  const openRow = (row: ViewTableRow, mode?: OpenMode) =>
+    services.onOpenNode
+      ? services.onOpenNode(row.ref, { beside: mode === "beside" })
+      : services.onOpenNote(publicWorkspaceRef(row.ref), mode);
+
   const validation = useValidationQuery(active);
 
   const scopes = useMemo(
@@ -242,11 +278,7 @@ export function NativeCollectionView({
       state={state}
       onStateChange={setState}
       onRefresh={() => void query.refetch()}
-      onOpenRow={(row, mode) =>
-        services.onOpenNode
-          ? services.onOpenNode(row.ref, { beside: mode === "beside" })
-          : services.onOpenNote(publicWorkspaceRef(row.ref), mode)
-      }
+      onOpenRow={openRow}
       editSession={query.displaySession}
       vaultKey={services.vaultKey}
       onStageOps={(ops) =>
@@ -256,9 +288,24 @@ export function NativeCollectionView({
       onOpenIssues={services.onOpenIssues}
       onStartEditing={services.onStartEditing}
       active={active}
-      location={{ ...location, row: lookup.displayData?.rows.find(holds) }}
+      location={{ ...location, row: linked }}
       context={context}
       preferenceSlot={preferenceSlot}
+      linkNotice={
+        record !== null &&
+        query.displayData?.rows.some(holds) === false && (
+          <UnopenedLink
+            lookup={lookup}
+            found={linked !== undefined}
+            // An empty list has no leaf for it to open in.
+            onOpen={
+              linked && query.displayData.rows.length === 0
+                ? () => openRow(linked, "activate")
+                : undefined
+            }
+          />
+        )
+      }
       notice={
         recordsKey && (
           <>

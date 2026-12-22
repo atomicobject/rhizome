@@ -54,8 +54,9 @@ export function useLedgerSelection({
   onChange?: (id: string | null, options: { replace: boolean }) => void;
 }): LedgerSelection {
   const [state, setState] = useState({ chosen: value, value });
-  // What the hook last reported, until it comes back as `value`.
-  const reported = useRef<string | null | undefined>(undefined);
+  // What the hook reported, oldest first, until each comes back as `value`. A view in a frame
+  // hears back later, so more than one can be on its way.
+  const reported = useRef<(string | null)[]>([]);
   // When the hook last reported, and the report that waits its turn.
   const report = useRef<{ at: number; send?: () => void }>({ at: 0 });
   // The record last open, the list it was in, and the last choice found in a list.
@@ -65,7 +66,7 @@ export function useLedgerSelection({
 
   if (value !== state.value) {
     // An echo of the hook's own change must not undo a later one.
-    if (value !== reported.current) chosen = value;
+    if (!reported.current.includes(value)) chosen = value;
     setState({ chosen, value });
   }
 
@@ -87,9 +88,11 @@ export function useLedgerSelection({
   });
 
   useEffect(() => {
+    const at = reported.current.indexOf(value);
+
     // The echo has arrived, or a choice from outside overrides a waiting report.
-    if (value === reported.current) reported.current = undefined;
-    else report.current.send = undefined;
+    if (at < 0) report.current.send = undefined;
+    reported.current = at < 0 ? [] : reported.current.slice(at + 1);
   }, [value]);
 
   useEffect(() => {
@@ -112,7 +115,7 @@ export function useLedgerSelection({
     pending.send = () => {
       pending.send = undefined;
       pending.at = Date.now();
-      reported.current = id;
+      reported.current.push(id);
       onChange(id, { replace });
     };
 

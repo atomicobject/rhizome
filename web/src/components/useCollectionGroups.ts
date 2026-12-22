@@ -8,6 +8,7 @@ import {
   collectionEntries,
   groupsHolding,
   openGroups,
+  recordId,
 } from "./collectionRows";
 import { groupIdentity } from "./ConfiguredViewSave";
 import {
@@ -133,12 +134,18 @@ export function useCollectionGroups(
   const ids = useMemo(() => [...entries.keys()], [entries]);
 
   const record = location?.record ?? null;
-  const lastRecord = useRef<string | null>(null);
+  const shown = useRef<string | null>(null);
 
-  // Only when the URL changes, so the reader can close the group again.
+  // Once for each record the URL names, when its row has been read, so the reader can close the
+  // group again.
   useLayoutEffect(() => {
-    if (record !== null && record !== lastRecord.current && !entries.has(record)) reveal(record);
-    lastRecord.current = record;
+    if (record === shown.current) return;
+
+    if (record === null || entries.has(record)) shown.current = record;
+    else if (rows.some((row) => recordId(row) === record)) {
+      shown.current = record;
+      reveal(record);
+    }
   });
 
   const selection = useCollectionSelection({

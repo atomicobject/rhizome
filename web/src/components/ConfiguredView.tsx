@@ -88,6 +88,8 @@ export type ConfiguredViewProps = {
   preferenceSlot?: string;
   /** A status line above the rows, such as why only some records show. */
   notice?: ReactNode;
+  /** Says why the record the address names is not open. */
+  linkNotice?: ReactNode;
 };
 
 /**
@@ -134,6 +136,7 @@ export function ConfiguredView({
   active = true,
   onViewSaved,
   notice,
+  linkNotice,
   context,
   preferenceSlot,
   location,
@@ -408,6 +411,7 @@ export function ConfiguredView({
           {notice}
         </div>
       )}
+      {linkNotice}
 
       {viewError ? (
         <ViewErrorStatus error={viewError} what={plural} onRetry={onRefresh} />

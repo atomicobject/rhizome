@@ -250,4 +250,36 @@ describe("NativeCollectionView records named on the URL", () => {
     expect(screen.queryByRole("link", { name: "Zulu Spec", current: true })).toBeNull();
     expect(screen.queryByRole("link", { name: "Alpha Spec", current: true })).toBeNull();
   });
+
+  it("offers a linked record that saved filters hide along with every other", async () => {
+    const path = "docs/specs/zulu.md";
+    const row = { ...secondRow, ref: { notePath: path, kind: "NOTE" }, path, title: "Zulu Spec" };
+    const onOpenNote = vi.fn();
+    preferenceServer(http).change(SCOPE, { "native.filters": [kept] });
+    http
+      .json("GET", "/api/v2/validate", { status: "never_ran", generation: 0 })
+      .on("POST", "/api/v1/validation/summaries", emptyValidationSummariesReply)
+      .on("POST", EXECUTE, (request) =>
+        jsonReply(
+          decodeJSONBody(request, isRequest).filters?.some(({ values }) => values?.includes(path))
+            ? execution([row])
+            : execution([]),
+        ),
+      );
+
+    renderWithQueryClient(
+      <NativeCollectionView
+        view={{ id: baseView.id, name: baseView.name }}
+        definition={baseView}
+        choice={{ id: baseView.id, viewId: baseView.id, name: "Table", renderer: "table" }}
+        context={{ kind: "standalone" }}
+        active
+        viewParams={`record=${encodeURIComponent(path)}`}
+        services={{ session: null, vaultKey: "vault", onOpenNote, onStageOps: vi.fn() }}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open it" }));
+    expect(onOpenNote).toHaveBeenCalledTimes(1);
+  });
 });
