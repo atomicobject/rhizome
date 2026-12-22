@@ -88,33 +88,39 @@ function syncSource(): void {
 
   let refused = false;
 
-  const stream = openReconnectingEventSource(getNodeEventsUrl(refs), (source, reconnected) => {
-    let opened = reconnected;
-    source.onopen = () => {
-      if (stream !== activeStream) return;
+  const stream = openReconnectingEventSource(
+    getNodeEventsUrl(refs),
+    (source, reconnected, resumed) => {
+      let opened = reconnected;
 
-      if (opened) dispatchStaleAll();
-      opened = true;
-      refused = false;
-    };
+      if (resumed) refused = false;
 
-    // One node deleted meanwhile makes the server refuse the whole stream, so
-    // catch up without it, once rather than on every retry.
-    source.onerror = () => {
-      if (stream !== activeStream || !reconnected || refused) return;
+      source.onopen = () => {
+        if (stream !== activeStream) return;
 
-      if (source.readyState !== EVENT_SOURCE_CLOSED) return;
-      refused = true;
-      dispatchStaleAll();
-    };
+        if (opened) dispatchStaleAll();
+        opened = true;
+        refused = false;
+      };
 
-    source.onmessage = (message) => {
-      if (stream !== activeStream) return;
-      const event = decodeJson(message.data, isNodeEvent);
+      // One node deleted meanwhile makes the server refuse the whole stream, so
+      // catch up without it: once after each time away, not on every retry.
+      source.onerror = () => {
+        if (stream !== activeStream || !reconnected || refused) return;
 
-      if (event) dispatch(event);
-    };
-  });
+        if (source.readyState !== EVENT_SOURCE_CLOSED) return;
+        refused = true;
+        dispatchStaleAll();
+      };
+
+      source.onmessage = (message) => {
+        if (stream !== activeStream) return;
+        const event = decodeJson(message.data, isNodeEvent);
+
+        if (event) dispatch(event);
+      };
+    },
+  );
 
   activeStream = stream;
 }

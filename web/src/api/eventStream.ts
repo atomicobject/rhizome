@@ -6,7 +6,7 @@ const RECONNECT_DELAY_MS = 3_000;
 export const EVENT_SOURCE_CLOSED = 2;
 
 /** The part of an open stream that its page's visibility drives. */
-type PageStream = { release: () => void; resume: () => void };
+type PageStream = { settle: () => void; resume: () => void };
 
 const pageStreams = new Set<PageStream>();
 
@@ -31,9 +31,9 @@ function takeStreams() {
   for (const stream of pageStreams) stream.resume();
 }
 
-/** Closes the streams a hidden page kept only because they were busy. Call it when one stops being busy. */
-export function releaseIdleStreams() {
-  if (yielded) for (const stream of pageStreams) stream.release();
+/** Leaves a hidden page only its busy streams. Call it when one starts or stops being busy. */
+export function settleStreams() {
+  if (yielded) for (const stream of pageStreams) stream.settle();
 }
 
 /**
@@ -48,6 +48,7 @@ function joinPages() {
   if (pages || typeof BroadcastChannel === "undefined") return;
   pages = new BroadcastChannel("rhizome-event-streams");
   let takeOver: ReturnType<typeof setTimeout> | undefined;
+  let left = false;
 
   pages.addEventListener("message", ({ data }: MessageEvent<string>) => {
     if (pageState() === "shown") {
@@ -67,17 +68,23 @@ function joinPages() {
     } else if (data === "hidden" || data === "shown" || data < claim) {
       clearTimeout(takeOver);
       yielded = true;
-      releaseIdleStreams();
+      settleStreams();
     }
   });
 
   document.addEventListener("visibilitychange", () => {
-    announce();
+    if (pageState() === "shown") {
+      left = false;
+      takeStreams();
+    }
 
-    if (pageState() === "shown") takeStreams();
+    // A page that navigates away hides after it left; saying so would stop the takeover.
+    if (!left) announce();
   });
 
   window.addEventListener("pagehide", () => {
+    left = true;
+
     if (!yielded && pageStreams.size > 0) pages?.postMessage("left");
   });
 }
@@ -86,20 +93,21 @@ function joinPages() {
  * Opens an EventSource that reopens after the browser gives up on it. Browsers
  * retry network errors on their own but close for good on an HTTP error, which
  * is what a proxy answers while the Rhizome server restarts. `setup` wires each
- * new source; `reconnected` is true for every source after the first. A hidden
+ * new source; `reconnected` is true for every source after the first, and
+ * `resumed` for one opened after a hidden page gave the stream up. A hidden
  * page's stream may close until the page is shown again, unless `busy` says it
- * is still needed; call `releaseIdleStreams` when that ends.
+ * is still needed; call `settleStreams` when that changes.
  */
 export function openReconnectingEventSource(
   url: string | (() => string),
-  setup: (source: EventSource, reconnected: boolean) => void,
+  setup: (source: EventSource, reconnected: boolean, resumed: boolean) => void,
   busy: () => boolean = () => false,
 ): () => void {
   let current: EventSource | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
 
-  const connect = (reconnected: boolean) => {
+  const connect = (reconnected: boolean, resumed = false) => {
     const source = new EventSource(isCallable(url) ? url() : url);
     current = source;
     source.addEventListener?.("error", () => {
@@ -108,7 +116,7 @@ export function openReconnectingEventSource(
       // long outage ever makes the polling noticeable.
       timer = setTimeout(() => connect(true), RECONNECT_DELAY_MS);
     });
-    setup(source, reconnected);
+    setup(source, reconnected, resumed);
   };
 
   const close = () => {
@@ -117,14 +125,11 @@ export function openReconnectingEventSource(
     current = null;
   };
 
-  const pageStream: PageStream = {
-    release: () => {
-      if (!busy()) close();
-    },
-    resume: () => {
-      if (!current) connect(true);
-    },
+  const resume = () => {
+    if (!current) connect(true, true);
   };
+
+  const pageStream: PageStream = { resume, settle: () => (busy() ? resume() : close()) };
 
   joinPages();
   pageStreams.add(pageStream);

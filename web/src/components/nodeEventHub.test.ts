@@ -148,6 +148,26 @@ describe("nodeEventHub", () => {
     }
   });
 
+  it("marks nodes stale after each time hidden, though the server refuses the stream", async () => {
+    const listener = vi.fn();
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+    const otherPage = new BroadcastChannel("rhizome-event-streams");
+    subscribe([firstRef], listener);
+
+    for (const times of [1, 2]) {
+      visibility.mockReturnValue("hidden");
+      otherPage.postMessage("shown");
+      await vi.waitFor(() => expect(FakeEventSource.latest().closed).toBe(true));
+      visibility.mockReturnValue("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+      FakeEventSource.latest().fail();
+      expect(listener).toHaveBeenCalledTimes(times);
+    }
+
+    otherPage.close();
+    visibility.mockRestore();
+  });
+
   it("reopens a stream the browser gave up on and marks its nodes stale", () => {
     vi.useFakeTimers();
 

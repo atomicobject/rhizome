@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { withFakeEventSource } from "../test/fakeEventSource";
-import { openReconnectingEventSource, releaseIdleStreams } from "./eventStream";
+import { openReconnectingEventSource, settleStreams } from "./eventStream";
 
 describe("streams across pages", () => {
   const sources = withFakeEventSource();
@@ -35,7 +35,7 @@ describe("streams across pages", () => {
 
     show("visible");
     expect(sources.instances).toHaveLength(2);
-    expect(setup).toHaveBeenLastCalledWith(sources.latest(), true);
+    expect(setup).toHaveBeenLastCalledWith(sources.latest(), true, true);
     stop();
     expect(sources.latest().closed).toBe(true);
   });
@@ -58,8 +58,12 @@ describe("streams across pages", () => {
     expect(busyStream.closed).toBe(false);
 
     busy = false;
-    releaseIdleStreams();
+    settleStreams();
     expect(busyStream.closed).toBe(true);
+
+    busy = true;
+    settleStreams();
+    expect(sources.latest()).toMatchObject({ url: "/events", closed: false });
     stop();
     idle();
   });
@@ -73,7 +77,7 @@ describe("streams across pages", () => {
 
     otherPage.postMessage("left");
     await vi.waitFor(() => expect(sources.instances).toHaveLength(2), 3_000);
-    expect(setup).toHaveBeenLastCalledWith(sources.latest(), true);
+    expect(setup).toHaveBeenLastCalledWith(sources.latest(), true, true);
     await vi.waitFor(() => expect(heard.at(-1)).toMatch(/^claim/));
 
     otherPage.postMessage("claim 1");
@@ -87,13 +91,20 @@ describe("streams across pages", () => {
 
   it("says when the page holding the streams leaves", async () => {
     const stop = openReconnectingEventSource("/events", () => {});
+    await vi.waitFor(() => expect(heard).toEqual(["shown"]));
     window.dispatchEvent(new Event("pagehide"));
-    await vi.waitFor(() => expect(heard).toContain("left"));
+    // A page that navigates away hides after `pagehide`, and must not say so.
+    show("hidden");
+    otherPage.postMessage("shown");
+    await vi.waitFor(() => expect(sources.latest().closed).toBe(true));
+    expect(heard).toEqual(["shown", "left"]);
 
+    show("visible");
     show("hidden");
     otherPage.postMessage("shown");
     await vi.waitFor(() => expect(sources.latest().closed).toBe(true));
     heard.length = 0;
+    // It holds none now, so nobody needs to take over.
     window.dispatchEvent(new Event("pagehide"));
     show("visible");
     await vi.waitFor(() => expect(heard).toEqual(["shown"]));
