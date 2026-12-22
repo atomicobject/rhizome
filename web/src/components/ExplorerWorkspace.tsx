@@ -48,6 +48,14 @@ type ExplorerWorkspaceProps = {
 const folderAncestors = (path: string) =>
   path.split("/").map((_, index, parts) => parts.slice(0, index + 1).join("/"));
 
+function GraphLoading() {
+  return (
+    <div className="graph-notice" role="status">
+      <div className="graph-notice-body">Loading the graph…</div>
+    </div>
+  );
+}
+
 export function ExplorerWorkspace({
   vaultName,
   sidebarTitle,
@@ -431,10 +439,7 @@ export function ExplorerWorkspace({
           <section className="explorer-focus" aria-label="Graph">
             <div className="explorer-focus__body">
               {graphQuery.isPending && !graphQuery.data ? (
-                <div className="graph-notice" role="status">
-                  <div className="graph-notice-title">Loading graph</div>
-                  <div className="graph-notice-body">Preparing graph workspace…</div>
-                </div>
+                <GraphLoading />
               ) : offGraph ? (
                 <div className="graph-notice" role="status">
                   <div className="graph-notice-title">Not in the graph</div>
@@ -446,20 +451,20 @@ export function ExplorerWorkspace({
                 </div>
               ) : graphQuery.isError && !graphQuery.data ? (
                 <div className="graph-notice" role="alert">
-                  <div className="graph-notice-title">Graph unavailable</div>
-                  <button type="button" className="button" onClick={() => graphQuery.refetch()}>
-                    Retry
-                  </button>
+                  <div className="graph-notice-title">Could not load the graph</div>
+                  <div className="graph-notice-body">
+                    {graphQuery.error.message}{" "}
+                    <button
+                      type="button"
+                      className="rz-text-button"
+                      onClick={() => graphQuery.refetch()}
+                    >
+                      Retry
+                    </button>
+                  </div>
                 </div>
               ) : (
-                <Suspense
-                  fallback={
-                    <div className="graph-notice">
-                      <div className="graph-notice-title">Loading graph</div>
-                      <div className="graph-notice-body">Preparing graph workspace…</div>
-                    </div>
-                  }
-                >
+                <Suspense fallback={<GraphLoading />}>
                   <GraphView
                     nodes={searchNodes}
                     edges={drawn.edges}
