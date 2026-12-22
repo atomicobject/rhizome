@@ -6,7 +6,7 @@ name: "Typed reads during startup indexing"
 created-at: "2026-12-22T15:52:26Z"
 closed-at: "2026-12-22T16:32:03Z"
 status: complete
-pull-requests: []
+pull-requests: ["#307"]
 summary: "Keep typed views usable while startup indexing runs: ignore label-only schema edits, publish the ontology before code, and wait briefly for a pending publication."
 governing-specs: ["[[docs/specs/technical/public-api-graphql-rest-contract|SPEC-0057]]", "[[docs/specs/technical/ontology-indexed-read-model-contract|SPEC-0040]]"]
 ---
@@ -90,6 +90,7 @@ The first start after upgrading rebuilds the ontology once, because the material
 | 2 | Codex GPT-6.3 Astra (xhigh) | `92b59e0c8` | `CHANGES` | R1 to R6 resolved for their original cases. R7 (blocker): the Section fix changes fields for the same schema hash, so the materialization version moves to 33. R8: a failed lookup during the refresh now fails the run, so recovery repairs it. R9: a request that waited checks the schema on disk again before it runs. R10: comments between label arguments no longer count as a schema change. R11: comment corrected. |
 | 3 | Codex GPT-6.3 Astra (xhigh) | `8c3394845` | `CHANGES` | R7 to R11 resolved. R12: a label edit during the wait left the current user unresolved; the request now keeps the schema it was prepared with. R13: schema admission reads the files again on every check, so a selected-note read that waited is covered (0.18 ms per check). R14: a label line after a comment no longer causes a rebuild. |
 | 4 | Codex GPT-6.3 Astra (xhigh) | `18740594d` | `APPROVE` | R12 to R14 resolved. R15 (nit): a label placed before another directive on an indented line after a comment still causes one extra rebuild. Left as is, because the layout is unusual and the cost is one rebuild. R16 (nit): two test callbacks could hang if a file write failed. Fixed. |
+| 5 | Greptile CLI (`greptile review --json`) | `0877ed4fd` | `5/5` | No comments. |
 
 ## Deviations
 
