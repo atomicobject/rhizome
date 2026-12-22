@@ -184,10 +184,8 @@ test("fresh fragment navigation selects the requested node after its old body wa
     window.history.pushState({}, "", "/notes?note=notes%2Fspecs%2Fsearch-rewrite.md#%5Estory-001");
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
-  await expect(page.locator(".ontology-identity__title:visible")).toHaveText(
-    "Stable typed retrieval",
-  );
-  await expect(page.getByRole("navigation", { name: "Node path" })).toContainText("Search Rewrite");
+  await expect(page.locator(".rz-leaf-title:visible")).toHaveText("Stable typed retrieval");
+  await expect(page.locator(".record-page__note-title:visible")).toHaveText("Search Rewrite");
 });
 
 test("keeps collection filters when an older note body is restored", async ({ page }) => {
@@ -262,10 +260,8 @@ test("keeps an active editor and its undo history when more than five other note
 }) => {
   await installNotes(page);
   await page.goto("/notes?note=notes%2Fspecs%2Fsearch-rewrite.md#%5Estory-001");
-  await expect(page.locator(".ontology-identity__title:visible")).toHaveText(
-    "Stable typed retrieval",
-  );
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(page.locator(".rz-leaf-title:visible")).toHaveText("Stable typed retrieval");
+  await page.getByRole("button", { name: "Edit fields", exact: true }).click();
   const editor = page.getByRole("textbox", { name: "Narrative markdown" });
   await expect(editor).toBeVisible();
   const originalText = (await editor.locator(".cm-line").allTextContents()).join("\n");

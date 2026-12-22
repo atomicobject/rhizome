@@ -17,7 +17,7 @@ test("reveals diagram source in Markdown editing without changing the note", asy
   const before = await (await page.request.get(fileURL)).json();
   await page.goto("/notes?note=notes%2Fmermaid-note.md");
   const pane = page.getByRole("article").first();
-  await chooseView(pane, "Markdown");
+  await chooseView(page, "Markdown");
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   const diagrams = pane.locator(".mermaid-block--editor");
   await expect(diagrams).toHaveCount(3);

@@ -24,7 +24,8 @@ test("phone reader keeps a narrative draft and its actions through rotation", as
   await expect(save).toBeInViewport({ ratio: 0.99 });
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Discard", exact: true }).tap();
-  await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+  // The record's foot has room for the whole name on its side.
+  await expect(page.getByRole("button", { name: "Edit fields", exact: true })).toBeEnabled();
 });
 
 test("a phone can move a board card by tapping a destination", async ({ page }) => {
