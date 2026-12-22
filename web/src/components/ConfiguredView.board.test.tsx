@@ -8,6 +8,8 @@ import { ConfiguredViewBoard } from "./ConfiguredViewBoard";
 import {
   baseView,
   boardExecution,
+  configuredCardLayout,
+  inLeaf,
   openViewOptions,
   rendererProps,
   renderView,
@@ -321,6 +323,29 @@ describe("ConfiguredViewBoard", () => {
     expect(screen.getByLabelText("Board lanes")).toHaveValue("none");
     openViewOptions();
     expect(screen.queryByRole("button", { name: "Columns" })).not.toBeInTheDocument();
+  });
+
+  it("lists an authored card's inline field in the open record, which no column offers", () => {
+    const result = boardExecution();
+    const field = "inline.estimate";
+    result.card = { ...configuredCardLayout, fields: [{ field, label: "Estimate" }] };
+    result.capabilities?.push({
+      key: field,
+      label: "Estimate",
+      sortable: false,
+      groupable: false,
+    });
+
+    for (const row of result.rows) row.fields = { ...row.fields, inline: { estimate: "5 days" } };
+    result.view = {
+      ...baseView,
+      availableVariants: ["table", "kanban"],
+      variants: { ...baseView.variants, kanban: { columnField: "frontmatter.spec-status" } },
+    };
+    renderView({ view: result.view, execution: result, state: { variant: "kanban" } });
+
+    fireEvent.click(plannedTitle());
+    expect(inLeaf().getByText("5 days")).toBeVisible();
   });
 });
 
