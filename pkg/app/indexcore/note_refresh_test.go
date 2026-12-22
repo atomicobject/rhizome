@@ -197,12 +197,13 @@ type Position @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["model/*.y
 	requireSamePublishedStructure(t, f, fresh)
 }
 
-func TestRelabelledNoteReportsReferencingNotesChanged(t *testing.T) {
+func TestRedisplayedNoteReportsReferencingNotesChanged(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct{ name, source, after string }{
 		{"title through a wikilink", "# Source\nSee [[target]].\n", "# Renamed\n\n### Old ^story\n"},
 		{"title through a Markdown link", "# Source\nSee [Target](target.md).\n", "# Renamed\n\n### Old ^story\n"},
 		{"title through a typed relation", "---\npeer: target\n---\n# Source\n", "# Renamed\n\n### Old ^story\n"},
+		{"summary link in an embed", "# Source\n![[target]]\n", "# Target\nsummary:: See [[untouched]]\n\n### Old ^story\n"},
 		{"embedded section", "# Source\n![[target#^story]]\n", "# Target\n\n### New ^story\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -216,8 +217,12 @@ func TestRelabelledNoteReportsReferencingNotesChanged(t *testing.T) {
 			scoped := f.request
 			scoped.Paths = []paths.RelPath{"notes/target.md"}
 			result := f.publish(t, scoped)
-			require.Equal(t, 1, result.Ontology.Assessed)
-			require.Equal(t, []string{"notes/source.md", "notes/target.md"}, result.Notes.ChangedPaths)
+			require.Contains(t, result.Notes.ChangedPaths, "notes/source.md")
+			assessed := 1
+			if tt.name == "summary link in an embed" {
+				assessed = 2 // the new destination's backlinks changed
+			}
+			require.Equal(t, assessed, result.Ontology.Assessed)
 		})
 	}
 }

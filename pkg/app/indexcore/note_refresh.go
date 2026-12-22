@@ -49,7 +49,7 @@ func (d Discovery) inPlaceCandidates(request Request, plan noteownership.Transit
 type inPlaceRefresh struct {
 	paths       []string
 	relinked    []string // other notes that gained or lost a link
-	relabelled  []string // edited notes whose title or fragment targets changed
+	redisplayed []string // edited notes whose title, fragment targets or links changed
 	metadata    *notemeta.MetadataDelta
 	transitions []sqlite.OwnershipTransition
 }
@@ -92,7 +92,7 @@ func prepareInPlaceNoteRefreshBatch(ctx context.Context, request Request, store 
 	if !slices.Equal(deltaPaths, candidatePaths) {
 		return none, nil
 	}
-	relinked, err := relinkedNotes(ctx, store, candidatePaths, delta)
+	relinked, linkers, err := relinkedNotes(ctx, store, candidatePaths, delta)
 	if err != nil {
 		return none, err
 	}
@@ -101,24 +101,25 @@ func prepareInPlaceNoteRefreshBatch(ctx context.Context, request Request, store 
 		return none, err
 	}
 	before, after := fragmentTargets(targets), fragmentTargets(delta.FragmentTargets)
-	var relabelled []string
+	redisplayed := linkers
 	for _, n := range delta.Notes {
 		if n.Title != rows[n.Path].Title || !slices.Equal(before[n.Path], after[n.Path]) {
-			relabelled = append(relabelled, n.Path)
+			redisplayed = append(redisplayed, n.Path)
 		}
 	}
 	for i := range transitions {
 		transitions[i].RefreshInPlace = true
 	}
-	return inPlaceRefresh{paths: candidatePaths, relinked: relinked, relabelled: relabelled, metadata: delta, transitions: transitions}, nil
+	return inPlaceRefresh{paths: candidatePaths, relinked: relinked, redisplayed: redisplayed, metadata: delta, transitions: transitions}, nil
 }
 
 // relinkedNotes lists the notes outside candidatePaths that the delta adds or
-// removes a link to. Their published backlinks change with it.
-func relinkedNotes(ctx context.Context, store *sqlite.Store, candidatePaths []string, delta *notemeta.MetadataDelta) ([]string, error) {
+// removes a link to, whose published backlinks change with it, and the edited
+// notes that hold those links.
+func relinkedNotes(ctx context.Context, store *sqlite.Store, candidatePaths []string, delta *notemeta.MetadataDelta) (relinked, linkers []string, err error) {
 	prior, err := store.GraphDocNoteEdgesBySources(ctx, candidatePaths)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	type link struct{ src, dst string }
 	before, after := make(map[link]bool, len(prior)), make(map[link]bool, len(prior))
@@ -130,21 +131,21 @@ func relinkedNotes(ctx context.Context, store *sqlite.Store, candidatePaths []st
 			after[link{edge.SrcPath, edge.DstPath}] = true
 		}
 	}
-	changed := map[string]struct{}{}
+	changed, sources := map[string]struct{}{}, map[string]struct{}{}
 	for l := range before {
 		if !after[l] {
-			changed[l.dst] = struct{}{}
+			changed[l.dst], sources[l.src] = struct{}{}, struct{}{}
 		}
 	}
 	for l := range after {
 		if !before[l] {
-			changed[l.dst] = struct{}{}
+			changed[l.dst], sources[l.src] = struct{}{}, struct{}{}
 		}
 	}
 	for _, path := range candidatePaths {
 		delete(changed, path)
 	}
-	return sortedSet(changed), nil
+	return sortedSet(changed), sortedSet(sources), nil
 }
 
 func fragmentTargets(rows []sqlite.NoteFragmentTargetRow) map[string][]string {
@@ -159,7 +160,7 @@ func fragmentTargets(rows []sqlite.NoteFragmentTargetRow) map[string][]string {
 }
 
 // notesReferencing lists the notes that link to or from paths, by any link or
-// typed relation. They can display the titles and sections of those notes.
+// typed relation. They can display those notes' titles and content.
 func notesReferencing(ctx context.Context, store *sqlite.Store, paths []string) ([]string, error) {
 	if len(paths) == 0 {
 		return nil, nil

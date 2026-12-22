@@ -445,7 +445,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	}
 	ontologyQueue.applyChangedPaths(&result)
 	// Open views of these notes must refresh, though their rows are unchanged.
-	referencing, err := notesReferencing(ctx, store, inPlace.relabelled)
+	referencing, err := notesReferencing(ctx, store, inPlace.redisplayed)
 	if err != nil {
 		return result, err
 	}
