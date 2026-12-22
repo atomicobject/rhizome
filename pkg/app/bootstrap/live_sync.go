@@ -64,7 +64,7 @@ func (rt *LiveRuntime) SyncWatcher(ctx context.Context) error {
 	if err := w.awaitOwnershipBatch(ctx); err != nil {
 		return err
 	}
-	changed, waiting, err = rt.sourceChanges(ctx, w)
+	changed, waiting, err = rt.sharedSourceChanges(ctx, w, rt.sourceChecks.Load())
 	if errors.Is(err, errSourceRowsUnpublished) || (err == nil && (len(changed) > 0 || waiting)) {
 		return ErrWatcherPending
 	}
@@ -95,6 +95,10 @@ func (rt *LiveRuntime) sharedSourceChanges(ctx context.Context, w *unifiedSemant
 		defer func() { <-rt.sourceCheckSlot }()
 	case <-ctx.Done():
 		return nil, false, ctx.Err()
+	}
+	// Both cases can be ready at once.
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
 	}
 	if rt.cleanSourceCheck > begun {
 		return nil, false, nil
