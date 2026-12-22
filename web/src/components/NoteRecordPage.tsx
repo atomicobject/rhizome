@@ -408,7 +408,7 @@ export function NoteRecordPage({
               key={entry.id}
               id={entry.id}
               title={entry.title}
-              wrap={entry.item}
+              wrap
               mark={
                 <RecordMark
                   entry={entry}

@@ -89,6 +89,10 @@
   font: 600 var(--fs-md) / 22px var(--font-sans);
 }
 
+.record-page__body .body-narrative + .body-section {
+  margin-top: 24px;
+}
+
 .record-page__body .body-narrative > ul:only-child,
 .record-page__body .body-narrative > ol:only-child {
   padding: 0;

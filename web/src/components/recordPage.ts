@@ -24,7 +24,6 @@ export type RecordEntry = {
   id: string;
   ref: NodeRef;
   title: string;
-  item: boolean;
   status?: string;
   done?: boolean;
 };
@@ -127,7 +126,6 @@ export function bandRecords(
       id: recordId(record.ref),
       ref: record.ref,
       title: entryTitle(record, known),
-      item: record.item,
       status: record.status,
       done: record.done,
     });
