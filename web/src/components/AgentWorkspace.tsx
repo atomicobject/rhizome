@@ -19,7 +19,7 @@ import { AgentSessions, isWaiting, isWorking, SESSIONS_PATH } from "./agent/Agen
 import { HeaderTool } from "./ConfiguredViewHeader";
 import { sectionStatus } from "./ledger";
 import { AgentStatusHeader } from "./agent/AgentStatusHeader";
-import { AgentTimeline } from "./agent/AgentTimeline";
+import { Transcript } from "./agent/Transcript";
 import { SubagentBar, SubagentRail } from "./agent/SubagentPanel";
 import { nodesByTurn, openRequests, ownFlow } from "./agent/subagentTree";
 import { SubagentView } from "./agent/SubagentView";
@@ -28,11 +28,9 @@ import { upsertListedSession, useAgentThread } from "./agent/useAgentThread";
 import { useSubagentTree } from "./agent/useSubagentTree";
 import { isDraftBlank } from "./chat/chatDraft";
 import {
-  openSidebarTab,
   removeSessionFromSidebarTabs,
   useChatReturnTo,
   useSidebarSessionIDs,
-  setChatReturnTo,
   promoteSidebarTab,
   beginChatSend,
   cancelChatSend,
@@ -54,8 +52,9 @@ import {
   useChatDraft,
   useChatPane,
 } from "./chat/chatSession";
+import { openChatBeside } from "./chat/openBeside";
 import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
-import { toggleChat, useMediaQuery } from "./shellPanes";
+import { useMediaQuery } from "./shellPanes";
 import { WorkbenchSidebar } from "./WorkbenchSidebar";
 
 /** The session a link asked for, as `/agent?session=<id>`. */
@@ -145,6 +144,7 @@ export function AgentWorkspace({
     isSending,
     sendingID,
     send,
+    retry: retryTurn,
   } = useAgentThread(selectedID, describeAgentPage, tree.applyEvent);
 
   // The root's own transcript; its CLI's subagents show as cards.
@@ -521,7 +521,6 @@ export function AgentWorkspace({
             session={selectedSession}
             harness={harness}
             status={status}
-            messageCount={messages.length}
             lead={
               window.history.state?.from === "sessions" && (
                 <>
@@ -552,20 +551,10 @@ export function AgentWorkspace({
                     returnTo
                       ? "Back to note"
                       : sidebarIDs.has(selectedID)
-                        ? "In sidebar"
+                        ? "Show in sidebar"
                         : "Open in sidebar"
                   }
-                  onClick={() => {
-                    if (selectedID)
-                      openSidebarTab({ sessionID: selectedID, title: selectedSession?.title });
-                    toggleChat(false);
-
-                    if (returnTo) {
-                      setChatReturnTo("");
-                      window.history.pushState({}, "", returnTo);
-                      notifyLocationChange();
-                    }
-                  }}
+                  onClick={() => openChatBeside(selectedID ? selectedSession : null, returnTo)}
                 />
               ) : null
             }
@@ -640,9 +629,11 @@ export function AgentWorkspace({
                         }}
                       />
                     ) : null}
-                    <AgentTimeline
+                    <Transcript
                       messages={messages}
                       events={events}
+                      running={isSending || Boolean(selectedSession?.turnRunning)}
+                      onRetry={selectedSession?.readOnly ? undefined : retryTurn}
                       subagents={{
                         byTurn: nodesByTurn(tree.nodes, selectedID),
                         nodes: tree.nodes,

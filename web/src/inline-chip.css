@@ -4,7 +4,7 @@
   --chip-ink: var(--info-ink);
   display: inline-flex;
   max-width: 100%;
-  align-items: center;
+  align-items: baseline;
   gap: 0.22em;
   color: var(--chip-ink);
   font-weight: 500;

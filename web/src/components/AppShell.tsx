@@ -40,6 +40,7 @@ import { FinderQuickOpen, openFinder } from "./FinderQuickOpen";
 import { StarterReadiness } from "./StarterReadiness";
 import { IndexReadyBanner } from "./IndexReadyBanner";
 import { KeyboardShortcuts, typingIn } from "./KeyboardShortcuts";
+import { rememberPageBesideChat } from "./chat/openBeside";
 import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
 import { NotesShell } from "./NotesShell";
 import { TypeLabelsProvider } from "./typeLabels";
@@ -497,6 +498,10 @@ export function AppShell() {
       : null;
 
   const [notesVisited, setNotesVisited] = useState(route === "notes");
+
+  useEffect(() => {
+    if (!hasOwnChat(route)) rememberPageBesideChat(snapshot.pathname + snapshot.search);
+  }, [route, snapshot.pathname, snapshot.search]);
 
   // The Chat-only pane leaves the section about 640px beside the sidebar.
   const workbenchSidebar = useWorkbenchSidebar();

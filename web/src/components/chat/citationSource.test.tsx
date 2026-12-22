@@ -14,9 +14,10 @@ import { baseView, firstRow, inLeaf, secondRow } from "../ConfiguredView.testFix
 import { summaryRow, typeExecution, typeView } from "../ConfiguredView.typeFixtures";
 import { notifyLocationChange, useLocationSnapshot } from "../locationStore";
 import type { ChatCitation } from "./citation";
-import { CitationSourceStatus, MessageCitations } from "./CitationParts";
+import { CitationSourceStatus } from "./CitationParts";
 import { matchQuote } from "./citationMatches";
 import { openCitationSource, settleTiming } from "./citationSource";
+import { UserMessage } from "./UserMessage";
 
 describe("matchQuote", () => {
   it("finds a quote whose line breaks differ from the page", () => {
@@ -64,7 +65,16 @@ function Page({ citations, children }: { citations: ChatCitation[]; children?: R
     <>
       <div className="app-shell__main">{children}</div>
       <aside data-right-pane>
-        <MessageCitations citations={citations} />
+        <UserMessage
+          message={{
+            id: 1,
+            sessionId: "agt-1",
+            role: "user",
+            content: "",
+            createdAt: captured,
+            citations,
+          }}
+        />
       </aside>
       <CitationSourceStatus />
     </>

@@ -189,7 +189,7 @@ describe("citing into chat", () => {
 
     await screen.findByRole("button", { name: "Send" });
     fireEvent.change(composer(), { target: { value: "Question one" } });
-    fireEvent.click(screen.getByRole("button", { name: "New chat tab" }));
+    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
     expect(composer()).toHaveValue("");
     act(() => attachToChat([callNotes]));
     fireEvent.change(composer(), { target: { value: "Question two" } });
@@ -215,7 +215,8 @@ describe("citing into chat", () => {
     expect(screen.getByRole("button", { name: "Citation 1: We confirmed Friday" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Citation 1: Review date" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Close Pilot review tab" }));
-    expect(tabs()).toHaveLength(1);
+    // One chat needs no row of tabs.
+    expect(screen.queryByRole("tablist", { name: "Open chats" })).toBeNull();
     expect(http.count("DELETE", "/api/agent/sessions/agt-1")).toBe(0);
     fireEvent.click(screen.getByRole("button", { name: "Open in Agent" }));
     expect(window.history.state).toMatchObject({

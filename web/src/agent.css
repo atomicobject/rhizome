@@ -2,6 +2,7 @@
 @import "./agent-subagents.css";
 @import "./agent-citations.css";
 @import "./inline-chip.css";
+@import "./transcript.css";
 
 /* The session list sits in the shared workbench sidebar (SPEC-0128) and the
    chat in its inset panel. */
@@ -36,79 +37,6 @@
   font-size: var(--fs-sm);
 }
 
-/* The composer's agent controls and notice, and the subagent views (in
-   agent-subagents.css), style their own buttons. Keep :not() inside :where()
-   so the fallback never out-specifics classed rows like .agent-session__open. */
-.agent-workspace
-  button:where(
-    :not(
-      .button,
-      .agent-session__open,
-      .sidebar-nav__row,
-      .rz-ledger button,
-      .agents-switch button,
-      .agent-examples button,
-      .agent-composer button,
-      .attention-dock button,
-      .subagent-block button,
-      .subagent-bar button,
-      .subagent-rail button,
-      .subagent-view button,
-      .delivery-card button,
-      .view-header button
-    )
-  ) {
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r);
-  background: var(--surface);
-  padding: 6px 10px;
-  cursor: pointer;
-}
-
-.agent-workspace
-  button:where(
-    :not(
-      .button,
-      .agent-session__open,
-      .sidebar-nav__row,
-      .rz-ledger button,
-      .agents-switch button,
-      .agent-examples button,
-      .agent-composer button,
-      .attention-dock button,
-      .subagent-block button,
-      .subagent-bar button,
-      .subagent-rail button,
-      .subagent-view button,
-      .delivery-card button
-    )
-  ):hover {
-  border-color: var(--text-faint);
-  background: var(--bg-tint);
-}
-
-.agent-workspace
-  button:where(
-    :not(
-      .button,
-      .agent-session__open,
-      .sidebar-nav__row,
-      .rz-ledger button,
-      .agents-switch button,
-      .agent-examples button,
-      .agent-composer button,
-      .attention-dock button,
-      .subagent-block button,
-      .subagent-bar button,
-      .subagent-rail button,
-      .subagent-view button,
-      .delivery-card button
-    )
-  ):disabled {
-  cursor: default;
-  opacity: 0.55;
-}
-
 .agent-session-list {
   flex: 1;
   min-height: 0;
@@ -129,12 +57,6 @@
   padding: 6px 8px;
 }
 
-/* Controls keep their own ink on the chrome; status text takes the chrome's. */
-.agent-workspace__rail button:not(.agent-session__open, .sidebar-nav__row),
-.agent-workspace__rail input {
-  color: var(--text);
-}
-
 .agent-workspace__rail .agent-muted {
   color: var(--chrome-muted);
 }
@@ -150,7 +72,7 @@
   width: 100%;
   display: grid;
   gap: 1px;
-  padding: 5px 40px 5px 8px;
+  padding: 5px 8px;
   border: 0;
   border-radius: var(--r-md);
   background: transparent;
@@ -191,51 +113,73 @@
   opacity: 0.85;
 }
 
+/* Delete takes the row's right edge on hover, and the title makes room for it. */
 .agent-session__delete {
   position: absolute;
   top: 50%;
-  right: 7px;
+  right: 6px;
   display: inline-grid;
   place-items: center;
-  min-width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   padding: 0;
-  color: var(--muted);
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--chrome-muted);
+  font: inherit;
   opacity: 0;
   transform: translateY(-50%);
   pointer-events: none;
-  transition:
-    opacity 120ms var(--ease),
-    color 120ms var(--ease),
-    border-color 120ms var(--ease);
+  cursor: pointer;
+  transition: opacity 0.12s var(--ease);
 }
 
-.agent-session:hover .agent-session__delete,
-.agent-session:focus-within .agent-session__delete,
+.agent-session.is-active .agent-session__delete {
+  color: color-mix(in srgb, var(--chrome-pill-text) 65%, transparent);
+}
+
+.agent-session:is(:hover, :focus-within) .agent-session__delete,
 .agent-session__delete.is-confirming {
   opacity: 1;
   pointer-events: auto;
 }
 
+.agent-workspace .agent-session:is(:hover, :focus-within) .agent-session__open {
+  padding-right: 36px;
+}
+
+.agent-workspace .agent-session:has(.is-confirming) .agent-session__open {
+  padding-right: 80px;
+}
+
 .agent-session__delete svg {
   width: 15px;
   height: 15px;
-  fill: currentColor;
+  stroke-width: 1.75;
 }
 
-.agent-session__delete:hover,
-.agent-session__delete.is-confirming {
-  color: var(--accent-ink);
-  border-color: var(--accent-ink);
-  background: var(--surface);
+.agent-session__delete:hover {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  color: var(--chrome-text);
 }
 
-.agent-session__delete.is-confirming {
+.agent-session.is-active .agent-session__delete:hover {
+  color: var(--chrome-pill-text);
+}
+
+.agent-session__delete:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.agent-session .agent-session__delete.is-confirming {
   width: auto;
-  min-width: 72px;
   padding: 0 var(--sp-3);
+  background: var(--accent-fill);
+  color: var(--on-accent);
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .agent-leaf__asked {
@@ -265,7 +209,7 @@
   padding: var(--sp-6) var(--agent-inline);
   display: flex;
   flex-direction: column;
-  gap: var(--sp-5);
+  gap: var(--sp-6);
 }
 
 /* An empty thread lifts the starting questions and the composer together
@@ -333,58 +277,6 @@
   color: var(--text-muted);
 }
 
-.agent-message {
-  flex: 0 0 auto;
-  max-width: min(78ch, 100%);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  padding: var(--sp-5);
-  background: var(--surface-alt);
-}
-
-.agent-message--user {
-  align-self: flex-end;
-  background: var(--bg-tint);
-  border-color: var(--border-strong);
-}
-
-.agent-message--assistant {
-  align-self: flex-start;
-}
-
-.agent-message.is-working {
-  border-color: var(--success);
-}
-
-.agent-message header {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--sp-4);
-  margin-bottom: var(--sp-3);
-  font: var(--label-font);
-  color: var(--label-color);
-}
-
-.agent-message p {
-  margin: 0 0 var(--sp-3);
-}
-
-.agent-message p:last-child {
-  margin-bottom: 0;
-}
-
-.agent-message pre,
-.agent-inline-event pre {
-  overflow: auto;
-  border-radius: var(--r);
-  padding: var(--sp-4);
-  border: 1px solid var(--border);
-  background: var(--bg-tint);
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-}
-
 .agent-error {
   margin: 0;
   padding: var(--sp-3) var(--sp-5);
@@ -440,8 +332,7 @@
   color: var(--chrome-pill-text);
 }
 
-.agents-switch small,
-.agent-scope {
+.agents-switch small {
   margin-inline-start: 6px;
   padding: 2px 6px;
   border: 1px solid currentColor;

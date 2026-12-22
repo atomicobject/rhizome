@@ -286,32 +286,6 @@ export function CitationSourceStatus() {
   );
 }
 
-/** A sent message's citations, as they were captured. */
-export function MessageCitations({ citations }: { citations?: ChatCitation[] }) {
-  const [openID, setOpenID] = useState("");
-  const panelID = useId();
-
-  if (!citations?.length) return null;
-  const open = citations.find((citation) => citation.id === openID);
-
-  return (
-    <div className="citation-list">
-      <div className="citation-list__chips">
-        {citations.map((citation) => (
-          <CitationChip
-            key={citation.id}
-            citation={citation}
-            expanded={citation.id === openID}
-            controls={panelID}
-            onToggle={() => setOpenID((current) => (current === citation.id ? "" : citation.id))}
-          />
-        ))}
-      </div>
-      {open ? <CitationDetails id={panelID} citation={open} /> : null}
-    </div>
-  );
-}
-
 /**
  * Puts the reference at the composer's caret and links it to its citation. The
  * browser's own insertion keeps typing undo; without it the text is set.

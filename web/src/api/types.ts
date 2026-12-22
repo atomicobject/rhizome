@@ -930,6 +930,8 @@ export type AgentMessage = {
   citations?: ChatCitation[];
   /** The id the browser gave its send, so a retry of the same send is recognized. */
   clientSubmissionId?: string;
+  /** Sent while a turn runs that cannot take it; it starts the next turn. */
+  queued?: boolean;
   createdAt: string;
 };
 

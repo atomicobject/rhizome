@@ -383,7 +383,8 @@ describe("Subagents on the Agent page", () => {
 
     expect(await screen.findByRole("note")).toHaveTextContent("Managed by Claude Code · Read-only");
     expect(screen.getByText("Native done")).toBeVisible();
-    expect(screen.getByText(/^Grep/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /^Worked for/ }));
+    expect(screen.getByText(/^Used Grep/)).toBeVisible();
     expect(screen.queryByText("Root reply")).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Message to subagent" })).toBeNull();
     expect(sources.instances.filter((source) => !source.closed)).toHaveLength(1);
@@ -406,7 +407,7 @@ describe("Subagents on the Agent page", () => {
       .json("GET", "/api/agent/sessions/root", { session: running, messages: [user], events });
     render(<AgentWorkspace />);
 
-    expect(await screen.findByRole("button", { name: "Interrupt" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Stop" })).toBeVisible();
     // Codex ends a collab child's turn under the root's turn id.
     act(() => {
       sources
@@ -416,7 +417,7 @@ describe("Subagents on the Agent page", () => {
           "agent_event",
         );
     });
-    expect(screen.getByRole("button", { name: "Interrupt" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeVisible();
     expect(screen.getByRole("region", { name: "Approval requested" })).toBeVisible();
   });
 

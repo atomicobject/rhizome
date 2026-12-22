@@ -1279,6 +1279,14 @@ export function interruptAgentSession(sessionId: string) {
   );
 }
 
+/** Runs the last message again, after its turn failed. */
+export function retryAgentTurn(sessionId: string) {
+  return postJSON<Record<string, never>, AgentSendMessageResponse>(
+    `/api/agent/sessions/${encodeURIComponent(sessionId)}/retry`,
+    {},
+  );
+}
+
 export function getAgentEventsUrl(sessionId: string, after?: number) {
   const params = new URLSearchParams();
 

@@ -4,6 +4,7 @@ import { canSubmitDraft, hasUnconfirmedSend } from "../chat/chatDraft";
 import { setChatDraftText, useChatDraft } from "../chat/chatSession";
 import { DraftField } from "../chat/DraftField";
 import { type ChatAgent, ChatAgentControls } from "./ChatAgentControls";
+import { StopButton } from "./StopButton";
 import { ChatAgentNotice } from "./ChatAgentNotice";
 import { useSkillAutocomplete } from "./SkillAutocomplete";
 
@@ -29,7 +30,7 @@ export function AgentComposer({
   blocked: boolean;
   readOnly: boolean;
   agent: ChatAgent;
-  /** Set while a message waits to be sent; Stop takes Send's place. */
+  /** Set while a message waits to be sent, when Stop cancels it. */
   onStop?: () => void;
 }) {
   const draft = useChatDraft(draftKey);
@@ -54,22 +55,18 @@ export function AgentComposer({
     field.style.height = `${field.scrollHeight}px`;
   }, [draft.text, composerRef]);
 
+  const interrupt = async () => {
+    try {
+      await interruptAgentSession(runningID);
+    } catch (cause) {
+      onError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const stop = onStop ?? (runningID ? interrupt : undefined);
+
   return (
     <>
-      {runningID ? (
-        <button
-          type="button"
-          onClick={async () => {
-            try {
-              await interruptAgentSession(runningID);
-            } catch (cause) {
-              onError(cause instanceof Error ? cause.message : String(cause));
-            }
-          }}
-        >
-          Interrupt
-        </button>
-      ) : null}
       <form
         className="agent-composer"
         onSubmit={(event) => {
@@ -99,11 +96,8 @@ export function AgentComposer({
           ) : (
             <ChatAgentControls agent={agent} />
           )}
-          {onStop ? (
-            <button type="button" className="button" onClick={onStop}>
-              Stop
-            </button>
-          ) : (
+          {stop ? <StopButton onStop={stop} /> : null}
+          {onStop ? null : (
             <button
               type="submit"
               className={`button${canSend ? " button--primary" : ""}`}

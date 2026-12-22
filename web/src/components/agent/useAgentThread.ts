@@ -6,6 +6,7 @@ import {
   type AgentMessageParts,
   getAgentEventsUrl,
   getAgentSession,
+  retryAgentTurn,
   sendAgentMessage,
 } from "../../api/internalAgentClient";
 import {
@@ -25,7 +26,7 @@ import type {
 } from "../../api/types";
 import type { ChatSubmission } from "../chat/chatDraft";
 import { DeletedChatSend, isChatRejection, UnconfirmedChatSend } from "../chat/chatSession";
-import { joinDeltas } from "./AgentTimeline";
+import { joinDeltas } from "./transcriptRows";
 import { answerPageRequest, type PageIdentity } from "./pageText";
 import { isTreeEvent } from "./subagentTree";
 
@@ -399,6 +400,14 @@ export function useAgentThread(
     }
   };
 
+  /** Runs the last message again, after its turn failed. */
+  const retry = async () => {
+    const { session } = await retryAgentTurn(sessionID);
+
+    updateSession(sessionID, session);
+    await queryClient.invalidateQueries({ queryKey: queryKeys.agent.session(sessionID) });
+  };
+
   const current = thread.sessionID === sessionID;
 
   return {
@@ -412,5 +421,6 @@ export function useAgentThread(
       (Boolean(sessionID) && startedID === sessionID) ||
       Boolean(sessionQuery.data?.session.turnRunning),
     send,
+    retry,
   };
 }

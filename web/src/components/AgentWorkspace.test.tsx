@@ -53,7 +53,7 @@ describe("AgentWorkspace", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Open in sidebar" }));
     expect(isSessionInSidebar(current.id)).toBe(true);
     expect(screen.queryByText("Task discussion")).toBeNull();
-    expect(screen.getByRole("button", { name: "In sidebar" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Show in sidebar" })).toBeVisible();
     expect(http.count("GET", "/api/tasks")).toBe(0);
     onTestFinished(() => window.history.replaceState({}, "", "/"));
     fireEvent.click(screen.getByRole("button", { name: "Tasks" }));
@@ -143,7 +143,6 @@ describe("AgentWorkspace", () => {
       .json("GET", "/api/agent/sessions", { sessions: [] });
 
     render(<AgentWorkspace />);
-    expect(await screen.findByText("Chat not set up")).toBeVisible();
     const notice = await screen.findByText(/No coding agent is installed/);
     expect(notice).toHaveTextContent(
       "No coding agent is installed. Install Claude Code, Codex, or Antigravity.",
@@ -156,12 +155,14 @@ describe("AgentWorkspace", () => {
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
   });
 
-  it("keeps a session's header to its agent and state, since the composer names the model", async () => {
+  it("keeps the agent and its version behind the title's info mark", async () => {
     setup(http, { current: session({ model: "gpt-fast" }) });
 
     render(<AgentWorkspace />);
-    const about = await screen.findByText(/^Codex ·/);
-    await waitFor(() => expect(about).toHaveTextContent("Codex · Ready"));
+    const about = await screen.findByRole("button", { name: "About this page" });
+    await waitFor(() =>
+      expect(about).toHaveAccessibleDescription(expect.stringContaining("Codex")),
+    );
     expect(screen.getByRole("button", { name: "GPT Standard · Medium" })).toBeVisible();
   });
 
@@ -232,8 +233,6 @@ describe("AgentWorkspace", () => {
       .json("GET", "/api/agent/sessions", { sessions: [] });
 
     render(<AgentWorkspace />);
-    // The header names the state, and the notice links the install steps.
-    expect(await screen.findByText(/Install Claude Code to use chat/)).toBeVisible();
     const notice = await screen.findByText(/Claude Code isn't installed/);
     expect(within(notice).getByRole("link", { name: "How to install" })).toHaveAttribute(
       "href",
@@ -538,7 +537,7 @@ describe("AgentWorkspace", () => {
       },
       "agent_event",
     );
-    expect(await screen.findByText("Allowed: Run command")).toBeVisible();
+    expect(await screen.findByRole("button", { name: /^Allowed Run command/ })).toBeVisible();
   });
 
   it("hides allow-for-session when the approval request does not offer it", async () => {
@@ -569,7 +568,7 @@ describe("AgentWorkspace", () => {
     await waitFor(() => expect(sources.instances).toHaveLength(1));
     const composer = screen.getByLabelText("Message");
     expect(composer).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Interrupt" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeVisible();
 
     act(() => {
       sources.latest().emitJSON(
@@ -584,9 +583,9 @@ describe("AgentWorkspace", () => {
         "agent_event",
       );
     });
-    expect(await screen.findByText("temporary failure")).toBeVisible();
+    expect(await screen.findByText(/temporary failure/)).toBeVisible();
     expect(composer).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Interrupt" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeVisible();
 
     http.json("GET", `/api/agent/sessions/${current.id}`, {
       session: { ...current, turnRunning: false },
@@ -607,7 +606,7 @@ describe("AgentWorkspace", () => {
     });
     await waitFor(() => expect(composer).toBeEnabled());
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Interrupt" })).not.toBeInTheDocument(),
+      expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument(),
     );
   });
 
@@ -645,10 +644,10 @@ describe("AgentWorkspace", () => {
     await act(async () => send.resolve({ session: { ...current, turnRunning: true } }));
 
     await waitFor(() => expect(composer).toBeEnabled());
-    expect(screen.queryByRole("button", { name: "Interrupt" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
   });
 
-  it("offers interrupt only once the server has accepted the message", async () => {
+  it("offers Stop only once the server has accepted the message", async () => {
     const current = session();
     setup(http, { current });
     const send = deferredReply<{ session: typeof current }>();
@@ -665,13 +664,13 @@ describe("AgentWorkspace", () => {
       expect(http.count("POST", `/api/agent/sessions/${current.id}/messages`)).toBe(1),
     );
     // Until the reply, the server may not know the turn, and would refuse an interrupt.
-    expect(screen.queryByRole("button", { name: "Interrupt" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
 
     await act(async () => send.resolve({ session: { ...current, turnRunning: true } }));
-    expect(await screen.findByRole("button", { name: "Interrupt" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Stop" })).toBeVisible();
   });
 
-  it("offers interrupt during a turn and renders the interruption event", async () => {
+  it("offers Stop during a turn", async () => {
     const current = session({ turnRunning: true });
     setup(http, {
       current,
@@ -687,8 +686,7 @@ describe("AgentWorkspace", () => {
     http.json("POST", `/api/agent/sessions/${current.id}/interrupt`, { interrupted: true });
 
     render(<AgentWorkspace />);
-    expect(await screen.findByText("Interrupt requested")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Interrupt" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
     await waitFor(() =>
       expect(http.count("POST", `/api/agent/sessions/${current.id}/interrupt`)).toBe(1),
     );
@@ -785,10 +783,9 @@ describe("AgentWorkspace", () => {
       ],
     });
     render(<AgentWorkspace />);
-    expect(await screen.findAllByText(/go test/)).toHaveLength(1);
-    expect(screen.getByText(/Edit file/)).toBeVisible();
-    expect(screen.getByText("web/src/components/AgentWorkspace.tsx")).toBeInTheDocument();
-    expect(screen.getByText(/workspace/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /AgentWorkspace.tsx/ }));
+    expect(screen.getAllByText(/go test/)).toHaveLength(1);
+    expect(screen.getAllByText(/AgentWorkspace.tsx/)).toHaveLength(2);
 
     await waitFor(() => expect(sources.instances).toHaveLength(1));
     act(() => {

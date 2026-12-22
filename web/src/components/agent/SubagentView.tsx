@@ -7,7 +7,6 @@ import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "rea
 import { ApiError } from "../../api/client";
 import { cancelAgentSubagent } from "../../api/internalAgentClient";
 import type { AgentEvent, AgentSubagentNode } from "../../api/types";
-import { ChatTimeline } from "../chat/ChatTimeline";
 import { canSubmitDraft, hasUnconfirmedSend } from "../chat/chatDraft";
 import {
   chatDraftKey,
@@ -18,11 +17,12 @@ import {
 } from "../chat/chatSession";
 import { DraftField } from "../chat/DraftField";
 import { AssistantMarkdown } from "../markdown/AssistantMarkdown";
-import { AgentTimeline, joinDeltas } from "./AgentTimeline";
 import { HARNESS_LABELS } from "./chatAgent";
 import type { PageIdentity } from "./pageText";
 import { agentLabel, SubagentStatus } from "./subagentTimeline";
 import { isActive, nativeFlow, nodesByTurn, ownFlow } from "./subagentTree";
+import { Transcript } from "./Transcript";
+import { joinDeltas } from "./transcriptRows";
 import { useAgentThread } from "./useAgentThread";
 
 const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
@@ -249,16 +249,13 @@ export function SubagentView({
             </button>
           </p>
         ) : null}
-        {compact ? (
-          <ChatTimeline
-            messages={messages}
-            events={events}
-            running={running && !native}
-            subagents={subagents}
-          />
-        ) : (
-          <AgentTimeline messages={messages} events={events} subagents={subagents} />
-        )}
+        <Transcript
+          messages={messages}
+          events={events}
+          running={running}
+          subagents={subagents}
+          onRetry={native ? undefined : thread.retry}
+        />
         {/* A delegated subagent's result is its last reply; a native one's is its summary. */}
         {native && node.summary && !isActive(node) && !nativeText.includes(node.summary) ? (
           <p className="subagent-view__summary">{node.summary}</p>

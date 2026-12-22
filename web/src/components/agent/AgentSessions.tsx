@@ -5,7 +5,8 @@ import { useState } from "react";
 import { getAgentSession } from "../../api/internalAgentClient";
 import { queryKeys } from "../../api/queryKeys";
 import type { AgentMessage, AgentSession } from "../../api/types";
-import { openSidebarTab, useSidebarSessionIDs } from "../chat/chatSession";
+import { useSidebarSessionIDs } from "../chat/chatSession";
+import { openChatBeside } from "../chat/openBeside";
 import { ConfiguredViewFind } from "../ConfiguredViewFind";
 import { HeaderTool, ViewHeader } from "../ConfiguredViewHeader";
 import {
@@ -23,7 +24,6 @@ import {
   useLedgerSelection,
 } from "../ledger";
 import { AssistantMarkdown } from "../markdown/AssistantMarkdown";
-import { toggleChat } from "../shellPanes";
 import { TaskMark } from "../tasks/TaskActions";
 import { formatAgo, formatFullDateTime, runPeriod } from "../tasks/taskFormat";
 import { HARNESS_LABELS, PERMISSION_MODES } from "./chatAgent";
@@ -88,11 +88,6 @@ function SessionMark({ session }: { session: AgentSession }) {
   if (isWaiting(session)) return <TaskMark tone="warning" label="Waiting for an answer" />;
 
   return isWorking(session) ? <TaskMark tone="progress" label="Working" /> : null;
-}
-
-function openInSidebar(session: AgentSession) {
-  openSidebarTab({ sessionID: session.id, title: session.title });
-  toggleChat(false);
 }
 
 function SessionLeaf({
@@ -167,10 +162,9 @@ function SessionLeaf({
             <LeafAction
               icon={<PanelRight />}
               title="Keep this chat in the right sidebar of every page"
-              disabled={sidebar.has(session.id)}
-              onClick={() => openInSidebar(session)}
+              onClick={() => openChatBeside(session)}
             >
-              {sidebar.has(session.id) ? "In sidebar" : "Open in sidebar"}
+              {sidebar.has(session.id) ? "Show in sidebar" : "Open in sidebar"}
             </LeafAction>
             <LeafAction end icon={<Trash2 />} onClick={() => setDeleting(true)}>
               Delete…
@@ -329,13 +323,11 @@ export function AgentSessions({
               href={`/agent?session=${encodeURIComponent(session.id)}`}
               onOpen={(options) => onOpen(session.id, options)}
               actions={
-                !sidebar.has(session.id) && (
-                  <RowAction
-                    icon={<PanelRight />}
-                    label="Open in sidebar"
-                    onClick={() => openInSidebar(session)}
-                  />
-                )
+                <RowAction
+                  icon={<PanelRight />}
+                  label={sidebar.has(session.id) ? "Show in sidebar" : "Open in sidebar"}
+                  onClick={() => openChatBeside(session)}
+                />
               }
             >
               {subagentSummary(session)}

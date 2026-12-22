@@ -6,7 +6,7 @@ import type { TaskRunDetail, TasksLiveState } from "../../api/tasks";
 import { deferredReply, jsonReply, withFakeFetch } from "../../test/fakeFetch";
 import { renderWithQueryClient as render } from "../../test/renderWithQueryClient";
 import { withFakeEventSource } from "../../test/fakeEventSource";
-import { readChatDraft, setChatDraftText } from "../chat/chatSession";
+import { isSessionInSidebar, readChatDraft, setChatDraftText } from "../chat/chatSession";
 import { useDesktopRequest } from "../desktopHost";
 import {
   CODEX_RUN_ID,
@@ -264,7 +264,9 @@ describe("TasksWorkspace", () => {
     expect(await screen.findByText("Check those links.")).toBeVisible();
     expect(screen.getAllByText("Future runs")).toHaveLength(2);
     fireEvent.click(screen.getByText("Open in sidebar"));
-    expect(await screen.findByText("In sidebar")).toBeVisible();
+    await waitFor(() => expect(isSessionInSidebar("existing")).toBe(true));
+    // The sidebar shows beside a page that has one, which Tasks does not.
+    expect(window.location.pathname).toBe("/notes");
     expect(http.count("POST", "/api/tasks/chat/docs-drift")).toBe(0);
   });
 

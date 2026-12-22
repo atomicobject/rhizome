@@ -27,8 +27,8 @@
   .markdown,
   .body-narrative,
   .ontology-pane__title,
-  .chat-message,
-  .agent-message {
+  .assistant-text,
+  .user-message {
     min-width: 0;
     overflow-wrap: anywhere;
   }

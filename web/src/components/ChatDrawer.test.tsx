@@ -621,10 +621,12 @@ describe("Chat in the right pane", () => {
 
     const pane = screen.getByRole("complementary", { name: "Chat" });
     expect(await within(pane).findByText("Which types have no records?")).toBeVisible();
+    fireEvent.click(within(pane).getByRole("button", { name: /^Worked for/ }));
+    fireEvent.click(within(pane).getByRole("button", { name: "Edited 1 file and read 1 file" }));
     expect(within(pane).getByText("Read the page")).toBeVisible();
     expect(within(pane).getByText("Edited spec.md").closest("[title]")).toHaveAttribute(
       "title",
-      "notes/types/spec.md\nAllowed by auto mode",
+      "notes/types/spec.md",
     );
 
     const approval = within(pane).getByRole("region", { name: "Approval requested" });
@@ -640,7 +642,7 @@ describe("Chat in the right pane", () => {
         event(5, "approval-decision", { turnId: "t1", requestId: "r1", status: "allow" }),
         "agent_event",
       );
-    expect(await within(pane).findByText("Allowed: Delete 3 notes")).toBeVisible();
+    expect(await within(pane).findByText("Allowed Delete 3 notes")).toBeVisible();
     expect(within(pane).queryByRole("region", { name: "Approval requested" })).toBeNull();
   });
 
@@ -1240,7 +1242,7 @@ describe("a view context", () => {
 
 describe("streamed assistant text", () => {
   it("makes each message item its own paragraph", async () => {
-    const { joinDeltas } = await import("./agent/AgentTimeline");
+    const { joinDeltas } = await import("./agent/transcriptRows");
 
     const delta = (id: number, itemId: string, content: string): AgentEvent => ({
       ...event(id, "assistant-text-delta", { turnId: "t1", itemId }),
@@ -1260,7 +1262,7 @@ describe("streamed assistant text", () => {
 
 describe("a command line", () => {
   it("drops the login shell a harness wrapped it in", async () => {
-    const { displayCommand } = await import("./chat/ChatTimeline");
+    const { displayCommand } = await import("./agent/workSteps");
 
     expect(displayCommand("/bin/zsh -lc 'cat notes/a.md'")).toBe("cat notes/a.md");
     expect(displayCommand('/bin/bash -lc "rg -n overdue notes"')).toBe("rg -n overdue notes");

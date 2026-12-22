@@ -200,6 +200,15 @@ export function openSidebarTab({
     return existing.id;
   }
 
+  const { activeTabID, activeDraftKey, sessionID: activeSessionID } = current();
+
+  // A chat opens in place of a new one nothing was typed in.
+  if (sessionID && !activeSessionID && isDraftBlank(readChatDraft(activeDraftKey))) {
+    promoteSidebarTab(activeTabID, sessionID, title);
+
+    return activeTabID;
+  }
+
   const id = mintID();
   setTabs([...tabs, { id, sessionID, title, subagentID: "" }], id);
 

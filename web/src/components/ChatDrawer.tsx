@@ -2,6 +2,7 @@
 // agent chat sessions as the Agent page, and each message carries what the
 // user is looking at.
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Maximize2, Plus, X } from "lucide-react";
 import { type CSSProperties, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { queryKeys } from "../api/queryKeys";
@@ -14,9 +15,11 @@ import { AttentionDock } from "./agent/AttentionDock";
 import { ChatAgentControls, useChatAgent } from "./agent/ChatAgentControls";
 import { ChatAgentNotice } from "./agent/ChatAgentNotice";
 import { useSkillAutocomplete } from "./agent/SkillAutocomplete";
+import { StopButton } from "./agent/StopButton";
 import { SubagentStrip } from "./agent/SubagentPanel";
 import { nodesByTurn, openRequests, ownFlow } from "./agent/subagentTree";
 import { SubagentView } from "./agent/SubagentView";
+import { Transcript } from "./agent/Transcript";
 import { upsertListedSession, useAgentThread } from "./agent/useAgentThread";
 import { useSubagentTree } from "./agent/useSubagentTree";
 import { ATTACH_CITATIONS_EVENT, citationsFromEvent } from "./chat/citation";
@@ -42,7 +45,6 @@ import {
   setChatDraftError,
   setChatDraftText,
   closeSidebarTab,
-  openSidebarTab,
   promoteSidebarTab,
   removeSessionFromSidebarTabs,
   selectSidebarTab,
@@ -55,7 +57,7 @@ import {
   useChatDraft,
   useChatPane,
 } from "./chat/chatSession";
-import { ChatTimeline, ContextChip, Icon } from "./chat/ChatTimeline";
+import { ContextChip } from "./chat/ContextChip";
 import { DraftField } from "./chat/DraftField";
 import { boundedContext, CONTEXT_KIND_LABELS, useViewContext } from "./chat/viewContext";
 import { tabKeyTarget, trapTab, useModalOverlayFocus } from "./focusManagement";
@@ -262,38 +264,27 @@ function openInAgent(sessionID: string, subagentID: string, draftKey: string) {
 const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
 /** New chat and Open in Agent, in the pane's header while Chat shows. */
-export function ChatHeaderActions({ compactHeader = false }: { compactHeader?: boolean }) {
-  const { sessionID, subagentID, activeDraftKey, tabs } = useChatPane();
+export function ChatHeaderActions() {
+  const { sessionID, subagentID, activeDraftKey } = useChatPane();
 
   return (
     <div className="chat-pane-actions">
-      {compactHeader && tabs.length === 1 && !sessionID ? (
-        <button
-          type="button"
-          title="New chat tab"
-          aria-label="New chat tab"
-          onClick={() => openSidebarTab()}
-        >
-          <Icon d="M8 3.5v9M3.5 8h9" />
-        </button>
-      ) : null}
-      {sessionID ? (
-        <button type="button" title="New chat" aria-label="New chat" onClick={startNewChat}>
-          <Icon d="M8 3.5v9M3.5 8h9" />
-        </button>
-      ) : null}
+      <button type="button" title="New chat" aria-label="New chat" onClick={startNewChat}>
+        <Plus aria-hidden="true" />
+      </button>
       <button
         type="button"
         title="Open in Agent"
         aria-label="Open in Agent"
         onClick={() => openInAgent(sessionID, subagentID, activeDraftKey)}
       >
-        <Icon d="M6.5 3.5H4a.5.5 0 0 0-.5.5v8a.5.5 0 0 0 .5.5h8a.5.5 0 0 0 .5-.5V9.5M9 3.5h3.5V7M12.5 3.5 7.5 8.5" />
+        <Maximize2 aria-hidden="true" />
       </button>
     </div>
   );
 }
 
+/** The open chats, while there is more than one to choose from. */
 function ChatTabs() {
   const { tabs, activeTabID } = useChatPane();
   const list = useRef<HTMLDivElement>(null);
@@ -367,33 +358,22 @@ function ChatTabs() {
                   close();
                 }}
               >
-                ×
+                <X aria-hidden="true" />
               </button>
             </div>
           );
         })}
       </div>
-      <button
-        type="button"
-        aria-label="New chat tab"
-        title="New chat tab"
-        onClick={() => {
-          focusSelected.current = true;
-          openSidebarTab();
-        }}
-      >
-        +
-      </button>
     </div>
   );
 }
 
-export function ChatPanel({ compactHeader = false }: { compactHeader?: boolean }) {
-  const { activeTabID, tabs, sessionID } = useChatPane();
+export function ChatPanel() {
+  const { activeTabID, tabs } = useChatPane();
 
   return (
     <>
-      {compactHeader && tabs.length === 1 && !sessionID ? null : <ChatTabs />}
+      {tabs.length > 1 ? <ChatTabs /> : null}
       <ChatConversation key={activeTabID} />
     </>
   );
@@ -714,11 +694,11 @@ function ChatConversation() {
             </div>
           </div>
         ) : null}
-        <ChatTimeline
+        <Transcript
           messages={thread.messages}
           events={events}
           running={running}
-          autoNote={agent.choice?.permissionMode === "auto" ? "Allowed by auto mode" : undefined}
+          onRetry={thread.retry}
           subagents={{
             byTurn: nodesByTurn(tree.nodes, sessionID),
             nodes: tree.nodes,
@@ -757,19 +737,14 @@ function ChatConversation() {
           }}
         >
           <ChatAgentControls agent={agent} />
-          {running ? (
-            <button type="button" className="button" onClick={() => void stop()}>
-              Stop
-            </button>
-          ) : (
-            <button
-              type="submit"
-              className={`button${canSend ? " button--primary" : ""}`}
-              disabled={!canSend || blocked}
-            >
-              {retry ? "Retry send" : "Send"}
-            </button>
-          )}
+          {running ? <StopButton onStop={stop} /> : null}
+          <button
+            type="submit"
+            className={`button${canSend ? " button--primary" : ""}`}
+            disabled={!canSend || blocked}
+          >
+            {retry ? "Retry send" : "Send"}
+          </button>
         </DraftField>
       </form>
     </div>
@@ -847,7 +822,7 @@ export function ChatDrawer() {
           title="Hide right pane (])"
           onClick={togglePane}
         >
-          <Icon d="M4 4l8 8M12 4l-8 8" />
+          <X aria-hidden="true" />
         </button>
       </div>
       <div
