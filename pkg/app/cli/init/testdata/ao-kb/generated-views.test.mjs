@@ -63,8 +63,10 @@ test('refresh records what it generated, and keeps and reports a generated view 
   await refresh(options);
   let manifest = await readJSON(path.join(options.directory, 'manifest.json'));
   // Every model record, by perspective, mounts on the generated umbrella interface.
-  assert.match(render(recorded).views['AOKBModel_records.yaml'], /id: ao-kb.model-records[\s\S]*entry: model-list.tsx[\s\S]*mount: \{kind: interface, interface: AOKBModelRecord, default: true\}\nparams:\n  - \{name: tab, kind: string\}\n$/);
+  assert.match(render(recorded).views['AOKBModel_records.yaml'], /id: ao-kb.model-records[\s\S]*entry: model-list.tsx[\s\S]*mount: \{kind: interface, interface: AOKBModelRecord, default: true\}\nparams:\n  - \{name: tab, kind: string\}\n/);
   for (const [name, bytes] of Object.entries(render(recorded).views)) {
+    // The open record is on the link, so a list or a record page reopens as it was left.
+    assert.match(bytes, /\nparams:\n(?:  - \{name: \w+, kind: string\}\n)*  - \{name: record, kind: string\}\n$/, name);
     assert.equal(await readFile(view(options, name), 'utf8'), bytes, name);
     assert.equal(manifest.generatedHashes[`../views/knowledge/${name}`], hash(bytes), name);
   }

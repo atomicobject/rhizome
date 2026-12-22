@@ -3,90 +3,167 @@
 // a product has a type, and a page, per origin). Rows lead with the record's text.
 import { useEffect } from "react";
 import {
-  SectionBody,
+  Answer,
+  Empty,
   sectionStatus,
   useMarkReady,
   usePageNavigation,
   useViewContext,
   useViewParams,
 } from "@rhizome/kit";
-import { LENSES, OTHER, kindLabel, lensOf, useModel } from "./lib/lenses.ts";
-import { kindOf, rootOf } from "./lib/model.ts";
+import {
+  LENSES,
+  OTHER,
+  kindLabel,
+  kindOrder,
+  lensOf,
+  unsupported,
+  useModel,
+} from "./lib/lenses.ts";
 import type { ModelRow } from "./lib/lenses.ts";
-import { AreaTabs } from "./area-tabs.tsx";
-import { FollowUps, LensTab, Row } from "./model-rows.tsx";
-import { Incomplete } from "./site/data.tsx";
-import { ModelFreshness } from "./parts.tsx";
-import "./knowledge.css";
-import "./areas.css";
+import { plural } from "./lib/labels.ts";
+import { kindOf, rootOf } from "./lib/model.ts";
+import {
+  FollowUps,
+  ModelLedger,
+  ModelTools,
+  followUpStanding,
+  matches,
+  rowTitle,
+} from "./model-rows.tsx";
+import { NoMatch, useFreshnessNote } from "./parts.tsx";
+import { Count, SheetPage } from "./sheet.tsx";
+import { incompleteNote } from "./site/data.tsx";
 
-function KindList({ kind, rows }: { kind: string; rows: ModelRow[] }) {
-  if (kind === "follow-up") return <FollowUps rows={rows} />;
-  if (!rows.length)
-    return <p className="ak-empty">No {kindLabel(kind).toLowerCase()} records yet.</p>;
+/** Bands per kind, in the perspective's order. */
+export function kindBands(rows: ModelRow[]) {
+  const lens = rows[0] ? lensOf(rows[0].kind) : OTHER;
+  return [...new Set(rows.map((r) => r.kind))]
+    .sort((a, b) => kindOrder(lens, a, b))
+    .map((kind) => ({
+      id: kind,
+      title: kindLabel(kind),
+      rows: rows
+        .filter((r) => r.kind === kind)
+        .sort((a, b) => rowTitle(a).localeCompare(rowTitle(b))),
+    }));
+}
+
+/** How many of these records rest on a claim, when they can. */
+export function CitesAnswer({ rows }: { rows: ModelRow[] }) {
+  const able = rows.filter((r) => r.claims !== null && !r.nested && r.kind !== "follow-up");
+  const bare = able.filter(unsupported).length;
+  if (!able.length) return null;
   return (
-    <ul className="ak-mlist">
-      {rows.map((r) => (
-        <Row key={`${r.ref.notePath}#${r.ref.fragment}`} row={r} />
-      ))}
-    </ul>
+    <Answer
+      verdict={
+        bare
+          ? `${bare} of ${plural(able.length, "record")} ${bare === 1 ? "cites" : "cite"} no claim.`
+          : able.length === 1
+            ? "Its record cites a claim."
+            : `All ${able.length} records cite a claim.`
+      }
+    >
+      {rows.length > able.length &&
+        `The other ${rows.length - able.length} ${rows.length - able.length === 1 ? "is a kind" : "are kinds"} that cite none, or sit inside a record that does.`}
+    </Answer>
   );
 }
 
-function AllKinds({ rows }: { rows: ModelRow[] }) {
-  const params = useViewParams(),
-    { setViewParams } = usePageNavigation();
-  const lenses = [...LENSES, OTHER].filter((l) => rows.some((r) => lensOf(r.kind) === l));
-  const tab = lenses.some((l) => l.id === params.tab) ? (params.tab as string) : lenses[0]?.id;
-  const lens = lenses.find((l) => l.id === tab);
-  return (
-    <>
-      <AreaTabs
-        label="Model record perspective"
-        value={tab ?? ""}
-        onChange={(value) => setViewParams({ tab: value })}
-        options={lenses.map((l) => ({
-          value: l.id,
-          label: l.label,
-          count: rows.filter((r) => lensOf(r.kind) === l).length,
-        }))}
-      />
-      {lens && <LensTab lens={lens} rows={rows.filter((r) => lensOf(r.kind) === lens)} />}
-    </>
-  );
-}
+const words = (v: unknown) => (typeof v === "string" ? v : "");
 
 export default function ModelList() {
-  const context = useViewContext();
+  const context = useViewContext(),
+    params = useViewParams(),
+    { setViewParams } = usePageNavigation();
   const model = useModel(),
-    markReady = useMarkReady();
+    markReady = useMarkReady(),
+    freshness = useFreshnessNote();
   useEffect(() => {
     if (model.data) markReady();
   }, [model.data, markReady]);
   const type = context.kind === "type" ? context.type : null;
+  const kind = type ? kindOf(type) : "";
+  const every = (model.data?.rows ?? []).filter((r) => !type || r.ref.typeName === type);
+  const lenses = [...LENSES, OTHER].filter((l) => every.some((r) => lensOf(r.kind) === l));
+  const lens = type ? undefined : (lenses.find((l) => l.id === params.tab) ?? lenses.at(0));
+  const rows = lens ? every.filter((r) => lensOf(r.kind) === lens) : every;
+  const find = words(params.find);
+  const shown = rows.filter((r) => matches(r, find));
+  const partial =
+    [
+      model.data &&
+        incompleteNote({
+          incomplete: model.data.incomplete.filter((r) => !type || r.root === rootOf(type)),
+        }),
+      freshness,
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
+  const status = sectionStatus(model);
+  const what = type ? kindLabel(kind) : "Model records";
+  const empty = (
+    <Empty
+      title={
+        type
+          ? `No ${kindLabel(kind).toLowerCase()} is recorded yet`
+          : "The model has no records yet"
+      }
+    >
+      A record shows here once the product model under artifacts/_assets/_model/ has one.
+    </Empty>
+  );
   return (
-    <main className="ak-page ak-site">
-      <ModelFreshness className="ak-incomplete" />
-      {model.data && (
-        <Incomplete
-          site={{
-            incomplete: model.data.incomplete.filter((r) => !type || r.root === rootOf(type)),
-          }}
-        />
-      )}
-      <SectionBody status={sectionStatus(model)} what="the model records">
-        {() =>
-          model.data &&
-          (type ? (
-            <KindList
-              kind={kindOf(type)}
-              rows={model.data.rows.filter((r) => r.ref.typeName === type)}
-            />
-          ) : (
-            <AllKinds rows={model.data.rows} />
-          ))
+    <SheetPage
+      title={what}
+      about="Records of the product model, in their own words, with the claims they cite."
+      tabs={
+        lens && {
+          label: "Model record perspective",
+          value: lens.id,
+          options: lenses.map((l) => ({
+            value: l.id,
+            label: l.label,
+            count: every.filter((r) => lensOf(r.kind) === l).length,
+          })),
+          onChange: (tab) => setViewParams({ tab, record: null, find: null }),
         }
-      </SectionBody>
-    </main>
+      }
+    >
+      {kind === "follow-up" || lens?.id === "follow-ups" ? (
+        <FollowUps
+          rows={rows}
+          status={status}
+          partial={partial}
+          answer={rows.length > 0 && <Answer verdict={followUpStanding(rows).verdict} />}
+        >
+          {empty}
+        </FollowUps>
+      ) : (
+        <ModelLedger
+          key={lens?.id}
+          label={what}
+          bands={kindBands(shown)}
+          status={status}
+          partial={partial}
+          answer={
+            rows.length > 0 && (
+              <>
+                {!find && <CitesAnswer rows={rows} />}
+                {rows.length > 5 && (
+                  <ModelTools
+                    rows={rows.length}
+                    find={find}
+                    count={find && <Count n={shown.length} one="record" />}
+                  />
+                )}
+              </>
+            )
+          }
+        >
+          {rows.length ? <NoMatch what="records" /> : empty}
+        </ModelLedger>
+      )}
+    </SheetPage>
   );
 }
