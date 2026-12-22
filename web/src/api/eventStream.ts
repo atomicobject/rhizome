@@ -31,9 +31,9 @@ function takeStreams() {
   for (const stream of pageStreams) stream.resume();
 }
 
-/** Leaves a hidden page only its busy streams. Call it when one starts or stops being busy. */
+/** Reopens busy streams, and closes the others if the page yielded. Call it when one starts or stops being busy. */
 export function settleStreams() {
-  if (yielded) for (const stream of pageStreams) stream.settle();
+  for (const stream of pageStreams) stream.settle();
 }
 
 /**
@@ -129,7 +129,13 @@ export function openReconnectingEventSource(
     if (!current) connect(true, true);
   };
 
-  const pageStream: PageStream = { resume, settle: () => (busy() ? resume() : close()) };
+  const pageStream: PageStream = {
+    resume,
+    settle: () => {
+      if (busy()) resume();
+      else if (yielded) close();
+    },
+  };
 
   joinPages();
   pageStreams.add(pageStream);
