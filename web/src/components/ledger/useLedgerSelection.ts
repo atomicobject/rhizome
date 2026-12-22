@@ -42,7 +42,7 @@ function successor(
  * reports the change, and follows `value` when it changes from outside, as on
  * Back.
  *
- * `list` names a list whose records can load in parts. A chosen record missing
+ * `list` names a list of which only a part is loaded. A chosen record missing
  * from the part at hand is then still that list's, so the choice is reported.
  */
 export function useLedgerSelection({
