@@ -5,9 +5,6 @@ import {
   Answer,
   Band,
   Empty,
-  Leaf,
-  LeafAction,
-  LeafItem,
   Ledger,
   Mark,
   Row,
@@ -15,8 +12,6 @@ import {
   Segmented,
   useLedgerSelection,
 } from "@rhizome/kit";
-import type { ViewNodeRef } from "@rhizome/kit";
-import { ArrowUpRight } from "lucide-react";
 import { REQUESTS } from "./lib/decision-requests.ts";
 import { openQuestion } from "./lib/decisions.ts";
 import type { QuestionRow, ScopeCall } from "./lib/decisions.ts";
@@ -25,11 +20,11 @@ import type { OAssertion } from "./lib/site.ts";
 import { AddAll } from "./chat-action.tsx";
 import type { ChatItem } from "./chat-action.tsx";
 import { ClaimItem, uniq } from "./decisions-parts.tsx";
-import { CallItem, ClaimName, GateItem, callState, modelName } from "./names.tsx";
+import { CallItem, GateItem, callState, modelName } from "./names.tsx";
 import type { Shared } from "./decisions-parts.tsx";
 import { ClaimLeaf } from "./leaves.tsx";
 import { CallLeaf } from "./scope-call.tsx";
-import { Gathered, MoreTasks, PickAction, Tasks } from "./asks.tsx";
+import { Gathered, PickAction, Tasks } from "./asks.tsx";
 import { listed } from "./model-record.tsx";
 import { DateValue } from "./parts.tsx";
 import { Tools, useFold } from "./sheet.tsx";

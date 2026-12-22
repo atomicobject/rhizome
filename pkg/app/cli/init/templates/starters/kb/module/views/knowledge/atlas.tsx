@@ -5,7 +5,7 @@
 // scale, so there is further to zoom, its marks are a sample (one for every so many claims),
 // and the place the camera comes to rest in loads its own claims.
 import { BookOpen } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   SectionBody,
   getViewInvocation,
@@ -35,15 +35,7 @@ import {
 } from "./atlas/claims.ts";
 import { useWild } from "./atlas/ground.ts";
 import { perFor, sampleClaims } from "./atlas/sample.ts";
-import {
-  allTime,
-  isMonth,
-  isText,
-  monthLabel,
-  plural,
-  type Rect,
-  type TimeWindow,
-} from "./atlas/lens.ts";
+import { isMonth, isText, monthLabel, plural, type Rect, type TimeWindow } from "./atlas/lens.ts";
 import { AtlasMap } from "./atlas/map.tsx";
 import { AtlasPanel } from "./atlas/panel.tsx";
 import { lensFor, splitOf } from "./atlas/neighborhoods.ts";

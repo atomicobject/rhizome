@@ -31,7 +31,6 @@ import {
   openQuestion,
   parseLog,
   parseTensions,
-  productLabel,
   questionRows,
   settledBy,
   settlement,
@@ -45,7 +44,7 @@ import { incompleteNote, productSlug, useKbFacts, useResolve, useSite } from "./
 import { useModelBindings } from "./data.tsx";
 import { ProductPick, useProductLabels } from "./products.tsx";
 import { useFreshnessNote } from "./parts.tsx";
-import { PageHead, Pick } from "./sheet.tsx";
+import { PageHead } from "./sheet.tsx";
 import { modelRows } from "./names.tsx";
 import { LOG, uniq } from "./decisions-parts.tsx";
 import type { Shared } from "./decisions-parts.tsx";

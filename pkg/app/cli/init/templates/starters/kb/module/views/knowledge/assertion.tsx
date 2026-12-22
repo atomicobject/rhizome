@@ -6,7 +6,6 @@ import type { ReactNode } from "react";
 import {
   Flag,
   Leaf,
-  LeafItem,
   Masthead,
   NodeLink,
   Section,
@@ -25,7 +24,6 @@ import {
   useModelCiters,
   useSavedAnalysis,
 } from "./data.tsx";
-import { FileLink } from "./evidence.tsx";
 import { touches, useFollowUps } from "./follow-ups.tsx";
 import {
   Cited,
@@ -76,7 +74,7 @@ import {
   noteRow,
 } from "./note-page.tsx";
 import type { NotePart, NoteRow } from "./note-page.tsx";
-import { DateValue, today } from "./parts.tsx";
+import { DateValue, FileLink, today } from "./parts.tsx";
 import { ClaimProse, LinkedText } from "./prose.tsx";
 import {
   useAssertionEvidence,

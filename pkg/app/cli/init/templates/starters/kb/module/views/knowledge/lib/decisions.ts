@@ -379,6 +379,7 @@ const clauseText = (text: string) =>
     .replace(/,?\s*\[\[[^\]]+\]\]/g, "")
     .replace(/\(\s*,?\s*\)/g, "")
     .replace(/\(\s*,\s*/g, "(")
+    .replace(/^[\s,;:]+/, "")
     .replace(/\s+/g, " ")
     .trim();
 

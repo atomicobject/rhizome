@@ -1304,17 +1304,6 @@ button.kbb-card:hover .kbb-title {
   margin-top: 12px;
   font-size: 13px;
 }
-
-/* Lenses. */
-.kbb-lenses {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
-  gap: 18px 28px;
-  align-items: start;
-}
-.kbb-lenses > * {
-  margin: 0;
-}
 .kbb-matrix {
   width: 100%;
   table-layout: fixed;
@@ -1363,19 +1352,6 @@ button.kbb-card:hover .kbb-title {
   padding-left: 6px;
   font: var(--label-structure);
   font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
-}
-.kbb-drill {
-  margin-top: 10px;
-  padding: 8px 10px;
-  border-left: 2px solid var(--border-strong);
-  background: var(--surface-sunk);
-  border-radius: 0 4px 4px 0;
-}
-.kbb-drill-head {
-  margin: 0 0 4px;
-  font-size: var(--fs-sm);
-  font-weight: 600;
   color: var(--text-muted);
 }
 .kbb-top {

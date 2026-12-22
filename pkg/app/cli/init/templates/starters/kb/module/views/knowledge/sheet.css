@@ -258,16 +258,6 @@
   text-decoration-color: var(--link-line);
   text-underline-offset: 2px;
 }
-
-/* ---- Rows ---- */
-.ak-dot {
-  display: inline-block;
-  flex: none;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: currentcolor;
-}
 .ak-key {
   color: var(--text-faint);
   font: 400 12px / 18px var(--font-mono);
@@ -300,14 +290,16 @@
 .ak-tools .ak-clear {
   padding: 0 6px;
 }
-/* A way to another page, among the words under a list or in an empty one. */
-.ak-sheet :is(.rz-sheet-foot, .rz-empty-body) a:where(:not([class])) {
+/* A way to another page, among the words over a list, under it or in an empty one. */
+.ak-sheet :is(.rz-sheet-foot, .rz-empty-body, .rz-answer p, .ak-rule-line) a:where(:not([class])) {
   color: var(--link);
   text-decoration: underline;
   text-decoration-color: var(--link-line);
   text-underline-offset: 2px;
 }
-.ak-sheet :is(.rz-sheet-foot, .rz-empty-body) a:where(:not([class])):hover {
+.ak-sheet
+  :is(.rz-sheet-foot, .rz-empty-body, .rz-answer p, .ak-rule-line)
+  a:where(:not([class])):hover {
   text-decoration-color: currentColor;
 }
 /* A record read as a document, such as two claims side by side, under the list's filters. */
@@ -703,6 +695,12 @@
 .rz-band-main:has(.ak-band-end) {
   align-items: center;
 }
+/* On a phone the request drops its icon, so the band keeps its name and count. */
+@container ledger (max-width: 620px) {
+  .ak-band-end .rz-split > :first-child svg {
+    display: none;
+  }
+}
 .ak-band-end {
   display: inline-flex;
   align-items: center;
@@ -733,4 +731,57 @@
 .rz-leaf .ak-claim :is(h1, h2, h3, h4) {
   margin: 12px 0 4px;
   font: 600 var(--fs-base) / 20px var(--font-sans);
+}
+
+/* Two claims side by side: the earlier one on the tinted sheet, the one that replaced it on the
+   white leaf, as a list sits beside its open record. */
+.ak-comparing {
+  /* What the kit's Ledger gives an answer to line up with. */
+  --mark: 16px;
+  --no-marks: 0px;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+/* Lines over a page that is not a Ledger still start under its title, however wide it is. */
+:is(.ak-comparing, .ao-trace) {
+  container: page / inline-size;
+}
+:is(.ak-comparing, .ao-trace) > :is(.ak-tools, .ak-rule-line, .rz-answer, .ao-trace-foot) {
+  --gut: max(0px, (100cqw - var(--ledger-max)) / 2);
+}
+.ak-comparing > :not(.ak-versus) {
+  flex: none;
+}
+.ak-versus {
+  display: grid;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
+  min-height: 0;
+}
+.ak-versus > .rz-leaf:first-child {
+  background: var(--sheet);
+}
+.ak-versus > .rz-leaf + .rz-leaf {
+  border-left: 1px solid var(--rule);
+}
+.ak-versus .rz-leaf-body {
+  margin-inline: auto;
+}
+@media (width < 900px) {
+  .ak-comparing {
+    overflow: auto;
+  }
+  .ak-versus {
+    display: block;
+    flex: none;
+  }
+  .ak-versus .rz-leaf-body {
+    max-width: none;
+  }
+  .ak-versus > .rz-leaf + .rz-leaf {
+    border-top: 1px solid var(--rule);
+    border-left: 0;
+  }
 }

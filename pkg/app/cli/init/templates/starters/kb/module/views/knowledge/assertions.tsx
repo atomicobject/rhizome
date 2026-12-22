@@ -1,5 +1,5 @@
 // Every claim the KB records, with where each comes from. A list that holds a claim and what
-// replaced it can be read as the decision between them (`decision.tsx`).
+// replaced it says so, and `compare` with `with` opens the two side by side (`comparison.tsx`).
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -8,7 +8,6 @@ import {
   Flag,
   Ledger,
   Row,
-  SectionBody,
   sectionStatus,
   useLedgerSelection,
   usePageNavigation,
@@ -33,17 +32,17 @@ import {
 } from "./lib/assertion-window.ts";
 import { DateValue, Filters, NoMatch, Page, today, useFilters } from "./parts.tsx";
 import { Rule } from "./sheet.tsx";
-import { ClaimLeaf, KindMark } from "./leaves.tsx";
+import { ClaimLeaf, KindMark, LeafLink, PageLink } from "./leaves.tsx";
 import { useKbFacts, useSite } from "./site/data.tsx";
 import {
   comparisonRows,
   pairFor,
+  pairParams,
   replacements,
   replacementsOf,
   shortDate,
 } from "./lib/replacements.ts";
-import type { Replacement } from "./lib/replacements.ts";
-import { DecisionPanel, ModeSwitch, modeOf, useModeHeader } from "./decision.tsx";
+import { Comparison } from "./comparison.tsx";
 
 const NOT_RECORDED = "Not recorded";
 const columns = [
@@ -196,14 +195,13 @@ function List({
     filtered,
     named,
   ]);
-  // A filtered list that holds a claim and its replacement leads with the decision, read as an
-  // answer, a comparison or a trace; `mode=table` keeps the plain list.
+  // A filtered list that holds a claim and its replacement says which holds and links the two.
   const pair = useMemo(
     () => (named ? (pairHidden ? undefined : named) : filtered ? pairFor(all, kept) : undefined),
     [named, pairHidden, filtered, all, kept],
   );
-  const mode = modeOf(params.mode);
-  const panel = pair && mode !== "table" ? mode : undefined;
+  // `mode=table`, from older links, keeps a named pair as a plain list.
+  const comparing = !!named && pair === named && params.mode !== "table";
   const scopeKey = assertionScopeKey({
     find: filters.find,
     concept: filters.concept,
@@ -251,15 +249,14 @@ function List({
     [kept, key, direction],
   );
   const evidenceRows = useMemo(
-    () => evidenceRowsForTable(preSorted, limit, key, !!panel),
-    [preSorted, limit, key, panel],
+    () => evidenceRowsForTable(preSorted, limit, key, comparing),
+    [preSorted, limit, key, comparing],
   );
   const citations = useListEvidence(
     data,
     evidenceRows,
-    panel ? pair : undefined,
-    !searching,
-    !panel && key !== "sources",
+    !searching && !comparing,
+    key !== "sources",
   );
   const rows = useMemo(
     () =>
@@ -303,7 +300,6 @@ function List({
     const text = states(a).join(", ");
     return text && (by ? `${text} by ${name(by)}` : text);
   };
-  const switchInHeader = useModeHeader(!searching && pair ? mode : undefined);
   const g = filters.gap ? gap(site, filters.gap) : undefined;
   const tools = (
     <>
@@ -312,7 +308,6 @@ function List({
         products={options}
         rows={claims}
         count={searching ? undefined : rows.length}
-        trailing={pair && !switchInHeader ? <ModeSwitch value={mode} /> : undefined}
         pinned={
           named || compare
             ? {
@@ -324,6 +319,15 @@ function List({
             : undefined
         }
       />
+      {pair && !named && (
+        <Rule>
+          <LeafLink record={pair.current} /> replaced <LeafLink record={pair.replaced} />
+          {pair.current.validFrom && ` on ${shortDate(pair.current.validFrom)}`}.{" "}
+          <PageLink view="kb.assertions" params={{ ...pairParams(pair), mode: "compare" }}>
+            Compare the two
+          </PageLink>
+        </Rule>
+      )}
       {compare && !named && (
         <Rule>No recorded replacement links the records this comparison names.</Rule>
       )}
@@ -363,24 +367,16 @@ function List({
       )}
     </>
   );
-  if (pair && panel && !searching)
+  if (comparing && !searching)
     return (
-      <div className="ak-document">
+      <div className="ak-comparing">
         {tools}
-        <SectionBody status={sectionStatus(citations)} what="comparison evidence">
-          {() =>
-            citations.data?.pair && (
-              <DecisionPanel
-                r={citations.data.pair}
-                all={all}
-                data={citations.data}
-                site={site}
-                rows={rows}
-                mode={panel}
-              />
-            )
-          }
-        </SectionBody>
+        <Comparison
+          key={`${named.current.path}>${named.replaced.path}`}
+          r={named}
+          all={all}
+          site={site}
+        />
       </div>
     );
   const status = searching

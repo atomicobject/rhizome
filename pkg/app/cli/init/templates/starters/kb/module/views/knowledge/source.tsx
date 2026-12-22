@@ -21,7 +21,6 @@ import type { MarkdownMark } from "@rhizome/kit/markdown";
 import { MarkdownDocument } from "@rhizome/kit/markdown";
 import { ScrollText } from "lucide-react";
 import { inlineState, useCitationStates } from "./citations.tsx";
-import { FileLink } from "./evidence.tsx";
 import { useFollowUps } from "./follow-ups.tsx";
 import { DATE_BASIS, KindMark, TypeMark, opening } from "./leaves.tsx";
 import { byOwed } from "./lib/follow-ups.ts";
@@ -45,7 +44,7 @@ import {
   unknownRow,
 } from "./note-page.tsx";
 import type { NotePart } from "./note-page.tsx";
-import { DateValue } from "./parts.tsx";
+import { DateValue, FileLink } from "./parts.tsx";
 import { useAssertionEvidence, useSourceDocument, useUniverse } from "./record-data.tsx";
 import { Body, incompleteNote, readCitations, useOwnRecord, useSite } from "./site/data.tsx";
 

@@ -503,12 +503,6 @@
   color: var(--text-muted);
   text-overflow: ellipsis;
 }
-
-/* The key: claim health (a filter), and the disclosure meter. */
-.ks-keys {
-  display: grid;
-  gap: 14px;
-}
 .ks-key-head {
   display: flex;
   flex-wrap: wrap;
@@ -557,8 +551,7 @@
 .ks-corner .ks-key ul {
   margin-top: 4px;
 }
-.ks-corner .ks-key button,
-.ks-corner .ks-key-row {
+.ks-corner .ks-key button {
   padding: 2px 4px;
   font-size: 12.5px;
 }
@@ -582,8 +575,7 @@
   flex-wrap: wrap;
   gap: 4px 6px;
 }
-.ks-key[data-chips] button,
-.ks-key[data-chips] .ks-key-row {
+.ks-key[data-chips] button {
   display: inline-grid;
   grid-template-columns: 9px auto auto;
   width: auto;
@@ -609,8 +601,7 @@
   padding: 0;
   list-style: none;
 }
-.ks-key button,
-.ks-key-row {
+.ks-key button {
   display: grid;
   grid-template-columns: 10px minmax(0, 1fr) auto;
   align-items: center;

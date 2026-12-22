@@ -1,21 +1,14 @@
-import { contextOf } from "./lib/contexts.ts";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import type { ReactNode } from "react";
 import {
-  Count as Tally,
-  DisclosureIcon,
   Empty,
   Ledger,
   NodeLink,
-  Section,
   sectionStatus,
   usePageNavigation,
   useViewParams,
-  useViewPreference,
-  workspaceViewHref,
 } from "@rhizome/kit";
-import { Button } from "@rhizome/ui";
-import { badges, name, refKey } from "./lib/knowledge.ts";
+import { name } from "./lib/knowledge.ts";
 import type { Assertion, RecordLink } from "./lib/knowledge.ts";
 import type { Edge } from "./lib/relations.ts";
 import { useList, type ListData } from "./list-data.ts";
@@ -35,16 +28,6 @@ export const today = (d = new Date()) =>
 export function useFreshnessNote() {
   const freshness = useBindingFreshness().data;
   return freshness && freshness.state !== "ready" ? freshness.notice : undefined;
-}
-/** Shown wherever model data appears: published bindings that are not ready are never
- * presented as current. Nothing while reading or when ready. */
-export function ModelFreshness({ className = "ak-footnote" }: { className?: string }) {
-  const freshness = useBindingFreshness().data;
-  return freshness && freshness.state !== "ready" ? (
-    <p className={className} role="status">
-      {freshness.notice}
-    </p>
-  ) : null;
 }
 // One formatter for every date cell; building one per cell cost 55 ms per render of a long list.
 const DATE = new Intl.DateTimeFormat("en-US", {
@@ -75,43 +58,6 @@ export function Record({ record }: { record: RecordLink }) {
     <NodeLink className="link-title" node={record.ref} view={view}>
       {record.ref.typeName === "Concept" ? record.title || name(record) : name(record)}
     </NodeLink>
-  );
-}
-export function TraceLink({ record }: { record: RecordLink }) {
-  const { openView } = usePageNavigation();
-  return (
-    <a
-      className="text-link underline-offset-2 hover:underline"
-      href={workspaceViewHref("kb.trace", contextOf("kb.trace"), {
-        focus: refKey(record.ref),
-      })}
-      onClick={(e) => {
-        if (e.metaKey || e.ctrlKey) return;
-        e.preventDefault();
-        openView("kb.trace", contextOf("kb.trace"), { focus: refKey(record.ref) });
-      }}
-    >
-      Open in Trace
-    </a>
-  );
-}
-export function StatusBadges({ a, edges }: { a: Assertion; edges: Edge[] }) {
-  return (
-    <>
-      {badges(a, edges, today()).map((label) => (
-        <span key={label} className="ak-status">
-          {label}
-        </span>
-      ))}
-    </>
-  );
-}
-export function Field({ label, children }: { label: string; children?: ReactNode }) {
-  return (
-    <div className="ak-field">
-      <dt>{label}</dt>
-      <dd>{children || "Not recorded"}</dd>
-    </div>
   );
 }
 /** A list of claims or topics: its title and tabs on the header line, and the read its rows need. */
@@ -196,7 +142,7 @@ function confidences(rows: { confidence?: string | null }[]) {
     .map(([value, count]) => ({ value, label: sentence(value), count }));
 }
 /** The line above a list: a search, then one menu per filter, which turns into a chip while it is
- * on, and at the end what they leave and `trailing`. */
+ * on, and at the end what they leave. */
 export function Filters({
   data,
   topics = true,
@@ -204,7 +150,6 @@ export function Filters({
   products = [],
   count,
   unit = "assertion",
-  trailing,
   pinned,
 }: {
   data: ListData;
@@ -214,7 +159,6 @@ export function Filters({
   products?: string[];
   count?: number;
   unit?: string;
-  trailing?: ReactNode;
   /** A pin the list holds beside its filters (a comparison), shown and cleared as one. */
   pinned?: { label: ReactNode; clear: Record<string, null> };
 }) {
@@ -300,7 +244,6 @@ export function Filters({
       )}
       {active && <ClearFilters />}
       {count !== undefined && <Count n={count} one={unit} />}
-      {trailing}
     </Tools>
   );
 }
@@ -345,91 +288,21 @@ export const NoMatch = ({ what }: { what: string }) => (
     <ClearFilters />
   </Empty>
 );
-export function Fold({
-  title,
-  count,
+/** A file outside the notes, such as a source's capture, in Explorer. */
+export function FileLink({
+  path,
+  line,
   children,
-  defaultOpen = true,
 }: {
-  title: string;
-  count?: number;
+  path: string;
+  line?: number;
   children: ReactNode;
-  defaultOpen?: boolean;
 }) {
-  const pref = useViewPreference(`group.${title}`, {
-    defaultValue: defaultOpen,
-    validate: (v: unknown): v is boolean => typeof v === "boolean",
-  });
+  const params = new URLSearchParams({ file: path });
+  if (line) params.set("line", String(line));
   return (
-    <section className="ak-fold">
-      <button
-        className="ak-fold-title"
-        aria-expanded={pref.value}
-        disabled={pref.loading}
-        onClick={() => {
-          void pref.set(!pref.value).catch(() => {});
-        }}
-      >
-        <DisclosureIcon open={pref.value} />
-        {title}
-        {count !== undefined && <Tally>{count}</Tally>}
-      </button>
-      {pref.pending && (
-        <span role="status" className="text-xs text-muted-foreground">
-          Saving display choice…
-        </span>
-      )}
-      {pref.error && (
-        <p role="alert">
-          {pref.error.message}{" "}
-          <Button
-            onClick={() => {
-              void pref.retry().catch(() => {});
-            }}
-          >
-            Retry
-          </Button>
-        </p>
-      )}
-      {pref.value && children}
-    </section>
-  );
-}
-export function Basis({ id, children }: { id: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen(!open)}
-      >
-        Basis <DisclosureIcon open={open} />
-      </Button>
-      {open && (
-        <p id={id} className="ak-basis">
-          {children}
-        </p>
-      )}
-    </>
-  );
-}
-export function LinkList({ title, records }: { title: string; records: RecordLink[] }) {
-  return (
-    <Section
-      title={title}
-      count={records.length}
-      empty={records.length ? undefined : "None recorded"}
-    >
-      <ul className="ak-list">
-        {records.map((r) => (
-          <li key={r.path}>
-            <Record record={r} />
-          </li>
-        ))}
-      </ul>
-    </Section>
+    <a href={`/explorer?${params}`} target="_top">
+      {children}
+    </a>
   );
 }

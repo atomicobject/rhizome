@@ -5,7 +5,7 @@ import { LeafItem } from "@rhizome/kit";
 import type { SectionStatus } from "@rhizome/kit";
 import type { Site } from "./lib/site.ts";
 import type { ModelRow } from "./lib/lenses.ts";
-import type { Claim, Conflict, ScopeCall } from "./lib/decisions.ts";
+import type { Claim, Conflict } from "./lib/decisions.ts";
 import type { NativeModelSnapshotResult } from "./lib/modeling.ts";
 import { sentence } from "./lib/labels.ts";
 import { KindMark } from "./leaves.tsx";

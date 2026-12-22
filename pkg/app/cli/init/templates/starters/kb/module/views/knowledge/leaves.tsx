@@ -18,20 +18,13 @@ import {
 } from "@rhizome/kit";
 import type { LeafFact, ViewNodeRef, ViewParamValue } from "@rhizome/kit";
 import { MarkdownDocument } from "@rhizome/kit/markdown";
-import {
-  ArrowUpRight,
-  FileText,
-  GitCompareArrows,
-  LayoutGrid,
-  Network,
-  Waypoints,
-} from "lucide-react";
+import { ArrowUpRight, GitCompareArrows, LayoutGrid, Network, Waypoints } from "lucide-react";
 import { artifactCite, claimCite, conceptCite, sourceCite } from "./lib/cite.ts";
 import { contextOf } from "./lib/contexts.ts";
 import { artifactName, notWritten } from "./lib/artifact-name.ts";
 import { COVERAGE, claimText, refKey } from "./lib/knowledge.ts";
 import type { Coverage, Ref } from "./lib/knowledge.ts";
-import { KIND_GROUPS, NO_KIND, cmp, groupOf } from "./lib/kinds.ts";
+import { NO_KIND, cmp, groupOf } from "./lib/kinds.ts";
 import { plural, sentence } from "./lib/labels.ts";
 import { noteBody } from "./lib/locators.ts";
 import { artifactScopeQuery, noteRef, sourceScopeQuery } from "./lib/queries.ts";
@@ -158,11 +151,11 @@ export function PageLink({
   );
 }
 
-const Open = ({ record }: { record: Root }) =>
+const Open = ({ record, keys = true }: { record: Root; keys?: boolean }) =>
   record.ref ? (
     <LeafAction
       icon={<ArrowUpRight />}
-      shortcut="Enter"
+      shortcut={keys ? "Enter" : undefined}
       node={record.ref as ViewNodeRef}
       view={VIEW_OF[(record.ref as Ref).typeName ?? ""]}
     >
@@ -321,6 +314,7 @@ export function ClaimLeaf({
   facts: more = [],
   actions,
   ask,
+  keys = true,
   children,
 }: {
   claim: ClaimRow;
@@ -334,6 +328,8 @@ export function ClaimLeaf({
   actions?: ReactNode;
   /** The request this list offers, in place of the plain "Ask". */
   ask?: ReactNode;
+  /** Off where the claim is not a list's open record, so no key reaches its actions. */
+  keys?: boolean;
   children?: ReactNode;
 }) {
   const evidence = useAssertionEvidence(claim.path);
@@ -397,11 +393,14 @@ export function ClaimLeaf({
       facts={facts}
       actions={
         <>
-          <Open record={claim} />
-          {!ask && <TraceAction record={claim} />}
+          <Open record={claim} keys={keys} />
+          {!ask && <TraceAction record={claim} keys={keys} />}
           {actions}
           {ask ?? (
-            <Ask text={`Using the kb skill, help me with the claim "${title}" (${claim.path}): `} />
+            <Ask
+              text={`Using the kb skill, help me with the claim "${title}" (${claim.path}): `}
+              shortcut={keys ? "A" : null}
+            />
           )}
         </>
       }
@@ -822,5 +821,4 @@ export function RecordLeaf({
   }
 }
 
-export const GROUP_LABEL = Object.fromEntries(KIND_GROUPS.map((g) => [g.id, g.label]));
 export { GitCompareArrows as CompareIcon, LayoutGrid as BoardsIcon };

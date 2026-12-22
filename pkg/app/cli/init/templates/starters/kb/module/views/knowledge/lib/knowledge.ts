@@ -36,11 +36,6 @@ export const refKey = (ref: { notePath: string; fragment?: string | null }) =>
 /** Whether an endpoint is a structured RECORD node rather than a Markdown note or section. */
 export const isRecord = (e: { fragment?: string | null }) =>
   /^record(-pos)?:/.test(e.fragment ?? "");
-/** A positional RECORD (AO `key: null`): its locator is bound to the file revision read. */
-export const isPositional = (e: { fragment?: string | null }) =>
-  (e.fragment ?? "").startsWith("record-pos:");
-/** How a positional record is labelled wherever it is listed (SPEC-0133 R3). */
-export const POSITIONAL = "Positional record: its link names this revision of the file";
 /** The key of the record an endpoint belongs to: a RECORD node is its own record, while a
  * Markdown section (such as a claim's Connections) belongs to its note. */
 export const ownerKey = (e: Endpoint) => (isRecord(e) ? refKey(e) : e.notePath);
@@ -508,18 +503,4 @@ export function observations(
       });
   }
   return groups;
-}
-/** `conceptsOf` is the shared membership (`membership()` in `site.ts`): a link in either direction (D1). */
-export function filterAssertions(
-  rows: Assertion[],
-  find: string,
-  concept: string,
-  conceptsOf: Map<string, string[]>,
-) {
-  const text = find.toLocaleLowerCase().trim();
-  return rows.filter(
-    (a) =>
-      (!concept || !!conceptsOf.get(a.path)?.includes(concept)) &&
-      (!text || `${name(a)} ${a.kbId ?? ""} ${claimText(a)}`.toLocaleLowerCase().includes(text)),
-  );
 }

@@ -10,7 +10,7 @@ import {
   useMarkReady,
   useViewContext,
 } from "@rhizome/kit";
-import { FileLink } from "./evidence.tsx";
+import { FileLink } from "./parts.tsx";
 import { TypeMark } from "./leaves.tsx";
 import { artifactName, notWritten } from "./lib/artifact-name.ts";
 import { cmp } from "./lib/kinds.ts";
