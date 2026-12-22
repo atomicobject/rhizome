@@ -1,8 +1,10 @@
-import { Count, MoreToggle, NodeLink, useTypeColors } from "@rhizome/kit";
+import { Mark, MoreToggle, NodeLink, useTypeColors } from "@rhizome/kit";
 import { useEffect, useId, useRef, useState } from "react";
+import { sentence } from "../lib/labels.ts";
 import { MODEL_WORDS, traversal } from "../lib/relations.ts";
 import { columns, hiddenTypes } from "./layout.ts";
-import { kind, label, presentation, type Trace, type Visit } from "./model.ts";
+import { kind, label, presentation } from "./model.ts";
+import type { Trace, TraceEdge, Visit } from "./model.ts";
 
 const verbs: { [key: string]: [string, string] } = {
   cites: ["Cites", "Cited by"],
@@ -11,20 +13,29 @@ const verbs: { [key: string]: [string, string] } = {
   references: ["References", "Referenced by"],
   contradicts: ["Contradicts", "Contradicted by"],
   supersedes: ["Supersedes", "Superseded by"],
+  supports: ["Supports", "Supported by"],
+  grounds: ["Grounds", "Grounded by"],
+  "depends-on": ["Depends on", "Needed by"],
+  "traces-to": ["Traces to", "Traced from"],
+  "relates-to": ["Relates to", "Relates to"],
   resolves: ["Resolves", "Resolved by"],
   refines: ["Refines", "Refined by"],
   mentions: ["Mentions", "Mentioned by"],
   "related-concepts": ["Related concept", "Related concept"],
   ...MODEL_WORDS,
 };
-export function relationship(visit: Visit, trace: Trace) {
-  if (!visit.edge) return "Focus · open the record";
-  const words = verbs[visit.edge.rel] ?? [visit.edge.rel, `Incoming ${visit.edge.rel} from`];
-  const parent =
+/** How one end of an edge relates to the other: "Cited by the focus". */
+export function said(edge: TraceEdge, about: string, name: (path: string) => string) {
+  const words = verbs[edge.rel] ?? [sentence(edge.rel), `${sentence(edge.rel)}, from`];
+  return edge.from === about ? `${words[0]} ${name(edge.to)}` : `${words[1]} ${name(edge.from)}`;
+}
+function relationship(visit: Visit, trace: Trace) {
+  if (!visit.edge) return "";
+  return said(visit.edge, visit.record.path, () =>
     visit.parent === trace.focus.path
       ? "the focus"
-      : label(trace.nodes.get(visit.parent ?? "")?.record ?? trace.focus);
-  return `${words[visit.edge.from === visit.record.path ? 0 : 1]} ${parent}`;
+      : label(trace.nodes.get(visit.parent ?? "")?.record ?? trace.focus),
+  );
 }
 function pathToFocus(trace: Trace, active: string | null) {
   const path = new Set<string>();
@@ -38,24 +49,22 @@ type Line = { key: string; d: string; from: string; to: string; style: string };
 /** Evidence draws solid, model structure dashed, artifact body references dotted. */
 const lineStyle = (rel: string) =>
   traversal(rel) === "structure" ? "structure" : rel === "references" ? "reference" : "evidence";
-export function Legend() {
-  return (
-    <p className="ao-trace-legend" aria-label="Line styles">
-      {[
-        ["evidence", "Evidence"],
-        ["structure", "Model structure"],
-        ["reference", "Artifact references"],
-      ].map(([style, text]) => (
-        <span key={style}>
-          <svg viewBox="0 0 28 8" aria-hidden="true">
-            <line x1="0" y1="4" x2="28" y2="4" data-style={style} />
-          </svg>
-          {text}
-        </span>
-      ))}
-    </p>
-  );
-}
+export const Legend = () => (
+  <span className="ao-trace-legend" role="group" aria-label="Line styles">
+    {[
+      ["evidence", "Evidence"],
+      ["structure", "Model structure"],
+      ["reference", "Artifact references"],
+    ].map(([style, text]) => (
+      <span key={style}>
+        <svg viewBox="0 0 28 8" aria-hidden="true">
+          <line x1="0" y1="4" x2="28" y2="4" data-style={style} />
+        </svg>
+        {text}
+      </span>
+    ))}
+  </span>
+);
 export function Graph({
   trace,
   up,
@@ -128,12 +137,11 @@ export function Graph({
     const content = (
       <>
         <span className="ao-trace-card-meta">
-          <span className="ao-trace-type" style={{ background: color(record.__typename) }} />
-          {kind(record)}
-          <span className="ao-trace-id">{record.kbId || "Not recorded"}</span>
+          <Mark kind="type" color={color(record.__typename)} label="" /> {kind(record)}
+          {record.kbId && <code className="ak-key">{record.kbId}</code>}
         </span>
         <span className="ao-trace-card-title">{label(record)}</span>
-        <span className="ao-trace-card-relation">{relationship(visit, trace)}</span>
+        {!focused && <span className="ao-trace-card-relation">{relationship(visit, trace)}</span>}
       </>
     );
     const props = {
@@ -211,10 +219,11 @@ export function Graph({
             aria-label={column.title}
           >
             <h3>
-              {column.title}
+              {column.title}{" "}
               <span>
-                <Count>{column.shown.length}</Count> of <Count>{column.all.length}</Count>
-                {column.key === "f" ? " related" : ""}
+                {column.shown.length < column.all.length
+                  ? `${column.shown.length} of ${column.all.length}`
+                  : column.all.length || ""}
               </span>
             </h3>
             <div className="ao-trace-cards">

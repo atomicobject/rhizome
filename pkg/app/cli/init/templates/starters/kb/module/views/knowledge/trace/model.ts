@@ -45,7 +45,18 @@ export type Trace = {
 };
 export const edgeKey = (e: Edge) => `${e.from}\u0000${e.rel}\u0000${e.to}`;
 export const label = (record: Record) => record.headline || record.name || record.title;
-export const kind = (record: Record) => record.kind ?? record.__typename;
+const TYPE_NAMES: { [type: string]: string } = {
+  Assertion: "Claim",
+  Concept: "Topic",
+  KbItem: "Model part",
+  KbClaim: "Model claim",
+  KbRule: "Rule",
+  KbAttribute: "Attribute",
+  KbTransition: "Transition",
+  KbCheck: "Check",
+};
+export const kind = (record: Record) =>
+  record.kind ?? TYPE_NAMES[record.__typename] ?? record.__typename;
 export const presentation = (record: Record) =>
   record.__typename === "Assertion"
     ? "kb.assertion"

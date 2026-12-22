@@ -1,6 +1,6 @@
 apiVersion: rhizome.view.v1
 id: kb.trace
-name: Knowledge trace
+name: Trace
 source:
   kind: custom
   entry: trace.tsx
@@ -13,6 +13,8 @@ params:
   - { name: down, kind: int, default: 2 }
   - { name: expand, kind: string, default: "" }
   - { name: rows, kind: bool, default: false }
+  - { name: link, kind: string }
+  - { name: find, kind: string }
   - { name: mentions, kind: bool, default: true }
 configuration:
   queryBudget: 200
