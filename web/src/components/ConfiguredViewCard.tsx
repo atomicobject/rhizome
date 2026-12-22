@@ -81,11 +81,12 @@ export const ConfiguredViewCard = memo(function ConfiguredViewCard(props: Props)
   const { preview } = layout ?? {};
   // A note's compact card is its title and its age, on one line.
   const inline = compact && row.ref.kind !== "EMBEDDED";
+  const showsTop = props.topped && !inline;
 
   const title =
     titleWithoutId(
       recordDisplayTitle(row, titleField, displayTitle(fieldValue(row, titleField) || row.title)),
-      mode === "cards" ? identifier : "",
+      showsTop && !layout?.eyebrow ? identifier : "",
     ) || "Untitled";
 
   const summary =
@@ -120,7 +121,7 @@ export const ConfiguredViewCard = memo(function ConfiguredViewCard(props: Props)
     >
       {(link) => (
         <>
-          {props.topped && <CardTop {...props} omitted={omitted} identifier={identifier} />}
+          {showsTop && <CardTop {...props} omitted={omitted} identifier={identifier} />}
           {inline && row.resolvedType !== props.commonType && (
             <TypeDot typeName={row.resolvedType} typeColor={props.typeColor} />
           )}

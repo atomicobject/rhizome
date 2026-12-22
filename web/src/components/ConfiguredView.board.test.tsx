@@ -43,6 +43,10 @@ describe("ConfiguredViewBoard", () => {
         .getAllByRole("article")
         .every((card) => card.classList.contains("configured-card--compact")),
     ).toBe(true);
+    // A compact note is its title and its age, once each, with no first or last line.
+    const [compact] = screen.getAllByRole("article");
+    expect(compact.querySelector(".configured-card__top, .configured-card__foot")).toBeNull();
+    expect(compact.querySelectorAll("time").length).toBeLessThan(2);
     rerender(<ConfiguredViewBoard {...props} boardDensity="full" />);
     expect(
       screen
