@@ -1,412 +1,405 @@
-// Drift for Curation's "Gaps & drift" tab: artifacts and model files out of step with the claims
-// they cite, unresolved references, claims with no Sources link, and superseded or expired claims.
-// Contradictions and open questions live in Decisions. Each group with records carries a request
-// that names the gap and its records; nothing here writes.
+// What is out of step in the knowledge base: artifacts and model files older than the claims they
+// cite, links that lead nowhere, claims with no source link, and superseded or expired claims.
+// Curation's Gaps & drift lists these before the gaps in the notes; this page lists them alone.
+// Contradictions and open questions live in Decisions.
+import { useMemo } from "react";
 import type { ReactNode } from "react";
-import { NodeLink, Section, SectionBody, sectionStatus } from "@rhizome/kit";
-import { Button } from "@rhizome/ui";
+import {
+  Answer,
+  Empty,
+  Leaf,
+  LeafAction,
+  LeafItem,
+  Mark,
+  Section,
+  sectionStatus,
+} from "@rhizome/kit";
+import type { LeafFact, ViewNodeRef } from "@rhizome/kit";
+import { ArrowUpRight } from "lucide-react";
 import { observations } from "./lib/knowledge.ts";
 import type { Knowledge, Observation, RecordLink } from "./lib/knowledge.ts";
 import { modelObservations } from "./lib/model.ts";
 import type { ModelSync } from "./lib/model.ts";
-import {
-  MODEL_CEILING,
-  useKnowledge,
-  useModelBindings,
-  useModelIndex,
-  useSavedAnalysis,
-} from "./data.tsx";
-import { savedAssertion } from "./lib/saved-analysis.ts";
-import { Basis, DateValue, Fold, ModelFreshness, Record, today } from "./parts.tsx";
-import { Request } from "./request.tsx";
-import { ListLink } from "./site/data.tsx";
+import { MODEL_CEILING, useKnowledge, useModelBindings, useModelIndex } from "./data.tsx";
+import { plural } from "./lib/labels.ts";
 import { artifactName, folderNote, notWritten as placeholder } from "./lib/artifact-name.ts";
-import "./knowledge.css";
-import "./curation.css";
+import type { OAssertion, Site } from "./lib/site.ts";
+import { DateValue, today, useFreshnessNote } from "./parts.tsx";
+import { KindMark, LeafLink, PageLink, RecordLeaf, TypeMark } from "./leaves.tsx";
+import type { Task } from "./asks.tsx";
+import { Problems } from "./problems.tsx";
+import type { Problem, ProblemGroup } from "./problems.tsx";
+import { SheetPage } from "./sheet.tsx";
+import { incompleteNote, label, useSite } from "./site/data.tsx";
 
 const list = (lines: string[]) => lines.map((l) => `- ${l}`).join("\n");
-const fileName = (path: string) => path.split("/").pop();
+const fileName = (path: string) => path.split("/").pop() ?? path;
 
-/** An artifact by its authored name: AO writes "Not written yet" as a placeholder's headline. */
-function ArtifactRow({ record }: { record: RecordLink }) {
-  return (
-    <NodeLink className="link-title" node={record.ref} view="ao-kb.artifact">
-      {artifactName(record)}
-    </NodeLink>
-  );
-}
-
-/** One model file's sync observation: the file names its affected rows, never a first row. */
-function ModelFile({ group, unknown }: { group: ModelSync; unknown?: boolean }) {
-  return (
-    <li className="ak-observation">
-      <div className="ak-observation-head">
-        <span className="ak-key">{fileName(group.file.notePath)}</span>
-        <span className="text-muted-foreground text-sm">
-          Model file, synced <DateValue value={group.file.synced} /> ·{" "}
-          {unknown
-            ? `comparison unknown for ${group.rows.length} ${group.rows.length === 1 ? "row" : "rows"}`
-            : `${group.rows.length} ${group.rows.length === 1 ? "row cites" : "rows cite"} claims updated later`}
-        </span>
-      </div>
-      <ul className="ak-file-rows">
-        {group.rows.map(({ record, changed, unknown: open }) => (
-          <li key={record.key}>
-            <Record record={{ ref: record.ref, path: record.key, title: record.title }} />{" "}
-            {record.aoValue !== record.title && <span className="ak-key">{record.aoValue}</span>}{" "}
-            cites{" "}
-            {(unknown ? open : changed).map((a, i) => (
-              <span key={a.path}>
-                {i > 0 && ", "}
-                <Record record={a} />,{" "}
-                {unknown ? (
-                  a.updatedAt ? (
-                    `updated ${a.updatedAt}`
-                  ) : (
-                    "no updated date"
-                  )
-                ) : (
-                  <>
-                    updated <DateValue value={a.updatedAt} />
-                  </>
-                )}
-              </span>
-            ))}
-          </li>
-        ))}
-      </ul>
-    </li>
-  );
-}
-
-function Rows({
-  rows,
-  artifacts,
-  group,
-}: {
-  rows: Observation[];
-  artifacts?: boolean;
-  group: string;
-}) {
-  return (
-    <>
-      {rows.map((o, i) => (
-        <li key={`${o.record.path}-${i}`} className="ak-observation">
-          <div className="ak-observation-head">
-            {artifacts ? <ArtifactRow record={o.record} /> : <Record record={o.record} />}
-            {o.related?.map((r) => (
-              <span key={r.path}>
-                {" "}
-                · <Record record={r} />
-              </span>
-            ))}
-            <span className={o.risk ? "text-risk text-sm" : "text-muted-foreground text-sm"}>
-              {o.reason}
-            </span>
-            <Basis id={`basis-${group}-${i}`}>{o.basis}</Basis>
-          </div>
-        </li>
-      ))}
-    </>
-  );
-}
-
-function Group({
-  title,
-  count,
-  caption,
-  request,
+/** A record's leaf with the problem first. A record the note lists lack, such as one in a model
+ * file, says what its own reference holds. */
+function DriftLeaf({
+  record,
+  site,
+  kind,
+  facts,
+  ask,
   children,
 }: {
-  title: string;
-  count: number;
-  caption: string;
-  request?: { label: string; text: string };
-  children: ReactNode;
+  record: RecordLink;
+  site: Site;
+  kind?: ReactNode;
+  facts: LeafFact[];
+  ask?: ReactNode;
+  children?: ReactNode;
 }) {
-  if (!count) return null;
+  if (site.byPath.has(record.path))
+    return (
+      <RecordLeaf path={record.path} site={site} facts={facts} ask={ask}>
+        {children}
+      </RecordLeaf>
+    );
   return (
-    <Section
-      title={title}
-      count={count}
-      caption={caption}
-      controls={request && <Request label={request.label} text={request.text} />}
+    <Leaf
+      kind={kind}
+      title={record.headline || record.name || record.title}
+      facts={[
+        ...facts,
+        { label: "File", value: <span className="ak-key">{record.ref.notePath}</span> },
+      ]}
+      actions={
+        <>
+          <LeafAction
+            icon={<ArrowUpRight />}
+            shortcut="Enter"
+            node={record.ref as unknown as ViewNodeRef}
+          >
+            Open
+          </LeafAction>
+          {ask}
+        </>
+      }
     >
-      <ul className="ak-list">{children}</ul>
-    </Section>
+      {children}
+    </Leaf>
   );
 }
 
-function DriftBody({ data }: { data: Knowledge }) {
-  const bindings = useModelBindings(),
-    ready = !!bindings.data?.ready,
-    index = useModelIndex(ready);
-  const model = index.data
-    ? modelObservations(index.data.files, index.data.records, index.data.specs, data.assertion)
-    : undefined;
-  const groups = observations(data, today());
-  const artifactOf = (path: string) => data.artifact.find((a) => a.path === path);
+/** Claims as leaf lines, each with the date it changed. */
+const Changed = ({ claims }: { claims: RecordLink[] }) => (
+  <ul>
+    {claims.map((c) => (
+      <LeafItem
+        key={c.path}
+        note={<DateValue value={(c as { updatedAt?: string | null }).updatedAt} />}
+      >
+        <LeafLink record={c} />
+      </LeafItem>
+    ))}
+  </ul>
+);
 
-  // A deliverable not written yet has nothing to sync: one line that counts them stands for them all.
+/** The groups `observations` finds, worded for a list and joined with the model's own. */
+function driftGroups(
+  site: Site,
+  data: Knowledge,
+  model: ReturnType<typeof modelObservations> | undefined,
+) {
+  const found = observations(data, today());
+  const claim = (path: string) => site.byPath.get(path) as OAssertion | undefined;
+  const type = (r: RecordLink) => (r.ref as { typeName?: string | null }).typeName;
+  const markOf = (r: RecordLink) =>
+    type(r) === "Assertion" ? (
+      <KindMark kind={claim(r.path)?.kind} />
+    ) : type(r) === "Artifact" ? (
+      <TypeMark type="Artifact" />
+    ) : (
+      <Mark kind="type" label="Model record" />
+    );
+  const seen = new Map<string, number>();
+  const id = (group: string, path: string) => {
+    const key = `${group}:${path}`;
+    const n = seen.get(key) ?? 0;
+    seen.set(key, n + 1);
+    return n ? `${key}:${n}` : key;
+  };
+  const row = (
+    group: string,
+    o: Observation,
+    over: Partial<Problem> & { task?: Task },
+  ): Problem => ({
+    id: id(group, o.record.path),
+    name: type(o.record) === "Artifact" ? artifactName(o.record) : label(o.record),
+    mark: markOf(o.record),
+    detail: o.reason,
+    said: o.basis,
+    leaf: (about) => <DriftLeaf record={o.record} site={site} {...about} />,
+    ...over,
+  });
+  /** One model file: its leaf names every row that is behind. */
+  const file = (group: string, g: ModelSync, open: boolean, task: Task): Problem => {
+    const cited = (r: ModelSync["rows"][number]) => (open ? r.unknown : r.changed);
+    return {
+      id: id(group, g.file.notePath),
+      name: fileName(g.file.notePath),
+      mark: <Mark kind="type" label="Model file" />,
+      detail: open
+        ? `${plural(g.rows.length, "record")} cannot be compared`
+        : `${plural(g.rows.length, "record")} cite claims updated since`,
+      task,
+      leaf: ({ facts, ask }) => (
+        <Leaf
+          kind={
+            <>
+              <Mark kind="type" label="" /> Model file
+            </>
+          }
+          title={fileName(g.file.notePath)}
+          facts={[
+            ...facts,
+            { label: "Synced", value: <DateValue value={g.file.synced} /> },
+            { label: "File", value: <span className="ak-key">{g.file.notePath}</span> },
+          ]}
+          actions={ask}
+        >
+          {g.rows.map((r) => (
+            <Section key={r.record.key} title={r.record.title} count={cited(r).length}>
+              <Changed claims={cited(r)} />
+            </Section>
+          ))}
+        </Leaf>
+      ),
+    };
+  };
+
+  // A deliverable not written yet has nothing to sync: the foot counts them.
   const notWritten = new Set<string>();
   const written = (o: Observation) => {
     if (folderNote(o.record)) return false;
     if (placeholder(o.record)) notWritten.add(o.record.path);
     return !placeholder(o.record);
   };
-  const updated = groups["Knowledge updated since sync"].filter(written);
-  const modelUpdated = model?.sync ?? [];
-  const unknown = groups["Sync date unknown"].filter(written).map((o) => ({
-    ...o,
-    reason: artifactOf(o.record.path)?.graphSyncedAt
-      ? "Some cited claims have no comparable date"
-      : "No graphSyncedAt recorded",
-  }));
-  const modelUnknown = model?.unknown ?? [];
+  const syncedOn = (path: string) => data.artifact.find((a) => a.path === path)?.graphSyncedAt;
+  const updated = found["Knowledge updated since sync"].filter(written);
+  const unknown = found["Sync date unknown"].filter(written);
+  const missing = found["Missing Sources links"];
   const dangling: Observation[] = [
-    ...groups["Dangling declared references"],
+    ...found["Dangling declared references"],
     ...(model?.dangling ?? []).map((d) => ({
       record: { ref: d.record.ref, path: d.record.key, title: d.record.title },
-      reason: "Unresolved declared evidence",
-      basis: `${fileName(d.record.ref.notePath)} › ${d.record.aoValue} › ${d.field}: ${d.id} names no assertion in the selected product. It may be missing, ambiguous, or in another product.`,
-      risk: true,
+      reason: `${d.field} names ${d.id}, which no claim has`,
+      basis: `${fileName(d.record.ref.notePath)} › ${d.record.aoValue} › ${d.field}: ${d.id} names no claim in the selected product. It may be missing, ambiguous, or in another product.`,
     })),
     ...(model?.incomplete ?? []).map((r) => ({
       record: { ref: r.ref, path: r.key, title: r.title },
-      reason: "Evidence not fully read",
-      basis: `${fileName(r.ref.notePath)} › ${r.aoValue} has more evidence relationships than one read returns, so its sync observations may be incomplete. Its declared evidence is still checked value by value.`,
+      reason: "Its evidence was not fully read",
+      basis: `${fileName(r.ref.notePath)} › ${r.aoValue} has more evidence than one read returns, so what is out of step with it may be missing here. Its declared evidence is still checked value by value.`,
     })),
   ];
-  const missing = groups["Missing Sources links"];
-  const retired = groups["Superseded, expired, or archived"];
-  const none =
-    !updated.length &&
-    !modelUpdated.length &&
-    !unknown.length &&
-    !modelUnknown.length &&
-    !dangling.length &&
-    !missing.length &&
-    !retired.length &&
-    !notWritten.size;
-
-  return (
-    <>
-      {none && index.data && (
-        <p className="ak-empty">
-          No drift in the records read: every artifact and model file is synced after the claims it
-          cites, and every reference resolves.
-        </p>
-      )}
-      <Group
-        title="Knowledge updated since sync"
-        count={updated.length + modelUpdated.length}
-        caption="Artifacts and model files whose recorded sync date is earlier than a claim they cite."
-        request={{
-          label: "Request a write-back",
-          text: `/ao-kb:process Write back these artifacts and model files: claims they cite changed after their recorded sync date (gap: knowledge updated since sync).\n${list(
-            [
-              ...updated.map(
-                (o) =>
-                  `${o.record.path} (changed: ${(o.related ?? []).map((r) => r.path).join(", ")})`,
-              ),
-              ...modelUpdated.map(
-                (g) =>
-                  `${g.file.notePath} (rows ${g.rows.map((r) => r.record.aoValue ?? r.record.title).join(", ")})`,
-              ),
-            ],
-          )}`,
-        }}
-      >
-        {modelUpdated.map((g) => (
-          <ModelFile key={g.file.notePath} group={g} />
-        ))}
-        <Rows rows={updated} artifacts group="updated" />
-      </Group>
-      <Group
-        title="Sync date unknown"
-        count={unknown.length + modelUnknown.length}
-        caption="No recorded sync date, or a cited claim with no comparable date, so drift cannot be checked."
-        request={
-          unknown.length + modelUnknown.length > 0
-            ? {
-                label: "Request sync dates",
-                text: `/ao-kb:curate For each record below, check it against the claims it cites and record its sync date (graphSyncedAt, or synced for a model file) (gap: sync date unknown).\n${list(
-                  [
-                    ...unknown.map((o) => o.record.path),
-                    ...modelUnknown.map((g) => g.file.notePath),
-                  ],
-                )}`,
-              }
-            : undefined
-        }
-      >
-        {modelUnknown.map((g) => (
-          <ModelFile key={g.file.notePath} group={g} unknown />
-        ))}
-        <Rows rows={unknown} artifacts group="unknown" />
-      </Group>
-      {notWritten.size > 0 && (
-        <p className="akc-summary">
-          <ListLink view="ao-kb.delivery" params={{ tab: "deliverables" }} className="link-title">
-            {notWritten.size} {notWritten.size === 1 ? "deliverable is" : "deliverables are"} still
-            a placeholder
-          </ListLink>
-          <span className="text-muted-foreground text-sm"> · nothing to sync until written</span>
-        </p>
-      )}
-      <Group
-        title="Dangling declared references"
-        count={dangling.length}
-        caption="Declared links and model evidence that name no record in the loaded scope."
-        request={{
-          label: "Request fixes",
-          text: `/ao-kb:curate Fix these unresolved references: point each at the record it means, or remove it (gap: dangling declared references).\n${list(
-            dangling.map((o) => `${o.record.path}: ${o.basis}`),
-          )}`,
-        }}
-      >
-        <Rows rows={dangling} group="dangling" />
-      </Group>
-      <Group
-        title="Missing Sources links"
-        count={missing.length}
-        caption="Assertions with no citation in their Sources section."
-        request={{
-          label: "Request Sources links",
-          text: `/ao-kb:curate Add a Sources link to each of these assertions, citing the source its provenance names (gap: missing Sources links).\n${list(
-            missing.map((o) => o.record.path),
-          )}`,
-        }}
-      >
-        <Rows rows={missing} group="missing" />
-      </Group>
-      {retired.length > 0 && (
-        <Fold title="Superseded, expired, or archived" count={retired.length} defaultOpen={false}>
-          <p className="ak-footnote">
-            Claims another claim supersedes, whose validity has ended, or that AO archived. Shown
-            for reference; nothing is asked.
-          </p>
-          <ul className="ak-list">
-            <Rows rows={retired} group="retired" />
-          </ul>
-        </Fold>
-      )}
-      {bindings.data && !ready && (
-        <p className="ak-footnote">
-          Product model bindings are not ready, so model sync dates and declared model evidence are
-          not checked.
-        </p>
-      )}
-      {ready && <ModelFreshness />}
-      {ready && index.isPending && <p className="ak-footnote">Reading product-model records…</p>}
-      {index.error && (
-        <p role="alert" className="text-risk text-sm">
-          Product-model observations could not be read: {index.error.message}{" "}
-          <Button size="sm" onClick={() => void index.refetch()}>
-            Retry
-          </Button>
-        </p>
-      )}
-      {index.data?.capped && (
-        <p role="alert" className="text-risk text-sm">
-          Incomplete: model observations cover the first {MODEL_CEILING} model records and 200 model
-          files.
-        </p>
-      )}
-    </>
-  );
-}
-
-export function Drift() {
-  const state = useKnowledge();
-  return (
-    <SectionBody status={sectionStatus(state.query)} what="sync drift">
-      {() =>
-        state.data ? (
-          <>
-            {state.capped && (
-              <p role="alert" className="text-risk">
-                Incomplete: not every {state.incomplete.join(", ")} record was read, so drift covers
-                only the records read.
-              </p>
-            )}
-            <DriftBody data={state.data} />
-          </>
-        ) : null
-      }
-    </SectionBody>
-  );
-}
-
-function SavedBandsBody() {
-  const saved = useSavedAnalysis(),
-    state = useKnowledge();
-  if (saved.isPending || state.query.isPending)
-    return <p className="ak-footnote">Reading AO's saved analysis…</p>;
-  if (!saved.data || !state.data)
-    return (
-      <p className="ak-footnote">
-        AO's saved analysis (.kb/index/kb-weights.json) could not be read. This is not a clean
-        result.
-      </p>
-    );
-  const meta = saved.data.meta;
-  const rows = state.data.assertion.flatMap((a) => {
-    const s = savedAssertion(saved.data, a.aoId || "", a.updatedAt || undefined);
-    return s.status === "available" ? [{ a, s }] : [];
+  const behind = (o: Observation) =>
+    `${o.record.path} (changed: ${(o.related ?? []).map((r) => r.path).join(", ")})`;
+  const fileRows = (g: ModelSync) =>
+    `${g.file.notePath} (rows ${g.rows.map((r) => r.record.aoValue ?? r.record.title).join(", ")})`;
+  const writeBack = (lines: string[]): Task => ({
+    label: "Write back",
+    prompt: `/ao-kb:process Write back these artifacts and model files: claims they cite changed after their recorded sync date (gap: knowledge updated since sync).\n${list(lines)}`,
   });
-  const missing = state.data.assertion.length - rows.length;
-  const stale = rows.filter((r) => r.s.mayBeStale).length;
-  return (
-    <>
-      <p className="ak-footnote">
-        As of {meta.asOf || "an unrecorded date"} · {meta.builder || "builder not recorded"} ·
-        .kb/index/kb-weights.json.{" "}
-        {stale
-          ? `${stale === 1 ? "1 claim was" : `${stale} claims were`} updated after that date, so ${stale === 1 ? "its band" : "their bands"} may be stale.`
-          : ""}{" "}
-        {missing
-          ? `${missing === 1 ? "1 claim is" : `${missing} claims are`} not in the snapshot.`
-          : ""}
-      </p>
-      <ul className="ak-list">
-        {rows.map(({ a, s }) => (
-          <li key={a.path}>
-            <Record record={a} />
-            {s.status === "available" && (
+  const addDates = (lines: string[]): Task => ({
+    label: "Add a sync date",
+    prompt: `/ao-kb:curate For each record below, check it against the claims it cites and record its sync date (graphSyncedAt, or synced for a model file) (gap: sync date unknown).\n${list(lines)}`,
+  });
+  const fix = (lines: string[]): Task => ({
+    label: "Fix",
+    prompt: `/ao-kb:curate Fix these unresolved references: point each at the record it means, or remove it (gap: dangling declared references).\n${list(lines)}`,
+  });
+  const addSources = (lines: string[]): Task => ({
+    label: "Add a source link",
+    prompt: `/ao-kb:curate Add a Sources link to each of these assertions, citing the source its provenance names (gap: missing Sources links).\n${list(lines)}`,
+  });
+  const all = (label: string, task: Task) => ({ label, text: task.prompt });
+  const updatedFiles = model?.sync ?? [];
+  const unknownFiles = model?.unknown ?? [];
+
+  // The model is read after the notes, so its files go last: nothing moves the open record down.
+  const groups: ProblemGroup[] = [
+    {
+      id: "updated",
+      title: "Older than what they cite",
+      why: "Its recorded sync date is earlier than a claim it cites.",
+      ask: all(
+        "Write all back",
+        writeBack([...updated.map(behind), ...updatedFiles.map(fileRows)]),
+      ),
+      rows: [
+        ...updated.map((o) =>
+          row("updated", o, {
+            detail: `Cites ${plural(o.related?.length ?? 0, "claim")} updated since`,
+            said: (
               <>
-                <span className="ak-status">{s.band}</span>
-                {s.mayBeStale && (
-                  <span className="ak-meta">May be stale: claim updated after the as-of date</span>
-                )}
-                <p className="text-sm whitespace-pre-wrap">{s.basis}</p>
+                Last synced <DateValue value={syncedOn(o.record.path)} />.
               </>
-            )}
-          </li>
-        ))}
-      </ul>
-    </>
-  );
+            ),
+            task: writeBack([behind(o)]),
+            leaf: ({ facts, ask }) => (
+              <DriftLeaf
+                record={o.record}
+                site={site}
+                ask={ask}
+                facts={[
+                  ...facts,
+                  {
+                    label: "Changed",
+                    count: o.related?.length,
+                    value: <Changed claims={o.related ?? []} />,
+                  },
+                ]}
+              />
+            ),
+          }),
+        ),
+        ...updatedFiles.map((g) => file("updated", g, false, writeBack([fileRows(g)]))),
+      ],
+    },
+    {
+      id: "unknown",
+      title: "No sync date to compare",
+      why: "Without a sync date, or a date on every claim it cites, there is nothing to compare.",
+      ask: all(
+        "Add all the dates",
+        addDates([
+          ...unknown.map((o) => o.record.path),
+          ...unknownFiles.map((g) => g.file.notePath),
+        ]),
+      ),
+      rows: [
+        ...unknown.map((o) =>
+          row("unknown", o, {
+            detail: syncedOn(o.record.path)
+              ? "Some cited claims have no date to compare"
+              : "Never synced with the graph",
+            task: addDates([o.record.path]),
+          }),
+        ),
+        ...unknownFiles.map((g) => file("unknown", g, true, addDates([g.file.notePath]))),
+      ],
+    },
+    {
+      id: "dangling",
+      title: "Links that lead nowhere",
+      why: "It names a record that is not here.",
+      ask: all("Fix them all", fix(dangling.map((o) => `${o.record.path}: ${o.basis}`))),
+      rows: dangling.map((o) =>
+        row("dangling", o, {
+          detail: o.risk ? o.basis.replace(/ is unresolved or ambiguous.*$/, "") : o.reason,
+          task: fix([`${o.record.path}: ${o.basis}`]),
+        }),
+      ),
+    },
+    {
+      id: "missing",
+      title: "Claims with no source link",
+      why: "Its Sources section cites nothing.",
+      ask: all("Add all the links", addSources(missing.map((o) => o.record.path))),
+      rows: missing.map((o) =>
+        row("missing", o, { detail: undefined, task: addSources([o.record.path]) }),
+      ),
+    },
+    {
+      id: "retired",
+      title: "Superseded, expired or archived",
+      why: "Kept for reference; nothing is asked.",
+      settled: true,
+      rows: found["Superseded, expired, or archived"].map((o) => row("retired", o, {})),
+    },
+  ];
+  return { groups, notWritten: notWritten.size };
 }
 
-/** Every claim's saved band and basis, read only once the fold is opened. */
-export function SavedBands() {
-  const saved = useSavedAnalysis();
+/** What is out of step, with what its reads could not cover. */
+export function useDrift(site: Site | undefined) {
+  const { query, data, capped, incomplete } = useKnowledge();
+  const bindings = useModelBindings();
+  const ready = !!bindings.data?.ready;
+  const index = useModelIndex(ready);
+  const freshness = useFreshnessNote();
+  const found = useMemo(() => {
+    if (!site || !data) return undefined;
+    const model =
+      index.data &&
+      modelObservations(index.data.files, index.data.records, index.data.specs, data.assertion);
+    return driftGroups(site, data, model);
+  }, [site, data, index.data]);
+  const failed = ready ? index.error : null;
+  const notes = [
+    capped &&
+      `Not every ${incomplete.join(", ")} record was read, so this covers only the records read.`,
+    index.data?.capped &&
+      `Only the first ${MODEL_CEILING.toLocaleString("en-US")} model records and 200 model files were compared.`,
+    failed && `The product model could not be compared: ${failed.message}`,
+    ready && freshness,
+  ].filter((note) => typeof note === "string");
+  return {
+    groups: found?.groups ?? [],
+    notWritten: found?.notWritten ?? 0,
+    query,
+    /** The product model is still being compared, so more may be listed. */
+    reading: ready && index.isPending,
+    /** There is no product model to compare. */
+    noModel: !!bindings.data && !ready,
+    notes,
+    onRetry: failed ? () => void index.refetch() : undefined,
+    /** Everything was read, so an empty list means nothing is out of step. */
+    whole: !notes.length && !(ready && !index.data),
+  };
+}
+
+/** The line under the list: what has nothing to sync, and what was not compared. */
+export function driftFoot({ notWritten: n, noModel }: ReturnType<typeof useDrift>) {
+  if (!n && !noModel) return null;
   return (
-    <Fold
-      title="Saved band for every claim"
-      defaultOpen={false}
-      count={saved.data ? Object.keys(saved.data.assertions).length : undefined}
-    >
-      <SavedBandsBody />
-    </Fold>
+    <span>
+      {n > 0 && (
+        <>
+          <PageLink view="ao-kb.delivery" params={{ tab: "deliverables" }}>
+            {plural(n, "deliverable")}
+          </PageLink>{" "}
+          {n === 1 ? "is" : "are"} not written yet, so there is nothing to sync.{" "}
+        </>
+      )}
+      {noModel && "The product model's bindings are not ready, so its files are not compared."}
+    </span>
   );
 }
 
 export default function Attention() {
+  const { query, site } = useSite();
+  const drift = useDrift(site);
+  const notes = [site && incompleteNote(site), ...drift.notes].filter(Boolean);
+  const behind = drift.groups.reduce((n, g) => n + (g.settled ? 0 : g.rows.length), 0);
   return (
-    <main className="ak-page ak-site akc-tab">
-      <Drift />
-    </main>
+    <SheetPage title="Attention" about="What is out of step with the claims it rests on.">
+      <Problems
+        label="What is out of step"
+        what="what is out of step"
+        groups={drift.groups}
+        status={sectionStatus(query, drift.query)}
+        partial={notes.length > 0 && notes.join(" ")}
+        onRetry={drift.onRetry}
+        answer={
+          behind > 0 && (
+            <Answer
+              verdict={`${plural(behind, "record")} ${behind === 1 ? "is" : "are"} out of step.`}
+            >
+              {drift.reading && "Still comparing the product model."}
+            </Answer>
+          )
+        }
+        foot={driftFoot(drift)}
+      >
+        <Empty title={drift.whole ? "Nothing is out of step" : "Nothing found in what was read"}>
+          Every artifact and model file was synced after the claims it cites, and every link leads
+          somewhere.
+        </Empty>
+      </Problems>
+    </SheetPage>
   );
 }
