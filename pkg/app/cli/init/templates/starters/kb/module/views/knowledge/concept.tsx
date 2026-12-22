@@ -197,7 +197,7 @@ function TopicPage({ own, path }: { own: Own; path: string }) {
             },
           ]}
         >
-          {site && members.length === 0 && (
+          {site && !site.incomplete.length && members.length === 0 && (
             <p>
               <b>No claim links this topic yet.</b>
             </p>

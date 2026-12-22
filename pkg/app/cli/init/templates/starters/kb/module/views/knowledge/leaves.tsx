@@ -527,7 +527,14 @@ export function TopicLeaf({
     >
       {cited}
       {members.length === 0 ? (
-        <Section title="Claims" empty="No claim links this topic yet." />
+        <Section
+          title="Claims"
+          empty={
+            site.incomplete.length
+              ? "No claim that was read links this topic."
+              : "No claim links this topic yet."
+          }
+        />
       ) : (
         byKindGroup(site, members).map((g) => (
           <Section key={g.id} title={g.label} count={g.items.length}>
