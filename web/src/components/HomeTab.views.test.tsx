@@ -530,7 +530,7 @@ describe("mounted collection defaults", () => {
     renderAll();
 
     expect(await screen.findByText(/Home remains available/)).toBeVisible();
-    expect(screen.getByRole("heading", { name: "No notes yet" })).toBeVisible();
+    expect(screen.getByText("No notes yet")).toBeVisible();
     expect(http.count("GET", "/api/v1/graphs/global")).toBe(0);
   });
 

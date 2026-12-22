@@ -165,7 +165,7 @@ test("Trace remembers row-tree collapse and selected row type for its concrete g
   await page.reload();
   await expect(tree).toHaveAttribute("aria-expanded", "false");
   await expect(
-    bundledFrame(page).getByRole("rowheader", { name: "Search , under Platform" }),
+    bundledFrame(page).getByRole("button", { name: "Search , under Platform" }),
   ).toHaveCount(0);
 
   const rowTypes = bundledFrame(page).getByRole("radiogroup", { name: "Rows" });

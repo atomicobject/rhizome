@@ -5,7 +5,6 @@ import type {
   OntologyTypeSummary,
   ScopeFolderCounts,
   TreeEntry,
-  ViewCatalogEntry,
 } from "../api/types";
 import { buildRailGroups, flattenRailNodes, groupLabel, label } from "./noteRailGroups";
 
@@ -89,7 +88,7 @@ export function folderEntries(rows: readonly ScopeFolderCounts[] | undefined): F
     .filter((row) => row.total > 0)
     .map((row) => ({ folder: row.folder || "/", count: row.total }))
     .sort((left, right) =>
-      left.folder === "/" ? 1 : right.folder === "/" ? -1 : left.folder.localeCompare(right.folder),
+      left.folder === "/" ? -1 : right.folder === "/" ? 1 : left.folder.localeCompare(right.folder),
     );
 }
 
@@ -208,68 +207,153 @@ export function togglePin(pins: HomePins, note: HomeNote): HomePins {
 /** How Home names a note type: "effort note", "effort notes", and "Effort note" to start a line. */
 export type TypeNames = ReadonlyMap<string, { singular: string; plural: string; label: string }>;
 
-/** Recent changes of one kind on one day, as Home's Recently changed lists them. */
-export type RecentBatch = {
-  key: string;
-  /** "6 neighborhoods", or the note's own title for a batch of one. */
-  label: string;
-  /** "Including A and B", the titles it holds, or the one note's type or folder. */
-  detail: string;
-  notes: RecentNote[];
-  newest: number | null;
-};
+/** Notes whose files were saved together, or one note on its own. */
+export type SavedEvent = { key: string; at: number | null; notes: RecentNote[] };
 
-const localDay = (time: number | null) => {
-  if (time === null) return "undated";
+/** Files saved this close together may have one cause: a commit, a pull, a formatter. */
+const TOGETHER_MS = 60_000;
+
+/** Fewer than this read better as rows of their own. */
+const TOGETHER_MIN = 4;
+
+/** A checkout of a large vault can take minutes to write. */
+const COPY_MS = 10 * 60_000;
+
+/**
+ * Newest-first notes as events: more than three saved within a minute are one,
+ * so a commit does not fill the list. Only file times say so, never a cause or
+ * a person.
+ */
+export function savedEvents(notes: readonly RecentNote[]): SavedEvent[] {
+  const events: SavedEvent[] = [];
+  let start = 0;
+
+  while (start < notes.length) {
+    const { updatedAt: at } = notes[start];
+    let end = start + 1;
+
+    if (at !== null)
+      while (end < notes.length && at - (notes[end].updatedAt ?? -Infinity) < TOGETHER_MS) end += 1;
+
+    const saved = notes.slice(start, end);
+
+    if (at !== null && saved.length >= TOGETHER_MIN)
+      events.push({ key: `together:${at}`, at, notes: saved });
+    else
+      for (const note of saved)
+        events.push({ key: `changed:${note.path}`, at: note.updatedAt, notes: [note] });
+    start = end;
+  }
+
+  return events;
+}
+
+/**
+ * Whether every file carries the same time, as after a clone or a copy. Dates
+ * then say nothing about the notes, so Home does not sort by them.
+ */
+export function isFreshCopy(notes: readonly RecentNote[]): boolean {
+  const newest = notes.at(0)?.updatedAt ?? null;
+  const oldest = notes.at(-1)?.updatedAt ?? null;
+
+  return (
+    notes.length >= TOGETHER_MIN && newest !== null && oldest !== null && newest - oldest < COPY_MS
+  );
+}
+
+/** A time's local calendar day, `2026-12-21`. */
+export function localDay(time: number): string {
   const day = new Date(time);
+  const pad = (value: number) => String(value).padStart(2, "0");
 
-  return `${day.getFullYear()}-${day.getMonth()}-${day.getDate()}`;
-};
+  return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+}
+
+/** "9:21 AM". */
+export const clockTime = (time: number) =>
+  new Date(time).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
+/** "at 5:00 PM" for today, else "on Dec 19". */
+export const whenPhrase = (time: number, now: number) =>
+  localDay(time) === localDay(now) ? `at ${clockTime(time)}` : `on ${shortDate(time, now)}`;
+
+/** The note that stands for an event: one with a type says more than a loose file. */
+export const leadNote = (notes: readonly RecentNote[]) =>
+  notes.find((note) => note.type) ?? notes[0];
+
+/** Notes by type, the largest first and notes without a type last. */
+export function byType(notes: readonly RecentNote[]): [type: string | null, RecentNote[]][] {
+  const groups = new Map<string | null, RecentNote[]>();
+
+  for (const note of notes) groups.set(note.type, [...(groups.get(note.type) ?? []), note]);
+
+  return [...groups].sort(
+    ([a, left], [b, right]) =>
+      Number(a === null) - Number(b === null) || right.length - left.length,
+  );
+}
+
+/** "10 reference docs, 2 efforts and 11 without a type"; the titles when no note has one. */
+export function composition(notes: readonly RecentNote[], names: TypeNames): string {
+  const groups = byType(notes);
+
+  if (groups.every(([type]) => type === null)) return titleList(notes.map((note) => note.title));
+
+  return titleList(
+    groups.map(([type, members]) =>
+      type === null
+        ? `${fmt(members.length)} without a type`
+        : typeCount(members.length, type, names),
+    ),
+  );
+}
+
+/** Notes by top-level folder: the vault root first, then by name, each in path order. */
+export function byFolder(notes: readonly RecentNote[]): [folder: string, RecentNote[]][] {
+  const folders = new Map<string, RecentNote[]>();
+
+  for (const note of [...notes].sort((a, b) => a.path.localeCompare(b.path)))
+    folders.set(note.folder, [...(folders.get(note.folder) ?? []), note]);
+
+  return [...folders].sort(([a], [b]) => a.localeCompare(b));
+}
+
+/** What moved, in a sentence: since the reader caught up, else today, else when it last did. */
+export function changeSentence(
+  notes: readonly RecentNote[],
+  { marker, total, now }: { marker: number | null; total: number; now: number },
+): string {
+  const newest = notes.at(0)?.updatedAt ?? null;
+
+  if (newest === null) return "";
+
+  // The list holds only the newest notes, so when all of them are new there may be more.
+  const some = (count: number) =>
+    `${count === notes.length && total > count ? "At least " : ""}${plural(count, "note")}`;
+
+  if (marker !== null) {
+    const { after } = splitAtMarker(notes, marker);
+    const since = `since you caught up ${whenPhrase(marker, now)}`;
+
+    return after.length ? `${some(after.length)} changed ${since}.` : `Nothing changed ${since}.`;
+  }
+
+  const today = notes.filter(
+    (note) => note.updatedAt !== null && localDay(note.updatedAt) === localDay(now),
+  );
+
+  if (!today.length) return `The last change was ${whenPhrase(newest, now)}.`;
+  const together = Math.max(...savedEvents(today).map((event) => event.notes.length));
+
+  return `${some(today.length)} changed today${
+    together < TOGETHER_MIN
+      ? ""
+      : `, ${together === today.length ? "all" : fmt(together)} of them together`
+  }.`;
+}
 
 const titleList = (titles: readonly string[]) =>
   titles.length <= 1 ? (titles[0] ?? "") : `${titles.slice(0, -1).join(", ")} and ${titles.at(-1)}`;
-
-/**
- * Groups newest-first notes by local day and then by note type (or top-level
- * folder for untyped notes), in order of each group's newest change. Batches
- * never claim a cause: they only say what changed together.
- */
-export function recentBatches(notes: readonly RecentNote[], names: TypeNames): RecentBatch[] {
-  const batches = new Map<string, RecentNote[]>();
-
-  for (const note of notes) {
-    const key = `${localDay(note.updatedAt)}|${note.type ? `type:${note.type}` : `folder:${note.folder}`}`;
-    const batch = batches.get(key);
-
-    if (batch) batch.push(note);
-    else batches.set(key, [note]);
-  }
-
-  return [...batches].map(([key, members]) => {
-    const [first] = members;
-    const kind = first.type ? names.get(first.type) : null;
-    const place = first.folder || "the vault root";
-
-    if (members.length === 1)
-      return {
-        key,
-        label: first.title,
-        detail: kind?.singular ?? (first.folder || "Vault root"),
-        notes: members,
-        newest: first.updatedAt,
-      };
-
-    const titles = members.map((note) => note.title);
-
-    return {
-      key,
-      label: kind ? `${members.length} ${kind.plural}` : `${members.length} notes in ${place}`,
-      detail: titles.length <= 3 ? titleList(titles) : `Including ${titleList(titles.slice(0, 2))}`,
-      notes: members,
-      newest: first.updatedAt,
-    };
-  });
-}
 
 /** Lowercase type names for batch labels, from the summary's labels. */
 export function typeNames(summary: OntologySummaryResponse | null): TypeNames {
@@ -315,22 +399,6 @@ export function latestChange(notes: readonly RecentNote[], marker: number | null
   );
 }
 
-/** A short age for a batch: "now", "12m", "5h", "4d", else a date. */
-export function shortAge(time: number | null, now: number): string {
-  if (time === null) return "";
-  const minutes = Math.max(0, Math.floor((now - time) / 60_000));
-
-  if (minutes < 1) return "now";
-
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.round(minutes / 60);
-
-  if (hours < 24) return `${hours}h`;
-  const days = Math.round(hours / 24);
-
-  return days < 7 ? `${days}d` : shortDate(time, now);
-}
-
 /** "Dec 7", with the year when it is not this year. */
 export function shortDate(time: number, now: number): string {
   const date = new Date(time);
@@ -341,62 +409,17 @@ export function shortDate(time: number, now: number): string {
   return date.toLocaleDateString(undefined, format);
 }
 
-/**
- * A question an introduction note offers, and where it leads: a note path (as
- * written, so a short wiki link still needs resolving) and an optional heading.
- */
-export type IntroQuestion = {
-  text: string;
-  detail: string | null;
-  path: string;
-  fragment: string | null;
-  /** The link target as written in the note, for the server's resolution; null for a heading in the note itself. */
-  link: string | null;
-  wiki: boolean;
-};
+export const fmt = (count: number) => count.toLocaleString();
 
-/** Where a question opens: its note, at its heading when it names one. */
-export const questionTarget = (question: Pick<IntroQuestion, "path" | "fragment">) =>
-  question.fragment ? `${question.path}#${question.fragment}` : question.path;
-
-/** A link in a note as the server resolved it: the target as written and the note it reaches, if any. */
-export type ResolvedLink = { text?: string; resolvedNotePath?: string };
-
-/**
- * Points each question at the note the server resolved its link to, the same
- * resolution the note's own reader uses, and drops questions whose link
- * reaches no note. A vault without a schema opens whole notes only, so its
- * questions lose their headings rather than open an error.
- */
-export function resolveQuestions(
-  questions: readonly IntroQuestion[],
-  links: readonly ResolvedLink[] | undefined,
-  wholeNotesOnly: boolean,
-): IntroQuestion[] {
-  const resolved = new Map((links ?? []).map((link) => [link.text, link.resolvedNotePath ?? null]));
-
-  return questions.flatMap((question) => {
-    const known = question.link === null ? question.path : resolved.get(question.link);
-    // A relative Markdown path is already a vault path; a short wiki link needs the server.
-    const path = known === undefined ? (question.wiki ? null : question.path) : known;
-
-    return path ? [{ ...question, path, fragment: wholeNotesOnly ? null : question.fragment }] : [];
-  });
-}
-
-/** What Home shows from an introduction note: its heading, a lead paragraph, and its questions. */
-export type IntroContent = {
-  heading: string | null;
-  summary: string | null;
-  questions: IntroQuestion[];
-};
+export const plural = (count: number, one: string, many = `${one}s`) =>
+  `${fmt(count)} ${count === 1 ? one : many}`;
 
 const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
 
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 
 /** Markdown inline text as plain words: links keep their text, emphasis and code marks go. */
-export function inlineText(markdown: string): string {
+function inlineText(markdown: string): string {
   return markdown
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
@@ -411,7 +434,7 @@ export function inlineText(markdown: string): string {
 const SENTENCE_MAX = 220;
 
 /** The first sentence of a paragraph, cut at a word when a run-on sentence goes long. */
-export function firstSentence(text: string): string {
+function firstSentence(text: string): string {
   const match = /^.+?[.!?](?=\s+[A-Z0-9"“(]|$)/.exec(text);
   const sentence = (match ? match[0] : text).trim();
 
@@ -467,99 +490,68 @@ function blocks(markdown: string): Block[] {
   return out;
 }
 
-const LEAD_MIN = 120;
+/** A note's own first heading, for a guide whose file is only named README. */
+export const noteHeading = (markdown: string): string | null =>
+  blocks(markdown).find((block) => block.kind === "heading" && block.depth === 1)?.text ?? null;
+
+/** How much of a note the leaf draws; the note's own page has the rest. */
+const TEXT_LIMIT = 9000;
+
+/** An authored field on its own line, such as `- status:: ready`. */
+const FIELD_LINE = /^(\s*(?:[-*+]\s+)?)\*{0,2}([A-Za-z][\w -]*?)\*{0,2}::\s*(.*)$/;
 
 /**
- * Reads an introduction note: its first heading, its first prose paragraph
- * (with the next one when the first is a short tagline), and the questions it
- * offers as headings or as links in a list. Nothing is generated.
+ * A note's text for the leaf: without its frontmatter, the title the leaf
+ * already shows, block ids and markup only the reader page resolves, and cut
+ * between paragraphs when it is long.
  */
-export function introContent(markdown: string, path: string): IntroContent {
-  const parsed = blocks(markdown);
+export function noteText(markdown: string) {
+  const lines: string[] = [];
+  let fence = false;
+  let titled = false;
+  let length = 0;
+  let cut = false;
 
-  const heading =
-    parsed.find((block) => block.kind === "heading" && block.depth === 1)?.text ?? null;
-
-  const prose = parsed
-    .filter((block) => block.kind === "prose")
-    .map((block) => inlineText(block.text));
-
-  const lead = prose[0] ?? null;
-
-  const summary = lead && lead.length < LEAD_MIN && prose[1] ? `${lead} ${prose[1]}` : lead;
-
-  const questions: IntroQuestion[] = [];
-
-  parsed.forEach((block, index) => {
-    if (block.kind === "heading" && block.depth > 1 && block.text.endsWith("?")) {
-      const next = parsed[index + 1];
-
-      questions.push({
-        text: block.text,
-        detail: next?.kind === "prose" ? firstSentence(inlineText(next.text)) : null,
-        path,
-        fragment: block.text,
-        link: null,
-        wiki: false,
-      });
+  for (const line of markdown.replace(FRONTMATTER, "").split(/\r?\n/)) {
+    if (length > TEXT_LIMIT && !fence && line.trim() === "") {
+      cut = true;
+      break;
     }
 
-    if (block.kind === "list")
-      for (const item of block.text.split(/\n(?=\s*(?:[-*+]|\d+[.)])\s)/)) {
-        const link =
-          /^\s*(?:[-*+]|\d+[.)])\s+\[([^\]]+\?)\]\(([^)\s]+)\)\s*(?:[-–—:]\s*)?(.*)$/s.exec(item);
-
-        const wiki =
-          /^\s*(?:[-*+]|\d+[.)])\s+\[\[([^\]|]+)\|([^\]]+\?)\]\]\s*(?:[-–—:]\s*)?(.*)$/s.exec(item);
-
-        const external = link && /^[a-z][a-z0-9+.-]*:/i.test(link[2]);
-        const raw = link ? (external ? null : link[2]) : (wiki?.[1] ?? null);
-        const text = link?.[1] ?? wiki?.[2];
-
-        if (raw === null || !text) continue;
-        const hash = raw.indexOf("#");
-        const file = hash === -1 ? raw : raw.slice(0, hash);
-        const fragment = hash === -1 ? null : decodeURIComponentSafe(raw.slice(hash + 1)) || null;
-        // A fragment-only link points into the introduction itself.
-        const target = file === "" ? path : link ? resolveRelative(path, file) : file.trim();
-
-        if (target)
-          questions.push({
-            text: inlineText(text),
-            detail: inlineText(link?.[3] ?? wiki?.[3] ?? "") || null,
-            path: target,
-            fragment,
-            link: file === "" ? null : raw,
-            wiki: !link,
-          });
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    else if (!fence) {
+      if (!titled && /^#\s/.test(line)) {
+        titled = true;
+        continue;
       }
-  });
 
-  return { heading, summary, questions };
-}
+      const field = FIELD_LINE.exec(line);
 
-/** A Markdown link target relative to the note that holds it, as a vault path. */
-function resolveRelative(from: string, target: string): string {
-  const decoded = decodeURIComponentSafe(target);
+      if (field) {
+        const [, lead, name, value] = field;
 
-  if (decoded.startsWith("/")) return decoded.slice(1);
-  const parts = from.split("/").slice(0, -1);
+        // An id is for links; the reader page draws it, the leaf's text does not need it.
+        if (value && !value.startsWith("^")) lines.push(`${lead}**${fieldLabel(name)}** ${value}`);
+        continue;
+      }
+    }
 
-  for (const part of decoded.split("/")) {
-    if (part === "..") parts.pop();
-    else if (part !== ".") parts.push(part);
+    const shown = fence ? line : line.replace(/\s+\^[\w-]+\s*$/, "");
+
+    lines.push(shown);
+    length += shown.length + 1;
   }
 
-  return parts.join("/");
+  return { text: lines.join("\n").trim(), cut };
 }
 
-function decodeURIComponentSafe(value: string) {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-}
+const fieldLabel = (name: string) =>
+  name.charAt(0).toUpperCase() +
+  name
+    .slice(1)
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[-_]/g, " ")
+    .toLowerCase();
 
 /** A note-role type that names the vault's areas or topics, if one has at least two notes. */
 const AREA_NAMES = /^(areas?|topics?|themes?|domains?|subjects?|categor(y|ies)|regions?|spaces?)$/i;
@@ -746,37 +738,4 @@ export function latestByFolder(notes: readonly RecentNote[]): Map<string, Recent
   for (const note of notes) if (!latest.has(note.folder)) latest.set(note.folder, note);
 
   return latest;
-}
-
-/** A sidebar section of standalone views outside every display group, such as custom boards. */
-export type ViewSection = { name: string; views: { id: string; name: string }[] };
-
-export function viewSections(
-  views: readonly Pick<ViewCatalogEntry, "id" | "name" | "mount">[] | undefined,
-  groups: ReadonlySet<string>,
-): ViewSection[] {
-  const sections = new Map<
-    string,
-    { order: number; views: { id: string; name: string; order: number }[] }
-  >();
-
-  for (const view of views ?? []) {
-    const { kind, group, hidden, order = 0 } = view.mount;
-
-    if (kind !== "standalone" || !group || hidden || groups.has(group)) continue;
-    const section = sections.get(group) ?? { order, views: [] };
-
-    section.order = Math.min(section.order, order);
-    section.views.push({ id: view.id, name: view.name, order });
-    sections.set(group, section);
-  }
-
-  return [...sections]
-    .sort(([, a], [, b]) => a.order - b.order)
-    .map(([name, section]) => ({
-      name,
-      views: section.views
-        .sort((a, b) => a.order - b.order)
-        .map(({ id, name: label }) => ({ id, name: label })),
-    }));
 }

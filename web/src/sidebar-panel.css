@@ -1,7 +1,8 @@
 /* ---- The Notes sidebar's panel slot (SPEC-0136 R6) ----
-   Navigation above, one panel below: split with a divider, minimised to its
-   32px title bar, or covering the sidebar's contents. Panel text is chrome
-   text; --chrome-link marks only lines and highlights. */
+   Navigation above, one panel below: a small leaf on the chrome, so work in
+   hand never reads as more navigation. Its colours are the --panel-* tokens.
+   Split has a grip to drag, collapsed is a 38px bar, and cover fills the
+   sidebar. */
 
 .sidebar-panel-slot {
   display: flex;
@@ -21,14 +22,20 @@
   display: none;
 }
 
+/* 8px from the sidebar's edges, and level with the content panel's foot. */
 .sidebar-panel {
   position: relative;
   display: flex;
   flex: none;
   flex-direction: column;
   min-height: 0;
-  border-top: 1px solid var(--chrome-raised);
-  color: var(--chrome-muted);
+  margin: 4px 8px 6px;
+  border-radius: var(--r-lg);
+  background: var(--panel-bg);
+  box-shadow:
+    0 0 0 1px var(--panel-edge),
+    var(--shadow);
+  color: var(--panel-muted);
 }
 
 /* Split keeps at least 96px of navigation above a dragged panel; a panel
@@ -36,58 +43,82 @@
    These rules reach only the slot's own panel, never a nested slot's. */
 .sidebar-panel-slot.is-split > .sidebar-panel {
   height: var(--panel-height);
-  max-height: calc(100% - 96px);
+  max-height: calc(100% - 106px);
+  padding-top: 9px;
 }
 
 .sidebar-panel-slot.is-cover > .sidebar-panel {
   flex: 1;
-  border-top: 0;
+  padding-top: 4px;
 }
 
+/* ---- Title row: name, the panel's own tools, cover, and the chevron ----
+   The title button's hit area is the whole row under those controls. */
 .sidebar-panel__bar {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
   gap: 2px;
-  height: 32px;
-  padding: 0 8px;
+  height: 30px;
+  padding: 0 8px 0 14px;
 }
 
-.sidebar-panel__title,
-.sidebar-panel__control {
-  display: inline-flex;
-  align-items: center;
-  height: 28px;
-  border: 0;
-  border-radius: var(--r-md);
-  background: transparent;
-  color: var(--chrome-text);
-  font: var(--label-structure);
-  cursor: pointer;
-  transition: background-color 0.12s var(--ease);
+.sidebar-panel-slot.is-minimised > .sidebar-panel > .sidebar-panel__bar {
+  height: 38px;
 }
 
 .sidebar-panel__title {
   flex: 1;
   min-width: 0;
-  gap: 4px;
-  padding: 0 8px 0 0;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--panel-text);
+  font: 600 var(--fs-base) / 20px var(--font-sans);
   text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
+.sidebar-panel__title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-lg);
+}
+
+.sidebar-panel__items {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  color: var(--panel-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.sidebar-panel__control,
 .sidebar-panel__caret {
   display: inline-flex;
-  flex: 0 0 var(--disclosure-target);
+  flex: none;
   align-items: center;
   justify-content: center;
-  color: var(--chrome-muted);
+  width: 26px;
+  height: 26px;
+  color: var(--panel-faint);
 }
 
 .sidebar-panel__control {
-  flex: none;
-  justify-content: center;
-  width: 28px;
-  color: var(--chrome-muted);
+  position: relative;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 0.12s var(--ease);
 }
 
 .sidebar-panel__control svg {
@@ -95,16 +126,27 @@
   height: 16px;
 }
 
-.sidebar-panel__title:hover,
 .sidebar-panel__control:hover,
 .sidebar-panel__control[aria-pressed="true"] {
-  background: var(--chrome-raised);
-  color: var(--chrome-text);
+  background: var(--panel-hover);
+  color: var(--panel-text);
 }
 
-.sidebar-panel__title:focus-visible,
+.sidebar-panel__title:hover ~ .sidebar-panel__caret {
+  color: var(--panel-text);
+}
+
+.sidebar-panel-slot.is-minimised > .sidebar-panel .sidebar-panel__caret {
+  transform: rotate(180deg);
+}
+
+.sidebar-panel__title:focus-visible {
+  outline: none;
+}
+
+.sidebar-panel__title:focus-visible::after,
 .sidebar-panel__control:focus-visible {
-  outline: 2px solid var(--chrome-text);
+  outline: 2px solid var(--panel-text);
   outline-offset: -2px;
 }
 
@@ -112,109 +154,124 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 0 0 10px;
-  scrollbar-color: var(--chrome-raised) transparent;
+  border-radius: 0 0 var(--r-lg) var(--r-lg);
+  scrollbar-color: var(--panel-active) transparent;
   scrollbar-width: thin;
+}
+
+/* Content in this window, measured with its foot, sizes the card. */
+.sidebar-panel__content {
+  display: flow-root;
+  padding-bottom: 8px;
 }
 
 .sidebar-panel__body[hidden] {
   display: none;
 }
 
-/* Outrank the side-edge defaults regardless of stylesheet order. */
+/* ---- The grip: a short bar in a band across the card's top edge ----
+   Outranks the side-edge defaults regardless of stylesheet order. */
 .sidebar-panel .panel-resize--y-start {
   top: -4px;
   right: 0;
   bottom: auto;
   left: 0;
   width: auto;
-  height: 8px;
+  height: 13px;
   cursor: row-resize;
 }
 
 .sidebar-panel .panel-resize--y-start::after {
-  top: 3px;
-  right: 0;
+  top: 7px;
+  right: auto;
   bottom: auto;
-  left: 0;
-  width: auto;
-  height: 2px;
+  left: calc(50% - 14px);
+  width: 28px;
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--panel-faint) 45%, var(--panel-bg));
 }
 
 .sidebar-panel .panel-resize:hover::after,
 .sidebar-panel .panel-resize:active::after {
-  background: var(--chrome-link);
+  background: var(--panel-muted);
 }
 
-/* ---- Files: the vault's folders and notes as an expandable tree ---- */
+.sidebar-panel .panel-resize:focus-visible::after {
+  top: 6px;
+  left: calc(50% - 22px);
+  width: 44px;
+  height: 5px;
+  background: var(--panel-text);
+  outline: none;
+}
 
+/* ---- Files: the vault's folders and notes as an expandable tree ----
+   28px rows; a hairline drops from each open folder's chevron. */
 .files-panel {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  padding: 0 8px;
+  padding: 0 6px;
 }
 
 .files-panel__state {
-  margin: 4px 10px;
-  color: var(--chrome-muted);
+  margin: 4px 14px;
   font-size: var(--fs-sm);
 }
 
+/* Holds the room most trees take, so the card does not jump as they arrive. */
+.files-panel__state.is-pending {
+  min-height: 232px;
+}
+
 .files-panel__row {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   width: 100%;
-  height: 24px;
-  padding: 0 8px 0 calc(4px + var(--files-depth, 0) * 10px);
+  height: 28px;
+  padding: 0 8px 0 calc(8px + var(--files-depth, 0) * 16px);
   border: 0;
   border-radius: var(--r-md);
   background: transparent;
-  color: var(--chrome-muted);
+  color: var(--panel-text);
   font: inherit;
-  font-size: var(--fs-xs);
+  font-size: var(--fs-base);
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.12s var(--ease);
+}
+
+.files-panel__row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 15px;
+  width: calc(var(--files-depth, 0) * 16px);
+  background: repeating-linear-gradient(to right, var(--panel-rule) 0 1px, transparent 1px 16px);
 }
 
 .files-panel__row:hover {
-  background: var(--chrome-raised);
+  background: var(--panel-hover);
 }
 
 .files-panel__row:focus-visible {
-  outline: 2px solid var(--chrome-text);
+  outline: 2px solid var(--panel-text);
   outline-offset: -2px;
 }
 
-.files-panel__row--folder {
-  color: var(--chrome-text);
-}
-
 .files-panel__row.is-selected {
-  background: var(--chrome-pill);
-  color: var(--chrome-pill-text);
+  background: var(--panel-active);
   font-weight: 600;
 }
 
-.files-panel__row.is-selected:focus-visible {
-  outline-color: var(--chrome-pill-text);
-}
-
-.files-panel__caret,
-.files-panel__icon {
-  display: inline-flex;
+.files-panel__row > svg {
   flex: none;
-  align-items: center;
-  justify-content: center;
   width: 16px;
   height: 16px;
-}
-
-.files-panel__caret {
-  color: var(--chrome-muted);
+  color: var(--panel-faint);
 }
 
 .files-panel__label {
@@ -225,13 +282,16 @@
   white-space: nowrap;
 }
 
-/* A custom panel's frame: in a layer over the rail, laid over the slot's
-   body, so it outlives the slot showing nothing (moving an iframe
-   reloads it). */
-.notes-left-rail {
-  position: relative;
+.files-panel__count {
+  flex: none;
+  color: var(--panel-faint);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
 }
 
+/* ---- A custom panel's frame ----
+   In a layer over the rail, laid over the slot's body, so it outlives the
+   slot showing nothing (moving an iframe reloads it). */
 .panel-frame-layer {
   position: absolute;
   inset: 0;
@@ -244,6 +304,7 @@
   top: 0;
   left: 0;
   border: 0;
+  border-radius: 0 0 var(--r-lg) var(--r-lg);
   background: transparent;
   visibility: hidden;
 }
@@ -253,19 +314,28 @@
   pointer-events: auto;
 }
 
-.sidebar-panel__body:has(> .experience-placeholder) {
-  padding: 0;
+.sidebar-panel .experience-placeholder__status {
+  margin: 4px 14px;
+  color: var(--panel-muted);
+  font-size: var(--fs-sm);
 }
 
-.sidebar-panel .experience-placeholder__status {
-  margin: 6px 12px;
-  color: var(--chrome-muted);
+/* ---- Phone drawer: 44px targets ---- */
+:root[data-phone] .sidebar-panel .sidebar-panel__bar {
+  height: 44px;
+}
+
+:root[data-phone] :is(.sidebar-panel__control, .sidebar-panel__caret) {
+  width: 44px;
+  height: 44px;
+}
+
+:root[data-phone] .files-panel__row {
+  height: 44px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sidebar-panel__title,
-  .sidebar-panel__control,
-  .files-panel__row {
+  .sidebar-panel__control {
     transition: none;
   }
 }

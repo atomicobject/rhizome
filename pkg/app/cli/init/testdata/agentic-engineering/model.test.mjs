@@ -291,6 +291,14 @@ test('gateTrack marks evidence as filled, hollow, or unknown', () => {
   assert.equal(marks('EFF-4').owed, 'hollow');
 });
 
+test('a planned effort on the default branch has not landed, so its next step is not to close it', () => {
+  const data = { ...DATA, effort: DATA.effort.map(e => e.id === 'EFF-2' ? { ...e, status: 'planned' } : e) };
+  const ctx = m.buildContext(m.normalizePortfolio(data), null, null, { now: NOW });
+  const e = effort(ctx, 'EFF-2');
+  assert.deepEqual([m.effortPosition(e, ctx).key, m.effortPosition(e, ctx).label], ['landed-open', 'Planned']);
+  assert.equal(m.gateTrack(e, ctx).find(g => g.key === 'landed').detail, 'Not yet');
+});
+
 test('ledgerRows, driftGrid, cadence, upkeep, and releaseWindow read the whole corpus', () => {
   const ctx = full();
   const rows = m.ledgerRows(ctx);
@@ -355,10 +363,10 @@ test('evidence edge cases: approval text, gates, grid precedence, dates, and own
   const ctx = m.buildContext(m.normalizePortfolio(data), live, history, { now: NOW });
   const gates = id => Object.fromEntries(m.gateTrack(effort(ctx, id), ctx).map(g => [g.key, [g.state, g.detail]]));
 
-  assert.deepEqual(gates('EFF-2').approval, ['hollow', 'not recorded'], 'a heading that says no approver is not an approval');
+  assert.deepEqual(gates('EFF-2').approval, ['hollow', 'Not recorded'], 'a heading that says no approver is not an approval');
   assert.deepEqual(gates('EFF-4').pr, ['filled', '#41']);
-  assert.deepEqual(gates('EFF-3').review, ['filled', 'not required']);
-  assert.deepEqual(gates('EFF-5').checks, ['hollow', 'no open pull request'], 'gh read and no pull request is not unknown');
+  assert.deepEqual(gates('EFF-3').review, ['filled', 'Not required']);
+  assert.deepEqual(gates('EFF-5').checks, ['hollow', 'No pull request'], 'gh read and no pull request is not unknown');
   assert.equal(m.effortPosition(effort(ctx, 'EFF-5'), ctx).label, 'On a branch, quiet', 'quiet from the seventh day');
 
   assert.equal(m.storyState(story(ctx, 'SPEC-0001-US3'), ctx).key, 'delivered');

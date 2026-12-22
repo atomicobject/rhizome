@@ -30,7 +30,7 @@ describe("OntologyAtlasHome", () => {
           ],
           interfaces: [{ name: "SpecLike", fields: [] }],
         }}
-        error={null}
+        onNavigate={() => {}}
       />,
     );
 
@@ -39,11 +39,10 @@ describe("OntologyAtlasHome", () => {
     });
 
     expect(screen.getByRole("heading", { name: "Ontology Atlas" })).toBeDefined();
-    expect(screen.queryByRole("heading", { name: "Types" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Interfaces" })).toBeNull();
-    // The header counts types and interfaces together, then names each.
-    expect(document.querySelector(".view-header__count")).toBeNull();
-    expect(screen.getByText("1 type and 1 interface · 3 records")).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Map" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "About this page" })).toHaveAccessibleDescription(
+      /1 type and 1 interface, for 3 notes/,
+    );
     const find = await screen.findByRole("searchbox", { name: "Find a type" });
     fireEvent.change(find, { target: { value: "spec" } });
     expect(await screen.findByRole("button", { name: "Focus Spec" })).toBeVisible();
@@ -59,7 +58,7 @@ describe("OntologyAtlasHome", () => {
           schemaPresent: true,
           types: [{ type: { name: "OldType", fields: [] }, count: 1 }],
         }}
-        error={null}
+        onNavigate={() => {}}
       />,
     );
 
@@ -74,7 +73,7 @@ describe("OntologyAtlasHome", () => {
           schemaPresent: true,
           types: [{ type: { name: "NewType", fields: [] }, count: 2 }],
         }}
-        error={null}
+        onNavigate={() => {}}
       />,
     );
     fireEvent.change(screen.getByRole("searchbox", { name: "Find a type" }), {

@@ -142,8 +142,9 @@ export function useLedgerKeys(
       if (key === "j" || (key === "arrowdown" && fromList)) move(1);
       else if (key === "k" || (key === "arrowup" && fromList)) move(-1);
       else if (key === "enter") {
-        // A button or a link in another cell, or in the leaf, answers Enter itself.
-        if (!loose && !target.closest(".rz-row-title")) return;
+        // A button or a link in another cell, or in the leaf, answers Enter itself. The leaf
+        // takes focus when it opens as a page, and nothing in it is chosen yet.
+        if (!loose && !target.matches(".rz-row-title, .rz-row-title *, .rz-leaf-pane")) return;
 
         if (!listOnly) press("enter");
         else if (focusedRow !== undefined) {

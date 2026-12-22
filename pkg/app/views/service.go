@@ -53,7 +53,7 @@ func (s *Service) Catalog(ctx context.Context) (Catalog, error) {
 		all[i].Defaults = s.countedDefaults(ctx, all[i])
 		catalog.Views = append(catalog.Views, all[i])
 	}
-	catalog.Targets = resolveTargets(s.opts.Schema, all)
+	catalog.Targets = resolveTargets(s.opts.Schema, all, s.holdsNotes(ctx))
 	return catalog, nil
 }
 

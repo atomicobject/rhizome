@@ -16,11 +16,12 @@ import {
   type FakeFetchResponder,
   type JsonValue,
 } from "../src/test/fakeFetch";
-import type { ViewContext, ViewModuleProps } from "../src/views/context";
+import type { ViewContext } from "../src/views/context";
+import type { ViewParamDeclaration } from "../src/views/params";
 import { embedded } from "./editSession";
 import { EVENT_COALESCE_MS } from "./freshness";
 import { startView, type ViewConfig, type ViewModule } from "./startView";
-import type { ViewOrigin } from "./types";
+import type { KitViewInvocation } from "./viewContext";
 import { clearPreferenceStores } from "../src/viewPreferences/store";
 import { preferenceServer } from "../src/viewPreferences/testServer";
 
@@ -32,6 +33,8 @@ export type RenderViewOptions = {
   configuration?: JsonObject;
   vaultKey?: string;
   preferenceSlot?: string;
+  /** The params the view declares in its YAML, so `setViewParams` accepts them. */
+  params?: ViewParamDeclaration[];
   view?: ViewConfig;
   routes?: ViewRoutes;
   /** An already-installed fake, such as the one `withFakeFetch()` returns. */
@@ -50,7 +53,7 @@ function installRoutes(http: FakeFetch, routes: ViewRoutes) {
   }
 }
 
-function writeInvocation(invocation: ViewModuleProps & { view: { origin?: ViewOrigin } }) {
+function writeInvocation(invocation: KitViewInvocation) {
   const script = document.createElement("script");
   script.id = "rhizome-view-invocation";
   script.type = "application/json";
@@ -77,14 +80,17 @@ export async function renderView(load: () => Promise<ViewModule>, options: Rende
   if (ownsHttp) preferenceServer(http);
   const restoreEvents = hosted ? () => undefined : installFakeEventSource();
 
-  const invocation: ViewModuleProps & { view: { origin?: ViewOrigin } } = {
+  const invocation: KitViewInvocation = {
     view: { id: view.id, name: view.name, origin: view.origin },
     context,
     configuration: options.configuration,
+    params: options.params,
     vaultKey: options.vaultKey ?? "test-vault",
   };
 
   if (options.preferenceSlot) invocation.preferenceSlot = options.preferenceSlot;
+
+  if (options.params) invocation.params = options.params;
   const removeInvocation = writeInvocation(invocation);
 
   installRoutes(http, options.routes ?? {});
@@ -103,6 +109,8 @@ export async function renderView(load: () => Promise<ViewModule>, options: Rende
     queryClient.clear();
     clearPreferenceStores();
     removeInvocation();
+    // A view keeps its params in the page's URL, and the next test starts without them.
+    window.history.replaceState(null, "", window.location.pathname);
     restoreEvents();
 
     if (ownsHttp) http.restore();

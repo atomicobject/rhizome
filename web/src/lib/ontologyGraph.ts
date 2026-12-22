@@ -82,29 +82,19 @@ type VisibleSchemaField = {
 };
 
 /**
- * Atlas cards are compact and all one size: the name on two lines (a
- * multi-word name always breaks before its last word, see `nameLines`) and
- * one line of counts. Fields live on the type page, so a card's size follows
- * its text, not its schema, and the whole ontology fits at a zoom where names
- * read at about 14px. Sizes are in card units; atlas.css sets the same type
- * sizes.
+ * Atlas cards are compact and all one size: the name on one line and its
+ * counts on the next. Fields live on the type page, so a card's size follows
+ * its text, not its schema, and the map fits at a zoom where names read.
+ * Sizes are in card units; atlas.css sets the same type sizes.
  */
 export const NODE_WIDTH = 200;
 
-/** A card's name size and line height, in card units. */
-const NAME_SIZE = 20;
+const NAME_LINE = 22 * 1.25;
 
-const NAME_LINE = NAME_SIZE * 1.25;
+const COUNT_LINE = 20 * 1.3;
 
-/** A type label's two display lines: everything before its last word, then the last word. */
-export function nameLines(label: string): [string, string] {
-  const words = label.split(" ");
-
-  return words.length > 1 ? [words.slice(0, -1).join(" "), words.at(-1) ?? ""] : [label, ""];
-}
-
-/** Padding, the gap below the name, and the counts line. */
-const CARD_CHROME = 16 + 4 + 18 * 1.3;
+/** Padding, and the gap below the name. */
+const CARD_CHROME = 16 + 4;
 
 const NODE_BORDER_WIDTH = 1;
 
@@ -172,10 +162,10 @@ function dedupeNodeFields(fields: OntologyNodeField[]): OntologyNodeField[] {
   });
 }
 
-/** A card's height: two name lines and the counts line, the same for every card. */
+/** A card's height: its name and its counts, the same for every card. */
 export function cardHeight(): number {
   // Even, so the middle where edges attach is a whole pixel.
-  return 2 * Math.ceil((NODE_BORDER_WIDTH * 2 + CARD_CHROME + 2 * NAME_LINE) / 2);
+  return 2 * Math.ceil((NODE_BORDER_WIDTH * 2 + CARD_CHROME + NAME_LINE + COUNT_LINE) / 2);
 }
 
 function nodeSurveyData(fields: OntologyNodeField[]) {

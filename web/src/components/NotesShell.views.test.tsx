@@ -106,10 +106,11 @@ describe("NotesShell configured views", () => {
     window.history.replaceState({}, "", "/notes");
     window.localStorage.clear();
     window.sessionStorage.clear();
-    // All notes Home reads display titles and descriptions for the notes it lists.
+    // All notes Home reads display titles for the notes it lists, and the open one's fields and text.
     http
       .onGraphQL("HomeTitles", () => jsonReply({ data: { nodes: { items: [] } } }))
-      .onGraphQL("HomeNotes", () => jsonReply({ data: { nodes: { items: [] } } }));
+      .json("GET", "/api/v1/nodes/preview", { error: "not found" }, 404)
+      .json("GET", "/api/v1/files/view", { path: "", content: "" });
     // The sidebar's Files panel reads the folder graph.
     http.json("GET", "/api/v1/graphs/folders", {
       files: [],
@@ -134,7 +135,8 @@ describe("NotesShell configured views", () => {
     );
 
     render(<NotesShell />);
-    const railRow = await screen.findByRole("button", { name: "Planning backlog" });
+    fireEvent.click(await screen.findByRole("button", { name: "Planning" }));
+    const railRow = screen.getByRole("button", { name: "Planning backlog" });
     fireEvent.click(railRow);
 
     await waitFor(() => expect(window.location.search).toBe("?view=planning.backlog"));
@@ -360,6 +362,16 @@ describe("NotesShell configured views", () => {
       ],
     });
     http.json("GET", "/api/v1/search", { matches: [], total: 0 });
+    // The folder list opens on its first note.
+    http.json("GET", "/api/v1/nodes/preview", {
+      ref: "Notes/plan.md",
+      path: "Notes/plan.md",
+      title: "Plan",
+      format: "markdown",
+      fragmentResolved: true,
+      fields: [],
+      hasIssues: false,
+    });
 
     const frame = (title: string) =>
       document.querySelector<HTMLIFrameElement>(`iframe[title="${title}"]`);

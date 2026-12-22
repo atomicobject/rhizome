@@ -1,6 +1,6 @@
 apiVersion: rhizome.view.v1
 id: agentic-engineering.panel
-name: Agentic Engineering
+name: In hand
 source: { kind: custom, entry: panel.tsx }
 mount:
   kind: panel

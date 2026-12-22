@@ -80,7 +80,7 @@ test("Atlas finder focuses types, searches without removing graph nodes, and ope
   const originalIds = await nodeIds();
   expect(originalIds).toContain("Spec");
   await index.getByRole("button", { name: "Focus Person", exact: true }).click();
-  await expect(index.getByText("Tracing Person")).toBeVisible();
+  await expect(page.getByText("Tracing Person")).toBeVisible();
   await expect(page.locator(".react-flow__edge-text").first()).toBeVisible();
   await expect(page.getByLabel("Connection legend")).toContainText("Self relation");
   await expect(person.locator(".ontology-node")).toHaveClass(/atlas-node--focused/);
@@ -110,7 +110,7 @@ test("Atlas finder focuses types, searches without removing graph nodes, and ope
   await expect(index.getByText("No matching types.")).toBeVisible();
   expect(await nodeIds()).toEqual(originalIds);
   await search.clear();
-  await index.getByRole("button", { name: "Show all types" }).click();
+  await page.getByRole("button", { name: "Show all types" }).click();
   await expect(page.locator(".atlas-node--dimmed, .atlas-node--focused")).toHaveCount(0);
   expect(await nodeIds()).toEqual(originalIds);
   await search.fill("Person");
@@ -179,7 +179,7 @@ test("Atlas keeps relation and implements connectors while tracing types", async
 
   await project.hover();
   await expect(neighbor).toHaveAttribute("d", /^M .+ L /);
-  await search.hover();
+  await page.getByRole("heading", { name: "Ontology Atlas" }).hover();
   await expect(neighbor).toHaveCount(0);
   await search.fill("Project");
   await search.press("Enter");
@@ -253,4 +253,38 @@ test("Atlas pans on scroll and supports pinch zoom, drag pan, and zoom controls"
   await expect.poll(transform).not.toBe(pinched);
   await expect(page.getByRole("button", { name: "Zoom In", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Fit View", exact: true }).click();
+});
+
+test("the type list opens a type beside its rows, and Enter opens its page", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/ontology");
+  await page.getByRole("tab", { name: "Types", exact: true }).click();
+  await expect(page).toHaveURL(/\/ontology\/types$/);
+
+  const list = page.getByRole("table", { name: "Types" });
+  await list.getByRole("link", { name: "Person", exact: true }).click();
+  await expect(page).toHaveURL(/\/ontology\/types\?open=Person$/);
+  await expect(page.getByRole("heading", { name: "Person", level: 2 })).toBeVisible();
+  await expect(page.getByRole("link", { name: "See records" })).toBeVisible();
+
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/ontology\/type\/Person$/);
+  await page.getByRole("button", { name: "Types", exact: true }).click();
+  await expect(page).toHaveURL(/\/ontology\/types\?open=Person$/);
+});
+
+test("the type list and a type fit a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/ontology/types?open=Person");
+  await expect(page.getByRole("button", { name: "Back to list" })).toBeVisible();
+  await page.getByRole("button", { name: "Back to list" }).click();
+  await expect(page).toHaveURL(/\/ontology\/types$/);
+
+  for (const path of ["/ontology/types", "/ontology/type/Person"]) {
+    await page.goto(path);
+    await expect(page.getByRole("tablist")).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(0);
+  }
 });

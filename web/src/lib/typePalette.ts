@@ -20,9 +20,10 @@ const orders = new WeakMap<object, TypeOrder>();
 const EMPTY: TypeOrder = { types: new Map(), interfaces: new Map() };
 
 /**
- * Concrete types in name order with the types that have records first. Name
- * order holds as counts change, and twelve hues cover twelve types before any
- * two share a color; a type only moves when it gains its first record.
+ * Concrete types in name order: those with notes, then those whose records sit
+ * inside other notes, then the empty ones. Name order holds as counts change,
+ * and twelve hues cover twelve types of note, which maps draw side by side,
+ * before any two share a color. A type only moves when it gains its first record.
  */
 function typeOrder(summary: TypeSummaryInput): TypeOrder {
   if (!summary) return EMPTY;
@@ -32,10 +33,13 @@ function typeOrder(summary: TypeSummaryInput): TypeOrder {
   if (order) return order;
   const types = summary.types ?? [];
 
-  const named = (withRecords: boolean) =>
-    types.flatMap((type) => (type.count > 0 === withRecords ? [type.name] : [])).sort();
+  const rank = (type: (typeof types)[number]) =>
+    type.count === 0 ? 2 : type.role === "embedded" ? 1 : 0;
 
-  const names = [...new Set([...named(true), ...named(false)])];
+  const named = (at: number) =>
+    types.flatMap((type) => (rank(type) === at ? [type.name] : [])).sort();
+
+  const names = [...new Set([...named(0), ...named(1), ...named(2)])];
 
   order = {
     types: new Map(names.map((name, index) => [name, index])),

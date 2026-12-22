@@ -356,28 +356,35 @@ export function Flag({
 /**
  * The page's answer in one sentence: the verdict in bold, then the fact that
  * qualifies it. Use it only when recorded data gives the verdict. `after` sits
- * under it, such as a strip of days.
+ * under it, such as a strip of days, and `action` at the end of its line, such
+ * as "Check again".
  */
 export function Answer({
   verdict,
   mark,
   after,
+  action,
+  live = false,
   children,
 }: {
   verdict: ReactNode;
   mark?: ReactNode;
   after?: ReactNode;
+  action?: ReactNode;
+  /** Reads the sentence out when it changes, for a verdict that follows work in progress. */
+  live?: boolean;
   children?: ReactNode;
 }) {
   return (
     <div className="rz-answer rz-grid">
       <div className="rz-gutter-mark">{mark}</div>
       <div className="rz-answer-body">
-        <p>
+        <p role={live ? "status" : undefined}>
           <b>{verdict}</b> {children}
         </p>
         {after}
       </div>
+      {action && <div className="rz-answer-action">{action}</div>}
     </div>
   );
 }

@@ -1,0 +1,341 @@
+/* ---- Sidebar rail: quick rows, pinned rows, and the group tree ----
+   The Notes and Ontology sidebars (RailTree.tsx), on the chrome.
+
+   Every row is 30px on one grid: an 8px list edge, 8px of row padding, a 16px
+   mark slot, an 8px gap, then the label. Icons, type dots, and group chevrons
+   sit in the slot, so labels share one left edge and counts one right edge.
+   Weight and ink carry the hierarchy: groups are 500, the open one in full
+   chrome ink, and everything inside is 400 and muted. The current page is the
+   sidebar's one filled row. */
+.notes-left-rail {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--chrome-muted);
+  font-size: var(--fs-base);
+}
+
+/* A sidebar read that failed: a quiet line with a retry. */
+.notes-left-rail__state {
+  margin: 6px 18px;
+  color: var(--chrome-muted);
+  font-size: var(--fs-sm);
+}
+
+.notes-left-rail__state button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--chrome-text);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Rows fade out where the list runs on under the panel; the bottom paddings
+   keep the last row, and one scrolled into sight, clear of the fade. */
+.notes-left-rail__collections {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 0 20px;
+  scroll-padding: 2px 0 24px;
+  mask-image: linear-gradient(to top, transparent, #000 20px);
+  scrollbar-color: var(--chrome-active) transparent;
+  scrollbar-width: thin;
+}
+
+.notes-left-rail .ontology-type-list {
+  padding: 0 8px;
+}
+
+.notes-left-rail .ontology-type-row-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 30px;
+  /* Rows directly in a group share the group's own grid; each level below
+     steps in 16px, up to three, so deep trees keep room for names. */
+  padding-left: calc(clamp(0, var(--ontology-type-depth, 0) - 1, 3) * 16px);
+  border-radius: var(--r-md);
+  transition: background-color 0.12s var(--ease);
+}
+
+.notes-left-rail .ontology-type-row-wrap:hover {
+  background: var(--chrome-raised);
+  color: var(--chrome-text);
+}
+
+.notes-left-rail .ontology-type-row-wrap:has(> .is-selected) {
+  background: var(--chrome-pill);
+  color: var(--chrome-pill-text);
+}
+
+.notes-left-rail .ontology-type-row,
+.notes-left-rail .ontology-view-row {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Rows with nothing in the mark slot still start their label after it. */
+.notes-left-rail .ontology-view-row,
+.notes-left-rail .ontology-type-row--folder,
+.notes-left-rail .ontology-type-row--group {
+  padding-left: 32px;
+}
+
+/* The selected pill is close to the chrome text in light themes, so its
+   focus ring takes the pill's own ink. */
+.notes-left-rail [data-rail-row]:focus-visible {
+  outline: 2px solid var(--chrome-text);
+  outline-offset: -2px;
+}
+
+.notes-left-rail .is-selected:focus-visible {
+  outline-color: var(--chrome-pill-text);
+}
+
+.notes-left-rail .is-selected {
+  font-weight: 600;
+}
+
+.notes-left-rail__icon,
+.notes-left-rail__type-slot {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.notes-left-rail__type-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.notes-left-rail__type-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  /* Type colours are drawn for the page; a little of the sidebar's own text
+     colour keeps the dark ones visible here. */
+  background: color-mix(in oklab, var(--rail-dot) 65%, var(--chrome-text));
+}
+.notes-left-rail .is-selected .notes-left-rail__type-dot {
+  background: var(--rail-dot);
+}
+
+.notes-left-rail .ontology-type-row__label,
+.notes-left-rail .ontology-view-row__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notes-left-rail .ontology-type-row__count {
+  flex: none;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.notes-left-rail .ontology-type-row__count.is-risk {
+  color: var(--chrome-risk);
+  font-weight: 600;
+}
+
+.notes-left-rail .is-selected .ontology-type-row__count.is-risk {
+  color: var(--accent-ink);
+}
+
+.notes-left-rail .validation-issue-badge {
+  color: var(--chrome-risk);
+}
+
+.notes-left-rail .validation-issue-badge--presence {
+  background: var(--chrome-risk);
+}
+
+/* ---- Groups ---- */
+.notes-left-rail .ontology-type-row--group {
+  font-weight: 500;
+}
+
+.notes-left-rail
+  .ontology-type-group--presentation.is-expanded
+  > .notes-left-rail__section:not(:has(> .is-selected)) {
+  color: var(--chrome-text);
+}
+
+/* Closed groups stack like plain rows; the first group and the one after an
+   open group stand a little apart. */
+.notes-left-rail .ontology-type-row-wrap + .ontology-type-group--presentation,
+.notes-left-rail
+  .ontology-type-group--presentation.is-expanded
+  + .ontology-type-group--presentation {
+  margin-top: 6px;
+}
+
+/* A folder inside a group, such as Types: its chevron follows its name. */
+.notes-left-rail .ontology-type-row--folder {
+  gap: 4px;
+}
+
+.notes-left-rail .ontology-type-row--folder .ontology-type-row__label {
+  flex: 0 1 auto;
+}
+
+/* A caret is a 24px target on a 16px chevron. In front of a group it fills
+   the mark slot; on a type with children it sits just before the count. */
+.notes-left-rail .ontology-type-row__collapse {
+  position: absolute;
+  top: 50%;
+  right: calc(12px + var(--rail-count-digits, 0) * 1ch);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: inherit;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.notes-left-rail .notes-left-rail__section .ontology-type-row__collapse {
+  right: auto;
+  left: 4px;
+}
+
+.notes-left-rail button.ontology-type-row__collapse:hover {
+  background: var(--chrome-active);
+}
+
+.notes-left-rail .ontology-type-row-wrap:has(> .is-selected) > .ontology-type-row__collapse:hover {
+  background: color-mix(in srgb, var(--chrome-pill-text) 12%, transparent);
+}
+
+.notes-left-rail
+  .ontology-type-row-wrap:not(.notes-left-rail__section)
+  > .ontology-type-row__collapse
+  ~ .ontology-type-row
+  .ontology-type-row__label {
+  margin-right: 24px;
+}
+
+/* An embedded type has no page of its own to open. */
+.notes-left-rail .ontology-type-row--embedded {
+  opacity: 0.6;
+  font-style: italic;
+  cursor: default;
+}
+
+.notes-left-rail .ontology-type-row-wrap:has(> .ontology-type-row--embedded):hover {
+  background: transparent;
+  color: inherit;
+}
+
+/* ---- Pin: shown on a row's hover and focus in place of its count ---- */
+.notes-left-rail__pin {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.notes-left-rail .ontology-type-row-wrap:hover > .notes-left-rail__pin,
+.notes-left-rail .ontology-type-row-wrap:has(> :focus-visible) > .notes-left-rail__pin {
+  opacity: 0.75;
+  pointer-events: auto;
+}
+
+.notes-left-rail .ontology-type-row-wrap > .notes-left-rail__pin:hover {
+  opacity: 1;
+}
+
+.notes-left-rail__pin[aria-pressed="true"] path {
+  fill: currentColor;
+}
+
+.notes-left-rail
+  .ontology-type-row-wrap:has(> .notes-left-rail__pin):is(:hover, :has(> :focus-visible))
+  .ontology-type-row__count {
+  visibility: hidden;
+}
+
+/* While the pin shows, a long name stops short of it. */
+.notes-left-rail
+  .ontology-type-row-wrap:has(> .notes-left-rail__pin):is(:hover, :has(> :focus-visible))
+  > .ontology-view-row {
+  padding-right: 32px;
+}
+
+/* ---- Phone drawer: 44px rows, and a touch has no hover, so pins show ---- */
+:root[data-phone] .notes-left-rail .ontology-type-row-wrap {
+  height: 44px;
+}
+
+:root[data-phone] .notes-left-rail .ontology-type-row__collapse {
+  right: 44px;
+  width: 44px;
+  height: 44px;
+}
+
+:root[data-phone] .notes-left-rail .notes-left-rail__section .ontology-type-row__collapse {
+  right: auto;
+  left: -6px;
+}
+
+:root[data-phone] .notes-left-rail .ontology-type-row-wrap > .notes-left-rail__pin {
+  width: 44px;
+  height: 44px;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+:root[data-phone]
+  .notes-left-rail
+  .ontology-type-row-wrap:has(> .notes-left-rail__pin)
+  > [data-rail-row] {
+  padding-right: 48px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notes-left-rail .ontology-type-row-wrap {
+    transition: none;
+  }
+}

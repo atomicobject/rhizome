@@ -56,7 +56,7 @@ test("runs an approval and interrupt journey against the fake harness", async ({
   await page.reload();
   await expect(page.getByRole("button", { name: "Fake Opus · High" })).toBeVisible();
 
-  await expect(page.getByText("No sessions yet.", { exact: true })).toHaveCSS("font-size", "13px");
+  await expect(page.getByText("No chats yet.", { exact: true })).toHaveCSS("font-size", "13px");
   const rows = page.locator(".agent-examples button");
   await expect(rows).toHaveCount(3);
 
@@ -80,7 +80,7 @@ test("runs an approval and interrupt journey against the fake harness", async ({
   );
   await expect(page.getByLabel("Message")).toBeFocused();
 
-  await page.getByRole("button", { name: "New session", exact: true }).click();
+  await page.getByRole("button", { name: "New chat", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Rhizome agent chat" })).toBeVisible();
 
   await page.getByLabel("Message").fill("ping");
@@ -146,4 +146,36 @@ test("runs an approval and interrupt journey against the fake harness", async ({
   await expect(page.getByLabel("Message")).toBeEnabled();
 
   await page.screenshot({ path: testInfo.outputPath("agent-baseline.png"), fullPage: true });
+});
+
+test("lists every chat with its last exchange, and opens one from the keyboard", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/agent?session=");
+  await page.getByLabel("Message").fill("Which notes explain search?");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page).toHaveURL(/session=/);
+  await expect(page.locator(".agent-thread__body")).toContainText("Which notes explain search?");
+
+  const rail = page.getByRole("complementary", { name: "Agent sessions" });
+  await rail.getByRole("button", { name: /^All chats/ }).click();
+  await expect(page).toHaveURL(/\/agent\/sessions$/);
+  const chats = page.getByRole("table", { name: "Chats" });
+  await chats.getByRole("link", { name: "Which notes explain search?" }).first().click();
+  await expect(page).toHaveURL(/\/agent\/sessions\?open=/);
+  await expect(page.getByRole("heading", { name: "Last answer" })).toBeVisible();
+
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/agent\?session=/);
+  await page.locator(".view-header").getByRole("button", { name: "Chats", exact: true }).click();
+  await expect(page).toHaveURL(/\/agent\/sessions\?open=/);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await page.getByRole("button", { name: "Back to list" }).click();
+  await expect(chats).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0);
 });

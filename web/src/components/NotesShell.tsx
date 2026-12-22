@@ -307,7 +307,7 @@ export function NotesShell({ active = true }: { active?: boolean }) {
   }, []);
 
   const selectIssue = useCallback(
-    (issueKey: string | null) => {
+    (issueKey: string | null, { replace }: { replace: boolean }) => {
       if (
         tabs.activeId !== "collection:issues" ||
         location.selection.kind !== "issues" ||
@@ -320,7 +320,7 @@ export function NotesShell({ active = true }: { active?: boolean }) {
           issueScope: location.issueScope,
           issueKey,
         }),
-        true,
+        replace,
       );
     },
     [location.issueKey, location.issueScope, location.selection, tabs.activeId],
@@ -487,6 +487,13 @@ export function NotesShell({ active = true }: { active?: boolean }) {
 
   const activeValidationHealth = validationHealth(validationQuery.data ?? null);
   const searchActive = tabs.activeTab.kind === "search";
+
+  // Changes, in its own tab or in the home tab, is the review of the staged edits.
+  const reviewing =
+    tabs.activeTab.kind === "home"
+      ? selectedType === PSEUDO_TYPE_MODIFIED
+      : tabs.activeTab.kind === "collection" && tabs.activeTab.collection === "modified";
+
   const noteSurfacesActive = active && !searchActive;
 
   const openFromContext = useCallback(
@@ -951,7 +958,7 @@ export function NotesShell({ active = true }: { active?: boolean }) {
                 notice={editSession.notice}
                 hasLocalDrafts={hasLocalDrafts}
                 onStartEditing={offersEdit ? startEditing : undefined}
-                onReview={() => selectCollection(PSEUDO_TYPE_MODIFIED)}
+                onReview={reviewing ? undefined : () => selectCollection(PSEUDO_TYPE_MODIFIED)}
                 onCommit={() => void commit()}
                 onDiscard={() => void discard()}
               />

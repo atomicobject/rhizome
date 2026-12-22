@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { WorkspaceSearchResponse } from "../api/types";
@@ -7,6 +7,22 @@ import { jsonReply, withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { SearchWorkspace } from "./SearchWorkspace";
 import type { SearchTab } from "./useNoteTabs";
+
+const PREVIEW = {
+  ref: "docs/spec.md#requirements-1234",
+  path: "docs/spec.md",
+  title: "Identifier contract",
+  format: "markdown",
+  summary: "How a record keeps its name when its note moves.",
+  fragmentResolved: true,
+  fields: [],
+  hasIssues: false,
+};
+
+/** The open result, beside the list. */
+const leaf = () => screen.getByRole("article");
+
+const openFilter = () => fireEvent.click(screen.getByRole("button", { name: /^Filter/ }));
 
 const tab: SearchTab = {
   id: "search-tab:1",
@@ -18,6 +34,10 @@ const tab: SearchTab = {
 
 describe("search tab scroll restoration", () => {
   const http = withFakeFetch();
+
+  beforeEach(() => {
+    http.json("GET", "/api/v1/ontology/summary", { types: [], interfaces: [] });
+  });
 
   it.each(["ranked", "folder"])("does not rewind live scrolling in a %s tab", async (kind) => {
     http.json("GET", "/api/v1/search", { count: 0, matches: [] });
@@ -38,8 +58,8 @@ describe("search tab scroll restoration", () => {
     );
 
     const { rerender } = render(workspace(80, true, false));
-    const container = screen.getByRole("main");
     await screen.findByText(kind === "folder" ? "No notes" : "No matches");
+    const container = screen.getByRole("main").querySelector(".rz-sheet")!;
     expect(container.scrollTop).toBe(0);
     rerender(workspace(80));
     await waitFor(() => expect(container.scrollTop).toBe(80));
@@ -77,7 +97,12 @@ describe("SearchWorkspace", () => {
   const http = withFakeFetch();
 
   beforeEach(() => {
+    http.json("GET", "/api/v1/ontology/summary", { types: [], interfaces: [] });
+  });
+
+  beforeEach(() => {
     window.history.replaceState({}, "", "/notes?search=embedded+identifiers");
+    http.json("GET", "/api/v1/nodes/preview", PREVIEW);
   });
 
   afterEach(() => {
@@ -153,46 +178,79 @@ describe("SearchWorkspace", () => {
     const { onOpenNote } = renderSearch();
 
     expect(await screen.findByRole("heading", { name: "Search results" })).toBeVisible();
-    expect(screen.queryByRole("option", { name: "Acceptance criterion" })).toBeNull();
     expect(screen.getByText("for “embedded identifiers”")).toBeVisible();
-    await screen.findByRole("button", { name: "Embedded identifiers" });
-    expect(
-      screen.getByText(
-        (_, element) =>
-          element?.tagName === "P" &&
-          element.textContent === "Durable embedded identifiers keep links stable.",
-      ),
-    ).toBeVisible();
+    const result = await screen.findByRole("button", { name: "Embedded identifiers" });
+    expect(leaf()).toHaveTextContent("Durable embedded identifiers keep links stable.");
 
-    fireEvent.click(screen.getByRole("button", { name: "Embedded identifiers" }), {
-      metaKey: true,
-    });
-    expect(onOpenNote).toHaveBeenCalledWith("docs/spec.md#requirements-1234", "beside");
+    // A click selects. Opening is the leaf's action, or a click that asks for a second pane.
+    fireEvent.click(result);
+    expect(onOpenNote).not.toHaveBeenCalled();
+    fireEvent.click(result, { metaKey: true });
+    expect(onOpenNote).toHaveBeenLastCalledWith("docs/spec.md#requirements-1234", "beside");
+    fireEvent.click(within(leaf()).getByRole("button", { name: /^Open note/ }));
+    expect(onOpenNote).toHaveBeenLastCalledWith("docs/spec.md#requirements-1234", "activate");
   });
 
-  it("previews note results at their canonical targets", async () => {
-    http.json("GET", "/api/v1/nodes/preview", {
-      ref: "docs/spec.md#requirements-1234",
-      path: "docs/spec.md",
-      title: "Embedded identifiers preview",
-      format: "markdown",
-      fragmentResolved: true,
-      fields: [],
-      hasIssues: false,
-    });
-    renderSearch();
-    const result = await screen.findByRole("button", { name: "Embedded identifiers" });
+  it("offers only the types a whole note can have", async () => {
+    const { onRefineSearch } = renderSearch();
 
-    fireEvent.focus(result);
+    openFilter();
+    const type = screen.getByLabelText("Search note type");
+    expect(
+      within(type)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["Any type", "Spec"]);
+    fireEvent.change(type, { target: { value: "Spec" } });
+    expect(onRefineSearch).toHaveBeenCalledWith("search-tab:1", {
+      scope: "all",
+      noteType: "Spec",
+      folder: null,
+    });
+  });
+
+  it("applies a folder on Enter or when the filter closes, and only when it changed", () => {
+    const { onRefineSearch } = renderSearch();
+
+    openFilter();
+    const folder = screen.getByRole("textbox", { name: "Search folder" });
+    fireEvent.keyDown(folder, { key: "Enter" });
+    expect(onRefineSearch).not.toHaveBeenCalled();
+    fireEvent.change(folder, { target: { value: "docs" } });
+    expect(onRefineSearch).not.toHaveBeenCalled();
+    fireEvent.keyDown(folder, { key: "Enter" });
+    expect(onRefineSearch).toHaveBeenLastCalledWith("search-tab:1", {
+      scope: "all",
+      noteType: null,
+      folder: "docs",
+    });
+
+    // Leaving the filter applies the field; Escape gives the change up.
+    fireEvent.change(folder, { target: { value: "pkg/" } });
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole("textbox", { name: "Search folder" })).toBeNull();
+    expect(onRefineSearch).toHaveBeenCalledTimes(2);
+
+    openFilter();
+    const again = screen.getByRole("textbox", { name: "Search folder" });
+    fireEvent.change(again, { target: { value: "web" } });
+    fireEvent.keyDown(again, { key: "Escape" });
+    expect(screen.queryByRole("textbox", { name: "Search folder" })).toBeNull();
+    expect(onRefineSearch).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads the open note at its canonical target, for its summary and its note's name", async () => {
+    renderSearch();
+    await screen.findByRole("button", { name: "Embedded identifiers" });
 
     await waitFor(() =>
       expect(http.requests("GET", "/api/v1/nodes/preview")[0]?.query.get("ref")).toBe(
         "docs/spec.md#requirements-1234",
       ),
     );
-    expect(
-      await screen.findByRole("region", { name: "Preview of Embedded identifiers preview" }),
-    ).toBeVisible();
+    expect(await screen.findByText(PREVIEW.summary)).toBeVisible();
+    expect(leaf()).toHaveTextContent("Identifier contract");
+    expect(http.count("GET", "/api/v1/nodes/preview")).toBe(1);
   });
 
   it.each([
@@ -212,7 +270,7 @@ describe("SearchWorkspace", () => {
     { query: "absent", text: "Original text stays intact.", marks: [] },
     { query: " \t ", text: "Original text stays intact.", marks: [] },
   ])("preserves literal highlight markup for $query", async ({ query, text, marks }) => {
-    const { container } = renderSearch(
+    renderSearch(
       {
         count: 1,
         total: 1,
@@ -230,7 +288,10 @@ describe("SearchWorkspace", () => {
     );
 
     const title = await screen.findByRole("button", { name: text });
-    const excerpt = container.querySelector(".search-workspace__result p");
+
+    const excerpt = within(leaf()).getByText(
+      (_, element) => element?.className === "rz-leaf-lead" && element.textContent === text,
+    );
 
     for (const element of [title, excerpt]) {
       expect(element?.textContent).toBe(text);
@@ -255,7 +316,7 @@ describe("SearchWorkspace", () => {
     });
 
     expect(await screen.findByText("Excerpt unavailable.")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Notes" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Notes" }));
     expect(onRefineSearch).toHaveBeenCalledWith("search-tab:1", {
       scope: "notes",
       noteType: null,
@@ -299,7 +360,13 @@ describe("SearchWorkspace", () => {
             },
       );
     });
-    renderSearch(null);
+    http.json("GET", "/api/v1/files/view", {
+      path: "pkg/search/service.go",
+      lang: "go",
+      content: Array.from({ length: 90 }, (_, line) => `line ${line + 1}`).join("\n"),
+      relatedNotes: [{ path: "docs/spec.md", title: "Search contract" }],
+    });
+    const { onOpenNote } = renderSearch(null);
 
     await screen.findByRole("button", { name: "Search contract" });
     fireEvent.click(screen.getByRole("button", { name: "Load more results" }));
@@ -309,7 +376,14 @@ describe("SearchWorkspace", () => {
       "page-two",
     );
 
+    // The source is read for the open result only, from the line the symbol starts on.
+    expect(http.count("GET", "/api/v1/files/view")).toBe(0);
     fireEvent.click(code);
+    expect(await screen.findByText(/^line 81/)).toBeVisible();
+    fireEvent.click(within(leaf()).getByRole("button", { name: "Search contract" }));
+    expect(onOpenNote).toHaveBeenCalledWith("docs/spec.md", "activate");
+
+    fireEvent.click(within(leaf()).getByRole("button", { name: /^Open source/ }));
     await waitFor(() =>
       expect(window.location.href).toContain("/explorer?file=pkg%2Fsearch%2Fservice.go&line=81"),
     );
@@ -335,8 +409,7 @@ describe("SearchWorkspace", () => {
     });
 
     const status = await screen.findByLabelText("Search status");
-    expect(status).toHaveTextContent("Showing 1");
-    expect(status).toHaveTextContent("Showing 1 of 3 results (search limit)");
+    expect(status).toHaveTextContent("3 results in notes and code, the most one search returns.");
     expect(status).toHaveTextContent("Exact symbol");
     expect(status).toHaveTextContent("Medium confidence");
     expect(status).toHaveTextContent("Missing: tests");
@@ -349,7 +422,7 @@ describe("SearchWorkspace", () => {
     renderSearch();
 
     const status = await screen.findByLabelText("Search status");
-    expect(status.textContent).toBe("Showing 1 of 1 results");
+    expect(status.textContent).toBe("1 result in notes and code.");
   });
 
   it.each([0, 1])(
@@ -371,7 +444,7 @@ describe("SearchWorkspace", () => {
       expect(screen.queryByText(/Some search sources/)).toBeNull();
       expect(screen.queryByText("Search incomplete")).toBeNull();
 
-      if (!count) expect(screen.getByText("No matches")).toBeVisible();
+      if (!count) expect(await screen.findByText("No matches")).toBeVisible();
     },
   );
 
@@ -384,13 +457,16 @@ describe("SearchWorkspace", () => {
         {
           code: "indexed-context-missing",
           kind: "retrieval_config",
-          message: "Indexed context is unavailable for this search.",
+          message: "Indexed context is unavailable; run `rzm index` to build it.",
         },
       ],
     });
 
     expect(await screen.findByText("Search incomplete")).toBeVisible();
-    expect(screen.getByText("Indexed context is unavailable for this search.")).toBeVisible();
+    expect(screen.getByText(/^Indexed context is unavailable\./)).toBeVisible();
+    expect(screen.getByText("rzm index")).not.toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByText("rzm index")).toBeVisible();
     expect(screen.queryByText("No matches")).toBeNull();
   });
 
@@ -441,8 +517,8 @@ describe("SearchWorkspace", () => {
     expect(
       await screen.findByText("Code embeddings are unavailable. Showing the usable results."),
     ).toBeVisible();
-    expect(screen.getByText("rzm index").tagName).toBe("CODE");
-    expect(screen.getByText(/Use\s*first\. · Then search\./)).toBeVisible();
+    expect(within(leaf()).getByText("rzm index").tagName).toBe("CODE");
+    expect(within(leaf()).getByText(/Use\s*first\. · Then search\./)).toBeVisible();
   });
 
   it("keeps cached rows visible and offers retry after a background refresh failure", async () => {
@@ -473,16 +549,24 @@ describe("SearchWorkspace", () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.search.all() });
     });
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Search refresh failed. The previous results remain visible.",
-    );
-    expect(screen.getByRole("button", { name: "Retry refresh" })).toBeVisible();
+    expect(
+      await screen.findByText(/^Search refresh failed\. The previous results remain visible\./),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Cached contract" })).toBeVisible();
   });
 });
 
 describe("SearchWorkspace folder listing", () => {
   const http = withFakeFetch();
+
+  beforeEach(() => {
+    http.json("GET", "/api/v1/ontology/summary", { types: [], interfaces: [] });
+  });
+  beforeEach(() => {
+    http.json("GET", "/api/v1/nodes/preview", { ...PREVIEW, title: "Old note", summary: "" });
+  });
+
   const folderTab: SearchTab = { ...tab, query: "", filters: { ...tab.filters, folder: "Notes" } };
 
   function note(path: string, title: string, updatedAt: number, resolvedType?: string) {
@@ -520,14 +604,16 @@ describe("SearchWorkspace folder listing", () => {
 
     expect(screen.getByRole("heading", { name: "Notes in Notes/" })).toBeVisible();
     expect(await screen.findByText("2 notes")).toBeVisible();
-    const links = screen.getAllByRole("button", { name: /note$/ });
+    const links = await screen.findAllByRole("button", { name: /^(New|Old) note$/ });
     expect(links.map((link) => link.textContent)).toEqual(["New note", "Old note"]);
-    expect(screen.getByText("Untyped")).toBeVisible();
+    expect(within(screen.getByRole("table")).getAllByText("Untyped")).not.toHaveLength(0);
     expect(screen.getByTitle("Notes/old.md")).toHaveTextContent("Notes/old.md");
     expect(screen.queryByText("Sibling folder note")).toBeNull();
     expect(http.count("GET", "/api/v1/search")).toBe(0);
 
     fireEvent.click(links[1]!);
+    expect(onOpenNote).not.toHaveBeenCalled();
+    fireEvent.click(within(leaf()).getByRole("button", { name: /^Open note/ }));
     expect(onOpenNote).toHaveBeenCalledWith("Notes/old.md", "activate");
   });
 
@@ -555,9 +641,9 @@ describe("SearchWorkspace folder listing", () => {
 
     expect(screen.getByRole("heading", { name: "Notes in /" })).toBeVisible();
     expect(await screen.findByText("1 note")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Top note" })).toBeVisible();
-    expect(screen.queryByText("Old note")).toBeNull();
-    expect(screen.queryByRole("textbox", { name: "Search this folder" })).toBeNull();
+    expect(await screen.findByRole("button", { name: "Top note" })).toBeVisible();
+    expect(within(screen.getByRole("table")).queryByText("Old note")).toBeNull();
+    expect(screen.queryByRole("searchbox", { name: "Search this folder" })).toBeNull();
   });
 
   it("lists the untyped notes across the vault, or in a folder, without a ranked search field", async () => {
@@ -586,7 +672,7 @@ describe("SearchWorkspace folder listing", () => {
 
     expect(screen.getByRole("heading", { name: "Untyped notes" })).toBeVisible();
     expect(await screen.findByText("2 notes")).toBeVisible();
-    expect(screen.queryByRole("textbox", { name: "Search this folder" })).toBeNull();
+    expect(screen.queryByRole("searchbox", { name: "Search this folder" })).toBeNull();
     expect(http.count("GET", "/api/v1/ontology/types/__all__")).toBe(0);
 
     rerender(
@@ -600,9 +686,10 @@ describe("SearchWorkspace folder listing", () => {
       />,
     );
     expect(screen.getByRole("heading", { name: "Untyped notes in Notes/" })).toBeVisible();
-    expect(screen.getByText("1 note")).toBeVisible();
+    expect(await screen.findByText("1 note")).toBeVisible();
 
     // Clearing the folder still lists something: every untyped note.
+    openFilter();
     const folder = screen.getByRole("textbox", { name: "Search folder" });
     fireEvent.change(folder, { target: { value: "" } });
     fireEvent.blur(folder);
@@ -626,17 +713,18 @@ describe("SearchWorkspace folder listing", () => {
       />,
     );
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Notes unavailable");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load notes");
   });
 
   it("turns into a ranked search when a query is entered and keeps the folder", async () => {
     const { onRefineSearch } = renderFolder();
-    const input = screen.getByRole("textbox", { name: "Search this folder" });
+    const input = screen.getByRole("searchbox", { name: "Search this folder" });
 
     fireEvent.change(input, { target: { value: "plan" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onRefineSearch).toHaveBeenCalledWith("search-tab:1", folderTab.filters, "plan");
 
+    openFilter();
     const folder = screen.getByRole("textbox", { name: "Search folder" });
     fireEvent.change(folder, { target: { value: "" } });
     fireEvent.blur(folder);

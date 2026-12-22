@@ -1,6 +1,6 @@
 // The small panel under the navigation: what is in hand, and what the open
 // record connects to. The rail draws the card, its title, and its grip.
-import { useId, type MouseEvent, type ReactNode } from "react";
+import { useId, type ComponentProps, type MouseEvent, type ReactNode } from "react";
 
 /** A panel's body: `PanelSection`s, then one `PanelFooter`. */
 export function Panel({ label, children }: { label: string; children: ReactNode }) {
@@ -34,7 +34,85 @@ export function PanelSection({
   );
 }
 
+/** A list that starts closed, for browsing. Its children are a `ul` of rows, or more groups. */
+export function PanelGroup({
+  title,
+  count,
+  children,
+}: {
+  title: ReactNode;
+  count?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <details className="rz-panel-group">
+      <summary>
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M6 4l4 4-4 4" />
+        </svg>
+        <span>{title}</span>
+        {count !== undefined && count !== null && <span className="rz-panel-note">{count}</span>}
+      </summary>
+      {children}
+    </details>
+  );
+}
+
+/** A plain line: an empty state, a read under way, or, with `tone="risk"`, one that failed. */
+export function PanelMessage({
+  tone,
+  title,
+  onRetry,
+  children,
+}: {
+  tone?: "risk";
+  title?: string;
+  onRetry?: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <p
+      className="rz-panel-message"
+      data-tone={tone}
+      role={tone === "risk" ? "alert" : undefined}
+      title={title}
+    >
+      {children}
+      {onRetry && (
+        <>
+          {" "}
+          <button type="button" className="rz-text-button" onClick={onRetry}>
+            Retry
+          </button>
+        </>
+      )}
+    </p>
+  );
+}
+
+/** The panel's search field, which stays in sight as the panel scrolls. Enter calls `onSubmit`. */
+export function PanelFind({
+  label,
+  onSubmit,
+  ...input
+}: Omit<ComponentProps<"input">, "onSubmit"> & { label: string; onSubmit: () => void }) {
+  return (
+    <form
+      className="rz-panel-find"
+      role="search"
+      aria-label={label}
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit();
+      }}
+    >
+      <input type="search" aria-label={label} placeholder={label} {...input} />
+    </form>
+  );
+}
+
 export type PanelRowProps = {
+  /** A mark before the name. Pass null to keep its column in a list where other rows have one. */
   mark?: ReactNode;
   /** A short value at the end, such as a date or a pull request number. */
   note?: ReactNode;
@@ -44,6 +122,8 @@ export type PanelRowProps = {
   href?: string;
   onOpen?: (options: { beside: boolean }) => void;
   title?: string;
+  /** The row's accessible name, when its words alone do not say enough. */
+  label?: string;
   children: ReactNode;
 };
 
@@ -56,6 +136,7 @@ export function PanelRow({
   href,
   onOpen,
   title,
+  label,
   children,
 }: PanelRowProps) {
   const open = (event: MouseEvent) => {
@@ -67,10 +148,11 @@ export function PanelRow({
   const shared = {
     className: "rz-panel-row",
     title,
+    "aria-label": label,
     onClick: open,
     children: (
       <>
-        <span className="rz-panel-mark">{mark}</span>
+        {mark !== undefined && <span className="rz-panel-mark">{mark}</span>}
         <span className="rz-panel-text">
           <span>{children}</span> {detail && <span className="rz-panel-detail">{detail}</span>}
         </span>{" "}

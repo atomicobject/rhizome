@@ -1,109 +1,99 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, waitFor, within } from "@testing-library/react";
 import { expect, it } from "vitest";
+
 import { jsonReply } from "../../src/test/fakeFetch";
 import { AGGREGATE_PARTS } from "./__fixtures__/aggregate.ts";
-import { renderGroupView, scopeRoutes } from "./__fixtures__/harness.tsx";
+import {
+  leaf,
+  leafFact,
+  ledgerLines,
+  openRow,
+  renderGroupView,
+  scopeRoutes,
+} from "./__fixtures__/harness.tsx";
+import { isString, type JsonObject } from "./api.ts";
 
 const loadOverview = () => import("./overview.tsx");
 
 const WORKSPACE = { kind: "workspace" } as const;
 
-const region = (name: string) => screen.getByRole("region", { name });
+/** The scope's routes with other folders. */
+const withFolders = (rows: JsonObject[]) =>
+  scopeRoutes({
+    "GET /api/v1/ontology/shape": (request) => {
+      const part = request.query.get("parts");
 
-function rowNamed(table: HTMLElement, name: string) {
-  const row = within(table)
-    .getAllByRole("row")
-    .find((candidate) => candidate.querySelector("td")?.textContent?.includes(name));
+      return jsonReply(
+        part === "folders"
+          ? { ...AGGREGATE_PARTS.folders, folders: { rows } }
+          : part === "members"
+            ? AGGREGATE_PARTS.members
+            : AGGREGATE_PARTS.links,
+      );
+    },
+  });
 
-  if (!row) throw new Error(`no row ${name}`);
+const searches = (posted: readonly { type: string }[]) =>
+  posted.filter((message) => message.type === "rhizome:open-search");
 
-  return row;
-}
-
-it("lists untyped notes by folder and searches a folder, with the coverage line beneath", async () => {
+it("lists the notes without a type by folder, and searches a folder", async () => {
   const { posted } = await renderGroupView(loadOverview, {
     context: WORKSPACE,
     routes: scopeRoutes(),
     embedded: true,
   });
 
-  const folders = region("Untyped notes by folder");
-  expect(within(folders).getByText("17 untyped + 3 ambiguous")).toBeVisible();
-  const notes = rowNamed(within(folders).getByRole("table"), "Notes/");
-  // One line per row: the folder size and full link list live in titles.
-  expect(notes).toHaveTextContent("Notes/1240%Meetings 4, People 2");
-  expect(notes.querySelector("[title='12 of 30 notes in Notes/']")).not.toBeNull();
-  expect(notes.querySelector(".gv-ov-links")).toHaveAttribute("title", "Meetings 4, People 2");
-  expect(within(folders).queryByText("Work/")).toBeNull();
-
-  fireEvent.click(within(folders).getByRole("button", { name: "Inbox/" }));
-  expect(posted.filter((message) => message.type === "rhizome:open-search")).toEqual([
-    { type: "rhizome:open-search", folder: "Inbox" },
+  const lines = ledgerLines();
+  const start = lines.indexOf("No type, by folder 20");
+  // Folders whose every note has a type are left out.
+  expect(lines.slice(start + 1, start + 3)).toEqual([
+    ["Notes", "12", "18 more have a type", ""],
+    ["Inbox", "8", "", ""],
   ]);
 
-  expect(region("Coverage")).toHaveTextContent(
-    "No recordsNoticesNo linksLibrary glossaries 3EmbeddedTasks 7 · items inside notes, not drawn",
+  openRow("Notes");
+  expect(within(leaf()).getByRole("heading", { level: 2 })).toHaveTextContent(
+    "12 notes in Notes have no type",
   );
-  expect(screen.queryByRole("region", { name: "Declared relations with no links" })).toBeNull();
+  expect(leafFact("Types here")).toBe("Meetings 5");
+  expect(within(leaf()).getByRole("region", { name: "They link with" })).toHaveTextContent(
+    "Meetings4 linksPeople2 linksStories1 link",
+  );
+
+  openRow("Inbox");
+  expect(leaf()).toHaveTextContent("8 notes in Inbox have no typeNo note here has a type.");
+  fireEvent.click(within(leaf()).getByRole("button", { name: "Search this folder" }));
+  expect(searches(posted)).toEqual([{ type: "rhizome:open-search", folder: "Inbox" }]);
 });
 
-it("searches the vault root's own untyped notes as folder /", async () => {
+it("searches the vault root's own notes as folder /", async () => {
   const { posted } = await renderGroupView(loadOverview, {
     context: WORKSPACE,
     embedded: true,
-    routes: scopeRoutes({
-      "GET /api/v1/ontology/shape": (request) =>
-        request.query.get("parts") === "folders"
-          ? jsonReply({
-              ...AGGREGATE_PARTS.folders,
-              folders: {
-                rows: [{ folder: "", total: 3, untyped: 2, typed: {}, untypedLinksTo: {} }],
-              },
-            })
-          : jsonReply(
-              request.query.get("parts") === "members"
-                ? AGGREGATE_PARTS.members
-                : AGGREGATE_PARTS.links,
-            ),
-    }),
+    routes: withFolders([{ folder: "", total: 3, untyped: 2, typed: {}, untypedLinksTo: {} }]),
   });
 
-  fireEvent.click(within(region("Untyped notes by folder")).getByRole("button", { name: "/" }));
+  openRow("Top folder");
+  expect(leaf()).toHaveTextContent("2 notes in the top folder have no type");
+  fireEvent.click(within(leaf()).getByRole("button", { name: "Search this folder" }));
 
-  expect(posted.filter((message) => message.type === "rhizome:open-search")).toEqual([
-    { type: "rhizome:open-search", folder: "/" },
-  ]);
+  expect(searches(posted)).toEqual([{ type: "rhizome:open-search", folder: "/" }]);
 });
 
-it("lists the eight largest folders before +N more", async () => {
+it("lists every folder, most notes without a type first", async () => {
   const rows = Array.from({ length: 11 }, (_, index) => ({
     folder: `F${index}`,
     total: 20,
-    untyped: 20 - index,
+    untyped: 9 + index,
     typed: {},
-    untypedLinksTo: { Glossary: 53, Memo: 41 },
+    untypedLinksTo: {},
   }));
 
-  await renderGroupView(loadOverview, {
-    context: WORKSPACE,
-    embedded: true,
-    routes: scopeRoutes({
-      "GET /api/v1/ontology/shape": (request) =>
-        request.query.get("parts") === "folders"
-          ? jsonReply({ ...AGGREGATE_PARTS.folders, folders: { rows } })
-          : jsonReply(
-              request.query.get("parts") === "members"
-                ? AGGREGATE_PARTS.members
-                : AGGREGATE_PARTS.links,
-            ),
-    }),
-  });
+  await renderGroupView(loadOverview, { context: WORKSPACE, routes: withFolders(rows) });
 
-  const folders = within(region("Untyped notes by folder"));
-  expect(rowNamed(folders.getByRole("table"), "F0/")).toHaveTextContent(
-    "Library glossaries 53, Library memos 41",
+  await waitFor(() =>
+    expect(
+      ledgerLines().flatMap((line) => (!isString(line) && /^F\d/.test(line[0]) ? [line[0]] : [])),
+    ).toEqual(rows.map((row) => row.folder).reverse()),
   );
-  expect(folders.getAllByRole("row")).toHaveLength(1 + 8);
-  fireEvent.click(folders.getByRole("button", { name: "Show 3 more" }));
-  expect(folders.getAllByRole("row")).toHaveLength(1 + 11);
 });

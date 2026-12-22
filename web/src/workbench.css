@@ -219,75 +219,6 @@
   border-top: 1px solid var(--chrome-raised);
 }
 
-/* One leading slot for icons, type dots, and group chevrons. */
-.workbench-sidebar .notes-left-rail .ontology-type-row-wrap {
-  position: relative;
-}
-
-.workbench-sidebar .notes-left-rail .ontology-type-row,
-.workbench-sidebar .notes-left-rail .ontology-view-row {
-  gap: 8px;
-  padding-left: 8px;
-}
-
-.workbench-sidebar
-  .notes-left-rail
-  .notes-left-rail__section
-  > .ontology-type-row.ontology-type-row--group {
-  padding-left: 32px;
-}
-
-.workbench-sidebar .notes-left-rail .ontology-type-row__collapse-spacer {
-  display: none;
-}
-
-.workbench-sidebar .notes-left-rail .ontology-type-row-wrap > .ontology-type-row__collapse {
-  position: absolute;
-  right: 32px;
-  width: 24px;
-  height: 24px;
-}
-
-.workbench-sidebar .notes-left-rail .notes-left-rail__section > .ontology-type-row__collapse {
-  left: 4px;
-  right: auto;
-}
-
-.workbench-sidebar .notes-left-rail .ontology-type-row--group > .ontology-type-row__collapse {
-  flex: 0 0 16px;
-  margin-left: -24px;
-  margin-right: 0;
-}
-
-.workbench-sidebar
-  .notes-left-rail
-  .ontology-type-row-wrap:has(> .ontology-type-row__collapse):not(.notes-left-rail__section)
-  > .ontology-type-row {
-  padding-right: 60px;
-}
-
-.notes-left-rail__type-slot {
-  display: inline-flex;
-  flex: 0 0 16px;
-  align-items: center;
-  justify-content: center;
-  height: 16px;
-}
-
-.notes-left-rail__type-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-
-.workbench-sidebar
-  .notes-left-rail
-  .ontology-type-row-wrap:has(> .ontology-type-row__collapse):not(.notes-left-rail__section)
-  .ontology-type-row__count {
-  position: absolute;
-  right: 10px;
-}
-
 /* Record-rail type groups and legends are structural labels too. */
 .workbench .notes-right-rail .rail-row > .rail-row__type,
 .workbench .notes-right-rail .rail-legend {
@@ -394,44 +325,6 @@
 
 :root[data-phone] .sidebar-nav__row {
   height: 44px;
-}
-
-/* Drawer rows are 44px targets; a group's caret keeps its place in a 44px box. */
-:root[data-phone] .notes-left-rail .ontology-type-row-wrap {
-  height: 44px;
-}
-
-:root[data-phone]
-  .workbench-sidebar
-  .notes-left-rail
-  .ontology-type-row-wrap
-  > .ontology-type-row__collapse {
-  right: 22px;
-  width: 44px;
-  height: 44px;
-}
-
-:root[data-phone]
-  .workbench-sidebar
-  .notes-left-rail
-  .notes-left-rail__section
-  > .ontology-type-row__collapse {
-  right: auto;
-  left: -6px;
-}
-
-:root[data-phone] .sidebar-panel__bar {
-  height: 44px;
-}
-
-:root[data-phone] :is(.sidebar-panel__title, .sidebar-panel__control) {
-  height: 44px;
-  min-width: 44px;
-}
-
-:root[data-phone] .files-panel__row {
-  height: 44px;
-  font-size: var(--fs-base);
 }
 
 :root[data-phone] .workbench-sidebar :is(.tree-row, .explorer-rail__root, .agent-session__open) {

@@ -197,26 +197,22 @@
   font-weight: 600;
 }
 
+/* Words in the middle of an empty canvas: there is nothing under them to lift off. */
 .graph-notice {
   position: absolute;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
+  width: max-content;
   max-width: min(360px, 80%);
-  padding: var(--sp-5) var(--sp-6);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  border: 1px solid var(--border);
   text-align: center;
-  color: var(--text);
-  box-shadow: var(--shadow-lg);
 }
 
 .graph-notice-title {
-  font-weight: 700;
-  margin-bottom: var(--sp-2);
+  margin-bottom: var(--sp-1);
   color: var(--text);
-  font-size: var(--fs-lg);
+  font-size: var(--fs-md);
+  font-weight: 600;
 }
 
 .graph-notice-body {

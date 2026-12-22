@@ -26,6 +26,7 @@ import { type PanelServices, SidebarPanelFrames, SidebarPanelView } from "./Side
 import { PSEUDO_TYPE_ALL, PSEUDO_TYPE_ISSUES, PSEUDO_TYPE_MODIFIED } from "./notesRoute";
 import {
   railDepthStyle,
+  railDotStyle,
   RailFolder,
   RailIcon,
   type RailIconName,
@@ -41,7 +42,8 @@ import { ValidationIssueBadge } from "./validation/ValidationIssueBadge";
 import { validationHealth } from "./validation/validationPresentation";
 import { groupStandaloneViews } from "./viewCatalog";
 
-const EXPANDED_KEY = "rhizome:notes:left-rail:expanded:v1";
+// v1 also kept the groups that opened by themselves, so it is not read.
+const EXPANDED_KEY = "rhizome:notes:left-rail:expanded:v2";
 
 const FILES_PANEL: SidebarPanel = { identity: FILES_PANEL_IDENTITY, title: "Files" };
 
@@ -269,9 +271,10 @@ export const NotesLeftRail = memo(function NotesLeftRail({
     [summary, standaloneGroups],
   );
 
-  const activeViewAncestors = useMemo(() => {
-    if (!activeViewID) return [];
-    const keys: string[] = [];
+  const activeAncestors = useMemo(() => {
+    const keys = activeGroup ? [`group:${activeGroup}`] : [];
+
+    if (!activeViewID) return keys;
 
     for (const group of standaloneGroups) {
       for (const item of group.items) {
@@ -284,14 +287,15 @@ export const NotesLeftRail = memo(function NotesLeftRail({
     }
 
     return keys;
-  }, [standaloneGroups, activeViewID]);
+  }, [standaloneGroups, activeGroup, activeViewID]);
 
   const { railProps, ...expansion } = useRail(
     persistState ? EXPANDED_KEY : null,
     railGroups,
     selectedType,
-    activeViewAncestors,
+    activeAncestors,
     activeViewID,
+    `${vaultKey}:${catalog.length}`,
   );
 
   const { isExpanded, toggle } = expansion;
@@ -344,21 +348,34 @@ export const NotesLeftRail = memo(function NotesLeftRail({
     <PinButton name={name} pinned={pins.includes(pin)} onToggle={() => togglePin(pin)} />
   );
 
-  const renderView = (view: ViewCatalogEntry, { keyPrefix = "", depth = 1 } = {}) => (
-    <div className="ontology-type-row-wrap" style={railDepthStyle(depth)} key={keyPrefix + view.id}>
-      <button
-        type="button"
-        data-rail-row
-        className={`ontology-view-row${activeViewID === view.id ? " is-selected" : ""}`}
-        aria-current={activeViewID === view.id ? "page" : undefined}
-        onClick={() => onOpenConfiguredView?.(view)}
+  const pinnedOpen = isExpanded("pinned", true);
+  // The page on screen has one highlighted row: its pinned one while that shows.
+  const pinShows = (pin: string) => pinnedOpen && pins.includes(pin);
+
+  const renderView = (view: ViewCatalogEntry, { pinned = false, depth = 1 } = {}) => {
+    const current = activeViewID === view.id && (pinned || !pinShows(`view:${view.id}`));
+
+    return (
+      <div
+        className="ontology-type-row-wrap"
+        style={railDepthStyle(depth)}
+        key={pinned ? `pinned:${view.id}` : view.id}
       >
-        <RailIcon name="view" />
-        <span className="ontology-view-row__label">{view.name}</span>
-      </button>
-      {pinButton(`view:${view.id}`, view.name)}
-    </div>
-  );
+        <button
+          type="button"
+          data-rail-row
+          className={`ontology-view-row${current ? " is-selected" : ""}`}
+          aria-current={current ? "page" : undefined}
+          onClick={() => onOpenConfiguredView?.(view)}
+        >
+          <span className="ontology-view-row__label" title={view.name}>
+            {view.name}
+          </span>
+        </button>
+        {pinButton(`view:${view.id}`, view.name)}
+      </div>
+    );
+  };
 
   const typesByName = new Map(
     [...(summary?.types ?? []), ...(summary?.interfaces ?? [])].map((item) => [item.name, item]),
@@ -383,10 +400,12 @@ export const NotesLeftRail = memo(function NotesLeftRail({
           <span className="notes-left-rail__type-slot" aria-hidden="true">
             <span
               className="notes-left-rail__type-dot"
-              style={{ background: typeAccentColor(name) }}
+              style={railDotStyle(typeAccentColor(name))}
             />
           </span>
-          <span className="ontology-type-row__label">{label(item)}</span>
+          <span className="ontology-type-row__label" title={label(item)}>
+            {label(item)}
+          </span>
           {totalNotes !== null && <span className="ontology-type-row__count">{item.count}</span>}
         </button>
         {pinButton(`type:${name}`, label(item))}
@@ -400,15 +419,13 @@ export const NotesLeftRail = memo(function NotesLeftRail({
       : null;
 
     const row = view
-      ? renderView(view, { keyPrefix: "pinned:", depth: 1 })
+      ? renderView(view, { pinned: true })
       : pin.startsWith("type:")
         ? renderPinnedType(pin.slice("type:".length))
         : null;
 
     return row ? [row] : [];
   });
-
-  const pinnedOpen = isExpanded("pinned", true);
 
   const quickRow = (
     current: boolean,
@@ -482,9 +499,11 @@ export const NotesLeftRail = memo(function NotesLeftRail({
             className={`ontology-type-group ontology-type-group--presentation${pinnedOpen ? " is-expanded" : " is-collapsed"}`}
             aria-label="Pinned"
           >
-            <RailSectionHeader open={pinnedOpen} onToggle={() => toggle("pinned", pinnedOpen)}>
-              Pinned
-            </RailSectionHeader>
+            <RailSectionHeader
+              open={pinnedOpen}
+              label="Pinned"
+              onToggle={() => toggle("pinned", pinnedOpen)}
+            />
             {pinnedOpen && pinnedRows}
           </nav>
         )}
@@ -494,7 +513,7 @@ export const NotesLeftRail = memo(function NotesLeftRail({
           active={active}
           validation={localQueries}
           defaultExpandGroups={defaultExpandGroups}
-          selected={activeCollection}
+          selected={pinShows(`type:${activeCollection}`) ? null : activeCollection}
           showCounts={totalNotes !== null}
           onSelect={onSelectCollection}
           onSelectGroup={localQueries ? (group) => onSelectGroup?.(group) : onSelectGroup}
@@ -504,7 +523,7 @@ export const NotesLeftRail = memo(function NotesLeftRail({
             itemsByGroup.has(group) && (
               <nav className="notes-left-rail__nested-views" aria-label={groupName}>
                 {itemsByGroup.get(group)?.map((item) => {
-                  if (item.kind === "view") return renderView(item.view, { depth: 1 });
+                  if (item.kind === "view") return renderView(item.view);
                   const folderKey = `folder:${group}:${item.name}`;
                   const folderOpen = isExpanded(folderKey);
 

@@ -42,4 +42,34 @@ describe("OntologyEditSessionPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect(onDiscard).toHaveBeenCalledOnce();
   });
+
+  it("leaves conflicts and Review to the page that settles them", () => {
+    const panel = (onReview?: () => void) => (
+      <OntologyEditSessionPanel
+        session={{
+          sessionId: "s",
+          revision: 1,
+          status: "conflicted",
+          ops: [],
+          conflicts: [{ kind: "FIELD_CHANGED", notePath: "a.md", message: "status changed" }],
+          hasUncommittedChanges: true,
+          createdAt: "",
+          updatedAt: "",
+        }}
+        editing
+        onReview={onReview}
+        onCommit={vi.fn()}
+        onDiscard={vi.fn()}
+      />
+    );
+
+    const { rerender } = render(panel(vi.fn()));
+
+    expect(screen.getByText("status changed")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Review" })).toBeVisible();
+    rerender(panel());
+    expect(screen.queryByText("status changed")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Review" })).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Conflict");
+  });
 });

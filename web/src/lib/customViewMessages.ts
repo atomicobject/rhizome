@@ -187,9 +187,10 @@ export const FULL_WINDOW_MESSAGE = "rhizome:full-window";
 export const SET_HEADER_MESSAGE = "rhizome:set-header";
 
 /**
- * Host → view: whether a workspace header with the page's title sits above the
- * view and shows what it set. `{ shown }`. False where there is none, such as a
- * sidebar panel, so the view draws its title and those controls itself.
+ * Host → view: whether the workspace shows the page's title and what the view
+ * set. `{ shown }`. A page's header does, and so does a sidebar panel's title
+ * row. False on a standalone page, so the view draws its title and those
+ * controls itself.
  */
 export const HEADER_SHOWN_MESSAGE = "rhizome:header-shown";
 
@@ -221,12 +222,17 @@ export type ViewHeaderAction = {
   quiet?: boolean;
 };
 
-/** A segmented switch at the end of the tab row; `value` may name no option. */
+/**
+ * A segmented switch at the end of the tab row; `value` may name no option.
+ * `place: "tabs"` makes it the page's own sections, drawn as text tabs beside
+ * the title on a page that has no views to switch between.
+ */
 export type ViewHeaderSwitch = {
   id: string;
   label: string;
   value: string;
-  options: { value: string; label: string }[];
+  place?: "tabs";
+  options: { value: string; label: string; count?: number }[];
 };
 
 export type ViewHeaderChrome = {

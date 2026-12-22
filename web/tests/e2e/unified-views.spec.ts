@@ -78,10 +78,10 @@ test("configured collection default shares native rows and retains every built-i
     workspaceView(page).getByRole("button", { name: "Overview", exact: true }),
   ).toHaveCount(0);
   await chooseView(page, "Briefing");
-  // A clean type shows "✓ No issues" in its status strip, not a Validation block.
+  // A clean type says so in its answer, then leads with what changed.
   const briefing = bundledFrame(page);
-  await expect(briefing.getByRole("region", { name: "Recent changes" })).toBeVisible();
-  await expect(briefing.getByRole("region", { name: "Validation" })).toHaveCount(0);
+  await expect(briefing.locator(".rz-answer")).toContainText("Nothing needs attention.");
+  await expect(briefing.getByRole("heading", { name: /^Recently changed/ })).toBeVisible();
   await expect(briefing.getByLabel("View context")).toHaveCount(0);
   await chooseView(page, "Table");
   await expect(page.locator(".configured-view__table tbody tr[data-row-key]")).toHaveCount(2);
@@ -132,7 +132,7 @@ test("group specificity, wildcard context, fallback and native variant default w
     customFrame(page).getByRole("heading", { name: "Exact group dashboard" }),
   ).toBeVisible();
   await chooseView(page, "Overview");
-  await expect(bundledFrame(page).getByRole("region", { name: "Members" })).toBeVisible();
+  await expect(bundledFrame(page).getByRole("table", { name: "E2E Views by type" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "E2E Views", exact: true })).toBeVisible();
 
   // Without an exact default, a one-root group opens the bundled Sections view;
@@ -149,7 +149,7 @@ test("group specificity, wildcard context, fallback and native variant default w
   await expect(
     workspaceView(page).getByRole("button", { name: "Exact group dashboard", exact: true }),
   ).toHaveCount(0);
-  await collections.getByRole("button", { name: "Expand E2E Other", exact: true }).click();
+  // The open group's section opened with its page.
   await collections.getByRole("button", { name: "Other demos (1)", exact: true }).click();
   await expect(page.locator(".configured-card")).toHaveCount(1);
   await expect(page.locator(".configured-card")).toContainText("Other view demo");

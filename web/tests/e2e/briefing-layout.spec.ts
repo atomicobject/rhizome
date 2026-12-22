@@ -8,31 +8,31 @@ test("Briefing stays readable on wide and narrow screens while Table and Cards f
   await page.goto("/notes/tv-guide");
   await chooseView(page, "Briefing");
   const frame = page.frameLocator("iframe.experience-frame[data-shown]");
-  await expect(frame.getByRole("region", { name: "Recent changes", exact: true })).toBeVisible();
-  const main = frame.getByRole("main");
+  const list = frame.getByRole("table", { name: "Field guides briefing" });
+  const leaf = frame.getByRole("region", { name: "Open record" });
+  await expect(list).toBeVisible();
 
-  for (const width of [2400, 800]) {
-    await page.setViewportSize({ width, height: 1000 });
+  const scrolls = () =>
+    frame.locator("html").evaluate((html) => html.scrollWidth > html.clientWidth);
 
-    const geometry = await main.evaluate((element) => {
-      const bounds = element.getBoundingClientRect();
-      const document = element.ownerDocument.documentElement;
+  // Wide: the open record sits beside the list, its text at a reading measure.
+  await expect(leaf).toBeVisible();
+  const [listBox, leafBox] = [await list.boundingBox(), await leaf.boundingBox()];
+  expect(leafBox!.x).toBeGreaterThanOrEqual(listBox!.x + listBox!.width - 1);
+  const finding = await leaf.getByText(/does not exist\./).boundingBox();
+  expect(finding!.width).toBeLessThan(760);
+  expect(await scrolls()).toBe(false);
 
-      return {
-        width: bounds.width,
-        left: bounds.left,
-        available: document.clientWidth,
-        scroll: document.scrollWidth,
-      };
-    });
-
-    if (width === 2400) expect(geometry.available).toBeGreaterThan(1400);
-    else expect(geometry.available).toBeLessThan(1400);
-
-    expect(geometry.width).toBeCloseTo(Math.min(1400, geometry.available), 0);
-    expect(geometry.left).toBeCloseTo((geometry.available - geometry.width) / 2, 0);
-    expect(geometry.scroll).toBeLessThanOrEqual(geometry.available);
-  }
+  // Narrow: the list has the window until a row opens, and Back returns to it.
+  await page.setViewportSize({ width: 800, height: 1000 });
+  await expect(leaf).toBeHidden();
+  expect(await scrolls()).toBe(false);
+  await list.getByRole("link", { name: "Mooring knots" }).click();
+  await expect(leaf.getByRole("heading", { name: "Mooring knots" })).toBeVisible();
+  await expect(list).toBeHidden();
+  expect(await scrolls()).toBe(false);
+  await frame.getByRole("button", { name: "Back to list" }).click();
+  await expect(list).toBeVisible();
 
   await page.setViewportSize({ width: 2400, height: 1000 });
 

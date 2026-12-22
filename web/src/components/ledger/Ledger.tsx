@@ -154,6 +154,8 @@ export type LedgerProps = {
   onRetry?: () => void;
   /** Reads more rows as the reader nears the end; leave it out once there are none. */
   onLoadMore?: () => void;
+  /** One line under the list, level with the leaf's actions: what the page is part of. */
+  foot?: ReactNode;
   className?: string;
   /** `Band`s, `Row`s, and `Empty`, in order. Arrays and fragments are fine. */
   children?: ReactNode;
@@ -177,6 +179,7 @@ export function Ledger({
   partial,
   onRetry,
   onLoadMore,
+  foot,
   className,
   ...list
 }: LedgerProps) {
@@ -276,6 +279,7 @@ export function Ledger({
           </div>
         )}
       </div>
+      {foot && <div className="rz-sheet-foot">{foot}</div>}
       {showLeaf && (
         <section
           key={selected}

@@ -254,18 +254,22 @@ func (s *Server) configuredViewsService(ctx context.Context, overlay *ontologyqu
 	if err != nil {
 		return nil, err
 	}
-	return appviews.New(appviews.ServiceOptions{
+	opts := appviews.ServiceOptions{
 		QueryRecipes: s.queryRecipes,
 		VaultPath:    s.cfg.VaultPath,
 		VaultDef:     deps.VaultDef,
 		NoteReader:   noteReader,
-		Store:        store,
 		Schema:       schema,
 		ExecSchema:   execSchema,
 		QueryDeps:    deps,
 		ReadOverlay:  overlay,
 		Bundled:      BundledViews(s.assets),
-	}), nil
+	}
+	// A nil *Store in the interface would pass the service's nil checks.
+	if store != nil {
+		opts.Store = store
+	}
+	return appviews.New(opts), nil
 }
 
 func publicViewEditSessionRequest(req *appviews.EditSessionRequest) (*EditSessionReadRequest, error) {

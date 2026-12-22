@@ -1,28 +1,59 @@
-// Trace (SPEC-0111): records of one member (the spine) as rows, with every
-// record they connect to across the group as columns. Rows band by lifecycle
-// and nest under parents; pointing at a record lights every row it appears in.
+// Trace (SPEC-0111): records of one member (the spine) as rows, with the
+// records of every other member they connect to as columns, so a gap shows.
+// Rows band by lifecycle and nest under parents; records no row reaches have
+// their own bands at the end. The leaf holds the open row's links in full, and
+// pointing at a record lights every row that holds it.
 import {
-  Segmented,
+  Answer,
+  Band,
+  Empty,
   HighlightProvider,
-  StatusMark,
-  orderedEnumValues,
+  Ledger,
+  RelativeTime,
+  Row,
+  Segmented,
   openCollection,
+  openNode,
+  useLedgerSelection,
   useViewPreference,
+  type LedgerColumn,
   type ViewModuleProps,
 } from "@rhizome/kit";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 
 import { isString } from "./api.ts";
-import { GroupFacts, GroupPage } from "./components.tsx";
+import { lower } from "./briefing-parts.tsx";
+import "./components.tsx";
 import { linkGraph, spineChoices, type LinkGraph } from "./graph.ts";
+import {
+  MissingGroup,
+  NestedTitle,
+  RecordLeaf,
+  RowMark,
+  fmt,
+  ledgerState,
+  list,
+} from "./group-ledger.tsx";
 import { useGroupModel } from "./load.ts";
-import { traceMatrix, type MatrixColumn, type TraceMatrix } from "./matrix.ts";
-import { fieldLabel, lifecycleValue, memberLabel, type GroupModel, type Member } from "./model.ts";
-import { Band, inSentence } from "./traceRows.tsx";
+import {
+  traceMatrix,
+  visibleRows,
+  type MatrixBand,
+  type MatrixColumn,
+  type MatrixRow,
+  type TraceMatrix,
+} from "./matrix.ts";
+import { fieldLabel, memberLabel, type GroupModel, type Member } from "./model.ts";
+import { useRememberedOpen } from "./remembered.ts";
+import { TraceCell, TraceMark } from "./traceRows.tsx";
+
 import "./trace-sections.css";
 
 /** A closed band with more rows than this starts folded while other bands are open. */
 const FOLD_CLOSED = 3;
+
+/** Columns beside the leaf. The leaf lists every link, whatever its column. */
+const COLUMNS = 3;
 
 const DEFAULT_SPINE: string | null = null;
 
@@ -33,281 +64,76 @@ const SPINE = {
   validate: isSpine,
 };
 
-const list = new Intl.ListFormat("en", { type: "conjunction" });
+const either = new Intl.ListFormat("en", { type: "disjunction" });
 
-function columnLabel(model: GroupModel, column: MatrixColumn, joining = 1) {
-  if (column.kind !== "member") return fieldLabel(column.link.field);
-
-  const label = memberLabel(model, column.member, { plural: true });
-
-  // Records joined by several fields (plans and work logs) are related, not one kind.
-  return joining > 1 ? `Related ${inSentence(label)}` : label;
-}
+const columnLabel = (model: GroupModel, column: MatrixColumn) =>
+  column.kind === "member"
+    ? memberLabel(model, column.member, { plural: true })
+    : fieldLabel(column.link.field);
 
 const openColumn = (column: MatrixColumn) =>
   openCollection(column.kind === "member" ? column.member.name : column.link.targetType);
 
-/**
- * The link field that joins a column to the rows, such as "Governing specs":
- * the rows' own field for a column they link to, the column's field for one
- * that links to them. A column reached through others has none.
- */
-function relationFields(matrix: TraceMatrix, column: MatrixColumn) {
-  if (column.kind === "outside") return [];
-  const { spine } = matrix;
+const spineLabel = (model: GroupModel, matrix: TraceMatrix, count: number) =>
+  lower(memberLabel(model, matrix.spine, { count }));
 
-  const links =
-    column.relation === "linked-from-rows"
-      ? spine.links.filter((item) => item.target === column.member.name)
-      : column.relation === "links-to-rows"
-        ? column.member.links.filter((item) => item.target === spine.name)
-        : [];
+const holds = (row: MatrixRow, column: MatrixColumn) => (row.cells.get(column.id)?.length ?? 0) > 0;
 
-  return [...new Set(links.map((link) => fieldLabel(link.field)))];
-}
-
-/** Lifecycle values the column's records hold, so the key names only marks on screen. */
-function heldValues(matrix: TraceMatrix, column: MatrixColumn & { kind: "member" }) {
-  const held = new Set<string>();
-
-  const visit = (row: TraceMatrix["bands"][number]["roots"][number]) => {
-    for (const entry of row.cells.get(column.id) ?? []) {
-      const value = entry.kind === "record" ? lifecycleValue(column.member, entry.record) : null;
-
-      if (value) held.add(value);
-    }
-
-    row.children.forEach(visit);
-  };
-
-  for (const band of matrix.bands) band.roots.forEach(visit);
-
-  return held;
-}
-
-function ColumnHead({
+/** "97 of 117 efforts have specs, and 1 has materials.", then what no row links with. */
+function TraceAnswer({
   model,
   matrix,
-  column,
+  children,
 }: {
   model: GroupModel;
   matrix: TraceMatrix;
-  column: MatrixColumn;
+  children: ReactNode;
 }) {
-  const fields = relationFields(matrix, column);
-  const label = columnLabel(model, column, fields.length);
+  const shown = matrix.columns.filter((column) => !column.collapsed);
+  const total = matrix.rowCount;
+  const [first, ...rest] = shown;
+  const end = rest.length > 0 ? "," : ".";
+  const has = (count: number) => (count === 1 ? "has" : "have");
+  const named = (column: MatrixColumn) => lower(columnLabel(model, column));
 
-  const values = column.kind === "member" ? (column.member.lifecycle?.values ?? []) : [];
-  const held = column.kind === "member" ? heldValues(matrix, column) : new Set<string>();
-  const shown = orderedEnumValues(values).filter((value) => held.has(value.name));
+  const never = [
+    ...matrix.columns.filter((column) => column.collapsed).map(named),
+    ...matrix.unreached.map((member) => lower(memberLabel(model, member, { plural: true }))),
+  ];
+
+  const verdict = !first
+    ? `${fmt(total)} ${spineLabel(model, matrix, total)}, linked with nothing in the group.`
+    : first.covered === total && total > 1
+      ? `All ${fmt(total)} ${spineLabel(model, matrix, total)} have ${named(first)}${end}`
+      : `${fmt(first.covered)} of ${fmt(total)} ${spineLabel(model, matrix, total)} ${has(first.covered)} ${named(first)}${end}`;
 
   return (
-    <th
-      scope="col"
-      className={
-        [
-          column.kind === "outside" && "gv-outcol",
-          fields.length <= 1 && sparse(matrix, column) && "gv-col-sparse",
-          fields.length > 1 && "gv-trace-related",
-        ]
-          .filter(Boolean)
-          .join(" ") || undefined
+    <Answer
+      verdict={verdict}
+      after={
+        <>
+          {never.length > 0 && (
+            <p className="tr-quiet">
+              No {spineLabel(model, matrix, 1)} links with {either.format(never)}.
+            </p>
+          )}
+          {children}
+        </>
       }
     >
-      <div className="gv-head">
-        <button
-          type="button"
-          className="gv-member"
-          title={label}
-          onClick={() => openColumn(column)}
-        >
-          {label}
-        </button>
-        {column.kind === "member" && <span className="gv-num num">{column.member.count}</span>}
-        <span
-          className="gv-cov-count num"
-          title={`${column.covered} of ${matrix.rowCount} rows hold one`}
-        >
-          <b>{column.covered}</b> of {matrix.rowCount}{" "}
-          {inSentence(memberLabel(model, matrix.spine, { plural: true }))} have {inSentence(label)}
-        </span>
-      </div>
-      {shown.length > 1 && (
-        <div className="gv-cov gv-col-legend" aria-label={`${label} status marks`}>
-          {shown.map((value) => (
-            <StatusMark key={value.name} value={value.name} values={values} />
-          ))}
-        </div>
-      )}
-    </th>
+      {rest.length > 0 &&
+        `${rest.length === 1 ? "and " : ""}${list.format(
+          rest.map((column) =>
+            column.covered === 0
+              ? `none has ${named(column)}`
+              : `${fmt(column.covered)} ${has(column.covered)} ${named(column)}`,
+          ),
+        )}.`}
+    </Answer>
   );
 }
 
-function SpineHead({ model, matrix }: { model: GroupModel; matrix: TraceMatrix }) {
-  return (
-    <th scope="col" className="gv-trace-spine">
-      <div className="gv-head">
-        <span className="gv-member">{memberLabel(model, matrix.spine, { plural: true })}</span>
-        <span className="gv-num num">{matrix.spine.count}</span>
-      </div>
-      <span className="gv-cov">— No link</span>
-    </th>
-  );
-}
-
-/** Columns with nothing to show, named once in the footer instead of as empty columns. */
-function EmptyColumns({ model, matrix }: { model: GroupModel; matrix: TraceMatrix }) {
-  const empty = matrix.columns.filter((column) => column.collapsed);
-
-  if (!empty.length) return null;
-
-  return (
-    <span className="gv-faint">
-      No links:{" "}
-      {empty.map((column, index) => (
-        <span key={column.id}>
-          {index > 0 && ", "}
-          <button
-            type="button"
-            className="gv-inline gv-link"
-            title={column.kind === "member" ? "None recorded" : "No row links one"}
-            onClick={() => openColumn(column)}
-          >
-            {columnLabel(model, column)}
-          </button>
-        </span>
-      ))}
-    </span>
-  );
-}
-
-function Footer({
-  model,
-  matrix,
-  defaultNote,
-}: {
-  model: GroupModel;
-  matrix: TraceMatrix;
-  /** Why the row choice is the default. */
-  defaultNote?: string;
-}) {
-  const label = (member: Member, count?: number) =>
-    inSentence(memberLabel(model, member, count === undefined ? { plural: true } : { count }));
-
-  const missing = matrix.missing.reduce((sum, entry) => sum + entry.count, 0);
-
-  return (
-    <footer className="gv-trace-foot">
-      {missing === 0 ? (
-        <span className="gv-ok">✓ Every linked record appears in at least one row.</span>
-      ) : (
-        <span>
-          {missing} {missing === 1 ? "record appears" : "records appear"} in no row:{" "}
-          {list.format(
-            matrix.missing.map(({ member, count }) => `${count} ${label(member, count)}`),
-          )}
-          .
-        </span>
-      )}
-      {matrix.unreached.length > 0 && (
-        <span>
-          Not linked to {label(matrix.spine)}:{" "}
-          {list.format(matrix.unreached.map((member) => label(member)))}.
-        </span>
-      )}
-      <EmptyColumns model={model} matrix={matrix} />
-      {defaultNote && (
-        <span>
-          <span className="gv-default-dot" aria-hidden="true" /> {defaultNote}
-        </span>
-      )}
-      <span>
-        Lighter italic titles were reached through another record in the row. Point at or focus a
-        record to light every row it appears in.
-      </span>
-    </footer>
-  );
-}
-
-/** Columns that show; an empty column is named in the toolbar instead. */
-const shownColumns = (matrix: TraceMatrix) => matrix.columns.filter((column) => !column.collapsed);
-
-/** Keep related materials readable alongside the spine and other linked columns. */
-function matrixWidth(matrix: TraceMatrix) {
-  return 420 + shownColumns(matrix).length * 220;
-}
-
-/** A column few rows fill is held to a fifth of the width, so dense columns get the room. */
-const sparse = (matrix: TraceMatrix, column: MatrixColumn) => column.covered < matrix.rowCount / 4;
-
-function Matrix({
-  model,
-  matrix,
-  defaultNote,
-}: {
-  model: GroupModel;
-  matrix: TraceMatrix;
-  defaultNote?: string;
-}) {
-  const open = matrix.bands.some((band) => !band.closed);
-
-  return (
-    <>
-      <HighlightProvider>
-        <table className="gv-trace">
-          <colgroup>
-            <col className="gv-col-spine" />
-            {shownColumns(matrix).map((column) => (
-              <col
-                key={column.id}
-                className={
-                  relationFields(matrix, column).length > 1
-                    ? "gv-trace-related"
-                    : sparse(matrix, column)
-                      ? "gv-col-sparse"
-                      : undefined
-                }
-              />
-            ))}
-          </colgroup>
-          <thead>
-            <tr>
-              <SpineHead model={model} matrix={matrix} />
-              {shownColumns(matrix).map((column) => (
-                <ColumnHead key={column.id} model={model} matrix={matrix} column={column} />
-              ))}
-            </tr>
-          </thead>
-          {matrix.bands.map((band) => (
-            <Band
-              key={band.value ?? ""}
-              model={model}
-              matrix={matrix}
-              band={band}
-              folded={band.closed && open && band.size > FOLD_CLOSED}
-            />
-          ))}
-        </table>
-      </HighlightProvider>
-      <Footer model={model} matrix={matrix} defaultNote={defaultNote} />
-    </>
-  );
-}
-
-/** Why the first row choice is the default, for the footer. */
-function defaultRowsNote(model: GroupModel, graph: LinkGraph, choices: readonly string[]) {
-  const fallback = choices[0];
-  const member = model.memberIndex.get(fallback);
-
-  if (!member || choices.length < 2) return undefined;
-
-  const tree =
-    (member.parentField ?? null) !== null && (graph.incoming.get(fallback)?.size ?? 0) > 0;
-
-  return `${memberLabel(model, member, { plural: true })} are the default rows: ${tree ? "the tree other types link to" : "the type linked with the most others"}. Columns follow link direction.`;
-}
-
-function SpineSwitcher({
+function RowsChoice({
   model,
   choices,
   spine,
@@ -318,13 +144,13 @@ function SpineSwitcher({
   spine: string;
   onChoose: (spine: string) => void;
 }) {
-  const fallback = choices[0];
+  if (choices.length < 2) return null;
 
   return (
-    <div className="gv-trace-rows">
-      <span className="gv-trace-rows-label">Rows</span>
+    <div className="tr-rows">
       <Segmented
         label="Rows"
+        showLabel
         value={spine}
         onChange={onChoose}
         options={choices.flatMap((name) => {
@@ -337,7 +163,7 @@ function SpineSwitcher({
               value: name,
               label: memberLabel(model, choice, { plural: true }),
               count: choice.records.length,
-              description: name === fallback ? "(default)" : undefined,
+              description: name === choices[0] ? "(default)" : undefined,
             },
           ];
         })}
@@ -346,7 +172,209 @@ function SpineSwitcher({
   );
 }
 
-function TraceBody({ model }: { model: GroupModel }) {
+function bandTitle(matrix: TraceMatrix, band: MatrixBand) {
+  const { lifecycle } = matrix.spine;
+
+  if (!lifecycle || band.value === null)
+    return `No ${lifecycle ? lower(fieldLabel(lifecycle.field)) : "status"}`;
+
+  const value = lifecycle.values.find((entry) => entry.name === band.value);
+
+  return value?.label ?? fieldLabel(band.value);
+}
+
+/** The key a band of unreached records is remembered under, beside the lifecycle values. */
+const missingKey = (member: Member) => `missing:${member.name}`;
+
+function useTrace(model: GroupModel, graph: LinkGraph, matrix: TraceMatrix) {
+  const spine = matrix.spine.name;
+  const bands = useRememberedOpen("trace.bands", spine);
+  const tree = useRememberedOpen("trace.rows", spine);
+  const someOpen = matrix.bands.some((band) => !band.closed);
+
+  const collapsed = useMemo<ReadonlySet<string>>(
+    () => new Set(Object.keys(tree.choices).filter((key) => !tree.choices[key])),
+    [tree.choices],
+  );
+
+  const groups = matrix.bands.map((band) => {
+    const key = band.value ?? "";
+
+    const open =
+      !matrix.banded || bands.isOpen(key, !(band.closed && someOpen && band.size > FOLD_CLOSED));
+
+    return { band, key, open, rows: open ? visibleRows(band.roots, collapsed) : [] };
+  });
+
+  const missing = matrix.missing.map((entry) => ({
+    ...entry,
+    key: missingKey(entry.member),
+    open: bands.isOpen(missingKey(entry.member), false),
+  }));
+
+  const ids = [
+    ...groups.flatMap((group) => group.rows.map((row) => row.record.key)),
+    ...missing.flatMap((entry) => (entry.open ? entry.records.map((record) => record.key) : [])),
+  ];
+
+  const selection = useLedgerSelection({ ids, param: "open" });
+
+  const open = selection.selected === undefined ? undefined : model.records.get(selection.selected);
+
+  return {
+    bands,
+    tree,
+    collapsed,
+    groups,
+    missing,
+    selection,
+    leaf: open && <RecordLeaf model={model} graph={graph} record={open} />,
+  };
+}
+
+function Matrix({
+  model,
+  graph,
+  matrix,
+  partial,
+  children,
+}: {
+  model: GroupModel;
+  graph: LinkGraph;
+  matrix: TraceMatrix;
+  partial: ReactNode;
+  /** The choice of rows, under the answer. */
+  children: ReactNode;
+}) {
+  const { bands, tree, collapsed, groups, missing, selection, leaf } = useTrace(
+    model,
+    graph,
+    matrix,
+  );
+
+  const shown = useMemo(
+    () => matrix.columns.filter((column) => !column.collapsed).slice(0, COLUMNS),
+    [matrix],
+  );
+
+  const plural = memberLabel(model, matrix.spine, { plural: true });
+
+  const columns = useMemo(
+    (): LedgerColumn[] => [
+      { label: plural, width: "minmax(0, 1.5fr)" },
+      ...shown.map((column, index): LedgerColumn => ({
+        label: (
+          <button type="button" className="rz-sort" onClick={() => openColumn(column)}>
+            {columnLabel(model, column)}
+          </button>
+        ),
+        // A column few rows fill gives its room to the titles.
+        width: column.covered < matrix.rowCount / 4 ? "minmax(0, 0.7fr)" : "minmax(0, 1fr)",
+        narrow: index > 1 ? "hide" : undefined,
+      })),
+      { label: "Changed", width: "58px", align: "end" },
+    ],
+    [model, matrix, plural, shown],
+  );
+
+  const cells = (row: MatrixRow) =>
+    shown.map((column) => <TraceCell key={column.id} row={row} column={column} />);
+
+  const covered = (roots: readonly MatrixRow[]) => {
+    const rows = visibleRows(roots, new Set());
+
+    return shown.map(
+      (column) => `${fmt(rows.filter((row) => holds(row, column)).length)} of ${fmt(rows.length)}`,
+    );
+  };
+
+  return (
+    <HighlightProvider>
+      <Ledger
+        label={`${plural} and what they link with`}
+        columns={columns}
+        selection={selection}
+        leaf={leaf}
+        what="the group"
+        partial={partial}
+        answer={
+          <TraceAnswer model={model} matrix={matrix}>
+            {children}
+          </TraceAnswer>
+        }
+      >
+        {groups.flatMap(({ band, key, open, rows }) => [
+          matrix.banded && (
+            <Band
+              key={`band:${key}`}
+              title={bandTitle(matrix, band)}
+              count={fmt(band.size)}
+              open={open}
+              onToggle={() => bands.setOpen(key, !open)}
+            >
+              {covered(band.roots)}
+              {null}
+            </Band>
+          ),
+          ...rows.map((row) => {
+            const { record, depth, parent } = row;
+            const folded = collapsed.has(record.key);
+
+            return (
+              <Row
+                key={record.key}
+                id={record.key}
+                className="tr-row"
+                mark={
+                  <TraceMark
+                    row={row}
+                    member={matrix.spine}
+                    open={!folded}
+                    onToggle={() => tree.setOpen(record.key, folded)}
+                  />
+                }
+                title={
+                  <NestedTitle record={record} depth={depth} parent={parent}>
+                    {folded && row.descendants > 0 && (
+                      <span className="tr-nested"> {fmt(row.descendants)} nested</span>
+                    )}
+                  </NestedTitle>
+                }
+                onOpen={(options) => openNode(record.ref, options)}
+              >
+                {cells(row)}
+                {record.updatedAt !== null && <RelativeTime value={record.updatedAt} />}
+              </Row>
+            );
+          }),
+        ])}
+        {missing.flatMap(({ member, records, key, open }) => [
+          <Band
+            key={`band:${key}`}
+            title={`${memberLabel(model, member, { plural: true })} linked with no ${spineLabel(model, matrix, 1)}`}
+            count={fmt(records.length)}
+            open={open}
+            onToggle={() => bands.setOpen(key, !open)}
+          />,
+          ...(open ? records : []).map((record) => (
+            <Row
+              key={record.key}
+              id={record.key}
+              mark={<RowMark member={member} record={record} />}
+              title={record.title}
+              onOpen={(options) => openNode(record.ref, options)}
+            >
+              {shown.map(() => null)}
+              {record.updatedAt !== null && <RelativeTime value={record.updatedAt} />}
+            </Row>
+          )),
+        ])}
+      </Ledger>
+    </HighlightProvider>
+  );
+}
+
+function Trace({ model, partial }: { model: GroupModel; partial: ReactNode }) {
   const graph = useMemo(() => linkGraph(model), [model]);
   const choices = useMemo(() => spineChoices(model, graph), [model, graph]);
   const remembered = useViewPreference("trace.spine", SPINE);
@@ -358,42 +386,44 @@ function TraceBody({ model }: { model: GroupModel }) {
     [model, graph, spine],
   );
 
-  const choose = (name: string) =>
-    void remembered.set(name === choices[0] ? null : name).catch(() => {});
-
-  if (!graph.linked || spine === null || matrix === null) {
+  if (spine === null || matrix === null)
     return (
-      <>
-        <GroupFacts model={model} />
-        <p className="gv-state" role="status">
+      <Ledger label={`${model.name} links`} columns={[{ label: "" }]} partial={partial}>
+        <Empty title="Nothing to trace yet">
           {graph.linked
-            ? `The linked types in ${model.name} have no records yet, so Trace has no rows to show.`
-            : `Trace needs member types that link to each other, and ${model.name} has none.`}
-        </p>
-      </>
+            ? `The linked types in ${model.name} have no notes yet.`
+            : `Trace needs types that link with each other, and ${model.name} has none.`}
+        </Empty>
+      </Ledger>
     );
-  }
 
-  // The page grows to the matrix's width and scrolls sideways, so the header
-  // can stick to the top of the frame; the strips above stay at frame width.
   return (
-    <div className="gv-trace-page" style={{ minWidth: matrixWidth(matrix) }}>
-      <GroupFacts model={model} />
-      <div className="gv-toolbar">
-        <SpineSwitcher model={model} choices={choices} spine={spine} onChoose={choose} />
-      </div>
-      <Matrix
-        key={spine}
+    <Matrix key={spine} model={model} graph={graph} matrix={matrix} partial={partial}>
+      <RowsChoice
         model={model}
-        matrix={matrix}
-        defaultNote={defaultRowsNote(model, graph, choices)}
+        choices={choices}
+        spine={spine}
+        onChoose={(name) => void remembered.set(name === choices[0] ? null : name).catch(() => {})}
       />
-    </div>
+    </Matrix>
   );
 }
 
-export default function Trace(_props: ViewModuleProps) {
-  const state = useGroupModel();
+const WAITING: readonly LedgerColumn[] = [{ label: "" }];
 
-  return <GroupPage state={state}>{(model) => <TraceBody model={model} />}</GroupPage>;
+export default function TraceView(_props: ViewModuleProps) {
+  const state = useGroupModel();
+  const { status, partial } = ledgerState(state);
+
+  return (
+    <main aria-busy={(state.status === "ready" && state.refreshing) || undefined}>
+      {state.status === "ready" ? (
+        <Trace model={state.model} partial={partial} />
+      ) : (
+        <Ledger label="Links" columns={WAITING} status={status} what="the group">
+          <MissingGroup state={state} />
+        </Ledger>
+      )}
+    </main>
+  );
 }

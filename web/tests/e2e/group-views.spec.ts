@@ -66,16 +66,16 @@ test("a group opens the bundled view its shape calls for and remembers a choice"
   await expectView(page, "Sections");
   await expect(viewChoice(page, "Trace")).toHaveCount(0);
   await expect(
-    bundledFrame(page)
-      .getByRole("region", { name: "Contacts" })
-      .getByRole("button", { name: "Ada Example" }),
+    bundledFrame(page).getByRole("table").getByRole("button", { name: "Ada Example" }),
   ).toBeVisible();
   // Switching between bundled views and groups reuses the same experience frame.
   await expect(page.locator("iframe.experience-frame")).toHaveCount(1);
   expect(await frameMarked(bundledFrame(page))).toBe(true);
 
   await chooseView(page, "Overview");
-  await expect(bundledFrame(page).getByRole("region", { name: "Map" })).toBeVisible();
+  await expect(
+    bundledFrame(page).getByRole("columnheader", { name: "Notes", exact: true }),
+  ).toBeVisible();
   await openGroup(page, "E2E Library");
   await expectView(page, "Briefing");
   await openGroup(page, "E2E Contacts");
@@ -98,47 +98,65 @@ test("a group opens the bundled view its shape calls for and remembers a choice"
   await expectView(page, "Sections");
 });
 
-test("Sections renders member tables from metadata and navigates to records, collections, and issues", async ({
+test("Sections lists every type's records from metadata and navigates to records, collections, and issues", async ({
   page,
 }) => {
   await page.goto("/notes");
   await openGroup(page, "E2E Planning");
   await chooseView(page, "Sections");
   const frame = bundledFrame(page);
+  const table = frame.getByRole("table", { name: "E2E Planning by type" });
+  const leaf = frame.getByRole("region", { name: "Open record" });
 
-  const work = frame.getByRole("region", { name: "Work items" });
-  await expect(work.getByRole("columnheader")).toHaveText(["Title", "Type", "Status", "Changed"]);
+  const row = (title: string) =>
+    table.getByRole("row").filter({ has: frame.getByRole("button", { name: title }) });
 
-  const indexing = work
-    .getByRole("row")
-    .filter({ has: frame.getByRole("button", { name: "Faster indexing" }) });
+  // One grid: a band for each type, naming its own columns.
+  await expect(table.getByRole("heading")).toHaveText([/^Areas/, /^Work items/, /^Releases/]);
+  await expect(row("Work items 4").getByRole("cell", { name: "Type" })).toBeVisible();
+  await expect(row("Faster indexing").getByRole("cell")).toContainText([
+    "Doing",
+    "Faster indexing",
+    "Story",
+  ]);
+  await expect(row("Crash on empty vault").getByRole("cell")).toContainText([
+    "Blocked",
+    "Crash on empty vault",
+    "Bug",
+  ]);
 
-  await expect(indexing.getByRole("cell")).toContainText(["Faster indexing", "Story", "Doing"]);
-
-  const crash = work
-    .getByRole("row")
-    .filter({ has: frame.getByRole("button", { name: "Crash on empty vault" }) });
-
-  await expect(crash.getByRole("cell")).toContainText(["Crash on empty vault", "Bug", "Blocked"]);
-  // Most advanced first: blocked, doing, backlog, then done (terminal) last.
-  await expect(work.locator("tbody tr").getByRole("button", { name: /^[A-Z]/ })).toHaveText([
+  // The Areas type nests, so Search follows Platform; work items run from the
+  // most advanced stage, and the finished one comes last.
+  await expect(
+    table
+      .getByRole("row")
+      .filter({ has: frame.locator("time") })
+      .getByRole("button"),
+  ).toHaveText([
+    "Billing",
+    "Platform",
+    /^Search/,
     "Crash on empty vault",
     "Faster indexing",
     "Pinned filters",
     "Invoice export",
+    "Autumn release",
   ]);
+  await expect(
+    table.getByRole("button", { name: "Search , under Platform", exact: true }),
+  ).toBeVisible();
 
-  // The hierarchical Areas type renders as a tree: Search nests under Platform.
-  const areas = frame.getByRole("region", { name: "Areas" });
-  await expect(areas.locator("tbody tr")).toHaveCount(3);
-  const search = areas.locator("tbody tr").filter({ hasText: "under Platform" });
-  await expect(search.getByRole("button", { name: "Search", exact: true })).toBeVisible();
-  await expect(search).toHaveAttribute("data-depth", "1");
-  await expect(areas.locator("tbody tr").nth(2)).toContainText("Search");
-  await expect(areas.locator("tbody tr").nth(1)).toContainText("Platform");
+  // A band folds away and comes back.
+  const areas = table.getByRole("button", { name: "Areas 3", exact: true });
+  await areas.click();
+  await expect(areas).toHaveAttribute("aria-expanded", "false");
+  await expect(row("Billing")).toHaveCount(0);
+  await areas.click();
+  await expect(row("Billing")).toHaveCount(1);
 
-  // A record title opens the record in a tab.
-  await indexing.getByRole("button", { name: "Faster indexing" }).click();
+  // A row opens its record in the leaf, whose title opens the note in a tab.
+  await row("Faster indexing").getByRole("button").click();
+  await leaf.getByRole("heading", { level: 2 }).getByRole("link").click();
   await expect(page).toHaveURL(/note=notes%2Fgroup-views%2Fwork%2Fstory-indexing\.md/);
   await expect(
     page
@@ -146,24 +164,26 @@ test("Sections renders member tables from metadata and navigates to records, col
       .getByRole("tab", { name: /Faster indexing|story-indexing/ }),
   ).toHaveCount(1);
 
-  // A type header opens the collection.
+  // The band's arrow opens the collection.
   await page.goBack();
-  await expect(work.getByRole("button", { name: "Work items", exact: true })).toBeVisible();
-  await work.getByRole("button", { name: "Work items", exact: true }).click();
+  await table.getByRole("button", { name: "Open the list of work items" }).click();
   await expect(page.getByRole("heading", { name: "Work items", exact: true })).toBeVisible();
 
-  // Issue counts open the issues panel scoped to the member or the record.
+  // Problem counts open the issues panel scoped to the type or the record.
   await page.goBack();
-  await work.locator("header").getByRole("button", { name: "1 issue" }).click();
+  await table.getByRole("button", { name: "1 problem" }).click();
   const problems = page.getByRole("region", { name: "Problems" });
-  await expect(problems).toContainText("interface · GvWork");
-  await expect(problems.locator("[data-issue-key]")).toHaveCount(1);
-  await expect(problems.locator("[data-issue-key]")).toContainText("severity");
+  await expect(problems.locator(".rz-answer")).toContainText(
+    "1 issue in 1 file for interface GvWork",
+  );
+  await expect(problems.locator("[data-row] .rz-row-title")).toHaveCount(1);
+  await expect(problems.locator("[data-row] .rz-row-title")).toContainText("severity");
   await page.goBack();
-  await crash.getByRole("button", { name: "1 issue" }).click();
+  await row("Crash on empty vault").getByRole("button").click();
+  await leaf.getByRole("button", { name: /problem/ }).click();
   await expect(problems).toContainText("notes/group-views/work/bug-crash.md");
-  await expect(problems.locator("[data-issue-key]")).toHaveCount(1);
-  await expect(problems.locator("[data-issue-key]")).toContainText("severity");
+  await expect(problems.locator("[data-row] .rz-row-title")).toHaveCount(1);
+  await expect(problems.locator("[data-row] .rz-row-title")).toContainText("severity");
 });
 
 test("Briefing summarizes the group from metadata and navigates to records, collections, and issues", async ({
@@ -175,57 +195,52 @@ test("Briefing summarizes the group from metadata and navigates to records, coll
   await expectView(page, "Briefing");
   const frame = bundledFrame(page);
 
-  // Each record with findings is listed once, every finding on it explained.
-  const findings = frame.getByRole("region", { name: "Findings by record" });
+  const row = (name: string | RegExp) => frame.getByRole("row", { name });
+  const leaf = frame.getByRole("region", { name: "Open record" });
 
-  const finding = (title: string) =>
-    findings.locator(".gv-finding").filter({ has: frame.getByRole("heading", { name: title }) });
+  // The answer counts findings only; optional fields wait under their own heading.
+  await expect(frame.locator(".rz-answer")).toContainText("3 findings on 2 records.");
+  await expect(row(/^2 areas have no lead/)).toContainText("Billing and Search");
 
-  await expect(finding("Crash on empty vault")).toContainText("Severity is missing");
-  await expect(finding("Crash on empty vault")).toContainText("Stage is blocked");
-  await expect(finding("Billing")).toContainText("Health is strained");
-  // Optional fields are checks, not findings.
-  await expect(findings).not.toContainText("lead");
-  const checks = frame.getByRole("region", { name: "Optional checks" });
-  await expect(checks.locator(".gv-row").filter({ hasText: "2 areas have no lead" })).toContainText(
-    "Billing and Search",
-  );
+  // Each record with findings is one row, and its leaf explains every one of them.
+  await expect(row(/^Crash on empty vault 1 validation issue, stage is blocked/)).toHaveCount(1);
+  await expect(leaf).toContainText("Severity is missing");
+  await expect(leaf).toContainText("Stage is blocked");
+  await expect(leaf.getByRole("region", { name: "Linked from" })).toContainText("Ada Example");
+  await row(/^Billing Health is strained/).click();
+  await expect(leaf.getByRole("heading", { name: "Billing" })).toBeVisible();
+  await expect(leaf).toContainText("Health is strained");
 
-  const motion = frame.getByRole("region", { name: "Active work" });
-  await expect(motion.locator(".gv-row")).toHaveCount(2);
-  // The fixture's records share one change time, so their order is not fixed.
-  await expect(motion.locator(".gv-row").filter({ hasText: "Faster indexing" })).toHaveCount(1);
-  await expect(motion.locator(".gv-row").filter({ hasText: "Crash on empty vault" })).toHaveCount(
-    1,
-  );
+  // J and K walk the list from the row last chosen.
+  await page.keyboard.press("k");
+  await expect(leaf.getByRole("heading", { name: "Crash on empty vault" })).toBeVisible();
 
-  const recent = frame.getByRole("region", { name: "Recent changes" });
-  const burst = recent.getByRole("button", { name: /^Show the \d+ notes$/ }).first();
-  await burst.click();
-  await expect(recent.getByRole("button", { name: "Autumn release" })).toBeVisible();
-  await expect(
-    recent.getByRole("button", { name: /^Hide the \d+ notes$/ }).first(),
-  ).toHaveAttribute("aria-expanded", "true");
+  await expect(frame.getByRole("heading", { name: "Active 2" })).toBeVisible();
+  await expect(row(/^Blocked Crash on empty vault/)).toHaveCount(1);
+  await expect(row(/^Doing Faster indexing/)).toHaveCount(1);
+
+  // Notes saved in the same minute are one row, whose leaf lists them.
+  await expect(frame.getByRole("link", { name: "Autumn release" })).toHaveCount(0);
+  await row(/^\d+ notes saved together/).click();
+  await expect(leaf.getByRole("link", { name: "Autumn release" })).toBeVisible();
   await feedbackScreenshot(page, "grouped-changes");
-  await recent
-    .getByRole("button", { name: /^Hide the \d+ notes$/ })
-    .first()
-    .click();
-  await expect(recent.getByRole("button", { name: "Autumn release" })).toHaveCount(0);
 
   // A record opens in a tab.
-  await motion.getByRole("button", { name: "Faster indexing", exact: true }).click();
+  await row(/^Doing Faster indexing/).click();
+  await expect(leaf.getByRole("heading", { name: "Faster indexing" })).toBeVisible();
+  await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/note=notes%2Fgroup-views%2Fwork%2Fstory-indexing\.md/);
   await expect(
     page.getByRole("tablist", { name: "Open notes" }).getByRole("tab", { name: /Faster indexing/ }),
   ).toHaveCount(1);
 
-  // A finding's Inspect opens the issues on its record.
+  // Problems opens the issues on the open record.
   await page.goBack();
-  await finding("Crash on empty vault").getByRole("button", { name: "Inspect issue" }).click();
+  await row(/^Crash on empty vault 1 validation issue/).click();
+  await leaf.getByRole("button", { name: "Problems" }).click();
   const problems = page.getByRole("region", { name: "Problems" });
-  await expect(problems.locator("[data-issue-key]")).toHaveCount(1);
-  await expect(problems.locator("[data-issue-key]")).toContainText("bug-crash.md");
+  await expect(problems.locator("[data-row] .rz-row-title")).toHaveCount(1);
+  await expect(problems.getByRole("article")).toContainText("bug-crash.md");
 });
 
 test("Trace defaults to the area tree, nests and rolls up rows, and switches its rows", async ({
@@ -237,34 +252,35 @@ test("Trace defaults to the area tree, nests and rolls up rows, and switches its
   const frame = bundledFrame(page);
   const rowsControl = frame.getByRole("radiogroup", { name: "Rows" });
   const table = frame.getByRole("table");
+  const leaf = frame.getByRole("region", { name: "Open record" });
 
-  const row = (title: string) =>
-    table.getByRole("row").filter({ has: frame.getByRole("rowheader", { name: title }) });
+  // The row whose own title it is; the same record can sit in other rows' cells.
+  const title = (name: string) =>
+    frame.getByRole("cell", { name, exact: true }).getByRole("button", { name, exact: true });
+
+  const row = (name: string) => table.getByRole("row").filter({ has: title(name) });
 
   // Areas is the hierarchical type that work items link to, so it is the default.
   await expect(rowsControl.getByRole("radio", { name: "Areas 3 (default)" })).toBeChecked();
-  await expect(
-    frame.locator(".gv-toolbar").getByRole("radiogroup", { name: "Rows" }),
-  ).toBeVisible();
-  await expect(table.getByRole("radiogroup", { name: "Rows" })).toHaveCount(0);
-  await expect(table.locator("thead th:not(.gv-trace-spine)")).toHaveText([
-    /^Work items/,
-    /^Releases/,
+  await expect(frame.getByText("All 3 areas have work items, and 1 has releases.")).toBeVisible();
+  await expect(table.getByRole("columnheader")).toHaveText([
+    "Areas",
+    "Work items",
+    "Releases",
+    "Changed",
   ]);
 
   // Search nests under Platform, whose cells roll up the subtree.
-  const platform = row("Rows under Platform Platform");
+  const platform = row("Platform");
   const search = row("Search , under Platform");
-  await expect(search).toHaveAttribute("data-depth", "1");
-  await expect(platform.getByRole("cell")).toHaveText([
-    "BlockedCrash on empty vault3 in subtree",
-    "1 in subtree",
-  ]);
-  const twisty = platform.getByRole("button", { name: "Rows under Platform" });
+  await expect(platform).toContainText("Crash on empty vault");
+  await expect(platform).toContainText("3 in all");
+  await expect(platform).toContainText("1 under it");
+  const twisty = table.getByRole("button", { name: "Rows under Platform" });
   await twisty.click();
   await expect(twisty).toHaveAttribute("aria-expanded", "false");
   await expect(search).toHaveCount(0);
-  await expect(platform).toContainText("1 nested");
+  await expect(table.getByRole("cell", { name: /^Platform/ })).toContainText("1 nested");
   await twisty.click();
   await expect(search).toBeVisible();
 
@@ -274,15 +290,27 @@ test("Trace defaults to the area tree, nests and rolls up rows, and switches its
     "indirect",
   );
 
+  // The cells show the first record; the leaf lists them all with their status.
+  await title("Search , under Platform").click();
+  await expect(leaf.getByRole("region", { name: "Work items" })).toContainText("Faster indexing");
+  await expect(leaf.getByRole("region", { name: "Work items" })).toContainText("Pinned filters");
+
   // Rows switch to another member; the choice lasts for the session.
   await rowsControl.getByText(/^Work items/).click();
   await expect(rowsControl.getByRole("radio", { name: "Work items 4" })).toBeChecked();
-  await expect(table.locator("thead th:not(.gv-trace-spine)")).toHaveText([
-    /^Areas/,
-    /^Releases/,
-    /^Owner.*1 of 4 work items have owner/,
+  // A narrow window gives the third column to the leaf, which lists every link.
+  await expect(table.getByRole("columnheader", { name: "Owner" })).toHaveCount(0);
+  await title("Faster indexing").click();
+  await expect(leaf).toContainText("Ada Example");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(table.getByRole("columnheader")).toHaveText([
+    "Work items",
+    "Areas",
+    "Releases",
+    "Owner",
+    "Changed",
   ]);
-  await expect(row("Faster indexing").getByRole("cell")).toHaveText([
+  await expect(row("Faster indexing").getByRole("cell")).toContainText([
     "Search",
     "Autumn release",
     "Ada Example",
@@ -315,7 +343,7 @@ test("a hosted group view refreshes after a record changes without reloading the
   await page.goto("/notes");
   await openGroup(page, "E2E Contacts");
   const frame = bundledFrame(page);
-  const contacts = frame.getByRole("region", { name: "Contacts" });
+  const contacts = frame.getByRole("table");
   await expect(contacts.getByRole("button", { name: "Lin Example" })).toBeVisible();
   await markFrame(frame);
 

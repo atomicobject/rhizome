@@ -1,256 +1,78 @@
-// Trace's row groups: a lifecycle band of rows, each row's spine cell with its
-// nesting controls, and the record chips in its cells.
-import { DisclosureIcon, RecordChip, StatusMark, openNote } from "@rhizome/kit";
-import { useMemo, useState } from "react";
+// Trace's rows on the Ledger: the mark or the twisty at the start, and the
+// records each cell holds, the first by name and the rest as a count. Every
+// record is in its cell as a chip, so pointing at one anywhere lights each row
+// that holds it (trace-sections.css).
+import { Dash, DisclosureIcon, RecordChip, openNode, openNote } from "@rhizome/kit";
 
-import { Dash, IssueCount, RecordMark, RecordTitle, openRecord } from "./components.tsx";
-import {
-  visibleRows,
-  type MatrixBand,
-  type MatrixColumn,
-  type MatrixEntry,
-  type MatrixRow,
-  type TraceMatrix,
-} from "./matrix.ts";
-import { fieldLabel, keyText, memberLabel, type GroupModel } from "./model.ts";
-import { useRememberedOpen } from "./remembered.ts";
+import { RowMark, fmt } from "./group-ledger.tsx";
+import type { MatrixColumn, MatrixEntry, MatrixRow } from "./matrix.ts";
+import type { Member } from "./model.ts";
 
-/** Rows shown per band before "Show more". */
-export const BAND_ROWS = 50;
+const titleOf = (entry: MatrixEntry) =>
+  entry.kind === "note" ? entry.note.title : entry.record.title;
 
-/** Records shown per cell before "+N more". */
-export const CELL_RECORDS = 6;
-
-/** Indentation per level of nesting, in pixels. */
-const INDENT = 16;
-
-/** A label inside a sentence: "Work items" reads "work items", "IP ideas" stays. */
-export const inSentence = (label: string) =>
-  /^[A-Z][a-z]/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label;
-
-function Entry({ model, entry }: { model: GroupModel; entry: MatrixEntry }) {
-  if (entry.kind === "note") {
-    return (
-      <RecordChip
-        recordKey={entry.key}
-        mark={<span className="gv-out-dot" aria-hidden="true" />}
-        title={entry.note.title}
-        onOpen={() => openNote(entry.note.path)}
-        wrap
-        className="gv-chip link-secondary"
-      >
-        {entry.note.title}
-      </RecordChip>
-    );
-  }
-
-  const member = model.memberIndex.get(entry.record.member);
-
-  return (
-    <RecordChip
-      recordKey={entry.key}
-      mark={member && <RecordMark member={member} record={entry.record} />}
-      indirect={!entry.direct}
-      title={entry.record.title}
-      onOpen={() => openRecord(entry.record)}
-      wrap
-      className="gv-chip link-secondary"
-    >
-      {entry.record.title}
-    </RecordChip>
-  );
-}
-
-function Cell({
-  model,
-  matrix,
-  row,
-  column,
-}: {
-  model: GroupModel;
-  matrix: TraceMatrix;
-  row: MatrixRow;
-  column: MatrixColumn;
-}) {
-  const [all, setAll] = useState(false);
+/** A row's first record under one column, how many more there are, and how many its nested rows add. */
+export function TraceCell({ row, column }: { row: MatrixRow; column: MatrixColumn }) {
   const entries = row.cells.get(column.id) ?? [];
   const total = row.subtree.get(column.id) ?? 0;
   const rolled = row.children.length > 0 && total > entries.length;
+  const [first, ...others] = entries;
 
-  if (!entries.length && !rolled) return <Dash />;
-  const shown = all ? entries : entries.slice(0, CELL_RECORDS);
-  const spineLabel = memberLabel(model, matrix.spine, { count: row.descendants });
+  if (!first) return rolled ? `${fmt(total)} under it` : <Dash />;
 
   return (
-    <>
-      {shown.map((entry) => (
-        <Entry key={entry.key} model={model} entry={entry} />
-      ))}
-      {shown.length < entries.length && (
-        <button type="button" className="gv-trace-more" onClick={() => setAll(true)}>
-          Show {entries.length - shown.length} more
-        </button>
-      )}
-      {rolled && (
-        <div
-          className="gv-rollup"
-          title={`${total} across ${row.record.title} and the ${row.descendants} ${inSentence(spineLabel)} nested under it`}
-        >
-          <b>{total}</b> in subtree
-        </div>
-      )}
-    </>
+    <span
+      className="tr-cell"
+      title={others.length > 0 ? entries.map(titleOf).join("\n") : undefined}
+    >
+      <RecordChip
+        recordKey={first.key}
+        indirect={first.kind === "record" && !first.direct}
+        title={titleOf(first)}
+        onOpen={() =>
+          first.kind === "note" ? openNote(first.note.path) : openNode(first.record.ref)
+        }
+        className="tr-chip"
+      >
+        {titleOf(first)}
+      </RecordChip>
+      {others.length > 0 && <span>+{others.length}</span>}
+      {rolled && <span>{fmt(total)} in all</span>}
+      {/* Not shown and not read out: they let the row light for records past the first. */}
+      <span hidden>
+        {others.map((entry) => (
+          <RecordChip key={entry.key} recordKey={entry.key}>
+            {null}
+          </RecordChip>
+        ))}
+      </span>
+    </span>
   );
 }
 
-function Row({
-  model,
-  matrix,
+/** What starts a row: the control over its nested rows, or its status. */
+export function TraceMark({
   row,
-  collapsed,
+  member,
+  open,
   onToggle,
 }: {
-  model: GroupModel;
-  matrix: TraceMatrix;
   row: MatrixRow;
-  collapsed: boolean;
-  onToggle: (key: string) => void;
+  member: Member;
+  open: boolean;
+  onToggle: () => void;
 }) {
-  const { record, depth, parent } = row;
-  const { spine } = matrix;
-  const key = keyText(spine, record);
-  // A top-level row in a band shows no mark, so its text starts at the title.
-  const marked = !matrix.banded || depth > 0;
-  const offset = depth * INDENT + (matrix.hierarchical ? INDENT : 0) + (marked ? 16 : 0);
+  if (row.children.length === 0) return <RowMark member={member} record={row.record} />;
 
   return (
-    <tr data-record-key={record.key} data-depth={depth || undefined}>
-      <th scope="row" className="gv-trace-spine">
-        <div className="gv-title" style={{ paddingLeft: depth * INDENT }}>
-          {row.children.length > 0 ? (
-            <button
-              type="button"
-              className="rz-disclosure gv-twisty"
-              aria-expanded={!collapsed}
-              aria-label={`Rows under ${record.title}`}
-              onClick={() => onToggle(record.key)}
-            >
-              <DisclosureIcon open={!collapsed} />
-            </button>
-          ) : (
-            matrix.hierarchical && <span className="gv-twisty-slot" aria-hidden="true" />
-          )}
-          {/* The band names a top-level row's status; a nested row's may differ. */}
-          {marked && <RecordMark member={spine} record={record} />}
-          <RecordTitle record={record} />
-          {parent && <span className="sr-only">, under {parent.title}</span>}
-          {collapsed && row.descendants > 0 && (
-            <span className="gv-nested">{row.descendants} nested</span>
-          )}
-          <IssueCount record={record} />
-        </div>
-        {record.summary && (
-          <div className="gv-summary" style={{ marginLeft: offset }}>
-            {record.summary}
-          </div>
-        )}
-        {key && (
-          <div className="gv-kv" style={{ marginLeft: offset }}>
-            <em>{key.label}</em>
-            <span>{key.text}</span>
-          </div>
-        )}
-      </th>
-      {matrix.columns
-        .filter((column) => !column.collapsed)
-        .map((column) => (
-          <td key={column.id} className={column.kind === "outside" ? "gv-outcol" : undefined}>
-            <Cell model={model} matrix={matrix} row={row} column={column} />
-          </td>
-        ))}
-    </tr>
-  );
-}
-
-function BandLabel({ matrix, band }: { matrix: TraceMatrix; band: MatrixBand }) {
-  const lifecycle = matrix.spine.lifecycle;
-
-  if (!lifecycle) return null;
-
-  if (band.value === null) return <span>No {fieldLabel(lifecycle.field).toLowerCase()}</span>;
-
-  return <StatusMark value={band.value} values={lifecycle.values} />;
-}
-
-export function Band({
-  model,
-  matrix,
-  band,
-  folded,
-}: {
-  model: GroupModel;
-  matrix: TraceMatrix;
-  band: MatrixBand;
-  folded: boolean;
-}) {
-  const bands = useRememberedOpen("trace.bands", matrix.spine.name);
-  const tree = useRememberedOpen("trace.rows", matrix.spine.name);
-  const bandKey = band.value ?? "";
-  const open = bands.isOpen(bandKey, !folded);
-  const setOpen = (next: boolean) => bands.setOpen(bandKey, next);
-  const [limit, setLimit] = useState(BAND_ROWS);
-
-  const collapsed = useMemo<ReadonlySet<string>>(
-    () => new Set(Object.keys(tree.choices).filter((key) => !tree.choices[key])),
-    [tree.choices],
-  );
-
-  const rows = useMemo(() => visibleRows(band.roots, collapsed), [band.roots, collapsed]);
-  const span = matrix.columns.filter((column) => !column.collapsed).length + 1;
-  const hidden = rows.length - limit;
-  const toggle = (key: string) => tree.setOpen(key, collapsed.has(key));
-
-  return (
-    <tbody>
-      {matrix.banded && (
-        <tr className="gv-band">
-          <th scope="rowgroup" colSpan={span}>
-            <button
-              type="button"
-              className="gv-band-toggle"
-              aria-expanded={open}
-              onClick={() => setOpen(!open)}
-            >
-              <DisclosureIcon open={open} className="gv-caret" />
-              <BandLabel matrix={matrix} band={band} />
-              <span className="gv-num">{band.size}</span>
-            </button>
-          </th>
-        </tr>
-      )}
-      {open &&
-        rows
-          .slice(0, limit)
-          .map((row) => (
-            <Row
-              key={row.record.key}
-              model={model}
-              matrix={matrix}
-              row={row}
-              collapsed={collapsed.has(row.record.key)}
-              onToggle={toggle}
-            />
-          ))}
-      {open && hidden > 0 && (
-        <tr className="gv-more-row">
-          <td colSpan={span}>
-            <button type="button" className="gv-link" onClick={() => setLimit(limit + BAND_ROWS)}>
-              Show {Math.min(hidden, BAND_ROWS)} more
-            </button>
-            {hidden > BAND_ROWS && <span className="gv-faint"> · {hidden} not shown</span>}
-          </td>
-        </tr>
-      )}
-    </tbody>
+    <button
+      type="button"
+      className="tr-twisty"
+      aria-expanded={open}
+      aria-label={`Rows under ${row.record.title}`}
+      onClick={onToggle}
+    >
+      <DisclosureIcon open={open} />
+    </button>
   );
 }

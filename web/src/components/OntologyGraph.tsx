@@ -4,11 +4,14 @@ import {
   Controls,
   type Edge,
   MarkerType,
-  useReactFlow,
+  getNodesBounds,
   type Node,
   ReactFlow,
+  useReactFlow,
+  useStoreApi,
 } from "@xyflow/react";
-import { startTransition, useEffect, useMemo, useState } from "react";
+import { startTransition, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import "@xyflow/react/dist/style.css";
 
@@ -16,6 +19,7 @@ import type { OntologyAtlasResponse } from "../api/types";
 import { buildOntologyGraph } from "../lib/ontologyGraph";
 import { cachedOntologyLayout } from "../lib/ontologyLayoutCache";
 import { typeAccentColor, useTypePalette } from "../lib/typeAccent";
+import { HeaderTool } from "./ConfiguredViewHeader";
 import { OntologyAtlasFocusContext } from "./ontologyAtlasFocus";
 import { OntologyRoutedEdge } from "./OntologyRoutedEdge";
 import { OntologyTypeNode } from "./OntologyTypeNode";
@@ -25,7 +29,11 @@ const nodeTypes = { ontologyType: OntologyTypeNode };
 
 const edgeTypes = { ontologyRouted: OntologyRoutedEdge };
 
-type Props = { atlas: OntologyAtlasResponse };
+type Props = {
+  atlas: OntologyAtlasResponse;
+  /** The page header's tools, where the finder goes; without them it sits over the canvas. */
+  tools?: HTMLElement | null;
+};
 
 type AtlasEdgeData = {
   routedPoints?: { x: number; y: number }[];
@@ -40,8 +48,11 @@ type AtlasEdge = Edge<AtlasEdgeData>;
 
 type GraphState = { nodes: Node[]; edges: AtlasEdge[] };
 
-/** Fit padding: cards keep 24px from every edge and clear the finder in the top left. */
-const FIT_PADDING = { top: "64px", right: "24px", bottom: "24px", left: "24px" } as const;
+/** Cards keep this far from every edge of the canvas. */
+const MARGIN = 24;
+
+/** The zoom at which a card's name, 22 units in atlas.css, still reads at 13px. */
+const READABLE_ZOOM = 0.6;
 
 const EMPTY_GRAPH: GraphState = { nodes: [], edges: [] };
 
@@ -61,10 +72,16 @@ function edgeAccent(edge: AtlasEdge) {
   return edge.data?.kind === "implements" ? "var(--text)" : (edge.data?.accent ?? NEUTRAL_EDGE);
 }
 
-function FocusViewport({ ids, selected }: { ids: string[]; selected: string | null }) {
-  const { fitView, getNode, setCenter, viewportInitialized } = useReactFlow();
+/**
+ * Centers the focused type, or shows the whole map. A map too large to read
+ * whole opens at its top left at a size that reads; Fit View zooms out to all of it.
+ */
+function FocusViewport({ nodes, selected }: { nodes: Node[]; selected: string | null }) {
+  const { getNode, setCenter, setViewport, viewportInitialized } = useReactFlow();
+  const store = useStoreApi();
+
   useEffect(() => {
-    if (!viewportInitialized || ids.length === 0) return;
+    if (!viewportInitialized || nodes.length === 0) return;
     const node = selected ? getNode(selected) : undefined;
 
     if (node) {
@@ -74,25 +91,41 @@ function FocusViewport({ ids, selected }: { ids: string[]; selected: string | nu
         // Center the selected card at a readable zoom.
         { zoom: 1 },
       );
-    } else {
-      void fitView({
-        nodes: ids.map((id) => ({ id })),
-        padding: FIT_PADDING,
-        maxZoom: 1,
-        minZoom: 0.15,
-      });
+
+      return;
     }
-  }, [viewportInitialized, ids, selected, fitView, getNode, setCenter]);
+
+    const { width, height } = store.getState();
+    const bounds = getNodesBounds(nodes);
+
+    const fit = Math.min(
+      (width - 2 * MARGIN) / bounds.width,
+      (height - 2 * MARGIN) / bounds.height,
+    );
+
+    const zoom = Math.min(1, Math.max(READABLE_ZOOM, fit));
+
+    // Centered where the map has room, and from its start where it does not.
+    const place = (room: number, start: number, size: number) =>
+      Math.max(MARGIN, (room - size * zoom) / 2) - start * zoom;
+
+    void setViewport({
+      x: place(width, bounds.x, bounds.width),
+      y: place(height, bounds.y, bounds.height),
+      zoom,
+    });
+  }, [viewportInitialized, nodes, selected, getNode, setCenter, setViewport, store]);
 
   return null;
 }
 
-export function OntologyGraph({ atlas }: Props) {
+export function OntologyGraph({ atlas, tools }: Props) {
   const palette = useTypePalette();
   const typeLabel = useTypeLabel();
   const [selection, setSelected] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
@@ -112,7 +145,7 @@ export function OntologyGraph({ atlas }: Props) {
       const built = buildOntologyGraph(atlas);
 
       for (const node of built.nodes) {
-        node.width = Math.max(node.width, typeLabel(node.id).length * 12 + 40);
+        node.width = Math.max(node.width, 13 * typeLabel(node.id).length + 40);
         const outgoing = built.edges.filter((edge) => edge.source === node.id).length;
         const incoming = built.edges.filter((edge) => edge.target === node.id).length;
         node.height = Math.max(node.height, Math.max(outgoing, incoming) * 18 + 20);
@@ -178,26 +211,19 @@ export function OntologyGraph({ atlas }: Props) {
     };
   }, [atlas, attempt, palette]);
 
-  const focusedIds = useMemo(() => {
-    if (!selected || !graph.nodes.some((node) => node.id === selected))
-      return graph.nodes.map((node) => node.id);
-    const ids = new Set([selected]);
-
-    for (const edge of graph.edges) {
-      if (edge.source === selected || edge.target === selected) {
-        ids.add(edge.source);
-        ids.add(edge.target);
-      }
-    }
-
-    return [...ids];
-  }, [graph, selected]);
-
   // Keep focus styling separate from layout nodes so React Flow retains handle bounds.
-  const atlasFocus = useMemo(
-    () => (selected ? { selectedId: selected, connectedIds: new Set(focusedIds) } : null),
-    [selected, focusedIds],
-  );
+  const atlasFocus = useMemo(() => {
+    if (!selected) return null;
+
+    const connectedIds = new Set([
+      selected,
+      ...graph.edges.flatMap(({ source, target }) =>
+        source === selected || target === selected ? [source, target] : [],
+      ),
+    ]);
+
+    return { selectedId: selected, connectedIds };
+  }, [graph, selected]);
 
   // Hovering a card traces its relations without moving the viewport; otherwise the focused type does.
   const traced = hovered ?? selected;
@@ -250,6 +276,61 @@ export function OntologyGraph({ atlas }: Props) {
     setSearch("");
   };
 
+  const finder = (
+    <div className="configured-view__find-wrap atlas-find" role="search" aria-label="Atlas types">
+      <HeaderTool
+        className="configured-view__find-toggle"
+        icon={<Search size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />}
+        label="Find"
+        aria-label="Find on the map"
+        tabIndex={-1}
+        onClick={() => searchRef.current?.focus()}
+      />
+      <label className="configured-view__find">
+        <Search size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />
+        <input
+          ref={searchRef}
+          className="configured-view__search"
+          type="search"
+          aria-label="Find a type"
+          placeholder="Find a type…"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && listed[0]) {
+              event.preventDefault();
+              focus(listed[0].id);
+            }
+
+            if (event.key === "Escape") {
+              setSearch("");
+              event.currentTarget.blur();
+            }
+          }}
+        />
+      </label>
+      {query ? (
+        <div className="atlas-find__list">
+          {listed.map((node) => (
+            <button
+              type="button"
+              key={node.id}
+              aria-label={`Focus ${typeLabel(node.id)}`}
+              aria-pressed={selected === node.id}
+              onClick={() => focus(node.id)}
+            >
+              <span className="atlas-find__name">{typeLabel(node.id)}</span>
+              <span className="atlas-find__count">
+                {node.data.role === "interface" ? "interface" : String(node.data.count ?? 0)}
+              </span>
+            </button>
+          ))}
+          {listed.length === 0 ? <p className="atlas-find__empty">No matching types.</p> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+
   return (
     <div className="atlas-workbench">
       <div className="atlas-canvas">
@@ -273,8 +354,7 @@ export function OntologyGraph({ atlas }: Props) {
             edges={edges}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
-            fitView
-            fitViewOptions={{ padding: FIT_PADDING }}
+            fitViewOptions={{ padding: `${MARGIN}px` }}
             minZoom={0.15}
             maxZoom={1.5}
             nodesDraggable={false}
@@ -287,63 +367,24 @@ export function OntologyGraph({ atlas }: Props) {
             onNodeMouseEnter={(_, node) => setHovered(node.id)}
             onNodeMouseLeave={() => setHovered(null)}
           >
-            <FocusViewport ids={focusedIds} selected={selected} />
+            <FocusViewport nodes={graph.nodes} selected={selected} />
             <Background gap={24} size={1} />
             <Controls showInteractive={false} />
           </ReactFlow>
         </OntologyAtlasFocusContext.Provider>
-        <div className="atlas-find" role="search" aria-label="Atlas types">
-          <label className="configured-view__find">
-            <Search className="configured-view__tool-icon" aria-hidden="true" strokeWidth={1.75} />
-            <input
-              className="configured-view__search"
-              type="search"
-              aria-label="Find a type"
-              placeholder="Find a type…"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && listed[0]) {
-                  event.preventDefault();
-                  focus(listed[0].id);
-                }
-
-                if (event.key === "Escape") setSearch("");
-              }}
-            />
-          </label>
-          {query ? (
-            <div className="atlas-find__list">
-              {listed.map((node) => (
-                <button
-                  type="button"
-                  key={node.id}
-                  aria-label={`Focus ${typeLabel(node.id)}`}
-                  aria-pressed={selected === node.id}
-                  onClick={() => focus(node.id)}
-                >
-                  <span className="atlas-find__name">{typeLabel(node.id)}</span>
-                  <span className="atlas-find__count">
-                    {node.data.role === "interface" ? "interface" : String(node.data.count ?? 0)}
-                  </span>
-                </button>
-              ))}
-              {listed.length === 0 ? <p className="atlas-find__empty">No matching types.</p> : null}
-            </div>
-          ) : null}
-          {selected ? (
-            <p className="atlas-find__focus">
-              <span>
-                Tracing <strong>{typeLabel(selected)}</strong>
-              </span>
-              <button type="button" onClick={() => focus(null)}>
-                Show all types
-              </button>
-            </p>
-          ) : null}
-        </div>
       </div>
+      {tools ? createPortal(finder, tools) : finder}
       <div className="atlas-legend" aria-label="Connection legend">
+        {selected ? (
+          <p className="atlas-legend__trace" role="status">
+            <span>
+              Tracing <strong>{typeLabel(selected)}</strong>
+            </span>
+            <button type="button" className="rz-text-button" onClick={() => focus(null)}>
+              Show all types
+            </button>
+          </p>
+        ) : null}
         <span>
           <s data-kind="relation" /> Relation
         </span>
@@ -356,7 +397,11 @@ export function OntologyGraph({ atlas }: Props) {
         <span>
           <Repeat2 size={16} aria-hidden="true" /> Self relation
         </span>
-        <span className="atlas-legend__hint">Hover a card to trace it in its color</span>
+        {!selected && (
+          <span className="atlas-legend__hint">
+            Point at a card to trace it. Scroll or drag to move.
+          </span>
+        )}
       </div>
     </div>
   );

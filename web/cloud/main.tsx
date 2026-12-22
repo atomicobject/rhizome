@@ -20,6 +20,7 @@ import "../src/configured-view.css";
 import "../src/workbench.css";
 import "../src/panel-resize.css";
 import "../src/notes-shell.css";
+import "../src/notes-rail.css";
 import "../src/ledger.css";
 import "../src/workspace-home.css";
 import "../src/note-reader.css";

@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { withFakeFetch } from "../test/fakeFetch";
 import {
   bridgePanelEscape,
+  PanelBarItems,
   panelIdentity,
   panelPreferenceScope,
   type SidebarPanel,
@@ -55,9 +56,11 @@ const divider = () => screen.getByRole("separator", { name: "Resize Contents pan
 // SAFETY: the slot always wraps the navigation in its own element.
 const navigation = () => screen.getByTestId("nav").parentElement as HTMLElement;
 
-// SAFETY: the panel's content renders directly inside the panel body.
+// SAFETY: the slot always wraps the panel's content in the panel body.
 const body = () =>
-  screen.getByRole("button", { name: /^a /, hidden: true }).parentElement as HTMLElement;
+  screen
+    .getByRole("button", { name: /^a /, hidden: true })
+    .closest(".sidebar-panel__body") as HTMLElement;
 
 const patches = () =>
   http
@@ -106,11 +109,14 @@ describe("the sidebar panel slot", () => {
     expect(body()).not.toBeVisible();
     expect(body()).toHaveAttribute("inert");
     expect(screen.queryByRole("separator")).toBeNull();
-    expect(coverButton()).toBeEnabled();
+    // The bar is one target: the panel opens before it can fill the sidebar.
+    expect(screen.queryByRole("button", { name: /^Fill the sidebar/ })).toBeNull();
+    fireEvent.click(title());
+    await waitFor(() => expect(title()).toHaveAttribute("aria-expanded", "true"));
 
-    // Cover from minimised opens the panel over the navigation, which goes inert.
+    // Cover puts the panel over the navigation, which goes inert.
     fireEvent.click(coverButton());
-    await waitFor(() => expect(coverButton()).toHaveAttribute("aria-pressed", "true"));
+    expect(coverButton()).toHaveAttribute("aria-pressed", "true");
     expect(body()).toBeVisible();
     expect(navigation()).not.toBeVisible();
     expect(navigation()).toHaveAttribute("inert");
@@ -203,8 +209,8 @@ describe("the sidebar panel slot", () => {
   });
 
   it("sizes a split panel to its content, up to 40% of the sidebar, unless the person set a height", () => {
-    // Content below the cap: the body's height plus the 33px bar and border.
-    expect(splitPanelHeight({ saved: null, content: 349, slot: 1000 })).toBe(382);
+    // Content below the cap: the body's height plus the 39px grip and title row.
+    expect(splitPanelHeight({ saved: null, content: 349, slot: 1000 })).toBe(388);
     // Content above the cap scrolls inside a panel 40% of the slot tall.
     expect(splitPanelHeight({ saved: null, content: 607, slot: 800 })).toBe(320);
     // A short page still gets the drag range's minimum; a short sidebar, too.
@@ -223,7 +229,7 @@ describe("the sidebar panel slot", () => {
   it("returns a dragged panel to its content's height on a double-click of the divider", async () => {
     render(<Slot panel={{ ...PANEL, contentHeight: 150 }} />);
 
-    expect(divider()).toHaveAttribute("aria-valuenow", "183");
+    expect(divider()).toHaveAttribute("aria-valuenow", "189");
     expect(divider()).not.toHaveAttribute("title");
 
     // A click that never moves the divider keeps the panel fitted.
@@ -232,12 +238,12 @@ describe("the sidebar panel slot", () => {
     expect(patches()).toEqual([]);
 
     fireEvent.keyDown(divider(), { key: "ArrowUp" });
-    await waitFor(() => expect(divider()).toHaveAttribute("aria-valuenow", "199"));
-    expect(patches().at(-1)).toMatchObject({ set: { height: 199 } });
+    await waitFor(() => expect(divider()).toHaveAttribute("aria-valuenow", "205"));
+    expect(patches().at(-1)).toMatchObject({ set: { height: 205 } });
 
     fireEvent.doubleClick(divider());
-    await waitFor(() => expect(divider()).toHaveAttribute("aria-valuenow", "183"));
-    expect(region().style.getPropertyValue("--panel-height")).toBe("183px");
+    await waitFor(() => expect(divider()).toHaveAttribute("aria-valuenow", "189"));
+    expect(region().style.getPropertyValue("--panel-height")).toBe("189px");
     expect(patches().at(-1)).toMatchObject({ unset: ["height"] });
   });
 
@@ -264,6 +270,27 @@ describe("the sidebar panel slot", () => {
     await waitFor(() => expect(title()).toHaveAttribute("aria-expanded", "true"));
     fireEvent.click(coverButton());
     expect(screen.getByRole("button", { name: "b 1" })).toBeInTheDocument();
+  });
+
+  it("shows a panel's tools in its title row, and only its number once collapsed", async () => {
+    const onSelect = vi.fn();
+    render(
+      <SidebarPanelSlot vaultKey="/vault" panel={PANEL} navigation={null}>
+        <PanelBarItems
+          number="6 to decide"
+          tools={[{ id: "find", label: "Find a record", icon: null, onSelect }]}
+        />
+      </SidebarPanelSlot>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Find a record" }));
+    expect(onSelect).toHaveBeenCalledOnce();
+    expect(region()).not.toHaveTextContent("6 to decide");
+
+    fireEvent.click(title());
+    await waitFor(() => expect(title()).toHaveAccessibleDescription("6 to decide"));
+    expect(region()).toHaveTextContent("Contents6 to decide");
+    expect(screen.queryByRole("button", { name: "Find a record" })).toBeNull();
   });
 
   it("keeps the navigation mounted when the panel comes and goes", () => {

@@ -1,23 +1,7 @@
-// Small pieces the Briefing and Overview blocks share: running-text labels,
-// the block frame and its loading body, and the "+N more" toggle.
-import {
-  MoreToggle,
-  orderedEnumValues,
-  Section as Block,
-  SectionBody as BlockBody,
-} from "@rhizome/kit";
-import type { ReactNode } from "react";
+// Labels and words the Briefings and Overview share.
+import { typeLabel } from "@rhizome/kit";
 
-import type { MemberRecords } from "./activity.ts";
-import type { GroupModelState } from "./load.ts";
-import type { BlockStatus } from "./scope-load.ts";
-import {
-  lifecycleValue,
-  memberLabel,
-  type GroupModel,
-  type GroupRecord,
-  type Member,
-} from "./model.ts";
+import { fieldLabel, memberLabel, type GroupModel, type GroupRecord } from "./model.ts";
 
 /** A label lowercased for running text, unless it starts with an acronym. */
 export const lower = (label: string) =>
@@ -25,69 +9,32 @@ export const lower = (label: string) =>
 
 export const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
-/** What a scope block says instead of counts while the index rebuilds. */
-export const Rebuilding = () => (
-  <p className="gv-quiet" role="status">
-    The index is rebuilding; counts appear when it finishes.
-  </p>
-);
-
 export const memberOf = (model: GroupModel, name: string) => model.memberIndex.get(name);
 
-/** "3 work items", with the member's label inside the group. */
-export function counted(model: GroupModel, name: string, count: number) {
-  const member = memberOf(model, name);
+/** A record's type label: its concrete type's, else its member's. */
+export function typeLabelOf(model: GroupModel, record: GroupRecord) {
+  const labels = model.typeLabels.get(record.type);
 
-  return `${count} ${member ? lower(memberLabel(model, member, { count })) : name}`;
+  if (labels) return typeLabel(labels, { count: 1 });
+  const member = memberOf(model, record.member);
+
+  return member ? memberLabel(model, member, { count: 1 }) : fieldLabel(record.type);
 }
 
-export function countedByMember(model: GroupModel, groups: readonly MemberRecords[]) {
-  return groups.map((group) => counted(model, group.member, group.records.length)).join(", ");
+/** A note type's label outside the records, or "untyped note". */
+export function outsideLabel(model: GroupModel, type: string | null, count: number) {
+  if (type === null) return plural(count, "untyped note", "untyped notes");
+  const labels = model.typeLabels.get(type);
+
+  return lower(labels ? typeLabel(labels, { count }) : fieldLabel(type));
 }
 
-// Blocks, their loading and failure bodies, and "+N more" are the kit's page
-// primitives; the names stay for the views written against them.
-export { Block, BlockBody, MoreToggle };
+const STAMPED = /^\d{4}-\d{2}-\d{2}(?:[-_T]\d{2}[-:]?\d{2})?[-_ ]+(?=\S)/;
 
-/** Distinct labels of the lifecycle values the records hold, in lifecycle order. */
-export function heldLabels(member: Member, records: readonly GroupRecord[]) {
-  const held = new Set(records.map((record) => lifecycleValue(member, record)));
+/** "2026-09-05-11-42-starter-skill-consolidation" reads "Starter skill consolidation"; other titles stay. */
+export function readableTitle(title: string) {
+  if (!STAMPED.test(title)) return null;
+  const rest = title.replace(STAMPED, "").replace(/\.md$/i, "").replace(/[-_]+/g, " ").trim();
 
-  return orderedEnumValues(member.lifecycle?.values ?? [])
-    .flatMap((value) => (held.has(value.name) ? [value.label ?? value.name] : []))
-    .join(", ");
-}
-
-function modelStatus(state: GroupModelState): BlockStatus {
-  if (state.status === "ready") return { status: "ready" };
-
-  if (state.status === "error") return { status: "error", error: state.error, retry: state.retry };
-
-  if (state.status === "missing")
-    return { status: "error", error: new Error("No such display group"), retry: () => {} };
-
-  return { status: "loading" };
-}
-
-/** A block over the group model: its heading at once, its body once the records load. */
-export function ModelBlock({
-  state,
-  title,
-  what,
-  children,
-}: {
-  state: GroupModelState;
-  title: string;
-  what: string;
-  children: (model: GroupModel) => ReactNode;
-}) {
-  if (state.status === "ready") return children(state.model);
-
-  return (
-    <Block title={title}>
-      <BlockBody status={modelStatus(state)} what={what}>
-        {() => null}
-      </BlockBody>
-    </Block>
-  );
+  return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : null;
 }

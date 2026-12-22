@@ -243,6 +243,8 @@ type PageProps = {
   layer: NonNullable<ReturnType<typeof useExperienceLayer>>;
   /** The experience's sidebar panel; declared params follow the active workspace URL. */
   panel?: boolean;
+  /** Keeps the page running without showing it (a collapsed panel). */
+  quiet?: boolean;
   experienceKey: string;
   view: ViewCatalogEntry;
   context: ViewContext;
@@ -257,6 +259,7 @@ type PageProps = {
 export function ExperiencePlaceholder({
   layer: { frames, tabId },
   panel = false,
+  quiet = false,
   experienceKey,
   view,
   context,
@@ -265,7 +268,8 @@ export function ExperiencePlaceholder({
 }: PageProps) {
   const box = useRef<HTMLDivElement>(null);
   const declarations = useMemo(() => view.definition.params ?? [], [view.definition.params]);
-  const headerShown = !panel && Boolean(useViewHeaderSlots());
+  // The sidebar draws a panel's header in the panel's title row (SidebarPanelView).
+  const headerShown = Boolean(useViewHeaderSlots()) || panel;
 
   // Declared params live on the workspace URL (SPEC-0110); another app route
   // leaves the last workspace query in place.
@@ -308,6 +312,7 @@ export function ExperiencePlaceholder({
         services: stableServices,
         ownsLocation: !panel && isNotesPath(window.location.pathname),
         panel,
+        quiet,
         bundled: view.origin === "bundled",
         headerShown,
       },
@@ -322,6 +327,7 @@ export function ExperiencePlaceholder({
     panel,
     paramsJSON,
     preferenceSlot,
+    quiet,
     stableServices,
     tabId,
     view.id,

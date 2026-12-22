@@ -3,7 +3,7 @@ type: ExperienceSpec
 id: SPEC-0098
 summary: "Defines project-wide ranked search on the current workspace page, with note/code, type, and folder filters, no right pane, and stable note-context navigation when returning to a note."
 spec-status: active
-last-updated: 2026-11-04
+last-updated: 2026-12-21
 last-verified: 2026-11-04 # Round 7
 aliases:
   - SPEC-0098
@@ -50,7 +50,7 @@ This spec extends [Notes workspace shell](notes-workspace-shell.md) and consumes
 - The global header contains an editable field labelled "Search this project" with placeholder "Search this project…". Cmd/Ctrl+K focuses and selects its text from the app's existing routes.
 - Enter submits a nonempty trimmed query. Typing alone does not run the full engine, and whitespace-only submission creates no tab or request.
 - A new submitted query replaces the current collection, view, Problems, Changes, or search page and preserves every open note tab. Repeating the same normalized query with its initial filters reuses the current search identity.
-- While search is active, its header, filters, status, and results share one column anchored to the 22px content gutter, up to 960px wide, with excerpts capped at 720px. The note-tab strip is shown only if notes are open; the right pane, note-edit toolbar, and note-context title are absent. Sidebar scopes return to Home.
+- While search is active, the page is a Ledger: the shared 50px header, one sentence that says how much was found and where, then the results as rows with the open result beside them. It fills its pane and centres past the Ledger's maximum width. The note-tab strip is shown only if notes are open; the right pane, note-edit toolbar, and note-context title are absent. Sidebar scopes return to Home.
 - Amended by [[workbench-sidebar|SPEC-0128]] on 2026-10-26: the workbench sidebar stays visible on a search tab unless the user collapsed it.
 - The header is the only editable query field on the search page. The result heading and submitted query are read-only text. Submitting another query from the header starts from All, Any type, and Anywhere, independently of the current note collection.
 
@@ -64,9 +64,10 @@ This spec extends [Notes workspace shell](notes-workspace-shell.md) and consumes
 
 - Results use the existing unified Rhizome search engine and retain its relevance order. Each row identifies a note or code result, its title or symbol, its vault-relative path, and available type and section/location metadata.
 - Each result provides an available source-backed excerpt, with unobtrusive literal query-term highlighting. Missing or omitted excerpts are represented honestly; generated prose, filenames, and titles are not presented as matching source excerpts.
-- Clicking a note result creates or activates its existing file tab. A section or embedded-node match opens the canonical target in that tab. Cmd/Ctrl-click opens or reuses the note tab without activating it. The search page remains available until another page replaces it.
-- Clicking a code result opens the existing source/Explorer surface for that file and its available location. The UI does not claim to jump to a symbol or line when that location is absent; returning to search restores its state.
-- "Load more results" appends the next page for the same query and filters, preserving relevance order and earlier rows. End-of-results, retryable pagination failure, and a continuation that needs a fresh search are distinguishable.
+- The first result is open when results arrive. A click, J/K or the arrow keys select another, which shows its match, summary, fields and file beside the list; on a narrow pane it takes the page, with a way back. Only the open result is read.
+- Enter, "Open note" or the row's own open control creates or activates the note's file tab. A section or embedded-node match opens the canonical target in that tab. Cmd/Ctrl-click opens or reuses the note tab without activating it. The search page remains available until another page replaces it.
+- A selected code result shows its source, from the comment above the symbol to at most 40 lines, and the notes about that file. "Open source" opens the existing source/Explorer surface for that file and its available location. The UI does not claim to jump to a symbol or line when that location is absent; returning to search restores its state.
+- Reaching the end of the list, or "Load more results", appends the next page for the same query and filters, preserving relevance order and earlier rows. End-of-results, retryable pagination failure, and a continuation that needs a fresh search are distinguishable.
 
 ### US3 - Refine the searched scope with explicit filters
 
@@ -76,10 +77,10 @@ This spec extends [Notes workspace shell](notes-workspace-shell.md) and consumes
 
 #### Acceptance Criteria
 
-- The results toolbar offers All, Notes, and Code, plus "Type: Any" and "Folder: Anywhere" controls. Relevance is the default ordering. Clearing filters restores the full project scope for the current query.
+- All, Notes, and Code are the header's tabs. Type and Folder sit behind its Filter tool, which counts the ones that are on. The status sentence names every active filter and offers "Clear filters", which keeps the tab. Relevance is the default ordering.
 - Selecting a concrete note type selects Notes scope. Selecting Code clears the note-type filter. Available note types come from the live ontology, and schema-less vaults remain searchable without a type control.
 - A folder selection constrains results to that vault-relative directory and its descendants. Directory boundaries are respected, so selecting `docs/specs` does not match `docs/specs-old`.
-- A search tab opened with a folder and no query, such as from a view's folder search, lists that folder's notes newest first instead of running ranked search; its own query field turns it into a ranked search of the same folder.
+- A search tab opened with a folder and no query, such as from a view's folder search, lists that folder's notes newest first instead of running ranked search; its own find field, submitted with Enter, turns it into a ranked search of the same folder.
 - Filters apply on the server before counting and pagination across eligible search candidates. A match outside the first unfiltered page can still appear in a filtered search. Filtering only the already-loaded browser rows does not satisfy this story.
 - A filter change updates the current search tab, resets its continuation and scroll to the first page, and presents the new state as loading. Counts describe the effective search scope and any engine cap; exact totals and per-scope badges appear only when the backend can support their meaning.
 
@@ -130,10 +131,10 @@ This spec extends [Notes workspace shell](notes-workspace-shell.md) and consumes
 - MUST keep eligibility, rank order, counts, continuations, canonical targets, and capability warnings consistent across the engine, HTTP adapter, and UI. Folder and type restrictions cannot be simulated by post-filtering a bounded HTTP page.
 - MUST preserve vault include/exclude rules, path normalization, request cancellation, safe rendering, and existing node/edit-session boundaries. Display source excerpts as text; a search read does not mutate notes or repair anchors.
 - MUST scope cached results by vault, submitted query, effective filters, and page identity. Preserve the index-invalidation contract in SPEC-0074.
-- MUST remain usable at desktop widths of 1280px and 1440px without horizontal page overflow. Results share the gutter-aligned 960px maximum measure with their header and filters, with excerpts capped at 720px and aligned compact metadata.
-- MUST use the existing `DESIGN.md` typography and color tokens: ink navigable record titles at weight 500 with a teal hover and keyboard-focus underline, neutral selection and match treatment, and mono paths; source previews use bounded mono excerpts. Use an underline or other clear interaction cue; saturated blue result links from the concept image are not part of the approved direction.
+- MUST remain usable at desktop widths of 1280px and 1440px without horizontal page overflow. Rows share one grid: a mark for the note's type or for code, the title over one line of its excerpt that starts near the first match, and what the result is over its path.
+- MUST use the existing `DESIGN.md` typography and color tokens: ink navigable record titles at weight 500 with a teal hover and keyboard-focus underline, neutral selection and match treatment, and 13px paths in the reading face; symbols and source are mono. Use an underline or other clear interaction cue; saturated blue result links from the concept image are not part of the approved direction.
 - MUST support keyboard submission, tab navigation, filter controls, source links, pagination, and retries with accessible names and visible focus. Status and match highlighting cannot depend on color alone.
-- SHOULD use dense rows separated by hairlines, a compact scope toolbar, and short excerpts. Do not add decorative cards or make raw ranking scores part of the normal user flow.
+- SHOULD use dense rows separated by hairlines and one-line excerpts. Do not add decorative cards or make raw ranking scores part of the normal user flow.
 
 ## Open Questions
 
@@ -150,5 +151,7 @@ The [search workspace concept](assets/search-workspace-concept.png) is the gener
 During implementation, reconcile SPEC-0090's search placement and rail-visibility rules without rewriting closed effort history. Update `web/CONTEXT.md` for tab and rail ownership, `pkg/app/web/CONTEXT.md` and the OpenAPI contract for search inputs/results, and any owning subsystem guidance whose invariant changes. Keep the implementation plan, decisions, validation evidence, and delivery status in the linked effort rather than appending execution history to this spec.
 
 ## Change record
+
+2026-12-21: Redrawn on the Ledger. Selecting and opening a result are now separate steps, scope moved to header tabs, type and folder to the Filter tool, and the 960px column is gone.
 
 2026-11-04: Reconciled replacement-page search navigation, the conditional note-tab strip, centred results, and quiet link/match treatment. Evidence: `1f1d0c9b..d91cd828` and `DESIGN.md` in [[docs/efforts/2026-11-04-15-30-workbench-design-hill-climb|Workbench design hill-climb]], opened retroactively at closure.

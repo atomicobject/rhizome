@@ -164,6 +164,34 @@ describe("content tokens", () => {
   }
 });
 
+describe("sidebar panel tokens", () => {
+  for (const [side, label] of [
+    [0, "light"],
+    [1, "dark"],
+  ] as const) {
+    it(`keep every panel ink at AA on the card and its row fills (${label})`, () => {
+      for (const ink of ["text", "muted", "faint", "risk", "warn"]) {
+        for (const fill of ["bg", "hover", "active"]) {
+          expect(
+            contrast(pick(content, `--panel-${ink}`, side), pick(content, `--panel-${fill}`, side)),
+            `--panel-${ink} on --panel-${fill}`,
+          ).toBeGreaterThanOrEqual(AA);
+        }
+      }
+    });
+  }
+
+  it("gives a panel's own document the card's colours under the chrome names", () => {
+    const own = ruleBody(/^:root\[data-rhizome-panel\]/m);
+    // Every chrome colour a theme sets must be mapped, or an old panel mixes the two.
+    const set = new Set([...theme("graphite").keys(), "--chrome-raised", "--chrome-active"]);
+
+    for (const token of set) {
+      if (token.startsWith("--chrome-")) expect(own).toMatch(new RegExp(`${token}: var\\(--`));
+    }
+  });
+});
+
 describe.each(THEMES.map((option) => option.id))("%s theme", (id) => {
   const tokens = theme(id);
 

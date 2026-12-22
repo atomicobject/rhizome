@@ -105,9 +105,13 @@ function subscribe(listener: () => void) {
  * Add a subtitle, actions, or a switch to the workspace header above this
  * view; null removes them. A note's presentation shows them in the note's
  * control row: the subtitle after its type, the actions after its views.
- * Returns `shown`: false on a standalone page and in a sidebar panel, where no
- * workspace header sits above the view, so the view can draw those controls
- * itself. Labels and values must come from the vault, never sample text.
+ * In a sidebar panel the panel's title row is the header: the subtitle is the
+ * one number it keeps while collapsed ("6 to decide"), and the title actions
+ * are its icon buttons while open. A panel that calls this keeps running while
+ * collapsed, so its number stays current; any other panel pauses.
+ * Returns `shown`: false on a standalone page, and in a panel on versions
+ * before this, so the view can draw those controls itself. Labels and values
+ * must come from the vault, never sample text.
  */
 export function useViewHeader(input: ViewHeaderInput | null): ViewHeaderState {
   const page = usePageBinding();

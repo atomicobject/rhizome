@@ -10,12 +10,6 @@
     display: none;
   }
 
-  .workspace-home__floor,
-  .workspace-home__pairs,
-  .workspace-home__compact {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .notes-shell .ontology-pane__controls {
     flex-wrap: wrap;
     padding-inline: 12px;
@@ -38,9 +32,7 @@
     overflow-wrap: anywhere;
   }
 
-  .search-workspace__result-source > .middle-truncate,
-  .middle-truncate.ontology-pane__toolbar-path > span,
-  .search-workspace__result-source .middle-truncate > span {
+  .middle-truncate.ontology-pane__toolbar-path > span {
     display: inline;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -49,12 +41,8 @@
   .markdown,
   .body-narrative,
   .ontology-pane__title,
-  .search-workspace__result,
   .chat-message,
-  .agent-message,
-  .task-head,
-  .task-run__head,
-  .problem-detail {
+  .agent-message {
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -112,8 +100,7 @@
   .draft-field > :is(textarea, .draft-field__layer),
   .markdown-editor .cm-content,
   .configured-view__search,
-  .configured-view__filter-row :is(input, select),
-  .search-workspace__filters input {
+  .configured-view__filter-row :is(input, select) {
     font-size: 16px;
   }
 
@@ -126,7 +113,6 @@
     grid-template-columns: minmax(0, 1fr) 34%;
   }
 
-  .workspace-home__pin,
   .agent-session__delete,
   .body-section__open,
   .body-disclosure__chevron,
@@ -199,13 +185,11 @@
 
   .graph-container .zoom-btn,
   .chat-pane-actions button,
-  .chat-tabs__close,
-  .workspace-home__pin {
+  .chat-tabs__close {
     min-width: 44px;
     min-height: 44px;
   }
 
-  .workspace-home__button,
   .chat-starters button,
   .agent-composer__bar button,
   .chat-agent-trigger,
@@ -214,45 +198,6 @@
   .configured-view__menu-toggle,
   .configured-view__filter-row :is(select, input, button),
   .configured-card__move-menu button,
-  .search-workspace__filters :is(input, select),
-  .task-back,
-  .task-table__open,
-  .problems-toolbar button,
-  .problems-row {
-    min-height: 44px;
-  }
-
-  .validation-checks__list {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .validation-checks__list li > * {
-    padding-right: 8px;
-    overflow-wrap: anywhere;
-  }
-
-  .task-table {
-    min-width: 640px;
-  }
-
-  .task-table :is(th, td):first-child {
-    width: 180px;
-  }
-  .task-table :is(th, td):nth-child(2) {
-    width: 138px;
-  }
-
-  .task-local__path {
-    max-width: 100%;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .task-button,
-  .task-ghost-button,
-  .task-icon-button,
-  .problems-toolbar :is(select, input),
-  .problem-detail__back,
   .body-section__open,
   .ontology-pane__controls button,
   .configured-view__enum-trigger,
@@ -292,5 +237,12 @@
   .graphql-explorer .graphiql-toolbar button {
     min-width: 44px;
     min-height: 44px;
+  }
+
+  /* Run keeps its 44px target but fills only the middle of the bar. */
+  .graphql-explorer .graphiql-toolbar button.graphiql-execute-button {
+    border: 5px solid transparent;
+    border-radius: 12px;
+    background-clip: padding-box;
   }
 }

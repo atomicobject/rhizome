@@ -5,13 +5,18 @@ import { AGGREGATE, AGGREGATE_PARTS, SCOPE_GROUPS, SUMMARIES } from "./__fixture
 import { TYPE_DOCS } from "./__fixtures__/groups.ts";
 import { aggregatePath, parseAggregate, UNTYPED } from "./aggregate.ts";
 import {
-  declaredRelations,
   edgeKey,
-  groupNodeId,
+  groupBandId,
+  interfaceBandId,
   linkModel,
+  mapNodes,
+  outsideTypes,
+  relationUse,
   scopeModel,
   scopeOf,
+  typeLinks,
   type Scope,
+  type ScopeInput,
   type ScopeModel,
 } from "./scope.ts";
 
@@ -23,23 +28,28 @@ const members =
 
 const pairs = AGGREGATE.links ?? [];
 
-function model(scope: Scope, expanded: string[] = []): ScopeModel {
-  const built = scopeModel({
-    scope,
+function built(input: Partial<ScopeInput> & { scope: Scope }): ScopeModel {
+  const model = scopeModel({
     groups: SCOPE_GROUPS.groups,
     members,
     summaries: SUMMARIES,
-    expanded: new Set(expanded),
+    ...input,
   });
 
-  if (!built) throw new Error("no scope");
+  if (!model) throw new Error("no scope");
 
-  return built;
+  return model;
 }
 
-const planning = model({ kind: "group", group: "Planning" });
+const planning = built({ scope: { kind: "group", group: "Planning" } });
 
-const workspace = model({ kind: "workspace" });
+const workspace = built({ scope: { kind: "workspace" } });
+
+const WORK = interfaceBandId("Work");
+
+const everyBand = () => true;
+
+const openBands = () => false;
 
 it("reads one part per request and leaves the others out", () => {
   expect(aggregatePath("links")).toBe("/api/v1/ontology/shape?parts=links");
@@ -69,20 +79,44 @@ it("maps the view context to a scope", () => {
   expect(scopeOf({ kind: "type", type: "Story" })).toBeNull();
 });
 
-it("models a group's members, an interface standing for its implementors, most records first", () => {
-  expect(planning.nodes.map((node) => [node.id, node.count])).toEqual([
+it("lists a group's types once, an interface's under its band, most notes first", () => {
+  expect(planning.bands).toMatchObject([
+    { id: WORK, label: "Work items", types: ["Story", "Bug"], count: 6, issueCount: 2 },
+  ]);
+  expect(planning.bands[0].members.map((node) => [node.id, node.count])).toEqual([
+    ["Story", 4],
+    ["Bug", 2],
+  ]);
+  expect(planning.loose.map((node) => [node.id, node.count])).toEqual([
     ["Area", 6],
-    ["Work", 6],
     ["Release", 2],
     ["Checklist", 1],
   ]);
-  expect(planning.nodeIndex.get("Work")).toMatchObject({
-    kind: "interface",
-    types: ["Story", "Bug"],
-    issueCount: 2,
-    label: "Work items",
+  expect(planning.families.get("Story")).toEqual([{ name: "Work", label: "Work items" }]);
+  expect(planning.totals).toEqual({ count: 15, issueCount: 2 });
+  expect(planning.untyped).toBeNull();
+});
+
+it("drops a band that would hold one type, and the group's shared label prefix", () => {
+  const story = SCOPE_GROUPS.groups[2].members
+    .flatMap((root) => [root, ...root.children])
+    .find((entry) => entry.name === "Work")!;
+
+  const alone = built({
+    scope: { kind: "group", group: "Solo" },
+    groups: [{ name: "Solo", members: [story] }],
+    members: {
+      ...members,
+      types: new Map([...members.types, ["Bug", { ...members.types.get("Bug")!, count: 0 }]]),
+    },
   });
-  expect(planning.nodesOf.get("Bug")).toEqual(["Work"]);
+
+  expect(alone.bands).toEqual([]);
+  expect(alone.loose.map((node) => node.id)).toEqual(["Story"]);
+  expect(alone.empty.map(({ node }) => node.id)).toEqual(["Bug"]);
+
+  const library = built({ scope: { kind: "group", group: "Library" } });
+  expect(library.loose.map((node) => node.label)).toEqual(["Glossaries", "Memos"]);
 });
 
 it("returns null for a group that no longer exists", () => {
@@ -92,63 +126,66 @@ it("returns null for a group that no longer exists", () => {
       groups: SCOPE_GROUPS.groups,
       members,
       summaries: SUMMARIES,
-      expanded: new Set(),
     }),
   ).toBeNull();
 });
 
-it("leaves embedded types out of a group's members", () => {
-  const other = model({ kind: "group", group: "Other" });
+it("leaves embedded types out, and keeps types without notes apart", () => {
+  const other = built({ scope: { kind: "group", group: "Other" } });
 
-  expect(other.nodes.map((node) => node.id)).toEqual(["Meeting", "Notice"]);
+  expect(other.loose.map((node) => node.id)).toEqual(["Meeting"]);
+  expect(other.empty.map(({ node, group }) => [node.id, group])).toEqual([["Notice", null]]);
   expect(other.types.has("Task")).toBe(false);
 });
 
-it("collapses named groups at All notes and adds ungrouped types and untyped notes", () => {
-  expect(workspace.nodes.map((node) => [node.id, node.count])).toEqual([
-    [UNTYPED, 20],
-    [groupNodeId("Planning"), 15],
-    [groupNodeId("Library"), 5],
-    ["Meeting", 5],
-    [groupNodeId("People"), 2],
-    ["Notice", 0],
+it("bands All notes by named group, then the ungrouped types and the notes without one", () => {
+  expect(workspace.bands.map((band) => [band.id, band.count])).toEqual([
+    [groupBandId("Library"), 5],
+    [groupBandId("People"), 2],
+    [groupBandId("Planning"), 15],
   ]);
-  expect(workspace.sections.map((section) => section.group?.name ?? null)).toEqual([
-    "Library",
-    "People",
-    "Planning",
-    null,
-  ]);
-  expect(workspace.nodesOf.get("Story")).toEqual([groupNodeId("Planning")]);
+  expect(workspace.loose.map((node) => node.id)).toEqual(["Meeting"]);
+  expect(workspace.untyped).toMatchObject({ id: UNTYPED, label: "No type", count: 20 });
+  expect(workspace.groupOf.get("Story")).toBe("Planning");
+  expect(workspace.groupOf.has("Meeting")).toBe(false);
   expect(workspace.types.has("Task")).toBe(false);
 });
 
-it("expands a named group into its members in place", () => {
-  const expanded = model({ kind: "workspace" }, ["Planning"]);
+it("draws a closed band as one node and an open band's types in its place", () => {
+  const ids = (model: ScopeModel, isClosed: Parameters<typeof mapNodes>[1]) =>
+    mapNodes(model, isClosed).map((node) => node.id);
 
-  expect(expanded.nodes.map((node) => node.id)).toEqual([
+  expect(ids(workspace, everyBand)).toEqual([
+    UNTYPED,
+    groupBandId("Planning"),
+    groupBandId("Library"),
+    "Meeting",
+    groupBandId("People"),
+  ]);
+  expect(ids(workspace, (band) => band.id !== groupBandId("Planning"))).toEqual([
     UNTYPED,
     "Area",
-    "Work",
-    groupNodeId("Library"),
+    groupBandId("Library"),
     "Meeting",
-    groupNodeId("People"),
+    "Story",
+    "Bug",
+    groupBandId("People"),
     "Release",
     "Checklist",
-    "Notice",
   ]);
-  expect(expanded.nodeIndex.get("Work")?.group).toBe("Planning");
+  expect(ids(planning, openBands)).toEqual(["Area", "Story", "Bug", "Release", "Checklist"]);
+  expect(ids(planning, everyBand)).toEqual(["Area", WORK, "Release", "Checklist"]);
 });
 
-it("rolls type-pair links up to member edges, self links, and outside neighbors", () => {
-  const links = linkModel(planning, pairs, SUMMARIES);
+it("rolls type-pair links up to the drawn nodes and keeps a node's own links apart", () => {
+  const links = linkModel(mapNodes(planning, everyBand), pairs);
 
   expect(links.edges.map((edge) => [edge.key, edge.links, edge.relation])).toEqual([
-    [edgeKey("Area", "Work"), 6, true],
+    [edgeKey("Area", WORK), 6, true],
     [edgeKey("Checklist", "Release"), 1, true],
-    [edgeKey("Release", "Work"), 1, true],
+    [edgeKey("Release", WORK), 1, true],
   ]);
-  expect(links.edgeIndex.get(edgeKey("Area", "Work"))).toMatchObject({
+  expect(links.edgeIndex.get(edgeKey("Area", WORK))).toMatchObject({
     relationLinks: 5,
     plainLinks: 1,
     fields: [
@@ -156,86 +193,103 @@ it("rolls type-pair links up to member edges, self links, and outside neighbors"
       { type: "Bug", field: "area", count: 1 },
     ],
   });
-  // Bug links to Story inside the Work member, and Area records link to each other.
+  // Bug links to Story inside the Work band, and Area notes link to each other.
   expect([...links.self]).toEqual([
     ["Area", 2],
-    ["Work", 2],
+    [WORK, 2],
   ]);
-  expect(links.outside.map((neighbor) => [neighbor.id, neighbor.label, neighbor.links])).toEqual([
-    [UNTYPED, "Untyped notes", 3],
-    ["Person", "People", 2],
-  ]);
-  expect(links.outside[0].byMember.get("Work")).toBe(3);
+
+  const open = linkModel(mapNodes(planning, openBands), pairs);
+  expect(open.edgeIndex.get(edgeKey("Bug", "Story"))?.links).toBe(2);
 });
 
 it("classifies an edge by whether relation links are at least half of it", () => {
-  const scope = model({ kind: "group", group: "Planning" });
-
-  const links = linkModel(
-    scope,
-    [
-      { a: "Area", b: "Release", links: 4, relationLinks: 2, plainLinks: 2, fields: [] },
-      { a: "Checklist", b: "Release", links: 3, relationLinks: 1, plainLinks: 2, fields: [] },
-    ],
-    SUMMARIES,
-  );
+  const links = linkModel(mapNodes(planning, everyBand), [
+    { a: "Area", b: "Release", links: 4, relationLinks: 2, plainLinks: 2, fields: [] },
+    { a: "Checklist", b: "Release", links: 3, relationLinks: 1, plainLinks: 2, fields: [] },
+  ]);
 
   expect(links.edgeIndex.get(edgeKey("Area", "Release"))?.relation).toBe(true);
   expect(links.edgeIndex.get(edgeKey("Checklist", "Release"))?.relation).toBe(false);
 });
 
-it("keeps a collapsed group's internal links in its hover, not as edges, at All notes", () => {
-  const links = linkModel(workspace, pairs, SUMMARIES);
-  const planningId = groupNodeId("Planning");
+it("keeps a closed group's internal links on its node, not as edges, at All notes", () => {
+  const links = linkModel(mapNodes(workspace, everyBand), pairs);
 
-  expect(links.self.get(planningId)).toBe(12);
-  expect(links.outside).toEqual([]);
+  expect(links.self.get(groupBandId("Planning"))).toBe(12);
   expect(links.edges.map((edge) => [edge.a, edge.b, edge.links, edge.relation])).toEqual([
     ["Meeting", UNTYPED, 6, false],
-    ["Meeting", groupNodeId("People"), 4, false],
-    [UNTYPED, groupNodeId("Planning"), 3, false],
-    [UNTYPED, groupNodeId("Library"), 2, false],
-    [groupNodeId("People"), groupNodeId("Planning"), 2, true],
+    ["Meeting", groupBandId("People"), 4, false],
+    [UNTYPED, groupBandId("Planning"), 3, false],
+    [UNTYPED, groupBandId("Library"), 2, false],
+    [groupBandId("People"), groupBandId("Planning"), 2, true],
   ]);
 });
 
 it("does not draw a type's own links as an edge between two groups that share it", () => {
-  const shared = scopeModel({
+  const shared = built({
     scope: { kind: "workspace" },
     groups: [
       ...SCOPE_GROUPS.groups,
       { name: "Triage", members: [{ ...SCOPE_GROUPS.groups[2].members[0], children: [] }] },
     ],
-    members,
-    summaries: SUMMARIES,
-    expanded: new Set(),
   });
 
-  if (!shared) throw new Error("no scope");
-  const links = linkModel(shared, pairs, SUMMARIES);
+  const links = linkModel(mapNodes(shared, everyBand), pairs);
 
-  expect(shared.nodesOf.get("Story")).toEqual([groupNodeId("Planning"), groupNodeId("Triage")]);
+  expect(
+    shared.bands.filter((band) => band.types.includes("Story")).map((band) => band.id),
+  ).toEqual([groupBandId("Planning"), groupBandId("Triage")]);
   // Area–Story, Area–Bug, and Release–Bug cross from Planning's own types into
   // Triage's; Bug–Story lies inside both groups, so it counts in each and
   // joins neither to the other.
-  expect(links.edgeIndex.get(edgeKey(groupNodeId("Planning"), groupNodeId("Triage")))?.links).toBe(
+  expect(links.edgeIndex.get(edgeKey(groupBandId("Planning"), groupBandId("Triage")))?.links).toBe(
     7,
   );
-  expect(links.self.get(groupNodeId("Triage"))).toBe(2);
-  expect(links.self.get(groupNodeId("Planning"))).toBe(12);
+  expect(links.self.get(groupBandId("Triage"))).toBe(2);
+  expect(links.self.get(groupBandId("Planning"))).toBe(12);
 });
 
-it("marks each declared relation toward another member used or unused", () => {
-  const relations = declaredRelations(planning, TYPE_DOCS, pairs);
+it("lists the types one type links with, and its links among its own notes", () => {
+  expect(typeLinks("Area", pairs)).toMatchObject({
+    own: 2,
+    others: [
+      { type: "Story", links: 5, relation: true, plainLinks: 1 },
+      { type: "Bug", links: 1, relation: true, plainLinks: 0 },
+    ],
+  });
+  expect(typeLinks("Glossary", pairs)).toEqual({ own: 0, others: [] });
+});
+
+it("lists the types outside a group by their links with its own, and none at All notes", () => {
+  expect(outsideTypes(planning, pairs)).toEqual([
+    { type: UNTYPED, links: 3, byMember: [{ type: "Story", links: 3 }] },
+    { type: "Person", links: 2, byMember: [{ type: "Story", links: 2 }] },
+  ]);
+  expect(outsideTypes(workspace, pairs)).toEqual([]);
+});
+
+it("counts the links each relation field makes, unused ones included, broad ones left out", () => {
+  const used = (type: keyof typeof TYPE_DOCS) =>
+    relationUse(TYPE_DOCS[type], pairs, SUMMARIES).map(({ field, count }) => [field, count]);
+
+  expect(used("Release")).toEqual([
+    ["works", 1],
+    ["checklist", 1],
+    ["area", 0],
+  ]);
+  // Memo's only link field is typed by the broad `Note`.
+  expect(used("Memo")).toEqual([]);
+
+  // A relation toward a type written inside other notes has no counted links.
+  const embedded = new Map([
+    ...SUMMARIES,
+    ["Checklist", { ...SUMMARIES.get("Checklist")!, embedded: true }],
+  ]);
 
   expect(
-    relations.map((relation) => [relation.member, relation.field, relation.target, relation.count]),
-  ).toEqual([
-    ["Work", "area", "Area", 5],
-    ["Release", "works", "Work", 1],
-    ["Release", "checklist", "Checklist", 1],
-    ["Release", "area", "Area", 0],
-  ]);
+    relationUse(TYPE_DOCS.Release, pairs, embedded).map((relation) => relation.field),
+  ).not.toContain("checklist");
 });
 
 /** Interfaces IA(A, B) and IB(B, C) in one group, beside a type X that links to B. */
@@ -264,25 +318,7 @@ function overlapping(scope: Scope) {
     gaps: [],
   });
 
-  const figures = {
-    types: new Map(
-      (
-        [
-          ["A", 3, 1],
-          ["B", 2, 2],
-          ["C", 3, 0],
-          ["X", 1, 0],
-        ] as const
-      ).map(([name, count, issues]) => [name, { ...stats(name, count, issues), targetSets: [] }]),
-    ),
-    interfaces: new Map([
-      ["IA", { ...stats("IA", 5, 3), implementors: ["A", "B"] }],
-      ["IB", { ...stats("IB", 5, 2), implementors: ["B", "C"] }],
-    ]),
-    untyped: { count: 0, links: 0 },
-  };
-
-  const built = scopeModel({
+  return built({
     scope,
     groups: [
       {
@@ -294,83 +330,49 @@ function overlapping(scope: Scope) {
         ],
       },
     ],
-    members: figures,
+    members: {
+      types: new Map(
+        (
+          [
+            ["A", 3, 1],
+            ["B", 2, 2],
+            ["C", 3, 0],
+            ["X", 1, 0],
+          ] as const
+        ).map(([name, count, issues]) => [name, { ...stats(name, count, issues), targetSets: [] }]),
+      ),
+      interfaces: new Map([
+        ["IA", { ...stats("IA", 5, 3), implementors: ["A", "B"] }],
+        ["IB", { ...stats("IB", 5, 2), implementors: ["B", "C"] }],
+      ]),
+      untyped: { count: 0, links: 0 },
+    },
     summaries: new Map(),
-    expanded: new Set(),
   });
-
-  if (!built) throw new Error("no scope");
-
-  return built;
 }
 
-it("lets overlapping interfaces both hold a shared implementor and counts it once in totals", () => {
+it("lets overlapping interfaces both hold a shared type and counts it once in totals", () => {
   const ops = overlapping({ kind: "group", group: "Ops" });
 
-  expect(ops.nodeIndex.get("IB")).toMatchObject({ types: ["B", "C"], count: 5 });
-  expect(ops.nodesOf.get("B")).toEqual(["IA", "IB"]);
+  expect(ops.bands.map((band) => [band.id, band.types, band.count])).toEqual([
+    [interfaceBandId("IA"), ["A", "B"], 5],
+    [interfaceBandId("IB"), ["B", "C"], 5],
+  ]);
   expect(ops.totals).toEqual({ count: 9, issueCount: 3 });
-
-  const links = linkModel(
-    ops,
-    [{ a: "B", b: "X", links: 1, relationLinks: 1, plainLinks: 0, fields: [] }],
-    new Map(),
-  );
-
-  expect(links.edgeIndex.get(edgeKey("IA", "X"))?.links).toBe(1);
-  expect(links.edgeIndex.get(edgeKey("IB", "X"))?.links).toBe(1);
-
-  const collapsed = overlapping({ kind: "workspace" }).nodeIndex.get(groupNodeId("Ops"));
-
-  expect(collapsed).toMatchObject({ count: 9, issueCount: 3 });
-});
-
-it("resolves a relation declared toward an interface to the members holding its implementors", () => {
-  const groups = [
-    {
-      name: "Ship",
-      members: SCOPE_GROUPS.groups[2].members
-        .flatMap((root) => [root, ...root.children])
-        .filter((entry) => entry.name === "Release" || entry.name === "Story")
-        .map((entry) => ({ ...entry, children: [] })),
-    },
-    { name: "Library", members: SCOPE_GROUPS.groups[0].members },
-  ];
-
-  // A vault that declares `Note` as an interface still keeps broad `Note` fields out.
-  const figures = {
-    ...members,
-    interfaces: new Map([
-      ...members.interfaces,
-      [
-        "Note",
-        { ...members.interfaces.get("Work")!, name: "Note", implementors: ["Memo", "Glossary"] },
-      ],
-    ]),
-  };
-
-  const scoped = (group: string) => {
-    const built = scopeModel({
-      scope: { kind: "group", group },
-      groups,
-      members: figures,
-      summaries: SUMMARIES,
-      expanded: new Set(),
-    });
-
-    if (!built) throw new Error("no scope");
-
-    return built;
-  };
-
-  // Release.works is typed by the Work interface; Story implements it, and no Release links a Story.
+  // Two open bands hold B, and the map draws it once.
   expect(
-    declaredRelations(scoped("Ship"), TYPE_DOCS, pairs).map((relation) => [
-      relation.member,
-      relation.field,
-      relation.target,
-      relation.count,
-    ]),
-  ).toEqual([["Release", "works", "Story", 0]]);
-  expect(declaredRelations(scoped("Library"), TYPE_DOCS, pairs)).toEqual([]);
+    mapNodes(ops, openBands)
+      .map((node) => node.id)
+      .sort(),
+  ).toEqual(["A", "B", "C", "X"]);
+
+  const links = linkModel(mapNodes(ops, everyBand), [
+    { a: "B", b: "X", links: 1, relationLinks: 1, plainLinks: 0, fields: [] },
+  ]);
+
+  expect(links.edgeIndex.get(edgeKey(interfaceBandId("IA"), "X"))?.links).toBe(1);
+  expect(links.edgeIndex.get(edgeKey(interfaceBandId("IB"), "X"))?.links).toBe(1);
+  expect(overlapping({ kind: "workspace" }).bands).toMatchObject([
+    { id: groupBandId("Ops"), count: 9, issueCount: 3 },
+  ]);
 });

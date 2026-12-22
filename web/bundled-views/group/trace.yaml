@@ -9,3 +9,5 @@ mount:
   kind: group
   group: "*"
   order: 2
+params:
+  - { name: open, kind: string }

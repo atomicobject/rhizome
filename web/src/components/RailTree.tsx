@@ -50,17 +50,30 @@ export function withoutEmptyViewDuplicates(
   });
 }
 
-export type RailDepthStyle = CSSProperties & { "--ontology-type-depth": number };
+type RailRowStyle = CSSProperties & {
+  "--ontology-type-depth": number;
+  "--rail-count-digits"?: number;
+};
 
-export function railDepthStyle(depth: number): RailDepthStyle {
-  return { "--ontology-type-depth": depth };
+/** A type's colour for its dot; the stylesheet lifts it off the sidebar. */
+export const railDotStyle = (color: string): CSSProperties & { "--rail-dot": string } => ({
+  "--rail-dot": color,
+});
+
+/** A row's indent and, where a caret sits beside its count, the room the count takes. */
+export function railDepthStyle(depth: number, count?: number): RailRowStyle {
+  const style: RailRowStyle = { "--ontology-type-depth": depth };
+
+  if (count !== undefined) style["--rail-count-digits"] = Math.max(3, String(count).length);
+
+  return style;
 }
 
 function isExpandedMap(value: unknown): value is Record<string, boolean> {
   return isJsonObject(value) && Object.values(value).every(isBoolean);
 }
 
-// Sections and type groups stay the way the user left them across reloads.
+// What the user opened or closed stays that way across reloads.
 function readExpanded(key: string): Record<string, boolean> {
   try {
     return decodeJson(window.localStorage.getItem(key), isExpandedMap) ?? {};
@@ -94,7 +107,6 @@ const ICONS = {
   clock: "M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 4.5V8l2.5 1.5",
   alert: "M8 2.5 14 13H2zM8 6.5v3M8 11.25v.01",
   edit: "M10.5 2.5 13.5 5.5 6 13H3v-3zM9 4l3 3",
-  view: "M2.5 3.5h11v9h-11zM2.5 6.5h11M6.5 6.5v6",
   pin: "M5.5 2.5h5M6.5 2.5v4l-2 3h7l-2-3v-4M8 9.5v4",
   atlas:
     "M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM2 8h12M8 2c1.7 1.6 2.5 3.6 2.5 6S9.7 12.4 8 14M8 2C6.3 3.6 5.5 5.6 5.5 8s.8 4.4 2.5 6",
@@ -180,8 +192,11 @@ export type RailExpansion = {
 };
 
 /**
- * A sidebar's remembered expansion (under `storageKey`, opening the selected
- * type's ancestors) and its roving focus. Spread `railProps` on the rail.
+ * A sidebar's expansion and its roving focus. What the user opens or closes is
+ * remembered under `storageKey`. The current page's ancestors open by
+ * themselves and stay open until reload, so moving between pages never
+ * collapses rows under the pointer, and a rail does not fill up with groups
+ * that were only passed through. Spread `railProps` on the rail.
  */
 export function useRail(
   storageKey: string | null,
@@ -189,8 +204,14 @@ export function useRail(
   selectedType: string | null,
   extraActiveAncestors: readonly string[] = [],
   activeSelectionKey: string | null = null,
+  /** Changes when rows outside the type tree arrive, such as views and pins. */
+  arrivalKey = "",
 ) {
-  const [expanded, setExpanded] = useState(() => (storageKey ? readExpanded(storageKey) : {}));
+  const [{ byHand, revealed }, setExpansion] = useState(() => ({
+    byHand: storageKey ? readExpanded(storageKey) : {},
+    revealed: new Set<string>(),
+  }));
+
   const railRef = useRef<HTMLElement>(null);
   const lastFocused = useRef<HTMLElement | null>(null);
 
@@ -203,28 +224,29 @@ export function useRail(
   }, [groups, selectedType, extraActiveAncestors]);
 
   useEffect(() => {
-    setExpanded((current) => {
-      const next = { ...current };
-      let changed = false;
+    setExpansion((current) => {
+      const closed = activeAncestorKey
+        .split("\n")
+        .filter((key) => key && !(current.byHand[key] ?? current.revealed.has(key)));
 
-      for (const key of activeAncestorKey.split("\n")) {
-        if (!key || next[key]) continue;
-        next[key] = true;
-        changed = true;
-      }
+      if (closed.length === 0) return current;
+      const kept = Object.entries(current.byHand).filter(([key]) => !closed.includes(key));
 
-      return changed ? next : current;
+      return {
+        byHand: Object.fromEntries(kept),
+        revealed: new Set([...current.revealed, ...closed]),
+      };
     });
   }, [activeAncestorKey, selectedType, activeSelectionKey]);
   useEffect(() => {
     if (!storageKey) return;
 
     try {
-      window.localStorage.setItem(storageKey, JSON.stringify(expanded));
+      window.localStorage.setItem(storageKey, JSON.stringify(byHand));
     } catch {
       // Browser storage is optional; the rail keeps its state until reload.
     }
-  }, [expanded, storageKey]);
+  }, [byHand, storageKey]);
 
   // Roving focus: one row is tabbable, the last one focused while it is still
   // shown, else the current row, else the first.
@@ -242,10 +264,32 @@ export function useRail(
     for (const row of rows) row.tabIndex = row === tabbable ? 0 : -1;
   });
 
-  const isExpanded = (key: string, openByDefault = false) => expanded[key] ?? openByDefault;
+  // The current row stays in sight, clear of the fade, as the page changes, rows
+  // arrive above it, or a panel below takes height. New counts leave the
+  // reader's scrolling alone.
+  const groupCount = groups.length;
+
+  useEffect(() => {
+    const rail = railRef.current;
+
+    if (!rail || typeof ResizeObserver === "undefined") return;
+
+    const observer = new ResizeObserver(() =>
+      rail
+        .querySelector<HTMLElement>(`${ROW}[aria-current="page"]`)
+        ?.scrollIntoView?.({ block: "nearest" }),
+    );
+
+    observer.observe(rail);
+
+    return () => observer.disconnect();
+  }, [groupCount, arrivalKey, revealed, activeAncestorKey, selectedType, activeSelectionKey]);
+
+  const isExpanded = (key: string, openByDefault = false) =>
+    byHand[key] ?? (revealed.has(key) || openByDefault);
 
   const toggle = (key: string, open = isExpanded(key)) =>
-    setExpanded((current) => ({ ...current, [key]: !open }));
+    setExpansion((current) => ({ ...current, byHand: { ...current.byHand, [key]: !open } }));
 
   const railProps = {
     ref: railRef,
@@ -323,10 +367,11 @@ export function RailFolder({
           aria-label={ariaLabel}
           onClick={onToggle}
         >
-          <span className="notes-left-rail__type-slot" aria-hidden="true">
-            <DisclosureChevron open={open} />
+          <span className="ontology-type-row__label" title={text}>
+            {text}
           </span>
-          <span className="ontology-type-row__label">{text}</span>
+          {/* A chevron leads a group and follows a folder in one, so the two never look alike. */}
+          <DisclosureChevron open={open} />
         </button>
       </div>
       {open && children}
@@ -337,12 +382,12 @@ export function RailFolder({
 /** A collapsible section header with its caret inside, such as Views. */
 export function RailSectionHeader({
   open,
+  label: text,
   onToggle,
-  children,
 }: {
   open: boolean;
+  label: string;
   onToggle: () => void;
-  children: ReactNode;
 }) {
   return (
     <div className="ontology-type-row-wrap notes-left-rail__section">
@@ -356,7 +401,9 @@ export function RailSectionHeader({
         <span className="ontology-type-row__collapse" aria-hidden="true">
           <DisclosureChevron open={open} />
         </span>
-        {children}
+        <span className="ontology-type-row__label" title={text}>
+          {text}
+        </span>
       </button>
     </div>
   );
@@ -376,10 +423,7 @@ export type TypeTreeProps = {
   /** With this, a group header selects the group and its caret toggles it. */
   onSelectGroup?: (group: string) => void;
   activeGroup?: string | null;
-  /**
-   * Extra rows above a group's types; a group with them starts open and folds
-   * its types into a closed Types folder.
-   */
+  /** Extra rows above a group's types, which then fold into a closed Types folder. */
   groupContent?: (group: string, label: string) => ReactNode;
   /** A control at the end of each selectable type or interface row, such as Pin. */
   rowAction?: (name: string, label: string) => ReactNode;
@@ -437,23 +481,23 @@ export function TypeTree({
     const key = `node:${item.name}`;
     const hasChildren = node.children.length > 0;
     const expandedNode = isExpanded(key);
-    const depthStyle: RailDepthStyle = { "--ontology-type-depth": depth };
 
     return (
       <div
         className={`ontology-type-group${hasChildren ? "" : " ontology-type-group--leaf"}`}
         key={item.name}
       >
-        <div className="ontology-type-row-wrap" style={depthStyle}>
-          {hasChildren ? (
+        <div
+          className="ontology-type-row-wrap"
+          style={railDepthStyle(depth, hasChildren && showCounts ? item.count : undefined)}
+        >
+          {hasChildren && (
             <RailCaret
               open={expandedNode}
               name={label(item)}
               onToggle={() => toggle(key, expandedNode)}
               asRow={disabled}
             />
-          ) : (
-            <span className="ontology-type-row__collapse-spacer" aria-hidden="true" />
           )}
           <button
             type="button"
@@ -472,10 +516,12 @@ export function TypeTree({
             <span className="notes-left-rail__type-slot" aria-hidden="true">
               <span
                 className="notes-left-rail__type-dot"
-                style={{ background: typeAccentColor(item.name) }}
+                style={railDotStyle(typeAccentColor(item.name))}
               />
             </span>
-            <span className="ontology-type-row__label">{label(item)}</span>
+            <span className="ontology-type-row__label" title={label(item)}>
+              {label(item)}
+            </span>
             <ValidationIssueBadge
               count={typeIssues}
               health={health}
@@ -497,7 +543,7 @@ export function TypeTree({
     const key = `group:${group.name}`;
     const displayName = groupLabel(group);
     const content = groupContent?.(group.name, displayName);
-    const expandedGroup = isExpanded(key, defaultExpandGroups || Boolean(content));
+    const expandedGroup = isExpanded(key, defaultExpandGroups);
     const typesKey = `types:${group.name}`;
     const typesOpen = isExpanded(typesKey);
 
@@ -521,13 +567,17 @@ export function TypeTree({
               aria-current={activeGroup === group.name ? "page" : undefined}
               onClick={() => onSelectGroup(group.name)}
             >
-              {displayName}
+              <span className="ontology-type-row__label" title={displayName}>
+                {displayName}
+              </span>
             </button>
           </div>
         ) : (
-          <RailSectionHeader open={expandedGroup} onToggle={() => toggle(key, expandedGroup)}>
-            {displayName}
-          </RailSectionHeader>
+          <RailSectionHeader
+            open={expandedGroup}
+            label={displayName}
+            onToggle={() => toggle(key, expandedGroup)}
+          />
         )}
         {expandedGroup && content}
         {expandedGroup &&

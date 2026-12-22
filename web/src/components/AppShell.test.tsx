@@ -103,7 +103,10 @@ describe("AppShell", () => {
 
   it("uses the Tasks workspace count without loading task state on Notes or opening a second chat", async () => {
     statusReplies({ vaultName: "testvault", vaultPath: "/tmp/x" });
-    http.json("GET", "/api/tasks", reportFixture()).json("GET", "/api/tasks/state", stateFixture());
+    http
+      .json("GET", "/api/tasks", reportFixture())
+      .json("GET", "/api/tasks/state", stateFixture())
+      .json("GET", "/api/tasks/runs", { runs: [] });
     render(<AppShell />);
     await screen.findByRole("navigation", { name: "Primary" });
     expect(http.count("GET", "/api/tasks/state")).toBe(0);
@@ -959,7 +962,8 @@ describe("AppShell", () => {
     it("opens Tasks on the app's section command and reports it", async () => {
       http
         .json("GET", "/api/tasks", reportFixture())
-        .json("GET", "/api/tasks/state", stateFixture());
+        .json("GET", "/api/tasks/state", stateFixture())
+        .json("GET", "/api/tasks/runs", { runs: [] });
       render(<AppShell />);
 
       await send({ command: "section", section: "tasks" });
@@ -967,7 +971,7 @@ describe("AppShell", () => {
       await waitFor(() => expect(report()).toMatchObject({ v: 1, section: "tasks", search: "" }));
       expect(report().paneCollapsed).toBeUndefined();
       expect(report().pick).toBeUndefined();
-      expect(await screen.findByRole("table")).toHaveTextContent("Docs drift check");
+      await waitFor(() => expect(screen.getByRole("table")).toHaveTextContent("Docs drift check"));
     });
 
     it("reports the task items that need the person from any section", async () => {

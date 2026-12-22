@@ -126,7 +126,7 @@ What the reader gets:
 
 **`LeafAction`** is an action with its label and a key. The key works anywhere in the list, so give `Enter` to the one that opens the record. **`Ask`** takes the record to Rhizome chat as a draft, or copies the request where there is no chat. Use one for each leaf, instead of a `SendToChatButton` on every row.
 
-**`Answer`** goes above the column head when recorded data gives a verdict: the verdict, then the fact that qualifies it. Never a score, and never a row of figures.
+**`Answer`** goes above the column head when recorded data gives a verdict: the verdict, then the fact that qualifies it. Never a score, and never a row of figures. `after` adds a line under it, and `action` a button at its end, such as "Check again". The Ledger's `foot` is one line under the list, level with the leaf's actions.
 
 ```tsx
 <Ledger answer={problems === 0 && <Answer verdict="Nothing needs attention." mark={<Mark fill="done" color="var(--success)" label="All clear" />}>{total} records checked.</Answer>} … />
@@ -138,11 +138,24 @@ What the reader gets:
 {rows.length === 0 && <Empty title="No open decisions">Decisions an effort leaves open appear here. The last one closed on {lastClosed}.</Empty>}
 ```
 
+**`RecordLedger`** is a record's own page: a `Masthead` over a `Ledger` of the record's parts, with the open part in the leaf. It takes every `Ledger` prop and `masthead`. The masthead holds `kind`, `title`, the answer as its children, up to six short `facts`, and an optional `figure` across the page, such as a bar of stages. On a narrow page it scrolls away with the list.
+
+```tsx
+<RecordLedger
+  masthead={
+    <Masthead kind="Effort" title={effort.name} facts={[{ label: "Status", value: effort.status }]}>
+      <p><b>Landed 3 days ago.</b> Two checks still wait.</p>
+    </Masthead>
+  }
+  label="Parts of this effort" columns={[{ label: "Part" }]} selection={selection} leaf={leaf}
+>{rows}</RecordLedger>
+```
+
 `status={sectionStatus(...)}` on the Ledger draws loading rows and a failed read with Retry. `partial` is a sentence for a read that came back incomplete, above the rows that did arrive; pass `onRetry` with it. Check `typedRootCoverage(data)` before you say there is nothing.
 
 ## A sidebar panel
 
-**`Panel`**, **`PanelSection`**, **`PanelRow`**, and **`PanelFooter`** draw a panel view (`mount: { kind: panel }`) in the panel's own colors, light and dark. Lead with the work in hand, leave out a section with nothing in it and what the open page already shows, and end with one line of upkeep. No row is highlighted, since the sidebar already marks the open page.
+**`Panel`**, **`PanelSection`**, **`PanelRow`**, and **`PanelFooter`** draw a panel view (`mount: { kind: panel }`) in the panel's own colors, light and dark. Lead with the work in hand, leave out a section with nothing in it and what the open page already shows, and end with one line of upkeep. No row is highlighted, since the sidebar already marks the open page. A row's `mark` is optional: pass `null` to keep its column where other rows have one, and `label` when the row's words alone do not name it.
 
 ```tsx
 <Panel label="In hand">
@@ -153,6 +166,8 @@ What the reader gets:
   <PanelFooter><NodeLink node={upkeep.ref}>12 stories to settle</NodeLink></PanelFooter>
 </Panel>
 ```
+
+A panel can also hold **`PanelFind`** (a search field that stays in sight; Enter calls `onSubmit`), **`PanelGroup`** (a list that starts closed, around a `ul` of rows or more groups), and **`PanelMessage`** (an empty state or a read under way, and with `tone="risk"` a read that failed, where `onRetry` adds Retry). Put controls and the collapsed number in the title row with `useViewHeader` ([Kit API](kit-api.md)).
 
 ## Check it
 

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { Fragment, useState, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { Band, Card, Empty, Flag, Row, RowAction } from "./rows";
+import { Answer, Band, Card, Empty, Flag, Row, RowAction } from "./rows";
 import { Ledger, type LedgerProps } from "./Ledger";
 import { Leaf, LeafAction } from "./Leaf";
 import { useLedgerSelection } from "./useLedgerSelection";
@@ -219,6 +219,16 @@ describe("Ledger on a narrow page", () => {
     expect(leafTitle()).toBe("Leaf r3");
   });
 
+  it("opens the full record with Enter from the page that just opened", () => {
+    setWidth(390);
+    const onOpen = vi.fn();
+    render(<List onOpen={onOpen} />);
+
+    fireEvent.click(screen.getByRole("link", { name: "Row r3" }));
+    press("Enter");
+    expect(onOpen).toHaveBeenCalledWith("r3", { beside: false });
+  });
+
   it("goes back to the row it came from, by Back and by Escape", () => {
     setWidth(390);
     const { container } = render(<List />);
@@ -322,6 +332,39 @@ describe("Ledger states", () => {
   });
 });
 
+describe("What sits around the rows", () => {
+  it("keeps the line under the list and the answer's action out of the table", () => {
+    const onCheck = vi.fn();
+
+    render(
+      <List
+        answer={
+          <Answer
+            verdict="Nothing needs fixing."
+            action={
+              <button type="button" onClick={onCheck}>
+                Check again
+              </button>
+            }
+          >
+            All 4 efforts were checked.
+          </Answer>
+        }
+        foot={<a href="#all">In this vault</a>}
+      />,
+    );
+
+    const table = screen.getByRole("table", { name: "Efforts" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(onCheck).toHaveBeenCalled();
+    expect(within(table).queryByRole("button", { name: "Check again" })).toBeNull();
+    expect(screen.getByRole("link", { name: "In this vault" }).closest("table, .rz-sheet")).toBe(
+      null,
+    );
+  });
+});
+
 describe("Row and Band", () => {
   it("lets the title run on over empty cells and keeps later cells in their columns", () => {
     render(
@@ -380,6 +423,18 @@ describe("Row and Band", () => {
     expect(head.getAttribute("aria-sort")).toBe("descending");
     fireEvent.click(within(head).getByRole("button"));
     expect(onSort).toHaveBeenCalled();
+  });
+
+  it("reads out an answer that follows work in progress, and no other", () => {
+    const { rerender } = render(<Answer verdict="Nothing waits on you." />);
+
+    expect(screen.queryByRole("status")).toBeNull();
+    rerender(
+      <Answer live verdict="44 issues">
+        in 7 files.
+      </Answer>,
+    );
+    expect(screen.getByRole("status").textContent).toBe("44 issues in 7 files.");
   });
 });
 

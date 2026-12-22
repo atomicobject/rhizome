@@ -1,10 +1,16 @@
 import type { TypeDoc } from "@rhizome/kit";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 
 import { jsonReply } from "../../src/test/fakeFetch";
 import { RECORDS_DATA, TYPE_DOCS } from "./__fixtures__/groups.ts";
-import { groupRoutes, renderGroupView } from "./__fixtures__/harness.tsx";
+import {
+  groupRoutes,
+  leaf,
+  ledgerHeads,
+  openRow,
+  renderGroupView,
+} from "./__fixtures__/harness.tsx";
 import { isJsonObject, type JsonValue } from "./api.ts";
 
 const loadSections = () => import("./sections.tsx");
@@ -72,16 +78,15 @@ for (const kind of ["scalar", "section"] as const) {
 
       if (view === "Trace") {
         fireEvent.click(await screen.findByRole("radio", { name: /^Work items/ }));
+        await waitFor(() => expect(ledgerHeads()[0]).toBe("Work items"));
       }
 
       for (const [title, summary] of [
         ["Checkout redesign", storyText],
         ["Tax rounding", bugText],
       ]) {
-        const row = (await screen.findByRole("button", { name: title })).closest("tr");
-
-        if (!row) throw new Error(`missing row for ${title}`);
-        expect(within(row).getByText(summary)).toBeVisible();
+        openRow(title);
+        expect(within(leaf()).getByText(summary)).toBeVisible();
       }
     });
   }

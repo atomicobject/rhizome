@@ -10,6 +10,33 @@ const CHECK_LABELS = new Map([
   ["identifiers", "Identifiers"],
 ]);
 
+/** What each check looks for, from the checks themselves (pkg/validate). */
+const CHECK_HELP = new Map([
+  ["ontology", "Checks the schema, and each typed note against it."],
+  [
+    "identifiers",
+    "Checks the integrity of preferred identifiers, such as one that two notes claim.",
+  ],
+  ["broken_links", "Looks for links to notes, headings and blocks that do not exist."],
+  ["link_hygiene", "Checks that links between notes use a form Obsidian can follow."],
+  ["query_recipes", "Checks the saved ontology queries."],
+  ["views", "Checks the configured views."],
+  ["skill_overlays", "Checks the vault's overlays for the bundled skills."],
+  ["tasks", "Checks the scheduled task files."],
+  ["modules", "Looks for module folders with an invalid or reserved name."],
+  ["actions", "Checks the actions that modules declare."],
+  ["code_frontmatter", "Checks that note frontmatter parses, with its code anchors."],
+  ["code_anchors", "Checks that the code anchors in notes match code."],
+  ["companion_docs", "Checks that the companion documents the schema names exist."],
+  ["frozen_scope_drift", "Looks for specs that changed after a live effort froze its scope."],
+  [
+    "fragile_external_link",
+    "Looks for links to a heading in another note, which break when the heading changes.",
+  ],
+  ["orphan_block_ids", "Looks for block identifiers that no link uses."],
+  ["placeholder_links", "Lists links to notes that have never existed."],
+]);
+
 const ISSUE_LABELS = new Map([
   ["broken_link", "Broken link"],
   ["inverse_mismatch", "Missing inverse link"],
@@ -106,7 +133,11 @@ const ISSUE_HELP = new Map<string, IssueHelp>([
 ]);
 
 export function checkLabel(check: string) {
-  return CHECK_LABELS.get(check) ?? check.replaceAll("_", " ");
+  return CHECK_LABELS.get(check) ?? humanizeName(check);
+}
+
+export function checkHelp(check: string): string | undefined {
+  return CHECK_HELP.get(check);
 }
 
 export function issueLabel(code?: string) {
