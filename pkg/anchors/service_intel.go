@@ -1527,7 +1527,7 @@ func matchesTailQualifier(anchorPath, qualifier string) bool {
 	if wantDir == "" {
 		return true
 	}
-	dir := filepath.ToSlash(filepath.Dir(anchorPath)) // Dir returns backslashes on Windows.
+	dir := filepath.Dir(anchorPath)
 	// Require a directory boundary match to reduce false positives.
 	if strings.Contains(dir, "/"+wantDir) || strings.HasSuffix(dir, wantDir) {
 		return true

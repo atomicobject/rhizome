@@ -493,7 +493,7 @@ func TestService_IntelNoteExtraction_StoresMentionsEdges(t *testing.T) {
 	}
 	refresh("# Foo\nSee @elsewhere.types.Item\n")
 	require.Zero(t, mentions())
-	refresh("# Foo\nSee @embeddings.codeindex.types.Item\n")
+	refresh("# Foo\nSee [Item](pkg/embeddings/codeindex/types.go#Item)\n")
 	require.Equal(t, 1, mentions())
 
 	// A failed lookup must not read as a note without mentions.
