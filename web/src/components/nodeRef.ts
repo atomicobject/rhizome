@@ -38,12 +38,3 @@ export function nodeRefMatches(
     subscribed.structuralFingerprint === candidate.structuralFingerprint
   );
 }
-
-/** Where an edit to a node addresses it. */
-export function nodeRefPath(ref?: NodeRef): string {
-  if (!ref?.notePath) return "";
-
-  if (ref.fragment) return `${ref.notePath}#${ref.fragment}`;
-
-  return ref.notePath;
-}

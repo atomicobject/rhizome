@@ -2822,8 +2822,9 @@ function recordWithField(
   name: string,
   value: string,
   capability: Record<string, string | boolean>,
+  fragment = "^T-1",
 ) {
-  const ref = { ref: "note.md#^T-1", kind: "EMBEDDED", notePath: "note.md", fragment: "^T-1" };
+  const ref = { ref: `note.md#${fragment}`, kind: "EMBEDDED", notePath: "note.md", fragment };
 
   const field = {
     name,
@@ -3021,6 +3022,48 @@ it("follows Mark done and Reopen before the server answers each one", () => {
   reopenAndRedo(stagedRead, done);
   expect(screen.getByRole("button", { name: /Reopen/ })).toBeInTheDocument();
   expect(editor()).toHaveValue("true");
+
+  // Items without a block ID are named by offset. Once an edit moves one item to
+  // where the other was, that name matches the other's staged edit too.
+  const item = (structuralFingerprint: string) => {
+    const read = recordWithField("done", "false", checkbox, "item-130");
+
+    return {
+      ...read,
+      node: {
+        ...read.node,
+        ref: { ...read.node.ref, nodeId: "note.md#item-130", structuralFingerprint },
+      },
+    };
+  };
+
+  rerender(pane(item("second"), []));
+  const second = click(/Mark done/);
+  rerender(pane(item("second"), second));
+  expect(screen.getByRole("button", { name: /Reopen/ })).toBeInTheDocument();
+  // The server's answer keeps the path and adds the fingerprint of the item it
+  // found.
+  const answered = [{ ...second[0], structuralFingerprint: "second" }];
+  rerender(pane(item("second"), answered));
+  expect(screen.getByRole("button", { name: /Reopen/ })).toBeInTheDocument();
+
+  for (const staged of [second, answered]) {
+    rerender(pane(item("first"), staged));
+    expect(screen.getByRole("button", { name: /Mark done/ })).toBeInTheDocument();
+    expect(editor()).toHaveValue("false");
+
+    // Marking this one done keeps the other's edit.
+    const both = click(/Mark done/, staged);
+    expect(both).toHaveLength(2);
+    expect(both[0]).toEqual(staged[0]);
+    rerender(pane(item("first"), both));
+    expect(screen.getByRole("button", { name: /Reopen/ })).toBeInTheDocument();
+
+    // The server can find the other item at that offset in the file.
+    rerender(pane(item("first"), [{ ...both[1], structuralFingerprint: "second" }]));
+    expect(screen.getByRole("button", { name: /Mark done/ })).toBeInTheDocument();
+    rerender(pane(item("first"), staged));
+  }
 });
 
 describe("note body retention", () => {

@@ -23,7 +23,6 @@ import {
   isEnumField,
 } from "./ontologyFieldPicking";
 import { humanizeName } from "../lib/labels";
-import { nodeRefPath } from "./nodeRef";
 import { notifyDesktopViewState } from "./desktopHost";
 
 const DETAIL_DISCLOSURE_KEY_PREFIX = "rhizome:ontology-properties:details:v1:";
@@ -533,4 +532,12 @@ function linkedText(text: string, links: PropertyLinks): ReactNode[] {
   parts.push(text.slice(last));
 
   return parts;
+}
+
+function nodeRefPath(ref?: NodeRef): string {
+  if (!ref?.notePath) return "";
+
+  if (ref.fragment) return `${ref.notePath}#${ref.fragment}`;
+
+  return ref.notePath;
 }

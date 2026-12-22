@@ -17,6 +17,7 @@ import { createPortal } from "react-dom";
 import type { ExtraProps, Components as MarkdownComponents } from "react-markdown";
 import type {
   NodeLocator,
+  NodeRef,
   NodeStatus,
   NodeWorkspace,
   OntologyEditOp,
@@ -46,13 +47,14 @@ import { operationKey } from "./editing/editSessionState";
 import { EmptyNarrativeEditor, SourceEditor } from "./editing/SourceEditor";
 import type { BodyRenderContext } from "./body/registry";
 import type { NoteTabContext, NoteViewMode } from "./noteTabContext";
-import { canonicalNodeRefKey, nodeRefPath } from "./nodeRef";
+import { canonicalNodeRefKey } from "./nodeRef";
 import {
   changedCollections,
   changedFields,
   isTouched,
   sessionStateLabel,
-  stagedFieldValue,
+  stagedFieldOp,
+  stagedOpValue,
 } from "../staging/stagedState";
 import { HTMLNoteViewer } from "./HTMLNoteViewer";
 import { NoteMarkdown } from "./markdown/NoteMarkdown";
@@ -262,6 +264,20 @@ function mergeStatus(base: NodeStatus, patch: Partial<NodeStatus>): NodeStatus {
 
 function isCheckbox(node: WorkspaceFieldNode): boolean {
   return effectiveFieldCapability(node).sourceKind === "CHECKBOX";
+}
+
+/**
+ * Whether an edit that matches this node changes it. An item without a block ID
+ * is named by its offset, which another item can take once the note changes, so
+ * only its fingerprint tells. The server's answer has the fingerprint of the item
+ * it will change; until then the edit's path has the one that was clicked.
+ */
+function isOwnEdit(op: OntologyEditOp, ref: NodeRef | undefined): boolean {
+  if (!ref?.fragment?.startsWith("item-")) return true;
+
+  return op.structuralFingerprint
+    ? op.structuralFingerprint === ref.structuralFingerprint
+    : op.path === publicWorkspaceRef(ref);
 }
 
 function applyDirtyToFieldNodes(
@@ -1110,9 +1126,12 @@ export function OntologyNotePane({
 
   const checkboxName = readFieldNodes.find(isCheckbox)?.field.name;
 
-  const stagedDone = checkboxName
-    ? stagedFieldValue(editSession, stagedTarget, checkboxName)
-    : null;
+  const matchingEdit = checkboxName ? stagedFieldOp(editSession, stagedTarget, checkboxName) : null;
+
+  const doneEdit =
+    matchingEdit && isOwnEdit(matchingEdit, canonicalWorkspace?.node.ref) ? matchingEdit : null;
+
+  const stagedDone = doneEdit ? String(stagedOpValue(doneEdit) ?? false) : undefined;
 
   // An edit back to the file's value ends with nothing staged, while this
   // workspace can still have the value staged before it. The file's value holds
@@ -1123,9 +1142,10 @@ export function OntologyNotePane({
     fileValue: string | undefined;
   } | null>(null);
 
-  if (stagedDone) {
-    const inFile = stagedDone.expected?.kind === "scalar" ? stagedDone.expected.scalar : "false";
-    const fileValue = String(stagedDone.value) === inFile ? inFile : undefined;
+  if (doneEdit) {
+    const expected = doneEdit.expected?.field;
+    const inFile = expected?.kind === "scalar" ? expected.scalar : "false";
+    const fileValue = stagedDone === inFile ? inFile : undefined;
 
     if (lastStaged?.workspace !== canonicalWorkspace || lastStaged.fileValue !== fileValue) {
       setLastStaged({ workspace: canonicalWorkspace, fileValue });
@@ -1135,7 +1155,7 @@ export function OntologyNotePane({
   // A record shows as done when it is clicked, not when the server has staged
   // the edit and answered a read that includes it.
   const shownDone =
-    stagedDone?.value ??
+    stagedDone ??
     (lastStaged?.workspace === canonicalWorkspace ? lastStaged?.fileValue : undefined);
 
   // Canonical field-node graph (with schema typeName + enumValues) feeds the
@@ -1145,7 +1165,7 @@ export function OntologyNotePane({
       applyDirtyToFieldNodes(readFieldNodes, changedFieldNames).map((node) =>
         shownDone === undefined || node.field.name !== checkboxName || !isCheckbox(node)
           ? node
-          : { ...node, field: { ...node.field, values: [String(shownDone)] } },
+          : { ...node, field: { ...node.field, values: [shownDone] } },
       ),
     [changedFieldNames, checkboxName, readFieldNodes, shownDone],
   );
@@ -2184,9 +2204,8 @@ export function OntologyNotePane({
   const setDone = (next: boolean) => {
     if (!checkbox || !nodeRef) return;
 
-    // The path the property panel uses, so either control replaces the other's edit.
     const op = buildFieldEditOp(
-      nodeRefPath(nodeRef),
+      publicWorkspaceRef(nodeRef),
       nodeRef.nodeId,
       checkbox,
       { kind: "scalar", scalar: String(next) },
