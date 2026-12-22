@@ -8,11 +8,11 @@ import (
 )
 
 func replaceFile(source, destination string) error {
-	_, err := replaceFileOutcome(source, destination, nil)
+	_, err := replaceFileOutcome(source, destination, nil, syncDirectory)
 	return err
 }
 
-func replaceFileOutcome(source, destination string, beforeSync func() error) (bool, error) {
+func replaceFileOutcome(source, destination string, beforeSync func() error, sync func(string) error) (bool, error) {
 	if err := os.Rename(source, destination); err != nil {
 		return false, err
 	}
@@ -21,5 +21,5 @@ func replaceFileOutcome(source, destination string, beforeSync func() error) (bo
 			return true, err
 		}
 	}
-	return true, syncDirectory(filepath.Dir(destination))
+	return true, sync(filepath.Dir(destination))
 }
