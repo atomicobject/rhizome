@@ -116,6 +116,7 @@ export function OverviewTab({
   const bare = rows.filter(unsupported);
   // The questions are read on their own, so what they cannot say is left unsaid.
   const known = gating.data && !gating.data.incomplete.length;
+  const whole = known && !partial;
   const notes = [
     partial,
     gating.error && `The open questions could not be read: ${gating.error.message}`,
@@ -123,7 +124,7 @@ export function OverviewTab({
   ].filter(Boolean);
   const uncited = bare.length
     ? `${plural(bare.length, "record")} that could cite a claim ${bare.length === 1 ? "cites" : "cite"} none.`
-    : "Every record that can cite a claim cites at least one.";
+    : !partial && "Every record that can cite a claim cites at least one.";
   const due = HORIZONS.flatMap((h) => {
     const n = rows.filter((r) => r.horizon === h).length;
     return n ? `${n} for ${h}` : [];
@@ -185,7 +186,7 @@ export function OverviewTab({
               {uncited}
             </Answer>
           )}
-          {!known && !gating.isPending && <Answer verdict={uncited} />}
+          {!known && !gating.isPending && uncited && <Answer verdict={uncited} />}
           {tools}
         </>
       }
@@ -196,8 +197,10 @@ export function OverviewTab({
         </span>
       }
     >
-      <Empty title="Nothing holds the model up">
-        Every record that can cite a claim cites at least one, and no open question gates a record.
+      <Empty title={whole ? "Nothing holds the model up" : "Nothing found in what was read"}>
+        {whole
+          ? "Every record that can cite a claim cites at least one, and no open question gates a record."
+          : "Not every question and record was read, so something may still hold the model up."}
       </Empty>
     </ModelLedger>
   );
