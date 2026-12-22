@@ -276,6 +276,7 @@ func TestNoteCreateRedirectsUnusualLinks(t *testing.T) {
 		legacy        bool
 	}{
 		"encoded path": {map[string]string{"a.md": "[x](Gamma%20Ray.md)\n"}, "Gamma Ray.md", "# G\n", false},
+		"encoded name in a folder with a percent sign": {map[string]string{"100%/a.md": "[x](Gamma%20Ray.md)\n"}, "100%/Gamma Ray.md", "# G\n", false},
 		"first valid note of an extension": {map[string]string{
 			"broken.json": "{", "report.json.md": "# R\n", "a.html": `<!doctype html><title>A</title><a href="report.json">r</a>`,
 		}, "other.json", `{"title": "Data"}`, false},
@@ -307,6 +308,7 @@ func TestNoteCreateRedirectsUnusualLinks(t *testing.T) {
 			result, _ := f.publishCounted(t, "notes/"+tc.created)
 			ackAll(t, f, result.DerivedWork)
 			f.requireMatchesRebuild(t, tc.notes, name)
+			require.Contains(t, result.Notes.ChangedPaths, "notes/"+tc.created)
 
 			// The next create is scoped again, whatever the first one needed.
 			tc.notes["next.md"] = "# Next\n"
