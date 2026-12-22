@@ -178,7 +178,7 @@ func TestDiscoverAdmitsTheSymlinkedNotesObsidianDiscoveryAdmits(t *testing.T) {
 
 // Validation indexes what obsidian.DiscoverFiles returns. A system context note
 // that ownership discovery leaves out is retired and re-added on every start.
-func TestDiscoverAdmitsSystemContextNotesOutsideTheSelection(t *testing.T) {
+func TestDiscoverKeepsSystemContextNotesOutsideTheSelection(t *testing.T) {
 	root := t.TempDir()
 	for _, name := range []string{"notes/a.md", "src/CONTEXT.md", "src/other.md", "private/CONTEXT.md", "private/secret.md", "node_modules/pkg/CONTEXT.md", ".kb/CONTEXT.md", ".kb/log.md", ".kb/other.md"} {
 		abs := filepath.Join(root, filepath.FromSlash(name))
@@ -188,19 +188,45 @@ func TestDiscoverAdmitsSystemContextNotesOutsideTheSelection(t *testing.T) {
 	runtime, err := builtin.NewRuntime()
 	require.NoError(t, err)
 	definition := obsidian.VaultDefinition{Root: root, Includes: []string{"notes/**/*.md", ".kb/log.md"}, Excludes: []string{"private"}}
-	indexed := []paths.NotePath{"private/CONTEXT.md", "private/gone/CONTEXT.md", "private/secret.md"}
-	snapshot, err := Discover(t.Context(), DiscoveryInput{VaultDefinition: definition, Registry: runtime.Registry(), PersistedNotePaths: indexed})
-	require.NoError(t, err)
-	var notes []string
-	for _, candidate := range snapshot.PresentNoteCandidates() {
-		notes = append(notes, candidate.Path.String())
+	discover := func(t *testing.T, definition obsidian.VaultDefinition, indexed ...paths.NotePath) (present, retired []string) {
+		t.Helper()
+		snapshot, err := Discover(t.Context(), DiscoveryInput{VaultDefinition: definition, Registry: runtime.Registry(), PersistedNotePaths: indexed})
+		require.NoError(t, err)
+		for _, candidate := range snapshot.PresentNoteCandidates() {
+			present = append(present, candidate.Path.String())
+		}
+		for _, candidate := range snapshot.OwnershipChangeCandidates() {
+			if candidate.PreviousOwner == notediscovery.Note {
+				retired = append(retired, candidate.Path.String())
+			}
+		}
+		return present, retired
 	}
-	want, err := obsidian.DiscoverFiles(definition)
+	validated, err := obsidian.DiscoverFiles(definition)
 	require.NoError(t, err)
-	require.ElementsMatch(t, []string{".kb/CONTEXT.md", ".kb/log.md", "notes/a.md", "private/CONTEXT.md", "src/CONTEXT.md"}, want)
-	require.ElementsMatch(t, want, notes)
+	outside := []string{".kb/CONTEXT.md", ".kb/log.md", "notes/a.md", "src/CONTEXT.md"}
+	require.ElementsMatch(t, append([]string{"private/CONTEXT.md"}, outside...), validated)
 
-	fresh, err := Discover(t.Context(), DiscoveryInput{VaultDefinition: definition, Registry: runtime.Registry()})
-	require.NoError(t, err)
-	require.Len(t, fresh.PresentNoteCandidates(), len(want)-1, "an excluded folder is not walked again for notes validation will add")
+	t.Run("added below an excluded folder", func(t *testing.T) {
+		present, retired := discover(t, definition)
+		require.ElementsMatch(t, outside, present, "validation finds it, so the excluded tree is not walked twice")
+		require.Empty(t, retired)
+		present, retired = discover(t, definition, "private/CONTEXT.md")
+		require.ElementsMatch(t, validated, present, "once indexed it stays")
+		require.Empty(t, retired)
+	})
+	t.Run("deleted below an excluded folder", func(t *testing.T) {
+		present, retired := discover(t, definition, "private/gone/CONTEXT.md")
+		require.ElementsMatch(t, outside, present)
+		require.Equal(t, []string{"private/gone/CONTEXT.md"}, retired)
+	})
+	t.Run("folder becomes excluded, then included", func(t *testing.T) {
+		present, retired := discover(t, definition, "private/CONTEXT.md", "private/secret.md")
+		require.ElementsMatch(t, validated, present)
+		require.Equal(t, []string{"private/secret.md"}, retired)
+		open := definition
+		open.Excludes = nil
+		present, _ = discover(t, open)
+		require.ElementsMatch(t, validated, present)
+	})
 }
