@@ -180,8 +180,11 @@
   font-weight: 400;
 }
 
-/* The leaf's foot has the record's own Edit fields, also before it has loaded. */
-.notes-shell__frame:has([role="tabpanel"]:not([hidden], [aria-hidden="true"]) .record-page)
+/* The leaf's foot has the record's own Edit fields, also before it has loaded.
+   A note that did not open has nothing to edit. */
+.notes-shell__frame:has(
+    [role="tabpanel"]:not([hidden], [aria-hidden="true"]) :is(.record-page, .note-failure)
+  )
   .notes-shell__tabs-row
   .ontology-edit-toggle {
   display: none;

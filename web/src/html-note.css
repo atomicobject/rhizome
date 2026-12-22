@@ -321,7 +321,7 @@ button.html-note-viewer__ghost svg {
   container: note-main / inline-size;
 }
 
-@container note-main (max-width: 820px) {
+@container note-main (max-width: 900px) {
   .ontology-pane__html-head .ontology-pane__toolbar-path {
     display: none;
   }
