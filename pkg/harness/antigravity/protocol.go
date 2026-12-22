@@ -1,6 +1,10 @@
 package antigravity
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/atomicobject/rhizome/pkg/vault/version"
+)
 
 type rpcMessage struct {
 	JSONRPC string          `json:"jsonrpc,omitempty"`
@@ -39,6 +43,12 @@ type clientInfo struct {
 	Name    string `json:"name"`
 	Title   string `json:"title,omitempty"`
 	Version string `json:"version"`
+}
+
+// rhizomeClient identifies Rhizome and its real build version, as ACP's
+// initialize asks of clients.
+func rhizomeClient() clientInfo {
+	return clientInfo{Name: "rhizome", Title: "Rhizome", Version: version.Version}
 }
 
 type initializeResponse struct {
