@@ -187,14 +187,22 @@ func TestItemEditTargetsTheItemThePageShowed(t *testing.T) {
 		f.mustStage(f.read().set("Bravo", 0, "priority", "low"))
 		require.Equal(t, alpha+"  priority:: high\n"+done("Bravo")+"  priority:: low\n", f.save())
 	})
-	t.Run("a page that has not read the last edit", func(t *testing.T) {
+	t.Run("a page that shows the note the edits start from", func(t *testing.T) {
 		f := newItemEditFixture(t, alpha+bravo)
 		page := f.read()
 		f.mustStage(page.set("Alpha", 0, "priority", "high"))
-		_, err := f.stage(page.markDone("Bravo"))
-		require.ErrorContains(t, err, "reload")
-		f.mustStage(f.read().markDone("Bravo"))
+		f.mustStage(page.markDone("Bravo"))
 		require.Equal(t, alpha+"  priority:: high\n"+done("Bravo"), f.save())
+	})
+	t.Run("a page that has not read the last edit", func(t *testing.T) {
+		f := newItemEditFixture(t, alpha+bravo+todo("Zulu1"))
+		f.mustStage(f.read().set("Alpha", 0, "priority", "high"))
+		page := f.read()
+		f.mustStage(page.set("Bravo", 0, "priority", "low"))
+		_, err := f.stage(page.markDone("Zulu1"))
+		require.ErrorContains(t, err, "reload")
+		f.mustStage(f.read().markDone("Zulu1"))
+		require.Equal(t, alpha+"  priority:: high\n"+bravo+"  priority:: low\n"+done("Zulu1"), f.save())
 	})
 	t.Run("Mark done is taken back", func(t *testing.T) {
 		f := newItemEditFixture(t, alpha+bravo)
@@ -210,6 +218,22 @@ func TestItemEditTargetsTheItemThePageShowed(t *testing.T) {
 		reopened := f.mustStage(f.read().set("Bravo", 0, "done", "false"))
 		require.Len(t, reopened.Ops, 1)
 		require.Equal(t, alpha+"  priority:: high\n"+bravo, f.save())
+	})
+	t.Run("undo after a sibling was inserted on disk", func(t *testing.T) {
+		f := newItemEditFixture(t, alpha+bravo)
+		f.mustStage(f.read().markDone("Bravo"))
+		f.write(yanke + alpha + bravo)
+		reopened := f.mustStage(f.read().set("Bravo", 0, "done", "false"))
+		require.Empty(t, reopened.Ops)
+		require.Equal(t, yanke+alpha+bravo, f.items())
+	})
+	t.Run("an offset without source evidence", func(t *testing.T) {
+		f := newItemEditFixture(t, alpha+bravo)
+		op := f.read().markDone("Bravo")
+		op.Expected = nil
+		_, err := f.stage(op)
+		require.ErrorContains(t, err, "reload")
+		require.Equal(t, alpha+bravo, f.items())
 	})
 	t.Run("two items trade texts", func(t *testing.T) {
 		f := newItemEditFixture(t, todo("Alpha")+"  priority:: no\n"+todo("Alpha")+"  priority:: ok\n")
@@ -238,15 +262,48 @@ func TestItemEditTargetsTheItemThePageShowed(t *testing.T) {
 		f.mustStage(page.markDone("Bravo"))
 		require.Equal(t, alpha+"  priority:: high\n"+done("Bravo"), f.save())
 	})
+	t.Run("a stale click cannot follow swapped text to another item", func(t *testing.T) {
+		f := newItemEditFixture(t, alpha+bravo)
+		page := f.read()
+		f.write(bravo + alpha)
+		_, err := f.stage(page.markDone("Bravo"))
+		require.ErrorContains(t, err, "reload")
+		require.Equal(t, bravo+alpha, f.items())
+	})
+	t.Run("the path and offset disagree", func(t *testing.T) {
+		f := newItemEditFixture(t, alpha+bravo)
+		page := f.read()
+		op := page.markDone("Bravo")
+		op.NodeID = page.markDone("Alpha").NodeID
+		_, err := f.stage(op)
+		require.ErrorContains(t, err, "reload")
+		require.Equal(t, alpha+bravo, f.items())
+	})
+	t.Run("a pending click in the browser backup is not a saved target", func(t *testing.T) {
+		f := newItemEditFixture(t, alpha+bravo+todo("Zulu1"))
+		staged := f.mustStage(f.read().markDone("Zulu1"))
+		click := f.read().markDone("Bravo")
+		require.True(t, f.srv.deleteOntologyEditSession(f.sessionID))
+		f.write(yanke + alpha + bravo + todo("Zulu1"))
+		_, err := f.srv.stageOntologyEditSessionResponse(context.Background(), f.sessionID, OntologyEditSessionStageRequest{
+			Ops: []OntologyEditOp{click},
+			Snapshot: &OntologyEditSessionSnapshot{
+				Version: 3, SessionID: f.sessionID, Ops: append(staged.Ops, click),
+				BaseDocuments: staged.BaseDocuments, BaseFingerprints: staged.BaseFingerprints,
+			},
+		})
+		require.ErrorContains(t, err, "reload")
+		require.Equal(t, yanke+alpha+bravo+done("Zulu1"), f.save())
+	})
 	t.Run("the server forgot the session", func(t *testing.T) {
 		f := newItemEditFixture(t, alpha+bravo)
 		staged := f.mustStage(f.read().set("Alpha", 0, "priority", "high"))
-		page := f.read()
+		click := f.read().markDone("Bravo")
 		require.True(t, f.srv.deleteOntologyEditSession(f.sessionID))
 		_, err := f.srv.stageOntologyEditSessionResponse(context.Background(), f.sessionID, OntologyEditSessionStageRequest{
-			Ops: []OntologyEditOp{page.markDone("Bravo")},
+			Ops: []OntologyEditOp{click},
 			Snapshot: &OntologyEditSessionSnapshot{
-				Version: 3, SessionID: f.sessionID, Ops: staged.Ops,
+				Version: 3, SessionID: f.sessionID, Ops: append(staged.Ops, click),
 				BaseDocuments: staged.BaseDocuments, BaseFingerprints: staged.BaseFingerprints,
 			},
 		})
@@ -260,6 +317,14 @@ func TestItemEditTargetsTheItemThePageShowed(t *testing.T) {
 		resent, err := f.srv.stageOntologyEditSessionResponse(context.Background(), f.sessionID, OntologyEditSessionStageRequest{Ops: staged.Ops, Replace: true})
 		require.NoError(t, err)
 		require.Equal(t, staged.Ops, resent.Ops)
+		require.Equal(t, alpha+"  priority:: high\n"+done("Bravo"), f.save())
+	})
+	t.Run("an offset in the path alone", func(t *testing.T) {
+		f := newItemEditFixture(t, alpha+bravo)
+		f.mustStage(f.read().set("Alpha", 0, "priority", "high"))
+		op := f.read().markDone("Bravo")
+		op.Path, op.NodeID = op.NodeID, ""
+		f.mustStage(op)
 		require.Equal(t, alpha+"  priority:: high\n"+done("Bravo"), f.save())
 	})
 	t.Run("a block ID names its item in any text", func(t *testing.T) {
