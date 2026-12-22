@@ -231,12 +231,10 @@ func DiscoverScoped(ctx context.Context, input DiscoveryInput, requested []paths
 	for _, scope := range scopes {
 		name := filepath.Join(vaultPaths.Root(), filepath.FromSlash(scope.String()))
 		if link, err := os.Lstat(name); err == nil && link.Mode()&fs.ModeSymlink != 0 {
-			if target, err := os.Stat(name); err != nil || !target.IsDir() {
-				if err := discoverSymlinkedNote(ctx, selector, scope, candidates); err != nil {
-					return Snapshot{}, err
-				}
-				continue
+			if err := discoverSymlinkedNote(ctx, selector, scope, candidates); err != nil {
+				return Snapshot{}, err
 			}
+			continue
 		}
 		abs, err := vaultPaths.Abs(scope)
 		if err != nil {
@@ -385,12 +383,12 @@ func discoverFile(ctx context.Context, selector Selector, abs string, entry fs.D
 // obsidian.DiscoverFiles does. Without it, validation adds the note, the next
 // full walk retires it, and every start repeats a complete publication.
 func discoverSymlinkedNote(ctx context.Context, selector Selector, rel paths.RelPath, candidates map[string]Candidate) error {
-	root := selector.vaultPaths.Root()
-	if !obsidian.SymlinkStaysInside(root, rel.String()) {
+	target, inside := obsidian.SymlinkTargetInside(selector.vaultPaths.Root(), rel.String())
+	if !inside {
 		return nil
 	}
 	statStarted := time.Now()
-	info, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel.String())))
+	info, err := os.Stat(target)
 	indexingperf.ObserveLatency(ctx, indexingperf.FsStat, time.Since(statStarted))
 	if err != nil || !info.Mode().IsRegular() {
 		return nil
@@ -399,11 +397,7 @@ func discoverSymlinkedNote(ctx context.Context, selector Selector, rel paths.Rel
 	if err != nil || selection.Owner != notediscovery.Note {
 		return err
 	}
-	absPath, err := selector.vaultPaths.Abs(rel)
-	if err != nil || absPath == "" {
-		return fmt.Errorf("resolve ownership candidate %q: %w", rel, err)
-	}
-	candidates[selection.Path.String()] = Candidate{Path: selection.Path, Owner: selection.Owner, Provider: selection.Provider, Present: true, AbsPath: absPath, ModTime: info.ModTime().Unix(), Size: info.Size()}
+	candidates[selection.Path.String()] = Candidate{Path: selection.Path, Owner: selection.Owner, Provider: selection.Provider, Present: true, AbsPath: paths.AbsPath(target), ModTime: info.ModTime().Unix(), Size: info.Size()}
 	return nil
 }
 

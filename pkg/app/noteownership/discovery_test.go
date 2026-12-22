@@ -128,6 +128,7 @@ func TestDiscoverAdmitsTheSymlinkedNotesObsidianDiscoveryAdmits(t *testing.T) {
 		"escape.md":     filepath.Join(outside, "secret.md"),
 		"missing.md":    "nowhere.md",
 		"src/linked.go": "real.go",
+		"folder":        "src",
 	} {
 		if err := os.Symlink(target, filepath.Join(root, filepath.FromSlash(link))); err != nil {
 			t.Skipf("symlinks unavailable: %v", err)
@@ -158,7 +159,7 @@ func TestDiscoverAdmitsTheSymlinkedNotesObsidianDiscoveryAdmits(t *testing.T) {
 	require.ElementsMatch(t, want, owned(full, notediscovery.Note))
 	require.Equal(t, []string{"src/real.go"}, owned(full, notediscovery.Code))
 
-	scoped, err := DiscoverScoped(t.Context(), input, []paths.RelPath{"linked.md", "escape.md", "missing.md", "src/linked.go"})
+	scoped, err := DiscoverScoped(t.Context(), input, []paths.RelPath{"linked.md", "escape.md", "missing.md", "src/linked.go", "folder"})
 	require.NoError(t, err)
 	require.Equal(t, []string{"linked.md"}, owned(scoped, notediscovery.Note))
 	require.Empty(t, owned(scoped, notediscovery.Code))
