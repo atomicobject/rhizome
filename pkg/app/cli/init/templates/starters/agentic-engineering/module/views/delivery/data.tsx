@@ -102,20 +102,34 @@ export function usePortfolio() {
 
 /** What the live read said about itself, as one sentence each for Git and for pull requests. */
 export type LiveRead = {
+  /** Nothing to show yet: neither a fresh answer nor the last one. */
   pending: boolean;
+  /** The last answer shows while a fresh one is read, so it may be out of date. */
+  last: boolean;
   git: string | null;
   gh: string | null;
 };
 
-/** Work on branches, worktrees and pull requests, from the in-flight action. */
+/**
+ * Work on branches, worktrees and pull requests, from the in-flight action. GitHub takes a second or
+ * more, so the action's last answer places records until the fresh one arrives.
+ */
 export function useLive(enabled = true, every = 60_000) {
   const query = useActionQuery<NonNullable<Live>>(
     "agentic-engineering/in-flight",
     {},
     { enabled, refetchInterval: every, retry: false },
   );
+  const waiting = enabled && query.isPending;
+  const last = useActionQuery<Live>(
+    "agentic-engineering/in-flight",
+    { last: true },
+    { enabled: waiting, refetchInterval: false, retry: false },
+  );
+  const live = query.data ?? (waiting ? last.data : null) ?? null;
   const read: LiveRead = {
-    pending: enabled && query.isPending,
+    pending: waiting && !live,
+    last: waiting && live !== null,
     git: null,
     gh: null,
   };
@@ -124,7 +138,7 @@ export function useLive(enabled = true, every = 60_000) {
     else if (!query.data?.read.git) read.git = query.data?.read.reason ?? "Git was not read";
     else if (!query.data.read.gh) read.gh = query.data.read.reason ?? "gh not found";
   }
-  return { query, live: query.data ?? null, read };
+  return { query, live, read };
 }
 
 /** Landing commits and release tags, from the history action. */
@@ -201,6 +215,7 @@ export function useDelivery(
     !query.error &&
     partial.length === 0 &&
     !live.read.pending &&
+    !live.read.last &&
     !live.read.git &&
     !live.live?.refs.some((ref) => ref.unread);
   return { query, ctx, notices, leftOut, live, history, pending, whole };

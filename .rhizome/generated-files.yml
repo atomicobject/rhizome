@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.60.0
   channel: dev
-  commit: 319a04952
+  commit: 55b0adb42
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -128,15 +128,15 @@ written:
   .rhizome/modules/agentic-engineering/actions/effort-close.yaml: 43f62bdae7f71f84
   .rhizome/modules/agentic-engineering/actions/effort-new.yaml: dc6b35de4eb6bfa0
   .rhizome/modules/agentic-engineering/actions/history.yaml: 3e53edc4d81f7294
-  .rhizome/modules/agentic-engineering/actions/in-flight.yaml: 15dfe2b135d64da1
+  .rhizome/modules/agentic-engineering/actions/in-flight.yaml: 09133a68403043ff
   .rhizome/modules/agentic-engineering/actions/settle.yaml: 84ba659f62fac3b2
   .rhizome/modules/agentic-engineering/actions/show.yaml: b2d333dd94e50857
   .rhizome/modules/agentic-engineering/actions/status.yaml: 1882e4732e3adb86
   .rhizome/modules/agentic-engineering/ontology/spec-driven.graphql: 959af6f692ef13f2
   .rhizome/modules/agentic-engineering/recipes/spec-driven.yaml: 5d05f3be408b677a
   .rhizome/modules/agentic-engineering/scripts/drift.mjs: 874f8db8775af1e6
-  .rhizome/modules/agentic-engineering/scripts/history.mjs: bdf2b8a7b36617dc
-  .rhizome/modules/agentic-engineering/scripts/in-flight.mjs: 2f718bdd4d8de681
+  .rhizome/modules/agentic-engineering/scripts/history.mjs: 4dadc116b2fead1d
+  .rhizome/modules/agentic-engineering/scripts/in-flight.mjs: d14cb5c8031e57bc
   .rhizome/modules/agentic-engineering/scripts/lib/git.mjs: cef77ec8c5a7af5a
   .rhizome/modules/agentic-engineering/scripts/show.mjs: d69a132053f096f5
   .rhizome/modules/agentic-engineering/scripts/status.mjs: 3a3f4e9aee6841a1
@@ -150,7 +150,7 @@ written:
   .rhizome/modules/agentic-engineering/views/delivery/branch-effort.tsx: 75cce86ba0b44534
   .rhizome/modules/agentic-engineering/views/delivery/branch-effort.yaml: 6c351c8c2ef73b0d
   .rhizome/modules/agentic-engineering/views/delivery/compare.tsx: c80346966e7c75a7
-  .rhizome/modules/agentic-engineering/views/delivery/data.tsx: 56a814085019ab84
+  .rhizome/modules/agentic-engineering/views/delivery/data.tsx: e8279aa47c6e0bf2
   .rhizome/modules/agentic-engineering/views/delivery/decisions.tsx: bd6019ffab45fbf2
   .rhizome/modules/agentic-engineering/views/delivery/decisions.yaml: 12f64191bb458a81
   .rhizome/modules/agentic-engineering/views/delivery/delivery.css: c79edd9f6ca50953
@@ -160,7 +160,7 @@ written:
   .rhizome/modules/agentic-engineering/views/delivery/effort.tsx: 699dcb384f056e06
   .rhizome/modules/agentic-engineering/views/delivery/evidence.tsx: c05d7047af8fd2ea
   .rhizome/modules/agentic-engineering/views/delivery/experience.yml: 6732ef66171a24de
-  .rhizome/modules/agentic-engineering/views/delivery/home.tsx: a9964d399e1b0359
+  .rhizome/modules/agentic-engineering/views/delivery/home.tsx: 92f7f6b275a5d22b
   .rhizome/modules/agentic-engineering/views/delivery/home.yaml: d50f51fef763e1c3
   .rhizome/modules/agentic-engineering/views/delivery/inflight.tsx: 40d52b068f5e8b7f
   .rhizome/modules/agentic-engineering/views/delivery/leaves.tsx: dfe855770077aa2f

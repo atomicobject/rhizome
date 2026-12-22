@@ -6,12 +6,13 @@
 // more than BULK_EFFORTS effort records at once (an import or a history rewrite), says nothing about
 // when those efforts landed or closed: their entries keep the commit but carry `date: null`, the commit
 // date as `committed`, and a `bulk` reason. `github` is origin's GitHub repository page, when origin is
-// on GitHub, so a view can link a recorded pull request number.
+// on GitHub, so a view can link a recorded pull request number. The answer is a function of the default
+// tip, the tags, and origin, so it is kept until one of them changes.
 //
 //   node .rhizome/modules/agentic-engineering/scripts/history.mjs < /dev/null
 
-import { frozenSections, recordKind, snapshot, workLogClosure } from './in-flight.mjs';
-import { EFFORTS_DIR, catFile, defaultBranch, git, isGitRepo, isMain, runAction } from './lib/git.mjs';
+import { CACHE_VERSION, frozenSections, recordKind, snapshot, workLogClosure } from './in-flight.mjs';
+import { EFFORTS_DIR, cache, catFile, defaultBranch, git, isGitRepo, isMain, runAction } from './lib/git.mjs';
 
 const TAG_LIMIT = 50;
 /** Tags that name a release: v1.2.3 or 1.2.3, without a pre-release suffix. */
@@ -24,6 +25,12 @@ export function history(root) {
   if (!isGitRepo(root)) return { read: { git: false, reason: 'not a Git repository' }, defaultBranch: null, efforts: {}, closures: {}, onDefault: {}, tags: [] };
   const base = defaultBranch(root);
   if (!base) return { read: { git: false, reason: 'no default branch found' }, defaultBranch: null, efforts: {}, closures: {}, onDefault: {}, tags: [] };
+  const tagLines = git(root, ['for-each-ref', '--sort=-creatordate', `--count=${TAG_LIMIT}`, '--format=%(refname:short)%09%(creatordate:iso-strict)%09%(*objectname)%(objectname)', 'refs/tags']);
+  const github = githubOrigin(root);
+  // Deepening a shallow clone adds history under the same tip, so its answer is never kept.
+  const store = git(root, ['rev-parse', '--is-shallow-repository']).trim() === 'false' ? cache(root, 'history') : null;
+  const key = JSON.stringify([CACHE_VERSION, base.name, base.tip, github, tagLines]);
+  if (store?.data.key === key) return store.data.answer;
   // `-m` with `--first-parent` diffs a merge against its first parent on every Git version.
   const log = extra => git(root, ['-c', 'core.quotepath=false', 'log', '--first-parent', '-m', '--no-renames', '--name-only', ...extra, '--format=%x00%H%x09%P%x09%cI%x09%s', base.tip, '--', EFFORTS_DIR]);
   // Newest commit first, so the first one seen for a path is the one the current file descends from.
@@ -36,14 +43,15 @@ export function history(root) {
     const status = name => { const obj = blobs.get(name); return obj?.type === 'blob' ? snapshot(name.slice(name.indexOf(':') + 1), obj.data.toString('utf8')).status : null; };
     return commits.map(c => ({ ...c, paths: c.paths.filter(p => status(`${c.sha}:${p}`) === 'complete' && status(`${c.sha}^:${p}`) !== 'complete') }));
   });
-  const tags = git(root, ['for-each-ref', '--sort=-creatordate', `--count=${TAG_LIMIT}`, '--format=%(refname:short)%09%(creatordate:iso-strict)%09%(*objectname)%(objectname)', 'refs/tags'])
-    .split('\n').filter(Boolean).map(line => {
-      const [name, date, sha] = line.split('\t');
-      return { name, date, sha: sha.slice(0, 40), release: RELEASE_TAG.test(name) };
-    });
+  const tags = tagLines.split('\n').filter(Boolean).map(line => {
+    const [name, date, sha] = line.split('\t');
+    return { name, date, sha: sha.slice(0, 40), release: RELEASE_TAG.test(name) };
+  });
   const onDefault = defaultEfforts(root, base.tip);
   for (const path of Object.keys(closures)) if (onDefault[path]?.status !== 'complete') delete closures[path];
-  return { read: { git: true, reason: null }, defaultBranch: base.name, defaultTip: base.tip, github: githubOrigin(root), efforts, closures, onDefault, tags };
+  const answer = { read: { git: true, reason: null }, defaultBranch: base.name, defaultTip: base.tip, github, efforts, closures, onDefault, tags };
+  store?.save({ key, answer });
+  return answer;
 }
 
 /** origin's repository page (`https://github.com/owner/repo`) when origin is on GitHub, else null. */
