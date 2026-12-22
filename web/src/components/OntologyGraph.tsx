@@ -128,12 +128,15 @@ function PinchZoom() {
     const { domNode } = store.getState();
 
     const onWheel = (event: WheelEvent) => {
-      if (!event.ctrlKey || !domNode) return;
+      // A pinch is always in pixels; React Flow keeps wheels that report lines.
+      if (!event.ctrlKey || event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL || !domNode) return;
       event.preventDefault();
       event.stopPropagation();
       const { minZoom, maxZoom } = store.getState();
       const { x, y, zoom: from } = getViewport();
-      const zoom = Math.min(maxZoom, Math.max(minZoom, from * 2 ** (-event.deltaY * 0.02)));
+      // A pinch moves a few pixels at a time. A mouse notch is about 120, and still zooms one step.
+      const delta = Math.min(12, Math.max(-12, event.deltaY));
+      const zoom = Math.min(maxZoom, Math.max(minZoom, from * 2 ** (-delta * 0.02)));
       const bounds = domNode.getBoundingClientRect();
 
       // The point under the fingers stays put.

@@ -74,19 +74,23 @@ describe("OntologyAtlasHome", () => {
     });
     const before = viewport();
 
-    const pinch = createEvent.wheel(container.querySelector(".react-flow__pane")!, {
-      ctrlKey: true,
-      deltaY: 50,
-      clientX: 200,
-      clientY: 150,
-    });
+    const pane = container.querySelector(".react-flow__pane")!;
+    const at = { ctrlKey: true, clientX: 200, clientY: 150 };
+    const pinch = createEvent.wheel(pane, { ...at, deltaY: 10 });
 
-    fireEvent(container.querySelector(".react-flow__pane")!, pinch);
+    fireEvent(pane, pinch);
 
     expect(pinch.defaultPrevented).toBe(true);
-    await waitFor(() => expect(viewport().zoom).toBeCloseTo(before.zoom / 2));
-    expect(viewport().x).toBeCloseTo((200 + before.x) / 2);
-    expect(viewport().y).toBeCloseTo((150 + before.y) / 2);
+    const ratio = 2 ** -0.2;
+    await waitFor(() => expect(viewport().zoom).toBeCloseTo(before.zoom * ratio));
+    expect(viewport().x).toBeCloseTo(200 - (200 - before.x) * ratio);
+    expect(viewport().y).toBeCloseTo(150 - (150 - before.y) * ratio);
+
+    // One mouse notch is a step, not a leap across the whole range.
+    const pinched = viewport().zoom;
+    fireEvent.wheel(pane, { ...at, deltaY: -120 });
+    await waitFor(() => expect(viewport().zoom).toBeGreaterThan(pinched));
+    expect(viewport().zoom).toBeLessThan(pinched * 1.25);
   });
 
   it("clears obsolete cards during schema refresh and resets a removed focus", async () => {
