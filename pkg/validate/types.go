@@ -336,9 +336,9 @@ type RunContext struct {
 	// postcheckPaths is ScanOptions.postcheckPaths for the running suite; nil
 	// means every note is in scope.
 	postcheckPaths map[string]struct{}
-	// postApply marks a check after a repair. Only the repaired paths were
-	// re-indexed, so no sync has vouched for the rest of the vault.
-	postApply bool
+	// acceptedSources holds notemeta.Indexer.AcceptedSourceHashes for the run.
+	// Without it, a capture projects every note in full.
+	acceptedSources map[string]string
 }
 
 // inPostcheckScope reports whether findings about any of notePaths belong in

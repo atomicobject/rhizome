@@ -9,6 +9,7 @@ import (
 
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/paths"
+	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
@@ -30,10 +31,26 @@ type NoteLinkSource struct {
 	FragmentTargets []noteformat.FragmentTargetFact
 }
 
-// BuildNoteLinkSources reads every selected note once, in path order. Pass
-// indexed only when a metadata sync has just accepted every selected note: the
-// cheaper projection it allows does not detect a note with invalid structure.
-func (i Indexer) BuildNoteLinkSources(ctx context.Context, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, indexed bool) ([]NoteLinkSource, error) {
+// AcceptedSourceHashes returns, by note path, the hash of each source the index
+// holds a current full projection of. It is empty while the index is not ready.
+func (i Indexer) AcceptedSourceHashes(ctx context.Context, store *semdb.Store) (map[string]string, error) {
+	rows, err := store.CurrentNoteMetadataRows(ctx)
+	if err != nil {
+		return nil, err
+	}
+	accepted := make(map[string]string, len(rows))
+	for _, row := range rows {
+		if i.projectionCurrentForRow(row) {
+			accepted[row.Path] = row.ContentHash
+		}
+	}
+	return accepted, nil
+}
+
+// BuildNoteLinkSources reads every selected note once, in path order. A note
+// whose bytes match its accepted hash skips the structural parse. Every other
+// note runs the full projection, which rejects invalid structure.
+func (i Indexer) BuildNoteLinkSources(ctx context.Context, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, accepted map[string]string) ([]NoteLinkSource, error) {
 	if _, err := i.runtime(); err != nil {
 		return nil, err
 	}
@@ -49,17 +66,13 @@ func (i Indexer) BuildNoteLinkSources(ctx context.Context, vaultDef obsidian.Vau
 	}
 	notePaths = dedupeStrings(notePaths)
 	resolveDisk := diskNoteResolver(vaultDef, noteMgr)
-	project := i.formats.Project
-	if indexed {
-		project = i.formats.ProjectLinks
-	}
 	var notCurrent atomic.Bool // reported after the batch, so an unreadable note is named first
 	sources, err := loadBounded(ctx, len(notePaths), func(index int) (NoteLinkSource, error) {
 		content, mtime, err := readNoteFile(vaultDef, noteMgr, resolveDisk, notePaths[index])
 		if err != nil {
 			return NoteLinkSource{}, err
 		}
-		source, err := i.noteLinkSource(notePaths[index], content, mtime, project)
+		source, err := i.noteLinkSource(notePaths[index], content, mtime, accepted[notePaths[index]])
 		if errors.Is(err, ErrProjectionNotCurrent) {
 			notCurrent.Store(true)
 			return source, nil
@@ -79,16 +92,20 @@ func (i Indexer) BuildNoteLinkSources(ctx context.Context, vaultDef obsidian.Vau
 // ProjectNoteLinkSource extracts link facts from caller-supplied content, which
 // the index may never have seen, so it runs and checks the full projection.
 func (i Indexer) ProjectNoteLinkSource(path, content string, mtime int64) (NoteLinkSource, error) {
-	return i.noteLinkSource(path, content, mtime, i.formats.Project)
+	return i.noteLinkSource(path, content, mtime, "")
 }
 
-func (i Indexer) noteLinkSource(path, content string, mtime int64, project func(noteformat.AuthoredSource) (noteformat.Projection, error)) (NoteLinkSource, error) {
+func (i Indexer) noteLinkSource(path, content string, mtime int64, acceptedHash string) (NoteLinkSource, error) {
 	if _, err := i.runtime(); err != nil {
 		return NoteLinkSource{}, err
 	}
 	source, err := i.authoredSource(path, content, mtime)
 	if err != nil {
 		return NoteLinkSource{}, err
+	}
+	project := i.formats.Project
+	if source.ContentHash() == acceptedHash {
+		project = i.formats.ProjectLinks
 	}
 	projection, err := project(source)
 	if err != nil {

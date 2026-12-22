@@ -23,7 +23,7 @@ func markdownValidationSources(ctx context.Context, runCtx RunContext) ([]noteme
 		sources = append([]notemeta.NoteLinkSource(nil), runCtx.sourceSnapshot.sources...)
 	} else {
 		var err error
-		sources, err = runCtx.NoteMetadata.BuildNoteLinkSources(ctx, runCtx.VaultDef, runCtx.NoteReader, !runCtx.postApply)
+		sources, err = runCtx.NoteMetadata.BuildNoteLinkSources(ctx, runCtx.VaultDef, runCtx.NoteReader, runCtx.acceptedSources)
 		if err != nil {
 			return nil, err
 		}

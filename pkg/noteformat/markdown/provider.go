@@ -57,15 +57,6 @@ func (p Provider) Project(source noteformat.AuthoredSource) (noteformat.Projecti
 func (p Provider) ProjectLinks(source noteformat.AuthoredSource) (noteformat.Projection, error) {
 	content := string(source.Bytes())
 	frontmatter, diagnostics := projectFrontmatter(content)
-	for key := range frontmatter {
-		if strings.TrimSpace(key) == "" {
-			// Such a key makes the root metadata invalid unless its value is dropped.
-			if projection, err := p.Project(source); err != nil {
-				return projection, err
-			}
-			break
-		}
-	}
 	return p.projection(linkReaderFacts(source.Path().String(), content, frontmatter), diagnostics)
 }
 

@@ -2,7 +2,6 @@ package markdown_test
 
 import (
 	"encoding/json"
-	"fmt"
 	"reflect"
 	"testing"
 
@@ -268,17 +267,19 @@ func TestProjectLinksMatchesProjectWithoutStructure(t *testing.T) {
 		"invalid":     "---\nbad: [\n---\n" + body,
 		"none":        body,
 		"empty":       "",
-		"blank key":   "---\n\"\": value\n---\n" + body,
 		"blank NaN":   "---\n\"\": .nan\n---\n" + body,
 	} {
 		source, err := noteformat.NewAuthoredSource("Notes/A.md", markdown.New().Descriptor(), []byte(content), 1)
 		if err != nil {
 			t.Fatal(err)
 		}
-		full, fullErr := runtime.Project(source)
-		links, linksErr := runtime.ProjectLinks(source)
-		if fmt.Sprint(linksErr) != fmt.Sprint(fullErr) || (fullErr != nil) != (name == "blank key") {
-			t.Errorf("%s: link projection error = %v, full projection error = %v", name, linksErr, fullErr)
+		full, err := runtime.Project(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		links, err := runtime.ProjectLinks(source)
+		if err != nil {
+			t.Fatal(err)
 		}
 		want := noteformat.ProjectionFacts{
 			Title: full.Facts.Title, Aliases: full.Facts.Aliases, DocumentBase: full.Facts.DocumentBase,
