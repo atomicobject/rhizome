@@ -230,14 +230,11 @@ func DiscoverScoped(ctx context.Context, input DiscoveryInput, requested []paths
 	candidates := make(map[string]Candidate)
 	walkStarted := time.Now()
 	for _, scope := range scopes {
-		name := filepath.Join(vaultPaths.Root(), filepath.FromSlash(scope.String()))
-		if link, err := os.Lstat(name); err == nil && link.Mode()&fs.ModeSymlink != 0 {
-			if _, inside := obsidian.SymlinkTargetInside(vaultPaths.Root(), scope.String()); inside {
-				if err := discoverSymlinkedNote(ctx, selector, scope, candidates); err != nil {
-					return Snapshot{}, err
-				}
-				continue
+		if symlinkedFile(vaultPaths.Root(), scope) {
+			if err := discoverSymlinkedNote(ctx, selector, scope, candidates); err != nil {
+				return Snapshot{}, err
 			}
+			continue
 		}
 		abs, err := vaultPaths.Abs(scope)
 		if err != nil {
@@ -288,6 +285,26 @@ func DiscoverScoped(ctx context.Context, input DiscoveryInput, requested []paths
 		result = append(result, candidate)
 	}
 	return newSnapshot(result)
+}
+
+// symlinkedFile reports whether path is a symlink to an in-vault target that a
+// full walk would reach: walks never enter a symlinked directory.
+func symlinkedFile(root string, path paths.RelPath) bool {
+	name := filepath.FromSlash(path.String())
+	link, err := os.Lstat(filepath.Join(root, name))
+	if err != nil || link.Mode()&fs.ModeSymlink == 0 {
+		return false
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return false
+	}
+	dir, err := filepath.EvalSymlinks(filepath.Join(root, filepath.Dir(name)))
+	if err != nil || dir != filepath.Join(resolvedRoot, filepath.Dir(name)) {
+		return false
+	}
+	_, inside := obsidian.SymlinkTargetInside(root, path.String())
+	return inside
 }
 
 func canonicalDiscoveryScopes(raw []paths.RelPath) ([]paths.RelPath, error) {
@@ -352,7 +369,11 @@ func discoveryWalk(ctx context.Context, selector Selector, candidates map[string
 			if err != nil {
 				return err
 			}
-			return discoverSymlinkedNote(ctx, selector, paths.RelPath(filepath.ToSlash(rel)), candidates)
+			path, err := paths.CleanRelPath(filepath.ToSlash(rel))
+			if err != nil || path.String() != filepath.ToSlash(rel) {
+				return nil // a name no ownership path can spell
+			}
+			return discoverSymlinkedNote(ctx, selector, path, candidates)
 		}
 		if entry.Type()&fs.ModeType != 0 {
 			return nil
