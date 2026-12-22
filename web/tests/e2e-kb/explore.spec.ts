@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { area, content } from "./kb";
+import { area, content, tab } from "./kb";
 
 test.use({ viewport: { width: 1220, height: 950 }, reducedMotion: "reduce" });
 
@@ -56,17 +56,15 @@ test("Product stays in place across Explore tabs with long product names", async
     await route.fulfill({ response, json });
   });
   await page.goto(area("explore"));
-  const view = content(page);
-  const option = view.getByText("Order Matching", { exact: true });
-  await expect(option).toBeVisible();
-  const boards = (await option.boundingBox())!;
+  const product = content(page).getByRole("combobox", { name: "Product" });
+  await expect(product).toContainText("Order Matching");
+  const boards = (await product.boundingBox())!;
 
   for (const name of ["Atlas", "Strata", "Structure"]) {
-    const tab = view.getByRole("tab", { name });
-    await tab.click();
-    await expect(tab).toHaveAttribute("aria-selected", "true");
-    await expect(option).toBeVisible();
-    const position = (await option.boundingBox())!;
+    await tab(page, name).click();
+    await expect(tab(page, name)).toHaveAttribute("aria-selected", "true");
+    await expect(product).toBeVisible();
+    const position = (await product.boundingBox())!;
     expect(position.y, name).toBeCloseTo(boards.y, 0);
     expect(position.x, name).toBeCloseTo(boards.x, 0);
   }

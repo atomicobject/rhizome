@@ -32,12 +32,11 @@ export function AreaFacts({ area, clamp = false }: { area: AreaVM; clamp?: boole
 
   return (
     <div className="kbb-areahead">
-      <p
-        className={area.summary ? "kbb-lede" : "kbb-lede kbb-quiet"}
-        data-clamp={(clamp && !more) || undefined}
-      >
-        {area.summary || "No summary yet."}
-      </p>
+      {area.summary && (
+        <p className="kbb-lede" data-clamp={(clamp && !more) || undefined}>
+          {area.summary}
+        </p>
+      )}
       {clamp && area.summary && (
         <button type="button" className="kbb-toggle" onClick={() => setMore(!more)}>
           {more ? "Less" : "More"}
@@ -154,7 +153,7 @@ export function RiskMatrixLens({
               <tr>
                 <th />
                 {m.cols.map((c) => (
-                  <th key={c} scope="col">
+                  <th key={c} scope="col" title={confidenceLabel(c)}>
                     {confidenceLabel(c)}
                   </th>
                 ))}

@@ -3,6 +3,7 @@ import { NodeLink } from "@rhizome/kit";
 import { MarkdownDocument } from "@rhizome/kit/markdown";
 import type { MarkdownLinkTo } from "@rhizome/kit/markdown";
 import { inlineText } from "./lib/prose.ts";
+import { name } from "./lib/knowledge.ts";
 import type { relationships } from "./lib/knowledge.ts";
 
 type Graph = ReturnType<typeof relationships>;
@@ -15,7 +16,8 @@ export function LinkedText({ text, graph }: { text: string; graph?: Graph }) {
     const record = part.kind === "link" && graph.all.find((r) => r.path === part.path);
     return record ? (
       <NodeLink key={i} node={record.ref}>
-        {part.label}
+        {/* A link with no words of its own is written as an id or a file name. */}
+        {graph.resolve(part.label) === part.path ? name(record) : part.label}
       </NodeLink>
     ) : (
       <span

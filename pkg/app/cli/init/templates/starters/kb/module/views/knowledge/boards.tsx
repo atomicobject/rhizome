@@ -7,31 +7,20 @@ import {
   SectionBody,
   sectionStatus,
   setViewParams,
-  useFullWindow,
   useMarkReady,
   useViewParams,
 } from "@rhizome/kit";
-import { AreaHeader, ProductFilter, useProductLabels } from "./area-tabs.tsx";
-import { plural, shortDate } from "./boards/model.ts";
 import { BoardScreen } from "./boards/board.tsx";
+import { CanvasPage, NoAreas } from "./canvas-page.tsx";
+import type { CanvasProps } from "./canvas-page.tsx";
 import { productLabel } from "./lib/decisions.ts";
+import { ProductPick, useProductLabels } from "./products.tsx";
+import { Tools } from "./sheet.tsx";
 import { DOT_CAP, useVaultOutline } from "./vault/data.ts";
-import "./knowledge.css";
 
-function NoAreas({ filtered }: { filtered: boolean }) {
-  return (
-    <div className="kbb-empty">
-      <h2>{filtered ? "No areas for this product" : "No areas yet"}</h2>
-      <p>
-        {filtered
-          ? "Choose All to see areas across products."
-          : "Ask your agent to use the kb skill to propose areas for the concepts in this knowledge base."}
-      </p>
-    </div>
-  );
-}
-
-export default function Boards() {
+export default function Boards({
+  head = { title: "Boards", about: "Read the findings and evidence for each area." },
+}: CanvasProps) {
   const params = useViewParams();
   const product = String(params.product ?? "");
   const outline = useVaultOutline(product);
@@ -44,39 +33,18 @@ export default function Boards() {
   const dots = Number.parseInt(String(params.dots ?? ""), 10);
   const data = outline.data;
   const only = product || (data?.products.length === 1 ? data.products[0] : "");
-  const latest = data?.sources.reduce((day, source) => {
-    const date = source.date?.slice(0, 10) ?? "";
-    return date > day ? date : day;
-  }, "");
-  const { full } = useFullWindow();
-  const choose = (data?.products.length ?? 0) > 1;
+  const choose = (data?.products.length ?? 0) > 1 || !!product;
 
   return (
-    <main className="ak-page kbb-page" data-full={full || undefined}>
-      {(!full || choose) && (
-        <div className="kbb-bar">
-          {!full && (
-            <AreaHeader title="Boards">
-              {data &&
-                data.areas.length > 0 &&
-                [
-                  plural(data.concepts.length, "concept"),
-                  plural(data.total, "claim"),
-                  plural(data.sources.length, "source"),
-                  latest && `Latest source ${shortDate(latest, new Date())}`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-            </AreaHeader>
-          )}
-          {data && (
-            <ProductFilter
-              products={data.products}
-              value={product}
-              onChange={(v) => setViewParams({ product: v || null })}
-            />
-          )}
-        </div>
+    <CanvasPage className="kbb-page" {...head}>
+      {data && choose && (
+        <Tools>
+          <ProductPick
+            products={data.products}
+            value={product}
+            onChange={(v) => setViewParams({ product: v })}
+          />
+        </Tools>
       )}
       <SectionBody status={sectionStatus(outline)} what="the boards">
         {() =>
@@ -89,10 +57,10 @@ export default function Boards() {
               cap={Number.isFinite(dots) && dots >= 0 ? dots : DOT_CAP}
             />
           ) : (
-            <NoAreas filtered={!!product && choose} />
+            <NoAreas canvas="Boards" filtered={!!product} />
           ))
         }
       </SectionBody>
-    </main>
+    </CanvasPage>
   );
 }

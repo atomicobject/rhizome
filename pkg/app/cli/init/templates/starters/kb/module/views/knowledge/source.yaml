@@ -9,4 +9,5 @@ mount:
   type: Source
   default: true
 params:
+  - { name: record, kind: string }
   - { name: assertion, kind: string }

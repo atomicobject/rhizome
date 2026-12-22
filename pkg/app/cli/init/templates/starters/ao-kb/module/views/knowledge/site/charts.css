@@ -1,8 +1,15 @@
 /* The Knowledge site's charts (SPEC-0135 R4, R8): one tab stop each, arrow keys inside, the
-   tooltip on hover and focus, kind colours from the --kind-* tokens, and lines in --link. */
+   tooltip on hover and focus, and kind colours from the --kind-* tokens. `--ground` is what a chart
+   is drawn on: the open record, or the tinted sheet of a list. */
 /* Charts: one tab stop, arrow keys inside, tooltip on hover and focus */
-.ak-chart {
+.ak-chart,
+.ak-matrix-wrap {
+  --ground: var(--leaf);
   position: relative;
+}
+.rz-sheet .ak-chart,
+.ak-matrix-wrap {
+  --ground: var(--sheet);
 }
 .ak-chart svg {
   display: block;
@@ -21,7 +28,7 @@
   padding: 6px 9px;
   border-radius: 6px;
   background: var(--text);
-  color: var(--surface);
+  color: var(--leaf);
   font-size: 13px;
   line-height: 1.4;
   white-space: pre-line;
@@ -51,7 +58,7 @@
   stroke: var(--text);
 }
 .ak-edge {
-  stroke: var(--link);
+  stroke: var(--border-strong);
   transition: opacity 0.15s;
 }
 .ak-edge.ak-faint {
@@ -61,14 +68,15 @@
 [data-hover] .ak-edge:not(.ak-lit) {
   opacity: 0.12;
 }
-[data-hover] .ak-edge.ak-lit {
-  stroke-width: 2.25;
+.ak-edge.ak-lit {
+  stroke: var(--text-muted);
+  stroke-width: 2;
 }
 .ak-node-solid {
   fill: var(--kind-other);
 }
 .ak-node-hollow {
-  fill: var(--surface);
+  fill: var(--ground);
   stroke: var(--kind-other);
   stroke-width: 1.5;
 }
@@ -84,42 +92,10 @@
   font: 500 13px var(--font-sans);
   fill: var(--text);
   paint-order: stroke;
-  stroke: var(--surface);
+  stroke: var(--ground);
   stroke-linejoin: round;
   pointer-events: none;
 }
-.ak-overmap {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
-}
-@container knowledge (min-width: 1080px) {
-  .ak-overmap {
-    grid-template-columns: minmax(0, 760px) minmax(240px, 1fr);
-  }
-}
-.ak-concept-list {
-  max-height: 440px;
-  overflow: auto;
-  border-top: 1px solid var(--border-faint);
-}
-.ak-concept-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 5px 0;
-  border-bottom: 1px solid var(--border-faint);
-  font-size: 14px;
-}
-.ak-concept-head {
-  font: 500 13px / 1.35 var(--font-sans);
-  color: var(--text-muted);
-}
-.ak-concept-row > :last-child {
-  flex: none;
-  color: var(--text-muted);
-}
-
 /* Sources by date and the strip */
 .ak-grid {
   stroke: var(--border-faint);
@@ -136,14 +112,14 @@
   fill: var(--text-muted);
 }
 .ak-break rect {
-  fill: var(--surface-sunk);
+  fill: var(--band);
 }
 .ak-mark-recorded {
-  stroke: var(--surface);
+  stroke: var(--ground);
   stroke-width: 1;
 }
 .ak-mark-file {
-  fill: var(--surface);
+  fill: var(--ground);
   stroke-width: 1.75;
 }
 .ak-context {
@@ -153,17 +129,19 @@
 
 /* Matrix: ARIA grid with ink numerals on capped tints */
 .ak-matrix-wrap {
-  position: relative;
-  overflow-x: auto;
-  padding: 4px;
+  width: max-content;
+  min-width: 100%;
+  padding: 0 calc(var(--gutter) + var(--gut, 0px)) 0 calc(var(--gutter) + var(--gut, 0px) - 4px);
 }
 .ak-matrix {
+  width: 100%;
+  max-width: 1360px;
   border-collapse: separate;
   border-spacing: 2px;
   font-size: 14px;
 }
 .ak-matrix th {
-  padding: 4px 2px;
+  padding: 8px 2px 4px;
   font: 500 13px / 1.3 var(--font-sans);
   color: var(--text-muted);
   text-align: center;
@@ -196,14 +174,14 @@
 }
 .ak-matrix td {
   min-width: 38px;
-  height: 28px;
+  height: 30px;
   padding: 0;
   border-radius: 4px;
   text-align: center;
 }
 .ak-matrix td a {
   display: block;
-  line-height: 28px;
+  line-height: 30px;
   color: var(--text);
   font-weight: 500;
   text-decoration: none;
@@ -219,11 +197,12 @@
   outline-offset: -1px;
 }
 .ak-matrix .ak-stored {
-  border-left: 10px solid var(--surface);
+  border-left: 10px solid var(--ground);
   color: var(--text);
 }
 .ak-matrix th.ak-stored {
-  min-width: 110px;
+  width: 200px;
+  min-width: 130px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -232,11 +211,17 @@
     transition: none;
   }
 }
-/* On narrow frames the matrix scrolls sideways; concept names stay in view. */
+/* The kinds stay in view down a long list, and topic names along a wide one. */
+.ak-matrix thead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--ground);
+}
 .ak-matrix tbody th,
 .ak-matrix .ak-row-head {
   position: sticky;
   left: 0;
   z-index: 1;
-  background: var(--surface);
+  background: var(--ground);
 }

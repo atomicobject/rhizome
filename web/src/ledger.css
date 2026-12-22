@@ -297,6 +297,20 @@
   color: var(--text);
   font: 600 var(--fs-base) / 20px var(--font-sans);
   letter-spacing: -0.006em;
+}
+
+/* In a tight band the title is cut short, never the count after it. */
+.rz-band :is(h2, .rz-band-toggle) {
+  display: flex;
+  align-items: baseline;
+}
+
+.rz-band :is(.rz-band-toggle, .rz-band-title) {
+  min-width: 0;
+}
+
+.rz-band-title {
+  overflow: hidden;
   text-overflow: ellipsis;
 }
 
@@ -307,7 +321,8 @@
 }
 
 .rz-band-count {
-  margin-left: 8px;
+  flex: none;
+  margin-left: 11px;
   color: var(--text-muted);
   font-size: var(--fs-sm);
   font-weight: 500;
@@ -337,6 +352,11 @@
   inset: 0;
 }
 
+/* The toggle takes a click anywhere on its band but on the band's own links and buttons. */
+.rz-band :is(a, button):not(.rz-band-toggle) {
+  position: relative;
+}
+
 .rz-chevron {
   flex: none;
   width: 16px;
@@ -355,6 +375,7 @@
 
 /* After a band with its own mark, the arrow says only that the band is closed. */
 .rz-band-toggle > .rz-chevron {
+  align-self: center;
   width: 14px;
   height: 14px;
   margin-left: 5px;
@@ -1795,5 +1816,22 @@
 @media (prefers-reduced-motion: reduce) {
   .rz-chevron {
     transition: none;
+  }
+}
+
+/* A printed list runs over as many pages as it needs, without its open record. */
+@media print {
+  .rz-ledger {
+    display: block;
+    height: auto;
+    overflow: visible;
+  }
+
+  .rz-sheet {
+    overflow: visible;
+  }
+
+  .rz-leaf-pane {
+    display: none;
   }
 }

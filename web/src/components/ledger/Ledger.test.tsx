@@ -319,12 +319,107 @@ describe("Ledger with thousands of rows", () => {
     expect(mounted()).toBeGreaterThan(3001);
   });
 
+  it("mounts every row to print", () => {
+    render(<List count={900} />);
+    expect(mounted()).toBeLessThan(900);
+    fireEvent(window, new Event("beforeprint"));
+    expect(mounted()).toBe(900);
+  });
+
+  it("scrolls to a record chosen elsewhere, and stays put for one chosen above the rows", () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+    const scrolled = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrolled;
+
+    function Chart() {
+      const [value, setValue] = useState<string | null>(null);
+      const selection = useLedgerSelection({ ids: ["a", "b", "c"], value });
+
+      return (
+        <>
+          <button type="button" onClick={() => setValue("b")}>
+            Elsewhere
+          </button>
+          <Ledger
+            label="Few"
+            columns={COLUMNS}
+            selection={selection}
+            leaf={<Leaf title="One" />}
+            answer={
+              <button type="button" onClick={() => setValue("c")}>
+                On the chart
+              </button>
+            }
+          >
+            {selection.ids.map((id) => (
+              <Row key={id} id={id} title={id} href={`#${id}`} />
+            ))}
+          </Ledger>
+        </>
+      );
+    }
+
+    render(<Chart />);
+    fireEvent.click(screen.getByRole("button", { name: "On the chart" }));
+    expect(document.querySelector("[data-selected]")?.textContent).toBe("c");
+    expect(scrolled).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Elsewhere" }));
+    expect(scrolled).toHaveBeenCalledOnce();
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  });
+
   it("asks for more rows once every row it has is mounted", () => {
     const onLoadMore = vi.fn();
 
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
     render(<List onLoadMore={onLoadMore} />);
     expect(onLoadMore).toHaveBeenCalled();
+  });
+
+  it("measures the rows it was just given, not the shorter list they replace", () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(() => mounted() * 36);
+
+    function Windowed() {
+      const [one, setOne] = useState(true);
+      const [limit, setLimit] = useState(40);
+      const ids = Array.from({ length: one ? 1 : limit }, (_, index) => `r${index}`);
+
+      return (
+        <>
+          <button type="button" onClick={() => setOne(false)}>
+            Clear the search
+          </button>
+          <Ledger
+            label="Many"
+            columns={COLUMNS}
+            onLoadMore={one || limit > 400 ? undefined : () => setLimit(limit + 40)}
+          >
+            {ids.map((id) => (
+              <Row key={id} id={id} title={id} href={`#${id}`} />
+            ))}
+          </Ledger>
+        </>
+      );
+    }
+
+    render(<Windowed />);
+    expect(mounted()).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "Clear the search" }));
+    expect(mounted()).toBe(40);
+  });
+
+  it("asks for no more rows while a failed read keeps the ones it has off the page", () => {
+    const onLoadMore = vi.fn();
+
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+    render(
+      <List
+        status={{ status: "error", error: new Error("Offline"), retry: vi.fn() }}
+        onLoadMore={onLoadMore}
+      />,
+    );
+    expect(onLoadMore).not.toHaveBeenCalled();
   });
 });
 

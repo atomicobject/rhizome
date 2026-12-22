@@ -10,3 +10,5 @@ mount:
   order: 20
 params:
   - { name: product, kind: string }
+  - { name: find, kind: string }
+  - { name: record, kind: string }

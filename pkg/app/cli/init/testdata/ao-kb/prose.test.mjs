@@ -5,6 +5,7 @@ import {
   collapseContradictions,
   makeResolver,
 } from "../../templates/starters/ao-kb/module/views/knowledge/lib/relations.ts";
+import { manyOf, plainNote } from "../../templates/starters/ao-kb/module/views/knowledge/lib/labels.ts";
 
 const resolve = makeResolver([
   { key: "concepts/cancellation.md", notePath: "concepts/cancellation.md", aoId: "cpt-1" },
@@ -45,4 +46,30 @@ test("record display collapses a symmetric contradiction without losing other di
     ],
   );
   assert.deepEqual(collapseContradictions([first]), [{ edge: first, bothEnds: false }]);
+});
+
+test("a line a script wrote reads as words: record names, days, and no field names", () => {
+  const nameOf = (target) => ({ "same-day-free": "Same-day cancellation is free" })[target];
+  assert.equal(
+    plainNote(
+      "graphSyncedAt 2026-10-21T10:00:00Z is older than [[same-day-free]] updatedAt 2026-11-03T09:00:00Z",
+      nameOf,
+    ),
+    "synced Oct 21, before “Same-day cancellation is free” changed on Nov 3",
+  );
+  assert.equal(
+    plainNote("one source, and [[claims/late-fee]] disputes it since 2026-11-03T09:00:00Z", nameOf),
+    "one source, and “late fee” disputes it since Nov 3",
+  );
+  assert.equal(plainNote("tied on authority and date", nameOf), "tied on authority and date");
+});
+
+test("a band of one kind is named in the plural", () => {
+  assert.deepEqual(["Agent", "Boundary", "Status", "Survey", "Non user"].map(manyOf), [
+    "Agents",
+    "Boundaries",
+    "Statuses",
+    "Surveys",
+    "Non users",
+  ]);
 });

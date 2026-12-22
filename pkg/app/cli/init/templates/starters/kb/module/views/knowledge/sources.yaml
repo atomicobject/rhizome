@@ -11,3 +11,5 @@ mount:
 params:
   - { name: recordFolder, kind: string }
   - { name: gap, kind: string }
+  - { name: find, kind: string }
+  - { name: record, kind: string }

@@ -1,6 +1,8 @@
 // Plain words for the model's deterministic check codes and severities. Views show these and keep
 // the codes for title attributes and requests.
 
+import { shortDate } from "./replacements.ts";
+
 type CheckLabel = { short: string; sentence: string };
 
 /** Every deterministic check code in lib/modeling-core.mjs, as a short label and a sentence. */
@@ -26,7 +28,7 @@ const CHECK_LABELS: Record<string, CheckLabel> = {
   PREMATURE_COMMITMENT: { short: "Chosen with open risk", sentence: "An option was chosen while a high-severity tension on it is still open." },
   CROSS_PRODUCT_LEAK: { short: "Crosses products", sentence: "A record references something outside its product's scope." },
   UNGROUNDED_DESIGN_NODE: { short: "Design lacks evidence", sentence: "A design record has no grounded claim behind it." },
-  UNVERIFIED_QUOTE: { short: "Quote does not match", sentence: "A cited passage does not match its source." },
+  UNVERIFIED_QUOTE: { short: "Quote not verified", sentence: "A cited passage has not been matched to its source." },
   UNSUPPORTED_LOCATOR_SCHEME: { short: "Passage can't be verified", sentence: "Some records cite passages in a form that cannot be checked." },
   DANGLING_RESOLUTION: { short: "Resolved but still open", sentence: "A decision resolves a risk that is still marked open." },
   CIRCULAR_GROUNDING: { short: "Decision rests on its risk", sentence: "A decision cites the same passage as the risk it resolves." },
@@ -56,6 +58,8 @@ export function severity(value?: string | null): { tone: SeverityTone; word: str
 
 export const plural = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+/** A link to everything of a kind: "All 12 claims", or "The claim" when there is one. */
+export const allOf = (n: number, one: string) => (n === 1 ? `The ${one}` : `All ${plural(n, one)}`);
 
 const SPECIAL_WORDS: Record<string, string> = {
   web_ui: "web UI", mcp_server: "MCP server", mcp_tool: "MCP tool", api: "API", cli: "CLI", sdk: "SDK",
@@ -67,6 +71,8 @@ export function words(v: string | null | undefined): string {
   if (!s) return "";
   return SPECIAL_WORDS[s.toLowerCase()] ?? s.replace(/[_]+/g, " ").replace(/-/g, " ");
 }
+/** Prose with its first letter raised, and nothing else changed. */
+export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** `words`, capitalized: "Web UI", "To-be". */
 export const sentence = (v: string | null | undefined) => {
   const w = words(v);
@@ -76,3 +82,12 @@ export const sentence = (v: string | null | undefined) => {
 const SURFACES: Record<string, string> = { datastore: "Data store", unassigned: "Other" };
 /** A surface kind as a heading: "Web UI", "MCP server", "Data store". */
 export const surfaceLabel = (surface: string) => SURFACES[surface] ?? sentence(surface);
+
+const SYNCED = /^graphSyncedAt (\S+) is older than (\[\[[^\]]+\]\]) updatedAt (\S+)$/;
+/** A line a script wrote, as a reader should see it: links by their records' names, times as days. */
+export const plainNote = (text: string, nameOf: (target: string) => string | undefined) =>
+  text
+    .replace(SYNCED, "synced $1, before $2 changed on $3")
+    .replace(/\[\[([^\]|#]+)[^\]|]*(?:\|([^\]]+))?\]\]/g, (_, target: string, alias?: string) =>
+      `\u201c${alias ?? nameOf(target.trim()) ?? words(target.split("/").pop())}\u201d`)
+    .replace(/\b\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)/g, (time) => shortDate(time) ?? time);

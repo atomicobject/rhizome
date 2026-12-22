@@ -5,7 +5,7 @@
 // scale, so there is further to zoom, its marks are a sample (one for every so many claims),
 // and the place the camera comes to rest in loads its own claims.
 import { BookOpen } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   SectionBody,
   getViewInvocation,
@@ -17,7 +17,10 @@ import {
 import type { VaultOutline } from "./vault/model.ts";
 import { DOT_CAP, useClaimDots, useVaultOutline } from "./vault/data.ts";
 import { productLabel } from "./lib/decisions.ts";
-import { AreaHeader, ProductFilter, useProductLabels } from "./area-tabs.tsx";
+import { CanvasPage, NoAreas } from "./canvas-page.tsx";
+import type { CanvasProps } from "./canvas-page.tsx";
+import { ProductPick, useProductLabels } from "./products.tsx";
+import { Pick, Tools } from "./sheet.tsx";
 import { clamp } from "./atlas/geometry.ts";
 import { buildAtlas, sheetFor, type Atlas } from "./atlas/layout.ts";
 import {
@@ -32,21 +35,12 @@ import {
 } from "./atlas/claims.ts";
 import { useWild } from "./atlas/ground.ts";
 import { perFor, sampleClaims } from "./atlas/sample.ts";
-import {
-  allTime,
-  isMonth,
-  isText,
-  monthLabel,
-  plural,
-  type Rect,
-  type TimeWindow,
-} from "./atlas/lens.ts";
+import { isMonth, isText, monthLabel, plural, type Rect, type TimeWindow } from "./atlas/lens.ts";
 import { AtlasMap } from "./atlas/map.tsx";
 import { AtlasPanel } from "./atlas/panel.tsx";
 import { lensFor, splitOf } from "./atlas/neighborhoods.ts";
 import { useCityNeighborhoods, type NbState } from "./atlas/nbhd-panel.tsx";
 import { useSize, type Crumb, type Pad, type Selection } from "./atlas/view.ts";
-import "./knowledge.css";
 import "./atlas/style.css";
 
 /** The trail to a selection: the whole atlas, each enclosing area, the city, then the claim. */
@@ -78,90 +72,35 @@ function trailFor(atlas: Atlas, sel: Selection, street: Street | null): Crumb[] 
   ];
 }
 
-function TimeLens({
-  months,
-  lens,
-  pending,
-}: {
-  months: string[];
-  lens: TimeWindow;
-  /** Claims still loading: the lens holds its place, disabled, until their dates are known. */
-  pending: boolean;
-}) {
-  if (months.length < 2 && !pending) return null;
+/** The months the marks are drawn from, once the claims' dates are known. */
+function TimeLens({ months, lens }: { months: string[]; lens: TimeWindow }) {
+  const from = months.filter((m) => !lens.to || m <= lens.to);
+  const to = months.filter((m) => !lens.from || m >= lens.from);
+  const option = (m: string) => ({ value: m, label: monthLabel(m) });
+  if (months.length < 2) return null;
 
   return (
-    <div className="atlas-lens" role="group" aria-label="Time lens">
-      <label>
-        From
-        <select
-          disabled={pending}
-          value={lens.from ?? ""}
-          onChange={(e) => setViewParams({ from: e.target.value || null })}
-        >
-          <option value="">The start</option>
-          {months
-            .filter((m) => !lens.to || m <= lens.to)
-            .map((m) => (
-              <option key={m} value={m}>
-                {monthLabel(m)}
-              </option>
-            ))}
-        </select>
-      </label>
-      <label>
-        To
-        <select
-          disabled={pending}
-          value={lens.to ?? ""}
-          onChange={(e) => setViewParams({ to: e.target.value || null })}
-        >
-          <option value="">Now</option>
-          {months
-            .filter((m) => !lens.from || m >= lens.from)
-            .map((m) => (
-              <option key={m} value={m}>
-                {monthLabel(m)}
-              </option>
-            ))}
-        </select>
-      </label>
-      {!allTime(lens) && (
-        <button
-          type="button"
-          className="rz-text-button"
-          onClick={() => setViewParams({ from: null, to: null })}
-        >
-          All time
-        </button>
-      )}
-    </div>
+    <span role="group" aria-label="Time lens" className="atlas-lens">
+      <Pick
+        label="From"
+        all="From the start"
+        clear="the first month"
+        value={lens.from ?? ""}
+        shown={lens.from ? `From ${monthLabel(lens.from)}` : undefined}
+        options={from.map(option)}
+        onChange={(v) => setViewParams({ from: v })}
+      />
+      <Pick
+        label="To"
+        all="To now"
+        clear="the last month"
+        value={lens.to ?? ""}
+        shown={lens.to ? `To ${monthLabel(lens.to)}` : undefined}
+        options={to.map(option)}
+        onChange={(v) => setViewParams({ to: v })}
+      />
+    </span>
   );
-}
-
-/** Sizes an element to fill the frame below its top, so the map gets the whole pane and grows
- * with it (a full-window frame included). */
-function useFill(el: HTMLDivElement | null) {
-  useLayoutEffect(() => {
-    if (!el) return;
-
-    const fit = () => {
-      const top = el.getBoundingClientRect().top + window.scrollY;
-      // Whatever the page puts below the body (its bottom padding) also has to fit.
-      const below = parseFloat(getComputedStyle(el.parentElement!).paddingBottom) || 0;
-      el.style.setProperty("--fill-h", `${Math.max(380, window.innerHeight - top - below)}px`);
-    };
-
-    fit();
-    window.addEventListener("resize", fit);
-    const ro = new ResizeObserver(fit);
-    ro.observe(document.body);
-
-    return () => {
-      window.removeEventListener("resize", fit);
-      ro.disconnect();
-    };
-  }, [el]);
 }
 
 /** Below this width the field guide is a bottom sheet and the plates go compact. */
@@ -177,7 +116,6 @@ const scopeOf = (key: string): Scope | null =>
 function AtlasBody({ outline, product }: { outline: VaultOutline; product: string }) {
   const params = useViewParams();
   const [body, setBody] = useState<HTMLDivElement | null>(null);
-  useFill(body);
   const { w, h } = useSize(body);
   const narrow = w > 0 && w < NARROW;
   // The map gets the window: on a wide screen the field guide opens with a selection.
@@ -206,7 +144,9 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
       : null;
 
   const shape = sheetFor(
-    w && h ? (w - layoutPad.l - layoutPad.r) / Math.max(1, h - layoutPad.t - layoutPad.b) : undefined,
+    w && h
+      ? (w - layoutPad.l - layoutPad.r) / Math.max(1, h - layoutPad.t - layoutPad.b)
+      : undefined,
   );
   const atlas = useMemo(() => buildAtlas(outline, shape.w / shape.h), [outline, shape]);
 
@@ -371,48 +311,29 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
   const regions = atlas.territories.filter((t) => t.depth === 0 && t.area).length;
   const sub = `${n0(outline.total)} claims in ${plural(regions, "region")} and ${plural(atlas.cities.length, "city", "cities")}, ${solid}% on solid ground${per > 1 ? `. A mark is about ${n0(per)} claims; zoom in for each one.` : ""}`;
 
-  const filter = (
-    <ProductFilter
-      products={outline.products}
-      value={product}
-      onChange={(v) => setViewParams({ product: v || null })}
-    />
+  const controls = (
+    <Tools>
+      <ProductPick
+        products={outline.products}
+        value={product}
+        onChange={(v) => setViewParams({ product: v })}
+      />
+      <TimeLens months={months} lens={lens} />
+    </Tools>
   );
 
   if (!outline.areas.length)
     return (
       <>
-        <div className="ak-filters">{filter}</div>
-        <div className="atlas-empty">
-          {product ? (
-            <p>
-              No area covers this product yet, so there is nothing to map. Choose All to see every
-              area.
-            </p>
-          ) : (
-            <>
-              <p>
-                <b>No areas to map yet</b>
-              </p>
-              <p>
-                Ask your agent to use the kb skill to propose areas for the concepts in this
-                knowledge base.
-              </p>
-            </>
-          )}
-        </div>
+        {product && controls}
+        <NoAreas canvas="Atlas" filtered={!!product} />
       </>
     );
 
   return (
     <>
       {/* Held open while the claims load, so the map does not jump when the lens arrives. */}
-      {(outline.products.length > 1 || months.length > 1 || dots.isPending) && (
-        <div className="ak-filters atlas-controls">
-          {filter}
-          <TimeLens months={months} lens={lens} pending={dots.isPending} />
-        </div>
-      )}
+      {(outline.products.length > 1 || product || months.length > 1 || dots.isPending) && controls}
       <div
         ref={setBody}
         className="atlas-body"
@@ -493,7 +414,9 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
   );
 }
 
-export default function AtlasView() {
+export default function AtlasView({
+  head = { title: "Atlas", about: "See how topics connect across areas." },
+}: CanvasProps) {
   const params = useViewParams();
   const product = isText(params.product) ? params.product : "";
   const outline = useVaultOutline(product);
@@ -504,13 +427,10 @@ export default function AtlasView() {
   const o = outline.data;
 
   return (
-    <main className="ak-page atlas">
-      <AreaHeader title="Atlas">
-        Areas form regions. Cities group claims by concept. Terrain shows confidence.
-      </AreaHeader>
+    <CanvasPage className="atlas" {...head}>
       <SectionBody status={sectionStatus(outline)} what="the atlas">
         {() => o && <AtlasBody outline={o} product={product} />}
       </SectionBody>
-    </main>
+    </CanvasPage>
   );
 }

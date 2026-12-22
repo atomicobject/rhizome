@@ -181,7 +181,14 @@ function Locator({ site, context }: { site: Site; context: ViewContext }) {
     : [];
   if (scope === undefined)
     return source.error || provenance.error || artifact.error ? (
-      <PanelMessage tone="risk">Could not read this record's scope.</PanelMessage>
+      <PanelMessage
+        tone="risk"
+        onRetry={() => {
+          for (const read of [source, provenance, artifact]) if (read.error) void read.refetch();
+        }}
+      >
+        Could not read this record's scope.
+      </PanelMessage>
     ) : (
       <PanelMessage>Reading where this record sits…</PanelMessage>
     );
@@ -474,7 +481,7 @@ export default function KnowledgePanel() {
       {site ? (
         <Contents site={site} context={context} />
       ) : query.error ? (
-        <PanelMessage tone="risk">
+        <PanelMessage tone="risk" onRetry={query.refetch}>
           Could not read the KB: {String((query.error as Error).message ?? query.error)}
         </PanelMessage>
       ) : (

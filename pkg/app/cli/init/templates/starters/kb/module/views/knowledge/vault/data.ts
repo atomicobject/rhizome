@@ -349,7 +349,10 @@ export function useClaimNote(path: string | undefined) {
       const front = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? "";
       const valid = front.match(/^validFrom:\s*["']?([^"'\s]+)/m)?.[1] ?? null;
 
-      return { text: plain(claimBody(raw).text), validFrom: isoDate(valid) };
+      // The note's own heading repeats the title it is shown under.
+      const text = plain(claimBody(raw).text.replace(/^# .*(\n|$)/, ""));
+
+      return { text, validFrom: isoDate(valid) };
     },
   });
 }

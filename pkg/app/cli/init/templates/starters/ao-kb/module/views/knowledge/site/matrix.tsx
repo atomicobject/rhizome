@@ -5,13 +5,14 @@ import { usePageNavigation, workspaceViewHref } from "@rhizome/kit";
 import { matrix, tintPercent } from "../lib/site.ts";
 import type { Site } from "../lib/site.ts";
 import { STORED_CONFIDENCE, STORED_LABEL } from "../lib/kinds.ts";
+import { sentence } from "../lib/labels.ts";
 import { kindColor, useChart } from "./chart.tsx";
 import { contextOf, RecordTitle, label, plural } from "./data.tsx";
 
 const STORED = STORED_CONFIDENCE.join(",");
 /** Ink numerals on a tint capped at 60% in light and 50% in dark (R4, R8). */
 const fill = (color: string, n: number, max: number) =>
-  `light-dark(color-mix(in srgb, ${color} ${tintPercent(n, max, 60)}%, var(--surface)), color-mix(in srgb, ${color} ${tintPercent(n, max, 50)}%, var(--surface)))`;
+  `light-dark(color-mix(in srgb, ${color} ${tintPercent(n, max, 60)}%, var(--ground)), color-mix(in srgb, ${color} ${tintPercent(n, max, 50)}%, var(--ground)))`;
 
 /** `product` narrows each cell's Assertions list the way the site was narrowed, so the counts agree. */
 export function Matrix({ site, product }: { site: Site; product?: string }) {
@@ -56,7 +57,7 @@ export function Matrix({ site, product }: { site: Site; product?: string }) {
     color: string,
     extra = "",
   ) => {
-    const tip = `${title(concept)} · ${label}\n${n ? plural(n, "assertion") : "None"}`;
+    const tip = `${title(concept)} · ${label}\n${n ? plural(n, "claim") : "None"}`;
     const props = chart.item(
       i,
       tip,
@@ -87,7 +88,7 @@ export function Matrix({ site, product }: { site: Site; product?: string }) {
       <table
         className="ak-matrix"
         role="grid"
-        aria-label="Concepts by assertion kind. Arrow keys move between cells; Enter opens the list."
+        aria-label="Topics by claim kind. Arrow keys move between cells; Enter opens the list."
         onKeyDown={onKeyDown}
       >
         <thead>
@@ -108,19 +109,19 @@ export function Matrix({ site, product }: { site: Site; product?: string }) {
           </tr>
           <tr role="row">
             <th role="columnheader" scope="col" className="ak-row-head">
-              Concept
+              Topic
             </th>
             {m.columns.map((col, i) => (
               <th key={col.kind} role="columnheader" scope="col">
-                {col.kind}
-                <span className="ak-total" aria-label={`${m.totals[i]} assertions in all`}>
+                {sentence(col.kind)}
+                <span className="ak-total" aria-label={`${plural(m.totals[i], "claim")} in all`}>
                   {m.totals[i]}
                 </span>
               </th>
             ))}
             <th role="columnheader" scope="col" className="ak-stored">
               {STORED_LABEL}
-              <span className="ak-total" aria-label={`${m.storedTotal} assertions in all`}>
+              <span className="ak-total" aria-label={`${plural(m.storedTotal, "claim")} in all`}>
                 {m.storedTotal}
               </span>
             </th>
@@ -129,7 +130,7 @@ export function Matrix({ site, product }: { site: Site; product?: string }) {
         <tbody>
           {m.rows.map((row, r) => {
             const base = r * width;
-            const head = chart.item(base, `${title(row.concept)}\nOpen the concept`, () => {
+            const head = chart.item(base, `${title(row.concept)}\nOpen the topic`, () => {
               const ref = site.byPath.get(row.concept)?.ref;
               if (ref) openNode(ref as never, { view: "ao-kb.concept" });
             });

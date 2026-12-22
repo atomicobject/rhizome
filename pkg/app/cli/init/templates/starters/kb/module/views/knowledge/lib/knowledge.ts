@@ -39,8 +39,8 @@ export const isRecord = (e: { fragment?: string | null }) =>
 /** A positional RECORD (AO `key: null`): its locator is bound to the file revision read. */
 export const isPositional = (e: { fragment?: string | null }) =>
   (e.fragment ?? "").startsWith("record-pos:");
-/** How a positional record is labelled wherever it is listed (SPEC-0133 R3). */
-export const POSITIONAL = "Positional record: its link names this revision of the file";
+/** What is said of a positional record wherever it is listed (SPEC-0133 R3). */
+export const POSITIONAL = "It has no id, so a link to it holds only until its file changes";
 /** The key of the record an endpoint belongs to: a RECORD node is its own record, while a
  * Markdown section (such as a claim's Connections) belongs to its note. */
 export const ownerKey = (e: Endpoint) => (isRecord(e) ? refKey(e) : e.notePath);
@@ -126,7 +126,9 @@ export type Knowledge = {
   artifact: Artifact[];
   conflictRegistry: { groups: { entries: Conflict[] }[] }[];
 };
-export const name = (r: RecordLink) => r.headline || r.name || r.title;
+/** A topic or source goes by its name; every other record's headline says what it holds. */
+export const name = (r: RecordLink) =>
+  (["Concept", "Source"].includes(r.ref?.typeName ?? "") && r.name) || r.headline || r.name || r.title;
 export const claimText = (a: Assertion) =>
   noteBody(a.content)
     .split(/^##[ \t]+(?:Connections|Sources|Referenced By)[ \t]*$/im)[0]
@@ -212,6 +214,14 @@ export const COVERAGE = [
   "No source",
 ] as const;
 export type Coverage = (typeof COVERAGE)[number];
+/** What a reader sees for each. */
+export const COVERAGE_LABEL: Record<Coverage, string> = {
+  "Recorded passage": "Recorded passage",
+  "Unsupported locator": "Passage not shown",
+  "Document only": "Document only",
+  "Unresolved source/locator": "Passage not found",
+  "No source": "No source",
+};
 export function coverage(c: Citation | undefined, passage: PassageResult | undefined): Coverage {
   if (!c) return "No source";
   if (!passage) return "Unresolved source/locator";
@@ -508,18 +518,4 @@ export function observations(
       });
   }
   return groups;
-}
-/** `conceptsOf` is the shared membership (`membership()` in `site.ts`): a link in either direction (D1). */
-export function filterAssertions(
-  rows: Assertion[],
-  find: string,
-  concept: string,
-  conceptsOf: Map<string, string[]>,
-) {
-  const text = find.toLocaleLowerCase().trim();
-  return rows.filter(
-    (a) =>
-      (!concept || !!conceptsOf.get(a.path)?.includes(concept)) &&
-      (!text || `${name(a)} ${a.kbId ?? ""} ${claimText(a)}`.toLocaleLowerCase().includes(text)),
-  );
 }

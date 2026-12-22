@@ -10,6 +10,8 @@ mount:
   order: 20
 params:
   - { name: tab, kind: string, default: map }
-  - { name: map, kind: string, default: architecture }
+  - { name: map, kind: string }
   - { name: product, kind: string }
   - { name: horizon, kind: string }
+  - { name: find, kind: string }
+  - { name: record, kind: string }

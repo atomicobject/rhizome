@@ -2,7 +2,7 @@ import { readPassage, readVaultText } from "./passage.ts";
 import type { ReadText } from "./passage.ts";
 import { citations, sourceText } from "./knowledge.ts";
 import type { Knowledge, Source } from "./knowledge.ts";
-import { safeLocalPath } from "./locators.ts";
+import { safeLocalPath, splitLines } from "./locators.ts";
 
 export async function loadSourceDocument(
   source: Source,
@@ -54,4 +54,23 @@ export async function loadSourceDocument(
     ),
   );
   return { slots, files, citers };
+}
+
+type Citer = Awaited<ReturnType<typeof loadSourceDocument>>["citers"][number];
+
+export function sourceLines(file: { content: string; path: string }, citers: Citer[]) {
+  const starts = new Map<number, Citer[]>();
+  for (const citer of citers) {
+    const p = citer.passage;
+    if (p.status !== "resolved" || p.path !== file.path) continue;
+    if (!starts.has(p.startLine)) starts.set(p.startLine, []);
+    starts.get(p.startLine)!.push(citer);
+  }
+  let through = 0;
+  return splitLines(file.content).map((line, i) => {
+    const rows = starts.get(i + 1) ?? [];
+    for (const { passage } of rows)
+      if (passage.status === "resolved") through = Math.max(through, passage.endLine);
+    return { line, rows, recorded: i < through };
+  });
 }

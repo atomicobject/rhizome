@@ -1,6 +1,22 @@
 import { expect, test } from "@playwright/test";
 
-import { HOME, area, consoleErrors, content, list, overflows, record } from "./kb";
+import {
+  HOME,
+  area,
+  consoleErrors,
+  content,
+  copyRequest,
+  leaf,
+  list,
+  overflows,
+  record,
+  row,
+  tab,
+} from "./kb";
+
+const WIDE = { width: 1500, height: 900 };
+
+test.use({ viewport: WIDE });
 
 test("Standalone KB Home, Decisions, System, records, Curation, and Trace render the unified YAML model", async ({
   page,
@@ -10,33 +26,44 @@ test("Standalone KB Home, Decisions, System, records, Curation, and Trace render
   const errors = consoleErrors(page);
   const view = content(page);
 
+  const open = leaf(page);
+
+  /** The open record's section, and a record page's own band of rows. */
+  const section = (name: string) => open.getByRole("region", { name, exact: true });
+  const band = (name: string) => view.getByRole("heading", { name, exact: true });
+
+  /** Opens a record's page from the leaf beside a list. */
+  const openPage = async (name: string) => {
+    await open.getByRole("link", { name: "Open", exact: true }).click();
+    await expect(view.getByRole("heading", { name, level: 1 })).toBeVisible();
+  };
+
   // 1. Decision check keeps the risk and follow-up workflow next to Home.
   await page.goto(HOME);
   await expect(view.getByRole("searchbox", { name: "Find a topic" })).toBeVisible();
   await page.getByRole("button", { name: "Decision check", exact: true }).click();
-  await expect(view.getByRole("heading", { name: "Check a product decision" })).toBeVisible();
-  await expect(view.getByRole("heading", { name: "Browse the evidence" })).toBeVisible();
-  await expect(view.getByLabel("Find a decision by name")).toBeVisible();
-  const risks = view.getByRole("region", { name: "Project risks" });
-  await expect(risks.getByRole("heading", { name: "Project risks" })).toBeVisible();
-  await expect(risks).toContainText("The first two items include two critical rules.");
-  await risks.getByRole("button", { name: "Review 2" }).click();
-  await expect(risks.getByRole("listitem")).toHaveCount(2);
-  await expect(
-    risks.getByRole("listitem").filter({ hasText: "Validate schema before persistence" }),
-  ).toContainText("Critical rule · No check recorded");
-  const openWork = view.getByRole("region", { name: "Open questions and gaps" });
-  await expect(openWork.getByRole("link", { name: "Tensions: 3" })).toBeVisible();
-  await expect(openWork.getByRole("link", { name: "Rule gaps: 2" })).toBeVisible();
-  const startHere = view.getByRole("region", { name: "Start here" });
-  await expect(
-    startHere.getByRole("listitem").filter({ hasText: "Order Intake Flow" }),
-  ).toContainText("As-is · 2 steps · 1 open risk");
-  await expect(startHere.getByRole("link", { name: "Order MCP Server" })).toBeVisible();
+  await expect(view.getByRole("searchbox", { name: "Find a decision by name" })).toBeVisible();
+  await expect(view.getByText("2 severe rules need a look.")).toBeVisible();
+  await view.getByRole("button", { name: "Why these 2?" }).click();
+  await expect(view.getByText(/then critical rules with no check/)).toBeVisible();
+  await expect(band("Severe risks 2")).toBeVisible();
+  const partial = row(page, "Validate schema before persistence");
+  await expect(partial).toContainText("Critical");
+  await expect(partial).toContainText("No check recorded");
+  await expect(band("Open questions and gaps 2")).toBeVisible();
+  await expect(row(page, "Tensions")).toContainText("3 open");
+  await expect(row(page, "Rule gaps")).toContainText("2 open");
+  await expect(band("Start here 3")).toBeVisible();
+  await expect(row(page, "Order Intake Flow")).toContainText("2 steps");
+  await expect(row(page, "Order Intake Flow")).toContainText("1 open risk");
+  await expect(row(page, "Order MCP Server")).toBeVisible();
 
-  // Selecting items fills the tray, which hands them to chat as one request with a note.
-  await risks.getByRole("checkbox", { name: "Select Validate schema before persistence" }).check();
-  await risks.getByRole("checkbox", { name: "Select No silent drop of failed intakes" }).check();
+  // Picking items fills the request bar, which hands them to chat as one request with a note.
+  await partial.getByRole("link", { name: "Validate schema before persistence" }).click();
+  await open.getByRole("button", { name: "Add to request" }).click();
+  const violated = row(page, "No silent drop of failed intakes");
+  await violated.hover();
+  await violated.getByRole("button", { name: "Add to a request" }).click();
   const tray = view.getByRole("region", { name: "Selected for chat" });
   await expect(tray).toContainText("2 for chat");
   await tray
@@ -64,139 +91,120 @@ test("Standalone KB Home, Decisions, System, records, Curation, and Trace render
 
   // 2. Decisions: 2 tabs, a list beside the chosen item's detail, and harness-neutral requests.
   await page.goto(area("decisions"));
-
-  const decisionTabs = view
-    .getByRole("tablist", { name: "Decisions perspective" })
-    .getByRole("tab");
-
-  await expect(decisionTabs).toHaveCount(2);
-  await expect(decisionTabs.nth(0)).toContainText("Tensions & conflicts");
-  await expect(decisionTabs.nth(1)).toContainText("Decision log");
-  await expect(view.getByText("1 decided approach", { exact: false })).toBeVisible();
-
+  await expect(tab(page, "Tensions & conflicts 3")).toHaveAttribute("aria-selected", "true");
+  await expect(tab(page, "Decision log 1")).toBeVisible();
+  await expect(view.getByText("1 of 3 open items is critical or high.")).toBeVisible();
+  const erp = "Q3 cutover slips 3 weeks because ERP exports lack stable customer IDs";
+  await expect(open.getByRole("heading", { name: erp })).toBeVisible();
   await expect(
-    view.getByRole("heading", {
-      name: "Q3 cutover slips 3 weeks because ERP exports lack stable customer IDs",
-    }),
+    row(page, "Dead-letter queue ownership is split between MCP server and ops dashboard"),
   ).toBeVisible();
   await expect(
-    view.getByText("Dead-letter queue ownership is split between MCP server and ops dashboard"),
+    row(page, "Batch dead-letter replay cuts manual ops triage time in half"),
   ).toBeVisible();
-  await expect(
-    view.getByText("Batch dead-letter replay cuts manual ops triage time in half"),
-  ).toBeVisible();
-  await expect(view.getByText("Team only", { exact: true }).first()).toBeVisible();
+  await expect(open.getByRole("definition").filter({ hasText: "Team only" })).toBeVisible();
 
-  await view.getByRole("button", { name: "More ways to plan approach" }).click();
-  await view.getByRole("menuitem", { name: "Copy prompt" }).click();
-  await expect(view.getByRole("button", { name: "Copied" })).toBeVisible();
-  const steerRequest = await page.evaluate(() => navigator.clipboard.readText());
+  const steerRequest = await copyRequest(page, open);
   expect(steerRequest).toContain("Using the kb skill (references/steer.md)");
   expect(steerRequest).not.toContain("/ao-kb:");
 
   // Decision log: the active decision with deciders and reopening condition; the superseded one
-  // sits inside the collapsed inactive fold.
-  await decisionTabs.nth(1).click();
+  // sits inside a closed band.
+  await tab(page, "Decision log 1").click();
   await expect(page).toHaveURL(/tab=log/);
-  await expect(decisionTabs.nth(1)).toContainText("1");
   await expect(
-    view.getByText("Ship a Guided Increment intake form for ops review before automating retries"),
+    row(page, "Ship a Guided Increment intake form for ops review before automating retries"),
   ).toBeVisible();
-  await expect(view.getByText("Drew Colthorp, Ops Lead")).toBeVisible();
-  await expect(
-    view.getByText("Manual review volume exceeds 20 failed intakes per week."),
-  ).toBeVisible();
+  await expect(open).toContainText("Decided Dec 5 by Drew Colthorp and Ops Lead.");
+  await expect(open).toContainText("Manual review volume exceeds 20 failed intakes per week.");
 
-  const inactiveFold = view.locator("details", {
-    hasText: "Superseded & inactive decisions (1)",
-  });
-
-  await expect(inactiveFold).toBeVisible();
-  await expect(
-    view.getByText("Poll legacy cron every 60 seconds for failed intakes"),
-  ).not.toBeVisible();
-  await inactiveFold.locator("summary").click();
-  await expect(
-    inactiveFold.getByText("Poll legacy cron every 60 seconds for failed intakes"),
-  ).toBeVisible();
+  const inactive = view.getByRole("button", { name: "Superseded or withdrawn 1" });
+  const superseded = row(page, "Poll legacy cron every 60 seconds for failed intakes");
+  await expect(inactive).toHaveAttribute("aria-expanded", "false");
+  await expect(superseded).toHaveCount(0);
+  await inactive.click();
+  await expect(superseded).toBeVisible();
 
   // 3. System orients: components grouped by surface, workflows, data, behaviors, and rules.
   await page.goto(area("system"));
-  const components = view.getByRole("region", { name: "Components" });
-  await expect(
-    components
-      .getByRole("region", { name: "MCP server" })
-      .getByRole("link", { name: "Order MCP Server" }),
-  ).toBeVisible();
-  await expect(
-    components
-      .getByRole("region", { name: "Web UI" })
-      .getByRole("link", { name: "Intake Web App" }),
-  ).toBeVisible();
-  await expect(view.getByRole("region", { name: "Workflows" })).toContainText(
-    "As-is · 2 steps · 1 open risk",
-  );
-  const data = view.getByRole("region", { name: "Data" });
+  await expect(view.getByText("2 rules have a gap.")).toBeVisible();
 
-  for (const entity of ["Account", "Customer", "Order"])
-    await expect(data.getByRole("link", { name: entity, exact: true })).toBeVisible();
-  await expect(
-    view
-      .getByRole("region", { name: "Behaviors" })
-      .getByRole("link", { name: "Intake State Machine" }),
-  ).toBeVisible();
-  await expect(
-    view.getByRole("region", { name: "Rules" }).getByRole("link", { name: "2 with gaps" }),
-  ).toBeVisible();
+  for (const name of [
+    "Workflows 1",
+    "Components 2",
+    "MCP server 1",
+    "Web UI 1",
+    "Data 3",
+    "Behaviors 1",
+    "Rules 5",
+  ])
+    await expect(band(name)).toBeVisible();
 
-  // Narrow System must not scroll sideways.
+  for (const name of [
+    "Order Intake Flow",
+    "Order MCP Server",
+    "Intake Web App",
+    "Account",
+    "Customer",
+    "Order",
+    "Intake State Machine",
+  ])
+    await expect(
+      view
+        .getByRole("table", { name: "Parts of the system" })
+        .getByRole("link", { name, exact: true }),
+    ).toBeVisible();
+  await expect(row(page, "Validate schema before persistence")).toContainText("No check");
+
+  // Narrow System must not scroll sideways, and a record opens as a page of its own.
   await page.setViewportSize({ width: 728, height: 900 });
-  await expect(view.getByRole("region", { name: "Workflows" })).toBeVisible();
+  await expect(band("Workflows 1")).toBeVisible();
   expect(await overflows(page)).toBe(false);
-  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.setViewportSize(WIDE);
 
   // 4. Record pages for model records: workflow, rule, entity, behavior, and a Concept entity.
-  await view
-    .getByRole("region", { name: "Workflows" })
-    .getByRole("link", { name: "Order Intake Flow" })
-    .click();
-  const workflow = view.getByRole("article", { name: "Order Intake Flow" });
-  await expect(workflow).toContainText(/As-is\W*2 steps\W*1 handoff/);
-  await expect(workflow.getByRole("button", { name: "Capture order intake" })).toBeVisible();
-  await expect(workflow.getByRole("button", { name: "Validate and persist order" })).toBeVisible();
-  await expect(workflow.getByRole("note")).toHaveText("Handoff: Ops Specialist to Intake Pipeline");
-  await expect(workflow.getByRole("link", { name: "Intake Web App" })).toBeVisible();
-  await expect(workflow.getByRole("link", { name: "Order MCP Server" })).toBeVisible();
+  const system = view.getByRole("table", { name: "Parts of the system" });
+  await system.getByRole("link", { name: "Order Intake Flow" }).click();
+  await expect(section("Steps").getByRole("listitem")).toHaveCount(2);
+  await openPage("Order Intake Flow");
+  await expect(view.getByRole("definition").filter({ hasText: "As-is" })).toBeVisible();
+  await expect(view.getByText("Work changes hands once.").filter({ visible: true })).toBeVisible();
+  await expect(band("Steps 2")).toBeVisible();
+  await expect(row(page, "Validate and persist order")).toContainText(
+    "Intake Pipeline takes over from Ops Specialist",
+  );
+  await row(page, "Capture order intake").click();
+  await expect(section("Handled by").getByRole("link", { name: "Intake Web App" })).toBeVisible();
+  await row(page, "Validate and persist order").click();
+  await expect(section("Handled by").getByRole("link", { name: "Order MCP Server" })).toBeVisible();
 
+  // The answer's link leads to the rules that have a gap.
   await page.goto(area("system"));
-  await view
-    .getByRole("region", { name: "Rules" })
-    .getByRole("link", { name: "2 with gaps" })
-    .click();
-  await view.getByRole("link", { name: "Validate schema before persistence" }).first().click();
-  const rule = view.getByRole("article", { name: "Validate schema before persistence" });
-  await expect(rule).toContainText(/Critical\W*Applies to web UI and MCP server/);
-  await expect(rule.getByText("No enforcer recorded")).toBeVisible();
-  await expect(rule.getByRole("link", { name: "Order MCP Server" })).toBeVisible();
-
-  await page.goto(area("system"));
-  await data.getByRole("link", { name: "Order", exact: true }).click();
-  const order = view.getByRole("article", { name: "Order" });
-  await expect(order.getByRole("row", { name: /^order_id uuid Primary key/ })).toBeVisible();
+  await view.getByRole("link", { name: "See the rules" }).click();
+  await expect(tab(page, /^Invariant coverage/)).toHaveAttribute("aria-selected", "true");
+  await row(page, "Validate schema before persistence").getByRole("button").first().click();
+  await openPage("Validate schema before persistence");
+  await expect(view.getByRole("definition").filter({ hasText: "Critical" })).toBeVisible();
   await expect(
-    order
-      .getByRole("row", { name: /^customer_id/ })
-      .getByRole("link", { name: "Customer", exact: true }),
+    view.getByRole("definition").filter({ hasText: "web UI and MCP server" }),
   ).toBeVisible();
-  await expect(
-    order
-      .getByRole("row", { name: /^account_id/ })
-      .getByRole("link", { name: "Account", exact: true }),
-  ).toBeVisible();
+  await expect(view.getByText("Not enforced on web UI.").filter({ visible: true })).toBeVisible();
+  await expect(row(page, "Order MCP Server")).toBeVisible();
 
   await page.goto(area("system"));
-  await view.getByRole("link", { name: "Intake State Machine" }).click();
-  const behavior = view.getByRole("article", { name: "Intake State Machine" });
+  await system.getByRole("link", { name: "Order", exact: true }).click();
+  await openPage("Order");
+  await expect(band("Attributes 4")).toBeVisible();
+  await expect(row(page, "order_id")).toContainText("uuid");
+  await expect(row(page, "order_id")).toContainText("Primary key");
+  await expect(row(page, "customer_id")).toContainText("Reference to Customer");
+  await expect(row(page, "account_id")).toContainText("Reference to Account");
+  await row(page, "customer_id").click();
+  await expect(section("References").getByRole("link", { name: "Customer" })).toBeVisible();
+
+  await page.goto(area("system"));
+  await system.getByRole("link", { name: "Intake State Machine" }).click();
+  await openPage("Intake State Machine");
 
   for (const node of [
     "Draft",
@@ -205,55 +213,62 @@ test("Standalone KB Home, Decisions, System, records, Curation, and Trace render
     "Archived",
     "Submit validated intake",
   ])
-    await expect(behavior.getByRole("link", { name: node, exact: true })).toBeVisible();
+    await expect(
+      view
+        .getByRole("table", { name: "Intake State Machine" })
+        .getByRole("link", { name: node, exact: true }),
+    ).toBeVisible();
 
   await page.goto(area("system"));
-  await data.getByRole("link", { name: "Account", exact: true }).click();
-  const account = view.getByRole("article", { name: "Account" });
-  await expect(account.getByRole("heading", { name: "Attributes 2" })).toBeVisible();
-  await expect(account.getByRole("row", { name: /^account_id uuid Primary key/ })).toBeVisible();
+  await system.getByRole("link", { name: "Account", exact: true }).click();
+  await openPage("Account");
+  await expect(band("Attributes 2")).toBeVisible();
+  await expect(row(page, "account_id")).toContainText("uuid");
+  await expect(row(page, "account_id")).toContainText("Primary key");
   // billing_tier names its owner by file stem (account); account_id by kbId (c-account).
-  await expect(account.getByRole("link", { name: "billing_tier", exact: true })).toBeVisible();
+  await expect(row(page, "billing_tier")).toBeVisible();
 
   // 5. Curation: computed checks in plain words, with the code kept out of the page text.
   await page.goto(area("curation"));
-  const curationTabs = view.getByRole("tablist", { name: "Curation perspective" }).getByRole("tab");
-  await expect(curationTabs).toHaveCount(3);
-  await expect(curationTabs.nth(0)).toContainText("Inbox");
-  await expect(curationTabs.nth(1)).toContainText("Gaps & drift");
-  await expect(curationTabs.nth(2)).toContainText("Invariant coverage");
 
-  const checks = view.getByRole("region", { name: /^Computed checks/ });
-  await expect(checks).toBeVisible();
-  await expect(checks.getByRole("heading", { name: "Risk still open 1" })).toBeVisible();
-  await expect(checks).not.toContainText("UNRESOLVED_HIGH_TENSION");
-
-  // One rule under two checks: each finding is selected on its own.
-  const sameRule = checks.getByRole("checkbox", {
-    name: "Select Validate schema before persistence",
+  const curation = page.locator("main").getByRole("tab", {
+    name: /^(Inbox|Gaps & drift|Invariant coverage)/,
   });
 
-  await expect(sameRule).toHaveCount(2);
-  await sameRule.first().check();
-  await expect(sameRule.nth(1)).not.toBeChecked();
-  await sameRule.first().uncheck();
+  await expect(curation).toHaveCount(3);
+  await expect(curation).toContainText(["Inbox", "Gaps & drift", "Invariant coverage"]);
+  await expect(band("Risk still open 1")).toBeVisible();
+  await expect(view.locator("body")).not.toContainText("UNRESOLVED_HIGH_TENSION");
 
-  // 6. Trace: native graph model records appear in the picker and trace cleanly.
+  // One rule under two checks: each finding goes to the request on its own.
+  const sameRule = row(page, "Validate schema before persistence");
+  await expect(sameRule).toHaveCount(2);
+  await sameRule.first().hover();
+  await sameRule.first().getByRole("button", { name: "Add to a request" }).click();
+  await expect(tray).toContainText("1 for chat");
+  await expect(sameRule.nth(1).getByLabel("In the request")).toHaveCount(0);
+  await expect(sameRule.first().getByLabel("In the request")).toHaveCount(1);
+  await tray.getByRole("button", { name: "Clear the selection" }).click();
+
+  // 6. Trace: with no focus it asks for a record, native graph model records among them.
   await page.goto(area("trace"));
-  const picker = view.getByLabel("Trace focus");
-  await expect(picker).toBeVisible();
-  await expect(picker.locator("optgroup[label='Graph model'] option")).not.toHaveCount(0);
-  await expect(view.getByRole("region", { name: "Relationship navigation" })).toBeVisible();
+  await expect(band("Graph model 34")).toBeVisible();
+  await view.getByRole("searchbox", { name: "Find a record" }).fill("order intake flow");
+  await view
+    .getByRole("table", { name: "Records to trace" })
+    .getByRole("button", { name: "Order Intake Flow" })
+    .click();
+  await expect(page).toHaveURL(/focus=/);
+  await expect(view.locator(".ao-trace-focus")).toContainText("Order Intake Flow");
 
   // 7. Narrow Decisions shows the list alone and drills into an item.
   await page.setViewportSize({ width: 728, height: 900 });
   await page.goto(area("decisions"));
-  await expect(
-    view.getByRole("heading", {
-      name: "Q3 cutover slips 3 weeks because ERP exports lack stable customer IDs",
-    }),
-  ).toBeHidden();
+  await expect(row(page, erp)).toBeVisible();
+  await expect(open).toHaveCount(0);
   expect(await overflows(page)).toBe(false);
+  await row(page, erp).getByRole("button").first().click();
+  await expect(view.getByRole("heading", { name: erp })).toBeVisible();
 
   expect(errors).toEqual([]);
 });
@@ -264,7 +279,8 @@ test("Markdown evidence spine views integrate cleanly alongside model/ YAML", as
 
   // Knowledge overview lists seeded concepts and spine records.
   await page.goto(area("overview"));
-  await expect(view.getByRole("heading", { name: "Knowledge", exact: true })).toBeVisible();
+  await expect(view.getByRole("heading", { name: "Knowledge", level: 1 })).toHaveCount(1);
+  await expect(row(page, "Order Intake")).toBeVisible();
 
   // Type lists render all 4 Markdown spine types via kb.* presentations.
   await page.goto(list("concept"));
@@ -288,7 +304,7 @@ test("Markdown evidence spine views integrate cleanly alongside model/ YAML", as
 
   // Record view opens the Concept-backed entity note cleanly.
   await page.goto(record("concepts/account.md"));
-  await expect(view.getByRole("heading", { name: "Account", exact: true })).toBeVisible();
+  await expect(view.getByRole("heading", { name: "Account", level: 1 })).toBeVisible();
 
   expect(errors).toEqual([]);
 });

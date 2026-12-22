@@ -6,7 +6,7 @@ aliases:
   - ao-kb-native-modeling-and-inquiry
 summary: "Ships the standalone `kb` starter (`pkg/app/cli/init/templates/starters/kb/`) as a graph-first, AI-maintained hybrid knowledge engine while leaving the legacy `ao-kb` starter untouched for existing `atomic-ai-prompt-toolkit` vaults: pairs the 4-type Markdown spine (Source, Assertion, Concept, Artifact) with 6 orthogonal YAML RECORD types anchored by generalized cross-layer KbClaim (`kbId`, `space: \"kb\"`, polymorphic `@references`), adds strictly-general Rhizome Go engine upgrades (localGraph RECORD edges, text:/semantic: selectors on RECORD GraphQL roots, homogeneous RECORD interface roots, automatic YAML RECORD discovery), ships deterministic `kb-graph.mjs`, `verify-quotes.mjs`, and `migrate-from-ao-kb.mjs` CLIs, 6 modeling + 5 spine recipes, 5 code-mode scripts, the `kb` router skill + 11 references (including `migrate.md` and `steer.md`), Opus-approved Curation Invariant coverage tab, and Neon interactive HTML comps (`docs/design/kb/native-modeling-comps.html`)."
 spec-status: active
-last-updated: 2026-12-13
+last-updated: 2026-12-21
 ---
 
 # Standalone `kb` Starter: Graph-First Native Modeling, Cross-Layer Assertions, and Multi-Agent Inquiry
@@ -155,12 +155,12 @@ Following a 3-round Technical Plan Council, a Graph-First + AI-Maintained YAML A
 
 #### Acceptance Criteria
 
-- Home opens on the first area in directory order. Choosing another area shows its subareas, topic names and stored headlines in place. A reader can expand a topic's claim count for linked examples labelled by recorded kind, or open the selected area in Boards or Atlas. Topics without an area remain reachable.
+- Home lists every topic under its area and subarea, with its stored headline. Choosing a topic reads it beside the list, with linked claims grouped by recorded kind. Each area opens in Boards or Atlas from its own heading, and an area menu narrows the list to one. Topics without an area have a band of their own.
 - Explore is the first sidebar item under Knowledge Base. It opens on Boards and carries the selected area or topic and product between Boards, Atlas, Strata and Structure. Strata highlights the corresponding top-level band. Existing standalone links still work.
-- The adjacent Decision check tab offers topic search, project risks and links to the evidence. The Knowledge directory groups topics by area, keeps unfiled topics visible and lets a reader inspect a topic before opening it. Returning restores the directory selection.
-- Answer presents the matching assertions and follows explicit replacement links, including longer chains. A comparison link respects the active filters.
-- Compare shows both positions and any matching decision log entry. Two citations to one file with different line ranges do not count as a shared passage.
-- Trace lets the reader inspect replacement links and citations. A recorded citation alone does not establish that someone verified it.
+- The adjacent Decision check tab finds a decision by name or topic, lists what needs a look and links to the evidence. The Knowledge page groups the same topics by area, keeps unfiled topics visible and draws them as a map on its own tab. Returning restores the topic that was open.
+- Decision check presents the matching decisions, those that hold now apart from those since replaced, and follows explicit replacement links, including longer chains. A comparison link respects the active filters.
+- A comparison is one page: both positions side by side, what replaced what, any matching decision log entry and where each comes from. Two citations to one file with different line ranges do not count as a shared passage. `mode=table` shows the plain list.
+- Each position opens in Trace, where the reader inspects replacement links and citations. A recorded citation alone does not establish that someone verified it.
 
 ---
 

@@ -73,7 +73,7 @@ test('column cap selects round-robin across parents then displays in parent orde
   const layout = columns(trace, 2, 3, new Set());
   const second = layout.columns.find(c => c.key === 'd2');
   assert.deepEqual(second.shown.map(n => n.record.path), ['a0', 'a1', 'a2', 'a3', 'b0', 'b1']);
-  assert.equal(hiddenTypes(second.hidden), '4 assertions');
+  assert.equal(hiddenTypes(second.hidden), '4 claims');
   assert.equal(layout.columns.find(c => c.key === 'd3').orphan, 1);
   assert.equal(edgeRole(edges.at(-1), trace, layout.shown), 'Record behind Show more');
   const expanded = columns(trace, 2, 3, new Set(['d2']));

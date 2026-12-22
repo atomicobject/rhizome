@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 // Where the Knowledge Base experience's pages live: the group's Home, standalone area pages
 // (Knowledge, Decisions, System, Definition & delivery, Curation, and the hidden Trace and
@@ -27,6 +27,26 @@ export const record = (
 
 /** The content area's frame; the sidebar's panel has a frame of its own. */
 export const content = (page: Page) => page.frameLocator("main iframe:not(.panel-frame)").first();
+
+/** A page's own tab, which the workspace draws beside the page's title. */
+export const tab = (page: Page, name: string | RegExp) =>
+  page.locator("main").getByRole("tab", { name });
+
+/** The record a list has open beside it. */
+export const leaf = (page: Page) => content(page).getByRole("region", { name: "Open record" });
+
+/** A list's row by its text. The frame keeps the page before this one mounted out of sight. */
+export const row = (page: Page, text: string | RegExp) =>
+  content(page).locator("[data-row]:visible").filter({ hasText: text });
+
+/** Copies a request from its button's menu, and returns the text that reached the clipboard. */
+export async function copyRequest(page: Page, within: Locator) {
+  await within.getByRole("button", { name: "More ways to use this request" }).last().click();
+  await within.getByRole("menuitemradio", { name: "Copy request" }).click();
+  await expect(within.getByText("Copied.", { exact: true })).toBeVisible();
+
+  return page.evaluate(() => navigator.clipboard.readText());
+}
 
 // A KB need not hold these optional AO files; the pages read them, the server answers 400 for a
 // missing one, and the browser logs that response.

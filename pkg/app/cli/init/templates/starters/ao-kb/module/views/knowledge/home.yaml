@@ -9,3 +9,5 @@ mount:
   group: Knowledge Base
   order: 1
   default: true
+params:
+  - { name: item, kind: string }

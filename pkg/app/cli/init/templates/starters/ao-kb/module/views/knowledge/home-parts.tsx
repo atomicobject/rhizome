@@ -1,261 +1,262 @@
-// Home's shared counting rules, and its two widest sections: the open tensions with their states,
-// and the products side by side.
-import { useMemo } from "react";
-import { Section } from "@rhizome/kit";
-import type { Site } from "./lib/site.ts";
+// What Home counts, and the leaves only Home has: a next move with the records it is about, a
+// product with its share of everything, an area with what it holds, and a run in its own words.
+import type { ReactNode } from "react";
+import { Ask, Leaf, LeafItem, Section } from "@rhizome/kit";
+import type { LeafFact, ViewParamValue } from "@rhizome/kit";
+import { ArrowUpRight, Boxes, History, Layers } from "lucide-react";
+import type { Data } from "./decisions.tsx";
+import { inProduct, loggedClaimPaths, openQuestion } from "./lib/decisions.ts";
+import { capital, plural } from "./lib/labels.ts";
 import { lensOf } from "./lib/lenses.ts";
 import type { ModelRow } from "./lib/lenses.ts";
-import { isOpenFollowUpStatus } from "./lib/model.ts";
-import { fullNames, inProduct, loggedClaimPaths, openQuestion, productLabel } from "./lib/decisions.ts";
-import type { Conflict } from "./lib/decisions.ts";
-import { ListLink, RecordTitle } from "./site/data.tsx";
-import { briefParts, tensionItems } from "./decisions-tensions.tsx";
-import type { Data } from "./decisions.tsx";
-import { Mark } from "./delivery-parts.tsx";
-import { useProductLabels } from "./area-tabs.tsx";
+import { PageAction, PageLink } from "./leaves.tsx";
+import { isOpen } from "./model-rows.tsx";
+import { DateValue } from "./parts.tsx";
 
-export const phaseLabel = (phase?: string) => phase?.replace(/^\d+_/, "").replace(/-/g, " ") || "—";
-export const dateOf = (value?: string) => value?.split(" — ")[0] || "—";
+/** Entries in phase-state.md read "2026-12-08 — what the run did". */
+export const dateOf = (value?: string) => value?.split(" — ")[0];
 export const detailOf = (value?: string) => value?.split(" — ").slice(1).join(" — ");
+
 export const isFollowUp = (r: ModelRow) => r.kind === "follow-up";
 // The counting rule every area shares: model records are every product model record but follow-ups.
-// System shows all but the scope lens (system.tsx), and Definition & delivery shows the scope records.
+// System shows all but the scope lens, and Definition & delivery shows the scope records.
 export const isScope = (r: ModelRow) => lensOf(r.kind).id === "scope";
 export const inSystem = (r: ModelRow) => !isFollowUp(r) && !isScope(r);
-export const isOpen = (r: ModelRow) => isOpenFollowUpStatus(r.status);
-export const isOverdue = (r: ModelRow) => r.facts.some((f) => f.tone === "risk");
-/** Decision claims that no decisions.md entry links, as the Decisions log tab counts them. */
+/** Decision claims that no decisions.md entry links, as the Decision log tab counts them. */
 export const unloggedOf = (d: Data) => {
   const logged = loggedClaimPaths(d.log ?? [], d.claimOf);
   return d.claims.filter((c) => c.kind === "decision" && !logged.has(c.path));
 };
 
-const SETTLED: Record<string, string> = {
-  "auto-superseded": "settled by rule",
-  "resolved-team": "settled by the team",
-  "closed-edge-removed": "closed",
-};
-const ConflictState = ({ c }: { c: Conflict }) =>
-  c.open ? (
-    <Mark
-      tone={c.blocking ? "risk" : "warning"}
-      label={c.blocking ? "open, blocking" : "open, sideline"}
-    />
-  ) : (
-    <Mark tone="success" label={SETTLED[c.state] ?? c.state.replace(/-/g, " ")} />
-  );
+/** A page of this knowledge base, and the part of it a row is about. */
+export type Place = { view: string; name: string; params?: Record<string, ViewParamValue> };
+const OpenPlace = ({ place }: { place: Place }) => (
+  <PageAction view={place.view} params={place.params} icon={<ArrowUpRight />} shortcut="Enter">
+    Open {place.name}
+  </PageAction>
+);
 
-export function Tensions({ site, d }: { site: Site; d: Data }) {
-  const expand = useMemo(() => fullNames(d.claims), [d]);
-  const items = useMemo(() => {
-    const all = tensionItems(d);
-    return new Map([...all.open, ...all.settled].map((i) => [i.key, i]));
-  }, [d]);
-  const conflictOf = new Map(d.conflicts.map((c) => [c.id, c]));
+export type Move = {
+  id: string;
+  title: string;
+  /** How the sentence above the list names it. */
+  said: string;
+  why: string;
+  place: Place;
+  request?: string;
+  mark: ReactNode;
+  items: ReactNode[];
+  /** How many records it is about, when the leaf does not list them all. */
+  count: number;
+};
+
+export function MoveLeaf({ move }: { move: Move }) {
   return (
-    <Section
-      title="Open tensions"
-      count={d.tensions.length}
-      caption="The ones that most need a decision, from phase-state.md. Each opens its brief in Decisions."
-      empty={d.tensions.length ? undefined : "No open tensions recorded."}
+    <Leaf
+      kind={<>{move.mark} Next up</>}
+      title={move.title}
+      sentence
+      lead={move.why}
+      actions={
+        <>
+          <OpenPlace place={move.place} />
+          {move.request && <Ask text={move.request} />}
+        </>
+      }
     >
-      {() => (
-        <table className="ak-htable ak-htable-fixed ak-tensions-table">
-          <colgroup>
-            <col className="ak-col-tension" />
-            <col />
-            <col className="ak-col-decides" />
-            <col className="ak-col-conflicts" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>Tension</th>
-              <th>The sides</th>
-              <th>Decides</th>
-              <th>Conflicts</th>
-            </tr>
-          </thead>
-          <tbody>
-            {d.tensions.map((t) => {
-              const item = items.get(t.key);
-              const who = item ? briefParts(d, item, expand).who : [];
-              return (
-                <tr key={t.key}>
-                  <td className="ak-tension-name">
-                    <ListLink
-                      view="ao-kb.decisions"
-                      params={{ item: t.key }}
-                      className="link-title"
-                    >
-                      {t.title}
-                    </ListLink>
-                  </td>
-                  <td>
-                    {t.text && <span>{t.text}</span>}
-                    {t.slugs.length > 0 && (
-                      <span className="ak-tension-claims">
-                        {t.slugs.map((slug) => {
-                          const path = d.claimOf(slug)?.path;
-                          return path ? (
-                            <RecordTitle
-                              key={slug}
-                              site={site}
-                              path={path}
-                              className="ak-prose-link"
-                            />
-                          ) : (
-                            <span key={slug} className="ak-mrow-id">
-                              {slug}
-                            </span>
-                          );
-                        })}
-                      </span>
-                    )}
-                  </td>
-                  <td>
-                    {who.length ? (
-                      <>
-                        {who.join(", ")} <span className="ak-mrow-label">(inferred)</span>
-                      </>
-                    ) : (
-                      <span className="ak-mrow-label">Not stated</span>
-                    )}
-                  </td>
-                  <td>
-                    {t.conflicts.length ? (
-                      t.conflicts.map((id) => {
-                        const c = conflictOf.get(id);
-                        return (
-                          <div key={id} className="ak-tension-cf">
-                            <span className="ak-mrow-id">{id}</span>{" "}
-                            {c ? (
-                              <ConflictState c={c} />
-                            ) : (
-                              <span className="ak-mrow-label">not in the registry</span>
-                            )}
-                          </div>
-                        );
-                      })
-                    ) : (
-                      <span className="ak-mrow-label">none recorded</span>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
-    </Section>
+      <Section title="What it is about" count={move.count || undefined}>
+        <ul>{move.items}</ul>
+        {move.count > move.items.length && <p>and {move.count - move.items.length} more</p>}
+      </Section>
+    </Leaf>
   );
 }
 
 const CONFIDENCE = ["validated", "hypothesis", "guess"] as const;
+export type ProductRow = {
+  slug: string;
+  label: string;
+  claims: number;
+  by: { confidence: string; n: number }[];
+  system: number;
+  scope: number;
+  questions: number;
+  followUps?: number;
+};
+/** Each product's share: its own records and those tagged for every product. */
+export function productRows(d: Data, model: ModelRow[], label: (slug: string) => string) {
+  const slugs = [...new Set(d.claims.flatMap((c) => c.products).filter((p) => p !== "*"))].sort();
+  const tagged = model.some((r) => isFollowUp(r) && r.products.length);
+  if (slugs.length < 2) return [];
+  return slugs.map((slug): ProductRow => {
+    const claims = d.claims.filter((c) => inProduct(c.products, slug));
+    const own = model.filter((r) => inProduct(r.products, slug));
+    return {
+      slug,
+      label: label(slug),
+      claims: claims.length,
+      by: CONFIDENCE.map((confidence) => ({
+        confidence,
+        n: claims.filter((c) => c.confidence === confidence).length,
+      })),
+      system: own.filter(inSystem).length,
+      scope: own.filter(isScope).length,
+      questions: claims.filter(openQuestion).length,
+      followUps: tagged ? own.filter((r) => isFollowUp(r) && isOpen(r)).length : undefined,
+    };
+  });
+}
+/** How sure the knowledge base is of a product's claims, in words. */
+export const sureness = (p: ProductRow) =>
+  p.by
+    .filter((c) => c.n)
+    .map((c) => `${c.n} ${c.confidence}`)
+    .join(", ");
 
-export function Products({ d, model }: { d: Data; model: ModelRow[] }) {
-  const labels = useProductLabels();
-  const products = [
-    ...new Set(d.claims.flatMap((c) => c.products).filter((p) => p !== "*")),
-  ].sort();
-  if (products.length < 2) return null;
-  const records = model.filter((r) => !isFollowUp(r));
-  const followUpsTagged = model.some((r) => isFollowUp(r) && r.products.length);
+export const ProductMark = () => <Boxes size={15} aria-label="Product" />;
+
+export function ProductLeaf({ product: p }: { product: ProductRow }) {
+  const link = (n: number, view: string, what: string, params?: Record<string, ViewParamValue>) =>
+    n > 0 && (
+      <PageLink view={view} params={{ ...params, product: p.slug }}>
+        {what}
+      </PageLink>
+    );
   return (
-    <Section
-      title="Products"
-      count={products.length}
-      caption="Each product's claims by confidence, its model and its open questions. Model records split as the areas show them: System's perspectives, and the scope records in Definition & delivery. Claims and records tagged for every product count in each. Products mature at different rates."
-    >
-      {() => (
+    <Leaf
+      kind={
         <>
-          <table className="ak-htable">
-            <thead>
-              <tr>
-                <th>Product</th>
-                <th className="ak-num">Claims</th>
-                <th>Confidence</th>
-                <th className="ak-num">Model records</th>
-                <th className="ak-num">Open questions</th>
-                {followUpsTagged && <th className="ak-num">Open follow-ups</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {products.map((p) => {
-                const claims = d.claims.filter((c) => inProduct(c.products, p));
-                const counts = CONFIDENCE.map(
-                  (c) => claims.filter((a) => a.confidence === c).length,
-                );
-                const own = records.filter((r) => inProduct(r.products, p));
-                const system = own.filter(inSystem).length;
-                const scope = own.filter(isScope).length;
-                const questions = claims.filter(openQuestion).length;
-                const followUps = model.filter(
-                  (r) => isFollowUp(r) && isOpen(r) && inProduct(r.products, p),
-                ).length;
-                return (
-                  <tr key={p}>
-                    <td className="ak-nowrap">{productLabel(labels, p)}</td>
-                    <td className="ak-num">
-                      <ListLink view="ao-kb.assertions" params={{ product: p }}>
-                        {claims.length}
-                      </ListLink>
-                    </td>
-                    <td>
-                      <span
-                        className="ak-stack"
-                        role="img"
-                        aria-label={CONFIDENCE.map((c, i) => `${counts[i]} ${c}`).join(", ")}
-                      >
-                        {CONFIDENCE.map((c, i) => (
-                          <span
-                            key={c}
-                            style={{ flexGrow: counts[i], background: `var(--series-${i + 1})` }}
-                            title={`${counts[i]} ${c}`}
-                          />
-                        ))}
-                      </span>
-                      <span className="ak-mrow-label"> {counts[0]} validated</span>
-                    </td>
-                    <td className="ak-num ak-nowrap">
-                      {own.length ? (
-                        <>
-                          <ListLink view="ao-kb.system" params={{ product: p }}>
-                            {system} in System
-                          </ListLink>
-                          {scope > 0 && (
-                            <>
-                              {" · "}
-                              <ListLink view="ao-kb.delivery" params={{ product: p }}>
-                                {scope} scope
-                              </ListLink>
-                            </>
-                          )}
-                        </>
-                      ) : (
-                        <span className="ak-mrow-label">no model yet</span>
-                      )}
-                    </td>
-                    <td className="ak-num">
-                      <ListLink view="ao-kb.decisions" params={{ tab: "questions", product: p }}>
-                        {questions}
-                      </ListLink>
-                    </td>
-                    {followUpsTagged && <td className="ak-num">{followUps}</td>}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          <p className="ak-swatches" aria-hidden="true">
-            {CONFIDENCE.map((c, i) => (
-              <span key={c}>
-                <i style={{ background: `var(--series-${i + 1})` }} />
-                {c}
+          <ProductMark /> Product <code className="ak-key">{p.slug}</code>
+        </>
+      }
+      title={p.label}
+      facts={[
+        { label: "Claims", value: link(p.claims, "ao-kb.assertions", plural(p.claims, "claim")) },
+        {
+          label: "Model",
+          value:
+            p.system || p.scope ? (
+              <ul>
+                {p.system > 0 && (
+                  <LeafItem>
+                    {link(p.system, "ao-kb.system", `${plural(p.system, "record")} in System`)}
+                  </LeafItem>
+                )}
+                {p.scope > 0 && (
+                  <LeafItem>
+                    {link(p.scope, "ao-kb.delivery", plural(p.scope, "scope record"))}
+                  </LeafItem>
+                )}
+              </ul>
+            ) : (
+              "Nothing is modelled yet"
+            ),
+        },
+        {
+          label: "Open questions",
+          value:
+            link(p.questions, "ao-kb.decisions", plural(p.questions, "question"), {
+              tab: "questions",
+            }) || "None",
+        },
+        {
+          label: "Follow-ups",
+          value:
+            p.followUps !== undefined &&
+            (link(p.followUps, "ao-kb.delivery", plural(p.followUps, "open follow-up"), {
+              tab: "followups",
+            }) ||
+              "None open"),
+        },
+      ]}
+      actions={
+        <OpenPlace
+          place={{ view: "ao-kb.overview", name: "Knowledge", params: { product: p.slug } }}
+        />
+      }
+    >
+      <Section title="How sure its claims are">
+        <span className="ak-share" role="img" aria-label={sureness(p)} title={sureness(p)}>
+          {p.by
+            .filter((c) => c.n)
+            .map((c) => (
+              <i key={c.confidence} data-confidence={c.confidence} style={{ flexGrow: c.n }} />
+            ))}
+        </span>
+        <p className="ak-share-key">
+          {p.by
+            .filter((c) => c.n)
+            .map((c) => (
+              <span key={c.confidence}>
+                <i data-confidence={c.confidence} aria-hidden="true" />
+                <span>
+                  <b>{c.n}</b> {c.confidence}
+                </span>
               </span>
             ))}
-          </p>
+        </p>
+      </Section>
+      <Section title="What counts here">
+        <p>Its own records and those tagged for every product.</p>
+      </Section>
+    </Leaf>
+  );
+}
+
+/** One of the knowledge base's pages: what it answers, and what it holds now. */
+export type Area = Place & {
+  about: string;
+  /** The count the list ends the row with. */
+  holds: string;
+  /** `held` marks the line that count already says. */
+  lines: { text: string; place: Place; held?: boolean }[];
+};
+
+export const AreaMark = () => <Layers size={15} aria-label="Page" />;
+
+export function AreaLeaf({ area }: { area: Area }) {
+  return (
+    <Leaf
+      kind={
+        <>
+          <AreaMark /> Page
         </>
+      }
+      title={area.name}
+      lead={area.about}
+      actions={<OpenPlace place={area} />}
+    >
+      {area.lines.length > 0 && (
+        <Section title="What it holds now">
+          <ul>
+            {area.lines.map(({ text, place }) => (
+              <LeafItem key={text}>
+                <PageLink view={place.view} params={place.params}>
+                  {capital(text)}
+                </PageLink>
+              </LeafItem>
+            ))}
+          </ul>
+        </Section>
       )}
-    </Section>
+    </Leaf>
+  );
+}
+
+export type Run = { id: string; title: string; date?: string; text: string };
+export const RunMark = () => <History size={15} aria-label="A run" />;
+export function RunLeaf({ run, facts }: { run: Run; facts: LeafFact[] }) {
+  return (
+    <Leaf
+      kind={
+        <>
+          <RunMark /> Recorded by the run
+        </>
+      }
+      aside={<DateValue value={run.date} />}
+      title={run.title}
+      lead={run.text || "The run left no note of what it did."}
+      facts={facts}
+    />
   );
 }

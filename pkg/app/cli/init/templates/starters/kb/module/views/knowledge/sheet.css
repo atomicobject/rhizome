@@ -1,0 +1,814 @@
+/* The Knowledge Base's pages on the kit's Ledger: the page itself, the line of filters above a
+   list, and what a leaf holds beside the kit's own parts. */
+.ak-sheet {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 0;
+  background: var(--sheet);
+  color: var(--text);
+  font: 400 var(--fs-base) / 20px var(--font-sans);
+  /* The Ledger takes what the page leaves it. */
+  --ledger-height: auto;
+}
+.ak-sheet :focus-visible {
+  outline-color: var(--ring);
+}
+
+/* ---- The page's own head, on a standalone page only ---- */
+.ak-sheet-head {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 22px;
+  min-height: 50px;
+  padding: 0 16px 0 var(--gutter);
+  border-bottom: 1px solid var(--rule);
+  background: var(--leaf);
+}
+.ak-sheet-head h1 {
+  margin: 0;
+  font: 650 var(--fs-xl) / 24px var(--font-sans);
+  letter-spacing: -0.012em;
+}
+.ak-sheet-head [role="tablist"] {
+  display: flex;
+  align-self: stretch;
+  gap: 18px;
+  overflow-x: auto;
+}
+.ak-sheet-head button {
+  min-height: 49px;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-muted);
+  font: 500 var(--fs-base) / 20px var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ak-sheet-head button[aria-selected="true"] {
+  border-bottom-color: var(--text);
+  color: var(--text);
+  font-weight: 600;
+}
+.ak-sheet-head button span {
+  margin-left: 5px;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+.ak-sheet-head p {
+  flex-basis: 100%;
+  margin: -6px 0 10px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* ---- The filters above a list ---- */
+.ak-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-height: 46px;
+  padding: 6px 12px 6px calc(var(--gutter) + var(--gut, 0px) - 6px);
+  border-bottom: 1px solid var(--rule-faint);
+}
+.ak-tools:empty {
+  display: none;
+}
+.ak-find {
+  display: flex;
+  flex: 1 1 150px;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 32px;
+  padding-left: 6px;
+  color: var(--text-muted);
+}
+.ak-find > svg,
+.ak-chip-x > svg,
+.ak-pick > svg {
+  flex: none;
+}
+.ak-find input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: 400 var(--fs-base) / 20px var(--font-sans);
+  text-overflow: ellipsis;
+}
+.ak-find input:focus {
+  outline: none;
+}
+.ak-find input::placeholder {
+  color: var(--text-muted);
+}
+.ak-find:focus-within {
+  color: var(--text);
+}
+.ak-find input::-webkit-search-cancel-button {
+  display: none;
+}
+.ak-find button,
+.ak-chip-x button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+:is(.ak-find, .ak-chip-x) button:hover {
+  background: var(--band);
+  color: var(--text);
+}
+/* A picker reads as one of the header's quiet tools until it is a filter. */
+.ak-pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  max-width: 230px;
+  height: 30px;
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+}
+.ak-pick:hover,
+.ak-pick:focus-within {
+  background: var(--band);
+  color: var(--text);
+}
+.ak-pick select {
+  max-width: 100%;
+  height: 100%;
+  padding: 0 24px 0 9px;
+  border: 0;
+  border-radius: inherit;
+  appearance: none;
+  background: none;
+  color: inherit;
+  font: 500 13.5px / 20px var(--font-sans);
+  text-overflow: ellipsis;
+  cursor: pointer;
+  field-sizing: content;
+}
+.ak-pick select option {
+  background: var(--leaf);
+  color: var(--text);
+}
+.ak-pick > svg {
+  position: absolute;
+  right: 7px;
+  pointer-events: none;
+}
+/* A quiet control that is not a filter, such as one that opens a panel. */
+.ak-tool {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--text-muted);
+  font: 500 13.5px / 20px var(--font-sans);
+  cursor: pointer;
+}
+.ak-tool:is(:hover, [aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--band);
+  color: var(--text);
+}
+.ak-tools-end a,
+.ak-band-links a {
+  color: var(--text-muted);
+  text-decoration: none;
+}
+:is(.ak-tools-end, .ak-band-links) a:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ak-band-links {
+  display: inline-flex;
+  gap: 14px;
+}
+/* One filter that is on, with its own way off. */
+.ak-chip-x {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 280px;
+  height: 26px;
+  padding: 0 1px 0 10px;
+  border-radius: 13px;
+  background: var(--band);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+.ak-chip-x > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ak-tools-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  padding: 0 4px 0 8px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ak-rule-line {
+  margin: 0;
+  padding: 9px 16px 9px calc(var(--gutter) + var(--gut, 0px) + 28px);
+  border-bottom: 1px solid var(--rule-faint);
+  color: var(--text-muted);
+  text-wrap: pretty;
+}
+.ak-rule-line[role="alert"] {
+  color: var(--warning-ink);
+}
+
+/* A record's name wherever a page lists it: ink, and a link once pointed at. */
+.ak-sheet .link-title {
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: none;
+}
+.ak-sheet .link-title:is(:hover, :focus-visible) {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+}
+.ak-key {
+  color: var(--text-faint);
+  font: 400 12px / 18px var(--font-mono);
+}
+.ak-none {
+  color: var(--text-faint);
+}
+.ak-gathered {
+  display: inline;
+  color: var(--text-muted);
+  vertical-align: -2px;
+}
+.ak-clear {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.ak-clear:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.rz-sheet-foot .ak-clear {
+  margin-left: 8px;
+  font-size: inherit;
+}
+.ak-tools .ak-clear {
+  padding: 0 6px;
+}
+/* A way to another page, among the words over a list, under it or in an empty one. */
+.ak-sheet :is(.rz-sheet-foot, .rz-empty-body, .rz-answer p, .ak-rule-line) a:where(:not([class])) {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+}
+.ak-sheet
+  :is(.rz-sheet-foot, .rz-empty-body, .rz-answer p, .ak-rule-line)
+  a:where(:not([class])):hover {
+  text-decoration-color: currentColor;
+}
+/* A record read as a document, such as two claims side by side, under the list's filters. */
+.ak-document {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* What kinds of claim a topic holds: one bar, as long as it holds many. */
+.ak-holds {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  margin-top: 7px;
+}
+.ak-holds > i {
+  min-width: 3px;
+  border-radius: 1px;
+}
+.ak-kinds {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 16px;
+}
+/* A phone's rows leave the bars out, so their key goes with them. */
+@media (max-width: 620px) {
+  .ak-kinds-wide {
+    display: none;
+  }
+  .rz-sheet-foot:has(> .ak-kinds-wide:only-child) {
+    display: none;
+  }
+}
+/* A request under an empty message starts where the message does. */
+.rz-empty-body .rz-split {
+  margin: 6px 0 0 -8px;
+}
+/* An empty message where there is no list to hold it stands in line with the page's title. */
+.ak-bare {
+  --gut: max(0px, (100vw - var(--ledger-max)) / 2);
+  padding-inline: calc(var(--gutter) + var(--gut));
+}
+.ak-foot-end {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.ak-kinds > i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+/* ---- In a leaf ---- */
+.rz-leaf .ak-state {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.rz-leaf .ak-state[data-tone="risk"] {
+  color: var(--accent-ink);
+}
+/* What a source says, as the KB records it: the words, then where they are. */
+.ak-quote {
+  margin: 6px 0 2px;
+  padding: 2px 0 2px 13px;
+  border-left: 2px solid var(--border-strong);
+  color: var(--text);
+  line-height: 21px;
+  white-space: pre-wrap;
+}
+.ak-quote-at {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 19px;
+}
+.ak-cited {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ak-cited-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ak-cited-head > span {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+/* The record's own words, as Markdown, at the leaf's size. */
+.rz-leaf .ak-body,
+.rz-leaf .ak-claim {
+  max-width: none;
+  font-size: inherit;
+  line-height: inherit;
+}
+.rz-leaf .rz-leaf-lead :is(.ak-body, .ak-claim) {
+  font-size: var(--fs-md);
+  line-height: 23px;
+}
+.rz-leaf-lead + .ak-body {
+  margin-top: 12px;
+}
+.rz-masthead-say > p + .ak-claim {
+  margin-top: 6px;
+}
+.rz-leaf :is(.ak-body, .ak-claim) > :first-child {
+  margin-top: 0;
+}
+.rz-leaf :is(.ak-body, .ak-claim) > :last-child {
+  margin-bottom: 0;
+}
+.rz-leaf .ak-body :is(h1, h2, h3, h4) {
+  margin: 14px 0 4px;
+  font: 600 var(--fs-base) / 20px var(--font-sans);
+  letter-spacing: normal;
+}
+/* What a set of claims' citations point at: one hue for a passage, quieter ones as the trail
+   fades, and red where it leads nowhere. */
+.ak-share {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+}
+.ak-share > i {
+  flex: 0 1 0;
+  min-width: 3px;
+}
+.rz-leaf .ak-share {
+  height: 8px;
+  margin: 4px 0 8px;
+}
+[data-coverage] {
+  background: var(--mark-quiet);
+}
+[data-coverage="Recorded passage"] {
+  background: var(--series-1);
+}
+[data-coverage="Unsupported locator"] {
+  background: color-mix(in srgb, var(--series-1) 62%, var(--sheet));
+}
+[data-coverage="Document only"] {
+  background: color-mix(in srgb, var(--series-1) 32%, var(--sheet));
+}
+[data-coverage="Unresolved source/locator"] {
+  background: var(--accent-ink);
+}
+.ak-saved {
+  margin: 0;
+}
+.ak-saved > div {
+  display: flex;
+  gap: 12px;
+}
+.ak-saved dt {
+  flex: 0 0 104px;
+  color: var(--text-muted);
+}
+.ak-saved > div + div {
+  margin-top: 3px;
+}
+.ak-saved dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ak-share-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 14px;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.ak-share-key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ak-share-key b {
+  color: var(--text);
+  font-weight: 600;
+}
+.ak-share-key i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+}
+
+/* ---- A model record ---- */
+.ak-faint {
+  color: var(--text-faint);
+}
+.ak-step {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.ak-steps > div {
+  display: flex;
+  gap: 3px;
+}
+.ak-steps > div > i {
+  flex: 1 1 0;
+  max-width: 120px;
+  height: 9px;
+}
+.ak-steps i {
+  border-radius: 2px;
+  background: var(--mark-quiet);
+}
+.ak-steps i[data-trouble] {
+  background: var(--text);
+}
+.ak-steps > p {
+  display: flex;
+  gap: 4px 16px;
+  margin: 7px 0 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.ak-steps > p > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ak-steps > p i {
+  width: 9px;
+  height: 9px;
+}
+.ak-steps b {
+  color: var(--text);
+  font-weight: 600;
+}
+.ak-page-asks {
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+.ak-also {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-left: -8px;
+}
+.ak-note {
+  margin: 0;
+  color: var(--text-muted);
+}
+.ak-band-failed {
+  color: var(--accent-ink);
+}
+.ak-requests {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ak-requests > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--rule-faint);
+}
+.ak-requests p {
+  margin: 0;
+}
+/* Names on one line, as a sentence lists them. */
+.ak-names {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ak-names > li {
+  display: inline;
+}
+.ak-names > li:not(:last-child)::after {
+  content: ", ";
+}
+
+/* ---- How well the claims behind each phase are established ---- */
+.ak-phases {
+  margin: 14px 0 4px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 19px;
+}
+.ak-phases figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-bottom: 6px;
+}
+.ak-phases figcaption > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ak-phases figcaption i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+}
+.ak-phases ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 10px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ak-phases li > * {
+  display: block;
+}
+.ak-phases li b {
+  color: var(--text);
+  font-weight: 500;
+}
+.ak-phases li[data-current] b {
+  font-weight: 650;
+}
+.ak-phases li [role="img"] {
+  height: 8px;
+  margin: 4px 0 5px;
+  border-radius: 2px;
+  background: var(--band);
+}
+.ak-phases li[data-current] [role="img"] {
+  box-shadow:
+    0 3px 0 -1px var(--sheet),
+    0 5px 0 -1px var(--text);
+}
+.ak-phases li [role="img"] > span {
+  display: flex;
+  gap: 2px;
+  height: 100%;
+}
+.ak-phases li i {
+  min-width: 2px;
+  border-radius: 2px;
+}
+[data-confidence="validated"] {
+  background: var(--series-1);
+}
+[data-confidence="hypothesis"] {
+  background: color-mix(in srgb, var(--series-1) 48%, var(--sheet));
+}
+[data-confidence="guess"] {
+  background: var(--mark-quiet);
+}
+
+/* ---- A source's own text: what claims cite is shaded, under the claims that cite it ---- */
+.ak-text + .ak-text {
+  margin-top: 24px;
+}
+.ak-text-file {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin: 0 0 8px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.ak-text-line {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 12px;
+}
+.ak-text-line > :first-child {
+  color: var(--text-faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  user-select: none;
+}
+.ak-text-line > :last-child {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.ak-text-line[data-recorded] {
+  background: var(--band);
+}
+.ak-text-cites {
+  margin: 12px 0 4px 42px;
+}
+
+@media print {
+  .ak-sheet {
+    display: block;
+    height: auto;
+  }
+}
+
+/* ---- A band's own request and page, at its end ---- */
+.rz-band-note:has(> .ak-band-end) {
+  margin-left: auto;
+  overflow: visible;
+}
+/* A band's open menu, and what its request says after, lie over the bands below it. */
+.rz-band:has(.ak-band-end :is(.rz-split-menu, .rz-request-note)) {
+  z-index: 5;
+}
+.rz-band-main:has(.ak-band-end) {
+  align-items: center;
+}
+/* On a phone a claim says its citation only when it lacks a recorded passage. */
+@container ledger (max-width: 620px) {
+  .rz-row .rz-cell:has(> .ak-cite-plain) {
+    display: none;
+  }
+}
+/* On a phone the request drops its icon, so the band keeps its name and count. */
+@container ledger (max-width: 620px) {
+  .ak-band-end .rz-split > :first-child svg {
+    display: none;
+  }
+}
+.ak-band-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+}
+
+/* ---- Curation ---- */
+.ak-rank {
+  color: var(--text-faint);
+  font: 500 var(--fs-sm) / 20px var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.ak-raw {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ak-cover-key {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.ak-cover-key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+/* A note's own headings, inside a leaf that has its title already. */
+.rz-leaf .ak-claim :is(h1, h2, h3, h4) {
+  margin: 12px 0 4px;
+  font: 600 var(--fs-base) / 20px var(--font-sans);
+}
+
+/* Two claims side by side: the earlier one on the tinted sheet, the one that replaced it on the
+   white leaf, as a list sits beside its open record. */
+.ak-comparing {
+  /* What the kit's Ledger gives an answer to line up with. */
+  --mark: 16px;
+  --no-marks: 0px;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+/* Lines over a page that is not a Ledger still start under its title, however wide it is. The page
+   fills its frame, so the frame's width is the page's. */
+:is(.ak-comparing, .ao-trace) > :is(.ak-tools, .ak-rule-line, .rz-answer, .ao-trace-foot) {
+  --gut: max(0px, (100vw - var(--ledger-max)) / 2);
+}
+.ak-comparing > :not(.ak-versus) {
+  flex: none;
+}
+.ak-versus {
+  display: grid;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
+  min-height: 0;
+}
+.ak-versus > .rz-leaf:first-child {
+  background: var(--sheet);
+}
+.ak-versus > .rz-leaf + .rz-leaf {
+  border-left: 1px solid var(--rule);
+}
+.ak-versus .rz-leaf-body {
+  margin-inline: auto;
+}
+@media (width < 900px) {
+  .ak-comparing {
+    overflow: auto;
+  }
+  .ak-versus {
+    display: block;
+    flex: none;
+  }
+  .ak-versus .rz-leaf-body {
+    max-width: none;
+  }
+  .ak-versus > .rz-leaf + .rz-leaf {
+    border-top: 1px solid var(--rule);
+    border-left: 0;
+  }
+}

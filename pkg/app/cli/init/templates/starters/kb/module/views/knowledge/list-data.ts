@@ -3,7 +3,6 @@ import { graphql, responseGeneration, readNodes, typedRootCoverage } from "@rhiz
 import { noteRef } from "./lib/queries.ts";
 import { readOriginCoverage } from "./lib/origin-coverage.ts";
 import { canonicalEvidencePaths } from "./lib/assertion-window.ts";
-import type { Replacement } from "./lib/replacements.ts";
 import { declaredConnections, objectKey, origin } from "./lib/knowledge.ts";
 import type { Assertion, Coverage, Knowledge, RecordLink, Source } from "./lib/knowledge.ts";
 import { canonicalEdges, makeResolver } from "./lib/relations.ts";
@@ -61,7 +60,6 @@ async function readList(concepts: boolean, searchBody: boolean, signal: AbortSig
     }
     concept(first: 5000) {
       ${link} name linkedAssertions { path } linkingAssertions { path }
-      ${concepts ? "relatedConceptsSection { relatedConcepts { path } }" : ""}
     }
     ${concepts ? "" : "artifact(first: 5000) { path kbId }"}
   }`);
@@ -105,54 +103,32 @@ export function useList(concepts: boolean, searchBody: boolean) {
   });
 }
 
+/** Each claim's citations and what its origin points at. */
+type ListEvidence = {
+  counts: Map<string, number>;
+  coverage: Map<string, Coverage>;
+};
 type RowEvidence = { count: number; coverage: Coverage };
-// Per-ListData table-mode citation cache: expanding a bounded window fetches only newly
-// visible rows without leaking across generations or colliding with comparison pair reads.
+// Per-ListData citation cache: expanding a bounded window fetches only newly visible rows
+// without leaking across generations.
 const tableEvidenceCache = new WeakMap<ListData, Map<string, RowEvidence>>();
 
 export function useListEvidence(
   data: ListData,
   rows: Indexed[],
-  pair?: Replacement,
   enabled = true,
   keepPrevious = false,
 ) {
-  const selected: Indexed[] = pair ? [pair.current, pair.replaced] : rows;
   const dataKey = objectKey(data);
-  const keyPaths = pair
-    ? selected.map((a) => a.path)
-    : canonicalEvidencePaths(selected.map((a) => a.path));
-  return useQuery({
+  const keyPaths = canonicalEvidencePaths(rows.map((a) => a.path));
+  return useQuery<ListEvidence>({
     enabled,
-    queryKey: ["kb", "list-evidence", dataKey, !!pair, keyPaths],
-    placeholderData:
-      !pair && keepPrevious
-        ? (previous, previousQuery) =>
-            previousQuery?.queryKey[2] === dataKey && previousQuery?.queryKey[3] === false
-              ? previous
-              : undefined
-        : undefined,
+    queryKey: ["kb", "list-evidence", dataKey, keyPaths],
+    placeholderData: keepPrevious
+      ? (previous, previousQuery) =>
+          previousQuery?.queryKey[2] === dataKey ? previous : undefined
+      : undefined,
     queryFn: async ({ signal, client, queryKey }) => {
-      if (pair) {
-        const claims = selected.map((a) => ({ ...a }));
-        await details(
-          claims,
-          `... on Assertion { path content
-            sourcesSection { citations { recordedLink sources { path } } }
-          }`,
-          signal,
-        );
-        const source = data.source.map((s) => ({ ...s }));
-        const located = new Set<Source>();
-        for (const a of claims) {
-          if (!a.provenanceLocator) continue;
-          const cited = origin(a, source)?.source;
-          if (cited) located.add(cited);
-        }
-        await details([...located], "... on Source { path content }", signal);
-        return { pair: { current: claims[0], replaced: claims[1] }, source };
-      }
-
       const state = client.getQueryState(queryKey);
       let cache = tableEvidenceCache.get(data);
       // Expansion has a new query key. A refetch of an existing window must
@@ -161,7 +137,7 @@ export function useListEvidence(
         cache = new Map();
         tableEvidenceCache.set(data, cache);
       }
-      const uniqueRows = [...new Map(selected.map((a) => [a.path, a])).values()];
+      const uniqueRows = [...new Map(rows.map((a) => [a.path, a])).values()];
       const missing = uniqueRows.filter((a) => !cache.has(a.path));
       if (missing.length) {
         const claims = missing.map((a) => ({ ...a }));

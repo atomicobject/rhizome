@@ -1,13 +1,19 @@
-// System: the product model by perspective. A map draws how its parts connect, an overview says
-// what the model waits on and what rests on no claim, and each lens tab lists its records by kind.
+// System: the product model by perspective. A map draws how its parts connect, over a list of what
+// it draws, an overview says what the model waits on and what rests on no claim, and each lens tab
+// lists its records by kind.
 import { useEffect, useMemo, useState } from "react";
-import { Dash, Fact, Facts, NodeLink, Section, SectionBody, Segmented, StatusMark, sectionStatus, useGraphQL, useMarkReady, usePageNavigation, useViewParams } from "@rhizome/kit";
-import { HORIZONS, LENSES, OTHER, lensOf, unsupported, useModel } from "./lib/lenses.ts";
-import type { Lens, ModelRow } from "./lib/lenses.ts";
-import { Incomplete, ListLink, plural, useKbFacts } from "./site/data.tsx";
-import { inProduct, productLabel } from "./lib/decisions.ts";
-import { Request } from "./request.tsx";
-import { ModelFreshness } from "./parts.tsx";
+import type { ReactNode } from "react";
+import {
+  Ask,
+  Empty,
+  Ledger,
+  Segmented,
+  sectionStatus,
+  useGraphQL,
+  useMarkReady,
+  usePageNavigation,
+  useViewParams,
+} from "@rhizome/kit";
 import {
   MAPS,
   architectureMap,
@@ -16,225 +22,190 @@ import {
   peopleMap,
   useModelGraph,
 } from "./lib/architecture.ts";
-import type { Connection, MapFilter } from "./lib/architecture.ts";
+import type { MapFilter, MapModel, MapRecord, ModelGraph } from "./lib/architecture.ts";
+import { inProduct, productLabel } from "./lib/decisions.ts";
+import { plural } from "./lib/labels.ts";
+import { HORIZONS, LENSES, OTHER, lensOf, useModel } from "./lib/lenses.ts";
+import type { ModelRow } from "./lib/lenses.ts";
+import { PageLink } from "./leaves.tsx";
+import { CitesAnswer, kindBands } from "./model-list.tsx";
+import { HorizonPick, ModelLedger, ModelTools, matches, rowKey } from "./model-rows.tsx";
+import type { RowBand } from "./model-rows.tsx";
+import { NoMatch, useFreshnessNote } from "./parts.tsx";
+import { ProductPick, useProductLabels } from "./products.tsx";
+import { Count, SheetPage, Tools } from "./sheet.tsx";
+import { incompleteNote, useKbFacts } from "./site/data.tsx";
 import { SystemMap } from "./system-map.tsx";
 import { OverviewTab } from "./system-overview.tsx";
-import { LensTab } from "./model-rows.tsx";
-import { AreaHeader, AreaTabs, ProductFilter, useProductLabels } from "./area-tabs.tsx";
-import "./knowledge.css";
-import "./areas.css";
 
-const MAP_CAPTIONS: Record<string, string> = {
+const CAPTIONS: Record<string, string> = {
   architecture:
-    "The shaded band is the system being built; what it connects to sits either side, inside its boundary, and lists what crosses on each arrow. Arrows run from the side that starts the exchange.",
+    "The shaded band is the system being built. What it connects to sits either side, inside its boundary, and lists what crosses on each arrow. An arrow starts at the side that starts the exchange.",
   events:
     "Read left to right: an event or timer starts an agent or job, which emits the events to its right.",
   people: "Each user, the apps they use, and each app's screens.",
 };
 
-/** One row per connection on the map: what crosses, how, and how settled it is. */
-function ConnectionsTable({
-  rows,
-  hot,
-  onHot,
-}: {
-  rows: Connection[];
-  hot: string | null;
-  onHot: (id: string | null) => void;
-}) {
-  const sorted = [...rows].sort(
-    (a, b) => a.from.title.localeCompare(b.from.title) || a.to.title.localeCompare(b.to.title),
-  );
-  return (
-    <Section
-      title="Connections"
-      count={rows.length}
-      caption="Every arrow on the map. Point at a row to light its arrow."
-    >
-      {() => (
-        <div className="sm-table-scroll">
-          <table className="sm-table">
-            <thead>
-              <tr>
-                <th>From</th>
-                <th>To</th>
-                <th>Carries</th>
-                <th>How</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.map((c) => (
-                <tr
-                  key={c.rec.key}
-                  className={hot === c.rec.key ? "is-lit" : undefined}
-                  onMouseEnter={() => onHot(c.rec.key)}
-                  onMouseLeave={() => onHot(null)}
-                >
-                  <td>
-                    <NodeLink node={c.from.ref} className="link-title">
-                      {c.from.title}
-                    </NodeLink>
-                  </td>
-                  <td>
-                    <NodeLink node={c.to.ref} className="link-title">
-                      {c.to.title}
-                    </NodeLink>
-                  </td>
-                  <td>
-                    <NodeLink node={c.rec.ref} className="link-title">
-                      {c.carries || c.rec.title}
-                    </NodeLink>
-                  </td>
-                  <td className="sm-mono">{c.protocol || <Dash />}</td>
-                  <td>
-                    <span className="sm-status">
-                      {typeof c.rec.scalar.status === "string" && (
-                        <StatusMark value={c.rec.scalar.status} values={STATUS_VALUES} />
-                      )}
-                      {typeof c.rec.scalar.horizon === "string" && (
-                        <span className={`ak-tag ak-h-${c.rec.scalar.horizon}`}>
-                          {c.rec.scalar.horizon}
-                        </span>
-                      )}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Section>
-  );
-}
-// A model row's status: open is not settled, proposed is the working answer.
-const STATUS_VALUES = [
-  { name: "open", label: "Open", tone: "warning" },
-  { name: "proposed", label: "Proposed", tone: "progress" },
-  { name: "agreed", label: "Agreed", tone: "success" },
-  { name: "settled", label: "Settled", tone: "success" },
-];
+const draw = (map: string, graph: ModelGraph, filter: MapFilter, agents: boolean): MapModel =>
+  map === "architecture"
+    ? architectureMap(graph, filter, { agents })
+    : map === "events"
+      ? eventMap(graph, filter)
+      : peopleMap(graph, filter);
 
-function MapTab({ filter }: { filter: MapFilter }) {
+function MapTab({
+  filter,
+  rows,
+  picks,
+  partial,
+  foot,
+}: {
+  filter: MapFilter;
+  rows: ModelRow[];
+  picks: ReactNode;
+  partial?: string;
+  foot?: ReactNode;
+}) {
   const graph = useModelGraph();
   const params = useViewParams(),
     { setViewParams } = usePageNavigation();
-  const map = MAPS.some((m) => m.value === params.map) ? (params.map as string) : "architecture";
+  const asked = MAPS.find((m) => m.value === params.map)?.value;
   const [agents, setAgents] = useState(true);
-  const [quiet, setQuiet] = useState(false);
-  const [hot, setHot] = useState<string | null>(null);
-  const events = useMemo(
-    () => graph.data && eventMap(graph.data, filter),
-    [graph.data, filter.product, filter.horizon, filter.includeUntagged],
+  // With none asked for, the first map that has something on it.
+  const map = useMemo(
+    () =>
+      asked ??
+      (graph.data &&
+        MAPS.find((m) => draw(m.value, graph.data!, { includeUntagged: true }, true).count)
+          ?.value) ??
+      MAPS[0].value,
+    [asked, graph.data],
   );
   const drawn = useMemo(
-    () =>
+    () => graph.data && draw(map, graph.data, filter, agents),
+    [graph.data, map, agents, filter.product, filter.horizon, filter.includeUntagged],
+  );
+  const rowOf = useMemo(() => new Map(rows.map((r) => [rowKey(r), r])), [rows]);
+  // Everything the map draws, as rows: the connections first, by the two ends each joins.
+  const bands = useMemo((): RowBand[] => {
+    if (!graph.data || !drawn) return [];
+    const row = (rec: MapRecord): ModelRow => ({
+      kind: rec.kind,
+      title: rec.title,
+      ref: rec.ref,
+      facts: [],
+      products: rec.products ?? [],
+      claims: null,
+      nested: false,
+      ...rowOf.get(rec.key),
+    });
+    const joins = map === "architecture" ? connectionsOf(graph.data, filter) : [];
+    const joined = new Set(joins.map((c) => c.rec.key));
+    const boxes = new Map(
+      [
+        ...drawn.regions.flatMap((r) => r.rec ?? []),
+        ...drawn.nodes.flatMap((n) => [
+          ...(n.rec ? [n.rec] : []),
+          ...(n.rows ?? []).map((r) => r.rec),
+        ]),
+      ].map((r) => [r.key, r]),
+    );
+    const idle = map === "events" ? eventMap(graph.data, filter).idle : [];
+    return [
+      {
+        id: "connection",
+        title: "Connections",
+        rows: joins
+          .map((c) => ({
+            ...row(c.rec),
+            headline: `${c.from.title} to ${c.to.title}`,
+            summary: undefined,
+            facts: [c.carries, c.protocol].filter(Boolean).map((value) => ({ label: "", value })),
+          }))
+          .sort((a, b) => a.headline.localeCompare(b.headline)),
+      },
+      ...kindBands([...boxes.values()].filter((r) => !joined.has(r.key)).map(row)),
+      { id: "idle", title: "Events nothing starts on or emits", rows: idle.map(row) },
+    ];
+  }, [graph.data, drawn, map, rowOf, filter.product, filter.horizon, filter.includeUntagged]);
+  const notes = [
+    partial,
+    graph.data && incompleteNote(graph.data),
+    filter.product &&
       graph.data &&
-      (map === "architecture"
-        ? architectureMap(graph.data, filter, { agents })
-        : map === "events"
-          ? events
-          : peopleMap(graph.data, filter)),
-    [graph.data, map, agents, events, filter.product, filter.horizon, filter.includeUntagged],
-  );
-  const connections = useMemo(
-    () => (graph.data && map === "architecture" ? connectionsOf(graph.data, filter) : []),
-    [graph.data, map, filter.product, filter.horizon, filter.includeUntagged],
-  );
-  const idle = (map === "events" && events?.idle) || [];
-  const toggle = (label: string, value: boolean, set: (v: boolean) => void) => (
-    <label className="ak-check">
-      <input type="checkbox" checked={value} onChange={(e) => set(e.target.checked)} /> {label}
-    </label>
-  );
+      [...graph.data.records.values()].some((row) => !row.products) &&
+      "The map omits records whose product membership could not be read.",
+  ].filter(Boolean);
   return (
-    <>
-      {graph.data && <Incomplete site={graph.data} />}
-      {filter.product && graph.data && [...graph.data.records.values()].some((row) => !row.products) && (
-        <p role="alert" className="ak-incomplete">
-          The map omits records whose product membership could not be read.
-        </p>
-      )}
-      <Section
-        title="System map"
-        count={drawn?.count}
-        status={sectionStatus(graph)}
-        what="the system map"
-        caption={<>{MAP_CAPTIONS[map]} Select a box to open its record.</>}
-        controls={
+    <ModelLedger
+      key={map}
+      label="System map"
+      status={sectionStatus(graph)}
+      partial={notes.join(" ") || undefined}
+      bands={bands}
+      foot={foot}
+      answer={
+        <Tools>
           <Segmented
             label="Map"
             value={map}
-            onChange={(v: string) => setViewParams({ map: v === "architecture" ? null : v })}
+            onChange={(v: string) => setViewParams({ map: v, record: null })}
             options={MAPS}
           />
-        }
-        empty={
-          drawn && !drawn.nodes.length
-            ? "Nothing in the model for this map and filter yet."
-            : undefined
-        }
-      >
-        {() =>
-          drawn && (
-            <>
-              <div className="ak-filters">
-                {map === "architecture" &&
-                  toggle("List agents in the node that runs them", agents, setAgents)}
-                {map === "events" &&
-                  idle.length > 0 &&
-                  toggle(
-                    `Show the ${plural(idle.length, "event")} nothing starts on or emits`,
-                    quiet,
-                    setQuiet,
-                  )}
-              </div>
-              <SystemMap
-                model={drawn}
-                label={MAPS.find((m) => m.value === map)!.label}
-                hot={hot}
-                onHot={setHot}
-              />
-              {quiet && idle.length > 0 && (
-                <>
-                  <h3 className="ak-subhead">Events nothing starts on or emits</h3>
-                  <ul className="sm-chips">
-                    {idle.map((e) => (
-                      <li key={e.key}>
-                        <NodeLink node={e.ref} className="link-title">
-                          {e.title}
-                        </NodeLink>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
-            </>
-          )
-        }
-      </Section>
-      {connections.length > 0 && <ConnectionsTable rows={connections} hot={hot} onHot={setHot} />}
-    </>
+          {map === "architecture" && (
+            <label className="ak-check">
+              <input
+                type="checkbox"
+                checked={agents}
+                onChange={(e) => setAgents(e.target.checked)}
+              />{" "}
+              Show agents
+            </label>
+          )}
+          {picks}
+          {drawn && <Count n={drawn.count} one="record drawn" many="records drawn" />}
+        </Tools>
+      }
+      chart={(chosen, choose) =>
+        drawn &&
+        drawn.nodes.length > 0 && (
+          <figure className="sm-figure">
+            <SystemMap
+              model={drawn}
+              label={MAPS.find((m) => m.value === map)!.label}
+              chosen={chosen}
+              onOpen={choose}
+            />
+            <figcaption>{CAPTIONS[map]}</figcaption>
+          </figure>
+        )
+      }
+    >
+      <Empty title="Nothing to draw">Nothing in the model for this map and filter yet.</Empty>
+    </ModelLedger>
   );
 }
 
 /** Kinds System shows. Scope and intent live in Definition & delivery, follow-ups with them. */
 const HERE = (kind: string) => !["scope", "follow-ups"].includes(lensOf(kind).id);
 const SCOPE = (kind: string) => lensOf(kind).id === "scope";
+const words = (v: unknown) => (typeof v === "string" ? v : "");
+const ABOUT = "The product model: what the software is made of, and how it connects.";
 
 function SystemBody({
   rows: every,
   includeUntagged,
+  partial,
 }: {
   rows: ModelRow[];
   includeUntagged: boolean;
+  partial?: string;
 }) {
   const params = useViewParams(),
     { setViewParams } = usePageNavigation();
   const rows = useMemo(() => every.filter((r) => HERE(r.kind)), [every]);
-  const product = typeof params.product === "string" ? params.product : "";
-  const horizon = typeof params.horizon === "string" ? params.horizon : "";
+  const product = words(params.product);
+  const horizon = words(params.horizon);
   // Every product the KB has: the ones its claims carry, and any the model names.
   const claims = useGraphQL<{ assertion: { products?: string[] | null }[] }>(
     `{ assertion(first: 5000) { products } }`,
@@ -245,12 +216,11 @@ function SystemBody({
         ...new Set([
           ...(claims.data?.assertion ?? []).flatMap((a) => a.products ?? []),
           ...every.flatMap((r) => r.products),
-          product,
         ]),
       ]
         .filter((p) => p && p !== "*")
         .sort(),
-    [claims.data, every, product],
+    [claims.data, every],
   );
   const labels = useProductLabels();
   const ofProduct = (r: ModelRow) =>
@@ -261,100 +231,135 @@ function SystemBody({
   // The model's other records, counted the same way so the two numbers add up to the model's total.
   const scope = every.filter((r) => SCOPE(r.kind) && ofProduct(r)).length;
   const lenses = [...LENSES, OTHER].filter((l) => rows.some((r) => lensOf(r.kind) === l));
-  const tab =
-    params.tab === "overview" || lenses.some((l) => l.id === params.tab)
-      ? (params.tab as string)
-      : "map";
-  const open = (t: string) => setViewParams({ tab: t === "map" ? null : t });
-  const count = (l: Lens) => shown.filter((r) => lensOf(r.kind) === l).length;
-  const bare = shown.filter(unsupported).length;
+  const lens = lenses.find((l) => l.id === params.tab);
+  const tab = lens?.id ?? (params.tab === "overview" ? "overview" : "map");
+  const productPick = (
+    <ProductPick
+      products={products}
+      value={product}
+      onChange={(v) => setViewParams({ product: v, record: null })}
+    />
+  );
+  const horizons = rows.some((r) => r.horizon) ? [...HORIZONS] : [];
+  const note =
+    [
+      partial,
+      unknown && "This product view omits records whose product membership could not be read.",
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
+  const foot = scope > 0 && (
+    <PageLink view="ao-kb.delivery" params={{ tab: "scope", ...(product ? { product } : {}) }}>
+      {plural(scope, "scope record")} in Definition & delivery
+    </PageLink>
+  );
+  const name = productLabel(labels, product);
+  if (!modelled)
+    return (
+      <SheetPage title="System" about={ABOUT}>
+        <Ledger label="System" columns={[]} answer={<Tools>{productPick}</Tools>}>
+          <Empty title={`No product model for ${name} yet`}>
+            <p>
+              Its claims are in Knowledge. Nothing in artifacts/_assets/_model/ names this product.
+            </p>
+            <Ask
+              label="Start a product model"
+              shortcut={null}
+              text={`/ao-kb:system-model start a product model for ${name} (${product}): draft its users, screens, flows and statuses from the claims tagged ${product}, in artifacts/_assets/_model/, tagging every row products: [${product}]. Write nothing until I confirm the draft.`}
+            />
+          </Empty>
+        </Ledger>
+      </SheetPage>
+    );
+  const mine = lens ? shown.filter((r) => lensOf(r.kind) === lens) : [];
+  const find = words(params.find);
+  const found = mine.filter((r) => matches(r, find));
   return (
-    <>
-      <AreaHeader title="System">
-        The product model: what the software is made of, from artifacts/_assets/_model/.
-      </AreaHeader>
-      <ModelFreshness className="ak-incomplete" />
-      {unknown && (
-        <p role="alert" className="ak-incomplete">
-          This product view omits records whose product membership could not be read.
-        </p>
+    <SheetPage
+      title="System"
+      about={ABOUT}
+      tabs={{
+        label: "System perspective",
+        value: tab,
+        options: [
+          { value: "map", label: "Map" },
+          { value: "overview", label: "Overview" },
+          ...lenses.map((l) => ({
+            value: l.id,
+            label: l.label,
+            count: shown.filter((r) => lensOf(r.kind) === l).length,
+          })),
+        ],
+        onChange: (t) => setViewParams({ tab: t === "map" ? null : t, record: null, find: null }),
+      }}
+    >
+      {tab === "map" && (
+        <MapTab
+          filter={{ product, horizon, includeUntagged }}
+          rows={every}
+          partial={note}
+          foot={foot}
+          picks={
+            <>
+              <HorizonPick horizon={horizon} horizons={horizons} />
+              {productPick}
+            </>
+          }
+        />
       )}
-      {modelled && (
-        <Facts>
-          <Fact value={shown.length}>
-            {horizon
-              ? `records due ${horizon} in these perspectives`
-              : "records in these perspectives"}
-          </Fact>
-          {scope > 0 && (
-            <Fact value={scope}>
-              <ListLink
-                view="ao-kb.delivery"
-                params={{ tab: "scope", ...(product ? { product } : {}) }}
-              >
-                scope records in Definition & delivery
-              </ListLink>
-            </Fact>
+      {tab === "overview" && (
+        <OverviewTab
+          rows={shown}
+          all={every}
+          product={product}
+          includeUntagged={includeUntagged}
+          partial={note}
+          foot={foot}
+          tools={
+            (horizons.length > 0 || products.length > 1 || product) && (
+              <Tools>
+                <HorizonPick horizon={horizon} horizons={horizons} />
+                {productPick}
+              </Tools>
+            )
+          }
+        />
+      )}
+      {lens && (
+        <ModelLedger
+          key={lens.id}
+          label={lens.label}
+          bands={kindBands(found)}
+          status={{ status: "ready" }}
+          partial={note}
+          foot={foot}
+          answer={
+            <>
+              {!find && <CitesAnswer rows={mine} />}
+              <ModelTools
+                rows={mine.length}
+                find={find}
+                picks={
+                  <>
+                    <HorizonPick horizon={horizon} horizons={horizons} />
+                    {productPick}
+                  </>
+                }
+                count={(find || horizon) && <Count n={found.length} one="record" />}
+              />
+            </>
+          }
+        >
+          {find ? (
+            <NoMatch what="records" />
+          ) : (
+            <Empty title={`No ${lens.label.toLowerCase()} here`}>
+              No record of this perspective is due {horizon || "in this product"}.
+            </Empty>
           )}
-          <Fact value={new Set(shown.map((r) => r.kind)).size}>kinds</Fact>
-          <Fact value={bare} tone={bare ? "risk" : undefined}>
-            with no claims
-          </Fact>
-        </Facts>
+        </ModelLedger>
       )}
-      {modelled && (
-        <AreaTabs
-          label="System perspective"
-          value={tab}
-          onChange={open}
-          options={[
-            { value: "map", label: "Map" },
-            { value: "overview", label: "Overview" },
-            ...lenses.map((l) => ({ value: l.id, label: l.label, count: count(l) })),
-          ]}
-        />
-      )}
-      <div className="ak-filters">
-        <ProductFilter
-          products={products}
-          value={product}
-          onChange={(v) => setViewParams({ product: v || null })}
-        />
-        {modelled && rows.some((r) => r.horizon) && (
-          <Segmented
-            label="Horizon"
-            showLabel
-            value={horizon}
-            onChange={(v: string) => setViewParams({ horizon: v || null })}
-            options={[
-              { value: "", label: "All" },
-              ...HORIZONS.map((h) => ({ value: h, label: h })),
-            ]}
-          />
-        )}
-      </div>
-      {!modelled ? (
-        <div className="sm-nomodel">
-          <p className="ak-empty">
-            No product model for {productLabel(labels, product)} yet. Its claims are in Knowledge;
-            nothing in artifacts/_assets/_model/ names this product.
-          </p>
-          <Request
-            label="Start a product model"
-            text={`/ao-kb:system-model start a product model for ${productLabel(labels, product)} (${product}): draft its users, screens, flows and statuses from the claims tagged ${product}, in artifacts/_assets/_model/, tagging every row products: [${product}]. Write nothing until I confirm the draft.`}
-          />
-        </div>
-      ) : tab === "map" ? (
-        <MapTab filter={{ product, horizon, includeUntagged }} />
-      ) : tab === "overview" ? (
-        <OverviewTab rows={shown} all={every} product={product} includeUntagged={includeUntagged} />
-      ) : (
-        <LensTab
-          lens={lenses.find((l) => l.id === tab)!}
-          rows={shown.filter((r) => lensOf(r.kind).id === tab)}
-        />
-      )}
-    </>
+    </SheetPage>
   );
 }
 
@@ -362,27 +367,43 @@ export default function System() {
   const model = useModel(),
     facts = useKbFacts(),
     { product } = useViewParams(),
+    freshness = useFreshnessNote(),
     markReady = useMarkReady();
   useEffect(() => {
     if (model.data && (!product || !facts.isPending)) markReady();
   }, [model.data, product, facts.isPending, markReady]);
+  const status = product ? sectionStatus(model, facts) : sectionStatus(model);
+  const data = status.status === "ready" ? model.data : undefined;
+  if (data?.rows.length)
+    return (
+      <SystemBody
+        rows={data.rows}
+        includeUntagged={facts.data?.includeUntagged === true}
+        partial={[incompleteNote(data), freshness].filter(Boolean).join(" ") || undefined}
+      />
+    );
   return (
-    <main className="ak-page ak-site">
-      {model.data && <Incomplete site={model.data} />}
-      <SectionBody status={product ? sectionStatus(model, facts) : sectionStatus(model)} what="the product model">
-        {() =>
-          model.data &&
-          (model.data.rows.length ? (
-            <SystemBody rows={model.data.rows} includeUntagged={facts.data?.includeUntagged === true} />
+    <SheetPage title="System" about={ABOUT}>
+      <Ledger label="System" what="the product model" status={status} columns={[]}>
+        {data &&
+          (data.ready ? (
+            <Empty title="No system is modelled yet">
+              <p>
+                Users, screens, agents, records and how they connect are drawn here once an agent
+                has modelled them under artifacts/_assets/_model/.
+              </p>
+              <Ask
+                label="Start a product model"
+                shortcut={null}
+                text="/ao-kb:system-model start a product model: draft its users, screens, flows and statuses from the claims, in artifacts/_assets/_model/. Write nothing until I confirm the draft."
+              />
+            </Empty>
           ) : (
-            <p className="ak-empty">
-              {model.data.ready
-                ? "The product model has no records yet. Ask for “start a product model” to begin one."
-                : "Product model bindings are not ready, so no model records can be read."}
-            </p>
-          ))
-        }
-      </SectionBody>
-    </main>
+            <Empty title="The model cannot be read yet">
+              Product model bindings are not ready, so no model records can be read.
+            </Empty>
+          ))}
+      </Ledger>
+    </SheetPage>
   );
 }

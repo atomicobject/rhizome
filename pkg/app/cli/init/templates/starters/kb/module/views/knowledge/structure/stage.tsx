@@ -1149,9 +1149,9 @@ export function DisclosureMeter({ store }: { store: MeterStore }) {
   const m = useMeter(store);
 
   return (
-    <div className="ks-meter" aria-label="Screen-size disclosure">
+    <div className="ks-meter" aria-label="Drawn at this zoom">
       <div className="ks-key-head">
-        <h3>Screen-size disclosure</h3>
+        <h3>Drawn at this zoom</h3>
         <span className="ks-zoom">{m ? `${m.zoom.toFixed(1)}×` : ""}</span>
       </div>
       <ol>

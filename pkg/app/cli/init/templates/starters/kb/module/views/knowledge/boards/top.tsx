@@ -303,7 +303,7 @@ function AreaBoard({
             {area.title}
             <ArrowUpRight size={22} aria-hidden="true" />
           </button>
-          <p className="kbb-b-sub">{firstSentence(area.summary) ?? "No summary yet."}</p>
+          {area.summary && <p className="kbb-b-sub">{firstSentence(area.summary)}</p>}
         </header>
         {slots.length > 0 && (
           <div className="kbb-portal">
@@ -393,13 +393,15 @@ function PhoneArea({
     >
       <header className="kbb-b-head">
         <h3 className="kbb-b-title">{area.title}</h3>
-        <p className="kbb-pa-sum" data-clamp={!more || undefined}>
-          {area.summary ?? "No summary yet."}
-        </p>
         {area.summary && (
-          <button type="button" className="kbb-toggle" onClick={() => setMore(!more)}>
-            {more ? "Less" : "More"}
-          </button>
+          <>
+            <p className="kbb-pa-sum" data-clamp={!more || undefined}>
+              {area.summary}
+            </p>
+            <button type="button" className="kbb-toggle" onClick={() => setMore(!more)}>
+              {more ? "Less" : "More"}
+            </button>
+          </>
         )}
       </header>
       <KindBar byKind={s.byKind} />

@@ -8,3 +8,5 @@ mount:
   kind: node
   type: KbCheck
   default: true
+params:
+  - { name: record, kind: string }

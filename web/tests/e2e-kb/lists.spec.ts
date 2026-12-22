@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { consoleErrors, content, list } from "./kb";
+import { consoleErrors, content, leaf, list, row as rowOf } from "./kb";
 
 type BulkOptions = {
   count: number;
@@ -176,17 +176,16 @@ test("lists show citation coverage without loading every claim body and still se
 
   const view = content(page);
   await page.goto(list("concept", { concept: "concepts/order-intake.md" }));
-  await expect(view.getByRole("img", { name: /1 Document only/ })).toBeVisible();
-  await view
-    .getByRole("link", { name: /Browse 1 assertion for Order Intake/ })
-    .first()
-    .click();
-  const row = view.getByRole("row").filter({ hasText: "Failed MCP retries" });
+  await expect(leaf(page).getByRole("img", { name: "1 document only" })).toBeVisible();
+  await leaf(page).getByRole("link", { name: "1 claim" }).click();
+  const row = rowOf(page, "Failed MCP retries");
   await expect(row).toContainText("Document only");
-  await view.getByRole("button", { name: /Sources \/ citation state/ }).click();
+  await view.getByRole("button", { name: "Citation" }).click();
   await expect(page).toHaveURL(/sort=sources-asc/);
-  await expect(row).toContainText("1 source link");
-  expect(reads.join(" ")).not.toMatch(/\bcontent\b|\bconflictRegistry\b/);
+  await expect(row.getByTitle("1 source link")).toBeVisible();
+  // The open claim reads its own text; no read of the whole list does.
+  const wholeListReads = () => reads.filter((query) => !query.includes("node(ref:")).join(" ");
+  expect(wholeListReads()).not.toMatch(/\bcontent\b|\bconflictRegistry\b/);
 
   let release!: () => void;
 
@@ -198,7 +197,7 @@ test("lists show citation coverage without loading every claim body and still se
     if (route.request().postData()?.includes("hasSources:")) await gate;
     await route.continue();
   });
-  const search = view.getByRole("textbox", { name: "Find text" });
+  const search = view.getByRole("searchbox", { name: "Find text" });
 
   try {
     const loading = page.waitForRequest(
@@ -212,14 +211,15 @@ test("lists show citation coverage without loading every claim body and still se
     await expect(search).toBeFocused();
     await page.keyboard.type(" dropped");
     await expect(search).toHaveValue("silently dropped");
-    await expect(view.locator(".kb-results")).toHaveCount(0);
+    // No count is claimed while the claims' text is still being read.
+    await expect(view.getByRole("status").filter({ hasText: /\d+ assertion/ })).toHaveCount(0);
   } finally {
     release();
   }
 
   await expect(page).toHaveURL(/find=silently[+%](20)?dropped/);
   await expect(row).toContainText("Document only");
-  expect(reads.join(" ")).toMatch(/\bcontent\b/);
+  expect(wholeListReads()).toMatch(/\bcontent\b/);
 });
 
 test("large Assertions list bounds initial DOM and citation reads while preserving full counts, keyboard expansion, coverage sort, and printing", async ({
@@ -230,31 +230,30 @@ test("large Assertions list bounds initial DOM and citation reads while preservi
   const view = content(page);
 
   await page.goto(list("assertion"));
-  await expect(view.locator(".kb-results")).toHaveText("95 results");
-  const rows = view.locator("table.ak-table tbody tr");
+  await expect(view.getByRole("status").filter({ hasText: "95 assertions" })).toBeVisible();
+  const rows = view.locator("[data-row]:visible");
   await expect(rows).toHaveCount(40);
-  await expect(view.locator("table.ak-table")).toHaveAttribute("aria-rowcount", "96");
   await expect(rows.first()).toContainText(/Document only|Missing source/);
 
-  // Only the visible page's sourced assertions were fetched initially (bounded <= 40).
+  // Only the rows shown had their citations fetched (bounded <= 40).
   expect(readNodeBatches.length).toBeGreaterThan(0);
   const initialRefs = new Set(readNodeBatches.flat());
   expect(initialRefs.size).toBeLessThanOrEqual(40);
   expect(initialRefs.size).toBeGreaterThan(0);
 
-  // Disclosure clearly states bounded DOM and Find/print behavior.
-  const pager = view.getByRole("region", { name: "Assertion list pagination" });
-  await expect(pager).toContainText("Showing 40 of 95 assertions.");
-  await expect(pager).toContainText("Search and filters cover all 95");
-  await expect(pager).toContainText("browser Find");
+  // The list says how much of it is shown, and that the search covers the rest.
+  await expect(
+    view.getByText("Showing 40 of 95 assertions. The rest load as you scroll."),
+  ).toBeVisible();
+  await view.getByRole("searchbox", { name: "Find text" }).fill("Bulk claim 001");
+  await expect(rows).toHaveCount(1);
+  await view.getByRole("button", { name: "Clear filters" }).first().click();
+  await expect(rows).toHaveCount(40);
 
-  // Keyboard expansion by step reveals 80 rows, moves focus to row 41, and fetches only newly revealed refs.
+  // Scrolling to the end reveals 80 rows and fetches only the newly revealed refs.
   const batchesBeforeStep = readNodeBatches.length;
-  const showMore = pager.getByRole("button", { name: "Show 40 more" });
-  await showMore.focus();
-  await page.keyboard.press("Enter");
+  await rows.last().scrollIntoViewIfNeeded();
   await expect(rows).toHaveCount(80);
-  await expect(rows.nth(40).getByRole("link").first()).toBeFocused();
   await expect(rows.nth(40)).toContainText(/Document only|Missing source/);
   const stepRefs = readNodeBatches.slice(batchesBeforeStep).flat();
   expect(stepRefs.length).toBeGreaterThan(0);
@@ -262,43 +261,32 @@ test("large Assertions list bounds initial DOM and citation reads while preservi
 
   for (const ref of stepRefs) expect(initialRefs.has(ref)).toBe(false);
 
-  // Remaining is 15 (<= 40), so only "Show all 95 assertions" is shown.
-  await expect(pager.getByRole("button", { name: /Show \d+ more/ })).toHaveCount(0);
-  const showAll = pager.getByRole("button", { name: "Show all 95 assertions" });
+  // From the keyboard, "Show all" keeps the reader at the last row they had.
+  const showAll = view.getByRole("button", { name: "Show all 95" });
   await showAll.focus();
   await page.keyboard.press("Enter");
   await expect(rows).toHaveCount(95);
-  await expect(rows.nth(80).getByRole("link").first()).toBeFocused();
-  await expect(pager).toContainText("Showing all 95 assertions.");
+  await expect(rows.nth(79).getByRole("link").first()).toBeFocused();
+  await expect(view.getByText("95 assertions.", { exact: true })).toBeVisible();
+  await expect(showAll).toHaveCount(0);
 
-  // Collapsing back to the first 40 makes zero extra citation requests and returns focus to the pager.
-  const batchesBeforeCollapse = readNodeBatches.length;
-  const collapse = pager.getByRole("button", { name: "Show first 40" });
-  await collapse.focus();
-  await page.keyboard.press("Enter");
-  await expect(rows).toHaveCount(40);
-  await expect(pager.getByRole("button").first()).toBeFocused();
-  expect(readNodeBatches.length).toBe(batchesBeforeCollapse);
-
-  // Printing expands all 95 rows into the table and hides pagination controls, then restores on afterprint.
-  await view.locator("body").evaluate(() => window.dispatchEvent(new Event("beforeprint")));
-  await expect(rows).toHaveCount(95);
-  await expect(pager).toHaveCount(0);
-  await view.locator("body").evaluate(() => window.dispatchEvent(new Event("afterprint")));
-  await expect(rows).toHaveCount(40);
-  await expect(pager).toBeVisible();
-
-  await pager.getByRole("button", { name: "Show all 95 assertions" }).click();
-  await expect(rows).toHaveCount(95);
+  // A filter, and then a new order, each start the list again from its first rows.
   await view.getByRole("combobox", { name: "Topic" }).selectOption("concepts/order-intake.md");
   await expect(rows).toHaveCount(1);
   await view.getByRole("button", { name: "Clear filters" }).first().click();
   await expect(rows).toHaveCount(40);
 
-  // Changing sort resets an expanded list to 40, and coverage sorting reads all matching assertions globally.
-  await pager.getByRole("button", { name: "Show all 95 assertions" }).click();
+  // Printing lays out all 95 rows, then goes back to the rows shown.
+  await view.locator("body").evaluate(() => window.dispatchEvent(new Event("beforeprint")));
   await expect(rows).toHaveCount(95);
-  await view.getByRole("button", { name: /Sources \/ citation state/ }).click();
+  await expect(view.getByText(/The rest load as you scroll/)).toHaveCount(0);
+  await view.locator("body").evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await expect(rows).toHaveCount(40);
+
+  // Sorting by citation reads every matching assertion, and starts from the first rows.
+  await showAll.click();
+  await expect(rows).toHaveCount(95);
+  await view.getByRole("button", { name: "Citation" }).click();
   await expect(page).toHaveURL(/sort=sources-asc/);
   await expect(rows).toHaveCount(40);
   await expect(rows.first()).toContainText("Document only");
@@ -319,12 +307,12 @@ for (const failedExpansion of [false, true]) {
     });
     await page.goto(list("assertion"));
     const view = content(page);
-    const row = view.locator(".ak-table tbody tr").filter({ hasText: "Bulk claim 084" });
+    const row = rowOf(page, "Bulk claim 084");
     await expect(row).toContainText("Document only");
 
     if (failedExpansion) {
       fail = true;
-      await view.getByRole("button", { name: "Show all 95 assertions" }).click();
+      await view.getByRole("button", { name: "Show all 95" }).click();
       await expect(view.getByRole("alert")).toContainText("Simulated citation read outage", {
         timeout: 15000,
       });
@@ -369,12 +357,11 @@ test("large Assertions list surfaces citation errors with Retry and keeps compar
   await expect(view.getByRole("alert")).toContainText("Simulated citation read outage");
   failReadNodes = false;
   await view.getByRole("button", { name: "Retry" }).click();
-  await expect(view.locator("table.ak-table tbody tr")).toHaveCount(40);
-  await expect(view.locator("table.ak-table tbody tr").first()).toContainText(
-    /Document only|Missing source/,
-  );
+  const rows = view.locator("[data-row]:visible");
+  await expect(rows).toHaveCount(40);
+  await expect(rows.first()).toContainText(/Document only|Missing source/);
 
-  // Opening a named comparison on the large list reads only the compared pair, then Open as table returns to 40 rows.
+  // Opening a named comparison on the large list reads only the compared pair.
   const batchesBeforeCompare = readNodeBatches.length;
   await page.goto(
     list("assertion", {
@@ -383,9 +370,10 @@ test("large Assertions list surfaces citation errors with Retry and keeps compar
       mode: "compare",
     }),
   );
-  await expect(
-    view.getByRole("heading", { name: /What changed between the two records/ }),
-  ).toBeVisible();
+  await expect(view.getByRole("group", { name: "Earlier and later claim" })).toBeVisible();
+
+  for (const name of ["Bulk claim 001", "Bulk claim 002"])
+    await expect(view.getByRole("heading", { name })).toBeVisible();
   const compareRefs = readNodeBatches.slice(batchesBeforeCompare).flat();
   expect(new Set(compareRefs).size).toBeLessThanOrEqual(2);
   expect(errors).toEqual([]);
