@@ -17,15 +17,62 @@ func TestParseLinkHistoryReadsFieldsByPosition(t *testing.T) {
 	t.Parallel()
 	out := "commit aaa\x00\nD\x00Notes/Say \"hi\".md\x00D\x00commit b.md\x00R090\x00Old\tName.md\x00New Name.md\x00" +
 		"commit bbb\x00\nR100\x00Old\tName.md\x00Older.md\x00"
-	history := linkHistory{removed: map[string]struct{}{}, renamedTo: map[string]renameEvent{}}
 
-	parseLinkHistory([]byte(out), &history)
+	require.Equal(t, []renameEvent{
+		{from: `Notes/Say "hi".md`, commit: "aaa"},
+		{from: "commit b.md", commit: "aaa"},
+		{from: "Old\tName.md", to: "New Name.md", commit: "aaa"},
+		{from: "Old\tName.md", to: "Older.md", commit: "bbb"},
+	}, parseLinkHistory([]byte(out)))
+}
 
-	for _, target := range []string{`Say "hi"`, "commit b", "Old\tName"} {
+// Rename evidence is read only for the names asked about, and still follows a
+// name through later renames. The first rename commit also moves another file
+// named B, which must not stand in for the newer rename of B.md.
+func TestLoadRenamesFollowsOnlyRequestedNames(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	root := t.TempDir()
+	require.NoError(t, exec.Command("git", "init", "-q", root).Run())
+	body := func(topic string) string {
+		return "# " + topic + "\n\n" + strings.Repeat(topic+" is long enough to be detected as a rename.\n", 4)
+	}
+	require.NoError(t, writeFixtureFiles(root, map[string]string{
+		"A.md": body("alpha"), "other/B.md": body("bravo"), "Unasked.md": body("charlie"), "Gone.md": body("delta"),
+	}))
+	gitCommitAll(t, root, "initial")
+	move := func(message string, pairs ...string) {
+		t.Helper()
+		for i := 0; i < len(pairs); i += 2 {
+			require.NoError(t, exec.Command("git", "-C", root, "mv", pairs[i], pairs[i+1]).Run())
+		}
+		gitCommitAll(t, root, message)
+	}
+	move("first", "A.md", "B.md", "other/B.md", "other/Z.md")
+	move("second", "B.md", "C.md")
+	move("third", "Unasked.md", "Elsewhere.md")
+	require.NoError(t, os.Remove(filepath.Join(root, "Gone.md")))
+	gitCommitAll(t, root, "delete")
+
+	history := loadLinkHistory(context.Background(), root)
+	history.loadRenames(context.Background(), []string{"a", "Gone", "Never Existed"})
+
+	for _, target := range []string{"A", "B", "Unasked", "Gone", "C"} {
 		require.True(t, history.broke(target), target)
 	}
-	require.False(t, history.broke("New Name"))
-	require.Equal(t, renameEvent{to: "New Name.md", commit: "aaa"}, history.renamedTo["old\tname"], "the newest rename wins")
+	require.False(t, history.broke("Never Existed"))
+	destination, _, ok := history.renameDestination("A", func(p string) bool { return p == "C.md" })
+	require.True(t, ok)
+	require.Equal(t, "C.md", destination)
+	require.Len(t, history.renamedTo, 2, "only A and the name it was renamed to are read")
+
+	history = loadLinkHistory(context.Background(), root)
+	require.NoError(t, os.Rename(filepath.Join(root, ".git"), filepath.Join(root, "moved")))
+	history.loadRenames(context.Background(), []string{"A"})
+	require.False(t, history.available, "unread rename evidence must not pass as no renames")
+	require.NotEmpty(t, history.unavailable)
 }
 
 func TestLoadLinkHistoryExplainsUnavailableHistory(t *testing.T) {
@@ -79,6 +126,29 @@ func TestRunSuiteOnceSplitsBrokenAndPlaceholderLinks(t *testing.T) {
 	require.Empty(t, byName[CheckPlaceholderLinks].Error)
 	require.Equal(t, []string{"Doomed"}, sortedIssueTargets(byName[CheckBrokenLinks].Issues))
 	require.Equal(t, []string{"Never Existed"}, sortedIssueTargets(byName[CheckPlaceholderLinks].Issues))
+}
+
+// Scoring placeholders against every note is the audit check's cost: the
+// default gate's scan leaves them ungrouped, and the audit still finds matches.
+func TestPlaceholderCandidatesAreScoredByThePlaceholderCheck(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	root := t.TempDir()
+	require.NoError(t, exec.Command("git", "init", "-q", root).Run())
+	require.NoError(t, writeFixtureFiles(root, map[string]string{"Hiring Plan.md": "# Plan\n", "Source.md": "[[Hiring Plan Version]]\n"}))
+	gitCommitAll(t, root, "initial")
+	runCtx := brokenLinkRunContext(t, root)
+
+	scan, err := scanUnresolvedLinks(context.Background(), runCtx, ScanOptions{})
+	require.NoError(t, err)
+	require.Len(t, scan.placeholders, 1)
+	require.Empty(t, scan.brokeGroups)
+
+	issues := RunPlaceholderLinks(context.Background(), runCtx, ScanOptions{}).Issues
+	require.Len(t, issues, 1)
+	require.Contains(t, string(issues[0].Data), "Hiring Plan.md")
 }
 
 // The shared scan memoizes its first result: a link added after it is not
@@ -147,6 +217,7 @@ func TestLinkPredatesRenameRequiresAnActualMatchingLink(t *testing.T) {
 	require.NoError(t, exec.Command("git", "-C", root, "mv", "Old.md", "New.md").Run())
 	gitCommitAll(t, root, "rename")
 	history := loadLinkHistory(context.Background(), root)
+	history.loadRenames(context.Background(), []string{"Old"})
 	_, commit, ok := history.renameDestination("Old", func(p string) bool { return p == "New.md" })
 	require.True(t, ok)
 	for _, tc := range cases {

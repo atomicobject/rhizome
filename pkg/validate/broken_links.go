@@ -41,8 +41,9 @@ type unresolvedLinkScan struct {
 	allNotes     []string
 	notesErr     error
 	scanErr      error
-	groups       map[brokenLinkGroupKey]brokenLinkGroup
 	brokeGroups  []brokenLinkGroup
+	matcher      brokenLinkMatcherIndex
+	evidence     retargetEvidence
 }
 
 // sharedUnresolvedLinkScan runs the scan once per suite run. Checks in one run
@@ -51,6 +52,15 @@ type sharedUnresolvedLinkScan struct {
 	once sync.Once
 	scan unresolvedLinkScan
 	err  error
+	// history is the git read the suite starts while it captures sources.
+	history func() linkHistory
+}
+
+// startLinkHistory reads git in the background and returns a wait for it.
+func startLinkHistory(ctx context.Context, root string) func() linkHistory {
+	done := make(chan linkHistory, 1)
+	go func() { done <- loadLinkHistory(ctx, root) }()
+	return sync.OnceValue(func() linkHistory { return <-done })
 }
 
 func unresolvedLinksFor(ctx context.Context, runCtx RunContext, opts ScanOptions) (unresolvedLinkScan, error) {
@@ -106,15 +116,20 @@ func scanUnresolvedLinks(ctx context.Context, runCtx RunContext, opts ScanOption
 		return scan, err
 	}
 	var history linkHistory
-	needsHistory := false
+	var missingNotes []string
 	for _, link := range broken {
 		if normalizeBrokenLinkReason(link.Reason) == vaulthealth.BrokenLinkReasonNoteMissing {
-			needsHistory = true
-			break
+			missingNotes = append(missingNotes, link.Target)
 		}
 	}
+	needsHistory := len(missingNotes) > 0
 	if needsHistory {
-		history = loadLinkHistory(ctx, runCtx.VaultDef.BasePath())
+		if shared := runCtx.unresolvedLinks; shared != nil && shared.history != nil {
+			history = shared.history()
+		} else {
+			history = loadLinkHistory(ctx, runCtx.VaultDef.BasePath())
+		}
+		history.loadRenames(ctx, missingNotes)
 	}
 	for _, link := range broken {
 		missingNote := normalizeBrokenLinkReason(link.Reason) == vaulthealth.BrokenLinkReasonNoteMissing
@@ -140,20 +155,17 @@ func scanUnresolvedLinks(ctx context.Context, runCtx RunContext, opts ScanOption
 	evidence := retargetEvidence{history: history, noteMetadata: runCtx.NoteMetadata, noteContent: func(notePath string) (string, error) {
 		return runCtx.NoteReader.GetContents(runCtx.VaultDef, notePath)
 	}}
-	brokeGroups, err := groupBrokenLinks(ctx, scan.broke, scan.allNotes, matcher, evidence)
-	if err != nil {
-		return scan, err
+	scan.matcher, scan.evidence = matcher, evidence
+	scan.brokeGroups, err = groupBrokenLinks(ctx, scan.broke, scan.allNotes, matcher, evidence)
+	return scan, err
+}
+
+func brokenLinkGroupsByKey(groups []brokenLinkGroup) map[brokenLinkGroupKey]brokenLinkGroup {
+	byKey := make(map[brokenLinkGroupKey]brokenLinkGroup, len(groups))
+	for _, group := range groups {
+		byKey[group.key] = group
 	}
-	placeholderGroups, err := groupBrokenLinks(ctx, scan.placeholders, scan.allNotes, matcher, evidence)
-	if err != nil {
-		return scan, err
-	}
-	scan.brokeGroups = brokeGroups
-	scan.groups = map[brokenLinkGroupKey]brokenLinkGroup{}
-	for _, group := range append(brokeGroups, placeholderGroups...) {
-		scan.groups[group.key] = group
-	}
-	return scan, nil
+	return byKey
 }
 
 func placeholderPolicy(runCtx RunContext) (string, error) {
@@ -224,9 +236,10 @@ func RunBrokenLinksContext(ctx context.Context, runCtx RunContext, opts ScanOpti
 			result.Error = scan.notesErr.Error()
 		}
 	}
+	groups := brokenLinkGroupsByKey(scan.brokeGroups)
 	result.Issues = make([]Issue, 0, len(scan.broke))
 	for _, link := range scan.broke {
-		result.Issues = append(result.Issues, brokenLinkValidationIssue(link, scan.groups[groupKeyFor(link)]))
+		result.Issues = append(result.Issues, brokenLinkValidationIssue(link, groups[groupKeyFor(link)]))
 	}
 	result.Summary = fmt.Sprintf("%d broken links", len(scan.broke))
 	return result
@@ -257,9 +270,16 @@ func RunPlaceholderLinks(ctx context.Context, runCtx RunContext, opts ScanOption
 		result.Summary = "no placeholder links"
 		return result
 	}
+	// Scoring every note against every placeholder is this check's own cost;
+	// the broken-links gate shares the scan but never reads these groups.
+	placeholderGroups, err := groupBrokenLinks(ctx, scan.placeholders, scan.allNotes, scan.matcher, scan.evidence)
+	if err != nil {
+		return CheckResult{Name: CheckPlaceholderLinks, Error: err.Error()}
+	}
+	groups := brokenLinkGroupsByKey(placeholderGroups)
 	result.Issues = make([]Issue, 0, len(scan.placeholders))
 	for _, link := range scan.placeholders {
-		issue := brokenLinkValidationIssue(link, scan.groups[groupKeyFor(link)])
+		issue := brokenLinkValidationIssue(link, groups[groupKeyFor(link)])
 		issue.Code = IssueCodePlaceholderNoteLink
 		issue.Message = fmt.Sprintf("Placeholder link [[%s]]: no note by that name has ever existed; create the note, or leave the placeholder deliberately.", authoredBrokenLinkTarget(link.Target, link.Fragment))
 		result.Issues = append(result.Issues, issue)
