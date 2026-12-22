@@ -8,6 +8,8 @@ import {
   EMPTY_DRAFT,
   beginUpload,
   finishUpload,
+  isDraftBlank,
+  isDraftEmpty,
   prepareSubmission,
   settleDraft,
   takeSubmission,
@@ -87,6 +89,63 @@ describe("file uploads", () => {
     const ready = finishUpload(failed, "b", file, now);
     expect(ready.notice).toBe("File too large");
     expect(prepareSubmission(ready, mint)?.citations).toHaveLength(1);
+  });
+});
+
+describe("deleting a reference's chip", () => {
+  const file = { name: "plan.pdf", path: ".rhizome/agent/attachments/id/plan.pdf" };
+  const now = "2026-12-13T22:29:15Z";
+
+  const attached = () =>
+    finishUpload(beginUpload(withText(EMPTY_DRAFT, "Read  now"), "f", 5), "f", file, now);
+
+  it("removes a file with its last chip, and undo brings both back", () => {
+    const draft = attached();
+    expect(draft.text).toBe("Read 📎 plan.pdf [1] now");
+
+    const deleted = withText(draft, "Read  now", 5);
+    expect(deleted.citations).toEqual([]);
+    expect(deleted.mentions).toEqual([]);
+    expect(prepareSubmission(deleted, mint)?.citations).toEqual([]);
+
+    const undone = withText(deleted, draft.text, 5 + "📎 plan.pdf [1]".length);
+    expect(undone.citations).toEqual(draft.citations);
+    expect(linked(undone)).toEqual(["📎 plan.pdf [1]"]);
+    expect(undone.removedMentions).toEqual([]);
+  });
+
+  it("finds the deleted chip's place after later edits, and an edit elsewhere keeps it out", () => {
+    const deleted = withText(attached(), "Read  now", 5);
+    const typedBefore = withText(deleted, "So: Read  now", 4);
+    const typedThere = withText(typedBefore, "So: Read x now", 10);
+
+    expect(typedThere.citations).toEqual([]);
+    const undoneTyping = withText(typedThere, "So: Read  now", 9);
+    const undone = withText(undoneTyping, "So: Read 📎 plan.pdf [1] now", 24);
+
+    expect(linked(undone)).toEqual(["📎 plan.pdf [1]"]);
+    expect(undone.citations.map((citation) => citation.id)).toEqual(["f"]);
+  });
+
+  it("keeps a quote whose chip was deleted, attached above the text, and relinks it on undo", () => {
+    const draft = insert(withText(attach(EMPTY_DRAFT, "A"), "See  please"), "A", 4);
+    const deleted = withText(draft, "See  please", 4);
+
+    expect(deleted.citations).toHaveLength(1);
+    expect(deleted.mentions).toEqual([]);
+    expect(linked(withText(deleted, draft.text, 7))).toEqual(["[1]"]);
+  });
+
+  it("keeps the draft while only an undo could bring a file back, and a send forgets it", () => {
+    const deleted = withText(finishUpload(beginUpload(EMPTY_DRAFT, "f", 0), "f", file, now), "");
+
+    expect(isDraftBlank(deleted)).toBe(false);
+    expect(isDraftEmpty(deleted)).toBe(true);
+    const typed = withText(attached(), "Read  now", 5);
+    const sent = takeSubmission(typed, prepareSubmission(typed, mint)!);
+
+    expect(typed.removedMentions).toHaveLength(1);
+    expect(sent.removedMentions).toEqual([]);
   });
 });
 

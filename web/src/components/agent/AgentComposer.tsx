@@ -1,8 +1,9 @@
 import { interruptAgentSession } from "../../api/internalAgentClient";
-import { useLayoutEffect, type RefObject } from "react";
+import type { RefObject } from "react";
 import { canSubmitDraft, hasUnconfirmedSend } from "../chat/chatDraft";
 import { setChatDraftText, useChatDraft } from "../chat/chatSession";
 import { DraftField } from "../chat/DraftField";
+import type { DraftFieldHandle } from "../chat/draftEditor";
 import { type ChatAgent, ChatAgentControls } from "./ChatAgentControls";
 import { StopButton } from "./StopButton";
 import { ChatAgentNotice } from "./ChatAgentNotice";
@@ -25,7 +26,7 @@ export function AgentComposer({
   /** The chat's draft in the shared store (`chatDraftKey`). */
   draftKey: string;
   onSubmit: () => void;
-  composerRef: RefObject<HTMLTextAreaElement | null>;
+  composerRef: RefObject<DraftFieldHandle | null>;
   busy: boolean;
   blocked: boolean;
   readOnly: boolean;
@@ -45,15 +46,6 @@ export function AgentComposer({
     agent,
     disabled: editingDisabled,
   });
-
-  // The composer grows with its message; CSS caps it, then it scrolls.
-  useLayoutEffect(() => {
-    const field = composerRef.current;
-
-    if (!field) return;
-    field.style.height = "auto";
-    field.style.height = `${field.scrollHeight}px`;
-  }, [draft.text, composerRef]);
 
   const interrupt = async () => {
     try {
@@ -81,7 +73,6 @@ export function AgentComposer({
           fieldRef={composerRef}
           skills={skills}
           placeholder="Ask Rhizome… ($ or / for skills)"
-          rows={3}
           disabled={editingDisabled}
           onKeyDown={(event) => {
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {

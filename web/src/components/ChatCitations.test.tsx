@@ -10,6 +10,7 @@ import { ChatDrawer, useChatCitationReceiver } from "./ChatDrawer";
 import { attachToChat, type CitationCandidate } from "./chat/citation";
 import { chatPaneDraftKey, setChatAvailable } from "./chat/chatSession";
 import { setPaneChat, toggleChat } from "./shellPanes";
+import { draftText, selectDraft, typeDraft } from "../test/draftField";
 
 const reviewDate: CitationCandidate = {
   kind: "element",
@@ -68,15 +69,15 @@ describe("citing into chat", () => {
 
     act(() => attachToChat([reviewDate, callNotes]));
     const pane = await screen.findByRole("complementary", { name: "Chat" });
-    const composer = within(pane).getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+    const composer = within(pane).getByRole("textbox", { name: "Message" });
 
     // The pane opens, the person keeps their place, and nothing is sent.
     await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
     expect(reading).toHaveFocus();
     expect(http.count("POST", "/api/agent/sessions")).toBe(0);
 
-    fireEvent.change(composer, { target: { value: "Is  still open?" } });
-    composer.setSelectionRange(3, 3);
+    typeDraft(composer, "Is  still open?");
+    selectDraft(composer, 3, 3);
     fireEvent.click(within(pane).getByRole("button", { name: "Citation 1: Review date" }));
     const details = within(pane).getByRole("region", { name: "Citation 1: Review date" });
 
@@ -89,7 +90,7 @@ describe("citing into chat", () => {
     });
     fireEvent.click(within(details).getByRole("button", { name: "Insert reference" }));
 
-    expect(composer).toHaveValue("Is [1] still open?");
+    expect(draftText(composer)).toBe("Is [1] still open?");
     expect(composer).toHaveAccessibleDescription("Citation 1: Review date");
 
     return { pane, composer };
@@ -106,7 +107,7 @@ describe("citing into chat", () => {
     render(<Page />);
     const composer = screen.getByRole("textbox", { name: "Message" });
 
-    fireEvent.change(composer, { target: { value: "Ingest " } });
+    typeDraft(composer, "Ingest ");
     expect(
       fireEvent.paste(composer, { clipboardData: { files: [new File(["test"], name)] } }),
     ).toBe(false);
@@ -159,7 +160,7 @@ describe("citing into chat", () => {
       ],
     });
     expect(body.citations[0].capturedAt).toEqual(expect.any(String));
-    await waitFor(() => expect(composer).toHaveValue(""));
+    await waitFor(() => expect(draftText(composer)).toBe(""));
     expect(
       within(pane).queryByRole("group", { name: "Attached to this message" }),
     ).not.toHaveTextContent("Review date");
@@ -188,15 +189,15 @@ describe("citing into chat", () => {
       within(screen.getByRole("tablist", { name: "Open chats" })).getAllByRole("tab");
 
     await screen.findByRole("button", { name: "Send" });
-    fireEvent.change(composer(), { target: { value: "Question one" } });
+    typeDraft(composer(), "Question one");
     fireEvent.click(screen.getByRole("button", { name: "New chat" }));
-    expect(composer()).toHaveValue("");
+    expect(draftText(composer())).toBe("");
     act(() => attachToChat([callNotes]));
-    fireEvent.change(composer(), { target: { value: "Question two" } });
+    typeDraft(composer(), "Question two");
     const secondKey = chatPaneDraftKey();
     fireEvent.keyDown(tabs()[1]!, { key: "ArrowLeft" });
     expect(tabs()[0]).toHaveFocus();
-    expect(composer()).toHaveValue("Question one");
+    expect(draftText(composer())).toBe("Question one");
     expect(screen.getByRole("button", { name: "Citation 1: Review date" })).toBeVisible();
     expect(screen.queryByText(callNotes.label)).toBeNull();
     fireEvent.keyDown(composer(), { key: "Enter" });
@@ -211,7 +212,7 @@ describe("citing into chat", () => {
     });
     expect(tabs()[0]).toHaveTextContent("Pilot review");
     expect(tabs()[1]).toHaveAttribute("aria-selected", "true");
-    expect(composer()).toHaveValue("Question two");
+    expect(draftText(composer())).toBe("Question two");
     expect(screen.getByRole("button", { name: "Citation 1: We confirmed Friday" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Citation 1: Review date" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Close Pilot review tab" }));
@@ -236,7 +237,7 @@ describe("citing into chat", () => {
     fireEvent.keyDown(composer, { key: "Enter" });
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions")).toBe(1));
     act(() => attachToChat([{ ...callNotes, label: "Follow-up evidence" }]));
-    fireEvent.change(composer, { target: { value: composer.value + "Check this too" } });
+    typeDraft(composer, draftText(composer) + "Check this too");
     await act(async () => creation.resolve({ session: session() }));
     await waitFor(() => expect(http.count("POST", MESSAGES)).toBe(1));
 
@@ -249,7 +250,7 @@ describe("citing into chat", () => {
         { label: "We confirmed Friday", number: 2 },
       ],
     });
-    expect(composer).toHaveValue("Check this too");
+    expect(draftText(composer)).toBe("Check this too");
     expect(
       within(pane).getByRole("button", { name: "Citation 3: Follow-up evidence" }),
     ).toBeVisible();
@@ -269,7 +270,7 @@ describe("citing into chat", () => {
 
     fireEvent.keyDown(composer, { key: "Enter" });
     expect(await within(pane).findByRole("alert")).toHaveTextContent("harness unavailable");
-    expect(composer).toHaveValue("Is [1] still open?");
+    expect(draftText(composer)).toBe("Is [1] still open?");
     expect(composer).toHaveAccessibleDescription("Citation 1: Review date");
     expect(
       within(pane).getByRole("button", { name: "Citation 2: We confirmed Friday" }),
@@ -352,7 +353,7 @@ describe("citing into chat", () => {
     act(() => attachToChat([callNotes]));
     const message = screen.getByRole("textbox", { name: "Message" });
 
-    fireEvent.change(message, { target: { value: "Review the decision" } });
+    typeDraft(message, "Review the decision");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await screen.findByRole("button", { name: "Stop" });
     fireEvent.click(screen.getByRole("button", { name: `Delete ${current.title}` }));
@@ -361,7 +362,7 @@ describe("citing into chat", () => {
     await act(async () => saving.resolve(response));
 
     expect(http.count("POST", MESSAGES)).toBe(0);
-    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("Review the decision");
+    expect(draftText(screen.getByRole("textbox", { name: "Message" }))).toBe("Review the decision");
     expect(screen.getByRole("button", { name: "Citation 1: We confirmed Friday" })).toBeVisible();
   });
 });

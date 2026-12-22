@@ -16,6 +16,13 @@ import {
 /** A reference the person inserted for a citation; typed text that looks the same is prose. */
 export type ChatMention = { citationId: string; start: number; end: number };
 
+/**
+ * A reference an edit deleted. `at` is where the edit left the text and
+ * follows later edits; the reference began `offset` from it. An edit that
+ * puts the reference back there, such as undo, links it again.
+ */
+type RemovedMention = { citation: ChatCitation; at: number; offset: number };
+
 /** What a send took from the draft, held until the server acknowledges it. */
 export type ChatSubmission = {
   text: string;
@@ -38,6 +45,7 @@ export type ChatDraft = {
   mentions: ChatMention[];
   /** File insertion points follow edits until their uploads finish. */
   uploads: { id: string; at: number }[];
+  removedMentions: RemovedMention[];
   /** The next citation's number. Removing one never renumbers the others. */
   next: number;
   /** The submitted message stays separate from the next draft until settled. */
@@ -55,6 +63,7 @@ export const EMPTY_DRAFT: ChatDraft = {
   citations: [],
   mentions: [],
   uploads: [],
+  removedMentions: [],
   next: 1,
   notice: "",
 };
@@ -70,6 +79,7 @@ export const isDraftBlank = (draft: ChatDraft) =>
   !draft.text &&
   !draft.citations.length &&
   !draft.uploads.length &&
+  !draft.removedMentions.length &&
   !draft.delivery &&
   !draft.notice &&
   !draft.sendError;
@@ -78,8 +88,11 @@ const fingerprint = (text: string, citations: ChatCitation[]) => JSON.stringify(
 
 /**
  * The draft after its text changed. Each mention moves with the text around
- * it, and one the edit touched becomes ordinary prose. `caret` is where the
- * edit left the caret, which places an edit beside repeated characters.
+ * it, and one the edit touched becomes ordinary prose; a file goes with its
+ * last mention, since its chip is all that shows it. An edit that restores a
+ * deleted mention where it was, as undo does, brings it and its file back.
+ * `caret` is where the edit left the caret, which places an edit beside
+ * repeated characters.
  */
 export function withText(draft: ChatDraft, text: string, caret?: number): ChatDraft {
   const old = draft.text;
@@ -95,30 +108,65 @@ export function withText(draft: ChatDraft, text: string, caret?: number): ChatDr
   while (prefix < shorter - suffix && old[prefix] === text[prefix]) prefix++;
 
   const changedEnd = old.length - suffix;
+  const insertedEnd = text.length - suffix;
   const delta = text.length - old.length;
+  const moved = (at: number) => (at >= changedEnd ? at + delta : Math.min(at, prefix));
+  const citationByID = new Map(draft.citations.map((citation) => [citation.id, citation]));
+  const uploads = draft.uploads.map(({ id, at }) => ({ id, at: moved(at) }));
+  const mentions: ChatMention[] = [];
+  const removed: RemovedMention[] = [];
 
-  const references = new Map(
-    draft.citations.map((citation) => [citation.id, citationReference(citation)]),
+  for (const mention of draft.mentions) {
+    const citation = citationByID.get(mention.citationId);
+
+    if (mention.end <= prefix) mentions.push(mention);
+    else if (mention.start >= changedEnd)
+      mentions.push({ ...mention, start: mention.start + delta, end: mention.end + delta });
+    else if (citation) removed.push({ citation, at: prefix, offset: mention.start - prefix });
+  }
+
+  let citations = draft.citations;
+
+  for (const entry of draft.removedMentions) {
+    const tag = citationReference(entry.citation);
+    const start = entry.at + entry.offset;
+    const end = start + tag.length;
+
+    const restores =
+      prefix <= entry.at &&
+      start >= 0 &&
+      end <= insertedEnd &&
+      text.slice(start, end) === tag &&
+      mentions.every((mention) => mention.end <= start || mention.start >= end);
+
+    if (!restores) {
+      removed.push({ ...entry, at: moved(entry.at) });
+      continue;
+    }
+
+    mentions.push({ citationId: entry.citation.id, start, end });
+
+    if (!citations.some((citation) => citation.id === entry.citation.id))
+      citations = [...citations, entry.citation].sort((left, right) => left.number - right.number);
+  }
+
+  const mentioned = new Set(mentions.map((mention) => mention.citationId));
+
+  const orphans = new Set(
+    removed.flatMap(({ citation }) =>
+      citation.kind === "file" && !mentioned.has(citation.id) ? [citation.id] : [],
+    ),
   );
 
-  const uploads = draft.uploads.map(({ id, at }) => ({
-    id,
-    at: at >= changedEnd ? at + delta : Math.min(at, prefix),
-  }));
-
-  const mentions = draft.mentions
-    .flatMap((mention) =>
-      mention.end <= prefix
-        ? [mention]
-        : mention.start >= changedEnd
-          ? [{ ...mention, start: mention.start + delta, end: mention.end + delta }]
-          : [],
-    )
-    .filter(
-      (mention) => text.slice(mention.start, mention.end) === references.get(mention.citationId),
-    );
-
-  return { ...draft, text, mentions, uploads, notice: "" };
+  return {
+    ...draft,
+    text,
+    citations: citations.filter((citation) => !orphans.has(citation.id)),
+    mentions: mentions.sort((left, right) => left.start - right.start),
+    uploads,
+    removedMentions: removed,
+    notice: "",
+  };
 }
 
 /**
@@ -363,6 +411,7 @@ export function settleDraft(
     text: sent.text && draft.text ? `${sent.text}\n\n${draft.text}` : sent.text || draft.text,
     citations: [...sent.citations, ...draft.citations],
     uploads: draft.uploads.map(({ id, at }) => ({ id, at: at + shift })),
+    removedMentions: draft.removedMentions.map((entry) => ({ ...entry, at: entry.at + shift })),
     mentions: [
       ...sent.mentions,
       ...draft.mentions.map((mention) => ({

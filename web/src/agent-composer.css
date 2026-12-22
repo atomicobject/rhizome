@@ -32,19 +32,6 @@
   font-size: var(--fs-sm);
 }
 
-.agent-composer textarea {
-  display: block;
-  width: 100%;
-  min-height: 64px;
-  padding: 10px 12px 4px;
-  border: 0;
-  background: transparent;
-  outline: none;
-  max-height: 240px;
-  font-size: var(--fs-base);
-  resize: none;
-}
-
 .agent-composer__upload-cancel {
   padding: 0;
   border: 0;

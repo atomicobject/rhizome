@@ -237,7 +237,7 @@
   color: var(--text);
 }
 
-.chat-composer textarea {
+.chat-composer .draft-field .cm-editor .cm-content {
   min-height: 48px;
 }
 

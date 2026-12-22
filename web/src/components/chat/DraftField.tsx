@@ -1,47 +1,57 @@
 // The message field every chat composer shares: attached citations above, then
-// a plain textarea over a layer that marks recognized skills and inserted
-// citation references, then the recognized skills with their descriptions.
-// The textarea stays native, so typing, selection, undo, dictation, and
-// composition behave as they always do; an icon inside it would shift the
-// text away from its marks, so a skill's icon sits on its chip below.
-import {
-  type KeyboardEvent,
-  type ReactNode,
-  type RefObject,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+// a small CodeMirror editor whose text is the draft's, exactly as it is sent.
+// Each recognized skill and each inserted reference shows in the text as one
+// inline chip, which opens its description or the citation's details.
+import { history, historyKeymap, insertNewline, standardKeymap } from "@codemirror/commands";
+import { Compartment, EditorState, type Extension, Prec } from "@codemirror/state";
+import { EditorView, keymap, placeholder as placeholderText } from "@codemirror/view";
+import { type ReactNode, type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
 
 import type { SkillAutocomplete } from "../agent/SkillAutocomplete";
 import type { SkillInvocation } from "../agent/skillMatch";
-import { citationName } from "./citation";
+import { type ChatCitation, citationName, citationReference, citationSummary } from "./citation";
 import type { ChatDraft } from "./chatDraft";
 import { CitationTray, KindIcon } from "./CitationParts";
 import {
   cancelChatUploads,
   chatDraftKey,
   isRecoveredDraft,
+  linkChatMention,
   openRecoveredDraft,
+  readChatDraft,
   setChatDraftText,
   uploadChatFile,
   useChatDraft,
   useChatPane,
 } from "./chatSession";
+import {
+  chipField,
+  type DraftChip,
+  type DraftFieldHandle,
+  drawChips,
+  fromStore,
+  historySlot,
+  storeChange,
+} from "./draftEditor";
+import { InlineChip, type InlineChipKind } from "./InlineChip";
 
-type Mark = { start: number; end: number; kind: "skill" | "mention"; name: string };
+const CHIP_KINDS: InlineChipKind[] = ["skill", "file", "quote", "element"];
 
-/** Skill invocations and inserted references, in order, for the marking layer. */
-export function draftMarks(draft: ChatDraft, invocations: SkillInvocation[]): Mark[] {
+const settingsSlot = new Compartment();
+
+/** Skill invocations and inserted references, in order, as the field's chips. */
+export function draftChips(draft: ChatDraft, invocations: SkillInvocation[]): DraftChip[] {
   const citations = new Map(draft.citations.map((citation) => [citation.id, citation]));
 
-  const marks: Mark[] = [
+  const chips: DraftChip[] = [
     ...invocations.map(({ start, end, skill }) => ({
-      start,
-      end,
+      id: `skill:${skill.name}`,
+      from: start,
+      to: end,
       kind: "skill" as const,
+      label: skill.name,
       name: `Skill: ${skill.name}`,
+      title: skill.description ?? "",
     })),
     ...draft.mentions.flatMap((mention) => {
       const citation = citations.get(mention.citationId);
@@ -49,99 +59,26 @@ export function draftMarks(draft: ChatDraft, invocations: SkillInvocation[]): Ma
       return citation
         ? [
             {
-              start: mention.start,
-              end: mention.end,
-              kind: "mention" as const,
+              id: citation.id,
+              from: mention.start,
+              to: mention.end,
+              kind: citation.kind,
+              label: citation.label,
               name: citationName(citation),
+              title: citationSummary(citation),
             },
           ]
         : [];
     }),
-  ].sort((left, right) => left.start - right.start);
+  ].sort((left, right) => left.from - right.from);
 
-  return marks.filter((mark, index) => index === 0 || mark.start >= (marks[index - 1]?.end ?? 0));
+  return chips.filter((chip, index) => index === 0 || chip.from >= (chips[index - 1]?.to ?? 0));
 }
 
-function MarkedText({ text, marks }: { text: string; marks: Mark[] }) {
-  const parts: ReactNode[] = [];
-  let at = 0;
-
-  for (const mark of marks) {
-    parts.push(text.slice(at, mark.start));
-    parts.push(
-      <mark key={mark.start} className={`draft-field__mark draft-field__mark--${mark.kind}`}>
-        {text.slice(mark.start, mark.end)}
-      </mark>,
-    );
-    at = mark.end;
-  }
-
-  // A trailing newline needs a character after it to take up its line.
-  parts.push(`${text.slice(at)}​`);
-
-  return parts;
-}
-
-/** A skill's cube, as the composer marks it. */
-function SkillIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.3}>
-      <path d="M8 2.2 13 5v6L8 13.8 3 11V5zM3 5l5 2.8L13 5M8 7.8v6" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-/**
- * Each skill the message invokes, once, as written: a chip that opens its
- * catalog description. The invocation itself stays in the text as typed.
- */
-function SkillChips({ text, invocations }: { text: string; invocations: SkillInvocation[] }) {
-  const [openName, setOpenName] = useState("");
-  const panelID = useId();
-
-  const skills = [
-    ...new Map(
-      invocations.map(({ skill, start, end }) => [
-        skill.name,
-        { skill, token: text.slice(start, end) },
-      ]),
-    ).values(),
-  ];
-
-  if (!skills.length) return null;
-  const open = skills.find(({ skill }) => skill.name === openName)?.skill;
-
-  return (
-    <div className="draft-skills">
-      <div className="draft-skills__chips" role="group" aria-label="Skills in this message">
-        {skills.map(({ skill, token }) => (
-          <button
-            key={skill.name}
-            type="button"
-            className={`draft-skill${skill === open ? " is-open" : ""}`}
-            aria-label={`Skill: ${skill.name}`}
-            aria-expanded={skill === open}
-            aria-controls={skill === open ? panelID : undefined}
-            onClick={() => setOpenName((current) => (current === skill.name ? "" : skill.name))}
-          >
-            <SkillIcon />
-            <span>{token}</span>
-          </button>
-        ))}
-      </div>
-      {open ? (
-        <p
-          id={panelID}
-          className="draft-skills__details"
-          role="region"
-          aria-label={`Skill: ${open.name}`}
-        >
-          {open.description || "This agent's skill catalog has no description for it."}
-        </p>
-      ) : null}
-    </div>
-  );
-}
+const selected = (view: EditorView) => ({
+  start: view.state.selection.main.from,
+  end: view.state.selection.main.to,
+});
 
 function OtherDrafts() {
   const { drafts, sending } = useChatPane();
@@ -172,76 +109,217 @@ export function DraftField({
   leading,
   label = "Message",
   placeholder,
-  rows,
   disabled = false,
   onKeyDown,
 }: {
   children: ReactNode;
   draftKey: string;
-  fieldRef: RefObject<HTMLTextAreaElement | null>;
+  fieldRef: RefObject<DraftFieldHandle | null>;
   /** The skill picker, where the composer knows its agent. */
   skills?: SkillAutocomplete;
   /** First in the attachment row, such as the page being looked at. */
   leading?: ReactNode;
   label?: string;
   placeholder: string;
-  rows: number;
   disabled?: boolean;
   /** Runs when the skill picker did not take the key. */
-  onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
+  onKeyDown?: (event: KeyboardEvent) => void;
 }) {
   const draft = useChatDraft(draftKey);
-  const layer = useRef<HTMLDivElement>(null);
+  const host = useRef<HTMLDivElement>(null);
+  const looks = useRef<HTMLSpanElement>(null);
+  const editor = useRef<EditorView | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
-  const pending = useRef(draft.uploads);
-  // The caret before a finished upload re-rendered the text, which moves it to the end.
-  const caret = useRef({ start: 0, end: 0 });
+  const [openID, setOpenID] = useState("");
+  const panelID = useId();
   const describedBy = useId();
-  const marks = draftMarks(draft, skills?.invocations ?? []);
+  const chips = draftChips(draft, skills?.invocations ?? []);
+  const openSkill = chips.find((chip) => chip.kind === "skill" && chip.id === openID);
+
+  // A textarea's defaults, which CodeMirror turns off for code.
+  const attributes = Object.fromEntries([
+    ["aria-label", label],
+    ["aria-disabled", String(disabled)],
+    ["spellcheck", "true"],
+    ["autocorrect", "on"],
+    ["autocapitalize", "sentences"],
+    ...(chips.length ? [["aria-describedby", describedBy]] : []),
+    ...Object.entries(skills?.ariaProps ?? {}).flatMap(([name, value]) =>
+      value === undefined ? [] : [[name, String(value)]],
+    ),
+  ]);
+
+  const settings: Extension = [
+    EditorView.editable.of(!disabled),
+    EditorState.readOnly.of(disabled),
+    EditorView.contentAttributes.of(attributes),
+    placeholderText(placeholder),
+  ];
+
+  const settingsKey = JSON.stringify([disabled, placeholder, attributes]);
+  // What the editor shows, so a render only dispatches what changed.
+  const shown = useRef({ key: draftKey, chips: "", settings: settingsKey });
+
+  // The editor's handlers read the latest render's values.
+  const latest = useRef({ draftKey, skills, onKeyDown, attach });
+
+  latest.current = { draftKey, skills, onKeyDown, attach };
 
   useLayoutEffect(() => {
-    const previous = pending.current;
+    if (!host.current) return;
 
-    pending.current = draft.uploads;
-    const field = fieldRef.current;
+    const view = new EditorView({
+      parent: host.current,
+      state: EditorState.create({
+        doc: readChatDraft(latest.current.draftKey).text,
+        extensions: [
+          historySlot.of(history()),
+          settingsSlot.of(settings),
+          chipField,
+          EditorView.lineWrapping,
+          Prec.highest(
+            EditorView.domEventHandlers({
+              keydown(event) {
+                const { skills, onKeyDown } = latest.current;
 
-    if (!previous.length || !field || document.activeElement !== field) return;
+                if (skills?.handleKeyDown(event)) return true;
 
-    const inserted = draft.mentions
-      .filter((mention) => previous.some(({ id }) => id === mention.citationId))
-      .sort((left, right) => left.start - right.start);
+                if (
+                  event.key === "Enter" &&
+                  !event.metaKey &&
+                  !event.ctrlKey &&
+                  window.matchMedia?.("(pointer: coarse)").matches
+                )
+                  return false;
+                onKeyDown?.(event);
 
-    if (!inserted.length) return;
-    let { start, end } = caret.current;
-    const collapsed = start === end;
+                return event.defaultPrevented;
+              },
+              paste(event) {
+                if (!event.clipboardData?.files.length) return false;
+                event.preventDefault();
+                latest.current.attach(event.clipboardData.files);
 
-    // Text inserted at or before the caret pushes it along; text after leaves it.
-    for (const mention of inserted) {
-      const length = mention.end - mention.start;
+                return true;
+              },
+              // The frame attaches dropped files; the editor would insert their contents.
+              drop: (event) => Boolean(event.dataTransfer?.files.length),
+              focus(_event, view) {
+                latest.current.skills?.onFocus(selected(view));
 
-      if (mention.start <= start) start += length;
+                return false;
+              },
+              blur(event) {
+                latest.current.skills?.onBlur(event.relatedTarget);
 
-      // A selection ending at the insertion point stays off the new reference.
-      if (collapsed ? mention.start <= end : mention.start < end) end += length;
+                return false;
+              },
+            }),
+          ),
+          keymap.of([
+            { key: "Enter", run: insertNewline, shift: insertNewline },
+            ...standardKeymap.filter((binding) => binding.key !== "Escape"),
+            ...historyKeymap,
+          ]),
+          EditorView.updateListener.of((update) => {
+            if (update.transactions.some((transaction) => transaction.annotation(fromStore)))
+              return;
+            const { draftKey, skills } = latest.current;
+
+            if (update.docChanged)
+              setChatDraftText(
+                draftKey,
+                update.state.doc.toString(),
+                update.state.selection.main.head,
+              );
+
+            if ((update.docChanged || update.selectionSet) && update.view.hasFocus)
+              skills?.onSelect(
+                selected(update.view),
+                update.transactions.some((transaction) => transaction.isUserEvent("input")),
+              );
+          }),
+        ],
+      }),
+    });
+
+    editor.current = view;
+    shown.current = { key: latest.current.draftKey, chips: "", settings: settingsKey };
+    fieldRef.current = {
+      focus: () => view.focus(),
+      selection: () => selected(view),
+      setSelection(start, end = start) {
+        const { length } = view.state.doc;
+
+        view.dispatch({
+          selection: { anchor: Math.min(start, length), head: Math.min(end, length) },
+        });
+      },
+      element: view.dom,
+    };
+
+    return () => {
+      view.destroy();
+      editor.current = null;
+      fieldRef.current = null;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const view = editor.current;
+
+    if (!view || !looks.current) return;
+
+    // Another draft, or a change from the store, starts a new undo history.
+    if (shown.current.key !== draftKey || view.state.doc.toString() !== draft.text) {
+      view.dispatch({
+        ...storeChange(view.state, draft.text),
+        annotations: fromStore.of(true),
+        effects: historySlot.reconfigure([]),
+      });
+      view.dispatch({ effects: historySlot.reconfigure(history()) });
+      shown.current.key = draftKey;
     }
 
-    field.setSelectionRange(start, end);
-    caret.current = { start, end };
-  }, [draft, fieldRef]);
+    const chipsKey = JSON.stringify([chips, openID]);
+
+    if (chipsKey !== shown.current.chips) {
+      view.dispatch({ effects: drawChips(chips, looks.current, openID, panelID) });
+      shown.current.chips = chipsKey;
+    }
+
+    if (settingsKey !== shown.current.settings) {
+      view.dispatch({ effects: settingsSlot.reconfigure(settings) });
+      shown.current.settings = settingsKey;
+    }
+  });
 
   function attach(files: FileList) {
     if (disabled || !files.length) return;
-    const field = fieldRef.current;
-    const at = field?.selectionStart ?? draft.text.length;
+    const view = editor.current;
+    const at = view ? view.state.selection.main.from : draft.text.length;
 
-    if (field) {
-      field.focus();
-      caret.current = { start: field.selectionStart, end: field.selectionEnd };
-    }
+    view?.focus();
 
     for (const file of files) void uploadChatFile(draftKey, file, at);
   }
+
+  /** Puts the reference at the caret as typing, so undo takes it out. */
+  function insertReference(citation: ChatCitation) {
+    const view = editor.current;
+
+    if (!view) return;
+    const { from } = view.state.selection.main;
+
+    view.focus();
+    view.dispatch(view.state.replaceSelection(citationReference(citation)), {
+      userEvent: "input",
+    });
+    linkChatMention(draftKey, citation.id, from);
+  }
+
+  const toggle = (id: string) => setOpenID((current) => (current === id ? "" : id));
 
   return (
     <div
@@ -269,68 +347,43 @@ export function DraftField({
       }}
     >
       {draftKey === chatDraftKey("") && <OtherDrafts />}
-      <CitationTray draftKey={draftKey} draft={draft} fieldRef={fieldRef} leading={leading} />
-      <div className="draft-field">
-        <div className="draft-field__layer" ref={layer} aria-hidden="true">
-          <MarkedText text={draft.text} marks={marks} />
-        </div>
-        <textarea
-          ref={fieldRef}
-          value={draft.text}
-          aria-label={label}
-          aria-describedby={marks.length ? describedBy : undefined}
-          placeholder={placeholder}
-          rows={rows}
-          disabled={disabled}
-          {...skills?.ariaProps}
-          onFocus={(event) => {
-            caret.current = {
-              start: event.currentTarget.selectionStart,
-              end: event.currentTarget.selectionEnd,
-            };
-            skills?.onFocus(event.currentTarget);
-          }}
-          onBlur={(event) => skills?.onBlur(event.relatedTarget)}
-          onSelect={(event) => {
-            caret.current = {
-              start: event.currentTarget.selectionStart,
-              end: event.currentTarget.selectionEnd,
-            };
-            skills?.onSelect(event.currentTarget);
-          }}
-          onPaste={(event) => {
-            if (!event.clipboardData.files.length) return;
-            event.preventDefault();
-            attach(event.clipboardData.files);
-          }}
-          onScroll={(event) => {
-            if (layer.current) layer.current.scrollTop = event.currentTarget.scrollTop;
-          }}
-          onChange={(event) => {
-            caret.current = { start: event.target.selectionStart, end: event.target.selectionEnd };
-            setChatDraftText(draftKey, event.target.value, event.target.selectionEnd);
-            skills?.onChangeSelection(event.currentTarget);
-          }}
-          onKeyDown={(event) => {
-            if (skills?.handleKeyDown(event)) return;
+      <CitationTray
+        draftKey={draftKey}
+        draft={draft}
+        fieldRef={fieldRef}
+        leading={leading}
+        openID={openID}
+        panelID={panelID}
+        onToggle={toggle}
+        onInsert={insertReference}
+      />
+      {openSkill ? (
+        <p id={panelID} className="draft-skill-details" role="region" aria-label={openSkill.name}>
+          {openSkill.title || "This agent's skill catalog has no description for it."}
+        </p>
+      ) : null}
+      <div
+        className="draft-field"
+        ref={host}
+        onClick={(event) => {
+          const id =
+            event.target instanceof Element
+              ? event.target.closest<HTMLElement>("[data-chip]")?.dataset.chip
+              : undefined;
 
-            if (
-              event.key === "Enter" &&
-              !event.metaKey &&
-              !event.ctrlKey &&
-              window.matchMedia?.("(pointer: coarse)").matches
-            )
-              return;
-            onKeyDown?.(event);
-          }}
-        />
-        {marks.length ? (
-          <p id={describedBy} className="sr-only">
-            {marks.map((mark) => mark.name).join(". ")}
-          </p>
-        ) : null}
-      </div>
-      <SkillChips text={draft.text} invocations={skills?.invocations ?? []} />
+          if (id) toggle(id);
+        }}
+      />
+      <span hidden ref={looks}>
+        {CHIP_KINDS.map((kind) => (
+          <InlineChip key={kind} kind={kind} label="" />
+        ))}
+      </span>
+      {chips.length ? (
+        <p id={describedBy} className="sr-only">
+          {chips.map((chip) => chip.name).join(". ")}
+        </p>
+      ) : null}
       {skills?.popover}
       <input
         type="file"

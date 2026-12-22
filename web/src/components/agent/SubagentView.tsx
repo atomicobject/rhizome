@@ -16,6 +16,7 @@ import {
   useChatDraft,
 } from "../chat/chatSession";
 import { DraftField } from "../chat/DraftField";
+import type { DraftFieldHandle } from "../chat/draftEditor";
 import { AssistantMarkdown } from "../markdown/AssistantMarkdown";
 import { HARNESS_LABELS } from "./chatAgent";
 import type { PageIdentity } from "./pageText";
@@ -42,7 +43,7 @@ function SubagentComposer({
   send: ReturnType<typeof useAgentThread>["send"];
 }) {
   const [notice, setNotice] = useState("");
-  const fieldRef = useRef<HTMLTextAreaElement>(null);
+  const fieldRef = useRef<DraftFieldHandle>(null);
   const key = chatDraftKey(sessionID);
   const draft = useChatDraft(key);
   const retry = hasUnconfirmedSend(draft);
@@ -101,9 +102,8 @@ function SubagentComposer({
         fieldRef={fieldRef}
         label="Message to subagent"
         placeholder="Reply to this subagent…"
-        rows={2}
         onKeyDown={(event) => {
-          const enter = event.key === "Enter" && !event.nativeEvent.isComposing;
+          const enter = event.key === "Enter" && !event.isComposing;
 
           if (enter && (event.metaKey || event.ctrlKey || (compact && !event.shiftKey))) {
             event.preventDefault();

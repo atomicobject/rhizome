@@ -98,17 +98,19 @@ test("runs an approval and interrupt journey against the fake harness", async ({
 
   // Replay can show multiple replies; this journey checks completed reply persistence.
   const completedReply = page
-    .locator(".agent-message--assistant:not(.is-working)")
-    .getByRole("paragraph")
+    .getByRole("article", { name: "Assistant response" })
     .filter({ hasText: /^pong$/ })
     .first();
 
   await expect(completedReply).toBeVisible();
-  await expect(page.getByText("Turn completed").last()).toBeVisible();
-  await expect(page.getByLabel("Message")).toBeEnabled();
+  const worked = page.getByRole("button", { name: /^Worked for/ }).last();
 
-  // Applied layout, not stylesheet spelling: timeline rows keep their height
-  // in the scrolling thread and event disclosures keep a 44px hit area.
+  await expect(worked).toBeVisible();
+
+  // The turn's work folds under that line, and opens in place.
+  await worked.click();
+  await expect(page.getByRole("button", { name: /^Allowed/ }).last()).toBeVisible();
+
   const thread = page.locator(".agent-thread__body");
 
   expect(
@@ -116,33 +118,13 @@ test("runs an approval and interrupt journey against the fake harness", async ({
     "thread content should overflow the short viewport",
   ).toBe(true);
 
-  for (const selector of [".agent-message", ".agent-inline-event"]) {
-    const flexShrink = await page
-      .locator(selector)
-      .evaluateAll((rows) => rows.map((row) => getComputedStyle(row).flexShrink));
-
-    expect(flexShrink.length).toBeGreaterThan(0);
-    expect(new Set(flexShrink)).toEqual(new Set(["0"]));
-  }
-
-  const summaryHeights = await page
-    .locator(".agent-inline-event summary")
-    .evaluateAll((summaries) => summaries.map((summary) => summary.getBoundingClientRect().height));
-
-  expect(summaryHeights.length).toBeGreaterThan(0);
-
-  for (const height of summaryHeights) expect(height).toBeGreaterThanOrEqual(44);
-
   await page.reload();
   await expect(completedReply).toBeVisible();
-  // The transcript keeps one line for the answered approval.
-  await expect(page.getByText("Allowed: Run command").first()).toBeVisible();
-
   await page.getByLabel("Message").fill("interrupt this turn");
   await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByRole("button", { name: "Interrupt" })).toBeVisible();
-  await page.getByRole("button", { name: "Interrupt" }).click();
-  await expect(page.getByText("Interrupt requested")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByText(/^You stopped after/)).toBeVisible();
   await expect(page.getByLabel("Message")).toBeEnabled();
 
   await page.screenshot({ path: testInfo.outputPath("agent-baseline.png"), fullPage: true });
