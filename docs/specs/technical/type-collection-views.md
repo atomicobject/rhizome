@@ -68,8 +68,12 @@ The server MUST derive a profile for every type and interface from the compiled 
 - Generated sort MUST be: the rank field ascending, then title, when the type has one; otherwise primary date descending for `dated`; changed descending within groups for `workflow` and `contract`; title ascending otherwise.
 - Generated grouping MUST be: the lifecycle field for `workflow` and `contract`, with groups in stage order (`active`, `open`, `done`, `dropped`) and declaration order within a stage; the primary date by calendar month, newest first, for `dated`; the first category field for `catalog`; none for `reference`.
 - Date and DateTime fields MUST be groupable by calendar month in any native view.
+- A field that fewer than half the records fill MUST NOT group a generated Table or open a generated Board by default (amended 2026-12-21). Embedded types then group by the note they are written in, up to 500 records; other types stay ungrouped. A group of blanks MUST be named in words, such as "No status".
+- A list grouped by a field with several targets shows a record in each group. The header count and every "N of M" MUST count each record once; a group's own count stays per group.
 - Groups and board columns over a link field MUST list targets by their type's rank field, ranked targets first, then the rest by title. Authored `group.values` order still wins.
-- Generated table columns MUST be, up to ten: title, identifier, implementing type for interfaces, lifecycle, KEY ordered and category fields, key text fields, people fields, relation fields, reverse fields as labeled counts, the primary or first date field, and Changed. Issues MUST remain available as a column and as a row marker but MUST NOT be a generated default column.
+- Generated table columns MUST be, up to ten: title, identifier, implementing type for interfaces, the note it is written in for embedded types, lifecycle, KEY ordered and category fields, key text fields, people fields, relation fields, reverse fields as labeled counts, the primary or first date field, and Changed for notes. A record inside a note has only its note's change time, so an embedded type gets no Changed column. Issues MUST remain available as a column and as a row marker but MUST NOT be a generated default column.
+- A type with no `@display` label MUST be named in words made from its type name ("Acceptance criterion"), never by the raw name.
+- A type that has authored views MUST list them first, under their own names. The generated layouts they repeat move to the More menu as "Standard table", "Standard cards", and "Standard board", still reachable.
 - Table MUST always be offered. Board MUST be offered when a lifecycle field exists, using it as the column field. Cards MUST be offered when a summary field exists.
 - The generated default variant MUST be Board when the shape is `workflow`, at least two `open` or `active` lifecycle values have records, and at most 60 records are `open` or `active`; otherwise Table. The catalog's default choice for the type MUST make the same decision.
 - An authored view, including one that replaces the generated layouts, keeps its own configuration; profile-derived defaults apply only where it leaves a setting unspecified.
@@ -97,27 +101,38 @@ Amended by [[workbench-redesign|SPEC-0126]] on 2026-10-25 (US3):
 
 ### Table
 
-- When the type has a summary field, rows MUST show it as a clamped second line under the title; a Rows control MUST switch between two-line and one-line rows and persist with the other view state.
-- Columns whose field is empty on every matching row MUST be hidden, except title and lifecycle, and listed as hidden-empty in the Columns menu, from which the reader can show them.
+Amended 2026-12-21 by [[workbench-redesign#^SPEC-0126-US13|SPEC-0126-US13]] and [[workbench-redesign#^SPEC-0126-US14|SPEC-0126-US14]]: the Table is drawn on the shared Ledger, with its open record in a leaf inside the page.
+
+- Rows MUST default to one line, because the open record shows the summary. When the type has a summary field, a Rows control MUST switch to two lines, with the summary as a clamped second line, and persist with the other view state. A row MUST NOT repeat the title as its summary, and titles that read as sentences MUST wrap to two lines before they are cut.
+- Groups that hold finished or dropped records start closed, but when the open groups do not fill the window the next ones MUST open too. A choice the reader made wins.
+- Columns whose field is empty on every matching row, and dates that say the same on nearly every row, MUST be hidden, except title and lifecycle, and marked in the Columns menu, from which the reader can show them. A type whose lifecycle field is mostly blank MUST say how many records state one.
+- A column MUST be at least as wide as its own heading. A column with no room leaves the table and stays a fact of the open record.
 - Reverse fields MUST render as counts under a header named by the target's plural label. Changed MUST render as a relative age with the absolute time on hover.
-- Amended by [[workbench-redesign|SPEC-0126]] on 2026-10-25 (US6): the record shows in the workspace's one right pane, which opens when a row is selected (unless the reader closed it) and stays closed while none is.
-- Activating a row MUST show that record in the workspace's right rail: title, summary, editable lifecycle, ordered, category, and relation fields, Relations and Linked notes using the note Info rail's blocks below the fields without repeating note identity, its reverse relations with status marks, and an Open action. Clicking anywhere in a row except its title or other controls MUST select it. Clicking the row's title MUST open the note in a tab, beside the current one with Cmd/Ctrl. Enter or double-click on the row MUST also open the note in a tab.
+- Selecting a row MUST show that record in the leaf: the whole title and summary, filled fields as facts, the names of its blank ones, records written in the same note, and the records that link to it with their status. The leaf MUST draw what the view already read at once, and make at most one bounded read more, for the selected record only, after the selection has settled for 150ms.
+- A click on a row MUST select it, and double-click, Enter, or the leaf's Open MUST open the full record in a tab, beside the current one with Cmd/Ctrl. The selected record MUST be on the URL.
+- Fields MUST stay editable in their cells. "Edit fields" in the leaf (F, or F2 on a row) MUST offer every editable field, filled or not.
 - The reader MUST be able to select several rows (checkbox, shift-range, `x`) and set an enum field or add a link value on all of them. Bulk edits MUST stage through the edit session exactly like single-cell edits. Escape clears the selection.
 - The Table MUST load further pages as the reader scrolls instead of showing a pager. Grouped tables keep group headers and counts across loaded pages.
 - The Table SHOULD support column resizing and multi-key sort with shift-activation, persisted with the view state.
+- A type with no records MUST say so, state what the type is for, list what each record holds, and say how one is made, all from the schema. A filter or search that matches nothing MUST name the search and offer to clear it. A view that could not be read MUST say so in plain words and keep the server's own text under Details.
 
 ### Board
 
-- Populated Board columns MUST remain open regardless of table grouping defaults. Their chevron MUST switch card density with the label "Compact cards" or "Full cards", remembering the choice. Empty values MUST use 140px labelled strips above visible dashed drop lanes at least 160px tall; empty cells still accept drops. Open tracks remain 260–360px and align headers with cards in every lane.
+- Populated Board columns MUST remain open regardless of table grouping defaults, and share the width from 232px up. A column with no cards MUST become a 44px strip that carries its name and still accepts a drop; on a board with lanes each lane has its own strip.
+- Display's "Cards: Full | Compact" MUST switch the density of the whole board, and the choice is remembered.
 - A Lanes control MUST offer ordered fields, people fields, and relation fields. The default lane field MUST be the first KEY ordered field with values, else the first KEY relation field with values whose filled records average at most 1.25 targets, else none. A record whose lane field holds several targets MUST appear in each of those lanes and say how many others. Lanes for a relation MUST be ordered by the target's rank, ranked targets first, then by its lifecycle stage and then record count; enum lanes by enum order; the lane for records without a value comes last.
-- A card MUST show the title, a two-line summary, the first filled key text field with its label, ordered-field tags, the first filled relation field other than the lane field, reverse fields as labeled counts, people as initials, and Changed. A card in an `active` value unchanged for 30 days MUST show a stale marker, and the column header MUST count them.
-- A column holding more than 24 cards MUST default to compact cards showing the title, Changed, and any stale or multi-lane markers. Interface boards name the implementing type only for cards outside the dominant type.
+- Cards in one view MUST be one height. A full card shows the identifier, the title and summary within a shared number of lines, ordered-field tags, one more field with its label, people, and Changed. A card in an `active` value unchanged for 30 days MUST show its age in the warning colour with a text label, and the column header MUST count them.
+- A board with a column of more than 24 cards MUST default to compact cards showing the title and its age, with any multi-lane marker. Interface boards name the implementing type only for cards outside the dominant type.
+- A card's status is its column. Dragging it, M, or its Move menu changes it.
+- Choosing a card MUST open its leaf beside the board. Until then the board keeps the full width.
 - The board's column field MUST be switchable among the lifecycle and ordered fields.
 
 ### Cards
 
-- Cards MUST render record briefs grouped into sections by lifecycle value in the generated grouping order. A brief shows: the type or implementing-type label, ordered-field tags, people, Changed, the title, the summary clamped at six lines, each filled key text field as a labeled callout, each filled relation field as labeled chips, and each filled reverse field as a list initially showing up to four records. A separate "Show N more" row expands in place; an Open action appears when all loaded records are visible. A group or section stating a single lifecycle value omits repeated row status marks.
-- Lifecycle and ordered-field tags on a brief MUST be editable through the edit session.
+- Cards MUST be grouped into sections by lifecycle value in the generated grouping order, with the same group headers as the Table and the same leaf beside them.
+- Every card in the view MUST be one height: its identifier or type, the title whole, the summary in the lines that remain, and at the foot ordered-field tags, linked records as a name and a count, people, and Changed. Everything else a record holds is in its leaf. Linked records MUST read by title, never as raw wikilink text.
+- An ID the card already shows MUST NOT repeat at the start of its title. This changes the display only.
+- Lifecycle and ordered fields MUST be editable from the leaf through the edit session, and a tag on the card stays editable in place.
 
 ### Save view
 
@@ -141,7 +156,7 @@ Amended by [[workbench-redesign|SPEC-0126]] on 2026-10-25 (US3):
 ### Verification
 
 - Go tests MUST cover stage parsing and the all-or-none rule, effective tone and collapsed defaults, stage inference, profile derivation for each shape including interfaces and inferred stages, generated defaults per shape, month grouping, the default-variant rule and catalog agreement, execution statistics over paged results, board lanes including multi-target records, and Save view creation, in-place update, and refusal.
-- Web unit tests MUST cover the facet line and its filters, hidden-empty columns, two-line rows, the right-rail record, bulk edits through the edit session, scroll loading, board strips, lanes, stale markers, compact cards, and record briefs with tag edits.
+- Web unit tests MUST cover the facet line and its filters, hidden-empty columns, two-line rows, the open record in its leaf, bulk edits through the edit session, scroll loading, board strips, lanes, stale markers, compact cards, even card heights, and tag edits.
 - Browser tests MUST cover one `workflow`, one `dated`, and one `catalog` fixture type opening with the right default, a bulk edit, a board lane switch, and Save view.
 - The views MUST be checked visually against this repository and a copy of a real vault before delivery.
 
@@ -163,7 +178,7 @@ None. Drew accepted on 2026-10-03 that Save view writes YAML directly and that s
 
 - Ontology subsystem note and the ontology schema authoring template: `@view(stage:)`, the all-or-none rule, defaults, and inference.
 - Rhizome skill references for ontology authoring and views: stages, the type profile, generated defaults by shape, month grouping, lanes, and Save view.
-- Views and web context notes: execution statistics, the right-rail record, and bulk edits.
+- Views and web context notes: execution statistics, the open record, and bulk edits.
 - Starter READMEs where they describe status enums.
 - CHANGELOG.
 - Reconcile SPEC-0110 and SPEC-0058 so they cite this spec where it changes generated defaults and view configuration.
@@ -171,3 +186,5 @@ None. Drew accepted on 2026-10-03 that Save view writes YAML directly and that s
 ## Change record
 
 2026-11-04: Reconciled board expansion and track widths, compact-card metadata, and in-place overflow disclosure on record briefs. Evidence: `1f1d0c9b..d91cd828` and `DESIGN.md` in [[docs/efforts/2026-11-04-15-30-workbench-design-hill-climb|Workbench design hill-climb]], opened retroactively at closure.
+
+2026-12-21: The Table, Board, and Cards moved to the shared Ledger ([[workbench-redesign|SPEC-0126]] US13 to US16). The record left the right pane for a leaf inside the page; rows default to one line; cards share one height and leave the full lists of linked records to the leaf; empty board columns are 44px strips; and a mostly blank field no longer groups or boards a generated view. Delivery is in [[docs/efforts/2026-12-21-17-07-ledger-views-redesign|Ledger views redesign]].
