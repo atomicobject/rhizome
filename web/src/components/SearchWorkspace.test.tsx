@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { WorkspaceSearchResponse } from "../api/types";
 import { queryKeys } from "../api/queryKeys";
-import { jsonReply, withFakeFetch } from "../test/fakeFetch";
+import { deferredReply, jsonReply, withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { SearchWorkspace } from "./SearchWorkspace";
 import type { SearchTab } from "./useNoteTabs";
@@ -143,7 +143,7 @@ describe("SearchWorkspace", () => {
     const onOpenNote = vi.fn();
     const onScrollPosition = vi.fn();
 
-    const rendered = render(
+    const workspace = (viewParams?: string) => (
       <SearchWorkspace
         tab={{ ...tab, query, viewParams }}
         active
@@ -159,10 +159,15 @@ describe("SearchWorkspace", () => {
         onRefineSearch={onRefineSearch}
         onOpenNote={onOpenNote}
         onScrollPosition={onScrollPosition}
-      />,
+      />
     );
 
-    return { ...rendered, onRefineSearch, onOpenNote, onScrollPosition };
+    const rendered = render(workspace(viewParams));
+
+    /** Gives the tab the record now on the URL, as the shell does. */
+    const followURL = () => rendered.rerender(workspace(window.location.search));
+
+    return { ...rendered, followURL, onRefineSearch, onOpenNote, onScrollPosition };
   }
 
   it.each(["_FallbackNote", "_FallbackSection"])(
@@ -417,6 +422,120 @@ describe("SearchWorkspace", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Search contract" }));
     expect(new URLSearchParams(window.location.search).get("record")).toBe("docs/spec.md#");
+  });
+
+  describe("while the full search runs", () => {
+    const early = { type: "note", path: "docs/early.md", title: "Early match" };
+    const best = { type: "note", path: "docs/spec.md", title: "Best match" };
+
+    /** Answers the preview at once and the full search when the test says so. */
+    function searchInTwoSteps(preview: WorkspaceSearchResponse) {
+      const full = deferredReply<WorkspaceSearchResponse>();
+      http.on("GET", "/api/v1/search", (request) =>
+        request.query.get("preview") ? jsonReply(preview) : full.promise,
+      );
+
+      return full;
+    }
+
+    it("shows early matches without opening one, then the full results in their order", async () => {
+      const full = searchInTwoSteps({ count: 1, matches: [early] });
+      renderSearch(null);
+
+      expect(await screen.findByRole("button", { name: "Early match" })).toBeVisible();
+      expect(screen.getByRole("group", { name: "Search status" })).toHaveTextContent(
+        "Still searching in notes and code.",
+      );
+      expect(screen.queryByRole("article")).toBeNull();
+      expect(http.count("GET", "/api/v1/nodes/preview")).toBe(0);
+
+      full.resolve({ count: 2, total: 2, matches: [best, early] });
+      await waitFor(() => expect(leaf()).toHaveAccessibleName("Best match"));
+      expect(screen.getByRole("group", { name: "Search status" })).toHaveTextContent("2 results");
+      expect(
+        screen.getAllByRole("button", { name: /match$/ }).map((row) => row.textContent),
+      ).toEqual(["Best match", "Early match"]);
+    });
+
+    it("keeps an early match the reader opened", async () => {
+      const full = searchInTwoSteps({ count: 1, matches: [early] });
+      const { followURL } = renderSearch(null);
+      fireEvent.click(await screen.findByRole("button", { name: "Early match" }));
+      followURL();
+      await waitFor(() => expect(leaf()).toHaveAccessibleName("Early match"));
+
+      full.resolve({ count: 2, total: 2, matches: [best, early] });
+      await screen.findByRole("button", { name: "Best match" });
+      expect(leaf()).toHaveAccessibleName("Early match");
+    });
+
+    it("opens nothing in place of a linked result the early matches lack", async () => {
+      const full = searchInTwoSteps({ count: 1, matches: [early] });
+      renderSearch(null, tab.query, "record=docs%2Fspec.md%23");
+      await waitFor(() => expect(http.count("GET", "/api/v1/search")).toBe(2));
+      await act(async () => {});
+      expect(screen.queryByRole("article")).toBeNull();
+      fireEvent.keyDown(document.body, { key: "j" });
+      expect(new URLSearchParams(window.location.search).get("record")).toBeNull();
+
+      full.resolve({ count: 2, total: 2, matches: [early, best] });
+      await waitFor(() => expect(leaf()).toHaveAccessibleName("Best match"));
+    });
+
+    it.each(["empty", "failed"])("keeps loading when the preview is %s", async (kind) => {
+      const full = deferredReply<WorkspaceSearchResponse>();
+      http.on("GET", "/api/v1/search", (request) => {
+        if (!request.query.get("preview")) return full.promise;
+
+        return kind === "empty" ? jsonReply({ count: 0 }) : jsonReply({ error: "busy" }, 503);
+      });
+      renderSearch(null);
+      await waitFor(() => expect(http.count("GET", "/api/v1/search")).toBe(2));
+      await act(async () => {});
+      expect(screen.queryByText("No matches")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+
+      full.resolve({ count: 1, total: 1, matches: [best] });
+      await waitFor(() => expect(leaf()).toHaveAccessibleName("Best match"));
+    });
+
+    it("does not bring back early matches from before the index changed", async () => {
+      const refreshed = deferredReply<WorkspaceSearchResponse>();
+      let changed = false;
+      http.on("GET", "/api/v1/search", (request) => {
+        if (request.query.get("continuationToken")) {
+          changed = true;
+
+          return jsonReply({ error: "index changed", code: "CONTINUATION_STALE" }, 409);
+        }
+
+        if (request.query.get("preview")) {
+          return changed ? new Promise(() => {}) : jsonReply({ count: 1, matches: [early] });
+        }
+
+        return changed
+          ? refreshed.promise
+          : jsonReply({ count: 1, total: 2, continuationToken: "two", matches: [best] });
+      });
+      renderSearch(null);
+      fireEvent.click(await screen.findByRole("button", { name: "Load more results" }));
+      fireEvent.click(await screen.findByRole("button", { name: /Refresh search/ }));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Best match" })).toBeNull());
+      expect(screen.queryByRole("button", { name: "Early match" })).toBeNull();
+
+      refreshed.resolve({ count: 1, total: 1, matches: [best] });
+      expect(await screen.findByRole("button", { name: "Best match" })).toBeVisible();
+    });
+
+    it("shows the failure instead of the early matches when the full search fails", async () => {
+      const full = searchInTwoSteps({ count: 1, matches: [early] });
+      renderSearch(null);
+      await screen.findByRole("button", { name: "Early match" });
+
+      full.reject(new Error("offline"));
+      expect(await screen.findByRole("button", { name: /Try again|Retry/ })).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Early match" })).toBeNull();
+    });
   });
 
   it("still moves through the results it has when the page with the linked one fails", async () => {
