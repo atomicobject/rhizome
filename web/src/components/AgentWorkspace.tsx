@@ -305,12 +305,16 @@ export function AgentWorkspace({
   };
 
   const startSession = async () => {
+    const { pathname: from } = window.location;
+
     cancelWaiting();
 
     try {
       const response = await createAgentSession("Rhizome agent chat");
       upsertListedSession(queryClient, response.session);
-      openSession(response.session.id);
+
+      // The reader can have gone elsewhere while the chat was made; it stays listed.
+      if (window.location.pathname === from) openSession(response.session.id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
