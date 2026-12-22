@@ -138,6 +138,19 @@ What the reader gets:
 {rows.length === 0 && <Empty title="No open decisions">Decisions an effort leaves open appear here. The last one closed on {lastClosed}.</Empty>}
 ```
 
+**`RecordLedger`** is a record's own page: a `Masthead` over a `Ledger` of the record's parts, with the open part in the leaf. It takes every `Ledger` prop and `masthead`. The masthead holds `kind`, `title`, the answer as its children, up to six short `facts`, and an optional `figure` across the page, such as a bar of stages. On a narrow page it scrolls away with the list.
+
+```tsx
+<RecordLedger
+  masthead={
+    <Masthead kind="Effort" title={effort.name} facts={[{ label: "Status", value: effort.status }]}>
+      <p><b>Landed 3 days ago.</b> Two checks still wait.</p>
+    </Masthead>
+  }
+  label="Parts of this effort" columns={[{ label: "Part" }]} selection={selection} leaf={leaf}
+>{rows}</RecordLedger>
+```
+
 `status={sectionStatus(...)}` on the Ledger draws loading rows and a failed read with Retry. `partial` is a sentence for a read that came back incomplete, above the rows that did arrive; pass `onRetry` with it. Check `typedRootCoverage(data)` before you say there is nothing.
 
 ## A sidebar panel

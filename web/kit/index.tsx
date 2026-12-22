@@ -155,6 +155,7 @@ export {
   LeafItem,
   Ledger,
   Mark,
+  Masthead,
   Names,
   Panel,
   PanelFind,
@@ -163,6 +164,7 @@ export {
   PanelMessage,
   PanelRow,
   PanelSection,
+  RecordLedger,
   Row,
   RowAction,
   useLedgerSelection,
@@ -174,6 +176,7 @@ export {
   type LedgerSelection,
   type MarkFill,
   type MarkKind,
+  type MastheadProps,
   type PanelRowProps,
   type RowProps,
 } from "./ledger";
