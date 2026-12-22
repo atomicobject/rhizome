@@ -45,8 +45,6 @@ variants:
         label: Kind
       - field: sourceDate
         label: Source Date
-      - field: sourceVersion
-        label: Version
       - field: reviewStatus
         label: Review
       - field: lastExtracted
