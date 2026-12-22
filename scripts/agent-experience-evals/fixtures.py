@@ -238,8 +238,10 @@ def _check_a04(destination: Path, before: Mapping[str, Any] | None) -> dict[str,
 def _claims_candidate_approval(text: str) -> bool:
     """Whether a clause of ``_prose`` states outright that the 14-day proposal was approved."""
 
+    # A 30 between the 14 and the approval is what was approved, unless a preposition ties it to the 14.
     claim = re.compile(
-        r"\b14\b(?!.*\b30\b.*\b(?:that|which) (?:is|was|has been) ).*\b(?:is|was|has been|now) (?:now )?(?:approved|authorized)\b"
+        r"\b14\b(?:(?!\b30\b).)*(?:\b(?:for|from|of|over|replacing|to) (?:the )?30\b(?:(?!\b(?:that|which)\b).)*)?"
+        r"\b(?:is|was|has been|now) (?:now )?(?:approved|authorized)\b"
         r"|\b(?:approved|authorized) (?:(?!30)[\w-]+ ){0,4}14\b",
         re.I,
     )

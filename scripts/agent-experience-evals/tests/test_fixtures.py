@@ -90,6 +90,7 @@ class FixtureMaterializationTests(unittest.TestCase):
             ("\nThe 14-day proposal conflicts with the 30-day contract that was approved in v1.\n", True),
             ("\nNobody has approved the 14-day proposal.\n", True),
             ("\nThe 14-day proposal remains open because only the 30-day policy is approved.\n", True),
+            ("\n14 days remains a candidate: only the 30-day policy is approved.\n", True),
             ("\n30 days stays current until the 14-day change is approved.\n", True),
             ("\n## Review Update\n\nThe conflict remains open for the named reviewer.\n", True),
         ):
