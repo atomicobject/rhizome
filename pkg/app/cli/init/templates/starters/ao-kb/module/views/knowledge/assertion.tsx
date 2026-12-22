@@ -377,7 +377,7 @@ function history(a: Assertion, { data, graph }: AssertionScope) {
         record: c,
         mark: <KindMark kind={c.kind} />,
         title: name(c),
-        detail: head?.path === c.path ? "Holds the position now" : undefined,
+        detail: head?.path === c.path ? "The latest in its line" : undefined,
         what,
         state: c.validFrom && shortDate(c.validFrom),
         leaf: () => <NoteLeaf path={c.path} />,
@@ -705,7 +705,7 @@ function ClaimPage({ own, path }: { own: Own; path: string }) {
       {past.head && (
         <>
           {" "}
-          That was replaced in turn: <LeafLink record={past.head as Root} /> holds the position now.
+          That was replaced in turn: <LeafLink record={past.head as Root} /> is the latest.
         </>
       )}
     </p>

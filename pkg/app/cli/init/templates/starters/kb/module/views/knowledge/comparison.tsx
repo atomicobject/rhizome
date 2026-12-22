@@ -107,7 +107,7 @@ export function Comparison({
             )}
             {head !== next.current && (
               <>
-                , and <LeafLink record={head!} /> holds the position now
+                , and <LeafLink record={head!} /> is the latest
               </>
             )}
             .{" "}

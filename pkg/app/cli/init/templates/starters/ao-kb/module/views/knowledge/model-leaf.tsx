@@ -128,7 +128,7 @@ export function ModelLeaf({
           )}
           {ask ?? (
             <Ask
-              text={`Using the ao-kb-rhizome skill, help me with "${d?.title ?? title}" (${node.notePath}): `}
+              text={`Using the ao-kb-rhizome skill, help me with "${d?.title ?? title}" (${refKey(node)}): `}
               shortcut={keys ? "A" : null}
             />
           )}

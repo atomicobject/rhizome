@@ -185,14 +185,14 @@ test("supersession history retains the whole three-claim chain and validity fact
   await expect(h1(page, "Reminders arrive 48h before")).toBeVisible();
   await expect(
     f.getByText(
-      "No longer the current position. Replaced by Reminders arrive 24h before from Oct 1. That was replaced in turn: Reminders arrive 2h before holds the position now.",
+      "No longer the current position. Replaced by Reminders arrive 24h before from Oct 1. That was replaced in turn: Reminders arrive 2h before is the latest.",
     ),
   ).toBeVisible();
   await expect(f.getByRole("heading", { name: "History 2" })).toBeVisible();
   const history = f.locator('[data-row^="history:"]:visible');
   await expect(history).toHaveCount(2);
   await expect(history.nth(0)).toContainText("Reminders arrive 2h before");
-  await expect(history.nth(0)).toContainText("Holds the position now");
+  await expect(history.nth(0)).toContainText("The latest in its line");
   await expect(history.nth(0)).toContainText("Oct 21");
   await expect(history.nth(1)).toContainText("Reminders arrive 24h before");
   await expect(history.nth(1)).toContainText("Oct 1");

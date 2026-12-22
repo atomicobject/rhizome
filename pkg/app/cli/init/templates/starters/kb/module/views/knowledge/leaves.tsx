@@ -257,7 +257,7 @@ export function Citations({ path, site }: { path: string; site?: Site }) {
   );
 }
 
-/** What replaced this claim, or what it replaced, and which record holds the position now. */
+/** What replaced this claim, or what it replaced, and which record is the latest. */
 function Replaced({ path, all }: { path: string; all: Replacement[] }) {
   const mine = replacementsOf(path, all);
   const chain = laterThan(path, all);
@@ -284,7 +284,7 @@ function Replaced({ path, all }: { path: string; all: Replacement[] }) {
         );
       })}
       {head && (
-        <LeafItem detail="Holds the position now">
+        <LeafItem detail="The latest in its line">
           <LeafLink record={head} />
         </LeafItem>
       )}
