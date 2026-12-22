@@ -465,6 +465,7 @@ export default function Home() {
   const { ctx, query, notices, leftOut, live, history, pending } = useDelivery({
     live: true,
     history: true,
+    last: true,
   });
   const markReady = useMarkReady();
   useEffect(() => {

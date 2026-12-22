@@ -11,7 +11,10 @@ import {
 } from "./lib/model.mjs";
 import { listed, reasonOf } from "./lib/answers.mjs";
 
-export type Context = ReturnType<typeof buildContext>;
+export type Context = ReturnType<typeof buildContext> & {
+  /** Branches and pull requests are from the last answer: enough to place a record, not to act on it. */
+  lastRead?: boolean;
+};
 export type Portfolio = ReturnType<typeof normalizePortfolio>;
 export type Effort = Context["efforts"][number];
 export type Spec = Portfolio["specs"][number];
@@ -102,20 +105,31 @@ export function usePortfolio() {
 
 /** What the live read said about itself, as one sentence each for Git and for pull requests. */
 export type LiveRead = {
+  /** No fresh answer yet, also while the last one shows. */
   pending: boolean;
   git: string | null;
   gh: string | null;
 };
 
-/** Work on branches, worktrees and pull requests, from the in-flight action. */
-export function useLive(enabled = true, every = 60_000) {
+/**
+ * Work on branches, worktrees and pull requests, from the in-flight action. GitHub takes a second or
+ * more, so with `last` the action's last answer places records until the fresh one arrives.
+ */
+export function useLive(enabled = true, every = 60_000, showLast = false) {
   const query = useActionQuery<NonNullable<Live>>(
     "agentic-engineering/in-flight",
     {},
     { enabled, refetchInterval: every, retry: false },
   );
+  const pending = enabled && query.isPending;
+  const last = useActionQuery<Live>(
+    "agentic-engineering/in-flight",
+    { last: true },
+    { enabled: pending && showLast, refetchInterval: false, retry: false },
+  );
+  const live = query.data ?? (pending && showLast ? last.data : null) ?? null;
   const read: LiveRead = {
-    pending: enabled && query.isPending,
+    pending,
     git: null,
     gh: null,
   };
@@ -124,7 +138,7 @@ export function useLive(enabled = true, every = 60_000) {
     else if (!query.data?.read.git) read.git = query.data?.read.reason ?? "Git was not read";
     else if (!query.data.read.gh) read.gh = query.data.read.reason ?? "gh not found";
   }
-  return { query, live: query.data ?? null, read };
+  return { query, live, read };
 }
 
 /** Landing commits and release tags, from the history action. */
@@ -161,7 +175,7 @@ export function useCurrentUser(enabled = true): User | null {
 /**
  * The model context for a page. Pages that show nothing from Git pass live/history false and read
  * only the index. The context rebuilds when any read lands; until the live read answers, the
- * default branch alone places records.
+ * default branch alone, or the last live answer with `last`, places records.
  */
 export function useDelivery(
   options: {
@@ -169,16 +183,26 @@ export function useDelivery(
     /** Milliseconds between live reads, when once a minute is more than the page needs. */
     liveEvery?: number;
     history?: boolean;
+    /**
+     * Place records by the last live answer until the fresh one lands. For lists: a page
+     * that says what to do next, such as merge or settle, waits.
+     */
+    last?: boolean;
     /** False when the page says what Git and pull requests it read in a block of its own. */
     readNotices?: boolean;
   } = {},
 ) {
   const { query, portfolio, notices: partial, leftOut, owedReason } = usePortfolio();
-  const live = useLive(options.live ?? true, options.liveEvery);
+  const live = useLive(options.live ?? true, options.liveEvery, options.last);
   const history = useHistory(options.history ?? false);
+  const lastRead = live.read.pending && live.live !== null;
   const ctx = useMemo(
-    () => (portfolio ? buildContext(portfolio, live.live, history.history, { owedReason }) : null),
-    [portfolio, live.live, history.history, owedReason],
+    (): Context | null =>
+      portfolio && {
+        ...buildContext(portfolio, live.live, history.history, { owedReason }),
+        lastRead,
+      },
+    [portfolio, live.live, history.history, owedReason, lastRead],
   );
   const notices: string[] = [...partial];
   const unread = ctx && !ctx.reads.owed ? (ctx.reads.owedReason ?? "owed checks not read") : null;

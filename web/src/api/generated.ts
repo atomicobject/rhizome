@@ -3636,6 +3636,8 @@ export interface operations {
         budget?: number;
         /** @description Opaque token returned by a prior search response. */
         continuationToken?: string;
+        /** @description Skip the query embedding, for early results to show until the same search without this parameter answers. Empty when the vault has no embeddings, as that search is as fast. It has one page. */
+        preview?: boolean;
       };
       header?: never;
       path?: never;

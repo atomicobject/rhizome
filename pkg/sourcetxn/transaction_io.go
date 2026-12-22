@@ -63,34 +63,24 @@ func mustEntryAbs(states []fileState, rel string) string {
 	panic("repair journal entry missing prepared State: " + rel)
 }
 
-func writeExclusiveSyncedFile(path string, content []byte, mode os.FileMode) (bool, error) {
+// writeExclusiveFile creates path and reports whether it did, even on failure.
+func writeExclusiveFile(path string, content []byte, mode os.FileMode, sync func(*os.File) error) (bool, error) {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 	if err != nil {
 		return false, err
 	}
-	if _, err := file.Write(content); err != nil {
-		_ = file.Close()
-		return true, err
-	}
-	if err := file.Chmod(mode & (os.ModePerm | repairSpecialMode)); err != nil {
-		_ = file.Close()
-		return true, err
-	}
-	if err := file.Sync(); err != nil {
-		_ = file.Close()
-		return true, err
-	}
-	if err := file.Close(); err != nil {
-		return true, err
-	}
-	return true, syncDirectory(filepath.Dir(path))
+	return true, writeAndClose(file, content, mode, sync)
 }
 
-func writeSyncedFile(path string, content []byte, mode os.FileMode) error {
+func writeFile(path string, content []byte, mode os.FileMode, sync func(*os.File) error) error {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
 	if err != nil {
 		return err
 	}
+	return writeAndClose(file, content, mode, sync)
+}
+
+func writeAndClose(file *os.File, content []byte, mode os.FileMode, sync func(*os.File) error) error {
 	if _, err := file.Write(content); err != nil {
 		_ = file.Close()
 		return err
@@ -99,11 +89,15 @@ func writeSyncedFile(path string, content []byte, mode os.FileMode) error {
 		_ = file.Close()
 		return err
 	}
-	if err := file.Sync(); err != nil {
+	if err := sync(file); err != nil {
 		_ = file.Close()
 		return err
 	}
-	if err := file.Close(); err != nil {
+	return file.Close()
+}
+
+func writeSyncedFile(path string, content []byte, mode os.FileMode) error {
+	if err := writeFile(path, content, mode, (*os.File).Sync); err != nil {
 		return err
 	}
 	return syncDirectory(filepath.Dir(path))

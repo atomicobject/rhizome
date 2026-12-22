@@ -120,6 +120,23 @@ func TestIntelSymbolRefs_RoundTripAndReferrers(t *testing.T) {
 	}}, rowsByPath["keep.py"])
 }
 
+// A first index looks up referrers before ANALYZE has run.
+func TestSymbolRefMatchSeeksTargetsWithoutStatistics(t *testing.T) {
+	t.Parallel()
+
+	store, err := Open(currentSchemaTestDBPath(t, "referrer-plan.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	store.db.SetMaxOpenConns(1)
+	_, err = store.db.ExecContext(context.Background(), `
+		CREATE TEMP TABLE temp_symbol_refs (lang TEXT, pkg TEXT, name TEXT, member INTEGER, fqn TEXT, key TEXT);
+		CREATE TEMP TABLE temp_symbol_ref_matches (key TEXT, target_id INTEGER)`)
+	require.NoError(t, err)
+
+	require.Contains(t, explainQueryPlan(t, store, symbolRefMatchSQL[0], nil), "(dst_lang=? AND dst_name=?)")
+	require.Contains(t, explainQueryPlan(t, store, symbolRefMatchSQL[1], nil), "(dst_lang=? AND dst_fqn=?)")
+}
+
 func TestReplaceIntelSymbolRefsForPathsBatch_PrunesOnlyOrphanTargets(t *testing.T) {
 	t.Parallel()
 

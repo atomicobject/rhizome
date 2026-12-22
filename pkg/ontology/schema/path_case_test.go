@@ -11,9 +11,9 @@ func compileSDLWithCase(t *testing.T, sdl string, pathCase paths.CasePolicy) *Sc
 	t.Helper()
 	root := t.TempDir()
 	writeOntologySchema(t, root, sdl)
-	authored, hash, err := readAuthoredSchemaFiles(root)
+	authored, err := readAuthoredSchemaFiles(root)
 	require.NoError(t, err)
-	schema, err := compileSchema(root, authored, hash, pathCase)
+	schema, err := compileSchema(root, authored, pathCase)
 	require.NoError(t, err)
 	require.Equal(t, pathCase, schema.PathCase)
 	return schema

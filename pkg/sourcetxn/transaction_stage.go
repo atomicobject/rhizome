@@ -93,7 +93,15 @@ func stageRepairFileStates(runCtx writerContext, manifest Manifest, states []fil
 			return nil, err
 		}
 	}
-	if err := writeRepairJournalManifest(dir, manifest); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, fmt.Errorf("create repair journal: %w", err)
+	}
+	parents := make([]string, 0, len(states))
+	for _, state := range states {
+		parents = append(parents, filepath.Dir(state.Absolute))
+	}
+	syncs := syncsFor(dir, manifest, parents)
+	if err := publishManifest(dir, manifest, syncs); err != nil {
 		return nil, errors.Join(err, cleanupFailedPrepare(runCtx, dir, manifest, hooks))
 	}
 	if hooks != nil && hooks.AfterJournalPublished != nil {
@@ -104,20 +112,10 @@ func stageRepairFileStates(runCtx writerContext, manifest Manifest, states []fil
 			return nil, errors.Join(err, cleanupFailedPrepare(runCtx, dir, manifest, hooks))
 		}
 	}
-	for i, state := range states {
-		entry := manifest.Entries[i]
-		if entry.BackupPath != "" {
-			if err := createOwnedRepairArtifact(dir, &manifest, entry.BackupPath, state.OriginalContent, state.OriginalMode); err != nil {
-				return nil, errors.Join(err, cleanupFailedPrepare(runCtx, dir, manifest, hooks))
-			}
-		}
-		if entry.StagePath != "" {
-			if err := createOwnedRepairArtifact(dir, &manifest, entry.StagePath, state.FinalContent, state.FinalMode); err != nil {
-				return nil, errors.Join(err, cleanupFailedPrepare(runCtx, dir, manifest, hooks))
-			}
-		}
+	if err := createStagedArtifacts(dir, &manifest, states, syncs); err != nil {
+		return nil, errors.Join(err, cleanupFailedPrepare(runCtx, dir, manifest, hooks))
 	}
-	return &preparedTransaction{Directory: dir, Manifest: manifest, Files: states}, nil
+	return &preparedTransaction{Directory: dir, Manifest: manifest, Files: states, syncs: syncs}, nil
 }
 
 func cleanupFailedPrepare(
