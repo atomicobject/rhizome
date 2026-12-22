@@ -445,6 +445,8 @@ export function useAgentThread(
 
       if (!turnRuns) clearStarted(targetID);
     } catch (cause) {
+      // A read that began before the send would land after this one and hide its turn.
+      await queryClient.cancelQueries({ queryKey: queryKeys.agent.session(targetID) });
       const snapshot = await getAgentSession(targetID).catch(() => undefined);
 
       if (snapshot) {

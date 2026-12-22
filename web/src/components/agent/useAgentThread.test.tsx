@@ -210,6 +210,36 @@ describe("useAgentThread on a hidden page", () => {
     await waitFor(() => expect(result.current.turnRunning).toBe(false));
   });
 
+  it("keeps the stream of a turn whose send lost its answer when an older read says none runs", async () => {
+    const chat = (turnRunning: boolean) => ({
+      session: { ...session({ id: "agt-1" }), turnRunning },
+      messages: [],
+      events: [],
+    });
+
+    http.json("GET", "/api/agent/sessions/agt-1", chat(false));
+    http.on("POST", "/api/agent/sessions/agt-1/messages", () =>
+      Promise.reject(new Error("connection lost")),
+    );
+
+    const result = await openChat();
+    const older = deferredReply();
+    http.on("GET", "/api/agent/sessions/agt-1", () => older.promise);
+    act(() => void result.current.sessionQuery.refetch());
+    await waitFor(() => expect(http.count("GET", "/api/agent/sessions/agt-1")).toBe(2));
+    http.json("GET", "/api/agent/sessions/agt-1", chat(true));
+    await act(async () => {
+      await result.current
+        .send("agt-1", { text: "Go on", clientSubmissionId: "s", citations: [], mentions: [] })
+        .catch(() => {});
+    });
+    await act(page.hide);
+    await act(async () => older.resolve(chat(false)));
+    await waitFor(() => expect(result.current.sessionQuery.isFetching).toBe(false));
+    expect(result.current.turnRunning).toBe(true);
+    expect(sources.latest().closed).toBe(false);
+  });
+
   it("keeps the stream while Retry waits for the server, and until a read says if it ran", async () => {
     http.json("GET", "/api/agent/sessions/agt-1", {
       session: { ...session({ id: "agt-1" }), turnRunning: false },

@@ -110,7 +110,8 @@ export function VaultInvalidationBridge() {
           break;
         case "refreshAll":
           // A restarted runtime may use a rebuilt database with reused generation numbers.
-          recordReconnect();
+          if (hasFailed) recordReconnect();
+          hasFailed = false;
           void cancelGlobalGraphReads();
           void cancelLinkTargetReads();
           void cancelRecentReads();
@@ -152,6 +153,8 @@ export function VaultInvalidationBridge() {
     };
 
     let state = initialState;
+    // A stream was lost, rather than given up while the page was hidden.
+    let hasFailed = false;
     const timers = new Map<Timer, ReturnType<typeof setTimeout>>();
 
     const dispatch = (event: MachineEvent) => {
@@ -173,7 +176,10 @@ export function VaultInvalidationBridge() {
 
       source.addEventListener("open", () => dispatch({ type: "streamOpened" }));
       // Every error, including one the browser retries by itself, means events may be lost.
-      source.addEventListener("error", () => dispatch({ type: "streamFailed" }));
+      source.addEventListener("error", () => {
+        hasFailed = true;
+        dispatch({ type: "streamFailed" });
+      });
 
       for (const event of INDEX_EVENTS) {
         source.addEventListener(event, () => dispatch({ type: "indexEvent" }));
