@@ -52,7 +52,7 @@ import { GroupPage } from "./components.tsx";
 import { listWords } from "./findings.ts";
 import type { GroupModelState } from "./load.ts";
 import { fieldLabel, memberLabel } from "./model.ts";
-import { linkWords, noteOpening } from "./note-text.ts";
+import { plainWords, noteOpening } from "./note-text.ts";
 
 /** One row, and the leaf it opens. */
 export type Line = {
@@ -103,7 +103,7 @@ function LineRow({ line, typed }: { line: Line; typed: boolean }) {
     node,
     mark,
     title,
-    detail: isString(detail) ? linkWords(detail) : detail,
+    detail: isString(detail) ? plainWords(detail) : detail,
     actions: node && (
       <RowAction icon={<ArrowUpRight />} label="Open" onClick={() => openNode(node)} />
     ),
@@ -297,7 +297,7 @@ function Value({ text }: { text: string }) {
       { month: "short", day: "numeric", year: "numeric" },
     );
 
-  return text === "true" ? "Yes" : text === "false" ? "No" : linkWords(text);
+  return text === "true" ? "Yes" : text === "false" ? "No" : plainWords(text);
 }
 
 type PreviewField = Awaited<ReturnType<typeof getNodePreview>>["fields"][number];
@@ -372,6 +372,9 @@ const RECORD_CONTEXT = `query RecordContext($ref: String!) {
   ${LINKING}
 }`;
 
+/** "plans/rollout.md#risks" as "rollout". */
+const fileOf = (path: string) => path.replace(/#.*$/, "").split("/").at(-1)?.replace(/\.md$/, "");
+
 /** The notes that link to the record, and how its own note begins. */
 function RecordContext({
   node,
@@ -394,7 +397,8 @@ function RecordContext({
             title,
             path,
             // Notes with one title between them are told apart by their files.
-            detail: nodes.filter((other) => other.title === title).length > 1 ? path : undefined,
+            detail:
+              nodes.filter((other) => other.title === title).length > 1 ? fileOf(path) : undefined,
             // Internal fallback types name untyped notes.
             note: labelOf(resolvedType?.startsWith("_") ? null : resolvedType),
           },
@@ -485,7 +489,7 @@ export function RecordLeaf({
 
   const types = useMemo(() => (type ? [type] : NO_TYPES), [type]);
   const fields = useTypeDocs(types).docs[type ?? ""]?.fields ?? [];
-  const lead = linkWords(preview.data?.summary ?? summary ?? "");
+  const lead = plainWords(preview.data?.summary ?? summary ?? "");
 
   return (
     <Leaf

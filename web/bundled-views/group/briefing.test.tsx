@@ -139,7 +139,7 @@ it("says nothing needs attention in a clean group, and leads with what changed",
   await renderGroupView(loadBriefing, { group: "Library" });
 
   expect(answer()).toContain("Nothing needs attention. 5 records checked 2 hours ago.");
-  expect(answer()).toContain("Worth a look when you have time: 1 glossary has no term.");
+  expect(answer()).toContain("Worth a look when you have time: 1 glossary has no term");
   // Nothing is flagged or active, so neither band shows; what changed comes first.
   expect(listed().map(([title]) => title)).toEqual([
     "Recently changed 5",

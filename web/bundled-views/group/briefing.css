@@ -86,9 +86,9 @@
   border-radius: 2px;
 }
 
-/* On a phone the week labels would run together: today, and every other week. */
+/* On a phone the week labels would run together: today, and every other week before the last. */
 @media (max-width: 560px) {
-  .gv-strip-axis > span:nth-child(even):not([data-last]) {
+  .gv-strip-axis > span:not([data-last]):is(:nth-child(even), :nth-last-child(2)) {
     visibility: hidden;
   }
 }

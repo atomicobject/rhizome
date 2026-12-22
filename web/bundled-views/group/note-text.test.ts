@@ -2,7 +2,7 @@
 
 import { expect, it } from "vitest";
 
-import { linkWords, noteOpening } from "./note-text.ts";
+import { plainWords, noteOpening } from "./note-text.ts";
 
 const paragraph = (word: string, count: number) => Array(count).fill(word).join(" ");
 
@@ -42,9 +42,12 @@ it("cuts a first block too long for the leaf at a word", () => {
   expect(more).toBe(true);
 });
 
-it("prints a wiki link as the words it shows", () => {
-  expect(linkWords("See [[plans/rollout.md]] and [[plans/retro|the retro]].")).toBe(
+it("prints a wiki link and inline code as the words they show", () => {
+  expect(plainWords("See [[plans/rollout.md]] and [[plans/retro|the retro]].")).toBe(
     "See rollout and the retro.",
   );
-  expect(linkWords("matrix[[1, 2]")).toBe("matrix[[1, 2]");
+  expect(plainWords("matrix[[1, 2]")).toBe("matrix[[1, 2]");
+  expect(plainWords("Ships the `kb` starter, not a ` alone")).toBe(
+    "Ships the kb starter, not a ` alone",
+  );
 });

@@ -977,7 +977,7 @@ export function WorthALook({
       <button type="button" className="rz-text-button" onClick={() => select(signalId(first))}>
         {signalText(model, first).title}
       </button>
-      {others.length > 0 && `, and ${others.length} more below`}.
+      {others.length > 0 && `, and ${others.length} more below`}
     </p>
   );
 }

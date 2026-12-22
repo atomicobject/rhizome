@@ -11,13 +11,15 @@ const LAST_HEADINGS = /(?:(?:^|\n)#{1,6} [^\n]*\s*)+$/;
 
 const WIKI_LINK = /!?\[\[([^[\]|]+)(?:\|([^[\]]+))?\]\]/g;
 
-/** Authored text on one line of a list: a wiki link as the words it shows. */
-export const linkWords = (text: string) =>
-  text.replace(
-    WIKI_LINK,
-    (_, target: string, label?: string) =>
-      label ?? target.split("/").at(-1)?.replace(/\.md$/, "") ?? target,
-  );
+/** Authored text where Markdown is not drawn: a wiki link or inline code as the words it shows. */
+export const plainWords = (text: string) =>
+  text
+    .replace(
+      WIKI_LINK,
+      (_, target: string, label?: string) =>
+        label ?? target.split("/").at(-1)?.replace(/\.md$/, "") ?? target,
+    )
+    .replace(/`([^`]+)`/g, "$1");
 
 export type NoteOpening = { text: string; more: boolean };
 
