@@ -500,7 +500,7 @@ function ChatConversation() {
 
   /** A suggested question goes through the same draft and retry path. */
   const send = async (starter?: string) => {
-    if (running || blocked) return;
+    if (blocked) return;
 
     if (starter) {
       const current = readChatDraft(draftKey);

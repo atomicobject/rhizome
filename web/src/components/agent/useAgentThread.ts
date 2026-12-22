@@ -1,5 +1,5 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { openReconnectingEventSource } from "../../api/eventStream";
 import {
@@ -410,9 +410,20 @@ export function useAgentThread(
 
   const current = thread.sessionID === sessionID;
 
+  // The stream says when a waiting message is taken up, which a session read
+  // that started earlier does not know.
+  const messages = useMemo(
+    () =>
+      mergeMessages(
+        thread.messages,
+        thread.events.flatMap(({ message }) => (message ? [message] : [])),
+      ),
+    [thread],
+  );
+
   return {
     sessionQuery,
-    messages: current ? thread.messages : [],
+    messages: current ? messages : [],
     events: current ? thread.events : [],
     isSending,
     sendingID,

@@ -181,13 +181,27 @@ const messageKey = (message: AgentMessage) => message.clientSubmissionId || Stri
  * stays inside that turn, where it was sent, rather than starting the next.
  */
 function splitTurns(messages: AgentMessage[], events: AgentEvent[], running: boolean): RawTurn[] {
+  // A message that waited shows where the agent got it, not where it was sent.
+  const taken = new Map<number, AgentEvent>();
+
+  for (const event of events) if (event.message) taken.set(event.message.id, event);
+
+  const stored = new Map(messages.map((message) => [message.id, message]));
+
   const entries = [
-    ...messages.map((message): Entry => ({ kind: "message", message, at: message.createdAt })),
-    ...coalesceEvents(events).map((event): Entry => ({
-      kind: "event",
-      event,
-      at: event.createdAt,
-    })),
+    ...messages.flatMap((message): Entry[] =>
+      taken.has(message.id) ? [] : [{ kind: "message", message, at: message.createdAt }],
+    ),
+    ...coalesceEvents(events).flatMap((event): Entry[] => {
+      const at = event.createdAt;
+
+      if (!event.message) return [{ kind: "event", event, at }];
+      const message = stored.get(event.message.id);
+
+      return message && taken.get(message.id)?.id === event.id
+        ? [{ kind: "message", message, at }]
+        : [];
+    }),
   ].sort((left, right) => time(left.at) - time(right.at));
 
   // Where each turn's own events end, so a message in between is a steer.
@@ -402,7 +416,7 @@ function foldedRows(rows: TranscriptRow[], last: boolean): Set<TranscriptRow> {
 const lastTime = (entries: Entry[], fallback: string) =>
   entries.reduce((latest, { at }) => (time(at) > time(latest) ? at : latest), fallback);
 
-/** Messages that wait for the running turn to end; they show above the composer. */
+/** Messages that wait for the running turn to end; they show after it. */
 export const queuedMessages = (messages: AgentMessage[]) =>
   messages.filter((message) => message.queued);
 

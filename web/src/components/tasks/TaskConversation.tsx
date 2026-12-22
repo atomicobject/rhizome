@@ -182,7 +182,6 @@ export function TaskConversation({
   useEffect(() => onStatus(status), [onStatus, status]);
 
   const submit = async () => {
-    if (busy) return;
     const attempt = beginChatSend(key);
 
     if (!attempt) return;

@@ -119,6 +119,30 @@ describe("buildTranscript", () => {
     expect(turns[0]!.spans[1]!.continued).toBe(true);
   });
 
+  it("starts the next turn with a message that waited for the last one to end", () => {
+    const waited = message(2, "user", 3, "Then the docs");
+
+    const events = [
+      event(1, "turn-started", { turnId: "t1" }),
+      event(4, "message-updated", undefined, { message: { ...waited, queued: true } }),
+      command(5, "t1", "completed"),
+      event(6, "turn-completed", { turnId: "t1", status: "completed" }),
+      // Taken up in the same millisecond the last turn ended.
+      event(7, "message-updated", undefined, { message: waited, createdAt: at(6) }),
+      event(8, "turn-started", { turnId: "t2" }),
+      command(9, "t2", "started", "cmd-2"),
+    ];
+
+    const turns = buildTranscript([message(1, "user", 0, "Check it"), waited], events, {
+      running: true,
+    });
+
+    expect(turns.map((turn) => turn.spans.map((span) => span.opening?.content))).toEqual([
+      ["Check it"],
+      ["Then the docs"],
+    ]);
+  });
+
   it("keeps a background agent's command whole across the root turns it spans", () => {
     const spanning = (id: number, turnId: string, phase: string) =>
       event(id, "command-execution", {

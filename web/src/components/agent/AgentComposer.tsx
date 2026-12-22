@@ -27,6 +27,7 @@ export function AgentComposer({
   draftKey: string;
   onSubmit: () => void;
   composerRef: RefObject<DraftFieldHandle | null>;
+  /** Another message is on its way; a running turn takes more. */
   busy: boolean;
   blocked: boolean;
   readOnly: boolean;
@@ -37,14 +38,13 @@ export function AgentComposer({
   const draft = useChatDraft(draftKey);
   const retry = hasUnconfirmedSend(draft);
   const canSend = !busy && !blocked && canSubmitDraft(draft) && !readOnly;
-  const editingDisabled = readOnly || (busy && draft.delivery?.status !== "sending");
 
   const skills = useSkillAutocomplete({
     draft: draft.text,
     onChange: (text) => setChatDraftText(draftKey, text),
     composerRef,
     agent,
-    disabled: editingDisabled,
+    disabled: readOnly,
   });
 
   const interrupt = async () => {
@@ -73,9 +73,9 @@ export function AgentComposer({
           fieldRef={composerRef}
           skills={skills}
           placeholder="Ask Rhizome… ($ or / for skills)"
-          disabled={editingDisabled}
+          disabled={readOnly}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+            if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
               event.preventDefault();
 
               if (canSend) onSubmit();

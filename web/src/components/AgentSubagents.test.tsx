@@ -180,7 +180,7 @@ describe("Subagents on the Agent page", () => {
     expect(block.closest("[data-turn-id]")).toHaveAttribute("data-turn-id", "t1");
     expect(screen.queryByText(/delegate_task/)).toBeNull();
     expect(within(block).getByText("Reading notes/index.md")).toBeVisible();
-    expect(within(block).getByText(/Claude Code · opus · \d+s · 3 tools/)).toBeVisible();
+    expect(within(block).getByText(/Claude · opus · \d+s · 3 tools/)).toBeVisible();
 
     // The snapshot already holds update 9; update 11 is new.
     act(() => {
@@ -293,12 +293,14 @@ describe("Subagents on the Agent page", () => {
         .map((source) => new URL(source.url, "http://rhizome.test").pathname),
     ).toEqual(["/api/agent/sessions/root/events", "/api/agent/sessions/child-1/events"]);
 
-    // A running subagent takes no message until it is stopped.
+    // A running subagent takes a message too.
+    http.json("POST", "/api/agent/sessions/child-1/messages", {
+      session: session({ id: "child-1", turnRunning: true }),
+    });
     const reply = screen.getByRole("textbox", { name: "Message to subagent" });
     typeDraft(reply, "Also check tags");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Stop it first/);
-    expect(http.count("POST", "/api/agent/sessions/child-1/messages")).toBe(0);
+    await waitFor(() => expect(http.count("POST", "/api/agent/sessions/child-1/messages")).toBe(1));
     fireEvent.click(screen.getByRole("button", { name: "Stop subagent" }));
     await waitFor(() =>
       expect(http.count("POST", "/api/agent/sessions/root/subagents/task-1/cancel")).toBe(1),
@@ -382,7 +384,7 @@ describe("Subagents on the Agent page", () => {
     expect(screen.queryByText("Native done")).toBeNull();
     fireEvent.click(await screen.findByRole("button", { name: "Explore code" }));
 
-    expect(await screen.findByRole("note")).toHaveTextContent("Managed by Claude Code · Read-only");
+    expect(await screen.findByRole("note")).toHaveTextContent("Managed by Claude · Read-only");
     expect(screen.getByText("Native done")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: /^Worked for/ }));
     expect(screen.getByText(/^Used Grep/)).toBeVisible();

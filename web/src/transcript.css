@@ -384,6 +384,19 @@ button.work-row {
   flex: none;
 }
 
+/* Messages waiting for the running turn to end. */
+.transcript-queue {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--sp-2);
+}
+
+.transcript-queue .user-message__bubble {
+  border-style: dashed;
+  color: var(--text-muted);
+}
+
 .transcript-note {
   margin: 0;
   color: var(--text-muted);

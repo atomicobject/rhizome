@@ -346,14 +346,7 @@ export function AgentWorkspace({
   };
 
   const submitDraft = async () => {
-    if (
-      blocked ||
-      isSending ||
-      submitting.current ||
-      selectedSession?.turnRunning ||
-      selectedSession?.readOnly
-    )
-      return;
+    if (blocked || isSending || submitting.current || selectedSession?.readOnly) return;
     const attempt = beginChatSend(rootKey);
 
     if (!attempt) return;
@@ -440,8 +433,7 @@ export function AgentWorkspace({
 
   const status = agent.response.harnesses.find((item) => item.kind === harness)?.status;
 
-  const busy =
-    isSending || Boolean(selectedSession?.turnRunning) || (paneSending && !submitting.current);
+  const busy = isSending || (paneSending && !submitting.current);
 
   const blocked = !selectedSession?.readOnly && Boolean(agent.blocker);
 

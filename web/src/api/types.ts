@@ -942,6 +942,8 @@ export type AgentEvent = {
   role?: string;
   content?: string;
   toolName?: string;
+  /** A `message-updated` event's message as it now stands. */
+  message?: AgentMessage;
   result?: {
     turnId?: string;
     itemId?: string;

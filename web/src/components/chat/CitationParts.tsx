@@ -2,7 +2,7 @@
 // that opens what was captured, where it came from, the person's note, and
 // any data the renderer knew behind it.
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, type ReactNode, type RefObject, useId, useState } from "react";
+import { Fragment, type ReactNode, type RefObject } from "react";
 
 import type { JsonObject } from "../../api/parse";
 import type { ElementInspection, NodeRef } from "../../api/types";

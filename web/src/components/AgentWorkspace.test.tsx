@@ -270,7 +270,7 @@ describe("AgentWorkspace", () => {
       .json("POST", "/api/agent/sessions/created/messages", { session: created });
 
     render(<AgentWorkspace />);
-    expect(await screen.findByText("Sends in a new chat with Claude Code")).toBeVisible();
+    expect(await screen.findByText("Sends in a new chat with Claude")).toBeVisible();
     typeDraft(screen.getByLabelText("Message"), "hello");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
@@ -306,7 +306,7 @@ describe("AgentWorkspace", () => {
     render(<AgentWorkspace />);
     fireEvent.click(await screen.findByRole("button", { name: "GPT Standard · Medium" }));
     fireEvent.click(screen.getByRole("option", { name: /Opus 5.5/ }));
-    expect(await screen.findByText("Sends in a new chat with Claude Code")).toBeVisible();
+    expect(await screen.findByText("Sends in a new chat with Claude")).toBeVisible();
     typeDraft(screen.getByLabelText("Message"), "hello");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
@@ -568,8 +568,6 @@ describe("AgentWorkspace", () => {
     render(<AgentWorkspace />);
 
     await waitFor(() => expect(sources.instances).toHaveLength(1));
-    const composer = screen.getByLabelText("Message");
-    expect(composer).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("button", { name: "Stop" })).toBeVisible();
 
     act(() => {
@@ -586,7 +584,6 @@ describe("AgentWorkspace", () => {
       );
     });
     expect(await screen.findByText(/temporary failure/)).toBeVisible();
-    expect(composer).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("button", { name: "Stop" })).toBeVisible();
 
     http.json("GET", `/api/agent/sessions/${current.id}`, {
@@ -606,10 +603,61 @@ describe("AgentWorkspace", () => {
         "agent_event",
       );
     });
-    await waitFor(() => expect(composer).toHaveAttribute("aria-disabled", "false"));
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument(),
     );
+  });
+
+  it("sends into a running turn with Enter, and shows a queued message until the agent takes it", async () => {
+    const current = session({ turnRunning: true });
+    const path = `/api/agent/sessions/${current.id}`;
+    setup(http, { current });
+    http.json("POST", `${path}/messages`, { session: current }, 202);
+    render(<AgentWorkspace />);
+
+    await waitFor(() => expect(sources.instances).toHaveLength(1));
+    const composer = screen.getByLabelText("Message");
+    typeDraft(composer, "Skip the slow ones");
+    fireEvent.keyDown(composer, { key: "Enter", shiftKey: true });
+    expect(http.count("POST", `${path}/messages`)).toBe(0);
+    fireEvent.keyDown(composer, { key: "Enter" });
+    await waitFor(() => expect(http.count("POST", `${path}/messages`)).toBe(1));
+
+    const sent = JSON.parse(http.requests("POST", `${path}/messages`)[0]!.body ?? "");
+
+    const updated = (id: number, queued: boolean) =>
+      act(() =>
+        sources.latest().emitJSON(
+          {
+            id,
+            sessionId: current.id,
+            type: "message-updated",
+            message: {
+              id: 7,
+              sessionId: current.id,
+              role: "user",
+              content: "Skip the slow ones",
+              clientSubmissionId: sent.clientSubmissionId,
+              queued,
+              createdAt: "2026-09-12T12:01:00Z",
+            },
+            createdAt: "2026-09-12T12:01:01Z",
+          },
+          "agent_event",
+        ),
+      );
+
+    updated(20, true);
+    expect(await screen.findByRole("region", { name: "Queued messages" })).toHaveTextContent(
+      "Skip the slow ones",
+    );
+    expect(screen.getAllByText("Skip the slow ones")).toHaveLength(1);
+
+    updated(21, false);
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "Queued messages" })).not.toBeInTheDocument(),
+    );
+    expect(screen.getAllByText("Skip the slow ones")).toHaveLength(1);
   });
 
   it("keeps the composer enabled when a send reply lands after the turn completed", async () => {

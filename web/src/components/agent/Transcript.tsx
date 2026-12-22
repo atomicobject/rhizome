@@ -19,6 +19,7 @@ import {
 } from "./subagentTimeline";
 import {
   buildTranscript,
+  queuedMessages,
   requestOutcomes,
   type TranscriptRow,
   type TranscriptSpan,
@@ -224,7 +225,9 @@ export function Transcript({
 
   const outcomes = useMemo(() => requestOutcomes(events), [events]);
 
-  return turns.map((turn, turnIndex) => {
+  const queued = queuedMessages(messages);
+
+  const sections = turns.map((turn, turnIndex) => {
     const latest = turnIndex === turns.length - 1;
 
     return (
@@ -242,4 +245,18 @@ export function Transcript({
       </section>
     );
   });
+
+  return (
+    <>
+      {sections}
+      {queued.length ? (
+        <section className="transcript-queue" aria-label="Queued messages">
+          {queued.map((message) => (
+            <UserMessage key={message.id} message={message} />
+          ))}
+          <p className="transcript-note">Queued · sends when this turn ends</p>
+        </section>
+      ) : null}
+    </>
+  );
 }
