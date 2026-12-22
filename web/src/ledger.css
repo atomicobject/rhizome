@@ -669,14 +669,14 @@
 }
 
 /* A link among the record's words is a relationship, so it wears the link colour. */
-.rz-leaf-body a:where(:not([class])) {
+:is(.rz-leaf-body, .rz-masthead) a:where(:not([class])) {
   color: var(--link);
   text-decoration: underline;
   text-decoration-color: var(--link-line);
   text-underline-offset: 2px;
 }
 
-.rz-leaf-body a:where(:not([class])):hover {
+:is(.rz-leaf-body, .rz-masthead) a:where(:not([class])):hover {
   text-decoration-color: currentColor;
 }
 
@@ -945,6 +945,137 @@
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* ---- A record's page: its masthead over a ledger of its parts ---- */
+.rz-record {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: var(--ledger-height, 100%);
+  overflow: hidden;
+  background: var(--leaf);
+  container: record / inline-size;
+}
+
+.rz-record > .rz-ledger {
+  border-top: 1px solid var(--rule);
+}
+
+/* The facts sit on the leaf's left edge, under the same limits as the leaf. */
+.rz-masthead {
+  --gut: max(0px, (100cqw - var(--ledger-max)) / 2);
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) calc(min(var(--leaf-width), 100cqw - 440px) + var(--gut));
+  background: var(--leaf);
+  color: var(--text);
+  font: 400 var(--fs-base) / 20px var(--font-sans);
+}
+
+.rz-masthead-say {
+  min-width: 0;
+  padding: 13px 28px 14px calc(var(--gutter) + var(--gut));
+}
+
+.rz-masthead-kind {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.rz-masthead-title {
+  max-width: 760px;
+  margin: 3px 0 7px;
+  color: var(--text);
+  font: 900 22px / 1.3 var(--font-display);
+  letter-spacing: -0.012em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.rz-masthead-title[data-sentence] {
+  font: 600 var(--fs-xl) / 26px var(--font-sans);
+  text-wrap: pretty;
+}
+
+.rz-masthead-say > p {
+  max-width: 690px;
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: 23px;
+  text-wrap: pretty;
+}
+
+.rz-masthead-say > p > b:first-child {
+  font-weight: 650;
+}
+
+.rz-masthead-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr);
+  align-content: start;
+  min-width: 0;
+  margin: 0;
+  padding: 13px calc(20px + var(--gut)) 12px 28px;
+  gap: 5px 12px;
+}
+
+.rz-masthead-facts > div {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: span 2;
+}
+
+.rz-masthead-facts > div[data-wide] {
+  grid-column: 1 / -1;
+}
+
+.rz-masthead-facts > div[data-wide] > dd {
+  grid-column: 2 / -1;
+}
+
+.rz-masthead-facts dt {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.rz-masthead-facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.rz-masthead-figure {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: 0 calc(20px + var(--gut)) 14px calc(var(--gutter) + var(--gut));
+}
+
+/* In the list, where the leaf is a page of its own: one column that scrolls away. */
+.rz-sheet > .rz-masthead {
+  --gut: 0px;
+  grid-template-columns: minmax(0, 1fr);
+  border-bottom: 1px solid var(--rule);
+}
+
+.rz-sheet > .rz-masthead > .rz-masthead-say {
+  padding: 13px 16px 12px var(--gutter);
+}
+
+.rz-sheet > .rz-masthead > .rz-masthead-facts {
+  padding: 0 16px 13px var(--gutter);
+}
+
+.rz-sheet > .rz-masthead > .rz-masthead-figure {
+  padding: 0 16px 14px var(--gutter);
 }
 
 /* ---- Marks ---- */

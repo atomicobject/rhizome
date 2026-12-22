@@ -19,6 +19,8 @@ export { DayTile, Initials, Mark, type MarkFill, type MarkKind } from "./marks";
 
 export { Panel, PanelFooter, PanelRow, PanelSection, type PanelRowProps } from "./panel";
 
+export { Masthead, RecordLedger, type MastheadProps } from "./record";
+
 export { Count, Section, SectionBody, sectionStatus, type SectionStatus } from "./section";
 
 export { useLedgerSelection, type LedgerSelection } from "./useLedgerSelection";
