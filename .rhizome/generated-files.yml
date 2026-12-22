@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.60.0
   channel: dev
-  commit: 8dff18541
+  commit: e26ce6819
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -199,7 +199,7 @@ written:
   .rhizome/modules/agentic-engineering/views/delivery/trace.yaml: 4f8d52eeef8cd4be
   .rhizome/modules/agentic-engineering/views/delivery/upkeep.tsx: c1cb9b242ace25fb
   .rhizome/modules/agentic-engineering/views/delivery/upkeep.yaml: ec3b388f6fcb07d7
-  .rhizome/modules/agentic-engineering/views/delivery/work.tsx: 4637d8234dfc2466
+  .rhizome/modules/agentic-engineering/views/delivery/work.tsx: 0ad04e444cd35964
   .rhizome/modules/agentic-engineering/views/delivery/work.yaml: d0fc4040e19e7bcd
   .rhizome/modules/agentic-engineering/views/efforts.yaml: 74e3810c2c89941e
   .rhizome/modules/agentic-engineering/views/feature-areas.yaml: 79a2c23d9da7b18d
