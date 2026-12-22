@@ -1,6 +1,6 @@
 import { type Page, expect, test } from "@playwright/test";
 
-import { HOME, area, consoleErrors, content, record } from "./kb";
+import { HOME, area, consoleErrors, content, leaf, record, row, tab } from "./kb";
 
 /** The text of every GraphQL query the page and its frames send. */
 function graphqlQueries(page: Page) {
@@ -29,24 +29,17 @@ test("Curation opens on Gaps & drift from the model snapshot and a body-free dri
   const view = content(page);
 
   await page.goto(area("curation"));
-  await expect(view.getByRole("region", { name: /^Computed checks/ })).toBeVisible();
-  // The drift read has settled once it shows a group or says there is none.
-  await expect(
-    view
-      .getByText(
-        /No drift in the records read|Knowledge updated since sync|Sync date unknown|Dangling declared references|Missing Sources links|Superseded, expired, or archived/,
-      )
-      .first(),
-  ).toBeVisible();
+  await expect(view.getByRole("heading", { name: "Rule never checked 2" })).toBeVisible();
+  // The drift read has settled once the answer counts it and its records are listed.
+  await expect(view.getByText(/1 record is out of step/)).toBeVisible();
+  await expect(view.getByRole("heading", { name: "No sync date to compare 1" })).toBeVisible();
 
   expect(queries.filter((query) => query.includes("graphSyncedAt"))).toHaveLength(1);
   expect(queries.filter(readsClaimBodies)).toEqual([]);
 
   // The coverage tab and its count come from the snapshot already read, not a second model read.
-  const coverageTab = view.getByRole("tab", { name: /^Invariant coverage/ });
-
-  await coverageTab.click();
-  await expect(view.locator("table.sm-table")).toBeVisible();
+  await tab(page, "Invariant coverage 2").click();
+  await expect(view.getByRole("table", { name: "Invariant coverage" })).toBeVisible();
   expect(queries.filter((query) => query.includes("components: kbItem("))).toEqual([]);
   expect(queries.filter((query) => query.includes("kbAttribute(first:"))).toHaveLength(1);
 
@@ -67,15 +60,17 @@ test("Decision check and native tensions skip unrelated question and decision pr
 
   await page.goto(HOME);
   await page.getByRole("button", { name: "Decision check", exact: true }).click();
-  const openWork = view.getByRole("region", { name: "Open questions and gaps" });
+  await expect(view.getByRole("heading", { name: "Open questions and gaps 2" })).toBeVisible();
+  const tensions = row(page, "Tensions");
 
-  await expect(openWork.getByRole("link", { name: "Tensions: 3" })).toBeVisible();
+  await expect(tensions).toContainText("3 open");
   expect(queries.filter(readsClaims)).toHaveLength(1);
   expect(queries.filter(readsProse)).toEqual([]);
 
   // The count shown here is the count the list it opens shows.
-  await openWork.getByRole("link", { name: "Tensions: 3" }).click();
-  await expect(view.getByRole("tab", { name: /^Tensions & conflicts/ })).toContainText("3");
+  await tensions.getByRole("button", { name: "Tensions" }).click();
+  await leaf(page).getByRole("link", { name: "Open in Decisions" }).click();
+  await expect(tab(page, /^Tensions & conflicts/)).toContainText("3");
   expect(queries.filter(readsProse)).toEqual([]);
 
   expect(errors).toEqual([]);
@@ -101,22 +96,25 @@ test("the opened claim leads to its source and loads margin citations on request
   try {
     await page.goto(record("assertions/mcp-retries-need-dlq.md"), { waitUntil: "commit" });
     await expect(view.getByText("Observed failures", { exact: false })).toBeVisible();
-    await expect(view.locator(".akr-concepts")).toContainText("Order Intake");
-    await expect(view.getByRole("heading", { name: /Origin citation/ })).toBeVisible();
+    await expect(view.getByRole("definition").filter({ hasText: "Order Intake" })).toBeVisible();
+    await expect(view.getByRole("heading", { name: "Where it comes from 1" })).toBeVisible();
   } finally {
     release();
   }
 
-  await expect(view.getByText("History", { exact: true })).toBeVisible();
-  await view.getByRole("link", { name: "Open in source", exact: true }).click();
-  await expect(view.getByText("Source facts", { exact: true })).toBeVisible();
-  await expect(view.getByText("This source does not link to the assertion.")).toBeVisible();
+  await expect(row(page, "Audit Notes")).toContainText("No passage locator recorded");
+  await leaf(page).getByRole("link", { name: "Open in source", exact: true }).click();
+  await expect(view.getByRole("heading", { name: "Audit Notes", level: 1 })).toBeVisible();
+  // The source page opens on the claim the reader came from, not on the whole text.
+  await expect(leaf(page)).toContainText(
+    "This source does not link to the claim, and no passage is recorded.",
+  );
   expect(queries.some((query) => query.includes("query SourceCiters"))).toBe(false);
 
-  await view.getByRole("button", { name: "Load source text" }).click();
-  await expect(view.getByRole("region", { name: /Document-only citers/ })).toContainText(
-    "origin citation",
-  );
+  await view.getByRole("button", { name: "The original text" }).click();
+  await expect(
+    leaf(page).getByRole("region", { name: "Cite it as a whole" }).getByRole("listitem"),
+  ).toHaveCount(1);
   expect(queries.some((query) => query.includes("query SourceCiters"))).toBe(true);
   expect(queries.filter(readsClaimBodies)).toEqual([]);
 });
