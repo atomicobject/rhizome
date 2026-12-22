@@ -99,6 +99,4 @@
 
 /* A follow-up's page. */
 .ak-fu-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.rp-crumbs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; font-size: 13px; color: var(--text-faint); }
 .ak-fu-closing + .ak-fu-closing { margin-top: 14px; }
-.ak-fu-closing > .rp-title-link { display: inline-block; margin-bottom: 6px; }

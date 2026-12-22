@@ -427,6 +427,128 @@
   border-radius: 2px;
 }
 
+/* ---- A model record ---- */
+.ak-faint {
+  color: var(--text-faint);
+}
+.ak-step {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.ak-steps > div {
+  display: flex;
+  gap: 3px;
+}
+.ak-steps > div > i {
+  flex: 1 1 0;
+  max-width: 120px;
+  height: 9px;
+}
+.ak-steps i {
+  border-radius: 2px;
+  background: var(--mark-quiet);
+}
+.ak-steps i[data-trouble] {
+  background: var(--text);
+}
+.ak-steps > p {
+  display: flex;
+  gap: 4px 16px;
+  margin: 7px 0 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.ak-steps > p > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ak-steps > p i {
+  width: 9px;
+  height: 9px;
+}
+.ak-steps b {
+  color: var(--text);
+  font-weight: 600;
+}
+.ak-page-asks {
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+.ak-note {
+  margin: 0;
+  color: var(--text-muted);
+}
+.ak-band-failed {
+  color: var(--accent-ink);
+}
+.ak-requests {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ak-requests > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--rule-faint);
+}
+.ak-requests p {
+  margin: 0;
+}
+/* Names on one line, as a sentence lists them. */
+.ak-names {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ak-names > li {
+  display: inline;
+}
+.ak-names > li:not(:last-child)::after {
+  content: ", ";
+}
+
+/* ---- A source's own text: what claims cite is shaded, under the claims that cite it ---- */
+.ak-text + .ak-text {
+  margin-top: 24px;
+}
+.ak-text-file {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin: 0 0 8px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.ak-text-line {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 12px;
+}
+.ak-text-line > :first-child {
+  color: var(--text-faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  user-select: none;
+}
+.ak-text-line > :last-child {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.ak-text-line[data-recorded] {
+  background: var(--band);
+}
+.ak-text-cites {
+  margin: 12px 0 4px 42px;
+}
+
 @media print {
   .ak-sheet {
     display: block;

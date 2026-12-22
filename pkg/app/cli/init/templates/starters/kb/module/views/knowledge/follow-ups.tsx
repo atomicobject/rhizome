@@ -153,7 +153,7 @@ export function FollowUpRow({
 }
 
 /** A follow-up touches a record when it advances it or a passage it cites closes it. */
-const touches = (is: (l: Linked) => boolean) => (f: FollowUp) => f.advances.some(is) || f.closings.some(is);
+export const touches = (is: (l: Linked) => boolean) => (f: FollowUp) => f.advances.some(is) || f.closings.some(is);
 
 /** The follow-ups touching a record, open first: a compact block for record and note pages.
  * `here` picks out the record being viewed; a meeting's page passes `match` instead. Renders

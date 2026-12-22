@@ -8,3 +8,5 @@ mount:
   kind: node
   type: KbItem
   default: true
+params:
+  - { name: record, kind: string }

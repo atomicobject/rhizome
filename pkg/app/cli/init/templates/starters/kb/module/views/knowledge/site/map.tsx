@@ -12,7 +12,8 @@ import { KIND_GROUPS, cmp, groupOf } from "../lib/kinds.ts";
 import { ChartBox, kindColor, useChart } from "./chart.tsx";
 import { plural } from "./data.tsx";
 
-const SCOPED_WIDTH = 696;
+/** The leaf it is drawn in: names stay readable at this width. */
+const SCOPED_WIDTH = 420;
 
 function Node({ n }: { n: MapNode }) {
   if (n.hollow) return <circle className="ak-node-hollow" cx={n.x} cy={n.y} r={n.r} />;
@@ -87,7 +88,7 @@ export function TopicMap({
     >
       <svg
         viewBox={box ? `${box.x} ${box.y} ${box.w} ${box.h}` : `0 0 ${l.width} ${l.height}`}
-        style={{ maxWidth: scope ? SCOPED_WIDTH : l.width }}
+        style={{ maxWidth: scope ? SCOPED_WIDTH * 1.15 : l.width }}
         data-hover={near ? "" : undefined}
       >
         {(hood?.edges ?? l.edges).map(([a, b]) => {

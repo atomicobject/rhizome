@@ -18,7 +18,14 @@ import {
 } from "@rhizome/kit";
 import type { LeafFact, ViewNodeRef, ViewParamValue } from "@rhizome/kit";
 import { MarkdownDocument } from "@rhizome/kit/markdown";
-import { ArrowUpRight, FileText, GitCompareArrows, LayoutGrid, Network, Waypoints } from "lucide-react";
+import {
+  ArrowUpRight,
+  FileText,
+  GitCompareArrows,
+  LayoutGrid,
+  Network,
+  Waypoints,
+} from "lucide-react";
 import { artifactCite, claimCite, conceptCite, sourceCite } from "./lib/cite.ts";
 import { contextOf } from "./lib/contexts.ts";
 import { artifactName, notWritten } from "./lib/artifact-name.ts";
@@ -162,13 +169,14 @@ const Open = ({ record }: { record: Root }) =>
       Open
     </LeafAction>
   ) : null;
-export const TraceAction = ({ record }: { record: Root }) =>
+/** `keys` is off where another record on the page has the keys. */
+export const TraceAction = ({ record, keys = true }: { record: Root; keys?: boolean }) =>
   record.ref ? (
     <PageAction
       view="kb.trace"
       params={{ focus: refKey(record.ref as Ref) }}
       icon={<Waypoints />}
-      shortcut="T"
+      shortcut={keys ? "T" : undefined}
     >
       Trace
     </PageAction>
@@ -177,7 +185,7 @@ export const TraceAction = ({ record }: { record: Root }) =>
 // ---- Claims
 
 /** One citation: the source and its date, the words it recorded, and where they are. */
-function Cited({ row, claim, site }: { row: CitationStateRow; claim: string; site?: Site }) {
+export function Cited({ row, claim, site }: { row: CitationStateRow; claim: string; site?: Site }) {
   const { openView } = usePageNavigation();
   const { citation: c, passage: p } = row;
   const date = c.source && site?.dates.get(c.source.path)?.date;
@@ -246,7 +254,9 @@ export function Citations({ path, site }: { path: string; site?: Site }) {
     >
       {() => (
         <ul className="ak-cited">
-          {rows?.map((row, i) => <Cited key={i} row={row} claim={path} site={site} />)}
+          {rows?.map((row, i) => (
+            <Cited key={i} row={row} claim={path} site={site} />
+          ))}
         </ul>
       )}
     </Section>
@@ -288,6 +298,12 @@ function Replaced({ path, all }: { path: string; all: Replacement[] }) {
   );
 }
 
+/** A claim's words after the heading and the sentence that are its title again. */
+export function afterTitle(text: string, title: string) {
+  const body = text.replace(/^#\s.*\n+/, "").trim();
+  return body.startsWith(title) ? body.slice(title.length).replace(/^[.!?]?\s*/, "") : body;
+}
+
 export type ClaimRow = OAssertion & {
   status?: string | null;
   priority?: string | null;
@@ -319,15 +335,17 @@ export function ClaimLeaf({
   const a = evidence.data?.a;
   const topics = (site.conceptsOf.get(claim.path) ?? []).flatMap((p) => site.byPath.get(p) ?? []);
   const title = label(claim);
-  // Its first heading is the title again.
-  const text = a ? claimText(a).replace(/^#\s.*\n+/, "") : "";
+  const text = a ? afterTitle(claimText(a), title) : "";
   const mine = replacementsOf(claim.path, all);
   const replaced = mine.some((r) => r.replaced.path === claim.path);
   const priority = claim.priority && claim.priority !== "unset" ? claim.priority : undefined;
   const facts: LeafFact[] = [
     { label: "State", value: states.join(", ") },
     { label: "Confidence", value: claim.confidence && sentence(claim.confidence) },
-    { label: "Status", value: claim.status && !states.includes(sentence(claim.status)) && sentence(claim.status) },
+    {
+      label: "Status",
+      value: claim.status && !states.includes(sentence(claim.status)) && sentence(claim.status),
+    },
     {
       label: "Topics",
       count: topics.length,
@@ -368,19 +386,14 @@ export function ClaimLeaf({
       }
       title={title}
       sentence
-      lead={
-        text &&
-        text !== title && <ClaimProse text={text} graph={universe.universe?.graph} />
-      }
+      lead={text && <ClaimProse text={text} graph={universe.universe?.graph} />}
       facts={facts}
       actions={
         <>
           <Open record={claim} />
           <TraceAction record={claim} />
           {actions}
-          <Ask
-            text={`Using the kb skill, help me with the claim "${title}" (${claim.path}): `}
-          />
+          <Ask text={`Using the kb skill, help me with the claim "${title}" (${claim.path}): `} />
         </>
       }
     >
@@ -393,7 +406,7 @@ export function ClaimLeaf({
 // ---- Topics
 
 /** The words a topic's note opens with, for a topic that records no headline. */
-const opening = (content: string) =>
+export const opening = (content: string) =>
   noteBody(content)
     .split(/\n\s*\n/)
     .map((p) => p.trim())
@@ -587,14 +600,13 @@ export function SourceLeaf({
       }
       aside={date?.date ? <DateValue value={date.date} /> : "No date"}
       title={label(source)}
-      lead={
-        s?.content && (
-          <MarkdownDocument className="ak-claim" source={opening(s.content)} />
-        )
-      }
+      lead={s?.content && <MarkdownDocument className="ak-claim" source={opening(s.content)} />}
       facts={[
         { label: "Date", value: date?.date && date.basis === "file" && "Taken from its file name" },
-        { label: "Unreadable date", value: date?.unreadable && "A date is recorded that is not a date" },
+        {
+          label: "Unreadable date",
+          value: date?.unreadable && "A date is recorded that is not a date",
+        },
         { label: "Speaker", value: s?.speakerRole && sentence(s.speakerRole) },
         { label: "Ingested", value: s?.ingestedAt && <DateValue value={s.ingestedAt} /> },
         {
@@ -654,7 +666,15 @@ export function SourceLeaf({
 
 // ---- Artifacts
 
-export function ArtifactLeaf({ artifact, site }: { artifact: Root; site: Site }) {
+export function ArtifactLeaf({
+  artifact,
+  site,
+  children,
+}: {
+  artifact: Root;
+  site: Site;
+  children?: ReactNode;
+}) {
   const own = useOwnRecord<Root & { content?: string | null; headline?: string | null }>(
     artifact.path,
     "... on Artifact { content headline }",
@@ -666,7 +686,10 @@ export function ArtifactLeaf({ artifact, site }: { artifact: Root; site: Site })
   const blank = notWritten(artifact as Root & { headline?: string | null });
   const headline = !blank && a?.headline && a.headline !== name ? a.headline : undefined;
   const byTitle = (x: string, y: string) =>
-    cmp(label(site.byPath.get(x) ?? { path: x, title: x }), label(site.byPath.get(y) ?? { path: y, title: y }));
+    cmp(
+      label(site.byPath.get(x) ?? { path: x, title: x }),
+      label(site.byPath.get(y) ?? { path: y, title: y }),
+    );
   return (
     <Leaf
       {...artifactCite(artifact.path, name)}
@@ -693,7 +716,9 @@ export function ArtifactLeaf({ artifact, site }: { artifact: Root; site: Site })
         <>
           <Open record={artifact} />
           <TraceAction record={artifact} />
-          <Ask text={`Using the kb skill, help me with the artifact "${name}" (${artifact.path}): `} />
+          <Ask
+            text={`Using the kb skill, help me with the artifact "${name}" (${artifact.path}): `}
+          />
         </>
       }
     >
@@ -733,22 +758,47 @@ export function ArtifactLeaf({ artifact, site }: { artifact: Root; site: Site })
       <Section title="Text" status={sectionStatus(own)} what="its text">
         {() => <Body text={noteBody(a?.content ?? "")} site={site} from={artifact.path} />}
       </Section>
+      {children}
     </Leaf>
   );
 }
 
 /** The leaf for a record of any of the four types, by path. */
-export function RecordLeaf({ path, site }: { path: string; site: Site }) {
+export function RecordLeaf({
+  path,
+  site,
+  children,
+}: {
+  path: string;
+  site: Site;
+  children?: ReactNode;
+}) {
   const r = site.byPath.get(path);
   switch ((r?.ref as Ref | undefined)?.typeName) {
     case "Assertion":
-      return <ClaimLeaf claim={r as ClaimRow} site={site} />;
+      return (
+        <ClaimLeaf claim={r as ClaimRow} site={site}>
+          {children}
+        </ClaimLeaf>
+      );
     case "Concept":
-      return <TopicLeaf topic={r as OConcept} site={site} />;
+      return (
+        <TopicLeaf topic={r as OConcept} site={site}>
+          {children}
+        </TopicLeaf>
+      );
     case "Source":
-      return <SourceLeaf source={r!} site={site} />;
+      return (
+        <SourceLeaf source={r!} site={site}>
+          {children}
+        </SourceLeaf>
+      );
     case "Artifact":
-      return <ArtifactLeaf artifact={r!} site={site} />;
+      return (
+        <ArtifactLeaf artifact={r!} site={site}>
+          {children}
+        </ArtifactLeaf>
+      );
     default:
       return null;
   }
