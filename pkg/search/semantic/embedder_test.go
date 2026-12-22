@@ -168,3 +168,21 @@ func TestQueryEmbedder_CodeProviderError(t *testing.T) {
 		})
 	}
 }
+
+type queryMarkProvider struct{ marked bool }
+
+func (p *queryMarkProvider) EmbedTexts(ctx context.Context, _ []string) ([]embeddings.Embedding, error) {
+	p.marked = embeddings.IsQuery(ctx)
+	return []embeddings.Embedding{{1}}, nil
+}
+func (*queryMarkProvider) Dimensions() int { return 1 }
+
+// Without the mark, a search without network sleeps through the provider's retries.
+func TestQueryEmbedderMarksItsRequestsAsQueries(t *testing.T) {
+	t.Parallel()
+	direct, remembered := &queryMarkProvider{}, &queryMarkProvider{}
+	_, err := (&QueryEmbedder{CodeProvider: direct, NoteProvider: NewRecentQueries(remembered)}).Embed(t.Context(), "budget")
+	require.NoError(t, err)
+	require.True(t, direct.marked)
+	require.True(t, remembered.marked, "the live runtime's provider sits under RecentQueries")
+}

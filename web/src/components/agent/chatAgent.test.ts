@@ -24,7 +24,7 @@ describe("chat's agent choice", () => {
   });
 
   it("finds the default model of an agent without a list by the agent's name", () => {
-    expect(agentGroups(both(), "Claude Code").flatMap((group) => group.rows)).toEqual([
+    expect(agentGroups(both(), "Claude").flatMap((group) => group.rows)).toEqual([
       { harness: "claude", id: "", label: "Default model" },
     ]);
   });

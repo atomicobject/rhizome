@@ -6,7 +6,7 @@ import type { TaskRunDetail, TasksLiveState } from "../../api/tasks";
 import { deferredReply, jsonReply, withFakeFetch } from "../../test/fakeFetch";
 import { renderWithQueryClient as render } from "../../test/renderWithQueryClient";
 import { withFakeEventSource } from "../../test/fakeEventSource";
-import { readChatDraft, setChatDraftText } from "../chat/chatSession";
+import { isSessionInSidebar, readChatDraft, setChatDraftText } from "../chat/chatSession";
 import { useDesktopRequest } from "../desktopHost";
 import {
   CODEX_RUN_ID,
@@ -264,7 +264,9 @@ describe("TasksWorkspace", () => {
     expect(await screen.findByText("Check those links.")).toBeVisible();
     expect(screen.getAllByText("Future runs")).toHaveLength(2);
     fireEvent.click(screen.getByText("Open in sidebar"));
-    expect(await screen.findByText("In sidebar")).toBeVisible();
+    await waitFor(() => expect(isSessionInSidebar("existing")).toBe(true));
+    // The sidebar shows beside a page that has one, which Tasks does not.
+    expect(window.location.pathname).toBe("/notes");
     expect(http.count("POST", "/api/tasks/chat/docs-drift")).toBe(0);
   });
 
@@ -531,6 +533,34 @@ describe("TasksWorkspace", () => {
     fireEvent.click(within(rows[3]!).getByRole("link"));
     expect(window.location.pathname).toBe("/tasks/docs-drift/runs/20261028T140004Z-9b2d7e10");
     expect(await screen.findByText("This run recorded nothing.")).toBeVisible();
+  });
+
+  it.each([
+    ["click", () => openTab(/Conversation/)],
+    [
+      "arrow key",
+      () => fireEvent.keyDown(screen.getByRole("tab", { name: "Runs" }), { key: "ArrowRight" }),
+    ],
+  ])("keeps the tab opened by %s while the second of two quick runs waits", async (_, openIt) => {
+    const [first, second] = runsFixture(NOW).slice(3);
+
+    for (const run of [first!, second!])
+      http.json("GET", `/api/tasks/runs/${run.id}`, { run, events: [], next: 0 });
+    open("/tasks/docs-drift");
+    render(<TasksWorkspace />);
+
+    const history = await screen.findByRole("table", { name: "Run history" });
+    await waitFor(() => expect(records(history)).toHaveLength(6));
+    fireEvent.click(within(records(history)[3]!).getByRole("link"));
+    fireEvent.click(within(records(history)[4]!).getByRole("link"));
+    openIt();
+    expect(window.location.pathname).toContain(first!.id);
+
+    await waitFor(() => expect(window.location.pathname).toContain(second!.id));
+    expect(screen.getByRole("tab", { name: /Conversation/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
   it("pins a Claude run's result and keeps every block collapsed until opened", async () => {

@@ -111,8 +111,9 @@ func TestServiceStartupDoesNotHoldMutexAndCloseCancelsIt(t *testing.T) {
 	require.NoError(t, err)
 	_, err = service.ListSessions(settingsCtx)
 	require.NoError(t, err)
+	// A message sent while the first turn starts waits for its own turn.
 	_, err = service.SendMessage(settingsCtx, created.Session.ID, "concurrent")
-	require.ErrorIs(t, err, ErrConflict)
+	require.NoError(t, err)
 
 	closed := make(chan error, 1)
 	go func() { closed <- service.Close() }()

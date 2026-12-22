@@ -26,6 +26,8 @@ type fakeHarness struct {
 	startError  error
 	session     *fakeSession
 	starts      chan harness.SessionOptions
+	// steers, when set, makes the session a harness.Steerer.
+	steers chan steerCall
 }
 
 func newFakeHarness() *fakeHarness {
@@ -44,6 +46,9 @@ func (f *fakeHarness) StartSession(_ context.Context, options harness.SessionOpt
 	f.starts <- options
 	if f.startError != nil {
 		return nil, f.startError
+	}
+	if f.steers != nil {
+		return steerableSession{f.session, f.steers}, nil
 	}
 	return f.session, nil
 }
@@ -184,8 +189,9 @@ func TestServicePersistsHarnessTimelineAndResumes(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, persisted.Messages, 2)
 	require.Equal(t, []string{"hello", "hello back"}, []string{persisted.Messages[0].Content, persisted.Messages[1].Content})
-	require.Len(t, persisted.Events, 4)
-	requireCommandTimelineDetails(t, persisted.Events[1])
+	require.Equal(t, "message-updated", persisted.Events[0].Type)
+	require.Len(t, persisted.Events, 5)
+	requireCommandTimelineDetails(t, persisted.Events[2])
 
 	secondResult := make(chan error, 1)
 	go func() {
@@ -272,10 +278,9 @@ func TestServicePersistsPhaseErrorWithLoginHint(t *testing.T) {
 	require.ErrorIs(t, err, harness.ErrNotLoggedIn)
 	events, err := service.EventsAfter(vaultconfig.WithEnv(context.Background(), env), created.Session.ID, 0)
 	require.NoError(t, err)
-	require.Len(t, events, 1)
-	require.Equal(t, string(harness.EventError), events[0].Type)
-	require.Equal(t, "initialize", events[0].Result.Status)
-	require.Equal(t, "codex login", events[0].Result.Reason)
+	require.Equal(t, []string{"message-updated", string(harness.EventError)}, eventTypes(events))
+	require.Equal(t, "initialize", events[1].Result.Status)
+	require.Equal(t, "codex login", events[1].Result.Reason)
 }
 
 func TestServiceSendMessageReturnsWhileTurnContinuesAfterRequestCancellation(t *testing.T) {
@@ -296,8 +301,6 @@ func TestServiceSendMessageReturnsWhileTurnContinuesAfterRequestCancellation(t *
 	cancelRequest()
 	require.Equal(t, "ping", <-fake.session.turns)
 
-	_, err = service.SendMessage(vaultconfig.WithEnv(context.Background(), env), created.Session.ID, "second")
-	require.ErrorIs(t, err, ErrConflict)
 	fake.session.events <- harness.Event{Kind: harness.EventTurnStarted, TurnID: "turn-async"}
 	// A progress note and the answer are separate message items, so they
 	// become separate paragraphs; one item's deltas join as they stream.
@@ -435,10 +438,10 @@ func TestServiceStopDuringModelChangeEndsTurnWithoutSending(t *testing.T) {
 	require.False(t, service.turnRunning(sessionID))
 	persisted, err := service.EventsAfter(ctx, sessionID, 0)
 	require.NoError(t, err)
-	require.Equal(t, []string{"interrupt-requested", string(harness.EventTurnCompleted)}, eventTypes(persisted))
-	require.Equal(t, "interrupted", persisted[1].Result.Status)
-	require.NotEmpty(t, persisted[1].Result.TurnID, "a stopped turn has its own id, so a client does not gather earlier turns' replies into it")
-	require.Equal(t, persisted[0].Result.TurnID, persisted[1].Result.TurnID)
+	require.Equal(t, []string{"message-updated", "interrupt-requested", string(harness.EventTurnCompleted)}, eventTypes(persisted))
+	require.Equal(t, "interrupted", persisted[2].Result.Status)
+	require.NotEmpty(t, persisted[2].Result.TurnID, "a stopped turn has its own id, so a client does not gather earlier turns' replies into it")
+	require.Equal(t, persisted[1].Result.TurnID, persisted[2].Result.TurnID)
 	require.Empty(t, fake.session.turns, "no harness turn starts")
 	require.Empty(t, fake.session.interrupts, "the harness has no turn to interrupt")
 }
@@ -492,13 +495,10 @@ func newRunningService(t *testing.T) (*Service, runningSession, *fakeHarness) {
 	return service, session, fake
 }
 
-func TestServiceRejectsConcurrentAndPreHarnessTurns(t *testing.T) {
+func TestServiceRejectsPreHarnessTurns(t *testing.T) {
 	service, session, fake := newRunningService(t)
-	_, err := service.SendMessage(context.Background(), session.ID, "second")
-	require.ErrorIs(t, err, ErrConflict)
-
 	now := formatTime(time.Now())
-	_, err = service.store.(*Store).db.Exec(`INSERT INTO agent_sessions (id, title, created_at, updated_at) VALUES ('old', 'Old', ?, ?)`, now, now)
+	_, err := service.store.(*Store).db.Exec(`INSERT INTO agent_sessions (id, title, created_at, updated_at) VALUES ('old', 'Old', ?, ?)`, now, now)
 	require.NoError(t, err)
 	_, err = service.SendMessage(context.Background(), "old", "new turn")
 	require.ErrorIs(t, err, ErrConflict)

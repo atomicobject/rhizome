@@ -17,6 +17,7 @@ import { createPortal } from "react-dom";
 import type { ExtraProps, Components as MarkdownComponents } from "react-markdown";
 import type {
   NodeLocator,
+  NodeRef,
   NodeStatus,
   NodeWorkspace,
   OntologyEditOp,
@@ -41,6 +42,8 @@ import { BodyWalker } from "./body/BodyWalker";
 import { CollectionView } from "./body/CollectionView";
 import { NativeRecordValue } from "./NativeRecordValue";
 import { MiddleTruncate } from "./MiddleTruncate";
+import { clearPersistedEditorDraft } from "./editing/draftStorage";
+import { operationKey } from "./editing/editSessionState";
 import { EmptyNarrativeEditor, SourceEditor } from "./editing/SourceEditor";
 import type { BodyRenderContext } from "./body/registry";
 import type { NoteTabContext, NoteViewMode } from "./noteTabContext";
@@ -50,6 +53,8 @@ import {
   changedFields,
   isTouched,
   sessionStateLabel,
+  stagedFieldOp,
+  stagedOpValue,
 } from "../staging/stagedState";
 import { HTMLNoteViewer } from "./HTMLNoteViewer";
 import { NoteMarkdown } from "./markdown/NoteMarkdown";
@@ -255,6 +260,24 @@ function mergeStatus(base: NodeStatus, patch: Partial<NodeStatus>): NodeStatus {
       ...patch.session,
     },
   };
+}
+
+function isCheckbox(node: WorkspaceFieldNode): boolean {
+  return effectiveFieldCapability(node).sourceKind === "CHECKBOX";
+}
+
+/**
+ * Whether an edit that matches this node changes it. An item without a block ID
+ * is named by its offset, which another item can take once the note changes, so
+ * only its fingerprint tells. The server's answer has the fingerprint of the item
+ * it will change; until then the edit's path has the one that was clicked.
+ */
+function isOwnEdit(op: OntologyEditOp, ref: NodeRef | undefined): boolean {
+  if (!ref?.fragment?.startsWith("item-")) return true;
+
+  return op.structuralFingerprint
+    ? op.structuralFingerprint === ref.structuralFingerprint
+    : op.path === publicWorkspaceRef(ref);
 }
 
 function applyDirtyToFieldNodes(
@@ -1092,18 +1115,63 @@ export function OntologyNotePane({
     setCopyLinkMessage(locatorDiagnostic(locator));
   };
 
-  // Canonical field-node graph (with schema typeName + enumValues) feeds the
-  // identity strip and property panel directly.
-  const workspaceFieldNodes = useMemo<WorkspaceFieldNode[]>(() => {
+  const readFieldNodes = useMemo(() => {
     const focusedID = canonicalWorkspace?.focusedNodeId || "";
 
-    const fields = (canonicalWorkspace?.nodes || []).filter(
+    return (canonicalWorkspace?.nodes || []).filter(
       (node): node is WorkspaceFieldNode =>
         node.kind === "field" && (!focusedID || node.parentId === focusedID),
     );
+  }, [canonicalWorkspace]);
 
-    return applyDirtyToFieldNodes(fields, changedFieldNames);
-  }, [canonicalWorkspace?.focusedNodeId, canonicalWorkspace?.nodes, changedFieldNames]);
+  const checkboxName = readFieldNodes.find(isCheckbox)?.field.name;
+
+  const matchingEdit = checkboxName ? stagedFieldOp(editSession, stagedTarget, checkboxName) : null;
+
+  const doneEdit =
+    matchingEdit && isOwnEdit(matchingEdit, canonicalWorkspace?.node.ref) ? matchingEdit : null;
+
+  // Only the server knows what clearing the checkbox or another spelling reads as.
+  const stagedDone = ["true", "false"].find(
+    (value) => doneEdit && value === stagedOpValue(doneEdit),
+  );
+
+  // An edit back to the file's value ends with nothing staged, while this
+  // workspace can still have the value staged before it. The file's value holds
+  // until the next read. Any other edit can end saved or discarded, so once it
+  // is gone only a read can tell.
+  const [lastStaged, setLastStaged] = useState<{
+    workspace: NodeWorkspace | null;
+    fileValue: string | undefined;
+  } | null>(null);
+
+  if (doneEdit) {
+    const expected = doneEdit.expected?.field;
+    const inFile = expected?.kind === "scalar" ? expected.scalar : undefined;
+    const fileValue = stagedDone === inFile ? inFile : undefined;
+
+    if (lastStaged?.workspace !== canonicalWorkspace || lastStaged.fileValue !== fileValue) {
+      setLastStaged({ workspace: canonicalWorkspace, fileValue });
+    }
+  }
+
+  // A record shows as done when it is clicked, not when the server has staged
+  // the edit and answered a read that includes it.
+  const shownDone =
+    stagedDone ??
+    (lastStaged?.workspace === canonicalWorkspace ? lastStaged?.fileValue : undefined);
+
+  // Canonical field-node graph (with schema typeName + enumValues) feeds the
+  // identity strip and property panel directly.
+  const workspaceFieldNodes = useMemo<WorkspaceFieldNode[]>(
+    () =>
+      applyDirtyToFieldNodes(readFieldNodes, changedFieldNames).map((node) =>
+        shownDone === undefined || node.field.name !== checkboxName || !isCheckbox(node)
+          ? node
+          : { ...node, field: { ...node.field, values: [shownDone] } },
+      ),
+    [changedFieldNames, checkboxName, readFieldNodes, shownDone],
+  );
 
   const identityPartition = useMemo(
     () => pickIdentityFields(workspaceFieldNodes),
@@ -1605,9 +1673,7 @@ export function OntologyNotePane({
       ? summaryText
       : "");
 
-  const checkbox = workspaceFieldNodes.find(
-    (node) => effectiveFieldCapability(node).sourceKind === "CHECKBOX",
-  );
+  const checkbox = workspaceFieldNodes.find(isCheckbox);
 
   // What sort of its type it is, such as a reference doc's `referenceKind`,
   // reads on the line that names the type.
@@ -2141,16 +2207,18 @@ export function OntologyNotePane({
   const setDone = (next: boolean) => {
     if (!checkbox || !nodeRef) return;
 
-    void onStageOps?.([
-      buildFieldEditOp(
-        publicWorkspaceRef(nodeRef),
-        nodeRef.nodeId,
-        checkbox,
-        { kind: "scalar", scalar: String(next) },
-        canonicalWorkspace?.sourceRevision?.contentFingerprint,
-        canonicalWorkspace?.sourceRevision?.content,
-      ),
-    ]);
+    const op = buildFieldEditOp(
+      publicWorkspaceRef(nodeRef),
+      nodeRef.nodeId,
+      checkbox,
+      { kind: "scalar", scalar: String(next) },
+      canonicalWorkspace?.sourceRevision?.contentFingerprint,
+      canonicalWorkspace?.sourceRevision?.content,
+    );
+
+    // An editor still sending its own value must show this one instead.
+    clearPersistedEditorDraft(vaultKey, operationKey(op));
+    void onStageOps?.([op]);
   };
 
   // The rest of a list item, below its sentence. Its fields and marks are in

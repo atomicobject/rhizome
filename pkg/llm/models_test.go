@@ -48,7 +48,8 @@ func TestListGeminiModelsFiltersGenerateContentModels(t *testing.T) {
 	t.Parallel()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.Equal(t, "key with space", r.URL.Query().Get("key"))
+		require.Equal(t, "key with space", r.Header.Get("x-goog-api-key"))
+		require.Empty(t, r.URL.RawQuery)
 		_, _ = w.Write([]byte(`{"models":[{"name":"models/gemini-embed","baseModelId":"gemini-embed","displayName":"Embed","supportedGenerationMethods":["embedContent"]},{"name":"models/gemini-flash","baseModelId":"gemini-flash","displayName":"Flash","supportedGenerationMethods":["generateContent"]}]}`))
 	}))
 	defer server.Close()

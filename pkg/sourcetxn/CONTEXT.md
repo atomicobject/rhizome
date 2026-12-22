@@ -8,7 +8,15 @@ The writer accepts relative changes and original/final snapshots. It derives abs
 
 Failed live commits undo only their installed prefix and then release the full artifact set. Publication reports whether replacement occurred even when subsequent directory synchronization fails, so failure recovery includes every possibly published entry. If the generic commit marker may have been published, the writer instead stops for recovery without rollback; a possibly surviving terminal decision can never accompany a partially rolled-back source set. A rollback that cannot finish is a recovery-required failure, never a successful conflict outcome. Source and receipt parent directories are created only after every admission and original-source witness passes.
 
-Repair journal v1 and native namespace v2 keep their existing wire fields, membership, artifact ownership, Git decisions, receipts, rollback preflight and terminal cleanup tombstones. Source-only intents add the optional `source` discriminator inside v1. Backup bytes are copied and synced before a single atomic replacement; source paths do not disappear between backup and installation. External file descriptors can still write concurrently after the final witness check. Arbitrary external writers cannot be serialized by Rhizome's lease.
+Repair journal v1 and native namespace v2 keep their existing wire fields, membership, artifact ownership, Git decisions, receipts, rollback preflight and terminal cleanup tombstones. Source-only intents add the optional `source` discriminator inside v1. Backup bytes reach the drive before a single atomic replacement; source paths do not disappear between backup and installation. External file descriptors can still write concurrently after the final witness check. Arbitrary external writers cannot be serialized by Rhizome's lease.
+
+Recovery needs each journal step to reach the drive before the steps that rely on it. It does not need each step persisted before the next begins. `transactionSyncs` holds that rule for publication and cleanup:
+
+- **Ordered (macOS, same drive):** steps are flushed to the drive and separated by `F_BARRIERFSYNC`. One full sync, on the `COMMITTED` marker, then persists the marker and everything before it. `Publish` returns success only after that sync, so a power loss cannot undo a save already reported. Cleanup is only ordered; a power loss can leave it for recovery to repeat.
+- **Durable (every flush waits for the drive):** any rename or namespace work, any source or artifact on a different drive from the journal, and every platform except macOS. A barrier orders one drive only, and recovery refuses to choose when both ends of a rename exist.
+- **No barrier support:** when a macOS mount rejects the barrier with `ENOTSUP`, each ordering point is a full sync instead. Any other barrier error fails the step.
+
+Rollback, legacy recovery, quarantine and settlement proofs always use full syncs. A new step that relies on an earlier one needs an `order` call between them.
 
 Legacy `.rhizome/edit-journal/*.json` is recovery input only. Valid prepared all-new outcomes finish publication, partial outcomes roll back, and committed outcomes authorize cleanup while preserving later source edits. Recovery rechecks witnesses before each mutation and uses atomic replacement. No legacy source writer remains.
 

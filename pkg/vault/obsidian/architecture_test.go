@@ -12,7 +12,7 @@ import (
 
 func TestVaultPrimitivesRemainIndependentOfConfigurationAndApplications(t *testing.T) {
 	const prefix = "github.com/atomicobject/rhizome/pkg/"
-	allowed := map[string]bool{"markdownsyntax": true, "paths": true, "vault/ignore": true}
+	allowed := map[string]bool{"markdownsyntax": true, "fileio": true, "paths": true, "vault/ignore": true}
 	for _, folder := range []string{".", "../../markdownsyntax"} {
 		entries, err := os.ReadDir(folder)
 		if err != nil {

@@ -3,7 +3,7 @@ type: ProductSpec
 id: SPEC-0142
 summary: Chat agents delegate work to Rhizome-owned subagents the person can watch, open, and answer, see the CLI's own subagents read-only, and ask structured questions that surface at the root conversation.
 spec-status: active
-last-updated: 2026-12-02
+last-updated: 2026-12-22
 aliases: [SPEC-0142]
 ---
 
@@ -83,7 +83,7 @@ This spec makes subagents first class. The chat agent gets a `delegate_task` too
 
 - The Agent page shows a subagent at `/agent?session=<root>&subagent=<child>`; Back returns to the root. The right-pane Chat keeps the open subagent and a draft per session.
 - The subagent view shows a breadcrumb (root, then child), its agent, model, and status, a Stop button while it runs, its delegated brief in a collapsible block, and its transcript.
-- A message to a finished subagent starts a new turn on its transcript and does not rerun the parent; a message while it runs asks the person to stop it first.
+- A message to a finished subagent starts a new turn on its transcript and does not rerun the parent. A message to a running one goes into its turn, as in any chat ([[in-app-chat#^SPEC-0140-US9]]).
 - A CLI's own subagent shows read-only, labelled as managed by its CLI.
 
 ### US5 - Answer any subagent from the root
@@ -164,5 +164,6 @@ Messages gain roles `delegation` (a child's brief, first message) and `delivery`
 - `POST /api/agent/sessions/{rootId}/subagents/{taskId}/cancel` stops one subagent.
 - `POST /api/agent/sessions/{rootId}/stop-all` stops the root turn and every running subagent.
 - `POST /api/agent/sessions/{id}/interrupt` stays turn-only.
-- `POST /api/agent/sessions/{childId}/messages` replies to a subagent; `409` while it runs.
+- `POST /api/agent/sessions/{childId}/messages` replies to a subagent. While it runs, the message is steered into its turn or waits for the next one.
+- `POST /api/agent/sessions/{id}/retry` runs the last failed or stopped turn's message again. `409` while a turn runs or messages wait, when the last turn did not fail, or when the optional `{turnId}` names an earlier turn.
 - `POST /api/agent/sessions/{id}/bridge` is the MCP helper's loopback endpoint, authenticated by bearer token: `{tool, arguments}` returns `{text}` or `{error}`.

@@ -31,7 +31,7 @@ Full license and notice text is stored in `licenses/**`. The browser notice is `
 | github.com/mattn/go-isatty | v0.0.20 | vendored source | `licenses/go/github.com_mattn_go-isatty@v0.0.20` | vendor/github.com/mattn/go-isatty |
 | github.com/mattn/go-pointer | v0.0.1 | vendored source | `licenses/go/github.com_mattn_go-pointer@v0.0.1` | vendor/github.com/mattn/go-pointer |
 | github.com/mattn/go-runewidth | v0.0.16 | vendored source | `licenses/go/github.com_mattn_go-runewidth@v0.0.16` | vendor/github.com/mattn/go-runewidth |
-| github.com/mattn/go-sqlite3 | v1.14.48 | vendored source | `licenses/go/github.com_mattn_go-sqlite3@v1.14.48` | vendor/github.com/mattn/go-sqlite3 |
+| github.com/mattn/go-sqlite3 | v1.14.52 | vendored source | `licenses/go/github.com_mattn_go-sqlite3@v1.14.52` | vendor/github.com/mattn/go-sqlite3 |
 | github.com/nsf/termbox-go | v1.1.1 | vendored source | `licenses/go/github.com_nsf_termbox-go@v1.1.1` | vendor/github.com/nsf/termbox-go |
 | github.com/pkg/errors | v0.9.1 | vendored source | `licenses/go/github.com_pkg_errors@v0.9.1` | vendor/github.com/pkg/errors |
 | github.com/pmezard/go-difflib | v1.0.0 | vendored source | `licenses/go/github.com_pmezard_go-difflib@v1.0.0` | vendor/github.com/pmezard/go-difflib |

@@ -301,7 +301,7 @@ func (m *Matcher) gitignorePatternsForDir(relDir string) []patternWithMeta {
 	if m.readIgnore != nil {
 		lines = m.readIgnore(sourceFile)
 	} else {
-		lines = readIgnoreLines(filepath.Join(m.root, filepath.FromSlash(sourceFile)))
+		lines = ReadLines(filepath.Join(m.root, filepath.FromSlash(sourceFile)))
 	}
 	var patterns []patternWithMeta
 	if len(lines) > 0 {

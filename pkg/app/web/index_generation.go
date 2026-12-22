@@ -123,7 +123,7 @@ func (s *Server) schemaGeneration() string {
 	case defs == nil || defs.schema == nil:
 		return "none"
 	}
-	return shortHash(defs.schema.Hash)
+	return shortHash(defs.schema.SourceHash)
 }
 
 // viewsGeneration stamps every views folder, flat and module, by name, size,

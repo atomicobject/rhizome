@@ -199,7 +199,7 @@ func TestOptionsPermissionAndMCPArgs(t *testing.T) {
 	driver := testDriver(script)
 	driver.start = func(_ context.Context, _ string, spawnArgs []string, _ string, env []string) (transport, error) {
 		args = spawnArgs
-		require.Equal(t, []string{"RZM_TASK_TEST=1", "RZM_TASK_DATA_DIR=/tmp/task-data"}, env)
+		require.Equal(t, claudeEnv("RZM_TASK_TEST=1", "RZM_TASK_DATA_DIR=/tmp/task-data"), env)
 		return newJSONTransport(script, script, script), nil
 	}
 	session, err := driver.StartSession(context.Background(), harness.SessionOptions{Env: []string{"RZM_TASK_TEST=1", "RZM_TASK_DATA_DIR=/tmp/task-data"}, Cwd: "/tmp/project", Instructions: "Be precise.", AllowedTools: []string{"Read", "Bash"}, DisallowedTools: []string{"Write"}, PermissionMode: harness.PermissionFullAccess, Model: "opus", Effort: "xhigh", Resume: "session-old", MCPServers: []harness.MCPServer{{Name: "local", Command: "rzm", Args: []string{"mcp", "serve"}, Env: []string{"MODE=test"}}}})

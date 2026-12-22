@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
+	"github.com/atomicobject/rhizome/pkg/harness/internal/command"
 	"github.com/atomicobject/rhizome/pkg/harness/internal/processlog"
 	"github.com/atomicobject/rhizome/pkg/loginpath"
 	"github.com/atomicobject/rhizome/pkg/proctree"
@@ -78,10 +79,8 @@ func StartWithLimit[M any](ctx context.Context, vendor, binary string, args []st
 		return nil, harness.Phase(harness.ErrSpawn, err)
 	}
 	cmd := exec.Command(binary, args...)
-	cmd.Dir, cmd.Env = cwd, inheritedEnviron()
-	for _, vars := range env {
-		cmd.Env = append(cmd.Env, vars...)
-	}
+	// A bare NAME in env removes that variable (command.Environ).
+	cmd.Dir, cmd.Env = cwd, command.Environ(inheritedEnviron(), slices.Concat(env...))
 	// Harness CLIs spawn shells, tools, and MCP servers, some in process
 	// groups or sessions of their own; Close kills everything the tracker
 	// can attribute to the child.

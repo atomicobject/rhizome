@@ -18,6 +18,7 @@ type repairPreparation struct {
 	schemaHash         string
 	fingerprint        string
 	summaryFingerprint string
+	accepted           map[string]string // RunContext.acceptedSources of the scan
 }
 
 func captureRepairPreparation(ctx context.Context, runCtx RunContext, runtime *ontology.Runtime, checks []CheckResult) (*repairPreparation, error) {
@@ -25,7 +26,7 @@ func captureRepairPreparation(ctx context.Context, runCtx RunContext, runtime *o
 	if err != nil {
 		return nil, err
 	}
-	preparation := &repairPreparation{root: vault.Root(), sources: make(map[string]string)}
+	preparation := &repairPreparation{root: vault.Root(), sources: make(map[string]string), accepted: runCtx.acceptedSources}
 	if runtime != nil && runtime.Schema != nil {
 		preparation.schemaHash = runtime.Schema.Hash
 	}
@@ -107,6 +108,7 @@ func PrepareRepair(ctx context.Context, scanned Result, runCtx RunContext) (Resu
 	if err := preparation.validateSchema(); err != nil {
 		return Result{}, err
 	}
+	runCtx.acceptedSources = preparation.accepted
 	snapshot, err := captureValidationRunSnapshot(ctx, runCtx)
 	if err != nil {
 		return Result{}, err

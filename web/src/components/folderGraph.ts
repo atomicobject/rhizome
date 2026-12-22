@@ -252,10 +252,13 @@ export function visibleFolderGraph(
       const key = JSON.stringify([source, target, kind]);
       const edge = aggregated.get(key) ?? { source, target, kind, weight: 0 };
       edge.weight = (edge.weight ?? 0) + count;
-      edge.relationLabel = `${edge.weight.toLocaleString("en-US")} ${kind === "folder-crosslink" ? "note–code links" : "other links"}`;
       aggregated.set(key, edge);
     }
   }
+
+  // Label each drawn edge once: formatting per link cost most of an Explorer visit.
+  for (const edge of aggregated.values())
+    edge.relationLabel = `${edge.weight?.toLocaleString("en-US")} ${edge.kind === "folder-crosslink" ? "note–code links" : "other links"}`;
 
   if (focusedPath) {
     const local = new Set((children.get(focusedPath) ?? []).map((child) => child.node.id));

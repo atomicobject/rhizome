@@ -60,21 +60,25 @@ function InstallLink({ harness, children }: { harness: AgentHarnessKind; childre
   );
 }
 
+/** The CLI to install or sign in to, by its own name. */
+const cliName = (harness: AgentHarnessKind) =>
+  harness === "claude" ? "Claude Code" : HARNESS_LABELS[harness];
+
 function NoticeText({ blocker }: { blocker: Blocker }) {
   switch (blocker.kind) {
     case "signed-out":
       return blocker.command ? (
         <>
-          {HARNESS_LABELS[blocker.harness]} is signed out. Run{" "}
-          <CopyCommand command={blocker.command} /> in Terminal.
+          {cliName(blocker.harness)} is signed out. Run <CopyCommand command={blocker.command} /> in
+          Terminal.
         </>
       ) : (
-        <>{HARNESS_LABELS[blocker.harness]} is signed out. Sign in to it in Terminal.</>
+        <>{cliName(blocker.harness)} is signed out. Sign in to it in Terminal.</>
       );
     case "not-installed":
       return (
         <>
-          {HARNESS_LABELS[blocker.harness]} isn't installed.{" "}
+          {cliName(blocker.harness)} isn't installed.{" "}
           <InstallLink harness={blocker.harness}>How to install</InstallLink>
         </>
       );

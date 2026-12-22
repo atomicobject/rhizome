@@ -43,6 +43,16 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	budget := parseInt(r.URL.Query().Get("budget"), 120000)
 
 	cfg := s.semanticConfig()
+	preview := parseBool(r.URL.Query().Get("preview"), false)
+	if preview && continuationToken != "" {
+		writeError(w, http.StatusBadRequest, errors.New("a search preview has no further pages"))
+		return
+	}
+	if preview && cfg.EmbedProvider == nil && cfg.CodeEmbedProvider == nil {
+		// The full search has no query embedding to wait for either.
+		writeJSON(w, http.StatusOK, SearchResponse{Matches: []SearchMatch{}})
+		return
+	}
 	seeds := []string{}
 	if seed != "" {
 		seeds = append(seeds, seed)
@@ -59,6 +69,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		PathPrefix:        pathPrefix,
 		NoteType:          noteType,
 		ContinuationToken: continuationToken,
+		LexicalOnly:       preview,
 	})
 	if err != nil {
 		switch {
@@ -71,6 +82,9 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err)
 		}
 		return
+	}
+	if preview {
+		resp.ContinuationToken = ""
 	}
 	writeJSON(w, http.StatusOK, mapSearchResponse(resp))
 }

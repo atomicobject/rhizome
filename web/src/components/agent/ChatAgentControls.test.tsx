@@ -221,10 +221,7 @@ describe("chat's agent picker", () => {
     const picker = await openPicker();
 
     const groups = within(picker).getAllByRole("group");
-    expect(groups.map((group) => group.getAttribute("aria-label"))).toEqual([
-      "Claude Code",
-      "Codex",
-    ]);
+    expect(groups.map((group) => group.getAttribute("aria-label"))).toEqual(["Claude", "Codex"]);
     expect(groups[1]).toHaveTextContent(/^Codex· signed out/);
     expect(
       within(picker)
@@ -300,7 +297,7 @@ describe("chat's agent picker", () => {
     refresh.resolve(recovered);
     expect(await modelsUnder("Codex").findByRole("option", { name: "GPT Sol" })).toBeVisible();
     expect(modelsUnder("Antigravity").getByRole("option", { name: "Gemini Pro" })).toBeVisible();
-    expect(modelsUnder("Claude Code").getByRole("option", { name: "Opus 5.5" })).toHaveAttribute(
+    expect(modelsUnder("Claude").getByRole("option", { name: "Opus 5.5" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -617,14 +614,14 @@ describe("chat's agent picker", () => {
       within(picker)
         .getAllByRole("group")
         .map((group) => group.getAttribute("aria-label")),
-    ).toEqual(["Claude Code"]);
+    ).toEqual(["Claude"]);
     expect(refreshes()).toHaveLength(0);
   });
 
   it("says the next message starts a new chat when the open one runs another agent", async () => {
     render(<Composer session={{ harness: "codex" }} />);
 
-    expect(await screen.findByText("Sends in a new chat with Claude Code")).toBeVisible();
+    expect(await screen.findByText("Sends in a new chat with Claude")).toBeVisible();
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
   });
 });

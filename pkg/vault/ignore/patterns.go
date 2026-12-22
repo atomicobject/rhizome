@@ -99,7 +99,8 @@ func normalizeGitignoreLine(line string, first bool) (string, bool, bool) {
 	return b.String(), dirOnly, true
 }
 
-func readIgnoreLines(path string) []string {
+// ReadLines returns an ignore file's lines, or nil when it cannot be read.
+func ReadLines(path string) []string {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil

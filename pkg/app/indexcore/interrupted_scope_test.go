@@ -110,7 +110,7 @@ func (w *interruptedWriter) SubmitMaintenance(ctx context.Context, run func(cont
 	return w.Writer.SubmitMaintenance(ctx, run)
 }
 
-func (f *fixture) publishThrough(writer indexcore.Writer) (indexcore.Result, error) {
+func (f *fixture) publishVia(writer indexcore.Writer) (indexcore.Result, error) {
 	ctx := context.Background()
 	discovery, err := indexcore.Discover(ctx, f.request, f.store)
 	if err != nil {
@@ -200,14 +200,14 @@ func TestInterruptedPublicationRecoversItsOwnScope(t *testing.T) {
 
 	recoverAndCheck := func(t *testing.T, f *fixture) {
 		t.Helper()
-		recovered, err := f.publishThrough(f.writer)
+		recovered, err := f.publishVia(f.writer)
 		require.NoError(t, err)
 		require.Equal(t, want, structuralRows(t, f))
 		require.NotContains(t, recovered.Code.IndexedPaths, "pkg/gamma/unrelated.go")
 		_, pending, err := f.store.PendingOwnershipReconciliation(t.Context())
 		require.NoError(t, err)
 		require.False(t, pending)
-		settled, err := f.publishThrough(f.writer)
+		settled, err := f.publishVia(f.writer)
 		require.NoError(t, err)
 		require.Empty(t, settled.Code.IndexedPaths, "a mark left behind would repeat work on every start")
 		require.Empty(t, settled.Notes.ChangedPaths)
@@ -216,13 +216,13 @@ func TestInterruptedPublicationRecoversItsOwnScope(t *testing.T) {
 	steps := 0
 	for ; ; steps++ {
 		f := newInterruptibleFixture(t)
-		_, err := f.publishThrough(&interruptedWriter{Writer: f.writer, remaining: steps})
+		_, err := f.publishVia(&interruptedWriter{Writer: f.writer, remaining: steps})
 		if err == nil {
 			break
 		}
 		require.ErrorIs(t, err, errInterrupted)
 		if steps%2 == 1 {
-			_, err = f.publishThrough(&interruptedWriter{Writer: f.writer, remaining: steps})
+			_, err = f.publishVia(&interruptedWriter{Writer: f.writer, remaining: steps})
 			require.True(t, err == nil || errors.Is(err, errInterrupted), err)
 		}
 		t.Run(fmt.Sprintf("before step %d", steps), func(t *testing.T) { recoverAndCheck(t, f) })
@@ -231,11 +231,11 @@ func TestInterruptedPublicationRecoversItsOwnScope(t *testing.T) {
 
 	t.Run("with an edit before the restart", func(t *testing.T) {
 		f := newInterruptibleFixture(t)
-		_, err := f.publishThrough(&interruptedWriter{Writer: f.writer, remaining: steps / 2})
+		_, err := f.publishVia(&interruptedWriter{Writer: f.writer, remaining: steps / 2})
 		require.ErrorIs(t, err, errInterrupted)
 		edited := filepath.Join(f.root, "pkg", "gamma", "unrelated.go")
 		require.NoError(t, os.WriteFile(edited, []byte("package gamma\n\nfunc Edited() {}\n"), 0o600))
-		recovered, err := f.publishThrough(f.writer)
+		recovered, err := f.publishVia(f.writer)
 		require.NoError(t, err)
 		require.Contains(t, recovered.Code.IndexedPaths, "pkg/gamma/unrelated.go")
 		require.Contains(t, strings.Join(structuralRows(t, f)["anchors"], "\n"), "gamma.Edited")
@@ -253,12 +253,12 @@ func TestInterruptedPublicationRecoversItsOwnScope(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(moved, "unrelated.go"), []byte("package gamma\n"), 0o600))
 			require.NoError(t, os.WriteFile(filepath.Join(moved, "aaa.go"), unrelated, 0o600))
 			require.NoError(t, os.Remove(base))
-			_, err = f.publishThrough(&interruptedWriter{Writer: f.writer, remaining: step})
+			_, err = f.publishVia(&interruptedWriter{Writer: f.writer, remaining: step})
 			require.ErrorIs(t, err, errInterrupted)
 			require.NoError(t, os.WriteFile(filepath.Join(moved, "unrelated.go"), unrelated, 0o600))
 			require.NoError(t, os.Remove(filepath.Join(moved, "aaa.go")))
 			require.NoError(t, os.WriteFile(base, caller, 0o600))
-			_, err = f.publishThrough(f.writer)
+			_, err = f.publishVia(f.writer)
 			require.NoError(t, err)
 			require.Equal(t, want, structuralRows(t, f), "before step %d", step)
 		}
@@ -272,13 +272,13 @@ func TestInterruptedPublicationRecoversItsOwnScope(t *testing.T) {
 		require.NoError(t, os.WriteFile(file, []byte("package gamma\n\nfunc Alone() { helper() }\n\nfunc helper() {}\n"), 0o600))
 		_, err = f.store.DB().ExecContext(t.Context(), `CREATE TRIGGER stop_code BEFORE INSERT ON files BEGIN SELECT RAISE(ABORT, 'interrupted'); END`)
 		require.NoError(t, err)
-		_, err = f.publishThrough(f.writer)
+		_, err = f.publishVia(f.writer)
 		require.ErrorContains(t, err, "interrupted")
 		_, err = f.store.DB().ExecContext(t.Context(), `DROP TRIGGER stop_code`)
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(file, original, 0o600))
 		replaceWriter(t, f)
-		_, err = f.publishThrough(f.writer)
+		_, err = f.publishVia(f.writer)
 		require.NoError(t, err)
 		require.Equal(t, want, structuralRows(t, f))
 	})
@@ -287,7 +287,7 @@ func TestInterruptedPublicationRecoversItsOwnScope(t *testing.T) {
 		f := newInterruptibleFixture(t)
 		_, err := f.store.DB().ExecContext(t.Context(), `CREATE TRIGGER stop_relationships BEFORE INSERT ON intel_go_package_relationship_state BEGIN SELECT RAISE(ABORT, 'interrupted'); END`)
 		require.NoError(t, err)
-		_, err = f.publishThrough(f.writer)
+		_, err = f.publishVia(f.writer)
 		require.ErrorContains(t, err, "interrupted")
 		_, err = f.store.DB().ExecContext(t.Context(), `DROP TRIGGER stop_relationships`)
 		require.NoError(t, err)
@@ -309,11 +309,11 @@ func replaceWriter(t *testing.T, f *fixture) {
 func TestInterruptedPublicationWithoutRecordedScopeReindexesEverything(t *testing.T) {
 	t.Parallel()
 	f := newInterruptibleFixture(t)
-	_, err := f.publishThrough(&interruptedWriter{Writer: f.writer, remaining: 3})
+	_, err := f.publishVia(&interruptedWriter{Writer: f.writer, remaining: 3})
 	require.ErrorIs(t, err, errInterrupted)
 	_, err = f.store.DB().ExecContext(t.Context(), `UPDATE derived_work_epoch SET revision=revision+1`)
 	require.NoError(t, err)
-	recovered, err := f.publishThrough(f.writer)
+	recovered, err := f.publishVia(f.writer)
 	require.NoError(t, err)
 	var code []string
 	for _, path := range recovered.Snapshot.CodeKeepPaths() {

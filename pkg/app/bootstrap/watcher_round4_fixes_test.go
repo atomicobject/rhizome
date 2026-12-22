@@ -24,7 +24,7 @@ func queryGraphGeneration(t *testing.T, store *semdb.Store) int64 {
 		`SELECT generation FROM derived_work_sequence WHERE kind = ? AND path = ''`,
 		codeanchor.DerivedGraph,
 	).Scan(&gen)
-	if err == sql.ErrNoRows || !gen.Valid {
+	if err == sql.ErrNoRows {
 		return 0
 	}
 	require.NoError(t, err)
@@ -128,7 +128,8 @@ func TestCustomVaultLocalIndexPathProducesZeroWatcherChurn(t *testing.T) {
 			require.NoError(t, rt.IntelStore().SetMetadata(t.Context(), "test.round4.probe", "v2"))
 			dbAbs := filepath.Join(root, filepath.FromSlash(indexRel))
 			for _, suffix := range []string{"-journal", ".init.lock"} {
-				require.NoError(t, os.WriteFile(dbAbs+suffix, []byte("sidecar-write"), 0o644))
+				// SQLite rolls back a -journal whose first byte is not zero, which locks out every new connection.
+				require.NoError(t, os.WriteFile(dbAbs+suffix, []byte("\x00sidecar-write"), 0o644))
 			}
 
 			// Wait several watcher tick intervals to confirm no feedback loop triggers.

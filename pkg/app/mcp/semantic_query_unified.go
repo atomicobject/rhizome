@@ -153,7 +153,7 @@ func runResolvedSemanticQuery(ctx context.Context, cfg Config, tracker *sessionT
 			QueryInputs: queries,
 			Seeds:       seedTokens,
 			IntentInput: intentInput,
-			UseVector:   true,
+			UseVector:   !req.lexicalOnly,
 			UseIntel:    true,
 			UseGraph:    true,
 			UseRefs:     true,

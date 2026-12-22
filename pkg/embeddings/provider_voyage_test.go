@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -356,4 +360,50 @@ func TestVoyageTransportFailureDoesNotReportResponseOrRetry(t *testing.T) {
 	require.NotContains(t, summary, "voyage_attempts_returned=")
 	require.NotContains(t, summary, "voyage_http_retries=")
 	require.NotContains(t, summary, "voyage_splits=")
+}
+
+// A search without network must not sleep before it answers from the words alone.
+func TestVoyageDoesNotWaitWhenNoConnectionIsPossible(t *testing.T) {
+	t.Parallel()
+
+	refused := &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.EPERM)}
+	for name, tc := range map[string]struct {
+		err    error
+		calls  int
+		sleeps int
+	}{
+		"name lookup refused":      {&net.DNSError{Err: refused.Error(), Name: "provider.invalid"}, 1, 0},
+		"connection refused by OS": {refused, 1, 0},
+		"connection refused by Windows": {
+			&net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connectex", syscall.Errno(10013))}, 1, 0,
+		},
+		"permission lost after connecting": {
+			&net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.EPERM)}, 3, 2,
+		},
+		"other transport failure": {errors.New("http2: server sent GOAWAY"), 3, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			provider, err := NewVoyageProvider(ProviderConfig{APIKey: "test-key"})
+			require.NoError(t, err)
+			p := provider.(*voyageProvider)
+			calls, sleeps := 0, 0
+			p.sleep = func(context.Context, time.Duration) error { sleeps++; return nil }
+			p.httpClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				calls++
+				return nil, tc.err
+			})}
+			_, err = p.EmbedTexts(ForQuery(t.Context()), []string{"budget"})
+			require.ErrorIs(t, err, tc.err)
+			require.Equal(t, tc.calls, calls)
+			require.Equal(t, tc.sleeps, sleeps)
+
+			// Indexing keeps its retries, as a failed batch ends an index run.
+			calls, sleeps = 0, 0
+			_, err = p.EmbedTexts(t.Context(), []string{"budget"})
+			require.ErrorIs(t, err, tc.err)
+			require.Equal(t, 3, calls)
+			require.Equal(t, 2, sleeps)
+		})
+	}
 }

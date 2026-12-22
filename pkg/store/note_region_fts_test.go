@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
@@ -147,4 +149,67 @@ func TestNoteRegionFTSReplacementOnlyDeletesExactPath(t *testing.T) {
 	var mapped int
 	require.NoError(t, store.db.QueryRowContext(ctx, "SELECT count(*) FROM intel_fts_rowid").Scan(&mapped))
 	require.Equal(t, len(got), mapped)
+}
+
+// Ranking must not read the text of a match that cannot reach the limit: broad words match
+// thousands of rows. Removing that text makes any read of it fail.
+func TestSearchIntelFTSReadsTextOnlyForTopMatches(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, err := Open(currentSchemaTestDBPath(t, "bounded.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	var regions []NoteSearchRegionRow
+	var notes []NoteMetadataRow
+	for i := range 40 {
+		path := fmt.Sprintf("reports/%02d.html", i)
+		notes = append(notes, NoteMetadataRow{Path: path, Title: path, FormatID: "html", ContentHash: "v1"})
+		regions = append(regions, NoteSearchRegionRow{NotePath: path, Origin: "derived", Kind: "visible", Text: "needle" + strings.Repeat(" filler", i), MediaType: "text/plain"})
+	}
+	require.NoError(t, store.ReplaceNoteMetadataSnapshot(ctx, NoteMetadataSnapshot{
+		State: NoteMetadataState{NotesHash: "v1", RawNotesHash: "v1", LoadedAt: 1, Ready: true},
+		Notes: notes, SearchRegions: regions,
+	}))
+	want, err := store.SearchIntelFTS(ctx, "needle", 40)
+	require.NoError(t, err)
+	require.Len(t, want, 40)
+
+	_, err = store.db.ExecContext(ctx, `DELETE FROM intel_fts_content WHERE id NOT IN (
+		SELECT fts_rowid FROM intel_fts_rowid ORDER BY fts_rowid LIMIT 3)`)
+	require.NoError(t, err)
+	got, err := store.SearchIntelFTS(ctx, "needle", 3)
+	require.NoError(t, err)
+	require.Equal(t, want[:3], got)
+}
+
+func TestSearchIntelFTSOrdersTiesByIdentity(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, err := Open(currentSchemaTestDBPath(t, "ties.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	var regions []NoteSearchRegionRow
+	for _, ordinal := range []int{2, 10, 1} {
+		regions = append(regions, NoteSearchRegionRow{NotePath: "reports/a.html", Ordinal: ordinal, Origin: "derived", Kind: "visible", Text: "needle", MediaType: "text/plain"})
+	}
+	require.NoError(t, store.ReplaceNoteMetadataSnapshot(ctx, NoteMetadataSnapshot{
+		State: NoteMetadataState{NotesHash: "v1", RawNotesHash: "v1", LoadedAt: 1, Ready: true},
+		Notes: []NoteMetadataRow{{Path: "reports/a.html", Title: "A", FormatID: "html", ContentHash: "v1"}}, SearchRegions: regions,
+	}))
+	var joined string
+	require.NoError(t, store.db.QueryRowContext(ctx, `SELECT group_concat(item_id, '|' ORDER BY fts_rowid) FROM intel_fts_rowid`).Scan(&joined))
+	inserted := strings.Split(joined, "|")
+	require.Len(t, inserted, 3)
+	require.False(t, slices.IsSorted(inserted), "the rows must not already be in identity order")
+	for limit := 1; limit <= 3; limit++ {
+		rows, err := store.SearchIntelFTS(ctx, "needle", limit)
+		require.NoError(t, err)
+		var got []string
+		for _, row := range rows {
+			got = append(got, row.ID)
+		}
+		require.Equal(t, slices.Sorted(slices.Values(inserted))[:limit], got)
+	}
 }

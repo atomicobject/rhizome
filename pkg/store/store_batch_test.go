@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -622,4 +623,45 @@ func selectStrings(t *testing.T, store *Store, ctx context.Context, query string
 	}
 	require.NoError(t, rows.Err())
 	return out
+}
+
+// Replacing a row deletes it by its mapped rowid, so a wrong map would leave a
+// stale search hit or delete another item's row.
+func TestUpsertIntelFTSRowsMapsEveryItemToItsOwnRow(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, err := Open(currentSchemaTestDBPath(t, "fts-map.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+
+	upsert := func(rows ...codeanchor.IntelFTSRow) {
+		t.Helper()
+		require.NoError(t, store.withWriteTx(ctx, func(tx *sql.Tx) error {
+			return store.upsertIntelFTSRowsTx(ctx, tx, rows)
+		}))
+	}
+	row := func(id, body string) codeanchor.IntelFTSRow {
+		return codeanchor.IntelFTSRow{ItemType: "anchor", ItemID: id, Path: id + ".go", Title: id, Body: body}
+	}
+	upsert(row("a", "a1"), row("b", "b1"), row("c", "c1"))
+	upsert(row("c", "stale"), row("d", "d1"), row("c", "c2")) // last duplicate wins, highest rowid replaced
+	upsert(row("a", "a3"))
+
+	rows, err := store.db.QueryContext(ctx, `
+		SELECT m.item_id, f.item_id || ':' || f.body
+		FROM intel_fts f LEFT JOIN intel_fts_rowid m ON m.fts_rowid = f.rowid`)
+	require.NoError(t, err)
+	defer rows.Close()
+	got := map[string]string{}
+	count := 0
+	for rows.Next() {
+		var id, content string
+		require.NoError(t, rows.Scan(&id, &content))
+		got[id] = content
+		count++
+	}
+	require.NoError(t, rows.Err())
+	require.Equal(t, 4, count)
+	require.Equal(t, map[string]string{"a": "a:a3", "b": "b:b1", "c": "c:c2", "d": "d:d1"}, got)
 }

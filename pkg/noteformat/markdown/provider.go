@@ -17,7 +17,7 @@ import (
 // primitives. It never reads files, resolves targets, or persists facts.
 type Provider struct{}
 
-var _ noteformat.Projector = Provider{}
+var _ noteformat.LinkProjector = Provider{}
 
 // New returns the built-in Markdown provider descriptor.
 func New() Provider {
@@ -49,8 +49,18 @@ func (Provider) Descriptor() noteformat.Descriptor {
 
 // Project produces unresolved authored facts from the sealed source snapshot.
 func (p Provider) Project(source noteformat.AuthoredSource) (noteformat.Projection, error) {
+	facts, diagnostics := projectFacts(source.Path().String(), string(source.Bytes()))
+	return p.projection(facts, diagnostics)
+}
+
+// ProjectLinks skips the structural parse and every fact link readers ignore.
+func (p Provider) ProjectLinks(source noteformat.AuthoredSource) (noteformat.Projection, error) {
 	content := string(source.Bytes())
-	facts, diagnostics := projectFacts(source.Path().String(), content)
+	frontmatter, diagnostics := projectFrontmatter(content)
+	return p.projection(linkReaderFacts(source.Path().String(), content, frontmatter), diagnostics)
+}
+
+func (p Provider) projection(facts noteformat.ProjectionFacts, diagnostics []noteformat.Diagnostic) (noteformat.Projection, error) {
 	descriptor := p.Descriptor()
 	projection, err := noteformat.NewProjectionWithFacts(
 		descriptor.ProviderVersion,
@@ -66,8 +76,7 @@ func (p Provider) Project(source noteformat.AuthoredSource) (noteformat.Projecti
 	return projection, nil
 }
 
-func projectFacts(notePath, content string) (noteformat.ProjectionFacts, []noteformat.Diagnostic) {
-	facts := noteformat.ProjectionFacts{}
+func projectFrontmatter(content string) (map[string]any, []noteformat.Diagnostic) {
 	frontmatter, frontmatterErr := markdownsyntax.ExtractFrontmatter(content)
 	diagnostics := make([]noteformat.Diagnostic, 0, 1)
 	if frontmatterErr != nil {
@@ -80,17 +89,28 @@ func projectFacts(notePath, content string) (noteformat.ProjectionFacts, []notef
 		})
 		frontmatter = nil
 	}
+	return frontmatter, diagnostics
+}
 
-	facts.Title = &noteformat.TitleFact{Value: markdownsyntax.TitleValue(notePath, content, frontmatter)}
+// linkReaderFacts are the facts Project and ProjectLinks share.
+func linkReaderFacts(notePath, content string, frontmatter map[string]any) noteformat.ProjectionFacts {
+	return noteformat.ProjectionFacts{
+		Title:           &noteformat.TitleFact{Value: markdownsyntax.TitleValue(notePath, content, frontmatter)},
+		Aliases:         aliasFacts(frontmatter),
+		Links:           linkFacts(content),
+		FragmentTargets: fragmentTargetFacts(content),
+	}
+}
+
+func projectFacts(notePath, content string) (noteformat.ProjectionFacts, []noteformat.Diagnostic) {
+	frontmatter, diagnostics := projectFrontmatter(content)
+	facts := linkReaderFacts(notePath, content, frontmatter)
 	facts.RootMetadata, diagnostics = appendRootMetadata(frontmatterWithTemporalProvenance(content, frontmatter), diagnostics)
-	facts.Aliases = aliasFacts(frontmatter)
 	facts.Tags = tagFacts(content, frontmatter)
 	facts.InlineProperties = inlinePropertyFacts(content)
-	facts.Links = linkFacts(content)
 	if strings.Contains(content, "]:") {
 		facts.RelativeLinkDefinitions = markdownsyntax.ExtractMarkdownReferenceDefinitions(content)
 	}
-	facts.FragmentTargets = fragmentTargetFacts(content)
 	facts.SearchRegions = searchRegions(content)
 	facts.Structure = mdstructure.Parse(notePath, content)
 	facts.Structure.Owners[0].Title = facts.Title

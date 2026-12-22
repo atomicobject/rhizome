@@ -12,6 +12,7 @@ import (
 
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/paths"
+	"github.com/atomicobject/rhizome/pkg/vault/ignore"
 	"github.com/bmatcuk/doublestar/v4"
 )
 
@@ -199,7 +200,7 @@ func (p *Plan) noteOwns(provider noteformat.Provider, rel paths.RelPath) bool {
 	descriptor := provider.Descriptor()
 	switch descriptor.OwnershipPolicy {
 	case noteformat.OwnershipDefault:
-		return p.mode == ClassicVault || p.matchesAnyInclude(rel, descriptor.Extensions)
+		return p.mode == ClassicVault || ignore.IsSystemContextPath(rel.String()) || p.matchesAnyInclude(rel, descriptor.Extensions)
 	case noteformat.OwnershipExplicitInclude:
 		return p.mode == CollectionVault && p.matchesExplicitInclude(rel, descriptor.Extensions)
 	default:

@@ -1,6 +1,7 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { draftText } from "../draftField";
 
 /** The page frame: the Agentic Engineering area pages and its spec and effort pages render here. */
 export const content = (page: Page) => page.frameLocator("iframe.experience-frame[data-shown]");
@@ -51,9 +52,9 @@ export async function draftedRequest(page: Page, scope: Locator, label: string) 
     .getByRole("complementary", { name: "Chat" })
     .getByRole("textbox", { name: "Message" });
 
-  await expect(message).not.toHaveValue("");
+  await expect.poll(() => draftText(message)).not.toBe("");
 
-  return message.inputValue();
+  return draftText(message);
 }
 
 // Review screenshots are opt-in. The theme loops exist only to capture both
