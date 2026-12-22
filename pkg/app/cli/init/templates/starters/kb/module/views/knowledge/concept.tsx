@@ -14,7 +14,7 @@ import { Rows3 } from "lucide-react";
 import { MarkdownDocument } from "@rhizome/kit/markdown";
 import { PageAction, TypeMark, opening } from "./leaves.tsx";
 import { objectKey } from "./lib/knowledge.ts";
-import { allOf, plural } from "./lib/labels.ts";
+import { allOf } from "./lib/labels.ts";
 import { noteBody } from "./lib/locators.ts";
 import { useNativeModelSnapshot } from "./lib/modeling.ts";
 import { conceptScopeQuery } from "./lib/queries.ts";
@@ -29,6 +29,7 @@ import { NOTE, NotePage, NoteView, claimRow, noteRow, placeRow, topicRow } from 
 import type { NotePart } from "./note-page.tsx";
 import {
   Body,
+  citationsNote,
   incompleteNote,
   label,
   readCitations,
@@ -152,9 +153,7 @@ function TopicPage({ own, path }: { own: Own; path: string }) {
   ];
   const short = [
     site && incompleteNote(site),
-    reads.data &&
-      !reads.data.complete &&
-      `Incomplete: ${plural(reads.data.unresolved.length, "claim")} did not resolve and ${plural(reads.data.errors.length, "read")} failed, so some cited sources may be missing.`,
+    citationsNote(reads.data, "some cited sources may be missing"),
   ].filter(Boolean);
   return (
     <NotePage
