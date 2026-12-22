@@ -38,7 +38,7 @@ export function FindingLeaf({
 }: {
   diagnostic: ValidationDiagnostic;
   actions: ValidationActionSnapshot[];
-  /** A newer result is loading, so this finding's repairs may be gone. */
+  /** A newer result is loading or could not be read, so this finding's repairs may be gone. */
   updating: boolean;
   /** The browser can review repairs; without a repair plan it only lists them. */
   canReview: boolean;
@@ -174,9 +174,7 @@ export function FindingLeaf({
           </p>
         )}
         {updating ? (
-          <p role="status">
-            Updating this finding. Repair actions will appear when current results load.
-          </p>
+          <p role="status">Repair actions will appear when current results load.</p>
         ) : actions.length ? (
           <div className="problems-repairs">
             {actions.map((action) => (
