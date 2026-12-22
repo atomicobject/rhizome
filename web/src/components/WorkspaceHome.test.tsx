@@ -539,6 +539,25 @@ describe("Home's answer", () => {
     expect(screen.queryByText("Nothing needs fixing.")).toBeNull();
   });
 
+  it("calls a clean result the last one read once a later read fails, and retries that read", async () => {
+    registerReads(mixed);
+    http.json("GET", "/api/v2/validate", checked(0));
+    const { queryClient } = renderHome();
+    expect(await screen.findByText("Nothing needs fixing.")).toBeVisible();
+
+    http.json("GET", "/api/v2/validate", { error: "boom" }, 500);
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.validation() }));
+    expect(await screen.findByText("The last check could not be read.")).toBeVisible();
+    expect(
+      screen.getByText(/From the last successful read: The check .* found nothing/),
+    ).toBeVisible();
+    expect(screen.queryByText("Nothing needs fixing.")).toBeNull();
+
+    http.json("GET", "/api/v2/validate", checked(0));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Nothing needs fixing.")).toBeVisible();
+  });
+
   it("says when the check cannot be read, and keeps every other block", async () => {
     registerReads(mixed);
     http.json("GET", "/api/v2/validate", { error: "boom" }, 500);

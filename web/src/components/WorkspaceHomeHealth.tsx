@@ -128,15 +128,19 @@ function verdictOf(
   const found = count > 0 ? `found ${plural(count, "problem")}` : "found nothing to fix";
   const before = at === null ? "" : `The check${when} ${found}.`;
 
+  // A result read earlier can be out of date by now.
+  if (check.isError)
+    return {
+      verdict: "The last check could not be read.",
+      mark: <Unsure />,
+      text: before
+        ? `From the last successful read: ${before}`
+        : "Home cannot say whether anything needs fixing.",
+      again: "Try again",
+    };
+
   if (!check.data)
-    return check.isError
-      ? {
-          verdict: "The last check could not be read.",
-          mark: <Unsure />,
-          text: "Home cannot say whether anything needs fixing.",
-          again: "Try again",
-        }
-      : { verdict: total === null ? "Loading this vault." : `${plural(total, "note")}.` };
+    return { verdict: total === null ? "Loading this vault." : `${plural(total, "note")}.` };
 
   switch (validationHealth(check.data)) {
     case "current_clean":
@@ -208,7 +212,7 @@ export function HomeAnswer({
     ? { verdict: "Indexing this vault.", text: "Its lists fill in when that is done." }
     : verdictOf(findings, home.total, now);
 
-  const clean = check.data && validationHealth(check.data) === "current_clean";
+  const clean = check.data && !check.isError && validationHealth(check.data) === "current_clean";
 
   // In a new vault, what is here matters more than a check that had little to find.
   if (home.fresh && whole && clean && !home.groups.length)
@@ -247,7 +251,7 @@ export function HomeAnswer({
             icon={RotateCw}
             disabled={refresh.busy}
             title={answer.again}
-            onClick={() => (check.data ? refresh.refresh() : void check.refetch())}
+            onClick={() => (check.isError ? void check.refetch() : refresh.refresh())}
           >
             {answer.again}
           </QuietButton>
