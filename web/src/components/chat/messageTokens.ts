@@ -8,9 +8,9 @@ export type MessageToken =
   | { kind: "file"; path: string; line?: string }
   | { kind: "citation"; citation: ChatCitation };
 
-// A skill name leads the message or carries a `-` or `:`, so "/tmp" in a
-// sentence stays prose.
-const SKILL = String.raw`(?<=^|\s)[$/](?<skill>[a-z][a-z0-9_.:-]*[a-z0-9])(?=\s|$)`;
+// A `/skill` leads its line or carries a `-` or `:`, so "/tmp" in a sentence
+// stays prose. Codex's `$skill` can stand anywhere.
+const SKILL = String.raw`(?<=^|\s)(?<sigil>[$/])(?<skill>[a-z][a-z0-9_.:-]*[a-z0-9])(?=\s|$)`;
 
 const FILE = String.raw`(?<=^|[\s(])(?<path>(?:[\w@.-]+\/)+[\w@.-]*\w\.[a-z][a-z0-9]{0,5})(?::(?<line>\d+))?(?=[\s),;:.!?]|$)`;
 
@@ -30,9 +30,10 @@ function wordTokens(text: string, leads: boolean): MessageToken[] {
   let from = 0;
 
   for (const match of text.matchAll(TOKENS)) {
-    const { skill, path, line } = match.groups ?? {};
+    const { sigil, skill, path, line } = match.groups ?? {};
+    const leadsLine = match.index ? text[match.index - 1] === "\n" : leads;
 
-    if (skill && !/[-:]/.test(skill) && !(leads && match.index === 0)) continue;
+    if (skill && sigil === "/" && !leadsLine && !/[-:]/.test(skill)) continue;
 
     if (match.index > from) tokens.push({ kind: "text", text: text.slice(from, match.index) });
 

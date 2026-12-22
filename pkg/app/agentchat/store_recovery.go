@@ -74,13 +74,6 @@ func (s *Store) StopTree(ctx context.Context, sessionID string, archive bool, ca
 		if err != nil {
 			return err
 		}
-		for _, id := range dequeued {
-			if id != 0 {
-				if err := appendMessageUpdate(ctx, tx, id, &stopped.events); err != nil {
-					return err
-				}
-			}
-		}
 		for _, turn := range turns {
 			outcome := snapshot[turn.id]
 			outcome.status, outcome.requestStatus = statusCancelled, statusCancelled
@@ -102,6 +95,14 @@ func (s *Store) StopTree(ctx context.Context, sessionID string, archive bool, ca
 			}
 			if err := appendStoppedTurn(ctx, tx, turn, "interrupted", "", &stopped.events); err != nil {
 				return err
+			}
+		}
+		// After their turn's end, so these messages show below it, not inside it.
+		for _, id := range dequeued {
+			if id != 0 {
+				if err := appendMessageUpdate(ctx, tx, id, &stopped.events); err != nil {
+					return err
+				}
 			}
 		}
 		if err := resolveRequests(ctx, tx, "r.session_id IN ("+subtreeCTE+"SELECT id FROM subtree) AND r.status = 'answering'",

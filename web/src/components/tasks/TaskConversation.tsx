@@ -173,8 +173,7 @@ export function TaskConversation({
   const retry = hasUnconfirmedSend(draft);
 
   const busy =
-    sending ||
-    thread.isSending ||
+    draft.delivery?.status === "sending" ||
     thread.turnRunning ||
     (thread.sessionQuery.data === undefined && Boolean(chat.session?.turnRunning));
 
@@ -335,7 +334,10 @@ export function TaskConversation({
             value={draft.text}
             onChange={(event) => setChatDraftText(key, event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              // 229: Safari ends a composition before the Enter that chose its text.
+              const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+
+              if (event.key === "Enter" && !event.shiftKey && !composing) {
                 event.preventDefault();
                 pressEnter();
               }

@@ -129,6 +129,21 @@ func TestSteerDroppedAfterAHeldResultEndsTheTurnUnread(t *testing.T) {
 	require.NoError(t, session.Stop())
 }
 
+// A failed result ends the chat's turn, so it waits like any other result.
+func TestSteerQueuedAtAFailedResultHoldsItsErrorToo(t *testing.T) {
+	script, session, done := startSteerableTurn(t)
+	sent := steerSent(t, script, session, "s1", "and then")
+	script.Push(resultMessage("error_max_turns", true))
+	requireRunning(t, done)
+	script.Push(lifecycle(sent.UUID, "started"))
+	script.Push(resultMessage("success", false))
+	require.NoError(t, <-done)
+	for _, event := range drainAvailable(session.Events()) {
+		require.NotEqual(t, harness.EventError, event.Kind)
+	}
+	require.NoError(t, session.Stop())
+}
+
 // Live evidence (claude 2.1.355): a plain interrupt leaves a queued steer to
 // run as a turn of its own, so Stop asks Claude to cancel queued prompts.
 func TestInterruptCancelsQueuedSteers(t *testing.T) {

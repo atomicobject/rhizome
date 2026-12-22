@@ -91,7 +91,8 @@ function describe(event: AgentEvent): Pick<StepLine, "kind" | "target" | "code">
 
   const name = toolName(event);
 
-  if (name === "page_text") return { kind: "read", target: "the page", code: false };
+  // Antigravity names it mcp_rhizome_session_page_text.
+  if (/(^|_)page_text$/.test(name)) return { kind: "read", target: "the page", code: false };
   const paths = stepPaths(event);
 
   if (/^(read|read_file|view)$/i.test(name) && paths.length)

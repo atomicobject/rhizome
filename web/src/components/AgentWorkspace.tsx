@@ -146,6 +146,7 @@ export function AgentWorkspace({
     sendingID,
     send,
     retry: retryTurn,
+    turnRunning,
   } = useAgentThread(selectedID, describeAgentPage, tree.applyEvent);
 
   // The root's own transcript; its CLI's subagents show as cards.
@@ -625,7 +626,7 @@ export function AgentWorkspace({
                     <Transcript
                       messages={messages}
                       events={events}
-                      running={isSending || Boolean(selectedSession?.turnRunning)}
+                      running={turnRunning || Boolean(selectedSession?.turnRunning)}
                       onRetry={selectedSession?.readOnly ? undefined : retryTurn}
                       subagents={{
                         byTurn: nodesByTurn(tree.nodes, selectedID),

@@ -44,18 +44,24 @@ export function upsertListedSession(queryClient: QueryClient, session: AgentSess
   });
 }
 
+type Timed = Pick<AgentEvent, "id" | "createdAt">;
+
+const byTime = (left: Timed, right: Timed) =>
+  new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime() || left.id - right.id;
+
 function mergeEvents(current: AgentEvent[], incoming: AgentEvent[]) {
+  const [last, next] = [current.at(-1), incoming[0]];
+
+  // A stream's events arrive in order, so a long chat need not sort for each.
+  if (last && next && incoming.length === 1 && byTime(last, next) < 0) return [...current, next];
+
   const byID = new Map<number, AgentEvent>();
 
   for (const event of current) byID.set(event.id, event);
 
   for (const event of incoming) byID.set(event.id, event);
 
-  return [...byID.values()].sort(
-    (left, right) =>
-      new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime() ||
-      left.id - right.id,
-  );
+  return [...byID.values()].sort(byTime);
 }
 
 // A stored message replaces the optimistic one for the same send.
@@ -79,11 +85,7 @@ function mergeMessages(current: AgentMessage[], incoming: AgentMessage[]) {
     byID.set(message.id, message);
   }
 
-  return [...byID.values()].sort(
-    (left, right) =>
-      new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime() ||
-      left.id - right.id,
-  );
+  return [...byID.values()].sort(byTime);
 }
 
 function isAgentEvent(value: unknown): value is AgentEvent {
@@ -160,6 +162,11 @@ export function useAgentThread(
       mounted.current = false;
     };
   }, []);
+
+  const clearStarted = useCallback(
+    (id: string) => setStartedID((current) => (current === id ? "" : current)),
+    [],
+  );
 
   describePageRef.current = describePage;
   onTreeEventRef.current = onTreeEvent;
@@ -282,7 +289,7 @@ export function useAgentThread(
           sessionID,
           (terminalEventsRef.current.get(sessionID) ?? 0) + 1,
         );
-        setStartedID((current) => (current === sessionID ? "" : current));
+        clearStarted(sessionID);
         updateSession(sessionID, { turnRunning: false });
         queryClient.invalidateQueries({ queryKey: queryKeys.agent.session(sessionID) });
       }
@@ -308,7 +315,22 @@ export function useAgentThread(
       removeListener();
       stop();
     };
-  }, [queryClient, sessionID, updateSession]);
+  }, [clearStarted, queryClient, sessionID, updateSession]);
+
+  /**
+   * Takes a send's or retry's reply, and reports whether its turn runs. The
+   * stream may already have said it ended.
+   */
+  const settle = (session: AgentSession, terminalsBefore: number) => {
+    const { turnRunning: _stale, ...settled } = session;
+    const turnEnded = (terminalEventsRef.current.get(session.id) ?? 0) !== terminalsBefore;
+
+    // A thread that unmounted while the reply was on its way stopped hearing
+    // the stream, so it cannot know the turn is still running.
+    updateSession(session.id, turnEnded || !mounted.current ? settled : session);
+
+    return !turnEnded && Boolean(session.turnRunning);
+  };
 
   /**
    * Sends to `targetID`, which may be a session created for this message.
@@ -352,16 +374,12 @@ export function useAgentThread(
 
     try {
       const response = await sendAgentMessage(targetID, content, parts);
-      const { turnRunning: _stale, ...settled } = response.session;
-      const turnEnded = (terminalEventsRef.current.get(targetID) ?? 0) !== terminalsBefore;
-      // A thread that unmounted while the reply was on its way stopped hearing
-      // the stream, so it cannot know the turn is still running.
-      updateSession(targetID, turnEnded || !mounted.current ? settled : response.session);
+      const turnRuns = settle(response.session, terminalsBefore);
 
       if (!mounted.current)
         void queryClient.invalidateQueries({ queryKey: queryKeys.agent.session(targetID) });
 
-      if (turnEnded || !response.session.turnRunning) setStartedID("");
+      if (!turnRuns) clearStarted(targetID);
     } catch (cause) {
       const snapshot = await getAgentSession(targetID).catch(() => undefined);
 
@@ -372,7 +390,7 @@ export function useAgentThread(
         updateSession(targetID, { turnRunning: false });
       }
 
-      setStartedID("");
+      clearStarted(targetID);
       setThread((current) => ({
         ...current,
         messages: current.messages.filter((message) => message !== optimistic),
@@ -402,9 +420,10 @@ export function useAgentThread(
 
   /** Runs a failed turn's message again. */
   const retry = async (turnID?: string) => {
+    const terminalsBefore = terminalEventsRef.current.get(sessionID) ?? 0;
     const { session } = await retryAgentTurn(sessionID, turnID);
 
-    updateSession(sessionID, session);
+    settle(session, terminalsBefore);
     await queryClient.invalidateQueries({ queryKey: queryKeys.agent.session(sessionID) });
   };
 

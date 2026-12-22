@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
 )
@@ -71,8 +72,11 @@ func (s *session) sendSteer(ctx context.Context, id, text string) error {
 	sessionID := s.sessionID
 	s.mu.Unlock()
 	params, _ := json.Marshal(promptParams{SessionID: sessionID, Prompt: []contentBlock{{Type: "text", Text: text}}})
-	// A failed write breaks the transport, whose reader then ends the turn.
 	if err := s.transport.Send(ctx, rpcMessage{JSONRPC: "2.0", ID: requestID, Method: "session/prompt", Params: params}); err != nil {
+		// agy will not answer it, so the turn must not wait for that.
+		s.mu.Lock()
+		s.prompts = slices.DeleteFunc(s.prompts, func(prompt openPrompt) bool { return prompt.id == string(requestID) })
+		s.mu.Unlock()
 		return classifyError(ctx, harness.ErrSteerRefused, err)
 	}
 	return nil
@@ -124,9 +128,10 @@ func (s *session) answerPrompt(message rpcMessage) bool {
 	ends := len(s.prompts) == 0 || response.StopReason == "cancelled"
 	if message.Error == nil {
 		s.takeLocked(answered.steer)
-		// agy answers a prompt early because it took the next one.
+		// agy answers a prompt early because it took the next one, unless Stop
+		// cancelled it.
 		for i := range s.prompts {
-			if s.prompts[i].steer != "" {
+			if s.prompts[i].steer != "" && response.StopReason != "cancelled" {
 				s.takeLocked(s.prompts[i].steer)
 				s.prompts[i].steer = ""
 				break

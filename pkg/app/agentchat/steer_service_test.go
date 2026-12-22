@@ -307,9 +307,12 @@ func TestSteerStopAllCancelsTheWaitingMessages(t *testing.T) {
 	stream, unsubscribe := chat.service.Subscribe(chat.sessionID)
 	defer unsubscribe()
 	require.NoError(t, chat.service.StopAll(chat.ctx, chat.sessionID))
+	stopped := false
 	for event := range stream {
+		stopped = stopped || event.Type == string(harness.EventTurnCompleted)
 		if event.Type == "message-updated" && event.Message.Content == "afterwards" {
 			require.False(t, event.Message.Queued)
+			require.True(t, stopped, "the message shows below the turn it waited for")
 			break
 		}
 	}
@@ -471,6 +474,22 @@ func TestRetryATurnTheAgentNeverStartedSendsTheMessageAsItWas(t *testing.T) {
 	_, err = service.Retry(ctx, created.Session.ID, "")
 	require.NoError(t, err)
 	require.Equal(t, "work", receive(t, fake.session.turns))
+}
+
+// The second try never reached the provider, but the first one did.
+func TestRetryAfterATryThatNeverStartedStillSaysItIsARetry(t *testing.T) {
+	chat := newSteerChat(t, false)
+	fail := func(cause error) {
+		chat.fake.session.turnResults <- cause
+		require.Eventually(t, func() bool { return !chat.service.turnRunning(chat.sessionID) }, 5*time.Second, time.Millisecond)
+	}
+	fail(errors.New("boom"))
+	for range 2 {
+		_, err := chat.service.Retry(chat.ctx, chat.sessionID, "")
+		require.NoError(t, err)
+		require.Contains(t, receive(t, chat.fake.session.turns), "[Rhizome retry]")
+		fail(harness.Phase(harness.ErrTurnStart, errors.New("mcp reload failed")))
+	}
 }
 
 func TestRetryWaitsForMessagesAlreadyQueued(t *testing.T) {

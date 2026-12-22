@@ -90,7 +90,8 @@ const fingerprint = (text: string, citations: ChatCitation[]) => JSON.stringify(
  * The draft after its text changed. Each mention moves with the text around
  * it, and one the edit touched becomes ordinary prose; a file goes with its
  * last mention, since its chip is all that shows it. An edit that restores a
- * deleted mention where it was, as undo does, brings it and its file back.
+ * deleted mention where it was, as undo does, brings it and its file back,
+ * and so does one that pastes or drops a file's reference elsewhere.
  * `caret` is where the edit left the caret, which places an edit beside
  * repeated characters.
  */
@@ -125,7 +126,7 @@ export function withText(draft: ChatDraft, text: string, caret?: number): ChatDr
     else if (citation) removed.push({ citation, at: prefix, offset: mention.start - prefix });
   }
 
-  let citations = draft.citations;
+  const citations = [...draft.citations];
 
   for (const entry of draft.removedMentions) {
     const tag = citationReference(entry.citation);
@@ -147,7 +148,27 @@ export function withText(draft: ChatDraft, text: string, caret?: number): ChatDr
     mentions.push({ citationId: entry.citation.id, start, end });
 
     if (!citations.some((citation) => citation.id === entry.citation.id))
-      citations = [...citations, entry.citation].sort((left, right) => left.number - right.number);
+      citations.push(entry.citation);
+  }
+
+  const files = new Map(
+    [...removed.map(({ citation }) => citation), ...citations].flatMap((citation) =>
+      citation.kind === "file" ? [[citation.id, citation]] : [],
+    ),
+  );
+
+  for (const file of files.values()) {
+    const tag = citationReference(file);
+    let start = text.indexOf(tag, prefix);
+
+    for (; start >= 0 && start + tag.length <= insertedEnd; start = text.indexOf(tag, start + 1)) {
+      const end = start + tag.length;
+
+      if (mentions.some((mention) => mention.start < end && mention.end > start)) continue;
+      mentions.push({ citationId: file.id, start, end });
+
+      if (!citations.some(({ id }) => id === file.id)) citations.push(file);
+    }
   }
 
   const mentioned = new Set(mentions.map((mention) => mention.citationId));
@@ -161,7 +182,9 @@ export function withText(draft: ChatDraft, text: string, caret?: number): ChatDr
   return {
     ...draft,
     text,
-    citations: citations.filter((citation) => !orphans.has(citation.id)),
+    citations: citations
+      .filter((citation) => !orphans.has(citation.id))
+      .sort((left, right) => left.number - right.number),
     mentions: mentions.sort((left, right) => left.start - right.start),
     uploads,
     removedMentions: removed,

@@ -28,6 +28,11 @@ describe("displayCommand", () => {
 });
 
 describe("summarizeSteps", () => {
+  it("names the page tool the same for every agent", () => {
+    for (const name of ["mcp__rhizome__page_text", "mcp_rhizome_session_page_text"])
+      expect(summarizeSteps([step("tool-call", { name })])).toBe("Read the page");
+  });
+
   it("counts each kind of step", () => {
     expect(
       summarizeSteps([

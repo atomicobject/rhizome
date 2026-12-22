@@ -133,6 +133,30 @@ func TestSteerWaitsForAnOpenApproval(t *testing.T) {
 	require.NoError(t, session.Stop())
 }
 
+func TestSteerBehindACancelledPromptIsNotRead(t *testing.T) {
+	script, session, done := startTurn(t, "1.6.1")
+	script.Push(toolStarts)
+	collect(session.Events(), harness.EventCommandExecution)
+	require.NoError(t, session.Steer(context.Background(), "a", "Say MANGO"))
+	script.Push(answersSent("3", "cancelled"))
+	require.NoError(t, <-done)
+	require.NotContains(t, order(collect(session.Events(), harness.EventTurnCompleted)), "read a")
+	require.NoError(t, session.Stop())
+}
+
+func TestSteerThatWasNotWrittenLeavesNothingToWaitFor(t *testing.T) {
+	script, session, done := startTurn(t, "1.6.1")
+	script.Push(toolStarts)
+	collect(session.Events(), harness.EventCommandExecution)
+	expired, cancel := context.WithCancel(context.Background())
+	cancel()
+	require.Error(t, session.Steer(expired, "a", "Say MANGO"))
+	script.Push(answersSent("3", "end_turn"))
+	require.NoError(t, <-done)
+	require.NotContains(t, order(collect(session.Events(), harness.EventTurnCompleted)), "read a")
+	require.NoError(t, session.Stop())
+}
+
 func TestSteerRefused(t *testing.T) {
 	script, session, _ := startTurn(t, "1.4.9")
 	script.Push(says("Rivers"))

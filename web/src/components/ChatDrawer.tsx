@@ -451,7 +451,7 @@ function ChatConversation() {
   // The store holds a send from the first keypress until it returns, so a
   // second Enter, even from a pane mounted meanwhile, cannot start a second
   // session or turn.
-  const running = ownSend || thread.isSending || thread.turnRunning;
+  const running = ownSend || thread.turnRunning;
   const empty = thread.messages.length === 0 && events.length === 0;
 
   // A session deleted on the Agent page, which archives it, starts over,

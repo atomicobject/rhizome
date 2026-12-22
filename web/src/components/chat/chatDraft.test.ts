@@ -127,6 +127,28 @@ describe("deleting a reference's chip", () => {
     expect(undone.citations.map((citation) => citation.id)).toEqual(["f"]);
   });
 
+  it("moves a file with its chip through a cut and a paste, and through one drag", () => {
+    const cut = withText(attached(), "Read  now", 5);
+    const pasted = withText(cut, "Read  now📎 plan.pdf [1]", 24);
+
+    expect(linked(pasted)).toEqual(["📎 plan.pdf [1]"]);
+    expect(pasted.citations.map(({ id }) => id)).toEqual(["f"]);
+
+    const dragged = withText(attached(), "Read  now📎 plan.pdf [1]", 24);
+
+    expect(linked(dragged)).toEqual(["📎 plan.pdf [1]"]);
+    expect(dragged.citations.map(({ id }) => id)).toEqual(["f"]);
+  });
+
+  it("keeps a file while a copy of its chip remains", () => {
+    const copied = withText(attached(), "Read 📎 plan.pdf [1] now📎 plan.pdf [1]", 39);
+    expect(copied.mentions).toHaveLength(2);
+    const first = withText(copied, "Read  now📎 plan.pdf [1]", 5);
+
+    expect(linked(first)).toEqual(["📎 plan.pdf [1]"]);
+    expect(first.citations).toHaveLength(1);
+  });
+
   it("keeps a quote whose chip was deleted, attached above the text, and relinks it on undo", () => {
     const draft = insert(withText(attach(EMPTY_DRAFT, "A"), "See  please"), "A", 4);
     const deleted = withText(draft, "See  please", 4);

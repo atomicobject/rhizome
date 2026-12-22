@@ -48,7 +48,7 @@ function FailureNote({ event, onRetry }: { event: AgentEvent; onRetry?: () => Pr
   const text = event.content?.trim() || event.result?.reason?.trim() || raw || "The agent stopped.";
 
   return (
-    <div className="failure-note" role="alert">
+    <div className="failure-note" role={onRetry ? "alert" : undefined}>
       <CircleAlert aria-hidden="true" />
       <div>
         <p>{text}</p>
@@ -139,8 +139,12 @@ function SpanHead({
 
   if (working)
     return (
-      <p className="turn-head" role="status" aria-label="Working">
-        {spent ? `Working for ${spent}` : "Working…"}
+      <p className="turn-head">
+        {/* Announced once, not on every tick of the clock. */}
+        <span className="sr-only" role="status" aria-label="Working">
+          Working
+        </span>
+        <span aria-hidden="true">{spent ? `Working for ${spent}` : "Working…"}</span>
       </p>
     );
 
@@ -240,7 +244,9 @@ export function Transcript({
             outcomes={outcomes}
             subagents={subagents}
             onRetry={
-              onRetry && latest && turn.failed && !running ? () => onRetry(turn.turnId) : undefined
+              onRetry && latest && turn.failed && !running && !queued.length
+                ? () => onRetry(turn.turnId)
+                : undefined
             }
           />
         ))}

@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  addChatCitations,
   chatDraftKey,
   chatPaneDraftKey,
   closeSidebarTab,
@@ -16,6 +17,8 @@ import {
   selectSidebarTab,
   setChatDraft,
   setChatDraftText,
+  settleChatSubmission,
+  takeChatSubmission,
   updateSidebarTabTitle,
   useChatPane,
   useEnterToSend,
@@ -143,6 +146,19 @@ describe("Enter while another message is on its way", () => {
 
     hook.rerender({ draftKey: "task:a:future", inFlight: true });
     hook.rerender({ draftKey: "task:a:future", inFlight: false });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("does not send again a message Stop put back", () => {
+    addChatCitations("session:one", [
+      { kind: "quote", label: "A", text: "a", source: { kind: "note", title: "A", route: "/a" } },
+    ]);
+    const submission = takeChatSubmission("session:one")!;
+    const { hook, send } = press("session:one");
+
+    act(() => settleChatSubmission(submission, false));
+    hook.rerender({ draftKey: "session:one", inFlight: false });
+    expect(readChatDraft("session:one").citations).toHaveLength(1);
     expect(send).not.toHaveBeenCalled();
   });
 

@@ -113,6 +113,22 @@ describe("AgentComposer", () => {
     expect(draftText(field)).toBe("Use  please");
   });
 
+  it("keeps the focus on a chip that opens", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonReply({ name: "a.txt", size: 1, path: ".rhizome/agent/attachments/id/a.txt" }),
+    );
+    renderWithQueryClient(<AgentComposer {...props} />);
+    const field = screen.getByRole("textbox", { name: "Message" });
+
+    fireEvent.paste(field, { clipboardData: { files: [new File(["x"], "a.txt")] } });
+    const chip = await within(field).findByRole("button", { name: "Citation 1: a.txt" });
+
+    act(() => chip.focus());
+    fireEvent.click(chip);
+    expect(chip).toHaveAttribute("aria-expanded", "true");
+    expect(chip).toHaveFocus();
+  });
+
   it("removes a file with its chip in one Backspace, and undo brings both back", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       jsonReply({ name: "a.txt", size: 1, path: ".rhizome/agent/attachments/id/a.txt" }),

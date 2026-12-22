@@ -365,7 +365,7 @@ func (s *session) dispatch(msg message) {
 	if complete && !isChild && len(s.steers) > 0 {
 		var rest []harness.Event
 		for _, event := range events {
-			if event.Kind == harness.EventTurnCompleted {
+			if event.Kind == harness.EventTurnCompleted || event.Kind == harness.EventError {
 				s.held = append(s.held, event)
 			} else {
 				rest = append(rest, event)

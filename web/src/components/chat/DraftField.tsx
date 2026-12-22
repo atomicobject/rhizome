@@ -283,6 +283,8 @@ export function DraftField({
       });
       view.dispatch({ effects: historySlot.reconfigure(history()) });
       shown.current.key = draftKey;
+      // The new text can drop chips that the new draft has too.
+      shown.current.chips = "";
     }
 
     const chipsKey = JSON.stringify([chips, openID]);

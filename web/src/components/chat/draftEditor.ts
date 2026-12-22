@@ -52,23 +52,35 @@ class ChipWidget extends WidgetType {
 
   toDOM() {
     const button = document.createElement("button");
-    const look = this.look.cloneNode(true);
-    const label = look instanceof Element ? look.querySelector(".inline-chip__label") : null;
 
     button.type = "button";
     button.className = "draft-chip";
+    button.append(this.look.cloneNode(true));
+    this.label(button);
+
+    return button;
+  }
+
+  /** Keeps the button, and so its focus, when the chip opens or closes. */
+  updateDOM(dom: HTMLElement, _view: EditorView, from: this) {
+    if (from.chip.kind !== this.chip.kind) return false;
+    this.label(dom);
+
+    return true;
+  }
+
+  private label(button: HTMLElement) {
+    const label = button.querySelector(".inline-chip__label");
+
     button.dataset.chip = this.chip.id;
+    button.title = this.chip.title;
     button.setAttribute("aria-label", this.chip.name);
     button.setAttribute("aria-expanded", String(Boolean(this.controls)));
 
     if (this.controls) button.setAttribute("aria-controls", this.controls);
-
-    if (this.chip.title) button.title = this.chip.title;
+    else button.removeAttribute("aria-controls");
 
     if (label) label.textContent = this.chip.label;
-    button.append(look);
-
-    return button;
   }
 }
 

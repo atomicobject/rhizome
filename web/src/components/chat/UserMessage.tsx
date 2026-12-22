@@ -70,7 +70,7 @@ export function UserMessage({
                       className="inline-chip-link"
                       aria-label={citationName(token.citation)}
                       aria-expanded={token.citation.id === openID}
-                      aria-controls={panelID}
+                      aria-controls={token.citation.id === openID ? panelID : undefined}
                       onClick={() => toggle(token.citation)}
                     >
                       <InlineChip kind={token.citation.kind} label={token.citation.label} />

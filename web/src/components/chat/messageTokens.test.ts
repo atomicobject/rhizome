@@ -15,6 +15,13 @@ describe("messageTokens", () => {
     ]);
   });
 
+  it("finds a skill that leads a later line, and Codex's anywhere", () => {
+    expect(named("Then this:\n/fix it with $tdd please")).toEqual([
+      { kind: "skill", name: "fix" },
+      { kind: "skill", name: "tdd" },
+    ]);
+  });
+
   it("leaves prose, folders, and web addresses alone", () => {
     expect(named("Look in /tmp and at https://example.com/a/b.html and/or 1/2")).toEqual([]);
   });
