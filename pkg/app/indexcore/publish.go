@@ -3,7 +3,6 @@ package indexcore
 import (
 	"context"
 	"fmt"
-	"slices"
 	"time"
 
 	anchors "github.com/atomicobject/rhizome/pkg/anchors"
@@ -430,26 +429,16 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	ontologyQueue := newOntologyDeltaDirtyMarker(store, writer, request, result.Notes.ChangedPaths, result.Notes.DeletedPaths, tickets, &markedOntologyGlobal)
 	err = indexingperf.RunPhase(ctx, "sync_ontology", func(ctx context.Context) error {
 		var err error
-		if len(inPlace.paths) > 0 && slices.Equal(ontologyChanged, inPlace.paths) && len(result.Notes.DeletedPaths) == 0 {
-			result.Ontology, err = ontology.SyncPublishedNoteEdits(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, ontologyQueue, inPlace.paths, inPlace.relinked)
-		} else {
-			result.Ontology, err = ontology.SyncPublishedPathsWithOptions(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, ontologyQueue, ontologyChanged, result.Notes.DeletedPaths, ontology.SyncOptions{
-				RetiredRoots: d.retiredOntologyRoots(),
-				ForceRebind:  d.Recovery,
-			})
-		}
+		result.Ontology, err = inPlace.syncOntology(ctx, request, d, store, ontologyQueue, ontologyChanged, result.Notes.DeletedPaths)
 		return err
 	})
 	if err != nil {
 		return result, fmt.Errorf("sync structural ontology: %w", err)
 	}
 	ontologyQueue.applyChangedPaths(&result)
-	// Open views of these notes must refresh, though their rows are unchanged.
-	referencing, err := notesReferencing(ctx, store, inPlace.redisplayed)
-	if err != nil {
+	if err := inPlace.reportReferencingNotes(ctx, store, &result); err != nil {
 		return result, err
 	}
-	result.Notes.ChangedPaths = mergePaths(result.Notes.ChangedPaths, referencing)
 	if err := writer.FlushAndWait(ctx); err != nil {
 		return result, err
 	}

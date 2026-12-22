@@ -11,9 +11,11 @@ import (
 	anchors "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/noteownership"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
+	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	sqlite "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/notediscovery"
+	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
 const maxInPlaceRefreshBatch = 64
@@ -159,33 +161,45 @@ func fragmentTargets(rows []sqlite.NoteFragmentTargetRow) map[string][]string {
 	return out
 }
 
-// notesReferencing lists the notes that link to or from paths, by any link or
-// typed relation. They can display those notes' titles and content.
-func notesReferencing(ctx context.Context, store *sqlite.Store, paths []string) ([]string, error) {
-	if len(paths) == 0 {
-		return nil, nil
+func (r inPlaceRefresh) syncOntology(ctx context.Context, request Request, d Discovery, store *sqlite.Store, queue ontology.DeltaWriteQueue, changed, deleted []string) (*ontology.SyncResult, error) {
+	if len(r.paths) > 0 && slices.Equal(changed, r.paths) && len(deleted) == 0 {
+		return ontology.SyncPublishedNoteEdits(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, queue, r.paths, r.relinked)
 	}
-	links, err := store.GraphDocEdgesWithConfidenceForPaths(ctx, paths)
-	if err != nil {
-		return nil, err
+	return ontology.SyncPublishedPathsWithOptions(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, queue, changed, deleted, ontology.SyncOptions{
+		RetiredRoots: d.retiredOntologyRoots(),
+		ForceRebind:  d.Recovery,
+	})
+}
+
+// reportReferencingNotes adds the notes that link to or from a redisplayed
+// note, by any link or typed relation. They can display its title and content,
+// so open views of them must refresh, though their rows are unchanged.
+func (r inPlaceRefresh) reportReferencingNotes(ctx context.Context, store *sqlite.Store, result *Result) error {
+	if len(r.redisplayed) == 0 {
+		return nil
 	}
-	relations, err := store.OntologyEdgesForPaths(ctx, paths, false, "", 0)
+	links, err := store.GraphDocEdgesWithConfidenceForPaths(ctx, r.redisplayed)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	out, err := store.OntologyNodeLinkDependencySources(ctx, paths, nil)
+	relations, err := store.OntologyEdgesForPaths(ctx, r.redisplayed, false, "", 0)
 	if err != nil {
-		return nil, err
+		return err
+	}
+	referencing, err := store.OntologyNodeLinkDependencySources(ctx, r.redisplayed, nil)
+	if err != nil {
+		return err
 	}
 	for _, link := range links {
 		if link.Kind == sqlite.GraphDocEdgeKindWikilink || link.Kind == sqlite.GraphDocEdgeKindMarkdownLink {
-			out = append(out, link.SrcPath, link.DstPath)
+			referencing = append(referencing, link.SrcPath, link.DstPath)
 		}
 	}
 	for _, relation := range relations {
-		out = append(out, relation.SrcPath, relation.DstPath)
+		referencing = append(referencing, relation.SrcPath, relation.DstPath)
 	}
-	return out, nil
+	result.Notes.ChangedPaths = mergePaths(result.Notes.ChangedPaths, referencing)
+	return nil
 }
 
 // ontologyDeltaDirtyMarker wraps Writer as an ontology.DeltaWriteQueue so any
