@@ -40,5 +40,5 @@ func TestSessionPassesMaximumMCPTimeoutToClaude(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, session.Stop())
-	require.Equal(t, []string{"MODE=test", "MCP_TOOL_TIMEOUT=2001"}, env)
+	require.Equal(t, claudeEnv("MODE=test", "MCP_TOOL_TIMEOUT=2001"), env)
 }

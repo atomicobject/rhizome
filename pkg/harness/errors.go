@@ -18,6 +18,7 @@ var (
 	ErrCommandFailed   = errors.New("harness command failed")
 	ErrSchemaMismatch  = errors.New("harness schema mismatch")
 	ErrUnsupported     = errors.New("harness unsupported")
+	ErrSteerRefused    = errors.New("harness steer refused")
 )
 
 type PhaseError struct {

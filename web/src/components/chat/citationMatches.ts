@@ -309,16 +309,23 @@ export function findOnPage(citation: ChatCitation, panel?: Element): Found {
 export function findMessage(citation: ChatCitation): Found {
   const { sessionId = "", messageId = "" } = citation.source;
 
-  const message = [...document.querySelectorAll<HTMLElement>("[data-cite-message-id]")].find(
+  // A reply shows in parts, with the agent's work between them.
+  const parts = [...document.querySelectorAll<HTMLElement>("[data-cite-message-id]")].filter(
     (element) =>
       element.dataset.citeSessionId === sessionId &&
       element.dataset.citeMessageId === messageId &&
       readable(element),
   );
 
+  const message = parts.at(-1);
+
   if (!message) return { kind: "gone" };
-  const quote = findText(message, citation);
 
   // The message is the source; the quote in it is a best effort.
-  return quote.kind === "here" ? quote : { kind: "here", element: message };
+  return (
+    parts.map((part) => findText(part, citation)).find(({ kind }) => kind === "here") ?? {
+      kind: "here",
+      element: message,
+    }
+  );
 }

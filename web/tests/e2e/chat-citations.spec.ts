@@ -1,5 +1,6 @@
 import { expect, test } from "./fixtures";
 import { chooseView } from "./workspaceView";
+import { draftText } from "../draftField";
 
 test("a draft from a deleted conversation can be sent separately from a new chat draft", async ({
   page,
@@ -26,12 +27,12 @@ test("a draft from a deleted conversation can be sent separately from a new chat
   await page.getByRole("button", { name: "Confirm delete " + oldTitle }).click();
   await expect(oldChat).toHaveCount(0);
   await page.getByRole("button", { name: "Open unsent draft", exact: true }).click();
-  await expect(input).toHaveValue("Review the new item");
+  await expect.poll(() => draftText(input)).toBe("Review the new item");
   await page.getByRole("button", { name: "Open draft “Review the older item”" }).click();
   const chatIDs = new Set<string>();
 
   for (const text of ["Review the older item", "Review the new item"]) {
-    await expect(input).toHaveValue(text);
+    await expect.poll(() => draftText(input)).toBe(text);
 
     const sent = page.waitForResponse(
       (response) => response.request().method() === "POST" && response.url().endsWith("/messages"),

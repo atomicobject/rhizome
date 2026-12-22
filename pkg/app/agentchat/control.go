@@ -14,6 +14,10 @@ func (s *Service) Interrupt(ctx context.Context, sessionID string) error {
 	live := s.live[sessionID]
 	running := live != nil && live.running
 	beforeStart := running && !live.turn.started
+	var turnID string
+	if running {
+		turnID = live.turn.record.providerID
+	}
 	if beforeStart {
 		live.turn.interrupted = true
 		live.turn.cancel()
@@ -34,7 +38,7 @@ func (s *Service) Interrupt(ctx context.Context, sessionID string) error {
 	event := Event{
 		SessionID: sessionID,
 		Type:      "interrupt-requested",
-		Result:    &EventResult{Status: "requested"},
+		Result:    &EventResult{Status: "requested", TurnID: turnID},
 	}
 	err := s.persistAndPublish(s.ctx, event)
 	if err != nil {
@@ -47,11 +51,17 @@ func (s *Service) sendTurn(session Session, live *liveSession, turn *turnState, 
 	defer turn.cancel()
 	defer close(turn.sendDone)
 	err := live.session.SetModel(turn.ctx, turn.model, turn.effort)
+	if err == nil {
+		// Before the check below, so a Stop during the write still stops it.
+		err = s.store.MarkDispatched(turn.ctx, turn.record.id)
+	}
+	live.steering.Lock()
 	s.mu.Lock()
 	interrupted := turn.interrupted
 	turn.started = !interrupted && live.turn == turn
 	started := turn.started
 	s.mu.Unlock()
+	live.steering.Unlock()
 	if interrupted {
 		s.endInterruptedTurn(session.ID, live, turn)
 		return
@@ -59,10 +69,8 @@ func (s *Service) sendTurn(session Session, live *liveSession, turn *turnState, 
 	if !started {
 		return
 	}
-	if err == nil && turn.record.trigger == deliveryTrigger {
-		err = s.store.MarkDispatched(turn.ctx, turn.record.id)
-	}
-	if err == nil {
+	sent := err == nil
+	if sent {
 		err = live.session.SendTurn(turn.ctx, content)
 	}
 	if errors.Is(err, harness.ErrTransportClosed) {
@@ -78,15 +86,17 @@ func (s *Service) sendTurn(session Session, live *liveSession, turn *turnState, 
 		// No provider turn id means the harness refused the turn (Codex can
 		// fail reloading MCP before starting it).
 		s.mu.Lock()
-		notStarted := turn.record.providerID == ""
+		notStarted, turnID := turn.record.providerID == "", turn.record.eventID()
 		s.mu.Unlock()
-		outcome := turnOutcome{status: statusFailed, failure: err.Error(), requestStatus: statusCancelled, notStarted: notStarted}
-		finished, woken := s.finishLiveTurn(live, turn, outcome)
+		outcome := turnOutcome{status: statusFailed, failure: err.Error(), requestStatus: statusCancelled, notStarted: notStarted,
+			refused: !sent || errors.Is(err, harness.ErrTurnStart)}
+		finished, woken := s.finishLiveTurn(live, turn, outcome, failedEnd(session.ID, turnID))
 		if finished && s.ctx.Err() == nil {
-			s.persistHarnessError(session.ID, session.Harness, err)
-			if turn.record.trigger != deliveryTrigger {
-				s.wakeSession(woken)
-			} else if notStarted {
+			if !s.errorShown(turn) {
+				s.persistHarnessError(session.ID, turnID, session.Harness, err)
+			}
+			s.wakeAfterFailure(turn.record, woken)
+			if turn.record.trigger == deliveryTrigger && notStarted {
 				s.retryDelivery(session.ID, turn.record.stopGeneration)
 			}
 			s.wakeParent(woken)
@@ -129,14 +139,12 @@ func (s *Service) retryDelivery(sessionID string, generation int) {
 // with the events a harness interrupt would leave.
 func (s *Service) endInterruptedTurn(sessionID string, live *liveSession, turn *turnState) {
 	turnID := turn.record.id
-	finished, woken := s.finishLiveTurn(live, turn, turnOutcome{status: statusCancelled, requestStatus: statusCancelled},
+	finished, woken := s.finishLiveTurn(live, turn, turnOutcome{status: statusCancelled, requestStatus: statusCancelled, notStarted: true, refused: true},
 		Event{SessionID: sessionID, Type: "interrupt-requested", Result: &EventResult{Status: "requested", TurnID: turnID}},
 		Event{SessionID: sessionID, Type: string(harness.EventTurnCompleted), Result: &EventResult{Status: "interrupted", TurnID: turnID}},
 	)
 	if finished {
-		if turn.record.trigger != deliveryTrigger {
-			s.wakeSession(woken)
-		}
+		s.wakeAfterFailure(turn.record, woken)
 		s.wakeParent(woken)
 	}
 }

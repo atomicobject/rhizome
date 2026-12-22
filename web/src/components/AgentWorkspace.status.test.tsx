@@ -9,83 +9,43 @@ import { capabilities, readyStatus, setup } from "./AgentWorkspace.test-support"
 describe("AgentWorkspace harness status", () => {
   const http = withFakeFetch();
 
-  it.each<[string, AgentHarnessStatus, string]>([
-    [
-      "not installed",
-      {
-        installed: false,
-        loggedIn: false,
-        lastError: "exec: codex: executable file not found",
-        capabilities,
-      },
-      "Install the Codex CLI to use chat.",
-    ],
-    [
-      "not logged in",
-      {
-        installed: true,
-        loggedIn: false,
-        loginHint: "codex login --device-auth",
-        capabilities,
-      },
-      "Login required",
-    ],
-    [
-      "probe error before login",
-      {
-        installed: true,
-        loggedIn: false,
-        version: "0.149.0",
-        lastError: "codex 0.149.0 is older than minimum 0.150.0",
-        loginHint: "codex login",
-        capabilities,
-      },
-      "codex 0.149.0 is older than minimum 0.150.0",
-    ],
-    ["ready", readyStatus, "Codex · Ready"],
-    [
-      "degraded",
-      {
-        ...readyStatus,
-        lastError: "status probe timed out",
-      },
-      "status probe timed out",
-    ],
-  ])("renders the %s harness state", async (_name, status, expected) => {
+  const signedOut = {
+    installed: true,
+    loggedIn: false,
+    loginHint: "codex login --device-auth",
+    capabilities,
+  };
+
+  const renderWith = (status: AgentHarnessStatus) => {
     setup(http, { status });
     render(<AgentWorkspace />);
+  };
 
-    const heading = await screen.findByRole("heading", { name: "Rhizome agent" });
-    await waitFor(() => expect(heading.closest("header")).toHaveTextContent(expected));
+  it("links a missing agent's install steps, never the raw error", async () => {
+    const lastError = "exec: codex: executable file not found";
 
-    // The version and account sit in the title's info tip, not on the line.
-    if (status.account) {
-      expect(screen.getByRole("button", { name: "About this page" })).toHaveAccessibleDescription(
-        expect.stringContaining(status.account),
-      );
-      expect(
-        heading.parentElement?.querySelector(".view-header__fact")?.textContent ?? "",
-      ).not.toContain(status.account);
-    }
+    renderWith({ installed: false, loggedIn: false, lastError, capabilities });
+    expect(await screen.findByText(/Codex isn't installed/)).toBeVisible();
+    expect(screen.getByRole("status", { hidden: true })).not.toHaveTextContent(lastError);
+  });
 
-    // A signed-out agent's notice gives the command to copy; one whose probe
-    // failed shows no notice, since the server still runs it.
-    if (status.loginHint && !status.lastError) {
-      const command = screen.getByText(status.loginHint);
-      expect(command).toBeVisible();
-      expect(command.tagName).toBe("CODE");
-      expect(screen.getByRole("button", { name: `Copy ${status.loginHint}` })).toBeVisible();
-      expect(screen.getByText(/Codex is signed out/)).toBeVisible();
-    }
+  it("gives a signed-out agent's login command to copy", async () => {
+    renderWith(signedOut);
+    expect(await screen.findByText(/Codex is signed out/)).toBeVisible();
+    expect(screen.getByText(signedOut.loginHint).tagName).toBe("CODE");
+    expect(screen.getByRole("button", { name: `Copy ${signedOut.loginHint}` })).toBeVisible();
+  });
 
-    // A missing agent's notice links the install steps, never the raw error.
-    if (!status.installed) {
-      expect(screen.getByText(/Codex isn't installed/)).toBeVisible();
-      expect(screen.queryByText(status.lastError ?? "")).toBeNull();
-    }
+  it.each<[string, AgentHarnessStatus]>([
+    ["before login", { ...signedOut, lastError: "codex 0.149.0 is older than minimum 0.150.0" }],
+    ["once ready", { ...readyStatus, lastError: "status probe timed out" }],
+  ])("keeps a failed status check %s behind the info mark", async (_name, status) => {
+    renderWith(status);
+    const about = await screen.findByRole("button", { name: "About this page" });
 
-    if (status.installed && status.lastError && status.loginHint) {
-      expect(screen.queryByText(status.loginHint)).not.toBeInTheDocument();
-    }
+    await waitFor(() =>
+      expect(about).toHaveAccessibleDescription(expect.stringContaining(status.lastError ?? "")),
+    );
+    expect(screen.queryByText(signedOut.loginHint)).not.toBeInTheDocument();
   });
 });

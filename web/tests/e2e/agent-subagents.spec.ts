@@ -6,6 +6,7 @@
 // own subagent whose summary is "Native done".
 import { isJsonObject, isString } from "../../src/api/parse";
 import { expect, type Page, test } from "./fixtures";
+import { draftText } from "../draftField";
 
 // The suite shares one server, and the Agent journey expects an empty session
 // list; archiving a root also stops its subagents.
@@ -226,5 +227,5 @@ test("the right pane's Chat shows subagents in a strip and opens one in place", 
   await expect(pane.getByRole("textbox", { name: "Message" })).toBeVisible();
 
   await pane.locator(".subagent-block").getByRole("button", { name: "Check links" }).click();
-  await expect(pane.getByLabel("Message to subagent")).toHaveValue("draft kept");
+  await expect.poll(() => draftText(pane.getByLabel("Message to subagent"))).toBe("draft kept");
 });

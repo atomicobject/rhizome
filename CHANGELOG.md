@@ -27,6 +27,9 @@
 - `rzm init` no longer deletes text after a mention of an old Rhizome heading in `AGENTS.md` or `CLAUDE.md`.
 - Agentic Engineering status no longer reads "Approval pending" as an approved plan or suggests work from an archived effort. It no longer calls a pull request ready while another effort in it is open, says checks pass when none were reported, or credits a pushed commit's checks to later local work.
 - `rzm tasks start` now applies a task's `deny` list in Claude Code, and refuses to start the task in Codex, which cannot enforce it.
+- Agent chat is quieter and looks the same on the Agent page, in the side pane, and in Tasks. An agent's reasoning and tool calls fold into one line between its messages when it finishes, and open with a click. Skills, files, and quotes are chips in the message box and in sent messages. Token counts are gone.
+- You can send a message while an agent works. Claude Code, Codex, and Antigravity read it during the turn when they can. Otherwise it waits and runs next.
+- When a turn fails, the chat shows the reason as a reply with a Retry button.
 
 ## [v0.60.0] - 2026-12-21
 

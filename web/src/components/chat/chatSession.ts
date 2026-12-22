@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
 import { ApiError } from "../../api/client";
 import { createAgentSession, uploadAgentAttachment } from "../../api/internalAgentClient";
@@ -198,6 +198,15 @@ export function openSidebarTab({
     selectSidebarTab(existing.id);
 
     return existing.id;
+  }
+
+  const { activeTabID, activeDraftKey, sessionID: activeSessionID } = current();
+
+  // A chat opens in place of a new one nothing was typed in.
+  if (sessionID && !activeSessionID && isDraftBlank(readChatDraft(activeDraftKey))) {
+    promoteSidebarTab(activeTabID, sessionID, title);
+
+    return activeTabID;
   }
 
   const id = mintID();
@@ -475,9 +484,12 @@ export function moveChatDraft(from: string, to: string): string {
 
   if (drafts.has(to)) return from;
   const next = new Map(drafts);
+  // The field's undo history stays behind, so nothing can restore a deleted mention.
+  const moved = moving.removedMentions.length ? { ...moving, removedMentions: [] } : moving;
 
   next.delete(from);
-  next.set(to, moving);
+
+  if (!isDraftBlank(moved)) next.set(to, moved);
 
   // Starting the conversation frees the composer for the other unsent message.
   if (from === chatDraftKey("")) {
@@ -648,6 +660,36 @@ export function cancelChatSend(): boolean {
   update({ sending: false });
 
   return true;
+}
+
+/**
+ * Sends for Enter. While another message is still on its way, which takes as
+ * long as the agent takes to start, it waits and then sends this draft, unless
+ * the person has changed the draft, gone to another draft, or the earlier
+ * message came back.
+ */
+export function useEnterToSend(draftKey: string, inFlight: boolean, send: () => void) {
+  const draft = useChatDraft(draftKey);
+  const held = useRef<Pick<ChatDraft, "text" | "citations"> & { key: string }>(undefined);
+
+  useEffect(() => {
+    if (held.current === undefined || inFlight) return;
+    const { key, text, citations } = held.current;
+
+    // A new chat's draft moves to the chat's own key; one left behind stays.
+    const old = readChatDraft(key);
+    const left = key !== draftKey && old.text === text && old.citations === citations;
+
+    held.current = undefined;
+
+    if (!left && draft.text === text && draft.citations === citations && !draft.delivery) send();
+  });
+
+  return () => {
+    if (!inFlight) send();
+    else if (!isDraftEmpty(draft))
+      held.current = { key: draftKey, text: draft.text, citations: draft.citations };
+  };
 }
 
 export function endChatSend(id: number) {

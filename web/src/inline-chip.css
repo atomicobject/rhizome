@@ -1,0 +1,37 @@
+/* A skill, file, or citation inside running text (InlineChip.tsx): colored
+   ink and an icon, never a filled pill, so it sits in a sentence. */
+.inline-chip {
+  --chip-ink: var(--info-ink);
+  display: inline-flex;
+  max-width: 100%;
+  align-items: baseline;
+  gap: 0.22em;
+  color: var(--chip-ink);
+  font-weight: 500;
+  line-height: normal;
+  vertical-align: baseline;
+}
+
+.inline-chip--skill {
+  --chip-ink: var(--type-7-ink);
+}
+
+.inline-chip svg {
+  flex: none;
+  align-self: center;
+  width: 1em;
+  height: 1em;
+}
+
+.inline-chip__label {
+  min-width: 0;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(button, a):hover > .inline-chip .inline-chip__label,
+:is(button, a).inline-chip:hover .inline-chip__label {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}

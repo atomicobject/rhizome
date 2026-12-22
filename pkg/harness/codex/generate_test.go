@@ -12,6 +12,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/harness"
 	"github.com/atomicobject/rhizome/pkg/harness/harnesstest"
 	"github.com/atomicobject/rhizome/pkg/harness/internal/command"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 	"github.com/stretchr/testify/require"
 )
 
@@ -124,7 +125,7 @@ func TestGenerateRunsSandboxedEphemeralTurn(t *testing.T) {
 	require.True(t, os.IsNotExist(err), "the temporary catalog directory must be removed")
 
 	require.Equal(t, []string{"initialize", "initialized", "config/read", "thread/start", "turn/start"}, transcriptMethods(t, script.Writes()))
-	require.JSONEq(t, `{"clientInfo":{"name":"rhizome","title":"Rhizome","version":"dev"},"capabilities":{"experimentalApi":true}}`, string(written(t, script, "initialize")))
+	require.JSONEq(t, `{"clientInfo":{"name":"rhizome","title":"Rhizome","version":"`+version.Version+`"},"capabilities":{"experimentalApi":true}}`, string(written(t, script, "initialize")))
 	cwd, err := json.Marshal(launch.cwd)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"cwd":`+string(cwd)+`}`, string(written(t, script, "config/read")))

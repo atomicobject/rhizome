@@ -3,6 +3,7 @@
 package harnesscheck
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -128,6 +129,9 @@ func Smoke(ctx context.Context, driver harness.Harness, options Options, writeEv
 			}
 			if event.Kind == harness.EventTokenUsage && event.ParentItemID == "" {
 				turn.Usage = event.Usage
+			}
+			if event.Kind == harness.EventTurnCompleted && event.ParentItemID == "" && event.Phase == harness.PhaseFailed && streamErr == nil {
+				streamErr = harness.Phase(harness.ErrTurnStart, errors.New(cmp.Or(event.Reason, "the turn failed")))
 			}
 			if (event.Kind == harness.EventApprovalRequested || event.Kind == harness.EventUserInputRequested) && event.Phase != harness.PhaseCancelled {
 				if err := session.Respond(event.RequestID, harness.DecisionDeny); streamErr == nil && err != nil {

@@ -34,6 +34,20 @@ type agentE2EHarness struct {
 	mu      sync.Mutex
 	kind    harness.Kind
 	started int
+	failed  map[string]bool
+}
+
+// failOnce reports true the first time this harness sees key, so a message
+// fails once and succeeds on retry, even in a new process.
+func (h *agentE2EHarness) failOnce(key string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.failed == nil {
+		h.failed = map[string]bool{}
+	}
+	first := !h.failed[key]
+	h.failed[key] = true
+	return first
 }
 
 // Status reports Claude Code ready and Codex signed out, so the journey can
@@ -62,7 +76,9 @@ func (h *agentE2EHarness) StartSession(_ context.Context, options harness.Sessio
 	h.started++
 	id := fmt.Sprintf("e2e-%s-%d", h.kind, h.started)
 	h.mu.Unlock()
-	return newAgentE2ESession(id, options), nil
+	session := newAgentE2ESession(id, options)
+	session.failOnce = h.failOnce
+	return session, nil
 }
 
 func (h *agentE2EHarness) Generate(context.Context, harness.GenerateRequest) (harness.GenerateResult, error) {
@@ -107,7 +123,12 @@ type agentE2ESession struct {
 	turn        int
 	active      int
 	stopping    bool
+	// held, while a [e2e:hold] turn runs, takes the steers it reads.
+	held     chan agentE2ESteer
+	failOnce func(string) bool
 }
+
+type agentE2ESteer struct{ id, text string }
 
 func newAgentE2ESession(id string, options harness.SessionOptions) *agentE2ESession {
 	fake := harnesstest.NewSession()
@@ -226,6 +247,27 @@ func (s *agentE2ESession) Stop() error {
 	return nil
 }
 
+// Steer gives a message to a running [e2e:hold] turn. It refuses one
+// containing [e2e:queue], so the message waits for its own turn.
+func (s *agentE2ESession) Steer(_ context.Context, id, text string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.held == nil || strings.Contains(text, "[e2e:queue]") {
+		return harness.ErrSteerRefused
+	}
+	select {
+	case s.held <- agentE2ESteer{id: id, text: text}:
+		return nil
+	default:
+		return harness.ErrSteerRefused
+	}
+}
+
+func lastLine(text string) string {
+	text = strings.TrimSpace(text)
+	return strings.TrimSpace(text[strings.LastIndex(text, "\n")+1:])
+}
+
 func (s *agentE2ESession) RespondUserInput(requestID string, answers []harness.UserInputAnswer) error {
 	if len(answers) != 1 || len(answers[0].Answers) != 1 {
 		return fmt.Errorf("expected one answer")
@@ -238,6 +280,12 @@ func (s *agentE2ESession) RespondUserInput(requestID string, answers []harness.U
 // are "Child result: <title>". [e2e:ask] asks "Which notes?" under Scope and
 // replies "You chose <answer>". [e2e:child-ask] delegates that same question.
 // [e2e:native] reports a native agent's start, one linked tool, and "Native done".
+// [e2e:hold] runs until a steer arrives ("Steered: <last line>"), Stop, or
+// 1.5 s pass ("Held turn finished."); a steer it has not read when the
+// timer fires waits for its own turn. A message with [e2e:queue] refuses to
+// steer and replies "Ran queued: <last line>" in its own turn.
+// [e2e:fail-once] fails with an error the first time its last line is sent
+// and replies "Recovered after retry." the next time.
 func (s *agentE2ESession) runMarker(ctx context.Context, prompt, turnID, requestID string) (bool, error) {
 	complete := func(text, status string) {
 		if text != "" {
@@ -283,6 +331,17 @@ func (s *agentE2ESession) runMarker(ctx context.Context, prompt, turnID, request
 		s.fake.Emit(harness.Event{Kind: harness.EventSubagent, SessionID: s.id, TurnID: turnID, ItemID: nativeID,
 			Phase: harness.PhaseCompleted, Name: "Native explorer", Text: "Native done"})
 		complete("Native work finished.", "")
+	case strings.Contains(prompt, "[e2e:hold]"):
+		return true, s.hold(ctx, turnID, complete)
+	case strings.Contains(prompt, "[e2e:queue]"):
+		complete("Ran queued: "+lastLine(prompt), "")
+	case strings.Contains(prompt, "[e2e:fail-once]"):
+		if s.failOnce(lastLine(prompt)) {
+			s.fake.Emit(harness.Event{Kind: harness.EventError, SessionID: s.id, TurnID: turnID, Text: "e2e fake: the provider is overloaded"})
+			complete("", "failed")
+		} else {
+			complete("Recovered after retry.", "")
+		}
 	case strings.HasPrefix(prompt, "[Rhizome subagent results]"):
 		complete("Subagent results received.", "")
 	default:
@@ -300,6 +359,34 @@ func (s *agentE2ESession) delegate(ctx context.Context, title, task string) erro
 	}
 	_, err = sessionmcp.Call(ctx, http.DefaultClient, s.bridgeURL, s.bridgeToken, sessionmcp.Request{Tool: "delegate_task", Arguments: args})
 	return err
+}
+
+func (s *agentE2ESession) hold(ctx context.Context, turnID string, complete func(string, string)) error {
+	held := make(chan agentE2ESteer, 1)
+	s.mu.Lock()
+	s.held = held
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.held = nil
+		s.mu.Unlock()
+	}()
+	timer := time.NewTimer(1500 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case steer := <-held:
+		s.fake.Emit(harness.Event{Kind: harness.EventSteer, SessionID: s.id, TurnID: turnID, ItemID: steer.id, Phase: harness.PhaseCompleted})
+		complete("Steered: "+lastLine(steer.text), "")
+	case <-timer.C:
+		complete("Held turn finished.", "")
+	case <-s.interrupt:
+		complete("", "interrupted")
+	case <-s.stop:
+		return context.Canceled
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return nil
 }
 
 func (s *agentE2ESession) ask(ctx context.Context, turnID, requestID string, complete func(string, string)) error {
