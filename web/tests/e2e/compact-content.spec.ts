@@ -126,7 +126,9 @@ test("phone can edit a field in the table and discard it", async ({ page }) => {
 
 test("phone opens a diagnostic and returns to the list", async ({ page }) => {
   await open(page, "/notes/issues");
-  const issue = page.locator('[role="row"][data-row] .rz-row-title').first();
+  // Home stays mounted behind Problems with a list of its own.
+  const problems = page.getByRole("region", { name: "Problems", exact: true });
+  const issue = problems.locator('[role="row"][data-row] .rz-row-title').first();
   await issue.tap();
   const back = page.getByRole("button", { name: "Back to list" });
   await expect(back).toBeInViewport();

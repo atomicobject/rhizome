@@ -1,7 +1,10 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { expect, test } from "./fixtures";
+import { expect, test, type Page } from "./fixtures";
 import type { ValidateEnvelope, ValidationDiagnostic, ValidationScope } from "../../src/api/types";
+
+/** The Problems page; Home stays mounted behind it with a list of its own. */
+const problems = (page: Page) => page.getByRole("region", { name: "Problems", exact: true });
 
 function envelope(count: number): ValidateEnvelope {
   return {
@@ -62,7 +65,7 @@ test("production validation publishes coherent scoped diagnostics", async ({ pag
   });
   await page.goto("/notes/issues");
   await expect(page.getByRole("region", { name: "Problems", exact: true })).toBeVisible();
-  await expect(page.locator(".rz-answer")).toContainText(/No issues|\d+ issues?/);
+  await expect(problems(page).locator(".rz-answer")).toContainText(/No issues|\d+ issues?/);
   await page.screenshot({ path: test.info().outputPath("validation-production.png") });
 
   const metrics = await page.evaluate(() => {
@@ -108,7 +111,7 @@ test("clean, stale, and failed validation stay calm and distinct at both desktop
     await page.setViewportSize({ width, height: width === 1440 ? 900 : 768 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/notes/issues");
-    const answer = page.locator(".rz-answer");
+    const answer = problems(page).locator(".rz-answer");
     await expect(answer).toContainText("No issues in 1 check");
     await expect(answer.getByText("Passed", { exact: true })).toBeAttached();
     await expect(page.getByText("Needs attention", { exact: true })).toHaveCount(0);
@@ -120,7 +123,7 @@ test("clean, stale, and failed validation stay calm and distinct at both desktop
     const header = await page.locator(".problems-workspace .view-header").boundingBox();
     const panel = await page.locator(".problems-workspace").boundingBox();
     const sentence = await answer.locator("p").first().boundingBox();
-    const check = page.locator("[data-row]").filter({ hasText: "Broken links" });
+    const check = problems(page).locator("[data-row]").filter({ hasText: "Broken links" });
     const name = await check.locator(".rz-row-title").boundingBox();
 
     // The header line runs edge to edge; the answer and the checks under it share one column.
@@ -133,12 +136,12 @@ test("clean, stale, and failed validation stay calm and distinct at both desktop
 
   state = { ...state, health: "stale" };
   await page.reload();
-  await expect(page.locator(".rz-answer")).toContainText("Results are out of date");
-  await expect(page.locator(".rz-answer")).not.toContainText("No issues");
+  await expect(problems(page).locator(".rz-answer")).toContainText("Results are out of date");
+  await expect(problems(page).locator(".rz-answer")).not.toContainText("No issues");
   state = { ...state, status: "error", health: "failed", error: "Fixture refresh unavailable" };
   await page.reload();
-  await expect(page.locator(".rz-answer")).toContainText("Refresh failed");
-  await expect(page.locator(".rz-answer")).not.toContainText("No issues");
+  await expect(problems(page).locator(".rz-answer")).toContainText("Refresh failed");
+  await expect(problems(page).locator(".rz-answer")).not.toContainText("No issues");
   await expect(page.getByText("Fixture refresh unavailable", { exact: true })).toBeVisible();
 });
 
@@ -194,7 +197,9 @@ test("501 diagnostics remain reachable and filtered-empty is not clean", async (
 
   // Reaching the end of the list reads the next page, until there is none.
   await expect(async () => {
-    await page.locator(".rz-sheet").evaluate((list) => list.scrollTo(0, list.scrollHeight));
+    await problems(page)
+      .locator(".rz-sheet")
+      .evaluate((list) => list.scrollTo(0, list.scrollHeight));
     await expect(last).toBeAttached({ timeout: 100 });
   }).toPass();
   await expect(issueRows).toHaveCount(501);
@@ -208,10 +213,12 @@ test("501 diagnostics remain reachable and filtered-empty is not clean", async (
   await find.focus();
   await find.fill("no match");
   await expect(page.getByText("No issues match these filters.", { exact: true })).toBeVisible();
-  await expect(page.locator(".rz-answer")).toContainText("0 of 501 issues match “no match”");
+  await expect(problems(page).locator(".rz-answer")).toContainText(
+    "0 of 501 issues match “no match”",
+  );
   await page.getByRole("button", { name: "Clear filters", exact: true }).click();
   await expect(issueRows.first()).toBeVisible();
-  await expect(page.locator(".rz-answer")).toContainText("501 issues");
+  await expect(problems(page).locator(".rz-answer")).toContainText("501 issues");
 });
 
 test("filesystem changes refresh Problems and manual refresh publishes another generation", async ({
@@ -248,7 +255,7 @@ test("filesystem changes refresh Problems and manual refresh publishes another g
       .toBe(true);
     const find = page.getByRole("searchbox", { name: "Search issues" });
     await find.fill(missing);
-    await expect(page.locator("[data-row]").filter({ hasText: missing })).toHaveCount(1);
+    await expect(problems(page).locator("[data-row]").filter({ hasText: missing })).toHaveCount(1);
     await find.fill("");
     const current: ValidateEnvelope = await (await request.get("/api/v2/validate")).json();
 
