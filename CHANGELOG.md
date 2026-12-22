@@ -11,6 +11,7 @@
 - Compounding is one review list, with the evidence beside each proposal. Action Items keeps due dates in view on a phone, and Uncovered Requirements starts with the accepted and candidate requirements that no criterion covers.
 - Tables, cards, and boards share one design, with the open record beside the list. Long lists answer the keyboard about three times faster, records name their note by its title, and board columns follow the order a schema gives with `@view(order:)`.
 - In GraphQL, the response no longer covers the Run button when Docs or History is open in a narrow window. Page titles no longer disappear when your system reduces motion.
+- The Rhizome Cloud reader has the same lists and page header, and its note page has more room on a phone.
 - Status marks are simpler: finished records have a quiet check instead of a green dot, so the ones that need you stand out.
 - Custom views can use the same list, record, mark, and sidebar panel parts from `@rhizome/kit`: `Ledger`, `Band`, `Row`, `Leaf`, `Ask`, `Mark`, `Panel`, `useLedgerSelection`, and more. The `rhizome` skill installed by `rzm init` has an example of each. `setViewParams` also takes `{ replace: true }` to change a param without adding a step to Back.
 
