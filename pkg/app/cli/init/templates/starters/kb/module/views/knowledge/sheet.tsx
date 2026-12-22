@@ -1,6 +1,6 @@
 // What the Knowledge Base adds to the kit's Ledger: a page whose title and sections sit on the
 // workspace's header line, the filters above a list, the note under it, and a record's masthead.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import { useViewHeader, useViewParams } from "@rhizome/kit";
 import type { ViewHeaderInput } from "@rhizome/kit";
@@ -102,12 +102,22 @@ export function Find({
   ref?: Ref<HTMLInputElement>;
 }) {
   const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
+  // What the field last reported, so its own value coming back does not undo newer typing.
+  const reported = useRef(value);
+  const report = (text: string) => {
+    if (text === reported.current) return;
+    reported.current = text;
+    onChange(text);
+  };
   useEffect(() => {
-    if (draft === value) return;
-    const timer = setTimeout(() => onChange(draft), 400);
+    if (value === reported.current) return;
+    reported.current = value;
+    setDraft(value);
+  }, [value]);
+  useEffect(() => {
+    const timer = setTimeout(() => report(draft), 400);
     return () => clearTimeout(timer);
-  }, [draft, value]);
+  }, [draft]);
   return (
     <label className="ak-find">
       <Search size={15} aria-hidden />
@@ -119,7 +129,7 @@ export function Find({
         placeholder={placeholder}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter") onChange(draft);
+          if (e.key === "Enter") report(draft);
         }}
       />
       {draft && (
@@ -128,7 +138,7 @@ export function Find({
           aria-label="Clear the search"
           onClick={() => {
             setDraft("");
-            onChange("");
+            report("");
           }}
         >
           <X size={14} aria-hidden />
