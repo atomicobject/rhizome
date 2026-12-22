@@ -49,6 +49,7 @@ func (d Discovery) inPlaceCandidates(request Request, plan noteownership.Transit
 type inPlaceRefresh struct {
 	paths       []string
 	relinked    []string
+	retitled    []string
 	metadata    *notemeta.MetadataDelta
 	transitions []sqlite.OwnershipTransition
 }
@@ -91,6 +92,12 @@ func prepareInPlaceNoteRefreshBatch(ctx context.Context, request Request, store 
 	if !slices.Equal(deltaPaths, candidatePaths) {
 		return none, nil
 	}
+	var retitled []string
+	for _, n := range delta.Notes {
+		if n.Title != rows[n.Path].Title {
+			retitled = append(retitled, n.Path)
+		}
+	}
 	relinked, err := relinkedNotes(ctx, store, candidatePaths, delta)
 	if err != nil {
 		return none, err
@@ -98,7 +105,7 @@ func prepareInPlaceNoteRefreshBatch(ctx context.Context, request Request, store 
 	for i := range transitions {
 		transitions[i].RefreshInPlace = true
 	}
-	return inPlaceRefresh{paths: candidatePaths, relinked: relinked, metadata: delta, transitions: transitions}, nil
+	return inPlaceRefresh{paths: candidatePaths, relinked: relinked, retitled: retitled, metadata: delta, transitions: transitions}, nil
 }
 
 // relinkedNotes lists the notes outside candidatePaths that the delta adds or

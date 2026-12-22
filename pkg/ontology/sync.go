@@ -208,8 +208,9 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 	records := newRecordBinding(schema)
 	var published *publishedBinding
 	tryLocalEdit = tryLocalEdit && !fullRebuild && len(changedPaths) > 0 && len(deletedPaths) == 0 && !rebindHosts
+	localPaths := normalizeStringSet(slices.Concat(changedPaths, opts.relinked))
 	if records != nil && tryLocalEdit {
-		rebindHosts, published, err = records.rebindFor(ctx, store, changedPaths, changedPaths, deletedPaths, nil, nil, opts.RetiredRoots)
+		rebindHosts, published, err = records.rebindFor(ctx, store, changedPaths, localPaths, deletedPaths, nil, nil, opts.RetiredRoots)
 		if err != nil {
 			return nil, err
 		}
@@ -230,8 +231,7 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 			plan.ForcePaths[path] = struct{}{}
 		}
 	} else if tryLocalEdit {
-		paths := normalizeStringSet(slices.Concat(changedPaths, opts.relinked))
-		plan = &syncPlan{LoadPaths: paths, ReplacePaths: paths}
+		plan = &syncPlan{LoadPaths: localPaths, ReplacePaths: localPaths}
 	} else {
 		plan, err = planOntologySync(ctx, store, changedPaths, deletedPaths)
 		if err != nil {

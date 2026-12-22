@@ -2,6 +2,7 @@ package indexcore_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -201,6 +202,10 @@ func TestInPlaceNoteBatchEditSkipsIncidentGraphEdgeReadsAndMatchesFresh(t *testi
 
 func TestNonInPlaceEdgeCaptureFailurePrecedesDirtyMarkAndOwnershipMutation(t *testing.T) {
 	t.Parallel()
+	var bulk []paths.RelPath
+	for i := range 64 {
+		bulk = append(bulk, paths.RelPath(fmt.Sprintf("notes/bulk-%02d.md", i)))
+	}
 	cases := []struct {
 		name     string
 		edit     func(t *testing.T, fx *fixture)
@@ -208,27 +213,14 @@ func TestNonInPlaceEdgeCaptureFailurePrecedesDirtyMarkAndOwnershipMutation(t *te
 		fullMode bool
 	}{
 		{
-			name: "single_note_heading_fallback",
+			name: "scoped_batch_over_in_place_limit",
 			edit: func(t *testing.T, fx *fixture) {
-				writeFixtureNote(t, fx, "notes/target.md", "# Target\n\n## New Heading\nSee [[source]].\n")
+				writeFixtureNote(t, fx, "notes/target.md", "# Target\nBatch edit. See [[source]].\n")
+				for _, p := range bulk {
+					writeFixtureNote(t, fx, p.String(), "# Bulk\nBatch edit.\n")
+				}
 			},
-			paths: []paths.RelPath{"notes/target.md"},
-		},
-		{
-			name: "multi_note_scoped_batch_heading_fallback",
-			edit: func(t *testing.T, fx *fixture) {
-				writeFixtureNote(t, fx, "notes/target.md", "# Target\n\n## New Batch Heading\nBatch edit. See [[source]].\n")
-				writeFixtureNote(t, fx, "notes/source.md", "# Source\nBatch edit. See [[target|Primary Label]].\n")
-			},
-			paths: []paths.RelPath{"notes/source.md", "notes/target.md"},
-		},
-		{
-			name: "multi_note_scoped_batch_wikilink_fallback",
-			edit: func(t *testing.T, fx *fixture) {
-				writeFixtureNote(t, fx, "notes/target.md", "# Target\nBatch edit. See [[source]] and [[untouched]].\n")
-				writeFixtureNote(t, fx, "notes/source.md", "# Source\nBatch edit. See [[target|Primary Label]].\n")
-			},
-			paths: []paths.RelPath{"notes/source.md", "notes/target.md"},
+			paths: append([]paths.RelPath{"notes/target.md"}, bulk...),
 		},
 		{
 			name: "full_discovery_single_offline_edit",
@@ -248,6 +240,9 @@ func TestNonInPlaceEdgeCaptureFailurePrecedesDirtyMarkAndOwnershipMutation(t *te
 				writeFixtureNote(t, fx, "notes/source.md", "# Source\nSee [[target|Primary Label]].\n")
 				writeFixtureNote(t, fx, "notes/untouched.md", "# Untouched\nSee [[target|Keeper Label]].\n")
 				writeFixtureNote(t, fx, "notes/unrelated.md", "# Unrelated\n")
+				for _, p := range bulk {
+					writeFixtureNote(t, fx, p.String(), "# Bulk\n")
+				}
 			}
 			initial := f.publish(t, f.request)
 			for _, ticket := range initial.DerivedWork {

@@ -6,11 +6,16 @@ import (
 
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	anchors "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/indexcore"
+	"github.com/atomicobject/rhizome/pkg/noteformat"
+	"github.com/atomicobject/rhizome/pkg/noteformat/markdown"
+	"github.com/atomicobject/rhizome/pkg/noteformat/structured"
+	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	sqlite "github.com/atomicobject/rhizome/pkg/store"
@@ -154,6 +159,54 @@ type stopBeforeOntology struct {
 
 func (w stopBeforeOntology) SubmitOntologyDelta(context.Context, sqlite.OntologyDelta) error {
 	return w.err
+}
+
+// Positional records are numbered across every host file, so a link that makes
+// one host's backlinks stale must rebind them all.
+func TestLinkToRecordHostKeepsRecordNumbering(t *testing.T) {
+	t.Parallel()
+	registry, err := noteformat.NewRegistry(markdown.New(), structured.NewYAML())
+	require.NoError(t, err)
+	runtime, err := noteformat.NewRuntime(registry, markdown.New(), structured.NewYAML())
+	require.NoError(t, err)
+	indexer, err := notemeta.NewIndexer(runtime)
+	require.NoError(t, err)
+	f, fresh := newFixture(t), newFixture(t)
+	for _, fx := range []*fixture{f, fresh} {
+		fx.request.NoteMetadata = indexer
+		fx.request.VaultDefinition.Includes = []string{"notes/*.md", "model/*.yaml"}
+		require.NoError(t, os.MkdirAll(filepath.Join(fx.root, "model"), 0o755))
+		writeFixtureNote(t, fx, "model/a.yaml", "positions: [one]\n")
+		writeFixtureNote(t, fx, "model/b.yaml", "positions: [two]\n")
+		writeFixtureNote(t, fx, ".rhizome/ontology/schema.graphql", `
+type Record @node(paths: ["notes/*.md"]) { title: String }
+type Position @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["model/*.yaml"], select: "positions", key: null, title: ["$value"], scalarAs: "id", space: "test", logicalKind: "position") { id: String @field(path: "id") }
+`)
+	}
+	f.publish(t, f.request)
+	for _, fx := range []*fixture{f, fresh} {
+		writeFixtureNote(t, fx, "notes/target.md", "# Target\nSee [[source]] and [[model/b.yaml]].\n")
+	}
+	scoped := f.request
+	scoped.Paths = []paths.RelPath{"notes/target.md"}
+	require.False(t, f.publish(t, scoped).FullDiscovery)
+	fresh.publish(t, fresh.request)
+	edges, err := f.store.AllGraphDocEdgesWithConfidence(t.Context())
+	require.NoError(t, err)
+	require.True(t, slices.ContainsFunc(edges, func(e sqlite.GraphDocEdge) bool { return e.DstPath == "model/b.yaml" }))
+	requireSamePublishedStructure(t, f, fresh)
+}
+
+func TestRetitledNoteReportsLinkedNotesChanged(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(t, f.request)
+	writeFixtureNote(t, f, "notes/target.md", "# Renamed\nSee [[source]].\n")
+	scoped := f.request
+	scoped.Paths = []paths.RelPath{"notes/target.md"}
+	result := f.publish(t, scoped)
+	require.Equal(t, 1, result.Ontology.Assessed)
+	require.Equal(t, []string{"notes/source.md", "notes/target.md"}, result.Notes.ChangedPaths)
 }
 
 func TestInPlaceNoteEditRepairsStaleOntologyWitness(t *testing.T) {
