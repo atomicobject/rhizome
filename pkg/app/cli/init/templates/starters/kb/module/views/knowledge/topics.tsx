@@ -214,9 +214,12 @@ export function TopicLedger({
       foot={
         site && (
           <>
-            <span className={chart ? undefined : "ak-kinds-wide"}>
-              <KindKey />
-            </span>
+            {/* The map says the colours under itself. */}
+            {!chart && (
+              <span className="ak-kinds-wide">
+                <KindKey />
+              </span>
+            )}
             {foot && <span className="ak-foot-end">{foot}</span>}
           </>
         )

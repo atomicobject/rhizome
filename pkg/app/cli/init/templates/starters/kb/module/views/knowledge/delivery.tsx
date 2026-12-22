@@ -15,9 +15,9 @@ import type { Site } from "./lib/site.ts";
 import { modelDeclared, useModel } from "./lib/lenses.ts";
 import { useModelBindings } from "./data.tsx";
 import { bucketOf, isOpen } from "./lib/follow-ups.ts";
-import { inProduct, slugOf } from "./lib/decisions.ts";
+import { inProduct } from "./lib/decisions.ts";
 import { deliverables, uniq } from "./lib/delivery.ts";
-import { incompleteNote, useKbFacts, useSite } from "./site/data.tsx";
+import { incompleteNote, useKbFacts, useResolve, useSite } from "./site/data.tsx";
 import { ProductPick, useProductLabels } from "./products.tsx";
 import { useFollowUps } from "./follow-ups.tsx";
 import { ChatTray } from "./chat-action.tsx";
@@ -56,11 +56,7 @@ function Body({
     labels = useProductLabels(),
     freshness = useFreshnessNote();
   const product = typeof params.product === "string" ? params.product : "";
-  const stems = useMemo(() => {
-    const out = new Map<string, string>();
-    for (const path of site.byPath.keys()) if (!out.has(slugOf(path))) out.set(slugOf(path), path);
-    return out;
-  }, [site]);
+  const resolve = useResolve(site);
   const fu = useFollowUps();
   const followUps = (fu.list ?? []).filter((f) => inProduct(f.products, product, includeUntagged));
   const capabilities = scopeRows({ d, product, includeUntagged }, "capability");
@@ -117,7 +113,7 @@ function Body({
     rowOf,
     pathOf: (target) => {
       if (site.byPath.has(target)) return target;
-      return site.byPath.has(`${target}.md`) ? `${target}.md` : stems.get(slugOf(target));
+      return site.byPath.has(`${target}.md`) ? `${target}.md` : resolve?.(target);
     },
     status,
     partial:

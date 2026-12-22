@@ -15,7 +15,7 @@ import {
 import { inProduct } from "./lib/decisions.ts";
 import { REQUESTS, deliverables, phaseLabel } from "./lib/delivery.ts";
 import type { Deliverable } from "./lib/delivery.ts";
-import { plural, sentence } from "./lib/labels.ts";
+import { capital, plural, sentence } from "./lib/labels.ts";
 import { Gathered, PickAction, Tasks } from "./asks.tsx";
 import { AddAll } from "./chat-action.tsx";
 import type { ChatItem } from "./chat-action.tsx";
@@ -136,7 +136,7 @@ export function DeliverablesTab({ k }: { k: K }) {
               verdict={`${written} of ${plural(rows.length, "deliverable")} ${written === 1 ? "is" : "are"} written.`}
               after={
                 [
-                  left.length > 0 && `${sentence(left.join(", "))}.`,
+                  left.length > 0 && `${capital(left.join(", "))}.`,
                   stale > 0 &&
                     `${stale} written ${stale === 1 ? "one predates" : "ones predate"} the latest sources.`,
                 ]

@@ -4,7 +4,15 @@ import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { Answer, Empty, Leaf, LeafItem, Section, sectionStatus, useMarkReady } from "@rhizome/kit";
 import { Files } from "lucide-react";
-import { checkLabel, checkSentence, plural, sentence, surfaceLabel, words } from "./lib/labels.ts";
+import {
+  capital,
+  checkLabel,
+  checkSentence,
+  plural,
+  sentence,
+  surfaceLabel,
+  words,
+} from "./lib/labels.ts";
 import { GAPS, gap } from "./lib/site.ts";
 import type { OAssertion, OSource, Root, Site } from "./lib/site.ts";
 import { cmp } from "./lib/kinds.ts";
@@ -335,7 +343,7 @@ export function GapsTab({ native }: { native: NativeModelSnapshotResult }) {
             verdict={`${first}.`}
             action={<AddAll items={items.slice(0, count(checks) || undefined)} />}
           >
-            {rest.length > 0 && `${sentence(rest.join(", and "))}.`}
+            {rest.length > 0 && `${capital(rest.join(", and "))}.`}
             {drift.reading && " Still comparing the product model."}
           </Answer>
         )

@@ -44,8 +44,10 @@ import {
   conflictImpact,
   conflictPair,
   dateNumber,
+  isPositional,
   name,
   physicalSourceLine,
+  POSITIONAL,
 } from "./lib/knowledge.ts";
 import type { Assertion, Conflict, RecordLink } from "./lib/knowledge.ts";
 import { plural, sentence, words } from "./lib/labels.ts";
@@ -447,7 +449,7 @@ function useCiters(a: Assertion | undefined, scope: AssertionScope | undefined) 
         record: { ref: r.ref, path: r.key, title: r.title, kbId: r.aoValue } as Root,
         mark: <ListTree size={14} className="ak-faint" />,
         title: r.title,
-        detail: "Names it as evidence",
+        detail: `Names it as evidence${isPositional(r.ref) ? `. ${POSITIONAL}` : ""}`,
         what: kind,
         state: changed(synced, syncCompare(a.updatedAt, synced) === "later"),
         leaf: () => (

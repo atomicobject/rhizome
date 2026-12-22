@@ -14,7 +14,7 @@ import {
   shortDay,
 } from "./lib/follow-ups.ts";
 import type { FollowUp } from "./lib/follow-ups.ts";
-import { plural, sentence, words } from "./lib/labels.ts";
+import { capital, plural, sentence, words } from "./lib/labels.ts";
 import type {
   KbAttributeRow,
   KbCheckRow,
@@ -101,7 +101,6 @@ export const fieldValues = (fields: Field[] | undefined, name: string) =>
   fields?.find((f) => f.name === name)?.values.filter(Boolean) ?? [];
 export const listed = (xs: string[]) =>
   xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : (xs[0] ?? "");
-const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const day = (v?: string | null) => {
   if (!v) return "";
@@ -198,7 +197,7 @@ export const OutcomeMark = ({ state }: { state: keyof typeof CHECK_FILL }) => (
     kind="outcome"
     fill={CHECK_FILL[state]}
     color={state === "failing" ? "var(--accent-ink)" : undefined}
-    label={upper(state)}
+    label={capital(state)}
   />
 );
 export const Outcome = ({ state }: { state: keyof typeof CHECK_FILL }) =>
@@ -207,7 +206,7 @@ export const Outcome = ({ state }: { state: keyof typeof CHECK_FILL }) =>
       Failing
     </Flag>
   ) : (
-    upper(state)
+    capital(state)
   );
 /** A rule nothing is recorded as enforcing here. */
 export const GapFlag = () => (
@@ -477,7 +476,7 @@ function stepDescription(snap: Snapshot, wf: WorkflowSwimlane, step: WorkflowSte
     .join(" and ");
   return {
     kind: `Step ${STEP_NO(step, at)} of ${wf.steps.length}`,
-    verdict: trouble && `${upper(trouble)}.`,
+    verdict: trouble && `${capital(trouble)}.`,
     text: step.item.summary ?? undefined,
     facts: [{ label: "Workflow", value: wf.name }, ...facts],
     parts,
@@ -569,7 +568,7 @@ function componentDescription(snap: Snapshot, item: KbItemRow, x: Extra) {
   ].filter((t): t is string => !!t);
   return {
     verdict: trouble.length
-      ? `${upper(listed(trouble))} ${trouble.length === 1 && /^1 /.test(trouble[0]) ? "needs" : "need"} attention.`
+      ? `${capital(listed(trouble))} ${trouble.length === 1 && /^1 /.test(trouble[0]) ? "needs" : "need"} attention.`
       : "Nothing on it needs attention.",
     after: does.length ? `It ${listed(does)}.` : undefined,
     text: item.summary ?? undefined,
@@ -803,10 +802,10 @@ function claimDescription(snap: Snapshot, c: KbClaimRow, x: Extra) {
     verdict: decision
       ? deciders.length || c.decidedOn
         ? `Decided${c.decidedOn ? ` ${day(c.decidedOn)}` : ""}${deciders.length ? ` by ${listed(deciders)}` : ""}${status && !["active", "accepted", "decided"].includes(low(c.status)) ? `, now ${status}` : ""}.`
-        : status && `${upper(status)}.`
+        : status && `${capital(status)}.`
       : level
         ? `${level}${status ? `, ${status}` : ""}.`
-        : status && `${upper(status)}.`,
+        : status && `${capital(status)}.`,
     text: c.statement && c.statement !== c.headline ? c.statement : undefined,
     facts: [
       { label: "Confidence", value: sentence(c.confidence) },

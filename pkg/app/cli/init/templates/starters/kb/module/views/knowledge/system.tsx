@@ -17,7 +17,7 @@ import {
   useViewParams,
 } from "@rhizome/kit";
 import type { ViewNodeRef } from "@rhizome/kit";
-import { plural, surfaceLabel, words } from "./lib/labels.ts";
+import { capital, plural, surfaceLabel, words } from "./lib/labels.ts";
 import { useNativeModelSnapshot } from "./lib/modeling.ts";
 import type { KbItemRow, NativeModelSnapshotResult } from "./lib/modeling.ts";
 import {
@@ -44,7 +44,6 @@ import { incompleteNote } from "./site/data.tsx";
 const OUTSIDE = new Set(["email", "manual", "spreadsheet", "external", "saas", "desktop"]);
 const surfaceOf = (surface: string) =>
   OUTSIDE.has(surface) ? "Outside tools" : surfaceLabel(surface);
-const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const low = (v: string | null | undefined) => (v ?? "").trim().toLowerCase();
 /** Where a part stands, unless it is what every part is: running today. */
 const standing = (item: KbItemRow) =>
@@ -188,7 +187,7 @@ export default function System() {
           <>
             {all.length > 0 && !find && (
               <Answer
-                verdict={root?.summary ?? `${upper(listed(trouble) || "every rule holds up")}.`}
+                verdict={root?.summary ?? `${capital(listed(trouble) || "every rule holds up")}.`}
                 action={
                   troubled > 0 && (
                     <PageLink view="kb.review" params={{ tab: "coverage" }}>

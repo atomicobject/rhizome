@@ -243,6 +243,7 @@ function driftGroups(
   const updatedFiles = model?.sync ?? [];
   const unknownFiles = model?.unknown ?? [];
 
+  // The model is read after the notes, so its files go last: nothing moves the open record down.
   const groups: ProblemGroup[] = [
     {
       id: "updated",
@@ -253,7 +254,6 @@ function driftGroups(
         writeBack([...updated.map(behind), ...updatedFiles.map(fileRows)]),
       ),
       rows: [
-        ...updatedFiles.map((g) => file("updated", g, false, writeBack([fileRows(g)]))),
         ...updated.map((o) =>
           row("updated", o, {
             detail: `Cites ${plural(o.related?.length ?? 0, "claim")} updated since`,
@@ -280,6 +280,7 @@ function driftGroups(
             ),
           }),
         ),
+        ...updatedFiles.map((g) => file("updated", g, false, writeBack([fileRows(g)]))),
       ],
     },
     {
@@ -294,7 +295,6 @@ function driftGroups(
         ]),
       ),
       rows: [
-        ...unknownFiles.map((g) => file("unknown", g, true, addDates([g.file.notePath]))),
         ...unknown.map((o) =>
           row("unknown", o, {
             detail: syncedOn(o.record.path)
@@ -303,6 +303,7 @@ function driftGroups(
             task: addDates([o.record.path]),
           }),
         ),
+        ...unknownFiles.map((g) => file("unknown", g, true, addDates([g.file.notePath]))),
       ],
     },
     {

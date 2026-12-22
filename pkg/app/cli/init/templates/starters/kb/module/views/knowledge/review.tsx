@@ -27,7 +27,7 @@ import type { OAssertion, Root, Site } from "./lib/site.ts";
 import { STORED_CONFIDENCE, cmp } from "./lib/kinds.ts";
 import { artifactName } from "./lib/artifact-name.ts";
 import { inboxNotice, readInbox } from "./lib/inbox.ts";
-import { plural, sentence } from "./lib/labels.ts";
+import { capital, plural, sentence } from "./lib/labels.ts";
 import { TEXT_FILE_EXT, noteBody } from "./lib/locators.ts";
 import { readVaultText } from "./lib/passage.ts";
 import { REVIEW_DOCUMENTS_QUERY } from "./lib/queries.ts";
@@ -43,7 +43,6 @@ import { useFold } from "./sheet.tsx";
 
 const list = (lines: string[]) => lines.map((l) => `- ${l}`).join("\n");
 const fileName = (path: string) => path.split("/").pop() ?? path;
-const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function useReady(ready: boolean) {
   const markReady = useMarkReady();
@@ -299,7 +298,7 @@ function checkRequest(item: CheckItem, paths: string[]) {
       : item.kind === "artifact"
         ? "re-sync it with the claims it cites"
         : "firm it up with a second source or a review, or lower what rests on it";
-  return `Using the kb skill (references/curate.md), check item ${item.rank}: ${paths.join(" ↔ ")} (${item.kind}${item.band ? `, ${item.band}` : ""}, ${item.dependents} dependents${conflict}). ${upper(item.reason)}. Please ${fix}. Write nothing until I confirm.`;
+  return `Using the kb skill (references/curate.md), check item ${item.rank}: ${paths.join(" ↔ ")} (${item.kind}${item.band ? `, ${item.band}` : ""}, ${item.dependents} dependents${conflict}). ${capital(item.reason)}. Please ${fix}. Write nothing until I confirm.`;
 }
 
 /** A list item, with its records found in the notes. */
@@ -321,7 +320,7 @@ function DoubtLeaf({ doubt, site }: { doubt: Doubt; site: Site }) {
       label: "In doubt",
       value: (
         <>
-          <b>{upper(doubt.reason)}.</b> {doubt.detail.map((d) => `${upper(d)}.`).join(" ")}
+          <b>{capital(doubt.reason)}.</b> {doubt.detail.map((d) => `${capital(d)}.`).join(" ")}
         </>
       ),
     },
@@ -502,7 +501,7 @@ export function CheckFirstTab() {
             </>
           }
           wrap
-          detail={`${upper(d.reason)}${d.conflict ? ` · ${d.conflict.id} ${d.conflict.impact}` : ""}`}
+          detail={`${capital(d.reason)}${d.conflict ? ` · ${d.conflict.id} ${d.conflict.impact}` : ""}`}
           actions={
             <PickAction
               item={{ id: d.id, title: d.name, task: d.task.label, prompt: d.task.prompt }}
@@ -586,7 +585,7 @@ function byStatus(docs: Doc[], what: string) {
     .sort(([a], [b]) => +(b === "pending") - +(a === "pending") || cmp(a, b))
     .map(([status, rows]) => ({
       id: `${what}:${status}`,
-      title: status ? `${upper(status)} ${what}` : `${upper(what)} with no status`,
+      title: status ? `${capital(status)} ${what}` : `${capital(what)} with no status`,
       pending: status === "pending",
       rows: rows.sort((a, b) => cmp(a.title, b.title) || cmp(a.path, b.path)),
     }));

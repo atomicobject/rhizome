@@ -67,6 +67,8 @@ export function words(v: string | null | undefined): string {
   if (!s) return "";
   return SPECIAL_WORDS[s.toLowerCase()] ?? s.replace(/[_]+/g, " ").replace(/-/g, " ");
 }
+/** Prose with its first letter raised, and nothing else changed. */
+export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** `words`, capitalized: "Web UI", "To-be". */
 export const sentence = (v: string | null | undefined) => {
   const w = words(v);

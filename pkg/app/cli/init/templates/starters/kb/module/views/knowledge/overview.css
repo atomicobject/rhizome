@@ -15,6 +15,9 @@
   max-width: 88ch;
   margin-top: 8px;
 }
+.ak-figure .ak-kinds-key {
+  margin: 0 0 4px;
+}
 /* The map is drawn at its own size, so its names stay readable; a narrow page moves along it. */
 .ak-map-room {
   overflow: auto hidden;

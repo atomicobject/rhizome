@@ -3,7 +3,7 @@
 import { Fragment } from "react";
 import { Answer, Band, Empty, Ledger, Mark, Row, useLedgerSelection } from "@rhizome/kit";
 import type { Conflict, Tension } from "./lib/decisions.ts";
-import { plural, sentence } from "./lib/labels.ts";
+import { capital, plural, sentence } from "./lib/labels.ts";
 import { isClaimOpenStatus, isNativeTensionOrOpportunity } from "./lib/modeling.ts";
 import type { KbClaimRow, NativeModelSnapshotResult } from "./lib/modeling.ts";
 import { ids, lookup, nameOf } from "./lib/records.ts";
@@ -48,7 +48,7 @@ export function tensionItems(
     return {
       key: t.key,
       title: t.title,
-      sub: t.text,
+      sub: capital(t.text),
       tension: t,
       conflicts,
       slugs,

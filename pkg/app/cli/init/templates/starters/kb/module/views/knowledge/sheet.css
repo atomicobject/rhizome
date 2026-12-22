@@ -744,12 +744,10 @@
   flex-direction: column;
   min-height: 0;
 }
-/* Lines over a page that is not a Ledger still start under its title, however wide it is. */
-:is(.ak-comparing, .ao-trace) {
-  container: page / inline-size;
-}
+/* Lines over a page that is not a Ledger still start under its title, however wide it is. The page
+   fills its frame, so the frame's width is the page's. */
 :is(.ak-comparing, .ao-trace) > :is(.ak-tools, .ak-rule-line, .rz-answer, .ao-trace-foot) {
-  --gut: max(0px, (100cqw - var(--ledger-max)) / 2);
+  --gut: max(0px, (100vw - var(--ledger-max)) / 2);
 }
 .ak-comparing > :not(.ak-versus) {
   flex: none;

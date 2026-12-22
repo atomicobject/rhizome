@@ -46,7 +46,7 @@ import { PageLink } from "./leaves.tsx";
 import { ProductPick, useProductLabels } from "./products.tsx";
 import { Rule, SheetPage, Tools } from "./sheet.tsx";
 import { SourceLedger } from "./sources.tsx";
-import { TopicLedger } from "./topics.tsx";
+import { KindKey, TopicLedger } from "./topics.tsx";
 import "./overview.css";
 
 type Tagged = { path: string; products: string[] | null };
@@ -125,6 +125,9 @@ function MapChart({
         />
       </div>
       <figcaption>
+        <p className="ak-kinds-key">
+          <KindKey />
+        </p>
         Each circle is a topic, as large as it holds many claims, ringed by their kinds once it
         holds enough.{" "}
         {site.edges.length

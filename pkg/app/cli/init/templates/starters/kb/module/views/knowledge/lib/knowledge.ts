@@ -36,6 +36,11 @@ export const refKey = (ref: { notePath: string; fragment?: string | null }) =>
 /** Whether an endpoint is a structured RECORD node rather than a Markdown note or section. */
 export const isRecord = (e: { fragment?: string | null }) =>
   /^record(-pos)?:/.test(e.fragment ?? "");
+/** A positional RECORD (AO `key: null`): its locator is bound to the file revision read. */
+export const isPositional = (e: { fragment?: string | null }) =>
+  (e.fragment ?? "").startsWith("record-pos:");
+/** What is said of a positional record wherever it is listed (SPEC-0133 R3). */
+export const POSITIONAL = "It has no id, so a link to it holds only until its file changes";
 /** The key of the record an endpoint belongs to: a RECORD node is its own record, while a
  * Markdown section (such as a claim's Connections) belongs to its note. */
 export const ownerKey = (e: Endpoint) => (isRecord(e) ? refKey(e) : e.notePath);
