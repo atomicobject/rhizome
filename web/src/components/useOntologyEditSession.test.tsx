@@ -119,6 +119,59 @@ describe("useOntologyEditSession", () => {
     },
   );
 
+  it("does not restore an old checkmark when Reopen succeeded before the tab reloaded", async () => {
+    const old = {
+      ...setField("true"),
+      field: "done",
+      nodeId: "notes/a.md#item-73",
+      id: "bravo",
+      structuralFingerprint: "bravo",
+    };
+
+    const sibling = { ...setField("blocked"), field: "status", id: "alpha" };
+
+    const reopen = {
+      ...setField("false"),
+      field: "done",
+      nodeId: "notes/a.md#item-91",
+      id: "moved",
+    };
+
+    const api = "/api/v1/edit-sessions/edit-1";
+    sessionStorage.setItem("rhizome:ontology-edit-session:tab-id", "interrupted");
+    localStorage.setItem(
+      "rhizome:ontology-edit-session:%2Ftest-vault:interrupted",
+      JSON.stringify({
+        version: 3,
+        sessionId: "edit-1",
+        revision: 2,
+        ops: [old, sibling, reopen],
+        acknowledgedItemKeys: ["bravo"],
+      }),
+    );
+    http.json("POST", api + "/preview", { ...sessionResponse(), revision: 3, ops: [sibling] });
+    http.on("POST", api + "/stage", ({ body }) => {
+      const request = JSON.parse(body || "{}");
+
+      return request.replace
+        ? jsonReply({ ...sessionResponse(), revision: 4, ops: request.ops })
+        : jsonReply({ error: "Please reload" }, 400);
+    });
+    http.json("POST", api + "/commit", {
+      ...sessionResponse(),
+      revision: 5,
+      outcome: "committed",
+      hasUncommittedChanges: false,
+    });
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    await act(async () => {
+      await result.current.commit();
+    });
+    const saved = http.requests("POST", api + "/commit")[0];
+    expect(JSON.parse(saved.body || "{}").snapshot.ops).toEqual([sibling]);
+  });
+
   it("stays busy until every queued edit operation settles", async () => {
     const create = deferredReply<ReturnType<typeof sessionResponse>>();
     const stage = deferredReply<ReturnType<typeof sessionResponse>>();
