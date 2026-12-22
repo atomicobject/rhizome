@@ -162,10 +162,11 @@ type session struct {
 	running     bool
 	turnSeq     int
 	turnID      string
-	promptID    string // the running turn's session/prompt request id
-	prompted    bool   // that request has been written
-	cancelling  bool   // Interrupt has cancelled the running turn
+	prompts     []openPrompt // the running turn's unanswered session/prompt requests, in order
+	prompted    bool         // the turn's first one has been written
+	cancelling  bool         // Interrupt has cancelled the running turn
 	turnDone    chan error
+	steering
 	messageSeq  int
 	messageOpen bool
 	tools       map[string]toolCall
@@ -225,6 +226,7 @@ func (s *session) open(ctx context.Context, cwd string, servers []mcpServer) err
 	}
 	s.mu.Lock()
 	s.sessionID = opened.SessionID
+	s.supported = steersWithPrompt(initialized.AgentInfo.Version)
 	s.mu.Unlock()
 	s.transport.BindSessionID(opened.SessionID)
 	if mode := sessionModes[s.options.PermissionMode]; mode != "" {
@@ -320,7 +322,8 @@ func (s *session) SendTurn(ctx context.Context, prompt string) error {
 	s.running, s.prompted, s.cancelling = true, false, false
 	s.turnSeq++
 	s.turnID = fmt.Sprintf("turn-%d", s.turnSeq)
-	s.promptID, s.turnDone = string(id), done
+	s.prompts, s.turnDone = []openPrompt{{id: string(id)}}, done
+	s.steering = steering{supported: s.supported}
 	s.messageOpen = false
 	clear(s.tools)
 	sessionID, turnID := s.sessionID, s.turnID
@@ -401,11 +404,12 @@ func (s *session) endTurn(done chan error) map[string]pendingPermission {
 		return nil
 	}
 	s.running, s.prompted, s.cancelling = false, false, false
-	s.promptID, s.turnDone = "", nil
+	s.prompts, s.turnDone, s.waiting = nil, nil, nil
 	return s.takePending()
 }
 
-// completeTurn handles the running turn's prompt response on the reader.
+// completeTurn handles the response to the running turn's last open prompt,
+// or to a cancelled one, on the reader.
 func (s *session) completeTurn(message rpcMessage) {
 	s.mu.Lock()
 	sessionID, turnID, done := s.sessionID, s.turnID, s.turnDone

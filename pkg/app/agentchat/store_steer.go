@@ -67,11 +67,23 @@ func (s *Store) UnclaimSteer(ctx context.Context, steerID string) ([]Event, erro
 }
 
 // ReadSteer settles a steer the agent read: its message belongs to the turn
-// it was sent into and never runs a turn of its own.
-func (s *Store) ReadSteer(ctx context.Context, steerID, into string) error {
-	_, err := s.execWrite(ctx, `UPDATE agent_turns SET status = 'completed', completed_at = ?
-		WHERE id = ? AND steered_into = ? AND status = 'waiting'`, formatTime(time.Now().UTC()), steerID, into)
-	return err
+// it was sent into, from here on, and never runs a turn of its own.
+func (s *Store) ReadSteer(ctx context.Context, steerID, into string) ([]Event, error) {
+	var events []Event
+	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		events = nil
+		var messageID int64
+		err := tx.QueryRowContext(ctx, `UPDATE agent_turns SET status = 'completed', completed_at = ?
+			WHERE id = ? AND steered_into = ? AND status = 'waiting' RETURNING message_id`, formatTime(time.Now().UTC()), steerID, into).Scan(&messageID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return appendMessageUpdate(ctx, tx, messageID, &events)
+	})
+	return events, err
 }
 
 func (s *Store) HasWaitingTurn(ctx context.Context, sessionID string) (bool, error) {

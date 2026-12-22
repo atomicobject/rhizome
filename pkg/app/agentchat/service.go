@@ -111,7 +111,7 @@ type chatStore interface {
 	ClaimNextTurn(context.Context, string) (turnRecord, []Event, error)
 	ClaimSteer(context.Context, string, string) (bool, []Event, error)
 	UnclaimSteer(context.Context, string) ([]Event, error)
-	ReadSteer(context.Context, string, string) error
+	ReadSteer(context.Context, string, string) ([]Event, error)
 	HasWaitingTurn(context.Context, string) (bool, error)
 	QueueRetry(context.Context, string) (turnRecord, []Event, error)
 	PendingDestinations(context.Context) ([]string, error)

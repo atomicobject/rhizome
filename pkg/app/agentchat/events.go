@@ -116,7 +116,9 @@ func (s *Service) handleHarnessEvent(sessionID string, kind harness.Kind, live *
 	switch incoming.Kind {
 	case harness.EventSteer:
 		if turn != nil {
-			if err := s.store.ReadSteer(s.ctx, incoming.ItemID, turn.record.id); err != nil {
+			if err := s.writeEvents(func() ([]Event, error) {
+				return s.store.ReadSteer(s.ctx, incoming.ItemID, turn.record.id)
+			}); err != nil {
 				s.publishPersistenceError(Event{SessionID: sessionID, Type: "steer"}, err)
 			}
 		}
