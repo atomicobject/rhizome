@@ -10,6 +10,7 @@ same machine noise. Prints medians and ranges; any failed request aborts.
 import argparse
 import fcntl
 import http.client
+import itertools
 import json
 import os
 import re
@@ -30,7 +31,13 @@ class Server:
         self.proc = subprocess.Popen(
             [binary, "serve", "--port", "0", "--reuse-discovery-port=false", "--vault", str(vault)],
             cwd=vault, env=env, stdout=self.log, stderr=self.log, start_new_session=True)
-        runtime = vault / ".rhizome/runtime.json"
+        try:
+            self.find_port(vault / ".rhizome/runtime.json")
+        except BaseException:
+            self.stop()  # the caller has no server to stop yet
+            raise
+
+    def find_port(self, runtime):
         while True:
             if self.proc.poll() is not None:
                 sys.exit(f"serve exited: see {self.log.name}")
@@ -66,9 +73,36 @@ class Server:
             sys.exit(f"graphql: {parsed['errors'][:1]}")
         return elapsed, status, parsed
 
+    def wait_ready(self, send):
+        """Retry while the server starts, and give up on any other answer or after a minute."""
+        while (status := send()[1]) != 200:
+            if status not in (409, 503) or time.perf_counter() - self.t0 > 60:
+                sys.exit(f"serve is not ready: HTTP {status}, see {self.log.name}")
+            time.sleep(0.01)
+
     def stop(self):
-        os.killpg(self.proc.pid, signal.SIGTERM)
-        self.proc.wait(timeout=30)
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            if self.proc.poll() is None:
+                os.killpg(self.proc.pid, sig)
+            try:
+                return self.proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                pass
+        sys.exit(f"serve {self.proc.pid} did not stop")
+
+
+PROBES = itertools.count()  # every save writes text no earlier save wrote
+
+
+def check_vault(vault):
+    """Refuse a vault whose clones would share an index or send text to an embedding provider."""
+    for config in (vault / ".rhizome").glob("config*.y*ml"):
+        if "indexPath" in config.read_text():
+            sys.exit(f"refusing: {config.name} sets indexPath, so clones could share one index")
+    text = (vault / ".rhizome/config.yml").read_text()
+    for kind in ("note", "code"):
+        if not re.search(rf"^{kind}Embeddings:\n +enabled: false$", text, re.M) or text.count(f"{kind}Embeddings") != 1:
+            sys.exit(f"refusing: config.yml must have '{kind}Embeddings:' followed by '  enabled: false'")
 
 
 def cli(binary, args, vault, env, stdin=None, codes=(0,)):
@@ -87,14 +121,12 @@ def measure(binary, vault, env, runs, samples):
     try:
         note("start: address published", (time.perf_counter() - server.t0) * 1000)
         types = "/api/v1/ontology/types"
-        while server.call("GET", types, ok=None)[1] != 200:
-            time.sleep(0.01)
+        server.wait_ready(lambda: server.call("GET", types, ok=None))
         rows = json.loads(server.call("GET", types)[2])
         name = max((r for r in rows if r["role"] == "note"), key=lambda r: r["count"])["name"]
         root = name[0].lower() + name[1:]
         listing = "{ %s(first: 50) { path title } }" % root
-        while server.query(listing, ok=None)[1] != 200:
-            time.sleep(0.01)
+        server.wait_ready(lambda: server.query(listing, ok=None))
         note("start: first typed query answered", (time.perf_counter() - server.t0) * 1000)
         reads = {"GET " + p: ("GET", "/api/v1/" + p) for p in (
             "ontology/shape", "ontology/types", "ontology/summary", "files/tree", "graphs/folders", "views")}
@@ -104,9 +136,11 @@ def measure(binary, vault, env, runs, samples):
             # A fresh page size each time keeps the response cache out of the sample.
             note("graphql: page of 50", server.query("{ %s(first: %d) { path title } }" % (root, 50 + i))[0])
 
-        target = vault / "Perf Roundtrip Probe.md"
-        for i in range(runs):
-            word = f"probe{i}{os.getpid()}"
+        # The first save creates the note. The next one queues behind the work that create started.
+        target = vault / f"Perf Roundtrip Probe {next(PROBES)}.md"
+        for i in range(runs + 1):
+            save = "new note" if i == 0 else "first edit after it" if i == 1 else "later edit"
+            word = f"probe{next(PROBES)}x{os.getpid()}"
             started = time.perf_counter()
             target.write_text(f"# {word}\n\nProbe body.\n")
             title = '{ note(path: "%s") { title } }' % target.name
@@ -118,7 +152,7 @@ def measure(binary, vault, env, runs, samples):
             }
             while seen:
                 for surface in [k for k, visible in seen.items() if visible()]:
-                    note(f"file save: visible in {surface}", (time.perf_counter() - started) * 1000)
+                    note(f"{save}: in {surface}", (time.perf_counter() - started) * 1000)
                     del seen[surface]
                 if time.perf_counter() - started > 20:
                     sys.exit(f"file save never became visible in {list(seen)}")
@@ -155,11 +189,9 @@ def main():
     ap.add_argument("--vault", required=True, type=Path)
     ap.add_argument("--runs", type=int, default=5)
     a = ap.parse_args()
-    config = (a.vault / ".rhizome/config.yml").read_text()
-    if re.search(r"Embeddings:\n\s+enabled: true", config):
-        sys.exit("refusing: embeddings are enabled in this vault")
+    check_vault(a.vault)
     # One timing run at a time per machine; `lockf /tmp/rzm-bench.lock CMD` joins the same queue.
-    lock = open("/tmp/rzm-bench.lock", "w")
+    lock = os.open("/tmp/rzm-bench.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     fcntl.flock(lock, fcntl.LOCK_EX)
     builds = {"new": a.bin} | ({"ref": a.ref} if a.ref else {})
     work = Path(tempfile.mkdtemp(prefix="rzm-roundtrip-"))
