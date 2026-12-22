@@ -474,6 +474,24 @@ describe("SearchWorkspace", () => {
       expect(leaf()).toHaveAccessibleName("Early match");
     });
 
+    it("keeps the last early match clicked when the full results hold it on a later page", async () => {
+      const full = searchInTwoSteps({ count: 2, matches: [early, best] });
+      const { followURL } = renderSearch(null);
+      fireEvent.click(await screen.findByRole("button", { name: "Early match" }));
+      followURL();
+      // The URL gets a second move this soon a moment later, after the full results arrive.
+      fireEvent.click(screen.getByRole("button", { name: "Best match" }));
+      http.on("GET", "/api/v1/search", () => jsonReply({ count: 1, total: 2, matches: [best] }));
+      full.resolve({ count: 1, total: 2, continuationToken: "page-two", matches: [early] });
+      await screen.findByRole("button", { name: "Load more results" });
+
+      await waitFor(() =>
+        expect(new URLSearchParams(window.location.search).get("record")).toBe("docs/spec.md#"),
+      );
+      followURL();
+      await waitFor(() => expect(leaf()).toHaveAccessibleName("Best match"));
+    });
+
     it("opens nothing in place of a linked result the early matches lack", async () => {
       const full = searchInTwoSteps({ count: 1, matches: [early] });
       renderSearch(null, tab.query, "record=docs%2Fspec.md%23");

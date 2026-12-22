@@ -41,14 +41,19 @@ function successor(
  * choice as the caller stores it, usually on the URL. The hook moves at once,
  * reports the change, and follows `value` when it changes from outside, as on
  * Back.
+ *
+ * `list` names a list whose records can load in parts. A chosen record missing
+ * from the part at hand is then still that list's, so the choice is reported.
  */
 export function useLedgerSelection({
   ids,
+  list,
   first,
   value = null,
   onChange,
 }: {
   ids: readonly string[];
+  list?: string;
   first?: string;
   value?: string | null;
   onChange?: (id: string | null, options: { replace: boolean }) => void;
@@ -63,10 +68,10 @@ export function useLedgerSelection({
   const last = useRef<{ id?: string; ids: readonly string[]; chosen?: string }>({ ids: [] });
 
   // A report that waited starts from the page as it is by then, not as it was at the choice.
-  const latest = useRef({ ids, onChange });
+  const latest = useRef({ ids, list, onChange });
 
   useLayoutEffect(() => {
-    latest.current = { ids, onChange };
+    latest.current = { ids, list, onChange };
   });
 
   let chosen = state.chosen;
@@ -122,8 +127,10 @@ export function useLedgerSelection({
     pending.send = () => {
       pending.send = undefined;
 
+      const sameList = list !== undefined && list === latest.current.list;
+
       // The page may have gone to another list, which has no such record.
-      if (id !== null && ids.includes(id) && !latest.current.ids.includes(id)) {
+      if (id !== null && !sameList && ids.includes(id) && !latest.current.ids.includes(id)) {
         reported.current = [];
 
         return;
