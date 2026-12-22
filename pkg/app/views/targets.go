@@ -40,8 +40,9 @@ func viewChoiceID(viewID, variant string) string {
 }
 
 // resolveTargets lists targets and their choices from entries' visible views;
-// hidden entries count only toward each target's panel.
-func resolveTargets(schema *ontoschema.Schema, entries []CatalogEntry) []ViewTarget {
+// hidden entries count only toward each target's panel. holds reports whether
+// a node type has any notes.
+func resolveTargets(schema *ontoschema.Schema, entries []CatalogEntry, holds func(typeName string) bool) []ViewTarget {
 	targets := map[string]ViewTarget{}
 	add := func(kind viewconfig.MountKind, name string) {
 		if (name == "" && kind != viewconfig.MountKindWorkspace) || name == "*" {
@@ -91,7 +92,7 @@ func resolveTargets(schema *ontoschema.Schema, entries []CatalogEntry) []ViewTar
 	for _, target := range targets {
 		shape := targetShape{listed: listed[target.Name]}
 		if target.Kind == viewconfig.MountKindGroup && schema != nil {
-			shape.roots, shape.linked = len(tree.Roots[target.Name]), groupLinked(schema, tree, target.Name)
+			shape.roots, shape.linked = filledRoots(schema, tree, target.Name, holds), groupLinked(schema, tree, target.Name)
 		}
 		resolved := resolveTarget(target, entries, shape)
 		resolved.Panel = panels.Resolve(target.Kind, target.Name)
@@ -168,8 +169,8 @@ func isGenericMount(mount viewconfig.MountSpec) bool {
 }
 
 // targetShape is what choices and defaults read from navigation: for a
-// display group, its number of roots and whether two of its member types link
-// to each other (Trace's applicability); for a type or interface, whether
+// display group, how many of its roots hold notes and whether two of its member
+// types link to each other (Trace's applicability); for a type or interface, whether
 // navigation lists it, which the bundled Briefing needs to load.
 type targetShape struct {
 	roots  int
@@ -307,7 +308,9 @@ func resolveTarget(target ViewTarget, entries []CatalogEntry, shape targetShape)
 			consider(entry, 3)
 		}
 	}
-	// Group defaults follow the number of roots unless an author chose a default.
+	// Group defaults follow what the group holds unless an author chose a
+	// default: with notes of one member there is nothing to brief across, so the
+	// group opens the list of them.
 	if target.Kind == viewconfig.MountKindGroup && defaultPriority == 0 {
 		preference := []string{SectionsViewID, BriefingViewID}
 		if shape.roots >= 2 {

@@ -6,12 +6,12 @@ These bundled views use the public kit, APIs and file rules available to custom 
 
 | View                                                                                                                | Definition                | Entry                    |
 | ------------------------------------------------------------------------------------------------------------------- | ------------------------- | ------------------------ |
-| Overview (`group: "*"`): what the group holds, how its members link, and how complete they are                      | `overview.yaml`           | `overview.tsx`           |
+| Overview (`group: "*"`): every type the group holds, with a map of how they link over the open one                  | `overview.yaml`           | `overview.tsx`           |
 | All notes Overview (`workspace`): the same page for the whole vault, untyped notes included                         | `workspace-overview.yaml` | `overview.tsx`           |
 | All notes Briefing (`workspace`): validation findings named and counted, active work, and recent notes              | `workspace-briefing.yaml` | `workspace-briefing.tsx` |
 | Briefing: the group's findings by record (or by check), active work, recent changes, and optional checks            | `briefing.yaml`           | `briefing.tsx`           |
-| Trace: records of one member type as rows, with everything they connect to as columns                               | `trace.yaml`              | `trace.tsx`              |
-| Sections: each member type as a compact table                                                                       | `sections.yaml`           | `sections.tsx`           |
+| Trace: records of one member type as rows, what they link with as columns, and the open record beside them          | `trace.yaml`              | `trace.tsx`              |
+| Sections: every member type's records in one table, and the open record beside them                                 | `sections.yaml`           | `sections.tsx`           |
 | Type Briefing (`type: "*"`): findings, unfinished work split by stage, stages, flagged values, and how records link | `type-briefing.yaml`      | `type-briefing.tsx`      |
 | Interface Briefing (`interface: "*"`): the same page for an interface's implementing records                        | `interface-briefing.yaml` | `type-briefing.tsx`      |
 
@@ -27,7 +27,7 @@ Rules the views follow, and a copy must keep:
 
 ## Remembering display choices
 
-Use the public kit's `useViewPreference(key, { defaultValue, validate, slot? })` for Trace's row type, bands and nested-row expansion, stable Briefing expansion controls, and the Overview's map or matrix choice and expanded groups. The hook infers the view and concrete group, type, or interface; reusable wildcard mounts do not share settings between subjects. Read shared defaults from validated YAML `configuration` and persist only explicit interaction. A stable authored slot separates intentionally independent widgets; mount IDs, labels, and tab IDs are not preference identity.
+Use the public kit's `useViewPreference(key, { defaultValue, validate, slot? })` for Trace's row type (`trace.spine`), bands (`trace.bands`, with `missing:<Type>` for the records no row reaches) and nested rows (`trace.rows`), Sections' open bands (`sections.open`) and full lists (`sections.expanded`), stable Briefing expansion controls, and the Overview's map or matrix choice (`overview.mode`) and open bands (`overview.expanded`). The open row is not a preference: each of these views declares an `open` parameter, so it lives in the page's address. The hook infers the view and concrete group, type, or interface; reusable wildcard mounts do not share settings between subjects. Read shared defaults from validated YAML `configuration` and persist only explicit interaction. A stable authored slot separates intentionally independent widgets; mount IDs, labels, and tab IDs are not preference identity.
 
 Expansion keys must name the field or band and stable group or record identity. Data reloads, staged saves, filtering, and loading more records must not reset unchanged expansion choices. Keep temporary query text, focus, drag state, and scroll out of the store. `loading`, `pending`, and `error` distinguish hydration, optimistic writes, and failures; mutations return promises, and a failed write must show a retry path. `reset()` removes a key's override so current authored defaults apply.
 
@@ -37,18 +37,19 @@ The ignored `.rhizome/user-state.sqlite` store survives index rebuilds and serve
 
 Data flows in one direction: the loader reads the APIs, the model turns the responses into typed members and records, and the derivations compute what each view shows. Everything but the loader and the components is plain TypeScript with no React, so it can be tested without rendering.
 
-| File             | Owns                                                                                                                             |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `api.ts`         | The GraphQL records query and parsers for every API response.                                                                    |
-| `model.ts`       | `GroupModel`: members, merged fields, lifecycles, gap and key text fields, links, records, guide, and label helpers.             |
-| `graph.ts`       | The member link graph, Trace's spine, columns, and cells, record trees, the connections matrix, and Sections' order and columns. |
-| `matrix.ts`      | Trace's matrix: row cells, column coverage, lifecycle bands, and nested rows with subtree rollups.                               |
-| `traceRows.tsx`  | Trace's bands, rows, and cells: nesting controls, record chips, and rollup lines.                                                |
-| `activity.ts`    | The Briefings' findings and optional checks (including reverse-field gaps), active work, and Overview's outside notes.           |
-| `collection.ts`  | The type Briefing's field spreads, primary-date months, and fill counts with most common targets per relation and reverse field. |
-| `load.ts`        | `useGroupModel()` and `useCollectionModel()`, the hooks every view starts from.                                                  |
-| `components.tsx` | Shared React pieces: state handling, the facts strip, record marks, titles, and links.                                           |
-| `group.css`      | Dense table and strip styling.                                                                                                   |
+| File               | Owns                                                                                                                                                          |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api.ts`           | The GraphQL records query and parsers for every API response.                                                                                                 |
+| `model.ts`         | `GroupModel`: members, merged fields, lifecycles, gap and key text fields, links, records, guide, and label helpers.                                          |
+| `graph.ts`         | The member link graph, Trace's spine, columns, and cells, record trees, the connections matrix, and Sections' order and columns.                              |
+| `matrix.ts`        | Trace's matrix: row cells, column coverage, lifecycle bands, and nested rows with subtree rollups.                                                            |
+| `traceRows.tsx`    | Trace's cells and what starts a row: its status or the control over its nested rows.                                                                          |
+| `group-ledger.tsx` | What Trace and Sections share: the open record's panel, row marks, nested titles, problem counts, and how a loading or failed group reads.                    |
+| `activity.ts`      | The Briefings' findings and optional checks (including reverse-field gaps), active work, and Overview's outside notes.                                        |
+| `collection.ts`    | The type Briefing's field spreads, primary-date months, and fill counts with most common targets per relation and reverse field.                              |
+| `load.ts`          | `useGroupModel()` and `useCollectionModel()`, the hooks every view starts from.                                                                               |
+| `components.tsx`   | Shared React pieces: state handling, the facts strip, record marks, and navigation helpers.                                                                   |
+| `group.css`        | What the pages share beyond the kit's Ledger. Overview has `overview-style.css`; Trace and Sections have `trace-sections.css`; Briefings have `briefing.css`. |
 
 Every Briefing is one kit Ledger: an answer sentence, a list in bands, and the open row's leaf. `briefing-ledger.tsx` and `briefing.css` own that page. A `Line` is a row and the leaf it opens, and a `LineBand` is a heading with its lines; a band with no lines is left out. The leaf reads the open record only, so a row costs no request. The other modules build bands:
 
@@ -64,7 +65,7 @@ Every Briefing is one kit Ledger: an answer sentence, a list in bands, and the o
 
 A record is listed once: the change bands leave out records an open band above them already lists. Four or more records saved in the same minute are one row, "12 notes saved together", whose leaf lists them. A page with nothing flagged leads with its newest change and a strip of the last six weeks. It says that no issues remain only when validation's published results are current and cover every record.
 
-`briefing.tsx` lays out the group Briefing and `type-briefing.tsx` the type and interface Briefings. The group Overview shows the member table and Matrix. Its side column uses `overview-side-parts.tsx` for outside notes, the guide, and authored views, and `briefing-activity.tsx` for the outside notes' rows.
+`briefing.tsx` lays out the group Briefing and `type-briefing.tsx` the type and interface Briefings.
 
 ## Scope pages: Overview and the All notes Briefing
 
@@ -89,8 +90,8 @@ The Overview reads:
 
 - `GET /api/v1/ontology/shape?parts=members`, `…=links`, and `…=folders`, each part by the blocks that need it, never records or the note graph for its counts.
 - Display groups, type documentation (for lifecycle stages, required gap fields, and declared relations), and `GET /api/v1/ontology/types` for labels, roles, and descriptions.
-- On a group, Outside the group reads the neighbors of each member's 20 newest records, 10 each, so at most 200 notes per member, and says its list is partial when a record or member has more; Guide and views reads only the guide note and the view catalog. Each is its own request.
-- At All notes, the published global issue count for the facts strip.
+- For the open row only: a type's documentation, guide note and newest records. An outside type's panel reads the neighbors of each member's 20 newest records, 10 each, so at most 200 notes per member, and says its list is partial when a record or member has more.
+- At All notes, the published global issue count for the opening sentence.
 
 The All notes Briefing reads the published validation generation and `POST /api/v1/validation/groups` for issues by variant (each group opens Problems on its exact check, code, and variant), `GET /api/v1/validation/diagnostics` for the notes behind the open row, the aggregate's members part with type documentation and one GraphQL query for each type's newest records in an active lifecycle value (at most five per type, one more read to tell there are more), and `GET /api/v1/ontology/types/__all__?limit=60` for the newest notes, untyped included.
 

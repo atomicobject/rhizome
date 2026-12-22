@@ -84,6 +84,7 @@ export async function renderView(load: () => Promise<ViewModule>, options: Rende
     view: { id: view.id, name: view.name, origin: view.origin },
     context,
     configuration: options.configuration,
+    params: options.params,
     vaultKey: options.vaultKey ?? "test-vault",
   };
 
@@ -108,6 +109,8 @@ export async function renderView(load: () => Promise<ViewModule>, options: Rende
     queryClient.clear();
     clearPreferenceStores();
     removeInvocation();
+    // A view keeps its params in the page's URL, and the next test starts without them.
+    window.history.replaceState(null, "", window.location.pathname);
     restoreEvents();
 
     if (ownsHttp) http.restore();

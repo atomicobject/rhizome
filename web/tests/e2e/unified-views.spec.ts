@@ -132,7 +132,7 @@ test("group specificity, wildcard context, fallback and native variant default w
     customFrame(page).getByRole("heading", { name: "Exact group dashboard" }),
   ).toBeVisible();
   await chooseView(page, "Overview");
-  await expect(bundledFrame(page).getByRole("region", { name: "Members" })).toBeVisible();
+  await expect(bundledFrame(page).getByRole("table", { name: "E2E Views by type" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "E2E Views", exact: true })).toBeVisible();
 
   // Without an exact default, a one-root group opens the bundled Sections view;

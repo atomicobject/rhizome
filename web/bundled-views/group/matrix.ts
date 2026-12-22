@@ -5,10 +5,9 @@
 // - traceMatrix(model, graph, spine): the whole matrix.
 // - visibleRows(roots, collapsed): rows in reading order, skipping the rows
 //   nested under collapsed ones.
-import { orderedEnumValues, type EnumValueDoc } from "@rhizome/kit";
-
 import {
   buildHierarchy,
+  compareAdvanced,
   lifecycleRank,
   traceColumns,
   traceRow,
@@ -86,14 +85,11 @@ export type TraceMatrix = {
   /** Lifecycle bands, most advanced first; one unbanded entry when the spine has no lifecycle. */
   bands: readonly MatrixBand[];
   banded: boolean;
-  hierarchical: boolean;
   rowCount: number;
-  /** Lifecycle values no spine record holds, in lifecycle order. */
-  emptyValues: readonly EnumValueDoc[];
   /** Members with no link path to the spine. */
   unreached: readonly Member[];
-  /** Records of member columns that appear in no row, by member. */
-  missing: readonly { member: Member; count: number }[];
+  /** Records of member columns that appear in no row, by member, most advanced first. */
+  missing: readonly { member: Member; records: readonly GroupRecord[] }[];
 };
 
 const NO_CELLS: ReadonlyMap<string, readonly MatrixEntry[]> = new Map();
@@ -188,9 +184,7 @@ export function traceMatrix(model: GroupModel, graph: LinkGraph, spineName: stri
     };
   };
 
-  const hierarchical = spine.parentField !== null;
-
-  const nodes = hierarchical
+  const nodes = spine.parentField
     ? buildHierarchy(spine, spine.records)
     : spine.records.map((record) => ({ record, depth: 0, parent: null, children: [] }));
 
@@ -239,18 +233,12 @@ export function traceMatrix(model: GroupModel, graph: LinkGraph, spineName: stri
     ],
     bands: spine.lifecycle ? band(spine, roots) : [unbanded(roots)],
     banded: spine.lifecycle !== null,
-    hierarchical,
     rowCount: spine.records.length,
-    emptyValues: spine.lifecycle
-      ? orderedEnumValues(spine.lifecycle.values).filter(
-          (value) => !spine.records.some((record) => lifecycleValue(spine, record) === value.name),
-        )
-      : [],
     unreached: layout.unreached.flatMap((name) => model.memberIndex.get(name) ?? []),
     missing: members.flatMap(({ member }) => {
-      const count = member.records.filter((record) => !placed.has(record.key)).length;
+      const records = member.records.filter((record) => !placed.has(record.key));
 
-      return count > 0 ? [{ member, count }] : [];
+      return records.length > 0 ? [{ member, records: records.sort(compareAdvanced(member)) }] : [];
     }),
   };
 }

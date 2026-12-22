@@ -1,48 +1,42 @@
-// Overview (SPEC-0117): what a scope holds, how its members connect, and how
-// complete they are. One entry serves `workspace.overview` at All notes and
-// `group.overview` for every display group. The facts strip and every block's
-// heading paint at once; each block reads its own data and fills in, or fails
-// with a retry, on its own.
-//
-// - Map, or its Matrix: members sized by records and the links between them.
-// - Members: one comparable row per member.
-// - At All notes: untyped notes by folder and the coverage line. On a group:
-//   relations declared but unused, notes outside the group, guide and views.
+// Overview (SPEC-0117): what a scope holds and how its types link. One entry
+// serves `workspace.overview` at All notes and `group.overview` for every
+// display group. The table lists every type, and at All notes the folders of
+// notes without one; its dots are the map's legend. The leaf holds the map, or
+// its Matrix, over the open row. The counts, the links, and the folders are
+// read apart, so one that fails leaves the others standing.
 import {
+  Band,
+  Empty,
+  Ledger,
+  Section,
   Segmented,
-  openIssues,
-  useValidationSummaries,
+  openCollection,
+  useLedgerSelection,
   useViewContext,
   useViewPreference,
-  validationScopeKey,
+  type LedgerColumn,
   type ViewModuleProps,
 } from "@rhizome/kit";
-import { useMemo } from "react";
+import { useCallback, useMemo, type ReactNode } from "react";
 
-import { Block, BlockBody, Rebuilding, plural } from "./briefing-parts.tsx";
+import { UNTYPED, type LinkPair, type TypeSummary } from "./aggregate.ts";
 import "./components.tsx";
-import { memberRows } from "./members.ts";
-import { ScopeMap } from "./overview-map.tsx";
+import { embeddedTypes, folderLines, pluralLabelOf, type FolderLine } from "./members.ts";
 import {
-  CoverageLine,
-  DeclaredUnused,
-  FolderBlock,
-  GroupOutsideSummary,
-  GroupRecordsBlocks,
-} from "./overview-side.tsx";
-import { MemberTable, ScopeMatrix } from "./overview-tables.tsx";
+  EmbeddedLeaf,
+  FolderLeaf,
+  OutsideLeaf,
+  TypeLeaf,
+  type LeafContext,
+} from "./overview-leaf.tsx";
+import { GroupAnswer, WorkspaceAnswer } from "./overview-answer.tsx";
+import { ScopeMap, useMapDrawing, useMapFocus, useMapWidth } from "./overview-map.tsx";
+import { ScopeMatrix } from "./overview-matrix.tsx";
+import { fmt } from "./overview-parts.tsx";
+import { entryRow, headingsOf } from "./overview-rows.tsx";
 import { useRememberedOpen } from "./remembered.ts";
-import { declaredRelations, linkModel, scopeOf, type Scope } from "./scope.ts";
-import { NoIssues } from "./validation-freshness.tsx";
-import {
-  blockStatus,
-  useAggregatePart,
-  useScopeDocs,
-  useScopeModel,
-  type BlockStatus,
-} from "./scope-load.ts";
-
-import "./overview-style.css";
+import { linkModel, mapNodes, NO_TYPE, outsideTypes, scopeOf, type Scope } from "./scope.ts";
+import { blockStatus, useAggregatePart, useScopeModel, type BlockStatus } from "./scope-load.ts";
 
 type Mode = "map" | "matrix";
 
@@ -53,333 +47,309 @@ const MODE = {
   validate: (value: unknown): value is Mode => value === "map" || value === "matrix",
 };
 
-const GLOBAL = [{ kind: "global" as const }];
+const NO_PAIRS: readonly LinkPair[] = [];
 
-const fmt = (count: number) => count.toLocaleString("en-US");
+const NO_SUMMARIES: ReadonlyMap<string, TypeSummary> = new Map();
 
-type ScopeData = ReturnType<typeof useScopeModel>;
+const NO_FOLDERS: readonly FolderLine[] = [];
 
-type Expansion = {
-  expanded: ReadonlySet<string>;
-  onToggle: (group: string, open: boolean) => void;
-};
+/** Past this many types the map draws only the open row's band type by type. */
+const MAP_TYPES = 24;
 
-function WorkspaceFacts({ data }: { data: ScopeData }) {
-  const validation = useValidationSummaries(GLOBAL);
-  const issues = validation.summaries.get(validationScopeKey(GLOBAL[0]))?.issueCount;
-  const facts = data.facts;
-
-  if (!facts || !data.model) return null;
-  const typed = facts.totalNotes ? Math.round((facts.typedNotes / facts.totalNotes) * 100) : 0;
-
-  return (
-    <span className="gv-facts-list">
-      <span>
-        <b>{fmt(facts.totalNotes)}</b> notes
-      </span>
-      <span>
-        <b>{typed}%</b> decided types
-      </span>
-      <span>
-        <b>{data.model.types.size}</b> note {plural(data.model.types.size, "type", "types")}
-      </span>
-      {/* Ambiguous notes are a warning, not an error: warning ink with a mark; zero reads muted. */}
-      <button
-        type="button"
-        className={facts.ambiguousNotes ? "gv-issues gv-warn" : "gv-issues gv-zero"}
-        title="Ambiguous notes are counted once in Untyped + ambiguous, outside the decided typed records."
-        onClick={() => openIssues()}
-      >
-        <span className="gv-fact-scope">Typing:</span>{" "}
-        {facts.ambiguousNotes > 0 && (
-          <svg className="gv-warn-mark" viewBox="0 0 16 16" aria-hidden="true">
-            <path
-              d="M8 2.2 14.4 13.5H1.6Z"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.4"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M8 6.6v3.2M8 11.6v.1"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            />
-          </svg>
-        )}
-        {fmt(facts.ambiguousNotes)} ambiguous {plural(facts.ambiguousNotes, "note", "notes")}
-      </button>
-      {issues === 0 && (
-        <span>
-          <span className="gv-fact-scope">Validation:</span> <NoIssues />
-        </span>
-      )}
-      {issues !== undefined && issues > 0 && (
-        <button type="button" className="gv-issues" onClick={() => openIssues()}>
-          <span className="gv-fact-scope">Validation:</span> {fmt(issues)}{" "}
-          {plural(issues, "issue", "issues")}
-        </button>
-      )}
-    </span>
-  );
-}
-
-function GroupFactsList({ data }: { data: ScopeData }) {
-  if (!data.model) return null;
-  const records = data.model.totals.count;
-  const issues = data.model.totals.issueCount;
-
-  return (
-    <span className="gv-facts-list">
-      <span title="Records with one decided type; a note with an ambiguous type counts as untyped">
-        <b>{fmt(records)}</b> typed {plural(records, "record", "records")}
-      </span>
-      <span>
-        <b>{data.model.nodes.length}</b> {plural(data.model.nodes.length, "type", "types")}
-      </span>
-      {issues ? (
-        <span className="gv-bad">
-          {fmt(issues)} {plural(issues, "issue", "issues")}
-        </span>
-      ) : (
-        <NoIssues />
-      )}
-    </span>
-  );
-}
-
-/** The scope's facts, each once on the page; the page's only loading state. */
-function ScopeFacts({
-  scope,
-  data,
+/** The map or the Matrix over the leaf, with one line that says how to read it. */
+function Cover({
+  mode,
+  onMode,
   status,
+  children,
 }: {
-  scope: Scope;
-  data: ScopeData;
+  mode: Mode;
+  onMode: (mode: Mode) => void;
   status: BlockStatus;
+  children: ReactNode;
 }) {
-  const name = scope.kind === "workspace" ? "All notes" : scope.group;
-
-  if (status.status === "error")
-    return (
-      <div className="gv-facts">
-        <span className="gv-facts-warn" role="alert">
-          Could not load {name}: {status.error.message}{" "}
-          <button type="button" className="gv-link" onClick={status.retry}>
-            Retry
-          </button>
-        </span>
-      </div>
-    );
-
-  if (status.status === "loading" || data.missing || data.facts?.rebuilding)
-    return (
-      <div className="gv-facts">
-        <span
-          className={`gv-facts-note${status.status === "loading" ? " gv-facts-loading" : ""}`}
-          role="status"
-        >
-          {status.status === "loading"
-            ? `Loading ${name}…`
-            : data.missing
-              ? `No display group named ${name}.`
-              : "The index is rebuilding; counts appear when it finishes."}
-        </span>
-      </div>
-    );
-
   return (
-    <div className="gv-facts">
-      <span className="gv-facts-note">
-        {scope.kind === "workspace"
-          ? "Groups and types sized by records; edges count links between their notes."
-          : "Member types sized by records; edges count record links."}
-      </span>
-      {scope.kind === "workspace" ? <WorkspaceFacts data={data} /> : <GroupFactsList data={data} />}
+    <div className="ov-cover">
+      <div className="ov-cover-head">
+        <p className="ov-legend">
+          {mode === "map" ? "Sized by notes" : "Links"}
+          <span>
+            <i data-kind="relation" />
+            relations
+          </span>
+          <span>
+            <i data-kind="plain" />
+            in the text
+          </span>
+        </p>
+        <Segmented
+          label="Map or matrix"
+          value={mode}
+          options={[
+            { value: "map", label: "Map" },
+            { value: "matrix", label: "Matrix" },
+          ]}
+          onChange={onMode}
+        />
+      </div>
+      {status.status === "ready" ? (
+        children
+      ) : (
+        <Section title="Map" className="ov-cover-state" status={status} what="the links" />
+      )}
     </div>
   );
 }
 
-function MapBlock({ data, expanded, onToggle }: { data: ScopeData } & Expansion) {
-  const mode = useViewPreference("overview.mode", MODE);
+/** The third column names a status only where some type has one. */
+const columnsOf = (staged: boolean): LedgerColumn[] => [
+  { label: "Type", width: "minmax(0, 1.35fr)" },
+  { label: "Notes", width: "56px", align: "end" },
+  { label: staged ? "Status" : "", width: "minmax(0, 1fr)" },
+  { label: "Changed", width: "58px", align: "end" },
+];
+
+function OverviewPage({ scope }: { scope: Scope }) {
+  const data = useScopeModel(scope);
   const links = useAggregatePart("links");
-  const group = data.model?.scope.kind === "group";
-  const docs = useScopeDocs(group ? data.model : null);
-  const status = blockStatus([...data.reads, links.read, ...(group ? [docs.read] : [])]);
-  const summaries = data.summaries;
-  const pairs = links.data?.links;
+  const folders = useAggregatePart("folders");
+  const remembered = useRememberedOpen("overview.expanded");
+  const mode = useViewPreference("overview.mode", MODE);
+  const { ref: canvas, width } = useMapWidth();
+  const { model } = data;
+  const summaries = data.summaries ?? NO_SUMMARIES;
+  const pairs = links.data?.links ?? NO_PAIRS;
+  const workspace = scope.kind === "workspace";
+  const rebuilding = Boolean(data.facts?.rebuilding);
+  const status = blockStatus(data.reads);
 
-  const linked = useMemo(
-    () => (data.model && pairs && summaries ? linkModel(data.model, pairs, summaries) : null),
-    [data.model, pairs, summaries],
+  const labelOf = useCallback(
+    (type: string) =>
+      type === UNTYPED
+        ? NO_TYPE
+        : (model?.types.get(type)?.label ?? pluralLabelOf(type, summaries.get(type)?.pluralLabel)),
+    [model, summaries],
   );
 
-  const relations = useMemo(
-    () => (group && data.model && pairs ? declaredRelations(data.model, docs.docs, pairs) : []),
-    [group, data.model, pairs, docs.docs],
+  const outside = useMemo(() => (model ? outsideTypes(model, pairs) : []), [model, pairs]);
+
+  const lines = useMemo(
+    () => (workspace ? folderLines(folders.data?.folders ?? [], summaries) : NO_FOLDERS),
+    [workspace, folders.data, summaries],
   );
+
+  const embedded = useMemo(
+    () => (workspace ? embeddedTypes(summaries) : []),
+    [workspace, summaries],
+  );
+
+  const headings = useMemo(
+    () =>
+      model && !rebuilding
+        ? headingsOf(
+            model,
+            (band) => remembered.choices[band.label] ?? true,
+            outside,
+            lines,
+            embedded,
+          )
+        : [],
+    [model, rebuilding, remembered.choices, outside, lines, embedded],
+  );
+
+  const entries = useMemo(
+    () => headings.flatMap((heading) => (heading.open ? heading.entries : [])),
+    [headings],
+  );
+
+  const ids = useMemo(() => entries.map((entry) => entry.id), [entries]);
+  const selection = useLedgerSelection({ ids, param: "open" });
+  const entry = entries.find((candidate) => candidate.id === selection.selected);
+
+  // The bands the map draws as one node: closed ones, and in a large scope all but the open row's.
+  const crowded = (model?.types.size ?? 0) - (model?.empty.length ?? 0) > MAP_TYPES;
+  const openBand = entry?.kind === "type" ? entry.band : null;
+
+  const nodes = useMemo(
+    () =>
+      model
+        ? mapNodes(
+            model,
+            (band) =>
+              !(remembered.choices[band.label] ?? true) || (crowded && band.id !== openBand),
+          )
+        : [],
+    [model, remembered.choices, crowded, openBand],
+  );
+
+  const linked = useMemo(() => linkModel(nodes, pairs), [nodes, pairs]);
+  const drawing = useMapDrawing(nodes, linked, outside, labelOf, width);
+
+  const selectedNode = useMemo(() => {
+    if (!entry || entry.kind === "embedded") return null;
+
+    if (entry.kind === "folder") return UNTYPED;
+
+    if (entry.kind === "outside") return entry.outside.type;
+
+    return nodes.find((node) => node.types.includes(entry.node.id))?.id ?? null;
+  }, [entry, nodes]);
+
+  const mapFocus = useMapFocus(selectedNode);
+
+  const onNode = (id: string) => {
+    const band = model?.bands.find((candidate) => candidate.id === id);
+
+    if (band) {
+      remembered.setOpen(band.label, true);
+      const first = band.members.at(0);
+
+      if (first) selection.select(first.id);
+
+      return;
+    }
+
+    const row = entries.find(
+      (candidate) =>
+        candidate.id === id ||
+        candidate.id === `outside:${id}` ||
+        (id === UNTYPED && candidate.kind === "folder"),
+    );
+
+    if (row) selection.select(row.id);
+    else openCollection(id);
+  };
 
   const choose = (next: Mode) => void mode.set(next).catch(() => {});
 
-  return (
-    <Block
-      title="Map"
-      className="gv-slot-map"
-      controls={
-        <>
-          {mode.value === "map" && (
-            <span className="gv-map-hint">
-              {group ? "Select a type to expand it." : "Select a group to expand it."}
-            </span>
-          )}
-          <Segmented
-            label="Map or matrix"
-            value={mode.value}
-            options={[
-              { value: "map", label: "Map" },
-              { value: "matrix", label: "Matrix" },
-            ]}
-            onChange={choose}
+  // One type alone, or types nothing joins, make no map: the leaf lists the links there are.
+  const drawn = linked.edges.length > 0;
+  const linkStatus = blockStatus([links.read]);
+
+  const cover =
+    linkStatus.status !== "ready" || drawn ? (
+      <Cover mode={mode.value} onMode={choose} status={linkStatus}>
+        {model && mode.value === "matrix" ? (
+          <ScopeMatrix
+            nodes={nodes}
+            links={linked}
+            outside={workspace ? null : outside}
+            selected={selectedNode}
+            onSelect={onNode}
           />
-        </>
-      }
-    >
-      <BlockBody status={status} what="the map">
-        {() => {
-          if (data.facts?.rebuilding || links.data?.facts.rebuilding) return <Rebuilding />;
-
-          if (!data.model || !linked || !summaries) return null;
-
-          return mode.value === "matrix" ? (
-            <ScopeMatrix model={data.model} links={linked} relations={relations} />
-          ) : (
+        ) : (
+          model && (
             <ScopeMap
-              model={data.model}
-              links={linked}
-              relations={relations}
+              model={model}
+              drawing={drawing}
               summaries={summaries}
-              expanded={expanded}
-              onExpand={onToggle}
+              selected={selectedNode}
+              canvas={canvas}
+              labelOf={labelOf}
+              onSelect={(id, { keyboard }) => {
+                if (keyboard) mapFocus.current = id;
+                onNode(id);
+              }}
             />
-          );
-        }}
-      </BlockBody>
-    </Block>
-  );
-}
+          )
+        )}
+      </Cover>
+    ) : null;
 
-function MembersBlock({ data, expanded, onToggle }: { data: ScopeData } & Expansion) {
-  const links = useAggregatePart("links");
-  const docs = useScopeDocs(data.model);
-  const status = blockStatus([...data.reads, links.read, docs.read]);
-  const figures = useAggregatePart("members").data?.members;
+  const { selected, select } = selection;
+  const onMap = drawn && selected ? () => select(selected, { push: true }) : null;
 
-  const rows = useMemo(
-    () =>
-      data.model && figures && links.data?.links && data.summaries
-        ? memberRows(data.model, {
-            members: figures,
-            pairs: links.data.links,
-            docs: docs.docs,
-            summaries: data.summaries,
-            expanded,
-          })
-        : [],
-    [data.model, figures, links.data, docs.docs, data.summaries, expanded],
+  const leaf = () => {
+    if (!model || !entry) return null;
+
+    const context: LeafContext = {
+      model,
+      pairs,
+      summaries,
+      cover,
+      labelOf,
+      onType: onNode,
+    };
+
+    switch (entry.kind) {
+      case "type":
+        return <TypeLeaf node={entry.node} context={context} />;
+      case "outside":
+        return <OutsideLeaf outside={entry.outside} context={context} />;
+      case "folder":
+        return <FolderLeaf line={entry.line} context={context} />;
+      case "embedded":
+        return <EmbeddedLeaf type={entry.type} context={context} />;
+    }
+  };
+
+  const staged = useMemo(
+    () => [...(model?.types.values() ?? [])].some((node) => node.stats?.lifecycle),
+    [model],
   );
+
+  const columns = useMemo(() => columnsOf(staged), [staged]);
+
+  const failed = [
+    ...(links.error ? ["the links"] : []),
+    ...(workspace && folders.error ? ["the folders"] : []),
+  ];
 
   return (
-    <Block
-      title="Members"
-      className="gv-slot-members"
-      count={
-        data.model?.scope.kind === "workspace" && data.facts?.ambiguousNotes
-          ? `${fmt(data.facts.typedNotes)} typed · ${fmt(data.facts.untypedNotes - data.facts.ambiguousNotes)} untyped + ${fmt(data.facts.ambiguousNotes)} ambiguous`
-          : undefined
-      }
-    >
-      <BlockBody status={status} what="members">
-        {() =>
-          data.facts?.rebuilding ? (
-            <Rebuilding />
-          ) : data.model ? (
-            <MemberTable
-              summaries={data.summaries ?? new Map()}
-              model={data.model}
-              rows={rows}
-              onToggle={onToggle}
-            />
+    <main className="ov-page">
+      <Ledger
+        label={workspace ? "All notes by type" : `${scope.group} by type`}
+        columns={columns}
+        selection={selection}
+        status={status}
+        what="the types"
+        partial={failed.length > 0 && `Could not read ${failed.join(" or ")}.`}
+        onRetry={() => {
+          if (links.error) void links.refetch();
+
+          if (folders.error) void folders.refetch();
+        }}
+        answer={
+          model && data.facts && !rebuilding ? (
+            workspace ? (
+              <WorkspaceAnswer facts={data.facts} onMap={onMap} />
+            ) : (
+              <GroupAnswer model={model} onMap={onMap} />
+            )
           ) : null
         }
-      </BlockBody>
-    </Block>
-  );
-}
-
-function OverviewPage({ scope }: { scope: Scope }) {
-  const remembered = useRememberedOpen("overview.expanded");
-
-  const expanded = useMemo(
-    () =>
-      new Set(Object.entries(remembered.choices).flatMap(([group, open]) => (open ? [group] : []))),
-    [remembered.choices],
-  );
-
-  const source = useScopeModel(scope, expanded);
-
-  const model = useMemo(() => {
-    const original = source.model;
-
-    if (!original?.untyped || !source.facts?.ambiguousNotes) return original;
-    const untyped = { ...original.untyped, label: "Untyped + ambiguous" };
-
-    return {
-      ...original,
-      untyped,
-      nodes: original.nodes.map((node) => (node.id === untyped.id ? untyped : node)),
-      nodeIndex: new Map(original.nodeIndex).set(untyped.id, untyped),
-    };
-  }, [source.model, source.facts]);
-
-  const data = { ...source, model };
-  const status = blockStatus(data.reads);
-  const expansion: Expansion = { expanded, onToggle: remembered.setOpen };
-
-  return (
-    <main className="gv-page">
-      <ScopeFacts scope={scope} data={data} status={status} />
-      {!data.missing && (
-        <>
-          {/* Members span both columns, so the table has room for every column. */}
-          <div className={`gv-ov gv-ov--workspace${scope.kind === "group" ? " gv-ov--group" : ""}`}>
-            <div className="gv-ov-main">
-              <MapBlock data={data} {...expansion} />
-            </div>
-            <div className="gv-ov-side">
-              {scope.kind === "workspace" ? (
-                <>
-                  <FolderBlock />
-                  <CoverageLine />
-                </>
-              ) : (
-                <>
-                  <DeclaredUnused model={data.model} reads={data.reads} />
-                  <GroupOutsideSummary />
-                </>
-              )}
-            </div>
-            <div className="gv-ov-members">
-              <MembersBlock data={data} {...expansion} />
-            </div>
-            {scope.kind === "group" && (
-              <div className="gv-ov-below">
-                <GroupRecordsBlocks />
-              </div>
-            )}
-          </div>
-        </>
-      )}
+        leaf={leaf()}
+      >
+        {headings.flatMap((heading) => [
+          heading.title && (
+            <Band
+              key={`band:${heading.key}`}
+              title={heading.title}
+              count={heading.count === undefined ? undefined : fmt(heading.count)}
+              open={heading.open}
+              onToggle={heading.band && (() => remembered.setOpen(heading.title, !heading.open))}
+            />
+          ),
+          ...(heading.open && model
+            ? heading.entries.map((each) => entryRow(each, model, labelOf))
+            : []),
+        ])}
+        {data.missing && !workspace && (
+          <Empty key="missing" title={`No group named ${scope.group}`}>
+            It may have been renamed. The sidebar lists the groups there are.
+          </Empty>
+        )}
+        {rebuilding && (
+          <Empty key="rebuilding" title="The index is rebuilding">
+            Types and counts appear when it finishes.
+          </Empty>
+        )}
+        {model && !rebuilding && headings.length === 0 && (
+          <Empty key="none" title="No types yet">
+            Notes are listed here by type once the ontology names one.
+          </Empty>
+        )}
+      </Ledger>
     </main>
   );
 }

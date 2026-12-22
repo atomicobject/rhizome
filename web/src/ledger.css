@@ -308,7 +308,10 @@
   font-weight: 500;
 }
 
+/* A long note gives way before the title and its count do. */
 .rz-band-note {
+  flex-shrink: 1000;
+  margin-left: 6px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -683,6 +686,12 @@
   scrollbar-color: var(--border-strong) transparent;
   scrollbar-width: thin;
   container: leaf / inline-size;
+}
+
+/* On a wide page the rule runs on past the leaf's column to the window's edge, as the foot's does. */
+.rz-leaf-cover {
+  border-bottom: 1px solid var(--rule);
+  border-image: linear-gradient(var(--rule), var(--rule)) 0 0 1 / 0 0 1px / 0 100vw 0 0;
 }
 
 .rz-leaf-body {

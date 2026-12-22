@@ -1,105 +1,169 @@
-/* Keep the spine wide enough for summaries beside linked columns. */
-.gv-trace .gv-col-spine,
-.gv-trace thead th.gv-trace-spine {
-  width: calc(34% + 80px);
+/* Trace and Sections (SPEC-0111). The Ledger draws the list and the open
+   record; these are the parts only they have. */
+
+.tr-indent {
+  display: inline-block;
 }
 
-/* Related titles and coverage need enough room to stay readable. */
-.gv-trace .gv-trace-related {
-  width: 280px;
-  min-width: 280px;
-}
-.gv-trace .gv-trace-related .gv-head > .gv-member {
-  flex: none;
-}
-
-.gv-jump {
-  display: flex;
-  align-items: center;
-  min-height: 32px;
-  padding: 0 20px;
-  gap: 0 8px;
-  font-size: 14px;
-}
-
-.gv-jump-label {
-  margin-right: 4px;
+.tr-nested {
   color: var(--text-muted);
-  font: 500 13px / 1.4 var(--font-sans);
-}
-
-.gv-jump > button + button::before {
-  content: "·";
-  margin-right: 8px;
-  color: var(--text-faint);
-}
-
-.gv-jump .num {
-  color: var(--text-muted);
-}
-
-.gv-trace-rows {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.gv-trace-rows-label {
-  color: var(--text-muted);
-  font: 500 13px / 1.4 var(--font-sans);
-}
-
-.gv-page .gv-trace thead th .gv-cov {
-  display: block;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-/* Materials carry no lifecycle: no placeholder mark, so their titles start
-   on the cell's inset like the empty-cell dash. */
-.gv-trace td .gv-square {
-  display: none;
-}
-
-.gv-jump > button:disabled,
-.gv-jump > button:disabled .num {
-  color: var(--text-faint);
-}
-
-.gv-section .gv-table td.gv-col-type,
-.gv-section .gv-table td.gv-col-type > span {
-  color: var(--text-muted);
-  font-size: 14px;
+  font-size: var(--fs-sm);
   font-weight: 400;
 }
 
-.gv-trace-rows {
-  flex-wrap: wrap;
-}
-.gv-trace-rows-label {
-  flex: none;
-}
-.gv-page .gv-trace thead th .gv-col-legend {
-  display: flex;
-  gap: 12px;
-  margin-top: 4px;
-}
-.gv-trace thead th.gv-trace-related {
-  width: 280px;
+/* Opens and closes a parent's rows from the mark column, over the row's own target. */
+.tr-twisty {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
 }
 
-.gv-trace .rz-dash {
+.tr-twisty:hover {
+  background: var(--surface-strong);
+  color: var(--text);
+}
+
+/* ---- A cell's records: the first by name, the rest as a count ---- */
+.tr-cell {
+  display: flex;
+  gap: 6px;
   color: var(--text-muted);
-  opacity: 1;
 }
-.gv-section .gv-summary {
-  max-width: 720px;
+
+.tr-cell > span:not([data-record-key]) {
+  flex: none;
 }
-.gv-trace .gv-head {
-  flex-wrap: wrap;
+
+.tr-chip,
+a.tr-chip {
+  display: block;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 3px;
+  background: none;
+  box-shadow: none;
+  color: var(--text-muted);
+  font: inherit;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.gv-trace .gv-cov-count {
-  white-space: normal;
-  flex: 0 1 auto;
-  max-width: 100%;
+
+.tr-chip[data-indirect] {
+  color: var(--text-faint);
+  font-style: italic;
+}
+
+.tr-chip:is(:hover, :focus-visible) {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Pointing at a record lights every row that holds it. */
+.tr-row:has([data-highlighted]) {
+  background: color-mix(in srgb, var(--link) 9%, var(--sheet));
+}
+
+/* ---- Bands ---- */
+.rz-band-note .tr-problems {
+  position: relative;
+  z-index: 1;
+}
+
+.tr-problems {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tr-problems:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.tr-open {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-right: -5px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.tr-open:hover {
+  background: var(--surface-strong);
+  color: var(--text);
+}
+
+.tr-open > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.tr-more {
+  align-items: center;
+  height: 36px;
+  border-bottom: 1px solid var(--rule-faint);
+}
+
+.tr-more > :last-child {
+  display: flex;
+  grid-column: 2 / -1;
+  gap: 16px;
+}
+
+/* ---- Under the answer ---- */
+.tr-quiet,
+.rz-answer .tr-quiet {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 20px;
+}
+
+.tr-rows {
+  margin-top: 9px;
+}
+
+/* ---- The open record's links ---- */
+.rz-leaf .tr-link {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--link);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+}
+
+.rz-leaf .tr-link:hover {
+  text-decoration-color: currentColor;
+}
+
+/* A phone stacks the cells, where an empty one says nothing. */
+@container ledger (max-width: 620px) {
+  .rz-row .rz-cell:has(> .rz-dash) {
+    display: none;
+  }
 }
