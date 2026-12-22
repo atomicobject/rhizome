@@ -52,3 +52,11 @@ export function sendAgentMessage(
     },
   );
 }
+
+/** Runs the last failed or stopped turn's message again; 409 when there is none to retry. */
+export function retryAgentTurn(sessionID: string) {
+  return fetchJSON<AgentSendMessageResponse>(
+    `/api/agent/sessions/${encodeURIComponent(sessionID)}/retry`,
+    { method: "POST" },
+  );
+}

@@ -183,6 +183,13 @@ func (s *Server) handleAgentSessionByID(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		writeJSON(w, http.StatusAccepted, resp)
+	case r.Method == http.MethodPost && action == "retry":
+		resp, err := s.agentService.Retry(r.Context(), sessionID)
+		if err != nil {
+			writeAgentError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusAccepted, resp)
 	case r.Method == http.MethodPost && action == "page-relay":
 		s.handleAgentPageRelay(w, r, sessionID)
 	case r.Method == http.MethodPost && strings.HasPrefix(action, "page-relay/"):

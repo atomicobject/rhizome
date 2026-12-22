@@ -74,13 +74,14 @@ func TestAgentFakeDelegatesAndAnswersThroughHTTP(t *testing.T) {
 	require.Equal(t, "Which notes?", pending.Event.Result.Questions[0].Question)
 	require.Equal(t, "Scope", pending.Event.Result.Questions[0].Header)
 	owner := sessions + "/" + pending.SessionID
-	call(http.MethodPost, owner+"/messages", `{"content":"while running"}`, "", http.StatusConflict)
+	// A person's message to a busy subagent waits for the subagent's next turn.
+	call(http.MethodPost, owner+"/messages", `{"content":"[e2e:queue] while running"}`, "", http.StatusAccepted)
 	request := owner + "/requests/" + pending.ID
 	answer := `{"answers":[{"questionId":"scope","answers":["Only this note"]}]}`
 	call(http.MethodPost, request, answer, "", http.StatusOK)
 	call(http.MethodPost, request, answer, "", http.StatusConflict)
 	require.Eventually(t, func() bool {
 		require.NoError(t, json.Unmarshal(call(http.MethodGet, root+"/tree", "", "", http.StatusOK), &tree))
-		return len(tree.Pending) == 0 && len(tree.Nodes) == 1 && tree.Nodes[0].Summary == "You chose Only this note"
+		return len(tree.Pending) == 0 && len(tree.Nodes) == 1 && tree.Nodes[0].Summary == "Ran queued: [e2e:queue] while running"
 	}, 5*time.Second, 15*time.Millisecond)
 }
