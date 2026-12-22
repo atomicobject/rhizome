@@ -201,7 +201,7 @@ func (r inPlaceRefresh) reportReferencingNotes(ctx context.Context, store *sqlit
 		return err
 	}
 	for _, link := range links {
-		if link.Kind == sqlite.GraphDocEdgeKindWikilink || link.Kind == sqlite.GraphDocEdgeKindMarkdownLink {
+		if link.Kind == sqlite.GraphDocEdgeKindWikilink || link.Kind == sqlite.GraphDocEdgeKindMarkdownLink || strings.HasPrefix(link.Kind, "note_link:") {
 			referencing = append(referencing, link.SrcPath, link.DstPath)
 		}
 	}

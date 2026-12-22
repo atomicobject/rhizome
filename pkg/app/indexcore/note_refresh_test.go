@@ -15,6 +15,7 @@ import (
 	anchors "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/indexcore"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
+	"github.com/atomicobject/rhizome/pkg/noteformat/html"
 	"github.com/atomicobject/rhizome/pkg/noteformat/markdown"
 	"github.com/atomicobject/rhizome/pkg/noteformat/structured"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
@@ -166,15 +167,15 @@ func (w stopBeforeOntology) SubmitOntologyDelta(context.Context, sqlite.Ontology
 
 func recordFixture(t *testing.T) *fixture {
 	t.Helper()
-	registry, err := noteformat.NewRegistry(markdown.New(), structured.NewYAML())
+	registry, err := noteformat.NewRegistry(markdown.New(), html.New(), structured.NewYAML())
 	require.NoError(t, err)
-	runtime, err := noteformat.NewRuntime(registry, markdown.New(), structured.NewYAML())
+	runtime, err := noteformat.NewRuntime(registry, markdown.New(), html.New(), structured.NewYAML())
 	require.NoError(t, err)
 	indexer, err := notemeta.NewIndexer(runtime)
 	require.NoError(t, err)
 	f := newFixture(t)
 	f.request.NoteMetadata = indexer
-	f.request.VaultDefinition.Includes = []string{"notes/*.md", "model/*.yaml"}
+	f.request.VaultDefinition.Includes = []string{"notes/*.md", "notes/*.html", "model/*.yaml"}
 	require.NoError(t, os.MkdirAll(filepath.Join(f.root, "model"), 0o755))
 	return f
 }
@@ -452,22 +453,27 @@ func TestRedisplayedNoteReportsReferencingNotesChanged(t *testing.T) {
 	for _, tt := range []struct{ name, source, after string }{
 		{"title through a wikilink", "# Source\nSee [[target]].\n", "# Renamed\n\n### Old ^story\n"},
 		{"title through a Markdown link", "# Source\nSee [Target](target.md).\n", "# Renamed\n\n### Old ^story\n"},
+		{"title through an HTML link", "<p><a href=\"target.md\">go</a></p>\n", "# Renamed\n\n### Old ^story\n"},
 		{"title through a typed relation", "---\npeer: target\n---\n# Source\n", "# Renamed\n\n### Old ^story\n"},
 		{"summary link in an embed", "# Source\n![[target]]\n", "# Target\nsummary:: See [[untouched]]\n\n### Old ^story\n"},
 		{"embedded section", "# Source\n![[target#^story]]\n", "# Target\n\n### New ^story\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t)
+			f := recordFixture(t)
 			writeFixtureNote(t, f, ".rhizome/ontology/schema.graphql", `type Record @node(paths: ["notes/*.md"]) { title: String peer: Record @link }`)
-			writeFixtureNote(t, f, "notes/source.md", tt.source)
+			source := "notes/source.md"
+			if tt.name == "title through an HTML link" {
+				source = "notes/page.html"
+			}
+			writeFixtureNote(t, f, source, tt.source)
 			writeFixtureNote(t, f, "notes/target.md", "# Target\n\n### Old ^story\n")
 			f.publish(t, f.request)
 			writeFixtureNote(t, f, "notes/target.md", tt.after)
 			scoped := f.request
 			scoped.Paths = []paths.RelPath{"notes/target.md"}
 			result := f.publish(t, scoped)
-			require.Contains(t, result.Notes.ChangedPaths, "notes/source.md")
+			require.Contains(t, result.Notes.ChangedPaths, source)
 			assessed := 1
 			if tt.name == "summary link in an embed" {
 				assessed = 2 // the new destination's backlinks changed
