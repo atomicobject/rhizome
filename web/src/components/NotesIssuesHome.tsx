@@ -61,6 +61,8 @@ const NO_ACTIONS: ReadonlySet<string> = new Set<string>();
 
 const NO_COLUMNS = [{}];
 
+const NO_IDS: string[] = [];
+
 export function NotesIssuesHome(props: Props) {
   if (props.repairController) {
     return <NotesIssuesHomeContent {...props} repairController={props.repairController} />;
@@ -197,6 +199,8 @@ function NotesIssuesHomeContent({
   const query = useValidationDiagnostics(generation, serverFilters, snapshot !== undefined);
   // Findings of an earlier filter or generation, kept while the current ones load.
   const updating = query.isPlaceholderData;
+  // The findings are the last ones read, and may be gone or fixed by now.
+  const stale = query.isRefetchError;
 
   const fileList = useMemo(
     () => fileGroups(query.diagnostics, query.fileTotals),
@@ -214,20 +218,35 @@ function NotesIssuesHomeContent({
     [closed, fileList],
   );
 
-  const selection = useLedgerSelection({ ids, value: selectedIssueKey, onChange: onSelectIssue });
+  // The issue the address names is in this list unless the reader has filtered it.
+  const linkedIssueMissing =
+    Boolean(selectedIssueKey) &&
+    tab === "file" &&
+    !filtersActive &&
+    (!kindApplied || kindSelectionKey(kindApplied) === kindSelectionKey(initialKind)) &&
+    query.data !== undefined &&
+    !updating &&
+    !diagnostics.some((item) => item.issueKey === selectedIssueKey);
+
+  // A later page can still hold it, so nothing else opens until every page is read.
+  const seeking = linkedIssueMissing && query.hasNextPage && !query.isFetchNextPageError;
+  const { fetchNextPage } = query;
+
+  useEffect(() => {
+    if (seeking && !query.isFetching) void fetchNextPage();
+  }, [seeking, query.isFetching, fetchNextPage]);
+
+  const selection = useLedgerSelection({
+    ids: seeking ? NO_IDS : ids,
+    value: selectedIssueKey,
+    onChange: onSelectIssue,
+  });
+
   const open = diagnostics.find((item) => item.issueKey === selection.selected);
   const position = open ? diagnostics.indexOf(open) : -1;
   const { select } = selection;
 
-  // Said only once every issue has been read, since a later page could still hold it.
-  const linkedIssueGone =
-    Boolean(selectedIssueKey) &&
-    tab === "file" &&
-    !filtersActive &&
-    !updating &&
-    !query.hasNextPage &&
-    diagnostics.length > 0 &&
-    !diagnostics.some((item) => item.issueKey === selectedIssueKey);
+  const linkedIssueGone = linkedIssueMissing && !query.hasNextPage && diagnostics.length > 0;
 
   useEffect(() => {
     if (pendingNext === null || query.isFetchingNextPage) return;
@@ -281,7 +300,7 @@ function NotesIssuesHomeContent({
 
   const fixableActionIds = useMemo(
     () =>
-      updating
+      updating || stale
         ? []
         : [
             ...new Set(
@@ -292,7 +311,7 @@ function NotesIssuesHomeContent({
               ),
             ),
           ],
-    [actionMap, diagnostics, selectedActions, updating],
+    [actionMap, diagnostics, selectedActions, stale, updating],
   );
 
   /** Stage `actionIds` for review; a connected-transaction expansion keeps the requested count. */
@@ -382,14 +401,14 @@ function NotesIssuesHomeContent({
         refreshing={
           refresh.busy || Boolean(envelope?.refreshPending) || envelope?.status === "running"
         }
-        refreshError={refresh.error}
+        refreshError={refresh.error ?? (validationEnvelope ? error : null)}
       >
         {/* These fixes are the whole vault's, so a page of one scope leaves them out. */}
         {planFingerprint && !scoped && safeActionIds.length > 0 && (
           <button
             type="button"
             className="rz-text-button"
-            disabled={staging}
+            disabled={staging || Boolean(error)}
             title="Review every safe repair in this validation result"
             onClick={() => requestStage(safeActionIds)}
           >
@@ -493,7 +512,7 @@ function NotesIssuesHomeContent({
           rows={kindList}
           selection={kindSelection}
           answer={answer}
-          status={groups.data ? { status: "ready" } : sectionStatus(groups)}
+          status={sectionStatus(groups)}
           leaf={
             openKind && (
               <KindLeaf
@@ -503,7 +522,7 @@ function NotesIssuesHomeContent({
                 status={
                   updating
                     ? { status: "loading" }
-                    : query.data
+                    : query.data && !stale
                       ? { status: "ready" }
                       : sectionStatus(query)
                 }
@@ -532,13 +551,17 @@ function NotesIssuesHomeContent({
         onToggleFile={(key) => setClosed((current) => toggled(current, key))}
         selection={selection}
         answer={answer}
-        status={query.data ? { status: "ready" } : sectionStatus(query)}
+        status={
+          seeking ? { status: "loading" } : query.data ? { status: "ready" } : sectionStatus(query)
+        }
         remaining={query.total - query.diagnostics.length}
         loadingMore={query.isFetchingNextPage}
         partial={
-          query.isFetchNextPageError && `More issues could not be loaded. ${query.error?.message}`
+          query.data &&
+          query.error &&
+          `${stale ? "These issues are from before a refresh that failed." : "More issues could not be loaded."} ${query.error.message}`
         }
-        onRetry={() => void query.fetchNextPage()}
+        onRetry={() => void (stale ? query.refetch() : query.fetchNextPage())}
         onLoadMore={
           query.hasNextPage && !updating && !query.isFetchNextPageError
             ? () => void query.fetchNextPage()
@@ -552,7 +575,7 @@ function NotesIssuesHomeContent({
               actions={
                 updating ? [] : (open.actionIds?.flatMap((id) => actionMap.get(id) ?? []) ?? [])
               }
-              updating={updating}
+              updating={updating || stale}
               canReview={planFingerprint !== undefined}
               staging={staging}
               selectedActions={selectedActions}
@@ -578,7 +601,7 @@ function NotesIssuesHomeContent({
   /** The case's candidate types, once its own findings say what they are. */
   const typeChoice = (row: KindRow) => {
     const types =
-      row.selection?.variant && !updating && query.diagnostics[0]
+      row.selection?.variant && !updating && !stale && query.diagnostics[0]
         ? candidateTypes(query.diagnostics[0])
         : [];
 
@@ -678,7 +701,7 @@ function NotesIssuesHomeContent({
         {list()}
       </div>
       <RepairActionBar
-        selectedCount={selectedActions.size}
+        selectedCount={stale ? 0 : selectedActions.size}
         canReview={planFingerprint !== undefined}
         staging={staging}
         onClear={() => selectActions(NO_ACTIONS)}

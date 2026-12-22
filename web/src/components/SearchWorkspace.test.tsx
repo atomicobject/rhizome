@@ -109,7 +109,11 @@ describe("SearchWorkspace", () => {
     vi.restoreAllMocks();
   });
 
-  function renderSearch(response?: WorkspaceSearchResponse | null, query = tab.query) {
+  function renderSearch(
+    response?: WorkspaceSearchResponse | null,
+    query = tab.query,
+    viewParams?: string,
+  ) {
     if (response !== null) {
       http.json(
         "GET",
@@ -141,7 +145,7 @@ describe("SearchWorkspace", () => {
 
     const rendered = render(
       <SearchWorkspace
-        tab={{ ...tab, query }}
+        tab={{ ...tab, query, viewParams }}
         active
         types={[
           { name: "Spec", label: "Spec", count: 1, role: "note" },
@@ -387,6 +391,32 @@ describe("SearchWorkspace", () => {
     await waitFor(() =>
       expect(window.location.href).toContain("/explorer?file=pkg%2Fsearch%2Fservice.go&line=81"),
     );
+  });
+
+  it("opens the result its URL names from a later page, and nothing else before it", async () => {
+    const code = { type: "code", path: "pkg/service.go", fqn: "service.Search", title: "Search" };
+
+    http.on("GET", "/api/v1/search", (request) =>
+      jsonReply<WorkspaceSearchResponse>(
+        request.query.get("continuationToken")
+          ? { count: 1, total: 2, matches: [code] }
+          : {
+              count: 1,
+              total: 2,
+              continuationToken: "page-two",
+              matches: [{ type: "note", path: "docs/spec.md", title: "Search contract" }],
+            },
+      ),
+    );
+    http.json("GET", "/api/v1/files/view", { path: code.path, lang: "go", content: "" });
+    renderSearch(null, tab.query, "record=pkg%2Fservice.go%23service.Search");
+
+    await waitFor(() => expect(leaf()).toHaveAccessibleName("Search"));
+    // Reading the note's preview would mean it had been opened on the way.
+    expect(http.count("GET", "/api/v1/nodes/preview")).toBe(0);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Search contract" }));
+    expect(new URLSearchParams(window.location.search).get("record")).toBe("docs/spec.md#");
   });
 
   it("states ranked counts, target resolution, confidence, and coverage gaps", async () => {

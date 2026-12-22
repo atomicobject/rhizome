@@ -247,6 +247,8 @@ export const HomeTab = memo(function HomeTab({
     return (
       <NotesModifiedHome
         session={editSession.session}
+        viewParams={location.viewParams}
+        active={active}
         onOpenNote={onOpenNote}
         onReplaceOps={(ops) => void editSession.replaceOps(ops).catch(() => undefined)}
       />

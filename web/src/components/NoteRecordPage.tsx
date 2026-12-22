@@ -42,7 +42,7 @@ export type RecordNote = {
   requested: NodeRef | null;
   title: string;
   /** Shows another of the note's records in this page. */
-  onSelect: (ref: NodeRef, title: string) => void;
+  onSelect: (ref: NodeRef, title: string, options?: { push?: boolean }) => void;
   /** Opens a note, or a section of this one. */
   onOpen: (target: string, beside: boolean) => void;
 };
@@ -99,7 +99,7 @@ function useNoteRecords(
       // A refused read still answers 200.
       if (errors?.length && !data?.records) throw new Error(errors[0].message);
 
-      return (data?.records ?? []).flatMap((row): RecordSource[] => {
+      const rows = (data?.records ?? []).flatMap((row): RecordSource[] => {
         const ref = parseViewNodeRef(row.ref);
 
         return ref
@@ -115,13 +115,16 @@ function useNoteRecords(
             ]
           : [];
       });
+
+      return { rows, partial: Boolean(errors?.length) };
     },
   });
 
   return {
-    records: held.length > 0 ? held : (read.data ?? []),
+    records: held.length > 0 ? held : (read.data?.rows ?? []),
     settled: held.length > 0 || (!read.isFetching && !read.isPending),
     failed: read.isError,
+    partial: Boolean(read.data?.partial),
     retry: () => void read.refetch(),
   };
 }
@@ -305,14 +308,15 @@ export function NoteRecordPage({
   const { workspace, requested, onSelect, onOpen } = note;
   const typeLabel = useTypeLabel();
   const palette = useTypePalette();
-  // The page opens on its record, and Back shows the note's list.
-  const [reading, setReading] = useState(true);
+  // The page opens on its record. Null shows the note's list, as does the
+  // browser's Back from a record chosen there.
+  const [chosen, setChosen] = useState<string | null>();
   // The list outlives the record that is open.
   const [open, setOpen] = useState(record);
 
   if (record && record !== open) setOpen(record);
 
-  const { records, settled, failed, retry } = useNoteRecords(workspace, open, session);
+  const { records, settled, failed, partial, retry } = useNoteRecords(workspace, open, session);
   const typeName = open?.typeName ?? publicTypeName(requested?.typeName);
   const plural = typeLabel(typeName, true);
 
@@ -349,6 +353,8 @@ export function NoteRecordPage({
   const at = entries.findIndex((entry) => entry.id === selected);
   const color = typeColor(palette, typeName);
   const noteTitle = displayTitle(workspace.content.title || workspace.node.title);
+  // A count of some of the records would read as a count of them all.
+  const complete = !failed && !partial && records.length !== RECORD_LIMIT;
 
   return (
     <Ledger
@@ -366,21 +372,25 @@ export function NoteRecordPage({
           )}
         </span>
       }
-      partial={failed && "The note's other records could not be read."}
+      partial={
+        failed
+          ? "The note's other records could not be read."
+          : partial && "Some of the note's records could not be read."
+      }
       onRetry={retry}
       selection={{
         ids: entries.map((entry) => entry.id),
         // The page always has its record, also before the list knows it.
         selected: selected ?? "",
-        reading,
-        select: (id) => {
+        reading: chosen === undefined || chosen === selected,
+        select: (id, options) => {
           const entry = entries.find((each) => each.id === id);
 
-          setReading(true);
+          setChosen(id);
 
-          if (entry && id !== selected) onSelect(entry.ref, entry.title);
+          if (entry && id !== selected) onSelect(entry.ref, entry.title, options);
         },
-        close: () => setReading(false),
+        close: () => setChosen(null),
       }}
       leaf={children}
     >
@@ -392,9 +402,8 @@ export function NoteRecordPage({
           <Band
             key={`band:${band.id}`}
             title={band.title}
-            // The records that could not be read are missing from any count.
             count={
-              failed
+              !complete
                 ? undefined
                 : checks
                   ? undone

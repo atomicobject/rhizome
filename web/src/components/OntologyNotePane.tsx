@@ -1623,7 +1623,7 @@ export function OntologyNotePane({
     const { identifier: id, status, version, lastUpdated, others } = identityPartition;
 
     // A note's own line has these, so its facts name the empty ones. A record's
-    // line has only its id.
+    // line has only its id, which it cannot edit.
     const fields = recordNote
       ? [
           status,
@@ -1631,7 +1631,9 @@ export function OntologyNotePane({
           ...others.filter((node) => node !== checkbox),
           version,
           lastUpdated,
-          ...(id && !hasValue(id) ? [id] : []),
+          ...(id && (!hasValue(id) || (editing && !effectiveFieldCapability(id).readOnlyReason))
+            ? [id]
+            : []),
         ]
       : [
           ...others,
@@ -2311,11 +2313,12 @@ export function OntologyNotePane({
       {showsRecord && (
         <div className="ontology-pane__body" data-note-body={bodyResident ? "resident" : undefined}>
           {bodyResident && (
-            <NoteReadingStateContext.Provider value={readingState.reading} key={readingIdentity}>
-              <NoteRecordPage note={recordNote} record={openRecord} session={editSession ?? null}>
+            // Only the leaf and its editors are the record's; the list outlives it.
+            <NoteRecordPage note={recordNote} record={openRecord} session={editSession ?? null}>
+              <NoteReadingStateContext.Provider value={readingState.reading} key={readingIdentity}>
                 {recordLeaf}
-              </NoteRecordPage>
-            </NoteReadingStateContext.Provider>
+              </NoteReadingStateContext.Provider>
+            </NoteRecordPage>
           )}
         </div>
       )}

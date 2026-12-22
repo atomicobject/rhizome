@@ -19,7 +19,7 @@ describe("NoteRecordPage", () => {
     known: new Set(),
   };
 
-  const show = () =>
+  const show = (open = record) =>
     renderWithQueryClient(
       <NoteRecordPage
         note={{
@@ -32,7 +32,7 @@ describe("NoteRecordPage", () => {
           onSelect: () => {},
           onOpen: () => {},
         }}
-        record={record}
+        record={open}
         session={null}
       >
         <p>Leaf</p>
@@ -59,6 +59,20 @@ describe("NoteRecordPage", () => {
 
     expect(await screen.findByText("Send the invite")).toBeVisible();
     expect(screen.getByText("2 open")).toBeVisible();
+  });
+
+  it("says a partial read left records out, and never that all are done", async () => {
+    http.onGraphQL("NoteRecords", () =>
+      jsonReply({
+        data: { records: [{ title: "Book the room", content: "", done: true, ref }] },
+        errors: [{ message: "one note could not be read" }],
+      }),
+    );
+    show({ ...record, source: { ...record.source, done: true } });
+
+    expect(await screen.findByText(/Some of the note's records could not be read/)).toBeVisible();
+    expect(await screen.findByText("Book the room")).toBeVisible();
+    expect(screen.queryByText("All done")).toBeNull();
   });
 
   it("says the other records could not be read, and counts nothing", async () => {

@@ -569,6 +569,8 @@ function Snapshot({
   });
 
   const notes = directory.data ?? [];
+  // Until the notes are read, both tabs show how that is going, with Retry.
+  const showGraph = graph && directory.isSuccess;
   const [tabs, setTabs] = useState<Array<Note & { title?: string }>>([]);
 
   const byHandle = useMemo(() => new Map(notes.map((n) => [n.handle, n])), [notes]);
@@ -953,7 +955,7 @@ function Snapshot({
                   </div>
                   <div
                     ref={homeScrollRef}
-                    className={`home-workspace__body cloud-home-body${graph ? " is-graph" : ""}`}
+                    className={`home-workspace__body cloud-home-body${showGraph ? " is-graph" : ""}`}
                     onScroll={(event) => {
                       if (!graph) {
                         scrollPositionsRef.current.set(
@@ -963,7 +965,7 @@ function Snapshot({
                       }
                     }}
                   >
-                    {graph ? (
+                    {showGraph ? (
                       <CloudVaultGraph
                         notes={notes}
                         selectedCollection={collection}
@@ -986,7 +988,7 @@ function Snapshot({
                             })
                           }
                         />
-                        {solSection}
+                        {!graph && solSection}
                       </>
                     )}
                   </div>

@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, FileCode2 } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 
 import { ApiError, searchWorkspace } from "../api/client";
 import { queryKeys } from "../api/queryKeys";
@@ -12,6 +12,7 @@ import type {
 import { humanizeName } from "../lib/labels";
 import { useTypeAccentKey } from "../lib/typeAccent";
 import type { StagedSession } from "../staging/stagedQuery";
+import { useRecordLocation } from "../views/recordLocation";
 import { ViewHeader } from "./ConfiguredViewHeader";
 import { HeaderTabs } from "./HeaderTabs";
 import { InfoTip } from "./InfoTip";
@@ -79,6 +80,8 @@ const COLUMNS: LedgerColumn[] = [
 
 const NO_COLUMNS = [{}];
 
+const NO_IDS: string[] = [];
+
 export type SearchWorkspaceProps = {
   tab: SearchTab;
   active: boolean;
@@ -138,15 +141,37 @@ function RankedSearchWorkspace({
     () =>
       (query.data?.pages ?? [])
         .flatMap((page) => page.matches ?? [])
-        .map((match, index) => ({
-          id: `${match.type}:${match.path}:${match.anchorID || match.nodeID || index}`,
+        .map((match) => ({
+          // What the server tells results apart by, so a URL finds the same one again. It gives
+          // a section's structural hash only some of the time.
+          id: `${match.path}#${match.nodeRef?.fragment || match.nodeID || match.fqn || ""}`,
           match,
         })),
     [query.data],
   );
 
   const ids = useMemo(() => results.map(({ id }) => id), [results]);
-  const selection = useLedgerSelection({ ids });
+  const location = useRecordLocation(tab.viewParams, active);
+
+  // A later page can still hold the linked result, so nothing else opens until every page is read.
+  const seeking =
+    location.record !== null &&
+    query.hasNextPage &&
+    !query.isError &&
+    !ids.includes(location.record);
+
+  const { fetchNextPage } = query;
+
+  useEffect(() => {
+    if (active && seeking && !query.isFetching) void fetchNextPage();
+  }, [active, seeking, query.isFetching, fetchNextPage]);
+
+  const selection = useLedgerSelection({
+    ids: seeking ? NO_IDS : ids,
+    value: location.record,
+    onChange: location.onRecordChange,
+  });
+
   const open = results.find(({ id }) => id === selection.selected)?.match;
   const response = pages.at(-1);
   const hasMore = query.hasNextPage;
@@ -305,7 +330,13 @@ function RankedSearchWorkspace({
           label="Search results"
           columns={results.length > 0 || query.isPending ? COLUMNS : NO_COLUMNS}
           selection={selection}
-          status={query.data ? { status: "ready" } : sectionStatus(query)}
+          status={
+            seeking
+              ? { status: "loading" }
+              : query.data
+                ? { status: "ready" }
+                : sectionStatus(query)
+          }
           what="search results"
           partial={
             (refreshFailed || notices.length > 0) && (

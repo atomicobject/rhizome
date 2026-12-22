@@ -1,5 +1,6 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { queryKeys } from "../api/queryKeys";
 import type { ValidateEnvelope, ValidationDiagnostic } from "../api/types";
 import {
   deferredReply,
@@ -245,6 +246,72 @@ it("requests file order and repair applicability from the diagnostics API", asyn
   );
   expect(screen.getByRole("option", { name: "Fixable here" })).toBeInTheDocument();
   expect(screen.getByRole("option", { name: "Not fixable here" })).toBeInTheDocument();
+});
+
+it("reads on to a linked issue on a later page before it opens anything", async () => {
+  const second = { ...diagnostic, issueKey: "second", message: "Second finding" };
+  const later = deferredReply();
+
+  http.on("GET", "/api/v1/validation/diagnostics", (request) =>
+    request.query.get("cursor")
+      ? later.promise
+      : jsonReply({ generation: 1, total: 2, nextCursor: "later", diagnostics: [diagnostic] }),
+  );
+
+  const page = (issueKey: string) => (
+    <NotesIssuesHome
+      validationEnvelope={envelope(1)}
+      onOpenNote={vi.fn()}
+      selectedIssueKey={issueKey}
+    />
+  );
+
+  const view = renderWithQueryClient(page("second"));
+
+  await waitFor(() =>
+    expect(
+      http
+        .requests("GET", "/api/v1/validation/diagnostics")
+        .some((request) => request.query.has("cursor")),
+    ).toBe(true),
+  );
+  expect(screen.queryByRole("article")).toBeNull();
+  later.resolve({ generation: 1, total: 2, diagnostics: [second] });
+  expect(await screen.findByText("Second finding", { selector: "article *" })).toBeVisible();
+  expect(screen.queryByText(/linked issue is no longer/)).toBeNull();
+
+  view.rerender(page("fixed since"));
+  expect(await screen.findByText(/linked issue is no longer/)).toBeVisible();
+});
+
+it("says a failed refresh left old findings, and offers no repair until it succeeds", async () => {
+  let failing = false;
+
+  http.on("GET", "/api/v1/validation/diagnostics", () =>
+    failing
+      ? jsonReply({ error: "index is closed", code: "INTERNAL" }, 500)
+      : jsonReply({ generation: 1, total: 1, diagnostics: [diagnostic] }),
+  );
+
+  const { queryClient } = renderWithQueryClient(
+    <NotesIssuesHome validationEnvelope={envelope(1)} onOpenNote={vi.fn()} />,
+  );
+
+  fireEvent.click(await screen.findByRole("checkbox"));
+  expect(screen.getByRole("button", { name: "Review fix" })).toBeVisible();
+  failing = true;
+  await act(() => queryClient.refetchQueries({ queryKey: queryKeys.validationAll() }));
+
+  expect(await screen.findByText(/before a refresh that failed/)).toBeVisible();
+  expect(within(leaf()).getByText("Original finding")).toBeVisible();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Review fix" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Stage 1 fix" })).toBeNull();
+  failing = false;
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+  expect(await screen.findByRole("button", { name: "Review fix" })).toBeVisible();
+  expect(screen.queryByText(/before a refresh that failed/)).toBeNull();
 });
 
 it("reports a failed issue load without claiming no issues match the filters", async () => {

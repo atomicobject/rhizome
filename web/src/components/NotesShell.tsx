@@ -98,6 +98,7 @@ function collectionLocation(tab: CollectionTab): NotesLocation {
     view: null,
     issueScope: tab.collection === "issues" ? tab.issueScope : null,
     issueKey: tab.collection === "issues" ? tab.issueKey : null,
+    viewParams: tab.collection === "modified" ? tab.viewParams : null,
   };
 }
 
@@ -384,12 +385,16 @@ export function NotesShell({ active = true }: { active?: boolean }) {
   useFinderNoteRequests(openTab);
 
   const openNode = useCallback(
-    (ref: NodeRef, options: OpenNodeOptions & { replace?: boolean; title?: string }) => {
+    (
+      ref: NodeRef,
+      options: OpenNodeOptions & { replace?: boolean; push?: boolean; title?: string },
+    ) => {
       const fragment = ref.fragment?.replace(/^#/, "") || null;
       tabs.open(
         { path: ref.notePath, query: null, fragment },
         {
           mode: options.beside ? "beside" : options.replace ? "replace" : "activate",
+          push: options.push,
           title: options.title,
           nodeRef: ref,
           presentation: options.view,

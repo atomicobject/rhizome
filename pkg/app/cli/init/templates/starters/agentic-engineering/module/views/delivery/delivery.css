@@ -177,6 +177,10 @@
   gap: 8px;
   min-width: 0;
 }
+.aed-pick > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .aed-pick > .aed-pick + .aed-pick {
   margin-left: 10px;
 }

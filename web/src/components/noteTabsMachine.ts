@@ -57,6 +57,8 @@ export type HomeLocation = Pick<NotesLocation, "selection" | "presentation" | "v
 export type OpenOptions = {
   nodeRef?: NodeRef;
   mode?: TabOpenMode;
+  /** Adds a history entry although `mode` keeps the tab, as when a phone opens a record over its list. */
+  push?: boolean;
   presentation?: string | null;
   nodeId?: string | null;
   nodeKind?: string | null;
@@ -343,13 +345,15 @@ function syncCollections(state: State, out: Command[]): State {
   );
 
   if (requested && collectionAvailable(requested, changesAvailable)) {
-    tabs = openCollectionInto(
+    const opened = openCollectionInto(
       tabs,
       requested,
       requested === "issues"
         ? { issueScope: location.issueScope, issueKey: location.issueKey }
         : undefined,
-    ).tabs;
+    );
+
+    tabs = withPageParams(opened, location);
   }
 
   const next = commitIfChanged(state, tabs, out);
@@ -361,18 +365,20 @@ function syncCollections(state: State, out: Command[]): State {
   return next;
 }
 
-function syncNote(state: State, out: Command[]): State {
+function syncNote(state: State, prev: NotesLocation | null, out: Command[]): State {
   const { location } = state;
 
   if (!location.note) return state;
   const path = normalizeNotePath(location.note);
   const ref = locationNodeRef(location);
+  const left = prev && noteForId(state.tabs, activeIdForLocation(state.tabs, prev));
 
   const opened = openInto(
     state.tabs,
-    HOME_TAB.id,
+    left?.id ?? HOME_TAB.id,
     { path: location.note, query: location.query, fragment: location.fragment },
-    "activate",
+    // Back to a record whose tab another one took returns it to that tab.
+    left?.key ? "replace" : "activate",
     ref,
   );
 
@@ -405,20 +411,25 @@ function syncHome(state: State, out: Command[]): State {
   return tabs === state.tabs ? state : commit(state, tabs, out);
 }
 
+/** Keeps the address's view params, such as the open record, on the page it shows. */
+function withPageParams(
+  { tabs, activeId }: { tabs: Tab[]; activeId: string },
+  { viewParams = null }: NotesLocation,
+): Tab[] {
+  return tabs.map((tab) =>
+    tab.id === activeId && isPageTab(tab) && !(isCollectionTab(tab) && tab.collection === "issues")
+      ? { ...tab, viewParams }
+      : tab,
+  );
+}
+
 function syncView(state: State, out: Command[]): State {
   const { location } = state;
 
   if (!location.view) return state;
   const result = openViewInto(state.tabs, location.view);
-  const viewParams = location.viewParams ?? null;
 
-  const tabs = result.tabs.map((tab) =>
-    tab.id === result.activeId && isViewTab(tab) && (tab.viewParams ?? null) !== viewParams
-      ? { ...tab, viewParams }
-      : tab,
-  );
-
-  return commitIfChanged(state, tabs, out);
+  return commitIfChanged(state, withPageParams(result, location), out);
 }
 
 function syncSearch(state: State, out: Command[]): State {
@@ -434,7 +445,7 @@ function syncSearch(state: State, out: Command[]): State {
     location.searchTabID,
   );
 
-  const next = commitIfChanged(state, result.tabs, out);
+  const next = commitIfChanged(state, withPageParams(result, location), out);
 
   if (!location.searchTabID) {
     const filters = location.searchFilters ?? DEFAULT_SEARCH_FILTERS;
@@ -448,6 +459,7 @@ function syncSearch(state: State, out: Command[]): State {
         noteType: filters.noteType,
         folder: filters.folder,
         searchTabID: result.activeId,
+        viewParams: location.viewParams,
       }),
       true,
     );
@@ -481,7 +493,7 @@ function changed(
 function followAddress(state: State, prev: NotesLocation | null, out: Command[]): State {
   let next = syncCollections(state, out);
 
-  if (changed(prev, next.location, noteKeys)) next = syncNote(next, out);
+  if (changed(prev, next.location, noteKeys)) next = syncNote(next, prev, out);
   next = syncHome(next, out);
 
   if (changed(prev, next.location, viewKeys)) next = syncView(next, out);
@@ -733,7 +745,7 @@ function open(
       nodeKind: opened?.nodeKind,
       structural: opened?.structural,
     }),
-    mode === "replace",
+    mode === "replace" && !options.push,
   );
 
   return next;
