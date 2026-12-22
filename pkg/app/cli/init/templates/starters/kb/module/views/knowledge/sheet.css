@@ -170,6 +170,20 @@
   right: 7px;
   pointer-events: none;
 }
+.ak-tools-end a,
+.ak-band-links a {
+  color: var(--text-muted);
+  text-decoration: none;
+}
+:is(.ak-tools-end, .ak-band-links) a:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ak-band-links {
+  display: inline-flex;
+  gap: 14px;
+}
 /* One filter that is on, with its own way off. */
 .ak-chip-x {
   display: inline-flex;
@@ -251,6 +265,29 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+}
+
+/* What kinds of claim a topic holds: one bar, as long as it holds many. */
+.ak-holds {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  margin-top: 7px;
+}
+.ak-holds > i {
+  min-width: 3px;
+  border-radius: 1px;
+}
+.ak-kinds {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 16px;
+}
+.ak-kinds > i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
 }
 
 /* ---- In a leaf ---- */

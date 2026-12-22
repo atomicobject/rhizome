@@ -1,7 +1,7 @@
 // What the Knowledge Base adds to the kit's Ledger: a page whose title and sections sit on the
 // workspace's header line, the filters above a list, the note under it, and a record's masthead.
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { useViewHeader } from "@rhizome/kit";
 import type { ViewHeaderInput } from "@rhizome/kit";
 import { ChevronDown, Search, X } from "lucide-react";
@@ -17,64 +17,63 @@ export type PageTabs = {
   onChange: (value: string) => void;
 };
 
-/** A page that fills the frame. Its `about` is the header's info tip and its `tabs` are the
- * header's; a standalone page, which has no header above it, draws all three itself. */
-export function SheetPage({
-  title,
-  about,
-  tabs,
-  actions,
-  className,
-  children,
-}: {
+type HeadProps = {
   title: string;
   about?: string;
   tabs?: PageTabs;
   actions?: ViewHeaderInput["actions"];
-  className?: string;
-  children: ReactNode;
-}) {
+};
+
+/** The page's title, sections and tools on the workspace's header line. A standalone page has no
+ * header above it and draws them here. */
+export function PageHead({ title, about, tabs, actions }: HeadProps) {
   const sections = tabs && tabs.options.length > 1 ? tabs : undefined;
   const { shown } = useViewHeader({
     subtitle: about,
     actions,
     switch: sections && { id: "section", place: "tabs", ...sections },
   });
+  if (shown) return <h1 className="sr-only">{title}</h1>;
   return (
-    <main className={className ? `ak-sheet ${className}` : "ak-sheet"}>
-      {shown ? (
-        <h1 className="sr-only">{title}</h1>
-      ) : (
-        <header className="ak-sheet-head">
-          <h1>{title}</h1>
-          {sections && (
-            <div role="tablist" aria-label={sections.label}>
-              {sections.options.map((o) => (
-                <button
-                  key={o.value}
-                  type="button"
-                  role="tab"
-                  aria-selected={o.value === sections.value}
-                  onClick={() => sections.onChange(o.value)}
-                >
-                  {o.label}
-                  {o.count !== undefined && <span>{o.count.toLocaleString("en-US")}</span>}
-                </button>
-              ))}
-            </div>
-          )}
-          {actions?.map((a) => (
-            <button key={a.id} type="button" className="ak-sheet-tool" onClick={a.onSelect}>
-              {a.label}
+    <header className="ak-sheet-head">
+      <h1>{title}</h1>
+      {sections && (
+        <div role="tablist" aria-label={sections.label}>
+          {sections.options.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              role="tab"
+              aria-selected={o.value === sections.value}
+              onClick={() => sections.onChange(o.value)}
+            >
+              {o.label}
+              {o.count !== undefined && <span>{o.count.toLocaleString("en-US")}</span>}
             </button>
           ))}
-          {about && <p>{about}</p>}
-        </header>
+        </div>
       )}
-      {children}
-    </main>
+      {actions?.map((a) => (
+        <button key={a.id} type="button" className="ak-sheet-tool" onClick={a.onSelect}>
+          {a.label}
+        </button>
+      ))}
+      {about && <p>{about}</p>}
+    </header>
   );
 }
+
+/** A page that fills the frame: its head, then a Ledger or a document. */
+export const SheetPage = ({
+  className,
+  children,
+  ...head
+}: HeadProps & { className?: string; children: ReactNode }) => (
+  <main className={className ? `ak-sheet ${className}` : "ak-sheet"}>
+    <PageHead {...head} />
+    {children}
+  </main>
+);
 
 /** The line above a list's column head: its filters, then what they leave. */
 export const Tools = ({ children }: { children: ReactNode }) => (
@@ -94,11 +93,13 @@ export function Find({
   onChange,
   label = "Find text",
   placeholder,
+  ref,
 }: {
   value: string;
   onChange: (value: string) => void;
   label?: string;
   placeholder: string;
+  ref?: Ref<HTMLInputElement>;
 }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
@@ -111,6 +112,8 @@ export function Find({
     <label className="ak-find">
       <Search size={15} aria-hidden />
       <input
+        ref={ref}
+        type="search"
         aria-label={label}
         value={draft}
         placeholder={placeholder}

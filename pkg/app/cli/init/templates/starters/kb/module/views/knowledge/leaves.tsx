@@ -424,6 +424,7 @@ export function TopicLeaf({
   product,
   facts = [],
   cited,
+  actions,
   children,
 }: {
   topic: OConcept;
@@ -434,6 +435,7 @@ export function TopicLeaf({
   facts?: LeafFact[];
   /** How its claims are cited, on a page that reads their citations. */
   cited?: ReactNode;
+  actions?: ReactNode;
   children?: ReactNode;
 }) {
   const own = useOwnRecord<OConcept & { abstract?: string | null; content?: string | null }>(
@@ -461,7 +463,13 @@ export function TopicLeaf({
           {topic.kbId && <code className="ak-key">{topic.kbId}</code>}
         </>
       }
-      aside={members.length > 0 && plural(members.length, "claim")}
+      aside={
+        members.length > 0 && (
+          <PageLink view="kb.assertions" params={scope}>
+            {plural(members.length, "claim")}
+          </PageLink>
+        )
+      }
       title={name}
       lead={lead && <MarkdownDocument className="ak-claim" source={lead} />}
       facts={[
@@ -477,9 +485,6 @@ export function TopicLeaf({
       actions={
         <>
           <Open record={topic} />
-          <PageAction view="kb.assertions" params={scope} icon={<FileText />} shortcut="C">
-            Claims
-          </PageAction>
           <PageAction
             view="kb.explore"
             params={{ mode: "atlas", concept: topic.path, ...(areaPath ? { area: areaPath } : {}) }}
@@ -488,6 +493,7 @@ export function TopicLeaf({
           >
             Atlas
           </PageAction>
+          {actions}
           <Ask text={`Using the kb skill, help me with the topic "${name}" (${topic.path}): `} />
         </>
       }

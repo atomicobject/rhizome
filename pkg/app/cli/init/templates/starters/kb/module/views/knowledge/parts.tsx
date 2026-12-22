@@ -318,6 +318,8 @@ export function ClearFilters() {
               "mode",
               "match",
               "recordFolder",
+              "topic",
+              "area",
             ]
               .filter((k) => k in declared)
               .map((k) => [k, null]),
