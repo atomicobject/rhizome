@@ -114,6 +114,11 @@ select:where([multiple], [size]) {
   height: auto;
 }
 
+/* Chromium draws the clear mark in its own blue. */
+input[type="search"]::-webkit-search-cancel-button {
+  filter: grayscale(1);
+}
+
 input:where([type="search"]) {
   appearance: none;
 }

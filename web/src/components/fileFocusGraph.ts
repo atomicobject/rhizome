@@ -244,7 +244,7 @@ export function fileFocusGraph(
         kind: side === "notes" ? "note" : "code",
         label,
         searchMatchCount: searchPaths.size ? matchCount(members) : undefined,
-        labelDetail: `${members.length} ${side === "notes" ? "notes" : "files"}`,
+        labelDetail: `${members.length} ${side === "notes" ? "note" : "file"}${members.length === 1 ? "" : "s"}`,
         aggregate: true,
         x: direction * 210,
         y: groupY,

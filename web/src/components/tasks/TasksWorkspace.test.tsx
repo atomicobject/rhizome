@@ -32,6 +32,29 @@ function RequestProbe() {
   return <output aria-label="Desktop request">{JSON.stringify(request ?? null)}</output>;
 }
 
+/** A button's words, without its key hint. */
+function words(button: HTMLElement) {
+  return [...button.childNodes]
+    .flatMap((node) => (node.nodeName === "KBD" ? [] : [node.textContent]))
+    .join("");
+}
+
+/** The rows of a list, without its head and its bands. */
+function records(table: HTMLElement) {
+  return within(table)
+    .getAllByRole("row")
+    .filter((row) => within(row).queryByRole("link"));
+}
+
+function openTab(name: RegExp | string) {
+  fireEvent.click(screen.getByRole("tab", { name }));
+}
+
+/** The open run or task beside the list. */
+function leaf() {
+  return within(screen.getByRole("region", { name: "Open record" })).getAllByRole("article")[0]!;
+}
+
 function summaryRow(name: RegExp | string) {
   const label = within(screen.getByRole("region", { name: "Timeline" })).getByText(name);
 
@@ -70,34 +93,47 @@ describe("TasksWorkspace", () => {
     open("/tasks");
     render(<TasksWorkspace />);
 
-    const table = await screen.findByRole("table");
-    const rows = within(table).getAllByRole("row").slice(1);
-    expect(rows.map((row) => within(row).getByRole("rowheader").textContent)).toEqual([
-      "Docs drift check",
+    await screen.findByRole("row", { name: /Docs drift check/ });
+    const table = screen.getByRole("table", { name: "Tasks" });
+    const rows = records(table);
+    expect(
+      within(table)
+        .getAllByRole("heading")
+        .map((band) => band.textContent),
+    ).toEqual(["Needs you 3", "Off 1"]);
+    expect(rows.map((row) => within(row).getByRole("link").textContent)).toEqual([
       "Dependency updates",
+      "Docs drift check",
       "Flaky test triage",
       "Changelog draft",
     ]);
 
+    // What needs someone, what failed, in one sentence over the list.
+    expect(screen.getByText("3 tasks need you.")).toBeVisible();
     expect(screen.getByText(/1 failed run/)).toBeVisible();
-    const docs = within(rows[0]!);
-    expect(docs.getByText("Auto")).toBeInTheDocument();
-    expect(docs.getByText("1 day")).toBeInTheDocument();
-    expect(docs.getByText("Branch ready")).toBeInTheDocument();
-    expect(docs.getByText("Ready for review")).toBeInTheDocument();
-    expect(within(rows[1]!).getByText("Due now")).toBeInTheDocument();
-    // An item that needs a person is one action, not a second red state.
-    expect(within(rows[2]!).getByRole("link", { name: "Review failed run" })).toHaveAttribute(
-      "href",
-      "/tasks/flaky-tests",
-    );
-    expect(within(rows[3]!).getByText("Checked, no work needed")).toBeInTheDocument();
+    expect(within(rows[0]!).getAllByText("Due")[0]).toBeInTheDocument();
+    const docs = within(rows[1]!);
+    expect(docs.getByText("Every day")).toBeInTheDocument();
+    expect(docs.getAllByText("Ready for review")[0]).toBeInTheDocument();
+    // An item that needs a person is one state, not a second red one.
+    expect(within(rows[2]!).getAllByText("Failed")).toHaveLength(2);
+    expect(within(rows[2]!).getByRole("link")).toHaveAttribute("href", "/tasks/flaky-tests");
+    expect(within(rows[3]!).getAllByText("No work needed")[0]).toBeInTheDocument();
 
     const rail = screen.getByRole("navigation", { name: "Tasks" });
     expect(within(rail).getByRole("button", { name: /All tasks/ })).toHaveAttribute(
       "aria-current",
       "page",
     );
+
+    // The first row is open beside the list, and a click opens another without leaving it.
+    expect(within(leaf()).getByRole("heading", { name: "Dependency updates" })).toBeVisible();
+    fireEvent.click(within(rows[1]!).getByRole("link"));
+    expect(window.location.search).toBe("?open=docs-drift");
+    expect(within(leaf()).getByRole("heading", { name: "Docs drift check" })).toBeVisible();
+    fireEvent.click(within(leaf()).getByRole("link", { name: "Open" }));
+    expect(window.location.pathname).toBe("/tasks/docs-drift");
+
     fireEvent.click(within(rail).getByRole("button", { name: /Flaky test triage/ }));
     expect(window.location.pathname).toBe("/tasks/flaky-tests");
   });
@@ -117,9 +153,10 @@ describe("TasksWorkspace", () => {
     });
     open("/tasks");
     render(<TasksWorkspace />);
-    expect(await screen.findByText("Desktop isn't running tasks here")).toBeVisible();
-    expect(within(screen.getByRole("table")).getByText("Desktop disconnected")).toBeVisible();
-    expect(screen.queryByText(/Next run|in 30 minutes/i)).toBeNull();
+    expect(await screen.findByText("Desktop isn't running tasks here.")).toBeVisible();
+    expect(within(screen.getByRole("table")).queryByText("In 30 minutes")).toBeNull();
+    expect(within(leaf()).getByText("Desktop disconnected")).toBeVisible();
+    expect(screen.queryByText(/in 30 minutes/i)).toBeNull();
     http.json("GET", "/api/tasks", report);
     fireEvent.click(screen.getByText("Check connection"));
     await waitFor(() => expect(screen.queryByText("Check connection")).toBeNull());
@@ -129,7 +166,8 @@ describe("TasksWorkspace", () => {
     http.json("POST", "/api/tasks/default-land", {});
     open("/tasks");
     render(<TasksWorkspace />);
-    fireEvent.change(await screen.findByRole("combobox", { name: /Delivery default/ }), {
+    fireEvent.click(await screen.findByRole("button", { name: "New task" }));
+    fireEvent.change(screen.getByRole("combobox", { name: /Delivery default/ }), {
       target: { value: "in-place" },
     });
     await waitFor(() =>
@@ -142,23 +180,41 @@ describe("TasksWorkspace", () => {
   it("reads across tasks and returns from the selected run", async () => {
     open("/tasks/runs");
     render(<TasksWorkspace />);
-    const row = await screen.findByRole("button", { name: /Docs drift check.*Branch ready/ });
+    const row = await screen.findByRole("row", { name: /Docs drift check.*Branch ready/ });
     expect(http.requests("GET", "/api/tasks/runs")[0]?.query.has("task")).toBe(false);
-    fireEvent.click(row);
+    fireEvent.click(within(row).getByRole("link"));
+    expect(window.location.search).toBe(`?open=${RUN_ID}`);
+    expect(await within(leaf()).findByText("rzm/docs-drift/2026-10-31")).toBeVisible();
+    fireEvent.click(within(leaf()).getByRole("link", { name: "Open task" }));
     expect(window.location.pathname).toBe(`/tasks/docs-drift/runs/${RUN_ID}`);
-    fireEvent.click(await screen.findByRole("button", { name: "Hide details" }));
-    expect(screen.queryByRole("region", { name: "Result" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Details" }));
-    expect(await screen.findByRole("region", { name: "Result" })).toBeVisible();
+    expect(await within(leaf()).findByText("rzm/docs-drift/2026-10-31")).toBeVisible();
     fireEvent.click(screen.getAllByRole("button", { name: "All runs" }).at(-1)!);
     expect(window.location.pathname).toBe("/tasks/runs");
+  });
+
+  it("shows the runs that need attention, or only the tests", async () => {
+    open("/tasks/runs");
+    render(<TasksWorkspace />);
+    const table = await screen.findByRole("table", { name: "All runs" });
+    await waitFor(() => expect(records(table)).toHaveLength(6));
+
+    fireEvent.click(screen.getByRole("button", { name: "Needs attention" }));
+    await waitFor(() => expect(records(table)).toHaveLength(3));
+
+    fireEvent.click(screen.getByRole("button", { name: "Tests" }));
+    expect(await screen.findByText("No tests yet")).toBeVisible();
   });
 
   it("keeps the selected run and its draft when new history arrives", async () => {
     open("/tasks/docs-drift");
     const { queryClient } = render(<TasksWorkspace />);
-    await screen.findByText(/This run ·/);
-    const input = screen.getByRole("textbox", { name: "Message task" });
+
+    const ready = () =>
+      screen.getAllByRole("row", { name: /^Ready.*Branch ready|^Ready Branch ready/ });
+
+    await waitFor(() => expect(ready()).toHaveLength(1));
+    openTab("Conversation");
+    const input = await screen.findByRole("textbox", { name: "Message task" });
     fireEvent.change(input, { target: { value: "Question about the original run" } });
     const runs = runsFixture(NOW);
     const newer = { ...runs[0]!, id: "newer" };
@@ -166,14 +222,14 @@ describe("TasksWorkspace", () => {
     act(() =>
       queryClient.setQueryData(queryKeys.tasks.runs("docs-drift"), { runs: [newer, ...runs] }),
     );
-    await waitFor(() =>
-      expect(screen.getAllByRole("button", { name: /Ready.*Branch ready/ })).toHaveLength(2),
-    );
+    openTab("Runs");
+    await waitFor(() => expect(ready()).toHaveLength(2));
+    expect(within(ready()[1]!).getByRole("link")).toHaveAttribute("aria-current", "true");
     expect(input).toHaveValue("Question about the original run");
-    fireEvent.click(screen.getAllByRole("button", { name: /Ready.*Branch ready/ })[0]!);
+    fireEvent.click(within(ready()[0]!).getByRole("link"));
     expect(input).toHaveValue("");
     fireEvent.change(input, { target: { value: "Different question" } });
-    fireEvent.click(screen.getAllByRole("button", { name: /Ready.*Branch ready/ })[1]!);
+    fireEvent.click(within(ready()[1]!).getByRole("link"));
     expect(input).toHaveValue("Question about the original run");
   });
 
@@ -203,10 +259,10 @@ describe("TasksWorkspace", () => {
     http
       .json("GET", "/api/tasks/chat/docs-drift", snapshot)
       .json("GET", "/api/agent/sessions/existing", snapshot);
-    open("/tasks/docs-drift");
+    open("/tasks/docs-drift?view=conversation");
     render(<TasksWorkspace />);
     expect(await screen.findByText("Check those links.")).toBeVisible();
-    expect(screen.getByText("Future runs")).toBeVisible();
+    expect(screen.getAllByText("Future runs")).toHaveLength(2);
     fireEvent.click(screen.getByText("Open in sidebar"));
     expect(await screen.findByText("In sidebar")).toBeVisible();
     expect(http.count("POST", "/api/tasks/chat/docs-drift")).toBe(0);
@@ -248,6 +304,8 @@ describe("TasksWorkspace", () => {
     open("/tasks/docs-drift");
     render(<TasksWorkspace />);
 
+    // The tab says so while the runs are in front.
+    fireEvent.click(await screen.findByRole("tab", { name: "Conversation 1 waiting" }));
     const dock = await screen.findByRole("region", { name: "Needs your attention" });
     fireEvent.click(within(dock).getByRole("button", { name: "Allow" }));
     await waitFor(() =>
@@ -270,7 +328,8 @@ describe("TasksWorkspace", () => {
     open("/tasks");
     render(<TasksWorkspace />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Draft new task" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New task" }));
+    fireEvent.click(screen.getByRole("button", { name: "Draft new task" }));
     expect(window.location.pathname).toBe("/agent");
     expect(window.location.search).toBe("?session=");
     const draftKey = String(window.history.state?.draftKey ?? "");
@@ -311,13 +370,13 @@ describe("TasksWorkspace", () => {
     open("/tasks");
     render(<TasksWorkspace />);
 
-    // The notice folds into the task's row: a New tag, with schedule and purpose behind a toggle.
-    const row = (await screen.findByRole("rowheader", { name: /Changelog draft/ })).closest("tr")!;
-    expect(within(row).getByText("New definition")).toBeVisible();
+    // The task's row says it is new; its leaf says what it does.
+    const row = await screen.findByRole("row", { name: /Changelog draft/ });
+    expect(within(row).getByText("New")).toBeVisible();
     expect(screen.queryByText(/Drafts release notes/)).toBeNull();
-    fireEvent.click(within(row).getByRole("button", { name: "What it does" }));
-    expect(screen.getByText("Runs every 1 day in Off mode. Drafts release notes.")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    fireEvent.click(within(row).getByRole("link"));
+    expect(screen.getByText("Runs every day in off mode. Drafts release notes.")).toBeVisible();
+    fireEvent.click(within(leaf()).getByRole("button", { name: "Dismiss" }));
 
     await waitFor(() => expect(http.count("POST", "/api/tasks/items/12/done")).toBe(1));
   });
@@ -349,11 +408,11 @@ describe("TasksWorkspace", () => {
     open("/tasks");
     render(<TasksWorkspace />);
 
-    const row = (await screen.findByRole("rowheader", { name: /Changelog draft/ })).closest("tr")!;
-    expect(within(row).getByText("weekdays at 05:00")).toBeVisible();
-    fireEvent.click(within(row).getByRole("button", { name: "What it does" }));
+    const row = await screen.findByRole("row", { name: /Changelog draft/ });
+    expect(within(row).getByText("Weekdays at 05:00")).toBeVisible();
+    fireEvent.click(within(row).getByRole("link"));
     expect(
-      screen.getByText("Runs weekdays at 05:00 in Off mode. Drafts release notes."),
+      screen.getByText("Runs weekdays at 05:00 in off mode. Drafts release notes."),
     ).toBeVisible();
   });
 
@@ -446,27 +505,30 @@ describe("TasksWorkspace", () => {
     open("/tasks/docs-drift");
     render(<TasksWorkspace />);
 
-    const history = await screen.findByRole("region", { name: "Run history" });
-    const rows = await within(history).findAllByRole("button");
-    expect(
-      rows.map(
-        (row) =>
-          within(row).getByText(/Ready|Not needed|No changes|Failed|Interrupted/).textContent,
-      ),
-    ).toEqual(["Ready", "Not needed", "Not needed", "No changes", "Failed", "Interrupted"]);
-    expect(rows[1]).toHaveClass("is-quiet");
-    expect(within(rows[1]!).queryByText(/tok/)).not.toBeInTheDocument();
-    expect(within(rows[0]!).getByText("48,210 tok")).toBeInTheDocument();
+    const history = await screen.findByRole("table", { name: "Run history" });
+    await waitFor(() => expect(records(history)).toHaveLength(6));
+    const rows = records(history);
+    expect(rows.map((row) => row.querySelector(".rz-mark")?.textContent)).toEqual([
+      "Ready",
+      "No work needed",
+      "No work needed",
+      "No changes",
+      "Failed",
+      "Interrupted",
+    ]);
+    // Under the day or the period they started in.
+    expect(within(history).getAllByRole("heading")[0]).toBeVisible();
+    expect(within(rows[0]!).getByText("4m 28s")).toBeInTheDocument();
     expect(http.requests("GET", "/api/tasks/runs")[0]?.query.get("task")).toBe("docs-drift");
 
     // The newest run with work opens beside the history.
-    expect(rows[0]).toHaveAttribute("aria-current", "true");
+    expect(within(rows[0]!).getByRole("link")).toHaveAttribute("aria-current", "true");
     http.json("GET", "/api/tasks/runs/20261028T140004Z-9b2d7e10", {
       run: runsFixture(NOW)[3]!,
       events: [],
       next: 0,
     } satisfies TaskRunDetail);
-    fireEvent.click(rows[3]!);
+    fireEvent.click(within(rows[3]!).getByRole("link"));
     expect(window.location.pathname).toBe("/tasks/docs-drift/runs/20261028T140004Z-9b2d7e10");
     expect(await screen.findByText("This run recorded nothing.")).toBeVisible();
   });
@@ -475,16 +537,15 @@ describe("TasksWorkspace", () => {
     open(`/tasks/docs-drift/runs/${RUN_ID}`);
     render(<TasksWorkspace />);
 
-    const result = await screen.findByRole("region", { name: "Result" });
+    await screen.findByRole("region", { name: "Timeline" });
+    const result = leaf();
     expect(within(result).getAllByText("docs/reference/indexing.md").length).toBeGreaterThan(0);
-    expect(within(result).getByText(/Replaced the removed/)).toBeInTheDocument();
+    expect((await within(result).findAllByText(/Replaced the removed/)).length).toBeGreaterThan(0);
     expect(within(result).getByText("rzm/docs-drift/2026-10-31")).toBeInTheDocument();
-    expect(within(result).getByText("48,210")).toBeInTheDocument();
+    expect(within(result).getByText(/48,210 tokens/)).toBeInTheDocument();
     expect(within(result).getByRole("button", { name: "Copy worktree path" })).toBeInTheDocument();
-    expect(
-      screen.getByText("Ready", { selector: ".task-run__head .status-mark__label" }),
-    ).toBeVisible();
-    expect(screen.getByText(/· 4m 28s/)).toBeInTheDocument();
+    expect(within(result).getByText("Ready")).toBeVisible();
+    expect(within(result).getByText("4m 28s")).toBeInTheDocument();
 
     const timeline = screen.getByRole("region", { name: "Timeline" });
     // The final message is pinned, not repeated in the timeline.
@@ -586,10 +647,8 @@ describe("TasksWorkspace", () => {
     render(<TasksWorkspace />);
 
     const timeline = await screen.findByRole("region", { name: "Timeline" });
-    expect(
-      screen.getByText("Running", { selector: ".task-run__head .status-mark__label" }),
-    ).toBeVisible();
-    expect(within(timeline).getByRole("status", { name: "Loading the transcript" })).toBeVisible();
+    expect(within(leaf()).getByText("Running")).toBeVisible();
+    expect(within(timeline).getByRole("status")).toHaveTextContent("Loading this run…");
     transcript.resolve(firstPage);
     await within(timeline).findByText("Thinking");
     fireEvent.click(summaryRow("Thinking"));
@@ -602,11 +661,7 @@ describe("TasksWorkspace", () => {
 
     live = stateFixture(NOW);
     await act(() => vi.advanceTimersByTimeAsync(2_000));
-    await waitFor(() =>
-      expect(
-        screen.getByText("Ready", { selector: ".task-run__head .status-mark__label" }),
-      ).toBeVisible(),
-    );
+    await waitFor(() => expect(within(leaf()).getByText("Ready")).toBeVisible());
     expect(within(timeline).getByText(/rzm validate docs\/reference/)).toBeInTheDocument();
     expect(
       http.requests("GET", `/api/tasks/runs/${RUN_ID}`).map((r) => r.query.get("after")),
@@ -625,15 +680,12 @@ describe("TasksWorkspace", () => {
     open(`/tasks/docs-drift/runs/${RUN_ID}`);
     render(<TasksWorkspace />);
 
-    expect(
-      await screen.findByText("Running", { selector: ".task-run__head .status-mark__label" }),
-    ).toBeVisible();
+    await screen.findByRole("region", { name: "Timeline" });
+    expect(await within(leaf()).findByText("Running")).toBeVisible();
     detail = runDetailFixture(NOW);
     await act(() => vi.advanceTimersByTimeAsync(2_100));
 
-    expect(
-      await screen.findByText("Ready", { selector: ".task-run__head .status-mark__label" }),
-    ).toBeVisible();
+    expect(await within(leaf()).findByText("Ready")).toBeVisible();
   });
 
   it("keeps the transcript and offers Retry when a later read fails", async () => {
@@ -788,14 +840,16 @@ describe("TasksWorkspace", () => {
     render(<TasksWorkspace />);
 
     const item = await screen.findByRole("region", { name: "Inbox item" });
-    expect(
-      within(item)
-        .getAllByRole("button")
-        .map((button) => button.textContent),
-    ).toEqual(["Run", "Snooze…", "Discard", "Dismiss notice"]);
+    expect(within(item).getAllByRole("button").map(words)).toEqual([
+      "Run",
+      "Snooze…",
+      "Discard",
+      "Dismiss notice",
+    ]);
     fireEvent.click(within(item).getByRole("button", { name: "Discard" }));
     await waitFor(() => expect(http.count("POST", "/api/tasks/items/8/discard")).toBe(1));
 
+    openTab("Settings");
     const mode = screen.getByRole("group", { name: "Mode" });
     expect(within(mode).getByRole("button", { name: "Auto" })).toHaveAttribute(
       "aria-pressed",
@@ -822,7 +876,7 @@ describe("TasksWorkspace", () => {
   });
 
   it("keeps run drafts separate from future instructions and sends the selected scope", async () => {
-    open(`/tasks/docs-drift/runs/${RUN_ID}`);
+    open(`/tasks/docs-drift/runs/${RUN_ID}?view=conversation`);
 
     const session = {
       id: "private",
@@ -839,7 +893,7 @@ describe("TasksWorkspace", () => {
     render(<TasksWorkspace />);
     const input = await screen.findByRole("textbox", { name: "Message task" });
     fireEvent.change(input, { target: { value: "Run question" } });
-    fireEvent.click(screen.getByText("Future runs (instructions)"));
+    fireEvent.click(screen.getByRole("button", { name: "Future runs" }));
     expect(input).toHaveValue("");
     fireEvent.change(input, { target: { value: "Future idea" } });
     fireEvent.click(screen.getByText(/This run ·/));
@@ -859,7 +913,7 @@ describe("TasksWorkspace", () => {
         runId: RUN_ID,
       }),
     );
-    fireEvent.click(screen.getByText("Future runs (instructions)"));
+    fireEvent.click(screen.getByRole("button", { name: "Future runs" }));
     expect(input).toHaveValue("Future idea");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() =>
@@ -900,9 +954,7 @@ describe("TasksWorkspace", () => {
 
       const item = await screen.findByRole("region", { name: "Inbox item" });
 
-      const labels = within(item)
-        .getAllByRole("button")
-        .map((button) => button.textContent);
+      const labels = within(item).getAllByRole("button").map(words);
 
       return { item, labels, view };
     };
@@ -970,11 +1022,11 @@ describe("TasksWorkspace", () => {
 
       const item = await screen.findByRole("region", { name: "Inbox item" });
 
-      expect(
-        within(item)
-          .getAllByRole("button")
-          .map((button) => button.textContent),
-      ).toEqual(["Snooze…", "Skip", "Dismiss notice"]);
+      expect(within(item).getAllByRole("button").map(words)).toEqual([
+        "Snooze…",
+        "Skip",
+        "Dismiss notice",
+      ]);
     } finally {
       delete window.__RHIZOME_DESKTOP__;
     }
@@ -986,9 +1038,8 @@ describe("TasksWorkspace", () => {
     open(`/tasks/docs-drift/runs/${RUN_ID}`);
     render(<TasksWorkspace />);
 
-    expect(
-      await screen.findByText("Interrupted", { selector: ".task-run__head .status-mark__label" }),
-    ).toBeVisible();
+    await screen.findByRole("region", { name: "Timeline" });
+    expect(await within(leaf()).findAllByText("Interrupted")).not.toHaveLength(0);
   });
 
   it("labels the run in progress in history when the runs list already has it", async () => {
@@ -998,10 +1049,9 @@ describe("TasksWorkspace", () => {
     open(`/tasks/docs-drift/runs/${RUN_ID}`);
     render(<TasksWorkspace />);
 
-    const history = await screen.findByRole("region", { name: "Run history" });
-    const row = await waitFor(() => history.querySelector<HTMLElement>(".is-selected")!);
+    const [row] = await screen.findAllByRole("row", { name: /^Interrupted/ });
 
-    expect(within(row).getByText("Interrupted")).toBeVisible();
+    expect(within(row!).getByRole("link")).toHaveAttribute("aria-current", "true");
   });
 
   it("shows check stderr written after the run view opened", async () => {
@@ -1050,13 +1100,14 @@ describe("TasksWorkspace", () => {
     http.json("GET", "/api/tasks", { ...reportFixture(NOW), tasks: [] });
     open("/tasks");
     const { unmount } = render(<TasksWorkspace />);
-    expect(await screen.findByRole("heading", { name: "No tasks are registered" })).toBeVisible();
+    expect(await screen.findByText("No tasks are registered")).toBeVisible();
     unmount();
 
     http.json("GET", "/api/tasks", { error: "state.json is unreadable" }, 500);
     render(<TasksWorkspace />);
-    expect(await screen.findByRole("heading", { name: "Could not load tasks" })).toBeVisible();
-    expect(screen.getByText("state.json is unreadable")).toBeVisible();
+    expect(await screen.findByText("Could not load tasks")).toBeVisible();
+    expect(screen.getByText(/state.json is unreadable/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
   });
 
   it("auto-selects the first run without hiding an active instructions draft", async () => {
@@ -1064,24 +1115,44 @@ describe("TasksWorkspace", () => {
     open("/tasks/docs-drift");
     const { queryClient } = render(<TasksWorkspace />);
 
-    const history = await screen.findByRole("region", { name: "Run history" });
-    expect(await within(history).findByText(/No runs yet\./)).toBeVisible();
+    expect(await screen.findByText("No runs yet")).toBeVisible();
+    openTab("Conversation");
     const input = screen.getByRole("textbox", { name: "Message task" });
     fireEvent.change(input, { target: { value: "Also check README.md" } });
 
     const first = runsFixture(NOW)[0]!;
     act(() => queryClient.setQueryData(queryKeys.tasks.runs("docs-drift"), { runs: [first] }));
 
-    const result = await screen.findByRole("region", { name: "Result" });
-    expect(await within(result).findByText(/Replaced the removed/)).toBeVisible();
-    expect(input).toHaveValue("Also check README.md");
-    expect(screen.getByRole("button", { name: "Future runs (instructions)" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    expect(screen.getByRole("button", { name: /This run ·/ })).toHaveAttribute(
+    expect(await screen.findByRole("button", { name: /This run ·/ })).toHaveAttribute(
       "aria-pressed",
       "false",
     );
+    expect(input).toHaveValue("Also check README.md");
+    expect(screen.getByRole("button", { name: "Future runs" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    openTab("Runs");
+    expect((await within(leaf()).findAllByText(/Replaced the removed/)).length).toBeGreaterThan(0);
+  });
+
+  it("names a task that is gone, over the tasks there are", async () => {
+    http.json("GET", "/api/tasks/runs", { runs: [] });
+    open("/tasks/renamed-away");
+    render(<TasksWorkspace />);
+
+    expect(await screen.findByText("No task named “renamed-away”")).toBeVisible();
+    expect(records(screen.getByRole("table"))).toHaveLength(4);
+    fireEvent.click(screen.getByRole("link", { name: "Docs drift check" }));
+    expect(window.location.pathname).toBe("/tasks/docs-drift");
+  });
+
+  it("keeps the runs of a task that is gone", async () => {
+    open("/tasks/retired");
+    render(<TasksWorkspace />);
+
+    expect(await screen.findByText("This task is gone.")).toBeVisible();
+    expect(records(screen.getByRole("table", { name: "Run history" }))).toHaveLength(6);
+    expect(screen.queryByRole("tab", { name: "Settings" })).toBeNull();
   });
 });

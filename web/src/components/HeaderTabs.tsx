@@ -1,45 +1,50 @@
-import { useRef } from "react";
+import { type KeyboardEvent, type ReactNode, useId } from "react";
 
 import { tabKeyTarget } from "./focusManagement";
 
-export type HeaderTab<Id extends string> = { id: Id; label: string };
-
-/** The sections of a page as the header's text tabs: one Tab stop, arrow keys, Home and End. */
-export function HeaderTabs<Id extends string>({
+/**
+ * The tab pattern in a page's header: one Tab stop, and arrows move and open.
+ * With an `id`, each tab points at the one panel they share, `{id}-panel`,
+ * which `aria-labelledby={id}-{tab}` names in turn.
+ */
+export function HeaderTabs<Tab extends string>({
+  id,
   label,
   tabs,
   active,
-  panelId,
   onSelect,
 }: {
+  id?: string;
   label: string;
-  tabs: readonly HeaderTab<Id>[];
-  active: Id;
-  /** The element whose content the tabs change. */
-  panelId: string;
-  onSelect: (id: Id) => void;
+  tabs: readonly { id: Tab; label: ReactNode }[];
+  active: Tab;
+  onSelect: (tab: Tab) => void;
 }) {
-  const list = useRef<HTMLDivElement>(null);
+  const own = useId();
+  const prefix = `${id ?? own}-`;
+
+  const onKeyDown = (event: KeyboardEvent, index: number) => {
+    const next = tabKeyTarget(event.key, index, tabs.length);
+
+    if (next === null) return;
+    event.preventDefault();
+    onSelect(tabs[next].id);
+    document.getElementById(`${prefix}${tabs[next].id}`)?.focus();
+  };
 
   return (
-    <div ref={list} className="view-tabs" role="tablist" aria-label={label}>
+    <div className="view-tabs" role="tablist" aria-label={label}>
       {tabs.map((tab, index) => (
         <button
           key={tab.id}
+          id={`${prefix}${tab.id}`}
           type="button"
           role="tab"
           aria-selected={tab.id === active}
-          aria-controls={panelId}
+          aria-controls={id && `${id}-panel`}
           tabIndex={tab.id === active ? 0 : -1}
-          onClick={() => onSelect(tab.id)}
-          onKeyDown={(event) => {
-            const next = tabKeyTarget(event.key, index, tabs.length);
-
-            if (next === null) return;
-            event.preventDefault();
-            onSelect(tabs[next].id);
-            list.current?.querySelectorAll<HTMLElement>("[role=tab]")[next]?.focus();
-          }}
+          onKeyDown={(event) => onKeyDown(event, index)}
+          onClick={() => tab.id !== active && onSelect(tab.id)}
         >
           {tab.label}
         </button>

@@ -42,9 +42,7 @@
   .body-narrative,
   .ontology-pane__title,
   .chat-message,
-  .agent-message,
-  .task-head,
-  .task-run__head {
+  .agent-message {
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -217,31 +215,6 @@
   .configured-view__filter-row :is(select, input, button),
   .configured-card__move,
   .configured-card__move-menu button,
-  .task-back,
-  .task-table__open {
-    min-height: 44px;
-  }
-
-  .task-table {
-    min-width: 640px;
-  }
-
-  .task-table :is(th, td):first-child {
-    width: 180px;
-  }
-  .task-table :is(th, td):nth-child(2) {
-    width: 138px;
-  }
-
-  .task-local__path {
-    max-width: 100%;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .task-button,
-  .task-ghost-button,
-  .task-icon-button,
   .body-section__open,
   .ontology-pane__controls button,
   .configured-view__enum-trigger,
@@ -281,6 +254,13 @@
   .graphql-explorer .graphiql-toolbar button {
     min-width: 44px;
     min-height: 44px;
+  }
+
+  /* Run keeps its 44px target but fills only the middle of the bar. */
+  .graphql-explorer .graphiql-toolbar button.graphiql-execute-button {
+    border: 5px solid transparent;
+    border-radius: 12px;
+    background-clip: padding-box;
   }
 }
 

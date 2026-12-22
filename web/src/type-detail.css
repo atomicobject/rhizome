@@ -1,994 +1,277 @@
-/* === Type Detail ===
-   One flat page on the shared tokens: hairline sections, label-style heads,
-   mono counts, teal links. The type color marks dots only; text stays ink. */
+/* === Ontology: the type list, a type's leaf and page, and its schema === */
 
-/* The page shares the workbench gutter: a 56px title row padded 22px, and
-   everything below it starts on the same 22px line, bounded for reading. */
-.ontology-type-detail {
-  --type-detail-gutter: 22px;
-  width: 100%;
-  margin: 0;
-  padding: 0 0 var(--sp-6);
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-}
-.ontology-type-detail > :not(.ontology-type-detail__header) {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: calc(1100px + 2 * var(--type-detail-gutter));
-  padding-inline: var(--type-detail-gutter);
-}
-.ontology-type-detail__tabpanel {
-  padding-top: var(--sp-2);
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-5, 20px);
-}
-
-.ontology-type-detail__tagline {
-  max-width: 760px;
-  margin: 0;
+/* A row's own words for the type, beside its name. */
+.type-about {
   color: var(--text-muted);
-  font-size: var(--fs-base);
-  line-height: 1.45;
 }
 
-.ontology-type-detail__error {
-  color: var(--accent-ink);
-}
-
-.ontology-type-detail__loading,
-.ontology-type-detail__empty {
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-}
-
-.ontology-type-detail__stats:empty {
-  display: none;
-}
-
-.ontology-type-detail__stats {
-  display: flex;
-  gap: var(--sp-6);
-  flex-wrap: wrap;
-  margin: 0;
-}
-
-.ontology-type-detail__stats > div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.ontology-type-detail__stats dt {
-  font: var(--label-font);
-  color: var(--label-color);
-}
-
-.ontology-type-detail__stats dd {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
-.ontology-type-detail__stat--warn dd {
-  color: var(--warning-ink);
-}
-
-.ontology-type-detail__stat--wide {
-  flex-basis: 100%;
-}
-
-.ontology-type-detail__chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-}
-
-.ontology-type-detail__chip,
-.ontology-type-detail__chip--interactive {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  background: var(--surface-sunk);
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-xs);
-  font-weight: 500;
-}
-
-.ontology-type-detail__chip--interactive {
-  cursor: pointer;
-  transition:
-    border-color 120ms var(--ease),
-    background 120ms var(--ease);
-}
-
-.ontology-type-detail__chip--interactive:hover {
-  border-color: var(--border-strong);
-  background: var(--bg-tint);
-}
-
-.ontology-type-detail__section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-  padding-top: var(--sp-4);
-  border-top: 1px solid var(--border-faint);
-}
-
-.ontology-type-detail__section h2 {
-  margin: 0;
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: var(--sp-3);
-  font-size: var(--fs-md);
-  font-weight: 600;
-  color: var(--text);
-}
-
-.ontology-type-detail__section h3 {
-  margin: 0 0 var(--sp-2);
-  font: var(--label-font);
-  color: var(--label-color);
-}
-
-.ontology-type-detail__see-all {
-  color: var(--link);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  text-decoration: underline;
-  text-decoration-color: var(--link-line);
-  text-underline-offset: 2px;
-}
-
-.ontology-type-detail__see-all:hover {
-  text-decoration-color: currentcolor;
-}
-
-/* Implementors grid */
-.ontology-type-detail__impl-grid {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: var(--sp-3);
-}
-
-.ontology-type-detail__impl-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  width: 100%;
-  padding: var(--sp-3) var(--sp-4);
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    border-color 120ms var(--ease),
-    background 120ms var(--ease);
-}
-
-.ontology-type-detail__impl-card:hover {
-  border-color: var(--border-strong);
-  background: var(--surface-alt);
-}
-
-.ontology-type-detail__impl-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--sp-2);
-}
-
-/* The implementor's name is a quiet link: the card opens that type. */
-.ontology-type-detail__impl-name {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  font-weight: 500;
-}
-
-.ontology-type-detail__impl-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--impl-accent, var(--type-8));
-}
-
-.ontology-type-detail__impl-card:is(:hover, :focus-visible) .ontology-type-detail__impl-title {
-  text-decoration: underline;
-  text-decoration-color: var(--link-line);
-  text-underline-offset: 2px;
-}
-
-.ontology-type-detail__impl-count {
+.rz-cell [data-none] {
   color: var(--text-faint);
+}
+
+.type-leaf code,
+.type-schema code,
+.type-guide :not(pre) > code {
+  color: inherit;
   font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
+  font-size: 0.93em;
 }
 
-.ontology-type-detail__impl-desc {
-  display: -webkit-box;
-  margin: 0;
+.type-leaf .rz-leaf-kind code,
+.type-schema .rz-leaf-kind code {
   overflow: hidden;
-  color: var(--text-muted);
   font-size: var(--fs-sm);
-  line-height: 1.45;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  text-overflow: ellipsis;
 }
 
-/* Matchers */
-.ontology-type-detail__matchers-grid {
+.type-leaf .rz-leaf-lead,
+.type-schema .rz-leaf-lead {
+  max-width: 720px;
+}
+
+.type-ident {
+  white-space: nowrap;
+}
+
+.type-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+
+.type-codes {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: var(--sp-4);
-}
-
-.ontology-type-detail__matchers ul {
-  list-style: none;
+  gap: 2px;
   margin: 0;
   padding: 0;
+  list-style: none;
+}
+
+.type-codes .rz-leaf-item-detail {
+  margin-bottom: 4px;
+}
+
+.type-fields ul:has(> .rz-leaf-item) {
+  gap: 9px;
+}
+
+.type-field__name {
+  font-weight: 500;
+}
+
+.type-field__name + code {
+  margin-left: 7px;
+  color: var(--text-muted);
+}
+
+.type-field__source {
+  margin-left: 7px;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+
+.type-field__values {
   display: flex;
-  flex-direction: column;
-  gap: var(--sp-1);
+  flex-wrap: wrap;
+  gap: 1px 12px;
 }
 
-.ontology-type-detail__matchers code {
-  padding: 1px 5px;
-  border-radius: var(--r-sm);
-  background: var(--surface-sunk);
-  font-size: var(--fs-xs);
+/* An embedded record is often a whole sentence. */
+.type-example {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--link);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
-/* Tables */
-.ontology-type-detail__table {
-  width: 100%;
-  border-collapse: collapse;
-  table-layout: fixed;
-  font-size: var(--fs-base);
+/* A page's width takes a type in two columns: what it holds, then the rest. */
+@container leaf (min-width: 920px) {
+  .type-page .type-leaf .rz-leaf-body {
+    display: grid;
+    grid-template: auto auto auto 1fr / minmax(0, 1.55fr) minmax(300px, 1fr);
+    column-gap: 52px;
+    max-width: 1200px;
+  }
+
+  .type-page .type-leaf :is(.rz-leaf-kind, .rz-leaf-lead) {
+    grid-column: 1 / -1;
+  }
+
+  .type-page .type-leaf .rz-leaf-facts {
+    grid-area: 3 / 2;
+  }
+
+  .type-page .type-leaf .type-main {
+    grid-area: 3 / 1 / span 2;
+    margin-top: 16px;
+  }
+
+  .type-page .type-leaf .type-side {
+    grid-area: 4 / 2;
+  }
+
+  .type-page .type-schema .rz-leaf-body {
+    max-width: 1080px;
+  }
 }
 
-.ontology-type-detail__table th,
-.ontology-type-detail__table td {
-  padding: var(--sp-2) var(--sp-4) var(--sp-2) 0;
-  border-bottom: 1px solid var(--border-faint);
+/* ---- The authoring guide, long prose with its own headings ---- */
+.type-guide .rz-leaf-body {
+  line-height: 23px;
+}
+
+.type-guide .rz-leaf-body :is(h1, h2, h3, h4, h5) {
+  margin: 1.5em 0 0.4em;
+  color: var(--text);
+  font: 600 var(--fs-md) / 22px var(--font-sans);
+  text-wrap: balance;
+}
+
+.type-guide .rz-leaf-body h1 {
+  font-size: var(--fs-xl);
+  line-height: 26px;
+}
+
+.type-guide .rz-leaf-body h2:not(.rz-leaf-title) {
+  font-size: var(--fs-lg);
+}
+
+.type-guide .rz-leaf-body > :nth-child(-n + 2) {
+  margin-top: 0;
+}
+
+.type-guide :is(p, ul, ol, pre, blockquote, table) {
+  margin: 0 0 0.75em;
+}
+
+.type-guide :is(ul, ol) {
+  padding-left: 1.4em;
+}
+
+.type-guide li + li {
+  margin-top: 0.25em;
+}
+
+.type-guide pre {
+  overflow: auto;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--sheet);
+  font: 400 var(--fs-sm) / 19px var(--font-mono);
+}
+
+.type-guide pre code {
+  background: none;
+  font: inherit;
+}
+
+.type-guide blockquote {
+  padding-left: 14px;
+  border-left: 2px solid var(--rule);
+  color: var(--text-muted);
+}
+
+.type-guide :is(th, td) {
+  padding: 6px 14px 6px 0;
+  border-bottom: 1px solid var(--rule-faint);
   text-align: left;
   vertical-align: top;
 }
 
-.ontology-type-detail__table tbody tr:last-child td {
-  border-bottom: none;
-}
-
-.ontology-type-detail__table code {
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-}
-
-.ontology-type-detail__nowrap {
-  white-space: nowrap;
-}
-
-/* Required keeps room for its heading, with a 16px gap before Source. */
-.ontology-type-detail__table .ontology-type-detail__col-required {
-  width: 70px;
-  min-width: 70px;
-  padding-right: 16px;
-}
-
-.ontology-type-detail__col-source {
-  width: 150px;
-}
-
-.ontology-type-detail__none {
-  color: var(--text-faint);
-}
-
-/* A type's exact identifier, secondary to its label. */
-.ontology-type-detail__ident-secondary {
-  color: var(--text-faint);
-  font: 400 var(--fs-xs) var(--font-mono);
-}
-
-.ontology-type-detail__table .ontology-type-detail__ident-secondary {
-  font-size: var(--fs-xs);
-}
-
-/* Identifiers and example values in prose never break mid-token. */
-.ontology-type-detail__ident {
-  font-family: var(--font-mono);
-  font-size: 0.92em;
-  white-space: nowrap;
-}
-
-.ontology-type-detail__enum-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-1);
-  margin-top: var(--sp-1);
-}
-
-/* Names and types keep to bounded columns, so the description gets the room. */
-.ontology-type-detail__col-name {
-  width: 160px;
-}
-/* Enum chips wrap within the fixed type column. */
-.ontology-type-detail__col-type {
-  width: 220px;
-}
-.ontology-type-detail__table .schema-enum-value-chip {
-  font-size: var(--fs-xs);
-}
-.ontology-type-detail__table th {
-  border-bottom-color: var(--border);
-  font: var(--label-font);
-  color: var(--label-color);
-}
-
-/* Target link (relation and inbound cells): a quiet record title with the
-   target type's dot. */
-.ontology-type-detail__target-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-weight: 500;
-  text-decoration: none;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-
-/* A quiet link: underlined only on hover and keyboard focus. */
-.ontology-type-detail__target-chip:is(:hover, :focus-visible) .ontology-type-detail__target-label {
-  text-decoration: underline;
-  text-decoration-color: var(--link-line);
-}
-
-.ontology-type-detail__target-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--target-accent, var(--type-8));
-}
-
-/* Companion docs */
-.ontology-type-detail__doc-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.ontology-type-detail__doc-link {
-  display: flex;
-  gap: var(--sp-3);
-  align-items: baseline;
-  padding: var(--sp-2) 0;
-  border-bottom: 1px solid var(--border-faint);
-  color: var(--text);
-  text-decoration: none;
-}
-
-.ontology-type-detail__doc-link code {
-  padding: 0;
-  background: transparent;
-  color: var(--text);
-  font-weight: 500;
-}
-
-.ontology-type-detail__doc-link:is(:hover, :focus-visible) code {
-  text-decoration: underline;
-  text-decoration-color: var(--link-line);
-}
-
-.ontology-type-detail__doc-purpose {
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-}
-
-/* Example cards */
-.ontology-type-detail__example-grid {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: var(--sp-3);
-}
-
-.ontology-type-detail__example-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  padding: var(--sp-3) var(--sp-4);
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  background: var(--surface);
-  transition: border-color 120ms var(--ease);
-}
-
-.ontology-type-detail__example-card:hover {
-  border-color: var(--border-strong);
-}
-
-.ontology-type-detail__example-title {
-  text-underline-offset: 2px;
-  cursor: pointer;
-  font-weight: 500;
-  text-decoration: none;
-  color: var(--text);
-}
-
-.ontology-type-detail__example-title:is(:hover, :focus-visible) {
-  color: var(--link);
-  text-decoration: underline;
-  text-decoration-color: var(--link-line);
-}
-
-.ontology-type-detail__example-meta {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  color: var(--text-faint);
-  word-break: break-all;
-}
-
-.ontology-type-detail__example-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-1);
-  align-items: center;
-  margin-top: auto;
-}
-
-.ontology-type-detail__tag-chip {
-  display: inline-flex;
-  padding: 1px 6px;
-  border-radius: var(--r-sm);
-  background: var(--surface-sunk);
-  color: var(--text-muted);
-  font-size: var(--fs-xs);
-}
-
-.ontology-type-detail__example-stat {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  color: var(--text-faint);
-  font-variant-numeric: tabular-nums;
-}
-
-.ontology-type-detail__example-stat--warn {
-  color: var(--warning-ink);
-}
-
-/* ---- Authoring guide rendered markdown ---- */
-
-.ontology-type-detail__markdown {
-  font-size: var(--fs-base);
-  line-height: 1.55;
-  color: var(--text);
-  max-width: 80ch;
-}
-
-.ontology-type-detail__markdown h1,
-.ontology-type-detail__markdown h2,
-.ontology-type-detail__markdown h3,
-.ontology-type-detail__markdown h4 {
-  margin-top: 1.4em;
-  margin-bottom: 0.4em;
-  font-weight: 700;
-  line-height: 1.3;
-  color: var(--text);
-}
-
-.ontology-type-detail__markdown h1 {
-  font-size: var(--fs-xl);
-}
-
-.ontology-type-detail__markdown h2 {
-  font-size: var(--fs-lg);
-  border-bottom: 1px solid var(--border-faint);
-  padding-bottom: var(--sp-1);
-}
-
-.ontology-type-detail__markdown h3,
-.ontology-type-detail__markdown h4 {
-  font-size: var(--fs-md);
-}
-
-.ontology-type-detail__markdown p,
-.ontology-type-detail__markdown ul,
-.ontology-type-detail__markdown ol {
-  margin: 0.5em 0;
-}
-
-.ontology-type-detail__markdown ul,
-.ontology-type-detail__markdown ol {
-  padding-left: 1.4em;
-}
-
-.ontology-type-detail__markdown li + li {
-  margin-top: 3px;
-}
-
-.ontology-type-detail__markdown code {
-  padding: 1px 5px;
-  border-radius: var(--r-sm);
-  background: var(--surface-sunk);
-  font-family: var(--font-mono);
-  font-size: 0.88em;
-}
-
-.ontology-type-detail__markdown pre {
-  overflow-x: auto;
-  padding: var(--sp-4) var(--sp-5);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--surface-sunk);
-  font-size: var(--fs-sm);
-}
-
-.ontology-type-detail__markdown pre code {
-  padding: 0;
-  background: transparent;
-}
-
-.ontology-type-detail__markdown blockquote {
-  margin: 0.6em 0;
-  padding: 0.1em var(--sp-5);
-  border-left: 2px solid var(--border-strong);
-  color: var(--text-muted);
-}
-
-.ontology-type-detail__markdown table {
-  margin: 0.5em 0;
-  border-collapse: collapse;
-  font-size: var(--fs-sm);
-}
-
-.ontology-type-detail__markdown th,
-.ontology-type-detail__markdown td {
-  padding: var(--sp-1) var(--sp-3);
-  border: 1px solid var(--border);
-  text-align: left;
-}
-
-.ontology-type-detail__markdown th {
-  background: var(--surface-sunk);
-}
-
-/* ---- Visual schema panel ---- */
-
-.ontology-type-detail__schema {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-6);
-}
-
-.ontology-type-detail__schema h3 {
-  margin: 0 0 var(--sp-3);
-  font: var(--label-font);
-  color: var(--label-color);
-}
-
-.schema-type-header,
-.schema-meta-grid,
-.schema-field,
-.schema-enum {
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--surface);
-}
-
-.schema-type-header {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-  padding: var(--sp-5);
-}
-
-.schema-type-signature {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--sp-3);
-  font-family: var(--font-mono);
-  font-size: var(--fs-lg);
-}
-
-.schema-type-kw {
-  color: var(--syntax-keyword);
-  font-weight: 600;
-}
-
-.schema-type-name {
-  font-size: var(--fs-xl);
-  font-weight: 700;
-  color: var(--text);
-}
-
-.schema-type-implements {
-  color: var(--text);
-}
-
-.schema-description {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--fs-md);
-  line-height: 1.5;
-}
-
-.schema-chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-}
-
-.schema-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  padding: 1px 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  background: var(--surface-sunk);
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-}
-
-.schema-chip__label {
-  color: var(--text-muted);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-}
-
-.schema-chip__value {
-  padding: 0;
-  background: transparent;
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-}
-
-.schema-meta-grid {
-  display: grid;
-  grid-template-columns: minmax(120px, auto) 1fr;
-  gap: var(--sp-4) var(--sp-5);
-  margin: 0;
-  padding: var(--sp-5);
-}
-
-.schema-meta-row {
-  display: contents;
-}
-
-.schema-meta-row > dt {
-  align-self: start;
-  padding-top: 2px;
-  font: var(--label-font);
-  color: var(--label-color);
-}
-
-.schema-meta-row > dd {
-  margin: 0;
-  color: var(--text);
-  font-size: var(--fs-base);
-}
-
-.schema-code-list,
-.schema-companion-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-1);
-}
-
-.schema-code-list code {
-  padding: 1px 5px;
-  border-radius: var(--r-sm);
-  background: var(--surface-sunk);
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-}
-
-.schema-companion-purpose {
-  color: var(--text-muted);
-  font-size: var(--fs-base);
-}
-
-.schema-color-swatch {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-3);
-}
-
-.schema-color-dot {
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-}
-
-.schema-directives {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-}
-
-.schema-directive-list,
-.schema-field__directives {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-}
-
-.schema-directive {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 1px 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  background: var(--surface-sunk);
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-}
-
-.schema-directive__name {
-  color: var(--syntax-keyword);
-  font-weight: 600;
-}
-
-.schema-directive__args,
-.schema-directive__arg-key {
-  color: var(--text-muted);
-}
-
-.schema-directive__arg-val {
-  padding: 0;
-  background: transparent;
-  color: var(--text);
-}
-
-.schema-guidance {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-  padding: var(--sp-4) var(--sp-5);
-  border: 1px solid var(--border-faint);
-  border-radius: var(--r-md);
-  background: var(--surface-alt);
-}
-
-.schema-guidance__summary {
-  margin: 0;
-  color: var(--text);
-  font-size: var(--fs-md);
-  line-height: 1.55;
-}
-
-.schema-guidance__section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-1);
-}
-
-.schema-guidance__label {
-  font: var(--label-font);
-  color: var(--label-color);
-}
-
-.schema-guidance__body {
-  color: var(--text);
-  font-size: var(--fs-base);
-  line-height: 1.55;
-}
-
-.schema-guidance__body p {
-  margin: 0 0 var(--sp-2);
-}
-
-.schema-guidance__body p:last-child {
+/* ---- The schema: one field, enum or value per rule, its signature beside its words ---- */
+.type-schema dd :is(p, ul, ol):last-child {
   margin-bottom: 0;
 }
 
-.schema-guidance__body code {
-  padding: 1px 5px;
-  border-radius: var(--r-sm);
-  background: var(--surface-sunk);
-  font-size: 0.88em;
+.type-schema dd :is(p, ul, ol):first-child {
+  margin-top: 0;
 }
 
-.schema-fields-block,
-.schema-enums-block {
-  display: flex;
-  flex-direction: column;
-}
-
-.schema-field-list {
+.schema-list {
+  display: grid;
+  padding: 0;
   list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
 }
 
-.schema-field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-  padding: var(--sp-4) var(--sp-5);
+.schema-list > li {
+  display: grid;
+  gap: 6px;
+  padding: 11px 0;
+  border-top: 1px solid var(--rule-faint);
 }
 
-.schema-field__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-4);
+.schema-list > li:first-child {
+  border-top: 0;
 }
 
-.schema-field__sig {
-  padding: 0;
-  background: transparent;
-  font-family: var(--font-mono);
-  font-size: var(--fs-md);
+.schema-signature {
+  display: grid;
+  gap: 4px;
+  align-content: start;
 }
 
-.schema-field__name {
-  font-weight: 700;
-  color: var(--text);
-}
-
-.schema-field__colon {
-  color: var(--text-muted);
-}
-
-.schema-field__type {
-  color: var(--syntax-type);
-}
-
-/* Field kinds are neutral chips; relation kinds read in the teal link ink. */
-.schema-field__kind {
-  padding: 1px 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  background: var(--surface-sunk);
-  color: var(--text-muted);
-  font-size: var(--fs-xs);
+.schema-signature strong {
   font-weight: 600;
 }
 
-.schema-field__kind--link,
-.schema-field__kind--reverse,
-.schema-field__kind--neighbor {
-  border-color: var(--link-line);
-  color: var(--link);
-}
-
-.schema-field__desc {
-  margin: 0;
+.schema-signature .type-codes {
   color: var(--text-muted);
-  font-size: var(--fs-base);
-  line-height: 1.5;
 }
 
-.schema-field__enum-inline {
+.schema-directive {
+  color: var(--syntax-keyword);
+}
+
+.schema-guidance {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0;
+}
+
+.schema-guidance dt {
+  color: var(--text-muted);
+  font: 500 var(--fs-sm) / 21px var(--font-sans);
+}
+
+.schema-guidance dd {
+  margin: 0;
+}
+
+.schema-settings {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--sp-3);
-  padding-top: var(--sp-1);
-}
-
-.schema-field__enum-label {
-  font: var(--label-font);
-  color: var(--label-color);
-}
-
-.schema-field__enum-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-1);
-}
-
-.schema-enum-value-chip {
-  padding: 1px 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  background: var(--surface-sunk);
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-}
-
-.schema-enum-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-}
-
-.schema-enum {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-  padding: var(--sp-4) var(--sp-5);
-}
-
-.schema-enum__head {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-3);
-  font-family: var(--font-mono);
-}
-
-.schema-enum__name {
-  color: var(--text);
-  font-size: var(--fs-md);
-  font-weight: 700;
-}
-
-.schema-enum-values {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.schema-enum-value {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-1);
-  padding: var(--sp-3) 0;
-  border-top: 1px solid var(--border-faint);
-}
-
-.schema-enum-value__name {
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  font-weight: 700;
-}
-
-.schema-enum-value__summary {
+  gap: 2px 18px;
   color: var(--text-muted);
-  font-size: var(--fs-base);
-  line-height: 1.45;
 }
 
-.schema-enum-value__guidance .schema-guidance {
-  padding: var(--sp-3) var(--sp-4);
+.schema-settings code {
+  color: var(--text);
 }
 
-.ontology-node.atlas-node--focused {
-  border-color: var(--text);
-  box-shadow: 0 0 0 1px var(--text);
+.schema-color {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
 }
+
+.schema-color > span {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+}
+
+@container leaf (min-width: 720px) {
+  .schema-list > li {
+    grid-template-columns: minmax(0, 0.62fr) minmax(0, 1fr);
+    column-gap: 36px;
+  }
+
+  .schema-list > .schema-enum-value .schema-signature {
+    padding-left: 18px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ontology-edit-bar,
   .ontology-edit-bar__btn,
@@ -1110,15 +393,4 @@ button.validation-issue-badge:hover {
 /* Rows without a direction mark line up under their bucket label. */
 .rail-bucket .rail-row:not(:has(.rail-row__dir)) {
   padding-left: 18px;
-}
-
-.ontology-node__self-label {
-  display: none;
-}
-.react-flow__node:is(:hover, .selected) .ontology-node__self-label,
-.ontology-node:is(:focus-within, .atlas-node--focused) .ontology-node__self-label {
-  display: inline;
-}
-.ontology-type-detail__table td > .ontology-type-detail__ident-secondary {
-  display: block;
 }

@@ -20,7 +20,7 @@ test.afterEach(async ({ request }) => {
 
 async function startChat(page: Page, prompt: string) {
   await page.goto("/agent");
-  await page.getByRole("button", { name: "New session", exact: true }).click();
+  await page.getByRole("button", { name: "New chat", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Rhizome agent chat" })).toBeVisible();
   await page.getByLabel("Message").fill(prompt);
   await page.getByRole("button", { name: "Send" }).click();

@@ -87,7 +87,7 @@ describe("AgentWorkspace", () => {
       fireEvent.click(screen.getByRole("button", { name: `Confirm delete ${deleted.title}` }));
 
       if (action === "create another") {
-        fireEvent.click(screen.getByRole("button", { name: "New session" }));
+        fireEvent.click(screen.getByRole("button", { name: "New chat" }));
         await screen.findByRole("heading", { name: created.title });
       } else {
         const next = action === "select another" ? third : second;

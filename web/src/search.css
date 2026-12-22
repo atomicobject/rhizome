@@ -53,13 +53,6 @@
   color: var(--text-muted);
 }
 
-.search-source pre {
-  margin: 0;
-  overflow-x: auto;
-  font-size: 12.5px;
-  tab-size: 2;
-}
-
 /* A phone has no second column, so what it is and where take one line. */
 @container ledger (max-width: 620px) {
   .search-place {

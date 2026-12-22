@@ -1,6 +1,5 @@
 import { Handle, type NodeProps, Position } from "@xyflow/react";
 import { Repeat2 } from "lucide-react";
-import "./ontology-refinements.css";
 import { Fragment, useContext } from "react";
 import {
   IMPL_SOURCE_LEFT_HANDLE,

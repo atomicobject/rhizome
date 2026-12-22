@@ -9,6 +9,7 @@ function Tabs() {
 
   return (
     <HeaderTabs
+      id="results"
       label="Search in"
       tabs={[
         { id: "all", label: "All" },
@@ -16,7 +17,6 @@ function Tabs() {
         { id: "code", label: "Code" },
       ]}
       active={active}
-      panelId="results"
       onSelect={setActive}
     />
   );
@@ -27,7 +27,7 @@ it("is one Tab stop that arrow keys move through, choosing as they go", () => {
   const tab = (name: string) => screen.getByRole("tab", { name });
 
   expect(tab("All")).toHaveAttribute("aria-selected", "true");
-  expect(tab("All")).toHaveAttribute("aria-controls", "results");
+  expect(tab("All")).toHaveAttribute("aria-controls", "results-panel");
   expect(tab("Notes")).toHaveAttribute("tabindex", "-1");
 
   tab("All").focus();

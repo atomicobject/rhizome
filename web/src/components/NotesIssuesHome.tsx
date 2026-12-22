@@ -108,7 +108,7 @@ function NotesIssuesHomeContent({
     [validationEnvelope, error],
   );
 
-  const panelId = useId();
+  const id = useId();
   const refresh = useValidationRefresh();
   const snapshot = envelope?.snapshot;
   const generation = snapshot?.generation ?? null;
@@ -627,13 +627,7 @@ function NotesIssuesHomeContent({
         }
         tabs={
           hasIssues && (
-            <HeaderTabs
-              label="Show problems"
-              tabs={TABS}
-              active={tab}
-              panelId={panelId}
-              onSelect={setTab}
-            />
+            <HeaderTabs id={id} label="Show problems" tabs={TABS} active={tab} onSelect={setTab} />
           )
         }
         tools={
@@ -676,7 +670,11 @@ function NotesIssuesHomeContent({
           </>
         }
       />
-      <div id={panelId} className="problems-body">
+      <div
+        id={`${id}-panel`}
+        className="problems-body"
+        {...(hasIssues && { role: "tabpanel", "aria-labelledby": `${id}-${tab}` })}
+      >
         {list()}
       </div>
       <RepairActionBar

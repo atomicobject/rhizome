@@ -146,6 +146,8 @@
   min-height: 0;
   height: var(--ledger-height, 100%);
   overflow: hidden;
+  /* Its sticky heads and leaf stack among themselves, under the page header's menus. */
+  isolation: isolate;
   background: var(--sheet);
   color: var(--text);
   font: 400 var(--fs-base) / 20px var(--font-sans);
@@ -1122,6 +1124,29 @@
   padding: 0 16px 14px var(--gutter);
 }
 
+/* A leaf that is the whole page: a record's settings, or a type. */
+.rz-leaf-page {
+  display: grid;
+  flex: 1 1 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+  background: var(--leaf);
+  font: 400 var(--fs-base) / 20px var(--font-sans);
+}
+
+.rz-leaf-page .rz-leaf-body {
+  margin-inline: auto;
+}
+
+/* The page's header names the record already. */
+.rz-leaf-page .rz-leaf-title {
+  display: none;
+}
+
+.rz-leaf-page .rz-leaf-kind {
+  margin-bottom: 8px;
+}
+
 /* ---- Marks ---- */
 .rz-mark {
   display: inline-flex;
@@ -1442,6 +1467,7 @@
 /* ---- Less room ----
    The width is the ledger's own, so the same rules serve a phone, a small
    window, and a list with panes open on both sides. */
+/* Beside a leaf. Under 900px the leaf is a page, and the list has the width to itself again. */
 @container ledger (min-width: 900px) and (max-width: 1070px) {
   .rz-ledger[data-leaf] .rz-grid {
     --columns: var(--columns-narrow);

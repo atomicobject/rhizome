@@ -44,8 +44,7 @@
 /* Shared record titles, including native components and bundled views. */
 .link-title,
 .configured-view__title-button,
-.configured-card__title,
-.ontology-type-detail__impl-name {
+.configured-card__title {
   color: var(--text);
   font-weight: var(--title-weight);
   text-decoration: none;

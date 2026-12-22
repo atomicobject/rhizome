@@ -19,3 +19,12 @@ test("opens variables and headers from one labelled disclosure row", async ({ pa
   await page.getByRole("button", { name: "Hide editor tools", exact: true }).click();
   await expect(variables).toBeHidden();
 });
+
+test("Run stays in reach beside an open side pane", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.goto("/graphql");
+  await page.getByRole("button", { name: "History", exact: true }).first().click();
+  await expect(page.getByText("Merge fragments", { exact: true })).toBeHidden();
+  await page.getByRole("button", { name: /^Execute query/ }).click();
+  await expect(page.locator(".graphiql-response")).toContainText("validation");
+});

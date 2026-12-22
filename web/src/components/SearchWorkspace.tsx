@@ -104,7 +104,7 @@ function RankedSearchWorkspace({
   onOpenNote,
   onScrollPosition,
 }: SearchWorkspaceProps) {
-  const panelId = useId();
+  const id = useId();
   // Type colours follow the ontology summary, which can load after the results.
   useTypeAccentKey();
   const queryClient = useQueryClient();
@@ -277,10 +277,10 @@ function RankedSearchWorkspace({
         }
         tabs={
           <HeaderTabs
+            id={id}
             label="Search in"
             tabs={SCOPES}
             active={scope}
-            panelId={panelId}
             onSelect={(next) =>
               refine({ ...tab.filters, scope: next, noteType: next === "notes" ? noteType : null })
             }
@@ -295,7 +295,12 @@ function RankedSearchWorkspace({
           />
         }
       />
-      <div id={panelId} className="search-body">
+      <div
+        id={`${id}-panel`}
+        role="tabpanel"
+        aria-labelledby={`${id}-${scope}`}
+        className="search-body"
+      >
         <Ledger
           label="Search results"
           columns={results.length > 0 || query.isPending ? COLUMNS : NO_COLUMNS}

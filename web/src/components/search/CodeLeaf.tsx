@@ -5,10 +5,9 @@ import { getFileView } from "../../api/client";
 import { queryKeys } from "../../api/queryKeys";
 import type { WorkspaceSearchMatch } from "../../api/types";
 import { sendToChatPane } from "../ChatDrawer";
-import { sourceMarkdown } from "../FilePanel";
 import { Ask, Leaf, LeafAction, LeafItem, Section, sectionStatus } from "../ledger";
-import { Markdown } from "../markdown/Markdown";
 import type { SearchWorkspaceProps } from "../SearchWorkspace";
+import { SourceCode } from "../SourceCode";
 import { kindLabel, matchLine, openCodeSource, resultLabel } from "./matches";
 
 /** Lines shown of a long symbol; the rest is where Open goes. */
@@ -26,6 +25,7 @@ export function symbolLines(content: string, startLine = 1, endLine = Infinity) 
   const last = Math.min(end, start + SHOWN - 1);
 
   return {
+    first: start,
     text: lines
       .slice(start - 1, last)
       .join("\n")
@@ -80,15 +80,15 @@ export function CodeLeaf({
     >
       <Section title="Source" status={sectionStatus(file)} what="the source">
         {source && (
-          <div className="search-source">
-            <Markdown>{sourceMarkdown(source.text, file.data?.lang)}</Markdown>
+          <>
+            <SourceCode content={source.text} lang={file.data?.lang} first={source.first} />
             {source.more > 0 && (
               <p className="search-quiet">
                 {source.more.toLocaleString()} more {source.more === 1 ? "line" : "lines"} in the
                 file.
               </p>
             )}
-          </div>
+          </>
         )}
       </Section>
       {notes.length > 0 && (

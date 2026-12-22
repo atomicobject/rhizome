@@ -5,14 +5,16 @@ test("scrolls type details inside the workspace", async ({ page }) => {
   await page.goto("/ontology/type/Spec");
   await expect(page.getByRole("heading", { name: "Spec", exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "Schema", exact: true }).click();
-  const workspace = page.locator(".ontology-atlas-workspace");
+  const header = page.getByRole("tab", { name: "Schema", exact: true });
+  const schema = page.getByRole("tabpanel").locator(".rz-leaf-body");
+  const top = async () => (await schema.boundingBox())?.y ?? 0;
+  const [headerTop, before] = [(await header.boundingBox())?.y, await top()];
 
-  await expect
-    .poll(() => workspace.evaluate((element) => element.scrollHeight - element.clientHeight))
-    .toBeGreaterThan(0);
-  await workspace.hover({ position: { x: 20, y: 20 } });
+  await schema.hover({ position: { x: 20, y: 20 } });
   await page.mouse.wheel(0, 800);
-  await expect.poll(() => workspace.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  await expect.poll(top).toBeLessThan(before);
+  // The header stays, and so does the page around it.
+  expect((await header.boundingBox())?.y).toBe(headerTop);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
 

@@ -22,9 +22,12 @@ function open(path: string) {
   window.history.replaceState({}, "", path);
 }
 
-function localStrip() {
-  return screen.findByRole("region", { name: "Local version" });
+/** What the page says about this checkout's copy: over the runs, or among a task's facts. */
+function localStrip(role: "region" | "group" = "region") {
+  return screen.findByRole(role, { name: "Local version" });
 }
+
+const testOnce = () => screen.getByRole("button", { name: "Test once" });
 
 describe("TasksWorkspace local task drafts", () => {
   const http = withFakeFetch();
@@ -57,29 +60,24 @@ describe("TasksWorkspace local task drafts", () => {
     open("/tasks");
     render(<TasksWorkspace />);
 
-    const table = await screen.findByRole("table");
-    const rows = within(table).getAllByRole("row").slice(1);
+    await screen.findByRole("row", { name: /Docs drift check/ });
+    const row = (name: string) => screen.getByRole("row", { name: new RegExp(name) });
 
-    // Named tasks show their name, not their id, so find each row by its title button.
-    const titles = new Map(
-      localDraftsReportFixture(NOW).tasks.map((task) => [task.id, task.name || task.id]),
-    );
-
-    const row = (id: string) =>
-      rows.find((candidate) => within(candidate).queryByRole("button", { name: titles.get(id) }))!;
-
-    expect(rows).toHaveLength(5);
-    expect(within(row("docs-drift")).getByText("Local changes")).toBeVisible();
-    expect(within(row("flaky-tests")).getByText("Invalid locally")).toBeVisible();
+    expect(within(row("Docs drift check")).getByText("Local changes")).toBeVisible();
+    // The failed run is the row's state; the leaf says the local copy does not load.
+    expect(within(row("Flaky test triage")).getAllByText("Failed")).not.toHaveLength(0);
     // Unchanged and locally deleted tasks read as plain scheduled rows.
-    expect(within(row("changelog")).queryByText(/locally|Local/)).not.toBeInTheDocument();
-    expect(within(row("dependency-updates")).queryByText(/locally|Local/)).not.toBeInTheDocument();
-    expect(within(row("dependency-updates")).getByText("Due now")).toBeVisible();
+    expect(within(row("Changelog draft")).queryByText(/locally|Local/)).not.toBeInTheDocument();
+    expect(within(row("Dependency updates")).queryByText(/locally|Local/)).not.toBeInTheDocument();
+    expect(within(row("Dependency updates")).getAllByText("Due")).not.toHaveLength(0);
 
-    const draft = within(row("session-mining"));
-    expect(draft.getByText("Local only")).toBeVisible();
-    expect(draft.getByText("Not scheduled")).toBeVisible();
-    expect(draft.queryByText(/Off|Auto|Notify/)).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Only in this checkout 1" })).toBeVisible();
+    expect(within(row("Session mining")).getByText("Not scheduled")).toBeVisible();
+    fireEvent.click(within(row("Session mining")).getByRole("link"));
+    const draft = await localStrip("group");
+    expect(within(draft).getByText("Local only")).toBeVisible();
+    // Without a schedule there is no mode to set.
+    expect(screen.queryByRole("group", { name: "Mode" })).not.toBeInTheDocument();
 
     const rail = screen.getByRole("navigation", { name: "Tasks" });
     expect(within(rail).getByRole("button", { name: /Session mining/ })).toHaveTextContent("Local");
@@ -99,15 +97,15 @@ describe("TasksWorkspace local task drafts", () => {
     render(<TasksWorkspace />);
 
     const strip = await localStrip();
-    expect(within(strip).getByText("Local only")).toBeVisible();
+    expect(within(strip).getByText("Local only.")).toBeVisible();
     expect(within(strip).getByText(".rhizome/tasks/session-mining.yaml")).toBeVisible();
     expect(screen.queryByRole("group", { name: "Mode" })).not.toBeInTheDocument();
-    expect(screen.getByText(/No tests yet/)).toBeVisible();
+    expect(await screen.findByText("No tests yet")).toBeVisible();
 
-    fireEvent.click(within(strip).getByRole("button", { name: "Test once" }));
+    fireEvent.click(testOnce());
     await waitFor(() => expect(http.count("POST", "/api/tasks/tests/session-mining")).toBe(1));
     expect(await within(strip).findByText("Starting the test…")).toBeVisible();
-    expect(within(strip).getByRole("button", { name: "Test once" })).toBeDisabled();
+    expect(testOnce()).toBeDisabled();
 
     // A scheduled run of the same task is not the launched test.
     const started = { task: "session-mining", startedAt: launchedAt, at: launchedAt };
@@ -139,7 +137,7 @@ describe("TasksWorkspace local task drafts", () => {
     );
     expect(within(strip).queryByText("Starting the test…")).not.toBeInTheDocument();
     // A run in progress blocks another test.
-    expect(within(strip).getByRole("button", { name: "Test once" })).toBeDisabled();
+    expect(testOnce()).toBeDisabled();
   });
 
   it("opens this checkout's failed test, not another checkout's test of the same task", async () => {
@@ -155,8 +153,8 @@ describe("TasksWorkspace local task drafts", () => {
     open("/tasks/session-mining");
     render(<TasksWorkspace />);
 
-    const strip = await localStrip();
-    fireEvent.click(within(strip).getByRole("button", { name: "Test once" }));
+    await localStrip();
+    fireEvent.click(testOnce());
     await waitFor(() => expect(http.count("POST", "/api/tasks/tests/session-mining")).toBe(1));
 
     // Another checkout's test of the same task holds the running slot, so this
@@ -201,25 +199,24 @@ describe("TasksWorkspace local task drafts", () => {
     render(<TasksWorkspace />);
 
     const strip = await localStrip();
-    expect(within(strip).getByText("Local changes")).toBeVisible();
-    expect(within(strip).getByRole("button", { name: "Test once" })).toBeEnabled();
-    expect(screen.getByRole("group", { name: "Mode" })).toBeVisible();
+    expect(within(strip).getByText("Local changes.")).toBeVisible();
+    expect(testOnce()).toBeEnabled();
 
-    const history = screen.getByRole("region", { name: "Run history" });
-    const rows = await within(history).findAllByRole("button");
+    const history = screen.getByRole("table", { name: "Run history" });
+    const rows = await within(history).findAllByRole("link");
     expect(within(rows[0]!).getByText("Test")).toBeVisible();
     expect(within(rows[1]!).queryByText("Test")).not.toBeInTheDocument();
     // The newer test does not displace the latest scheduled run.
     expect(rows[1]).toHaveAttribute("aria-current", "true");
 
     fireEvent.click(rows[0]!);
-    const result = await screen.findByRole("region", { name: "Result" });
-    expect(within(result).getByText("Snapshot")).toBeVisible();
+    const result = within(screen.getByRole("region", { name: "Open record" })).getByRole("article");
+    expect(await within(result).findByText("Snapshot")).toBeVisible();
     expect(within(result).getByText("8c41f0e2")).toBeVisible();
     expect(within(result).getByText(SOURCE_CHECKOUT)).toBeVisible();
     expect(within(result).getByRole("button", { name: "Copy source checkout path" })).toBeVisible();
     expect(within(result).queryByText("Base commit")).not.toBeInTheDocument();
-    expect(within(screen.getByRole("article")).getAllByText("Test").length).toBeGreaterThan(0);
+    expect(within(result).getByText("Test")).toBeVisible();
   });
 
   it("explains an invalid local version, blocks its test, and keeps the scheduled details", async () => {
@@ -227,13 +224,14 @@ describe("TasksWorkspace local task drafts", () => {
     render(<TasksWorkspace />);
 
     const strip = await localStrip();
-    expect(within(strip).getByText("Invalid locally")).toBeVisible();
+    expect(within(strip).getByText("Invalid locally.")).toBeVisible();
     expect(within(strip).getByText("every: expected a duration such as 12h")).toBeVisible();
     expect(within(strip).getByText(/Scheduled runs still use the primary ref/)).toBeVisible();
-    expect(within(strip).getByRole("button", { name: "Test once" })).toBeDisabled();
+    expect(testOnce()).toBeDisabled();
 
-    expect(screen.getByRole("group", { name: "Mode" })).toBeVisible();
     expect(screen.getByRole("region", { name: "Inbox item" })).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "Settings" }));
+    expect(screen.getByRole("group", { name: "Mode" })).toBeVisible();
     expect(screen.getByText("Every 12 hours")).toBeVisible();
   });
 
@@ -247,13 +245,13 @@ describe("TasksWorkspace local task drafts", () => {
     open("/tasks/changelog");
     render(<TasksWorkspace />);
 
-    const strip = await localStrip();
-    expect(within(strip).getByText("Unchanged locally")).toBeVisible();
-    fireEvent.click(within(strip).getByRole("button", { name: "Test once" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Test once" }));
 
-    expect(await within(strip).findByRole("alert")).toHaveTextContent(
+    expect(await screen.findByRole("alert")).toHaveTextContent(
       "The test could not start: a task run is in progress in this repository",
     );
+    fireEvent.click(screen.getByRole("tab", { name: "Settings" }));
+    expect(within(await localStrip("group")).getByText("Unchanged locally")).toBeVisible();
   });
 
   it("disables Test once while any task runs", async () => {
@@ -262,18 +260,16 @@ describe("TasksWorkspace local task drafts", () => {
     open("/tasks/docs-drift");
     render(<TasksWorkspace />);
 
-    const strip = await localStrip();
-    await waitFor(() =>
-      expect(within(strip).getByRole("button", { name: "Test once" })).toBeDisabled(),
-    );
+    await localStrip();
+    await waitFor(() => expect(testOnce()).toBeDisabled());
   });
 
   it("keeps a scheduled task deleted locally on its schedule, with no local strip", async () => {
-    open("/tasks/dependency-updates");
+    open("/tasks/dependency-updates?view=settings");
     render(<TasksWorkspace />);
 
     expect(await screen.findByRole("group", { name: "Mode" })).toBeVisible();
-    expect(screen.queryByRole("region", { name: "Local version" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Local version" })).not.toBeInTheDocument();
   });
 
   it("keeps open work of a task removed from the primary ref reachable though a local copy remains", async () => {

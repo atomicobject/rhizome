@@ -34,6 +34,7 @@ describe("symbolLines", () => {
 
   it("takes the symbol with the comment above it, and nothing around it", () => {
     expect(symbolLines(file.join("\n"), 5, 6)).toEqual({
+      first: 3,
       text: "// Rank orders\n// results.\nfunc Rank() {\n}",
       more: 0,
     });
@@ -44,7 +45,7 @@ describe("symbolLines", () => {
 
     expect(symbolLines(long, 11, 90)).toMatchObject({ more: 40 });
     expect(symbolLines(long, 11, 90).text.split("\n")).toHaveLength(40);
-    expect(symbolLines("one\ntwo", 9, 12)).toEqual({ text: "two", more: 0 });
+    expect(symbolLines("one\ntwo", 9, 12)).toEqual({ first: 2, text: "two", more: 0 });
   });
 });
 
