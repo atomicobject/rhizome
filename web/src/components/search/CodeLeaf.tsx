@@ -14,7 +14,7 @@ import { kindLabel, matchLine, openCodeSource, resultLabel } from "./matches";
 /** Lines shown of a long symbol; the rest is where Open goes. */
 const SHOWN = 40;
 
-const COMMENT = /^\s*(?:\/\/|\/?\*|#|"""|<!--)/;
+const COMMENT = /^\s*(?:\/\/|\/?\*|#|<!--)/;
 
 /** The symbol's own lines, with the comment written above it. */
 export function symbolLines(content: string, startLine = 1, endLine = Infinity) {

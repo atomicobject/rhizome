@@ -350,7 +350,11 @@ function NotesIssuesHomeContent({
 
   const staging = repair.busy === "stage";
   const filtered = filtersActive || (tab === "file" && kindApplied !== null);
-  const matches = (tab === "file" ? filterRow : undefined) ?? kinds[0];
+  const counted = (tab === "file" ? filterRow : undefined) ?? kinds[0];
+
+  // The list knows its own count, so the sentence does not wait for the kinds.
+  const matches =
+    tab === "file" && query.data && !updating ? query.total : groups.data && counted.count;
 
   const filteredBy = [
     tab === "file" && kindApplied && (filterRow?.variantLabel ?? filterRow?.kindLabel),
@@ -368,8 +372,8 @@ function NotesIssuesHomeContent({
         files={files}
         kinds={kindList}
         filtered={
-          filtered && hasIssues && groups.data
-            ? { matches: matches.count, by: filteredBy.join(", ") }
+          filtered && hasIssues && matches !== undefined
+            ? { matches, by: filteredBy.join(", ") }
             : undefined
         }
         onClearFilters={clearFilters}

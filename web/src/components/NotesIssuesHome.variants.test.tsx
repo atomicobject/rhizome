@@ -209,14 +209,14 @@ it("falls back to every issue when filters remove the selected variant", async (
 
   await openKind(COACHING_CASE);
   fireEvent.click(await screen.findByRole("button", { name: "Show findings" }));
-  await screen.findByText(/match CoachingSession, Meeting\./);
+  await screen.findByText(/matches CoachingSession, Meeting\./);
 
   fireEvent.click(screen.getByRole("button", { name: /^Filter/ }));
   fireEvent.change(screen.getByRole("combobox", { name: "Check" }), {
     target: { value: "broken_links" },
   });
 
-  expect(await screen.findByText(/match broken links\./i)).toBeVisible();
+  expect(await screen.findByText(/matches broken links\./i)).toBeVisible();
   await waitFor(() => {
     const last = diagnosticRequests().at(-1)?.query;
 
