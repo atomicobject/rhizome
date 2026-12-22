@@ -308,3 +308,26 @@ test("Markdown evidence spine views integrate cleanly alongside model/ YAML", as
 
   expect(errors).toEqual([]);
 });
+
+test("a deliverable two products are both missing is a request of its own for each", async ({
+  page,
+}) => {
+  await page.route(
+    (url) => url.searchParams.get("path") === ".kb/config/expected-artifacts.yaml",
+    (route) =>
+      route.fulfill({ json: { content: "expected_artifacts:\n  definition: [sample-brief]\n" } }),
+  );
+  const view = content(page);
+  const missing = row(page, "Sample brief");
+  const tray = view.getByRole("region", { name: "Selected for chat" });
+
+  await page.goto(area("delivery", { tab: "deliverables", product: "alpha" }));
+  await missing.hover();
+  await missing.getByRole("button", { name: "Add to a request" }).click();
+  await expect(tray).toContainText("1 for chat");
+
+  await page.goto(area("delivery", { tab: "deliverables", product: "beta" }));
+  await missing.hover();
+  await missing.getByRole("button", { name: "Add to a request" }).click();
+  await expect(tray).toContainText("2 for chat");
+});
