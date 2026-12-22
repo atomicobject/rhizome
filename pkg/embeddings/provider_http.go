@@ -5,10 +5,14 @@ package embeddings
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"net"
 	"net/http"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
@@ -112,4 +116,22 @@ func doWithRetryProvider(client *http.Client, req *http.Request, provider string
 		}
 	}
 	return nil, lastErr
+}
+
+// windowsSocketDenied is WSAEACCES, which Go does not count as fs.ErrPermission.
+const windowsSocketDenied = syscall.Errno(10013)
+
+// connectionImpossible reports a request that never left this machine: its host
+// name could not be looked up, or the system refused the connection.
+//
+// Voyage does not redirect. A custom endpoint that redirects to an unknown host
+// also counts, and fails after one attempt.
+func connectionImpossible(err error) bool {
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		return true
+	}
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial" &&
+		(errors.Is(op, fs.ErrPermission) || errors.Is(op, windowsSocketDenied))
 }

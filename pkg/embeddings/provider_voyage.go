@@ -10,14 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"math/rand"
-	"net"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
@@ -247,24 +244,6 @@ func (p *voyageProvider) shouldSplit(ctx context.Context, err error) bool {
 	return ctx.Err() == nil && errors.As(err, &gatewayErr) && gatewayErr.Code == wire.CodeTooLarge
 }
 
-// windowsSocketDenied is WSAEACCES, which Go does not count as fs.ErrPermission.
-const windowsSocketDenied = syscall.Errno(10013)
-
-// connectionImpossible reports a request that never left this machine: its host
-// name could not be looked up, or the system refused the connection.
-//
-// Voyage does not redirect. A custom endpoint that redirects to an unknown host
-// also counts, and fails after one attempt.
-func connectionImpossible(err error) bool {
-	var dns *net.DNSError
-	if errors.As(err, &dns) {
-		return true
-	}
-	var op *net.OpError
-	return errors.As(err, &op) && op.Op == "dial" &&
-		(errors.Is(op, fs.ErrPermission) || errors.Is(op, windowsSocketDenied))
-}
-
 func shouldSplitVoyageBatchError(ctx context.Context, err error) bool {
 	if err == nil || ctx.Err() != nil {
 		return false
@@ -442,13 +421,9 @@ func (p *voyageProvider) doEmbeddingRequestWithRetry(ctx context.Context, body [
 				indexingperf.AddCount(ctx, indexingperf.ProviderRequestVoyageNetworkFailures, 1)
 				return nil, fmt.Errorf("network error before adaptive recovery: %w", lastErr)
 			}
-			// Offline, or in a sandbox without network, search answers without waiting.
-			if IsQuery(ctx) && connectionImpossible(err) {
-				return nil, err
-			}
 			httpAttempts++
-			// Non-transient errors: use normal retry count
-			if httpAttempts >= maxAttempts {
+			// Non-transient errors: use normal retry count, but a search does not wait for a missing network.
+			if httpAttempts >= maxAttempts || IsQuery(ctx) && connectionImpossible(err) {
 				return nil, lastErr
 			}
 		} else if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
