@@ -1,5 +1,5 @@
 import { getNodeEventsUrl } from "../api/client";
-import { openReconnectingEventSource } from "../api/eventStream";
+import { EVENT_SOURCE_CLOSED, openReconnectingEventSource } from "../api/eventStream";
 import { decodeJson, isNodeEvent } from "../api/parse";
 import type { NodeEvent, NodeRef } from "../api/types";
 import { canonicalNodeRefKey, nodeRefMatches } from "./nodeRef";
@@ -86,6 +86,8 @@ function syncSource(): void {
 
   if (refs.length === 0 || typeof EventSource === "undefined") return;
 
+  let refused = false;
+
   const stream = openReconnectingEventSource(getNodeEventsUrl(refs), (source, reconnected) => {
     let opened = reconnected;
     source.onopen = () => {
@@ -93,6 +95,17 @@ function syncSource(): void {
 
       if (opened) dispatchStaleAll();
       opened = true;
+      refused = false;
+    };
+
+    // One node deleted meanwhile makes the server refuse the whole stream, so
+    // catch up without it, once rather than on every retry.
+    source.onerror = () => {
+      if (stream !== activeStream || !reconnected || refused) return;
+
+      if (source.readyState !== EVENT_SOURCE_CLOSED) return;
+      refused = true;
+      dispatchStaleAll();
     };
 
     source.onmessage = (message) => {

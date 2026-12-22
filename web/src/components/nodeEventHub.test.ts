@@ -128,6 +128,26 @@ describe("nodeEventHub", () => {
     );
   });
 
+  it("marks nodes stale once when the server refuses the reopened stream", () => {
+    vi.useFakeTimers();
+
+    try {
+      const listener = vi.fn();
+      subscribe([firstRef, secondRef], listener);
+      FakeEventSource.latest().open();
+      FakeEventSource.latest().fail();
+      expect(listener).not.toHaveBeenCalled();
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        vi.advanceTimersByTime(3_000);
+        FakeEventSource.latest().fail();
+        expect(listener).toHaveBeenCalledTimes(2);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reopens a stream the browser gave up on and marks its nodes stale", () => {
     vi.useFakeTimers();
 

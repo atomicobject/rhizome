@@ -1,7 +1,7 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { openReconnectingEventSource } from "../../api/eventStream";
+import { openReconnectingEventSource, releaseIdleStreams } from "../../api/eventStream";
 import {
   type AgentMessageParts,
   getAgentEventsUrl,
@@ -410,6 +410,10 @@ export function useAgentThread(
     Boolean(sessionQuery.data?.session.turnRunning);
 
   turnRunningRef.current = turnRunning;
+
+  useEffect(() => {
+    if (!turnRunning) releaseIdleStreams();
+  }, [turnRunning]);
 
   return {
     sessionQuery,

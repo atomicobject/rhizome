@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { withFakeEventSource } from "../test/fakeEventSource";
-import { openReconnectingEventSource } from "./eventStream";
+import { openReconnectingEventSource, releaseIdleStreams } from "./eventStream";
 
 describe("streams across pages", () => {
   const sources = withFakeEventSource();
@@ -58,10 +58,46 @@ describe("streams across pages", () => {
     expect(busyStream.closed).toBe(false);
 
     busy = false;
-    otherPage.postMessage("shown");
-    await vi.waitFor(() => expect(busyStream.closed).toBe(true));
+    releaseIdleStreams();
+    expect(busyStream.closed).toBe(true);
     stop();
     idle();
+  });
+
+  it("takes over when the page holding the streams leaves, unless a lower claim wins", async () => {
+    const setup = vi.fn();
+    const stop = openReconnectingEventSource("/events", setup);
+    show("hidden");
+    otherPage.postMessage("hidden");
+    await vi.waitFor(() => expect(sources.latest().closed).toBe(true));
+
+    otherPage.postMessage("left");
+    await vi.waitFor(() => expect(sources.instances).toHaveLength(2), 3_000);
+    expect(setup).toHaveBeenLastCalledWith(sources.latest(), true);
+    await vi.waitFor(() => expect(heard.at(-1)).toMatch(/^claim/));
+
+    otherPage.postMessage("claim 1");
+    otherPage.postMessage("left");
+    otherPage.postMessage("claim ");
+    await vi.waitFor(() => expect(sources.latest().closed).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    expect(sources.instances).toHaveLength(2);
+    stop();
+  });
+
+  it("says when the page holding the streams leaves", async () => {
+    const stop = openReconnectingEventSource("/events", () => {});
+    window.dispatchEvent(new Event("pagehide"));
+    await vi.waitFor(() => expect(heard).toContain("left"));
+
+    show("hidden");
+    otherPage.postMessage("shown");
+    await vi.waitFor(() => expect(sources.latest().closed).toBe(true));
+    heard.length = 0;
+    window.dispatchEvent(new Event("pagehide"));
+    show("visible");
+    await vi.waitFor(() => expect(heard).toEqual(["shown"]));
+    stop();
   });
 
   it("keeps a shown page's stream, and tells a hidden page to close its own", async () => {
