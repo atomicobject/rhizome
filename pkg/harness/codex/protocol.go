@@ -124,10 +124,6 @@ type modelListParams struct {
 	Cursor string `json:"cursor,omitempty"`
 }
 
-type pluginListParams struct {
-	Cwds []string `json:"cwds,omitempty"`
-}
-
 type skillsListParams struct {
 	Cwds        []string `json:"cwds,omitempty"`
 	ForceReload bool     `json:"forceReload,omitempty"`
