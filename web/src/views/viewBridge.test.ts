@@ -129,6 +129,8 @@ describe("a view's header", () => {
       },
     });
     expect(header(null)).toEqual({ kind: "header", header: null });
+    expect(header({ parent: true })).toEqual({ kind: "header", header: { parent: true } });
+    expect(header({ parent: "yes" })).toEqual({ kind: "header", header: {} });
   });
 
   it("refuses what the header cannot draw", () => {
