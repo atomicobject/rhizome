@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -257,73 +256,6 @@ func (s *Service) SaveChoice(ctx context.Context, settings Settings) (SettingsRe
 		return SettingsResponse{}, err
 	}
 	return settingsResponse(saved, s.harnessStatuses(ctx)), nil
-}
-
-func resolveHarness(settings Settings, statuses []HarnessStatus) ResolvedHarness {
-	byKind := make(map[harness.Kind]Status, len(statuses))
-	for _, item := range statuses {
-		byKind[item.Kind] = item.Status
-	}
-	resolved := ResolvedHarness{Reason: "none available"}
-	if settings.Harness != "" && !settings.Harnesses[settings.Harness].Disabled {
-		resolved = ResolvedHarness{Harness: settings.Harness, Reason: "configured"}
-	} else {
-		for _, kind := range harnessOrder {
-			if status, ok := byKind[kind]; ok && status.Installed && status.LoggedIn && !settings.Harnesses[kind].Disabled {
-				resolved = ResolvedHarness{Harness: kind, Reason: "first available"}
-				break
-			}
-		}
-	}
-	if resolved.Harness != "" {
-		status := byKind[resolved.Harness]
-		resolved.Model = effectiveModel(settings.Harnesses[resolved.Harness].Model, status.Installed, status.Models)
-	}
-	return resolved
-}
-
-// effectiveModel is the model a turn runs, empty for the harness's default. A
-// stale or mistyped model falls back to the default, but only against a model
-// list: a harness that reported none, because its probe failed or it reported
-// no account, keeps the configured model.
-func effectiveModel(model string, installed bool, offered []harness.ModelOption) string {
-	if !installed {
-		return ""
-	}
-	if len(offered) == 0 || slices.ContainsFunc(offered, func(option harness.ModelOption) bool { return option.ID == model }) {
-		return model
-	}
-	return ""
-}
-
-// turnModel is the model and effort a turn runs, as concrete values wherever
-// the harness reports them: the configured model or else the harness default,
-// and the configured effort when that model offers it or else its default.
-func turnModel(configured HarnessSettings, status harness.Status) (string, string) {
-	if !status.Installed {
-		// Not probed yet, or missing so the start fails anyway: the saved
-		// choice came from an offered list.
-		return configured.Model, configured.Effort
-	}
-	model := effectiveModel(configured.Model, status.Installed, status.Models)
-	var option *harness.ModelOption
-	for i := range status.Models {
-		if status.Models[i].ID == model || model == "" && status.Models[i].Default {
-			option = &status.Models[i]
-			break
-		}
-	}
-	if option == nil {
-		return model, configured.Effort
-	}
-	effort := configured.Effort
-	if effort != "" && len(option.Efforts) > 0 && !slices.Contains(option.Efforts, effort) {
-		effort = ""
-	}
-	if effort == "" {
-		effort = option.DefaultEffort
-	}
-	return option.ID, effort
 }
 
 // CreateSession creates a chat on the resolved agent. A submission id names

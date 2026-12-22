@@ -226,58 +226,6 @@ func (s *session) SendTurn(ctx context.Context, prompt string) error {
 	}
 }
 
-func (s *session) Interrupt(ctx context.Context) error {
-	s.stateMu.Lock()
-	turn := s.turn
-	s.stateMu.Unlock()
-	if turn == nil {
-		return errors.New("no running turn")
-	}
-	if err := s.sendInterrupt(ctx, turn); err != nil {
-		return err
-	}
-	timer := time.NewTimer(s.interruptTimeout)
-	defer timer.Stop()
-	select {
-	case <-turn.done:
-		return nil
-	case <-ctx.Done():
-		return harness.Phase(harness.ErrTimeout, ctx.Err())
-	case <-s.lifetime.Done():
-		return s.transportError()
-	case <-timer.C:
-		// ponytail: the turn can still finish, and a new one start, between
-		// this check and Stop; that window is microseconds wide.
-		select {
-		case <-turn.done:
-			return nil
-		default:
-		}
-		_ = s.Stop()
-		return harness.Phase(harness.ErrTimeout, errors.New("Claude did not end the turn after interrupt"))
-	}
-}
-
-func (s *session) sendInterrupt(ctx context.Context, turn *turnState) error {
-	s.stateMu.Lock()
-	current := s.turn == turn
-	seq := s.turnSeq.Load()
-	s.stateMu.Unlock()
-	if !current {
-		return errors.New("no running turn")
-	}
-	// cancel_queued drops steers Claude has not read, which would otherwise
-	// run as a turn of their own after the interrupted one.
-	request, _ := json.Marshal(struct {
-		Subtype      string `json:"subtype"`
-		CancelQueued bool   `json:"cancel_queued"`
-	}{Subtype: "interrupt", CancelQueued: true})
-	if err := s.transport.Send(ctx, message{Type: "control_request", RequestID: fmt.Sprintf("interrupt-%d", seq), Request: request}); err != nil {
-		return classifyError(ctx, harness.ErrTransportClosed, err)
-	}
-	return nil
-}
-
 func (s *session) Events() <-chan harness.Event { return s.stream.Events() }
 
 func (s *session) readLoop() {
