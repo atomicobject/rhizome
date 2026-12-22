@@ -1,0 +1,103 @@
+---
+type: EffortNote
+id: "EFF-2026-12-22-15-52"
+aliases: ["EFF-2026-12-22-15-52"]
+name: "Typed reads during startup indexing"
+created-at: "2026-12-22T15:52:26Z"
+status: active
+summary: "Keep typed views usable while startup indexing runs: ignore label-only schema edits, publish the ontology before code, and wait briefly for a pending publication."
+governing-specs: ["[[docs/specs/technical/public-api-graphql-rest-contract|SPEC-0057]]", "[[docs/specs/technical/ontology-indexed-read-model-contract|SPEC-0040]]"]
+---
+
+# Typed reads during startup indexing
+
+## Scope
+
+Opening a vault whose schema changed since the last run made every typed view fail for the length of the startup index, about 12 seconds in this repository. The saved index was present, but the schema check rejected it. This effort keeps those views usable.
+
+Included:
+- Type-level `@display` labels no longer count as a schema change for the stored ontology.
+- The ontology publishes before code is indexed.
+- Typed GraphQL and query-recipe reads wait up to 10 seconds for a pending publication.
+
+Excluded: changes to stored row formats, the startup gate, ownership reconciliation, and the web client's retry.
+
+## Spec Set (Frozen)
+
+- [[docs/specs/technical/public-api-graphql-rest-contract|SPEC-0057]] (last updated 2026-07-15 when frozen)
+- [[docs/specs/technical/ontology-indexed-read-model-contract|SPEC-0040]] (last updated 2026-08-03)
+
+## Stories In Scope (Frozen)
+
+Requirements-only technical specs with no story block targets.
+
+## Spec Coverage Checklist
+
+- SPEC-0057: a typed read waits for a pending publication, then returns the existing retry response. A mismatch that waiting cannot fix fails at once.
+- SPEC-0040: stored rows, readiness rules, and full-rebuild parity stay the same.
+
+## Plan
+
+1. Split the schema hash. `Schema.Hash` covers what stored rows depend on, and `Schema.SourceHash` covers every authored byte for in-memory caches that show labels.
+2. Reorder `indexcore.Publish` to notes, metadata, ontology, then code. Resolve note-to-code mentions again once code is indexed, because note ingestion reads the code index.
+3. Poll for publication in the web query admission path, with a bound and early rejection.
+4. Prove it with regression tests and paired startup timings on a disposable copy, then run the review stack.
+
+### Plan Approval
+
+On 2026-12-22 Drew was given three proposed fixes (ignore display-only ontology changes, update the ontology before the code index, have queries wait briefly for the update) and replied "Do all three /full-send astra reviewer". No repository current user was configured.
+
+## Original Intended Delivery
+
+The three fixes above, merged after an Astra review.
+
+## Actual Delivered
+
+- `pkg/ontology/schema/schema_hash.go` computes both hashes. Vaults without type labels keep their old hash.
+- `pkg/app/indexcore/publish.go` publishes the ontology before `index_code`, and `note_mentions.go` adds the mentions of code indexed in the same run. An ontology failure is reported after code is indexed, as before.
+- `pkg/app/web/ontology.go` waits for a pending publication through `awaitPublishedQuerySchema`.
+- A label-only edit in a running app still tells open pages to reload the schema.
+
+## Execution Notes
+
+- 2026-12-22T15:41:47Z: A plain reorder lost note-to-code mentions for code indexed in the same run. Three guard tests caught it, and the mention refresh fixes it.
+- 2026-12-22T15:50:00Z: Both builds stored the same 559 note-to-code mentions after the same startup. So did a new-build run that was killed while indexing code and then restarted.
+
+### Measurements
+
+A disposable clone of this repository, embeddings off, on an Apple silicon Mac. Each run starts from a saved index at `8c0ce2ed7` with the files of `c80741d22` checked out, then starts `rzm serve` and queries efforts and stories. "Old" is `c80741d22`. Builds alternated.
+
+| Change since the last run | Build | Runs | First answer (s) | Failed requests before it | Index complete (s) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Type labels, notes, code | Old | 7 | 11.5 to 13.9 | 43 to 52 | 13.8 to 17.0 |
+| Type labels, notes, code | New | 4 | 0.13 to 0.26 | 0 | 13.8 to 17.0 |
+| New schema field, notes, code | Old | 2 | 12.8, 13.8 | 48, 51 | 15.9, 16.9 |
+| New schema field, notes, code | New | 2 | 6.3, 5.7 | 0 | 16.6, 16.0 |
+
+The mention refresh took 46 to 56 ms in an ordinary run and 111 ms in a recovery run that checked every note.
+
+The first start after upgrading rebuilds the ontology once in a vault that has type labels, because the saved hash included them. Typed reads waited 5.6 seconds in that run.
+
+## Review Ledger
+
+| Round | Reviewer | Head | Verdict | Findings and resolution |
+| --- | --- | --- | --- | --- |
+
+## Deviations
+
+- Astra reviews in place of Sol, at Drew's request.
+
+## Closure Checklist
+
+- [ ] Required quality gates pass.
+- [ ] Alignment and actual outcomes are verified.
+- [x] Specs and documentation are reconciled.
+- [x] Follow-ups are triaged.
+
+## Compounding Follow-ups
+
+None.
+
+## Status
+
+Implemented and measured. Review is next.
