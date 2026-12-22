@@ -18,15 +18,15 @@ var compiledSchemas SchemaCache
 
 // LoadSchema compiles all ontology SDL files into Rhizome's runtime model.
 //
-// The schema hash is based on authored files, not generated prelude text, so
-// snapshot dirtiness tracks user-controlled ontology changes. Treat
+// Both schema hashes are based on authored files, not generated prelude text,
+// so snapshot dirtiness tracks user-controlled ontology changes. Treat
 // ErrNoOntologyFiles as "ontology disabled"; other errors mean committed config
 // is invalid and should be surfaced to callers.
-// The returned compiled schema is immutable and shared until its authored hash changes.
+// The returned compiled schema is immutable and shared until its SourceHash changes.
 func LoadSchema(vaultPath string) (*Schema, error) { return compiledSchemas.Load(vaultPath) }
 
 func (c *SchemaCache) Load(vaultPath string) (*Schema, error) {
-	authored, sourceHash, err := readAuthoredSchemaFiles(vaultPath)
+	authored, err := readAuthoredSchemaFiles(vaultPath)
 	if err != nil {
 		return nil, err
 	}
@@ -35,13 +35,13 @@ func (c *SchemaCache) Load(vaultPath string) (*Schema, error) {
 		return nil, err
 	}
 	pathCase := paths.CasePolicyFor(root)
-	hash := schemaHash(sourceHash, pathCase)
+	hash := sourceHash(authored, pathCase)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if schema := c.byRoot[root]; schema != nil && schema.Hash == hash {
+	if schema := c.byRoot[root]; schema != nil && schema.SourceHash == hash {
 		return schema, nil
 	}
-	schema, err := compileSchema(vaultPath, authored, sourceHash, pathCase)
+	schema, err := compileSchema(vaultPath, authored, pathCase)
 	if err != nil {
 		return nil, err
 	}

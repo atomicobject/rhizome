@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
@@ -448,33 +447,7 @@ func (s *Store) replaceIntelDocSectionsTx(ctx context.Context, tx *sql.Tx, stmts
 			return err
 		}
 	}
-	for _, e := range r.Mentions {
-		srcRowID, ok := sectionRowIDs[e.SrcID]
-		if !ok {
-			var err error
-			srcRowID, err = lookupIntelSectionRowIDTx(ctx, tx, e.SrcID)
-			if err != nil {
-				if !errors.Is(err, sql.ErrNoRows) {
-					return err
-				}
-			}
-			sectionRowIDs[e.SrcID] = srcRowID
-		}
-		dstRef, err := lookupIntelOwnerRefTx(ctx, tx, e.DstID)
-		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				continue
-			}
-			return err
-		}
-		if srcRowID <= 0 || dstRef.rowID <= 0 {
-			continue
-		}
-		if _, err := stmts.edge.ExecContext(ctx, "doc_section", srcRowID, dstRef.ownerType, dstRef.rowID, e.Kind, e.MetaJSON); err != nil {
-			return err
-		}
-	}
-	return nil
+	return insertIntelMentionsTx(ctx, tx, stmts, r.Mentions, sectionRowIDs)
 }
 
 func (s *Store) ReplaceIntelCodeFile(ctx context.Context, path string, anchors []codeanchor.IntelAnchor, edges []codeanchor.IntelEdge, ftsRows []codeanchor.IntelFTSRow) error {
