@@ -41,10 +41,20 @@ export function useTypeLabel(): TypeLabelFn {
       const publicName = publicTypeName(name);
       const entry = labels.get(publicName);
 
-      return (plural ? entry?.pluralLabel : undefined) || entry?.label || humanizeName(publicName);
+      // A type without a label of its own is served its raw name as one.
+      const label = entry?.label === publicName ? "" : entry?.label;
+
+      return (plural ? entry?.pluralLabel : undefined) || label || humanizeName(publicName);
     },
     [labels],
   );
+}
+
+/** Several records of a type, in a sentence: "sales calls", or "sales call records" without a plural. */
+export function recordsNamed(name: string, typeLabel: TypeLabelFn) {
+  const [one, many] = [typeLabel(name), typeLabel(name, true)];
+
+  return (many === one ? `${one} records` : many).toLowerCase();
 }
 
 /** Generated views carry the raw type name; show the type's label instead. */

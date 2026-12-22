@@ -23,6 +23,7 @@ import { ViewSelector } from "../views/ViewSelector";
 import { WorkspaceHome, vaultTitle } from "./WorkspaceHome";
 import { useViewSelection } from "../views/useViewSelection";
 import type { ViewContext } from "../views/context";
+import { useTypeLabel } from "./typeLabels";
 import type { OpenMode } from "./useNoteTabs";
 import { NotesIssuesHome } from "./NotesIssuesHome";
 import { NotesModifiedHome } from "./NotesModifiedHome";
@@ -179,6 +180,7 @@ export const HomeTab = memo(function HomeTab({
     active && Boolean(realType) && choice.renderer !== "overview",
   );
 
+  const typeLabel = useTypeLabel();
   const typeQuery = choice.renderer === "overview" ? fullTypeQuery : metadataTypeQuery;
 
   const validationQuery = useValidationQuery(active);
@@ -306,7 +308,7 @@ export const HomeTab = memo(function HomeTab({
               label={
                 group ??
                 (realType
-                  ? (typeQuery.data?.type?.pluralLabel ?? typeQuery.data?.type?.label ?? realType)
+                  ? (typeQuery.data?.type?.pluralLabel ?? typeLabel(realType, true))
                   : vaultTitle(vaultName))
               }
               eyebrow={
