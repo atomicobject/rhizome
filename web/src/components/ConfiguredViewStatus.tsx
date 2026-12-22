@@ -16,12 +16,14 @@ export function ViewErrorStatus({
   what?: string;
   onRetry?: () => void;
 }) {
-  const details = viewErrorDetails(error);
+  // A server fault is written for whoever fixes it, so it waits under Details.
+  const internal = error.code === "INTERNAL" || (error.status ?? 0) >= 500;
+  const details = [internal && error.message, viewErrorDetails(error)].filter(Boolean).join("\n\n");
 
   return (
     <div className="configured-view__message" role="alert">
       <p className="rz-empty-title">Could not load {what}</p>
-      <p>{error.message}</p>
+      <p>{internal ? "Rhizome ran into a problem while reading them." : error.message}</p>
       {onRetry && (
         <button type="button" className="rz-text-button" onClick={onRetry}>
           Retry

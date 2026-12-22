@@ -164,9 +164,26 @@ describe("ConfiguredView states and controls", () => {
       />,
     );
     expect(screen.getByRole("alert")).toHaveTextContent("View failed with details");
+    expect(screen.queryByText(/ran into a problem/)).toBeNull();
     fireEvent.click(screen.getByText("Details"));
     expect(screen.getByText(/invalid_request/)).toBeVisible();
     expect(screen.getByText(/"field": "done"/)).toBeVisible();
+
+    // A server fault says so in plain words, and keeps its own under Details.
+    rerender(
+      <ConfiguredView
+        view={baseView}
+        execution={null}
+        loading={false}
+        error={{ message: "ambiguous source span identity", status: 500, code: "INTERNAL" }}
+        state={{}}
+        onStateChange={() => {}}
+        onRefresh={() => {}}
+        onOpenRow={() => {}}
+      />,
+    );
+    expect(screen.getByText(/ran into a problem/)).toBeVisible();
+    expect(screen.getByText(/ambiguous source span identity/)).toHaveTextContent("Status: 500");
 
     rerender(
       <ConfiguredView
@@ -181,7 +198,7 @@ describe("ConfiguredView states and controls", () => {
       />,
     );
     // No match offers a way back; the count is announced.
-    expect(screen.getByText("No product spec records match")).toBeVisible();
+    expect(screen.getByText("No product spec records match “nothing”")).toBeVisible();
     expect(screen.getAllByRole("status").map((status) => status.textContent)).toContain(
       "0 records",
     );

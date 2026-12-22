@@ -144,6 +144,7 @@ export function ConfiguredViewLeaf({
     <div
       ref={root}
       className="collection-leaf"
+      data-editing={editing || undefined}
       data-cite-record-path={row.ref.notePath}
       data-cite-reading-panel={configuredTableRowKey(row)}
       data-cite-view-state={JSON.stringify({ recordPanelRow: configuredTableRowKey(row) })}
@@ -273,8 +274,10 @@ function siblingsOf(row: ViewTableRow, rows: ViewTableRow[]) {
     return other.ref.notePath === row.ref.notePath && id !== own ? [[id, other] as const] : [];
   });
 
-  // A record in several groups has a row in each.
-  return [...new Map(others).values()];
+  // A record in several groups has a row in each. The note's own order, not the list's.
+  return [...new Map(others).values()].sort(
+    (a, b) => (a.ref.startByte ?? 0) - (b.ref.startByte ?? 0),
+  );
 }
 
 /** Siblings listed before the section offers the rest. */

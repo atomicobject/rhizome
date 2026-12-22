@@ -240,9 +240,18 @@ export function noteLinkGroups(
     )
       add(4, "linked", "Linked notes", item);
 
-  return [...sections.values()].sort(
-    (a, b) => a.rank - b.rank || b.records.length - a.records.length,
-  );
+  return [...sections.values()]
+    .map((section) => ({ ...section, records: withFolders(section.records) }))
+    .sort((a, b) => a.rank - b.rank || b.records.length - a.records.length);
+}
+
+/** Two notes with one title are told apart by the folder each is in. */
+function withFolders(records: LinkedRecord[]) {
+  return records.map((record) => {
+    const twin = records.some((other) => other !== record && other.title === record.title);
+
+    return twin ? { ...record, note: record.target.split("/").at(-2) } : record;
+  });
 }
 
 /** A section of links: the first few, then the rest on request. */
@@ -303,8 +312,10 @@ function LinkSection({
           Show {records.length - shown.length} more
         </button>
       )}
-      {(open || shown.length === records.length) && total > records.length && (
-        <p className="rz-quiet">{total - records.length} more not listed here</p>
+      {shown.length === records.length && total > records.length && (
+        <p className="rz-quiet">
+          {total - records.length} {records.length > 0 ? "more " : ""}not listed here
+        </p>
       )}
     </Section>
   );
@@ -363,9 +374,13 @@ function ReverseRecords({
     [forward, ref],
   );
 
+  // The server filters by note, so this reads the records of one note.
   const ownState = useMemo(
-    () => ({ variant: ownVariant, filters: [{ field: "path", op: "eq", value: ref }] }),
-    [ownVariant, ref],
+    () => ({
+      variant: ownVariant,
+      filters: [{ field: "path", op: "eq", value: row.ref.notePath }],
+    }),
+    [ownVariant, row.ref.notePath],
   );
 
   const wanted = settled && !none;

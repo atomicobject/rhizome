@@ -269,15 +269,11 @@ export function ConfiguredView({
 
   // A list grouped by several links repeats a record; the count does not.
   const shownRecords = recordCount(execution?.rows ?? EMPTY_ROWS);
-  const total = execution && (pageInfo?.records ?? pageInfo?.total ?? shownRecords);
+  const total = execution ? (pageInfo?.records ?? pageInfo?.total ?? shownRecords) : undefined;
 
-  const narrowed = Boolean(
-    notice ||
-    state.search ||
-    state.filters?.length ||
-    state.filterPreset ||
-    execution?.state.search,
-  );
+  const searched = state.search || execution?.state.search;
+
+  const narrowed = Boolean(notice || searched || state.filters?.length || state.filterPreset);
 
   const viewActions = (
     <>
@@ -392,7 +388,7 @@ export function ConfiguredView({
         )
       ) : narrowed ? (
         <Ledger label={title} columns={[{}]}>
-          <Empty title={`No ${plural} match`}>
+          <Empty title={`No ${plural} match${searched ? ` “${searched}”` : ""}`}>
             <button
               type="button"
               className="rz-text-button"

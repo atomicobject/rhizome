@@ -329,7 +329,7 @@ describe("ConfiguredView type collections", () => {
       .on("POST", "/api/v1/views/generated.type.ProductSpec.table/execute", (request) => {
         expect(JSON.parse(request.body ?? "{}")).toMatchObject({
           variant: "card",
-          filters: [{ field: "path", op: "eq", value: "docs/specs/alpha.md#^alpha" }],
+          filters: [{ field: "path", op: "eq", value: "docs/specs/alpha.md" }],
         });
 
         return jsonReply(

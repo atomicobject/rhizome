@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { NodeWorkspace, ViewTableRow } from "../api/types";
@@ -97,6 +97,28 @@ describe("the open record", () => {
     expect(onOpenRow).not.toHaveBeenCalled();
   });
 
+  it("lists them in the note's own order, not the list's", () => {
+    const at = (row: ViewTableRow, startByte: number) => ({
+      ...row,
+      ref: { ...row.ref, startByte },
+    });
+
+    renderView({
+      execution: typeExecution({ groups: [] }, [
+        at(inNote("^a", "Alpha"), 30),
+        at(inNote("^c", "Bravo"), 20),
+        at(inNote("^b", "Charlie"), 10),
+      ]),
+    });
+
+    const siblings = inLeaf().getByRole("region", { name: /Also in this note/ });
+    expect(
+      within(siblings)
+        .getAllByRole("button")
+        .map((item) => item.textContent),
+    ).toEqual(["Charlie", "Bravo"]);
+  });
+
   it("copies the record's path", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
@@ -172,6 +194,25 @@ describe("noteLinkGroups", () => {
     ).toEqual([
       ["Efforts", ["Effort one"]],
       ["Linked notes", ["A mention"]],
+    ]);
+  });
+
+  it("names the folders of two notes with one title", () => {
+    const groups = noteLinkGroups(
+      workspace([
+        { kind: "note", path: "docs/specs/sync.md", title: "Sync", provenance: "link" },
+        { kind: "note", path: "docs/efforts/sync.md", title: "Sync", provenance: "link" },
+        { kind: "note", path: "docs/other.md", title: "Other", provenance: "link" },
+      ]),
+      firstRow,
+      typeLabel,
+      color,
+    );
+
+    expect(groups[0].records.map(({ title, note }) => [title, note])).toEqual([
+      ["Sync", "specs"],
+      ["Sync", "efforts"],
+      ["Other", undefined],
     ]);
   });
 });

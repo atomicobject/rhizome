@@ -654,6 +654,20 @@
   color: var(--text);
 }
 
+/* The page over the list has Back, so it needs no second way out. */
+@container ledger (max-width: 899.98px) {
+  .collection-leaf__close {
+    display: none;
+  }
+}
+
+/* A field's name breaks between words, not inside one. */
+@container leaf (min-width: 440px) {
+  .collection-leaf .rz-leaf-facts > div {
+    grid-template-columns: 112px minmax(0, 1fr);
+  }
+}
+
 .collection-leaf__value {
   display: block;
   min-width: 0;
@@ -691,8 +705,12 @@
   font-weight: 600;
 }
 
-/* A plain ring stands for a stage. On a category it would stand for nothing. */
-.collection-leaf__value:not([data-status]) .status-mark--neutral > svg {
+/* A plain ring stands for a stage, a linked record's too. On a category it
+   would stand for nothing. */
+.collection-leaf__value:not([data-status])
+  :not(.configured-card__link-status)
+  > .status-mark--neutral
+  > svg {
   display: none;
 }
 
@@ -710,6 +728,49 @@
   border-color: var(--border-strong);
   border-radius: var(--r-md);
   background: var(--leaf);
+}
+
+/* While the fields are being edited, each one looks like a field. */
+.collection-leaf[data-editing]
+  .collection-leaf__value
+  > :is(
+    .configured-view__scalar-cell,
+    .configured-view__enum-trigger,
+    .configured-view__relation-cell
+  ) {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--leaf);
+  text-decoration: none;
+}
+
+.collection-leaf[data-editing]
+  .collection-leaf__value
+  > :is(
+    .configured-view__scalar-cell,
+    .configured-view__enum-trigger,
+    .configured-view__relation-cell
+  ):hover {
+  border-color: var(--text-muted);
+}
+
+.collection-leaf[data-editing] .configured-view__relation-edit {
+  opacity: 1;
+}
+
+.collection-leaf[data-editing] .rz-leaf-facts > div {
+  padding-block: 5px;
+  border-color: transparent;
+}
+
+/* The label sits on the first line of its field. */
+.collection-leaf[data-editing] .rz-leaf-facts dt {
+  padding-top: 5px;
 }
 
 .collection-leaf__note {
@@ -1278,13 +1339,34 @@ button.configured-card__tag:hover {
   }
 }
 
-/* A cell to tap stays 36px tall without spreading its row. */
+/* A value to tap stays 36px tall without spreading its row or its fact. */
+:root[data-phone]
+  :is(.rz-row .rz-cell, .collection-leaf:not([data-editing]) .collection-leaf__value)
+  :is(.configured-view__scalar-cell, .configured-view__enum-trigger) {
+  margin-block: -8px;
+}
+
 :root[data-phone]
   .rz-row
   .rz-cell
   :is(.configured-view__scalar-cell, .configured-view__enum-trigger) {
-  margin-block: -8px;
   line-height: 36px;
+}
+
+:root[data-phone] .collection-leaf__value .configured-view__relation-edit {
+  margin-block: -8px;
+}
+
+:root[data-phone]
+  .collection-leaf[data-editing]
+  .collection-leaf__value
+  > :is(
+    .configured-view__scalar-cell,
+    .configured-view__enum-trigger,
+    .configured-view__relation-cell
+  ) {
+  align-items: center;
+  min-height: 44px;
 }
 
 /* A phone shows one column at a time, with the edge of the next. */

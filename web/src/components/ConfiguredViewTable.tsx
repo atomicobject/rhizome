@@ -46,6 +46,7 @@ import {
   UNGROUPED,
 } from "./ConfiguredViewTableModel";
 import {
+  CheckedRows,
   ConfiguredViewTableRow,
   rowTitle,
   type TableColumnCell,
@@ -414,39 +415,41 @@ export function ConfiguredViewTable(props: Props) {
           {reorder.error}
         </div>
       )}
-      <Ledger
-        label={props.label ?? "Records"}
-        columns={columns}
-        markHead={
-          <input
-            type="checkbox"
-            aria-label="Select all shown rows"
-            checked={allChecked}
-            onChange={() => (allChecked ? checks.clear() : checks.setAll(ids))}
-          />
-        }
-        selection={selection}
-        onLoadMore={props.onLoadMore}
-        leaf={
-          entry && (
-            <ConfiguredViewLeaf
-              row={entry.row}
-              columns={props.allColumns ?? props.columns}
-              editing={editing === entry.id}
-              onEditingChange={(next) => setEditing(next ? entry.id : null)}
-              typeColor={typeColor}
-              {...{ profile, capabilities, viewID, vaultKey, editSession, onStageOps, onOpenRow }}
-              source={source}
-              rows={rows}
-              complete={!execution.pageInfo.hasMore}
-              noteTitle={noteTitle(groups, entry.row)}
-              onSelectRow={selection.selectRow}
+      <CheckedRows value={checks.checked}>
+        <Ledger
+          label={props.label ?? "Records"}
+          columns={columns}
+          markHead={
+            <input
+              type="checkbox"
+              aria-label="Select all shown rows"
+              checked={allChecked}
+              onChange={() => (allChecked ? checks.clear() : checks.setAll(ids))}
             />
-          )
-        }
-      >
-        {groups.length > 0 ? groups.flatMap(renderGroup) : renderRows(UNGROUPED)}
-      </Ledger>
+          }
+          selection={selection}
+          onLoadMore={props.onLoadMore}
+          leaf={
+            entry && (
+              <ConfiguredViewLeaf
+                row={entry.row}
+                columns={props.allColumns ?? props.columns}
+                editing={editing === entry.id}
+                onEditingChange={(next) => setEditing(next ? entry.id : null)}
+                typeColor={typeColor}
+                {...{ profile, capabilities, viewID, vaultKey, editSession, onStageOps, onOpenRow }}
+                source={source}
+                rows={rows}
+                complete={!execution.pageInfo.hasMore}
+                noteTitle={noteTitle(groups, entry.row)}
+                onSelectRow={selection.selectRow}
+              />
+            )
+          }
+        >
+          {groups.length > 0 ? groups.flatMap(renderGroup) : renderRows(UNGROUPED)}
+        </Ledger>
+      </CheckedRows>
       <div className="sr-only" aria-live="polite">
         {reorder.announcement}
       </div>

@@ -1,5 +1,5 @@
 import { ArrowUpRight } from "lucide-react";
-import { memo, type ReactNode } from "react";
+import { createContext, memo, type ReactNode, use } from "react";
 
 import { publicWorkspaceRef } from "../api/client";
 import type {
@@ -80,6 +80,26 @@ type Props = TableRowProps & {
   dropClass: string;
   changedFields: ReadonlySet<string>;
 };
+
+/**
+ * The rows that are checked. The Ledger draws its rows a moment after the
+ * page, and a box has to answer its own click at once.
+ */
+export const CheckedRows = createContext<ReadonlySet<string>>(new Set());
+
+function RowCheck({ id, title }: { id: string; title: string }) {
+  return (
+    <input
+      type="checkbox"
+      data-row-select
+      // A row is one Tab stop; X toggles the row in focus.
+      tabIndex={-1}
+      aria-label={`Select ${title}`}
+      checked={use(CheckedRows).has(id)}
+      readOnly
+    />
+  );
+}
 
 /** A record's title as a list shows it, without Markdown or an ID its row already has. */
 export function rowTitle(row: ViewTableRow, field: string, id: string) {
@@ -211,15 +231,7 @@ export const ConfiguredViewTableRow = memo(function ConfiguredViewTableRow(props
             capabilities={capabilities}
             typeColor={props.typeColor}
           />
-          <input
-            type="checkbox"
-            data-row-select
-            // A row is one Tab stop; X toggles the row in focus.
-            tabIndex={-1}
-            aria-label={`Select ${title}`}
-            checked={checked}
-            readOnly
-          />
+          <RowCheck id={id} title={title} />
         </>
       }
       title={
