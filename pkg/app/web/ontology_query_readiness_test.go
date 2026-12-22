@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -76,8 +77,10 @@ func TestPublicGraphQLRejectsSchemaReplacedWhileWaiting(t *testing.T) {
 	require.NoError(t, setReady(0))
 	written := make(chan error, 1)
 	time.AfterFunc(exactNoteAvailabilityPollInterval/2, func() {
+		err := errors.New("the fixture schema was not written")
+		defer func() { written <- err }()
 		renameQueryFixturePlan(t, fixture)
-		written <- setReady(1)
+		err = setReady(1)
 	})
 	reply := postGraphQL(t, srv, map[string]any{"query": `{ plan(first: 2) { path } }`})
 	require.NoError(t, <-written)
@@ -146,8 +149,10 @@ func TestPublicGraphQLResolvesCurrentUserAcrossLabelEdit(t *testing.T) {
 	require.NoError(t, setReady(0))
 	written := make(chan error, 1)
 	time.AfterFunc(exactNoteAvailabilityPollInterval/2, func() {
+		err := errors.New("the fixture schema was not written")
+		defer func() { written <- err }()
 		labelQueryFixturePlan(t, fixture)
-		written <- setReady(1)
+		err = setReady(1)
 	})
 	reply := postGraphQL(t, srv, map[string]any{"query": `{ ontology { currentUser { path } } }`})
 	require.NoError(t, <-written)

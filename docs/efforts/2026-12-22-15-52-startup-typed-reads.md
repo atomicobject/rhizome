@@ -4,7 +4,9 @@ id: "EFF-2026-12-22-15-52"
 aliases: ["EFF-2026-12-22-15-52"]
 name: "Typed reads during startup indexing"
 created-at: "2026-12-22T15:52:26Z"
-status: active
+closed-at: "2026-12-22T16:32:03Z"
+status: complete
+pull-requests: []
 summary: "Keep typed views usable while startup indexing runs: ignore label-only schema edits, publish the ontology before code, and wait briefly for a pending publication."
 governing-specs: ["[[docs/specs/technical/public-api-graphql-rest-contract|SPEC-0057]]", "[[docs/specs/technical/ontology-indexed-read-model-contract|SPEC-0040]]"]
 ---
@@ -62,6 +64,7 @@ The three fixes above, merged after an Astra review.
 ## Execution Notes
 
 - 2026-12-22T15:41:47Z: A plain reorder lost note-to-code mentions for code indexed in the same run. Three guard tests caught it, and the mention refresh fixes it.
+- 2026-12-22T16:32:03Z: `make check-changed RACE=1` and the integration suites pass. One unrelated `projectionwatch` test with a 250 ms deadline missed it once while a review shared the CPU, then passed 10 of 10 runs alone.
 - 2026-12-22T15:50:00Z: Both builds stored the same 559 note-to-code mentions after the same startup. So did a new-build run that was killed while indexing code and then restarted.
 
 ### Measurements
@@ -86,6 +89,7 @@ The first start after upgrading rebuilds the ontology once, because the material
 | 1 | Codex GPT-6.3 Astra (xhigh) | `572e5660e` | `CHANGES` | R1 (blocker): a display group named `Section` could add fields to a type. Section detection now reads only the interface list. R2: the wait now bounds every database read and stops when a newer Rhizome wrote the index. R3: a failed ontology write cancels the shared writer, so code cannot be indexed after it; the docs now limit the promise to build failures. R4: the embedding signature uses the type name in place of its label. R5: the refresh replaces a note's mentions. R6: the refresh stops on cancellation. Both nits fixed. |
 | 2 | Codex GPT-6.3 Astra (xhigh) | `92b59e0c8` | `CHANGES` | R1 to R6 resolved for their original cases. R7 (blocker): the Section fix changes fields for the same schema hash, so the materialization version moves to 33. R8: a failed lookup during the refresh now fails the run, so recovery repairs it. R9: a request that waited checks the schema on disk again before it runs. R10: comments between label arguments no longer count as a schema change. R11: comment corrected. |
 | 3 | Codex GPT-6.3 Astra (xhigh) | `8c3394845` | `CHANGES` | R7 to R11 resolved. R12: a label edit during the wait left the current user unresolved; the request now keeps the schema it was prepared with. R13: schema admission reads the files again on every check, so a selected-note read that waited is covered (0.18 ms per check). R14: a label line after a comment no longer causes a rebuild. |
+| 4 | Codex GPT-6.3 Astra (xhigh) | `18740594d` | `APPROVE` | R12 to R14 resolved. R15 (nit): a label placed before another directive on an indented line after a comment still causes one extra rebuild. Left as is, because the layout is unusual and the cost is one rebuild. R16 (nit): two test callbacks could hang if a file write failed. Fixed. |
 
 ## Deviations
 
@@ -93,8 +97,8 @@ The first start after upgrading rebuilds the ontology once, because the material
 
 ## Closure Checklist
 
-- [ ] Required quality gates pass.
-- [ ] Alignment and actual outcomes are verified.
+- [x] Required quality gates pass.
+- [x] Alignment and actual outcomes are verified.
 - [x] Specs and documentation are reconciled.
 - [x] Follow-ups are triaged.
 
@@ -104,4 +108,4 @@ None.
 
 ## Status
 
-Implemented and measured. Review is next.
+Complete. Astra approved the change, and the race, integration, and content checks pass locally.
