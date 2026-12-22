@@ -9,11 +9,14 @@
 // - renderGroupView(load, options): renders a view module for a group, or for
 //   another `context`, as the workspace frames it when `embedded`, and records
 //   what it posts to the host, and waits for every block to load.
+// - listed(), under(band), row(title), open(title), leaf(), answer(): what a
+//   Briefing's list, its open record, and the sentence above it say.
 import type { DisplayGroup, TypeDoc, ViewContext, ViewModuleProps } from "@rhizome/kit";
 import type { ComponentType } from "react";
-import { waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, onTestFinished, vi } from "vitest";
 
+import { PARAMS_CHANGED_MESSAGE, VIEW_PARAMS_MESSAGE } from "../../../src/lib/customViewMessages";
 import { jsonReply, type FakeFetch } from "../../../src/test/fakeFetch";
 import type { ViewRoutes } from "../../../kit/testing.tsx";
 import {
@@ -112,12 +115,30 @@ export function collectionModel(
   });
 }
 
+/** The open record's own read, which a Briefing's leaf shows beside what the model holds. */
+const PREVIEW: ViewRoutes = {
+  "GET /api/v1/nodes/preview": (request) => {
+    const path = request.query.get("ref") ?? "";
+
+    return jsonReply({
+      ref: path,
+      path,
+      title: path,
+      format: "markdown",
+      fragmentResolved: true,
+      fields: [],
+      hasIssues: false,
+    });
+  },
+};
+
 /** `GET /api/v1/ontology/summary`, which type colors follow; names fall back to a stable hash. */
 const ONTOLOGY_SUMMARY = { types: [], interfaces: [] };
 
 /** Routes answering a collection loader's requests from the collection fixtures. */
 export function collectionRoutes(overrides: ViewRoutes = {}): ViewRoutes {
   const routes: ViewRoutes = {
+    ...PREVIEW,
     "GET /api/v2/validate": () => jsonReply(VALIDATION_ENVELOPE),
     "GET /api/v1/display-groups": () => jsonReply(COLLECTION_GROUPS),
     "GET /api/v1/views": () => jsonReply(COLLECTION_CATALOG),
@@ -194,6 +215,7 @@ export const RECORD_DIAGNOSTICS: JsonValue[] = [
 
 export function groupRoutes(overrides: ViewRoutes = {}): ViewRoutes {
   const routes: ViewRoutes = {
+    ...PREVIEW,
     "GET /api/v2/validate": () => jsonReply(VALIDATION_ENVELOPE),
     "GET /api/v1/display-groups": () => jsonReply(DISPLAY_GROUPS),
     "GET /api/v1/views": () => jsonReply(VIEW_CATALOG),
@@ -223,6 +245,7 @@ export type PostedMessage = {
   context?: JsonValue;
   folder?: string;
   beside?: boolean;
+  params?: Record<string, JsonValue>;
 };
 
 /**
@@ -252,6 +275,8 @@ export async function renderGroupView(
   vi.useFakeTimers({ toFake: ["Date"], now: options.now ?? NOW });
   onTestFinished(() => {
     vi.useRealTimers();
+    // A page that is not framed keeps its open row on the URL.
+    window.history.replaceState(null, "", "/");
   });
 
   if (options.embedded) {
@@ -262,8 +287,21 @@ export async function renderGroupView(
 
     if (!parent || !descriptor) throw new Error("renderGroupView needs a frame window");
     Object.defineProperty(window, "parent", { configurable: true, value: parent });
+    const params: Record<string, JsonValue> = {};
+
     vi.spyOn(parent, "postMessage").mockImplementation((message: PostedMessage) => {
       posted.push(message);
+
+      if (message.type !== PARAMS_CHANGED_MESSAGE) return;
+      // The workspace answers a changed param with the new values.
+      Object.assign(params, message.params);
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: VIEW_PARAMS_MESSAGE, params },
+          origin: window.location.origin,
+          source: parent,
+        }),
+      );
     });
 
     onTestFinished(() => {
@@ -278,6 +316,8 @@ export async function renderGroupView(
   const view = await renderView(load, {
     context: options.context ?? { kind: "group", group: options.group ?? "Planning" },
     view: { id: "group.test", name: "Group test", origin: "bundled" },
+    // The Briefings name their open row here, as their YAML does.
+    params: [{ name: "record", kind: "string" }],
     routes: options.routes ?? groupRoutes(),
     http: options.http,
   });
@@ -287,9 +327,69 @@ export async function renderGroupView(
   // which can outlast waitFor's 1s default while the suite's parallel workers
   // share the CPU. 3s stays inside vitest's 5s test timeout.
   if (options.settle ?? true)
-    await waitFor(() => expect(document.querySelector(".rz-loading")).toBeNull(), {
-      timeout: 3_000,
-    });
+    await waitFor(
+      () => {
+        expect(document.querySelector(".rz-loading, .rz-loading-rows")).toBeNull();
+        expect(screen.queryAllByText(/^Reading(…| the last validation run)/)).toEqual([]);
+      },
+      { timeout: 3_000 },
+    );
 
   return { ...view, posted };
 }
+
+/** A Briefing's list as a reader sees it: each band's heading, then its rows' titles. */
+export function listed() {
+  const bands: [heading: string, ...titles: string[]][] = [];
+
+  for (const row of document.querySelectorAll(".rz-band, .rz-row")) {
+    const text = (selector: string) => row.querySelector(selector)?.textContent ?? "";
+
+    if (row.classList.contains("rz-band"))
+      bands.push([[text(".rz-band-title"), text(".rz-band-count")].filter(Boolean).join(" ")]);
+    else bands.at(-1)?.push(text(".rz-row-title"));
+  }
+
+  return bands;
+}
+
+/** What a row says about its record, on its second line. */
+export const detail = (row: HTMLElement) => row.querySelector(".rz-row-detail")?.textContent ?? "";
+
+/** The titles under one band; undefined when the page leaves the band out. */
+export const under = (heading: string) =>
+  listed()
+    .find(([title]) => title === heading || title.startsWith(`${heading} `))
+    ?.slice(1);
+
+/** A row by its title, under `heading` when the title is on the page more than once. */
+export function row(title: string, heading?: string) {
+  let band = "";
+
+  for (const element of document.querySelectorAll<HTMLElement>(".rz-band, .rz-row")) {
+    if (element.classList.contains("rz-band"))
+      band = element.querySelector(".rz-band-title")?.textContent ?? "";
+    else if (
+      element.querySelector(".rz-row-title")?.textContent === title &&
+      (heading === undefined || heading === band)
+    )
+      return element;
+  }
+
+  throw new Error(`no row titled ${title}${heading ? ` under ${heading}` : ""}`);
+}
+
+/** The open record's leaf. */
+export const leaf = () => screen.getByRole("region", { name: "Open record" });
+
+/** Opens a row and returns the leaf it opens. */
+export function open(title: string, heading?: string) {
+  const control = row(title, heading).querySelector(".rz-row-title");
+
+  if (control) fireEvent.click(control);
+
+  return leaf();
+}
+
+/** The sentence above the list. */
+export const answer = () => document.querySelector(".rz-answer")?.textContent ?? "";

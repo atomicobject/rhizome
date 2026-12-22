@@ -115,7 +115,8 @@ This spec revises [[group-views-and-view-platform|SPEC-0111]], whose Briefing lo
 #### Acceptance Criteria
 
 - All notes offers Briefing and Overview. US8 supersedes the original default of Briefing.
-- The All notes Briefing shows findings (US9, including issues on untyped and ambiguous notes) and In motion (records in an active lifecycle stage across all types) in one column, and Recent changes across all notes, untyped notes included, in the other. In motion uses one flat, newest-first list with the Recent changes two-line row template, type and folder metadata, and status marks only when statuses mix.
+- The All notes Briefing opens with one sentence, then lists findings (US9, including issues on untyped and ambiguous notes), Active (records in an active lifecycle stage across all types, newest change first) and what changed across all notes, untyped notes included. Four or more notes saved in the same minute are one row that opens on all of them. The selected row explains itself on the leaf beside the list (amended 2026-12-21, [[workbench-redesign#^SPEC-0126-US18|SPEC-0126-US18]]).
+- With nothing to flag, the page leads with what changed and what is active. With no notes it says so and claims nothing.
 - "Most linked" and the note graph no longer appear on All notes. Explorer remains the graph's home.
 
 ### US6 - Keep the group Briefing to activity
@@ -126,9 +127,9 @@ This spec revises [[group-views-and-view-platform|SPEC-0111]], whose Briefing lo
 
 #### Acceptance Criteria
 
-- The group Briefing shows findings (US9), In motion and Recent changes, using the same flat In motion list as All notes and type Briefings, and drops "In this group", Connections, "Outside the group", Views, and Guide.
+- The group Briefing opens with one sentence, then lists findings (US9), Active, what changed by day and the optional checks, with the same rows as the All notes and type Briefings. It closes with the group's guide. Each record appears once among the findings, and what changed leaves out records an open list above already shows (amended 2026-12-21). "In this group", Connections, "Outside the group" and Views stay on Overview.
 - The group Overview's side column shows "Declared, unused" (each member's relation fields toward other members that no record uses), "Outside the group" (the notes outside the group linking to the most of its records, without the group's guide note), and "Guide and views" (the shared guide note and the group's authored views).
-- Expanded Recent changes bursts indent their member rows under an ink summary with a disclosure chevron, `aria-expanded`, and a thin left guide; collapsing restores one row.
+- Four or more records saved in the same minute are one row, such as "12 notes saved together". Its leaf lists each one (amended 2026-12-21).
 - Outside notes expand to all loaded rows without a nested scroll area. "Show N more" counts only rows it can reveal. Incomplete reads show a visible explanation and a Search all notes action.
 - Composite map ring segments are at least 4px wide in both appearances. Legend labels use only the member name and a colon.
 - The group default stays as [[group-views-and-view-platform|SPEC-0111]] sets it: Briefing for groups with two or more member roots, Sections for one.
@@ -144,6 +145,7 @@ This spec revises [[group-views-and-view-platform|SPEC-0111]], whose Briefing lo
 - Activating a scope paints the header, view switcher, and every block's heading at once, without waiting for any block's data.
 - Each block loads from its own request and shows a localized loading indicator in space reserved for it, so blocks fill in independently without shifting the page. A page-level loading state appears only while the scope's own facts are still loading.
 - A block whose request fails says what failed and offers retry, without affecting the other blocks.
+- The group Briefing is one list built from one read, because its sentence and its order depend on all of it (amended 2026-12-21). It shows one loading state, and a failed read says so and offers retry.
 - One implementation serves All notes and every group, including `Other`: a workspace definition and a group definition share one entry module, as the type and interface Briefings already do, because a view definition carries a single mount.
 - A group whose members have no links draws the nodes and says that no member records link to each other; the Matrix stays available, since self-links and outside neighbors may remain. A one-member group shows the map with its outside neighbors and a one-row table.
 - While the index is rebuilding, the page says so instead of drawing empty counts.
@@ -172,6 +174,7 @@ This spec revises [[group-views-and-view-platform|SPEC-0111]], whose Briefing lo
 
 - All notes names the finding and distinguishes the number of issues from the number of affected files. Opening a specific case selects its check, code and variant in Problems on the first read.
 - A group lists each affected record once with its reasons. Checks regroups the findings by check. Optional checks stay separate from the finding count.
+- The selected record's leaf says what is wrong, why it matters and what fixes it, each kind of finding once with every place it was found.
 - A type separates blanks on records with a declared done or dropped stage from blanks on unfinished work. An inferred stage never hides a blank.
 - An action that names a set opens that set even when the page previews fewer rows. Briefing distinguishes stale or unavailable validation results from a clean run.
 
@@ -257,6 +260,8 @@ A throwaway prototype drew these pages from a snapshot of a real personal vault 
 ## Change record
 
 2026-12-21. US10 records Home as one list with the open note beside it. It replaces the cards, the map and the reading-list panel that US8 first shipped with. US5 and US8 stay as written, and Briefing keeps its own tab.
+
+2026-12-21. US5, US6, US7 and US9 follow the Ledger design of SPEC-0126 US13 to US18: one sentence, one list and a leaf in place of columns of blocks. The evidence each finding rests on has not changed.
 
 2026-12-13. US9 revises how US5 and US6 present findings. The group and type requirements in SPEC-0111 and SPEC-0112 define which checks contribute. US8 retains its original scope.
 

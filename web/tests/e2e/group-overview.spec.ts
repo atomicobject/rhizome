@@ -119,8 +119,15 @@ test("All notes opens on Home, which opens a group, and offers Briefing and Over
   await chooseView(page, "Briefing");
   const frame = bundledFrame(page);
 
-  for (const name of ["Last validation", "Recently changed"])
-    await expect(frame.getByRole("region", { name })).toBeVisible();
+  await expect(frame.getByRole("button", { name: "Check again" })).toBeVisible();
+
+  for (const name of [/^Missing required fields/, /^Active/])
+    await expect(frame.getByRole("heading", { name })).toBeVisible();
+
+  // The first case is open, with the note behind it and its exact set in Problems.
+  const leaf = frame.getByRole("region", { name: "Open record" });
+  await expect(leaf.getByRole("link", { name: "bug-crash" })).toBeVisible();
+  await expect(leaf.getByRole("button", { name: "Open it in Problems" })).toBeVisible();
 
   await expect(page.locator("canvas")).toHaveCount(0);
 
@@ -192,12 +199,11 @@ for (const { time, heading } of [
     await openGroup(page, "E2E Planning");
     await expectView(page, "Briefing");
 
-    const recent = bundledFrame(page).getByRole("region", { name: "Recent changes" });
-    // One list on every scope: no day headings, the age in its own column.
-    await expect(recent.getByRole("heading")).toHaveText(["Recent changes"]);
-    // The heading also matches the outgoing All notes frame; wait for the group's one change.
-    await expect(recent.locator("time")).toHaveCount(1);
-    await expect(recent.locator("time")).toHaveAttribute("datetime", "2026-10-06T03:58:00.000Z");
-    await expect(recent.locator("time span[aria-hidden]")).toHaveText(heading);
+    const frame = bundledFrame(page);
+    // Too few days changed for a heading each, so one band holds them all.
+    await expect(frame.getByRole("heading", { name: /^Recently changed/ })).toBeVisible();
+    const saved = frame.getByRole("row", { name: /notes saved together/ }).locator("time");
+    await expect(saved).toHaveAttribute("datetime", "2026-10-06T03:58:00.000Z");
+    await expect(saved.locator("span[aria-hidden]")).toHaveText(heading);
   });
 }

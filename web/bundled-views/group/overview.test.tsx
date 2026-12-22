@@ -492,7 +492,7 @@ it("reveals exactly the advertised outside notes and exposes incomplete reads", 
 
   const { posted } = await renderGroupView(
     async () => {
-      const { OutsideNotes } = await import("./briefing-activity.tsx");
+      const { OutsideNotes } = await import("./overview-side-parts.tsx");
 
       return {
         default: () => (

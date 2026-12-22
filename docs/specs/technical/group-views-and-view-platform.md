@@ -4,7 +4,7 @@ id: SPEC-0111
 aliases: [SPEC-0111, Group views and view platform]
 summary: "Rhizome ships Briefing, Trace, and Sections display-group views as ordinary kit views, and closes the custom-view platform gaps those views expose so a repository can build views of the same complexity."
 spec-status: active
-last-updated: 2026-12-13
+last-updated: 2026-12-21
 last-verified: 2026-11-05 # Parallel hill climb
 ---
 
@@ -62,10 +62,10 @@ This extends [[unified-view-contract|SPEC-0110]], which reserved a bundled gener
   - Member records linked to nothing else in the group, when the group has links.
 - Only current validation results can support a claim that no issues remain.
 - The default Records list MUST count validation issues and flagged values separately from affected records and show each record once with its reasons. Checks MUST group the same evidence by check. Keep optional checks, such as missing fields, outside the findings total. Each action MUST reach every record it counts, including records beyond the preview.
-- **In motion** MUST list records whose lifecycle value is in the `active` stage, in one flat newest-first list using the Recent changes two-line row template, with type and folder metadata. Status marks appear only when statuses mix. Types whose lifecycle has no `active` stage MUST be named with a hint to declare one.
-- Descriptive sections MUST carry help in the heading's title and accessible description; computed judgements such as "Review suggested" keep an info icon.
-- **Recent changes** MUST list records newest first by day and time. Four or more records changed in the same minute MUST collapse into one expandable line with counts by type.
-- [[scope-overview|SPEC-0117]] moved the structure blocks this section once listed (Outside the group, In this group, Connections, and the views and guide links) to the group Overview, so Briefing focuses on findings, work in motion and recent changes. A bundled Overview (`group.overview`) now takes the built-in Overview's place among a group's choices.
+- **Active** MUST list records whose lifecycle value is in the `active` stage, newest change first, each with its status mark. Types whose lifecycle has no `active` stage MUST be named with a hint to declare one.
+- The selected row's leaf MUST say why the row is listed, what is wrong and what settles it, so the list carries no separate help.
+- **Changes** MUST list records newest first by day and time, leaving out records an open list above already shows. Four or more records changed in the same minute MUST be one row, whose leaf lists them.
+- [[scope-overview|SPEC-0117]] moved the structure blocks this section once listed (Outside the group, In this group, Connections, and the views and guide links) to the group Overview, so Briefing focuses on findings, active work and recent changes. The guide link is on both. A bundled Overview (`group.overview`) now takes the built-in Overview's place among a group's choices.
 
 ### Trace
 

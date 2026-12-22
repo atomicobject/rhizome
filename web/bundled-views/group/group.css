@@ -10,12 +10,6 @@
   padding-bottom: 40px;
 }
 
-/* Briefings keep readable proportions on wide screens; tabular views stay fluid. */
-.gv-page:has(> .gv-brief) {
-  max-width: 1400px;
-  margin-inline: auto;
-}
-
 .gv-state {
   margin: 0;
   padding: 14px 20px;
@@ -408,54 +402,6 @@
   -webkit-box-orient: vertical;
 }
 
-/* Briefing: three columns at desktop widths, two, then one in narrower frames. */
-.gv-brief {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.gv-brief-col {
-  min-width: 0;
-  padding: 14px 20px 28px;
-  border-bottom: 1px solid var(--border);
-}
-
-.gv-brief-side {
-  background: var(--surface-alt);
-}
-
-@media (min-width: 720px) {
-  .gv-brief {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .gv-brief-col:first-child {
-    border-right: 1px solid var(--border);
-  }
-
-  .gv-brief-side {
-    grid-column: 1 / -1;
-  }
-}
-
-@media (min-width: 960px) {
-  .gv-brief {
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(260px, 320px);
-    min-height: calc(100vh - 40px);
-  }
-
-  .gv-brief-col {
-    border-bottom: 0;
-    border-right: 1px solid var(--border);
-  }
-
-  .gv-brief-side {
-    grid-column: auto;
-    border-right: 0;
-  }
-}
-
-.gv-cap,
 .gv-quiet {
   margin: 0 0 6px;
   color: var(--text-faint);
@@ -505,182 +451,6 @@
   border-radius: var(--r-sm);
 }
 
-/* Needs attention */
-/* A signal is three fixed columns: the count, what it means, and where to go;
-   its example records follow on a muted second line under the meaning. */
-.gv-sig {
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) 112px;
-  gap: 2px 12px;
-  align-items: baseline;
-  padding: 8px 0;
-  border-top: 1px solid var(--border-faint);
-}
-
-.gv-sig-count {
-  color: var(--warning-ink);
-  font: 600 var(--fs-base) var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.gv-sig[data-severity="risk"] .gv-sig-count {
-  color: var(--accent-active);
-}
-
-.gv-sig[data-severity="context"] .gv-sig-count {
-  color: var(--text-muted);
-}
-
-.gv-sig[data-severity="ok"] .gv-sig-count {
-  color: var(--success-ink);
-}
-
-.gv-sig-text {
-  font-size: var(--fs-base);
-}
-
-.gv-sig-text b {
-  font-weight: 600;
-}
-
-.gv-sig-act {
-  justify-self: end;
-  font-size: var(--fs-sm);
-  white-space: nowrap;
-}
-
-/* Example records: rows under the meaning, title left and age right, the age
-   aligned with the action column's right edge. */
-.gv-sig-detail {
-  grid-column: 2 / 4;
-  min-width: 0;
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-  line-height: 1.45;
-}
-
-.gv-sig-rows {
-  margin: 2px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.gv-sig-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 24px;
-  padding: 2px 0;
-}
-
-.gv-sig-row .gv-inline {
-  font-weight: 500;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.gv-sig-member {
-  padding: 6px 0 0;
-  color: var(--text-muted);
-  font: 500 13px / 1.4 var(--font-sans);
-}
-
-.gv-sig-more {
-  margin-top: 8px;
-}
-
-.gv-why {
-  margin: 0;
-  color: var(--text-muted);
-}
-
-/* In motion */
-
-.gv-mo-more {
-  padding: 4px 0 0 18px;
-}
-
-/* A list whose heading states its one status drops the marks, so its notes
-   and "Show N more" align to the title at the left edge. */
-
-.gv-list:not(:has(.gv-mark, .gv-mark-slot, .gv-square)) ~ .gv-mo-more {
-  padding-left: 0;
-}
-
-/* Schema setup notes: a quiet "Configuration" disclosure in a block's
-   heading row that opens a small panel below it. */
-.gv-hint {
-  position: relative;
-  color: var(--text-muted);
-  font: 400 var(--fs-sm) / 1.3 var(--font-sans);
-}
-
-.gv-hint summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  min-height: 24px;
-  padding: 0 2px 0 6px;
-  border-radius: var(--r-sm);
-  list-style: none;
-  cursor: pointer;
-}
-
-.gv-hint summary::-webkit-details-marker {
-  display: none;
-}
-
-/* The shared disclosure chevron, turned down while the panel is open. */
-.gv-hint[open] summary .rz-disclosure-icon {
-  transform: rotate(90deg);
-}
-
-.gv-hint summary:hover,
-.gv-hint[open] summary {
-  background: var(--surface-sunk);
-  color: var(--text);
-}
-
-.gv-hint summary:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 1px;
-}
-
-.gv-hint-panel {
-  position: absolute;
-  z-index: 5;
-  top: calc(100% + 4px);
-  right: 0;
-  width: min(360px, 80vw);
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  box-shadow: var(--shadow-lg);
-}
-
-.gv-hint p {
-  margin: 6px 0 0;
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-  line-height: 1.45;
-}
-
-.gv-hint p.gv-hint-lead {
-  margin: 0;
-  color: var(--text);
-}
-
-.gv-hint code {
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-}
-
 /* Recent changes: one list on every scope. A title line, a secondary line
    with the type and the folder in mono, and the age in a fixed right column. */
 .gv-change {
@@ -690,18 +460,6 @@
   align-items: baseline;
   padding: 6px 0;
   border-top: 1px solid var(--border-faint);
-}
-
-.gv-burst-toggle {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.gv-burst-members {
-  margin-left: 8px;
-  padding-left: 20px;
-  border-left: 1px solid var(--border);
 }
 
 .gv-change-main {
@@ -757,16 +515,6 @@
   font-weight: 600;
 }
 
-.gv-typ-desc {
-  display: -webkit-box;
-  margin: 1px 0 0;
-  overflow: hidden;
-  color: var(--text-faint);
-  font-size: var(--fs-xs);
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-
 .gv-dist {
   display: flex;
   gap: 2px;
@@ -801,15 +549,6 @@
 
 .gv-dist i[data-tone="muted"] {
   background: var(--border);
-}
-
-.gv-kinds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 4px;
-  margin: 5px 0 0;
-  color: var(--text-muted);
-  font: 500 13px / 1.4 var(--font-sans);
 }
 
 /* Matrix */
@@ -860,21 +599,6 @@
 
 .gv-mx td[data-cell="self"] {
   background: var(--surface-sunk);
-}
-
-/* Views and guide */
-.gv-res {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin: 0;
-  padding: 3px 0;
-  font-size: var(--fs-sm);
-}
-
-.gv-res .gv-sub {
-  margin-left: auto;
-  text-align: right;
 }
 
 /* Trace: a matrix of spine rows and linked-record columns. The page scrolls in
@@ -1211,25 +935,6 @@
   font-weight: 600;
 }
 
-/* Type Briefing: field spreads, the primary date by month, and relation fill. */
-.gv-spread {
-  margin-top: 10px;
-}
-
-.gv-spread-head {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  margin: 0;
-  color: var(--text);
-  font: 500 13px / 1.4 var(--font-sans);
-}
-
-.gv-dist-wide {
-  height: 8px;
-  margin: 5px 0 4px;
-}
-
 .gv-dist i[data-tone="category"] {
   background: var(--text-faint);
 }
@@ -1242,157 +947,9 @@
   background: repeating-linear-gradient(135deg, var(--border) 0 3px, var(--surface) 3px 5px);
 }
 
-.gv-spread-key {
-  flex-wrap: wrap;
-  gap: 2px 12px;
-  margin: 0;
-  white-space: normal;
-}
-
-.gv-spread .gv-kinds {
-  margin-top: 3px;
-}
-
-/* Counts by month in the neutral series: teal means connection, not volume.
-   Each bar carries its count above it when the months fit. */
-/* A quiet histogram: 56px tall, so the collection's shape reads before its peaks. */
-.gv-hist {
-  display: flex;
-  align-items: stretch;
-  gap: 3px;
-  height: 56px;
-  margin-top: 6px;
-  border-bottom: 1px solid var(--border-faint);
-}
-
-.gv-hist > span {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: stretch;
-  min-width: 0;
-}
-
-.gv-hist b {
-  color: var(--text-muted);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-  font-weight: 500;
-  line-height: 16px;
-  text-align: center;
-}
-
-.gv-hist i {
-  min-height: 3px;
-  background: var(--series-1);
-}
-
-.gv-hist-axis {
-  display: flex;
-  justify-content: space-between;
-  margin: 3px 0 0;
-  color: var(--text-faint);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-}
-
-/* One abbreviated month under each bar, on the bars' own grid. */
-.gv-hist-months {
-  gap: 3px;
-}
-
-.gv-hist-months > span {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-align: center;
-  white-space: nowrap;
-}
-
-.gv-hist-peak {
-  margin-top: 2px;
-}
-
-.gv-rel {
-  padding: 7px 0;
-  border-top: 1px solid var(--border-faint);
-}
-
-.gv-rel:first-child {
-  border-top: 0;
-}
-
-.gv-rel-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px;
-  font-size: var(--fs-sm);
-}
-
-.gv-rel-top b {
-  font-weight: 600;
-}
-
-.gv-rel-top .gv-num {
-  margin-left: auto;
-}
-
-/* A field's most common targets: name, then its count right-aligned. */
-.gv-tops li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: baseline;
-  padding: 2px 0;
-  font-size: var(--fs-sm);
-}
-
-.gv-tops .gv-inline {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.gv-tops-more {
-  margin: 2px 0 0;
-}
-
-.gv-rel-none {
-  margin: 0;
-  color: var(--warning-ink);
-  font-size: var(--fs-xs);
-}
-
 /* Briefing with two columns: activity only (SPEC-0117 US6). The type
    Briefing splits about 60/40: current work, then the collection's shape and
    connections stacked beside it. */
-@media (min-width: 960px) {
-  .gv-brief.gv-brief-two {
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  }
-
-  .gv-brief.gv-brief-split {
-    grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr);
-  }
-
-  .gv-brief-two .gv-brief-col:last-child,
-  .gv-brief-split .gv-brief-col:last-child {
-    border-right: 0;
-  }
-
-  /* Two activity columns part by a 24px gap, not a rule that stops short of
-     the panel's bottom. */
-  .gv-brief-two .gv-brief-col:first-child {
-    padding-right: 12px;
-    border-right: 0;
-  }
-
-  .gv-brief-two .gv-brief-col:last-child {
-    padding-left: 12px;
-  }
-}
 
 /* Space reserved for each Overview block, so blocks fill in without shifting the page. */
 .gv-slot-map {
@@ -1977,9 +1534,25 @@
   border-top: 1.5px dashed var(--text-faint);
 }
 
-.gv-change-heading {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
+/* ---- Facts strip ---- */
+/* The Guide takes the strip's leftover width and truncates rather than
+   wrapping the strip onto a second line. */
+.gv-facts > .gv-facts-note {
+  flex: 1 1 0;
+  min-width: 160px;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gv-facts-list {
+  font-weight: 400;
+}
+.gv-facts-list b,
+.gv-facts .gv-num {
+  font-weight: 600;
+}
+.gv-facts-list .gv-ok,
+.gv-facts-list .gv-sub {
+  font-weight: 400;
 }
