@@ -3023,6 +3023,17 @@ it("follows Mark done and Reopen before the server answers each one", () => {
   expect(screen.getByRole("button", { name: /Reopen/ })).toBeInTheDocument();
   expect(editor()).toHaveValue("true");
 
+  // The page waits for the read when an edit clears the checkbox or spells its
+  // value another way.
+  for (const fieldValue of [
+    { kind: "unset" as const },
+    { kind: "scalar" as const, scalar: "done" },
+  ]) {
+    rerender(pane(stagedRead, [{ ...done[0], fieldValue }]));
+    expect(screen.getByRole("button", { name: /Reopen/ })).toBeInTheDocument();
+    expect(editor()).toHaveValue("true");
+  }
+
   // Items without a block ID are named by offset. Once an edit moves one item to
   // where the other was, that name matches the other's staged edit too.
   const item = (structuralFingerprint: string) => {

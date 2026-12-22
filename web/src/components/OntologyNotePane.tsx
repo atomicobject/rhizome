@@ -1131,7 +1131,10 @@ export function OntologyNotePane({
   const doneEdit =
     matchingEdit && isOwnEdit(matchingEdit, canonicalWorkspace?.node.ref) ? matchingEdit : null;
 
-  const stagedDone = doneEdit ? String(stagedOpValue(doneEdit) ?? false) : undefined;
+  // Only the server knows what clearing the checkbox or another spelling reads as.
+  const stagedDone = ["true", "false"].find(
+    (value) => doneEdit && value === stagedOpValue(doneEdit),
+  );
 
   // An edit back to the file's value ends with nothing staged, while this
   // workspace can still have the value staged before it. The file's value holds
