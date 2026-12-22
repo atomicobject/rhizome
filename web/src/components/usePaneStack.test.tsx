@@ -454,6 +454,25 @@ describe("usePaneStack", () => {
     expect(result.current.paneStack[0]?.workspace).toBeTruthy();
   });
 
+  it("reads a note again when the streams resume before React follows its first read", async () => {
+    serveWorkspaces();
+    const { result } = renderHook(() => usePaneStack());
+
+    // Nothing renders, so no effect runs, until the act ends.
+    await act(async () => {
+      void result.current.openRootPane("notes/foo.md");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(readCount()).toBe(1);
+      publishVaultEvent({ event: STREAM_RECONNECTED_EVENT });
+    });
+    await waitFor(() => expect(readCount()).toBe(2));
+    await waitFor(() => expect(result.current.paneStack[0]?.workspace).toBeTruthy());
+
+    // A note the page already follows is caught up by its own stream.
+    act(() => publishVaultEvent({ event: STREAM_RECONNECTED_EVENT }));
+    expect(readCount()).toBe(2);
+  });
+
   it("uses the current edit session when an existing subscription refreshes", async () => {
     serveWorkspaces();
     const firstSession = editSession("session-1");

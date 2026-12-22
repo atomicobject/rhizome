@@ -46,12 +46,12 @@ describe("useAgentThread on a hidden page", () => {
     await act(page.hide);
   }
 
-  const emit = (id: number, type: string, result = {}) =>
+  const emit = (id: number, type: string, result = {}, message?: AgentMessage) =>
     act(() =>
       sources
         .latest()
         .emitJSON(
-          { id, sessionId: "agt-1", type, result, createdAt: "2026-12-22T12:00:00Z" },
+          { id, sessionId: "agt-1", type, result, message, createdAt: "2026-12-22T12:00:00Z" },
           "agent_event",
         ),
     );
@@ -74,6 +74,7 @@ describe("useAgentThread on a hidden page", () => {
     ["a chat with subagents", { subagents: { total: 1, active: 0, waiting: 0 } }, []],
     ["a subagent", { role: "subagent" as const }, []],
     ["a chat with a waiting message", {}, [waiting]],
+    ["a chat whose agent is starting", { turnStarting: true }, []],
   ])("answers page_text in a turn the server starts in %s", async (_name, overrides, messages) => {
     await hideIdleChat(overrides, messages);
     expect(sources.latest().closed).toBe(false);
@@ -123,6 +124,58 @@ describe("useAgentThread on a hidden page", () => {
     const idle = { ...session({ id: "agt-1" }), turnRunning: false };
     await act(async () => read.resolve({ session: idle, messages: [], events: [] }));
     await waitFor(() => expect(sources.latest().closed).toBe(true));
+  });
+
+  it("keeps the stream when a waiting message is taken up, until a read says none runs", async () => {
+    await hideIdleChat({}, [waiting]);
+    const read = deferredReply();
+    http.on("GET", "/api/agent/sessions/agt-1", () => read.promise);
+    emit(1, "message-updated", {}, { ...waiting, queued: false });
+    await act(async () => {});
+    expect(sources.latest().closed).toBe(false);
+
+    const idle = { ...session({ id: "agt-1" }), turnRunning: false };
+    await act(async () => read.resolve({ session: idle, messages: [], events: [] }));
+    await waitFor(() => expect(sources.latest().closed).toBe(true));
+  });
+
+  it("keeps the stream for a send the turn before it ended ahead of", async () => {
+    const chat = (turnRunning: boolean) => ({
+      session: { ...session({ id: "agt-1" }), turnRunning },
+      messages: [],
+      events: [],
+    });
+
+    http.json("GET", "/api/agent/sessions/agt-1", chat(true));
+
+    const result = await openChat();
+    const reply = deferredReply();
+    http.on("POST", "/api/agent/sessions/agt-1/messages", () => reply.promise);
+    let sent: Promise<unknown> = Promise.resolve();
+
+    act(() => {
+      sent = result.current.send("agt-1", {
+        text: "And this",
+        clientSubmissionId: "send-1",
+        citations: [],
+        mentions: [],
+      });
+    });
+    await act(page.hide);
+
+    http.json("GET", "/api/agent/sessions/agt-1", chat(false));
+    emit(1, "turn-completed");
+    await waitFor(() => expect(result.current.sessionQuery.isFetching).toBe(false));
+    expect(sources.latest().closed).toBe(false);
+
+    // The reply's turn runs, which only a new read can tell from the one that ended.
+    http.json("GET", "/api/agent/sessions/agt-1", chat(true));
+    await act(async () => {
+      reply.resolve({ session: chat(true).session });
+      await sent;
+    });
+    await waitFor(() => expect(result.current.turnRunning).toBe(true));
+    expect(sources.latest().closed).toBe(false);
   });
 
   it("keeps the stream while Retry waits for the server, which starts the turn first", async () => {

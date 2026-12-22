@@ -341,9 +341,12 @@ func (s *Service) GetSession(ctx context.Context, id string) (SessionResponse, e
 		return SessionResponse{}, err
 	}
 	events, err := s.store.EventsAfter(ctx, id, 0)
+	if err != nil {
+		return SessionResponse{}, err
+	}
 	// Read last: a turn that ends meanwhile then shows as ended, not as
 	// running beside its own last event.
-	session.TurnRunning = s.turnRunning(id)
+	session.TurnRunning, session.TurnStarting, err = s.turnState(ctx, id)
 	return SessionResponse{Session: session, Messages: messages, Events: events}, err
 }
 
@@ -384,17 +387,22 @@ func (s *Service) Subscribe(sessionID string) (<-chan Event, func()) {
 	return s.broker.Subscribe(sessionID)
 }
 
-// turnRunning reports whether a turn runs or has been claimed to run: starting
-// the agent takes a while, and the thread no longer shows its message waiting.
 func (s *Service) turnRunning(sessionID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.live[sessionID] != nil && s.live[sessionID].running
+}
+
+// turnState reports whether a turn runs, or else whether one is claimed whose
+// agent is still starting. Both under s.mu, so a turn cannot start in between.
+func (s *Service) turnState(ctx context.Context, sessionID string) (running, starting bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.live[sessionID] != nil && s.live[sessionID].running {
-		return true
+		return true, false, nil
 	}
-	// Under s.mu, so the turn cannot start between the two checks.
-	starting, err := s.store.TurnStarting(s.ctx, sessionID)
-	return err == nil && starting
+	starting, err = s.store.TurnStarting(ctx, sessionID)
+	return false, starting, err
 }
 
 func sessionError(err error) error {

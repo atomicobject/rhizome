@@ -1,4 +1,12 @@
-import { useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { QueryClientContext, type QueryClient } from "@tanstack/react-query";
 import { queryKeys } from "../api/queryKeys";
@@ -14,7 +22,7 @@ import type {
 import { getVaultIndexRevision, subscribeVaultIndexRevision } from "../query/vaultIndexRevision";
 import { STREAM_RECONNECTED_EVENT, subscribeVaultEvents } from "../query/vaultEvents";
 import { editSessionFingerprint } from "../staging/stagedQuery";
-import { canonicalNodeRefKey } from "./nodeRef";
+import { canonicalNodeRefKey, nodeRefMatches } from "./nodeRef";
 import { subscribeNodeEvents } from "./nodeEventHub";
 import {
   initialState,
@@ -319,11 +327,21 @@ function usePaneStackRunner(
   // later; this render takes the runner's update with it.
   useSyncExternalStore(subscribeVaultIndexRevision, getVaultIndexRevision);
 
+  // The nodes the page follows, so the shown ones that it does not follow yet are known.
+  const followed = useRef<readonly NodeRef[]>([]);
+
   useEffect(
     () =>
       subscribeVaultEvents((event) => {
-        // A first read under way may predate a change this page did not hear of.
-        if (event.event === STREAM_RECONNECTED_EVENT) void runner.dispatch({ type: "resumed" });
+        // A first read may predate a change this page did not hear of, whether it is under way
+        // or its node is shown and React has yet to follow it.
+        if (event.event === STREAM_RECONNECTED_EVENT) {
+          void runner.dispatch({ type: "resumed" });
+
+          for (const ref of subscribedRefs(runner.getState().panes))
+            if (!followed.current.some((other) => nodeRefMatches(other, ref)))
+              void runner.dispatch({ type: "nodeChanged", ref });
+        }
 
         if (event.event !== "node.changed") return;
         const data = decodeJson(event.data, isJsonObject)?.data;
@@ -336,6 +354,7 @@ function usePaneStackRunner(
 
   useEffect(() => {
     const refs = subscribedRefs(runner.getState().panes);
+    followed.current = refs;
 
     if (refs.length === 0) return;
 

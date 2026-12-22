@@ -148,7 +148,6 @@ export function useAgentThread(
   const [sendingID, setSendingID] = useState("");
   // The session whose turn this window started and has not seen end.
   const [startedID, setStartedID] = useState("");
-  const [isRetrying, setIsRetrying] = useState(false);
   // The newest event seen of the session shown; the stream resumes after it.
   const cursorRef = useRef({ sessionID: "", eventID: 0 });
   // Counts terminal turn events per session, so a slow send reply cannot revive a finished turn.
@@ -156,7 +155,8 @@ export function useAgentThread(
   const describePageRef = useRef(describePage);
   const onTreeEventRef = useRef(onTreeEvent);
   const mounted = useRef(true);
-  const needsStreamRef = useRef(true);
+  // Sends and retries the server has not answered yet.
+  const requestsRef = useRef(0);
   // The session whose stream has reported a subagent, which its session read may not count yet.
   const delegatedIDRef = useRef("");
 
@@ -192,6 +192,39 @@ export function useAgentThread(
     queryFn: ({ signal }) => getAgentSession(sessionID, { signal }),
     enabled: Boolean(sessionID),
   });
+
+  /**
+   * Whether the server could run a turn, which may ask for the page's text: it
+   * starts turns by itself for a waiting message, for subagents' results and in
+   * a subagent. Only a session read newer than all that happened says it can
+   * not, so this asks the query itself, which knows of a refetch at once.
+   */
+  const mayRunTurn = useCallback(() => {
+    const read = queryClient.getQueryState<AgentSessionResponse>(
+      queryKeys.agent.session(sessionID),
+    );
+
+    const session = read?.data?.session;
+
+    return (
+      !session ||
+      read.fetchStatus !== "idle" ||
+      read.isInvalidated ||
+      requestsRef.current > 0 ||
+      Boolean(session.turnRunning) ||
+      Boolean(session.turnStarting) ||
+      session.role === "subagent" ||
+      Boolean(session.subagents?.total) ||
+      delegatedIDRef.current === sessionID ||
+      Boolean(read.data?.messages?.some((message) => message.queued))
+    );
+  }, [queryClient, sessionID]);
+
+  useEffect(settleStreams, [
+    sessionQuery.data,
+    sessionQuery.dataUpdatedAt,
+    sessionQuery.fetchStatus,
+  ]);
 
   const updateListed = useCallback(
     (id: string, update: Partial<AgentSession>) =>
@@ -305,6 +338,14 @@ export function useAgentThread(
 
       if (event.type === "turn-started") updateSession(sessionID, { turnRunning: true });
 
+      // Between turns, a message taken up means one starts, and one put back means one will.
+      if (event.type === "message-updated") {
+        const queryKey = queryKeys.agent.session(sessionID);
+        const read = queryClient.getQueryData<AgentSessionResponse>(queryKey);
+
+        if (!read?.session.turnRunning) queryClient.invalidateQueries({ queryKey });
+      }
+
       if (endsTurn(event)) {
         noteTurnEnd(sessionID);
         updateSession(sessionID, { turnRunning: false });
@@ -326,15 +367,14 @@ export function useAgentThread(
         if (reconnected)
           queryClient.invalidateQueries({ queryKey: queryKeys.agent.tree(sessionID) });
       },
-      // A turn may ask for the page's text, hidden or not.
-      () => needsStreamRef.current || delegatedIDRef.current === sessionID,
+      mayRunTurn,
     );
 
     return () => {
       removeListener();
       stop();
     };
-  }, [isLoaded, noteTurnEnd, queryClient, sessionID, updateSession]);
+  }, [isLoaded, mayRunTurn, noteTurnEnd, queryClient, sessionID, updateSession]);
 
   /**
    * Takes a send's or retry's reply, and reports whether its turn runs. The
@@ -386,6 +426,7 @@ export function useAgentThread(
       events: current.sessionID === targetID ? current.events : [],
     }));
     setIsSending(true);
+    requestsRef.current += 1;
     setStartedID(targetID);
     updateSession(targetID, { turnRunning: true });
     setSendingID(targetID);
@@ -395,7 +436,8 @@ export function useAgentThread(
       const response = await sendAgentMessage(targetID, content, parts);
       const turnRuns = settle(response.session, terminalsBefore);
 
-      if (!mounted.current)
+      // A turn that ended meanwhile hides whether this message's own runs or waits.
+      if (!mounted.current || !turnRuns)
         void queryClient.invalidateQueries({ queryKey: queryKeys.agent.session(targetID) });
 
       if (!turnRuns) clearStarted(targetID);
@@ -407,6 +449,11 @@ export function useAgentThread(
         updateListed(targetID, snapshot.session);
       } else {
         updateSession(targetID, { turnRunning: false });
+        // That is a guess until the server answers a read again.
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.agent.session(targetID),
+          refetchType: "none",
+        });
       }
 
       clearStarted(targetID);
@@ -432,6 +479,8 @@ export function useAgentThread(
       if (snapshot && isChatRejection(cause)) throw cause;
       throw new UnconfirmedChatSend(targetID, cause);
     } finally {
+      requestsRef.current -= 1;
+      settleStreams();
       setIsSending(false);
       setSendingID("");
     }
@@ -440,7 +489,7 @@ export function useAgentThread(
   /** Runs a failed turn's message again. */
   const retry = async (turnID?: string) => {
     const terminalsBefore = terminalEventsRef.current.get(sessionID) ?? 0;
-    setIsRetrying(true);
+    requestsRef.current += 1;
 
     try {
       const { session } = await retryAgentTurn(sessionID, turnID);
@@ -448,7 +497,8 @@ export function useAgentThread(
       settle(session, terminalsBefore);
       await queryClient.invalidateQueries({ queryKey: queryKeys.agent.session(sessionID) });
     } finally {
-      setIsRetrying(false);
+      requestsRef.current -= 1;
+      settleStreams();
     }
   };
 
@@ -465,36 +515,16 @@ export function useAgentThread(
     [thread],
   );
 
-  /** A turn runs: one this window started, or one the server reports. */
-  const turnRunning =
-    (Boolean(sessionID) && startedID === sessionID) ||
-    Boolean(sessionQuery.data?.session.turnRunning);
-
-  // The server starts turns by itself for a waiting message, for subagents'
-  // results and in a subagent. The read that follows a turn's end tells
-  // whether a message the agent did not get to waits again.
-  const session = sessionQuery.data?.session;
-
-  const mayRunTurn =
-    !session ||
-    sessionQuery.isFetching ||
-    turnRunning ||
-    isRetrying ||
-    session.role === "subagent" ||
-    Boolean(session.subagents?.total) ||
-    messages.some((message) => message.queued);
-
-  needsStreamRef.current = mayRunTurn;
-
-  useEffect(settleStreams, [mayRunTurn]);
-
   return {
     sessionQuery,
     messages: current ? messages : [],
     events: current ? thread.events : [],
     isSending,
     sendingID,
-    turnRunning,
+    /** A turn runs: one this window started, or one the server reports. */
+    turnRunning:
+      (Boolean(sessionID) && startedID === sessionID) ||
+      Boolean(sessionQuery.data?.session.turnRunning),
     send,
     retry,
   };
