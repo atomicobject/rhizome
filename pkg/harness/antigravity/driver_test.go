@@ -3,7 +3,10 @@ package antigravity
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -11,6 +14,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/harness/harnesstest"
 	"github.com/atomicobject/rhizome/pkg/harness/internal/command"
 	"github.com/atomicobject/rhizome/pkg/harness/internal/jsonstdio"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 	"github.com/stretchr/testify/require"
 )
 
@@ -32,7 +36,7 @@ func (f *fakeRunner) Run(_ context.Context, spec command.Spec) (command.Result, 
 	return f.results[strings.Join(spec.Args, " ")], nil
 }
 
-func testDriver(script *harnesstest.ScriptedIO, launched *[]string) *Driver {
+func testDriver(script io.ReadWriteCloser, launched *[]string) *Driver {
 	return &Driver{
 		binary: "agy", runner: &fakeRunner{}, cancelTimeout: time.Second, shutdownTimeout: time.Second,
 		start: func(_ context.Context, _ string, args []string, _ string, _ []string) (transport, error) {
@@ -132,6 +136,10 @@ func TestStartSessionSendsOptions(t *testing.T) {
 		methods[i] = f.Method
 	}
 	require.Equal(t, []string{"initialize", "session/new", "session/set_mode", "session/set_config_option", "session/set_config_option"}, methods)
+	var initialize initializeParams
+	require.NoError(t, json.Unmarshal(frames[0].Params, &initialize))
+	require.Equal(t, clientInfo{Name: "rhizome", Title: "Rhizome", Version: version.Version}, initialize.ClientInfo)
+	require.NotEqual(t, "dev", initialize.ClientInfo.Version)
 	require.JSONEq(t, `{"cwd":"/vault","mcpServers":[{"name":"rhizome_page","command":"/bin/rzm","args":["agent","page-mcp"],"env":[{"name":"TOKEN","value":"x"}]}],
 		"_meta":{"antigravity":{"systemPrompt":{"append":"Be brief."}}}}`, string(frames[1].Params))
 	require.JSONEq(t, `{"sessionId":"sess-1","modeId":"auto"}`, string(frames[2].Params))
@@ -375,4 +383,51 @@ func TestCommandOutputIsBounded(t *testing.T) {
 	require.Len(t, event.Text, harness.MaxOutputBytes)
 	require.True(t, event.Truncated)
 	require.LessOrEqual(t, len(event.Output), harness.MaxOutputBytes)
+}
+
+// The caller settles an error from SendTurn at once, which could be before it
+// reads the announced start; an ordered completion cannot be.
+func TestAPromptAgyRejectsEndsItsTurnWithAnEvent(t *testing.T) {
+	for _, response := range []string{
+		`{"jsonrpc":"2.0","id":3,"error":{"code":-32603,"message":"quota exceeded"}}`,
+		`{"jsonrpc":"2.0","id":3,"result":"quota exceeded"}`,
+	} {
+		script, session := started(t, harness.SessionOptions{Cwd: "/vault"})
+		reply(script, response)
+		require.NoError(t, session.SendTurn(context.Background(), "work"))
+		events := collect(session.Events(), harness.EventTurnCompleted)
+		require.Equal(t, harness.EventTurnStarted, events[0].Kind)
+		last := events[len(events)-1]
+		require.Equal(t, events[0].TurnID, last.TurnID)
+		require.Equal(t, harness.PhaseFailed, last.Phase)
+		require.NotEmpty(t, last.Reason)
+		require.NoError(t, session.Stop())
+	}
+}
+
+// brokenPipe is a connection whose agy is gone before its reader sees EOF.
+type brokenPipe struct {
+	*harnesstest.ScriptedIO
+	broken atomic.Bool
+}
+
+func (b *brokenPipe) Write(p []byte) (int, error) {
+	if b.broken.Load() {
+		return 0, syscall.EPIPE
+	}
+	return b.ScriptedIO.Write(p)
+}
+
+// The turn is announced before its prompt is written, so a refusal here would
+// let the caller settle it before it reads the announcement.
+func TestSendTurnReportsAPromptItCannotWriteAsAClosedTransport(t *testing.T) {
+	pipe := &brokenPipe{ScriptedIO: harnesstest.NewScriptedIO()}
+	reply(pipe.ScriptedIO, initialized, opened)
+	session, err := testDriver(pipe, nil).StartSession(context.Background(), harness.SessionOptions{Cwd: "/vault"})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, session.Stop()) }()
+	pipe.broken.Store(true)
+	err = session.SendTurn(context.Background(), "work")
+	require.ErrorIs(t, err, harness.ErrTransportClosed)
+	require.NotErrorIs(t, err, harness.ErrTurnStart)
 }

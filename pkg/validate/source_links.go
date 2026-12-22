@@ -24,7 +24,7 @@ type validationSourceLink struct {
 }
 
 type validationSourceLinks struct {
-	sources map[string]notemeta.NoteSourceSnapshot
+	sources map[string]notemeta.NoteLinkSource
 	paths   []string
 	files   func() *obsidian.VaultFileIndex
 	cache   *obsidian.NotePathCache
@@ -52,7 +52,7 @@ func buildValidationSourceLinks(run RunContext, snapshot *validationRunSnapshot)
 	inventory := &validationSourceLinks{sources: snapshot.byPath, paths: snapshot.paths, cache: obsidian.BuildNotePathCacheWithAliases(snapshot.paths, aliases), files: obsidian.LazyVaultFileIndex(run.VaultDef, snapshot.paths)}
 	for _, sourcePath := range snapshot.paths {
 		source := snapshot.byPath[sourcePath]
-		for _, fact := range source.Projection.Facts.Links {
+		for _, fact := range source.AuthoredLinks {
 			if validationLinkExternal(source, fact) || !validationLinkSyntaxEnabled(run.VaultDef, fact) {
 				continue
 			}
@@ -63,7 +63,7 @@ func buildValidationSourceLinks(run RunContext, snapshot *validationRunSnapshot)
 	return inventory
 }
 
-func (inventory *validationSourceLinks) resolve(source notemeta.NoteSourceSnapshot, fact noteformat.UnresolvedAuthoredLinkFact) (string, bool) {
+func (inventory *validationSourceLinks) resolve(source notemeta.NoteLinkSource, fact noteformat.UnresolvedAuthoredLinkFact) (string, bool) {
 	target, exists := notemeta.ResolveProjectedLink(inventory.cache, source.Path.String(), source.DocumentBase, fact)
 	if fact.Path == "" && fact.Fragment != "" && fact.Resolution == noteformat.LinkResolutionNoteReference {
 		return source.Path.String(), true
@@ -118,7 +118,7 @@ func validationLinkSyntaxEnabled(vault obsidian.VaultDefinition, fact noteformat
 	}
 }
 
-func validationLinkExternal(source notemeta.NoteSourceSnapshot, fact noteformat.UnresolvedAuthoredLinkFact) bool {
+func validationLinkExternal(source notemeta.NoteLinkSource, fact noteformat.UnresolvedAuthoredLinkFact) bool {
 	if fact.URI != nil && (fact.URI.Scheme != "" || fact.URI.Authority != "" || fact.URI.ProtocolRelative) {
 		return true
 	}
@@ -148,7 +148,7 @@ func sourceBrokenLinks(ctx context.Context, run RunContext, opts ScanOptions) ([
 	}
 	var broken []vaulthealth.BrokenLink
 	var readErrors vaulthealth.NoteReadErrors
-	extraTargets := map[string]notemeta.NoteSourceSnapshot{}
+	extraTargets := map[string]notemeta.NoteLinkSource{}
 	for _, link := range inventory.links {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -185,7 +185,7 @@ func sourceBrokenLinks(ctx context.Context, run RunContext, opts ScanOptions) ([
 					readErrors = append(readErrors, &vaulthealth.NoteReadError{Source: link.Source, Target: link.Target, Err: readErr})
 					continue
 				}
-				projected, projectErr := run.NoteMetadata.ProjectNoteSource(link.Target, content, 0)
+				projected, projectErr := run.NoteMetadata.ProjectNoteLinkSource(link.Target, content, 0)
 				if projectErr != nil {
 					readErrors = append(readErrors, &vaulthealth.NoteReadError{Source: link.Source, Target: link.Target, Err: projectErr})
 					continue
@@ -282,7 +282,7 @@ func validationImageTarget(target string) bool {
 	return false
 }
 
-func validationBlockFragmentAuthored(source notemeta.NoteSourceSnapshot, fact noteformat.UnresolvedAuthoredLinkFact) bool {
+func validationBlockFragmentAuthored(source notemeta.NoteLinkSource, fact noteformat.UnresolvedAuthoredLinkFact) bool {
 	if !fact.FragmentRange.Present {
 		return false
 	}

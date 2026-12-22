@@ -1,3 +1,5 @@
+import { Trash2 } from "lucide-react";
+
 import type { AgentSession } from "../../api/types";
 import { useSidebarSessionIDs } from "../chat/chatSession";
 import { runPeriod } from "../tasks/taskFormat";
@@ -81,7 +83,7 @@ export function AgentSessionRail({
         ) : error ? (
           <p className="agent-error" role="alert">
             Could not load chats.{" "}
-            <button type="button" onClick={onRetry}>
+            <button type="button" className="button" onClick={onRetry}>
               Retry
             </button>
           </p>
@@ -129,14 +131,7 @@ export function AgentSessionRail({
                     onDelete(session.id);
                   }}
                 >
-                  {deleteConfirmID === session.id ? (
-                    "Confirm"
-                  ) : (
-                    <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false">
-                      <path d="M9 3h6l1 2h4v2H4V5h4l1-2Z" />
-                      <path d="M6 9h12l-1 12H7L6 9Zm4 2v8h2v-8h-2Zm4 0v8h2v-8h-2Z" />
-                    </svg>
-                  )}
+                  {deleteConfirmID === session.id ? "Confirm" : <Trash2 aria-hidden="true" />}
                 </button>
               </div>
             );

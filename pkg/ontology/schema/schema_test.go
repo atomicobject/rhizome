@@ -50,7 +50,7 @@ type Person @node(paths: ["people/*.md"], keyField: "name", color: "#336699") @s
 	require.Equal(t, "members", person.ByName["team"].Inverse)
 }
 
-func TestSchemaSourceHashTracksEditsAndFileSet(t *testing.T) {
+func TestSchemaHashTracksEditsAndFileSet(t *testing.T) {
 	root := t.TempDir()
 	dir := OntologyDir(root)
 	require.NoError(t, os.MkdirAll(dir, 0o755))
@@ -58,12 +58,9 @@ func TestSchemaSourceHashTracksEditsAndFileSet(t *testing.T) {
 	require.NoError(t, os.WriteFile(first, []byte(`type Alpha @node(paths: ["a/*.md"]) { name: String }`), 0o644))
 	check := func() string {
 		t.Helper()
-		hash, err := SchemaSourceHash(root)
-		require.NoError(t, err)
 		schema, err := LoadSchema(root)
 		require.NoError(t, err)
-		require.Equal(t, schema.Hash, hash)
-		return hash
+		return schema.Hash
 	}
 	initial := check()
 	require.NoError(t, os.WriteFile(first, []byte(`type Bravo @node(paths: ["a/*.md"]) { name: String }`), 0o644))
@@ -254,9 +251,9 @@ func TestLoadSchema_ReadsFlatAndModuleOntologies(t *testing.T) {
 	before := schema.Hash
 	write(".rhizome/modules/alpha/ontology/x.graphql", `type Beta @node(paths: ["b/*.md"]) { name: String }`)
 	write(".rhizome/modules/beta/ontology/x.graphql", `type Alpha @node(paths: ["a/*.md"]) { name: String }`)
-	hash, err := SchemaSourceHash(root)
+	schema, err = LoadSchema(root)
 	require.NoError(t, err)
-	require.NotEqual(t, before, hash)
+	require.NotEqual(t, before, schema.Hash)
 }
 
 func TestLoadSchema_ModuleOnlyOntologyAndNoFiles(t *testing.T) {

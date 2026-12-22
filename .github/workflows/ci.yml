@@ -881,6 +881,8 @@ jobs:
           key: playwright-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}
 
       - name: Install Playwright system dependencies
+        # apt sometimes hangs here; it normally takes well under a minute.
+        timeout-minutes: 5
         working-directory: web
         run: npx playwright install-deps chromium webkit
 

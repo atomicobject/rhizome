@@ -16,6 +16,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/paths"
+	"github.com/atomicobject/rhizome/pkg/vault/ignore"
 	"github.com/atomicobject/rhizome/pkg/vault/notediscovery"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
@@ -172,6 +173,9 @@ func Discover(ctx context.Context, input DiscoveryInput) (Snapshot, error) {
 	candidates := make(map[string]Candidate)
 	walkStarted := time.Now()
 	err = filepath.WalkDir(vaultPaths.Root(), discoveryWalk(ctx, selector, candidates))
+	if err == nil {
+		err = keepIndexedContextNotes(ctx, selector, previous, func(string) bool { return true }, candidates)
+	}
 	indexingperf.ObserveLatency(ctx, indexingperf.FsWalk, time.Since(walkStarted))
 	if err != nil {
 		return Snapshot{}, err
@@ -229,31 +233,13 @@ func DiscoverScoped(ctx context.Context, input DiscoveryInput, requested []paths
 	candidates := make(map[string]Candidate)
 	walkStarted := time.Now()
 	for _, scope := range scopes {
-		abs, err := vaultPaths.Abs(scope)
-		if err != nil {
+		if err := discoverScope(ctx, selector, scope, candidates); err != nil {
 			return Snapshot{}, err
 		}
-		statStarted := time.Now()
-		info, err := os.Stat(abs.String())
-		indexingperf.ObserveLatency(ctx, indexingperf.FsStat, time.Since(statStarted))
-		if err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			return Snapshot{}, err
-		}
-		if info.IsDir() {
-			if err := filepath.WalkDir(abs.String(), discoveryWalk(ctx, selector, candidates)); err != nil {
-				return Snapshot{}, err
-			}
-			continue
-		}
-		if !info.Mode().IsRegular() {
-			continue
-		}
-		if err := discoverFile(ctx, selector, abs.String(), fs.FileInfoToDirEntry(info), candidates); err != nil {
-			return Snapshot{}, err
-		}
+	}
+	inScope := func(path string) bool { return inDiscoveryScope(path, scopes) }
+	if err := keepIndexedContextNotes(ctx, selector, previous, inScope, candidates); err != nil {
+		return Snapshot{}, err
 	}
 	indexingperf.ObserveLatency(ctx, indexingperf.FsWalk, time.Since(walkStarted))
 	for path, owner := range previous {
@@ -278,6 +264,81 @@ func DiscoverScoped(ctx context.Context, input DiscoveryInput, requested []paths
 		result = append(result, candidate)
 	}
 	return newSnapshot(result)
+}
+
+// discoverScope observes one file or directory subtree.
+func discoverScope(ctx context.Context, selector Selector, scope paths.RelPath, candidates map[string]Candidate) error {
+	if symlinkedFile(selector.vaultPaths.Root(), scope) {
+		return discoverSymlinkedNote(ctx, selector, scope, candidates)
+	}
+	abs, err := selector.vaultPaths.Abs(scope)
+	if err != nil {
+		return err
+	}
+	statStarted := time.Now()
+	info, err := os.Stat(abs.String())
+	indexingperf.ObserveLatency(ctx, indexingperf.FsStat, time.Since(statStarted))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if info.IsDir() {
+		return filepath.WalkDir(abs.String(), discoveryWalk(ctx, selector, candidates))
+	}
+	if !info.Mode().IsRegular() {
+		return nil
+	}
+	return discoverFile(ctx, selector, abs.String(), fs.FileInfoToDirEntry(info), candidates)
+}
+
+// keepIndexedContextNotes observes the indexed CONTEXT.md notes below folders a
+// user exclude prunes: the exclude does not hide them. Validation's discovery
+// finds new ones, so ownership need not walk excluded trees a second time.
+func keepIndexedContextNotes(ctx context.Context, selector Selector, previous map[string]notediscovery.Owner, inScope func(string) bool, candidates map[string]Candidate) error {
+	for path, owner := range previous {
+		if _, found := candidates[path]; found || owner != notediscovery.Note || !ignore.IsSystemContextPath(path) || !inScope(path) {
+			continue
+		}
+		// Checked first: ExistingSpelling would list a folder that became a symlink out of the vault.
+		if !walkReaches(selector.vaultPaths.Root(), path) {
+			continue
+		}
+		if name, ok := selector.vaultPaths.ExistingSpelling(paths.RelPath(path)); !ok || name.String() != path {
+			continue
+		}
+		if err := discoverScope(ctx, selector, paths.RelPath(path), candidates); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// symlinkedFile reports whether path is a symlink to an in-vault target that a
+// full walk would reach: walks never enter a symlinked directory.
+func symlinkedFile(root string, path paths.RelPath) bool {
+	name := filepath.FromSlash(path.String())
+	link, err := os.Lstat(filepath.Join(root, name))
+	if err != nil || link.Mode()&fs.ModeSymlink == 0 {
+		return false
+	}
+	return walkReaches(root, path.String())
+}
+
+// walkReaches reports whether path resolves inside the vault and has no
+// symlinked parent.
+func walkReaches(root, path string) bool {
+	if _, inside := obsidian.SymlinkTargetInside(root, path); !inside {
+		return false
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return false
+	}
+	name := filepath.FromSlash(path)
+	dir, err := filepath.EvalSymlinks(filepath.Join(root, filepath.Dir(name)))
+	return err == nil && dir == filepath.Join(resolvedRoot, filepath.Dir(name))
 }
 
 func canonicalDiscoveryScopes(raw []paths.RelPath) ([]paths.RelPath, error) {
@@ -324,7 +385,21 @@ func discoveryWalk(ctx context.Context, selector Selector, candidates map[string
 			}
 			return nil
 		}
-		if strings.HasPrefix(entry.Name(), ".") || entry.Type()&fs.ModeType != 0 {
+		if strings.HasPrefix(entry.Name(), ".") {
+			return nil
+		}
+		if entry.Type()&fs.ModeSymlink != 0 {
+			rel, err := filepath.Rel(selector.vaultPaths.Root(), abs)
+			if err != nil {
+				return err
+			}
+			path, err := paths.CleanRelPath(filepath.ToSlash(rel))
+			if err != nil || path.String() != filepath.ToSlash(rel) {
+				return nil // a name no ownership path can spell
+			}
+			return discoverSymlinkedNote(ctx, selector, path, candidates)
+		}
+		if entry.Type()&fs.ModeType != 0 {
 			return nil
 		}
 		return discoverFile(ctx, selector, abs, entry, candidates)
@@ -359,6 +434,28 @@ func discoverFile(ctx context.Context, selector Selector, abs string, entry fs.D
 		language = ""
 	}
 	candidates[selection.Path.String()] = Candidate{Path: selection.Path, Owner: selection.Owner, Provider: selection.Provider, Language: language, Present: true, AbsPath: absPath, ModTime: info.ModTime().Unix(), Size: info.Size()}
+	return nil
+}
+
+// discoverSymlinkedNote admits a note symlink under its own in-vault name, as
+// obsidian.DiscoverFiles does. Without it, validation adds the note, the next
+// full walk retires it, and every start repeats a complete publication.
+func discoverSymlinkedNote(ctx context.Context, selector Selector, rel paths.RelPath, candidates map[string]Candidate) error {
+	target, inside := obsidian.SymlinkTargetInside(selector.vaultPaths.Root(), rel.String())
+	if !inside {
+		return nil
+	}
+	statStarted := time.Now()
+	info, err := os.Stat(target)
+	indexingperf.ObserveLatency(ctx, indexingperf.FsStat, time.Since(statStarted))
+	if err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	selection, err := selector.Select(rel)
+	if err != nil || selection.Owner != notediscovery.Note {
+		return err
+	}
+	candidates[selection.Path.String()] = Candidate{Path: selection.Path, Owner: selection.Owner, Provider: selection.Provider, Present: true, AbsPath: paths.AbsPath(target), ModTime: info.ModTime().Unix(), Size: info.Size()}
 	return nil
 }
 

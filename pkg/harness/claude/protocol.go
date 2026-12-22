@@ -30,6 +30,16 @@ type message struct {
 	Result        string          `json:"result,omitempty"`
 	IsError       bool            `json:"is_error,omitempty"`
 	Usage         *usage          `json:"usage,omitempty"`
+	// TerminalReason names why a result ended its turn; an interrupt ends one
+	// with aborted_tools or aborted_streaming.
+	TerminalReason string `json:"terminal_reason,omitempty"`
+	// UUID and Priority mark a steer: a user message Claude queues behind the
+	// running turn. command_lifecycle messages report its CommandUUID's State.
+	UUID         string   `json:"uuid,omitempty"`
+	Priority     string   `json:"priority,omitempty"`
+	CommandUUID  string   `json:"command_uuid,omitempty"`
+	State        string   `json:"state,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
 }
 
 type controlRequest struct {
@@ -148,4 +158,13 @@ func userMessage(prompt string) message {
 		Content string `json:"content"`
 	}{Role: "user", Content: prompt})
 	return message{Type: "user", Message: content}
+}
+
+// steerMessage queues prompt behind the running turn. Priority "next" folds
+// it in at the next tool boundary, or runs it right after the turn's result;
+// "now" would abort a reply or a tool that cannot move to the background.
+func steerMessage(id, prompt string) message {
+	steer := userMessage(prompt)
+	steer.UUID, steer.Priority = id, "next"
+	return steer
 }

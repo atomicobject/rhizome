@@ -3,9 +3,9 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { describe, expect, it } from "vitest";
 
-import type { AgentSession } from "../../api/types";
+import type { AgentMessage, AgentSession } from "../../api/types";
 import { withFakeEventSource } from "../../test/fakeEventSource";
-import { withFakeFetch } from "../../test/fakeFetch";
+import { deferredReply, withFakeFetch } from "../../test/fakeFetch";
 import { withOtherPage } from "../../test/otherPage";
 import { session } from "../AgentWorkspace.test-support";
 import { useAgentThread } from "./useAgentThread";
@@ -33,11 +33,11 @@ describe("useAgentThread on a hidden page", () => {
   }
 
   /** Shows an idle chat, then hides the page behind another. */
-  async function hideIdleChat(overrides: Partial<AgentSession>) {
+  async function hideIdleChat(overrides: Partial<AgentSession>, messages: AgentMessage[] = []) {
     http
       .json("GET", "/api/agent/sessions/agt-1", {
         session: { ...session({ id: "agt-1" }), turnRunning: false, ...overrides },
-        messages: [],
+        messages,
         events: [],
       })
       .json("POST", "/api/agent/sessions/agt-1/page-relay/req-1", { ok: true });
@@ -61,11 +61,21 @@ describe("useAgentThread on a hidden page", () => {
     expect(sources.latest().closed).toBe(true);
   });
 
+  const waiting: AgentMessage = {
+    id: 1,
+    sessionId: "agt-1",
+    role: "user",
+    content: "Then the next part",
+    createdAt: "2026-12-22T12:00:00Z",
+    queued: true,
+  };
+
   it.each([
-    ["a chat with subagents", { subagents: { total: 1, active: 0, waiting: 0 } }],
-    ["a subagent", { role: "subagent" as const }],
-  ])("answers page_text in a turn the server starts in %s", async (_name, overrides) => {
-    await hideIdleChat(overrides);
+    ["a chat with subagents", { subagents: { total: 1, active: 0, waiting: 0 } }, []],
+    ["a subagent", { role: "subagent" as const }, []],
+    ["a chat with a waiting message", {}, [waiting]],
+  ])("answers page_text in a turn the server starts in %s", async (_name, overrides, messages) => {
+    await hideIdleChat(overrides, messages);
     expect(sources.latest().closed).toBe(false);
 
     emit(1, "turn-started");
@@ -93,5 +103,25 @@ describe("useAgentThread on a hidden page", () => {
     await waitFor(() => expect(result.current.turnRunning).toBe(false));
     await act(page.hide);
     expect(sources.latest().closed).toBe(false);
+  });
+
+  it("keeps the stream after a turn until a read says no message waits again", async () => {
+    http.json("GET", "/api/agent/sessions/agt-1", {
+      session: { ...session({ id: "agt-1" }), turnRunning: true },
+      messages: [],
+      events: [],
+    });
+    const result = await openChat();
+    await act(page.hide);
+
+    const read = deferredReply();
+    http.on("GET", "/api/agent/sessions/agt-1", () => read.promise);
+    emit(1, "turn-completed");
+    await waitFor(() => expect(result.current.turnRunning).toBe(false));
+    expect(sources.latest().closed).toBe(false);
+
+    const idle = { ...session({ id: "agt-1" }), turnRunning: false };
+    await act(async () => read.resolve({ session: idle, messages: [], events: [] }));
+    await waitFor(() => expect(sources.latest().closed).toBe(true));
   });
 });

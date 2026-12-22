@@ -209,8 +209,10 @@ func TestAgentEventsHonorsLastEventIDAndWritesSSEIDs(t *testing.T) {
 	var persisted []agentchat.Event
 	require.Eventually(t, func() bool {
 		persisted, err = service.EventsAfter(vaultconfig.WithEnv(context.Background(), env), created.Session.ID, 0)
-		return err == nil && len(persisted) == 3
+		// The stored message, then the turn's three events.
+		return err == nil && len(persisted) == 4
 	}, time.Second, 10*time.Millisecond)
+	persisted = persisted[1:]
 
 	server := &Server{agentService: service}
 	httpServer := httptest.NewServer(http.HandlerFunc(server.handleAgentSessionByID))

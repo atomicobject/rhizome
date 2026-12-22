@@ -54,7 +54,7 @@ function effortCells(ctx: Context, effort: FlightRow["effort"]) {
   return {
     mark: <EffortMark position={position} />,
     pr: pr ? `#${pr.number}${pr.isDraft ? " draft" : ""}` : null,
-    track: <StageTrack gates={gates} />,
+    track: ctx.lastRead ? null : <StageTrack gates={gates} />,
     date: day(landedAt ?? entry?.ref.tipDate ?? effort.createdAt),
   };
 }
@@ -71,10 +71,13 @@ function InFlight({
   ctx,
   rows,
   partial,
+  reading,
 }: {
   ctx: Context;
   rows: FlightRow[];
   partial?: ReactNode;
+  /** Pull requests have not been read again, so none is known to be ready or blocked. */
+  reading: boolean;
 }) {
   const params = useViewParams();
   const nav = usePageNavigation();
@@ -87,7 +90,7 @@ function InFlight({
   const quiet = params.quiet === "true";
   const changes = params.changes === "true";
   const reviewed = (r: FlightRow) => {
-    const read = reviewState(r.effort, ctx);
+    const read = ctx.lastRead ? null : reviewState(r.effort, ctx);
     return read ? (read.blockers.length ? "blocked" : "ready") : null;
   };
   const shown = rows.filter(
@@ -171,19 +174,27 @@ function InFlight({
           );
         }),
       ])}
-      {!shown.length && (
-        <Empty title="No effort is in flight">
-          {rows.length
-            ? `None of the ${plural(rows.length, "effort")} in flight matches.`
-            : "An effort on a branch or in review shows here until its work lands."}
-        </Empty>
+      {!shown.length && state && reading ? (
+        <Empty title="Reading pull requests…">Whether each is ready to merge shows next.</Empty>
+      ) : (
+        !shown.length && (
+          <Empty title="No effort is in flight">
+            {rows.length
+              ? `None of the ${plural(rows.length, "effort")} in flight matches.`
+              : "An effort on a branch or in review shows here until its work lands."}
+          </Empty>
+        )
       )}
     </Ledger>
   );
 }
 
 export function WorkArea() {
-  const { ctx, query, notices, pending } = useDelivery({ live: true, history: true });
+  const { ctx, query, notices, live, pending } = useDelivery({
+    live: true,
+    history: true,
+    last: true,
+  });
   const markReady = useMarkReady();
   useEffect(() => {
     if (ctx) markReady();
@@ -257,7 +268,7 @@ export function WorkArea() {
           </Empty>
         </Ledger>
       ) : tab === "inflight" ? (
-        <InFlight ctx={ctx} rows={flights} partial={partial} />
+        <InFlight ctx={ctx} rows={flights} partial={partial} reading={live.read.pending} />
       ) : tab === "owed" ? (
         <OwedTab ctx={ctx} user={user} partial={partial} />
       ) : (

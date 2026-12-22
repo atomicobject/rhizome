@@ -23,12 +23,12 @@ func applyBlockFragmentRewrite(runCtx RunContext, sourceNote, content, oldTarget
 	if err != nil {
 		return content, 0, true, err
 	}
-	source, err := runCtx.NoteMetadata.ProjectNoteSource(sourceNote, content, 0)
+	source, err := runCtx.NoteMetadata.ProjectNoteLinkSource(sourceNote, content, 0)
 	if err != nil {
 		return content, 0, true, err
 	}
 	var spans []noteformat.SourceRange
-	for _, fact := range source.Projection.Facts.Links {
+	for _, fact := range source.AuthoredLinks {
 		if fact.Fragment != oldFragment || !validationBlockFragmentAuthored(source, fact) || validationLinkExternal(source, fact) || !validationLinkSyntaxEnabled(runCtx.VaultDef, fact) {
 			continue
 		}

@@ -162,10 +162,11 @@ type session struct {
 	running     bool
 	turnSeq     int
 	turnID      string
-	promptID    string // the running turn's session/prompt request id
-	prompted    bool   // that request has been written
-	cancelling  bool   // Interrupt has cancelled the running turn
+	prompts     []openPrompt // the running turn's unanswered session/prompt requests, in order
+	prompted    bool         // the turn's first one has been written
+	cancelling  bool         // Interrupt has cancelled the running turn
 	turnDone    chan error
+	steering
 	messageSeq  int
 	messageOpen bool
 	tools       map[string]toolCall
@@ -193,7 +194,7 @@ func (s *session) open(ctx context.Context, cwd string, servers []mcpServer) err
 	if err := s.request(ctx, harness.ErrInitialize, "initialize", initializeParams{
 		ProtocolVersion:    1,
 		ClientCapabilities: clientCapabilities{},
-		ClientInfo:         clientInfo{Name: "rhizome", Title: "Rhizome", Version: "dev"},
+		ClientInfo:         rhizomeClient(),
 	}, &initialized); err != nil {
 		return err
 	}
@@ -225,6 +226,7 @@ func (s *session) open(ctx context.Context, cwd string, servers []mcpServer) err
 	}
 	s.mu.Lock()
 	s.sessionID = opened.SessionID
+	s.supported = steersWithPrompt(initialized.AgentInfo.Version)
 	s.mu.Unlock()
 	s.transport.BindSessionID(opened.SessionID)
 	if mode := sessionModes[s.options.PermissionMode]; mode != "" {
@@ -320,7 +322,8 @@ func (s *session) SendTurn(ctx context.Context, prompt string) error {
 	s.running, s.prompted, s.cancelling = true, false, false
 	s.turnSeq++
 	s.turnID = fmt.Sprintf("turn-%d", s.turnSeq)
-	s.promptID, s.turnDone = string(id), done
+	s.prompts, s.turnDone = []openPrompt{{id: string(id)}}, done
+	s.steering = steering{supported: s.supported}
 	s.messageOpen = false
 	clear(s.tools)
 	sessionID, turnID := s.sessionID, s.turnID
@@ -345,7 +348,9 @@ func (s *session) SendTurn(ctx context.Context, prompt string) error {
 		if s.lifetime.Err() != nil {
 			return s.transportError()
 		}
-		return classifyError(ctx, harness.ErrTurnStart, err)
+		// The turn is already announced, so this is no refusal: the caller
+		// settles a closed transport after the events queued before it.
+		return classifyError(ctx, harness.ErrTransportClosed, err)
 	}
 	// A Stop that came before the prompt was written cancels it now.
 	if cancelNow {
@@ -401,11 +406,12 @@ func (s *session) endTurn(done chan error) map[string]pendingPermission {
 		return nil
 	}
 	s.running, s.prompted, s.cancelling = false, false, false
-	s.promptID, s.turnDone = "", nil
+	s.prompts, s.turnDone, s.waiting = nil, nil, nil
 	return s.takePending()
 }
 
-// completeTurn handles the running turn's prompt response on the reader.
+// completeTurn handles the response to the running turn's last open prompt,
+// or to a cancelled one, on the reader.
 func (s *session) completeTurn(message rpcMessage) {
 	s.mu.Lock()
 	sessionID, turnID, done := s.sessionID, s.turnID, s.turnDone
@@ -416,13 +422,15 @@ func (s *session) completeTurn(message rpcMessage) {
 	var err error
 	var response promptResponse
 	if message.Error != nil {
-		err = harness.Phase(harness.ErrTurnStart, fmt.Errorf("session/prompt: %w", message.Error))
+		err = fmt.Errorf("session/prompt: %w", message.Error)
 	} else if len(message.Result) > 0 {
-		if decodeErr := json.Unmarshal(message.Result, &response); decodeErr != nil {
-			err = harness.Phase(harness.ErrDecode, decodeErr)
-		}
+		err = json.Unmarshal(message.Result, &response)
 	}
-	if err == nil {
+	// The turn is announced, so it ends with an event, in order after its
+	// start. An error from SendTurn could reach the caller before either.
+	if err != nil {
+		s.emit(harness.Event{Kind: harness.EventTurnCompleted, SessionID: sessionID, TurnID: turnID, Status: "failed", Phase: harness.PhaseFailed, Reason: err.Error()})
+	} else {
 		usage := harness.TokenUsage{
 			InputTokens: response.Usage.InputTokens, CachedInputTokens: response.Usage.CachedReadTokens,
 			OutputTokens: response.Usage.OutputTokens, ReasoningOutputTokens: response.Usage.ThoughtTokens,
@@ -438,7 +446,7 @@ func (s *session) completeTurn(message rpcMessage) {
 		s.emit(harness.Event{Kind: harness.EventTurnCompleted, SessionID: sessionID, TurnID: turnID, Status: status, Phase: phase, Reason: response.StopReason})
 	}
 	if done != nil {
-		done <- err
+		done <- nil
 	}
 }
 

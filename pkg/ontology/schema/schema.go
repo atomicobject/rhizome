@@ -1,8 +1,6 @@
 package schema
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"github.com/vektah/gqlparser/v2"
 	"github.com/vektah/gqlparser/v2/ast"
@@ -42,41 +40,21 @@ type authoredSchemaFile struct {
 	data []byte
 }
 
-// SchemaSourceHash fingerprints authored SDL without compiling the schema.
-func SchemaSourceHash(vaultPath string) (string, error) {
-	_, hash, err := readAuthoredSchemaFiles(vaultPath)
-	if err != nil {
-		return "", err
-	}
-	return schemaHash(hash, paths.CasePolicyFor(vaultPath)), nil
-}
-
-// schemaHash is the persisted schema witness. Path selectors admit different
-// notes under each case policy, so a vault copied to a filesystem with the
-// other policy rematerializes; exact roots keep the authored source hash.
-func schemaHash(sourceHash string, pathCase paths.CasePolicy) string {
-	if pathCase == paths.CaseExact {
-		return sourceHash
-	}
-	return sourceHash + "-case" + pathCase.String()
-}
-
 // readAuthoredSchemaFiles reads the top-level *.graphql files of every
 // ontology root: the flat folder, then each module's ontology folder. Each
 // file is named by its repository-relative path so two modules may each ship
 // a file with the same name.
-func readAuthoredSchemaFiles(vaultPath string) ([]authoredSchemaFile, string, error) {
+func readAuthoredSchemaFiles(vaultPath string) ([]authoredSchemaFile, error) {
 	roots, err := assetroots.Roots(vaultPath, assetroots.Ontology)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	hasher := sha256.New()
 	var files []authoredSchemaFile
 	for _, root := range roots {
 		dir := root.Abs(vaultPath)
 		entries, err := os.ReadDir(dir)
 		if err != nil {
-			return nil, "", err
+			return nil, err
 		}
 		for _, entry := range entries {
 			if entry.IsDir() || filepath.Ext(entry.Name()) != ".graphql" {
@@ -85,23 +63,19 @@ func readAuthoredSchemaFiles(vaultPath string) ([]authoredSchemaFile, string, er
 			path := filepath.Join(dir, entry.Name())
 			data, err := os.ReadFile(path)
 			if err != nil {
-				return nil, "", err
+				return nil, err
 			}
 			rel := root.Rel + "/" + entry.Name()
-			_, _ = hasher.Write([]byte(rel))
-			_, _ = hasher.Write([]byte{0})
-			_, _ = hasher.Write(data)
-			_, _ = hasher.Write([]byte{0})
 			files = append(files, authoredSchemaFile{path: path, rel: rel, data: data})
 		}
 	}
 	if len(files) == 0 {
-		return nil, "", ErrNoOntologyFiles
+		return nil, ErrNoOntologyFiles
 	}
-	return files, hex.EncodeToString(hasher.Sum(nil)), nil
+	return files, nil
 }
 
-func compileSchema(vaultPath string, authoredFiles []authoredSchemaFile, sourceHash string, pathCase paths.CasePolicy) (*Schema, error) {
+func compileSchema(vaultPath string, authoredFiles []authoredSchemaFile, pathCase paths.CasePolicy) (*Schema, error) {
 	dir := OntologyDir(vaultPath)
 	files := make([]string, 0, len(authoredFiles))
 
@@ -164,7 +138,8 @@ func compileSchema(vaultPath string, authoredFiles []authoredSchemaFile, sourceH
 	}
 
 	schema := &Schema{
-		Hash:                  schemaHash(sourceHash, pathCase),
+		Hash:                  materializationHash(authoredFiles, pathCase),
+		SourceHash:            sourceHash(authoredFiles, pathCase),
 		Dir:                   dir,
 		Files:                 files,
 		EnumTypes:             make(map[string]*EnumType),

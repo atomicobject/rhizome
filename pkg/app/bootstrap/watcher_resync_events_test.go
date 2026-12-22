@@ -632,6 +632,17 @@ type Project @node(paths: ["notes/*.md"]) {
 	require.Equal(t, 1, countEventKind(schemaEvents, appruntime.GlobalEventCapabilitiesInvalidated), "schema edit must emit capabilities.invalidated once, not twice")
 	require.Equal(t, 1, countEventKind(schemaEvents, appruntime.GlobalEventValidationInvalidated))
 
+	// A label-only edit keeps the stored index current, and open pages still reload it.
+	writeWatcherSchema(t, root, `
+type Project @node(paths: ["notes/*.md"]) @display(plural: "Initiatives") {
+  name: String!
+  owner: String
+}
+`)
+	w.retainHubEvents(t.Context(), []watchhub.WatchEvent{{RelPath: schemaRel, AbsPath: schemaAbs, Op: watchhub.OpWrite}})
+	runWatcherBatch(t, w)
+	require.Equal(t, 1, countEventKind(drainPublishedEvents(published), appruntime.GlobalEventSchemaInvalidated), "a label-only edit must emit schema.invalidated")
+
 	// 2. A comment-only config.yml edit must NOT emit schema.invalidated,
 	// while still emitting capabilities.invalidated once and validation.invalidated once.
 	configRel := ".rhizome/config.yml"

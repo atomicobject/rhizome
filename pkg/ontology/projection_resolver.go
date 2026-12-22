@@ -3,6 +3,8 @@ package ontology
 import (
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -226,6 +228,31 @@ func (r *projectionResolver) indexGlobalSourceTypes() {
 			r.indexNestedSectionTypes(noteType.Name, noteType.PropertyCase, nil, match.ID)
 		}
 	}
+}
+
+// EmbeddedIdentifierPropertyNames returns every inline property key that can
+// author an embedded node's identifier. It covers list-backed types too: a
+// heading resolves to a list item that shares its block ID. It takes every
+// property case, because a nested node inherits the case of its host type.
+func EmbeddedIdentifierPropertyNames(schema *ontoschema.Schema) []string {
+	if schema == nil {
+		return nil
+	}
+	names := map[string]struct{}{}
+	for _, noteType := range schema.Types {
+		if noteType == nil || noteType.Role != ontoschema.TypeRoleEmbeddedNode {
+			continue
+		}
+		for _, field := range noteType.Fields {
+			if field == nil || !field.IsIdentifier {
+				continue
+			}
+			for _, propertyCase := range []ontoschema.PropertyCase{ontoschema.PropertyCaseKebab, ontoschema.PropertyCaseCamel, ontoschema.PropertyCaseSnake, ontoschema.PropertyCaseAsDefined} {
+				names[strings.ToLower(ontoschema.DefaultPropertyName(field.Name, propertyCase))] = struct{}{}
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(names))
 }
 
 func (r *projectionResolver) indexNestedSectionTypes(typeName string, propertyCase ontoschema.PropertyCase, nodes []*SectionNode, parentID string) {

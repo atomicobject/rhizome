@@ -23,6 +23,11 @@ alternatives fail closed. Extension comparison is case-insensitive for every
 provider, while all other include path matching retains existing doublestar
 semantics.
 
+Exact-case `CONTEXT.md` notes are system context: the plan owns them outside the
+configured includes, and its caller's ignore decision omits user excludes for
+them. `obsidian.DiscoverFiles` applies the same rule. When the two disagree,
+validation adds a note that the next start retires, so every start republishes.
+
 For a collection with no configured includes, the plan derives deterministic
 `**/*<extension>` patterns from every default provider's claimed extensions
 (`**/*.htm`, `**/*.html`, `**/*.md`). `LegacyDefaultInclude` (`**/*.md`) is the

@@ -61,7 +61,9 @@ import (
 // v32: a note whose metadata does not read (frontmatter that is not valid YAML)
 // carries a note_metadata_invalid issue naming its field and line, instead of
 // silently losing its type.
-const OntologyMaterializationVersion = 32
+// v33: only a type that lists Section among its interfaces takes the Section fields.
+// Directive text naming Section, such as a label, no longer adds them.
+const OntologyMaterializationVersion = 33
 
 // ErrFutureOntologyMaterialization means the persisted ontology projection was
 // produced by a newer materializer than this binary understands.

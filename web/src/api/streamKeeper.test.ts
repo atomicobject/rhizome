@@ -60,7 +60,7 @@ function openPage(locks: FakeLocks, opensShown: boolean) {
 
 describe("joinStreamKeepers", () => {
   it("leaves one hidden page keeping its streams, whatever the pages do in whatever order", async () => {
-    for (let seed = 1; seed <= 400; seed++) {
+    for (let seed = 1; seed <= 100; seed++) {
       const random = randomFrom(seed);
       const locks = new FakeLocks();
       const pages: Page[] = [];

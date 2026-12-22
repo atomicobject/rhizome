@@ -21,7 +21,8 @@ type Spec struct {
 	Args  []string
 	Dir   string
 	Stdin io.Reader
-	// Env adds variables to the inherited environment.
+	// Env adds variables to the inherited environment; a bare NAME removes
+	// one (see Environ).
 	Env []string
 	// KillTree runs the command in its own session and, when it exits or its
 	// context ends, kills everything it started, for commands such as an MCP
@@ -71,7 +72,7 @@ func (r OSRunner) Run(ctx context.Context, spec Spec) (Result, error) {
 	// the command exits or its context ends.
 	cmd.WaitDelay = waitDelay
 	cmd.Dir = spec.Dir
-	cmd.Env = append(loginpath.WithPath(os.Environ(), loginpath.Extend(os.Getenv("PATH"))), spec.Env...)
+	cmd.Env = Environ(loginpath.WithPath(os.Environ(), loginpath.Extend(os.Getenv("PATH"))), spec.Env)
 	cmd.Stdin = spec.Stdin
 	var stdout bytes.Buffer
 	var stderr tailBuffer

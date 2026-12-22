@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -137,11 +138,19 @@ type session struct {
 	effort          string
 	// settingsUnknown: a stopped change may still land, so the next one resends both.
 	settingsUnknown bool
-	turnSeq         atomic.Int64
-	controlSeq      atomic.Int64
-	reader          sync.WaitGroup
-	stopOnce        sync.Once
-	closeErr        error
+	// canSteer: init advertised prompt lifecycles and an interrupt that
+	// cancels queued prompts, so a steer is either read or provably dropped.
+	canSteer bool
+	// steers maps the uuid of each steer Claude holds unread to its caller's id.
+	steers map[string]string
+	// held is a result's turn completion, kept while a steer is still
+	// queued: Claude answers that steer next, and that answer ends the turn.
+	held       []harness.Event
+	turnSeq    atomic.Int64
+	controlSeq atomic.Int64
+	reader     sync.WaitGroup
+	stopOnce   sync.Once
+	closeErr   error
 }
 
 func (s *session) ID() string {
@@ -217,55 +226,6 @@ func (s *session) SendTurn(ctx context.Context, prompt string) error {
 	}
 }
 
-func (s *session) Interrupt(ctx context.Context) error {
-	s.stateMu.Lock()
-	turn := s.turn
-	s.stateMu.Unlock()
-	if turn == nil {
-		return errors.New("no running turn")
-	}
-	if err := s.sendInterrupt(ctx, turn); err != nil {
-		return err
-	}
-	timer := time.NewTimer(s.interruptTimeout)
-	defer timer.Stop()
-	select {
-	case <-turn.done:
-		return nil
-	case <-ctx.Done():
-		return harness.Phase(harness.ErrTimeout, ctx.Err())
-	case <-s.lifetime.Done():
-		return s.transportError()
-	case <-timer.C:
-		// ponytail: the turn can still finish, and a new one start, between
-		// this check and Stop; that window is microseconds wide.
-		select {
-		case <-turn.done:
-			return nil
-		default:
-		}
-		_ = s.Stop()
-		return harness.Phase(harness.ErrTimeout, errors.New("Claude did not end the turn after interrupt"))
-	}
-}
-
-func (s *session) sendInterrupt(ctx context.Context, turn *turnState) error {
-	s.stateMu.Lock()
-	current := s.turn == turn
-	seq := s.turnSeq.Load()
-	s.stateMu.Unlock()
-	if !current {
-		return errors.New("no running turn")
-	}
-	request, _ := json.Marshal(struct {
-		Subtype string `json:"subtype"`
-	}{Subtype: "interrupt"})
-	if err := s.transport.Send(ctx, message{Type: "control_request", RequestID: fmt.Sprintf("interrupt-%d", seq), Request: request}); err != nil {
-		return classifyError(ctx, harness.ErrTransportClosed, err)
-	}
-	return nil
-}
-
 func (s *session) Events() <-chan harness.Event { return s.stream.Events() }
 
 func (s *session) readLoop() {
@@ -296,6 +256,13 @@ func (s *session) dispatch(msg message) {
 			s.fail(err)
 			return
 		}
+		s.stateMu.Lock()
+		s.canSteer = slices.Contains(msg.Capabilities, "msg_lifecycle_v1") && slices.Contains(msg.Capabilities, "interrupt_cancel_queued_v1")
+		s.stateMu.Unlock()
+	}
+	if msg.Type == "command_lifecycle" {
+		s.steerLifecycle(msg.CommandUUID, msg.State)
+		return
 	}
 	if msg.Type == "control_response" {
 		var response struct {
@@ -341,6 +308,19 @@ func (s *session) dispatch(msg message) {
 	}
 	events, complete := s.mapSessionMessage(msg, turnID)
 	turn := s.turn
+	// Claude runs a queued steer right after any result, even a failed or
+	// interrupted one, so the turn stays open until each is started or dropped.
+	if complete && !isChild && len(s.steers) > 0 {
+		var rest []harness.Event
+		for _, event := range events {
+			if event.Kind == harness.EventTurnCompleted || event.Kind == harness.EventError {
+				s.held = append(s.held, event)
+			} else {
+				rest = append(rest, event)
+			}
+		}
+		events, complete = rest, false
+	}
 	for _, event := range events {
 		if event.Kind == harness.EventSubagent && taskTerminal(event.Phase) {
 			s.cancelQuestionsLocked(event.ItemID, "Claude subagent ended")

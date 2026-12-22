@@ -927,6 +927,7 @@ export function searchWorkspace(
     folder?: string | null;
     limit?: number;
     continuationToken?: string | null;
+    preview?: boolean;
   } = {},
   requestOptions: RequestOptions = {},
 ) {
@@ -942,6 +943,8 @@ export function searchWorkspace(
   if (options.folder) params.set("folder", options.folder);
 
   if (options.continuationToken) params.set("continuationToken", options.continuationToken);
+
+  if (options.preview) params.set("preview", "true");
 
   return fetchJSON<WorkspaceSearchResponse>(
     `/api/v1/search?${params.toString()}`,
@@ -1276,6 +1279,14 @@ export function interruptAgentSession(sessionId: string) {
   return postJSON<Record<string, never>, { interrupted: boolean }>(
     `/api/agent/sessions/${encodeURIComponent(sessionId)}/interrupt`,
     {},
+  );
+}
+
+/** Runs the failed turn's message again; 409 when it is no longer the last turn. */
+export function retryAgentTurn(sessionId: string, turnId?: string) {
+  return postJSON<{ turnId?: string }, AgentSendMessageResponse>(
+    `/api/agent/sessions/${encodeURIComponent(sessionId)}/retry`,
+    { turnId },
   );
 }
 

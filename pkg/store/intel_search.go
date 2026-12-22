@@ -128,31 +128,37 @@ func (s *Store) SearchIntelFTSFiltered(ctx context.Context, query string, limit 
 		whereClauses = append(whereClauses, "NOT "+testPathSQL("path"))
 	}
 
+	// Broad words match thousands of rows, so rank from the inverted index first.
+	// Only rows at or above the limit-th score read their stored columns, and
+	// only the final rows build snippets, in a second pass over the same match.
+	// A type or path filter still reads its own columns for every match.
 	statement := `
-		WITH raw_hits AS (
+		WITH scored AS MATERIALIZED (
 			SELECT
-				rowid,
-				item_type,
-				item_id,
-				path,
-				title,
-				snippet(intel_fts, 3, '[', ']', '…', 10) AS title_snippet,
-				snippet(intel_fts, 4, '[', ']', '…', 15) AS body_snippet,
+				rowid AS id,
 				-- Column weights (item_type, item_id, path, title, body).
 				-- We intentionally downweight path hits so searches like "chunker" don't return
 				-- every symbol in files named chunker*.go ahead of doc/comment matches.
-				bm25(intel_fts, 0.0, 0.0, 0.15, 1.2, 2.5) AS raw_score
+				bm25(intel_fts, 0.0, 0.0, 0.15, 1.2, 2.5) *
+					CASE WHEN rowid IN (SELECT rowid FROM intel_fts WHERE intel_fts MATCH ?) THEN 0.55 ELSE 1 END AS score
 			FROM intel_fts
 			WHERE ` + strings.Join(whereClauses, " AND ") + `
-		), hits AS (
-			SELECT *,
-				CASE item_type
-					WHEN 'note_region_supplemental' THEN raw_score * 0.55
-					ELSE raw_score
-				END AS score
-			FROM raw_hits
-			ORDER BY score, path, title, item_type, item_id
+		), top AS MATERIALIZED (
+			SELECT f.rowid AS id, s.score, f.item_type, f.item_id, f.path, f.title
+			FROM scored s
+			CROSS JOIN intel_fts f ON f.rowid = s.id
+			WHERE s.score <= COALESCE((SELECT score FROM scored ORDER BY score LIMIT 1 OFFSET ?), s.score)
+			ORDER BY s.score, f.path, f.title, f.item_type, f.item_id
 			LIMIT ?
+		), hits AS (
+			SELECT
+				t.*,
+				snippet(intel_fts, 3, '[', ']', '…', 10) AS title_snippet,
+				snippet(intel_fts, 4, '[', ']', '…', 15) AS body_snippet
+			FROM intel_fts
+			CROSS JOIN top t ON t.id = intel_fts.rowid
+			-- Unary plus keeps this one scan instead of restarting the match per row.
+			WHERE intel_fts MATCH ? AND +intel_fts.rowid IN (SELECT id FROM top)
 		)
 		SELECT
 			h.item_type,
@@ -173,10 +179,13 @@ func (s *Store) SearchIntelFTSFiltered(ctx context.Context, query string, limit 
 		LEFT JOIN intel_code_anchors a ON a.anchor_id = h.item_id
 		LEFT JOIN intel_doc_sections d ON d.section_id = h.item_id
 		LEFT JOIN ontology_nodes n ON h.item_type = 'ontology_record' AND n.node_id = h.item_id
-		ORDER BY h.score, h.path, title
+		ORDER BY h.score, h.path, title, h.title, h.item_type, h.item_id
 		LIMIT ?
 	`
-	args = append(args, limit, limit)
+	// The index covers item_type too, so it finds supplemental matches without reading the column.
+	supplementalQuery := `item_type : "` + noteRegionFTSSupplemental + `" AND (` + ftsQuery + `)`
+	args = append([]any{supplementalQuery}, args...)
+	args = append(args, limit-1, limit, ftsQuery, limit)
 	rows, err := s.db.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return nil, err
