@@ -1,3 +1,4 @@
+import { isString } from "../api/parse";
 import type { ViewExecuteRequest, ViewFieldCapability } from "../api/types";
 import { type DraftFilter, optionLabel } from "./ConfiguredViewFilterRow";
 import { capabilityFor } from "./ConfiguredViewModel";
@@ -52,6 +53,7 @@ export function draftsFromState(filters: FilterSpec[], capabilities: ViewFieldCa
       op: filter.op || viewFieldControl(capabilityFor(capabilities, filter.field)).defaultOp,
       value: String(filter.value ?? values.join(", ")),
       values,
+      valueFrom: isString(filter.valueFrom) ? filter.valueFrom : undefined,
     };
   });
 }
@@ -68,6 +70,9 @@ export function filterSummary(filter: FilterSpec, capability: ViewFieldCapabilit
   }
 
   if (filter.op === "exists" || filter.op === "missing") return "";
+
+  if (isString(filter.valueFrom))
+    return /currentUser/.test(filter.valueFrom) ? "you" : filter.valueFrom;
 
   if (viewFieldControl(capability).kind === "relation")
     return optionLabel(capability, String(filter.value ?? ""));

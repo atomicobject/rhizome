@@ -19,9 +19,10 @@ it("resyncs to a filter set it emitted earlier once an external change came betw
   vi.useFakeTimers();
   const onResetPage = vi.fn();
 
-  const toolbar = (filters: ViewExecuteRequest["filters"]) => (
+  const toolbar = (filters: NonNullable<ViewExecuteRequest["filters"]>) => (
     <ConfiguredViewToolbar
       state={{ filters }}
+      filters={filters}
       capabilities={capabilities}
       columns={[]}
       visibleFields={[]}

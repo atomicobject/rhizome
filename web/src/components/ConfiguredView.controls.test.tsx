@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { ViewCatalogEntry, ViewExecuteResponse } from "../api/types";
@@ -621,6 +621,32 @@ describe("ConfiguredView states and controls", () => {
     fireEvent.click(within(columns).getByLabelText("Status"));
     expect(screen.queryByRole("columnheader", { name: "Status" })).toBeNull();
   });
+  it("counts a view's own filters, and keeps the rest when the reader removes one", () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const onStateChange = vi.fn();
+    const own = { field: "frontmatter.spec-status", op: "eq", value: "active" };
+    const mine = { field: "owner", op: "eq", valueFrom: "ontology.currentUser.resolvedRef" };
+
+    renderView({
+      view: { ...baseView, defaults: { ...baseView.defaults, filters: [own, mine] } },
+      state: {},
+      onStateChange,
+    });
+
+    const filter = screen.getByRole("button", { name: "Filter, 2 active" });
+    // They are part of the view, so no line above the rows repeats them.
+    expect(screen.queryByRole("button", { name: /^Remove filter/ })).toBeNull();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(onStateChange).not.toHaveBeenCalled();
+
+    fireEvent.click(filter);
+    fireEvent.click(screen.getByRole("button", { name: "Edit filters (2)" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(onStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ filters: [mine] }));
+  });
+
   it("sends in filters and explicit empty state when defaults are cleared", () => {
     holdFilterDebounce();
     const onStateChange = vi.fn();

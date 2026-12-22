@@ -49,6 +49,8 @@ const EMPTY_CAPABILITIES: NonNullable<ViewExecuteResponse["capabilities"]> = [];
 
 const EMPTY_ROWS: ViewTableRow[] = [];
 
+const NO_FILTERS: NonNullable<ViewExecuteRequest["filters"]> = [];
+
 export type ViewErrorInfo = {
   message: string;
   status?: number;
@@ -146,6 +148,7 @@ export function ConfiguredView({
   const activeVariant = activeViewVariant(view, state.variant, execution?.variant);
   const presets = filterPresets(view);
   const viewError = normalizeViewError(error);
+  const filters = state.filters ?? view.defaults.filters ?? NO_FILTERS;
 
   const profile = execution?.profile;
   const stats = execution?.stats;
@@ -320,6 +323,7 @@ export function ConfiguredView({
 
       <ConfiguredViewToolbar
         state={state}
+        filters={filters}
         capabilities={capabilities}
         columns={columns}
         visibleFields={visibleFields}
@@ -350,9 +354,9 @@ export function ConfiguredView({
               stats={stats}
               profile={profile}
               capabilities={capabilities}
-              filters={state.filters ?? []}
+              filters={filters}
               executedFilters={execution?.state.filters}
-              onFiltersChange={(filters) => resetPage({ filters })}
+              onFiltersChange={(next) => resetPage({ filters: next })}
             />
           )
         }
