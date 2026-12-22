@@ -505,7 +505,14 @@ describe("Band marks, column controls, and cards", () => {
         >
           <Band title="Active" count={2} />
           {["a", "b"].map((id) => (
-            <Card key={id} id={id} href={`#${id}`} title={`Card ${id}`} draggable={id === "a"}>
+            <Card
+              key={id}
+              id={id}
+              href={`#${id}`}
+              title={`Card ${id}`}
+              draggable={id === "a"}
+              shortcuts="M"
+            >
               {(title) => <h3>{title}</h3>}
             </Card>
           ))}
@@ -517,6 +524,7 @@ describe("Band marks, column controls, and cards", () => {
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.queryByRole("row")).toBeNull();
     expect(screen.getByRole("link", { current: true }).textContent).toBe("Card a");
+    expect(screen.getByRole("link", { current: true }).ariaKeyShortcuts).toBe("M");
     // Only a card that says so can be picked up.
     expect(
       screen.getAllByRole("article").map((card) => card.getAttribute("draggable") === "true"),

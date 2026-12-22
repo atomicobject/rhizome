@@ -289,8 +289,16 @@
   padding: var(--sp-4) var(--sp-5);
 }
 
-.configured-view__options-actions > :first-child:not(.configured-view__tool-button) {
-  margin-right: auto;
+.configured-view__options-actions > .configured-view__refresh {
+  margin-left: auto;
+}
+
+/* The board's "Full | Compact" is a setting, so it has a line like the ones above it. */
+.configured-view__options-actions > .configured-view__select {
+  flex: 1 0 100%;
+  justify-content: space-between;
+  color: var(--text-muted);
+  font-size: var(--fs-base);
 }
 
 .configured-view__columns-list label {

@@ -188,6 +188,7 @@ export const ConfiguredViewTableRow = memo(function ConfiguredViewTableRow(props
       busy={pending}
       href={buildNoteWebHref(publicWorkspaceRef(row.ref))}
       onOpen={({ beside }) => props.onOpenRow(row, beside ? "beside" : "activate")}
+      shortcuts={`Enter ArrowUp ArrowDown X F2${props.reorderEnabled ? " Alt+ArrowUp Alt+ArrowDown" : ""}`}
       wrap={props.wrapTitles}
       detail={(props.summaryField && summary) || undefined}
       mark={

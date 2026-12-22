@@ -147,10 +147,12 @@ export type ItemTarget = {
   href?: string;
   /** Opens the full record. In a list with a leaf, a plain click selects instead. */
   onOpen?: (options: { beside: boolean }) => void;
+  /** Keys the caller handles on the title, in `aria-keyshortcuts` form, such as "Alt+ArrowUp". */
+  shortcuts?: string;
 };
 
 /** What a row and a card share: whether the record is open, and what its title does. */
-function useItem({ id, href, onOpen }: ItemTarget, title: ReactNode) {
+function useItem({ id, href, onOpen, shortcuts }: ItemTarget, title: ReactNode) {
   const { selected, select } = useContext(LedgerContext);
   const current = useSyncExternalStore(selected.subscribe, () => selected.get() === id);
 
@@ -172,6 +174,7 @@ function useItem({ id, href, onOpen }: ItemTarget, title: ReactNode) {
     tabIndex: select && !current ? -1 : 0,
     onClick,
     "aria-current": current && select ? ("true" as const) : undefined,
+    "aria-keyshortcuts": shortcuts,
     children: title,
   };
 
@@ -190,6 +193,7 @@ export function Card({
   id,
   href,
   onOpen,
+  shortcuts,
   title,
   busy,
   draggable,
@@ -207,7 +211,7 @@ export function Card({
   /** Lays the card out around its title. */
   children: (title: ReactNode) => ReactNode;
 }) {
-  const { open, link } = useItem({ id, href, onOpen }, title);
+  const { open, link } = useItem({ id, href, onOpen, shortcuts }, title);
 
   return (
     <article
@@ -254,6 +258,7 @@ export function Row({
   wrap = false,
   href,
   onOpen,
+  shortcuts,
   busy,
   actions,
   className,
@@ -262,7 +267,7 @@ export function Row({
 }: RowProps) {
   const { columns } = useContext(LedgerContext);
   const { span, cells } = layCells(columns, children);
-  const { open, link } = useItem({ id, href, onOpen }, title);
+  const { open, link } = useItem({ id, href, onOpen, shortcuts }, title);
 
   return (
     <div
