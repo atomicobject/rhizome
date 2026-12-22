@@ -3,6 +3,7 @@
 // caret steps over and Backspace removes whole.
 import {
   Annotation,
+  type ChangeSet,
   Compartment,
   EditorSelection,
   type EditorState,
@@ -28,7 +29,7 @@ export type DraftChip = {
 /** A change the store made, which the field shows but does not send back. */
 export const fromStore = Annotation.define<boolean>();
 
-/** Store changes start a new undo history, as a textarea's value does. */
+/** Reconfigured to start a new undo history. */
 export const historySlot = new Compartment();
 
 /**
@@ -160,6 +161,16 @@ export function storeChange(state: EditorState, text: string) {
       );
 
   return { changes, selection };
+}
+
+export function onlyInserts(changes: ChangeSet) {
+  let only = true;
+
+  changes.iterChangedRanges((from, to) => {
+    if (to > from) only = false;
+  });
+
+  return only;
 }
 
 /** The composer's message field, as its callers reach it. */

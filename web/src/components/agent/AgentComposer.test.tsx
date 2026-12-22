@@ -1,4 +1,4 @@
-import { undo } from "@codemirror/commands";
+import { redo, undo } from "@codemirror/commands";
 import { createRef } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -151,6 +151,30 @@ describe("AgentComposer", () => {
     });
     expect(draftText(field)).toBe("Read 📎 a.txt [1]");
     expect(within(field).getByRole("button", { name: "Citation 1: a.txt" })).toBeVisible();
+  });
+
+  it("undoes an uploaded file and then the typing before it, but not a removed file", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonReply({ name: "a.txt", size: 1, path: ".rhizome/agent/attachments/id/a.txt" }),
+    );
+    renderWithQueryClient(<AgentComposer {...props} />);
+    const field = screen.getByRole("textbox", { name: "Message" });
+    const step = (command: typeof undo) => act(() => void command(draftView(field)));
+
+    typeDraft(field, "Read ");
+    fireEvent.paste(field, { clipboardData: { files: [new File(["x"], "a.txt")] } });
+    await within(field).findByRole("button", { name: "Citation 1: a.txt" });
+    step(undo);
+    expect(draftText(field)).toBe("Read ");
+    step(undo);
+    expect(draftText(field)).toBe("");
+    step(redo);
+    step(redo);
+    fireEvent.click(within(field).getByRole("button", { name: "Citation 1: a.txt" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(draftText(field)).toBe("Read ");
+    step(undo);
+    expect(draftText(field)).toBe("Read ");
   });
 
   it("leaves the caret where the person moved it while a file uploaded", async () => {

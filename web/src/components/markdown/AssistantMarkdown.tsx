@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { type ComponentProps, createContext, memo, useContext } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -51,6 +51,16 @@ function fileTarget(href: string): FileTarget | null {
 
 const REMARK_PLUGINS = [remarkGfm];
 
+/** Whether the text is already inside a link, which cannot hold another. */
+const InLink = createContext(false);
+
+function Code({ children, ...props }: ComponentProps<"code">) {
+  const linked = useContext(InLink);
+  const file = !linked && isString(children) && !props.className ? repoPath(children) : null;
+
+  return file ? <FileLink {...file} /> : <code {...props}>{children}</code>;
+}
+
 const COMPONENTS: Components = {
   a: ({ node: _node, href, children, ...props }) => {
     const target = fileTarget(href ?? "");
@@ -58,7 +68,7 @@ const COMPONENTS: Components = {
     if (!target)
       return (
         <a {...props} href={href}>
-          {children}
+          <InLink value={true}>{children}</InLink>
         </a>
       );
 
@@ -70,15 +80,11 @@ const COMPONENTS: Components = {
       <FileLink {...target} />
     ) : (
       <AppLink {...props} href={target.href}>
-        {children}
+        <InLink value={true}>{children}</InLink>
       </AppLink>
     );
   },
-  code: ({ node: _node, children, ...props }) => {
-    const file = isString(children) && !props.className ? repoPath(children) : null;
-
-    return file ? <FileLink {...file} /> : <code {...props}>{children}</code>;
-  },
+  code: ({ node: _node, ...props }) => <Code {...props} />,
   table: ({ node: _node, ...props }) => (
     <div className="assistant-table">
       <table {...props} />

@@ -3,6 +3,9 @@ package agentchat
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -76,4 +79,25 @@ func TestATurnThatDisconnectsAfterItsErrorStillReportsItsEnd(t *testing.T) {
 	require.Equal(t, []string{string(harness.EventTurnCompleted)}, eventTypes(later), "the error is not repeated")
 	require.Equal(t, statusFailed, later[0].Result.Status)
 	require.Contains(t, later[0].Result.TurnID, "turn-1")
+}
+
+func TestRetryRefusesAMessageWhoseAttachmentIsGone(t *testing.T) {
+	chat := newUnnamedChat(t)
+	file, err := chat.service.SaveAttachment("notes.pdf", strings.NewReader("contents"))
+	require.NoError(t, err)
+	chat.fake.session.turnResults <- errors.New("boom")
+	chat.settled(t)
+	_, err = chat.service.Submit(chat.ctx, chat.sessionID, SendMessageRequest{Content: "Read [1].", Citations: []Citation{{
+		ID: "c1", Number: 1, Kind: "file", Label: "notes.pdf", CapturedAt: time.Now().UTC().Format(time.RFC3339),
+		Source: CitationSource{Kind: "file", Title: "notes.pdf", Path: file.Path},
+	}}})
+	require.NoError(t, err)
+	receive(t, chat.fake.session.turns)
+	chat.fake.session.turnResults <- errors.New("boom")
+	chat.settled(t)
+
+	require.NoError(t, os.Remove(filepath.Join(chat.vaultPath, file.Path)))
+	_, err = chat.service.Retry(chat.ctx, chat.sessionID, "")
+	require.ErrorContains(t, err, "Attachment notes.pdf is no longer available. Attach it again.")
+	require.False(t, chat.service.turnRunning(chat.sessionID))
 }

@@ -131,6 +131,7 @@ func TestChatCitationsThroughHTTP(t *testing.T) {
 	require.True(t, strings.HasSuffix(prompt, "[/Rhizome citations]\n\nIs [2] still current?"))
 	call(http.MethodPost, messages, citedMessage, "", http.StatusAccepted)
 	call(http.MethodPost, messages, strings.Replace(citedMessage, "still current", "current", 1), "", http.StatusConflict)
+	call(http.MethodPost, "/api/agent/sessions/"+chat+"/retry", `{"turnId":"`+strings.Repeat("x", 8<<10)+`"}`, "", http.StatusBadRequest)
 	call(http.MethodPost, messages, strings.Replace(citedMessage, `"kind":"quote","label":"Decisions",`, `"kind":"quote","label":"Decisions","inspection":{},`, 1), "", http.StatusBadRequest)
 	require.Empty(t, fake.prompts, "a replayed send starts no turn")
 

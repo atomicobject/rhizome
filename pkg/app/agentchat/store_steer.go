@@ -145,6 +145,9 @@ func (s *Store) QueueRetry(ctx context.Context, sessionID, turnID string) (turnR
 		if err != nil {
 			return err
 		}
+		if err := s.checkAttachments(msg.Citations); err != nil {
+			return err
+		}
 		turn = turnRecord{id: newID("turn"), sessionID: sessionID, trigger: last.trigger, status: statusQueued, message: msg}
 		// Any earlier try that reached the agent may have done part of the work.
 		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agent_turns

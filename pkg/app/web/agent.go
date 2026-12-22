@@ -186,7 +186,7 @@ func (s *Server) handleAgentSessionByID(w http.ResponseWriter, r *http.Request) 
 	case r.Method == http.MethodPost && action == "retry":
 		defer r.Body.Close()
 		var req agentchat.RetryRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}

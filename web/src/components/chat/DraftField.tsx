@@ -2,7 +2,13 @@
 // a small CodeMirror editor whose text is the draft's, exactly as it is sent.
 // Each recognized skill and each inserted reference shows in the text as one
 // inline chip, which opens its description or the citation's details.
-import { history, historyKeymap, insertNewline, standardKeymap } from "@codemirror/commands";
+import {
+  history,
+  historyKeymap,
+  insertNewline,
+  isolateHistory,
+  standardKeymap,
+} from "@codemirror/commands";
 import { Compartment, EditorState, type Extension, Prec } from "@codemirror/state";
 import { EditorView, keymap, placeholder as placeholderText } from "@codemirror/view";
 import { type ReactNode, type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
@@ -31,6 +37,7 @@ import {
   drawChips,
   fromStore,
   historySlot,
+  onlyInserts,
   storeChange,
 } from "./draftEditor";
 import { InlineChip, type InlineChipKind } from "./InlineChip";
@@ -274,14 +281,19 @@ export function DraftField({
 
     if (!view || !looks.current) return;
 
-    // Another draft, or a change from the store, starts a new undo history.
     if (shown.current.key !== draftKey || view.state.doc.toString() !== draft.text) {
+      const change = storeChange(view.state, draft.text);
+      // A picked skill or an uploaded file can be undone. Another draft, a
+      // send, or a removed citation cannot, so each starts a new history.
+      const undoable = shown.current.key === draftKey && onlyInserts(change.changes);
+
       view.dispatch({
-        ...storeChange(view.state, draft.text),
-        annotations: fromStore.of(true),
-        effects: historySlot.reconfigure([]),
+        ...change,
+        annotations: [fromStore.of(true), isolateHistory.of("full")],
+        effects: undoable ? [] : historySlot.reconfigure([]),
       });
-      view.dispatch({ effects: historySlot.reconfigure(history()) });
+
+      if (!undoable) view.dispatch({ effects: historySlot.reconfigure(history()) });
       shown.current.key = draftKey;
       // The new text can drop chips that the new draft has too.
       shown.current.chips = "";
