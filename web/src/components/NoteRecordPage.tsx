@@ -246,7 +246,7 @@ export function recordContext({
         workspace,
         selectWorkspaceRelationGroups(workspace, workspace.focusedNodeId),
         typeLabel,
-        NO_FIELDS,
+        null,
       ).from
     : [];
 

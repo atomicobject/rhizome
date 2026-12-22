@@ -22,6 +22,17 @@
   white-space: nowrap;
 }
 
+/* In a narrow line the folder's own name is cut too, once the path before it is gone. */
+.ontology-pane__toolbar-path .middle-truncate__head {
+  flex-shrink: 1000;
+}
+
+.ontology-pane__toolbar-path .middle-truncate__tail {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* A view presenting the note fills these from its header chrome
    (ViewHeaderChrome): a subtitle after the type, and its actions after the
    view switcher. Empty, they take no room. */
@@ -365,6 +376,12 @@
 @container note-main (min-width: 560px) {
   .ontology-pane:not(.is-editing) .ontology-identity__row {
     flex-wrap: nowrap;
+  }
+
+  /* While editing, the editors may take a second line, but not for the sake of a long path. */
+  .ontology-identity__row > .ontology-pane__toolbar-path {
+    flex: 1000 1 120px;
+    max-width: max-content;
   }
 }
 

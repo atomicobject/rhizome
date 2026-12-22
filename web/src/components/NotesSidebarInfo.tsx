@@ -14,8 +14,6 @@ function materialsLabel(label: string): string {
   return owner ? `${owner[0].toUpperCase()}${owner.slice(1)} materials` : label;
 }
 
-const NONE: ReadonlySet<string> = new Set();
-
 /**
  * What a note is connected to: its workspace's other notes, the notes that
  * link to it, the ones it links to, and its problems. The page itself is not
@@ -52,7 +50,7 @@ export function NotesSidebarInfo({
     );
 
     return {
-      ...noteLinks(workspace, groups, typeLabel, factsShown ? facts : NONE),
+      ...noteLinks(workspace, groups, typeLabel, factsShown ? facts : null),
       onPage: factsShown && facts.size > 0,
     };
   }, [factsShown, typeLabel, workspace]);

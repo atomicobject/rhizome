@@ -180,10 +180,8 @@
   font-weight: 400;
 }
 
-/* The leaf's foot has the record's own Edit fields. */
-.notes-shell__frame:has(
-    [role="tabpanel"]:not([hidden], [aria-hidden="true"]) .record-page .rz-leaf-foot
-  )
+/* The leaf's foot has the record's own Edit fields, also before it has loaded. */
+.notes-shell__frame:has([role="tabpanel"]:not([hidden], [aria-hidden="true"]) .record-page)
   .notes-shell__tabs-row
   .ontology-edit-toggle {
   display: none;

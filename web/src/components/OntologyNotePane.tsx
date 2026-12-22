@@ -2241,8 +2241,9 @@ export function OntologyNotePane({
               {done ? "Reopen" : "Mark done"}
             </LeafAction>
           )}
-          {!readOnlyReason && onStartEditing && (
-            <LeafAction icon={<Pencil />} shortcut="F" onClick={onStartEditing}>
+          {/* It stays while editing, or a second click would meet the next action. */}
+          {!readOnlyReason && (onStartEditing || editing) && (
+            <LeafAction icon={<Pencil />} shortcut="F" disabled={editing} onClick={onStartEditing}>
               <span>
                 Edit<span className="record-page__wide"> fields</span>
               </span>

@@ -105,12 +105,16 @@ export type NoteLinks = {
   code: InfoRow[];
 };
 
-/** A note's links, each other note once. `facts` are the relation fields its page already shows. */
+/**
+ * A note's links, each other note once. `facts` are the relation fields its page
+ * already shows, as it does the file and records around a record. Null when the
+ * page shows neither.
+ */
 export function noteLinks(
   workspace: NodeWorkspace,
   groups: NoteWorkspaceGroup[],
   typeLabel: TypeLabelFn,
-  facts: ReadonlySet<string>,
+  facts: ReadonlySet<string> | null,
 ): NoteLinks {
   const path = workspace.node?.notePath || workspace.content?.path || "";
   const listed = groups.filter((group) => !group.navigation);
@@ -118,7 +122,9 @@ export function noteLinks(
   const items = [
     ...listed.filter((group) => !isCodeGroup(group)).flatMap((group) => group.items || []),
     ...sectionLinks(workspace, path),
-  ].sort((a, b) => Number(Boolean(b.structural)) - Number(Boolean(a.structural)));
+  ]
+    .filter((item) => !facts || item.provenance !== "containment")
+    .sort((a, b) => Number(Boolean(b.structural)) - Number(Boolean(a.structural)));
 
   const from = new Map<string, InfoRow>();
   const to = new Map<string, InfoRow>();
@@ -141,7 +147,7 @@ export function noteLinks(
   for (const [target, row] of to) {
     const names = relations.get(row);
 
-    if (from.has(target) || (names && [...names].every((name) => facts.has(name))))
+    if (from.has(target) || (names && [...names].every((name) => facts?.has(name))))
       to.delete(target);
   }
 

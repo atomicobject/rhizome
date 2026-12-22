@@ -23,6 +23,35 @@ describe("NotesSidebarInfo", () => {
     expect(onOpen).toHaveBeenCalledWith("docs/playground/pizza-party-2026.md#item-1030", "stack");
   });
 
+  it("leaves the file around a record and the records in it to the page that shows them", () => {
+    const workspace = workspaceWithEmbeddedRelation();
+    const held = { kind: "embedded", provenance: "containment", structural: true };
+    workspace.relations = [
+      {
+        key: "structural",
+        label: "Structural relations",
+        items: [
+          { ...held, path: "s.yaml", title: "services", relationName: "parent" },
+          {
+            ...held,
+            path: "s.yaml",
+            anchor: "a",
+            title: "Job A",
+            relationName: "children",
+            direction: "outgoing",
+          },
+        ],
+      },
+    ];
+
+    const { rerender } = render(<NotesSidebarInfo workspace={workspace} onOpen={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "services" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Job A" })).toBeVisible();
+
+    rerender(<NotesSidebarInfo workspace={workspace} onOpen={vi.fn()} factsShown />);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("lists each other note once, with what it is and the field that links it", () => {
     const workspace = workspaceWithEmbeddedRelation();
     workspace.relations = [
