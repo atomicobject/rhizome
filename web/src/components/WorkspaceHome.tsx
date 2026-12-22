@@ -103,7 +103,8 @@ export function WorkspaceHome(props: ViewRuntimeProps) {
     services,
     route,
     now: Date.now(),
-    go: (next, replace = false) => navigate(homeHref(next), replace),
+    // A held key reports late; by then the URL may be another tab's.
+    go: (next, replace = false) => active && navigate(homeHref(next), replace),
     open: (path, { beside }) => {
       services.onOpenNote(path, beside ? "beside" : "activate");
 

@@ -927,6 +927,7 @@ export function searchWorkspace(
     folder?: string | null;
     limit?: number;
     continuationToken?: string | null;
+    preview?: boolean;
   } = {},
   requestOptions: RequestOptions = {},
 ) {
@@ -942,6 +943,8 @@ export function searchWorkspace(
   if (options.folder) params.set("folder", options.folder);
 
   if (options.continuationToken) params.set("continuationToken", options.continuationToken);
+
+  if (options.preview) params.set("preview", "true");
 
   return fetchJSON<WorkspaceSearchResponse>(
     `/api/v1/search?${params.toString()}`,

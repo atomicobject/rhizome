@@ -26,6 +26,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/embedindex"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
+	"github.com/atomicobject/rhizome/pkg/search/semantic"
 	"github.com/atomicobject/rhizome/pkg/sqliteutil"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
@@ -110,6 +111,10 @@ type LiveRuntime struct {
 	codeEmbStore    atomic.Pointer[embsqlite.CodeStore]
 	codeEmbProvider atomic.Pointer[embeddings.Provider]
 
+	// What queries embed with; indexing uses the providers above directly.
+	noteQueries atomic.Pointer[semantic.RecentQueries]
+	codeQueries atomic.Pointer[semantic.RecentQueries]
+
 	// Syncers for leader work (created when capabilities are ready)
 	noteSyncer atomic.Pointer[embedindex.NoteSyncer]
 	codeSyncer atomic.Pointer[embedindex.Syncer]
@@ -120,6 +125,16 @@ type LiveRuntime struct {
 	// hash-confirmed each note against its row (live_sync.go).
 	sourcesMu       sync.Mutex
 	verifiedSources map[string]sourceWitness
+	// discovery and storedSources let an unchanged vault prove its currency
+	// without repeating the note walk or reloading every row (live_sync.go).
+	discovery     obsidian.Discovery
+	storedSources atomic.Pointer[storedSources]
+	// sourceChecks numbers currency checks as they start; cleanSourceCheck is
+	// the last one that found nothing to apply.
+	sourceChecks     atomic.Uint64
+	sourceCheckOnce  sync.Once
+	sourceCheckSlot  chan struct{}
+	cleanSourceCheck uint64
 
 	// Embeddings config (for syncer creation)
 	embCfg            atomic.Pointer[embeddings.Config]

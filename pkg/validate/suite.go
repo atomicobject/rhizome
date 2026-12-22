@@ -3,6 +3,7 @@ package validate
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -73,6 +74,11 @@ func RunSuiteOncePrepared(ctx context.Context, opts ScanOptions, preparedRuntime
 	start := time.Now()
 	executionCtx := *runCtx
 	executionCtx.unresolvedLinks = &sharedUnresolvedLinkScan{}
+	if slices.Contains(checks, CheckBrokenLinks) || slices.Contains(checks, CheckPlaceholderLinks) {
+		historyCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		executionCtx.unresolvedLinks.history = startLinkHistory(historyCtx, runCtx.VaultDef.BasePath())
+	}
 	if len(opts.postcheckPaths) > 0 {
 		executionCtx.postcheckPaths = make(map[string]struct{}, len(opts.postcheckPaths))
 		for _, notePath := range opts.postcheckPaths {
@@ -80,6 +86,10 @@ func RunSuiteOncePrepared(ctx context.Context, opts ScanOptions, preparedRuntime
 		}
 	}
 	if checksNeedValidationRunSnapshot(checks) {
+		if preparedRuntime != nil && preparedRuntime.Store != nil {
+			// A failed lookup only costs speed, so the capture goes on without it.
+			executionCtx.acceptedSources, _ = runCtx.NoteMetadata.AcceptedSourceHashes(ctx, preparedRuntime.Store)
+		}
 		snapshotCtx := executionCtx
 		// Other checks still need whole-vault candidate and source inventories.
 		if len(checks) != 1 || checks[0] != CheckOntology {

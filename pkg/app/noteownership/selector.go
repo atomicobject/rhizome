@@ -55,11 +55,18 @@ func CompileSelector(input SelectorInput) (Selector, error) {
 		mode = notediscovery.CollectionVault
 	}
 	matcher := obsidian.LoadVaultIgnoreMatcher(vaultPaths.Root(), input.VaultDefinition.Excludes)
+	hard := obsidian.LoadVaultHardIgnoreMatcher(vaultPaths.Root())
 	pathCase := vaultPaths.Case()
 	plan, err := notediscovery.Compile(notediscovery.Config{
 		Mode: mode, Includes: input.VaultDefinition.Includes, Registry: input.Registry,
-		Ignore: func(rel paths.RelPath) bool { return matcher.IsIgnored(rel.String(), false) },
-		Case:   pathCase,
+		Ignore: func(rel paths.RelPath) bool {
+			// System context notes bypass user excludes, as in obsidian.DiscoverFiles.
+			if ignore.IsSystemContextPath(rel.String()) {
+				return ignore.IsDefaultInfrastructurePath(rel.String()) || hard.IsIgnored(rel.String(), false)
+			}
+			return matcher.IsIgnored(rel.String(), false)
+		},
+		Case: pathCase,
 	})
 	if err != nil {
 		return Selector{}, err
@@ -128,7 +135,8 @@ func (s Selector) traversalEligible(path paths.RelPath) bool {
 			return false
 		}
 	}
-	return hidden == "" || s.explicitlyIncludesFile(hidden, path.String())
+	return hidden == "" || s.explicitlyIncludesFile(hidden, path.String()) ||
+		ignore.IsSystemContextPath(path.String()) && s.explicitlyIncluded(hidden)
 }
 
 func (s Selector) skipDirectory(abs string, name string) (bool, error) {

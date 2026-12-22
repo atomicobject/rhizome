@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- Much of Rhizome is faster, most of all on large vaults and repositories:
+  - Search shows matches on your words right away and adds related results when they are ready. Changing a search's scope or filters answers faster, and a search without a network no longer pauses for about three seconds.
+  - The first index of a large code repository is several times faster. Repositories with symlinked notes, or `CONTEXT.md` files outside the note folders, no longer redo most of their index on every start.
+  - `rzm validate`, `rzm agent validate`, and validation fixes finish several times faster. Agent queries answer faster, especially when several run at once.
+  - Marking a record done or reopening it updates the page as soon as you click. On macOS, saving waits for the drive once instead of at every step.
+  - Explorer opens faster, Agentic Engineering's Home and Work lists settle sooner, and views that read many records respond faster. Reopening Rhizome from another device no longer downloads the app again.
+- Choosing two records in a list quickly and then opening a tab no longer closes that tab.
 - Rhizome's views have a new design. Pages that list records show the list on a faint sheet with the open record beside it, so you can read one record after another without losing your place. J, K, and the arrow keys move through the list, Enter opens the full record, and Escape returns to the list. The record's pane has a width you can drag, and in a narrow window it becomes a page over the list with a Back button.
 - All notes opens on one list: what needs a look, where you left off, what changed, and every type and folder, with the open note beside it. Briefing, Overview, Trace, and Sections work the same way. Each Briefing starts with the answer, and a group opens on its Briefing only when two or more of its types hold notes.
 - Notes, and the records inside them, read as one page. Each fact shows once, fields with nothing in them share one line, and metadata such as `assignee::` reads as words. A story or an action item opens beside the note's other records.

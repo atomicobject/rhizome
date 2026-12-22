@@ -43,28 +43,7 @@ func (s *Store) ReferrerPathsBySymbolRefs(ctx context.Context, refs []codeanchor
 		}
 		_ = stmt.Close()
 
-		for _, query := range []string{
-			`
-				INSERT OR IGNORE INTO temp_symbol_ref_matches(key, target_id)
-				SELECT t.key, dst.target_id
-				FROM temp_symbol_refs t
-				JOIN intel_symbol_ref_targets dst
-				  ON t.pkg = ''
-				 AND dst.dst_lang = t.lang
-				 AND dst.dst_name = t.name
-				 AND dst.dst_member = t.member
-			`,
-			`
-				INSERT OR IGNORE INTO temp_symbol_ref_matches(key, target_id)
-				SELECT t.key, dst.target_id
-				FROM temp_symbol_refs t
-				JOIN intel_symbol_ref_targets dst
-				  ON t.pkg != ''
-				 AND dst.dst_lang = t.lang
-				 AND dst.dst_fqn = t.fqn
-				 AND dst.dst_member = t.member
-			`,
-		} {
+		for _, query := range symbolRefMatchSQL {
 			if _, err := tx.ExecContext(ctx, query); err != nil {
 				return err
 			}

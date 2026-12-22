@@ -58,21 +58,11 @@ func (i Indexer) loadAuthoredSourceIdentities(ctx context.Context, vaultDef obsi
 		return nil, err
 	}
 	pathsList = dedupeStrings(pathsList)
-	_, isDiskReader := noteMgr.(*obsidian.Note)
-	var vaultPaths paths.VaultPaths
-	canStreamDisk := false
-	if isDiskReader {
-		if vp, vpErr := paths.NewVaultPaths(vaultDef.BasePath()); vpErr == nil && vp.Root() != "" {
-			vaultPaths = vp
-			canStreamDisk = true
-		}
-	}
+	resolveDisk := diskNoteResolver(vaultDef, noteMgr)
 	identities, err := loadBoundedWithState(ctx, len(pathsList), newIdentityStreamState, func(index int, state *identityStreamState) (authoredSourceIdentity, error) {
 		notePath := pathsList[index]
-		if canStreamDisk {
-			if abs, ok := resolveDiskNotePath(vaultPaths, vaultDef, notePath); ok {
-				return streamDiskAuthoredSourceIdentity(formats, notePath, abs, needModTime, state)
-			}
+		if abs, ok := resolveDisk(notePath); ok {
+			return streamDiskAuthoredSourceIdentity(formats, notePath, abs, needModTime, state)
 		}
 		return readAuthoredSourceIdentity(formats, vaultDef, noteMgr, notePath, needModTime, state)
 	})
@@ -81,6 +71,20 @@ func (i Indexer) loadAuthoredSourceIdentities(ctx context.Context, vaultDef obsi
 	}
 	sortAuthoredSourceIdentities(identities)
 	return identities, nil
+}
+
+// diskNoteResolver resolves the vault root once for a batch of direct
+// filesystem reads. It reports false for any other reader, and for paths whose
+// admission or error text the reader itself must decide.
+func diskNoteResolver(vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader) func(string) (paths.AbsPath, bool) {
+	if _, ok := noteMgr.(*obsidian.Note); ok {
+		if vaultPaths, err := paths.NewVaultPaths(vaultDef.BasePath()); err == nil && vaultPaths.Root() != "" {
+			return func(notePath string) (paths.AbsPath, bool) {
+				return resolveDiskNotePath(vaultPaths, vaultDef, notePath)
+			}
+		}
+	}
+	return func(string) (paths.AbsPath, bool) { return "", false }
 }
 
 func resolveDiskNotePath(vaultPaths paths.VaultPaths, cfg obsidian.VaultDefinition, notePath string) (paths.AbsPath, bool) {
