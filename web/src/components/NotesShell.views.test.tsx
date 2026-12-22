@@ -357,6 +357,16 @@ describe("NotesShell configured views", () => {
       ],
     });
     http.json("GET", "/api/v1/search", { matches: [], total: 0 });
+    // The folder list opens on its first note.
+    http.json("GET", "/api/v1/nodes/preview", {
+      ref: "Notes/plan.md",
+      path: "Notes/plan.md",
+      title: "Plan",
+      format: "markdown",
+      fragmentResolved: true,
+      fields: [],
+      hasIssues: false,
+    });
 
     const frame = (title: string) =>
       document.querySelector<HTMLIFrameElement>(`iframe[title="${title}"]`);

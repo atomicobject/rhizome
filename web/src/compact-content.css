@@ -38,9 +38,7 @@
     overflow-wrap: anywhere;
   }
 
-  .search-workspace__result-source > .middle-truncate,
-  .middle-truncate.ontology-pane__toolbar-path > span,
-  .search-workspace__result-source .middle-truncate > span {
+  .middle-truncate.ontology-pane__toolbar-path > span {
     display: inline;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -49,7 +47,6 @@
   .markdown,
   .body-narrative,
   .ontology-pane__title,
-  .search-workspace__result,
   .chat-message,
   .agent-message,
   .task-head,
@@ -111,8 +108,7 @@
   .draft-field > :is(textarea, .draft-field__layer),
   .markdown-editor .cm-content,
   .configured-view__search,
-  .configured-view__filter-row :is(input, select),
-  .search-workspace__filters input {
+  .configured-view__filter-row :is(input, select) {
     font-size: 16px;
   }
 
@@ -230,7 +226,6 @@
   .configured-view__filter-row :is(select, input, button),
   .configured-card__move,
   .configured-card__move-menu button,
-  .search-workspace__filters :is(input, select),
   .task-back,
   .task-table__open {
     min-height: 44px;
