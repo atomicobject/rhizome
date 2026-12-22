@@ -255,6 +255,9 @@ const NOT_YET =
   /\b(?:if|until|unless|once|whether|without|not|never|nobody)\b|n['’]t\b|\b(?:awaiting|waiting|pending|needs?|requires?|requested|requesting|seeking|please)\b[^,]*$|\b(?:when(?:ever)?|before|after|to|must|should|will|would|can|may|could|no)(?: [\w'’]+){0,3} $/i;
 // Right after the act, these make it conditional.
 const ONLY_IF = /^(?:,? [\w'’-]+){0,6},? (?:if|once|unless|until|provided|pending|subject to)\b/i;
+/** The inline field holding a link or a name, alone or before a date or a note: "Ada Lovelace, 2026-12-01". */
+const NAMED_APPROVER =
+  /plan-approved-by::[ \t]*(?=\[\[|[A-Z][\w.'’-]*(?: [A-Z][\w.'’-]*)*(?:[ \t]*(?:[,.;(]|$)| (?:on|in|at|via|\d)))/gm;
 /** "No further approval needed", "without another approval stop": the approval already given is enough. */
 const NO_MORE =
   /\b(?:no|without)(?: any)? (?:further|another|additional|more|separate) (?:approvals?|sign-?offs?|go[- ]ahead)\b/gi;
@@ -269,7 +272,7 @@ const NOT_APPROVED = new RegExp(
     "\\b(awaiting|waiting|pending|needs?|requires?|until|without)\\b[^.;]*\\b(approv|authori[sz]|sign-?off|go[- ]ahead)",
     "\\bapproval( is| was| still| remains)* (pending|requested|outstanding|needed|required)\\b",
     "(\\b(not|never)|n['’]t)( yet)? (grant|giv)(e|ed|en|ing)?\\b[^.;]*\\b(approv|sign-?off|go[- ]ahead)",
-    "\\bapproved by (<|_|(tbd|todo|no one|nobody|none|not|awaiting|waiting|pending|unset|unknown)\\b)",
+    "\\bapproved by (<|_|(tbd|todo|to be|ask|no one|nobody|none|not|requested|awaiting|waiting|pending|unset|unknown)\\b)",
   ].join("|"),
   "i",
 );
@@ -285,7 +288,7 @@ export function approvalStated(text) {
     .join("\n")
     .replace(/(?<!`)(`+)(?!`)(?!plan-approved-by)[\s\S]*?(?<!`)\1(?!`)/g, "")
     // The field name is not an approval; the field with a name in it is.
-    .replace(/plan-approved-by::\s*(?=\[\[|[A-Z][a-z])/g, "Approved by ")
+    .replace(NAMED_APPROVER, "Approved by ")
     .replace(/plan-approved-by/gi, "");
   if (NOT_APPROVED.test(t.replace(/\s+/g, " ").replace(NO_MORE, ""))) return false;
   return t
