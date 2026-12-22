@@ -250,7 +250,11 @@ func (p *voyageProvider) shouldSplit(ctx context.Context, err error) bool {
 // name could not be looked up, or the system refused the connection.
 func connectionImpossible(err error) bool {
 	var dns *net.DNSError
-	return errors.As(err, &dns) || errors.Is(err, fs.ErrPermission)
+	if errors.As(err, &dns) {
+		return true
+	}
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial" && errors.Is(op, fs.ErrPermission)
 }
 
 func shouldSplitVoyageBatchError(ctx context.Context, err error) bool {

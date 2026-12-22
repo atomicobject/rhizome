@@ -374,7 +374,10 @@ func TestVoyageDoesNotWaitWhenNoConnectionIsPossible(t *testing.T) {
 	}{
 		"name lookup refused":      {&net.DNSError{Err: refused.Error(), Name: "provider.invalid"}, 1, 0},
 		"connection refused by OS": {refused, 1, 0},
-		"other transport failure":  {errors.New("http2: server sent GOAWAY"), 3, 2},
+		"permission lost after connecting": {
+			&net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.EPERM)}, 3, 2,
+		},
+		"other transport failure": {errors.New("http2: server sent GOAWAY"), 3, 2},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
