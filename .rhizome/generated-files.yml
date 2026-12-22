@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.60.0
   channel: dev
-  commit: d61e20cf8
+  commit: 5aaafbe8c
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -150,7 +150,7 @@ written:
   .rhizome/modules/agentic-engineering/views/delivery/branch-effort.tsx: 75cce86ba0b44534
   .rhizome/modules/agentic-engineering/views/delivery/branch-effort.yaml: 6c351c8c2ef73b0d
   .rhizome/modules/agentic-engineering/views/delivery/compare.tsx: c80346966e7c75a7
-  .rhizome/modules/agentic-engineering/views/delivery/data.tsx: b54151d8218f671b
+  .rhizome/modules/agentic-engineering/views/delivery/data.tsx: 5cd47bd3114a6efe
   .rhizome/modules/agentic-engineering/views/delivery/decisions.tsx: bd6019ffab45fbf2
   .rhizome/modules/agentic-engineering/views/delivery/decisions.yaml: 12f64191bb458a81
   .rhizome/modules/agentic-engineering/views/delivery/delivery.css: c79edd9f6ca50953
@@ -163,7 +163,7 @@ written:
   .rhizome/modules/agentic-engineering/views/delivery/home.tsx: 903c8718e33b359e
   .rhizome/modules/agentic-engineering/views/delivery/home.yaml: d50f51fef763e1c3
   .rhizome/modules/agentic-engineering/views/delivery/inflight.tsx: 40d52b068f5e8b7f
-  .rhizome/modules/agentic-engineering/views/delivery/leaves.tsx: dfe855770077aa2f
+  .rhizome/modules/agentic-engineering/views/delivery/leaves.tsx: 2c30390ffa190c34
   .rhizome/modules/agentic-engineering/views/delivery/lib/answers.mjs: bb2de9bb976900e6
   .rhizome/modules/agentic-engineering/views/delivery/lib/chart.tsx: a011241fe0b35cdb
   .rhizome/modules/agentic-engineering/views/delivery/lib/model.mjs: 86ac94f65f379ee9
@@ -197,7 +197,7 @@ written:
   .rhizome/modules/agentic-engineering/views/delivery/stories.tsx: e664a208a970c5c5
   .rhizome/modules/agentic-engineering/views/delivery/trace.tsx: 112dcb5cb40b5b9c
   .rhizome/modules/agentic-engineering/views/delivery/trace.yaml: 4f8d52eeef8cd4be
-  .rhizome/modules/agentic-engineering/views/delivery/upkeep.tsx: 2f6c657177c56857
+  .rhizome/modules/agentic-engineering/views/delivery/upkeep.tsx: c1cb9b242ace25fb
   .rhizome/modules/agentic-engineering/views/delivery/upkeep.yaml: ec3b388f6fcb07d7
   .rhizome/modules/agentic-engineering/views/delivery/work.tsx: 76be4b0e2ad669a5
   .rhizome/modules/agentic-engineering/views/delivery/work.yaml: d0fc4040e19e7bcd

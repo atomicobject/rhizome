@@ -11,7 +11,10 @@ import {
 } from "./lib/model.mjs";
 import { listed, reasonOf } from "./lib/answers.mjs";
 
-export type Context = ReturnType<typeof buildContext>;
+export type Context = ReturnType<typeof buildContext> & {
+  /** Branches and pull requests are from the last answer: enough to place a record, not to act on it. */
+  lastRead?: boolean;
+};
 export type Portfolio = ReturnType<typeof normalizePortfolio>;
 export type Effort = Context["efforts"][number];
 export type Spec = Portfolio["specs"][number];
@@ -181,8 +184,8 @@ export function useDelivery(
     liveEvery?: number;
     history?: boolean;
     /**
-     * Place records by the last live answer until the fresh one lands. For lists: a record's page
-     * says what to do next, such as merge, so it waits.
+     * Place records by the last live answer until the fresh one lands. For lists: a page
+     * that says what to do next, such as merge or settle, waits.
      */
     last?: boolean;
     /** False when the page says what Git and pull requests it read in a block of its own. */
@@ -192,9 +195,14 @@ export function useDelivery(
   const { query, portfolio, notices: partial, leftOut, owedReason } = usePortfolio();
   const live = useLive(options.live ?? true, options.liveEvery, options.last);
   const history = useHistory(options.history ?? false);
+  const lastRead = live.read.pending && live.live !== null;
   const ctx = useMemo(
-    () => (portfolio ? buildContext(portfolio, live.live, history.history, { owedReason }) : null),
-    [portfolio, live.live, history.history, owedReason],
+    (): Context | null =>
+      portfolio && {
+        ...buildContext(portfolio, live.live, history.history, { owedReason }),
+        lastRead,
+      },
+    [portfolio, live.live, history.history, owedReason, lastRead],
   );
   const notices: string[] = [...partial];
   const unread = ctx && !ctx.reads.owed ? (ctx.reads.owedReason ?? "owed checks not read") : null;

@@ -213,7 +213,7 @@ function FixList({
 export default function UpkeepArea() {
   const params = useViewParams();
   const nav = usePageNavigation();
-  const { ctx, query, notices, pending } = useDelivery({ live: true, history: true, last: true });
+  const { ctx, query, notices, pending } = useDelivery({ live: true, history: true });
   const markReady = useMarkReady();
   useEffect(() => {
     if (ctx) markReady();
