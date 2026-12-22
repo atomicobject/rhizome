@@ -39,6 +39,7 @@ func (s *session) clearTurn(turn *turnState) {
 	s.stateMu.Lock()
 	if s.turn == turn {
 		s.running, s.started, s.turnID, s.turn = false, false, "", nil
+		s.steers, s.held = nil, nil
 	}
 	s.stateMu.Unlock()
 	// A turn that ended without a result (a failed send) still releases its

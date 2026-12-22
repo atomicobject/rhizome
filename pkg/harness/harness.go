@@ -39,6 +39,16 @@ type Session interface {
 	Stop() error
 }
 
+// Steerer is a Session that can add a person's message to its running turn.
+type Steerer interface {
+	// Steer sends text into the running turn under id. It fails with
+	// ErrSteerRefused when no running turn can take it: none has started, it
+	// ended, or the CLI refuses to steer it. Success means the CLI took the
+	// text, and an EventSteer with id in ItemID reports that the agent read it.
+	// A steer still unread when its turn ends was never read and never will be.
+	Steer(ctx context.Context, id, text string) error
+}
+
 type SessionOptions struct {
 	// Env adds per-session variables to the inherited process environment.
 	Env             []string
@@ -135,7 +145,9 @@ const (
 	// carry the same id in ParentItemID. Phase is started, updated,
 	// completed, or failed; Name is the agent type and Text its description
 	// or final summary.
-	EventSubagent   EventKind = "subagent"
+	EventSubagent EventKind = "subagent"
+	// EventSteer reports that the agent read the steer named by ItemID.
+	EventSteer      EventKind = "steer"
 	EventTokenUsage EventKind = "token-usage"
 	EventDiagnostic EventKind = "diagnostic"
 	EventError      EventKind = "error"

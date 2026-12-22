@@ -83,10 +83,11 @@ func (s *Service) sendTurn(session Session, live *liveSession, turn *turnState, 
 		outcome := turnOutcome{status: statusFailed, failure: err.Error(), requestStatus: statusCancelled, notStarted: notStarted}
 		finished, woken := s.finishLiveTurn(live, turn, outcome)
 		if finished && s.ctx.Err() == nil {
-			s.persistHarnessError(session.ID, session.Harness, err)
-			if turn.record.trigger != deliveryTrigger {
-				s.wakeSession(woken)
-			} else if notStarted {
+			if !s.errorShown(turn) {
+				s.persistHarnessError(session.ID, session.Harness, err)
+			}
+			s.wakeAfterFailure(turn.record, woken)
+			if turn.record.trigger == deliveryTrigger && notStarted {
 				s.retryDelivery(session.ID, turn.record.stopGeneration)
 			}
 			s.wakeParent(woken)
@@ -134,9 +135,7 @@ func (s *Service) endInterruptedTurn(sessionID string, live *liveSession, turn *
 		Event{SessionID: sessionID, Type: string(harness.EventTurnCompleted), Result: &EventResult{Status: "interrupted", TurnID: turnID}},
 	)
 	if finished {
-		if turn.record.trigger != deliveryTrigger {
-			s.wakeSession(woken)
-		}
+		s.wakeAfterFailure(turn.record, woken)
 		s.wakeParent(woken)
 	}
 }

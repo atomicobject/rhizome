@@ -53,7 +53,10 @@ type turnState struct {
 	started      bool
 	interrupted  bool
 	transportErr error
-	assistant    strings.Builder
+	// errorShown: the turn already stored an error event a person reads, so
+	// its end adds no second one.
+	errorShown bool
+	assistant  strings.Builder
 	// The message item the last delta belonged to; a turn's separate
 	// messages, such as a progress note and its answer, become paragraphs.
 	assistantItem string
@@ -106,6 +109,11 @@ type chatStore interface {
 	BindProviderTurn(context.Context, turnRecord, string) ([]Event, error)
 	FinishTurn(context.Context, turnRecord, turnOutcome) ([]Event, string, error)
 	ClaimNextTurn(context.Context, string) (turnRecord, []Event, error)
+	ClaimSteer(context.Context, string, string) (bool, []Event, error)
+	UnclaimSteer(context.Context, string) ([]Event, error)
+	ReadSteer(context.Context, string, string) error
+	HasWaitingTurn(context.Context, string) (bool, error)
+	QueueRetry(context.Context, string) (turnRecord, []Event, error)
 	PendingDestinations(context.Context) ([]string, error)
 	StopTree(context.Context, string, bool, *callerTurn, map[string]turnOutcome) (stoppedTree, error)
 	CreateDelegation(context.Context, newDelegation) (DelegateResult, turnRecord, []Event, error)

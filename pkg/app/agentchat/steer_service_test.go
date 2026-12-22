@@ -1,0 +1,378 @@
+package agentchat
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/atomicobject/rhizome/pkg/harness"
+	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
+	"github.com/stretchr/testify/require"
+)
+
+// steerCall is one Steer the service made; the test answers it on result.
+type steerCall struct {
+	id, text string
+	result   chan error
+}
+
+type steerableSession struct {
+	*fakeSession
+	steers chan steerCall
+}
+
+func (s steerableSession) Steer(_ context.Context, id, text string) error {
+	call := steerCall{id: id, text: text, result: make(chan error, 1)}
+	s.steers <- call
+	return <-call.result
+}
+
+type steerChat struct {
+	ctx       context.Context
+	service   *Service
+	fake      *fakeHarness
+	sessionID string
+	vaultPath string
+}
+
+// newSteerChat opens a chat whose first turn, "work", is running in the
+// harness as turn-1.
+func newSteerChat(t *testing.T, steerable bool) steerChat {
+	t.Helper()
+	env := setTestSettings(t, Settings{Harness: harness.KindCodex})
+	chat := steerChat{ctx: vaultconfig.WithEnv(context.Background(), env), fake: newFakeHarness(), vaultPath: t.TempDir()}
+	if steerable {
+		chat.fake.steers = make(chan steerCall, 4)
+	}
+	var err error
+	chat.service, err = NewService(chat.ctx, chat.vaultPath, map[harness.Kind]harness.Harness{harness.KindCodex: chat.fake})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, chat.service.Close()) })
+	created, err := chat.service.CreateSession(chat.ctx, "Steer")
+	require.NoError(t, err)
+	chat.sessionID = created.Session.ID
+	_, err = chat.service.SendMessage(chat.ctx, chat.sessionID, "work")
+	require.NoError(t, err)
+	require.Equal(t, "work", receive(t, chat.fake.session.turns))
+	chat.fake.session.events <- harness.Event{Kind: harness.EventTurnStarted, TurnID: "turn-1"}
+	return chat
+}
+
+// sendAsync sends content without waiting, for a send held by its Steer.
+func (c steerChat) sendAsync(content string) <-chan error {
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.service.SendMessage(c.ctx, c.sessionID, content)
+		done <- err
+	}()
+	return done
+}
+
+func (c steerChat) finish(turnID string) {
+	c.fake.session.events <- harness.Event{Kind: harness.EventTurnCompleted, TurnID: turnID}
+	c.fake.session.turnResults <- nil
+}
+
+func (c steerChat) message(t *testing.T, content string) Message {
+	t.Helper()
+	thread, err := c.service.GetSession(c.ctx, c.sessionID)
+	require.NoError(t, err)
+	for _, message := range thread.Messages {
+		if message.Content == content {
+			return message
+		}
+	}
+	t.Fatalf("no message %q", content)
+	return Message{}
+}
+
+func (c steerChat) turnRow(t *testing.T, content string) (status, steeredInto string) {
+	t.Helper()
+	var into *string
+	require.NoError(t, c.service.store.(*Store).db.QueryRow(`SELECT t.status, t.steered_into FROM agent_turns t
+		JOIN agent_messages m ON m.id = t.message_id WHERE m.content = ? ORDER BY t.rowid DESC LIMIT 1`, content).Scan(&status, &into))
+	if into != nil {
+		steeredInto = *into
+	}
+	return status, steeredInto
+}
+
+// nextTurnIs proves no turn ran in between: a duplicate would reach the
+// harness before content does.
+func (c steerChat) nextTurnIs(t *testing.T, content string) {
+	t.Helper()
+	require.Eventually(t, func() bool { return !c.service.turnRunning(c.sessionID) }, 5*time.Second, time.Millisecond)
+	_, err := c.service.SendMessage(c.ctx, c.sessionID, content)
+	require.NoError(t, err)
+	require.Equal(t, content, receive(t, c.fake.session.turns))
+}
+
+func TestSteerReachesTheRunningTurnAndStartsNoTurnOfItsOwn(t *testing.T) {
+	chat := newSteerChat(t, true)
+	done := chat.sendAsync("also check the tests")
+	call := receive(t, chat.fake.steers)
+	require.Contains(t, call.text, "also check the tests")
+	call.result <- nil
+	require.NoError(t, receive(t, done))
+	require.False(t, chat.message(t, "also check the tests").Queued, "a steered message waits for no turn")
+
+	chat.fake.session.events <- harness.Event{Kind: harness.EventSteer, ItemID: call.id, TurnID: "turn-1", Phase: harness.PhaseCompleted}
+	require.Eventually(t, func() bool {
+		status, _ := chat.turnRow(t, "also check the tests")
+		return status == statusCompleted
+	}, 5*time.Second, time.Millisecond)
+	chat.finish("turn-1")
+	chat.nextTurnIs(t, "next")
+	_, into := chat.turnRow(t, "also check the tests")
+	require.NotEmpty(t, into, "the message records the turn that read it")
+}
+
+func TestSteerTheHarnessRefusesWaitsForTheNextTurn(t *testing.T) {
+	chat := newSteerChat(t, true)
+	done := chat.sendAsync("also check the tests")
+	call := receive(t, chat.fake.steers)
+	call.result <- fmt.Errorf("%w: turn id mismatch", harness.ErrSteerRefused)
+	require.NoError(t, receive(t, done))
+	require.True(t, chat.message(t, "also check the tests").Queued)
+
+	chat.finish("turn-1")
+	require.Contains(t, receive(t, chat.fake.session.turns), "also check the tests")
+	require.False(t, chat.message(t, "also check the tests").Queued)
+}
+
+// T3's requeueUnreadSteers: Stop or a finished turn can drop a steer the CLI
+// took; only the agent reading it proves delivery.
+func TestSteerTheTurnEndsWithoutReadingRunsAsTheNextTurn(t *testing.T) {
+	chat := newSteerChat(t, true)
+	done := chat.sendAsync("also check the tests")
+	call := receive(t, chat.fake.steers)
+	call.result <- nil
+	require.NoError(t, receive(t, done))
+	sent := chat.message(t, "also check the tests").CreatedAt
+
+	chat.finish("turn-1")
+	require.Contains(t, receive(t, chat.fake.session.turns), "also check the tests")
+	require.Equal(t, sent, chat.message(t, "also check the tests").CreatedAt, "the message keeps the time it was sent")
+	chat.finish("turn-2")
+	chat.nextTurnIs(t, "next")
+}
+
+func TestSteerTheTurnEndsBetweenClaimAndSteerRunsTheMessageOnce(t *testing.T) {
+	chat := newSteerChat(t, true)
+	done := chat.sendAsync("also check the tests")
+	call := receive(t, chat.fake.steers)
+	// The turn ends while the service waits on the harness.
+	chat.finish("turn-1")
+	require.Contains(t, receive(t, chat.fake.session.turns), "also check the tests")
+	call.result <- fmt.Errorf("%w: no running turn", harness.ErrSteerRefused)
+	require.NoError(t, receive(t, done))
+	chat.finish("turn-2")
+	chat.nextTurnIs(t, "next")
+}
+
+func TestSteerMessagesWaitInOrderWhenTheHarnessCannotSteer(t *testing.T) {
+	chat := newSteerChat(t, false)
+	for _, content := range []string{"first", "second"} {
+		_, err := chat.service.SendMessage(chat.ctx, chat.sessionID, content)
+		require.NoError(t, err)
+		require.True(t, chat.message(t, content).Queued)
+	}
+	chat.finish("turn-1")
+	require.Contains(t, receive(t, chat.fake.session.turns), "first")
+	require.True(t, chat.message(t, "second").Queued)
+	chat.finish("turn-2")
+	require.Contains(t, receive(t, chat.fake.session.turns), "second")
+}
+
+// T3 queues input while a run is still starting, so steering cannot reject it.
+func TestSteerAMessageSentWhileTheTurnStartsWaits(t *testing.T) {
+	env := setTestSettings(t, Settings{Harness: harness.KindCodex})
+	ctx := vaultconfig.WithEnv(context.Background(), env)
+	fake := newFakeHarness()
+	fake.steers = make(chan steerCall, 4)
+	fake.session.modelGate = make(chan struct{})
+	service, err := NewService(ctx, t.TempDir(), map[harness.Kind]harness.Harness{harness.KindCodex: fake})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, service.Close()) })
+	created, err := service.CreateSession(ctx, "Startup")
+	require.NoError(t, err)
+	_, err = service.SendMessage(ctx, created.Session.ID, "work")
+	require.NoError(t, err)
+	receive(t, fake.session.models)
+
+	_, err = service.SendMessage(ctx, created.Session.ID, "early")
+	require.NoError(t, err)
+	require.Empty(t, fake.steers, "no steer reaches a turn that has not started")
+	close(fake.session.modelGate)
+	require.Equal(t, "work", receive(t, fake.session.turns))
+	fake.session.events <- harness.Event{Kind: harness.EventTurnCompleted, TurnID: "turn-1"}
+	fake.session.turnResults <- nil
+	require.Contains(t, receive(t, fake.session.turns), "early")
+}
+
+// T3's CommandPolicy: the CLI would run a steered command in place of the
+// turn's task, so commands wait.
+func TestSteerASlashCommandWaitsForItsOwnTurn(t *testing.T) {
+	chat := newSteerChat(t, true)
+	_, err := chat.service.SendMessage(chat.ctx, chat.sessionID, "/compact")
+	require.NoError(t, err)
+	require.Empty(t, chat.fake.steers)
+	require.True(t, chat.message(t, "/compact").Queued)
+	require.False(t, isSlashCommand(Message{Content: "/src/a.ts is wrong"}))
+}
+
+// T3 steers a person's message even while the turn waits on a request; only
+// automatic sends hold back.
+func TestSteerReachesATurnWaitingOnAnApproval(t *testing.T) {
+	chat := newSteerChat(t, true)
+	chat.fake.session.events <- harness.Event{Kind: harness.EventApprovalRequested, RequestID: "approval-1", Command: "make check"}
+	require.Eventually(t, func() bool {
+		thread, err := chat.service.GetSession(chat.ctx, chat.sessionID)
+		return err == nil && len(thread.Events) > 0 && thread.Events[len(thread.Events)-1].Type == string(harness.EventApprovalRequested)
+	}, 5*time.Second, time.Millisecond)
+	done := chat.sendAsync("deny it and use the fast tests")
+	call := receive(t, chat.fake.steers)
+	call.result <- nil
+	require.NoError(t, receive(t, done))
+}
+
+func TestSteerStopRunsTheMessagesWaitingBehindTheTurn(t *testing.T) {
+	chat := newSteerChat(t, false)
+	_, err := chat.service.SendMessage(chat.ctx, chat.sessionID, "afterwards")
+	require.NoError(t, err)
+	require.NoError(t, chat.service.Interrupt(chat.ctx, chat.sessionID))
+	receive(t, chat.fake.session.interrupts)
+	chat.fake.session.events <- harness.Event{Kind: harness.EventTurnCompleted, TurnID: "turn-1", Status: "interrupted", Phase: harness.PhaseDeclined}
+	chat.fake.session.turnResults <- nil
+	require.Contains(t, receive(t, chat.fake.session.turns), "afterwards")
+}
+
+func TestSteerStopAllCancelsTheWaitingMessages(t *testing.T) {
+	chat := newSteerChat(t, false)
+	_, err := chat.service.SendMessage(chat.ctx, chat.sessionID, "afterwards")
+	require.NoError(t, err)
+	stream, unsubscribe := chat.service.Subscribe(chat.sessionID)
+	defer unsubscribe()
+	require.NoError(t, chat.service.StopAll(chat.ctx, chat.sessionID))
+	for event := range stream {
+		if event.Type == "message-updated" && event.Message.Content == "afterwards" {
+			require.False(t, event.Message.Queued)
+			break
+		}
+	}
+	require.False(t, chat.message(t, "afterwards").Queued)
+	status, _ := chat.turnRow(t, "afterwards")
+	require.Equal(t, statusCancelled, status)
+}
+
+// T3 pauses the queue after a restart; the person's next send resumes it.
+func TestSteerARestartPausesWaitingMessagesUntilTheNextSend(t *testing.T) {
+	chat := newSteerChat(t, false)
+	_, err := chat.service.SendMessage(chat.ctx, chat.sessionID, "afterwards")
+	require.NoError(t, err)
+	require.NoError(t, chat.service.Close())
+
+	fake := newFakeHarness()
+	reopened, err := NewService(chat.ctx, chat.vaultPath, map[harness.Kind]harness.Harness{harness.KindCodex: fake})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+	chat.service, chat.fake = reopened, fake
+	require.True(t, chat.message(t, "afterwards").Queued)
+	require.False(t, reopened.turnRunning(chat.sessionID))
+
+	_, err = reopened.SendMessage(chat.ctx, chat.sessionID, "resume")
+	require.NoError(t, err)
+	require.Contains(t, receive(t, fake.session.turns), "afterwards")
+	chat.finish("turn-1")
+	require.Contains(t, receive(t, fake.session.turns), "resume")
+}
+
+func TestSteerASubmissionRepeatedStoresAndSteersOnce(t *testing.T) {
+	chat := newSteerChat(t, true)
+	request := SendMessageRequest{Content: "also check the tests", ClientSubmissionID: "submit-1"}
+	done := make(chan error, 1)
+	go func() {
+		_, err := chat.service.Submit(chat.ctx, chat.sessionID, request)
+		done <- err
+	}()
+	call := receive(t, chat.fake.steers)
+	call.result <- nil
+	require.NoError(t, receive(t, done))
+	_, err := chat.service.Submit(chat.ctx, chat.sessionID, request)
+	require.NoError(t, err)
+	require.Empty(t, chat.fake.steers, "a repeated submission is not steered again")
+
+	queued := SendMessageRequest{Content: "/compact", ClientSubmissionID: "submit-2"}
+	for range 2 {
+		_, err = chat.service.Submit(chat.ctx, chat.sessionID, queued)
+		require.NoError(t, err)
+	}
+	thread, err := chat.service.GetSession(chat.ctx, chat.sessionID)
+	require.NoError(t, err)
+	require.Len(t, thread.Messages, 3, "work, the steer and the command, each once")
+}
+
+func TestRetryRunsTheFailedTurnsMessageWithoutStoringItAgain(t *testing.T) {
+	chat := newSteerChat(t, false)
+	_, err := chat.service.Retry(chat.ctx, chat.sessionID)
+	require.ErrorIs(t, err, ErrConflict, "a running turn cannot be retried")
+
+	chat.fake.session.turnResults <- fmt.Errorf("%w: context deadline exceeded", harness.ErrTimeout)
+	require.Eventually(t, func() bool { return !chat.service.turnRunning(chat.sessionID) }, 5*time.Second, time.Millisecond)
+	thread, err := chat.service.GetSession(chat.ctx, chat.sessionID)
+	require.NoError(t, err)
+	var errorsShown []Event
+	for _, event := range thread.Events {
+		if event.Type == string(harness.EventError) {
+			errorsShown = append(errorsShown, event)
+		}
+	}
+	require.Len(t, errorsShown, 1)
+	require.Equal(t, "Codex didn't respond in time. Retry to send the message again.", errorsShown[0].Content)
+	require.Contains(t, errorsShown[0].Error, "context deadline exceeded")
+
+	_, err = chat.service.Retry(chat.ctx, chat.sessionID)
+	require.NoError(t, err)
+	prompt := receive(t, chat.fake.session.turns)
+	require.Contains(t, prompt, "[Rhizome retry]", "the provider started turn-1, so its context may hold part of the work")
+	require.Contains(t, prompt, "work")
+	chat.finish("turn-2")
+	require.Eventually(t, func() bool { return !chat.service.turnRunning(chat.sessionID) }, 5*time.Second, time.Millisecond)
+	thread, err = chat.service.GetSession(chat.ctx, chat.sessionID)
+	require.NoError(t, err)
+	require.Len(t, thread.Messages, 1, "the retry reuses the stored message")
+	_, err = chat.service.Retry(chat.ctx, chat.sessionID)
+	require.ErrorIs(t, err, ErrConflict, "the last turn did not fail")
+}
+
+func TestRetryATurnTheAgentNeverStartedSendsTheMessageAsItWas(t *testing.T) {
+	env := setTestSettings(t, Settings{Harness: harness.KindCodex})
+	ctx := vaultconfig.WithEnv(context.Background(), env)
+	fake := newFakeHarness()
+	service, err := NewService(ctx, t.TempDir(), map[harness.Kind]harness.Harness{harness.KindCodex: fake})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, service.Close()) })
+	created, err := service.CreateSession(ctx, "Never started")
+	require.NoError(t, err)
+	_, err = service.SendMessage(ctx, created.Session.ID, "work")
+	require.NoError(t, err)
+	require.Equal(t, "work", receive(t, fake.session.turns))
+	fake.session.turnResults <- harness.Phase(harness.ErrTurnStart, errors.New("mcp reload failed"))
+	require.Eventually(t, func() bool { return !service.turnRunning(created.Session.ID) }, 5*time.Second, time.Millisecond)
+
+	_, err = service.Retry(ctx, created.Session.ID)
+	require.NoError(t, err)
+	require.Equal(t, "work", receive(t, fake.session.turns))
+}
+
+func TestRetryWaitsForMessagesAlreadyQueued(t *testing.T) {
+	chat := newSteerChat(t, false)
+	_, err := chat.service.SendMessage(chat.ctx, chat.sessionID, "afterwards")
+	require.NoError(t, err)
+	chat.fake.session.turnResults <- errors.New("boom")
+	require.Contains(t, receive(t, chat.fake.session.turns), "afterwards")
+	_, err = chat.service.Retry(chat.ctx, chat.sessionID)
+	require.ErrorIs(t, err, ErrConflict)
+}
