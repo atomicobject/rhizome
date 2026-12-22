@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { OntologyEditSessionResponse } from "../api/types";
 
+import { renderWithQueryClient } from "../test/renderWithQueryClient";
 import { ConfiguredViewBoard } from "./ConfiguredViewBoard";
 import {
   baseView,
@@ -33,6 +34,43 @@ describe("ConfiguredViewBoard", () => {
         .getAllByRole("article")
         .every((card) => !card.classList.contains("configured-card--compact")),
     ).toBe(true);
+  });
+
+  it("has no chosen card until the reader picks one, and none again once it is closed", () => {
+    renderWithQueryClient(<ConfiguredViewBoard {...rendererProps()} />);
+
+    const press = (key: string) =>
+      fireEvent.keyDown(document.activeElement ?? document.body, { key });
+
+    const chosen = () => screen.queryByRole("link", { current: true, name: /Spec$/ });
+    const leaf = () => screen.queryByRole("region", { name: "Open record" });
+
+    expect(chosen()).toBeNull();
+    expect(leaf()).toBeNull();
+    // Enter then chooses the card in focus, as a click does, so every card can take focus.
+    expect(plannedTitle().tabIndex).toBe(0);
+
+    press("j");
+    expect(chosen()).toBe(plannedTitle());
+    expect(leaf()).toHaveTextContent("Alpha Spec");
+
+    screen.getByRole("button", { name: "Close the record" }).focus();
+    press("Escape");
+    expect(chosen()).toBeNull();
+    expect(leaf()).toBeNull();
+    expect(plannedTitle()).toHaveFocus();
+    press("j");
+    expect(leaf()).toHaveTextContent("Bravo Spec");
+  });
+
+  it("moves only focus with the arrows on a narrow page", () => {
+    const width = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(390);
+    render(<ConfiguredViewBoard {...rendererProps()} />);
+    plannedTitle().focus();
+    fireEvent.keyDown(plannedTitle(), { key: "ArrowRight" });
+    expect(screen.getByRole("link", { name: "Bravo Spec" })).toHaveFocus();
+    expect(screen.queryByRole("region", { name: "Open record" })).toBeNull();
+    width.mockRestore();
   });
 
   it("switches all cards together without hiding records", () => {

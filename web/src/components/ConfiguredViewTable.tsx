@@ -54,6 +54,7 @@ import {
 } from "./ConfiguredViewTableRows";
 import { focusRowInView, moveCellFocus } from "./focusManagement";
 import { Band, Ledger, type LedgerColumn } from "./ledger";
+import { isNarrow } from "./ledger/ledgerKeys";
 import { useTypeColor } from "./CollectionMark";
 import { StatusIcon, statusWordTone } from "./StatusMark";
 import { type TypeLabelFn, useTypeLabel } from "./typeLabels";
@@ -555,7 +556,7 @@ function listHandlers({
         checks.toggle(entry.id, event.shiftKey);
       } else if (onTitle && event.key === "F2") {
         event.preventDefault();
-        selection.select(entry.id);
+        selection.select(entry.id, { push: isNarrow(event.currentTarget) });
         onEdit(entry.id);
       } else if (onTitle && event.key === "Escape" && checks.checked.size > 0) {
         event.preventDefault();
@@ -566,8 +567,9 @@ function listHandlers({
         if (!next) return;
         event.preventDefault();
 
-        // Up and Down keep the column, and the record beside the list follows.
-        if (next !== row && next.dataset.row) selection.select(next.dataset.row);
+        // Up and Down keep the column, and a record beside the list follows.
+        if (next !== row && next.dataset.row && !isNarrow(event.currentTarget))
+          selection.select(next.dataset.row);
       }
     },
   };

@@ -1,5 +1,7 @@
 import type { KeyboardEvent } from "react";
 
+import { isNarrow } from "./ledger/ledgerKeys";
+
 /**
  * The card an arrow key reaches from `from`: the nearest one that way, and
  * among those the one most in line with it. Cards without a place on screen,
@@ -32,7 +34,10 @@ export function cardToward<T extends HTMLElement>(cards: readonly T[], from: T, 
     .sort((a, b) => a.aside - b.aside)[0]?.card;
 }
 
-/** Arrow keys between cards go where they point. Everything else is the list's own. */
+/**
+ * Arrow keys between cards go where they point, with the open record. On a narrow page, where the
+ * record would cover the list, only focus moves. Everything else is the list's own.
+ */
 export function moveByPlace(event: KeyboardEvent<HTMLElement>, select: (id: string) => void) {
   const { key, target } = event;
 
@@ -49,7 +54,8 @@ export function moveByPlace(event: KeyboardEvent<HTMLElement>, select: (id: stri
   event.preventDefault();
 
   if (!next?.dataset.row) return;
-  select(next.dataset.row);
+
+  if (!isNarrow(event.currentTarget)) select(next.dataset.row);
   next.querySelector<HTMLElement>(".rz-row-title")?.focus({ preventScroll: true });
   next.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 }

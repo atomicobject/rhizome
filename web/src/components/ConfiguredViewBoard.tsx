@@ -461,7 +461,8 @@ export function ConfiguredViewBoard(props: Props) {
         cards
         label={props.label ?? "Board"}
         columns={NO_COLUMNS}
-        selection={selection}
+        // Until a card is chosen no leaf is open, so none may look chosen either.
+        selection={chosen ? selection : { ...selection, selected: undefined }}
         onLoadMore={props.onLoadMore}
         leaf={
           chosen && (
