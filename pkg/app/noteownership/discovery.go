@@ -173,6 +173,9 @@ func Discover(ctx context.Context, input DiscoveryInput) (Snapshot, error) {
 	candidates := make(map[string]Candidate)
 	walkStarted := time.Now()
 	err = filepath.WalkDir(vaultPaths.Root(), discoveryWalk(ctx, selector, candidates))
+	if err == nil {
+		err = keepIndexedContextNotes(ctx, selector, previous, func(string) bool { return true }, candidates)
+	}
 	indexingperf.ObserveLatency(ctx, indexingperf.FsWalk, time.Since(walkStarted))
 	if err != nil {
 		return Snapshot{}, err
@@ -230,37 +233,13 @@ func DiscoverScoped(ctx context.Context, input DiscoveryInput, requested []paths
 	candidates := make(map[string]Candidate)
 	walkStarted := time.Now()
 	for _, scope := range scopes {
-		if symlinkedFile(vaultPaths.Root(), scope) {
-			if err := discoverSymlinkedNote(ctx, selector, scope, candidates); err != nil {
-				return Snapshot{}, err
-			}
-			continue
-		}
-		abs, err := vaultPaths.Abs(scope)
-		if err != nil {
+		if err := discoverScope(ctx, selector, scope, candidates); err != nil {
 			return Snapshot{}, err
 		}
-		statStarted := time.Now()
-		info, err := os.Stat(abs.String())
-		indexingperf.ObserveLatency(ctx, indexingperf.FsStat, time.Since(statStarted))
-		if err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			return Snapshot{}, err
-		}
-		if info.IsDir() {
-			if err := filepath.WalkDir(abs.String(), discoveryWalk(ctx, selector, candidates)); err != nil {
-				return Snapshot{}, err
-			}
-			continue
-		}
-		if !info.Mode().IsRegular() {
-			continue
-		}
-		if err := discoverFile(ctx, selector, abs.String(), fs.FileInfoToDirEntry(info), candidates); err != nil {
-			return Snapshot{}, err
-		}
+	}
+	inScope := func(path string) bool { return inDiscoveryScope(path, scopes) }
+	if err := keepIndexedContextNotes(ctx, selector, previous, inScope, candidates); err != nil {
+		return Snapshot{}, err
 	}
 	indexingperf.ObserveLatency(ctx, indexingperf.FsWalk, time.Since(walkStarted))
 	for path, owner := range previous {
@@ -285,6 +264,51 @@ func DiscoverScoped(ctx context.Context, input DiscoveryInput, requested []paths
 		result = append(result, candidate)
 	}
 	return newSnapshot(result)
+}
+
+// discoverScope observes one file or directory subtree.
+func discoverScope(ctx context.Context, selector Selector, scope paths.RelPath, candidates map[string]Candidate) error {
+	if symlinkedFile(selector.vaultPaths.Root(), scope) {
+		return discoverSymlinkedNote(ctx, selector, scope, candidates)
+	}
+	abs, err := selector.vaultPaths.Abs(scope)
+	if err != nil {
+		return err
+	}
+	statStarted := time.Now()
+	info, err := os.Stat(abs.String())
+	indexingperf.ObserveLatency(ctx, indexingperf.FsStat, time.Since(statStarted))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if info.IsDir() {
+		return filepath.WalkDir(abs.String(), discoveryWalk(ctx, selector, candidates))
+	}
+	if !info.Mode().IsRegular() {
+		return nil
+	}
+	return discoverFile(ctx, selector, abs.String(), fs.FileInfoToDirEntry(info), candidates)
+}
+
+// keepIndexedContextNotes observes the indexed CONTEXT.md notes below folders a
+// user exclude prunes: the exclude does not hide them. Validation's discovery
+// finds new ones, so ownership need not walk excluded trees a second time.
+func keepIndexedContextNotes(ctx context.Context, selector Selector, previous map[string]notediscovery.Owner, inScope func(string) bool, candidates map[string]Candidate) error {
+	for path, owner := range previous {
+		if _, found := candidates[path]; found || owner != notediscovery.Note || !ignore.IsSystemContextPath(path) || !inScope(path) {
+			continue
+		}
+		if _, inside := obsidian.SymlinkTargetInside(selector.vaultPaths.Root(), path); !inside {
+			continue // gone, unreadable, or now a link out of the vault
+		}
+		if err := discoverScope(ctx, selector, paths.RelPath(path), candidates); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // symlinkedFile reports whether path is a symlink to an in-vault target that a
@@ -334,34 +358,24 @@ func inDiscoveryScope(path string, scopes []paths.RelPath) bool {
 }
 
 func discoveryWalk(ctx context.Context, selector Selector, candidates map[string]Candidate) fs.WalkDirFunc {
-	excluded := "" // the user-excluded directory being walked for system context notes
 	return func(abs string, entry fs.DirEntry, walkErr error) error {
-		if excluded != "" && abs != excluded && !strings.HasPrefix(abs, excluded+string(filepath.Separator)) {
-			excluded = ""
-		}
 		if walkErr != nil {
-			if excluded != "" {
-				return filepath.SkipDir
-			}
 			return walkErr
 		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if entry.IsDir() {
-			skip, contextOnly, err := selector.directoryScope(abs, entry.Name())
+			skip, err := selector.skipDirectory(abs, entry.Name())
 			if err != nil {
 				return err
 			}
 			if skip {
 				return filepath.SkipDir
 			}
-			if contextOnly && excluded == "" {
-				excluded = abs
-			}
 			return nil
 		}
-		if strings.HasPrefix(entry.Name(), ".") || excluded != "" && entry.Name() != ignore.SystemContextFilename {
+		if strings.HasPrefix(entry.Name(), ".") {
 			return nil
 		}
 		if entry.Type()&fs.ModeSymlink != 0 {

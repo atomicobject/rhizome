@@ -38,7 +38,6 @@ type Selector struct {
 	vaultPaths paths.VaultPaths
 	plan       *notediscovery.Plan
 	matcher    *ignore.Matcher
-	hard       *ignore.Matcher
 	codeRoots  map[string]struct{}
 	language   func(paths.CodePathRef) codeanchor.Lang
 	ignored    map[string]bool
@@ -72,7 +71,7 @@ func CompileSelector(input SelectorInput) (Selector, error) {
 	if err != nil {
 		return Selector{}, err
 	}
-	return Selector{vaultPaths: vaultPaths, plan: plan, matcher: matcher, hard: hard, codeRoots: codeRoots(input.CodeRoots), language: input.CodeLanguage, ignored: defaultIgnoredDirs(), includes: input.VaultDefinition.Includes, pathCase: pathCase}, nil
+	return Selector{vaultPaths: vaultPaths, plan: plan, matcher: matcher, codeRoots: codeRoots(input.CodeRoots), language: input.CodeLanguage, ignored: defaultIgnoredDirs(), includes: input.VaultDefinition.Includes, pathCase: pathCase}, nil
 }
 
 func (s Selector) Select(raw paths.RelPath) (Selection, error) {
@@ -140,21 +139,15 @@ func (s Selector) traversalEligible(path paths.RelPath) bool {
 		ignore.IsSystemContextPath(path.String()) && s.explicitlyIncluded(hidden)
 }
 
-// directoryScope reports whether discovery skips a directory, or enters it only
-// for the system context notes that a user exclude does not hide.
-func (s Selector) directoryScope(abs string, name string) (skip, contextOnly bool, err error) {
+func (s Selector) skipDirectory(abs string, name string) (bool, error) {
 	rel, err := s.vaultPaths.RelStrict(filepath.Clean(abs))
 	if err != nil {
-		return false, false, err
+		return false, err
 	}
 	if abs != s.vaultPaths.Root() && (strings.HasPrefix(name, ".") && !s.explicitlyIncluded(rel.String()) || s.ignored[name]) {
-		return true, false, nil
+		return true, nil
 	}
-	if rel == "" || !s.matcher.IsIgnoredShallow(rel.String(), true) {
-		return false, false, nil
-	}
-	skip = s.hard.IsIgnoredShallow(rel.String(), true)
-	return skip, !skip, nil
+	return rel != "" && s.matcher.IsIgnoredShallow(rel.String(), true), nil
 }
 
 // explicitlyIncluded reports whether an include names a path inside the hidden

@@ -180,18 +180,16 @@ func TestDiscoverAdmitsTheSymlinkedNotesObsidianDiscoveryAdmits(t *testing.T) {
 // that ownership discovery leaves out is retired and re-added on every start.
 func TestDiscoverAdmitsSystemContextNotesOutsideTheSelection(t *testing.T) {
 	root := t.TempDir()
-	for _, name := range []string{"notes/a.md", "src/CONTEXT.md", "src/other.md", "private/CONTEXT.md", "private/secret.md", "private/locked/a.md", "node_modules/pkg/CONTEXT.md", ".kb/CONTEXT.md", ".kb/log.md", ".kb/other.md"} {
+	for _, name := range []string{"notes/a.md", "src/CONTEXT.md", "src/other.md", "private/CONTEXT.md", "private/secret.md", "node_modules/pkg/CONTEXT.md", ".kb/CONTEXT.md", ".kb/log.md", ".kb/other.md"} {
 		abs := filepath.Join(root, filepath.FromSlash(name))
 		require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0o755))
 		require.NoError(t, os.WriteFile(abs, []byte("# Note\n"), 0o600))
 	}
-	locked := filepath.Join(root, "private", "locked")
-	require.NoError(t, os.Chmod(locked, 0))
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
 	runtime, err := builtin.NewRuntime()
 	require.NoError(t, err)
 	definition := obsidian.VaultDefinition{Root: root, Includes: []string{"notes/**/*.md", ".kb/log.md"}, Excludes: []string{"private"}}
-	snapshot, err := Discover(t.Context(), DiscoveryInput{VaultDefinition: definition, Registry: runtime.Registry()})
+	indexed := []paths.NotePath{"private/CONTEXT.md", "private/gone/CONTEXT.md", "private/secret.md"}
+	snapshot, err := Discover(t.Context(), DiscoveryInput{VaultDefinition: definition, Registry: runtime.Registry(), PersistedNotePaths: indexed})
 	require.NoError(t, err)
 	var notes []string
 	for _, candidate := range snapshot.PresentNoteCandidates() {
@@ -201,7 +199,8 @@ func TestDiscoverAdmitsSystemContextNotesOutsideTheSelection(t *testing.T) {
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{".kb/CONTEXT.md", ".kb/log.md", "notes/a.md", "private/CONTEXT.md", "src/CONTEXT.md"}, want)
 	require.ElementsMatch(t, want, notes)
-	for _, candidate := range snapshot.Candidates() {
-		require.NotEqual(t, "private/secret.md", candidate.Path.String(), "an excluded folder is searched only for its context notes")
-	}
+
+	fresh, err := Discover(t.Context(), DiscoveryInput{VaultDefinition: definition, Registry: runtime.Registry()})
+	require.NoError(t, err)
+	require.Len(t, fresh.PresentNoteCandidates(), len(want)-1, "an excluded folder is not walked again for notes validation will add")
 }
