@@ -213,7 +213,7 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 
 - id:: ^SPEC-0126-US13
 - summary:: Scan a list on a faint sheet and read the selected record on the white leaf that opens out of its row.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -228,7 +228,7 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 
 - id:: ^SPEC-0126-US14
 - summary:: Move with J and K or the arrows, open with Enter, act with the keys shown at the foot of the record, and go back with Escape.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -241,7 +241,7 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 
 - id:: ^SPEC-0126-US15
 - summary:: Write a custom view with the list, band, row, leaf, mark, and panel parts that Rhizome's own pages use.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -253,7 +253,7 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 
 - id:: ^SPEC-0126-US16
 - summary:: See the title, tabs, and tools on one 50px line on every page, built in or custom.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -264,7 +264,7 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 
 - id:: ^SPEC-0126-US17
 - summary:: See what is in hand and what the open record connects to in a small light panel under the navigation.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -275,7 +275,7 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 
 - id:: ^SPEC-0126-US18
 - summary:: Open a briefing or review page and read one sentence with the verdict, then recorded content, even when nothing needs me.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 

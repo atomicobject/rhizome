@@ -4,7 +4,8 @@ id: "EFF-2026-12-21-17-07"
 aliases: ["EFF-2026-12-21-17-07"]
 name: "Ledger views redesign"
 created-at: "2026-12-21T22:07:26Z"
-status: active
+status: complete
+closed-at: "2026-12-22T06:16:41Z"
 plan-approved-by: "[[Drew Colthorp]]"
 summary: "Rebuild every built-in and starter view on one list and record system, one header line, and a sidebar panel that holds work."
 governing-specs: ["[[docs/specs/experience/workbench-redesign|SPEC-0126]]"]
@@ -33,12 +34,12 @@ Out of scope: chat, the Desktop setup window, note typography, new data or new r
 
 ## Spec Coverage Checklist
 
-- [ ] US13 record beside its list: foundation F1, then every view lane. Evidence: captures at 1920, 1440, 1100, and 390 in both appearances, and the timing with several thousand rows.
-- [ ] US14 keyboard: F1 selection hook and list, then every view lane. Evidence: unit tests and E2E.
-- [ ] US15 same parts for custom views: F1 exports and reference docs, then the starter lanes. Evidence: starters import the kit parts; the reference examples compile.
-- [ ] US16 one header line: F2. Evidence: header E2E at four widths.
-- [ ] US17 sidebar panel: F3 and the starter lanes. Evidence: captures open and collapsed.
-- [ ] US18 answer first: F1 answer and empty parts, then the briefing and review lanes. Evidence: captures with work, with nothing to do, and with a failed read.
+- [x] US13 record beside its list: foundation F1, then every view lane. Evidence: captures at 1920, 1440, 1100, and 390 in both appearances, and the timing with several thousand rows.
+- [x] US14 keyboard: F1 selection hook and list, then every view lane. Evidence: unit tests and E2E.
+- [x] US15 same parts for custom views: F1 exports and reference docs, then the starter lanes. Evidence: starters import the kit parts; the reference examples compile.
+- [x] US16 one header line: F2. Evidence: header E2E at four widths.
+- [x] US17 sidebar panel: F3 and the starter lanes. Evidence: captures open and collapsed.
+- [x] US18 answer first: F1 answer and empty parts, then the briefing and review lanes. Evidence: captures with work, with nothing to do, and with a failed read.
 
 ## Plan
 
@@ -73,7 +74,11 @@ Drew asked for Rhizome's views to be great, not merely consistent, across the bu
 
 ## Actual Delivered
 
-Pending.
+- Every page that lists records, built in or from a starter, shows the list on a faint sheet with the open record beside it. That covers All notes and group pages, type tables, cards, and boards, note pages, Problems, Changes, Search, Tasks, chats, Ontology, Explorer, GraphQL, Agentic Engineering, Compounding, Action Items, Uncovered Requirements, both knowledge base starters, and the cloud reader.
+- One set of parts draws all of them: `web/src/components/ledger/` with one stylesheet, exported from `@rhizome/kit`, with an example of each part in the `rhizome` skill.
+- Every page has one 50px header line, and the sidebar panel is a light card that holds work in hand.
+- Briefing and review pages open on one sentence with the verdict. A page states a clean, complete, or negative result only from reads that succeeded and covered everything.
+- J answers in about 71 ms with 5,000 rows mounted, and in about 22 ms with 1,000. Very long lists use more browser memory than before (212 to 304 MB against 131 to 188 MB).
 
 ## Execution Notes
 
@@ -86,24 +91,44 @@ Pending.
 - 2026-12-22T02:15:00Z: Collections merged. Tables, cards, and boards share the Ledger, and a keypress in a long list takes about a third of the time it did. Integration fixes: a compact card had dropped the due date and the people its view names, and board columns ignored the enum's `@view(order:)`.
 - Open from that lane: a very long list holds more browser memory than before (212 to 304 MB against 131 to 188 MB).
 - 2026-12-22T04:30:00Z: The cloud reader and both knowledge base starters merged, so every lane is in. The cloud reader borrowed parts the redesign removed; its build and browser tests run in CI's Agentic Eng & Cloud job.
+- 2026-12-22T06:16:41Z: Three review rounds finished. Most findings were one theme: a page that sounded certain after a background read failed. At `4e16d5ea4` lint, type checks, web unit tests, Go tests for the touched packages, starter tests, and all nine browser suites pass.
 
 ## Deviations
 
 - Every built-in screen is in scope, not only those the first plan named, after Drew asked on 2026-12-21 to cover the specialized views for note types and the All notes screen.
 - The groups on All notes Home and Overview start open. This replaces the 2026-10-06 choice to start them closed.
 - Status mark colours stay on tokens, but which hue a type gets changed: types that hold notes take the distinct hues first.
+- US13: a phone Board scrolls its columns sideways inside the page; the page itself does not. A wide Board opens no record until a card is chosen.
+- US14: ⌘Enter opens a note beside the page. A row that leads to another view, such as a Compounding proposal, opens it in the same tab, because a view cannot yet open a view beside itself.
+- The knowledge base starters lost their pager, hover highlighting, ⌘F into search, and the passage-hash caveat. Comparing two claims is one page.
+- Review ran one GPT-6.2 Sol reviewer for each separate area, at most three rounds each, because the diff is too large for one. The fixes made after the third round were tested but not reviewed again by Sol.
 
 ## Closure Checklist
 
-- [ ] Required quality gates pass.
-- [ ] Alignment and actual outcomes are verified.
-- [ ] Specs and documentation are reconciled.
-- [ ] Follow-ups are triaged.
+- [x] Required quality gates pass.
+- [x] Alignment and actual outcomes are verified.
+- [x] Specs and documentation are reconciled.
+- [x] Follow-ups are triaged.
+
+## Owed Checks
+
+- [ ] **Click-through**: Walk Home, a group, a type's table and board, a note, Problems, Agentic Engineering, Compounding, and the sidebar panel in Rhizome Desktop, in light and dark. #action-item assignee:: [[docs/people/Drew Colthorp]]
+- [ ] **Click-through**: Open Home, a type's table, and a note on a real phone. #action-item assignee:: [[docs/people/Drew Colthorp]]
+- [ ] **Install**: Run `make desktop-install-dev` from the primary checkout after the merge and check that the installed app shows the new views. #action-item assignee:: [[docs/people/Drew Colthorp]]
+- [ ] **Decision**: Decide whether the All notes Briefing tab merges into Home, with its active-work list moving there. Recommended: yes. It changes SPEC-0117. #action-item assignee:: [[docs/people/Drew Colthorp]]
+- [ ] **Decision**: Decide whether people may tick items in a closed effort. SPEC-0051 forbids it. Recommended: allow it for owed checks. #action-item assignee:: [[docs/people/Drew Colthorp]]
 
 ## Compounding Follow-ups
 
-None so far.
+Found on the way and left for later work:
+
+- Closing a page while a checkbox saves can leave a `.backup` file beside the note, and validation then stops on it.
+- Sorting by an enum follows value names, not the order `@view(order:)` gives.
+- Editing one field of an HTML note rewrites its whole metadata block.
+- "Done on" dates use UTC.
+- A custom view cannot open another view beside itself.
+- On phones the Explorer graph is cramped, and at 320px the cloud graph's find box overlaps its zoom buttons.
 
 ## Status
 
-Active. Every lane is merged. Integration checks and review remain.
+Complete. The owed checks above are Drew's.
