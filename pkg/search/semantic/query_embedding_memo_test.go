@@ -349,7 +349,7 @@ func TestQueryEmbeddingMemoDiscardsLateSuccessAfterLeaderCancellation(t *testing
 		}
 		return embeddings.Embedding{float32(call), 0, 0, 0}, nil
 	}}
-	embedder := QueryEmbedder{NoteProvider: provider}
+	embedder := QueryEmbedder{NoteProvider: NewRecentQueries(provider)}
 	leaderContext, cancelLeader := context.WithCancel(ctx)
 	leader := startQueryEmbedding(&embedder, leaderContext, "query")
 	<-started

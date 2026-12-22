@@ -26,6 +26,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/embedindex"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
+	"github.com/atomicobject/rhizome/pkg/search/semantic"
 	"github.com/atomicobject/rhizome/pkg/sqliteutil"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
@@ -109,6 +110,10 @@ type LiveRuntime struct {
 	// Code embeddings (optional, may be nil)
 	codeEmbStore    atomic.Pointer[embsqlite.CodeStore]
 	codeEmbProvider atomic.Pointer[embeddings.Provider]
+
+	// What queries embed with; indexing uses the providers above directly.
+	noteQueries atomic.Pointer[semantic.RecentQueries]
+	codeQueries atomic.Pointer[semantic.RecentQueries]
 
 	// Syncers for leader work (created when capabilities are ready)
 	noteSyncer atomic.Pointer[embedindex.NoteSyncer]

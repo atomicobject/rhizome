@@ -180,8 +180,9 @@ func (*queryMarkProvider) Dimensions() int { return 1 }
 // Without the mark, a search without network sleeps through the provider's retries.
 func TestQueryEmbedderMarksItsRequestsAsQueries(t *testing.T) {
 	t.Parallel()
-	provider := &queryMarkProvider{}
-	_, err := (&QueryEmbedder{NoteProvider: provider}).Embed(t.Context(), "budget")
+	direct, remembered := &queryMarkProvider{}, &queryMarkProvider{}
+	_, err := (&QueryEmbedder{CodeProvider: direct, NoteProvider: NewRecentQueries(remembered)}).Embed(t.Context(), "budget")
 	require.NoError(t, err)
-	require.True(t, provider.marked)
+	require.True(t, direct.marked)
+	require.True(t, remembered.marked, "the live runtime's provider sits under RecentQueries")
 }
