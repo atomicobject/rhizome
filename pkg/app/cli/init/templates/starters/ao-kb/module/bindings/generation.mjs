@@ -19,7 +19,7 @@ export async function failure(directory, stage, error) {
 }
 /** For each generated view, the hashes of bytes that count as unedited: the bytes refresh last
  * generated for it, then the bytes this refresh generates. A manifest from before hashes were
- * recorded falls back to `generate(name)`, the bytes this compiler writes for that name; a file
+ * recorded falls back to `generate(name)`, the bytes those releases wrote for that name; a file
  * refresh never generated is the author's own unless it already matches. */
 export function viewBaselines(views, previous, generate) {
   const listed = new Set(previous?.generatedFiles ?? []);

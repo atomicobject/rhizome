@@ -87,17 +87,18 @@ function fields(kind, ir, kinds, diagnostics, scalarKey) {
 // What a view keeps on its link, so a list reopens as it was left.
 const params = (...names) => `params:\n${names.map(name => `  - {name: ${name}, kind: string}\n`).join('')}`;
 const LIST_PARAMS = params('tab', 'find', 'group', 'owner', 'record');
+const recordView = type => `apiVersion: rhizome.view.v1\nid: ao-kb.model.${type}\nname: Model record\nsource: {kind: custom, entry: model.tsx}\nmount: {kind: node, type: ${type}, default: true}\n`;
 /** The views refresh generates for one concrete model type: its record page, and its collection
  * page whose rows lead with each record's own text. */
 export const viewFiles = type => ({
-  [`${type}.yaml`]: `apiVersion: rhizome.view.v1\nid: ao-kb.model.${type}\nname: Model record\nsource: {kind: custom, entry: model.tsx}\nmount: {kind: node, type: ${type}, default: true}\n${params('record')}`,
+  [`${type}.yaml`]: recordView(type) + params('record'),
   [`${type}_list.yaml`]: `apiVersion: rhizome.view.v1\nid: ao-kb.model-list.${type}\nname: Records\nsource: {kind: custom, entry: model-list.tsx}\nmount: {kind: type, type: ${type}, default: true}\n${LIST_PARAMS}`,
 });
 // Every model record, by perspective. It mounts on the generated interface, so it cannot ship
 // statically: a fresh installation validates its views before the first refresh.
 const RECORDS = {'AOKBModel_records.yaml': 'apiVersion: rhizome.view.v1\nid: ao-kb.model-records\nname: Records\nsource: {kind: custom, entry: model-list.tsx}\nmount: {kind: interface, interface: AOKBModelRecord, default: true}\n' + LIST_PARAMS};
-/** The bytes this compiler generates for a generated view's file name. */
-export const generatedView = name => RECORDS[name] ?? viewFiles(name.replace(/(?:_list)?\.yaml$/, ''))[name];
+/** The bytes a release that recorded no hashes generated for `name`: record pages only, with no params. */
+export const unhashedView = name => recordView(name.replace(/\.yaml$/, ''));
 export function render(ir) {
   if (ir.formatVersion !== 1 || ir.compilerVersion !== '1' || ir.providerContract !== 'RECORD-1') throw new Error('ao_intermediate_version: expected compiler/RECORD contract 1');
   const diagnostics = [...ir.diagnostics];
