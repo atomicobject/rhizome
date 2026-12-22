@@ -276,6 +276,55 @@ describe("Ledger with thousands of rows", () => {
     expect(mounted()).toBeGreaterThan(3001);
   });
 
+  it("mounts every row to print", () => {
+    render(<List count={900} />);
+    expect(mounted()).toBeLessThan(900);
+    fireEvent(window, new Event("beforeprint"));
+    expect(mounted()).toBe(900);
+  });
+
+  it("scrolls to a record chosen elsewhere, and stays put for one chosen above the rows", () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+    const scrolled = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrolled;
+
+    function Chart() {
+      const [value, setValue] = useState<string | null>(null);
+      const selection = useLedgerSelection({ ids: ["a", "b", "c"], value });
+
+      return (
+        <>
+          <button type="button" onClick={() => setValue("b")}>
+            Elsewhere
+          </button>
+          <Ledger
+            label="Few"
+            columns={COLUMNS}
+            selection={selection}
+            leaf={<Leaf title="One" />}
+            answer={
+              <button type="button" onClick={() => setValue("c")}>
+                On the chart
+              </button>
+            }
+          >
+            {selection.ids.map((id) => (
+              <Row key={id} id={id} title={id} href={`#${id}`} />
+            ))}
+          </Ledger>
+        </>
+      );
+    }
+
+    render(<Chart />);
+    fireEvent.click(screen.getByRole("button", { name: "On the chart" }));
+    expect(document.querySelector("[data-selected]")?.textContent).toBe("c");
+    expect(scrolled).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Elsewhere" }));
+    expect(scrolled).toHaveBeenCalledOnce();
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  });
+
   it("asks for more rows once every row it has is mounted", () => {
     const onLoadMore = vi.fn();
 

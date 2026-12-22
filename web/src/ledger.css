@@ -1761,3 +1761,20 @@
     transition: none;
   }
 }
+
+/* A printed list runs over as many pages as it needs, without its open record. */
+@media print {
+  .rz-ledger {
+    display: block;
+    height: auto;
+    overflow: visible;
+  }
+
+  .rz-sheet {
+    overflow: visible;
+  }
+
+  .rz-leaf-pane {
+    display: none;
+  }
+}

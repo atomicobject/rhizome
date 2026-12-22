@@ -17,6 +17,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { PanelResizeHandle } from "../PanelResizeHandle";
 import { useLoadOnScroll } from "../useScrollLoading";
@@ -213,13 +214,31 @@ export function Ledger({
     [columns, store, selects, select, cards],
   );
 
-  // A record chosen from elsewhere, such as by the URL, may be far down the list.
+  // A record chosen from elsewhere, such as by the URL, may be far down the list. One chosen above
+  // the rows, such as on a chart, leaves what the reader is looking at where it is.
   const reading = selection?.reading ?? false;
+  const above = useRef(false);
 
   useLayoutEffect(() => {
-    if (!reading || !sheet.current?.clientHeight) return;
+    if (!reading || selected === undefined || !sheet.current?.clientHeight) return;
+
+    if (above.current) {
+      above.current = false;
+
+      return;
+    }
+
     rowOf(sheet.current, selected)?.scrollIntoView?.({ block: "nearest" });
   }, [reading, selected, sheet, ready]);
+
+  // Paper has no scrolling, so every row is there to print.
+  useEffect(() => {
+    const all = () => flushSync(() => setGrown(Infinity));
+
+    window.addEventListener("beforeprint", all);
+
+    return () => window.removeEventListener("beforeprint", all);
+  }, []);
 
   // A page that opens over the list takes focus, so its text is read out.
   const page = useRef<HTMLElement>(null);
@@ -247,7 +266,14 @@ export function Ledger({
       data-reading={(showLeaf && reading) || undefined}
       style={style}
     >
-      <div className="rz-sheet" ref={sheet} onScroll={onScroll}>
+      <div
+        className="rz-sheet"
+        ref={sheet}
+        onScroll={onScroll}
+        onClickCapture={({ target }) => {
+          above.current = target instanceof Element && !target.closest("[data-row]");
+        }}
+      >
         {answer}
         {partial && <PartialNotice onRetry={onRetry}>{partial}</PartialNotice>}
         <LedgerContext value={context}>
