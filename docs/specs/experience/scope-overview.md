@@ -1,9 +1,9 @@
 ---
 type: ExperienceSpec
 id: SPEC-0117
-summary: "Home introduces the whole vault. Briefing shows activity and Overview shows structure for the vault and its display groups."
+summary: "Home says what needs a look, what to go back to, and what changed in the whole vault. Briefing shows activity and Overview shows structure for the vault and its display groups."
 spec-status: active
-last-updated: 2026-12-13
+last-updated: 2026-12-21
 last-verified: 2026-11-04 # Round 7
 aliases:
   - SPEC-0117
@@ -13,7 +13,7 @@ aliases:
 
 ## Summary
 
-All notes opens on **Home**. A first visit shows what the vault contains and where to start. Returning readers can resume a note and see what changed. A vault can have no starter, one or several. The same Home follows the available structure in each case.
+All notes opens on **Home**, one list with the open note beside it. It says whether anything needs a look, then lists the notes to go back to and what changed by day. A first visit opens the vault's guide. A vault can have no starter, one or several. The same Home follows the available structure in each case.
 
 **Briefing** shows what needs attention, what is in motion and what changed. **Overview** shows the members of a scope, how they connect and what the schema covers. It summarizes groups and types so readers can explore even when there are thousands of notes.
 
@@ -175,8 +175,26 @@ This spec revises [[group-views-and-view-platform|SPEC-0111]], whose Briefing lo
 - A type separates blanks on records with a declared done or dropped stage from blanks on unfinished work. An inferred stage never hides a blank.
 - An action that names a set opens that set even when the page previews fewer rows. Briefing distinguishes stale or unavailable validation results from a clean run.
 
+### US10 - See the state of the vault at a glance
+
+- id:: ^SPEC-0117-US10
+- summary:: Open Home and learn in one sentence whether anything needs a look, then read a note without leaving the list.
+- status:: ready
+
+#### Acceptance Criteria
+
+- One sentence gives the last vault check: what it found, how many notes it covered, and when. A check that is running, out of date, unfinished, failed, unreadable or never run says so. Only a complete, current check says that nothing needs fixing. A second line says how many notes changed since the reader caught up, or today.
+- When the check found problems, Home lists the most widespread kinds first, at most five, and leads to the rest in Problems. When it found none, the list has no such section.
+- Continue lists the guide, then pinned notes, then the notes opened last, each once. It shows six rows and expands to all of them. At most three pins show before the opened notes when space is short.
+- Changed lists the newest notes by day, with each day's date once. Four or more notes whose files were saved within a minute share a row worded as saved together, because file times do not say who or what changed them. The reader's catch-up marker sits in the list where it was set.
+- A vault whose files all carry one date, as after a clone, is listed by folder instead. When it has more notes than Home reads, Home lists its folders.
+- The open row's note reads beside the list with its summary, key fields and text. On a page too narrow for both, it opens over the list. Home opens on the note the reader opened last, else the guide, else the first row.
+- Readers can pin any listed note, choose or turn off the guide, search by name, and reach every note by type, area or folder. The page title explains what its counts cover.
+- A read that fails says so in its own block with a retry, and the other blocks stay.
+
 ## Requirements
 
+- MUST open Home on a fixed number of bounded reads: the newest 100 notes, the last eight opened notes, the top folder, and the text and fields of the open note and the guide. Folder counts, area records and problem kinds are read only when Home shows them. No read may grow with the number of rows on the page.
 - MUST ship Overview as a bundled kit view in `web/bundled-views/group/` and follow its module rules: public kit and APIs only, derivations in plain TypeScript, and ejection with the other group views.
 - MUST derive every block from schema metadata, type profiles, and links. It MUST NOT branch on type, field, or group names.
 - MUST give every block its own loader and failure state. Overview's counts come from a public aggregate endpoint, proposed as `GET /api/v1/ontology/shape`, which accepts a `parts` selector (`members`, `links`, `folders`) so each block requests only its part; Overview loads no records and no note graph for its counts. The endpoint returns per member type: record count, lifecycle value counts, gap-field empty counts, issue count, last change, and enough to compute linked share for any scope (such as record counts by the set of types each record links to). It also returns type-pair link counts split by relation field and plain links, with untyped notes as one node, and the untyped folder rollup. It MUST respond within 200 ms on a 2,500-note vault and within one second on a 20,000-note vault with a warm index.
@@ -237,6 +255,8 @@ A throwaway prototype drew these pages from a snapshot of a real personal vault 
 - Update `web/bundled-views/group/README.md` with the Overview modules, their data, and the moved blocks.
 
 ## Change record
+
+2026-12-21. US10 records Home as one list with the open note beside it. It replaces the cards, the map and the reading-list panel that US8 first shipped with. US5 and US8 stay as written, and Briefing keeps its own tab.
 
 2026-12-13. US9 revises how US5 and US6 present findings. The group and type requirements in SPEC-0111 and SPEC-0112 define which checks contribute. US8 retains its original scope.
 

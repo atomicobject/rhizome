@@ -105,10 +105,11 @@ describe("NotesShell configured views", () => {
     window.history.replaceState({}, "", "/notes");
     window.localStorage.clear();
     window.sessionStorage.clear();
-    // All notes Home reads display titles and descriptions for the notes it lists.
+    // All notes Home reads display titles for the notes it lists, and the open one's fields and text.
     http
       .onGraphQL("HomeTitles", () => jsonReply({ data: { nodes: { items: [] } } }))
-      .onGraphQL("HomeNotes", () => jsonReply({ data: { nodes: { items: [] } } }));
+      .json("GET", "/api/v1/nodes/preview", { error: "not found" }, 404)
+      .json("GET", "/api/v1/files/view", { path: "", content: "" });
     // The sidebar's Files panel reads the folder graph.
     http.json("GET", "/api/v1/graphs/folders", {
       files: [],

@@ -158,6 +158,7 @@
 }
 
 .rz-sheet {
+  grid-column: 1;
   min-width: 0;
   min-height: 0;
   overflow: hidden auto;
@@ -166,9 +167,27 @@
   scrollbar-width: thin;
 }
 
+/* One line under the list, level with the leaf's foot. */
+.rz-ledger:has(> .rz-sheet-foot) {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.rz-sheet-foot {
+  display: flex;
+  grid-column: 1;
+  align-items: center;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 16px 0 calc(var(--gutter) + var(--gut));
+  border-top: 1px solid var(--rule);
+  background-color: var(--sheet);
+  color: var(--text-muted);
+  font-size: 13.5px;
+}
+
 /* The sheet's right rule is painted as a background, so the selected row
    covers it and joins the leaf. */
-.rz-ledger[data-leaf] :is(.rz-sheet, .rz-column-head, .rz-band) {
+.rz-ledger[data-leaf] :is(.rz-sheet, .rz-sheet-foot, .rz-column-head, .rz-band) {
   background-image: linear-gradient(var(--rule), var(--rule));
   background-position: right;
   background-size: 1px 100%;
@@ -563,6 +582,10 @@
   border-bottom: 1px solid var(--rule-faint);
 }
 
+.rz-answer:has(> .rz-answer-action) {
+  grid-template-columns: var(--mark) minmax(0, 1fr) auto;
+}
+
 .rz-answer > .rz-gutter-mark {
   height: 22px;
 }
@@ -632,6 +655,8 @@
   position: relative;
   z-index: 5;
   display: grid;
+  grid-row: 1 / -1;
+  grid-column: 2;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   width: calc(min(var(--leaf-width), 100cqw - 440px) + var(--gut));
   min-height: 0;
@@ -1267,7 +1292,7 @@
 /* ---- Less room ----
    The width is the ledger's own, so the same rules serve a phone, a small
    window, and a list with panes open on both sides. */
-@container ledger (max-width: 1070px) {
+@container ledger (min-width: 900px) and (max-width: 1070px) {
   .rz-ledger[data-leaf] .rz-grid {
     --columns: var(--columns-narrow);
   }
@@ -1288,13 +1313,14 @@
   }
 
   /* Hidden, not removed, so the list keeps its place under the record. */
-  .rz-ledger[data-reading] > .rz-sheet {
+  .rz-ledger[data-reading] > :is(.rz-sheet, .rz-sheet-foot) {
     visibility: hidden;
   }
 
   .rz-ledger[data-reading] > .rz-leaf-pane {
     position: absolute;
     display: grid;
+    grid-area: auto;
     grid-template-rows: auto minmax(0, 1fr);
     width: auto;
     inset: 0;
@@ -1313,7 +1339,7 @@
   }
 
   /* No record sits beside the list, so no row is joined to one. */
-  .rz-ledger[data-leaf] :is(.rz-sheet, .rz-column-head, .rz-band) {
+  .rz-ledger[data-leaf] :is(.rz-sheet, .rz-sheet-foot, .rz-column-head, .rz-band) {
     background-image: none;
   }
 

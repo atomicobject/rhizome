@@ -280,17 +280,20 @@ export function Flag({
 /**
  * The page's answer in one sentence: the verdict in bold, then the fact that
  * qualifies it. Use it only when recorded data gives the verdict. `after` sits
- * under it, such as a strip of days.
+ * under it, such as a strip of days, and `action` at the end of its line, such
+ * as "Check again".
  */
 export function Answer({
   verdict,
   mark,
   after,
+  action,
   children,
 }: {
   verdict: ReactNode;
   mark?: ReactNode;
   after?: ReactNode;
+  action?: ReactNode;
   children?: ReactNode;
 }) {
   return (
@@ -302,6 +305,7 @@ export function Answer({
         </p>
         {after}
       </div>
+      {action && <div className="rz-answer-action">{action}</div>}
     </div>
   );
 }

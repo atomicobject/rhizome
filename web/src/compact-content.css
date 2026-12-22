@@ -10,12 +10,6 @@
     display: none;
   }
 
-  .workspace-home__floor,
-  .workspace-home__pairs,
-  .workspace-home__compact {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .notes-shell .ontology-pane__controls {
     flex-wrap: wrap;
     padding-inline: 12px;
@@ -126,7 +120,6 @@
     grid-template-columns: minmax(0, 1fr) 34%;
   }
 
-  .workspace-home__pin,
   .agent-session__delete,
   .body-section__open,
   .body-disclosure__chevron,
@@ -215,13 +208,11 @@
 
   .graph-container .zoom-btn,
   .chat-pane-actions button,
-  .chat-tabs__close,
-  .workspace-home__pin {
+  .chat-tabs__close {
     min-width: 44px;
     min-height: 44px;
   }
 
-  .workspace-home__button,
   .chat-starters button,
   .agent-composer__bar button,
   .chat-agent-trigger,
