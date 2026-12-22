@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.60.0
   channel: dev
-  commit: ab7367b92
+  commit: e5233840b
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -36,9 +36,9 @@ written:
   .agents/skills/rhizome/references/custom-views/experience-design.md: be564f56fca3bc4a
   .agents/skills/rhizome/references/custom-views/experiences.md: 4610cc23da10d8ee
   .agents/skills/rhizome/references/custom-views/kit-api.md: ea25a8e50f202e63
-  .agents/skills/rhizome/references/custom-views/ledger.md: 8a7bfc0d8dc06e68
+  .agents/skills/rhizome/references/custom-views/ledger.md: 00453d6c69643d3c
   .agents/skills/rhizome/references/custom-views/module-example.md: f346e63023258ccd
-  .agents/skills/rhizome/references/custom-views/mounted-example.md: e446a863aceac3fa
+  .agents/skills/rhizome/references/custom-views/mounted-example.md: 26bb4c1bc1384796
   .agents/skills/rhizome/references/customization.md: 2b50c719473c50eb
   .agents/skills/rhizome/references/diagnostics.md: d8b9dbcb6ac0660f
   .agents/skills/rhizome/references/documentation-bindings.md: 5b35408613b2b137
@@ -93,9 +93,9 @@ written:
   .claude/skills/rhizome/references/custom-views/experience-design.md: be564f56fca3bc4a
   .claude/skills/rhizome/references/custom-views/experiences.md: 4610cc23da10d8ee
   .claude/skills/rhizome/references/custom-views/kit-api.md: ea25a8e50f202e63
-  .claude/skills/rhizome/references/custom-views/ledger.md: 8a7bfc0d8dc06e68
+  .claude/skills/rhizome/references/custom-views/ledger.md: 00453d6c69643d3c
   .claude/skills/rhizome/references/custom-views/module-example.md: f346e63023258ccd
-  .claude/skills/rhizome/references/custom-views/mounted-example.md: e446a863aceac3fa
+  .claude/skills/rhizome/references/custom-views/mounted-example.md: 26bb4c1bc1384796
   .claude/skills/rhizome/references/customization.md: 2b50c719473c50eb
   .claude/skills/rhizome/references/diagnostics.md: d8b9dbcb6ac0660f
   .claude/skills/rhizome/references/documentation-bindings.md: 5b35408613b2b137

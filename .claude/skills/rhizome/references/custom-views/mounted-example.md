@@ -132,11 +132,11 @@ function Detail({ context }: { context: Extract<ViewContext, { kind: "node" }> }
         status={sectionStatus(result)}
         partial={edit.error && `Not saved: ${edit.error.message}`}
         facts={[{ label: "Status", value: effort && <StatusMark value={effort.status} values={statuses} /> }]}
-        actions={
-          <LeafAction disabled={edit.isPending || effort?.status === "active"} onClick={() =>
+        actions={effort && (
+          <LeafAction disabled={edit.isPending || effort.status === "active"} onClick={() =>
             edit.mutate({ target: ref, field: "status", value: "active" })
           }>Set active</LeafAction>
-        }
+        )}
       />
     </main>
   );

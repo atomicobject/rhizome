@@ -9,11 +9,16 @@ Put prose in the leaf. The list keeps a mark, a title, one supporting line, peop
 This view lists the efforts of the Agentic Engineering starter. Discover the type and fields of your own vault first.
 
 ```tsx
-import { Ask, Leaf, LeafAction, Ledger, Mark, Names, RelativeTime, Row, sectionStatus, useGraphQL, useLedgerSelection } from "@rhizome/kit";
+import { Ask, Leaf, LeafAction, Ledger, Mark, Names, RelativeTime, Row, sectionStatus, useGraphQL, useLedgerSelection, type ViewNodeRef } from "@rhizome/kit";
 
 const EFFORTS = `{ effortNote(first: 200, sort: [{ field: "createdAt", direction: desc }]) {
   ref { notePath kind fragment nodeId } name status summary createdAt governingSpecs { ... on Note { title } }
 } }`;
+
+type Effort = {
+  ref: ViewNodeRef; name: string; status: string; summary: string | null; createdAt: string;
+  governingSpecs: { title: string }[] | null; // a link field nobody filled is null
+};
 
 export default function Efforts() {
   const query = useGraphQL<{ effortNote: Effort[] }>(EFFORTS);
@@ -40,7 +45,7 @@ export default function Efforts() {
           key={effort.ref.notePath} id={effort.ref.notePath} node={effort.ref} title={effort.name}
           mark={<Mark fill={effort.status === "complete" ? "done" : "ring"} label={effort.status} />}
         >
-          <Names names={effort.governingSpecs.map((spec) => spec.title)} />
+          <Names names={(effort.governingSpecs ?? []).map((spec) => spec.title)} />
           <RelativeTime value={effort.createdAt} />
         </Row>
       ))}
