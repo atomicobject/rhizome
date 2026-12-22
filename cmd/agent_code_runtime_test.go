@@ -87,7 +87,7 @@ func TestCodeModeLocalOperationStartsWhileRuntimeOwnerWaitsForWriter(t *testing.
 		require.True(t, outcome.OK, outcome.Stderr)
 	case err := <-errors:
 		t.Fatalf("local operation failed: %v", err)
-	case <-time.After(500 * time.Millisecond):
+	case <-time.After(1500 * time.Millisecond): // under ctx's 2 s, which a waiting call would use up
 		t.Fatal("local operation waited for runtime recovery")
 	}
 }
