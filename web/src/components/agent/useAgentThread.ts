@@ -26,7 +26,7 @@ import type {
 } from "../../api/types";
 import type { ChatSubmission } from "../chat/chatDraft";
 import { DeletedChatSend, isChatRejection, UnconfirmedChatSend } from "../chat/chatSession";
-import { joinDeltas } from "./transcriptRows";
+import { endsTurn, joinDeltas } from "./transcriptRows";
 import { answerPageRequest, type PageIdentity } from "./pageText";
 import { isTreeEvent } from "./subagentTree";
 
@@ -169,6 +169,17 @@ export function useAgentThread(
     [],
   );
 
+  const noteTurnEnd = useCallback(
+    (id: string) => {
+      terminalEventsRef.current.set(id, (terminalEventsRef.current.get(id) ?? 0) + 1);
+      clearStarted(id);
+    },
+    [clearStarted],
+  );
+
+  // A window that leaves a session no longer hears its turn end.
+  useEffect(() => () => clearStarted(sessionID), [clearStarted, sessionID]);
+
   describePageRef.current = describePage;
   onTreeEventRef.current = onTreeEvent;
 
@@ -226,11 +237,18 @@ export function useAgentThread(
     }));
     upsertListedSession(queryClient, incoming.session);
     const seen = cursorRef.current.sessionID === sessionID ? cursorRef.current.eventID : 0;
+
+    // The stream starts after these events, so it will not repeat a turn's end.
+    if (
+      !incoming.session.turnRunning &&
+      incomingEvents.some((event) => event.id > seen && endsTurn(event))
+    )
+      noteTurnEnd(sessionID);
     cursorRef.current = {
       sessionID,
       eventID: Math.max(seen, ...incomingEvents.map((event) => event.id)),
     };
-  }, [sessionID, sessionQuery.data, queryClient]);
+  }, [sessionID, sessionQuery.data, queryClient, noteTurnEnd]);
 
   // The stream resumes from the snapshot, so it does not replay the whole chat.
   const isLoaded = sessionQuery.data !== undefined;
@@ -282,15 +300,8 @@ export function useAgentThread(
 
       if (event.type === "turn-started") updateSession(sessionID, { turnRunning: true });
 
-      if (
-        event.type === "turn-completed" ||
-        (event.type === "error" && event.result?.status !== "retrying")
-      ) {
-        terminalEventsRef.current.set(
-          sessionID,
-          (terminalEventsRef.current.get(sessionID) ?? 0) + 1,
-        );
-        clearStarted(sessionID);
+      if (endsTurn(event)) {
+        noteTurnEnd(sessionID);
         updateSession(sessionID, { turnRunning: false });
         queryClient.invalidateQueries({ queryKey: queryKeys.agent.session(sessionID) });
       }
@@ -315,10 +326,8 @@ export function useAgentThread(
     return () => {
       removeListener();
       stop();
-      // This window no longer hears that session's turn end.
-      clearStarted(sessionID);
     };
-  }, [clearStarted, isLoaded, queryClient, sessionID, updateSession]);
+  }, [isLoaded, noteTurnEnd, queryClient, sessionID, updateSession]);
 
   /**
    * Takes a send's or retry's reply, and reports whether its turn runs. The

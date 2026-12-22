@@ -397,7 +397,6 @@ func (s *Service) GetSession(ctx context.Context, id string) (SessionResponse, e
 	if err != nil {
 		return SessionResponse{}, sessionError(err)
 	}
-	session.TurnRunning = s.turnRunning(id)
 	if session.Role == rootRole {
 		session.Subagents, err = s.store.SubagentCounts(ctx, id)
 		if err != nil {
@@ -409,6 +408,9 @@ func (s *Service) GetSession(ctx context.Context, id string) (SessionResponse, e
 		return SessionResponse{}, err
 	}
 	events, err := s.store.EventsAfter(ctx, id, 0)
+	// Read last: a turn that ends meanwhile then shows as ended, not as
+	// running beside its own last event.
+	session.TurnRunning = s.turnRunning(id)
 	return SessionResponse{Session: session, Messages: messages, Events: events}, err
 }
 

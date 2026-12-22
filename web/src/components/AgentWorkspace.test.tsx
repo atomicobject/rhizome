@@ -454,6 +454,52 @@ describe("AgentWorkspace", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
   });
 
+  it("offers Retry when a new chat's first read already has its failed turn", async () => {
+    const created = session({ id: "new", title: "work" });
+    const read = deferredReply();
+    setup(http, {});
+    http.json("GET", "/api/agent/sessions", { sessions: [] });
+    http.json("POST", "/api/agent/sessions", { session: created });
+    http.on("GET", "/api/agent/sessions/new", () => read.promise);
+    http.json("POST", "/api/agent/sessions/new/messages", {
+      session: { ...created, turnRunning: true },
+    });
+    render(<AgentWorkspace />);
+    typeDraft(await screen.findByLabelText("Message"), "work");
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(http.count("POST", "/api/agent/sessions/new/messages")).toBe(1));
+
+    const [sent] = http.requests("POST", "/api/agent/sessions/new/messages");
+    const { clientSubmissionId } = JSON.parse(sent!.body ?? "");
+
+    await act(async () =>
+      read.resolve({
+        session: created,
+        messages: [
+          {
+            id: 1,
+            sessionId: "new",
+            role: "user",
+            content: "work",
+            clientSubmissionId,
+            createdAt: "2026-09-12T12:00:01Z",
+          },
+        ],
+        events: [
+          {
+            id: 7,
+            sessionId: "new",
+            type: "error",
+            content: "It stopped.",
+            result: { turnId: "t1" },
+            createdAt: "2026-09-12T12:00:02Z",
+          },
+        ],
+      }),
+    );
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeVisible();
+  });
+
   it("drops a waiting message when another conversation is opened", async () => {
     const response = settingsWith(readyStatus);
     const first = session({ id: "first", title: "First chat" });

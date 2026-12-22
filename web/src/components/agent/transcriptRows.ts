@@ -88,7 +88,8 @@ const isTextDelta = (event: AgentEvent) =>
 const isRetrying = (event: AgentEvent) =>
   event.type === "error" && event.result?.status === "retrying";
 
-const endsTurn = (event: AgentEvent) =>
+/** Whether an event ends its turn; a CLI's own subagent's events never end the root's. */
+export const endsTurn = (event: AgentEvent) =>
   !event.result?.parentItemId &&
   (event.type === "turn-completed" || (event.type === "error" && !isRetrying(event)));
 

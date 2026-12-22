@@ -18,6 +18,9 @@ type waitingSteer struct{ id, text string }
 // steering is the running turn's steers.
 type steering struct {
 	supported bool
+	// ended: agy gave the turn's last answer, so a later prompt would start
+	// work no turn waits for.
+	ended bool
 	// active: agy works on the turn's first prompt. It takes concurrent
 	// prompts in any order, so an earlier steer waits.
 	active  bool
@@ -45,7 +48,7 @@ func (s *session) Steer(ctx context.Context, id, text string) error {
 	defer s.turnWrite.Unlock()
 	s.mu.Lock()
 	// A prompt sent while an approval is open would pass it by.
-	if !s.supported || s.stopped || !s.running || s.cancelling || len(s.pending) > 0 {
+	if !s.supported || s.stopped || !s.running || s.ended || s.cancelling || len(s.pending) > 0 {
 		s.mu.Unlock()
 		return harness.ErrSteerRefused
 	}
@@ -62,7 +65,7 @@ func (s *session) Steer(ctx context.Context, id, text string) error {
 func (s *session) sendSteer(ctx context.Context, id, text string) error {
 	requestID := json.RawMessage(fmt.Sprintf("%d", s.nextID.Add(1)))
 	s.mu.Lock()
-	if !s.running || s.cancelling || len(s.pending) > 0 {
+	if !s.running || s.ended || s.cancelling || len(s.pending) > 0 {
 		s.mu.Unlock()
 		return harness.ErrSteerRefused
 	}
@@ -130,6 +133,7 @@ func (s *session) answerPrompt(message rpcMessage) bool {
 	var response promptResponse
 	_ = json.Unmarshal(message.Result, &response)
 	ends := len(s.prompts) == 0 || response.StopReason == "cancelled"
+	s.ended = ends
 	if message.Error == nil {
 		s.takeLocked(answered.steer)
 		// agy answers a prompt early because it took the next one, unless Stop

@@ -2,6 +2,7 @@ package antigravity
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -181,6 +182,18 @@ func TestSteerWhoseWriteFailsBesideTheAnswerDoesNotHoldTheTurn(t *testing.T) {
 	session.turnWrite.Unlock()
 	require.NoError(t, <-done)
 	require.NotContains(t, order(collect(session.Events(), harness.EventTurnCompleted)), "read a")
+	require.NoError(t, session.Stop())
+}
+
+func TestSteerAfterTheLastAnswerIsRefused(t *testing.T) {
+	script, session, done := startTurn(t, "1.6.1")
+	script.Push(toolStarts)
+	collect(session.Events(), harness.EventCommandExecution)
+	require.True(t, session.answerPrompt(rpcMessage{ID: json.RawMessage("3"), Result: json.RawMessage(`{"stopReason":"end_turn"}`)}))
+	require.ErrorIs(t, session.Steer(context.Background(), "a", "Say MANGO"), harness.ErrSteerRefused)
+	require.Equal(t, 3, script.WriteCount())
+	session.completeTurn(rpcMessage{Result: json.RawMessage(`{"stopReason":"end_turn"}`)})
+	require.NoError(t, <-done)
 	require.NoError(t, session.Stop())
 }
 
