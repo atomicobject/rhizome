@@ -1,24 +1,37 @@
-// Shared page parts: area anatomy, links that carry their scope, state marks, the gate track,
-// requests, and the write preview sheet. Every link here opens exactly what its label names.
-import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
-import type { MouseEvent, ReactNode } from "react";
+// What every Delivery page shares: its views and links, the tabs on the header line, the marks for a
+// story, an effort and a check, the story bar, the stage track, and the preview of a write.
 import {
+  LeafAction,
+  Mark,
+  Segmented,
   SendToChatButton,
   nodeHref,
   useActionCommand,
+  useLedgerSelection,
   usePageNavigation,
   useViewConfiguration,
   useViewHeader,
   useViewParams,
   workspaceViewHref,
+  type LedgerSelection,
 } from "@rhizome/kit";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@rhizome/ui";
-import { ChevronRight, Eye, MessageSquare, type LucideIcon } from "lucide-react";
-import { byPrNumber } from "./lib/model.mjs";
+import { Eye, MousePointerClick } from "lucide-react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
+import { byPrNumber, isDecision, pullRequestUrl, retiredSpec } from "./lib/model.mjs";
+import { STORY_BANDS, plural, reasonOf, stageSummary, stages } from "./lib/answers.mjs";
 import { applyPreview } from "./lib/requests.mjs";
+import type { Context } from "./data.tsx";
 import "./delivery.css";
-import "./parts.css";
-import "./review.css";
+
+export { plural };
 
 export const GROUP = { kind: "group", group: "Agentic Engineering" } as const;
 export const STANDALONE = { kind: "standalone" } as const;
@@ -43,73 +56,51 @@ const EFFORT_VIEW: Record<string, string> = {
   workspace: "agentic-engineering.effort.workspace",
 };
 
-export const plural = (n: number, word: string, many = `${word}s`) =>
-  `${n} ${n === 1 ? word : many}`;
+/** The param that keeps a list's open row on the URL. */
+export const RECORD = "record";
+/** Home's row that says what each source answered, and why any was not read. */
+export const READ = "what-was-read";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** "3 Dec", with the year when it is not this year's. */
+/** "Dec 3", with the year when it is not this year's. */
 export function day(iso: string | null | undefined) {
   if (!iso) return "";
   const d = new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso);
   if (Number.isNaN(d.getTime())) return iso;
-  const year = d.getUTCFullYear() === new Date().getUTCFullYear() ? "" : ` ${d.getUTCFullYear()}`;
-  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}${year}`;
+  const year = d.getUTCFullYear() === new Date().getUTCFullYear() ? "" : `, ${d.getUTCFullYear()}`;
+  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}${year}`;
 }
 
 export const noteRef = (path: string) => ({ notePath: path, kind: "NOTE" });
 
-// ---- Page and area anatomy ----
+/** A story's short id (`US11`) from its full id (`SPEC-0143-US11`). */
+export const shortId = (id: string) => /-(US\d+)$/.exec(id)?.[1] ?? id;
 
-export function Page({ children, label }: { children: ReactNode; label?: string }) {
-  return (
-    <main className="aed-page" aria-label={label}>
-      {children}
-    </main>
-  );
+/** A story's title without the id some specs repeat in it ("US11 - Install…" → "Install…"). */
+export const storyTitle = (title: string) =>
+  title.replace(/^(?:[A-Z]+-\d+-)?US\d+\s*[-–—:]\s+/, "");
+
+/** A story by name, its short id quiet before it. */
+export const StoryName = ({ id, title }: { id: string; title: string }) => (
+  <>
+    <span className="aed-sid">{shortId(id)}</span>
+    <InlineText text={storyTitle(title)} />
+  </>
+);
+
+/** The folder all these note paths share, for a scoped search; undefined when none. */
+export function commonFolder(paths: string[]) {
+  const dirs = paths.map((p) => p.split("/").slice(0, -1));
+  if (!dirs.length) return undefined;
+  const common = dirs.reduce((a, b) => a.filter((part, i) => b[i] === part));
+  return common.length ? common.join("/") : undefined;
 }
 
-export function AreaHeader({
-  title,
-  record,
-  children,
-}: {
-  title: string;
-  /** The title names the record this page opened, which the workspace header does not. */
-  record?: boolean;
-  children?: ReactNode;
-}) {
-  const { shown } = useViewHeader(null);
-  return (
-    <header className="aed-head">
-      <h1 className={shown && !record ? "aed-sr" : undefined}>{title}</h1>
-      {children && <p>{children}</p>}
-    </header>
-  );
-}
+// ---- The header line ----
 
 export type Tab = { value: string; label: string; count?: number };
-
-/** The page's perspectives as an underline tab bar; tabs the data cannot fill are left out. */
-export function AreaTabs({ label, tabs, value }: { label: string; tabs: Tab[]; value: string }) {
-  const nav = usePageNavigation();
-  return (
-    <div role="tablist" aria-label={label} className="aed-tabs">
-      {tabs.map((t) => (
-        <button
-          key={t.value}
-          type="button"
-          role="tab"
-          aria-selected={t.value === value}
-          className="aed-tab"
-          onClick={() => nav.setViewParams({ tab: t.value })}
-        >
-          {t.label}
-          {t.count !== undefined && <span className="aed-tab-n">{t.count}</span>}
-        </button>
-      ))}
-    </div>
-  );
-}
+type HeaderInput = NonNullable<Parameters<typeof useViewHeader>[0]>;
+export type HeaderAction = NonNullable<HeaderInput["actions"]>[number];
 
 /** The tab an old stage alias opens on; see stage.tsx. */
 export const AliasTab = createContext<string | undefined>(undefined);
@@ -131,19 +122,116 @@ export function useTab(tabs: Tab[]) {
   );
 }
 
+/**
+ * A page's tabs and tools on the workspace's header line. A host without one gets the same controls
+ * in a line above the page, so nothing is out of reach there. A tab starts on its own first row.
+ */
+export function useHeaderLine({
+  label,
+  tabs = [],
+  value = "",
+  actions = [],
+}: {
+  label: string;
+  tabs?: Tab[];
+  value?: string;
+  actions?: HeaderAction[];
+}): ReactNode {
+  const nav = usePageNavigation();
+  const onChange = (tab: string) => nav.setViewParams({ tab, [RECORD]: null });
+  const { shown } = useViewHeader({
+    ...(tabs.length > 1 && {
+      switch: { id: "tab", label, value, options: tabs, place: "tabs" as const, onChange },
+    }),
+    actions,
+  });
+  if (shown || (tabs.length < 2 && !actions.length)) return null;
+  return (
+    <div className="aed-line">
+      {tabs.length > 1 && (
+        <Segmented label={label} value={value} onChange={onChange} options={tabs} />
+      )}
+      {actions.map((a) => (
+        <button key={a.id} type="button" className="aed-text-button" onClick={a.onSelect}>
+          {a.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** False while a read still to come could put another record first. */
+const Settled = createContext(true);
+/** How long a page waits for Git and GitHub before it goes by what it has. */
+const PATIENCE_MS = 4000;
+export function useLate() {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setLate(true), PATIENCE_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return late;
+}
+
+/** A page that fills the window: an optional line of its own controls, then its list. */
+export function Page({
+  title,
+  line,
+  pending = false,
+  children,
+}: {
+  /** The page's name for screen readers; the header line shows it. A record page has its own. */
+  title?: string;
+  line?: ReactNode;
+  /** A read that places records has not answered. */
+  pending?: boolean;
+  children: ReactNode;
+}) {
+  const late = useLate();
+  return (
+    <main className="aed-page">
+      {title && <h1 className="sr-only">{title}</h1>}
+      {line}
+      <Settled value={!pending || late}>{children}</Settled>
+    </main>
+  );
+}
+
+/**
+ * The open record of a list. Reads arrive one after another, so until the order is settled the first
+ * record follows the list, and then it stays open. A record the reader opened never moves.
+ */
+export function useOpenRow({
+  ids,
+  param,
+  first,
+  settled = true,
+}: {
+  ids: string[];
+  param?: string;
+  first?: string;
+  settled?: boolean;
+}): LedgerSelection {
+  const params = useViewParams();
+  const placed = useContext(Settled) && settled;
+  const following = !placed && !first && !(param && params[param]);
+  const selection = useLedgerSelection({ ids: following ? [] : ids, first, param });
+  return following ? { ...selection, ids, selected: ids[0] } : selection;
+}
+
+// ---- Text ----
+
 const INLINE = /(`[^`]+`|\*\*[^*]+\*\*|\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\))/g;
 const TODO = /^\s*\[TODO\b[^\]]*\]\s*/i;
 /**
  * A title or check written in Markdown: `code` and **bold** render; wiki and Markdown links show
- * their text. A leading [TODO: …] marker becomes a faint "To confirm" tag.
+ * their text. A leading [TODO: …] marker becomes "To confirm" in quiet words.
  */
 export function InlineText({ text }: { text: string }) {
   const raw = String(text ?? "");
-  const todo = TODO.test(raw);
   return (
     <>
-      {todo && <span className="aed-tag aed-tag-faint">To confirm</span>}
-      {todo && " "}
+      {TODO.test(raw) && <span className="aed-quiet">To confirm: </span>}
       {raw
         .replace(TODO, "")
         .split(INLINE)
@@ -159,41 +247,25 @@ export function InlineText({ text }: { text: string }) {
   );
 }
 
-/**
- * Pull request numbers in order, the first three shown and the rest as "+N", with every number in the
- * title. Numbers an effort names only in its Actual Delivered prose are faint and say so.
- */
-export function PrList({ prs, prose }: { prs: string[]; prose?: boolean }) {
-  if (!prs.length) return null;
-  const sorted = [...prs].sort(byPrNumber);
-  const more = sorted.length - 3;
-  const all = `${prose ? "Named in Actual Delivered: " : ""}${sorted.join(" ")}`;
-  return (
-    <span className={prose ? "aed-faint" : undefined} title={more > 0 || prose ? all : undefined}>
-      {sorted.slice(0, 3).join(" ")}
-      {more > 0 ? ` +${more}` : ""}
-    </span>
-  );
-}
+/** Holds a masthead title's line while the note is read. */
+export const TitleWait = () => (
+  <span className="aed-title-wait">
+    <span className="sr-only">Loading</span>
+  </span>
+);
 
-/** True when a story's title already starts with its short id (US3 - …), so the id need not repeat. */
-export const idInTitle = (id: string, title: string) => {
-  const n = /-US(\d+)$/.exec(id)?.[1];
-  return Boolean(n) && new RegExp(`^US0*${n}\\b`).test(title.trim());
+/** What a page could not read, as one line above its list; nothing when it read everything. */
+export const noticeOf = (...notices: (string | false | null | undefined)[]) => {
+  const text = notices.filter(Boolean).join(" ");
+  return text ? (
+    <>
+      <InlineText text={text} />{" "}
+      <ViewLink className="aed-text-button" view={VIEW.home} params={{ [RECORD]: READ }}>
+        What was read
+      </ViewLink>
+    </>
+  ) : undefined;
 };
-
-export function Notices({ items }: { items: string[] }) {
-  if (!items.length) return null;
-  return (
-    <div className="aed-notices" role="status">
-      {items.map((text) => (
-        <p key={text} className="aed-notice">
-          {text}
-        </p>
-      ))}
-    </div>
-  );
-}
 
 // ---- Links ----
 
@@ -203,69 +275,75 @@ function follow(e: MouseEvent, go: () => void) {
   go();
 }
 
+type Params = Record<string, string | number | boolean>;
+const contextOf = (view: string) => (view === VIEW.home ? GROUP : STANDALONE);
+
+/** Where another Delivery view opens, for an action or a row: its address and the way there. */
+export function useOpenView() {
+  const nav = usePageNavigation();
+  return (view: string, params?: Params) => ({
+    href: workspaceViewHref(view, contextOf(view), params),
+    onOpen: () => nav.openView(view, contextOf(view), params),
+  });
+}
+
 /** A link to another Delivery view with its scope in declared params. */
 export function ViewLink({
   view,
   params,
-  className = "aed-pl",
+  className,
   children,
   label,
 }: {
   view: string;
-  params?: Record<string, string | number | boolean>;
+  params?: Params;
   className?: string;
   children: ReactNode;
   label?: string;
 }) {
-  const nav = usePageNavigation();
-  const context = view === VIEW.home ? GROUP : STANDALONE;
+  const { href, onOpen } = useOpenView()(view, params);
   return (
     <a
       className={className}
       aria-label={label}
-      href={workspaceViewHref(view, context, params)}
-      onClick={(e) => follow(e, () => nav.openView(view, context, params))}
+      href={href}
+      onClick={(e) => follow(e, () => void onOpen())}
     >
       {children}
     </a>
   );
 }
 
-/** A record title in ink that opens the note, or its Delivery page with params. */
-export function RecordLink({
-  path,
-  kind,
-  params,
-  children,
-  className = "aed-title",
-}: {
-  path: string;
-  kind?: string | null;
-  params?: Record<string, string>;
-  children: ReactNode;
-  className?: string;
-}) {
+type Place = { path: string; kind?: string | null; params?: Record<string, string> };
+
+/** Where a record opens: its note, or its Delivery page when there are params to carry. */
+export function useOpenRecord() {
   const nav = usePageNavigation();
-  const ref = noteRef(path);
-  const view = (kind && (SPEC_VIEW[kind] ?? EFFORT_VIEW[kind])) || null;
-  if (view && params && kind) {
-    const context = { kind: "node", type: kind, ref } as const;
-    return (
-      <a
-        className={className}
-        href={workspaceViewHref(view, context, params)}
-        onClick={(e) => follow(e, () => nav.openView(view, context, params))}
-      >
-        {children}
-      </a>
-    );
-  }
+  return ({ path, kind, params }: Place) => {
+    const ref = noteRef(path);
+    const view = kind && params ? (SPEC_VIEW[kind] ?? EFFORT_VIEW[kind]) : undefined;
+    if (view && kind) {
+      const context = { kind: "node", type: kind, ref } as const;
+      return {
+        href: workspaceViewHref(view, context, params),
+        onOpen: () => nav.openView(view, context, params),
+      };
+    }
+    return {
+      href: nodeHref(ref),
+      onOpen: (options?: { beside: boolean }) => nav.openNode(ref, options),
+    };
+  };
+}
+
+export function RecordLink({
+  children,
+  className,
+  ...place
+}: Place & { children: ReactNode; className?: string }) {
+  const { href, onOpen } = useOpenRecord()(place);
   return (
-    <a
-      className={className}
-      href={nodeHref(ref)}
-      onClick={(e) => follow(e, () => nav.openNode(ref))}
-    >
+    <a href={href} className={className} onClick={(e) => follow(e, () => void onOpen())}>
       {children}
     </a>
   );
@@ -281,283 +359,333 @@ export const branchParams = (path: string, name: string, tip?: string | null) =>
   path,
 });
 
-/** An effort: indexed ones open their note; branch-only ones open the branch reader. */
-export function EffortLink({
-  effort,
-  refName,
-  tip,
-  children,
-}: {
+type EffortPlace = {
   effort: { path: string; form?: string; onDefault?: boolean };
   refName?: string | null;
   tip?: string | null;
-  children: ReactNode;
-}) {
-  if (effort.onDefault === false && refName)
-    return (
-      <ViewLink
-        view={VIEW.branch}
-        params={branchParams(effort.path, refName, tip)}
-        className="aed-title"
-      >
-        {children}
-      </ViewLink>
-    );
-  return <RecordLink path={effort.path}>{children}</RecordLink>;
+};
+
+/** Where an effort opens: its note, or the branch reader for one that is only on a branch. */
+export function useOpenEffort() {
+  const view = useOpenView();
+  const record = useOpenRecord();
+  return ({ effort, refName, tip }: EffortPlace) =>
+    effort.onDefault === false && refName
+      ? view(VIEW.branch, branchParams(effort.path, refName, tip))
+      : record({ path: effort.path });
 }
 
-/** A story opens on its spec's page, focused on the story. */
-export function StoryLink({
-  story,
-  specKind,
-  specPath,
+export function EffortLink({ children, ...place }: EffortPlace & { children: ReactNode }) {
+  const { href, onOpen } = useOpenEffort()(place);
+  return (
+    <a href={href} onClick={(e) => follow(e, () => void onOpen())}>
+      {children}
+    </a>
+  );
+}
+
+/**
+ * Pull request numbers in order, the first three shown and the rest as "+N", each a link where its
+ * page is known. Numbers an effort names only in its Actual Delivered prose say so on hover.
+ */
+export function PrList({ prs, prose, ctx }: { prs: string[]; prose?: boolean; ctx: Context }) {
+  const sorted = [...prs].sort(byPrNumber);
+  const more = sorted.length - 3;
+  return (
+    <span title={`${prose ? "Named in Actual Delivered: " : ""}${sorted.join(" ")}`}>
+      {sorted.slice(0, 3).map((pr, i) => {
+        const url = pullRequestUrl(pr, ctx);
+        const label = /(\d+)\D*$/.exec(pr)?.[1];
+        const text = label ? `#${label}` : pr;
+        return (
+          <span key={pr}>
+            {i > 0 && " "}
+            {url ? (
+              <a href={url} target="_blank" rel="noreferrer">
+                {text}
+              </a>
+            ) : (
+              text
+            )}
+          </span>
+        );
+      })}
+      {more > 0 && ` +${more}`}
+    </span>
+  );
+}
+
+/** A band's one way on, at its end: a link to where its rows are worked through. */
+export function BandLink({
+  view,
   params,
   children,
-  className,
 }: {
-  story: { id: string; path: string };
-  specKind?: string | null;
-  specPath?: string;
-  /** More scope to carry, such as the Drift cell the story was picked from. */
-  params?: Record<string, string>;
+  view: string;
+  params?: Params;
   children: ReactNode;
-  className?: string;
 }) {
   return (
-    <RecordLink
-      path={specPath ?? story.path}
-      kind={specKind ?? null}
-      params={{ ...params, story: story.id }}
-      className={className}
-    >
-      {children}
-    </RecordLink>
+    <span className="aed-go">
+      <ViewLink view={view} params={params}>
+        {children}
+      </ViewLink>
+    </span>
+  );
+}
+
+/** Drafts a request in Rhizome chat, or copies it where there is no chat; `said` tells which. */
+export function useDraft(text: string) {
+  const nav = usePageNavigation();
+  const [said, setSaid] = useState<string | null>(null);
+  const run = () =>
+    void nav.sendToChat(text, { mode: "draft" }).catch(() =>
+      navigator.clipboard.writeText(text).then(
+        () => setSaid("Copied the request"),
+        () => setSaid("Could not copy the request"),
+      ),
+    );
+  return { run, said };
+}
+
+/** A band's one request, for all its rows at once. */
+export function BandRequest({ text, children }: { text: string; children: string }) {
+  const { run, said } = useDraft(text);
+  return (
+    <span className="aed-go">
+      <button type="button" onClick={run}>
+        <span aria-live="polite">{said ?? children}</span>
+      </button>
+    </span>
   );
 }
 
 // ---- Marks ----
 
-const STATE_CLASS: Record<string, string> = {
-  satisfied: "aed-s-satisfied",
-  delivered: "aed-s-delivered",
-  "in-flight": "aed-s-inflight",
-  ready: "aed-s-ready",
-  draft: "aed-s-draft",
+export const STATE_ORDER = ["satisfied", "delivered", "in-flight", "ready", "draft"] as const;
+export const STATE_LABEL: Record<string, string> = Object.fromEntries(
+  STORY_BANDS.map((b) => [b.key, b.title]),
+);
+
+const STORY_MARK: Record<string, { fill: "done" | "half" | "ring" | "dashed"; color?: string }> = {
+  satisfied: { fill: "done" },
+  delivered: { fill: "half" },
+  "in-flight": { fill: "half", color: "var(--info)" },
+  ready: { fill: "ring" },
+  draft: { fill: "dashed" },
 };
+
+/** A story's state: a check once satisfied, half once landed, a ring when ready, dashed as a draft. */
+export function StoryMark({ state, showLabel }: { state: string; showLabel?: boolean }) {
+  return (
+    <Mark
+      {...(STORY_MARK[state] ?? { fill: "dashed" })}
+      label={STATE_LABEL[state] ?? "Not in the index"}
+      showLabel={showLabel}
+    />
+  );
+}
+
+/** "Experience" from "ExperienceSpec": the type without the word every spec shares. */
+export const kindLabel = (kind: string) => kind.replace(/Spec$/, "") || "Spec";
+
+/** A spec's dot, grey once the spec is archived or superseded. */
+export const SpecMark = ({ spec }: { spec: { kind: string; status: string } }) => (
+  <Mark
+    kind="type"
+    color={retiredSpec(spec) ? "var(--mark-quiet)" : "var(--type-11)"}
+    label={`${kindLabel(spec.kind)} spec, ${spec.status}`}
+  />
+);
+
+/** An effort's position: half and blue while it is worked on, half while something is owed. */
+export function EffortMark({
+  position,
+}: {
+  position: { key: string; label: string } | null | undefined;
+}) {
+  const key = position?.key ?? "";
+  const quiet = position?.label.endsWith("quiet");
+  return (
+    <Mark
+      {...(key === "done"
+        ? { fill: "done" as const }
+        : key === "archived" || quiet
+          ? { fill: "dashed" as const }
+          : key === "in-review" || key === "on-branch"
+            ? { fill: "half" as const, color: "var(--info)" }
+            : key === "landed-open"
+              ? { fill: "ring" as const }
+              : { fill: "half" as const })}
+      label={position?.label ?? "Position not read"}
+    />
+  );
+}
+
+export const CHECK_KIND: Record<string, string> = {
+  decision: "Decision",
+  "click-through": "Walkthrough",
+  "live run": "Live run",
+  soak: "Soak",
+  install: "Install",
+  check: "Check",
+};
+export const checkKind = (kind: string) =>
+  CHECK_KIND[kind.toLowerCase()] ?? kind.replace(/^./, (c) => c.toUpperCase());
+
+/** What an owed check asks for: a decision's diamond, a pointer for a walk through the app, else a box. */
+export function CheckMark({ kind, yours }: { kind: string; yours?: boolean }) {
+  const label = `${checkKind(kind)}${yours ? ", yours" : ""}`;
+  if (kind.toLowerCase() === "click-through")
+    return (
+      <span className="aed-icon" title={label}>
+        <MousePointerClick size={15} strokeWidth={1.75} aria-hidden="true" />
+        <span className="sr-only">{label}</span>
+      </span>
+    );
+  return (
+    <Mark
+      kind={isDecision(kind) ? "decision" : "commitment"}
+      fill={yours ? "solid" : "ring"}
+      label={label}
+    />
+  );
+}
+
+// ---- Bars ----
+
+const BAR_LIMIT = 40;
+const BAR_WORDS: Record<string, string> = {
+  satisfied: "satisfied",
+  delivered: "landed, to settle",
+  "in-flight": "in flight",
+  ready: "ready, no effort yet",
+  draft: "draft",
+};
+
 /**
- * How a block was derived, behind a quiet toggle at the end of its one-line caption. It renders
- * inline, so it can sit inside a caption paragraph.
+ * A spec's stories as one bar, a segment for each: solid is satisfied, grey has landed, half is in
+ * flight, hollow is ready, dashed is a draft. Past forty, a segment stands for a whole state. `legend`
+ * adds the counts in words under it.
  */
-export function About({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+export function StoryBar({
+  states,
+  legend,
+  small,
+}: {
+  states: string[];
+  legend?: boolean;
+  small?: boolean;
+}) {
+  const parts = STATE_ORDER.map((key) => ({
+    key,
+    n: states.filter((s) => s === key).length,
+  })).filter((p) => p.n);
+  if (!parts.length) return null;
+  const whole = states.length > (small ? BAR_LIMIT / 2 : BAR_LIMIT);
+  const text = parts.map((p) => `${p.n} ${BAR_WORDS[p.key]}`).join(", ");
   return (
     <>
-      {" "}
-      <button
-        type="button"
-        className="aed-about"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
+      <span
+        className="aed-bar"
+        data-small={small || undefined}
+        role="img"
+        aria-label={text}
+        title={text}
       >
-        About this
-      </button>
-      {open && <span className="aed-about-text">{children}</span>}
+        {parts.flatMap((p) =>
+          whole
+            ? [<i key={p.key} data-state={p.key} style={{ flexGrow: p.n }} />]
+            : Array.from({ length: p.n }, (_, i) => <i key={`${p.key}${i}`} data-state={p.key} />),
+        )}
+      </span>
+      {legend && (
+        <span className="aed-bar-key" aria-hidden="true">
+          {parts.map((p) => (
+            <span key={p.key}>
+              <i data-state={p.key} />
+              <b>{p.n}</b> {BAR_WORDS[p.key]}
+            </span>
+          ))}
+        </span>
+      )}
     </>
   );
 }
 
-export const STATE_ORDER = ["satisfied", "delivered", "in-flight", "ready", "draft"] as const;
-export const STATE_LABEL: Record<string, string> = {
-  satisfied: "Satisfied",
-  delivered: "Delivered, not settled",
-  "in-flight": "In flight",
-  ready: "Ready",
-  draft: "Draft",
+type Gate = Parameters<typeof stages>[0][number];
+const STAGE_WORD: Record<string, string> = {
+  done: "done",
+  next: "next",
+  open: "not yet",
+  unread: "not read",
 };
-
-export function StateMark({ state, label }: { state: string; label?: ReactNode }) {
-  return (
-    <span className="aed-state">
-      <i className={`aed-mark ${STATE_CLASS[state] ?? "aed-s-none"}`} aria-hidden="true" />
-      {label ?? STATE_LABEL[state] ?? state}
-    </span>
-  );
-}
-
-export function StateLegend({ states = STATE_ORDER }: { states?: readonly string[] }) {
-  return (
-    <p className="aed-legend">
-      {states.map((s) => (
-        <StateMark key={s} state={s} />
-      ))}
-    </p>
-  );
-}
-
-type Gate = { key: string; label: string; state: string; detail: string; next?: string };
-const GATE_CLASS: Record<string, string> = {
-  filled: "aed-gate-yes",
-  hollow: "aed-gate-no",
-  unknown: "aed-gate-unknown",
-};
-const GATE_WORD: Record<string, string> = { filled: "yes", hollow: "no", unknown: "not read" };
-
-const GATE_GROUPS = [
-  ["scope", "approval", "closed"],
-  ["pr", "checks", "review"],
-  ["landed", "owed"],
-];
 const dated = (text: string) => text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (d) => day(d));
 
-const NEXT: Record<string, string> = {
-  scope: "freeze the scope",
-  approval: "record plan approval",
-  closed: "close the effort",
-  pr: "open a pull request",
-  checks: "pass checks",
-  review: "settle review",
-  landed: "land it",
-  owed: "settle owed checks",
-};
 /**
- * The first gate not yet met, in track order, as the step it needs; null when nothing is left. A
- * pending gate that names its step (mergeability not computed yet) counts as not met. Once the work
- * has landed, the change gates are history: closing it and settling its checks remain.
+ * An effort's eight stages, plan to owed checks: solid is done, the outlined one is next, hollow is
+ * still to come, and dashed was not read, so it is never mistaken for a failure. `full` puts each
+ * stage's name and detail under it.
  */
-export function nextGate(gates: Gate[]) {
-  const landed = gates.some((x) => x.key === "landed" && x.state === "filled");
-  const open = (x: Gate) => x.state === "hollow" || (x.state === "unknown" && Boolean(x.next));
-  const g = landed
-    ? gates.find((x) => (x.key === "closed" || x.key === "owed") && x.state === "hollow")
-    : gates.find(open);
-  return g ? (g.next ?? NEXT[g.key] ?? g.label.toLowerCase()) : null;
-}
-
-/**
- * Eight marks in three clusters (plan, change, landing); the label lists every gate so the marks
- * are never colour or shape alone. `next` follows the marks with the first gate still open, in
- * words. The full form is a two-column list, in track order down each column.
- */
-export function GateTrack({
+export function StageTrack({
   gates,
   full,
-  next,
+  reading,
 }: {
   gates: Gate[];
   full?: boolean;
-  next?: boolean;
+  /** Git and GitHub have not answered, so the stages may still change. */
+  reading?: boolean;
 }) {
+  const list = stages(gates);
+  const { text: done, next } = stageSummary(list);
   if (full)
     return (
-      <ul className="aed-gates-full" aria-label="Gate track">
-        {gates.map((g) => (
-          <li key={g.key} data-gate={GATE_WORD[g.state]}>
-            <i className={`aed-gate ${GATE_CLASS[g.state]}`} aria-hidden="true" />
-            <span>
-              <span className="aed-gate-name">{g.label}</span>
-              <span className="aed-faint"> · {dated(g.detail)}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
+      <>
+        <ol className="aed-track" aria-label="Stages" aria-busy={reading || undefined}>
+          {list.map((s) => (
+            <li key={s.key} data-state={s.state} title={dated(s.detail)}>
+              <i aria-hidden="true" />
+              <b>{s.label}</b>
+              <span className="sr-only">, {STAGE_WORD[s.state]}: </span>
+              <span className="aed-track-detail">{dated(s.detail)}</span>
+            </li>
+          ))}
+        </ol>
+        {/* Where the stages have no room for their names. */}
+        <p className="aed-track-said" aria-hidden="true">
+          <span>{done}</span>
+          {next && !reading && <b>Next: {next}</b>}
+        </p>
+      </>
     );
-  const text = gates.map((g) => `${g.label}: ${dated(g.detail)}`).join("; ");
-  const open = next ? nextGate(gates) : null;
+  const text = list.map((s) => `${s.label}: ${STAGE_WORD[s.state]}, ${dated(s.detail)}`);
   return (
-    <span className="aed-gates-line">
-      <span className="aed-gates" role="img" aria-label={text} title={text.replace(/; /g, "\n")}>
-        {GATE_GROUPS.map((keys) => (
-          <span key={keys[0]} className="aed-gate-group">
-            {keys.map((k) => {
-              const g = gates.find((x) => x.key === k);
-              return g ? <i key={k} className={`aed-gate ${GATE_CLASS[g.state]}`} /> : null;
-            })}
-          </span>
-        ))}
-      </span>
-      {next && (
-        <span className="aed-gate-next">
-          {open
-            ? `next: ${open}`
-            : gates.some((g) => g.state === "hollow")
-              ? "landed"
-              : "nothing owed"}
-        </span>
-      )}
-    </span>
-  );
-}
-
-// ---- Requests and previews ----
-
-/**
- * The quiet request for one row: a text button naming its action. Rows show it on hover or focus,
- * and always on touch screens and narrow pages (parts.css); `shown` keeps it visible. It drafts the
- * request in Rhizome chat, or copies it where there is no chat.
- */
-export function RowRequest({
-  text,
-  label,
-  draft = true,
-  shown,
-}: {
-  text: string | (() => Promise<string>);
-  label: string;
-  draft?: boolean;
-  shown?: boolean;
-}) {
-  const nav = usePageNavigation();
-  const [said, setSaid] = useState<string | null>(null);
-  useEffect(() => {
-    if (!said) return;
-    const t = setTimeout(() => setSaid(null), 2500);
-    return () => clearTimeout(t);
-  }, [said]);
-  async function run() {
-    let request = "";
-    try {
-      request = typeof text === "function" ? await text() : text;
-      await nav.sendToChat(request, { mode: draft ? "draft" : "send" });
-      setSaid(draft ? "Drafted in chat" : "Sent to chat");
-    } catch {
-      try {
-        await navigator.clipboard.writeText(request);
-        setSaid("Copied the request");
-      } catch {
-        setSaid("Could not copy the request");
-      }
-    }
-  }
-  return (
-    <button
-      type="button"
-      className={`aed-row-req${shown ? " aed-row-req-on" : ""}`}
-      onClick={run}
-      title={draft ? "Draft this request in Rhizome chat" : "Send this request to Rhizome chat"}
+    <span
+      className="aed-track-mini"
+      role="img"
+      aria-label={text.join("; ")}
+      title={text.join("\n")}
     >
-      <MessageSquare aria-hidden="true" size={13} strokeWidth={1.75} />
-      <span aria-live="polite">{said ?? label}</span>
-    </button>
-  );
-}
-
-/** A request for an agent. Record-changing requests open as drafts the person finishes. */
-export function Request({
-  text,
-  label,
-  draft = true,
-}: {
-  text: string | (() => Promise<string>);
-  label?: string;
-  draft?: boolean;
-}) {
-  return (
-    <span className="aed-request">
-      {label && <span className="aed-muted">{label}</span>}
-      <SendToChatButton text={text} size="sm" mode={draft ? "draft" : undefined} />
+      {list.map((s) => (
+        <i key={s.key} data-state={s.state} />
+      ))}
     </span>
   );
 }
+
+/** The stage track with its next step in words, as the In hand panel lists an effort. */
+export function GateTrack({ gates, next }: { gates: Gate[]; next?: boolean }) {
+  const step = next ? stageSummary(stages(gates)).next : null;
+  return (
+    <span className="aed-gates">
+      <StageTrack gates={gates} />
+      {step && <span className="aed-quiet">next: {step}</span>}
+    </span>
+  );
+}
+
+// ---- Previews ----
 
 type Preview = {
   dryRun?: boolean;
@@ -576,12 +704,10 @@ function IdList({ ids }: { ids: string[] }) {
   return (
     <p className="aed-ids">
       {shown.map((id) => (
-        <span key={id} className="aed-id">
-          {id}
-        </span>
+        <code key={id}>{id}</code>
       ))}
       {ids.length > shown.length && (
-        <button type="button" className="aed-pl" onClick={() => setAll(true)}>
+        <button type="button" className="aed-text-button" onClick={() => setAll(true)}>
           {ids.length - shown.length} more
         </button>
       )}
@@ -589,30 +715,29 @@ function IdList({ ids }: { ids: string[] }) {
   );
 }
 
-/**
- * Runs a write action as a dry run and shows its edits in a sheet, then hands the change to an
- * agent. Nothing is written from the view. When the action is not installed, the sheet offers the
- * fallback request instead.
- */
-export function WritePreview({
-  action,
-  input,
-  route,
-  label,
-  fallback,
-  scope,
-  trigger,
-}: {
+const Hand = ({ text, label }: { text: string; label?: string }) => (
+  <p className="aed-hand">
+    {label && <span className="aed-quiet">{label}</span>}
+    <SendToChatButton text={text} size="sm" mode="draft" />
+  </p>
+);
+
+export type WriteProps = {
   action: string;
   input: Record<string, unknown>;
   route: string;
+  /** Names the dialog: what the preview would change. */
   label: string;
   fallback: string;
-  /** Where the stories came from, said beside the exact count ("authored ready, from Drift"). */
+  /** Where the stories came from, said beside the counts ("ready in a completed effort, picked in Drift"). */
   scope?: string;
-  /** The opener's text when it reads as an action link rather than a request button. */
-  trigger?: ReactNode;
-}) {
+};
+
+/**
+ * Runs a write action as a dry run and shows its edits, then hands the change to an agent. Nothing is
+ * written from the view. When the action does not run, it offers the same request to an agent instead.
+ */
+export function useWritePreview({ action, input, route, label, fallback, scope }: WriteProps) {
   const command = useActionCommand<Preview>(`agentic-engineering/${action}`);
   const asked = Array.isArray(input.stories) ? (input.stories as string[]) : null;
   const [open, setOpen] = useState(false);
@@ -623,530 +748,125 @@ export function WritePreview({
   };
   const result = command.data;
   const edits = result?.edits ?? [];
+  const byNote = new Map<string, string[]>();
+  for (const e of edits) byNote.set(e.path, [...(byNote.get(e.path) ?? []), e.summary]);
+  const notes = [...byNote];
   // `refused` is the action's own answer (stale plan, bad input); `notRun` is the runtime declining
   // to run it at all (untrusted repository, action not installed), which falls back to a request.
   const refused = result?.refused ?? null;
-  const notRun = command.error ? (command.error.reason ?? command.error.message) : null;
+  const notRun = command.error ? reasonOf(command.error) : null;
   const missing =
     asked && result?.stories
       ? asked.filter((id) => !result.stories?.some((r) => r.story === id))
       : [];
-  return (
-    <>
-      {trigger ? (
-        <button type="button" className="aed-link" onClick={run}>
-          {trigger}
-          <Icon of={Eye} size={14} />
-        </button>
-      ) : (
-        <button type="button" className="aed-row-req aed-row-req-on" onClick={run}>
-          <Eye aria-hidden="true" size={13} strokeWidth={1.75} />
-          {label}
-        </button>
-      )}
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{label}</DialogTitle>
-            <DialogDescription>
-              This preview of {action} makes no edits. You can ask an agent to apply the changes
-              after review.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="aed-sheet">
-            {asked && (
-              <>
-                <p>
-                  Scope: exactly {plural(asked.length, "story", "stories")}
-                  {scope ? `, ${scope}` : ""}.
-                </p>
-                <IdList ids={asked} />
-              </>
-            )}
-            {command.isPending && <p className="aed-muted">Running the dry run…</p>}
-            {refused != null && (
-              <>
-                <p className="aed-refused">
-                  Refused: {Array.isArray(refused) ? refused.join("; ") : String(refused)}
-                </p>
-                <p className="aed-muted">
-                  Nothing was previewed. An agent can preview the same set where the evidence can be
-                  read.
-                </p>
-                <Request text={fallback} />
-              </>
-            )}
-            {notRun && (
-              <>
-                <p className="aed-muted">
-                  The {action} action did not run: {notRun}. Hand the request to an agent instead;
-                  it previews the edits before applying them.
-                </p>
-                <Request text={fallback} />
-              </>
-            )}
-            {result && !refused && (
-              <>
+  const dialog = (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{label}</DialogTitle>
+          <DialogDescription>
+            This preview of {action} makes no edits. You can ask an agent to apply the changes after
+            review.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="aed-sheet">
+          {command.isPending && <p className="aed-quiet">Running the dry run…</p>}
+          {refused != null && (
+            <>
+              <p className="aed-refused">
+                Refused: {Array.isArray(refused) ? refused.join("; ") : String(refused)}
+              </p>
+              <p className="aed-quiet">
+                Nothing was previewed. An agent can preview the same set where the evidence can be
+                read.
+              </p>
+              <Hand text={fallback} />
+            </>
+          )}
+          {notRun && (
+            <>
+              <p className="aed-quiet">
+                The {action} action did not run: <InlineText text={notRun} />. Hand the request to
+                an agent instead; it previews the edits before applying them.
+              </p>
+              <Hand text={fallback} />
+            </>
+          )}
+          {result && !refused && (
+            <>
+              <p>
+                <b>
+                  {plural(edits.length, "edit")} in {plural(notes.length, "note")}
+                </b>
                 {asked && result.stories && (
-                  <p>
-                    {result.stories.length === asked.length
-                      ? asked.length === 1
-                        ? "The selected story is in the preview."
-                        : `All ${asked.length} are in the preview.`
-                      : `${result.stories.length} of ${asked.length} are in the preview.`}
-                  </p>
+                  <>
+                    {scope ? `, for ${scope}` : ""}.{" "}
+                    {missing.length
+                      ? `${result.stories.length} of ${plural(asked.length, "story", "stories")} are covered.`
+                      : asked.length === 1
+                        ? "The one story in scope is covered."
+                        : `All ${asked.length} stories in scope are covered.`}
+                  </>
                 )}
+              </p>
+              <div className="aed-sheet-body">
                 {missing.length > 0 && (
                   <>
-                    <p className="aed-muted">
-                      Left out of the preview, with the reason in the notes below:
-                    </p>
+                    <p className="aed-quiet">Left out, for the reasons the run gives below:</p>
                     <IdList ids={missing} />
                   </>
                 )}
-                <p>{plural(edits.length, "edit")} previewed:</p>
-                <ul className="aed-edits">
-                  {edits.map((e, i) => (
-                    <li key={`${e.path}-${i}`}>
-                      <span className="aed-id">{e.path}</span>
-                      <span className="aed-sub">{e.summary}</span>
-                    </li>
-                  ))}
-                </ul>
-                {result.notes?.map((n) => (
-                  <p key={n} className="aed-cap">
-                    {n}
-                  </p>
+                {notes.map(([path, summaries]) => (
+                  <div key={path} className="aed-edits">
+                    <code>{path}</code>
+                    <ul>
+                      {summaries.map((said) => (
+                        <li key={said}>{said}</li>
+                      ))}
+                    </ul>
+                  </div>
                 ))}
-                {edits.length > 0 && (
-                  <Request
-                    text={applyPreview(action, input, edits, route, result.plan ?? null)}
-                    label="Hand to an agent"
-                  />
+                {result.notes && result.notes.length > 0 && (
+                  <details open={missing.length > 0 || !edits.length}>
+                    <summary>What the run did not read ({result.notes.length})</summary>
+                    <ul>
+                      {result.notes.map((n) => (
+                        <li key={n}>
+                          <InlineText text={n} />
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
                 )}
-              </>
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
-    </>
+              </div>
+              {edits.length > 0 && (
+                <Hand
+                  text={applyPreview(action, input, edits, route, result.plan ?? null)}
+                  label="Hand to an agent"
+                />
+              )}
+            </>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
+  return { run, dialog };
 }
 
-/** A visual's table twin, closed until asked for. */
-export function Twin({
+/** A write preview as an action in a leaf's foot. */
+export function WriteAction({
   children,
-  label = "Show as a table",
-}: {
-  children: ReactNode;
-  label?: string;
-}) {
+  shortcut,
+  ...write
+}: WriteProps & { children: ReactNode; shortcut?: string }) {
+  const { run, dialog } = useWritePreview(write);
   return (
-    <details className="aed-twin">
-      <summary>{label}</summary>
-      {children}
-    </details>
-  );
-}
-
-// ---- Review layout: the comps' page head, split, blocks, rows and marks ----
-
-/** A Lucide icon at the comps' weight. */
-export function Icon({ of: Of, size = 16 }: { of: LucideIcon; size?: number }) {
-  return <Of size={size} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" />;
-}
-
-/** The page's title row: title, a quiet subtitle, and actions at the end. */
-export function PageHead({
-  title,
-  subtitle,
-  actions,
-}: {
-  title: string;
-  subtitle?: ReactNode;
-  actions?: ReactNode;
-}) {
-  return (
-    <header className="aed-phead">
-      <h1>{title}</h1>
-      {subtitle && <span className="aed-psub">{subtitle}</span>}
-      {actions && <div className="aed-tail">{actions}</div>}
-    </header>
-  );
-}
-
-/** Tabs under a page head, full bleed, with an optional quiet link at the end. */
-export function PageTabs({
-  label,
-  tabs,
-  value,
-  tail,
-  param = "tab",
-}: {
-  label: string;
-  tabs: Tab[];
-  value: string;
-  tail?: ReactNode;
-  /** The view param the tabs set; tabs inside a page mode pass their own. */
-  param?: string;
-}) {
-  const nav = usePageNavigation();
-  return (
-    <div className="aed-ptabs">
-      <div role="tablist" aria-label={label} className="aed-ptabs-list">
-        {tabs.map((t) => (
-          <button
-            key={t.value}
-            type="button"
-            role="tab"
-            aria-selected={t.value === value}
-            className="aed-tab"
-            onClick={() => nav.setViewParams({ [param]: t.value })}
-          >
-            {t.label}
-            {t.count !== undefined && <span className="aed-tab-n">{t.count}</span>}
-          </button>
-        ))}
-      </div>
-      {tail && <div className="aed-tail">{tail}</div>}
-    </div>
-  );
-}
-
-/** A main column beside an inspector. */
-// The width at which `.aed-page`'s container query stacks the inspector under the list: an 820px
-// container plus the page's 22px side padding.
-const NARROW = "(max-width: 864px)";
-
-/** True while the page is narrow enough that a side inspector would stack under the whole list. */
-/** The folder all these note paths share, for a scoped search; undefined when none. */
-export function commonFolder(paths: string[]) {
-  const dirs = paths.map((p) => p.split("/").slice(0, -1));
-  if (!dirs.length) return undefined;
-  const common = dirs.reduce((a, b) => a.filter((part, i) => b[i] === part));
-  return common.length ? common.join("/") : undefined;
-}
-
-export function useNarrow() {
-  return useSyncExternalStore(
-    (change) => {
-      const query = window.matchMedia(NARROW);
-      query.addEventListener("change", change);
-      return () => query.removeEventListener("change", change);
-    },
-    () => window.matchMedia(NARROW).matches,
-  );
-}
-
-export function Split({
-  main,
-  side,
-  label,
-  className,
-}: {
-  main: ReactNode;
-  side: ReactNode;
-  /** Names the inspector for assistive technology. */
-  label: string;
-  className?: string;
-}) {
-  return (
-    <div className={`aed-split${className ? ` ${className}` : ""}`}>
-      <section>{main}</section>
-      {side != null && (
-        <aside className="aed-side" aria-label={label}>
-          {side}
-        </aside>
-      )}
-    </div>
-  );
-}
-
-export function Block({ children, cut }: { children: ReactNode; cut?: boolean }) {
-  return <div className={`aed-block${cut ? " aed-block-cut" : ""}`}>{children}</div>;
-}
-
-export function Heading({
-  title,
-  count,
-  tail,
-}: {
-  title: ReactNode;
-  count?: number;
-  tail?: ReactNode;
-}) {
-  return (
-    <div className="aed-heading">
-      <h2>
-        {title}
-        {count !== undefined && <span className="aed-num">{count}</span>}
-      </h2>
-      {tail && <div className="aed-tail">{tail}</div>}
-    </div>
-  );
-}
-
-/** A short answer: a heading, a sentence or two, and the links that act on it. */
-export function Reading({
-  title,
-  children,
-  actions,
-}: {
-  title: ReactNode;
-  children?: ReactNode;
-  actions?: ReactNode;
-}) {
-  return (
-    <div className="aed-reading">
-      <h3>{title}</h3>
-      {children && <p>{children}</p>}
-      {actions && <div className="aed-actions">{actions}</div>}
-    </div>
-  );
-}
-
-export function Crumbs({ parts }: { parts: ReactNode[] }) {
-  return (
-    <div className="aed-crumbs">
-      {parts.map((p, i) => (
-        <span key={i} className="aed-crumb">
-          {i > 0 && <Icon of={ChevronRight} size={14} />}
-          {p}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-/** An authored status as the comps draw it: a ring for ready, dashed for draft, filled when satisfied. */
-export function Mark({ status, children }: { status: string; children?: ReactNode }) {
-  const kind =
-    status === "satisfied" ? " aed-status-done" : status === "draft" ? " aed-status-omit" : "";
-  return (
-    <span className={`aed-status${kind}`}>
-      <i aria-hidden="true" />
-      {children ?? status[0].toUpperCase() + status.slice(1)}
-    </span>
-  );
-}
-
-export const Sep = () => (
-  <span className="aed-sep" aria-hidden="true">
-    ·
-  </span>
-);
-
-/**
- * A row: a leading icon, a name with its detail, and a trailing edge. With `onClick` the whole row
- * is a button; with `view` it is a link to another Delivery view.
- */
-export function Row({
-  icon,
-  name,
-  detail,
-  edge,
-  size,
-  picked,
-  onClick,
-  view,
-  params,
-  label,
-}: {
-  icon?: LucideIcon;
-  name: ReactNode;
-  detail?: ReactNode;
-  edge?: ReactNode;
-  size?: "lg" | "tight";
-  picked?: boolean;
-  onClick?: () => void;
-  view?: string;
-  params?: Record<string, string | number | boolean>;
-  label?: string;
-}) {
-  const nav = usePageNavigation();
-  const className = `aed-lrow${size ? ` aed-lrow-${size}` : ""}${picked ? " aed-lrow-pick" : ""}`;
-  const body = (
     <>
-      {icon && (
-        <span className="aed-sym">
-          <Icon of={icon} />
-        </span>
-      )}
-      <span className="aed-grow">
-        <span className="aed-rowname">{name}</span>
-        {detail && <span className="aed-detail">{detail}</span>}
-      </span>
-      {edge && <span className="aed-edge">{edge}</span>}
+      <LeafAction icon={<Eye />} shortcut={shortcut} onClick={run}>
+        {children}
+      </LeafAction>
+      {dialog}
     </>
   );
-  if (onClick)
-    return (
-      <button
-        type="button"
-        className={className}
-        aria-pressed={picked ?? false}
-        aria-label={label}
-        onClick={onClick}
-      >
-        {body}
-      </button>
-    );
-  if (view) {
-    const context = view === VIEW.home ? GROUP : STANDALONE;
-    return (
-      <a
-        className={className}
-        aria-label={label}
-        href={workspaceViewHref(view, context, params)}
-        onClick={(e) => follow(e, () => nav.openView(view, context, params))}
-      >
-        {body}
-      </a>
-    );
-  }
-  return <div className={className}>{body}</div>;
 }
-
-/** A teal action link with a trailing icon: to a Delivery view, or a button when given `onClick`. */
-export function ActLink({
-  children,
-  icon,
-  view,
-  params,
-  onClick,
-  label,
-}: {
-  children: ReactNode;
-  icon?: LucideIcon;
-  view?: string;
-  params?: Record<string, string | number | boolean>;
-  onClick?: () => void;
-  label?: string;
-}) {
-  const inner = (
-    <>
-      {children}
-      {icon && <Icon of={icon} size={14} />}
-    </>
-  );
-  if (view)
-    return (
-      <ViewLink view={view} params={params} className="aed-link" label={label}>
-        {inner}
-      </ViewLink>
-    );
-  return (
-    <button type="button" className="aed-link" onClick={onClick} aria-label={label}>
-      {inner}
-    </button>
-  );
-}
-
-/** A record opened from an action link (Open effort ↗) rather than an ink title. */
-export function RecordAct({
-  path,
-  kind,
-  params,
-  icon,
-  children,
-}: {
-  path: string;
-  kind?: string | null;
-  params?: Record<string, string>;
-  icon?: LucideIcon;
-  children: ReactNode;
-}) {
-  return (
-    <RecordLink path={path} kind={kind} params={params} className="aed-link">
-      {children}
-      {icon && <Icon of={icon} size={14} />}
-    </RecordLink>
-  );
-}
-
-/** A request drafted in chat, drawn as an action link; it copies the text where there is no chat. */
-export function ChatLink({
-  text,
-  children,
-  icon = MessageSquare,
-  draft = true,
-}: {
-  text: string | (() => Promise<string>);
-  children: ReactNode;
-  icon?: LucideIcon;
-  draft?: boolean;
-}) {
-  const nav = usePageNavigation();
-  const [said, setSaid] = useState<string | null>(null);
-  useEffect(() => {
-    if (!said) return;
-    const t = setTimeout(() => setSaid(null), 2500);
-    return () => clearTimeout(t);
-  }, [said]);
-  async function run() {
-    let request = "";
-    try {
-      request = typeof text === "function" ? await text() : text;
-      await nav.sendToChat(request, { mode: draft ? "draft" : "send" });
-      setSaid(draft ? "Drafted in chat" : "Sent to chat");
-    } catch {
-      try {
-        await navigator.clipboard.writeText(request);
-        setSaid("Copied the request");
-      } catch {
-        setSaid("Could not copy the request");
-      }
-    }
-  }
-  return (
-    <button type="button" className="aed-link" onClick={run}>
-      <span aria-live="polite">{said ?? children}</span>
-      <Icon of={icon} size={14} />
-    </button>
-  );
-}
-
-export function Btn({
-  children,
-  icon,
-  focus,
-  onClick,
-  expanded,
-  label,
-}: {
-  children: ReactNode;
-  icon?: LucideIcon;
-  /** The page's one primary move. */
-  focus?: boolean;
-  onClick?: () => void;
-  expanded?: boolean;
-  label?: string;
-}) {
-  return (
-    <button
-      type="button"
-      className={`aed-btn${focus ? " aed-btn-focus" : ""}`}
-      onClick={onClick}
-      aria-expanded={expanded}
-      aria-label={label}
-    >
-      {icon && <Icon of={icon} size={15} />}
-      {children}
-    </button>
-  );
-}
-
-/** A small count in words, as a sentence reads it ("all three criteria"). */
-export function words(n: number) {
-  return (
-    ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"][n] ??
-    String(n)
-  );
-}
-
-/** A story's short id (`US11`) from its full id (`SPEC-0143-US11`). */
-export const shortId = (id: string) => /-(US\d+)$/.exec(id)?.[1] ?? id;
-
-/** A story's title without the id some specs repeat in it ("US11 - Install…" → "Install…"). */
-export const storyTitle = (title: string) =>
-  title.replace(/^(?:[A-Z]+-\d+-)?US\d+\s*[-–—:]\s+/, "");

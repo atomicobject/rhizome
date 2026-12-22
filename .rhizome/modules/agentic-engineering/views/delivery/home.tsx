@@ -1,71 +1,54 @@
-// Delivery Home, the project's checks (SPEC-0143 US1): the checks that need a person, with their
-// owners and a filter, and the efforts still marked active. Beside them, story review opens the exact Drift sets, the project's areas, and what this
-// view could read. Assigned-to-you is a filter and a mark, never the only view.
-import { useEffect, useRef, useState } from "react";
+// Delivery Home (SPEC-0143 US1): what only a person can do. Decisions an effort left open come first,
+// then efforts and stories that landed and still wait to be closed, then the walks through the app.
+// Everyone's checks show by default; whose they are is a filter and a mark, never the only view.
+import { useEffect, useState, type ReactNode } from "react";
 import {
+  Ask,
+  Band,
+  Empty,
+  Flag,
+  Leaf,
+  LeafAction,
+  LeafItem,
+  Ledger,
+  Row,
   Section,
+  SendToChatButton,
   sectionStatus,
   useActionQuery,
   useMarkReady,
   usePageNavigation,
-  useViewHeader,
 } from "@rhizome/kit";
-import {
-  ArrowRight,
-  ArrowUpRight,
-  BookOpen,
-  ChevronRight,
-  Files,
-  GitFork,
-  GitPullRequest,
-  CircleHelp,
-  Info,
-  ListFilter,
-  MousePointer2,
-  Search,
-  type LucideIcon,
-} from "lucide-react";
-import {
-  driftGrid,
-  humanOnly,
-  liveEntry,
-  owedChecks,
-  personMatches,
-  statusOnDefault,
-} from "./lib/model.mjs";
-import { owedCheck, startSpecifying } from "./lib/requests.mjs";
+import { ArrowUpRight, Info, ListChecks } from "lucide-react";
+import { driftGrid, humanOnly, isDecision, owedChecks, statusOnDefault } from "./lib/model.mjs";
+import { cap, listed } from "./lib/answers.mjs";
+import { request, startSpecifying } from "./lib/requests.mjs";
 import { useCurrentUser, useDelivery, type Context, type LiveRead, type User } from "./data.tsx";
-import type { OwedRow } from "./owed.tsx";
+import { effortState } from "./inflight.tsx";
+import { CheckLeaf, EffortLeaf, assignedTo, owedBy, type OwedRow } from "./leaves.tsx";
+import { checkTitle } from "./owed.tsx";
+import { bySpec } from "./stories.tsx";
 import {
-  ActLink,
-  Block,
-  Btn,
-  ChatLink,
-  Heading,
-  Icon,
+  BandLink,
+  CheckMark,
+  EffortMark,
   InlineText,
-  Notices,
   Page,
-  Reading,
-  RecordAct,
   RecordLink,
-  Row,
-  RowRequest,
-  Sep,
-  Split,
+  SpecMark,
   VIEW,
+  ViewLink,
   commonFolder,
+  day,
   plural,
+  useHeaderLine,
+  useOpenEffort,
+  useOpenView,
+  useOpenRow,
+  noticeOf,
+  READ,
+  RECORD,
 } from "./parts.tsx";
-
-/** Assigned to the reader by name; an unassigned check needs a person but is nobody's yet. */
-const assignedTo = (r: OwedRow, user: User) =>
-  Boolean(r.item.assignee) && personMatches(r.item.assignee, user.path);
-
-const KIND: Record<string, { label: string; icon: LucideIcon }> = {
-  decision: { label: "Decision", icon: GitFork },
-  "click-through": { label: "Walkthrough", icon: MousePointer2 },
-};
 
 type Owner = { key: string; label: string; rows: OwedRow[] };
 
@@ -77,456 +60,373 @@ function owners(rows: OwedRow[], user: User | null): Owner[] {
   const named = new Map<string, OwedRow[]>();
   for (const r of rows) {
     const name = r.item.assignee?.name;
-    if (!name || (user && assignedTo(r, user))) continue;
+    if (!name || assignedTo(r, user)) continue;
     named.set(name, [...(named.get(name) ?? []), r]);
   }
+  const mine = rows.filter((r) => assignedTo(r, user));
   const nobody = rows.filter((r) => !r.item.assignee);
   return [
-    { key: "all", label: "Everyone", rows },
-    ...(user
-      ? [{ key: "mine", label: "Assigned to you", rows: rows.filter((r) => assignedTo(r, user)) }]
-      : []),
+    { key: "all", label: "Everyone's", rows },
+    ...(user ? [{ key: "mine", label: "Yours", rows: mine }] : []),
     ...[...named]
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([name, list]) => ({ key: `person:${name}`, label: name, rows: list })),
-    ...(nobody.length ? [{ key: "none", label: "No owner", rows: nobody }] : []),
+      .map(([name, list]) => ({ key: `person:${name}`, label: `${name}'s`, rows: list })),
+    ...(nobody.length ? [{ key: "none", label: "No one's yet", rows: nobody }] : []),
   ];
 }
 
-function OwnerMenu({
-  options,
-  value,
-  onChange,
+/** Efforts that landed and are not closed, oldest first. A planned one has nothing to close yet. */
+const stillActive = (ctx: Context) =>
+  ctx.efforts
+    .filter(
+      (e) =>
+        e.onDefault && !["complete", "archived", "planned"].includes(statusOnDefault(e, ctx) ?? ""),
+    )
+    .sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")));
+
+const STORIES = "stories-to-settle";
+
+/** Stories completed efforts included that are still draft or ready; each way on opens that exact set. */
+function StoriesLeaf({ ctx, title, cells }: { ctx: Context; title: string; cells: Cell[] }) {
+  const view = useOpenView();
+  const specs = bySpec(
+    ctx,
+    cells.flatMap((c) => c.ids),
+  ).sort(([, a], [, b]) => b.length - a.length);
+  return (
+    <Leaf
+      kind={
+        <>
+          <StoriesIcon /> Stories to settle
+        </>
+      }
+      title={title}
+      sentence
+      lead="An effort that landed included each of these, but its spec still calls it ready or a draft. Check the criteria against what the effort wrote, then settle it or leave it."
+      facts={cells.map((c) => ({
+        label: `Written ${c.status}`,
+        value: (
+          <ViewLink view={VIEW.upkeep} params={{ tab: "settle", cell: c.cell }}>
+            Review {c.ids.length} {c.status === "draft" && c.ids.length > 1 ? "drafts" : c.status}
+          </ViewLink>
+        ),
+      }))}
+      actions={
+        <>
+          <LeafAction
+            icon={<ArrowUpRight />}
+            shortcut="Enter"
+            {...view(VIEW.upkeep, { tab: "settle" })}
+          >
+            Review all
+          </LeafAction>
+          <LeafAction shortcut="D" {...view(VIEW.upkeep, { tab: "drift" })}>
+            Open Drift
+          </LeafAction>
+          <Ask
+            text={request({
+              route: "settle",
+              ask: "Go through the stories completed efforts included that are still draft or ready. For each spec, tell me which the evidence supports settling and which it does not.",
+              records: [],
+            })}
+          />
+        </>
+      }
+    >
+      <Section title="Where they are" count={specs.length}>
+        <ul>
+          {specs.map(([id, ids]) => {
+            const spec = ctx.specsById.get(id);
+            return (
+              <LeafItem key={id} mark={spec && <SpecMark spec={spec} />} note={ids.length}>
+                <ViewLink view={VIEW.upkeep} params={{ tab: "settle", spec: id }}>
+                  {spec?.title ?? id}
+                </ViewLink>
+              </LeafItem>
+            );
+          })}
+        </ul>
+      </Section>
+    </Leaf>
+  );
+}
+const StoriesIcon = () => (
+  <span className="aed-icon" aria-hidden="true">
+    <ListChecks size={15} strokeWidth={1.75} />
+  </span>
+);
+type Cell = { status: string; cell: string; ids: string[] };
+
+type LeftOut = ReturnType<typeof useDelivery>["leftOut"];
+
+/** The sources behind this page, and why any was not read. */
+function sources(ctx: Context, live: LiveRead, history: string | null, leftOut: LeftOut) {
+  const p = ctx.portfolio;
+  const rows: { label: string; read: string; missing?: string }[] = [
+    {
+      label: "The index",
+      read: `${plural(p.specs.length, "spec")}, ${plural(p.stories.length, "story", "stories")}, ${plural(ctx.efforts.length, "effort")} and ${plural(p.decisions.length, "decision")}`,
+    },
+    {
+      label: "Owed checks",
+      read: "Read",
+      missing: ctx.reads.owed ? undefined : (ctx.reads.owedReason ?? "not read"),
+    },
+    { label: "Branches", read: live.pending ? "Reading…" : "Read", missing: live.git ?? undefined },
+    {
+      label: "Pull requests",
+      read: live.pending ? "Reading…" : "Read",
+      missing: live.git ?? live.gh ?? undefined,
+    },
+    {
+      label: "Landing dates",
+      read: ctx.reads.git ? "Read from Git" : "Reading…",
+      missing: history ?? undefined,
+    },
+  ];
+  return [
+    ...rows.map((r) => (r.missing ? { ...r, missing: `Not read: ${r.missing}` } : r)),
+    ...leftOut.map((l) => ({ label: "Left out", read: "", missing: `${l.what}. ${l.why}` })),
+  ];
+}
+
+function ReadLeaf({ rows }: { rows: ReturnType<typeof sources> }) {
+  return (
+    <Leaf
+      kind={
+        <>
+          <ReadIcon /> This page
+        </>
+      }
+      title="What this page read"
+      sentence
+      lead="Home places every record by the evidence for it, and says when a source was not read. Nothing here writes to a note: every change is previewed, or drafted for an agent."
+      facts={rows.map((r) => ({
+        label: r.label,
+        value: r.missing ? <InlineText text={r.missing} /> : r.read,
+      }))}
+    />
+  );
+}
+const ReadIcon = () => (
+  <span className="aed-icon" aria-hidden="true">
+    <Info size={15} strokeWidth={1.75} />
+  </span>
+);
+
+function Desk({
+  ctx,
+  live,
+  history,
+  leftOut,
+  partial,
 }: {
-  options: Owner[];
-  value: Owner;
-  onChange: (key: string) => void;
+  ctx: Context;
+  live: LiveRead;
+  history: string | null;
+  leftOut: LeftOut;
+  partial?: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent | KeyboardEvent) => {
-      if (
-        e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)
-      )
-        setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", close);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", close);
-    };
-  }, [open]);
-  return (
-    <div className="aed-menu" ref={box}>
-      <Btn icon={ListFilter} expanded={open} onClick={() => setOpen(!open)}>
-        {value.key === "all" ? "Filter by owner" : value.label}
-      </Btn>
-      {open && (
-        <div className="aed-menu-list" role="menu" aria-label="Owner">
-          {options.map((o) => (
-            <button
-              key={o.key}
-              type="button"
-              role="menuitemradio"
-              aria-checked={o.key === value.key}
-              onClick={() => {
-                onChange(o.key);
-                setOpen(false);
-              }}
-            >
-              <span>{o.label}</span>
-              <span className="aed-num">{o.rows.length}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** What the people-only checks call for, in words, from the kinds present. */
-function callsFor(rows: OwedRow[]) {
-  const kinds = new Set(rows.map((r) => r.kind));
-  const parts = [
-    kinds.has("decision") && "a decision",
-    kinds.has("click-through") && "a walk through the app",
-  ].filter(Boolean);
-  return parts.length ? parts.join(" or ") : "a person";
-}
-
-/** The checks no agent can do, everyone's by default, with their owners and the first few shown. */
-function Checks({ ctx, owed, user }: { ctx: Context; owed: OwedRow[]; user: User | null }) {
+  const user = useCurrentUser();
+  const openTo = useOpenEffort();
+  const view = useOpenView();
   const [ownerKey, setOwner] = useState("all");
-  if (!ctx.reads.owed)
-    return (
-      <Block>
-        <Reading title="Owed checks were not read">{ctx.reads.owedReason}</Reading>
-      </Block>
-    );
+  const owed = owedChecks(ctx);
   const human = owed.filter((r) => humanOnly(r.kind));
-  const all = (
-    <ActLink view={VIEW.work} params={{ tab: "owed", who: "everyone" }}>
-      All {plural(owed.length, "check")}
-    </ActLink>
-  );
-  if (!human.length)
-    return (
-      <Block>
-        <Reading title="No check needs a person" actions={owed.length ? all : undefined}>
-          {owed.length
-            ? `None of the ${plural(owed.length, "owed check")} calls for a decision or a walk through the app.`
-            : "No landed effort has an open check."}
-        </Reading>
-      </Block>
-    );
-  const options = owners(human, user);
-  const owner = options.find((o) => o.key === ownerKey) ?? options[0];
-  const list = owner.rows;
-  const showing =
-    owner.key === "all"
-      ? "Showing checks for everyone in the project."
-      : owner.key === "none"
-        ? "Showing checks with no owner."
-        : `Showing checks assigned to ${owner.key === "mine" ? "you" : owner.label}.`;
+  const choices = owners(human, user);
+  const owner = choices.find((o) => o.key === ownerKey) ?? choices[0];
+  const decide = owner.rows.filter((r) => isDecision(r.kind));
+  const walk = owner.rows.filter((r) => !isDecision(r.kind));
+  const active = stillActive(ctx);
+  const grid = driftGrid(ctx);
+  const cells: Cell[] = grid.drift
+    .map(([r, c]) => ({ status: r, cell: `${r}:${c}`, ids: grid.cells[r][c] }))
+    .sort((a, b) => Number(b.status === "ready") - Number(a.status === "ready"));
+  const settle = cells.flatMap((c) => c.ids);
+  const settleTitle = `${plural(settle.length, "story", "stories")} in completed efforts ${settle.length === 1 ? "is" : "are"} not settled`;
+  const reads = sources(ctx, live, history, leftOut);
+  const missing = reads.filter((r) => r.missing).length;
+  const selection = useOpenRow({
+    ids: [
+      ...decide.map((r) => r.item.ref),
+      ...active.map((e) => e.path),
+      ...(settle.length ? [STORIES] : []),
+      ...walk.map((r) => r.item.ref),
+      READ,
+    ],
+    param: RECORD,
+  });
+  const id = selection.selected ?? "";
+  const check = human.find((r) => r.item.ref === id);
+  const effort = active.find((e) => e.path === id);
+  const late = owner.rows.filter((r) => r.overdue).length;
+  // Where most rows are late a colour on each says nothing, so the count above says it once.
+  const flagged = late * 2 <= owner.rows.length;
+  const since = (r: OwedRow) =>
+    r.since &&
+    (r.overdue && flagged ? (
+      <Flag tone={r.item.due ? "risk" : "warning"} label="overdue">
+        {day(r.since)}
+      </Flag>
+    ) : (
+      day(r.since)
+    ));
   return (
-    <>
-      <Block>
-        <Reading
-          title={`${plural(human.length, "check")} ${human.length === 1 ? "needs" : "need"} a person`}
-          actions={
-            <>
-              <ActLink
-                view={VIEW.work}
-                params={{ tab: "owed", only: "you", who: "everyone" }}
-                icon={ArrowRight}
-              >
-                See all {human.length}
-              </ActLink>
-              {owed.length > human.length && all}
-            </>
+    <Ledger
+      label="What needs a person"
+      what="checks"
+      partial={partial}
+      columns={[
+        {
+          label: (
+            <span className="aed-pick">
+              <span>
+                <b>{plural(owner.rows.length, "check")}</b> only a person can close
+                {late > 0 && (
+                  <>
+                    ,{" "}
+                    <Flag tone="warning" label="past its due date, or open for more than two weeks">
+                      {late} overdue
+                    </Flag>
+                  </>
+                )}
+              </span>
+              {choices.length > 1 && (
+                <select
+                  aria-label="Whose checks"
+                  value={owner.key}
+                  onChange={(e) => setOwner(e.target.value)}
+                >
+                  {choices.map((o) => (
+                    <option key={o.key} value={o.key}>
+                      {o.label} ({o.rows.length})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </span>
+          ),
+        },
+        { width: "minmax(0, 0.36fr)", narrow: "hide" },
+        { label: "Landed", width: "64px", align: "end" },
+      ]}
+      selection={selection}
+      leaf={
+        check ? (
+          <CheckLeaf ctx={ctx} row={check} user={user} />
+        ) : effort ? (
+          <EffortLeaf ctx={ctx} effort={effort} user={user} />
+        ) : id === STORIES ? (
+          <StoriesLeaf ctx={ctx} title={settleTitle} cells={cells} />
+        ) : (
+          <ReadLeaf rows={reads} />
+        )
+      }
+    >
+      {!owner.rows.length && (
+        <Empty
+          title={
+            !ctx.reads.owed
+              ? "Owed checks were not read"
+              : human.length
+                ? "None of these checks is yours"
+                : "No check needs a person"
           }
         >
-          These checks call for {callsFor(human)}. {showing}
-        </Reading>
-      </Block>
-      <Block>
-        <Heading
-          title="Checks to review"
-          tail={<OwnerMenu options={options} value={owner} onChange={setOwner} />}
-        />
-        {!list.length ? (
-          <p className="aed-subtle">None of these checks is assigned to {owner.label}.</p>
-        ) : (
-          list.slice(0, 3).map((r) => {
-            const kind = KIND[r.kind] ?? KIND["click-through"];
-            const who =
-              user && assignedTo(r, user) ? "Yours" : (r.item.assignee?.name ?? "No owner");
-            return (
-              <Row
-                key={r.item.ref}
-                size="lg"
-                icon={kind.icon}
-                name={
-                  <span className="aed-clamp1" title={r.text}>
-                    <InlineText text={r.text} />
-                  </span>
-                }
-                detail={
-                  <>
-                    {kind.label}
-                    <Sep />
-                    {r.effort.name}
-                    <Sep />
-                    {who}
-                    {r.overdue && (
-                      <>
-                        <Sep />
-                        <span className="aed-warn">Overdue</span>
-                      </>
-                    )}
-                  </>
-                }
-                edge={
-                  r.kind === "decision" ? (
-                    <RecordAct path={r.effort.path}>Read context</RecordAct>
-                  ) : (
-                    <ChatLink
-                      text={owedCheck(
-                        { id: r.effort.id, title: r.effort.name, path: r.effort.path },
-                        r.text,
-                        r.kind,
-                      )}
-                    >
-                      Get steps
-                    </ChatLink>
-                  )
-                }
-              />
-            );
-          })
-        )}
-        {list.length > 3 && (
-          <p className="aed-subtle">
-            {plural(list.length - 3, "more check")} in{" "}
-            <ActLink view={VIEW.work} params={{ tab: "owed", only: "you", who: "everyone" }}>
-              Work
-            </ActLink>
-            .
-          </p>
-        )}
-      </Block>
-    </>
-  );
-}
-
-/**
- * Efforts the default branch still marks planned or active, oldest first. One a pull request or
- * branch is changing says so beside its id.
- */
-function StillActive({ ctx }: { ctx: Context }) {
-  const active = ctx.efforts
-    .filter((e) => {
-      const status = statusOnDefault(e, ctx);
-      return e.onDefault && status !== "complete" && status !== "archived";
-    })
-    .sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")));
-  if (!active.length) return null;
-  return (
-    <Block>
-      <Heading
-        title="Efforts still marked active"
-        tail={
-          <ActLink view={VIEW.work} params={{ tab: "inflight" }} icon={ArrowUpRight}>
-            Open Work
-          </ActLink>
-        }
-      />
-      {active.slice(0, 4).map((e) => {
-        const pr = liveEntry(e, ctx)?.ref.pr;
+          {!ctx.reads.owed
+            ? `None are listed: ${ctx.reads.owedReason}.`
+            : human.length
+              ? `Everyone together has ${human.length}.`
+              : owed.length
+                ? `None of the ${plural(owed.length, "owed check")} calls for a decision or a walk through the app.`
+                : "A decision or a walk through the app that an effort leaves open shows here."}
+        </Empty>
+      )}
+      {decide.length > 0 && <Band key="decide" title="Decide" count={decide.length} />}
+      {decide.map((r) => (
+        <Row
+          key={r.item.ref}
+          id={r.item.ref}
+          wrap
+          title={<InlineText text={checkTitle(r.text)} />}
+          mark={<CheckMark kind={r.kind} yours={owedBy(r, user) === "You"} />}
+          {...openTo({ effort: r.effort })}
+        >
+          {r.effort.name}
+          {since(r) || null}
+        </Row>
+      ))}
+      {active.length + settle.length > 0 && (
+        <Band key="close" title="Close out" count={active.length + (settle.length ? 1 : 0)} />
+      )}
+      {active.map((e) => {
+        const { entry, position } = effortState(ctx, e);
+        const pr = entry?.ref.pr;
         return (
           <Row
             key={e.path}
-            icon={Files}
-            name={e.name}
-            detail={
-              <>
-                <span className="aed-mono">{e.id}</span>
-                {pr && (
-                  <>
-                    <Sep />
-                    In review in #{pr.number}
-                  </>
-                )}
-              </>
-            }
-            edge={<RecordAct path={e.path}>Review effort</RecordAct>}
-          />
+            id={e.path}
+            title={e.name}
+            mark={<EffortMark position={position} />}
+            {...openTo({ effort: e })}
+          >
+            {pr
+              ? `In review, #${pr.number}`
+              : entry
+                ? `Changing on ${entry.ref.name}`
+                : `Still marked ${statusOnDefault(e, ctx) || "open"}`}
+            {day(entry?.ref.tipDate ?? e.createdAt) || null}
+          </Row>
         );
       })}
-      {active.length > 4 && (
-        <p className="aed-subtle">
-          {plural(active.length - 4, "more effort")} in{" "}
-          <ActLink view={VIEW.work} params={{ tab: "inflight" }}>
-            Work
-          </ActLink>
-          .
-        </p>
+      {settle.length > 0 && (
+        <Row
+          key={STORIES}
+          id={STORIES}
+          title={settleTitle}
+          mark={<StoriesIcon />}
+          detail={`${cap(listed(cells.map((c) => `${c.ids.length} ${c.status}`)))} in ${plural(bySpec(ctx, settle).length, "spec")}`}
+          {...view(VIEW.upkeep, { tab: "settle" })}
+        />
       )}
-    </Block>
-  );
-}
-
-const DRIFT_WORD: Record<string, [string, string]> = {
-  ready: ["ready", "ready"],
-  draft: ["draft", "drafts"],
-};
-
-/**
- * Stories a completed effort included that are still draft or ready, split by authored status;
- * each link opens Settle narrowed to exactly that set.
- */
-function StoryReview({ ctx }: { ctx: Context }) {
-  const grid = driftGrid(ctx);
-  const cells = grid.drift
-    .map(([r, c]) => ({ row: r, cell: `${r}:${c}`, ids: grid.cells[r][c] }))
-    .sort((a, b) => Number(b.row === "ready") - Number(a.row === "ready"));
-  const ids = cells.flatMap((c) => c.ids);
-  const specs = new Set(ids.map((id) => ctx.storiesById.get(id)?.specId)).size;
-  return (
-    <Block>
-      <Heading
-        title="Story review"
-        tail={
-          <ActLink view={VIEW.upkeep} params={{ tab: "drift" }}>
-            Open Drift
-          </ActLink>
-        }
-      />
-      {ids.length ? (
-        <Reading
-          title={`${plural(ids.length, "story", "stories")} in ${plural(specs, "spec")}`}
-          actions={cells.map((c) => (
-            <ActLink key={c.cell} view={VIEW.upkeep} params={{ tab: "settle", cell: c.cell }}>
-              Review {c.ids.length} {DRIFT_WORD[c.row]?.[c.ids.length === 1 ? 0 : 1] ?? c.row}
-            </ActLink>
-          ))}
+      {walk.length > 0 && <Band key="walk" title="Walk through the app" count={walk.length} />}
+      {walk.map((r) => (
+        <Row
+          key={r.item.ref}
+          id={r.item.ref}
+          title={r.effort.name}
+          detail={<InlineText text={r.text} />}
+          mark={<CheckMark kind={r.kind} yours={owedBy(r, user) === "You"} />}
+          {...openTo({ effort: r.effort })}
         >
-          A completed effort included these stories. Check the criteria before changing their
-          status.
-        </Reading>
-      ) : (
-        <Reading title="No story waits for review">
-          Every story a completed effort included is marked satisfied.
-        </Reading>
+          {null}
+          {since(r) || null}
+        </Row>
+      ))}
+      {owed.length > human.length && (
+        <Band key="agents" title="An agent can close" count={owed.length - human.length}>
+          {null}
+          <BandLink view={VIEW.work} params={{ tab: "owed", who: "everyone" }}>
+            Open in Work
+          </BandLink>
+        </Band>
       )}
-    </Block>
-  );
-}
-
-function Explore({ ctx }: { ctx: Context }) {
-  const p = ctx.portfolio;
-  const go = <Icon of={ChevronRight} />;
-  return (
-    <Block>
-      <Heading title="Explore the project" />
-      <Row
-        icon={BookOpen}
-        name={plural(p.specs.length, "spec")}
-        detail={plural(p.stories.length, "story", "stories")}
-        edge={go}
-        view={VIEW.specs}
-      />
-      <Row
-        icon={GitPullRequest}
-        name={plural(ctx.efforts.length, "effort")}
-        detail="Work and delivery history"
-        edge={go}
-        view={VIEW.work}
-      />
-      <Row
-        icon={GitFork}
-        name="Decision log"
-        detail={
-          p.decisions.length
-            ? `${plural(p.decisions.length, "recorded decision")} and open questions`
-            : "Recorded decisions and open questions"
-        }
-        edge={go}
-        view={VIEW.decisions}
-      />
-    </Block>
-  );
-}
-
-const ABOUT = [
-  "Home starts with the checks an effort left for a person: decisions to make and walkthroughs of the app. The rest of the open checks are in Work.",
-  "Story review counts the stories a completed effort included that are still written as draft or ready. Each opens in Upkeep one at a time. Reviewing changes nothing: a status change is only previewed here, and applying it is a separate request.",
-  "Explore the project opens the specs, the efforts and the decision log. What this view can see says which sources were read.",
-];
-
-/**
- * About this view: what each part of Home reads and where it leads. Its link and Find sit in the
- * workspace header when it shows one (`inline` false), else above the page.
- */
-function About({
-  open,
-  toggle,
-  find,
-  inline,
-}: {
-  open: boolean;
-  toggle: () => void;
-  find: () => void;
-  inline: boolean;
-}) {
-  return (
-    <>
-      {inline && (
-        <div className="aed-about">
-          <ActLink icon={Search} onClick={find}>
-            Find a spec or effort
-          </ActLink>
-          <ActLink icon={CircleHelp} onClick={toggle}>
-            {open ? "Hide about this view" : "About this view"}
-          </ActLink>
-        </div>
-      )}
-      {open && (
-        <div className="aed-explain aed-about-text">
-          {ABOUT.map((p) => (
-            <p key={p}>{p}</p>
-          ))}
-        </div>
-      )}
-    </>
-  );
-}
-
-const sentenceList = (xs: string[]) =>
-  xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : (xs[0] ?? "");
-
-/** What the page read, as one sentence, with each source behind Show details. */
-function CanSee({ ctx, live, history }: { ctx: Context; live: LiveRead; history: string | null }) {
-  const [open, setOpen] = useState(false);
-  const missing = [
-    history || !ctx.reads.git ? "Git history" : null,
-    live.git ? "active branches" : null,
-    live.git || live.gh ? "pull requests" : null,
-    ctx.reads.owed ? null : "owed checks",
-  ].filter((x): x is string => Boolean(x));
-  const unread = sentenceList(missing);
-  const sentence = live.pending
-    ? "Using records on the default branch. Reading branches and pull requests…"
-    : missing.length
-      ? `Using records on the default branch. ${unread[0].toUpperCase()}${unread.slice(1)} ${missing.length > 1 || missing[0].endsWith("s") ? "were" : "was"} not read.`
-      : "Using records on the default branch, Git history, active branches and pull requests.";
-  const p = ctx.portfolio;
-  const rows: [string, string][] = [
-    [
-      "Records",
-      `${plural(p.specs.length, "spec")}, ${plural(p.stories.length, "story", "stories")}, ${plural(ctx.efforts.length, "effort")}, ${plural(p.decisions.length, "decision")}`,
-    ],
-    ["Branches", live.pending ? "reading…" : live.git ? `not read: ${live.git}` : "read"],
-    [
-      "Pull requests",
-      live.pending ? "reading…" : live.git ? "not read" : live.gh ? `not read: ${live.gh}` : "read",
-    ],
-    [
-      "Landing history",
-      history ? `not read: ${history}` : ctx.reads.git ? "read from Git" : "not read",
-    ],
-    ["Owed checks", ctx.reads.owed ? "read" : `not read: ${ctx.reads.owedReason}`],
-  ];
-  return (
-    <Block>
-      <Heading title="What this view can see" />
-      <p className="aed-subtle">{sentence}</p>
-      <div className="aed-actions">
-        <ActLink icon={Info} onClick={() => setOpen(!open)}>
-          {open ? "Hide details" : "Show details"}
-        </ActLink>
-      </div>
-      {open && (
-        <dl className="aed-sources">
-          {rows.map(([k, v]) => (
-            <div key={k}>
-              <dt>{k}</dt>
-              <dd className={v.startsWith("not read") ? "aed-muted" : undefined}>{v}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </Block>
+      <Band key="page" title="This page" />
+      <Row key={READ} id={READ} title="What this page read" mark={<ReadIcon />}>
+        {live.pending
+          ? "Reading branches…"
+          : missing
+            ? cap(`${missing} of ${reads.length} sources not read`)
+            : "Every source"}
+      </Row>
+    </Ledger>
   );
 }
 
 type Status = { setupGaps?: { file: string; line: number | null; text: string }[] };
 
-/** A first-day repository: one start card and the policy placeholders still to fill in. */
-function FirstDay() {
+/** A first-day repository: how to start, and the policy placeholders still to fill in. */
+function FirstDay({ partial }: { partial?: ReactNode }) {
   const status = useActionQuery<Status>(
     "agentic-engineering/status",
     {},
@@ -534,108 +434,85 @@ function FirstDay() {
   );
   const gaps = status.data?.setupGaps ?? [];
   return (
-    <>
-      <section className="aed-start" aria-label="Start">
-        <h2>No specs or efforts yet</h2>
-        <p className="aed-muted">
-          This fills in as you write specs in docs/specs and open efforts in docs/efforts. Start
-          with the outcome you want; an agent drafts the first spec with you.
+    <Ledger label="Getting started" partial={partial} columns={[{ label: "Getting started" }]}>
+      <Empty title="No specs or efforts yet">
+        <p>
+          This page fills in as you write specs in docs/specs and open efforts in docs/efforts.
+          Start with the outcome you want; an agent drafts the first spec with you.
         </p>
-        <div className="aed-acts">
-          <RowRequest shown text={startSpecifying()} label="Write the first spec" />
-        </div>
-      </section>
+        <SendToChatButton text={startSpecifying()} label="Write the first spec" mode="draft" />
+      </Empty>
       {gaps.length > 0 && (
-        <Section
+        <Band
           title="Setup still to settle"
           count={gaps.length}
-          caption="Bracketed placeholders in the team's engineering policy."
-        >
-          <ul className="aed-rows">
-            {gaps.map((g) => (
-              <li key={`${g.file}:${g.line}:${g.text}`} className="aed-row-head">
-                <RecordLink path={g.file}>{g.text}</RecordLink>
-                <span className="aed-id">
-                  {g.file}
-                  {g.line ? `:${g.line}` : ""}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Section>
+          note="placeholders in the team's engineering policy"
+        />
       )}
-    </>
+      {gaps.map((g) => (
+        <Row
+          key={`${g.file}:${g.line}:${g.text}`}
+          id={`${g.file}:${g.line}:${g.text}`}
+          title={<RecordLink path={g.file}>{g.text}</RecordLink>}
+          detail={`${g.file}${g.line ? `, line ${g.line}` : ""}`}
+        />
+      ))}
+    </Ledger>
   );
 }
 
 export default function Home() {
-  const { ctx, query, notices, live, history } = useDelivery({
+  const { ctx, query, notices, leftOut, live, history, pending } = useDelivery({
     live: true,
     history: true,
-    readNotices: false,
   });
   const markReady = useMarkReady();
   useEffect(() => {
     if (ctx && !live.read.pending) markReady();
   }, [ctx, live.read.pending, markReady]);
-  const empty = ctx && !ctx.portfolio.specs.length && !ctx.efforts.length;
-  const user = useCurrentUser();
-  const owed = ctx ? owedChecks(ctx) : [];
   const nav = usePageNavigation();
-  const [about, setAbout] = useState(false);
-  const toggle = () => setAbout((open) => !open);
-  // Search where the specs and efforts live; the vault root when they share no folder.
-  const find = () =>
-    nav.openSearch({
-      folder:
-        (ctx && commonFolder([...ctx.portfolio.specs, ...ctx.efforts].map((r) => r.path))) || "/",
-    });
-  const header = useViewHeader(
-    ctx && !empty
-      ? {
-          actions: [
-            { id: "find", label: "Find a spec or effort", icon: "search", onSelect: find },
+  const empty = ctx && !ctx.portfolio.specs.length && !ctx.efforts.length;
+  const partial = noticeOf(...notices);
+  const line = useHeaderLine({
+    label: "Agentic Engineering",
+    actions:
+      ctx && !empty
+        ? [
             {
-              id: "about",
-              label: about ? "Hide about this view" : "About this view",
-              icon: "circle-help",
-              place: "tabs",
-              onSelect: toggle,
+              id: "find",
+              label: "Find a spec or effort",
+              icon: "search",
+              // Where the specs and efforts live; the vault root when they share no folder.
+              onSelect: () =>
+                nav.openSearch({
+                  folder:
+                    commonFolder([...ctx.portfolio.specs, ...ctx.efforts].map((r) => r.path)) ||
+                    "/",
+                }),
             },
-          ],
-        }
-      : null,
-  );
+          ]
+        : [],
+  });
   return (
-    <Page>
-      <h1 className="aed-sr">Agentic Engineering</h1>
-      <Notices items={notices} />
+    <Page title="Agentic Engineering" line={line} pending={pending}>
       {!ctx ? (
-        <Section title="Checks" status={sectionStatus(query)} what="the portfolio">
-          {() => null}
-        </Section>
+        <Ledger
+          label="What needs a person"
+          what="the portfolio"
+          columns={[{ label: "Check" }]}
+          status={sectionStatus(query)}
+          partial={partial}
+        />
       ) : empty ? (
-        <FirstDay />
+        <FirstDay partial={partial} />
       ) : (
-        <div className="aed-home">
-          <About open={about} toggle={toggle} find={find} inline={!header.shown} />
-          <Split
-            label="Story review and the project"
-            main={
-              <>
-                <Checks ctx={ctx} owed={owed} user={user} />
-                <StillActive ctx={ctx} />
-              </>
-            }
-            side={
-              <>
-                <StoryReview ctx={ctx} />
-                <Explore ctx={ctx} />
-                <CanSee ctx={ctx} live={live.read} history={history.reason} />
-              </>
-            }
-          />
-        </div>
+        <Desk
+          ctx={ctx}
+          live={live.read}
+          history={history.reason}
+          leftOut={leftOut}
+          partial={partial}
+        />
       )}
     </Page>
   );
