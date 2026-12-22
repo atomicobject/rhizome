@@ -12,7 +12,7 @@ import { elementLabel } from "../citations/citeTargets";
 import { configuredTableRowKey } from "../ConfiguredTableCell";
 import { baseView, firstRow, inLeaf, secondRow } from "../ConfiguredView.testFixtures";
 import { summaryRow, typeExecution, typeView } from "../ConfiguredView.typeFixtures";
-import { useLocationSnapshot } from "../locationStore";
+import { notifyLocationChange, useLocationSnapshot } from "../locationStore";
 import type { ChatCitation } from "./citation";
 import { CitationSourceStatus, MessageCitations } from "./CitationParts";
 import { matchQuote } from "./citationMatches";
@@ -422,8 +422,24 @@ describe("Open source", () => {
       },
     };
 
+    // As in the app: opening a record puts it in the address.
+    function AddressedView() {
+      const record = new URLSearchParams(useLocationSnapshot().search).get("record");
+
+      const onRecordChange = (id: string | null) => {
+        window.history.pushState({}, "", `/notes/pilot?record=${encodeURIComponent(id ?? "")}`);
+        notifyLocationChange();
+      };
+
+      return typeView({ execution, location: { record, onRecordChange } });
+    }
+
     http.on("POST", "/api/v1/graphql", () => new Promise(() => {}));
-    render(<Page citations={[]}>{typeView({ execution })}</Page>);
+    render(
+      <Page citations={[]}>
+        <AddressedView />
+      </Page>,
+    );
     expect(screen.getByRole("button", { name: "East 1" })).toHaveAttribute(
       "aria-expanded",
       "false",
@@ -434,6 +450,7 @@ describe("Open source", () => {
     expect(screen.getByRole("button", { name: "East 1" })).toHaveAttribute("aria-expanded", "true");
     expect(inLeaf().getByRole("heading", { name: "Bravo Spec" })).toBeVisible();
     expect(screen.getByText(citation.text)).toHaveFocus();
+    expect(window.location.search).toContain("record=");
     expect(document.querySelector(".citation-source-status")?.textContent ?? "").toBe("");
   });
 

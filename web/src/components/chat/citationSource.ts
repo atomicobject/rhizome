@@ -238,8 +238,8 @@ async function revealSource(
     return;
   }
 
-  const openedRoute = here();
-  const openedNavigation = navigation();
+  let openedRoute = here();
+  let openedNavigation = navigation();
   const live = () => run === opening && here() === openedRoute && navigation() === openedNavigation;
   let find: () => Found | undefined = target.find;
   const { state, viewId } = citation.source;
@@ -260,9 +260,12 @@ async function revealSource(
           cancelable: true,
         });
 
-        return list && !list.dispatchEvent(select)
-          ? { kind: "here", element: list }
-          : { kind: "gone" };
+        if (!list || list.dispatchEvent(select)) return { kind: "gone" };
+        // Opening the record puts it in the address, which is not the reader leaving.
+        openedRoute = here();
+        openedNavigation = navigation();
+
+        return { kind: "here", element: list };
       },
       queryClient,
       live,
