@@ -1,7 +1,6 @@
 // Floating `$` and `/` skill picker shared by the Agent page and Chat drawer composers.
 import {
   type CSSProperties,
-  type KeyboardEvent,
   type RefObject,
   useEffect,
   useId,
@@ -10,9 +9,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 
 import type { AgentSkill } from "../../api/types";
+import type { DraftFieldHandle } from "../chat/draftEditor";
 import { HARNESS_LABELS } from "./chatAgent";
 import type { ChatAgent } from "./ChatAgentControls";
 import {
@@ -28,10 +28,13 @@ const TOP_INSET = 56;
 
 const BOTTOM_INSET = 12;
 
-function popoverPlacement(textarea: HTMLTextAreaElement | null): CSSProperties {
-  if (!textarea) return { visibility: "hidden" };
+function popoverPlacement(field: DraftFieldHandle | null): CSSProperties {
+  if (!field) return { visibility: "hidden" };
 
-  const frame = (textarea.closest(".agent-composer__frame") ?? textarea).getBoundingClientRect();
+  const frame = (
+    field.element.closest(".agent-composer__frame") ?? field.element
+  ).getBoundingClientRect();
+
   const width = Math.min(Math.max(frame.width, 300), 460, window.innerWidth - 16);
   const left = Math.max(8, Math.min(frame.left, window.innerWidth - 8 - width));
   const spaceAbove = frame.top - TOP_INSET - 8;
@@ -63,21 +66,43 @@ export function useSkillAutocomplete({
 }: {
   draft: string;
   onChange: (value: string) => void;
-  composerRef: RefObject<HTMLTextAreaElement | null>;
+  composerRef: RefObject<DraftFieldHandle | null>;
   agent: ChatAgent;
   disabled: boolean;
 }) {
-  const [selection, setSelection] = useState<{ start: number; end: number } | null>(null);
+  // `typed` when the person's typing put the caret there, not a click or an arrow key.
+  const [selection, setSelection] = useState<{
+    start: number;
+    end: number;
+    typed?: boolean;
+  } | null>(null);
+
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
   const [active, setActive] = useState(0);
   const listId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
 
+  const harness = agent.choice?.harness;
+
+  const sigil = nativeSkillSigil(harness);
+
+  // A pasted or restored invocation is recognized against the catalog, which
+  // loads once the text could name a skill.
+  const complete = useMemo(
+    () => findSkillInvocations(draft, sigil, agent.skills),
+    [draft, sigil, agent.skills],
+  );
+
   const trigger = useMemo(() => {
     if (disabled || !selection) return null;
+    const found = findSkillTrigger(draft, selection.start, selection.end);
 
-    return findSkillTrigger(draft, selection.start, selection.end);
-  }, [disabled, draft, selection]);
+    // A finished skill the caret only moved to stays a chip.
+    if (found && !selection.typed && complete.some(({ start }) => start === found.start))
+      return null;
+
+    return found;
+  }, [disabled, draft, selection, complete]);
 
   const triggerKey = trigger ? `${trigger.start}:${trigger.char}` : null;
   const dismissed = Boolean(triggerKey && triggerKey === dismissedKey);
@@ -108,16 +133,8 @@ export function useSkillAutocomplete({
   const open =
     !disabled && Boolean(trigger && !dismissed && (matches.length > 0 || loadingOnly || errorOnly));
 
-  const harness = agent.choice?.harness;
-
-  const sigil = nativeSkillSigil(harness);
-
-  // A pasted or restored invocation is recognized against the catalog, which
-  // loads once the text could name a skill.
-  const invocations = useMemo(
-    () => findSkillInvocations(draft, sigil, agent.skills),
-    [draft, sigil, agent.skills],
-  );
+  // The one still being typed in the open picker is not a chip yet.
+  const invocations = open ? complete.filter(({ start }) => start !== trigger?.start) : complete;
 
   const mayInvoke = !disabled && mayInvokeSkill(draft, sigil);
 
@@ -143,7 +160,7 @@ export function useSkillAutocomplete({
     const onMouseDown = (event: MouseEvent) => {
       const target = event.target instanceof Node ? event.target : null;
 
-      if (!panelRef.current?.contains(target) && !composerRef.current?.contains(target)) {
+      if (!panelRef.current?.contains(target) && !composerRef.current?.element.contains(target)) {
         if (triggerKey) setDismissedKey(triggerKey);
       }
     };
@@ -153,30 +170,21 @@ export function useSkillAutocomplete({
     return () => document.removeEventListener("mousedown", onMouseDown);
   }, [open, triggerKey, composerRef]);
 
-  const syncSelection = (field: HTMLTextAreaElement) => {
-    setSelection({
-      start: field.selectionStart ?? field.value.length,
-      end: field.selectionEnd ?? field.value.length,
-    });
-  };
-
   const selectSkill = (skill: AgentSkill) => {
     if (!trigger) return;
     const next = applySkillSelection(draft, trigger, skill.name, sigil);
-    setDismissedKey(null);
-    setSelection({ start: next.caret, end: next.caret });
-    onChange(next.value);
-    requestAnimationFrame(() => {
-      const field = composerRef.current;
-
-      if (!field) return;
-      field.focus();
-      field.setSelectionRange(next.caret, next.caret);
+    // The field shows the new text before the next key, which goes after the skill.
+    flushSync(() => {
+      setDismissedKey(null);
+      setSelection({ start: next.caret, end: next.caret });
+      onChange(next.value);
     });
+    composerRef.current?.focus();
+    composerRef.current?.setSelection(next.caret);
   };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
-    if (!open || event.nativeEvent.isComposing) return false;
+  const handleKeyDown = (event: KeyboardEvent): boolean => {
+    if (!open || event.isComposing) return false;
 
     if (event.key === "Escape") {
       event.preventDefault();
@@ -268,12 +276,12 @@ export function useSkillAutocomplete({
   return {
     open,
     popover,
-    /** The draft's complete invocations of the active provider's skills. */
+    /** The draft's complete invocations of the active provider's skills, shown as chips. */
     invocations,
     handleKeyDown,
-    onFocus: (field: HTMLTextAreaElement) => {
+    onFocus: (range: { start: number; end: number }) => {
       if (!disabled) agent.warmSkills();
-      syncSelection(field);
+      setSelection(range);
     },
     onBlur: (relatedTarget: EventTarget | null) => {
       const target = relatedTarget instanceof Node ? relatedTarget : null;
@@ -282,10 +290,8 @@ export function useSkillAutocomplete({
 
       setSelection(null);
     },
-    onChangeSelection: (field: HTMLTextAreaElement) => {
-      syncSelection(field);
-    },
-    onSelect: syncSelection,
+    onSelect: (range: { start: number; end: number }, typed: boolean) =>
+      setSelection({ ...range, typed }),
     ariaProps: {
       "aria-autocomplete": "list" as const,
       "aria-expanded": open,
@@ -314,7 +320,7 @@ function SkillPopover({
   onBlur,
 }: {
   panelRef: RefObject<HTMLDivElement | null>;
-  composerRef: RefObject<HTMLTextAreaElement | null>;
+  composerRef: RefObject<DraftFieldHandle | null>;
   listId: string;
   optionId: (index: number) => string;
   triggerChar: "$" | "/";
@@ -358,7 +364,7 @@ function SkillPopover({
 
         if (
           target &&
-          (panelRef.current?.contains(target) || composerRef.current?.contains(target))
+          (panelRef.current?.contains(target) || composerRef.current?.element.contains(target))
         ) {
           return;
         }

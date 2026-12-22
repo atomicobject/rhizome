@@ -917,7 +917,7 @@ describe("AppShell", () => {
       });
       await send({ command: "agent-settings" });
       await waitFor(() =>
-        expect(picker).toHaveAttribute("title", expect.stringMatching(/^Claude Code · /)),
+        expect(picker).toHaveAttribute("title", expect.stringMatching(/^Claude · /)),
       );
     });
 

@@ -1,0 +1,417 @@
+/* A chat's transcript (agent/Transcript.tsx), the same in every place that
+   shows one. The host sets the column's width; nothing here depends on it. */
+.transcript-turn,
+.transcript-span,
+.transcript-span__rows {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.transcript-turn {
+  gap: var(--sp-6);
+}
+
+.transcript-span {
+  gap: var(--sp-5);
+}
+
+.transcript-span__rows {
+  gap: var(--sp-4);
+}
+
+.transcript-span__rows:empty {
+  display: none;
+}
+
+/* ---- What the person sent ---- */
+.user-message {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  align-self: flex-end;
+  gap: var(--sp-1);
+  max-width: min(85%, 60ch);
+  min-width: 0;
+}
+
+.user-message__about {
+  display: flex;
+  max-width: 100%;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+
+.user-message__bubble {
+  display: grid;
+  gap: var(--sp-3);
+  max-width: 100%;
+  padding: 7px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px 14px 4px 14px;
+  background: var(--surface);
+  color: var(--text);
+  line-height: 1.5;
+}
+
+.user-message__bubble p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---- What the agent wrote ---- */
+.assistant-text {
+  min-width: 0;
+  line-height: 1.6;
+  overflow-wrap: break-word;
+}
+
+.assistant-text > :first-child {
+  margin-top: 0;
+}
+
+.assistant-text > :last-child {
+  margin-bottom: 0;
+}
+
+.assistant-text :is(p, ul, ol, pre, blockquote, table) {
+  margin: 0 0 var(--sp-4);
+}
+
+.assistant-text :is(ul, ol) {
+  padding-left: 1.4em;
+}
+
+.assistant-text li + li {
+  margin-top: 3px;
+}
+
+.assistant-text :is(h1, h2, h3, h4) {
+  margin: var(--sp-6) 0 var(--sp-2);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.assistant-text :is(h3, h4) {
+  font-size: var(--fs-base);
+}
+
+.assistant-text blockquote {
+  padding-left: var(--sp-5);
+  border-left: 1px solid var(--border-strong);
+  color: var(--text-muted);
+}
+
+.assistant-text hr {
+  margin: var(--sp-6) 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.assistant-text a:not(.inline-chip-link) {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 3px;
+}
+
+.assistant-text a:not(.inline-chip-link):hover {
+  text-decoration-color: currentColor;
+}
+
+.assistant-text code {
+  padding: 1px 5px;
+  border-radius: var(--r);
+  background: var(--surface-sunk);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.assistant-text pre,
+.work-step__details pre,
+.failure-note pre {
+  overflow: auto;
+  padding: var(--sp-4) var(--sp-5);
+  border-radius: var(--r-md);
+  background: var(--surface-sunk);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.assistant-text pre code {
+  padding: 0;
+  background: transparent;
+  font-size: inherit;
+}
+
+/* A file, skill, or citation the reader can open, in the sentence that names it. */
+.inline-chip-link {
+  display: inline;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+/* ---- How long a turn took, over the work it folds ---- */
+.turn-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0 0 var(--sp-3);
+  border: 0;
+  border-bottom: 1px solid var(--border-faint);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+button.turn-head {
+  cursor: pointer;
+}
+
+button.turn-head:hover,
+button.work-row:hover {
+  color: var(--text);
+}
+
+.turn-head svg,
+.work-row__chevron {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--text-faint);
+  transition: transform 0.12s var(--ease);
+}
+
+[aria-expanded="true"] > :is(svg:last-child, .work-row__chevron) {
+  transform: rotate(90deg);
+}
+
+/* ---- The work log ---- */
+.work-log {
+  min-width: 0;
+}
+
+.work-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+}
+
+button.work-row {
+  cursor: pointer;
+}
+
+:is(.turn-head, .work-row):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
+
+.work-row__icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--text-faint);
+  stroke-width: 1.75;
+}
+
+.work-row__label {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-row__label code {
+  font-family: var(--font-mono);
+  font-size: 0.94em;
+}
+
+/* The chevron waits for the pointer, so a run of rows reads as text. */
+.work-row__chevron {
+  opacity: 0;
+}
+
+:is(.work-row:hover, .work-row:focus-visible, [aria-expanded="true"]) > .work-row__chevron {
+  opacity: 1;
+}
+
+.work-row .diff-stat {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.work-row__failed {
+  color: var(--accent-ink);
+}
+
+.work-row__failed {
+  flex: none;
+}
+
+.work-row.is-live .work-row__label {
+  background: linear-gradient(100deg, var(--text-muted) 40%, var(--text) 50%, var(--text-muted) 60%)
+    0 0 / 250% 100%;
+  background-clip: text;
+  color: transparent;
+  animation: work-shimmer 2.2s linear infinite;
+}
+
+@keyframes work-shimmer {
+  from {
+    background-position: 125% 0;
+  }
+  to {
+    background-position: -25% 0;
+  }
+}
+
+.work-log__steps {
+  padding-left: 21px;
+}
+
+.work-step__details,
+.work-step__thought {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 2px 0 var(--sp-3) 21px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.work-step__details > * {
+  min-width: 0;
+  margin: 0;
+}
+
+.work-step__details > pre {
+  max-height: 20rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.work-step__details .file-diff {
+  max-height: 28rem;
+  overflow: auto;
+}
+
+.work-step__prompt {
+  color: var(--text-faint);
+  user-select: none;
+}
+
+.work-step__output {
+  color: var(--text-muted);
+}
+
+.work-step__thought :is(p, ul, ol) {
+  margin: 0;
+}
+
+/* ---- A failed turn ---- */
+.failure-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-4);
+  padding: var(--sp-4) var(--sp-5);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface));
+}
+
+.failure-note > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: var(--accent-ink);
+}
+
+.failure-note > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.failure-note p {
+  margin: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.failure-note details {
+  margin-top: var(--sp-1);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.failure-note summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.failure-note pre {
+  max-height: 14rem;
+  margin: var(--sp-2) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.failure-note .button {
+  flex: none;
+}
+
+/* Messages waiting for the running turn to end. */
+.transcript-queue {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--sp-2);
+}
+
+.transcript-queue .user-message__bubble {
+  border-style: dashed;
+  color: var(--text-muted);
+}
+
+.transcript-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .work-row.is-live .work-row__label {
+    background: none;
+    color: inherit;
+    animation: none;
+  }
+
+  .turn-head svg,
+  .work-row__chevron {
+    transition: none;
+  }
+}

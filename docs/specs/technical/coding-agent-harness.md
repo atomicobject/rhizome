@@ -163,6 +163,7 @@ Reference implementation for protocol and lifecycle decisions: T3 Code ([pingdot
 
 - MUST store the harness preference in the user config, not repository config, via the existing `AgentUserConfig` path and 0600 file mode.
 - MUST NOT read vendor API keys for chat.
+- MUST run each harness session on the person's own computer, under that person's own CLI login. A hosted Rhizome MUST NOT use these logins; it uses provider API keys. Drew decided this on 2026-12-22, to keep to the providers' subscription terms.
 
 ### Safety
 
@@ -183,8 +184,6 @@ Reference implementation for protocol and lifecycle decisions: T3 Code ([pingdot
 ## Open questions
 
 [TODO: Confirm with user] HTTP MCP with per-session tokens, as T3 Code does, is deferred until a web-hosted multi-session need appears. Proposed: keep stdio only.
-
-[TODO: Confirm with user] Subscription terms. Driving the vendors' own CLIs is the same posture T3 Code and this repository's `scripts/claude-fable` already take. Proposed: proceed, and document that Rhizome never extracts or reuses OAuth tokens.
 
 [TODO: Confirm with user] Old provider-backed chat sessions. Proposed: keep them readable, do not attempt to resume them.
 

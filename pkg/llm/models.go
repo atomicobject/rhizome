@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
-	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -117,7 +116,7 @@ type geminiModelInfo struct {
 
 func listGeminiModelsFromEndpoint(ctx context.Context, client httpClient, endpoint, apiKey string) ([]ModelInfo, error) {
 	var response geminiModelsResponse
-	if err := doJSON(ctx, client, "GET", endpoint+"?key="+url.QueryEscape(apiKey), nil, nil, &response); err != nil {
+	if err := doJSON(ctx, client, "GET", endpoint, geminiKeyHeader(apiKey), nil, &response); err != nil {
 		return nil, err
 	}
 	models := make([]ModelInfo, 0, len(response.Models))

@@ -8,8 +8,9 @@ import { ensureTaskChat, getTaskChat, type TaskRunView } from "../../api/tasks";
 import type { TaskRunRef, AgentSession } from "../../api/types";
 import { useAttention } from "../agent/attentionStore";
 import { AttentionDock } from "../agent/AttentionDock";
-import { AgentTimeline } from "../agent/AgentTimeline";
+import { StopButton } from "../agent/StopButton";
 import { nodesByTurn, openRequests, ownFlow } from "../agent/subagentTree";
+import { Transcript } from "../agent/Transcript";
 import { useAgentThread } from "../agent/useAgentThread";
 import { useSubagentTree } from "../agent/useSubagentTree";
 import { hasUnconfirmedSend } from "../chat/chatDraft";
@@ -17,17 +18,17 @@ import {
   beginChatSend,
   cancelChatSend,
   endChatSend,
-  openSidebarTab,
   postChatSend,
   setChatDraftError,
   setChatDraftText,
   settleChatSubmission,
   useChatDraft,
   useChatPane,
+  useEnterToSend,
   useSidebarSessionIDs,
 } from "../chat/chatSession";
+import { openChatBeside } from "../chat/openBeside";
 import { notifyLocationChange } from "../locationStore";
-import { toggleChat } from "../shellPanes";
 import { formatDateTime } from "./taskFormat";
 
 export function useTaskChat(taskId?: string) {
@@ -84,8 +85,7 @@ export function useTaskChat(taskId?: string) {
 
     try {
       const chat = await ensure();
-      openSidebarTab({ sessionID: chat.id, title: chat.title });
-      toggleChat(false);
+      openChatBeside(chat);
     } catch (cause) {
       setError(String(cause));
     } finally {
@@ -100,7 +100,7 @@ export function useTaskChat(taskId?: string) {
       <>
         <HeaderTool
           icon={<MessageSquare size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />}
-          label={session && sidebar.has(session.id) ? "In sidebar" : "Open in sidebar"}
+          label={session && sidebar.has(session.id) ? "Show in sidebar" : "Open in sidebar"}
           onClick={open}
           disabled={opening}
         />
@@ -173,8 +173,7 @@ export function TaskConversation({
   const retry = hasUnconfirmedSend(draft);
 
   const busy =
-    sending ||
-    thread.isSending ||
+    draft.delivery?.status === "sending" ||
     thread.turnRunning ||
     (thread.sessionQuery.data === undefined && Boolean(chat.session?.turnRunning));
 
@@ -183,7 +182,6 @@ export function TaskConversation({
   useEffect(() => onStatus(status), [onStatus, status]);
 
   const submit = async () => {
-    if (busy) return;
     const attempt = beginChatSend(key);
 
     if (!attempt) return;
@@ -217,6 +215,8 @@ export function TaskConversation({
       endChatSend(id);
     }
   };
+
+  const pressEnter = useEnterToSend(key, sending || thread.isSending, () => void submit());
 
   const stop = async () => {
     if (ownSend.current && cancelChatSend()) {
@@ -255,9 +255,11 @@ export function TaskConversation({
             </p>
           </div>
         )}
-        <AgentTimeline
+        <Transcript
           messages={thread.messages}
           events={events}
+          running={busy}
+          onRetry={thread.retry}
           subagents={{
             byTurn: nodesByTurn(tree.nodes, sessionID),
             nodes: tree.nodes,
@@ -332,25 +334,23 @@ export function TaskConversation({
             value={draft.text}
             onChange={(event) => setChatDraftText(key, event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              // 229: Safari ends a composition before the Enter that chose its text.
+              const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+
+              if (event.key === "Enter" && !event.shiftKey && !composing) {
                 event.preventDefault();
-                void submit();
+                pressEnter();
               }
             }}
           />
-          {busy ? (
-            <button className="button" type="button" onClick={() => void stop()}>
-              Stop
-            </button>
-          ) : (
-            <button
-              className="button button--primary"
-              type="submit"
-              disabled={!retry && !draft.text.trim()}
-            >
-              {retry ? "Retry send" : "Send"}
-            </button>
-          )}
+          {busy ? <StopButton onStop={stop} /> : null}
+          <button
+            className="button button--primary"
+            type="submit"
+            disabled={!retry && !draft.text.trim()}
+          >
+            {retry ? "Retry send" : "Send"}
+          </button>
         </div>
       </form>
     </section>

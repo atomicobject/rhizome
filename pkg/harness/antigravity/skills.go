@@ -44,7 +44,7 @@ func (d *Driver) ListSkills(ctx context.Context, dir string) ([]harness.Skill, e
 	if err := probe.request(ctx, harness.ErrInitialize, "initialize", initializeParams{
 		ProtocolVersion:    1,
 		ClientCapabilities: clientCapabilities{},
-		ClientInfo:         clientInfo{Name: "rhizome", Title: "Rhizome", Version: "dev"},
+		ClientInfo:         rhizomeClient(),
 	}, &initialized); err != nil {
 		return nil, probe.preferTerminal(err)
 	}

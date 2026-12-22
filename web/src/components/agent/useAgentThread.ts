@@ -1,11 +1,12 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { openReconnectingEventSource } from "../../api/eventStream";
 import {
   type AgentMessageParts,
   getAgentEventsUrl,
   getAgentSession,
+  retryAgentTurn,
   sendAgentMessage,
 } from "../../api/internalAgentClient";
 import {
@@ -25,7 +26,7 @@ import type {
 } from "../../api/types";
 import type { ChatSubmission } from "../chat/chatDraft";
 import { DeletedChatSend, isChatRejection, UnconfirmedChatSend } from "../chat/chatSession";
-import { joinDeltas } from "./AgentTimeline";
+import { endsTurn, joinDeltas } from "./transcriptRows";
 import { answerPageRequest, type PageIdentity } from "./pageText";
 import { isTreeEvent } from "./subagentTree";
 
@@ -43,18 +44,24 @@ export function upsertListedSession(queryClient: QueryClient, session: AgentSess
   });
 }
 
+type Timed = Pick<AgentEvent, "id" | "createdAt">;
+
+const byTime = (left: Timed, right: Timed) =>
+  new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime() || left.id - right.id;
+
 function mergeEvents(current: AgentEvent[], incoming: AgentEvent[]) {
+  const [last, next] = [current.at(-1), incoming[0]];
+
+  // A stream's events arrive in order, so a long chat need not sort for each.
+  if (last && next && incoming.length === 1 && byTime(last, next) < 0) return [...current, next];
+
   const byID = new Map<number, AgentEvent>();
 
   for (const event of current) byID.set(event.id, event);
 
   for (const event of incoming) byID.set(event.id, event);
 
-  return [...byID.values()].sort(
-    (left, right) =>
-      new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime() ||
-      left.id - right.id,
-  );
+  return [...byID.values()].sort(byTime);
 }
 
 // A stored message replaces the optimistic one for the same send.
@@ -78,11 +85,7 @@ function mergeMessages(current: AgentMessage[], incoming: AgentMessage[]) {
     byID.set(message.id, message);
   }
 
-  return [...byID.values()].sort(
-    (left, right) =>
-      new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime() ||
-      left.id - right.id,
-  );
+  return [...byID.values()].sort(byTime);
 }
 
 function isAgentEvent(value: unknown): value is AgentEvent {
@@ -145,7 +148,8 @@ export function useAgentThread(
   const [sendingID, setSendingID] = useState("");
   // The session whose turn this window started and has not seen end.
   const [startedID, setStartedID] = useState("");
-  const latestEventIDRef = useRef(0);
+  // The newest event seen of the session shown; the stream resumes after it.
+  const cursorRef = useRef({ sessionID: "", eventID: 0 });
   // Counts terminal turn events per session, so a slow send reply cannot revive a finished turn.
   const terminalEventsRef = useRef(new Map<string, number>());
   const describePageRef = useRef(describePage);
@@ -159,6 +163,22 @@ export function useAgentThread(
       mounted.current = false;
     };
   }, []);
+
+  const clearStarted = useCallback(
+    (id: string) => setStartedID((current) => (current === id ? "" : current)),
+    [],
+  );
+
+  const noteTurnEnd = useCallback(
+    (id: string) => {
+      terminalEventsRef.current.set(id, (terminalEventsRef.current.get(id) ?? 0) + 1);
+      clearStarted(id);
+    },
+    [clearStarted],
+  );
+
+  // A window that leaves a session no longer hears its turn end.
+  useEffect(() => () => clearStarted(sessionID), [clearStarted, sessionID]);
 
   describePageRef.current = describePage;
   onTreeEventRef.current = onTreeEvent;
@@ -197,7 +217,6 @@ export function useAgentThread(
   useEffect(() => {
     if (!sessionID) {
       setThread({ sessionID: "", messages: [], events: [] });
-      latestEventIDRef.current = 0;
 
       return;
     }
@@ -217,15 +236,25 @@ export function useAgentThread(
       events: mergeEvents(current.sessionID === sessionID ? current.events : [], incomingEvents),
     }));
     upsertListedSession(queryClient, incoming.session);
-    latestEventIDRef.current = Math.max(
-      latestEventIDRef.current,
-      ...incomingEvents.map((event) => event.id),
-      0,
-    );
-  }, [sessionID, sessionQuery.data, queryClient]);
+    const seen = cursorRef.current.sessionID === sessionID ? cursorRef.current.eventID : 0;
+
+    // The stream starts after these events, so it will not repeat a turn's end.
+    if (
+      !incoming.session.turnRunning &&
+      incomingEvents.some((event) => event.id > seen && endsTurn(event))
+    )
+      noteTurnEnd(sessionID);
+    cursorRef.current = {
+      sessionID,
+      eventID: Math.max(seen, ...incomingEvents.map((event) => event.id)),
+    };
+  }, [sessionID, sessionQuery.data, queryClient, noteTurnEnd]);
+
+  // The stream resumes from the snapshot, so it does not replay the whole chat.
+  const isLoaded = sessionQuery.data !== undefined;
 
   useEffect(() => {
-    if (!sessionID) return;
+    if (!sessionID || !isLoaded) return;
 
     const handleEvent = (message: Event) => {
       if (!(message instanceof MessageEvent)) return;
@@ -242,9 +271,7 @@ export function useAgentThread(
         return;
       }
 
-      if (event.id > 0) {
-        latestEventIDRef.current = Math.max(latestEventIDRef.current, event.id);
-      }
+      cursorRef.current.eventID = Math.max(cursorRef.current.eventID, event.id);
 
       if (isTreeEvent(event)) {
         onTreeEventRef.current?.(event);
@@ -273,15 +300,8 @@ export function useAgentThread(
 
       if (event.type === "turn-started") updateSession(sessionID, { turnRunning: true });
 
-      if (
-        event.type === "turn-completed" ||
-        (event.type === "error" && event.result?.status !== "retrying")
-      ) {
-        terminalEventsRef.current.set(
-          sessionID,
-          (terminalEventsRef.current.get(sessionID) ?? 0) + 1,
-        );
-        setStartedID((current) => (current === sessionID ? "" : current));
+      if (endsTurn(event)) {
+        noteTurnEnd(sessionID);
         updateSession(sessionID, { turnRunning: false });
         queryClient.invalidateQueries({ queryKey: queryKeys.agent.session(sessionID) });
       }
@@ -290,7 +310,7 @@ export function useAgentThread(
     let removeListener = () => {};
 
     const stop = openReconnectingEventSource(
-      () => getAgentEventsUrl(sessionID, latestEventIDRef.current),
+      () => getAgentEventsUrl(sessionID, cursorRef.current.eventID),
       (source, reconnected) => {
         removeListener();
         source.addEventListener("agent_event", handleEvent);
@@ -307,7 +327,22 @@ export function useAgentThread(
       removeListener();
       stop();
     };
-  }, [queryClient, sessionID, updateSession]);
+  }, [isLoaded, noteTurnEnd, queryClient, sessionID, updateSession]);
+
+  /**
+   * Takes a send's or retry's reply, and reports whether its turn runs. The
+   * stream may already have said it ended.
+   */
+  const settle = (session: AgentSession, terminalsBefore: number) => {
+    const { turnRunning: _stale, ...settled } = session;
+    const turnEnded = (terminalEventsRef.current.get(session.id) ?? 0) !== terminalsBefore;
+
+    // A thread that unmounted while the reply was on its way stopped hearing
+    // the stream, so it cannot know the turn is still running.
+    updateSession(session.id, turnEnded || !mounted.current ? settled : session);
+
+    return !turnEnded && Boolean(session.turnRunning);
+  };
 
   /**
    * Sends to `targetID`, which may be a session created for this message.
@@ -351,16 +386,12 @@ export function useAgentThread(
 
     try {
       const response = await sendAgentMessage(targetID, content, parts);
-      const { turnRunning: _stale, ...settled } = response.session;
-      const turnEnded = (terminalEventsRef.current.get(targetID) ?? 0) !== terminalsBefore;
-      // A thread that unmounted while the reply was on its way stopped hearing
-      // the stream, so it cannot know the turn is still running.
-      updateSession(targetID, turnEnded || !mounted.current ? settled : response.session);
+      const turnRuns = settle(response.session, terminalsBefore);
 
       if (!mounted.current)
         void queryClient.invalidateQueries({ queryKey: queryKeys.agent.session(targetID) });
 
-      if (turnEnded || !response.session.turnRunning) setStartedID("");
+      if (!turnRuns) clearStarted(targetID);
     } catch (cause) {
       const snapshot = await getAgentSession(targetID).catch(() => undefined);
 
@@ -371,7 +402,7 @@ export function useAgentThread(
         updateSession(targetID, { turnRunning: false });
       }
 
-      setStartedID("");
+      clearStarted(targetID);
       setThread((current) => ({
         ...current,
         messages: current.messages.filter((message) => message !== optimistic),
@@ -399,11 +430,31 @@ export function useAgentThread(
     }
   };
 
+  /** Runs a failed turn's message again. */
+  const retry = async (turnID?: string) => {
+    const terminalsBefore = terminalEventsRef.current.get(sessionID) ?? 0;
+    const { session } = await retryAgentTurn(sessionID, turnID);
+
+    settle(session, terminalsBefore);
+    await queryClient.invalidateQueries({ queryKey: queryKeys.agent.session(sessionID) });
+  };
+
   const current = thread.sessionID === sessionID;
+
+  // The stream says when a waiting message is taken up, which a session read
+  // that started earlier does not know.
+  const messages = useMemo(
+    () =>
+      mergeMessages(
+        thread.messages,
+        thread.events.flatMap(({ message }) => (message ? [message] : [])),
+      ),
+    [thread],
+  );
 
   return {
     sessionQuery,
-    messages: current ? thread.messages : [],
+    messages: current ? messages : [],
     events: current ? thread.events : [],
     isSending,
     sendingID,
@@ -412,5 +463,6 @@ export function useAgentThread(
       (Boolean(sessionID) && startedID === sessionID) ||
       Boolean(sessionQuery.data?.session.turnRunning),
     send,
+    retry,
   };
 }

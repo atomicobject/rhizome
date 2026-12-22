@@ -117,6 +117,18 @@ type turnRecord struct {
 	// replayed marks a send whose submission id an earlier request already
 	// stored, so nothing new runs.
 	replayed bool
+	// retry marks a message that may already have reached the agent in a turn
+	// that failed.
+	retry bool
+}
+
+// eventID names the turn in its events: by the provider's id, or its own
+// when the harness never started it.
+func (t turnRecord) eventID() string {
+	if t.providerID != "" {
+		return t.providerID
+	}
+	return t.id
 }
 
 type requestRecord struct {

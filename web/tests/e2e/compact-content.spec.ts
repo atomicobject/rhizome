@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "./fixtures";
 import { openRecord, recordTitle } from "./workspaceView";
+import { draftText } from "../draftField";
 
 test.use({ hasTouch: true, viewport: { width: 360, height: 720 } });
 
@@ -88,12 +89,12 @@ test("phone filters and selects records without hover", async ({ page }) => {
 
 test("phone agent keeps Send beside a focused draft in a short viewport", async ({ page }) => {
   await open(page, "/agent?session=");
-  const composer = page.locator(".agent-composer textarea");
+  const composer = page.locator(".agent-composer").getByRole("textbox", { name: "Message" });
   await composer.tap();
   await composer.fill("Unsent phone draft");
   await page.setViewportSize({ width: 360, height: 370 });
   await expect(composer).toBeFocused();
-  await expect(composer).toHaveValue("Unsent phone draft");
+  await expect.poll(() => draftText(composer)).toBe("Unsent phone draft");
   await expect(composer).toBeInViewport({ ratio: 0.99 });
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeInViewport({
     ratio: 0.99,
@@ -152,7 +153,7 @@ test("phone drawer retains the draft when the keyboard reduces height", async ({
   await page.keyboard.insertText("Second line");
   await page.setViewportSize({ width: 360, height: 380 });
   await expect(input).toBeFocused();
-  await expect(input).toHaveValue("Keep this draft\nSecond line");
+  await expect.poll(() => draftText(input)).toBe("Keep this draft\nSecond line");
   await expect(input).toBeInViewport({ ratio: 0.99 });
   await expect(drawer.getByRole("button", { name: "Send", exact: true })).toBeInViewport({
     ratio: 0.99,
