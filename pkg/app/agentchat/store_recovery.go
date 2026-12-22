@@ -58,10 +58,28 @@ func (s *Store) StopTree(ctx context.Context, sessionID string, archive bool, ca
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, subtreeCTE+`UPDATE agent_turns SET status = 'cancelled', completed_at = ?
-			WHERE session_id IN (SELECT id FROM subtree) AND status = 'waiting'`, sessionID, now)
+		cancelled, err := tx.QueryContext(ctx, subtreeCTE+`UPDATE agent_turns SET status = 'cancelled', completed_at = ?
+			WHERE session_id IN (SELECT id FROM subtree) AND status = 'waiting' RETURNING message_id, steered_into IS NULL`, sessionID, now)
 		if err != nil {
 			return err
+		}
+		dequeued, err := scanChatRows(cancelled, func(row scanner) (int64, error) {
+			var id int64
+			var queued bool
+			if err := row.Scan(&id, &queued); err != nil || !queued {
+				return 0, err
+			}
+			return id, nil
+		})
+		if err != nil {
+			return err
+		}
+		for _, id := range dequeued {
+			if id != 0 {
+				if err := appendMessageUpdate(ctx, tx, id, &stopped.events); err != nil {
+					return err
+				}
+			}
 		}
 		for _, turn := range turns {
 			outcome := snapshot[turn.id]
@@ -138,7 +156,12 @@ func (s *Store) Reconcile(ctx context.Context) error {
 			}
 		}
 		now := formatTime(time.Now().UTC())
-		if _, err := tx.ExecContext(ctx, `UPDATE agent_turns SET status = 'failed', failure = ?, completed_at = ? WHERE status = 'waiting'`, runtimeRestarted, now); err != nil {
+		// A person's waiting messages stay queued, a steer the old process may
+		// not have read with them; they run once the person sends again.
+		if _, err := tx.ExecContext(ctx, `UPDATE agent_turns SET status = 'failed', failure = ?, completed_at = ? WHERE status = 'waiting' AND trigger != 'human'`, runtimeRestarted, now); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE agent_turns SET steered_into = NULL WHERE status = 'waiting'`); err != nil {
 			return err
 		}
 		if err := resolveRequests(ctx, tx, "r.status IN ('pending','answering')", requestExpired, &events); err != nil {

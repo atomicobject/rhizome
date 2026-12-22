@@ -3,6 +3,9 @@ package agentchat
 import (
 	"context"
 	"fmt"
+	"log"
+	"regexp"
+	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
@@ -41,11 +44,108 @@ func (s *Service) Submit(ctx context.Context, sessionID string, request SendMess
 	if err != nil {
 		return SendMessageResponse{}, sessionError(err)
 	}
-	if !record.replayed {
+	switch {
+	case record.replayed:
+	case record.status == statusWaiting:
+		s.steerOrWait(sessionID, record)
+	default:
 		if err := s.startQueuedTurn(session, record, settings); err != nil {
 			return SendMessageResponse{}, err
 		}
 	}
+	return s.sendResponse(sessionID)
+}
+
+// Retry runs the message of the session's last turn again when that turn
+// failed or was stopped, without storing the message a second time.
+func (s *Service) Retry(ctx context.Context, sessionID string) (SendMessageResponse, error) {
+	session, err := s.store.GetSession(ctx, sessionID)
+	if err != nil {
+		return SendMessageResponse{}, sessionError(err)
+	}
+	settings, err := LoadSettings(vaultconfig.FromContext(s.ctx))
+	if err != nil {
+		return SendMessageResponse{}, err
+	}
+	if settings.Harnesses[session.Harness].Disabled {
+		return SendMessageResponse{}, turnedOff(session.Harness)
+	}
+	s.mu.Lock()
+	if s.closing || s.stopping[sessionID] {
+		s.mu.Unlock()
+		return SendMessageResponse{}, ErrConflict
+	}
+	var record turnRecord
+	err = s.writeEvents(func() ([]Event, error) {
+		var events []Event
+		var err error
+		record, events, err = s.store.QueueRetry(ctx, sessionID)
+		return events, err
+	})
+	s.mu.Unlock()
+	if err != nil {
+		return SendMessageResponse{}, sessionError(err)
+	}
+	if err := s.startQueuedTurn(session, record, settings); err != nil {
+		return SendMessageResponse{}, err
+	}
+	return s.sendResponse(sessionID)
+}
+
+// steerOrWait sends a message that arrived behind a running turn into that
+// turn when its harness can take it. Otherwise, or when the turn ends first,
+// the message waits and runs as the next turn.
+func (s *Service) steerOrWait(sessionID string, record turnRecord) {
+	s.mu.Lock()
+	// A person's send runs the branch again after a Stop all.
+	delete(s.held, sessionID)
+	live := s.live[sessionID]
+	var steerer harness.Steerer
+	var into string
+	if live != nil && live.running && live.turn != nil && live.turn.started && !live.stopped && !s.closing && !s.stopping[sessionID] &&
+		!isSlashCommand(record.message) {
+		steerer, _ = live.session.(harness.Steerer)
+		into = live.turn.record.id
+	}
+	claimed := false
+	if steerer != nil {
+		// Claimed under s.mu, so the turn cannot finish between the check
+		// and the claim; finishing it later returns an unread steer.
+		err := s.writeEvents(func() ([]Event, error) {
+			var events []Event
+			var err error
+			claimed, events, err = s.store.ClaimSteer(s.ctx, record.id, into)
+			return events, err
+		})
+		if err != nil {
+			log.Printf("agent chat: claim steer: %v", err)
+		}
+	}
+	s.mu.Unlock()
+	if claimed {
+		if err := steerer.Steer(s.ctx, record.id, turnText(record.message, s.currentProblems())); err == nil {
+			return
+		}
+		if err := s.writeEvents(func() ([]Event, error) { return s.store.UnclaimSteer(s.ctx, record.id) }); err != nil {
+			log.Printf("agent chat: return steer to the queue: %v", err)
+		}
+	}
+	// No turn may be running: the one ahead ended, or a restart left
+	// messages waiting.
+	s.wake(sessionID)
+}
+
+// slashCommand matches a message that only invokes a command, such as
+// "/compact", not a path like "/src/a.ts".
+var slashCommand = regexp.MustCompile(`^/[\w:-]+(?:\s|$)`)
+
+// isSlashCommand reports a message the CLI would run in place of the turn's
+// task, so it waits for a turn of its own instead of steering.
+func isSlashCommand(message Message) bool {
+	return len(message.Citations) == 0 && slashCommand.MatchString(strings.TrimSpace(message.Content))
+}
+
+func (s *Service) sendResponse(sessionID string) (SendMessageResponse, error) {
 	updated, err := s.store.GetSession(s.ctx, sessionID)
 	if err != nil {
 		return SendMessageResponse{}, err
@@ -84,8 +184,14 @@ func (s *Service) startQueuedTurn(session Session, record turnRecord, settings S
 		s.failQueuedTurn(session, record, err)
 		return err
 	}
+	text := turnText(record.message, s.currentProblems())
+	if record.retryOf != "" {
+		// The failed turn reached the agent, so its resumed history may
+		// already hold this request and part of the work.
+		text = "[Rhizome retry] Your previous turn on the request below ended before it finished. Check what is already done, then continue.\n\n" + text
+	}
 	if !s.startWorker(func() {
-		s.sendTurn(session, live, turn, turnText(record.message, s.currentProblems()))
+		s.sendTurn(session, live, turn, text)
 	}) {
 		turn.cancel()
 		close(turn.sendDone)

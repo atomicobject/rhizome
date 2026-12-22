@@ -281,7 +281,8 @@ func (s *Store) Citation(ctx context.Context, sessionID, id string) (Citation, e
 	return citation, nil
 }
 
-const messageColumns = `id, session_id, role, content, created_at, context_json, citations_json, COALESCE(client_submission_id, ''), task_run_ref_json`
+const messageColumns = `id, session_id, role, content, created_at, context_json, citations_json, COALESCE(client_submission_id, ''), task_run_ref_json,
+	EXISTS(SELECT 1 FROM agent_turns t WHERE t.message_id = agent_messages.id AND t.status = 'waiting' AND t.steered_into IS NULL)`
 
 func (s *Store) Messages(ctx context.Context, sessionID string) ([]Message, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+messageColumns+` FROM agent_messages WHERE session_id = ? ORDER BY id`, sessionID)
@@ -300,7 +301,7 @@ func (s *Store) Messages(ctx context.Context, sessionID string) ([]Message, erro
 	return messages, rows.Err()
 }
 
-const eventColumns = `id, session_id, type, role, content, tool_name, result_json, error, created_at, subagent_json, request_json`
+const eventColumns = `id, session_id, type, role, content, tool_name, result_json, error, created_at, subagent_json, request_json, message_json`
 
 func (s *Store) AddEvent(ctx context.Context, event Event) (Event, error) {
 	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
@@ -323,10 +324,14 @@ func insertEvent(ctx context.Context, tx *sql.Tx, event *Event) error {
 	if err != nil {
 		return err
 	}
+	messageJSON, err := marshalNullable(event.Message)
+	if err != nil {
+		return err
+	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO agent_events
-		(session_id, type, role, content, tool_name, result_json, error, created_at, subagent_json, request_json)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, event.SessionID, event.Type, event.Role, event.Content, event.ToolName,
-		resultJSON, event.Error, formatTime(event.CreatedAt), subagentJSON, requestJSON)
+		(session_id, type, role, content, tool_name, result_json, error, created_at, subagent_json, request_json, message_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, event.SessionID, event.Type, event.Role, event.Content, event.ToolName,
+		resultJSON, event.Error, formatTime(event.CreatedAt), subagentJSON, requestJSON, messageJSON)
 	if err != nil {
 		return err
 	}
@@ -382,7 +387,7 @@ func scanMessage(row scanner) (Message, error) {
 	var msg Message
 	var contextJSON, citationsJSON, refJSON sql.NullString
 	var created string
-	if err := row.Scan(&msg.ID, &msg.SessionID, &msg.Role, &msg.Content, &created, &contextJSON, &citationsJSON, &msg.ClientSubmissionID, &refJSON); err != nil {
+	if err := row.Scan(&msg.ID, &msg.SessionID, &msg.Role, &msg.Content, &created, &contextJSON, &citationsJSON, &msg.ClientSubmissionID, &refJSON, &msg.Queued); err != nil {
 		return Message{}, err
 	}
 	if refJSON.Valid {
@@ -406,16 +411,16 @@ func scanMessage(row scanner) (Message, error) {
 
 func scanEvent(row scanner) (Event, error) {
 	var event Event
-	var resultJSON, created, subagentJSON, requestJSON string
+	var resultJSON, created, subagentJSON, requestJSON, messageJSON string
 	if err := row.Scan(&event.ID, &event.SessionID, &event.Type, &event.Role, &event.Content, &event.ToolName, &resultJSON, &event.Error,
-		&created, &subagentJSON, &requestJSON); err != nil {
+		&created, &subagentJSON, &requestJSON, &messageJSON); err != nil {
 		return Event{}, err
 	}
 	for _, field := range []struct {
 		raw  string
 		dest any
 	}{
-		{resultJSON, &event.Result}, {subagentJSON, &event.Subagent}, {requestJSON, &event.Request},
+		{resultJSON, &event.Result}, {subagentJSON, &event.Subagent}, {requestJSON, &event.Request}, {messageJSON, &event.Message},
 	} {
 		if field.raw != "" {
 			if err := json.Unmarshal([]byte(field.raw), field.dest); err != nil {

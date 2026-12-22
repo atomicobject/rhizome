@@ -117,6 +117,9 @@ type turnRecord struct {
 	// replayed marks a send whose submission id an earlier request already
 	// stored, so nothing new runs.
 	replayed bool
+	// retryOf is the provider turn of the failed turn a retry repeats, empty
+	// when that turn never reached the harness.
+	retryOf string
 }
 
 type requestRecord struct {

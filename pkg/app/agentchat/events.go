@@ -40,12 +40,12 @@ func (s *Service) drainEvents(sessionID string, kind harness.Kind, live *liveSes
 		if finished, woken := s.finishLiveTurn(live, remaining, turnOutcome{
 			status: statusFailed, failure: transportErr.Error(), requestStatus: requestExpired,
 		}); finished {
-			s.persistHarnessError(sessionID, kind, transportErr)
+			if !s.errorShown(remaining) {
+				s.persistHarnessError(sessionID, kind, transportErr)
+			}
 			// A follow-up queued behind this turn runs next; a delivery turn's
 			// results wait for review rather than going again.
-			if remaining.record.trigger != deliveryTrigger {
-				s.wakeSession(woken)
-			}
+			s.wakeAfterFailure(remaining.record, woken)
 			s.wakeParent(woken)
 		}
 	}
@@ -114,6 +114,12 @@ func (s *Service) handleHarnessEvent(sessionID string, kind harness.Kind, live *
 	}
 	projected := EventFromHarness(sessionID, incoming)
 	switch incoming.Kind {
+	case harness.EventSteer:
+		if turn != nil {
+			if err := s.store.ReadSteer(s.ctx, incoming.ItemID, turn.record.id); err != nil {
+				s.publishPersistenceError(Event{SessionID: sessionID, Type: "steer"}, err)
+			}
+		}
 	case harness.EventDiagnostic:
 		projected.ID = -s.transientEventID.Add(1)
 		projected.CreatedAt = time.Now().UTC()
@@ -130,10 +136,24 @@ func (s *Service) handleHarnessEvent(sessionID string, kind harness.Kind, live *
 		}
 		outcome := completionOutcome(incoming)
 		finished, woken := s.finishLiveTurn(live, turn, outcome, projected)
+		if finished && outcome.status == statusFailed && !s.errorShown(turn) {
+			s.persistHarnessEvent(Event{SessionID: sessionID, Type: string(harness.EventError),
+				Content: providerErrorText(kind, outcome.failure, ""), Error: outcome.failure,
+				Result: &EventResult{TurnID: projected.Result.TurnID, Status: "turn"}})
+		}
 		if finished {
 			s.wakeSession(woken)
 			s.wakeParent(woken)
 		}
+	case harness.EventError:
+		// A person reads the sentence; the agent's own words stay in error.
+		projected.Content, projected.Error = providerErrorText(kind, incoming.Text, incoming.Status), incoming.Text
+		if turn != nil && incoming.ParentItemID == "" && incoming.Status != "retrying" {
+			s.mu.Lock()
+			turn.errorShown = true
+			s.mu.Unlock()
+		}
+		s.persistHarnessEvent(projected)
 	case harness.EventSubagent, harness.EventCommandExecution, harness.EventFileChange, harness.EventToolCall:
 		isNative := incoming.ParentItemID != "" || incoming.Kind == harness.EventSubagent
 		// A CLI's background agent can report after its owner's turn ends.
@@ -174,7 +194,26 @@ type turnWake struct {
 	sessionGen, parentGen int
 }
 
+func (s *Service) errorShown(turn *turnState) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return turn.errorShown
+}
+
 func (s *Service) wakeSession(w turnWake) { s.wakeAt(w.session, w.sessionGen) }
+
+// wakeAfterFailure runs what waits behind a failed turn. A failed delivery
+// turn's results wait for review or a delayed retry, but messages a person
+// queued behind it still run.
+func (s *Service) wakeAfterFailure(record turnRecord, w turnWake) {
+	if record.trigger != deliveryTrigger {
+		s.wakeSession(w)
+		return
+	}
+	if waiting, err := s.store.HasWaitingTurn(s.ctx, record.sessionID); err == nil && waiting {
+		s.wakeSession(w)
+	}
+}
 
 func (s *Service) wakeParent(w turnWake) {
 	if w.parent != "" {
@@ -348,6 +387,7 @@ func harnessErrorDetails(err error, kind harness.Kind, status harness.Status) (s
 	if errors.As(err, &phaseErr) && phaseErr.Phase != nil {
 		phase = strings.TrimPrefix(phaseErr.Phase.Error(), "harness ")
 	}
+	agent := harnessName(kind)
 	switch {
 	case errors.Is(err, harness.ErrNotInstalled):
 		return phase, "Install the " + string(kind) + " CLI and try again."
@@ -356,9 +396,58 @@ func harnessErrorDetails(err error, kind harness.Kind, status harness.Status) (s
 			return phase, status.LoginHint
 		}
 		return phase, "Log in to the " + string(kind) + " CLI and try again."
+	case usageLimited(err.Error()):
+		return phase, agent + " hit a usage limit. Retry once it resets."
+	case errors.Is(err, harness.ErrTimeout):
+		return phase, agent + " didn't respond in time. Retry to send the message again."
+	case errors.Is(err, harness.ErrTransportClosed):
+		return phase, agent + " stopped unexpectedly. Retry to send the message again."
+	case errors.Is(err, harness.ErrSpawn):
+		return phase, "Rhizome couldn't start " + agent + ". Check that it runs from a terminal, then retry."
+	case errors.Is(err, harness.ErrInitialize), errors.Is(err, harness.ErrThreadStart):
+		return phase, agent + " started but couldn't open this chat. Retry; if it keeps failing, check " + agent + " on its own."
+	case errors.Is(err, harness.ErrTurnStart):
+		return phase, agent + " didn't accept the message. Retry to send it again."
+	case errors.Is(err, harness.ErrDecode), errors.Is(err, harness.ErrSchemaMismatch):
+		return phase, "Rhizome couldn't read " + agent + "'s reply. Updating " + agent + " or Rhizome may fix this."
 	default:
-		return phase, "The " + string(kind) + " harness failed during " + phase + "."
+		return phase, agent + " stopped this turn with an error. Retry to send the message again."
 	}
+}
+
+// providerErrorText is the sentence for an error the agent itself reported,
+// whose raw text stays in the event's error.
+func providerErrorText(kind harness.Kind, text, status string) string {
+	agent := harnessName(kind)
+	switch {
+	case usageLimited(text):
+		return agent + " hit a usage limit. Retry once it resets."
+	case status == "retrying":
+		return agent + " hit an error and is trying again."
+	case text == runtimeRestarted:
+		return "Rhizome restarted during this turn. Retry to run it again."
+	default:
+		return agent + " stopped this turn with an error. Retry to send the message again."
+	}
+}
+
+// usageLimited matches the usage and rate limit wording Claude Code, Codex
+// and Antigravity report.
+func usageLimited(text string) bool {
+	text = strings.ToLower(text)
+	for _, marker := range []string{"usage limit", "rate limit", "rate_limit", "ratelimit", "hit your limit", "quota", "too many requests"} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func harnessName(kind harness.Kind) string {
+	if label := harnessLabels[kind]; label != "" {
+		return label
+	}
+	return "The agent"
 }
 
 // writeEventsRetrying retries a transient SQLite failure, so a busy database

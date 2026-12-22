@@ -61,11 +61,17 @@ func (s *Store) QueueTurn(ctx context.Context, turn turnRecord, caller *callerTu
 		if err != nil {
 			return err
 		}
-		turn.status = statusQueued
-		if active {
-			if caller == nil {
-				return fmt.Errorf("%w: a turn is already running", ErrConflict)
+		// Messages a restart left waiting run first, in order, once a new one
+		// arrives; until then they wait, as after a Stop.
+		var waiting bool
+		if !active {
+			err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agent_turns WHERE session_id = ? AND status = 'waiting')`, session.ID).Scan(&waiting)
+			if err != nil {
+				return err
 			}
+		}
+		turn.status = statusQueued
+		if active || waiting {
 			turn.status = statusWaiting
 		} else if session.Role == subagentRole {
 			if err := checkChildCapacity(ctx, tx, session.RootSessionID); err != nil {
@@ -75,7 +81,10 @@ func (s *Store) QueueTurn(ctx context.Context, turn turnRecord, caller *callerTu
 		if err := insertTurn(ctx, tx, &turn); err != nil {
 			return err
 		}
-		if session.Role == subagentRole && !active {
+		if err := appendMessageUpdate(ctx, tx, turn.message.ID, &events); err != nil {
+			return err
+		}
+		if session.Role == subagentRole && turn.status == statusQueued {
 			return appendDelegationUpdates(ctx, tx, session.ID, &events)
 		}
 		return nil
@@ -190,6 +199,26 @@ func finishStoredTurn(ctx context.Context, tx *sql.Tx, turn turnRecord, outcome 
 	if err != nil {
 		return "", err
 	}
+	// A steer the turn ended without reading was never read: it waits for a
+	// turn of its own, in its place among waiting messages.
+	unread, err := tx.QueryContext(ctx, `UPDATE agent_turns SET steered_into = NULL
+		WHERE steered_into = ? AND status = 'waiting' RETURNING message_id`, turn.id)
+	if err != nil {
+		return "", err
+	}
+	requeued, err := scanChatRows(unread, func(row scanner) (int64, error) {
+		var id int64
+		err := row.Scan(&id)
+		return id, err
+	})
+	if err != nil {
+		return "", err
+	}
+	for _, id := range requeued {
+		if err := appendMessageUpdate(ctx, tx, id, events); err != nil {
+			return "", err
+		}
+	}
 	if strings.TrimSpace(outcome.transcript) != "" {
 		msg := Message{SessionID: turn.sessionID, Role: "assistant", Content: outcome.transcript, CreatedAt: time.Now().UTC()}
 		if err := insertMessage(ctx, tx, &msg); err != nil {
@@ -242,7 +271,7 @@ func (s *Store) ClaimNextTurn(ctx context.Context, sessionID string) (turnRecord
 		if err != nil || active {
 			return err
 		}
-		next, err = claimFollowup(ctx, tx, sessionID)
+		next, err = claimFollowup(ctx, tx, sessionID, &events)
 		if err != nil {
 			return err
 		}
@@ -260,11 +289,12 @@ func (s *Store) ClaimNextTurn(ctx context.Context, sessionID string) (turnRecord
 	return next, events, err
 }
 
-func claimFollowup(ctx context.Context, tx *sql.Tx, sessionID string) (turnRecord, error) {
+func claimFollowup(ctx context.Context, tx *sql.Tx, sessionID string, events *[]Event) (turnRecord, error) {
 	var next turnRecord
-	err := tx.QueryRowContext(ctx, `SELECT t.id, t.trigger, m.content FROM agent_turns t JOIN agent_messages m ON m.id = t.message_id
-		WHERE t.session_id = ? AND t.status = 'waiting' ORDER BY t.message_id LIMIT 1`, sessionID).
-		Scan(&next.id, &next.trigger, &next.message.Content)
+	var messageID int64
+	err := tx.QueryRowContext(ctx, `SELECT t.id, t.trigger, t.message_id FROM agent_turns t
+		WHERE t.session_id = ? AND t.status = 'waiting' AND t.steered_into IS NULL ORDER BY t.message_id LIMIT 1`, sessionID).
+		Scan(&next.id, &next.trigger, &messageID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return next, nil
 	}
@@ -272,8 +302,14 @@ func claimFollowup(ctx context.Context, tx *sql.Tx, sessionID string) (turnRecor
 		return next, err
 	}
 	next.sessionID, next.status = sessionID, statusQueued
-	_, err = tx.ExecContext(ctx, `UPDATE agent_turns SET status = 'queued' WHERE id = ?`, next.id)
-	return next, err
+	if _, err = tx.ExecContext(ctx, `UPDATE agent_turns SET status = 'queued' WHERE id = ?`, next.id); err != nil {
+		return next, err
+	}
+	// The turn sends the message with its view, citations and task run.
+	if next.message, err = readMessage(ctx, tx, messageID); err != nil {
+		return next, err
+	}
+	return next, appendMessageUpdate(ctx, tx, messageID, events)
 }
 
 func claimDeliveries(ctx context.Context, tx *sql.Tx, sessionID string) (turnRecord, error) {
