@@ -14,6 +14,10 @@ func (s *Service) Interrupt(ctx context.Context, sessionID string) error {
 	live := s.live[sessionID]
 	running := live != nil && live.running
 	beforeStart := running && !live.turn.started
+	var turnID string
+	if running {
+		turnID = live.turn.record.providerID
+	}
 	if beforeStart {
 		live.turn.interrupted = true
 		live.turn.cancel()
@@ -34,7 +38,7 @@ func (s *Service) Interrupt(ctx context.Context, sessionID string) error {
 	event := Event{
 		SessionID: sessionID,
 		Type:      "interrupt-requested",
-		Result:    &EventResult{Status: "requested"},
+		Result:    &EventResult{Status: "requested", TurnID: turnID},
 	}
 	err := s.persistAndPublish(s.ctx, event)
 	if err != nil {
@@ -47,11 +51,13 @@ func (s *Service) sendTurn(session Session, live *liveSession, turn *turnState, 
 	defer turn.cancel()
 	defer close(turn.sendDone)
 	err := live.session.SetModel(turn.ctx, turn.model, turn.effort)
+	live.steering.Lock()
 	s.mu.Lock()
 	interrupted := turn.interrupted
 	turn.started = !interrupted && live.turn == turn
 	started := turn.started
 	s.mu.Unlock()
+	live.steering.Unlock()
 	if interrupted {
 		s.endInterruptedTurn(session.ID, live, turn)
 		return
@@ -78,13 +84,13 @@ func (s *Service) sendTurn(session Session, live *liveSession, turn *turnState, 
 		// No provider turn id means the harness refused the turn (Codex can
 		// fail reloading MCP before starting it).
 		s.mu.Lock()
-		notStarted := turn.record.providerID == ""
+		notStarted, turnID := turn.record.providerID == "", turn.record.eventID()
 		s.mu.Unlock()
 		outcome := turnOutcome{status: statusFailed, failure: err.Error(), requestStatus: statusCancelled, notStarted: notStarted}
 		finished, woken := s.finishLiveTurn(live, turn, outcome)
 		if finished && s.ctx.Err() == nil {
 			if !s.errorShown(turn) {
-				s.persistHarnessError(session.ID, session.Harness, err)
+				s.persistHarnessError(session.ID, turnID, session.Harness, err)
 			}
 			s.wakeAfterFailure(turn.record, woken)
 			if turn.record.trigger == deliveryTrigger && notStarted {

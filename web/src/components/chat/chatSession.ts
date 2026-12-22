@@ -665,22 +665,27 @@ export function cancelChatSend(): boolean {
 /**
  * Sends for Enter. While another message is still on its way, which takes as
  * long as the agent takes to start, it waits and then sends this draft, unless
- * the person has changed the text or the earlier message came back.
+ * the person has changed the text, gone to another draft, or the earlier
+ * message came back.
  */
-export function useEnterToSend(draft: ChatDraft, inFlight: boolean, send: () => void) {
-  const held = useRef<string>(undefined);
+export function useEnterToSend(draftKey: string, inFlight: boolean, send: () => void) {
+  const draft = useChatDraft(draftKey);
+  const held = useRef<{ key: string; text: string }>(undefined);
 
   useEffect(() => {
     if (held.current === undefined || inFlight) return;
-    const unchanged = held.current === draft.text && !draft.delivery;
+    const { key, text } = held.current;
+
+    // A new chat's draft moves to the chat's own key; one left behind stays.
+    const left = key !== draftKey && readChatDraft(key).text === text;
 
     held.current = undefined;
 
-    if (unchanged) send();
+    if (!left && draft.text === text && !draft.delivery) send();
   });
 
   return () => {
-    if (inFlight) held.current = draft.text;
+    if (inFlight) held.current = { key: draftKey, text: draft.text };
     else send();
   };
 }

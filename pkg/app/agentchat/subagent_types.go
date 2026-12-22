@@ -122,6 +122,15 @@ type turnRecord struct {
 	retryOf string
 }
 
+// eventID names the turn in its events: by the provider's id, or its own
+// when the harness never started it.
+func (t turnRecord) eventID() string {
+	if t.providerID != "" {
+		return t.providerID
+	}
+	return t.id
+}
+
 type requestRecord struct {
 	InputRequest
 	turnID, generation, harnessID string

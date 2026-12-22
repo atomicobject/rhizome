@@ -1279,11 +1279,11 @@ export function interruptAgentSession(sessionId: string) {
   );
 }
 
-/** Runs the last failed or stopped turn's message again; 409 when there is none to retry. */
-export function retryAgentTurn(sessionId: string) {
-  return postJSON<Record<string, never>, AgentSendMessageResponse>(
+/** Runs the failed turn's message again; 409 when it is no longer the last turn. */
+export function retryAgentTurn(sessionId: string, turnId?: string) {
+  return postJSON<{ turnId?: string }, AgentSendMessageResponse>(
     `/api/agent/sessions/${encodeURIComponent(sessionId)}/retry`,
-    {},
+    { turnId },
   );
 }
 

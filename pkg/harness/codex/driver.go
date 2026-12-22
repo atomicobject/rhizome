@@ -295,7 +295,8 @@ func (s *session) Steer(ctx context.Context, id, text string) error {
 	err := s.client.request(ctx, harness.ErrSteerRefused, "turn/steer", turnSteerParams{
 		ThreadID: threadID, ClientUserMessageID: id, Input: []userInput{{Type: "text", Text: text}}, ExpectedTurnID: turnID,
 	}, nil, nil)
-	if err != nil {
+	// An unanswered steer may still be recorded.
+	if err != nil && !errors.Is(err, harness.ErrTimeout) {
 		s.stateMu.Lock()
 		delete(s.steers, id)
 		s.stateMu.Unlock()

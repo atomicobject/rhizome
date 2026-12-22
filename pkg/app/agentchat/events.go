@@ -26,8 +26,9 @@ func (s *Service) drainEvents(sessionID string, kind harness.Kind, live *liveSes
 	live.page.close()
 	remaining := live.turn
 	var transportErr error
+	var remainingID string
 	if remaining != nil {
-		transportErr = remaining.transportErr
+		transportErr, remainingID = remaining.transportErr, remaining.record.eventID()
 	}
 	if s.live[sessionID] == live {
 		delete(s.live, sessionID)
@@ -41,7 +42,7 @@ func (s *Service) drainEvents(sessionID string, kind harness.Kind, live *liveSes
 			status: statusFailed, failure: transportErr.Error(), requestStatus: requestExpired,
 		}); finished {
 			if !s.errorShown(remaining) {
-				s.persistHarnessError(sessionID, kind, transportErr)
+				s.persistHarnessError(sessionID, remainingID, kind, transportErr)
 			}
 			// A follow-up queued behind this turn runs next; a delivery turn's
 			// results wait for review rather than going again.
@@ -308,14 +309,14 @@ func EventFromHarness(sessionID string, event harness.Event) Event {
 	}
 }
 
-func (s *Service) persistHarnessError(sessionID string, kind harness.Kind, err error) {
+func (s *Service) persistHarnessError(sessionID, turnID string, kind harness.Kind, err error) {
 	phase, hint := harnessErrorDetails(err, kind, s.cachedHarnessStatus(kind))
 	event := Event{
 		SessionID: sessionID,
 		Type:      string(harness.EventError),
 		Content:   hint,
 		Error:     err.Error(),
-		Result:    &EventResult{Status: phase, Reason: hint},
+		Result:    &EventResult{TurnID: turnID, Status: phase, Reason: hint},
 	}
 	if err := s.persistAndPublish(s.ctx, event); err != nil {
 		s.publishPersistenceError(event, err)

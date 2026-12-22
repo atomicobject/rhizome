@@ -131,12 +131,8 @@ func readUnfinishedTurns(ctx context.Context, tx *sql.Tx, prefix, filter string,
 }
 
 func appendStoppedTurn(ctx context.Context, tx *sql.Tx, turn turnRecord, status, reason string, events *[]Event) error {
-	turnID := turn.providerID
-	if turnID == "" {
-		turnID = turn.id
-	}
 	return appendChatEvent(ctx, tx, Event{SessionID: turn.sessionID, Type: string(harness.EventTurnCompleted),
-		Content: reason, Result: &EventResult{TurnID: turnID, Status: status, Reason: reason}}, events)
+		Content: reason, Result: &EventResult{TurnID: turn.eventID(), Status: status, Reason: reason}}, events)
 }
 
 func (s *Store) Reconcile(ctx context.Context) error {
@@ -152,6 +148,14 @@ func (s *Store) Reconcile(ctx context.Context) error {
 				return err
 			}
 			if err := appendStoppedTurn(ctx, tx, turn, statusFailed, "Rhizome restarted", &events); err != nil {
+				return err
+			}
+			// Results a turn was delivering wait for review, not Retry.
+			if turn.trigger == deliveryTrigger {
+				continue
+			}
+			if err := appendChatEvent(ctx, tx, Event{SessionID: turn.sessionID, Type: string(harness.EventError),
+				Content: providerErrorText("", runtimeRestarted, ""), Result: &EventResult{TurnID: turn.eventID(), Status: "turn"}}, &events); err != nil {
 				return err
 			}
 		}

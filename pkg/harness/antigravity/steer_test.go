@@ -114,6 +114,25 @@ func TestSteerUnsentWhenTheTurnEndsIsNeverRead(t *testing.T) {
 	require.NoError(t, session.Stop())
 }
 
+func TestSteerWaitsForAnOpenApproval(t *testing.T) {
+	script, session, done := startTurn(t, "1.6.1")
+	require.NoError(t, session.Steer(context.Background(), "a", "Say MANGO"))
+	script.Push(`{"jsonrpc":"2.0","id":"1","method":"session/request_permission","params":{"sessionId":"sess-1","toolCall":{"toolCallId":"c1","kind":"execute"},"options":[{"optionId":"no","kind":"reject_once"}]}}`)
+	collect(session.Events(), harness.EventApprovalRequested)
+	script.Push(toolStarts)
+	collect(session.Events(), harness.EventCommandExecution)
+	require.Len(t, writes(t, script), 3)
+
+	require.NoError(t, session.Respond("1", harness.DecisionDeny))
+	script.Push(says("Rivers"))
+	awaitWrites(t, script, 5)
+	require.Equal(t, "session/prompt", writes(t, script)[4].Method)
+	script.Push(answersSent("3", "end_turn"))
+	script.Push(answersSent("4", "end_turn"))
+	require.NoError(t, <-done)
+	require.NoError(t, session.Stop())
+}
+
 func TestSteerRefused(t *testing.T) {
 	script, session, _ := startTurn(t, "1.4.9")
 	script.Push(says("Rivers"))

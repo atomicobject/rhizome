@@ -217,7 +217,7 @@ export function TaskConversation({
     }
   };
 
-  const pressEnter = useEnterToSend(draft, sending || thread.isSending, () => void submit());
+  const pressEnter = useEnterToSend(key, sending || thread.isSending, () => void submit());
 
   const stop = async () => {
     if (ownSend.current && cancelChatSend()) {

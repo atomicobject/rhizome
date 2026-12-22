@@ -400,9 +400,9 @@ export function useAgentThread(
     }
   };
 
-  /** Runs the last message again, after its turn failed. */
-  const retry = async () => {
-    const { session } = await retryAgentTurn(sessionID);
+  /** Runs a failed turn's message again. */
+  const retry = async (turnID?: string) => {
+    const { session } = await retryAgentTurn(sessionID, turnID);
 
     updateSession(sessionID, session);
     await queryClient.invalidateQueries({ queryKey: queryKeys.agent.session(sessionID) });

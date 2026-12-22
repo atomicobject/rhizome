@@ -46,6 +46,8 @@ type Steerer interface {
 	// ended, or the CLI refuses to steer it. Success means the CLI took the
 	// text, and an EventSteer with id in ItemID reports that the agent read it.
 	// A steer still unread when its turn ends was never read and never will be.
+	// ErrTimeout means the CLI may have taken it; an EventSteer or the turn's
+	// end tells.
 	Steer(ctx context.Context, id, text string) error
 }
 

@@ -165,5 +165,5 @@ Messages gain roles `delegation` (a child's brief, first message) and `delivery`
 - `POST /api/agent/sessions/{rootId}/stop-all` stops the root turn and every running subagent.
 - `POST /api/agent/sessions/{id}/interrupt` stays turn-only.
 - `POST /api/agent/sessions/{childId}/messages` replies to a subagent. While it runs, the message is steered into its turn or waits for the next one.
-- `POST /api/agent/sessions/{id}/retry` runs the last failed or stopped turn's message again. `409` while a turn runs or messages wait, or when the last turn did not fail.
+- `POST /api/agent/sessions/{id}/retry` runs the last failed or stopped turn's message again. `409` while a turn runs or messages wait, when the last turn did not fail, or when the optional `{turnId}` names an earlier turn.
 - `POST /api/agent/sessions/{id}/bridge` is the MCP helper's loopback endpoint, authenticated by bearer token: `{tool, arguments}` returns `{text}` or `{error}`.

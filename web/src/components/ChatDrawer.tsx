@@ -585,7 +585,7 @@ function ChatConversation() {
     }
   };
 
-  const pressEnter = useEnterToSend(draft, sending || thread.isSending, () => void send());
+  const pressEnter = useEnterToSend(draftKey, sending || thread.isSending, () => void send());
 
   // A view's text sends once the pane can take it: once settings and the open
   // chat load, after a running turn, and never while the agent is unavailable,

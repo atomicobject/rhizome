@@ -43,6 +43,12 @@ func TestSteerReachesTheRunningTurnAndIsReadOnceRecorded(t *testing.T) {
 	var params turnSteerParams
 	require.NoError(t, json.Unmarshal(request.Params, &params))
 	require.Equal(t, turnSteerParams{ThreadID: "thr_1", ClientUserMessageID: "s1", Input: []userInput{{Type: "text", Text: "also this"}}, ExpectedTurnID: "turn_1"}, params)
+	// A caller that stops waiting still hears that Codex read its steer.
+	timeout, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+	defer cancel()
+	require.ErrorIs(t, steerer.Steer(timeout, "s0", "unanswered"), harness.ErrTimeout)
+	script.Push(`{"jsonrpc":"2.0","method":"item/started","params":{"threadId":"thr_1","turnId":"turn_1","item":{"type":"userMessage","id":"u0","clientId":"s0","content":[]}}}`)
+	require.Equal(t, "s0", awaitEvent(t, session.Events(), harness.EventSteer).ItemID)
 	// Codex records the steer before it answers the request.
 	script.Push(`{"jsonrpc":"2.0","method":"item/started","params":{"threadId":"thr_1","turnId":"turn_1","item":{"type":"userMessage","id":"u1","clientId":"s1","content":[]}}}`)
 	script.Push(`{"jsonrpc":"2.0","id":` + string(request.ID) + `,"result":{"turnId":"turn_1"}}`)

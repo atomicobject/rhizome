@@ -214,7 +214,7 @@ export function Transcript({
   running: boolean;
   subagents?: SubagentProps;
   /** Runs the last message again, after its turn failed. */
-  onRetry?: () => Promise<void>;
+  onRetry?: (turnID?: string) => Promise<void>;
 }) {
   const { byTurn } = subagents;
 
@@ -239,7 +239,9 @@ export function Transcript({
             latest={latest && index === turn.spans.length - 1}
             outcomes={outcomes}
             subagents={subagents}
-            onRetry={latest && turn.failed && !running ? onRetry : undefined}
+            onRetry={
+              onRetry && latest && turn.failed && !running ? () => onRetry(turn.turnId) : undefined
+            }
           />
         ))}
       </section>

@@ -41,7 +41,7 @@ export function AgentComposer({
 
   const { sending } = useChatPane();
 
-  const pressEnter = useEnterToSend(draft, busy || sending, () => {
+  const pressEnter = useEnterToSend(draftKey, busy || sending, () => {
     if (canSend) onSubmit();
   });
 

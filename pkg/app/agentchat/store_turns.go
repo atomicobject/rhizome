@@ -199,10 +199,12 @@ func finishStoredTurn(ctx context.Context, tx *sql.Tx, turn turnRecord, outcome 
 	if err != nil {
 		return "", err
 	}
-	// A steer the turn ended without reading was never read: it waits for a
-	// turn of its own, in its place among waiting messages.
-	unread, err := tx.QueryContext(ctx, `UPDATE agent_turns SET steered_into = NULL
-		WHERE steered_into = ? AND status = 'waiting' RETURNING message_id`, turn.id)
+	// A steer the turn ended without reading waits for a turn of its own, in
+	// its place among waiting messages. A failed turn may have read it without
+	// saying so; it keeps that turn's provider id, so its own turn says so.
+	unread, err := tx.QueryContext(ctx, `UPDATE agent_turns SET steered_into = NULL, provider_turn_id = CASE WHEN ? = 'failed'
+			THEN (SELECT ended.provider_turn_id FROM agent_turns ended WHERE ended.id = ?) ELSE '' END
+		WHERE steered_into = ? AND status = 'waiting' RETURNING message_id`, outcome.status, turn.id, turn.id)
 	if err != nil {
 		return "", err
 	}
@@ -292,9 +294,9 @@ func (s *Store) ClaimNextTurn(ctx context.Context, sessionID string) (turnRecord
 func claimFollowup(ctx context.Context, tx *sql.Tx, sessionID string, events *[]Event) (turnRecord, error) {
 	var next turnRecord
 	var messageID int64
-	err := tx.QueryRowContext(ctx, `SELECT t.id, t.trigger, t.message_id FROM agent_turns t
+	err := tx.QueryRowContext(ctx, `SELECT t.id, t.trigger, t.message_id, t.provider_turn_id FROM agent_turns t
 		WHERE t.session_id = ? AND t.status = 'waiting' AND t.steered_into IS NULL ORDER BY t.message_id LIMIT 1`, sessionID).
-		Scan(&next.id, &next.trigger, &messageID)
+		Scan(&next.id, &next.trigger, &messageID, &next.retryOf)
 	if errors.Is(err, sql.ErrNoRows) {
 		return next, nil
 	}
@@ -302,7 +304,7 @@ func claimFollowup(ctx context.Context, tx *sql.Tx, sessionID string, events *[]
 		return next, err
 	}
 	next.sessionID, next.status = sessionID, statusQueued
-	if _, err = tx.ExecContext(ctx, `UPDATE agent_turns SET status = 'queued' WHERE id = ?`, next.id); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE agent_turns SET status = 'queued', provider_turn_id = '' WHERE id = ?`, next.id); err != nil {
 		return next, err
 	}
 	// The turn sends the message with its view, citations and task run.

@@ -23,10 +23,15 @@ type steerableSession struct {
 	steers chan steerCall
 }
 
-func (s steerableSession) Steer(_ context.Context, id, text string) error {
+func (s steerableSession) Steer(ctx context.Context, id, text string) error {
 	call := steerCall{id: id, text: text, result: make(chan error, 1)}
 	s.steers <- call
-	return <-call.result
+	select {
+	case err := <-call.result:
+		return err
+	case <-ctx.Done():
+		return harness.Phase(harness.ErrTimeout, ctx.Err())
+	}
 }
 
 type steerChat struct {
@@ -163,11 +168,16 @@ func TestSteerTheTurnEndsBetweenClaimAndSteerRunsTheMessageOnce(t *testing.T) {
 	chat := newSteerChat(t, true)
 	done := chat.sendAsync("also check the tests")
 	call := receive(t, chat.fake.steers)
-	// The turn ends while the service waits on the harness.
+	// The turn ends while the service waits on the harness, whose answer the
+	// next turn waits for: a late steer would land in it.
 	chat.finish("turn-1")
-	require.Contains(t, receive(t, chat.fake.session.turns), "also check the tests")
+	require.Eventually(t, func() bool {
+		return chat.message(t, "also check the tests").Queued || chat.service.turnRunning(chat.sessionID)
+	}, 5*time.Second, time.Millisecond)
+	require.Never(t, func() bool { return len(chat.fake.session.turns) > 0 }, 50*time.Millisecond, time.Millisecond)
 	call.result <- fmt.Errorf("%w: no running turn", harness.ErrSteerRefused)
 	require.NoError(t, receive(t, done))
+	require.Contains(t, receive(t, chat.fake.session.turns), "also check the tests")
 	chat.finish("turn-2")
 	chat.nextTurnIs(t, "next")
 }
@@ -184,6 +194,47 @@ func TestSteerMessagesWaitInOrderWhenTheHarnessCannotSteer(t *testing.T) {
 	require.True(t, chat.message(t, "second").Queued)
 	chat.finish("turn-2")
 	require.Contains(t, receive(t, chat.fake.session.turns), "second")
+}
+
+func TestSteerNeverOvertakesAMessageThatWaits(t *testing.T) {
+	chat := newSteerChat(t, true)
+	for _, content := range []string{"/compact", "then this"} {
+		_, err := chat.service.SendMessage(chat.ctx, chat.sessionID, content)
+		require.NoError(t, err)
+		require.True(t, chat.message(t, content).Queued)
+	}
+	require.Empty(t, chat.fake.steers)
+	chat.finish("turn-1")
+	require.Contains(t, receive(t, chat.fake.session.turns), "/compact")
+	chat.finish("turn-2")
+	require.Contains(t, receive(t, chat.fake.session.turns), "then this")
+}
+
+func TestSteerUnansweredReleasesTheSendAndIsSettledByItsTurn(t *testing.T) {
+	chat := newSteerChat(t, true)
+	chat.service.steerTimeout = 10 * time.Millisecond
+	done := chat.sendAsync("also check the tests")
+	call := receive(t, chat.fake.steers)
+	require.NoError(t, receive(t, done))
+	_, into := chat.turnRow(t, "also check the tests")
+	require.NotEmpty(t, into, "the agent may still have it")
+
+	chat.fake.session.events <- harness.Event{Kind: harness.EventSteer, ItemID: call.id, TurnID: "turn-1", Phase: harness.PhaseCompleted}
+	chat.finish("turn-1")
+	chat.nextTurnIs(t, "next")
+}
+
+// The agent can act on a steer before Rhizome stores that it read it.
+func TestSteerAFailedTurnMayHaveReadSaysSoWhenItRuns(t *testing.T) {
+	chat := newSteerChat(t, true)
+	done := chat.sendAsync("also check the tests")
+	call := receive(t, chat.fake.steers)
+	call.result <- nil
+	require.NoError(t, receive(t, done))
+	chat.fake.session.turnResults <- errors.New("boom")
+	prompt := receive(t, chat.fake.session.turns)
+	require.Contains(t, prompt, "[Rhizome retry]")
+	require.Contains(t, prompt, "also check the tests")
 }
 
 // T3 queues input while a run is still starting, so steering cannot reject it.
@@ -316,7 +367,7 @@ func TestSteerASubmissionRepeatedStoresAndSteersOnce(t *testing.T) {
 
 func TestRetryRunsTheFailedTurnsMessageWithoutStoringItAgain(t *testing.T) {
 	chat := newSteerChat(t, false)
-	_, err := chat.service.Retry(chat.ctx, chat.sessionID)
+	_, err := chat.service.Retry(chat.ctx, chat.sessionID, "")
 	require.ErrorIs(t, err, ErrConflict, "a running turn cannot be retried")
 
 	chat.fake.session.turnResults <- fmt.Errorf("%w: context deadline exceeded", harness.ErrTimeout)
@@ -333,7 +384,7 @@ func TestRetryRunsTheFailedTurnsMessageWithoutStoringItAgain(t *testing.T) {
 	require.Equal(t, "Codex didn't respond in time. Retry to send the message again.", errorsShown[0].Content)
 	require.Contains(t, errorsShown[0].Error, "context deadline exceeded")
 
-	_, err = chat.service.Retry(chat.ctx, chat.sessionID)
+	_, err = chat.service.Retry(chat.ctx, chat.sessionID, "")
 	require.NoError(t, err)
 	prompt := receive(t, chat.fake.session.turns)
 	require.Contains(t, prompt, "[Rhizome retry]", "the provider started turn-1, so its context may hold part of the work")
@@ -343,8 +394,63 @@ func TestRetryRunsTheFailedTurnsMessageWithoutStoringItAgain(t *testing.T) {
 	thread, err = chat.service.GetSession(chat.ctx, chat.sessionID)
 	require.NoError(t, err)
 	require.Len(t, thread.Messages, 1, "the retry reuses the stored message")
-	_, err = chat.service.Retry(chat.ctx, chat.sessionID)
+	_, err = chat.service.Retry(chat.ctx, chat.sessionID, "")
 	require.ErrorIs(t, err, ErrConflict, "the last turn did not fail")
+}
+
+func TestRetryFromAWindowLeftBehindDoesNotRerunALaterTurn(t *testing.T) {
+	chat := newSteerChat(t, false)
+	fail := func() {
+		chat.fake.session.turnResults <- errors.New("boom")
+		require.Eventually(t, func() bool { return !chat.service.turnRunning(chat.sessionID) }, 5*time.Second, time.Millisecond)
+	}
+	// failures are the turns the person sees Retry on.
+	failures := func() (turns []string) {
+		thread, err := chat.service.GetSession(chat.ctx, chat.sessionID)
+		require.NoError(t, err)
+		for _, event := range thread.Events {
+			if event.Type == string(harness.EventError) {
+				turns = append(turns, event.Result.TurnID)
+			}
+		}
+		return turns
+	}
+	require.Eventually(t, func() bool {
+		chat.service.mu.Lock()
+		defer chat.service.mu.Unlock()
+		return chat.service.live[chat.sessionID].turn.record.providerID != ""
+	}, 5*time.Second, time.Millisecond)
+	fail()
+	require.Eventually(t, func() bool { return len(failures()) == 1 }, 5*time.Second, time.Millisecond)
+	_, err := chat.service.SendMessage(chat.ctx, chat.sessionID, "later")
+	require.NoError(t, err)
+	require.Contains(t, receive(t, chat.fake.session.turns), "later")
+	fail()
+	require.Eventually(t, func() bool { return len(failures()) == 2 }, 5*time.Second, time.Millisecond)
+
+	seen := failures()
+	_, err = chat.service.Retry(chat.ctx, chat.sessionID, seen[0])
+	require.ErrorIs(t, err, ErrConflict)
+	_, err = chat.service.Retry(chat.ctx, chat.sessionID, seen[1])
+	require.NoError(t, err)
+	require.Contains(t, receive(t, chat.fake.session.turns), "later")
+}
+
+func TestRestartLeavesTheInterruptedTurnAFailureToRetry(t *testing.T) {
+	chat := newSteerChat(t, false)
+	require.Eventually(t, func() bool {
+		chat.service.mu.Lock()
+		defer chat.service.mu.Unlock()
+		return chat.service.live[chat.sessionID].turn.record.providerID != ""
+	}, 5*time.Second, time.Millisecond)
+	// Reconcile runs as a new process would, over a turn a crash left running.
+	require.NoError(t, chat.service.store.(*Store).Reconcile(chat.ctx))
+	thread, err := chat.service.GetSession(chat.ctx, chat.sessionID)
+	require.NoError(t, err)
+	last := thread.Events[len(thread.Events)-1]
+	require.Equal(t, string(harness.EventError), last.Type)
+	require.Equal(t, "Rhizome restarted during this turn. Retry to run it again.", last.Content)
+	require.Contains(t, last.Result.TurnID, "turn-1")
 }
 
 func TestRetryATurnTheAgentNeverStartedSendsTheMessageAsItWas(t *testing.T) {
@@ -362,7 +468,7 @@ func TestRetryATurnTheAgentNeverStartedSendsTheMessageAsItWas(t *testing.T) {
 	fake.session.turnResults <- harness.Phase(harness.ErrTurnStart, errors.New("mcp reload failed"))
 	require.Eventually(t, func() bool { return !service.turnRunning(created.Session.ID) }, 5*time.Second, time.Millisecond)
 
-	_, err = service.Retry(ctx, created.Session.ID)
+	_, err = service.Retry(ctx, created.Session.ID, "")
 	require.NoError(t, err)
 	require.Equal(t, "work", receive(t, fake.session.turns))
 }
@@ -373,6 +479,6 @@ func TestRetryWaitsForMessagesAlreadyQueued(t *testing.T) {
 	require.NoError(t, err)
 	chat.fake.session.turnResults <- errors.New("boom")
 	require.Contains(t, receive(t, chat.fake.session.turns), "afterwards")
-	_, err = chat.service.Retry(chat.ctx, chat.sessionID)
+	_, err = chat.service.Retry(chat.ctx, chat.sessionID, "")
 	require.ErrorIs(t, err, ErrConflict)
 }

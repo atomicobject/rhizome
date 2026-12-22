@@ -282,7 +282,7 @@ func (s *Store) Citation(ctx context.Context, sessionID, id string) (Citation, e
 }
 
 const messageColumns = `id, session_id, role, content, created_at, context_json, citations_json, COALESCE(client_submission_id, ''), task_run_ref_json,
-	EXISTS(SELECT 1 FROM agent_turns t WHERE t.message_id = agent_messages.id AND t.status = 'waiting' AND t.steered_into IS NULL)`
+	EXISTS(SELECT 1 FROM agent_turns t WHERE t.session_id = agent_messages.session_id AND t.message_id = agent_messages.id AND t.status = 'waiting' AND t.steered_into IS NULL)`
 
 func (s *Store) Messages(ctx context.Context, sessionID string) ([]Message, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+messageColumns+` FROM agent_messages WHERE session_id = ? ORDER BY id`, sessionID)

@@ -23,15 +23,18 @@ func appendMessageUpdate(ctx context.Context, tx *sql.Tx, messageID int64, event
 }
 
 // ClaimSteer marks a waiting message as sent into the running turn into, and
-// reports whether it was still waiting: a wake may have claimed it first.
+// reports whether it could: a wake may have claimed it first, and a message
+// behind another waiting one keeps its place.
 func (s *Store) ClaimSteer(ctx context.Context, steerID, into string) (bool, []Event, error) {
 	var events []Event
 	var claimed bool
 	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
 		events, claimed = nil, false
 		var messageID int64
-		err := tx.QueryRowContext(ctx, `UPDATE agent_turns SET steered_into = ?
+		err := tx.QueryRowContext(ctx, `UPDATE agent_turns AS steer SET steered_into = ?
 			WHERE id = ? AND status = 'waiting' AND steered_into IS NULL
+			AND NOT EXISTS (SELECT 1 FROM agent_turns ahead WHERE ahead.session_id = steer.session_id AND ahead.status = 'waiting'
+				AND ahead.steered_into IS NULL AND ahead.message_id < steer.message_id)
 			AND EXISTS (SELECT 1 FROM agent_turns running WHERE running.id = ? AND running.status = 'running')
 			RETURNING message_id`, into, steerID, into).Scan(&messageID)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -93,8 +96,9 @@ func (s *Store) HasWaitingTurn(ctx context.Context, sessionID string) (bool, err
 }
 
 // QueueRetry queues a new turn for the message of the session's last turn
-// when that turn failed or was stopped, reusing the stored message.
-func (s *Store) QueueRetry(ctx context.Context, sessionID string) (turnRecord, []Event, error) {
+// when that turn, which turnID names if set, failed or was stopped, reusing
+// the stored message.
+func (s *Store) QueueRetry(ctx context.Context, sessionID, turnID string) (turnRecord, []Event, error) {
 	var turn turnRecord
 	var events []Event
 	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
@@ -125,6 +129,9 @@ func (s *Store) QueueRetry(ctx context.Context, sessionID string) (turnRecord, [
 		}
 		if err != nil {
 			return err
+		}
+		if turnID != "" && turnID != last.id && turnID != last.providerID {
+			return fmt.Errorf("%w: another turn has run since", ErrConflict)
 		}
 		if last.trigger == deliveryTrigger {
 			return fmt.Errorf("%w: the last turn returned subagent results, which wait for review", ErrConflict)

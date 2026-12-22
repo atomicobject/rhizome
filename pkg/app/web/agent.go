@@ -184,7 +184,13 @@ func (s *Server) handleAgentSessionByID(w http.ResponseWriter, r *http.Request) 
 		}
 		writeJSON(w, http.StatusAccepted, resp)
 	case r.Method == http.MethodPost && action == "retry":
-		resp, err := s.agentService.Retry(r.Context(), sessionID)
+		defer r.Body.Close()
+		var req agentchat.RetryRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		resp, err := s.agentService.Retry(r.Context(), sessionID, req.TurnID)
 		if err != nil {
 			writeAgentError(w, err)
 			return

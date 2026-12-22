@@ -65,6 +65,10 @@ type turnState struct {
 }
 
 type liveSession struct {
+	// steering is held from claiming a steer until the harness answers, and
+	// while a turn starts: steers go in order, and never into a later turn.
+	// Taken before Service.mu.
+	steering          sync.Mutex
 	stopped           bool
 	sendDone          <-chan struct{}
 	session           harness.Session
@@ -114,7 +118,7 @@ type chatStore interface {
 	UnclaimSteer(context.Context, string) ([]Event, error)
 	ReadSteer(context.Context, string, string) ([]Event, error)
 	HasWaitingTurn(context.Context, string) (bool, error)
-	QueueRetry(context.Context, string) (turnRecord, []Event, error)
+	QueueRetry(context.Context, string, string) (turnRecord, []Event, error)
 	PendingDestinations(context.Context) ([]string, error)
 	StopTree(context.Context, string, bool, *callerTurn, map[string]turnOutcome) (stoppedTree, error)
 	CreateDelegation(context.Context, newDelegation) (DelegateResult, turnRecord, []Event, error)
@@ -162,6 +166,7 @@ type Service struct {
 	closeError       error
 	transientEventID atomic.Int64
 	startupTimeout   time.Duration
+	steerTimeout     time.Duration
 	pageRelayOrigin  string
 	pageTimeout      time.Duration
 	// deliveryRetryDelay spaces retries of a refused wake-up turn.
@@ -186,7 +191,7 @@ func NewService(ctx context.Context, vaultPath string, harnesses map[harness.Kin
 		status:         make(map[harness.Kind]statusCacheEntry),
 		skills:         make(map[harness.Kind]skillsCacheEntry),
 		skillsInFlight: make(map[harness.Kind]*skillsCall),
-		startupTimeout: defaultSessionStartupTimeout, pageTimeout: 20 * time.Second,
+		startupTimeout: defaultSessionStartupTimeout, steerTimeout: 10 * time.Second, pageTimeout: 20 * time.Second,
 		deliveryRetryDelay: 10 * time.Second,
 	}, nil
 }

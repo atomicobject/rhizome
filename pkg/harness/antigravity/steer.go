@@ -61,7 +61,7 @@ func (s *session) Steer(ctx context.Context, id, text string) error {
 func (s *session) sendSteer(ctx context.Context, id, text string) error {
 	requestID := json.RawMessage(fmt.Sprintf("%d", s.nextID.Add(1)))
 	s.mu.Lock()
-	if !s.running || s.cancelling {
+	if !s.running || s.cancelling || len(s.pending) > 0 {
 		s.mu.Unlock()
 		return harness.ErrSteerRefused
 	}
@@ -78,11 +78,11 @@ func (s *session) sendSteer(ctx context.Context, id, text string) error {
 	return nil
 }
 
-// sendWaitingSteers sends, once agy works on the turn, the steers that came
-// before it did.
+// sendWaitingSteers sends the steers that came before agy worked on the
+// turn, once it does and no approval is open.
 func (s *session) sendWaitingSteers() {
 	s.mu.Lock()
-	first := s.running && !s.active
+	first := s.running && !s.active && len(s.pending) == 0
 	s.mu.Unlock()
 	if !first {
 		return

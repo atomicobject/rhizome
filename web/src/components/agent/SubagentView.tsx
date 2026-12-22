@@ -70,11 +70,7 @@ function SubagentComposer({
     }
   };
 
-  const pressEnter = useEnterToSend(
-    draft,
-    draft.delivery?.status === "sending",
-    () => void submit(),
-  );
+  const pressEnter = useEnterToSend(key, draft.delivery?.status === "sending", () => void submit());
 
   return (
     <form

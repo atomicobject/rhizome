@@ -2,6 +2,7 @@ package agentchat
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"regexp"
@@ -57,8 +58,10 @@ func (s *Service) Submit(ctx context.Context, sessionID string, request SendMess
 }
 
 // Retry runs the message of the session's last turn again when that turn
-// failed or was stopped, without storing the message a second time.
-func (s *Service) Retry(ctx context.Context, sessionID string) (SendMessageResponse, error) {
+// failed or was stopped, without storing the message a second time. turnID
+// names the failed turn the person saw, so a window left behind cannot rerun
+// a later one; empty means the last turn.
+func (s *Service) Retry(ctx context.Context, sessionID, turnID string) (SendMessageResponse, error) {
 	session, err := s.store.GetSession(ctx, sessionID)
 	if err != nil {
 		return SendMessageResponse{}, sessionError(err)
@@ -79,7 +82,7 @@ func (s *Service) Retry(ctx context.Context, sessionID string) (SendMessageRespo
 	err = s.writeEvents(func() ([]Event, error) {
 		var events []Event
 		var err error
-		record, events, err = s.store.QueueRetry(ctx, sessionID)
+		record, events, err = s.store.QueueRetry(ctx, sessionID, turnID)
 		return events, err
 	})
 	s.mu.Unlock()
@@ -100,15 +103,28 @@ func (s *Service) steerOrWait(sessionID string, record turnRecord) {
 	// A person's send runs the branch again after a Stop all.
 	delete(s.held, sessionID)
 	live := s.live[sessionID]
-	var steerer harness.Steerer
-	var into string
-	if live != nil && live.running && live.turn != nil && live.turn.started && !live.stopped && !s.closing && !s.stopping[sessionID] &&
-		!isSlashCommand(record.message) {
-		steerer, _ = live.session.(harness.Steerer)
-		into = live.turn.record.id
+	s.mu.Unlock()
+	if live != nil && !isSlashCommand(record.message) && s.steer(sessionID, live, record) {
+		return
 	}
+	// No turn may be running: the one ahead ended, or a restart left
+	// messages waiting.
+	s.wake(sessionID)
+}
+
+// steer sends a waiting message into live's running turn and reports whether
+// the harness has it. The turn's end then settles whether it was read.
+func (s *Service) steer(sessionID string, live *liveSession, record turnRecord) bool {
+	live.steering.Lock()
+	defer live.steering.Unlock()
+	s.mu.Lock()
+	var steerer harness.Steerer
 	claimed := false
+	if s.live[sessionID] == live && live.running && live.turn != nil && live.turn.started && !live.stopped && !s.closing && !s.stopping[sessionID] {
+		steerer, _ = live.session.(harness.Steerer)
+	}
 	if steerer != nil {
+		into := live.turn.record.id
 		// Claimed under s.mu, so the turn cannot finish between the check
 		// and the claim; finishing it later returns an unread steer.
 		err := s.writeEvents(func() ([]Event, error) {
@@ -122,17 +138,20 @@ func (s *Service) steerOrWait(sessionID string, record turnRecord) {
 		}
 	}
 	s.mu.Unlock()
-	if claimed {
-		if err := steerer.Steer(s.ctx, record.id, turnText(record.message, s.currentProblems())); err == nil {
-			return
-		}
-		if err := s.writeEvents(func() ([]Event, error) { return s.store.UnclaimSteer(s.ctx, record.id) }); err != nil {
-			log.Printf("agent chat: return steer to the queue: %v", err)
-		}
+	if !claimed {
+		return false
 	}
-	// No turn may be running: the one ahead ended, or a restart left
-	// messages waiting.
-	s.wake(sessionID)
+	ctx, cancel := context.WithTimeout(s.ctx, s.steerTimeout)
+	defer cancel()
+	err := steerer.Steer(ctx, record.id, turnText(record.message, s.currentProblems()))
+	if err == nil || errors.Is(err, harness.ErrTimeout) || errors.Is(err, harness.ErrTransportClosed) {
+		// Without an answer the agent may still have it.
+		return true
+	}
+	if err := s.writeEvents(func() ([]Event, error) { return s.store.UnclaimSteer(s.ctx, record.id) }); err != nil {
+		log.Printf("agent chat: return steer to the queue: %v", err)
+	}
+	return false
 }
 
 // slashCommand matches a message that only invokes a command, such as

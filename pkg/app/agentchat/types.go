@@ -169,6 +169,11 @@ type SessionResponse struct {
 	Events   []Event   `json:"events,omitempty"`
 }
 
+// RetryRequest names the failed turn a person saw, as its events do.
+type RetryRequest struct {
+	TurnID string `json:"turnId,omitempty"`
+}
+
 type SendMessageRequest struct {
 	TaskRunRef *TaskRunRef  `json:"taskRunRef,omitempty"`
 	Content    string       `json:"content"`
