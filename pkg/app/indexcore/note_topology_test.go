@@ -320,3 +320,18 @@ func TestNoteCreateRedirectsUnusualLinks(t *testing.T) {
 		})
 	}
 }
+
+func TestNoteDeleteToleratesDependentMissingBeforeItsEvent(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	writeFixtureNote(t, f, "notes/hub.md", "# Hub\nSee [[target]].\n")
+	ackAll(t, f, f.publish(t, f.request).DerivedWork)
+	require.NoError(t, os.Remove(filepath.Join(f.root, "notes/target.md")))
+	require.NoError(t, os.Remove(filepath.Join(f.root, "notes/hub.md")))
+	result, _ := f.publishCounted(t, "notes/target.md")
+	ackAll(t, f, result.DerivedWork)
+	f.publishCounted(t, "notes/hub.md")
+	current, err := f.store.CurrentNoteMetadataPaths(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []string{"notes/source.md", "notes/untouched.md"}, current)
+}
