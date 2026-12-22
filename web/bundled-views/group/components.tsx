@@ -6,18 +6,9 @@
 // - GroupFacts: the strip under the host's title (records, members, issues,
 //   last change, guide, truncation, a failed refresh), with view-specific
 //   text on the left.
-// - RecordMark, RecordTitle, LifecycleLabel, LifecycleCounts, IssueCount,
-//   LinkedTitles, Dash: record- and member-level atoms.
+// - RecordMark: a record's status, or its bullet.
 // - openRecord(record), openMemberIssues(member): navigation helpers.
-import {
-  Dash,
-  StatusMark,
-  openCollection,
-  openIssues,
-  openNode,
-  openNote,
-  orderedEnumValues,
-} from "@rhizome/kit";
+import { Dash, StatusMark, openIssues, openNode, openNote } from "@rhizome/kit";
 import { createContext, useContext, type ReactNode } from "react";
 
 import "./group.css";
@@ -31,7 +22,6 @@ import {
   memberLabel,
   type GroupModel,
   type GroupRecord,
-  type LinkedNote,
   type Member,
 } from "./model.ts";
 
@@ -195,94 +185,6 @@ export function RecordMark({ member, record }: { member: Member; record: GroupRe
   );
 }
 
-/** The record's lifecycle value with its label, or a dash. */
-export function LifecycleLabel({ member, record }: { member: Member; record: GroupRecord }) {
-  const value = lifecycleValue(member, record);
-
-  if (!member.lifecycle || value === null) return <Dash />;
-
-  return <StatusMark value={value} values={member.lifecycle.values} />;
-}
-
-/** A record title that opens the record. */
-export function RecordTitle({ record }: { record: GroupRecord }) {
-  return (
-    <button
-      type="button"
-      className="gv-record link-quiet link-title"
-      onClick={() => openRecord(record)}
-    >
-      {record.title}
-    </button>
-  );
-}
-
-/** A record's issue count that opens its issues; nothing when it has none. */
-export function IssueCount({ record }: { record: GroupRecord }) {
-  if (record.issueCount === 0) return null;
-
-  return (
-    <button
-      type="button"
-      className="gv-issues"
-      onClick={() => openIssues({ kind: "note", key: record.ref.notePath })}
-    >
-      {record.issueCount} {record.issueCount === 1 ? "issue" : "issues"}
-    </button>
-  );
-}
-
-/** Link targets as titles that open them. */
-export function LinkedTitles({ notes }: { notes: readonly LinkedNote[] }) {
-  if (!notes.length) return <Dash />;
-
-  return (
-    <span className="gv-clamp">
-      {notes.map((note, index) => (
-        <span key={note.path}>
-          {index > 0 && ", "}
-          <button
-            type="button"
-            className="gv-link link-secondary"
-            onClick={() => openNote(note.path)}
-          >
-            {note.title}
-          </button>
-        </span>
-      ))}
-    </span>
-  );
-}
-
-/** How many of a member's records hold each lifecycle value, in lifecycle order. */
-export function LifecycleCounts({ member }: { member: Member }) {
-  if (!member.lifecycle) return null;
-  const { values } = member.lifecycle;
-  const counts = new Map<string, number>();
-
-  for (const record of member.records) {
-    const value = lifecycleValue(member, record);
-
-    if (value !== null && value !== undefined)
-      counts.set(String(value), (counts.get(String(value)) ?? 0) + 1);
-  }
-
-  const present = orderedEnumValues(values).filter((value) => counts.has(value.name));
-
-  if (!present.length) return null;
-
-  return (
-    <span className="gv-counts">
-      {present.map((value) => (
-        <span key={value.name}>
-          <StatusMark value={value.name} values={values} />
-          <span className="gv-num">{counts.get(value.name)}</span>
-        </span>
-      ))}
-    </span>
-  );
-}
-
 /**
  * The strip under the host's title: what the view shows, then the group's
  * facts. A `collection` strip leaves out counts and the guide, which
@@ -390,14 +292,5 @@ export function GroupFacts({
         </span>
       )}
     </div>
-  );
-}
-
-/** A member's label as a button opening its collection. */
-export function MemberHeading({ model, member }: { model: GroupModel; member: Member }) {
-  return (
-    <button type="button" className="gv-member" onClick={() => openCollection(member.name)}>
-      {memberLabel(model, member, { plural: true })}
-    </button>
   );
 }
