@@ -140,6 +140,7 @@ func notePathMatchesSelection(cfg VaultDefinition, relPath string, pathCase path
 // admits note files the vault definition selects. Collection includes are
 // matched per file, so ignored subtrees such as node_modules are never read.
 func discoverByWalk(cfg VaultDefinition, root string) (*discoveryWalk, error) {
+	cfg.Includes, cfg.Excludes = slices.Clone(cfg.Includes), slices.Clone(cfg.Excludes)
 	walk := &discoveryWalk{
 		FS: discoveryFS(root), cfg: cfg, root: root,
 		listings: map[string][]fs.DirEntry{}, ignores: map[string][]string{}, links: map[string]bool{},

@@ -91,6 +91,9 @@ func (w *unifiedSemanticWatcher) awaitOwnershipBatch(ctx context.Context) error 
 func (rt *LiveRuntime) sharedSourceChanges(ctx context.Context, w *unifiedSemanticWatcher, begun uint64) (map[string]watchDirtyKind, bool, error) {
 	rt.sourceCheckMu.Lock()
 	defer rt.sourceCheckMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
 	if rt.cleanSourceCheck > begun {
 		return nil, false, nil
 	}

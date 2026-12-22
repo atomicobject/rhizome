@@ -84,12 +84,13 @@ func readIgnoreFile(root, rel string) []string {
 	return ignore.ReadLines(filepath.Join(root, filepath.FromSlash(rel)))
 }
 
-// dropListedAbsences forgets ignore files that a recorded listing shows are
-// missing, because creating one changes that listing.
+// dropListedAbsences forgets missing ignore files that a recorded listing also
+// lacks, because creating one changes that listing. A file deleted after the
+// walk read it stays recorded: its rules shaped the answer.
 func (w *discoveryWalk) dropListedAbsences() {
-	for rel := range w.ignores {
+	for rel, lines := range w.ignores {
 		entries, listed := w.listings[path.Dir(rel)]
-		if listed && !slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return strings.EqualFold(e.Name(), path.Base(rel)) }) {
+		if lines == nil && listed && !slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return strings.EqualFold(e.Name(), path.Base(rel)) }) {
 			delete(w.ignores, rel)
 		}
 	}

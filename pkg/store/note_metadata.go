@@ -54,11 +54,16 @@ func (s *Store) CurrentNoteMetadataRows(ctx context.Context) ([]NoteMetadataRow,
 // tells an index with no notes from one between an ownership transition and
 // the end of its batch.
 func (s *Store) PublishedNoteMetadataRows(ctx context.Context) ([]NoteMetadataRow, bool, error) {
-	state, err := s.GetNoteMetadataState(ctx)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, false, err
+	}
+	defer tx.Rollback()
+	state, err := currentNoteMetadataStateTx(ctx, tx)
 	if err != nil || !state.Ready || state.LoadedAt == 0 {
 		return nil, false, err
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := tx.QueryContext(ctx, `
 		SELECT n.id, n.path, COALESCE(n.title, ''), COALESCE(n.content_hash, ''), COALESCE(n.indexer_version, ''),
 			n.mtime, n.size, n.indexed_at, COALESCE(n.format_id, 'markdown'),
 			COALESCE(p.provider_version, ''), COALESCE(p.projection_version, ''), COALESCE(p.source_content_hash, ''),
