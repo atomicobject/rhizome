@@ -192,6 +192,7 @@ export function Card({
   onOpen,
   title,
   busy,
+  draggable,
   className,
   children,
   "data-rhizome-cite": cite,
@@ -199,6 +200,8 @@ export function Card({
   title: ReactNode;
   /** A change to the record is on its way. */
   busy?: boolean;
+  /** The whole card can be picked up, for a list that handles the drop. */
+  draggable?: boolean;
   className?: string;
   "data-rhizome-cite"?: string;
   /** Lays the card out around its title. */
@@ -212,6 +215,7 @@ export function Card({
       data-row={id}
       data-rhizome-cite={cite}
       data-selected={open}
+      draggable={draggable || undefined}
       aria-busy={busy || undefined}
     >
       {children(link)}
