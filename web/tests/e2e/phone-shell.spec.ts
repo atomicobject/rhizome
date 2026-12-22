@@ -47,6 +47,21 @@ test("gives the content the whole width and opens navigation as a drawer", async
   await expect(page).toHaveURL(/\/notes$/);
 });
 
+test("keeps the page title readable with reduced motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/notes");
+  const row = page.locator(".view-header__title-row");
+  // The header measures itself for its layout, so a stale measurement would leave the title no room.
+  await expect(row).toHaveAttribute("data-fit", "wrap");
+  await expect(
+    page.getByRole("table", { name: "Home" }).locator(".rz-row-title").first(),
+  ).toBeVisible();
+  const title = row.getByRole("heading", { level: 2 });
+  expect(await title.evaluate((node) => node.clientWidth >= Math.min(node.scrollWidth, 100))).toBe(
+    true,
+  );
+});
+
 test("opens a row of Home over the list, and Back returns to the list", async ({ page }) => {
   await page.goto("/notes");
   const list = page.getByRole("table", { name: "Home" });

@@ -1833,7 +1833,7 @@ tr:focus-within .configured-view__boolean-editor .configured-view__cell-clear {
   .configured-view *,
   .configured-view *::before,
   .configured-view *::after {
-    transition-duration: 0.01ms !important;
+    transition: none !important;
   }
 }
 
