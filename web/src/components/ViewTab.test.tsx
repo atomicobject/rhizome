@@ -1,9 +1,10 @@
 import { fireEvent, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ViewCatalogEntry, ViewExecuteResponse, ViewTableRow } from "../api/types";
 import { emptyValidationSummariesReply, withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient } from "../test/renderWithQueryClient";
+import { holdRecordRead, inLeaf, rowTitle } from "./ConfiguredView.testFixtures";
 import { ViewTab } from "./ViewTab";
 import type { ViewTab as ViewTabModel } from "./useNoteTabs";
 
@@ -69,8 +70,12 @@ function renderTab(tab: ViewTabModel, onTitle = vi.fn(), onOpenNote = vi.fn()) {
 }
 
 describe("ViewTab", () => {
+  beforeEach(() => {
+    holdRecordRead(http);
+  });
+
   it.each(["read-only", "editable", "card"])(
-    "preserves the embedded target when opening a %s row or its preview link",
+    "preserves the embedded target when opening a %s record",
     async (presentation) => {
       const target = "planning/next.md#struct:item-fingerprint";
 
@@ -114,36 +119,22 @@ describe("ViewTab", () => {
             },
           ],
         })
-        .json("GET", "/api/v1/nodes/preview", {
-          ref: target,
-          path: row.path,
-          title: row.title,
-          format: "markdown",
-          hasIssues: false,
-          fields: [
-            {
-              name: "related",
-              label: "Related",
-              kind: "link",
-              importance: "NORMAL",
-              values: [{ text: "This item", target }],
-            },
-          ],
-        })
         .on("POST", "/api/v1/validation/summaries", emptyValidationSummariesReply);
       renderTab(viewTab("planning.backlog"), vi.fn(), onOpenNote);
 
-      const title = await screen.findByRole("button", {
-        name: presentation === "card" ? "Next planning item" : "Open Next planning item",
-      });
+      await screen.findByText("1 record");
+      const title = rowTitle("Next planning item");
 
-      fireEvent.focus(title);
-      const previewLink = await screen.findByRole("link", { name: "This item" });
-      fireEvent.click(previewLink, { ctrlKey: true });
+      fireEvent.click(title, { ctrlKey: true });
       expect(onOpenNote).toHaveBeenLastCalledWith(target, "beside");
 
-      // A card or table title opens on click.
+      // A click only shows it beside the list; Enter and the leaf open it.
       fireEvent.click(title);
+      expect(onOpenNote).toHaveBeenCalledTimes(1);
+      fireEvent.keyDown(title, { key: "Enter" });
+      expect(onOpenNote).toHaveBeenLastCalledWith(target, "activate");
+      fireEvent.click(inLeaf().getByRole("link", { name: /^Open/ }));
+      expect(onOpenNote).toHaveBeenCalledTimes(3);
       expect(onOpenNote).toHaveBeenLastCalledWith(target, "activate");
     },
   );
@@ -157,7 +148,8 @@ describe("ViewTab", () => {
 
     const onTitle = renderTab(viewTab("planning.backlog"));
 
-    expect(await screen.findByText("Next planning item")).toBeVisible();
+    expect(await screen.findByText("1 record")).toBeInTheDocument();
+    expect(rowTitle("Next planning item")).toBeVisible();
     expect(onTitle).toHaveBeenCalledWith("view:planning.backlog", "Planning backlog");
 
     // One layout needs no tabs, yet the page has the header line every page has.
@@ -198,8 +190,8 @@ describe("ViewTab", () => {
         onTitle={vi.fn()}
       />,
     );
-    const title = await screen.findByText("Next planning item");
-    fireEvent.click(title);
+    await screen.findByText("1 record");
+    fireEvent.keyDown(rowTitle("Next planning item"), { key: "Enter" });
     expect(onOpenNode).toHaveBeenCalledWith(ref, { beside: false });
   });
 

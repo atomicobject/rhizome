@@ -179,6 +179,59 @@ describe("ViewSelector", () => {
     expect(onSelect).toHaveBeenCalledWith("dashboard");
   });
 
+  it("shows a repository's own layouts first and keeps the generated ones they replace under More", () => {
+    const authored = (variant: "table" | "kanban", viewId = "ideas"): ViewChoice => ({
+      id: `${viewId}:${variant}`,
+      name: `${viewId} · ${variant}`,
+      renderer: variant,
+      variant,
+      viewId,
+      custom: true,
+    });
+
+    const generated: ViewChoice[] = [
+      { id: "table", name: "Table", renderer: "table", variant: "table" },
+      { id: "board", name: "Board", renderer: "kanban", variant: "kanban" },
+      { id: "cards", name: "Cards", renderer: "card", variant: "card" },
+    ];
+
+    const labels = () =>
+      within(screen.getByRole("toolbar", { name: "Workspace view" }))
+        .getAllByRole("button")
+        .map((button) => button.textContent);
+
+    const onSelect = vi.fn();
+
+    const selector = (choices: ViewChoice[], selectedId: string) => (
+      <ViewSelector
+        target={{ choices, defaultChoiceId: "table" }}
+        selectedId={selectedId}
+        onSelect={onSelect}
+      />
+    );
+
+    const one = [...generated, authored("table"), authored("kanban")];
+    const { rerender } = render(selector(one, "ideas:table"));
+
+    // One authored view takes the plain names. Cards has no authored twin, so it stays a tab.
+    expect(labels()).toEqual(["Table", "Board", "Cards", "More"]);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual([
+      "Standard tableDefault",
+      "Standard board",
+    ]);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Standard table/ }));
+    expect(onSelect).toHaveBeenCalledWith("table");
+
+    // A replaced layout that is chosen anyway is named on the trigger.
+    rerender(selector(one, "table"));
+    expect(labels()).toEqual(["Table", "Board", "Cards", "Standard table"]);
+
+    // Two authored views keep the names that tell them apart.
+    rerender(selector([...generated, authored("table"), authored("table", "mine")], "table"));
+    expect(labels()).toEqual(["ideas · table", "mine · table", "Board", "Cards", "Standard table"]);
+  });
+
   it("moves the choices that do not fit into a More menu that marks the default", () => {
     rootWidth = 400;
     // Inline: Dashboard 110 + Active 220 + More 60 = 390 of 400.

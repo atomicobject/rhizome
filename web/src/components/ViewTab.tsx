@@ -137,6 +137,7 @@ export const ViewTab = memo(function ViewTab({
           definition={entry}
           configuration={isJsonObject(entry.configuration) ? entry.configuration : undefined}
           context={{ kind: "standalone" }}
+          viewParams={tab.viewParams}
           active={active}
           services={{
             ...editSession,
