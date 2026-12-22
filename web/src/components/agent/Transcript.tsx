@@ -254,7 +254,11 @@ export function Transcript({
           {queued.map((message) => (
             <UserMessage key={message.id} message={message} />
           ))}
-          <p className="transcript-note">Queued · sends when this turn ends</p>
+          <p className="transcript-note">
+            {running
+              ? "Queued · sends when this turn ends"
+              : "Queued · sends with your next message"}
+          </p>
         </section>
       ) : null}
     </>

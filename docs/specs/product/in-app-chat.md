@@ -3,7 +3,7 @@ type: ProductSpec
 id: SPEC-0140
 summary: An AI chat in the app's right pane, in every section, that knows what the person is looking at, reads the page on demand, and acts through the Codex or Claude harness with few permission prompts.
 spec-status: active
-last-updated: 2026-12-13
+last-updated: 2026-12-22
 aliases: [SPEC-0140]
 ---
 
@@ -70,7 +70,7 @@ The pane and the Agent page show the same sessions. The Agent page is the expand
 #### Acceptance Criteria
 
 - A harness permission mode `auto` maps to Claude's `--permission-mode auto` and to Codex's automatic approval reviewer. It is the default for chat sessions; a stored explicit mode is kept.
-- Commands, file edits, and tool calls show as one line each. In auto mode their detail says auto mode allowed them.
+- Commands, file edits, and tool calls are steps of the turn's work ([[#^SPEC-0140-US9]]). An approval that was asked for and given stays among them.
 - An escalated action shows a card with Allow and Deny, and Allow for this chat where the harness supports it. Once decided, the card collapses to one line.
 - The composer offers Stop while a turn runs.
 
@@ -94,7 +94,7 @@ The pane and the Agent page show the same sessions. The Agent page is the expand
 
 #### Acceptance Criteria
 
-- The pane and the Agent page share one composer control. Beside Send, a ghost button reads the model and the effort ("Opus 5.5 · High"), and its tooltip names the agent too. Clicking it or pressing ⇧⌘M (Ctrl+Shift+M elsewhere) opens a popover above the composer, about 430 pixels wide, that floats over the page when the pane is narrower. It holds only a search field, one list of models grouped under "Claude Code" and then "Codex", and a Reasoning column for the chosen model's efforts.
+- The pane and the Agent page share one composer control. Beside Send, a ghost button reads the model and the effort ("Opus 5.5 · High"), and its tooltip names the agent too. Clicking it or pressing ⇧⌘M (Ctrl+Shift+M elsewhere) opens a popover above the composer, about 430 pixels wide, that floats over the page when the pane is narrower. It holds only a search field, one list of models grouped under "Claude" and then "Codex", and a Reasoning column for the chosen model's efforts.
 - The list shows the latest model of each featured family, from the agent's status: Opus, Fable, and Sonnet for Claude Code, and Sol, Astra, and Terra for Codex, read from model names such as "Opus 5.5" or "GPT-6.1-Sol". The chosen model shows too. A "Show all models" button under the list shows every model the agent offers and becomes "Show fewer models"; a typed search covers every model. An agent whose names match no featured family lists all its models. A faint "⌘1" to "⌘9" sits beside the first nine rows.
 - With nothing saved, chat runs Claude Code on its latest Opus when Claude Code is ready, and otherwise Codex on its latest Sol. The latest model of an agent's first featured family is its default, whatever the CLI names, and the permission mode defaults to Auto. An agent that is signed out or not installed still lists its models, or itself when it reports none, and shows only a faint "· signed out" or "· not installed" after its heading. Search filters by model or agent name; ↑ and ↓ move, Enter or ⌘1 to ⌘9 chooses, → and ← move between the models and Reasoning, and Escape closes.
 - Reasoning lists the chosen model's efforts and checks the current one. When the agent names a default effort (Codex), that row is marked "Default"; when it does not (Claude Code), a first "Default" row leaves the effort to the agent. In the composer, ⇧⌘E opens the picker with focus in Reasoning; elsewhere ⇧⌘E stays the Notes shortcut that starts editing.
@@ -142,6 +142,22 @@ The pane and the Agent page show the same sessions. The Agent page is the expand
 - A file is a citation of kind `file`, numbered with the draft's other attachments. Removing it, sending, a failed send, and recovery behave as for a quote. The sent transcript shows each file's name.
 - Rhizome keeps each upload under the vault's private `.rhizome/agent/attachments/`, which Git and the indexer ignore, so the agent reads it with its own tools and no extra permission prompt. The agent's message names each file and its vault-relative path, and tells it to copy the file into the vault before notes cite it.
 - A message whose attached file is gone is refused with "Attachment <name> is no longer available. Attach it again." A read-only vault refuses uploads.
+
+### US9 - Follow, steer, and recover a turn
+
+- id:: ^SPEC-0140-US9
+- summary:: A person reads what the agent says with its work folded between messages, sends into a running turn, and retries a failed one from the reply itself.
+- status:: ready
+
+#### Acceptance Criteria
+
+- The Agent page, the pane, a subagent, and a task conversation show one transcript. Consecutive thoughts and tool calls between two messages are one group. While the turn runs, its latest action shows on one line; a group opens to its steps, and a step to its command, diff, or output.
+- When a turn ends, everything before its answer folds behind "Worked for 2m 10s", or "You stopped after 40s" for a stopped turn. Failures, open requests, and subagent blocks never fold. No transcript or header shows token counts.
+- Skills, files, and citations are chips inside the sentence, in the composer and in the sent message.
+- Enter sends from every composer and ⇧Enter adds a line. A running turn does not disable the composer. Stop sits beside Send.
+- A message sent while a turn runs is stored at once. Claude and Codex read it in that turn, where it shows. An agent that cannot take it, such as Antigravity, runs it as the next turn. Until then it shows under the transcript as queued. Each message runs once, in the order it was sent, and Stop does not drop one that waits.
+- A failed turn is a reply that says in a sentence what happened, with the agent's own words under Details and Retry beside it. Retry runs the same message again without repeating it in the transcript. Once another turn has run, only the note stays.
+- "Open in sidebar" and "Show in sidebar" on the Agent page open the chat in the pane beside another view.
 
 ## Requirements
 
