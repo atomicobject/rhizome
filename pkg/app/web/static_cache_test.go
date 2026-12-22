@@ -38,4 +38,14 @@ func TestOnlyContentHashedAssetsAreImmutable(t *testing.T) {
 	} {
 		require.Empty(t, get(target).Header().Get("Cache-Control"), target)
 	}
+
+	// Errors for a file that exists must not outlive the request either.
+	for header, value := range map[string]string{"If-Match": `"stale"`, "Range": "bytes=99-"} {
+		req := httptest.NewRequest(http.MethodGet, "/assets/index-AbCd1234.js", nil)
+		req.Header.Set(header, value)
+		rec := httptest.NewRecorder()
+		s.mux.ServeHTTP(rec, req)
+		require.GreaterOrEqual(t, rec.Code, 400, header)
+		require.Empty(t, rec.Header().Get("Cache-Control"), header)
+	}
 }

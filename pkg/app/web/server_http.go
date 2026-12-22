@@ -223,8 +223,9 @@ func (s *Server) registerRoutes() {
 					return
 				}
 			}
-			if strings.HasPrefix(clean, "assets/") {
-				// Vite names every file here by its content hash.
+			// Vite names every file here by its content hash. If-Match is the one
+			// condition an asset can fail, and a 412 must not be stored.
+			if strings.HasPrefix(clean, "assets/") && r.Header.Get("If-Match") == "" {
 				if info, err := fs.Stat(s.assets, clean); err == nil && !info.IsDir() {
 					w.Header().Set("Cache-Control", immutableCacheControl)
 				}
