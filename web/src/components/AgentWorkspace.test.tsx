@@ -19,6 +19,7 @@ import {
   session,
   setup,
 } from "./AgentWorkspace.test-support";
+import { draftText, typeDraft } from "../test/draftField";
 
 describe("AgentWorkspace", () => {
   const http = withFakeFetch();
@@ -35,7 +36,8 @@ describe("AgentWorkspace", () => {
     );
     onTestFinished(() => window.history.replaceState({}, "", "/"));
     render(<AgentWorkspace />);
-    expect(await screen.findByDisplayValue("Unsent second tab")).toBeVisible();
+    const field = await screen.findByRole("textbox", { name: "Message" });
+    expect(within(field).getByText("Unsent second tab")).toBeVisible();
     fireEvent.click(screen.getByText("Back to note"));
     expect(window.location.pathname + window.location.search).toBe("/notes?path=home");
   });
@@ -177,7 +179,7 @@ describe("AgentWorkspace", () => {
     });
 
     fireEvent.click(example);
-    expect(screen.getByLabelText("Message")).toHaveValue(
+    expect(draftText(screen.getByLabelText("Message"))).toBe(
       "What changed in this repository this week?",
     );
     expect(screen.getByLabelText("Message")).toHaveFocus();
@@ -194,7 +196,7 @@ describe("AgentWorkspace", () => {
     render(<AgentWorkspace />);
 
     const message = await screen.findByLabelText("Message");
-    fireEvent.change(message, { target: { value: "hello" } });
+    typeDraft(message, "hello");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     // Stop takes Send's place while the chat opens; the shortcut still submits.
     fireEvent.keyDown(message, { key: "Enter", metaKey: true });
@@ -214,10 +216,10 @@ describe("AgentWorkspace", () => {
 
     const existingChat = await screen.findByRole("button", { name: /^Existing chat / });
     const composer = screen.getByLabelText("Message");
-    expect(composer).toHaveValue("draft from the pane");
+    expect(draftText(composer)).toBe("draft from the pane");
     fireEvent.click(existingChat);
     await screen.findByRole("heading", { name: existing.title });
-    expect(composer).toHaveValue("");
+    expect(draftText(composer)).toBe("");
   });
 
   it("explains a missing agent above the composer and holds the draft", async () => {
@@ -243,10 +245,10 @@ describe("AgentWorkspace", () => {
 
     // The keyboard shortcut is gated too: nothing posts and the draft stays.
     const message = screen.getByLabelText("Message");
-    fireEvent.change(message, { target: { value: "hello" } });
+    typeDraft(message, "hello");
     fireEvent.keyDown(message, { key: "Enter", metaKey: true, ctrlKey: true });
     expect(http.requests("POST", "/api/agent/sessions")).toHaveLength(0);
-    expect(message).toHaveValue("hello");
+    expect(draftText(message)).toBe("hello");
   });
 
   it("sends in a new chat when the open one runs another agent", async () => {
@@ -270,7 +272,7 @@ describe("AgentWorkspace", () => {
 
     render(<AgentWorkspace />);
     expect(await screen.findByText("Sends in a new chat with Claude Code")).toBeVisible();
-    fireEvent.change(screen.getByLabelText("Message"), { target: { value: "hello" } });
+    typeDraft(screen.getByLabelText("Message"), "hello");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions/created/messages")).toBe(1));
@@ -306,15 +308,15 @@ describe("AgentWorkspace", () => {
     fireEvent.click(await screen.findByRole("button", { name: "GPT Standard · Medium" }));
     fireEvent.click(screen.getByRole("option", { name: /Opus 5.5/ }));
     expect(await screen.findByText("Sends in a new chat with Claude Code")).toBeVisible();
-    fireEvent.change(screen.getByLabelText("Message"), { target: { value: "hello" } });
+    typeDraft(screen.getByLabelText("Message"), "hello");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(http.count("POST", "/api/agent/sessions")).toBe(0);
     // Text typed while the message waits is kept for the next one.
-    const composer = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
-    expect(composer).toBeEnabled();
-    fireEvent.change(composer, { target: { value: composer.value + "and also" } });
+    const composer = screen.getByRole("textbox", { name: "Message" });
+    expect(composer).toHaveAttribute("aria-disabled", "false");
+    typeDraft(composer, draftText(composer) + "and also");
 
     saving.resolve({
       ...response,
@@ -335,7 +337,7 @@ describe("AgentWorkspace", () => {
       content: "hello",
       clientSubmissionId: JSON.parse(createdRequest!.body!).clientSubmissionId,
     });
-    expect(composer).toHaveValue("and also");
+    expect(draftText(composer)).toBe("and also");
   });
 
   it("stops a message still waiting for its choice to save", async () => {
@@ -362,7 +364,7 @@ describe("AgentWorkspace", () => {
     render(<AgentWorkspace />);
     fireEvent.click(await screen.findByRole("button", { name: "GPT Standard · Medium" }));
     fireEvent.click(screen.getByRole("option", { name: /Opus 5.5/ }));
-    fireEvent.change(screen.getByLabelText("Message"), { target: { value: "hello" } });
+    typeDraft(screen.getByLabelText("Message"), "hello");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
@@ -383,7 +385,7 @@ describe("AgentWorkspace", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(http.count("POST", "/api/agent/sessions")).toBe(0);
     expect(http.count("POST", `/api/agent/sessions/${current.id}/messages`)).toBe(0);
-    expect(screen.getByLabelText("Message")).toHaveValue("hello");
+    expect(draftText(screen.getByLabelText("Message"))).toBe("hello");
   });
 
   it("drops a waiting message when another conversation is opened", async () => {
@@ -408,7 +410,7 @@ describe("AgentWorkspace", () => {
     await screen.findByRole("heading", { name: first.title });
     fireEvent.click(await screen.findByRole("button", { name: "GPT Standard · Medium" }));
     fireEvent.click(screen.getByRole("option", { name: /GPT Fast/ }));
-    fireEvent.change(screen.getByLabelText("Message"), { target: { value: "hello" } });
+    typeDraft(screen.getByLabelText("Message"), "hello");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     fireEvent.click(screen.getByRole("button", { name: /^Second chat / }));
     await screen.findByRole("heading", { name: second.title });
@@ -418,10 +420,10 @@ describe("AgentWorkspace", () => {
     expect(screen.getByRole("heading", { name: second.title })).toBeVisible();
     expect(http.count("POST", `/api/agent/sessions/${first.id}/messages`)).toBe(0);
     // Each chat keeps its own draft: the unsent message waits in the first.
-    expect(screen.getByLabelText("Message")).toHaveValue("");
+    expect(draftText(screen.getByLabelText("Message"))).toBe("");
     fireEvent.click(screen.getByRole("button", { name: /^First chat / }));
     await screen.findByRole("heading", { name: first.title });
-    expect(screen.getByLabelText("Message")).toHaveValue("hello");
+    expect(draftText(screen.getByLabelText("Message"))).toBe("hello");
   });
 
   it("starts a chat for the chosen agent when the open chat is still loading", async () => {
@@ -468,7 +470,7 @@ describe("AgentWorkspace", () => {
     fireEvent.click(await screen.findByRole("button", { name: "GPT Standard · Medium" }));
     fireEvent.click(screen.getByRole("option", { name: /Opus 5.5/ }));
     await waitFor(() => expect(http.count("PUT", "/api/agent/settings")).toBe(1));
-    fireEvent.change(screen.getByLabelText("Message"), { target: { value: "hello" } });
+    typeDraft(screen.getByLabelText("Message"), "hello");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
@@ -568,7 +570,7 @@ describe("AgentWorkspace", () => {
 
     await waitFor(() => expect(sources.instances).toHaveLength(1));
     const composer = screen.getByLabelText("Message");
-    expect(composer).toBeDisabled();
+    expect(composer).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("button", { name: "Interrupt" })).toBeVisible();
 
     act(() => {
@@ -585,7 +587,7 @@ describe("AgentWorkspace", () => {
       );
     });
     expect(await screen.findByText("temporary failure")).toBeVisible();
-    expect(composer).toBeDisabled();
+    expect(composer).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("button", { name: "Interrupt" })).toBeVisible();
 
     http.json("GET", `/api/agent/sessions/${current.id}`, {
@@ -605,7 +607,7 @@ describe("AgentWorkspace", () => {
         "agent_event",
       );
     });
-    await waitFor(() => expect(composer).toBeEnabled());
+    await waitFor(() => expect(composer).toHaveAttribute("aria-disabled", "false"));
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Interrupt" })).not.toBeInTheDocument(),
     );
@@ -620,8 +622,8 @@ describe("AgentWorkspace", () => {
 
     await waitFor(() => expect(sources.instances).toHaveLength(1));
     const composer = screen.getByLabelText("Message");
-    await waitFor(() => expect(composer).toBeEnabled());
-    fireEvent.change(composer, { target: { value: "ping" } });
+    await waitFor(() => expect(composer).toHaveAttribute("aria-disabled", "false"));
+    typeDraft(composer, "ping");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() =>
       expect(http.count("POST", `/api/agent/sessions/${current.id}/messages`)).toBe(1),
@@ -644,7 +646,7 @@ describe("AgentWorkspace", () => {
     await act(async () => {});
     await act(async () => send.resolve({ session: { ...current, turnRunning: true } }));
 
-    await waitFor(() => expect(composer).toBeEnabled());
+    await waitFor(() => expect(composer).toHaveAttribute("aria-disabled", "false"));
     expect(screen.queryByRole("button", { name: "Interrupt" })).not.toBeInTheDocument();
   });
 
@@ -658,8 +660,8 @@ describe("AgentWorkspace", () => {
     // The chat opens once the list loads; a message sent before then starts a new one.
     await waitFor(() => expect(sources.instances).toHaveLength(1));
     const composer = screen.getByLabelText("Message");
-    await waitFor(() => expect(composer).toBeEnabled());
-    fireEvent.change(composer, { target: { value: "ping" } });
+    await waitFor(() => expect(composer).toHaveAttribute("aria-disabled", "false"));
+    typeDraft(composer, "ping");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() =>
       expect(http.count("POST", `/api/agent/sessions/${current.id}/messages`)).toBe(1),
@@ -728,7 +730,7 @@ describe("AgentWorkspace", () => {
     render(<AgentWorkspace />);
 
     expect(await screen.findByText(/Read-only history from before harness sessions/)).toBeVisible();
-    expect(screen.getByLabelText("Message")).toBeDisabled();
+    expect(screen.getByLabelText("Message")).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByText("This pre-harness session is read-only.")).toBeVisible();
   });
 

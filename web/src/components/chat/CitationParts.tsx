@@ -4,14 +4,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, type ReactNode, type RefObject, useId, useState } from "react";
 
-import { isCallable, type JsonObject } from "../../api/parse";
+import type { JsonObject } from "../../api/parse";
 import type { ElementInspection, NodeRef } from "../../api/types";
 import { useLocationSnapshot } from "../locationStore";
 import {
   type ChatCitation,
   CITATION_LIMITS,
   citationName,
-  citationReference,
   citationRoute,
   citationSummary,
   citationTag,
@@ -22,12 +21,8 @@ import {
   useCitationSourceStatus,
 } from "./citationSource";
 import type { ChatDraft } from "./chatDraft";
-import {
-  linkChatMention,
-  removeChatCitation,
-  setChatCitationNote,
-  setChatDraftText,
-} from "./chatSession";
+import { removeChatCitation, setChatCitationNote } from "./chatSession";
+import type { DraftFieldHandle } from "./draftEditor";
 
 const KIND_ICONS: Record<ChatCitation["kind"], string> = {
   quote: "M3.5 5.5h3v3H5c0 1.3-.5 2.1-1.5 2.6M9.5 5.5h3v3H11c0 1.3-.5 2.1-1.5 2.6",
@@ -313,59 +308,36 @@ export function MessageCitations({ citations }: { citations?: ChatCitation[] }) 
 }
 
 /**
- * Puts the reference at the composer's caret and links it to its citation. The
- * browser's own insertion keeps typing undo; without it the text is set.
- */
-function insertReference(
-  draftKey: string,
-  draft: ChatDraft,
-  citation: ChatCitation,
-  field: HTMLTextAreaElement | null,
-) {
-  const tag = citationReference(citation);
-  const start = field?.selectionStart ?? draft.text.length;
-  const end = field?.selectionEnd ?? start;
-
-  if (field) {
-    field.focus();
-    field.setSelectionRange(start, end);
-  }
-
-  const inserted =
-    field && isCallable(document.execCommand)
-      ? document.execCommand("insertText", false, tag)
-      : false;
-
-  if (!inserted)
-    setChatDraftText(
-      draftKey,
-      draft.text.slice(0, start) + tag + draft.text.slice(end),
-      start + tag.length,
-    );
-
-  linkChatMention(draftKey, citation.id, start);
-}
-
-/**
  * The composer's attachments: `leading` (such as the page chip), then each
- * citation, and the open one's details.
+ * citation the text does not show as a chip, and the open citation's details.
  */
 export function CitationTray({
   draftKey,
   draft,
   fieldRef,
   leading,
+  openID,
+  panelID,
+  onToggle,
+  onInsert,
 }: {
   draftKey: string;
   draft: ChatDraft;
-  fieldRef: RefObject<HTMLTextAreaElement | null>;
+  fieldRef: RefObject<DraftFieldHandle | null>;
   leading?: ReactNode;
+  /** The open citation, from a chip here or in the text. */
+  openID: string;
+  panelID: string;
+  onToggle: (id: string) => void;
+  onInsert: (citation: ChatCitation) => void;
 }) {
-  const [openID, setOpenID] = useState("");
-  const panelID = useId();
+  const unplaced = draft.citations.filter(
+    (citation) => !draft.mentions.some((mention) => mention.citationId === citation.id),
+  );
+
   const open = draft.citations.find((citation) => citation.id === openID);
 
-  if (!leading && !draft.citations.length && !draft.notice) return null;
+  if (!leading && !unplaced.length && !draft.notice && !open) return null;
 
   const remove = (citation: ChatCitation) => {
     removeChatCitation(draftKey, citation.id);
@@ -374,19 +346,21 @@ export function CitationTray({
 
   return (
     <div className="citation-tray">
-      <div className="citation-tray__chips" role="group" aria-label="Attached to this message">
-        {leading}
-        {draft.citations.map((citation) => (
-          <CitationChip
-            key={citation.id}
-            citation={citation}
-            expanded={citation.id === openID}
-            controls={panelID}
-            onToggle={() => setOpenID((current) => (current === citation.id ? "" : citation.id))}
-            onRemove={() => remove(citation)}
-          />
-        ))}
-      </div>
+      {leading || unplaced.length ? (
+        <div className="citation-tray__chips" role="group" aria-label="Attached to this message">
+          {leading}
+          {unplaced.map((citation) => (
+            <CitationChip
+              key={citation.id}
+              citation={citation}
+              expanded={citation.id === openID}
+              controls={panelID}
+              onToggle={() => onToggle(citation.id)}
+              onRemove={() => remove(citation)}
+            />
+          ))}
+        </div>
+      ) : null}
       {draft.notice ? (
         <p className="citation-tray__notice" role="status">
           {draft.notice}
@@ -397,7 +371,7 @@ export function CitationTray({
           id={panelID}
           citation={open}
           onNote={(note) => setChatCitationNote(draftKey, open.id, note)}
-          onInsert={() => insertReference(draftKey, draft, open, fieldRef.current)}
+          onInsert={() => onInsert(open)}
           onRemove={() => remove(open)}
         />
       ) : null}

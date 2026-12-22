@@ -21,6 +21,7 @@ import { AgentWorkspace } from "./AgentWorkspace";
 import { readyStatus, session, settingsWith } from "./AgentWorkspace.test-support";
 import { ChatDrawer } from "./ChatDrawer";
 import { setPaneChat } from "./shellPanes";
+import { draftText, typeDraft } from "../test/draftField";
 
 const root = session({
   id: "root",
@@ -294,7 +295,7 @@ describe("Subagents on the Agent page", () => {
 
     // A running subagent takes no message until it is stopped.
     const reply = screen.getByRole("textbox", { name: "Message to subagent" });
-    fireEvent.change(reply, { target: { value: "Also check tags" } });
+    typeDraft(reply, "Also check tags");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/Stop it first/);
     expect(http.count("POST", "/api/agent/sessions/child-1/messages")).toBe(0);
@@ -330,17 +331,17 @@ describe("Subagents on the Agent page", () => {
     await screen.findByText("Child result: Research notes");
 
     const composer = screen.getByRole("textbox", { name: "Message to subagent" });
-    fireEvent.change(composer, { target: { value: "Check tags" } });
+    typeDraft(composer, "Check tags");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(saved).not.toBeNull());
-    fireEvent.change(composer, { target: { value: "Then read the index" } });
+    typeDraft(composer, "Then read the index");
     http.on("GET", path, () => {
       throw new Error("Recovery lost");
     });
     await act(async () => response.reject(new Error("Reply lost")));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Reply lost");
-    expect(composer).toHaveValue("Then read the index");
+    expect(draftText(composer)).toBe("Then read the index");
     fireEvent.click(screen.getByRole("button", { name: "Retry send" }));
     await screen.findByRole("button", { name: "Send" });
     expect(JSON.parse(saved!)).toEqual({
@@ -348,7 +349,7 @@ describe("Subagents on the Agent page", () => {
       clientSubmissionId: expect.any(String),
     });
     expect(http.requests("POST", `${path}/messages`)[1]?.body).toBe(saved);
-    expect(composer).toHaveValue("Then read the index");
+    expect(draftText(composer)).toBe("Then read the index");
   });
 
   it("shows a CLI's own subagent read-only from its owner's events, outside the root's reply", async () => {
@@ -665,7 +666,7 @@ describe("Subagents in the right pane", () => {
 
     const reply = await within(pane).findByRole("textbox", { name: "Message to subagent" });
 
-    fireEvent.change(reply, { target: { value: "First" } });
+    typeDraft(reply, "First");
     fireEvent.keyDown(reply, { key: "Enter" });
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions/child-1/messages")).toBe(1));
 
@@ -675,12 +676,12 @@ describe("Subagents in the right pane", () => {
 
     const reopened = await within(pane).findByRole("textbox", { name: "Message to subagent" });
 
-    fireEvent.change(reopened, { target: { value: "Next thought" } });
+    typeDraft(reopened, "Next thought");
     await act(async () => {
       sending.resolve({ session: session({ id: "child-1", turnRunning: true }) });
       await sending.promise;
     });
-    expect(reopened).toHaveValue("Next thought");
+    expect(draftText(reopened)).toBe("Next thought");
   });
 
   it("keeps the open subagent and its draft, and a finished one takes a new turn", async () => {
@@ -700,13 +701,13 @@ describe("Subagents in the right pane", () => {
 
     const reply = await within(pane).findByRole("textbox", { name: "Message to subagent" });
     expect(within(pane).getByText(/The parent is not rerun/)).toBeVisible();
-    fireEvent.change(reply, { target: { value: "Also check tags" } });
+    typeDraft(reply, "Also check tags");
     fireEvent.click(within(pane).getByRole("button", { name: /Root chat/ }));
     expect(await within(pane).findByRole("textbox", { name: "Message" })).toBeVisible();
 
     fireEvent.click(within(pane).getAllByRole("button", { name: "Research notes" })[0]!);
     const again = await within(pane).findByRole("textbox", { name: "Message to subagent" });
-    expect(again).toHaveValue("Also check tags");
+    expect(draftText(again)).toBe("Also check tags");
     fireEvent.keyDown(again, { key: "Enter" });
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions/child-1/messages")).toBe(1));
     expect(

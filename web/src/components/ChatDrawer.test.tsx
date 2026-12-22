@@ -23,6 +23,7 @@ import {
   setChatDraftText,
 } from "./chat/chatSession";
 import { setPaneChat } from "./shellPanes";
+import { draftText, typeDraft } from "../test/draftField";
 
 const SESSION_KEY = "rhizome:chat:session:v1";
 
@@ -96,7 +97,7 @@ describe("Chat in the right pane", () => {
     expect(within(pane).getByRole("button", { name: "Auto" })).toBeVisible();
 
     const composer = within(pane).getByRole("textbox", { name: "Message" });
-    fireEvent.change(composer, { target: { value: "Explain this graph" } });
+    typeDraft(composer, "Explain this graph");
     fireEvent.keyDown(composer, { key: "Enter" });
 
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(1));
@@ -141,14 +142,14 @@ describe("Chat in the right pane", () => {
       content: "/ao-kb:curate Prepare a brief",
     });
     const composer = within(pane).getByRole("textbox", { name: "Message" });
-    await waitFor(() => expect(composer).toHaveValue(""));
+    await waitFor(() => expect(draftText(composer)).toBe(""));
 
-    fireEvent.change(composer, { target: { value: "half a thought" } });
+    typeDraft(composer, "half a thought");
     act(() => void chatFromView("Prepare another", "send"));
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
     expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(1);
-    expect(composer).toHaveValue("half a thought\n\nPrepare another");
+    expect(draftText(composer)).toBe("half a thought\n\nPrepare another");
   });
 
   it("sends a view's request that arrives before the chat settings load", async () => {
@@ -190,7 +191,7 @@ describe("Chat in the right pane", () => {
     );
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(0);
-    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("Prepare a brief");
+    expect(draftText(screen.getByRole("textbox", { name: "Message" }))).toBe("Prepare a brief");
   });
 
   it("sends a view's request in a new chat when the saved one was deleted", async () => {
@@ -230,7 +231,7 @@ describe("Chat in the right pane", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
     expect(http.count("POST", "/api/agent/sessions")).toBe(0);
-    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("Summarize this page");
+    expect(draftText(screen.getByRole("textbox", { name: "Message" }))).toBe("Summarize this page");
   });
 
   it("holds a message until the permission mode chosen just before it is saved", async () => {
@@ -248,7 +249,7 @@ describe("Chat in the right pane", () => {
     fireEvent.click(await within(pane).findByRole("button", { name: "Auto" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Ask first/ }));
     const composer = within(pane).getByRole("textbox", { name: "Message" });
-    fireEvent.change(composer, { target: { value: "Delete the drafts" } });
+    typeDraft(composer, "Delete the drafts");
     fireEvent.keyDown(composer, { key: "Enter" });
 
     await waitFor(() => expect(http.count("PUT", "/api/agent/settings")).toBe(1));
@@ -276,7 +277,7 @@ describe("Chat in the right pane", () => {
     fireEvent.click(await within(pane).findByRole("button", { name: "Auto" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Ask first/ }));
     const composer = within(pane).getByRole("textbox", { name: "Message" });
-    fireEvent.change(composer, { target: { value: "Delete the drafts" } });
+    typeDraft(composer, "Delete the drafts");
     fireEvent.keyDown(composer, { key: "Enter" });
     await waitFor(() => expect(http.count("PUT", "/api/agent/settings")).toBe(1));
 
@@ -301,14 +302,14 @@ describe("Chat in the right pane", () => {
     fireEvent.click(await within(pane).findByRole("button", { name: "Auto" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Ask first/ }));
     const composer = within(pane).getByRole("textbox", { name: "Message" });
-    fireEvent.change(composer, { target: { value: "Delete the drafts" } });
+    typeDraft(composer, "Delete the drafts");
     fireEvent.keyDown(composer, { key: "Enter" });
     await waitFor(() => expect(http.count("PUT", "/api/agent/settings")).toBe(1));
 
-    fireEvent.change(composer, { target: { value: "By date" } });
+    typeDraft(composer, "By date");
     fireEvent.click(within(pane).getByRole("button", { name: "Stop" }));
     expect(await within(pane).findByRole("button", { name: "Send" })).toBeVisible();
-    expect(composer).toHaveValue("Delete the drafts\n\nBy date");
+    expect(draftText(composer)).toBe("Delete the drafts\n\nBy date");
 
     const asked = settingsWith(readyStatus);
     asked.settings.harnesses.codex = { model: "gpt-standard", permissionMode: "approval-required" };
@@ -316,7 +317,7 @@ describe("Chat in the right pane", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(http.count("POST", "/api/agent/sessions")).toBe(0);
     expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(0);
-    expect(composer).toHaveValue("Delete the drafts\n\nBy date");
+    expect(draftText(composer)).toBe("Delete the drafts\n\nBy date");
     expect(within(pane).getByRole("button", { name: "Send" })).toBeVisible();
   });
 
@@ -331,7 +332,7 @@ describe("Chat in the right pane", () => {
 
     const pane = screen.getByRole("complementary", { name: "Chat" });
     const composer = await within(pane).findByRole("textbox", { name: "Message" });
-    fireEvent.change(composer, { target: { value: "Delete the drafts" } });
+    typeDraft(composer, "Delete the drafts");
     fireEvent.keyDown(composer, { key: "Enter" });
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions")).toBe(1));
 
@@ -340,7 +341,7 @@ describe("Chat in the right pane", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(window.localStorage.getItem(SESSION_KEY)).toBeNull();
     expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(0);
-    expect(composer).toHaveValue("Delete the drafts");
+    expect(draftText(composer)).toBe("Delete the drafts");
   });
 
   it("starts a new chat for another agent chosen while the saved chat loads", async () => {
@@ -387,7 +388,7 @@ describe("Chat in the right pane", () => {
     fireEvent.click(screen.getByRole("option", { name: /Opus 5.5/ }));
     await waitFor(() => expect(http.count("PUT", "/api/agent/settings")).toBe(1));
     const composer = within(pane).getByRole("textbox", { name: "Message" });
-    fireEvent.change(composer, { target: { value: "Summarize this" } });
+    typeDraft(composer, "Summarize this");
     fireEvent.keyDown(composer, { key: "Enter" });
 
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
@@ -413,7 +414,7 @@ describe("Chat in the right pane", () => {
     const pane = screen.getByRole("complementary", { name: "Chat" });
     const composer = await within(pane).findByRole("textbox", { name: "Message" });
 
-    fireEvent.change(composer, { target: { value: "Summarize this" } });
+    typeDraft(composer, "Summarize this");
     fireEvent.keyDown(composer, { key: "Enter" });
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions/created/messages")).toBe(1));
     expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(0);
@@ -436,7 +437,7 @@ describe("Chat in the right pane", () => {
     const pane = screen.getByRole("complementary", { name: "Chat" });
     const composer = await within(pane).findByRole("textbox", { name: "Message" });
 
-    fireEvent.change(composer, { target: { value: "Delete the drafts" } });
+    typeDraft(composer, "Delete the drafts");
     fireEvent.keyDown(composer, { key: "Enter" });
     fireEvent.click(await within(pane).findByRole("button", { name: "Auto" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Ask first/ }));
@@ -496,7 +497,7 @@ describe("Chat in the right pane", () => {
     const pane = screen.getByRole("complementary", { name: "Chat" });
     const composer = await within(pane).findByRole("textbox", { name: "Message" });
 
-    fireEvent.change(composer, { target: { value: "Summarize this" } });
+    typeDraft(composer, "Summarize this");
     fireEvent.keyDown(composer, { key: "Enter" });
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions")).toBe(1));
     fireEvent.click(within(pane).getByRole("button", { name: /GPT Standard/ }));
@@ -525,14 +526,14 @@ describe("Chat in the right pane", () => {
     fireEvent.click(await within(pane).findByRole("button", { name: "Auto" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Ask first/ }));
     const composer = within(pane).getByRole("textbox", { name: "Message" });
-    fireEvent.change(composer, { target: { value: "Delete the drafts" } });
+    typeDraft(composer, "Delete the drafts");
     fireEvent.keyDown(composer, { key: "Enter" });
     await waitFor(() => expect(http.count("PUT", "/api/agent/settings")).toBe(1));
 
     saving.reject(new Error("offline"));
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(0);
-    expect(composer).toHaveValue("Delete the drafts");
+    expect(draftText(composer)).toBe("Delete the drafts");
 
     fireEvent.keyDown(composer, { key: "Enter" });
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(1));
@@ -554,7 +555,7 @@ describe("Chat in the right pane", () => {
     fireEvent.click(await within(pane).findByRole("button", { name: "Auto" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Accept edits/ }));
     const composer = within(pane).getByRole("textbox", { name: "Message" });
-    fireEvent.change(composer, { target: { value: "Delete the drafts" } });
+    typeDraft(composer, "Delete the drafts");
     fireEvent.keyDown(composer, { key: "Enter" });
     await waitFor(() => expect(http.count("PUT", "/api/agent/settings")).toBe(1));
 
@@ -588,7 +589,7 @@ describe("Chat in the right pane", () => {
     fireEvent.click(await within(pane).findByRole("button", { name: "Auto" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Accept edits/ }));
     const composer = within(pane).getByRole("textbox", { name: "Message" });
-    fireEvent.change(composer, { target: { value: "Delete the drafts" } });
+    typeDraft(composer, "Delete the drafts");
     fireEvent.keyDown(composer, { key: "Enter" });
     await waitFor(() => expect(http.count("PUT", "/api/agent/settings")).toBe(1));
 
@@ -609,7 +610,7 @@ describe("Chat in the right pane", () => {
     expect(await within(pane).findByText(/Codex is signed out/)).toBeVisible();
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(0);
-    expect(composer).toHaveValue("Delete the drafts");
+    expect(draftText(composer)).toBe("Delete the drafts");
   });
 
   it("shows each agent action as one line and asks only for escalations", async () => {
@@ -755,7 +756,7 @@ describe("Chat in the right pane", () => {
     queryClient.setQueryData(queryKeys.agent.sessions(), { sessions: [older] });
     await screen.findByRole("button", { name: "GPT Standard · Default" });
     const composer = screen.getByRole("textbox", { name: "Message" });
-    fireEvent.change(composer, { target: { value: "Fresh chat" } });
+    typeDraft(composer, "Fresh chat");
     fireEvent.keyDown(composer, { key: "Enter" });
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(1));
     expect(queryClient.getQueryData(queryKeys.agent.sessions())).toMatchObject({
@@ -776,7 +777,7 @@ describe("Chat in the right pane", () => {
 
     const composer = await screen.findByRole("textbox", { name: "Message" });
     await screen.findByRole("button", { name: "GPT Standard · Default" });
-    fireEvent.change(composer, { target: { value: "Explain this graph" } });
+    typeDraft(composer, "Explain this graph");
     fireEvent.keyDown(composer, { key: "Enter" });
     fireEvent.keyDown(composer, { key: "Enter" });
 
@@ -797,10 +798,10 @@ describe("Chat in the right pane", () => {
     render(<ChatDrawer />);
     await screen.findByRole("button", { name: "GPT Standard · Default" });
     const composer = screen.getByRole("textbox", { name: "Message" });
-    fireEvent.change(composer, { target: { value: "first question" } });
+    typeDraft(composer, "first question");
     fireEvent.keyDown(composer, { key: "Enter" });
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions")).toBe(1));
-    fireEvent.change(composer, { target: { value: "next question" } });
+    typeDraft(composer, "next question");
     await act(async () => creation.reject(new Error("Connection lost")));
     expect(await screen.findByText("Connection lost")).toBeVisible();
 
@@ -817,7 +818,7 @@ describe("Chat in the right pane", () => {
       content: "first question",
       clientSubmissionId: JSON.parse(opening!.body!).clientSubmissionId,
     });
-    expect(composer).toHaveValue("next question");
+    expect(draftText(composer)).toBe("next question");
   });
 
   it("keeps the same first chat when the pane expands during creation", async () => {
@@ -832,20 +833,20 @@ describe("Chat in the right pane", () => {
     const view = render(<ChatDrawer />);
     await screen.findByRole("button", { name: "GPT Standard · Default" });
     const composer = screen.getByRole("textbox", { name: "Message" });
-    fireEvent.change(composer, { target: { value: "first question" } });
+    typeDraft(composer, "first question");
     fireEvent.keyDown(composer, { key: "Enter" });
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions")).toBe(1));
 
     fireEvent.click(screen.getByRole("button", { name: "Open in Agent" }));
     view.rerender(<AgentWorkspace />);
     await screen.findByRole("button", { name: /^Existing conversation / });
-    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("");
+    expect(draftText(screen.getByRole("textbox", { name: "Message" }))).toBe("");
     await act(async () => creation.resolve({ session: created }));
 
     expect(await screen.findByRole("heading", { name: created.title })).toBeVisible();
     const row = await screen.findByRole("button", { name: /^New conversation / });
     expect(within(row).getByText("In sidebar")).toBeVisible();
-    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("");
+    expect(draftText(screen.getByRole("textbox", { name: "Message" }))).toBe("");
     expect(http.count("POST", "/api/agent/sessions")).toBe(1);
     expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(1);
     expect(http.count("POST", "/api/agent/sessions/old/messages")).toBe(0);
@@ -865,10 +866,10 @@ describe("Chat in the right pane", () => {
       render(<ChatDrawer />);
       await screen.findByRole("button", { name: "GPT Standard · Default" });
       const composer = screen.getByRole("textbox", { name: "Message" });
-      fireEvent.change(composer, { target: { value: "first question" } });
+      typeDraft(composer, "first question");
       fireEvent.keyDown(composer, { key: "Enter" });
-      await waitFor(() => expect(composer).toHaveValue(""));
-      fireEvent.change(composer, { target: { value: "a newer thought" } });
+      await waitFor(() => expect(draftText(composer)).toBe(""));
+      typeDraft(composer, "a newer thought");
       const [sent] = http.requests("POST", "/api/agent/sessions/agt-1/messages");
       const { clientSubmissionId } = JSON.parse(sent!.body!);
 
@@ -888,13 +889,16 @@ describe("Chat in the right pane", () => {
       });
 
       await screen.findByRole("button", { name: "Send" });
-      expect(composer).toHaveValue(
+      expect(draftText(composer)).toBe(
         failure === "message rejected" ? "first question\n\na newer thought" : "a newer thought",
       );
       expect(screen.queryByText("Connection lost")).toBeNull();
 
       if (failure !== "lost reply") expect(await screen.findByText(failure)).toBeVisible();
-      expect(screen.getAllByText("first question")).toHaveLength(1);
+      // Once in the transcript; the composer may hold it again as a draft.
+      expect(
+        within(screen.getByRole("log", { name: "Conversation" })).getAllByText("first question"),
+      ).toHaveLength(1);
       expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(1);
     },
   );
@@ -939,16 +943,16 @@ describe("Chat in the right pane", () => {
     render(<ChatDrawer />);
     await screen.findByRole("button", { name: "GPT Standard · Default" });
     const composer = screen.getByRole("textbox", { name: "Message" });
-    fireEvent.change(composer, { target: { value: "first question" } });
+    typeDraft(composer, "first question");
     fireEvent.keyDown(composer, { key: "Enter" });
     await waitFor(() => expect(persisted).toHaveLength(1));
-    fireEvent.change(composer, { target: { value: "next question" } });
+    typeDraft(composer, "next question");
     recoveryUnavailable = true;
     const reads = http.count("GET", path);
     await act(async () => reply.reject(new Error("POST response lost")));
     expect(await screen.findByText("POST response lost")).toBeVisible();
     expect(http.count("GET", path)).toBeGreaterThan(reads);
-    expect(composer).toHaveValue("next question");
+    expect(draftText(composer)).toBe("next question");
 
     fireEvent.click(screen.getByRole("button", { name: "Don't attach what I'm looking at" }));
     fireEvent.click(screen.getByRole("button", { name: "Retry send" }));
@@ -957,7 +961,7 @@ describe("Chat in the right pane", () => {
     expect(retried?.body).toBe(initial?.body);
     expect(http.count("POST", "/api/agent/sessions")).toBe(1);
     expect(persisted).toHaveLength(1);
-    expect(composer).toHaveValue("next question");
+    expect(draftText(composer)).toBe("next question");
 
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(persisted).toHaveLength(2));
@@ -976,20 +980,20 @@ describe("Chat in the right pane", () => {
     const first = render(<ChatDrawer />);
     await screen.findByRole("button", { name: "GPT Standard · Default" });
     const composer = screen.getByRole("textbox", { name: "Message" });
-    fireEvent.change(composer, { target: { value: "first question" } });
+    typeDraft(composer, "first question");
     fireEvent.keyDown(composer, { key: "Enter" });
     first.unmount();
 
     render(<ChatDrawer />);
     await screen.findByRole("button", { name: "GPT Standard · Default" });
     const again = screen.getByRole("textbox", { name: "Message" });
-    fireEvent.change(again, { target: { value: "a newer thought" } });
+    typeDraft(again, "a newer thought");
     fireEvent.keyDown(again, { key: "Enter" });
     await act(async () => creation.resolve({ session: session() }));
 
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(1));
     expect(http.count("POST", "/api/agent/sessions")).toBe(1);
-    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("a newer thought");
+    expect(draftText(screen.getByRole("textbox", { name: "Message" }))).toBe("a newer thought");
   });
 
   it("restores a rejected message when retry confirms it was never saved", async () => {
@@ -1012,13 +1016,13 @@ describe("Chat in the right pane", () => {
     await screen.findByRole("button", { name: "GPT Standard · Default" });
     const input = screen.getByRole("textbox", { name: "Message" });
 
-    fireEvent.change(input, { target: { value: "Original" } });
+    typeDraft(input, "Original");
     fireEvent.keyDown(input, { key: "Enter" });
     const retry = await screen.findByRole("button", { name: "Retry send" });
 
-    fireEvent.change(input, { target: { value: "Newer draft" } });
+    typeDraft(input, "Newer draft");
     fireEvent.click(retry);
-    await waitFor(() => expect(input).toHaveValue("Original\n\nNewer draft"));
+    await waitFor(() => expect(draftText(input)).toBe("Original\n\nNewer draft"));
     expect(screen.queryByRole("button", { name: "Retry send" })).toBeNull();
     const [first, second] = http.requests("POST", path + "/messages");
 
@@ -1052,10 +1056,10 @@ describe("Chat in the right pane", () => {
     render(<ChatDrawer />);
     await screen.findByRole("button", { name: "GPT Standard · Default" });
     const input = screen.getByRole("textbox", { name: "Message" });
-    fireEvent.change(input, { target: { value: "Original" } });
+    typeDraft(input, "Original");
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(http.count("POST", path + "/messages")).toBe(1));
-    fireEvent.change(input, { target: { value: "Follow-up" } });
+    typeDraft(input, "Follow-up");
     unavailable = true;
     await act(async () => reply.reject(new Error("Send unavailable")));
     const retry = await screen.findByRole("button", { name: "Retry send" });
@@ -1063,7 +1067,7 @@ describe("Chat in the right pane", () => {
     unavailable = false;
     fireEvent.click(retry);
     await waitFor(() => expect(window.localStorage.getItem(SESSION_KEY)).not.toBe("agt-1"));
-    expect(input).toHaveValue("Follow-up");
+    expect(draftText(input)).toBe("Follow-up");
     fireEvent.click(await screen.findByRole("button", { name: "Send" }));
     await waitFor(() =>
       expect(http.count("POST", "/api/agent/sessions/agt-next/messages")).toBe(1),
@@ -1111,11 +1115,11 @@ describe("Chat in the right pane", () => {
 
     render(<ChatDrawer />);
     const input = await screen.findByRole("textbox", { name: "Message" });
-    await waitFor(() => expect(input).toHaveValue("Second question"));
+    await waitFor(() => expect(draftText(input)).toBe("Second question"));
     fireEvent.click(await screen.findByRole("button", { name: "Open draft “First question”" }));
 
     for (const [i, text] of messages.entries()) {
-      expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue(text);
+      expect(draftText(screen.getByRole("textbox", { name: "Message" }))).toBe(text);
       expect(screen.getByRole("button", { name: "Citation 1: " + text })).toBeVisible();
       fireEvent.click(await screen.findByRole("button", { name: "Send" }));
       const path = "/api/agent/sessions/" + sessions[i] + "/messages";
@@ -1135,11 +1139,11 @@ describe("Chat in the right pane", () => {
     render(<ChatDrawer />);
 
     const composer = await screen.findByRole("textbox", { name: "Message" });
-    fireEvent.change(composer, { target: { value: "half a thought" } });
+    typeDraft(composer, "half a thought");
     await waitFor(() => expect(http.count("GET", "/api/agent/sessions/agt-1")).toBeGreaterThan(0));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(window.localStorage.getItem(SESSION_KEY)).toBe("agt-1");
-    expect(composer).toHaveValue("half a thought");
+    expect(draftText(composer)).toBe("half a thought");
   });
 
   it("explains a missing agent above the composer, keeping the draft and holding Send", async () => {
@@ -1160,8 +1164,8 @@ describe("Chat in the right pane", () => {
       "https://github.com/openai/codex",
     );
     const composer = within(pane).getByRole("textbox", { name: "Message" });
-    fireEvent.change(composer, { target: { value: "keep me" } });
-    expect(composer).toHaveValue("keep me");
+    typeDraft(composer, "keep me");
+    expect(draftText(composer)).toBe("keep me");
     expect(within(pane).getByRole("button", { name: "Send" })).toBeDisabled();
     expect(within(pane).queryByText(/harness not installed/)).toBeNull();
     expect(within(pane).queryByRole("button", { name: /What changed|look at first/ })).toBeNull();
@@ -1178,9 +1182,7 @@ describe("Chat in the right pane", () => {
     const notice = await within(pane).findByText(/Codex is signed out/);
     expect(notice).toHaveTextContent("Codex is signed out. Run codex login in Terminal.");
     expect(within(pane).getByRole("button", { name: "Copy codex login" })).toBeVisible();
-    fireEvent.change(within(pane).getByRole("textbox", { name: "Message" }), {
-      target: { value: "hello" },
-    });
+    typeDraft(within(pane).getByRole("textbox", { name: "Message" }), "hello");
     expect(within(pane).getByRole("button", { name: "Send" })).toBeDisabled();
 
     fireEvent.click(within(pane).getByRole("button", { name: "Check again" }));

@@ -27,6 +27,7 @@ import { AgentsRail } from "./agent/AgentsRail";
 import { upsertListedSession, useAgentThread } from "./agent/useAgentThread";
 import { useSubagentTree } from "./agent/useSubagentTree";
 import { isDraftBlank } from "./chat/chatDraft";
+import type { DraftFieldHandle } from "./chat/draftEditor";
 import {
   openSidebarTab,
   removeSessionFromSidebarTabs,
@@ -90,7 +91,7 @@ export function AgentWorkspace({
   const [error, setError] = useState("");
   const [deleteConfirmID, setDeleteConfirmID] = useState("");
   const threadRef = useRef<HTMLDivElement | null>(null);
-  const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const composerRef = useRef<DraftFieldHandle | null>(null);
   // The submit in flight, by id, held from the first keypress until its send
   // returns, so a second submit cannot create another session or send twice.
   const submitting = useRef(0);

@@ -57,6 +57,7 @@ import {
 } from "./chat/chatSession";
 import { ChatTimeline, ContextChip, Icon } from "./chat/ChatTimeline";
 import { DraftField } from "./chat/DraftField";
+import type { DraftFieldHandle } from "./chat/draftEditor";
 import { boundedContext, CONTEXT_KIND_LABELS, useViewContext } from "./chat/viewContext";
 import { tabKeyTarget, trapTab, useModalOverlayFocus } from "./focusManagement";
 import { readSingleKey, typingIn } from "./KeyboardShortcuts";
@@ -83,7 +84,7 @@ export function isChatShortcut(event: KeyboardEvent): boolean {
   return IS_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 }
 
-const COMPOSER = "[data-right-pane] .chat-composer textarea";
+const COMPOSER = "[data-right-pane] .chat-composer .cm-content";
 
 /**
  * Runs a pane toggle. Closing the pane from inside it would drop focus to the
@@ -401,7 +402,7 @@ export function ChatPanel({ compactHeader = false }: { compactHeader?: boolean }
 
 function ChatConversation() {
   const log = useRef<HTMLDivElement>(null);
-  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const composerRef = useRef<DraftFieldHandle>(null);
   const { pathname, search } = useLocationSnapshot();
   const context = useViewContext();
 
@@ -748,9 +749,8 @@ function ChatConversation() {
             )
           }
           placeholder={`Ask about ${context.title}…`}
-          rows={2}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
               event.preventDefault();
               void send();
             }

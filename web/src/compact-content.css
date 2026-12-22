@@ -83,15 +83,18 @@
     padding: 6px 10px 10px;
   }
 
-  .draft-field > :is(textarea, .draft-field__layer),
+  .draft-field .cm-editor,
   .markdown-editor .cm-content,
   .configured-view__search,
   .configured-view__filter-row :is(input, select) {
     font-size: 16px;
   }
 
-  .agent-composer textarea {
+  .agent-composer .draft-field .cm-editor .cm-content {
     min-height: 44px;
+  }
+
+  .draft-field .cm-editor .cm-scroller {
     max-height: min(180px, 25dvh);
   }
 

@@ -1,9 +1,19 @@
+import { undo } from "@codemirror/commands";
 import { createRef } from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deferredReply, jsonReply } from "../../test/fakeFetch";
+import { renderWithQueryClient } from "../../test/renderWithQueryClient";
 import type { AgentSkill } from "../../api/types";
 import { moveChatDraft, resetChatPaneForTests, setChatDraftText } from "../chat/chatSession";
+import type { DraftFieldHandle } from "../chat/draftEditor";
+import {
+  draftSelection,
+  draftText,
+  draftView,
+  selectDraft,
+  typeDraft,
+} from "../../test/draftField";
 import { settingsWith, readyStatus } from "../AgentWorkspace.test-support";
 import { AgentComposer } from "./AgentComposer";
 import type { ChatAgent } from "./ChatAgentControls";
@@ -42,7 +52,7 @@ const props = {
   onError: vi.fn(),
   draftKey: "session:test",
   onSubmit: vi.fn(),
-  composerRef: createRef<HTMLTextAreaElement>(),
+  composerRef: createRef<DraftFieldHandle>(),
   busy: false,
   blocked: false,
   readOnly: false,
@@ -60,16 +70,16 @@ describe("AgentComposer", () => {
     const upload = deferredReply();
     const fetch = vi.spyOn(globalThis, "fetch").mockReturnValue(upload.promise);
     const onSubmit = vi.fn();
-    const { container } = render(<AgentComposer {...props} onSubmit={onSubmit} />);
-    const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+    const { container } = renderWithQueryClient(<AgentComposer {...props} onSubmit={onSubmit} />);
+    const field = screen.getByRole("textbox", { name: "Message" });
     const frame = container.querySelector(".agent-composer__frame")!;
     const send = screen.getByRole("button", { name: "Send" });
 
-    fireEvent.change(field, { target: { value: "Use  please" } });
-    field.setSelectionRange(4, 4);
+    typeDraft(field, "Use  please");
+    selectDraft(field, 4);
     expect(fireEvent.dragOver(frame, { dataTransfer: { types: ["text/plain"] } })).toBe(true);
-    expect(fireEvent.drop(field, { dataTransfer: { files: [] } })).toBe(true);
-    expect(fireEvent.paste(field, { clipboardData: { files: [] } })).toBe(true);
+    expect(fireEvent.drop(frame, { dataTransfer: { files: [] } })).toBe(true);
+    fireEvent.paste(field, { clipboardData: { files: [], getData: () => "" } });
     expect(fetch).not.toHaveBeenCalled();
 
     const dataTransfer = { types: ["Files"], files: [file] };
@@ -90,13 +100,41 @@ describe("AgentComposer", () => {
       size: file.size,
       path: ".rhizome/agent/attachments/f/A & B.pdf",
     });
-    expect(await screen.findByRole("button", { name: "Citation 1: A & B.pdf" })).toBeVisible();
-    expect(field).toHaveValue("Use 📎 A & B.pdf [1] please");
-    expect(field.selectionStart).toBe("Use 📎 A & B.pdf [1]".length);
-    expect(container.querySelector("mark")).toHaveTextContent("📎 A & B.pdf [1]");
+    // The file shows as a chip in the text, not again above it.
+    const chip = await within(field).findByRole("button", { name: "Citation 1: A & B.pdf" });
+    expect(chip).toHaveTextContent(/^A & B\.pdf$/);
+    expect(screen.queryByRole("group", { name: "Attached to this message" })).toBeNull();
+    expect(draftText(field)).toBe("Use 📎 A & B.pdf [1] please");
+    expect(draftSelection(field)[0]).toBe("Use 📎 A & B.pdf [1]".length);
     expect(send).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: "Remove Citation 1: A & B.pdf" }));
-    expect(field).toHaveValue("Use  please");
+    fireEvent.click(chip);
+    const details = screen.getByRole("region", { name: "Citation 1: A & B.pdf" });
+    fireEvent.click(within(details).getByRole("button", { name: "Remove" }));
+    expect(draftText(field)).toBe("Use  please");
+  });
+
+  it("removes a file with its chip in one Backspace, and undo brings both back", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonReply({ name: "a.txt", size: 1, path: ".rhizome/agent/attachments/id/a.txt" }),
+    );
+    render(<AgentComposer {...props} />);
+    const field = screen.getByRole("textbox", { name: "Message" });
+
+    typeDraft(field, "Read ");
+    fireEvent.paste(field, { clipboardData: { files: [new File(["x"], "a.txt")] } });
+    await within(field).findByRole("button", { name: "Citation 1: a.txt" });
+    expect(draftSelection(field)[0]).toBe("Read 📎 a.txt [1]".length);
+    fireEvent.keyDown(field, { key: "Backspace" });
+    expect(draftText(field)).toBe("Read ");
+    expect(within(field).queryByRole("button")).toBeNull();
+    expect(screen.queryByText(/a\.txt/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+
+    act(() => {
+      undo(draftView(field));
+    });
+    expect(draftText(field)).toBe("Read 📎 a.txt [1]");
+    expect(within(field).getByRole("button", { name: "Citation 1: a.txt" })).toBeVisible();
   });
 
   it("leaves the caret where the person moved it while a file uploaded", async () => {
@@ -104,20 +142,17 @@ describe("AgentComposer", () => {
 
     vi.spyOn(globalThis, "fetch").mockReturnValue(upload.promise);
     render(<AgentComposer {...props} />);
-    const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+    const field = screen.getByRole("textbox", { name: "Message" });
 
-    fireEvent.change(field, { target: { value: "Use  then summarize" } });
-    field.focus();
-    field.setSelectionRange(4, 4);
-    fireEvent.select(field);
+    typeDraft(field, "Use  then summarize");
+    selectDraft(field, 4);
     fireEvent.paste(field, { clipboardData: { files: [new File(["x"], "a.txt")] } });
-    field.setSelectionRange(19, 19);
-    fireEvent.select(field);
+    selectDraft(field, 19);
     await act(async () =>
       upload.resolve({ name: "a.txt", size: 1, path: ".rhizome/agent/attachments/id/a.txt" }),
     );
-    expect(field).toHaveValue("Use 📎 a.txt [1] then summarize");
-    expect(field.selectionStart).toBe("Use 📎 a.txt [1] then summarize".length);
+    expect(draftText(field)).toBe("Use 📎 a.txt [1] then summarize");
+    expect(draftSelection(field)[0]).toBe("Use 📎 a.txt [1] then summarize".length);
   });
 
   it("puts the caret after a file attached to a draft that was never clicked", async () => {
@@ -126,17 +161,17 @@ describe("AgentComposer", () => {
     vi.spyOn(globalThis, "fetch").mockReturnValue(upload.promise);
     act(() => setChatDraftText(props.draftKey, "Read this"));
     const { container } = render(<AgentComposer {...props} />);
-    const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+    const field = screen.getByRole("textbox", { name: "Message" });
 
-    field.setSelectionRange(9, 9);
+    selectDraft(field, 9);
     fireEvent.change(container.querySelector('input[type="file"]')!, {
       target: { files: [new File(["x"], "b.txt")] },
     });
     await act(async () =>
       upload.resolve({ name: "b.txt", size: 1, path: ".rhizome/agent/attachments/id/b.txt" }),
     );
-    expect(field).toHaveValue("Read this📎 b.txt [1]");
-    expect(field.selectionStart).toBe("Read this📎 b.txt [1]".length);
+    expect(draftText(field)).toBe("Read this📎 b.txt [1]");
+    expect(draftSelection(field)[0]).toBe("Read this📎 b.txt [1]".length);
   });
 
   it("keeps a selection that ends where a file lands off the new reference", async () => {
@@ -144,19 +179,16 @@ describe("AgentComposer", () => {
 
     vi.spyOn(globalThis, "fetch").mockReturnValue(upload.promise);
     render(<AgentComposer {...props} />);
-    const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+    const field = screen.getByRole("textbox", { name: "Message" });
 
-    fireEvent.change(field, { target: { value: "Review notes soon" } });
-    field.focus();
-    field.setSelectionRange(12, 12);
-    fireEvent.select(field);
+    typeDraft(field, "Review notes soon");
+    selectDraft(field, 12);
     fireEvent.paste(field, { clipboardData: { files: [new File(["x"], "d.pdf")] } });
-    field.setSelectionRange(7, 12);
-    fireEvent.select(field);
+    selectDraft(field, 7, 12);
     await act(async () =>
       upload.resolve({ name: "d.pdf", size: 1, path: ".rhizome/agent/attachments/id/d.pdf" }),
     );
-    expect([field.selectionStart, field.selectionEnd]).toEqual([7, 12]);
+    expect(draftSelection(field)).toEqual([7, 12]);
   });
 
   it("cancels a stalled upload so the message can still be sent", async () => {
@@ -166,7 +198,7 @@ describe("AgentComposer", () => {
     render(<AgentComposer {...props} />);
     const field = screen.getByRole("textbox", { name: "Message" });
 
-    fireEvent.change(field, { target: { value: "Summarize" } });
+    typeDraft(field, "Summarize");
     fireEvent.paste(field, { clipboardData: { files: [new File(["x"], "slow.txt")] } });
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Cancel upload" }));
@@ -175,7 +207,7 @@ describe("AgentComposer", () => {
     await act(async () =>
       upload.resolve({ name: "slow.txt", size: 1, path: ".rhizome/agent/attachments/id/slow.txt" }),
     );
-    expect(field).toHaveValue("Summarize");
+    expect(draftText(field)).toBe("Summarize");
     expect(screen.queryByRole("button", { name: /slow\.txt/ })).toBeNull();
   });
 
@@ -218,9 +250,9 @@ describe("AgentComposer", () => {
     await act(async () =>
       upload.resolve({ name: "plan.txt", size: 4, path: ".rhizome/agent/attachments/id/plan.txt" }),
     );
-    expect(field).toHaveValue("Other draft");
+    expect(draftText(field)).toBe("Other draft");
     rerender(<AgentComposer {...props} />);
-    expect(field).toHaveValue("📎 plan.txt [1]");
+    expect(draftText(field)).toBe("📎 plan.txt [1]");
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
   });
 
@@ -261,7 +293,7 @@ describe("AgentComposer", () => {
         {...props}
         agent={skillAgent}
         onSubmit={onSubmit}
-        composerRef={createRef<HTMLTextAreaElement>()}
+        composerRef={createRef<DraftFieldHandle>()}
       />,
     );
     const input = screen.getByRole("textbox", { name: "Message" });
@@ -269,75 +301,79 @@ describe("AgentComposer", () => {
     fireEvent.focus(input);
     expect(skillAgent.warmSkills).toHaveBeenCalled();
 
-    fireEvent.change(input, { target: { value: "$rhi" } });
+    typeDraft(input, "$rhi");
     expect(screen.getByRole("listbox", { name: "Skills" })).toBeVisible();
     expect(screen.getByRole("option", { name: /\$rhizome/ })).toBeVisible();
     expect(screen.queryByRole("option", { name: /babysit-pr/ })).toBeNull();
 
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(input).toHaveValue("$rhizome ");
+    expect(draftText(input)).toBe("$rhizome ");
+    expect(within(input).getByRole("button", { name: "Skill: rhizome" })).toHaveTextContent(
+      /^rhizome$/,
+    );
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.queryByRole("listbox", { name: "Skills" })).toBeNull();
 
     // Slash trigger also works mid-message and Escape stays dismissed while typing in the same token.
-    fireEvent.change(input, { target: { value: "$rhizome /baby" } });
+    typeDraft(input, "$rhizome /baby");
     expect(screen.getByRole("option", { name: /\$babysit-pr/ })).toBeVisible();
     fireEvent.keyDown(input, { key: "Escape" });
     expect(screen.queryByRole("listbox", { name: "Skills" })).toBeNull();
-    fireEvent.change(input, { target: { value: "$rhizome /babys" } });
+    typeDraft(input, "$rhizome /babys");
     expect(screen.queryByRole("listbox", { name: "Skills" })).toBeNull();
 
-    // Blurring the textarea (e.g. Shift+Tab or opening another popover) closes the picker.
-    fireEvent.change(input, { target: { value: "$rhi" } });
+    // Blurring the field (e.g. Shift+Tab or opening another popover) closes the picker.
+    typeDraft(input, "$rhi");
     expect(screen.getByRole("listbox", { name: "Skills" })).toBeVisible();
     fireEvent.blur(input);
     expect(screen.queryByRole("listbox", { name: "Skills" })).toBeNull();
   });
 
-  it("marks only complete invocations of the active provider's catalog, as editable text", () => {
+  it("shows only complete invocations of the active provider's catalog as chips", () => {
     const skillAgent = makeAgent([
       { name: "client-harness-builder", description: "Builds harnesses", scope: "user" },
     ]);
 
     render(
-      <AgentComposer
-        {...props}
-        agent={skillAgent}
-        composerRef={createRef<HTMLTextAreaElement>()}
-      />,
+      <AgentComposer {...props} agent={skillAgent} composerRef={createRef<DraftFieldHandle>()} />,
     );
     const input = screen.getByRole("textbox", { name: "Message" });
 
-    const marked = () =>
-      [...document.querySelectorAll(".draft-field__mark")].map((mark) => mark.textContent);
+    const chips = () =>
+      within(input)
+        .queryAllByRole("button")
+        .map((chip) => chip.textContent);
+
+    const text =
+      "Use $client-harness-builder, not $client-harness or /client-harness-builder in /usr/bin $client-harness-builder";
 
     // Codex is the active provider here, so `$` is its syntax; `/` stays prose.
-    fireEvent.change(input, {
-      target: {
-        value:
-          "Use $client-harness-builder, not $client-harness or /client-harness-builder in /usr/bin $client-harness-builder",
-      },
-    });
-    expect(input).toHaveValue(
-      "Use $client-harness-builder, not $client-harness or /client-harness-builder in /usr/bin $client-harness-builder",
-    );
-    // The first is followed by a comma, so it is not a complete token.
-    expect(marked()).toEqual(["$client-harness-builder"]);
+    typeDraft(input, text);
+    expect(draftText(input)).toBe(text);
+    // The last is still being typed in the open picker; the first is followed by a comma.
+    expect(screen.getByRole("listbox", { name: "Skills" })).toBeVisible();
+    expect(chips()).toEqual([]);
+
+    // Moving the caret off it finishes it, and moving back leaves it a chip.
+    selectDraft(input, 0);
+    expect(chips()).toEqual(["client-harness-builder"]);
     expect(input).toHaveAccessibleDescription("Skill: client-harness-builder");
+    selectDraft(input, text.length);
+    expect(screen.queryByRole("listbox", { name: "Skills" })).toBeNull();
+    expect(chips()).toEqual(["client-harness-builder"]);
 
-    // The skill's chip shows it as written and opens its catalog description.
-    const chip = screen.getByRole("button", { name: "Skill: client-harness-builder" });
-
-    expect(chip).toHaveTextContent("$client-harness-builder");
-    fireEvent.click(chip);
+    // The chip opens its catalog description.
+    const chip = () => within(input).getByRole("button", { name: "Skill: client-harness-builder" });
+    fireEvent.click(chip());
+    expect(chip()).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("region", { name: "Skill: client-harness-builder" })).toHaveTextContent(
       "Builds harnesses",
     );
 
     // Editing a letter makes it prose again.
-    fireEvent.change(input, { target: { value: "Use $client-harness-buildr" } });
-    expect(marked()).toEqual([]);
+    typeDraft(input, "Use $client-harness-buildr");
+    expect(chips()).toEqual([]);
     expect(input).not.toHaveAccessibleDescription();
-    expect(screen.queryByRole("button", { name: "Skill: client-harness-builder" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Skill: client-harness-builder" })).toBeNull();
   });
 });

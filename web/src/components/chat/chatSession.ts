@@ -475,9 +475,12 @@ export function moveChatDraft(from: string, to: string): string {
 
   if (drafts.has(to)) return from;
   const next = new Map(drafts);
+  // The field's undo history stays behind, so nothing can restore a deleted mention.
+  const moved = moving.removedMentions.length ? { ...moving, removedMentions: [] } : moving;
 
   next.delete(from);
-  next.set(to, moving);
+
+  if (!isDraftBlank(moved)) next.set(to, moved);
 
   // Starting the conversation frees the composer for the other unsent message.
   if (from === chatDraftKey("")) {
