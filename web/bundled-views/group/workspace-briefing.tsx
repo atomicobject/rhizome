@@ -732,6 +732,8 @@ function useRecentNotes() {
 
 /* ---- The page ---- */
 
+const isLoading = ({ status }: BlockStatus) => status === "loading";
+
 export default function WorkspaceBriefing(_props: ViewModuleProps) {
   const issues = useIssueGroups();
   const work = useActive();
@@ -818,19 +820,22 @@ export default function WorkspaceBriefing(_props: ViewModuleProps) {
 
   // The three reads fail apart: a failed one is named above what did load.
   const failed = [
-    { what: "work in progress", status: work.status },
+    { what: "active work", status: work.status },
     { what: "recent changes", status: recent.status },
   ].flatMap(({ what, status }) => (status.status === "error" ? [{ what, status }] : []));
 
-  const loading = [issues.status, work.status, recent.status, blockStatus([summaries.read])].some(
-    ({ status }) => status === "loading",
-  );
+  // The list fills from the top, so a slow read never moves a row that is already there.
+  const reading = {
+    issues: isLoading(issues.status) || isLoading(blockStatus([summaries.read])),
+    active: isLoading(work.status),
+    changes: isLoading(work.status) || isLoading(recent.status),
+  };
 
   const retryAll = () => {
     for (const { status } of failed) status.retry();
   };
 
-  const status: BlockStatus = loading ? { status: "loading" } : { status: "ready" };
+  const status: BlockStatus = reading.issues ? { status: "loading" } : { status: "ready" };
 
   return (
     <BriefingLedger
@@ -857,15 +862,18 @@ export default function WorkspaceBriefing(_props: ViewModuleProps) {
         {
           key: "active",
           title: "Active",
-          count: activeTotal,
+          count: reading.active ? undefined : activeTotal,
           note: ages.note,
-          lines: active,
+          lines: reading.active ? [] : active,
+          reading: reading.active,
         },
-        ...changes,
+        ...(reading.changes
+          ? [{ key: "changed", title: "Recently changed", lines: [], reading: true }]
+          : changes),
         {
           key: "more",
           title: "Before these",
-          lines: cut ? [homeLine(notes.length)] : [],
+          lines: cut && !reading.changes ? [homeLine(notes.length)] : [],
         },
       ]}
     />

@@ -391,6 +391,40 @@ it("gives the first three checks a band each and the rest one row each", async (
   expect(under("Other checks")).toHaveLength(2);
 });
 
+it("lists each part as it loads, from the top, and keeps the row the address names", async () => {
+  let release = () => {};
+
+  const active = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  window.history.replaceState(null, "", "/?record=active:release/1.md");
+
+  await renderGroupView(loadBriefing, {
+    context: WORKSPACE,
+    settle: false,
+    routes: routes({
+      "POST /api/v1/graphql": async (request: FakeFetchRequest) => {
+        if (!request.body?.includes("ActiveRecords")) return jsonReply({ data: { node: null } });
+        await active;
+
+        return activeRecords(request);
+      },
+    }),
+  });
+
+  await waitFor(() => expect(under("Type ambiguous")).toHaveLength(1));
+  // Changes wait for active work, which would push them down.
+  expect(listed().slice(-2)).toEqual([["Active"], ["Recently changed"]]);
+  expect(screen.getAllByText("Reading…")).toHaveLength(2);
+  expect(screen.queryByRole("region", { name: "Open record" })).toBeNull();
+
+  release();
+  await waitFor(() => expect(under("Active")).toHaveLength(7));
+  await waitFor(() => expect(leaf()).toHaveTextContent("Release 1"));
+  expect(screen.queryByText("Reading…")).toBeNull();
+});
+
 it("names a failed read above what did load, and retries only that", async () => {
   let fail = true;
 
@@ -580,7 +614,7 @@ it("retries the type documentation active work failed to read", async () => {
   });
 
   await waitFor(() =>
-    expect(document.querySelector("main")).toHaveTextContent("Could not load work in progress."),
+    expect(document.querySelector("main")).toHaveTextContent("Could not load active work."),
   );
 
   fail = false;

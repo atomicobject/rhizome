@@ -291,9 +291,17 @@ function useRecordFindings({ record, issues, nested }: RecordFindings) {
 }
 
 /** One finding on the leaf: what is wrong, then why it matters and what settles it. */
-export function FindingItem({ title, children }: { title: string; children?: ReactNode }) {
+export function FindingItem({
+  title,
+  icon = TriangleAlert,
+  children,
+}: {
+  title: string;
+  icon?: LucideIcon;
+  children?: ReactNode;
+}) {
   return (
-    <LeafItem mark={glyph(TriangleAlert, "gv-warn")} detail={children}>
+    <LeafItem mark={glyph(icon, "gv-warn")} detail={children}>
       <b>{title}</b>
     </LeafItem>
   );
@@ -352,7 +360,7 @@ function FindingLeaf({ page, row }: { page: Page; row: RecordFindings }) {
                 ? "Could not read the details. Problems lists them."
                 : read.isPending
                   ? "Reading the details…"
-                  : "Problems lists the rest."}
+                  : `Problems lists ${found.length ? "the rest" : issues === 1 ? "it" : "them"}.`}
             </FindingItem>
           )}
           {flags.map((flag) => (
@@ -552,7 +560,7 @@ export function quietAges(records: readonly Aged[], now: number) {
     finding: (record: Aged) =>
       isStale(record, now) ? (
         <ul className="gv-leaf-findings">
-          <FindingItem title={`Active, but ${STALE}`}>
+          <FindingItem icon={Clock3} title={`Active, but ${STALE}`}>
             {record.updatedAt !== null &&
               `Its file last changed on ${new Date(record.updatedAt).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}. `}
             Move it on, or change its stage if the work has stopped.

@@ -89,6 +89,8 @@ function GroupBriefing({
 
   return (
     <BriefingLedger
+      // Either listing opens on its own first row.
+      key={listBy.value}
       label={`${model.name} briefing`}
       typed
       busy={state.refreshing}

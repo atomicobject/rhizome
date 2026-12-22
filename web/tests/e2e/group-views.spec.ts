@@ -186,6 +186,7 @@ test("Briefing summarizes the group from metadata and navigates to records, coll
   await expect(row(/^Crash on empty vault 1 validation issue, stage is blocked/)).toHaveCount(1);
   await expect(leaf).toContainText("Severity is missing");
   await expect(leaf).toContainText("Stage is blocked");
+  await expect(leaf.getByRole("region", { name: "Linked from" })).toContainText("Ada Example");
   await row(/^Billing Health is strained/).click();
   await expect(leaf.getByRole("heading", { name: "Billing" })).toBeVisible();
   await expect(leaf).toContainText("Health is strained");

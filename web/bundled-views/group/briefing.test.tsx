@@ -87,6 +87,8 @@ it("keeps a Checks view for maintainers", async () => {
     "Release status is at risk on 1 record",
     "Stage is blocked on 1 record",
   ]);
+  // The first check opens, whatever row was open before.
+  expect(leaf()).toHaveTextContent("1 record has validation issues");
   expect(open("Health is degraded on 2 records")).toHaveTextContent("Checkout redesign");
   expect(leaf()).toHaveTextContent("Fall release");
 });

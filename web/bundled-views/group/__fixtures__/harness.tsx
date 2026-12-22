@@ -330,7 +330,7 @@ export async function renderGroupView(
     await waitFor(
       () => {
         expect(document.querySelector(".rz-loading, .rz-loading-rows")).toBeNull();
-        expect(screen.queryByText(/^Reading the last validation run/)).toBeNull();
+        expect(screen.queryAllByText(/^Reading(…| the last validation run)/)).toEqual([]);
       },
       { timeout: 3_000 },
     );

@@ -28,6 +28,7 @@ import {
   useGraphQL,
   useLedgerSelection,
   useTypeDocs,
+  useViewParams,
   type LedgerColumn,
   type SectionStatus,
   type TypeFieldDoc,
@@ -81,6 +82,8 @@ export type LineBand = {
   open?: boolean;
   onToggle?: () => void;
   lines: readonly Line[];
+  /** Its rows are still on their way, so the heading says so in their place. */
+  reading?: boolean;
 };
 
 /** The first and last columns' labels, on every page but one that lists no records. */
@@ -154,13 +157,13 @@ export function BriefingLedger({
   const rows = useMemo(
     () =>
       bands
-        .filter((band) => band.lines.length > 0)
+        .filter((band) => band.lines.length > 0 || band.reading)
         .map((band) => (
           <Fragment key={band.key}>
             <Band
               title={band.title}
               count={band.count?.toLocaleString("en-US")}
-              note={band.note}
+              note={band.reading ? "Reading…" : band.note}
               open={band.open}
               onToggle={band.onToggle}
             />
@@ -171,9 +174,18 @@ export function BriefingLedger({
     [bands, typed],
   );
 
-  // Nothing is chosen until every row is there, so the first one stays the first.
+  const { record } = useViewParams();
   const lines = status && status.status !== "ready" ? [] : openLines(bands);
-  const selection = useLedgerSelection({ ids: lines.map((line) => line.id), param: "record" });
+
+  // The row the address names may still be on its way; another must not open in its place.
+  const awaited =
+    !!record && bands.some((band) => band.reading) && !lines.some((line) => line.id === record);
+
+  const selection = useLedgerSelection({
+    ids: awaited ? [] : lines.map((line) => line.id),
+    param: "record",
+  });
+
   const open = lines.find((line) => line.id === selection.selected);
 
   return (
@@ -372,13 +384,17 @@ function RecordContext({
 }) {
   const opening = note?.format === "markdown" ? noteOpening(note.content) : null;
 
-  const linking = (target?.neighborhood.nodes ?? []).flatMap(({ path, title, resolvedType }) =>
+  const nodes = target?.neighborhood.nodes ?? [];
+
+  const linking = nodes.flatMap(({ path, title, resolvedType }, index) =>
     path
       ? [
           {
-            key: path,
+            key: `${path}:${index}`,
             title,
             path,
+            // Notes with one title between them are told apart by their files.
+            detail: nodes.filter((other) => other.title === title).length > 1 ? path : undefined,
             // Internal fallback types name untyped notes.
             note: labelOf(resolvedType?.startsWith("_") ? null : resolvedType),
           },
