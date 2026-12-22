@@ -32,12 +32,12 @@ import {
 } from "./chatSession";
 import {
   chipField,
+  cutsChip,
   type DraftChip,
   type DraftFieldHandle,
   drawChips,
   fromStore,
   historySlot,
-  onlyInserts,
   storeChange,
 } from "./draftEditor";
 import { InlineChip, type InlineChipKind } from "./InlineChip";
@@ -283,9 +283,13 @@ export function DraftField({
 
     if (shown.current.key !== draftKey || view.state.doc.toString() !== draft.text) {
       const change = storeChange(view.state, draft.text);
+
       // A picked skill or an uploaded file can be undone. Another draft, a
       // send, or a removed citation cannot, so each starts a new history.
-      const undoable = shown.current.key === draftKey && onlyInserts(change.changes);
+      const undoable =
+        shown.current.key === draftKey &&
+        Boolean(draft.text) &&
+        !cutsChip(view.state, change.changes);
 
       view.dispatch({
         ...change,

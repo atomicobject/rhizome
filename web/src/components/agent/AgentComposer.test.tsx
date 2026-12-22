@@ -177,6 +177,20 @@ describe("AgentComposer", () => {
     expect(draftText(field)).toBe("Read ");
   });
 
+  it("undoes a picked skill that replaced the typed letters", () => {
+    renderWithQueryClient(<AgentComposer {...props} agent={makeAgent([{ name: "review" }])} />);
+    const field = screen.getByRole("textbox", { name: "Message" });
+
+    act(() => field.focus());
+    typeDraft(field, "/view");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(draftText(field)).toBe("$review ");
+    act(() => void undo(draftView(field)));
+    expect(draftText(field)).toBe("/view");
+    act(() => void undo(draftView(field)));
+    expect(draftText(field)).toBe("");
+  });
+
   it("leaves the caret where the person moved it while a file uploaded", async () => {
     const upload = deferredReply();
 

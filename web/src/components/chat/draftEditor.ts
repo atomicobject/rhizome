@@ -163,14 +163,17 @@ export function storeChange(state: EditorState, text: string) {
   return { changes, selection };
 }
 
-export function onlyInserts(changes: ChangeSet) {
-  let only = true;
+/** Whether `changes` delete any of a drawn chip. */
+export function cutsChip(state: EditorState, changes: ChangeSet) {
+  let cuts = false;
 
-  changes.iterChangedRanges((from, to) => {
-    if (to > from) only = false;
-  });
+  changes.iterChangedRanges((from, to) =>
+    state.field(chipField).between(from, to, (chipFrom, chipTo) => {
+      if (chipFrom < to && chipTo > from) cuts = true;
+    }),
+  );
 
-  return only;
+  return cuts;
 }
 
 /** The composer's message field, as its callers reach it. */
