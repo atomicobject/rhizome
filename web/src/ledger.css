@@ -713,12 +713,12 @@
   text-wrap: pretty;
 }
 
-.rz-leaf-title a {
+:is(.rz-leaf-title, .rz-masthead-title) a {
   color: inherit;
   text-decoration: none;
 }
 
-.rz-leaf-title a:hover {
+:is(.rz-leaf-title, .rz-masthead-title) a:hover {
   text-decoration: underline;
   text-decoration-color: var(--link-line);
   text-underline-offset: 3px;
