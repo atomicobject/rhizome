@@ -46,6 +46,7 @@ import { Gathered, PickAction, Tasks } from "./asks.tsx";
 import { useSavedAnalysis } from "./data.tsx";
 import { KindMark, LeafLink, PageLink, RecordLeaf, TypeMark } from "./leaves.tsx";
 import type { Task } from "./model-record.tsx";
+import { shortDate } from "./lib/replacements.ts";
 import { DateValue } from "./parts.tsx";
 import { useFold } from "./sheet.tsx";
 
@@ -554,7 +555,7 @@ export function CheckFirstTab() {
           note={
             fold.open && saved.meta
               ? [
-                  `${saved.meta.builder ?? "Builder not recorded"}, ${saved.meta.asOf ?? "no date"}`,
+                  `${saved.meta.builder ?? "Builder not recorded"}, ${shortDate(saved.meta.asOf) ?? "no date"}`,
                   saved.missing > 0 && `${plural(saved.missing, "claim")} not in it`,
                 ]
                   .filter(Boolean)
