@@ -572,7 +572,7 @@ describe("OntologyNotePane", () => {
     expect(screen.getAllByText("Public summary")).toHaveLength(1);
     expect(screen.getByText("Public story")).toBeInTheDocument();
     expect(screen.getByText("STORY-1")).toBeInTheDocument();
-    expect(screen.getByText("planned")).toBeInTheDocument();
+    expect(screen.getByText("Planned")).toBeInTheDocument();
     expect(screen.getByText("Collection identity survives.")).toBeInTheDocument();
     expect(screen.queryByText("Raw markdown fallback.")).not.toBeInTheDocument();
   });
@@ -2889,18 +2889,18 @@ describe("note body retention", () => {
     );
 
     const view = render(pane(true, true));
-    fireEvent.change(screen.getByRole("searchbox", { name: "Filter stories" }), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "Filter Stories" }), {
       target: { value: "Beta" },
     });
-    fireEvent.change(screen.getByRole("searchbox", { name: "Filter references" }), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "Filter References" }), {
       target: { value: "Delta" },
     });
     view.rerender(pane(false, true));
     view.rerender(pane(false, false));
     expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
     view.rerender(pane(true, true));
-    expect(screen.getByRole("searchbox", { name: "Filter stories" })).toHaveValue("Beta");
-    expect(screen.getByRole("searchbox", { name: "Filter references" })).toHaveValue("Delta");
+    expect(screen.getByRole("searchbox", { name: "Filter Stories" })).toHaveValue("Beta");
+    expect(screen.getByRole("searchbox", { name: "Filter References" })).toHaveValue("Delta");
     expect(screen.queryByRole("button", { name: "Alpha" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Beta" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delta" })).toBeInTheDocument();

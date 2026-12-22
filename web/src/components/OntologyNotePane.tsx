@@ -52,7 +52,7 @@ import {
   sessionStateLabel,
 } from "../staging/stagedState";
 import { HTMLNoteViewer } from "./HTMLNoteViewer";
-import { Markdown } from "./markdown/Markdown";
+import { NoteMarkdown } from "./markdown/NoteMarkdown";
 import { NoteLinkPreview } from "./notePreview/NoteLinkPreview";
 import { failureWords, NoteFailure } from "./NoteFailure";
 import { NodePath, type Crumb } from "./NodePath";
@@ -452,10 +452,6 @@ type HeadingTag = "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
 
 type RegisterHeading = (sectionId: string) => (element: HTMLElement | null) => void;
 
-// Keeps a URL as authored; Rhizome resolves note links itself. Module-level so
-// the memoized Markdown body sees a stable prop.
-const keepUrl = (url: string) => url;
-
 /**
  * Heading components for a whole-document Markdown body. Each heading
  * registers by its source offset, so the component types stay stable across
@@ -542,9 +538,7 @@ function SectionWalker({
         const ownContent = convertWikilinks(section.content || "");
 
         const bodyMarkdown = ownContent ? (
-          <Markdown urlTransform={keepUrl} components={markdownComponents}>
-            {ownContent}
-          </Markdown>
+          <NoteMarkdown components={markdownComponents}>{ownContent}</NoteMarkdown>
         ) : null;
 
         const childWalker =
@@ -868,9 +862,7 @@ function StructuralNodeView({
       <>
         {markdown && (
           <div className="ontology-struct__section-body">
-            <Markdown urlTransform={keepUrl} components={markdownComponents}>
-              {markdown}
-            </Markdown>
+            <NoteMarkdown components={markdownComponents}>{markdown}</NoteMarkdown>
           </div>
         )}
         {listNodes.length > 0 && (
@@ -1672,9 +1664,7 @@ export function OntologyNotePane({
   }, [checkbox, editing, fullTitle, identityPartition, kindField, recordNote, repeated, summary]);
 
   const proseLine = (text: string) => (
-    <Markdown urlTransform={keepUrl} components={markdownComponents}>
-      {convertWikilinks(text)}
-    </Markdown>
+    <NoteMarkdown components={markdownComponents}>{convertWikilinks(text)}</NoteMarkdown>
   );
 
   const context =
@@ -1957,6 +1947,12 @@ export function OntologyNotePane({
     </NoteDisclosure>
   );
 
+  // The facts above say it all.
+  const onlyFields =
+    viewMode === "read" &&
+    Boolean(focusedWorkspaceNode?.body?.length) &&
+    focusedWorkspaceNode?.body?.every((block) => block.kind === "inline_field");
+
   const bodyNode = (
     <div className={`ontology-markdown${isActiveHTML ? " ontology-markdown--html" : ""}`}>
       {viewMode !== "source" && content?.source ? (
@@ -2019,7 +2015,7 @@ export function OntologyNotePane({
         bodyContext &&
         focusedWorkspaceNode.body?.some((block) => block.kind !== "inline_field") ? (
         <BodyWalker node={focusedWorkspaceNode} context={bodyContext} />
-      ) : content?.source ? null : useStructuralMode ? (
+      ) : content?.source || onlyFields ? null : useStructuralMode ? (
         <StructuralNodeView
           rootNodes={structuralNodes}
           initialAnchor={readingState.restoring ? null : initialAnchor}
@@ -2030,9 +2026,7 @@ export function OntologyNotePane({
       ) : useSectionWalker ? (
         <>
           {prefaceMarkdown && (
-            <Markdown urlTransform={keepUrl} components={markdownComponents}>
-              {prefaceMarkdown}
-            </Markdown>
+            <NoteMarkdown components={markdownComponents}>{prefaceMarkdown}</NoteMarkdown>
           )}
           <SectionWalker
             sections={rendered?.sections || []}
@@ -2048,9 +2042,7 @@ export function OntologyNotePane({
           onStageOps={onStageOps}
         />
       ) : (
-        <Markdown urlTransform={keepUrl} components={documentMarkdownComponents}>
-          {markdown}
-        </Markdown>
+        <NoteMarkdown components={documentMarkdownComponents}>{markdown}</NoteMarkdown>
       )}
       {isActiveHTML && (
         <HTMLNoteViewer
@@ -2183,9 +2175,21 @@ export function OntologyNotePane({
     </>
   );
 
+  // The index names a list item by its first 80 characters, which can end inside a word.
+  const pendingTitle = displayTitle(recordNote?.title) || "Untitled";
+  const pendingCut = (recordNote?.title.length ?? 0) >= 80;
+
+  const pendingItem = Boolean(
+    recordNote?.requested && publicWorkspaceRef(recordNote.requested).includes("#item-"),
+  );
+
   const recordLeaf = !hasReadableContent ? (
     loading || !error ? (
-      <Leaf title={displayTitle(recordNote?.title) || "Untitled"} status={{ status: "loading" }} />
+      <Leaf
+        title={pendingCut ? `${pendingTitle.replace(/\s+\S*$/, "")}…` : pendingTitle}
+        sentence={pendingCut || pendingItem}
+        status={{ status: "loading" }}
+      />
     ) : (
       <div className="record-page__failure">{failure}</div>
     )

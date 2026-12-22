@@ -237,6 +237,9 @@ function inSentence(label: string): string {
   return /^\p{Lu}(?!\p{Lu})/u.test(label) ? label[0].toLowerCase() + label.slice(1) : label;
 }
 
+/** Above this many the list says less than its count. */
+const MISSING_LIMIT = 8;
+
 /** The fields with nothing in them, once: a sentence to read, and a button each to edit. */
 function MissingFields({
   fields,
@@ -267,16 +270,18 @@ function MissingFields({
     ) : null;
   }
 
+  const named = fields.length > MISSING_LIMIT ? fields.slice(0, MISSING_LIMIT - 2) : fields;
+
   return (
     <p className="ontology-properties__missing">
       Not recorded:{" "}
-      {fields.map(({ field }, index) => (
+      {named.map(({ field }, index) => (
         <span key={field.name} data-field={field.name}>
           {index > 0 && ", "}
           {inSentence(humanizeName(field.name))}
         </span>
       ))}
-      .{" "}
+      {named.length < fields.length && ` and ${fields.length - named.length} more`}.{" "}
       {onAdd && writable.length > 0 && (
         <button
           type="button"

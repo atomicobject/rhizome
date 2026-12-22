@@ -403,10 +403,34 @@
   list-style: none;
 }
 
-.ontology-markdown li.task-list-item > input[type="checkbox"] {
-  margin: 0 0.45em 0 -1.3em;
-  accent-color: var(--accent-fill);
-  vertical-align: -1px;
+.ontology-markdown .note-task {
+  display: inline-flex;
+  /* A space follows it. */
+  margin: 0 4px 0 -22px;
+  vertical-align: -2px;
+}
+
+.ontology-markdown li:has(> .note-fields, > p > .note-fields) {
+  margin-block: 7px;
+}
+
+/* The fields a line records, said under it. */
+.ontology-markdown .note-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 20px;
+}
+
+.ontology-markdown .note-field {
+  min-width: 0;
+  color: var(--text);
+}
+
+.ontology-markdown .note-field__name {
+  color: var(--text-muted);
 }
 
 .ontology-markdown pre {
@@ -1592,128 +1616,130 @@
   flex: none;
 }
 
+/* ---- The records a note holds in one list ---- */
 .body-collection {
-  margin: var(--sp-5) 0;
-  border: 1px solid var(--border-faint);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  overflow: hidden;
+  margin: 8px 0 20px;
 }
 
 .body-collection__header {
   display: flex;
   align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-4);
-  background: var(--surface-alt);
-  border-bottom: 1px solid var(--border-faint);
+  gap: 8px;
+  min-height: 34px;
+  padding-bottom: 6px;
 }
 
 .body-collection__label {
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  color: var(--text-muted);
+  color: var(--text);
+  font: 600 var(--fs-base) / 20px var(--font-sans);
 }
 
 .body-collection__count {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  color: var(--text-faint);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
 
 .body-collection__search {
-  margin-left: auto;
-  min-width: 200px;
-  font: inherit;
-  border: 1px solid var(--border);
+  width: 200px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid transparent;
   border-radius: var(--r);
-  padding: 2px var(--sp-3);
-  background: var(--surface);
+  background: var(--sheet);
+  color: var(--text);
+  font: 400 var(--fs-sm) / 20px var(--font-sans);
+}
+
+.body-collection__label ~ .body-collection__search {
+  margin-left: auto;
+}
+
+.body-collection__search:focus {
+  border-color: var(--border-strong);
+  outline: none;
 }
 
 .body-collection__empty {
-  padding: var(--sp-5);
-  color: var(--text-faint);
-  font-style: italic;
-  text-align: center;
+  margin: 0;
+  padding: 10px 0 10px 24px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
 }
 
-.body-collection__rows {
-  list-style: none;
+.ontology-markdown .body-collection__rows {
   margin: 0;
   padding: 0;
+  border-top: 1px solid var(--rule-faint);
+  list-style: none;
 }
 
-.body-collection__rows li + li .body-collection__row {
-  border-top: 1px solid var(--border-faint);
+.ontology-markdown .body-collection__rows > li {
+  margin: 0;
+  border-bottom: 1px solid var(--rule-faint);
 }
 
 .body-collection__row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-1);
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  gap: 1px 10px;
+  align-items: start;
   width: 100%;
-  padding: var(--sp-3) var(--sp-4);
-  border: none;
-  background: transparent;
+  padding: 8px 0 9px;
+  border: 0;
+  background: none;
+  color: var(--text);
   text-align: left;
   cursor: pointer;
-  color: var(--text);
-  transition: background 0.1s;
 }
 
-.body-collection__row:hover {
-  background: var(--surface-alt);
-}
-
-.body-collection__row-head {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  min-width: 0;
-}
-
-/* A type names a note: the neutral .type-chip look, never red. */
-.body-collection__type {
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--text-muted);
-  background: var(--surface-sunk);
-  border: 1px solid var(--border);
-  padding: 1px 6px;
-  border-radius: var(--r-sm);
-  white-space: nowrap;
-}
-
-.body-collection__id {
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
-  white-space: nowrap;
+.body-collection__row > .rz-mark {
+  height: 20px;
 }
 
 .body-collection__title {
-  font-size: var(--fs-base);
-  font-weight: 600;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex: 1;
-  min-width: 0;
+  font: 500 var(--fs-base) / 20px var(--font-sans);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
-.body-collection__status {
-  margin-left: auto;
-  flex: 0 0 auto;
+.body-collection__row:is(:hover, :focus-visible) .body-collection__title {
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.body-collection__row:focus-visible {
+  border-radius: 5px;
+  outline: 1.5px solid var(--text-faint);
+  outline-offset: 2px;
+}
+
+.body-collection__id {
+  color: var(--text-muted);
+  font: 400 var(--fs-xs) / 20px var(--font-mono);
+  white-space: nowrap;
 }
 
 .body-collection__summary {
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
+  display: -webkit-box;
+  grid-column: 2 / -1;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding-left: calc(var(--sp-3) * 2);
+  color: var(--text-muted);
+  font: 400 var(--fs-sm) / 18px var(--font-sans);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* A narrow column gives the name the width, and the id its own line. */
+@container (max-width: 480px) {
+  .body-collection__row {
+    grid-template-columns: 14px minmax(0, 1fr);
+  }
+
+  .body-collection__id {
+    grid-column: 2;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
 }

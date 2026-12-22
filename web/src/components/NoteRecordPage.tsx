@@ -30,7 +30,7 @@ import {
   type RecordSource,
 } from "./recordPage";
 import { effectiveFieldCapability, hasValue, pickIdentityFields } from "./ontologyFieldPicking";
-import { StatusIcon, statusWordTone } from "./StatusMark";
+import { RecordMark } from "./RecordMark";
 import { TypeChip } from "./TypeChip";
 import { type TypeLabelFn, useTypeLabel } from "./typeLabels";
 import { selectWorkspaceRelationGroups } from "./workspaceGraph";
@@ -89,12 +89,15 @@ function useNoteRecords(
     session,
     enabled: Boolean(typeName) && held.length === 0,
     queryFn: async ({ signal, editSession }) => {
-      const { data } = await queryPublicGraphQLOperation<{ records?: RecordRow[] | null }>(
+      const { data, errors } = await queryPublicGraphQLOperation<{ records?: RecordRow[] | null }>(
         recordListQuery(typeName, open?.fields ?? {}),
         { path, first: RECORD_LIMIT },
         "NoteRecords",
         { signal, editSession },
       );
+
+      // A refused read still answers 200.
+      if (errors?.length && !data?.records) throw new Error(errors[0].message);
 
       return (data?.records ?? []).flatMap((row): RecordSource[] => {
         const ref = parseViewNodeRef(row.ref);
@@ -121,38 +124,6 @@ function useNoteRecords(
     failed: read.isError,
     retry: () => void read.refetch(),
   };
-}
-
-function RowMark({
-  entry,
-  color,
-  typeLabel,
-  statuses,
-}: {
-  entry: { done?: boolean; status?: string };
-  color: string;
-  typeLabel: string;
-  statuses?: readonly NodeFieldEnumOption[];
-}) {
-  if (entry.done !== undefined)
-    return (
-      <Mark
-        kind="commitment"
-        fill={entry.done ? "done" : "ring"}
-        label={entry.done ? "Done" : "Open"}
-      />
-    );
-
-  if (!entry.status) return <Mark kind="type" color={color} label={typeLabel} />;
-  const option = statuses?.find((each) => each.value === entry.status);
-  const label = enumLabel(entry.status, option?.label);
-
-  return (
-    <span className="rz-mark" title={label}>
-      <StatusIcon tone={statusWordTone(label, option?.tone)} />
-      <span className="sr-only">{label}</span>
-    </span>
-  );
 }
 
 /** What the note is, over the list of its records. It opens the note. */
@@ -421,7 +392,16 @@ export function NoteRecordPage({
           <Band
             key={`band:${band.id}`}
             title={band.title}
-            count={checks ? (undone ? `${undone} open` : "All done") : band.entries.length}
+            // The records that could not be read are missing from any count.
+            count={
+              failed
+                ? undefined
+                : checks
+                  ? undone
+                    ? `${undone} open`
+                    : "All done"
+                  : band.entries.length
+            }
           />,
           ...band.entries.map((entry) => (
             <Row
@@ -430,7 +410,7 @@ export function NoteRecordPage({
               title={entry.title}
               wrap={entry.item}
               mark={
-                <RowMark
+                <RecordMark
                   entry={entry}
                   color={color}
                   typeLabel={typeLabel(typeName)}
