@@ -107,7 +107,7 @@ export function FindingLeaf({
           value: path && (
             <button
               type="button"
-              className="problems-path"
+              className="leaf-link"
               disabled={!target}
               onClick={() => target && onOpenNote(target)}
             >

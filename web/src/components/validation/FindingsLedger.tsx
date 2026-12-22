@@ -136,7 +136,7 @@ export function FindingsLedger({
         );
       })}
       {onLoadMore && (
-        <div key="more" role="row" className="problems-more rz-grid">
+        <div key="more" role="row" className="ledger-more rz-grid">
           <div role="cell">
             <button
               type="button"

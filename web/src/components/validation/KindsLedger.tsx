@@ -183,7 +183,7 @@ export function KindLeaf({
               >
                 <button
                   type="button"
-                  className="problems-path"
+                  className="leaf-link"
                   onClick={() => onOpenFinding(diagnostic.issueKey)}
                 >
                   {name}

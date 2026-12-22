@@ -1,9 +1,5 @@
-import { ListFilter } from "lucide-react";
-import { useRef, useState } from "react";
-
 import type { ValidateEnvelope, ValidationDiagnostic } from "../../api/types";
-import { HeaderTool } from "../ConfiguredViewHeader";
-import { usePopoverDismiss } from "../focusManagement";
+import { FilterPopover } from "../FilterPopover";
 import type { DiagnosticFilters } from "../useValidationDiagnostics";
 import type { KindRow } from "./issueKinds";
 import { checkLabel } from "./issueLabels";
@@ -42,92 +38,60 @@ export function ProblemsFilter({
   onRepair: (repair: DiagnosticFilters["repairAvailability"]) => void;
   onClear: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-
-  usePopoverDismiss(open, root, () => setOpen(false));
-
   return (
-    <div className="configured-view__options" ref={root}>
-      <HeaderTool
-        icon={<ListFilter size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />}
-        label="Filter"
-        aria-label={activeCount ? `Filter, ${activeCount} active` : "Filter"}
-        aria-expanded={open}
-        onClick={() => setOpen((current) => !current)}
-      >
-        {activeCount > 0 && <span className="configured-view__tool-count">{activeCount}</span>}
-      </HeaderTool>
-      {open && (
-        <div className="configured-view__options-panel" role="group" aria-label="Problem filters">
-          <div className="configured-view__options-section">
-            <label className="configured-view__select">
-              <span>Check</span>
-              <select
-                aria-label="Check"
-                value={check}
-                onChange={(event) => onCheck(event.target.value)}
-              >
-                <option value="">All checks</option>
-                {checks.map((option) => (
-                  <option key={option} value={option}>
-                    {checkLabel(option)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {kinds && (
-              <label className="configured-view__select">
-                <span>Kind</span>
-                <select
-                  aria-label="Issue kind"
-                  value={kindKey}
-                  onChange={(event) => {
-                    const row = kinds.find((candidate) => candidate.key === event.target.value);
+    <FilterPopover label="Problem filters" activeCount={activeCount} onClear={onClear}>
+      <label className="configured-view__select">
+        <span>Check</span>
+        <select aria-label="Check" value={check} onChange={(event) => onCheck(event.target.value)}>
+          <option value="">All checks</option>
+          {checks.map((option) => (
+            <option key={option} value={option}>
+              {checkLabel(option)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {kinds && (
+        <label className="configured-view__select">
+          <span>Kind</span>
+          <select
+            aria-label="Issue kind"
+            value={kindKey}
+            onChange={(event) => {
+              const row = kinds.find((candidate) => candidate.key === event.target.value);
 
-                    if (row) onKind(row);
-                  }}
-                >
-                  {kinds.map((row) => (
-                    <option key={row.key} value={row.key}>
-                      {/* Native options drop padding, so an em space indents variants. */}
-                      {row.nested ? ` ${row.label}` : row.label}
-                      {!row.nested && row.variantLabel ? ` · ${row.variantLabel}` : ""} ({row.count}
-                      )
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <label className="configured-view__select">
-              <span>Repair</span>
-              <select
-                aria-label="Repair"
-                value={repair}
-                onChange={(event) => {
-                  const option = REPAIRS.find(([value]) => value === event.target.value);
-
-                  if (option) onRepair(option[0]);
-                }}
-              >
-                {REPAIRS.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          {activeCount > 0 && (
-            <div className="configured-view__options-actions">
-              <button type="button" className="configured-view__tool-button" onClick={onClear}>
-                Reset filters
-              </button>
-            </div>
-          )}
-        </div>
+              if (row) onKind(row);
+            }}
+          >
+            {kinds.map((row) => (
+              <option key={row.key} value={row.key}>
+                {/* Native options drop padding, so an em space indents variants. */}
+                {row.nested ? ` ${row.label}` : row.label}
+                {!row.nested && row.variantLabel ? ` · ${row.variantLabel}` : ""} ({row.count})
+              </option>
+            ))}
+          </select>
+        </label>
       )}
-    </div>
+      <label className="configured-view__select">
+        <span>Repair</span>
+        <select
+          aria-label="Repair"
+          value={repair}
+          onChange={(event) => {
+            const option = REPAIRS.find(([value]) => value === event.target.value);
+
+            if (option) onRepair(option[0]);
+          }}
+        >
+          {REPAIRS.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+    </FilterPopover>
   );
 }
 

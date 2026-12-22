@@ -122,7 +122,7 @@ export function ProblemsAnswer({
       mark={<HealthMark health={issues === 0 && current ? "current_clean" : health} />}
       verdict={verdict}
       after={
-        <div className="problems-actions">
+        <div className="answer-line">
           {snapshot && <span>{checked}</span>}
           <button
             type="button"
@@ -134,7 +134,7 @@ export function ProblemsAnswer({
           </button>
           {children}
           {refreshError && (
-            <span role="alert" className="problems-actions__error">
+            <span role="alert" className="answer-line__error">
               Could not refresh: {refreshError.message}
             </span>
           )}
