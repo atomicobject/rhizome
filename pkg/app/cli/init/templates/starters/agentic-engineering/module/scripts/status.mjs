@@ -74,13 +74,15 @@ function currentBranch(root) {
 const marks = gates => Object.fromEntries(gates.map(g => [g.key, g.state === 'filled' ? true : g.state === 'hollow' ? false : null]));
 
 /** The route an agent should take next on this branch, else the first thing waiting on the user. */
-function suggestRoute(branchEfforts, waiting, gaps, read) {
+function suggestRoute(changed, waiting, gaps, read) {
+  // An archived effort is history: it neither asks for work nor authorizes any.
+  const branchEfforts = changed.filter(e => e.branchStatus !== 'archived');
   // This branch's own new effort first, then one still open, before an older effort it touched.
   const order = e => (e.change === 'added' ? 0 : 2) + (e.branchStatus === 'complete' ? 1 : 0);
   for (const e of [...branchEfforts].sort((a, b) => order(a) - order(b))) {
     const done = e.branchStatus === 'complete';
     if (e.pr && !done) return { route: 'close', reason: `${e.path} has PR #${e.pr.number} open but is ${e.branchStatus || 'unset'} on this branch.` };
-    if (e.pr) return { route: 'review', reason: `${e.path} is closed on this branch; PR #${e.pr.number} is open.` };
+    if (e.pr) return { route: 'review', reason: `${e.path} is closed on this branch; PR #${e.pr.number} is open${e.pr.headTip ? ` at ${e.pr.headTip.slice(0, 8)}, not this checkout's commit, so its checks and review do not cover this work` : ''}.` };
     if (done) return { route: 'review', reason: `${e.path} is closed on this branch with no open pull request.` };
     if (!e.gates.approval) return { route: 'plan', reason: `${e.path} has no affirmative plan approval on this branch; read its Plan Approval section before implementing.` };
     return { route: 'implement', reason: `${e.path} is ${e.branchStatus || 'unset'} with an approved plan.` };
@@ -106,7 +108,9 @@ export async function status(root, opts = {}) {
   // pull request is attached separately, never read in place of the checkout.
   const named = (ctx.live?.refs ?? []).filter(r => r.name === branch?.name);
   const local = named.find(r => r.tip === branch?.head) ?? null;
-  const pr = local?.pr ?? named.find(r => r.pr)?.pr ?? null;
+  const remote = named.find(r => r.pr);
+  // headTip marks a pull request read at another commit, so its checks and review are not this checkout's.
+  const pr = local?.pr ?? (remote ? { ...remote.pr, headTip: remote.tip } : null);
   const here = local && pr && !local.pr ? { ...local, pr } : local;
   // A stale copy of an effort the default branch closed is not work on this branch, as the positions read it.
   const branchEfforts = (here?.efforts ?? []).filter(s => {

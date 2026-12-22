@@ -20,6 +20,22 @@ func renderStarterManagedAgentDoc(template string) (managedDocBlock, error) {
 // file already includes AGENTS.md.
 const claudeAgentsMdPointer = "Rhizome guidance for this repository is the managed block in `AGENTS.md`, which this file includes with `@AGENTS.md`. `rzm init` keeps it there; do not copy it here."
 
+// A CLAUDE.md that rzm init creates starts with the include, because Claude Code
+// stops reading AGENTS.md once a CLAUDE.md exists. claudeDefaultHeader starts one
+// when AGENTS.md is turned off, and in files older versions created.
+const (
+	claudeIncludeHeader = "@AGENTS.md"
+	claudeDefaultHeader = "# Claude"
+)
+
+// claudeDocIsGenerated reports whether CLAUDE.md is missing or holds nothing
+// outside Rhizome's managed blocks, so no person wrote any of it.
+func claudeDocIsGenerated(content string) bool {
+	s := stripDelimitedBlock(content, managedRhizomeBlockStart, managedRhizomeBlockEnd)
+	s = strings.TrimSpace(stripManagedTemplateBlocksExcept(s, nil))
+	return s == "" || s == claudeDefaultHeader
+}
+
 // sameFile reports whether both paths exist and name one file, through a
 // symbolic or hard link.
 func sameFile(a, b string) bool {
@@ -31,16 +47,12 @@ func sameFile(a, b string) bool {
 	return err == nil && os.SameFile(ai, bi)
 }
 
-// claudeDocIncludesAgentsMd reports whether CLAUDE.md pulls AGENTS.md in through
-// a Claude Code `@` include line, so its guidance is already in context. Lines
+// includesAgentsMd reports whether a CLAUDE.md pulls AGENTS.md in through a
+// Claude Code `@` include line, so its guidance is already in context. Lines
 // inside fenced code or HTML comments are examples, not includes.
-func claudeDocIncludesAgentsMd(claudePath string) bool {
-	content, err := os.ReadFile(claudePath)
-	if err != nil {
-		return false
-	}
+func includesAgentsMd(content string) bool {
 	fence, inComment := "", false
-	for _, line := range strings.Split(string(content), "\n") {
+	for _, line := range strings.Split(content, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if inComment {
 			if strings.Contains(trimmed, "-->") {

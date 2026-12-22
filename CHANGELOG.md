@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- `rzm init` no longer hides a team's rules from Claude Code. Claude stops reading `AGENTS.md` once a `CLAUDE.md` exists, so the `CLAUDE.md` that init creates now includes `AGENTS.md`. Rerun `rzm init` to fix one an earlier version created; a `CLAUDE.md` you wrote is unchanged.
+- `rzm init` no longer deletes text after a mention of an old Rhizome heading in `AGENTS.md` or `CLAUDE.md`.
+- Agentic Engineering status no longer reads "Approval pending" as an approved plan or suggests work from an archived effort. It no longer calls a pull request ready while another effort in it is open, says checks pass when none were reported, or credits a pushed commit's checks to later local work.
+- `rzm tasks start` now applies a task's `deny` list in Claude Code, and refuses to start the task in Codex, which cannot enforce it.
+
 ## [v0.60.0] - 2026-12-21
 
 - Large vaults are faster: tables and boards load only the rows on screen, tabs, records, and large folders open sooner, and small edits no longer recheck the whole vault. Queries for list items, references, and tags are faster too.

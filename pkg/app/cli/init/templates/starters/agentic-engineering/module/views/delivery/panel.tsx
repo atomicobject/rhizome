@@ -136,7 +136,7 @@ function EffortContext({ ctx, path }: { ctx: Context; path: string }) {
         {effort.id} · {position?.label ?? effort.status}
       </p>
       <div className="aep-gates">
-        <GateTrack gates={gateTrack(effort, ctx)} next />
+        <GateTrack gates={gateTrack(effort, ctx)} next={position?.key !== "archived"} />
       </div>
     </>
   );

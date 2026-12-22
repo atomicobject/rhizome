@@ -12,7 +12,8 @@
 import { approvalStated, checklistCounts, parseFrontmatter, readFrozenScope, sectionText, sectionTexts } from '../views/delivery/lib/model.mjs';
 import { EFFORTS_DIR, SPECS_DIR, cache, catFile, defaultBranch, git, isGitRepo, isMain, lastLine, parseTree, run, runAction } from './lib/git.mjs';
 
-const CACHE_VERSION = 8;
+// Bump when parsing or the approval reading changes: parsed records are cached by blob.
+const CACHE_VERSION = 9;
 const PR_LIMIT = 200;
 const STALE_LIMIT = 10;
 const FAILING = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE']);

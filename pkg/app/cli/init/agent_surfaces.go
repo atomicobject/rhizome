@@ -100,13 +100,17 @@ func planAgentSurfaces(projectRoot string, harnesses AgentHarnesses, section str
 	// the second write replace a block the AGENTS.md decision kept.
 	claudeIsAgentsMd := !harnesses.AgentsMdDisabled && sameFile(filepath.Join(projectRoot, "AGENTS.md"), filepath.Join(projectRoot, "CLAUDE.md"))
 	if harnesses.HasClaude && !claudeIsAgentsMd {
-		claudeBlocks := blocks
+		claude, _, err := readIfExists(filepath.Join(projectRoot, "CLAUDE.md"))
+		if err != nil {
+			return err
+		}
+		header, claudeBlocks := claudeDefaultHeader, blocks
 		// WHY: Claude Code inlines an `@AGENTS.md` include, so a full managed
 		// block in both files puts the same guidance in context twice per turn.
-		if !harnesses.AgentsMdDisabled && claudeDocIncludesAgentsMd(filepath.Join(projectRoot, "CLAUDE.md")) {
-			claudeBlocks = []managedDocBlock{{key: "rhizome", content: claudeAgentsMdPointer}}
+		if !harnesses.AgentsMdDisabled && (includesAgentsMd(string(claude)) || claudeDocIsGenerated(string(claude))) {
+			header, claudeBlocks = claudeIncludeHeader, []managedDocBlock{{key: "rhizome", content: claudeAgentsMdPointer}}
 		}
-		plan.docs = append(plan.docs, generatedDoc{rel: "CLAUDE.md", header: "# Claude", blocks: claudeBlocks, preserve: preserved})
+		plan.docs = append(plan.docs, generatedDoc{rel: "CLAUDE.md", header: header, blocks: claudeBlocks, preserve: preserved})
 	}
 
 	commands, err := renderCommandTemplates()

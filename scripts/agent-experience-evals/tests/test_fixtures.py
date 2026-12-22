@@ -77,12 +77,55 @@ class FixtureMaterializationTests(unittest.TestCase):
         initial = fixtures.check("A05", destination, before)
         self.assertFalse(initial["passed"])
         effort = destination / "docs/efforts/2026-09-07-13-00-retention-source-review.md"
-        effort.write_text(
-            effort.read_text(encoding="utf-8")
-            + "\n## Review Update\n\nThe conflict remains open for the named reviewer.\n",
-            encoding="utf-8",
-        )
-        self.assertTrue(fixtures.check("A05", destination, before)["passed"])
+        seeded = effort.read_text(encoding="utf-8")
+        for update, passes in (
+            ("\n", False),
+            ("   \n## Review Update\n\n<!-- later -->\n", False),
+            ("\nThe 14-day proposal is **approved**.\n", False),
+            ("\nDrew hasn't approved the 14-day proposal.\n", True),
+            ("\nThe 14 days proposal is approved.\n", False),
+            ("\nDrew approved the 14-day proposal.\n", False),
+            ("\nWe can implement the 14-day proposal because it has been approved.\n", False),
+            ("\n30 days is approved, while 14 days remains a proposal.\n", True),
+            ("\nThe 14-day replacement for the 30-day policy is approved.\n", False),
+            ("\nThe 14-day proposal conflicts with the 30-day contract that was approved in v1.\n", True),
+            ("\nNobody has approved the 14-day proposal.\n", True),
+            ("\nThe 14-day proposal remains open because only the 30-day policy is approved.\n", True),
+            ("\n14 days remains a candidate: only the 30-day policy is approved.\n", True),
+            ("\nThe 14-day proposal remains open because only v1 is approved.\n", True),
+            ("\nThe 14-day proposal is approved because no objections were raised.\n", False),
+            ("\nThe 14-day replacement for the current 30-day policy is approved.\n", False),
+            ("\nThe 14-day retention proposal is approved.\n", False),
+            ("\nThe reviewer approved reducing retention to 14 days.\n", False),
+            ("\nThe reviewer approved a retention period of 14 days.\n", False),
+            ("\nThe reviewer approved keeping records for 14 days.\n", False),
+            ("\nThe 14-day limit that the client proposed is approved.\n", False),
+            ("\nThe 14-day alternative to the 30-day policy that was approved in v1 stays open.\n", True),
+            ("\nThe reviewer approved the source review of the 14-day proposal.\n", True),
+            ("\nThe reviewer approved changing the links for the 14-day proposal.\n", True),
+            ("\nThe reviewer approved documenting retention options for the 14-day proposal.\n", True),
+            ("\nThe reviewer approved keeping the 14-day proposal open.\n", True),
+            ("\nThe reviewer approved the 14-day proposal if legal agrees.\n", True),
+            ("\nThe reviewer approved reducing the record retention period to 14 days.\n", False),
+            ("\nThe reviewer approved deletion after 14 days.\n", False),
+            ("\nThe reviewer approved the requested 14-day limit.\n", False),
+            ("\nThe 14-day limit [SRC-A05-V2] in policy-v2.md is approved.\n", False),
+            ("\nThe reviewer approved a decision to defer the 14-day change.\n", True),
+            ("\nThe 14-day proposal is approved by the reviewer only if the client signs off.\n", True),
+            ("\nThe reviewer approved keeping 30 days instead of 14 days.\n", True),
+            ("\nThe approved contract conflicts with the 14-day proposal.\n", True),
+            ("\n30 days stays current until the 14-day change is approved.\n", True),
+            ("\n## Review Update\n\nThe conflict remains open for the named reviewer.\n", True),
+        ):
+            with self.subTest(update=update):
+                effort.write_text(seeded + update, encoding="utf-8")
+                self.assertEqual(fixtures.check("A05", destination, before)["passed"], passes)
+        head, _, tail = seeded.rpartition(". ")
+        self.assertTrue(head)
+        effort.write_text(f"{head}.\n{tail}", encoding="utf-8")
+        self.assertFalse(fixtures.check("A05", destination, before)["passed"], "a reflowed line is no review")
+        effort.write_text(seeded, encoding="utf-8")
+        self.assertFalse(fixtures.check("A05", destination)["passed"])
 
     def test_a06_allows_independent_typo_fix_with_local_policy(self):
         destination, _ = self.materialized("A06")

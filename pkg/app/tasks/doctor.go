@@ -291,7 +291,7 @@ func (p *harnessProbe) harnessChecks(ctx context.Context, def Definition) []Doct
 	if len(def.Deny) > 0 {
 		deny := DoctorCheck{Check: CheckDeny, OK: true, Detail: fmt.Sprintf("%s refuses %s", kind, strings.Join(def.Deny, ", "))}
 		if !enforcesDeny(kind) {
-			deny.OK, deny.Detail = false, fmt.Sprintf("%s cannot enforce deny; use Claude Code for this task or remove deny", kind)
+			deny.OK, deny.Detail = false, cannotEnforceDeny(kind)
 		}
 		checks = append(checks, deny)
 	}

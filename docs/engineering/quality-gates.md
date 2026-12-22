@@ -12,7 +12,7 @@ During editing and before committing a scoped branch, run `make check-changed` (
 | Fast checks | broad static verification across every surface | `make check-fast` (gofmt, `go-analysis` which runs `govet` inside `golangci-lint`, file-size ratchet, repository content, Greptile config, web lint and typechecks) |
 | Focused tests | changed package or bug fix | `go test -tags fts5 ./pkg/<path>/...` or the same for `./cmd/...`; the Makefile reuses Go's shared `GOCACHE` when writable and falls back to repo-local `.gocache` in restricted sandboxes (sandboxed agents can set `GOCACHE=$PWD/.gocache` explicitly) |
 | Pre-commit verification | full repo-wide non-race verification before committing cross-cutting changes | `make check` (`check-fast` plus all Go unit tests without the race detector, credential checks, team API checks, and web unit tests) |
-| Full verification | CI runs it on every pull request and is the merge gate. Run it locally before a release, before effort closure without a pull request, or when a change touches concurrency, the vault runtime, or indexing | `make check-full` (adds race-enabled unit tests, `web-models`, prebuilt-binary integration tests, and benchmark contracts) |
+| Full verification | CI runs the parts a pull request's files affect, and all of it on `main`; the `CI` status is the merge gate. Run it locally before a release, before effort closure without a pull request, or when a change touches concurrency, the vault runtime, or indexing | `make check-full` (adds race-enabled unit tests, `web-models`, prebuilt-binary integration tests, and benchmark contracts) |
 | Starter script tests | changes to starter Node scripts or starter fixtures | `make test-starter-scripts` |
 | Web state-machine models | changes to pane, tab, route, or search state machines | `make web-models` |
 | Documentation validation | changed Markdown, docs, or agent guidance | `./scripts/rzm validate` (`rzm validate fix` auto-fixes safe findings); `./scripts/rzm validate frozen-scope-drift` when specs or efforts changed |
@@ -25,6 +25,8 @@ During editing and before committing a scoped branch, run `make check-changed` (
 | Repository content contracts | changes to shipped guidance, recipes, or repository schemas | `make test-content` runs the explicitly tagged content suite; package unit tests use synthetic fixtures |
 
 ## Safe to run without asking
+
+`.claude/settings.json` denies Claude the actions a mistake cannot undo: reading local credentials, forced pushes, pushes to `main`, `--admin` merges, and deleting the repository or a release. `--force-with-lease` on a branch stays allowed. The rules match common spellings, so they catch slips and are not a security boundary.
 
 For a fresh checkout, run `mise install` for the pinned Go, Node, and credential scanner, then `cd web && npm ci && npx playwright install chromium webkit`. Return to the repository root. `make verify` establishes a full baseline when one is needed; choose an individual task's required checks from the table above. Reuse an installation only in the same checkout when its lockfile, runtime version, and installed dependencies are known unchanged since the successful install; otherwise reinstall. Enable commit checks with `make hooks-setup` before committing. `make verify` builds the CLI used by runtime fixtures and orders the gates, while preserving parallel checks inside `check-full`. Do not run another build or verification command in the same checkout concurrently: E2E rebuilds the assets that Go embeds.
 

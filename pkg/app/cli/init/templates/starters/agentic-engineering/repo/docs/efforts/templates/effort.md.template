@@ -25,7 +25,7 @@ governing-specs: {{governing_specs_yaml}}
 
 ## Plan
 
-<!-- The current-state gaps, owning modules and contracts, delivery batches with exit evidence, tests, documentation, and validation. When a person approves the plan, add a Plan Approval section after this one with their name, their words, the date, and the plan revision. -->
+<!-- The current-state gaps, owning modules and contracts, delivery batches with exit evidence, tests, documentation, and validation. When a person approves the plan, add a Plan Approval section after this one that starts "Approved by <name> on <date>", then gives their words and the plan revision. -->
 
 ## Decisions
 

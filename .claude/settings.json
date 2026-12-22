@@ -2,6 +2,20 @@
   "permissions": {
     "allow": [
       "Bash(make build:*)"
+    ],
+    "deny": [
+      "Read(**/.env)",
+      "Read(**/.codex/auth.json)",
+      "Bash(git push --force *)",
+      "Bash(git push * --force)",
+      "Bash(git push * --force *)",
+      "Bash(git push -f *)",
+      "Bash(git push * -f)",
+      "Bash(git push * main)",
+      "Bash(git push * *:main)",
+      "Bash(gh pr merge *--admin*)",
+      "Bash(gh repo delete *)",
+      "Bash(gh release delete *)"
     ]
   },
   "sandbox": {

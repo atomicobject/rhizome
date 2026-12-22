@@ -44,6 +44,8 @@ def score_run(run: dict[str, Any], review: dict[str, Any] | None = None) -> dict
 def compare(left: list[dict[str, Any]], right: list[dict[str, Any]]) -> dict[str, Any]:
     left_by_case = {item["case_id"]: item for item in left}
     right_by_case = {item["case_id"]: item for item in right}
+    if len(left_by_case) < len(left) or len(right_by_case) < len(right):
+        raise ValueError("compare takes one run per case; a repeated case would hide the earlier attempt")
     pairs = []
     for case_id in sorted(left_by_case.keys() | right_by_case.keys()):
         first, second = left_by_case.get(case_id), right_by_case.get(case_id)

@@ -2,11 +2,38 @@ package tasks
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
 )
+
+func TestPlanStartCarriesDenyOrRefuses(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t, map[string]string{"look.yml": "name: Look\nevery: 1d\ndeny: [WebFetch, \"Bash(git push:*)\"]\nprompt: Look around.\n"})
+	svc := newService(t, dir, resolvingAgent{fakeAgent: &fakeAgent{}, kind: harness.KindClaude, driver: &listingHarness{}}, "")
+	ctx := context.Background()
+	if _, err := svc.RunDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	item := taskItems(mustState(t, svc), "look")[0]
+	plan, err := svc.PlanStart(ctx, item.ID, harness.KindClaude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"claude", "--disallowedTools", "WebFetch", "Bash(git push:*)", "--worktree"}; !slices.Equal(plan.Argv[:5], want) || plan.Argv[6] != plan.Prompt {
+		t.Fatalf("expected %q before the worktree name and prompt, got %q", want, plan.Argv)
+	}
+	if _, err := svc.PlanStart(ctx, item.ID, harness.KindCodex); err == nil || !strings.Contains(err.Error(), "cannot enforce deny") {
+		t.Fatalf("codex cannot refuse a tool, so its start must fail, got %v", err)
+	}
+	// Printing or copying a prompt starts no harness; the prompt states the limit.
+	printed, err := svc.PlanStart(ctx, item.ID, "")
+	if err != nil || !strings.Contains(printed.Prompt, "must not use these tools: WebFetch, Bash(git push:*).") {
+		t.Fatalf("expected the printed prompt to name the denied tools, got %v\n%s", err, printed.Prompt)
+	}
+}
 
 func TestPlanStartBuildsTheHarnessCommandWithoutChangingAnything(t *testing.T) {
 	t.Parallel()

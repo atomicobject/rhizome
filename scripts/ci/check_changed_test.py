@@ -172,13 +172,35 @@ class GitDiscoveryTest(unittest.TestCase):
             packages=FAKE,
         )
         mod_steps = [s for s in steps if s.name.startswith("cloudproto-")]
-        self.assertEqual([s.name for s in mod_steps], ["cloudproto-cloudserver"])
+        self.assertEqual([s.name for s in mod_steps], ["cloudproto-aws/cloudserver"])
         self.assertEqual(mod_steps[0].cwd, "tools/cloudproto/aws/cloudserver")
         self.assertIn("-race", mod_steps[0].command)
+        relay = "tools/cloudproto/aws/relay"
+        self.assertEqual(cc.affected_cloudproto_modules([f"{relay}/pooled_test.go"]), [relay])
+        aws = "tools/cloudproto/aws"
         self.assertEqual(
-            cc.affected_cloudproto_modules(["pkg/fileio/atomic.go"]),
-            ["cloudserver", "modelbroker", "nitropool"],
+            cc.affected_cloudproto_modules([f"{aws}/direct/validate.go"]),
+            [f"{aws}/{m}" for m in ("cloudserver", "cloudsplit", "direct", "experiment", "nitropool")],
         )
+        self.assertIn(relay, cc.affected_cloudproto_modules(["pkg/fileio/atomic.go"]))
+        self.assertIn(f"{aws}/cloudsplit", cc.affected_cloudproto_modules(["pkg/markdownsyntax/x.go"]))
+        self.assertEqual(cc.affected_cloudproto_modules(["docs/x.md"]), [])
+        shared = "tools/cloudproto/internal/modelcall/client.go"
+        self.assertIn(f"{aws}/modelbroker", cc.affected_cloudproto_modules([f"{relay}/pooled_test.go", shared]))
+
+    def test_cloudproto_modules_follow_the_working_tree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            for name in ("kept", "deleted"):
+                mod = Path(tmp, "tools/cloudproto/aws", name)
+                mod.mkdir(parents=True)
+                (mod / "go.mod").write_text(f"module {name}\n")
+            subprocess.run(["git", "-C", tmp, "add", "-A"], check=True)
+            Path(tmp, "tools/cloudproto/aws/deleted/go.mod").unlink()
+            new = Path(tmp, "tools/cloudproto/aws/new")
+            new.mkdir()
+            (new / "go.mod").write_text("module new\n")
+            self.assertEqual(cc.cloudproto_modules(tmp), ["tools/cloudproto/aws/kept", "tools/cloudproto/aws/new"])
 
 
 if __name__ == "__main__":
