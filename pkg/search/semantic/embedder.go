@@ -124,8 +124,15 @@ func (e *QueryEmbedder) compute(ctx context.Context, text string) (QueryEmbeddin
 	return result, nil
 }
 
-// embedOnce embeds a single text and returns the embedding.
+// embedOnce embeds a single text and returns the embedding, from memory when
+// the provider is a RecentQueries that has it.
 func embedOnce(ctx context.Context, provider embeddings.Provider, text string) (embeddings.Embedding, error) {
+	recent, _ := provider.(*RecentQueries)
+	if recent != nil {
+		if vector, ok := recent.get(text); ok {
+			return vector, nil
+		}
+	}
 	indexingperf.AddCount(ctx, indexingperf.ProviderCalls, 1)
 	vecs, err := provider.EmbedTexts(ctx, []string{text})
 	if err != nil {
@@ -133,6 +140,9 @@ func embedOnce(ctx context.Context, provider embeddings.Provider, text string) (
 	}
 	if len(vecs) != 1 {
 		return nil, fmt.Errorf("unexpected vector count: want 1, got %d", len(vecs))
+	}
+	if recent != nil {
+		recent.put(text, vecs[0])
 	}
 	return vecs[0], nil
 }

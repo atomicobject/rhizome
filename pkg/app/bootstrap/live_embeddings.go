@@ -15,6 +15,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	embsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 	"github.com/atomicobject/rhizome/pkg/embedindex"
+	"github.com/atomicobject/rhizome/pkg/search/semantic"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
@@ -75,7 +76,7 @@ func (rt *LiveRuntime) initCodeEmbeddings(intelStore *semdb.Store) {
 			}
 			return
 		}
-		rt.codeEmbProvider.Store(&codeProvider)
+		rt.publishCodeProvider(codeProvider)
 		return
 	}
 	codeEmbStore, err := rt.openCodeEmbeddingsStoreForServe(ctxReady, codeEmbCfg.IndexPath, codeProvider, meta, intelStore)
@@ -93,12 +94,28 @@ func (rt *LiveRuntime) initCodeEmbeddings(intelStore *semdb.Store) {
 
 	codeEmbStore.SetWriteMu(&rt.sharedWriteMu)
 	rt.codeEmbStore.Store(codeEmbStore)
-	rt.codeEmbProvider.Store(&codeProvider)
+	rt.publishCodeProvider(codeProvider)
 	rt.addCloser(func() {
 		if err := codeEmbStore.Close(); err != nil {
 			rt.recordDiagnostic(slog.LevelWarn, "code_embeddings.close_failed", err)
 		}
 	})
+}
+
+func (rt *LiveRuntime) publishNoteProvider(provider embeddings.Provider) {
+	rt.noteProvider.Store(&provider)
+	rt.noteQueries.Store(semantic.NewRecentQueries(provider))
+}
+
+// publishCodeProvider shares the note side's query memory when both embed with
+// the same model, so one search sends its text once.
+func (rt *LiveRuntime) publishCodeProvider(provider embeddings.Provider) {
+	rt.codeEmbProvider.Store(&provider)
+	noteCfg, codeCfg, queries := rt.embCfg.Load(), rt.codeEmbCfg.Load(), rt.noteQueries.Load()
+	if queries == nil || noteCfg == nil || codeCfg == nil || !queryEmbeddingConfigsCompatible(*noteCfg, *codeCfg) {
+		queries = semantic.NewRecentQueries(provider)
+	}
+	rt.codeQueries.Store(queries)
 }
 
 func queryEmbeddingConfigsCompatible(note, code embeddings.Config) bool {

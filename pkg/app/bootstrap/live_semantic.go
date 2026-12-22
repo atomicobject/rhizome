@@ -116,7 +116,7 @@ func (rt *LiveRuntime) initPhase2Semantic() {
 
 	store.SetWriteMu(&rt.sharedWriteMu)
 	rt.noteIndex.Store(store)
-	rt.noteProvider.Store(&provider)
+	rt.publishNoteProvider(provider)
 	rt.embCfg.Store(&embCfg)
 	rt.addCloser(func() {
 		if err := store.Close(); err != nil {

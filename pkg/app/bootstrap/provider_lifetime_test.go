@@ -75,8 +75,9 @@ func TestLiveRuntimeClosesCachedProviders(t *testing.T) {
 				_, codeProvider := rt.CodeEmbeddings()
 				require.NotNil(t, rt.NoteProvider())
 				require.NotNil(t, codeProvider)
+				require.Same(t, rt.NoteProvider(), codeProvider, "one model embeds a query once for notes and code")
+				require.NotSame(t, rt.NoteProvider(), *rt.noteProvider.Load(), "indexing keeps out of the query memory")
 				if queryOnly {
-					require.Same(t, rt.NoteProvider(), codeProvider)
 					// Only the shared provider cache and existing Intel reader.
 					require.Eventually(t, func() bool { return providerDatabaseOwners() == before+2 }, 3*time.Second, 10*time.Millisecond)
 				}
