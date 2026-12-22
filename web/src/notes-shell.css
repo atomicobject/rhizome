@@ -80,6 +80,23 @@
   min-width: min(48%, 480px);
 }
 
+/* The editing bar takes much of the line. The other pages go behind "More", so
+   the open notes keep their names. */
+.notes-shell__tabs-row:has(.ontology-edit-bar) > .notes-shell__note-tools:not([hidden]) {
+  min-width: 190px;
+}
+
+/* Review has the counts, and a Save that is off says there is nothing to save. */
+@media (max-width: 1240px) {
+  .notes-shell__tabs-row
+    :is(
+      .ontology-edit-bar__stats:not(:has(.ontology-edit-bar__conflicts)),
+      .ontology-edit-bar__actions > .ontology-edit-bar__hint
+    ) {
+    display: none;
+  }
+}
+
 .notes-shell__note-tools:not(:has(> :not([hidden]))),
 .notes-shell__frame--solo .notes-shell__note-tools {
   display: none;
@@ -245,6 +262,10 @@
 
 .notes-tab:not(.is-active):hover {
   color: var(--text);
+}
+
+.notes-tab.is-active:not(.notes-tab--pinned-home) {
+  min-width: 160px;
 }
 
 .notes-tab.is-active {
