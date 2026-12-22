@@ -77,7 +77,7 @@ func TestWatcherCancellationBeforeMarkPreservesScope(t *testing.T) {
 	require.ElementsMatch(t, []string{"first.md", "second.md"}, processed, "retry must keep the interrupted scope")
 }
 
-func TestWatcherCancellationAfterMarkKeepsCoarseRecovery(t *testing.T) {
+func TestWatcherCancellationAfterMarkRecoversOnlyItsOwnPaths(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	for _, path := range []string{"changed.md", "untouched.md"} {
@@ -110,7 +110,7 @@ func TestWatcherCancellationAfterMarkKeepsCoarseRecovery(t *testing.T) {
 	retry := w.processOwnershipBatch()
 	watcherJobTerminal(t, retry)
 	require.NoError(t, retry.Err())
-	require.ElementsMatch(t, []string{"changed.md", "untouched.md"}, processed)
+	require.Equal(t, []string{"changed.md"}, processed)
 }
 
 func TestWatcherStructuralErrorsStillTriggerFullResync(t *testing.T) {

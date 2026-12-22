@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"sort"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/codeintel"
 	"github.com/atomicobject/rhizome/pkg/app/noteownership"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
+	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	sqlite "github.com/atomicobject/rhizome/pkg/store"
 )
@@ -101,6 +103,12 @@ func Discover(ctx context.Context, request Request, store *sqlite.Store) (result
 		return d, err
 	}
 	d.Recovery = pending || unready
+	if d.Recovery && !request.ForceMetadata && !request.ForceFullScope && !anchors.IsForceReindex(ctx) {
+		d.interrupted, d.scopedRecovery, err = store.InterruptedScope(ctx)
+		if err != nil {
+			return d, err
+		}
+	}
 	if pending {
 		indexingperf.AddCount(ctx, indexingperf.OwnershipPendingReconciliation, 1)
 		event(ctx, "reconciliation.pending", "unfinished_structural_work", slog.Int64("generation", generation))
@@ -141,17 +149,43 @@ func Discover(ctx context.Context, request Request, store *sqlite.Store) (result
 	for _, c := range d.Snapshot.OwnershipChangeCandidates() {
 		d.affected[c.Path.String()] = struct{}{}
 	}
-	if pending || unready {
-		for _, c := range d.Snapshot.Candidates() {
-			if c.Present {
-				d.affected[c.Path.String()] = struct{}{}
-			}
+	if d.scopedRecovery {
+		for _, path := range d.interrupted {
+			d.affected[path] = struct{}{}
 		}
+	} else if d.Recovery {
+		d.affectEveryCandidate()
 	}
 	if d.FullDiscovery {
 		err = d.captureBaseline(ctx, request, store)
 	}
 	return d, err
+}
+
+func (d *Discovery) affectEveryCandidate() {
+	for _, c := range d.Snapshot.Candidates() {
+		if c.Present {
+			d.affected[c.Path.String()] = struct{}{}
+		}
+	}
+}
+
+// affectChangedCode adds the code files the interrupted run did not cover: those
+// edited since, and callers whose call edges it left stale. Recovery observes
+// every note already.
+func (d *Discovery) affectChangedCode(ctx context.Context, formats noteformat.Runtime, store *sqlite.Store) error {
+	skip := maps.Clone(d.affected)
+	for _, c := range d.Snapshot.PresentNoteCandidates() {
+		skip[c.Path.String()] = struct{}{}
+	}
+	scan, err := detectChangedPaths(ctx, d.Snapshot, d.baseline, formats, store, skip)
+	if err != nil {
+		return err
+	}
+	for _, path := range scan.changedPaths {
+		d.affected[path] = struct{}{}
+	}
+	return nil
 }
 
 func (d *Discovery) captureBaseline(ctx context.Context, request Request, store *sqlite.Store) error {

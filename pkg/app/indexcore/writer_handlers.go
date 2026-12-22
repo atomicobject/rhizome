@@ -19,7 +19,12 @@ func BindWriterHandlers(handlers indexwriter.Handlers, service *anchors.Service,
 		}
 		return store.SetReverseIndexVersion(ctx, anchors.ReverseIndexVersion)
 	}
-	handlers.ApplyCodeIndexBatch = service.ApplyCodeIndexBatch
+	handlers.ApplyCodeIndexBatch = func(ctx context.Context, works []anchors.CodeIndexWork) error {
+		if err := markCallersStale(ctx, service, store, works); err != nil {
+			return err
+		}
+		return service.ApplyCodeIndexBatch(ctx, works)
+	}
 	handlers.ApplyNoteIndexBatch = service.ApplyNoteIndexBatch
 	handlers.ApplyOwnershipTransitions = func(ctx context.Context, transitions []semdb.OwnershipTransition) (result semdb.OwnershipTransitionResult, err error) {
 		err = indexingperf.RunPhase(ctx, "ownership_transition", func(ctx context.Context) error {
@@ -93,4 +98,25 @@ func BindWriterHandlers(handlers indexwriter.Handlers, service *anchors.Service,
 		return nil
 	}
 	return handlers
+}
+
+// markCallersStale records which files call the definitions a batch changes. It
+// must commit first: reparsing the changed files after an interruption finds
+// their definitions already current, so nothing else would name the callers.
+func markCallersStale(ctx context.Context, service *anchors.Service, store *semdb.Store, works []anchors.CodeIndexWork) error {
+	var deltas anchors.DefDeltaAccumulator
+	for _, work := range works {
+		deltas.Add(work.DefDeltas)
+	}
+	if !deltas.HasChanges() {
+		return nil
+	}
+	if _, scoped, err := store.InterruptedScope(ctx); err != nil || !scoped {
+		return err
+	}
+	plan, err := service.PlanCallEdgeRebuildForDefDeltas(ctx, nil, deltas.Finalize())
+	if err != nil {
+		return err
+	}
+	return store.MarkCallEdgesStale(ctx, plan.Paths)
 }

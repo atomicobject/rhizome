@@ -21,7 +21,7 @@ type ingestCandidateSet struct {
 	unchangedNotes int
 }
 
-func ingestCandidates(snapshot noteownership.Snapshot, plan noteownership.TransitionPlan, affected, fatal map[string]struct{}, upgrades projectionUpgrades, onlyAffected bool) ingestCandidateSet {
+func ingestCandidates(snapshot noteownership.Snapshot, plan noteownership.TransitionPlan, affected, fatal map[string]struct{}, upgrades projectionUpgrades, onlyAffectedCode, onlyAffectedNotes bool) ingestCandidateSet {
 	set := ingestCandidateSet{sources: map[paths.NotePath]noteformat.AuthoredSource{}}
 	for _, c := range snapshot.Candidates() {
 		if !c.Present {
@@ -29,7 +29,7 @@ func ingestCandidates(snapshot noteownership.Snapshot, plan noteownership.Transi
 		}
 		_, force := affected[c.Path.String()]
 		if c.Owner == notediscovery.Code {
-			if onlyAffected && !force {
+			if onlyAffectedCode && !force {
 				set.unchangedCode++
 				continue
 			}
@@ -47,7 +47,7 @@ func ingestCandidates(snapshot noteownership.Snapshot, plan noteownership.Transi
 				delete(set.sources, paths.NotePath(c.Path))
 				continue
 			}
-			if onlyAffected && !force {
+			if onlyAffectedNotes && !force {
 				set.unchangedNotes++
 				continue
 			}

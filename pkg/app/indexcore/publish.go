@@ -64,6 +64,15 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	hasRecoveryDebt := d.Recovery
 	hasReadyDerivedDebt := d.FullDiscovery && (d.GraphRecovery || d.CodeRecovery || d.NotesRecovery || d.OntologyRecovery)
 	forceFullScope := hasRecoveryDebt || request.ForceFullScope || request.ForceMetadata || request.ForceOntology || reparseCode || stamps.scopeConfigChanged
+	if d.scopedRecovery && (reparseCode || stamps.scopeConfigChanged) {
+		d.scopedRecovery = false
+		d.affectEveryCandidate()
+	}
+	if d.scopedRecovery {
+		if err := d.affectChangedCode(ctx, runtime, store); err != nil {
+			return result, err
+		}
+	}
 	ontologyCurrent := false
 	var extraTouches []sqlite.NoteSourceTouch
 	var directSavedPaths []string
@@ -131,11 +140,11 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 				marked[p] = struct{}{}
 			}
 		}
-		needOntologyGlobal := d.FullDiscovery && !forceFullScope && !ontologyCurrent && !markedOntologyGlobal
+		needOntologyGlobal := d.FullDiscovery && (!forceFullScope && !ontologyCurrent || d.scopedRecovery) && !markedOntologyGlobal
 		if len(newPaths) == 0 && len(tickets) > 0 && !needOntologyGlobal {
 			return nil
 		}
-		fullScope := forceFullScope || request.ForceOntology
+		fullScope := (forceFullScope || request.ForceOntology) && !d.scopedRecovery
 		if fullScope {
 			markedGlobal = true
 			markedNoteGlobal = true
@@ -316,7 +325,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		metadata = &notemeta.MetadataDelta{State: state}
 	}
 	onlyAffectedIngest := d.FullDiscovery && !forceFullScope && !reparseCode
-	candidateSet := ingestCandidates(d.Snapshot, plan, d.affected, fatal, upgrades, onlyAffectedIngest)
+	candidateSet := ingestCandidates(d.Snapshot, plan, d.affected, fatal, upgrades, onlyAffectedIngest || d.scopedRecovery, onlyAffectedIngest)
 	codeCandidates, noteCandidates, sources := candidateSet.code, candidateSet.notes, candidateSet.sources
 	if reparseCode {
 		for i := range codeCandidates {
@@ -410,7 +419,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	if request.ForceOntology {
 		ontologyChanged = noteStrings(d.CompleteNotePaths())
 	}
-	extraCodePlan, err := extraDerivedCodeScopes(ctx, service, store, anchorLinks, result.Code, retiredCode, result.Notes.ChangedPaths, result.Notes.DeletedPaths, tickets, markedGlobal, d.Recovery)
+	extraCodePlan, err := extraDerivedCodeScopes(ctx, service, store, anchorLinks, result.Code, retiredCode, result.Notes.ChangedPaths, result.Notes.DeletedPaths, tickets, markedGlobal, d.Recovery && !d.scopedRecovery)
 	if err != nil {
 		return result, err
 	}
@@ -425,7 +434,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 			tickets[w.DerivedScope] = w
 		}
 	}
-	if err := writer.SubmitStructuralFinalize(ctx, indexwriter.StructuralFinalize{ChangedCodePaths: mergePaths(result.Code.IndexedPaths, retiredCode), ChangedCallerPaths: result.Code.ChangedCallerPaths, DefDeltas: result.Code.DefDeltas, PlannedCallEdgePaths: extraCodePlan.plannedCallEdgePaths, HasPlannedCallEdgePaths: extraCodePlan.hasPlannedCallEdgePaths, AffectedAnchorIDs: d.Reconciliation.AffectedAnchorIDs(), Complete: d.FullDiscovery, RecomputeScopes: result.Code.Indexed > 0 || len(result.Notes.ChangedPaths) > 0 || len(result.Notes.DeletedPaths) > 0 || d.Recovery}); err != nil {
+	if err := writer.SubmitStructuralFinalize(ctx, indexwriter.StructuralFinalize{ChangedCodePaths: mergePaths(result.Code.IndexedPaths, retiredCode, d.interrupted), ChangedCallerPaths: result.Code.ChangedCallerPaths, DefDeltas: result.Code.DefDeltas, PlannedCallEdgePaths: extraCodePlan.plannedCallEdgePaths, HasPlannedCallEdgePaths: extraCodePlan.hasPlannedCallEdgePaths, AffectedAnchorIDs: d.Reconciliation.AffectedAnchorIDs(), Complete: d.FullDiscovery, RecomputeScopes: result.Code.Indexed > 0 || len(result.Notes.ChangedPaths) > 0 || len(result.Notes.DeletedPaths) > 0 || d.Recovery}); err != nil {
 		return result, err
 	}
 	ontologyQueue := newOntologyDeltaDirtyMarker(store, writer, request, result.Notes.ChangedPaths, result.Notes.DeletedPaths, tickets, &markedOntologyGlobal)
@@ -447,6 +456,17 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	ontologyQueue.applyChangedPaths(&result)
 	if err := writer.FlushAndWait(ctx); err != nil {
 		return result, err
+	}
+	if d.scopedRecovery {
+		// The interrupted run may have changed inputs to any file's code context.
+		work, err := writer.SubmitDerivedDirty(ctx, []anchors.DerivedScope{{Kind: anchors.DerivedCode}})
+		if err != nil {
+			return result, err
+		}
+		for _, w := range work {
+			tickets[w.DerivedScope] = w
+		}
+		result.CodeContextGlobalFallback = true
 	}
 	for _, w := range tickets {
 		if w.Path != "" {

@@ -343,7 +343,7 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 			NoteMetadata:     w.noteMetadataIndexer,
 			ForceMetadata:    forceMetadata,
 			ForceOntology:    forceOntology,
-			ForceFullScope:   pending || selectionChanged || forceMetadata || forceOntology,
+			ForceFullScope:   selectionChanged || forceMetadata || forceOntology,
 		}
 		if w.configuration != nil {
 			request.ScopeConfigHash = w.configuration.Local.ScopeConfigHash()

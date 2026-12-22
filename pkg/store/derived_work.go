@@ -60,6 +60,14 @@ func (s *Store) MarkDerivedDirty(ctx context.Context, scopes []anchors.DerivedSc
 	}
 	var work []anchors.DerivedWork
 	err := s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
+		scoped, err := interruptedScopeKnown(ctx, tx)
+		if err != nil {
+			return err
+		}
+		unready, err := hasUnreadyDerivedWork(ctx, tx)
+		if err != nil {
+			return err
+		}
 		kinds := map[anchors.DerivedKind]bool{}
 		for _, scope := range cleaned {
 			kinds[scope.Kind] = kinds[scope.Kind] || scope.Path == ""
@@ -84,9 +92,45 @@ func (s *Store) MarkDerivedDirty(ctx context.Context, scopes []anchors.DerivedSc
 				return err
 			}
 		}
-		return nil
+		if unready && !scoped || kinds[anchors.DerivedNotes] && kinds[anchors.DerivedCode] {
+			return nil
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO index_metadata(key,value) SELECT ?,CAST(COALESCE(SUM(revision),0) AS TEXT) FROM derived_work_epoch WHERE true ON CONFLICT(key) DO UPDATE SET value=excluded.value`, MetaKeyInterruptedScope)
+		return err
 	})
 	return work, err
+}
+
+// interruptedScopeKnown reports whether every mark since the last settled state
+// names its structural scope. A mark that covers all notes and all code does
+// not, and neither does one from a version that never recorded the revision.
+func interruptedScopeKnown(ctx context.Context, db queryRower) (bool, error) {
+	var known bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM index_metadata WHERE key=? AND value=(SELECT CAST(COALESCE(SUM(revision),0) AS TEXT) FROM derived_work_epoch))`, MetaKeyInterruptedScope).Scan(&known)
+	return known, err
+}
+
+// InterruptedScope returns the paths whose structural rows an interrupted
+// publication may have left incomplete. Callers of the definitions it changed
+// keep call_edges_stale instead. An unknown scope needs coarse recovery.
+func (s *Store) InterruptedScope(ctx context.Context) (paths []string, known bool, err error) {
+	known, err = interruptedScopeKnown(ctx, s.db)
+	if err != nil || !known {
+		return nil, false, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT path FROM derived_work WHERE ready=0 AND path<>'' ORDER BY path`)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, false, err
+		}
+		paths = append(paths, path)
+	}
+	return paths, true, rows.Err()
 }
 
 func (s *Store) ActivateDerivedWork(ctx context.Context, work []anchors.DerivedWork) error {
