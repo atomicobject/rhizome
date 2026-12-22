@@ -141,12 +141,12 @@
   cursor: pointer;
   inset: 0;
   opacity: 0;
+  pointer-events: auto;
 }
 
 .has-checked .configured-view__row [data-row-select],
 .configured-view__row [data-row-select]:focus-visible {
   opacity: 1;
-  pointer-events: auto;
 }
 
 .has-checked .configured-view__row .rz-mark {
@@ -189,7 +189,6 @@
 @media (hover: hover) {
   .configured-view__row:hover [data-row-select] {
     opacity: 1;
-    pointer-events: auto;
   }
 
   .configured-view__row:hover .rz-mark {
@@ -208,13 +207,12 @@
   }
 }
 
-/* A finger has no hover: the mark itself takes the check. */
+/* A finger has no hover: the mark is the target, so it is larger. */
 @media (hover: none) {
   .configured-view__row [data-row-select] {
     width: 22px;
     height: 22px;
     margin: auto -3px;
-    pointer-events: auto;
   }
 
   .configured-view__list .rz-column-head input[type="checkbox"] {
@@ -1371,6 +1369,12 @@ button.configured-card__tag:hover {
 
 /* A phone shows one column at a time, with the edge of the next. */
 @container ledger (max-width: 620px) {
+  /* A blank value would only leave a hole under the title. The open record offers it. */
+  .configured-view__row
+    > .rz-cell:has(.configured-view__scalar-cell:empty, .configured-view__relation-display:empty) {
+    display: none;
+  }
+
   .configured-view__board .rz-sheet {
     scroll-padding-inline: 16px;
     scroll-snap-type: x proximity;

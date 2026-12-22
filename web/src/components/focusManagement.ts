@@ -291,11 +291,15 @@ export function focusRowInView(sheet: HTMLElement | null, id: string | undefined
   window.requestAnimationFrame(() => {
     if (!sheet) return;
     const view = sheet.getBoundingClientRect();
+    const height = (part: string) => sheet.querySelector(part)?.getBoundingClientRect().height ?? 0;
+    // The column heads and the group's band stay over the rows that scroll under them.
+    const top = view.top + height(".rz-column-head") + height(".rz-band");
 
     const shown = [...sheet.querySelectorAll<HTMLElement>("[data-row]")].filter((row) => {
-      const { top, bottom } = row.getBoundingClientRect();
+      const box = row.getBoundingClientRect();
+      const middle = (box.top + box.bottom) / 2;
 
-      return bottom > view.top && top < view.bottom;
+      return middle >= top && middle <= view.bottom;
     });
 
     const row = shown.find((each) => each.dataset.row === id) ?? shown[0];
