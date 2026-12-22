@@ -1,6 +1,7 @@
 // What a framed view adds to the header above it (SET_HEADER_MESSAGE): a
 // subtitle, actions, and a switch, portaled into the enclosing header's slots.
 // Every action is one of the line's quiet tools, wherever the view placed it.
+// A switch placed in the tabs is the page's sections, beside its title.
 // The frame host draws it for the page on screen and sends choices back.
 import { ArrowUpLeft, CircleHelp, Link2, ListFilter, Network, Search } from "lucide-react";
 import { useId } from "react";
@@ -64,6 +65,68 @@ function Switch({
   );
 }
 
+/** The page's own sections as text tabs: one Tab stop, and the arrow keys move and choose. */
+function PageTabs({
+  control,
+  onAction,
+}: {
+  control: NonNullable<ViewHeaderChrome["switch"]>;
+  onAction: Props["onAction"];
+}) {
+  const { options, value } = control;
+  const current = options.findIndex((option) => option.value === value);
+
+  return (
+    <div
+      role="tablist"
+      aria-label={control.label}
+      className="view-tabs"
+      onKeyDown={(event) => {
+        const tabs = [...event.currentTarget.querySelectorAll<HTMLElement>("[role=tab]")];
+        const from = tabs.findIndex((tab) => tab === event.target);
+        const next = nextInRow(event.key, from, tabs.length);
+
+        if (next === null) return;
+        event.preventDefault();
+        tabs[next].focus();
+        onAction(control.id, options[next].value);
+      }}
+    >
+      {options.map((option, index) => (
+        <button
+          key={option.value}
+          type="button"
+          role="tab"
+          aria-selected={index === current}
+          tabIndex={index === Math.max(0, current) ? 0 : -1}
+          onClick={() => onAction(control.id, option.value)}
+        >
+          {option.label}
+          {option.count !== undefined && (
+            <>
+              {" "}
+              <span className="view-header__tab-count">{option.count.toLocaleString()}</span>
+            </>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Where a key moves in a row of `count`, from `from`; null for a key that does not move. */
+function nextInRow(key: string, from: number, count: number) {
+  if (key === "Home") return 0;
+
+  if (key === "End") return count - 1;
+
+  if (key === "ArrowLeft") return (from - 1 + count) % count;
+
+  if (key === "ArrowRight") return (from + 1) % count;
+
+  return null;
+}
+
 /** Draws `header` into the enclosing view header; nothing where there is none. */
 export function ViewHeaderChromePortals({ header, onAction }: Props) {
   const slots = useViewHeaderSlots();
@@ -72,6 +135,8 @@ export function ViewHeaderChromePortals({ header, onAction }: Props) {
   const actions = header.actions ?? [];
   const title = actions.filter((action) => action.place !== "tabs");
   const tabs = actions.filter((action) => action.place === "tabs");
+  const sections = header.switch?.place === "tabs" && slots.tabs ? header.switch : null;
+  const control = sections ? null : header.switch;
 
   return (
     <>
@@ -82,11 +147,14 @@ export function ViewHeaderChromePortals({ header, onAction }: Props) {
           title.map((action) => <Action key={action.id} action={action} onAction={onAction} />),
           slots.tools,
         )}
-      {(tabs.length > 0 || header.switch) &&
+      {sections &&
+        slots.tabs &&
+        createPortal(<PageTabs control={sections} onAction={onAction} />, slots.tabs)}
+      {(tabs.length > 0 || control) &&
         slots.tabTools &&
         createPortal(
           <>
-            {header.switch && <Switch control={header.switch} onAction={onAction} />}
+            {control && <Switch control={control} onAction={onAction} />}
             {tabs.map((action) => (
               <Action key={action.id} action={action} onAction={onAction} />
             ))}

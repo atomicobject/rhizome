@@ -3,7 +3,6 @@
 // Home and End jump to the ends, Enter activates, and the tooltip shows on hover and on focus.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
-import "../charts.css";
 
 type Tip = { text: string; x: number; y: number } | null;
 

@@ -7,6 +7,7 @@ mount:
   hidden: true
 params:
   - { name: tab, kind: string }
+  - { name: record, kind: string }
   - { name: position, kind: string }
   - { name: who, kind: string }
   - { name: group, kind: string }
@@ -16,8 +17,6 @@ params:
   - { name: state, kind: string }
   - { name: cell, kind: string }
   - { name: story, kind: string }
-  - { name: show, kind: string }
-  - { name: list, kind: string }
   - { name: spec, kind: string }
   - { name: only, kind: string }
   - { name: quiet, kind: string }

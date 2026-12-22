@@ -28,6 +28,8 @@ export {
   type PanelRowProps,
 } from "./panel";
 
+export { Masthead, RecordLedger, type MastheadProps } from "./record";
+
 export { Count, Section, SectionBody, sectionStatus, type SectionStatus } from "./section";
 
 export { useLedgerSelection, type LedgerSelection } from "./useLedgerSelection";

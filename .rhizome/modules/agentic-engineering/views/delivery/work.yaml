@@ -15,3 +15,4 @@ params:
   - { name: only, kind: string }
   - { name: quiet, kind: string }
   - { name: changes, kind: string }
+  - { name: record, kind: string }

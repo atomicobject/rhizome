@@ -38,7 +38,8 @@ export type LeafProps = {
   children?: ReactNode;
 };
 
-const isBlank = (value: ReactNode) =>
+/** A fact with no value, which is left out. */
+export const isBlank = (value: ReactNode) =>
   value === undefined ||
   value === null ||
   value === false ||

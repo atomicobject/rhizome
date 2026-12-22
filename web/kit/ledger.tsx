@@ -28,6 +28,7 @@ export {
   LeafItem,
   Ledger,
   Mark,
+  Masthead,
   Names,
   Panel,
   PanelFind,
@@ -35,6 +36,7 @@ export {
   PanelGroup,
   PanelMessage,
   PanelSection,
+  RecordLedger,
   RowAction,
   type LeafFact,
   type LeafProps,
@@ -43,6 +45,7 @@ export {
   type LedgerSelection,
   type MarkFill,
   type MarkKind,
+  type MastheadProps,
 } from "../src/components/ledger";
 
 /** What a row, an action, or a panel row opens: a record, optionally in a named presentation. */
