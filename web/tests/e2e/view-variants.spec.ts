@@ -1,15 +1,13 @@
 import { expect, test } from "./fixtures";
-import { chooseView, expectViewSettled, openViewOptions } from "./workspaceView";
+import { chooseView, expectViewSettled, openViewOptions, recordTitle } from "./workspaceView";
 
 test("moves a board card, reports the staged change, and opens a card", async ({ page }) => {
   await page.goto("/notes?view=e2e.action-items");
   await expect(page.getByRole("heading", { name: "Action Items Editing Fixture" })).toBeVisible();
 
   await chooseView(page, "Board");
-  // An empty value renders as a narrow strip that still takes drops (SPEC-0112), so count both forms.
-  await expect(
-    page.locator(".configured-view__board-column, .configured-view__board-strip-cell"),
-  ).toHaveCount(2);
+  // An empty value is a narrow strip that still takes drops (SPEC-0112), so it counts too.
+  await expect(page.locator(".configured-view__board-column")).toHaveCount(2);
 
   const card = page.locator(".configured-card").first();
   const movedTitle = (await card.locator(".configured-card__title").textContent())?.trim() ?? "";
@@ -21,7 +19,7 @@ test("moves a board card, reports the staged change, and opens a card", async ({
 
   const sourceLabel = (await sourceColumn.getAttribute("aria-label")) ?? "";
   expect(sourceLabel).toMatch(/ column$/);
-  await card.focus();
+  await recordTitle(card).focus();
   await page.keyboard.press("m");
   const targetLabel = (await page.getByRole("menuitem").first().textContent())?.trim() ?? "";
   expect(targetLabel).not.toBe("");
@@ -49,7 +47,7 @@ test("moves a board card, reports the staged change, and opens a card", async ({
   await expectViewSettled(page);
   const title = page.locator(".configured-card__title").first();
   const openedTitle = (await title.innerText()).trim();
-  await title.click();
+  await recordTitle(page.locator(".configured-card")).first().press("Enter");
 
   await expect(page).toHaveURL((url) => url.pathname === "/notes" && url.searchParams.has("note"));
   await expect(
@@ -65,9 +63,9 @@ test("reorders a table row by keyboard in a view sorted by an editable field", a
   // saved other statuses, so read the values instead of assuming them.
   await page.getByRole("button", { name: "Sort Status ascending" }).click();
   await expectViewSettled(page);
-  const rows = page.locator("tr.configured-view__row");
+  const rows = page.locator(".configured-view__row");
   await expect(rows).toHaveCount(2);
-  await expect(rows.first()).toHaveAttribute("aria-keyshortcuts", /Alt\+ArrowDown/);
+  await expect(recordTitle(rows.first())).toHaveAttribute("aria-keyshortcuts", /Alt\+ArrowDown/);
   const status = (row: typeof rows) => row.getByRole("button", { name: "Edit Status" });
   const statusOf = async (row: typeof rows) => (await status(row).textContent())?.trim() ?? "";
 
@@ -83,7 +81,7 @@ test("reorders a table row by keyboard in a view sorted by an editable field", a
   }
 
   await expectViewSettled(page);
-  const movedTitle = (await rows.first().locator("td").last().textContent())?.trim() ?? "";
+  const movedTitle = (await recordTitle(rows.first()).textContent())?.trim() ?? "";
   const firstStatus = await statusOf(rows.first());
   const nextStatus = await statusOf(rows.last());
   expect(movedTitle).not.toBe("");
@@ -102,14 +100,14 @@ test("reorders a table row by keyboard in a view sorted by an editable field", a
   });
 
   try {
-    await rows.first().focus();
+    await recordTitle(rows.first()).focus();
     await page.keyboard.press("Alt+ArrowDown");
 
     // Moving past the next row takes its status; the row keeps focus wherever it lands.
     await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
     await expect(status(moved)).toHaveText(nextStatus);
-    await expect(moved).toBeFocused();
-    const savedOrder = await rows.locator("td:last-child").allTextContents();
+    await expect(recordTitle(moved)).toBeFocused();
+    const savedOrder = await recordTitle(rows).allTextContents();
 
     const committed = page.waitForResponse(
       (response) =>
@@ -120,7 +118,7 @@ test("reorders a table row by keyboard in a view sorted by an editable field", a
     expect((await committed).ok()).toBeTruthy();
     await expect(page.locator(".ontology-edit-bar")).toHaveCount(0);
     await expect(status(moved)).toHaveText(nextStatus);
-    await expect(rows.locator("td:last-child")).toHaveText(savedOrder);
+    await expect(recordTitle(rows)).toHaveText(savedOrder);
 
     await status(moved).click();
     await moved.getByRole("combobox", { name: "Edit Status" }).selectOption({ label: firstStatus });
@@ -148,7 +146,7 @@ test("groups a table by a link field under each target's title", async ({ page }
   await groupBy.selectOption({ label: "Assigned to" });
   await expect(groupBy).toHaveValue("assignedTo");
 
-  const headers = page.locator(".configured-view__group-toggle");
+  const headers = page.locator(".configured-view__group-row [aria-expanded]");
   await expect(headers.first()).toBeVisible();
 
   for (const header of await headers.all()) {

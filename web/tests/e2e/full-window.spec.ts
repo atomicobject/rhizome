@@ -98,6 +98,6 @@ test("full window fills a phone screen", async ({ page }) => {
 
 test("a built-in view has no full window control", async ({ page }) => {
   await page.goto("/notes/tv-guide");
-  await expect(page.locator("tr.configured-view__row").first()).toBeVisible();
+  await expect(page.locator(".configured-view__row").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Full window", exact: true })).toBeHidden();
 });

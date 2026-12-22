@@ -1,5 +1,13 @@
 import { expect, type Page, test } from "./fixtures";
-import { chooseView, openFilterMenu, workspaceView } from "./workspaceView";
+import {
+  chooseView,
+  lastValue,
+  openFilterMenu,
+  openRecord,
+  recordTitle,
+  tableRows as rows,
+  workspaceView,
+} from "./workspaceView";
 
 // Synthetic Tv* types from tests/e2e/fixtures/type-views: one per SPEC-0112 shape.
 
@@ -14,9 +22,7 @@ async function facets(page: Page) {
 
 const count = (page: Page) => page.locator(".view-header__count");
 
-const rows = (page: Page) => page.locator("tr.configured-view__row");
-
-const footer = (page: Page) => page.locator(".configured-view__footer-status");
+const bands = (page: Page) => page.locator(".configured-view__group-row");
 
 test("string list columns open wikilinks as notes", async ({ page }) => {
   await page.goto("/notes/tv-guide");
@@ -36,7 +42,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     await page.emulateMedia({ reducedMotion });
     await page.goto("/notes/tv-guide");
     const group = page.getByRole("button", { name: "Howto 2", exact: true });
-    const caret = group.locator(".configured-view__disclosure-icon");
+    const caret = bands(page).filter({ hasText: "Howto" }).locator(".rz-chevron");
     await expect(group).toHaveAttribute("aria-expanded", "true");
 
     // A sidebar row's hover tint, on a row that is not the current one.
@@ -97,17 +103,13 @@ test("each collection shape opens with its default layout", async ({ page }) => 
   // Dated: a month-grouped log, newest first.
   await page.goto("/notes/tv-meeting");
   await expect(selectedView(page)).toContainText("Table");
-  const months = page.locator(".configured-view__group-row");
+  const months = bands(page);
   await expect(months).toHaveText([/Oct 2026\s*2/, /Sep 2026\s*3/, /Aug 2026\s*3/]);
 
   // Catalog: grouped by its category enum in declaration order.
   await page.goto("/notes/tv-guide");
   await expect(selectedView(page)).toContainText("Table");
-  await expect(page.locator(".configured-view__group-row")).toHaveText([
-    /Howto\s*2/,
-    /Reference\s*2/,
-    /Explanation\s*1/,
-  ]);
+  await expect(bands(page)).toHaveText([/Howto\s*2/, /Reference\s*2/, /Explanation\s*1/]);
 });
 
 test("quick filters filter the table and show as filter chips", async ({ page }) => {
@@ -121,49 +123,49 @@ test("quick filters filter the table and show as filter chips", async ({ page })
   // The counts now describe the filtered rows, so find the facet by its field.
   const applied = (await facets(page)).getByRole("button", { name: /^Next step empty/ });
   await expect(applied).toHaveAttribute("aria-pressed", "true");
-  // One of the five is Cancelled, a dropped stage whose group starts collapsed.
-  await expect(footer(page)).toContainText("5 rows");
-  await expect(rows(page)).toHaveCount(4);
+  // One of the five is Cancelled. Its group starts closed only where the open ones fill the page.
+  await expect(count(page)).toHaveText("5");
+  await expect(rows(page)).toHaveCount(5);
   await expect(
     page.getByRole("button", { name: /Remove filter Next step is empty/ }),
   ).toBeVisible();
 
   await applied.click();
   await (await facets(page)).getByRole("button", { name: "Doing 3" }).click();
-  await expect(footer(page)).toContainText("3 rows");
+  await expect(count(page)).toHaveText("3");
   await expect(rows(page)).toHaveCount(3);
   await expect(
     page.getByRole("button", { name: /Remove filter Stage is any of Doing/ }),
   ).toBeVisible();
 });
 
-test("a selected row shows as a record in the right rail and opens in a tab", async ({ page }) => {
+test("a selected row opens beside the list, and its full record in a tab", async ({ page }) => {
   await page.goto("/notes/tv-work-item");
   await chooseView(page, "Table");
 
   // A click beside the title selects the row; it does not open the note.
   const row = rows(page).filter({ hasText: "Anchor chain inspection" });
-  await row.locator("td").last().click();
+  await lastValue(row).click();
+  await expect(recordTitle(row)).toHaveAttribute("aria-current", "true");
 
-  const record = page.getByRole("article", { name: "Selected record Anchor chain inspection" });
-  await expect(record).toBeVisible();
+  const record = openRecord(page);
+  await expect(record.getByRole("heading", { name: "Anchor chain inspection" })).toBeVisible();
   await expect(record).toContainText(
     "Inspect the anchor chain links before the storm season starts.",
   );
-  await expect(record.getByRole("region", { name: "Review meetings" })).toContainText(
-    "Harbor review, August 4",
-  );
+  await expect(record.getByRole("heading", { name: /^Review meetings/ })).toBeVisible();
+  await expect(record.getByRole("link", { name: "Harbor review, August 4" })).toBeVisible();
 
-  await record.getByRole("button", { name: "Open Anchor chain inspection" }).click();
+  await record.getByRole("link", { name: /^Open/ }).click();
   await expect(
     page.getByRole("tablist", { name: "Open notes" }).getByRole("tab", { selected: true }),
   ).toContainText("Anchor chain inspection");
 });
 
 test("a bulk edit adds a link to every selected row, stages, and saves", async ({ page }) => {
-  // Wide enough that the Attendees relation column stays in the table rather
-  // than moving to the Record pane (SPEC-0126 US4).
-  await page.setViewportSize({ width: 1680, height: 900 });
+  // Wide enough that the Attendees relation column stays in the table beside
+  // the open record (SPEC-0126 US4).
+  await page.setViewportSize({ width: 1920, height: 900 });
   await page.goto("/notes/tv-meeting");
   await expect(rows(page)).toHaveCount(8);
 
@@ -207,14 +209,14 @@ test("dismissing a bulk selection returns focus to a row at the reading position
 
   await selectAll.check();
   await clear.press("Escape");
-  await expect(rows(page).first()).toBeFocused();
-  await page.addStyleTag({ content: ".configured-view__table-wrap { max-height: 175px }" });
+  await expect(recordTitle(rows(page).first())).toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 300 });
   await selectAll.check();
-  const table = rows(page).first().locator("xpath=ancestor::table");
-  const wrap = table.locator("..");
+  const wrap = page.locator(".configured-view:visible .rz-sheet");
 
+  // Short of the end, where the bar leaving would move the last rows.
   const before = await wrap.evaluate((el) => {
-    el.scrollTop = el.scrollHeight;
+    el.scrollTop = 100;
 
     return el.scrollTop;
   });
@@ -223,13 +225,13 @@ test("dismissing a bulk selection returns focus to a row at the reading position
 
   await clear.press("Escape");
 
-  const focused = table.locator("tr:focus");
+  const focused = wrap.locator(".rz-row:focus-within");
   await expect(focused).toBeInViewport();
   expect(await wrap.evaluate((el) => el.scrollTop)).toBe(before);
   expect(
     await focused.evaluate((el) => {
       const r = el.getBoundingClientRect();
-      const viewport = el.closest(".configured-view__table-wrap")!.getBoundingClientRect();
+      const viewport = el.closest(".rz-sheet")!.getBoundingClientRect();
       const y = (Math.max(r.top, viewport.top) + Math.min(r.bottom, viewport.bottom)) / 2;
 
       return el.contains(document.elementFromPoint((viewport.left + viewport.right) / 2, y));
@@ -306,78 +308,67 @@ test("the type Briefing lists the records behind an optional check, and opens ea
 });
 
 for (const width of [1100, 1440]) {
-  test(`Record stays docked at ${width}px and footer expands named groups`, async ({ page }) => {
+  test(`the open record sits beside the list at ${width}px, and a group folds and opens`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/notes/tv-work-item");
     await chooseView(page, "Table");
 
-    const expand = footer(page)
-      .getByRole("button", { name: /^Expand / })
-      .first();
-
-    await expect(expand).toBeVisible();
-
+    const group = bands(page).locator("[aria-expanded=true]").last();
+    await expect(group).toBeVisible();
     const before = await rows(page).count();
+    await group.click();
+    await expect.poll(() => rows(page).count()).toBeLessThan(before);
+    await bands(page).locator("[aria-expanded=false]").last().click();
+    await expect(rows(page)).toHaveCount(before);
 
-    await expand.click();
-    await expect.poll(() => rows(page).count()).toBeGreaterThan(before);
-    await rows(page).filter({ hasText: "Anchor chain inspection" }).locator("td").last().click();
+    const record = openRecord(page);
+    const row = rows(page).filter({ hasText: "Anchor chain inspection" });
+    await lastValue(row).click();
+    await expect(record.getByRole("heading", { name: "Anchor chain inspection" })).toBeVisible();
 
-    const pane = page.locator("#notes-right-pane");
-
-    if (width === 1100) await page.getByRole("button", { name: "Show right pane" }).click();
-
-    await expect(pane).toBeVisible();
+    // The page is wide enough for both at 1440. At 1100 the record covers the list.
+    const back = page.getByRole("button", { name: "Back to list" });
 
     if (width === 1100) {
+      await expect(row).toBeHidden();
+      await back.click();
+      await expect(row).toBeVisible();
+      await expect(recordTitle(row)).toBeFocused();
       await page.getByRole("button", { name: "Find in view", exact: true }).click();
       await expect(page.getByRole("searchbox", { name: "Search view" })).toBeFocused();
       await page.keyboard.press("Escape");
       await page.keyboard.press("Meta+f");
       await expect(page.getByRole("searchbox", { name: "Search view" })).toBeFocused();
-      await page.keyboard.press("Escape");
+    } else {
+      const [list, leaf] = [await row.boundingBox(), await record.boundingBox()];
+      expect(leaf!.x).toBeGreaterThanOrEqual(list!.x + list!.width - 1);
+      await expect(back).toBeHidden();
     }
 
-    const layout = await pane.evaluate((element) => ({
-      position: getComputedStyle(element).position,
-      shadow: getComputedStyle(element).boxShadow,
-      top: element.getBoundingClientRect().top,
-      frameTop: element.closest(".notes-shell__frame")?.getBoundingClientRect().top,
-    }));
-
-    expect(layout.position).toBe("relative");
-    expect(layout.shadow).toBe("none");
-    expect(layout.top).toBe(layout.frameTop);
     await expect(page.getByRole("button", { name: "Display options" })).toBeVisible();
   });
 }
 
-test("Action Items keep long action and source text within two lines", async ({ page }) => {
+test("Action Items keep a long action within two lines", async ({ page }) => {
   await page.goto("/notes?view=action-items");
 
-  const row = page.locator(".configured-view__row--action").first();
+  const title = recordTitle(rows(page).first());
 
-  await expect(row).toBeVisible();
+  await expect(title).toBeVisible();
 
-  const layout = await row.evaluate((element) => {
-    const action = element.querySelector(".configured-view__scalar-cell");
-    const source = element.querySelector(".configured-view__source-link a");
-
-    if (!action || !source) throw new Error("Missing action or source");
-    action.textContent =
+  const layout = await title.evaluate((element) => {
+    element.textContent =
       "Follow up on the harbor inspection before the next planning meeting. ".repeat(12);
-    source.textContent =
-      "Harbor planning decisions and inspection notes for the winter season".repeat(3);
 
-    return [action, source].map((cell) => ({
-      clamp: getComputedStyle(cell).webkitLineClamp,
-      height: cell.getBoundingClientRect().height,
-      lineHeight: Number.parseFloat(getComputedStyle(cell).lineHeight),
-    }));
+    return {
+      clamp: getComputedStyle(element).webkitLineClamp,
+      height: element.getBoundingClientRect().height,
+      lineHeight: Number.parseFloat(getComputedStyle(element).lineHeight),
+    };
   });
 
-  for (const cell of layout) {
-    expect(cell.clamp).toBe("2");
-    expect(cell.height).toBeCloseTo(cell.lineHeight * 2, 0);
-  }
+  expect(layout.clamp).toBe("2");
+  expect(layout.height).toBeCloseTo(layout.lineHeight * 2, 0);
 });

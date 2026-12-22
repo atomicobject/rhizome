@@ -2,16 +2,11 @@ import { expect, test, type Locator, type Page } from "./fixtures";
 import { chooseView, expectView, workspaceView } from "./workspaceView";
 
 // The View demo efforts collection (fixtures/unified-views) has five custom
-// choices and three standard ones; its standard Briefing renders as custom.
-const customChoices = [
-  "Demo dashboard",
-  "Diagram demo",
-  "Demo native · Table",
-  "Demo native · Cards",
-  "Demo native · Board",
-];
+// choices. Its own Table and Cards take the plain names, so the generated two
+// always wait under More. Its standard Briefing renders as custom.
+const tabChoices = ["Demo dashboard", "Diagram demo", "Table", "Cards", "Board", "Briefing"];
 
-const standardChoices = ["Briefing", "Table", "Cards"];
+const moreChoices = ["Standard table", "Standard cards"];
 
 async function openEfforts(page: Page) {
   await page.goto("/notes");
@@ -37,19 +32,19 @@ test("the switcher shows custom views first and moves what does not fit into Mor
 }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await openEfforts(page);
-  await expect.poll(() => labels(page)).toEqual([...customChoices, ...standardChoices]);
+  await expect.poll(() => labels(page)).toEqual([...tabChoices, "More"]);
   await screenshot(page, "wide");
 
   await page.setViewportSize({ width: 900, height: 900 });
 
   const more = workspaceView(page).getByRole("button", { name: "More", exact: true });
 
-  await expect(more).toBeVisible();
+  await expect.poll(async () => (await labels(page)).length).toBeLessThan(tabChoices.length + 1);
 
   const shown = await labels(page);
 
   expect(shown.at(-1)).toBe("More");
-  expect(shown.slice(0, -1)).toEqual(customChoices.slice(0, shown.length - 1));
+  expect(shown.slice(0, -1)).toEqual(tabChoices.slice(0, shown.length - 1));
 
   // Inline choices and the trigger stay inside the tab row.
   const row = await page.locator(".view-header__tabs").boundingBox();
@@ -60,13 +55,13 @@ test("the switcher shows custom views first and moves what does not fit into Mor
 
   await more.click();
   await expect(page.getByRole("menuitemradio")).toHaveText(
-    [...customChoices, ...standardChoices].slice(shown.length - 1),
+    [...tabChoices, ...moreChoices].slice(shown.length - 1),
   );
-  await page.getByRole("menuitemradio", { name: "Table", exact: true }).click();
-  await expect(page.locator(".configured-view__table tbody tr[data-row-key]")).toHaveCount(2);
+  await page.getByRole("menuitemradio", { name: "Standard table", exact: true }).click();
+  await expect(page.locator(".configured-view__row")).toHaveCount(2);
 
   // The selected view stays visible: named on the trigger.
-  await expectView(page, "Table");
+  await expectView(page, "Standard table");
   await expect(workspaceView(page).locator("[aria-haspopup=menu]")).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -74,10 +69,8 @@ test("the switcher shows custom views first and moves what does not fit into Mor
   await screenshot(page, "narrow-selected");
 
   await page.setViewportSize({ width: 1600, height: 900 });
-  await expect(workspaceView(page).getByRole("button", { name: "More" })).toHaveCount(0);
-  await expect(
-    workspaceView(page).getByRole("button", { name: "Table", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => labels(page)).toEqual([...tabChoices, "Standard table"]);
+  await expectView(page, "Standard table");
 });
 
 test("the header line gives way by its own width: tools to icons, then tabs to a second line", async ({

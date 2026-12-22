@@ -332,11 +332,7 @@ test("returns to the configured view page after opening, reloading, and closing 
   // A view is a page under the page header: no strip until a note opens.
   await expect(tabs).toBeHidden();
 
-  await page
-    .locator(".configured-view__table")
-    .getByRole("button", { name: /^Open / })
-    .first()
-    .click();
+  await page.locator(".configured-view__row .rz-row-title").first().press("Enter");
   // The view holds Home's place as the first tab, ahead of the note.
   await expect(tabs.getByRole("tab")).toHaveCount(2);
   await expect(tabs.getByRole("tab").nth(0)).toHaveText(/Action Items/);

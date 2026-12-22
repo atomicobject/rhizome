@@ -83,13 +83,14 @@ test("configured collection default shares native rows and retains every built-i
   await expect(briefing.locator(".rz-answer")).toContainText("Nothing needs attention.");
   await expect(briefing.getByRole("heading", { name: /^Recently changed/ })).toBeVisible();
   await expect(briefing.getByLabel("View context")).toHaveCount(0);
+  // The repository's own layouts hold the plain names, and the generated ones wait under More.
+  await chooseView(page, "Standard table");
+  await expect(page.locator(".configured-view__row")).toHaveCount(2);
   await chooseView(page, "Table");
-  await expect(page.locator(".configured-view__table tbody tr[data-row-key]")).toHaveCount(2);
-  await chooseView(page, "Demo native · Table");
-  await expect(page.locator(".configured-view__table tbody tr[data-row-key]")).toHaveCount(2);
-  await chooseView(page, "Demo native · Cards");
+  await expect(page.locator(".configured-view__row")).toHaveCount(2);
+  await chooseView(page, "Cards");
   await expect(page.locator(".configured-card")).toHaveCount(2);
-  await chooseView(page, "Demo native · Board");
+  await chooseView(page, "Board");
   await expect(page.locator(".configured-view__board")).toBeVisible();
 
   await page.reload();

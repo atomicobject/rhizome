@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "./fixtures";
+import { openRecord, recordTitle } from "./workspaceView";
 
 test.use({ hasTouch: true, viewport: { width: 360, height: 720 } });
 
@@ -64,20 +65,24 @@ test("phone filters and selects records without hover", async ({ page }) => {
 
   await expect(filter).toBeInViewport({ ratio: 0.99 });
   await filter.tap();
-  const rows = page.locator("tr.configured-view__row");
+  const rows = page.locator(".configured-view__row");
   await expect(rows).toHaveCount(3);
   const toggle = page.getByRole("button", { name: /^Filter, / });
 
   if ((await toggle.getAttribute("aria-expanded")) === "true") await toggle.tap();
   const first = rows.first();
-  await first.locator(".configured-view__edit-title").tap();
-  const title = first.getByRole("textbox");
-  await expect(title).toBeVisible();
-  await title.blur();
+  // A tap opens the record over the list, where its title and fields can be edited.
+  await recordTitle(first).tap();
+  const record = openRecord(page);
+  await record.getByRole("button", { name: /^Edit fields/ }).tap();
+  await expect(record.getByRole("button", { name: "Edit Title", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Back to list" }).tap();
+  // The record's mark takes the check, and shows it from then on.
   const check = rows.first().getByRole("checkbox").first();
-  await expect(check).toHaveCSS("opacity", "1");
   await check.tap();
   await expect(check).toBeChecked();
+  await expect(check).toHaveCSS("opacity", "1");
+  await expect(page.getByRole("toolbar", { name: "Edit selected rows" })).toBeVisible();
 });
 
 test("phone agent keeps Send beside a focused draft in a short viewport", async ({ page }) => {
@@ -110,7 +115,7 @@ test("phone can edit a field in the table and discard it", async ({ page }) => {
     .getByRole("toolbar", { name: "Workspace view" })
     .getByRole("button", { name: "Table", exact: true })
     .tap();
-  const row = page.locator("tr.configured-view__row").filter({ hasText: "Fog horn survey" });
+  const row = page.locator(".configured-view__row").filter({ hasText: "Harbor map refresh" });
   await row.getByRole("button", { name: "Edit Next step", exact: true }).tap();
   await row.getByRole("textbox").fill("Review responses");
   await page.getByRole("heading", { name: "Work items", exact: true }).tap();

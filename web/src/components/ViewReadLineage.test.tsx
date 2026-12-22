@@ -1,11 +1,17 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
 import type { OntologyEditSessionResponse } from "../api/types";
 import { INITIAL_EDIT_READ_LIFECYCLE, type EditReadLifecycle } from "../staging/stagedQuery";
 import { deferredReply, emptyValidationSummariesReply, withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient } from "../test/renderWithQueryClient";
-import { baseView, execution, openEnumEditor } from "./ConfiguredView.testFixtures";
+import {
+  baseView,
+  execution,
+  holdRecordRead,
+  openEnumEditor,
+  rowTitle,
+} from "./ConfiguredView.testFixtures";
 import { HomeTab } from "./HomeTab";
 import { parseNotesLocation } from "./notesRoute";
 import { ViewTab } from "./ViewTab";
@@ -83,6 +89,7 @@ it.each(["Home", "View"])(
     http.json("GET", "/api/v2/validate", { status: "never_ran", generation: 0 });
     http.on("POST", "/api/v1/validation/summaries", emptyValidationSummariesReply);
     http.json("POST", `/api/v1/views/${view.id}/execute`, stale);
+    holdRecordRead(http);
 
     const tab = (readLifecycle: EditReadLifecycle) =>
       surface === "Home" ? (
@@ -110,7 +117,7 @@ it.each(["Home", "View"])(
 
     const { rerender } = renderWithQueryClient(tab(INITIAL_EDIT_READ_LIFECYCLE));
 
-    await screen.findByText("Retained");
+    await waitFor(() => expect(rowTitle("Retained")).toBeVisible());
     http.on("POST", `/api/v1/views/${view.id}/execute`, () => canonical.promise);
     rerender(tab({ revision: 1, outcome: "saved", savedSession: saved }));
     fireEvent.change(openEnumEditor(), { target: { value: "archived" } });
@@ -129,7 +136,7 @@ it.each(["Home", "View"])(
     await act(async () =>
       canonical.resolve({ ...stale, rows: [{ ...stale.rows![0], title: "Fresh" }] }),
     );
-    await screen.findByText("Fresh");
+    await waitFor(() => expect(rowTitle("Fresh")).toBeVisible());
     fireEvent.change(openEnumEditor(), { target: { value: "archived" } });
     expect(onStageOps).toHaveBeenLastCalledWith([
       expect.objectContaining({

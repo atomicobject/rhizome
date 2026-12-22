@@ -34,7 +34,7 @@ test("a filter for a removed field is cleared before it can hide the collection 
   const scope = guideScope((await nativeRead).url());
 
   if (!scope) throw new Error("The guide did not request its native preference scope");
-  await expect(page.locator("tr.configured-view__row")).toHaveCount(5);
+  await expect(page.locator(".configured-view__row")).toHaveCount(5);
 
   const read = await request.get("/api/v1/view-preferences", {
     params: { scope: JSON.stringify(scope) },
@@ -57,7 +57,7 @@ test("a filter for a removed field is cleared before it can hide the collection 
   expect(persisted.values["native.filters"]).toEqual(obsolete);
 
   await page.reload();
-  await expect(page.locator("tr.configured-view__row")).toHaveCount(5);
+  await expect(page.locator(".configured-view__row")).toHaveCount(5);
   await expect
     .poll(async () => {
       const current = await request.get("/api/v1/view-preferences", {
@@ -87,7 +87,7 @@ test("invalid saved layout falls back visibly and recovers after a valid choice"
 
   if (!scope) throw new Error("The guide did not request its native preference scope");
   await openViewOptions(page);
-  await expect(rowsChoice(page, "2 lines")).toHaveAttribute("aria-pressed", "true");
+  await expect(rowsChoice(page, "1 line")).toHaveAttribute("aria-pressed", "true");
 
   const read = await request.get("/api/v1/view-preferences", {
     params: { scope: JSON.stringify(scope) },
@@ -105,7 +105,7 @@ test("invalid saved layout falls back visibly and recovers after a valid choice"
   expect(seeded.ok(), await seeded.text()).toBe(true);
   await page.reload();
   await openViewOptions(page);
-  await expect(rowsChoice(page, "2 lines")).toHaveAttribute("aria-pressed", "true");
+  await expect(rowsChoice(page, "1 line")).toHaveAttribute("aria-pressed", "true");
 
   const warning = page
     .getByRole("alert")
@@ -123,11 +123,11 @@ test("invalid saved layout falls back visibly and recovers after a valid choice"
 
   // Retry sits outside Display options, so pressing it closed them.
   await openViewOptions(page);
-  await rowsChoice(page, "1 line").click();
+  await rowsChoice(page, "2 lines").click();
   expect((await saved).ok()).toBe(true);
   await expect(warning).toBeHidden();
   await page.reload();
   await openViewOptions(page);
-  await expect(rowsChoice(page, "1 line")).toHaveAttribute("aria-pressed", "true");
+  await expect(rowsChoice(page, "2 lines")).toHaveAttribute("aria-pressed", "true");
   await expect(warning).toBeHidden();
 });
