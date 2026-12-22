@@ -58,8 +58,9 @@ func TestRecentQueriesSendsEachTextOnce(t *testing.T) {
 
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()
+	provider.err = errors.New("canceled, in the provider's words")
 	_, err = embedOnce(ended, queries, "budget")
-	require.ErrorIs(t, err, context.Canceled, "a remembered text still respects cancellation")
+	require.Equal(t, provider.err, err, "a remembered text does not answer a canceled request")
 }
 
 func TestRecentQueriesKeepsOnlyUsableVectors(t *testing.T) {
