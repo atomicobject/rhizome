@@ -124,7 +124,16 @@ func (s *Store) InterruptedScope(ctx context.Context) (paths []string, known boo
 	if err != nil || !known {
 		return nil, false, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT path FROM derived_work WHERE ready=0 AND path<>'' ORDER BY path`)
+	// Files that declare the same type (C# partial classes, Go build variants)
+	// share one symbol row, so replacing one can drop rows the others wrote.
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT path FROM derived_work WHERE ready=0 AND path<>''
+		UNION
+		SELECT other.path FROM derived_work w
+		JOIN intel_code_anchors a ON a.path=w.path
+		JOIN intel_code_anchors other ON other.lang=a.lang AND other.fqn=a.fqn
+		WHERE w.ready=0 AND a.fqn<>''
+		ORDER BY 1`)
 	if err != nil {
 		return nil, false, err
 	}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	anchors "github.com/atomicobject/rhizome/pkg/anchors"
@@ -23,91 +24,71 @@ var errInterrupted = errors.New("interrupted")
 // earlier submission is durable.
 type interruptedWriter struct {
 	indexcore.Writer
+	mu        sync.Mutex
 	remaining int
 }
 
-func (w *interruptedWriter) step(ctx context.Context) error {
+// step holds the lock through the submission, so no concurrent worker can write
+// after the interruption.
+func (w *interruptedWriter) step(ctx context.Context, submit func() error) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	if w.remaining--; w.remaining >= 0 {
-		return nil
+		return submit()
 	}
 	return errors.Join(errInterrupted, w.Writer.FlushAndWait(ctx))
 }
 
 func (w *interruptedWriter) SubmitCodeIndexWork(ctx context.Context, work anchors.CodeIndexWork) error {
-	if err := w.step(ctx); err != nil {
-		return err
-	}
-	return w.Writer.SubmitCodeIndexWork(ctx, work)
+	return w.step(ctx, func() error { return w.Writer.SubmitCodeIndexWork(ctx, work) })
 }
 
 func (w *interruptedWriter) SubmitNoteIndexWork(ctx context.Context, work anchors.NoteIndexWork) error {
-	if err := w.step(ctx); err != nil {
-		return err
-	}
-	return w.Writer.SubmitNoteIndexWork(ctx, work)
+	return w.step(ctx, func() error { return w.Writer.SubmitNoteIndexWork(ctx, work) })
 }
 
-func (w *interruptedWriter) SubmitOwnershipTransitions(ctx context.Context, transitions []sqlite.OwnershipTransition) (sqlite.OwnershipTransitionResult, error) {
-	if err := w.step(ctx); err != nil {
-		return sqlite.OwnershipTransitionResult{}, err
-	}
-	return w.Writer.SubmitOwnershipTransitions(ctx, transitions)
+func (w *interruptedWriter) SubmitOwnershipTransitions(ctx context.Context, transitions []sqlite.OwnershipTransition) (result sqlite.OwnershipTransitionResult, err error) {
+	err = w.step(ctx, func() error {
+		result, err = w.Writer.SubmitOwnershipTransitions(ctx, transitions)
+		return err
+	})
+	return result, err
 }
 
 func (w *interruptedWriter) SubmitNoteMetadataDelta(ctx context.Context, delta sqlite.NoteMetadataDelta) error {
-	if err := w.step(ctx); err != nil {
-		return err
-	}
-	return w.Writer.SubmitNoteMetadataDelta(ctx, delta)
+	return w.step(ctx, func() error { return w.Writer.SubmitNoteMetadataDelta(ctx, delta) })
 }
 
 func (w *interruptedWriter) SubmitOntologyDelta(ctx context.Context, delta sqlite.OntologyDelta) error {
-	if err := w.step(ctx); err != nil {
-		return err
-	}
-	return w.Writer.SubmitOntologyDelta(ctx, delta)
+	return w.step(ctx, func() error { return w.Writer.SubmitOntologyDelta(ctx, delta) })
 }
 
 func (w *interruptedWriter) SubmitOntologyNodeReadModel(ctx context.Context, model readmodel.NodeReadModel) error {
-	if err := w.step(ctx); err != nil {
-		return err
-	}
-	return w.Writer.SubmitOntologyNodeReadModel(ctx, model)
+	return w.step(ctx, func() error { return w.Writer.SubmitOntologyNodeReadModel(ctx, model) })
 }
 
 func (w *interruptedWriter) SubmitStructuralFinalize(ctx context.Context, work indexwriter.StructuralFinalize) error {
-	if err := w.step(ctx); err != nil {
-		return err
-	}
-	return w.Writer.SubmitStructuralFinalize(ctx, work)
+	return w.step(ctx, func() error { return w.Writer.SubmitStructuralFinalize(ctx, work) })
 }
 
-func (w *interruptedWriter) SubmitDerivedDirty(ctx context.Context, scopes []anchors.DerivedScope) ([]anchors.DerivedWork, error) {
-	if err := w.step(ctx); err != nil {
-		return nil, err
-	}
-	return w.Writer.SubmitDerivedDirty(ctx, scopes)
+func (w *interruptedWriter) SubmitDerivedDirty(ctx context.Context, scopes []anchors.DerivedScope) (result []anchors.DerivedWork, err error) {
+	err = w.step(ctx, func() error {
+		result, err = w.Writer.SubmitDerivedDirty(ctx, scopes)
+		return err
+	})
+	return result, err
 }
 
 func (w *interruptedWriter) SubmitActivateDerived(ctx context.Context, work []anchors.DerivedWork) error {
-	if err := w.step(ctx); err != nil {
-		return err
-	}
-	return w.Writer.SubmitActivateDerived(ctx, work)
+	return w.step(ctx, func() error { return w.Writer.SubmitActivateDerived(ctx, work) })
 }
 
 func (w *interruptedWriter) AcknowledgeOwnershipReconciliation(ctx context.Context, generation int64) error {
-	if err := w.step(ctx); err != nil {
-		return err
-	}
-	return w.Writer.AcknowledgeOwnershipReconciliation(ctx, generation)
+	return w.step(ctx, func() error { return w.Writer.AcknowledgeOwnershipReconciliation(ctx, generation) })
 }
 
 func (w *interruptedWriter) SubmitMaintenance(ctx context.Context, run func(context.Context) error) error {
-	if err := w.step(ctx); err != nil {
-		return err
-	}
-	return w.Writer.SubmitMaintenance(ctx, run)
+	return w.step(ctx, func() error { return w.Writer.SubmitMaintenance(ctx, run) })
 }
 
 func (f *fixture) publishVia(writer indexcore.Writer) (indexcore.Result, error) {
@@ -124,27 +105,29 @@ func (f *fixture) publishVia(writer indexcore.Writer) (indexcore.Result, error) 
 func newInterruptibleFixture(t *testing.T) *fixture {
 	t.Helper()
 	files := map[string]string{
-		"pkg/alpha/alpha.go":     "package alpha\n\ntype Runner interface{ Run() }\n\nfunc Old() {}\n\nfunc Kept() {}\n",
-		"pkg/alpha/gone.go":      "package alpha\n\ntype Gone struct{}\n\nfunc (Gone) Run() {}\n",
-		"pkg/beta/caller.go":     "package beta\n\nimport \"example.com/tiny/pkg/alpha\"\n\ntype Job struct{}\n\nfunc (Job) Run() {}\n\nfunc CallOld() { alpha.Old() }\n\nfunc CallNew() { alpha.New() }\n",
-		"pkg/beta/keeps.go":      "package beta\n\nimport \"example.com/tiny/pkg/alpha\"\n\nfunc CallKept() { alpha.Kept() }\n",
-		"pkg/beta/drops.go":      "package beta\n\nimport \"example.com/tiny/pkg/alpha\"\n\nfunc Drops() { alpha.Old() }\n",
-		"pkg/beta/child.go":      "package beta\n\n// Child replaces [[gone]].\ntype Child struct{ Job }\n",
-		"pkg/delta/stay.go":      "package delta\n\ntype Inner struct{}\n\ntype Stay struct{ Inner }\n\nfunc Keep() { keep() }\n\nfunc keep() {}\n",
-		"pkg/delta/gone.go":      "package delta\n\nfunc (Inner) Run() {}\n",
-		"pkg/gamma/unrelated.go": "package gamma\n\n// See [[target]].\nfunc Alone() { helper() }\n\nfunc helper() {}\n",
-		"notes/gone.md":          "# Gone\nSee [[target]].\n",
-		"notes/refers.md":        "# Refers\nSee [[gone]] and [New](../pkg/alpha/alpha.go#New).\n",
+		"pkg/alpha/alpha.go":       "package alpha\n\ntype Runner interface{ Run() }\n\nfunc Old() {}\n\nfunc Kept() {}\n",
+		"pkg/alpha/gone.go":        "package alpha\n\ntype Gone struct{}\n\nfunc (Gone) Run() {}\n",
+		"pkg/beta/caller.go":       "package beta\n\nimport \"example.com/tiny/pkg/alpha\"\n\ntype Job struct{}\n\nfunc (Job) Run() {}\n\nfunc CallOld() { alpha.Old() }\n\nfunc CallNew() { alpha.New() }\n",
+		"pkg/beta/keeps.go":        "package beta\n\nimport \"example.com/tiny/pkg/alpha\"\n\nfunc CallKept() { alpha.Kept() }\n",
+		"pkg/beta/drops.go":        "package beta\n\nimport \"example.com/tiny/pkg/alpha\"\n\nfunc Drops() { alpha.Old() }\n",
+		"pkg/beta/child.go":        "package beta\n\n// Child replaces [[gone]].\ntype Child struct{ Job }\n",
+		"pkg/delta/stay.go":        "package delta\n\ntype Inner struct{}\n\ntype Stay struct{ Inner }\n\nfunc Keep() { keep() }\n\nfunc keep() {}\n",
+		"pkg/delta/split_linux.go": "package delta\n\ntype Split struct{ Inner }\n",
+		"pkg/delta/gone.go":        "package delta\n\nfunc (Inner) Run() {}\n",
+		"pkg/gamma/unrelated.go":   "package gamma\n\n// See [[target]].\nfunc Alone() { helper() }\n\nfunc helper() {}\n",
+		"notes/gone.md":            "# Gone\nSee [[target]].\n",
+		"notes/refers.md":          "# Refers\nSee [[gone]] and [New](../pkg/alpha/alpha.go#New).\n",
 	}
 	f := newCrossPackageGoFixture(t, files)
 	result := f.publish(t, f.request)
 	require.NoError(t, f.store.AckDerivedWork(t.Context(), result.DerivedWork))
 	for rel, content := range map[string]string{
-		"pkg/alpha/alpha.go": "package alpha\n\ntype Runner interface{ Run() }\n\nfunc New() {}\n\nfunc Kept() {}\n",
-		"pkg/alpha/added.go": "package alpha\n\ntype Added struct{}\n\nfunc (Added) Run() { Kept() }\n",
-		"pkg/beta/drops.go":  "package beta\n\nfunc Drops() {}\n",
-		"notes/source.md":    "# Source\nNow about [[added]].\n",
-		"notes/added.md":     "---\naliases: [fresh]\n---\n# Added\nSee [[source]].\n",
+		"pkg/alpha/alpha.go":        "package alpha\n\ntype Runner interface{ Run() }\n\nfunc New() {}\n\nfunc Kept() {}\n",
+		"pkg/alpha/added.go":        "package alpha\n\ntype Added struct{}\n\nfunc (Added) Run() { Kept() }\n",
+		"pkg/delta/split_darwin.go": "package delta\n\ntype Split struct{}\n",
+		"pkg/beta/drops.go":         "package beta\n\nfunc Drops() {}\n",
+		"notes/source.md":           "# Source\nNow about [[added]].\n",
+		"notes/added.md":            "---\naliases: [fresh]\n---\n# Added\nSee [[source]].\n",
 	} {
 		require.NoError(t, os.WriteFile(filepath.Join(f.root, filepath.FromSlash(rel)), []byte(content), 0o600))
 	}
