@@ -136,6 +136,18 @@ export function ViewHeader({
     return () => observer.disconnect();
   }, [hasTabs]);
 
+  // A framed view's own tabs arrive inside a slot that keeps its width, so no part changes size.
+  useEffect(() => {
+    const row = rowRef.current;
+    const slot = row?.querySelector(".view-header__page-tabs");
+
+    if (!row || !slot) return;
+    const arrivals = new MutationObserver(() => fitHeader(row));
+    arrivals.observe(slot, { childList: true, subtree: true, characterData: true });
+
+    return () => arrivals.disconnect();
+  }, [hasTabs]);
+
   return (
     <header className={className ? `view-header ${className}` : "view-header"}>
       <div ref={rowRef} className="view-header__title-row">

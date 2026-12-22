@@ -230,6 +230,15 @@
   content: attr(data-fallback);
 }
 
+/* The header measures itself as it changes its fit. The near-zero transition reduced motion gives every
+   property would have it measure the layout before the change. */
+@media (prefers-reduced-motion: reduce) {
+  .view-header__title-row,
+  .view-header__title-row * {
+    transition-property: none !important;
+  }
+}
+
 /* ---- Tabs ---- */
 
 .view-header__tabs {

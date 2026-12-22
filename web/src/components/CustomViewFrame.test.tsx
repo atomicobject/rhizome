@@ -142,6 +142,36 @@ describe("CustomViewFrame", () => {
     expect(screen.getByRole("tab", { name: "Shipped" })).toHaveFocus();
   });
 
+  it("gives sections that arrive late a second line when they do not fit the first", async () => {
+    vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(function (this: Element) {
+      return this.getAttribute("role") === "tablist" ? 500 : 0;
+    });
+    const { container } = render(<StandalonePage />);
+    const frame = screen.getByTitle<HTMLIFrameElement>("Action Board");
+    const row = container.querySelector(".view-header__title-row");
+    expect(row).toHaveAttribute("data-fit", "full");
+
+    act(() =>
+      post(frame.contentWindow, window.location.origin, {
+        type: SET_HEADER_MESSAGE,
+        header: {
+          switch: {
+            id: "tab",
+            label: "Work",
+            value: "owed",
+            place: "tabs",
+            options: [
+              { value: "owed", label: "Owed checks" },
+              { value: "shipped", label: "Shipped" },
+            ],
+          },
+        },
+      }),
+    );
+    await waitFor(() => expect(row).toHaveAttribute("data-fit", "wrap"));
+    vi.restoreAllMocks();
+  });
+
   it("draws the view's header chrome in the header above it and sends choices back", () => {
     const { container } = render(<GroupPage />);
     const frame = screen.getByTitle<HTMLIFrameElement>("Action Board");
