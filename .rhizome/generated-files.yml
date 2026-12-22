@@ -2,9 +2,9 @@
 # runs update files nobody edited and ask about files someone did. Commit it.
 version: 1
 writtenBy:
-  version: v0.59.0
+  version: v0.60.0
   channel: dev
-  commit: 18a9f94a2
+  commit: b41cedc9a
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -153,7 +153,7 @@ written:
   .rhizome/modules/agentic-engineering/views/delivery/data.tsx: 5f0d794a12fc3625
   .rhizome/modules/agentic-engineering/views/delivery/decisions.tsx: bd6019ffab45fbf2
   .rhizome/modules/agentic-engineering/views/delivery/decisions.yaml: 12f64191bb458a81
-  .rhizome/modules/agentic-engineering/views/delivery/delivery.css: 0708eb89d5259e9d
+  .rhizome/modules/agentic-engineering/views/delivery/delivery.css: c79edd9f6ca50953
   .rhizome/modules/agentic-engineering/views/delivery/drift.tsx: 05431b37fd64df21
   .rhizome/modules/agentic-engineering/views/delivery/effort-note.yaml: 0a59a1c33d747825
   .rhizome/modules/agentic-engineering/views/delivery/effort-workspace.yaml: 993b9daa3ac156f2
