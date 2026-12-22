@@ -12,12 +12,14 @@ static int rzm_sqlite_stmt_journal_spill(int bytes) {
 */
 import "C"
 
-const stmtJournalSpillBytes = 64 << 20
+// Keep statement journals in memory however large they grow. By default, once
+// one statement passes 64 KiB the journal is a file for the rest of the
+// transaction, and later statements that need one write original pages to it.
+// A larger threshold is no safe middle ground: over 128 KiB, SQLite's unix
+// layer cuts the spill write short and the statement fails with "database or
+// disk is full". One statement can therefore hold as much memory as the
+// existing pages it rewrites, until it finishes. Like memory statistics, SQLite
+// accepts this setting only before it initializes.
+const stmtJournalNeverSpill = -1
 
-// SQLite empties a statement journal after each statement while it is in
-// memory. Once one statement passes the threshold (64 KiB by default), the
-// journal is a file for the rest of the transaction, and later statements that
-// need one write original pages to it. SQLite allocates the whole threshold per
-// journal, but only touched pages use memory. Like memory statistics, it accepts
-// this setting only before it initializes.
-var stmtJournalResult = int(C.rzm_sqlite_stmt_journal_spill(stmtJournalSpillBytes))
+var stmtJournalResult = int(C.rzm_sqlite_stmt_journal_spill(stmtJournalNeverSpill))
