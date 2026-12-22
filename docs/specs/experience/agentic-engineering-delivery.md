@@ -4,7 +4,7 @@ id: SPEC-0143
 aliases: [SPEC-0143]
 summary: "The Agentic Engineering starter's Delivery experience and skill place every spec, story, and effort by evidence from the index and from Git, organize the site by who must act next, and give agents and people the same actions for reading work in flight and settling the record."
 spec-status: active
-last-updated: 2026-12-13
+last-updated: 2026-12-21
 ---
 
 # Agentic Engineering delivery
@@ -43,7 +43,7 @@ This contract replaces the buckets with two rules. **Evidence places the record*
 #### Acceptance Criteria
 
 - Home lists checks that need a person with their owners, links to the work behind them and names efforts still marked active.
-- A lead can open Story review (US12), explore the project and see which sources the view could read. A failed read stays distinct from an empty result.
+- A lead can open the stories to settle (US12) and see which sources the view read, and why any was not. A failed read stays distinct from an empty result.
 - A first-day repository shows one start card and the unsettled setup placeholders by name instead of empty sections.
 
 ### US2 - Follow work in flight across branches
@@ -54,11 +54,11 @@ This contract replaces the buckets with two rules. **Evidence places the record*
 
 #### Acceptance Criteria
 
-- Positions are exclusive and derived in this order: In review, On a branch (quiet after seven days without a commit), Landed and still open, Landed with checks owed, Landed to settle, Done. Each shows its reason.
+- Positions are exclusive and derived in this order: In review, On a branch (quiet after seven days without a commit), Landed and still open, Landed with checks owed, Landed to settle, Done. Each shows its reason. An effort still planned on the default branch with no branch at work on it reads Planned, and is never asked to close.
 - Comparison with the default branch is path-based, so squash merges do not leave phantom branches.
-- The gate track shows frozen scope, plan approval recorded, closed on the branch, pull request, checks, review, landed, and owed checks as filled, hollow, or unreadable marks with text labels.
+- The stage track shows frozen scope, plan approval recorded, closed on the branch, pull request, checks, review, landed, and owed checks as filled, hollow, or unreadable marks with text labels, and names the one stage that is next.
 - An effort that exists only on a branch opens on a page labelled with the ref and commit it was read from, not the index.
-- Without Git, trust, or Node the page says once that it shows the default branch only. Without `gh` it says pull-request state was not read.
+- Without Git, trust, or Node the page says once that it shows the default branch only. Without `gh` it says pull requests were not read. A list keeps the open record in place while a slower read lands.
 
 ### US3 - Owe and ship
 
@@ -68,21 +68,21 @@ This contract replaces the buckets with two rules. **Evidence places the record*
 
 #### Acceptance Criteria
 
-- Owed checks are open action items inside effort notes, grouped by kind (a bold prefix, default "check") with assignee, due date, source effort, and its pull request, overdue first, with a Mine/Everyone toggle when a current user resolves.
-- Shipped shows a cadence strip of efforts per landing week with release-tag rules and a list grouped by release beneath it. Landing dates come from Git, and an authored date is marked as such.
+- Owed checks are open action items inside effort notes, grouped by the effort that left them, each with its kind (a bold prefix, default "check"), assignee, and due date, with a way to show only mine when a current user resolves.
+- Shipped shows a timeline of efforts per landing week with release-tag rules, once three efforts have landed, and a list grouped by week or by release beneath it. Landing dates come from Git, and an authored date is marked as such.
 
-### US4 - Read the contract ledger and a spec
+### US4 - Read every spec and one spec
 
 - id:: ^SPEC-0143-US4
-- summary:: Specs › Ledger shows every spec as a row of story cells colored by derived delivery state with its efforts on a shared time axis, and a spec page shows each story's authored and derived state, its criteria, and the effort and pull request that delivered it.
+- summary:: Specs › All specs lists every spec by status with a bar of its stories' derived states, Specs › Atlas lays the same specs out by kind with their names in view, and a spec page leads with its contract: its stories by state, its open questions and rules, then the efforts that worked on it.
 - status:: satisfied
 
 #### Acceptance Criteria
 
-- Story delivery states are Satisfied, Delivered not settled, In flight, Ready, and Draft. A satisfied story with no recorded effort reads "no effort recorded" without a warning.
-- The ledger sorts by open work, last touched, or id, opens the exact spec or story from any cell, and has a table twin with the same rows as numerals.
-- Specs › Next lists ready stories that no effort has frozen. An Areas tab appears only when a feature area exists.
-- A spec page reads its own record first, then shows stories with full criteria, delivering efforts and pull requests, decisions recorded in the spec, open questions, and a disclosure of change requests.
+- Story delivery states are Satisfied, Landed and to settle, In flight, Ready, and Draft. A satisfied story with no recorded effort reads "no effort recorded" without a warning.
+- All specs sorts by last change, open stories, kind, or name, and says each spec's states in words as well as in its bar. Atlas tiles show stories, efforts, or last change, and picking an effort lights the specs it crossed.
+- Specs › Ready stories lists ready stories that no effort has frozen. An Areas tab appears only when a feature area exists.
+- A spec page reads its own record first, then shows stories with full criteria, delivering efforts and pull requests, decisions recorded in the spec, open questions, and its contract section by section. A spec with no stories opens on the first section that holds text. The request that changes a part sits on that part.
 
 ### US5 - Find and record decisions
 
@@ -112,14 +112,15 @@ This contract replaces the buckets with two rules. **Evidence places the record*
 ### US7 - Read an effort outcome first
 
 - id:: ^SPEC-0143-US7
-- summary:: An effort page leads with its outcome, position, gate track, pull requests, delivered stories, owed checks, and decisions, and keeps the plan, frozen scope, review ledger, and execution log behind progressive disclosure.
+- summary:: An effort page leads with its position and its stage track, opens on the step that moves it on, and lists its owed checks, what it delivered, where it left the plan, its stories, reviews, and decisions before the plan, frozen scope, and execution log.
 - status:: satisfied
 
 #### Acceptance Criteria
 
 - Both effort forms render on one page through the shared interface fields.
 - A review ledger table renders as rounds with a small score line when the rounds carry numeric scores, and as plain prose otherwise.
-- The execution log is collapsed and read only when opened.
+- The stage track and the next step stay visible while the parts of the effort are read beside the list.
+- The execution log is read only when opened.
 
 ### US8 - Navigate with the panel and trace
 
@@ -130,7 +131,7 @@ This contract replaces the buckets with two rules. **Evidence places the record*
 #### Acceptance Criteria
 
 - The panel never repeats the sidebar's area list. Its context block appears only on record pages, and Recent only after visits.
-- Trace shows hop columns either side of the focus record, capped per column with a count of the rest.
+- Trace lists the stories, efforts, and citing code of its focus record on one page, says how many of each there are, and says when code was not read. Opened without a record, it offers the specs and efforts to pick from.
 
 ### US9 - Give agents the same evidence
 
@@ -177,9 +178,9 @@ This contract replaces the buckets with two rules. **Evidence places the record*
 
 #### Acceptance Criteria
 
-- Home pairs checks filtered by owner with Story review. Each review link opens the set it counts. An empty Drift selection stays empty in Settle.
+- Home lists checks filtered by owner beside the stories to settle. Each review link opens the set it counts. An empty Drift selection stays empty in Settle.
 - Settle shows one story at a time, its exceptions and the proposed edit. Leaving the story as authored changes nothing. The reviewer can preview an individual change or the selected set.
-- Compare sources explains differences in both directions between the review list and the default preview by story ID. A refused preview does not count as an empty list.
+- Upkeep › Compare explains differences in both directions between the review list and the default preview by story ID. A refused preview does not count as an empty list.
 - Criteria shows what the effort reports beside the selected story's criteria. An unreadable report is distinct from a report that omits a criterion.
 
 ## Requirements
@@ -187,7 +188,7 @@ This contract replaces the buckets with two rules. **Evidence places the record*
 - MUST derive positions and delivery states in one starter-owned model module shared by views and action scripts, and MUST show the authored status beside every derived one.
 - MUST compare branches with the default branch by path, bound the refs it reads, cache by ref tip, and say what was not read.
 - MUST keep every count linked to exactly the records it counts, and MUST omit tabs and charts the data cannot fill rather than render them empty.
-- MUST give every visual a table twin, a not-enough-data state, and keyboard access.
+- MUST show the records behind every visual in a list or table on the same page, and MUST give it a not-enough-data state and keyboard access.
 - MUST NOT write records from views in this version. Write actions MUST preview their edits and MUST NOT write `plan-approved-by`.
 - MUST keep team tool names out of shipped defaults.
 - SHOULD keep idle Home reads to portfolio summaries and one in-flight action call.

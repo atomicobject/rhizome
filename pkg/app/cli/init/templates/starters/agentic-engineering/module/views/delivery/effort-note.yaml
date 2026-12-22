@@ -8,3 +8,4 @@ mount:
   default: true
 params:
   - { name: decision, kind: string }
+  - { name: part, kind: string }
