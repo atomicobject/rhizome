@@ -101,7 +101,7 @@ Amended by [[workbench-redesign|SPEC-0126]] on 2026-10-25 (US3):
 
 ### Table
 
-Amended 2026-12-21 by [[workbench-redesign#^SPEC-0126-US13|SPEC-0126-US13]] and [[workbench-redesign#^SPEC-0126-US14|SPEC-0126-US14]]: the Table is drawn on the shared Ledger, with its open record in a leaf inside the page.
+Amended 2026-12-21 by [[workbench-redesign#^SPEC-0126-US13|SPEC-0126-US13]] and [[workbench-redesign#^SPEC-0126-US14|SPEC-0126-US14]]: the Table is drawn on the shared Ledger, with its open record in a leaf inside the page. Table, Cards, and Board share the open record, so changing the layout keeps it. On a narrow page, where the record covers the list, a new layout starts without one.
 
 - Rows MUST default to one line, because the open record shows the summary. When the type has a summary field, a Rows control MUST switch to two lines, with the summary as a clamped second line, and persist with the other view state. A row MUST NOT repeat the title as its summary, and titles that read as sentences MUST wrap to two lines before they are cut.
 - Groups that hold finished or dropped records start closed, but when the open groups do not fill the window the next ones MUST open too. A choice the reader made wins.
@@ -130,7 +130,7 @@ Amended 2026-12-21 by [[workbench-redesign#^SPEC-0126-US13|SPEC-0126-US13]] and 
 ### Cards
 
 - Cards MUST be grouped into sections by lifecycle value in the generated grouping order, with the same group headers as the Table and the same leaf beside them.
-- Every card in the view MUST be one height: its identifier or type, the title whole, the summary in the lines that remain, and at the foot ordered-field tags, linked records as a name and a count, people, and Changed. Everything else a record holds is in its leaf. Linked records MUST read by title, never as raw wikilink text.
+- Every card in the view MUST be one height: its identifier or type, the title whole, the summary in the lines that remain, and at the foot ordered-field tags, linked records as a name and a count, people, and Changed. A card MUST keep a line only for facts its cards can show: a field filled on a tenth of the records or fewer, or one the band already states, takes no line. Everything else a record holds is in its leaf. Linked records MUST read by title, never as raw wikilink text, and a record inside a note MUST name that note by its title.
 - An ID the card already shows MUST NOT repeat at the start of its title. This changes the display only.
 - Lifecycle and ordered fields MUST be editable from the leaf through the edit session, and a tag on the card stays editable in place.
 

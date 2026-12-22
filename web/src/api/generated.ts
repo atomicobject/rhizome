@@ -2948,6 +2948,8 @@ export interface components {
       ref: components["schemas"]["NodeRef"];
       path?: string;
       title?: string;
+      /** @description The title of the note an embedded record is written in. */
+      noteTitle?: string;
       resolvedType?: string;
       /** Format: int64 */
       updatedAt?: number;

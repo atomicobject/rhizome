@@ -134,7 +134,7 @@ function cellContent(props: Props, cell: TableColumnCell, index: number): ReactN
 
   // An embedded record's source note reads by its title, not its path.
   if (column.field === "notePath")
-    return value ? <SourceNoteLink path={value} onOpen={onOpenRow} /> : null;
+    return value ? <SourceNoteLink row={row} onOpen={onOpenRow} /> : null;
 
   const editable = Boolean(capability?.edit && onStageOps && !row.readOnlyReason);
 

@@ -180,9 +180,12 @@ describe("cellWords", () => {
     expect(words("[[people/ann|Ann]]", { valueKind: "relation" })).toEqual(["Ann"]);
   });
 
-  it("names the source note by its title", () => {
-    expect(cellWords(record(1, { notePath: "docs/plan.md" }), "notePath", undefined)).toEqual([
-      "Plan",
+  it("names the source note by its title, or by its file where that was not read", () => {
+    const row = { ...record(1, {}), ref: { notePath: "docs/api-plan.md", kind: "EMBEDDED" } };
+
+    expect(cellWords(row, "notePath", undefined)).toEqual(["Api plan"]);
+    expect(cellWords({ ...row, noteTitle: "API plan" }, "notePath", undefined)).toEqual([
+      "API plan",
     ]);
   });
 });

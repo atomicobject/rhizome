@@ -9,7 +9,7 @@ import { fieldValue } from "./ConfiguredTableCellHelpers";
 import { type CardContext, ConfiguredViewCard } from "./ConfiguredViewCard";
 import { ConfiguredViewLeaf } from "./ConfiguredViewLeaf";
 import { coveredGroupField } from "./ConfiguredViewModel";
-import { groupHeading, noteTitle } from "./ConfiguredViewTable";
+import { groupHeading } from "./ConfiguredViewTable";
 import { type ConfiguredTableGroup, UNGROUPED } from "./ConfiguredViewTableModel";
 import { Band, Ledger } from "./ledger";
 import { identifierField } from "./recordFields";
@@ -114,7 +114,6 @@ export function ConfiguredViewCards(props: CollectionProps) {
               columns={props.allColumns ?? props.columns}
               source={execution.view.source}
               complete={!execution.pageInfo.hasMore}
-              noteTitle={noteTitle(groups, entry.row)}
               onSelectRow={selection.selectRow}
               typeColor={typeColor}
               editing={editing === entry.id}
@@ -137,7 +136,7 @@ export function ConfiguredViewCards(props: CollectionProps) {
 const NO_COLUMNS = [{}];
 
 /** Card facts that fewer records than this fill are left to the open record. */
-const FOOT_SHARE = 0.1;
+const CARD_SHARE = 0.1;
 
 /** About how many characters of a title fit on two lines of a card. */
 const TWO_LINES = 62;
@@ -171,6 +170,16 @@ export function useCardContext(
   const summary = layout ? layout.preview?.field : profile?.summaryField;
   const commonType = useMemo(() => mostCommon(rows.map((row) => row.resolvedType)), [rows]);
   const embedded = rows.some((row) => row.ref.kind === "EMBEDDED");
+  const mixed = rows.some((row) => row.resolvedType !== commonType);
+  const group = execution.state.group;
+  const headings = group?.fields ?? [group?.field];
+
+  /** Whether enough records fill `field` for every card to keep a line for it. */
+  const common = (field: string) => {
+    const filled = stats?.fields?.find((item) => item.field === field)?.filled;
+
+    return filled === undefined || filled > (stats?.total ?? 0) * CARD_SHARE;
+  };
 
   // Room for a summary, or for a third line of the title, only where the records use it.
   const lines = useMemo(() => {
@@ -188,20 +197,16 @@ export function useCardContext(
     (mode === "cards" &&
       Boolean(
         identifierField(capabilities) ||
-        (!layout && lifecycle && execution.state.group?.field !== lifecycle),
+        (!layout && lifecycle && !headings.includes(lifecycle) && common(lifecycle)),
       ));
 
   const footed =
-    embedded ||
-    !topped ||
+    (embedded ? !headings.includes("notePath") || (mixed && !topped) : !topped) ||
     layout !== undefined ||
+    rows.some((row) => issueCounts?.get(row.ref.notePath)) ||
     [profile?.orderedFields, profile?.relationFields, profile?.reverseFields, profile?.peopleFields]
       .flatMap((fields) => fields ?? [])
-      .some((field) => {
-        const filled = stats?.fields?.find((item) => item.field === field)?.filled;
-
-        return filled === undefined || filled > (stats?.total ?? 0) * FOOT_SHARE;
-      });
+      .some(common);
 
   const card = useMemo(
     () => ({

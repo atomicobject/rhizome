@@ -49,8 +49,6 @@ type Props = {
   rows: ViewTableRow[];
   /** True once every row is among them, so they can be counted. */
   complete: boolean;
-  /** The title of the note the record is written in, where the list has read it. */
-  noteTitle?: string;
   /** Opens another of the list's records here; false when the list does not show it. */
   onSelectRow: (row: ViewTableRow) => boolean;
   /** Closes the record, for a layout that has the whole width without one. */
@@ -81,7 +79,6 @@ export function ConfiguredViewLeaf({
   onEditingChange,
   rows,
   complete,
-  noteTitle,
   onSelectRow,
   onClose,
 }: Props) {
@@ -161,7 +158,7 @@ export function ConfiguredViewLeaf({
               {embedded && (
                 <>
                   {" in "}
-                  <SourceNoteLink path={row.ref.notePath} title={noteTitle} onOpen={onOpenRow} />
+                  <SourceNoteLink row={row} onOpen={onOpenRow} />
                 </>
               )}
             </span>

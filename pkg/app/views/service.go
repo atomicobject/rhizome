@@ -222,8 +222,9 @@ func (s *Service) Execute(ctx context.Context, id string, req ExecuteRequest) (E
 	groups := groupsForPage(allGroups, pageInfo.Offset, pageInfo.Returned)
 	if scope != nil {
 		var err error
-		groups, err = hydrateNoteGroupTitles(ctx, scope, groups)
+		pageRows, err = hydrateParentNoteTitles(ctx, scope, pageRows)
 		relationErr = cmp.Or(relationErr, err)
+		groups = labelNoteGroups(groups, pageRows)
 		pageRows, err = hydrateRelationValueTitles(ctx, scope, pageRows)
 		relationErr = cmp.Or(relationErr, err)
 		if variant == "card" || variant == "kanban" {

@@ -18,7 +18,7 @@ import {
   relationDisplayValue,
   relationValuesForField,
 } from "./ConfiguredTableCellReadOnly";
-import { fileTitle } from "./SourceNoteLink";
+import { sourceNoteTitle } from "./SourceNoteLink";
 import { capabilityFor, groupValueLabel } from "./ConfiguredViewModel";
 import type { ReorderGroup } from "./useViewReorder";
 import { viewFieldControl } from "./viewFieldControls";
@@ -262,7 +262,7 @@ export function cellWords(
   const { kind } = viewFieldControl(capability);
   const value = fieldValue(row, field);
 
-  if (field === "notePath") return value ? [fileTitle(value)] : [];
+  if (field === "notePath") return value ? [sourceNoteTitle(row)] : [];
 
   if (kind === "relation") {
     const relations = relationValuesForField(row, field, capability);

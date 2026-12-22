@@ -441,7 +441,6 @@ export function ConfiguredViewTable(props: Props) {
                 source={source}
                 rows={rows}
                 complete={!execution.pageInfo.hasMore}
-                noteTitle={noteTitle(groups, entry.row)}
                 onSelectRow={selection.selectRow}
               />
             )
@@ -588,10 +587,6 @@ function mostlyBlankNote(
     ? `No ${label.toLowerCase()} recorded`
     : `${label} recorded on ${filled} of ${stats.total}`;
 }
-
-/** What a list grouped by note calls the note a record is in. */
-export const noteTitle = (groups: ConfiguredTableGroup[], row: ViewTableRow) =>
-  groups.find(({ field, value }) => field === "notePath" && value === row.ref.notePath)?.label;
 
 /** A band is a status with its mark, a record in the note face, or a plain value. */
 export function groupHeading(

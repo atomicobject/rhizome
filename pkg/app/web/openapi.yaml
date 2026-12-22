@@ -4764,6 +4764,9 @@ components:
           $ref: "#/components/schemas/NodeRef"
         path: { type: string }
         title: { type: string }
+        noteTitle:
+          type: string
+          description: The title of the note an embedded record is written in.
         resolvedType: { type: string }
         updatedAt: { type: integer, format: int64 }
         hasIssues: { type: boolean }

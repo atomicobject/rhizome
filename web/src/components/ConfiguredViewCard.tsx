@@ -279,7 +279,7 @@ function CardFoot(props: PartProps & { facts: Facts }) {
         />
       ))}
       {row.ref.kind === "EMBEDDED" && !omitted.includes("notePath") && (
-        <SourceNoteLink path={row.ref.notePath} onOpen={props.onOpenRow} />
+        <SourceNoteLink row={row} onOpen={props.onOpenRow} />
       )}
       {relation && <FirstRelation {...props} fact={relation} />}
       {facts?.reverse.map((fact) => (

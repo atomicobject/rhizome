@@ -100,6 +100,15 @@ func TestMostlyBlankFieldIsNotADefaultGroup(t *testing.T) {
 	}
 	require.Equal(t, map[string]int{"First note": 2, "Second note": 2}, labels)
 
+	flat, err := service.Execute(ctx, viewconfig.GeneratedTypeID("Choice"), ExecuteRequest{Group: &viewconfig.GroupSpec{Field: viewconfig.GroupNone}})
+	require.NoError(t, err)
+	named := map[string]string{}
+	for _, row := range flat.Rows {
+		named[row.Title] = row.NoteTitle
+	}
+	require.Equal(t, map[string]string{"Keep it": "First note", "Drop it": "First note", "Move it": "Second note", "Sell it": "Second note"}, named, "a record names its note without a group to do it")
+	require.Empty(t, tasks.Rows[0].NoteTitle, "a note is not written in another")
+
 	catalog, err := service.Catalog(ctx)
 	require.NoError(t, err)
 	for _, entry := range catalog.Views {

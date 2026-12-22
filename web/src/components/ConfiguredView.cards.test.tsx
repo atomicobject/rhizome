@@ -304,4 +304,43 @@ describe("ConfiguredViewCards", () => {
     expect(cards(container)).toEqual(["Alpha Spec", "Bravo Spec"]);
     expect(container.querySelector(".configured-card__fields")).not.toBeInTheDocument();
   });
+
+  it("keeps a line on every card only for facts its cards can show", () => {
+    const row = { ...actionItemRow, noteTitle: "Planning for May" };
+    const base = boardExecution();
+
+    const result = (filled: number, group?: string) => ({
+      ...base,
+      card: undefined,
+      rows: [row],
+      groups: [],
+      // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- the API's own field name.
+      profile: { shape: "workflow" as const, lifecycleField: "status" },
+      stats: { ...base.stats!, total: 59, fields: [{ field: "status", filled }] },
+      // SAFETY: see execution(); the cards read only the group.
+      state: { group: group ? { field: group } : undefined } as typeof base.state,
+    });
+
+    const lines = (execution: ReturnType<typeof result>) => {
+      const { container, unmount } = render(
+        <ConfiguredViewCards {...rendererProps({ execution })} />,
+      );
+
+      const found = ["top", "foot"].filter((part) =>
+        container.querySelector(`.configured-card__${part}`),
+      );
+
+      const text = container.querySelector(".rz-card")!.textContent;
+      unmount();
+
+      return { found, text };
+    };
+
+    // Three of 59 have a status, so the open record says it.
+    expect(lines(result(3)).found).toEqual(["foot"]);
+    expect(lines(result(3)).text).toContain("Planning for May");
+    expect(lines(result(30)).found).toEqual(["top", "foot"]);
+    // The band names the note, so nothing is left for the foot.
+    expect(lines(result(3, "notePath")).found).toEqual([]);
+  });
 });
