@@ -15,86 +15,98 @@ test.use({ timezoneId: "America/Detroit", locale: "en-US" });
 // - E2E Contacts: one root.
 // - E2E Library: two roots with no links.
 
-test("group Overview maps member types, lists members and outside notes, and switches to the matrix", async ({
+test("group Overview lists its types beside the map, opens each in the leaf, and switches to the matrix", async ({
   page,
 }) => {
   await page.goto("/notes");
   await openGroup(page, "E2E Planning");
   await chooseView(page, "Overview");
   const frame = bundledFrame(page);
+  const table = frame.getByRole("table", { name: "E2E Planning by type" });
+  const leaf = frame.getByRole("region", { name: "Open record" });
+  const map = leaf.getByRole("group", { name: "E2E Planning map" });
 
-  const map = frame.getByRole("region", { name: "Map" });
-  await expect(map.getByRole("group", { name: "E2E Planning map" })).toBeVisible();
+  // The answer comes first, then every type with its counts, then what they link with outside.
+  await expect(frame.getByText(/^8 notes of 4 types, with/)).toBeVisible();
+  await expect(table.getByRole("heading")).toHaveText([
+    /^Work items/,
+    /^Other types/,
+    "Outside the group",
+  ]);
+  await expect(table.getByRole("row", { name: /^Bugs 1 1 problem/ })).toBeVisible();
+  await expect(table.getByRole("row", { name: /^Contacts 3 links/ })).toBeVisible();
 
-  for (const name of ["Areas", "Releases", "Work items"])
-    await expect(map.getByRole("button", { name: new RegExp(`^${name}\\b`) })).toHaveCount(1);
+  // A list row is one line, so the whole group stays in the first screenful.
+  for (const row of await table
+    .getByRole("row")
+    .filter({ has: frame.locator("time") })
+    .all())
+    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(37);
 
-  const arcs = map.locator(".gv-map-arc");
-  expect(await arcs.count()).toBeGreaterThan(0);
+  // The map draws each type once, inside its own pane, with every name whole.
+  await expect(map).toBeVisible();
 
-  for (const arc of await arcs.all()) {
-    expect(
-      Number.parseFloat(await arc.evaluate((el) => getComputedStyle(el).strokeWidth)),
-    ).toBeGreaterThanOrEqual(4);
-  }
+  for (const name of [/^Areas, 3 notes/, /^Stories, 3 notes/, /^Bugs, 1 note/, /^Releases, 1 note/])
+    await expect(map.getByRole("button", { name })).toHaveCount(1);
+  await expect(
+    map.getByRole("button", { name: "Contacts, outside the group, 3 links" }),
+  ).toHaveCount(1);
+  expect(
+    await map.evaluate((svg) => {
+      const pane = svg.getBoundingClientRect();
 
-  await expect(map.locator(".gv-legend-ring")).not.toContainText(["ring:"]);
+      return [...svg.querySelectorAll("text")].flatMap((label) => {
+        const box = label.getBoundingClientRect();
+
+        return box.left < pane.left ||
+          box.right > pane.right ||
+          box.top < pane.top ||
+          box.bottom > pane.bottom
+          ? [label.textContent]
+          : [];
+      });
+    }),
+  ).toEqual([]);
   await feedbackScreenshot(page, "map-light");
   await page.emulateMedia({ colorScheme: "dark" });
   await feedbackScreenshot(page, "map-dark");
   await page.emulateMedia({ colorScheme: "light" });
 
-  const members = frame.getByRole("region", { name: "Members" });
-  await expect(
-    members.getByRole("columnheader", { name: "Records linked", exact: true }),
-  ).toBeVisible();
-  await expect(members.getByRole("columnheader", { name: "Links", exact: true })).toBeVisible();
-
-  for (const edge of await frame.locator(".gv-map-edge").all()) {
-    await expect(edge.locator("line")).toHaveCount(1);
-    await expect(edge.locator(".gv-map-hit")).toHaveCSS("stroke", "rgba(0, 0, 0, 0)");
-  }
-
-  for (const name of ["Areas", "Releases", "Work items"])
-    await expect(members.getByRole("button", { name, exact: true })).toBeVisible();
-
-  const layout = await members.evaluate((section) => {
-    const container = section.closest(".gv-ov--group")!;
-    const map = container.querySelector(".gv-ov-main")!;
-
-    return {
-      width: section.getBoundingClientRect().width,
-      containerWidth: container.getBoundingClientRect().width,
-      gap: section.getBoundingClientRect().top - map.getBoundingClientRect().bottom,
-      rows: [...section.querySelectorAll("tbody tr")].map(
-        (row) => row.getBoundingClientRect().height,
-      ),
-    };
-  });
-
-  expect(layout.width).toBe(layout.containerWidth);
-  expect(layout.gap).toBeLessThanOrEqual(40);
-
-  for (const height of layout.rows) expect(height).toBeLessThanOrEqual(36);
+  // The first type is open, and a map node opens its own row.
+  await expect(leaf.getByRole("heading", { level: 2 })).toHaveText("3 stories");
+  await map.getByRole("button", { name: /^Areas,/ }).click();
+  await expect(leaf.getByRole("heading", { level: 2 })).toHaveText("3 areas");
+  await expect(map.getByRole("button", { name: /^Areas,/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page).toHaveURL(/open=/);
 
   // Ada is the typed owner of one work item and watches another from outside;
   // Lin is named only in a body link.
-  const outside = frame.getByRole("region", { name: "Outside the group" });
-  const more = outside.getByRole("button", { name: /Show \d+ (?:more|notes?)/ });
+  await table.getByRole("button", { name: "Contacts", exact: true }).click();
+  await expect(leaf.getByRole("heading", { level: 2 })).toHaveText("3 links with contacts");
+  await expect(leaf).toContainText("Ada Example");
+  await expect(leaf).toContainText("Lin Example");
 
-  if (await more.isVisible()) await more.click();
-  await expect(outside).toContainText("Ada Example");
-  await expect(outside).toContainText("Lin Example");
-  await expect(outside.locator(".gv-changes")).toHaveCSS("max-height", "none");
+  await leaf.getByRole("radio", { name: "Matrix" }).locator("xpath=..").click();
+  await expect(leaf.getByRole("table").getByRole("rowheader", { name: "Stories" })).toBeVisible();
 
-  await map.getByRole("radio", { name: "Matrix" }).locator("xpath=..").click();
-
-  const matrix = map.getByRole("table");
-  await expect(matrix.getByRole("rowheader", { name: "Work items" })).toBeVisible();
-
-  // A member name opens its collection.
-  await members.getByRole("button", { name: "Areas", exact: true }).click();
+  // The leaf's action opens the type's collection.
+  await table.getByRole("button", { name: "Areas", exact: true }).click();
+  await leaf.getByRole("button", { name: "Open the list" }).click();
   await expect(page.getByRole("heading", { name: "Areas", exact: true })).toBeVisible();
+});
+
+test("a group whose types never link has no map", async ({ page }) => {
+  await page.goto("/notes");
+  await openGroup(page, "E2E Library");
+  await chooseView(page, "Overview");
+  const frame = bundledFrame(page);
+  await expect(frame.getByRole("table", { name: "E2E Library by type" })).toBeVisible();
+  await expect(frame.getByRole("heading", { name: "1 article" })).toBeVisible();
+  await expect(frame.getByRole("group", { name: /map$/ })).toHaveCount(0);
+  await expect(frame.getByRole("radio", { name: "Matrix" })).toHaveCount(0);
 });
 
 test("All notes opens on Home, which opens a group, and offers Briefing and Overview", async ({
@@ -102,10 +114,15 @@ test("All notes opens on Home, which opens a group, and offers Briefing and Over
 }) => {
   await page.goto("/notes");
   await expectView(page, "Home");
-  // A vault with areas leads with them; its groups are among the map's other ways in.
+  const groups = page.getByRole("navigation", { name: "In this vault" });
+  await expect(groups.getByRole("button", { name: /^E2E Planning/ })).toBeVisible();
+  // A vault with areas leads with them; its groups and their types follow.
   await page.getByRole("button", { name: "Browse all notes" }).click();
-  const ways = page.getByRole("region", { name: "Other ways in" });
-  await ways.getByRole("button", { name: "E2E Planning", exact: true }).click();
+  const types = page.getByRole("table", { name: "All notes by type" });
+  await expect(types.getByRole("heading", { level: 2 }).first()).toHaveText(/^Areas/);
+  await expect(types.getByRole("heading", { name: /^E2E Planning/ })).toBeVisible();
+  await page.getByRole("button", { name: "Browse all notes" }).click();
+  await groups.getByRole("button", { name: /^E2E Planning/ }).click();
   await expect(page.getByRole("heading", { name: "E2E Planning", exact: true })).toBeVisible();
   await expectView(page, "Briefing");
 
@@ -114,65 +131,37 @@ test("All notes opens on Home, which opens a group, and offers Briefing and Over
   await chooseView(page, "Briefing");
   const frame = bundledFrame(page);
 
-  for (const name of ["Last validation", "Recently changed"])
-    await expect(frame.getByRole("region", { name })).toBeVisible();
+  await expect(frame.getByRole("button", { name: "Check again" })).toBeVisible();
+
+  for (const name of [/^Missing required fields/, /^Active/])
+    await expect(frame.getByRole("heading", { name })).toBeVisible();
+
+  // The first case is open, with the note behind it and its exact set in Problems.
+  const leaf = frame.getByRole("region", { name: "Open record" });
+  await expect(leaf.getByRole("link", { name: "bug-crash" })).toBeVisible();
+  await expect(leaf.getByRole("button", { name: "Open it in Problems" })).toBeVisible();
 
   await expect(page.locator("canvas")).toHaveCount(0);
 
   await chooseView(page, "Overview");
-  await expect(frame.getByRole("region", { name: "Map" })).toBeVisible();
-  await expect(frame.getByRole("region", { name: "Untyped notes by folder" })).toBeVisible();
-  const members = frame.getByRole("region", { name: "Members" });
-  await expect(members).toBeVisible();
+  const table = frame.getByRole("table", { name: "All notes by type" });
+  await expect(table).toBeVisible();
+  await expect(leaf.getByRole("group", { name: "All notes map" })).toBeVisible();
 
-  // In a narrow window every table cell keeps its own content, Members spans
-  // the Overview, and only the Members table scrolls sideways, never the page.
-  await page.setViewportSize({ width: 1000, height: 820 });
-  await expect(members.getByRole("row", { name: /Untyped/ })).toBeVisible();
-  const folder = frame.locator(".gv-ov-folders tbody button").first();
-  await folder.evaluate((button) => {
-    button.textContent = "attachments/";
-  });
-  expect(
-    await folder.evaluate((button) => button.getBoundingClientRect().height),
-  ).toBeLessThanOrEqual(
-    (await folder.evaluate((button) => Number.parseFloat(getComputedStyle(button).lineHeight))) + 1,
-  );
-  await frame
-    .locator(".gv-ov-folders tbody button")
-    .first()
-    .evaluate((button) => {
-      button.textContent = "averylongunbrokenfoldername".repeat(8);
-    });
+  // Every group is a band, and the folders of notes without a type follow the types.
+  await table.getByRole("button", { name: "communities", exact: true }).click();
+  await expect(leaf.getByRole("heading", { level: 2 })).toContainText("communities");
 
-  const layout = await members.evaluate((section) => {
-    const doc = section.ownerDocument;
-
-    const spills = [...doc.querySelectorAll(".gv-ov-table td, .gv-ov-folders td")].flatMap(
-      (cell) => {
-        const right = cell.getBoundingClientRect().right;
-
-        return [...cell.querySelectorAll("*")].some(
-          (child) =>
-            child.getBoundingClientRect().width > 0 &&
-            child.getBoundingClientRect().right > right + 1,
-        )
-          ? [cell.closest("tr")?.textContent?.trim() ?? ""]
-          : [];
-      },
-    );
-
-    return {
-      spills,
-      width: section.getBoundingClientRect().width,
-      overview: section.closest(".gv-ov")!.getBoundingClientRect().width,
-      pageOverflow: doc.documentElement.scrollWidth - doc.documentElement.clientWidth,
-    };
-  });
-
-  expect(layout.spills).toEqual([]);
-  expect(layout.width).toBe(layout.overview);
-  expect(layout.pageOverflow).toBe(0);
+  // The list, its rows and the page all stay inside the window, however narrow.
+  for (const width of [1000, 390]) {
+    await page.setViewportSize({ width, height: 820 });
+    await expect(
+      frame.getByRole("table", { name: "All notes by type", includeHidden: true }),
+    ).toHaveCount(1);
+    expect(
+      await frame.locator("html").evaluate((html) => html.scrollWidth - html.clientWidth),
+    ).toBe(0);
+  }
 });
 
 for (const { time, heading } of [
@@ -187,12 +176,11 @@ for (const { time, heading } of [
     await openGroup(page, "E2E Planning");
     await expectView(page, "Briefing");
 
-    const recent = bundledFrame(page).getByRole("region", { name: "Recent changes" });
-    // One list on every scope: no day headings, the age in its own column.
-    await expect(recent.getByRole("heading")).toHaveText(["Recent changes"]);
-    // The heading also matches the outgoing All notes frame; wait for the group's one change.
-    await expect(recent.locator("time")).toHaveCount(1);
-    await expect(recent.locator("time")).toHaveAttribute("datetime", "2026-10-06T03:58:00.000Z");
-    await expect(recent.locator("time span[aria-hidden]")).toHaveText(heading);
+    const frame = bundledFrame(page);
+    // Too few days changed for a heading each, so one band holds them all.
+    await expect(frame.getByRole("heading", { name: /^Recently changed/ })).toBeVisible();
+    const saved = frame.getByRole("row", { name: /notes saved together/ }).locator("time");
+    await expect(saved).toHaveAttribute("datetime", "2026-10-06T03:58:00.000Z");
+    await expect(saved.locator("span[aria-hidden]")).toHaveText(heading);
   });
 }

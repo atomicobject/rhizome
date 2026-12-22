@@ -1,97 +1,11 @@
-import { RelationArrow } from "./body/RelationArrow";
-import {
-  railRow,
-  relationBuckets,
-  linkedBuckets,
-  RELATION_DIRECTIONS,
-  RELATION_DIRECTION_LABEL,
-  isNoteContent,
-  relationTarget,
-  humanizeRelationName,
-} from "./body/noteInfoBuckets";
-import { sessionStateLabel } from "../staging/stagedState";
-import { publicWorkspaceRef } from "../api/client";
-import { displayTitle } from "../lib/labels";
-import { publicTypeName } from "../lib/typeNames";
-import { DisclosureChevron } from "./DisclosureChevron";
-import {
-  DirectionLegend,
-  RailBucketList,
-  RailRowItem,
-  type OpenFn,
-  type RailBucket,
-} from "./body/NoteInfoRows";
 import { type ReactNode, useMemo } from "react";
-import type {
-  NodeWorkspace,
-  NoteWorkspaceGroup,
-  NoteWorkspaceLink,
-  WorkspaceContentNode,
-} from "../api/types";
-import { isContentNode } from "../api/types";
-import { selectWorkspaceRelationGroups } from "./workspaceGraph";
-import { ValidationIssueBadge } from "./validation/ValidationIssueBadge";
-import type { ValidationHealth } from "../api/types";
+
+import type { NodeWorkspace } from "../api/types";
+import { InfoBand, InfoRows, type OpenFn } from "./body/NoteInfoRows";
+import { infoRow, noteLinks } from "./body/noteInfoBuckets";
+import { effectiveFieldCapability, hasValue } from "./ontologyFieldPicking";
 import { useTypeLabel } from "./typeLabels";
-
-// Only genuine code evidence belongs under the Code rail. Section and embedded
-// targets (headings, action items) are note content and stay with Related notes.
-function isCodeContextGroup(group: NoteWorkspaceGroup): boolean {
-  return group.key === "code" || group.items?.some((item) => !isNoteContent(item)) || false;
-}
-
-function relationItemKey(
-  group: NoteWorkspaceGroup,
-  item: NoteWorkspaceLink,
-  index: number,
-): string {
-  return `${group.key}-${relationTarget(item)}-${item.relationName || ""}-${index}`;
-}
-
-function compactRelationLabel(group: NoteWorkspaceGroup): string {
-  const relationSet = new Set<string>();
-
-  for (const item of group.items || []) {
-    const relation = item.relationName || item.provenance || "";
-
-    if (relation) relationSet.add(relation);
-  }
-
-  const relations = Array.from(relationSet);
-
-  if (relations.length === 1) return humanizeRelationName(relations[0]);
-
-  return group.label;
-}
-
-function nearbyStructuralNodes(workspace: NodeWorkspace): WorkspaceContentNode[] {
-  const focusedID = workspace.focusedNodeId;
-
-  if (!focusedID) return [];
-
-  const nodes = (workspace.nodes || []).filter(
-    (node): node is WorkspaceContentNode =>
-      node.kind === "note" || node.kind === "section" || node.kind === "embedded",
-  );
-
-  const focused = nodes.find((node) => node.id === focusedID);
-
-  if (!focused || focused.kind === "note") return [];
-  const output: WorkspaceContentNode[] = [];
-  const parent = focused.parentId ? nodes.find((node) => node.id === focused.parentId) : null;
-
-  if (parent) output.push(parent);
-  output.push(
-    ...nodes
-      .filter(
-        (node) =>
-          node.id !== focused.id && node.id !== parent?.id && node.parentId === focused.parentId,
-      )
-      .slice(0, 5),
-  );
-
-  return output;
-}
+import { selectWorkspaceRelationGroups } from "./workspaceGraph";
 
 // "In this effort" names its members as "Effort materials".
 function materialsLabel(label: string): string {
@@ -100,314 +14,115 @@ function materialsLabel(label: string): string {
   return owner ? `${owner[0].toUpperCase()}${owner.slice(1)} materials` : label;
 }
 
-// Empty groups stay hidden; the panel says once when nothing is indexed.
-function SidebarContextGroup({
-  title,
-  count,
-  children,
-}: {
-  title: string;
-  count?: number;
-  children?: ReactNode;
-}) {
-  if (!children) return null;
-
-  return (
-    <section className="ontology-sidebar-context__group">
-      <h3>
-        {title}
-        {count !== undefined && (
-          <span className="ontology-sidebar-context__count num">{count}</span>
-        )}
-      </h3>
-      {children}
-    </section>
-  );
-}
-
-function rowCount(buckets: RailBucket[]): number {
-  return buckets.reduce((total, bucket) => total + bucket.rows.length, 0);
-}
-
+/**
+ * What a note is connected to: its workspace's other notes, the notes that
+ * link to it, the ones it links to, and its problems. The page itself is not
+ * repeated: with `factsShown`, a relation among the page's facts is left out.
+ */
 export function NotesSidebarInfo({
   workspace,
   onOpen,
-  validationIssueCount,
-  validationHealth = "never_checked",
-  noteReader = false,
+  factsShown = false,
+  quiet = false,
+  before,
 }: {
-  noteReader?: boolean;
-  workspace: NodeWorkspace | null;
+  workspace: NodeWorkspace;
   onOpen: OpenFn;
-  validationIssueCount?: number;
-  validationHealth?: ValidationHealth;
+  factsShown?: boolean;
+  /** Shows nothing at all when the note is connected to nothing. */
+  quiet?: boolean;
+  /** What comes first, such as the page's outline. */
+  before?: ReactNode;
 }) {
   const typeLabel = useTypeLabel();
 
-  const path =
-    workspace?.node?.notePath || workspace?.content?.path || workspace?.requestedRef || "";
+  const { materials, from, to, code, onPage } = useMemo(() => {
+    const groups = selectWorkspaceRelationGroups(workspace, workspace.focusedNodeId);
 
-  const relationGroups = useMemo(
-    () => (workspace ? selectWorkspaceRelationGroups(workspace, workspace.focusedNodeId) : []),
-    [workspace],
-  );
-
-  const navigationGroups = relationGroups.filter((group) => group.navigation);
-  const codeGroups = relationGroups.filter(isCodeContextGroup);
-
-  const { relations, linked } = useMemo(() => {
-    const noteItems = relationGroups
-      .filter((group) => !group.navigation && !isCodeContextGroup(group))
-      .flatMap((group) => group.items || []);
-
-    // Section-valued fields that point into other notes are relations too;
-    // this note's own sections are already on the page and in Outline.
-    const sectionItems: NoteWorkspaceLink[] = (workspace?.nodes || []).flatMap((node) =>
-      node.kind === "field" &&
-      (!workspace?.focusedNodeId || node.parentId === workspace.focusedNodeId)
-        ? (node.field.sectionRefs || [])
-            .filter((ref) => ref.notePath !== path)
-            .map((ref) => ({
-              path: publicWorkspaceRef(ref),
-              title: ref.fragment || ref.nodeId || ref.notePath,
-              kind: "section",
-              relationName: node.field.name,
-              structural: true,
-            }))
-        : [],
-    );
-
-    const relationBucketsList = relationBuckets(
-      [...noteItems.filter((item) => item.structural), ...sectionItems],
-      typeLabel,
-      noteReader,
-    );
-
-    const relationTargets = new Set(
-      relationBucketsList.flatMap((bucket) => bucket.rows.map((row) => row.target)),
+    const facts = new Set(
+      (workspace.nodes ?? []).flatMap((node) =>
+        node.kind === "field" &&
+        hasValue(node) &&
+        effectiveFieldCapability(node).valueKind === "relation"
+          ? [node.field.name]
+          : [],
+      ),
     );
 
     return {
-      relations: relationBucketsList,
-      linked: linkedBuckets(
-        noteItems.filter((item) => !item.structural),
-        relationTargets,
-        typeLabel,
-        noteReader,
-      ),
+      ...noteLinks(workspace, groups, typeLabel, factsShown ? facts : null),
+      onPage: factsShown && facts.size > 0,
     };
-  }, [relationGroups, workspace, path, typeLabel, noteReader]);
+  }, [factsShown, typeLabel, workspace]);
 
-  const nearbyNodes = useMemo(
-    () => (workspace ? nearbyStructuralNodes(workspace) : []),
-    [workspace],
-  );
-
-  if (!workspace) {
-    return (
-      <section className="ontology-sidebar-info ontology-sidebar-info--empty">
-        <div className="ontology-sidebar-info__empty">
-          Open or focus a note to inspect its context.
-        </div>
-      </section>
-    );
-  }
-
+  const path = workspace.node?.notePath || workspace.content?.path || workspace.requestedRef;
   const issues = workspace.content?.assessment?.issues || [];
-  const title = displayTitle(workspace.content?.title || workspace.node?.title) || "Untitled";
-  const sessionLabel = sessionStateLabel(workspace.status?.session?.state);
+  const what = workspace.content.source ? "record" : "note";
+  const linksOut = to.length > 0 || code.length > 0 || materials.length > 0 || onPage;
 
-  const focusedSection = (workspace.nodes || []).find(
-    (node) => node.id === workspace.focusedNodeId && node.kind !== "note" && isContentNode(node),
-  );
+  if (quiet && !from.length && !to.length && !code.length && !materials.length && !issues.length)
+    return null;
 
   return (
-    <section className={`ontology-sidebar-info${noteReader ? " note-info" : ""}`}>
-      <div className="ontology-sidebar-info__meta">
-        <header className="ontology-sidebar-context__identity">
-          {focusedSection && isContentNode(focusedSection) && (
-            <h2 className="ontology-sidebar-context__focus" title={path}>
-              {focusedSection.data.title || focusedSection.kind}
-            </h2>
-          )}
-          <div className="ontology-sidebar-context__chips">
-            <ValidationIssueBadge
-              count={validationIssueCount}
-              health={validationHealth}
-              showUnit
-              label={`Validation issues in ${title}`}
-            />
-            {workspace.status?.dirty && <span>Staged</span>}
-            {sessionLabel && <span>{sessionLabel}</span>}
-          </div>
-        </header>
-
-        <section className="ontology-sidebar-context" aria-label="Focused note context">
-          {/* A workspace's own navigation often repeats the page's, so it waits
-              behind a disclosure. An effort's materials (overview, plan, log)
-              are the rail's most useful group on a Markdown note, so they start
-              open there; an HTML page links them itself, so they stay closed. */}
-          {navigationGroups.map((group) => (
-            <details
-              key={group.key}
-              className="ontology-sidebar-context__group rail-materials"
-              open={group.label === "In this effort" && workspace.content?.format !== "html"}
-            >
-              <summary>
-                <h3>
-                  {materialsLabel(group.label)}
-                  {noteReader && (
-                    <span className="disclosure-toggle" aria-hidden="true">
-                      <DisclosureChevron />
-                    </span>
-                  )}
-                  <span className="ontology-sidebar-context__count num">
-                    {group.items?.length ?? 0}
-                    {!noteReader && (
-                      <span className="rail-materials__unit">
-                        {group.items?.length === 1 ? " material" : " materials"}
-                      </span>
-                    )}
-                  </span>
-                  {!noteReader && <DisclosureChevron />}
-                </h3>
-              </summary>
-              {group.ownerTitle && (
-                <div className="ontology-sidebar-context__owner">{group.ownerTitle}</div>
-              )}
-              <ul>
-                {(group.items || []).map((item, index) => (
-                  <RailRowItem
-                    key={relationItemKey(group, item, index)}
-                    row={railRow(item, typeLabel)}
-                    showDirection={false}
-                    from={path}
-                    onOpen={onOpen}
-                  />
-                ))}
-              </ul>
-            </details>
-          ))}
-          <SidebarContextGroup title="Relations" count={rowCount(relations)}>
-            {noteReader
-              ? relations.map((bucket) => (
-                  <RailBucketList
-                    key={bucket.key}
-                    bucket={bucket}
-                    showDirection
-                    from={path}
-                    onOpen={onOpen}
-                  />
-                ))
-              : relations.length > 0 &&
-                RELATION_DIRECTIONS.map((direction) => {
-                  const buckets = relations.filter((bucket) => bucket.direction === direction);
-
-                  if (buckets.length === 0) return null;
-
-                  return (
-                    <section key={direction} aria-label={RELATION_DIRECTION_LABEL[direction]}>
-                      <h4 className="rail-direction">
-                        <span className="rail-direction__dir" aria-hidden="true">
-                          <RelationArrow direction={direction} />
-                        </span>
-                        {RELATION_DIRECTION_LABEL[direction]}
-                      </h4>
-                      {buckets.map((bucket) => (
-                        <RailBucketList
-                          key={bucket.key}
-                          bucket={bucket}
-                          showDirection={false}
-                          from={path}
-                          onOpen={onOpen}
-                        />
-                      ))}
-                    </section>
-                  );
-                })}
-          </SidebarContextGroup>
-          <SidebarContextGroup
-            title={workspace.content.source ? "Linked records" : "Linked notes"}
-            count={rowCount(linked)}
-          >
-            {linked.length > 0 && <DirectionLegend buckets={linked} />}
-            {linked.length > 0 &&
-              linked.map((bucket) => (
-                <RailBucketList
-                  key={bucket.key}
-                  bucket={bucket}
-                  showDirection
-                  from={path}
-                  onOpen={onOpen}
-                />
-              ))}
-          </SidebarContextGroup>
-          <SidebarContextGroup title="Code">
-            {codeGroups.length > 0 &&
-              codeGroups.map((group) => (
-                <RailBucketList
-                  key={group.key}
-                  bucket={{
-                    key: group.key,
-                    label: compactRelationLabel(group),
-                    rows: (group.items || []).map((item) => railRow(item, typeLabel)),
-                  }}
-                  showDirection={false}
-                  from={path}
-                  onOpen={onOpen}
-                />
-              ))}
-          </SidebarContextGroup>
-          {issues.length > 0 && (
-            <SidebarContextGroup title="Problems" count={issues.length}>
-              <ul>
-                {issues.slice(0, 5).map((issue) => (
-                  <li
-                    key={`${issue.code || "issue"}-${issue.message || ""}`}
-                    className="rail-row rail-row--problem"
-                    title={issue.code}
-                  >
-                    <span className="rail-row__label">
-                      {issue.message || issue.code || "Unknown issue"}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </SidebarContextGroup>
-          )}
-          <SidebarContextGroup title="Nearby nodes">
-            {nearbyNodes.length > 0 && (
-              <ul>
-                {nearbyNodes.map((node) => (
-                  <RailRowItem
-                    key={node.id}
-                    row={{
-                      key: node.id,
-                      target: publicWorkspaceRef(node.ref),
-                      label: node.data.title || node.notePath,
-                      title: node.data.title || node.notePath,
-                      typeName:
-                        publicTypeName(node.data.binding?.typeName || node.data.resolvedType) ||
-                        node.kind,
-                      direction: "outgoing",
-                      openable: true,
-                    }}
-                    showDirection={false}
-                    from={path}
-                    onOpen={onOpen}
-                  />
-                ))}
-              </ul>
-            )}
-          </SidebarContextGroup>
-        </section>
-        {relationGroups.length === 0 && issues.length === 0 && (
-          <p className="ontology-sidebar-context__empty ontology-sidebar-context__empty--panel">
-            No relationship context has been indexed for this{" "}
-            {workspace.content.source ? "record" : "note"} yet.
-          </p>
-        )}
-      </div>
-    </section>
+    <div className="note-info">
+      {before}
+      {/* An effort's own notes (overview, plan, log) are its most useful group.
+          An HTML page links them itself, so there they start closed. */}
+      {materials.map((group) => (
+        <InfoBand
+          key={group.key}
+          title={materialsLabel(group.label)}
+          count={group.items?.length ?? 0}
+          open={group.label === "In this effort" && workspace.content?.format !== "html"}
+        >
+          {group.ownerTitle && <p className="note-info__owner">{group.ownerTitle}</p>}
+          <InfoRows
+            rows={(group.items ?? []).map((item) => infoRow(item, typeLabel))}
+            from={path}
+            onOpen={onOpen}
+          />
+        </InfoBand>
+      ))}
+      {from.length > 0 && (
+        <InfoBand title="Linked from" count={from.length}>
+          <InfoRows rows={from} from={path} onOpen={onOpen} />
+        </InfoBand>
+      )}
+      {to.length > 0 && (
+        <InfoBand title="Links to" count={to.length}>
+          <InfoRows rows={to} from={path} onOpen={onOpen} />
+        </InfoBand>
+      )}
+      {code.length > 0 && (
+        <InfoBand title="Code" count={code.length}>
+          <InfoRows rows={code} from={path} onOpen={onOpen} />
+        </InfoBand>
+      )}
+      {issues.length > 0 && (
+        <InfoBand title="Problems" count={issues.length}>
+          <ul>
+            {issues.slice(0, 5).map((issue) => (
+              <li
+                key={`${issue.code || "issue"}-${issue.message || ""}`}
+                className="note-info__problem"
+                title={issue.code}
+              >
+                {issue.message || issue.code || "Unknown issue"}
+              </li>
+            ))}
+          </ul>
+        </InfoBand>
+      )}
+      {from.length === 0 && (
+        <p className="note-info__none">
+          {linksOut
+            ? "Nothing links here."
+            : `Nothing links here, and it links to no other ${what}.`}
+        </p>
+      )}
+      {from.length > 0 && !linksOut && (
+        <p className="note-info__none">It links to no other {what}.</p>
+      )}
+    </div>
   );
 }

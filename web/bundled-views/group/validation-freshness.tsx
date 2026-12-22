@@ -1,4 +1,4 @@
-import { RelativeTime, ValidationCheck, useValidationSummaries } from "@rhizome/kit";
+import { useValidationSummaries } from "@rhizome/kit";
 import { useQuery } from "@tanstack/react-query";
 import { isJsonObject, isNumber, isString, type JsonValue } from "./api.ts";
 import { getJSON } from "./load.ts";
@@ -18,26 +18,6 @@ function checkedTime(value: JsonValue): Date | null {
   return date && !Number.isNaN(date.getTime()) ? date : null;
 }
 
-/** Keep Problems' compact age format inside the bundled-view boundary. */
-export function checkedAge(date: Date, now = Date.now()): string {
-  const seconds = Math.max(0, Math.round((now - date.getTime()) / 1000));
-
-  if (seconds < 60) return "just now";
-  const minutes = Math.round(seconds / 60);
-
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.round(minutes / 60);
-
-  if (hours < 48) return `${hours}h ago`;
-
-  return date.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
 const NO_SCOPES: Parameters<typeof useValidationSummaries>[0] = [];
 
 /** "6 minutes ago", for a sentence; the date and time past two days. */
@@ -52,7 +32,12 @@ export function checkedPhrase(date: Date, now = Date.now()): string {
 
   if (hours < 48) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
 
-  return `on ${checkedAge(date, now)}`;
+  return `on ${date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  })}`;
 }
 
 /** When the published validation run finished; null until it is known. */
@@ -67,41 +52,4 @@ export function useCheckedTime() {
   });
 
   return data === undefined ? null : checkedTime(data);
-}
-
-export function ValidationFreshness() {
-  const time = useCheckedTime();
-
-  return time ? <span className="gv-sub">Checked {checkedAge(time)}</span> : null;
-}
-
-/**
- * "✓ No validation issues" for a scope with none, but only when the last validation run
- * is current; a stale, running, or failed run would make an old zero look clean.
- */
-export function NoIssues() {
-  const { health } = useValidationSummaries(NO_SCOPES);
-
-  if (health === null) return null;
-
-  if (health === "current_clean" || health === "current_issues")
-    return (
-      <span className="gv-ok">
-        <ValidationCheck label="No validation issues" />
-      </span>
-    );
-
-  return <span className="gv-sub">Validation out of date</span>;
-}
-
-export function LastChanged({ value }: { value: number }) {
-  const now = new Date();
-  const age = now.getTime() - value;
-
-  return (
-    <span>
-      Last changed <RelativeTime value={value} now={now} />
-      {age >= 60_000 && age < 60 * 86_400_000 && <span aria-hidden="true"> ago</span>}
-    </span>
-  );
 }

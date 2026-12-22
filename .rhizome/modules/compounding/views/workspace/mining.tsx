@@ -1,19 +1,15 @@
-import {
-  Count,
-  Fact,
-  Facts,
-  Section,
-  sectionStatus,
-  setViewParams,
-  useActionQuery,
-} from "@rhizome/kit";
+// The latest mining run: a sentence for the page's answer, a row, and a leaf
+// with what it read, rejected, and spent, and what still waits to be checked.
+import { type ReactNode } from "react";
+import { Ask, Flag, Leaf, LeafItem, Mark, Row, Section, type LeafFact } from "@rhizome/kit";
+import { Pickaxe } from "lucide-react";
+import { plural, shortDay, when } from "./parts.tsx";
 
 type Verification = {
   examined: number;
   proposed: number;
   rejected: Record<string, number>;
   pending: number;
-  complete: boolean;
   deferred: { count: number; reasons: Record<string, number> };
   contractProblems: number;
   next: { command: string; reason: string } | null;
@@ -25,151 +21,246 @@ export type MiningData = {
   lastRun: {
     run: string;
     status: string;
+    /** Mining now. An unfinished run that is not running was interrupted. */
+    running: boolean;
+    startedAt: string | null;
+    finishedAt: string | null;
     spend: { usd: number } | null;
     stoppedReason: string | null;
     stoppedMessage: string | null;
-    finishedAt: string | null;
     report: {
       episodes?: { read: number; kept: number };
       candidates?: { extracted: number };
-      verified?: {
-        planned: number;
-        proposed: number;
-        rejected: Record<string, number>;
-        contractProblems: number;
-      };
+      verified?: { proposed: number; rejected: Record<string, number>; contractProblems: number };
       held?: { tierC: number; tierBOverBudget: number };
       verification?: Verification;
-      proposals?: number;
     } | null;
   } | null;
 };
 
-const REASON_LABEL: Record<string, string> = {
-  count_limit: "verification count limit",
-  budget: "spend limit",
-  contract: "verifier response needs retry",
-};
-const reasonLabel = (reason: string) => REASON_LABEL[reason] ?? reason.replaceAll("_", " ");
+export const MINING = "mining";
 
-export function MiningStatus({ detail = false }: { detail?: boolean }) {
-  const query = useActionQuery("compounding/health", {});
-  const data = query.data as MiningData | undefined;
-  const run = data?.lastRun;
-  const queue = data?.verification;
-  const report = run?.report;
-  const verified = report?.verification ?? report?.verified;
-  const rejected = verified?.rejected ?? {};
-  const rejectedCount = Object.values(rejected).reduce((sum, n) => sum + n, 0);
-  const held = (report?.held?.tierC ?? 0) + (report?.held?.tierBOverBudget ?? 0);
-  // Say what the run found, so an empty list reads as a result, not a failure.
-  const found =
-    report?.candidates && verified
-      ? `: ${report.candidates.extracted} candidates found, ${verified.proposed} proposed, ${rejectedCount} rejected${held ? `, ${held} held` : ""}`
-      : `: ${run?.status}`;
-  const summary = run
-    ? `Latest mining run${found}${queue?.pending ? `; ${queue.pending} awaiting evidence verification` : ""}.`
-    : "No mining run recorded in this store.";
-  if (!detail)
-    return (
-      <div className="mb-2 text-sm text-muted-foreground" role="status">
-        {query.isPending
-          ? "Loading mining status…"
-          : query.isError
-            ? "Mining status unavailable."
-            : summary}{" "}
-        <button className="text-link" onClick={() => setViewParams({ tab: "health" })}>
-          View Health and store
-        </button>
-      </div>
-    );
-  const examined =
-    report?.verification?.examined ??
-    (report?.verified ? report.verified.proposed + rejectedCount : null);
+const WHY: Record<string, string> = {
+  count_limit: "Past the limit for one run",
+  budget: "Past the spend limit",
+  contract: "The answer could not be used, so it needs another try",
+  credential: "A credential is missing",
+  binding: "The model is unavailable",
+  false_now: "No longer true",
+  one_off: "Happened once",
+};
+const why = (reason: string) =>
+  WHY[reason] ?? (reason.charAt(0).toUpperCase() + reason.slice(1)).replaceAll("_", " ");
+
+const STOPPED: Record<string, string> = {
+  budget: "stopped at its spend limit",
+  credential: "stopped because a credential is missing",
+  binding: "stopped because its model is unavailable",
+};
+
+const total = (counts: Record<string, number>) =>
+  Object.values(counts).reduce((sum, n) => sum + n, 0);
+
+function figures(data: MiningData) {
+  const report = data.lastRun?.report;
+  // A run from before evidence verification has only `verified`.
+  const checked = report?.verification ?? report?.verified;
+  const rejected = checked?.rejected ?? {};
+  return {
+    found: report?.candidates?.extracted,
+    examined: report?.verification?.examined ?? (checked && checked.proposed + total(rejected)),
+    proposed: checked?.proposed,
+    rejected,
+    invalid: checked?.contractProblems ?? 0,
+  };
+}
+
+/** A run in the way of the review, or one that did not finish. */
+export function miningState(data: MiningData): "none" | "running" | "failed" | "done" {
+  const run = data.lastRun;
+  if (!run) return "none";
+  if (run.running) return "running";
+  return run.status === "stopped" || run.status === "open" ? "failed" : "done";
+}
+
+/** The run in words, to follow "Mining". */
+function outcome(data: MiningData) {
+  const run = data.lastRun!;
+  if (run.running)
+    return `started ${run.startedAt ? when(run.startedAt) : "earlier"} and is still running`;
+  if (run.status === "stopped")
+    return STOPPED[run.stoppedReason ?? ""] ?? "stopped before it finished";
+  if (run.status === "open") return "was interrupted before it finished";
+  if (run.status === "abandoned") return "was discarded before it finished";
+  return run.finishedAt ? `last ran ${when(run.finishedAt)}` : "has finished";
+}
+
+/** What a finished run found: "It checked 14 candidates and proposed 6". */
+function result(data: MiningData) {
+  const { examined, proposed } = figures(data);
+  return examined === undefined
+    ? ""
+    : `checked ${plural(examined, "candidate")} and proposed ${proposed || "none"}`;
+}
+
+/** The answer's qualifying fact, with a way to the run. */
+export function MiningFact({ data, onOpen }: { data: MiningData; onOpen: () => void }) {
+  const state = miningState(data);
+  const waiting = data.verification.pending;
+  const { proposed } = figures(data);
   return (
-    <Section title="Mining" status={sectionStatus(query)} what="mining status">
-      {() =>
-        data ? (
-          <>
-            <p className="text-sm">{summary}</p>
-            {run ? (
-              <>
-                <p className="mt-1 text-sm text-muted-foreground break-words">
-                  Run {run.run}
-                  {run.finishedAt ? ` · ${run.finishedAt}` : ""}
-                </p>
-                {run.stoppedReason ? (
-                  <p className="mt-1 text-sm text-risk">
-                    Stopped: {run.stoppedReason}. {run.stoppedMessage}
-                  </p>
-                ) : null}
-                <Facts>
-                  <Fact value={report?.episodes?.read ?? "—"}>episodes read</Fact>
-                  <Fact value={report?.candidates?.extracted ?? "—"}>candidates extracted</Fact>
-                  <Fact value={examined ?? "—"}>examined</Fact>
-                  <Fact value={verified?.proposed ?? "—"}>proposed</Fact>
-                  <Fact value={verified ? rejectedCount : "—"}>rejected</Fact>
-                  <Fact value={verified?.contractProblems ?? "—"}>invalid responses</Fact>
-                  <Fact value={run.spend ? `$${run.spend.usd.toFixed(4)}` : "—"}>run spend</Fact>
-                </Facts>
-                {Object.keys(rejected).length ? (
-                  <ul className="text-sm text-muted-foreground">
-                    {Object.entries(rejected).map(([reason, n]) => (
-                      <li key={reason}>
-                        {reasonLabel(reason)}: <Count>{n}</Count>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                {!report?.verification && held ? (
-                  <p className="mt-1 text-sm">
-                    This historical run held {held} clusters without evidence verification
-                    {report?.held?.tierC ? ` (${report.held.tierC} below the former Jev gate)` : ""}
-                    .
-                  </p>
-                ) : null}
-              </>
-            ) : null}
-            <div className="mt-2 text-sm">
-              <p>
-                {queue?.pending
-                  ? `${queue.pending} clusters still await evidence verification in this store.`
-                  : "No clusters await evidence verification in this store."}
-              </p>
-              {queue?.pending ? (
-                <ul className="text-muted-foreground">
-                  {Object.entries(queue.deferred.reasons).map(([reason, n]) => (
-                    <li key={reason}>
-                      {reasonLabel(reason)}: <Count>{n}</Count>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              {queue?.next ? (
-                <div className="mt-1">
-                  <p>
-                    {queue.next.reason} Run this from the checkout below through the compounding
-                    skill, choosing an approved spend limit.
-                  </p>
-                  <pre className="mt-1 whitespace-pre-wrap break-words rounded bg-sunk p-2 font-mono text-xs">
-                    {queue.next.command}
-                  </pre>
-                </div>
-              ) : null}
-            </div>
-            <dl className="mt-2 break-words text-sm text-muted-foreground">
-              <dt>Checkout</dt>
-              <dd>{data.store.root}</dd>
-              <dt className="mt-1">Mining store ({data.store.mode})</dt>
-              <dd>{data.store.path}</dd>
-            </dl>
-            <p className="mt-1 text-sm text-muted-foreground">
-              This workspace reads this store only. Isolated replay history appears here only when
-              this is its store. Recommendations contain reviewable proposals and findings.
-            </p>
-          </>
-        ) : null
+    <>
+      <button type="button" className="rz-text-button" onClick={onOpen}>
+        Mining
+      </button>{" "}
+      {outcome(data)}
+      {state === "running" && ", so approving and rejecting wait until it finishes"}
+      {state === "done" && !proposed && result(data) && `, ${result(data)}`}
+      {waiting > 0 &&
+        state !== "running" &&
+        `, and ${plural(waiting, "candidate")} still ${waiting === 1 ? "waits" : "wait"} to be checked`}
+      .
+    </>
+  );
+}
+
+export function MiningRow({ data }: { data: MiningData }) {
+  const state = miningState(data);
+  const found = result(data);
+  return (
+    <Row
+      id={MINING}
+      mark={
+        <Mark
+          kind="project"
+          fill={state === "running" ? "half" : state === "failed" ? "dashed" : "ring"}
+          label="Mining run"
+        />
       }
-    </Section>
+      title={outcome(data).replace(/^(last )?./, (start) => start.at(-1)!.toUpperCase())}
+      detail={
+        state === "failed" ? (
+          <Flag tone="risk" label="the run did not finish">
+            {data.lastRun!.stoppedMessage ?? "Continue it to pick up where it left off."}
+          </Flag>
+        ) : (
+          state === "done" && found.replace(/^c/, "C")
+        )
+      }
+    />
+  );
+}
+
+export function MiningLeaf({ data }: { data: MiningData }) {
+  const run = data.lastRun!;
+  const state = miningState(data);
+  const queue = data.verification;
+  const { found, rejected, invalid } = figures(data);
+  const read = run.report?.episodes?.read;
+  const held = run.report?.verification
+    ? 0
+    : (run.report?.held?.tierC ?? 0) + (run.report?.held?.tierBOverBudget ?? 0);
+  const facts: LeafFact[] = [
+    {
+      label: "Stopped",
+      value: state === "failed" && (
+        <Flag tone="risk" label="the run did not finish">
+          {run.stoppedMessage ?? "It was interrupted. Continue it to pick up where it left off."}
+        </Flag>
+      ),
+    },
+    {
+      label: "Read",
+      value:
+        read &&
+        `${plural(read, "passage")}${found === undefined ? "" : `, with ${plural(found, "candidate")}`}`,
+    },
+    {
+      label: "Rejected",
+      count: total(rejected),
+      value: total(rejected) > 0 && <Reasons counts={rejected} />,
+    },
+    {
+      label: "Not checked",
+      value: invalid > 0 && `${plural(invalid, "answer")} could not be used`,
+    },
+    {
+      label: "Never checked",
+      value: held > 0 && `${plural(held, "candidate")}, by the rules this older run had`,
+    },
+    { label: "Spent", value: run.spend && `$${run.spend.usd.toFixed(2)}` },
+  ];
+  const more = queue.next !== null || state === "failed";
+  return (
+    <Leaf
+      kind={
+        <>
+          Mining run <code>{run.run}</code>
+        </>
+      }
+      aside={run.finishedAt && shortDay(run.finishedAt)}
+      title={`Mining ${outcome(data)}`}
+      sentence
+      lead={state === "done" && result(data) && `It ${result(data)}.`}
+      facts={facts}
+      actions={
+        <Ask
+          end={false}
+          icon={<Pickaxe />}
+          label={more ? "Continue mining" : "Mine again"}
+          shortcut="M"
+          disabled={state === "running"}
+          text={
+            more && queue.next
+              ? `Use the compounding skill to continue mining. ${queue.next.reason} The command is \`${queue.next.command}\`. Show me the estimated cost and ask for a spend limit first.`
+              : START_MINING
+          }
+        />
+      }
+    >
+      {queue.pending > 0 && (
+        <Section title="Still to be checked" count={queue.pending}>
+          <Reasons counts={queue.deferred.reasons} />
+          {queue.next && (
+            <>
+              <p>{queue.next.reason}</p>
+              <pre className="mt-1.5 overflow-auto whitespace-pre-wrap rounded-md bg-sunk px-3 py-2 font-mono text-xs leading-5">
+                {queue.next.command}
+              </pre>
+            </>
+          )}
+        </Section>
+      )}
+      <Section
+        title="Where it is kept"
+        caption="This page reads this store only. A replay in another store does not show here."
+      >
+        <ul>
+          <LeafItem detail={<code>{data.store.root}</code>}>Checkout</LeafItem>
+          <LeafItem detail={<code>{data.store.path}</code>}>
+            {data.store.mode === "repository"
+              ? "Store, shared by every worktree"
+              : data.store.mode === "task-test"
+                ? "Store of one task test"
+                : "Separate store"}
+          </LeafItem>
+        </ul>
+      </Section>
+    </Leaf>
+  );
+}
+
+export const START_MINING =
+  "Use the compounding skill to mine this repository's agent sessions. Show me the estimated cost and ask for a spend limit first.";
+
+function Reasons({ counts }: { counts: Record<string, number> }): ReactNode {
+  return (
+    <ul>
+      {Object.entries(counts).map(([reason, n]) => (
+        <LeafItem key={reason} note={n}>
+          {why(reason)}
+        </LeafItem>
+      ))}
+    </ul>
   );
 }

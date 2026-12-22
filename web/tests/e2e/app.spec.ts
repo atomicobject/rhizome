@@ -90,6 +90,8 @@ test("opens the ontology atlas at the ontology route", async ({ page }) => {
 });
 
 test("edits configured view enum checkbox and relation cells", async ({ page }) => {
+  // Wide enough that every column stays in the table beside the open record.
+  await page.setViewportSize({ width: 1920, height: 900 });
   await page.goto("/notes");
 
   // Groups start closed on a page outside them.
@@ -115,7 +117,7 @@ test("edits configured view enum checkbox and relation cells", async ({ page }) 
     },
   );
 
-  const row = page.locator(".configured-view__table tbody tr").nth(1);
+  const row = page.locator(".configured-view__row").nth(1);
   await expect(row).toBeVisible();
   await expect(row).toContainText(/open/i);
   await expect(row).toContainText("Alice", { timeout: 15_000 });
@@ -172,7 +174,7 @@ test("edits configured view enum checkbox and relation cells", async ({ page }) 
   await expect(page.getByRole("heading", { name: "Action Items Editing Fixture" })).toBeVisible();
 
   const persistedRow = page
-    .locator(".configured-view__table tbody tr")
+    .locator(".configured-view__row")
     .filter({ hasText: "Follow up on dashboard rollout" });
 
   await expect(persistedRow.getByRole("button", { name: "Edit Status" })).toContainText(/blocked/i);
@@ -253,7 +255,7 @@ test("edits and saves the whole file in Atomic Markdown mode", async ({ page }) 
   await page.goto(`/notes?note=${encodeURIComponent(notePath)}`);
   const notePane = page.getByRole("article").first();
   await expect(notePane.getByRole("heading", { name: "Search Rewrite" })).toBeVisible();
-  await chooseView(notePane, "Markdown");
+  await chooseView(page, "Markdown");
   await page.getByRole("button", { name: "Edit", exact: true }).click();
 
   const editor = notePane.getByRole("textbox", { name: "Markdown source" });

@@ -239,6 +239,8 @@ export type ViewHeaderChrome = {
   subtitle?: string;
   actions?: ViewHeaderAction[];
   switch?: ViewHeaderSwitch;
+  /** The page links to the note its record is in, so the workspace drops its own line that does. */
+  parent?: true;
 };
 
 /** The tab ID of a panel frame's one page (SPEC-0136 R6). */

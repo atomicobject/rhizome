@@ -2,6 +2,9 @@ import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from "react";
 
 import type { NoteTab, Tab } from "./useNoteTabs";
 import { displayTitle } from "../lib/labels";
+import { useTypePalette } from "../lib/typeAccent";
+import { publicTypeName } from "../lib/typeNames";
+import { typeColor } from "../lib/typePalette";
 import { searchTabLabel } from "./searchState";
 
 export function tabTitle(tab: Tab): string {
@@ -58,6 +61,7 @@ export function NoteTabStrip({
   onActivate,
   onClose,
   hidden = false,
+  typeOf,
 }: {
   tabs: Tab[];
   activeId: string;
@@ -65,7 +69,10 @@ export function NoteTabStrip({
   onClose: (id: string) => void;
   /** Hidden but kept, so each panel's accessible name still comes from its tab. */
   hidden?: boolean;
+  /** A note's type, once its tab has read it. */
+  typeOf?: (tab: NoteTab) => string | null | undefined;
 }) {
+  const palette = useTypePalette();
   const stripRef = useRef<HTMLDivElement>(null);
   const pageShown = tabs.some((tab) => tab.kind !== "home" && tab.kind !== "note");
   const shown = visibleTabs(tabs);
@@ -159,6 +166,7 @@ export function NoteTabStrip({
     >
       {tabs.map((tab) => {
         const active = tab.id === activeId;
+        const type = tab.kind === "note" ? publicTypeName(typeOf?.(tab)) : "";
 
         return (
           <div
@@ -191,7 +199,16 @@ export function NoteTabStrip({
                 <path d="M6.25 14V9.5h3.5V14" />
               </svg>
             ) : (
-              <span className="notes-tab__title">{tabTitle(tab)}</span>
+              <>
+                {type && (
+                  <i
+                    className="notes-tab__type"
+                    aria-hidden="true"
+                    style={{ background: typeColor(palette, type) }}
+                  />
+                )}
+                <span className="notes-tab__title">{tabTitle(tab)}</span>
+              </>
             )}
             {tab.kind === "note" && tab.dirty ? (
               <span className="notes-tab__dirty" aria-hidden="true">

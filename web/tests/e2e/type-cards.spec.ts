@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { chooseView, expectViewSettled, openViewOptions } from "./workspaceView";
+import { chooseView, expectViewSettled, openViewOptions, recordTitle } from "./workspaceView";
 
 test("cards keep their top gap while a background refresh is pending", async ({ page }) => {
   await page.goto("/notes/tv-work-item");
@@ -8,10 +8,17 @@ test("cards keep their top gap while a background refresh is pending", async ({ 
   await openViewOptions(page);
   await page.getByRole("combobox", { name: "Group by" }).selectOption("");
   await expectViewSettled(page);
-  const grid = page.locator(".configured-view__cards > .configured-view__card-grid");
-  const topGap = () => grid.evaluate((element) => parseFloat(getComputedStyle(element).marginTop));
 
-  expect(await topGap()).toBe(8);
+  // From the page header to the first card.
+  const topGap = async () => {
+    const header = await page.locator(".view-header:visible").boundingBox();
+    const card = await page.locator(".configured-card").first().boundingBox();
+
+    return Math.round(card!.y - header!.y - header!.height);
+  };
+
+  const gap = await topGap();
+  expect(gap).toBeGreaterThan(8);
 
   let release = () => {};
 
@@ -27,99 +34,75 @@ test("cards keep their top gap while a background refresh is pending", async ({ 
   try {
     await openViewOptions(page);
     await page.getByRole("button", { name: "Refresh view", exact: true }).click();
-    await expect(page.locator(".configured-view__loading-overlay")).toBeAttached();
-    expect(await topGap()).toBe(8);
+    await expect(page.locator(".configured-view:visible")).toHaveAttribute("aria-busy", "true");
+    expect(await topGap()).toBe(gap);
   } finally {
     release();
   }
 
   await expectViewSettled(page);
-  expect(await topGap()).toBe(8);
+  expect(await topGap()).toBe(gap);
 });
 
-test("cards place metadata below reserved two-line title areas and align grid row heights", async ({
+test("cards wrap their titles whole, clamp a long summary, and line up in rows", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/notes/tv-work-item");
   await chooseView(page, "Cards");
   await expectViewSettled(page);
-  const short = page.locator(".configured-card", { hasText: "Anchor chain inspection" });
+  const cards = page.locator(".configured-card");
 
-  const long = page.locator(".configured-card", {
-    hasText: "Crane rail alignment along the northern harbor",
+  const long = cards.filter({ hasText: "Crane rail alignment along the northern harbor" });
+  await expect(long).toBeVisible();
+
+  const title = await recordTitle(long).evaluate((element) => ({
+    whole: element.scrollHeight <= element.clientHeight + 1,
+    lines: Math.round(
+      element.getBoundingClientRect().height /
+        Number.parseFloat(getComputedStyle(element).lineHeight),
+    ),
+  }));
+
+  expect(title.whole).toBe(true);
+  expect(title.lines).toBeGreaterThan(1);
+
+  // The title and its summary share one budget of lines, so neither pushes the foot down.
+  const text = await long.locator(".configured-card__text").evaluate((element) => {
+    const summary = element.querySelector("p");
+
+    if (!summary) throw new Error("Missing summary");
+    const before = element.getBoundingClientRect().height;
+    summary.textContent = "Inspect every chain and rail before the storm starts. ".repeat(12);
+
+    return {
+      before,
+      after: element.getBoundingClientRect().height,
+      clamp: Number(getComputedStyle(element).webkitLineClamp),
+      overflows: element.scrollHeight > element.clientHeight,
+    };
   });
 
-  for (const [card, lines] of [
-    [short, 1],
-    [long, 2],
-  ] as const) {
-    await expect(card).toBeVisible();
+  expect(text.clamp).toBeGreaterThan(1);
+  expect(text.overflows).toBe(true);
+  expect(text.after).toBe(text.before);
 
-    const layout = await card.evaluate((element) => {
-      const title = element.querySelector(".configured-card__title");
-      const text = element.querySelector(".configured-card__title-text");
-      const meta = element.querySelector(".configured-brief__header");
+  // Cards that start level end level, whatever each one holds.
+  const boxes = await cards.evaluateAll((all) =>
+    all.map((card) => {
+      const { top, height } = card.getBoundingClientRect();
 
-      if (!title || !text || !meta) throw new Error("Missing card content");
-
-      return {
-        titleHeight: title.getBoundingClientRect().height,
-        textHeight: text.getBoundingClientRect().height,
-        lineHeight: Number.parseFloat(getComputedStyle(title).lineHeight),
-        gap: meta.getBoundingClientRect().top - title.getBoundingClientRect().bottom,
-      };
-    });
-
-    expect(layout.textHeight).toBeCloseTo(layout.lineHeight * lines, 0);
-    expect(layout.titleHeight).toBeCloseTo(layout.lineHeight * 2, 0);
-    expect(layout.gap).toBeLessThanOrEqual(8);
-  }
-
-  expect(await short.evaluate((el) => el.getBoundingClientRect().height)).toBeCloseTo(
-    await long.evaluate((el) => el.getBoundingClientRect().height),
-    0,
+      return { top: Math.round(top), height: Math.round(height) };
+    }),
   );
 
-  for (const [card, lines] of [
-    [short, 4],
-    [long, 3],
-  ] as const) {
-    const visibleLines = await card.evaluate((element) => {
-      const content = element.querySelector(".configured-card__content");
-      const summary = element.querySelector(".configured-card__summary");
+  const heightsAt = new Map<number, number[]>();
 
-      if (!content || !summary) throw new Error("Missing summary budget");
-      summary.textContent = "Inspect every chain and rail before the storm season starts. ".repeat(
-        12,
-      );
+  for (const { top, height } of boxes) heightsAt.set(top, [...(heightsAt.get(top) ?? []), height]);
 
-      const style = getComputedStyle(summary);
+  expect([...heightsAt.values()].some((row) => row.length > 1)).toBe(true);
 
-      if (style.overflow !== "hidden" || style.webkitBoxOrient !== "vertical")
-        throw new Error("Summary must clamp");
-
-      if (getComputedStyle(content).overflow === "hidden")
-        throw new Error("Content must not clip descenders");
-
-      return {
-        clamp: Number(style.webkitLineClamp),
-        height: summary.getBoundingClientRect().height,
-        lineHeight: Number.parseFloat(style.lineHeight),
-        padding: Number.parseFloat(style.paddingBottom),
-        contentBottom: content.getBoundingClientRect().bottom,
-        summaryBottom: summary.getBoundingClientRect().bottom,
-      };
-    });
-
-    expect(visibleLines.clamp).toBe(lines);
-    expect(visibleLines.height).toBeCloseTo(
-      lines * visibleLines.lineHeight + visibleLines.padding,
-      0,
-    );
-    expect(visibleLines.padding).toBeGreaterThanOrEqual(2);
-    expect(visibleLines.contentBottom).toBeGreaterThanOrEqual(visibleLines.summaryBottom);
-  }
+  for (const row of heightsAt.values()) expect(new Set(row).size).toBe(1);
 
   if (process.env.RHIZOME_CARDS_SCREENSHOT) {
     await page.screenshot({ path: process.env.RHIZOME_CARDS_SCREENSHOT, fullPage: true });

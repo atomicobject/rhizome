@@ -836,6 +836,7 @@ export function nodeWorkspaceFromPublicGraphQL(
       : emptyCapabilities(),
     status: statusFromPublic(projection?.status),
     version: projection?.version || "",
+    updatedAt: node.updatedAt || undefined,
     sourceRevision: projection?.sourceRevision,
     nodeLocator,
     linkTarget: nodeLocator.linkTarget,

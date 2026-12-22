@@ -1,10 +1,11 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { OntologyAtlasResponse, OntologyTypeResponse } from "../api/types";
-import { withFakeFetch } from "../test/fakeFetch";
+import { jsonReply, withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { OntologyTypeDetail } from "./OntologyTypeDetail";
+import type { NavigateOntology } from "./OntologyTypeList";
 
 const http = withFakeFetch();
 
@@ -27,17 +28,10 @@ describe("OntologyTypeDetail", () => {
     };
 
     http.json("GET", "/api/v1/ontology/types/Opportunity", response);
-    render(
-      <OntologyTypeDetail
-        name="Opportunity"
-        atlas={null}
-        onBack={() => {}}
-        onSelectType={() => {}}
-      />,
-    );
+    render(<OntologyTypeDetail name="Opportunity" atlas={null} onNavigate={() => {}} />);
 
-    expect(await screen.findByRole("heading", { name: "Typed relations" })).toBeVisible();
-    expect(screen.getByRole("button", { name: /Evidence\[\]/ })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: /^Relations/ })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Evidence" })).toBeVisible();
     fireEvent.click(screen.getByRole("tab", { name: "Schema" }));
     expect(screen.getByText("@reverse")).toBeVisible();
     expect(screen.getByText('"opportunities"')).toBeVisible();
@@ -116,13 +110,11 @@ describe("OntologyTypeDetail", () => {
       hasIssues: false,
     });
 
-    render(
-      <OntologyTypeDetail name="SpecLike" atlas={null} onBack={() => {}} onSelectType={() => {}} />,
-    );
+    render(<OntologyTypeDetail name="SpecLike" atlas={null} onNavigate={() => {}} />);
 
-    expect(await screen.findByRole("heading", { name: "Typed relations" })).toBeVisible();
-    expect(screen.getByRole("button", { name: /ReferenceDoc\[\]/ })).toBeVisible();
-    expect(screen.getByRole("button", { name: /UserStory\[\]/ })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: /^Relations/ })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Reference doc" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "User story" })).toBeVisible();
     // A field whose identifier only repeats its human label shows the label alone.
     expect(screen.queryByText("Requirements")).not.toBeNull();
     expect(screen.queryByText("Stories")).not.toBeNull();
@@ -141,7 +133,7 @@ describe("OntologyTypeDetail", () => {
     expect(
       await screen.findByRole("region", { name: "Preview of Demo Spec preview" }),
     ).toBeVisible();
-    expect(screen.getByRole("link", { name: "See all 2 →" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "See all 2" })).toHaveAttribute(
       "href",
       "/notes/spec-like",
     );
@@ -209,21 +201,47 @@ describe("OntologyTypeDetail", () => {
       ],
     };
 
+    render(<OntologyTypeDetail name="SpecLike" atlas={atlas} onNavigate={() => {}} />);
+
+    expect(await screen.findByRole("heading", { name: /^Implemented by/ })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Process spec" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Product spec" })).toBeVisible();
+
+    expect(screen.getByRole("heading", { name: /^Referenced by/ })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Architecture decision" })).toBeVisible();
+    expect(screen.getByText("refines")).toBeVisible();
+  });
+
+  it("says which types exist when the schema has none by that name", async () => {
+    http.on("GET", "/api/v1/ontology/types/Sepc", () => jsonReply({ error: "not found" }, 404));
+    const onNavigate = vi.fn<NavigateOntology>();
     render(
       <OntologyTypeDetail
-        name="SpecLike"
-        atlas={atlas}
-        onBack={() => {}}
-        onSelectType={() => {}}
+        name="Sepc"
+        atlas={{ schemaPresent: true, types: [{ count: 2, type: { name: "Spec", fields: [] } }] }}
+        onNavigate={onNavigate}
       />,
     );
 
-    expect(await screen.findByRole("heading", { name: "Implementors" })).toBeVisible();
-    expect(screen.getByRole("button", { name: /ProcessSpec/ })).toBeVisible();
-    expect(screen.getByRole("button", { name: /ProductSpec/ })).toBeVisible();
+    expect(await screen.findByText("No type named “Sepc”")).toBeVisible();
+    fireEvent.click(await screen.findByRole("link", { name: "Spec" }));
+    expect(onNavigate.mock.calls[0]?.[0]).toEqual({ kind: "type", name: "Spec" });
+  });
 
-    expect(screen.getByRole("heading", { name: "Referenced by" })).toBeVisible();
-    expect(screen.getByRole("button", { name: /ArchitectureDecision/ })).toBeVisible();
-    expect(screen.getByText("refines")).toBeVisible();
+  it("says so when a type has no fields, no guide, and no records", async () => {
+    http.json("GET", "/api/v1/ontology/types/Marker", {
+      count: 0,
+      issueCount: 0,
+      type: { name: "Marker", fields: [] },
+      notes: [],
+    });
+    render(<OntologyTypeDetail name="Marker" atlas={null} onNavigate={() => {}} />);
+
+    expect(
+      await screen.findByText("The schema gives this type no fields of its own."),
+    ).toBeVisible();
+    expect(screen.getByText("None yet")).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "Authoring guide" }));
+    expect(screen.getByText(/This type has no authoring guide/)).toBeVisible();
   });
 });

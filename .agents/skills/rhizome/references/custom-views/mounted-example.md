@@ -1,6 +1,6 @@
 # Example: a group dashboard opens a node presentation
 
-This example uses the Agentic Engineering `Delivery` group and concrete `EffortNote` type. Discover those names and the schema in the target vault first. The group organizes navigation; the explicit native definition below supplies the effort collection. It does not infer ontology membership from the group.
+This example uses the `Agentic Engineering` group and its concrete `EffortNote` type. Discover those names and the schema in the target vault first. The group organizes navigation; the explicit native definition below supplies the effort collection. It does not infer ontology membership from the group.
 
 All files live in `.rhizome/views/delivery/`. Add a small native source definition, or reuse an existing compatible catalog definition:
 
@@ -34,12 +34,13 @@ source:
   entry: dashboard.tsx
 mount:
   kind: group
-  group: Delivery
-  default: true
+  group: Agentic Engineering
 configuration:
   nativeView: delivery.efforts
   detailView: delivery.effort-detail
 ```
+
+To make it the page the group opens on, add `default: true` under `mount`. Only one view may be the default for a named group, and `rzm validate views` reports a second one. The agentic-engineering starter's Home already holds it for this group.
 
 ```yaml
 # detail.yaml
@@ -54,33 +55,46 @@ mount:
   type: EffortNote
 ```
 
-The dashboard reuses native execution and canonical navigation:
+The dashboard reuses native execution and canonical navigation, drawn as a [Ledger](ledger.md):
 
 ```tsx
 // dashboard.tsx
-import { NodeLink, Section, sectionStatus, useViewRows, type ViewModuleProps } from "@rhizome/kit";
+import { Empty, Leaf, LeafAction, Ledger, Row, StatusMark, sectionStatus, useLedgerSelection, useTypeDocs, useViewRows, type ViewModuleProps } from "@rhizome/kit";
+
+const TYPES = ["EffortNote"]; // stable, so the docs query is not re-keyed every render
 
 export default function Dashboard({ context, configuration }: ViewModuleProps) {
   const source = String(configuration?.nativeView ?? "delivery.efforts");
   const detail = String(configuration?.detailView ?? "delivery.effort-detail");
-  const rows = useViewRows(source, { variant: "table" });
+  const query = useViewRows(source, { variant: "table" });
+  const statuses = useTypeDocs(TYPES).docs.EffortNote?.fields.find((field) => field.name === "status")?.enum?.values ?? [];
+  const efforts = query.data?.rows ?? [];
+  const selection = useLedgerSelection({ ids: efforts.map((row) => row.ref.notePath) });
+  const open = efforts.find((row) => row.ref.notePath === selection.selected);
   if (context.kind !== "group") return <p className="p-4 text-faint">Select a display group to open this page.</p>;
   // The host already shows the group's name above the page.
   return (
-    <main className="px-5 py-3">
-      <Section title="Efforts" count={rows.data?.rows.length} status={sectionStatus(rows)} what="efforts"
-        empty={rows.data?.rows.length === 0 ? "No efforts yet." : undefined}>
-        {() => (
-          <ul className="divide-y divide-[var(--border-faint)]">
-            {rows.data?.rows.map((row) => (
-              <li key={row.ref.nodeId ?? row.ref.notePath} className="py-1">
-                <NodeLink node={row.ref} view={detail}>{row.title}</NodeLink>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
-    </main>
+    <Ledger
+      label="Efforts"
+      what="efforts"
+      columns={[{ label: "Effort" }]}
+      status={sectionStatus(query)}
+      selection={selection}
+      leaf={open && (
+        <Leaf
+          kind="Effort"
+          title={open.title}
+          facts={[{ label: "Status", value: <StatusMark value={String(open.fields?.status ?? "")} values={statuses} /> }]}
+          actions={<LeafAction shortcut="Enter" node={open.ref} view={detail}>Open</LeafAction>}
+        />
+      )}
+    >
+      {efforts.map((row) => (
+        <Row key={row.ref.notePath} id={row.ref.notePath} node={row.ref} view={detail} title={row.title}
+          mark={<StatusMark value={String(row.fields?.status ?? "")} values={statuses} hideLabel />} />
+      ))}
+      {efforts.length === 0 && <Empty title="No efforts yet">An effort appears here once someone opens one.</Empty>}
+    </Ledger>
   );
 }
 ```
@@ -89,8 +103,7 @@ The node page derives its read/write target from context. Its GraphQL query is s
 
 ```tsx
 // detail.tsx
-import { Section, StatusMark, useGraphQL, useSetField, useTypeDocs, type ViewContext, type ViewModuleProps } from "@rhizome/kit";
-import { Button } from "@rhizome/ui";
+import { Leaf, LeafAction, StatusMark, sectionStatus, useGraphQL, useSetField, useTypeDocs, type ViewContext, type ViewModuleProps } from "@rhizome/kit";
 
 const TYPES = ["EffortNote"]; // stable, so the docs query is not re-keyed every render
 
@@ -104,24 +117,27 @@ function Detail({ context }: { context: Extract<ViewContext, { kind: "node" }> }
   const result = useGraphQL<{ node: { title: string; summary: string; status: string } | null }>(
     QUERY, { ref: locator },
   );
-  const edit = useSetField();
+  const edit = useSetField(result.displaySession);
   const statuses = useTypeDocs(TYPES).docs.EffortNote?.fields.find((field) => field.name === "status")?.enum?.values ?? [];
-  if (result.isPending) return <p className="p-4 text-faint">Loading effort…</p>;
-  if (result.error) return <p role="alert" className="p-4 text-risk">{result.error.message}</p>;
-  if (!result.data.node) return <p className="p-4 text-faint">This effort is unavailable.</p>;
-  // A node presentation draws its own title, in Inter.
+  const effort = result.data?.node;
+  if (result.data && !effort) return <p className="p-4 text-faint">This effort is unavailable.</p>;
+  // `rz-leaf-page` makes the leaf the whole page. A node presentation draws its own title.
   return (
-    <main className="space-y-3 px-5 py-3">
-      <h1 className="text-xl font-bold">{result.data.node.title}</h1>
-      <p className="max-w-[68ch]">{result.data.node.summary}</p>
-      <Section title="Status" controls={
-        <Button size="sm" disabled={edit.isPending} onClick={() =>
-          edit.mutate({ target: ref, field: "status", value: "active" })
-        }>Set active</Button>
-      }>
-        <StatusMark value={result.data.node.status} values={statuses} />
-        {edit.error && <p role="alert" className="text-risk">{edit.error.message}</p>}
-      </Section>
+    <main className="rz-leaf-page h-dvh">
+      <Leaf
+        kind="Effort"
+        title={effort?.title ?? ref.notePath}
+        lead={effort?.summary}
+        what="this effort"
+        status={sectionStatus(result)}
+        partial={edit.error && `Not saved: ${edit.error.message}`}
+        facts={[{ label: "Status", value: effort && <StatusMark value={effort.status} values={statuses} /> }]}
+        actions={
+          <LeafAction disabled={edit.isPending || effort?.status === "active"} onClick={() =>
+            edit.mutate({ target: ref, field: "status", value: "active" })
+          }>Set active</LeafAction>
+        }
+      />
     </main>
   );
 }
@@ -133,7 +149,7 @@ export default function EffortPage({ context }: ViewModuleProps) {
 }
 ```
 
-In an embedded workspace, the button stages an edit for review/save; it does not commit immediately. In standalone mode it commits. Test writes only on a disposable note and restore its original state.
+In an embedded workspace, **Set active** stages an edit for review/save; it does not commit immediately. In standalone mode it commits. Test writes only on a disposable note and restore its original state.
 
 ## Reusable groups and HTML
 
@@ -201,4 +217,4 @@ The invocation already contains the concrete group or node; do not append a brow
 
 ## Verify
 
-Run `rzm validate views`, then click the Delivery label and select the view the switcher marks as the default; picking it clears any remembered choice. Open an effort from the dashboard, switch to its built-in presentation and back, and confirm pending edits survive. Open two efforts using this definition and verify their identities/data differ. Construct direct launches with `customViewHref("delivery.dashboard", { kind: "group", group: "Delivery" })` and a canonical node context for the detail page; verify those launches too. Keep the node detail page optional unless `mount.default: true` is intentionally wanted.
+Run `rzm validate views`, then click the Agentic Engineering label and select Delivery dashboard in the switcher. Open an effort from the dashboard, switch to its built-in presentation and back, and confirm pending edits survive. Open two efforts using this definition and verify their identities/data differ. Construct direct launches with `customViewHref("delivery.dashboard", { kind: "group", group: "Agentic Engineering" })` and a canonical node context for the detail page; verify those launches too. Keep the node detail page optional unless `mount.default: true` is intentionally wanted.

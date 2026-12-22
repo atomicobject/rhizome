@@ -4,7 +4,7 @@ id: SPEC-0111
 aliases: [SPEC-0111, Group views and view platform]
 summary: "Rhizome ships Briefing, Trace, and Sections display-group views as ordinary kit views, and closes the custom-view platform gaps those views expose so a repository can build views of the same complexity."
 spec-status: active
-last-updated: 2026-12-13
+last-updated: 2026-12-21
 last-verified: 2026-11-05 # Parallel hill climb
 ---
 
@@ -41,7 +41,7 @@ This extends [[unified-view-contract|SPEC-0110]], which reserved a bundled gener
 
 - Rhizome MUST ship Briefing, Trace, and Sections as custom views mounted on every display group (`group: "*"`). Their sources MUST be ordinary view files served through the same transform, kit, invocation, frame, and validation path as repository views. They MUST use only public kit exports and public HTTP APIs.
 - The catalog MUST list bundled views beside authored and generated entries with a distinguishable origin. A repository view with the same id MUST replace the bundled view.
-- Default selection for a display group MUST follow this precedence: a remembered or explicit choice, an exact authored group default, a generic authored group default, then the bundled default. The bundled default is Briefing for a group with two or more member roots and Sections for a group with one. Member roots are the types and interfaces the Notes rail lists directly under the group; an interface root stands for its implementing types. Overview MUST remain selectable.
+- Default selection for a display group MUST follow this precedence: a remembered or explicit choice, an exact authored group default, a generic authored group default, then the bundled default. The bundled default is Briefing for a group with notes of two or more member roots, and Sections otherwise. Member roots are the types and interfaces the Notes rail lists directly under the group; an interface root stands for its implementing types, and a root holds the notes of the types nested under it. When the notes cannot be read, every root counts as holding some. Overview MUST remain selectable.
 - Trace MUST be offered only for a group in which at least two member roots link to each other. A link counts only when its declared target is a member root or a type within one; a field typed by a broader interface, such as `Note`, does not connect roots.
 - `rzm view eject <id>` MUST copy a bundled view's folder into `.rhizome/views/<folder>/`, refuse to overwrite existing files, and leave the copy as the view that the id resolves to.
 
@@ -62,26 +62,29 @@ This extends [[unified-view-contract|SPEC-0110]], which reserved a bundled gener
   - Member records linked to nothing else in the group, when the group has links.
 - Only current validation results can support a claim that no issues remain.
 - The default Records list MUST count validation issues and flagged values separately from affected records and show each record once with its reasons. Checks MUST group the same evidence by check. Keep optional checks, such as missing fields, outside the findings total. Each action MUST reach every record it counts, including records beyond the preview.
-- **In motion** MUST list records whose lifecycle value is in the `active` stage, in one flat newest-first list using the Recent changes two-line row template, with type and folder metadata. Status marks appear only when statuses mix. Types whose lifecycle has no `active` stage MUST be named with a hint to declare one.
-- Descriptive sections MUST carry help in the heading's title and accessible description; computed judgements such as "Review suggested" keep an info icon.
-- **Recent changes** MUST list records newest first by day and time. Four or more records changed in the same minute MUST collapse into one expandable line with counts by type.
-- [[scope-overview|SPEC-0117]] moved the structure blocks this section once listed (Outside the group, In this group, Connections, and the views and guide links) to the group Overview, so Briefing focuses on findings, work in motion and recent changes. A bundled Overview (`group.overview`) now takes the built-in Overview's place among a group's choices.
+- **Active** MUST list records whose lifecycle value is in the `active` stage, newest change first, each with its status mark. Types whose lifecycle has no `active` stage MUST be named with a hint to declare one.
+- The selected row's leaf MUST say why the row is listed, what is wrong and what settles it, so the list carries no separate help.
+- **Changes** MUST list records newest first by day and time, leaving out records an open list above already shows. Four or more records changed in the same minute MUST be one row, whose leaf lists them.
+- [[scope-overview|SPEC-0117]] moved the structure blocks this section once listed (Outside the group, In this group, Connections, and the views and guide links) to the group Overview, so Briefing focuses on findings, active work and recent changes. The guide link is on both. A bundled Overview (`group.overview`) now takes the built-in Overview's place among a group's choices.
 
 ### Trace
 
 - Trace MUST render one row per record of a spine type. The default spine is the hierarchical member type (see Hierarchy) that another member type links to; otherwise it is the member type linked with the most other member types in either direction, with ties broken by record-link count. A control MUST switch the spine to any linked member type with records, marking the default.
 - Columns MUST be ordered as follows: the spine; member types the spine links to, in the order the spine declares those fields; other member types by link distance, then by depth; and finally the spine's links to types outside the group, labeled with the target's group.
 - A cell MUST hold the records of its column's type that link with anything already placed in the row. Cells fill until nothing changes, and a column fills only through the row and columns no farther from the spine. Expansion MUST NOT pass through reference types. Records reached only through another record MUST be marked as indirect.
-- Each column header MUST report how many rows have at least one record. Columns for types with no records, and outside-group columns that no row uses, MUST collapse.
+- The page MUST say first how many rows have at least one record in each column, and each lifecycle band MUST give the same count for its rows. Columns for types with no records, and outside-group columns that no row uses, MUST collapse; the page names them in one line.
+- A cell MUST show its first record and how many more it holds. The open row's panel MUST list all of them with their status. Beside the panel the table shows at most three columns, two in a narrow window; the panel holds the links of the rest.
+- Records that no row reaches MUST be listed, in a closed band for each type after the rows.
 - When the spine has a lifecycle, rows MUST be banded by lifecycle value: most advanced first, terminal values last, and empty values named. Otherwise rows MUST be ordered by connection count.
 - Hovering a record MUST highlight every occurrence of that record in the matrix.
 - A hierarchical spine MUST nest child rows under their parents and roll subtree counts up into each parent row.
 
 ### Sections
 
-- Sections MUST render each member type as a compact table with the title, implementing type for interfaces, lifecycle, and `KEY` fields. Columns that are empty on every shown row MUST be omitted, except the lifecycle column.
-- Rows MUST be ordered most advanced first, then newest. A bounded number of rows MUST be shown initially. "Show N more" expands in place on its own row; once every loaded row is visible, "Open <type>" links to the collection. Sections sharing one lifecycle value omit repeated row marks; mixed rows retain them.
-- A hierarchical type MUST render as a tree table.
+- Sections MUST list every member type's records in one table, with a foldable band for each type that names its count, its problems, its records by lifecycle, and its own columns. A row shows its status mark, title, implementing type for interfaces, `KEY` fields, and last change. Columns that are empty on every shown row MUST be omitted. A type with no records MUST be left out.
+- The open row's panel MUST show the record's fields, links, notes outside the group, and problems. The group's guide note is linked under the opening sentence.
+- Rows MUST be ordered most advanced first, then newest. A bounded number of rows MUST be shown initially. "Show N more" expands in place on its own row; once every loaded row is visible, "Open <type>" links to the collection. Each band also has its own control to open the collection.
+- A hierarchical type MUST indent child rows under their parents.
 - Member types MUST be ordered like Trace columns when the group has links, otherwise by record count.
 
 ### Hierarchy
@@ -168,5 +171,7 @@ This extends [[unified-view-contract|SPEC-0110]], which reserved a bundled gener
 - Reconcile SPEC-0105 and SPEC-0110 so they cite this spec where it changes their behavior.
 
 ## Change record
+
+2026-12-21. Trace and Sections moved to the shared Ledger table and panel, and the group default now follows the members that hold notes instead of the members the schema declares.
 
 2026-11-04: Reconciled the single clean-validation state, status repetition, and in-place overflow before collection navigation. Evidence: `1f1d0c9b..d91cd828` and `DESIGN.md` in [[docs/efforts/2026-11-04-15-30-workbench-design-hill-climb|Workbench design hill-climb]], opened retroactively at closure.

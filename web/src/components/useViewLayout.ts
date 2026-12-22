@@ -9,6 +9,7 @@ import type {
 } from "../api/types";
 import { configuredTableRowKey } from "./ConfiguredTableCell";
 import { fieldValue } from "./ConfiguredTableCellHelpers";
+import { relativeAge } from "./ConfiguredTableCellReadOnly";
 import { useStoredViewChoice } from "./useViewState";
 import type { ViewContext } from "../views/context";
 import { useViewPreferences } from "../viewPreferences/hooks";
@@ -101,7 +102,7 @@ export function useViewLayout(
   const summaryField = profile?.summaryField;
 
   const density: RowDensity = summaryField
-    ? (densityChoice ?? view.variants.table?.density ?? "two-line")
+    ? (densityChoice ?? view.variants.table?.density ?? "one-line")
     : "one-line";
 
   const emptyFields = useMemo(
@@ -215,14 +216,15 @@ const REPEATED_SHARE = 0.9;
 const REPEATED_MIN_ROWS = 10;
 
 /**
- * Generated columns where one value covers more than 90% of the matching
- * rows, such as an interface's implementing type. The type column reads the
- * server's type counts; other columns count only once every row has loaded.
- * The title and lifecycle always show.
+ * Generated columns that say the same on more than 90% of the matching rows,
+ * such as an interface's implementing type, or links that fewer than one row
+ * in ten has. The type and link columns read the server's own totals; other
+ * columns count only once every row has loaded. The title and lifecycle always
+ * show.
  */
 export function repeatedColumnFields(
   columns: ViewTableColumn[],
-  execution: Pick<ViewExecuteResponse, "rows" | "stats"> | null,
+  execution: Pick<ViewExecuteResponse, "rows" | "stats" | "profile"> | null,
   lifecycleField: string | undefined,
 ) {
   const total = execution?.stats?.total ?? 0;
@@ -233,6 +235,9 @@ export function repeatedColumnFields(
   const rows = uniqueRows(execution.rows);
   const allLoaded = rows.length >= total;
 
+  const { reverseFields = [], relationFields = [] } = execution.profile ?? {};
+  const links = [...reverseFields, ...relationFields];
+
   const repeated = (counts: Iterable<number>) => Math.max(0, ...counts) > total * REPEATED_SHARE;
 
   return columns.flatMap(({ field }) => {
@@ -241,12 +246,22 @@ export function repeatedColumnFields(
     if (field === "resolvedType" && execution.stats?.kinds?.length)
       return repeated(execution.stats.kinds.map((kind) => kind.count)) ? [field] : [];
 
+    if (links.includes(field)) {
+      const linked = execution.stats?.fields?.find((item) => item.field === field)?.filled;
+
+      if (linked !== undefined && repeated([total - linked])) return [field];
+    }
+
     if (!allLoaded) return [];
 
     const counts = new Map<string, number>();
 
     for (const row of rows) {
-      const value = fieldValue(row, field);
+      // A fresh checkout dates every file alike, so Changed says one age on each row.
+      const value =
+        field === "updatedAt" && row.updatedAt
+          ? relativeAge(row.updatedAt < 1e12 ? row.updatedAt * 1000 : row.updatedAt)
+          : fieldValue(row, field);
 
       // Blanks are not a repeated value: a sparse column still carries data.
       if (value !== "") counts.set(value, (counts.get(value) ?? 0) + 1);
@@ -254,29 +269,6 @@ export function repeatedColumnFields(
 
     return repeated(counts.values()) ? [field] : [];
   });
-}
-
-/** The value that fills a repeated column, and how many of the rows it fills. */
-export function dominantColumnValue(
-  field: string,
-  execution: Pick<ViewExecuteResponse, "rows" | "stats"> | null,
-) {
-  const total = execution?.stats?.total ?? execution?.rows.length ?? 0;
-  const counts = new Map<string, number>();
-
-  if (field === "resolvedType" && execution?.stats?.kinds?.length) {
-    for (const kind of execution.stats.kinds) counts.set(kind.value, kind.count);
-  } else {
-    for (const row of uniqueRows(execution?.rows ?? [])) {
-      const value = fieldValue(row, field);
-
-      counts.set(value, (counts.get(value) ?? 0) + 1);
-    }
-  }
-
-  const [value, count] = topCount(counts) ?? ["", 0];
-
-  return { value, count, total };
 }
 
 function uniqueRows(rows: ViewExecuteResponse["rows"]) {

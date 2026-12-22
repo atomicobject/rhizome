@@ -1,72 +1,77 @@
 import type { KeyboardEvent, PointerEvent } from "react";
 
 import type { ViewFieldCapability, ViewTableColumn } from "../api/types";
-import { capabilityFor, columnLabel, isIssueColumn } from "./ConfiguredViewModel";
-import { columnClassName, type SortSpec, sortDirection } from "./ConfiguredViewTableModel";
+import { columnLabel } from "./ConfiguredViewModel";
+import { type SortSpec, sortDirection } from "./ConfiguredViewTableModel";
 
-const MIN_COLUMN_WIDTH = 56;
+const MIN_COLUMN_WIDTH = 40;
 
 const MAX_COLUMN_WIDTH = 960;
 
 /** Pixels each arrow key press on a resize handle adds or removes. */
 const KEY_STEP = 16;
 
-function clampWidth(width: number) {
-  return Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, Math.round(width)));
-}
+const clampWidth = (width: number) =>
+  Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, Math.round(width)));
 
-type Props = {
-  columns: ViewTableColumn[];
+/** A column's name, its sort, and the handle that sizes it. */
+export function ConfiguredColumnHead({
+  column,
+  label,
+  detail,
+  note,
+  aside,
+  sortable,
+  capabilities,
+  sort,
+  shownFields,
+  onSort,
+  width,
+  onResizing,
+  onResize,
+}: {
+  column: ViewTableColumn;
+  label: string;
+  /** What follows the name, such as how the rows are grouped. */
+  detail?: string;
+  /** How many of its dates have passed, where most have. */
+  note?: string;
+  /** A few words on the whole list, at the far end of the title's head. */
+  aside?: string;
+  sortable: boolean;
   capabilities: ViewFieldCapability[];
   /** The effective sort: the reader's, else the one the view ran with. */
   sort: SortSpec[];
-  issueCounts?: ReadonlyMap<string, number>;
+  /** The columns on screen; a sort by any other has no rank to show. */
+  shownFields: readonly string[];
   /** Shift-activation adds the column as another sort key. */
   onSort: (column: ViewTableColumn, additive?: boolean) => void;
-  /** The title column: it takes the slack, so it has no width or resize handle. */
-  primaryColumnIndex: number;
-  columnWidths?: Record<string, number>;
-  onColumnWidthsChange?: (widths: Record<string, number>) => void;
-  allChecked: boolean;
-  onToggleAll: () => void;
-};
+  width?: number;
+  /** Shows a width while the pointer is down; null puts the column back. */
+  onResizing?: (width: number | null) => void;
+  /** Keeps a width. The title takes the slack, so it has no width and no handle. */
+  onResize?: (width: number) => void;
+}) {
+  const direction = sortDirection(sort, column.field);
+  const visibleSort = sort.filter((item) => shownFields.includes(item.field));
+  const sortIndex = visibleSort.findIndex((item) => item.field === column.field);
+  const sorted = direction && sortDescription(direction, sortIndex, visibleSort.length);
 
-/** The table's header row: select-all, sortable column labels, and resize handles. */
-export function ConfiguredViewTableHeader({
-  columns,
-  capabilities,
-  sort,
-  issueCounts,
-  onSort,
-  primaryColumnIndex,
-  columnWidths,
-  onColumnWidthsChange,
-  allChecked,
-  onToggleAll,
-}: Props) {
-  const widths = columnWidths ?? {};
-  const visibleSort = sort.filter((item) => columns.some((column) => column.field === item.field));
-  const sortOrder = `Sorted by ${sort.map((item) => columnLabel({ field: item.field }, capabilities)).join(", then ")}`;
-
-  const resize = (field: string, width: number) =>
-    onColumnWidthsChange?.({ ...widths, [field]: width });
-
-  // A drag sizes the header cell directly and commits once, on release, so
-  // the table does not re-render on every pointer move.
-  const startResize = (event: PointerEvent<HTMLSpanElement>, field: string) => {
-    const header = event.currentTarget.closest("th");
-
-    if (!header || !onColumnWidthsChange) return;
+  // A drag moves the column with the pointer and commits once, on release, so
+  // the table does not render again on every move. The title's slack is to the
+  // left of every other column, so the handle is on the left edge.
+  const startResize = (event: PointerEvent<HTMLSpanElement>) => {
+    if (!onResize || width === undefined) return;
     event.preventDefault();
     event.stopPropagation();
     const startX = event.clientX;
-    const startWidth = header.getBoundingClientRect().width;
-    const before = header.style.width;
-    let width: number | null = null;
+    // A column of prose is wider than its least.
+    const startWidth = event.currentTarget.parentElement?.offsetWidth || width;
+    let next: number | null = null;
 
     const move = (moveEvent: globalThis.PointerEvent) => {
-      width = clampWidth(startWidth + moveEvent.clientX - startX);
-      header.style.width = `${width}px`;
+      next = clampWidth(startWidth + startX - moveEvent.clientX);
+      onResizing?.(next);
     };
 
     const stop = () => {
@@ -78,12 +83,12 @@ export function ConfiguredViewTableHeader({
     const commit = () => {
       stop();
 
-      if (width !== null) resize(field, width);
+      if (next !== null) onResize(next);
     };
 
     const cancel = () => {
       stop();
-      header.style.width = before;
+      onResizing?.(null);
     };
 
     window.addEventListener("pointermove", move);
@@ -91,103 +96,81 @@ export function ConfiguredViewTableHeader({
     window.addEventListener("pointercancel", cancel);
   };
 
-  const resizeByKey = (event: KeyboardEvent<HTMLSpanElement>, field: string) => {
+  const resizeByKey = (event: KeyboardEvent<HTMLSpanElement>) => {
     const step = event.key === "ArrowRight" ? KEY_STEP : event.key === "ArrowLeft" ? -KEY_STEP : 0;
-    const header = event.currentTarget.closest("th");
 
-    if (!step || !header) return;
+    if (!step || !onResize || width === undefined) return;
     event.preventDefault();
-    resize(field, clampWidth(header.getBoundingClientRect().width + step));
+    onResize(clampWidth(width + step));
   };
 
-  return (
-    <thead>
-      <tr>
-        <th scope="col" className="configured-view__check-cell" aria-label="Select rows">
-          <input
-            type="checkbox"
-            aria-label="Select all shown rows"
-            checked={allChecked}
-            onChange={onToggleAll}
-          />
-        </th>
-        {columns.map((column, columnIndex) => {
-          const direction = sortDirection(sort, column.field);
-          const sortIndex = visibleSort.findIndex((item) => item.field === column.field);
-          const label = columnLabel(column, capabilities);
-          const primary = columnIndex === primaryColumnIndex;
+  const text = (
+    <>
+      <span className="configured-view__header-label">
+        {label}
+        {detail}
+      </span>
+      {note && <span className="configured-view__header-note">{note}</span>}
+    </>
+  );
 
-          const sortable =
-            !isIssueColumn(column.field, issueCounts) &&
-            capabilityFor(capabilities, column.field)?.sortable !== false;
-
-          return (
-            <th
-              key={column.field}
-              scope="col"
-              aria-sort={
-                sortable
-                  ? direction === "asc"
-                    ? "ascending"
-                    : direction === "desc"
-                      ? "descending"
-                      : "none"
-                  : undefined
-              }
-              className={`${columnClassName(column, capabilities)}${
-                primary ? " configured-view__cell--primary" : ""
-              }`}
-              title={
-                sortable
-                  ? `${direction ? `${label}: ${sortDescription(direction, sortIndex, visibleSort.length)}. ` : `${label}. `}Shift-click to add a sort key`
-                  : label
-              }
-              // Cells announce this as their header; the sort button's
-              // action wording would otherwise become the column name.
-              aria-label={label}
-              style={!primary && widths[column.field] ? { width: widths[column.field] } : undefined}
-            >
-              {!sortable ? (
-                <span className="configured-view__header-label">{label}</span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={(event) => onSort(column, event.shiftKey)}
-                  aria-label={`Sort ${label} ${direction === "asc" ? "descending" : "ascending"}${direction ? `; ${sortDescription(direction, sortIndex, visibleSort.length)}` : ""}`}
-                >
-                  <span className="configured-view__header-label">{label}</span>
-                  {direction && (
-                    <span className="configured-view__sort-arrow" aria-hidden="true">
-                      {direction === "asc" ? "↑" : "↓"}
-                      {visibleSort.length > 1 && (
-                        <span className="configured-view__sort-rank" title={sortOrder}>
-                          {sortIndex + 1}
-                        </span>
-                      )}
-                    </span>
-                  )}
-                </button>
-              )}
-              {onColumnWidthsChange && !primary && (
+  const head = (
+    <>
+      {onResize && (
+        <span
+          className="configured-view__column-resize"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={`Resize ${label}`}
+          aria-valuenow={width}
+          aria-valuemin={MIN_COLUMN_WIDTH}
+          aria-valuemax={MAX_COLUMN_WIDTH}
+          tabIndex={0}
+          title="Drag or use the arrow keys to resize"
+          onPointerDown={startResize}
+          onKeyDown={resizeByKey}
+        />
+      )}
+      {sortable ? (
+        <button
+          type="button"
+          className="rz-sort"
+          onClick={(event) => onSort(column, event.shiftKey)}
+          title={`${sorted ? `${label}: ${sorted}. ` : `${label}. `}Shift-click to add a sort key`}
+          aria-label={`Sort ${label} ${direction === "asc" ? "descending" : "ascending"}${sorted ? `; ${sorted}` : ""}`}
+        >
+          {text}
+          {direction && (
+            <span className="configured-view__sort-arrow" aria-hidden="true">
+              <svg viewBox="0 0 10 10" data-sort={direction === "asc" ? "ascending" : "descending"}>
+                <path d="M2 6.5 5 3.5 8 6.5" />
+              </svg>
+              {visibleSort.length > 1 && (
                 <span
-                  className="configured-view__column-resize"
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label={`Resize ${label}`}
-                  aria-valuenow={widths[column.field]}
-                  aria-valuemin={MIN_COLUMN_WIDTH}
-                  aria-valuemax={MAX_COLUMN_WIDTH}
-                  tabIndex={0}
-                  title="Drag or use the arrow keys to resize"
-                  onPointerDown={(event) => startResize(event, column.field)}
-                  onKeyDown={(event) => resizeByKey(event, column.field)}
-                />
+                  className="configured-view__sort-rank"
+                  title={`Sorted by ${sort
+                    .map((item) => columnLabel({ field: item.field }, capabilities))
+                    .join(", then ")}`}
+                >
+                  {sortIndex + 1}
+                </span>
               )}
-            </th>
-          );
-        })}
-      </tr>
-    </thead>
+            </span>
+          )}
+        </button>
+      ) : (
+        <span title={label}>{text}</span>
+      )}
+    </>
+  );
+
+  return aside ? (
+    <div className="configured-view__title-head">
+      {head}
+      <span>{aside}</span>
+    </div>
+  ) : (
+    head
   );
 }
 
@@ -204,5 +187,5 @@ function ordinal(position: number) {
 function sortDescription(direction: string, index: number, keys: number) {
   const order = direction === "asc" ? "ascending" : "descending";
 
-  return keys > 1 ? `sorted ${ordinal(index + 1)}, ${order}` : `sorted ${order}`;
+  return keys > 1 && index >= 0 ? `sorted ${ordinal(index + 1)}, ${order}` : `sorted ${order}`;
 }

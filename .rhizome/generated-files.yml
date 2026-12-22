@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.59.0
   channel: dev
-  commit: 9ea872c98
+  commit: 18a9f94a2
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -20,25 +20,25 @@ written:
   .agents/skills/agentic-engineering/references/plan.md: 7236e929d23e5637
   .agents/skills/agentic-engineering/references/review.md: 9e7d3a775af40282
   .agents/skills/agentic-engineering/references/scored-rounds.md: ec9fe8e4b8c9ac04
-  .agents/skills/agentic-engineering/references/settle.md: ea1806ab1df2fce0
+  .agents/skills/agentic-engineering/references/settle.md: 04b7b1030a61c8a6
   .agents/skills/agentic-engineering/references/spec-template.md: a9f185c032fe7e2d
   .agents/skills/agentic-engineering/references/specify.md: a5781cb5f3b05e88
   .agents/skills/agentic-engineering/references/status.md: a95f5fd1550cb1b9
-  .agents/skills/compounding/SKILL.md: ee2e0c13d9ccf503
+  .agents/skills/compounding/SKILL.md: d89bca8377bed6e4
   .agents/skills/compounding/references/models.md: ba80e96ccd08f5db
   .agents/skills/rhizome/SKILL.md: c306dc487d3ff6b6
   .agents/skills/rhizome/references/automation.md: 2b8d42d5d5886993
   .agents/skills/rhizome/references/code-mode.md: 7c887c81256185c7
   .agents/skills/rhizome/references/companion-skills.md: 4de0d8f718ab47b7
   .agents/skills/rhizome/references/configuration.md: c44f590db061d480
-  .agents/skills/rhizome/references/custom-views.md: dfb730edf167c7df
-  .agents/skills/rhizome/references/custom-views/example.md: 862d5fdcdf57ca1f
+  .agents/skills/rhizome/references/custom-views.md: 2d164964e292cfc8
+  .agents/skills/rhizome/references/custom-views/example.md: 8c61b4fdf2ff44c7
   .agents/skills/rhizome/references/custom-views/experience-design.md: be564f56fca3bc4a
   .agents/skills/rhizome/references/custom-views/experiences.md: 4610cc23da10d8ee
-  .agents/skills/rhizome/references/custom-views/kit-api.md: f4c902dea8749fd1
-  .agents/skills/rhizome/references/custom-views/ledger.md: 5f8f2c6393190b50
-  .agents/skills/rhizome/references/custom-views/module-example.md: 0bcc51feb1c7416c
-  .agents/skills/rhizome/references/custom-views/mounted-example.md: 83539fcb248d5f19
+  .agents/skills/rhizome/references/custom-views/kit-api.md: ea25a8e50f202e63
+  .agents/skills/rhizome/references/custom-views/ledger.md: 8a7bfc0d8dc06e68
+  .agents/skills/rhizome/references/custom-views/module-example.md: f346e63023258ccd
+  .agents/skills/rhizome/references/custom-views/mounted-example.md: e446a863aceac3fa
   .agents/skills/rhizome/references/customization.md: 2b50c719473c50eb
   .agents/skills/rhizome/references/diagnostics.md: d8b9dbcb6ac0660f
   .agents/skills/rhizome/references/documentation-bindings.md: 5b35408613b2b137
@@ -61,7 +61,7 @@ written:
   .agents/skills/rhizome/references/structured-markdown.md: 854c3c460c33f429
   .agents/skills/rhizome/references/usage.md: 87ab6c5862ca4938
   .agents/skills/rhizome/references/validation-and-repair.md: d19b7023dc899b6c
-  .agents/skills/rhizome/references/views.md: f21f52519117af6b
+  .agents/skills/rhizome/references/views.md: 6eaff5c0db5e3766
   .claude/settings.json#rhizome-sandbox: a17fcf0a2f50e2d4
   .claude/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .claude/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -77,25 +77,25 @@ written:
   .claude/skills/agentic-engineering/references/plan.md: 7236e929d23e5637
   .claude/skills/agentic-engineering/references/review.md: 9e7d3a775af40282
   .claude/skills/agentic-engineering/references/scored-rounds.md: ec9fe8e4b8c9ac04
-  .claude/skills/agentic-engineering/references/settle.md: ea1806ab1df2fce0
+  .claude/skills/agentic-engineering/references/settle.md: 04b7b1030a61c8a6
   .claude/skills/agentic-engineering/references/spec-template.md: a9f185c032fe7e2d
   .claude/skills/agentic-engineering/references/specify.md: a5781cb5f3b05e88
   .claude/skills/agentic-engineering/references/status.md: a95f5fd1550cb1b9
-  .claude/skills/compounding/SKILL.md: ee2e0c13d9ccf503
+  .claude/skills/compounding/SKILL.md: d89bca8377bed6e4
   .claude/skills/compounding/references/models.md: ba80e96ccd08f5db
   .claude/skills/rhizome/SKILL.md: c306dc487d3ff6b6
   .claude/skills/rhizome/references/automation.md: 2b8d42d5d5886993
   .claude/skills/rhizome/references/code-mode.md: 7c887c81256185c7
   .claude/skills/rhizome/references/companion-skills.md: 4de0d8f718ab47b7
   .claude/skills/rhizome/references/configuration.md: c44f590db061d480
-  .claude/skills/rhizome/references/custom-views.md: dfb730edf167c7df
-  .claude/skills/rhizome/references/custom-views/example.md: 862d5fdcdf57ca1f
+  .claude/skills/rhizome/references/custom-views.md: 2d164964e292cfc8
+  .claude/skills/rhizome/references/custom-views/example.md: 8c61b4fdf2ff44c7
   .claude/skills/rhizome/references/custom-views/experience-design.md: be564f56fca3bc4a
   .claude/skills/rhizome/references/custom-views/experiences.md: 4610cc23da10d8ee
-  .claude/skills/rhizome/references/custom-views/kit-api.md: f4c902dea8749fd1
-  .claude/skills/rhizome/references/custom-views/ledger.md: 5f8f2c6393190b50
-  .claude/skills/rhizome/references/custom-views/module-example.md: 0bcc51feb1c7416c
-  .claude/skills/rhizome/references/custom-views/mounted-example.md: 83539fcb248d5f19
+  .claude/skills/rhizome/references/custom-views/kit-api.md: ea25a8e50f202e63
+  .claude/skills/rhizome/references/custom-views/ledger.md: 8a7bfc0d8dc06e68
+  .claude/skills/rhizome/references/custom-views/module-example.md: f346e63023258ccd
+  .claude/skills/rhizome/references/custom-views/mounted-example.md: e446a863aceac3fa
   .claude/skills/rhizome/references/customization.md: 2b50c719473c50eb
   .claude/skills/rhizome/references/diagnostics.md: d8b9dbcb6ac0660f
   .claude/skills/rhizome/references/documentation-bindings.md: 5b35408613b2b137
@@ -118,11 +118,11 @@ written:
   .claude/skills/rhizome/references/structured-markdown.md: 854c3c460c33f429
   .claude/skills/rhizome/references/usage.md: 87ab6c5862ca4938
   .claude/skills/rhizome/references/validation-and-repair.md: d19b7023dc899b6c
-  .claude/skills/rhizome/references/views.md: f21f52519117af6b
+  .claude/skills/rhizome/references/views.md: 6eaff5c0db5e3766
   .codex/config.toml#rhizome-sandbox: 54d9924328c49a3b
-  .rhizome/modules/action-items/ontology/action-items.graphql: b2b177dd9acbd65c
+  .rhizome/modules/action-items/ontology/action-items.graphql: 00df1c82e4584554
   .rhizome/modules/action-items/recipes/action-items.yaml: 7b7e12dfa5f63abd
-  .rhizome/modules/action-items/views/action-items.yaml: 8a2b90e98887652d
+  .rhizome/modules/action-items/views/action-items.yaml: 0b15e4b263ebdbc8
   .rhizome/modules/agentic-engineering/actions/decision-record.yaml: c286cb45b626fc84
   .rhizome/modules/agentic-engineering/actions/drift.yaml: 0ead1f9ed2b7a87f
   .rhizome/modules/agentic-engineering/actions/effort-close.yaml: 43f62bdae7f71f84
@@ -132,7 +132,7 @@ written:
   .rhizome/modules/agentic-engineering/actions/settle.yaml: 84ba659f62fac3b2
   .rhizome/modules/agentic-engineering/actions/show.yaml: b2d333dd94e50857
   .rhizome/modules/agentic-engineering/actions/status.yaml: 1882e4732e3adb86
-  .rhizome/modules/agentic-engineering/ontology/spec-driven.graphql: d0b95d0f25219ae7
+  .rhizome/modules/agentic-engineering/ontology/spec-driven.graphql: 959af6f692ef13f2
   .rhizome/modules/agentic-engineering/recipes/spec-driven.yaml: 5d05f3be408b677a
   .rhizome/modules/agentic-engineering/scripts/drift.mjs: 874f8db8775af1e6
   .rhizome/modules/agentic-engineering/scripts/history.mjs: bdf2b8a7b36617dc
@@ -145,64 +145,62 @@ written:
   .rhizome/modules/agentic-engineering/scripts/write-effort-new.mjs: a9e6018887a8c2fc
   .rhizome/modules/agentic-engineering/scripts/write-lib.mjs: 7caa0ee4ac452c96
   .rhizome/modules/agentic-engineering/scripts/write-settle.mjs: 0728cf496f818e87
-  .rhizome/modules/agentic-engineering/views/delivery/README.md: 326cabf11991ceb3
-  .rhizome/modules/agentic-engineering/views/delivery/atlas.tsx: 0a8589d48813bb89
-  .rhizome/modules/agentic-engineering/views/delivery/branch-effort.tsx: 886e3f1831018a65
-  .rhizome/modules/agentic-engineering/views/delivery/branch-effort.yaml: 145e0689f0c7eeba
-  .rhizome/modules/agentic-engineering/views/delivery/charts.css: 9a588d7e75f55a15
-  .rhizome/modules/agentic-engineering/views/delivery/compare.tsx: 29d79539bf9c0522
-  .rhizome/modules/agentic-engineering/views/delivery/data.tsx: f1e566f8c901f3fb
-  .rhizome/modules/agentic-engineering/views/delivery/decisions.tsx: 1fb75be309fa1795
-  .rhizome/modules/agentic-engineering/views/delivery/decisions.yaml: b46efca75b178876
-  .rhizome/modules/agentic-engineering/views/delivery/delivery.css: 062309eb273fc42b
-  .rhizome/modules/agentic-engineering/views/delivery/drift.tsx: f7648761a91883b5
-  .rhizome/modules/agentic-engineering/views/delivery/effort-note.yaml: 2bf56b03090baa8c
-  .rhizome/modules/agentic-engineering/views/delivery/effort-workspace.yaml: b4c8b23e0fcaef80
-  .rhizome/modules/agentic-engineering/views/delivery/effort.tsx: 34ad017655e37617
-  .rhizome/modules/agentic-engineering/views/delivery/evidence.tsx: 622f3290af7c795d
+  .rhizome/modules/agentic-engineering/views/delivery/README.md: 2e9bd4d547864fa1
+  .rhizome/modules/agentic-engineering/views/delivery/atlas.tsx: ebf93cab9eb89f6d
+  .rhizome/modules/agentic-engineering/views/delivery/branch-effort.tsx: 75cce86ba0b44534
+  .rhizome/modules/agentic-engineering/views/delivery/branch-effort.yaml: 6c351c8c2ef73b0d
+  .rhizome/modules/agentic-engineering/views/delivery/compare.tsx: c80346966e7c75a7
+  .rhizome/modules/agentic-engineering/views/delivery/data.tsx: 5f0d794a12fc3625
+  .rhizome/modules/agentic-engineering/views/delivery/decisions.tsx: bd6019ffab45fbf2
+  .rhizome/modules/agentic-engineering/views/delivery/decisions.yaml: 12f64191bb458a81
+  .rhizome/modules/agentic-engineering/views/delivery/delivery.css: 0708eb89d5259e9d
+  .rhizome/modules/agentic-engineering/views/delivery/drift.tsx: 05431b37fd64df21
+  .rhizome/modules/agentic-engineering/views/delivery/effort-note.yaml: 0a59a1c33d747825
+  .rhizome/modules/agentic-engineering/views/delivery/effort-workspace.yaml: 993b9daa3ac156f2
+  .rhizome/modules/agentic-engineering/views/delivery/effort.tsx: 1998d63c7b8a2177
+  .rhizome/modules/agentic-engineering/views/delivery/evidence.tsx: c05d7047af8fd2ea
   .rhizome/modules/agentic-engineering/views/delivery/experience.yml: 6732ef66171a24de
-  .rhizome/modules/agentic-engineering/views/delivery/guide.tsx: b1d614d84717e51b
-  .rhizome/modules/agentic-engineering/views/delivery/home.tsx: 005e8e8b90853277
-  .rhizome/modules/agentic-engineering/views/delivery/home.yaml: e2b73c34c40d9dfc
-  .rhizome/modules/agentic-engineering/views/delivery/inflight.tsx: b511bc7d73c36f39
-  .rhizome/modules/agentic-engineering/views/delivery/ledger.tsx: 4d80629d1b1267a6
-  .rhizome/modules/agentic-engineering/views/delivery/lib/chart.tsx: 8200ecf3c9ae00be
-  .rhizome/modules/agentic-engineering/views/delivery/lib/model.mjs: 5fee6e79e4ff39a5
+  .rhizome/modules/agentic-engineering/views/delivery/home.tsx: a9964d399e1b0359
+  .rhizome/modules/agentic-engineering/views/delivery/home.yaml: d50f51fef763e1c3
+  .rhizome/modules/agentic-engineering/views/delivery/inflight.tsx: f65c60ebe8a65ef7
+  .rhizome/modules/agentic-engineering/views/delivery/leaves.tsx: dfe855770077aa2f
+  .rhizome/modules/agentic-engineering/views/delivery/lib/answers.mjs: f6f602198cdff6e7
+  .rhizome/modules/agentic-engineering/views/delivery/lib/chart.tsx: a011241fe0b35cdb
+  .rhizome/modules/agentic-engineering/views/delivery/lib/model.mjs: 38660241c09dd9eb
   .rhizome/modules/agentic-engineering/views/delivery/lib/panel.mjs: 06578058da48a186
-  .rhizome/modules/agentic-engineering/views/delivery/lib/requests.mjs: 8e24fcfdd9abe090
-  .rhizome/modules/agentic-engineering/views/delivery/owed.tsx: b830312bc60ec6e4
+  .rhizome/modules/agentic-engineering/views/delivery/lib/requests.mjs: 765482d07f351ae4
+  .rhizome/modules/agentic-engineering/views/delivery/owed.tsx: 8e66f937d2229e27
   .rhizome/modules/agentic-engineering/views/delivery/panel.css: 30440a43565cc4b4
   .rhizome/modules/agentic-engineering/views/delivery/panel.tsx: 76068b254f74cf4f
   .rhizome/modules/agentic-engineering/views/delivery/panel.yaml: a2c5133586f32226
-  .rhizome/modules/agentic-engineering/views/delivery/parts.css: 9ba5e5e89d98fc04
-  .rhizome/modules/agentic-engineering/views/delivery/parts.tsx: 14e44290b311ea35
-  .rhizome/modules/agentic-engineering/views/delivery/record-parts.tsx: 459dc12f32a83109
-  .rhizome/modules/agentic-engineering/views/delivery/record.css: 37ffb127727908c2
-  .rhizome/modules/agentic-engineering/views/delivery/review.css: b3be01098a5e9b64
-  .rhizome/modules/agentic-engineering/views/delivery/river.tsx: c8e63d3ec9db1226
-  .rhizome/modules/agentic-engineering/views/delivery/rounds.tsx: 4bde5e99abb31d0a
-  .rhizome/modules/agentic-engineering/views/delivery/settle.tsx: 0dc6d4e0c98a96ef
-  .rhizome/modules/agentic-engineering/views/delivery/spec-experience.yaml: e9205a9376d9f3e1
-  .rhizome/modules/agentic-engineering/views/delivery/spec-operations.yaml: d474d6d30be02db1
-  .rhizome/modules/agentic-engineering/views/delivery/spec-process.yaml: 215b01cec22dcb7d
-  .rhizome/modules/agentic-engineering/views/delivery/spec-product.yaml: f2561c1d81c6c735
-  .rhizome/modules/agentic-engineering/views/delivery/spec-technical.yaml: e516a659a1348401
-  .rhizome/modules/agentic-engineering/views/delivery/spec.tsx: 828e41d8b033df77
-  .rhizome/modules/agentic-engineering/views/delivery/specs.tsx: a4b95589fd3a446b
-  .rhizome/modules/agentic-engineering/views/delivery/specs.yaml: 6ecee633a03b6b27
-  .rhizome/modules/agentic-engineering/views/delivery/stage-active.yaml: e5263260f7f373ec
-  .rhizome/modules/agentic-engineering/views/delivery/stage-history.yaml: f71b9e801e7913e3
-  .rhizome/modules/agentic-engineering/views/delivery/stage-planned.yaml: 34282fbe7348c2ea
-  .rhizome/modules/agentic-engineering/views/delivery/stage-ready.yaml: 9fe979967621ab79
-  .rhizome/modules/agentic-engineering/views/delivery/stage-shaping.yaml: 5cce8980c2002c68
-  .rhizome/modules/agentic-engineering/views/delivery/stage.tsx: 83345dc3d9555cb3
-  .rhizome/modules/agentic-engineering/views/delivery/stage.yaml: 36b77f5ba966c75d
-  .rhizome/modules/agentic-engineering/views/delivery/trace.tsx: 27e987ef55184480
-  .rhizome/modules/agentic-engineering/views/delivery/trace.yaml: 3cd14933e628b078
-  .rhizome/modules/agentic-engineering/views/delivery/upkeep.tsx: 9fc7d9a202a390c2
-  .rhizome/modules/agentic-engineering/views/delivery/upkeep.yaml: 460f09582d258fea
-  .rhizome/modules/agentic-engineering/views/delivery/work.tsx: d082169d7d90dae5
-  .rhizome/modules/agentic-engineering/views/delivery/work.yaml: ca1c56b495bc0028
+  .rhizome/modules/agentic-engineering/views/delivery/parts.tsx: f1c8213dca1ee03b
+  .rhizome/modules/agentic-engineering/views/delivery/pick.tsx: ff3247b241afea2c
+  .rhizome/modules/agentic-engineering/views/delivery/record-parts.tsx: 7540997e92b8f1a5
+  .rhizome/modules/agentic-engineering/views/delivery/river.tsx: 7c884d9b7d0b8849
+  .rhizome/modules/agentic-engineering/views/delivery/rounds.tsx: e5ce3be6f4166af7
+  .rhizome/modules/agentic-engineering/views/delivery/settle.tsx: d09d4221d938b665
+  .rhizome/modules/agentic-engineering/views/delivery/spec-experience.yaml: f13cb9046a9c47a3
+  .rhizome/modules/agentic-engineering/views/delivery/spec-operations.yaml: 9c84a5e7ffc835f0
+  .rhizome/modules/agentic-engineering/views/delivery/spec-process.yaml: d480a315ee145197
+  .rhizome/modules/agentic-engineering/views/delivery/spec-product.yaml: 95dda8f876a6a771
+  .rhizome/modules/agentic-engineering/views/delivery/spec-technical.yaml: c686d237df88f3ac
+  .rhizome/modules/agentic-engineering/views/delivery/spec.tsx: 162a37c936d3c1f1
+  .rhizome/modules/agentic-engineering/views/delivery/specs.tsx: 5b19d17229062cbc
+  .rhizome/modules/agentic-engineering/views/delivery/specs.yaml: 9c7d145448d58e3f
+  .rhizome/modules/agentic-engineering/views/delivery/stage-active.yaml: 89588ad4aa5bd081
+  .rhizome/modules/agentic-engineering/views/delivery/stage-history.yaml: 19239ed8a0fce304
+  .rhizome/modules/agentic-engineering/views/delivery/stage-planned.yaml: 0e926066844c2708
+  .rhizome/modules/agentic-engineering/views/delivery/stage-ready.yaml: f708e466ca8c764c
+  .rhizome/modules/agentic-engineering/views/delivery/stage-shaping.yaml: 49df1e2521c38fde
+  .rhizome/modules/agentic-engineering/views/delivery/stage.tsx: 3a3176fccaef1ece
+  .rhizome/modules/agentic-engineering/views/delivery/stage.yaml: 030c02fc3c429c5f
+  .rhizome/modules/agentic-engineering/views/delivery/stories.tsx: e664a208a970c5c5
+  .rhizome/modules/agentic-engineering/views/delivery/trace.tsx: 112dcb5cb40b5b9c
+  .rhizome/modules/agentic-engineering/views/delivery/trace.yaml: 4f8d52eeef8cd4be
+  .rhizome/modules/agentic-engineering/views/delivery/upkeep.tsx: c1cb9b242ace25fb
+  .rhizome/modules/agentic-engineering/views/delivery/upkeep.yaml: ec3b388f6fcb07d7
+  .rhizome/modules/agentic-engineering/views/delivery/work.tsx: 26996e06345dcf2b
+  .rhizome/modules/agentic-engineering/views/delivery/work.yaml: d0fc4040e19e7bcd
   .rhizome/modules/agentic-engineering/views/efforts.yaml: 74e3810c2c89941e
   .rhizome/modules/agentic-engineering/views/feature-areas.yaml: 79a2c23d9da7b18d
   .rhizome/modules/agentic-engineering/views/specs.yaml: a6a5f57655211c33
@@ -235,28 +233,29 @@ written:
   .rhizome/modules/compounding/scripts/lib/redact.mjs: 25824a33e2267332
   .rhizome/modules/compounding/scripts/lib/reduce.mjs: ef7a1ce7e22b6c7a
   .rhizome/modules/compounding/scripts/lib/screen.mjs: 8fbe8b03cc74e283
-  .rhizome/modules/compounding/scripts/lib/shards.mjs: 9f2421c70deb8172
+  .rhizome/modules/compounding/scripts/lib/shards.mjs: fd77e9ebf782bd41
   .rhizome/modules/compounding/scripts/lib/state.mjs: aade14a5df62f2c4
-  .rhizome/modules/compounding/scripts/lib/store.mjs: 8ec498437289cfbc
+  .rhizome/modules/compounding/scripts/lib/store.mjs: 55560278bd47d174
   .rhizome/modules/compounding/scripts/lib/transcripts.mjs: d63ee8f3cd1b89e7
   .rhizome/modules/compounding/scripts/lib/verification-queue.mjs: 57a8a20bb10f875b
   .rhizome/modules/compounding/scripts/lib/verify.mjs: 0ac53b2adbc79f41
   .rhizome/modules/compounding/scripts/lookup.mjs: 2487c503668408e3
   .rhizome/modules/compounding/scripts/mine.mjs: 420ab7a3c634f89a
-  .rhizome/modules/compounding/scripts/report.mjs: 14bf0256850597d1
+  .rhizome/modules/compounding/scripts/report.mjs: d1e5d4128526d013
   .rhizome/modules/compounding/scripts/sessions.mjs: 4cf33f17d765ff00
   .rhizome/modules/compounding/scripts/shards.mjs: 64b5db8fed09cc64
   .rhizome/modules/compounding/scripts/task-check.mjs: ed8f0cea634b62a0
   .rhizome/modules/compounding/scripts/workspace.mjs: 84aa78df9e59b58a
   .rhizome/modules/compounding/tasks/mine.yml: 9542f649f119cb9e
-  .rhizome/modules/compounding/views/agent-findings.yaml: f9149a8753a64840
-  .rhizome/modules/compounding/views/context-shards.yaml: 83368ad10a4f2745
+  .rhizome/modules/compounding/views/agent-findings.yaml: 5a58188d9b288c84
+  .rhizome/modules/compounding/views/context-shards.yaml: 952700dae28a3a40
   .rhizome/modules/compounding/views/workspace/compounding-item.yaml: 11445f67f5b303ac
-  .rhizome/modules/compounding/views/workspace/item.tsx: 5fc338433a7310c9
-  .rhizome/modules/compounding/views/workspace/mining.tsx: 655ae7d424684988
-  .rhizome/modules/compounding/views/workspace/parts.tsx: 7e5b43475eabc38a
-  .rhizome/modules/compounding/views/workspace/workspace.tsx: db710afe17dd6bbb
-  .rhizome/modules/compounding/views/workspace/workspace.yaml: fa91cd2fe3751911
+  .rhizome/modules/compounding/views/workspace/item.tsx: 8f390fde959ffd48
+  .rhizome/modules/compounding/views/workspace/mining.tsx: 8cb076f554c50dcf
+  .rhizome/modules/compounding/views/workspace/parts.tsx: ff546f261dac4cf5
+  .rhizome/modules/compounding/views/workspace/stale.tsx: 355949294e762dd4
+  .rhizome/modules/compounding/views/workspace/workspace.tsx: 65451a51c7844d98
+  .rhizome/modules/compounding/views/workspace/workspace.yaml: 5b1cba53e584d3c1
   .rhizome/modules/core/ontology/core.graphql: f428b3096d62bde1
   .rhizome/modules/core/recipes/core.yaml: b827188339002edb
   AGENTS.md#action-items: 48827128273b85d2

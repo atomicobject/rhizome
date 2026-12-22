@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "./fixtures";
-import { chooseView } from "./workspaceView";
+import { chooseView, lastValue, openRecord, tableRows } from "./workspaceView";
 
 // Capture for chat citations (docs/design/chat-citations.md): the host's Cite
 // action and pick mode on a native note, a sandboxed HTML note, and a
@@ -129,28 +129,30 @@ test("reopening a structured note quote restores its child record and presentati
   if (ref.fragment) expect(decodeURIComponent(url.hash.slice(1))).toBe(ref.fragment);
 });
 
-test("Open source restores a Record pane quote after visiting a different collection", async ({
+test("Open source restores an open record's quote after visiting a different collection", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  // Wide enough for the list, the open record, and the chat together.
+  await page.setViewportSize({ width: 1920, height: 900 });
   await page.goto("/notes/tv-work-item");
   await chooseView(page, "Table");
-  const row = page.locator('tr[data-row-key="notes/type-views/items/east-beacon.md:"]');
-  await row.focus();
-  const record = page.locator("[data-cite-reading-panel].view-record");
+  const row = tableRows(page).filter({ hasText: "East beacon timing" });
+  await lastValue(row).click();
+  const record = openRecord(page);
   await expect(record).toContainText("Retime the east beacon to the new schedule.");
   const citations = await collect(page);
   await selectWords(record, "Retime the east beacon");
   await cite(page).click();
-  await expect(record).toBeHidden();
   const [quote] = await citations.jsonValue();
   expect(quote).toMatchObject({
     kind: "quote",
     source: { path: "notes/type-views/items/east-beacon.md" },
   });
   expect(quote).not.toHaveProperty("inspection");
-  const groupKey = await row.getAttribute("data-group-key");
-  await page.locator(`button[data-group-key="${groupKey}"][aria-expanded=true]`).click();
+  await row
+    .locator("xpath=preceding-sibling::*[contains(@class, 'configured-view__group-row')][1]")
+    .getByRole("button")
+    .click();
   await expect(row).toHaveCount(0);
   const collections = page.getByRole("region", { name: "Collections" });
   await collections.getByRole("button", { name: /^Lane projects \(\d+\)$/ }).click();
@@ -160,7 +162,8 @@ test("Open source restores a Record pane quote after visiting a different collec
     .click();
   await page.getByRole("button", { name: "Open source" }).click();
   await expect(record).toBeVisible();
-  await expect(row).toHaveCount(0);
+  // Its group opens too, so the list shows which row is open.
+  await expect(row).toBeVisible();
   await expect(
     record.locator("[data-cited-source]").or(record.locator(":scope[data-cited-source]")),
   ).toContainText("Retime the east beacon");

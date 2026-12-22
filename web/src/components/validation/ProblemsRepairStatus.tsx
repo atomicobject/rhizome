@@ -11,89 +11,83 @@ export function RepairNotices({
   onIncludeConnected: (actionIds: string[]) => void;
   onReviewChanges?: () => void;
 }) {
+  const { expansion } = repair;
+
   return (
     <>
-      {repair.expansion && (
-        <div className="problems-workspace__notice" role="note">
-          These fixes belong to a connected transaction with {repair.expansion.actionIds.length}{" "}
-          fixes. Include all connected fixes to review the complete changes.
+      {expansion && (
+        <p className="problems-notice" role="note">
+          These fixes belong to a connected transaction with {expansion.actionIds.length} fixes.
+          Include all connected fixes to review the complete changes.{" "}
           <button
             type="button"
-            onClick={() => repair.expansion && onIncludeConnected(repair.expansion.actionIds)}
+            className="rz-text-button"
+            onClick={() => onIncludeConnected(expansion.actionIds)}
           >
             Include connected fixes and review
-          </button>
-          <button type="button" onClick={repair.dismissExpansion}>
+          </button>{" "}
+          <button type="button" className="rz-text-button" onClick={repair.dismissExpansion}>
             Cancel
           </button>
-        </div>
+        </p>
       )}
       {Boolean(repair.error) && (
-        <div className="problems-workspace__notice problems-workspace__notice--error" role="alert">
-          {errorMessage(repair.error)} Your selection is still available.
+        <p className="problems-notice" data-tone="risk" role="alert">
+          {errorMessage(repair.error)} Your selection is still available.{" "}
           {onReviewChanges && (
-            <button type="button" onClick={onReviewChanges}>
+            <button type="button" className="rz-text-button" onClick={onReviewChanges}>
               Review drafts
             </button>
           )}
-        </div>
+        </p>
       )}
       {repair.changed && (
-        <div className="problems-workspace__notice" role="status">
+        <p className="problems-notice" role="status">
           Validation changed. Select the current fixes and create a new review before saving.
-        </div>
+        </p>
       )}
     </>
   );
 }
 
-/** The selected-repairs bar, or a note when the browser cannot review repairs. */
+/** The repairs selected across findings, and the one step that reviews them together. */
 export function RepairActionBar({
   selectedCount,
-  hasActions,
   canReview,
   staging,
   onClear,
   onStage,
 }: {
   selectedCount: number;
-  hasActions: boolean;
   canReview: boolean;
   staging: boolean;
   onClear: () => void;
   onStage: () => void;
 }) {
-  if (selectedCount === 0) {
-    return hasActions && !canReview ? (
-      <div className="problems-workspace__repair-note" role="note">
-        Automatic repairs are visible in issue details. Browser review is unavailable; use{" "}
-        <code>rzm validate fix</code> to preview changes.
-      </div>
-    ) : null;
-  }
+  if (selectedCount === 0) return null;
 
   return (
-    <div className="problems-action-bar" role="region" aria-label="Selected repairs">
+    <div className="ledger-bar" role="region" aria-label="Selected repairs">
       <span>
         <strong>{selectedCount}</strong> {selectedCount === 1 ? "repair" : "repairs"} selected
+        {!canReview && (
+          <>
+            . To preview {selectedCount === 1 ? "it" : "them"}, run <code>rzm validate fix</code>.
+          </>
+        )}
       </span>
-      <button type="button" className="problems-action-bar__clear" onClick={onClear}>
+      <button type="button" className="button" onClick={onClear}>
         Clear
       </button>
-      {canReview ? (
+      {canReview && (
         <button
           type="button"
-          className="problems-action-bar__stage"
+          className="button button--primary"
           disabled={staging}
           onClick={onStage}
         >
           {staging ? "Staging…" : `Stage ${selectedCount} ${selectedCount === 1 ? "fix" : "fixes"}`}
         </button>
-      ) : (
-        <span>
-          Browser repair review is unavailable. Use <code>rzm validate fix</code> to preview these
-          repairs.
-        </span>
       )}
     </div>
   );

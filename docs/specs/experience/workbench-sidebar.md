@@ -69,7 +69,7 @@ This spec governs the left sidebar of the workbench in the browser and in Rhizom
 - Notes holds Views, the scopes, and the type tree, with one panel at the bottom. An experience panel takes it when the subject has one; otherwise it shows Files: the vault's folders and note files as a tree whose folders expand and collapse, where a note opens on click and the open note is selected. Its divider resizes it, and its height and minimised state are remembered per vault. A group containing both saved views and types gives them separate Views and Types subheadings at 13px/500. Saved-view icons, type dots, and group chevrons occupy one 16px leading slot so sibling labels align. A zero-record type is hidden only when a saved view with the same display name exists in that group; nested children retain their navigation.
 - Ontology holds an Atlas row followed by the display groups with their types and interfaces, like the Notes type tree. Choosing a type or interface opens its Ontology detail, and the current one is selected.
 - Explorer holds the vault tree, with the current folder or note selected.
-- Agent holds the session list. Its narrow-window drawer and hamburger button are replaced by the shared toggle.
+- Agent holds an All chats row and the 30 most recent sessions; All chats opens the full list as a page. Its narrow-window drawer and hamburger button are replaced by the shared toggle.
 - GraphQL holds Docs and History, with Refetch schema, Keyboard shortcuts, and Settings at its foot. These controls operate GraphiQL's existing panels; its own tool rail is hidden.
 - Selected rows, hover, focus, and counts look the same in every section.
 

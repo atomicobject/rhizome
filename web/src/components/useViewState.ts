@@ -162,7 +162,7 @@ export function useStoredViewChoice<T>(
         kind === "columns"
           ? view.variants.table?.columns?.map((column) => column.field)
           : kind === "density"
-            ? (view.variants.table?.density ?? "two-line")
+            ? (view.variants.table?.density ?? "one-line")
             : kind === "reshown"
               ? []
               : {};

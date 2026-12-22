@@ -2,13 +2,13 @@ import { readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { isJsonObject, isString } from "../../src/api/parse";
 import { expect, type APIRequestContext, type Page, test } from "./fixtures";
-import { chooseView, openViewOptions, rowsChoice } from "./workspaceView";
+import { chooseView, openRecord, openViewOptions, recordTitle, rowsChoice } from "./workspaceView";
 
 const frame = (page: Page) => page.frameLocator("iframe.custom-view-frame:not([data-incoming])");
 
 const bundledFrame = (page: Page) => page.frameLocator("iframe.experience-frame[data-shown]");
 
-const rows = (page: Page) => page.locator("tr.configured-view__row");
+const rows = (page: Page) => page.locator(".configured-view__row");
 
 async function vaultFile(request: APIRequestContext, ...parts: string[]) {
   const response = await request.get("/api/v1/status");
@@ -110,9 +110,8 @@ test("table and cards keep explicit collapse through query changes, content save
     await expect(howto).toHaveAttribute("aria-expanded", "false");
     await expect(rows(page)).toHaveCount(3);
     await howto.click();
-    await expect(rows(page).filter({ hasText: "Mooring knots" })).toContainText(
-      "every deckhand remembers",
-    );
+    await recordTitle(rows(page).filter({ hasText: "Mooring knots" })).click();
+    await expect(openRecord(page)).toContainText("every deckhand remembers");
   } finally {
     await saveMooringSummary(request, original);
   }
@@ -125,21 +124,21 @@ test("native layout choices persist for one collection and leave another indepen
   await page.goto("/notes/tv-guide");
   await chooseView(page, "Table");
   await openViewOptions(page);
-  await expect(rowsChoice(page, "2 lines")).toHaveAttribute("aria-pressed", "true");
+  await expect(rowsChoice(page, "1 line")).toHaveAttribute("aria-pressed", "true");
   await preferenceWrite(page, async () => {
-    await rowsChoice(page, "1 line").click();
+    await rowsChoice(page, "2 lines").click();
   });
 
   await page.goto("/notes/tv-work-item");
   await chooseView(page, "Table");
   await openViewOptions(page);
-  await expect(rowsChoice(page, "2 lines")).toHaveAttribute("aria-pressed", "true");
+  await expect(rowsChoice(page, "1 line")).toHaveAttribute("aria-pressed", "true");
   await page.goto("/notes/tv-guide");
   await openViewOptions(page);
-  await expect(rowsChoice(page, "1 line")).toHaveAttribute("aria-pressed", "true");
+  await expect(rowsChoice(page, "2 lines")).toHaveAttribute("aria-pressed", "true");
   await page.reload();
   await openViewOptions(page);
-  await expect(rowsChoice(page, "1 line")).toHaveAttribute("aria-pressed", "true");
+  await expect(rowsChoice(page, "2 lines")).toHaveAttribute("aria-pressed", "true");
 
   const freshContext = await browser.newContext({ baseURL: new URL(page.url()).origin });
 
@@ -147,7 +146,7 @@ test("native layout choices persist for one collection and leave another indepen
     const freshPage = await freshContext.newPage();
     await freshPage.goto("/notes/tv-guide");
     await openViewOptions(freshPage);
-    await expect(rowsChoice(freshPage, "1 line")).toHaveAttribute("aria-pressed", "true");
+    await expect(rowsChoice(freshPage, "2 lines")).toHaveAttribute("aria-pressed", "true");
   } finally {
     await freshContext.close();
   }
@@ -165,7 +164,7 @@ test("Trace remembers row-tree collapse and selected row type for its concrete g
   await page.reload();
   await expect(tree).toHaveAttribute("aria-expanded", "false");
   await expect(
-    bundledFrame(page).getByRole("rowheader", { name: "Search , under Platform" }),
+    bundledFrame(page).getByRole("button", { name: "Search , under Platform" }),
   ).toHaveCount(0);
 
   const rowTypes = bundledFrame(page).getByRole("radiogroup", { name: "Rows" });
@@ -280,13 +279,13 @@ test("shared saves review the YAML change, preserve collapse, and include search
 
   try {
     await page.goto("/notes/view-demo-effort");
-    await chooseView(page, "Demo native · Table");
+    await chooseView(page, "Table");
     await openViewOptions(page);
     await preferenceWrite(page, async () => {
       await page.getByRole("combobox", { name: "Group by" }).selectOption("status");
     });
     await page.keyboard.press("Escape");
-    const group = page.locator(".configured-view__group-toggle").first();
+    const group = page.locator(".configured-view__group-row [aria-expanded]").first();
     await expect(group).toHaveAttribute("aria-expanded", "true");
     await preferenceWrite(page, () => group.click());
     await page.getByRole("searchbox", { name: "Search view" }).fill("View demo");

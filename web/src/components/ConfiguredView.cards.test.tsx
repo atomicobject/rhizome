@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { OntologyEditSessionResponse } from "../api/types";
+import type { OntologyEditSessionResponse, TypeProfile } from "../api/types";
+import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { ConfiguredViewCard } from "./ConfiguredViewCard";
 import { ConfiguredViewCards } from "./ConfiguredViewCards";
 import {
@@ -11,8 +12,20 @@ import {
   rendererProps,
 } from "./ConfiguredView.testFixtures";
 
+/** What a layout gives every card. */
+const cardProps = { id: "card", topped: true, footed: false, typeColor: () => "" };
+
+const band = (name: RegExp) => screen.getByRole("button", { name });
+
+const sheet = (container: HTMLElement) => container.querySelector<HTMLElement>(".rz-sheet")!;
+
+const leaf = (container: HTMLElement) => container.querySelector(".collection-leaf");
+
+const cards = (container: HTMLElement) =>
+  [...container.querySelectorAll(".rz-card .rz-row-title")].map((title) => title.textContent);
+
 describe("ConfiguredViewCards", () => {
-  it("renders one counted section per group and hides a collapsed group", () => {
+  it("counts each group in its band and hides a collapsed group", () => {
     const result = boardExecution();
     result.card = configuredCardLayout;
     result.groups = [
@@ -42,22 +55,16 @@ describe("ConfiguredViewCards", () => {
       },
     ];
 
-    render(<ConfiguredViewCards {...rendererProps({ execution: result })} />);
+    const { container } = render(<ConfiguredViewCards {...rendererProps({ execution: result })} />);
 
-    expect(screen.getByRole("button", { name: /Active\s*4/ })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
-    expect(screen.getByRole("button", { name: /Draft\s*1/ })).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
-    expect(screen.getByRole("button", { name: "Alpha Spec" })).toBeVisible();
-    expect(within(screen.getByRole("article")).queryByText("Active")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Bravo Spec" })).not.toBeInTheDocument();
+    expect(band(/Active\s*4/)).toHaveAttribute("aria-expanded", "true");
+    expect(band(/Draft\s*1/)).toHaveAttribute("aria-expanded", "false");
+    // The band names the status, so its cards leave it out.
+    expect(cards(container)).toEqual(["Alpha Spec"]);
+    expect(container.querySelector(".rz-card")).not.toHaveTextContent("Active");
   });
 
-  it("reports only collapsible card sections, excluding visible nested groups", () => {
+  it("keeps a nested group's heading in view until its parent closes", () => {
     const result = boardExecution();
 
     const child = {
@@ -83,36 +90,48 @@ describe("ConfiguredViewCards", () => {
         children: [child],
       },
     ];
-    const onCollapsedGroupsChange = vi.fn();
-    render(
-      <ConfiguredViewCards {...rendererProps({ execution: result, onCollapsedGroupsChange })} />,
-    );
-    expect(screen.getByRole("heading", { name: "Nested" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Alpha Spec" })).toBeVisible();
-    expect(onCollapsedGroupsChange).toHaveBeenLastCalledWith([]);
-    fireEvent.click(screen.getByRole("button", { name: /Parent/ }));
-    expect(onCollapsedGroupsChange).toHaveBeenLastCalledWith([
-      { key: "parent", label: "Parent", count: 1 },
-    ]);
-    expect(screen.queryByRole("button", { name: "Alpha Spec" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Parent/ }));
-    expect(onCollapsedGroupsChange).toHaveBeenLastCalledWith([]);
+
+    const { container } = render(<ConfiguredViewCards {...rendererProps({ execution: result })} />);
+
+    expect(band(/Nested/)).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(band(/Nested/));
+    expect(cards(container)).toEqual(["Alpha Spec"]);
+    fireEvent.click(band(/Parent/));
+    expect(screen.queryByRole("button", { name: /Nested/ })).toBeNull();
+    expect(cards(container)).toEqual([]);
+    // The nested group is still open when its parent opens again.
+    fireEvent.click(band(/Parent/));
+    expect(cards(container)).toEqual(["Alpha Spec"]);
   });
 
-  it("opens a row from its title button", () => {
+  it("opens a card's record beside the cards, and the full record on Enter or a double-click", () => {
     const onOpenRow = vi.fn();
-    render(<ConfiguredViewCards {...rendererProps({ onOpenRow })} />);
+    const { container } = render(<ConfiguredViewCards {...rendererProps({ onOpenRow })} />);
+    const bravo = () => within(sheet(container)).getByRole("link", { name: "Bravo Spec" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Alpha Spec" }));
-    expect(onOpenRow).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Alpha Spec" }),
+    // The first record is open from the start.
+    expect(leaf(container)).toHaveTextContent("Alpha Spec");
+    fireEvent.click(bravo());
+    expect(leaf(container)).toHaveTextContent("Bravo Spec");
+    expect(onOpenRow).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(bravo(), { key: "Enter" });
+    expect(onOpenRow).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: "Bravo Spec" }),
       "activate",
     );
+    fireEvent.doubleClick(bravo());
+    expect(onOpenRow).toHaveBeenCalledTimes(2);
   });
 
-  it("opens a read-only relation without opening or dragging the source card", () => {
+  it("lets a card be dragged only while the view is in an order set by hand", () => {
+    const { container } = render(<ConfiguredViewCards {...rendererProps()} />);
+
+    expect(container.querySelector(".rz-card[draggable]")).toBeNull();
+  });
+
+  it("opens a read-only relation without opening the card", () => {
     const onOpenRow = vi.fn();
-    const onDragStart = vi.fn();
 
     const row = {
       ...actionItemRow,
@@ -144,8 +163,7 @@ describe("ConfiguredViewCards", () => {
         ]}
         viewID="action-items.default"
         onOpenRow={onOpenRow}
-        draggable
-        onDragStart={onDragStart}
+        {...cardProps}
       />,
     );
 
@@ -160,9 +178,43 @@ describe("ConfiguredViewCards", () => {
       }),
       "activate",
     );
+  });
 
-    fireEvent.dragStart(relation);
-    expect(onDragStart).not.toHaveBeenCalled();
+  it("keeps an authored layout's due date and people on a compact card", () => {
+    const field = { importance: "NORMAL", sortable: true, groupable: true } as const;
+
+    const profile: TypeProfile = {
+      // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- the API's own field name.
+      shape: "workflow",
+      peopleFields: ["assignedTo"],
+    };
+
+    const { container } = render(
+      <ConfiguredViewCard
+        {...cardProps}
+        footed
+        compact
+        row={{ ...actionItemRow, fields: { ...actionItemRow.fields, due: ["2020-05-31"] } }}
+        layout={{
+          title: { field: "title" },
+          fields: [{ field: "assignedTo" }, { field: "due" }, { field: "notePath" }],
+        }}
+        profile={profile}
+        viewID="action-items.open"
+        mode="board"
+        capabilities={[
+          { ...field, key: "assignedTo", label: "Assigned To", valueKind: "relation" },
+          { ...field, key: "due", label: "Due", valueKind: "date" },
+        ]}
+        onOpenRow={vi.fn()}
+      />,
+    );
+
+    const foot = container.querySelector<HTMLElement>(".configured-card__foot")!;
+    expect(within(foot).getByTitle("Overdue")).toHaveTextContent("May 31, 2020");
+    expect(within(foot).getByTitle(/alice/i)).toBeVisible();
+    // The fields' own lines stay off a compact card.
+    expect(container.querySelector(".configured-card__fields")).toBeNull();
   });
 
   it("renders relation and enum card slots with their structured presentation", () => {
@@ -216,15 +268,51 @@ describe("ConfiguredViewCards", () => {
         ]}
         viewID="action-items.default"
         onOpenRow={() => {}}
+        {...cardProps}
       />,
     );
 
     expect(screen.getByRole("link", { name: "Jane Doe" })).toBeVisible();
-    expect(container.querySelector(".configured-card__eyebrow")).not.toHaveTextContent("[[");
+    expect(container.querySelector("article")).not.toHaveTextContent("[[");
     expect(screen.getByText("In progress").closest(".status-mark")).toHaveClass(
       "status-mark--progress",
     );
     expect(screen.getByText("Needs help").closest(".status-mark")).toHaveClass("status-mark--risk");
+  });
+
+  it("leaves an ID out of the title where the card's first line is that ID", () => {
+    const row = {
+      ...actionItemRow,
+      title: "US7 - Group by readiness",
+      fields: { ...actionItemRow.fields, title: "US7 - Group by readiness", id: "SPEC-0014-US7" },
+    };
+
+    const id = {
+      key: "id",
+      label: "ID",
+      valueKind: "string",
+      semanticRole: "identifier",
+      sortable: true,
+      groupable: false,
+    };
+
+    const card = (eyebrow: string) => (
+      <ConfiguredViewCard
+        row={row}
+        layout={{ title: { field: "title" }, eyebrow: { field: eyebrow }, fields: [] }}
+        mode="board"
+        capabilities={[id]}
+        viewID="stories"
+        onOpenRow={() => {}}
+        {...cardProps}
+      />
+    );
+
+    const { rerender } = render(card("id"));
+
+    expect(screen.getByRole("link", { name: "Group by readiness" })).toBeVisible();
+    rerender(card("status"));
+    expect(screen.getByRole("link", { name: "US7 - Group by readiness" })).toBeVisible();
   });
 
   it("marks a card whose row has staged changes", () => {
@@ -250,8 +338,46 @@ describe("ConfiguredViewCards", () => {
     result.groups = [];
     const { container } = render(<ConfiguredViewCards {...rendererProps({ execution: result })} />);
 
-    expect(screen.getByRole("button", { name: "Alpha Spec" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Bravo Spec" })).toBeVisible();
+    expect(cards(container)).toEqual(["Alpha Spec", "Bravo Spec"]);
     expect(container.querySelector(".configured-card__fields")).not.toBeInTheDocument();
+  });
+
+  it("keeps a line on every card only for facts its cards can show", () => {
+    const row = { ...actionItemRow, noteTitle: "Planning for May" };
+    const base = boardExecution();
+
+    const result = (filled: number, group?: string) => ({
+      ...base,
+      card: undefined,
+      rows: [row],
+      groups: [],
+      // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- the API's own field name.
+      profile: { shape: "workflow" as const, lifecycleField: "status" },
+      stats: { ...base.stats!, total: 59, fields: [{ field: "status", filled }] },
+      // SAFETY: see execution(); the cards read only the group.
+      state: { group: group ? { field: group } : undefined } as typeof base.state,
+    });
+
+    const lines = (execution: ReturnType<typeof result>) => {
+      const { container, unmount } = render(
+        <ConfiguredViewCards {...rendererProps({ execution })} />,
+      );
+
+      const found = ["top", "foot"].filter((part) =>
+        container.querySelector(`.configured-card__${part}`),
+      );
+
+      const text = container.querySelector(".rz-card")!.textContent;
+      unmount();
+
+      return { found, text };
+    };
+
+    // Three of 59 have a status, so the open record says it.
+    expect(lines(result(3)).found).toEqual(["foot"]);
+    expect(lines(result(3)).text).toContain("Planning for May");
+    expect(lines(result(30)).found).toEqual(["top", "foot"]);
+    // The band names the note, so nothing is left for the foot.
+    expect(lines(result(3, "notePath")).found).toEqual([]);
   });
 });

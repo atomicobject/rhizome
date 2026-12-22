@@ -3,18 +3,23 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ViewTableRow } from "../api/types";
 import { jsonReply, withFakeFetch } from "../test/fakeFetch";
-import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { ConfiguredView } from "./ConfiguredView";
 import {
   baseView,
   execution,
   firstRow,
+  inLeaf,
+  inSheet,
+  leaf,
+  openFilterMenu,
   openViewOptions,
   renderView,
+  rowOf,
+  rowTitle,
   secondRow,
-  openFilterMenu,
+  sheet,
 } from "./ConfiguredView.testFixtures";
-import { monthKey, RailHarness, STATUS, typeExecution } from "./ConfiguredView.typeFixtures";
+import { monthKey, STATUS, typeExecution } from "./ConfiguredView.typeFixtures";
 
 const http = withFakeFetch();
 
@@ -46,6 +51,12 @@ beforeEach(() => {
     }),
   );
 });
+
+const embeddedAlpha: ViewTableRow = {
+  ...firstRow,
+  ref: { notePath: "docs/specs/alpha.md", fragment: "^alpha", kind: "EMBEDDED" },
+  path: "docs/specs/alpha.md#^alpha",
+};
 
 /** A choice in the View popover's "1 line | 2 lines" control. */
 function rowsChoice(name: string) {
@@ -163,33 +174,36 @@ describe("ConfiguredView type collections", () => {
     expect(screen.getByRole("columnheader", { name: "ID" })).toBeVisible();
   });
 
-  it("shows the summary as a second line and remembers the Rows choice", () => {
+  it("shows the summary as a second line on request and remembers the Rows choice", () => {
+    const summary = "Alpha defines the first contract.";
     const { unmount } = renderView({ execution: typeExecution(), vaultKey: "vault" });
 
-    expect(screen.getByText("Alpha defines the first contract.")).toBeVisible();
+    // The open record has the whole summary, so a row needs one line.
+    expect(inLeaf().getByText(summary)).toBeVisible();
+    expect(inSheet().queryByText(summary)).toBeNull();
     openViewOptions();
-    fireEvent.click(rowsChoice("1 line"));
-    expect(screen.queryByText("Alpha defines the first contract.")).toBeNull();
+    fireEvent.click(rowsChoice("2 lines"));
+    expect(inSheet().getByText(summary)).toBeVisible();
     unmount();
 
     renderView({ execution: typeExecution(), vaultKey: "vault" });
     openViewOptions();
-    expect(rowsChoice("1 line")).toHaveAttribute("aria-pressed", "true");
-    expect(screen.queryByText("Alpha defines the first contract.")).toBeNull();
+    expect(rowsChoice("2 lines")).toHaveAttribute("aria-pressed", "true");
+    expect(inSheet().getByText(summary)).toBeVisible();
   });
 
-  it("defaults row density from the view's YAML", () => {
+  it("takes row density from the view's YAML", () => {
     renderView({
       view: {
         ...baseView,
-        variants: { table: { ...baseView.variants.table, density: "one-line" } },
+        variants: { table: { ...baseView.variants.table, density: "two-line" } },
       },
       execution: typeExecution(),
     });
 
     openViewOptions();
-    expect(rowsChoice("1 line")).toHaveAttribute("aria-pressed", "true");
-    expect(screen.queryByText("Alpha defines the first contract.")).toBeNull();
+    expect(rowsChoice("2 lines")).toHaveAttribute("aria-pressed", "true");
+    expect(inSheet().getByText("Alpha defines the first contract.")).toBeVisible();
   });
 
   it("renders Changed as a relative age with the absolute time on hover", () => {
@@ -198,64 +212,45 @@ describe("ConfiguredView type collections", () => {
       execution: typeExecution({}, [{ ...firstRow, updatedAt: Math.floor(now / 1000) - 4 * 3600 }]),
     });
 
-    const changed = screen.getByText("4h");
+    const changed = inSheet().getByText("4h");
     expect(changed.tagName).toBe("TIME");
     expect(changed).toHaveAttribute("title");
   });
 
-  it("shows the selected row as a record in the rail and edits it through the edit session", () => {
+  it("shows the selected row as a record beside the list and edits it through the edit session", () => {
     const onStageOps = vi.fn().mockResolvedValue(undefined);
     const onOpenRow = vi.fn();
-    render(
-      <RailHarness>
-        <ConfiguredView
-          view={baseView}
-          execution={typeExecution()}
-          loading={false}
-          error={null}
-          state={{}}
-          onStateChange={() => {}}
-          onRefresh={() => {}}
-          onOpenRow={onOpenRow}
-          onStageOps={onStageOps}
-        />
-      </RailHarness>,
-    );
+    renderView({ execution: typeExecution(), onStageOps, onOpenRow });
 
-    // The table holds the rail open, so selecting a row never reflows the table.
-    const rail = screen.getByRole("complementary", { name: "Rail" });
-    expect(rail).toHaveAttribute("data-open", "true");
-    expect(rail).toHaveTextContent("Select a row to see its record here.");
+    // The first record is open from the start, so choosing another never reflows the list.
+    expect(inLeaf().getByRole("heading", { name: "Alpha Spec" })).toBeVisible();
+    expect(inLeaf().getByText("Alpha defines the first contract.")).toBeVisible();
 
-    const row = screen.getByRole("button", { name: "Open Alpha Spec" }).closest("tr")!;
-    fireEvent.click(row.cells[2]);
-    expect(rail).toHaveAttribute("data-open", "true");
-
-    const record = within(rail).getByRole("article", { name: "Selected record Alpha Spec" });
-    expect(within(record).getByRole("heading", { name: "Alpha Spec" })).toBeVisible();
-    expect(record).toHaveTextContent("Alpha defines the first contract.");
-
-    fireEvent.click(within(record).getByRole("button", { name: "Edit Status" }));
-    fireEvent.change(within(record).getByLabelText("Edit Status"), {
-      target: { value: "archived" },
-    });
+    fireEvent.click(inLeaf().getByRole("button", { name: "Edit Status" }));
+    fireEvent.change(inLeaf().getByLabelText("Edit Status"), { target: { value: "archived" } });
     expect(onStageOps).toHaveBeenCalledWith([
       expect.objectContaining({ kind: "setField", path: "docs/specs/alpha.md", value: "archived" }),
     ]);
 
-    fireEvent.click(within(record).getByRole("button", { name: "Open Alpha Spec" }));
-    expect(onOpenRow).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Alpha Spec" }));
+    fireEvent.click(rowTitle("Bravo Spec"));
+    expect(inLeaf().getByRole("heading", { name: "Bravo Spec" })).toBeVisible();
+    fireEvent.click(inLeaf().getByRole("link", { name: /^Open/ }));
+    expect(onOpenRow).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: "Bravo Spec" }),
+      "activate",
+    );
+  });
 
-    // Double-click and Enter open the note in a tab.
-    onOpenRow.mockClear();
-    fireEvent.doubleClick(row.cells[3]);
-    fireEvent.keyDown(row, { key: "Enter" });
-    expect(onOpenRow).toHaveBeenCalledTimes(2);
+  it("lists every field the record can change on Edit fields, blank ones too", () => {
+    const bare = { ...firstRow, fields: { frontmatter: { id: "SPEC-0001" } } };
+    renderView({ execution: typeExecution({ groups: [] }, [bare]), onStageOps: vi.fn() });
 
-    // Escape on the row clears the record.
-    fireEvent.keyDown(row, { key: "Escape" });
-    expect(within(rail).queryByRole("article")).toBeNull();
-    expect(rail).toHaveTextContent("Select a row to see its record here.");
+    expect(inLeaf().getByText(/Not recorded: Status/)).toBeVisible();
+    expect(inLeaf().queryByRole("button", { name: "Edit Status" })).toBeNull();
+    fireEvent.click(inLeaf().getByRole("button", { name: /^Edit fields/ }));
+    expect(inLeaf().getByRole("button", { name: "Edit Status" })).toHaveFocus();
+    fireEvent.click(inLeaf().getByRole("button", { name: /^Done/ }));
+    expect(inLeaf().queryByRole("button", { name: "Edit Status" })).toBeNull();
   });
 
   it("lists the record's reverse relations with their lifecycle marks", async () => {
@@ -270,7 +265,7 @@ describe("ConfiguredView type collections", () => {
       })
       .on("POST", "/api/v1/views/generated.type.Effort.table/execute", (request) => {
         expect(JSON.parse(request.body ?? "{}")).toMatchObject({
-          filters: [{ field: "spec", op: "eq", value: "docs/specs/alpha.md" }],
+          filters: [{ field: "spec", op: "eq", value: "docs/specs/alpha.md#^alpha" }],
         });
 
         return jsonReply({
@@ -296,29 +291,15 @@ describe("ConfiguredView type collections", () => {
         });
       });
 
-    const result = typeExecution();
-    render(
-      <RailHarness>
-        <ConfiguredView
-          view={baseView}
-          execution={{ ...result, profile: { ...result.profile!, reverseFields: ["efforts"] } }}
-          loading={false}
-          error={null}
-          state={{}}
-          onStateChange={() => {}}
-          onRefresh={() => {}}
-          onOpenRow={() => {}}
-        />
-      </RailHarness>,
-    );
+    // A record inside a note has no context read of its own, so its links are read as a short view.
+    const result = typeExecution({ groups: [] }, [embeddedAlpha]);
+    renderView({
+      execution: { ...result, profile: { ...result.profile!, reverseFields: ["efforts"] } },
+    });
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Open Alpha Spec" }).closest("tr")!.cells[2],
-    );
-    const reverse = await screen.findByRole("region", { name: "Effort" });
-    expect(await within(reverse).findByRole("button", { name: "Effort one" })).toBeVisible();
-    expect(reverse).toHaveTextContent("In flight");
-    expect(reverse).toHaveTextContent("2 more");
+    expect(await inLeaf().findByRole("link", { name: "Effort one" })).toBeVisible();
+    expect(leaf()).toHaveTextContent("In flight");
+    expect(leaf()).toHaveTextContent("2 more not listed here");
     expect(
       http
         .requests("GET", "/api/v1/ontology/types/ProductSpec")
@@ -354,7 +335,7 @@ describe("ConfiguredView type collections", () => {
         return jsonReply(
           execution([
             {
-              ...firstRow,
+              ...embeddedAlpha,
               fields: { ...firstRow.fields, citedBy: 3 },
               relationValues: {
                 citedBy: [
@@ -371,34 +352,21 @@ describe("ConfiguredView type collections", () => {
         );
       });
 
-    const result = typeExecution();
-    render(
-      <RailHarness>
-        <ConfiguredView
-          view={baseView}
-          execution={{ ...result, profile: { ...result.profile!, reverseFields: ["citedBy"] } }}
-          loading={false}
-          error={null}
-          state={{}}
-          onStateChange={() => {}}
-          onRefresh={() => {}}
-          onOpenRow={onOpenRow}
-        />
-      </RailHarness>,
-    );
+    const result = typeExecution({ groups: [] }, [embeddedAlpha]);
+    renderView({
+      execution: { ...result, profile: { ...result.profile!, reverseFields: ["citedBy"] } },
+      onOpenRow,
+    });
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Open Alpha Spec" }).closest("tr")!.cells[2],
-    );
-    const linked = await screen.findByRole("region", { name: "Effort" });
-    const effort = await within(linked).findByRole("button", { name: "Effort one" });
-    expect(linked).toHaveTextContent("In flight");
-    expect(linked).toHaveTextContent("2 more");
-    expect(linked).not.toHaveTextContent("None yet");
+    const effort = await inLeaf().findByRole("link", { name: "Effort one" });
+    expect(leaf()).toHaveTextContent("In flight");
+    expect(leaf()).toHaveTextContent("2 more not listed here");
+    expect(leaf()).not.toHaveTextContent("link to this one yet");
 
     fireEvent.click(effort);
     expect(onOpenRow).toHaveBeenLastCalledWith(
       expect.objectContaining({ ref: { notePath: "efforts/one.md", kind: "NOTE" } }),
+      "activate",
     );
   });
 
@@ -421,8 +389,8 @@ describe("ConfiguredView type collections", () => {
     const bar = screen.getByRole("toolbar", { name: "Edit selected rows" });
     expect(bar).toHaveTextContent("3 selected");
 
-    const bravo = screen.getByRole("button", { name: "Open Bravo Spec" }).closest("tr")!;
-    fireEvent.keyDown(bravo, { key: "x" });
+    fireEvent.keyDown(rowTitle("Bravo Spec"), { key: "x" });
+    expect(rowOf("Bravo Spec")).not.toHaveClass("is-checked");
     expect(bar).toHaveTextContent("2 selected");
 
     fireEvent.change(within(bar).getByLabelText("Set Status"), { target: { value: "archived" } });
@@ -440,7 +408,7 @@ describe("ConfiguredView type collections", () => {
       }),
     ]);
 
-    fireEvent.keyDown(bravo, { key: "Escape" });
+    fireEvent.keyDown(rowTitle("Bravo Spec"), { key: "Escape" });
     expect(screen.queryByRole("toolbar", { name: "Edit selected rows" })).toBeNull();
   });
 
@@ -514,7 +482,7 @@ describe("ConfiguredView type collections", () => {
     });
 
     expect(screen.queryByRole("button", { name: "Next page" })).toBeNull();
-    const wrap = document.querySelector<HTMLElement>(".configured-view__table-wrap")!;
+    const wrap = sheet();
     Object.defineProperties(wrap, {
       scrollHeight: { configurable: true, value: 2000 },
       clientHeight: { configurable: true, value: 600 },
@@ -538,7 +506,7 @@ describe("ConfiguredView type collections", () => {
       onStateChange,
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Sort Title ascending" }), {
+    fireEvent.click(screen.getByRole("button", { name: "Sort Product spec ascending" }), {
       shiftKey: true,
     });
     expect(onStateChange).toHaveBeenLastCalledWith(

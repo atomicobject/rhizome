@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { isJsonObject } from "../api/parse";
 import type { ViewExecuteResponse, ViewSaveRequest } from "../api/types";
@@ -13,6 +13,7 @@ import {
   baseView,
   boardExecution,
   execution,
+  holdRecordRead,
   openViewOptions,
   renderView,
 } from "./ConfiguredView.testFixtures";
@@ -66,6 +67,10 @@ afterEach(() => clearPreferenceStores());
 
 describe("remembered view preferences", () => {
   const http = withFakeFetch();
+
+  beforeEach(() => {
+    holdRecordRead(http);
+  });
 
   it("keeps a group's expansion through new executions, content changes, and a reload", async () => {
     const server = preferenceServer(http);
@@ -181,6 +186,11 @@ describe("remembered view preferences", () => {
 
 describe("Save view shared configuration", () => {
   const http = withFakeFetch();
+
+  beforeEach(() => {
+    holdRecordRead(http);
+  });
+
   const view = { ...baseView, defaults: { variant: "table", search: "authored" } };
   const scope = nativePreferenceScope(view, TYPE);
   const sort = [{ field: "title", direction: "desc" }];
@@ -246,7 +256,7 @@ describe("Save view shared configuration", () => {
     const server = preferenceServer(http);
     server.change(scope, {
       "native.sort": sort,
-      "native.density": "one-line",
+      "native.density": "two-line",
       "native.widths": { title: 240 },
       "native.tableGroups": {
         '["frontmatter.spec-status"]': { "frontmatter.spec-status=draft": true },
@@ -305,7 +315,7 @@ describe("Save view shared configuration", () => {
       "native.widths": widths,
       "native.reshown": ["frontmatter.spec-status"],
       // The view's own density, so the file does not take it and the choice stays personal.
-      "native.density": "two-line",
+      "native.density": "one-line",
       "native.tableGroups": {
         '["frontmatter.spec-status"]': { "frontmatter.spec-status=draft": true },
       },

@@ -147,8 +147,7 @@ func fieldFillCounts(schema *ontoschema.Schema, def viewconfig.ViewDefinition, p
 			names = append(names, name)
 		}
 	}
-	interfaceSource := def.SourceSpec.Kind == viewconfig.SourceKindOntologyInterface
-	for _, column := range generatedColumns(schema, fields, profile, generatedIdentifierField(fields), interfaceSource) {
+	for _, column := range generatedColumns(schema, fields, profile, generatedIdentifierField(fields), def.SourceSpec) {
 		add(column.Field)
 	}
 	for _, field := range fields {

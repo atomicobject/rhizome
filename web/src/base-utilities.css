@@ -41,12 +41,14 @@
 }
 
 /* Transitions only tint hover and state changes; dropping them loses no
-   information. The index spinner keeps turning as loading feedback. */
+   information. The index spinner keeps turning as loading feedback. "none", not
+   a tiny duration: code that sets a style and measures it (fitHeader) would
+   otherwise read the layout from before the change. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
   }
 }

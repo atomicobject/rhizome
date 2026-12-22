@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { afterEach, onTestFinished, vi } from "vitest";
 
@@ -11,6 +11,7 @@ import type {
   ViewExecuteResponse,
   ViewTableRow,
 } from "../api/types";
+import type { FakeFetch } from "../test/fakeFetch";
 import { ConfiguredView, type ViewErrorInfo } from "./ConfiguredView";
 import type { ComponentProps } from "react";
 import { ConfiguredViewTable } from "./ConfiguredViewTable";
@@ -213,10 +214,44 @@ export function filterFieldOptionLabels() {
   return Array.from(select.options).map((option) => option.text);
 }
 
-export function openEnumEditor(index = 0) {
-  fireEvent.click(screen.getAllByRole("button", { name: "Edit Status" })[index]);
+function part(selector: string, name: string) {
+  const element = document.querySelector<HTMLElement>(selector);
 
-  const editor = screen
+  if (!element) throw new Error(`No ${name} on screen`);
+
+  return element;
+}
+
+/** The rows, cards, or columns, without the open record beside them. */
+export const sheet = () => part(".configured-view__list .rz-sheet", "list");
+
+export const inSheet = () => within(sheet());
+
+/** The open record beside the list. */
+export const leaf = () => part(".collection-leaf", "open record");
+
+export const inLeaf = () => within(leaf());
+
+/** A record's title in the list, which holds the row's keys. */
+export const rowTitle = (title: string) =>
+  inSheet().getByRole("link", { name: new RegExp(`^${title}\\s*(Staged changes)?$`) });
+
+export function rowOf(title: string) {
+  const row = rowTitle(title).closest<HTMLElement>("[data-row]");
+
+  if (!row) throw new Error(`${title} is not in a row`);
+
+  return row;
+}
+
+/** The titles in the list, in order. */
+export const rowTitles = () =>
+  [...sheet().querySelectorAll(".rz-row-title")].map((title) => title.textContent);
+
+export function openEnumEditor(index = 0) {
+  fireEvent.click(inSheet().getAllByRole("button", { name: "Edit Status" })[index]);
+
+  const editor = inSheet()
     .getAllByLabelText("Edit Status")
     .find((element) => element instanceof HTMLSelectElement);
 
@@ -226,6 +261,16 @@ export function openEnumEditor(index = 0) {
 
   return editor;
 }
+
+/** F2 on a record's title edits its fields on the open record; this opens the one named. */
+export function editInLeaf(label: string) {
+  fireEvent.keyDown(inSheet().getAllByRole("link")[0], { key: "F2" });
+  fireEvent.click(inLeaf().getByRole("button", { name: `Edit ${label}` }));
+}
+
+/** Leaves the open record's own read on its way, for a test that is not about it. */
+export const holdRecordRead = (http: FakeFetch) =>
+  http.on("POST", "/api/v1/graphql", () => new Promise(() => {}));
 
 /** Opens the header's View popover, where grouping, sort, density, columns, reset, Save view, and refresh live. */
 export function openViewOptions() {
@@ -380,12 +425,12 @@ export function rendererProps(
     rows: result.rows,
     columns: result.columns,
     capabilities: result.capabilities ?? [],
+    profile: result.profile,
     state: { page: { offset: 0, first: 25 } },
     viewID: result.view.id,
     loading: false,
     onOpenRow: () => {},
     onSort: () => {},
-    onCollapsedGroupCountChange: () => {},
     ...overrides,
   };
 }

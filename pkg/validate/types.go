@@ -222,6 +222,9 @@ type RepairCompletionArtifact struct {
 	Content []byte
 }
 
+// RepairStatusSkippedLifecycle marks a transaction that SPEC-0051 keeps out of a closed effort.
+const RepairStatusSkippedLifecycle = "skipped_lifecycle"
+
 // RepairTransactionExecution is complete per-component repair evidence.
 type RepairTransactionExecution struct {
 	TransactionID string   `json:"transactionId"`

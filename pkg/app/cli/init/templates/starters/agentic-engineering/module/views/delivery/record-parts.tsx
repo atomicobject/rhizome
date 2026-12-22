@@ -1,11 +1,11 @@
-// Pieces the spec and effort pages share: the GraphQL ref argument, the decision list with a
-// focused item, and a Markdown section folded until asked for, whose links open their notes.
-import { createContext, useContext, useMemo, type ReactNode } from "react";
+// Pieces the spec and effort pages share: the GraphQL ref argument, a decision as a note records it,
+// a Markdown section whose links open their notes, and the parts of a record's page: the line of links
+// to its bands, the part that is open, and a section read as text.
+import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Leaf, usePageNavigation, type LedgerSelection } from "@rhizome/kit";
+import { useOpenRow } from "./parts.tsx";
 import { MarkdownDocument, type MarkdownLinkTo } from "@rhizome/kit/markdown";
-import { decisionHeading } from "./lib/model.mjs";
-import { day } from "./parts.tsx";
-import "./record.css";
 
 /** The `node(ref:)` argument for a view context ref. */
 export const refArg = (ref: object | null) =>
@@ -21,53 +21,6 @@ export type DecisionItem = {
   by?: { displayName?: string | null } | null;
   ref: { ref: string };
 };
-
-/** A record's decisions; `focus` (a decision ref) highlights one and gives it an anchor. */
-export function DecisionItems({ items, focus }: { items: DecisionItem[]; focus: string | null }) {
-  // Who decided is named on each decision that records it; a missing one is said once.
-  const unattributed = items.filter((d) => !d.by?.displayName).length;
-  return (
-    <>
-      {unattributed > 0 && (
-        <p className="aed-cap">
-          {unattributed === items.length
-            ? items.length === 1
-              ? "Who decided is not recorded."
-              : `None of the ${items.length} records who decided.`
-            : `${unattributed} of ${items.length} do not record who decided.`}
-        </p>
-      )}
-      <ul className="aed-rows">
-        {items.map((d) => {
-          const heading = decisionHeading(d.title);
-          const rest = d.title.replace(/^\s*\*\*[^*]+\*\*\s*/, "").trim();
-          const status = d.status ?? "accepted";
-          return (
-            <li
-              key={d.ref.ref}
-              id={`decision-${d.ref.ref}`}
-              className={d.ref.ref === focus ? "aed-hit" : undefined}
-            >
-              <div className="aed-row-head">
-                <strong>{heading}</strong>
-                {status !== "accepted" && <span className="aed-tag">{status}</span>}
-                {d.decided && (
-                  <span className="aed-row-end aed-muted aed-num">{day(d.decided)}</span>
-                )}
-              </div>
-              {rest && rest !== heading && <p className="aed-prose">{rest}</p>}
-              <div className="aed-row-meta">
-                {d.question && <span>Question: {d.question}</span>}
-                {d.by?.displayName && <span>by {d.by.displayName}</span>}
-                {d.why && <span>Why: {d.why}</span>}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-    </>
-  );
-}
 
 /** The note a record page's Markdown sections were authored in; their links resolve from it. */
 export const LinkSource = createContext<string | undefined>(undefined);
@@ -118,40 +71,80 @@ export function MarkdownBody({ source, from }: { source: string; from?: string }
   );
 }
 
-/** A Markdown section folded behind its heading. */
-export function Fold({
-  id,
-  title,
+// ---- A record's page ----
+
+/** The columns every record page lays its parts on: the part, what it belongs to, and a date or count. */
+export const recordColumns = (label: ReactNode) => [
+  { label },
+  { width: "minmax(0, 0.42fr)", narrow: "hide" as const },
+  { width: "84px", align: "end" as const },
+];
+
+/**
+ * The part of the record that is open. A link from elsewhere names one in `focus`; it moves to the
+ * `part` param, so a later choice on the page is not undone by where the reader came from.
+ * Until the page is `settled`, a read still to come could put another part first, so nothing opens unasked.
+ */
+export function useOpenPart(
+  ids: string[],
+  first: string | undefined,
+  focus: Record<string, string | undefined>,
+  settled = true,
+) {
+  const nav = usePageNavigation();
+  const named = Object.values(focus).find(Boolean);
+  const selection = useOpenRow({ ids, first: named ?? first, param: "part", settled });
+  const known = named !== undefined && ids.includes(named);
+  const keys = Object.keys(focus).join(" ");
+  useEffect(() => {
+    if (!known) return;
+    const clear = Object.fromEntries(keys.split(" ").map((key) => [key, null]));
+    nav.setViewParams({ ...clear, part: named }, { replace: true });
+  }, [known, named, keys, nav]);
+  return selection;
+}
+
+export type JumpTo = { label: string; count?: number; id: string | undefined };
+
+/** Links to a record's bands, at the head of its list: each opens the band's first part. */
+export function JumpLinks({ to, selection }: { to: JumpTo[]; selection: LedgerSelection }) {
+  return (
+    <span className="aed-jump" role="navigation" aria-label="Parts of this record">
+      {to
+        .filter((j) => j.id !== undefined)
+        .map((j) => (
+          <button key={j.label} type="button" onClick={() => selection.select(j.id!)}>
+            {j.label}
+            {j.count !== undefined && <span> {j.count}</span>}
+          </button>
+        ))}
+    </span>
+  );
+}
+
+/** One section of a note as text on the leaf, in the note's own words. */
+export function TextLeaf({
   body,
   from,
-  note,
-  open,
-  onToggle,
+  empty,
   children,
-}: {
-  id?: string;
-  title: string;
-  body?: string | null;
-  /** The note `body` was authored in, when not the page's own. */
+  ...leaf
+}: Omit<Parameters<typeof Leaf>[0], "children"> & {
+  body: string | null | undefined;
+  /** The note the text is from, when it is not the page's own. */
   from?: string;
-  note?: ReactNode;
-  open?: boolean;
-  onToggle?: (open: boolean) => void;
+  /** Said when the section holds nothing. */
+  empty?: string;
   children?: ReactNode;
 }) {
-  if (!body && !children) return null;
   return (
-    <details
-      id={id}
-      className="aed-fold"
-      open={open}
-      onToggle={(e) => onToggle?.((e.target as HTMLDetailsElement).open)}
-    >
-      <summary>
-        {title}
-        {note && <span className="aed-muted"> {note}</span>}
-      </summary>
-      <div className="aed-fold-body">{children ?? <MarkdownBody source={body!} from={from} />}</div>
-    </details>
+    <Leaf {...leaf}>
+      {body ? (
+        <MarkdownBody source={body} from={from} />
+      ) : (
+        empty && <p className="aed-quiet">{empty}</p>
+      )}
+      {children}
+    </Leaf>
   );
 }

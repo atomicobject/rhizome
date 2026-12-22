@@ -86,6 +86,18 @@ export function enumLabel(value: string, label?: string | null): string {
   return label && label !== value ? label : humanizeName(value);
 }
 
+/** A count of a schema's plural label, such as "Efforts": "3 efforts", "1 effort". */
+export function countOf(count: number, label: string): string {
+  const many = label.toLowerCase();
+
+  const one = many
+    .replace(/ies$/, "y")
+    .replace(/(ss|sh|ch|x)es$/, "$1")
+    .replace(/([^s])s$/, "$1");
+
+  return `${count} ${count === 1 ? one : many}`;
+}
+
 /** A vault registered by path shows its folder name; the full path belongs in a tooltip. */
 export function vaultLabel(name: string): string {
   return (

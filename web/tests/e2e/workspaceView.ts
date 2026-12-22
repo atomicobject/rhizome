@@ -28,6 +28,18 @@ export async function expectViewSettled(page: Page) {
   await expect(page.locator(".configured-view:visible")).toHaveAttribute("aria-busy", "false");
 }
 
+/** The records of a table, in the order it shows them. */
+export const tableRows = (page: Page) => page.locator(".configured-view__row:visible");
+
+/** A record's title in a list: the link that selects it, and that Enter opens. */
+export const recordTitle = (scope: Page | Locator) => scope.locator(".rz-row-title");
+
+/** The last value of a table row, clear of its title and of the actions a pointer brings up. */
+export const lastValue = (row: Locator) => row.locator(".rz-cell:visible").last();
+
+/** The open record beside a table, a board, or cards. */
+export const openRecord = (page: Page) => page.locator(".collection-leaf:visible");
+
 /** Opens the view header's View popover (grouping, sort, density, columns, Save view, refresh). */
 export async function openViewOptions(scope: Page | Locator) {
   const button = scope.getByRole("button", { name: /^Display options/ });

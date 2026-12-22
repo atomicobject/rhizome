@@ -1,31 +1,40 @@
-// Home's own place in the Notes URL: which mode it shows (the guide, the vault
-// map, or the catch-up list), the map's view, the selected area, and the folder
-// sort. These are view params on All notes, so Back and a restored tab return
-// to the same spot.
+// Home's own place in the Notes URL: which mode it shows (Home itself, every
+// note by area, group, or folder, or what changed), the open row, and the
+// folder sort. These are view params on All notes, so Back and a restored tab
+// return to the same spot.
 import { buildNotesLocation } from "./notesRoute";
 
 export const HOME_CHOICE = "builtin:home";
 
 export type HomeMode = "guide" | "map" | "recent";
 
-export type MapView = "areas" | "folders" | "list";
+export type MapView = "areas" | "folders";
 
 export type FolderSort = "name" | "latest";
 
-export type HomeRoute = { mode: HomeMode; map: MapView; selected: string | null; sort: FolderSort };
+export type HomeRoute = {
+  mode: HomeMode;
+  map: MapView;
+  /** The open row: a note, some notes saved together, a finding, or a place. */
+  selected: string | null;
+  sort: FolderSort;
+};
 
 export const GUIDE: HomeRoute = { mode: "guide", map: "areas", selected: null, sort: "name" };
+
+/** The map has always named its place `area`; the lists name their row `open`. */
+const selectedParam = (mode: HomeMode) => (mode === "map" ? "area" : "open");
 
 /** Reads Home's params from a URL query string. */
 export function parseHomeRoute(search: string): HomeRoute {
   const params = new URLSearchParams(search);
-  const mode = params.get("home");
-  const map = params.get("map");
+  const home = params.get("home");
+  const mode = home === "map" || home === "recent" ? home : "guide";
 
   return {
-    mode: mode === "map" || mode === "recent" ? mode : "guide",
-    map: map === "folders" || map === "list" ? map : "areas",
-    selected: params.get("area") || null,
+    mode,
+    map: params.get("map") === "folders" ? "folders" : "areas",
+    selected: params.get(selectedParam(mode)) || null,
     sort: params.get("sort") === "latest" ? "latest" : "name",
   };
 }
@@ -33,14 +42,15 @@ export function parseHomeRoute(search: string): HomeRoute {
 /** The All notes URL that shows Home at a route. */
 export function homeHref(route: Partial<HomeRoute>): string {
   const params = new URLSearchParams();
+  const mode = route.mode ?? "guide";
 
-  if (route.mode && route.mode !== "guide") params.set("home", route.mode);
+  if (mode !== "guide") params.set("home", mode);
 
-  if (route.mode === "map" && route.map && route.map !== "areas") params.set("map", route.map);
+  if (mode === "map" && route.map === "folders") params.set("map", "folders");
 
-  if (route.mode === "map" && route.selected) params.set("area", route.selected);
+  if (route.selected) params.set(selectedParam(mode), route.selected);
 
-  if (route.sort === "latest") params.set("sort", "latest");
+  if (mode === "map" && route.sort === "latest") params.set("sort", "latest");
 
   return buildNotesLocation({
     selection: { kind: "all" },

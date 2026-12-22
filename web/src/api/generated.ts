@@ -2948,6 +2948,8 @@ export interface components {
       ref: components["schemas"]["NodeRef"];
       path?: string;
       title?: string;
+      /** @description The title of the note an embedded record is written in. */
+      noteTitle?: string;
       resolvedType?: string;
       /** Format: int64 */
       updatedAt?: number;
@@ -3175,7 +3177,10 @@ export interface components {
       maxRows?: number;
     };
     ViewPageInfo: {
+      /** @description Matching rows. Grouping by a list field repeats a record in each of its groups. */
       total: number;
+      /** @description Matching records, each counted once. */
+      records?: number;
       offset: number;
       first: number;
       returned: number;

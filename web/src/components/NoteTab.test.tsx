@@ -191,10 +191,8 @@ describe("NoteTab navigation", () => {
     render(<Harness />);
     fireEvent.click(await screen.findByRole("link", { name: "Section B" }));
     await screen.findByText("Body for section-b");
-    // The section's slug title reads in title case.
-    expect(screen.getByRole("navigation", { name: "Node path" })).toHaveTextContent(
-      "Alpha›Section B",
-    );
+    expect(screen.getByRole("heading", { name: "section-b" })).toBeVisible();
+    expect(screen.getByRole("navigation", { name: "Node path" })).toHaveTextContent(/^in\s*Alpha$/);
     expect(window.location.hash).toBe("#section-b");
     fireEvent.click(screen.getByRole("button", { name: "Home" }));
     fireEvent.click(screen.getByRole("button", { name: "Activate Alpha" }));
@@ -350,7 +348,7 @@ describe("NoteTab navigation", () => {
     expect(screen.queryByRole("navigation", { name: "Node path" })).toBeNull();
   });
 
-  it("keeps the cached file breadcrumb available when a section cannot be resolved", async () => {
+  it("offers the note when a section in it cannot be resolved", async () => {
     http.onGraphQL("PublicNodeDetail", (request) => {
       const ref = requestedRef(request);
 
@@ -361,11 +359,8 @@ describe("NoteTab navigation", () => {
     window.history.replaceState({}, "", "/notes?note=notes%2Fa.md#missing-section");
     render(<Harness />);
     await screen.findByRole("alert");
-    fireEvent.click(
-      within(screen.getByRole("navigation", { name: "Node path" })).getByRole("button", {
-        name: "Alpha",
-      }),
-    );
+    expect(screen.getByRole("heading", { name: "This section is not here" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Open the note" }));
     expect(await screen.findByRole("link", { name: "Section B" })).toBeVisible();
     expect(window.location.hash).toBe("");
     expect(reads()).toEqual(["notes/a.md", "notes/a.md#missing-section"]);

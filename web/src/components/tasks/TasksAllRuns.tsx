@@ -1,142 +1,212 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ArrowUpRight, MessageSquare } from "lucide-react";
 import { useState } from "react";
+
+import type { TaskRunView, TasksLiveState, TasksReport } from "../../api/tasks";
 import { ViewHeader } from "../ConfiguredViewHeader";
-import { queryKeys } from "../../api/queryKeys";
-import { setTasksDefaultLand, type TasksReport } from "../../api/tasks";
-import { setChatDraftText } from "../chat/chatSession";
-import { notifyLocationChange } from "../locationStore";
-import { StatusMark } from "../StatusMark";
 import {
-  deliveryPresentation,
-  formatFullDateTime,
-  outcomePresentation,
+  Band,
+  Empty,
+  Flag,
+  LeafAction,
+  Ledger,
+  Row,
+  sectionStatus,
+  useLedgerSelection,
+} from "../ledger";
+import { TaskMark, TestChip } from "./TaskActions";
+import { TaskRunLeaf } from "./TaskRunView";
+import { navigateTasks, openTasks, tasksHref } from "./tasksRoute";
+import { TasksTabs } from "./TasksTabs";
+import {
+  formatDuration,
+  runHeadline,
   runNeedsAttention,
+  runPeriod,
+  runPresentation,
+  runResult,
+  sentenceCase,
 } from "./taskFormat";
-import { navigateTasks } from "./tasksRoute";
 import { useTaskRuns } from "./useTasksData";
 
-function newTaskDraftPrompt(report: TasksReport): string {
-  const ref = report.ref || "main";
+/** A run's place in a list: its ID, or its time for an old record that kept none. */
+export const runKey = (run: TaskRunView) => run.id ?? `at:${run.task}:${run.at}`;
 
-  if (report.defaultLand === "in-place") {
-    return `Draft a new scheduled task YAML file under .rhizome/tasks/ with explicit \`land: in-place\` targeting \`${ref}\` and explicit \`writes:\` patterns for the files it may commit. Leave existing task definitions unchanged.`;
+/** Runs under the period they started in, newest first, as the server lists them. */
+export function byPeriod(runs: TaskRunView[]) {
+  const bands: { period: string; runs: { run: TaskRunView; time: string }[] }[] = [];
+
+  for (const run of runs) {
+    const { period, time } = runPeriod(run.startedAt || run.at);
+    const last = bands.at(-1);
+
+    if (last?.period === period) last.runs.push({ run, time });
+    else bands.push({ period, runs: [{ run, time }] });
   }
 
-  if (report.defaultLand === "pr") {
-    return `Draft a new scheduled task YAML file under .rhizome/tasks/ with explicit \`land: pr\` targeting \`${ref}\` for pull-request review. Leave existing task definitions unchanged.`;
-  }
-
-  return `Draft a new scheduled task YAML file under .rhizome/tasks/ targeting \`${ref}\` with an explicit \`land:\` value. Leave existing task definitions unchanged.`;
+  return bands;
 }
 
-export function DeliveryDefault({ report }: { report: TasksReport }) {
-  const client = useQueryClient();
-
-  const save = useMutation({
-    mutationFn: setTasksDefaultLand,
-    onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.tasks.report() }),
-  });
-
-  const draftNewTask = () => {
-    const draftKey = `new:task-draft-${Date.now().toString(36)}`;
-
-    setChatDraftText(draftKey, newTaskDraftPrompt(report));
-    window.history.pushState({ draftKey }, "", "/agent?session=");
-    notifyLocationChange();
-  };
+/** What a run did, or a quiet line when its check found nothing to do. */
+export function RunTitle({ run }: { run: TaskRunView }) {
+  const quiet = run.outcome === "not-needed";
 
   return (
-    <div className="task-default">
-      <div className="task-toolbar">
-        <label>
-          Delivery default for new tasks
-          <select
-            disabled={save.isPending}
-            value={report.defaultLand || ""}
-            onChange={(event) => {
-              const value = event.target.value;
-
-              if (value === "pr" || value === "in-place" || value === "") save.mutate(value);
-            }}
-          >
-            <option value="">No vault default</option>
-            <option value="pr">Review by pull request</option>
-            <option value="in-place">Commit on {report.ref || "main"}</option>
-          </select>
-        </label>
-        <button type="button" className="task-button" onClick={draftNewTask}>
-          Draft new task
-        </button>
-      </div>
-      <p>Applies to new tasks only. Existing task files and push settings stay unchanged.</p>
-      {save.error && <p role="alert">{save.error.message}</p>}
-    </div>
+    <span className={quiet ? "task-quiet" : undefined}>
+      {sentenceCase(runHeadline(run))}
+      {run.test && <TestChip />}
+    </span>
   );
 }
 
-const filters = ["All", "Needs attention", "Tests"] as const;
+/** A run's result in the list; only a failure takes colour. */
+export function RunResult({ run }: { run: TaskRunView }) {
+  const result = runResult(run);
+  const { tone, label } = runPresentation(run);
 
-export function TasksAllRuns({ report }: { report: TasksReport }) {
+  if (!result) return null;
+
+  return tone === "risk" ? (
+    <Flag tone="risk" label={label}>
+      {result}
+    </Flag>
+  ) : (
+    result
+  );
+}
+
+const FILTERS = ["All", "Needs attention", "Tests"] as const;
+
+const EMPTY: Record<(typeof FILTERS)[number], [string, string]> = {
+  All: ["No runs yet", "A task's runs appear here as they start, newest first."],
+  "Needs attention": [
+    "No run needs attention",
+    "Failed runs, work that waits for a review, and files a run left behind appear here.",
+  ],
+  Tests: ["No tests yet", "Test once runs this checkout's version of a task and records it here."],
+};
+
+const COLUMNS = [
+  { label: "Task" },
+  { label: "What it did", width: "minmax(0, 1.25fr)" },
+  { label: "Result", width: "minmax(98px, 0.5fr)", narrow: "hide" as const },
+  { label: "Took", width: "56px", align: "end" as const, narrow: "hide" as const },
+  { label: "Started", width: "116px", align: "end" as const },
+];
+
+export function TasksAllRuns({
+  report,
+  live,
+  open,
+}: {
+  report: TasksReport;
+  live?: TasksLiveState;
+  open?: string;
+}) {
   const query = useTaskRuns();
-  const [filter, setFilter] = useState<(typeof filters)[number]>("All");
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]>("All");
 
   const runs = (query.data ?? []).filter((run) =>
     filter === "Tests" ? run.test : filter === "All" || runNeedsAttention(run),
   );
 
-  const names = new Map(report.tasks.map((task) => [task.id, task.name]));
+  const names = new Map(report.tasks.map((task) => [task.id, task.name || task.id]));
+
+  const selection = useLedgerSelection({
+    ids: runs.map(runKey),
+    value: open ?? null,
+    onChange: (id, options) => navigateTasks({ allRuns: true, open: id ?? undefined }, options),
+  });
+
+  const selected = runs.find((run) => runKey(run) === selection.selected);
+  const running = selected?.id !== undefined && live?.running?.id === selected.id;
+  const target = { task: selected?.task, run: selected?.id };
 
   return (
-    <div className="tasks-overview">
-      <ViewHeader title="All runs" />
-      <div className="tasks-overview__body">
-        <div className="segmented" role="group" aria-label="Filter runs">
-          {filters.map((option) => (
-            <button
-              key={option}
-              type="button"
-              aria-pressed={filter === option}
-              onClick={() => setFilter(option)}
-            >
-              {option}
-            </button>
-          ))}
-        </div>
-        {query.isPending ? (
-          <p role="status">Loading runs…</p>
-        ) : query.error ? (
-          <p role="alert">
-            {query.error.message}{" "}
-            <button type="button" className="task-button" onClick={() => void query.refetch()}>
-              Retry
-            </button>
-          </p>
-        ) : !runs.length ? (
-          <p className="task-empty">No matching runs.</p>
-        ) : (
-          runs.map((run, index) => {
-            const outcome = outcomePresentation(run.outcome || "running");
-            const delivery = deliveryPresentation(run);
-
-            return (
+    <>
+      <ViewHeader
+        title="All runs"
+        count={query.data ? runs.length : undefined}
+        tabs={<TasksTabs active="runs" />}
+        tools={
+          <div className="segmented" role="group" aria-label="Filter runs">
+            {FILTERS.map((option) => (
               <button
+                key={option}
                 type="button"
-                className="task-run-card"
-                key={run.id || index}
-                onClick={() => navigateTasks({ task: run.task, run: run.id }, { from: "runs" })}
+                aria-pressed={filter === option}
+                onClick={() => setFilter(option)}
               >
-                <strong>{names.get(run.task) || run.task}</strong>
-                <time>{formatFullDateTime(run.startedAt || run.at)}</time>
-                <StatusMark {...outcome} />
-                <span>
-                  {delivery.label} {delivery.detail}
-                </span>
-                <small>{run.result?.summary || run.message || run.result?.error}</small>
+                {option}
               </button>
-            );
-          })
-        )}
-      </div>
-    </div>
+            ))}
+          </div>
+        }
+      />
+      <Ledger
+        label="All runs"
+        what="runs"
+        columns={COLUMNS}
+        status={sectionStatus(query)}
+        selection={selection}
+        leaf={
+          selected && (
+            <TaskRunLeaf
+              key={runKey(selected)}
+              runID={selected.id}
+              record={selected}
+              live={running && !live?.stale}
+              interrupted={running && Boolean(live?.stale)}
+              taskName={names.get(selected.task) ?? selected.task}
+              actions={
+                <>
+                  <LeafAction
+                    icon={<ArrowUpRight />}
+                    shortcut="Enter"
+                    href={tasksHref(target)}
+                    onOpen={(options) => openTasks(target, options, { from: "runs" })}
+                  >
+                    Open task
+                  </LeafAction>
+                  <LeafAction
+                    end
+                    icon={<MessageSquare />}
+                    shortcut="A"
+                    title="Ask about this run in the task's private conversation"
+                    href={tasksHref({ ...target, view: "conversation" })}
+                    onOpen={(options) =>
+                      openTasks({ ...target, view: "conversation" }, options, { from: "runs" })
+                    }
+                  >
+                    Ask
+                  </LeafAction>
+                </>
+              }
+            />
+          )
+        }
+      >
+        {runs.length === 0 && <Empty title={EMPTY[filter][0]}>{EMPTY[filter][1]}</Empty>}
+        {byPeriod(runs).map((band) => [
+          <Band key={band.period} title={band.period} count={band.runs.length} />,
+          ...band.runs.map(({ run, time }) => (
+            <Row
+              key={runKey(run)}
+              id={runKey(run)}
+              mark={<TaskMark {...runPresentation(run)} />}
+              title={names.get(run.task) ?? run.task}
+              href={tasksHref({ task: run.task, run: run.id })}
+              onOpen={(options) =>
+                openTasks({ task: run.task, run: run.id }, options, { from: "runs" })
+              }
+            >
+              <RunTitle run={run} />
+              <RunResult run={run} />
+              {run.outcome ? formatDuration(run.startedAt, run.at) : ""}
+              <time dateTime={run.startedAt || run.at}>{time}</time>
+            </Row>
+          )),
+        ])}
+      </Ledger>
+    </>
   );
 }

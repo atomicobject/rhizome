@@ -8,3 +8,5 @@ mount:
 params:
   - { name: path, kind: string, identity: true }
   - { name: story, kind: string }
+  - { name: record, kind: string }
+  - { name: part, kind: string }

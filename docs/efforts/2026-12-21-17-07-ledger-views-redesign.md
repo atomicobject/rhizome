@@ -81,9 +81,16 @@ Pending.
 - 2026-12-21T23:00:38Z: F1 is ready to merge. The tokens, the Ledger parts in `web/src/components/ledger/`, the kit exports, the `DESIGN.md` rules, and the reference page `references/custom-views/ledger.md` of the `rhizome` skill are committed. With 5,000 rows mounted, J answers in about 71 ms, and in about 22 ms with 1,000. The web unit tests, all browser suites including Agentic Engineering, KB, and AO KB, and the desktop check pass on its branch.
 - 2026-12-21T23:00:38Z: Two decisions made in F1. A finished status is a quiet check instead of a green dot, so the common state takes no colour. `RecordPage` always shows its whole title, in the note face, and takes `sentence` for a title that is not a name.
 
+- 2026-12-22T01:30:00Z: F2 and F3 merged, then the view lanes: Home, briefings, Overview with Trace and Sections, Problems with Changes and Search, Agentic Engineering, the host screens (Tasks, chats, Ontology, Explorer, GraphQL), Compounding with the small starters, and note pages. The collection lane and the knowledge base lane are still running.
+- Integration fixes: the header line measured itself during a 0.01 ms transition under reduced motion and hid the title, so transitions now end at once. Agentic Engineering used fixed type colours, so a spec's dot differed from its tab; it now asks the app for them. Two lanes each wrote a `HeaderTabs`, and one remains.
+- 2026-12-22T02:15:00Z: Collections merged. Tables, cards, and boards share the Ledger, and a keypress in a long list takes about a third of the time it did. Integration fixes: a compact card had dropped the due date and the people its view names, and board columns ignored the enum's `@view(order:)`.
+- Open from that lane: a very long list holds more browser memory than before (212 to 304 MB against 131 to 188 MB).
+
 ## Deviations
 
-None so far.
+- Every built-in screen is in scope, not only those the first plan named, after Drew asked on 2026-12-21 to cover the specialized views for note types and the All notes screen.
+- The groups on All notes Home and Overview start open. This replaces the 2026-10-06 choice to start them closed.
+- Status mark colours stay on tokens, but which hue a type gets changed: types that hold notes take the distinct hues first.
 
 ## Closure Checklist
 
@@ -98,4 +105,4 @@ None so far.
 
 ## Status
 
-Active. Foundation lane F1 is ready to merge beside F2 and F3. The view lanes build on its parts.
+Active. The foundation and nine view lanes are merged. The knowledge base lane remains, then integration checks and review.

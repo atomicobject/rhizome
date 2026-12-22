@@ -80,24 +80,6 @@
   margin-block: var(--sp-3);
 }
 
-.ontology-pane--record .body-collection__row-head {
-  flex-wrap: wrap;
-}
-.ontology-pane--record .body-collection__title {
-  flex-basis: 160px;
-  font-weight: var(--title-weight);
-  white-space: normal;
-}
-.ontology-pane--record .body-collection__id {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.ontology-pane--record .body-collection__row:is(:hover, :focus-visible) .body-collection__title {
-  text-decoration: underline;
-  text-decoration-color: var(--link-line);
-  text-underline-offset: 2px;
-}
-
 @container (max-width: 420px) {
   .native-record__branch .native-record__property {
     grid-template-columns: 1fr;

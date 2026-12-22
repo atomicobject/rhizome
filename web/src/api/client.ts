@@ -1,6 +1,7 @@
 import { joinNoteTarget } from "../lib/noteTarget";
 import {
   PUBLIC_LOCAL_GRAPH_QUERY,
+  NOTE_CHANGED_FRAGMENT,
   PUBLIC_NODE_DETAIL_QUERY,
   PUBLIC_NODE_IDENTITY_QUERY,
 } from "./graphql/operations";
@@ -584,13 +585,33 @@ export function queryPublicGraphQLOperation<TData, TVariables extends JsonObject
   );
 }
 
-export function getPublicNodeDetail(ref: string, options?: PublicReadOptions) {
-  return queryPublicGraphQLOperation<PublicNodeDetailData>(
-    PUBLIC_NODE_DETAIL_QUERY,
-    { ref },
-    "PublicNodeDetail",
-    options,
+let nodeDetailQuery = PUBLIC_NODE_DETAIL_QUERY;
+
+/**
+ * One node. A note type with an `updatedAt` field of its own takes that name off
+ * the shared interface, and the server then refuses the whole query, so the read
+ * drops the date and is sent again. Later reads go without it.
+ */
+export async function getPublicNodeDetail(ref: string, options?: PublicReadOptions) {
+  const read = () =>
+    queryPublicGraphQLOperation<PublicNodeDetailData>(
+      nodeDetailQuery,
+      { ref },
+      "PublicNodeDetail",
+      options,
+    );
+
+  const result = await read();
+
+  const refused = result.errors?.some(
+    (error) =>
+      error.extensions?.code === "GRAPHQL_VALIDATION_FAILED" && error.message.includes("updatedAt"),
   );
+
+  if (!refused) return result;
+  nodeDetailQuery = PUBLIC_NODE_DETAIL_QUERY.replace(NOTE_CHANGED_FRAGMENT, "");
+
+  return read();
 }
 
 export function publicWorkspaceRef(ref: string | NodeRef): string {

@@ -26,7 +26,7 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 ## Goals
 
 - At 1100, 1440, and 1920px wide the workbench looks composed and calm while showing at least as much information per screen as today.
-- A table's title column is always readable. Supporting columns never squeeze it below its minimum, and columns that don't fit move to the right pane instead of truncating the title.
+- A table's title column is always readable. Supporting columns never squeeze it below its minimum, and columns that don't fit move to the open record instead of truncating the title.
 - Every screen uses visibly separated surfaces: white work surfaces, one tinted chrome layer, and hairlines. Adjacent surfaces differ by a clear lightness step, never one or two points of L\*.
 - A user picks a theme and an appearance (Match system, Light, Dark) once, and the browser UI, custom-view frames, and Rhizome Desktop's chrome all follow it.
 - Controls appear when they are needed. A view header shows the title, presentations, find, Filter, and View, and everything else sits one click away.
@@ -93,11 +93,11 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 
 #### Acceptance Criteria
 
-- The title column keeps at least 240px in one-line rows and 320px in two-line rows, and takes all remaining width.
-- ID, status and enum, date, number, flag, and relation columns have fixed widths and never take a share of extra width. Short-text columns are sized like enums.
-- When the table can't fit all columns at those minimums, the lowest-priority columns leave the table and show in the right pane for the selected row, with a footer note that names them. The order is relation, then ID, then date.
+- The title column keeps at least 280px and takes all remaining width (amended 2026-12-21, US13). A title that reads as a sentence wraps to two lines.
+- ID, status and enum, date, number, flag, and relation columns take the width of their values, at least that of their heading, and never a share of extra width. Short-text columns are sized like enums.
+- When the table can't fit all columns at those minimums, the lowest-priority columns leave the table and stay facts of the open record beside it. The order is relation, then ID, then date.
 - At 1920px no supporting column is wider than its fixed width plus its user-resized width.
-- The density toggle switches between one-line rows (about 36px) and two-line rows (about 56px) showing the summary. Exact nonempty repeats of the previous row's value in sorted columns are dimmed within each group. Action Items group headers include nonzero overdue counts ("Open 21 · 12 overdue").
+- Rows are one line (about 36px) by default. The density toggle switches to two-line rows (about 56px) showing the summary. Exact nonempty repeats of the previous row's value in sorted columns are dimmed within each group. Action Items group headers include nonzero overdue counts ("Open 21 · 12 overdue").
 
 ### US5 - Resize and collapse side panels
 
@@ -110,7 +110,7 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 - The sidebar and right pane each have a drag handle on their inner edge. The sidebar ranges from 200 to 400px and the right pane from 280 to 560px.
 - Each handle is keyboard operable (`role=separator`, arrow keys in 16px steps, Home and End for minimum and maximum) and shows a visible focus state.
 - Widths and collapsed state persist across reloads.
-- Below 1200px wide, the right pane starts collapsed and opens over the content when toggled, so the table keeps its width. On a collection its Record overlay starts below the collection toolbar, leaving the header and presentation controls available.
+- Below 1200px wide, the right pane starts collapsed and opens over the content when toggled, so the table keeps its width.
 - Amended by [[workbench-sidebar|SPEC-0128]] on 2026-10-26: the sidebar's width and collapsed state are shared by every section, and its toggle is in the top bar (Rhizome Desktop: the toolbar), with ⌃⌘S and ⌘\\.
 
 ### US6 - Use one right pane for the selected thing
@@ -121,7 +121,7 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 
 #### Acceptance Criteria
 
-- Amended 2026-12-21 (US13): a list opens its selected record in a leaf beside it, inside the page. The right pane keeps Info, Outline, Graph, and Chat for the active note.
+- Amended 2026-12-21 (US13): a list opens its selected record in a leaf beside it, inside the page. The right pane keeps Info, Graph, and Chat for the active note, and Info starts with the note's outline.
 - One right pane hosts Info, Outline, and Graph for the active note. It replaces the separate Record rail and note context rail, with one width, one toggle, and one collapsed state.
 - ] toggles the pane.
 - The pane title, field labels, and values use the new type scale: 15–17px semibold title, 13px labels, no 700 weights.
@@ -134,8 +134,8 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 
 #### Acceptance Criteria
 
-- The note body, properties, and prose centre at a 540px reading measure; its control row spans the panel gutter. Briefing and Overview use centred columns of about 1320px and 1520px respectively, shared by header, presentation tabs, status line, and body.
-- Lists fill the width up to about 1360px of columns, then centre while their two surfaces still run to the edges (amended 2026-12-21, US13). Board fills the width. Board headers and every lane share the same 260–360px tracks; empty values use 140px strips above visible dashed drop lanes. Populated columns remain open; their chevron switches between "Compact cards" and "Full cards". Narrow windows scroll the board horizontally.
+- A note's head and facts centre in a 660px column, and prose keeps a 540px reading measure inside it. Overview uses a centred column of about 1520px, shared by header, presentation tabs, status line, and body. Briefing is a list and follows the next criterion (amended 2026-12-21, US18).
+- Lists fill the width up to about 1360px of columns, then centre while their two surfaces still run to the edges (amended 2026-12-21, US13). Board fills the width. Board headers and every lane share the same tracks, at least 232px each; a column with no cards is a 44px strip that carries its name and takes a drop. Display switches the board between full and compact cards. Narrow windows scroll the board horizontally, one column at a time on a phone.
 
 ### US8 - Jump to any note or file with ⌘P
 
@@ -187,8 +187,9 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 - Sections separate by space, not by a rule under every heading. There is more space above a heading (about 28px) than below it (about 8px), and H2 and H3 sizes differ clearly on the type scale.
 - Prose uses Inter at about 15px with a 65–75 character measure. Spacing between paragraphs is visibly smaller than spacing between sections.
 - A collapsible section's disclosure control appears on hover and keyboard focus rather than permanently in the margin. A collapsed section still shows its control.
-- In read mode, properties without values collapse behind a "Show N empty fields" toggle. The remaining rows use muted labels without a rule on every row.
-- The note's home or breadcrumb line reads as quiet metadata above the body.
+- In read mode, properties without values are named on one quiet "Not recorded" line, with Add where the note can be edited (amended 2026-12-21). The other rows use muted labels with a hairline between them.
+- The head of a note says its type, id, and parent on one quiet line, then its title in full. A name is set in Merriweather and a sentence in Inter. Neither the facts nor the body repeat it (amended 2026-12-21).
+- In read mode, the fields and block id written at the end of a list item read as words, and the file keeps them as written (amended 2026-12-21).
 - In edit mode, each section body shows its prose without the leading blank line that follows its heading, and without trailing blank lines from CRLF files. It uses the same typography as read mode. An editable region shows a border or tint only on hover and focus, and toggling Edit does not move the text.
 - Saving an edited section writes the file with its original surrounding blank lines and line endings.
 
@@ -358,11 +359,11 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
   - **What they match:** titles and file names, never full paths.
 - Resolved 2026-10-25, delivery: the View popover's Sort shows and sets the first sort key only. For a view whose YAML sorts by several keys, reversing the direction keeps the later keys, and choosing another field replaces the sort with that one key.
 - Resolved 2026-10-25, delivery: a reading measure.
-  - **Width (amended 2026-11-04):** the note body and properties share the centred 540px prose measure, which holds 66–79 characters (72 on average) of 15px Inter. The note control row spans the panel gutter. Section editors wrap at the same measure.
+  - **Width (amended 2026-11-04):** the note body and properties share the centred 540px prose measure, which holds 66–79 characters (72 on average) of 15px Inter. Amended 2026-12-21: the head, the facts, and lists of records use a 660px column, and prose keeps its 540px measure inside it. Section editors wrap at the same measure.
   - **Disclosure chevron:** it sits in the gutter beside a section's title.
   - **Home line:** a note's first body block reads as quiet metadata when it is a single line of a short label followed only by links.
-- Resolved 2026-10-26, amended 2026-11-04: section prose keeps its read-mode typography and position in Edit. Empty properties remain behind "Show N empty fields" in both modes, except fields with staged changes or issues.
-- Resolved 2026-10-26, delivery: below 1200px the narrow-window rule (US5) wins over opening on selection (US6). Selecting a row does not open the right pane there; `]` or the tab row's toggle opens it over the content.
+- Resolved 2026-10-26, amended 2026-11-04: section prose keeps its read-mode typography and position in Edit. Empty properties stay out of the facts in both modes, except fields with staged changes or issues: reading names them on the "Not recorded" line, and Edit has a button for each (amended 2026-12-21).
+- Resolved 2026-10-26, delivery: below 1200px the narrow-window rule (US5) wins over opening on selection (US6). Selecting a row does not open the right pane there; `]` or the tab row's toggle opens it over the content. Superseded for lists on 2026-12-21: their record opens inside the page (US13).
 - Resolved 2026-10-26, delivery: column heads and structural labels now ship at 13px/500; round 7 raised the former 12px labels.
 - Resolved 2026-10-26, delivery: the screenshot requirement is met with reference captures in `.impeccable/references/workbench-2026-10/`, not asserted tests, because the repository has no pixel-diff layer and CI renders fonts differently. The desktop-mode shell has no capture: windows launched from this session never paint into captures.
 - Resolved 2026-10-25, delivery: a page's first paint in Rhizome Desktop uses the theme baked into its window when it opened, unless that page's origin remembers a newer theme command (a reload after a change). A first load of another runtime origin in a window opened before a theme change can still show the older theme until the page reports its title.

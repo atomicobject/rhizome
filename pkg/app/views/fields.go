@@ -432,6 +432,8 @@ func fieldValue(row TableRow, selector string) (any, bool) {
 		return row.Title, row.Title != ""
 	case "path":
 		return row.Path, row.Path != ""
+	case "notePath":
+		return row.Ref.NotePath, row.Ref.NotePath != ""
 	case "resolvedType":
 		return row.ResolvedType, row.ResolvedType != ""
 	case "updatedAt":

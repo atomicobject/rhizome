@@ -28,6 +28,8 @@ export type ViewHeaderSlots = {
   subtitle: HTMLElement | null;
   tabTools: HTMLElement | null;
   tabs: HTMLElement | null;
+  /** Called with true while the framed view on screen links to its record's note itself. */
+  setOwnParent: (own: boolean) => void;
 };
 
 const SlotsContext = createContext<ViewHeaderSlots | null>(null);
@@ -46,14 +48,16 @@ export function useViewHeaderSlotRefs() {
   const [subtitle, setSubtitle] = useState<HTMLElement | null>(null);
   const [tabTools, setTabTools] = useState<HTMLElement | null>(null);
   const [tabs, setTabs] = useState<HTMLElement | null>(null);
+  const [ownParent, setOwnParent] = useState(false);
 
   const slots = useMemo(
-    () => ({ tools, count, subtitle, tabTools, tabs }),
+    () => ({ tools, count, subtitle, tabTools, tabs, setOwnParent }),
     [tools, count, subtitle, tabTools, tabs],
   );
 
   return {
     slots,
+    ownParent,
     toolsRef: setTools,
     countRef: setCount,
     subtitleRef: setSubtitle,
@@ -212,15 +216,19 @@ function fitHeader(row: HTMLElement) {
     return count >= Math.min(least, total);
   };
 
+  // A page with one view has the selector and draws no tabs.
+  const tabbed = Boolean(list || (selector && fittingChoices(selector).total > 0));
+
   const titleFits = (least: number) =>
     !heading || heading.clientWidth >= Math.min(heading.scrollWidth, least);
 
   row.dataset.fit = "full";
 
-  if (tabs ? tabsFit(Infinity) : titleFits(Infinity)) return;
+  if (tabbed ? tabsFit(Infinity) : titleFits(Infinity)) return;
   row.dataset.fit = "icons";
 
-  if (!(tabs ? tabsFit(2) : titleFits(READABLE_TITLE))) row.dataset.fit = tabs ? "wrap" : "stack";
+  if (!(tabbed ? tabsFit(2) : titleFits(READABLE_TITLE)))
+    row.dataset.fit = tabbed ? "wrap" : "stack";
 }
 
 /** What the page is, one keyboard stop or hover away from its title. Escape puts it away. */

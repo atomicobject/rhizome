@@ -153,9 +153,7 @@ test("narrow frames do not scroll sideways beside the chat pane, or in the panel
 });
 
 test.describe("booking only", { tag: "@booking-fixture" }, () => {
-  test("the host tab, the Info rail, and section crumbs read an assertion's headline", async ({
-    page,
-  }) => {
+  test("the host tab and the page of a section read an assertion's headline", async ({ page }) => {
     await page.goto(record("assertions/same-day-cancellation-free.md"));
     await expect(h1(page, "Same-day cancellation is free")).toBeVisible();
     const tabs = page.getByRole("tablist", { name: "Open notes" });
@@ -163,13 +161,15 @@ test.describe("booking only", { tag: "@booking-fixture" }, () => {
       /^Same-day cancellation is free/,
     );
     await content(page).getByRole("link", { name: "Authored Connections section" }).click();
-    const crumbs = page.getByRole("navigation", { name: "Node path" });
-    await expect(crumbs.getByRole("button").first()).toHaveText("Same-day cancellation is free");
-    await expect(crumbs).not.toContainText("same-day-cancellation-free");
-    const info = page.getByRole("tabpanel", { name: "Info" });
+    // The section opens as a record of its note, under the note's own title.
+    const shown = page.locator(".record-page:visible");
     await expect(
-      info.getByRole("button", { name: "Same-day cancellation has fee", exact: true }),
+      shown.getByRole("button", { name: "Same-day cancellation is free", exact: true }),
     ).toBeVisible();
+    await expect(
+      shown.getByRole("link", { name: "Same-day cancellation has fee", exact: true }).first(),
+    ).toBeVisible();
+    await expect(shown).not.toContainText("same-day-cancellation-free");
   });
 
   test("record titles are ink with a teal hover, and nothing offers to show zero more", async ({

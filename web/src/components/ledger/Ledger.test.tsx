@@ -97,6 +97,17 @@ describe("Ledger", () => {
     expect(leafTitle()).toBe("Leaf r1");
   });
 
+  it("keeps its width on itself for the gutters, through a change of its other sizes", () => {
+    setWidth(1500);
+    const { rerender } = render(<List />);
+    const ledger = screen.getByRole("table").closest<HTMLElement>(".rz-ledger");
+
+    expect(ledger?.style.getPropertyValue("--ledger-width")).toBe("1500px");
+    rerender(<List markWidth={34} />);
+    expect(ledger?.style.getPropertyValue("--mark")).toBe("34px");
+    expect(ledger?.style.getPropertyValue("--ledger-width")).toBe("1500px");
+  });
+
   it("opens the record a click names, and leaves Cmd+click to open it beside", () => {
     const beside = vi.fn();
 
@@ -195,6 +206,20 @@ describe("Ledger", () => {
     fireEvent.click(screen.getByRole("button", { name: "A note" }));
     expect(onOpen).toHaveBeenCalledWith({ beside: false });
   });
+
+  it("opens a row that leads away instead of selecting it", () => {
+    const onOpen = vi.fn();
+
+    render(
+      <List>
+        <Row id="next" title="Where this went" onOpen={onOpen} away />
+      </List>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Where this went" }));
+    expect(onOpen).toHaveBeenCalledWith({ beside: false });
+    expect(leafTitle()).toBe("Leaf r1");
+  });
 });
 
 describe("Ledger on a narrow page", () => {
@@ -219,6 +244,16 @@ describe("Ledger on a narrow page", () => {
     expect(leafTitle()).toBe("Leaf r3");
   });
 
+  it("opens the full record with Enter from the page that just opened", () => {
+    setWidth(390);
+    const onOpen = vi.fn();
+    render(<List onOpen={onOpen} />);
+
+    fireEvent.click(screen.getByRole("link", { name: "Row r3" }));
+    press("Enter");
+    expect(onOpen).toHaveBeenCalledWith("r3", { beside: false });
+  });
+
   it("goes back to the row it came from, by Back and by Escape", () => {
     setWidth(390);
     const { container } = render(<List />);
@@ -232,6 +267,14 @@ describe("Ledger on a narrow page", () => {
     press("Enter");
     press("Escape");
     expect(ledger?.hasAttribute("data-reading")).toBe(false);
+  });
+
+  it("names the way back when the page says what the list is", () => {
+    setWidth(390);
+    render(<List back="Action items in this note" />);
+
+    fireEvent.click(screen.getByRole("link", { name: "Row r2" }));
+    expect(screen.getByRole("button", { name: "Action items in this note" })).toBeVisible();
   });
 });
 
@@ -463,6 +506,18 @@ describe("Row and Band", () => {
     fireEvent.click(within(head).getByRole("button"));
     expect(onSort).toHaveBeenCalled();
   });
+
+  it("reads out an answer that follows work in progress, and no other", () => {
+    const { rerender } = render(<Answer verdict="Nothing waits on you." />);
+
+    expect(screen.queryByRole("status")).toBeNull();
+    rerender(
+      <Answer live verdict="44 issues">
+        in 7 files.
+      </Answer>,
+    );
+    expect(screen.getByRole("status").textContent).toBe("44 issues in 7 files.");
+  });
 });
 
 describe("Band marks, column controls, and cards", () => {
@@ -532,7 +587,14 @@ describe("Band marks, column controls, and cards", () => {
         >
           <Band title="Active" count={2} />
           {["a", "b"].map((id) => (
-            <Card key={id} id={id} href={`#${id}`} title={`Card ${id}`}>
+            <Card
+              key={id}
+              id={id}
+              href={`#${id}`}
+              title={`Card ${id}`}
+              draggable={id === "a"}
+              shortcuts="M"
+            >
               {(title) => <h3>{title}</h3>}
             </Card>
           ))}
@@ -544,6 +606,17 @@ describe("Band marks, column controls, and cards", () => {
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.queryByRole("row")).toBeNull();
     expect(screen.getByRole("link", { current: true }).textContent).toBe("Card a");
+    expect(screen.getByRole("link", { current: true }).ariaKeyShortcuts).toBe("M");
+    // Only a card that says so can be picked up.
+    expect(
+      screen.getAllByRole("article").map((card) => card.getAttribute("draggable") === "true"),
+    ).toEqual([
+      true,
+      ...screen
+        .getAllByRole("article")
+        .slice(1)
+        .map(() => false),
+    ]);
 
     press("j");
     expect(leafTitle()).toBe("Leaf b");

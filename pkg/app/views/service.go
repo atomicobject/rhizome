@@ -50,10 +50,10 @@ func (s *Service) Catalog(ctx context.Context) (Catalog, error) {
 		if all[i].Mount.Hidden {
 			continue
 		}
-		all[i].Defaults.Variant = s.generatedDefaultVariant(ctx, all[i])
+		all[i].Defaults = s.countedDefaults(ctx, all[i])
 		catalog.Views = append(catalog.Views, all[i])
 	}
-	catalog.Targets = resolveTargets(s.opts.Schema, all)
+	catalog.Targets = resolveTargets(s.opts.Schema, all, s.holdsNotes(ctx))
 	return catalog, nil
 }
 
@@ -94,14 +94,14 @@ func (s *Service) Panel(ctx context.Context, kind viewconfig.MountKind, name str
 	return panelResolver(s.opts.Schema, catalog.Views).Resolve(kind, name), nil
 }
 
-// View returns one catalog entry, with the same default variant the catalog
-// reports for it.
+// View returns one catalog entry, with the same count-derived defaults the
+// catalog reports for it.
 func (s *Service) View(ctx context.Context, id string) (CatalogEntry, error) {
 	entry, err := s.entry(ctx, id)
 	if err != nil {
 		return CatalogEntry{}, err
 	}
-	entry.Defaults.Variant = s.generatedDefaultVariant(ctx, entry)
+	entry.Defaults = s.countedDefaults(ctx, entry)
 	return entry, nil
 }
 func (s *Service) entry(ctx context.Context, id string) (CatalogEntry, error) {
@@ -126,12 +126,12 @@ func (s *Service) Execute(ctx context.Context, id string, req ExecuteRequest) (E
 		return ExecuteResponse{}, fmt.Errorf("%w: %s", ErrInvalidView, id)
 	}
 	def := entry.Definition
-	// The fingerprint names the definition, not the count-derived default
-	// layout, so a Save request does not conflict when counts move.
+	// The fingerprint names the definition, not the count-derived defaults, so
+	// a Save request does not conflict when counts move.
 	defFP := fingerprintDefinition(def)
-	if strings.TrimSpace(req.Variant) == "" {
-		entry.Defaults.Variant = s.generatedDefaultVariant(ctx, entry)
-		def.Defaults.Variant = entry.Defaults.Variant
+	if strings.TrimSpace(req.Variant) == "" || req.Group == nil {
+		entry.Defaults = s.countedDefaults(ctx, entry)
+		def.Defaults.Variant, def.Defaults.Group = entry.Defaults.Variant, entry.Defaults.Group
 	}
 	if def.SourceSpec.Kind == viewconfig.SourceKindCustom {
 		return ExecuteResponse{}, fmt.Errorf("%w: custom view %s renders in the browser at /views/%s and has no rows to execute", ErrInvalidRequest, id, id)
@@ -218,8 +218,13 @@ func (s *Service) Execute(ctx context.Context, id string, req ExecuteRequest) (E
 	sortRows(filtered, constraints.Sort, capabilities)
 	groupedRows, allGroups := groupRows(filtered, group, capabilities, entry.Generated)
 	pageRows, pageInfo := paginateRows(groupedRows, state.Page)
+	pageInfo.Records = len(filtered)
+	groups := groupsForPage(allGroups, pageInfo.Offset, pageInfo.Returned)
 	if scope != nil {
 		var err error
+		pageRows, err = hydrateParentNoteTitles(ctx, scope, pageRows)
+		relationErr = cmp.Or(relationErr, err)
+		groups = labelNoteGroups(groups, pageRows)
 		pageRows, err = hydrateRelationValueTitles(ctx, scope, pageRows)
 		relationErr = cmp.Or(relationErr, err)
 		if variant == "card" || variant == "kanban" {
@@ -238,7 +243,6 @@ func (s *Service) Execute(ctx context.Context, id string, req ExecuteRequest) (E
 	for i := range pageRows {
 		pageRows[i].ReadOnlyReason = ownership.ReadOnlyReason(pageRows[i].Ref.NotePath)
 	}
-	groups := groupsForPage(allGroups, pageInfo.Offset, pageInfo.Returned)
 	columns := tableColumns(def, capabilities)
 	var card *CardLayout
 	var board *BoardLayout

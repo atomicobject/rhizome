@@ -1,10 +1,11 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
+import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { ConfiguredView } from "./ConfiguredView";
 import { baseView, execution } from "./ConfiguredView.testFixtures";
 
 it.each(["empty", "failed", "missing"])(
-  "clears collapsed controls after a %s result and restores them on recovery",
+  "drops the bands after a %s result and brings them back on recovery",
   (result) => {
     const data = execution();
     data.groups = [
@@ -33,7 +34,9 @@ it.each(["empty", "failed", "missing"])(
     };
 
     const { rerender } = render(<ConfiguredView {...props} />);
-    expect(screen.getByRole("button", { name: /Expand Draft/ })).toBeVisible();
+
+    const draft = () => screen.queryByRole("button", { name: "Draft 2" });
+    expect(draft()).toHaveAttribute("aria-expanded", "false");
     rerender(
       <ConfiguredView
         {...props}
@@ -41,10 +44,9 @@ it.each(["empty", "failed", "missing"])(
         error={result === "failed" ? "Failed" : null}
       />,
     );
-    expect(screen.queryByRole("button", { name: /Expand Draft/ })).toBeNull();
-    expect(screen.queryByText(/1 group collapsed/)).toBeNull();
+    expect(draft()).toBeNull();
     rerender(<ConfiguredView {...props} />);
-    fireEvent.click(screen.getByRole("button", { name: /Expand Draft/ }));
-    expect(screen.queryByRole("button", { name: /Expand Draft/ })).toBeNull();
+    fireEvent.click(draft()!);
+    expect(draft()).toHaveAttribute("aria-expanded", "true");
   },
 );

@@ -21,9 +21,12 @@ import {
 } from "../views/ViewHost";
 import { ViewSelector } from "../views/ViewSelector";
 import { WorkspaceHome, vaultTitle } from "./WorkspaceHome";
-import { useViewSelection } from "../views/useViewSelection";
+import { recordFromViewParams } from "../views/recordLocation";
+import { isCollectionChoice, resolveViewChoice, useViewSelection } from "../views/useViewSelection";
 import type { ViewContext } from "../views/context";
+import { useTypeLabel } from "./typeLabels";
 import type { OpenMode } from "./useNoteTabs";
+import { isNarrow } from "./ledger/ledgerKeys";
 import { NotesIssuesHome } from "./NotesIssuesHome";
 import { NotesModifiedHome } from "./NotesModifiedHome";
 import {
@@ -65,9 +68,10 @@ type Props = {
   onSelectCollection: (typeName: string) => void;
   onSelectGroup?: (group: string) => void;
   onOpenIssues?: (scope?: ProblemsTarget) => void;
-  onSelectIssue?: (issueKey: string | null) => void;
+  onSelectIssue?: (issueKey: string | null, options: { replace: boolean }) => void;
   onStageOps: (ops: OntologyEditOp[]) => Promise<void>;
-  onPresentation?: (id: string | null) => void;
+  /** Shows a layout, with the record the last one had open when both can show it. */
+  onPresentation?: (id: string | null, record: string | null) => void;
   onOpenNode?: ViewServices["onOpenNode"];
   onOpenView?: ViewServices["onOpenView"];
   onOpenSearch?: ViewServices["onOpenSearch"];
@@ -157,9 +161,20 @@ export const HomeTab = memo(function HomeTab({
     views: catalogQuery.data?.views,
     explicit: location.presentation,
     vaultKey: editSession.vaultKey ?? null,
-    onSelect: onPresentation,
+    onSelect: (id) => {
+      // The table, the cards, and the board share an open record. A custom view
+      // may read `record` its own way, and on a narrow page the record covers
+      // the layout just asked for.
+      const keeps =
+        isCollectionChoice(choice) &&
+        isCollectionChoice(resolveViewChoice(target, id, null, catalogQuery.data?.views)) &&
+        !isNarrow(body.current);
+
+      onPresentation?.(id, keeps ? recordFromViewParams(location.viewParams) : null);
+    },
   });
 
+  const body = useRef<HTMLDivElement | null>(null);
   const choice = selectionState.choice ?? builtin;
   // Which view was last drawn, kept on screen (with live services) while the
   // next target's views load so moving between targets never blanks the body.
@@ -179,6 +194,7 @@ export const HomeTab = memo(function HomeTab({
     active && Boolean(realType) && choice.renderer !== "overview",
   );
 
+  const typeLabel = useTypeLabel();
   const typeQuery = choice.renderer === "overview" ? fullTypeQuery : metadataTypeQuery;
 
   const validationQuery = useValidationQuery(active);
@@ -219,6 +235,7 @@ export const HomeTab = memo(function HomeTab({
         onStageOps={onStageOps}
         key={location.issueScope?.kind === "group" ? JSON.stringify(location.issueScope) : "scope"}
         scope={location.issueScope?.kind === "group" ? null : location.issueScope}
+        onShowAll={() => openIssues()}
         initialKind={location.issueScope?.kind === "group" ? location.issueScope : null}
         selectedIssueKey={location.issueKey}
         onSelectIssue={onSelectIssue}
@@ -306,7 +323,7 @@ export const HomeTab = memo(function HomeTab({
               label={
                 group ??
                 (realType
-                  ? (typeQuery.data?.type?.pluralLabel ?? typeQuery.data?.type?.label ?? realType)
+                  ? (typeQuery.data?.type?.pluralLabel ?? typeLabel(realType, true))
                   : vaultTitle(vaultName))
               }
               eyebrow={
@@ -365,7 +382,7 @@ export const HomeTab = memo(function HomeTab({
             />
           )}
         </div>
-        <div className="home-workspace__body" aria-busy={loadingViews || undefined}>
+        <div className="home-workspace__body" ref={body} aria-busy={loadingViews || undefined}>
           {loadingViews
             ? view || (
                 <p role="status" className="delayed-status">

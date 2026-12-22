@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures";
+import { lastValue, openRecord } from "./workspaceView";
 
 test.use({
   hasTouch: true,
@@ -63,21 +64,24 @@ test("pinning a collection stays inside navigation", async ({ page }) => {
   await expect(pin).toBeVisible();
 });
 
-test("a table selection shows its record in the phone pane", async ({ page }) => {
+test("a table selection opens its record over the list, and Back returns", async ({ page }) => {
   await page.goto("/notes/tv-work-item");
   await page
     .getByRole("toolbar", { name: "Workspace view" })
     .getByRole("button", { name: "Table", exact: true })
     .tap();
 
-  const row = page
-    .locator("tr.configured-view__row")
-    .filter({ hasText: "Anchor chain inspection" });
+  const row = page.locator(".configured-view__row").filter({ hasText: "Anchor chain inspection" });
 
-  await row.locator("td").last().tap();
-  await expect(row).toHaveClass(/is-selected/);
-  await page.getByRole("button", { name: "Show right pane" }).tap();
-  await expect(
-    page.getByRole("article", { name: "Selected record Anchor chain inspection" }),
-  ).toBeVisible();
+  await lastValue(row).tap();
+  const heading = openRecord(page).getByRole("heading", { name: "Anchor chain inspection" });
+  await expect(heading).toBeVisible();
+  await expect(row).toBeHidden();
+  // The browser's Back and the page's own both return to the list.
+  await page.goBack();
+  await expect(row).toBeVisible();
+  await lastValue(row).tap();
+  await expect(heading).toBeVisible();
+  await page.getByRole("button", { name: "Back to list" }).tap();
+  await expect(row).toBeVisible();
 });

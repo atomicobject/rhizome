@@ -124,7 +124,7 @@ What the reader gets:
 </Leaf>
 ```
 
-**`LeafAction`** is an action with its label and a key. The key works anywhere in the list, so give `Enter` to the one that opens the record. **`Ask`** takes the record to Rhizome chat as a draft, or copies the request where there is no chat. Use one for each leaf, instead of a `SendToChatButton` on every row.
+**`LeafAction`** is an action with its label and a key. The key works anywhere in the list, so give `Enter` to the one that opens the record. **`Ask`** takes the record to Rhizome chat as a draft, or copies the request where there is no chat. Use one for each leaf, instead of a `SendToChatButton` on every row. For a request that is the record's main action, such as "Approve", give it a `label`, an `icon`, and `end={false}`. Set `shortcut={null}` on a page without a list, where no key works.
 
 **`Answer`** goes above the column head when recorded data gives a verdict: the verdict, then the fact that qualifies it. Never a score, and never a row of figures. `after` adds a line under it, and `action` a button at its end, such as "Check again". The Ledger's `foot` is one line under the list, level with the leaf's actions.
 

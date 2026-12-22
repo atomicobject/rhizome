@@ -3,6 +3,8 @@ import { EditablePropertyMark } from "./EditablePropertyMark";
 import { ChevronRight } from "lucide-react";
 import { createElement, type MouseEvent } from "react";
 import { publicWorkspaceRef } from "../../api/client";
+import { displayTitle, humanizeName } from "../../lib/labels";
+import { withoutIdPrefix } from "../noteText";
 import { ChildSectionBody, hasBodyBlocks, headingTag, resolveChild } from "./ChildSectionInline";
 import { extractChildIdentity, structuralNodeFromWorkspace } from "./childIdentity";
 import type { BodyRendererProps } from "./registry";
@@ -63,8 +65,12 @@ export function ChildSectionDisclosure({ block, context }: BodyRendererProps) {
           context.mode === "edit" && !editElsewhere && <EditablePropertyMark />,
           <ChevronRight className="body-disclosure__chevron" aria-hidden="true" />,
           identity.id && <span className="body-disclosure__id">{identity.id}</span>,
-          <span className="body-disclosure__title">{identity.title}</span>,
-          identity.status && <span className="body-disclosure__meta">{identity.status}</span>,
+          <span className="body-disclosure__title">
+            {displayTitle(withoutIdPrefix(identity.title, identity.id))}
+          </span>,
+          identity.status && (
+            <span className="body-disclosure__meta">{humanizeName(identity.status)}</span>
+          ),
           identity.summary && (
             <span className="body-disclosure__excerpt" title={identity.summary}>
               {identity.summary}

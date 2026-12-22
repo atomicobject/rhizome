@@ -1,11 +1,14 @@
 // Work › Shipped (SPEC-0143 US3): one dot per landed effort in its landing week, week totals
 // above, dashed release rules with their tags, dot style by what the effort left open; the list
-// beneath groups by week or by release. Long empty stretches fold to a short gap.
-import { Segmented, useViewParams, usePageNavigation } from "@rhizome/kit";
+// beneath, by week or by release, holds the same efforts as rows. Long empty stretches fold to a gap.
+import type { ReactNode } from "react";
+import { Ledger, Band, Empty, Row, useViewParams, type LedgerSelection } from "@rhizome/kit";
 import { cadence, deliveredWith, liveEntry } from "./lib/model.mjs";
 import { ChartBox, useChart } from "./lib/chart.tsx";
-import type { Context } from "./data.tsx";
-import { About, PrList, RecordLink, Twin, day, plural } from "./parts.tsx";
+import { cap, listed } from "./lib/answers.mjs";
+import type { Context, Effort } from "./data.tsx";
+import { EffortLeaf } from "./leaves.tsx";
+import { EffortMark, PrList, RECORD, day, plural, useOpenRecord, useOpenRow } from "./parts.tsx";
 
 type Week = ReturnType<typeof cadence>["weeks"][number];
 type Landed = Week["efforts"][number];
@@ -35,8 +38,15 @@ function fold(weeks: Week[]) {
   return out;
 }
 
-function River({ ctx, data }: { ctx: Context; data: ReturnType<typeof cadence> }) {
-  const nav = usePageNavigation();
+function River({
+  ctx,
+  data,
+  selection,
+}: {
+  ctx: Context;
+  data: ReturnType<typeof cadence>;
+  selection: LedgerSelection;
+}) {
   const cols = fold(data.weeks);
   const marks: { e: Landed; x: number; y: number }[] = [];
   const chart = useChart(data.weeks.reduce((n, w) => n + w.efforts.length, 0));
@@ -232,7 +242,7 @@ function River({ ctx, data }: { ctx: Context; data: ReturnType<typeof cadence> }
               {...chart.item(
                 i,
                 `${m.e.name}\nLanded ${day(m.e.date)}${m.e.source !== "git" ? ` (${m.e.source})` : ""}\n${dot.label}`,
-                () => nav.openNode({ notePath: m.e.path, kind: "note" }),
+                () => selection.select(m.e.path),
               )}
             >
               <circle className="aed-dot-ring" cx={m.x} cy={m.y} r={r + 2.4} />
@@ -250,41 +260,42 @@ const addDays = (iso: string, n: number) =>
 
 function Legend() {
   return (
-    <p className="aed-legend">
+    <p className="aed-key">
       {[...Object.values(DOT), ACTIVE].map((d) => (
         <span key={d.cls}>
           <svg width="12" height="12" aria-hidden="true">
             <circle className={d.cls} cx="6" cy="6" r="4" />
           </svg>
-          &nbsp;{d.label}
+          {d.label}
         </span>
       ))}
     </p>
   );
 }
 
-/** What a landed effort's record lacks, in faint words; nothing when it carries everything. */
-function Completeness({ ctx, path, prs }: { ctx: Context; path: string; prs: string[] }) {
-  const e = ctx.effortsByPath.get(path);
-  if (!e) return null;
-  const missing = [
-    !e.governingSpecs.length && "no spec",
-    !(e.frozenStories ?? []).length && "no frozen stories",
-    !(e.planApprovedBy || e.planApprovalSection) && "no approver",
-    !prs.length && "no PR",
-  ].filter(Boolean);
-  return missing.length ? <span className="aed-faint">{missing.join(" · ")}</span> : null;
+/** What a landed effort's record leaves out; empty when it carries everything. */
+function missing(ctx: Context, e: Effort) {
+  return cap(
+    [
+      !e.governingSpecs.length && "a governing spec",
+      !e.frozenStories.length && "its stories",
+      !(e.planApprovedBy || e.planApprovalSection) && "the plan approval",
+      !deliveredWith(e, ctx).pullRequests.length && "a pull request",
+    ]
+      .filter(Boolean)
+      .join(", "),
+  );
 }
 
 /** Groups for the list: weeks newest first, or releases by the first tag on or after landing. */
-function groups(data: ReturnType<typeof cadence>, by: string) {
-  const landed = data.weeks.flatMap((w) => w.efforts).sort((a, b) => b.date.localeCompare(a.date));
-  if (by === "release") {
+function groups(data: ReturnType<typeof cadence>, byRelease: boolean): [string, Landed[]][] {
+  const newest = (a: Landed, b: Landed) => b.date.localeCompare(a.date);
+  if (byRelease) {
     const tags = [...data.tags].sort((a, b) => a.date.localeCompare(b.date));
     const out = new Map<string, Landed[]>();
-    for (const e of landed) {
+    for (const e of data.weeks.flatMap((w) => w.efforts).sort(newest)) {
       const tag = tags.find((t) => t.date >= e.date);
-      const key = tag ? `${tag.name} · ${day(tag.date)}` : "Not yet in a release";
+      const key = tag ? `${tag.name}, ${day(tag.date)}` : "Not yet in a release";
       out.set(key, [...(out.get(key) ?? []), e]);
     }
     return [...out];
@@ -292,130 +303,105 @@ function groups(data: ReturnType<typeof cadence>, by: string) {
   return [...data.weeks]
     .reverse()
     .filter((w) => w.efforts.length)
-    .map(
-      (w) =>
-        [
-          `Week of ${day(w.start)}`,
-          [...w.efforts].sort((a, b) => b.date.localeCompare(a.date)),
-        ] as [string, Landed[]],
-    );
+    .map((w) => [`Week of ${day(w.start)}`, [...w.efforts].sort(newest)]);
 }
 
-export function ShippedTab({ ctx }: { ctx: Context }) {
-  const params = useViewParams();
-  const nav = usePageNavigation();
-  const data = cadence(ctx);
-  const by = params.group === "release" && data.tags.length ? "release" : "week";
-  // Efforts a root, import, or batch-closing commit added or closed: its date is not when they landed.
+/** Efforts dated by their own record, because the commit that added or closed them moved many at once. */
+function bulkNote(ctx: Context, data: ReturnType<typeof cadence>) {
   const bulk = new Map<string, { why: string; n: number }>();
   for (const e of data.weeks.flatMap((w) => w.efforts)) {
     const h = ctx.history;
     const c = h?.closures?.[e.path]?.bulk ? h.closures[e.path] : h?.efforts?.[e.path];
     if (c?.bulk) bulk.set(c.sha, { why: c.bulk, n: (bulk.get(c.sha)?.n ?? 0) + 1 });
   }
+  if (!bulk.size) return "";
+  const n = [...bulk.values()].reduce((sum, b) => sum + b.n, 0);
+  const why = [...bulk].map(([sha, b]) => `${b.why} (${sha.slice(0, 8)})`);
+  return ` ${plural(n, "effort")} came in with ${listed(why)}, so ${n === 1 ? "its own record dates it" : "their own records date them"}.`;
+}
+
+export function ShippedTab({ ctx, partial }: { ctx: Context; partial?: ReactNode }) {
+  const params = useViewParams();
+  const openRecord = useOpenRecord();
+  const data = cadence(ctx);
+  const byRelease = params.group === "release" && data.tags.length > 0;
+  const bands = groups(data, byRelease);
+  const selection = useOpenRow({
+    ids: bands.flatMap(([, efforts]) => efforts.map((e) => e.path)),
+    param: RECORD,
+  });
+  const open = selection.selected ? ctx.effortsByPath.get(selection.selected) : undefined;
   return (
-    <>
-      {!data.enough ? (
-        <p className="aed-cap">
-          {plural(data.landed, "effort")} landed so far. The chart {data.needs.toLowerCase()}
-        </p>
-      ) : (
-        <figure>
-          <River ctx={ctx} data={data} />
-          <Legend />
-          <figcaption className="aed-cap">
-            {plural(data.landed, "effort")} by the week each landed; dashed lines are releases.
-            <About>
-              A complete effort lands when the commit that closed it reached the default branch;
-              without one, the commit that added it, or its closed-at or created-at date, which the
-              tooltip names. Three or more empty weeks fold into one gap.
-              {bulk.size > 0 &&
-                ` ${[...bulk].map(([sha, b]) => `${plural(b.n, "effort")} came through ${b.why} (${sha.slice(0, 8)})`).join("; ")}, whose date is not when they landed, so closed-at or the commit that added them dates them instead.`}{" "}
-              Arrow keys move between dots; Enter opens one.
-            </About>
-          </figcaption>
-          <Twin>
-            <table className="aed-table">
-              <thead>
-                <tr>
-                  <th>Week</th>
-                  <th className="aed-r">Landed</th>
-                  <th>Efforts</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.weeks.map((w) => (
-                  <tr key={w.start}>
-                    <td data-label="Week">{day(w.start)}</td>
-                    <td data-label="Landed" className="aed-r">
-                      {w.efforts.length}
-                    </td>
-                    <td data-label="Efforts">{w.efforts.map((e) => e.name).join("; ")}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Twin>
-        </figure>
+    <Ledger
+      label="Shipped efforts"
+      what="shipped efforts"
+      partial={partial}
+      answer={
+        data.enough && (
+          <figure className="aed-shipped">
+            <River ctx={ctx} data={data} selection={selection} />
+            <Legend />
+            <figcaption>
+              A dot is an effort in the week the commit that closed it landed; dashed lines are
+              releases.{bulkNote(ctx, data)}
+            </figcaption>
+          </figure>
+        )
+      }
+      columns={[
+        {
+          label: (
+            <>
+              <b>{plural(data.landed, "effort")}</b> landed
+              {!data.enough && data.landed > 0 && `. The chart ${data.needs.toLowerCase()}`}
+            </>
+          ),
+        },
+        { label: "Pull requests", width: "120px", narrow: "hide" },
+        { label: "Landed", width: "64px", align: "end" },
+      ]}
+      selection={selection}
+      leaf={open && <EffortLeaf ctx={ctx} effort={open} missing={missing(ctx, open)} />}
+    >
+      {bands.flatMap(([label, efforts]) => [
+        <Band key={label} title={label} count={efforts.length} />,
+        ...efforts.map((e) => {
+          const effort = ctx.effortsByPath.get(e.path);
+          const delivered = effort ? deliveredWith(effort, ctx) : null;
+          const prs = delivered?.pullRequests ?? [];
+          const position = ctx.positions.get(e.path);
+          // A landed effort a branch is changing again says so, as its dot does.
+          const again =
+            effort && (position?.key === "in-review" || position?.key === "on-branch")
+              ? liveEntry(effort, ctx)
+              : null;
+          return (
+            <Row
+              key={e.path}
+              id={e.path}
+              title={e.name}
+              mark={<EffortMark position={position} />}
+              detail={
+                again &&
+                (again.ref.pr
+                  ? `Reopened in #${again.ref.pr.number}`
+                  : `Reopened on ${again.ref.name}`)
+              }
+              {...openRecord({ path: e.path })}
+            >
+              {prs.length ? (
+                <PrList prs={prs} prose={delivered?.prSource === "actual-delivered"} ctx={ctx} />
+              ) : null}
+              {day(e.date)}
+            </Row>
+          );
+        }),
+      ])}
+      {!data.landed && (
+        <Empty title="Nothing has shipped yet">
+          An effort shows here once it is closed on the default branch.
+        </Empty>
       )}
-      <div className="aed-filters">
-        {data.tags.length > 0 && (
-          <Segmented
-            label="Group by"
-            showLabel
-            value={by}
-            onChange={(value) =>
-              nav.setViewParams({ group: value === "release" ? "release" : null })
-            }
-            options={[
-              { value: "week", label: "Week" },
-              { value: "release", label: "Release" },
-            ]}
-          />
-        )}
-      </div>
-      {groups(data, by).map(([label, efforts]) => (
-        <section key={label} className="aed-group" aria-label={label}>
-          <h3 className="aed-group-head">
-            {label} <span className="aed-muted">{efforts.length}</span>
-          </h3>
-          <ul className="aed-rows">
-            {efforts.map((e) => {
-              const effort = ctx.effortsByPath.get(e.path);
-              const delivered = effort ? deliveredWith(effort, ctx) : null;
-              const prs = delivered?.pullRequests ?? [];
-              // A landed effort a branch is changing again says so, as its dot does.
-              const position = ctx.positions.get(e.path)?.key;
-              const reopened =
-                effort && (position === "in-review" || position === "on-branch")
-                  ? liveEntry(effort, ctx)
-                  : null;
-              return (
-                <li key={e.path} className="aed-row-head">
-                  <RecordLink path={e.path}>{e.name}</RecordLink>
-                  <span className="aed-id">{e.id}</span>
-                  <span className="aed-row-end aed-row-meta">
-                    {effort?.governingSpecs.length ? (
-                      <span className="aed-id">{effort.governingSpecs.slice(0, 2).join(" ")}</span>
-                    ) : null}
-                    <Completeness ctx={ctx} path={e.path} prs={prs} />
-                    <PrList prs={prs} prose={delivered?.prSource === "actual-delivered"} />
-                    {reopened && (
-                      <span className="aed-faint">
-                        reopened
-                        {reopened.ref.pr
-                          ? ` · PR #${reopened.ref.pr.number} open`
-                          : ` on ${reopened.ref.name}`}
-                      </span>
-                    )}
-                    <span className="aed-num">{day(e.date)}</span>
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
-    </>
+    </Ledger>
   );
 }

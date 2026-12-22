@@ -1,9 +1,8 @@
-import { type ComponentProps, useMemo, useState, type ReactNode } from "react";
+import type { ComponentProps } from "react";
 
 import type { ViewExecuteRequest, ViewExecuteResponse, ViewTableRow } from "../api/types";
 import { ConfiguredView } from "./ConfiguredView";
 import { baseView, execution, firstRow, secondRow } from "./ConfiguredView.testFixtures";
-import { type RecordRail, RecordRailProvider } from "./recordRail";
 
 export const STATUS = "frontmatter.spec-status";
 
@@ -58,29 +57,6 @@ export function typeExecution(
 
 export function summaryRow(row: ViewTableRow, summary: string): ViewTableRow {
   return { ...row, fields: { ...row.fields, summary } };
-}
-
-export function RailHarness({ children }: { children: ReactNode }) {
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
-  const [views, setViews] = useState(0);
-
-  const rail: RecordRail = useMemo(
-    () => ({
-      slot,
-      acquire: () => setViews((count) => count + 1),
-      release: () => setViews((count) => count - 1),
-    }),
-    [slot],
-  );
-
-  return (
-    <RecordRailProvider value={rail}>
-      {children}
-      <aside aria-label="Rail" data-open={views > 0}>
-        <div ref={setSlot} />
-      </aside>
-    </RecordRailProvider>
-  );
 }
 
 export function monthKey(offset: number) {

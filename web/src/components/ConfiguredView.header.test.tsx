@@ -6,7 +6,7 @@ import { useViewHeaderSlotRefs, ViewHeader, ViewHeaderSlotsProvider } from "./Co
 import { TypeWorkspaceHeader } from "./TypeWorkspaceHeader";
 import { typeView } from "./ConfiguredView.typeFixtures";
 
-function Page() {
+function Page(props: Parameters<typeof typeView>[0]) {
   const header = useViewHeaderSlotRefs();
 
   return (
@@ -18,7 +18,7 @@ function Page() {
         toolsRef={header.toolsRef}
         tabs={<span>Tabs</span>}
       />
-      {typeView({})}
+      {typeView(props)}
     </ViewHeaderSlotsProvider>
   );
 }
@@ -39,6 +39,12 @@ describe("view header slots", () => {
     expect(
       within(header).getByRole("button", { name: "About this page" }),
     ).toHaveAccessibleDescription("Contracts the product commits to.");
+  });
+
+  it("shows no count until the first read has one", () => {
+    render(<Page execution={null} loading />);
+
+    expect(document.querySelector(".view-header__count")).toBeEmptyDOMElement();
   });
 
   it("keeps the tools in a row of their own when no page header encloses the view", () => {

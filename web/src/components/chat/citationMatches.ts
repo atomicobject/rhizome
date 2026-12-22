@@ -87,7 +87,7 @@ const UNREADABLE = [
   ".citation-source-status",
 ].join(",");
 
-const NOT_PAGE = `${UNREADABLE},[data-right-pane]:not(:has([data-cite-reading-panel])),[data-cite-message-id],[data-cite-record-path]`;
+const NOT_PAGE = `${UNREADABLE},[data-right-pane],[data-cite-message-id],[data-cite-record-path]`;
 
 export function readable(element: Element, skip = UNREADABLE) {
   if (element.closest(skip)) return false;

@@ -1,7 +1,7 @@
 apiVersion: rhizome.view.v1
 id: poc.action-board
 name: Action Board
-description: Proof-of-concept custom view. Action items grouped by assignee, with done toggles that write back to the note.
+description: Action items by assignee, yours first. Marking one done writes the checkbox in its note.
 source:
   kind: custom
   entry: action-board.tsx
@@ -9,3 +9,6 @@ mount:
   kind: standalone
   group: Custom
   order: 10
+params:
+  - name: item
+    kind: string

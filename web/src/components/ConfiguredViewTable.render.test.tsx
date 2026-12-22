@@ -1,6 +1,6 @@
 // The probe must load before react-dom.
 import { renderCount, resetRenderCounts } from "../test/renderProbe";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type {
@@ -11,8 +11,9 @@ import type {
   ViewTableRow,
 } from "../api/types";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
-import { ConfiguredTableCellContent } from "./ConfiguredTableCell";
+import { rowOf, rowTitle, sheet } from "./ConfiguredView.testFixtures";
 import { ConfiguredViewTable } from "./ConfiguredViewTable";
+import { Row } from "./ledger";
 
 const rows: ViewTableRow[] = Array.from({ length: 200 }, (_, index) => ({
   ref: { notePath: `notes/n${index}.md`, kind: "NOTE" },
@@ -80,8 +81,6 @@ const onOpenRow = vi.fn();
 
 const onSort = vi.fn();
 
-const onCollapsedGroupCountChange = vi.fn();
-
 function table(editSession: OntologyEditSessionResponse | null) {
   return (
     <ConfiguredViewTable
@@ -95,37 +94,35 @@ function table(editSession: OntologyEditSessionResponse | null) {
       editSession={editSession}
       onOpenRow={onOpenRow}
       onSort={onSort}
-      onCollapsedGroupCountChange={onCollapsedGroupCountChange}
     />
   );
 }
 
-const cellRenders = () => renderCount(ConfiguredTableCellContent);
+const rowRenders = () => renderCount(Row);
 
 describe("ConfiguredViewTable render boundaries", () => {
-  it("re-renders only the rows whose selection changes, and marks staged rows", () => {
+  it("moves the selection without a row getting new props, and marks staged rows", () => {
     const view = render(table(staged));
 
-    expect(cellRenders()).toBe(rows.length * columns.length);
-    expect(document.querySelectorAll("tr.is-dirty")).toHaveLength(1);
-    expect(document.querySelector('tr[data-row-key="notes/n7.md:"]')).toHaveClass("is-dirty");
+    expect(rowRenders()).toBe(rows.length);
+    expect(sheet().querySelectorAll(".configured-view__staged-dot")).toHaveLength(1);
+    expect(within(rowOf("Note 7")).getByRole("img", { name: "Staged changes" })).toBeVisible();
 
     resetRenderCounts();
-    const row5 = screen.getByText("Note 5").closest("tr")!;
-    fireEvent.click(row5.cells[row5.cells.length - 1]);
-    const selectRenders = cellRenders();
+    fireEvent.click(rowTitle("Note 5"));
+    const selectRenders = rowRenders();
 
     resetRenderCounts();
     view.rerender(table(staged));
-    const parentRenders = cellRenders();
+    const parentRenders = rowRenders();
 
     console.info(
-      `[render-count] 200-row table: select renders=${selectRenders} cells, parent re-render=${parentRenders} cells`,
+      `[render-count] 200-row table: select renders=${selectRenders} rows, parent re-render=${parentRenders} rows`,
     );
 
-    // The newly selected row, and the first row that loses the single Tab stop.
-    expect(selectRenders).toBe(2 * columns.length);
+    // Each row reads for itself whether it is the open one.
+    expect(selectRenders).toBe(0);
     expect(parentRenders).toBe(0);
-    expect(document.querySelector('tr[data-row-key="notes/n5.md:"]')).toHaveClass("is-selected");
+    expect(rowOf("Note 5")).toHaveAttribute("data-selected", "true");
   });
 });

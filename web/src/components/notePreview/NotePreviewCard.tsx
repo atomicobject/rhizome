@@ -4,7 +4,8 @@ import { publicTypeName } from "../../lib/typeNames";
 import type { NodePreview, NodePreviewField } from "../../api/types";
 import { NoteLinkPreview, type OpenNote } from "./NoteLinkPreview";
 
-function FieldValues({
+/** A field's values, its links open to a preview of their own. */
+export function FieldValues({
   field,
   from,
   open,

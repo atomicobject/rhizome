@@ -24,7 +24,7 @@ import type {
   CollectionTab,
   HomeTab,
   NoteTab,
-  OpenMode,
+  TabOpenMode,
   SearchTab,
   Tab,
   ViewTab,
@@ -460,12 +460,16 @@ export function nextActiveAfterClose(tabs: Tab[], closedIndex: number): string {
   return tabs[closedIndex + 1]?.id || tabs[closedIndex - 1]?.id || HOME_TAB.id;
 }
 
+/** Names a tab's page on screen; it stays while a note's records take each other's place. */
+export const pageKey = (tab: Tab) => (isNoteTab(tab) && tab.key) || tab.id;
+
 export function openInto(
   tabs: Tab[],
   activeId: string,
   parsed: NoteTarget,
-  mode: OpenMode,
+  mode: TabOpenMode,
   ref?: NodeRef,
+  title?: string,
 ): OpenIntoResult {
   const normalizedPath = normalizeNotePath(parsed.path);
 
@@ -492,7 +496,21 @@ export function openInto(
     };
   }
 
-  const nextTab = makeNoteTab(normalizedPath, parsed.query, parsed.fragment, undefined, ref);
+  const nextTab = makeNoteTab(normalizedPath, parsed.query, parsed.fragment, title, ref);
+  const replaced = mode === "replace" ? tabs.find((tab) => tab.id === activeId) : undefined;
+
+  if (replaced && isNoteTab(replaced) && replaced.path === normalizedPath) {
+    nextTab.key = pageKey(replaced);
+
+    return {
+      tabs: tabs.map((tab) => (tab === replaced ? nextTab : tab)),
+      activeId: nextTab.id,
+    };
+  }
+
+  // A tab that took this one's place may still hold its key.
+  while (tabs.some((tab) => pageKey(tab) === pageKey(nextTab)))
+    nextTab.key = `${pageKey(nextTab)}+`;
 
   if (mode === "beside") {
     const activeIndex = tabs.findIndex((tab) => tab.id === activeId);

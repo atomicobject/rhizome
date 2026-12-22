@@ -371,8 +371,8 @@ func residualElidedSortMatchesGo(schema *ontoschema.Schema, typeNames []string, 
 		// passes spec.Field verbatim to fieldValue.
 		field := spec.Field
 		if field == "notePath" {
-			// views.fieldValue has no "notePath" entry, so Go sortRows falls
-			// through to ascending viewRowStableKey; only a trailing ASC matches.
+			// Rows of one note still need the later sorts, which SQL's stable
+			// key would replace; only a trailing ASC matches viewRowStableKey.
 			if strings.EqualFold(spec.Direction, "desc") || i != len(specs)-1 {
 				return false
 			}

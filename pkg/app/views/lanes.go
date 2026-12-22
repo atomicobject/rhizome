@@ -141,12 +141,16 @@ type laneBuild struct {
 
 // boardLanes splits the board's page rows into lanes; each lane's cells
 // follow the board's columns and index into rows, so a row with several lane
-// values appears in each of those lanes. Enum lanes follow the enum; relation
+// values appears in each of those lanes. Enum lanes follow the enum's rank; relation
 // lanes follow their target's rank, set by hydrateLinkRanks, then its
 // lifecycle stage, set by hydrateRelationStatuses, then size; the lane without
 // a value comes last.
 func boardLanes(board *BoardLayout, capability FieldCapability, rows []TableRow) []BoardLane {
-	enumOrder := enumOrderMap(capability)
+	// Ranked as board columns are: by @view order, then as declared.
+	ranked := capability
+	ranked.EnumValues = slices.Clone(capability.EnumValues)
+	slices.SortStableFunc(ranked.EnumValues, func(a, b FieldEnumValue) int { return cmp.Compare(a.Rank, b.Rank) })
+	enumOrder := enumOrderMap(ranked)
 	builds := map[string]*laneBuild{}
 	var order []string
 	for column, boardColumn := range board.Columns {

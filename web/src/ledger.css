@@ -137,6 +137,8 @@
 /* ---- The split ---- */
 .rz-ledger {
   position: relative;
+  /* Its layers stay below a menu that opens over it from the page's header. */
+  isolation: isolate;
   display: grid;
   flex: 1 1 0;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr) auto;
@@ -153,10 +155,11 @@
 }
 
 /* Past --ledger-max the columns stop growing and centre; both surfaces still
-   run to the edges. The unit is the ledger's own width, so only elements
-   outside the leaf's inner container may use it. */
+   run to the edges. Ledger.tsx keeps --ledger-width on the list. A container
+   unit here would have the browser restyle every row each time it lays out
+   the page, so use this width and not cqw inside a ledger. */
 .rz-ledger > * {
-  --gut: max(0px, (100cqw - var(--ledger-max)) / 2);
+  --gut: max(0px, (var(--ledger-width, 0px) - var(--ledger-max)) / 2);
 }
 
 .rz-sheet {
@@ -310,7 +313,10 @@
   font-weight: 500;
 }
 
+/* A long note gives way before the title and its count do. */
 .rz-band-note {
+  flex-shrink: 1000;
+  margin-left: 6px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -566,6 +572,12 @@
   gap: 1px;
   padding-left: 24px;
   background: linear-gradient(90deg, transparent, var(--row-hover) 20px);
+  /* The faded edge is still the row, and selects it. */
+  pointer-events: none;
+}
+
+.rz-row-actions > * {
+  pointer-events: auto;
 }
 
 .rz-row-actions[data-before="end"] {
@@ -757,7 +769,7 @@
   grid-row: 1 / -1;
   grid-column: 2;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  width: calc(min(var(--leaf-width), 100cqw - 440px) + var(--gut));
+  width: calc(min(var(--leaf-width), var(--ledger-width, 0px) - 440px) + var(--gut));
   min-height: 0;
   background: var(--leaf);
 }
@@ -782,6 +794,12 @@
   scrollbar-color: var(--border-strong) transparent;
   scrollbar-width: thin;
   container: leaf / inline-size;
+}
+
+/* On a wide page the rule runs on past the leaf's column to the window's edge, as the foot's does. */
+.rz-leaf-cover {
+  border-bottom: 1px solid var(--rule);
+  border-image: linear-gradient(var(--rule), var(--rule)) 0 0 1 / 0 0 1px / 0 100vw 0 0;
 }
 
 .rz-leaf-body {
@@ -837,12 +855,12 @@
   text-wrap: pretty;
 }
 
-.rz-leaf-title a {
+:is(.rz-leaf-title, .rz-masthead-title) a {
   color: inherit;
   text-decoration: none;
 }
 
-.rz-leaf-title a:hover {
+:is(.rz-leaf-title, .rz-masthead-title) a:hover {
   text-decoration: underline;
   text-decoration-color: var(--link-line);
   text-underline-offset: 3px;
@@ -980,6 +998,7 @@
 }
 
 .rz-leaf-foot {
+  container: leaf-foot / inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -992,9 +1011,9 @@
 .rz-leaf-action {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   height: 30px;
-  padding: 0 8px;
+  padding: 0 7px;
   border: 0;
   border-radius: var(--r-md);
   background: none;
@@ -1038,6 +1057,13 @@
   text-align: center;
 }
 
+/* Four actions stay on one line in a narrow leaf without their key hints. */
+@container leaf-foot (max-width: 400px) {
+  .rz-leaf-action > kbd {
+    display: none;
+  }
+}
+
 .rz-leaf-action[data-end],
 .rz-leaf-ask[data-end] {
   margin-left: auto;
@@ -1069,20 +1095,6 @@
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-
-/* A leaf that is the whole page: a record's settings, or a type. */
-.rz-leaf-page {
-  display: grid;
-  flex: 1 1 0;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  min-height: 0;
-  background: var(--leaf);
-  font: 400 var(--fs-base) / 20px var(--font-sans);
-}
-
-.rz-leaf-page .rz-leaf-body {
-  margin-inline: auto;
 }
 
 /* ---- A record's page: its masthead over a ledger of its parts ---- */
@@ -1214,6 +1226,29 @@
 
 .rz-sheet > .rz-masthead > .rz-masthead-figure {
   padding: 0 16px 14px var(--gutter);
+}
+
+/* A leaf that is the whole page: a record's settings, or a type. */
+.rz-leaf-page {
+  display: grid;
+  flex: 1 1 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+  background: var(--leaf);
+  font: 400 var(--fs-base) / 20px var(--font-sans);
+}
+
+.rz-leaf-page .rz-leaf-body {
+  margin-inline: auto;
+}
+
+/* The page's header names the record already. */
+.rz-leaf-page .rz-leaf-title {
+  display: none;
+}
+
+.rz-leaf-page .rz-leaf-kind {
+  margin-bottom: 8px;
 }
 
 /* ---- Marks ---- */
@@ -1536,6 +1571,7 @@
 /* ---- Less room ----
    The width is the ledger's own, so the same rules serve a phone, a small
    window, and a list with panes open on both sides. */
+/* Beside a leaf. Under 900px the leaf is a page, and the list has the width to itself again. */
 @container ledger (min-width: 900px) and (max-width: 1070px) {
   .rz-ledger[data-leaf] .rz-grid {
     --columns: var(--columns-narrow);

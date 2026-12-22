@@ -9,8 +9,12 @@ import {
   executionWithMoreRows,
   firstRow,
   openEnumEditor,
+  inLeaf,
+  inSheet,
   openViewOptions,
   renderView as renderGroupedView,
+  rowOf,
+  rowTitle,
 } from "./ConfiguredView.testFixtures";
 
 // A grouped table hides its group column; these tests edit Status in its cells.
@@ -170,10 +174,12 @@ describe("ConfiguredView cell editing", () => {
 
     renderView({ execution: result });
 
-    expect(screen.getByText("In progress").closest(".status-mark")).toHaveClass(
+    expect(inSheet().getByText("In progress").closest(".status-mark")).toHaveClass(
       "status-mark--progress",
     );
-    expect(screen.getByText("Needs help").closest(".status-mark")).toHaveClass("status-mark--risk");
+    expect(inSheet().getByText("Needs help").closest(".status-mark")).toHaveClass(
+      "status-mark--risk",
+    );
   });
   it("represents an unset optional enum without selecting the first option", () => {
     const onStageOps = vi.fn().mockResolvedValue(undefined);
@@ -185,8 +191,14 @@ describe("ConfiguredView cell editing", () => {
 
     renderView({
       execution: {
-        ...execution([rowWithoutStatus]),
-        columns: [{ field: "frontmatter.spec-status", label: "Status" }],
+        ...execution([
+          rowWithoutStatus,
+          { ...firstRow, path: "b.md", ref: { ...firstRow.ref, notePath: "b.md" } },
+        ]),
+        columns: [
+          { field: "title", label: "Title" },
+          { field: "frontmatter.spec-status", label: "Status" },
+        ],
       },
       onStageOps,
     });
@@ -231,8 +243,8 @@ describe("ConfiguredView cell editing", () => {
     openViewOptions();
     fireEvent.click(screen.getByRole("checkbox", { name: "Issues" }));
 
-    expect(screen.getByText("Alpha Spec")).toBeVisible();
-    expect(screen.getByText("Bravo Spec")).toBeVisible();
+    expect(rowTitle("Alpha Spec")).toBeVisible();
+    expect(rowTitle("Bravo Spec")).toBeVisible();
     fireEvent.click(
       screen.getByRole("button", { name: /Open 2 problems for docs\/specs\/alpha.md/ }),
     );
@@ -261,10 +273,11 @@ describe("ConfiguredView cell editing", () => {
       onStageOps: vi.fn().mockResolvedValue(undefined),
     });
 
-    const trigger = screen.getAllByRole("button", { name: "Edit Status" })[0];
+    const trigger = inSheet().getAllByRole("button", { name: "Edit Status" })[0];
     expect(trigger).toHaveTextContent("Active");
     expect(trigger).toHaveClass("is-dirty");
-    expect(trigger.closest("tr")).toHaveClass("is-dirty");
+    expect(within(rowOf("Alpha Spec")).getByRole("img", { name: "Staged changes" })).toBeVisible();
+    expect(within(rowOf("Bravo Spec")).queryByRole("img", { name: "Staged changes" })).toBeNull();
   });
   it("keeps showing staged values the server has not accepted", () => {
     const result = execution();
@@ -290,8 +303,10 @@ describe("ConfiguredView cell editing", () => {
       onStageOps: vi.fn().mockResolvedValue(undefined),
     });
 
-    expect(screen.getAllByRole("button", { name: "Edit Status" })[0]).toHaveTextContent("Archived");
-    expect(screen.getByRole("button", { name: "Open Renamed" })).toBeVisible();
+    expect(inSheet().getAllByRole("button", { name: "Edit Status" })[0]).toHaveTextContent(
+      "Archived",
+    );
+    expect(rowTitle("Renamed")).toBeVisible();
   });
 
   it("marks rows dirty from edit ops when session field maps miss the row key", () => {
@@ -384,9 +399,9 @@ describe("ConfiguredView cell editing", () => {
       onStageOps: vi.fn().mockResolvedValue(undefined),
     });
 
-    const assignee = screen.getByLabelText("Edit Assignee");
+    const assignee = inSheet().getByLabelText("Edit Assignee");
     expect(assignee.parentElement).toHaveClass("is-dirty");
-    expect(assignee.closest("tr")).toHaveClass("is-dirty");
+    expect(inSheet().getByRole("img", { name: "Staged changes" })).toBeVisible();
   });
   it("keeps server scalar values canonical after editing ends", () => {
     const rendered = renderView({
@@ -430,8 +445,10 @@ describe("ConfiguredView cell editing", () => {
       onStageOps: vi.fn().mockResolvedValue(undefined),
     });
 
-    fireEvent.keyDown(screen.getByRole("button", { name: /^Open / }), { key: "F2" });
-    const input = screen.getByRole("textbox", { name: "Edit Action" });
+    // F2 edits the open record's fields, the title first.
+    fireEvent.keyDown(rowTitle("Old action #action-item"), { key: "F2" });
+    fireEvent.click(inLeaf().getByRole("button", { name: "Edit Action" }));
+    const input = inLeaf().getByRole("textbox", { name: "Edit Action" });
     fireEvent.change(input, { target: { value: "New action #action-item" } });
     fireEvent.blur(input);
 
@@ -505,10 +522,8 @@ describe("ConfiguredView cell editing", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: /^Open / })).toHaveTextContent(
-      "Old action #action-item",
-    );
-    expect(screen.getByRole("button", { name: /^Open / })).toHaveClass("is-dirty");
+    expect(rowTitle("Old action #action-item")).toBeVisible();
+    expect(inSheet().getByRole("img", { name: "Staged changes" })).toBeVisible();
     expect(screen.queryByText("New action #action-item")).toBeNull();
   });
 });

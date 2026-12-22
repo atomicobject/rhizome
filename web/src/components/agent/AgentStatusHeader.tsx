@@ -4,6 +4,8 @@ import { HARNESS_LABELS } from "./chatAgent";
 
 type Props = {
   action?: React.ReactNode;
+  /** The way back to the list of chats, for a chat opened from it. */
+  lead?: React.ReactNode;
   session: AgentSession | null;
   harness: AgentHarnessKind | undefined;
   status: AgentHarnessStatus | undefined;
@@ -15,7 +17,7 @@ const harnessName = (kind: AgentHarnessKind) => HARNESS_LABELS[kind];
 const installHint = (kind?: AgentHarnessKind) =>
   kind === "claude" ? "Install Claude Code to use chat." : "Install the Codex CLI to use chat.";
 
-export function AgentStatusHeader({ session, harness, status, messageCount, action }: Props) {
+export function AgentStatusHeader({ session, harness, status, messageCount, action, lead }: Props) {
   let state = "Checking harness status…";
 
   if (session?.readOnly) {
@@ -42,6 +44,7 @@ export function AgentStatusHeader({ session, harness, status, messageCount, acti
   return (
     <ViewHeader
       className="agent-thread__head"
+      lead={lead}
       title={session?.title || "Rhizome agent"}
       titleHint={session?.title}
       count={session ? messageCount : undefined}

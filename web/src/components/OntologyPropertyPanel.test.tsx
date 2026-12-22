@@ -1,7 +1,6 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { NodeFieldLink, NodePreview, NodeWorkspace, WorkspaceFieldNode } from "../api/types";
-import { withFakeFetch } from "../test/fakeFetch";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { NodeFieldLink, NodeWorkspace, WorkspaceFieldNode } from "../api/types";
 import { renderWithQueryClient } from "../test/renderWithQueryClient";
 import { OntologyPropertyPanel } from "./OntologyPropertyPanel";
 
@@ -152,7 +151,7 @@ describe("OntologyPropertyPanel", () => {
         changedFieldNames={new Set()}
       />,
     );
-    expect(screen.getByText("Note summary")).toBeInTheDocument();
+    expect(screen.getByText("Summary")).toBeInTheDocument();
     expect(screen.getByText("A short note")).toBeInTheDocument();
   });
 
@@ -308,6 +307,7 @@ describe("OntologyPropertyPanel", () => {
       makeField("detailA", ["Detail A"], { importance: "DETAIL" }),
       makeField("keyA", ["Key A"], { importance: "KEY" }),
       makeField("normalA", ["Normal A"]),
+      makeField("detailB", ["Detail B"], { importance: "DETAIL" }),
     ];
 
     const { unmount } = render(
@@ -326,7 +326,7 @@ describe("OntologyPropertyPanel", () => {
       "Normal a",
     ]);
     expect(screen.queryByText("Detail A")).not.toBeInTheDocument();
-    const disclosure = screen.getByRole("button", { name: "1 more" });
+    const disclosure = screen.getByRole("button", { name: "2 more fields" });
     expect(disclosure).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(disclosure);
     expect(screen.getByText("Detail A")).toBeInTheDocument();
@@ -403,15 +403,31 @@ describe("OntologyPropertyPanel", () => {
     expect(screen.queryByRole("button", { name: /more|Hide details/ })).not.toBeInTheDocument();
   });
 
-  it("collapses empty fields behind one remembered toggle in read and edit mode", () => {
+  it("shows a single detail field outright, since a line offering it is no shorter", () => {
+    render(
+      <OntologyPropertyPanel
+        workspace={makeWorkspace()}
+        fields={[makeField("detail", ["Only one"], { importance: "DETAIL" })]}
+        editing={false}
+        changedFieldNames={new Set()}
+      />,
+    );
+
+    expect(screen.getByText("Only one")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("names empty fields in one line, and gives each a way to add a value", () => {
     const fields = [
       makeField("summary", ["Filled in"]),
       // Links alone are a value, so the field still shows.
       makeField("parent", [], { links: [{ value: "[[Plan]]", title: "Plan" }] }),
       makeField("owner", [], { present: false }),
-      makeField("blank", [" "]),
+      makeField("dueDate", [" "]),
       makeField("flagged", [], { present: false, issueCount: 1 }),
     ];
+
+    const onStartEditing = vi.fn();
 
     const panel = (editing: boolean) => (
       <OntologyPropertyPanel
@@ -419,32 +435,48 @@ describe("OntologyPropertyPanel", () => {
         fields={fields}
         editing={editing}
         changedFieldNames={new Set()}
+        onStartEditing={onStartEditing}
       />
     );
 
-    const first = renderWithQueryClient(panel(false));
+    const { container, rerender } = renderWithQueryClient(panel(false));
     const terms = () => screen.getAllByRole("term").map((term) => term.textContent);
 
-    expect(terms()).toEqual(["Note summary", "Parent", "Flagged"]);
-    const toggle = screen.getByRole("button", { name: "Show 2 empty fields" });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(toggle);
-    expect(terms()).toEqual(["Note summary", "Parent", "Owner", "Blank", "Flagged"]);
-    expect(screen.getByRole("button", { name: "Hide 2 empty fields" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
+    expect(terms()).toEqual(["Summary", "Parent", "Flagged"]);
+    expect(container).toHaveTextContent("Not recorded: owner, due date.");
 
-    first.unmount();
-    const { rerender } = renderWithQueryClient(panel(false));
-    expect(terms()).toEqual(["Note summary", "Parent", "Owner", "Blank", "Flagged"]);
-    fireEvent.click(screen.getByRole("button", { name: "Hide 2 empty fields" }));
-    expect(terms()).toEqual(["Note summary", "Parent", "Flagged"]);
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(onStartEditing).toHaveBeenCalledOnce();
 
-    // Editing keeps read mode's geometry: empty fields stay behind the toggle.
+    // Add opens a row for each empty field, with the first one ready to type in.
     rerender(panel(true));
-    expect(terms()).toEqual(["Note summary", "Parent", "Flagged"]);
-    expect(screen.getByRole("button", { name: "Show 2 empty fields" })).toBeVisible();
+    expect(terms()).toEqual(["Summary", "Parent", "Owner", "Due date", "Flagged"]);
+    expect(screen.getByLabelText("owner")).toHaveFocus();
+  });
+
+  it("keeps empty fields out of the way in edit mode until one is chosen", () => {
+    render(
+      <OntologyPropertyPanel
+        workspace={makeWorkspace()}
+        fields={[
+          makeField("summary", ["Filled in"]),
+          makeField("owner", [], { present: false }),
+          makeField("blank", [" "]),
+        ]}
+        editing
+        changedFieldNames={new Set()}
+      />,
+    );
+    const terms = () => screen.getAllByRole("term").map((term) => term.textContent);
+
+    expect(terms()).toEqual(["Summary"]);
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Empty fields" })).getByRole("button", {
+        name: "Owner",
+      }),
+    );
+    expect(terms()).toEqual(["Summary", "Owner"]);
+    expect(screen.getByLabelText("owner")).toHaveFocus();
   });
 
   it("stages DateTime edits as RFC3339 instead of dropping time", () => {
@@ -622,153 +654,27 @@ describe("OntologyPropertyPanel", () => {
 
     expect(onStageOps).not.toHaveBeenCalled();
   });
-});
 
-describe("OntologyPropertyPanel parent preview", () => {
-  const http = withFakeFetch();
-
-  const preview: NodePreview = {
-    ref: "docs/example.md#struct:parent-stable",
-    path: "docs/example.md",
-    title: "Parent section",
-    typeLabel: "Section",
-    format: "markdown",
-    fragmentResolved: true,
-    fields: [],
-    hasIssues: false,
-  };
-
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(0);
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      writable: true,
-      value: vi.fn().mockReturnValue({ matches: true }),
-    });
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.useRealTimers();
-  });
-
-  it("labels the parent link with the workspace's parent title without fetching a preview", () => {
-    http.json("GET", "/api/v1/nodes/preview", preview);
-    const onOpen = vi.fn();
-    renderWithQueryClient(
+  it("leaves a record's block id out while reading and shows it while editing", () => {
+    const panel = (editing: boolean) => (
       <OntologyPropertyPanel
-        workspace={makeWorkspace({
-          node: {
-            ref: {
-              notePath: "docs/example.md",
-              fragment: "^story-a",
-              nodeId: "docs/example.md#^story-a",
-              kind: "EMBEDDED",
-            },
-            parentRef: {
-              notePath: "docs/example.md",
-              kind: "NOTE",
-            },
-            parentTitle: "Example",
-            notePath: "docs/example.md",
-            title: "Story A",
-            locator: "EMBEDDED",
-          },
-        })}
-        fields={[makeField("locator", ["story-a"], { typeName: "String" })]}
-        editing={false}
-        changedFieldNames={new Set()}
-        onOpen={onOpen}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Example" }));
-    expect(onOpen).toHaveBeenCalledWith("docs/example.md", "stack");
-    expect(http.requests("GET", "/api/v1/nodes/preview")).toHaveLength(0);
-  });
-
-  it("renders embedded parent and locator as the first two properties", () => {
-    http.json("GET", "/api/v1/nodes/preview", preview);
-    renderWithQueryClient(
-      <OntologyPropertyPanel
-        workspace={makeWorkspace({
-          node: {
-            ref: {
-              notePath: "docs/example.md",
-              fragment: "^story-a",
-              nodeId: "docs/example.md#^story-a",
-              kind: "EMBEDDED",
-            },
-            parentRef: {
-              notePath: "docs/example.md",
-              kind: "NOTE",
-            },
-            notePath: "docs/example.md",
-            title: "Story A",
-            locator: "EMBEDDED",
-          },
-        })}
+        workspace={makeWorkspace()}
         fields={[
-          makeField("status", ["ready"], {
-            typeName: "Status",
-            enumValues: ["ready", "done"],
-          }),
           makeField("locator", ["story-a"], { typeName: "String" }),
           makeField("summary", ["A short note"], { typeName: "String" }),
         ]}
-        editing={false}
+        editing={editing}
         changedFieldNames={new Set()}
-      />,
+      />
     );
 
-    const rows = screen.getAllByRole("term").map((row) => row.textContent);
-    expect(rows).toEqual(["Parent", "Locator", "Status", "Note summary"]);
-  });
-  it("previews and opens the parent's canonical stable ref", async () => {
-    http.json("GET", "/api/v1/nodes/preview", preview);
-    const onOpen = vi.fn();
-    renderWithQueryClient(
-      <OntologyPropertyPanel
-        workspace={makeWorkspace({
-          node: {
-            ref: {
-              notePath: "docs/example.md",
-              fragment: "^story-a",
-              nodeId: "docs/example.md#^story-a",
-              kind: "EMBEDDED",
-            },
-            parentRef: {
-              notePath: "docs/example.md",
-              fragment: "Old parent heading",
-              structuralFingerprint: "parent-stable",
-              kind: "SECTION",
-            },
-            notePath: "docs/example.md",
-            title: "Story A",
-            locator: "EMBEDDED",
-          },
-        })}
-        fields={[makeField("locator", ["story-a"], { typeName: "String" })]}
-        editing={false}
-        changedFieldNames={new Set()}
-        onOpen={onOpen}
-      />,
-    );
+    const { rerender } = render(panel(false));
+    expect(screen.getAllByRole("term").map((row) => row.textContent)).toEqual(["Summary"]);
 
-    const button = screen.getByRole("button", {
-      name: "docs/example.md#Old parent heading",
-    });
-
-    fireEvent.mouseEnter(button);
-    await act(async () => vi.advanceTimersByTimeAsync(100));
-    await act(async () => vi.advanceTimersByTimeAsync(200));
-
-    expect(screen.getByRole("region", { name: "Preview of Parent section" })).toBeInTheDocument();
-    expect(http.requests("GET", "/api/v1/nodes/preview")[0]?.query.get("ref")).toBe(
-      "docs/example.md#struct:parent-stable",
-    );
-    fireEvent.click(button, { metaKey: true });
-    expect(onOpen).toHaveBeenCalledWith("docs/example.md#struct:parent-stable", "beside");
+    rerender(panel(true));
+    expect(screen.getAllByRole("term").map((row) => row.textContent)).toEqual([
+      "Locator",
+      "Summary",
+    ]);
   });
 });

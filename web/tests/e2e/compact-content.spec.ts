@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "./fixtures";
+import { openRecord, recordTitle } from "./workspaceView";
 
 test.use({ hasTouch: true, viewport: { width: 360, height: 720 } });
 
@@ -24,7 +25,8 @@ test("phone reader keeps a narrative draft and its actions through rotation", as
   await expect(save).toBeInViewport({ ratio: 0.99 });
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Discard", exact: true }).tap();
-  await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+  // The record's foot has room for the whole name on its side.
+  await expect(page.getByRole("button", { name: "Edit fields", exact: true })).toBeEnabled();
 });
 
 test("a phone can move a board card by tapping a destination", async ({ page }) => {
@@ -64,20 +66,24 @@ test("phone filters and selects records without hover", async ({ page }) => {
 
   await expect(filter).toBeInViewport({ ratio: 0.99 });
   await filter.tap();
-  const rows = page.locator("tr.configured-view__row");
+  const rows = page.locator(".configured-view__row");
   await expect(rows).toHaveCount(3);
   const toggle = page.getByRole("button", { name: /^Filter, / });
 
   if ((await toggle.getAttribute("aria-expanded")) === "true") await toggle.tap();
   const first = rows.first();
-  await first.locator(".configured-view__edit-title").tap();
-  const title = first.getByRole("textbox");
-  await expect(title).toBeVisible();
-  await title.blur();
+  // A tap opens the record over the list, where its title and fields can be edited.
+  await recordTitle(first).tap();
+  const record = openRecord(page);
+  await record.getByRole("button", { name: /^Edit fields/ }).tap();
+  await expect(record.getByRole("button", { name: "Edit Title", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Back to list" }).tap();
+  // The record's mark takes the check, and shows it from then on.
   const check = rows.first().getByRole("checkbox").first();
-  await expect(check).toHaveCSS("opacity", "1");
   await check.tap();
   await expect(check).toBeChecked();
+  await expect(check).toHaveCSS("opacity", "1");
+  await expect(page.getByRole("toolbar", { name: "Edit selected rows" })).toBeVisible();
 });
 
 test("phone agent keeps Send beside a focused draft in a short viewport", async ({ page }) => {
@@ -110,7 +116,7 @@ test("phone can edit a field in the table and discard it", async ({ page }) => {
     .getByRole("toolbar", { name: "Workspace view" })
     .getByRole("button", { name: "Table", exact: true })
     .tap();
-  const row = page.locator("tr.configured-view__row").filter({ hasText: "Fog horn survey" });
+  const row = page.locator(".configured-view__row").filter({ hasText: "Harbor map refresh" });
   await row.getByRole("button", { name: "Edit Next step", exact: true }).tap();
   await row.getByRole("textbox").fill("Review responses");
   await page.getByRole("heading", { name: "Work items", exact: true }).tap();
@@ -126,9 +132,11 @@ test("phone can edit a field in the table and discard it", async ({ page }) => {
 
 test("phone opens a diagnostic and returns to the list", async ({ page }) => {
   await open(page, "/notes/issues");
-  const issue = page.locator(".problems-row").first();
+  // Home stays mounted behind Problems with a list of its own.
+  const problems = page.getByRole("region", { name: "Problems", exact: true });
+  const issue = problems.locator('[role="row"][data-row] .rz-row-title').first();
   await issue.tap();
-  const back = page.locator(".problem-detail__back");
+  const back = page.getByRole("button", { name: "Back to list" });
   await expect(back).toBeInViewport();
   await back.tap();
   await expect(issue).toBeInViewport();

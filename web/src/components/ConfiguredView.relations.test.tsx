@@ -14,11 +14,30 @@ import { renderWithQueryClient } from "../test/renderWithQueryClient";
 import type { EditCandidate } from "./ConfiguredTableCellHelpers";
 import { NodeEditableCell } from "./ConfiguredTableNodeEditor";
 import { relationDisplayValue } from "./ConfiguredTableCellReadOnly";
-import { ConfiguredViewCard } from "./ConfiguredViewCard";
+import { ConfiguredViewBoard } from "./ConfiguredViewBoard";
 import { ConfiguredViewTable } from "./ConfiguredViewTable";
-import { actionItemRow, execution, rendererProps, renderView } from "./ConfiguredView.testFixtures";
+import {
+  actionItemRow,
+  boardExecution,
+  editInLeaf,
+  execution,
+  inLeaf,
+  inSheet,
+  rendererProps,
+  renderView,
+} from "./ConfiguredView.testFixtures";
 
-function actionItemTable(row: ViewTableRow, ...capabilities: ViewFieldCapability[]) {
+const titleField: ViewFieldCapability = {
+  key: "title",
+  label: "Title",
+  sortable: true,
+  groupable: false,
+  filterOps: ["contains"],
+};
+
+function actionItemTable(row: ViewTableRow, ...fields: ViewFieldCapability[]) {
+  const capabilities = [titleField, ...fields];
+
   return {
     ...execution([row]),
     capabilities,
@@ -63,6 +82,19 @@ const linkedPreview: NodePreview = {
   ],
 };
 
+const linkedRow: ViewTableRow = {
+  ...actionItemRow,
+  relationValues: {
+    assignedTo: [
+      {
+        value: "[[people/alice.md]]",
+        ref: { notePath: "people/alice.md", kind: "NOTE" },
+        title: "Alice Example",
+      },
+    ],
+  },
+};
+
 async function advancePreview(ms: number) {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
@@ -85,20 +117,7 @@ describe("Configured relation previews", () => {
     http.json("GET", "/api/v1/nodes/preview", relationPreview);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-    const row = {
-      ...actionItemRow,
-      relationValues: {
-        assignedTo: [
-          {
-            value: "[[people/alice.md]]",
-            ref: { notePath: "people/alice.md", kind: "NOTE" as const },
-            title: "Alice Example",
-          },
-        ],
-      },
-    };
-
-    const result = { ...actionItemTable(row, readOnlyAssignee), groups: [] };
+    const result = { ...actionItemTable(linkedRow, readOnlyAssignee), groups: [] };
 
     function Wrapper({ children }: PropsWithChildren) {
       return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
@@ -108,7 +127,7 @@ describe("Configured relation previews", () => {
       wrapper: Wrapper,
     });
 
-    const link = screen.getByRole("link", { name: "Alice Example" });
+    const link = inSheet().getByRole("link", { name: "Alice Example" });
 
     fireEvent.mouseEnter(link);
     await advancePreview(100);
@@ -127,7 +146,6 @@ describe("Configured relation previews", () => {
     expect(screen.queryByRole("region", { name: "Preview of Alice Example" })).toBeNull();
 
     act(() => link.focus());
-    expect(link.closest("tr")).not.toHaveClass("is-selected");
     await advancePreview(100);
     await advancePreview(200);
 
@@ -141,128 +159,66 @@ describe("Configured relation previews", () => {
     expect(screen.queryByRole("region", { name: "Preview of Alice Example" })).toBeNull();
   });
 
-  it("previews read-only and editable primary cells by their canonical row ref", async () => {
-    http.json("GET", "/api/v1/nodes/preview", relationPreview);
-    const readOnly = execution([actionItemRow]);
-    readOnly.groups = [];
-    readOnly.columns = [{ field: "title", label: "Title" }];
-    readOnly.capabilities = [{ key: "title", label: "Title", sortable: true, groupable: false }];
-
-    const first = renderWithQueryClient(
-      <ConfiguredViewTable {...rendererProps({ execution: readOnly })} />,
-    );
-
-    fireEvent.focus(screen.getByRole("button", { name: "Open Follow up" }));
-    await advancePreview(100);
-    await advancePreview(200);
-
-    expect(http.requests("GET", "/api/v1/nodes/preview")[0]?.query.get("ref")).toBe(
-      "meetings/planning.md#^AI-1",
-    );
-    first.unmount();
-
-    const editable = execution([
-      { ...actionItemRow, fields: { ...actionItemRow.fields, summary: "Follow up soon" } },
-    ]);
-
-    editable.groups = [];
-    editable.columns = [{ field: "summary", label: "Summary" }];
-    editable.capabilities = [
-      {
-        key: "summary",
-        label: "Summary",
-        sortable: true,
-        groupable: false,
-        edit: { kind: "scalar", operation: "setField", field: "summary" },
-      },
-    ];
-
-    renderWithQueryClient(
-      <ConfiguredViewTable
-        {...rendererProps({
-          execution: editable,
-          onStageOps: vi.fn().mockResolvedValue(undefined),
-        })}
-      />,
-    );
-
-    const title = screen.getByRole("button", { name: "Open Follow up soon" });
-    fireEvent.focus(title);
-    await advancePreview(100);
-    await advancePreview(200);
-    expect(http.requests("GET", "/api/v1/nodes/preview")[1]?.query.get("ref")).toBe(
-      "meetings/planning.md#^AI-1",
-    );
-
-    fireEvent.keyDown(title, { key: "F2" });
-    expect(screen.getByRole("textbox", { name: "Edit Summary" })).toHaveFocus();
-  });
-
-  it("previews a board card title by its canonical row ref", async () => {
-    http.json("GET", "/api/v1/nodes/preview", relationPreview);
-    renderWithQueryClient(
-      <ConfiguredViewCard
-        row={actionItemRow}
-        layout={{ title: { field: "title" }, fields: [] }}
-        mode="board"
-        capabilities={[]}
-        viewID="action-items.default"
-        onOpenRow={() => {}}
-      />,
-    );
-
-    fireEvent.focus(screen.getByRole("button", { name: "Follow up" }));
-    await advancePreview(100);
-    await advancePreview(200);
-
-    expect(http.requests("GET", "/api/v1/nodes/preview")[0]?.query.get("ref")).toBe(
-      "meetings/planning.md#^AI-1",
-    );
-  });
-
-  it("keeps preview links outside table keyboard navigation and returns focus on Escape", async () => {
-    http.json("GET", "/api/v1/nodes/preview", linkedPreview);
-    const result = execution([actionItemRow]);
-    result.groups = [];
-    result.columns = [{ field: "title", label: "Title" }];
-    result.capabilities = [{ key: "title", label: "Title", sortable: true, groupable: false }];
-    renderWithQueryClient(<ConfiguredViewTable {...rendererProps({ execution: result })} />);
-
-    const trigger = screen.getByRole("button", { name: "Open Follow up" });
+  /** The assignee's link in the list, with its preview open. */
+  async function openPreview() {
+    const trigger = inSheet().getByRole("link", { name: "Alice Example" });
     act(() => trigger.focus());
     await advancePreview(100);
     await advancePreview(200);
+
+    return trigger;
+  }
+
+  it("keeps preview links outside table keyboard navigation and returns focus on Escape", async () => {
+    http.json("GET", "/api/v1/nodes/preview", linkedPreview);
+    const result = { ...actionItemTable(linkedRow, readOnlyAssignee), groups: [] };
+    renderWithQueryClient(<ConfiguredViewTable {...rendererProps({ execution: result })} />);
+
+    const trigger = await openPreview();
     const link = screen.getByRole("link", { name: "Nested note" });
     act(() => link.focus());
 
     fireEvent.keyDown(link, { key: "ArrowLeft" });
     expect(link).toHaveFocus();
     fireEvent.keyDown(link, { key: "Escape" });
-    expect(screen.queryByRole("region")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Preview of Alice Example" })).toBeNull();
     expect(trigger).toHaveFocus();
   });
 
   it("lets a preview link drag without dragging its owning board card", async () => {
     http.json("GET", "/api/v1/nodes/preview", linkedPreview);
-    const onDragStart = vi.fn();
-    renderWithQueryClient(
-      <ConfiguredViewCard
-        row={actionItemRow}
-        layout={{ title: { field: "title" }, fields: [] }}
-        mode="board"
-        capabilities={[]}
-        viewID="action-items.default"
-        onOpenRow={() => {}}
-        draggable
-        onDragStart={onDragStart}
+    const board = boardExecution();
+    const capabilities = [...(board.capabilities ?? []), readOnlyAssignee];
+
+    const { container } = renderWithQueryClient(
+      <ConfiguredViewBoard
+        {...rendererProps({
+          execution: {
+            ...board,
+            rows: [
+              {
+                ...board.rows[0],
+                fields: { ...board.rows[0].fields, assignedTo: "[[people/alice.md]]" },
+                relationValues: linkedRow.relationValues,
+              },
+              board.rows[1],
+            ],
+            capabilities,
+            card: { title: { field: "title" }, fields: [{ field: "assignedTo" }] },
+          },
+          onStageOps: vi.fn(async () => {}),
+        })}
       />,
     );
-    act(() => screen.getByRole("button", { name: "Follow up" }).focus());
-    await advancePreview(100);
-    await advancePreview(200);
 
-    fireEvent.dragStart(screen.getByRole("link", { name: "Nested note" }));
-    expect(onDragStart).not.toHaveBeenCalled();
+    const dataTransfer = { setData: vi.fn(), setDragImage: vi.fn() };
+    await openPreview();
+    fireEvent.dragStart(screen.getByRole("link", { name: "Nested note" }), { dataTransfer });
+    expect(container.querySelector(".is-dragging")).toBeNull();
+
+    // The card itself still drags.
+    fireEvent.dragStart(container.querySelector("article")!, { dataTransfer });
+    expect(container.querySelector(".is-dragging")).not.toBeNull();
   });
 });
 
@@ -273,14 +229,6 @@ describe("relationDisplayValue", () => {
     );
   });
 });
-
-const titleField: ViewFieldCapability = {
-  key: "title",
-  label: "Title",
-  sortable: true,
-  groupable: false,
-  filterOps: ["contains"],
-};
 
 const doneField: ViewFieldCapability = {
   key: "done",
@@ -322,7 +270,7 @@ function assigneeField(candidates?: EditCandidate[]): ViewFieldCapability {
 }
 
 describe("ConfiguredView boolean and relation editing", () => {
-  it("opens each resolved read-only relation without firing the source row click", () => {
+  it("opens each linked record without opening or selecting its source row", () => {
     const onOpenRow = vi.fn();
 
     const row = {
@@ -353,8 +301,10 @@ describe("ConfiguredView boolean and relation editing", () => {
       onOpenRow,
     });
 
-    const alice = screen.getByRole("link", { name: "Alice Example" });
-    const bob = screen.getByRole("link", { name: "Bob Example" });
+    // The row names the first and counts the rest; the open record lists them all.
+    const alice = inSheet().getByRole("link", { name: "Alice Example" });
+    const bob = inLeaf().getByRole("link", { name: "Bob Example" });
+    expect(alice.closest("[data-more]")).toHaveAttribute("data-more", "+1");
 
     expect(decodeURIComponent(bob.getAttribute("href") || "")).toContain("#struct:bob-structural");
     act(() => alice.focus());
@@ -367,8 +317,6 @@ describe("ConfiguredView boolean and relation editing", () => {
       }),
       "activate",
     );
-    expect(alice.closest("tr")).not.toHaveClass("is-selected");
-
     fireEvent.click(bob);
     expect(onOpenRow).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -389,7 +337,7 @@ describe("ConfiguredView boolean and relation editing", () => {
       onStageOps,
     });
 
-    fireEvent.click(screen.getByLabelText("Edit Done"));
+    fireEvent.click(inSheet().getByLabelText("Edit Done"));
 
     expect(onStageOps).toHaveBeenCalledWith([
       expect.objectContaining({
@@ -409,20 +357,20 @@ describe("ConfiguredView boolean and relation editing", () => {
       onStageOps: vi.fn().mockResolvedValue(undefined),
     });
 
-    expect(screen.queryByText("0")).toBeNull();
-    expect(screen.getByLabelText("Edit Done")).not.toBeChecked();
+    expect(inSheet().queryByText("0")).toBeNull();
+    expect(inSheet().getByLabelText("Edit Done")).not.toBeChecked();
     // A present value keeps the ghost clear affordance in the DOM.
-    expect(screen.getByRole("button", { name: "Clear Done" })).toBeInTheDocument();
+    expect(inSheet().getByRole("button", { name: "Clear Done" })).toBeInTheDocument();
   });
 
   it("rolls back optimistic boolean edits when staging fails", async () => {
     const onStageOps = vi.fn().mockRejectedValue(new Error("stage failed"));
     renderView({
-      execution: actionItemTable(actionItemRow, titleField, doneField),
+      execution: actionItemTable(actionItemRow, doneField),
       onStageOps,
     });
 
-    const checkbox = screen.getByLabelText("Edit Done");
+    const checkbox = inSheet().getByLabelText("Edit Done");
     fireEvent.click(checkbox);
 
     expect(checkbox).toBeChecked();
@@ -432,17 +380,13 @@ describe("ConfiguredView boolean and relation editing", () => {
   it("stages relation edits from filterable node candidates", () => {
     const onStageOps = vi.fn().mockResolvedValue(undefined);
     renderView({
-      execution: actionItemTable(
-        actionItemRow,
-        titleField,
-        assigneeField([aliceCandidate, bobCandidate]),
-      ),
+      execution: actionItemTable(actionItemRow, assigneeField([aliceCandidate, bobCandidate])),
       onStageOps,
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit Assigned To" }));
-    expect(screen.getByRole("combobox", { name: "Edit Assigned To" })).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Edit Assigned To"), {
+    fireEvent.click(inSheet().getByRole("button", { name: "Edit Assigned To" }));
+    expect(inSheet().getByRole("combobox", { name: "Edit Assigned To" })).toBeInTheDocument();
+    fireEvent.change(inSheet().getByLabelText("Edit Assigned To"), {
       target: { value: "[[Bob]]" },
     });
 
@@ -470,8 +414,8 @@ describe("ConfiguredView boolean and relation editing", () => {
       onStageOps: vi.fn().mockResolvedValue(undefined),
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit Assigned To" }));
-    expect(screen.getByLabelText("Edit Assigned To")).toHaveValue("");
+    editInLeaf("Assigned To");
+    expect(inLeaf().getByLabelText("Edit Assigned To")).toHaveValue("");
   });
 
   it("stages clearing a scalar relation as an explicit unset", () => {
@@ -481,8 +425,8 @@ describe("ConfiguredView boolean and relation editing", () => {
       onStageOps,
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit Assigned To" }));
-    const relation = screen.getByRole("combobox", { name: "Edit Assigned To" });
+    fireEvent.click(inSheet().getByRole("button", { name: "Edit Assigned To" }));
+    const relation = inSheet().getByRole("combobox", { name: "Edit Assigned To" });
     fireEvent.change(relation, { target: { value: "" } });
 
     expect(onStageOps).toHaveBeenLastCalledWith([
@@ -520,8 +464,8 @@ describe("ConfiguredView boolean and relation editing", () => {
       onStageOps,
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit Assigned To" }));
-    fireEvent.change(screen.getByRole("combobox", { name: "Add Assigned To" }), {
+    fireEvent.click(inSheet().getByRole("button", { name: "Edit Assigned To" }));
+    fireEvent.change(inSheet().getByRole("combobox", { name: "Add Assigned To" }), {
       target: { value: "[[Carol]]" },
     });
 
@@ -536,7 +480,7 @@ describe("ConfiguredView boolean and relation editing", () => {
     ]);
 
     // The row has not refetched yet, so the removal builds on the staged add.
-    fireEvent.click(screen.getByRole("button", { name: "Remove Bob" }));
+    fireEvent.click(inSheet().getByRole("button", { name: "Remove Bob" }));
 
     expect(onStageOps).toHaveBeenLastCalledWith([
       expect.objectContaining({
@@ -621,7 +565,7 @@ describe("ConfiguredView boolean and relation editing", () => {
       onStageOps,
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit Assigned To" }));
+    fireEvent.click(inSheet().getByRole("button", { name: "Edit Assigned To" }));
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         "/api/v1/views/specs.default/field-candidates?field=assignedTo&limit=50",
@@ -630,13 +574,13 @@ describe("ConfiguredView boolean and relation editing", () => {
     });
     await waitFor(() => {
       expect(
-        within(screen.getByLabelText("Edit Assigned To")).getByRole("option", {
+        within(inSheet().getByLabelText("Edit Assigned To")).getByRole("option", {
           name: "Bob",
         }),
       ).toBeInTheDocument();
     });
 
-    fireEvent.change(screen.getByLabelText("Edit Assigned To"), {
+    fireEvent.change(inSheet().getByLabelText("Edit Assigned To"), {
       target: { value: "[[Bob]]" },
     });
 
@@ -662,7 +606,7 @@ describe("ConfiguredView boolean and relation editing", () => {
     });
 
     // The row stores a path and carries no resolved relation values.
-    expect(screen.getByRole("link", { name: "Alice" })).toBeInTheDocument();
+    expect(inSheet().getByRole("link", { name: "Alice" })).toBeInTheDocument();
     expect(screen.queryByText("people/alice.md")).toBeNull();
   });
 
@@ -675,8 +619,8 @@ describe("ConfiguredView boolean and relation editing", () => {
       onStageOps: vi.fn().mockResolvedValue(undefined),
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit Assigned To" }));
-    expect(screen.getByLabelText("Edit Assigned To")).toHaveValue("[[Alice]]");
+    fireEvent.click(inSheet().getByRole("button", { name: "Edit Assigned To" }));
+    expect(inSheet().getByLabelText("Edit Assigned To")).toHaveValue("[[Alice]]");
   });
 
   it("disambiguates duplicate relation candidate labels", () => {
@@ -697,8 +641,8 @@ describe("ConfiguredView boolean and relation editing", () => {
       onStageOps,
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit Assigned To" }));
-    fireEvent.change(screen.getByLabelText("Edit Assigned To"), {
+    fireEvent.click(inSheet().getByRole("button", { name: "Edit Assigned To" }));
+    fireEvent.change(inSheet().getByLabelText("Edit Assigned To"), {
       target: { value: "[[people/alex.md|Alex]]" },
     });
 

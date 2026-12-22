@@ -124,7 +124,7 @@ What the reader gets:
 </Leaf>
 ```
 
-**`LeafAction`** is an action with its label and a key. The key works anywhere in the list, so give `Enter` to the one that opens the record. **`Ask`** takes the record to Rhizome chat as a draft, or copies the request where there is no chat. Use one for each leaf, instead of a `SendToChatButton` on every row.
+**`LeafAction`** is an action with its label and a key. The key works anywhere in the list, so give `Enter` to the one that opens the record. **`Ask`** takes the record to Rhizome chat as a draft, or copies the request where there is no chat. Use one for each leaf, instead of a `SendToChatButton` on every row. For a request that is the record's main action, such as "Approve", give it a `label`, an `icon`, and `end={false}`. Set `shortcut={null}` on a page without a list, where no key works.
 
 **`Answer`** goes above the column head when recorded data gives a verdict: the verdict, then the fact that qualifies it. Never a score, and never a row of figures. `after` adds a line under it, and `action` a button at its end, such as "Check again". The Ledger's `foot` is one line under the list, level with the leaf's actions.
 
@@ -136,6 +136,19 @@ What the reader gets:
 
 ```tsx
 {rows.length === 0 && <Empty title="No open decisions">Decisions an effort leaves open appear here. The last one closed on {lastClosed}.</Empty>}
+```
+
+**`RecordLedger`** is a record's own page: a `Masthead` over a `Ledger` of the record's parts, with the open part in the leaf. It takes every `Ledger` prop and `masthead`. The masthead holds `kind`, `title`, the answer as its children, up to six short `facts`, and an optional `figure` across the page, such as a bar of stages. On a narrow page it scrolls away with the list.
+
+```tsx
+<RecordLedger
+  masthead={
+    <Masthead kind="Effort" title={effort.name} facts={[{ label: "Status", value: effort.status }]}>
+      <p><b>Landed 3 days ago.</b> Two checks still wait.</p>
+    </Masthead>
+  }
+  label="Parts of this effort" columns={[{ label: "Part" }]} selection={selection} leaf={leaf}
+>{rows}</RecordLedger>
 ```
 
 `status={sectionStatus(...)}` on the Ledger draws loading rows and a failed read with Retry. `partial` is a sentence for a read that came back incomplete, above the rows that did arrive; pass `onRetry` with it. Check `typedRootCoverage(data)` before you say there is nothing.

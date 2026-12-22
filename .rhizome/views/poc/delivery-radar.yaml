@@ -1,7 +1,7 @@
 apiVersion: rhizome.view.v1
 id: poc.delivery-radar
 name: Delivery Radar
-description: Proof-of-concept custom view. Efforts by status beside the spec pipeline.
+description: Efforts by status with the open one beside them, and the spec pipeline under the list.
 source:
   kind: custom
   entry: delivery-radar.tsx
@@ -9,3 +9,6 @@ mount:
   kind: standalone
   group: Custom
   order: 20
+params:
+  - name: effort
+    kind: string

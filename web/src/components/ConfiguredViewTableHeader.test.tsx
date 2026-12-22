@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { ConfiguredViewTableHeader } from "./ConfiguredViewTableHeader";
+import { ConfiguredColumnHead } from "./ConfiguredViewTableHeader";
 
 it("numbers visible sort keys consecutively and names the complete order", () => {
   const props = {
@@ -14,27 +14,31 @@ it("numbers visible sort keys consecutively and names the complete order", () =>
       { field: "due", direction: "asc" as const },
       { field: "source", direction: "asc" as const },
     ],
+    sortable: true,
     onSort: vi.fn(),
-    primaryColumnIndex: 0,
-    allChecked: false,
-    onToggleAll: vi.fn(),
   };
 
-  const { container, rerender } = render(
-    <table>
-      <ConfiguredViewTableHeader {...props} columns={[{ field: "due" }, { field: "source" }]} />
-    </table>,
+  const heads = (fields: string[]) => (
+    <>
+      {fields.map((field) => (
+        <ConfiguredColumnHead
+          key={field}
+          {...props}
+          column={{ field }}
+          label={field}
+          shownFields={fields}
+        />
+      ))}
+    </>
   );
+
+  const { container, rerender } = render(heads(["due", "source"]));
 
   expect(
     [...container.querySelectorAll(".configured-view__sort-rank")].map((el) => el.textContent),
   ).toEqual(["1", "2"]);
   expect(screen.getAllByTitle("Sorted by Status, then Due, then Source")).toHaveLength(2);
 
-  rerender(
-    <table>
-      <ConfiguredViewTableHeader {...props} columns={[{ field: "due" }]} />
-    </table>,
-  );
+  rerender(heads(["due"]));
   expect(container.querySelector(".configured-view__sort-rank")).toBeNull();
 });

@@ -3,6 +3,14 @@
 ## [Unreleased]
 
 - Rhizome's views have a new design. Pages that list records show the list on a faint sheet with the open record beside it, so you can read one record after another without losing your place. J, K, and the arrow keys move through the list, Enter opens the full record, and Escape returns to the list. The record's pane has a width you can drag, and in a narrow window it becomes a page over the list with a Back button.
+- All notes opens on one list: what needs a look, where you left off, what changed, and every type and folder, with the open note beside it. Briefing, Overview, Trace, and Sections work the same way. Each Briefing starts with the answer, and a group opens on its Briefing only when two or more of its types hold notes.
+- Notes, and the records inside them, read as one page. Each fact shows once, fields with nothing in them share one line, and metadata such as `assignee::` reads as words. A story or an action item opens beside the note's other records.
+- Problems, Changes, and Search show the selected item beside the list, code results included. In Search, click to select and press Enter to open.
+- Agentic Engineering pages are rebuilt. A spec or an effort opens with where it stands, an effort follows its delivery stages, and every list works from the keyboard. The sidebar panel shows what is in hand.
+- Tasks opens with what needs you, and a task's runs, conversation, and settings are tabs. A new **All chats** page lists every chat with its last question and answer. Ontology has a list of types beside the map, and Explorer shows source with line numbers.
+- Compounding is one review list, with the evidence beside each proposal. Action Items keeps due dates in view on a phone, and Uncovered Requirements starts with the accepted and candidate requirements that no criterion covers.
+- Tables, cards, and boards share one design, with the open record beside the list. Long lists answer the keyboard about three times faster, records name their note by its title, and board columns follow the order a schema gives with `@view(order:)`.
+- In GraphQL, the response no longer covers the Run button when Docs or History is open in a narrow window. Page titles no longer disappear when your system reduces motion.
 - Status marks are simpler: finished records have a quiet check instead of a green dot, so the ones that need you stand out.
 - Custom views can use the same list, record, mark, and sidebar panel parts from `@rhizome/kit`: `Ledger`, `Band`, `Row`, `Leaf`, `Ask`, `Mark`, `Panel`, `useLedgerSelection`, and more. The `rhizome` skill installed by `rzm init` has an example of each. `setViewParams` also takes `{ replace: true }` to change a param without adding a step to Back.
 

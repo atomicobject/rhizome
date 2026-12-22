@@ -10,6 +10,8 @@ import { InLeaf, SectionBody, type SectionStatus } from "./section";
 export type LeafFact = { label: ReactNode; value: ReactNode; count?: number };
 
 export type LeafProps = {
+  /** A picture over the record, from edge to edge, such as a map with the record marked on it. */
+  cover?: ReactNode;
   /** What the record is, in one quiet line: a type dot, its type, its id. */
   kind?: ReactNode;
   /** The end of that line, such as "Changed Dec 17". */
@@ -46,6 +48,7 @@ export const isBlank = (value: ReactNode) =>
 
 /** The open record: what it is, its title, its lead, its facts, then its sections, over its actions. */
 export function Leaf({
+  cover,
   kind,
   aside,
   title,
@@ -67,6 +70,7 @@ export function Leaf({
   return (
     <article className={clsx("rz-leaf", className)} aria-labelledby={id} data-rhizome-cite={cite}>
       <div className="rz-leaf-scroll">
+        {cover && <div className="rz-leaf-cover">{cover}</div>}
         <div className="rz-leaf-body">
           {(kind || aside) && (
             <div className="rz-leaf-kind">

@@ -1,13 +1,11 @@
-// How the All notes Briefing lays out validation findings and recent notes. Pure.
+// How the All notes Briefing lays out validation findings. Pure.
 //
 // - issueSections(groups): issue groups by check and code, most findings
 //   first, each split into the variants worth naming and the rest folded.
 // - issueLead(sections, total): the sentence that names the largest case, and
 //   the case a reader should review first.
-// - recentGroups(notes, labels): the newest notes by type, with small types
-//   folded into one "other notes" row.
 import { issueKind } from "./issue-text.ts";
-import type { IssueGroup, RecentNote } from "./workspace-activity.ts";
+import type { IssueGroup } from "./workspace-activity.ts";
 
 /** Variants named before the rest fold into one row. */
 export const LEADERS = 3;
@@ -161,47 +159,4 @@ export function issueLead(sections: readonly IssueSection[], total: number): Iss
 /** "a, b and c". */
 export function listWords(words: readonly string[]) {
   return words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0];
-}
-
-export type RecentGroup = {
-  key: string;
-  /** The type the notes share; null for the row of other notes. */
-  type: string | null;
-  notes: RecentNote[];
-};
-
-/** Notes of one type this many or more among the newest get their own row. */
-export const RECENT_TYPE_ROW = 3;
-
-/**
- * The newest notes by type, in order of each type's newest note; types with
- * fewer than `RECENT_TYPE_ROW` notes share one row at the end. With no type
- * large enough, returns null and the notes list one by one.
- */
-export function recentGroups(notes: readonly RecentNote[]): RecentGroup[] | null {
-  const byType = new Map<string, RecentNote[]>();
-
-  for (const note of notes) {
-    const key = note.type ?? "";
-    byType.set(key, [...(byType.get(key) ?? []), note]);
-  }
-
-  const rows: RecentGroup[] = [];
-  const other: RecentNote[] = [];
-
-  for (const [type, list] of byType) {
-    if (type && list.length >= RECENT_TYPE_ROW) rows.push({ key: type, type, notes: list });
-    else other.push(...list);
-  }
-
-  if (!rows.length) return null;
-
-  if (other.length)
-    rows.push({
-      key: "",
-      type: null,
-      notes: other.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)),
-    });
-
-  return rows;
 }

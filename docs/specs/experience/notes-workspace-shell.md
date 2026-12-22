@@ -3,7 +3,7 @@ type: ExperienceSpec
 summary: "Defines the Notes workspace shell: retained note tabs, one replaceable collection/view/search page, note-browser rails, Structure/Markdown modes, and a graph-dominant Home whose type selection dims rather than filters."
 id: SPEC-0090
 spec-status: active
-last-updated: 2026-11-06
+last-updated: 2026-12-21
 last-verified: 2026-11-04
 aliases:
   - SPEC-0090
@@ -94,7 +94,7 @@ Amended by [[workbench-sidebar|SPEC-0128]] on 2026-10-26. The sidebar is the sha
 - status:: satisfied
 
 Amended by [[workbench-redesign|SPEC-0126]] on 2026-10-25. The right rail is the workspace's one right pane:
-- **Content:** for a note tab it shows Info, Outline, and Graph as before. For a collection view it shows the selected record, and it stays closed while no row is selected, which replaces AC5's disabled tabs on Home.
+- **Content:** for a note tab it shows Info, Graph, and Chat. Amended 2026-12-21: Outline is no longer a tab; Info starts with the note's sections under "On this page", which replaces that part of AC1. For a collection view it shows the selected record, and it stays closed while no row is selected, which replaces AC5's disabled tabs on Home.
 - **Open and closed:** it closes fully instead of collapsing to a strip, which replaces AC2's strip. `]` or the tab row's toggle opens it again. Below 1200px it starts closed and opens over the content.
 - **Width:** it resizes between 280 and 560px, and its width and closed state persist per browser.
 
@@ -111,6 +111,11 @@ Amended by [[workbench-redesign|SPEC-0126]] on 2026-10-25. The right rail is the
 - id:: ^SPEC-0090-US5
 - summary:: Read a typed note in structural view by default, move between sections with tabs, and drill into a section or embedded node inside the same tab with a breadcrumb back.
 - status:: satisfied
+
+Amended by [[workbench-redesign|SPEC-0126]] on 2026-12-21:
+- **Page switch:** the note's pages (its own presentation, Structure, Markdown) and its tools sit at the end of the open-notes line, which replaces the note header in AC2.
+- **Parent:** the head of a section or record names the record or note it is part of, and that name leads back to it. It replaces the breadcrumb in AC3.
+- **Records:** a record inside a note opens on a leaf, beside a list of the note's other records of its type. On a narrow page the record comes first and Back shows the list.
 
 #### Acceptance Criteria
 
@@ -169,5 +174,7 @@ Superseded for the All notes page by [[scope-overview|SPEC-0117]], which replace
 - Should tab persistence use `sessionStorage` (per browser tab) or `localStorage` (per vault across windows)? Proposed answer: `sessionStorage`, so two windows of the same vault keep independent tab sets.
 
 ## Change record
+
+2026-12-21: A note and a record inside it read as one page: one head, each fact once, then the body. US4 and US5 carry the amendments.
 
 2026-11-04: Reconciled one replaceable page beside retained notes and the tab strip appearing only while a note is open. Evidence: `1f1d0c9b..d91cd828` and `DESIGN.md` in [[docs/efforts/2026-11-04-15-30-workbench-design-hill-climb|Workbench design hill-climb]], opened retroactively at closure.

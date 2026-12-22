@@ -1,7 +1,16 @@
-// Work (SPEC-0143 US2, US3): efforts in flight across branches and pull requests, the checks
-// people owe on landed work, and what shipped by week and release.
-import { useEffect } from "react";
-import { Section, sectionStatus, useMarkReady, useViewParams } from "@rhizome/kit";
+// Work (SPEC-0143 US2, US3): efforts in flight across branches and pull requests, the checks people
+// owe on landed work, and what shipped by week and release.
+import { useEffect, type ReactNode } from "react";
+import {
+  Band,
+  Empty,
+  Ledger,
+  Row,
+  sectionStatus,
+  useMarkReady,
+  usePageNavigation,
+  useViewParams,
+} from "@rhizome/kit";
 import {
   cadence,
   isChange,
@@ -9,63 +18,85 @@ import {
   personMatches,
   quietBranch,
   reviewState,
+  statusOnDefault,
 } from "./lib/model.mjs";
-import { useCurrentUser, useDelivery } from "./data.tsx";
-import { FLIGHT, FlightList, flightRows } from "./inflight.tsx";
+import { useCurrentUser, useDelivery, type Context } from "./data.tsx";
+import { FLIGHT, effortState, flightRows, type FlightRow } from "./inflight.tsx";
+import { EffortLeaf } from "./leaves.tsx";
 import { OwedTab } from "./owed.tsx";
 import { ShippedTab } from "./river.tsx";
 import {
-  About,
-  AreaHeader,
-  AreaTabs,
-  Notices,
+  EffortMark,
   Page,
-  VIEW,
-  ViewLink,
+  RECORD,
+  StageTrack,
+  day,
   plural,
+  useHeaderLine,
+  useOpenEffort,
   useTab,
+  type HeaderAction,
+  useOpenRow,
+  noticeOf,
 } from "./parts.tsx";
 
-export function WorkArea() {
-  const { ctx, query, notices } = useDelivery({ live: true, history: true });
+const EFFORT_COLUMNS = (label: ReactNode, date: string) => [
+  { label },
+  { label: "Pull request", width: "96px", narrow: "hide" as const },
+  { label: "Stage", width: "104px", narrow: "hide" as const },
+  { label: date, width: "64px", align: "end" as const },
+];
+
+/** An effort's row: its mark, its name, its pull request, its eight stages, and a date. */
+function effortCells(ctx: Context, effort: FlightRow["effort"]) {
+  const { entry, position, gates, landedAt } = effortState(ctx, effort);
+  const pr = entry?.ref.pr;
+  return {
+    mark: <EffortMark position={position} />,
+    pr: pr ? `#${pr.number}${pr.isDraft ? " draft" : ""}` : null,
+    track: <StageTrack gates={gates} />,
+    date: day(landedAt ?? entry?.ref.tipDate ?? effort.createdAt),
+  };
+}
+
+/** The bands of work in flight; a branch with no commit for a week, or a plan not begun, is on its own. */
+const BANDS = [
+  ...FLIGHT.slice(0, 2).map((f) => ({ ...f, quiet: false, note: "" })),
+  { key: "on-branch", label: "Quiet on a branch", quiet: true, note: "no commit for a week" },
+  { ...FLIGHT[2], quiet: false, note: "on the default branch, not closed" },
+  { key: "landed-open", label: "Planned", quiet: true, note: "" },
+];
+
+function InFlight({
+  ctx,
+  rows,
+  partial,
+}: {
+  ctx: Context;
+  rows: FlightRow[];
+  partial?: ReactNode;
+}) {
   const params = useViewParams();
-  const markReady = useMarkReady();
-  useEffect(() => {
-    if (ctx) markReady();
-  }, [ctx, markReady]);
-  const flights = ctx ? flightRows(ctx) : [];
-  const owed = ctx ? owedChecks(ctx).length : 0;
-  const owedRead = ctx?.reads.owed ?? true;
-  const landed = ctx ? cadence(ctx).landed : 0;
-  const tabs = [
-    { value: "inflight", label: "In flight", count: flights.length },
-    { value: "owed", label: "Owed checks", count: owedRead ? owed : undefined },
-    { value: "shipped", label: "Shipped", count: landed },
-  ];
-  const none = ctx && !ctx.efforts.length;
-  const tab = useTab(tabs);
-  const owedTab = tab === "owed";
-  // Home's rolled-up rows count the user's and unowned efforts, and open their list with who=mine.
-  const mineOnly = tab === "inflight" && params.who === "mine";
-  const user = useCurrentUser(owedTab || mineOnly);
+  const nav = usePageNavigation();
+  const openTo = useOpenEffort();
+  // Home's rolled-up rows open the efforts they counted, each by the same rule as its count.
+  const mine = params.who === "mine";
+  const user = useCurrentUser(mine);
   const position = typeof params.position === "string" ? params.position : null;
-  // Home's ready and not-ready rows open the pull requests they counted, read by the same rule.
   const state = params.state === "ready" || params.state === "blocked" ? params.state : null;
-  // Home's quiet-branch row opens the branches it counted, by the same rule.
   const quiet = params.quiet === "true";
-  // Home's Waiting on you opens the branches and pull requests it counted, leaving out landed work.
   const changes = params.changes === "true";
-  const reviewed = (r: (typeof flights)[number]) => {
-    const read = ctx ? reviewState(r.effort, ctx) : null;
+  const reviewed = (r: FlightRow) => {
+    const read = reviewState(r.effort, ctx);
     return read ? (read.blockers.length ? "blocked" : "ready") : null;
   };
-  const shown = flights.filter(
+  const shown = rows.filter(
     (r) =>
       (!position || r.position.key === position) &&
       (!state || reviewed(r) === state) &&
-      (!quiet || (ctx !== null && quietBranch(r.effort, ctx))) &&
+      (!quiet || quietBranch(r.effort, ctx)) &&
       (!changes || isChange(r.position.key)) &&
-      (!mineOnly || personMatches(r.effort.owner, user?.path ?? null)),
+      (!mine || personMatches(r.effort.owner, user?.path ?? null)),
   );
   const showing = state
     ? state === "ready"
@@ -77,68 +108,160 @@ export function WorkArea() {
         ? "branches and pull requests"
         : position
           ? (FLIGHT.find((f) => f.key === position)?.label.toLowerCase() ?? position)
-          : mineOnly
+          : mine
             ? "efforts in flight"
             : null;
-  const owner = mineOnly ? `, owned by ${user?.name ?? "you"} or no one,` : "";
+  const bands = BANDS.map((b) => ({
+    ...b,
+    rows: shown.filter(
+      (r) =>
+        r.position.key === b.key &&
+        (b.key === "on-branch"
+          ? quietBranch(r.effort, ctx) === b.quiet
+          : b.key !== "landed-open" || (statusOnDefault(r.effort, ctx) === "planned") === b.quiet),
+    ),
+  })).filter((b) => b.rows.length);
+  const selection = useOpenRow({
+    ids: bands.flatMap((b) => b.rows.map((r) => r.effort.path)),
+    param: RECORD,
+  });
+  const open = shown.find((r) => r.effort.path === selection.selected);
+  const all = () =>
+    nav.setViewParams({ position: null, state: null, quiet: null, changes: null, who: null });
   return (
-    <Page>
-      <AreaHeader title="Work">
-        {ctx && (
+    <Ledger
+      label="Efforts in flight"
+      what="efforts"
+      partial={partial}
+      columns={EFFORT_COLUMNS(
+        showing ? (
           <>
-            <ViewLink view={VIEW.work} params={{ tab: "inflight" }}>
-              {flights.length} in flight
-            </ViewLink>
-            ,{" "}
-            <ViewLink view={VIEW.work} params={{ tab: "owed" }}>
-              {owedRead ? `${plural(owed, "check")} owed` : "owed checks not read"}
-            </ViewLink>
-            , and{" "}
-            <ViewLink view={VIEW.work} params={{ tab: "shipped" }}>
-              {plural(landed, "effort")} landed
-            </ViewLink>
-            .
+            Showing {showing}
+            {mine ? `, owned by ${user?.name ?? "you"} or no one,` : ""} only.{" "}
+            <button type="button" className="aed-text-button" onClick={all}>
+              Show all {rows.length}
+            </button>
           </>
-        )}
-      </AreaHeader>
-      {!none && <AreaTabs label="Work" tabs={tabs} value={tab} />}
-      <Notices items={notices} />
-      {!ctx ? (
-        <Section title="Efforts" status={sectionStatus(query)} what="efforts">
-          {() => null}
-        </Section>
-      ) : none ? (
-        <p className="aed-cap">No efforts yet. Efforts live under docs/efforts.</p>
+        ) : (
+          <>
+            <b>{plural(rows.length, "effort")}</b> in flight
+          </>
+        ),
+        "Changed",
+      )}
+      selection={selection}
+      leaf={open && <EffortLeaf ctx={ctx} effort={open.effort} user={user} />}
+    >
+      {bands.flatMap((b) => [
+        <Band key={b.label} title={b.label} count={b.rows.length} note={b.note} />,
+        ...b.rows.map((r) => {
+          const cells = effortCells(ctx, r.effort);
+          return (
+            <Row
+              key={r.effort.path}
+              id={r.effort.path}
+              title={r.effort.name}
+              mark={cells.mark}
+              {...openTo({ effort: r.effort, refName: r.refName, tip: r.tip })}
+            >
+              {cells.pr}
+              {cells.track}
+              {cells.date}
+            </Row>
+          );
+        }),
+      ])}
+      {!shown.length && (
+        <Empty title="No effort is in flight">
+          {rows.length
+            ? `None of the ${plural(rows.length, "effort")} in flight matches.`
+            : "An effort on a branch or in review shows here until its work lands."}
+        </Empty>
+      )}
+    </Ledger>
+  );
+}
+
+export function WorkArea() {
+  const { ctx, query, notices, pending } = useDelivery({ live: true, history: true });
+  const markReady = useMarkReady();
+  useEffect(() => {
+    if (ctx) markReady();
+  }, [ctx, markReady]);
+  const flights = ctx ? flightRows(ctx) : [];
+  const owedRead = ctx?.reads.owed ?? true;
+  const data = ctx ? cadence(ctx) : null;
+  const tabs = [
+    { value: "inflight", label: "In flight", count: flights.length },
+    {
+      value: "owed",
+      label: "Owed checks",
+      count: ctx && owedRead ? owedChecks(ctx).length : undefined,
+    },
+    { value: "shipped", label: "Shipped", count: data?.landed ?? 0 },
+  ];
+  const tab = useTab(tabs);
+  const user = useCurrentUser(tab === "owed");
+  const params = useViewParams();
+  const nav = usePageNavigation();
+  const mine = params.who !== "everyone";
+  const human = params.only === "you";
+  const byRelease = params.group === "release";
+  const none = ctx && !ctx.efforts.length;
+  const actions: HeaderAction[] = none
+    ? []
+    : tab === "owed"
+      ? [
+          ...(user
+            ? [
+                {
+                  id: "who",
+                  label: mine ? "Show everyone's" : "Show only mine",
+                  icon: "list-filter" as const,
+                  onSelect: () => nav.setViewParams({ who: mine ? "everyone" : null }),
+                },
+              ]
+            : []),
+          {
+            id: "only",
+            label: human ? "Show every kind" : "Only what needs a person",
+            icon: "list-filter" as const,
+            onSelect: () => nav.setViewParams({ only: human ? null : "you" }),
+          },
+        ]
+      : tab === "shipped" && data?.tags.length
+        ? [
+            {
+              id: "group",
+              label: byRelease ? "Group by week" : "Group by release",
+              icon: "list-filter" as const,
+              onSelect: () => nav.setViewParams({ group: byRelease ? null : "release" }),
+            },
+          ]
+        : [];
+  const line = useHeaderLine({ label: "Work", tabs: none ? [] : tabs, value: tab, actions });
+  const partial = noticeOf(...notices);
+  return (
+    <Page title="Work" line={line} pending={pending}>
+      {!ctx || none ? (
+        <Ledger
+          label="Efforts"
+          what="efforts"
+          columns={[{ label: "Effort" }]}
+          status={sectionStatus(query)}
+          partial={partial}
+        >
+          <Empty title="No effort yet">
+            An effort is one piece of work with a plan, a branch and a closure list. Efforts live
+            under docs/efforts, and each shows here from its first commit.
+          </Empty>
+        </Ledger>
       ) : tab === "inflight" ? (
-        <>
-          {showing && (
-            <p className="aed-filters">
-              Showing {showing}
-              {owner} only.{" "}
-              <ViewLink view={VIEW.work} params={{ tab: "inflight" }}>
-                Show all {flights.length}
-              </ViewLink>
-            </p>
-          )}
-          <p className="aed-cap">
-            Efforts on a branch, in review, or landed and still open.
-            <About>
-              Positions are exclusive and derived in order: in review, on a branch (quiet after
-              seven days without a commit), then landed and still open. Branches are compared with
-              the default branch by path, so a squash merge leaves nothing behind. The marks run
-              plan, change, then landing; a filled mark is met.
-            </About>
-          </p>
-          {shown.length ? (
-            <FlightList ctx={ctx} rows={shown} />
-          ) : (
-            <p className="aed-cap">No effort is in flight.</p>
-          )}
-        </>
-      ) : owedTab ? (
-        <OwedTab ctx={ctx} user={user} />
+        <InFlight ctx={ctx} rows={flights} partial={partial} />
+      ) : tab === "owed" ? (
+        <OwedTab ctx={ctx} user={user} partial={partial} />
       ) : (
-        <ShippedTab ctx={ctx} />
+        <ShippedTab ctx={ctx} partial={partial} />
       )}
     </Page>
   );

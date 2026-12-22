@@ -601,7 +601,7 @@
       },
       {
         "name": "The One Validation State Rule",
-        "body": "Clean validation uses the shared `ValidationCheck` green check-circle. A clean validation result reads \"✓ No validation issues\" in Briefings and \"✓ No issues\" on Problems (the Problems status line, Briefing, strips), once per screen, with the ✓ in `--success` and the words in `--success-ink` or ink. A result with problems reads as a count, \"3 issues\". Never \"No issues found\", \"0 issues\", \"Valid\", or a second clean badge on the same screen.",
+        "body": "Clean validation uses the shared `ValidationCheck` green check-circle. A clean validation result reads \"✓ No validation issues\" in Briefings and the answer sentence on Problems and Home (\"Nothing needs fixing.\"), once per screen, with the ✓ in `--success` and the words in `--success-ink` or ink. A result with problems reads as a count, \"3 issues\". Never \"No issues found\", \"0 issues\", \"Valid\", or a second clean badge on the same screen.",
         "section": "colors"
       },
       {
@@ -725,7 +725,7 @@
       "Do build every list of records from the Ledger, with one row style, one leaf, and one set of marks.",
       "Do put prose in the leaf, and let a long title clip in the list when the leaf shows it whole.",
       "Do keep supporting table columns fixed and let the title take the slack, with a 240px minimum.",
-      "Do cap note prose (540px in a 680px note column), and let every page of records fill the window to 1360px of ledger before it centres.",
+      "Do cap note prose (540px in a 660px note column), and let every page of records fill the window to 1360px of ledger before it centres.",
       "Do use Merriweather only for a note's name: its page title, its leaf title, and a band that is that note. Use Inter for UI, prose, numbers, and dates, and JetBrains Mono only for identifiers, paths, and code.",
       "Do read semantic tokens so every surface follows appearance and theme.",
       "Do pair colour with labels, icons, shape, or position for validation, graph state, risk, and status.",

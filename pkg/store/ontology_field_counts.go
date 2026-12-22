@@ -42,3 +42,26 @@ func (s *Store) OntologyFieldValueCounts(ctx context.Context, typeNames []string
 	}
 	return out, rows.Err()
 }
+
+// OntologyFieldFill counts the nodes of the given types and how many of them
+// carry a value for one ontology field, from the type and value indexes.
+func (s *Store) OntologyFieldFill(ctx context.Context, typeNames []string, fieldName string) (filled, total int, err error) {
+	typeNames = normalizeNonEmptyStrings(typeNames)
+	fieldName = strings.ToLower(strings.TrimSpace(fieldName))
+	if len(typeNames) == 0 || fieldName == "" {
+		return 0, 0, nil
+	}
+	names := make([]any, 0, len(typeNames))
+	for _, name := range typeNames {
+		names = append(names, name)
+	}
+	args := append(append(append([]any{}, names...), fieldName), names...)
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(typeNames)), ",")
+	err = s.db.QueryRowContext(ctx, fmt.Sprintf(`
+		SELECT
+			(SELECT COUNT(DISTINCT node_id) FROM ontology_node_field_values
+				WHERE type_name IN (%s) AND field_name = ? AND value_norm != ''),
+			(SELECT COUNT(*) FROM ontology_nodes WHERE type_name IN (%s))
+	`, placeholders, placeholders), args...).Scan(&filled, &total)
+	return filled, total, err
+}

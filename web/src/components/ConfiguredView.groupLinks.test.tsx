@@ -1,11 +1,12 @@
-import { render, screen, within } from "@testing-library/react";
+import { within } from "@testing-library/react";
 import { expect, it } from "vitest";
+import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { ConfiguredViewCards } from "./ConfiguredViewCards";
 import { ConfiguredViewBoard } from "./ConfiguredViewBoard";
 import { ideaBoard } from "./ConfiguredView.profileFixtures";
-import { rendererProps } from "./ConfiguredView.testFixtures";
+import { inSheet, rendererProps } from "./ConfiguredView.testFixtures";
 
-it.each(["cards", "board"])("keeps both relation links on grouped %s", (mode) => {
+it.each(["cards", "board"])("names every link of a record on grouped %s", (mode) => {
   const execution = ideaBoard();
   execution.groups = [
     {
@@ -24,9 +25,12 @@ it.each(["cards", "board"])("keeps both relation links on grouped %s", (mode) =>
     mode === "cards" ? <ConfiguredViewCards {...props} /> : <ConfiguredViewBoard {...props} />,
   );
 
-  for (const title of screen.getAllByRole("button", { name: "Bravo" })) {
+  const titles = inSheet().getAllByRole("link", { name: "Bravo" });
+  expect(titles.length).toBeGreaterThan(0);
+
+  for (const title of titles) {
     const card = title.closest("article")!;
     expect(within(card).getByRole("link", { name: "Agents" })).toBeVisible();
-    expect(within(card).getByRole("link", { name: "Products" })).toBeVisible();
+    expect(within(card).getByTitle("Opportunities: Agents, Products")).toBeVisible();
   }
 });

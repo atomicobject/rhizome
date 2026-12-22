@@ -1,35 +1,38 @@
-// Upkeep › Compare review lists: Settle's list, from the index, beside the settle action's default
-// preview, which reads the repository. Both are compared by story id, so equal totals never hide
-// different stories, and each difference says why before anyone acts on either list.
-import { useState } from "react";
+// Upkeep › Compare: Settle's list, from the index, beside the settle action's default preview, which
+// reads the repository. Both are compared by story id, so equal totals never hide different stories,
+// and each difference says why before anyone acts on either list.
+import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useActionQuery, useGraphQL, usePageNavigation, useViewParams } from "@rhizome/kit";
 import {
-  ArrowUpRight,
-  ChevronRight,
-  FileText,
-  List,
-  ListChecks,
-  RefreshCw,
-  TriangleAlert,
-} from "lucide-react";
-import { compareLists, frontmatterSuspect } from "./lib/model.mjs";
-import type { Context } from "./data.tsx";
-import {
-  ActLink,
-  Block,
-  Btn,
-  Crumbs,
-  Heading,
-  Icon,
-  Reading,
-  RecordAct,
-  RecordLink,
+  Answer,
+  Band,
+  Empty,
+  Leaf,
+  LeafAction,
+  LeafItem,
+  Ledger,
+  Mark,
   Row,
-  Split,
+  Section,
+  useActionQuery,
+  useGraphQL,
+} from "@rhizome/kit";
+import { ArrowUpRight, RefreshCw } from "lucide-react";
+import { compareLists, frontmatterSuspect, storyState } from "./lib/model.mjs";
+import { cap, inline, reasonOf } from "./lib/answers.mjs";
+import type { Context } from "./data.tsx";
+import { SpecLeaf } from "./leaves.tsx";
+import {
+  InlineText,
+  RECORD,
+  RecordLink,
+  SpecMark,
+  StoryMark,
   plural,
   shortId,
-  words,
+  storyTitle,
+  useOpenRecord,
+  useOpenRow,
 } from "./parts.tsx";
 
 type Candidate = {
@@ -46,27 +49,17 @@ type SettlePreview = {
 };
 type Group = ReturnType<typeof compareLists>["groups"][number];
 
-export const COMPARE_TABS = (c: ReturnType<typeof compareLists> | null) => [
-  {
-    value: "differences",
-    label: "Differences",
-    count: c ? c.reviewOnly.length + c.previewOnly.length : undefined,
-  },
-  { value: "both", label: "In both", count: c?.both.length },
-  { value: "all", label: "All stories", count: c?.all.length },
-];
-
 /** Why the dry run refused, as one line; empty when it did not. A refused run's candidates are no list. */
-export function refusalOf(data: SettlePreview | undefined) {
+function refusalOf(data: SettlePreview | undefined) {
   const refused = data?.refused;
   return Array.isArray(refused) ? refused.map(String).join("; ") : refused ? String(refused) : "";
 }
 
 /**
  * The preview's list when its latest run succeeded: none while it runs, after it refused, or after a
- * failed run, even with an earlier run's stories still cached. The tabs and the table share this.
+ * failed run, even with an earlier run's stories still cached.
  */
-export function previewStories(preview: ReturnType<typeof usePreview>) {
+function previewStories(preview: ReturnType<typeof usePreview>) {
   const data = preview.data;
   return preview.isPending || preview.error || !data?.stories || refusalOf(data)
     ? null
@@ -74,11 +67,11 @@ export function previewStories(preview: ReturnType<typeof usePreview>) {
 }
 
 /** The settle action's default preview: every candidate it finds, dry run only. */
-export function usePreview(enabled: boolean) {
+function usePreview() {
   return useActionQuery<SettlePreview>(
     "agentic-engineering/settle",
     { full: true, "dry-run": true },
-    { enabled, refetchInterval: false, retry: false },
+    { refetchInterval: false, retry: false },
   );
 }
 
@@ -92,20 +85,6 @@ function idRange(ids: string[]) {
   return short.length > 1
     ? `${short.slice(0, -1).join(", ")} and ${short[short.length - 1]}`
     : short[0];
-}
-
-type Side = "preview" | "review";
-
-/** Each effort that names one of a spec's stories only as plain text, with the stories it names. */
-function textEfforts(ctx: Context, g: Group) {
-  const by = new Map<string, string[]>();
-  for (const id of g.text)
-    for (const path of new Set([
-      ...(g.effortsOf[id] ?? []),
-      ...(ctx.deliveredBy.get(id) ?? []).map((e) => e.path),
-    ]))
-      by.set(path, [...(by.get(path) ?? []), id]);
-  return [...by];
 }
 
 /**
@@ -175,114 +154,92 @@ function useHeaderFault(path: string, enabled: boolean) {
   };
 }
 
-/** One effort behind a difference: indexed or not, and for one the index could not read, its hint. */
-function EffortBlock({
+type Side = "preview" | "review";
+
+/** The effort behind a difference: indexed, or what stops the index from reading its note. */
+function EffortBehind({
   ctx,
   effort,
   ids,
-  specId,
 }: {
   ctx: Context;
   effort: { id?: string; path: string };
   ids: string[];
-  specId: string;
 }) {
   const indexed = ctx.effortsByPath.get(effort.path);
   const { hint, fault } = useHeaderFault(effort.path, !indexed);
-  const spec = ctx.specsById.get(specId);
   return (
-    <Block>
-      <Heading
-        title={indexed?.name ?? hint.data?.name ?? effort.id ?? effort.path}
-        tail={
-          <RecordAct path={effort.path} icon={ArrowUpRight}>
-            Open effort
-          </RecordAct>
-        }
-      />
-      {!indexed &&
+    <LeafItem
+      mark={
+        indexed ? (
+          <Mark fill="done" label="In the index" />
+        ) : (
+          <Mark fill="ring" color="var(--accent-ink)" label="Not in the index" />
+        )
+      }
+      note={idRange(ids)}
+      detail={
+        !indexed &&
         (fault ? (
           <>
-            <Row
-              icon={TriangleAlert}
-              size="lg"
-              name={`${fault.key ? fault.key.replace(/^./, (c) => c.toUpperCase()) : "Note header"}, line ${fault.line}`}
-              detail={
-                fault.checked
-                  ? `Validation reports the note header does not parse${fault.key ? ` at the ${fault.key}` : ""}, so the index skips this note.`
-                  : `An unquoted colon inside the ${fault.key} can make the note header invalid.`
-              }
-            />
+            <p>
+              {fault.checked
+                ? `Line ${fault.line}: the note header does not parse${fault.key ? ` at the ${fault.key}` : ""}, so the index skips this note.`
+                : `Line ${fault.line}: an unquoted colon inside the ${fault.key} can make the note header invalid.`}
+            </p>
             {fault.text && (
-              <pre
-                className="aed-quote aed-mono aed-fault"
-                aria-label={`Line ${fault.line}`}
-                title={fault.text}
-              >
+              <pre className="aed-fault" title={fault.text}>
                 {excerpt(fault.text)}
               </pre>
             )}
           </>
         ) : (
-          <Row
-            icon={TriangleAlert}
-            size="lg"
-            name="The index has no record of this note"
-            detail={<span className="aed-mono">{effort.path}</span>}
-          />
-        ))}
-      <Row
-        icon={ListChecks}
-        size="lg"
-        name={`${plural(ids.length, "story", "stories")} in scope`}
-        detail={idRange(ids)}
-        edge={
-          spec ? (
-            <RecordLink path={spec.path} className="aed-edge-go">
-              <Icon of={ChevronRight} />
-              <span className="aed-sr">Open {spec.title}</span>
-            </RecordLink>
-          ) : undefined
-        }
-      />
-    </Block>
+          <p>The index has no record of this note.</p>
+        ))
+      }
+    >
+      <RecordLink path={effort.path}>
+        {indexed?.name ?? hint.data?.name ?? effort.id ?? effort.path}
+      </RecordLink>
+    </LeafItem>
   );
 }
 
-/** Why some of one spec's stories are on one list only, from what each list reads. */
-function Reason({
-  ctx,
-  group,
-  side,
-  notes,
-}: {
-  ctx: Context;
-  group: Group;
-  side: Side;
-  /** What the preview says it skipped. */
-  notes: string[];
-}) {
-  const ids: string[] = group[side];
-  const missingFromSettle = side === "preview";
-  // Settle's own stories name their efforts in the index; the preview's come with its candidates.
-  const efforts = [
-    ...new Map(
+/** The efforts that name one side's stories: from the index for Settle, from its candidates for the preview. */
+function effortsBehind(ctx: Context, group: Group, side: Side) {
+  const own =
+    side === "preview"
+      ? []
+      : group.review.flatMap((id) =>
+          (ctx.deliveredBy.get(id) ?? []).map((e) => ({ id: e.id, path: e.path })),
+        );
+  const all = [...new Map([...group.efforts[side], ...own].map((e) => [e.path, e])).values()];
+  return all.map((effort) => ({
+    effort,
+    ids: group[side].filter((id) =>
       [
-        ...group.efforts[side],
-        ...(missingFromSettle
-          ? []
-          : ids.flatMap((id) =>
-              (ctx.deliveredBy.get(id) ?? []).map((e) => ({ id: e.id, path: e.path })),
-            )),
-      ].map((e) => [e.path, e]),
-    ).values(),
-  ];
-  const unindexed = efforts.filter((e) => !ctx.effortsByPath.get(e.path));
+        ...(group.effortsOf[id] ?? []),
+        ...(side === "preview" ? [] : (ctx.deliveredBy.get(id) ?? []).map((x) => x.path)),
+      ].includes(effort.path),
+    ),
+  }));
+}
+
+/** Why some of one spec's stories are on one list only, from what each list reads. */
+function reasonFor(ctx: Context, group: Group, side: Side, notes: string[]) {
+  const ids: string[] = group[side];
   const one = ids.length === 1;
-  // Missing from the preview has two causes, each said of its own stories: named only as plain
-  // text, or not found at all, where the preview's notes may say why.
-  const text = missingFromSettle ? [] : ids.filter((id) => group.text.includes(id));
-  const absent = missingFromSettle ? [] : ids.filter((id) => !group.text.includes(id));
+  if (side === "preview")
+    return {
+      text: effortsBehind(ctx, group, side).some((e) => !ctx.effortsByPath.has(e.effort.path))
+        ? `The index could not read the completed effort that includes ${one ? "it" : "them"}, so it misses the link to ${one ? "the story" : `these ${inline(ids.length)} stories`}.`
+        : `The effort that includes ${one ? "it" : "them"} is indexed, but the index does not place ${one ? "the story" : "these stories"} in a completed effort. Check the effort's frozen scope and status.`,
+      said: [] as string[],
+    };
+  // Missing from the preview has two causes, each said of its own stories: named only as plain text,
+  // or not found at all, where the preview's notes may say why.
+  const text = ids.filter((id) => group.text.includes(id));
+  const absent = ids.filter((id) => !group.text.includes(id));
   const said = absent.length
     ? notes.filter(
         (n) =>
@@ -295,359 +252,282 @@ function Reason({
         ? "It is"
         : "They are"
       : `${idRange(list)} ${list.length === 1 ? "is" : "are"}`;
-  const body = missingFromSettle
-    ? unindexed.length
-      ? `Rhizome could not read the completed effort that includes ${one ? "this story" : "these stories"}. Without that effort, the index misses the link to ${one ? "it" : `these ${words(ids.length)} stories`}.`
-      : `The effort that includes ${one ? "it" : "them"} is indexed, but the index does not place ${one ? "this story" : "these stories"} in a completed effort. Check the effort's frozen scope and status.`
-    : [
-        text.length
-          ? `${these(text)} mentioned only as plain text, and the default preview reads only linked stories. Naming ${text.length === 1 ? "it" : "them"} in a review request would include ${text.length === 1 ? "it" : "them"}.`
-          : null,
-        absent.length
-          ? `${these(absent)} in no completed effort the default preview found. ${said.length ? "Its notes below say what it skipped." : "Its notes name nothing for them."}`
-          : null,
-      ]
-        .filter(Boolean)
-        .join(" ");
-  return (
-    <>
-      <Block>
-        <Crumbs parts={[<span className="aed-mono">{group.spec}</span>, idRange(ids)]} />
-        <Reading
-          title={`Why ${ids.length} ${one ? "is" : "are"} missing from ${missingFromSettle ? "Settle" : "the preview"}`}
-        >
-          {body}
-        </Reading>
-        {said.map((n) => (
-          <div key={n} className="aed-quote">
-            {n}
-          </div>
-        ))}
-      </Block>
-      {efforts.map((e) => (
-        <EffortBlock
-          key={e.path}
-          ctx={ctx}
-          effort={e}
-          specId={group.spec}
-          ids={ids.filter((id) =>
-            (missingFromSettle
-              ? (group.effortsOf[id] ?? [])
-              : [
-                  ...(group.effortsOf[id] ?? []),
-                  ...(ctx.deliveredBy.get(id) ?? []).map((x) => x.path),
-                ]
-            ).includes(e.path),
-          )}
-        />
-      ))}
-    </>
-  );
+  return {
+    text: [
+      text.length &&
+        `${these(text)} mentioned only as plain text, and the preview reads only linked stories. Naming ${text.length === 1 ? "it" : "them"} in a review request would include ${text.length === 1 ? "it" : "them"}.`,
+      absent.length &&
+        `${these(absent)} in no completed effort the preview found. ${said.length ? "Its notes say what it skipped." : "Its notes name nothing for them."}`,
+    ]
+      .filter(Boolean)
+      .join(" "),
+    said,
+  };
 }
 
-/** Why one spec's stories differ between the lists, each direction in turn, and how to check again. */
-function Why({
+/** One spec whose stories differ between the lists: which ones, why, and how to check again. */
+function DifferenceLeaf({
   ctx,
   group,
   notes,
-  refetch,
+  again,
 }: {
   ctx: Context;
   group: Group;
   notes: string[];
-  refetch: () => void;
+  again: () => void;
 }) {
-  const nav = usePageNavigation();
+  const openRecord = useOpenRecord();
+  const spec = ctx.specsById.get(group.spec);
   const sides = (["preview", "review"] as const).filter((side) => group[side].length > 0);
-  const unindexed = [...group.efforts.preview, ...group.efforts.review].find(
-    (e) => !ctx.effortsByPath.get(e.path),
+  // An effort behind stories on both sides is one row, with every story it names.
+  const each = sides.flatMap((side) => effortsBehind(ctx, group, side));
+  const behind = [...new Map(each.map((e) => [e.effort.path, e.effort])).values()].map(
+    (effort) => ({
+      effort,
+      ids: each
+        .filter((e) => e.effort.path === effort.path)
+        .flatMap((e) => e.ids)
+        .sort(),
+    }),
   );
-  const { fault } = useHeaderFault(unindexed?.path ?? "", Boolean(unindexed));
-  const first = unindexed ?? group.efforts.preview[0] ?? group.efforts.review[0];
+  const unread = behind.find((e) => !ctx.effortsByPath.has(e.effort.path));
+  const first = (unread ?? behind[0])?.effort;
   return (
-    <>
-      {sides.map((side) => (
-        <Reason key={side} ctx={ctx} group={group} side={side} notes={notes} />
-      ))}
-      <Block cut>
-        <Heading title="Check the list again" />
-        <p className="aed-subtle">
-          {unindexed
-            ? `After correcting ${fault?.key ? `the ${fault.key} on line ${fault.line}` : "the note"}, let the index catch up and compare the story IDs again before drafting a request.`
-            : "After changing the effort, compare the story IDs again before drafting a request."}
-        </p>
-        <div className="aed-actions">
-          {/* The note opens at its title, not a line, so the button promises only the note. */}
+    <Leaf
+      kind={
+        <>
+          {spec && <SpecMark spec={spec} />} Spec <code>{group.spec}</code>
+        </>
+      }
+      title={spec ? <RecordLink path={spec.path}>{spec.title}</RecordLink> : group.spec}
+      lead={sides
+        .map(
+          (side) =>
+            `${idRange(group[side])} ${group[side].length === 1 ? "is" : "are"} missing from ${side === "preview" ? "Settle" : "the preview"}.`,
+        )
+        .join(" ")}
+      facts={sides.map((side) => {
+        const { text, said } = reasonFor(ctx, group, side, notes);
+        return {
+          label:
+            sides.length > 1 ? `Not in ${side === "preview" ? "Settle" : "the preview"}` : "Why",
+          value: (
+            <>
+              <p>{text}</p>
+              {said.map((n) => (
+                <p key={n} className="aed-said">
+                  {n}
+                </p>
+              ))}
+            </>
+          ),
+        };
+      })}
+      actions={
+        <>
+          {/* The note opens at its title, not a line, so the action promises only the note. */}
           {first && (
-            <Btn focus icon={FileText} onClick={() => nav.openNote(first.path)}>
-              Open note
-            </Btn>
+            <LeafAction
+              icon={<ArrowUpRight />}
+              shortcut="Enter"
+              {...openRecord({ path: first.path })}
+            >
+              Open effort
+            </LeafAction>
           )}
-          <ActLink icon={RefreshCw} onClick={refetch}>
+          <LeafAction icon={<RefreshCw />} shortcut="R" onClick={again}>
             Compare again
-          </ActLink>
-        </div>
-      </Block>
-    </>
+          </LeafAction>
+        </>
+      }
+    >
+      {behind.length > 0 && (
+        <Section title={behind.length === 1 ? "The effort" : "The efforts"}>
+          <ul>
+            {behind.map((e) => (
+              <EffortBehind key={e.effort.path} ctx={ctx} {...e} />
+            ))}
+          </ul>
+        </Section>
+      )}
+      {sides.map((side) => (
+        <Section
+          key={side}
+          title={side === "preview" ? "Only in the preview" : "Only in Settle"}
+          count={group[side].length}
+        >
+          <ul>
+            {group[side].map((id) => {
+              const story = ctx.storiesById.get(id);
+              return (
+                <LeafItem
+                  key={id}
+                  mark={<StoryMark state={story ? storyState(story, ctx).key : ""} />}
+                  note={shortId(id)}
+                >
+                  {story ? (
+                    <RecordLink
+                      className="aed-name"
+                      path={story.path}
+                      kind={spec?.kind}
+                      params={{ story: id }}
+                    >
+                      <InlineText text={storyTitle(story.title)} />
+                    </RecordLink>
+                  ) : (
+                    id
+                  )}
+                </LeafItem>
+              );
+            })}
+          </ul>
+        </Section>
+      ))}
+    </Leaf>
   );
 }
 
-/** Spec rows with each list's count; differing rows pick the spec for the inspector. */
-function ScopeTable({
-  rows,
-  both,
-  total,
-  picked,
-  pick,
-}: {
-  rows: { spec: string; review: number; preview: number }[];
-  both?: number;
-  total: [number, number];
-  picked: string | null;
-  pick?: (spec: string) => void;
-}) {
-  return (
-    <div className="aed-scope" role="group" aria-label="Stories on each list">
-      <div className="aed-scope-hd">
-        <span>Stories</span>
-        <span>Review list</span>
-        <span>Default preview</span>
-      </div>
-      {both !== undefined && (
-        <div>
-          <span>In both</span>
-          <span>{both}</span>
-          <span>{both}</span>
-        </div>
-      )}
-      {rows.map((r) =>
-        pick ? (
-          <button
-            key={r.spec}
-            type="button"
-            aria-pressed={picked === r.spec}
-            onClick={() => pick(r.spec)}
-          >
-            <span className="aed-mono">{r.spec}</span>
-            <span>{r.review}</span>
-            <span>{r.preview}</span>
-          </button>
-        ) : (
-          <div key={r.spec}>
-            <span className="aed-mono">{r.spec}</span>
-            <span>{r.review}</span>
-            <span>{r.preview}</span>
-          </div>
-        ),
-      )}
-      <div className="aed-scope-sum">
-        <span>Total</span>
-        <span>{total[0]}</span>
-        <span>{total[1]}</span>
-      </div>
-    </div>
-  );
-}
+const COLUMNS = [
+  { label: "Spec" },
+  { label: "In Settle", width: "80px", align: "end" as const, narrow: "hide" as const },
+  { label: "In the preview", width: "112px", align: "end" as const, narrow: "hide" as const },
+];
 
 export function CompareTab({
   ctx,
   review,
-  preview,
+  partial,
 }: {
   ctx: Context;
   review: string[];
-  preview: ReturnType<typeof usePreview>;
+  partial?: ReactNode;
 }) {
-  const params = useViewParams();
-  const nav = usePageNavigation();
-  const [ids, setIds] = useState(false);
+  const preview = usePreview();
+  const openRecord = useOpenRecord();
   const specOf = (id: string) => ctx.storiesById.get(id)?.specId ?? id.replace(/-US\d+$/, "");
-  if (preview.isPending)
-    return (
-      <Block>
-        <Reading title="Running the default preview…">
-          The settle action reads the repository as a dry run. It changes no files.
-        </Reading>
-      </Block>
-    );
   const refusal = refusalOf(preview.data);
   const stories = previewStories(preview);
-  // A refused dry run's candidates are not the preview's list, so nothing is compared against them.
-  if (!stories)
-    return (
-      <Block>
-        <Reading
-          title={refusal ? "The default preview refused" : "The default preview did not run"}
-          actions={
-            <ActLink icon={RefreshCw} onClick={() => preview.refetch()}>
-              Compare again
-            </ActLink>
-          }
-        >
-          {preview.error?.reason ??
-            preview.error?.message ??
-            (refusal ? `It refused: ${refusal}.` : "It returned no stories.")}{" "}
-          Without it, only Settle's own list can be read.
-        </Reading>
-      </Block>
-    );
-  const c = compareLists(review, stories, specOf);
-  const list = params.list === "both" || params.list === "all" ? params.list : "differences";
-  const diffs = c.groups.filter((g) => g.review.length + g.preview.length > 0);
-  const picked =
-    diffs.find((g) => g.spec === params.spec) ??
-    diffs.find((g) => g.preview.length > 0) ??
-    diffs[0] ??
-    null;
-  const textGroups = diffs.filter((g) => g.text.length > 0);
-  const same = c.reviewCount === c.previewCount;
-  const title = !diffs.length
-    ? `Both lists show the same ${plural(c.reviewCount, "story", "stories")}.`
-    : same
-      ? `Both lists show ${c.reviewCount}. Only ${c.both.length} match.`
-      : `Settle shows ${c.reviewCount}; the preview shows ${c.previewCount}. ${c.both.length} match.`;
-  const countRows = (keep: (id: string) => boolean) => {
-    const bySpec = new Map<string, { spec: string; review: number; preview: number }>();
-    const add = (id: string, side: "review" | "preview") => {
-      if (!keep(id)) return;
-      const spec = specOf(id);
-      const row = bySpec.get(spec) ?? { spec, review: 0, preview: 0 };
-      row[side]++;
-      bySpec.set(spec, row);
-    };
+  const c = stories ? compareLists(review, stories, specOf) : null;
+  const diffs = c?.groups ?? [];
+  // Both lists' counts for one spec, so a row reads as its spec's own totals.
+  const counts = new Map<string, { review: number; preview: number }>();
+  const add = (id: string, side: Side) => {
+    const row = counts.get(specOf(id)) ?? { review: 0, preview: 0 };
+    row[side]++;
+    counts.set(specOf(id), row);
+  };
+  if (stories) {
     review.forEach((id) => add(id, "review"));
     stories.filter((s) => s.evidence !== "text").forEach((s) => add(s.story, "preview"));
-    return [...bySpec.values()].sort((a, b) => a.spec.localeCompare(b.spec));
+  }
+  const differs = new Set(diffs.map((g) => g.spec));
+  const same = [...counts.keys()].filter((id) => !differs.has(id)).sort();
+  const selection = useOpenRow({
+    ids: [...diffs.map((g) => g.spec), ...same],
+    param: RECORD,
+  });
+  const again = () => void preview.refetch();
+  const picked = diffs.find((g) => g.spec === selection.selected);
+  const spec = ctx.specsById.get(selection.selected ?? "");
+  const row = (id: string, detail?: string) => {
+    const s = ctx.specsById.get(id);
+    return (
+      <Row
+        key={id}
+        id={id}
+        title={s?.title ?? id}
+        mark={s && <SpecMark spec={s} />}
+        detail={detail}
+        {...(s ? openRecord({ path: s.path }) : {})}
+      >
+        {counts.get(id)?.review ?? 0}
+        {counts.get(id)?.preview ?? 0}
+      </Row>
+    );
   };
-  const inBoth = new Set(c.both);
+  const retry = (
+    <button type="button" className="aed-text-button" onClick={again}>
+      Compare again
+    </button>
+  );
   return (
-    <div className="aed-compare">
-      <Split
-        className="aed-split-compare"
-        label="Why the lists differ"
-        main={
-          <>
-            <Block>
-              <Reading title={title}>
-                The review list comes from indexed notes. The default preview reads the repository
-                and skips stories mentioned only by ID.
-              </Reading>
-            </Block>
-            {list === "differences" ? (
-              <Block>
-                <Heading
-                  title="Where the lists differ"
-                  tail={
-                    diffs.length ? (
-                      <ActLink icon={List} onClick={() => setIds(!ids)}>
-                        {ids
-                          ? "Hide the ids"
-                          : `Show all ${c.reviewOnly.length + c.previewOnly.length} IDs`}
-                      </ActLink>
-                    ) : undefined
-                  }
-                />
-                {diffs.length ? (
-                  <ScopeTable
-                    rows={diffs.map((g) => ({
-                      spec: g.spec,
-                      review: g.review.length,
-                      preview: g.preview.length,
-                    }))}
-                    both={c.both.length}
-                    total={[c.reviewCount, c.previewCount]}
-                    picked={picked?.spec ?? null}
-                    pick={(spec) => nav.setViewParams({ spec })}
-                  />
-                ) : (
-                  <p className="aed-subtle">Every story on one list is on the other.</p>
-                )}
-                {ids && (
-                  <dl className="aed-sources">
-                    {c.reviewOnly.length > 0 && (
-                      <div>
-                        <dt>Only in Settle</dt>
-                        <dd className="aed-mono">{c.reviewOnly.join(", ")}</dd>
-                      </div>
-                    )}
-                    {c.previewOnly.length > 0 && (
-                      <div>
-                        <dt>Only in the preview</dt>
-                        <dd className="aed-mono">{c.previewOnly.join(", ")}</dd>
-                      </div>
-                    )}
-                  </dl>
-                )}
-              </Block>
-            ) : (
-              <Block>
-                <Heading
-                  title={list === "both" ? "Stories on both lists" : "Every story on either list"}
-                />
-                <ScopeTable
-                  rows={countRows(list === "both" ? (id) => inBoth.has(id) : () => true)}
-                  total={
-                    list === "both"
-                      ? [c.both.length, c.both.length]
-                      : [c.reviewCount, c.previewCount]
-                  }
-                  picked={null}
-                />
-              </Block>
-            )}
-            {list === "differences" &&
-              textGroups.map((g) => (
-                <Block key={g.spec}>
-                  <Heading
-                    title={
-                      <>
-                        Why the preview skips {g.text.length} in{" "}
-                        <span className="aed-mono">{g.spec}</span>
-                      </>
-                    }
-                  />
-                  <p className="aed-subtle">
-                    The effort mentions these stories as plain text. Naming them explicitly in a
-                    review request would include them.
-                  </p>
-                  <div className="aed-actions">
-                    {textEfforts(ctx, g).map(([path, list]) => (
-                      <RecordAct key={path} path={path} icon={ArrowUpRight}>
-                        {idRange(list)} in{" "}
-                        {ctx.effortsByPath.get(path)?.name ??
-                          g.efforts.review.find((e) => e.path === path)?.id ??
-                          path}
-                      </RecordAct>
-                    ))}
-                  </div>
-                </Block>
-              ))}
-          </>
-        }
-        side={
-          picked ? (
-            <Why
-              ctx={ctx}
-              group={picked}
-              notes={preview.data?.notes ?? []}
-              refetch={() => preview.refetch()}
+    <Ledger
+      label="Settle beside the preview"
+      what="the preview, a dry run that changes no files"
+      partial={partial}
+      status={preview.isPending ? { status: "loading" } : undefined}
+      answer={
+        c && (
+          <Answer
+            verdict={
+              !diffs.length
+                ? `Settle and the preview list the same ${plural(c.reviewCount, "story", "stories")}.`
+                : c.reviewCount === c.previewCount
+                  ? `Settle and the preview both list ${c.reviewCount} stories, but only ${c.both.length} match.`
+                  : `Settle lists ${c.reviewCount}, the preview lists ${c.previewCount}, and ${c.both.length} match.`
+            }
+          >
+            Settle reads the index. The preview reads each completed effort from the repository and
+            skips stories named only as plain text.
+          </Answer>
+        )
+      }
+      columns={c ? COLUMNS : []}
+      selection={selection}
+      leaf={
+        picked ? (
+          <DifferenceLeaf
+            ctx={ctx}
+            group={picked}
+            notes={preview.data?.notes ?? []}
+            again={again}
+          />
+        ) : (
+          spec && <SpecLeaf ctx={ctx} spec={spec} />
+        )
+      }
+    >
+      {c ? (
+        <>
+          {diffs.length > 0 && <Band key="differ" title="The lists differ" count={diffs.length} />}
+          {diffs.map((g) =>
+            row(
+              g.spec,
+              cap(
+                [
+                  g.review.length && `${idRange(g.review)} only in Settle`,
+                  g.preview.length && `${idRange(g.preview)} only in the preview`,
+                ]
+                  .filter(Boolean)
+                  .join(", "),
+              ),
+            ),
+          )}
+          {same.length > 0 && <Band key="same" title="The same on both" count={same.length} />}
+          {same.map((id) => row(id))}
+          {!counts.size && (
+            <Empty title="Both lists are empty">
+              No story a completed effort included is left to settle. {retry}
+            </Empty>
+          )}
+        </>
+      ) : (
+        <Empty title={refusal ? "The preview refused" : "The preview did not run"}>
+          <p>
+            <InlineText
+              text={
+                preview.error
+                  ? `${cap(reasonOf(preview.error))}.`
+                  : refusal
+                    ? `It refused: ${refusal}.`
+                    : "It returned no stories."
+              }
             />
-          ) : (
-            <Block>
-              <Reading
-                title="Nothing to explain"
-                actions={
-                  <ActLink icon={RefreshCw} onClick={() => preview.refetch()}>
-                    Compare again
-                  </ActLink>
-                }
-              >
-                Settle and the default preview list the same stories.
-              </Reading>
-            </Block>
-          )
-        }
-      />
-    </div>
+          </p>
+          <p>Without it, only Settle's own list can be read. {retry}</p>
+        </Empty>
+      )}
+    </Ledger>
   );
 }

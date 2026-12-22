@@ -1,4 +1,3 @@
-import { selectedRowText } from "./tableRowText";
 // What a person can cite on a page, read from the DOM that displays it
 // (docs/design/chat-citations.md). The same rules run on the workbench's own
 // document and inside same-origin view frames, so nothing here assumes the
@@ -45,7 +44,7 @@ const CHROME = [
   '[role="dialog"]',
   ".app-shell__nav",
   ".workbench-sidebar",
-  "[data-right-pane]:not(:has([data-cite-reading-panel]))",
+  "[data-right-pane]",
   // The Agent page quotes its messages through their own roots.
   ".agent-workspace",
   "[data-cite-exclude]",
@@ -294,15 +293,18 @@ function columnNames(row: Element, width: number): string[] | null {
 
 /** A row's cells, named by column where the table says. */
 function rowContent(row: Element): Pick<CaptureContent, "label" | "text"> {
-  if (
-    row.matches("tr[data-row-key]") &&
-    row.ownerDocument.defaultView &&
-    row instanceof row.ownerDocument.defaultView.HTMLTableRowElement
-  ) {
-    const text = selectedRowText(row);
+  // A collection's row names the column of each value it has, and leaves blanks out.
+  const named = [...row.querySelectorAll<HTMLElement>("[data-column]")].flatMap((cell) => {
+    const value = cellText(cell);
 
-    if (text) return { label: cellsOf(row).map(cellText).find(Boolean) || "", text };
-  }
+    return value ? [{ column: cell.dataset.column, value }] : [];
+  });
+
+  if (named.length > 0)
+    return {
+      label: named[0].value,
+      text: named.map(({ column, value }) => `${column}: ${value}`).join("\n"),
+    };
 
   const values = cellsOf(row).map(cellText);
 

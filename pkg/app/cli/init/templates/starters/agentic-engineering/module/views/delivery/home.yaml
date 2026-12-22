@@ -7,3 +7,5 @@ mount:
   group: Agentic Engineering
   order: 1
   default: true
+params:
+  - { name: record, kind: string }

@@ -71,9 +71,10 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: var(--sp-5);
+  gap: 12px;
   height: 56px;
-  padding: 0 var(--sp-5) 0 var(--sp-6);
+  /* The field starts where the titles under it do. */
+  padding: 0 var(--sp-5) 0 calc(var(--sp-2) + var(--sp-4));
   border-bottom: 1px solid var(--border);
   color: var(--text-muted);
 }
@@ -94,7 +95,7 @@
 }
 
 .finder__heading {
-  padding: var(--sp-4) var(--sp-6) 0;
+  padding: var(--sp-4) calc(var(--sp-2) + var(--sp-4)) 0;
   color: var(--text-muted);
   font: var(--label-font);
 }
@@ -176,7 +177,7 @@
   grid-column: 2 / span 2;
   min-width: 0;
   color: var(--text-muted);
-  font: var(--fs-xs) / 1.4 var(--font-mono);
+  font-size: var(--fs-sm);
   white-space: nowrap;
 }
 
@@ -200,15 +201,11 @@
   background: none;
   color: var(--text);
   font-weight: 650;
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--selection-edge) 55%, transparent);
-  text-decoration-thickness: 1.5px;
-  text-underline-offset: 3px;
 }
 
 .finder__status {
   margin: 0;
-  padding: var(--sp-5) var(--sp-6);
+  padding: var(--sp-5) calc(var(--sp-2) + var(--sp-4) + 28px);
   color: var(--text-muted);
 }
 
@@ -256,8 +253,7 @@
 }
 
 :root[data-phone] .finder__input {
-  gap: var(--sp-4);
-  padding: 0 6px 0 var(--sp-5);
+  padding-right: 6px;
 }
 
 .finder__close,

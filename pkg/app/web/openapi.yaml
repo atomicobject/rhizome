@@ -4764,6 +4764,9 @@ components:
           $ref: "#/components/schemas/NodeRef"
         path: { type: string }
         title: { type: string }
+        noteTitle:
+          type: string
+          description: The title of the note an embedded record is written in.
         resolvedType: { type: string }
         updatedAt: { type: integer, format: int64 }
         hasIssues: { type: boolean }
@@ -5101,7 +5104,12 @@ components:
       type: object
       required: [total, offset, first, returned, hasMore]
       properties:
-        total: { type: integer }
+        total:
+          type: integer
+          description: Matching rows. Grouping by a list field repeats a record in each of its groups.
+        records:
+          type: integer
+          description: Matching records, each counted once.
         offset: { type: integer }
         first: { type: integer }
         returned: { type: integer }

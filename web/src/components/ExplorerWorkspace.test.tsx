@@ -154,7 +154,9 @@ describe("ExplorerWorkspace", () => {
 
     expect(http.count("GET", "/api/v1/files/view")).toBe(0);
     fireEvent.click(screen.getByRole("button", { name: /template\.html/i }));
-    expect(await screen.findByRole("heading", { name: "template.html" })).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "template.html" })).toBeVisible(),
+    );
     expect(http.requests("GET", "/api/v1/files/view").at(-1)?.query.get("path")).toBe(
       "src/template.html",
     );
@@ -313,7 +315,7 @@ describe("ExplorerWorkspace", () => {
     const explorer = renderExplorer();
     fireEvent.click(await screen.findByRole("button", { name: /current\.ts/i }));
 
-    expect(await screen.findByRole("heading", { name: "current.ts" })).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "current.ts" })).toBeVisible());
     const graph = await explorer.graph();
     await waitFor(() => expect(graph.hasNode("src/current.ts")).toBe(true));
 
@@ -361,7 +363,7 @@ describe("ExplorerWorkspace", () => {
 
     currentFile.resolve(fileView("src/current.ts"));
     currentGraph.resolve(graphWith("current-graph"));
-    expect(await screen.findByRole("heading", { name: "current.ts" })).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "current.ts" })).toBeVisible());
     const graph = await explorer.graph();
     await waitFor(() => expect(graph.hasNode("current-graph")).toBe(true));
 
@@ -472,7 +474,8 @@ describe("ExplorerWorkspace", () => {
       "aria-current",
       "page",
     );
-    expect(await screen.findByText("notes / decisions")).toBeVisible();
+    const title = await screen.findByRole("heading", { name: "decisions" });
+    expect(title).toHaveAttribute("title", "notes/decisions");
     expect(document.querySelector(".explorer-pane")).toBeNull();
   });
 
@@ -509,10 +512,10 @@ describe("ExplorerWorkspace", () => {
       matches: [{ path: "specs/current.md", kind: "note" }],
       count: 1,
     });
-    expect(await screen.findByRole("button", { name: /specs\/current\.md/i })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^current\.md specs/ })).toBeInTheDocument();
     oldSuggestions.resolve({ count: 1, matches: [{ path: "specs/old.md", kind: "note" }] });
     await waitFor(() => expect(http.count("GET", "/api/v1/suggest")).toBe(2));
-    expect(screen.queryByRole("button", { name: /specs\/old\.md/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^old\.md specs/ })).toBeNull();
   });
 
   it("activates a classified suggestion through its click event", async () => {
@@ -526,7 +529,7 @@ describe("ExplorerWorkspace", () => {
     const search = screen.getByRole("searchbox", { name: "Search notes and code" });
     fireEvent.focus(search);
     fireEvent.change(search, { target: { value: "guide" } });
-    const suggestion = await screen.findByRole("button", { name: /src\/guide\.html/i });
+    const suggestion = await screen.findByRole("button", { name: /^guide\.html src/ });
 
     fireEvent.click(suggestion);
 

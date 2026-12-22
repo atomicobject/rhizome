@@ -77,8 +77,10 @@ export function viewEntry(
 
   if (mount.interface) source.interface = mount.interface;
 
+  const title = { field: "title", label: "Title" };
+
   const variants = {
-    table: { columns: [{ field, label: field === "status" ? "Status" : "Title" }] },
+    table: { columns: field === "title" ? [title] : [title, { field, label: "Status" }] },
   };
 
   return {

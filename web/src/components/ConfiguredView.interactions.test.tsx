@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -8,7 +8,9 @@ import type {
   ViewExecuteResponse,
   ViewTableRow,
 } from "../api/types";
+import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { ConfiguredView } from "./ConfiguredView";
+import { inSheet, rowTitle } from "./ConfiguredView.testFixtures";
 
 const rows: ViewTableRow[] = [
   {
@@ -152,20 +154,113 @@ describe("ConfiguredView shell interactions", () => {
     expect(onStateChange).toHaveBeenLastCalledWith({ filterPreset: "", page: { offset: 0 } });
   });
 
-  it("opens rows from the title and row keys while arrow keys move selection", () => {
+  it("selects with a click, moves with the arrow keys, and opens with Enter or a double-click", () => {
     const onOpenRow = vi.fn();
     renderConfiguredView({ onOpenRow });
-    fireEvent.keyDown(screen.getByRole("button", { name: "Open Alpha" }), { key: "Enter" });
+
+    fireEvent.click(rowTitle("Alpha"));
+    expect(rowTitle("Alpha")).toHaveAttribute("aria-current", "true");
+    expect(onOpenRow).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(rowTitle("Alpha"), { key: "Enter" });
     expect(onOpenRow).toHaveBeenCalledWith(rows[0], "activate");
-    fireEvent.click(screen.getByRole("button", { name: "Open Alpha" }), { metaKey: true });
+    fireEvent.click(rowTitle("Alpha"), { metaKey: true });
     expect(onOpenRow).toHaveBeenLastCalledWith(rows[0], "beside");
 
-    const tableRows = screen.getAllByRole("row").filter((row) => row.hasAttribute("data-row-key"));
-    fireEvent.focus(tableRows[0]);
-    fireEvent.keyDown(tableRows[0], { key: "ArrowDown" });
-    expect(tableRows[1]).toHaveFocus();
-    fireEvent.keyDown(tableRows[1], { key: "Enter" });
-    expect(onOpenRow).toHaveBeenLastCalledWith(rows[1]);
+    rowTitle("Alpha").focus();
+    fireEvent.keyDown(rowTitle("Alpha"), { key: "ArrowDown" });
+    expect(rowTitle("Bravo")).toHaveFocus();
+    expect(rowTitle("Bravo")).toHaveAttribute("aria-current", "true");
+    fireEvent.keyDown(rowTitle("Bravo"), { key: "Enter" });
+    expect(onOpenRow).toHaveBeenLastCalledWith(rows[1], "activate");
+
+    fireEvent.doubleClick(rowTitle("Alpha"));
+    expect(onOpenRow).toHaveBeenLastCalledWith(rows[0]);
+  });
+
+  it("draws only the rows it moves between when the open record changes the address", () => {
+    let draws = 0;
+
+    const counted: ViewTableRow = {
+      ref: { notePath: "notes/counted.md", kind: "NOTE" },
+      path: "notes/counted.md",
+      title: "Counted",
+      fields: { area: "North" },
+    };
+
+    // A row reads this for its values' tooltips each time it is drawn.
+    Object.defineProperty(counted, "readOnlyReason", { get: () => void draws++ });
+
+    const execution = response({
+      rows: [...rows, counted],
+      columns: [
+        { field: "title", label: "Title" },
+        { field: "area", label: "Area" },
+      ],
+    });
+
+    // As the page does: new handlers and a new address each time it is drawn.
+    const page = (record: string) => (
+      <ConfiguredView
+        view={view}
+        execution={execution}
+        loading={false}
+        error={null}
+        state={{}}
+        onStateChange={() => {}}
+        onRefresh={() => {}}
+        location={{ record, onRecordChange: () => {} }}
+        onOpenRow={() => {}}
+        onStageOps={async () => {}}
+        onOpenIssues={() => {}}
+      />
+    );
+
+    const { rerender } = render(page("notes/alpha.md"));
+    expect(draws).toBeGreaterThan(0);
+    draws = 0;
+    rerender(page("notes/bravo.md"));
+    expect(rowTitle("Bravo")).toHaveAttribute("aria-current", "true");
+    expect(draws).toBe(0);
+  });
+
+  it("takes a click on a value as a click on its row", () => {
+    const onOpenRow = vi.fn();
+
+    renderConfiguredView({
+      onOpenRow,
+      execution: response({
+        rows: rows.map((row) => ({ ...row, fields: { area: `${row.title} dock` } })),
+        columns: [
+          { field: "title", label: "Title" },
+          { field: "area", label: "Area" },
+        ],
+      }),
+    });
+
+    const value = inSheet().getByText("Bravo dock");
+    fireEvent.click(value);
+    expect(rowTitle("Bravo")).toHaveAttribute("aria-current", "true");
+    expect(onOpenRow).not.toHaveBeenCalled();
+
+    fireEvent.click(value, { metaKey: true });
+    expect(onOpenRow).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: "Bravo" }),
+      "beside",
+    );
+
+    fireEvent.click(inSheet().getByText("Alpha dock"), { shiftKey: true });
+    expect(inSheet().getByRole("checkbox", { name: "Select Alpha" })).toBeChecked();
+
+    fireEvent.doubleClick(value);
+    expect(onOpenRow).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Bravo" }));
+
+    // On a phone the first tap covers the list, so a quick tap after Back is not a double-click.
+    onOpenRow.mockClear();
+    const width = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(390);
+    fireEvent.doubleClick(value);
+    width.mockRestore();
+    expect(onOpenRow).not.toHaveBeenCalled();
   });
 
   it("uses a semantic title column when an identifier comes first", () => {
@@ -201,9 +296,8 @@ describe("ConfiguredView shell interactions", () => {
       }),
     });
 
-    expect(screen.queryByRole("button", { name: "Open WORK-1" })).toBeNull();
-    const title = screen.getByRole("button", { name: "Open Alpha work" });
-    fireEvent.click(title);
+    expect(inSheet().queryByRole("link", { name: "WORK-1" })).toBeNull();
+    fireEvent.click(inSheet().getByRole("button", { name: "Open Alpha work" }));
     expect(onOpenRow).toHaveBeenCalledWith(titledRows[0], "activate");
   });
 
@@ -220,7 +314,7 @@ describe("ConfiguredView shell interactions", () => {
       },
     });
 
-    expect(screen.getByRole("columnheader", { name: "Title" })).toHaveAttribute(
+    expect(screen.getByRole("columnheader", { name: "Work item" })).toHaveAttribute(
       "aria-sort",
       "descending",
     );

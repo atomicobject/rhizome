@@ -1,13 +1,9 @@
 import { memo, useMemo } from "react";
 import type { Components as MarkdownComponents } from "react-markdown";
 import { convertWikilinks, resolveRenderedLinkTarget } from "../../lib/content";
-import { Markdown } from "../markdown/Markdown";
+import { NoteMarkdown } from "../markdown/NoteMarkdown";
 import { NoteLinkPreview } from "../notePreview/NoteLinkPreview";
 import type { BodyRendererProps } from "./registry";
-
-// Keeps a URL as authored; Rhizome resolves note links itself. Module-level so
-// the memoized Markdown body sees a stable prop.
-const keepUrl = (url: string) => url;
 
 /**
  * Read-only renderer for a narrative (prose) body block. Renders the raw
@@ -53,9 +49,7 @@ export const NarrativeView = memo(function NarrativeView({
 
   return (
     <div className={narrativeClassName("body-narrative", { block, kindOrdinal, node })}>
-      <Markdown urlTransform={keepUrl} components={components}>
-        {markdown}
-      </Markdown>
+      <NoteMarkdown components={components}>{markdown}</NoteMarkdown>
     </div>
   );
 });

@@ -54,6 +54,10 @@
   flex: 0 0 100%;
 }
 
+[data-fit="stack"] > .view-header__tabs {
+  display: none;
+}
+
 [data-fit="stack"] > .view-header__end {
   height: 40px;
   margin-left: -9px;

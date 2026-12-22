@@ -1,9 +1,10 @@
 import { fireEvent, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ViewCatalogEntry, ViewExecuteResponse, ViewTableRow } from "../api/types";
 import { emptyValidationSummariesReply, withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient } from "../test/renderWithQueryClient";
+import { holdRecordRead, inLeaf, rowTitle } from "./ConfiguredView.testFixtures";
 import { ViewTab } from "./ViewTab";
 import type { ViewTab as ViewTabModel } from "./useNoteTabs";
 
@@ -69,8 +70,12 @@ function renderTab(tab: ViewTabModel, onTitle = vi.fn(), onOpenNote = vi.fn()) {
 }
 
 describe("ViewTab", () => {
+  beforeEach(() => {
+    holdRecordRead(http);
+  });
+
   it.each(["read-only", "editable", "card"])(
-    "preserves the embedded target when opening a %s row or its preview link",
+    "preserves the embedded target when opening a %s record",
     async (presentation) => {
       const target = "planning/next.md#struct:item-fingerprint";
 
@@ -114,36 +119,22 @@ describe("ViewTab", () => {
             },
           ],
         })
-        .json("GET", "/api/v1/nodes/preview", {
-          ref: target,
-          path: row.path,
-          title: row.title,
-          format: "markdown",
-          hasIssues: false,
-          fields: [
-            {
-              name: "related",
-              label: "Related",
-              kind: "link",
-              importance: "NORMAL",
-              values: [{ text: "This item", target }],
-            },
-          ],
-        })
         .on("POST", "/api/v1/validation/summaries", emptyValidationSummariesReply);
       renderTab(viewTab("planning.backlog"), vi.fn(), onOpenNote);
 
-      const title = await screen.findByRole("button", {
-        name: presentation === "card" ? "Next planning item" : "Open Next planning item",
-      });
+      await screen.findByText("1 record");
+      const title = rowTitle("Next planning item");
 
-      fireEvent.focus(title);
-      const previewLink = await screen.findByRole("link", { name: "This item" });
-      fireEvent.click(previewLink, { ctrlKey: true });
+      fireEvent.click(title, { ctrlKey: true });
       expect(onOpenNote).toHaveBeenLastCalledWith(target, "beside");
 
-      // A card or table title opens on click.
+      // A click only shows it beside the list; Enter and the leaf open it.
       fireEvent.click(title);
+      expect(onOpenNote).toHaveBeenCalledTimes(1);
+      fireEvent.keyDown(title, { key: "Enter" });
+      expect(onOpenNote).toHaveBeenLastCalledWith(target, "activate");
+      fireEvent.click(inLeaf().getByRole("link", { name: /^Open/ }));
+      expect(onOpenNote).toHaveBeenCalledTimes(3);
       expect(onOpenNote).toHaveBeenLastCalledWith(target, "activate");
     },
   );
@@ -157,7 +148,8 @@ describe("ViewTab", () => {
 
     const onTitle = renderTab(viewTab("planning.backlog"));
 
-    expect(await screen.findByText("Next planning item")).toBeVisible();
+    expect(await screen.findByText("1 record")).toBeInTheDocument();
+    expect(rowTitle("Next planning item")).toBeVisible();
     expect(onTitle).toHaveBeenCalledWith("view:planning.backlog", "Planning backlog");
 
     // One layout needs no tabs, yet the page has the header line every page has.
@@ -198,9 +190,47 @@ describe("ViewTab", () => {
         onTitle={vi.fn()}
       />,
     );
-    const title = await screen.findByText("Next planning item");
-    fireEvent.click(title);
+    await screen.findByText("1 record");
+    fireEvent.keyDown(rowTitle("Next planning item"), { key: "Enter" });
     expect(onOpenNode).toHaveBeenCalledWith(ref, { beside: false });
+  });
+
+  it("shows the layout asked for on a narrow page, not the record open over the last one", async () => {
+    const view = { ...backlog, availableVariants: ["table", "card"] };
+    const layout = { viewId: view.id };
+
+    http
+      .json("GET", "/api/v1/views", {
+        views: [view],
+        targets: [
+          {
+            kind: "standalone",
+            name: view.id,
+            defaultChoiceId: "table",
+            panel: { kind: "none" },
+            choices: [
+              { ...layout, id: "table", name: "Table", renderer: "table", variant: "table" },
+              { ...layout, id: "cards", name: "Cards", renderer: "card", variant: "card" },
+            ],
+          },
+        ],
+      })
+      .json("GET", "/api/v2/validate", { status: "never_ran", generation: 0 })
+      .json("POST", "/api/v1/views/planning.backlog/execute", { ...executed, view })
+      .on("POST", "/api/v1/validation/summaries", emptyValidationSummariesReply);
+    const record = () => new URLSearchParams(window.location.search).get("record");
+
+    window.history.replaceState({}, "", "/notes?view=planning.backlog&record=planning%2Fnext.md");
+    renderTab(viewTab("planning.backlog"));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Cards" }));
+    expect(record()).toBe("planning/next.md");
+
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(390);
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
+    expect(record()).toBeNull();
+    width.mockRestore();
+    window.history.replaceState({}, "", "/");
   });
 
   it("reports an unknown view id once the catalog has loaded", async () => {
@@ -212,6 +242,21 @@ describe("ViewTab", () => {
 
     renderTab(viewTab("planning.retired", "Retired view"));
 
-    expect(await screen.findByText(/This view is no longer available/)).toBeVisible();
+    expect(await screen.findByText("This view is no longer available")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Retired view" })).toBeVisible();
+  });
+
+  it("says a view could not be read, instead of gone, when the server fails", async () => {
+    http
+      .json("GET", "/api/v1/views", { views: [] })
+      .json("GET", "/api/v1/views/planning.retired", { error: "index is locked" }, 500)
+      .json("GET", "/api/v2/validate", { status: "never_ran", generation: 0 })
+      .on("POST", "/api/v1/validation/summaries", emptyValidationSummariesReply);
+
+    renderTab(viewTab("planning.retired", "Retired view"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load this view");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+    expect(screen.queryByText("This view is no longer available")).toBeNull();
   });
 });

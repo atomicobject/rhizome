@@ -55,8 +55,11 @@ func TestExecuteGroupsLinkFieldsByTargetTitle(t *testing.T) {
 		{Label: "AI in products", Rows: []string{"One", "Two"}},
 		{Label: "beta tooling", Rows: []string{"One"}},
 		{Label: "Missing opportunity", Rows: []string{"Three"}},
-		{Label: "(empty)", Rows: []string{"Four"}},
+		{Label: "No opportunities", Rows: []string{"Four"}},
 	}, listGroups)
+	// "One" links to two opportunities, so it fills two rows but is one record.
+	require.Equal(t, 5, resp.PageInfo.Total)
+	require.Equal(t, 4, resp.PageInfo.Records)
 	// A group's value stays a writable link so moves into it can stage it.
 	require.Equal(t, "[[opportunities/IP opportunity - AI]]", resp.Groups[0].Value)
 	capability, ok := resolveCapability(resp.Capabilities, "opportunities")
@@ -67,7 +70,7 @@ func TestExecuteGroupsLinkFieldsByTargetTitle(t *testing.T) {
 	require.Equal(t, []group{
 		{Label: "AI in products", Rows: []string{"One"}},
 		{Label: "Cost savings", Rows: []string{"Two"}},
-		{Label: "(empty)", Rows: []string{"Four", "Three"}},
+		{Label: "No category", Rows: []string{"Four", "Three"}},
 	}, singleGroups)
 	// Filter options for a faceted link field name their targets by title.
 	capability, ok = resolveCapability(resp.Capabilities, "category")
@@ -85,7 +88,7 @@ func TestExecuteGroupsLinkFieldsByTargetTitle(t *testing.T) {
 	for _, column := range board.Board.Columns {
 		columns = append(columns, column.Label)
 	}
-	require.Equal(t, []string{"AI in products", "Cost savings", "(empty)"}, columns)
+	require.Equal(t, []string{"AI in products", "Cost savings", "No category"}, columns)
 }
 
 // Link groups take their value and key from the target, not from whichever

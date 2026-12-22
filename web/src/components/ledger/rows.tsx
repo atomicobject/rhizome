@@ -147,11 +147,16 @@ export type ItemTarget = {
   href?: string;
   /** Opens the full record. In a list with a leaf, a plain click selects instead. */
   onOpen?: (options: { beside: boolean }) => void;
+  /** Keys the caller handles on the title, in `aria-keyshortcuts` form, such as "Alt+ArrowUp". */
+  shortcuts?: string;
+  /** It leads to another page and is no record of this list, so a click always opens it. */
+  away?: boolean;
 };
 
 /** What a row and a card share: whether the record is open, and what its title does. */
-function useItem({ id, href, onOpen }: ItemTarget, title: ReactNode) {
-  const { selected, select } = useContext(LedgerContext);
+function useItem({ id, href, onOpen, shortcuts, away = false }: ItemTarget, title: ReactNode) {
+  const { selected, ...list } = useContext(LedgerContext);
+  const select = away ? undefined : list.select;
   const current = useSyncExternalStore(selected.subscribe, () => selected.get() === id);
 
   const onClick = (event: MouseEvent) => {
@@ -172,6 +177,7 @@ function useItem({ id, href, onOpen }: ItemTarget, title: ReactNode) {
     tabIndex: select && !current ? -1 : 0,
     onClick,
     "aria-current": current && select ? ("true" as const) : undefined,
+    "aria-keyshortcuts": shortcuts,
     children: title,
   };
 
@@ -190,8 +196,10 @@ export function Card({
   id,
   href,
   onOpen,
+  shortcuts,
   title,
   busy,
+  draggable,
   className,
   children,
   "data-rhizome-cite": cite,
@@ -199,12 +207,14 @@ export function Card({
   title: ReactNode;
   /** A change to the record is on its way. */
   busy?: boolean;
+  /** The whole card can be picked up, for a list that handles the drop. */
+  draggable?: boolean;
   className?: string;
   "data-rhizome-cite"?: string;
   /** Lays the card out around its title. */
   children: (title: ReactNode) => ReactNode;
 }) {
-  const { open, link } = useItem({ id, href, onOpen }, title);
+  const { open, link } = useItem({ id, href, onOpen, shortcuts }, title);
 
   return (
     <article
@@ -212,6 +222,7 @@ export function Card({
       data-row={id}
       data-rhizome-cite={cite}
       data-selected={open}
+      draggable={draggable || undefined}
       aria-busy={busy || undefined}
     >
       {children(link)}
@@ -250,6 +261,8 @@ export function Row({
   wrap = false,
   href,
   onOpen,
+  shortcuts,
+  away,
   busy,
   actions,
   className,
@@ -258,7 +271,7 @@ export function Row({
 }: RowProps) {
   const { columns } = useContext(LedgerContext);
   const { span, cells } = layCells(columns, children);
-  const { open, link } = useItem({ id, href, onOpen }, title);
+  const { open, link } = useItem({ id, href, onOpen, shortcuts, away }, title);
 
   return (
     <div
@@ -360,19 +373,22 @@ export function Answer({
   mark,
   after,
   action,
+  live = false,
   children,
 }: {
   verdict: ReactNode;
   mark?: ReactNode;
   after?: ReactNode;
   action?: ReactNode;
+  /** Reads the sentence out when it changes, for a verdict that follows work in progress. */
+  live?: boolean;
   children?: ReactNode;
 }) {
   return (
     <div className="rz-answer rz-grid">
       <div className="rz-gutter-mark">{mark}</div>
       <div className="rz-answer-body">
-        <p>
+        <p role={live ? "status" : undefined}>
           <b>{verdict}</b> {children}
         </p>
         {after}

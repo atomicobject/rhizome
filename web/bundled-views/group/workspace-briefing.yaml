@@ -7,3 +7,5 @@ source:
 mount:
   kind: workspace
   order: 0
+params:
+  - { name: record, kind: string }

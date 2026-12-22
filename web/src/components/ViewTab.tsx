@@ -3,9 +3,13 @@ import { isConfiguredViewVariant } from "./ConfiguredViewModel";
 import { memo, useEffect, useMemo } from "react";
 import { ViewHost, ViewPreferenceReset, type ViewServices } from "../views/ViewHost";
 import { ViewSelector } from "../views/ViewSelector";
+import { useRecordLocation } from "../views/recordLocation";
 import { useViewSelection } from "../views/useViewSelection";
+import { ApiError } from "../api/client";
 import type { ViewChoice, ViewTarget } from "../api/types";
 import type { ViewTab as ViewTabModel } from "./useNoteTabs";
+import { Empty, Ledger, sectionStatus } from "./ledger";
+import { isNarrow } from "./ledger/ledgerKeys";
 import { useHiddenViewQuery, useViewCatalogQuery } from "./useNotesQueries";
 import { useTypeLabel, viewDisplayName } from "./typeLabels";
 import { useViewHeaderSlotRefs, ViewHeader, ViewHeaderSlotsProvider } from "./ConfiguredViewHeader";
@@ -26,6 +30,8 @@ type Props = {
   onOpenSearch?: ViewServices["onOpenSearch"];
   onTitle: (id: string, title: string) => void;
 };
+
+const isMissing = (error: Error | null) => error instanceof ApiError && error.status === 404;
 
 export const ViewTab = memo(function ViewTab({
   tab,
@@ -69,14 +75,21 @@ export const ViewTab = memo(function ViewTab({
     };
   }, [entry, tab.title, tab.viewId]);
 
+  const header = useViewHeaderSlotRefs();
+  const { onRecordChange } = useRecordLocation(tab.viewParams, active);
+
   const selected = useViewSelection({
     target: target ?? fallback,
     views: catalog.data?.views,
     vaultKey: editSession.vaultKey ?? null,
+    onSelect: () => {
+      // On a narrow page the open record covers the layout just asked for.
+      if (isNarrow(header.slots.tools?.closest<HTMLElement>(".view-header") ?? null))
+        onRecordChange(null, { replace: true });
+    },
   });
 
   const typeLabel = useTypeLabel();
-  const header = useViewHeaderSlotRefs();
   const name = entry ? viewDisplayName(entry, typeLabel) : null;
   useEffect(() => {
     if (name && name !== tab.title) onTitle(tab.id, name);
@@ -84,10 +97,21 @@ export const ViewTab = memo(function ViewTab({
 
   if (!entry)
     return hidden.isError ? (
-      <p className="ontology-empty">
-        This view is no longer available. Close this tab to continue.
-      </p>
+      <>
+        <ViewHeader title={tab.title} />
+        <Ledger
+          label={tab.title}
+          columns={[{}]}
+          status={isMissing(hidden.error) ? undefined : sectionStatus(hidden)}
+          what="this view"
+        >
+          <Empty key="gone" title="This view is no longer available">
+            Its file was renamed or removed. Close this tab, or choose another view in the sidebar.
+          </Empty>
+        </Ledger>
+      </>
     ) : null;
+
   const choice = selected.choice ?? fallback.choices[0];
   const viewTarget = target ?? fallback;
 
@@ -138,6 +162,7 @@ export const ViewTab = memo(function ViewTab({
           definition={entry}
           configuration={isJsonObject(entry.configuration) ? entry.configuration : undefined}
           context={{ kind: "standalone" }}
+          viewParams={tab.viewParams}
           active={active}
           services={{
             ...editSession,

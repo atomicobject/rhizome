@@ -6,10 +6,18 @@ export function ConfiguredViewFind({
   active,
   value,
   onChange,
+  label = "Search view",
+  placeholder = "Find in view",
+  onSubmit,
 }: {
   active: boolean;
   value: string;
   onChange: (value: string) => void;
+  /** Names the field for assistive technology. */
+  label?: string;
+  placeholder?: string;
+  /** Runs on Enter, for a field that searches once it is asked to. */
+  onSubmit?: () => void;
 }) {
   const searchRef = useRef<HTMLInputElement | null>(null);
 
@@ -47,7 +55,7 @@ export function ConfiguredViewFind({
         icon={<Search size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />}
         label="Find"
         hint="⌘F"
-        aria-label="Find in view"
+        aria-label={placeholder}
         tabIndex={-1}
         onClick={() => searchRef.current?.focus()}
       />
@@ -57,13 +65,15 @@ export function ConfiguredViewFind({
           ref={searchRef}
           className="configured-view__search"
           type="search"
-          aria-label="Search view"
+          aria-label={label}
           aria-keyshortcuts="Meta+F Control+F"
-          placeholder="Find in view"
+          placeholder={placeholder}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Escape") event.currentTarget.blur();
+
+            if (event.key === "Enter") onSubmit?.();
           }}
         />
       </label>

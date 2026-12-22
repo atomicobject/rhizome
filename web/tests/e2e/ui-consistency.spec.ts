@@ -1,8 +1,8 @@
 import { expect, test } from "./fixtures";
 import type { ViewExecuteResponse } from "../../src/api/types";
-import { chooseView, expectViewSettled } from "./workspaceView";
+import { chooseView, expectViewSettled, openRecord, recordTitle } from "./workspaceView";
 
-test("previews configured row titles in every presentation", async ({ page }) => {
+test("opens a record from its title beside every presentation", async ({ page }) => {
   await page.goto("/notes?view=e2e.action-items");
   await expect(page.getByRole("heading", { name: "Action Items Editing Fixture" })).toBeVisible();
 
@@ -10,18 +10,12 @@ test("previews configured row titles in every presentation", async ({ page }) =>
     await chooseView(page, variant);
     await expectViewSettled(page);
 
-    const title = page
-      .locator(variant === "Table" ? ".configured-view__scalar-cell" : ".configured-card__title")
-      .first();
-
-    const text = (await title.textContent())?.trim();
-    expect(text).toBeTruthy();
-    await title.focus();
-    const preview = page.locator(".note-preview[role=region]");
-    await expect(preview).toBeVisible();
-    await expect(preview.locator(".note-preview__title")).toHaveText(text ?? "");
-    await page.keyboard.press("Escape");
-    await expect(preview).toBeHidden();
+    const title = recordTitle(page.locator(".configured-view")).first();
+    const text = (await title.textContent())?.trim() ?? "";
+    expect(text).not.toBe("");
+    await title.click();
+    await expect(title).toHaveAttribute("aria-current", "true");
+    await expect(openRecord(page).getByRole("heading", { name: text })).toBeVisible();
   }
 });
 
@@ -42,7 +36,7 @@ test("renders relation links in card eyebrows and previews", async ({ page }) =>
   await chooseView(page, "Cards");
   const card = page.locator(".configured-card").first();
 
-  for (const selector of [".configured-card__eyebrow", ".configured-card__preview"]) {
+  for (const selector of [".configured-card__top", ".configured-card__text p"]) {
     const slot = card.locator(selector);
     await expect(slot).not.toContainText("[[");
     const link = slot.getByRole("link");
@@ -52,7 +46,7 @@ test("renders relation links in card eyebrows and previews", async ({ page }) =>
     await page.keyboard.press("Escape");
   }
 
-  await card.locator(".configured-card__preview").getByRole("link").click();
+  await card.locator(".configured-card__text p").getByRole("link").click();
   await expect(page).toHaveURL(/note=notes%2Fpeople%2Fbob\.md/);
 });
 
@@ -92,7 +86,7 @@ test("outline skips collapsed sections and expands them on navigation", async ({
   const requirements = page.locator('.body-disclosure[data-field="requirements"]');
   await expect(requirements).not.toHaveAttribute("open");
   const context = page.getByRole("complementary", { name: "Note context" });
-  await context.getByRole("tab", { name: "Outline", exact: true }).click();
+  await context.getByRole("tab", { name: "Info", exact: true }).click();
   const details = context.getByRole("button", { name: "Details", exact: true });
 
   // A section hidden inside a collapsed disclosure never becomes current.
@@ -110,7 +104,7 @@ test("keeps focused note previews open and returns focus after Escape", async ({
   await page.goto("/notes?note=notes%2Fspecs%2Fsearch-rewrite.md");
   const context = page.getByRole("complementary", { name: "Note context" });
   await context.getByRole("tab", { name: "Info", exact: true }).click();
-  const linked = context.getByRole("heading", { name: /^Linked notes/ }).locator("..");
+  const linked = context.getByRole("heading", { name: /^Linked from/ }).locator("..");
   const section = linked.getByRole("button").first();
   const title = await section.innerText();
   await section.focus();

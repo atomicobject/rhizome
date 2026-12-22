@@ -8,11 +8,11 @@ The compounding add-on's workspace is the reference for a view that does what th
   actions/recommendations.yaml    one declaration per op
   actions/dismiss.yaml
   ...
-  views/workspace/workspace.yaml  the Recommendations, Health, and Memory tabs
+  views/workspace/workspace.yaml  the review: a list of recommendations and the open one
   views/workspace/workspace.tsx
-  views/workspace/compounding-item.yaml
+  views/workspace/compounding-item.yaml  one recommendation as a page
   views/workspace/item.tsx
-  views/workspace/parts.tsx       components both views share
+  views/workspace/parts.tsx       the open record, which both views share
 ```
 
 ## Actions
@@ -24,6 +24,7 @@ An action is `.rhizome/modules/<module>/actions/<name>.yaml`, with id `<module>/
 description: Dismiss a compounding proposal locally, with a reason
 inputs:
   cluster: { kind: string, required: true }
+  revision: { kind: string, required: true }
   reason: { kind: string, required: true }
 run:
   command: [node, "{module}/scripts/workspace.mjs", "dismiss"]
@@ -34,7 +35,7 @@ Write the script so a refusal a person can act on, such as a lock another run ho
 
 ## Parameters
 
-A view declares the parameters it takes. A UI parameter, such as the open tab, changes without remounting the view. An identity parameter, such as the item one page shows, is part of the invocation, so changing it remounts.
+A view declares the parameters it takes. A UI parameter, such as the record open beside a list, changes without remounting the view. An identity parameter, such as the item one page shows, is part of the invocation, so changing it remounts.
 
 ```yaml
 # views/workspace/workspace.yaml
@@ -49,60 +50,64 @@ mount:
   group: Knowledge
   order: 29
 params:
-  - name: tab
-    kind: string
-    default: recommendations
   - name: item
     kind: string
-    identity: true
 ```
 
-A page that only another view opens, like `compounding-item`, sets `mount.hidden: true` so the sidebar does not list it.
+A page that only another view opens, like `compounding-item`, sets `mount.hidden: true` so the sidebar does not list it, and declares its `item` with `identity: true`.
 
 ## The view
 
-Read with `useActionQuery`, which refreshes while the page is visible, and change with `useActionCommand`, which refreshes every action query once it succeeds. Both reject with the action's `reason` when it refuses, so show that reason beside the control.
+Read with `useActionQuery`, which refreshes while the page is visible, and change with `useActionCommand`, which refreshes every action query once it succeeds. Both reject with the action's `reason` when it refuses, so show that reason on the open record. This is a short version of the shipped view:
 
 ```tsx
-import { Section, sectionStatus, setViewParams, useActionCommand, useActionQuery, useViewParams } from "@rhizome/kit";
-import { Button, Tabs, TabsList, TabsTrigger } from "@rhizome/ui";
+import { Empty, Leaf, LeafAction, Ledger, Mark, Row, openView, sectionStatus, useActionCommand, useActionQuery, useLedgerSelection } from "@rhizome/kit";
+import { X } from "lucide-react";
 
-export default function Workspace() {
-  const { tab } = useViewParams() as { tab: string };
-  const query = useActionQuery("compounding/recommendations", {});
+type Item = { ref: string; summary: string; response: string | null; revision: string };
+
+export default function Review() {
+  const query = useActionQuery<{ items: Item[] }>("compounding/recommendations");
   const dismiss = useActionCommand("compounding/dismiss");
-  const items = (query.data as { items: { ref: string; title: string; cluster?: string }[] } | undefined)?.items ?? [];
+  const items = query.data?.items ?? [];
+  const selection = useLedgerSelection({ ids: items.map((item) => item.ref), param: "item" });
+  const open = items.find((item) => item.ref === selection.selected);
+  const cluster = open?.ref.match(/^proposal:(.*)/)?.[1];
+
   return (
-    <main className="px-5 py-3">
-      <Tabs value={tab} onValueChange={(next) => setViewParams({ tab: next })}>
-        <TabsList>
-          <TabsTrigger value="recommendations">Recommendations</TabsTrigger>
-          <TabsTrigger value="health">Health</TabsTrigger>
-        </TabsList>
-      </Tabs>
-      <Section title="Recommendations" count={items.length} status={sectionStatus(query)} what="recommendations">
-        {() => (
-          <ul>
-            {items.map((x) => (
-              <li key={x.ref} className="flex items-baseline gap-2 py-1">
-                {x.title}
-                {x.cluster ? (
-                  <Button size="sm" variant="ghost" disabled={dismiss.isPending} onClick={() => dismiss.mutateAsync({ cluster: x.cluster, reason: "not relevant" })}>
-                    Remove
-                  </Button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
-      {dismiss.error ? <p className="text-sm text-risk">{(dismiss.error as { reason?: string }).reason}</p> : null}
-    </main>
+    <Ledger
+      label="Recommendations"
+      what="recommendations"
+      columns={[{ label: "Recommendation" }, { label: "Response", width: "118px" }]}
+      status={sectionStatus(query)}
+      selection={selection}
+      leaf={open && (
+        <Leaf
+          kind={cluster ? "Proposal" : "Agent finding"}
+          title={open.summary}
+          sentence
+          partial={dismiss.error && `Not rejected: ${dismiss.error.message}`}
+          facts={[{ label: "Response", value: open.response }]}
+          actions={<>
+            {cluster && <LeafAction icon={<X />} shortcut="N" disabled={dismiss.isPending}
+              onClick={() => dismiss.mutate({ cluster, revision: open.revision, reason: "not relevant" })}>Reject</LeafAction>}
+            <LeafAction shortcut="Enter" onClick={() => openView("compounding-item", { kind: "standalone" }, { item: open.ref })}>Open</LeafAction>
+          </>}
+        />
+      )}
+    >
+      {items.map((item) => (
+        <Row key={item.ref} id={item.ref} wrap title={item.summary} mark={<Mark kind="decision" fill="solid" label="To decide" />}>
+          {item.response}
+        </Row>
+      ))}
+      {items.length === 0 && <Empty title="Nothing to decide">Mining adds a proposal here for each lesson it can confirm.</Empty>}
+    </Ledger>
   );
 }
 ```
 
-Open another view with its parameters through `openView("compounding-item", { kind: "standalone" }, { item: ref })`.
+`openView(id, context, params)` opens another view with its parameters. The example's **Open** does that.
 
 ## Check it
 

@@ -1,11 +1,47 @@
-import { useState } from "react";
+import { Check } from "lucide-react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 
 import { ApiError } from "../../api/publicClient";
 import { isJsonObject, isStringArray } from "../../api/parse";
 import type { ValidationRepairApplyResponse, ValidationRepairReview } from "../../api/types";
-import { UnifiedDiff } from "../UnifiedDiff";
+import { ViewHeader } from "../ConfiguredViewHeader";
+import { DiffStat, FileDiff } from "../FileDiff";
+import {
+  Answer,
+  Band,
+  Leaf,
+  LeafAction,
+  Ledger,
+  Mark,
+  Row,
+  Section,
+  useLedgerSelection,
+  type LedgerColumn,
+} from "../ledger";
+import { StatusIcon } from "../StatusMark";
+import { splitPath } from "./FindingsLedger";
 
 const FILE_KIND_LABELS = { write: "Edit", rename: "Move", delete: "Delete" } as const;
+
+const COLUMNS: LedgerColumn[] = [
+  { label: "File" },
+  { label: "Change", width: "minmax(72px, .3fr)" },
+  { label: "Lines", width: "92px", align: "end" },
+];
+
+type Choice = NonNullable<ValidationRepairReview["requiredConfirmations"]>[number];
+
+type PreviewFile = ValidationRepairReview["preview"][number];
+
+type Transaction = NonNullable<
+  NonNullable<ValidationRepairApplyResponse["execution"]>["transactions"]
+>[number];
+
+const choiceId = (item: Choice) => `choice:${item.actionId}:${item.candidatePath ?? ""}`;
+
+const fileId = (file: PreviewFile) => `file:${file.kind}:${file.path}`;
+
+const count = (total: number, word: string) => `${total} ${word}${total === 1 ? "" : "s"}`;
 
 type Props = {
   review: ValidationRepairReview;
@@ -20,6 +56,21 @@ type Props = {
   onReviewDrafts?: () => void;
 };
 
+/** The confirmed choices. The list renders behind the page, and a tick must show at once. */
+const Confirmed = createContext<ReadonlySet<string>>(new Set());
+
+function ChoiceBox({ item, onToggle }: { item: Choice; onToggle: (item: Choice) => void }) {
+  return (
+    <input
+      type="checkbox"
+      aria-label={[question(item), item.candidatePath].filter(Boolean).join(" ")}
+      checked={useContext(Confirmed).has(choiceId(item))}
+      onChange={() => onToggle(item)}
+    />
+  );
+}
+
+/** Every file a set of repairs would change, with its diff, before any of them is saved. */
 export function ValidationRepairReviewPanel({
   review,
   requestedActionCount,
@@ -32,192 +83,321 @@ export function ValidationRepairReviewPanel({
   onClose,
   onReviewDrafts,
 }: Props) {
-  const required = review.requiredConfirmations ?? [];
-  const [confirmed, setConfirmed] = useState<Set<string>>(new Set());
-
-  const confirmationKey = (item: (typeof required)[number]) =>
-    `${item.actionId}:${item.candidatePath ?? ""}`;
-
-  const allConfirmed = required.every((item) => confirmed.has(confirmationKey(item)));
+  const choices = review.requiredConfirmations ?? [];
+  const [confirmed, setConfirmed] = useState<ReadonlySet<string>>(new Set());
+  const open = choices.filter((item) => !confirmed.has(choiceId(item))).length;
   const addedActionCount = Math.max(0, review.actionIds.length - requestedActionCount);
   const overlap = overlappingPaths(error);
   const applied = result?.review.state === "applied";
   const execution = result?.execution;
+  const transactions = execution?.transactions ?? [];
+
+  const selection = useLedgerSelection({
+    ids: [...(applied ? [] : choices.map(choiceId)), ...review.preview.map(fileId)],
+  });
+
+  const toggle = (item: Choice) =>
+    setConfirmed((current) => {
+      const next = new Set(current);
+
+      if (!next.delete(choiceId(item))) next.add(choiceId(item));
+
+      return next;
+    });
+
+  const openChoice = choices.find((item) => choiceId(item) === selection.selected);
+  const openFile = review.preview.find((file) => fileId(file) === selection.selected);
 
   return (
-    <section className="repair-review" aria-label="Repair review">
-      <header className="repair-review__header">
-        <div>
-          <p className="problems-workspace__meta">repair review</p>
-          <h3>
-            {review.actionIds.length} {review.actionIds.length === 1 ? "fix" : "fixes"} across{" "}
-            {review.affectedPaths.length} {review.affectedPaths.length === 1 ? "file" : "files"}
-          </h3>
+    <section className="problems-workspace" aria-label="Repair review">
+      <ViewHeader
+        title="Review fixes"
+        about={
+          <span>
+            Repairs from Problems, as {count(review.transactionIds.length, "connected transaction")}
+            . Each one saves all of its files or none.
+          </span>
+        }
+      />
+      <Confirmed value={confirmed}>
+        <div className="problems-body">
+          <Ledger
+            label="Files to change"
+            columns={COLUMNS}
+            selection={selection}
+            answer={
+              <>
+                <ReviewAnswer review={review} result={applied ? result : null} />
+                {addedActionCount > 0 && (
+                  <p className="problems-notice" role="note">
+                    This repair is part of a connected transaction. The review includes{" "}
+                    {addedActionCount} additional {addedActionCount === 1 ? "fix" : "fixes"} so the
+                    files stay consistent.
+                  </p>
+                )}
+                {Boolean(error) && (
+                  <p className="problems-notice" data-tone="risk" role="alert">
+                    {errorMessage(error)} Your review and issue selection remain available.{" "}
+                    {onRetryRecovery && (
+                      <button
+                        type="button"
+                        className="rz-text-button"
+                        onClick={onRetryRecovery}
+                        disabled={restoring}
+                      >
+                        Retry loading review
+                      </button>
+                    )}{" "}
+                    {overlap.length > 0 && onReviewDrafts && (
+                      <button type="button" className="rz-text-button" onClick={onReviewDrafts}>
+                        Review overlapping drafts ({overlap.length})
+                      </button>
+                    )}
+                  </p>
+                )}
+                {transactions
+                  .filter((item) => item.status === "failed")
+                  .map((item) => (
+                    <p key={item.transactionId} className="problems-notice" data-tone="risk">
+                      Not saved
+                      {item.affectedPaths?.length ? `: ${item.affectedPaths.join(", ")}` : ""}.{" "}
+                      {item.reason}
+                    </p>
+                  ))}
+              </>
+            }
+            leaf={
+              openChoice ? (
+                <ChoiceLeaf
+                  key={selection.selected}
+                  choice={openChoice}
+                  files={review.preview.filter((file) =>
+                    openChoice.affectedPaths?.includes(file.path),
+                  )}
+                  confirmed={confirmed.has(choiceId(openChoice))}
+                  onToggle={() => toggle(openChoice)}
+                />
+              ) : (
+                openFile && (
+                  <FileLeaf
+                    key={selection.selected}
+                    file={openFile}
+                    transaction={transactionOf(openFile, transactions)}
+                  />
+                )
+              )
+            }
+          >
+            {!applied && choices.length > 0 && (
+              <>
+                <Band title="Choices to confirm" count={choices.length} />
+                {choices.map((item) => (
+                  <Row
+                    key={choiceId(item)}
+                    id={choiceId(item)}
+                    mark={<ChoiceBox item={item} onToggle={toggle} />}
+                    title={question(item)}
+                    detail={item.candidatePath}
+                  />
+                ))}
+                <Band title="Files to change" count={review.preview.length} />
+              </>
+            )}
+            {review.preview.map((file) => {
+              const { name, folder } = splitPath(file.path);
+              const status = transactionOf(file, transactions)?.status;
+
+              return (
+                <Row
+                  key={fileId(file)}
+                  id={fileId(file)}
+                  mark={status && <StatusIcon tone={status === "failed" ? "risk" : "success"} />}
+                  title={name}
+                  detail={folder}
+                >
+                  {FILE_KIND_LABELS[file.kind] ?? file.kind}
+                  {file.diff && <DiffStat diff={file.diff} />}
+                </Row>
+              );
+            })}
+          </Ledger>
         </div>
+      </Confirmed>
+      <div className="ledger-bar" role="region" aria-label="Save fixes">
+        <span role="status">
+          {applied
+            ? null
+            : open > 0
+              ? `Confirm ${count(open, "more choice")} to enable saving.`
+              : "No files change until you save."}
+        </span>
+        {execution?.replanCommand && (
+          <button
+            type="button"
+            className="button"
+            onClick={() => void navigator.clipboard.writeText(execution.replanCommand ?? "")}
+          >
+            Copy replan command
+          </button>
+        )}
         <button
-          className="repair-review__button"
           type="button"
+          className={applied ? "button button--primary" : "button"}
           onClick={onClose}
           disabled={applying || restoring}
         >
           Return to issues
         </button>
-      </header>
-
-      {applied && (
-        <div className="repair-review__success" role="status">
-          Saved {execution?.appliedWrites ?? review.affectedPaths.length} of{" "}
-          {execution?.plannedWrites ?? review.affectedPaths.length} planned file changes. Postcheck
-          found {execution?.remainingFindings ?? result.result.issueCount} remaining issues.
-        </div>
-      )}
-      {addedActionCount > 0 && (
-        <div className="repair-review__notice" role="note">
-          This repair is part of a connected transaction. The review includes {addedActionCount}{" "}
-          additional {addedActionCount === 1 ? "fix" : "fixes"} so the files stay consistent.
-        </div>
-      )}
-      <p className="repair-review__meta">
-        {review.transactionIds.length} connected{" "}
-        {review.transactionIds.length === 1 ? "transaction" : "transactions"}
-      </p>
-      {review.state === "stale" && (
-        <div className="repair-review__notice" role="status">
-          {review.staleReason || "This fix review is stale. Stage the fixes again."}
-        </div>
-      )}
-
-      <div className="repair-review__files">
-        {review.preview.map((file) => (
-          <details key={`${file.kind}:${file.path}`} open={!applied && review.preview.length <= 3}>
-            <summary>
-              <code>{file.path}</code>
-              <span className="repair-review__kind">
-                {FILE_KIND_LABELS[file.kind] ?? file.kind}
-              </span>
-            </summary>
-            {file.originalPath && file.originalPath !== file.path && (
-              <p className="repair-review__move">Moves from {file.originalPath}</p>
-            )}
-            {file.diff ? (
-              <UnifiedDiff diff={file.diff} />
-            ) : (
-              <p className="repair-review__move">
-                No textual diff is available for this operation.
-              </p>
-            )}
-          </details>
-        ))}
-      </div>
-
-      {required.length > 0 && (
-        <fieldset className="repair-review__confirmations">
-          <legend>Confirm candidate choices</legend>
-          {required.map((item) => {
-            const key = confirmationKey(item);
-
-            return (
-              <label key={key}>
-                <input
-                  type="checkbox"
-                  checked={confirmed.has(key)}
-                  onChange={(event) =>
-                    setConfirmed((current) => {
-                      const next = new Set(current);
-
-                      if (event.target.checked) next.add(key);
-                      else next.delete(key);
-
-                      return next;
-                    })
-                  }
-                />
-                <span>
-                  {item.question || "Confirm this repair"}
-                  {item.candidatePath && (
-                    <small>
-                      Candidate <code>{item.candidatePath}</code>
-                    </small>
-                  )}
-                  {(item.affectedPaths?.length ?? 0) > 0 && (
-                    <small>Affects {item.affectedPaths?.join(" · ")}</small>
-                  )}
-                </span>
-              </label>
-            );
-          })}
-        </fieldset>
-      )}
-
-      {Boolean(error) && (
-        <div className="problems-workspace__notice problems-workspace__notice--error" role="alert">
-          {errorMessage(error)} Your review and issue selection remain available.
-          {onRetryRecovery && (
-            <button
-              className="repair-review__button"
-              type="button"
-              onClick={onRetryRecovery}
-              disabled={restoring}
-            >
-              Retry loading review
-            </button>
-          )}
-          {overlap.length > 0 && onReviewDrafts && (
-            <button className="repair-review__button" type="button" onClick={onReviewDrafts}>
-              Review overlapping drafts ({overlap.length})
-            </button>
-          )}
-        </div>
-      )}
-      {(execution?.transactions?.length ?? 0) > 0 && (
-        <div className="repair-review__transactions">
-          <h4>Transaction results</h4>
-          {execution?.transactions?.map((transaction) => (
-            <details
-              key={transaction.transactionId}
-              open={transaction.status === "failed"}
-              data-status={transaction.status}
-            >
-              <summary>
-                {transaction.transactionId} · {transaction.status}
-              </summary>
-              {transaction.reason && <p>{transaction.reason}</p>}
-              {(transaction.affectedPaths?.length ?? 0) > 0 && (
-                <p>{transaction.affectedPaths?.join(", ")}</p>
-              )}
-            </details>
-          ))}
-          {execution?.replanCommand && (
-            <button
-              className="repair-review__button"
-              type="button"
-              onClick={() => void navigator.clipboard.writeText(execution.replanCommand || "")}
-            >
-              Copy replan command
-            </button>
-          )}
-        </div>
-      )}
-      {!applied && (
-        <div className="repair-review__actions">
-          <span>
-            {required.length > 0 && !allConfirmed
-              ? "Confirm each candidate to enable saving."
-              : "No files change until you save."}
-          </span>
+        {!applied && (
           <button
-            className="repair-review__button repair-review__button--primary"
             type="button"
-            disabled={applying || restoring || !allConfirmed || review.state !== "pending"}
-            onClick={() => onApply(required)}
+            className="button button--primary"
+            disabled={applying || restoring || open > 0 || review.state !== "pending"}
+            onClick={() => onApply(choices)}
           >
             {applying ? "Saving…" : "Save fixes"}
           </button>
-        </div>
-      )}
+        )}
+      </div>
     </section>
   );
 }
+
+const question = (item: Choice) => item.question || "Confirm this repair";
+
+const transactionOf = (file: PreviewFile, transactions: readonly Transaction[]) =>
+  transactions.find((item) => item.affectedPaths?.includes(file.path));
+
+/** What saving would do, then what it did. */
+function ReviewAnswer({
+  review,
+  result,
+}: {
+  review: ValidationRepairReview;
+  result: ValidationRepairApplyResponse | null;
+}) {
+  if (result) {
+    const { execution } = result;
+    const planned = execution?.plannedWrites ?? review.affectedPaths.length;
+    const saved = execution?.appliedWrites ?? review.affectedPaths.length;
+    const remaining = execution?.remainingFindings ?? result.result.issueCount;
+
+    return (
+      <Answer
+        live
+        mark={
+          saved < planned ? (
+            <StatusIcon tone="risk" />
+          ) : (
+            <Mark fill="done" color="var(--success)" label="Saved" />
+          )
+        }
+        verdict={`Saved ${saved} of ${planned} planned file changes.`}
+      >
+        The check after saving found {remaining === 0 ? "no" : remaining} remaining{" "}
+        {remaining === 1 ? "issue" : "issues"}.
+      </Answer>
+    );
+  }
+
+  if (review.state === "stale")
+    return (
+      <Answer live mark={<StatusIcon tone="warning" />} verdict="This review is out of date.">
+        {review.staleReason || "Return to the issues and stage the fixes again."}
+      </Answer>
+    );
+
+  const fixes = review.actionIds.length;
+
+  return (
+    <Answer verdict={`${fixes} ${fixes === 1 ? "fix" : "fixes"}`}>
+      across {count(review.affectedPaths.length, "file")}.
+    </Answer>
+  );
+}
+
+/** One repair that needs a decision, with what it would change. */
+function ChoiceLeaf({
+  choice,
+  files,
+  confirmed,
+  onToggle,
+}: {
+  choice: Choice;
+  files: readonly PreviewFile[];
+  confirmed: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <Leaf
+      kind="Choice to confirm"
+      aside={confirmed && "Confirmed"}
+      title={question(choice)}
+      sentence
+      facts={[
+        { label: "Candidate", value: choice.candidatePath && <code>{choice.candidatePath}</code> },
+        {
+          label: "Affects",
+          value:
+            files.length < (choice.affectedPaths?.length ?? 0) && choice.affectedPaths?.join(", "),
+        },
+      ]}
+      actions={
+        <LeafAction
+          icon={<Check size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />}
+          shortcut="C"
+          onClick={onToggle}
+        >
+          {confirmed ? "Undo confirm" : "Confirm"}
+        </LeafAction>
+      }
+    >
+      {files.map((file) => (
+        <Section key={fileId(file)} title={file.path}>
+          <FileChange file={file} />
+        </Section>
+      ))}
+    </Leaf>
+  );
+}
+
+function FileLeaf({ file, transaction }: { file: PreviewFile; transaction?: Transaction }) {
+  return (
+    <Leaf
+      kind={FILE_KIND_LABELS[file.kind] ?? file.kind}
+      aside={file.diff && <DiffStat diff={file.diff} />}
+      title={splitPath(file.path).name}
+      sentence
+      facts={[
+        { label: "Path", value: file.path },
+        {
+          label: "Moves from",
+          value: file.originalPath !== file.path && file.originalPath,
+        },
+        {
+          label: "Result",
+          value:
+            transaction &&
+            [sentence(transaction.status), transaction.reason].filter(Boolean).join(". "),
+        },
+      ]}
+    >
+      <Section title="Diff">
+        <FileChange file={file} />
+      </Section>
+    </Leaf>
+  );
+}
+
+function FileChange({ file }: { file: PreviewFile }): ReactNode {
+  return file.diff ? (
+    <FileDiff diff={file.diff} />
+  ) : (
+    <p className="problems-quiet">No textual diff is available for this operation.</p>
+  );
+}
+
+const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export function errorMessage(error: Error | null) {
   return error?.message ?? "The repair review could not be completed.";

@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "./fixtures";
-import { chooseView, openViewOptions } from "./workspaceView";
+import { chooseView, openViewOptions, recordTitle, tableRows } from "./workspaceView";
 
 /** Opens a SPEC-0112 fixture type from the Collections rail. */
 async function openCollection(page: Page, name: RegExp) {
@@ -19,22 +19,17 @@ test("switches board lanes on the workflow type and moves a card between columns
 }) => {
   await openCollection(page, /^Work items \(\d+\)$/);
   await chooseView(page, "Board");
-  const board = page.getByLabel("Board", { exact: true });
+  const board = page.locator(".configured-view__board");
   await expect(board.locator(".configured-card").first()).toBeVisible();
 
   // Priority lanes come in enum order, with records lacking a value last.
   await openViewOptions(page);
   await page.getByLabel("Board lanes").selectOption({ label: "Priority" });
   const lanes = board.locator(".configured-view__board-lane");
-  await expect(lanes.locator(".configured-view__board-lane-header")).toHaveText([
-    /High/,
-    /Medium/,
-    /Low/,
-    /No priority/,
-  ]);
+  await expect(lanes.locator(".rz-band")).toHaveText([/High/, /Medium/, /Low/, /No priority/]);
 
   await page.getByLabel("Board lanes").selectOption({ label: "None" });
-  await expect(board.locator(".configured-view__board-lane-header")).toHaveCount(0);
+  await expect(lanes.locator(".rz-band")).toHaveCount(0);
 
   const card = board
     .getByLabel("Backlog column", { exact: true })
@@ -70,18 +65,15 @@ test("switches board lanes on the workflow type and moves a card between columns
 
 test("saves a generated view and opens it as the type's default after reload", async ({ page }) => {
   await openCollection(page, /^Lane projects \(\d+\)$/);
-  const rows = page.locator(".configured-view__table tbody tr[data-row-key]");
+  const rows = tableRows(page);
   await expect(rows).toHaveCount(3);
 
-  const titles = async () =>
-    (await rows.locator(".configured-view__title-button").allTextContents()).map((text) =>
-      text.trim(),
-    );
+  const titles = async () => (await recordTitle(rows).allTextContents()).map((text) => text.trim());
 
   const ascending = await titles();
   expect(ascending).toEqual([...ascending].sort((a, b) => a.localeCompare(b)));
 
-  await page.getByRole("button", { name: /^Sort Title/ }).click();
+  await page.getByRole("button", { name: /^Sort Lane project/ }).click();
   await expect.poll(titles).toEqual([...ascending].reverse());
 
   const saved = page.waitForResponse(

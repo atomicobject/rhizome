@@ -1,37 +1,20 @@
 /* === Ontology Atlas (web app page) === */
 
+/* Every Ontology page is a header over a pane that scrolls on its own. */
 .ontology-atlas-workspace {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  background: var(--surface);
-}
-
-.ontology-atlas {
-  height: 100%;
-  min-height: 0;
   display: flex;
+  flex: 1;
   flex-direction: column;
-}
-.ontology-atlas__zero,
-.ontology-atlas__error,
-.ontology-atlas__loading {
-  padding: var(--sp-4);
-  background: var(--surface-sunk);
-  border-radius: var(--r-md);
-  color: var(--text);
+  min-height: 0;
+  background: var(--sheet);
 }
 
-.ontology-atlas__error {
-  color: var(--accent-ink);
-}
-
-.ontology-atlas__diagram-scroll {
+.ontology-atlas__map {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  position: relative;
 }
+
 .atlas-workbench {
   display: flex;
   flex-direction: column;
@@ -42,7 +25,7 @@
   flex: 1;
   min-width: 0;
   position: relative;
-  background: var(--surface-alt);
+  background: var(--sheet);
 }
 .atlas-canvas__status {
   position: absolute;
@@ -55,6 +38,12 @@
 .atlas-node--dimmed {
   opacity: 0.24;
 }
+
+.ontology-node.atlas-node--focused {
+  border-color: var(--text);
+  box-shadow: 0 0 0 1px var(--text);
+}
+
 /* The legend is a band below the canvas, never over a card. */
 .atlas-legend {
   display: flex;
@@ -64,11 +53,29 @@
   gap: var(--sp-2) var(--sp-5);
   min-height: 40px;
   padding: var(--sp-2) var(--sp-5);
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--rule);
   background: var(--surface);
   color: var(--text-muted);
   font-size: var(--fs-sm);
 }
+
+.atlas-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.atlas-legend__trace {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+}
+
+.atlas-legend__trace strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
 .atlas-legend s {
   display: inline-block;
   width: 22px;
@@ -87,36 +94,36 @@
   color: var(--text-faint);
 }
 
-/* The type finder floats over the canvas's top-left corner. */
-.atlas-find {
+/* The finder's matches drop from it. */
+.atlas-find__list {
   position: absolute;
-  top: var(--sp-4);
-  left: var(--sp-4);
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-1);
-  width: 240px;
-}
-/* The shared find input (.configured-view__find), raised on the tinted canvas. */
-.atlas-find .configured-view__find {
-  width: 100%;
-  margin: 0;
-  background: var(--surface);
-}
-.atlas-find__list,
-.atlas-find__focus {
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  width: max(100%, 260px);
+  padding: 4px 0;
   border: 1px solid var(--border);
-  border-radius: var(--r);
+  border-radius: var(--r-md);
   background: var(--surface);
   box-shadow: var(--shadow-sm);
 }
+
 .atlas-find__list {
   max-height: 320px;
   overflow: auto;
 }
-.atlas-find__list button,
-.atlas-find__focus button {
+/* The field opens beside the tools on a short line, and over the top bar on a phone. */
+:is([data-fit="icons"], [data-fit="wrap"]) .atlas-find__list {
+  right: calc(100% + 4px);
+}
+@media (max-width: 620px) {
+  .view-header .atlas-find__list {
+    position: fixed;
+    inset: 56px 8px auto;
+    width: auto;
+  }
+}
+.atlas-find__list button {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -147,8 +154,7 @@
 }
 .atlas-find__count {
   color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
 .atlas-find__empty {
@@ -157,26 +163,6 @@
   color: var(--text-muted);
   font-size: var(--fs-sm);
 }
-.atlas-find__focus {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-  margin: 0;
-  padding: 0 0 0 var(--sp-3);
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-}
-.atlas-find__focus strong {
-  color: var(--text);
-  font-weight: 600;
-}
-.atlas-find__focus button {
-  width: auto;
-  color: var(--link);
-  font-size: var(--fs-sm);
-}
-
 /* Edges keep a 1.5px screen stroke at every zoom, so they hold 3:1 at fit scale. */
 .atlas-canvas .react-flow__edge-path {
   vector-effect: non-scaling-stroke;
@@ -197,14 +183,13 @@
   box-shadow: none;
   border: 1px solid var(--border);
 }
+
+/* On a phone the legend gives its line to what is being traced. */
 @media (max-width: 760px) {
-  .atlas-legend {
+  .atlas-legend > span,
+  .atlas-legend:not(:has(.atlas-legend__trace)) {
     display: none;
   }
-}
-
-.ontology-atlas__diagram-scroll .react-flow__attribution {
-  display: none;
 }
 
 /* A card's type color is a bar on its left edge (and its edges while traced);
@@ -237,20 +222,14 @@
 .ontology-node--interface {
   border-style: dashed;
 }
-/* The type name as written, on two lines that always break before its last
-   word (nameLines in lib/ontologyGraph.ts), so every card reads the same way. */
+/* The name on one line, at NAME_LINE in lib/ontologyGraph.ts: 13px at the least zoom a map opens at. */
 .ontology-node__name {
-  display: flex;
-  flex-direction: column;
   min-width: 0;
-  /* Card units, matching NAME_SIZE in lib/ontologyGraph.ts; about 14px at fit. */
-  font-size: 20px;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 22px;
   font-weight: 600;
   line-height: 1.25;
-  color: var(--text);
-}
-.ontology-node__name > span {
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -277,7 +256,7 @@
 .ontology-node__meta {
   overflow: hidden;
   color: var(--text-muted);
-  font-size: 18px;
+  font-size: 20px;
   line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -294,4 +273,13 @@
 }
 .ontology-node__handle {
   opacity: 0 !important;
+}
+
+/* The count alone, until the card is the one in hand. */
+.ontology-node__self-label {
+  display: none;
+}
+.react-flow__node:is(:hover, .selected) .ontology-node__self-label,
+.ontology-node:is(:focus-within, .atlas-node--focused) .ontology-node__self-label {
+  display: inline;
 }

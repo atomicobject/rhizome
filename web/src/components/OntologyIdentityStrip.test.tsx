@@ -132,6 +132,8 @@ describe("OntologyIdentityStrip", () => {
     render(
       <OntologyIdentityStrip
         workspace={workspace}
+        kind="Product spec"
+        title="Cross-cutting search refactor"
         identity={identity}
         editing={false}
         changedFieldNames={new Set()}
@@ -145,10 +147,25 @@ describe("OntologyIdentityStrip", () => {
     expect(screen.getByText("Proposed")).toBeInTheDocument();
     expect(screen.getByText("Apr 12, 2026")).toBeInTheDocument();
     expect(screen.getByText("Updated")).toBeInTheDocument();
-    const separator = document.querySelector(".note-identity-separator");
-    expect(separator).toHaveTextContent("·");
-    expect(separator).toHaveAttribute("aria-hidden", "true");
-    expect(separator?.nextElementSibling).toHaveAttribute("data-field", "lastUpdated");
+    expect(screen.queryByText(/^Changed/)).toBeNull();
+  });
+
+  it("says when the file changed when the note gives no date of its own", () => {
+    render(
+      <OntologyIdentityStrip
+        workspace={{ ...makeWorkspace([]), updatedAt: "2020-04-12T09:00:00Z" }}
+        kind="Product spec"
+        title="Run `make build` first"
+        identity={pickIdentityFields([])}
+        editing={false}
+        changedFieldNames={new Set()}
+        dirty={false}
+      />,
+    );
+
+    expect(screen.getByText(/^Changed .*2020/)).toBeVisible();
+    // Code in a title stays code.
+    expect(screen.getByText("make build").tagName).toBe("CODE");
   });
 
   it("keeps the title visible when the note has no identity fields", () => {
@@ -158,6 +175,8 @@ describe("OntologyIdentityStrip", () => {
     render(
       <OntologyIdentityStrip
         workspace={workspace}
+        kind="Product spec"
+        title="Cross-cutting search refactor"
         identity={pickIdentityFields([])}
         editing={false}
         changedFieldNames={new Set()}
@@ -173,6 +192,8 @@ describe("OntologyIdentityStrip", () => {
     render(
       <OntologyIdentityStrip
         workspace={workspace}
+        kind="Product spec"
+        title="Cross-cutting search refactor"
         identity={pickIdentityFields([])}
         editing={false}
         changedFieldNames={new Set()}
@@ -201,6 +222,8 @@ describe("OntologyIdentityStrip", () => {
     render(
       <OntologyIdentityStrip
         workspace={workspace}
+        kind="Product spec"
+        title="Cross-cutting search refactor"
         identity={identity}
         editing={true}
         changedFieldNames={new Set()}
@@ -235,6 +258,8 @@ describe("OntologyIdentityStrip", () => {
     render(
       <OntologyIdentityStrip
         workspace={workspace}
+        kind="Product spec"
+        title="Cross-cutting search refactor"
         identity={identity}
         editing={true}
         changedFieldNames={new Set()}

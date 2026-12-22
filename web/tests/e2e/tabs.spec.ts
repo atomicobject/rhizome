@@ -188,7 +188,7 @@ test("keeps node drill history in its note tab and returns to a cached parent", 
   const tabs = page.getByRole("tablist", { name: "Open notes" });
   await page
     .getByRole("tabpanel")
-    .getByRole("button", { name: /Requirements/ })
+    .getByRole("button", { name: "Open section Requirements" })
     .click();
   await expect(
     page
@@ -214,8 +214,8 @@ test("keeps node drill history in its note tab and returns to a cached parent", 
       .getByRole("heading", { name: "Requirements", exact: true }),
   ).toBeVisible();
   await page
-    .getByRole("navigation", { name: "Node path" })
-    .getByRole("button", { name: "Search Rewrite", exact: true })
+    .getByRole("tabpanel", { name: /Search Rewrite/ })
+    .getByRole("link", { name: "Search Rewrite", exact: true })
     .click();
   await expect(
     page
@@ -248,11 +248,11 @@ test("keeps note chrome compact and remembers Markdown for the session", async (
       }),
     )
     .toBeLessThan(90);
-  await chooseView(note, "Markdown");
+  await chooseView(page, "Markdown");
   await page.reload();
-  await expectView(note, "Markdown");
-  await chooseView(note, "Structure");
-  await expectView(note, "Structure");
+  await expectView(page, "Markdown");
+  await chooseView(page, "Structure");
+  await expectView(page, "Structure");
 });
 
 test("keeps the active tab visible beside editing controls in a crowded strip", async ({
@@ -332,11 +332,7 @@ test("returns to the configured view page after opening, reloading, and closing 
   // A view is a page under the page header: no strip until a note opens.
   await expect(tabs).toBeHidden();
 
-  await page
-    .locator(".configured-view__table")
-    .getByRole("button", { name: /^Open / })
-    .first()
-    .click();
+  await page.locator(".configured-view__row .rz-row-title").first().press("Enter");
   // The view holds Home's place as the first tab, ahead of the note.
   await expect(tabs.getByRole("tab")).toHaveCount(2);
   await expect(tabs.getByRole("tab").nth(0)).toHaveText(/Action Items/);

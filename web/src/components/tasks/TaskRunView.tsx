@@ -1,16 +1,19 @@
-import { useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 
 import type { TaskRunView as TaskRun } from "../../api/tasks";
-import { StatusMark } from "../StatusMark";
-import { TestChip } from "./TaskDetail";
-import { BackIcon, CopyIcon } from "./TaskIcons";
+import { Leaf, type LeafFact, Section } from "../ledger";
+import { StatusIcon } from "../StatusMark";
+import { TestChip } from "./TaskActions";
+import { CopyIcon } from "./TaskIcons";
 import {
   deliveryPresentation,
   formatDuration,
   formatFullDateTime,
   formatTokens,
   outcomePresentation,
+  runHeadline,
+  sentenceCase,
   shortCommit,
 } from "./taskFormat";
 import { CheckLogBlock, type Expansion, TimelineEntry } from "./TranscriptBlocks";
@@ -25,7 +28,7 @@ function CopyPath({ path, name = "worktree path" }: { path: string; name?: strin
       <code title={path}>{path}</code>
       <button
         type="button"
-        className="task-icon-button"
+        className="rz-row-action task-copy__button"
         aria-label={copied ? `Copied ${name}` : `Copy ${name}`}
         title="Copy path"
         onClick={async () => {
@@ -68,20 +71,37 @@ function useExpansion(): Expansion & { setAll: (keys: string[], open: boolean) =
   return { isOpen: (key) => open.has(key), toggle, setAll };
 }
 
-export function TaskRunView({
+function Paths({ paths }: { paths: string[] }) {
+  return (
+    <ul className="task-paths">
+      {paths.map((path) => (
+        <li key={path}>
+          <code>{path}</code>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** One run on the leaf: what it did, what became of it, and everything it recorded on the way. */
+export function TaskRunLeaf({
   runID,
-  fallback,
+  record,
   live,
   interrupted,
-  onBack,
+  taskName,
+  actions,
 }: {
-  runID: string;
-  /** The history row, shown until the detail arrives. */
-  fallback?: TaskRun;
+  /** Absent for an old record that kept no run ID, and so no transcript. */
+  runID?: string;
+  /** The list's own record, shown until the detail arrives. */
+  record?: TaskRun;
   live: boolean;
   /** The run lock's holder is gone, so the running run is interrupted. */
   interrupted: boolean;
-  onBack: () => void;
+  /** Names the task where the page around the leaf does not. */
+  taskName?: string;
+  actions?: ReactNode;
 }) {
   const { detail, error, refreshError, loading, retry } = useRunTranscript(
     runID,
@@ -92,245 +112,201 @@ export function TaskRunView({
   const expansion = useExpansion();
   const events = useMemo(() => detail?.events ?? [], [detail?.events]);
   const blocks = useMemo(() => buildTimeline(events), [events]);
-  const run = detail?.run ?? fallback;
-  const delivery = run && deliveryPresentation(run);
-  const message = finalMessage(events);
+  const run = detail?.run ?? record;
+  const message = finalMessage(events) ?? run?.message;
   const usage = lastUsage(events);
   const checkLog = detail?.checkLog;
 
   const outcome = live ? "running" : interrupted ? "interrupted" : run?.outcome || "running";
-
   const { label, tone } = outcomePresentation(outcome);
   const duration = formatDuration(run?.startedAt, live ? undefined : run?.at);
   const collapsible = [...(checkLog ? ["check-log"] : []), ...blocks.map((block) => block.key)];
   const anyOpen = collapsible.some((key) => expansion.isOpen(key));
-  const failedMessage = !message && run?.message && outcome === "failed" ? run.message : "";
-  const shownMessage = message ?? (failedMessage ? "" : run?.message);
+  const headline = run ? runHeadline({ ...run, outcome }) : (runID ?? "Run");
+  // A message of one line that is already the title is not said twice.
+  const shownMessage = message?.trim() === headline ? "" : message;
 
   return (
-    <article className="task-run" aria-label={`Run ${runID}`}>
-      <header className="task-run__head">
-        <button type="button" className="task-back" onClick={onBack}>
-          <BackIcon />
-          History
-        </button>
-        <StatusMark tone={tone} label={label} />
-        {run?.test ? <TestChip /> : null}
-        {run?.stage && live ? (
-          <span className="task-run__stage">
-            {run.stage === "check" ? "Running check" : "Agent working"}
-          </span>
-        ) : null}
-        <span className="task-run__when">
+    <Leaf
+      className="task-run"
+      sentence
+      kind={
+        <>
+          <StatusIcon tone={tone} />
+          <span className="task-run__outcome">{label}</span>
+          {run?.test && <TestChip />}
+          {taskName && <span className="task-run__task">{taskName}</span>}
+        </>
+      }
+      aside={
+        <time dateTime={run?.startedAt || run?.at}>
           {formatFullDateTime(run?.startedAt || run?.at)}
-          {duration ? ` · ${duration}` : ""}
-        </span>
-        <code className="task-run__id" title="Run ID">
-          {runID}
-        </code>
-      </header>
-      <div className="task-run__scroll">
-        <section className="task-result" aria-label="Result">
-          {failedMessage ? (
-            <div className="task-error" role="note">
-              <StatusMark tone="risk" label="Failed" />
-              <p>{failedMessage}</p>
-            </div>
-          ) : null}
-          {shownMessage ? (
-            <div className="task-result__message">
-              <ReactMarkdown>{shownMessage}</ReactMarkdown>
-            </div>
-          ) : live ? (
-            <p className="task-result__pending">
-              The agent's final message appears here when the run finishes.
-            </p>
-          ) : null}
-          <dl className="task-facts">
-            {delivery?.label && run && !run.test && (
-              <>
-                <dt>Delivery</dt>
-                <dd>
-                  <strong>{delivery.label}</strong> {delivery.detail}
-                  {run.pr && /^https?:\/\//i.test(run.pr) && (
-                    <a href={run.pr} target="_blank" rel="noreferrer">
-                      {" "}
-                      View PR
-                    </a>
-                  )}
-                </dd>
-              </>
-            )}
-            {run?.result?.summary && (
-              <>
-                <dt>Result</dt>
-                <dd>{run.result.summary}</dd>
-              </>
-            )}
-            {run?.result?.error && (
-              <>
-                <dt>Result error</dt>
-                <dd>{run.result.error}</dd>
-              </>
-            )}
-            {run?.notifyError && (
-              <>
-                <dt>Notification failed</dt>
-                <dd>{run.notifyError}</dd>
-              </>
-            )}
-            {run?.missing?.length ? (
-              <>
-                <dt>Missing requirements</dt>
-                <dd>{run.missing.join(", ")}</dd>
-              </>
-            ) : null}
-            {run?.left?.length ? (
-              <>
-                <dt>Left uncommitted</dt>
-                <dd>
-                  <ul className="task-paths">
-                    {run.left.map((path) => (
-                      <li key={path}>{path}</li>
-                    ))}
-                  </ul>
-                </dd>
-              </>
-            ) : null}
-            {run?.branch && (run.test || run.outcome !== "ready") ? (
-              <>
-                <dt>Branch</dt>
-                <dd>
-                  <code>{run.branch}</code>
-                </dd>
-              </>
-            ) : null}
-            {run?.worktree ? (
-              <>
-                <dt>Worktree</dt>
-                <dd>
-                  <CopyPath path={run.worktree} />
-                </dd>
-              </>
-            ) : null}
-            {run?.sourceCheckout ? (
-              <>
-                <dt>Source</dt>
-                <dd>
-                  <CopyPath path={run.sourceCheckout} name="source checkout path" />
-                </dd>
-              </>
-            ) : null}
-            {run?.commit ? (
-              <>
-                <dt>{run.test ? "Snapshot" : "Base commit"}</dt>
-                <dd>
-                  <code title={run.commit}>{shortCommit(run.commit)}</code>
-                  {run.test ? (
-                    <span className="task-facts__aside">
-                      the source checkout's files, with uncommitted changes and without ignored
-                      untracked files
-                    </span>
-                  ) : null}
-                </dd>
-              </>
-            ) : null}
-            {run?.tokens || usage?.totalTokens ? (
-              <>
-                <dt>Tokens</dt>
-                <dd className="task-facts__number">
-                  {formatTokens(run?.tokens || usage?.totalTokens)}
-                  {usage?.inputTokens || usage?.outputTokens ? (
-                    <span className="task-facts__aside">
-                      {formatTokens(usage.inputTokens)} in · {formatTokens(usage.outputTokens)} out
-                    </span>
-                  ) : null}
-                </dd>
-              </>
-            ) : null}
-            {run?.item ? (
-              <>
-                <dt>Inbox item</dt>
-                <dd>
-                  <code>{run.item}</code>
-                </dd>
-              </>
-            ) : null}
-            {run?.changed?.length ? (
-              <>
-                <dt>Changed</dt>
-                <dd>
-                  <ul className="task-paths">
-                    {run.changed.map((path) => (
-                      <li key={path}>
-                        <code>{path}</code>
-                      </li>
-                    ))}
-                  </ul>
-                </dd>
-              </>
-            ) : null}
-          </dl>
-        </section>
-        <section className="task-timeline" aria-label="Timeline">
-          <div className="task-timeline__head">
-            <h3>Timeline</h3>
-            {collapsible.length ? (
-              <button
-                type="button"
-                className="task-ghost-button"
-                onClick={() => expansion.setAll(collapsible, !anyOpen)}
-              >
-                {anyOpen ? "Collapse all" : "Expand all"}
-              </button>
-            ) : null}
+        </time>
+      }
+      title={sentenceCase(headline)}
+      lead={
+        shownMessage ? (
+          <div className="task-prose">
+            <ReactMarkdown>{shownMessage}</ReactMarkdown>
           </div>
-          {loading ? (
-            <div className="task-skeleton" role="status" aria-label="Loading the transcript">
-              <span />
-              <span />
-              <span />
-            </div>
-          ) : error ? (
-            <p className="task-inline-error" role="alert">
-              Could not load this run. {error instanceof Error ? error.message : String(error)}{" "}
-              <button type="button" className="task-ghost-button" onClick={retry}>
+        ) : live ? (
+          <p className="rz-quiet">The agent's final message appears here when the run finishes.</p>
+        ) : null
+      }
+      facts={run ? runFacts(run, { runID, duration, usage }) : []}
+      actions={actions}
+    >
+      <Section
+        title="Timeline"
+        className="task-timeline"
+        controls={
+          collapsible.length > 0 && (
+            <button
+              type="button"
+              className="rz-text-button rz-more"
+              onClick={() => expansion.setAll(collapsible, !anyOpen)}
+            >
+              {anyOpen ? "Collapse all" : "Expand all"}
+            </button>
+          )
+        }
+        status={
+          loading
+            ? { status: "loading" }
+            : error
+              ? {
+                  status: "error",
+                  error: error instanceof Error ? error : new Error(String(error)),
+                  retry,
+                }
+              : { status: "ready" }
+        }
+        what="this run"
+      >
+        <div className="task-timeline__list">
+          {refreshError ? (
+            <p className="rz-failure" role="alert">
+              Could not refresh this run.{" "}
+              {refreshError instanceof Error ? refreshError.message : String(refreshError)}{" "}
+              <button type="button" className="rz-text-button" onClick={retry}>
                 Retry
               </button>
             </p>
-          ) : (
-            <div className="task-timeline__list">
-              {refreshError ? (
-                <p className="task-inline-error" role="alert">
-                  Could not refresh this run.{" "}
-                  {refreshError instanceof Error ? refreshError.message : String(refreshError)}{" "}
-                  <button type="button" className="task-ghost-button" onClick={retry}>
-                    Retry
-                  </button>
-                </p>
-              ) : null}
-              {checkLog ? <CheckLogBlock log={checkLog} expansion={expansion} /> : null}
-              {blocks.map((block) => (
-                <TimelineEntry key={block.key} block={block} expansion={expansion} />
-              ))}
-              {!checkLog && blocks.length === 0 ? (
-                <p className="task-line task-line--muted">
-                  {live
-                    ? "Waiting for the first block…"
-                    : run?.hasTranscript === false
-                      ? "No agent work ran, so there is no transcript."
-                      : "This run recorded nothing."}
-                </p>
-              ) : null}
-              {live && blocks.length ? (
-                <p className="task-line task-line--muted task-line--live" role="status">
-                  Blocks appear as they complete.
-                </p>
-              ) : null}
+          ) : null}
+          {checkLog ? <CheckLogBlock log={checkLog} expansion={expansion} /> : null}
+          {blocks.map((block) => (
+            <TimelineEntry key={block.key} block={block} expansion={expansion} />
+          ))}
+          {!checkLog && blocks.length === 0 ? (
+            <p className="rz-quiet">
+              {live
+                ? "Waiting for the first block…"
+                : run?.hasTranscript === false
+                  ? "No agent work ran, so there is no transcript."
+                  : "This run recorded nothing."}
+            </p>
+          ) : null}
+          {live && blocks.length ? (
+            <p className="rz-quiet" role="status">
+              Blocks appear as they complete.
+            </p>
+          ) : null}
+        </div>
+      </Section>
+    </Leaf>
+  );
+}
+
+function runFacts(
+  run: TaskRun,
+  {
+    runID,
+    duration,
+    usage,
+  }: { runID?: string; duration: string; usage: ReturnType<typeof lastUsage> },
+): LeafFact[] {
+  const delivery = deliveryPresentation(run);
+  const tokens = run.tokens || usage?.totalTokens;
+
+  return [
+    {
+      label: "Delivery",
+      value: delivery.label && !run.test && (
+        <>
+          {delivery.label}
+          {run.pr && /^https?:\/\//i.test(run.pr) && (
+            <>
+              {" "}
+              <a href={run.pr} target="_blank" rel="noreferrer">
+                View PR
+              </a>
+            </>
+          )}
+          {delivery.detail && <div className="rz-leaf-item-detail">{delivery.detail}</div>}
+        </>
+      ),
+    },
+    { label: "Result error", value: run.result?.error },
+    { label: "Notification failed", value: run.notifyError },
+    { label: "Missing", value: run.missing?.join(", ") },
+    {
+      label: "Left uncommitted",
+      count: run.left?.length,
+      value: run.left?.length ? <Paths paths={run.left} /> : null,
+    },
+    {
+      label: "Changed",
+      count: run.changed?.length,
+      value: run.changed?.length ? <Paths paths={run.changed} /> : null,
+    },
+    {
+      label: "Branch",
+      value: run.branch && !delivery.detail.includes(run.branch) && <code>{run.branch}</code>,
+    },
+    { label: "Worktree", value: run.worktree && <CopyPath path={run.worktree} /> },
+    {
+      label: "Source",
+      value: run.sourceCheckout && (
+        <CopyPath path={run.sourceCheckout} name="source checkout path" />
+      ),
+    },
+    {
+      label: run.test ? "Snapshot" : "Base commit",
+      value: run.commit && (
+        <>
+          <code title={run.commit}>{shortCommit(run.commit)}</code>
+          {run.test && (
+            <div className="rz-leaf-item-detail">
+              The source checkout's files, with uncommitted changes and without ignored untracked
+              files
             </div>
           )}
-        </section>
-      </div>
-    </article>
-  );
+        </>
+      ),
+    },
+    {
+      label: "Took",
+      value: (duration || tokens) && (
+        <>
+          {duration}
+          {tokens && (
+            <div className={duration ? "rz-leaf-item-detail" : undefined}>
+              {formatTokens(tokens)} tokens
+              {(usage?.inputTokens || usage?.outputTokens) &&
+                `, ${formatTokens(usage.inputTokens)} in and ${formatTokens(usage.outputTokens)} out`}
+            </div>
+          )}
+        </>
+      ),
+    },
+    {
+      label: "Run",
+      value: runID && (
+        <>
+          <code>{runID}</code>
+          {run.item && <div className="rz-leaf-item-detail">Inbox item {run.item}</div>}
+        </>
+      ),
+    },
+  ];
 }

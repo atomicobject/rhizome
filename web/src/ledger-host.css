@@ -1,0 +1,92 @@
+/* What the host's own pages share beside the Ledger: the line under an answer,
+   the row that reads more, a place to go in a leaf, and a page's closing bar. */
+
+/* Under an answer: how it was reached, then what can be done with all of it. */
+.answer-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 20px;
+}
+
+.answer-line > .rz-text-button:disabled {
+  color: var(--text-faint);
+  text-decoration: none;
+  cursor: default;
+}
+
+.ledger-more {
+  align-items: center;
+  min-height: 44px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.ledger-more > div {
+  grid-column: 2 / -1;
+}
+
+/* A file in a leaf is a place to go, so it is a link in ink's place. */
+.leaf-link {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.leaf-link:hover {
+  text-decoration-color: currentColor;
+}
+
+.leaf-link:disabled {
+  color: inherit;
+  text-decoration: none;
+  cursor: default;
+}
+
+/* The step that ends a review, across the foot of the page. */
+.ledger-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 8px max(20px, (100% - var(--ledger-max)) / 2 + 20px);
+  border-top: 1px solid var(--rule);
+  background: var(--leaf);
+  font-size: var(--fs-base);
+}
+
+.ledger-bar > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.answer-line__error {
+  color: var(--accent-ink);
+}
+
+@media (pointer: coarse) {
+  .answer-line:has(> button) {
+    align-items: center;
+    row-gap: 0;
+    margin-block: 0 -11px;
+  }
+
+  .answer-line > .rz-text-button,
+  .ledger-bar > button {
+    min-height: 44px;
+  }
+}

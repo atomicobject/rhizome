@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { Components as MarkdownComponents } from "react-markdown";
 import type { RenderedSection } from "../api/types";
 import { convertWikilinks } from "../lib/content";
-import { Markdown } from "./markdown/Markdown";
+import { NoteMarkdown } from "./markdown/NoteMarkdown";
 import { NoteDisclosure } from "./noteReadingState";
 
 type Props = {
@@ -39,8 +39,7 @@ export function TypedSectionCard({ section, children, markdownComponents }: Prop
         <summary className="typed-section-card__summary">
           <span className="typed-section-card__preview">
             {preview ? (
-              <Markdown
-                urlTransform={(url) => url}
+              <NoteMarkdown
                 components={{
                   // Flatten ReactMarkdown's default paragraph wrapper so the
                   // compact row stays on a single visual line.
@@ -49,7 +48,7 @@ export function TypedSectionCard({ section, children, markdownComponents }: Prop
                 }}
               >
                 {preview}
-              </Markdown>
+              </NoteMarkdown>
             ) : (
               section.title
             )}

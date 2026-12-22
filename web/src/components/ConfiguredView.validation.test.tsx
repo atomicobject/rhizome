@@ -1,13 +1,25 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { withFakeFetch } from "../test/fakeFetch";
 import { nativePreferenceScope } from "../viewPreferences/native";
 import { preferenceServer } from "../viewPreferences/testServer";
-import { baseView, execution, openViewOptions, renderView } from "./ConfiguredView.testFixtures";
+import {
+  baseView,
+  execution,
+  holdRecordRead,
+  openViewOptions,
+  renderView,
+  sheet,
+} from "./ConfiguredView.testFixtures";
 
 describe("invalid native preference feedback", () => {
   const http = withFakeFetch();
+
+  beforeEach(() => {
+    holdRecordRead(http);
+  });
+
   const scope = nativePreferenceScope(baseView);
 
   it("shows an invalid density with defaults and keeps Retry and Reset usable", async () => {
@@ -25,7 +37,7 @@ describe("invalid native preference feedback", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Some view preferences could not load.");
-    expect(screen.getByRole("table")).toHaveClass("configured-view__table--two-line");
+    expect(sheet().querySelector("[data-lines]")).toBeNull();
     const reads = http.requests("GET", "/api/v1/view-preferences").length;
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
     await waitFor(() =>
@@ -37,7 +49,7 @@ describe("invalid native preference feedback", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reset to shared" }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(server.read(scope).values).toEqual({});
-    expect(screen.getByRole("table")).toHaveClass("configured-view__table--two-line");
+    expect(sheet().querySelector("[data-lines]")).toBeNull();
   });
 
   it("keeps a malformed query preference visible until a successful Retry reads valid data", async () => {
