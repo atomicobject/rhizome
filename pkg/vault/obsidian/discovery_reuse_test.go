@@ -30,7 +30,7 @@ func TestDiscoveryDoesNotFollowADirectoryReplacedByASymlink(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(base, "docs", "deep", "a.md"), nil, 0o644))
 	}
 	cfg := VaultDefinition{Root: root, Includes: []string{"**/*.md"}}
-	walk, err := discover(cfg)
+	walk, err := discover(cfg, nil)
 	require.NoError(t, err)
 	require.True(t, walk.current(cfg))
 

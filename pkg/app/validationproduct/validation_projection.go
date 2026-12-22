@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/app/indexing"
+	"slices"
 	"sync"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap/lane"
 	"github.com/atomicobject/rhizome/pkg/app/indexcore"
 	"github.com/atomicobject/rhizome/pkg/app/indexwriter"
+	"github.com/atomicobject/rhizome/pkg/app/noteownership"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/ontology"
@@ -283,6 +285,10 @@ func refreshValidationProjectionWithHeldStore(
 		return fail(err)
 	}
 	ontologyDeleted = unionOntologyPaths(ontologyDeleted, sourceDeleted)
+	// The held index lock keeps other writers out, so one read of the vault's
+	// note rows serves every step below.
+	notes := notemeta.NewInventory(store)
+	noteEdits := false
 	// Another writer can change notes outside this delta before the watcher
 	// publishes them. Readers below require every loaded row to match disk, so
 	// a mismatch publishes all dirty note sources once and retries the read.
@@ -291,7 +297,7 @@ func refreshValidationProjectionWithHeldStore(
 		if caughtUp || !errors.Is(err, notemeta.ErrProjectionNotCurrent) {
 			return err
 		}
-		caughtUp = true
+		caughtUp, noteEdits = true, false
 		dirty, discoverErr := request.NoteMetadata.DiscoverDirtyPaths(ctx, request.VaultDef, reader, store)
 		if discoverErr != nil {
 			return errors.Join(err, discoverErr)
@@ -309,6 +315,9 @@ func refreshValidationProjectionWithHeldStore(
 			return errors.Join(err, flushErr)
 		}
 		result.Counters.QueueFlushes++
+		if inventoryErr := notes.Published(ctx, *delta); inventoryErr != nil {
+			return errors.Join(err, inventoryErr)
+		}
 		ontologyChanged = unionOntologyPaths(ontologyChanged, noteMetadataDeltaChangedPaths(*delta))
 		ontologyDeleted = unionOntologyPaths(ontologyDeleted, delta.DeletedPaths)
 		return nil
@@ -316,10 +325,10 @@ func refreshValidationProjectionWithHeldStore(
 	if len(changed)+len(deleted) > 0 {
 		finishSourceSpan := indexingperf.StartSpan(ctx, "validation_projection_source")
 		started := time.Now()
-		delta, err := request.NoteMetadata.BuildPathDelta(ctx, request.VaultDef, reader, store, sourceChanged, sourceDeleted)
+		delta, err := request.NoteMetadata.BuildPathDelta(ctx, request.VaultDef, reader, notes, sourceChanged, sourceDeleted)
 		if err != nil {
 			if err = catchUpDirtySources(ctx, err); err == nil {
-				delta, err = request.NoteMetadata.BuildPathDelta(ctx, request.VaultDef, reader, store, sourceChanged, sourceDeleted)
+				delta, err = request.NoteMetadata.BuildPathDelta(ctx, request.VaultDef, reader, notes, sourceChanged, sourceDeleted)
 			}
 		}
 		if err != nil {
@@ -340,6 +349,13 @@ func refreshValidationProjectionWithHeldStore(
 				ontologyChanged = unionOntologyPaths(ontologyChanged, deltaChanged)
 				ontologyDeleted = unionOntologyPaths(ontologyDeleted, deltaDeleted)
 			}
+			if !caughtUp && len(ontologyDeleted) == 0 && slices.Equal(deltaChanged, ontologyChanged) {
+				noteEdits, err = editsKeepLinks(ctx, request.NoteMetadata, store, delta, deltaChanged)
+				if err != nil {
+					finishSourceSpan(err)
+					return fail(fmt.Errorf("compare note links: %w", err))
+				}
+			}
 			phaseCtx := indexingperf.WithPhase(ctx, "validation_projection_source")
 			if err := queue.SubmitNoteMetadataDelta(phaseCtx, *delta); err != nil {
 				finishSourceSpan(err)
@@ -351,6 +367,10 @@ func refreshValidationProjectionWithHeldStore(
 				return fail(err)
 			}
 			result.Counters.QueueFlushes++
+			if err := notes.Published(ctx, *delta); err != nil {
+				finishSourceSpan(err)
+				return fail(fmt.Errorf("reload published note rows: %w", err))
+			}
 		}
 		finishSourceSpan(nil)
 	}
@@ -358,10 +378,10 @@ func refreshValidationProjectionWithHeldStore(
 		if len(anchorChanged) > 0 {
 			started := time.Now()
 			anchorCtx := indexingperf.WithPhase(ctx, "validation_projection_code_anchors")
-			sources, err := request.NoteMetadata.LoadNoteSourceSnapshots(anchorCtx, request.VaultDef, reader, store, anchorChanged)
+			sources, err := request.NoteMetadata.LoadNoteSourceSnapshots(anchorCtx, request.VaultDef, reader, notes, anchorChanged)
 			if err != nil {
 				if err = catchUpDirtySources(anchorCtx, err); err == nil {
-					sources, err = request.NoteMetadata.LoadNoteSourceSnapshots(anchorCtx, request.VaultDef, reader, store, anchorChanged)
+					sources, err = request.NoteMetadata.LoadNoteSourceSnapshots(anchorCtx, request.VaultDef, reader, notes, anchorChanged)
 				}
 			}
 			if err != nil {
@@ -382,6 +402,8 @@ func refreshValidationProjectionWithHeldStore(
 				return fail(err)
 			}
 			result.Counters.QueueFlushes++
+			// Taking a label from another note rewrites that note's row too.
+			notes = notemeta.NewInventory(store)
 			result.Timings["code_anchors"] = time.Since(started)
 		}
 	}
@@ -389,10 +411,13 @@ func refreshValidationProjectionWithHeldStore(
 	ontologyStarted := time.Now()
 	finishOntologySpan := indexingperf.StartSpan(ctx, "validation_projection_ontology")
 	ontologyCtx := indexingperf.WithPhase(ctx, "validation_projection_ontology")
-	ontologyResult, err := ontology.SyncPublishedPaths(ontologyCtx, request.NoteMetadata, request.VaultDef, reader, store, queue, ontologyChanged, ontologyDeleted)
+	syncOntology := func() (*ontology.SyncResult, error) {
+		return ontology.SyncPublishedPathsWithOptions(ontologyCtx, request.NoteMetadata, request.VaultDef, reader, store, queue, ontologyChanged, ontologyDeleted, ontology.SyncOptions{NoteEdits: noteEdits, Notes: notes})
+	}
+	ontologyResult, err := syncOntology()
 	if err != nil {
 		if err = catchUpDirtySources(ontologyCtx, err); err == nil {
-			ontologyResult, err = ontology.SyncPublishedPaths(ontologyCtx, request.NoteMetadata, request.VaultDef, reader, store, queue, ontologyChanged, ontologyDeleted)
+			ontologyResult, err = syncOntology()
 		}
 	}
 	if err != nil {
@@ -431,6 +456,30 @@ func refreshValidationProjectionWithHeldStore(
 	}
 	queueClosed = true
 	return result, nil
+}
+
+// editsKeepLinks reports whether an unpublished delta only edits Markdown notes
+// in place. Links to and from those notes then resolve as before, so ontology
+// can skip the notes around them. The ontology must match the metadata being
+// replaced: a refresh that stopped between the two still owes those notes work.
+func editsKeepLinks(ctx context.Context, noteMetadata notemeta.Indexer, store *semdb.Store, delta *notemeta.MetadataDelta, changed []string) (bool, error) {
+	if len(changed) == 0 || !notemeta.KeepsLinkTargets(*delta) {
+		return false, nil
+	}
+	formats, err := noteMetadata.FormatRuntime()
+	if err != nil {
+		return false, err
+	}
+	readiness, err := store.GetOntologyReadiness(ctx, ontology.OntologyProviderHash(formats))
+	if err != nil || !readiness.Ready {
+		return false, err
+	}
+	for _, row := range delta.Notes {
+		if row.FormatID != string(noteownership.MarkdownFormatID) || row.Projection.Status != semdb.NoteProjectionStatusCurrent {
+			return false, nil
+		}
+	}
+	return indexcore.KeepsNoteLinkTopology(ctx, store, changed, delta)
 }
 
 func closeValidationProjectionAfterError(queue *indexwriter.Writer, result *ValidationProjectionResult, cause error) error {

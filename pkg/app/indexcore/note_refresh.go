@@ -3,6 +3,7 @@ package indexcore
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -122,6 +123,21 @@ func prepareInPlaceNoteRefreshBatch(ctx context.Context, request Request, store 
 		transitions[i].RefreshInPlace = true
 	}
 	return inPlaceRefresh{paths: candidatePaths, relinked: relinked, redisplayed: redisplayed, metadata: delta, transitions: transitions}, nil
+}
+
+// KeepsNoteLinkTopology reports whether delta leaves each candidate's addressable
+// fragments and link destinations as the store has them. Call it before the
+// delta is published.
+func KeepsNoteLinkTopology(ctx context.Context, store *sqlite.Store, candidatePaths []string, delta *notemeta.MetadataDelta) (bool, error) {
+	_, linkers, err := relinkedNotes(ctx, store, candidatePaths, delta)
+	if err != nil || len(linkers) > 0 {
+		return false, err
+	}
+	targets, err := store.CurrentNoteFragmentTargets(ctx, candidatePaths, "", "")
+	if err != nil {
+		return false, err
+	}
+	return maps.EqualFunc(fragmentTargets(targets), fragmentTargets(delta.FragmentTargets), slices.Equal), nil
 }
 
 // relinkedNotes lists the notes outside candidatePaths that the delta adds or

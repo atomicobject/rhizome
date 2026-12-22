@@ -147,7 +147,7 @@ func ontologySnapshotMaterialized(schema *ontoschema.Schema, formats noteformat.
 // ProjectableMetadataPaths selects current metadata rows whose registered
 // format has an executable projector. Provider facts support the shared root
 // read model; only structurally capable providers add child nodes.
-func ProjectableMetadataPaths(ctx context.Context, noteMetadata notemeta.Indexer, store *semdb.Store) ([]string, error) {
+func ProjectableMetadataPaths(ctx context.Context, noteMetadata notemeta.Indexer, store notemeta.Store) ([]string, error) {
 	formats, err := noteMetadata.FormatRuntime()
 	if err != nil {
 		return nil, err
