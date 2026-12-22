@@ -73,8 +73,11 @@ type Alternate @node(matches: ["type:Alternate"]) { title: String }
 			hasCodeWork, err := f.store.HasDerivedWork(t.Context(), anchors.DerivedCode)
 			require.NoError(t, err)
 			require.False(t, hasCodeWork, "note edit without code-anchor doc-link changes must not leave DerivedCode tickets in store")
-			if tt.name == "body" || tt.name == "editor replacement" {
+			switch tt.name {
+			case "body", "editor replacement", "fragment targets":
 				require.Equal(t, 1, result.Ontology.Assessed)
+			case "outgoing graph links":
+				require.Equal(t, 3, result.Ontology.Assessed, "the edited note, and the notes it stopped and started linking to")
 			}
 			if tt.name == "resolved type" {
 				resolved, err := f.store.OntologyTypesByPaths(t.Context(), []string{"notes/target.md"})
@@ -92,19 +95,23 @@ type Alternate @node(matches: ["type:Alternate"]) { title: String }
 
 func TestInPlaceNoteEditRecoversInterruptedPublication(t *testing.T) {
 	t.Parallel()
-	for _, afterMetadata := range []bool{false, true} {
-		name := "before ingestion"
-		if afterMetadata {
-			name = "after metadata"
-		}
-		t.Run(name, func(t *testing.T) {
+	const sameLinks = "# Target\nUpdated. See [[source]].\n"
+	for _, tt := range []struct {
+		name, after   string
+		afterMetadata bool
+	}{
+		{"before ingestion", sameLinks, false},
+		{"after metadata", sameLinks, true},
+		{"after metadata moved a link", "# Target\nUpdated. See [[untouched]].\n", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
 			f, fresh := newFixture(t), newFixture(t)
 			ctx := t.Context()
 			f.publish(t, f.request)
 			priorEdges, err := f.store.AllGraphDocEdgesWithConfidence(ctx)
 			require.NoError(t, err)
 			for _, fixture := range []*fixture{f, fresh} {
-				writeFixtureNote(t, fixture, "notes/target.md", "# Target\nUpdated. See [[source]].\n")
+				writeFixtureNote(t, fixture, "notes/target.md", tt.after)
 			}
 			scoped := f.request
 			scoped.Paths = []paths.RelPath{"notes/target.md"}
@@ -113,7 +120,7 @@ func TestInPlaceNoteEditRecoversInterruptedPublication(t *testing.T) {
 			failed := errors.New("interrupted structural publication")
 			var writer indexcore.Writer = f.writer
 			var options indexcore.PublishOptions
-			if afterMetadata {
+			if tt.afterMetadata {
 				writer = stopBeforeOntology{Writer: writer, err: failed}
 			} else {
 				options.AfterPreparedOwnershipCommit = func(_ context.Context) error { return failed }
@@ -125,10 +132,12 @@ func TestInPlaceNoteEditRecoversInterruptedPublication(t *testing.T) {
 			require.True(t, pending)
 			metadata, err := f.store.GetNoteMetadataState(ctx)
 			require.NoError(t, err)
-			require.Equal(t, afterMetadata, metadata.Ready)
-			retainedEdges, err := f.store.AllGraphDocEdgesWithConfidence(ctx)
-			require.NoError(t, err)
-			require.Equal(t, priorEdges, retainedEdges)
+			require.Equal(t, tt.afterMetadata, metadata.Ready)
+			if tt.after == sameLinks {
+				retainedEdges, err := f.store.AllGraphDocEdgesWithConfidence(ctx)
+				require.NoError(t, err)
+				require.Equal(t, priorEdges, retainedEdges)
+			}
 
 			recovered := f.publish(t, scoped)
 			require.True(t, recovered.FullDiscovery)
@@ -179,9 +188,10 @@ func TestScopedNoteBatchEditFallbackMatchesFreshRebuild(t *testing.T) {
 			expectAssessed: 2,
 		},
 		{
-			name:        "heading_change_in_one_note",
-			targetAfter: "# Target\n\n## Renamed\n\nUpdated body text.\n",
-			sourceAfter: "---\npeer: target\n---\n# Source\nUpdated source body. See [[target#Details]].\n",
+			name:           "heading_change_in_one_note",
+			targetAfter:    "# Target\n\n## Renamed\n\nUpdated body text.\n",
+			sourceAfter:    "---\npeer: target\n---\n# Source\nUpdated source body. See [[target#Details]].\n",
+			expectAssessed: 2,
 		},
 		{
 			name:        "alias_change_in_one_note",
@@ -253,12 +263,12 @@ type Alternate @node(matches: ["type:Alternate"]) { title: String }
 				}
 			}
 			switch tt.name {
-			case "in_place_body_batch":
+			case "in_place_body_batch", "heading_change_in_one_note":
 				require.Equal(t, tt.expectAssessed, result.Ontology.Assessed)
 				require.Equal(t, []string{"notes/source.md", "notes/target.md"}, result.Notes.ChangedPaths)
 				require.Equal(t, []string{"notes/source.md", "notes/target.md"}, ontologyTickets)
 				require.Equal(t, []string{"notes/source.md", "notes/target.md"}, noteTickets)
-				require.False(t, orderWriter.watcherMarkedBeforeDelta, "body-only batch must not mark unrelated watcher dirty")
+				require.False(t, orderWriter.watcherMarkedBeforeDelta, "a batch that keeps every link must not mark unrelated watcher dirty")
 			case "resolved_type_change_in_one_note", "inverse_relation_change_in_one_note":
 				require.True(t, orderWriter.watcherMarkedBeforeDelta, "dependent watcher DerivedOntology ticket must be recorded write-ahead before SubmitOntologyDelta")
 				require.Contains(t, result.Notes.ChangedPaths, "notes/watcher.md", "dependent watcher must remain in ChangedPaths for watcher notifications")

@@ -9,6 +9,7 @@ import (
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -71,6 +72,8 @@ type noteSyncResult struct {
 type SyncOptions struct {
 	RetiredRoots []semdb.OntologyPublishedRoot
 	ForceRebind  bool
+	// relinked notes gained or lost a link from a changed note.
+	relinked []string
 }
 
 // SyncPublishedPaths converges ontology from note metadata that the caller has
@@ -87,17 +90,19 @@ func SyncPublishedPathsWithOptions(ctx context.Context, noteMetadata notemeta.In
 }
 
 // SyncPublishedNoteEdit tries to publish a single retained note whose
-// alias, fragment and ambient graph topology survived metadata publication.
-// The previous ontology rows must still be present for comparison.
+// path and aliases survived metadata publication, and which neither gained nor
+// lost a link. The previous ontology rows must still be present for comparison.
 func SyncPublishedNoteEdit(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store *semdb.Store, writeQueue DeltaWriteQueue, path string) (*SyncResult, error) {
-	return SyncPublishedNoteEdits(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, []string{path})
+	return SyncPublishedNoteEdits(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, []string{path}, nil)
 }
 
 // SyncPublishedNoteEdits tries to publish a small batch of retained notes whose
-// alias, fragment and ambient graph topology survived metadata publication.
-// The previous ontology rows must still be present for comparison.
-func SyncPublishedNoteEdits(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store *semdb.Store, writeQueue DeltaWriteQueue, paths []string) (*SyncResult, error) {
-	return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, paths, nil, true, false, SyncOptions{})
+// paths and aliases survived metadata publication. relinked names the other
+// notes that gained or lost a link from them: a target's backlinks are part of
+// its published rows. The previous ontology rows must still be present for
+// comparison.
+func SyncPublishedNoteEdits(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store *semdb.Store, writeQueue DeltaWriteQueue, paths, relinked []string) (*SyncResult, error) {
+	return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, paths, nil, true, false, SyncOptions{relinked: normalizeStringSet(relinked)})
 }
 
 func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store *semdb.Store, writeQueue DeltaWriteQueue, changedPaths, deletedPaths []string, tryLocalEdit, rebindHosts bool, opts SyncOptions) (*SyncResult, error) {
@@ -225,12 +230,14 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 			plan.ForcePaths[path] = struct{}{}
 		}
 	} else if tryLocalEdit {
-		plan = &syncPlan{LoadPaths: changedPaths, ReplacePaths: changedPaths}
+		paths := normalizeStringSet(slices.Concat(changedPaths, opts.relinked))
+		plan = &syncPlan{LoadPaths: paths, ReplacePaths: paths}
 	} else {
 		plan, err = planOntologySync(ctx, store, changedPaths, deletedPaths)
 		if err != nil {
 			return nil, err
 		}
+		mergeSyncPlan(plan, &syncPlan{LoadPaths: opts.relinked, ReplacePaths: opts.relinked})
 	}
 	// A deleted or fatal source can still appear in relation-neighbor work from
 	// the pre-transition graph. Only provider-current executable rows may be

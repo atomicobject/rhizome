@@ -3,7 +3,6 @@ package indexcore
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -44,34 +43,45 @@ func (d Discovery) inPlaceCandidates(request Request, plan noteownership.Transit
 	return out
 }
 
-func prepareInPlaceNoteRefreshBatch(ctx context.Context, request Request, store *sqlite.Store, baseline notemeta.PublishedBaseline, preparation notemeta.PublishedMetadataPreparation, candidatePaths []string) (*notemeta.MetadataDelta, []sqlite.OwnershipTransition, error) {
+// inPlaceRefresh replaces the rows of edited notes without retiring them, so
+// links from unedited notes stay published. The zero value means the batch needs
+// the ownership transition instead: a path, alias, provider or format changed.
+type inPlaceRefresh struct {
+	paths       []string
+	relinked    []string
+	metadata    *notemeta.MetadataDelta
+	transitions []sqlite.OwnershipTransition
+}
+
+func prepareInPlaceNoteRefreshBatch(ctx context.Context, request Request, store *sqlite.Store, baseline notemeta.PublishedBaseline, preparation notemeta.PublishedMetadataPreparation, candidatePaths []string) (inPlaceRefresh, error) {
+	var none inPlaceRefresh
 	transitions, err := preparation.OwnershipTransitions(time.Now().Unix())
 	if err != nil {
-		return nil, nil, err
+		return none, err
 	}
 	if len(transitions) != len(candidatePaths) {
-		return nil, nil, nil
+		return none, nil
 	}
 	for i, t := range transitions {
 		if t.Path != candidatePaths[i] || t.Note == nil || t.Note.Status != sqlite.NoteProjectionStatusCurrent {
-			return nil, nil, nil
+			return none, nil
 		}
 	}
 	rows, err := store.CurrentNoteMetadataRowsByPaths(ctx, candidatePaths)
 	if err != nil {
-		return nil, nil, err
+		return none, err
 	}
 	for _, t := range transitions {
 		prior, ok := rows[t.Path]
 		if !ok || prior.Projection.Status != sqlite.NoteProjectionStatusCurrent || prior.ContentHash != prior.Projection.SourceContentHash ||
 			prior.FormatID != t.Note.FormatID || prior.Projection.ProviderVersion != t.Note.ProviderVersion ||
 			prior.Projection.ProjectionVersion != t.Note.ProjectionVersion {
-			return nil, nil, nil
+			return none, nil
 		}
 	}
 	delta, full, err := request.NoteMetadata.BuildPublishedInPlaceMetadataDeltaFromPreparation(ctx, request.VaultDefinition, store, baseline, preparation)
 	if err != nil || full || delta == nil || len(delta.Notes) != len(candidatePaths) || len(delta.DeletedPaths) > 0 {
-		return nil, nil, err
+		return none, err
 	}
 	deltaPaths := make([]string, len(delta.Notes))
 	for i, n := range delta.Notes {
@@ -79,55 +89,50 @@ func prepareInPlaceNoteRefreshBatch(ctx context.Context, request Request, store 
 	}
 	sort.Strings(deltaPaths)
 	if !slices.Equal(deltaPaths, candidatePaths) {
-		return nil, nil, nil
+		return none, nil
 	}
-	stable, err := stableNoteLinkTopologyBatch(ctx, store, candidatePaths, delta)
-	if err != nil || !stable {
-		return nil, nil, err
+	relinked, err := relinkedNotes(ctx, store, candidatePaths, delta)
+	if err != nil {
+		return none, err
 	}
 	for i := range transitions {
 		transitions[i].RefreshInPlace = true
 	}
-	return delta, transitions, nil
+	return inPlaceRefresh{paths: candidatePaths, relinked: relinked, metadata: delta, transitions: transitions}, nil
 }
 
-func stableNoteLinkTopologyBatch(ctx context.Context, store *sqlite.Store, candidatePaths []string, delta *notemeta.MetadataDelta) (bool, error) {
-	targets, err := store.CurrentNoteFragmentTargets(ctx, candidatePaths, "", "")
+// relinkedNotes lists the notes outside candidatePaths that the delta adds or
+// removes a link to. Their published backlinks change with it.
+func relinkedNotes(ctx context.Context, store *sqlite.Store, candidatePaths []string, delta *notemeta.MetadataDelta) ([]string, error) {
+	prior, err := store.GraphDocNoteEdgesBySources(ctx, candidatePaths)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	if !maps.Equal(fragmentCounts(targets), fragmentCounts(delta.FragmentTargets)) {
-		return false, nil
+	type link struct{ src, dst string }
+	before, after := make(map[link]bool, len(prior)), make(map[link]bool, len(prior))
+	for _, edge := range prior {
+		before[link{edge.SrcPath, edge.DstPath}] = true
 	}
-	oldLinks, err := store.GraphDocNoteEdgesBySources(ctx, candidatePaths)
-	if err != nil {
-		return false, err
-	}
-	type edgePair struct{ src, dst string }
-	oldDestinations := make(map[edgePair]bool, len(oldLinks))
-	for _, edge := range oldLinks {
-		oldDestinations[edgePair{edge.SrcPath, edge.DstPath}] = true
-	}
-	pathSet := make(map[string]struct{}, len(candidatePaths))
-	for _, p := range candidatePaths {
-		pathSet[p] = struct{}{}
-	}
-	newDestinations := make(map[edgePair]bool, len(oldLinks))
 	for _, edge := range delta.WikilinkEdges {
-		if _, ok := pathSet[edge.SrcPath]; ok && edge.Kind == sqlite.GraphDocEdgeKindWikilink {
-			newDestinations[edgePair{edge.SrcPath, edge.DstPath}] = true
+		if edge.Kind == sqlite.GraphDocEdgeKindWikilink {
+			after[link{edge.SrcPath, edge.DstPath}] = true
 		}
 	}
-	return maps.Equal(oldDestinations, newDestinations), nil
-}
-
-func fragmentCounts(rows []sqlite.NoteFragmentTargetRow) map[sqlite.NoteFragmentTargetRow]int {
-	counts := make(map[sqlite.NoteFragmentTargetRow]int, len(rows))
-	for _, row := range rows {
-		row.NoteID = 0
-		counts[row]++
+	changed := map[string]struct{}{}
+	for l := range before {
+		if !after[l] {
+			changed[l.dst] = struct{}{}
+		}
 	}
-	return counts
+	for l := range after {
+		if !before[l] {
+			changed[l.dst] = struct{}{}
+		}
+	}
+	for _, path := range candidatePaths {
+		delete(changed, path)
+	}
+	return sortedSet(changed), nil
 }
 
 // ontologyDeltaDirtyMarker wraps Writer as an ontology.DeltaWriteQueue so any

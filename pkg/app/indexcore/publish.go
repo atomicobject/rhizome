@@ -101,7 +101,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	var upgrades projectionUpgrades
 	var preparation notemeta.PublishedMetadataPreparation
 	var metadata *notemeta.MetadataDelta
-	var inPlacePaths []string
+	var inPlace inPlaceRefresh
 	prepareMetadata := func() error {
 		sources := sealedSources(d.Snapshot, plan)
 		err := indexingperf.RunPhase(ctx, "prepare_note_metadata", func(ctx context.Context) error {
@@ -197,13 +197,12 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 					return result, err
 				}
 				preparedThisPass = true
-				delta, refreshTransitions, err := prepareInPlaceNoteRefreshBatch(ctx, request, store, d.baseline, preparation, candidates)
+				inPlace, err = prepareInPlaceNoteRefreshBatch(ctx, request, store, d.baseline, preparation, candidates)
 				if err != nil {
 					return result, err
 				}
-				if delta != nil && len(refreshTransitions) > 0 {
-					transitions = refreshTransitions
-					metadata, inPlacePaths = delta, candidates
+				if len(inPlace.paths) > 0 {
+					transitions, metadata = inPlace.transitions, inPlace.metadata
 				}
 			}
 		}
@@ -228,7 +227,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 			}
 			continue
 		}
-		if len(inPlacePaths) == 0 {
+		if len(inPlace.paths) == 0 {
 			if !preparedThisPass {
 				if err := prepareMetadata(); err != nil {
 					return result, err
@@ -431,8 +430,8 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	ontologyQueue := newOntologyDeltaDirtyMarker(store, writer, request, result.Notes.ChangedPaths, result.Notes.DeletedPaths, tickets, &markedOntologyGlobal)
 	err = indexingperf.RunPhase(ctx, "sync_ontology", func(ctx context.Context) error {
 		var err error
-		if len(inPlacePaths) > 0 && slices.Equal(ontologyChanged, inPlacePaths) && len(result.Notes.DeletedPaths) == 0 {
-			result.Ontology, err = ontology.SyncPublishedNoteEdits(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, ontologyQueue, inPlacePaths)
+		if len(inPlace.paths) > 0 && slices.Equal(ontologyChanged, inPlace.paths) && len(result.Notes.DeletedPaths) == 0 {
+			result.Ontology, err = ontology.SyncPublishedNoteEdits(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, ontologyQueue, inPlace.paths, inPlace.relinked)
 		} else {
 			result.Ontology, err = ontology.SyncPublishedPathsWithOptions(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, ontologyQueue, ontologyChanged, result.Notes.DeletedPaths, ontology.SyncOptions{
 				RetiredRoots: d.retiredOntologyRoots(),
