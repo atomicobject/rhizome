@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 
 import type { AgentSkill } from "../../api/types";
 import type { DraftFieldHandle } from "../chat/draftEditor";
@@ -173,16 +173,14 @@ export function useSkillAutocomplete({
   const selectSkill = (skill: AgentSkill) => {
     if (!trigger) return;
     const next = applySkillSelection(draft, trigger, skill.name, sigil);
-    setDismissedKey(null);
-    setSelection({ start: next.caret, end: next.caret });
-    onChange(next.value);
-    requestAnimationFrame(() => {
-      const field = composerRef.current;
-
-      if (!field) return;
-      field.focus();
-      field.setSelection(next.caret);
+    // The field shows the new text before the next key, which goes after the skill.
+    flushSync(() => {
+      setDismissedKey(null);
+      setSelection({ start: next.caret, end: next.caret });
+      onChange(next.value);
     });
+    composerRef.current?.focus();
+    composerRef.current?.setSelection(next.caret);
   };
 
   const handleKeyDown = (event: KeyboardEvent): boolean => {

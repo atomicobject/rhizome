@@ -280,7 +280,7 @@ describe("AgentComposer", () => {
     expect(send).not.toHaveClass("button--primary");
   });
 
-  it("surfaces and inserts skills on $ and / triggers without submitting", () => {
+  it("surfaces and inserts skills on $ and / triggers without submitting", async () => {
     const onSubmit = vi.fn();
 
     const skillAgent = makeAgent([
@@ -308,6 +308,20 @@ describe("AgentComposer", () => {
 
     fireEvent.keyDown(input, { key: "Enter" });
     expect(draftText(input)).toBe("$rhizome ");
+
+    // Typing at once goes after the skill, and stays there after the next frame.
+    const type = (text: string) =>
+      act(() => {
+        draftView(input).dispatch(draftView(input).state.replaceSelection(text), {
+          userEvent: "input.type",
+        });
+      });
+
+    type("a");
+    await act(() => new Promise(requestAnimationFrame));
+    type("b");
+    expect(draftText(input)).toBe("$rhizome ab");
+    typeDraft(input, "$rhizome ");
     expect(within(input).getByRole("button", { name: "Skill: rhizome" })).toHaveTextContent(
       /^rhizome$/,
     );

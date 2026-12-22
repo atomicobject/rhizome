@@ -227,12 +227,15 @@ export function DraftField({
               return;
             const { draftKey, skills } = latest.current;
 
-            if (update.docChanged)
+            if (update.docChanged) {
+              // An edit can drop a chip the store keeps, so the next render draws them all again.
+              shown.current.chips = "";
               setChatDraftText(
                 draftKey,
                 update.state.doc.toString(),
                 update.state.selection.main.head,
               );
+            }
 
             if ((update.docChanged || update.selectionSet) && update.view.hasFocus)
               skills?.onSelect(
