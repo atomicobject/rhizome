@@ -162,11 +162,15 @@ function RankedSearchWorkspace({
     if (active && seeking && !query.isFetching && !query.isError) void fetchNextPage();
   }, [active, seeking, query.isFetching, query.isError, fetchNextPage]);
 
-  const selection = useLedgerSelection({
-    ids: seeking ? NO_IDS : ids,
-    value: location.record,
-    onChange: location.onRecordChange,
-  });
+  const selection = {
+    ...useLedgerSelection({
+      ids: seeking ? NO_IDS : ids,
+      value: location.record,
+      onChange: location.onRecordChange,
+    }),
+    // The keys still move through the results on screen, as when a later page fails.
+    ids,
+  };
 
   const open = results.find(({ id }) => id === selection.selected)?.match;
   const response = pages.at(-1);

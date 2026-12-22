@@ -54,7 +54,7 @@ export function usePortfolio() {
   const owedCoverage = owed.data && typedRootCoverage(owed.data)?.actionItem;
   const owedReason = owed.error
     ? `owed checks not read (${owed.error.message}); the action-items add-on may be off`
-    : owedCoverage && owedCoverage.status !== "complete"
+    : (owedCoverage && owedCoverage.status !== "complete") || owed.partialErrors?.length
       ? "owed checks not all read"
       : null;
   const portfolio = useMemo(
@@ -197,6 +197,11 @@ export function useDelivery(
   /** A read that places records has not answered, so the order of a list may still change. */
   const pending = live.read.pending || (options.history === true && history.query.isPending);
   /** Every record and branch was read, so a page may say that no effort has taken something. */
-  const whole = !query.error && partial.length === 0 && !live.read.pending && !live.read.git;
+  const whole =
+    !query.error &&
+    partial.length === 0 &&
+    !live.read.pending &&
+    !live.read.git &&
+    !live.live?.refs.some((ref) => ref.unread);
   return { query, ctx, notices, leftOut, live, history, pending, whole };
 }

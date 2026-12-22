@@ -49,7 +49,8 @@ export function ProblemsAnswer({
   const { health, label, message } = validationPresentation(envelope);
   const snapshot = envelope?.snapshot;
   const checked = `Checked ${formatCheckedAt(snapshotTime(snapshot, envelope?.computedAt))}`;
-  const current = health === "current_clean" || health === "current_issues";
+  // After a failed check, the last result says only what was true then.
+  const current = !refreshError && (health === "current_clean" || health === "current_issues");
   const checks = snapshot?.checks.length ?? 0;
 
   const sentence = () => {
@@ -66,6 +67,15 @@ export function ProblemsAnswer({
             )}
           </>
         ),
+      };
+
+    if (refreshError)
+      return {
+        verdict: "Could not check again.",
+        rest:
+          issues !== undefined &&
+          snapshot &&
+          `The last result has ${issues > 0 ? inFiles(issues, files) : "no issues"}.`,
       };
 
     if (!current)
@@ -119,7 +129,11 @@ export function ProblemsAnswer({
   return (
     <Answer
       live
-      mark={<HealthMark health={issues === 0 && current ? "current_clean" : health} />}
+      mark={
+        <HealthMark
+          health={refreshError ? "stale" : issues === 0 && current ? "current_clean" : health}
+        />
+      }
       verdict={verdict}
       after={
         <div className="answer-line">

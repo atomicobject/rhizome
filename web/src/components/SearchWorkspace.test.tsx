@@ -419,6 +419,25 @@ describe("SearchWorkspace", () => {
     expect(new URLSearchParams(window.location.search).get("record")).toBe("docs/spec.md#");
   });
 
+  it("still moves through the results it has when the page with the linked one fails", async () => {
+    http.on("GET", "/api/v1/search", (request) => {
+      if (request.query.get("continuationToken")) throw new Error("offline");
+
+      return jsonReply<WorkspaceSearchResponse>({
+        count: 1,
+        total: 2,
+        continuationToken: "page-two",
+        matches: [{ type: "note", path: "docs/spec.md", title: "Search contract" }],
+      });
+    });
+    renderSearch(null, tab.query, "record=pkg%2Fservice.go%23service.Search");
+    await screen.findByRole("button", { name: "Retry loading more" });
+    expect(http.count("GET", "/api/v1/nodes/preview")).toBe(0);
+
+    fireEvent.keyDown(document.body, { key: "j" });
+    expect(new URLSearchParams(window.location.search).get("record")).toBe("docs/spec.md#");
+  });
+
   it("states ranked counts, target resolution, confidence, and coverage gaps", async () => {
     renderSearch({
       count: 1,

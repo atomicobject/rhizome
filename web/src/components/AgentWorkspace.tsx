@@ -286,6 +286,9 @@ export function AgentWorkspace({
     notifyLocationChange();
   };
 
+  // Counts the chats opened. On `/agent` the address does not say which one is on screen.
+  const opened = useRef(0);
+
   const openSession = (id: string, { beside = false } = {}) => {
     if (beside) {
       window.open(subagentURL(id), "_blank", "noopener,noreferrer");
@@ -294,6 +297,7 @@ export function AgentWorkspace({
     }
 
     if (id !== selectedID) cancelWaiting();
+    opened.current += 1;
     setDeleteConfirmID("");
     setSelectedID(id);
 
@@ -306,6 +310,7 @@ export function AgentWorkspace({
 
   const startSession = async () => {
     const { href: from } = window.location;
+    const at = opened.current;
 
     cancelWaiting();
 
@@ -314,7 +319,7 @@ export function AgentWorkspace({
       upsertListedSession(queryClient, response.session);
 
       // The reader can have gone elsewhere while the chat was made; it stays listed.
-      if (window.location.href === from) openSession(response.session.id);
+      if (window.location.href === from && opened.current === at) openSession(response.session.id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }

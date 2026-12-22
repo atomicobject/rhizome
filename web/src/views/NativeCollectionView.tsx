@@ -41,12 +41,15 @@ function UnopenedLink({
   if (lookup.isFetching || (found && !onOpen)) return null;
   const failed = lookup.isError;
   const act = failed ? () => void lookup.refetch() : onOpen;
+  const absent = found || !lookup.displayData?.pageInfo.hasMore;
 
   return (
     <div className="configured-view__status" role="status">
       {failed
         ? "The linked record could not be read."
-        : `The linked record is not in this ${found ? "list" : "view"}.`}
+        : absent
+          ? `The linked record is not in this ${found ? "list" : "view"}.`
+          : "The linked record may be further down this list."}
       {act && (
         <button type="button" className="configured-view__status-action" onClick={act}>
           {failed ? "Retry" : "Open it"}

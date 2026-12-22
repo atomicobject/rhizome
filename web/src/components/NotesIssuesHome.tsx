@@ -238,11 +238,15 @@ function NotesIssuesHomeContent({
     if (seeking && !query.isFetching && !query.isFetchNextPageError) void fetchNextPage();
   }, [seeking, query.isFetching, query.isFetchNextPageError, fetchNextPage]);
 
-  const selection = useLedgerSelection({
-    ids: seeking ? NO_IDS : ids,
-    value: selectedIssueKey,
-    onChange: onSelectIssue,
-  });
+  const selection = {
+    ...useLedgerSelection({
+      ids: seeking ? NO_IDS : ids,
+      value: selectedIssueKey,
+      onChange: onSelectIssue,
+    }),
+    // The keys still move through the findings on screen, as when a later page fails.
+    ids,
+  };
 
   const open = diagnostics.find((item) => item.issueKey === selection.selected);
   const position = open ? diagnostics.indexOf(open) : -1;

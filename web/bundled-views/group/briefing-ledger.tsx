@@ -155,30 +155,35 @@ export function BriefingLedger({
 
   // A link, Back, or Forward may name a row in a closed band, which opens until the reader closes it.
   const { record } = useViewParams();
-  const [named, setNamed] = useState<{ record: unknown; band?: string }>({ record: null });
+
+  const [named, setNamed] = useState<{ record: unknown; bands: string[] }>({
+    record: null,
+    bands: [],
+  });
 
   const holding = given.find((band) => band.lines.some((line) => line.id === record));
 
-  if (record !== named.record && (!record || holding)) setNamed({ record, band: holding?.key });
+  if (record !== named.record && (!record || holding))
+    setNamed({ record, bands: holding ? [...named.bands, holding.key] : named.bands });
 
   const bands = useMemo(
     () =>
       given.map((band) => {
         const { key, open, onToggle } = band;
 
-        if (key !== named.band || !onToggle) return band;
+        if (!named.bands.includes(key) || !onToggle) return band;
 
         return {
           ...band,
           open: true,
           onToggle: () => {
-            setNamed((now) => ({ ...now, band: undefined }));
+            setNamed((now) => ({ ...now, bands: now.bands.filter((other) => other !== key) }));
 
             if (open !== false) onToggle();
           },
         };
       }),
-    [given, named.band],
+    [given, named.bands],
   );
 
   // Moving the selection leaves the bands as they are, so their rows are kept.

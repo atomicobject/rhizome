@@ -243,7 +243,7 @@ export default function SpecPage() {
             ctx &&
             (efforts.length
               ? `${efforts.length}${landed ? `, last ${day(landed)}` : ""}`
-              : "None yet"),
+              : whole && "None yet"),
         },
         {
           label: "Questions",
