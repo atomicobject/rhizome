@@ -104,7 +104,8 @@ function registerOpenCard(card: OpenCard) {
   };
 }
 
-function useNodePreviewQuery(target: string, from?: string) {
+/** What a note or a part of one is: its type, summary and fields, with staged edits applied. */
+export function useNodePreviewQuery(target: string, from?: string) {
   return useStagedQuery({
     subject: queryKeys.nodes.preview(target, from),
     session: useActiveEditSession(),

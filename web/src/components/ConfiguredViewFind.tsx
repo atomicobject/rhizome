@@ -8,6 +8,7 @@ export function ConfiguredViewFind({
   onChange,
   label = "Search view",
   placeholder = "Find in view",
+  onSubmit,
 }: {
   active: boolean;
   value: string;
@@ -15,6 +16,8 @@ export function ConfiguredViewFind({
   /** Names the field for assistive technology. */
   label?: string;
   placeholder?: string;
+  /** Runs on Enter, for a field that searches once it is asked to. */
+  onSubmit?: () => void;
 }) {
   const searchRef = useRef<HTMLInputElement | null>(null);
 
@@ -69,6 +72,8 @@ export function ConfiguredViewFind({
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Escape") event.currentTarget.blur();
+
+            if (event.key === "Enter") onSubmit?.();
           }}
         />
       </label>
