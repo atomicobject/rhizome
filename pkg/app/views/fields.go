@@ -506,12 +506,6 @@ func valueString(value any) string {
 	}
 }
 
-func labelForField(field string) string {
-	field = strings.TrimPrefix(field, "frontmatter.")
-	field = strings.TrimPrefix(field, "inline.")
-	return ontoschema.HumanizeFieldName(field)
-}
-
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {

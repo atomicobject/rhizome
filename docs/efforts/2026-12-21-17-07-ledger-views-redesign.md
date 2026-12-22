@@ -6,6 +6,7 @@ name: "Ledger views redesign"
 created-at: "2026-12-21T22:07:26Z"
 status: complete
 closed-at: "2026-12-22T06:16:41Z"
+pull-requests: ["#304"]
 plan-approved-by: "[[Drew Colthorp]]"
 summary: "Rebuild every built-in and starter view on one list and record system, one header line, and a sidebar panel that holds work."
 governing-specs: ["[[docs/specs/experience/workbench-redesign|SPEC-0126]]"]
