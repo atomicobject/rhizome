@@ -301,8 +301,8 @@ func keepIndexedContextNotes(ctx context.Context, selector Selector, previous ma
 		if _, found := candidates[path]; found || owner != notediscovery.Note || !ignore.IsSystemContextPath(path) || !inScope(path) {
 			continue
 		}
-		if _, inside := obsidian.SymlinkTargetInside(selector.vaultPaths.Root(), path); !inside {
-			continue // gone, unreadable, or now a link out of the vault
+		if name, ok := selector.vaultPaths.ExistingSpelling(paths.RelPath(path)); !ok || name.String() != path || !walkReaches(selector.vaultPaths.Root(), path) {
+			continue
 		}
 		if err := discoverScope(ctx, selector, paths.RelPath(path), candidates); err != nil {
 			return err
@@ -319,16 +319,22 @@ func symlinkedFile(root string, path paths.RelPath) bool {
 	if err != nil || link.Mode()&fs.ModeSymlink == 0 {
 		return false
 	}
+	return walkReaches(root, path.String())
+}
+
+// walkReaches reports whether path resolves inside the vault and has no
+// symlinked parent.
+func walkReaches(root, path string) bool {
+	if _, inside := obsidian.SymlinkTargetInside(root, path); !inside {
+		return false
+	}
 	resolvedRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return false
 	}
+	name := filepath.FromSlash(path)
 	dir, err := filepath.EvalSymlinks(filepath.Join(root, filepath.Dir(name)))
-	if err != nil || dir != filepath.Join(resolvedRoot, filepath.Dir(name)) {
-		return false
-	}
-	_, inside := obsidian.SymlinkTargetInside(root, path.String())
-	return inside
+	return err == nil && dir == filepath.Join(resolvedRoot, filepath.Dir(name))
 }
 
 func canonicalDiscoveryScopes(raw []paths.RelPath) ([]paths.RelPath, error) {

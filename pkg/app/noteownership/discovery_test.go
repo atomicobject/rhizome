@@ -220,6 +220,20 @@ func TestDiscoverKeepsSystemContextNotesOutsideTheSelection(t *testing.T) {
 		require.ElementsMatch(t, outside, present)
 		require.Equal(t, []string{"private/gone/CONTEXT.md"}, retired)
 	})
+	t.Run("indexed under a name the tree no longer has", func(t *testing.T) {
+		if err := os.Symlink("src", filepath.Join(root, "moved")); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "private", "renamed"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "private", "renamed", "context.md"), nil, 0o600))
+		gone := []paths.NotePath{"moved/CONTEXT.md", "private/renamed/CONTEXT.md"}
+		present, retired := discover(t, definition, gone...)
+		require.ElementsMatch(t, outside, present)
+		require.ElementsMatch(t, []string{"moved/CONTEXT.md", "private/renamed/CONTEXT.md"}, retired)
+		scoped, err := DiscoverScoped(t.Context(), DiscoveryInput{VaultDefinition: definition, Registry: runtime.Registry(), PersistedNotePaths: gone}, []paths.RelPath{"private"})
+		require.NoError(t, err)
+		require.Empty(t, scoped.PresentNoteCandidates())
+	})
 	t.Run("folder becomes excluded, then included", func(t *testing.T) {
 		present, retired := discover(t, definition, "private/CONTEXT.md", "private/secret.md")
 		require.ElementsMatch(t, validated, present)
