@@ -1,22 +1,53 @@
-import { useMemo } from "react";
-import { Dash, Section } from "@rhizome/kit";
+// Definition & delivery's Deliverables tab: what each phase expects to be written, what exists,
+// and the request that writes a missing one or brings a written one back in step.
+import { Fragment, useMemo } from "react";
+import {
+  Answer,
+  Band,
+  Empty,
+  Flag,
+  Leaf,
+  Ledger,
+  Mark,
+  Row,
+  useLedgerSelection,
+} from "@rhizome/kit";
 import { inProduct } from "./lib/decisions.ts";
 import { REQUESTS, deliverables, phaseLabel, writer } from "./lib/delivery.ts";
 import type { Deliverable } from "./lib/delivery.ts";
-import { RecordTitle, plural } from "./site/data.tsx";
-import { Request } from "./request.tsx";
-import { Mark, day } from "./delivery-parts.tsx";
+import { capital, plural, sentence } from "./lib/labels.ts";
+import { Tasks } from "./asks.tsx";
+import type { Task } from "./asks.tsx";
 import type { K } from "./delivery-parts.tsx";
+import { ArtifactLeaf } from "./leaves.tsx";
+import { DateValue } from "./parts.tsx";
+import { Tools } from "./sheet.tsx";
 
-// ---- Deliverables
 const DONE = /^(final|approved|complete|published|validated)/i;
-function StateMark({ row }: { row: Deliverable }) {
-  if (row.state === "unknown") return <Mark tone="muted" label="not verified" />;
-  if (row.state === "missing") return <Mark tone="muted" label="not started" />;
-  if (row.state === "placeholder") return <Mark tone="warning" label="placeholder" />;
-  const status = row.artifact?.status || "written";
-  return <Mark tone={DONE.test(status) ? "success" : "progress"} label={status} />;
-}
+const idOf = (r: Deliverable) => r.artifact?.path ?? r.name;
+const stateOf = (r: Deliverable) =>
+  r.state === "unknown"
+    ? "Not verified"
+    : r.state === "missing"
+      ? "Not started"
+      : r.state === "placeholder"
+        ? "Placeholder"
+        : sentence(r.artifact?.status) || "Written";
+const StateMark = ({ r }: { r: Deliverable }) => (
+  <Mark
+    kind="outcome"
+    fill={
+      r.state !== "present"
+        ? r.state === "placeholder"
+          ? "dashed"
+          : "ring"
+        : DONE.test(r.artifact?.status ?? "")
+          ? "done"
+          : "half"
+    }
+    label={stateOf(r)}
+  />
+);
 
 export function DeliverablesTab({ k }: { k: K }) {
   const { d, product } = k;
@@ -27,99 +58,193 @@ export function DeliverablesTab({ k }: { k: K }) {
         d.arts.filter((a) => inProduct(a.products, product)),
         d.state?.lastIngestion,
         d.artifactsComplete,
-      ),
+      ).filter((g) => g.rows.length),
     [d, product],
   );
-  const rows = groups.flatMap((g) => g.rows);
-  const count = (state: Deliverable["state"]) => rows.filter((r) => r.state === state).length;
-  const extra = rows.filter((r) => !r.expected).length;
-  const ingested = day(d.state?.lastIngestion);
+  const rows = groups.flatMap((g) => g.rows.map((r) => ({ r, phase: g.phase })));
+  const selection = useLedgerSelection({ ids: rows.map(({ r }) => idOf(r)), param: "item" });
+  const selected = rows.find(({ r }) => idOf(r) === selection.selected);
+  const count = (state: Deliverable["state"]) => rows.filter(({ r }) => r.state === state).length;
+  const written = count("present");
+  // The one request a row offers, if any: write what is missing, or bring a written one in step.
+  const task = (r: Deliverable, phase: string): Task | undefined => {
+    if (r.state === "missing" || r.state === "placeholder")
+      return {
+        label: "Write it",
+        prompt: REQUESTS.generate(r, phase, product),
+      };
+    if (r.state === "present" && r.sync !== "current")
+      return {
+        label: "Bring it in step",
+        prompt: REQUESTS.syncArtifact(r),
+      };
+  };
+  const stale = rows.filter(({ r }) => r.sync === "stale").length;
+  // A column that says the same thing on every row says nothing.
+  const syncs = new Set(
+    rows.flatMap(({ r }) => (r.artifact ? [`${r.sync} ${r.artifact.graphSyncedAt ?? ""}`] : [])),
+  );
+  const showSync = syncs.size > 1;
+  const syncCell = (r: Deliverable) => {
+    if (!r.artifact) return null;
+    if (r.sync === "never") return <span className="ak-none">Never</span>;
+    const date = <DateValue value={r.artifact.graphSyncedAt} short />;
+    // Flagged only while it singles rows out.
+    return r.sync === "stale" && stale * 2 <= written ? (
+      <Flag tone="warning" label="Sources were added after it was last brought in step">
+        {date}
+      </Flag>
+    ) : (
+      date
+    );
+  };
+  const left = [
+    count("placeholder") &&
+      `${count("placeholder")} ${count("placeholder") === 1 ? "is" : "are"} still a placeholder`,
+    count("missing") && `${count("missing")} ${count("missing") === 1 ? "is" : "are"} not started`,
+    count("unknown") && `${count("unknown")} could not be verified`,
+  ].filter(Boolean);
   return (
-    <Section
-      title="Deliverables by phase"
-      count={rows.length}
-      caption={`What each phase expects (.kb/config/expected-artifacts.yaml) against the artifacts read${extra ? `, plus ${plural(extra, "artifact")} the list does not expect` : ""}. ${count("present")} written, ${count("placeholder")} still a placeholder, ${d.artifactsComplete ? `${count("missing")} not started` : `${count("unknown")} not verified`}.`}
-      empty={
-        groups.length
-          ? undefined
-          : d.expected
-            ? "No deliverables are expected and no artifacts exist."
-            : "This KB has no .kb/config/expected-artifacts.yaml, so nothing is expected."
+    <Ledger
+      label="Deliverables"
+      what="deliverables"
+      partial={k.partial}
+      selection={selection}
+      columns={[
+        { label: "Deliverable" },
+        { label: "State", width: "112px" },
+        ...(showSync
+          ? [{ label: "In step", width: "92px", align: "end" as const, narrow: "hide" as const }]
+          : []),
+      ]}
+      answer={
+        <>
+          {rows.length > 0 && (
+            <Answer
+              mark={
+                <Mark
+                  kind="outcome"
+                  fill={written === rows.length ? "done" : written ? "half" : "ring"}
+                  label="Deliverables"
+                />
+              }
+              verdict={`${written} of ${plural(rows.length, "deliverable")} ${written === 1 ? "is" : "are"} written.`}
+              after={
+                [
+                  left.length > 0 && `${capital(left.join(", "))}.`,
+                  stale > 0 &&
+                    `${stale} written ${stale === 1 ? "one predates" : "ones predate"} the latest sources.`,
+                ]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
+            />
+          )}
+          {k.products && <Tools>{k.products}</Tools>}
+        </>
+      }
+      leaf={
+        selected && (
+          <DeliverableLeaf
+            key={idOf(selected.r)}
+            k={k}
+            r={selected.r}
+            phase={selected.phase}
+            task={task(selected.r, selected.phase)}
+          />
+        )
       }
     >
-      {() => (
-        <table className="ak-d-table">
-          <thead>
-            <tr>
-              <th style={{ width: "30%" }}>Deliverable</th>
-              <th>State</th>
-              <th>In step with the graph</th>
-              <th>Written by</th>
-              <th aria-label="Request" />
-            </tr>
-          </thead>
-          {groups.map((g) => (
-            <tbody key={g.phase}>
-              <tr className="ak-d-grp">
-                <th colSpan={5} scope="rowgroup">
-                  <div className="ak-d-grp-head">
-                    <b>{phaseLabel(g.phase)}</b>
-                    <span className="ak-d-cnt">
-                      {g.rows.filter((r) => r.artifact).length} of {g.rows.length} found
-                    </span>
-                  </div>
-                </th>
-              </tr>
-              {g.rows.map((r) => (
-                <tr key={r.name}>
-                  <td>
-                    {r.artifact ? (
-                      <RecordTitle site={k.site} path={r.artifact.path}>
-                        {r.label}
-                      </RecordTitle>
-                    ) : (
-                      r.label
-                    )}
-                    {!r.expected && <span className="ak-d-sub">Not in the expected list</span>}
-                    {r.state === "placeholder" && r.artifact!.claimRefs > 0 && (
-                      <span className="ak-d-sub">
-                        Cites {plural(r.artifact!.claimRefs, "claim")} but is still flagged a
-                        placeholder
-                      </span>
-                    )}
-                  </td>
-                  <td>
-                    <StateMark row={r} />
-                  </td>
-                  <td>
-                    {r.sync === "none" ? (
-                      <Dash />
-                    ) : r.sync === "never" ? (
-                      <span className="ak-d-muted">never synced</span>
-                    ) : r.sync === "stale" ? (
-                      <span className="ak-d-risk">
-                        stale: synced {day(r.artifact!.graphSyncedAt)}, sources added {ingested}
-                      </span>
-                    ) : (
-                      `synced ${day(r.artifact!.graphSyncedAt)}`
-                    )}
-                  </td>
-                  <td className="ak-dl-id">{writer(r.name)}</td>
-                  <td className="ak-d-right">
-                    {r.state === "missing" || r.state === "placeholder" ? (
-                      <Request label="Generate" text={REQUESTS.generate(r, g.phase, product)} />
-                    ) : (
-                      r.state === "present" && r.sync !== "current" && (
-                        <Request label="Bring in step" text={REQUESTS.syncArtifact(r)} />
-                      )
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          ))}
-        </table>
+      {groups.map((g) => (
+        <Fragment key={g.phase}>
+          <Band
+            title={phaseLabel(g.phase)}
+            count={`${g.rows.filter((r) => r.state === "present").length} of ${g.rows.length}`}
+          />
+          {g.rows.map((r) => {
+            return (
+              <Row
+                key={idOf(r)}
+                id={idOf(r)}
+                node={r.artifact?.ref as never}
+                mark={<StateMark r={r} />}
+                title={r.label}
+                detail={
+                  r.state === "placeholder" && r.artifact!.claimRefs > 0
+                    ? `Cites ${plural(r.artifact!.claimRefs, "claim")}, but is still marked a placeholder`
+                    : !r.expected && d.expected
+                      ? "Not on the list of expected deliverables"
+                      : undefined
+                }
+              >
+                {[stateOf(r), ...(showSync ? [syncCell(r)] : [])]}
+              </Row>
+            );
+          })}
+        </Fragment>
+      ))}
+      {!rows.length && (
+        <Empty
+          title={product ? "No deliverable is recorded for this product" : "No deliverables yet"}
+        >
+          What each phase expects shows here once .kb/config/expected-artifacts.yaml lists it,
+          beside the artifacts that exist.
+        </Empty>
       )}
-    </Section>
+    </Ledger>
+  );
+}
+
+function DeliverableLeaf({
+  k,
+  r,
+  phase,
+  task,
+}: {
+  k: K;
+  r: Deliverable;
+  phase: string;
+  task?: Task;
+}) {
+  const facts = [
+    { label: "State", value: stateOf(r) },
+    { label: "Phase", value: phaseLabel(phase) },
+    { label: "Written by", value: writer(r.name) },
+    {
+      label: "In step",
+      value:
+        r.sync === "never" ? (
+          "Never brought in step with the claims"
+        ) : r.artifact ? (
+          <>
+            <DateValue value={r.artifact.graphSyncedAt} />
+            {r.sync === "stale" && (
+              <>
+                , before sources were added <DateValue value={k.d.state?.lastIngestion} />
+              </>
+            )}
+          </>
+        ) : undefined,
+    },
+  ];
+  const ask = task && <Tasks tasks={[task]} />;
+  const artifact = r.artifact && k.site.byPath.get(r.artifact.path);
+  if (artifact) return <ArtifactLeaf artifact={artifact} site={k.site} facts={facts} ask={ask} />;
+  return (
+    <Leaf
+      kind={
+        <>
+          <StateMark r={r} /> Deliverable <code className="ak-key">{r.name}</code>
+        </>
+      }
+      title={r.label}
+      lead={
+        r.state === "unknown"
+          ? "Not every artifact could be read, so this may already be written."
+          : `${phaseLabel(phase)} expects it, and no artifact has been written for it.`
+      }
+      facts={facts.slice(1)}
+      actions={ask}
+    />
   );
 }
