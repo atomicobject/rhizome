@@ -195,6 +195,44 @@ describe("ViewTab", () => {
     expect(onOpenNode).toHaveBeenCalledWith(ref, { beside: false });
   });
 
+  it("shows the layout asked for on a narrow page, not the record open over the last one", async () => {
+    const view = { ...backlog, availableVariants: ["table", "card"] };
+    const layout = { viewId: view.id };
+
+    http
+      .json("GET", "/api/v1/views", {
+        views: [view],
+        targets: [
+          {
+            kind: "standalone",
+            name: view.id,
+            defaultChoiceId: "table",
+            panel: { kind: "none" },
+            choices: [
+              { ...layout, id: "table", name: "Table", renderer: "table", variant: "table" },
+              { ...layout, id: "cards", name: "Cards", renderer: "card", variant: "card" },
+            ],
+          },
+        ],
+      })
+      .json("GET", "/api/v2/validate", { status: "never_ran", generation: 0 })
+      .json("POST", "/api/v1/views/planning.backlog/execute", { ...executed, view })
+      .on("POST", "/api/v1/validation/summaries", emptyValidationSummariesReply);
+    const record = () => new URLSearchParams(window.location.search).get("record");
+
+    window.history.replaceState({}, "", "/notes?view=planning.backlog&record=planning%2Fnext.md");
+    renderTab(viewTab("planning.backlog"));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Cards" }));
+    expect(record()).toBe("planning/next.md");
+
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(390);
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
+    expect(record()).toBeNull();
+    width.mockRestore();
+    window.history.replaceState({}, "", "/");
+  });
+
   it("reports an unknown view id once the catalog has loaded", async () => {
     http
       .json("GET", "/api/v1/views", { views: [] })

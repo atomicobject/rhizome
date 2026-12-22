@@ -3,11 +3,13 @@ import { isConfiguredViewVariant } from "./ConfiguredViewModel";
 import { memo, useEffect, useMemo } from "react";
 import { ViewHost, ViewPreferenceReset, type ViewServices } from "../views/ViewHost";
 import { ViewSelector } from "../views/ViewSelector";
+import { useRecordLocation } from "../views/recordLocation";
 import { useViewSelection } from "../views/useViewSelection";
 import { ApiError } from "../api/client";
 import type { ViewChoice, ViewTarget } from "../api/types";
 import type { ViewTab as ViewTabModel } from "./useNoteTabs";
 import { Empty, Ledger, sectionStatus } from "./ledger";
+import { isNarrow } from "./ledger/ledgerKeys";
 import { useHiddenViewQuery, useViewCatalogQuery } from "./useNotesQueries";
 import { useTypeLabel, viewDisplayName } from "./typeLabels";
 import { useViewHeaderSlotRefs, ViewHeader, ViewHeaderSlotsProvider } from "./ConfiguredViewHeader";
@@ -73,14 +75,21 @@ export const ViewTab = memo(function ViewTab({
     };
   }, [entry, tab.title, tab.viewId]);
 
+  const header = useViewHeaderSlotRefs();
+  const { onRecordChange } = useRecordLocation(tab.viewParams, active);
+
   const selected = useViewSelection({
     target: target ?? fallback,
     views: catalog.data?.views,
     vaultKey: editSession.vaultKey ?? null,
+    onSelect: () => {
+      // On a narrow page the open record covers the layout just asked for.
+      if (isNarrow(header.slots.tools?.closest<HTMLElement>(".view-header") ?? null))
+        onRecordChange(null, { replace: true });
+    },
   });
 
   const typeLabel = useTypeLabel();
-  const header = useViewHeaderSlotRefs();
   const name = entry ? viewDisplayName(entry, typeLabel) : null;
   useEffect(() => {
     if (name && name !== tab.title) onTitle(tab.id, name);
