@@ -181,7 +181,11 @@ test("prompt names the selected references of both kinds and the publish stateme
     "finding:docs/memory/agent-findings/fix-teammate-a.md",
     "finding:docs/memory/agent-findings/fix-teammate-c.md",
   ];
-  const { prompt } = ws("prompt", { items: chosen });
+  const sent = chosen.map((ref) => {
+    const { revision } = listed.find((x) => x.ref === ref);
+    return revision ? `${ref}@${revision}` : ref;
+  });
+  const { prompt } = ws("prompt", { items: sent });
   for (const r of chosen) assert.ok(prompt.includes(`\`${r}\``), r);
   for (const r of refs.filter((r) => !chosen.includes(r))) assert.ok(!prompt.includes(r), r);
   assert.ok(prompt.includes(PUBLISH_STATEMENT));
@@ -204,10 +208,11 @@ test("prompt names the selected references of both kinds and the publish stateme
     ws("prompt", { items: [`proposal:k-1@${shown}`] }).prompt,
     new RegExp(`revision \`${shown}\``),
   );
-  assert.throws(
-    () => ws("prompt", { items: ["proposal:k-1@stale"] }),
-    /redrafted since the workspace listed them: proposal:k-1/,
-  );
+  for (const ref of ["proposal:k-1@stale", "proposal:k-1"])
+    assert.throws(
+      () => ws("prompt", { items: [ref] }),
+      /redrafted since the workspace listed them: proposal:k-1/,
+    );
 });
 
 test("dismiss records a local dismissal that removes the proposal", () => {

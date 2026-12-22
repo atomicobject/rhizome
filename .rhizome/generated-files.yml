@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.60.0
   channel: dev
-  commit: 4453c45cf
+  commit: a4598c97a
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -150,14 +150,14 @@ written:
   .rhizome/modules/agentic-engineering/views/delivery/branch-effort.tsx: 75cce86ba0b44534
   .rhizome/modules/agentic-engineering/views/delivery/branch-effort.yaml: 6c351c8c2ef73b0d
   .rhizome/modules/agentic-engineering/views/delivery/compare.tsx: c80346966e7c75a7
-  .rhizome/modules/agentic-engineering/views/delivery/data.tsx: 5f0d794a12fc3625
+  .rhizome/modules/agentic-engineering/views/delivery/data.tsx: a2c03c29952d48fb
   .rhizome/modules/agentic-engineering/views/delivery/decisions.tsx: bd6019ffab45fbf2
   .rhizome/modules/agentic-engineering/views/delivery/decisions.yaml: 12f64191bb458a81
   .rhizome/modules/agentic-engineering/views/delivery/delivery.css: c79edd9f6ca50953
   .rhizome/modules/agentic-engineering/views/delivery/drift.tsx: 05431b37fd64df21
   .rhizome/modules/agentic-engineering/views/delivery/effort-note.yaml: 0a59a1c33d747825
   .rhizome/modules/agentic-engineering/views/delivery/effort-workspace.yaml: 993b9daa3ac156f2
-  .rhizome/modules/agentic-engineering/views/delivery/effort.tsx: 1168f123d236247c
+  .rhizome/modules/agentic-engineering/views/delivery/effort.tsx: 699dcb384f056e06
   .rhizome/modules/agentic-engineering/views/delivery/evidence.tsx: c05d7047af8fd2ea
   .rhizome/modules/agentic-engineering/views/delivery/experience.yml: 6732ef66171a24de
   .rhizome/modules/agentic-engineering/views/delivery/home.tsx: a9964d399e1b0359
@@ -166,7 +166,7 @@ written:
   .rhizome/modules/agentic-engineering/views/delivery/leaves.tsx: dfe855770077aa2f
   .rhizome/modules/agentic-engineering/views/delivery/lib/answers.mjs: f03714f845f3a2ba
   .rhizome/modules/agentic-engineering/views/delivery/lib/chart.tsx: a011241fe0b35cdb
-  .rhizome/modules/agentic-engineering/views/delivery/lib/model.mjs: bba760e82ad2d0fe
+  .rhizome/modules/agentic-engineering/views/delivery/lib/model.mjs: 1542be4604a4f391
   .rhizome/modules/agentic-engineering/views/delivery/lib/panel.mjs: 06578058da48a186
   .rhizome/modules/agentic-engineering/views/delivery/lib/requests.mjs: 765482d07f351ae4
   .rhizome/modules/agentic-engineering/views/delivery/owed.tsx: 8e66f937d2229e27
@@ -184,7 +184,7 @@ written:
   .rhizome/modules/agentic-engineering/views/delivery/spec-process.yaml: d480a315ee145197
   .rhizome/modules/agentic-engineering/views/delivery/spec-product.yaml: 95dda8f876a6a771
   .rhizome/modules/agentic-engineering/views/delivery/spec-technical.yaml: c686d237df88f3ac
-  .rhizome/modules/agentic-engineering/views/delivery/spec.tsx: 47399ac31a9c065c
+  .rhizome/modules/agentic-engineering/views/delivery/spec.tsx: ba84131dfed48105
   .rhizome/modules/agentic-engineering/views/delivery/specs.tsx: 5b19d17229062cbc
   .rhizome/modules/agentic-engineering/views/delivery/specs.yaml: 9c7d145448d58e3f
   .rhizome/modules/agentic-engineering/views/delivery/stage-active.yaml: 89588ad4aa5bd081
@@ -245,7 +245,7 @@ written:
   .rhizome/modules/compounding/scripts/sessions.mjs: 4cf33f17d765ff00
   .rhizome/modules/compounding/scripts/shards.mjs: 64b5db8fed09cc64
   .rhizome/modules/compounding/scripts/task-check.mjs: ed8f0cea634b62a0
-  .rhizome/modules/compounding/scripts/workspace.mjs: a24e021b528c7fa6
+  .rhizome/modules/compounding/scripts/workspace.mjs: 20121c07b3eae12f
   .rhizome/modules/compounding/tasks/mine.yml: 9542f649f119cb9e
   .rhizome/modules/compounding/views/agent-findings.yaml: 5a58188d9b288c84
   .rhizome/modules/compounding/views/context-shards.yaml: 952700dae28a3a40
@@ -254,7 +254,7 @@ written:
   .rhizome/modules/compounding/views/workspace/mining.tsx: 8cb076f554c50dcf
   .rhizome/modules/compounding/views/workspace/parts.tsx: 4c7149b020f6b757
   .rhizome/modules/compounding/views/workspace/stale.tsx: 355949294e762dd4
-  .rhizome/modules/compounding/views/workspace/workspace.tsx: 19e2799cc9eaddba
+  .rhizome/modules/compounding/views/workspace/workspace.tsx: aa9e6d412d4e4c66
   .rhizome/modules/compounding/views/workspace/workspace.yaml: 5b1cba53e584d3c1
   .rhizome/modules/core/ontology/core.graphql: f428b3096d62bde1
   .rhizome/modules/core/recipes/core.yaml: b827188339002edb

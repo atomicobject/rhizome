@@ -82,7 +82,7 @@ export default function SpecPage() {
     { ref: refArg(ref) },
     { enabled: ref !== null, partial: true },
   );
-  const { ctx, query, notices, live } = useDelivery({ live: true, history: true });
+  const { ctx, query, notices, live, whole } = useDelivery({ live: true, history: true });
   const markReady = useMarkReady();
   const spec = useMemo(() => unalias(own.data?.node ?? null), [own.data]);
   useEffect(() => {
@@ -210,7 +210,7 @@ export default function SpecPage() {
     ? specAnswer({
         states,
         questions: questions.length,
-        efforts: ctx ? row?.efforts : null,
+        efforts: whole ? row?.efforts : null,
         status,
         successor: spec.successor?.title ?? spec.successor?.id,
         contract: {

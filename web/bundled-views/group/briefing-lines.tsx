@@ -878,12 +878,15 @@ export function changeBands(
  */
 export function QuietAnswer({
   subject,
+  verdict = "Nothing needs attention.",
   unread = false,
   children,
   after,
 }: {
   /** What was checked: "270 records". */
   subject: string;
+  /** What a current run allows, when the page read only some of the records. */
+  verdict?: string;
   /** Part of what the verdict rests on has not been read yet. */
   unread?: boolean;
   /** What else the records say, after the verdict. */
@@ -897,7 +900,7 @@ export function QuietAnswer({
     case "current":
       return (
         <Answer
-          verdict="Nothing needs attention."
+          verdict={verdict}
           mark={<Mark fill="done" color="var(--success)" label="Checked" />}
           after={after}
         >

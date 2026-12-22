@@ -593,7 +593,9 @@ it("does not call a group clean while an older record it did not read has an iss
   unmount();
 
   await renderGroupView(loadBriefing, { routes: manyAreas(none) });
-  expect(answer()).toContain("Nothing needs attention. Most recently changed 500 records checked");
+  expect(answer()).toContain(
+    "Nothing recent needs attention. Most recently changed 500 records checked",
+  );
 });
 
 it("opens the closed band that holds the record a link names", async () => {

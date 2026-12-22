@@ -138,6 +138,7 @@ function GroupBriefing({
           </Answer>
         ) : (
           <QuietAnswer
+            verdict={model.truncated ? "Nothing recent needs attention." : undefined}
             subject={`${model.truncated ? "most recently changed " : ""}${records.length.toLocaleString("en-US")} ${plural(records.length, "record", "records")}`}
             after={
               <>

@@ -1911,7 +1911,7 @@ export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
         status === "complete" ? "filled" : "hollow",
         status === "complete" ? "Marked complete" : status ? `Still ${status}` : "No status",
       ),
-      ...(here && status === "planned" && { next: "start the work" }),
+      ...(status === "planned" && { next: "start the work" }),
     },
     mark(
       "pr",

@@ -6,7 +6,7 @@
 //   recommendations                 pending proposals and open findings, by response
 //   item {ref}                      one recommendation in full
 //   prompt {items: [ref]}           one agent prompt for the selected recommendations;
-//                                   a proposal may carry the revision shown, `proposal:<cluster>@<revision>`
+//                                   a proposal carries the revision shown, `proposal:<cluster>@<revision>`
 //   dismiss {cluster, revision, reason} dismisses the reviewed proposal locally
 //   hide {path}                     hides a finding in this workspace, locally
 //   health                          the friction report and the last mine run
@@ -137,7 +137,10 @@ function prompt(root, store, refs) {
   const gone = asked.filter(([, ref]) => !listed.has(ref)).map(([r]) => r);
   if (gone.length)
     throw new Refused(`no longer recommendations: ${gone.join(", ")}; refresh the workspace`);
-  const changed = asked.filter(([, ref, rev]) => rev && listed.get(ref).revision !== rev).map(([, ref]) => ref);
+  // One sent without a revision was not read either, so it refuses the same way.
+  const changed = asked
+    .filter(([, ref, rev]) => listed.get(ref).kind === "proposal" && listed.get(ref).revision !== rev)
+    .map(([, ref]) => ref);
   if (changed.length)
     throw new Refused(`redrafted since the workspace listed them: ${changed.join(", ")}; open each one to read its new draft`);
   const chosen = [...new Set(asked.map(([, ref]) => ref))].map((r) => listed.get(r));

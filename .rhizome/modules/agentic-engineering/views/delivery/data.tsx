@@ -51,17 +51,22 @@ export function usePortfolio() {
     partial: true,
   });
   const owedItems = owed.data?.actionItem;
+  const owedCoverage = owed.data && typedRootCoverage(owed.data)?.actionItem;
   const owedReason = owed.error
     ? `owed checks not read (${owed.error.message}); the action-items add-on may be off`
-    : null;
+    : owedCoverage && owedCoverage.status !== "complete"
+      ? "owed checks not all read"
+      : null;
   const portfolio = useMemo(
     () =>
       query.data && !owed.isPending
-        ? normalizePortfolio(
-            Array.isArray(owedItems) ? { ...query.data, actionItem: owedItems } : query.data,
-          )
+        ? {
+            ...normalizePortfolio({ ...query.data, actionItem: owedItems }),
+            // Checks from a capped or failed read still show; only a whole read can say none are owed.
+            owedRead: Array.isArray(owedItems) && !owedReason,
+          }
         : null,
-    [query.data, owed.isPending, owedItems],
+    [query.data, owed.isPending, owedItems, owedReason],
   );
   const { notices, leftOut } = useMemo(() => {
     const out: string[] = [];
@@ -191,5 +196,7 @@ export function useDelivery(
     notices.push(`Landing dates are the notes' own, not read from Git: ${history.reason}.`);
   /** A read that places records has not answered, so the order of a list may still change. */
   const pending = live.read.pending || (options.history === true && history.query.isPending);
-  return { query, ctx, notices, leftOut, live, history, pending };
+  /** Every record and branch was read, so a page may say that no effort has taken something. */
+  const whole = !query.error && partial.length === 0 && !live.read.pending && !live.read.git;
+  return { query, ctx, notices, leftOut, live, history, pending, whole };
 }

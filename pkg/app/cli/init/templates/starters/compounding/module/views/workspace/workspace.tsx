@@ -318,6 +318,7 @@ export default function Workspace() {
     ) : (
       selected && (
         <ItemLeaf
+          key={selected}
           itemRef={selected}
           row={row ?? (past && asFinding(past))}
           revision={row && revisionOf(row)}

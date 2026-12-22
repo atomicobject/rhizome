@@ -220,7 +220,7 @@ function NextLeaf({
   const gate = (key: string) => gates.find((g) => g.key === key)?.detail;
   const here = statusOnDefault(effort, ctx);
   const there = entry?.snapshot.status;
-  const planned = position.key === "landed-open" && here === "planned";
+  const planned = (there ?? here) === "planned";
   return (
     <Leaf
       kind={

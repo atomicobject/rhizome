@@ -300,6 +300,11 @@ test('a planned effort on the default branch has not landed, so its next step is
   assert.equal(m.gateTrack(e, ctx).find(g => g.key === 'landed').detail, 'Not yet');
   const frozen = { ...e, frozenStories: ['SPEC-0001-US3'] };
   assert.equal(stageSummary(stages(m.gateTrack(frozen, ctx))).next, 'start the work');
+  // The same holds for a branch whose own copy is still planned.
+  const live = structuredClone(LIVE);
+  live.refs[0].efforts[0].status = 'planned';
+  const branch = m.buildContext(m.normalizePortfolio(DATA), live, null, { now: NOW });
+  assert.equal(m.gateTrack(effort(branch, 'EFF-3'), branch).find(g => g.key === 'closed').next, 'start the work');
 });
 
 test('a draft pull request is marked ready before it lands', () => {
