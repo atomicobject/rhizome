@@ -454,7 +454,7 @@ fn hide_zoom_in_plus() {
     };
     for item in menu.itemArray().iter().filter_map(|item| item.submenu()) {
         for item in item.itemArray().iter() {
-            if item.keyEquivalent().to_string() == "+" {
+            if item.title().to_string() == "Zoom In" && item.keyEquivalent().to_string() == "+" {
                 item.setAllowsKeyEquivalentWhenHidden(true);
                 item.setHidden(true);
             }
