@@ -50,6 +50,17 @@ function joinPages() {
     if (isShown()) keepers.take();
     settleStreams();
   });
+  window.addEventListener("pagehide", () => {
+    keepers.leave();
+    settleStreams();
+  });
+  window.addEventListener("pageshow", ({ persisted }) => {
+    if (!persisted) return;
+    keepers.rejoin();
+
+    if (isShown()) keepers.take();
+    settleStreams();
+  });
 }
 
 /**

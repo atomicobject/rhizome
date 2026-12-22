@@ -2,10 +2,10 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { FakeLocks, settleLocks } from "../test/fakeLocks";
+import { FakeLocks, flushPromises, settleLocks } from "../test/fakeLocks";
 import { joinStreamKeepers } from "./streamKeeper";
 
-type Page = { shown: boolean; keeps: () => boolean; take: () => void; leave: () => void };
+type Page = ReturnType<typeof openPage>;
 
 /** A repeatable sequence of numbers below `count`. */
 function randomFrom(seed: number) {
@@ -18,22 +18,44 @@ function randomFrom(seed: number) {
   };
 }
 
-function openPage(locks: FakeLocks, shown: boolean): Page {
+function openPage(locks: FakeLocks, opensShown: boolean) {
   const lock = locks.page();
-
-  const page: Page = { shown, keeps: () => true, take: () => {}, leave: lock.leave };
+  let shown = opensShown;
 
   const keeper = joinStreamKeepers(
     lock.request,
-    () => page.shown,
+    () => shown,
     () => {},
   );
 
-  Object.assign(page, keeper);
+  const show = () => {
+    shown = true;
+    keeper.take();
+  };
 
-  if (shown) page.take();
+  if (shown) show();
 
-  return page;
+  return {
+    isShown: () => shown,
+    keeps: keeper.keeps,
+    show,
+    hide: () => {
+      shown = false;
+    },
+    close: lock.leave,
+    /** The page goes to another address, and stays frozen for the Back button. */
+    navigateAway: async () => {
+      keeper.leave();
+      shown = false;
+      await flushPromises();
+      lock.freeze();
+    },
+    comeBack: () => {
+      lock.thaw();
+      keeper.rejoin();
+      show();
+    },
+  };
 }
 
 describe("joinStreamKeepers", () => {
@@ -41,8 +63,10 @@ describe("joinStreamKeepers", () => {
     for (let seed = 1; seed <= 400; seed++) {
       const random = randomFrom(seed);
       const locks = new FakeLocks();
-      const pages = [openPage(locks, true), openPage(locks, random(2) === 0)];
-      let lastShown = pages[1].shown ? pages[1] : pages[0];
+      const pages: Page[] = [];
+      const left: Page[] = [];
+      let lastShown: Page | undefined;
+      const anyPage = () => pages.at(random(pages.length));
 
       const open = (shown: boolean) => {
         const page = openPage(locks, shown);
@@ -51,32 +75,43 @@ describe("joinStreamKeepers", () => {
         if (shown) lastShown = page;
       };
 
+      open(true);
+      open(random(2) === 0);
+
       const steps = [
         () => open(true),
         () => open(false),
-        // Closing, navigating away and dying look the same from here.
-        () => pages.splice(random(pages.length), 1)[0]?.leave(),
-        () => pages.splice(random(pages.length), 1)[0]?.leave(),
-        () => {
-          for (const page of pages) page.shown = false;
-        },
-        () => {
-          const page = pages.at(random(pages.length));
+        // Closing and dying look the same from here.
+        () => pages.splice(random(pages.length), 1)[0]?.close(),
+        async () => {
+          const [page] = pages.splice(random(pages.length), 1);
 
-          if (page) page.shown = false;
+          if (page) left.push(page);
+          await page?.navigateAway();
         },
         () => {
-          const page = pages.at(random(pages.length));
+          const page = left.pop();
 
           if (!page) return;
-          page.shown = true;
-          page.take();
+          page.comeBack();
+          pages.push(page);
+          lastShown = page;
+        },
+        () => {
+          for (const page of pages) page.hide();
+        },
+        () => anyPage()?.hide(),
+        () => {
+          const page = anyPage();
+
+          if (!page) return;
+          page.show();
           lastShown = page;
         },
       ];
 
       for (let step = 0; step < 12; step++) {
-        steps[random(steps.length)]();
+        await steps[random(steps.length)]();
 
         // News of earlier steps may arrive now or after later ones.
         for (let news = random(3); news > 0; news--) {
@@ -88,7 +123,7 @@ describe("joinStreamKeepers", () => {
 
       await settleLocks(locks);
       const kept = pages.filter((page) => page.keeps());
-      const shown = pages.filter((page) => page.shown);
+      const shown = pages.filter((page) => page.isShown());
 
       expect(kept, `seed ${seed}`).toEqual(expect.arrayContaining(shown));
       expect(kept.length - shown.length, `seed ${seed}`).toBeLessThanOrEqual(1);
@@ -96,7 +131,7 @@ describe("joinStreamKeepers", () => {
       if (pages.length > 0 && shown.length === 0) expect(kept, `seed ${seed}`).toHaveLength(1);
 
       // The page shown last holds the lock, so no hidden page keeps streams too.
-      if (shown.includes(lastShown)) expect(kept, `seed ${seed}`).toEqual(shown);
+      if (lastShown && shown.includes(lastShown)) expect(kept, `seed ${seed}`).toEqual(shown);
     }
   });
 

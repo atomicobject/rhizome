@@ -41,6 +41,20 @@ describe("streams across pages", () => {
     stop();
   });
 
+  it("closes its stream when left for another address, and reopens it on Back", async () => {
+    const setup = vi.fn();
+    const stop = openReconnectingEventSource("/events", setup);
+    await page.show();
+
+    window.dispatchEvent(new Event("pagehide"));
+    expect(sources.latest().closed).toBe(true);
+
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    expect(setup).toHaveBeenLastCalledWith(sources.latest(), true, true);
+    expect(sources.latest().closed).toBe(false);
+    stop();
+  });
+
   it("keeps a hidden page's busy stream, and reopens one that turns busy", async () => {
     let busy = true;
 
