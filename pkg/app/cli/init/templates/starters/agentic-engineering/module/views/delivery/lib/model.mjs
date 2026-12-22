@@ -265,7 +265,8 @@ const NOT_APPROVED = new RegExp(
     "\\bno (approval|approver|sign-?off)",
     "\\b(awaiting|waiting|pending|needs?|requires?|until)\\b[^.;]*\\b(approv|authori[sz]|sign-?off|go[- ]ahead)",
     "\\bapproval( is| was| still| remains)* (pending|requested|outstanding|needed|required)\\b",
-    "\\bapproved by (<|_|tbd\\b|no one\\b|nobody\\b|none\\b)",
+    "(\\b(not|never|without)|n['’]t)( yet)? (grant|giv)(e|ed|en|ing)?\\b[^.;]*\\b(approv|sign-?off|go[- ]ahead)",
+    "\\bapproved by (<|_|(tbd|todo|no one|nobody|none|not|awaiting|waiting|pending|unset|unknown)\\b)",
   ].join("|"),
   "i",
 );
@@ -917,7 +918,8 @@ const prOf = (effort, ctx) => liveEntry(effort, ctx)?.ref.pr ?? null;
 export function reviewState(effort, ctx, entry = liveEntry(effort, ctx)) {
   const pr = entry?.ref.pr;
   if (!pr) return null;
-  const status = entry.snapshot.status ?? effort.status;
+  // The pull request's copy only: an unset status there is open, whatever the index says.
+  const status = entry.snapshot.status ?? "";
   const blockers = prBlockers(pr, status);
   const closed = CLOSED.has(status);
   const sibling = closed
@@ -1142,12 +1144,13 @@ export function needsYou(ctx, opts = {}) {
   }
   const count = (signal) =>
     signal === "owed" ? owedItems.length : all.filter((r) => r.signal === signal).length;
+  const prCount = (signal) => perPr(all.filter((r) => r.signal === signal)).length;
   const ghRead = ctx.reads.gh;
   const checkedSignals = [
     {
       signal: "merge-ready",
       label: "Pull requests ready to merge",
-      count: count("merge-ready"),
+      count: prCount("merge-ready"),
       read: ghRead,
       reason: ghRead ? null : "PR state not read",
     },
@@ -1168,7 +1171,7 @@ export function needsYou(ctx, opts = {}) {
     {
       signal: "pr-blocked",
       label: "Pull requests not ready",
-      count: count("pr-blocked"),
+      count: prCount("pr-blocked"),
       read: ghRead,
       reason: ghRead ? null : "PR state not read",
     },
@@ -1225,6 +1228,7 @@ function rollUp(all, owedItems, ctx) {
   const route = (r, text) => ({ route: r, text });
   const ROLL = {
     "merge-ready": (rows) => ({
+      count: perPr(rows).length,
       title: `${plural(perPr(rows).length, "pull request")} ready to merge`,
       reason: `${listOf(perPr(rows).map((r) => r.short))}: ${rows.some((r) => r.unchecked) ? "some report no checks" : "checks pass"}, review is settled, and each effort is closed on its branch.`,
       target: { list: "merge-ready" },
@@ -1258,6 +1262,7 @@ function rollUp(all, owedItems, ctx) {
       };
     },
     "pr-blocked": (rows) => ({
+      count: perPr(rows).length,
       title: `${plural(perPr(rows).length, "pull request")} not ready`,
       reason: `${listOf(perPr(rows).map((r) => r.short))}.`,
       target: { list: "pr-blocked" },
@@ -1915,7 +1920,8 @@ export function settleSet(ctx, settle, cell) {
 export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
   const pr = entry?.ref.pr ?? null;
   const landing = landingOf(effort, ctx);
-  const status = entry?.snapshot.status ?? statusOnDefault(effort, ctx) ?? effort.status;
+  const status = entry ? entry.snapshot.status : (statusOnDefault(effort, ctx) ?? effort.status);
+  const sibling = reviewState(effort, ctx, entry)?.sibling;
   const approval = entry ? entry.snapshot.planApprovedBy : effort.planApprovedBy;
   const approvalSection = entry
     ? Boolean(entry.snapshot.planApprovalSection)
@@ -1998,16 +2004,19 @@ export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
           prGate(!pr?.reviewDecision || pr.reviewDecision === "APPROVED"),
           prDetail((pr?.reviewDecision ?? "not required").toLowerCase().replace("_", " ")),
         ),
-    mark(
-      "landed",
-      "Landed",
-      landedHere ? "filled" : "hollow",
-      landedHere
-        ? landing?.date
-          ? `${landing.date.slice(0, 10)}${landing.pr ? ` (#${landing.pr})` : ""}`
-          : `on ${ctx.defaultBranch ?? "the default branch"}`
-        : "not yet",
-    ),
+    {
+      ...mark(
+        "landed",
+        "Landed",
+        landedHere ? "filled" : "hollow",
+        landedHere
+          ? landing?.date
+            ? `${landing.date.slice(0, 10)}${landing.pr ? ` (#${landing.pr})` : ""}`
+            : `on ${ctx.defaultBranch ?? "the default branch"}`
+          : "not yet",
+      ),
+      ...(sibling && { next: `close ${sibling.id ?? sibling.path}` }),
+    },
     mark(
       "owed",
       "Owed checks settled",

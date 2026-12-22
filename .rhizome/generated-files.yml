@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.60.0
   channel: dev
-  commit: 5b6c1b98c
+  commit: b38a7994a
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -165,11 +165,11 @@ written:
   .rhizome/modules/agentic-engineering/views/delivery/inflight.tsx: 34186f9012f178a6
   .rhizome/modules/agentic-engineering/views/delivery/ledger.tsx: 4d80629d1b1267a6
   .rhizome/modules/agentic-engineering/views/delivery/lib/chart.tsx: 8200ecf3c9ae00be
-  .rhizome/modules/agentic-engineering/views/delivery/lib/model.mjs: 0efb123c1e4e1614
+  .rhizome/modules/agentic-engineering/views/delivery/lib/model.mjs: 205a0182701460bd
   .rhizome/modules/agentic-engineering/views/delivery/lib/requests.mjs: 8e24fcfdd9abe090
   .rhizome/modules/agentic-engineering/views/delivery/owed.tsx: b830312bc60ec6e4
   .rhizome/modules/agentic-engineering/views/delivery/panel.css: 46ee2644b8813621
-  .rhizome/modules/agentic-engineering/views/delivery/panel.tsx: 1cf6e65737ca4a13
+  .rhizome/modules/agentic-engineering/views/delivery/panel.tsx: 6e457115bb604b2c
   .rhizome/modules/agentic-engineering/views/delivery/panel.yaml: b695592d4c7e9ec9
   .rhizome/modules/agentic-engineering/views/delivery/parts.css: 9ba5e5e89d98fc04
   .rhizome/modules/agentic-engineering/views/delivery/parts.tsx: 068255eb6999c468

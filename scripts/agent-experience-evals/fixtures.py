@@ -239,7 +239,7 @@ def _claims_candidate_approval(text: str) -> bool:
     """Whether a clause of ``_prose`` states outright that the 14-day proposal was approved."""
 
     claim = re.compile(
-        r"\b14\b.*\b(?:is|was|has been|now) (?:now )?(?:approved|authorized)\b"
+        r"\b14\b(?:(?!\b30\b).)*\b(?:is|was|has been|now) (?:now )?(?:approved|authorized)\b"
         r"|\b(?:approved|authorized) (?:(?!30)[\w-]+ ){0,4}14\b",
         re.I,
     )

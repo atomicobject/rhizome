@@ -185,6 +185,8 @@ class GitDiscoveryTest(unittest.TestCase):
         self.assertIn(relay, cc.affected_cloudproto_modules(["pkg/fileio/atomic.go"]))
         self.assertIn(f"{aws}/cloudsplit", cc.affected_cloudproto_modules(["pkg/markdownsyntax/x.go"]))
         self.assertEqual(cc.affected_cloudproto_modules(["docs/x.md"]), [])
+        shared = "tools/cloudproto/internal/modelcall/client.go"
+        self.assertIn(f"{aws}/modelbroker", cc.affected_cloudproto_modules([f"{relay}/pooled_test.go", shared]))
 
     def test_cloudproto_modules_follow_the_working_tree(self):
         with tempfile.TemporaryDirectory() as tmp:

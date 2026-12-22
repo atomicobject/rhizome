@@ -265,11 +265,16 @@ def affected_cloudproto_modules(changed: list[str]) -> list[str]:
         for f in changed
     ):
         return cloudproto_modules()
-    if not any(sel.under(f, "tools/cloudproto/") for f in changed):
-        return []
     modules = cloudproto_modules()
-    matched = [mod for mod in modules if any(sel.under(f, mod + "/") for f in changed)]
-    return sorted(set().union(*(cloudproto_dependents(mod, modules) for mod in matched))) or modules
+    affected: set[str] = set()
+    for f in changed:
+        if not sel.under(f, "tools/cloudproto/"):
+            continue
+        matched = [mod for mod in modules if sel.under(f, mod + "/")]
+        if not matched:
+            return modules  # shared by the modules, such as tools/cloudproto/internal
+        affected.update(*(cloudproto_dependents(mod, modules) for mod in matched))
+    return sorted(affected)
 
 
 def build_plan(

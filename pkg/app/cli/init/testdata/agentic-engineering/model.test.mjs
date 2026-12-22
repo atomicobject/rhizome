@@ -458,7 +458,8 @@ test('only an affirmative approval counts', () => {
     'Please do not proceed without an approved plan.', 'Approval pending.\n\n"Go ahead"', 'Approval pending. Reply “Approved by Drew” when ready.', 'Once approved, start batch 1.', 'Work starts after Drew approves.', 'Approved by Drew pending CI.',
     'Approved by <name> on <date>.', 'plan-approved-by:: TBD', 'Has Drew approved this?', "Drew hasn't approved this.", 'Implement the approved plan.', 'Revision 1 approved by Drew. Revision 2 approval pending.', 'No merge is authorized.',
     'Drew approved the design without approving the plan.', "Drew approved the design but hasn't yet approved the plan.", 'Approved by Drew, subject to sign-off from legal.',
-    'No work without my approval. Reply `Approved` to proceed.', 'Example:\n\n```\nApproved by Drew on 2026-12-01\n```']) assert.ok(!m.approvalStated(no), no);
+    'No work without my approval. Reply `Approved` to proceed.', 'Example:\n\n```\nApproved by Drew on 2026-12-01\n```',
+    '- plan-approved-by:: Awaiting Drew', '- plan-approved-by:: Not yet', 'Drew approved the design without granting implementation approval.']) assert.ok(!m.approvalStated(no), no);
 });
 
 test('owed checks are owed on landed work: an effort in flight is left out everywhere but its own page', () => {
@@ -536,6 +537,15 @@ test('one pull request is not ready while any effort it carries is open', () => 
   const request = m.changeRequest(effort(ctx, 'EFF-3'), ctx);
   assert.deepEqual([request.route, request.text], ['close', 'Close docs/efforts/e9.md on feature/cancel before PR #7 merges.'], 'the closed effort points at the open one');
   assert.deepEqual(request.record, { id: 'EFF-9', title: 'Second', path: 'docs/efforts/e9.md', ref: 'feature/cancel' }, 'and names it as the record');
+  const landed = m.gateTrack(effort(ctx, 'EFF-3'), ctx).find(g => g.key === 'landed');
+  assert.equal(landed.next, 'close EFF-9', 'the closed effort does not say to land it');
+  assert.equal(m.needsYou(ctx).checkedSignals.find(s => s.signal === 'pr-blocked').count, 1, 'one pull request, though two efforts');
+  // The branch copy decides: an unset status there is open even when the index has the effort complete.
+  ref.efforts[1].status = null;
+  const data = structuredClone(DATA);
+  data.effort.push({ ...data.effort[0], id: 'EFF-9', name: 'Second', status: 'complete', ref: { ...data.effort[0].ref, notePath: 'docs/efforts/e9.md' } });
+  const unset = m.buildContext(m.normalizePortfolio(data), live, HISTORY, { now: NOW });
+  assert.deepEqual([...new Set(m.needsYou(unset).rows.filter(r => ['merge-ready', 'pr-blocked'].includes(r.signal)).map(r => r.signal))], ['pr-blocked']);
 });
 
 test('an archived effort on a branch is history: it blocks nothing and asks for nothing', () => {
