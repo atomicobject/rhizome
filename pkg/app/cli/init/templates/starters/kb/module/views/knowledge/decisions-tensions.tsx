@@ -12,7 +12,7 @@ import type { Data } from "./decisions.tsx";
 import { TensionLeaf, briefParts, chatItem, kindWord } from "./decisions-brief.tsx";
 import { conflictState, uniq } from "./decisions-parts.tsx";
 import type { Shared } from "./decisions-parts.tsx";
-import { Gathered, PickAction } from "./model-leaf.tsx";
+import { Gathered, PickAction } from "./asks.tsx";
 import { listed } from "./model-record.tsx";
 import { Tools, useFold } from "./sheet.tsx";
 

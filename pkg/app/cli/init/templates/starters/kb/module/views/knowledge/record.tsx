@@ -27,10 +27,8 @@ import type { Root } from "./lib/site.ts";
 import {
   KindLine,
   ModelLeaf,
-  OtherTasks,
   Passage,
   Said,
-  Tasks,
   resolveSource,
   rowMark,
   sourceName,
@@ -38,6 +36,7 @@ import {
   useFields,
   useSourceNotes,
 } from "./model-leaf.tsx";
+import { OtherTasks, Tasks } from "./asks.tsx";
 import { pageRecord, shapeOf } from "./model-record.tsx";
 import type { Description, Field, Named, Part } from "./model-record.tsx";
 import { useSite } from "./site/data.tsx";

@@ -4,12 +4,10 @@
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Ask,
   Leaf,
   LeafAction,
   LeafItem,
   NodeLink,
-  RowAction,
   Section,
   readNodes,
   sectionStatus,
@@ -17,7 +15,7 @@ import {
 } from "@rhizome/kit";
 import type { LeafFact, ViewNodeRef } from "@rhizome/kit";
 import { MarkdownDocument } from "@rhizome/kit/markdown";
-import { ArrowUpRight, Check, ListChecks, ListPlus, ListX, MessageSquare } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { TEXT_FILE_EXT, noteBody } from "./lib/locators.ts";
 import type { SourceText } from "./lib/locators.ts";
 import type { KbClaimRow, NodeRef } from "./lib/modeling.ts";
@@ -25,9 +23,8 @@ import { readPassage, readVaultText } from "./lib/passage.ts";
 import { idOf, nameOf } from "./lib/records.ts";
 import type { Snapshot } from "./lib/records.ts";
 import { makeResolver } from "./lib/relations.ts";
-import { selection, useSelection, useSent } from "./lib/selection.ts";
-import type { ChatItem } from "./lib/selection.ts";
 import { plural } from "./lib/labels.ts";
+import { MoreTasks, Tasks } from "./asks.tsx";
 import { useFollowUps } from "./follow-ups.tsx";
 import { RecordLeaf } from "./leaves.tsx";
 import { RecordMark, describe, kindOfRecord, shapeOf } from "./model-record.tsx";
@@ -172,80 +169,6 @@ export function Passage({
         </ul>
       )}
     </Section>
-  );
-}
-
-// ---- Asking an agent
-
-/** Adds a record to the request being gathered, from its row. */
-export function PickAction({ item }: { item: ChatItem }) {
-  const picked = useSelection().items.some((i) => i.id === item.id);
-  return (
-    <RowAction
-      icon={picked ? <ListX /> : <ListPlus />}
-      label={picked ? "Remove from the request" : "Add to a request"}
-      onClick={() => (picked ? selection.remove([item.id]) : selection.add([item]))}
-    />
-  );
-}
-
-/** Every request after a record's first. */
-export const OtherTasks = ({ tasks }: { tasks: Task[] }) =>
-  tasks
-    .slice(1)
-    .map((t) => (
-      <Ask
-        key={t.label}
-        text={t.prompt}
-        label={t.label}
-        shortcut={null}
-        icon={<MessageSquare />}
-        end={false}
-      />
-    ));
-/** What else an agent can do with the record, after its parts. The foot has the first request. */
-export const MoreTasks = ({ tasks }: { tasks: Task[] }) =>
-  tasks.length > 1 ? (
-    <Section title="Also ask an agent to">
-      <div className="ak-also">
-        <OtherTasks tasks={tasks} />
-      </div>
-    </Section>
-  ) : null;
-
-/** A record's first request, the foot's one "Ask" under its own verb. `pick` adds it to the
- * request being gathered; `keys` is off where another record on the page has the keys. */
-export function Tasks({
-  id,
-  title,
-  tasks,
-  keys = true,
-  pick = false,
-}: {
-  id: string;
-  title: string;
-  tasks: Task[];
-  keys?: boolean;
-  pick?: boolean;
-}) {
-  const picked = useSelection().items.some((i) => i.id === id);
-  const first = tasks.at(0);
-  if (!first) return null;
-  const item = { id, title, task: first.label, prompt: first.prompt };
-  return (
-    <>
-      {pick && (
-        <LeafAction
-          icon={picked ? <ListX /> : <ListPlus />}
-          shortcut={keys ? "G" : undefined}
-          title={picked ? "Take it out of the request" : "Ask about several records in one request"}
-          onClick={() => (picked ? selection.remove([id]) : selection.add([item]))}
-        >
-          {picked ? "Remove from request" : "Add to request"}
-        </LeafAction>
-      )}
-      <Ask text={first.prompt} label={first.label} shortcut={keys ? "A" : null} />
-    </>
   );
 }
 
@@ -395,21 +318,6 @@ export function ModelLeaf({
       ))}
       <MoreTasks tasks={tasks ?? d.tasks} />
     </Leaf>
-  );
-}
-
-/** Marks a row whose record is in the request being gathered, or already went to chat. */
-export function Gathered({ id }: { id: string }) {
-  const picked = useSelection().items.some((i) => i.id === id);
-  const sent = useSent().has(id);
-  if (!picked && !sent) return null;
-  const Icon = picked ? ListChecks : Check;
-  return (
-    <Icon
-      className="ak-gathered"
-      size={14}
-      aria-label={picked ? "In the request" : "Sent to chat"}
-    />
   );
 }
 

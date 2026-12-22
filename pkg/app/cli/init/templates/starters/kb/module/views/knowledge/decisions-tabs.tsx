@@ -24,19 +24,12 @@ import { plural, sentence } from "./lib/labels.ts";
 import type { OAssertion } from "./lib/site.ts";
 import { AddAll } from "./chat-action.tsx";
 import type { ChatItem } from "./chat-action.tsx";
-import { modelName } from "./delivery-parts.tsx";
-import {
-  CallItem,
-  ClaimItem,
-  ClaimName,
-  GateItem,
-  Options,
-  callState,
-  uniq,
-} from "./decisions-parts.tsx";
+import { ClaimItem, uniq } from "./decisions-parts.tsx";
+import { CallItem, ClaimName, GateItem, callState, modelName } from "./names.tsx";
 import type { Shared } from "./decisions-parts.tsx";
 import { ClaimLeaf } from "./leaves.tsx";
-import { Gathered, MoreTasks, PickAction, Tasks } from "./model-leaf.tsx";
+import { CallLeaf } from "./scope-call.tsx";
+import { Gathered, MoreTasks, PickAction, Tasks } from "./asks.tsx";
 import { listed } from "./model-record.tsx";
 import { DateValue } from "./parts.tsx";
 import { Tools, useFold } from "./sheet.tsx";
@@ -336,7 +329,7 @@ export function ScopeTab({ k, calls }: { k: Shared; calls: ScopeCall[] }) {
           {k.products && <Tools>{k.products}</Tools>}
         </>
       }
-      leaf={selected && <ScopeLeaf key={selected.id} k={k} s={selected} />}
+      leaf={selected && <CallLeaf key={selected.id} k={k} s={selected} />}
     >
       {sections.map(({ section, list }) => (
         <Fragment key={section}>
@@ -369,80 +362,5 @@ export function ScopeTab({ k, calls }: { k: Shared; calls: ScopeCall[] }) {
         </Empty>
       )}
     </Ledger>
-  );
-}
-
-function ScopeLeaf({ k, s }: { k: Shared; s: ScopeCall }) {
-  const tasks = [
-    { label: "Prepare the ask", prompt: REQUESTS.scopeAsk(s, k.product) },
-    { label: "Record the call", prompt: REQUESTS.scopeRecord(s, k.product) },
-  ];
-  return (
-    <Leaf
-      kind={
-        <>
-          <Mark kind="decision" fill={s.decision ? "done" : "ring"} label={callState(s)} /> Scope
-          call <code className="ak-key">{s.id}</code>
-        </>
-      }
-      aside={callState(s)}
-      title={s.q}
-      sentence
-      lead={s.why}
-      facts={[
-        {
-          label: "Decided",
-          value: s.decision && (s.options.find((o) => o.id === s.decision)?.t ?? s.decision),
-        },
-        { label: "Today", value: s.note },
-        { label: "In conflict", value: listed(s.conflicts) },
-        {
-          label: "Rests on",
-          count: s.supportedBy.length,
-          value: s.supportedBy.length > 0 && (
-            <ul>
-              {s.supportedBy.map((c) => (
-                <LeafItem key={c}>
-                  <ClaimName k={k} slug={c} />
-                </LeafItem>
-              ))}
-            </ul>
-          ),
-        },
-      ]}
-      actions={
-        <>
-          {s.ref != null && (
-            <LeafAction icon={<ArrowUpRight />} shortcut="Enter" node={s.ref as ViewNodeRef}>
-              Open
-            </LeafAction>
-          )}
-          <Tasks id={s.id} title={s.q} tasks={tasks} pick={!s.decision} />
-        </>
-      }
-    >
-      <Section title="Options" count={s.options.length}>
-        <Options call={s} />
-      </Section>
-      {s.touches.length > 0 && (
-        <Section title="What it touches" count={s.touches.length}>
-          <ul>
-            {s.touches.map((g) => (
-              <GateItem key={g} k={k} gate={g} />
-            ))}
-          </ul>
-        </Section>
-      )}
-      {s.settles.length > 0 && (
-        <Section title="Questions it settles" count={s.settles.length}>
-          <ul>
-            {s.settles.map((q) => (
-              <ClaimItem key={q} k={k} slug={q} />
-            ))}
-          </ul>
-        </Section>
-      )}
-      <MoreTasks tasks={tasks} />
-    </Leaf>
   );
 }

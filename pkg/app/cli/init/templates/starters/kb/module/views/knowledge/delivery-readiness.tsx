@@ -1,230 +1,283 @@
-// Definition & delivery's Readiness tab: the current phase's exit criteria and what each rests on,
-// the next phase's entry criteria, and the requests that check readiness.
-import { Dash, Section } from "@rhizome/kit";
+// Definition & delivery's Readiness tab: what each phase needs before the project moves on, the
+// phase it is in first, and how well the claims behind each phase are established.
+import { Fragment, useState } from "react";
+import {
+  Answer,
+  Ask,
+  Band,
+  Empty,
+  Leaf,
+  Ledger,
+  Mark,
+  Row,
+  Section,
+  useLedgerSelection,
+} from "@rhizome/kit";
+import { ListChecks } from "lucide-react";
 import { inProduct } from "./lib/decisions.ts";
 import { CONFIDENCES, REQUESTS, coverage, phaseLabel, phaseSlug } from "./lib/delivery.ts";
-import type { Phase } from "./lib/delivery.ts";
-import { ChatAction } from "./chat-action.tsx";
-import { Confidence, Mark, Standing, day } from "./delivery-parts.tsx";
+import type { Phase, Tracked } from "./lib/delivery.ts";
+import { plural, sentence } from "./lib/labels.ts";
 import type { Data, K } from "./delivery-parts.tsx";
+import { DateValue } from "./parts.tsx";
+import { Tools } from "./sheet.tsx";
 
 const MET = /^(met|locked|validated)/i;
+const isMet = (t?: Tracked) => MET.test(t?.status ?? "");
+const PARTLY = /^(partial|in progress|started)/i;
 
 /** The current phase from phase-state.md, and its exit criteria met out of those phases.md lists. */
 export function standing(d: Data) {
   const current = d.state?.phase ? phaseSlug(d.state.phase) : undefined;
   const now = d.phases.find((p) => p.slug === current);
-  const met = now
-    ? now.locks.filter((l) => MET.test(d.tracked.get(l.slug)?.status ?? "")).length
-    : 0;
+  const met = now ? now.locks.filter((l) => isMet(d.tracked.get(l.slug))).length : 0;
   return { current, now, met };
 }
 
-// ---- Readiness
+/** What one phase needs: its criteria, or the sentences it closes with when it lists none. */
+const needsOf = (p: Phase) =>
+  p.locks.length
+    ? p.locks.map((c) => ({
+        id: `${p.slug}:${c.slug}`,
+        title: c.description,
+        slug: c.slug,
+        needs: c.needs,
+      }))
+    : p.exit.map((title, i) => ({ id: `${p.slug}:exit:${i}`, title, slug: "", needs: "" }));
+
+const TrackedMark = ({ t }: { t?: Tracked }) => (
+  <Mark
+    kind="commitment"
+    fill={isMet(t) ? "done" : PARTLY.test(t?.status ?? "") ? "half" : "ring"}
+    label={t ? sentence(t.status) || "Tracked" : "Not tracked"}
+  />
+);
+
 export function ReadinessTab({ k }: { k: K }) {
   const { d, product } = k;
   const { current, now, met } = standing(d);
   const next = now && d.phases[d.phases.indexOf(now) + 1];
-  const claims = d.claims.filter((c) => inProduct(c.products, product));
-  const rows = coverage(
-    claims,
-    d.phases.map((p) => p.slug),
-  );
-  const max = Math.max(1, ...rows.map((r) => r.total));
-  const tracked = (p: Phase) => p.locks.filter((l) => d.tracked.has(l.slug)).length;
+  // The phase the project is in is open; the others are what it has done and what comes after.
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const openOf = (p: Phase) => toggled[p.slug] ?? (p === now || (!now && p === d.phases[0]));
+  const selection = useLedgerSelection({
+    ids: d.phases.filter(openOf).flatMap((p) => needsOf(p).map((c) => c.id)),
+    param: "item",
+  });
+  const phase = d.phases.find((p) => needsOf(p).some((c) => c.id === selection.selected));
+  const selected = phase && needsOf(phase).find((c) => c.id === selection.selected);
+  const untracked = now ? now.locks.filter((l) => !d.tracked.has(l.slug)).length : 0;
   const exit = d.state?.exit;
-  const anyCriteria = rows.some((r) => d.phases.some((p) => p.slug === r.phase));
+  const differs = now && exit && (exit.met !== met || exit.of !== now.locks.length);
+  const check = now && (
+    <Ask
+      text={REQUESTS.readiness(now.slug, next?.slug, product)}
+      label="Check readiness"
+      icon={<ListChecks />}
+      shortcut={null}
+      end={false}
+    />
+  );
   return (
-    <>
-      <Standing
-        facts={[
-          [
-            "Center of mass",
-            current && (
+    <Ledger
+      label="Exit criteria"
+      what="the exit criteria"
+      partial={k.partial}
+      selection={selection}
+      columns={[
+        { label: "Exit criterion" },
+        { label: "Needs at least", width: "120px", narrow: "hide" },
+        { label: "State", width: "116px" },
+      ]}
+      answer={
+        <>
+          <Answer
+            mark={
+              now && (
+                <Mark
+                  kind="commitment"
+                  fill={met === now.locks.length ? "done" : met ? "half" : "ring"}
+                  label={phaseLabel(now.slug)}
+                />
+              )
+            }
+            verdict={
+              now
+                ? now.locks.length
+                  ? `${met} of ${now.locks.length} ${phaseLabel(now.slug)} exit ${now.locks.length === 1 ? "criterion is" : "criteria are"} met.`
+                  : `The project is in ${phaseLabel(now.slug)}, which lists no exit criteria.`
+                : current
+                  ? `The project is in ${phaseLabel(current)}.`
+                  : "The knowledge base does not say which phase the project is in."
+            }
+            after={
+              [
+                untracked > 0 &&
+                  untracked === now?.locks.length &&
+                  "No claim is linked to any of them yet.",
+                untracked > 0 &&
+                  untracked !== now?.locks.length &&
+                  `${untracked} ${untracked === 1 ? "is" : "are"} not tracked yet.`,
+                differs && `phase-state.md says ${exit.met} of ${exit.of}.`,
+              ]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
+            action={check}
+          >
+            <PhaseStrip k={k} current={current} />
+          </Answer>
+          {k.products && <Tools>{k.products}</Tools>}
+        </>
+      }
+      foot={
+        d.state && (
+          <span>
+            {d.state.entered && (
               <>
-                {phaseLabel(current)} {d.state?.entered && <small>since {day(d.state.entered)}</small>}
+                In this phase since <DateValue value={d.state.entered} />.{" "}
               </>
-            ),
-          ],
-          ["Exit criteria met", now && `${met} of ${now.locks.length}`],
-          ["Criteria tracked", now && `${tracked(now)} of ${now.locks.length}`],
-          ["Iterations completed", d.state?.iterations],
-          ["Last ingestion", day(d.state?.lastIngestion)],
-        ]}
-      />
-      {(now || exit) && <p className="ak-d-note">
-        {now &&
-          `Met counts the ${phaseLabel(now.slug)} criteria in phases.md that phase-detail.md marks met. `}
-        {exit && `phase-state.md's own line reads “${exit.met} of ${exit.of} exit criteria met”.`}
-        {now &&
-          tracked(now) === 0 &&
-          ` No claim is linked to an exit criterion in phase-detail.md, so none of the ${now.locks.length} ${phaseLabel(now.slug)} criteria can be counted yet.`}
-      </p>}
-      {now && (
-        <Section
-          title={`${phaseLabel(now.slug)} exit criteria`}
-          count={now.locks.length}
-          caption={`From phases.md. ${now.exitTitle?.replace(/\s+when$/i, "") ?? "The project moves on"} when these hold.`}
-          controls={
-            <ChatAction
-              label="Check readiness"
-              prompt={REQUESTS.readiness(now.slug, next?.slug, product)}
-            />
-          }
-        >
-          {() => (
-            <table className="ak-d-table">
-              <thead>
-                <tr>
-                  <th style={{ width: "52%" }}>Criterion</th>
-                  <th>Needs at least</th>
-                  <th>Tracked in phase-detail.md</th>
-                </tr>
-              </thead>
-              <tbody>
-                {now.locks.map((c) => {
-                  const t = d.tracked.get(c.slug);
-                  return (
-                    <tr key={c.slug}>
-                      <td>
-                        <span className="ak-d-b">{c.description}</span>
-                        <span className="ak-d-sub ak-dl-id">{c.slug}</span>
-                      </td>
-                      <td>
-                        <Confidence value={c.needs} />
-                      </td>
-                      <td>
-                        {t ? (
-                          <>
-                            <Mark
-                              tone={MET.test(t.status) ? "success" : "neutral"}
-                              label={t.status || "tracked"}
-                            />
-                            <span className="ak-d-sub">
-                              {[
-                                t.confidence && `confidence ${t.confidence}`,
-                                t.sources && `${t.sources} sources`,
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </span>
-                          </>
-                        ) : (
-                          <Mark tone="muted" label="not tracked" />
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </Section>
-      )}
-      <Section
-        title="Where the claims sit"
-        count={claims.length}
-        caption="Claims by the phase each bears on, split by confidence. Bar length is the number of claims."
-        empty={claims.length ? undefined : "No claims for this product."}
-      >
-        {() => (
-          <>
-            <table className="ak-d-table">
-              <thead>
-                <tr>
-                  <th style={{ width: "18%" }}>Phase</th>
-                  <th>Claims by confidence</th>
-                  <th className="ak-dl-num">Claims</th>
-                  <th className="ak-dl-num">Validated</th>
-                  {anyCriteria && <th className="ak-dl-num">Criteria tracked</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => {
-                  const phase = d.phases.find((p) => p.slug === r.phase);
-                  return (
-                    <tr key={r.phase}>
-                      <td>
-                        <span className="ak-d-b">{phaseLabel(r.phase)}</span>{" "}
-                        {r.phase === current && (
-                          <span className="ak-tag ak-h-now">center of mass</span>
-                        )}
-                      </td>
-                      <td>
-                        <span
-                          className="ak-dl-bar"
-                          style={{ width: `${(r.total / max) * 100}%` }}
-                          role="img"
-                          aria-label={CONFIDENCES.map((c) => `${r.by[c]} ${c}`).join(", ")}
-                        >
-                          {CONFIDENCES.filter((c) => r.by[c]).map((c) => (
-                            <span
-                              key={c}
-                              className={`ak-dl-c-${c}`}
-                              style={{ flex: r.by[c] }}
-                              title={`${r.by[c]} ${c}`}
-                            />
-                          ))}
-                        </span>
-                      </td>
-                      <td className="ak-dl-num">{r.total}</td>
-                      <td className="ak-dl-num">
-                        {r.total ? `${Math.round((r.by.validated / r.total) * 100)}%` : <Dash />}
-                      </td>
-                      {anyCriteria && (
-                        <td className="ak-dl-num">
-                          {phase ? (
-                            `${tracked(phase)} of ${phase.locks.length}`
-                          ) : (
-                            <span className="ak-d-muted">none defined</span>
-                          )}
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            <p className="ak-dl-legend">
-              {CONFIDENCES.map((c) => (
-                <span key={c}>
-                  <i className={`ak-dl-c-${c}`} />
-                  {c}
-                </span>
-              ))}
-            </p>
-          </>
-        )}
-      </Section>
-      {d.phases.length > 1 && (
-        <Section
-          title="Other phases"
-          caption="What each asks, and what has to hold before the project moves past it."
-        >
-          {() => (
-            <table className="ak-d-table">
-              <thead>
-                <tr>
-                  <th style={{ width: "14%" }}>Phase</th>
-                  <th style={{ width: "30%" }}>Asks</th>
-                  <th>Moves on when</th>
-                </tr>
-              </thead>
-              <tbody>
-                {d.phases
-                  .filter((p) => p !== now)
-                  .map((p) => (
-                    <tr key={p.slug}>
-                      <td className="ak-d-b">{phaseLabel(p.slug)}</td>
-                      <td className="ak-d-muted">{p.question}</td>
-                      <td className="ak-d-muted">{p.exit.join(". ")}</td>
-                    </tr>
+            )}
+            {d.state.iterations &&
+              `${plural(Number(d.state.iterations) || 0, "iteration")} completed. `}
+            {d.state.lastIngestion && (
+              <>
+                Sources were last added <DateValue value={d.state.lastIngestion} />.
+              </>
+            )}
+          </span>
+        )
+      }
+      leaf={
+        selected &&
+        phase && (
+          <Leaf
+            key={selected.id}
+            kind={
+              <>
+                <TrackedMark t={d.tracked.get(selected.slug)} /> Exit criterion
+                {selected.slug && <code className="ak-key">{selected.slug}</code>}
+              </>
+            }
+            aside={phaseLabel(phase.slug)}
+            title={selected.title}
+            sentence
+            facts={criterionFacts(selected, d.tracked.get(selected.slug))}
+            actions={
+              <Ask
+                text={REQUESTS.readiness(
+                  phase.slug,
+                  d.phases[d.phases.indexOf(phase) + 1]?.slug,
+                  product,
+                )}
+                label="Check readiness"
+              />
+            }
+          >
+            {phase.question && (
+              <Section title={`What ${phaseLabel(phase.slug)} asks`}>
+                <p>{phase.question}</p>
+              </Section>
+            )}
+            {phase.exit.length > 0 && phase.locks.length > 0 && (
+              <Section title={phase.exitTitle || "Moves on when"}>
+                <ul>
+                  {phase.exit.map((line) => (
+                    <li key={line}>{line}</li>
                   ))}
-              </tbody>
-            </table>
-          )}
-        </Section>
+                </ul>
+              </Section>
+            )}
+          </Leaf>
+        )
+      }
+    >
+      {d.phases.map((p) => {
+        const open = openOf(p);
+        const needs = needsOf(p);
+        const done = p.locks.filter((l) => isMet(d.tracked.get(l.slug))).length;
+        return (
+          <Fragment key={p.slug}>
+            <Band
+              title={phaseLabel(p.slug)}
+              count={p.locks.length ? `${done} of ${p.locks.length}` : needs.length}
+              note={p === now ? "the phase the project is in" : undefined}
+              open={open}
+              onToggle={() => setToggled({ ...toggled, [p.slug]: !open })}
+            />
+            {open &&
+              needs.map((c) => {
+                const t = d.tracked.get(c.slug);
+                return (
+                  <Row key={c.id} id={c.id} mark={<TrackedMark t={t} />} title={c.title} wrap>
+                    {sentence(c.needs)}
+                    {c.slug && (t ? sentence(t.status) || "Tracked" : "Not tracked")}
+                  </Row>
+                );
+              })}
+          </Fragment>
+        );
+      })}
+      {!d.phases.length && (
+        <Empty title="No phases are recorded">
+          The exit criteria of each phase show here once .kb/config/phases.md lists them.
+        </Empty>
       )}
-    </>
+    </Ledger>
+  );
+}
+
+const criterionFacts = (c: { needs: string; slug: string }, t?: Tracked) => [
+  { label: "Needs at least", value: sentence(c.needs) },
+  {
+    label: "State",
+    value: c.slug && (t ? sentence(t.status) || "Tracked" : "Not tracked in phase-detail.md"),
+  },
+  { label: "Confidence", value: sentence(t?.confidence) },
+  { label: "Sources", value: t?.sources },
+];
+
+/** The claims that bear on each phase, split by how well each is established. */
+function PhaseStrip({ k, current }: { k: K; current?: string }) {
+  const rows = coverage(
+    k.d.claims.filter((c) => inProduct(c.products, k.product)),
+    k.d.phases.map((p) => p.slug),
+  );
+  const max = Math.max(...rows.map((r) => r.total), 1);
+  if (!rows.some((r) => r.total)) return null;
+  return (
+    <figure className="ak-phases">
+      <figcaption>
+        Claims behind each phase
+        {CONFIDENCES.map((c) => (
+          <span key={c}>
+            <i data-confidence={c} /> {c === "hypothesis" ? "Hypothesis" : sentence(c)}
+          </span>
+        ))}
+      </figcaption>
+      <ol>
+        {rows.map((r) => (
+          <li key={r.phase} data-current={r.phase === current || undefined}>
+            <b>{phaseLabel(r.phase)}</b>
+            <span
+              role="img"
+              aria-label={CONFIDENCES.map((c) => `${r.by[c]} ${c}`).join(", ")}
+              title={CONFIDENCES.map((c) => `${r.by[c]} ${c}`).join(", ")}
+            >
+              <span style={{ width: `${(r.total / max) * 100}%` }}>
+                {CONFIDENCES.filter((c) => r.by[c]).map((c) => (
+                  <i key={c} data-confidence={c} style={{ flexGrow: r.by[c] }} />
+                ))}
+              </span>
+            </span>
+            <span>
+              {r.total
+                ? `${r.total}, ${Math.round((r.by.validated / r.total) * 100)}% validated`
+                : "No claims"}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </figure>
   );
 }

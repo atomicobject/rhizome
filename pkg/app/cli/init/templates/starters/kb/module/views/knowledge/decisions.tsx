@@ -46,7 +46,7 @@ import { useModelBindings } from "./data.tsx";
 import { useProductLabels } from "./area-tabs.tsx";
 import { useFreshnessNote } from "./parts.tsx";
 import { PageHead, Pick } from "./sheet.tsx";
-import { modelRows } from "./delivery-parts.tsx";
+import { modelRows } from "./names.tsx";
 import { LOG, uniq } from "./decisions-parts.tsx";
 import type { Shared } from "./decisions-parts.tsx";
 import { QuestionsTab, ScopeTab } from "./decisions-tabs.tsx";
@@ -428,6 +428,8 @@ function Body({
     product,
     rowOf,
     pathOf: (target) => {
+      const claim = d.claimOf(target);
+      if (claim) return claim.path;
       if (site.byPath.has(target)) return target;
       if (site.byPath.has(`${target}.md`)) return `${target}.md`;
       return resolve?.(target);

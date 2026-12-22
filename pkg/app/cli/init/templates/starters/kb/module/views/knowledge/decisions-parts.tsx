@@ -1,16 +1,16 @@
 // What every Decisions tab shares: what a tab knows, how names resolve to records, and the lines
 // a leaf lists claims, model rows and options with.
 import type { ReactNode } from "react";
-import { LeafItem, NodeLink } from "@rhizome/kit";
-import type { SectionStatus, ViewNodeRef } from "@rhizome/kit";
+import { LeafItem } from "@rhizome/kit";
+import type { SectionStatus } from "@rhizome/kit";
 import type { Site } from "./lib/site.ts";
 import type { ModelRow } from "./lib/lenses.ts";
 import type { Claim, Conflict, ScopeCall } from "./lib/decisions.ts";
 import type { NativeModelSnapshotResult } from "./lib/modeling.ts";
 import { sentence } from "./lib/labels.ts";
-import { KindMark, LeafLink, PageLink } from "./leaves.tsx";
+import { KindMark } from "./leaves.tsx";
 import { DateValue } from "./parts.tsx";
-import { modelName } from "./delivery-parts.tsx";
+import { ClaimName } from "./names.tsx";
 import type { Data } from "./decisions.tsx";
 
 export const LOG = "decisions.md";
@@ -50,25 +50,6 @@ export function Linked({ k, text }: { k: Shared; text: string }) {
   return <>{parts}</>;
 }
 
-/** A claim or source by slug or path, as a link to its record. */
-export function ClaimName({
-  k,
-  slug,
-  children,
-}: {
-  k: Shared;
-  slug: string;
-  children?: ReactNode;
-}) {
-  const path = k.d.claimOf(slug)?.path ?? k.pathOf(slug);
-  const record = path && k.site.byPath.get(path);
-  return record ? (
-    <LeafLink record={record}>{children}</LeafLink>
-  ) : (
-    <span className={children ? undefined : "ak-key"}>{children ?? slug}</span>
-  );
-}
-
 /** Who said a claim: the named speaker with their side, else the side alone. */
 export const saidBy = (c: Claim) =>
   c.speaker ? `${c.speaker}${c.role ? `, ${c.role}` : ""}` : sentence(c.role);
@@ -87,16 +68,6 @@ export function ClaimItem({ k, slug, note }: { k: Shared; slug: string; note?: R
   );
 }
 
-/** A model row a question or scope call names as `kind:id`, linked when the model has it. */
-export function GateItem({ k, gate }: { k: Shared; gate: string }) {
-  const { label, kind, row } = modelName(k.rowOf, gate);
-  return (
-    <LeafItem note={sentence(kind)}>
-      {row ? <NodeLink node={row.ref as ViewNodeRef}>{label}</NodeLink> : <span>{label}</span>}
-    </LeafItem>
-  );
-}
-
 const SETTLED: Record<string, string> = {
   "auto-superseded": "Settled by rule",
   "resolved-team": "Settled by the team",
@@ -104,35 +75,3 @@ const SETTLED: Record<string, string> = {
 };
 export const conflictState = (c: Conflict) =>
   c.open ? (c.blocking ? "Blocking" : "Open") : (SETTLED[c.state] ?? sentence(c.state));
-
-export const callState = (s: ScopeCall) =>
-  s.decision ? "Decided" : s.contested ? "Contested" : s.conflicts.length ? "In conflict" : "Open";
-
-/** A scope call's options, the one the model suggests or the call chose named beside it. */
-export const Options = ({ call }: { call: ScopeCall }) => (
-  <ul>
-    {call.options.map((o) => (
-      <LeafItem
-        key={o.id}
-        note={
-          o.id === call.decision
-            ? "Chosen"
-            : o.id === call.suggest
-              ? "The model suggests"
-              : undefined
-        }
-      >
-        {o.t}
-      </LeafItem>
-    ))}
-  </ul>
-);
-
-/** A scope call by its question, opened on the Scope calls tab. */
-export const CallItem = ({ call }: { call: ScopeCall }) => (
-  <LeafItem note={callState(call)}>
-    <PageLink view="kb.decisions" params={{ tab: "scope", item: call.id }}>
-      {call.q}
-    </PageLink>
-  </LeafItem>
-);

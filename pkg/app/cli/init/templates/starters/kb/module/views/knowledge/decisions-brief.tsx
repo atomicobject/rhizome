@@ -11,19 +11,13 @@ import { isRestrictedSensitivityValue } from "./lib/modeling.ts";
 import { idOf } from "./lib/records.ts";
 import type { ChatItem } from "./chat-action.tsx";
 import type { Data } from "./decisions.tsx";
-import {
-  CallItem,
-  ClaimItem,
-  ClaimName,
-  GateItem,
-  Linked,
-  Options,
-  conflictState,
-  uniq,
-} from "./decisions-parts.tsx";
+import { ClaimItem, Linked, conflictState, uniq } from "./decisions-parts.tsx";
+import { CallItem, ClaimName, GateItem } from "./names.tsx";
+import { Options } from "./scope-call.tsx";
 import type { Shared } from "./decisions-parts.tsx";
 import type { Item } from "./decisions-tensions.tsx";
-import { ModelLeaf, MoreTasks, RecordName, Tasks } from "./model-leaf.tsx";
+import { ModelLeaf, RecordName } from "./model-leaf.tsx";
+import { MoreTasks, Tasks } from "./asks.tsx";
 import { RecordMark, listed } from "./model-record.tsx";
 import type { Task } from "./model-record.tsx";
 import { DateValue } from "./parts.tsx";

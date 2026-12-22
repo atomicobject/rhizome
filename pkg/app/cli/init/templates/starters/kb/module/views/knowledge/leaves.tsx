@@ -678,10 +678,16 @@ export function SourceLeaf({
 export function ArtifactLeaf({
   artifact,
   site,
+  facts = [],
+  ask,
   children,
 }: {
   artifact: Root;
   site: Site;
+  /** What this list knows of it, ahead of the artifact's own facts. */
+  facts?: LeafFact[];
+  /** The request this list offers, in place of the plain "Ask". */
+  ask?: ReactNode;
   children?: ReactNode;
 }) {
   const own = useOwnRecord<Root & { content?: string | null; headline?: string | null }>(
@@ -712,6 +718,7 @@ export function ArtifactLeaf({
       title={name}
       lead={headline}
       facts={[
+        ...facts,
         { label: "File", value: <span className="ak-key">{artifact.path}</span> },
         {
           label: "Topics",
@@ -724,10 +731,12 @@ export function ArtifactLeaf({
       actions={
         <>
           <Open record={artifact} />
-          <TraceAction record={artifact} />
-          <Ask
-            text={`Using the kb skill, help me with the artifact "${name}" (${artifact.path}): `}
-          />
+          {!ask && <TraceAction record={artifact} />}
+          {ask ?? (
+            <Ask
+              text={`Using the kb skill, help me with the artifact "${name}" (${artifact.path}): `}
+            />
+          )}
         </>
       }
     >
