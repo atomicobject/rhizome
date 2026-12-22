@@ -101,6 +101,12 @@ func Discover(ctx context.Context, request Request, store *sqlite.Store) (result
 		return d, err
 	}
 	d.Recovery = pending || unready
+	if d.Recovery && !request.ForceMetadata && !request.ForceFullScope && !anchors.IsForceReindex(ctx) {
+		d.interrupted, d.scopedRecovery, err = store.InterruptedScope(ctx)
+		if err != nil {
+			return d, err
+		}
+	}
 	if pending {
 		indexingperf.AddCount(ctx, indexingperf.OwnershipPendingReconciliation, 1)
 		event(ctx, "reconciliation.pending", "unfinished_structural_work", slog.Int64("generation", generation))
@@ -141,12 +147,8 @@ func Discover(ctx context.Context, request Request, store *sqlite.Store) (result
 	for _, c := range d.Snapshot.OwnershipChangeCandidates() {
 		d.affected[c.Path.String()] = struct{}{}
 	}
-	if pending || unready {
-		for _, c := range d.Snapshot.Candidates() {
-			if c.Present {
-				d.affected[c.Path.String()] = struct{}{}
-			}
-		}
+	if d.Recovery && !d.scopedRecovery {
+		d.affectEveryCandidate()
 	}
 	if d.FullDiscovery {
 		err = d.captureBaseline(ctx, request, store)

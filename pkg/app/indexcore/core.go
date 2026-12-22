@@ -66,6 +66,9 @@ type Discovery struct {
 	CodeRoots         []paths.AbsPath
 	FullDiscovery     bool
 	Recovery          bool
+	scopedRecovery    bool
+	interrupted       []string
+	staleCallers      []string
 	GraphRecovery     bool
 	CodeRecovery      bool
 	NotesRecovery     bool

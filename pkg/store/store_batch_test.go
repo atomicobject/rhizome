@@ -76,9 +76,8 @@ func TestReplaceFileSummariesBatch_ReplacesTargetFilesOnly(t *testing.T) {
 	bFileSymbols := selectStrings(t, store, ctx, `SELECT fqn FROM symbols WHERE file = ? ORDER BY fqn`, bPath)
 	require.Equal(t, []string{"pkg.B"}, bFileSymbols)
 
-	var superCount int
-	require.NoError(t, store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM super_edges`).Scan(&superCount))
-	require.Equal(t, 0, superCount)
+	supers := selectStrings(t, store, ctx, `SELECT child_fqn || '>' || parent_fqn FROM super_edges`)
+	require.Equal(t, []string{"pkg.B>pkg.A"}, supers, "b.py still names its parent, as a fresh index would record")
 
 	var annotationCount int
 	require.NoError(t, store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM annotations`).Scan(&annotationCount))

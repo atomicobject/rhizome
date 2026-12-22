@@ -20,8 +20,9 @@ func (s *Store) ReplaceFileSummary(ctx context.Context, summary codeanchor.FileS
 			status = string(codeanchor.ParseOK)
 		}
 
-		// Delete previous rows.
-		if _, err := tx.ExecContext(ctx, `DELETE FROM super_edges WHERE child_fqn IN (SELECT fqn FROM symbols WHERE file = ?) OR parent_fqn IN (SELECT fqn FROM symbols WHERE file = ?)`, file, file); err != nil {
+		// Delete previous rows. A super edge belongs to its child's file: children
+		// in other files keep theirs when the parent's file is replaced.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM super_edges WHERE child_fqn IN (SELECT fqn FROM symbols WHERE file = ?)`, file); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM annotations WHERE owner_fqn IN (SELECT fqn FROM symbols WHERE file = ?)`, file); err != nil {
@@ -136,7 +137,6 @@ func (s *Store) replaceFileSummariesBatchTx(ctx context.Context, tx *sql.Tx, sum
 	if _, err := tx.ExecContext(ctx, `
 		DELETE FROM super_edges
 		WHERE child_fqn IN (SELECT fqn FROM symbols WHERE file IN (SELECT path FROM tmp_batch_files))
-		   OR parent_fqn IN (SELECT fqn FROM symbols WHERE file IN (SELECT path FROM tmp_batch_files))
 	`); err != nil {
 		return err
 	}

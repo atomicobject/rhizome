@@ -223,3 +223,27 @@ func TestDerivedGraphWitnessIncludesPersistedCodeToNoteEdges(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, before, after, "persisted coderef edges feed document graph scores")
 }
+
+// Files that declare the same name share its symbol row, so recovery follows
+// shared names through any chain of files.
+func TestInterruptedScopeIncludesFilesThatShareNames(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s := newOwnershipTransitionStore(t)
+	for i, row := range [][3]string{
+		{"cs", "a.cs", "App.X"},
+		{"cs", "b.cs", "App.X"}, {"cs", "b.cs", "App.Y"},
+		{"python", "c.py", "App.Y"},
+		{"cs", "plain.cs", "App.Z"}, {"cs", "a.cs", ""}, {"cs", "plain.cs", ""},
+	} {
+		_, err := s.db.ExecContext(ctx, `INSERT INTO intel_code_anchors(anchor_id,lang,kind,path,symbol,fqn,start_byte,end_byte,start_line,end_line,fingerprint,updated_at) VALUES(?,?,'type',?,'S',?,0,1,1,1,'f',1)`, i+1, row[0], row[1], row[2])
+		require.NoError(t, err)
+	}
+	_, err := s.MarkDerivedDirty(ctx, []anchors.DerivedScope{{Kind: anchors.DerivedCode, Path: "a.cs"}})
+	require.NoError(t, err)
+	paths, known, err := s.InterruptedScope(ctx)
+	require.NoError(t, err)
+	require.True(t, known)
+	require.Equal(t, []string{"a.cs", "b.cs", "c.py"}, paths)
+}

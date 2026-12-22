@@ -19,6 +19,9 @@ const (
 	MetaKeyParserConfigHash = "parser_config_hash"
 	MetaKeyReverseIndexVer  = "reverse_index_version"
 	MetaKeyReverseIdxReady  = "reverse_index_backfill_complete"
+	// MetaKeyInterruptedScope is the total derived-work revision up to which
+	// unready tickets name their complete structural scope.
+	MetaKeyInterruptedScope = "interrupted_scope_revision"
 )
 
 // GetMetadata retrieves a metadata value by key.

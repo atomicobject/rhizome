@@ -106,8 +106,8 @@ func (s *Store) ReferrerPathsByModules(ctx context.Context, modules []string) (m
 
 		rows, err := tx.QueryContext(ctx, `
 			SELECT t.module, r.src_path
-			FROM intel_import_refs r
-			JOIN temp_modules t ON r.module = t.module
+			FROM temp_modules t
+			CROSS JOIN intel_import_refs r ON r.module = t.module
 			GROUP BY t.module, r.src_path
 			ORDER BY t.module, r.src_path
 		`)

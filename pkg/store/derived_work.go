@@ -60,6 +60,14 @@ func (s *Store) MarkDerivedDirty(ctx context.Context, scopes []anchors.DerivedSc
 	}
 	var work []anchors.DerivedWork
 	err := s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
+		scoped, err := interruptedScopeKnown(ctx, tx)
+		if err != nil {
+			return err
+		}
+		unready, err := hasUnreadyDerivedWork(ctx, tx)
+		if err != nil {
+			return err
+		}
 		kinds := map[anchors.DerivedKind]bool{}
 		for _, scope := range cleaned {
 			kinds[scope.Kind] = kinds[scope.Kind] || scope.Path == ""
@@ -84,9 +92,66 @@ func (s *Store) MarkDerivedDirty(ctx context.Context, scopes []anchors.DerivedSc
 				return err
 			}
 		}
-		return nil
+		if unready && !scoped || kinds[anchors.DerivedNotes] && kinds[anchors.DerivedCode] {
+			return nil
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO index_metadata(key,value) SELECT ?,CAST(COALESCE(SUM(revision),0) AS TEXT) FROM derived_work_epoch WHERE true ON CONFLICT(key) DO UPDATE SET value=excluded.value`, MetaKeyInterruptedScope)
+		return err
 	})
 	return work, err
+}
+
+// interruptedScopeKnown reports whether every mark since the last settled state
+// names its structural scope. A mark that covers all notes and all code does
+// not, and neither does one from a version that never recorded the revision.
+func interruptedScopeKnown(ctx context.Context, db queryRower) (bool, error) {
+	var known bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM index_metadata WHERE key=? AND value=(SELECT CAST(COALESCE(SUM(revision),0) AS TEXT) FROM derived_work_epoch))`, MetaKeyInterruptedScope).Scan(&known)
+	return known, err
+}
+
+// InterruptedScopeKnown reports whether an interruption now would leave a scope
+// that InterruptedScope can name.
+func (s *Store) InterruptedScopeKnown(ctx context.Context) (bool, error) {
+	return interruptedScopeKnown(ctx, s.db)
+}
+
+// InterruptedScope returns the paths whose structural rows an interrupted
+// publication may have left incomplete. Callers of the definitions it changed
+// keep call_edges_stale instead. An unknown scope needs coarse recovery.
+func (s *Store) InterruptedScope(ctx context.Context) (paths []string, known bool, err error) {
+	known, err = interruptedScopeKnown(ctx, s.db)
+	if err != nil || !known {
+		return nil, false, err
+	}
+	// Files that declare the same name (C# partial classes, Go build variants)
+	// share its symbol row and whatever hangs on it. Recovering a whole group
+	// keeps every other file's rows out of reach. The recursion alternates
+	// between paths and names, so its cost grows with the declarations.
+	rows, err := s.db.QueryContext(ctx, `
+		WITH RECURSIVE scope(path, fqn) AS (
+			SELECT path, '' FROM derived_work WHERE ready=0 AND path<>''
+			UNION
+			SELECT '', a.fqn FROM scope CROSS JOIN intel_code_anchors a ON a.path=scope.path
+			WHERE scope.path<>'' AND a.fqn<>''
+			UNION
+			SELECT a.path, '' FROM scope CROSS JOIN intel_code_anchors a ON a.fqn=scope.fqn
+				AND a.lang IN (SELECT DISTINCT lang FROM intel_code_anchors)
+			WHERE scope.fqn<>''
+		)
+		SELECT path FROM scope WHERE path<>'' ORDER BY path`)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, false, err
+		}
+		paths = append(paths, path)
+	}
+	return paths, true, rows.Err()
 }
 
 func (s *Store) ActivateDerivedWork(ctx context.Context, work []anchors.DerivedWork) error {
