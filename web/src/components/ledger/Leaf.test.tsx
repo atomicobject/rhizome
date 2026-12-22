@@ -93,6 +93,40 @@ describe("Leaf", () => {
     expect(send).toHaveBeenCalledWith("Help me decide", "draft");
   });
 
+  it("sends a request with its own verb and icon, in line with the other actions", async () => {
+    const send = vi.fn(() => Promise.resolve());
+
+    const { container } = render(
+      <Ask
+        text="Approve this"
+        mode="send"
+        label="Approve"
+        shortcut="Y"
+        icon={<svg data-testid="check" />}
+        end={false}
+        send={send}
+      />,
+    );
+
+    const action = screen.getByRole("button", { name: "Approve" });
+
+    expect(action.getAttribute("aria-keyshortcuts")).toBe("Y");
+    expect(action.contains(screen.getByTestId("check"))).toBe(true);
+    expect(container.querySelector("[data-end]")).toBeNull();
+    fireEvent.click(action);
+    expect((await screen.findByRole("status")).textContent).toBe("Sent to Rhizome chat.");
+    expect(send).toHaveBeenCalledWith("Approve this", "send");
+  });
+
+  it("shows no key for Ask where no key works", () => {
+    render(<Ask text="Help me decide" shortcut={null} send={() => Promise.resolve()} />);
+
+    const action = screen.getByRole("button", { name: "Ask" });
+
+    expect(action.hasAttribute("aria-keyshortcuts")).toBe(false);
+    expect(action.querySelector("kbd")).toBeNull();
+  });
+
   it("explains an action on hover without changing its name", () => {
     render(
       <LeafAction title="Remove the worktree and its branch" disabled>

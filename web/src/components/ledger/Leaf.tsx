@@ -199,34 +199,41 @@ export type AskProps = {
   mode?: ChatMode;
   /** "Ask" unless the page has a better verb, such as "Get steps". */
   label?: string;
-  shortcut?: string;
+  /** Its key. `null` leaves it out, for a page without a list, where no key works. */
+  shortcut?: string | null;
+  /** A 16px icon in place of the speech bubble, for a request with its own verb. */
+  icon?: ReactNode;
+  /** `false` keeps it in line, for a request that is the record's main action, such as "Approve". */
+  end?: boolean;
   disabled?: boolean;
 };
 
-/** Takes the open record to Rhizome chat. One per leaf, at the end of the foot. */
+/** Takes the open record to Rhizome chat. One "Ask" per leaf, at the end of the foot. */
 export function Ask({
   text,
   mode = "draft",
   label = "Ask",
   shortcut = "A",
+  icon = (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+    </svg>
+  ),
+  end = true,
   disabled,
   send,
 }: AskProps & { send: (text: string, mode: ChatMode) => Promise<void> }) {
   return (
-    <span className="rz-leaf-ask">
+    <span className="rz-leaf-ask" data-end={end || undefined}>
       <RequestButton
         text={text}
         mode={mode}
         label={label}
         disabled={disabled}
         send={send}
-        shortcut={shortcut}
-        icon={
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-          </svg>
-        }
-        hint={<KeyHint shortcut={shortcut} />}
+        shortcut={shortcut ?? undefined}
+        icon={icon}
+        hint={shortcut && <KeyHint shortcut={shortcut} />}
         buttonClassName="rz-leaf-action"
       />
     </span>
