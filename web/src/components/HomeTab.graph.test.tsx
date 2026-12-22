@@ -170,6 +170,8 @@ describe("Home graph reads", () => {
 
     const canonical = deferredReply();
     http.json("GET", "/api/v1/graphs/global", emptyGraph);
+    // The open record's own read can start before the test ends.
+    http.onGraphQL("PublicNodeDetail", () => deferredReply().promise);
     http.json("GET", "/api/v1/views", {
       views: [view],
       targets: [
