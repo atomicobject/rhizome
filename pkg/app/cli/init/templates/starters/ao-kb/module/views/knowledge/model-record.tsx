@@ -200,7 +200,7 @@ function describe(
   for (const c of links)
     if (!named.has(c.rec.key)) {
       const held = rest.get(c.rec.key) ?? { rec: c.rec, words: [] };
-      held.words.push(connWords(c));
+      held.words.push(connWords(c, own.kind));
       rest.set(c.rec.key, held);
     }
   const evidence = evidenceLinks(own)

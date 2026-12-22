@@ -4,6 +4,7 @@
 // cap.
 import { useState } from "react";
 import { NoteLink } from "@rhizome/kit";
+import { sentence } from "../lib/labels.ts";
 import { useClaimDots, useClaimPage } from "../vault/data.ts";
 import type { ClaimDotVM, ClaimScope, VaultOutline } from "../vault/model.ts";
 import { format, type Band, type DatedSource } from "./layout.ts";
@@ -128,7 +129,9 @@ function ClaimRows({
             {r.title}
           </NoteLink>
           <span className="st-claim-meta">
-            {[scope.kind === undefined ? r.kind : null, r.confidence].filter(Boolean).join(" · ")}
+            {sentence(
+              [scope.kind === undefined ? r.kind : null, r.confidence].filter(Boolean).join(" · "),
+            )}
           </span>
         </li>
       ))}

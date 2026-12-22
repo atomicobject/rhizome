@@ -383,6 +383,12 @@
   font-size: var(--fs-md);
   line-height: 23px;
 }
+.rz-leaf-lead + .ak-body {
+  margin-top: 12px;
+}
+.rz-masthead-say > p + .ak-claim {
+  margin-top: 6px;
+}
 .rz-leaf :is(.ak-body, .ak-claim) > :first-child {
   margin-top: 0;
 }

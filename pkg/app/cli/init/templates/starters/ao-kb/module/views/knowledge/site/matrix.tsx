@@ -5,6 +5,7 @@ import { usePageNavigation, workspaceViewHref } from "@rhizome/kit";
 import { matrix, tintPercent } from "../lib/site.ts";
 import type { Site } from "../lib/site.ts";
 import { STORED_CONFIDENCE, STORED_LABEL } from "../lib/kinds.ts";
+import { sentence } from "../lib/labels.ts";
 import { kindColor, useChart } from "./chart.tsx";
 import { contextOf, RecordTitle, label, plural } from "./data.tsx";
 
@@ -112,7 +113,7 @@ export function Matrix({ site, product }: { site: Site; product?: string }) {
             </th>
             {m.columns.map((col, i) => (
               <th key={col.kind} role="columnheader" scope="col">
-                {col.kind}
+                {sentence(col.kind)}
                 <span className="ak-total" aria-label={`${plural(m.totals[i], "claim")} in all`}>
                   {m.totals[i]}
                 </span>

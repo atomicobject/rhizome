@@ -16,7 +16,7 @@ import {
 import type { SectionStatus, ViewNodeRef } from "@rhizome/kit";
 import { refKey } from "./lib/knowledge.ts";
 import type { Ref } from "./lib/knowledge.ts";
-import { plural, sentence } from "./lib/labels.ts";
+import { capital, plural, sentence } from "./lib/labels.ts";
 import { inWords, isId, kindLabel, today, unsupported } from "./lib/lenses.ts";
 import type { ModelRow } from "./lib/lenses.ts";
 import { isOpenFollowUpStatus } from "./lib/model.ts";
@@ -66,7 +66,7 @@ function about(r: ModelRow) {
           ? inWords(f.value)
           : f.value,
     );
-  return [...facts, r.summary].filter(Boolean).join(", ");
+  return capital([...facts, r.summary].filter(Boolean).join(", "));
 }
 
 export const matches = (r: ModelRow, find: string) =>

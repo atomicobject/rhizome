@@ -616,7 +616,7 @@ function DocLeaf({ doc, kind, site }: { doc: Doc; kind: string; site?: Site }) {
   return (
     <Leaf
       kind={kind}
-      aside={doc.status}
+      aside={sentence(doc.status)}
       title={doc.title}
       facts={[
         {

@@ -6,6 +6,7 @@ import type { ViewNodeRef } from "@rhizome/kit";
 import { folderLabel, sourceMark, stackOffsets, ticks, timeAxis, timeline } from "../lib/site.ts";
 import type { Site } from "../lib/site.ts";
 import { KIND_GROUPS } from "../lib/kinds.ts";
+import { sentence } from "../lib/labels.ts";
 import { ChartBox, kindColor, useChart } from "./chart.tsx";
 import { label, plural } from "./data.tsx";
 
@@ -173,7 +174,7 @@ export function Timeline({
           return (
             <g key={row.folder}>
               <text className="ak-row-label" x={0} y={narrow ? y - 16 : y + 4}>
-                {row.label}
+                {sentence(row.label)}
                 <title>{folderLabel(row.folder)}</title>
               </text>
               <line className="ak-baseline" x1={narrow ? 0 : left} x2={W - 12} y1={y} y2={y} />

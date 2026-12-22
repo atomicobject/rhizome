@@ -13,7 +13,7 @@ import {
   useLedgerSelection,
 } from "@rhizome/kit";
 import { inProduct } from "./lib/decisions.ts";
-import { REQUESTS, deliverables, phaseLabel, writer } from "./lib/delivery.ts";
+import { REQUESTS, day, deliverables, phaseLabel, writer } from "./lib/delivery.ts";
 import type { Deliverable } from "./lib/delivery.ts";
 import { capital, plural, sentence } from "./lib/labels.ts";
 import { Tasks } from "./asks.tsx";
@@ -220,7 +220,8 @@ function DeliverableLeaf({
             <DateValue value={r.artifact.graphSyncedAt} />
             {r.sync === "stale" && (
               <>
-                , before sources were added <DateValue value={k.d.state?.lastIngestion} />
+                , before sources were added{" "}
+                <DateValue value={day(k.d.state?.lastIngestion) ?? k.d.state?.lastIngestion} />
               </>
             )}
           </>

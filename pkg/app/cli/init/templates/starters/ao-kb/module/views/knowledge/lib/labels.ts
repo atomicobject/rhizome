@@ -4,6 +4,9 @@ import { shortDate } from "./replacements.ts";
 
 export const plural = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+/** The plural of a kind's name: "boundary" is "boundaries", "status" is "statuses". */
+export const manyOf = (one: string) =>
+  /[^aeiou]y$/.test(one) ? one.replace(/y$/, "ies") : /(s|x|ch|sh)$/.test(one) ? `${one}es` : `${one}s`;
 /** A link to everything of a kind: "All 12 claims", or "The claim" when there is one. */
 export const allOf = (n: number, one: string) => (n === 1 ? `The ${one}` : `All ${plural(n, one)}`);
 

@@ -21,7 +21,7 @@ import {
   useModel,
 } from "./lib/lenses.ts";
 import type { ModelRow } from "./lib/lenses.ts";
-import { plural } from "./lib/labels.ts";
+import { manyOf, plural } from "./lib/labels.ts";
 import { kindOf, rootOf } from "./lib/model.ts";
 import {
   FollowUps,
@@ -42,7 +42,7 @@ export function kindBands(rows: ModelRow[]) {
     .sort((a, b) => kindOrder(lens, a, b))
     .map((kind) => ({
       id: kind,
-      title: kindLabel(kind),
+      title: manyOf(kindLabel(kind)),
       rows: rows
         .filter((r) => r.kind === kind)
         .sort((a, b) => rowTitle(a).localeCompare(rowTitle(b))),

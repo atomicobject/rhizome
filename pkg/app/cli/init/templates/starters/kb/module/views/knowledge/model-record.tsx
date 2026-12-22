@@ -214,12 +214,12 @@ export const GapFlag = () => (
     Gap
   </Flag>
 );
-/** When a follow-up is owed, flagged once its date has passed. */
-export function Owed({ f, today }: { f: FollowUp; today: string }) {
+/** When a follow-up is owed, flagged once its date has passed. `short` says only how late it is. */
+export function Owed({ f, today, short }: { f: FollowUp; today: string; short?: boolean }) {
   const { text, risk } = owedLabel(f, today);
   return risk ? (
     <Flag tone="risk" label="Its date has passed">
-      {text.replace(" · ", ", ")}
+      {short ? text.split(" · ")[1] : text.replace(" · ", ", ")}
     </Flag>
   ) : (
     text
@@ -298,9 +298,9 @@ export function stateOf(snap: Snapshot, r: Named): ReactNode {
           ? sentence(row.severity)
           : sentence(row.status);
     case "item":
-      return [sentence((r as KbItemRow).status), words((r as KbItemRow).mode)]
-        .filter(Boolean)
-        .join(", ");
+      return capital(
+        [words((r as KbItemRow).status), words((r as KbItemRow).mode)].filter(Boolean).join(", "),
+      );
     default:
       return null;
   }
@@ -383,7 +383,7 @@ export function followUpRow(snap: Snapshot, f: FollowUp, today: string): PartRow
     mark: <FollowUpMark f={f} />,
     title: f.headline,
     what: f.owners.map((o) => o.name).join(" and "),
-    state: <Owed f={f} today={today} />,
+    state: <Owed f={f} today={today} short />,
   };
 }
 export const FollowUpMark = ({ f }: { f: FollowUp }) => (
@@ -724,7 +724,7 @@ function ruleDescription(snap: Snapshot, rule: KbRuleRow, x: Extra) {
       { label: "Severity", value: sentence(rule.severity) },
       { label: "Category", value: sentence(fieldValues(x.fields, "category")[0]) },
       { label: "Confirmed", value: sentence(rule.confirmationStatus) },
-      { label: "Applies to", value: surfaces.length > 0 && listed(surfaces.map(words)) },
+      { label: "Applies to", value: surfaces.length > 0 && capital(listed(surfaces.map(words))) },
       {
         label: "Not enforced on",
         value: !bare && uncovered.length > 0 && listed(uncovered.map(words)),
@@ -804,7 +804,12 @@ function claimDescription(snap: Snapshot, c: KbClaimRow, x: Extra) {
     : [];
   const deciders = ids(c.deciders);
   const status = words(c.status);
-  const level = c.severity ? `${sentence(c.severity)} ${kind.toLowerCase()}` : "";
+  // "High risk, open." A question is not high or low, what it holds up is.
+  const level = !c.severity
+    ? ""
+    : low(c.kind) === "question"
+      ? `${sentence(c.severity)} severity`
+      : `${sentence(c.severity)} ${kind.toLowerCase()}`;
   return {
     verdict: decision
       ? deciders.length || c.decidedOn

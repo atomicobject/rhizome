@@ -345,7 +345,7 @@ export const followRow = (f: FollowUp, today: string): NoteRow => ({
   mark: <FollowUpMark f={f} />,
   title: f.headline,
   what: f.owners.map((o) => o.name).join(" and "),
-  state: <Owed f={f} today={today} />,
+  state: <Owed f={f} today={today} short />,
   leaf: () => (
     <ModelRecordLeaf
       id={f.id}

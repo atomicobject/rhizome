@@ -126,7 +126,7 @@ export function OverviewTab({
     : "Every record that can cite a claim cites at least one.";
   const due = HORIZONS.flatMap((h) => {
     const n = rows.filter((r) => r.horizon === h).length;
-    return n ? `${n} ${h}` : [];
+    return n ? `${n} for ${h}` : [];
   });
   const gates = new Map(waiting.map((q) => [refKey(q.ref), q.gates.length]));
   return (
@@ -191,7 +191,7 @@ export function OverviewTab({
       }
       foot={
         <span>
-          {due.length > 0 && <>Due: {due.join(", ")}. </>}
+          {due.length > 0 && <>Placed in time: {due.join(", ")}. </>}
           {foot}
         </span>
       }

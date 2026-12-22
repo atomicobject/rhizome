@@ -343,7 +343,7 @@ export function ScopeTab({ k, model }: { k: K; model: ModelRow[] }) {
           key={id}
           claim={k.site.byPath.get(id) as OAssertion}
           site={k.site}
-          states={["Placed at horizon never"]}
+          states={["Recorded as left out"]}
         />
       );
     const mine = all.find((r) => idOf(r) === id);

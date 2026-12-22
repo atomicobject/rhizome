@@ -77,7 +77,7 @@ const Steps = ({ steps }: { steps: NonNullable<Description["steps"]> }) => {
 const fieldName = (name: string) =>
   sentence(
     name.replace(/([a-z0-9])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`),
-  );
+  ).replace(/^Kb id$/, "KB id");
 /** An `…Ids` field repeats the relationship beside it. */
 const shownFields = (fields: Field[]) =>
   fields.filter(

@@ -4,6 +4,7 @@ import { NodeLink, mermaid } from "@rhizome/kit";
 import { ownerKey, refKey } from "../lib/knowledge.ts";
 import { EVIDENCED_BY, isOpenFollowUpStatus, kindOf } from "../lib/model.ts";
 import { MODEL_WORDS } from "../lib/relations.ts";
+import { manyOf } from "../lib/labels.ts";
 import { inWords, ownedByPerson, person, today } from "../lib/lenses.ts";
 import type { People } from "../lib/lenses.ts";
 import { fieldPath, linksOf, val, vals } from "./data.ts";
@@ -121,10 +122,18 @@ const INBOUND: Record<string, string> = {
   "made of": "Made of it",
   "measured by": "Measured by it",
   shows: "Shows it",
+  from: "Starts here",
+  to: "Ends here",
+  stage: "This is its stage",
 };
-export const connWords = ({ out, label }: Pick<Conn, "out" | "label">) => {
+export const connWords = ({ out, label }: Pick<Conn, "out" | "label">, kind: string) => {
   const words = label.replace(/^./, (c) => c.toUpperCase());
-  return out ? words : (INBOUND[label] ?? `${words} it`);
+  if (out) return words;
+  // A field named for this record's own kind is a noun: "This is its boundary".
+  const own = kind.replace(/-/g, " ");
+  if (label === own) return `This is its ${label}`;
+  if (label === manyOf(own)) return `This is one of its ${label}`;
+  return INBOUND[label] ?? `${words} it`;
 };
 
 export const RecLink = ({ rec, children }: { rec: Rec; children?: ReactNode }) => (
