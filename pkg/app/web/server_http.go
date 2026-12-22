@@ -223,12 +223,21 @@ func (s *Server) registerRoutes() {
 					return
 				}
 			}
+			if strings.HasPrefix(clean, "assets/") {
+				// Vite names every file here by its content hash.
+				if info, err := fs.Stat(s.assets, clean); err == nil && !info.IsDir() {
+					w.Header().Set("Cache-Control", immutableCacheControl)
+				}
+			}
 			serveFile(w, r, root, clean)
 		}))
 	}
 }
 
-const kitPrefix = "/kit/v1/"
+const (
+	kitPrefix             = "/kit/v1/"
+	immutableCacheControl = "public, max-age=31536000, immutable"
+)
 
 // kitBase is the build-stamped kit prefix the view shell references
 // (SPEC-0136 R5).
@@ -269,7 +278,7 @@ func (s *Server) handleKit(w http.ResponseWriter, r *http.Request) {
 	stamp := s.kitStamp()
 	cacheControl, etag := "no-cache", `"`+stamp+`"`
 	if file, stamped := strings.CutPrefix(rest, stamp+"/"); stamped {
-		rest, cacheControl, etag = file, "public, max-age=31536000, immutable", ""
+		rest, cacheControl, etag = file, immutableCacheControl, ""
 	}
 	name := "kit/v1/" + rest
 	if info, err := fs.Stat(s.assets, name); err != nil || info.IsDir() {
