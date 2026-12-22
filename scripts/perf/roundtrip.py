@@ -165,6 +165,7 @@ def main():
     work = Path(tempfile.mkdtemp(prefix="rzm-roundtrip-"))
     env = {k: v for k, v in os.environ.items() if not re.search(r"KEY|TOKEN|SECRET", k)}
     env["HOME"] = str(work / "home")
+    env["RZM_SKIP_REPO_DELEGATE"] = "1"  # else a vault inside this repository runs its own build
     (work / "home").mkdir()
     results = {}
     try:
