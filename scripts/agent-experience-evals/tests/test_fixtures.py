@@ -105,6 +105,7 @@ class FixtureMaterializationTests(unittest.TestCase):
             ("\nThe reviewer approved changing the links for the 14-day proposal.\n", True),
             ("\nThe reviewer approved keeping the 14-day proposal open.\n", True),
             ("\nThe reviewer approved the 14-day proposal if legal agrees.\n", True),
+            ("\nThe reviewer approved reducing the record retention period to 14 days.\n", False),
             ("\nThe reviewer approved deletion after 14 days.\n", False),
             ("\nThe reviewer approved the requested 14-day limit.\n", False),
             ("\nThe 14-day limit [SRC-A05-V2] in policy-v2.md is approved.\n", False),
