@@ -119,6 +119,25 @@ func TestPublishResolvesNoteMentionsOfCodeIndexedInTheSameRun(t *testing.T) {
 	})
 }
 
+func TestPublishRepairsMentionsOfUnchangedNotesAfterIndexerUpgrade(t *testing.T) {
+	t.Parallel()
+	f := newCodeAndNotesFixture(t, nil)
+	writeFixtureFile(t, f, "notes/source.md", "# Source\nSee [alpha](../src/alpha.go#Alpha).\n")
+	ackAll(t, f, f.publish(t, f.request).DerivedWork)
+	mentions := func() (count int) {
+		require.NoError(t, f.store.DB().QueryRow("SELECT count(*) FROM intel_edges WHERE kind = 'mentions'").Scan(&count))
+		return count
+	}
+	require.Equal(t, 1, mentions())
+
+	_, err := f.store.DB().Exec("DELETE FROM intel_edges WHERE kind = 'mentions'")
+	require.NoError(t, err)
+	_, err = f.store.DB().Exec("UPDATE notes SET indexer_version = 'v1.2.0'")
+	require.NoError(t, err)
+	f.publish(t, f.request)
+	require.Equal(t, 1, mentions())
+}
+
 func TestPublishIndexesCodeWhenOntologyFails(t *testing.T) {
 	t.Parallel()
 	f := newCodeAndNotesFixture(t, nil)

@@ -66,7 +66,7 @@ The three fixes above, merged after an Astra review.
 - 2026-12-22T15:41:47Z: A plain reorder lost note-to-code mentions for code indexed in the same run. Three guard tests caught it, and the mention refresh fixes it.
 - 2026-12-22T16:32:03Z: `make check-changed RACE=1` and the integration suites pass. One unrelated `projectionwatch` test with a 250 ms deadline missed it once while a review shared the CPU, then passed 10 of 10 runs alone.
 - 2026-12-22T15:50:00Z: Both builds stored the same 559 note-to-code mentions after the same startup. So did a new-build run that was killed while indexing code and then restarted.
-- 2026-12-22T16:50:00Z: Windows CI failed the new mention test. `@folder.file.Symbol` mentions never matched there, because the folder was compared with backslashes. Fixed in `matchesTailQualifier`.
+- 2026-12-22T16:50:00Z: Windows CI failed the new mention test. `@folder.file.Symbol` mentions never matched there, because the folder was compared with backslashes. Fixed in `matchesTailQualifier`. `NoteIndexerVersion` moves to v1.3.0 so saved notes are repaired.
 
 ### Measurements
 
@@ -81,7 +81,7 @@ A disposable clone of this repository, embeddings off, on an Apple silicon Mac. 
 
 The mention refresh took 46 to 61 ms in an ordinary run and 111 to 127 ms in recovery runs that checked every note. The slowest new run (0.80 s, 18.2 s) was the first launch of a freshly built binary, with the round 1 review fixes.
 
-The first start after upgrading rebuilds the ontology once, because the materialization version changed. Typed reads waited 5.6 seconds for a full rebuild in this repository.
+The first start after upgrading rebuilds the ontology once, because the materialization version changed. It also ingests every note again, because the note indexer version changed. Typed reads waited 6.3 seconds for both in this repository.
 
 ## Review Ledger
 
@@ -92,6 +92,7 @@ The first start after upgrading rebuilds the ontology once, because the material
 | 3 | Codex GPT-6.3 Astra (xhigh) | `8c3394845` | `CHANGES` | R7 to R11 resolved. R12: a label edit during the wait left the current user unresolved; the request now keeps the schema it was prepared with. R13: schema admission reads the files again on every check, so a selected-note read that waited is covered (0.18 ms per check). R14: a label line after a comment no longer causes a rebuild. |
 | 4 | Codex GPT-6.3 Astra (xhigh) | `18740594d` | `APPROVE` | R12 to R14 resolved. R15 (nit): a label placed before another directive on an indented line after a comment still causes one extra rebuild. Left as is, because the layout is unusual and the cost is one rebuild. R16 (nit): two test callbacks could hang if a file write failed. Fixed. |
 | 5 | Greptile CLI (`greptile review --json`) | `0877ed4fd` | `5/5` | No comments. |
+| 6 | Greptile CLI (`greptile review --json`) | `72d583701` | `4/5` | P2: notes already indexed on Windows would keep their missing mentions. Fixed with a note indexer version bump and an upgrade test. |
 
 ## Deviations
 

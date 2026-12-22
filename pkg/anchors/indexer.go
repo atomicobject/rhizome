@@ -55,7 +55,8 @@ const IndexerVersion = "v1.20.0"
 // different selectors go to the note with the smallest path, and re-extracts
 // doc sections now that an ATX heading needs a space, tab, or line end after
 // its hashes, so a line-start tag such as #todo stays body text.
-const NoteIndexerVersion = "v1.2.0"
+// v1.3.0: qualified code mentions such as @folder.file.Symbol resolve on Windows.
+const NoteIndexerVersion = "v1.3.0"
 
 // ReverseIndexVersion is a hash/version string that changes when reverse-index
 // persistence or lookup behavior changes.
