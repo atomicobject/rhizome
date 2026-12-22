@@ -210,9 +210,13 @@ function List({
     () => (key === "sources" ? kept : sortAssertions(kept, key, direction)),
     [kept, key, direction],
   );
+  const [pin, setPin] = useState<string>();
   const evidenceRows = useMemo(
-    () => evidenceRowsForTable(preSorted, limit, key, false),
-    [preSorted, limit, key],
+    () => [
+      ...evidenceRowsForTable(preSorted, limit, key, false),
+      ...preSorted.filter((a) => a.path === pin),
+    ],
+    [preSorted, limit, key, pin],
   );
   const citations = useListEvidence(data, evidenceRows, key !== "sources");
   const rows = useMemo(
@@ -247,7 +251,12 @@ function List({
   const shown = columns.filter((c) => !same.some(({ field }) => field === c.field));
   const show = (field: string) => shown.some((c) => c.field === field);
   const selection = useLedgerSelection({ ids: rows.map((a) => a.path), param: "record" });
-  const open = rows.find((a) => a.path === selection.selected);
+  const at = rows.findIndex((a) => a.path === selection.selected);
+  const open = at < 0 ? undefined : rows[at];
+  // A chosen record past the rows loaded so far is listed first, so it has a row to return to
+  // without loading every row before it.
+  const away = selection.reading && at >= visibleRows.length ? open : undefined;
+  if (pin !== away?.path) setPin(away?.path);
   // What the links and dates say, then a closed status they do not already say.
   const states = (a: Assertion) => {
     const said = badges(a, edges, today());
@@ -288,6 +297,26 @@ function List({
     const band = bandOf(a, key, citations.data?.coverage);
     totals.set(band, (totals.get(band) ?? 0) + 1);
   }
+  const row = (a: Assertion) => {
+    const count = citations.data?.counts?.get(a.path);
+    const coverage = citations.data?.coverage?.get(a.path);
+    return (
+      <Row
+        id={a.path}
+        node={a.ref}
+        view="ao-kb.assertion"
+        mark={<KindMark kind={a.kind} />}
+        title={name(a)}
+        wrap
+        detail={became(a)}
+      >
+        {show("kind") && <span>{a.kind ? sentence(a.kind) : NO_KIND}</span>}
+        {show("confidence") && <span>{a.confidence ? sentence(a.confidence) : NOT_RECORDED}</span>}
+        <CitationCell count={count} coverage={coverage} printing={printing} />
+        <DateValue value={a.updatedAt} short />
+      </Row>
+    );
+  };
   return (
     <Ledger
       label="Assertions"
@@ -313,7 +342,12 @@ function List({
       foot={
         (long || same.length > 0) && (
           <>
-            {long && windowDisclosure(rows.length, paging.effectiveLimit, paging.limited)}{" "}
+            {long &&
+              windowDisclosure(
+                rows.length,
+                visibleRows.length + (away ? 1 : 0),
+                paging.limited,
+              )}{" "}
             {paging.limited && (
               <button
                 type="button"
@@ -356,32 +390,25 @@ function List({
         )
       }
     >
+      {away && (
+        <>
+          <Band title="Open record, further down the list" />
+          {row(away)}
+        </>
+      )}
       {visibleRows.map((a, i) => {
         const band = bandOf(a, key, citations.data?.coverage);
-        const count = citations.data?.counts?.get(a.path);
-        const coverage = citations.data?.coverage?.get(a.path);
+        const title = band || (away && i === 0 && "From the top");
         return (
           <Fragment key={a.path}>
-            {band &&
+            {title &&
               (i === 0 || band !== bandOf(visibleRows[i - 1], key, citations.data?.coverage)) && (
-                <Band title={band} count={totals.get(band)?.toLocaleString("en-US")} />
+                <Band
+                  title={title}
+                  count={band ? totals.get(band)?.toLocaleString("en-US") : undefined}
+                />
               )}
-            <Row
-              id={a.path}
-              node={a.ref}
-              view="ao-kb.assertion"
-              mark={<KindMark kind={a.kind} />}
-              title={name(a)}
-              wrap
-              detail={became(a)}
-            >
-              {show("kind") && <span>{a.kind ? sentence(a.kind) : NO_KIND}</span>}
-              {show("confidence") && (
-                <span>{a.confidence ? sentence(a.confidence) : NOT_RECORDED}</span>
-              )}
-              <CitationCell count={count} coverage={coverage} printing={printing} />
-              <DateValue value={a.updatedAt} short />
-            </Row>
+            {row(a)}
           </Fragment>
         );
       })}

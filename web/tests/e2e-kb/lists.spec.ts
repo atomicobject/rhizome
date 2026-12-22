@@ -294,6 +294,25 @@ test("large Assertions list bounds initial DOM and citation reads while preservi
   expect(errors).toEqual([]);
 });
 
+test("a link to a claim past the first page shows its row without reading the claims before it", async ({
+  page,
+}) => {
+  const { readNodeBatches } = await routeBulkAssertions(page, { count: 94 });
+  // The oldest of them, so the last of 95 in a list that starts from the newest.
+  await page.goto(list("assertion", { record: "assertions/bulk-028.md" }));
+  await expect(leaf(page).getByRole("heading", { name: "Bulk claim 028" })).toBeVisible();
+  const row = rowOf(page, "Bulk claim 028");
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText(/Document only|Missing source/);
+  await expect(content(page).locator("[data-row]:visible")).toHaveCount(41);
+  expect(new Set(readNodeBatches.flat()).size).toBeLessThanOrEqual(41);
+
+  // Leaving the record from the keyboard goes back to that row.
+  await leaf(page).getByRole("button").first().focus();
+  await page.keyboard.press("Escape");
+  await expect(row.getByRole("link").first()).toBeFocused();
+});
+
 for (const failedExpansion of [false, true]) {
   test(`refresh rechecks citations after ${failedExpansion ? "a failed expansion" : "the initial page"} with unchanged list fields`, async ({
     page,
