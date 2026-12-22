@@ -92,6 +92,8 @@ test('a change that is ready to merge lands next, whatever its plan approval rec
   const gates = (review) => [gate('approval', 'hollow'), gate('closed', 'filled'), gate('pr', 'filled'), gate('checks', 'filled'), gate('review', review), gate('landed', 'hollow')];
   assert.equal(a.stageSummary(a.stages(gates('filled'))).next, 'land it');
   assert.equal(a.stageSummary(a.stages(gates('hollow'))).next, 'record the plan approval');
+  const noChecks = gates('filled').map((g) => (g.key === 'checks' ? gate('checks', 'unknown', { clear: true }) : g));
+  assert.equal(a.stageSummary(a.stages(noChecks)).next, 'land it');
 });
 
 test("an effort's answer says where it is and what is left", () => {

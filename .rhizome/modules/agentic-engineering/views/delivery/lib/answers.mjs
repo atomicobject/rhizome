@@ -285,13 +285,13 @@ const STEP = {
  * An effort's eight stages from its gates: `done`, `next` (the first still open), `open` after it, or
  * `unread` when the source was not read. Once the work has landed, a change stage left open is history,
  * so only closing it and its owed checks can be next. A plan approval nobody recorded does not hold up a
- * change that is ready to merge. An archived effort was stopped, so nothing is next.
- * @param {{ key: string, label: string, state: string, detail: string, next?: string, stopped?: boolean }[]} gates
+ * change that is ready to merge, and nor does a `clear` stage, such as checks nobody set up. An archived effort was stopped, so nothing is next.
+ * @param {{ key: string, label: string, state: string, detail: string, next?: string, stopped?: boolean, clear?: boolean }[]} gates
  */
 export function stages(gates) {
   const landed = gates.some((g) => g.key === "landed" && g.state === "filled");
   const ready = ["closed", "pr", "checks", "review"].every((key) =>
-    gates.some((g) => g.key === key && g.state === "filled"),
+    gates.some((g) => g.key === key && (g.state === "filled" || g.clear)),
   );
   const first = gates.some((g) => g.stopped)
     ? undefined

@@ -549,7 +549,7 @@ test('a pull request with no checks is never described as passing', () => {
   live.refs[0].pr.checks = 'none';
   const ctx = m.buildContext(m.normalizePortfolio(DATA), live, HISTORY, { now: NOW });
   const checks = m.gateTrack(effort(ctx, 'EFF-3'), ctx).find(g => g.key === 'checks');
-  assert.deepEqual([checks.state, checks.detail], ['unknown', 'None reported']);
+  assert.deepEqual([checks.state, checks.detail, checks.clear], ['unknown', 'None reported', true]);
   const [first] = live.refs;
   for (let i = 0; i < 3; i++) live.refs.push({ ...first, name: `f${i}`, tip: `t${i}`, pr: { ...first.pr, number: 20 + i, checks: 'passing' },
     efforts: [{ ...first.efforts[0], path: `docs/efforts/f${i}.md`, id: `EFF-F${i}` }] });

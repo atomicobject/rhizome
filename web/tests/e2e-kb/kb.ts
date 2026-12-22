@@ -44,9 +44,12 @@ export const row = (page: Page, text: string | RegExp) =>
 
 /** Copies a request from its button's menu, and returns the text that reached the clipboard. */
 export async function copyRequest(page: Page, within: Locator) {
-  await within.getByRole("button", { name: "More ways to use this request" }).last().click();
-  await within.getByRole("menuitemradio", { name: "Copy request" }).click();
-  await expect(within.getByText("Copied.", { exact: true })).toBeVisible();
+  // Another request in the same place may still say it was copied.
+  const request = within.locator(".rz-request").last();
+
+  await request.getByRole("button", { name: "More ways to use this request" }).click();
+  await request.getByRole("menuitemradio", { name: "Copy request" }).click();
+  await expect(request.getByText("Copied.", { exact: true })).toBeVisible();
 
   return page.evaluate(() => navigator.clipboard.readText());
 }

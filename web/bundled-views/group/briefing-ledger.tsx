@@ -164,7 +164,10 @@ export function BriefingLedger({
   const holding = given.find((band) => band.lines.some((line) => line.id === record));
 
   if (record !== named.record && (!record || holding))
-    setNamed({ record, bands: holding ? [...named.bands, holding.key] : named.bands });
+    setNamed({
+      record,
+      bands: holding ? [...new Set([...named.bands, holding.key])] : named.bands,
+    });
 
   const bands = useMemo(
     () =>

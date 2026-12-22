@@ -290,6 +290,34 @@ describe("Ledger on a narrow page", () => {
     expect(document.activeElement).toBe(screen.getByRole("region", { name: "Open record" }));
   });
 
+  it("leaves Enter to a row that leads to another page", () => {
+    setWidth(390);
+
+    const { container } = render(
+      <List>
+        <Row id="elsewhere" title="Where this went" href="#elsewhere" away />
+      </List>,
+    );
+
+    screen.getByRole("link", { name: "Where this went" }).focus();
+
+    // Not prevented, so the browser follows the link.
+    expect(press("Enter")).toBe(true);
+    expect(container.querySelector(".rz-ledger")?.hasAttribute("data-reading")).toBe(false);
+  });
+
+  it("moves past the last mounted row of a long list", () => {
+    setWidth(390);
+    const { container } = render(<List count={1000} />);
+    const last = [...container.querySelectorAll<HTMLElement>("[data-row]")].at(-1);
+    const next = Number(last?.dataset.row?.slice(1)) + 1;
+
+    expect(next).toBeLessThan(1000);
+    last?.querySelector<HTMLElement>(".rz-row-title")?.focus();
+    press("j");
+    expect(document.activeElement?.textContent).toBe(`Row r${next}`);
+  });
+
   it("opens the full record with Enter from the page that just opened", () => {
     setWidth(390);
     const onOpen = vi.fn();

@@ -447,7 +447,8 @@ describe("Open source", () => {
 
     await openCitationSource(citation, new QueryClient());
 
-    expect(screen.getByRole("button", { name: "East 1" })).toHaveAttribute("aria-expanded", "true");
+    // The rows render a beat behind the leaf.
+    expect(await screen.findByRole("button", { name: "East 1", expanded: true })).toBeVisible();
     expect(inLeaf().getByRole("heading", { name: "Bravo Spec" })).toBeVisible();
     expect(screen.getByText(citation.text)).toHaveFocus();
     expect(window.location.search).toContain("record=");

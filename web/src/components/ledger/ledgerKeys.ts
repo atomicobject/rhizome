@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { flushSync } from "react-dom";
 
 import type { LedgerSelection } from "./useLedgerSelection";
 
@@ -52,12 +53,13 @@ export function useLedgerKeys(
   sheet: RefObject<HTMLDivElement | null>,
   selection: LedgerSelection | undefined,
   showLeaf: boolean,
+  mountMore: () => void,
 ) {
   // The listener and the click handler read the latest selection without resubscribing.
-  const latest = useRef({ selection, showLeaf });
+  const latest = useRef({ selection, showLeaf, mountMore });
 
   useLayoutEffect(() => {
-    latest.current = { selection, showLeaf };
+    latest.current = { selection, showLeaf, mountMore };
   });
 
   const select = useCallback(
@@ -138,6 +140,8 @@ export function useLedgerKeys(
         if (next === undefined || next === from) return;
 
         if (!listOnly) list.select(next);
+        // Only a selection mounts its own row, and a held key outruns the scrolling that mounts more.
+        else if (!rowOf(sheet.current, next)) flushSync(latest.current.mountMore);
 
         focusRow(sheet.current, next);
       };
@@ -152,7 +156,8 @@ export function useLedgerKeys(
         if (!loose && !target.matches(".rz-row-title, .rz-row-title *, .rz-leaf-pane")) return;
 
         if (!listOnly) press("enter");
-        else if (focusedRow !== undefined) {
+        // A row that leads elsewhere is no record of this list, and opens itself.
+        else if (focusedRow !== undefined && list.ids.includes(focusedRow)) {
           event.preventDefault();
           select(focusedRow);
         }

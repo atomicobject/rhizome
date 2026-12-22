@@ -233,7 +233,7 @@ export function Ledger({
     limit < total ? grow : settled ? onLoadMore : undefined,
   );
 
-  const { select, back } = useLedgerKeys(root, sheet, selection, showLeaf);
+  const { select, back } = useLedgerKeys(root, sheet, selection, showLeaf, grow);
 
   const selects = selection !== undefined;
   // A link can open a record that has no row here yet.

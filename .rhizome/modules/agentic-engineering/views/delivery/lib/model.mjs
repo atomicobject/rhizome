@@ -2018,7 +2018,7 @@ export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
               next: "verify mergeability",
             }
           : pr?.checks === "none"
-            ? mark("checks", "Checks", "unknown", "None reported")
+            ? { ...mark("checks", "Checks", "unknown", "None reported"), clear: true }
             : mark(
                 "checks",
                 "Checks",
