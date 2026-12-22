@@ -7,7 +7,7 @@ aliases:
   - Compounding add-on
 summary: "An opt-in compounding starter mines a developer's local Claude Code and Codex transcripts for what slows agents down: corrections, hard-won facts, and questions agents keep researching. It screens them with Jev, verifies candidates against the current code, and routes each one to the response that removes the friction: a remembered context shard, a documentation edit, a fix, a guardrail, or a question for an owner. Nothing enters the repository until a person approves it. Agents find shards through a lookup workflow and managed guidance, and optional harness hooks deliver them when an agent reads or edits the files they apply to."
 spec-status: active
-last-updated: 2026-11-03
+last-updated: 2026-12-21
 ---
 
 # Compounding add-on (formerly session memory)
@@ -201,17 +201,22 @@ The rest of this story applies where hooks are installed.
 ### US9 - Review in the workspace and hand one prompt to an agent
 
 - id:: ^SPEC-0124-US9
-- summary:: A developer opens the compounding workspace, unchecks or removes what they do not want, and copies one prompt that has an agent approve the rest, apply the edits, and implement the fixes on one branch. The workspace also shows the friction report and the team's approved memory.
+- summary:: A developer opens the compounding workspace, reads each proposal with its evidence, and approves it, rejects it, or holds it back. One request then has an agent approve the rest, apply the edits, and implement the fixes on one branch. The workspace also shows what came back, what to verify again, and what the latest mining run did.
 - status:: draft
 
 #### Acceptance Criteria
 
 - The module declares [[module-actions|SPEC-0131]] actions in `.rhizome/modules/compounding/actions/`, each a command over `scripts/workspace.mjs <op>` that reads its input from stdin: `recommendations` (pending proposals and open fix, guard, and ask findings, each with its `proposal:<cluster>` or `finding:<path>` reference, grouped by response), `item` (one reference in full: a proposal's drafted artifact and evidence with its cited excerpts redacted, or a finding's note), `prompt` (input `items`, returns `{prompt}`), `dismiss` (input `cluster` and `reason`, a local dismissal), `hide` (input `path`), `health` (the friction report with the last mine run's spend and stop reason), and `shards-check`. A held store lock, as while mining, makes a change refuse.
 - Recommendations include teammates' open findings, which have no local proposal or private evidence. Findings a developer hid are left out for that developer only.
-- The `compounding-workspace` view has the tabs Recommendations, Health, and Memory. `tab` is a UI parameter and `item` an identity parameter that opens one recommendation expanded.
-  - Recommendations is a checklist grouped by response, with every item checked by default. Each row expands to its `item` detail. Remove dismisses a proposal locally with a quick reason (not relevant, wrong, already fixed, or typed), or hides a finding locally; neither changes a tracked file, and hiding never checks off the shared action item. Copy prompt writes the prompt for the checked items to the clipboard and shows it to copy by hand when the clipboard is unavailable.
-  - Health renders `health`, and each row opens the `compounding-item` view, which shows one reference, named by its identity parameter `item`, with its quick actions.
-  - Memory lists the configured `context-shards` and `agent-findings` views' rows and the shards `shards-check` reports.
+- The `compounding-workspace` view is one list with the open record in a leaf beside it. `item` is a UI parameter that names the open record: a `proposal:` or `finding:` reference, a note to verify, or the mining run.
+  - The list has the bands To decide (pending proposals, most repeated first), Approved, not done (open findings), Came back, To verify again (what `shards-check` reports), Done, Hidden by you, and Latest mining run. Done and Hidden by you start closed, and an empty band is left out. Each recommendation shows its response, the tool calls agents spent on it, and when it was last seen.
+  - A proposal's leaf shows its `item` detail: the response and what approving does, the drafted artifact, the evidence, and what verification checked. Its actions approve that one draft through `prompt`, reject it locally with a quick reason (not relevant, wrong, already fixed, or typed), or ask about it. A finding's leaf starts the work or hides the finding locally. Neither rejecting nor hiding changes a tracked file, and hiding never checks off the shared action item.
+  - One request above the list covers every recommendation that is not held back, with its counts in the button. Holding one back lasts for the visit. An item handed to an agent shows as such and leaves later requests.
+  - A proposal redrafted while its leaf is open cannot be approved or rejected until the person accepts the new draft, and every request pins the revision they read.
+  - While a run holds the lock, the page says so and the changes are off. A run that stopped or was interrupted shows why, and its leaf offers to continue. The leaf of a mining run also shows what it read, rejected, and spent, what is left to check, and the store it used.
+  - Before the first run, the page explains the five responses and offers to start mining. When nothing waits, it says so with what the latest run checked.
+  - A line under the list links to the configured `context-shards` and `agent-findings` views with their totals.
+  - Enter on a proposal opens the `compounding-item` view, which shows one reference, named by its identity parameter `item`, as a page with the same actions.
 - The prompt's wording ships in the module. It lists references, not content, and states that the person reviewed these items in the workspace and approves publishing them. It asks the agent to approve each proposal as drafted with the compounding skill, apply document edits, implement the selected fixes and guards, check off the action items it completes, and finish on one branch ready for one pull request.
 - The skill accepts the prompt's statement as the publication confirmation for the proposals it lists. Each refusal still comes back to the person, one at a time.
 - The mine task's prompt ends the run's final message with a link to the workspace.

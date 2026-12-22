@@ -1,7 +1,7 @@
 apiVersion: rhizome.view.v1
 id: compounding-workspace
 name: Compounding
-description: Review compounding recommendations as a checklist and copy one agent prompt for the selected ones, read the friction report, and see approved memory.
+description: Decide on the proposals mined from agent sessions, follow the approved work that is still open, and see what the latest mining run did.
 source:
   kind: custom
   entry: workspace.tsx
@@ -10,9 +10,6 @@ mount:
   group: Knowledge
   order: 29
 params:
-  - name: tab
-    kind: string
-    default: recommendations
+  # The open record. It is no identity, so another choice stays in this tab.
   - name: item
     kind: string
-    identity: true

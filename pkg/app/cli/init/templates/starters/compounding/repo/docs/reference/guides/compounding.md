@@ -87,13 +87,17 @@ New shards, findings, document edits, and shared decisions are ordinary changes 
 
 ## Workspace
 
-The **Compounding** view, under Knowledge in the Notes sidebar, is the quicker way to review. It has three tabs.
+The **Compounding** view, under Knowledge in the Notes sidebar, is the quicker way to review. It is one list, with the open record beside it. Move with J and K.
 
-- **Recommendations** lists pending proposals and open fix, guard, and ask findings as a checklist, grouped by response, with everything checked. Expand a row to read its draft, evidence, and cited excerpts, or the finding's note. Uncheck what you want to leave for later, then **Send to Rhizome chat**, or copy the prompt from that button's menu and paste it into your agent. The prompt names the items, not their text, and says you reviewed them and approve publishing them. The agent approves each proposal as drafted with the compounding skill, applies the document edits, implements the fixes and guards, checks off the action items it completes, and finishes on one branch for one pull request. Anything a script refuses comes back to you one item at a time.
-- **Health** shows the friction report, actual verification coverage and rejection reasons, deferred work with a continuation command, and the exact mining store. An empty Recommendations list does not establish that every candidate was examined. Isolated replays appear only in their own store. Each friction row opens that item on its own page.
-- **Memory** lists the approved context shards and findings, and the shards that need re-verifying.
+- **To decide** holds the pending proposals, most repeated first. Open one to read its draft, what approving it does, its evidence with the cited excerpts, and what verification checked. **Approve** (Y) sends a request for that one draft to Rhizome chat, or copies it from the button's menu. **Reject** (N) dismisses it for you only, with a quick reason.
+- **Approved, not done** holds the open fix, guard, and ask findings. Start the work from there, or **Hide** a finding from your own list. A teammate still sees it, and hiding never checks off its action item; only finishing the work does.
+- **Came back** holds findings whose action item is done but that agents hit again.
+- **To verify again** holds approved knowledge whose files changed or that has gone old.
+- **Latest mining run** says what the run read, rejected, and spent, what is left to check with a command to continue, and which store it used. An empty list does not establish that every candidate was examined. Isolated replays appear only in their own store.
 
-**Remove** changes only your own review. It dismisses a proposal locally, with a quick reason, or hides a finding from your workspace. A proposal redrafted since you reviewed it must be reviewed again before removal. A teammate still sees both, and hiding a finding never checks off its action item; only finishing the work does. To share a dismissal with the team, dismiss it through the skill with `--shared`.
+To act on everything at once, use the button above the list, such as **Approve 6, start 3**. Hold back what you want to leave for later with H. The request names the items, not their text, and says you reviewed them and approve publishing them. The agent approves each proposal as drafted with the compounding skill, applies the document edits, implements the fixes and guards, checks off the action items it completes, and finishes on one branch for one pull request. Anything a script refuses comes back to you one item at a time.
+
+A proposal that mining redrafts while you read it says so, and waits until you accept the new draft. To share a dismissal with the team, dismiss it through the skill with `--shared`. The line under the list opens the approved context shards and agent findings.
 
 The workspace also lists findings your teammates approved and committed. Their evidence came from your teammates' sessions and stays on their machines, so those findings show their note but no source excerpts, and their family counts are approximate.
 

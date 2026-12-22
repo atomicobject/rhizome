@@ -21,14 +21,13 @@ defaults:
       direction: desc
 variants:
   table:
+    # The statement names the record. A list hides the column it is grouped by.
     columns:
-      - field: kind
-        label: Kind
       - field: summary
         label: Statement
+      - field: kind
+        label: Kind
       - field: appliesTo
         label: Applies to
       - field: verifiedOn
         label: Verified
-      - field: reviewedBy
-        label: Reviewed by

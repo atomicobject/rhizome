@@ -21,14 +21,13 @@ defaults:
       direction: desc
 variants:
   table:
+    # The statement names the record. A list hides the column it is grouped by.
     columns:
-      - field: response
-        label: Response
       - field: summary
         label: Statement
-      - field: families
-        label: Families
+      - field: response
+        label: Response
+      - field: toolCalls
+        label: Tool calls
       - field: reviewedOn
         label: Reviewed
-      - field: reviewedBy
-        label: Reviewed by
