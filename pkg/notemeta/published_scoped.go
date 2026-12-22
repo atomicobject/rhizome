@@ -311,22 +311,24 @@ func (i Indexer) buildPublishedPathMetadataDeltaFromPreparation(ctx context.Cont
 		}
 	}
 	prior := publishedBaselineStore{Store: store, baseline: baseline}
-	topology, aliases, err := projectionLinkTopologyChanged(ctx, prior, vaultDef, durable, entries, deletedPaths)
+	namespaceChanges, aliases, err := projectionLinkTopologyChanges(ctx, prior, durable, entries, deletedPaths)
 	if err != nil {
 		return nil, false, err
 	}
+	changed, touches := partitionProjectedEntries(durable, entries)
 	var affectedLinkKeys []string
-	var dependents []projectedNoteEntry
-	if topology {
-		if !restoreIncomingEdges || len(currentProjectedEntries(entries)) != len(entries) {
+	if len(namespaceChanges) > 0 {
+		// Complete publication also accounts for blocked projections and for
+		// sources that have no projector.
+		if !restoreIncomingEdges || len(currentProjectedEntries(entries)) != len(entries) || len(preparation.projectable) != len(preparation.canonicalPaths) {
 			return nil, true, nil
 		}
 		var dependentPaths []string
-		affectedLinkKeys, dependentPaths, err = topologyDependentPaths(ctx, store, aliases, entries, deletedPaths)
+		affectedLinkKeys, dependentPaths, err = topologyDependentPaths(ctx, store, namespaceChanges, aliases, entries, deletedPaths)
 		if err != nil {
 			return nil, false, err
 		}
-		dependents, err = i.loadProjectedEntriesForPaths(ctx, vaultDef, noteMgr, dependentPaths)
+		dependents, err := i.loadProjectedEntriesForPaths(ctx, vaultDef, noteMgr, dependentPaths)
 		if err != nil {
 			return nil, false, err
 		}
@@ -334,9 +336,6 @@ func (i Indexer) buildPublishedPathMetadataDeltaFromPreparation(ctx context.Cont
 		if stale, _ := partitionProjectedEntries(baseline.rows, dependents); len(stale) > 0 {
 			return nil, true, nil
 		}
-	}
-	changed, touches := partitionProjectedEntries(durable, entries)
-	if topology {
 		// Every sealed note resolves its links again, even with unchanged bytes.
 		changed, touches = append(slices.Clone(entries), dependents...), nil
 	}

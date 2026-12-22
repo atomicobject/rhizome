@@ -168,14 +168,15 @@ func (i Indexer) BuildPathDelta(ctx context.Context, vaultDef obsidian.VaultDefi
 	if err != nil {
 		return nil, err
 	}
-	topologyChanged, storedAliases, err := projectionLinkTopologyChanged(ctx, store, vaultDef, durable, entries, deletedPaths)
+	namespaceChanges, storedAliases, err := projectionLinkTopologyChanges(ctx, store, durable, entries, deletedPaths)
 	if err != nil {
 		return nil, err
 	}
+	topologyChanged := len(namespaceChanges) > 0
 	var affectedLinkKeys []string
 	if topologyChanged {
 		var additional []string
-		affectedLinkKeys, additional, err = topologyDependentPaths(ctx, store, storedAliases, entries, deletedPaths)
+		affectedLinkKeys, additional, err = topologyDependentPaths(ctx, store, namespaceChanges, storedAliases, entries, deletedPaths)
 		if err != nil {
 			return nil, err
 		}

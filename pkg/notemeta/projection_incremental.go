@@ -12,24 +12,27 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
-// projectionLinkTopologyChanged identifies namespace changes that require
-// rederiving dependent sources. It intentionally consumes aliases emitted by the
-// selected provider rather than compatibility frontmatter or authored bytes.
-func projectionLinkTopologyChanged(ctx context.Context, store Store, vaultDef obsidian.VaultDefinition, durable map[string]semdb.NoteMetadataRow, entries []projectedNoteEntry, deletedPaths []string) (bool, map[string][]string, error) {
+// projectionLinkTopologyChanges returns the created, deleted and re-aliased
+// notes, whose namespace change requires rederiving dependent sources. It
+// intentionally consumes aliases emitted by the selected provider rather than
+// compatibility frontmatter or authored bytes.
+func projectionLinkTopologyChanges(ctx context.Context, store Store, durable map[string]semdb.NoteMetadataRow, entries []projectedNoteEntry, deletedPaths []string) ([]string, map[string][]string, error) {
 	storedAliases, err := store.CurrentNoteAliases(ctx)
 	if err != nil {
-		return false, nil, err
+		return nil, nil, err
 	}
-	if len(deletedPaths) > 0 || len(durable) != len(projectedPaths(entries)) {
-		return true, storedAliases, nil
-	}
+	changed := slices.Clone(deletedPaths)
 	for _, entry := range entries {
 		notePath := entry.Source.Path().String()
-		if !equalStringSets(projectionAliasValues(entry), storedAliases[notePath]) {
-			return true, storedAliases, nil
+		// A blocked projection does not own its name, so gaining or losing one
+		// changes resolution like a create or a delete.
+		row, existed := durable[notePath]
+		if !existed || string(row.Projection.Status) != string(entry.Projection.Status) ||
+			!equalStringSets(projectionAliasValues(entry), storedAliases[notePath]) {
+			changed = append(changed, notePath)
 		}
 	}
-	return false, storedAliases, nil
+	return changed, storedAliases, nil
 }
 
 // buildIncrementalProjectionLinkCache uses the persisted candidate inventory
@@ -50,7 +53,8 @@ func buildIncrementalProjectionLinkCache(ctx context.Context, store Store, vault
 // resolution (for example, Markdown angle destinations with titles).
 func linkLookupPath(sourcePath string, base *noteformat.DocumentBaseFact, link noteformat.UnresolvedAuthoredLinkFact) string {
 	targetPath := strings.TrimSpace(link.Path)
-	if targetPath == "" {
+	// A fragment-only URI reference still names the internal document base.
+	if targetPath == "" && (link.Resolution != noteformat.LinkResolutionURI || base == nil || base.URI.Path == "") {
 		return ""
 	}
 	switch link.Resolution {

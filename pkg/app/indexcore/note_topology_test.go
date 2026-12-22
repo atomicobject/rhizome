@@ -1,6 +1,7 @@
 package indexcore_test
 
 import (
+	"context"
 	"fmt"
 	"math/rand"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/indexcore"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/paths"
+	sqlite "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -29,6 +31,11 @@ type Alternate @node(matches: ["type:Alternate"]) { title: String }
 // publishCounted runs one scoped publication and returns its counter totals.
 func (f *fixture) publishCounted(t *testing.T, changed ...string) (indexcore.Result, map[string]int64) {
 	t.Helper()
+	return f.publishCountedWith(t, f.writer, changed...)
+}
+
+func (f *fixture) publishCountedWith(t *testing.T, writer indexcore.Writer, changed ...string) (indexcore.Result, map[string]int64) {
+	t.Helper()
 	request := f.request
 	for _, path := range changed {
 		request.Paths = append(request.Paths, paths.RelPath(path))
@@ -37,7 +44,7 @@ func (f *fixture) publishCounted(t *testing.T, changed ...string) (indexcore.Res
 	ctx := indexingperf.WithCollector(t.Context(), collector)
 	discovery, err := indexcore.Discover(ctx, request, f.store)
 	require.NoError(t, err)
-	result, err := indexcore.Publish(ctx, f.lease, request, discovery, f.service, f.store, f.writer, indexcore.PublishOptions{})
+	result, err := indexcore.Publish(ctx, f.lease, request, discovery, f.service, f.store, writer, indexcore.PublishOptions{})
 	require.NoError(t, err)
 	totals := map[string]int64{}
 	for _, counter := range collector.Snapshot().Counters {
@@ -164,6 +171,30 @@ func TestNoteCreateAndDeleteWorkDoesNotGrowWithVault(t *testing.T) {
 	require.Equal(t, smallCreate, largeCreate)
 	require.Equal(t, smallDelete, largeDelete)
 	require.LessOrEqual(t, largeCreate[0], int64(12), "projections for one created note and its one dependent")
+}
+
+type metadataPathsWriter struct {
+	indexcore.Writer
+	paths []string
+}
+
+func (w *metadataPathsWriter) SubmitNoteMetadataDelta(ctx context.Context, delta sqlite.NoteMetadataDelta) error {
+	for _, note := range delta.Notes {
+		w.paths = append(w.paths, note.Path)
+	}
+	return w.Writer.SubmitNoteMetadataDelta(ctx, delta)
+}
+
+func TestNoteDeleteDoesNotRepublishReadersOfItsLinkers(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	writeFixtureNote(t, f, "notes/hub.md", "# Hub\nSee [[target]].\n")
+	writeFixtureNote(t, f, "notes/reader.md", "# Reader\nSee [[hub]].\n")
+	ackAll(t, f, f.publish(t, f.request).DerivedWork)
+	require.NoError(t, os.Remove(filepath.Join(f.root, "notes/target.md")))
+	writer := &metadataPathsWriter{Writer: f.writer}
+	f.publishCountedWith(t, writer, "notes/target.md")
+	require.Equal(t, []string{"notes/hub.md", "notes/source.md"}, writer.paths)
 }
 
 func TestNoteCreateRepublishesCompletelyWhenDependentChangedOnDisk(t *testing.T) {
