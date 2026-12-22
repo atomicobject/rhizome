@@ -113,7 +113,8 @@ func loadLinkHistory(ctx context.Context, root string) linkHistory {
 	}
 	for _, file := range strings.Split(string(tracked), "\x00") {
 		if file != "" {
-			if key := historyLinkKey(file); !history.broke(key) {
+			key := historyLinkKey(file)
+			if _, seen := history.removed[key]; !seen {
 				history.removed[key] = nil
 			}
 		}
@@ -121,9 +122,9 @@ func loadLinkHistory(ctx context.Context, root string) linkHistory {
 	return history
 }
 
-// maxRenameRevisions bounds one git command line; more commits than that are
-// cheaper to read as the whole history.
-const maxRenameRevisions = 1000
+// maxRenameRevisions keeps the git command line within Windows' 32,767
+// characters; past it, the whole history is read instead.
+const maxRenameRevisions = 400
 
 // loadRenames finds where targets, and the names they were renamed to, went. It
 // runs rename detection only on the commits that removed them. A failure leaves

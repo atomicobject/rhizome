@@ -30,7 +30,7 @@ func RunIdentifierBlockIDMigration(ctx context.Context, runCtx RunContext, runti
 	if runtime == nil || runtime.Schema == nil {
 		return nil, nil, nil
 	}
-	propertyNames := ontology.SectionIdentifierPropertyNames(runtime.Schema)
+	propertyNames := ontology.EmbeddedIdentifierPropertyNames(runtime.Schema)
 	if len(propertyNames) == 0 {
 		return nil, nil, nil
 	}
@@ -214,7 +214,7 @@ func RunIdentifierBlockIDMigration(ctx context.Context, runCtx RunContext, runti
 }
 
 // mayAuthorProperty reports whether content writes any of the names directly
-// before `::`. Authored section identifiers always do, so a note without one
+// before `::`. Authored embedded identifiers always do, so a note without one
 // needs no structural parse. It over-matches on purpose: code blocks and longer
 // keys that end in a name still reach the real parser.
 func mayAuthorProperty(content string, names []string) bool {

@@ -106,8 +106,8 @@ func TestRunIdentifierBlockIDMigrationPreparesOncePerNoteAndSchema(t *testing.T)
 	require.Less(t, allocsBySections[100]/100.0, 300.0, "per-section allocations for 100 unmigrated sections should stay bounded (allocs100=%.0f)", allocsBySections[100])
 }
 
-// The structural parse is needed only for notes that write an identifier key
-// the schema can bind to a section, however that key is spelled or bulleted.
+// The structural parse is needed only for notes that write an identifier key of
+// an embedded type, however that key is spelled or bulleted.
 func TestRunIdentifierBlockIDMigrationParsesOnlyCandidateNotes(t *testing.T) {
 	schemaFor := func(t *testing.T, identifier string) *ontoschema.Schema {
 		root := t.TempDir()
@@ -147,5 +147,15 @@ type Record @node(matches: ["tag:record"], propertyCase: SNAKE) {
 	require.Less(t, allocs, 50.0, "a note without the key must not be parsed")
 	issues, allocs = run(t, schemaFor(t, ""), note("story_key:: item.1"))
 	require.Zero(t, issues)
-	require.Less(t, allocs, 50.0, "a schema without section identifiers has no candidates")
+	require.Less(t, allocs, 50.0, "a schema without embedded identifiers has no candidates")
+
+	root := t.TempDir()
+	require.NoError(t, writeFixtureFiles(root, map[string]string{".rhizome/ontology/schema.graphql": `
+type Task implements Section @node(locator: EMBEDDED) @source(shape: CHECKBOX_ITEM, marker: "#task") {
+  id: ID! @field @identifier(preferred: true, derivedSuffix: "TASK")
+}`}))
+	listBacked, err := ontoschema.LoadSchema(root)
+	require.NoError(t, err)
+	issues, _ = run(t, listBacked, "# Tasks\n- [ ] Fix it #task ref:: ^old\n  id:: task.1\n")
+	require.Equal(t, 1, issues, "a heading resolves to the list item that shares its block ID")
 }

@@ -230,35 +230,25 @@ func (r *projectionResolver) indexGlobalSourceTypes() {
 	}
 }
 
-// SectionIdentifierPropertyNames returns every inline property key that can
-// author the identifier of a heading-backed embedded node. It widens the typing
-// rule of indexNestedSectionTypes, whatever the enclosing note type, to every
+// EmbeddedIdentifierPropertyNames returns every inline property key that can
+// author an embedded node's identifier. It covers list-backed types too: a
+// heading resolves to a list item that shares its block ID. It takes every
 // property case, because a nested node inherits the case of its host type.
-func SectionIdentifierPropertyNames(schema *ontoschema.Schema) []string {
+func EmbeddedIdentifierPropertyNames(schema *ontoschema.Schema) []string {
 	if schema == nil {
 		return nil
 	}
 	names := map[string]struct{}{}
-	for _, host := range schema.Types {
-		if host == nil {
+	for _, noteType := range schema.Types {
+		if noteType == nil || noteType.Role != ontoschema.TypeRoleEmbeddedNode {
 			continue
 		}
-		for _, section := range host.Fields {
-			if section == nil || section.Kind != ontoschema.FieldKindSection ||
-				section.EmbeddedSourceShape != "" && section.EmbeddedSourceShape != ontoschema.EmbeddedSourceShapeSection {
+		for _, field := range noteType.Fields {
+			if field == nil || !field.IsIdentifier {
 				continue
 			}
-			embedded := schema.Types[section.TypeName]
-			if embedded == nil {
-				continue
-			}
-			for _, field := range embedded.Fields {
-				if field == nil || !field.IsIdentifier {
-					continue
-				}
-				for _, propertyCase := range []ontoschema.PropertyCase{ontoschema.PropertyCaseKebab, ontoschema.PropertyCaseCamel, ontoschema.PropertyCaseSnake, ontoschema.PropertyCaseAsDefined} {
-					names[strings.ToLower(ontoschema.DefaultPropertyName(field.Name, propertyCase))] = struct{}{}
-				}
+			for _, propertyCase := range []ontoschema.PropertyCase{ontoschema.PropertyCaseKebab, ontoschema.PropertyCaseCamel, ontoschema.PropertyCaseSnake, ontoschema.PropertyCaseAsDefined} {
+				names[strings.ToLower(ontoschema.DefaultPropertyName(field.Name, propertyCase))] = struct{}{}
 			}
 		}
 	}
