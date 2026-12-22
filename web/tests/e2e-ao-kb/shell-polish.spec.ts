@@ -128,7 +128,7 @@ test("at 728px the note's tools stay in the header line and the knowledge tables
 }) => {
   await page.setViewportSize({ width: 728, height: 900 });
   await page.goto("/notes?note=assertions%2Fclinic-patient-books-own-slot.md");
-  const row = page.locator(".ontology-pane__controls:visible");
+  const row = page.locator(".notes-shell__tabs-row");
   const view = row.getByRole("button", { name: "Assertion", exact: true });
 
   await expect(view).toBeVisible();
