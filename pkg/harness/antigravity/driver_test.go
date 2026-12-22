@@ -11,6 +11,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/harness/harnesstest"
 	"github.com/atomicobject/rhizome/pkg/harness/internal/command"
 	"github.com/atomicobject/rhizome/pkg/harness/internal/jsonstdio"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 	"github.com/stretchr/testify/require"
 )
 
@@ -132,6 +133,10 @@ func TestStartSessionSendsOptions(t *testing.T) {
 		methods[i] = f.Method
 	}
 	require.Equal(t, []string{"initialize", "session/new", "session/set_mode", "session/set_config_option", "session/set_config_option"}, methods)
+	var initialize initializeParams
+	require.NoError(t, json.Unmarshal(frames[0].Params, &initialize))
+	require.Equal(t, clientInfo{Name: "rhizome", Title: "Rhizome", Version: version.Version}, initialize.ClientInfo)
+	require.NotEqual(t, "dev", initialize.ClientInfo.Version)
 	require.JSONEq(t, `{"cwd":"/vault","mcpServers":[{"name":"rhizome_page","command":"/bin/rzm","args":["agent","page-mcp"],"env":[{"name":"TOKEN","value":"x"}]}],
 		"_meta":{"antigravity":{"systemPrompt":{"append":"Be brief."}}}}`, string(frames[1].Params))
 	require.JSONEq(t, `{"sessionId":"sess-1","modeId":"auto"}`, string(frames[2].Params))

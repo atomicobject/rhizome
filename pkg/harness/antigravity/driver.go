@@ -193,7 +193,7 @@ func (s *session) open(ctx context.Context, cwd string, servers []mcpServer) err
 	if err := s.request(ctx, harness.ErrInitialize, "initialize", initializeParams{
 		ProtocolVersion:    1,
 		ClientCapabilities: clientCapabilities{},
-		ClientInfo:         clientInfo{Name: "rhizome", Title: "Rhizome", Version: "dev"},
+		ClientInfo:         rhizomeClient(),
 	}, &initialized); err != nil {
 		return err
 	}
