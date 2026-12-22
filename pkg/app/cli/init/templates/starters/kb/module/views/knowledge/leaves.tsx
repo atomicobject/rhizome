@@ -447,6 +447,7 @@ export function TopicLeaf({
   facts = [],
   cited,
   actions,
+  ask,
   children,
 }: {
   topic: OConcept;
@@ -458,6 +459,8 @@ export function TopicLeaf({
   /** How its claims are cited, on a page that reads their citations. */
   cited?: ReactNode;
   actions?: ReactNode;
+  /** The request this list offers, in place of the plain "Ask". */
+  ask?: ReactNode;
   children?: ReactNode;
 }) {
   const own = useOwnRecord<OConcept & { abstract?: string | null; content?: string | null }>(
@@ -516,7 +519,9 @@ export function TopicLeaf({
             Atlas
           </PageAction>
           {actions}
-          <Ask text={`Using the kb skill, help me with the topic "${name}" (${topic.path}): `} />
+          {ask ?? (
+            <Ask text={`Using the kb skill, help me with the topic "${name}" (${topic.path}): `} />
+          )}
         </>
       }
     >
@@ -562,10 +567,16 @@ type SourceOwn = Root & {
 export function SourceLeaf({
   source,
   site,
+  facts = [],
+  ask,
   children,
 }: {
   source: Root;
   site: Site;
+  /** What this list knows of it, ahead of the source's own facts. */
+  facts?: LeafFact[];
+  /** The request this list offers, in place of the plain "Ask". */
+  ask?: ReactNode;
   children?: ReactNode;
 }) {
   const own = useOwnRecord<SourceOwn>(
@@ -611,6 +622,7 @@ export function SourceLeaf({
       title={label(source)}
       lead={s?.content && <MarkdownDocument className="ak-claim" source={opening(s.content)} />}
       facts={[
+        ...facts,
         { label: "Date", value: date?.date && date.basis === "file" && "Taken from its file name" },
         {
           label: "Unreadable date",
@@ -635,10 +647,12 @@ export function SourceLeaf({
       actions={
         <>
           <Open record={source} />
-          <TraceAction record={source} />
-          <Ask
-            text={`Using the kb skill (references/ingest.md), help me with the source "${label(source)}" (${source.path}): `}
-          />
+          {!ask && <TraceAction record={source} />}
+          {ask ?? (
+            <Ask
+              text={`Using the kb skill (references/ingest.md), help me with the source "${label(source)}" (${source.path}): `}
+            />
+          )}
         </>
       }
     >
@@ -785,38 +799,24 @@ export function ArtifactLeaf({
 export function RecordLeaf({
   path,
   site,
-  children,
+  ...about
 }: {
   path: string;
   site: Site;
+  facts?: LeafFact[];
+  ask?: ReactNode;
   children?: ReactNode;
 }) {
   const r = site.byPath.get(path);
   switch ((r?.ref as Ref | undefined)?.typeName) {
     case "Assertion":
-      return (
-        <ClaimLeaf claim={r as ClaimRow} site={site}>
-          {children}
-        </ClaimLeaf>
-      );
+      return <ClaimLeaf claim={r as ClaimRow} site={site} {...about} />;
     case "Concept":
-      return (
-        <TopicLeaf topic={r as OConcept} site={site}>
-          {children}
-        </TopicLeaf>
-      );
+      return <TopicLeaf topic={r as OConcept} site={site} {...about} />;
     case "Source":
-      return (
-        <SourceLeaf source={r!} site={site}>
-          {children}
-        </SourceLeaf>
-      );
+      return <SourceLeaf source={r!} site={site} {...about} />;
     case "Artifact":
-      return (
-        <ArtifactLeaf artifact={r!} site={site}>
-          {children}
-        </ArtifactLeaf>
-      );
+      return <ArtifactLeaf artifact={r!} site={site} {...about} />;
     default:
       return null;
   }

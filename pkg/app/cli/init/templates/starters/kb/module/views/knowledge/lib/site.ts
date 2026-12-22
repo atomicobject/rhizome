@@ -142,16 +142,16 @@ type GapDef = { id: string; list: "assertions" | "concepts" | "sources"; label: 
 const date = (site: Site, r: Root) => site.dates.get(r.path)!;
 // Skill reference guides for each gap.
 export const GAPS: GapDef[] = [
-  { id: "assertion-no-concept", list: "assertions", label: "Assertions in no concept", rule: "No concept links the assertion, and the assertion links no concept.", command: "references/curate.md", test: (s, r) => !s.conceptsOf.get(r.path)?.length },
-  { id: "concept-no-members", list: "concepts", label: "Concepts with no member assertions", rule: "No assertion links the concept, and the concept links no assertion.", command: "references/curate.md", test: (s, r) => !s.members.get(r.path)?.length },
+  { id: "assertion-no-concept", list: "assertions", label: "Claims in no topic", rule: "No topic links the claim, and the claim links no topic.", command: "references/curate.md", test: (s, r) => !s.conceptsOf.get(r.path)?.length },
+  { id: "concept-no-members", list: "concepts", label: "Topics with no claims", rule: "No claim links the topic, and the topic links no claim.", command: "references/curate.md", test: (s, r) => !s.members.get(r.path)?.length },
   { id: "source-no-recorded-date", list: "sources", label: "Sources with no recorded date", rule: "No date recorded in the source. A date in the file name does not count.", command: null, test: (s, r) => date(s, r).basis !== "recorded" },
   { id: "source-file-name-date", list: "sources", label: "Sources dated only by their file name", rule: "No recorded date, but the file name starts with a date, which places the source on the timeline.", command: null, sub: true, test: (s, r) => date(s, r).basis === "file" },
   { id: "source-undated", list: "sources", label: "Sources with no date at all", rule: "No recorded date and no date at the start of the file name, so the source is not on the timeline.", command: null, sub: true, test: (s, r) => date(s, r).basis === "none" },
   { id: "source-unreadable-date", list: "sources", label: "Sources with an unreadable recorded date", rule: "A date is recorded, but it cannot be read as a date.", command: null, sub: true, test: (s, r) => date(s, r).unreadable },
-  { id: "source-no-extraction", list: "sources", label: "Sources with no recorded extraction", rule: "No claims extracted yet.", command: "references/ingest.md", test: (_, r) => !(r as OSource).extractedAssertionIds?.length },
-  { id: "extraction-unresolved", list: "sources", label: "Extracted claims that match no assertion", rule: "A claim the source lists as extracted matches no assertion, or matches several. Counted per claim; the list shows the sources holding them.", command: "references/curate.md", test: (s, r) => s.extraction.get(r.path)!.unresolved.length > 0 },
-  { id: "confidence-other", list: "assertions", label: "Assertions with another stored confidence", rule: "Stored confidence is something other than validated, hypothesis, or guess.", command: "references/curate.md", test: (_, r) => !KNOWN_CONFIDENCE.includes((r as OAssertion).confidence ?? "") },
-  { id: "kind-conflict", list: "assertions", label: "Assertions recording two different kinds", rule: "Two different kinds are recorded; the first is shown.", command: "references/curate.md", test: (_, r) => kindConflict(r as OAssertion) },
+  { id: "source-no-extraction", list: "sources", label: "Sources with nothing extracted", rule: "The source records no claim extracted from it.", command: "references/ingest.md", test: (_, r) => !(r as OSource).extractedAssertionIds?.length },
+  { id: "extraction-unresolved", list: "sources", label: "Extracted claims that match nothing", rule: "A claim the source lists as extracted matches no claim here, or matches several.", command: "references/curate.md", test: (s, r) => s.extraction.get(r.path)!.unresolved.length > 0 },
+  { id: "confidence-other", list: "assertions", label: "Claims with another confidence", rule: "The recorded confidence is not validated, hypothesis or guess.", command: "references/curate.md", test: (_, r) => !KNOWN_CONFIDENCE.includes((r as OAssertion).confidence ?? "") },
+  { id: "kind-conflict", list: "assertions", label: "Claims recording two kinds", rule: "Two different kinds are recorded; the first is shown.", command: "references/curate.md", test: (_, r) => kindConflict(r as OAssertion) },
 ];
 const pool = (site: Site, list: GapDef["list"]): Root[] => ({ assertions: site.assertions, concepts: site.concepts, sources: site.sources })[list];
 

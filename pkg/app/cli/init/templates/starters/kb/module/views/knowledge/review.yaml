@@ -10,3 +10,4 @@ mount:
   order: 30
 params:
   - { name: tab, kind: string, default: gaps }
+  - { name: item, kind: string }

@@ -26,7 +26,7 @@ const CHECK_LABELS: Record<string, CheckLabel> = {
   PREMATURE_COMMITMENT: { short: "Chosen with open risk", sentence: "An option was chosen while a high-severity tension on it is still open." },
   CROSS_PRODUCT_LEAK: { short: "Crosses products", sentence: "A record references something outside its product's scope." },
   UNGROUNDED_DESIGN_NODE: { short: "Design lacks evidence", sentence: "A design record has no grounded claim behind it." },
-  UNVERIFIED_QUOTE: { short: "Quote does not match", sentence: "A cited passage does not match its source." },
+  UNVERIFIED_QUOTE: { short: "Quote not verified", sentence: "A cited passage has not been matched to its source." },
   UNSUPPORTED_LOCATOR_SCHEME: { short: "Passage can't be verified", sentence: "Some records cite passages in a form that cannot be checked." },
   DANGLING_RESOLUTION: { short: "Resolved but still open", sentence: "A decision resolves a risk that is still marked open." },
   CIRCULAR_GROUNDING: { short: "Decision rests on its risk", sentence: "A decision cites the same passage as the risk it resolves." },

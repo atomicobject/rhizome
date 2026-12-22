@@ -695,3 +695,42 @@
     height: auto;
   }
 }
+
+/* ---- A band's own request and page, at its end ---- */
+.rz-band-note:has(> .ak-band-end) {
+  margin-left: auto;
+}
+.rz-band-main:has(.ak-band-end) {
+  align-items: center;
+}
+.ak-band-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+}
+
+/* ---- Curation ---- */
+.ak-rank {
+  color: var(--text-faint);
+  font: 500 var(--fs-sm) / 20px var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.ak-raw {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ak-cover-key {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.ak-cover-key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+/* A note's own headings, inside a leaf that has its title already. */
+.rz-leaf .ak-claim :is(h1, h2, h3, h4) {
+  margin: 12px 0 4px;
+  font: 600 var(--fs-base) / 20px var(--font-sans);
+}

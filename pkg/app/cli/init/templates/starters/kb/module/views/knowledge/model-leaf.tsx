@@ -232,13 +232,19 @@ export const OpenRecord = ({ record }: { record: Named }) =>
   ) : null;
 
 /** A Markdown note the model names, on the leaf its own lists use. */
-function NoteLeaf({ record }: { record: Named }) {
+function NoteLeaf({ record, ...about }: { record: Named; facts?: LeafFact[]; ask?: ReactNode }) {
   const { site, query } = useSite();
   const path = String(record.path ?? record.ref?.notePath ?? "");
   return site?.byPath.has(path) ? (
-    <RecordLeaf path={path} site={site} />
+    <RecordLeaf path={path} site={site} {...about} />
   ) : (
-    <Leaf title={nameOf(record)} status={site ? undefined : sectionStatus(query)} what="this note">
+    <Leaf
+      title={nameOf(record)}
+      status={site ? undefined : sectionStatus(query)}
+      what="this note"
+      facts={about.facts}
+      actions={about.ask}
+    >
       {site && (
         <p className="ak-note">The knowledge base has no note at {path || "this address"}.</p>
       )}
@@ -254,6 +260,8 @@ export function ModelLeaf({
   actions,
   tasks,
   pick,
+  ask,
+  without = [],
   children,
 }: {
   snap: Snapshot;
@@ -266,14 +274,25 @@ export function ModelLeaf({
   tasks?: Task[];
   /** The list gathers records into one request. */
   pick?: boolean;
+  /** One request in place of all of the record's own. */
+  ask?: ReactNode;
+  /** Parts the list says better itself. */
+  without?: string[];
   children?: ReactNode;
 }) {
   const d = useDescription(snap, record);
   if (!d) {
     const shape = shapeOf(snap, record);
-    if (shape === "assertion" || shape === "concept") return <NoteLeaf record={record} />;
+    if (shape === "assertion" || shape === "concept")
+      return <NoteLeaf record={record} facts={facts} ask={ask} />;
     return (
-      <Leaf kind={kindOfRecord(snap, record)} title={nameOf(record)} sentence>
+      <Leaf
+        kind={kindOfRecord(snap, record)}
+        title={nameOf(record)}
+        sentence
+        facts={facts}
+        actions={ask}
+      >
         <p className="ak-note">
           Another record names this id, and the model has no record with it.
         </p>
@@ -300,7 +319,7 @@ export function ModelLeaf({
         <>
           <OpenRecord record={record} />
           {actions}
-          <Tasks id={d.id} title={d.title} tasks={tasks ?? d.tasks} pick={pick} />
+          {ask ?? <Tasks id={d.id} title={d.title} tasks={tasks ?? d.tasks} pick={pick} />}
         </>
       }
     >
@@ -311,12 +330,14 @@ export function ModelLeaf({
           title={d.kind === "Follow-up" ? "Where it was promised" : undefined}
         />
       )}
-      {d.parts.map((p) => (
-        <Section key={p.id} title={p.title} count={p.rows.length}>
-          <PartItems part={p} record={record} snap={snap} />
-        </Section>
-      ))}
-      <MoreTasks tasks={tasks ?? d.tasks} />
+      {d.parts
+        .filter((p) => !without.includes(p.id))
+        .map((p) => (
+          <Section key={p.id} title={p.title} count={p.rows.length}>
+            <PartItems part={p} record={record} snap={snap} />
+          </Section>
+        ))}
+      {!ask && <MoreTasks tasks={tasks ?? d.tasks} />}
     </Leaf>
   );
 }
