@@ -16,6 +16,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/paths"
+	"github.com/atomicobject/rhizome/pkg/vault/ignore"
 	"github.com/atomicobject/rhizome/pkg/vault/notediscovery"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
@@ -316,24 +317,34 @@ func inDiscoveryScope(path string, scopes []paths.RelPath) bool {
 }
 
 func discoveryWalk(ctx context.Context, selector Selector, candidates map[string]Candidate) fs.WalkDirFunc {
+	excluded := "" // the user-excluded directory being walked for system context notes
 	return func(abs string, entry fs.DirEntry, walkErr error) error {
+		if excluded != "" && abs != excluded && !strings.HasPrefix(abs, excluded+string(filepath.Separator)) {
+			excluded = ""
+		}
 		if walkErr != nil {
+			if excluded != "" {
+				return filepath.SkipDir
+			}
 			return walkErr
 		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if entry.IsDir() {
-			skip, err := selector.skipDirectory(abs, entry.Name())
+			skip, contextOnly, err := selector.directoryScope(abs, entry.Name())
 			if err != nil {
 				return err
 			}
 			if skip {
 				return filepath.SkipDir
 			}
+			if contextOnly && excluded == "" {
+				excluded = abs
+			}
 			return nil
 		}
-		if strings.HasPrefix(entry.Name(), ".") {
+		if strings.HasPrefix(entry.Name(), ".") || excluded != "" && entry.Name() != ignore.SystemContextFilename {
 			return nil
 		}
 		if entry.Type()&fs.ModeSymlink != 0 {

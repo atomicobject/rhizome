@@ -136,18 +136,25 @@ func (s Selector) traversalEligible(path paths.RelPath) bool {
 			return false
 		}
 	}
-	return hidden == "" || s.explicitlyIncludesFile(hidden, path.String())
+	return hidden == "" || s.explicitlyIncludesFile(hidden, path.String()) ||
+		ignore.IsSystemContextPath(path.String()) && s.explicitlyIncluded(hidden)
 }
 
-func (s Selector) skipDirectory(abs string, name string) (bool, error) {
+// directoryScope reports whether discovery skips a directory, or enters it only
+// for the system context notes that a user exclude does not hide.
+func (s Selector) directoryScope(abs string, name string) (skip, contextOnly bool, err error) {
 	rel, err := s.vaultPaths.RelStrict(filepath.Clean(abs))
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if abs != s.vaultPaths.Root() && (strings.HasPrefix(name, ".") && !s.explicitlyIncluded(rel.String()) || s.ignored[name]) {
-		return true, nil
+		return true, false, nil
 	}
-	return rel != "" && s.matcher.IsIgnoredShallow(rel.String(), true) && s.hard.IsIgnoredShallow(rel.String(), true), nil
+	if rel == "" || !s.matcher.IsIgnoredShallow(rel.String(), true) {
+		return false, false, nil
+	}
+	skip = s.hard.IsIgnoredShallow(rel.String(), true)
+	return skip, !skip, nil
 }
 
 // explicitlyIncluded reports whether an include names a path inside the hidden
