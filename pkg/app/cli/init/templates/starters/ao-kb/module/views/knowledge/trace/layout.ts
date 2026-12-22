@@ -15,7 +15,7 @@ export function columns(trace: Trace, up: number, down: number, expanded: Set<st
   for (let hop = up; hop >= 1; hop--)
     definitions.push({
       key: `u${hop}`,
-      title: `Upstream · hop ${hop}`,
+      title: `Upstream, hop ${hop}`,
       hop,
       all: [],
       shown: [],
@@ -34,7 +34,7 @@ export function columns(trace: Trace, up: number, down: number, expanded: Set<st
   for (let hop = 1; hop <= down; hop++)
     definitions.push({
       key: `d${hop}`,
-      title: `Downstream · hop ${hop}`,
+      title: `Downstream, hop ${hop}`,
       hop,
       all: [],
       shown: [],
