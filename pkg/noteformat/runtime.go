@@ -193,9 +193,9 @@ func (r Runtime) project(source AuthoredSource, linksOnly bool) (Projection, err
 	if !ok {
 		return Projection{}, fmt.Errorf("%w: %q", ErrProjectorUnavailable, descriptor.ID)
 	}
-	run := projector.Project
+	run, needsStructure := projector.Project, r.CanReadStructure(descriptor.ID)
 	if links, ok := projector.(LinkProjector); ok && linksOnly {
-		run = links.ProjectLinks
+		run, needsStructure = links.ProjectLinks, false
 	}
 	projection, err := run(source)
 	if err != nil {
@@ -210,7 +210,7 @@ func (r Runtime) project(source AuthoredSource, linksOnly bool) (Projection, err
 	if projection.Facts.Structure != nil && !r.CanReadStructure(descriptor.ID) {
 		return Projection{}, fmt.Errorf("%w: structure without structural_reading", ErrInvalidProjectionFacts)
 	}
-	if !linksOnly && projection.Status == ProjectionStatusCurrent && r.CanReadStructure(descriptor.ID) && projection.Facts.Structure == nil {
+	if needsStructure && projection.Status == ProjectionStatusCurrent && projection.Facts.Structure == nil {
 		return Projection{}, fmt.Errorf("%w: structural_reading result lacks root", ErrInvalidProjectionFacts)
 	}
 	if err := validateProjectionFacts(projection.Facts, len(source.content)); err != nil {

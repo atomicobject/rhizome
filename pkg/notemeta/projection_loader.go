@@ -46,25 +46,33 @@ func (i Indexer) readProjectedEntry(vaultDef obsidian.VaultDefinition, noteMgr o
 	return i.projectEntry(notePath, content, mtime)
 }
 
-// readNoteFile returns a note's content and modification time.
+// readNoteFile returns a note's content and modification time. A direct read or
+// stat that fails is repeated by the reader, which words the error. The stat
+// resolves the path again, because a link may have changed since the read.
 func readNoteFile(vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, resolveDisk func(string) (paths.AbsPath, bool), notePath string) (string, int64, error) {
-	if abs, ok := resolveDisk(notePath); ok {
-		// A failed read falls through, so the reader words the error.
-		if content, err := os.ReadFile(abs.String()); err == nil {
-			if info, err := os.Stat(abs.String()); err == nil {
-				return string(content), info.ModTime().Unix(), nil
-			}
-		}
-	}
-	content, err := noteMgr.GetContents(vaultDef, notePath)
+	content, err := readNoteContent(vaultDef, noteMgr, resolveDisk, notePath)
 	if err != nil {
 		return "", 0, fmt.Errorf("read note %s: %w", notePath, err)
+	}
+	if abs, ok := resolveDisk(notePath); ok {
+		if info, err := os.Stat(abs.String()); err == nil {
+			return content, info.ModTime().Unix(), nil
+		}
 	}
 	modTime, err := noteMgr.GetModTime(vaultDef, notePath)
 	if err != nil {
 		return "", 0, fmt.Errorf("stat note %s: %w", notePath, err)
 	}
 	return content, modTime.Unix(), nil
+}
+
+func readNoteContent(vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, resolveDisk func(string) (paths.AbsPath, bool), notePath string) (string, error) {
+	if abs, ok := resolveDisk(notePath); ok {
+		if content, err := os.ReadFile(abs.String()); err == nil {
+			return string(content), nil
+		}
+	}
+	return noteMgr.GetContents(vaultDef, notePath)
 }
 
 func (i Indexer) projectEntry(path, content string, mtime int64) (projectedNoteEntry, error) {

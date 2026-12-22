@@ -2,8 +2,10 @@ package notemeta
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
+	"sync/atomic"
 
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/paths"
@@ -45,15 +47,24 @@ func (i Indexer) BuildNoteLinkSources(ctx context.Context, vaultDef obsidian.Vau
 	}
 	notePaths = dedupeStrings(notePaths)
 	resolveDisk := diskNoteResolver(vaultDef, noteMgr)
+	var notCurrent atomic.Bool // reported after the batch, so an unreadable note is named first
 	sources, err := loadBounded(ctx, len(notePaths), func(index int) (NoteLinkSource, error) {
 		content, mtime, err := readNoteFile(vaultDef, noteMgr, resolveDisk, notePaths[index])
 		if err != nil {
 			return NoteLinkSource{}, err
 		}
-		return i.ProjectNoteLinkSource(notePaths[index], content, mtime)
+		source, err := i.ProjectNoteLinkSource(notePaths[index], content, mtime)
+		if errors.Is(err, ErrProjectionNotCurrent) {
+			notCurrent.Store(true)
+			return source, nil
+		}
+		return source, err
 	})
 	if err != nil {
 		return nil, err
+	}
+	if notCurrent.Load() {
+		return nil, ErrProjectionNotCurrent
 	}
 	sort.SliceStable(sources, func(left, right int) bool { return sources[left].Path < sources[right].Path })
 	return sources, nil

@@ -57,6 +57,11 @@ func (p Provider) Project(source noteformat.AuthoredSource) (noteformat.Projecti
 func (p Provider) ProjectLinks(source noteformat.AuthoredSource) (noteformat.Projection, error) {
 	content := string(source.Bytes())
 	frontmatter, diagnostics := projectFrontmatter(content)
+	for key := range frontmatter {
+		if strings.TrimSpace(key) == "" {
+			return p.Project(source) // Project's facts are invalid for such a note, and both must reject it.
+		}
+	}
 	return p.projection(linkReaderFacts(source.Path().String(), content, frontmatter), diagnostics)
 }
 
