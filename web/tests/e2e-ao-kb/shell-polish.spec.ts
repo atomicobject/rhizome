@@ -123,17 +123,24 @@ test("the sidebar's model records list only kinds that hold records", async ({ p
   ]);
 });
 
-test("at 728px the note's tools stay in the header line and the knowledge tables stack instead of clipping", async ({
+test("at 728px the note's pages and tools stay on screen and the knowledge tables stack instead of clipping", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 728, height: 900 });
   await page.goto("/notes?note=assertions%2Fclinic-patient-books-own-slot.md");
-  const row = page.locator(".notes-shell__tabs-row");
-  const view = row.getByRole("button", { name: "Assertion", exact: true });
+  // The page switch takes a line of its own at this width; Edit stays beside the tab.
+  const pages = page.locator(".ontology-pane__controls:visible");
+  const tabs = page.locator(".notes-shell__tabs-row");
+  const view = pages.getByRole("button", { name: "Assertion", exact: true });
+  const edit = tabs.getByRole("button", { name: "Edit", exact: true });
 
   await expect(view).toBeVisible();
+  await expect(edit).toBeVisible();
 
-  for (const control of [view, row.getByRole("button", { name: "Edit", exact: true })]) {
+  for (const [control, row] of [
+    [view, pages],
+    [edit, tabs],
+  ]) {
     const [box, bounds] = await Promise.all([control.boundingBox(), row.boundingBox()]);
 
     expect(box!.x + box!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width);
