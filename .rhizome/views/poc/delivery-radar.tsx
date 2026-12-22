@@ -168,7 +168,7 @@ function EffortLeaf({ effort, statuses }: { effort: Effort; statuses: EnumValueD
         { label: "Status", value: <StatusMark value={effort.status} values={statuses} /> },
         { label: "Owner", value: effort.owner && <NodeLink node={effort.owner.ref}>{effort.owner.title}</NodeLink> },
         {
-          label: "Governing specs",
+          label: "Governed by",
           count: effort.governingSpecs.length,
           value: effort.governingSpecs.length > 0 && (
             <ul>
