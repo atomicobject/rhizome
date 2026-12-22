@@ -289,7 +289,10 @@
   font-weight: 500;
 }
 
+/* The note gives way before the band's own name does. */
 .rz-band-note {
+  flex-shrink: 999;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
