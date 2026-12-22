@@ -49,7 +49,7 @@ test("unifies multi-tab sidebar chats with Agents and preserves continuity", asy
 
   // Switching to a new blank session leaves the first chat unselected on the dark rail chrome;
   // verify it keeps a transparent background (never light text on a light button surface).
-  await rail.getByRole("button", { name: "New session" }).click();
+  await rail.getByRole("button", { name: "New chat" }).click();
   const unselected = rail.locator(".agent-session:not(.is-active) .agent-session__open").first();
   await expect(unselected).toBeVisible();
   await expect(unselected).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");

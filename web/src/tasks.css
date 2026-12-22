@@ -133,14 +133,15 @@
   margin: 6px 0 0 -8px;
 }
 
-.task-snooze {
+/* A question in the foot of a leaf, with its answers. */
+.leaf-choice {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 2px;
 }
 
-.task-snooze > span {
+.leaf-choice > span {
   padding-inline: 8px 2px;
   color: var(--text-muted);
 }

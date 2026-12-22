@@ -109,7 +109,7 @@ export function ItemActions({
 
   if (snoozing) {
     return (
-      <span role="group" aria-label="Snooze for" className="task-snooze">
+      <span role="group" aria-label="Snooze for" className="leaf-choice">
         <span>Snooze for</span>
         {SNOOZES.map(([label, ms]) => (
           <LeafAction
