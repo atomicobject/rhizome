@@ -13,6 +13,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/harness"
 	"github.com/atomicobject/rhizome/pkg/harness/harnesstest"
 	"github.com/atomicobject/rhizome/pkg/harness/internal/command"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 	"github.com/stretchr/testify/require"
 )
 
@@ -41,7 +42,7 @@ func TestHandshakeAndTurnTranscript(t *testing.T) {
 	require.Len(t, writes, 4)
 	golden, err := os.ReadFile("testdata/handshake.golden.jsonl")
 	require.NoError(t, err)
-	goldenLines := strings.Split(strings.TrimSpace(string(golden)), "\n")
+	goldenLines := strings.Split(strings.TrimSpace(strings.ReplaceAll(string(golden), "RHIZOME_VERSION", version.Version)), "\n")
 	require.Len(t, goldenLines, len(writes))
 	for i := range writes {
 		require.JSONEq(t, goldenLines[i], writes[i])
