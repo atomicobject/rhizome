@@ -2814,6 +2814,98 @@ describe("OntologyNotePane", () => {
   });
 });
 
+it("offers a record's identifier to change while it is edited, and only then", () => {
+  const ref = { ref: "note.md#^T-1", kind: "EMBEDDED", notePath: "note.md", fragment: "^T-1" };
+
+  const field = {
+    name: "id",
+    kind: "INLINE_FIELD",
+    present: true,
+    status: {
+      dirty: false,
+      validation: { issueCount: 0 },
+      freshness: {},
+      session: {},
+      hasWarnings: false,
+    },
+    range: { start: 0, end: 7 },
+    valueRanges: [{ start: 4, end: 7 }],
+    values: ["T-1"],
+    sectionNodes: [],
+    capability: {
+      ownerRef: ref,
+      ownerType: "Task",
+      typeName: "String",
+      valueKind: "text",
+      list: false,
+      required: false,
+      enumValues: [],
+      enumOptions: [],
+      valueOrigin: "authored",
+      identifier: true,
+      preferredIdentifier: true,
+      displayImportance: "NORMAL" as const,
+      writeOperation: "setField",
+    },
+  };
+
+  const publicData: PublicNodeDetailData = {
+    node: {
+      ref,
+      nodeId: ref.ref,
+      nodeKind: "EMBEDDED",
+      path: ref.ref,
+      title: "Chart the harbor",
+      resolvedType: "Task",
+      locator: { sourceLocator: ref.ref, status: "linkable", exists: true, requiresFix: false },
+      localGraph: { nodes: [], edges: [], truncated: false },
+      workspace: {
+        ...publicWorkspaceDefaults,
+        fields: [],
+        sourceLinks: [],
+        collections: [],
+        relationGroups: [],
+        bodies: [
+          {
+            ref,
+            title: "Chart the harbor",
+            resolvedType: "Task",
+            locator: "EMBEDDED",
+            markdown: "Chart the harbor",
+            fields: [field],
+            collections: [],
+            blocks: [],
+          },
+        ],
+      },
+    },
+  };
+
+  const workspace = nodeWorkspaceFromPublicGraphQL(publicData, ref.ref);
+
+  const pane = (editing: boolean) => (
+    <OntologyNotePane
+      workspace={workspace}
+      editing={editing}
+      onStageOps={async () => {}}
+      onOpen={vi.fn()}
+      recordNote={{
+        workspace,
+        requested: null,
+        title: "Chart the harbor",
+        onSelect: vi.fn(),
+        onOpen: vi.fn(),
+      }}
+    />
+  );
+
+  const { rerender } = renderWithQueryClient(pane(false));
+  // The line above the title says it already.
+  expect(screen.queryByRole("textbox", { name: "id" })).toBeNull();
+  rerender(pane(true));
+  expect(screen.getByRole("textbox", { name: "id" })).toHaveValue("T-1");
+});
+
 describe("note body retention", () => {
   const section: RenderedSection = {
     id: "note.md#details",

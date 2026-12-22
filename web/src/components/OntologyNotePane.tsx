@@ -1623,7 +1623,7 @@ export function OntologyNotePane({
     const { identifier: id, status, version, lastUpdated, others } = identityPartition;
 
     // A note's own line has these, so its facts name the empty ones. A record's
-    // line has only its id.
+    // line has only its id, which it cannot edit.
     const fields = recordNote
       ? [
           status,
@@ -1631,7 +1631,9 @@ export function OntologyNotePane({
           ...others.filter((node) => node !== checkbox),
           version,
           lastUpdated,
-          ...(id && !hasValue(id) ? [id] : []),
+          ...(id && (!hasValue(id) || (editing && !effectiveFieldCapability(id).readOnlyReason))
+            ? [id]
+            : []),
         ]
       : [
           ...others,
