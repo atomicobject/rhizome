@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { queryKeys } from "../api/queryKeys";
 import { publicWorkspaceRef } from "../api/client";
 import type { JsonObject } from "../api/parse";
-import type { ViewCatalogEntry, ViewExecuteRequest } from "../api/types";
+import type { ViewCatalogEntry, ViewExecuteRequest, ViewTableRow } from "../api/types";
+import { recordId } from "../components/collectionRows";
 import { ConfiguredView } from "../components/ConfiguredView";
 import { viewErrorFromUnknown } from "./viewErrors";
 import { useValidationQuery, useViewExecutionQuery } from "../components/useNotesQueries";
@@ -194,6 +195,25 @@ export function NativeCollectionView({
     services.readLifecycle,
   );
 
+  // A link can name a record further down than the rows read so far, or one the reader's own
+  // filters hide. Only the record itself is read then, not the pages before it.
+  const { record } = location;
+  const holds = (row: ViewTableRow) => recordId(row) === record;
+
+  const lookup = useViewExecutionQuery(
+    definition.id,
+    {
+      variant,
+      group: { field: "none" },
+      // A record that is part of a note is found among the note's others.
+      filters: record ? [recordsFilter([record, record.split("#")[0]])] : [],
+      page: { offset: 0, first: 200 },
+    },
+    services.session,
+    active && record !== null && query.displayData?.rows.some(holds) === false,
+    services.readLifecycle,
+  );
+
   const validation = useValidationQuery(active);
 
   const scopes = useMemo(
@@ -236,7 +256,7 @@ export function NativeCollectionView({
       onOpenIssues={services.onOpenIssues}
       onStartEditing={services.onStartEditing}
       active={active}
-      location={location}
+      location={{ ...location, row: lookup.displayData?.rows.find(holds) }}
       context={context}
       preferenceSlot={preferenceSlot}
       notice={

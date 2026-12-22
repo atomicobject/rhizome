@@ -236,9 +236,11 @@ export function Ledger({
   const { select, back } = useLedgerKeys(root, sheet, selection, showLeaf);
 
   const selects = selection !== undefined;
-  const [store] = useState(() => createSelectedStore(selected));
+  // A link can open a record that has no row here yet.
+  const listed = selected !== undefined && selection?.ids.includes(selected) ? selected : undefined;
+  const [store] = useState(() => createSelectedStore(listed));
 
-  useLayoutEffect(() => store.set(selected), [store, selected]);
+  useLayoutEffect(() => store.set(listed), [store, listed]);
 
   const context = useMemo(
     () => ({ columns, selected: store, select: selects ? select : undefined, cards }),
