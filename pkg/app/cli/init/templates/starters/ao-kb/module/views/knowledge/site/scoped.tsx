@@ -91,10 +91,10 @@ export function ScopedPair({
           </NotEnough>
         ) : pair.map.missing === "no-concept" ? (
           <NotEnough>
-            This record's scope holds no topic, so there is nothing to place on the map.{" "}
-            <GapLink id="assertion-no-concept">Claims in no topic</GapLink> ·{" "}
+            This record's scope holds no topic, so there is nothing to place on the map. See the{" "}
+            <GapLink id="assertion-no-concept">claims in no topic</GapLink> or{" "}
             <ListLink view="ao-kb.overview" params={{ tab: "map" }}>
-              The KB's topic map
+              the KB's topic map
             </ListLink>
             .
           </NotEnough>
@@ -134,17 +134,20 @@ export function ScopedPair({
             </ListLink>
             .
           </NotEnough>
+        ) : !pair.strip.dated.length ? (
+          <NotEnough>
+            This record's scope holds no dated source to mark among the{" "}
+            {plural(pair.strip.datedInKb, "dated source")} in the KB.{undated}
+          </NotEnough>
         ) : (
           <>
-            {pair.strip.dated.length > 0 && (
-              <Strip site={site} dated={pair.strip.dated} ring={ring} />
-            )}
+            <Strip site={site} dated={pair.strip.dated} ring={ring} />
             <p className="rz-caption">
               Drawn against the {plural(pair.strip.datedInKb, "dated source")} in the KB;{" "}
               {plural(pair.strip.dated.length, "dated source")} in this record's scope{" "}
               {pair.strip.dated.length === 1 ? "is" : "are"} marked and the rest are faint.{undated}
             </p>
-            {pair.strip.dated.length > 0 && <MarkLegend />}
+            <MarkLegend />
           </>
         )}
       </Section>
