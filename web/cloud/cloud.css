@@ -8,7 +8,8 @@ body,
   background: var(--chrome-top);
   color: var(--chrome-text);
   position: relative;
-  z-index: 3;
+  /* Its account menu opens over the page's header. */
+  z-index: 6;
 }
 .bar,
 .line,
@@ -22,12 +23,9 @@ body,
   display: flex;
   align-items: center;
 }
-.bar,
-.cloud {
+.bar {
   max-width: 940px;
   margin: auto;
-}
-.bar {
   gap: var(--sp-4);
   height: 50px;
   padding: 0 var(--gutter);
@@ -110,22 +108,41 @@ body,
 .choices button:hover {
   background: var(--surface-sunk);
 }
-.cloud.workspace-home {
-  container-type: inline-size;
-  height: auto;
-  min-height: 580px;
-  overflow: visible;
+/* The library reads in one 940px column on a sheet that runs to the edges. */
+.cloud {
+  --ledger-max: 940px;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - 50px);
   background: var(--surface);
 }
-.cloud .view-header__title-row {
-  padding-right: var(--gutter);
+.cloud:not(.reading) .view-header {
+  --view-header-inset: max(0px, (100% - 940px) / 2);
+}
+.library {
+  flex: 1;
+  background: var(--sheet);
+}
+/* The page scrolls, not the list, so its heads stick to the page and a menu may leave its row. */
+.cloud :is(.rz-ledger, .rz-sheet) {
+  --ledger-height: auto;
+  overflow: visible;
+}
+.library .rz-grid {
+  padding-right: calc(16px + var(--gut));
+}
+.library .rz-cell:has(> .popup) {
+  overflow: visible;
+}
+.library .rz-row:has(.choices) {
+  z-index: 5;
 }
 .line {
   justify-content: space-between;
   gap: 10px;
 }
 .filters {
-  margin-bottom: var(--sp-7);
+  padding: 12px max(16px, (100% - 940px) / 2 + 16px) 12px max(20px, (100% - 940px) / 2 + 20px);
 }
 .filters .segmented button {
   display: flex;
@@ -153,51 +170,20 @@ body,
   width: 100%;
   font-weight: 400;
 }
-.library .workspace-home__row:hover,
-.repo-list .workspace-home__row:hover {
-  background: var(--bg-tint);
-}
-.library .workspace-home__sym {
-  align-self: center;
-  margin-top: 0;
-}
-.mark .workspace-home__glyph {
-  width: 36px;
-  height: 36px;
-  background: color-mix(in srgb, currentColor 11%, var(--surface));
-  color: inherit;
-}
-.mark {
-  display: flex;
-}
 .tone-0 {
-  color: var(--wh-tone-0);
+  color: var(--type-1);
 }
 .tone-1 {
-  color: var(--wh-tone-1);
+  color: var(--type-2);
 }
 .tone-2 {
-  color: var(--wh-tone-2);
+  color: var(--type-3);
 }
 .tone-3 {
-  color: var(--wh-tone-3);
+  color: var(--type-4);
 }
 .tone-4 {
-  color: var(--wh-tone-4);
-}
-
-.path {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.library .workspace-home__row:last-child:has(.choices) .choices {
-  bottom: 32px;
-  top: auto;
-}
-.library .workspace-home__row:has(.choices) {
-  z-index: 2;
+  color: var(--type-5);
 }
 .menu-btn.button {
   padding: 0 6px;
@@ -206,13 +192,6 @@ body,
   width: 18px;
   height: 18px;
 }
-.dense .workspace-home__row {
-  padding: 8px 0;
-}
-.dense .workspace-home__detail,
-.dense .workspace-home__sym {
-  display: none;
-}
 .login,
 .empty {
   text-align: center;
@@ -220,14 +199,14 @@ body,
   padding: 54px 0;
 }
 .login {
-  margin: auto;
+  margin: 0 auto;
   max-width: 350px;
   padding: 100px 16px;
 }
 .login p {
   margin: 12px 0 24px;
 }
-.cloud h2:not(.appearance-menu__heading) {
+:is(.login, .sheet) h2:not(.appearance-menu__heading) {
   font-size: var(--fs-xl);
   color: var(--text);
 }
@@ -272,13 +251,12 @@ dialog.sheet::backdrop {
   margin-bottom: 14px;
 }
 .repo-list {
+  --gutter: 12px;
   max-height: 300px;
   overflow: auto;
   scrollbar-width: thin;
-  border-bottom: 1px solid var(--border);
-}
-.repo-list .workspace-home__sym {
-  align-self: center;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-md);
 }
 .owner {
   color: var(--text-muted);
@@ -324,34 +302,18 @@ dialog.sheet::backdrop {
   border-top: 1px solid var(--border);
 }
 @media (max-width: 610px) {
-  .branch {
-    margin-right: 4px;
-  }
-  .library .workspace-home__edge {
-    gap: 4px;
-  }
-  .cloud .workspace-home__row {
-    gap: 9px;
-  }
   .choices {
     min-width: 164px;
   }
-  .bar,
-  .cloud {
+  .bar {
     --gutter: 15px;
   }
   .username,
   .filters .segmented {
     display: none;
   }
-  .library .workspace-home__row.is-lg .workspace-home__name {
-    font-size: var(--fs-base);
-  }
 }
 @media (max-width: 510px) {
-  .path {
-    font-size: var(--fs-xs);
-  }
   .picker {
     align-items: stretch;
     flex-direction: column;
@@ -366,10 +328,6 @@ dialog.sheet::backdrop {
   .sheet {
     padding: 16px;
   }
-  .mark .workspace-home__glyph {
-    width: 30px;
-    height: 30px;
-  }
   .brand img {
     width: 86px;
   }
@@ -377,13 +335,8 @@ dialog.sheet::backdrop {
     padding-left: 8px;
   }
 }
-.library .workspace-home__name,
 dialog strong {
   overflow-wrap: anywhere;
-}
-.vault-reader article h2 {
-  font: 900 var(--fs-2xl)/1.18 var(--font-display);
-  letter-spacing: -0.015em;
 }
 .switch {
   display: flex;
@@ -438,8 +391,9 @@ dialog strong {
   color: var(--text-muted);
   font-size: var(--fs-sm);
 }
-.branch {
-  width: min(25vw, 210px);
+.branch > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .branch svg {
   flex: none;

@@ -1,4 +1,4 @@
-import { FileText, Network } from "lucide-react";
+import { Network } from "lucide-react";
 import {
   lazy,
   Suspense,
@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -24,10 +25,18 @@ import { ErrorBoundary } from "../src/components/ErrorBoundary";
 import { tabKeyTarget, trapTab } from "../src/components/focusManagement";
 import { buildTypeColors, type GraphScope } from "../src/components/graphViewShared";
 import { PSEUDO_TYPE_ALL } from "../src/components/notesRoute";
-import { RelationArrow } from "../src/components/body/RelationArrow";
-import { Glyph, ICON, Row } from "../src/components/WorkspaceHomeParts";
-import { useTypePalette } from "../src/lib/typeAccent";
+import { InfoBand } from "../src/components/body/NoteInfoRows";
+import {
+  Empty,
+  Ledger,
+  Mark,
+  Row,
+  type LedgerColumn,
+  type SectionStatus,
+} from "../src/components/ledger";
+import { typeAccentColor, useTypePalette } from "../src/lib/typeAccent";
 import type { Note } from "./api";
+import { ICON } from "./parts";
 
 const GraphView = lazy(() =>
   import("../src/components/GraphView").then((module) => ({ default: module.GraphView })),
@@ -60,6 +69,9 @@ export function label(note: Note & { title?: string }) {
   return note.title || note.path.split("/").pop() || note.path;
 }
 
+/** The sidebar group a note is in. */
+export const collectionOf = (note: Entry) => note.collection || "Notes";
+
 /** Build the desktop OntologySummaryResponse consumed by NotesLeftRail. */
 export function buildCloudSummary(
   notes: Entry[],
@@ -70,7 +82,7 @@ export function buildCloudSummary(
   const counts = new Map<string, number>();
 
   for (const note of notes) {
-    const name = note.collection || "Notes";
+    const name = collectionOf(note);
     counts.set(name, (counts.get(name) ?? 0) + 1);
   }
 
@@ -228,140 +240,117 @@ export function CloudVaultGraph({
   );
 }
 
-/** Note listing rendered with desktop WorkspaceHomeParts rows. */
+const [NOTE, PATH, COLLECTION, LINKS]: LedgerColumn[] = [
+  { label: "Note" },
+  { label: "Path", width: "minmax(0, 0.8fr)" },
+  { label: "Collection", width: "148px", narrow: "hide" },
+  { label: "Links", width: "52px", align: "end" },
+];
+
+/** The vault's notes, or one collection's, as a Ledger. */
 export function CloudNoteList({
   notes,
+  collection,
+  status,
   open,
   limit,
   onShowMore,
 }: {
   notes: Entry[];
+  collection: string;
+  status: SectionStatus;
   open: Open;
   limit: number;
   onShowMore: () => void;
 }) {
+  const all = collection === PSEUDO_TYPE_ALL;
+
   return (
-    <>
-      <ul className="workspace-home__list cloud-note-list">
-        {notes.slice(0, limit).map((note) => {
-          const linkCount = note.links.length;
+    <Ledger
+      label={all ? "All notes" : collection}
+      columns={all ? [NOTE, PATH, COLLECTION, LINKS] : [NOTE, PATH, LINKS]}
+      status={status}
+      what="notes"
+    >
+      {notes.slice(0, limit).map((note) => {
+        const name = collectionOf(note);
 
-          const detail = [
-            note.path,
-            note.collection,
-            linkCount ? `${linkCount} ${linkCount === 1 ? "link" : "links"}` : "",
-          ]
-            .filter(Boolean)
-            .join(" · ");
-
-          return (
-            <Row
-              key={note.handle}
-              symbol={<Glyph icon={FileText} />}
-              title={label(note)}
-              detail={detail}
-              hint={note.path}
-              onOpen={(event) => open(note, { beside: Boolean(event.metaKey || event.ctrlKey) })}
-            />
-          );
-        })}
-      </ul>
-      {notes.length > limit && (
-        <button type="button" className="button cloud-note-list__more" onClick={onShowMore}>
-          Show more ({notes.length - limit} remaining)
-        </button>
+        return (
+          <Row
+            key={note.handle}
+            id={note.handle}
+            mark={<Mark kind="type" color={typeAccentColor(name)} label={name} />}
+            title={label(note)}
+            onOpen={(options) => open(note, options)}
+          >
+            {[
+              <code key="path" title={note.path}>
+                {note.path}
+              </code>,
+              ...(all ? [name] : []),
+              note.links.length || "",
+            ]}
+          </Row>
+        );
+      })}
+      {notes.length === 0 && (
+        <Empty title="No notes to list yet">Search for a note to read it here.</Empty>
       )}
-    </>
+      {notes.length > limit && (
+        <div key="more" role="row" className="ledger-more rz-grid">
+          <div role="cell">
+            <button type="button" className="rz-text-button" onClick={onShowMore}>
+              Show more ({notes.length - limit} remaining)
+            </button>
+          </div>
+        </div>
+      )}
+    </Ledger>
   );
 }
 
-export type NoteConnections = {
-  outgoing: Entry[];
-  incoming: Entry[];
-  rows: Array<{ entry: Entry; direction: "outgoing" | "incoming" | "both" }>;
-};
+type NoteConnections = { outgoing: Entry[]; incoming: Entry[] };
 
-export function noteConnections(notes: Entry[], handle: string): NoteConnections {
+function noteConnections(notes: Entry[], handle: string): NoteConnections {
   const source = notes.find((n) => n.handle === handle);
-  const outSet = new Set(source?.links ?? []);
-  const outgoing = notes.filter((n) => n.handle !== handle && outSet.has(n.handle));
-  const incoming = notes.filter((n) => n.handle !== handle && n.links.includes(handle));
-  const inSet = new Set(incoming.map((n) => n.handle));
+  const linked = new Set(source?.links ?? []);
 
-  const seen = new Set<string>();
-  const rows: NoteConnections["rows"] = [];
-
-  for (const entry of [...outgoing, ...incoming]) {
-    if (seen.has(entry.handle)) continue;
-    seen.add(entry.handle);
-    const out = outSet.has(entry.handle);
-    const inc = inSet.has(entry.handle);
-    rows.push({ entry, direction: out && inc ? "both" : out ? "outgoing" : "incoming" });
-  }
-
-  return { outgoing, incoming, rows };
+  return {
+    outgoing: notes.filter((n) => n.handle !== handle && linked.has(n.handle)),
+    incoming: notes.filter((n) => n.handle !== handle && n.links.includes(handle)),
+  };
 }
 
-const DIRECTION_LABEL = {
-  outgoing: "Links to",
-  incoming: "Links here",
-  both: "Linked both ways",
-} as const;
-
-function CloudInfoSection({
-  title,
-  items,
-  direction,
-  open,
-}: {
-  title: string;
-  items: Array<{ entry: Entry; direction: "outgoing" | "incoming" | "both" }>;
-  direction?: boolean;
-  open: Open;
-}) {
+function CloudInfoBand({ title, items, open }: { title: string; items: Entry[]; open: Open }) {
   if (items.length === 0) return null;
 
   return (
-    <section className="ontology-sidebar-context__group">
-      <h3>
-        {title}
-        <span className="ontology-sidebar-context__count num">{items.length}</span>
-      </h3>
-      <div className="rail-bucket">
-        <ul>
-          {items.map(({ entry, direction: dir }) => (
-            <li key={entry.handle} className="rail-row">
-              {direction && (
-                <span
-                  className={`rail-row__dir rail-row__dir--${dir}`}
-                  role="img"
-                  aria-label={DIRECTION_LABEL[dir]}
-                  title={DIRECTION_LABEL[dir]}
-                >
-                  <RelationArrow direction={dir} />
-                </span>
-              )}
+    <InfoBand title={title} count={items.length}>
+      <ul>
+        {items.map((entry) => (
+          <li key={entry.handle} className="note-info__row">
+            <i aria-hidden="true" style={{ background: typeAccentColor(collectionOf(entry)) }} />
+            <div>
               <button
                 type="button"
-                className="link-quiet link-title"
+                className="note-info__title"
                 title={entry.path}
                 onClick={(event) => open(entry, { beside: event.metaKey || event.ctrlKey })}
               >
                 {label(entry)}
               </button>
-              {entry.collection && <span className="rail-row__type">{entry.collection}</span>}
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
+              {entry.collection && <span className="note-info__detail">{entry.collection}</span>}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </InfoBand>
   );
 }
 
 /** Build a read-only NodeWorkspace for desktop's OntologyLocalGraph. */
 function buildLocalGraphWorkspace(source: Entry, connections: NoteConnections): NodeWorkspace {
-  const neighborEntries = connections.rows.map((r) => r.entry);
-  const allEntries = [source, ...neighborEntries];
+  const allEntries = [...new Set([source, ...connections.outgoing, ...connections.incoming])];
   const nodeIds = allEntries.map((e) => e.handle);
 
   const readOnlyCaps = {
@@ -465,6 +454,10 @@ const RIGHT_TABS: Array<{ id: RightTab; label: string }> = [
   { id: "outline", label: "Outline" },
   { id: "graph", label: "Graph" },
 ];
+
+const outlineIndent = ({ level }: OutlineHeading): CSSProperties & { "--info-inset": string } => ({
+  "--info-inset": `${18 + Math.max(0, level - 2) * 16}px`,
+});
 
 /** Desktop NotesRightRail counterpart for Cloud notes: Info, Outline, and Local Graph. */
 export function CloudRightPane({
@@ -607,34 +600,14 @@ export function CloudRightPane({
           hidden={activeTab !== "info"}
         >
           {activeTab === "info" && (
-            <section className="ontology-sidebar-info note-info">
-              <div className="ontology-sidebar-info__meta">
-                <section className="ontology-sidebar-context" aria-label="Focused note context">
-                  <CloudInfoSection
-                    title="Links"
-                    items={connections.outgoing.map((entry) => ({
-                      entry,
-                      direction: "outgoing" as const,
-                    }))}
-                    direction
-                    open={onOpen}
-                  />
-                  <CloudInfoSection
-                    title="Backlinks"
-                    items={connections.incoming.map((entry) => ({
-                      entry,
-                      direction: "incoming" as const,
-                    }))}
-                    direction
-                    open={onOpen}
-                  />
-                </section>
-                {connections.rows.length === 0 && (
-                  <p className="ontology-sidebar-context__empty ontology-sidebar-context__empty--panel">
-                    No links or backlinks for this note in this revision.
-                  </p>
-                )}
-              </div>
+            <section className="note-info" aria-label="Focused note context">
+              <CloudInfoBand title="Links" items={connections.outgoing} open={onOpen} />
+              <CloudInfoBand title="Backlinks" items={connections.incoming} open={onOpen} />
+              {connections.outgoing.length + connections.incoming.length === 0 && (
+                <p className="note-info__none">
+                  No links or backlinks for this note in this revision.
+                </p>
+              )}
             </section>
           )}
         </div>
@@ -645,27 +618,25 @@ export function CloudRightPane({
           hidden={activeTab !== "outline"}
         >
           {activeTab === "outline" && (
-            <section className="notes-right-rail__outline" aria-label="Note outline">
+            <section className="note-info" aria-label="Note outline">
               {headings.length === 0 ? (
-                <p className="ontology-muted">No headings in this note.</p>
+                <p className="note-info__none">No headings in this note.</p>
               ) : (
                 <ul className="ontology-outline">
                   {headings.map((heading) => (
                     <li
                       key={heading.id}
-                      className={`ontology-outline__node ontology-outline__node--h${heading.level}`}
+                      className="ontology-outline__row"
+                      style={outlineIndent(heading)}
                     >
-                      <div className="ontology-outline__row">
-                        <span className="ontology-outline__toggle-placeholder" aria-hidden="true" />
-                        <button
-                          type="button"
-                          className="ontology-outline__title"
-                          title={heading.title}
-                          onClick={() => onJumpHeading(heading.id)}
-                        >
-                          {heading.title}
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        className="ontology-outline__title"
+                        title={heading.title}
+                        onClick={() => onJumpHeading(heading.id)}
+                      >
+                        {heading.title}
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -709,7 +680,7 @@ export function CloudRightPane({
   );
 }
 
-/** Compact inline Links/Backlinks section shown below a note when the right pane is closed. */
+/** The same links beside the note's text, or under it on a narrow page, while the right pane is closed. */
 export function CloudInlineConnections({
   notes,
   handle,
@@ -724,19 +695,11 @@ export function CloudInlineConnections({
   if (outgoing.length === 0 && incoming.length === 0) return null;
 
   return (
-    <div className="cloud-inline-connections">
-      <CloudInfoSection
-        title="Links"
-        items={outgoing.map((entry) => ({ entry, direction: "outgoing" as const }))}
-        direction
-        open={open}
-      />
-      <CloudInfoSection
-        title="Backlinks"
-        items={incoming.map((entry) => ({ entry, direction: "incoming" as const }))}
-        direction
-        open={open}
-      />
+    <div className="note-page__aside cloud-inline-connections">
+      <div className="note-info">
+        <CloudInfoBand title="Links" items={outgoing} open={open} />
+        <CloudInfoBand title="Backlinks" items={incoming} open={open} />
+      </div>
     </div>
   );
 }
