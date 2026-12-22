@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export type LedgerSelection = {
   /** The list's order, as J and K move through it. */
@@ -62,6 +62,13 @@ export function useLedgerSelection({
   // The record last open, the list it was in, and the last choice found in a list.
   const last = useRef<{ id?: string; ids: readonly string[]; chosen?: string }>({ ids: [] });
 
+  // A report that waited starts from the page as it is by then, not as it was at the choice.
+  const latest = useRef({ ids, onChange });
+
+  useLayoutEffect(() => {
+    latest.current = { ids, onChange };
+  });
+
   let chosen = state.chosen;
 
   if (value !== state.value) {
@@ -114,9 +121,12 @@ export function useLedgerSelection({
 
     pending.send = () => {
       pending.send = undefined;
+
+      // The page may have gone to another list, which has no such record.
+      if (id !== null && ids.includes(id) && !latest.current.ids.includes(id)) return;
       pending.at = Date.now();
       reported.current.push(id);
-      onChange(id, { replace });
+      latest.current.onChange?.(id, { replace });
     };
 
     const wait = replace ? pending.at + REPORT_MS - Date.now() : 0;

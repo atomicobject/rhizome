@@ -533,6 +533,34 @@ describe("TasksWorkspace", () => {
     expect(await screen.findByText("This run recorded nothing.")).toBeVisible();
   });
 
+  it.each([
+    ["click", () => openTab(/Conversation/)],
+    [
+      "arrow key",
+      () => fireEvent.keyDown(screen.getByRole("tab", { name: "Runs" }), { key: "ArrowRight" }),
+    ],
+  ])("keeps the tab opened by %s while the second of two quick runs waits", async (_, openIt) => {
+    const [first, second] = runsFixture(NOW).slice(3);
+
+    for (const run of [first!, second!])
+      http.json("GET", `/api/tasks/runs/${run.id}`, { run, events: [], next: 0 });
+    open("/tasks/docs-drift");
+    render(<TasksWorkspace />);
+
+    const history = await screen.findByRole("table", { name: "Run history" });
+    await waitFor(() => expect(records(history)).toHaveLength(6));
+    fireEvent.click(within(records(history)[3]!).getByRole("link"));
+    fireEvent.click(within(records(history)[4]!).getByRole("link"));
+    openIt();
+    expect(window.location.pathname).toContain(first!.id);
+
+    await waitFor(() => expect(window.location.pathname).toContain(second!.id));
+    expect(screen.getByRole("tab", { name: /Conversation/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
   it("pins a Claude run's result and keeps every block collapsed until opened", async () => {
     open(`/tasks/docs-drift/runs/${RUN_ID}`);
     render(<TasksWorkspace />);

@@ -148,7 +148,10 @@ function useRunSelection({
 
       // An old record without an ID has no address, so only this page holds the choice.
       if (key === null || run?.id)
-        navigateTasks({ task, run: run?.id }, { ...options, from: fromRuns ? "runs" : undefined });
+        navigateTasks(
+          { task, run: run?.id, view: location.view },
+          { ...options, from: fromRuns ? "runs" : undefined },
+        );
     },
   });
 }
