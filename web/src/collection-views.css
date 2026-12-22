@@ -376,6 +376,12 @@
   opacity: 0;
 }
 
+/* The last value shares its end with the row's own action, so its pencil stands before that. */
+.configured-view__row .rz-cell:has(+ .rz-row-actions) .configured-view__relation-edit {
+  z-index: 2;
+  right: 28px;
+}
+
 .configured-view__row .rz-cell:hover .configured-view__relation-edit,
 .configured-view__row .rz-cell .configured-view__relation-edit:focus-visible {
   opacity: 1;

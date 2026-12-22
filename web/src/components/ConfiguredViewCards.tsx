@@ -2,7 +2,7 @@ import { type CSSProperties, type KeyboardEvent, type ReactNode, useMemo, useSta
 
 import type { ViewTableRow } from "../api/types";
 import { moveByPlace } from "./cardPlaces";
-import { eventTarget, reorderHandlers } from "./collectionHandlers";
+import { doubleClicked, reorderHandlers } from "./collectionHandlers";
 import type { CollectionProps } from "./collectionProps";
 import { configuredTableRowKey } from "./ConfiguredTableCell";
 import { fieldValue } from "./ConfiguredTableCellHelpers";
@@ -87,9 +87,9 @@ export function ConfiguredViewCards(props: CollectionProps) {
       style={style}
       {...drag}
       onDoubleClick={(event) => {
-        const { target, entry: at } = eventTarget(entries, event);
+        const at = doubleClicked(entries, event);
 
-        if (at && target?.closest(".rz-row-title")) props.onOpenRow(at.row);
+        if (at) props.onOpenRow(at.row);
       }}
       onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
         if (!moveByKey(event)) moveByPlace(event, selection.select);

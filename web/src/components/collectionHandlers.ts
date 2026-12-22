@@ -1,7 +1,8 @@
-import type { DragEvent, KeyboardEvent } from "react";
+import type { DragEvent, KeyboardEvent, MouseEvent } from "react";
 
 import type { CollectionEntry } from "./collectionRows";
 import { focusRecord } from "./focusManagement";
+import { isNarrow } from "./ledger/ledgerKeys";
 import { entryAt } from "./useCollectionSelection";
 import { reorderDelta, type ViewReorder } from "./useViewReorder";
 
@@ -17,6 +18,19 @@ export function eventTarget(
     entry: entryAt(entries, target),
     row: target?.closest<HTMLElement>("[data-row]") ?? null,
   };
+}
+
+/**
+ * The record a double-click opens in full. On a narrow page the first tap has
+ * already shown it over the list, so a second one is a tap made after Back.
+ */
+export function doubleClicked(
+  entries: ReadonlyMap<string, CollectionEntry>,
+  event: MouseEvent<HTMLElement>,
+) {
+  const { target, entry } = eventTarget(entries, event);
+
+  return target?.closest(".rz-row-title") && !isNarrow(event.currentTarget) ? entry : undefined;
 }
 
 /**

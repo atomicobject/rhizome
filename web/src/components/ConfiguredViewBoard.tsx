@@ -12,7 +12,7 @@ import type { OntologyEditOp, ViewTableRow } from "../api/types";
 import { type BoardDensity, defaultBoardDensity } from "./BoardDensityControl";
 import { type BoardColumn, type BoardLane, boardLanes, placeStagedCards } from "./boardLayout";
 import { moveByPlace } from "./cardPlaces";
-import { eventTarget, reorderHandlers } from "./collectionHandlers";
+import { doubleClicked, eventTarget, reorderHandlers } from "./collectionHandlers";
 import type { CollectionProps } from "./collectionProps";
 import { collectionEntries, recordId } from "./collectionRows";
 import { configuredTableRowKey } from "./ConfiguredTableCell";
@@ -432,9 +432,9 @@ export function ConfiguredViewBoard(props: Props) {
       style={style}
       {...dragHandlers}
       onDoubleClick={(event) => {
-        const { target, entry } = eventTarget(entries, event);
+        const entry = doubleClicked(entries, event);
 
-        if (entry && target?.closest(".rz-row-title")) props.onOpenRow(entry.row);
+        if (entry) props.onOpenRow(entry.row);
       }}
       onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
         const { target, entry } = eventTarget(entries, event);

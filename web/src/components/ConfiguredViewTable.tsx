@@ -1,6 +1,6 @@
 import {
   type KeyboardEvent,
-  type MouseEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   useEffect,
   useMemo,
@@ -9,7 +9,7 @@ import {
 
 import type { TypeProfile, ViewFieldCapability, ViewTableColumn, ViewTableRow } from "../api/types";
 import { changedFields, changedFieldsByKey } from "../staging/stagedState";
-import { eventTarget, reorderHandlers } from "./collectionHandlers";
+import { doubleClicked, eventTarget, reorderHandlers } from "./collectionHandlers";
 import type { CollectionProps } from "./collectionProps";
 import type { CollectionEntry } from "./collectionRows";
 import { configuredTableRowKey } from "./ConfiguredTableCell";
@@ -473,6 +473,13 @@ export function ConfiguredViewTable(props: Props) {
   );
 }
 
+/** The title of the row whose value was clicked. Values sit above the row's own target, for their tooltips. */
+const titleOfValue = (target: Element | null) =>
+  target?.closest(".rz-cell") &&
+  !target.closest("a, button, input, select, textarea, label, .field-editor")
+    ? target.closest("[data-row]")?.querySelector(".rz-row-title")
+    : null;
+
 /**
  * The list's own gestures, on one element for every row: checks, ranges,
  * moves between cells, reordering, and a double-click that opens a record.
@@ -497,14 +504,23 @@ function listHandlers({
 
   return {
     ...drag,
-    onMouseDown: (event: MouseEvent) => {
+    onMouseDown: (event: ReactMouseEvent) => {
       // Shift extends a range here, not the text selection.
       if (event.shiftKey && eventTarget(entries, event).entry) event.preventDefault();
     },
-    onClick: (event: MouseEvent) => {
+    onClick: (event: ReactMouseEvent) => {
       const { target, entry } = eventTarget(entries, event);
 
       if (!entry) return;
+      const title = titleOfValue(target);
+
+      // The title's own click selects, opens beside, or extends a range.
+      if (title) {
+        title.dispatchEvent(new MouseEvent("click", event.nativeEvent));
+
+        return;
+      }
+
       const check = target?.matches("[data-row-select]");
 
       if (!check && !(event.shiftKey && target?.closest(".rz-row-title"))) return;
@@ -513,10 +529,18 @@ function listHandlers({
       if (!check) event.preventDefault();
       checks.toggle(entry.id, event.shiftKey);
     },
-    onDoubleClick: (event: MouseEvent) => {
-      const { target, entry } = eventTarget(entries, event);
+    onDoubleClick: (event: ReactMouseEvent<HTMLElement>) => {
+      const title = titleOfValue(eventTarget(entries, event).target);
 
-      if (entry && !event.shiftKey && target?.closest(".rz-row-title")) onOpenRow(entry.row);
+      if (title) {
+        title.dispatchEvent(new MouseEvent("dblclick", event.nativeEvent));
+
+        return;
+      }
+
+      const entry = doubleClicked(entries, event);
+
+      if (entry && !event.shiftKey) onOpenRow(entry.row);
     },
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
       const { target, entry, row } = eventTarget(entries, event);

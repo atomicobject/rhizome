@@ -178,6 +178,45 @@ describe("ConfiguredView shell interactions", () => {
     expect(onOpenRow).toHaveBeenLastCalledWith(rows[0]);
   });
 
+  it("takes a click on a value as a click on its row", () => {
+    const onOpenRow = vi.fn();
+
+    renderConfiguredView({
+      onOpenRow,
+      execution: response({
+        rows: rows.map((row) => ({ ...row, fields: { area: `${row.title} dock` } })),
+        columns: [
+          { field: "title", label: "Title" },
+          { field: "area", label: "Area" },
+        ],
+      }),
+    });
+
+    const value = inSheet().getByText("Bravo dock");
+    fireEvent.click(value);
+    expect(rowTitle("Bravo")).toHaveAttribute("aria-current", "true");
+    expect(onOpenRow).not.toHaveBeenCalled();
+
+    fireEvent.click(value, { metaKey: true });
+    expect(onOpenRow).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: "Bravo" }),
+      "beside",
+    );
+
+    fireEvent.click(inSheet().getByText("Alpha dock"), { shiftKey: true });
+    expect(inSheet().getByRole("checkbox", { name: "Select Alpha" })).toBeChecked();
+
+    fireEvent.doubleClick(value);
+    expect(onOpenRow).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Bravo" }));
+
+    // On a phone the first tap covers the list, so a quick tap after Back is not a double-click.
+    onOpenRow.mockClear();
+    const width = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(390);
+    fireEvent.doubleClick(value);
+    width.mockRestore();
+    expect(onOpenRow).not.toHaveBeenCalled();
+  });
+
   it("uses a semantic title column when an identifier comes first", () => {
     const onOpenRow = vi.fn();
 
