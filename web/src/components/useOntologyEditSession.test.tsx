@@ -193,6 +193,59 @@ describe("useOntologyEditSession", () => {
     expect(http.count("POST", "/api/v1/edit-sessions/edit-1/commit")).toBe(1);
   });
 
+  it.each(["reopen", "replace"])(
+    "accepts a moved item's %s under its original operation ID",
+    async (action) => {
+      const first = {
+        ...setField(action === "reopen" ? "true" : "high"),
+        field: action === "reopen" ? "done" : "priority",
+        id: "bravo-73",
+        nodeId: "notes/a.md#item-73",
+      };
+
+      const canonical = { ...first, structuralFingerprint: "bravo" };
+      const sibling = { ...setField("high"), id: "alpha", field: "priority" };
+
+      const moved = {
+        ...first,
+        id: "bravo-91",
+        nodeId: "notes/a.md#item-91",
+        value: action === "reopen" ? "false" : "low",
+      };
+
+      const remaining = action === "reopen" ? [sibling] : [{ ...canonical, value: "low" }, sibling];
+      const api = "/api/v1/edit-sessions";
+      const stage = api + "/edit-1/stage";
+      http.json("POST", api, { ...sessionResponse(), revision: 1, ops: [canonical] });
+      const responses = [[canonical, sibling], remaining];
+      http.on("POST", stage, () =>
+        jsonReply({
+          ...sessionResponse(),
+          revision: 4 - responses.length,
+          ops: responses.shift(),
+        }),
+      );
+      http.json("POST", api + "/edit-1/commit", {
+        ...sessionResponse(),
+        revision: 4,
+        outcome: "committed",
+        hasUncommittedChanges: false,
+      });
+      const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+      await act(async () => {
+        await result.current.stageOps([first]);
+        await result.current.stageOps([sibling]);
+        await result.current.stageOps([moved]);
+      });
+      expect(result.current.session?.ops).toEqual(remaining);
+      await act(async () => {
+        await result.current.commit();
+      });
+      expect(http.count("POST", stage)).toBe(2);
+      expect(http.count("POST", api + "/edit-1/commit")).toBe(1);
+    },
+  );
+
   it("restages a failed local operation before Save", async () => {
     http.json("POST", "/api/v1/edit-sessions", {
       ...sessionResponse(),
