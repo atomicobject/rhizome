@@ -297,6 +297,20 @@
   color: var(--text);
   font: 600 var(--fs-base) / 20px var(--font-sans);
   letter-spacing: -0.006em;
+}
+
+/* In a tight band the title is cut short, never the count after it. */
+.rz-band :is(h2, .rz-band-toggle) {
+  display: flex;
+  align-items: baseline;
+}
+
+.rz-band :is(.rz-band-toggle, .rz-band-title) {
+  min-width: 0;
+}
+
+.rz-band-title {
+  overflow: hidden;
   text-overflow: ellipsis;
 }
 
@@ -307,7 +321,8 @@
 }
 
 .rz-band-count {
-  margin-left: 8px;
+  flex: none;
+  margin-left: 11px;
   color: var(--text-muted);
   font-size: var(--fs-sm);
   font-weight: 500;
@@ -360,6 +375,7 @@
 
 /* After a band with its own mark, the arrow says only that the band is closed. */
 .rz-band-toggle > .rz-chevron {
+  align-self: center;
   width: 14px;
   height: 14px;
   margin-left: 5px;

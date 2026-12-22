@@ -90,3 +90,29 @@ test("Curation shows Invariant coverage with dynamic surfaces, states, and harne
 
   expect(errors).toEqual([]);
 });
+
+test("on a phone, a band whose name is cut short keeps the whole of its count", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(area("curation", { tab: "gaps" }));
+  const bands = content(page).locator(".rz-band:visible");
+
+  await expect(bands.first()).toBeVisible();
+
+  const cut = await bands.evaluateAll((all) =>
+    all
+      .filter((band) => {
+        band
+          .querySelector(".rz-band-title")!
+          .append(" with a name far longer than a phone is wide");
+        const count = band.querySelector(".rz-band-count")?.getBoundingClientRect();
+        const main = band.querySelector(".rz-band-main")!.getBoundingClientRect();
+
+        return count && count.right > main.right + 0.5;
+      })
+      .map((band) => band.textContent),
+  );
+
+  expect(cut).toEqual([]);
+});
