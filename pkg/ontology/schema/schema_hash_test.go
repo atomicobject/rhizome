@@ -45,12 +45,36 @@ func TestSchemaHashIgnoresOnlyTypePresentation(t *testing.T) {
 		"description":      "\"\"\"Elsewhere.\"\"\"\ntype Place @node(paths: [\"places/*.md\"]) @display(singular: \"Spot\")" + body,
 		"directive after":  labelled + ` @semantics(kind: BEHAVIORAL)` + body,
 		"field display":    labelled + " {\n  name: String @display(role: SUMMARY)\n}\n",
+		"comment before":   head + " # note\n@display(singular: \"Spot\")" + body,
 		"additional field": labelled + " {\n  name: String @display(role: TITLE)\n  city: String\n}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.NotEqual(t, plain.Hash, load(sdl).Hash)
 		})
 	}
+}
+
+// Section membership adds fields to a type, so display text that names Section
+// must not count as membership.
+func TestDisplayTextDoesNotImplementSection(t *testing.T) {
+	root := t.TempDir()
+	dir := OntologyDir(root)
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	load := func(group string) (hash string, fields []string) {
+		t.Helper()
+		sdl := "interface Named {\n  name: String\n}\ntype Place implements Named @node(paths: [\"places/*.md\"]) @display(group: \"" + group + "\") {\n  name: String\n  level: Int\n  children: [String!]\n}\n"
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "schema.graphql"), []byte(sdl), 0o644))
+		schema, err := LoadSchema(root)
+		require.NoError(t, err)
+		for _, field := range schema.Types["Place"].Fields {
+			fields = append(fields, field.Name)
+		}
+		return schema.Hash, fields
+	}
+	workHash, workFields := load("Work")
+	sectionHash, sectionFields := load("Section")
+	require.Equal(t, workHash, sectionHash)
+	require.Equal(t, workFields, sectionFields)
 }
 
 func TestWithoutTypePresentationKeepsUnlexableSource(t *testing.T) {

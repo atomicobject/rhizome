@@ -41,7 +41,7 @@ func refreshNoteMentions(ctx context.Context, service *anchors.Service, store *s
 		return nil
 	}
 	return indexingperf.RunPhase(ctx, "refresh_note_mentions", func(ctx context.Context) error {
-		resolved := make([][]anchors.IntelEdge, len(notes))
+		resolved := make([]anchors.IntelDocReplace, len(notes))
 		jobs := make(chan int)
 		var workers sync.WaitGroup
 		for range min(codeintel.ClampIndexWorkers(runtime.GOMAXPROCS(0)), len(notes)) {
@@ -52,25 +52,29 @@ func refreshNoteMentions(ctx context.Context, service *anchors.Service, store *s
 						content = source.Bytes()
 					} else if data, err := os.ReadFile(notes[i].AbsPath); err == nil {
 						content = data
+					} else {
+						continue
 					}
 					resolved[i] = service.NoteMentions(ctx, notes[i].RelPath, string(content))
 				}
 			})
 		}
 		for i := range notes {
-			jobs <- i
+			select {
+			case jobs <- i:
+				continue
+			case <-ctx.Done():
+			}
+			break
 		}
 		close(jobs)
 		workers.Wait()
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		mentions := slices.Concat(resolved...)
-		if len(mentions) == 0 {
-			return nil
-		}
+		resolved = slices.DeleteFunc(resolved, func(note anchors.IntelDocReplace) bool { return note.Path == "" })
 		if err := writer.SubmitMaintenance(ctx, func(ctx context.Context) error {
-			return store.AddIntelMentions(ctx, mentions)
+			return store.ReplaceIntelMentions(ctx, resolved)
 		}); err != nil {
 			return fmt.Errorf("refresh note mentions: %w", err)
 		}

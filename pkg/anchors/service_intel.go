@@ -1296,14 +1296,16 @@ type intelAnchorsByPathsLookup interface {
 	IntelAnchorsByPaths(ctx context.Context, paths []string) (map[string][]IntelAnchor, error)
 }
 
-// NoteMentions resolves a note's code mentions against the current code index.
-func (s *Service) NoteMentions(ctx context.Context, notePath, content string) []IntelEdge {
-	intelPath := string(paths.NormalizeNotePath(notePath))
-	if len(extractMentionCandidates(intelPath, content)) == 0 {
-		return nil
+// NoteMentions resolves a note's code mentions against the current code index
+// and returns them under the note's indexed path, without its sections.
+func (s *Service) NoteMentions(ctx context.Context, notePath, content string) IntelDocReplace {
+	note := IntelDocReplace{Path: string(paths.NormalizeNotePath(notePath))}
+	if len(extractMentionCandidates(note.Path, content)) == 0 {
+		return note
 	}
-	sections, _, _ := extractMarkdownIntelDocSections(intelPath, content)
-	return s.resolveNoteMentions(ctx, intelPath, sections, content)
+	sections, _, _ := extractMarkdownIntelDocSections(note.Path, content)
+	note.Mentions = s.resolveNoteMentions(ctx, note.Path, sections, content)
+	return note
 }
 
 func (s *Service) resolveNoteMentions(ctx context.Context, intelPath string, sections []IntelDocSection, content string) []IntelEdge {

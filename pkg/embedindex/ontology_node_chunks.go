@@ -282,9 +282,10 @@ func schemaTypeSignature(schema *ontoschema.Schema, typeName string) any {
 		}
 		sort.Slice(fields, func(i, j int) bool { return fmt.Sprint(fields[i]["name"]) < fmt.Sprint(fields[j]["name"]) })
 		return map[string]any{
-			"name":      t.Name,
-			"role":      t.Role,
-			"label":     t.Label,
+			"name": t.Name,
+			"role": t.Role,
+			// The type name, not its display label, which no embedded text holds.
+			"label":     t.Name,
 			"semantics": t.Semantics,
 			"guidance":  guidanceSummary(t.Guidance),
 			"fields":    fields,

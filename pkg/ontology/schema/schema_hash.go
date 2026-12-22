@@ -49,7 +49,8 @@ func withPathCase(hash string, pathCase paths.CasePolicy) string {
 // withoutTypePresentation drops type and interface @display directives whose
 // arguments are all presentation text, along with the space before them, so
 // adding, editing, or removing one leaves the same bytes. Everything else,
-// including field-level @display and SDL that does not lex, is kept as written.
+// including comments, field-level @display, and SDL that does not lex, is kept
+// as written.
 func withoutTypePresentation(data []byte) []byte {
 	if !utf8.Valid(data) {
 		return data
@@ -64,9 +65,7 @@ func withoutTypePresentation(data []byte) []byte {
 		if token.Kind == lexer.EOF {
 			break
 		}
-		if token.Kind != lexer.Comment {
-			tokens = append(tokens, token)
-		}
+		tokens = append(tokens, token)
 	}
 	runes := []rune(string(data))
 	var kept []rune
@@ -82,7 +81,11 @@ func withoutTypePresentation(data []byte) []byte {
 			if depth != 0 || i == 0 || last < 0 {
 				continue
 			}
-			kept = append(kept, runes[copied:tokens[i-1].Pos.End]...)
+			cut := tokens[i-1].Pos.End
+			if tokens[i-1].Kind == lexer.Comment {
+				cut = tokens[i].Pos.Start
+			}
+			kept = append(kept, runes[copied:cut]...)
 			copied = tokens[last].Pos.End
 			i = last
 		}

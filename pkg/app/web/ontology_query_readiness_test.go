@@ -51,6 +51,21 @@ func TestPublicGraphQLRejectsUnpublishedSchema(t *testing.T) {
 	require.EqualValues(t, 1, srv.reads.Metrics().Queries[readQueryHash("graphql", query, "")].Hits)
 }
 
+func TestPublicGraphQLStopsWaitingForNewerIndex(t *testing.T) {
+	srv, fixture := newGraphQLReadCacheServer(t)
+	renameQueryFixturePlan(t, fixture)
+	written := make(chan error, 1)
+	time.AfterFunc(exactNoteAvailabilityPollInterval, func() {
+		_, err := fixture.intelStore.DB().Exec("UPDATE ontology_schema_state SET materialization_version = materialization_version + 1")
+		written <- err
+	})
+	started := time.Now()
+	reply := postGraphQL(t, srv, map[string]any{"query": `{ updatedPlan(first: 2) { path } }`})
+	require.NoError(t, <-written)
+	require.Equal(t, http.StatusServiceUnavailable, reply.status, string(reply.body))
+	require.Less(t, time.Since(started), queryPublicationWait/2)
+}
+
 func TestPublicGraphQLWaitsForPendingSchemaPublication(t *testing.T) {
 	for name, query := range map[string]string{
 		"typed root":    `{ updatedPlan(first: 2) { path } }`,

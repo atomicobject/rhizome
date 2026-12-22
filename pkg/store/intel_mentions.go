@@ -39,13 +39,14 @@ func insertIntelMentionsTx(ctx context.Context, tx *sql.Tx, stmts *intelDocInser
 	return nil
 }
 
-// AddIntelMentions adds note-to-code mention edges whose note section and code
-// anchor are both stored, and skips the rest. Existing edges are kept.
-func (s *Store) AddIntelMentions(ctx context.Context, mentions []codeanchor.IntelEdge) error {
-	if len(mentions) == 0 {
+// ReplaceIntelMentions replaces the code mentions of each note, given as its
+// path and mentions, and leaves its sections as they are. A mention whose
+// section or code anchor is not stored is skipped.
+func (s *Store) ReplaceIntelMentions(ctx context.Context, notes []codeanchor.IntelDocReplace) error {
+	if len(notes) == 0 {
 		return nil
 	}
-	ctx = indexingperf.WithOp(ctx, "intel.add_mentions")
+	ctx = indexingperf.WithOp(ctx, "intel.replace_mentions")
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
 		stmts, err := s.prepareIntelDocInsertStmts(ctx, tx)
 		if err != nil {
@@ -53,6 +54,18 @@ func (s *Store) AddIntelMentions(ctx context.Context, mentions []codeanchor.Inte
 		}
 		defer stmts.section.Close()
 		defer stmts.edge.Close()
-		return insertIntelMentionsTx(ctx, tx, stmts, mentions, map[string]int64{})
+		for _, note := range notes {
+			if _, err := tx.ExecContext(ctx, `
+				DELETE FROM intel_edges
+				WHERE src_type = 'doc_section' AND kind = 'mentions'
+					AND src_row_id IN (SELECT id FROM intel_doc_sections WHERE path = ?)
+			`, note.Path); err != nil {
+				return err
+			}
+			if err := insertIntelMentionsTx(ctx, tx, stmts, note.Mentions, map[string]int64{}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }

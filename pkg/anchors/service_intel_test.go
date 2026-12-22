@@ -478,9 +478,18 @@ func TestService_IntelNoteExtraction_StoresMentionsEdges(t *testing.T) {
 	_, err = svc.IngestNoteSource(ctx, testkit.NoteSource(t, "notes/foo.md", "# Foo\nSee @embeddings.codeindex.types.Item and [Item](pkg/embeddings/codeindex/types.go#Item)", 0))
 	require.NoError(t, err)
 
-	var count int
-	require.NoError(t, sqlDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM intel_edges WHERE kind = 'mentions'`).Scan(&count))
-	require.Equal(t, 1, count)
+	mentions := func() (count int) {
+		require.NoError(t, sqlDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM intel_edges WHERE kind = 'mentions'`).Scan(&count))
+		return count
+	}
+	require.Equal(t, 1, mentions())
+
+	// Resolving again replaces the note's mentions, so one that no longer
+	// resolves does not outlive the refresh.
+	require.NoError(t, store.ReplaceIntelMentions(ctx, []codeanchor.IntelDocReplace{svc.NoteMentions(ctx, "notes/foo.md", "# Foo\nSee @elsewhere.types.Item\n")}))
+	require.Zero(t, mentions())
+	require.NoError(t, store.ReplaceIntelMentions(ctx, []codeanchor.IntelDocReplace{svc.NoteMentions(ctx, "notes/foo.md", "# Foo\nSee @embeddings.codeindex.types.Item\n")}))
+	require.Equal(t, 1, mentions())
 }
 
 func TestService_RebuildCallEdgesFromRefs(t *testing.T) {

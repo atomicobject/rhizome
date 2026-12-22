@@ -957,25 +957,22 @@ func (s *Server) waitForPreparedQuery(ctx context.Context, defs *ontologyDefinit
 // instead of failing. It fails at once when waiting cannot help: the files on
 // disk no longer match the prepared schema, or a newer Rhizome wrote the index.
 func (s *Server) awaitPublishedQuerySchema(ctx context.Context, store *semdb.Store, schema *ontoschema.Schema) error {
-	err := s.requirePublishedQuerySchema(ctx, store, schema)
-	if err == nil || store == nil || errors.Is(err, ontology.ErrFutureOntologyMaterialization) {
-		return err
-	}
-	waitCtx, cancel := context.WithTimeout(ctx, queryPublicationWait)
+	ctx, cancel := context.WithTimeout(ctx, queryPublicationWait)
 	defer cancel()
 	ticker := time.NewTicker(exactNoteAvailabilityPollInterval)
 	defer ticker.Stop()
 	for {
+		err := s.requirePublishedQuerySchema(ctx, store, schema)
+		if err == nil || store == nil || errors.Is(err, ontology.ErrFutureOntologyMaterialization) {
+			return err
+		}
 		if defs, defsErr := s.ontologyDefinitions(); defsErr != nil || defs == nil || defs.schema.Hash != schema.Hash {
 			return err
 		}
 		select {
-		case <-waitCtx.Done():
+		case <-ctx.Done():
 			return err
 		case <-ticker.C:
-		}
-		if err = s.requirePublishedQuerySchema(ctx, store, schema); err == nil {
-			return nil
 		}
 	}
 }
