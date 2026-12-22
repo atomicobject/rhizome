@@ -4,7 +4,7 @@ id: SPEC-0111
 aliases: [SPEC-0111, Group views and view platform]
 summary: "Rhizome ships Briefing, Trace, and Sections display-group views as ordinary kit views, and closes the custom-view platform gaps those views expose so a repository can build views of the same complexity."
 spec-status: active
-last-updated: 2026-12-13
+last-updated: 2026-12-21
 last-verified: 2026-11-05 # Parallel hill climb
 ---
 

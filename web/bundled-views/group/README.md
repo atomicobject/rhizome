@@ -57,7 +57,7 @@ Every Briefing is one kit Ledger: an answer sentence, a list in bands, and the o
 | `findings.ts`        | Pure. Each record's findings gathered once, the answer sentences, and a blank field's records split by the stages a schema declares.         |
 | `issue-text.ts`      | Pure. What each validation code means and what fixes it, and a page of diagnostics grouped so that each kind of finding is said once.        |
 | `changes.ts`         | Pure. Changes by day, four or more files saved in the same minute as one change, and the strip of days.                                      |
-| `note-text.ts`       | Pure. The opening text of a note, for a leaf whose record has no summary.                                                                    |
+| `note-text.ts`       | Pure. How a note begins, for the leaf, and authored text with its links and code as plain words.                                             |
 | `briefing-lines.tsx` | The bands the group, type, and interface Briefings share: findings, active work, optional checks, and changes, with the leaf each row opens. |
 | `briefing-about.tsx` | Rows about the subject: its guide, views, types, connections, how its records spread, and its fields.                                        |
 | `briefing-parts.tsx` | Labels and words the Briefings and Overview share.                                                                                           |
@@ -68,7 +68,7 @@ A record is listed once: the change bands leave out records an open band above t
 
 ## Scope pages: Overview and the All notes Briefing
 
-The scope pages are SPEC-0117's. A scope is the rail node above a type: All notes (`{ kind: "workspace" }`) or a display group, including the API's `Other` group of ungrouped types. Their counts come from the aggregate endpoint rather than records, so they stay fast on large vaults, and every block loads on its own: the facts strip and each block's heading paint at once, each block shows its own loading line in reserved space, and a failed read shows what failed and a retry without touching the other blocks. While the index rebuilds, the page says so instead of drawing empty counts.
+The scope pages are SPEC-0117's. A scope is the rail node above a type: All notes (`{ kind: "workspace" }`) or a display group, including the API's `Other` group of ungrouped types. Their counts come from the aggregate endpoint rather than records, so they stay fast on large vaults, and every block loads on its own: the facts strip and each block's heading paint at once, each block shows its own loading line in reserved space, and a failed read shows what failed and a retry without touching the other blocks. The All notes Briefing is one list, so it fills from the top: a heading whose rows are still being read says so, and later rows wait for the ones above them. While the index rebuilds, the page says so instead of drawing empty counts.
 
 | File                     | Owns                                                                                                                                                                           |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

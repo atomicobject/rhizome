@@ -3,7 +3,7 @@ type: ExperienceSpec
 id: SPEC-0117
 summary: "Home introduces the whole vault. Briefing shows activity and Overview shows structure for the vault and its display groups."
 spec-status: active
-last-updated: 2026-12-13
+last-updated: 2026-12-21
 last-verified: 2026-11-04 # Round 7
 aliases:
   - SPEC-0117
