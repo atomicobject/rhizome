@@ -11,7 +11,6 @@ import (
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/atomicobject/rhizome/pkg/sourceownership"
-	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -45,18 +44,16 @@ func cloneOntologyEditOps(in []OntologyEditOp) []OntologyEditOp {
 	return out
 }
 
-// On retry the browser backup can already include the pending click. Restore
-// only accepted targets so a rejected click cannot survive as a staged edit.
-func stageRecoverySnapshot(req OntologyEditSessionStageRequest) *OntologyEditSessionSnapshot {
-	if req.Snapshot == nil {
+// The browser backup includes later queued clicks too. Only the individual
+// stage requests can validate those offsets against the source they saw.
+func stageRecoverySnapshot(backup *OntologyEditSessionSnapshot) *OntologyEditSessionSnapshot {
+	if backup == nil {
 		return nil
 	}
-	snapshot := *req.Snapshot
-	snapshot.Ops = slices.DeleteFunc(slices.Clone(snapshot.Ops), func(op OntologyEditOp) bool {
+	snapshot := *backup
+	snapshot.Ops = slices.DeleteFunc(slices.Clone(backup.Ops), func(op OntologyEditOp) bool {
 		ref, _ := ontologyNodeRefFromOp(op)
-		return namesItemByOffset(ref) && slices.ContainsFunc(req.Ops, func(pending OntologyEditOp) bool {
-			return reflect.DeepEqual(op, pending)
-		})
+		return namesItemByOffset(ref)
 	})
 	return &snapshot
 }

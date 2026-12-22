@@ -12,6 +12,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -179,6 +180,21 @@ function useOntologyEditSessionState(vaultKey: string | null) {
     [applyServerSession],
   );
 
+  const resumeClicks = useEffectEvent((clicks: OntologyEditOp[]) => {
+    if (!clicks.length) return;
+    void Promise.allSettled(clicks.map((click) => stageOps([click]))).then((results) => {
+      const failed = results.find((result) => result.status === "rejected");
+
+      if (failed && mountedRef.current) {
+        setError(
+          failed.reason instanceof Error
+            ? failed.reason.message
+            : "Couldn't restore a list item edit.",
+        );
+      }
+    });
+  });
+
   useEffect(() => {
     let cancelled = false;
     const snapshot = readStoredSnapshot(vaultKey);
@@ -219,6 +235,15 @@ function useOntologyEditSessionState(vaultKey: string | null) {
       .then(async () => {
         const submission = pendingCommitRef.current;
 
+        const pending: OntologyEditOp[] = [];
+        const accepted: OntologyEditOp[] = [];
+
+        for (const op of snapshot.ops || []) {
+          if (!op.structuralFingerprint && (op.nodeId || op.path).includes("#item-"))
+            pending.push(op);
+          else accepted.push(op);
+        }
+
         const next = submission
           ? await commitOntologyEditSession(
               submission.snapshot.sessionId || sessionId,
@@ -228,7 +253,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
                 expectedRevision: submission.expectedRevision,
               },
             )
-          : await previewOntologyEditSession(sessionId, toSnapshot(snapshot));
+          : await previewOntologyEditSession(sessionId, toSnapshot({ ...snapshot, ops: accepted }));
 
         if (mountedRef.current && !cancelled) {
           serverRevisionRef.current = Math.max(serverRevisionRef.current, next.revision || 0);
@@ -277,7 +302,10 @@ function useOntologyEditSessionState(vaultKey: string | null) {
               setNotice("Saved earlier changes");
             }
           } else {
+            if (!submission && pending.length) localOpsRef.current = accepted;
             applyServerSession(submission ? { ...next, hasUncommittedChanges: true } : next);
+
+            if (!submission) resumeClicks(pending);
 
             if (submission)
               setReadLifecycle((before) => ({
