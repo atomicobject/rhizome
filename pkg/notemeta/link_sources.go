@@ -25,12 +25,14 @@ type NoteLinkSource struct {
 	Title        string
 	Aliases      []string
 	DocumentBase *noteformat.DocumentBaseFact
-	// AuthoredLinks are unresolved and name no structural owner.
+	// AuthoredLinks are unresolved. Do not rely on their structural owner.
 	AuthoredLinks   []noteformat.UnresolvedAuthoredLinkFact
 	FragmentTargets []noteformat.FragmentTargetFact
 }
 
-// BuildNoteLinkSources reads every selected note once, in path order.
+// BuildNoteLinkSources reads every selected note once, in path order. Sync the
+// metadata index first: that rejects a note whose structure is invalid, which
+// this cheaper projection does not detect.
 func (i Indexer) BuildNoteLinkSources(ctx context.Context, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader) ([]NoteLinkSource, error) {
 	if _, err := i.runtime(); err != nil {
 		return nil, err
@@ -53,7 +55,7 @@ func (i Indexer) BuildNoteLinkSources(ctx context.Context, vaultDef obsidian.Vau
 		if err != nil {
 			return NoteLinkSource{}, err
 		}
-		source, err := i.ProjectNoteLinkSource(notePaths[index], content, mtime)
+		source, err := i.noteLinkSource(notePaths[index], content, mtime, i.formats.ProjectLinks)
 		if errors.Is(err, ErrProjectionNotCurrent) {
 			notCurrent.Store(true)
 			return source, nil
@@ -70,8 +72,13 @@ func (i Indexer) BuildNoteLinkSources(ctx context.Context, vaultDef obsidian.Vau
 	return sources, nil
 }
 
-// ProjectNoteLinkSource extracts link facts from caller-supplied content.
+// ProjectNoteLinkSource extracts link facts from caller-supplied content, which
+// the index may never have seen, so it runs and checks the full projection.
 func (i Indexer) ProjectNoteLinkSource(path, content string, mtime int64) (NoteLinkSource, error) {
+	return i.noteLinkSource(path, content, mtime, i.formats.Project)
+}
+
+func (i Indexer) noteLinkSource(path, content string, mtime int64, project func(noteformat.AuthoredSource) (noteformat.Projection, error)) (NoteLinkSource, error) {
 	if _, err := i.runtime(); err != nil {
 		return NoteLinkSource{}, err
 	}
@@ -79,7 +86,7 @@ func (i Indexer) ProjectNoteLinkSource(path, content string, mtime int64) (NoteL
 	if err != nil {
 		return NoteLinkSource{}, err
 	}
-	projection, err := i.formats.ProjectLinks(source)
+	projection, err := project(source)
 	if err != nil {
 		return NoteLinkSource{}, fmt.Errorf("project note %q: %w", source.Path().String(), err)
 	}

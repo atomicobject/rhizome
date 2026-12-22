@@ -50,7 +50,9 @@ type Projector interface {
 
 // LinkProjector is an optional cheaper projection for readers that only need a
 // note's title, aliases, document base, links and fragment targets. Those facts
-// must equal Project's, except that links name no structural owner.
+// must equal Project's, except that links name no structural owner. It does not
+// check structure, so it only suits content whose Project result the note index
+// already accepted.
 type LinkProjector interface {
 	Projector
 	ProjectLinks(AuthoredSource) (Projection, error)

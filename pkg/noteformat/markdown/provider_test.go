@@ -269,6 +269,7 @@ func TestProjectLinksMatchesProjectWithoutStructure(t *testing.T) {
 		"none":        body,
 		"empty":       "",
 		"blank key":   "---\n\"\": value\n---\n" + body,
+		"blank NaN":   "---\n\"\": .nan\n---\n" + body,
 	} {
 		source, err := noteformat.NewAuthoredSource("Notes/A.md", markdown.New().Descriptor(), []byte(content), 1)
 		if err != nil {
