@@ -1,6 +1,7 @@
 package obsidian
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -8,6 +9,38 @@ import (
 
 	"github.com/stretchr/testify/require"
 )
+
+type listedDirs struct {
+	fs.FS
+	names []string
+}
+
+func (l *listedDirs) ReadDir(name string) ([]fs.DirEntry, error) {
+	l.names = append(l.names, name)
+	return fs.ReadDir(l.FS, name)
+}
+
+func TestDiscoveryDoesNotFollowADirectoryReplacedByASymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks needs a privilege on Windows")
+	}
+	root, outside := t.TempDir(), t.TempDir()
+	for _, base := range []string{root, outside} {
+		require.NoError(t, os.MkdirAll(filepath.Join(base, "docs", "deep"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(base, "docs", "deep", "a.md"), nil, 0o644))
+	}
+	cfg := VaultDefinition{Root: root, Includes: []string{"**/*.md"}}
+	walk, err := discover(cfg)
+	require.NoError(t, err)
+	require.True(t, walk.current(cfg))
+
+	require.NoError(t, os.RemoveAll(filepath.Join(root, "docs")))
+	require.NoError(t, os.Symlink(filepath.Join(outside, "docs"), filepath.Join(root, "docs")))
+	listed := &listedDirs{FS: walk.FS}
+	walk.FS = listed
+	require.False(t, walk.current(cfg))
+	require.Equal(t, []string{"."}, listed.names)
+}
 
 // Each step changes one thing the walk reads, in place where the file system
 // allows it, so a reuse that misses an input returns the previous answer.

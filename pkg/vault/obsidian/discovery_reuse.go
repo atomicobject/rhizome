@@ -2,7 +2,6 @@ package obsidian
 
 import (
 	"io/fs"
-	"maps"
 	"path"
 	"path/filepath"
 	"reflect"
@@ -33,6 +32,7 @@ type discoveryWalk struct {
 	root     string
 	files    []string
 	listings map[string][]fs.DirEntry
+	levels   [][]string // listed directories by depth
 	ignores  map[string][]string
 	links    map[string]bool
 	failed   bool
@@ -67,6 +67,14 @@ func (w *discoveryWalk) ReadDir(name string) ([]fs.DirEntry, error) {
 		w.failed = true
 	}
 	w.listings[name] = entries
+	depth := 0
+	if name != "." {
+		depth = strings.Count(name, "/") + 1
+	}
+	if depth == len(w.levels) {
+		w.levels = append(w.levels, nil)
+	}
+	w.levels[depth] = append(w.levels[depth], name)
 	return entries, err
 }
 
@@ -96,9 +104,22 @@ func (w *discoveryWalk) dropListedAbsences() {
 	}
 }
 
+// current checks each directory only after its parent, and ignore files last,
+// so a directory replaced by a symlink is never followed.
 func (w *discoveryWalk) current(cfg VaultDefinition) bool {
 	if !reflect.DeepEqual(cfg, w.cfg) || discoveryRoot(cfg) != w.root {
 		return false
+	}
+	for _, dirs := range w.levels {
+		if fileio.Each(len(dirs), func(i int) error {
+			now, err := fs.ReadDir(w.FS, dirs[i])
+			if err == nil && !slices.EqualFunc(w.listings[dirs[i]], now, sameEntry) {
+				err = fs.ErrInvalid
+			}
+			return err
+		}) != nil {
+			return false
+		}
 	}
 	for rel, lines := range w.ignores {
 		if !slices.Equal(readIgnoreFile(w.root, rel), lines) {
@@ -110,14 +131,7 @@ func (w *discoveryWalk) current(cfg VaultDefinition) bool {
 			return false
 		}
 	}
-	dirs := slices.Collect(maps.Keys(w.listings))
-	return fileio.Each(len(dirs), func(i int) error {
-		now, err := fs.ReadDir(w.FS, dirs[i])
-		if err == nil && !slices.EqualFunc(w.listings[dirs[i]], now, sameEntry) {
-			err = fs.ErrInvalid
-		}
-		return err
-	}) == nil
+	return true
 }
 
 func sameEntry(a, b fs.DirEntry) bool { return a.Name() == b.Name() && a.Type() == b.Type() }

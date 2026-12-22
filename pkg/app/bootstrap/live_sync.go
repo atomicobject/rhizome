@@ -89,10 +89,12 @@ func (w *unifiedSemanticWatcher) awaitOwnershipBatch(ctx context.Context) error 
 // the number of checks started when the caller arrived, so a later check saw
 // every change completed before the call.
 func (rt *LiveRuntime) sharedSourceChanges(ctx context.Context, w *unifiedSemanticWatcher, begun uint64) (map[string]watchDirtyKind, bool, error) {
-	rt.sourceCheckMu.Lock()
-	defer rt.sourceCheckMu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return nil, false, err
+	rt.sourceCheckOnce.Do(func() { rt.sourceCheckSlot = make(chan struct{}, 1) })
+	select {
+	case rt.sourceCheckSlot <- struct{}{}:
+		defer func() { <-rt.sourceCheckSlot }()
+	case <-ctx.Done():
+		return nil, false, ctx.Err()
 	}
 	if rt.cleanSourceCheck > begun {
 		return nil, false, nil
@@ -138,6 +140,9 @@ func (rt *LiveRuntime) sourceChanges(ctx context.Context, w *unifiedSemanticWatc
 	selected := make(map[string]struct{}, len(discovered))
 	paths := make([]string, 0, len(discovered))
 	for _, raw := range discovered {
+		if err := ctx.Err(); err != nil {
+			return nil, false, err
+		}
 		notePath, err := vaultpaths.CleanNotePath(raw)
 		if err != nil {
 			continue

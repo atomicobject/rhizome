@@ -127,7 +127,8 @@ type LiveRuntime struct {
 	// sourceChecks numbers currency checks as they start; cleanSourceCheck is
 	// the last one that found nothing to apply.
 	sourceChecks     atomic.Uint64
-	sourceCheckMu    sync.Mutex
+	sourceCheckOnce  sync.Once
+	sourceCheckSlot  chan struct{}
 	cleanSourceCheck uint64
 
 	// Embeddings config (for syncer creation)
