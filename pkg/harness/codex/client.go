@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 )
 
 type transport interface {
@@ -33,7 +34,8 @@ func newSessionClient(transport transport, route func(context.Context, error, rp
 
 func (c *client) initialize(ctx context.Context) (string, error) {
 	var result initializeResponse
-	params := initializeParams{ClientInfo: clientInfo{Name: "rhizome", Title: "Rhizome", Version: "dev"}}
+	// OpenAI's Compliance Logs identify the client by clientInfo; send Rhizome's own name and build.
+	params := initializeParams{ClientInfo: clientInfo{Name: "rhizome", Title: "Rhizome", Version: version.Version}}
 	if c.experimentalAPI {
 		params.Capabilities = &initializeCapabilities{ExperimentalAPI: true}
 	}
