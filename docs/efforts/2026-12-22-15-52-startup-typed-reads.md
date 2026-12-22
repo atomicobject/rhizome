@@ -107,6 +107,7 @@ The first start after upgrading rebuilds the ontology once, because the material
 ## Compounding Follow-ups
 
 - On Windows, a mention with two or more folders, such as `@embeddings.codeindex.types.Item`, does not link to its code, because `matchesTailQualifier` compares backslashes with slashes. The same function matches `api` against `src/api2` on every platform. A fix needs a note repair that keeps existing vectors and mentions.
+- A note replaced by a rename while an index batch runs can keep its old sections under its new metadata, so search returns old text. CI hit this once in `TestProjectionDirectoryChangeSyncAndSealLifecycle`. A Linux probe that repeats that step with random pauses of up to 12 ms failed 40 of 1,395 rounds on `c80741d22` and 46 of 1,360 on `6013c258d`, so this effort did not introduce it.
 
 ## Status
 
