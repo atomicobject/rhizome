@@ -1,34 +1,35 @@
+// Explore: the knowledge base as four canvases, one per tab. The tabs share a place, so changing
+// tabs opens the next canvas on the area or topic the last one showed.
 import { lazy, Suspense, useEffect, useState } from "react";
-import { useFullWindow, usePageNavigation, useViewHeader, useViewParams } from "@rhizome/kit";
-import { AreaTabs } from "./area-tabs.tsx";
+import { usePageNavigation, useViewParams } from "@rhizome/kit";
+import { CanvasPage } from "./canvas-page.tsx";
 import { changeMode } from "./lib/explore.ts";
 import { useVaultOutline } from "./vault/data.ts";
 import Boards from "./boards.tsx";
-import "./explore.css";
 
 const modes = [
   {
     value: "boards",
     label: "Boards",
-    description: "Read the findings and evidence for each area.",
+    about: "Read the findings and evidence for each area.",
     page: Boards,
   },
   {
     value: "atlas",
     label: "Atlas",
-    description: "See how topics connect across areas.",
+    about: "See how topics connect across areas.",
     page: lazy(() => import("./atlas.tsx")),
   },
   {
     value: "strata",
     label: "Strata",
-    description: "Follow the sources over time.",
+    about: "Follow the sources over time.",
     page: lazy(() => import("./strata.tsx")),
   },
   {
     value: "structure",
     label: "Structure",
-    description: "Inspect how topics and claims are grouped.",
+    about: "Inspect how topics and claims are grouped.",
     page: lazy(() => import("./structure.tsx")),
   },
 ];
@@ -37,9 +38,7 @@ export default function Explore() {
   const params = useViewParams();
   const { data: outline, isPending } = useVaultOutline(String(params.product ?? ""));
   const { setViewParams } = usePageNavigation();
-  const { full } = useFullWindow();
-  const { shown } = useViewHeader(null);
-  const { value, description, page: Page } = modes.find((m) => m.value === params.mode) ?? modes[0];
+  const { value, about, page: Page } = modes.find((m) => m.value === params.mode) ?? modes[0];
   const [request, setRequest] = useState<{ mode: string; from: typeof params }>();
 
   useEffect(() => {
@@ -51,23 +50,25 @@ export default function Explore() {
     setRequest(undefined);
   }, [request, params, value, isPending, outline, setViewParams]);
 
+  const head = {
+    title: "Explore",
+    about,
+    tabs: {
+      label: "Explore the knowledge base",
+      value,
+      options: modes.map((m) => ({ value: m.value, label: m.label })),
+      onChange: (mode: string) => setRequest(mode === value ? undefined : { mode, from: params }),
+    },
+  };
   return (
-    <div className="kx-explore" data-full={full || undefined}>
-      {!full && (
-        <header className="kx-explore-heading">
-          <h1 className={shown ? "sr-only" : undefined}>Explore</h1>
-          <AreaTabs
-            label="Explore the knowledge base"
-            value={value}
-            options={modes}
-            onChange={(mode) => setRequest(mode === value ? undefined : { mode, from: params })}
-          />
-          <span>{description}</span>
-        </header>
-      )}
-      <Suspense fallback={<div className="kx-loading">Opening {value}…</div>}>
-        <Page />
-      </Suspense>
-    </div>
+    <Suspense
+      fallback={
+        <CanvasPage className="kx-opening" {...head}>
+          <p role="status">Opening {value}…</p>
+        </CanvasPage>
+      }
+    >
+      <Page head={head} />
+    </Suspense>
   );
 }

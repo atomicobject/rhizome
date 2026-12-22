@@ -17,7 +17,7 @@ export type PageTabs = {
   onChange: (value: string) => void;
 };
 
-type HeadProps = {
+export type HeadProps = {
   title: string;
   about?: string;
   tabs?: PageTabs;

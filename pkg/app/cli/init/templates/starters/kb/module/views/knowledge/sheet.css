@@ -170,6 +170,25 @@
   right: 7px;
   pointer-events: none;
 }
+/* A quiet control that is not a filter, such as one that opens a panel. */
+.ak-tool {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--text-muted);
+  font: 500 13.5px / 20px var(--font-sans);
+  cursor: pointer;
+}
+.ak-tool:is(:hover, [aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--band);
+  color: var(--text);
+}
 .ak-tools-end a,
 .ak-band-links a {
   color: var(--text-muted);
@@ -222,6 +241,19 @@
 }
 .ak-rule-line[role="alert"] {
   color: var(--warning-ink);
+}
+
+/* A record's name wherever a page lists it: ink, and a link once pointed at. */
+.ak-sheet .link-title {
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: none;
+}
+.ak-sheet .link-title:is(:hover, :focus-visible) {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
 }
 
 /* ---- Rows ---- */

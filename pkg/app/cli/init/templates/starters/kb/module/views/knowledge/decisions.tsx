@@ -43,7 +43,7 @@ import {
 import type { Claim } from "./lib/decisions.ts";
 import { incompleteNote, productSlug, useKbFacts, useResolve, useSite } from "./site/data.tsx";
 import { useModelBindings } from "./data.tsx";
-import { useProductLabels } from "./area-tabs.tsx";
+import { ProductPick, useProductLabels } from "./products.tsx";
 import { useFreshnessNote } from "./parts.tsx";
 import { PageHead, Pick } from "./sheet.tsx";
 import { modelRows } from "./names.tsx";
@@ -437,17 +437,13 @@ function Body({
     expand,
     partial,
     status: sectionStatus(questions),
-    products:
-      products.length > 1 ? (
-        <Pick
-          label="Product"
-          all="All products"
-          clear="the product filter"
-          value={product}
-          options={products.map((p) => ({ value: p, label: productLabel(labels, p) }))}
-          onChange={(v) => setViewParams({ product: v })}
-        />
-      ) : undefined,
+    products: (
+      <ProductPick
+        products={products}
+        value={product}
+        onChange={(v) => setViewParams({ product: v })}
+      />
+    ),
   };
   return (
     <>

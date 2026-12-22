@@ -18,7 +18,7 @@ import { bucketOf, isOpen } from "./lib/follow-ups.ts";
 import { inProduct, productLabel, slugOf } from "./lib/decisions.ts";
 import { deliverables, uniq } from "./lib/delivery.ts";
 import { incompleteNote, useKbFacts, useSite } from "./site/data.tsx";
-import { useProductLabels } from "./area-tabs.tsx";
+import { ProductPick, useProductLabels } from "./products.tsx";
 import { useFollowUps } from "./follow-ups.tsx";
 import { ChatTray } from "./chat-action.tsx";
 import { useFreshnessNote } from "./parts.tsx";
@@ -130,17 +130,13 @@ function Body({
       ]
         .filter(Boolean)
         .join(" ") || undefined,
-    products:
-      products.length > 1 ? (
-        <Pick
-          label="Product"
-          all="All products"
-          clear="the product filter"
-          value={product}
-          options={products.map((p) => ({ value: p, label: productLabel(labels, p) }))}
-          onChange={(v) => setViewParams({ product: v })}
-        />
-      ) : undefined,
+    products: (
+      <ProductPick
+        products={products}
+        value={product}
+        onChange={(v) => setViewParams({ product: v })}
+      />
+    ),
   };
   return (
     <>

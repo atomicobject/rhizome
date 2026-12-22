@@ -1,84 +1,47 @@
-.kx-explore {
-  --explore-height: 52px;
+/* Explore's canvases: the header line, one line of controls where a canvas has any, then the
+   canvas to the window's edges. */
+.kx-canvas > :is(.rz-loading, .rz-failure),
+.kx-reading,
+.kx-opening > p {
+  padding: 18px var(--gutter);
 }
-.kx-explore[data-full] {
-  --explore-height: 0px;
-}
-.kx-explore-heading {
-  display: flex;
-  align-items: center;
-  height: var(--explore-height);
-  gap: 24px;
-  padding-inline: var(--gutter, 22px);
-  border-bottom: 1px solid var(--border);
-  box-sizing: border-box;
-}
-.kx-explore-heading h1 {
+.kx-reading,
+.kx-opening > p {
   margin: 0;
-  color: var(--text);
-  font: 700 18px/1.25 var(--font-sans);
-}
-.kx-explore-heading .ak-areatabs {
-  align-self: stretch;
-  flex-wrap: nowrap;
-  border: 0;
-}
-.kx-explore-heading span,
-.kx-loading {
-  font: 400 13px/1.4 var(--font-sans);
   color: var(--text-muted);
 }
-.kx-loading {
-  padding: 18px;
+.kx-canvas .ak-tools {
+  position: relative;
+  z-index: 5;
+  flex: none;
 }
-.kx-explore .ak-page.kbb-page {
-  height: calc(100dvh - var(--explore-height));
+/* What a canvas counts and how, under it. */
+.kx-note {
+  flex: none;
+  margin: 0;
+  padding: 8px var(--gutter);
+  border-top: 1px solid var(--rule-faint);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 19px;
+  text-wrap: pretty;
 }
-.kx-explore .ak-page.st-page {
-  min-height: calc(100dvh - var(--explore-height));
+/* What is open beside a canvas reads as the leaf beside a list does. */
+.kx-side {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px 20px 24px;
+  border-left: 1px solid var(--rule);
+  background: var(--leaf);
 }
-.kx-explore :is(.atlas, .ks-page) .ak-area-head,
-.kx-explore .kbb-bar h1,
-.kx-explore .st-head h1 {
-  display: none;
+/* The kit's strip of figures heads a page; in a panel it is a plain line of them. */
+.kx-canvas .rz-facts {
+  gap: 0 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
-.kx-explore .ak-page.atlas > .atlas-controls {
-  margin-top: 0;
-}
-.kx-explore .kbb-bar:not(:has(p, .ak-filters)) {
-  display: none;
-}
-.kx-explore .st-head {
-  padding-right: 0;
-}
-@media (max-width: 850px) {
-  .kx-explore-heading span {
-    display: none;
-  }
-}
-@media (max-width: 440px) {
-  .kx-explore-heading h1 {
-    display: none;
-  }
-  .kx-explore-heading {
-    padding-inline: 12px;
-  }
-}
-
-.kx-explore-heading .ak-areatab {
-  align-items: center;
-  padding-block: 0;
-}
-
-.kx-explore :is(.kbb-bar, .st-head) > .ak-filters {
-  order: -1;
-  align-self: flex-start;
-}
-.kx-explore .st-page:has(.st-head > .ak-filters),
-.kx-explore .kbb-bar:has(.ak-filters),
-.kx-explore .ks-page:has(> .ak-filters) {
-  padding-top: 12px;
-}
-.kx-explore .ks-page > .ak-filters {
-  margin-top: 0;
+.kx-canvas .rz-facts-list {
+  margin-left: 0;
 }

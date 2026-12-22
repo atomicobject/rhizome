@@ -9,19 +9,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, PanelRightClose, PanelRightOpen, Search } from "lucide-react";
 import {
-  Count,
   SectionBody,
   sectionStatus,
   setViewParams,
-  useFullWindow,
   useMarkReady,
   useViewParams,
 } from "@rhizome/kit";
-import { AreaHeader, ProductFilter, useProductLabels } from "./area-tabs.tsx";
-import { productLabel } from "./lib/decisions.ts";
+import { CanvasPage, NoAreas } from "./canvas-page.tsx";
+import type { CanvasProps } from "./canvas-page.tsx";
 import { plural } from "./lib/labels.ts";
 import { DOT_CAP, useClaimDots, useDrawnCounts, useVaultOutline } from "./vault/data.ts";
 import type { ClaimDotSet, VaultOutline } from "./vault/model.ts";
+import { ProductPick } from "./products.tsx";
+import { Tools } from "./sheet.tsx";
 import { Key, Panel, kindLabel } from "./structure/panel.tsx";
 import {
   DisclosureMeter,
@@ -47,7 +47,6 @@ import {
   type Health,
   type StructNode,
 } from "./structure/tree.ts";
-import "./knowledge.css";
 import "./structure/style.css";
 
 type Params = {
@@ -59,38 +58,19 @@ type Params = {
   mode?: string;
 };
 
-function Header({ outline, dots }: { outline: VaultOutline; dots: boolean }) {
-  const labels = useProductLabels();
-
-  return (
-    <AreaHeader title="Structure">
-      {plural(outline.total, "claim")} in {plural(outline.areas.length, "area")} and{" "}
-      {plural(outline.concepts.length, "concept")}
-      {outline.product ? ` for ${productLabel(labels, outline.product)}` : ""}
-      {outline.unfiled ? `; ${outline.unfiled.toLocaleString()} unfiled` : ""}.
-      {dots
-        ? " Each dot is a claim, coloured by its health."
-        : " Each dot is a batch of claims of one health; the key gives its size."}
-    </AreaHeader>
-  );
-}
-
 const typing = (t: EventTarget | null) =>
   t instanceof Element && !!t.closest("input, textarea, select, [contenteditable]");
 
-/** "Jump to any circle": type to find an area, concept or claim; `/` focuses it. Compact, an icon that opens the field. */
+/** Type to find an area, topic or claim among the circles; `/` starts it. */
 function Jump({
   nodes,
   onPick,
-  compact,
 }: {
   nodes: Map<string, StructNode>;
   onPick: (n: StructNode) => void;
-  compact: boolean;
 }) {
   const [q, setQ] = useState("");
   const [at, setAt] = useState(0);
-  const [open, setOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const hits = useMemo(() => findNodes(nodes.values(), q), [nodes, q]);
   useEffect(() => {
@@ -106,43 +86,24 @@ function Jump({
     return () => window.removeEventListener("keydown", key);
   }, []);
 
-  useEffect(() => {
-    if (open) input.current?.focus();
-  }, [open]);
-
   const pick = (n: StructNode) => {
     onPick(n);
     setQ("");
-    setOpen(false);
     input.current?.blur();
   };
 
-  if (compact && !open)
-    return (
-      <button
-        type="button"
-        className="ks-tool"
-        aria-label="Jump to any circle"
-        title="Jump to any circle"
-        onClick={() => setOpen(true)}
-      >
-        <Search size={15} aria-hidden="true" />
-      </button>
-    );
-
   return (
-    <div className="ks-jump" data-open={(compact && open) || undefined}>
-      <Search size={14} aria-hidden="true" />
+    <div className="ak-find ks-jump">
+      <Search size={15} aria-hidden="true" />
       <input
         ref={input}
         type="search"
         value={q}
-        placeholder="Jump to any circle…"
+        placeholder="Jump to an area, topic or claim"
         aria-label="Jump to any circle"
         aria-expanded={hits.length > 0}
         aria-controls="ks-jump-hits"
         role="combobox"
-        onBlur={() => compact && !q && setOpen(false)}
         onChange={(e) => {
           setQ(e.target.value);
           setAt(0);
@@ -153,13 +114,11 @@ function Jump({
           else if (e.key === "Enter" && hits[at]) pick(hits[at]);
           else if (e.key === "Escape") {
             setQ("");
-            setOpen(false);
             input.current?.blur();
           } else return;
           e.preventDefault();
         }}
       />
-      {!q && <kbd aria-hidden="true">/</kbd>}
       {hits.length > 0 && (
         <ul id="ks-jump-hits" role="listbox" aria-label="Circles">
           {hits.map((n, i) => (
@@ -173,7 +132,7 @@ function Jump({
                 </span>
                 <span className="ks-hit-title">{n.title}</span>
                 {n.kind !== "claim" && n.kind !== "more" && (
-                  <Count>{drawnCount(n).toLocaleString()}</Count>
+                  <span className="ks-hit-count">{drawnCount(n).toLocaleString()}</span>
                 )}
               </button>
             </li>
@@ -205,8 +164,9 @@ function Ribbon({
     ? [
         plural(outline.total, "claim"),
         plural(outline.areas.length, "area"),
-        plural(outline.concepts.length, "concept"),
+        plural(outline.concepts.length, "topic"),
         plural(outline.sources.length, "source"),
+        outline.unfiled > 0 && `${outline.unfiled.toLocaleString("en-US")} in no area`,
       ]
     : c
       ? [
@@ -228,17 +188,21 @@ function Ribbon({
   );
 }
 
-/** The layout's width, and the height left below its top edge in the page's viewport. */
+/** The layout's size, and the height left below its top edge in the page's viewport. */
 function useRoom<T extends HTMLElement>() {
   const [el, setEl] = useState<T | null>(null);
-  const [room, setRoom] = useState({ width: 0, below: 0 });
+  const [room, setRoom] = useState({ width: 0, height: 0, below: 0 });
   useLayoutEffect(() => {
     if (!el) return;
 
     const measure = () => {
       const r = el.getBoundingClientRect();
       const below = window.innerHeight - (r.top + window.scrollY);
-      setRoom((o) => (o.width === r.width && o.below === below ? o : { width: r.width, below }));
+      setRoom((o) =>
+        o.width === r.width && o.height === r.height && o.below === below
+          ? o
+          : { width: r.width, height: r.height, below },
+      );
     };
 
     measure();
@@ -322,7 +286,6 @@ function StructureBody({
   const inspect = toggled?.id === focus.id ? toggled.open : focus.kind !== "root";
   const meter = useMemo(meterStore, []);
   const [ref, room] = useRoom<HTMLDivElement>();
-  const { full } = useFullWindow();
   const narrow = room.width > 0 && room.width < 760;
   const phone = narrow && room.width < 600;
   const sourceOf = useMemo<SourceOf>(() => {
@@ -386,21 +349,21 @@ function StructureBody({
     return () => window.removeEventListener("keydown", key);
   });
 
-  if (!outline.areas.length) {
+  const product = (
+    <ProductPick
+      products={outline.products}
+      value={outline.product ?? ""}
+      onChange={(v) => setViewParams({ product: v, focus: null })}
+    />
+  );
+
+  if (!outline.areas.length)
     return (
-      <section className="ks-empty">
-        <h2>No areas yet</h2>
-        <p>
-          Structure draws the KB as nested circles: areas, their child areas and concepts, and the
-          claims inside them. It needs Area notes to start. Add the first few, one per broad region
-          of the KB, following the Areas reference in the kb skill.
-        </p>
-        {outline.total > 0 && (
-          <p className="ks-muted">{plural(outline.total, "claim")} are waiting to be filed.</p>
-        )}
-      </section>
+      <>
+        {outline.product && <Tools>{product}</Tools>}
+        <NoAreas canvas="Structure" filtered={!!outline.product} />
+      </>
     );
-  }
 
   // A pack is round: the stage takes the pane, with the inspector beside it when open on a wide
   // pane; full width above the key and the inspector on a narrow one, the inspector a sheet on a
@@ -411,7 +374,7 @@ function StructureBody({
     ? Math.round(Math.max(300, room.below - 236))
     : narrow
       ? Math.round(Math.min(room.width + 24, Math.max(300, room.below - 40)))
-      : Math.round(Math.max(460, room.below - (full ? 8 : 14)));
+      : Math.round(Math.max(380, room.height));
 
   const key = (chips: boolean) => (
     <Key
@@ -459,8 +422,8 @@ function StructureBody({
     <Panel node={focus} outline={outline} nodes={nodes} onFocus={onFocus} unit={unit} />
   );
 
-  const footnote = !full && (
-    <p className="ak-footnote">
+  const footnote = (
+    <p className="kx-note">
       {unit
         ? `Each claim is counted once, in its home concept (the one drawn deepest, then its smallest) or in its deepest area's Other claims; a full dot there stands for ${plural(unit, "claim")} of one health and a smaller dot for fewer.`
         : "Each claim is drawn once: in its home concept (the one drawn deepest, then its smallest), or in its deepest area's Other claims."}{" "}
@@ -472,27 +435,26 @@ function StructureBody({
 
   return (
     <>
-      <div className="ks-bar">
-        <div className="ks-tools">
-          <Jump nodes={nodes} onPick={onFocus} compact={phone} />
-          {!narrow && (
-            <button
-              type="button"
-              className="ks-tool"
-              aria-pressed={inspect}
-              onClick={() => setToggled({ id: focus.id, open: !inspect })}
-              title={inspect ? "Hide the inspector" : "Show the inspector"}
-            >
-              {inspect ? (
-                <PanelRightClose size={14} aria-hidden="true" />
-              ) : (
-                <PanelRightOpen size={14} aria-hidden="true" />
-              )}
-              <span>Inspector</span>
-            </button>
-          )}
-        </div>
-      </div>
+      <Tools>
+        {product}
+        <Jump nodes={nodes} onPick={onFocus} />
+        {!narrow && (
+          <button
+            type="button"
+            className="ak-tool"
+            aria-pressed={inspect}
+            onClick={() => setToggled({ id: focus.id, open: !inspect })}
+            title={inspect ? "Hide the inspector" : "Show the inspector"}
+          >
+            {inspect ? (
+              <PanelRightClose size={15} aria-hidden="true" />
+            ) : (
+              <PanelRightOpen size={15} aria-hidden="true" />
+            )}
+            Inspector
+          </button>
+        )}
+      </Tools>
       <div
         ref={ref}
         className="ks-layout"
@@ -537,11 +499,7 @@ function StructureBody({
             )}
           </>
         ) : (
-          inspect && (
-            <div className="ks-side" style={{ maxHeight: height }}>
-              {panel}
-            </div>
-          )
+          inspect && <div className="kx-side ks-side">{panel}</div>
         )}
       </div>
       {!phone && footnote}
@@ -549,7 +507,9 @@ function StructureBody({
   );
 }
 
-export default function Structure() {
+export default function Structure({
+  head = { title: "Structure", about: "Inspect how topics and claims are grouped." },
+}: CanvasProps) {
   const params = useViewParams<Params>();
   const product = params.product ?? "";
   const cap = params.dots ?? DOT_CAP;
@@ -580,19 +540,15 @@ export default function Structure() {
   }, [settled, markReady]);
 
   return (
-    <main className="ak-page ks-page">
+    <CanvasPage className="ks-page" {...head}>
       <SectionBody status={sectionStatus(outline)} what="the KB's structure">
         {() =>
           outline.data && (
             <>
-              <Header outline={outline.data} dots={!!dots.data?.complete} />
-              <ProductFilter
-                products={outline.data.products}
-                value={product}
-                onChange={(v) => setViewParams({ product: v || null, focus: null })}
-              />
               {!settled ? (
-                <p className="ks-muted">Reading claims…</p>
+                <p className="kx-reading" role="status">
+                  Reading claims…
+                </p>
               ) : classes && !batches ? (
                 <SectionBody status={sectionStatus(drawn)} what="the claim counts">
                   {() => null}
@@ -611,6 +567,6 @@ export default function Structure() {
           )
         }
       </SectionBody>
-    </main>
+    </CanvasPage>
   );
 }

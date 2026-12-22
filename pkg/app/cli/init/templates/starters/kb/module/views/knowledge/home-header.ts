@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { usePageNavigation } from "@rhizome/kit";
 import type { ViewHeaderInput } from "@rhizome/kit";
-import { useProductLabels } from "./area-tabs.tsx";
+import { useProductLabels } from "./products.tsx";
 import { productLabel } from "./lib/decisions.ts";
 
 /** What the group's pages put on the header line: the product a single-product KB covers, Search

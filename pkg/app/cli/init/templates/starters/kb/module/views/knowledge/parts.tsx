@@ -23,7 +23,7 @@ import { useBindingFreshness } from "./data.tsx";
 import { GAPS, membership } from "./lib/site.ts";
 import { KNOWN_CONFIDENCE, STORED_LABEL, breakdown } from "./lib/kinds.ts";
 import { sentence } from "./lib/labels.ts";
-import { useProductLabels } from "./area-tabs.tsx";
+import { useProductLabels } from "./products.tsx";
 import { productLabel } from "./lib/decisions.ts";
 import { Chip, Count, Find, Pick, SheetPage, Tools } from "./sheet.tsx";
 import "./knowledge.css";
