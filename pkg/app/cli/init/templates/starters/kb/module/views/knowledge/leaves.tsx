@@ -318,7 +318,9 @@ export function ClaimLeaf({
   site,
   all = [],
   states = [],
+  facts: more = [],
   actions,
+  ask,
   children,
 }: {
   claim: ClaimRow;
@@ -327,7 +329,11 @@ export function ClaimLeaf({
   all?: Replacement[];
   /** "Superseded", "Expired": what the list's badges say. */
   states?: string[];
+  /** What this list knows of it, ahead of the claim's own facts. */
+  facts?: LeafFact[];
   actions?: ReactNode;
+  /** The request this list offers, in place of the plain "Ask". */
+  ask?: ReactNode;
   children?: ReactNode;
 }) {
   const evidence = useAssertionEvidence(claim.path);
@@ -341,6 +347,7 @@ export function ClaimLeaf({
   const priority = claim.priority && claim.priority !== "unset" ? claim.priority : undefined;
   const facts: LeafFact[] = [
     { label: "State", value: states.join(", ") },
+    ...more,
     { label: "Confidence", value: claim.confidence && sentence(claim.confidence) },
     {
       label: "Status",
@@ -391,9 +398,11 @@ export function ClaimLeaf({
       actions={
         <>
           <Open record={claim} />
-          <TraceAction record={claim} />
+          {!ask && <TraceAction record={claim} />}
           {actions}
-          <Ask text={`Using the kb skill, help me with the claim "${title}" (${claim.path}): `} />
+          {ask ?? (
+            <Ask text={`Using the kb skill, help me with the claim "${title}" (${claim.path}): `} />
+          )}
         </>
       }
     >

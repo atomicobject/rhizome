@@ -86,7 +86,9 @@ function useFlash(ms = 2000) {
 }
 
 // ---- A small accessible menu: focus moves in, arrows move, Escape or a click outside closes.
-type MenuEntry = { key: string; label: string; icon: ReactNode; hint?: string; run: () => void } | "sep";
+type MenuEntry =
+  | { key: string; label: string; icon: ReactNode; hint?: string; run: () => void }
+  | "sep";
 function Menu({
   entries,
   onClose,
@@ -164,7 +166,13 @@ function useMenu() {
 }
 
 /** One task for an agent: the main part sends it, the caret offers the other ways. */
-export function ChatAction({ label, prompt, item, variant = "default", mode = "send" }: ChatActionProps) {
+export function ChatAction({
+  label,
+  prompt,
+  item,
+  variant = "default",
+  mode = "send",
+}: ChatActionProps) {
   const handOver = useHandOver();
   const [flash, setFlash] = useFlash();
   const menu = useMenu();
@@ -176,21 +184,41 @@ export function ChatAction({ label, prompt, item, variant = "default", mode = "s
     if (out.sent && item) selection.markSent([item.id]);
   };
   const entries: MenuEntry[] = [
-    { key: "send", label: "Send to chat", icon: SEND, hint: mode === "send" ? "↵" : undefined, run: () => void run("send") },
-    { key: "draft", label: "Put in composer", icon: PEN, hint: mode === "draft" ? "↵" : undefined, run: () => void run("draft") },
+    {
+      key: "send",
+      label: "Send to chat",
+      icon: SEND,
+      hint: mode === "send" ? "↵" : undefined,
+      run: () => void run("send"),
+    },
+    {
+      key: "draft",
+      label: "Put in composer",
+      icon: PEN,
+      hint: mode === "draft" ? "↵" : undefined,
+      run: () => void run("draft"),
+    },
     { key: "copy", label: "Copy prompt", icon: COPY, run: () => void run("copy") },
     ...(item
-      ? (["sep", picked
-          ? { key: "sel", label: "Remove from selection", icon: MINUS, run: () => selection.remove([item.id]) }
-          : {
-              key: "sel",
-              label: "Add to selection",
-              icon: PLUS,
-              run: () => {
-                selection.add([item]);
-                setFlash({ ok: true, text: "Added" });
+      ? ([
+          "sep",
+          picked
+            ? {
+                key: "sel",
+                label: "Remove from selection",
+                icon: MINUS,
+                run: () => selection.remove([item.id]),
+              }
+            : {
+                key: "sel",
+                label: "Add to selection",
+                icon: PLUS,
+                run: () => {
+                  selection.add([item]);
+                  setFlash({ ok: true, text: "Added" });
+                },
               },
-            }] as MenuEntry[])
+        ] as MenuEntry[])
       : []),
   ];
   return (
@@ -283,6 +311,22 @@ export function SelectAll({ items, label }: { items: ChatItem[]; label?: ReactNo
       />
       {label ?? `Select all ${items.length}`}
     </label>
+  );
+}
+
+/** Adds a whole list to the request being gathered, or takes it out again. */
+export function AddAll({ items }: { items: ChatItem[] }) {
+  const have = new Set(useSelection().items.map((i) => i.id));
+  if (items.length < 2) return null;
+  const all = items.every((i) => have.has(i.id));
+  return (
+    <button
+      type="button"
+      className="ak-clear"
+      onClick={() => (all ? selection.remove(items.map((i) => i.id)) : selection.add(items))}
+    >
+      {all ? `Take all ${items.length} out of the request` : `Add all ${items.length} to a request`}
+    </button>
   );
 }
 

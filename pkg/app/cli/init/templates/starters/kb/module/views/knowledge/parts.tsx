@@ -31,6 +31,11 @@ import "./knowledge.css";
 /** Today's local date as YYYY-MM-DD (what "en-CA" formats), without an Intl formatter per call. */
 export const today = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+/** What a page over the model says when its bindings are not ready. */
+export function useFreshnessNote() {
+  const freshness = useBindingFreshness().data;
+  return freshness && freshness.state !== "ready" ? freshness.notice : undefined;
+}
 /** Shown wherever model data appears: published bindings that are not ready are never
  * presented as current. Nothing while reading or when ready. */
 export function ModelFreshness({ className = "ak-footnote" }: { className?: string }) {
@@ -185,7 +190,7 @@ function confidences(rows: { confidence?: string | null }[]) {
   const counts = new Map<string, number>();
   for (const { confidence } of rows)
     if (confidence) counts.set(confidence, (counts.get(confidence) ?? 0) + 1);
-  const rank = (v: string) => (KNOWN_CONFIDENCE.indexOf(v) + 1 || KNOWN_CONFIDENCE.length + 1);
+  const rank = (v: string) => KNOWN_CONFIDENCE.indexOf(v) + 1 || KNOWN_CONFIDENCE.length + 1;
   return [...counts]
     .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
     .map(([value, count]) => ({ value, label: sentence(value), count }));
@@ -281,7 +286,10 @@ export function Filters({
           all="All products"
           value={product}
           shown={productLabel(productLabels, product)}
-          options={products.map((slug) => ({ value: slug, label: productLabel(productLabels, slug) }))}
+          options={products.map((slug) => ({
+            value: slug,
+            label: productLabel(productLabels, slug),
+          }))}
           onChange={(value) => setViewParams({ product: value })}
         />
       )}

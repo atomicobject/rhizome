@@ -2,7 +2,7 @@
 // workspace's header line, the filters above a list, the note under it, and a record's masthead.
 import { useEffect, useState } from "react";
 import type { ReactNode, Ref } from "react";
-import { useViewHeader } from "@rhizome/kit";
+import { useViewHeader, useViewParams } from "@rhizome/kit";
 import type { ViewHeaderInput } from "@rhizome/kit";
 import { ChevronDown, Search, X } from "lucide-react";
 import { COVERAGE } from "./lib/knowledge.ts";
@@ -213,6 +213,14 @@ export function Chip({
       </button>
     </span>
   );
+}
+
+/** A band that starts closed, and opens for the record a link names inside it. */
+export function useFold(param: string, holds: (id: string) => boolean, start: boolean) {
+  const named = useViewParams()[param];
+  const [set, setSet] = useState<boolean>();
+  const open = set ?? (start || (typeof named === "string" && holds(named)));
+  return { open, toggle: () => setSet(!open) };
 }
 
 /** What the filters leave, at the end of their line. */

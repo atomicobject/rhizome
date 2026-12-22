@@ -27,6 +27,7 @@ import type { Root } from "./lib/site.ts";
 import {
   KindLine,
   ModelLeaf,
+  OtherTasks,
   Passage,
   Said,
   Tasks,
@@ -214,6 +215,7 @@ function Page({ snap, record, at }: { snap: Snapshot; record: Named; at?: string
       leaf={leaf}
       foot={
         <span className="ak-page-asks">
+          <OtherTasks tasks={d.tasks} />
           <Tasks id={d.id} title={d.title} tasks={d.tasks} keys={false} pick />
         </span>
       }

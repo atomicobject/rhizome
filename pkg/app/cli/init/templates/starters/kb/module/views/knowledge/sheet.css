@@ -240,6 +240,11 @@
 .ak-none {
   color: var(--text-faint);
 }
+.ak-gathered {
+  display: inline;
+  color: var(--text-muted);
+  vertical-align: -2px;
+}
 .ak-clear {
   padding: 0;
   border: 0;
@@ -399,6 +404,9 @@
   flex: 0 0 104px;
   color: var(--text-muted);
 }
+.ak-saved > div + div {
+  margin-top: 3px;
+}
 .ak-saved dd {
   min-width: 0;
   margin: 0;
@@ -476,6 +484,12 @@
   display: flex;
   align-items: center;
   width: 100%;
+}
+.ak-also {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-left: -8px;
 }
 .ak-note {
   margin: 0;

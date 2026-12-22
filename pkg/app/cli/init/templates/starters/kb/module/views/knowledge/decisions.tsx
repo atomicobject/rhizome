@@ -5,9 +5,7 @@
 import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Fact,
-  Facts,
-  SectionBody,
+  Ledger,
   graphql,
   readNodes,
   sectionStatus,
@@ -33,6 +31,7 @@ import {
   openQuestion,
   parseLog,
   parseTensions,
+  productLabel,
   questionRows,
   settledBy,
   settlement,
@@ -42,15 +41,16 @@ import {
   toScopeCall,
 } from "./lib/decisions.ts";
 import type { Claim } from "./lib/decisions.ts";
-import { Incomplete, productSlug, useKbFacts, useResolve, useSite } from "./site/data.tsx";
+import { incompleteNote, productSlug, useKbFacts, useResolve, useSite } from "./site/data.tsx";
 import { useModelBindings } from "./data.tsx";
-import { AreaHeader, AreaTabs, ProductFilter } from "./area-tabs.tsx";
-import { ModelFreshness } from "./parts.tsx";
+import { useProductLabels } from "./area-tabs.tsx";
+import { useFreshnessNote } from "./parts.tsx";
+import { PageHead, Pick } from "./sheet.tsx";
 import { modelRows } from "./delivery-parts.tsx";
 import { LOG, uniq } from "./decisions-parts.tsx";
 import type { Shared } from "./decisions-parts.tsx";
 import { QuestionsTab, ScopeTab } from "./decisions-tabs.tsx";
-import { LogTab } from "./decisions-log-tab.tsx";
+import { LogTab, logEntries } from "./decisions-log-tab.tsx";
 import { ChatTray } from "./chat-action.tsx";
 import { TensionsTab, tensionItems } from "./decisions-tensions.tsx";
 import type { Item } from "./decisions-tensions.tsx";
@@ -59,10 +59,7 @@ import {
   isNativeDecisionClaim,
   useNativeModelSnapshot,
 } from "./lib/modeling.ts";
-import type { NativeModelSnapshotResult } from "./lib/modeling.ts";
-import "./knowledge.css";
-import "./areas.css";
-import "./decisions.css";
+import type { KbClaimRow, NativeModelSnapshotResult } from "./lib/modeling.ts";
 
 const PHASE_STATE = ".kb/config/phase-state.md";
 
@@ -95,7 +92,10 @@ const CALL_KINDS = ["question", "scope-question"];
 /** The model's open questions and scope calls; a KB without those kinds has none. */
 async function readModelCalls() {
   const ref = "ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }";
-  const { rows: kinds, incomplete } = await readKinds<RawRecord>(CALL_KINDS, `title content ${ref}`);
+  const { rows: kinds, incomplete } = await readKinds<RawRecord>(
+    CALL_KINDS,
+    `title content ${ref}`,
+  );
   return {
     questions: (kinds.question ?? []).map(toModelQuestion),
     calls: (kinds["scope-question"] ?? []).map(toScopeCall),
@@ -111,10 +111,12 @@ async function readLogs(products: string[]) {
     { path: LOG, product: "" },
     ...products.map((product) => ({ path: `products/${product}/${LOG}`, product })),
   ];
-  const logs = await Promise.all(files.map(async (file) => {
-    const text = await readVaultText(file.path);
-    return text === undefined ? undefined : { ...file, entries: parseLog(text) };
-  }));
+  const logs = await Promise.all(
+    files.map(async (file) => {
+      const text = await readVaultText(file.path);
+      return text === undefined ? undefined : { ...file, entries: parseLog(text) };
+    }),
+  );
   return logs.filter((log) => log !== undefined);
 }
 
@@ -147,9 +149,7 @@ async function readClaims() {
     }
   `);
   const sections = await readNodes<Declaring>(
-    indexed.all
-      .filter((claim) => claim.connections)
-      .map(({ path }) => noteRef(path)),
+    indexed.all.filter((claim) => claim.connections).map(({ path }) => noteRef(path)),
     `... on Assertion { path ${SETTLING_FIELDS} }`,
   );
   // `graphql` throws on a field error; `readNodes` reports it, so this read throws the same way.
@@ -203,31 +203,31 @@ async function readStanding(knowledgeOwners: readonly string[] = []) {
     `),
     readVaultText(PHASE_STATE),
   ]);
-  const claims = all.map(
-    (a): Claim => ({
-      path: a.path,
-      kbId: a.kbId,
-      slug: slugOf(a.path),
-      headline: a.headline || a.title,
-      kind: a.kind ?? "",
-      confidence: a.confidence ?? "",
-      products: knowledgeProducts(a.products, a.path, knowledgeOwners),
-      attestation: a.attestation ?? undefined,
-      source: a.provenanceSource ?? undefined,
-      speaker: a.provenanceSpeaker ?? undefined,
-      role: a.provenanceSpeakerRole ?? undefined,
-      date: a.validFrom ?? undefined,
-      status: a.status ?? undefined,
-      ...settlement(settled, a.path),
-      connections: [],
-    }),
-  );
+  const claims = all.map((a): Claim => ({
+    path: a.path,
+    kbId: a.kbId,
+    slug: slugOf(a.path),
+    headline: a.headline || a.title,
+    kind: a.kind ?? "",
+    confidence: a.confidence ?? "",
+    products: knowledgeProducts(a.products, a.path, knowledgeOwners),
+    attestation: a.attestation ?? undefined,
+    source: a.provenanceSource ?? undefined,
+    speaker: a.provenanceSpeaker ?? undefined,
+    role: a.provenanceSpeakerRole ?? undefined,
+    date: a.validFrom ?? undefined,
+    status: a.status ?? undefined,
+    ...settlement(settled, a.path),
+    connections: [],
+  }));
   const claimOf = indexClaims(claims);
   return {
     claims,
     declaredProducts: [...knowledgeOwners, ...all.flatMap((claim) => claim.products ?? [])],
     claimOf,
-    conflicts: registry.conflictEntry.map((entry) => toConflict(entry, claimOf)).sort(conflictOrder),
+    conflicts: registry.conflictEntry
+      .map((entry) => toConflict(entry, claimOf))
+      .sort(conflictOrder),
     tensions: phase ? parseTensions(phase) : [],
     incomplete: [...incomplete, ...incompleteModelRoots(registry)],
   };
@@ -251,18 +251,24 @@ async function readDetail(products: string[]) {
 function questionPaths(standing: Standing, tab: unknown, product: string) {
   if (tab === "log") return [];
   if (tab === "questions")
-    return standing.claims.filter(c => c.kind === "question" && inProduct(c.products, product)).map(c => c.path);
+    return standing.claims
+      .filter((c) => c.kind === "question" && inProduct(c.products, product))
+      .map((c) => c.path);
   // The tension tray prepares a brief for every shown item, including its inferred answerers.
   const { open, settled } = tensionItems(standing);
-  return uniq([...open, ...settled]
-    .filter(item => !item.products.length || inProduct(item.products, product))
-    .flatMap(item => item.slugs)
-    .map(standing.claimOf)
-    .flatMap(c => c?.kind === "question" ? [c.path] : []));
+  return uniq(
+    [...open, ...settled]
+      .filter((item) => !item.products.length || inProduct(item.products, product))
+      .flatMap((item) => item.slugs)
+      .map(standing.claimOf)
+      .flatMap((c) => (c?.kind === "question" ? [c.path] : [])),
+  );
 }
 
 async function readQuestions(paths: string[], signal: AbortSignal) {
-  const result = await readNodes<RawBody>(paths.map(noteRef), "... on Assertion { path content }", { signal });
+  const result = await readNodes<RawBody>(paths.map(noteRef), "... on Assertion { path content }", {
+    signal,
+  });
   if (!result.complete || result.nodes.length !== paths.length)
     throw new Error(result.errors[0]?.message ?? "Some question text could not be read.");
   return new Map(result.nodes.map((b) => [b.path, b.content]));
@@ -301,7 +307,10 @@ export function useDecisions() {
   ]).sort();
   const standing = useStanding();
   const paths = useMemo(
-    () => standing.data ? questionPaths(standing.data, tab, typeof product === "string" ? product : "") : [],
+    () =>
+      standing.data
+        ? questionPaths(standing.data, tab, typeof product === "string" ? product : "")
+        : [],
     [standing.data, tab, product],
   );
   const questions = useQuery({
@@ -315,7 +324,10 @@ export function useDecisions() {
     enabled: !facts.isPending,
   });
   const data = useMemo(
-    () => standing.data && detail.data && withDetail(standing.data, detail.data, questions.data ?? new Map(), selected),
+    () =>
+      standing.data &&
+      detail.data &&
+      withDetail(standing.data, detail.data, questions.data ?? new Map(), selected),
     [standing.data, detail.data, questions.data, selected],
   );
   return {
@@ -329,12 +341,16 @@ export function useDecisions() {
   };
 }
 // ---- The page
+const TITLE = "Decisions";
+const ABOUT = "What is waiting on a call, on whom, and what it holds up.";
+
 function Body({
   questions,
   site,
   d,
   native,
   model,
+  partial,
   includeUntagged,
 }: {
   questions: ReturnType<typeof useDecisions>["questions"];
@@ -342,10 +358,12 @@ function Body({
   d: Data;
   native: NativeModelSnapshotResult;
   model?: ModelRow[];
+  partial?: string;
   includeUntagged: boolean;
 }) {
   const params = useViewParams(),
-    { setViewParams } = usePageNavigation();
+    { setViewParams } = usePageNavigation(),
+    labels = useProductLabels();
   const product = typeof params.product === "string" ? params.product : "";
   const products = useMemo(
     () =>
@@ -361,6 +379,48 @@ function Body({
   const resolve = useResolve(site);
   const rowOf = useMemo(() => modelRows(model), [model]);
   const expand = useMemo(() => fullNames(d.claims), [d]);
+  const shown = useMemo(() => {
+    const all = tensionItems(d, native);
+    const keep = (i: Item) => !i.products.length || inProduct(i.products, product);
+    const claims = d.claims.filter((c) => inProduct(c.products, product));
+    const calls = d.calls.filter((s) => inProduct(s.products, product, includeUntagged));
+    const mine = (c: KbClaimRow) =>
+      !product || !c.products?.length || inProduct(c.products, product);
+    return {
+      items: { open: all.open.filter(keep), settled: all.settled.filter(keep) },
+      questions: questionRows(claims, d.questions, calls, expand),
+      calls,
+      decisions: claims.filter((c) => c.kind === "decision"),
+      nativeDecisions: native.claims.filter((c) => isNativeDecisionClaim(c) && mine(c)),
+      inactiveNativeDecisions: native.claims.filter(
+        (c) => isInactiveNativeDecisionClaim(c) && mine(c),
+      ),
+    };
+  }, [d, native, product, expand, includeUntagged]);
+  const logs = d.logs.filter((log) => !product || !log.product || log.product === product);
+  const logged = loggedClaimPaths(
+    logs.flatMap((log) => log.entries),
+    d.claimOf,
+  );
+  const tabs = [
+    { value: "tensions", label: "Tensions & conflicts", count: shown.items.open.length },
+    ...(!native.isNative || shown.questions.length > 0 || d.modelQuestions
+      ? [
+          {
+            value: "questions",
+            label: "Open questions",
+            count: shown.questions.filter((r) => openQuestion(r.claim)).length,
+          },
+        ]
+      : []),
+    ...(d.scopeCalls ? [{ value: "scope", label: "Scope calls", count: shown.calls.length }] : []),
+    {
+      value: "log",
+      label: "Decision log",
+      count: logEntries(logs, shown.nativeDecisions).length,
+    },
+  ];
+  const tab = tabs.some((t) => t.value === params.tab) ? (params.tab as string) : "tensions";
   const k: Shared = {
     site,
     d,
@@ -373,102 +433,41 @@ function Body({
       return resolve?.(target);
     },
     expand,
-    open: (tab, item) =>
-      setViewParams({ tab: tab === "tensions" ? null : tab, item: item ?? null }),
+    partial,
+    status: sectionStatus(questions),
+    products:
+      products.length > 1 ? (
+        <Pick
+          label="Product"
+          all="All products"
+          clear="the product filter"
+          value={product}
+          options={products.map((p) => ({ value: p, label: productLabel(labels, p) }))}
+          onChange={(v) => setViewParams({ product: v })}
+        />
+      ) : undefined,
   };
-  const shown = useMemo(() => {
-    const all = tensionItems(d, native);
-    const keep = (i: Item) => !i.products.length || inProduct(i.products, product);
-    const claims = d.claims.filter((c) => inProduct(c.products, product));
-    const calls = d.calls.filter((s) => inProduct(s.products, product, includeUntagged));
-    const nativeDecisions = native.claims.filter(
-      (c) => isNativeDecisionClaim(c) && (!product || !c.products?.length || inProduct(c.products, product)),
-    );
-    const inactiveNativeDecisions = native.claims.filter(
-      (c) =>
-        isInactiveNativeDecisionClaim(c) &&
-        (!product || !c.products?.length || inProduct(c.products, product)),
-    );
-    return {
-      items: { open: all.open.filter(keep), settled: all.settled.filter(keep) },
-      questions: questionRows(claims, d.questions, calls, expand),
-      calls,
-      decisions: claims.filter((c) => c.kind === "decision"),
-      nativeDecisions,
-      inactiveNativeDecisions,
-    };
-  }, [d, native, product, expand, includeUntagged]);
-  const logs = d.logs.filter((log) => !product || !log.product || log.product === product);
-  const openQuestionCount = shown.questions.filter((r) => openQuestion(r.claim)).length;
-  const showQuestionsTab = !native.isNative || shown.questions.length > 0 || d.modelQuestions;
-  const loggedCount =
-    logs.reduce((sum, log) => sum + log.entries.length, 0) + shown.nativeDecisions.length;
-  const TABS = [
-    { value: "tensions", label: "Tensions & conflicts", count: shown.items.open.length },
-    ...(showQuestionsTab
-      ? [{ value: "questions", label: "Open questions", count: openQuestionCount }]
-      : []),
-    ...(d.scopeCalls ? [{ value: "scope", label: "Scope calls", count: shown.calls.length }] : []),
-    { value: "log", label: "Decision log", count: loggedCount },
-  ];
-  const tab = TABS.some((t) => t.value === params.tab) ? (params.tab as string) : "tensions";
-  const blocking =
-    uniq(
-      shown.items.open.flatMap((i) =>
-        i.conflicts.filter((c) => c.open && c.blocking).map((c) => c.id),
-      ),
-    ).length + shown.items.open.filter((i) => i.nativeHighRisk).length;
-  const logged = loggedClaimPaths(logs.flatMap((log) => log.entries), d.claimOf);
-  const unloggedLegacyCount = shown.decisions.filter((c) => !logged.has(c.path)).length;
   return (
     <>
-      <AreaHeader title="Decisions">
-        What is waiting on a call, on whom, and what it holds up.
-      </AreaHeader>
-      <Incomplete site={site} />
-      <Incomplete site={d} />
-      {native.truncated && <Incomplete site={{ incomplete: native.incomplete }} />}
-      {!native.isNative && <ModelFreshness className="ak-incomplete" />}
-      <Facts>
-        <Fact value={blocking} tone={blocking ? "risk" : undefined}>
-          {native.isNative ? "high-risk tensions & conflicts" : "blocking conflicts"}
-        </Fact>
-        {showQuestionsTab && <Fact value={openQuestionCount}>open questions</Fact>}
-        {d.modelQuestions && (
-          <Fact
-            value={shown.questions.filter((r) => openQuestion(r.claim) && r.gates.length).length}
-          >
-            hold up model rows
-          </Fact>
-        )}
-        {d.scopeCalls && <Fact value={shown.calls.length}>scope calls</Fact>}
-        {native.isNative && unloggedLegacyCount === 0 ? (
-          <Fact value={loggedCount}>{loggedCount === 1 ? "decided approach" : "decided approaches"}</Fact>
-        ) : (
-          <Fact value={unloggedLegacyCount}>decisions not logged</Fact>
-        )}
-      </Facts>
-      <AreaTabs
-        label="Decisions perspective"
-        value={tab}
-        onChange={(t) => k.open(t)}
-        options={TABS}
+      <PageHead
+        title={TITLE}
+        about={ABOUT}
+        tabs={{
+          label: "Decisions perspective",
+          value: tab,
+          options: tabs,
+          onChange: (t) => setViewParams({ tab: t === "tensions" ? null : t, item: null }),
+        }}
       />
-      <ProductFilter
-        products={products}
-        value={product}
-        onChange={(v) => setViewParams({ product: v || null })}
-      />
-      {tab === "tensions" || tab === "questions" ? (
-        <SectionBody status={sectionStatus(questions)} what="question text">
-          {() => tab === "tensions"
-            ? <TensionsTab k={k} items={shown.items} />
-            : <QuestionsTab k={k} rows={shown.questions} />}
-        </SectionBody>
+      {tab === "tensions" ? (
+        <TensionsTab key={tab} k={k} items={shown.items} />
+      ) : tab === "questions" ? (
+        <QuestionsTab key={tab} k={k} rows={shown.questions} />
       ) : tab === "scope" ? (
-        <ScopeTab k={k} calls={shown.calls} />
+        <ScopeTab key={tab} k={k} calls={shown.calls} />
       ) : (
         <LogTab
+          key={tab}
           k={k}
           decisions={shown.decisions}
           nativeDecisions={shown.nativeDecisions}
@@ -489,36 +488,56 @@ export default function Decisions() {
     // Model rows are linked only from what a model question gates or a scope call touches.
     model = useModel(modelDeclared(bindings, (kind) => CALL_KINDS.includes(kind))),
     facts = useKbFacts(),
+    freshness = useFreshnessNote(),
     { product } = useViewParams(),
     markReady = useMarkReady();
   useEffect(() => {
-    if (site && decisions.data && !decisions.questions.isPending && !native.loading && (!product || !facts.isPending)) markReady();
-  }, [site, decisions.data, decisions.questions.isPending, native.loading, product, facts.isPending, markReady]);
+    if (
+      site &&
+      decisions.data &&
+      !decisions.questions.isPending &&
+      !native.loading &&
+      (!product || !facts.isPending)
+    )
+      markReady();
+  }, [
+    site,
+    decisions.data,
+    decisions.questions.isPending,
+    native.loading,
+    product,
+    facts.isPending,
+    markReady,
+  ]);
+  const status = product
+    ? sectionStatus(query, decisions, native.query, facts)
+    : sectionStatus(query, decisions, native.query);
+  const partial = [
+    ...[site, decisions.data, model.data, native.truncated ? native : undefined].map(
+      (read) => read && incompleteNote(read),
+    ),
+    !native.isNative && freshness,
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
-    <main className="ak-page ak-site">
-      {model.data && <Incomplete site={model.data} />}
-      <SectionBody
-        status={
-          product
-            ? sectionStatus(query, decisions, native.query, facts)
-            : sectionStatus(query, decisions, native.query)
-        }
-        what="decisions"
-      >
-        {() =>
-          site &&
-          decisions.data && (
-            <Body
-              site={site}
-              d={decisions.data}
-              questions={decisions.questions}
-              native={native}
-              model={model.data?.rows}
-              includeUntagged={facts.data?.includeUntagged === true}
-            />
-          )
-        }
-      </SectionBody>
+    <main className="ak-sheet">
+      {status.status === "ready" && site && decisions.data ? (
+        <Body
+          site={site}
+          d={decisions.data}
+          questions={decisions.questions}
+          native={native}
+          model={model.data?.rows}
+          partial={partial || undefined}
+          includeUntagged={facts.data?.includeUntagged === true}
+        />
+      ) : (
+        <>
+          <PageHead title={TITLE} about={ABOUT} />
+          <Ledger label={TITLE} what="decisions" columns={[{ label: "Tension" }]} status={status} />
+        </>
+      )}
       <ChatTray />
     </main>
   );

@@ -17,7 +17,7 @@ import {
 } from "@rhizome/kit";
 import type { LeafFact, ViewNodeRef } from "@rhizome/kit";
 import { MarkdownDocument } from "@rhizome/kit/markdown";
-import { ArrowUpRight, ListChecks, ListPlus, ListX, MessageSquare } from "lucide-react";
+import { ArrowUpRight, Check, ListChecks, ListPlus, ListX, MessageSquare } from "lucide-react";
 import { TEXT_FILE_EXT, noteBody } from "./lib/locators.ts";
 import type { SourceText } from "./lib/locators.ts";
 import type { KbClaimRow, NodeRef } from "./lib/modeling.ts";
@@ -25,7 +25,7 @@ import { readPassage, readVaultText } from "./lib/passage.ts";
 import { idOf, nameOf } from "./lib/records.ts";
 import type { Snapshot } from "./lib/records.ts";
 import { makeResolver } from "./lib/relations.ts";
-import { selection, useSelection } from "./lib/selection.ts";
+import { selection, useSelection, useSent } from "./lib/selection.ts";
 import type { ChatItem } from "./lib/selection.ts";
 import { plural } from "./lib/labels.ts";
 import { useFollowUps } from "./follow-ups.tsx";
@@ -189,7 +189,31 @@ export function PickAction({ item }: { item: ChatItem }) {
   );
 }
 
-/** A record's requests: the first is the one "Ask", under its own verb. `pick` adds it to the
+/** Every request after a record's first. */
+export const OtherTasks = ({ tasks }: { tasks: Task[] }) =>
+  tasks
+    .slice(1)
+    .map((t) => (
+      <Ask
+        key={t.label}
+        text={t.prompt}
+        label={t.label}
+        shortcut={null}
+        icon={<MessageSquare />}
+        end={false}
+      />
+    ));
+/** What else an agent can do with the record, after its parts. The foot has the first request. */
+export const MoreTasks = ({ tasks }: { tasks: Task[] }) =>
+  tasks.length > 1 ? (
+    <Section title="Also ask an agent to">
+      <div className="ak-also">
+        <OtherTasks tasks={tasks} />
+      </div>
+    </Section>
+  ) : null;
+
+/** A record's first request, the foot's one "Ask" under its own verb. `pick` adds it to the
  * request being gathered; `keys` is off where another record on the page has the keys. */
 export function Tasks({
   id,
@@ -205,21 +229,11 @@ export function Tasks({
   pick?: boolean;
 }) {
   const picked = useSelection().items.some((i) => i.id === id);
-  const [first, ...rest] = tasks;
+  const first = tasks.at(0);
   if (!first) return null;
   const item = { id, title, task: first.label, prompt: first.prompt };
   return (
     <>
-      {rest.map((t) => (
-        <Ask
-          key={t.label}
-          text={t.prompt}
-          label={t.label}
-          shortcut={null}
-          icon={<MessageSquare />}
-          end={false}
-        />
-      ))}
       {pick && (
         <LeafAction
           icon={picked ? <ListX /> : <ListPlus />}
@@ -379,15 +393,25 @@ export function ModelLeaf({
           <PartItems part={p} record={record} snap={snap} />
         </Section>
       ))}
+      <MoreTasks tasks={tasks ?? d.tasks} />
     </Leaf>
   );
 }
 
-/** The picked item's icon, for a list that marks what is already gathered. */
-export const Gathered = ({ id }: { id: string }) =>
-  useSelection().items.some((i) => i.id === id) ? (
-    <ListChecks size={14} aria-label="In the request" />
-  ) : null;
+/** Marks a row whose record is in the request being gathered, or already went to chat. */
+export function Gathered({ id }: { id: string }) {
+  const picked = useSelection().items.some((i) => i.id === id);
+  const sent = useSent().has(id);
+  if (!picked && !sent) return null;
+  const Icon = picked ? ListChecks : Check;
+  return (
+    <Icon
+      className="ak-gathered"
+      size={14}
+      aria-label={picked ? "In the request" : "Sent to chat"}
+    />
+  );
+}
 
 /** The mark a part's row shows. */
 export const rowMark = (snap: Snapshot, r: PartRow) =>
