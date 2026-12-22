@@ -460,8 +460,9 @@ test('only an affirmative approval counts', () => {
     'Approved by <name> on <date>.', 'plan-approved-by:: TBD', 'Has Drew approved this?', "Drew hasn't approved this.", 'Implement the approved plan.', 'Revision 1 approved by Drew. Revision 2 approval pending.', 'No merge is authorized.',
     'Drew approved the design without approving the plan.', "Drew approved the design but hasn't yet approved the plan.", 'Approved by Drew, subject to sign-off from legal.',
     'No work without my approval. Reply `Approved` to proceed.', 'Example:\n\n```\nApproved by Drew on 2026-12-01\n```',
-    '- plan-approved-by:: Awaiting Drew', '- plan-approved-by:: Not yet', '- plan-approved-by:: Requested from Drew', '- plan-approved-by:: To be determined', '- plan-approved-by::\nDrew will read it.', 'Drew approved the design without granting implementation approval.', 'Drew approved the design without approval for implementation.',
-    'Drew approved revision 1. No further work until Drew approves revision 2.']) assert.ok(!m.approvalStated(no), no);
+    '- plan-approved-by:: Awaiting Drew', '- plan-approved-by:: TBC', '- plan-approved-by:: Not yet', '- plan-approved-by:: Requested from Drew', '- plan-approved-by:: To be determined', '- plan-approved-by::\nDrew will read it.', 'Drew approved the design without granting implementation approval.', 'Drew approved the design without approval for implementation.',
+    'Drew approved revision 1. No further work until Drew approves revision 2.',
+    'Drew approved the design. Do not start implementation without separate approval.', 'Drew approved the design. Nobody starts batch 2 without another approval request.']) assert.ok(!m.approvalStated(no), no);
 });
 
 test('owed checks are owed on landed work: an effort in flight is left out everywhere but its own page', () => {

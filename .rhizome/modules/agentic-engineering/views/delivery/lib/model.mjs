@@ -260,7 +260,7 @@ const NAMED_APPROVER =
   /plan-approved-by::[ \t]*(?=\[\[|[A-Z][\w.'’-]*(?: [A-Z][\w.'’-]*)*(?:[ \t]*(?:[,.;(]|$)| (?:on|in|at|via|\d)))/gm;
 /** "No further approval needed", "without another approval stop": the approval already given is enough. */
 const NO_MORE =
-  /\b(?:no|without)(?: any)? (?:further|another|additional|more|separate) (?:approvals?|sign-?offs?|go[- ]ahead)\b/gi;
+  /(?<!(?:\b(?:not|never|no|nobody|cannot)\b|n['’]t\b)[^.;!?]*)\b(?:no (?:further|another|additional|more|separate) (?:approvals?|sign-?offs?|go[- ]ahead) (?:(?:is|are) )?(?:needed|required|necessary)|without (?:any )?(?:further|another|additional|more|separate) (?:approval|sign-?off) (?:stop|pause)s?)\b/gi;
 /** Anywhere in the section, a refusal or an approval still owed outweighs an approval of something else. */
 const NOT_APPROVED = new RegExp(
   [
@@ -272,7 +272,7 @@ const NOT_APPROVED = new RegExp(
     "\\b(awaiting|waiting|pending|needs?|requires?|until|without)\\b[^.;]*\\b(approv|authori[sz]|sign-?off|go[- ]ahead)",
     "\\bapproval( is| was| still| remains)* (pending|requested|outstanding|needed|required)\\b",
     "(\\b(not|never)|n['’]t)( yet)? (grant|giv)(e|ed|en|ing)?\\b[^.;]*\\b(approv|sign-?off|go[- ]ahead)",
-    "\\bapproved by (<|_|(tbd|todo|to be|ask|no one|nobody|none|not|requested|awaiting|waiting|pending|unset|unknown)\\b)",
+    "\\bapproved by (<|_|(tb[acd]|todo|to be|ask|no one|nobody|none|not|requested|awaiting|waiting|pending|unset|unknown)\\b)",
   ].join("|"),
   "i",
 );
