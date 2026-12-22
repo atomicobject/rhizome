@@ -72,6 +72,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
   const [notice, setNotice] = useState<string | null>(null);
   const sessionRef = useRef<OntologyEditSessionResponse | null>(null);
   const localOpsRef = useRef<OntologyEditOp[]>([]);
+  const acknowledgedItems = useRef(new WeakSet<OntologyEditOp>());
   const localRevisionsRef = useRef(new Map<string, number>());
   const localRevisionClockRef = useRef(0);
   const serverRevisionRef = useRef(0);
@@ -133,9 +134,16 @@ function useOntologyEditSessionState(vaultKey: string | null) {
         (next.ops || []).map((op) => [operationKey(op), JSON.stringify(op)]),
       );
 
-      transportDirtyRef.current = localOps.some(
-        (op) => serverOps.get(operationKey(op)) !== JSON.stringify(op),
-      );
+      transportDirtyRef.current = false;
+
+      for (const op of localOps) {
+        if (serverOps.get(operationKey(op)) !== JSON.stringify(op)) {
+          transportDirtyRef.current = true;
+        } else if (op.nodeId?.includes("#item-") && op.structuralFingerprint) {
+          acknowledgedItems.current.add(op);
+        }
+      }
+
       setTransportDirty(transportDirtyRef.current);
       applySession(
         localOps.length > 0 && next.hasUncommittedChanges
@@ -154,7 +162,11 @@ function useOntologyEditSessionState(vaultKey: string | null) {
         const submittedRevision = submittedRevisions.get(key);
         const localRevision = localRevisionsRef.current.get(key) || 0;
 
-        if (submittedRevision === undefined || localRevision > submittedRevision) return [op];
+        // Reopening a moved item can remove an earlier ID. Only follow the
+        // server's result for that exact accepted edit, never a newer draft.
+        if (submittedRevision === undefined && !acknowledgedItems.current.has(op)) return [op];
+
+        if (submittedRevision !== undefined && localRevision > submittedRevision) return [op];
         const canonical = authoritative.get(key);
 
         if (canonical) return [canonical];
