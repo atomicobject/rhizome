@@ -6,7 +6,6 @@ import type { TasksLiveState } from "../api/tasks";
 import { getStatus } from "../api/client";
 import { vaultLabel } from "../lib/labels";
 import { queryKeys } from "../api/queryKeys";
-import type { StatusResponse } from "../api/types";
 import { ActivityIndicator, DesktopActivityPopover } from "./ActivityIndicator";
 import { useBackgroundActivities } from "./backgroundActivity";
 import { AgentWorkspace } from "./AgentWorkspace";
@@ -457,6 +456,8 @@ function DesktopReporter({ route }: { route: Route }) {
   return null;
 }
 
+const INDEX_READY_POLL_MS = 1_000;
+
 type BodyStyle = CSSProperties & { "--sidebar-space": string };
 
 function hasOwnChat(route: Route) {
@@ -609,13 +610,16 @@ export function AppShell() {
   const statusQuery = useQuery({
     queryKey: queryKeys.status(),
     queryFn: getStatus,
+    // The event that says the index is ready can arrive while a reply that
+    // says it is not is still on its way.
+    refetchInterval: ({ state }) =>
+      state.data?.indexState === "initializing" && !state.data.indexError
+        ? INDEX_READY_POLL_MS
+        : false,
   });
 
   const status = statusQuery.data ?? null;
   const summaryQuery = useOntologySummaryQuery(status !== null && !bareNote?.note);
-
-  const setStatus = (next: StatusResponse | null) =>
-    queryClient.setQueryData(queryKeys.status(), next);
 
   const connectionError = statusQuery.isError
     ? "Rhizome could not connect to the local workspace service."
@@ -736,11 +740,7 @@ export function AppShell() {
         </div>
       )}
       <StarterReadiness />
-      <IndexReadyBanner
-        status={status}
-        onStatusChange={setStatus}
-        rebuilding={summaryQuery.data?.rebuilding}
-      />
+      <IndexReadyBanner status={status} rebuilding={summaryQuery.data?.rebuilding} />
       <div className="app-shell__body" style={bodyStyle}>
         {/* Below the notices, which still show in full window. */}
         {fullWindow && <FullWindowToggle className="app-shell__full-window-exit" />}
