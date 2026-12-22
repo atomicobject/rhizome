@@ -413,7 +413,12 @@ describe("Ledger with thousands of rows", () => {
     const onLoadMore = vi.fn();
 
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
-    render(<List status={{ status: "error", error: "Offline" }} onLoadMore={onLoadMore} />);
+    render(
+      <List
+        status={{ status: "error", error: new Error("Offline"), retry: vi.fn() }}
+        onLoadMore={onLoadMore}
+      />,
+    );
     expect(onLoadMore).not.toHaveBeenCalled();
   });
 });
