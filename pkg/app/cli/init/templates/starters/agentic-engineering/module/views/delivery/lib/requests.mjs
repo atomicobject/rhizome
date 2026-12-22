@@ -69,6 +69,19 @@ export const resumeEffort = (
     guard: "Stay inside the effort's frozen scope; do not merge.",
   });
 
+/** Start an effort that is planned on the default branch and that no branch works on yet. */
+export const startEffort = (
+  /** @type {Locator} */ effort,
+  /** @type {string | undefined} */ evidence = undefined,
+) =>
+  request({
+    route: "implement",
+    ask: "Check that this planned effort has not begun or shipped already, then tell me what its plan still needs and the first step before you change code.",
+    records: [effort],
+    evidence,
+    guard: "Stay inside the effort's frozen scope; do not merge.",
+  });
+
 /** Review a change that is in review or ready to merge. */
 export const reviewChange = (
   /** @type {Locator} */ effort,
