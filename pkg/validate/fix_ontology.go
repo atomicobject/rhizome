@@ -69,23 +69,16 @@ func enrichOntologyRepairActions(ctx context.Context, runCtx RunContext, checks 
 }
 
 func ontologyFixSuggestions(ctx context.Context, runtime *ontology.Runtime) ([]ontology.FixSuggestion, error) {
-	typeNames := make([]string, 0, len(runtime.Schema.Types))
-	for typeName, noteType := range runtime.Schema.Types {
-		if noteType != nil && noteType.Role == ontoschema.TypeRoleNote {
-			typeNames = append(typeNames, typeName)
-		}
-	}
-	sort.Strings(typeNames)
-	allPaths := make([]string, 0)
-	for _, typeName := range typeNames {
-		paths, err := runtime.Store.OntologyPathsByType(ctx, typeName, 0)
-		if err != nil {
-			return nil, err
-		}
-		allPaths = append(allPaths, paths...)
-	}
+	// An issue's own note and the note its edit targets are the only
+	// assessments a suggestion reads.
+	var allPaths []string
 	for _, issue := range runtime.Issues {
-		allPaths = append(allPaths, issue.NotePath, issue.FixTarget)
+		if ontology.HasSuggestedFix(issue.Code) {
+			allPaths = append(allPaths, issue.NotePath, issue.FixTarget)
+		}
+	}
+	if len(allPaths) == 0 {
+		return nil, nil
 	}
 	allPaths = nonEmptyUnique(allPaths)
 	assessmentRows, err := runtime.Store.OntologyAssessmentsByPaths(ctx, allPaths)

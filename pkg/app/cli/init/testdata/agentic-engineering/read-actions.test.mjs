@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { checksOf, inFlight, recordKind, snapshot } from '../../templates/starters/agentic-engineering/module/scripts/in-flight.mjs';
+import { checksOf, inFlight, lastInFlight, recordKind, snapshot } from '../../templates/starters/agentic-engineering/module/scripts/in-flight.mjs';
 import { githubOrigin, history } from '../../templates/starters/agentic-engineering/module/scripts/history.mjs';
 import { Refused, catFile, graphRead } from '../../templates/starters/agentic-engineering/module/scripts/lib/git.mjs';
 import { summarize } from '../../templates/starters/agentic-engineering/module/scripts/drift.mjs';
@@ -513,6 +513,89 @@ test('history: origin on GitHub gives the repository page; no origin or another 
     assert.equal(githubOrigin(root), page, url);
   }
   assert.equal(history(root).github, null);
+});
+
+/** What read() answers, and the subcommand of every Git process it starts. */
+function gitRuns(t, read) {
+  const dir = mkdtempSync(join(tmpdir(), 'ae-trace-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'trace');
+  writeFileSync(file, '');
+  process.env.GIT_TRACE = file;
+  try {
+    const answer = read();
+    return { answer, ran: [...readFileSync(file, 'utf8').matchAll(/built-in: git (\S+)/g)].map(m => m[1]) };
+  } finally {
+    delete process.env.GIT_TRACE;
+  }
+}
+
+test('in-flight: the last answer is the one the newest whole read gave, without reading GitHub again', { skip: shellStubs }, async t => {
+  const { root, git, write, commit } = repo(t);
+  write('docs/efforts/a.md', effort('EFF-A', 'active'));
+  commit('start');
+  git('checkout', '-q', '-b', 'work');
+  write('docs/efforts/b.md', effort('EFF-B', 'active'));
+  commit('work');
+  assert.equal(lastInFlight(root), null, 'nothing has been read yet');
+  fakeGh(t, [pr(5, 'work', git('rev-parse', 'work').trim())]);
+  const fresh = await inFlight(root);
+  rmSync(join(bin, 'gh'));
+  const { answer: last, ran } = gitRuns(t, () => lastInFlight(root));
+  assert.deepEqual(ran, [], 'it runs no Git');
+  assert.deepEqual(last, JSON.parse(JSON.stringify(fresh)));
+  assert.equal(last.refs[0].pr.number, 5);
+  await inFlight(root, { stale: true });
+  assert.equal(lastInFlight(root).refs[0].pr.number, 5, 'a read that lists every stale ref is another answer');
+  await inFlight(root);
+  assert.equal(lastInFlight(root).refs[0].pr, null, 'the next read replaces it');
+
+  const file = join(root, '.rhizome', 'cache', 'agentic-engineering', 'in-flight-last.json');
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...saved, version: saved.version - 1 }));
+  assert.equal(lastInFlight(root), null, 'an older version\'s answer is not shown');
+});
+
+test('history: an answer is kept until the default tip, a tag, a replaced object, or origin changes, and never for a shallow clone', t => {
+  const { root, git, write, commit } = repo(t);
+  write('README.md', '# Repo\n');
+  commit('start');
+  write('docs/efforts/a.md', effort('EFF-A', 'active'));
+  commit('feat: a (#1)');
+  const file = join(root, '.rhizome', 'cache', 'agentic-engineering', 'history.json');
+  const mark = () => {
+    const saved = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...saved, answer: { ...saved.answer, kept: true } }));
+  };
+  const first = history(root);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).answer, JSON.parse(JSON.stringify(first)));
+  mark();
+  const { answer, ran } = gitRuns(t, () => history(root));
+  assert.equal(answer.kept, true, 'unchanged Git gives the kept answer');
+  assert.ok(ran.includes('for-each-ref'));
+  assert.deepEqual(ran.filter(x => ['log', 'ls-tree', 'cat-file'].includes(x)), [], 'it reads no commit, tree, or blob');
+
+  write('docs/efforts/b.md', effort('EFF-B', 'active'));
+  commit('feat: b (#2)');
+  assert.equal(history(root).efforts['docs/efforts/b.md'].pr, 2, 'a new default tip is read');
+  mark();
+  git('tag', 'v1.0.0');
+  assert.deepEqual(history(root).tags.map(x => x.name), ['v1.0.0'], 'a new tag is read');
+  mark();
+  const tip = git('rev-parse', 'HEAD').trim();
+  git('replace', tip, git('commit-tree', '-p', 'HEAD^', '-m', 'feat: b (#9)', 'HEAD^{tree}').trim());
+  assert.equal(history(root).efforts['docs/efforts/b.md'].pr, 9, 'a replaced commit is read');
+  git('replace', '-d', tip);
+  history(root);
+  mark();
+  git('remote', 'add', 'origin', 'https://github.com/team/proj.git');
+  assert.equal(history(root).github, 'https://github.com/team/proj', 'a new origin is read');
+
+  const shallow = join(root, 'shallow');
+  git('clone', '-q', '--depth', '1', `file://${root}`, shallow);
+  assert.equal(history(shallow).efforts['docs/efforts/a.md'].pr, 2, 'the boundary commit is all it has');
+  execFileSync('git', ['fetch', '-q', '--unshallow'], { cwd: shallow });
+  assert.equal(history(shallow).efforts['docs/efforts/a.md'].pr, 1);
 });
 
 test('reads degrade with a reason outside a Git repository', async t => {

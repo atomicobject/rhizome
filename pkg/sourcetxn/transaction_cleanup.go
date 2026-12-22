@@ -58,6 +58,13 @@ func cleanupRepairJournal(
 		return err
 	}
 	hooks := firstRepairCleanupHooks(hookOptions)
+	parents := make([]string, 0, len(manifest.OwnedArtifacts))
+	for _, artifact := range manifest.OwnedArtifacts {
+		if !nativeGitArtifactReleased(manifest, artifact) {
+			parents = append(parents, filepath.Dir(artifact))
+		}
+	}
+	syncs := syncsFor(dir, manifest, parents)
 	var cleanupErr error
 	for _, artifact := range manifest.OwnedArtifacts {
 		if err := runCtx.Lease.Validate(runCtx.VaultPath); err != nil {
@@ -70,7 +77,7 @@ func cleanupRepairJournal(
 			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("remove repair artifact %s: %w", artifact, err))
 			continue
 		}
-		if err := syncDirectory(filepath.Dir(artifact)); err != nil {
+		if err := syncs.directory(filepath.Dir(artifact)); err != nil {
 			cleanupErr = errors.Join(cleanupErr, err)
 			continue
 		}
@@ -80,6 +87,9 @@ func cleanupRepairJournal(
 	}
 	if cleanupErr != nil {
 		return cleanupErr
+	}
+	if err := syncs.order(dir); err != nil {
+		return err
 	}
 	if err := runRepairCleanupHook(hooks, cleanupBeforeDetach, dir); err != nil {
 		return err
@@ -105,8 +115,13 @@ func cleanupRepairJournal(
 	if err := detachRepairJournal(dir, tombstone); err != nil {
 		return fmt.Errorf("detach repair journal for cleanup: %w", err)
 	}
-	if err := syncDirectory(root); err != nil {
+	// Losing the detached name while its COMMITTED marker is already gone would
+	// turn a finished journal back into one to roll back.
+	if err := syncs.directory(root); err != nil {
 		return fmt.Errorf("sync detached repair journal: %w", err)
+	}
+	if err := syncs.order(root); err != nil {
+		return fmt.Errorf("order detached repair journal: %w", err)
 	}
 	if err := runRepairCleanupHook(hooks, cleanupAfterDetach, tombstone); err != nil {
 		return err
@@ -141,13 +156,12 @@ func cleanupDetachedRepairJournal(runCtx writerContext, dir string, hooks *Hooks
 	if err := validateRepairJournalMetadata(dir); err != nil {
 		return fmt.Errorf("repair journal cleanup_pending: %w", err)
 	}
+	// The tombstone's name is the terminal authority, so these removals need no
+	// flush: whatever survives a power loss is removed again at the next recovery.
 	if err := removeRepairCleanupMetadata(dir, "COMMITTED"); err != nil {
 		return err
 	}
 	if err := removeRepairCleanupMetadata(dir, "RESTORED"); err != nil {
-		return err
-	}
-	if err := syncDirectory(dir); err != nil {
 		return err
 	}
 	if err := runRepairCleanupHook(hooks, cleanupAfterCommittedRemoved, dir); err != nil {
@@ -158,17 +172,11 @@ func cleanupDetachedRepairJournal(runCtx writerContext, dir string, hooks *Hooks
 			return err
 		}
 	}
-	if err := syncDirectory(dir); err != nil {
-		return err
-	}
 	if err := runRepairCleanupHook(hooks, cleanupAfterManifestRemoved, dir); err != nil {
 		return err
 	}
 	if err := os.Remove(dir); err != nil {
 		return fmt.Errorf("remove repair cleanup tombstone %s: %w", dir, err)
-	}
-	if err := syncDirectory(root); err != nil {
-		return err
 	}
 	return runRepairCleanupHook(hooks, cleanupAfterDirectoryRemoved, dir)
 }
