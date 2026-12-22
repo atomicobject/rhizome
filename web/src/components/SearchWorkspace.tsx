@@ -177,6 +177,8 @@ function RankedSearchWorkspace({
     ...useLedgerSelection({
       // Nothing opens by itself from the early matches, as the full search may put another first.
       ids: seeking || (previewing && location.record === null) ? NO_IDS : ids,
+      // While results are missing, one the reader chose can still come on a later page.
+      list: previewing || query.hasNextPage ? JSON.stringify(queryKey) : undefined,
       value: location.record,
       onChange: location.onRecordChange,
     }),
