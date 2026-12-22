@@ -9,11 +9,15 @@ import { act, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { queryKeys } from "../api/queryKeys";
+import { takeBatch } from "../diagnostics/clientMetrics";
 
 import { VaultInvalidationBridge } from "./VaultInvalidationBridge";
 import { subscribeVaultEvents, type VaultEvent } from "./vaultEvents";
 
 import { FakeEventSource } from "../test/fakeEventSource";
+import { withOtherPage } from "../test/otherPage";
+
+const page = withOtherPage();
 
 describe("VaultInvalidationBridge", () => {
   beforeEach(() => {
@@ -106,6 +110,29 @@ describe("VaultInvalidationBridge", () => {
     );
 
     expect(graphCalls).toHaveLength(1);
+  });
+
+  it("refetches everything when a page that opened hidden, without a stream, is shown", async () => {
+    const reconnects = () =>
+      takeBatch({ session: "", build: "", surface: "browser", route: "notes" })?.stability
+        .reconnects ?? 0;
+
+    reconnects();
+    await page.hide();
+    const { client } = mountWithCachedQueries();
+    expect(FakeEventSource.instances).toHaveLength(0);
+
+    await act(page.show);
+    act(() => FakeEventSource.latest().open());
+
+    expect(isInvalidated(client, queryKeys.ontology.summary())).toBe(true);
+    expect(isInvalidated(client, globalGraphKey)).toBe(true);
+    // Diagnostics count lost connections, which this was not.
+    expect(reconnects()).toBe(0);
+
+    act(() => FakeEventSource.latest().error());
+    act(() => FakeEventSource.latest().open());
+    expect(reconnects()).toBe(1);
   });
 
   it("drops the pending graph invalidation when the stream reconnects", () => {

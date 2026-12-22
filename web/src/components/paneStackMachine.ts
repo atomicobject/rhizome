@@ -42,6 +42,8 @@ export type View =
       readonly read: Read;
       // The content of the node already shown, kept while it refreshes.
       readonly workspace: NodeWorkspace | null;
+      // The read before it failed, so its node may be gone.
+      readonly afterFailure?: boolean;
     }
   | { readonly status: "shown"; readonly workspace: NodeWorkspace; readonly reread: Read | null }
   | {
@@ -182,6 +184,11 @@ export function liveRead(view: View): Read | null {
   return view.status === "deleted" ? null : view.reread;
 }
 
+/** The last read of the node failed, and none has succeeded since. */
+export function isUnconfirmed(view: View): boolean {
+  return view.status === "failed" || (view.status === "loading" && Boolean(view.afterFailure));
+}
+
 function withRead(view: View, read: Read): View {
   switch (view.status) {
     case "loading":
@@ -270,12 +277,16 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
   // on screen keeps its content; any other starts empty.
   const load = (pane: Pane, target: Target = ownTarget(pane)): Pane => {
     const shown = workspaceOf(pane.view);
+    const view = reading(target, shown && refreshes(target, shown.node.ref) ? shown : null);
     cancel(pane);
 
     return {
       ...pane,
       target,
-      view: reading(target, shown && refreshes(target, shown.node.ref) ? shown : null),
+      view:
+        view.status === "loading" && isUnconfirmed(pane.view)
+          ? { ...view, afterFailure: true }
+          : view,
     };
   };
 

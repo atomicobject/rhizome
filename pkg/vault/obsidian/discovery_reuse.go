@@ -50,7 +50,7 @@ func (d *Discovery) Files(cfg VaultDefinition) ([]string, error) {
 	if held := d.last.Load(); held != last && held.current(cfg) {
 		return held.files, nil
 	}
-	walk, err := discover(cfg)
+	walk, err := discover(cfg, nil)
 	if err != nil {
 		return nil, err
 	}

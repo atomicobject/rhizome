@@ -87,7 +87,7 @@ func loadOntologyReadinessInputs(
 	out.decodedAssessments = decoded
 	orphanPaths := orphanedOntologyPaths(allNotePaths, snapshot)
 	if tryLocalEdit && (!slices.Equal(incompletePaths, changedPaths) || len(orphanPaths) > 0 || len(pendingDeleted) > 0 ||
-		(records != nil && published != nil && records.missingTargetRoot(changedPaths, changedPaths, incompletePaths, snapshot.NoteTypes, published.known))) {
+		(records != nil && published != nil && records.missingTargetRoot(plan.LoadPaths, changedPaths, incompletePaths, snapshot.NoteTypes, published.known))) {
 		out.retryDependencies = true
 		return out, nil
 	}

@@ -34,14 +34,16 @@ var discoveryFS = os.DirFS
 // vault types share one walk that prunes ignored directories before reading
 // them.
 func DiscoverFiles(cfg VaultDefinition) ([]string, error) {
-	walk, err := discover(cfg)
+	walk, err := discover(cfg, nil)
 	if err != nil {
 		return nil, err
 	}
 	return walk.files, nil
 }
 
-func discover(cfg VaultDefinition) (*discoveryWalk, error) {
+// A nil wanted selects every path. Otherwise it maps each wanted file to true and
+// each directory above one to false.
+func discover(cfg VaultDefinition, wanted map[string]bool) (*discoveryWalk, error) {
 	for _, pattern := range cfg.Includes {
 		if !doublestar.ValidatePattern(filepath.ToSlash(pattern)) {
 			return nil, fmt.Errorf("include pattern %q: %w", pattern, doublestar.ErrBadPattern)
@@ -51,7 +53,7 @@ func discover(cfg VaultDefinition) (*discoveryWalk, error) {
 	if root == "" {
 		return nil, errors.New(RhizomeVaultPathInvalidError)
 	}
-	return discoverByWalk(cfg, root)
+	return discoverByWalk(cfg, root, wanted)
 }
 
 // LoadVaultIgnoreMatcher builds a matcher that is used by file discovery and the cache.
@@ -139,7 +141,7 @@ func notePathMatchesSelection(cfg VaultDefinition, relPath string, pathCase path
 // discoverByWalk walks root once, pruning hidden and ignored directories, and
 // admits note files the vault definition selects. Collection includes are
 // matched per file, so ignored subtrees such as node_modules are never read.
-func discoverByWalk(cfg VaultDefinition, root string) (*discoveryWalk, error) {
+func discoverByWalk(cfg VaultDefinition, root string, wanted map[string]bool) (*discoveryWalk, error) {
 	cfg.Includes, cfg.Excludes = slices.Clone(cfg.Includes), slices.Clone(cfg.Excludes)
 	walk := &discoveryWalk{
 		FS: discoveryFS(root), cfg: cfg, root: root,
@@ -155,6 +157,15 @@ func discoverByWalk(cfg VaultDefinition, root string) (*discoveryWalk, error) {
 				return err
 			}
 			return fs.SkipDir
+		}
+		if wanted != nil && relPath != "." {
+			file, ok := wanted[string(paths.Normalize(relPath))]
+			if d.IsDir() && !ok {
+				return fs.SkipDir
+			}
+			if !d.IsDir() && !file {
+				return nil
+			}
 		}
 		if d.IsDir() {
 			if relPath == "." {

@@ -156,6 +156,14 @@ func requireChanged(result sql.Result, err error) error {
 	return err
 }
 
+// TurnPending reports whether the session has a turn that waits, or that is
+// claimed but does not run yet.
+func (s *Store) TurnPending(ctx context.Context, sessionID string) (bool, error) {
+	var pending bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agent_turns WHERE session_id = ? AND status IN ('waiting', 'queued'))`, sessionID).Scan(&pending)
+	return pending, err
+}
+
 func (s *Store) TurnQueued(ctx context.Context, id string) error {
 	var queued bool
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agent_turns WHERE id = ? AND status = 'queued')`, id).Scan(&queued)

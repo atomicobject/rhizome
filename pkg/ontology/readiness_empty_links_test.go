@@ -115,3 +115,46 @@ func TestRequiredFieldCompletenessNeedsMatchingEmptyLinkListEvidence(t *testing.
 		})
 	}
 }
+
+// A link that names no note depends on none. Recording it as a dependency made
+// the store drop the row and reject the whole vault's publication.
+func TestSyncPublishesNotesBesideALinkWithNoTarget(t *testing.T) {
+	for _, link := range []string{"[[]]", "[[ ]]", "[[|alias]]", "[[#Heading]]", "[[missing]]"} {
+		t.Run(link, func(t *testing.T) {
+			ctx := context.Background()
+			root := t.TempDir()
+			writeOntologyTestConfig(t, root)
+			writeOntologySchema(t, root, `
+type Person @node(paths: ["people/*.md"]) { name: String }
+type Project @node(paths: ["notes/*.md"]) {
+  owners: [Person!] @link(includeBodyLinks: false)
+  team: Team @contains(level: H2, heading: "Team")
+}
+type Team implements Section @node(locator: EMBEDDED) { lead: Person @link(includeBodyLinks: false) }
+`)
+			writeOntologyNote(t, root, "people/owner.md", "---\nname: Owner\n---\n")
+			writeOntologyNote(t, root, "notes/healthy.md", "---\nowners: ['[[people/owner]]']\n---\n\n## Team\n\nlead:: [[people/owner]]\n")
+			writeOntologyNote(t, root, "notes/empty.md", "---\nowners: ['"+link+"', '[[people/owner]]']\n---\n\n## Team\n\nlead:: "+link+"\n")
+			store, err := semdb.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, store.Close()) })
+			indexer := testkit.NoteMetadataIndexer(t)
+			vault := obsidian.VaultDefinition{Path: root}
+			reader := &obsidian.Note{}
+
+			result, err := ensureIndexedForTest(ctx, indexer, vault, reader, store)
+			require.NoError(t, err)
+			runtime, err := PublishedRuntimeWithStore(ctx, indexer, vault, store)
+			require.NoError(t, err)
+			require.True(t, runtime.Ready)
+			require.Len(t, result.Issues, 1, "reported like any other link that finds no note")
+			require.Equal(t, "link_target_missing", result.Issues[0].Code)
+			require.Equal(t, "notes/empty.md", result.Issues[0].NotePath)
+
+			var links int
+			require.NoError(t, store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM ontology_edges WHERE dst_path='people/owner.md' AND provenance='field'`).Scan(&links))
+			require.Equal(t, 3, links, "every link that names a note is still indexed")
+			assertOntologyBuildMatchesStore(t, ctx, vault, reader, store)
+		})
+	}
+}

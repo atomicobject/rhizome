@@ -76,6 +76,9 @@ type Session struct {
 	Archived         bool         `json:"archived,omitempty"`
 	ReadOnly         bool         `json:"readOnly"`
 	TurnRunning      bool         `json:"turnRunning"`
+	// TurnPending is set when the session is read on its own: none runs, but a
+	// turn waits, or its agent is still starting.
+	TurnPending bool `json:"turnPending,omitempty"`
 }
 
 type TaskRunRef struct {

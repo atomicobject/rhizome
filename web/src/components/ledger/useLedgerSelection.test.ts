@@ -143,6 +143,23 @@ describe("useLedgerSelection with a stored value", () => {
     expect(result.current.selected).toBe("b");
   });
 
+  it("reports a move that waited when only part of its own list is loaded by then", () => {
+    const onChange = vi.fn();
+    const { result, rerender } = render({ list: "one", ids: ["a", "b", "c"], onChange });
+
+    act(() => result.current.select("b"));
+    act(() => result.current.select("c"));
+    rerender({ list: "one", ids: ["b"], onChange });
+    act(() => void vi.runAllTimers());
+    expect(onChange).toHaveBeenLastCalledWith("c", { replace: true });
+
+    rerender({ list: "one", ids: ["a", "b", "c"], onChange });
+    act(() => result.current.select("a"));
+    rerender({ list: "two", ids: ["x", "y"], onChange });
+    act(() => void vi.runAllTimers());
+    expect(onChange).toHaveBeenLastCalledWith("c", { replace: true });
+  });
+
   it("pushes at once when a page opens over the list", () => {
     const onChange = vi.fn();
     const { result } = render({ ids: ["a", "b"], onChange });

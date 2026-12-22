@@ -35,6 +35,15 @@ func (p PublishedMetadataPreparation) FatalPaths() []paths.NotePath {
 	return result
 }
 
+// SourceFacts returns the prepared sources without their resolved links.
+func (p PublishedMetadataPreparation) SourceFacts() []NoteSourceSnapshot {
+	out := make([]NoteSourceSnapshot, len(p.sealedEntries))
+	for i, entry := range p.sealedEntries {
+		out[i] = sourceFactsSnapshotFromProjectedEntry(entry)
+	}
+	return out
+}
+
 // OwnershipTransitions converts already-prepared current and blocking-fatal
 // projections into durable source-only ownership states. It exposes no provider
 // facts, and does not project or read source bytes again. Callers submit the
