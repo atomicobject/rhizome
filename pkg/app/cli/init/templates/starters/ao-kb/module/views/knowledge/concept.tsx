@@ -14,7 +14,7 @@ import { Rows3 } from "lucide-react";
 import { MarkdownDocument } from "@rhizome/kit/markdown";
 import { PageAction, TypeMark, opening } from "./leaves.tsx";
 import { objectKey } from "./lib/knowledge.ts";
-import { allOf, plural } from "./lib/labels.ts";
+import { allOf } from "./lib/labels.ts";
 import { noteBody } from "./lib/locators.ts";
 import { conceptScopeQuery } from "./lib/queries.ts";
 import { shortDate } from "./lib/replacements.ts";
@@ -22,7 +22,15 @@ import { byKindGroup, conceptScope } from "./lib/site.ts";
 import type { CitationRead, Root } from "./lib/site.ts";
 import { NOTE, NotePage, NoteView, claimRow, noteRow, placeRow, topicRow } from "./note-page.tsx";
 import type { NotePart } from "./note-page.tsx";
-import { Body, incompleteNote, label, readCitations, useOwnRecord, useSite } from "./site/data.tsx";
+import {
+  Body,
+  citationsNote,
+  incompleteNote,
+  label,
+  readCitations,
+  useOwnRecord,
+  useSite,
+} from "./site/data.tsx";
 
 /** AO's generator markers (`<!-- kb:state start … -->`) would render as literal text. */
 const stripComments = (text: string) => text.replace(/<!--[\s\S]*?-->[ \t]*\n?/g, "");
@@ -114,9 +122,7 @@ function TopicPage({ own, path }: { own: Own; path: string }) {
   ];
   const short = [
     site && incompleteNote(site),
-    reads.data &&
-      !reads.data.complete &&
-      `Incomplete: ${plural(reads.data.unresolved.length, "claim")} did not resolve and ${plural(reads.data.errors.length, "read")} failed, so some cited sources may be missing.`,
+    citationsNote(reads.data, "some cited sources may be missing"),
   ].filter(Boolean);
   return (
     <NotePage

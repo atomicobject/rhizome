@@ -1,21 +1,29 @@
 // What a claim's leaf, a claim's page and a source's page read: the opened record's evidence on its
 // own, and the whole-KB read only where relationships or a source's citers need it.
 import { useQuery } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { graphql, readNodes, typedRootCoverage, useGraphQL } from "@rhizome/kit";
 import { useKnowledge } from "./data.tsx";
 import { objectKey, sourceText } from "./lib/knowledge.ts";
 import type { Knowledge, Source } from "./lib/knowledge.ts";
 import { readPassage } from "./lib/passage.ts";
 import { ORIENTATION_QUERY } from "./lib/queries.ts";
-import { readAssertionEvidence, universeOf } from "./lib/record-scope.ts";
+import { SOURCE_INVENTORY_QUERY, readAssertionEvidence, universeOf } from "./lib/record-scope.ts";
 import type { AssertionEvidence, Graph, Reads } from "./lib/record-scope.ts";
 import type { Orientation } from "./lib/site.ts";
 import { loadSourceDocument } from "./lib/source-document.ts";
 
-const reads = (signal?: AbortSignal): Reads => ({
+const reads = ({ client, signal }: { client: QueryClient; signal?: AbortSignal }): Reads => ({
   graphql,
   nodes: (refs, selection) => readNodes(refs, selection, { signal }),
   complete: (data, root) => typedRootCoverage(data)?.[root]?.status === "complete",
+  // An index change invalidates it, as it does every read here.
+  sources: () =>
+    client.fetchQuery({
+      queryKey: ["ao-kb", "source-inventory"],
+      queryFn: () => graphql(SOURCE_INVENTORY_QUERY),
+      staleTime: Infinity,
+    }),
 });
 
 /** Every record the orientation query names, with the resolver record links use. */
@@ -30,7 +38,7 @@ export function useAssertionEvidence(path: string) {
   return useQuery({
     queryKey: ["ao-kb", "assertion-evidence", path],
     enabled: !!path,
-    queryFn: ({ signal }) => readAssertionEvidence(path, reads(signal)),
+    queryFn: (context) => readAssertionEvidence(path, reads(context)),
   });
 }
 

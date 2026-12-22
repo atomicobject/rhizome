@@ -2,13 +2,13 @@
 // records to fix. Every request names its records and goes to chat.
 import { useEffect } from "react";
 import type { ReactNode } from "react";
-import { Answer, Empty, sectionStatus, useMarkReady } from "@rhizome/kit";
+import { Answer, sectionStatus, useMarkReady } from "@rhizome/kit";
 import { capital, plural, words } from "./lib/labels.ts";
 import { GAPS, gap } from "./lib/site.ts";
 import type { OAssertion, OSource, Root, Site } from "./lib/site.ts";
 import { cmp } from "./lib/kinds.ts";
 import { incompleteNote, label, useSite } from "./site/data.tsx";
-import { driftFoot, useDrift } from "./attention.tsx";
+import { NothingFound, driftFoot, useDrift } from "./attention.tsx";
 import { KindMark, PageLink, RecordLeaf, TypeMark } from "./leaves.tsx";
 import { Problems } from "./problems.tsx";
 import type { Problem, ProblemGroup } from "./problems.tsx";
@@ -166,12 +166,11 @@ export function GapsTab() {
       }
       foot={driftFoot(drift)}
     >
-      <Empty
-        title={drift.whole && !notes.length ? "Nothing to fix" : "Nothing found in what was read"}
-      >
-        Every artifact and model file was synced after the claims it cites, and every link leads
-        somewhere.
-      </Empty>
+      <NothingFound
+        drift={drift}
+        title="Nothing to fix"
+        unread={[!!site?.incomplete.length && "gaps in the notes"]}
+      />
     </Problems>
   );
 }

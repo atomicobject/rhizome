@@ -107,10 +107,7 @@ function reads(kb, { short = [], truncated = false, shortNodes = false } = {}) {
       if (query === ASSERTION_EVIDENCE_QUERY) {
         const a = kb.assertion.find((x) => x.path === variables.ref);
         const full = (c) => ({ ...c, sources: c.sources.map((s) => kb.source.find((x) => x.path === s.path)) });
-        return {
-          node: a ? { ...a, sourcesSection: a.sourcesSection && { citations: a.sourcesSection.citations.map(full) } } : {},
-          source: kb.source.map(({ content, ...row }) => row),
-        };
+        return { node: a ? { ...a, sourcesSection: a.sourcesSection && { citations: a.sourcesSection.citations.map(full) } } : {} };
       }
       if (query === SOURCE_CITERS_QUERY) {
         const s = slug(variables.ref);
@@ -143,6 +140,7 @@ function reads(kb, { short = [], truncated = false, shortNodes = false } = {}) {
       });
       return { nodes, complete: !shortNodes };
     },
+    sources: async () => ({ source: kb.source.map(({ content, ...row }) => row) }),
     complete: (_data, root) => !short.includes(root),
   };
 }

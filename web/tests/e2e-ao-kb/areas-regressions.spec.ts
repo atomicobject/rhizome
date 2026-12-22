@@ -316,6 +316,11 @@ test(
 
     await expect(frame.getByText(/assertion read 1 record \(capped\)/)).toBeVisible();
     await expect(frame.getByText(/no open question holds up/i)).toHaveCount(0);
+
+    // With no record left to list, the page still does not say the model waits on nothing.
+    await page.goto(area("system", { tab: "overview", horizon: "none-set" }));
+    await expect(frame.getByText("Nothing found in what was read")).toBeVisible();
+    await expect(frame.getByText("Nothing holds the model up")).toHaveCount(0);
   },
 );
 

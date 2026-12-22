@@ -26,6 +26,8 @@ export type Reads = {
   nodes<T>(refs: string[], selection: string): Promise<{ nodes: T[]; complete: boolean }>;
   /** Whether typed root `root` of a read's `data` reports complete coverage. */
   complete(data: object, root: string): boolean;
+  /** The answer to `SOURCE_INVENTORY_QUERY`, read once and kept while a reader moves through claims. */
+  sources(): Promise<{ source: RecordLink[] }>;
 };
 
 /** `neighborhood(first:)` and `nodes(refs:)` both stop at 200. */
@@ -53,8 +55,7 @@ const SOURCE = `${LINK} name content frontmatter sourcePaths locatorScheme kind 
 const RELATED = `${LINK} kind confidence status validFrom validUntil updatedAt ${DECLARED}`;
 const CITER = `${LINK} provenanceSource provenanceLocator sourcesSection { citations { recordedLink sources { ${LINK} } } }`;
 
-/** The opened assertion with every recorded field, its cited sources with their text, and the
- * source inventory its `provenance.source` resolves against (IDs and slugs, ambiguity included). */
+/** The opened assertion with every recorded field, and its cited sources with their text. */
 export const ASSERTION_EVIDENCE_QUERY = `query AssertionEvidence($ref: String!) {
   node(ref: $ref) { ... on Assertion {
     ${LINK} content kind confidence status attestation validFrom validUntil products
@@ -65,8 +66,10 @@ export const ASSERTION_EVIDENCE_QUERY = `query AssertionEvidence($ref: String!) 
     sourcesSection { citations { recordedLink sources { ${SOURCE} } } }
     concepts { ${LINK} name }
   } }
-  source(first: ${ROOT_MAX}) { ${LINK} name }
 }`;
+/** Every source, without its text: what a claim's `provenance.source` resolves against (IDs and
+ * slugs, ambiguity included). */
+export const SOURCE_INVENTORY_QUERY = `{ source(first: ${ROOT_MAX}) { ${LINK} name } }`;
 export const SOURCE_SELECTION = `... on Source { ${SOURCE} }`;
 
 /** Every frontmatter connection in the KB, one alias per field, from the index. It is the only way
@@ -194,20 +197,19 @@ export async function readAssertionEvidence(
   path: string,
   reads: Reads,
 ): Promise<AssertionEvidence | null> {
-  const data = await reads.graphql<{ node: Opened | null; source: RecordLink[] }>(
-    ASSERTION_EVIDENCE_QUERY,
-    { ref: noteRef(path) },
-  );
-  if (!data.node?.path) return null;
-  const a = data.node;
-  let short = !reads.complete(data, "source");
+  const [{ node: a }, inventory] = await Promise.all([
+    reads.graphql<{ node: Opened | null }>(ASSERTION_EVIDENCE_QUERY, { ref: noteRef(path) }),
+    reads.sources(),
+  ]);
+  if (!a?.path) return null;
+  let short = !reads.complete(inventory, "source");
   const cited = new Map<string, Source>();
   for (const c of a.sourcesSection?.citations ?? [])
     for (const s of c.sources) cited.set(s.path, s);
-  const listed = new Set(data.source.map((s) => s.path));
+  const listed = new Set(inventory.source.map((s) => s.path));
   // Each source once: a duplicate would make the origin's own ID ambiguous.
   const pool = () => [
-    ...data.source.map((s) => cited.get(s.path) ?? sourceStub(s)),
+    ...inventory.source.map((s) => cited.get(s.path) ?? sourceStub(s)),
     ...[...cited.values()].filter((s) => !listed.has(s.path)),
   ];
   let rows = citations(a, pool());

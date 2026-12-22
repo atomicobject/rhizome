@@ -25,7 +25,6 @@ import { DateValue } from "./parts.tsx";
 import { Tools } from "./sheet.tsx";
 
 const DONE = /^(final|approved|complete|published|validated)/i;
-const idOf = (r: Deliverable) => r.artifact?.path ?? r.name;
 const stateOf = (r: Deliverable) =>
   r.state === "unknown"
     ? "Not verified"
@@ -52,6 +51,9 @@ const StateMark = ({ r }: { r: Deliverable }) => (
 
 export function DeliverablesTab({ k }: { k: K }) {
   const { d, product } = k;
+  // One name can be expected of two products, or in two phases, and each is its own request.
+  const idOf = (r: Deliverable, phase: string) =>
+    r.artifact?.path ?? [product, phase, r.name].join(":");
   const groups = useMemo(
     () =>
       deliverables(
@@ -63,22 +65,25 @@ export function DeliverablesTab({ k }: { k: K }) {
     [d, product],
   );
   const rows = groups.flatMap((g) => g.rows.map((r) => ({ r, phase: g.phase })));
-  const selection = useLedgerSelection({ ids: rows.map(({ r }) => idOf(r)), param: "item" });
-  const selected = rows.find(({ r }) => idOf(r) === selection.selected);
+  const selection = useLedgerSelection({
+    ids: rows.map(({ r, phase }) => idOf(r, phase)),
+    param: "item",
+  });
+  const selected = rows.find(({ r, phase }) => idOf(r, phase) === selection.selected);
   const count = (state: Deliverable["state"]) => rows.filter(({ r }) => r.state === state).length;
   const written = count("present");
   // The one request a row offers, if any: write what is missing, or bring a written one in step.
   const task = (r: Deliverable, phase: string): ChatItem | undefined => {
     if (r.state === "missing" || r.state === "placeholder")
       return {
-        id: idOf(r),
+        id: idOf(r, phase),
         title: r.label,
         task: "Write it",
         prompt: REQUESTS.generate(r, phase, product),
       };
     if (r.state === "present" && r.sync !== "current")
       return {
-        id: idOf(r),
+        id: idOf(r, phase),
         title: r.label,
         task: "Bring it in step",
         prompt: REQUESTS.syncArtifact(r),
@@ -152,7 +157,7 @@ export function DeliverablesTab({ k }: { k: K }) {
       leaf={
         selected && (
           <DeliverableLeaf
-            key={idOf(selected.r)}
+            key={idOf(selected.r, selected.phase)}
             k={k}
             r={selected.r}
             phase={selected.phase}
@@ -171,13 +176,13 @@ export function DeliverablesTab({ k }: { k: K }) {
             const item = task(r, g.phase);
             return (
               <Row
-                key={idOf(r)}
-                id={idOf(r)}
+                key={idOf(r, g.phase)}
+                id={idOf(r, g.phase)}
                 node={r.artifact?.ref as never}
                 mark={<StateMark r={r} />}
                 title={
                   <>
-                    {r.label} <Gathered id={idOf(r)} />
+                    {r.label} <Gathered id={idOf(r, g.phase)} />
                   </>
                 }
                 detail={

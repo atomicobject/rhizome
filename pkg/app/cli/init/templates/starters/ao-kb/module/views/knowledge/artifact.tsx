@@ -29,7 +29,15 @@ import {
   unknownRow,
 } from "./note-page.tsx";
 import type { NotePart } from "./note-page.tsx";
-import { Body, incompleteNote, label, readCitations, useOwnRecord, useSite } from "./site/data.tsx";
+import {
+  Body,
+  citationsNote,
+  incompleteNote,
+  label,
+  readCitations,
+  useOwnRecord,
+  useSite,
+} from "./site/data.tsx";
 
 type Own = Root & { content?: string | null; headline?: string | null; name?: string | null };
 
@@ -64,7 +72,7 @@ function Page({ own, path }: { own: Own; path: string }) {
     {
       id: "artifact",
       title: "The artifact",
-      read: sectionStatus(query, read),
+      read: site ? sectionStatus(read, reads) : sectionStatus(query),
       reading: "its links",
       rows: [
         noteRow(blank ? "Not written yet" : "What it says", undefined, () => (
@@ -118,7 +126,14 @@ function Page({ own, path }: { own: Own; path: string }) {
       heads={["Part", "Kind", "Confidence"]}
       first={NOTE}
       parts={parts}
-      partial={site && incompleteNote(site)}
+      partial={
+        [
+          site && incompleteNote(site),
+          citationsNote(reads.data, "some cited sources may be missing"),
+        ]
+          .filter(Boolean)
+          .join(" ") || undefined
+      }
       what="artifact"
       masthead={
         <Masthead

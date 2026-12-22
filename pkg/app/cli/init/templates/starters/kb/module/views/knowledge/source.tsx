@@ -46,7 +46,14 @@ import {
 import type { NotePart } from "./note-page.tsx";
 import { DateValue, FileLink } from "./parts.tsx";
 import { useAssertionEvidence, useSourceDocument, useUniverse } from "./record-data.tsx";
-import { Body, incompleteNote, readCitations, useOwnRecord, useSite } from "./site/data.tsx";
+import {
+  Body,
+  citationsNote,
+  incompleteNote,
+  readCitations,
+  useOwnRecord,
+  useSite,
+} from "./site/data.tsx";
 
 type Own = Source;
 const OWN_FIELDS =
@@ -321,7 +328,9 @@ function Page({ own, path, claim }: { own: Own; path: string; claim: string }) {
       : undefined;
   const extraction = site?.extraction.get(path) ?? { resolved: [], unresolved: [] };
   const citing = new Set(scope?.citing);
-  const uncited = scope ? extraction.resolved.filter((p) => !citing.has(p)) : [];
+  // Only when every claim that may cite it was read can one be said not to.
+  const whole = !!provenance.data?.complete && !site?.incomplete.length;
+  const uncited = whole ? extraction.resolved.filter((p) => !citing.has(p)) : [];
   const extracted = extraction.resolved.length + extraction.unresolved.length;
   const date = site?.dates.get(path);
   const title = own.name || own.headline || own.title;
@@ -376,7 +385,7 @@ function Page({ own, path, claim }: { own: Own; path: string; claim: string }) {
       rows: site
         ? [
             ...uncited.map((p) => claimRow(site, p, { id: `extracted:${p}` })),
-            ...(scope ? extraction.unresolved : []).map((id, i) =>
+            ...(scope && !site.incomplete.length ? extraction.unresolved : []).map((id, i) =>
               unknownRow(id, i, "No claim has this id, or several do"),
             ),
           ]
@@ -394,9 +403,13 @@ function Page({ own, path, claim }: { own: Own; path: string; claim: string }) {
       first={NOTE}
       parts={parts}
       partial={
-        site?.incomplete.length
-          ? `${incompleteNote(site)} Claims that cite this source may be missing.`
-          : undefined
+        [
+          site?.incomplete.length &&
+            `${incompleteNote(site)} Claims that cite this source may be missing.`,
+          citationsNote(provenance.data, "claims that cite this source may be missing"),
+        ]
+          .filter(Boolean)
+          .join(" ") || undefined
       }
       what="source"
       masthead={
@@ -431,7 +444,7 @@ function Page({ own, path, claim }: { own: Own; path: string; claim: string }) {
             { label: "File", wide: true, value: <FileLink path={path}>{path}</FileLink> },
           ]}
         >
-          {scope && !scope.citing.length && (
+          {whole && !scope?.citing.length && (
             <p>
               <b>No claim cites this source.</b>
             </p>

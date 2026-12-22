@@ -16,7 +16,8 @@ function reads({ node = claim(), inventory = [interview, survey], whole = true, 
   const asked = [];
   return {
     asked,
-    graphql: async (_query, variables) => (asked.push(variables.ref), { node, source: inventory.map(({ content, ...rest }) => rest) }),
+    graphql: async (_query, variables) => (asked.push(variables.ref), { node }),
+    sources: async () => ({ source: inventory.map(({ content, ...rest }) => rest) }),
     nodes: async (refs) => (asked.push(...refs), { nodes: texts.filter((s) => refs.some((r) => r.includes(s.path))), complete: read }),
     complete: () => whole,
   };

@@ -98,7 +98,10 @@ export type DecisionRecord = Superseding & {
   headline?: string | null;
   kind?: string | null;
   confidence?: string | null;
+  status?: string | null;
   validFrom?: string | null;
+  validUntil?: string | null;
+  withdrawnAt?: string | null;
   provenanceSource?: string | null;
 };
 /** The decision scope read (R5) for `paths`: their dates and supersedes links, then the records at
@@ -142,6 +145,14 @@ export function useAreas() {
 export function readCitations(refs: string[], signal?: AbortSignal) {
   return readNodes<CitationRead>(refs, CITATION_SELECTION, { signal });
 }
+/** What a short `readCitations` leaves out: `missing` says it in the page's words. */
+export const citationsNote = (
+  read: Awaited<ReturnType<typeof readCitations>> | undefined,
+  missing: string,
+) =>
+  read && !read.complete
+    ? `Incomplete: ${plural(read.unresolved.length, "claim")} did not resolve and ${plural(read.errors.length, "read")} failed, so ${missing}.`
+    : undefined;
 
 // The binding compiler admits only simple, nonempty directory names as product slugs.
 export const productSlug = (value: unknown): value is string =>

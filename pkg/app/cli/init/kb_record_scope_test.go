@@ -24,7 +24,7 @@ func TestKbRecordScopeQueriesReadOneRecordsScope(t *testing.T) {
 	require.NoError(t, err)
 	script := `const m = await import((await import("node:url")).pathToFileURL(process.argv[1]).href);
 process.stdout.write(JSON.stringify({
-  evidence: m.ASSERTION_EVIDENCE_QUERY, frontmatter: m.FRONTMATTER_QUERY, registry: m.CONFLICT_REGISTRY_QUERY,
+  evidence: m.ASSERTION_EVIDENCE_QUERY, inventory: m.SOURCE_INVENTORY_QUERY, frontmatter: m.FRONTMATTER_QUERY, registry: m.CONFLICT_REGISTRY_QUERY,
   neighbor: m.NEIGHBOR_SELECTION, contested: m.CONTESTED_SELECTION, citers: m.SOURCE_CITERS_QUERY,
   citer: m.CITER_SELECTION, source: m.SOURCE_SELECTION, fields: m.FRONTMATTER_FIELDS,
   declarers: m.declarersQuery([{ path: "assertions/target.md", kbId: "a-000000003001" }, { path: "assertions/odd#name.md" }], true),
@@ -32,8 +32,8 @@ process.stdout.write(JSON.stringify({
 	out, err := exec.Command(node, "--experimental-strip-types", "--input-type=module", "-e", script, module).Output()
 	require.NoError(t, err)
 	var text struct {
-		Evidence, Frontmatter, Registry, Neighbor, Contested, Citers, Citer, Source, Declarers string
-		Fields                                                                                 []string
+		Evidence, Inventory, Frontmatter, Registry, Neighbor, Contested, Citers, Citer, Source, Declarers string
+		Fields                                                                                            []string
 	}
 	require.NoError(t, json.Unmarshal(out, &text))
 	// The views send `$ref` as a variable; this harness takes query text alone.
@@ -68,8 +68,8 @@ process.stdout.write(JSON.stringify({
 	}
 
 	t.Run("the opened claim and its sources, as the whole-claim read gave them", func(t *testing.T) {
-		data, coverage := v.query(inline(text.Evidence, "assertions/target.md"))
-		requireComplete(t, coverage, "source")
+		data, _ := v.query(inline(text.Evidence, "assertions/target.md"))
+		require.NotContains(t, data, "source", "one claim's read carries no whole-KB inventory")
 		opened := aoMap(data["node"])
 		whole, _ := v.query(`{ assertion(first: 5000) { path kbId content provenanceSource provenanceLocator ` + strings.Join(text.Fields, " ") +
 			` connectionsSection { workspace { fields { name values } } } } }`)
@@ -89,7 +89,9 @@ process.stdout.write(JSON.stringify({
 		require.Equal(t, "sources/interviews/interview.md", cited[0]["path"])
 		require.Contains(t, cited[0]["content"], "Interview body.", "the cited source's text arrives with the claim")
 		// The origin is named by ID only: the inventory resolves it and one node read fetches its text.
-		inventory := siteByPath(data["source"])
+		sources, coverage := v.query(text.Inventory)
+		requireComplete(t, coverage, "source")
+		inventory := siteByPath(sources["source"])
 		require.Len(t, inventory, 2)
 		require.Equal(t, "s-000000000002", inventory["sources/interviews/origin.md"]["kbId"])
 		require.NotContains(t, inventory["sources/interviews/origin.md"], "content")

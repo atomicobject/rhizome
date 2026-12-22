@@ -38,7 +38,7 @@ import type { CitationStateRow } from "./citations.tsx";
 import { DateValue } from "./parts.tsx";
 import { Share } from "./sheet.tsx";
 import { useAssertionEvidence, useUniverse } from "./record-data.tsx";
-import { Body, VIEW_OF, label, readCitations, useOwnRecord } from "./site/data.tsx";
+import { Body, VIEW_OF, citationsNote, label, readCitations, useOwnRecord } from "./site/data.tsx";
 
 const LIST_MAX = 8;
 export const kindColor = (kind?: string | null) => `var(--kind-${groupOf(kind)})`;
@@ -574,7 +574,10 @@ export function SourceLeaf({
     : [];
   const extraction = site.extraction.get(source.path) ?? { resolved: [], unresolved: [] };
   const cites = new Set(citing);
-  const uncited = extraction.resolved.filter((p) => !cites.has(p));
+  // Only when every claim that may cite it was read can one be said not to.
+  const whole = !!provenance.data?.complete && !site.incomplete.length;
+  const uncited = whole ? extraction.resolved.filter((p) => !cites.has(p)) : [];
+  const unresolved = site.incomplete.length ? [] : extraction.unresolved;
   const date = site.dates.get(source.path);
   const s = own.data?.node;
   const paths = (s?.sourcePaths ?? []).filter(Boolean);
@@ -588,6 +591,7 @@ export function SourceLeaf({
       }
       aside={date?.date ? <DateValue value={date.date} /> : "No date"}
       title={label(source)}
+      partial={citationsNote(provenance.data, "claims that cite this source may be missing")}
       lead={s?.content && <MarkdownDocument className="ak-claim" source={opening(s.content)} />}
       facts={[
         ...facts,
@@ -630,19 +634,22 @@ export function SourceLeaf({
         count={citing.length || undefined}
         status={sectionStatus(read, provenance)}
         what="the claims that cite it"
-        empty={provenance.data && !citing.length ? "No claim cites this source." : undefined}
+        empty={
+          provenance.data && !citing.length
+            ? whole
+              ? "No claim cites this source."
+              : "No claim that cites it was found in what was read."
+            : undefined
+        }
       >
         {() => <LeafLinks site={site} paths={citing} />}
       </Section>
-      {provenance.data && (uncited.length > 0 || extraction.unresolved.length > 0) && (
-        <Section
-          title="Extracted, but not citing it"
-          count={uncited.length + extraction.unresolved.length}
-        >
+      {provenance.data && (uncited.length > 0 || unresolved.length > 0) && (
+        <Section title="Extracted, but not citing it" count={uncited.length + unresolved.length}>
           <LeafLinks site={site} paths={uncited} />
-          {extraction.unresolved.length > 0 && (
+          {unresolved.length > 0 && (
             <ul>
-              {extraction.unresolved.map((id, i) => (
+              {unresolved.map((id, i) => (
                 <LeafItem key={i} note="Matches no claim">
                   <span className="ak-key">{id}</span>
                 </LeafItem>
