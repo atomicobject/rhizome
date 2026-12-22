@@ -10,8 +10,9 @@ import { fieldValue, recordDisplayTitle } from "./ConfiguredTableCellHelpers";
 import { ChangedCell } from "./ConfiguredTableCellReadOnly";
 import { TagMenu } from "./TagMenu";
 import { capabilityFor, columnLabel, isIssueColumn } from "./ConfiguredViewModel";
+import { isDeadlineField, isOverdue } from "./ConfiguredViewTableModel";
 import { RelationLink } from "./RelationLink";
-import { Card, Initials } from "./ledger";
+import { Card, Flag, Initials } from "./ledger";
 import { rowTarget } from "./nativeCitation";
 import { TypeDot, type TypeColor } from "./CollectionMark";
 import { recordIdentifier, titleAndSummary } from "./recordFields";
@@ -142,6 +143,7 @@ export const ConfiguredViewCard = memo(function ConfiguredViewCard(props: Props)
           {layout && !compact && <LayoutFields {...props} layout={layout} omitted={omitted} />}
           {inline ? (
             <span className="configured-card__end">
+              <LayoutGlance {...props} omitted={omitted} />
               <CardAge {...props} />
               <CardFlags {...props} />
             </span>
@@ -289,14 +291,44 @@ function CardFoot(props: PartProps & { facts: Facts }) {
       ))}
       <span className="configured-card__end">
         <CardFlags {...props} />
-        {people.flatMap((fact) =>
-          fact.values.map((value, index) => (
-            <Initials key={`${fact.field}:${index}`} name={relationTitle(value)} />
-          )),
-        )}
+        {props.compact && <LayoutGlance {...props} />}
+        <People facts={people} />
         {!props.topped && <CardAge {...props} />}
       </span>
     </div>
+  );
+}
+
+function People({ facts }: { facts: RelationFact[] }) {
+  return facts.flatMap((fact) =>
+    fact.values.map((value, index) => (
+      <Initials key={`${fact.field}:${index}`} name={relationTitle(value)} />
+    )),
+  );
+}
+
+/** What a compact card keeps of its layout's fields: when the record is due, and who has it. */
+function LayoutGlance(props: PartProps) {
+  const { row, layout, capabilities, profile, omitted } = props;
+  const named = (layout?.fields ?? []).filter(({ field }) => !omitted.includes(field));
+
+  const due = named.find(
+    ({ field }) =>
+      isDeadlineField(capabilityFor(capabilities, field)?.canonicalField ?? field) &&
+      fieldValue(row, field) !== "",
+  );
+
+  const people = profile
+    ? recordFacts(row, profile, capabilities).people.filter((fact) =>
+        named.some(({ field }) => field === fact.field),
+      )
+    : [];
+
+  return (
+    <>
+      {due && <LayoutValue {...props} field={due.field} />}
+      <People facts={people} />
+    </>
   );
 }
 
@@ -328,17 +360,29 @@ function FirstRelation({
 
 /** One field a view's own card layout names, shown as a table cell shows it. */
 function LayoutValue(props: Props & { field: string }) {
-  return (
+  const { row, field, capabilities } = props;
+  const capability = capabilityFor(capabilities, field);
+
+  const content = (
     <ConfiguredTableCellContent
       viewID={props.viewID}
       vaultKey={props.vaultKey}
-      row={props.row}
-      field={props.field}
+      row={row}
+      field={field}
       columnIndex={1}
-      capability={capabilityFor(props.capabilities, props.field)}
+      capability={capability}
       editSession={props.editSession}
       onOpenRelation={props.onOpenRow}
     />
+  );
+
+  return isDeadlineField(capability?.canonicalField ?? field) &&
+    isOverdue(row, fieldValue(row, field), capabilities) ? (
+    <Flag tone="risk" label="Overdue">
+      {content}
+    </Flag>
+  ) : (
+    content
   );
 }
 

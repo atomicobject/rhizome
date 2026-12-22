@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { OntologyEditSessionResponse } from "../api/types";
+import type { OntologyEditSessionResponse, TypeProfile } from "../api/types";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { ConfiguredViewCard } from "./ConfiguredViewCard";
 import { ConfiguredViewCards } from "./ConfiguredViewCards";
@@ -178,6 +178,43 @@ describe("ConfiguredViewCards", () => {
       }),
       "activate",
     );
+  });
+
+  it("keeps an authored layout's due date and people on a compact card", () => {
+    const field = { importance: "NORMAL", sortable: true, groupable: true } as const;
+
+    const profile: TypeProfile = {
+      // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- the API's own field name.
+      shape: "workflow",
+      peopleFields: ["assignedTo"],
+    };
+
+    const { container } = render(
+      <ConfiguredViewCard
+        {...cardProps}
+        footed
+        compact
+        row={{ ...actionItemRow, fields: { ...actionItemRow.fields, due: ["2020-05-31"] } }}
+        layout={{
+          title: { field: "title" },
+          fields: [{ field: "assignedTo" }, { field: "due" }, { field: "notePath" }],
+        }}
+        profile={profile}
+        viewID="action-items.open"
+        mode="board"
+        capabilities={[
+          { ...field, key: "assignedTo", label: "Assigned To", valueKind: "relation" },
+          { ...field, key: "due", label: "Due", valueKind: "date" },
+        ]}
+        onOpenRow={vi.fn()}
+      />,
+    );
+
+    const foot = container.querySelector<HTMLElement>(".configured-card__foot")!;
+    expect(within(foot).getByTitle("Overdue")).toHaveTextContent("May 31, 2020");
+    expect(within(foot).getByTitle(/alice/i)).toBeVisible();
+    // The fields' own lines stay off a compact card.
+    expect(container.querySelector(".configured-card__fields")).toBeNull();
   });
 
   it("renders relation and enum card slots with their structured presentation", () => {
