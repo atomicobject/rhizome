@@ -142,16 +142,16 @@ type GapDef = { id: string; list: "assertions" | "concepts" | "sources"; label: 
 const date = (site: Site, r: Root) => site.dates.get(r.path)!;
 // Commands follow the effort's hand-offs; source dates go to a follow-up request to AO, so they carry none.
 export const GAPS: GapDef[] = [
-  { id: "assertion-no-concept", list: "assertions", label: "Assertions in no concept", rule: "No concept links the assertion, and the assertion links no concept.", command: "/ao-kb:curate", test: (s, r) => !s.conceptsOf.get(r.path)?.length },
-  { id: "concept-no-members", list: "concepts", label: "Concepts with no member assertions", rule: "No assertion links the concept, and the concept links no assertion.", command: "/ao-kb:curate", test: (s, r) => !s.members.get(r.path)?.length },
-  { id: "source-no-recorded-date", list: "sources", label: "Sources with no recorded date", rule: "No sourceDate, meetingDate, or date holds an ISO date. A date in the file name does not count.", command: null, test: (s, r) => date(s, r).basis !== "recorded" },
-  { id: "source-file-name-date", list: "sources", label: "Sources dated only by their file name", rule: "No recorded date, and a YYYY-MM-DD at the start of the file name places the source on the axis.", command: null, sub: true, test: (s, r) => date(s, r).basis === "file" },
-  { id: "source-undated", list: "sources", label: "Sources with no date at all", rule: "No recorded date and no YYYY-MM-DD at the start of the file name, so the source is not on the time axis.", command: null, sub: true, test: (s, r) => date(s, r).basis === "none" },
-  { id: "source-unreadable-date", list: "sources", label: "Sources with an unreadable recorded date", rule: "A recorded date key is present, but its value is not an ISO date.", command: null, sub: true, test: (s, r) => date(s, r).unreadable },
-  { id: "source-no-extraction", list: "sources", label: "Sources with no recorded extraction", rule: "extractedAssertionIds is absent or empty.", command: "/ao-kb:process", test: (_, r) => !(r as OSource).extractedAssertionIds?.length },
-  { id: "extraction-unresolved", list: "sources", label: "Extraction IDs that resolve to no assertion", rule: "An ID in extractedAssertionIds matches no assertion's AO ID or file name, or matches several. Counted by ID; the list shows the sources holding them.", command: "/ao-kb:process", test: (s, r) => s.extraction.get(r.path)!.unresolved.length > 0 },
-  { id: "confidence-other", list: "assertions", label: "Assertions with another stored confidence", rule: "Stored confidence is something other than validated, hypothesis, or guess.", command: "/ao-kb:curate", test: (_, r) => !KNOWN_CONFIDENCE.includes((r as OAssertion).confidence ?? "") },
-  { id: "kind-conflict", list: "assertions", label: "Assertions recording two different kinds", rule: "Both kind and assertionKind are recorded, with different values; kind is shown.", command: "/ao-kb:curate", test: (_, r) => kindConflict(r as OAssertion) },
+  { id: "assertion-no-concept", list: "assertions", label: "Claims in no topic", rule: "No topic links the claim, and the claim links no topic.", command: "/ao-kb:curate", test: (s, r) => !s.conceptsOf.get(r.path)?.length },
+  { id: "concept-no-members", list: "concepts", label: "Topics with no claims", rule: "No claim links the topic, and the topic links no claim.", command: "/ao-kb:curate", test: (s, r) => !s.members.get(r.path)?.length },
+  { id: "source-no-recorded-date", list: "sources", label: "Sources with no recorded date", rule: "No date recorded in the source. A date in the file name does not count.", command: null, test: (s, r) => date(s, r).basis !== "recorded" },
+  { id: "source-file-name-date", list: "sources", label: "Sources dated only by their file name", rule: "No recorded date, but the file name starts with a date, which places the source on the timeline.", command: null, sub: true, test: (s, r) => date(s, r).basis === "file" },
+  { id: "source-undated", list: "sources", label: "Sources with no date at all", rule: "No recorded date and no date at the start of the file name, so the source is not on the timeline.", command: null, sub: true, test: (s, r) => date(s, r).basis === "none" },
+  { id: "source-unreadable-date", list: "sources", label: "Sources with an unreadable recorded date", rule: "A date is recorded, but it cannot be read as a date.", command: null, sub: true, test: (s, r) => date(s, r).unreadable },
+  { id: "source-no-extraction", list: "sources", label: "Sources with nothing extracted", rule: "The source records no claim extracted from it.", command: "/ao-kb:process", test: (_, r) => !(r as OSource).extractedAssertionIds?.length },
+  { id: "extraction-unresolved", list: "sources", label: "Extracted claims that match nothing", rule: "A claim the source lists as extracted matches no claim here, or matches several.", command: "/ao-kb:process", test: (s, r) => s.extraction.get(r.path)!.unresolved.length > 0 },
+  { id: "confidence-other", list: "assertions", label: "Claims with another confidence", rule: "The recorded confidence is not validated, hypothesis or guess.", command: "/ao-kb:curate", test: (_, r) => !KNOWN_CONFIDENCE.includes((r as OAssertion).confidence ?? "") },
+  { id: "kind-conflict", list: "assertions", label: "Claims recording two kinds", rule: "Two different kinds are recorded; the first is shown.", command: "/ao-kb:curate", test: (_, r) => kindConflict(r as OAssertion) },
 ];
 const pool = (site: Site, list: GapDef["list"]): Root[] => ({ assertions: site.assertions, concepts: site.concepts, sources: site.sources })[list];
 
@@ -428,6 +428,9 @@ export function sourceCandidates(site: Site, source: string, linkingAssertions: 
   const prov = site.assertions.filter((a) => a.provenanceSource && site.resolveSource(a.provenanceSource) === source).map((a) => a.path);
   return uniq([...linkingAssertions.map((l) => l.path), ...prov]);
 }
+/** The candidates the source's linking-assertion read did not cover. */
+export const sourceFollowUp = (site: Site, source: string, linkingAssertions: Link[]) =>
+  sourceCandidates(site, source, linkingAssertions).filter((p) => !linkingAssertions.some((l) => l.path === p));
 /** A source: the confirmed citing assertions, their concepts on the map, and the source ringed. */
 export function sourceScope(site: Site, source: string, candidateReads: CitationRead[]): Scope & { citing: string[] } {
   const citing = [...citedSources(site, candidateReads)].filter(([, s]) => s.has(source)).map(([a]) => a).sort(cmp);

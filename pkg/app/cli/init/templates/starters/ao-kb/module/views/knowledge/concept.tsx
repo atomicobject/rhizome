@@ -1,38 +1,28 @@
-// A concept (SPEC-0135 US2): its own title, headline, and body first, then where it sits on the
-// KB's map and time axis, and what the KB says about it, grouped by kind group.
+// A topic's page (SPEC-0135 US2): what it is, over its own note, where it sits in the knowledge
+// base, what the KB says about it by kind, and the topics people relate it to.
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Fact,
-  Facts,
-  RecordPage,
-  Section,
-  SectionBody,
+  Leaf,
+  Masthead,
   sectionStatus,
   useGraphQL,
   useMarkReady,
   useViewContext,
 } from "@rhizome/kit";
-import { byKindGroup, conceptScope } from "./lib/site.ts";
-import type { CitationRead, Root, Site } from "./lib/site.ts";
-import { noteBody } from "./lib/locators.ts";
+import { Rows3 } from "lucide-react";
+import { MarkdownDocument } from "@rhizome/kit/markdown";
+import { PageAction, TypeMark, opening } from "./leaves.tsx";
 import { objectKey } from "./lib/knowledge.ts";
+import { plural } from "./lib/labels.ts";
+import { noteBody } from "./lib/locators.ts";
 import { conceptScopeQuery } from "./lib/queries.ts";
-import {
-  AssertionItem,
-  Body,
-  Incomplete,
-  ListLink,
-  RecordTitle,
-  label,
-  plural,
-  readCitations,
-  useOwnRecord,
-  useSite,
-} from "./site/data.tsx";
-import { ScopedPair } from "./site/scoped.tsx";
-import "./knowledge.css";
-import "./records.css";
+import { shortDate } from "./lib/replacements.ts";
+import { byKindGroup, conceptScope } from "./lib/site.ts";
+import type { CitationRead, Root } from "./lib/site.ts";
+import { NOTE, NotePage, NoteView, claimRow, noteRow, placeRow, topicRow } from "./note-page.tsx";
+import type { NotePart } from "./note-page.tsx";
+import { Body, incompleteNote, label, readCitations, useOwnRecord, useSite } from "./site/data.tsx";
 
 /** AO's generator markers (`<!-- kb:state start … -->`) would render as literal text. */
 const stripComments = (text: string) => text.replace(/<!--[\s\S]*?-->[ \t]*\n?/g, "");
@@ -59,96 +49,122 @@ async function readMembers(members: string[], scope: ScopeRead | undefined, sign
   return { ...rest, nodes: [...members.flatMap((path) => held.get(path) ?? []), ...rest.nodes] };
 }
 
-function Holdings({ site, path }: { site: Site; path: string }) {
-  const members = site.members.get(path) ?? [];
-  const groups = byKindGroup(site, members);
-  return (
-    <Section
-      title="What the KB says about it"
-      count={members.length}
-      caption="Assertions that link this concept or that it links. Many are hypotheses or guesses; each shows its stored confidence."
-      empty={members.length ? undefined : "No member assertions recorded."}
-    >
-      {groups.map((g) => (
-        <div key={g.id} className="ak-kind-group">
-          <h3>
-            {g.label} <span className="ak-num">{g.items.length}</span>
-          </h3>
-          <ul className="ak-list">
-            {g.items.map((a) => (
-              <AssertionItem key={a} site={site} path={a} />
-            ))}
-          </ul>
-        </div>
-      ))}
-      {members.length > 0 && (
-        <p className="ak-footnote">
-          <ListLink view="ao-kb.assertions" params={{ concept: path }}>
-            List these {plural(members.length, "assertion")}
-          </ListLink>{" "}
-          with their breakdown and filters.
-        </p>
-      )}
-    </Section>
-  );
-}
-
-function Whole({
-  site,
-  path,
-  scope,
-}: {
-  site: Site;
-  path: string;
-  scope: { data?: ScopeRead; isPending: boolean };
-}) {
-  const members = site.members.get(path) ?? [];
+function TopicPage({ own, path }: { own: Own; path: string }) {
+  const { query, site } = useSite();
+  // No retries: on failure the members are read by ref straight away.
+  const scope = useGraphQL<ScopeRead>(conceptScopeQuery(path), undefined, { retry: false });
+  const members = site?.members.get(path) ?? [];
+  const related = site?.related.get(path) ?? [];
   const reads = useQuery({
     queryKey: ["ao-kb", "concept-scope", path, members, scope.data && objectKey(scope.data)],
-    enabled: !scope.isPending,
+    enabled: !!site && !scope.isPending,
     queryFn: ({ signal }) => readMembers(members, scope.data, signal),
   });
-  const related = site.related.get(path) ?? [];
   const markReady = useMarkReady();
   useEffect(() => {
     if (reads.data) markReady();
   }, [reads.data, markReady]);
+
+  const title = label(own);
+  const text = stripComments(noteBody(own.content ?? "")).trim();
+  const words = text.replace(/^#\s.*\n+/, "").trim();
+  const lead = own.headline && own.headline !== title ? own.headline : opening(text);
+  const place = site && reads.data ? conceptScope(site, path, reads.data.nodes) : undefined;
+  const dates = [...(place?.sources ?? [])].flatMap((s) => site?.dates.get(s)?.date ?? []).sort();
+
+  const parts: NotePart[] = [
+    {
+      id: "topic",
+      title: "The topic",
+      read: site ? sectionStatus(reads) : sectionStatus(query),
+      reading: "the sources its claims cite",
+      rows: [
+        ...(words && words !== lead
+          ? [
+              noteRow("What its note says", undefined, () => (
+                <Leaf kind="From the topic's note" title="What its note says" sentence>
+                  <Body text={text} site={site} from={path} />
+                </Leaf>
+              )),
+            ]
+          : []),
+        ...(site && place
+          ? [
+              placeRow({
+                site,
+                scope: place,
+                caption: "Ringed: this topic. In scope: it and the topics its note relates it to.",
+              }),
+            ]
+          : []),
+      ],
+    },
+    ...(site
+      ? byKindGroup(site, members).map((g) => ({
+          id: g.id,
+          title: g.label,
+          rows: g.items.map((p) => claimRow(site, p)),
+        }))
+      : []),
+    {
+      id: "related",
+      title: "Related topics",
+      rows: site ? related.map((p) => topicRow(site, p)) : [],
+    },
+  ];
+  const short = [
+    site && incompleteNote(site),
+    reads.data &&
+      !reads.data.complete &&
+      `Incomplete: ${plural(reads.data.unresolved.length, "claim")} did not resolve and ${plural(reads.data.errors.length, "read")} failed, so some cited sources may be missing.`,
+  ].filter(Boolean);
   return (
-    <>
-      <SectionBody status={sectionStatus(reads)} what="the sources its assertions cite">
-        {() =>
-          reads.data && (
+    <NotePage
+      record={own}
+      name={title}
+      heads={["Part", "Kind", "Confidence"]}
+      first={NOTE}
+      parts={parts}
+      partial={short.length ? short.join(" ") : undefined}
+      what="topic"
+      foot={
+        members.length > 0 && (
+          <PageAction view="ao-kb.assertions" params={{ concept: path }} icon={<Rows3 />}>
+            All {plural(members.length, "claim")}
+          </PageAction>
+        )
+      }
+      masthead={
+        <Masthead
+          kind={
             <>
-              {!reads.data.complete && (
-                <p role="alert" className="ak-incomplete">
-                  Incomplete: {plural(reads.data.unresolved.length, "member")} did not resolve and{" "}
-                  {reads.data.errors.length} reads failed, so some cited sources may be missing.
-                </p>
-              )}
-              <ScopedPair
-                site={site}
-                scope={conceptScope(site, path, reads.data.nodes)}
-                mapCaption="Ringed: this concept. In scope: it and the concepts recorded in its Related Concepts."
-              />
+              <TypeMark type="Concept" /> Topic
+              {own.aoId && <code className="ak-key">{own.aoId}</code>}
             </>
-          )
-        }
-      </SectionBody>
-      <Holdings site={site} path={path} />
-      <Section
-        title="Related Concepts"
-        count={related.length}
-        empty={related.length ? undefined : "None recorded in its Related Concepts section."}
-      >
-        <ul className="ak-list">
-          {related.map((c) => (
-            <li key={c}>
-              <RecordTitle site={site} path={c} />
-            </li>
-          ))}
-        </ul>
-      </Section>
-    </>
+          }
+          title={title}
+          facts={[
+            { label: "Also called", wide: true, value: own.aliases?.join(", ") },
+            { label: "Claims", wide: true, value: site && (members.length || "None yet") },
+            {
+              label: "Sources",
+              wide: true,
+              value:
+                dates.length > 1 && dates[0] !== dates.at(-1)
+                  ? `${place!.sources.size}, from ${shortDate(dates[0])} to ${shortDate(dates.at(-1))}`
+                  : place && place.sources.size > 0 && place.sources.size,
+            },
+          ]}
+        >
+          {site && members.length === 0 && (
+            <p>
+              <b>No claim links this topic yet.</b>
+            </p>
+          )}
+          {lead && <MarkdownDocument className="ak-claim" source={lead} />}
+        </Masthead>
+      }
+    />
   );
 }
 
@@ -156,44 +172,9 @@ export default function ConceptPage() {
   const context = useViewContext();
   const path = context.kind === "node" ? context.ref.notePath : "";
   const own = useOwnRecord<Own>(path, "... on Concept { content aoId name headline aliases }");
-  const { query, site } = useSite();
-  // No retries: on failure the members are read by ref straight away.
-  const scope = useGraphQL<ScopeRead>(conceptScopeQuery(path), undefined, { retry: false });
-  const c = own.data?.node;
-  const members = site?.members.get(path)?.length;
   return (
-    <main className="ak-page ak-site">
-      <RecordPage
-        className="ak-record"
-        kind={<span className="ak-chip">Concept</span>}
-        title={c ? label(c) : path.split("/").pop()?.replace(/\.md$/, "")}
-        facts={
-          <Facts note={c?.headline && c.headline !== label(c) ? c.headline : undefined}>
-            {members !== undefined && (
-              <Fact value={members}>
-                {members === 1 ? "member assertion" : "member assertions"}
-              </Fact>
-            )}
-            {c?.aliases?.length ? <Fact>Also called {c.aliases.join(", ")}</Fact> : null}
-          </Facts>
-        }
-        status={sectionStatus(own)}
-        what="this concept"
-        partial={site?.incomplete.length ? <Incomplete site={site} /> : undefined}
-      >
-        {() =>
-          c ? (
-            <>
-              <Body text={stripComments(noteBody(c.content ?? ""))} site={site} from={path} />
-              <SectionBody status={sectionStatus(query)} what="where it sits in the KB">
-                {() => site && <Whole site={site} path={path} scope={scope} />}
-              </SectionBody>
-            </>
-          ) : (
-            <p>No concept named {path || "this"} here</p>
-          )
-        }
-      </RecordPage>
-    </main>
+    <NoteView own={own} path={path} what="topic">
+      {(node) => <TopicPage key={path} own={node} path={path} />}
+    </NoteView>
   );
 }

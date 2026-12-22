@@ -1,0 +1,26 @@
+// Shared text helpers: one copy for every KB view.
+
+export const plural = (n: number, one: string, many = `${one}s`) =>
+  `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+
+const SPECIAL_WORDS: Record<string, string> = {
+  web_ui: "web UI", mcp_server: "MCP server", mcp_tool: "MCP tool", api: "API", cli: "CLI", sdk: "SDK",
+  as_is: "as-is", to_be: "to-be", llm_judge: "LLM judge",
+};
+/** An authored code as words: `web_ui` -> "web UI", `to_be` -> "to-be". */
+export function words(v: string | null | undefined): string {
+  const s = (v ?? "").trim();
+  if (!s) return "";
+  return SPECIAL_WORDS[s.toLowerCase()] ?? s.replace(/[_]+/g, " ").replace(/-/g, " ");
+}
+/** Prose with its first letter raised, and nothing else changed. */
+export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+/** `words`, capitalized: "Web UI", "To-be". */
+export const sentence = (v: string | null | undefined) => {
+  const w = words(v);
+  return w ? w.charAt(0).toUpperCase() + w.slice(1) : "";
+};
+
+/** "a, b and c". */
+export const listed = (xs: string[]) =>
+  xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;

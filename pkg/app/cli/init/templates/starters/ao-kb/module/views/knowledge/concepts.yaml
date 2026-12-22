@@ -13,3 +13,4 @@ params:
   - { name: concept, kind: string }
   - { name: sort, kind: string, default: title-asc }
   - { name: gap, kind: string }
+  - { name: record, kind: string }

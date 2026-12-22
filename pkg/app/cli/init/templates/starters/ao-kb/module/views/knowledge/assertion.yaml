@@ -8,3 +8,5 @@ mount:
   kind: node
   type: Assertion
   default: true
+params:
+  - { name: record, kind: string }

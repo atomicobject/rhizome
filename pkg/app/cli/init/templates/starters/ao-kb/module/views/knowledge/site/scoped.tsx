@@ -34,14 +34,14 @@ function drawnCaption({
 }) {
   const near = faint.length
     ? faint.length === 1
-      ? "The faint circle is another concept near it on the Knowledge topic map. "
-      : `The ${faint.length} faint circles are other concepts near it on the Knowledge topic map. `
+      ? "The faint circle is another topic near it on the Knowledge topic map. "
+      : `The ${faint.length} faint circles are other topics near it on the Knowledge topic map. `
     : "";
   const lines = edges.length
-    ? "Lines are the Related Concepts people recorded between the concepts drawn."
-    : "No Related Concepts are recorded between the concepts drawn.";
+    ? "Lines join the topics recorded as related."
+    : "None of the topics drawn are recorded as related.";
   const rest = outside
-    ? ` ${plural(outside, "other concept")} of the KB ${outside === 1 ? "lies" : "lie"} outside this crop.`
+    ? ` ${plural(outside, "other topic")} of the KB ${outside === 1 ? "lies" : "lie"} outside this crop.`
     : "";
   return near + lines + rest;
 }
@@ -66,11 +66,11 @@ export function ScopedPair({
   const topics = [...scope.topics].sort((a, b) => cmp(name(a), name(b)) || cmp(a, b));
   const own = topics.length ? (
     <>
-      This record's scope holds {plural(topics.length, "concept")}:{" "}
+      This record's scope holds {plural(topics.length, "topic")}:{" "}
       <Links site={site} paths={topics} />.
     </>
   ) : (
-    "Its scope holds no concept."
+    "Its scope holds no topic."
   );
   const undated = pair.strip.undated.length ? (
     <>
@@ -86,20 +86,26 @@ export function ScopedPair({
       <Section title="Where it sits on the topic map">
         {pair.map.missing === "kb-map" ? (
           <NotEnough>
-            The KB's topic map needs at least {MIN_CONCEPTS} concepts; it has {pair.map.concepts}.{" "}
-            {own} <ListLink view="ao-kb.concepts">List the concepts</ListLink>.
+            The KB's topic map needs at least {MIN_CONCEPTS} topics; it has {pair.map.concepts}.{" "}
+            {own} <ListLink view="ao-kb.concepts">List the topics</ListLink>.
           </NotEnough>
         ) : pair.map.missing === "no-concept" ? (
           <NotEnough>
-            This record's scope holds no concept, so there is nothing to place on the map.{" "}
-            <GapLink id="assertion-no-concept">Assertions in no concept</GapLink> ·{" "}
-            <ListLink view="ao-kb.overview">The KB's topic map</ListLink>.
+            This record's scope holds no topic, so there is nothing to place on the map.{" "}
+            <GapLink id="assertion-no-concept">Claims in no topic</GapLink> ·{" "}
+            <ListLink view="ao-kb.overview" params={{ tab: "map" }}>
+              The KB's topic map
+            </ListLink>
+            .
           </NotEnough>
         ) : pair.map.missing === "alone" ? (
           <NotEnough>
-            {own} No other concept falls inside its crop of the Knowledge topic map, so there is
+            {own} No other topic falls inside its crop of the Knowledge topic map, so there is
             nothing to place it against.{" "}
-            <ListLink view="ao-kb.overview">See it on the KB's topic map</ListLink>.
+            <ListLink view="ao-kb.overview" params={{ tab: "map" }}>
+              See it on the KB's topic map
+            </ListLink>
+            .
           </NotEnough>
         ) : (
           pair.map.hood && (
