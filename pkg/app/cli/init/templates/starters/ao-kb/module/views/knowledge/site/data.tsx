@@ -20,7 +20,7 @@ import { GAPS, buildSite, folderLabel } from "../lib/site.ts";
 import type { CitationRead, OConcept, Orientation, Root, Site } from "../lib/site.ts";
 import { makeResolver, resolvedNoteLinks } from "../lib/relations.ts";
 import type { FileLink } from "../lib/relations.ts";
-import { sentence } from "../lib/labels.ts";
+import { plainNote, sentence } from "../lib/labels.ts";
 import { readVaultText } from "../lib/passage.ts";
 import { BINDING_MANIFESTS } from "../lib/model.ts";
 import "./site.css";
@@ -292,6 +292,16 @@ export function useResolve(site: Site | undefined) {
         : undefined,
     [site],
   );
+}
+
+/** `plainNote` with this knowledge base's names. */
+export function usePlainNote(site: Site | undefined) {
+  const resolve = useResolve(site);
+  return (text: string) =>
+    plainNote(text, (target) => {
+      const record = site?.byPath.get(resolve?.(target) ?? "");
+      return record && label(record);
+    });
 }
 
 const NO_LINKS = resolvedNoteLinks([]);

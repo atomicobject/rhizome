@@ -27,6 +27,7 @@ import {
 } from "./data.tsx";
 import { Cited, KindMark, LeafLink, SourceLeaf, TypeMark, afterTitle, opening } from "./leaves.tsx";
 import { KIND_GROUPS, NO_KIND, groupOf } from "./lib/kinds.ts";
+import { unlink } from "./lib/delivery.ts";
 import {
   badges,
   claimText,
@@ -60,7 +61,7 @@ import {
   useUniverse,
 } from "./record-data.tsx";
 import type { AssertionScope } from "./record-data.tsx";
-import { useOwnRecord, useSite } from "./site/data.tsx";
+import { useOwnRecord, usePlainNote, useSite } from "./site/data.tsx";
 
 type Own = Assertion & { legacyKind?: string | null; concepts?: RecordLink[] | null };
 const OWN_FIELDS = `... on Assertion {
@@ -141,7 +142,7 @@ function CitationLeaf({ row, claim, site }: { row: CitationStateRow; claim: stri
           <TypeMark type="Source" /> Source
         </>
       }
-      title={c.source ? name(c.source) : c.raw || "Source not recorded"}
+      title={c.source ? name(c.source) : unlink(c.raw) || "Source not recorded"}
       sentence={!c.source}
     >
       {words}
@@ -160,7 +161,7 @@ function citationRow(row: CitationStateRow, i: number, claim: string, site?: Sit
     title: c.source ? (
       name(c.source)
     ) : (
-      <span className="ak-key">{c.raw || "Source not recorded"}</span>
+      <span className="ak-key">{unlink(c.raw) || "Source not recorded"}</span>
     ),
     detail: p.status === "resolved" ? lines(p) : inlineState(row),
     what: c.origin ? "Origin" : "Also cited",
@@ -453,7 +454,7 @@ function useCiters(a: Assertion | undefined, scope: AssertionScope | undefined) 
 
 // ---- The record itself
 
-function useSaved(a: Assertion | undefined) {
+function useSaved(a: Assertion | undefined, plain: (text: string) => string) {
   const query = useSavedAnalysis();
   const saved =
     a && !query.isPending
@@ -471,7 +472,7 @@ function useSaved(a: Assertion | undefined) {
     id: "assessment",
     mark: <Scale size={14} className="ak-faint" />,
     title: "Saved assessment",
-    detail: saved.basis,
+    detail: plain(saved.basis),
     what: "Analysis",
     state: saved.mayBeStale ? (
       <Flag tone="warning" label="The claim was updated after the analysis">
@@ -485,7 +486,7 @@ function useSaved(a: Assertion | undefined) {
         kind="From the last analysis"
         title={sentence(saved.band)}
         sentence
-        lead={saved.basis}
+        lead={plain(saved.basis)}
         facts={[
           { label: "As of", value: saved.asOf && <DateValue value={saved.asOf} /> },
           { label: "Built", value: saved.generatedAt && <DateValue value={saved.generatedAt} /> },
@@ -568,7 +569,7 @@ function ClaimPage({ own, path }: { own: Own; path: string }) {
   const { scope } = related;
   const a = evidence.data?.a;
   const citers = useCiters(a, scope);
-  const saved = useSaved(a);
+  const saved = useSaved(a, usePlainNote(site));
   const settled = !!scope || evidence.data === null;
   const markReady = useMarkReady();
   useEffect(() => {

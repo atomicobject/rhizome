@@ -214,6 +214,14 @@ export const COVERAGE = [
   "No source",
 ] as const;
 export type Coverage = (typeof COVERAGE)[number];
+/** What a reader sees for each. */
+export const COVERAGE_LABEL: Record<Coverage, string> = {
+  "Recorded passage": "Recorded passage",
+  "Unsupported locator": "Passage not shown",
+  "Document only": "Document only",
+  "Unresolved source/locator": "Passage not found",
+  "No source": "No source",
+};
 export function coverage(c: Citation | undefined, passage: PassageResult | undefined): Coverage {
   if (!c) return "No source";
   if (!passage) return "Unresolved source/locator";

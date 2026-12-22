@@ -3,7 +3,7 @@
 // assertion as the source view's `assertion` param so the target survives tabs and reloads.
 import { sectionStatus } from "@rhizome/kit";
 import { markdownLinks } from "@rhizome/kit/markdown";
-import { coverage } from "./lib/knowledge.ts";
+import { COVERAGE_LABEL, coverage } from "./lib/knowledge.ts";
 import { noteBody } from "./lib/locators.ts";
 import type { AssertionEvidence } from "./lib/record-scope.ts";
 import { citationState, linkedBlock } from "./lib/site.ts";
@@ -52,10 +52,10 @@ export function inlineState(row: CitationStateRow) {
     case "passage":
       return "Recorded passage";
     case "locator":
-      return coverage(row.citation, row.passage);
+      return COVERAGE_LABEL[coverage(row.citation, row.passage)];
     case "unresolved":
-      return "The cited source does not resolve";
+      return "Source not found";
     default:
-      return "No passage locator recorded";
+      return "No passage recorded";
   }
 }

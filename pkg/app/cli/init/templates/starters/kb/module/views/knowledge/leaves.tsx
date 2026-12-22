@@ -22,7 +22,8 @@ import { ArrowUpRight, GitCompareArrows, LayoutGrid, Network, Waypoints } from "
 import { artifactCite, claimCite, conceptCite, sourceCite } from "./lib/cite.ts";
 import { contextOf } from "./lib/contexts.ts";
 import { artifactName, notWritten } from "./lib/artifact-name.ts";
-import { COVERAGE, claimText, refKey } from "./lib/knowledge.ts";
+import { unlink } from "./lib/delivery.ts";
+import { COVERAGE, COVERAGE_LABEL, claimText, refKey } from "./lib/knowledge.ts";
 import type { Coverage, Ref } from "./lib/knowledge.ts";
 import { NO_KIND, cmp, groupOf } from "./lib/kinds.ts";
 import { allOf, plural, sentence } from "./lib/labels.ts";
@@ -192,7 +193,7 @@ export function Cited({ row, claim, site }: { row: CitationStateRow; claim: stri
         {c.source ? (
           <LeafLink record={c.source} />
         ) : (
-          <span className="ak-key">{c.raw || "Source not recorded"}</span>
+          <span className="ak-key">{unlink(c.raw) || "Source not recorded"}</span>
         )}
         <span>{date ? shortDate(date) : c.source ? "No date" : ""}</span>
       </div>
@@ -429,7 +430,7 @@ export const CoverageBar = ({ counts }: { counts: Map<Coverage, number> }) => (
         <span key={c}>
           <i data-coverage={c} aria-hidden="true" />
           <span>
-            <b>{counts.get(c)!.toLocaleString("en-US")}</b> {c.toLocaleLowerCase()}
+            <b>{counts.get(c)!.toLocaleString("en-US")}</b> {COVERAGE_LABEL[c].toLocaleLowerCase()}
           </span>
         </span>
       ))}

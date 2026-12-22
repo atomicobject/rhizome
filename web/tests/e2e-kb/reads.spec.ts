@@ -102,7 +102,7 @@ test("the opened claim leads to its source and loads margin citations on request
     release();
   }
 
-  await expect(row(page, "Audit Notes")).toContainText("No passage locator recorded");
+  await expect(row(page, "Audit Notes")).toContainText("No passage recorded");
   await leaf(page).getByRole("link", { name: "Open in source", exact: true }).click();
   await expect(view.getByRole("heading", { name: "Audit Notes", level: 1 })).toBeVisible();
   // The source page opens on the claim the reader came from, not on the whole text.

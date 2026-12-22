@@ -32,7 +32,15 @@ import { TEXT_FILE_EXT, noteBody } from "./lib/locators.ts";
 import { readVaultText } from "./lib/passage.ts";
 import { REVIEW_DOCUMENTS_QUERY } from "./lib/queries.ts";
 import { savedAssertion } from "./lib/saved-analysis.ts";
-import { Body, incompleteNote, label, useOwnRecord, useResolve, useSite } from "./site/data.tsx";
+import {
+  Body,
+  incompleteNote,
+  label,
+  useOwnRecord,
+  usePlainNote,
+  useResolve,
+  useSite,
+} from "./site/data.tsx";
 import { useDriftRead } from "./attention.tsx";
 import { Gathered, PickAction, Tasks } from "./asks.tsx";
 import { useSavedAnalysis } from "./data.tsx";
@@ -235,6 +243,16 @@ type CheckItem = {
 };
 const ITEM =
   /^\s*(\d+)\.\s+\*\*([^*]+)\*\*\s+\[\[([^\]|#]+)[^\]]*\]\](?:\s+↔\s+\[\[([^\]|#]+)[^\]]*\]\])?\s+—\s+dependents\s+(\d+)(?:\s+\(([^)]*)\))?\s+—\s+(.+?)\s*$/;
+/** "↓4 ↑3" in words; nothing when the vault has no layers or nothing sits on another one. */
+function layerWords(layers?: string) {
+  const [, concrete, abstract] = /↓(\d+)\s*↑(\d+)/.exec(layers ?? "") ?? [];
+  return [
+    Number(concrete) > 0 && `${concrete} more concrete`,
+    Number(abstract) > 0 && `${abstract} more abstract`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
 /** The registry's numbered items, as conflicts.py writes them, and its "Showing N of M" note. */
 function parseCheckFirst(content: string) {
   const items: CheckItem[] = [];
@@ -262,7 +280,7 @@ function parseCheckFirst(content: string) {
         target: target.trim(),
         otherTarget: otherTarget?.trim(),
         dependents,
-        layers: layers?.trim(),
+        layers: layerWords(layers),
         reason: reason.replace(/thing\(s\)/g, dependents === 1 ? "thing" : "things"),
         band,
         detail: detail.filter((d) => d !== band && d !== cf?.[0]),
@@ -302,7 +320,15 @@ function checkRequest(item: CheckItem, paths: string[]) {
 }
 
 /** A list item, with its records found in the notes. */
-type Doubt = CheckItem & { id: string; name: string; paths: string[]; records: Root[]; task: Task };
+type Doubt = CheckItem & {
+  id: string;
+  name: string;
+  /** `reason` in plain words; the request keeps what the script wrote. */
+  why: string;
+  paths: string[];
+  records: Root[];
+  task: Task;
+};
 const typeOf = (r: Root | undefined) => (r?.ref as { typeName?: string } | undefined)?.typeName;
 const nameOf = (r: Root) => (typeOf(r) === "Artifact" ? artifactName(r) : label(r));
 const markOf = (r: Root | undefined): ReactNode => {
@@ -320,7 +346,7 @@ function DoubtLeaf({ doubt, site }: { doubt: Doubt; site: Site }) {
       label: "In doubt",
       value: (
         <>
-          <b>{capital(doubt.reason)}.</b> {doubt.detail.map((d) => `${capital(d)}.`).join(" ")}
+          <b>{capital(doubt.why)}.</b> {doubt.detail.map((d) => `${capital(d)}.`).join(" ")}
         </>
       ),
     },
@@ -331,10 +357,10 @@ function DoubtLeaf({ doubt, site }: { doubt: Doubt; site: Site }) {
     {
       label: "Rests on it",
       value: (
-        <span title="↓ at a more concrete layer, ↑ at a more abstract one">
+        <>
           {plural(doubt.dependents, "record")}
           {doubt.layers && ` (${doubt.layers})`}
-        </span>
+        </>
       ),
     },
     {
@@ -377,6 +403,7 @@ function useSavedBands(site: Site | undefined, open: boolean) {
 export function CheckFirstTab() {
   const { query: siteQuery, site } = useSite();
   const resolve = useResolve(site);
+  const plain = usePlainNote(site);
   const { query, parsed, found } = useCheckFirst();
   useReady(!!site && !!query.data);
   const total = parsed?.total ?? 0;
@@ -386,6 +413,7 @@ export function CheckFirstTab() {
     const paths = slugs.map((slug) => resolve?.(slug) ?? `[[${slug}]]`);
     return {
       ...item,
+      why: plain(item.reason),
       id: `check:${item.rank}`,
       name: slugs
         .map((slug) => {
@@ -471,7 +499,7 @@ export function CheckFirstTab() {
                   label: "Saved band",
                   value: (
                     <>
-                      <b>{sentence(band.s.band)}.</b> {band.s.basis}
+                      <b>{sentence(band.s.band)}.</b> {plain(band.s.basis)}
                     </>
                   ),
                 },
@@ -501,7 +529,7 @@ export function CheckFirstTab() {
             </>
           }
           wrap
-          detail={`${capital(d.reason)}${d.conflict ? ` · ${d.conflict.id} ${d.conflict.impact}` : ""}`}
+          detail={`${capital(d.why)}${d.conflict ? ` · ${d.conflict.id} ${d.conflict.impact}` : ""}`}
           actions={
             <PickAction
               item={{ id: d.id, title: d.name, task: d.task.label, prompt: d.task.prompt }}

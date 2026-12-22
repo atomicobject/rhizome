@@ -5,7 +5,7 @@ import type { ReactNode, Ref } from "react";
 import { useViewHeader, useViewParams } from "@rhizome/kit";
 import type { ViewHeaderInput } from "@rhizome/kit";
 import { ChevronDown, Search, X } from "lucide-react";
-import { COVERAGE } from "./lib/knowledge.ts";
+import { COVERAGE, COVERAGE_LABEL } from "./lib/knowledge.ts";
 import type { Coverage } from "./lib/knowledge.ts";
 import "./sheet.css";
 
@@ -244,7 +244,7 @@ export const Count = ({ n, one, many }: { n: number; one: string; many?: string 
 /** What a set of claims' citations point at, as one bar. */
 export function Share({ counts }: { counts: Map<Coverage, number> }) {
   const parts = COVERAGE.flatMap((c) => (counts.get(c) ? [{ c, n: counts.get(c)! }] : []));
-  const words = parts.map(({ c, n }) => `${n} ${c.toLocaleLowerCase()}`).join(", ");
+  const words = parts.map(({ c, n }) => `${n} ${COVERAGE_LABEL[c].toLocaleLowerCase()}`).join(", ");
   return (
     <span className="ak-share" role="img" aria-label={words} title={words}>
       {parts.map(({ c, n }) => (

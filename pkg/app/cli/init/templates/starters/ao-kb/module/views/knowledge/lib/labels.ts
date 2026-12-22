@@ -1,5 +1,7 @@
 // Shared text helpers: one copy for every KB view.
 
+import { shortDate } from "./replacements.ts";
+
 export const plural = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 /** A link to everything of a kind: "All 12 claims", or "The claim" when there is one. */
@@ -26,3 +28,12 @@ export const sentence = (v: string | null | undefined) => {
 /** "a, b and c". */
 export const listed = (xs: string[]) =>
   xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
+
+const SYNCED = /^graphSyncedAt (\S+) is older than (\[\[[^\]]+\]\]) updatedAt (\S+)$/;
+/** A line a script wrote, as a reader should see it: links by their records' names, times as days. */
+export const plainNote = (text: string, nameOf: (target: string) => string | undefined) =>
+  text
+    .replace(SYNCED, "synced $1, before $2 changed on $3")
+    .replace(/\[\[([^\]|#]+)[^\]|]*(?:\|([^\]]+))?\]\]/g, (_, target: string, alias?: string) =>
+      `\u201c${alias ?? nameOf(target.trim()) ?? words(target.split("/").pop())}\u201d`)
+    .replace(/\b\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)/g, (time) => shortDate(time) ?? time);

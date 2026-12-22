@@ -1,6 +1,8 @@
 // Plain words for the model's deterministic check codes and severities. Views show these and keep
 // the codes for title attributes and requests.
 
+import { shortDate } from "./replacements.ts";
+
 type CheckLabel = { short: string; sentence: string };
 
 /** Every deterministic check code in lib/modeling-core.mjs, as a short label and a sentence. */
@@ -80,3 +82,12 @@ export const sentence = (v: string | null | undefined) => {
 const SURFACES: Record<string, string> = { datastore: "Data store", unassigned: "Other" };
 /** A surface kind as a heading: "Web UI", "MCP server", "Data store". */
 export const surfaceLabel = (surface: string) => SURFACES[surface] ?? sentence(surface);
+
+const SYNCED = /^graphSyncedAt (\S+) is older than (\[\[[^\]]+\]\]) updatedAt (\S+)$/;
+/** A line a script wrote, as a reader should see it: links by their records' names, times as days. */
+export const plainNote = (text: string, nameOf: (target: string) => string | undefined) =>
+  text
+    .replace(SYNCED, "synced $1, before $2 changed on $3")
+    .replace(/\[\[([^\]|#]+)[^\]|]*(?:\|([^\]]+))?\]\]/g, (_, target: string, alias?: string) =>
+      `\u201c${alias ?? nameOf(target.trim()) ?? words(target.split("/").pop())}\u201d`)
+    .replace(/\b\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)/g, (time) => shortDate(time) ?? time);

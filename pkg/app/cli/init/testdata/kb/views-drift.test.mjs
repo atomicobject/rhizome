@@ -11,6 +11,7 @@ import {
   openQuestion,
   questionRows,
 } from "../../templates/starters/kb/module/views/knowledge/lib/decisions.ts";
+import { plainNote } from "../../templates/starters/kb/module/views/knowledge/lib/labels.ts";
 
 const ref = (notePath, typeName) => ({ notePath, kind: "NOTE", typeName });
 const cited = [{ recordedLink: "[[s]]", sources: [{ path: "sources/s.md" }] }];
@@ -219,4 +220,20 @@ test("open question claims count the same as the Decisions tab's open rows", () 
   const rows = questionRows(detailed, questions, calls, (name) => name);
   assert.equal(rows.filter((r) => openQuestion(r.claim)).length, 2);
   assert.equal(standing.filter(openQuestion).length, 2);
+});
+
+test("a line a script wrote reads as words: record names, days, and no field names", () => {
+  const nameOf = (target) => ({ "same-day-free": "Same-day cancellation is free" })[target];
+  assert.equal(
+    plainNote(
+      "graphSyncedAt 2026-10-21T10:00:00Z is older than [[same-day-free]] updatedAt 2026-11-03T09:00:00Z",
+      nameOf,
+    ),
+    "synced Oct 21, before “Same-day cancellation is free” changed on Nov 3",
+  );
+  assert.equal(
+    plainNote("one source, and [[claims/late-fee]] disputes it since 2026-11-03T09:00:00Z", nameOf),
+    "one source, and “late fee” disputes it since Nov 3",
+  );
+  assert.equal(plainNote("tied on authority and date", nameOf), "tied on authority and date");
 });

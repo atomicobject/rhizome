@@ -11,7 +11,7 @@ import {
   usePageNavigation,
   useViewParams,
 } from "@rhizome/kit";
-import { COVERAGE } from "./lib/knowledge.ts";
+import { COVERAGE, COVERAGE_LABEL } from "./lib/knowledge.ts";
 import type { Coverage, RecordLink } from "./lib/knowledge.ts";
 import type { OConcept } from "./lib/site.ts";
 import { useListEvidence, type ListData } from "./list-data.ts";
@@ -146,7 +146,10 @@ function List({ data, partial }: { data: ListData; partial?: string }) {
           <>
             {plural(data.assertion.length, "claim")} in all:{" "}
             {COVERAGE.filter((c) => totals.get(c))
-              .map((c) => `${totals.get(c)!.toLocaleString("en-US")} ${c.toLocaleLowerCase()}`)
+              .map(
+                (c) =>
+                  `${totals.get(c)!.toLocaleString("en-US")} ${COVERAGE_LABEL[c].toLocaleLowerCase()}`,
+              )
               .join(", ")}
             . A claim can belong to several concepts.
           </>

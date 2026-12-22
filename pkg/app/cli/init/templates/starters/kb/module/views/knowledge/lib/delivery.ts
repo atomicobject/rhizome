@@ -8,7 +8,7 @@ import { productsOf } from "./model.ts";
 export const uniq = <T>(xs: T[]) => [...new Set(xs)];
 const wikilinks = (text: string) =>
   [...text.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1].trim().split("/").pop()!);
-const unlink = (text: string) =>
+export const unlink = (text: string) =>
   text.replace(/\[\[[^\]|]+\|([^\]]+)\]\]/g, "$1").replace(/\[\[([^\]]+)\]\]/g, "$1");
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** `project-brief` → `Project brief`. */

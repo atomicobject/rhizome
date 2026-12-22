@@ -13,7 +13,7 @@ import {
   usePageNavigation,
   useViewParams,
 } from "@rhizome/kit";
-import { badges, claimText, name } from "./lib/knowledge.ts";
+import { COVERAGE_LABEL, badges, claimText, name } from "./lib/knowledge.ts";
 import { useListEvidence, type ListData } from "./list-data.ts";
 import type { Assertion, Coverage } from "./lib/knowledge.ts";
 import type { Edge } from "./lib/relations.ts";
@@ -99,8 +99,10 @@ function bandOf(a: Assertion, key: string, coverage?: Map<string, Coverage>) {
     case "kind":
     case "confidence":
       return SAME[key](a);
-    case "sources":
-      return coverage?.get(a.path) ?? "";
+    case "sources": {
+      const found = coverage?.get(a.path);
+      return found ? COVERAGE_LABEL[found] : "";
+    }
     case "updatedAt": {
       const at = Date.parse(a.updatedAt ?? "");
       return Number.isFinite(at) ? MONTH.format(at) : "No date";
@@ -410,11 +412,11 @@ function CitationCell({
     );
   return coverage === "Unresolved source/locator" ? (
     <Flag tone="risk" label="its citation leads nowhere">
-      {coverage}
+      {COVERAGE_LABEL[coverage]}
     </Flag>
   ) : (
     <span title={count ? `${count} source ${count === 1 ? "link" : "links"}` : undefined}>
-      {coverage}
+      {COVERAGE_LABEL[coverage]}
     </span>
   );
 }
