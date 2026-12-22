@@ -119,6 +119,41 @@ function FocusViewport({ nodes, selected }: { nodes: Node[]; selected: string | 
   return null;
 }
 
+/** React Flow zooms a tenth as far for the same pinch outside macOS; this is its macOS speed. */
+function PinchZoom() {
+  const { getViewport, setViewport } = useReactFlow();
+  const store = useStoreApi();
+
+  useEffect(() => {
+    const { domNode } = store.getState();
+
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey || !domNode) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const { minZoom, maxZoom } = store.getState();
+      const { x, y, zoom: from } = getViewport();
+      const zoom = Math.min(maxZoom, Math.max(minZoom, from * 2 ** (-event.deltaY * 0.02)));
+      const bounds = domNode.getBoundingClientRect();
+
+      // The point under the fingers stays put.
+      const keep = (at: number, start: number) => at - ((at - start) * zoom) / from;
+
+      void setViewport({
+        x: keep(event.clientX - bounds.left, x),
+        y: keep(event.clientY - bounds.top, y),
+        zoom,
+      });
+    };
+
+    domNode?.addEventListener("wheel", onWheel, { capture: true, passive: false });
+
+    return () => domNode?.removeEventListener("wheel", onWheel, { capture: true });
+  }, [getViewport, setViewport, store]);
+
+  return null;
+}
+
 export function OntologyGraph({ atlas, tools }: Props) {
   const palette = useTypePalette();
   const typeLabel = useTypeLabel();
@@ -368,6 +403,7 @@ export function OntologyGraph({ atlas, tools }: Props) {
             onNodeMouseLeave={() => setHovered(null)}
           >
             <FocusViewport nodes={graph.nodes} selected={selected} />
+            <PinchZoom />
             <Background gap={24} size={1} />
             <Controls showInteractive={false} />
           </ReactFlow>

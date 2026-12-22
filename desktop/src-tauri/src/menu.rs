@@ -9,6 +9,7 @@ use crate::{
         browse, content_label, create_from_event, focused_window, page_command, shell_label,
         visible_page_url, Browse, Sessions,
     },
+    zoom::{self, Step},
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -150,6 +151,9 @@ const SHORTCUTS: &[(&str, &str)] = &[
     ("worktrees", "CmdOrCtrl+Shift+O"),
     ("find", "CmdOrCtrl+P"),
     ("reload", "CmdOrCtrl+R"),
+    ("zoom-in", "CmdOrCtrl+="),
+    ("zoom-out", "CmdOrCtrl+-"),
+    ("zoom-reset", "CmdOrCtrl+0"),
     ("sidebar", SIDEBAR_SHORTCUT),
     ("chat", "Alt+CmdOrCtrl+B"),
     ("fullscreen", "F11"),
@@ -434,6 +438,15 @@ pub fn refresh_panels(app: &AppHandle) {
     }
 }
 
+fn change_zoom(app: &AppHandle, step: Step, window: Option<Window>) {
+    if let (Err(message), Some(window)) = (zoom::change(app, step), window) {
+        app.state::<Panes>().deliver(
+            window.label(),
+            json!({"type": "alert", "code": "desktop_error", "message": message}),
+        );
+    }
+}
+
 fn toggle_sidebar(app: &AppHandle, window: Option<Window>) {
     let Some(window) = window else {
         return;
@@ -598,6 +611,9 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
     let fullscreen = PredefinedMenuItem::fullscreen(app, None)?;
     #[cfg(not(target_os = "macos"))]
     let fullscreen = item("fullscreen", "Toggle Full Screen", true)?;
+    let zoom_in = item("zoom-in", "Zoom In", true)?;
+    let zoom_out = item("zoom-out", "Zoom Out", true)?;
+    let zoom_reset = item("zoom-reset", "Actual Size", true)?;
     let view_menu = Submenu::with_items(
         app,
         "View",
@@ -609,6 +625,10 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
             &PredefinedMenuItem::separator(app)?,
             &appearance_menu,
             &theme_menu,
+            &PredefinedMenuItem::separator(app)?,
+            &zoom_in,
+            &zoom_out,
+            &zoom_reset,
             &PredefinedMenuItem::separator(app)?,
             &sidebar,
             &chat,
@@ -735,6 +755,9 @@ fn dispatch(app: &AppHandle, id: &str, window: Option<Window>) {
             }
         }
         "sidebar" => toggle_sidebar(app, window),
+        "zoom-in" => change_zoom(app, Step::In, window),
+        "zoom-out" => change_zoom(app, Step::Out, window),
+        "zoom-reset" => change_zoom(app, Step::Reset, window),
         "chat" => {
             if let Some(window) = window {
                 dismiss_finder(&window);

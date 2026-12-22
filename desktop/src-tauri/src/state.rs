@@ -1,4 +1,7 @@
-use crate::appearance::{Appearance, Theme};
+use crate::{
+    appearance::{Appearance, Theme},
+    zoom::Zoom,
+};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -494,6 +497,9 @@ pub struct Preferences {
     /// The one-time notice that Quit Rhizome keeps the menu bar host.
     #[serde(deserialize_with = "lenient")]
     pub menu_bar_notice_shown: bool,
+    /// The display size of every window.
+    #[serde(deserialize_with = "lenient")]
+    pub zoom: Zoom,
 }
 
 /// A setting that is on until the person turns it off.
@@ -913,6 +919,29 @@ mod tests {
             "an unreadable value keeps the default"
         );
         assert!(saved.launch_at_login);
+    }
+
+    #[test]
+    fn the_display_size_round_trips_and_an_unknown_one_is_actual_size() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join(PREFERENCES);
+        let zoom = Zoom::try_from(125).unwrap();
+        Preferences {
+            zoom,
+            ..Preferences::default()
+        }
+        .save(directory.path())
+        .unwrap();
+        assert!(fs::read_to_string(&file).unwrap().contains("\"zoom\": 125"));
+        assert_eq!(Preferences::load(directory.path()).zoom, zoom);
+        for unknown in ["0", "101", "-50", "\"big\""] {
+            fs::write(&file, format!(r#"{{"zoom":{unknown},"theme":"slate"}}"#)).unwrap();
+            let saved = Preferences::load(directory.path());
+            assert_eq!(
+                (saved.zoom, saved.theme),
+                (Zoom::default(), Some(Theme::Slate))
+            );
+        }
     }
 
     #[test]
