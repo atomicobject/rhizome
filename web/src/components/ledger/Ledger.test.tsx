@@ -242,6 +242,7 @@ describe("Ledger on a narrow page", () => {
 
     press("j");
     expect(leafTitle()).toBe("Leaf r3");
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Open record" }));
   });
 
   it("opens the full record with Enter from the page that just opened", () => {

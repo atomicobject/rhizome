@@ -271,12 +271,16 @@ export function Ledger({
     return () => window.removeEventListener("beforeprint", all);
   }, []);
 
-  // A page that opens over the list takes focus, so its text is read out.
+  // A page that opens over the list takes focus, and so does the next record on it, so its text
+  // is read out.
   const page = useRef<HTMLElement>(null);
 
   useEffect(() => {
+    // Not from a field elsewhere, such as chat, when the list moves on by itself.
+    if (document.activeElement?.closest("input, textarea, [contenteditable]")) return;
+
     if (reading && showLeaf && isNarrow(root.current)) page.current?.focus({ preventScroll: true });
-  }, [reading, showLeaf]);
+  }, [reading, showLeaf, selected]);
 
   const style: CSSProperties & Record<`--${string}`, string> = {
     "--leaf-width": `${width}px`,
