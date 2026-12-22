@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 
 import {
@@ -8,9 +8,16 @@ import {
 } from "../../src/lib/customViewMessages";
 import { jsonReply } from "../../src/test/fakeFetch";
 import { NOW, PATHS, RECORDS_DATA, TYPE_DOCS } from "./__fixtures__/groups.ts";
-import { groupRoutes, renderGroupView } from "./__fixtures__/harness.tsx";
-import { isJsonObject, type JsonObject, type JsonValue } from "./api.ts";
-import { BAND_ROWS, CELL_RECORDS } from "./traceRows.tsx";
+import {
+  groupRoutes,
+  leaf,
+  ledgerHeads,
+  ledgerLines,
+  ledgerRow,
+  openRow,
+  renderGroupView,
+} from "./__fixtures__/harness.tsx";
+import { isJsonObject, type JsonObject, type JsonValue, isString } from "./api.ts";
 
 const loadTrace = () => import("./trace.tsx");
 
@@ -36,74 +43,21 @@ const bugs = (count: number, stage: string) =>
 const withData = (data: JsonObject) =>
   groupRoutes({ "POST /api/v1/graphql": () => jsonReply({ data }) });
 
-async function chooseRows(label: string) {
-  fireEvent.click(await screen.findByRole("radio", { name: new RegExp(`^${label}`) }));
-}
+const chooseRows = (label: string) =>
+  fireEvent.click(screen.getByRole("radio", { name: new RegExp(`^${label}`) }));
 
-/** The visible column label, independent of toolbar controls. */
-const columnName = (header: HTMLElement) => header.querySelector(".gv-member")?.textContent;
+/** The rows, without the bands. */
+const rows = () => ledgerLines().filter((line) => !isString(line));
 
-const columnNames = () => screen.getAllByRole("columnheader").map(columnName);
+const titles = () => rows().map((row) => row[0]);
 
-const columnHeader = (name: string) => {
-  const header = screen
-    .getAllByRole("columnheader")
-    .find((candidate) => columnName(candidate) === name);
+/** The bands, open and closed, with their coverage. */
+const bands = () => ledgerLines().filter(isString);
 
-  if (!header) throw new Error(`no column ${name}`);
-
-  return header;
-};
-
-/** The record rows in reading order, as [title, depth]. */
-const rowTitles = () =>
-  within(screen.getByRole("table"))
-    .getAllByRole("row")
-    .flatMap((row) => {
-      if (!row.hasAttribute("data-record-key")) return [];
-      const header = within(row).getAllByRole("rowheader")[0];
-
-      const title = within(header)
-        .getAllByRole("button")
-        .find((button) => !button.hasAttribute("aria-expanded"));
-
-      return [[title?.textContent, row.getAttribute("data-depth")]];
-    });
-
-function row(title: string) {
-  const found = screen.getAllByRole("row").find((candidate) =>
-    within(candidate)
-      .queryAllByRole("rowheader")
-      .some((header) => within(header).queryByRole("button", { name: title })),
-  );
-
-  if (!found) throw new Error(`no row for ${title}`);
-
-  return found;
-}
-
-/** Chip titles in each of a row's cells, in column order; an indirect chip says so. */
-const cellTitles = (title: string) =>
-  within(row(title))
-    .getAllByRole("cell")
-    .map((cell) =>
-      within(cell)
-        .queryAllByRole("button")
-        .map((button) => button.title || button.textContent),
-    );
-
-/** Band headers in order, without their caret. */
-const bands = () =>
-  screen
-    .getAllByRole("button", { expanded: true })
-    .concat(screen.queryAllByRole("button", { expanded: false }))
-    .filter((button) => !button.getAttribute("aria-label")?.startsWith("Rows under"))
-    .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
-    .map((button) => button.textContent?.replace(/[▾▸]/g, ""));
+const answer = () => document.querySelector<HTMLElement>(".rz-answer")!;
 
 it("defaults to the hierarchical member, nests its rows, and rolls subtrees up", async () => {
   await renderGroupView(loadTrace);
-  await screen.findByRole("table");
 
   expect(screen.getAllByRole("radio").map((radio) => radio.parentElement?.textContent)).toEqual([
     "Areas 6 (default)",
@@ -112,93 +66,102 @@ it("defaults to the hierarchical member, nests its rows, and rolls subtrees up",
     "Checklists 1",
   ]);
   expect(screen.getByRole("radio", { name: /^Areas/ })).toBeChecked();
-  expect(
-    screen.getByRole("radiogroup", { name: "Rows" }).querySelector(".gv-default-dot"),
-  ).toBeNull();
-  expect(columnHeader("Areas")).toHaveTextContent("— No link");
-  expect(screen.getByRole("radiogroup", { name: "Rows" }).closest("th")).toBeNull();
-  expect(document.querySelector(".gv-toolbar")).toContainElement(
-    screen.getByRole("radiogroup", { name: "Rows" }),
-  );
-  // Why the default is the default sits in the footer.
-  expect(
-    screen.getByText(/Areas are the default rows: the tree other types link to/),
-  ).toBeVisible();
+  expect(ledgerHeads()).toEqual(["Areas", "Work items", "Releases", "Checklists", "Changed"]);
 
   // Most connected subtree first; the Loop A-B parent cycle still renders, once each.
-  expect(rowTitles()).toEqual([
-    ["Commerce", null],
-    ["Payments", "1"],
-    ["Wishlists", "1"],
-    ["Platform", null],
-    ["Loop A", null],
-    ["Loop B", "1"],
-  ]);
-  expect(row("Payments")).toHaveTextContent("Payments, under Commerce");
+  expect(titles()).toEqual(["Commerce", "Payments", "Wishlists", "Platform", "Loop A", "Loop B"]);
+  expect(ledgerRow("Payments")).toHaveTextContent("Payments, under Commerce");
+  expect(ledgerRow("Loop B")).toHaveTextContent("Loop B, under Loop A");
 
-  // Commerce links nothing itself; its column cells count what its subtree links.
-  const commerce = within(row("Commerce")).getAllByRole("cell");
-  expect(commerce.map((cell) => cell.textContent)).toEqual([
-    "4 in subtree",
-    "1 in subtree",
-    "1 in subtree",
-  ]);
-  expect(within(row("Payments")).getAllByRole("cell")[0]).not.toHaveTextContent("in subtree");
+  // Commerce links nothing itself; its cells count what its subtree links.
+  expect(rows()[0].slice(1, 4)).toEqual(["4 under it", "1 under it", "1 under it"]);
+  expect(ledgerRow("Payments")).not.toHaveTextContent("under it");
 
   const toggle = screen.getByRole("button", { name: "Rows under Commerce" });
   expect(toggle).toHaveAttribute("aria-expanded", "true");
 
   fireEvent.click(toggle);
-  expect(toggle).toHaveAttribute("aria-expanded", "false");
-  expect(rowTitles().map(([title]) => title)).toEqual(["Commerce", "Platform", "Loop A", "Loop B"]);
-  expect(row("Commerce")).toHaveTextContent("2 nested");
-  expect(within(row("Commerce")).getAllByRole("cell")[0]).toHaveTextContent("4 in subtree");
+  await waitFor(() => expect(toggle).toHaveAttribute("aria-expanded", "false"));
+  expect(titles()).toEqual(["Commerce 2 nested", "Platform", "Loop A", "Loop B"]);
+  expect(rows()[0][1]).toBe("4 under it");
 
   fireEvent.click(toggle);
-  expect(rowTitles()).toHaveLength(6);
+  await waitFor(() => expect(titles()).toHaveLength(6));
 });
 
-it("fills cells with records linked to anything in the row, marking indirect ones, and reports coverage", async () => {
+it("shows each row's links and how many rows have any", async () => {
   await renderGroupView(loadTrace);
-  await screen.findByRole("table");
 
-  expect(cellTitles("Payments")).toEqual([
-    ["Checkout redesign", "Saved carts", "Tax rounding"],
-    ["Fall release (reached through another record)"],
-    ["Fall checklist (reached through another record)"],
+  // The first link by name, the rest as a count, and all of them in the tooltip.
+  expect(rows()[1]).toEqual([
+    "Payments",
+    "Checkout redesign+2",
+    "Fall release",
+    "Fall checklist",
+    "21d",
   ]);
-  expect(within(row("Payments")).getAllByText("(indirect)")).toHaveLength(2);
+  expect(within(ledgerRow("Payments")).getByText("+2").parentElement).toHaveAttribute(
+    "title",
+    "Checkout redesign\nSaved carts\nTax rounding",
+  );
+  expect(ledgerRow("Payments")).toHaveTextContent("(indirect)");
 
-  // Coverage beside the name; under it, the field that joins the column to the rows.
-  expect(columnHeader("Work items")).toHaveTextContent("3 of 6 areas have work items");
-  // The second line names only the mixed statuses the column holds.
-  expect(columnHeader("Work items")).toHaveTextContent(/itemsDoing.*Done/);
-  expect(columnHeader("Work items")).not.toHaveTextContent(/Backlog/);
-  expect(
-    within(columnHeader("Work items")).getByLabelText("Work items status marks"),
-  ).toBeVisible();
-  expect(columnHeader("Releases")).toHaveTextContent("1 of 6 areas have releases");
-  expect(columnHeader("Checklists")).toHaveTextContent("1 of 6 areas have checklists");
-  expect(screen.getByText("2 records appear in no row: 1 work item and 1 release.")).toBeVisible();
+  expect(answer()).toHaveTextContent(
+    "3 of 6 areas have work items, 1 has releases and 1 has checklists.",
+  );
 });
 
-it("switches rows and orders columns by contract with outside links last", async () => {
+it("lists the open row's links in full, saying which come through another record", async () => {
+  await renderGroupView(loadTrace);
+  openRow("Payments");
+
+  const section = (name: string) =>
+    within(within(leaf()).getByRole("region", { name }))
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
+
+  expect(section("Work items")).toEqual([
+    expect.stringContaining("Checkout redesign"),
+    expect.stringContaining("Saved carts"),
+    expect.stringContaining("Tax rounding"),
+  ]);
+  expect(section("Work items")[0]).toContain("Doing");
+  expect(section("Releases")[0]).toMatch(/Fall release.*through another$/);
+});
+
+it("gives the records no row links with their own bands, folded until opened", async () => {
   await renderGroupView(loadTrace);
 
-  await chooseRows("Work items");
+  expect(bands()).toEqual(["Work items linked with no area 1", "Releases linked with no area 1"]);
+  expect(titles()).not.toContain("Gift cards");
+
+  fireEvent.click(screen.getByRole("button", { name: "Work items linked with no area 1" }));
+  await waitFor(() => expect(titles()).toContain("Gift cards"));
+  openRow("Gift cards");
+  expect(within(leaf()).getByRole("heading", { level: 2 })).toHaveTextContent("Gift cards");
+});
+
+it("switches rows, with links that leave the group in the last column", async () => {
+  await renderGroupView(loadTrace);
+  chooseRows("Checklists");
+  await waitFor(() => expect(ledgerHeads()[0]).toBe("Checklists"));
+  chooseRows("Work items");
+  await waitFor(() => expect(ledgerHeads()[0]).toBe("Work items"));
+
   expect(screen.getByRole("radio", { name: /^Work items/ })).toBeChecked();
-  expect(columnNames()).toEqual(["Work items", "Areas", "Releases", "Checklists", "Owner"]);
-  expect(columnHeader("Areas")).toHaveTextContent("5 of 6 work items have areas");
-  expect(columnHeader("Owner")).toHaveTextContent("1 of 6 work items have owner");
-  expect(cellTitles("Checkout redesign")).toEqual([
-    ["Payments"],
-    ["Fall release"],
-    ["Fall checklist (reached through another record)"],
-    ["Ada Lovelace"],
-  ]);
+  // Three columns fit beside the leaf; the answer and the leaf have every one.
+  expect(ledgerHeads()).toEqual(["Work items", "Areas", "Releases", "Checklists", "Changed"]);
+  expect(answer()).toHaveTextContent(
+    "5 of 6 work items have areas, 2 have releases, 2 have checklists, and 1 has owner.",
+  );
+
+  openRow("Checkout redesign");
+  expect(within(leaf()).getByRole("region", { name: "Outside the group" })).toHaveTextContent(
+    "Ada LovelaceOwner",
+  );
 });
 
-it("bands rows by lifecycle, most advanced first and closed values last, summarizing held values", async () => {
+it("bands rows by lifecycle, most advanced first and closed values last, with each band's coverage", async () => {
   const data = {
     ...RECORDS_DATA,
     Story: changed("Story", (story) =>
@@ -207,12 +170,16 @@ it("bands rows by lifecycle, most advanced first and closed values last, summari
   };
 
   await renderGroupView(loadTrace, { routes: withData(data) });
-  await chooseRows("Work items");
+  chooseRows("Work items");
+  await waitFor(() => expect(ledgerHeads()[0]).toBe("Work items"));
 
-  expect(bands()).toEqual(["Blocked1", "Doing2", "Done2", "No stage1"]);
-  expect(columnHeader("Work items")).not.toHaveTextContent("most advanced first");
-  expect(columnHeader("Work items").querySelector(".gv-counts")).toBeNull();
-  expect(rowTitles().map(([title]) => title)).toEqual([
+  expect(bands().slice(0, 4)).toEqual([
+    "Blocked 11 of 11 of 11 of 1",
+    "Doing 22 of 21 of 21 of 2",
+    "Done 22 of 20 of 20 of 2",
+    "No stage 10 of 10 of 10 of 1",
+  ]);
+  expect(titles()).toEqual([
     "Tax rounding",
     "Checkout redesign",
     "Saved carts",
@@ -226,47 +193,41 @@ it("folds a large closed band until it is opened", async () => {
   const data = { ...RECORDS_DATA, Bug: [...rowsOf(RECORDS_DATA.Bug), ...bugs(4, "dropped")] };
 
   await renderGroupView(loadTrace, { routes: withData(data) });
-  await chooseRows("Work items");
+  chooseRows("Work items");
 
-  const dropped = screen.getByRole("button", { name: /^Dropped/ });
+  const dropped = await screen.findByRole("button", { name: "Dropped 4" });
   expect(dropped).toHaveAttribute("aria-expanded", "false");
-  expect(rowTitles().map(([title]) => title)).not.toContain("Bug 00");
+  expect(titles()).not.toContain("Bug 00");
 
   // Done is closed too, but small enough to stay open.
-  expect(screen.getByRole("button", { name: /^Done/ })).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("button", { name: "Done 2" })).toHaveAttribute("aria-expanded", "true");
 
   fireEvent.click(dropped);
-  expect(rowTitles().map(([title]) => title)).toContain("Bug 00");
+  await waitFor(() => expect(titles()).toContain("Bug 00"));
 });
 
-it("bounds rows per band and records per cell", async () => {
-  const extra = BAND_ROWS + 5;
+it("keeps a cell to one name and a leaf to a few lines however many links there are", async () => {
+  const extra = 40;
   const data = { ...RECORDS_DATA, Bug: [...rowsOf(RECORDS_DATA.Bug), ...bugs(extra, "doing")] };
 
   await renderGroupView(loadTrace, { routes: withData(data) });
-  await screen.findByRole("table");
 
   // Payments now links three fixture records and every generated bug.
-  const work = within(row("Payments")).getAllByRole("cell")[0];
-  expect(within(work).getAllByRole("button")).toHaveLength(CELL_RECORDS + 1);
-  fireEvent.click(
-    within(work).getByRole("button", { name: `Show ${extra + 3 - CELL_RECORDS} more` }),
-  );
-  expect(within(work).getAllByRole("button")).toHaveLength(extra + 3);
+  const cell = within(ledgerRow("Payments")).getAllByRole("cell")[2];
+  expect(within(cell).getAllByRole("button")).toHaveLength(1);
+  expect(within(cell).getByText(`+${extra + 2}`)).toBeVisible();
 
-  await chooseRows("Work items");
-  const table = screen.getByRole("table");
-  expect(bands()[1]).toBe(`Doing${extra + 2}`);
-  // Blocked 1, Doing capped, Backlog 1, Done 2.
-  expect(table.querySelectorAll("tr[data-record-key]")).toHaveLength(1 + BAND_ROWS + 1 + 2);
+  openRow("Payments");
 
-  fireEvent.click(screen.getByRole("button", { name: "Show 7 more" }));
-  expect(table.querySelectorAll("tr[data-record-key]")).toHaveLength(1 + extra + 2 + 1 + 2);
+  const items = () =>
+    within(within(leaf()).getByRole("region", { name: "Work items" })).getAllByRole("listitem");
 
-  expect(screen.queryByRole("button", { name: /^Show \d+ more/ })).toBeNull();
+  expect(items()).toHaveLength(8);
+  fireEvent.click(within(leaf()).getByRole("button", { name: `Show ${extra + 3 - 8} more` }));
+  expect(items()).toHaveLength(extra + 3);
 });
 
-it("collapses columns for members without records and outside links no row uses", async () => {
+it("leaves out the columns no row fills and names them once", async () => {
   const data = {
     ...RECORDS_DATA,
     Checklist: [],
@@ -274,31 +235,23 @@ it("collapses columns for members without records and outside links no row uses"
   };
 
   await renderGroupView(loadTrace, { routes: withData(data) });
-  await chooseRows("Work items");
+  chooseRows("Work items");
 
-  // Empty columns leave the matrix and are named once in the toolbar.
-  expect(screen.getByText(/^No links:/)).toHaveTextContent("No links: Checklists, Owner");
-  expect(screen.getByRole("button", { name: "Checklists" })).toHaveAttribute(
-    "title",
-    "None recorded",
+  await waitFor(() =>
+    expect(ledgerHeads()).toEqual(["Work items", "Areas", "Releases", "Changed"]),
   );
-  expect(screen.getByRole("button", { name: "Owner" })).toHaveAttribute(
-    "title",
-    "No row links one",
-  );
-
-  const cells = within(row("Checkout redesign")).getAllByRole("cell");
-  expect(cells.map((cell) => cell.textContent)).toEqual([
-    expect.stringContaining("Payments"),
-    expect.stringContaining("Fall release"),
-  ]);
+  expect(answer()).toHaveTextContent("No work item links with checklists or owner.");
 });
 
 it("lights every occurrence of a record while it is pointed at or focused", async () => {
   await renderGroupView(loadTrace);
-  await chooseRows("Work items");
+  chooseRows("Work items");
+  await waitFor(() => expect(ledgerHeads()[0]).toBe("Work items"));
 
-  const occurrences = screen.getAllByRole("button", { name: "Payments" });
+  const occurrences = within(screen.getByRole("table"))
+    .getAllByRole("button", { name: "Payments" })
+    .filter((button) => !button.matches(".rz-row-title"));
+
   const platform = screen.getByRole("button", { name: "Platform" });
 
   expect(occurrences).toHaveLength(3);
@@ -312,6 +265,18 @@ it("lights every occurrence of a record while it is pointed at or focused", asyn
   fireEvent.focus(platform);
   expect(platform).toHaveAttribute("data-highlighted", "true");
   expect(occurrences[0]).not.toHaveAttribute("data-highlighted");
+});
+
+it("lights a row for a record its cell only counts", async () => {
+  await renderGroupView(loadTrace);
+
+  // Payments shows Checkout redesign and counts Tax rounding; the leaf names both.
+  openRow("Payments");
+  const tax = within(leaf()).getByRole("button", { name: "Tax rounding" });
+  expect(ledgerRow("Payments").querySelector("[data-highlighted]")).toBeNull();
+  fireEvent.pointerEnter(tax);
+  expect(ledgerRow("Payments").querySelector("[data-highlighted]")).not.toBeNull();
+  expect(ledgerRow("Platform").querySelector("[data-highlighted]")).toBeNull();
 });
 
 it("names members the rows never reach", async () => {
@@ -335,68 +300,41 @@ it("names members the rows never reach", async () => {
   });
 
   await renderGroupView(loadTrace, { routes });
-  await screen.findByRole("table");
 
   expect(screen.getByRole("radio", { name: /^Releases/ })).toBeChecked();
-  expect(screen.getByText("Not linked to releases: work items.")).toBeVisible();
+  expect(answer()).toHaveTextContent(/No release links with .*work items\./);
 });
 
 it("explains why a group without links has no Trace", async () => {
   await renderGroupView(loadTrace, { group: "Library" });
 
+  expect(screen.getByText("Nothing to trace yet")).toBeVisible();
   expect(
-    await screen.findByText(
-      "Trace needs member types that link to each other, and Library has none.",
-    ),
+    screen.getByText("Trace needs types that link with each other, and Library has none."),
   ).toBeVisible();
-  expect(screen.queryByRole("table")).toBeNull();
+  expect(screen.queryByRole("article")).toBeNull();
 });
 
-it("opens records, outside notes, and collections through the workspace", async () => {
+it("opens records, outside notes, and lists through the workspace", async () => {
   const { posted } = await renderGroupView(loadTrace, { embedded: true });
 
-  await chooseRows("Work items");
-  fireEvent.click(screen.getByRole("button", { name: "Checkout redesign" }));
-  fireEvent.click(within(row("Checkout redesign")).getByRole("button", { name: "Payments" }));
-  fireEvent.click(within(row("Checkout redesign")).getByRole("button", { name: "Ada Lovelace" }));
-  fireEvent.click(within(columnHeader("Areas")).getByRole("button", { name: /^Areas/ }));
-  fireEvent.click(within(columnHeader("Owner")).getByRole("button", { name: "Owner" }));
-  await chooseRows("Areas");
-  fireEvent.click(within(columnHeader("Work items")).getByRole("button", { name: "Work items" }));
+  chooseRows("Work items");
+  await waitFor(() => expect(ledgerHeads()[0]).toBe("Work items"));
+  openRow("Checkout redesign");
+  fireEvent.click(within(leaf()).getByRole("button", { name: "Open" }));
+  // A name in a cell opens its own record, not the row's.
+  fireEvent.click(within(ledgerRow("Checkout redesign")).getByRole("button", { name: "Payments" }));
+  fireEvent.click(within(leaf()).getByRole("link", { name: "Ada Lovelace" }));
+  fireEvent.click(screen.getByRole("button", { name: "Areas" }));
 
   expect(posted.filter((message) => message.type.startsWith("rhizome:open-"))).toEqual([
     {
       type: OPEN_NODE_MESSAGE,
       ref: { notePath: PATHS.checkout, kind: "NOTE", typeName: "Story" },
+      beside: false,
     },
     { type: OPEN_NODE_MESSAGE, ref: { notePath: PATHS.payments, kind: "NOTE", typeName: "Area" } },
     { type: OPEN_NOTE_MESSAGE, path: PATHS.ada, beside: false },
     { type: OPEN_COLLECTION_MESSAGE, name: "Area" },
-    { type: OPEN_COLLECTION_MESSAGE, name: "Person" },
-    { type: OPEN_COLLECTION_MESSAGE, name: "Work" },
   ]);
-});
-
-it("gives a column joined by multiple fields room for its full relation caption", async () => {
-  const release = {
-    ...TYPE_DOCS.Release,
-    fields: TYPE_DOCS.Release.fields.flatMap((field) =>
-      field.name === "area"
-        ? [field, { ...field, name: "otherArea", label: "Other area" }]
-        : [field],
-    ),
-  };
-
-  const routes = groupRoutes({
-    "GET /api/v1/ontology/types/Release": () => jsonReply({ type: release, count: 2 }),
-  });
-
-  await renderGroupView(loadTrace, { routes });
-  await screen.findByRole("table");
-  const related = columnHeader("Related releases");
-  expect(related).toHaveClass("gv-trace-related");
-  expect(related).not.toHaveClass("gv-col-sparse");
-  expect(related.querySelector(".gv-cov")).toBeNull();
-  expect(related).toHaveTextContent(/have related releases$/);
-  expect(screen.getByRole("table").querySelector("col.gv-trace-related")).toBeInTheDocument();
 });
