@@ -1147,7 +1147,7 @@ export function OntologyNotePane({
 
   if (doneEdit) {
     const expected = doneEdit.expected?.field;
-    const inFile = expected?.kind === "scalar" ? expected.scalar : "false";
+    const inFile = expected?.kind === "scalar" ? expected.scalar : undefined;
     const fileValue = stagedDone === inFile ? inFile : undefined;
 
     if (lastStaged?.workspace !== canonicalWorkspace || lastStaged.fileValue !== fileValue) {

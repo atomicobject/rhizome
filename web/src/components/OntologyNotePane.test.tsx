@@ -3034,6 +3034,18 @@ it("follows Mark done and Reopen before the server answers each one", () => {
     expect(editor()).toHaveValue("true");
   }
 
+  // A custom view's edit doesn't say what the file has, so once it is refused
+  // the page keeps the value it read.
+  rerender(
+    pane(stagedRead, [
+      { ...done[0], expected: undefined, fieldValue: { kind: "scalar", scalar: "false" } },
+    ]),
+  );
+  expect(screen.getByRole("button", { name: /Mark done/ })).toBeInTheDocument();
+  rerender(pane(stagedRead, []));
+  expect(screen.getByRole("button", { name: /Reopen/ })).toBeInTheDocument();
+  expect(editor()).toHaveValue("true");
+
   // Items without a block ID are named by offset. Once an edit moves one item to
   // where the other was, that name matches the other's staged edit too.
   const item = (structuralFingerprint: string) => {
