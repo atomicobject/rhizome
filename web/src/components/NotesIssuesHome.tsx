@@ -219,6 +219,16 @@ function NotesIssuesHomeContent({
   const position = open ? diagnostics.indexOf(open) : -1;
   const { select } = selection;
 
+  // Said only once every issue has been read, since a later page could still hold it.
+  const linkedIssueGone =
+    Boolean(selectedIssueKey) &&
+    tab === "file" &&
+    !filtersActive &&
+    !updating &&
+    !query.hasNextPage &&
+    diagnostics.length > 0 &&
+    !diagnostics.some((item) => item.issueKey === selectedIssueKey);
+
   useEffect(() => {
     if (pendingNext === null || query.isFetchingNextPage) return;
     // Pages extend the list in server order, so the next issue follows the current one.
@@ -394,6 +404,11 @@ function NotesIssuesHomeContent({
       {initialKind && !filtersActive && isGone(initialKind, kinds, groups) && (
         <p className="problems-notice" role="status">
           This group is no longer in the results. Showing all matching issues.
+        </p>
+      )}
+      {linkedIssueGone && (
+        <p className="problems-notice" role="status">
+          The linked issue is no longer in the results. Showing the issues that are.
         </p>
       )}
       <RepairNotices

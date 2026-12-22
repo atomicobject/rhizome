@@ -2,6 +2,7 @@ import { ArrowUpRight, Undo2 } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { ModifiedNoteEntry, ModifiedNoteOpView, OntologyConflict } from "../../api/types";
+import { humanizeName } from "../../lib/labels";
 import { publicTypeName } from "../../lib/typeNames";
 import { relationDisplayValue } from "../ConfiguredTableCellReadOnly";
 import { DiffStat, FileDiff } from "../FileDiff";
@@ -54,7 +55,7 @@ export function ChangeLeaf({
 
   return (
     <Leaf
-      kind={publicTypeName(entry.resolvedType) || "Note"}
+      kind={humanizeName(publicTypeName(entry.resolvedType)) || "Note"}
       aside={<DiffStat diff={entry.diff} />}
       title={entry.title || entry.path}
       lead={

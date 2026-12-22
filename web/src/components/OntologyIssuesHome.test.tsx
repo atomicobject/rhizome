@@ -171,6 +171,8 @@ describe("NotesIssuesHome", () => {
     );
     expect(within(await leaf()).getByText("Target does not exist: Missing B")).toBeVisible();
 
+    expect(screen.queryByText(/The linked issue is no longer in the results/)).toBeNull();
+
     replacement.resolve({
       generation: 8,
       filterIdentity: "all",
@@ -181,6 +183,7 @@ describe("NotesIssuesHome", () => {
     });
     expect(await screen.findByText("Missing required field: status")).toBeVisible();
     expect(screen.queryByText("Target does not exist: Missing B")).toBeNull();
+    expect(screen.getByText(/The linked issue is no longer in the results/)).toBeVisible();
   });
 
   it("uses a compact neutral clean state without empty controls", () => {
