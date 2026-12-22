@@ -16,8 +16,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"syscall"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
@@ -442,8 +442,8 @@ func (p *voyageProvider) doEmbeddingRequestWithRetry(ctx context.Context, body [
 				indexingperf.AddCount(ctx, indexingperf.ProviderRequestVoyageNetworkFailures, 1)
 				return nil, fmt.Errorf("network error before adaptive recovery: %w", lastErr)
 			}
-			// Offline, or in a sandbox without network, waiting changes nothing.
-			if connectionImpossible(err) {
+			// Offline, or in a sandbox without network, search answers without waiting.
+			if IsQuery(ctx) && connectionImpossible(err) {
 				return nil, err
 			}
 			httpAttempts++

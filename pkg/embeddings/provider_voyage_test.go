@@ -393,10 +393,17 @@ func TestVoyageDoesNotWaitWhenNoConnectionIsPossible(t *testing.T) {
 				calls++
 				return nil, tc.err
 			})}
-			_, err = p.EmbedTexts(t.Context(), []string{"budget"})
+			_, err = p.EmbedTexts(ForQuery(t.Context()), []string{"budget"})
 			require.ErrorIs(t, err, tc.err)
 			require.Equal(t, tc.calls, calls)
 			require.Equal(t, tc.sleeps, sleeps)
+
+			// Indexing keeps its retries, as a failed batch ends an index run.
+			calls, sleeps = 0, 0
+			_, err = p.EmbedTexts(t.Context(), []string{"budget"})
+			require.ErrorIs(t, err, tc.err)
+			require.Equal(t, 3, calls)
+			require.Equal(t, 2, sleeps)
 		})
 	}
 }
