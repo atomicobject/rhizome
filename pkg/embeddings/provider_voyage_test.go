@@ -374,6 +374,9 @@ func TestVoyageDoesNotWaitWhenNoConnectionIsPossible(t *testing.T) {
 	}{
 		"name lookup refused":      {&net.DNSError{Err: refused.Error(), Name: "provider.invalid"}, 1, 0},
 		"connection refused by OS": {refused, 1, 0},
+		"connection refused by Windows": {
+			&net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connectex", syscall.Errno(10013))}, 1, 0,
+		},
 		"permission lost after connecting": {
 			&net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.EPERM)}, 3, 2,
 		},
