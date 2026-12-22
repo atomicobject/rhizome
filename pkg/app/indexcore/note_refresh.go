@@ -81,7 +81,7 @@ func prepareInPlaceNoteRefreshBatch(ctx context.Context, request Request, store 
 	if !slices.Equal(deltaPaths, candidatePaths) {
 		return nil, nil, nil
 	}
-	stable, err := stableNoteLinkTopologyBatch(ctx, store, candidatePaths, delta)
+	stable, err := KeepsNoteLinkTopology(ctx, store, candidatePaths, delta)
 	if err != nil || !stable {
 		return nil, nil, err
 	}
@@ -91,7 +91,10 @@ func prepareInPlaceNoteRefreshBatch(ctx context.Context, request Request, store 
 	return delta, transitions, nil
 }
 
-func stableNoteLinkTopologyBatch(ctx context.Context, store *sqlite.Store, candidatePaths []string, delta *notemeta.MetadataDelta) (bool, error) {
+// KeepsNoteLinkTopology reports whether delta leaves each candidate's addressable
+// fragments and link destinations as the store has them. Call it before the
+// delta is published.
+func KeepsNoteLinkTopology(ctx context.Context, store *sqlite.Store, candidatePaths []string, delta *notemeta.MetadataDelta) (bool, error) {
 	targets, err := store.CurrentNoteFragmentTargets(ctx, candidatePaths, "", "")
 	if err != nil {
 		return false, err

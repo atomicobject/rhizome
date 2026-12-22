@@ -71,6 +71,11 @@ type noteSyncResult struct {
 type SyncOptions struct {
 	RetiredRoots []semdb.OntologyPublishedRoot
 	ForceRebind  bool
+	// NoteEdits says the changed notes kept their aliases, fragments and link
+	// destinations, as SyncPublishedNoteEdits requires.
+	NoteEdits bool
+	// Notes answers note metadata reads in place of the store.
+	Notes notemeta.Store
 }
 
 // SyncPublishedPaths converges ontology from note metadata that the caller has
@@ -83,7 +88,7 @@ func SyncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 // SyncPublishedPathsWithOptions converges published ontology paths using
 // optional pre-retirement target roots captured during ownership publication.
 func SyncPublishedPathsWithOptions(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store *semdb.Store, writeQueue DeltaWriteQueue, changedPaths, deletedPaths []string, opts SyncOptions) (*SyncResult, error) {
-	return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, changedPaths, deletedPaths, false, opts.ForceRebind, opts)
+	return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, changedPaths, deletedPaths, opts.NoteEdits, opts.ForceRebind, opts)
 }
 
 // SyncPublishedNoteEdit tries to publish a single retained note whose
@@ -183,7 +188,11 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 	if !noteState.Ready || noteState.LoadedAt == 0 {
 		return nil, fmt.Errorf("published note metadata is not ready")
 	}
-	ontologyPaths, err := ProjectableMetadataPaths(ctx, noteMetadata, store)
+	notes := opts.Notes
+	if notes == nil {
+		notes = store
+	}
+	ontologyPaths, err := ProjectableMetadataPaths(ctx, noteMetadata, notes)
 	if err != nil {
 		return nil, err
 	}
@@ -277,7 +286,7 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 				return nil
 			}
 		}
-		docsByPath, metaByPath, err = loadNoteDocsFromStoreByPaths(phaseCtx, noteMetadata, vaultDef, noteMgr, store, plan.LoadPaths)
+		docsByPath, metaByPath, err = loadNoteDocsFromStoreByPaths(phaseCtx, noteMetadata, vaultDef, noteMgr, notes, plan.LoadPaths)
 		if err != nil {
 			return err
 		}
@@ -294,7 +303,7 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 		return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, changedPaths, deletedPaths, false, false, opts)
 	}
 
-	aliases, err := notemeta.LoadAliasMap(ctx, store)
+	aliases, err := notes.CurrentNoteAliases(ctx)
 	if err != nil {
 		return nil, err
 	}

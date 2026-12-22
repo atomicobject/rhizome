@@ -8,7 +8,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
-func loadNoteDocsFromStoreByPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store *semdb.Store, notePaths []string) (map[string]*noteDoc, map[string]semdb.NoteMetadataRow, error) {
+func loadNoteDocsFromStoreByPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store notemeta.Store, notePaths []string) (map[string]*noteDoc, map[string]semdb.NoteMetadataRow, error) {
 	if len(notePaths) == 0 {
 		return map[string]*noteDoc{}, map[string]semdb.NoteMetadataRow{}, nil
 	}

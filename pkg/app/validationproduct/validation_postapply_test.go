@@ -54,7 +54,8 @@ func TestValidationProjectionPostApplyRefresherUsesHeldLeaseAndExactPaths(t *tes
 }
 
 // Another writer can edit a dependency neighbor outside the committed delta
-// before its watcher batch runs. Exact convergence must still succeed.
+// before its watcher batch runs. The new alias makes this edit read its
+// neighbors. Exact convergence must still succeed.
 func TestValidationProjectionPostApplyRefresherCatchesUpEditedDependencyNeighbor(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -72,7 +73,7 @@ func TestValidationProjectionPostApplyRefresherCatchesUpEditedDependencyNeighbor
 
 	edited := []byte("---\ntype: ExampleNote\nname: Two edited elsewhere\n---\n# Two\n")
 	require.NoError(t, os.WriteFile(neighbor, edited, 0o644))
-	plan := postApplyProjectionRepairPlan(t, "notes/one.md", before, []byte("---\ntype: ExampleNote\nname: Updated\n---\n# One\nSee [[two]].\n"))
+	plan := postApplyProjectionRepairPlan(t, "notes/one.md", before, []byte("---\ntype: ExampleNote\nname: Updated\naliases: [uno]\n---\n# One\nSee [[two]].\n"))
 	_, err = validate.ApplyFixPlan(ctx, validate.RunContext{
 		VaultPath: root, VaultDef: obsidian.VaultDefinition{Path: root}, NoteReader: &obsidian.Note{},
 	}, &plan, validate.ApplyOptions{Fix: true, NonInteractive: true, PostApplyRefresher: postApplyProjectionRefresher(t, root)})

@@ -3,7 +3,9 @@ package validate
 import (
 	"context"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -63,6 +65,11 @@ type scopedPostcheckNoteReader struct {
 }
 
 func (r scopedPostcheckNoteReader) GetNotesList(def obsidian.VaultDefinition) ([]string, error) {
+	if reader, ok := r.NoteReader.(interface {
+		GetNotesListAmong(obsidian.VaultDefinition, []string) ([]string, error)
+	}); ok {
+		return reader.GetNotesListAmong(def, slices.Collect(maps.Keys(r.paths)))
+	}
 	all, err := r.NoteReader.GetNotesList(def)
 	if err != nil {
 		return nil, err

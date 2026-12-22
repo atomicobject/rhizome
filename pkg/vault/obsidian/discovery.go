@@ -33,6 +33,11 @@ var discoveryFS = os.DirFS
 // vault types share one walk that prunes ignored directories before reading
 // them.
 func DiscoverFiles(cfg VaultDefinition) ([]string, error) {
+	return discoverFiles(cfg, nil)
+}
+
+// A nil wanted selects every path.
+func discoverFiles(cfg VaultDefinition, wanted map[string]bool) ([]string, error) {
 	for _, pattern := range cfg.Includes {
 		if !doublestar.ValidatePattern(filepath.ToSlash(pattern)) {
 			return nil, fmt.Errorf("include pattern %q: %w", pattern, doublestar.ErrBadPattern)
@@ -45,7 +50,7 @@ func DiscoverFiles(cfg VaultDefinition) ([]string, error) {
 	if root == "" {
 		return nil, errors.New(RhizomeVaultPathInvalidError)
 	}
-	return discoverByWalk(cfg, root)
+	return discoverByWalk(cfg, root, wanted)
 }
 
 // LoadVaultIgnoreMatcher builds a matcher that is used by file discovery and the cache.
@@ -136,7 +141,7 @@ func notePathMatchesSelection(cfg VaultDefinition, relPath string, pathCase path
 // discoverByWalk walks root once, pruning hidden and ignored directories, and
 // admits note files the vault definition selects. Collection includes are
 // matched per file, so ignored subtrees such as node_modules are never read.
-func discoverByWalk(cfg VaultDefinition, root string) ([]string, error) {
+func discoverByWalk(cfg VaultDefinition, root string, wanted map[string]bool) ([]string, error) {
 	root = filepath.Clean(root)
 	vaultPaths, _ := paths.NewVaultPaths(root)
 	if vaultPaths.Root() != "" {
@@ -153,6 +158,12 @@ func discoverByWalk(cfg VaultDefinition, root string) ([]string, error) {
 				return err
 			}
 			return fs.SkipDir
+		}
+		if wanted != nil && relPath != "." && !wanted[string(paths.Normalize(relPath))] {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
 		}
 		if d.IsDir() {
 			if relPath == "." {
