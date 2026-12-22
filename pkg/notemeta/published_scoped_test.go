@@ -40,7 +40,7 @@ func TestScopedPublishedMetadataSurvivesOwnershipRemovalWithoutReadingUntouchedS
 	pending, err := store.GetNoteMetadataState(ctx)
 	require.NoError(t, err)
 	require.False(t, pending.Ready)
-	delta, full, err := indexer.BuildPublishedPathMetadataDeltaFromPreparation(ctx, vault, store, baseline, preparation, nil)
+	delta, full, err := indexer.BuildPublishedPathMetadataDeltaFromPreparation(ctx, vault, &obsidian.Note{}, store, baseline, preparation, nil)
 	require.NoError(t, err)
 	require.False(t, full)
 	require.Len(t, delta.Notes, 1)
@@ -77,7 +77,7 @@ func TestScopedPublishedMetadataSurvivesOwnershipRemovalWithoutReadingUntouchedS
 	require.Nil(t, fresh)
 }
 
-func TestScopedPublishedMetadataRequestsFullPublicationForAliasTopologyChange(t *testing.T) {
+func TestScopedPublishedMetadataReprojectsOnlyAliasDependents(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
@@ -101,13 +101,12 @@ func TestScopedPublishedMetadataRequestsFullPublicationForAliasTopologyChange(t 
 	require.NoError(t, err)
 	_, err = store.ApplyOwnershipTransitions(ctx, transitions)
 	require.NoError(t, err)
-	delta, full, err := indexer.BuildPublishedPathMetadataDeltaFromPreparation(ctx, vault, store, baseline, preparation, nil)
+	delta, full, err := indexer.BuildPublishedPathMetadataDeltaFromPreparation(ctx, vault, &obsidian.Note{}, store, baseline, preparation, nil)
 	require.NoError(t, err)
-	require.True(t, full)
-	require.Nil(t, delta)
-	complete, err := indexer.BuildPublishedMetadataDeltaFromPreparation(ctx, vault, &obsidian.Note{}, store, preparation)
-	require.NoError(t, err)
-	require.NoError(t, store.ApplyNoteMetadataDelta(ctx, *complete))
+	require.False(t, full)
+	require.Equal(t, []string{"notes/source.md", "notes/target.md"}, []string{delta.Notes[1].Path, delta.Notes[0].Path})
+	require.Contains(t, delta.AffectedLinkKeys, "new")
+	require.NoError(t, store.ApplyNoteMetadataDelta(ctx, *delta))
 	edges, err := store.GraphDocNoteEdges(ctx)
 	require.NoError(t, err)
 	found := false
@@ -173,7 +172,7 @@ func TestCapturePublishedBaselineInventoryDefersAndValidatesIncidentEdges(t *tes
 	}
 
 	// Retire-and-restore path must fail loudly rather than silently dropping incoming links.
-	_, _, err = indexer.BuildPublishedPathMetadataDeltaFromPreparation(ctx, vault, spy, inventory, preparation, nil)
+	_, _, err = indexer.BuildPublishedPathMetadataDeltaFromPreparation(ctx, vault, &obsidian.Note{}, spy, inventory, preparation, nil)
 	require.ErrorContains(t, err, "incident edges are required")
 
 	// Failed edge capture must leave coverage unchanged so a retry succeeds.
@@ -181,7 +180,7 @@ func TestCapturePublishedBaselineInventoryDefersAndValidatesIncidentEdges(t *tes
 	spy.err = readErr
 	require.ErrorIs(t, inventory.CaptureIncidentEdgesForPaths(ctx, spy, []string{"notes/target.md", "notes/unknown.md"}), readErr)
 	require.Equal(t, [][]string{{"notes/target.md"}}, spy.calls, "unknown paths must be skipped")
-	_, _, err = indexer.BuildPublishedPathMetadataDeltaFromPreparation(ctx, vault, spy, inventory, preparation, nil)
+	_, _, err = indexer.BuildPublishedPathMetadataDeltaFromPreparation(ctx, vault, &obsidian.Note{}, spy, inventory, preparation, nil)
 	require.ErrorContains(t, err, "incident edges are required", "failed capture must not mark paths covered")
 
 	// Retry captures only notes/target.md, deduplicates repeated calls, and matches full baseline.
@@ -203,10 +202,10 @@ func TestCapturePublishedBaselineInventoryDefersAndValidatesIncidentEdges(t *tes
 	_, err = store.ApplyOwnershipTransitions(ctx, transitions)
 	require.NoError(t, err)
 
-	scopedDelta, scopedFull, err := indexer.BuildPublishedPathMetadataDeltaFromPreparation(ctx, vault, store, inventory, preparation, nil)
+	scopedDelta, scopedFull, err := indexer.BuildPublishedPathMetadataDeltaFromPreparation(ctx, vault, &obsidian.Note{}, store, inventory, preparation, nil)
 	require.NoError(t, err)
 	require.False(t, scopedFull)
-	completeDelta, completeFull, err := indexer.BuildPublishedPathMetadataDeltaFromPreparation(ctx, vault, store, completeBaseline, preparation, nil)
+	completeDelta, completeFull, err := indexer.BuildPublishedPathMetadataDeltaFromPreparation(ctx, vault, &obsidian.Note{}, store, completeBaseline, preparation, nil)
 	require.NoError(t, err)
 	require.False(t, completeFull)
 	require.Equal(t, completeDelta.WikilinkEdges, scopedDelta.WikilinkEdges, "lazy per-path edge capture must restore the exact same incoming links and link_text")

@@ -223,7 +223,8 @@ func (m *ontologyDeltaDirtyMarker) SubmitOntologyDelta(ctx context.Context, delt
 		if p == "" {
 			return
 		}
-		if _, ok := m.known[p]; ok {
+		// Reprojected link dependents are known changes without a ticket yet.
+		if _, ok := m.tickets[anchors.DerivedScope{Kind: anchors.DerivedOntology, Path: p}]; ok {
 			return
 		}
 		if _, dup := seenDirty[p]; dup {

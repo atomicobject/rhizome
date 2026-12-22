@@ -3,6 +3,9 @@ package notemeta
 import (
 	"context"
 	"fmt"
+	"maps"
+	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -267,12 +270,13 @@ func (b PublishedBaseline) hasIncidentEdgesFor(durable map[string]semdb.NoteMeta
 	return true
 }
 
-// BuildPublishedPathMetadataDeltaFromPreparation publishes only sealed changed
-// sources when the pre-transition baseline and link topology permit it. The
-// caller explicitly falls back to complete publication when needsFull is true.
-// No untouched authored source is read or projected in this operation.
-func (i Indexer) BuildPublishedPathMetadataDeltaFromPreparation(ctx context.Context, vaultDef obsidian.VaultDefinition, store Store, baseline PublishedBaseline, preparation PublishedMetadataPreparation, deletedPaths []string) (delta *MetadataDelta, needsFull bool, err error) {
-	return i.buildPublishedPathMetadataDeltaFromPreparation(ctx, vaultDef, store, baseline, preparation, deletedPaths, true)
+// BuildPublishedPathMetadataDeltaFromPreparation publishes the sealed changed
+// sources plus, when a note is created, deleted or re-aliased, the unchanged
+// notes whose persisted link inputs name it. noteMgr reads only those
+// dependents. The caller falls back to complete publication when needsFull is
+// true.
+func (i Indexer) BuildPublishedPathMetadataDeltaFromPreparation(ctx context.Context, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store Store, baseline PublishedBaseline, preparation PublishedMetadataPreparation, deletedPaths []string) (delta *MetadataDelta, needsFull bool, err error) {
+	return i.buildPublishedPathMetadataDeltaFromPreparation(ctx, vaultDef, noteMgr, store, baseline, preparation, deletedPaths, true)
 }
 
 // BuildPublishedInPlaceMetadataDeltaFromPreparation builds a scoped metadata
@@ -280,10 +284,10 @@ func (i Indexer) BuildPublishedPathMetadataDeltaFromPreparation(ctx context.Cont
 // incoming graph_doc_edges in SQLite. It omits incoming-link restoration and
 // requires no pre-transition incident edge capture.
 func (i Indexer) BuildPublishedInPlaceMetadataDeltaFromPreparation(ctx context.Context, vaultDef obsidian.VaultDefinition, store Store, baseline PublishedBaseline, preparation PublishedMetadataPreparation) (delta *MetadataDelta, needsFull bool, err error) {
-	return i.buildPublishedPathMetadataDeltaFromPreparation(ctx, vaultDef, store, baseline, preparation, nil, false)
+	return i.buildPublishedPathMetadataDeltaFromPreparation(ctx, vaultDef, nil, store, baseline, preparation, nil, false)
 }
 
-func (i Indexer) buildPublishedPathMetadataDeltaFromPreparation(ctx context.Context, vaultDef obsidian.VaultDefinition, store Store, baseline PublishedBaseline, preparation PublishedMetadataPreparation, deletedPaths []string, restoreIncomingEdges bool) (delta *MetadataDelta, needsFull bool, err error) {
+func (i Indexer) buildPublishedPathMetadataDeltaFromPreparation(ctx context.Context, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store Store, baseline PublishedBaseline, preparation PublishedMetadataPreparation, deletedPaths []string, restoreIncomingEdges bool) (delta *MetadataDelta, needsFull bool, err error) {
 	if store == nil {
 		return nil, false, fmt.Errorf("note metadata store is required")
 	}
@@ -309,14 +313,34 @@ func (i Indexer) buildPublishedPathMetadataDeltaFromPreparation(ctx context.Cont
 		}
 	}
 	prior := publishedBaselineStore{Store: store, baseline: baseline}
-	topology, aliases, err := projectionLinkTopologyChanged(ctx, prior, vaultDef, durable, entries, deletedPaths)
+	namespaceChanges, aliases, err := projectionLinkTopologyChanges(ctx, prior, durable, entries, deletedPaths)
 	if err != nil {
 		return nil, false, err
 	}
-	if topology {
-		return nil, true, nil
-	}
 	changed, touches := partitionProjectedEntries(durable, entries)
+	var affectedLinkKeys []string
+	if len(namespaceChanges) > 0 {
+		// Complete publication also accounts for blocked projections and for
+		// sources that have no projector.
+		if !restoreIncomingEdges || len(currentProjectedEntries(entries)) != len(entries) || len(preparation.projectable) != len(preparation.canonicalPaths) {
+			return nil, true, nil
+		}
+		var dependentPaths []string
+		affectedLinkKeys, dependentPaths, err = topologyDependentPaths(ctx, store, namespaceChanges, aliases, entries, deletedPaths)
+		if err != nil {
+			return nil, false, err
+		}
+		dependents, err := i.loadProjectedEntriesForPaths(ctx, vaultDef, noteMgr, dependentPaths)
+		if err != nil {
+			return nil, false, err
+		}
+		// A dependent that changed on disk is not part of this sealed batch.
+		if stale, _ := partitionProjectedEntries(baseline.rows, dependents); len(stale) > 0 {
+			return nil, true, nil
+		}
+		// Every sealed note resolves its links again, even with unchanged bytes.
+		changed, touches = append(slices.Clone(entries), dependents...), nil
+	}
 	if len(changed) == 0 && len(deletedPaths) == 0 {
 		if len(touches) == 0 {
 			return nil, false, nil
@@ -329,22 +353,41 @@ func (i Indexer) buildPublishedPathMetadataDeltaFromPreparation(ctx context.Cont
 	// The transition intentionally closes the global metadata read barrier,
 	// including SQL link lookup. Resolve against the captured path/alias
 	// inventory instead of treating that pending state as an empty target set.
-	cache := obsidian.BuildNotePathCacheWithAliases(baseline.paths, overlayProjectionAliasesForDelta(aliases, changed, deletedPaths))
+	selected := selectedPathsAfterDelta(baseline.paths, changed, deletedPaths)
+	// Only current notes are link targets, as in complete publication.
+	blocked := func(path string) bool {
+		row, existed := baseline.rows[path]
+		return existed && row.Projection.Status != semdb.NoteProjectionStatusCurrent
+	}
+	linkTargets := slices.DeleteFunc(slices.Clone(selected), func(path string) bool {
+		_, resealed := durable[path]
+		return !resealed && blocked(path)
+	})
+	if len(namespaceChanges) > 0 && !maps.Equal(noteExtensions(slices.DeleteFunc(slices.Clone(baseline.paths), blocked)), noteExtensions(linkTargets)) {
+		// URI links read a suffix as a file extension only while some note has
+		// that extension, so the first or last such note can redirect any of them.
+		return nil, true, nil
+	}
+	cache := obsidian.BuildNotePathCacheWithAliases(linkTargets, overlayProjectionAliasesForDelta(aliases, changed, deletedPaths))
 
 	rawHash, err := incrementalProjectedNotesHash(ctx, prior, baseline.state.RawNotesHash, changed, deletedPaths)
 	if err != nil {
 		return nil, false, err
 	}
-	delta, err = i.buildDelta(vaultDef, cache, changed, deletedPaths, nextLoadedAt(baseline.state.LoadedAt), rawHash, selectedPathsAfterDelta(baseline.paths, changed, deletedPaths))
+	delta, err = i.buildDelta(vaultDef, cache, changed, deletedPaths, nextLoadedAt(baseline.state.LoadedAt), rawHash, selected)
 	if delta != nil {
 		delta.SourceTouches = touches
+		delta.AffectedLinkKeys = affectedLinkKeys
 		if restoreIncomingEdges {
-			// Only unchanged source facts are retained, and only when the target's
-			// path and aliases have survived the topology check above. Changed
-			// sources publish their newly resolved links instead.
+			// Only unchanged sources that name no created, deleted or re-aliased
+			// note keep their captured links. Every other source publishes its
+			// newly resolved links instead.
 			changedSources := make(map[string]bool, len(changed))
 			for _, entry := range changed {
 				changedSources[entry.Source.Path().String()] = true
+			}
+			for _, path := range deletedPaths {
+				changedSources[path] = true
 			}
 			for _, edge := range baseline.edges {
 				if _, touched := durable[edge.DstPath]; touched && !changedSources[edge.SrcPath] {
@@ -354,6 +397,14 @@ func (i Indexer) buildPublishedPathMetadataDeltaFromPreparation(ctx context.Cont
 		}
 	}
 	return delta, false, err
+}
+
+func noteExtensions(notePaths []string) map[string]bool {
+	extensions := map[string]bool{}
+	for _, notePath := range notePaths {
+		extensions[strings.ToLower(path.Ext(notePath))] = true
+	}
+	return extensions
 }
 
 type publishedBaselineStore struct {

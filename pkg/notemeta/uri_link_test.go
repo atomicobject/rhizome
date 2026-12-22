@@ -87,6 +87,7 @@ func TestResolveURIProjectionLinkHandlesFragmentOnlyExternalBaseAndSingleDecode(
 	target, ok = ResolveURIProjectionLink(cache, "notes/source.html", internalBase, noteformat.UnresolvedAuthoredLinkFact{Resolution: noteformat.LinkResolutionURI, URI: &fragment})
 	require.True(t, ok)
 	require.Equal(t, "notes/target.html", target, "a fragment-only reference resolves against an internal document base")
+	require.Equal(t, target, linkLookupPath("notes/source.html", internalBase, noteformat.UnresolvedAuthoredLinkFact{Resolution: noteformat.LinkResolutionURI, URI: &fragment}), "its lookup key must name the base")
 
 	base := &noteformat.DocumentBaseFact{URI: noteformat.URIReferenceFact{Scheme: "https", Authority: "example.test", Path: "/docs/", Encoding: noteformat.URIEncodingPercent}}
 	_, ok = ResolveURIProjectionLink(cache, "notes/source.html", base, noteformat.UnresolvedAuthoredLinkFact{Resolution: noteformat.LinkResolutionURI, URI: &noteformat.URIReferenceFact{Path: "source.html", Encoding: noteformat.URIEncodingPercent}})
