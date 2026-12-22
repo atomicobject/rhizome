@@ -1,299 +1,160 @@
-import "./ontology-refinements.css";
-
-import type React from "react";
-
 import { isJsonObject, type JsonObject, type JsonValue } from "../api/parse";
-
-import type {
-  EnumDoc,
-  EnumValueDoc,
-  OntologyTypeResponse,
-  TypeDoc,
-  TypeFieldDoc,
-} from "../api/types";
+import type { EnumDoc, EnumValueDoc, TypeDoc, TypeFieldDoc } from "../api/types";
 import { humanizeName } from "../lib/labels";
-
+import { Leaf, type LeafFact, type LeafProps, Section } from "./ledger";
 import { Markdown } from "./markdown/Markdown";
 
-export function SchemaPanel({ data }: { data: OntologyTypeResponse }) {
-  const type = data.type;
-
-  if (!type?.name) {
-    return (
-      <section className="ontology-type-detail__section ontology-type-detail__schema">
-        <p className="ontology-type-detail__empty">No schema data available for this type.</p>
-      </section>
-    );
-  }
-
+/** The whole schema of a type as authored: its directives, its guidance, and every field and enum. */
+export function SchemaPanel({
+  type,
+  title,
+  ...leaf
+}: { type: TypeDoc; title: string } & Pick<LeafProps, "status" | "partial" | "onRetry">) {
   const enums = type.enums ?? [];
   const fields = type.fields ?? [];
 
-  return (
-    <section className="ontology-type-detail__section ontology-type-detail__schema">
-      <TypeSchemaHeader type={type} />
-      <GuidanceBlock guidance={guidanceFromType(type)} />
-      <TypeMetaGrid type={type} />
-      {(() => {
-        const typeDirectives = Object.entries(type.annotations ?? {}).filter(
-          ([name]) => name !== "guidance",
-        );
+  const directives = Object.entries(type.annotations ?? {}).flatMap(([name, args]) =>
+    name === "guidance" ? [] : [{ name, args: isJsonObject(args) ? args : {} }],
+  );
 
-        return typeDirectives.length > 0 ? (
-          <div className="schema-directives">
-            <h3>Directives</h3>
-            <div className="schema-directive-list">
-              {typeDirectives.map(([name, args]) => (
-                <DirectiveChip key={name} name={name} args={isJsonObject(args) ? args : {}} />
-              ))}
-            </div>
-          </div>
-        ) : null;
-      })()}
-      {fields.length > 0 ? (
-        <div className="schema-fields-block">
-          <h3>Fields</h3>
-          <ul className="schema-field-list">
-            {fields.map((field) => (
-              <SchemaFieldCard key={field.name} field={field} />
+  return (
+    <Leaf
+      {...leaf}
+      what="this type"
+      className="type-schema"
+      title={title}
+      kind={
+        <code>
+          {type.role?.toLowerCase() === "interface" ? "interface" : "type"} {type.name}
+          {type.implements?.length ? ` implements ${type.implements.join(" & ")}` : ""}
+        </code>
+      }
+      lead={type.summary?.trim() || type.description}
+      facts={[
+        ...guidanceFacts(type),
+        ...typeFacts(type),
+        { label: "Directives", value: directives.length > 0 && <Directives list={directives} /> },
+      ]}
+    >
+      <Section
+        title="Fields"
+        count={fields.length || undefined}
+        empty={fields.length === 0 && "The schema gives this type no fields of its own."}
+      >
+        <ul className="schema-list">
+          {fields.map((field) => (
+            <SchemaField key={field.name} field={field} />
+          ))}
+        </ul>
+      </Section>
+      {enums.length > 0 && (
+        <Section title="Enums" count={enums.length}>
+          <ul className="schema-list">
+            {enums.map((enumDoc) => (
+              <SchemaEnum key={enumDoc.name} enumDoc={enumDoc} />
             ))}
           </ul>
-        </div>
-      ) : null}
-      {enums.length > 0 ? (
-        <div className="schema-enums-block">
-          <h3>Enums</h3>
-          <div className="schema-enum-list">
-            {enums.map((enumDoc) => (
-              <SchemaEnumCard key={enumDoc.name} enum={enumDoc} />
-            ))}
-          </div>
-        </div>
-      ) : null}
-    </section>
+        </Section>
+      )}
+    </Leaf>
   );
 }
 
-type GuidanceBundle = {
-  summary?: string;
-  meaning?: string;
-  authoring?: string;
-  agentImplications?: string;
-};
-
-function guidanceFromType(type: TypeDoc): GuidanceBundle {
-  return {
-    summary: valueOrUndefined(type.summary),
-    meaning: valueOrUndefined(type.meaning),
-    authoring: valueOrUndefined(type.authoring),
-    agentImplications: valueOrUndefined(type.agentImplications),
-  };
+/** What the schema tells people and agents beyond the one-line summary. */
+function guidanceFacts(doc: TypeDoc | TypeFieldDoc | EnumDoc | EnumValueDoc): LeafFact[] {
+  return [
+    { label: "Meaning", value: guidance(doc.meaning) },
+    { label: "Authoring", value: guidance(doc.authoring) },
+    { label: "For agents", value: guidance(doc.agentImplications) },
+  ];
 }
 
-function guidanceFromField(field: TypeFieldDoc): GuidanceBundle {
-  return {
-    summary: valueOrUndefined(field.summary),
-    meaning: valueOrUndefined(field.meaning),
-    authoring: valueOrUndefined(field.authoring),
-    agentImplications: valueOrUndefined(field.agentImplications),
-  };
-}
+const guidance = (text?: string) => text?.trim() && <Markdown>{text}</Markdown>;
 
-function guidanceFromEnumLike(value: EnumDoc | EnumValueDoc): GuidanceBundle {
-  return {
-    summary: valueOrUndefined(value.summary),
-    meaning: valueOrUndefined(value.meaning),
-    authoring: valueOrUndefined(value.authoring),
-    agentImplications: valueOrUndefined(value.agentImplications),
-  };
-}
-
-function valueOrUndefined(s?: string): string | undefined {
-  const trimmed = (s ?? "").trim();
-
-  return trimmed === "" ? undefined : trimmed;
-}
-
-function hasGuidance(g: GuidanceBundle): boolean {
-  return Boolean(g.summary || g.meaning || g.authoring || g.agentImplications);
-}
-
-function TypeSchemaHeader({ type }: { type: TypeDoc }) {
-  const chips: Array<{ label: string; value: string; kind?: string }> = [];
-
-  if (type.role) chips.push({ label: "role", value: type.role });
-
-  if (type.semantics) chips.push({ label: "semantics", value: type.semantics });
-
-  if (type.locator) chips.push({ label: "locator", value: type.locator });
-
-  if (type.propertyCase) chips.push({ label: "propertyCase", value: type.propertyCase });
-
-  if (type.keyField) chips.push({ label: "keyField", value: type.keyField });
-
+function Codes({ values }: { values?: readonly string[] }) {
   return (
-    <header className="schema-type-header">
-      <div className="schema-type-signature">
-        <span className="schema-type-kw">{type.role === "interface" ? "interface" : "type"}</span>
-        <code className="schema-type-name">{type.name}</code>
-        {type.implements?.length ? (
-          <>
-            <span className="schema-type-kw">implements</span>
-            <span className="schema-type-implements">{type.implements.join(" & ")}</span>
-          </>
-        ) : null}
-      </div>
-      {chips.length > 0 ? (
-        <div className="schema-chip-row">
-          {chips.map((chip) => (
-            <span key={chip.label} className="schema-chip" title={`${chip.label}: ${chip.value}`}>
-              <span className="schema-chip__label">{chip.label}</span>
-              <code className="schema-chip__value">{chip.value}</code>
+    <ul className="type-codes">
+      {values?.map((value) => (
+        <li key={value}>
+          <code>{value}</code>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function typeFacts(type: TypeDoc): LeafFact[] {
+  const settings = [
+    { name: "role", value: type.role },
+    { name: "semantics", value: type.semantics },
+    { name: "locator", value: type.locator },
+    { name: "property case", value: type.propertyCase },
+    { name: "key field", value: type.keyField },
+  ].flatMap(({ name, value }) => (value ? [{ name, value }] : []));
+
+  return [
+    {
+      label: "Settings",
+      value: settings.length > 0 && (
+        <span className="schema-settings">
+          {settings.map(({ name, value }) => (
+            <span key={name}>
+              {name} <code>{value}</code>
             </span>
           ))}
-        </div>
-      ) : null}
-      {type.description ? <p className="schema-description">{type.description}</p> : null}
-    </header>
-  );
-}
-
-function TypeMetaGrid({ type }: { type: TypeDoc }) {
-  const rows: Array<{ label: string; body: React.ReactNode }> = [];
-
-  if (type.label)
-    rows.push({
-      label: "Label",
-      body: <code>{type.label}</code>,
-    });
-
-  if (type.pluralLabel)
-    rows.push({
-      label: "Plural label",
-      body: <code>{type.pluralLabel}</code>,
-    });
-
-  if (type.color)
-    rows.push({
+        </span>
+      ),
+    },
+    {
+      label: "Labels",
+      value: [type.label, type.pluralLabel].filter(Boolean).join(", "),
+    },
+    {
       label: "Color",
-      body: (
-        <span className="schema-color-swatch">
-          <span className="schema-color-dot" style={{ background: type.color }} />
+      value: type.color && (
+        <span className="schema-color">
+          <span style={{ background: type.color }} />
           <code>{type.color}</code>
         </span>
       ),
-    });
-
-  if (type.paths?.length)
-    rows.push({
-      label: "Paths",
-      body: (
-        <ul className="schema-code-list">
-          {type.paths.map((p) => (
-            <li key={p}>
-              <code>{p}</code>
-            </li>
-          ))}
-        </ul>
-      ),
-    });
-
-  if (type.matches?.length)
-    rows.push({
-      label: "Matches",
-      body: (
-        <ul className="schema-code-list">
-          {type.matches.map((m) => (
-            <li key={m}>
-              <code>{m}</code>
-            </li>
-          ))}
-        </ul>
-      ),
-    });
-
-  if (type.companionDocs?.length)
-    rows.push({
-      label: "Companion docs",
-      body: (
-        <ul className="schema-companion-list">
-          {type.companionDocs.map((doc) => (
-            <li key={doc.path}>
-              <code>{doc.path}</code>
-              {doc.purpose ? (
-                <span className="schema-companion-purpose"> · {doc.purpose}</span>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      ),
-    });
-
-  if (rows.length === 0) return null;
-
-  return (
-    <dl className="schema-meta-grid">
-      {rows.map((row) => (
-        <div key={row.label} className="schema-meta-row">
-          <dt>{row.label}</dt>
-          <dd>{row.body}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-function GuidanceBlock({ guidance }: { guidance: GuidanceBundle }) {
-  if (!hasGuidance(guidance)) return null;
-
-  return (
-    <div className="schema-guidance">
-      {guidance.summary ? <p className="schema-guidance__summary">{guidance.summary}</p> : null}
-      {guidance.meaning ? <GuidanceSection label="Meaning" body={guidance.meaning} /> : null}
-      {guidance.authoring ? <GuidanceSection label="Authoring" body={guidance.authoring} /> : null}
-      {guidance.agentImplications ? (
-        <GuidanceSection label="Agent implications" body={guidance.agentImplications} />
-      ) : null}
-    </div>
-  );
-}
-
-function GuidanceSection({ label, body }: { label: string; body: string }) {
-  return (
-    <div className="schema-guidance__section">
-      <span className="schema-guidance__label">{label}</span>
-      <div className="schema-guidance__body">
-        <Markdown>{body}</Markdown>
-      </div>
-    </div>
-  );
+    },
+    { label: "Paths", value: type.paths?.length ? <Codes values={type.paths} /> : null },
+    { label: "Matches", value: type.matches?.length ? <Codes values={type.matches} /> : null },
+  ];
 }
 
 type SchemaDirective = { name: string; args: JsonObject };
 
-function DirectiveChip({ name, args }: { name: string; args: JsonObject }) {
-  const entries = Object.entries(args ?? {}).filter(
-    ([, v]) => v !== undefined && v !== null && v !== "",
-  );
-
+/** Directives as the schema writes them: `@field(source: "created-at")`. */
+function Directives({ list }: { list: readonly SchemaDirective[] }) {
   return (
-    <span className="schema-directive">
-      <span className="schema-directive__name">@{name}</span>
-      {entries.length > 0 ? (
-        <span className="schema-directive__args">
-          (
-          {entries.map(([key, value], i) => (
-            <span key={key}>
-              {i > 0 ? ", " : ""}
-              <span className="schema-directive__arg-key">{key}</span>
-              {": "}
-              <code className="schema-directive__arg-val">{formatDirectiveValue(value)}</code>
-            </span>
-          ))}
-          )
-        </span>
-      ) : null}
-    </span>
+    <ul className="type-codes">
+      {list.map(({ name, args }) => {
+        const entries = Object.entries(args).flatMap(([key, value]) =>
+          value === undefined || value === null || value === "" ? [] : [{ key, value }],
+        );
+
+        return (
+          <li key={name}>
+            <code>
+              <span className="schema-directive">@{name}</span>
+              {entries.length > 0 && (
+                <>
+                  (
+                  {entries.map(({ key, value }, index) => (
+                    <span key={key}>
+                      {index > 0 && ", "}
+                      {key}: <span>{formatDirectiveValue(value)}</span>
+                    </span>
+                  ))}
+                  )
+                </>
+              )}
+            </code>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -310,48 +171,46 @@ function fieldSignatureType(field: TypeFieldDoc): string {
   return field.required ? `${base}!` : base;
 }
 
-function SchemaFieldCard({ field }: { field: TypeFieldDoc }) {
+/** The facts of a field or an enum value, in the leaf's own two columns. */
+function Facts({ facts }: { facts: readonly LeafFact[] }) {
+  const shown = facts.filter((fact) => fact.value);
+
+  return shown.length > 0 ? (
+    <dl className="schema-guidance">
+      {shown.map(({ label, value }, index) => (
+        <div key={index}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  ) : null;
+}
+
+function SchemaField({ field }: { field: TypeFieldDoc }) {
   const directives = collectFieldDirectives(field);
-  const guidance = guidanceFromField(field);
-  const enumDoc = field.enum;
+  const values = field.enum?.values ?? [];
 
   return (
-    <li className="schema-field">
-      <header className="schema-field__head">
-        <code className="schema-field__sig">
-          <span className="schema-field__name">{field.name}</span>
-          <span className="schema-field__colon">: </span>
-          <span className="schema-field__type">{fieldSignatureType(field)}</span>
+    <li>
+      <div className="schema-signature">
+        <code>
+          <strong>{field.name}</strong>: {fieldSignatureType(field)}
         </code>
-        {field.kind ? (
-          <span className={`schema-field__kind schema-field__kind--${field.kind}`}>
-            {humanizeName(field.kind)}
-          </span>
-        ) : null}
-      </header>
-      {directives.length > 0 ? (
-        <div className="schema-field__directives">
-          {directives.map((d) => (
-            <DirectiveChip key={d.name} name={d.name} args={d.args} />
-          ))}
-        </div>
-      ) : null}
-      {field.description && !guidance.summary ? (
-        <p className="schema-field__desc">{field.description}</p>
-      ) : null}
-      <GuidanceBlock guidance={guidance} />
-      {enumDoc?.name && (enumDoc.values?.length ?? 0) > 0 ? (
-        <div className="schema-field__enum-inline">
-          <span className="schema-field__enum-label">Values</span>
-          <div className="schema-field__enum-chips">
-            {(enumDoc.values ?? []).map((v) => (
-              <code key={v.name} className="schema-enum-value-chip">
-                {v.name}
-              </code>
+        {field.kind && <span className="rz-leaf-item-note">{humanizeName(field.kind)}</span>}
+        <Directives list={directives} />
+        {values.length > 0 && (
+          <div className="type-field__values">
+            {values.map((value) => (
+              <code key={value.name}>{value.name}</code>
             ))}
           </div>
-        </div>
-      ) : null}
+        )}
+      </div>
+      <div>
+        {field.summary?.trim() || field.description}
+        <Facts facts={guidanceFacts(field)} />
+      </div>
     </li>
   );
 }
@@ -426,51 +285,38 @@ function collectFieldDirectives(field: TypeFieldDoc): SchemaDirective[] {
     out.push({ name: "semantics", args: { kind: field.semantics } });
   }
 
-  if (isJsonObject(field.policy)) {
+  if (isJsonObject(field.policy) && !seen.has("policy")) {
     out.push({ name: "policy", args: field.policy });
   }
 
   return out;
 }
 
-function SchemaEnumCard({ enum: enumDoc }: { enum: EnumDoc }) {
-  const guidance = guidanceFromEnumLike(enumDoc);
-  const values = enumDoc.values ?? [];
-
+function SchemaEnum({ enumDoc }: { enumDoc: EnumDoc }) {
   return (
-    <div className="schema-enum">
-      <header className="schema-enum__head">
-        <span className="schema-type-kw">enum</span>
-        <code className="schema-enum__name">{enumDoc.name}</code>
-      </header>
-      <GuidanceBlock guidance={guidance} />
-      {values.length > 0 ? (
-        <ul className="schema-enum-values">
-          {values.map((v) => {
-            const vGuidance = guidanceFromEnumLike(v);
-
-            return (
-              <li key={v.name} className="schema-enum-value">
-                <code className="schema-enum-value__name">{v.name}</code>
-                {vGuidance.summary ? (
-                  <span className="schema-enum-value__summary">{vGuidance.summary}</span>
-                ) : null}
-                {vGuidance.meaning || vGuidance.authoring || vGuidance.agentImplications ? (
-                  <div className="schema-enum-value__guidance">
-                    <GuidanceBlock
-                      guidance={{
-                        meaning: vGuidance.meaning,
-                        authoring: vGuidance.authoring,
-                        agentImplications: vGuidance.agentImplications,
-                      }}
-                    />
-                  </div>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
-    </div>
+    <>
+      <li>
+        <div className="schema-signature">
+          <code>
+            enum <strong>{enumDoc.name}</strong>
+          </code>
+        </div>
+        <div>
+          {enumDoc.summary}
+          <Facts facts={guidanceFacts(enumDoc)} />
+        </div>
+      </li>
+      {(enumDoc.values ?? []).map((value) => (
+        <li key={value.name} className="schema-enum-value">
+          <div className="schema-signature">
+            <code>{value.name}</code>
+          </div>
+          <div>
+            {value.summary}
+            <Facts facts={guidanceFacts(value)} />
+          </div>
+        </li>
+      ))}
+    </>
   );
 }

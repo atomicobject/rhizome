@@ -54,12 +54,15 @@ export function describeLocation(pathname: string, search: string, hash: string)
   const route = `${pathname}${search}`;
 
   if (isOntologyPath(pathname)) {
-    const selection = parseOntologyRoute(pathname);
+    const selection = parseOntologyRoute(pathname, search);
 
-    return selection.kind === "type"
+    const name =
+      selection.kind === "types" ? selection.open : selection.kind === "type" && selection.name;
+
+    return name
       ? {
           kind: "type",
-          title: selection.name,
+          title: name,
           route,
           detail: "Ontology · schema, fields, relations",
         }

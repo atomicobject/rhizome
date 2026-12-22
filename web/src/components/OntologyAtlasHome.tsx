@@ -1,83 +1,98 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import type { OntologyAtlasResponse } from "../api/types";
 import { ViewHeader } from "./ConfiguredViewHeader";
+import { HeaderTabs } from "./HeaderTabs";
+import { Empty, Ledger, SectionBody, type SectionStatus } from "./ledger";
+import type { RailGroup } from "./noteRailGroups";
+import type { OntologyRouteSelection } from "./ontologyRoute";
+import { type NavigateOntology, OntologyTypeList, ontologySurvey } from "./OntologyTypeList";
+import { ontologyEntries } from "./ontologyTypes";
 
 const OntologyGraph = lazy(() =>
   import("./OntologyGraph").then((m) => ({ default: m.OntologyGraph })),
 );
 
-function AtlasHeader({ about }: { about?: string }) {
-  return <ViewHeader title="Ontology Atlas" about={about} />;
-}
-
-const plural = (count: number, one: string, many: string) =>
-  `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
+const TABS = [
+  { id: "atlas", label: "Map" },
+  { id: "types", label: "Types" },
+] as const;
 
 type Props = {
   atlas: OntologyAtlasResponse | null;
-  error: string | null;
-  onRetry?: () => void;
+  /** The atlas's read, until there is one to show. */
+  status?: SectionStatus;
+  groups?: readonly RailGroup[];
+  view?: Exclude<OntologyRouteSelection, { kind: "type" }>;
+  onNavigate: NavigateOntology;
 };
 
-export function OntologyAtlasHome({ atlas, error, onRetry }: Props) {
-  if (error) {
-    return (
-      <section className="ontology-atlas">
-        <AtlasHeader />
-        <div role="alert" className="ontology-atlas__error">
-          Failed to load atlas: {error}
-          {onRetry ? (
-            <button type="button" onClick={onRetry}>
-              Retry
-            </button>
-          ) : null}
-        </div>
-      </section>
-    );
-  }
+/** The whole ontology, as a map of how types relate or as a list of what each is. */
+export function OntologyAtlasHome({
+  atlas,
+  status,
+  groups = [],
+  view = { kind: "atlas" },
+  onNavigate,
+}: Props) {
+  const [tools, setTools] = useState<HTMLElement | null>(null);
+  const survey = atlas?.schemaPresent ? ontologySurvey(ontologyEntries(atlas)) : null;
 
-  if (!atlas) {
-    return (
-      <section className="ontology-atlas">
-        <AtlasHeader />
-        <p className="ontology-atlas__loading delayed-status">Loading…</p>
-      </section>
-    );
-  }
+  const header = (
+    <ViewHeader
+      title="Ontology Atlas"
+      about={survey && `${survey.types}, for ${survey.records}`}
+      tabs={
+        survey && (
+          <HeaderTabs
+            label="Atlas views"
+            tabs={TABS}
+            active={view.kind}
+            onSelect={(kind) => onNavigate({ kind })}
+          />
+        )
+      }
+      toolsRef={setTools}
+    />
+  );
 
-  if (!atlas.schemaPresent) {
+  if (!atlas)
     return (
-      <section className="ontology-atlas">
-        <AtlasHeader />
-        <p className="ontology-atlas__zero">
-          This vault has no ontology schema yet. Add a <code>.rhizome/ontology/*.graphql</code> file
-          to define typed notes, interfaces, and relations. Once present, this page will show every
-          type Rhizome understands plus an ER diagram of the schema.
-        </p>
-      </section>
+      <>
+        {header}
+        <Ledger label="Types" what="the ontology" columns={[{ label: "" }]} status={status} />
+      </>
     );
-  }
 
-  const types = atlas.types ?? [];
-  const interfaces = atlas.interfaces ?? [];
-  // Cards tell records from items embedded in other notes, so the header does too.
-  const isEmbedded = (entry: (typeof types)[number]) => entry.type?.locator === "EMBEDDED";
-  const sum = (list: typeof types) => list.reduce((acc, entry) => acc + (entry.count ?? 0), 0);
-  const records = sum(types.filter((entry) => !isEmbedded(entry)));
-  const embedded = sum(types.filter(isEmbedded));
+  if (!survey)
+    return (
+      <>
+        {header}
+        <Ledger label="Types" columns={[{ label: "" }]}>
+          <Empty title="No ontology yet">
+            Add a <code>.rhizome/ontology/*.graphql</code> file that declares types of notes, their
+            fields, and how they relate. Every type then shows here, as a list and on a map.
+          </Empty>
+        </Ledger>
+      </>
+    );
+
+  if (view.kind === "types")
+    return (
+      <>
+        {header}
+        <OntologyTypeList atlas={atlas} groups={groups} open={view.open} onNavigate={onNavigate} />
+      </>
+    );
 
   return (
-    <section className="ontology-atlas">
-      <AtlasHeader
-        about={`${plural(types.length, "type", "types")} and ${plural(interfaces.length, "interface", "interfaces")} · ${plural(records, "record", "records")}${embedded ? ` · ${plural(embedded, "embedded item", "embedded items")}` : ""}`}
-      />
-
-      <div className="ontology-atlas__diagram-scroll">
-        <Suspense fallback={<p className="delayed-status">Rendering diagram…</p>}>
-          <OntologyGraph atlas={atlas} />
+    <>
+      {header}
+      <div className="ontology-atlas__map">
+        <Suspense fallback={<SectionBody status={{ status: "loading" }} what="the map" />}>
+          <OntologyGraph atlas={atlas} tools={tools} />
         </Suspense>
       </div>
-    </section>
+    </>
   );
 }

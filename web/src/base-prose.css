@@ -45,8 +45,7 @@
 .link-title,
 .configured-view__title-button,
 .configured-card__title,
-.search-workspace__result-link,
-.ontology-type-detail__impl-name {
+.search-workspace__result-link {
   color: var(--text);
   font-weight: var(--title-weight);
   text-decoration: none;

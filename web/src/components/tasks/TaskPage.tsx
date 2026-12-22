@@ -9,6 +9,7 @@ import type {
   TaskStatus,
 } from "../../api/tasks";
 import { HeaderTool, ViewHeader } from "../ConfiguredViewHeader";
+import { HeaderTabs } from "../HeaderTabs";
 import {
   Answer,
   Band,
@@ -39,7 +40,6 @@ import {
   testBlocked,
 } from "./TasksOverview";
 import { navigateTasks, openTasks, tasksHref, type TasksLocation } from "./tasksRoute";
-import { HeaderTabs } from "./TasksTabs";
 import {
   formatCadence,
   formatDateTime,
