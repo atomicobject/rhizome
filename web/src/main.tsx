@@ -25,6 +25,7 @@ import "./notes-rail.css";
 import "./workspace-home.css";
 import "./chat-drawer.css";
 import "./ledger.css";
+import "./ledger-host.css";
 import "./request-button.css";
 import "./note-reader.css";
 import "./html-note.css";

@@ -288,19 +288,22 @@ export function Answer({
   mark,
   after,
   action,
+  live = false,
   children,
 }: {
   verdict: ReactNode;
   mark?: ReactNode;
   after?: ReactNode;
   action?: ReactNode;
+  /** Reads the sentence out when it changes, for a verdict that follows work in progress. */
+  live?: boolean;
   children?: ReactNode;
 }) {
   return (
     <div className="rz-answer rz-grid">
       <div className="rz-gutter-mark">{mark}</div>
       <div className="rz-answer-body">
-        <p>
+        <p role={live ? "status" : undefined}>
           <b>{verdict}</b> {children}
         </p>
         {after}

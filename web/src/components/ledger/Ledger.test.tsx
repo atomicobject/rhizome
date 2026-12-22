@@ -414,4 +414,16 @@ describe("Row and Band", () => {
     fireEvent.click(within(head).getByRole("button"));
     expect(onSort).toHaveBeenCalled();
   });
+
+  it("reads out an answer that follows work in progress, and no other", () => {
+    const { rerender } = render(<Answer verdict="Nothing waits on you." />);
+
+    expect(screen.queryByRole("status")).toBeNull();
+    rerender(
+      <Answer live verdict="44 issues">
+        in 7 files.
+      </Answer>,
+    );
+    expect(screen.getByRole("status").textContent).toBe("44 issues in 7 files.");
+  });
 });

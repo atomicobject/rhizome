@@ -1,14 +1,11 @@
 import { GitCompare } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
-import type {
-  OntologyEditOp,
-  ValidateEnvelope,
-  ValidationDiagnostic,
-  ValidationIssueGroup,
-  ValidationScope,
-} from "../api/types";
+import type { OntologyEditOp, ValidateEnvelope, ValidationScope } from "../api/types";
+import { ConfiguredViewFind } from "./ConfiguredViewFind";
 import { HeaderTool, ViewHeader } from "./ConfiguredViewHeader";
+import { HeaderTabs } from "./HeaderTabs";
+import { Empty, Ledger, sectionStatus, useLedgerSelection } from "./ledger";
 import { useValidationDiagnostics, type DiagnosticFilters } from "./useValidationDiagnostics";
 import { useValidationRefresh } from "./useValidationRefresh";
 import { useValidationRepair, type ValidationRepairController } from "./useValidationRepair";
@@ -17,27 +14,22 @@ import {
   useValidationScopeSummaries,
   validationScopeKey,
 } from "./useValidationScopeSummaries";
+import { ChecksLedger, formatDuration } from "./validation/ChecksLedger";
+import { FindingLeaf, isStageable } from "./validation/FindingLeaf";
+import { fileGroups, FindingsLedger } from "./validation/FindingsLedger";
 import {
-  IssueKindList,
-  KindSelect,
   kindRows,
   kindSelectionKey,
+  type KindRow,
   type KindSelection,
-} from "./validation/IssueKindList";
-import {
-  DiagnosticDetail,
-  diagnosticPath,
-  FileGroupSection,
-  FindingsHeader,
-  fileGroups,
-  IssueRow,
-} from "./validation/ProblemsBrowser";
-import { availableChecks, ProblemsToolbar, type GroupMode } from "./validation/ProblemsToolbar";
+} from "./validation/issueKinds";
+import { candidateTypes, checkLabel } from "./validation/issueLabels";
+import { KindLeaf, KindsLedger } from "./validation/KindsLedger";
+import { inFiles, issueCount, ProblemsAnswer } from "./validation/ProblemsAnswer";
+import { availableChecks, ProblemsFilter, repairLabel } from "./validation/ProblemsFilter";
 import { RepairActionBar, RepairNotices } from "./validation/ProblemsRepairStatus";
 import { TypeChoice } from "./validation/TypeChoice";
-import { ValidationStatusStrip } from "./validation/ValidationStatusStrip";
 import { ValidationRepairReviewPanel } from "./validation/ValidationRepairReviewPanel";
-import { candidateTypes } from "./validation/issueLabels";
 
 type Props = {
   validationEnvelope?: ValidateEnvelope | null;
@@ -49,15 +41,25 @@ type Props = {
   /** Stages edit-session operations, such as a type chosen for an ambiguous case. */
   onStageOps?: (ops: OntologyEditOp[]) => Promise<void>;
   scope?: ValidationScope | null;
+  /** Opens the problems of the whole vault, from a page that shows one scope. */
+  onShowAll?: () => void;
   initialKind?: KindSelection;
   repairController?: ValidationRepairController;
   selectedIssueKey?: string | null;
-  onSelectIssue?: (issueKey: string | null) => void;
+  onSelectIssue?: (issueKey: string | null, options: { replace: boolean }) => void;
 };
 
-const EMPTY_ACTIONS = new Set<string>();
+type Tab = "file" | "kind" | "check";
 
-const EMPTY_FILTERS: DiagnosticFilters = { check: "", code: "", repairAvailability: "any" };
+const TABS = [
+  { id: "file", label: "By file" },
+  { id: "kind", label: "By kind" },
+  { id: "check", label: "Checks" },
+] as const satisfies readonly { id: Tab; label: string }[];
+
+const NO_ACTIONS: ReadonlySet<string> = new Set<string>();
+
+const NO_COLUMNS = [{}];
 
 export function NotesIssuesHome(props: Props) {
   if (props.repairController) {
@@ -85,8 +87,9 @@ function NotesIssuesHomeContent({
   onReviewChanges,
   onStageOps,
   scope = null,
+  onShowAll,
   initialKind = null,
-  repairController,
+  repairController: repair,
   selectedIssueKey = null,
   onSelectIssue,
 }: Props & { repairController: ValidationRepairController }) {
@@ -105,205 +108,192 @@ function NotesIssuesHomeContent({
     [validationEnvelope, error],
   );
 
-  const validationRefresh = useValidationRefresh();
-  const refreshPending = Boolean(envelope?.refreshPending);
-  const generation = envelope?.snapshot?.generation ?? null;
-  const snapshotReady = Boolean(envelope?.snapshot);
-  const [filters, setFilters] = useState<DiagnosticFilters>(EMPTY_FILTERS);
-  const [textFilter, setTextFilter] = useState("");
-  const [groupMode, setGroupMode] = useState<GroupMode>("kind");
-  const [kindSelection, setKindSelection] = useState<KindSelection>(initialKind);
-  const [selectedKey, setSelectedKey] = useState<string | null>(selectedIssueKey);
-  const [detailOnly, setDetailOnly] = useState(false);
+  const panelId = useId();
+  const refresh = useValidationRefresh();
+  const snapshot = envelope?.snapshot;
+  const generation = snapshot?.generation ?? null;
+  const planFingerprint = snapshot?.repairPlanFingerprint;
+
+  // A link to one kind opens on that kind; a link to one of its findings, on the finding.
+  const [tab, setTab] = useState<Tab>(initialKind && !selectedIssueKey ? "kind" : "file");
+
+  const [kindFilter, setKindFilter] = useState<KindSelection>(
+    selectedIssueKey ? initialKind : null,
+  );
+
+  const [check, setCheck] = useState("");
+  const [repairAvailability, setRepair] = useState<DiagnosticFilters["repairAvailability"]>("any");
+  const [text, setText] = useState("");
+  const [closed, setClosed] = useState<ReadonlySet<string>>(NO_ACTIONS);
   // The issue Next started from while the following page loads.
   const [pendingNext, setPendingNext] = useState<string | null>(null);
-  const planFingerprint = envelope?.snapshot?.repairPlanFingerprint;
+
+  // ---- Counts: the whole scope, then its kinds under the other filters ----
+
+  const scoped = scope && scope.kind !== "global" ? scope : null;
+  const activeScope = useMemo(() => scoped ?? { kind: "global" as const }, [scoped]);
+  const summaries = useValidationScopeSummaries(generation, scoped ? [scoped] : []).summaries;
+  const counts = scoped ? summaries.get(validationScopeKey(scoped)) : snapshot;
+  const issues = counts?.issueCount;
+  const files = counts?.affectedFileCount;
+  // An unread scope count says nothing about the scope, so its findings are still read.
+  const hasIssues = (issues ?? snapshot?.issueCount ?? 0) > 0;
+
+  const groupFilter = useMemo(
+    () => ({
+      check: check || undefined,
+      text: text || undefined,
+      repairAvailability: repairAvailability === "any" ? undefined : repairAvailability,
+    }),
+    [check, repairAvailability, text],
+  );
+
+  const groups = useValidationIssueGroups(generation, activeScope, groupFilter, hasIssues);
+
+  const kinds = useMemo(() => kindRows(groups.data?.groups ?? []), [groups.data]);
+
+  const kindList = useMemo(() => kinds.filter((row) => row.selection), [kinds]);
+  const kindIds = useMemo(() => kindList.map((row) => row.key), [kindList]);
+  const [kindKey, setKindKey] = useState(initialKind && kindSelectionKey(initialKind));
+
+  const kindSelection = useLedgerSelection({
+    ids: kindIds,
+    value: kindKey,
+    onChange: setKindKey,
+  });
+
+  const openKind = kindList.find((row) => row.key === kindSelection.selected);
+  // A kind the other filters no longer contain gives way to every issue.
+  const filterRow = kinds.find((row) => row.key === kindSelectionKey(kindFilter));
+  const kindGone = Boolean(groups.data) && !groups.isPlaceholderData && !filterRow;
+  const kindApplied = kindGone ? null : kindFilter;
+  const filtersActive = Boolean(check || repairAvailability !== "any" || text.trim());
+
+  const activeCount =
+    Number(Boolean(check)) +
+    Number(repairAvailability !== "any") +
+    Number(tab !== "kind" && Boolean(kindApplied));
+
+  // ---- Findings ----
+
+  // Until the kinds arrive, the kind the page was opened on is the one to read.
+  const asked = groups.data ? null : initialKind;
+  const listed = tab === "kind" ? (openKind?.selection ?? asked) : kindApplied;
+
+  const serverFilters = useMemo(
+    (): DiagnosticFilters => ({
+      check: listed?.check ?? check,
+      code: listed?.code ?? "",
+      variant: listed?.variant,
+      repairAvailability,
+      text,
+      scopeKind: scoped?.kind === "global" ? undefined : scoped?.kind,
+      scopeKey: scoped?.key,
+      sort: "file",
+    }),
+    [check, listed, repairAvailability, scoped, text],
+  );
+
+  const query = useValidationDiagnostics(generation, serverFilters, snapshot !== undefined);
+  // Findings of an earlier filter or generation, kept while the current ones load.
+  const updating = query.isPlaceholderData;
+
+  const fileList = useMemo(
+    () => fileGroups(query.diagnostics, query.fileTotals),
+    [query.diagnostics, query.fileTotals],
+  );
+
+  // Visual order, so list keys and Previous/Next agree with what the user sees.
+  const diagnostics = useMemo(() => fileList.flatMap((file) => file.diagnostics), [fileList]);
+
+  const ids = useMemo(
+    () =>
+      fileList.flatMap((file) =>
+        closed.has(file.key) ? [] : file.diagnostics.map((item) => item.issueKey),
+      ),
+    [closed, fileList],
+  );
+
+  const selection = useLedgerSelection({ ids, value: selectedIssueKey, onChange: onSelectIssue });
+  const open = diagnostics.find((item) => item.issueKey === selection.selected);
+  const position = open ? diagnostics.indexOf(open) : -1;
+  const { select } = selection;
+
+  // Said only once every issue has been read, since a later page could still hold it.
+  const linkedIssueGone =
+    Boolean(selectedIssueKey) &&
+    tab === "file" &&
+    !filtersActive &&
+    !updating &&
+    !query.hasNextPage &&
+    diagnostics.length > 0 &&
+    !diagnostics.some((item) => item.issueKey === selectedIssueKey);
+
+  useEffect(() => {
+    if (pendingNext === null || query.isFetchingNextPage) return;
+    // Pages extend the list in server order, so the next issue follows the current one.
+    const next = ids[ids.indexOf(pendingNext) + 1];
+
+    if (next) select(next);
+    setPendingNext(null);
+  }, [ids, pendingNext, query.isFetchingNextPage, select]);
+
+  const goNext = () => {
+    const next = ids[ids.indexOf(selection.selected ?? "") + 1];
+
+    if (next) select(next);
+    else if (query.hasNextPage && open)
+      void query.fetchNextPage().then(() => setPendingNext(open.issueKey));
+  };
+
+  const goPrevious = () => {
+    const previous = ids[ids.indexOf(selection.selected ?? "") - 1];
+
+    if (previous) select(previous);
+  };
+
+  // ---- Repairs, bound to one generation and one repair plan ----
+
+  const actions = useMemo(() => snapshot?.actions ?? [], [snapshot]);
+  const actionMap = useMemo(() => new Map(actions.map((action) => [action.id, action])), [actions]);
 
   const [actionSelection, setActionSelection] = useState({
     generation,
     planFingerprint,
-    ids: new Set<string>(),
+    ids: NO_ACTIONS,
   });
 
   const selectedActions =
     actionSelection.generation === generation && actionSelection.planFingerprint === planFingerprint
       ? actionSelection.ids
-      : EMPTY_ACTIONS;
+      : NO_ACTIONS;
+
+  const selectActions = (next: ReadonlySet<string>) =>
+    setActionSelection({ generation, planFingerprint, ids: next });
 
   const [reviewedSelectionCount, setReviewedSelectionCount] = useState(0);
   const requestedActionCount = useRef(0);
-
-  const filtersActive = Boolean(
-    filters.check || filters.code || filters.repairAvailability !== "any" || textFilter.trim(),
-  );
-
-  const activeScope = useMemo(() => scope ?? { kind: "global" as const }, [scope]);
-
-  const filter = useMemo(
-    () => ({
-      check: filters.check || undefined,
-      code: filters.code || undefined,
-      text: textFilter || undefined,
-      repairAvailability:
-        filters.repairAvailability === "any" ? undefined : filters.repairAvailability,
-    }),
-    [filters, textFilter],
-  );
-
-  const baselineSummary = useValidationScopeSummaries(
-    generation,
-    scope?.kind !== undefined && scope.kind !== "global" ? [scope] : [],
-  );
-
-  const scopedSummary = useValidationScopeSummaries(
-    generation,
-    filtersActive ? [activeScope] : [],
-    filter,
-  );
-
-  const scopeCounts = scopedSummary.summaries.get(validationScopeKey(activeScope));
-  const baselineCounts = baselineSummary.summaries.get(validationScopeKey(activeScope));
-  const baselineIssueCount = baselineCounts?.issueCount ?? envelope?.snapshot?.issueCount ?? 0;
-  const hasAnyIssues = baselineIssueCount > 0;
-  const issueGroups = useValidationIssueGroups(generation, activeScope, filter, hasAnyIssues);
-
-  const totalIssues = filtersActive
-    ? (scopeCounts?.issueCount ?? sumIssues(issueGroups.data?.groups))
-    : baselineIssueCount;
-
-  const affectedFiles =
-    (filtersActive ? scopeCounts : baselineCounts)?.affectedFileCount ??
-    envelope?.snapshot?.affectedFileCount ??
-    0;
-
-  const kinds = useMemo(
-    () => kindRows(issueGroups.data?.groups ?? [], totalIssues),
-    [issueGroups.data, totalIssues],
-  );
-
-  // A kind the current filters no longer contain falls back to every issue.
-  const selectedRow = kinds.find((row) => row.key === kindSelectionKey(kindSelection));
-
-  const selection =
-    selectedRow || !issueGroups.data || issueGroups.isPlaceholderData ? kindSelection : null;
-
-  const serverFilters = useMemo(() => {
-    const next: DiagnosticFilters = {
-      ...filters,
-      text: textFilter,
-      scopeKind: scope?.kind === "global" ? undefined : scope?.kind,
-      scopeKey: scope?.key,
-      sort: groupMode === "file" ? "file" : "diagnostic_order",
-    };
-
-    if (selection) {
-      next.check = selection.check;
-      next.code = selection.code ?? "";
-      next.variant = selection.variant;
-    }
-
-    return next;
-  }, [filters, groupMode, scope?.key, scope?.kind, selection, textFilter]);
-
-  const query = useValidationDiagnostics(generation, serverFilters, snapshotReady);
-  const actions = useMemo(() => envelope?.snapshot?.actions ?? [], [envelope]);
-  const actionMap = useMemo(() => new Map(actions.map((action) => [action.id, action])), [actions]);
 
   const safeActionIds = useMemo(
     () => actions.filter((action) => action.safety === "safe").map((action) => action.id),
     [actions],
   );
 
-  const files = useMemo(
-    () => (groupMode === "file" ? fileGroups(query.diagnostics, query.fileTotals) : []),
-    [groupMode, query.diagnostics, query.fileTotals],
-  );
-
-  // Visual order, so list keys and Previous/Next agree with what the user sees.
-  const diagnostics = useMemo(
-    () => (groupMode === "file" ? files.flatMap((group) => group.diagnostics) : query.diagnostics),
-    [files, groupMode, query.diagnostics],
-  );
-
   const fixableActionIds = useMemo(
-    () => [
-      ...new Set(
-        diagnostics.flatMap((item) =>
-          (item.actionIds ?? []).filter((id) => {
-            const safety = actionMap.get(id)?.safety;
-
-            return safety !== undefined && safety !== "agent_required" && !selectedActions.has(id);
-          }),
-        ),
-      ),
-    ],
-    [actionMap, diagnostics, selectedActions],
+    () =>
+      updating
+        ? []
+        : [
+            ...new Set(
+              diagnostics.flatMap((item) =>
+                (item.actionIds ?? []).filter(
+                  (id) => isStageable(actionMap.get(id)) && !selectedActions.has(id),
+                ),
+              ),
+            ),
+          ],
+    [actionMap, diagnostics, selectedActions, updating],
   );
-
-  const selectedInResults = diagnostics.find((item) => item.issueKey === selectedKey) ?? null;
-
-  const retainedSelection = useRef<{
-    generation: number | null;
-    diagnostic: ValidationDiagnostic;
-    position: number;
-    total: number;
-  } | null>(null);
-
-  if (selectedInResults) {
-    retainedSelection.current = {
-      generation,
-      diagnostic: selectedInResults,
-      position: diagnostics.indexOf(selectedInResults),
-      total: diagnostics.length,
-    };
-  }
-
-  const awaitingReplacement =
-    query.data === undefined && retainedSelection.current?.generation !== generation;
-
-  const selected =
-    selectedInResults ??
-    (awaitingReplacement && retainedSelection.current?.diagnostic.issueKey === selectedKey
-      ? retainedSelection.current.diagnostic
-      : null);
-
-  const repair = repairController;
-  const firstFinding = query.diagnostics[0];
-  const ambiguousTypes = selection?.variant && firstFinding ? candidateTypes(firstFinding) : [];
-
-  useEffect(() => {
-    if (query.data === undefined) return;
-
-    if (selectedKey && diagnostics.some((item) => item.issueKey === selectedKey)) return;
-    setSelectedKey(diagnostics[0]?.issueKey ?? null);
-
-    if (diagnostics.length === 0) setDetailOnly(false);
-  }, [diagnostics, query.data, selectedKey]);
-
-  useEffect(() => onSelectIssue?.(selectedKey), [onSelectIssue, selectedKey]);
-
-  useEffect(() => {
-    if (pendingNext === null || query.isFetchingNextPage) return;
-
-    // Pages extend the list in server order, so the next issue follows the current one.
-    const next = diagnostics[diagnostics.findIndex((item) => item.issueKey === pendingNext) + 1];
-
-    if (next) setSelectedKey(next.issueKey);
-    setPendingNext(null);
-  }, [diagnostics, pendingNext, query.isFetchingNextPage]);
-
-  useEffect(() => {
-    const known = new Set(actions.map((action) => action.id));
-    setActionSelection((current) => {
-      if (current.generation !== generation || current.planFingerprint !== planFingerprint) {
-        return { generation, planFingerprint, ids: new Set<string>() };
-      }
-
-      const next = new Set([...current.ids].filter((id) => known.has(id)));
-
-      return next.size === current.ids.size ? current : { ...current, ids: next };
-    });
-  }, [actions, generation, planFingerprint]);
 
   /** Stage `actionIds` for review; a connected-transaction expansion keeps the requested count. */
   const stageActions = async (actionIds: string[]) => {
@@ -312,7 +302,7 @@ function NotesIssuesHomeContent({
 
       if (!review) return;
       setReviewedSelectionCount(requestedActionCount.current);
-      setActionSelection({ generation, planFingerprint, ids: new Set<string>() });
+      selectActions(NO_ACTIONS);
     } catch {
       // The hook retains the typed failure and the selection remains available for retry.
     }
@@ -341,288 +331,383 @@ function NotesIssuesHomeContent({
   }
 
   const clearFilters = () => {
-    setFilters(EMPTY_FILTERS);
-    setTextFilter("");
+    setKindFilter(null);
+    setCheck("");
+    setRepair("any");
+    setText("");
   };
 
-  const selectRow = (issueKey: string) => {
-    setSelectedKey(issueKey);
-    window.requestAnimationFrame(() =>
-      document
-        .querySelector<HTMLButtonElement>(`[data-issue-key="${CSS.escape(issueKey)}"]`)
-        ?.focus(),
+  const showFindings = (kind: KindSelection) => {
+    setKindFilter(kind);
+    setTab("file");
+  };
+
+  const showKind = (row: KindRow | undefined) => {
+    if (!row) return;
+    setKindKey(row.key);
+    setTab("kind");
+  };
+
+  const staging = repair.busy === "stage";
+  const filtered = filtersActive || (tab === "file" && kindApplied !== null);
+  const counted = (tab === "file" ? filterRow : undefined) ?? kinds[0];
+
+  // The list knows its own count, so the sentence does not wait for the kinds.
+  const matches =
+    tab === "file" && query.data && !updating ? query.total : groups.data && counted.count;
+
+  const filteredBy = [
+    tab === "file" && kindApplied && (filterRow?.variantLabel ?? filterRow?.kindLabel),
+    check && checkLabel(check),
+    repairAvailability !== "any" && repairLabel(repairAvailability).toLowerCase(),
+    text.trim() && `“${text.trim()}”`,
+  ].filter(Boolean);
+
+  const answer = (
+    <>
+      <ProblemsAnswer
+        envelope={envelope}
+        scope={scoped ? `${scoped.kind} ${scoped.key}` : undefined}
+        issues={issues}
+        files={files}
+        kinds={kindList}
+        filtered={
+          filtered && hasIssues && matches !== undefined
+            ? { matches, by: filteredBy.join(", ") }
+            : undefined
+        }
+        onClearFilters={clearFilters}
+        onShowAll={onShowAll}
+        onRefresh={refresh.refresh}
+        refreshing={
+          refresh.busy || Boolean(envelope?.refreshPending) || envelope?.status === "running"
+        }
+        refreshError={refresh.error}
+      >
+        {/* These fixes are the whole vault's, so a page of one scope leaves them out. */}
+        {planFingerprint && !scoped && safeActionIds.length > 0 && (
+          <button
+            type="button"
+            className="rz-text-button"
+            disabled={staging}
+            title="Review every safe repair in this validation result"
+            onClick={() => requestStage(safeActionIds)}
+          >
+            Stage {safeActionIds.length} safe {safeActionIds.length === 1 ? "fix" : "fixes"}
+          </button>
+        )}
+        {tab === "file" && hasIssues && fixableActionIds.length > 1 && (
+          <button
+            type="button"
+            className="rz-text-button"
+            onClick={() => selectActions(new Set([...selectedActions, ...fixableActionIds]))}
+          >
+            Select {fixableActionIds.length} repairs
+          </button>
+        )}
+      </ProblemsAnswer>
+      {initialKind && !filtersActive && isGone(initialKind, kinds, groups) && (
+        <p className="problems-notice" role="status">
+          This group is no longer in the results. Showing all matching issues.
+        </p>
+      )}
+      {linkedIssueGone && (
+        <p className="problems-notice" role="status">
+          The linked issue is no longer in the results. Showing the issues that are.
+        </p>
+      )}
+      <RepairNotices
+        repair={repair}
+        onIncludeConnected={(actionIds) => void stageActions(actionIds)}
+        onReviewChanges={onReviewChanges}
+      />
+      {actions.some(isStageable) && !planFingerprint && (
+        <p className="problems-notice" role="note">
+          Browser review is unavailable for this result. Repairs show with each finding; to preview
+          and apply them, run <code>rzm validate fix</code>.
+        </p>
+      )}
+    </>
+  );
+
+  const nothingMatches = (
+    <Empty key="empty" title="No issues match these filters.">
+      <p>
+        {issueCount(issues ?? 0)} {issues === 1 ? "exists" : "exist"} in the current validation
+        result.
+      </p>
+      <p>
+        <button type="button" className="rz-text-button" onClick={clearFilters}>
+          Clear filters
+        </button>
+      </p>
+    </Empty>
+  );
+
+  const list = () => {
+    if (!snapshot)
+      return (
+        <Ledger
+          label="Problems"
+          columns={NO_COLUMNS}
+          answer={envelope || !loading ? answer : undefined}
+          status={envelope || !loading ? undefined : { status: "loading" }}
+          what="the last result"
+        >
+          <Empty title="No result to show yet">
+            Validation checks links, types, fields and identifiers. What it finds is listed here by
+            file, with the fix beside it.
+          </Empty>
+        </Ledger>
+      );
+
+    // The checks count the whole vault, which is not what this page is about.
+    if (scoped && !hasIssues)
+      return (
+        <Ledger label="Problems" columns={NO_COLUMNS} answer={answer}>
+          <Empty title="No issues in this result">
+            What validation finds for {scoped.kind} {scoped.key} is listed here by file, with the
+            fix beside it.
+          </Empty>
+        </Ledger>
+      );
+
+    if (tab === "check" || !hasIssues)
+      return (
+        <ChecksLedger
+          answer={answer}
+          snapshot={snapshot}
+          computedAt={envelope?.computedAt}
+          kinds={kindList}
+          onShowFindings={(name) => {
+            setCheck(name);
+            showFindings(null);
+          }}
+          onShowKind={showKind}
+        />
+      );
+
+    if (tab === "kind")
+      return (
+        <KindsLedger
+          rows={kindList}
+          selection={kindSelection}
+          answer={answer}
+          status={groups.data ? { status: "ready" } : sectionStatus(groups)}
+          leaf={
+            openKind && (
+              <KindLeaf
+                key={openKind.key}
+                row={openKind}
+                diagnostics={updating ? [] : query.diagnostics}
+                status={
+                  updating
+                    ? { status: "loading" }
+                    : query.data
+                      ? { status: "ready" }
+                      : sectionStatus(query)
+                }
+                typeChoice={typeChoice(openKind)}
+                fixableActionIds={planFingerprint ? fixableActionIds : []}
+                onSelectActions={(actionIds) =>
+                  selectActions(new Set([...selectedActions, ...actionIds]))
+                }
+                onShowFindings={() => showFindings(openKind.selection)}
+                onOpenFinding={(issueKey) => {
+                  showFindings(openKind.selection);
+                  select(issueKey);
+                }}
+              />
+            )
+          }
+        >
+          {groups.data && kindList.length === 0 && filtersActive && nothingMatches}
+        </KindsLedger>
+      );
+
+    return (
+      <FindingsLedger
+        files={fileList}
+        closed={closed}
+        onToggleFile={(key) => setClosed((current) => toggled(current, key))}
+        selection={selection}
+        answer={answer}
+        status={query.data ? { status: "ready" } : sectionStatus(query)}
+        remaining={query.total - query.diagnostics.length}
+        loadingMore={query.isFetchingNextPage}
+        partial={
+          query.isFetchNextPageError && `More issues could not be loaded. ${query.error?.message}`
+        }
+        onRetry={() => void query.fetchNextPage()}
+        onLoadMore={
+          query.hasNextPage && !updating && !query.isFetchNextPageError
+            ? () => void query.fetchNextPage()
+            : undefined
+        }
+        onOpenNote={onOpenNote}
+        leaf={
+          open && (
+            <FindingLeaf
+              diagnostic={open}
+              actions={
+                updating ? [] : (open.actionIds?.flatMap((id) => actionMap.get(id) ?? []) ?? [])
+              }
+              updating={updating}
+              canReview={planFingerprint !== undefined}
+              staging={staging}
+              selectedActions={selectedActions}
+              onToggleAction={(id) => selectActions(toggled(selectedActions, id))}
+              onReview={requestStage}
+              onOpenNote={onOpenNote}
+              onOpenCase={
+                onStageOps && open.variant ? () => showKind(kindOf(open, kindList)) : undefined
+              }
+              position={position}
+              total={Math.max(query.total, position + 1)}
+              onPrevious={goPrevious}
+              onNext={goNext}
+            />
+          )
+        }
+      >
+        {query.data && !updating && diagnostics.length === 0 && nothingMatches}
+      </FindingsLedger>
     );
   };
 
-  const selectedIndex = selected ? diagnostics.indexOf(selected) : -1;
+  /** The case's candidate types, once its own findings say what they are. */
+  const typeChoice = (row: KindRow) => {
+    const types =
+      row.selection?.variant && !updating && query.diagnostics[0]
+        ? candidateTypes(query.diagnostics[0])
+        : [];
 
-  const goNext = () => {
-    if (selectedIndex < 0) return;
-
-    if (selectedIndex < diagnostics.length - 1) {
-      setSelectedKey(diagnostics[selectedIndex + 1].issueKey);
-    } else if (query.hasNextPage && selected) {
-      const from = selected.issueKey;
-      void query.fetchNextPage().then(() => setPendingNext(from));
-    }
-  };
-
-  const rowProps = {
-    showKind: !selection,
-    selectedKey,
-    tabbableKey:
-      selected && diagnostics.includes(selected) ? selected.issueKey : diagnostics[0]?.issueKey,
-    onSelect: (diagnostic: ValidationDiagnostic) => {
-      setSelectedKey(diagnostic.issueKey);
-      setDetailOnly(true);
-    },
+    return types.length > 0 && onStageOps && generation !== null ? (
+      <TypeChoice
+        generation={generation}
+        filters={serverFilters}
+        types={types}
+        noteCount={row.count}
+        onStageOps={onStageOps}
+        onReviewChanges={onReviewChanges}
+      />
+    ) : undefined;
   };
 
   return (
     <section className="problems-workspace" aria-label="Problems">
       <ViewHeader
-        className="problems-workspace__header"
         title="Problems"
-        // With no issues, the strip's "No issues" says it; a 0 here would repeat it.
-        count={hasAnyIssues ? totalIssues : undefined}
+        // With no issues, the answer says so; a 0 here would repeat it.
+        count={hasIssues ? issues : undefined}
         countRisk
         about={
-          hasAnyIssues
-            ? `${totalIssues} ${totalIssues === 1 ? "issue" : "issues"} in ${affectedFiles} ${affectedFiles === 1 ? "file" : "files"}`
-            : "Validation results for this vault"
+          hasIssues && issues !== undefined && files !== undefined ? (
+            <>
+              <span>{inFiles(issues, files)}</span>
+              {snapshot && (
+                <dl>
+                  <dt>Checks</dt>
+                  <dd>{snapshot.selectedChecks.length}</dd>
+                  <dt>Took</dt>
+                  <dd>{formatDuration(snapshot.durationMs)}</dd>
+                </dl>
+              )}
+            </>
+          ) : (
+            "Validation results for this vault"
+          )
         }
         facts={
-          scope?.kind !== "global" &&
-          scope?.key && (
-            <span className="problems-workspace__scope">
-              {scope.kind} · {scope.key}
+          scoped?.key && (
+            <span className="view-header__fact">
+              {scoped.kind} · {scoped.key}
             </span>
           )
         }
-        tools={
-          pendingChangeCount > 0 &&
-          onReviewChanges && (
-            <HeaderTool
-              icon={<GitCompare size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />}
-              label={`Review ${pendingChangeCount} staged ${pendingChangeCount === 1 ? "change" : "changes"}`}
-              onClick={onReviewChanges}
+        tabs={
+          hasIssues && (
+            <HeaderTabs
+              label="Show problems"
+              tabs={TABS}
+              active={tab}
+              panelId={panelId}
+              onSelect={setTab}
             />
           )
         }
-      />
-
-      <ValidationStatusStrip
-        envelope={envelope}
-        busy={loading || query.isFetching || validationRefresh.busy || refreshPending}
-        onRefresh={validationRefresh.refresh}
-        refreshing={validationRefresh.busy || refreshPending || envelope?.status === "running"}
-        refreshError={validationRefresh.error}
-      />
-
-      {hasAnyIssues && (
-        <ProblemsToolbar
-          groupMode={groupMode}
-          onGroupMode={setGroupMode}
-          filters={filters}
-          onFilters={(update) => {
-            const next = update(filters);
-
-            // A new check or kind filter supersedes the selected case.
-            if (next.check !== filters.check || next.code !== filters.code) setKindSelection(null);
-            setFilters(next);
-          }}
-          textFilter={textFilter}
-          onTextFilter={setTextFilter}
-          checks={availableChecks(envelope, query.diagnostics)}
-          issueCodes={envelope?.snapshot?.issueCodes ?? []}
-          onClear={filtersActive && diagnostics.length > 0 ? clearFilters : undefined}
-          safeFixCount={planFingerprint ? safeActionIds.length : 0}
-          staging={repair.busy === "stage"}
-          onStageSafeFixes={() => requestStage(safeActionIds)}
-        />
-      )}
-
-      {initialKind &&
-        kindSelectionKey(kindSelection) === kindSelectionKey(initialKind) &&
-        !selection &&
-        hasAnyIssues && (
-          <div className="problems-workspace__notice" role="status">
-            This group is no longer in the results. Showing all matching issues.
-          </div>
-        )}
-      {query.isError && envelope?.snapshot && (
-        <div className="problems-workspace__notice problems-workspace__notice--error" role="alert">
-          Could not load issue details. {query.error.message}
-        </div>
-      )}
-      <RepairNotices
-        repair={repair}
-        onIncludeConnected={(ids) => void stageActions(ids)}
-        onReviewChanges={onReviewChanges}
-      />
-
-      {hasAnyIssues && (
-        <div className={`problems-browser${detailOnly ? " is-detail" : ""}`}>
-          <IssueKindList
-            rows={kinds}
-            selectedKey={selectedRow?.key ?? "all"}
-            onSelect={(row) => setKindSelection(row.selection)}
-          />
-          <div className="problems-browser__list">
-            {(selectedRow || !selection) && (
-              <FindingsHeader
-                row={selectedRow ?? kinds[0]}
-                kindPicker={
-                  <KindSelect
-                    rows={kinds}
-                    selectedKey={selectedRow?.key ?? "all"}
-                    onSelect={(row) => setKindSelection(row.selection)}
-                  />
-                }
-                fixableActionIds={fixableActionIds}
-                onSelectActions={(ids) =>
-                  setActionSelection({
-                    generation,
-                    planFingerprint,
-                    ids: new Set([...selectedActions, ...ids]),
-                  })
-                }
-              >
-                {selectedRow &&
-                  !issueGroups.isPlaceholderData &&
-                  ambiguousTypes.length > 0 &&
-                  onStageOps &&
-                  generation !== null && (
-                    <TypeChoice
-                      key={selectedRow.key}
-                      generation={generation}
-                      filters={serverFilters}
-                      types={ambiguousTypes}
-                      noteCount={selectedRow.count}
-                      onStageOps={onStageOps}
-                      onReviewChanges={onReviewChanges}
-                    />
-                  )}
-              </FindingsHeader>
-            )}
-            <div
-              className="problems-findings"
-              role="group"
-              aria-label="Issue list"
-              onKeyDown={(event) => {
-                if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-
-                const rows = [
-                  ...event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-issue-key]"),
-                ];
-
-                const current = rows.findIndex((row) => row === document.activeElement);
-
-                if (current < 0) return;
-                event.preventDefault();
-
-                const next = rows[current + (event.key === "ArrowDown" ? 1 : -1)];
-
-                if (next?.dataset.issueKey) selectRow(next.dataset.issueKey);
-              }}
-            >
-              {groupMode === "file"
-                ? files.map((group) => (
-                    <FileGroupSection key={group.key} group={group} {...rowProps} />
-                  ))
-                : diagnostics.map((diagnostic) => (
-                    <IssueRow
-                      key={diagnostic.issueKey}
-                      diagnostic={diagnostic}
-                      path={diagnosticPath(diagnostic)}
-                      {...rowProps}
-                    />
-                  ))}
-              {query.hasNextPage && (
-                <button
-                  type="button"
-                  className="problems-browser__more"
-                  disabled={query.isFetchingNextPage}
-                  onClick={() => void query.fetchNextPage()}
-                >
-                  {query.isFetchingNextPage
-                    ? "Loading…"
-                    : `Load more · ${query.total - query.diagnostics.length} remaining`}
-                </button>
-              )}
-            </div>
-            {query.isLoading && !selected && (
-              <p className="problems-workspace__loading">Loading issues…</p>
-            )}
-            {diagnostics.length === 0 && !query.isLoading && !query.isError && (
-              <div className="problems-filter-empty">
-                <strong>No issues match these filters.</strong>
-                <span>
-                  {baselineIssueCount} {baselineIssueCount === 1 ? "issue exists" : "issues exist"}{" "}
-                  in the current validation result.
-                </span>
-                {filtersActive && (
-                  <button type="button" onClick={clearFilters}>
-                    Clear filters
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-          <div className="problems-browser__detail">
-            {selected && (
-              <DiagnosticDetail
-                diagnostic={selected}
-                actions={
-                  awaitingReplacement
-                    ? []
-                    : (selected.actionIds?.flatMap((id) => actionMap.get(id) ?? []) ?? [])
-                }
-                actionsPending={awaitingReplacement}
-                selectedActions={selectedActions}
-                onToggleAction={(id) =>
-                  setActionSelection({
-                    generation,
-                    planFingerprint,
-                    ids: toggleSet(selectedActions, id),
-                  })
-                }
-                onOpenNote={onOpenNote}
-                onBack={() => {
-                  setDetailOnly(false);
-                  selectRow(selected.issueKey);
-                }}
-                position={
-                  selectedIndex >= 0 ? selectedIndex : (retainedSelection.current?.position ?? 0)
-                }
-                total={query.total || retainedSelection.current?.total || 1}
-                onPrevious={() => {
-                  if (selectedIndex > 0) setSelectedKey(diagnostics[selectedIndex - 1].issueKey);
-                }}
-                onNext={goNext}
+        tools={
+          <>
+            {pendingChangeCount > 0 && onReviewChanges && (
+              <HeaderTool
+                icon={<GitCompare size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden />}
+                label={`Review ${pendingChangeCount} staged ${pendingChangeCount === 1 ? "change" : "changes"}`}
+                onClick={onReviewChanges}
               />
             )}
-          </div>
-        </div>
-      )}
+            {hasIssues && tab !== "check" && (
+              <>
+                <ProblemsFilter
+                  activeCount={activeCount}
+                  checks={availableChecks(envelope, query.diagnostics)}
+                  check={check}
+                  onCheck={(next) => {
+                    setCheck(next);
 
+                    // A new check supersedes a kind of another one.
+                    if (next && kindFilter?.check !== next) setKindFilter(null);
+                  }}
+                  kinds={tab === "file" ? kinds : undefined}
+                  kindKey={filterRow?.key ?? "all"}
+                  onKind={(row) => setKindFilter(row.selection)}
+                  repair={repairAvailability}
+                  onRepair={setRepair}
+                  onClear={clearFilters}
+                />
+                <ConfiguredViewFind
+                  active
+                  label="Search issues"
+                  placeholder="Search issues…"
+                  value={text}
+                  onChange={setText}
+                />
+              </>
+            )}
+          </>
+        }
+      />
+      <div id={panelId} className="problems-body">
+        {list()}
+      </div>
       <RepairActionBar
         selectedCount={selectedActions.size}
-        hasActions={actions.length > 0}
-        canReview={Boolean(planFingerprint)}
-        staging={repair.busy === "stage"}
-        onClear={() => setActionSelection({ generation, planFingerprint, ids: new Set() })}
+        canReview={planFingerprint !== undefined}
+        staging={staging}
+        onClear={() => selectActions(NO_ACTIONS)}
         onStage={() => requestStage([...selectedActions])}
       />
     </section>
   );
 }
 
-function sumIssues(groups: ValidationIssueGroup[] = []) {
-  return groups.reduce((sum, group) => sum + group.issueCount, 0);
-}
+const isGone = (
+  kind: NonNullable<KindSelection>,
+  rows: readonly KindRow[],
+  groups: { data?: unknown; isPlaceholderData: boolean },
+) =>
+  groups.data !== undefined &&
+  !groups.isPlaceholderData &&
+  !rows.some((row) => row.key === kindSelectionKey(kind));
 
-function toggleSet(current: Set<string>, key: string) {
+/** The row of a finding's case, or of its kind when its case has no row of its own. */
+const kindOf = (
+  { check, code, variant }: { check: string; code?: string; variant?: { key: string } },
+  rows: readonly KindRow[],
+) =>
+  rows.find((row) => row.key === kindSelectionKey({ check, code, variant: variant?.key })) ??
+  rows.find((row) => row.key === kindSelectionKey({ check, code }));
+
+function toggled(current: ReadonlySet<string>, key: string): ReadonlySet<string> {
   const next = new Set(current);
 
   if (next.has(key)) next.delete(key);

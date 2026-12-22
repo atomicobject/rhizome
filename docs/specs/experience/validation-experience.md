@@ -5,7 +5,7 @@ aliases:
   - SPEC-0100
 summary: "Defines trustworthy validation state, quiet contextual diagnostics, and safe repair review in the Notes workspace."
 spec-status: active
-last-updated: 2026-12-13
+last-updated: 2026-12-21
 last-verified: 2026-11-04
 ---
 
@@ -58,9 +58,9 @@ This spec follows the Problems experience deferred by [[notes-workspace-shell|SP
 
 #### Acceptance Criteria
 
-- The clean view shows one compact success-green "No issues" status with check count, duration, and freshness. Its title omits a zero issue count, and the checks are listed as quiet rows beginning with the check name and a small success mark. It has no alert hero, red zero, fix instructions, empty filter, or empty-list settings. ^SPEC-0100-US2-AC1
-- A nonempty view shows an issue and file summary, file grouping, optional check grouping, and server-side filters for check, code, repair availability, and text. An empty filtered result offers Clear filters and never claims the vault is clean. ^SPEC-0100-US2-AC2
-- Selecting a finding reveals its explanation, source, exact location, related instances, and actions. Selection survives a refresh when the same finding remains. ^SPEC-0100-US2-AC3
+- The clean view answers "No issues in N checks" with a success mark, the duration, and when it was checked. Its title omits a zero issue count, and the checks are listed as quiet rows, each with its name and result. It has no alert hero, red zero, fix instructions, empty filter, or empty-list settings. ^SPEC-0100-US2-AC1
+- A nonempty view opens with one sentence: how many issues in how many files, and the most common kind. Its tabs are By file, By kind, and Checks, with server-side filters for check, code, repair availability, and text. While a filter is on, the sentence says how many of all the issues match it, and offers Clear filters. An empty filtered result offers Clear filters and never claims the vault is clean. ^SPEC-0100-US2-AC2
+- The first finding is open when the page loads. Selecting another reveals its explanation, source, exact location, related instances, and actions beside the list, or on its own page with a way back when the pane is narrow. A link to an issue that is gone says so. Selection survives a refresh when the same finding remains. ^SPEC-0100-US2-AC3
 - Repair rows remain distinct from findings and show safety, affected paths, transaction membership, confirmation requirements, and a preview before apply. ^SPEC-0100-US2-AC4
 - At 1440x900 and 1024x768, triage, detail, and primary actions remain usable without page-level horizontal scrolling. ^SPEC-0100-US2-AC5
 
@@ -114,7 +114,7 @@ This spec follows the Problems experience deferred by [[notes-workspace-shell|SP
 
 - A finding may carry an optional variant that names its specific case within its issue code, with a stable key and a readable label. Codes without variants behave as before. ^SPEC-0100-US6-AC1
 - Variant counts come from one grouped read for the current generation, scope, and filters, and the diagnostics filter accepts a variant within a code. ^SPEC-0100-US6-AC2
-- Problems lists issue kinds with nested variants and counts in its first column, the findings for the selected kind or variant in its second column, and the selected finding's detail in its third column. ^SPEC-0100-US6-AC3
+- By kind lists the issue kinds with nested variants and counts. The selected kind or variant opens beside the list with what it means, what can be done with all of it, and "Show findings", which lists its findings by file. ^SPEC-0100-US6-AC3
 - An ambiguous-type variant offers one choice per candidate type that stages a `type` frontmatter edit for every note in the variant into the active edit session, which the user reviews and saves through the existing save flow. ^SPEC-0100-US6-AC4
 - One control stages every browser-applicable safe repair in the current generation into a single repair review. ^SPEC-0100-US6-AC5
 - The validation refresh control keeps its position while checks run. ^SPEC-0100-US6-AC6
@@ -155,5 +155,7 @@ This spec follows the Problems experience deferred by [[notes-workspace-shell|SP
 - Keep implementation evidence and known limitations in the delivery effort.
 
 ## Change record
+
+2026-12-21: Redrawn on the Ledger. The status strip became the answer sentence, the three columns became a list with the open finding beside it, and the kinds and checks became tabs.
 
 2026-11-04: Reconciled the single success-green clean state and the visible clean-check list. Evidence: `1f1d0c9b..d91cd828` and `DESIGN.md` in [[docs/efforts/2026-11-04-15-30-workbench-design-hill-climb|Workbench design hill-climb]], opened retroactively at closure.

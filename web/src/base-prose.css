@@ -45,7 +45,6 @@
 .link-title,
 .configured-view__title-button,
 .configured-card__title,
-.search-workspace__result-link,
 .ontology-type-detail__impl-name {
   color: var(--text);
   font-weight: var(--title-weight);
@@ -53,12 +52,10 @@
   cursor: pointer;
 }
 
-:is(
-  .link-title,
-  .configured-view__title-button,
-  .configured-card__title,
-  .search-workspace__result-link
-):is(:hover, :focus-visible) {
+:is(.link-title, .configured-view__title-button, .configured-card__title):is(
+  :hover,
+  :focus-visible
+) {
   text-decoration: underline;
   text-decoration-color: var(--link-line);
   text-underline-offset: 2px;

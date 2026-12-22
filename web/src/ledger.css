@@ -137,6 +137,8 @@
 /* ---- The split ---- */
 .rz-ledger {
   position: relative;
+  /* Its layers stay below a menu that opens over it from the page's header. */
+  isolation: isolate;
   display: grid;
   flex: 1 1 0;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr) auto;

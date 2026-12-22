@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -274,7 +274,8 @@ describe("Home graph reads", () => {
         onStageOps={async () => {}}
       />,
     );
-    expect(await screen.findByRole("status")).toHaveTextContent("Not checked yet");
+    // A result still being read is not a vault that was never checked.
+    expect(await screen.findByRole("status")).toHaveTextContent("Loading the last result…");
 
     await act(async () => pendingValidation.reject(new Error("Validation transport offline")));
 
@@ -353,7 +354,8 @@ describe("Home graph reads", () => {
       />,
     );
 
-    expect(await screen.findByRole("button", { name: /specs\/demo\.md/ })).toBeVisible();
+    const finding = await screen.findByRole("article");
+    expect(within(finding).getByRole("button", { name: "specs/demo.md" })).toBeVisible();
     expect(screen.getByRole("note")).toHaveTextContent("Browser review is unavailable");
     expect(screen.getByText("rzm validate fix")).toBeVisible();
     expect(screen.getByRole("checkbox")).toBeVisible();

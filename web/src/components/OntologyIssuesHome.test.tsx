@@ -127,6 +127,11 @@ function snapshotEnvelope(): ValidateEnvelope {
   };
 }
 
+/** What validation established, apart from any list that is still loading. */
+const answer = () => document.querySelector(".rz-answer [role=status]");
+
+const leaf = () => screen.findByRole("article");
+
 describe("NotesIssuesHome", () => {
   it("keeps the selected diagnostic visible until a new generation proves it disappeared", async () => {
     const replacement = deferredReply<unknown>();
@@ -151,7 +156,7 @@ describe("NotesIssuesHome", () => {
       />,
     );
 
-    expect(await screen.findByText("Target does not exist: Missing B")).toBeVisible();
+    expect(within(await leaf()).getByText("Target does not exist: Missing B")).toBeVisible();
 
     const nextEnvelope = snapshotEnvelope();
     nextEnvelope.generation = 8;
@@ -164,7 +169,9 @@ describe("NotesIssuesHome", () => {
         onOpenNote={vi.fn()}
       />,
     );
-    expect(screen.getByText("Target does not exist: Missing B")).toBeVisible();
+    expect(within(await leaf()).getByText("Target does not exist: Missing B")).toBeVisible();
+
+    expect(screen.queryByText(/The linked issue is no longer in the results/)).toBeNull();
 
     replacement.resolve({
       generation: 8,
@@ -176,6 +183,7 @@ describe("NotesIssuesHome", () => {
     });
     expect(await screen.findByText("Missing required field: status")).toBeVisible();
     expect(screen.queryByText("Target does not exist: Missing B")).toBeNull();
+    expect(screen.getByText(/The linked issue is no longer in the results/)).toBeVisible();
   });
 
   it("uses a compact neutral clean state without empty controls", () => {
@@ -262,10 +270,10 @@ describe("NotesIssuesHome", () => {
       />,
     );
 
-    expect(screen.getByRole("status")).toHaveTextContent("Checking vault");
+    expect(answer()).toHaveTextContent("Checking vault");
     expect(screen.getByText("Showing the last published result while checks run.")).toBeVisible();
     expect(screen.getByRole("heading", { name: "Problems" })).toBeVisible();
-    expect(screen.getByText("2 issues in 2 files")).toBeVisible();
+    expect(answer()).toHaveTextContent("The last result has 2 issues in 2 files.");
 
     rerender(
       <NotesIssuesHome
@@ -278,13 +286,13 @@ describe("NotesIssuesHome", () => {
         onOpenNote={vi.fn()}
       />,
     );
-    expect(screen.getByRole("status")).toHaveTextContent("Refresh failed");
+    expect(answer()).toHaveTextContent("Refresh failed");
     expect(screen.getByText("Network unavailable")).toBeVisible();
     expect(screen.getByRole("heading", { name: "Problems" })).toBeVisible();
-    expect(screen.getByText("2 issues in 2 files")).toBeVisible();
+    expect(answer()).toHaveTextContent("The last result has 2 issues in 2 files.");
   });
 
-  it("lists kinds from the grouped read, filters, switches to files, and opens detail", async () => {
+  it("groups findings by file, opens the selected one, and filters both lists", async () => {
     const linkGroup = {
       check: "broken_links",
       code: "broken_link",
@@ -335,53 +343,49 @@ describe("NotesIssuesHome", () => {
       />,
     );
 
-    const kinds = screen.getByRole("group", { name: "Issue kinds" });
-    expect(
-      await within(kinds).findByRole("button", { name: /^Broken link, .*, 2 issues$/ }),
-    ).toBeVisible();
-    expect(
-      within(kinds).getByRole("button", { name: /^Missing required field, .*, 1 issue$/ }),
-    ).toBeVisible();
-    fireEvent.click(
-      within(screen.getByRole("group", { name: "Issue list" })).getByRole("button", {
-        name: /docs\/two\.md/,
-      }),
-    );
-    fireEvent.click(
-      within(screen.getByRole("article", { name: "Issue detail" })).getByRole("button", {
-        name: /Open at issue/i,
-      }),
-    );
+    const findings = await screen.findByRole("table", { name: "Findings" });
+
+    const bands = () =>
+      within(findings)
+        .getAllByRole("heading", { level: 2 })
+        .map((band) => band.textContent);
+
+    // A file's finding count shows when there is more than one.
+    await waitFor(() => expect(bands()).toEqual(["one.md 2", "two.md "]));
+    fireEvent.click(within(findings).getByText("Target does not exist: Missing B"));
+    const detail = await screen.findByRole("article", { name: "Broken link" });
+    fireEvent.click(within(detail).getByRole("button", { name: /Open at issue/i }));
     expect(open).toHaveBeenCalledWith("docs/two.md#issue:node=REQ-2");
+
+    fireEvent.click(screen.getByRole("tab", { name: "By kind" }));
+
+    const kinds = () =>
+      [...screen.getByRole("table", { name: "Issue kinds" }).querySelectorAll("[data-row]")].map(
+        (row) => [...row.querySelectorAll("[role=cell]")].map((cell) => cell.textContent).join("|"),
+      );
+
+    await waitFor(() =>
+      expect(kinds()).toEqual([
+        "|Broken link|Broken links||2",
+        "|Missing required field|Ontology||1",
+      ]),
+    );
 
     fireEvent.change(screen.getByPlaceholderText("Search issues…"), {
       target: { value: "status" },
     });
-    expect(
-      await within(kinds).findByRole("button", { name: /^Missing required field, .*, 1 issue$/ }),
-    ).toBeVisible();
-    await waitFor(() =>
-      expect(within(kinds).queryByRole("button", { name: /^Broken link/ })).toBeNull(),
-    );
+    await waitFor(() => expect(kinds()).toEqual(["|Missing required field|Ontology||1"]));
     expect(
       http
         .requests("POST", "/api/v1/validation/groups")
         .some((request) => JSON.parse(request.body || "{}").filter?.text === "status"),
     ).toBe(true);
+    expect(answer()).toHaveTextContent("1 of 3 issues matches “status”.");
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-
-    fireEvent.click(screen.getByRole("button", { name: "By file" }));
-
-    const firstFile = (await screen.findByText("one.md", { selector: "summary span" })).closest(
-      "details",
-    );
-
-    expect(within(firstFile!).getAllByRole("button")).toHaveLength(2);
-    // A file with a single issue collapses to one row instead of a group.
-    expect(screen.getByRole("button", { name: /docs\/two\.md\s*Broken link/ })).toBeVisible();
+    await waitFor(() => expect(kinds()).toHaveLength(2));
   });
 
-  it("keeps the issue list to one Tab stop that follows arrow keys", async () => {
+  it("opens the first finding and follows the arrow keys", async () => {
     http.on("GET", "/api/v1/validation/diagnostics", () =>
       jsonReply({
         generation: 7,
@@ -403,16 +407,17 @@ describe("NotesIssuesHome", () => {
       />,
     );
 
-    const list = await screen.findByRole("group", { name: "Issue list" });
-    const rows = () => [...list.querySelectorAll<HTMLButtonElement>("[data-issue-key]")];
-    await waitFor(() => expect(rows()).toHaveLength(3));
-    const tabbable = () => rows().filter((row) => row.tabIndex === 0);
+    const list = await screen.findByRole("table", { name: "Findings" });
+    await waitFor(() => expect(list.querySelectorAll("[data-row]")).toHaveLength(3));
 
-    expect(tabbable()).toEqual([rows()[0]]);
-    rows()[0].focus();
-    fireEvent.keyDown(rows()[0], { key: "ArrowDown" });
-    await waitFor(() => expect(rows()[1]).toHaveFocus());
-    expect(tabbable()).toEqual([rows()[1]]);
+    const position = async () =>
+      within(await leaf()).getByRole("navigation", { name: "Issue navigation" }).textContent;
+
+    expect(await position()).toBe("1 / 3");
+    list.querySelector<HTMLElement>("[data-row] button, [data-row] a")!.focus();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    await waitFor(async () => expect(await position()).toBe("2 / 3"));
+    expect(document.activeElement?.closest("[data-row]")).toHaveAttribute("data-row", "issue-3");
   });
 
   it("loads generation-bound pages and exposes check details", async () => {
@@ -450,12 +455,12 @@ describe("NotesIssuesHome", () => {
     renderWithQueryClient(
       <NotesIssuesHome validationEnvelope={snapshotEnvelope()} onOpenNote={vi.fn()} />,
     );
-    expect(
-      await screen.findByRole("button", { name: /docs\/one\.md\s*Broken link/ }),
-    ).toBeVisible();
-    fireEvent.click(screen.getByText("Check details"));
-    expect(screen.getByText("default")).toBeVisible();
-    expect(screen.getAllByText("Completed")).toHaveLength(2);
+    expect(await screen.findByRole("article", { name: "Broken link" })).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "Checks" }));
+    const checks = screen.getByRole("table", { name: "Checks that ran" });
+    expect(within(checks).getAllByText("1 issue")).toHaveLength(2);
+    expect(within(await leaf()).getByText("Completed")).toBeVisible();
+    expect(within(await leaf()).getByText("Default")).toBeVisible();
   });
 
   it("shows repair membership once and preserves selection after staging fails", async () => {
@@ -605,6 +610,30 @@ describe("NotesIssuesHome", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: /Use this target/ }));
     fireEvent.click(save);
     expect(await screen.findByText(/Saved 2 of 2 planned file changes/)).toBeVisible();
+  });
+
+  it("keeps a page of one type with no issues about that type", async () => {
+    const onShowAll = vi.fn();
+    const scope = { kind: "type", key: "Meeting" } as const;
+    const envelope = snapshotEnvelope();
+    envelope.snapshot!.actions![0].safety = "safe";
+    http.on("POST", "/api/v1/validation/summaries", emptyValidationSummariesReply);
+    renderWithQueryClient(
+      <NotesIssuesHome
+        validationEnvelope={envelope}
+        scope={scope}
+        onShowAll={onShowAll}
+        onOpenNote={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByText("No issues in this result")).toBeVisible();
+    expect(answer()).toHaveTextContent("No issues for type Meeting.");
+    // The vault's own checks and fixes belong to the page that shows the whole vault.
+    expect(screen.queryByRole("table", { name: "Checks that ran" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Stage|Select) \d+/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show all 2 in the vault" }));
+    expect(onShowAll).toHaveBeenCalledOnce();
   });
 
   it("does not present filtered-empty as clean", async () => {

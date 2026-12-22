@@ -73,17 +73,47 @@ export function searchTabLabel(query: string, filters?: Partial<SearchFilters>):
   return filters?.folder ? folderLabel(filters.folder) : "Search";
 }
 
-export function useSearchScrollRestoration(tab: SearchTab, active: boolean, ready: boolean) {
-  const scrollRef = useRef<HTMLElement>(null);
+/** The list a search page scrolls, which the Ledger draws inside it. */
+export const resultList = (page: HTMLElement | null) =>
+  page?.querySelector<HTMLElement>(".rz-sheet") ?? null;
 
-  const restoreScroll = useEffectEvent(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = tab.scrollTop;
-  });
+export function useSearchScrollRestoration(tab: SearchTab, active: boolean, ready: boolean) {
+  const pageRef = useRef<HTMLElement>(null);
+  const savedTop = useEffectEvent(() => tab.scrollTop);
 
   // Restore on activation or refinement, after content loads. Scroll events only save
   // position: replaying them can rewind native scrolling before React catches up.
   useLayoutEffect(() => {
-    if (active && ready) restoreScroll();
+    const list = resultList(pageRef.current);
+
+    if (!active || !ready || !list) return;
+    const top = savedTop();
+
+    const reach = () => {
+      list.scrollTop = top;
+
+      return Math.abs(list.scrollTop - top) < 2;
+    };
+
+    if (reach()) return;
+
+    // The Ledger draws rows after the data arrives, and a long list as it scrolls, so keep
+    // going as it grows until the place is there or the reader moves the list themselves.
+    const observer = new ResizeObserver(() => {
+      if (reach()) stop();
+    });
+
+    const stop = () => {
+      observer.disconnect();
+
+      for (const type of READER_MOVES) list.removeEventListener(type, stop);
+    };
+
+    for (const type of READER_MOVES) list.addEventListener(type, stop, { passive: true });
+
+    for (const child of list.children) observer.observe(child);
+
+    return stop;
   }, [
     active,
     ready,
@@ -94,5 +124,7 @@ export function useSearchScrollRestoration(tab: SearchTab, active: boolean, read
     tab.filters.scope,
   ]);
 
-  return scrollRef;
+  return pageRef;
 }
+
+const READER_MOVES = ["wheel", "touchmove", "pointerdown", "keydown"] as const;

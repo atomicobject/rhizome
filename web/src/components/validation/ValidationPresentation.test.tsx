@@ -2,8 +2,9 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ValidateEnvelope } from "../../api/types";
+import { ChecksLedger } from "./ChecksLedger";
+import { ProblemsAnswer } from "./ProblemsAnswer";
 import { ValidationIssueBadge } from "./ValidationIssueBadge";
-import { ValidationStatusStrip } from "./ValidationStatusStrip";
 
 const envelope: ValidateEnvelope = {
   status: "ok",
@@ -52,12 +53,33 @@ describe("validation presentation", () => {
   });
 
   it("discloses scope and blocked checks without relying on color", () => {
-    render(<ValidationStatusStrip envelope={envelope} />);
+    render(
+      <ChecksLedger
+        answer={
+          <ProblemsAnswer
+            envelope={envelope}
+            issues={1}
+            files={1}
+            kinds={[]}
+            onClearFilters={vi.fn()}
+            onRefresh={vi.fn()}
+            refreshing={false}
+          />
+        }
+        snapshot={envelope.snapshot!}
+        kinds={[]}
+        onShowFindings={vi.fn()}
+        onShowKind={vi.fn()}
+      />,
+    );
     expect(screen.getByRole("status")).toHaveTextContent("Validation incomplete");
-    fireEvent.click(screen.getByText("Check details"));
-    expect(screen.getByText("default")).toBeVisible();
-    expect(screen.getByText("Blocked")).toBeVisible();
-    expect(screen.getByText("Index unavailable")).toBeVisible();
+
+    // The check that did not finish opens first, and its count is not shown as a zero.
+    const leaf = screen.getByRole("article", { name: "Broken links" });
+    expect(leaf).toHaveTextContent("Blocked");
+    expect(leaf).toHaveTextContent("Index unavailable");
+    expect(leaf).toHaveTextContent("ScopeDefault");
+    expect(leaf).not.toHaveTextContent("Issues0");
   });
 
   it("makes a scoped count actionable", () => {

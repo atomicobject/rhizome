@@ -62,7 +62,7 @@ test("production validation publishes coherent scoped diagnostics", async ({ pag
   });
   await page.goto("/notes/issues");
   await expect(page.getByRole("region", { name: "Problems", exact: true })).toBeVisible();
-  await expect(page.locator(".validation-status-strip__summary")).not.toHaveText(/Not checked yet/);
+  await expect(page.locator(".rz-answer")).toContainText(/No issues|\d+ issues?/);
   await page.screenshot({ path: test.info().outputPath("validation-production.png") });
 
   const metrics = await page.evaluate(() => {
@@ -108,48 +108,37 @@ test("clean, stale, and failed validation stay calm and distinct at both desktop
     await page.setViewportSize({ width, height: width === 1440 ? 900 : 768 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/notes/issues");
-    await expect(
-      page.locator(".validation-status-strip").getByText("No issues", { exact: true }),
-    ).toBeVisible();
+    const answer = page.locator(".rz-answer");
+    await expect(answer).toContainText("No issues in 1 check");
+    await expect(answer.getByText("Passed", { exact: true })).toBeAttached();
     await expect(page.getByText("Needs attention", { exact: true })).toHaveCount(0);
-    await expect(page.getByPlaceholder("Search issues…")).toHaveCount(0);
+    await expect(page.getByRole("searchbox", { name: "Search issues" })).toHaveCount(0);
     await expect(page.getByRole("region", { name: "Note list", exact: true })).toHaveCount(0);
-    await expect(page.locator(".validation-status-strip--danger")).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
-    const header = await page.locator(".problems-workspace__header").boundingBox();
+    const header = await page.locator(".problems-workspace .view-header").boundingBox();
     const panel = await page.locator(".problems-workspace").boundingBox();
-    const strip = await page.locator(".validation-status-strip").boundingBox();
-    const checks = await page.locator(".validation-checks").boundingBox();
+    const sentence = await answer.locator("p").first().boundingBox();
+    const check = page.locator("[data-row]").filter({ hasText: "Broken links" });
+    const name = await check.locator(".rz-row-title").boundingBox();
 
-    // The header line runs edge to edge; what is under it shares one column.
+    // The header line runs edge to edge; the answer and the checks under it share one column.
     expect(header?.x).toBe(panel?.x);
     expect(header?.width).toBe(panel?.width);
-    expect(strip && strip.width).toBeLessThanOrEqual(1320);
-    expect(checks?.x).toBe(strip?.x);
-    expect(checks?.width).toBe(strip?.width);
-    const name = await page.locator(".validation-checks__list strong").first().boundingBox();
-
-    expect(name?.width).toBe(160);
-    expect(name?.height).toBe(34);
-    await expect(page.locator(".validation-checks__list strong").first()).toHaveCSS(
-      "font-size",
-      "14px",
-    );
-    await expect(page.locator(".validation-checks__result").first()).toHaveCSS("font-size", "13px");
+    expect(name?.x).toBe(sentence?.x);
+    await expect(check.locator(".rz-row-title")).toHaveCSS("font-size", "14px");
     await page.screenshot({ path: test.info().outputPath(`validation-clean-${width}.png`) });
   }
 
   state = { ...state, health: "stale" };
   await page.reload();
-  await expect(page.getByText("Results are out of date", { exact: true })).toBeVisible();
-  await expect(
-    page.locator(".validation-status-strip").getByText("No issues", { exact: true }),
-  ).toHaveCount(0);
+  await expect(page.locator(".rz-answer")).toContainText("Results are out of date");
+  await expect(page.locator(".rz-answer")).not.toContainText("No issues");
   state = { ...state, status: "error", health: "failed", error: "Fixture refresh unavailable" };
   await page.reload();
-  await expect(page.getByText("Refresh failed", { exact: true })).toBeVisible();
+  await expect(page.locator(".rz-answer")).toContainText("Refresh failed");
+  await expect(page.locator(".rz-answer")).not.toContainText("No issues");
   await expect(page.getByText("Fixture refresh unavailable", { exact: true })).toBeVisible();
 });
 
@@ -197,31 +186,32 @@ test("501 diagnostics remain reachable and filtered-empty is not clean", async (
     });
   });
   await page.goto("/notes/issues");
-  await expect(page.locator("[data-issue-key]")).toHaveCount(100);
+  const issueRows = page.locator('[data-row^="fixture-"]');
+  const last = page.locator('[data-row="fixture-500"]');
+  const leaf = page.getByRole("article");
+  await expect(issueRows.first()).toBeVisible();
+  await expect(leaf).toContainText("Missing target 0");
 
-  for (const count of [200, 300, 400, 500, 501]) {
-    await page.getByRole("button", { name: /^Load more/ }).click();
-    await expect(page.locator("[data-issue-key]")).toHaveCount(count);
-  }
+  // Reaching the end of the list reads the next page, until there is none.
+  await expect(async () => {
+    await page.locator(".rz-sheet").evaluate((list) => list.scrollTo(0, list.scrollHeight));
+    await expect(last).toBeAttached({ timeout: 100 });
+  }).toPass();
+  await expect(issueRows).toHaveCount(501);
 
-  const last = page.locator('[data-issue-key="fixture-500"]');
-  await last.click();
-  await expect(page.getByRole("article", { name: "Issue detail" })).toContainText(
-    "Missing target 500",
-  );
+  await last.getByRole("button", { name: "missing-500", exact: false }).first().click();
+  await expect(leaf).toContainText("Missing target 500");
   await page.getByRole("button", { name: "Previous issue", exact: true }).click();
-  await expect(page.getByRole("article", { name: "Issue detail" })).toContainText(
-    "Missing target 499",
-  );
-  await page.getByRole("button", { name: "Previous issue", exact: true }).press("Escape");
-  await expect(page.locator('[data-issue-key="fixture-499"]')).toBeFocused();
-  await page.getByPlaceholder("Search issues…").fill("no match");
+  await expect(leaf).toContainText("Missing target 499");
+  await page.keyboard.press("/");
+  const find = page.getByRole("searchbox", { name: "Search issues" });
+  await find.focus();
+  await find.fill("no match");
   await expect(page.getByText("No issues match these filters.", { exact: true })).toBeVisible();
-  await expect(
-    page.locator(".validation-status-strip").getByText("No issues", { exact: true }),
-  ).toHaveCount(0);
+  await expect(page.locator(".rz-answer")).toContainText("0 of 501 issues match “no match”");
   await page.getByRole("button", { name: "Clear filters", exact: true }).click();
-  await expect(page.locator("[data-issue-key]")).toHaveCount(501);
+  await expect(issueRows.first()).toBeVisible();
+  await expect(page.locator(".rz-answer")).toContainText("501 issues");
 });
 
 test("filesystem changes refresh Problems and manual refresh publishes another generation", async ({
@@ -256,9 +246,10 @@ test("filesystem changes refresh Problems and manual refresh publishes another g
         { timeout: 30000 },
       )
       .toBe(true);
-    await page.getByPlaceholder("Search issues…").fill(missing);
-    await expect(page.locator("[data-issue-key]")).toHaveCount(1);
-    await page.getByPlaceholder("Search issues…").fill("");
+    const find = page.getByRole("searchbox", { name: "Search issues" });
+    await find.fill(missing);
+    await expect(page.locator("[data-row]").filter({ hasText: missing })).toHaveCount(1);
+    await find.fill("");
     const current: ValidateEnvelope = await (await request.get("/api/v2/validate")).json();
 
     const accepted = page.waitForResponse(
@@ -300,7 +291,9 @@ test("filesystem changes refresh Problems and manual refresh publishes another g
   }
 });
 
-test("narrow Problems panels fold the kind column into a select", async ({ page }) => {
+test("narrow Problems panels put an issue on its own page, and keep the kinds in reach", async ({
+  page,
+}) => {
   const variants = [
     { key: "prep", label: "Prep note for Mike", count: 3 },
     { key: "postcard", label: "Postcard, 2026-11-02", count: 2 },
@@ -344,46 +337,38 @@ test("narrow Problems panels fold the kind column into a select", async ({ page 
     }),
   );
 
-  const kinds = page.getByRole("group", { name: "Issue kinds" });
-  const kindSelect = page.getByRole("combobox", { name: "Issue kind" });
-  const detail = page.getByRole("article", { name: "Issue detail" });
+  const issueRows = page.locator('[data-row^="prep-"], [data-row^="postcard-"]');
+  const leaf = page.getByRole("article");
 
-  // Medium: findings beside detail, kind chosen from the header.
-  await page.setViewportSize({ width: 1024, height: 768 });
+  // Wide enough for both: the first issue is open beside the list.
+  await page.setViewportSize({ width: 1440, height: 768 });
   await page.goto("/notes/issues");
-  await expect(page.locator("[data-issue-key]")).toHaveCount(5);
-  await expect(kinds).toBeHidden();
-  await expect(kindSelect).toBeVisible();
-  await expect(detail).toBeVisible();
-  // Under All issues a row leads with its kind; within one kind, only its target.
-  await expect(page.locator(".problems-row__detail").first()).toHaveText(
-    "Broken note link [[Prep note for Mike]]",
-  );
+  await expect(issueRows).toHaveCount(5);
+  await expect(leaf).toContainText("Prep note for Mike");
+  // A row leads with what is wrong and names its kind in the next column.
+  await expect(issueRows.first()).toContainText("[[Prep note for Mike]]");
+  await expect(issueRows.first()).toContainText("Broken note link");
 
-  const firstRow = page.locator("[data-issue-key]").first();
-
-  const color = (selector: string) =>
-    firstRow.locator(selector).evaluate((element) => getComputedStyle(element).color);
-
-  expect(await color(".problems-row__summary")).not.toBe(await color(".problems-row__kind"));
-
-  // Narrow: one column; the list gives way to the chosen issue's detail.
+  // Narrow: one column; the list gives way to the chosen issue.
   await page.setViewportSize({ width: 520, height: 768 });
-  await kindSelect.selectOption({ label: " Postcard, 2026-11-02 (2)" });
-  await expect(page.locator("[data-issue-key]")).toHaveCount(2);
-  await expect(page.locator(".problems-row__detail").first()).toHaveText(
-    "[[Postcard, 2026-11-02]]",
-  );
-  await expect(detail).toBeHidden();
-  await page.locator('[data-issue-key="postcard-1"]').click();
-  await expect(detail).toContainText("Missing Postcard, 2026-11-02");
-  await expect(page.locator("[data-issue-key]").first()).toBeHidden();
-  await page.getByRole("button", { name: "← Issue list" }).click();
-  await expect(page.locator('[data-issue-key="postcard-1"]')).toBeVisible();
+  await expect(leaf).toBeHidden();
+  await page.getByRole("tab", { name: "By kind" }).click();
+  await page.getByRole("button", { name: "Postcard, 2026-11-02" }).click();
+  await expect(leaf).toContainText("Postcard, 2026-11-02");
+  await page.getByRole("button", { name: "Back to list" }).click();
+  await page.getByRole("tab", { name: "By file" }).click();
 
-  // The status strip keeps its wrapped rows clear of the toolbar.
-  const strip = await page.locator(".validation-status-strip").boundingBox();
-  const toolbar = await page.locator(".problems-toolbar").boundingBox();
-  expect(strip && toolbar && strip.y + strip.height <= toolbar.y).toBe(true);
+  await page.getByRole("button", { name: /^Filter/ }).click();
+  await page
+    .getByRole("combobox", { name: "Issue kind" })
+    .selectOption({ label: "\u2003Postcard, 2026-11-02 (2)" });
+  await page.keyboard.press("Escape");
+  await expect(issueRows).toHaveCount(2);
+  const chosen = page.locator('[data-row="postcard-1"]');
+  await chosen.locator(".rz-row-title").click();
+  await expect(leaf).toContainText("Missing Postcard, 2026-11-02");
+  await expect(chosen).toBeHidden();
+  await page.getByRole("button", { name: "Back to list" }).click();
+  await expect(chosen).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

@@ -16,7 +16,8 @@ const HIGHLIGHT_LANGS = new Map<string, string>([
   ["rust", "rust"],
 ]);
 
-function fencedCodeMarkdown(content: string, lang?: string) {
+/** Source as a fenced block, highlighted when `lang`, as the server names it, is one we colour. */
+export function sourceMarkdown(content: string, lang = "") {
   const longestFence = Math.max(
     2,
     ...Array.from(content.matchAll(/`+/g), (match) => match[0].length),
@@ -24,7 +25,7 @@ function fencedCodeMarkdown(content: string, lang?: string) {
 
   const fence = "`".repeat(longestFence + 1);
 
-  return `${fence}${lang || ""}\n${content}\n${fence}`;
+  return `${fence}${HIGHLIGHT_LANGS.get(lang) ?? ""}\n${content}\n${fence}`;
 }
 
 function getFileName(path: string) {
@@ -115,9 +116,8 @@ export function FilePanel({
 
   const codeMarkdown = useMemo(() => {
     if (!file || !textFile) return "";
-    const lang = file.lang ? HIGHLIGHT_LANGS.get(file.lang) : undefined;
 
-    return fencedCodeMarkdown(file.content || "", lang);
+    return sourceMarkdown(file.content || "", file.lang);
   }, [file, textFile]);
 
   const codeLines = textFile ? (file?.content || "").split("\n") : [];
