@@ -336,6 +336,9 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 	if err != nil {
 		return nil, err
 	}
+	if externalTypes.err != nil {
+		return nil, externalTypes.err
+	}
 	catalog := catalogNodeWitnesses(catalogReadModel.Nodes)
 	fieldCatalog := catalogFieldWitnesses(catalogReadModel.FieldValues)
 	for _, result := range results {

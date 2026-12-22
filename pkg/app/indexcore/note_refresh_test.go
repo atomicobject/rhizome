@@ -262,6 +262,57 @@ type Row @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["model/*.yaml"]
 	}
 }
 
+// Editing a heading can turn the text under it into a typed section, whose
+// links then become relations to notes the edit never touched.
+func TestActivatedSectionRelationsMatchFreshRebuild(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ name, decision, before, after string }{
+		{"heading activates a Markdown link", "# Decision\n", "# Spec\n\n## Other\n\nSee [Decision](decision.md).\n", "# Spec\n\n## Requirements\n\nSee [Decision](decision.md).\n"},
+		{"heading activates a link to a referencing note", "---\nspec: target\n---\n# Decision\n", "# Spec\n\n## Other\n\nSee [Decision](decision.md).\n", "# Spec\n\n## Requirements\n\nSee [Decision](decision.md).\n"},
+		{"heading activates an item's plain link field", "# Decision\n", "# Spec\n\n## Other\n\n### Story\n\nowner:: decision\n^s1\n", "# Spec\n\n## Requirements\n\n### Story\n\nowner:: decision\n^s1\n"},
+		{"body adds a Markdown link", "# Decision\n", "# Spec\n\n## Requirements\n\nNone.\n", "# Spec\n\n## Requirements\n\nSee [Decision](decision.md).\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f, fresh := newFixture(t), newFixture(t)
+			for _, fx := range []*fixture{f, fresh} {
+				writeFixtureNote(t, fx, ".rhizome/ontology/schema.graphql", `
+type Spec @node(paths: ["notes/target.md"]) {
+  title: String
+  requirements: Requirements @contains(level: H2, heading: "Requirements")
+}
+type Requirements implements Section {
+  decisions: [Decision!] @neighbors(direction: OUTBOUND, type: "Decision", scope: SUBTREE)
+  stories: [Story!] @contains(level: H3)
+}
+type Story implements Section @node(locator: EMBEDDED) {
+  owner: Decision @link
+}
+type Decision @node(paths: ["notes/decision.md"]) {
+  title: String
+  spec: Spec @link
+}
+`)
+				writeFixtureNote(t, fx, "notes/decision.md", tt.decision)
+			}
+			writeFixtureNote(t, f, "notes/target.md", tt.before)
+			f.publish(t, f.request)
+			scoped := f.request
+			scoped.Paths = []paths.RelPath{"notes/target.md"}
+			writeFixtureNote(t, f, "notes/target.md", tt.after)
+			require.False(t, f.publish(t, scoped).FullDiscovery)
+			writeFixtureNote(t, fresh, "notes/target.md", tt.after)
+			fresh.publish(t, fresh.request)
+			requireSamePublishedStructure(t, f, fresh)
+			edges, err := fresh.store.OntologyEdgesForPaths(t.Context(), []string{"notes/target.md"}, false, "", 0)
+			require.NoError(t, err)
+			require.True(t, slices.ContainsFunc(edges, func(e sqlite.OntologyEdgeRow) bool {
+				return e.SrcPath == "notes/target.md" && e.DstPath == "notes/decision.md"
+			}), "a fresh build must have the relation; have %v", edges)
+		})
+	}
+}
+
 // Positional records are numbered across every host file, so a link that makes
 // one host's backlinks stale must rebind them all.
 func TestLinkToRecordHostKeepsRecordNumbering(t *testing.T) {
@@ -563,6 +614,9 @@ func requireSamePublishedStructure(t *testing.T, incremental, fresh *fixture) {
 		require.NoError(t, err)
 		v.MetadataState.LoadedAt, v.SchemaState.LoadedAt = 0, 0
 		v.MetadataState.NotesHash, v.SchemaState.NotesHash = "", ""
+		if v.SchemaState.ErrorJSON == "null" { // no issues, as is the "[]" left once an issue clears
+			v.SchemaState.ErrorJSON = "[]"
+		}
 		for i := range v.Metadata {
 			row := &v.Metadata[i]
 			row.NoteID, row.IndexedAt, row.Mtime, row.Projection.UpdatedAt = 0, 0, 0, 0
