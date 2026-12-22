@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.59.0
   channel: dev
-  commit: 9ea872c98
+  commit: a7f4b176f
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -36,7 +36,7 @@ written:
   .agents/skills/rhizome/references/custom-views/experience-design.md: be564f56fca3bc4a
   .agents/skills/rhizome/references/custom-views/experiences.md: 4610cc23da10d8ee
   .agents/skills/rhizome/references/custom-views/kit-api.md: f4c902dea8749fd1
-  .agents/skills/rhizome/references/custom-views/ledger.md: 5f8f2c6393190b50
+  .agents/skills/rhizome/references/custom-views/ledger.md: 85ed698d5ba94804
   .agents/skills/rhizome/references/custom-views/module-example.md: 0bcc51feb1c7416c
   .agents/skills/rhizome/references/custom-views/mounted-example.md: 83539fcb248d5f19
   .agents/skills/rhizome/references/customization.md: 2b50c719473c50eb
@@ -93,7 +93,7 @@ written:
   .claude/skills/rhizome/references/custom-views/experience-design.md: be564f56fca3bc4a
   .claude/skills/rhizome/references/custom-views/experiences.md: 4610cc23da10d8ee
   .claude/skills/rhizome/references/custom-views/kit-api.md: f4c902dea8749fd1
-  .claude/skills/rhizome/references/custom-views/ledger.md: 5f8f2c6393190b50
+  .claude/skills/rhizome/references/custom-views/ledger.md: 85ed698d5ba94804
   .claude/skills/rhizome/references/custom-views/module-example.md: 0bcc51feb1c7416c
   .claude/skills/rhizome/references/custom-views/mounted-example.md: 83539fcb248d5f19
   .claude/skills/rhizome/references/customization.md: 2b50c719473c50eb
