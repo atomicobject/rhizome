@@ -60,6 +60,8 @@
   text-align: start;
   white-space: nowrap;
   cursor: pointer;
+  /* Focus lands on the first item, and brings the whole menu into view with it. */
+  scroll-margin-block: 40px;
 }
 
 /* The checked item is every button's default. */
@@ -97,10 +99,14 @@
   font: 400 var(--fs-xs) / 1.5 var(--font-mono);
 }
 
-/* The request's menu opens upward from the foot, and what happened floats over it. */
+/* The menu ends where its button does, and what happened floats beside it. Both open downward,
+   and upward only from a leaf's foot, which has nothing under it. */
 .rz-leaf-ask .rz-split-menu {
-  inset-block: auto calc(100% + 8px);
   inset-inline: auto 0;
+}
+
+.rz-leaf-foot .rz-leaf-ask .rz-split-menu {
+  inset-block: auto calc(100% + 8px);
 }
 
 .rz-leaf-ask .rz-request {
@@ -120,8 +126,9 @@
 
 .rz-leaf-ask .rz-request > :is(.rz-request-note, .rz-request-manual) {
   position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
   right: 0;
-  bottom: calc(100% + 12px);
   width: max-content;
   max-width: 300px;
   padding: 7px 10px;
@@ -132,5 +139,15 @@
 }
 
 .rz-leaf-ask .rz-request > .rz-request-manual {
+  top: calc(100% + 48px);
+}
+
+.rz-leaf-foot .rz-leaf-ask .rz-request > .rz-request-note {
+  top: auto;
+  bottom: calc(100% + 12px);
+}
+
+.rz-leaf-foot .rz-leaf-ask .rz-request > .rz-request-manual {
+  top: auto;
   bottom: calc(100% + 56px);
 }
