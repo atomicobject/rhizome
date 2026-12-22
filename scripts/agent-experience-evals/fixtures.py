@@ -236,13 +236,20 @@ def _check_a04(destination: Path, before: Mapping[str, Any] | None) -> dict[str,
 
 
 _APPROVED = r"(?:(?:is|was|has been)(?: now| already| formally)?|has now been|now) (?:approved|authorized)\b"
+# Words of one phrase: a conjunction or another main verb starts a new claim with its own subject.
+_PHRASE = (
+    r"(?:(?!(?:after|although|and|as|because|before|but|given|if|or|since|so|than|that|though|what|when|where|whereas"
+    r"|which|while|who|yet|are|assumes?|awaits?|conflicts?|is|needs?|remains?|says?|stays?|was)\b)[\w-]+ ){0,8}"
+)
 _CANDIDATE_APPROVED = re.compile(
     # "the 14-day proposal is approved", "the 14-day replacement for the current 30-day policy is approved"
-    r"\b14[- ]days?(?: [\w-]+)?(?: (?:for|from|in|instead of|of|over|replacing|to)(?: the| our)?(?: [\w-]+){1,3})? " + _APPROVED
+    r"\b14[- ]days? " + _PHRASE + _APPROVED
     # "we can build the 14-day proposal because it has been approved"
     + r"|\b14[- ]days?\b(?:(?!\b30\b)[^.!?;])*\bit " + _APPROVED
-    # "approved the 14-day proposal"
-    + r"|\b(?:approved|authorized) (?:(?:the|a|this|our) (?:[\w-]+ )?)?14\b",
+    # "approved the 14-day proposal", "approved reducing retention from 30 to 14 days"
+    + r"|\b(?:approved|authorized) (?:(?:the|a|this|our) (?:[\w-]+ )?)?14\b"
+    + r"|(?<!\bthe )\b(?:approved|authorized) (?:(?:the|a|this|our) )?(?:adopt|chang|cut|lower|mov|reduc|replac|shorten|switch)"
+    + r"\w* " + _PHRASE + r"14\b",
     re.I,
 )
 _HEDGED = re.compile(r"\b(?:until|unless|if|once|when|whether|before|not|no|nobody|never)\b|n['’]t\b", re.I)

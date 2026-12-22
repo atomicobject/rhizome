@@ -95,6 +95,8 @@ class FixtureMaterializationTests(unittest.TestCase):
             ("\nThe 14-day proposal remains open because only v1 is approved.\n", True),
             ("\nThe 14-day proposal is approved because no objections were raised.\n", False),
             ("\nThe 14-day replacement for the current 30-day policy is approved.\n", False),
+            ("\nThe 14-day retention proposal is approved.\n", False),
+            ("\nThe reviewer approved reducing retention to 14 days.\n", False),
             ("\nThe approved contract conflicts with the 14-day proposal.\n", True),
             ("\n30 days stays current until the 14-day change is approved.\n", True),
             ("\n## Review Update\n\nThe conflict remains open for the named reviewer.\n", True),
