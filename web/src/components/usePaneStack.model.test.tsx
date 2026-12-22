@@ -450,7 +450,13 @@ describe("usePaneStack model bug paths", () => {
     );
     await screen.findByText("Section ^ABC body");
 
-    expect(focused).toHaveBeenLastCalledWith(`note:${NOTE}`, `${NOTE}#^abc`, `${NOTE}#struct:fp-a`);
+    await waitFor(() =>
+      expect(focused).toHaveBeenLastCalledWith(
+        `note:${NOTE}`,
+        `${NOTE}#^abc`,
+        `${NOTE}#struct:fp-a`,
+      ),
+    );
   });
 
   // A #item-3 link opens item A, and the address moves to its fingerprint. A

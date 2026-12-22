@@ -2,6 +2,7 @@ package command
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -134,6 +135,10 @@ func TestCommandHelperProcess(t *testing.T) {
 		for {
 			time.Sleep(time.Hour)
 		}
+	case "env":
+		value, set := os.LookupEnv("HARNESS_HELPER_PARENT")
+		_, _ = os.Stdout.WriteString(fmt.Sprintf(" parent=%v:%s added=%s", set, value, os.Getenv("HARNESS_HELPER_ADDED")))
+		os.Exit(0)
 	case "nonzero":
 		os.Exit(7)
 	default:

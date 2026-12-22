@@ -15,7 +15,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/paths"
 	sqlite "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/notediscovery"
-	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
 const maxInPlaceRefreshBatch = 64
@@ -169,16 +168,6 @@ func fragmentTargets(rows []sqlite.NoteFragmentTargetRow) map[string][]string {
 		sort.Strings(targets)
 	}
 	return out
-}
-
-func (r inPlaceRefresh) syncOntology(ctx context.Context, request Request, d Discovery, store *sqlite.Store, queue ontology.DeltaWriteQueue, changed, deleted []string) (*ontology.SyncResult, error) {
-	if len(r.paths) > 0 && slices.Equal(changed, r.paths) && len(deleted) == 0 {
-		return ontology.SyncPublishedNoteEdits(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, queue, r.paths, r.relinked)
-	}
-	return ontology.SyncPublishedPathsWithOptions(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, queue, changed, deleted, ontology.SyncOptions{
-		RetiredRoots: d.retiredOntologyRoots(),
-		ForceRebind:  d.Recovery,
-	})
 }
 
 // reportReferencingNotes adds the notes that link to or from a redisplayed

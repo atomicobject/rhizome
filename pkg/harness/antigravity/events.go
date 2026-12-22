@@ -25,9 +25,13 @@ func (s *session) handleUpdate(raw json.RawMessage) {
 		s.deliverCommands(update.AvailableCommands)
 		return
 	}
+	if update.SessionUpdate == "usage_update" {
+		s.endReply()
+	}
 	if ignoredUpdates[update.SessionUpdate] {
 		return
 	}
+	defer s.sendWaitingSteers()
 	s.mu.Lock()
 	if !s.running {
 		// A resumed session replays nothing, and an update between turns has
@@ -35,6 +39,7 @@ func (s *session) handleUpdate(raw json.RawMessage) {
 		s.mu.Unlock()
 		return
 	}
+	s.replyOpen = s.replyOpen || update.SessionUpdate == "agent_message_chunk" || update.SessionUpdate == "agent_thought_chunk"
 	event := harness.Event{SessionID: s.sessionID, TurnID: s.turnID}
 	switch update.SessionUpdate {
 	case "agent_message_chunk":

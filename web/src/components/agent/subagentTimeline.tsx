@@ -79,7 +79,7 @@ export function SubagentStatus({ node }: { node: AgentSubagentNode }) {
   );
 }
 
-/** "Claude Code · opus", or the CLI that runs a native subagent. */
+/** "Claude · opus", or the CLI that runs a native subagent. */
 export function agentLabel(node: AgentSubagentNode) {
   const agent = node.harness ? HARNESS_LABELS[node.harness] : "";
 

@@ -113,6 +113,8 @@ type Message struct {
 	CreatedAt  time.Time    `json:"createdAt"`
 	// ClientSubmissionID matches an optimistic send to its stored message.
 	ClientSubmissionID string `json:"clientSubmissionId,omitempty"`
+	// Queued: the message waits for a turn of its own, behind the running one.
+	Queued bool `json:"queued,omitempty"`
 }
 
 type EventResult struct {
@@ -146,23 +148,30 @@ type EventUsage struct {
 }
 
 type Event struct {
-	Subagent  *SubagentNode `json:"subagent,omitempty"`
-	Request   *InputRequest `json:"request,omitempty"`
-	ID        int64         `json:"id"`
-	SessionID string        `json:"sessionId"`
-	Type      string        `json:"type"`
-	Role      string        `json:"role,omitempty"`
-	Content   string        `json:"content,omitempty"`
-	ToolName  string        `json:"toolName,omitempty"`
-	Result    *EventResult  `json:"result,omitempty"`
-	Error     string        `json:"error,omitempty"`
-	CreatedAt time.Time     `json:"createdAt"`
+	Subagent *SubagentNode `json:"subagent,omitempty"`
+	Request  *InputRequest `json:"request,omitempty"`
+	// Message is a message-updated event's message as it now stands.
+	Message   *Message     `json:"message,omitempty"`
+	ID        int64        `json:"id"`
+	SessionID string       `json:"sessionId"`
+	Type      string       `json:"type"`
+	Role      string       `json:"role,omitempty"`
+	Content   string       `json:"content,omitempty"`
+	ToolName  string       `json:"toolName,omitempty"`
+	Result    *EventResult `json:"result,omitempty"`
+	Error     string       `json:"error,omitempty"`
+	CreatedAt time.Time    `json:"createdAt"`
 }
 
 type SessionResponse struct {
 	Session  Session   `json:"session"`
 	Messages []Message `json:"messages,omitempty"`
 	Events   []Event   `json:"events,omitempty"`
+}
+
+// RetryRequest names the failed turn a person saw, as its events do.
+type RetryRequest struct {
+	TurnID string `json:"turnId,omitempty"`
 }
 
 type SendMessageRequest struct {

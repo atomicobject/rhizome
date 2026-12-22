@@ -44,7 +44,7 @@ func (d *Driver) ListSkills(ctx context.Context, dir string) ([]harness.Skill, e
 		"--verbose", "--strict-mcp-config", "--permission-prompt-tool", "stdio",
 		"--permission-mode", "dontAsk", "--tools", "", "--settings", `{"disableAllHooks":true}`,
 	}
-	connection, err := d.start(ctx, path, args, cwd, nil)
+	connection, err := d.start(ctx, path, args, cwd, claudeEnv())
 	if err != nil {
 		return nil, harness.Phase(harness.ErrSpawn, err)
 	}

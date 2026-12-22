@@ -100,7 +100,12 @@ const (
 )
 
 type Schema struct {
-	Hash                  string
+	// Hash witnesses stored ontology rows. It ignores type-level @display text,
+	// which no row holds, so a label edit keeps the published index current.
+	Hash string
+	// SourceHash changes with every authored edit. Use it for in-memory state
+	// that shows labels or groups.
+	SourceHash            string
 	Dir                   string
 	Files                 []string
 	EnumTypes             map[string]*EnumType

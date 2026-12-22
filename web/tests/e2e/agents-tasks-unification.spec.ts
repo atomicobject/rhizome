@@ -4,6 +4,7 @@ import { isJsonObject } from "../../src/api/parse";
 import type { TaskRunDetail, TaskRunView, TasksLiveState, TasksReport } from "../../src/api/tasks";
 import { reportFixture, runsFixture, stateFixture } from "../../src/components/tasks/taskFixtures";
 import { expect, test } from "./fixtures";
+import { draftText } from "../draftField";
 
 const SHOT_DIR = process.env.RZM_VISUAL_SHOT_DIR || "";
 
@@ -19,10 +20,10 @@ test("unifies multi-tab sidebar chats with Agents and preserves continuity", asy
   if (await chatTab.isVisible()) await chatTab.click();
 
   // Type a draft in the first tab, open a second blank tab, and type a different draft.
-  const composer = pane.locator(".chat-composer textarea");
+  const composer = pane.locator(".chat-composer").getByRole("textbox", { name: "Message" });
   await composer.fill("First tab draft about docs");
   await pane.getByRole("button", { name: "New chat" }).click();
-  await expect(composer).toHaveValue("");
+  await expect.poll(() => draftText(composer)).toBe("");
   await composer.fill("Second tab draft about releases");
 
   if (SHOT_DIR) await page.screenshot({ path: `${SHOT_DIR}/sidebar-tabs.png` });
@@ -31,7 +32,7 @@ test("unifies multi-tab sidebar chats with Agents and preserves continuity", asy
   const tabs = pane.getByRole("tablist", { name: "Open chats" }).getByRole("tab");
   await expect(tabs).toHaveCount(2);
   await tabs.first().click();
-  await expect(composer).toHaveValue("First tab draft about docs");
+  await expect.poll(() => draftText(composer)).toBe("First tab draft about docs");
 
   // Send in tab 1 and expand into Agents — the new session must appear in Agents' rail immediately.
   await pane.getByRole("button", { name: "Send" }).click();
@@ -67,7 +68,7 @@ test("unifies multi-tab sidebar chats with Agents and preserves continuity", asy
   await page.getByRole("button", { name: "Back to note" }).click();
   await expect(page).toHaveURL(/\/notes/);
   await pane.getByRole("tablist", { name: "Open chats" }).getByRole("tab").nth(1).click();
-  await expect(composer).toHaveValue("Second tab draft about releases");
+  await expect.poll(() => draftText(composer)).toBe("Second tab draft about releases");
 });
 
 test("shows honest task blockers, All runs, delivery defaults, and scoped task chat", async ({

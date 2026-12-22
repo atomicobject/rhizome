@@ -10,8 +10,9 @@ import type {
   AgentSettingsResponse,
 } from "../../api/types";
 
+/** Anthropic asks products built on Claude Code to call the agent "Claude". */
 export const HARNESS_LABELS: Record<AgentHarnessKind, string> = {
-  claude: "Claude Code",
+  claude: "Claude",
   codex: "Codex",
   antigravity: "Antigravity",
 };
@@ -22,7 +23,7 @@ export const INSTALL_DOCS: Record<AgentHarnessKind, string> = {
   antigravity: "https://antigravity.google/docs/getting-started?tab=cli",
 };
 
-/** The picker lists Claude Code first. */
+/** The picker lists Claude first. */
 const HARNESS_ORDER: AgentHarnessKind[] = ["claude", "codex", "antigravity"];
 
 export const emptySettingsResponse: AgentSettingsResponse = {

@@ -39,3 +39,12 @@ it("keeps heading links in Notes", () => {
     "/notes?note=docs%2Fexample.md#A%20heading",
   );
 });
+
+it.each([
+  ["https://example.org/review", "https://example.org/review"],
+  ["docs/other.md", "/notes?note=docs%2Fother.md"],
+])("keeps a file named inside a link to %s as part of that link", (to, href) => {
+  render(<AssistantMarkdown>{`[\`docs/example.md\`](${to})`}</AssistantMarkdown>);
+  const link = screen.getByRole("link", { name: "docs/example.md" });
+  expect(link).toHaveAttribute("href", href);
+});

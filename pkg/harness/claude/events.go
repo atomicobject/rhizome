@@ -87,6 +87,11 @@ func mapMessage(msg message, turnID string, items map[string]harness.EventKind) 
 		completed := base
 		completed.Kind, completed.Status, completed.Text, completed.Usage = harness.EventTurnCompleted, msg.Subtype, msg.Result, usageEvent.Usage
 		completed.Phase = harness.PhaseCompleted
+		if msg.IsError && strings.HasPrefix(msg.TerminalReason, "aborted_") {
+			// The interrupt the person asked for, not a failure.
+			completed.Phase, completed.Status = harness.PhaseDeclined, "interrupted"
+			return []harness.Event{usageEvent, completed}, true
+		}
 		if msg.IsError {
 			errEvent := base
 			errEvent.Kind, errEvent.Text, errEvent.Status, errEvent.Phase = harness.EventError, msg.Result, msg.Subtype, harness.PhaseFailed

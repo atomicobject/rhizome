@@ -86,6 +86,10 @@ func RunSuiteOncePrepared(ctx context.Context, opts ScanOptions, preparedRuntime
 		}
 	}
 	if checksNeedValidationRunSnapshot(checks) {
+		if preparedRuntime != nil && preparedRuntime.Store != nil {
+			// A failed lookup only costs speed, so the capture goes on without it.
+			executionCtx.acceptedSources, _ = runCtx.NoteMetadata.AcceptedSourceHashes(ctx, preparedRuntime.Store)
+		}
 		snapshotCtx := executionCtx
 		// Other checks still need whole-vault candidate and source inventories.
 		if len(checks) != 1 || checks[0] != CheckOntology {

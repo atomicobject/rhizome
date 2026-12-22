@@ -223,12 +223,30 @@ func (s *Server) registerRoutes() {
 					return
 				}
 			}
+			if strings.HasPrefix(clean, "assets/") {
+				// Vite names every file here by its content hash.
+				w = immutableOnOK{w}
+			}
 			serveFile(w, r, root, clean)
 		}))
 	}
 }
 
-const kitPrefix = "/kit/v1/"
+const (
+	kitPrefix             = "/kit/v1/"
+	immutableCacheControl = "public, max-age=31536000, immutable"
+)
+
+// immutableOnOK marks only a whole, successful response as immutable. A miss, a
+// failed precondition or a partial range must not be kept for a year.
+type immutableOnOK struct{ http.ResponseWriter }
+
+func (w immutableOnOK) WriteHeader(status int) {
+	if status == http.StatusOK {
+		w.Header().Set("Cache-Control", immutableCacheControl)
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
 
 // kitBase is the build-stamped kit prefix the view shell references
 // (SPEC-0136 R5).
@@ -269,7 +287,7 @@ func (s *Server) handleKit(w http.ResponseWriter, r *http.Request) {
 	stamp := s.kitStamp()
 	cacheControl, etag := "no-cache", `"`+stamp+`"`
 	if file, stamped := strings.CutPrefix(rest, stamp+"/"); stamped {
-		rest, cacheControl, etag = file, "public, max-age=31536000, immutable", ""
+		rest, cacheControl, etag = file, immutableCacheControl, ""
 	}
 	name := "kit/v1/" + rest
 	if info, err := fs.Stat(s.assets, name); err != nil || info.IsDir() {

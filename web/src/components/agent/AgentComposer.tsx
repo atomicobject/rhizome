@@ -1,9 +1,11 @@
 import { interruptAgentSession } from "../../api/internalAgentClient";
-import { useLayoutEffect, type RefObject } from "react";
+import type { RefObject } from "react";
 import { canSubmitDraft, hasUnconfirmedSend } from "../chat/chatDraft";
-import { setChatDraftText, useChatDraft } from "../chat/chatSession";
+import { setChatDraftText, useChatDraft, useChatPane, useEnterToSend } from "../chat/chatSession";
 import { DraftField } from "../chat/DraftField";
+import type { DraftFieldHandle } from "../chat/draftEditor";
 import { type ChatAgent, ChatAgentControls } from "./ChatAgentControls";
+import { StopButton } from "./StopButton";
 import { ChatAgentNotice } from "./ChatAgentNotice";
 import { useSkillAutocomplete } from "./SkillAutocomplete";
 
@@ -24,52 +26,45 @@ export function AgentComposer({
   /** The chat's draft in the shared store (`chatDraftKey`). */
   draftKey: string;
   onSubmit: () => void;
-  composerRef: RefObject<HTMLTextAreaElement | null>;
+  composerRef: RefObject<DraftFieldHandle | null>;
+  /** Another message is on its way; a running turn takes more. */
   busy: boolean;
   blocked: boolean;
   readOnly: boolean;
   agent: ChatAgent;
-  /** Set while a message waits to be sent; Stop takes Send's place. */
+  /** Set while a message waits to be sent, when Stop cancels it. */
   onStop?: () => void;
 }) {
   const draft = useChatDraft(draftKey);
   const retry = hasUnconfirmedSend(draft);
   const canSend = !busy && !blocked && canSubmitDraft(draft) && !readOnly;
-  const editingDisabled = readOnly || (busy && draft.delivery?.status !== "sending");
+
+  const { sending } = useChatPane();
+
+  const pressEnter = useEnterToSend(draftKey, busy || sending, () => {
+    if (canSend) onSubmit();
+  });
 
   const skills = useSkillAutocomplete({
     draft: draft.text,
     onChange: (text) => setChatDraftText(draftKey, text),
     composerRef,
     agent,
-    disabled: editingDisabled,
+    disabled: readOnly,
   });
 
-  // The composer grows with its message; CSS caps it, then it scrolls.
-  useLayoutEffect(() => {
-    const field = composerRef.current;
+  const interrupt = async () => {
+    try {
+      await interruptAgentSession(runningID);
+    } catch (cause) {
+      onError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
 
-    if (!field) return;
-    field.style.height = "auto";
-    field.style.height = `${field.scrollHeight}px`;
-  }, [draft.text, composerRef]);
+  const stop = onStop ?? (runningID ? interrupt : undefined);
 
   return (
     <>
-      {runningID ? (
-        <button
-          type="button"
-          onClick={async () => {
-            try {
-              await interruptAgentSession(runningID);
-            } catch (cause) {
-              onError(cause instanceof Error ? cause.message : String(cause));
-            }
-          }}
-        >
-          Interrupt
-        </button>
-      ) : null}
       <form
         className="agent-composer"
         onSubmit={(event) => {
@@ -84,13 +79,11 @@ export function AgentComposer({
           fieldRef={composerRef}
           skills={skills}
           placeholder="Ask Rhizome… ($ or / for skills)"
-          rows={3}
-          disabled={editingDisabled}
+          disabled={readOnly}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+            if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
               event.preventDefault();
-
-              if (canSend) onSubmit();
+              pressEnter();
             }
           }}
         >
@@ -99,11 +92,8 @@ export function AgentComposer({
           ) : (
             <ChatAgentControls agent={agent} />
           )}
-          {onStop ? (
-            <button type="button" className="button" onClick={onStop}>
-              Stop
-            </button>
-          ) : (
+          {stop ? <StopButton onStop={stop} /> : null}
+          {onStop ? null : (
             <button
               type="submit"
               className={`button${canSend ? " button--primary" : ""}`}

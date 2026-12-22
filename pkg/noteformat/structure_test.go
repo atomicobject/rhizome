@@ -144,6 +144,8 @@ func TestSyntheticStructuralRuntimeWithoutMutations(t *testing.T) {
 	require.NoError(t, err)
 	_, err = runtime.Project(source)
 	require.ErrorContains(t, err, "lacks root")
+	_, err = runtime.ProjectLinks(source)
+	require.ErrorContains(t, err, "lacks root", "a provider without a link projection keeps the full contract")
 	p.structural = false
 	p.facts.Structure = structureFixture(t)
 	registry, err = NewRegistry(p)

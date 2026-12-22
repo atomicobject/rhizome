@@ -16,7 +16,7 @@ var versionPattern = regexp.MustCompile(`\b(\d+)\.(\d+)\.(\d+)\b`)
 
 func (d *Driver) checkedVersion(ctx context.Context, path string) (string, error) {
 	return d.versions.Check(ctx, func() (string, error) {
-		result, err := d.runner.Run(ctx, command.Spec{Path: path, Args: []string{"--version"}})
+		result, err := d.runner.Run(ctx, command.Spec{Path: path, Args: []string{"--version"}, Env: claudeEnv()})
 		return claudeVersionResult(ctx, result, err)
 	})
 }

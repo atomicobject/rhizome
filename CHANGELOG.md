@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- Much of Rhizome is faster, most of all on large vaults and repositories:
+  - Search shows matches on your words right away and adds related results when they are ready. Changing a search's scope or filters answers faster, and a search without a network no longer pauses for about three seconds.
+  - The first index of a large code repository is several times faster. Repositories with symlinked notes, or `CONTEXT.md` files outside the note folders, no longer redo most of their index on every start.
+  - `rzm validate`, `rzm agent validate`, and validation fixes finish several times faster. Agent queries answer faster, especially when several run at once.
+  - Marking a record done or reopening it updates the page as soon as you click. On macOS, saving waits for the drive once instead of at every step.
+  - Explorer opens faster, Agentic Engineering's Home and Work lists settle sooner, and views that read many records respond faster. Reopening Rhizome from another device no longer downloads the app again.
+- Choosing two records in a list quickly and then opening a tab no longer closes that tab.
 - Rhizome's views have a new design. Pages that list records show the list on a faint sheet with the open record beside it, so you can read one record after another without losing your place. J, K, and the arrow keys move through the list, Enter opens the full record, and Escape returns to the list. The record's pane has a width you can drag, and in a narrow window it becomes a page over the list with a Back button.
 - All notes opens on one list: what needs a look, where you left off, what changed, and every type and folder, with the open note beside it. Briefing, Overview, Trace, and Sections work the same way. Each Briefing starts with the answer, and a group opens on its Briefing only when two or more of its types hold notes.
 - Notes, and the records inside them, read as one page. Each fact shows once, fields with nothing in them share one line, and metadata such as `assignee::` reads as words. A story or an action item opens beside the note's other records.
@@ -15,10 +22,14 @@
 - The Rhizome Cloud reader has the same lists and page header, and its note page has more room on a phone.
 - Status marks are simpler: finished records have a quiet check instead of a green dot, so the ones that need you stand out.
 - Custom views can use the same list, record, mark, and sidebar panel parts from `@rhizome/kit`: `Ledger`, `Band`, `Row`, `Leaf`, `Ask`, `Mark`, `Panel`, `useLedgerSelection`, and more. The `rhizome` skill installed by `rzm init` has an example of each. `setViewParams` also takes `{ replace: true }` to change a param without adding a step to Back.
+- Pages that read typed notes open sooner after Rhizome starts or a schema changes. Changing only a type's display names no longer makes the saved index unusable, the ontology updates before code is indexed, and a page that opens during the update waits for it instead of showing an error.
 - `rzm init` no longer hides a team's rules from Claude Code. Claude stops reading `AGENTS.md` once a `CLAUDE.md` exists, so the `CLAUDE.md` that init creates now includes `AGENTS.md`. Rerun `rzm init` to fix one an earlier version created; a `CLAUDE.md` you wrote is unchanged.
 - `rzm init` no longer deletes text after a mention of an old Rhizome heading in `AGENTS.md` or `CLAUDE.md`.
 - Agentic Engineering status no longer reads "Approval pending" as an approved plan or suggests work from an archived effort. It no longer calls a pull request ready while another effort in it is open, says checks pass when none were reported, or credits a pushed commit's checks to later local work.
 - `rzm tasks start` now applies a task's `deny` list in Claude Code, and refuses to start the task in Codex, which cannot enforce it.
+- Agent chat is quieter and looks the same on the Agent page, in the side pane, and in Tasks. An agent's reasoning and tool calls fold into one line between its messages when it finishes, and open with a click. Skills, files, and quotes are chips in the message box and in sent messages. Token counts are gone.
+- You can send a message while an agent works. Claude Code, Codex, and Antigravity read it during the turn when they can. Otherwise it waits and runs next.
+- When a turn fails, the chat shows the reason as a reply with a Retry button.
 
 ## [v0.60.0] - 2026-12-21
 

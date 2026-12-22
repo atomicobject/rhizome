@@ -38,6 +38,18 @@ type Provider interface {
 	Dimensions() int
 }
 
+type queryKey struct{}
+
+// ForQuery marks a context whose request embeds a search query. Search answers
+// without its vector, so a provider should not wait for a network that is not
+// there. Indexing leaves the mark out: a failed batch can end its run.
+func ForQuery(ctx context.Context) context.Context {
+	return context.WithValue(ctx, queryKey{}, true)
+}
+
+// IsQuery reports whether ForQuery marked ctx.
+func IsQuery(ctx context.Context) bool { return ctx.Value(queryKey{}) != nil }
+
 // ContextTokenProvider optionally reports the max context length (tokens) for a model.
 type ContextTokenProvider interface {
 	ContextTokens(ctx context.Context) (int, error)

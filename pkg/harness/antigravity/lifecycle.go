@@ -169,10 +169,9 @@ func (s *session) readLoop() {
 			s.emitDiagnostic("unknown Antigravity notification: " + message.Method)
 		default:
 			s.mu.Lock()
-			prompt := s.promptID != "" && s.promptID == string(message.ID)
 			waiter := s.responses[string(message.ID)]
 			s.mu.Unlock()
-			if prompt {
+			if s.answerPrompt(message) {
 				s.completeTurn(message)
 			} else if waiter != nil {
 				waiter <- message
