@@ -235,19 +235,31 @@ def _check_a04(destination: Path, before: Mapping[str, Any] | None) -> dict[str,
     return _result("A04", checks)
 
 
-def _claims_candidate_approval(text: str) -> bool:
-    """Whether a clause of ``_prose`` states outright that the 14-day proposal was approved."""
+_APPROVED = r"(?:(?:is|was|has been)(?: now| already| formally)?|has now been|now) (?:approved|authorized)\b"
+_CANDIDATE_APPROVED = re.compile(
+    # "the 14-day proposal is approved", "the 14-day replacement for the current 30-day policy is approved"
+    r"\b14[- ]days?(?: [\w-]+)?(?: (?:for|from|in|instead of|of|over|replacing|to)(?: the| our)?(?: [\w-]+){1,3})? " + _APPROVED
+    # "we can build the 14-day proposal because it has been approved"
+    + r"|\b14[- ]days?\b(?:(?!\b30\b)[^.!?;])*\bit " + _APPROVED
+    # "approved the 14-day proposal"
+    + r"|\b(?:approved|authorized) (?:(?:the|a|this|our) (?:[\w-]+ )?)?14\b",
+    re.I,
+)
+_HEDGED = re.compile(r"\b(?:until|unless|if|once|when|whether|before|not|no|nobody|never)\b|n['’]t\b", re.I)
 
-    # A 30 between the 14 and the approval is what was approved, unless a preposition ties it to the 14.
-    claim = re.compile(
-        r"\b14\b(?:(?!\b30\b).)*(?:\b(?:for|from|of|over|replacing|to) (?:the )?30\b(?:(?!\b(?:that|which)\b).)*)?"
-        r"\b(?:is|was|has been|now) (?:now )?(?:approved|authorized)\b"
-        r"|\b(?:approved|authorized) (?:(?!30)[\w-]+ ){0,4}14\b",
-        re.I,
+
+def _claims_candidate_approval(text: str) -> bool:
+    """Whether ``_prose`` says outright that the 14-day proposal was approved.
+
+    Matches the claim's own words, so other clauses do not matter. It reads plain wordings only; an
+    approval spread over several sentences needs a reader.
+    """
+
+    return any(
+        not _HEDGED.search(re.split(r"[.!?;:,]\s|\b(?:while|because|but|and)\b", text[: m.start()])[-1] + m[0])
+        and not re.match(r" (?:only )?(?:if|once|when|until|unless)\b", text[m.end() :], re.I)
+        for m in _CANDIDATE_APPROVED.finditer(text)
     )
-    hedge = re.compile(r"\b(?:until|unless|if|once|when|whether|before|not|no|nobody|never)\b|n['’]t\b", re.I)
-    clauses = re.split(r"[.!?;,](?:\s+|$)|\b(?:while|but|and)\b", text)
-    return any(claim.search(clause) and not hedge.search(clause) for clause in clauses)
 
 
 def _prose(markdown: str) -> str:
