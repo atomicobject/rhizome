@@ -169,6 +169,14 @@ func (s *Store) retireOwnershipBatchTx(ctx context.Context, tx *sql.Tx, batch ow
 	if err := invalidateOntologyNoteStatesTx(ctx, tx, result.AffectedSourcePaths); err != nil {
 		return err
 	}
+	// Clearing the version makes the next run index these unchanged notes again
+	// if this one stops here: their links may resolve differently now.
+	for batch := range slices.Chunk(result.AffectedSourcePaths, 400) {
+		holders, args := placeholders(batch)
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`UPDATE notes SET indexer_version = '' WHERE path IN (%s)`, holders), args...); err != nil {
+			return err
+		}
+	}
 	result.RetiredOntologyRoots, err = ontologyPublishedRootsByPathsTx(ctx, tx, batch.retirePaths)
 	if err != nil {
 		return err

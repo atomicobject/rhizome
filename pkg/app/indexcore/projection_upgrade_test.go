@@ -33,9 +33,10 @@ func projectionUpgradeFixture(t *testing.T, extra ...string) *fixture {
 	return f
 }
 
-func TestProjectionUpgradeIngestsOnlyNewEditedAndUnstampedNotes(t *testing.T) {
+// source.md links to the edited target.md, so it is indexed again too.
+func TestProjectionUpgradeIngestsOnlyNewEditedReferringAndUnstampedNotes(t *testing.T) {
 	t.Parallel()
-	f := projectionUpgradeFixture(t, "stale.md", "gone.md")
+	f := projectionUpgradeFixture(t, "stale.md", "gone.md", "plain.md")
 	require.NoError(t, os.Remove(filepath.Join(f.root, "notes", "gone.md")))
 	_, err := f.store.DB().Exec("UPDATE notes SET indexer_version='' WHERE path='notes/untouched.md'; UPDATE notes SET indexer_version='old' WHERE path='notes/stale.md'")
 	require.NoError(t, err)
@@ -44,13 +45,13 @@ func TestProjectionUpgradeIngestsOnlyNewEditedAndUnstampedNotes(t *testing.T) {
 	}
 	result := f.publish(t, f.request)
 	require.True(t, result.Ontology.Rebuilt)
-	require.Equal(t, 4, result.Notes.Count)
+	require.Equal(t, 5, result.Notes.Count)
 	require.Equal(t, []string{"notes/gone.md"}, result.Notes.DeletedPaths)
 	require.Equal(t, 1, result.Notes.Unchanged)
-	require.ElementsMatch(t, []string{"notes/source.md", "notes/target.md", "notes/untouched.md", "notes/new.md", "notes/stale.md"}, result.Notes.ChangedPaths)
+	require.ElementsMatch(t, []string{"notes/source.md", "notes/target.md", "notes/untouched.md", "notes/new.md", "notes/stale.md", "notes/plain.md"}, result.Notes.ChangedPaths)
 	var current int
 	require.NoError(t, f.store.DB().QueryRow("SELECT count(*) FROM notes n JOIN note_projection_state p ON n.id=p.note_id WHERE p.status='current' AND p.projection_version=? AND n.indexer_version=?", currentMarkdownProjectionVersion(), anchors.NoteIndexerVersion).Scan(&current))
-	require.Equal(t, 5, current)
+	require.Equal(t, 6, current)
 }
 
 func TestProjectionUpgradeInterruptedBeforeMetadataRecoversAllNotes(t *testing.T) {

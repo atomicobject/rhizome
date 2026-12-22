@@ -129,12 +129,12 @@ func newInterruptibleFixture(t *testing.T) *fixture {
 		"pkg/beta/caller.go":     "package beta\n\nimport \"example.com/tiny/pkg/alpha\"\n\ntype Job struct{}\n\nfunc (Job) Run() {}\n\nfunc CallOld() { alpha.Old() }\n\nfunc CallNew() { alpha.New() }\n",
 		"pkg/beta/keeps.go":      "package beta\n\nimport \"example.com/tiny/pkg/alpha\"\n\nfunc CallKept() { alpha.Kept() }\n",
 		"pkg/beta/drops.go":      "package beta\n\nimport \"example.com/tiny/pkg/alpha\"\n\nfunc Drops() { alpha.Old() }\n",
-		"pkg/beta/child.go":      "package beta\n\ntype Child struct{ Job }\n",
+		"pkg/beta/child.go":      "package beta\n\n// Child replaces [[gone]].\ntype Child struct{ Job }\n",
 		"pkg/delta/stay.go":      "package delta\n\ntype Inner struct{}\n\ntype Stay struct{ Inner }\n\nfunc Keep() { keep() }\n\nfunc keep() {}\n",
 		"pkg/delta/gone.go":      "package delta\n\nfunc (Inner) Run() {}\n",
 		"pkg/gamma/unrelated.go": "package gamma\n\n// See [[target]].\nfunc Alone() { helper() }\n\nfunc helper() {}\n",
 		"notes/gone.md":          "# Gone\nSee [[target]].\n",
-		"notes/refers.md":        "# Refers\nSee [[gone]].\n",
+		"notes/refers.md":        "# Refers\nSee [[gone]] and [New](../pkg/alpha/alpha.go#New).\n",
 	}
 	f := newCrossPackageGoFixture(t, files)
 	result := f.publish(t, f.request)
@@ -161,11 +161,14 @@ func structuralRows(t *testing.T, f *fixture) map[string][]string {
 		"anchors": code.anchors, "edges": code.edges, "goDerived": code.goDerived, "symbolRefs": code.symbolRefs, "moduleDefs": code.moduleDefs,
 	}
 	for name, query := range map[string]string{
-		"files":        `SELECT path||'|'||hash||'|'||call_edges_stale FROM files ORDER BY 1`,
-		"notes":        `SELECT path||'|'||title||'|'||content_hash||'|'||indexer_version FROM notes ORDER BY 1`,
-		"note-links":   `SELECT src_path||'|'||dst_path||'|'||kind FROM graph_doc_edges ORDER BY 1`,
-		"doc-links":    `SELECT src_type||'|'||src_path||'|'||dst_kind||'|'||COALESCE(dst_id,'')||'|'||dst_path||'|'||COALESCE(label,'') FROM doc_links ORDER BY 1`,
-		"sections":     `SELECT path||'|'||title||'|'||content FROM intel_doc_sections ORDER BY 1`,
+		"files":      `SELECT path||'|'||hash||'|'||call_edges_stale FROM files ORDER BY 1`,
+		"notes":      `SELECT path||'|'||title||'|'||content_hash||'|'||indexer_version FROM notes ORDER BY 1`,
+		"note-links": `SELECT src_path||'|'||dst_path||'|'||kind FROM graph_doc_edges ORDER BY 1`,
+		"doc-links":  `SELECT src_type||'|'||src_path||'|'||dst_kind||'|'||COALESCE(dst_id,'')||'|'||dst_path||'|'||COALESCE(label,'') FROM doc_links ORDER BY 1`,
+		"sections":   `SELECT path||'|'||title||'|'||content FROM intel_doc_sections ORDER BY 1`,
+		"mentions": `SELECT sec.path||'|'||a.fqn||'|'||e.kind FROM intel_edges e
+			JOIN intel_doc_sections sec ON sec.id=e.src_row_id AND e.src_type='doc_section'
+			JOIN intel_code_anchors a ON a.id=e.dst_row_id AND e.dst_type='anchor' ORDER BY 1`,
 		"supers":       `SELECT child_fqn||'|'||parent_fqn||'|'||kind FROM super_edges ORDER BY 1`,
 		"assessments":  `SELECT note_path||'|'||assessment_json FROM ontology_note_assessments ORDER BY 1`,
 		"nodes":        `SELECT note_path||'|'||type_name||'|'||title FROM ontology_nodes ORDER BY 1`,
@@ -193,6 +196,7 @@ func TestInterruptedPublicationRecoversItsOwnScope(t *testing.T) {
 	control.publish(t, control.request)
 	want := structuralRows(t, control)
 	require.Empty(t, want["derived-debt"])
+	require.NotEmpty(t, want["mentions"])
 
 	recoverAndCheck := func(t *testing.T, f *fixture) {
 		t.Helper()
