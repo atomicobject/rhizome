@@ -176,7 +176,8 @@ func TestUnifiedProjectionUpgradeMixedBatchMatchesCleanRebuild(t *testing.T) {
 		changeUpgradeWorkload(t, path)
 		work := upgradeWork(runUpgradeIndex(t, path, false))
 		if path == root {
-			require.EqualValues(t, 4, work[string(indexingperf.ProcessNote)])
+			// Includes one unchanged note that links to a changed one.
+			require.EqualValues(t, 5, work[string(indexingperf.ProcessNote)])
 		}
 	}
 	requireUpgradeParity(t, root, fresh)
