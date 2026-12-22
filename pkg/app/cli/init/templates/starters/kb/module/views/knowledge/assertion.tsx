@@ -220,8 +220,13 @@ function RegistryEntry({ c, scope }: { c: Conflict; scope: AssertionScope }) {
                 <span className="ak-none">Not recorded</span>
               ) : f.label === "Winner" && !f.value.includes("[[") && graph.resolve(f.value) ? (
                 <LinkedText text={`[[${f.value}]]`} graph={graph} />
+              ) : /^\d{4}-\d\d-\d\d$/.test(f.value) ? (
+                <DateValue value={f.value} />
               ) : (
-                <LinkedText text={f.value} graph={graph} />
+                <LinkedText
+                  text={/^[a-z]+$/.test(f.value) ? sentence(f.value) : f.value}
+                  graph={graph}
+                />
               )}
             </dd>
           </div>
@@ -309,6 +314,8 @@ const RELATION: Record<string, [string, string]> = {
   grounds: ["It grounds", "Grounds it"],
   "traces-to": ["It traces to", "Traces to it"],
   "relates-to": ["Related", "Related"],
+  duplicate: ["It duplicates", "Duplicates it"],
+  "actor-of": ["It acts in", "Acts in it"],
 };
 function connections(a: Assertion, { data, graph }: AssertionScope): NoteRow[] {
   const claims = new Map(data.assertion.map((v) => [v.path, v]));

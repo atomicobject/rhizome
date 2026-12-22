@@ -21,7 +21,10 @@ const verbs: { [key: string]: [string, string] } = {
   resolves: ["Resolves", "Resolved by"],
   refines: ["Refines", "Refined by"],
   mentions: ["Mentions", "Mentioned by"],
-  "related-concepts": ["Related concept", "Related concept"],
+  "related-concepts": ["Related to", "Related to"],
+  duplicate: ["Duplicates", "Duplicated by"],
+  exemplifies: ["Exemplifies", "Exemplified by"],
+  "actor-of": ["Acts in", "Acted in by"],
   ...MODEL_WORDS,
 };
 /** How one end of an edge relates to the other: "Cited by the focus". */
