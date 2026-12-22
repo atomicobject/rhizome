@@ -402,6 +402,8 @@ func refreshValidationProjectionWithHeldStore(
 				return fail(err)
 			}
 			result.Counters.QueueFlushes++
+			// Taking a label from another note rewrites that note's row too.
+			notes = notemeta.NewInventory(store)
 			result.Timings["code_anchors"] = time.Since(started)
 		}
 	}

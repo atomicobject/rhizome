@@ -459,7 +459,7 @@ func TestDiscoverFiles_CollectionNeverReadsIgnoredDirectories(t *testing.T) {
 
 func TestDiscoverFilesAmong_SelectsLikeDiscoverFilesAndReadsOnlyParents(t *testing.T) {
 	root := t.TempDir()
-	for _, file := range []string{"docs/deep/A.md", "docs/other/B.md", "ignored/C.md", ".hidden/D.md", "plain.txt", "README.md"} {
+	for _, file := range []string{"docs/deep/A.md", "docs/other/B.md", "ignored/C.md", ".hidden/D.md", "plain.txt", "README.md", "docs/was-dir.md"} {
 		mkfile(t, filepath.Join(root, filepath.FromSlash(file)))
 	}
 	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("ignored/\n"), 0o644); err != nil {
@@ -470,7 +470,7 @@ func TestDiscoverFilesAmong_SelectsLikeDiscoverFilesAndReadsOnlyParents(t *testi
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		among := []string{"docs/deep/A.md", "ignored/C.md", ".hidden/D.md", "plain.txt", "README.md", "docs/deep/gone.md"}
+		among := []string{"docs/deep/A.md", "ignored/C.md", ".hidden/D.md", "plain.txt", "README.md", "docs/deep/gone.md", "docs/was-dir.md/gone.md"}
 		var want []string
 		for _, file := range all {
 			if slices.Contains(among, file) {

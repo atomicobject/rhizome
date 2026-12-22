@@ -7,10 +7,12 @@ import "path"
 func DiscoverFilesAmong(cfg VaultDefinition, among []string) ([]string, error) {
 	wanted := make(map[string]bool, 2*len(among))
 	for _, file := range among {
-		wanted[file] = true
 		for dir := path.Dir(file); dir != "." && dir != "/"; dir = path.Dir(dir) {
-			wanted[dir] = true
+			wanted[dir] = false
 		}
+	}
+	for _, file := range among {
+		wanted[file] = true
 	}
 	walk, err := discover(cfg, wanted)
 	if err != nil {

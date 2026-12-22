@@ -41,7 +41,8 @@ func DiscoverFiles(cfg VaultDefinition) ([]string, error) {
 	return walk.files, nil
 }
 
-// A nil wanted selects every path.
+// A nil wanted selects every path. Otherwise it maps each wanted file to true and
+// each directory above one to false.
 func discover(cfg VaultDefinition, wanted map[string]bool) (*discoveryWalk, error) {
 	for _, pattern := range cfg.Includes {
 		if !doublestar.ValidatePattern(filepath.ToSlash(pattern)) {
@@ -157,11 +158,14 @@ func discoverByWalk(cfg VaultDefinition, root string, wanted map[string]bool) (*
 			}
 			return fs.SkipDir
 		}
-		if wanted != nil && relPath != "." && !wanted[string(paths.Normalize(relPath))] {
-			if d.IsDir() {
+		if wanted != nil && relPath != "." {
+			file, ok := wanted[string(paths.Normalize(relPath))]
+			if d.IsDir() && !ok {
 				return fs.SkipDir
 			}
-			return nil
+			if !d.IsDir() && !file {
+				return nil
+			}
 		}
 		if d.IsDir() {
 			if relPath == "." {
