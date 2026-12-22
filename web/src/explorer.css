@@ -41,6 +41,11 @@
   user-select: none;
 }
 
+/* The map and code fill a wide window, so the title keeps to their edge. */
+.view-header.explorer-header {
+  --view-header-inset: 0px;
+}
+
 /* ---- Search suggestions popover ---- */
 
 .explorer-suggestions {
@@ -55,6 +60,16 @@
   overflow: auto;
   z-index: 20;
   box-shadow: var(--shadow-lg);
+}
+
+/* The finder opens over the top bar on a phone, and its matches drop from there. */
+@media (max-width: 620px) {
+  .explorer-header .explorer-suggestions {
+    position: fixed;
+    inset: 56px 8px auto;
+    width: auto;
+    max-height: 60vh;
+  }
 }
 
 .explorer-suggestions button {
