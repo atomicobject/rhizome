@@ -384,7 +384,8 @@ function NotesIssuesHomeContent({
         }
         refreshError={refresh.error}
       >
-        {planFingerprint && safeActionIds.length > 0 && (
+        {/* These fixes are the whole vault's, so a page of one scope leaves them out. */}
+        {planFingerprint && !scoped && safeActionIds.length > 0 && (
           <button
             type="button"
             className="rz-text-button"
@@ -395,7 +396,7 @@ function NotesIssuesHomeContent({
             Stage {safeActionIds.length} safe {safeActionIds.length === 1 ? "fix" : "fixes"}
           </button>
         )}
-        {tab === "file" && fixableActionIds.length > 1 && (
+        {tab === "file" && hasIssues && fixableActionIds.length > 1 && (
           <button
             type="button"
             className="rz-text-button"
@@ -456,6 +457,17 @@ function NotesIssuesHomeContent({
           <Empty title="No result to show yet">
             Validation checks links, types, fields and identifiers. What it finds is listed here by
             file, with the fix beside it.
+          </Empty>
+        </Ledger>
+      );
+
+    // The checks count the whole vault, which is not what this page is about.
+    if (scoped && !hasIssues)
+      return (
+        <Ledger label="Problems" columns={NO_COLUMNS} answer={answer}>
+          <Empty title="No issues in this result">
+            What validation finds for {scoped.kind} {scoped.key} is listed here by file, with the
+            fix beside it.
           </Empty>
         </Ledger>
       );

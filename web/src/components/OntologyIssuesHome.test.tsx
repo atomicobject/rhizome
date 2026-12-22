@@ -612,6 +612,30 @@ describe("NotesIssuesHome", () => {
     expect(await screen.findByText(/Saved 2 of 2 planned file changes/)).toBeVisible();
   });
 
+  it("keeps a page of one type with no issues about that type", async () => {
+    const onShowAll = vi.fn();
+    const scope = { kind: "type", key: "Meeting" } as const;
+    const envelope = snapshotEnvelope();
+    envelope.snapshot!.actions![0].safety = "safe";
+    http.on("POST", "/api/v1/validation/summaries", emptyValidationSummariesReply);
+    renderWithQueryClient(
+      <NotesIssuesHome
+        validationEnvelope={envelope}
+        scope={scope}
+        onShowAll={onShowAll}
+        onOpenNote={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByText("No issues in this result")).toBeVisible();
+    expect(answer()).toHaveTextContent("No issues for type Meeting.");
+    // The vault's own checks and fixes belong to the page that shows the whole vault.
+    expect(screen.queryByRole("table", { name: "Checks that ran" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Stage|Select) \d+/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show all 2 in the vault" }));
+    expect(onShowAll).toHaveBeenCalledOnce();
+  });
+
   it("does not present filtered-empty as clean", async () => {
     http.on("GET", "/api/v1/validation/diagnostics", () =>
       jsonReply({
