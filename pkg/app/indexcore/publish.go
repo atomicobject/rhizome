@@ -64,14 +64,8 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	hasRecoveryDebt := d.Recovery
 	hasReadyDerivedDebt := d.FullDiscovery && (d.GraphRecovery || d.CodeRecovery || d.NotesRecovery || d.OntologyRecovery)
 	forceFullScope := hasRecoveryDebt || request.ForceFullScope || request.ForceMetadata || request.ForceOntology || reparseCode || stamps.scopeConfigChanged
-	if d.scopedRecovery && (reparseCode || stamps.scopeConfigChanged) {
-		d.scopedRecovery = false
-		d.affectEveryCandidate()
-	}
-	if d.scopedRecovery {
-		if err := d.affectChangedCode(ctx, runtime, store); err != nil {
-			return result, err
-		}
+	if err := d.affectInterruptedCode(ctx, runtime, store, reparseCode || stamps.scopeConfigChanged); err != nil {
+		return result, err
 	}
 	ontologyCurrent := false
 	var extraTouches []sqlite.NoteSourceTouch
@@ -176,9 +170,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		if err != nil {
 			return fmt.Errorf("mark structural derived obligations: %w", err)
 		}
-		for _, w := range work {
-			tickets[w.DerivedScope] = w
-		}
+		addTickets(tickets, work)
 
 		return nil
 	}
@@ -298,9 +290,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		if err != nil {
 			return result, err
 		}
-		for _, w := range work {
-			tickets[w.DerivedScope] = w
-		}
+		addTickets(tickets, work)
 		markedNoteGlobal = true
 		markedOntologyGlobal = true
 	}
@@ -430,9 +420,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		if err != nil {
 			return result, err
 		}
-		for _, w := range work {
-			tickets[w.DerivedScope] = w
-		}
+		addTickets(tickets, work)
 	}
 	if err := writer.SubmitStructuralFinalize(ctx, indexwriter.StructuralFinalize{ChangedCodePaths: mergePaths(result.Code.IndexedPaths, retiredCode, d.interrupted), ChangedCallerPaths: result.Code.ChangedCallerPaths, DefDeltas: result.Code.DefDeltas, PlannedCallEdgePaths: extraCodePlan.plannedCallEdgePaths, HasPlannedCallEdgePaths: extraCodePlan.hasPlannedCallEdgePaths, AffectedAnchorIDs: d.Reconciliation.AffectedAnchorIDs(), Complete: d.FullDiscovery, RecomputeScopes: result.Code.Indexed > 0 || len(result.Notes.ChangedPaths) > 0 || len(result.Notes.DeletedPaths) > 0 || d.Recovery}); err != nil {
 		return result, err
@@ -457,16 +445,8 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	if err := writer.FlushAndWait(ctx); err != nil {
 		return result, err
 	}
-	if d.scopedRecovery {
-		// The interrupted run may have changed inputs to any file's code context.
-		work, err := writer.SubmitDerivedDirty(ctx, []anchors.DerivedScope{{Kind: anchors.DerivedCode}})
-		if err != nil {
-			return result, err
-		}
-		for _, w := range work {
-			tickets[w.DerivedScope] = w
-		}
-		result.CodeContextGlobalFallback = true
+	if err := d.markInterruptedCodeContext(ctx, writer, tickets, &result); err != nil {
+		return result, err
 	}
 	for _, w := range tickets {
 		if w.Path != "" {

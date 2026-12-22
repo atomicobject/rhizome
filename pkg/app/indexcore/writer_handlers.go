@@ -111,7 +111,7 @@ func markCallersStale(ctx context.Context, service *anchors.Service, store *semd
 	if !deltas.HasChanges() {
 		return nil
 	}
-	if _, scoped, err := store.InterruptedScope(ctx); err != nil || !scoped {
+	if scoped, err := store.InterruptedScopeKnown(ctx); err != nil || !scoped {
 		return err
 	}
 	plan, err := service.PlanCallEdgeRebuildForDefDeltas(ctx, nil, deltas.Finalize())

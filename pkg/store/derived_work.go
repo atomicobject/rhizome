@@ -110,6 +110,12 @@ func interruptedScopeKnown(ctx context.Context, db queryRower) (bool, error) {
 	return known, err
 }
 
+// InterruptedScopeKnown reports whether an interruption now would leave a scope
+// that InterruptedScope can name.
+func (s *Store) InterruptedScopeKnown(ctx context.Context) (bool, error) {
+	return interruptedScopeKnown(ctx, s.db)
+}
+
 // InterruptedScope returns the paths whose structural rows an interrupted
 // publication may have left incomplete. Callers of the definitions it changed
 // keep call_edges_stale instead. An unknown scope needs coarse recovery.

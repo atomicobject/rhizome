@@ -111,6 +111,11 @@ func dirtyScopes(paths []string, full bool) []anchors.DerivedScope {
 	}
 	return scopes
 }
+func addTickets(tickets map[anchors.DerivedScope]anchors.DerivedWork, work []anchors.DerivedWork) {
+	for _, w := range work {
+		tickets[w.DerivedScope] = w
+	}
+}
 func sortDerived(work []anchors.DerivedWork) {
 	sort.Slice(work, func(i, j int) bool {
 		if work[i].Kind != work[j].Kind {
