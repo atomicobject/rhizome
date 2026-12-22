@@ -12,6 +12,7 @@ import type { Standing } from "./decisions.tsx";
 import { tensionItems } from "./decisions-tensions.tsx";
 import { openQuestion } from "./lib/decisions.ts";
 import { useHomeHeader } from "./home-header.ts";
+import { PageHead } from "./sheet.tsx";
 import { ModelFreshness } from "./parts.tsx";
 import { ChatAction, ChatTray, SelectBox } from "./chat-action.tsx";
 import type { ChatItem } from "./chat-action.tsx";
@@ -602,13 +603,14 @@ export default function Home() {
   const native = useNativeModelSnapshot(),
     standing = useStanding(),
     markReady = useMarkReady(),
-    searchRef = useHomeHeader<SearchHandle>();
+    { searchRef, ...head } = useHomeHeader<SearchHandle>();
   // Ready as soon as the model read settles: Project risks and Start here draw from it alone.
   useEffect(() => {
     if (!native.loading) markReady();
   }, [native.loading, markReady]);
   return (
     <main className="ak-page ak-site kb-home">
+      <PageHead title="Decision check" {...head} />
       <ModelFreshness className="ak-incomplete" />
       <div className="kb-grid kb-home-grid">
         <section className="kb-home-main">
