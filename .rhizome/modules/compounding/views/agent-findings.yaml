@@ -27,9 +27,7 @@ variants:
         label: Statement
       - field: response
         label: Response
-      - field: reviewedBy
-        label: Approved by
       - field: toolCalls
         label: Tool calls
       - field: reviewedOn
-        label: Approved
+        label: Reviewed

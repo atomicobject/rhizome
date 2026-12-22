@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.59.0
   channel: dev
-  commit: 742d22862
+  commit: a43394748
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -38,7 +38,7 @@ written:
   .agents/skills/rhizome/references/custom-views/kit-api.md: 605b5a081a332d27
   .agents/skills/rhizome/references/custom-views/ledger.md: 85ed698d5ba94804
   .agents/skills/rhizome/references/custom-views/module-example.md: f346e63023258ccd
-  .agents/skills/rhizome/references/custom-views/mounted-example.md: 553951d0ad67e644
+  .agents/skills/rhizome/references/custom-views/mounted-example.md: e446a863aceac3fa
   .agents/skills/rhizome/references/customization.md: 2b50c719473c50eb
   .agents/skills/rhizome/references/diagnostics.md: d8b9dbcb6ac0660f
   .agents/skills/rhizome/references/documentation-bindings.md: 5b35408613b2b137
@@ -95,7 +95,7 @@ written:
   .claude/skills/rhizome/references/custom-views/kit-api.md: 605b5a081a332d27
   .claude/skills/rhizome/references/custom-views/ledger.md: 85ed698d5ba94804
   .claude/skills/rhizome/references/custom-views/module-example.md: f346e63023258ccd
-  .claude/skills/rhizome/references/custom-views/mounted-example.md: 553951d0ad67e644
+  .claude/skills/rhizome/references/custom-views/mounted-example.md: e446a863aceac3fa
   .claude/skills/rhizome/references/customization.md: 2b50c719473c50eb
   .claude/skills/rhizome/references/diagnostics.md: d8b9dbcb6ac0660f
   .claude/skills/rhizome/references/documentation-bindings.md: 5b35408613b2b137
@@ -122,7 +122,7 @@ written:
   .codex/config.toml#rhizome-sandbox: 54d9924328c49a3b
   .rhizome/modules/action-items/ontology/action-items.graphql: b2b177dd9acbd65c
   .rhizome/modules/action-items/recipes/action-items.yaml: 7b7e12dfa5f63abd
-  .rhizome/modules/action-items/views/action-items.yaml: 8a2b90e98887652d
+  .rhizome/modules/action-items/views/action-items.yaml: 0b15e4b263ebdbc8
   .rhizome/modules/agentic-engineering/actions/decision-record.yaml: c286cb45b626fc84
   .rhizome/modules/agentic-engineering/actions/drift.yaml: 0ead1f9ed2b7a87f
   .rhizome/modules/agentic-engineering/actions/effort-close.yaml: 43f62bdae7f71f84
@@ -249,7 +249,7 @@ written:
   .rhizome/modules/compounding/scripts/task-check.mjs: ed8f0cea634b62a0
   .rhizome/modules/compounding/scripts/workspace.mjs: 84aa78df9e59b58a
   .rhizome/modules/compounding/tasks/mine.yml: 9542f649f119cb9e
-  .rhizome/modules/compounding/views/agent-findings.yaml: 8b665b39e500a88d
+  .rhizome/modules/compounding/views/agent-findings.yaml: 5a58188d9b288c84
   .rhizome/modules/compounding/views/context-shards.yaml: 952700dae28a3a40
   .rhizome/modules/compounding/views/workspace/compounding-item.yaml: 11445f67f5b303ac
   .rhizome/modules/compounding/views/workspace/item.tsx: 8f390fde959ffd48
