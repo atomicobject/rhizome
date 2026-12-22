@@ -103,6 +103,8 @@ function MapChart({
   choose: (path: string) => void;
 }) {
   const n = site.concepts.length;
+  // With no topic at all, the list under the map says so.
+  if (!n) return null;
   if (!drawable(site).map)
     return (
       <NotEnough>
@@ -171,10 +173,12 @@ function DateChart({
         {part}
       </Fragment>
     ));
+  if (!site.sources.length) return null;
   if (!drawable(site).timeline)
     return (
       <NotEnough>
-        Sources by date needs at least {MIN_DATED} dated sources. {basis}.
+        Sources by date needs at least {MIN_DATED} dated sources. {basis}
+        {basis.length > 0 && "."}
       </NotEnough>
     );
   const dateOf = (path: string) => site.dates.get(path)!.date;
@@ -198,9 +202,15 @@ function DateChart({
 function Holdings({ site, product }: { site: Site; product: string }) {
   if (!drawable(site).matrix)
     return (
-      <Empty title="No topic holds a claim yet">
-        <GapLink id="assertion-no-concept">See the claims in no topic</GapLink>
-      </Empty>
+      <div className="ak-bare">
+        <Empty title="No topic holds a claim yet">
+          {site.assertions.length > 0 ? (
+            <GapLink id="assertion-no-concept">See the claims in no topic</GapLink>
+          ) : (
+            "Each topic's claims are counted here by kind, once an ingested source has some."
+          )}
+        </Empty>
+      </div>
     );
   const m = matrix(site);
   return (
@@ -393,9 +403,11 @@ export default function Overview() {
           links={
             whole && (
               <>
-                <PageLink view="ao-kb.assertions">
-                  {allOf(whole.assertions.length, "claim")}
-                </PageLink>
+                {whole.assertions.length > 0 && (
+                  <PageLink view="ao-kb.assertions">
+                    {allOf(whole.assertions.length, "claim")}
+                  </PageLink>
+                )}
                 {whole.sources.length > 0 && (
                   <PageLink view="ao-kb.sources">{allOf(whole.sources.length, "source")}</PageLink>
                 )}

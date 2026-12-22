@@ -148,13 +148,14 @@ export function AddAll({ items }: { items: ChatItem[] }) {
   const have = new Set(useSelection().items.map((i) => i.id));
   if (items.length < 2) return null;
   const all = items.every((i) => have.has(i.id));
+  const count = items.length.toLocaleString("en-US");
   return (
     <button
       type="button"
       className="ak-clear"
       onClick={() => (all ? selection.remove(items.map((i) => i.id)) : selection.add(items))}
     >
-      {all ? `Take all ${items.length} out of the request` : `Add all ${items.length} to a request`}
+      {all ? `Take all ${count} out of the request` : `Add all ${count} to a request`}
     </button>
   );
 }

@@ -11,7 +11,7 @@ import {
   usePageNavigation,
   useViewParams,
 } from "@rhizome/kit";
-import { COVERAGE, COVERAGE_LABEL } from "./lib/knowledge.ts";
+import { COVERAGE } from "./lib/knowledge.ts";
 import type { Coverage, RecordLink } from "./lib/knowledge.ts";
 import { conceptCite } from "./lib/cite.ts";
 import type { OConcept } from "./lib/site.ts";
@@ -58,6 +58,15 @@ function SavedOutput({ id }: { id?: string | null }) {
     </Section>
   );
 }
+
+/** How the foot says how many claims cite which way. */
+const CITED: Record<Coverage, string> = {
+  "Recorded passage": "with a recorded passage",
+  "Unsupported locator": "with a passage that cannot be shown",
+  "Document only": "naming only a document",
+  "Unresolved source/locator": "with a passage that was not found",
+  "No source": "with no source",
+};
 
 function List({ data, partial }: { data: ListData; partial?: string }) {
   const filters = useFilters(),
@@ -143,14 +152,12 @@ function List({ data, partial }: { data: ListData; partial?: string }) {
       markWidth={0}
       selection={selection}
       foot={
-        coverageOf && (
+        coverageOf &&
+        data.assertion.length > 0 && (
           <>
             {plural(data.assertion.length, "claim")} in all:{" "}
             {COVERAGE.filter((c) => totals.get(c))
-              .map(
-                (c) =>
-                  `${totals.get(c)!.toLocaleString("en-US")} ${COVERAGE_LABEL[c].toLocaleLowerCase()}`,
-              )
+              .map((c) => `${totals.get(c)!.toLocaleString("en-US")} ${CITED[c]}`)
               .join(", ")}
             . A claim can belong to several concepts.
           </>
@@ -183,7 +190,7 @@ function List({ data, partial }: { data: ListData; partial?: string }) {
     >
       {rows.map((c) => {
         const paths = claims(c);
-        const related = c.relatedConceptsSection?.relatedConcepts.length ?? 0;
+        const related = site?.related.get(c.path)?.length;
         return (
           <Row
             key={c.path}

@@ -9,7 +9,6 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Answer,
   Band,
-  Empty,
   Flag,
   LeafItem,
   Ledger,
@@ -358,7 +357,7 @@ function areasOf(
 }
 
 /** The phase the project is in and when each run last happened, for the list's foot. */
-function Standing({ fields: f }: { fields: Record<string, string> }) {
+function standing(f: Record<string, string>) {
   const runs = [
     { what: "sources added", on: f.last_ingestion },
     { what: "curated", on: f.last_curation },
@@ -417,7 +416,11 @@ function Body({
   const moves = movesOf(k, model, files, open);
   const tensions = open.filter((i) => i.tension);
   const products = productRows(d, model, (slug) => productLabel(labels, slug));
-  const areas = areasOf(site, d, model, kinds, made, files.inbox);
+  // A knowledge base that holds nothing yet says what each page is for, not a row of noughts.
+  const bare = !site.assertions.length && !site.sources.length && !model.length;
+  const areas = areasOf(site, d, model, kinds, made, files.inbox).map((a) =>
+    bare ? { ...a, holds: "", lines: [] } : a,
+  );
   const { fields } = files;
   const runs: Run[] = (
     [
@@ -482,16 +485,20 @@ function Body({
           verdict={
             first
               ? `${capital(first.said)} ${first.count === 1 ? "comes" : "come"} first.`
-              : "Nothing is pressing."
+              : bare
+                ? "Nothing is in this knowledge base yet."
+                : "Nothing is pressing."
           }
           after={
             first
               ? later.length > 0 && `Then ${listed(later.map((m) => m.said))}.`
-              : "No blocking conflicts, overdue follow-ups, unlogged decisions or inbox files."
+              : bare
+                ? "Put a transcript or a document in _inbox and ask an agent to process it."
+                : "No blocking conflicts, overdue follow-ups, unlogged decisions or inbox files."
           }
         />
       }
-      foot={<Standing fields={fields} />}
+      foot={standing(fields)}
       leaf={leaf}
     >
       {moves.length > 0 && <Band title="Next up" count={moves.length} />}
@@ -541,12 +548,16 @@ function Body({
           id={`page:${a.view}`}
           mark={<AreaMark />}
           title={a.name}
-          detail={capital(
-            a.lines
-              .filter((l) => !l.held)
-              .map((l) => l.text)
-              .join(", "),
-          )}
+          detail={
+            bare
+              ? a.about
+              : capital(
+                  a.lines
+                    .filter((l) => !l.held)
+                    .map((l) => l.text)
+                    .join(", "),
+                )
+          }
         >
           {a.holds}
         </Row>
@@ -572,11 +583,6 @@ function Body({
           </Row>
         );
       })}
-      {!site.assertions.length && !site.sources.length && (
-        <Empty title="Nothing is in this knowledge base yet">
-          Put a transcript or a document in _inbox and ask an agent to process it.
-        </Empty>
-      )}
     </Ledger>
   );
 }

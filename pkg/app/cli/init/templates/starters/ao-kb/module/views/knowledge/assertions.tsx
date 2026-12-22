@@ -230,6 +230,8 @@ function List({
     [rows, site],
   );
   const paging = assertionWindowState(rows.length, limit, printing);
+  // The tools line counts a list that fits on one page.
+  const long = rows.length > ASSERTIONS_PAGE_SIZE;
   const visibleRows = paging.limited ? rows.slice(0, paging.effectiveLimit) : rows;
   // A column every row shown reads the same says nothing per row: the foot names its value once.
   const same = useMemo(
@@ -309,9 +311,9 @@ function List({
           : undefined
       }
       foot={
-        rows.length > 0 && (
+        (long || same.length > 0) && (
           <>
-            {windowDisclosure(rows.length, paging.effectiveLimit, paging.limited)}{" "}
+            {long && windowDisclosure(rows.length, paging.effectiveLimit, paging.limited)}{" "}
             {paging.limited && (
               <button
                 type="button"

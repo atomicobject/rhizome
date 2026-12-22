@@ -521,7 +521,7 @@ export function CheckFirstTab() {
         <Empty title={found ? "Nothing to check first" : "No check-first list yet"}>
           {found
             ? "Open conflicts, soft claims and artifacts older than their claims are listed here once other records rest on them."
-            : `conflicts.py writes the list to ${CHECK_FIRST}: what other records rest on and is still in doubt.`}
+            : `An agent writes the list to ${CHECK_FIRST}: what other records rest on and is still in doubt.`}
         </Empty>
       )}
       {saved.count > 0 && (

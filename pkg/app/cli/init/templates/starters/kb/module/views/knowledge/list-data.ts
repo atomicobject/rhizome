@@ -60,7 +60,6 @@ async function readList(concepts: boolean, searchBody: boolean, signal: AbortSig
     }
     concept(first: 5000) {
       ${link} name linkedAssertions { path } linkingAssertions { path }
-      ${concepts ? "relatedConceptsSection { relatedConcepts { path } }" : ""}
     }
     ${concepts ? "" : "artifact(first: 5000) { path kbId }"}
   }`);

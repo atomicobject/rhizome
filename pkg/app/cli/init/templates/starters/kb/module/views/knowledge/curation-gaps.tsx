@@ -164,7 +164,7 @@ function checkGroups(native: NativeModelSnapshotResult, site: Site | undefined):
       title: checkLabel(flags[0].code),
       why: checkSentence(flags[0].code),
       ask: {
-        label: `Investigate all ${flags.length}`,
+        label: `Investigate all ${flags.length.toLocaleString("en-US")}`,
         text: challenge(
           `investigate these deterministic findings. Propose a fix for each and write nothing until I confirm:\n${list(flags.map(finding))}`,
         ),

@@ -226,17 +226,19 @@ export function AreaLeaf({ area }: { area: Area }) {
       lead={area.about}
       actions={<OpenPlace place={area} />}
     >
-      <Section title="What it holds now">
-        <ul>
-          {area.lines.map(({ text, place }) => (
-            <LeafItem key={text}>
-              <PageLink view={place.view} params={place.params}>
-                {capital(text)}
-              </PageLink>
-            </LeafItem>
-          ))}
-        </ul>
-      </Section>
+      {area.lines.length > 0 && (
+        <Section title="What it holds now">
+          <ul>
+            {area.lines.map(({ text, place }) => (
+              <LeafItem key={text}>
+                <PageLink view={place.view} params={place.params}>
+                  {capital(text)}
+                </PageLink>
+              </LeafItem>
+            ))}
+          </ul>
+        </Section>
+      )}
     </Leaf>
   );
 }

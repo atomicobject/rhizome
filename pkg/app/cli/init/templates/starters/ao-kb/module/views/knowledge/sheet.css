@@ -322,6 +322,15 @@
     display: none;
   }
 }
+/* A request under an empty message starts where the message does. */
+.rz-empty-body .rz-split {
+  margin: 6px 0 0 -8px;
+}
+/* An empty message where there is no list to hold it stands in line with the page's title. */
+.ak-bare {
+  --gut: max(0px, (100vw - var(--ledger-max)) / 2);
+  padding-inline: calc(var(--gutter) + var(--gut));
+}
 .ak-foot-end {
   margin-left: auto;
   white-space: nowrap;

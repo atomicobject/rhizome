@@ -470,15 +470,15 @@ export function observations(data: Knowledge, today: string): Record<string, Obs
         record: a,
         reason: "Knowledge updated since sync",
         related: changed,
-        basis: `Recorded graphSyncedAt ${a.graphSyncedAt}. ${changed.map((c) => `${name(c)} updated ${c.updatedAt}`).join("; ")}.`,
+        basis: `Last synced ${a.graphSyncedAt}. ${changed.map((c) => `${name(c)} updated ${c.updatedAt}`).join("; ")}.`,
       });
     if (!Number.isFinite(synced) || unknown.length)
       groups["Sync date unknown"].push({
         record: a,
         reason: "Unknown",
         basis: !Number.isFinite(synced)
-          ? `graphSyncedAt ${a.graphSyncedAt || "Not recorded"}; sync comparison is unknown.`
-          : `Incomparable claim updatedAt: ${unknown.map(name).join(", ")}; comparison is unknown.`,
+          ? a.graphSyncedAt ? `Last synced ${a.graphSyncedAt}, which cannot be read as a date.` : "Never synced with the graph."
+          : `No comparable update date on ${unknown.map(name).join(", ")}.`,
       });
   }
   return groups;

@@ -212,7 +212,8 @@ export function TopicLedger({
         </>
       }
       foot={
-        site && (
+        site &&
+        site.assertions.length + site.concepts.length > 0 && (
           <>
             {/* The map says the colours under itself. */}
             {!chart && (

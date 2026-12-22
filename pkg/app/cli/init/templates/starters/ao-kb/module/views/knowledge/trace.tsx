@@ -111,14 +111,6 @@ function TraceBody({
       if (!focus) throw new Error("Choose a record to trace.");
       const reader = createReader(graphql, records, budget, model);
       const trace = await traverse(focus, { up, down, mentions, budget }, reader.read);
-      if (capped)
-        trace.stop ??= {
-          direction: "the requested scope",
-          hop: 0,
-          reason: "field",
-          detail:
-            "The reference directory reached its 200-identities-per-type ceiling; relationships outside that directory may be unavailable.",
-        };
       const reached = [...trace.nodes.values()].map((n) => n.record);
       const [specs, history] = await Promise.all([
         readTypeSpecs(
@@ -211,7 +203,7 @@ function TraceBody({
   );
   const notes = [
     capped &&
-      "The record menu holds the first 200 of each type, so a link to a record past those may stay unresolved.",
+      "Incomplete: only the first 200 records of each type were read, so a link to any other may be missing.",
     model && freshness,
     trace?.stop && stopped(trace.stop, budget),
   ].filter((note) => typeof note === "string");
@@ -348,7 +340,7 @@ const stopped = (stop: Stop, budget: number) => {
   return `${
     stop.reason === "budget"
       ? `Incomplete: the query stopped at its ${budget}-record budget while reading ${where}.`
-      : `Incomplete: a bounded relationship read stopped while reading ${where}. ${stop.detail}`
+      : `Incomplete: the read of ${where} stopped early. ${stop.detail}`
   } Counts cover only what was read. Trace fewer hops, or start from a closer record.`;
 };
 
