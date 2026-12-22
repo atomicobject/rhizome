@@ -287,7 +287,7 @@ func TestNoteCreateRedirectsUnusualLinks(t *testing.T) {
 		"query on a base note": {map[string]string{
 			"Nick.md": "# N\n", "a.html": `<!doctype html><base href="Nick"><title>A</title><a href="?v=1">n</a>`,
 		}, "b.md", "---\naliases: [Nick]\n---\n", false},
-		"index without current link keys": {map[string]string{"a.md": "[[Later]]\n"}, "Later.md", "# L\n", true},
+		"links written by an older version": {map[string]string{"a.md": "[x](Gamma%20Ray.md)\n"}, "Gamma Ray.md", "# G\n", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -302,9 +302,8 @@ func TestNoteCreateRedirectsUnusualLinks(t *testing.T) {
 			}
 			ackAll(t, f, f.publish(t, f.request).DerivedWork)
 			if tc.legacy {
-				_, err := f.store.DB().Exec(`DELETE FROM note_link_inputs`)
-				require.NoError(t, err)
-				_, err = f.store.DB().Exec(`DELETE FROM index_metadata WHERE key = ?`, sqlite.MetaKeyNoteLinkInputs)
+				// An older version stores neither the decoded name nor the proof.
+				_, err := f.store.DB().Exec(`DELETE FROM note_link_inputs WHERE lookup_key NOT LIKE '%\%20%' ESCAPE '\'`)
 				require.NoError(t, err)
 			}
 			tc.notes[tc.created] = tc.body

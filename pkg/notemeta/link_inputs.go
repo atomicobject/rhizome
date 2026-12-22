@@ -29,7 +29,7 @@ func linkInputKeys(input string) []string {
 }
 
 func projectionLinkInputRows(vault obsidian.VaultDefinition, entry projectedNoteEntry) []semdb.NoteLinkInputRow {
-	keys := map[string]struct{}{}
+	keys := map[string]struct{}{semdb.NoteLinkInputsComplete: {}}
 	for _, link := range entry.Links {
 		if !resolutionSupported(vault, link.Resolution) {
 			continue

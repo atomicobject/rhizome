@@ -19,9 +19,6 @@ const (
 	MetaKeyParserConfigHash = "parser_config_hash"
 	MetaKeyReverseIndexVer  = "reverse_index_version"
 	MetaKeyReverseIdxReady  = "reverse_index_backfill_complete"
-	// MetaKeyNoteLinkInputs marks that every note's link inputs carry the keys
-	// scoped note creation and deletion rely on.
-	MetaKeyNoteLinkInputs = "note_link_inputs_complete"
 )
 
 // GetMetadata retrieves a metadata value by key.
