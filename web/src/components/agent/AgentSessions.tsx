@@ -260,7 +260,7 @@ export function AgentSessions({
     <>
       <ViewHeader
         title="Chats"
-        count={status ? undefined : sessions.length}
+        count={status ? undefined : sessions.length.toLocaleString("en-US")}
         about="Every chat with your coding agents in this project. Chats a scheduled task started are on that task's page."
         tools={
           <>
@@ -319,7 +319,7 @@ export function AgentSessions({
             </Empty>
           ))}
         {bands.map(({ title, listed }) => [
-          <Band key={title} title={title} count={listed.length} />,
+          <Band key={title} title={title} count={listed.length.toLocaleString("en-US")} />,
           ...listed.map((session) => (
             <Row
               key={session.id}

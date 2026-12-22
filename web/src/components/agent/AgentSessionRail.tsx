@@ -63,7 +63,9 @@ export function AgentSessionRail({
           onClick={onShowAll}
         >
           <span className="sidebar-nav__name">All chats</span>
-          {!loading && !error && <span className="sidebar-nav__aside">{sessions.length}</span>}
+          {!loading && !error && (
+            <span className="sidebar-nav__aside">{sessions.length.toLocaleString("en-US")}</span>
+          )}
         </button>
         {onOpenDraft && (
           <div className="agent-session">

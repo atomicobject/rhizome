@@ -39,7 +39,7 @@ export function typeBands(
         href={buildOntologyPath({ kind: "type", name })}
         onOpen={({ beside }) => onNavigate({ kind: "type", name }, { beside, from: "types" })}
       >
-        <span className="type-about">{firstSentence(doc.description)}</span>
+        <span className="type-about">{firstSentence(doc.description).replaceAll("`", "")}</span>
         {KIND_LABELS[kind]}
         {doc.fields?.length ?? 0}
         {problems > 0 ? (
