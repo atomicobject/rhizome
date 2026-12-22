@@ -66,6 +66,7 @@ The three fixes above, merged after an Astra review.
 - 2026-12-22T15:41:47Z: A plain reorder lost note-to-code mentions for code indexed in the same run. Three guard tests caught it, and the mention refresh fixes it.
 - 2026-12-22T16:32:03Z: `make check-changed RACE=1` and the integration suites pass. One unrelated `projectionwatch` test with a 250 ms deadline missed it once while a review shared the CPU, then passed 10 of 10 runs alone.
 - 2026-12-22T15:50:00Z: Both builds stored the same 559 note-to-code mentions after the same startup. So did a new-build run that was killed while indexing code and then restarted.
+- 2026-12-22T16:50:00Z: Windows CI failed the new mention test. `@folder.file.Symbol` mentions never matched there, because the folder was compared with backslashes. Fixed in `matchesTailQualifier`.
 
 ### Measurements
 
