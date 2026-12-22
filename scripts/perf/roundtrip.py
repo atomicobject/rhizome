@@ -189,6 +189,7 @@ def main():
     ap.add_argument("--vault", required=True, type=Path)
     ap.add_argument("--runs", type=int, default=5)
     a = ap.parse_args()
+    a.vault = a.vault.resolve()  # cp -R would copy a symlink, and both builds would edit the original
     check_vault(a.vault)
     # One timing run at a time per machine; `lockf /tmp/rzm-bench.lock CMD` joins the same queue.
     lock = os.open("/tmp/rzm-bench.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
