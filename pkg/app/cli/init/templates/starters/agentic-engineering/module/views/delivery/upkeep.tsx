@@ -57,7 +57,7 @@ const KINDS: Record<string, { head: string; ask: string; same?: string }> = {
     ask: "record the frozen scope each delivered, labelled as retroactive.",
   },
   "scope-range": {
-    head: "Scope names a story range, so its stories are not read",
+    head: "Stories named only as a range",
     ask: "list each story in the frozen range as its own link, labelled as retroactive.",
   },
   "no-pull-request": {
