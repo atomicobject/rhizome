@@ -19,6 +19,7 @@ export type PageTabs = {
 
 export type HeadProps = {
   title: string;
+  /** In the title's info tip. The workspace refuses a head whose `about` is over 80 characters. */
   about?: string;
   tabs?: PageTabs;
   actions?: ViewHeaderInput["actions"];

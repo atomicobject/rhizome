@@ -1,0 +1,44 @@
+/* Knowledge's charts: each stands over the list of what it draws, on the sheet. */
+.ak-figure {
+  margin: 0;
+  padding: 10px var(--gutter) 12px calc(var(--gutter) + var(--gut, 0px));
+  border-bottom: 1px solid var(--rule-faint);
+}
+.ak-figure figcaption,
+.ak-holdings > p {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 19px;
+  text-wrap: pretty;
+}
+.ak-figure figcaption {
+  max-width: 88ch;
+  margin-top: 8px;
+}
+/* The map is drawn at its own size, so its names stay readable; a narrow page moves along it. */
+.ak-map-room {
+  overflow: auto hidden;
+}
+.ak-map-room > .ak-chart {
+  max-width: 940px;
+  min-width: 620px;
+  margin: 0 auto;
+}
+.ak-map-room svg {
+  overflow: hidden;
+}
+/* The matrix and its key scroll as one sheet, in line with the page's title as a list is. */
+.ak-holdings {
+  --gut: max(0px, (100vw - var(--ledger-max)) / 2);
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.ak-holdings > p {
+  position: sticky;
+  left: 0;
+  max-width: 100ch;
+  margin: 0;
+  padding: 12px var(--gutter) 20px calc(var(--gutter) + var(--gut));
+  box-sizing: content-box;
+}

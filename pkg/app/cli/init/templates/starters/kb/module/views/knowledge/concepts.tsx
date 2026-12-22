@@ -44,15 +44,21 @@ function SavedOutput({ id }: { id?: string | null }) {
   return (
     <Section
       title="Saved analysis"
-      empty={saved.data ? undefined : "The saved analysis could not be read, so nothing is shown from it."}
+      empty={
+        saved.data
+          ? undefined
+          : "The saved analysis could not be read, so nothing is shown from it."
+      }
     >
       <dl className="ak-saved">
-        {Object.entries(entry && typeof entry === "object" ? entry : { Value: entry }).map(([k, v]) => (
-          <div key={k}>
-            <dt>{k}</dt>
-            <dd>{typeof v === "object" ? JSON.stringify(v) : String(v)}</dd>
-          </div>
-        ))}
+        {Object.entries(entry && typeof entry === "object" ? entry : { Value: entry }).map(
+          ([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{typeof v === "object" ? JSON.stringify(v) : String(v)}</dd>
+            </div>
+          ),
+        )}
       </dl>
       <p className="ak-state">
         As of {meta?.asOf || "a date it does not record"}
@@ -89,7 +95,9 @@ function List({ data, partial }: { data: ListData; partial?: string }) {
         (c) =>
           (!filters.concept || c.path === filters.concept) &&
           (!filters.gap || (filters.gap === NO_MEMBERS && !members.get(c.path)?.length)) &&
-          `${conceptTitle(c)} ${c.headline ?? ""} ${c.kbId ?? ""}`.toLocaleLowerCase().includes(find),
+          `${conceptTitle(c)} ${c.headline ?? ""} ${c.kbId ?? ""}`
+            .toLocaleLowerCase()
+            .includes(find),
       )
       .sort(
         (a, b) =>
@@ -120,8 +128,7 @@ function List({ data, partial }: { data: ListData; partial?: string }) {
       label="Concepts"
       what="concepts"
       partial={
-        partial ??
-        (evidence.error ? "How the claims are cited could not be read." : undefined)
+        partial ?? (evidence.error ? "How the claims are cited could not be read." : undefined)
       }
       onRetry={evidence.error ? () => void evidence.refetch() : undefined}
       answer={
@@ -196,7 +203,9 @@ function List({ data, partial }: { data: ListData; partial?: string }) {
               { claims: paths },
             )}
           >
-            {coverageOf && paths.length > 0 ? <Cited n={count(paths).get(PASSAGE) ?? 0} of={paths.length} /> : null}
+            {coverageOf && paths.length > 0 ? (
+              <Cited n={count(paths).get(PASSAGE) ?? 0} of={paths.length} />
+            ) : null}
             {related || null}
             {paths.length || <span className="ak-none">None</span>}
           </Row>
@@ -207,14 +216,14 @@ function List({ data, partial }: { data: ListData; partial?: string }) {
           <NoMatch what="concepts" />
         ) : (
           <Empty title="No concepts yet">
-            A concept groups the claims about one topic. The kb skill adds them as it ingests sources.
+            A concept groups the claims about one topic. The kb skill adds them as it ingests
+            sources.
           </Empty>
         ))}
     </Ledger>
   );
 }
-const ABOUT =
-  "Each topic the KB keeps, the claims that link it, and what those claims' origin citations point at.";
+const ABOUT = "Each topic the KB keeps, its claims, and what their origin citations point at.";
 export default function Concepts() {
   return (
     <Page title="Concepts" about={ABOUT} concepts>

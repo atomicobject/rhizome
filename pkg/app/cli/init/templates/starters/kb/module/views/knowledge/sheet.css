@@ -76,6 +76,9 @@
   padding: 6px 12px 6px calc(var(--gutter) + var(--gut, 0px) - 6px);
   border-bottom: 1px solid var(--rule-faint);
 }
+.ak-tools:empty {
+  display: none;
+}
 .ak-find {
   display: flex;
   flex: 1 1 150px;
@@ -330,6 +333,16 @@
   align-items: center;
   gap: 6px;
   margin-right: 16px;
+}
+/* A phone's rows leave the bars out, so their key goes with them. */
+@media (max-width: 620px) {
+  .ak-kinds-wide {
+    display: none;
+  }
+}
+.ak-foot-end {
+  margin-left: auto;
+  white-space: nowrap;
 }
 .ak-kinds > i {
   width: 8px;

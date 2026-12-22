@@ -80,17 +80,14 @@
   font-size: 14px;
 }
 .ak-not-enough {
-  border: 1px dashed var(--border-strong);
-  border-radius: 8px;
-  padding: 14px 16px;
-  background: var(--surface-sunk);
   color: var(--text-muted);
-  font-size: 14px;
-  max-width: 820px;
+  text-wrap: pretty;
+}
+.rz-sheet > .ak-not-enough {
+  padding: 14px var(--gutter);
+  border-bottom: 1px solid var(--rule-faint);
 }
 .ak-not-enough b {
-  display: block;
-  margin-bottom: 2px;
   color: var(--text);
   font-weight: 600;
 }

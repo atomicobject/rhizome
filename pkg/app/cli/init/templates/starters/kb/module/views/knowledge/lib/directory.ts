@@ -28,14 +28,6 @@ export type DirectoryGroup = {
   members: number;
 };
 
-/** A topic's name in the directory: its stored headline, else its name. */
-export const topicTitle = (c: DirectoryConcept) => c.headline || c.name || c.title;
-/** The secondary name under the headline: the concept's own name when the headline differs. */
-export const topicAlias = (c: DirectoryConcept) => {
-  const own = c.name || c.title;
-  return c.headline && own !== c.headline ? own : undefined;
-};
-
 export function directory(
   areas: DirectoryArea[],
   concepts: DirectoryConcept[],
@@ -113,71 +105,29 @@ export function filterDirectory(
   });
 }
 
-/** The topic the inspector shows: `wanted` when the (possibly filtered) list shows it, else the
- * listed topic with the most member assertions, else none. Never a topic the list leaves out. */
-export function chosenTopic(
-  groups: DirectoryGroup[],
-  wanted: string,
-  members: (path: string) => number,
-): string | undefined {
-  const listed = [...new Set(groups.flatMap((g) => g.concepts))];
-  if (wanted && listed.includes(wanted)) return wanted;
-  return listed.sort((a, b) => members(b) - members(a) || a.localeCompare(b))[0];
-}
-
-/** The group and section a topic is first filed under, for the inspector's breadcrumbs. */
-export function placeOf(groups: DirectoryGroup[], path: string) {
-  for (const g of groups)
-    for (const s of g.sections) if (s.concepts.includes(path)) return { group: g, section: s };
-  return undefined;
-}
-
-/** The rows under "Questions in this topic": the questions recorded in it first (each opening its
- * record), then the replacements among its members (each opening its comparison), at most `limit`
- * in all. Every row's params keep the active product. */
-export type TopicQuestion = {
-  key: string;
-  kind: "question" | "replacement";
-  title: string;
-  path: string;
-  params: Record<string, string>;
-};
-export function topicQuestions(
+/** The replacements among a topic's claims, each opening its comparison with the active product. */
+export function topicChanges(
   topic: string,
-  members: { path: string; kind?: string | null; headline?: string | null; title: string }[],
+  members: string[],
   pairs: {
     current: { path: string; headline?: string | null; title: string };
     replaced: { path: string };
   }[],
   product = "",
-  limit = 3,
-): { rows: TopicQuestion[]; questions: number } {
-  const scope: Record<string, string> = product ? { product } : {};
-  const inTopic = new Set(members.map((m) => m.path));
-  const questions: TopicQuestion[] = members
-    .filter((m) => m.kind === "question")
-    .map((m) => ({
-      key: m.path,
-      kind: "question",
-      title: m.headline || m.title,
-      path: m.path,
-      params: scope,
-    }));
-  const changes: TopicQuestion[] = pairs
+) {
+  const inTopic = new Set(members);
+  return pairs
     .filter((r) => inTopic.has(r.current.path) || inTopic.has(r.replaced.path))
     .map((r) => ({
       key: `${r.current.path}>${r.replaced.path}`,
-      kind: "replacement",
       title: r.current.headline || r.current.title,
-      path: r.current.path,
       // The topic narrows the list only when it holds both records, or the pair could not lead it.
       params: {
         ...(inTopic.has(r.current.path) && inTopic.has(r.replaced.path) ? { concept: topic } : {}),
         compare: r.replaced.path,
         with: r.current.path,
         mode: "compare",
-        ...scope,
+        ...(product ? { product } : {}),
       },
     }));
-  return { rows: [...questions, ...changes].slice(0, limit), questions: questions.length };
 }

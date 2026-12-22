@@ -35,7 +35,13 @@ import { DateValue, Filters, NoMatch, Page, today, useFilters } from "./parts.ts
 import { Rule } from "./sheet.tsx";
 import { ClaimLeaf, KindMark } from "./leaves.tsx";
 import { useKbFacts, useSite } from "./site/data.tsx";
-import { comparisonRows, pairFor, replacements, replacementsOf, shortDate } from "./lib/replacements.ts";
+import {
+  comparisonRows,
+  pairFor,
+  replacements,
+  replacementsOf,
+  shortDate,
+} from "./lib/replacements.ts";
 import type { Replacement } from "./lib/replacements.ts";
 import { DecisionPanel, ModeSwitch, modeOf, useModeHeader } from "./decision.tsx";
 
@@ -256,11 +262,17 @@ function List({
     !panel && key !== "sources",
   );
   const rows = useMemo(
-    () => (key === "sources" ? sortAssertions(kept, key, direction, citations.data?.coverage) : preSorted),
+    () =>
+      key === "sources"
+        ? sortAssertions(kept, key, direction, citations.data?.coverage)
+        : preSorted,
     [kept, key, direction, citations.data?.coverage, preSorted],
   );
   const claims = useMemo(
-    () => rows.map((a) => site.byPath.get(a.path) as OAssertion | undefined).filter((o): o is OAssertion => !!o),
+    () =>
+      rows
+        .map((a) => site.byPath.get(a.path) as OAssertion | undefined)
+        .filter((o): o is OAssertion => !!o),
     [rows, site],
   );
   const paging = assertionWindowState(rows.length, limit, printing);
@@ -327,6 +339,11 @@ function List({
       {product && !facts.isPending && (facts.isError || !registry) && (
         <Rule alert>
           The product registry could not be read. The selected product filter is still active.
+        </Rule>
+      )}
+      {filters.confidence && (
+        <Rule>
+          Stored confidence is set when a claim is extracted. It is not a verdict on the claim.
         </Rule>
       )}
       {filters.gap && (
@@ -487,7 +504,9 @@ function CitationCell({
   printing: boolean;
 }) {
   if (!coverage)
-    return <span>{printing ? "Not loaded (use Show all before printing)" : "Checking citation…"}</span>;
+    return (
+      <span>{printing ? "Not loaded (use Show all before printing)" : "Checking citation…"}</span>
+    );
   return coverage === "Unresolved source/locator" ? (
     <Flag tone="risk" label="its citation leads nowhere">
       {coverage}
@@ -499,8 +518,7 @@ function CitationCell({
   );
 }
 
-const ABOUT =
-  "Stored facts, each with what its origin citation points at. Stored confidence is set when a fact is extracted; it is not a verdict.";
+const ABOUT = "Stored facts, and what each one's origin citation points at.";
 export default function Assertions() {
   const { query, site } = useSite();
   return (

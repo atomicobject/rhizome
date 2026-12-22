@@ -54,7 +54,7 @@ export default function Artifacts() {
   return (
     <SheetPage
       title="Artifacts"
-      about="What the KB is written up into: each deliverable, by folder, with the claims that support it."
+      about="What the KB is written up into, with the claims behind each deliverable."
     >
       <Ledger
         label="Artifacts"
@@ -63,7 +63,10 @@ export default function Artifacts() {
         partial={site && incompleteNote(site)}
         markWidth={0}
         selection={selection}
-        columns={[{ label: "Artifact" }, { label: blank ? "State" : "", width: "minmax(0, 0.24fr)" }]}
+        columns={[
+          { label: "Artifact" },
+          { label: blank ? "State" : "", width: "minmax(0, 0.24fr)" },
+        ]}
         answer={
           <Tools>
             <Find
@@ -95,10 +98,7 @@ export default function Artifacts() {
           return (
             <Fragment key={a.path}>
               {(i === 0 || at !== folderOf(rows[i - 1].path)) && (
-                <Band
-                  title={folderName(at)}
-                  count={folders.find((f) => f.folder === at)?.count}
-                />
+                <Band title={folderName(at)} count={folders.find((f) => f.folder === at)?.count} />
               )}
               <Row
                 id={a.path}
