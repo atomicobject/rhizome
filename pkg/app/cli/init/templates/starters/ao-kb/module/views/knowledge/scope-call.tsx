@@ -79,7 +79,11 @@ export function CallLeaf({ k, s }: { k: Names & { product: string }; s: ScopeCal
         </>
       }
     >
-      <Section title="Options" count={s.options.length}>
+      <Section
+        title="Options"
+        count={s.options.length || undefined}
+        empty={s.options.length ? undefined : "None are recorded for this call."}
+      >
         <Options call={s} />
       </Section>
       {s.touches.length > 0 && (

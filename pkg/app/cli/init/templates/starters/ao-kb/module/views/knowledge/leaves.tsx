@@ -24,7 +24,7 @@ import { artifactName, notWritten } from "./lib/artifact-name.ts";
 import { COVERAGE, claimText, refKey } from "./lib/knowledge.ts";
 import type { Coverage, Ref } from "./lib/knowledge.ts";
 import { NO_KIND, cmp, groupOf } from "./lib/kinds.ts";
-import { plural, sentence } from "./lib/labels.ts";
+import { allOf, plural, sentence } from "./lib/labels.ts";
 import { noteBody } from "./lib/locators.ts";
 import { artifactScopeQuery, noteRef, sourceScopeQuery } from "./lib/queries.ts";
 import { laterThan, replacementsOf, shortDate } from "./lib/replacements.ts";
@@ -93,7 +93,7 @@ export function LeafLinks({
         })}
       </ul>
       {paths.length > shown.length && (
-        <p>{rest ?? `and ${plural(paths.length - shown.length, "more")}`}</p>
+        <p>{rest ?? `and ${(paths.length - shown.length).toLocaleString("en-US")} more`}</p>
       )}
     </>
   );
@@ -511,7 +511,7 @@ export function TopicLeaf({
               paths={g.items}
               rest={
                 <PageLink view="ao-kb.assertions" params={scope}>
-                  All {plural(members.length, "claim")}
+                  {allOf(members.length, "claim")}
                 </PageLink>
               }
             />

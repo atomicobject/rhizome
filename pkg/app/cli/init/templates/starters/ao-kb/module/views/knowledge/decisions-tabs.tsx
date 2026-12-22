@@ -356,7 +356,9 @@ export function ScopeTab({ k, calls }: { k: Shared; calls: ScopeCall[] }) {
     >
       {sections.map(({ section, list }) => (
         <Fragment key={section}>
-          <Band title={section} count={list.length} />
+          {(sections.length > 1 || section !== "Other") && (
+            <Band title={section} count={list.length} />
+          )}
           {list.map((s) => (
             <Row
               key={s.id}

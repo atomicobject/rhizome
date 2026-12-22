@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import {
   Flag,
   Leaf,
+  Mark,
   Masthead,
   NodeLink,
   Section,
@@ -285,7 +286,9 @@ const RELATION: Record<string, [string, string]> = {
 };
 function connections(a: Assertion, { data, graph }: AssertionScope): NoteRow[] {
   const claims = new Map(data.assertion.map((v) => [v.path, v]));
-  return collapseContradictions(
+  // One row for each claim, however many ways the two connect.
+  const ways = new Map<Assertion, string[]>();
+  for (const { edge: e } of collapseContradictions(
     graph.edges.filter(
       (e) =>
         claims.has(e.from) &&
@@ -293,18 +296,33 @@ function connections(a: Assertion, { data, graph }: AssertionScope): NoteRow[] {
         (e.from === a.path || e.to === a.path) &&
         !["supersedes", "contradicts"].includes(e.rel),
     ),
-  ).map(({ edge: e }) => {
+  )) {
     const out = e.from === a.path;
     const other = claims.get(out ? e.to : e.from)!;
+    const way =
+      RELATION[e.rel]?.[out ? 0 : 1] ?? (out ? `It ${words(e.rel)}` : `${sentence(e.rel)} it`);
+    const known = ways.get(other) ?? [];
+    if (!known.includes(way)) ways.set(other, [...known, way]);
+  }
+  return [...ways].map(([other, [first, ...rest]]) => {
+    const how = [first, ...rest.map((w) => w[0].toLowerCase() + w.slice(1))].join(", ");
     return {
-      id: `${e.rel}:${out ? "to" : "from"}:${other.path}`,
+      id: `connected:${other.path}`,
       record: other,
       mark: <KindMark kind={other.kind} />,
       title: name(other),
-      what:
-        RELATION[e.rel]?.[out ? 0 : 1] ?? (out ? `It ${words(e.rel)}` : `${sentence(e.rel)} it`),
+      detail: how,
+      what: other.kind && sentence(other.kind),
       state: other.confidence && sentence(other.confidence),
-      leaf: () => <NoteLeaf path={other.path} />,
+      leaf: () => (
+        <NoteLeaf path={other.path}>
+          {rest.length > 0 && (
+            <Section title="How they connect">
+              <p>{how}.</p>
+            </Section>
+          )}
+        </NoteLeaf>
+      ),
     };
   });
 }
@@ -410,10 +428,15 @@ function useCiters(a: Assertion | undefined, scope: AssertionScope | undefined) 
       rows.push({
         id: `model:${r.key}`,
         record: { ref: r.ref, path: r.key, title: r.title, aoId: r.aoValue } as Root,
-        mark: <ListTree size={14} className="ak-faint" />,
+        mark: <Mark kind="type" label={kind} />,
         title: r.title,
-        detail: `Names it as evidence${isPositional(r.ref) ? `. ${POSITIONAL}` : ""}`,
-        what: kind,
+        detail: (
+          <>
+            {kind} {r.aoValue && <code className="ak-key">{r.aoValue}</code>}
+            {isPositional(r.ref) && ` ${POSITIONAL}`}
+          </>
+        ),
+        what: "Rests on it",
         state: changed(synced, syncCompare(a.updatedAt, synced) === "later"),
         leaf: () => <ModelLeaf node={r.ref} title={r.title} />,
       });

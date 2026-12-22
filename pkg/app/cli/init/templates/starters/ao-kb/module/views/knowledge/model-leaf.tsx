@@ -8,7 +8,6 @@ import { ArrowUpRight } from "lucide-react";
 import { TraceAction } from "./leaves.tsx";
 import { POSITIONAL, isPositional, refKey } from "./lib/knowledge.ts";
 import type { Ref } from "./lib/knowledge.ts";
-import { plural } from "./lib/labels.ts";
 import { inWords } from "./lib/lenses.ts";
 import { kindOf } from "./lib/model.ts";
 import { shortDate } from "./lib/replacements.ts";
@@ -45,6 +44,7 @@ export const KindLine = ({ d }: { d: Pick<Description, "mark" | "kind" | "key"> 
     <code className="ak-key">{d.key}</code>
   </>
 );
+export const lineRef = (r: Line) => r.rec?.ref ?? r.ref;
 export const lineMark = (r: Line) => r.mark ?? (r.rec && <ModelMark kind={r.rec.kind} />);
 
 function PartItems({ part, node }: { part: Part; node: Ref }) {
@@ -55,13 +55,13 @@ function PartItems({ part, node }: { part: Part; node: Ref }) {
       <ul>
         {shown.map((r) => (
           <LeafItem key={r.id} mark={lineMark(r)} note={r.state ?? r.what} detail={r.detail}>
-            {r.rec ? <NodeLink node={r.rec.ref as ViewNodeRef}>{r.title}</NodeLink> : r.title}
+            {lineRef(r) ? <NodeLink node={lineRef(r) as ViewNodeRef}>{r.title}</NodeLink> : r.title}
           </LeafItem>
         ))}
       </ul>
       {more > 0 && (
         <p>
-          <NodeLink node={node as ViewNodeRef}>and {plural(more, "more")}</NodeLink>
+          <NodeLink node={node as ViewNodeRef}>and {more} more</NodeLink>
         </p>
       )}
     </>

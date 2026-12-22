@@ -23,7 +23,6 @@ import { readPassage, readVaultText } from "./lib/passage.ts";
 import { idOf, nameOf } from "./lib/records.ts";
 import type { Snapshot } from "./lib/records.ts";
 import { makeResolver } from "./lib/relations.ts";
-import { plural } from "./lib/labels.ts";
 import { MoreTasks, Tasks } from "./asks.tsx";
 import { useFollowUps } from "./follow-ups.tsx";
 import { RecordLeaf } from "./leaves.tsx";
@@ -194,7 +193,7 @@ export function PartItems({ part, record, snap }: { part: Part; record: Named; s
       </ul>
       {more > 0 && (
         <p>
-          <RecordName record={record}>and {plural(more, "more")}</RecordName>
+          <RecordName record={record}>and {more} more</RecordName>
         </p>
       )}
     </>

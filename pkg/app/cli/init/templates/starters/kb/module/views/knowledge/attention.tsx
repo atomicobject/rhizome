@@ -2,7 +2,7 @@
 // cite, links that lead nowhere, claims with no source link, and superseded or expired claims.
 // Curation's Gaps & drift lists these after the model's checks; this page lists them alone.
 // Contradictions and open questions live in Decisions.
-import { useMemo } from "react";
+import { Fragment, useMemo } from "react";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -11,6 +11,7 @@ import {
   Leaf,
   LeafAction,
   LeafItem,
+  NodeLink,
   Mark,
   Section,
   graphql,
@@ -160,7 +161,7 @@ function driftGroups(
       mark: <Mark kind="type" label="Model file" />,
       detail: open
         ? `${plural(g.rows.length, "record")} cannot be compared`
-        : `${plural(g.rows.length, "record")} cite claims updated since`,
+        : `${plural(g.rows.length, "record")} ${g.rows.length === 1 ? "cites" : "cite"} claims updated since`,
       task,
       leaf: ({ facts, ask }) => (
         <Leaf
@@ -177,11 +178,29 @@ function driftGroups(
           ]}
           actions={ask}
         >
-          {g.rows.map((r) => (
-            <Section key={r.record.key} title={r.record.title} count={cited(r).length}>
-              <Changed claims={cited(r)} />
-            </Section>
-          ))}
+          <Section title="Records in it" count={g.rows.length}>
+            <ul>
+              {g.rows.map((r) => (
+                <LeafItem
+                  key={r.record.key}
+                  detail={cited(r).map((c, i) => (
+                    <Fragment key={c.path}>
+                      {i ? ", " : open ? "Cites, with no date to compare, " : "Cites "}
+                      <LeafLink record={c} />
+                      {!open && (
+                        <>
+                          , updated{" "}
+                          <DateValue value={(c as { updatedAt?: string | null }).updatedAt} />
+                        </>
+                      )}
+                    </Fragment>
+                  ))}
+                >
+                  <NodeLink node={r.record.ref as ViewNodeRef}>{r.record.title}</NodeLink>
+                </LeafItem>
+              ))}
+            </ul>
+          </Section>
         </Leaf>
       ),
     };

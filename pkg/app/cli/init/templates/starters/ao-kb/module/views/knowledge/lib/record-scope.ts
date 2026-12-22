@@ -28,6 +28,7 @@ export const ASSERTION_EVIDENCE_QUERY = `query AssertionEvidence($ref: String!) 
     provenanceSource provenanceLocator provenanceSpeaker provenanceSpeakerRole provenanceExtractedBy provenanceQuoteHash
     contradictsRows supportsRows
     workspace { capabilities { readOnlyReason } }
+    connectionsSection { ${REF} content workspace { fields { name values } } }
     sourcesSection { citations { recordedLink sources { ${SOURCE} } } }
     concepts { ${LINK} name }
   } }

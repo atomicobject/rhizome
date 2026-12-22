@@ -149,11 +149,12 @@ function claimLine(id: string, claim: Claim | undefined, key: string, what?: str
         title: name(claim),
         what: what ?? (claim.kind && sentence(claim.kind)),
         state: claim.confidence ? sentence(claim.confidence) : "No confidence",
+        ref: claim.ref,
         leaf: () => <NoteLeaf path={claim.path} />,
       }
     : {
         id: key,
-        mark: <KindMark />,
+        mark: <Mark kind="type" label="Claim" />,
         title: <code className="ak-key">{id}</code>,
         detail: "No claim has this id",
         what,

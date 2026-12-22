@@ -312,10 +312,16 @@ function areasOf(
       view: delivery,
       name: "Definition & delivery",
       about: "What is in scope and when, whether the project can move on, and what is owed.",
-      holds: written ? `${done} of ${written.length} written` : made ? "Read in part" : "Not read",
+      holds: !written
+        ? made
+          ? "Read in part"
+          : "Not read"
+        : written.length
+          ? `${done} of ${written.length} written`
+          : "",
       lines: lines(
         scope > 0 && { text: plural(scope, "scope record"), place: { view: delivery, name: "" } },
-        {
+        written?.length !== 0 && {
           text: written
             ? `${done} of ${plural(written.length, "deliverable")} written`
             : "deliverables could not all be read",

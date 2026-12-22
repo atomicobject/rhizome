@@ -407,7 +407,9 @@ export function ScopeTab({ k, model }: { k: K; model: ModelRow[] }) {
               verdict={
                 now
                   ? `${now} of ${plural(capabilities.length, "capability", "capabilities")} ${now === 1 ? "is" : "are"} in scope now.`
-                  : `None of the ${plural(capabilities.length, "capability", "capabilities")} is in scope now.`
+                  : capabilities.length === 1
+                    ? "The one capability is not in scope now."
+                    : `None of the ${capabilities.length} capabilities is in scope now.`
               }
               after={[
                 waiting &&

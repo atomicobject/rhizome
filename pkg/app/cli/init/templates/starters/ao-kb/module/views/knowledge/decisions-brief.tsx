@@ -194,7 +194,7 @@ export function TensionLeaf({ k, item }: { k: Shared; item: Item }) {
       )}
       {!settled &&
         calls.map((s) => (
-          <Section key={s.id} title="Options" count={s.options.length}>
+          <Section key={s.id} title="Options" count={s.options.length || undefined}>
             <ul>
               <CallItem call={s} />
             </ul>

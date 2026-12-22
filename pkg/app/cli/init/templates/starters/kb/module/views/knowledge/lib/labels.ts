@@ -56,6 +56,8 @@ export function severity(value?: string | null): { tone: SeverityTone; word: str
 
 export const plural = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+/** A link to everything of a kind: "All 12 claims", or "The claim" when there is one. */
+export const allOf = (n: number, one: string) => (n === 1 ? `The ${one}` : `All ${plural(n, one)}`);
 
 const SPECIAL_WORDS: Record<string, string> = {
   web_ui: "web UI", mcp_server: "MCP server", mcp_tool: "MCP tool", api: "API", cli: "CLI", sdk: "SDK",

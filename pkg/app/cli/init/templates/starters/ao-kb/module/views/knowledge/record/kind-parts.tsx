@@ -6,7 +6,7 @@ import { ownerKey } from "../lib/knowledge.ts";
 import { inWords } from "../lib/lenses.ts";
 import { entries, scalars } from "../lib/model.ts";
 import type { SourceValue } from "../lib/model.ts";
-import type { Asks, ModelIndex, Own, Rec } from "./data.ts";
+import type { Asks, Claim, ModelIndex, Own, Rec } from "./data.ts";
 
 /** The AO kinds that get a description of their own, by the name used here. */
 export const T = {
@@ -44,6 +44,8 @@ export type Ctx = {
 export type Line = {
   id: string;
   rec?: Rec;
+  /** The note it stands for, when it is not a model record. */
+  ref?: Claim["ref"];
   mark?: ReactNode;
   title: ReactNode;
   /** What it is, in a word or two. */

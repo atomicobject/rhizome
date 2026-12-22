@@ -36,6 +36,7 @@ import {
 } from "./lib/decisions.ts";
 import { topicChanges } from "./lib/directory.ts";
 import { GapLink, NotEnough, RecordTitle, incompleteNote } from "./site/data.tsx";
+import { allOf } from "./lib/labels.ts";
 import { label, plural, useDecisionScope, useKbFacts, useSite } from "./site/data.tsx";
 import { useDirectory } from "./site/directory.ts";
 import { TopicMap } from "./site/map.tsx";
@@ -385,8 +386,10 @@ export default function Overview() {
         )
       }
     >
-      {plural(read.site.concepts.length, "topic")}, with{" "}
-      {plural(read.site.edges.length, "recorded link")} between them.
+      {plural(read.site.concepts.length, "topic")}
+      {read.site.concepts.length > 1 &&
+        `, with ${plural(read.site.edges.length, "recorded link")} between them`}
+      .
     </Answer>
   );
   const topics = {
@@ -424,10 +427,10 @@ export default function Overview() {
           links={
             whole && (
               <>
-                <PageLink view="kb.assertions">
-                  All {plural(whole.assertions.length, "claim")}
-                </PageLink>
-                <PageLink view="kb.sources">All {plural(whole.sources.length, "source")}</PageLink>
+                <PageLink view="kb.assertions">{allOf(whole.assertions.length, "claim")}</PageLink>
+                {whole.sources.length > 0 && (
+                  <PageLink view="kb.sources">{allOf(whole.sources.length, "source")}</PageLink>
+                )}
               </>
             )
           }

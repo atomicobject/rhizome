@@ -61,7 +61,9 @@ export function CitesAnswer({ rows }: { rows: ModelRow[] }) {
           ? `${bare} of ${plural(able.length, "record")} ${bare === 1 ? "cites" : "cite"} no claim.`
           : able.length === 1
             ? "Its record cites a claim."
-            : `All ${able.length} records cite a claim.`
+            : able.length === 2
+              ? "Both records cite a claim."
+              : `All ${able.length} records cite a claim.`
       }
     >
       {rows.length > able.length &&

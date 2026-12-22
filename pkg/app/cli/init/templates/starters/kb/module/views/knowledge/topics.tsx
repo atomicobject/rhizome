@@ -300,6 +300,10 @@ export function TopicLedger({
         rows.length === 0 &&
         (byPath.size ? (
           <NoMatch what="topics" />
+        ) : product ? (
+          <Empty title="No topic has a claim for this product">
+            The claims themselves are in the list of all claims.
+          </Empty>
         ) : (
           <Empty title="No topics yet">
             Ask Rhizome chat to ingest a source. Its claims are filed under topics here, and topics

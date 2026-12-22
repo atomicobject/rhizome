@@ -14,7 +14,7 @@ import { Rows3 } from "lucide-react";
 import { MarkdownDocument } from "@rhizome/kit/markdown";
 import { PageAction, TypeMark, opening } from "./leaves.tsx";
 import { objectKey } from "./lib/knowledge.ts";
-import { plural } from "./lib/labels.ts";
+import { allOf, plural } from "./lib/labels.ts";
 import { noteBody } from "./lib/locators.ts";
 import { useNativeModelSnapshot } from "./lib/modeling.ts";
 import { conceptScopeQuery } from "./lib/queries.ts";
@@ -168,7 +168,7 @@ function TopicPage({ own, path }: { own: Own; path: string }) {
       foot={
         members.length > 0 && (
           <PageAction view="kb.assertions" params={{ concept: path }} icon={<Rows3 />}>
-            All {plural(members.length, "claim")}
+            {allOf(members.length, "claim")}
           </PageAction>
         )
       }

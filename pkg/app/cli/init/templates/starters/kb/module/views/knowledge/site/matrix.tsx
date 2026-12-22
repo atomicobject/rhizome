@@ -113,14 +113,14 @@ export function Matrix({ site, product }: { site: Site; product?: string }) {
             {m.columns.map((col, i) => (
               <th key={col.kind} role="columnheader" scope="col">
                 {col.kind}
-                <span className="ak-total" aria-label={`${m.totals[i]} claims in all`}>
+                <span className="ak-total" aria-label={`${plural(m.totals[i], "claim")} in all`}>
                   {m.totals[i]}
                 </span>
               </th>
             ))}
             <th role="columnheader" scope="col" className="ak-stored">
               {STORED_LABEL}
-              <span className="ak-total" aria-label={`${m.storedTotal} claims in all`}>
+              <span className="ak-total" aria-label={`${plural(m.storedTotal, "claim")} in all`}>
                 {m.storedTotal}
               </span>
             </th>

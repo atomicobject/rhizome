@@ -9,6 +9,10 @@ import { MessageSquare } from "lucide-react";
 import { Tasks } from "./asks.tsx";
 import type { Task } from "./asks.tsx";
 
+/** A row's few words as a sentence of their own. */
+const closed = (words: ReactNode) =>
+  typeof words === "string" && !/[.?!]$/.test(words) ? `${words}.` : words;
+
 export type Problem = {
   /** One id per problem, so a record with two problems is two rows. */
   id: string;
@@ -101,7 +105,7 @@ export function Problems({
               label: "Listed for",
               value: (
                 <>
-                  <b>{group.title}.</b> {group.why} {problem.said ?? problem.detail}
+                  <b>{group.title}.</b> {group.why} {problem.said ?? closed(problem.detail)}
                 </>
               ),
             },

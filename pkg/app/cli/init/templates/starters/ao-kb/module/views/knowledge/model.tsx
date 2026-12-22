@@ -19,7 +19,7 @@ import { TraceAction } from "./leaves.tsx";
 import { refKey } from "./lib/knowledge.ts";
 import type { Ref } from "./lib/knowledge.ts";
 import type { Root } from "./lib/site.ts";
-import { KindLine, ModelLeaf, Says, lineMark } from "./model-leaf.tsx";
+import { KindLine, ModelLeaf, Says, lineMark, lineRef } from "./model-leaf.tsx";
 import { recordPart, useCodePart, useModelRecord } from "./model-record.tsx";
 import type { Description } from "./model-record.tsx";
 import type { Line } from "./record/kind-parts.tsx";
@@ -77,7 +77,7 @@ function Page({ read, d }: { read: ReturnType<typeof useModelRecord>; d: Descrip
             <Row
               key={r.id}
               id={`${p.id}:${r.id}`}
-              node={r.rec?.ref as ViewNodeRef | undefined}
+              node={lineRef(r) as ViewNodeRef | undefined}
               mark={lineMark(r)}
               title={r.title}
               detail={r.detail}

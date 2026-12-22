@@ -22,7 +22,7 @@ import {
   peopleMap,
   useModelGraph,
 } from "./lib/architecture.ts";
-import type { MapFilter, MapRecord } from "./lib/architecture.ts";
+import type { MapFilter, MapModel, MapRecord, ModelGraph } from "./lib/architecture.ts";
 import { inProduct, productLabel } from "./lib/decisions.ts";
 import { plural } from "./lib/labels.ts";
 import { HORIZONS, LENSES, OTHER, lensOf, useModel } from "./lib/lenses.ts";
@@ -46,6 +46,13 @@ const CAPTIONS: Record<string, string> = {
   people: "Each user, the apps they use, and each app's screens.",
 };
 
+const draw = (map: string, graph: ModelGraph, filter: MapFilter, agents: boolean): MapModel =>
+  map === "architecture"
+    ? architectureMap(graph, filter, { agents })
+    : map === "events"
+      ? eventMap(graph, filter)
+      : peopleMap(graph, filter);
+
 function MapTab({
   filter,
   rows,
@@ -62,16 +69,20 @@ function MapTab({
   const graph = useModelGraph();
   const params = useViewParams(),
     { setViewParams } = usePageNavigation();
-  const map = MAPS.some((m) => m.value === params.map) ? (params.map as string) : "architecture";
+  const asked = MAPS.find((m) => m.value === params.map)?.value;
   const [agents, setAgents] = useState(true);
-  const drawn = useMemo(
+  // With none asked for, the first map that has something on it.
+  const map = useMemo(
     () =>
-      graph.data &&
-      (map === "architecture"
-        ? architectureMap(graph.data, filter, { agents })
-        : map === "events"
-          ? eventMap(graph.data, filter)
-          : peopleMap(graph.data, filter)),
+      asked ??
+      (graph.data &&
+        MAPS.find((m) => draw(m.value, graph.data!, { includeUntagged: true }, true).count)
+          ?.value) ??
+      MAPS[0].value,
+    [asked, graph.data],
+  );
+  const drawn = useMemo(
+    () => graph.data && draw(map, graph.data, filter, agents),
     [graph.data, map, agents, filter.product, filter.horizon, filter.includeUntagged],
   );
   const rowOf = useMemo(() => new Map(rows.map((r) => [rowKey(r), r])), [rows]);
@@ -138,9 +149,7 @@ function MapTab({
           <Segmented
             label="Map"
             value={map}
-            onChange={(v: string) =>
-              setViewParams({ map: v === "architecture" ? null : v, record: null })
-            }
+            onChange={(v: string) => setViewParams({ map: v, record: null })}
             options={MAPS}
           />
           {map === "architecture" && (

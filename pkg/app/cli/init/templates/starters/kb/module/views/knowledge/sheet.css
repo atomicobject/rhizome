@@ -691,6 +691,11 @@
 /* ---- A band's own request and page, at its end ---- */
 .rz-band-note:has(> .ak-band-end) {
   margin-left: auto;
+  overflow: visible;
+}
+/* A band's open menu, and what its request says after, lie over the bands below it. */
+.rz-band:has(.ak-band-end :is(.rz-split-menu, .rz-request-note)) {
+  z-index: 5;
 }
 .rz-band-main:has(.ak-band-end) {
   align-items: center;

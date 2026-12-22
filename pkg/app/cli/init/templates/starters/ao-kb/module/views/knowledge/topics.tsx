@@ -223,6 +223,10 @@ export function TopicLedger({
         !rows.length &&
         (site.concepts.length ? (
           <NoMatch what="topics" />
+        ) : product ? (
+          <Empty title="No topic has a claim for this product">
+            The claims themselves are in the list of all claims.
+          </Empty>
         ) : (
           <Empty title="No topics yet">
             Ask an agent to process a source. Its claims are filed under topics, which show here.
