@@ -2311,11 +2311,12 @@ export function OntologyNotePane({
       {showsRecord && (
         <div className="ontology-pane__body" data-note-body={bodyResident ? "resident" : undefined}>
           {bodyResident && (
-            <NoteReadingStateContext.Provider value={readingState.reading} key={readingIdentity}>
-              <NoteRecordPage note={recordNote} record={openRecord} session={editSession ?? null}>
+            // Only the leaf and its editors are the record's; the list outlives it.
+            <NoteRecordPage note={recordNote} record={openRecord} session={editSession ?? null}>
+              <NoteReadingStateContext.Provider value={readingState.reading} key={readingIdentity}>
                 {recordLeaf}
-              </NoteRecordPage>
-            </NoteReadingStateContext.Provider>
+              </NoteReadingStateContext.Provider>
+            </NoteRecordPage>
           )}
         </div>
       )}
