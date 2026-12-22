@@ -44,13 +44,8 @@ func buildOntologyNodeCatalogReadModel(schema *ontoschema.Schema, results []note
 	}, nil
 }
 
-func ontologyTypeResolverFromSyncResults(results []noteSyncResult, externalTypes map[string]string) func(string) string {
-	resolved := make(map[string]string, len(results)+len(externalTypes))
-	for path, typeName := range externalTypes {
-		if strings.TrimSpace(path) != "" && strings.TrimSpace(typeName) != "" {
-			resolved[path] = strings.TrimSpace(typeName)
-		}
-	}
+func ontologyTypeResolverFromSyncResults(results []noteSyncResult, external *externalOntologyTypes) func(string) string {
+	resolved := make(map[string]string, len(results))
 	for _, result := range results {
 		typeName := ""
 		if result.assessment != nil {
@@ -59,11 +54,12 @@ func ontologyTypeResolverFromSyncResults(results []noteSyncResult, externalTypes
 		if typeName == "" && result.noteType != nil {
 			typeName = strings.TrimSpace(result.noteType.TypeName)
 		}
-		if strings.TrimSpace(result.path) != "" && typeName != "" {
-			resolved[result.path] = typeName
-		}
+		resolved[result.path] = typeName
 	}
 	return func(path string) string {
-		return strings.TrimSpace(resolved[path])
+		if typeName, ok := resolved[path]; ok {
+			return typeName
+		}
+		return external.resolve(path)
 	}
 }

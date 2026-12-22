@@ -104,7 +104,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	var upgrades projectionUpgrades
 	var preparation notemeta.PublishedMetadataPreparation
 	var metadata *notemeta.MetadataDelta
-	var inPlacePaths []string
+	var inPlace inPlaceRefresh
 	prepareMetadata := func() error {
 		sources := sealedSources(d.Snapshot, plan)
 		err := indexingperf.RunPhase(ctx, "prepare_note_metadata", func(ctx context.Context) error {
@@ -198,13 +198,12 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 					return result, err
 				}
 				preparedThisPass = true
-				delta, refreshTransitions, err := prepareInPlaceNoteRefreshBatch(ctx, request, store, d.baseline, preparation, candidates)
+				inPlace, err = prepareInPlaceNoteRefreshBatch(ctx, request, store, d.baseline, preparation, candidates)
 				if err != nil {
 					return result, err
 				}
-				if delta != nil && len(refreshTransitions) > 0 {
-					transitions = refreshTransitions
-					metadata, inPlacePaths = delta, candidates
+				if len(inPlace.paths) > 0 {
+					transitions, metadata = inPlace.transitions, inPlace.metadata
 				}
 			}
 		}
@@ -229,7 +228,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 			}
 			continue
 		}
-		if len(inPlacePaths) == 0 {
+		if len(inPlace.paths) == 0 {
 			if !preparedThisPass {
 				if err := prepareMetadata(); err != nil {
 					return result, err
@@ -413,7 +412,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		ontologyChanged = noteStrings(d.CompleteNotePaths())
 	}
 	ontologyQueue := newOntologyDeltaDirtyMarker(store, writer, request, result.Notes.ChangedPaths, result.Notes.DeletedPaths, tickets, &markedOntologyGlobal)
-	result.Ontology, err = syncPublishedOntology(ctx, request, d, store, ontologyQueue, ontologyChanged, result.Notes.DeletedPaths, inPlacePaths)
+	result.Ontology, err = syncPublishedOntology(ctx, request, d, store, ontologyQueue, ontologyChanged, result.Notes.DeletedPaths, inPlace)
 	var ontologyErr error
 	if err != nil {
 		ontologyErr = fmt.Errorf("sync structural ontology: %w", err)
@@ -455,21 +454,16 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		return result, ontologyErr
 	}
 	ontologyQueue.applyChangedPaths(&result)
+	if err := inPlace.reportReferencingNotes(ctx, store, &result); err != nil {
+		return result, err
+	}
 	if err := writer.FlushAndWait(ctx); err != nil {
 		return result, err
 	}
 	if err := d.markInterruptedCodeContext(ctx, writer, tickets, &result); err != nil {
 		return result, err
 	}
-	for _, w := range tickets {
-		if w.Path != "" {
-			if _, global := tickets[anchors.DerivedScope{Kind: w.Kind}]; global {
-				continue
-			}
-		}
-		result.DerivedWork = append(result.DerivedWork, w)
-	}
-	sortDerived(result.DerivedWork)
+	result.DerivedWork = publishedDerivedWork(tickets)
 	if err := writer.SubmitActivateDerived(ctx, result.DerivedWork); err != nil {
 		return result, err
 	}
