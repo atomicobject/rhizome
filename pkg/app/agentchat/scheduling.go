@@ -56,7 +56,7 @@ func (s *Service) failQueuedTurn(session Session, record turnRecord, failure err
 		return
 	}
 	if !errors.Is(failure, context.Canceled) && !errors.Is(failure, ErrConflict) {
-		s.persistHarnessError(record.sessionID, session.Harness, failure)
+		s.persistHarnessError(record.sessionID, record.eventID(), session.Harness, failure)
 	}
 	if record.trigger != deliveryTrigger {
 		s.wake(record.sessionID)

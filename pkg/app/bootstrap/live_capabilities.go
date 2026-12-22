@@ -196,8 +196,8 @@ func (rt *LiveRuntime) NoteIndex() *embsqlite.NoteStore {
 
 // NoteProvider returns the note embeddings provider (nil until semantic ready).
 func (rt *LiveRuntime) NoteProvider() embeddings.Provider {
-	if p := rt.noteProvider.Load(); p != nil {
-		return *p
+	if p := rt.noteQueries.Load(); p != nil {
+		return p
 	}
 	return nil
 }
@@ -288,8 +288,8 @@ func (rt *LiveRuntime) LiveHealth() LiveHealth {
 // CodeEmbeddings returns the code embeddings store and provider (both nil until code ready).
 func (rt *LiveRuntime) CodeEmbeddings() (*embsqlite.CodeStore, embeddings.Provider) {
 	store := rt.codeEmbStore.Load()
-	if p := rt.codeEmbProvider.Load(); p != nil {
-		return store, *p
+	if p := rt.codeQueries.Load(); p != nil {
+		return store, p
 	}
 	return store, nil
 }

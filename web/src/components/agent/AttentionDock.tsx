@@ -11,7 +11,7 @@ import type {
   AgentRequestAnswer,
   AgentSubagentNode,
 } from "../../api/types";
-import { preview } from "./AgentTimeline";
+import { preview } from "./WorkLog";
 import {
   closeRequest,
   dropDrafts,

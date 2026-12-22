@@ -181,6 +181,21 @@ func TestAgentHarnessSmokeReturnsPhaseFailureAsErrorExit(t *testing.T) {
 	require.Equal(t, 1, err.(silentExitError).ExitCode())
 }
 
+func TestAgentHarnessSmokeFailsWhenTheTurnFails(t *testing.T) {
+	session := harnesstest.NewSession()
+	session.Emit(harness.Event{Kind: harness.EventTurnCompleted, TurnID: "turn_1", Phase: harness.PhaseFailed, Reason: "quota exceeded"})
+	fake := &harnesstest.Harness{StatusResult: harness.Status{Kind: harness.KindCodex, Installed: true, LoggedIn: true}, Session: session}
+	cmd := newAgentHarnessSmokeCmd(func() map[harness.Kind]harness.Harness {
+		return map[harness.Kind]harness.Harness{harness.KindCodex: fake}
+	})
+	var output strings.Builder
+	cmd.SetOut(&output)
+	cmd.SetErr(&output)
+	cmd.SetArgs([]string{"--harness", "codex"})
+	require.IsType(t, silentExitError{}, cmd.Execute())
+	require.Contains(t, output.String(), "quota exceeded")
+}
+
 func TestAgentHarnessSmokeSkipsUnsupportedGeneration(t *testing.T) {
 	session := harnesstest.NewSession()
 	session.Emit(harness.Event{Kind: harness.EventAssistantTextDelta, Text: "pong"})

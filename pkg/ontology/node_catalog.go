@@ -277,13 +277,17 @@ func ontologyNodeFieldValueForValueWithOptions(schema *ontoschema.Schema, node r
 			row.TargetRefJSON = strings.TrimSpace(target.RefJSON)
 			row.TargetSourceLocator = strings.TrimSpace(target.SourceLocator)
 		}
+		targetKey := readmodel.LinkDependencyKey(targetInput)
+		if targetKey == "" {
+			return row, nil // [[]] and [[#Heading]] name no note, so none can change them
+		}
 		dependency := &readmodel.LinkDependencyRow{
 			SourceNotePath:         node.NotePath,
 			NodeID:                 node.NodeID,
 			TypeName:               node.TypeName,
 			FieldName:              row.FieldName,
 			TargetInput:            targetInput,
-			TargetInputNorm:        readmodel.LinkDependencyKey(targetInput),
+			TargetInputNorm:        targetKey,
 			ResolvedTargetNotePath: row.TargetNotePath,
 			ResolvedTargetTypeName: row.TargetTypeName,
 			SchemaHash:             schemaHash(schema),

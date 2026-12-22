@@ -46,11 +46,24 @@ func (s *Store) GetNoteMetadataState(ctx context.Context) (NoteMetadataState, er
 }
 
 func (s *Store) CurrentNoteMetadataRows(ctx context.Context) ([]NoteMetadataRow, error) {
-	state, err := s.GetNoteMetadataState(ctx)
-	if err != nil || !state.Ready || state.LoadedAt == 0 {
-		return nil, err
+	rows, _, err := s.PublishedNoteMetadataRows(ctx)
+	return rows, err
+}
+
+// PublishedNoteMetadataRows also reports whether the rows are published, which
+// tells an index with no notes from one between an ownership transition and
+// the end of its batch.
+func (s *Store) PublishedNoteMetadataRows(ctx context.Context) ([]NoteMetadataRow, bool, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, false, err
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	defer tx.Rollback()
+	state, err := currentNoteMetadataStateTx(ctx, tx)
+	if err != nil || !state.Ready || state.LoadedAt == 0 {
+		return nil, false, err
+	}
+	rows, err := tx.QueryContext(ctx, `
 		SELECT n.id, n.path, COALESCE(n.title, ''), COALESCE(n.content_hash, ''), COALESCE(n.indexer_version, ''),
 			n.mtime, n.size, n.indexed_at, COALESCE(n.format_id, 'markdown'),
 			COALESCE(p.provider_version, ''), COALESCE(p.projection_version, ''), COALESCE(p.source_content_hash, ''),
@@ -61,18 +74,18 @@ func (s *Store) CurrentNoteMetadataRows(ctx context.Context) ([]NoteMetadataRow,
 		ORDER BY n.path
 	`)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer rows.Close()
 	var out []NoteMetadataRow
 	for rows.Next() {
 		var row NoteMetadataRow
 		if err := scanNoteMetadataRow(rows, &row); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		out = append(out, row)
 	}
-	return out, rows.Err()
+	return out, true, rows.Err()
 }
 
 type noteMetadataRowScanner interface {

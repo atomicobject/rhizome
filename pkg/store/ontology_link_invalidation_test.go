@@ -1,6 +1,8 @@
 package store
 
 import (
+	"context"
+	"database/sql"
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
@@ -65,4 +67,29 @@ func TestAliasRetirementDurablyInvalidatesOnlyDependentOntologyState(t *testing.
 			require.Equal(t, []string{"tasks/linked.md"}, sources)
 		})
 	}
+}
+
+type explainingQueryer struct {
+	t     *testing.T
+	store *Store
+	plans []string
+}
+
+func (q *explainingQueryer) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	q.plans = append(q.plans, explainQueryPlan(q.t, q.store, query, args))
+	return q.store.db.QueryContext(ctx, query, args...)
+}
+
+// Every heading or link save asks this, so it must not read the whole table.
+func TestOntologyLinkDependencySourcesSeekTheirIndexes(t *testing.T) {
+	t.Parallel()
+	store, err := Open(currentSchemaTestDBPath(t, "index.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	queryer := &explainingQueryer{t: t, store: store}
+	_, err = ontologyNodeLinkDependencySources(t.Context(), queryer, []string{"a.md", "b.md"}, []string{"a"})
+	require.NoError(t, err)
+	require.Len(t, queryer.plans, 2)
+	require.Contains(t, queryer.plans[0], "SEARCH ontology_node_field_value_dependencies USING COVERING INDEX idx_ontology_node_field_value_dependencies_resolved_target")
+	require.Contains(t, queryer.plans[1], "SEARCH ontology_node_field_value_dependencies USING COVERING INDEX idx_ontology_node_field_value_dependencies_target_input")
 }

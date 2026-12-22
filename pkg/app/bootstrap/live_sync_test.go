@@ -42,6 +42,60 @@ func TestSyncWatcherPublishesWhileEmbeddingsAreBlocked(t *testing.T) {
 	require.NotEqual(t, before[path].ContentHash, after[path].ContentHash)
 }
 
+// A caller's arrival is the number of checks started by then, so passing it
+// directly stands in for callers that overlap a running check.
+func TestSharedSourceCheckServesOnlyCallersThatArrivedBeforeIt(t *testing.T) {
+	t.Parallel()
+	rt, w, _ := liveWorkloadWatcher(t)
+	rt.liveWatcher.Store(w)
+	require.NoError(t, rt.SyncWatcher(t.Context()))
+
+	beforeCheck := rt.sourceChecks.Load()
+	changed, waiting, err := rt.sharedSourceChanges(t.Context(), w, beforeCheck)
+	require.NoError(t, err)
+	require.Empty(t, changed)
+	require.False(t, waiting)
+	duringCheck := rt.sourceChecks.Load()
+	require.Equal(t, beforeCheck+1, duringCheck)
+
+	path := "notes/project-0000.md"
+	require.NoError(t, os.WriteFile(filepath.Join(rt.VaultPath, path), []byte(indexingworkload.Note(0, 16, "Edited during the check")), 0o600))
+
+	changed, waiting, err = rt.sharedSourceChanges(t.Context(), w, beforeCheck)
+	require.NoError(t, err)
+	require.Empty(t, changed)
+	require.False(t, waiting)
+	require.Equal(t, duringCheck, rt.sourceChecks.Load(), "a caller that arrived before the check reuses it")
+
+	changed, _, err = rt.sharedSourceChanges(t.Context(), w, duringCheck)
+	require.NoError(t, err)
+	require.Contains(t, changed, path, "a caller that arrived after the check started sees the edit")
+	require.Equal(t, duringCheck+1, rt.sourceChecks.Load())
+}
+
+func TestSharedSourceCheckStopsWaitingWhenItsCallerCancels(t *testing.T) {
+	t.Parallel()
+	rt, w, _ := liveWorkloadWatcher(t)
+	rt.liveWatcher.Store(w)
+	require.NoError(t, rt.SyncWatcher(t.Context()))
+	arrived := rt.sourceChecks.Load()
+
+	rt.sourceCheckSlot <- struct{}{} // another caller's check is running
+	ctx, cancel := context.WithCancel(t.Context())
+	stopped := make(chan error, 1)
+	go func() {
+		_, _, err := rt.sharedSourceChanges(ctx, w, arrived)
+		stopped <- err
+	}()
+	cancel()
+	require.ErrorIs(t, <-stopped, context.Canceled)
+	require.Equal(t, arrived, rt.sourceChecks.Load(), "a cancelled caller starts no check")
+
+	<-rt.sourceCheckSlot
+	_, _, err := rt.sharedSourceChanges(t.Context(), w, arrived)
+	require.NoError(t, err, "a cancelled caller leaves the slot free")
+}
+
 // The watcher in this test never receives filesystem events, as when a write's
 // event is still in flight. SyncWatcher must apply the change anyway.
 func TestSyncWatcherAppliesChangesWhoseEventsHaveNotArrived(t *testing.T) {
@@ -80,6 +134,10 @@ func TestSyncWatcherAppliesChangesWhoseEventsHaveNotArrived(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, changes, "a current projection has nothing to apply")
 	require.False(t, waiting)
+	rows := rt.storedSources.Load()
+	_, _, err = rt.sourceChanges(ctx, w)
+	require.NoError(t, err)
+	require.Same(t, rows, rt.storedSources.Load(), "an unchanged store reloads no rows")
 
 	// Same size, written within the same second as the indexed version.
 	note("a.md", "---\nstatus: done\n---\n# A\n")
@@ -116,6 +174,17 @@ func TestSyncWatcherAppliesChangesWhoseEventsHaveNotArrived(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, changes)
 	require.False(t, waiting)
+
+	// An ownership transition drops the metadata state until its batch ends.
+	// Rows missing for that reason are not every note newly created.
+	_, err = store.DB().ExecContext(ctx, `DELETE FROM note_metadata_state`)
+	require.NoError(t, err)
+	rt.storedSources.Store(nil)
+	changes, _, err = rt.sourceChanges(ctx, w)
+	require.ErrorIs(t, err, errSourceRowsUnpublished)
+	require.Empty(t, changes)
+	require.NoError(t, rt.SyncWatcher(ctx))
+	require.Equal(t, current, hashes())
 
 	// A late event for a change already applied needs no batch; a
 	// configuration-class event and a stored note that selection no longer

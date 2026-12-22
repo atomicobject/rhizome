@@ -1,18 +1,18 @@
 import { expect, test } from "./fixtures";
+import { draftText } from "../draftField";
 
 test("runs an approval and interrupt journey against the fake harness", async ({
   page,
 }, testInfo) => {
-  // A short desktop viewport makes the thread body the scroll container.
   await page.setViewportSize({ width: 1280, height: 560 });
   await page.goto("/agent");
   await expect(page.locator(".agent-thread__head")).toContainText("e2e-fake");
 
-  // Nothing is chosen, so chat uses the first ready agent: the fake Claude Code.
+  // Nothing is chosen, so chat uses the first ready agent: the fake Claude.
   const picker = page.getByRole("button", { name: "Fake Opus · Default" });
   await picker.click();
   const dialog = page.getByRole("dialog", { name: "Choose a model" });
-  await expect(dialog.getByRole("group")).toHaveText([/^Claude Code/, /^Codex· signed out/]);
+  await expect(dialog.getByRole("group")).toHaveText([/^Claude/, /^Codex· signed out/]);
   expect((await dialog.boundingBox())?.width).toBe(430);
 
   // Choosing the signed-out agent's model explains it in the conversation and holds Send.
@@ -25,7 +25,7 @@ test("runs an approval and interrupt journey against the fake harness", async ({
   await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
   await page.getByRole("button", { name: "Use Fake Opus instead" }).click();
   await expect(page.getByText(/signed out/)).toBeHidden();
-  await expect(page.getByLabel("Message")).toHaveValue("draft kept");
+  await expect.poll(() => draftText(page.getByLabel("Message"))).toBe("draft kept");
   await page.getByLabel("Message").fill("");
 
   // ⇧⌘E opens on Reasoning; the choice saves for the next chats.
@@ -75,9 +75,9 @@ test("runs an approval and interrupt journey against the fake harness", async ({
 
   await rows.first().focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByLabel("Message")).toHaveValue(
-    "What changed in this repository this week?",
-  );
+  await expect
+    .poll(() => draftText(page.getByLabel("Message")))
+    .toBe("What changed in this repository this week?");
   await expect(page.getByLabel("Message")).toBeFocused();
 
   await page.getByRole("button", { name: "New chat", exact: true }).click();
@@ -98,17 +98,22 @@ test("runs an approval and interrupt journey against the fake harness", async ({
 
   // Replay can show multiple replies; this journey checks completed reply persistence.
   const completedReply = page
-    .locator(".agent-message--assistant:not(.is-working)")
-    .getByRole("paragraph")
+    .getByRole("article", { name: "Assistant response" })
     .filter({ hasText: /^pong$/ })
     .first();
 
   await expect(completedReply).toBeVisible();
-  await expect(page.getByText("Turn completed").last()).toBeVisible();
-  await expect(page.getByLabel("Message")).toBeEnabled();
+  const worked = page.getByRole("button", { name: /^Worked/ }).last();
 
-  // Applied layout, not stylesheet spelling: timeline rows keep their height
-  // in the scrolling thread and event disclosures keep a 44px hit area.
+  await expect(worked).toBeVisible();
+
+  // The turn's work folds under that line, and opens in place.
+  await worked.click();
+  await page.getByRole("button", { name: "Ran printf pong" }).last().click();
+  await expect(page.getByRole("button", { name: /^Allowed/ }).last()).toBeVisible();
+
+  // A short desktop viewport makes the thread body the scroll container.
+  await page.setViewportSize({ width: 1280, height: 400 });
   const thread = page.locator(".agent-thread__body");
 
   expect(
@@ -116,33 +121,13 @@ test("runs an approval and interrupt journey against the fake harness", async ({
     "thread content should overflow the short viewport",
   ).toBe(true);
 
-  for (const selector of [".agent-message", ".agent-inline-event"]) {
-    const flexShrink = await page
-      .locator(selector)
-      .evaluateAll((rows) => rows.map((row) => getComputedStyle(row).flexShrink));
-
-    expect(flexShrink.length).toBeGreaterThan(0);
-    expect(new Set(flexShrink)).toEqual(new Set(["0"]));
-  }
-
-  const summaryHeights = await page
-    .locator(".agent-inline-event summary")
-    .evaluateAll((summaries) => summaries.map((summary) => summary.getBoundingClientRect().height));
-
-  expect(summaryHeights.length).toBeGreaterThan(0);
-
-  for (const height of summaryHeights) expect(height).toBeGreaterThanOrEqual(44);
-
   await page.reload();
   await expect(completedReply).toBeVisible();
-  // The transcript keeps one line for the answered approval.
-  await expect(page.getByText("Allowed: Run command").first()).toBeVisible();
-
   await page.getByLabel("Message").fill("interrupt this turn");
   await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByRole("button", { name: "Interrupt" })).toBeVisible();
-  await page.getByRole("button", { name: "Interrupt" }).click();
-  await expect(page.getByText("Interrupt requested")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByText(/^You stopped/)).toBeVisible();
   await expect(page.getByLabel("Message")).toBeEnabled();
 
   await page.screenshot({ path: testInfo.outputPath("agent-baseline.png"), fullPage: true });

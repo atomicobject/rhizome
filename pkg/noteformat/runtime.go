@@ -48,6 +48,15 @@ type Projector interface {
 	Project(AuthoredSource) (Projection, error)
 }
 
+// LinkProjector is an optional cheaper projection for readers that only need a
+// note's title, aliases, document base, links and fragment targets. Those facts
+// must equal Project's, except that links name no structural owner. It does not
+// check the facts it skips, so it only suits content that Project accepted.
+type LinkProjector interface {
+	Projector
+	ProjectLinks(AuthoredSource) (Projection, error)
+}
+
 // Runtime composes an immutable descriptor registry with optional executable
 // projectors. Descriptors remain closed and immutable even when a registered
 // projector has mutable implementation state.
@@ -166,6 +175,17 @@ func (r Runtime) CanReadStructure(id FormatID) bool {
 // descriptor-only provider reports ErrProjectorUnavailable rather than
 // pretending to have extraction behavior.
 func (r Runtime) Project(source AuthoredSource) (Projection, error) {
+	return r.project(source, false)
+}
+
+// ProjectLinks is Project for readers of the LinkProjector facts. Every other
+// fact may be absent, so callers must not pass the result on as a projection.
+// Providers without that option run their full projection.
+func (r Runtime) ProjectLinks(source AuthoredSource) (Projection, error) {
+	return r.project(source, true)
+}
+
+func (r Runtime) project(source AuthoredSource, linksOnly bool) (Projection, error) {
 	descriptor, err := r.descriptorForSource(source)
 	if err != nil {
 		return Projection{}, err
@@ -174,7 +194,11 @@ func (r Runtime) Project(source AuthoredSource) (Projection, error) {
 	if !ok {
 		return Projection{}, fmt.Errorf("%w: %q", ErrProjectorUnavailable, descriptor.ID)
 	}
-	projection, err := projector.Project(source)
+	run, needsStructure := projector.Project, r.CanReadStructure(descriptor.ID)
+	if links, ok := projector.(LinkProjector); ok && linksOnly {
+		run, needsStructure = links.ProjectLinks, false
+	}
+	projection, err := run(source)
 	if err != nil {
 		return Projection{}, err
 	}
@@ -187,7 +211,7 @@ func (r Runtime) Project(source AuthoredSource) (Projection, error) {
 	if projection.Facts.Structure != nil && !r.CanReadStructure(descriptor.ID) {
 		return Projection{}, fmt.Errorf("%w: structure without structural_reading", ErrInvalidProjectionFacts)
 	}
-	if projection.Status == ProjectionStatusCurrent && r.CanReadStructure(descriptor.ID) && projection.Facts.Structure == nil {
+	if needsStructure && projection.Status == ProjectionStatusCurrent && projection.Facts.Structure == nil {
 		return Projection{}, fmt.Errorf("%w: structural_reading result lacks root", ErrInvalidProjectionFacts)
 	}
 	if err := validateProjectionFacts(projection.Facts, len(source.content)); err != nil {

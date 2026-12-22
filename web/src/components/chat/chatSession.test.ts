@@ -1,11 +1,13 @@
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  addChatCitations,
   chatDraftKey,
   chatPaneDraftKey,
   closeSidebarTab,
   isSessionInSidebar,
   openChatSubagent,
+  moveChatDraft,
   openSidebarTab,
   promoteSidebarTab,
   readChatDraft,
@@ -14,8 +16,12 @@ import {
   resetChatPaneForTests,
   selectSidebarTab,
   setChatDraft,
+  setChatDraftText,
+  settleChatSubmission,
+  takeChatSubmission,
   updateSidebarTabTitle,
   useChatPane,
+  useEnterToSend,
   useSidebarSessionIDs,
 } from "./chatSession";
 
@@ -111,5 +117,69 @@ describe("sidebar chats", () => {
     expect(result.current.pane.activeTabID).not.toBe(three);
     expect(result.current.pane.submit).toBeNull();
     expect(result.current.ids.size).toBe(0);
+  });
+});
+
+describe("Enter while another message is on its way", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    resetChatPaneForTests();
+  });
+
+  const press = (key: string) => {
+    const send = vi.fn<() => void>();
+
+    const hook = renderHook(
+      ({ draftKey, inFlight }) => useEnterToSend(draftKey, inFlight, () => send()),
+      { initialProps: { draftKey: key, inFlight: true } },
+    );
+
+    act(() => hook.result.current());
+
+    return { hook, send };
+  };
+
+  it("never sends the same words from another draft", () => {
+    setChatDraftText("task:a:run:1", "continue");
+    setChatDraftText("task:a:future", "continue");
+    const { hook, send } = press("task:a:run:1");
+
+    hook.rerender({ draftKey: "task:a:future", inFlight: true });
+    hook.rerender({ draftKey: "task:a:future", inFlight: false });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("does not send again a message Stop put back", () => {
+    addChatCitations("session:one", [
+      { kind: "quote", label: "A", text: "a", source: { kind: "note", title: "A", route: "/a" } },
+    ]);
+    const submission = takeChatSubmission("session:one")!;
+    const { hook, send } = press("session:one");
+
+    act(() => settleChatSubmission(submission, false));
+    hook.rerender({ draftKey: "session:one", inFlight: false });
+    expect(readChatDraft("session:one").citations).toHaveLength(1);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("follows a new chat's draft that is only a quote", () => {
+    addChatCitations(chatDraftKey(""), [
+      { kind: "quote", label: "A", text: "a", source: { kind: "note", title: "A", route: "/a" } },
+    ]);
+    const { hook, send } = press(chatDraftKey(""));
+
+    act(() => void moveChatDraft(chatDraftKey(""), chatDraftKey("one")));
+    hook.rerender({ draftKey: chatDraftKey("one"), inFlight: false });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows a new chat's draft to the chat's own key", () => {
+    setChatDraftText(chatDraftKey(""), "continue");
+    const { hook, send } = press(chatDraftKey(""));
+
+    act(() => void moveChatDraft(chatDraftKey(""), chatDraftKey("one")));
+    hook.rerender({ draftKey: chatDraftKey("one"), inFlight: true });
+    hook.rerender({ draftKey: chatDraftKey("one"), inFlight: false });
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });

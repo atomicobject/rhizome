@@ -22,8 +22,8 @@ import (
 type validationRunSnapshot struct {
 	linksOnce         sync.Once
 	linkInventory     *validationSourceLinks
-	sources           []notemeta.NoteSourceSnapshot
-	byPath            map[string]notemeta.NoteSourceSnapshot
+	sources           []notemeta.NoteLinkSource
+	byPath            map[string]notemeta.NoteLinkSource
 	paths             []string
 	candidates        brokenLinkMatcherIndex
 	completeInventory bool
@@ -37,14 +37,14 @@ func captureValidationRunSnapshot(ctx context.Context, runCtx RunContext) (*vali
 	if runCtx.postcheckPaths != nil {
 		reader = scopedPostcheckNoteReader{NoteReader: reader, paths: runCtx.postcheckPaths}
 	}
-	sources, err := runCtx.NoteMetadata.BuildNoteSourceSnapshots(ctx, runCtx.VaultDef, reader)
+	sources, err := runCtx.NoteMetadata.BuildNoteLinkSources(ctx, runCtx.VaultDef, reader, runCtx.acceptedSources)
 	if err != nil {
 		return nil, fmt.Errorf("capture validation source snapshot: %w", err)
 	}
 	snapshot := &validationRunSnapshot{
 		completeInventory: runCtx.postcheckPaths == nil,
-		sources:           append([]notemeta.NoteSourceSnapshot(nil), sources...),
-		byPath:            make(map[string]notemeta.NoteSourceSnapshot, len(sources)),
+		sources:           append([]notemeta.NoteLinkSource(nil), sources...),
+		byPath:            make(map[string]notemeta.NoteLinkSource, len(sources)),
 		paths:             make([]string, 0, len(sources)),
 	}
 	for _, source := range sources {
@@ -146,9 +146,9 @@ func (r *validationSnapshotNoteReader) Title(path string) (string, bool) {
 	return "", false
 }
 
-func (r *validationSnapshotNoteReader) source(path string) (notemeta.NoteSourceSnapshot, bool) {
+func (r *validationSnapshotNoteReader) source(path string) (notemeta.NoteLinkSource, bool) {
 	if r == nil || r.snapshot == nil {
-		return notemeta.NoteSourceSnapshot{}, false
+		return notemeta.NoteLinkSource{}, false
 	}
 	normalized, err := paths.CleanNotePath(path)
 	if err == nil {
@@ -162,5 +162,5 @@ func (r *validationSnapshotNoteReader) source(path string) (notemeta.NoteSourceS
 			return source, true
 		}
 	}
-	return notemeta.NoteSourceSnapshot{}, false
+	return notemeta.NoteLinkSource{}, false
 }

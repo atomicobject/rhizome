@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -69,6 +70,13 @@ func startFakeOpenAIEmbeddingsServer(t *testing.T, fail *atomic.Bool, calls *ato
 		if calls != nil {
 			calls.Add(1)
 		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		// Shown only when the test fails: a text listed twice was sent again.
+		t.Logf("embedding request, provider failing=%t: %s", fail != nil && fail.Load(), body)
 		if fail != nil && fail.Load() {
 			http.Error(w, `{"error":{"message":"provider unavailable"}}`, http.StatusInternalServerError)
 			return
@@ -76,7 +84,7 @@ func startFakeOpenAIEmbeddingsServer(t *testing.T, fail *atomic.Bool, calls *ato
 		var req struct {
 			Input []string `json:"input"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := json.Unmarshal(body, &req); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
@@ -101,6 +109,21 @@ func startFakeOpenAIEmbeddingsServer(t *testing.T, fail *atomic.Bool, calls *ato
 	}))
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+// logDerivedTickets names every ticket issued so far, and what is left of it.
+func logDerivedTickets(t *testing.T, store *semdb.Store) {
+	t.Helper()
+	rows, err := store.DB().QueryContext(t.Context(), `SELECT s.kind, s.path, s.generation, COALESCE('attempt=' || w.attempt || ' retry_at=' || w.retry_at || ' ready=' || w.ready, 'done') FROM derived_work_sequence s LEFT JOIN derived_work w ON w.kind = s.kind AND w.path = s.path ORDER BY s.kind, s.path`)
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var kind, path, state string
+		var generation int64
+		require.NoError(t, rows.Scan(&kind, &path, &generation, &state))
+		t.Logf("derived ticket %s %q generation=%d %s", kind, path, generation, state)
+	}
+	require.NoError(t, rows.Err())
 }
 
 func createIndexedEmbeddingsRestartFixtureVault(t *testing.T, endpoint string) (string, int) {
@@ -220,6 +243,9 @@ func TestLiveRestartWithFailingFakeProviderPreservesReadyTicketBackoffAndDoesZer
 	}, 15*time.Second, 20*time.Millisecond, "startup reconcile must finish")
 
 	require.Zero(t, totalProjections.count(), "unchanged restart with ready ticket and failing provider must do zero note re-projections")
+	if providerCalls.Load() != 0 {
+		logDerivedTickets(t, rt.IntelStore())
+	}
 	require.Zero(t, providerCalls.Load(), "delayed ready ticket must not hammer the failing provider before retry_at")
 
 	var gotPath string

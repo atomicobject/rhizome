@@ -467,7 +467,7 @@ type Item @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["model/*.yaml"
 		}
 
 		if len(changed) > 0 && len(deleted) == 0 && op <= 2 {
-			_, err = SyncPublishedNoteEdits(ctx, indexer, vault, reader, store, queue, changed)
+			_, err = SyncPublishedNoteEdits(ctx, indexer, vault, reader, store, queue, changed, nil)
 		} else {
 			_, err = syncPublishedPathsForTest(ctx, indexer, vault, reader, store, queue, changed, deleted)
 		}

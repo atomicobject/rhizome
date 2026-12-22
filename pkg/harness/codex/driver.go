@@ -165,9 +165,12 @@ type session struct {
 	pending         map[string]pendingApproval
 	deltas          map[threadItemID]bool
 	children        map[string]*childThread
-	reader          sync.WaitGroup
-	stopOnce        sync.Once
-	closeErr        error
+	// steers holds the running turn's steers Codex took but has not recorded
+	// as user messages yet. Only the recorded message proves Codex read one.
+	steers   map[string]bool
+	reader   sync.WaitGroup
+	stopOnce sync.Once
+	closeErr error
 }
 
 func (s *session) ID() string {
@@ -309,7 +312,7 @@ func (s *session) clearTurn(done chan error) {
 		if s.turnID != "" {
 			s.lastTurnID = s.turnID
 		}
-		s.running, s.turnID, s.turnDone = false, "", nil
+		s.running, s.turnID, s.turnDone, s.steers = false, "", nil, nil
 	}
 	s.stateMu.Unlock()
 }

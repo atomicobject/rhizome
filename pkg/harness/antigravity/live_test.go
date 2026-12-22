@@ -93,3 +93,42 @@ func runTurn(ctx context.Context, t *testing.T, session harness.Session, prompt 
 	}
 	return reply.String(), approvals
 }
+
+// Opt-in live check that a steer reaches the running turn.
+func TestLiveSteer(t *testing.T) {
+	if os.Getenv("RHIZOME_HARNESS_LIVE") == "" {
+		t.Skip("set RHIZOME_HARNESS_LIVE=1")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	session, err := New().StartSession(ctx, harness.SessionOptions{Cwd: t.TempDir(), PermissionMode: harness.PermissionFullAccess})
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	defer session.Stop()
+	errs := make(chan error, 1)
+	go func() { errs <- session.SendTurn(ctx, "Run the shell command `sleep 4`, then say DONE.") }()
+	steered, read, reply := false, false, ""
+	for event := range session.Events() {
+		t.Logf("event %s item=%s text=%q cmd=%q status=%s phase=%s", event.Kind, event.ItemID, event.Text, event.Command, event.Status, event.Phase)
+		switch event.Kind {
+		case harness.EventCommandExecution:
+			if !steered {
+				steered = true
+				if err := session.(harness.Steerer).Steer(ctx, "steer-1", "Also say the word MANGO."); err != nil {
+					t.Fatalf("steer: %v", err)
+				}
+			}
+		case harness.EventSteer:
+			read = event.ItemID == "steer-1"
+		case harness.EventAssistantTextDelta:
+			reply += event.Text
+		}
+		if event.Kind == harness.EventTurnCompleted {
+			break
+		}
+	}
+	if err := <-errs; err != nil || !read || !strings.Contains(reply, "MANGO") {
+		t.Fatalf("read=%v reply=%q err=%v", read, reply, err)
+	}
+}

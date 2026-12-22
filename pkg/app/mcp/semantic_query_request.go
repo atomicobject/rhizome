@@ -28,6 +28,8 @@ type SemanticQueryOptions struct {
 	IncludeTests       bool
 	ExcludeTests       bool
 	Compact            bool
+	// LexicalOnly skips the vector lane, so nothing waits for a query embedding.
+	LexicalOnly bool
 }
 
 // SemanticQueryUnifiedWithOptions is the single public entry point for the
@@ -59,6 +61,7 @@ func SemanticQueryUnifiedWithOptions(ctx context.Context, cfg Config, options Se
 		requireExactSymbol: options.RequireExactSymbol,
 		excludeTests:       options.ExcludeTests,
 		compact:            options.Compact,
+		lexicalOnly:        options.LexicalOnly,
 	})
 }
 
@@ -81,6 +84,7 @@ type semanticQueryRequest struct {
 	requireExactSymbol bool
 	excludeTests       bool
 	compact            bool
+	lexicalOnly        bool
 }
 
 // normalizeSemanticQueryInputs trims inputs and splits blank-line separated

@@ -43,7 +43,7 @@ describe("a type with no records", () => {
     expect(await screen.findByText("What a product does and why.")).toBeVisible();
 
     const table = screen.getByRole("table", { name: "What a product spec records" });
-    expect(within(table).getByText("Where the spec stands")).toBeVisible();
+    expect(await within(table).findByText("Where the spec stands")).toBeVisible();
     expect(within(table).getByText("Any number of effort")).toBeVisible();
     // Records that link here are written on the other side.
     expect(within(table).queryByText("Efforts")).toBeNull();

@@ -9,6 +9,7 @@ import { capabilities } from "../AgentWorkspace.test-support";
 import { ChatDrawer } from "../ChatDrawer";
 import { setPaneChat } from "../shellPanes";
 import { resetChatAgentForTests } from "./ChatAgentControls";
+import { draftText, typeDraft } from "../../test/draftField";
 
 const allModes = {
   ...capabilities,
@@ -133,7 +134,7 @@ describe("per-provider skill discovery in chat", () => {
 
     const composer = within(pane).getByRole("textbox", { name: "Message" });
     fireEvent.focus(composer);
-    fireEvent.change(composer, { target: { value: "$" } });
+    typeDraft(composer, "$");
 
     // Claude Code is active: only Claude's skills appear, rendered with Claude's native `/` sigil.
     const list = await screen.findByRole("listbox", { name: "Skills" });
@@ -145,7 +146,7 @@ describe("per-provider skill discovery in chat", () => {
     // Pressing Enter inserts the selected skill in Claude's native `/skill` syntax instead of sending.
     fireEvent.keyDown(composer, { key: "ArrowDown" });
     fireEvent.keyDown(composer, { key: "Enter" });
-    expect(composer).toHaveValue("/claude-only ");
+    expect(draftText(composer)).toBe("/claude-only ");
     expect(http.count("POST", "/api/agent/sessions")).toBe(0);
 
     // Switch to Codex in the model picker.
@@ -156,7 +157,7 @@ describe("per-provider skill discovery in chat", () => {
     );
 
     // Slash trigger surfaces only Codex's skills and inserts Codex's native `$skill` syntax.
-    fireEvent.change(composer, { target: { value: "/" } });
+    typeDraft(composer, "/");
     const codexList = await screen.findByRole("listbox", { name: "Skills" });
     await waitFor(() =>
       expect(within(codexList).getByRole("option", { name: /\$codex-only/ })).toBeVisible(),
@@ -165,7 +166,7 @@ describe("per-provider skill discovery in chat", () => {
     expect(within(codexList).queryByRole("option", { name: /gemini-only/ })).toBeNull();
     fireEvent.keyDown(composer, { key: "ArrowDown" });
     fireEvent.keyDown(composer, { key: "Enter" });
-    expect(composer).toHaveValue("$codex-only ");
+    expect(draftText(composer)).toBe("$codex-only ");
 
     // Switch to Antigravity in the model picker.
     fireEvent.click(within(pane).getByRole("button", { name: "GPT Sol" }));
@@ -174,7 +175,7 @@ describe("per-provider skill discovery in chat", () => {
       expect(within(pane).getByRole("button", { name: "Gemini 4 Neon · High" })).toBeVisible(),
     );
 
-    fireEvent.change(composer, { target: { value: "$gem" } });
+    typeDraft(composer, "$gem");
     const agyList = await screen.findByRole("listbox", { name: "Skills" });
     await waitFor(() =>
       expect(within(agyList).getByRole("option", { name: /\/gemini-only/ })).toBeVisible(),
@@ -210,7 +211,7 @@ describe("per-provider skill discovery in chat", () => {
     await waitFor(() => expect(attempts).toBe(1));
 
     // Typing a filtered skill token after a failure still shows the error and a keyboard-reachable Retry button.
-    fireEvent.change(composer, { target: { value: "$rhi" } });
+    typeDraft(composer, "$rhi");
     const list = await screen.findByRole("listbox", { name: "Skills" });
     expect(await within(list).findByText(/Could not load skills: temporary timeout/)).toBeVisible();
 

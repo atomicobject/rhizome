@@ -24,7 +24,7 @@ func TestGenerateStructuredArgsAndPrompt(t *testing.T) {
 		require.Contains(t, spec.Args, "--no-session-persistence")
 		require.Contains(t, spec.Args, "--safe-mode")
 		require.Equal(t, generateSystemPrompt, argValue(t, spec.Args, "--system-prompt"))
-		require.Equal(t, []string{"FORCE_PROMPT_CACHING_5M=1"}, spec.Env)
+		require.Equal(t, claudeEnv("FORCE_PROMPT_CACHING_5M=1"), spec.Env)
 		return command.Result{Stdout: `{"result":"ignored","structured_output":{"answer":"yes"},
 			"usage":{"input_tokens":2,"cache_creation_input_tokens":900,"cache_read_input_tokens":100,"output_tokens":61},
 			"total_cost_usd":0.0488,

@@ -12,5 +12,9 @@ func DiscoverFilesAmong(cfg VaultDefinition, among []string) ([]string, error) {
 			wanted[dir] = true
 		}
 	}
-	return discoverFiles(cfg, wanted)
+	walk, err := discover(cfg, wanted)
+	if err != nil {
+		return nil, err
+	}
+	return walk.files, nil
 }

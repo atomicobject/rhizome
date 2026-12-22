@@ -9,6 +9,7 @@ import { ChatDrawer } from "./ChatDrawer";
 import { setChatDraft } from "./chat/chatSession";
 import { StarterReadiness, type StarterState } from "./StarterReadiness";
 import { clearAllBackgroundActivities, getBackgroundActivities } from "./backgroundActivity";
+import { draftText, typeDraft } from "../test/draftField";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -204,15 +205,15 @@ describe("help with a setup blocker", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Repair with chat" }));
     const pane = await screen.findByRole("complementary", { name: "Chat" });
     const composer = within(pane).getByRole("textbox", { name: "Message" });
-    expect(composer).toHaveValue(`half a thought  \n\n${prompt}`);
+    expect(draftText(composer)).toBe(`half a thought  \n\n${prompt}`);
     await waitFor(() => expect(composer).toHaveFocus());
 
     // Asking again does not stack a second copy.
     fireEvent.click(screen.getByRole("button", { name: "Repair with chat" }));
-    expect(composer).toHaveValue(`half a thought  \n\n${prompt}`);
+    expect(draftText(composer)).toBe(`half a thought  \n\n${prompt}`);
 
-    fireEvent.change(composer, { target: { value: "Only fix the missing yaml package." } });
-    expect(composer).toHaveValue("Only fix the missing yaml package.");
+    typeDraft(composer, "Only fix the missing yaml package.");
+    expect(draftText(composer)).toBe("Only fix the missing yaml package.");
     expect(http.requests("POST").map((request) => request.path)).toEqual([]);
   });
 

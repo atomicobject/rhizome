@@ -119,14 +119,44 @@ func mcpConfig(servers []harness.MCPServer) (string, error) {
 	return string(encoded), err
 }
 
+// hostSessionVariables are what a Claude Code session exports to the commands
+// it runs, so a runtime or rzm started by an agent carries them. A claude
+// started with them joins that session (its id, messaging socket and token,
+// attended state, effort) and reports that session's client, such as the
+// interactive CLI or another app, as its entrypoint. Each Claude process this
+// driver starts removes them (a bare name, see command.Environ), so Claude
+// Code names its print-mode entrypoint itself.
+var hostSessionVariables = []string{
+	"CLAUDECODE",
+	"CLAUDE_CODE_ENTRYPOINT",
+	"CLAUDE_CODE_SESSION_ID",
+	"CLAUDE_CODE_HOST_SESSION_ID",
+	"CLAUDE_CODE_CHILD_SESSION",
+	"CLAUDE_CODE_SESSION_ATTENDED",
+	"CLAUDE_CODE_MESSAGING_SOCKET",
+	"CLAUDE_CODE_MESSAGING_TOKEN",
+	"CLAUDE_CODE_EXECPATH",
+	"CLAUDE_CODE_DESKTOP_APP_VERSION",
+	"CLAUDE_EFFORT",
+	"CLAUDE_PID",
+	"CLAUDE_AGENT_SDK_VERSION",
+	"CLAUDE_AGENT_SDK_CLIENT_APP",
+}
+
+// claudeEnv is the environment overlay for a Claude process: the host
+// session's variables removed, then extra.
+func claudeEnv(extra ...string) []string {
+	return append(append([]string(nil), hostSessionVariables...), extra...)
+}
+
 func sessionEnv(options harness.SessionOptions) []string {
 	var timeout time.Duration
 	for _, server := range options.MCPServers {
 		timeout = max(timeout, server.ToolTimeout)
 	}
 	if timeout == 0 {
-		return options.Env
+		return claudeEnv(options.Env...)
 	}
 	millis := (timeout-1)/time.Millisecond + 1
-	return append(append([]string(nil), options.Env...), "MCP_TOOL_TIMEOUT="+strconv.FormatInt(int64(millis), 10))
+	return claudeEnv(append(append([]string(nil), options.Env...), "MCP_TOOL_TIMEOUT="+strconv.FormatInt(int64(millis), 10))...)
 }
