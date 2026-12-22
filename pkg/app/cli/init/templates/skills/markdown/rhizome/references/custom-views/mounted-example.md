@@ -35,11 +35,12 @@ source:
 mount:
   kind: group
   group: Agentic Engineering
-  default: true
 configuration:
   nativeView: delivery.efforts
   detailView: delivery.effort-detail
 ```
+
+To make it the page the group opens on, add `default: true` under `mount`. Only one view may be the default for a named group, and `rzm validate views` reports a second one. The agentic-engineering starter's Home already holds it for this group.
 
 ```yaml
 # detail.yaml
@@ -216,4 +217,4 @@ The invocation already contains the concrete group or node; do not append a brow
 
 ## Verify
 
-Run `rzm validate views`, then click the Agentic Engineering label and select the view the switcher marks as the default; picking it clears any remembered choice. Open an effort from the dashboard, switch to its built-in presentation and back, and confirm pending edits survive. Open two efforts using this definition and verify their identities/data differ. Construct direct launches with `customViewHref("delivery.dashboard", { kind: "group", group: "Agentic Engineering" })` and a canonical node context for the detail page; verify those launches too. Keep the node detail page optional unless `mount.default: true` is intentionally wanted.
+Run `rzm validate views`, then click the Agentic Engineering label and select Delivery dashboard in the switcher. Open an effort from the dashboard, switch to its built-in presentation and back, and confirm pending edits survive. Open two efforts using this definition and verify their identities/data differ. Construct direct launches with `customViewHref("delivery.dashboard", { kind: "group", group: "Agentic Engineering" })` and a canonical node context for the detail page; verify those launches too. Keep the node detail page optional unless `mount.default: true` is intentionally wanted.
