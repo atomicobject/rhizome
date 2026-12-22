@@ -529,23 +529,27 @@ export function EffortLeaf({
       }
       title={effort.name}
       lead={
-        <>
-          <p>
-            <b>{answer.verdict}</b> {answer.rest}
-          </p>
-          <div className="aed-lead-figure">
-            <StageTrack gates={state.gates} />
+        ctx.lastRead ? (
+          <p className="aed-quiet">Reading its branch and pull request…</p>
+        ) : (
+          <>
             <p>
-              {summed.text}
-              {summed.next && (
-                <>
-                  <span aria-hidden="true"> / </span>
-                  <b>Next: {summed.next}</b>
-                </>
-              )}
+              <b>{answer.verdict}</b> {answer.rest}
             </p>
-          </div>
-        </>
+            <div className="aed-lead-figure">
+              <StageTrack gates={state.gates} />
+              <p>
+                {summed.text}
+                {summed.next && (
+                  <>
+                    <span aria-hidden="true"> / </span>
+                    <b>Next: {summed.next}</b>
+                  </>
+                )}
+              </p>
+            </div>
+          </>
+        )
       }
       partial={read.isError ? "What this effort delivered could not be read." : undefined}
       onRetry={() => void read.refetch()}
@@ -601,7 +605,7 @@ export function EffortLeaf({
           )}
           {finding ? (
             <Ask label="Fix this one" text={finding.one} />
-          ) : moving ? (
+          ) : ctx.lastRead ? null : moving ? (
             <Ask label={ask.label} text={ask.text} />
           ) : (
             <Ask
