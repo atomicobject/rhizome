@@ -337,6 +337,11 @@
   inset: 0;
 }
 
+/* The toggle takes a click anywhere on its band but on the band's own links and buttons. */
+.rz-band :is(a, button):not(.rz-band-toggle) {
+  position: relative;
+}
+
 .rz-chevron {
   flex: none;
   width: 16px;
