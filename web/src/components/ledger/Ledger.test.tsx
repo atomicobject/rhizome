@@ -375,6 +375,47 @@ describe("Ledger with thousands of rows", () => {
     render(<List onLoadMore={onLoadMore} />);
     expect(onLoadMore).toHaveBeenCalled();
   });
+
+  it("measures the rows it was just given, not the shorter list they replace", () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(() => mounted() * 36);
+
+    function Windowed() {
+      const [one, setOne] = useState(true);
+      const [limit, setLimit] = useState(40);
+      const ids = Array.from({ length: one ? 1 : limit }, (_, index) => `r${index}`);
+
+      return (
+        <>
+          <button type="button" onClick={() => setOne(false)}>
+            Clear the search
+          </button>
+          <Ledger
+            label="Many"
+            columns={COLUMNS}
+            onLoadMore={one || limit > 400 ? undefined : () => setLimit(limit + 40)}
+          >
+            {ids.map((id) => (
+              <Row key={id} id={id} title={id} href={`#${id}`} />
+            ))}
+          </Ledger>
+        </>
+      );
+    }
+
+    render(<Windowed />);
+    expect(mounted()).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "Clear the search" }));
+    expect(mounted()).toBe(40);
+  });
+
+  it("asks for no more rows while a failed read keeps the ones it has off the page", () => {
+    const onLoadMore = vi.fn();
+
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+    render(<List status={{ status: "error", error: "Offline" }} onLoadMore={onLoadMore} />);
+    expect(onLoadMore).not.toHaveBeenCalled();
+  });
 });
 
 describe("Ledger states", () => {

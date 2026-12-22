@@ -225,7 +225,13 @@ export function Ledger({
   const showLeaf = leaf !== undefined && leaf !== null && leaf !== false && selected !== undefined;
 
   const grow = useCallback(() => setGrown(limit + ROWS_STEP), [limit]);
-  const { ref: sheet, onScroll } = useLoadOnScroll(limit < total ? grow : onLoadMore);
+  // Rows render a beat behind what the page passes. Until they catch up, the height is the last
+  // list's, and says nothing about whether this one has reached its end.
+  const settled = ready && children === list.children && status === list.status;
+
+  const { ref: sheet, onScroll } = useLoadOnScroll(
+    limit < total ? grow : settled ? onLoadMore : undefined,
+  );
 
   const { select, back } = useLedgerKeys(root, sheet, selection, showLeaf);
 
