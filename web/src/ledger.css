@@ -571,6 +571,12 @@
   gap: 1px;
   padding-left: 24px;
   background: linear-gradient(90deg, transparent, var(--row-hover) 20px);
+  /* The faded edge is still the row, and selects it. */
+  pointer-events: none;
+}
+
+.rz-row-actions > * {
+  pointer-events: auto;
 }
 
 .rz-row-actions[data-before="end"] {
