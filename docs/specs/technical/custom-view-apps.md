@@ -163,7 +163,7 @@ Two limits keep the choice contained: custom view code runs only when a user or 
 
 #### Acceptance Criteria
 
-- A mounted view can supply a subtitle, up to four actions and a tab-row switch through `useViewHeader`. The host reports whether it displayed them and routes choices to the active view. Replacing the view clears its controls.
+- A mounted view can supply a subtitle, up to four actions and a tab-row switch through `useViewHeader`. The host reports whether it displayed them and routes choices to the active view. Replacing the view clears its controls. A page that links to its record's parent note says so with `parent`, and the workspace drops its own line that does; without it, the line stays.
 - A framed record view starts with Info closed. A reader can reopen it without changing the pane preference for ordinary notes.
 - A type Table opened with `records` limits this visit to the supplied note paths. Show all clears that limit. Saved Table filters do not acquire it.
 - Back and Forward restore the scroll position of a single framed view as content loads. User input stops restoration.

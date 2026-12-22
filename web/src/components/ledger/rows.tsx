@@ -147,11 +147,14 @@ export type ItemTarget = {
   href?: string;
   /** Opens the full record. In a list with a leaf, a plain click selects instead. */
   onOpen?: (options: { beside: boolean }) => void;
+  /** It leads to another page and is no record of this list, so a click always opens it. */
+  away?: boolean;
 };
 
 /** What a row and a card share: whether the record is open, and what its title does. */
-function useItem({ id, href, onOpen }: ItemTarget, title: ReactNode) {
-  const { selected, select } = useContext(LedgerContext);
+function useItem({ id, href, onOpen, away = false }: ItemTarget, title: ReactNode) {
+  const { selected, ...list } = useContext(LedgerContext);
+  const select = away ? undefined : list.select;
   const current = useSyncExternalStore(selected.subscribe, () => selected.get() === id);
 
   const onClick = (event: MouseEvent) => {
@@ -250,6 +253,7 @@ export function Row({
   wrap = false,
   href,
   onOpen,
+  away,
   busy,
   actions,
   className,
@@ -258,7 +262,7 @@ export function Row({
 }: RowProps) {
   const { columns } = useContext(LedgerContext);
   const { span, cells } = layCells(columns, children);
-  const { open, link } = useItem({ id, href, onOpen }, title);
+  const { open, link } = useItem({ id, href, onOpen, away }, title);
 
   return (
     <div

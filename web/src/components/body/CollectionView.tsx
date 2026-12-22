@@ -2,7 +2,11 @@ import { recordTarget } from "../nativeCitation";
 import { useContext, useMemo, useState } from "react";
 import { isContentNode, type NodeBodyBlock, type NodeRef } from "../../api/types";
 import { publicWorkspaceRef } from "../../api/client";
-import { humanizeName } from "../../lib/labels";
+import { displayTitle, humanizeName } from "../../lib/labels";
+import { useTypePalette } from "../../lib/typeAccent";
+import { typeColor } from "../../lib/typePalette";
+import { RecordMark } from "../RecordMark";
+import { withoutIdPrefix } from "../noteText";
 import { useNotePreviewTrigger } from "../notePreview/NoteLinkPreview";
 import { useTypeLabel } from "../typeLabels";
 import { NoteReadingStateContext } from "../noteReadingState";
@@ -12,15 +16,9 @@ import type { BodyRendererProps } from "./registry";
 const SEARCH_THRESHOLD = 3;
 
 /**
- * Collection body block renderer. Groups the list-bound children from the
- * parent's `@contains(list)` field into a scannable table: one row per
- * item with type badge, ID, title, status chip, and summary ellipsis.
- * Rows open the item in a new stacked pane; a search input appears when
- * the collection grows past `SEARCH_THRESHOLD` entries so large lists
- * stay filterable without cluttering small ones.
- *
- * Rows are always compact — inline expansion is a future iteration. The
- * one-click "open pane" is the standard way to see full item content.
+ * The records a note holds in one list, as rows that say each once: its mark,
+ * its name in full, its id, and its summary. A row opens its record. A longer
+ * list has a filter.
  */
 type Props = Omit<BodyRendererProps, "block"> & {
   block: Pick<NodeBodyBlock, "fieldName" | "childRefs">;
@@ -56,36 +54,42 @@ export function CollectionView({ block, context, node, kindOrdinal }: Props) {
   const total = rows.length + missingCount;
 
   if (total === 0) return null;
+  // A section's heading already names its list, and the filter counts it.
+  const named = node.kind !== "section";
+  const searchable = rows.length > SEARCH_THRESHOLD;
+  const cut = Boolean(filter.trim()) && filtered.length !== total;
+
+  const count = (
+    <span className="body-collection__count">{cut ? `${filtered.length} of ${total}` : total}</span>
+  );
 
   return (
     <section className="body-collection" data-field={block.fieldName}>
-      <header className="body-collection__header">
-        <span className="body-collection__label">
-          {block.fieldName
-            ? context.workspace.content.source
-              ? humanizeName(block.fieldName)
-              : block.fieldName
-            : "Included"}
-        </span>
-        <span className="body-collection__count">
-          {filter.trim() ? filtered.length : total}
-          {filter.trim() && filtered.length !== total ? ` / ${total}` : ""}
-        </span>
-        {rows.length > SEARCH_THRESHOLD && (
-          <input
-            type="search"
-            className="body-collection__search"
-            placeholder={`Filter ${rows.length} items`}
-            value={filter}
-            onChange={(event) => {
-              const value = event.target.value;
-              reading?.collectionFilters.set(filterKey, value);
-              setFilter(value);
-            }}
-            aria-label={`Filter ${block.fieldName || "items"}`}
-          />
-        )}
-      </header>
+      {(named || searchable) && (
+        <header className="body-collection__header">
+          {named && (
+            <span className="body-collection__label">
+              {block.fieldName ? humanizeName(block.fieldName) : "Included"}
+            </span>
+          )}
+          {named && count}
+          {searchable && (
+            <input
+              type="search"
+              className="body-collection__search"
+              placeholder={`Filter ${rows.length} items`}
+              value={filter}
+              onChange={(event) => {
+                const value = event.target.value;
+                reading?.collectionFilters.set(filterKey, value);
+                setFilter(value);
+              }}
+              aria-label={`Filter ${block.fieldName ? humanizeName(block.fieldName) : "items"}`}
+            />
+          )}
+          {!named && cut && count}
+        </header>
+      )}
       {filtered.length === 0 ? (
         filter.trim() ? (
           <div className="body-collection__empty">
@@ -133,6 +137,7 @@ function CollectionItem({
   context: BodyRendererProps["context"];
 }) {
   const typeLabel = useTypeLabel();
+  const palette = useTypePalette();
 
   const previewTrigger = useNotePreviewTrigger<HTMLButtonElement>({
     target: row.refKey,
@@ -156,30 +161,22 @@ function CollectionItem({
           }
         }}
       >
-        <div className="body-collection__row-head">
-          {row.typeName && (
-            <span className="body-collection__type" title={row.typeName}>
-              {typeLabel(row.typeName)}
-            </span>
-          )}
-          {row.id && (!row.native || row.id !== row.title) && (
-            <span className="body-collection__id">{row.id}</span>
-          )}
-          <span className="body-collection__title">{row.title}</span>
-          {row.status && (
-            <span
-              className="body-collection__status widget-enum widget-enum--badge"
-              data-value={row.status}
-            >
-              {row.status}
-            </span>
-          )}
-        </div>
-        {row.summary && (
-          <div className="body-collection__summary" title={row.summary}>
-            {row.summary}
-          </div>
+        {row.typeName || row.status ? (
+          <RecordMark
+            entry={{ status: row.status }}
+            color={typeColor(palette, row.typeName)}
+            typeLabel={typeLabel(row.typeName)}
+          />
+        ) : (
+          <span />
         )}
+        <span className="body-collection__title">
+          {displayTitle(withoutIdPrefix(row.title, row.id))}
+        </span>
+        {row.id && (!row.native || row.id !== row.title) && (
+          <span className="body-collection__id">{row.id}</span>
+        )}
+        {row.summary && <span className="body-collection__summary">{row.summary}</span>}
       </button>
       {previewTrigger.preview}
     </>

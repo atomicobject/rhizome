@@ -3,7 +3,7 @@ type: ExperienceSpec
 summary: "Defines a responsive, schema-guided Notes editing experience with typed controls, durable local drafts, clear save and conflict recovery, safe source editing, and accessible visual feedback."
 id: SPEC-0099
 spec-status: active
-last-updated: 2026-11-04
+last-updated: 2026-12-21
 last-verified: 2026-11-04 # Round 7
 aliases:
   - SPEC-0099
@@ -116,8 +116,8 @@ Amended by [[workbench-redesign|SPEC-0126]] on 2026-10-25 (US11). A section edit
 - status:: ready
 
 Amended by [[workbench-redesign|SPEC-0126]] on 2026-10-25 (US11):
-- **Reading:** the property panel hides fields with no value text, links, or bound sections behind a "Show N empty fields" toggle, remembered per type for the browser session. Fields with validation issues always show.
-- **Editing (amended 2026-11-04):** empty fields stay behind the same disclosure as in reading mode, except fields with staged changes or validation issues. Identifier guidance is behind an info control, and editable sections carry a quiet gutter pencil. The editing bar shows a warning-soft "Editing" chip with warning-ink text and no dot before changes are staged.
+- **Reading (amended 2026-12-21):** fields with no value text, links, or bound sections are one quiet line under the facts, "Not recorded", which names them. Where the note can be edited, that line also has Add, which opens those fields. Fields with validation issues always show.
+- **Editing (amended 2026-11-04):** each empty field is a small button under the facts that opens its editor (amended 2026-12-21). Fields with staged changes or validation issues stay in the list. Identifier guidance is behind an info control, and editable sections carry a quiet gutter pencil. The editing bar shows a warning-soft "Editing" chip with warning-ink text and no dot before changes are staged.
 - **Long properties:** read-mode previews show up to six lines. "Show full summary" appears on its own row only when the text overflows; "Show less" restores the preview. Edit mode exposes the full field editor.
 - **Section editors:** they keep read-mode typography and position, with no box at rest, a faint tint on hover, and the focus ring while focused.
 

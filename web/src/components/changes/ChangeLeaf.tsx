@@ -7,6 +7,7 @@ import { publicTypeName } from "../../lib/typeNames";
 import { relationDisplayValue } from "../ConfiguredTableCellReadOnly";
 import { DiffStat, FileDiff } from "../FileDiff";
 import { Leaf, LeafAction, RowAction, Section } from "../ledger";
+import { conflictWords } from "../NoteFailure";
 
 const ICON = {
   size: 16,
@@ -153,7 +154,7 @@ function Conflict({
           </dl>
         </>
       ) : (
-        <p>{conflict.message}</p>
+        <p title={conflict.message}>{conflictWords(conflict.message)}</p>
       )}
       {conflict.operationId && (
         <div className="changes-conflict__actions">

@@ -129,6 +129,8 @@ describe("a view's header", () => {
       },
     });
     expect(header(null)).toEqual({ kind: "header", header: null });
+    expect(header({ parent: true })).toEqual({ kind: "header", header: { parent: true } });
+    expect(header({ parent: "yes" })).toEqual({ kind: "header", header: {} });
   });
 
   it("takes a page's own sections as tabs with their counts", () => {

@@ -41,7 +41,10 @@ export function useTypeLabel(): TypeLabelFn {
       const publicName = publicTypeName(name);
       const entry = labels.get(publicName);
 
-      return (plural ? entry?.pluralLabel : undefined) || entry?.label || humanizeName(publicName);
+      // A type without a label of its own is served with its raw name.
+      const label = entry?.label === publicName ? undefined : entry?.label;
+
+      return (plural ? entry?.pluralLabel : undefined) || label || humanizeName(publicName);
     },
     [labels],
   );

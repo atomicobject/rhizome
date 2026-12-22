@@ -188,7 +188,7 @@ test("keeps node drill history in its note tab and returns to a cached parent", 
   const tabs = page.getByRole("tablist", { name: "Open notes" });
   await page
     .getByRole("tabpanel")
-    .getByRole("button", { name: /Requirements/ })
+    .getByRole("button", { name: "Open section Requirements" })
     .click();
   await expect(
     page
@@ -214,8 +214,8 @@ test("keeps node drill history in its note tab and returns to a cached parent", 
       .getByRole("heading", { name: "Requirements", exact: true }),
   ).toBeVisible();
   await page
-    .getByRole("navigation", { name: "Node path" })
-    .getByRole("button", { name: "Search Rewrite", exact: true })
+    .getByRole("tabpanel", { name: /Search Rewrite/ })
+    .getByRole("link", { name: "Search Rewrite", exact: true })
     .click();
   await expect(
     page
@@ -248,11 +248,11 @@ test("keeps note chrome compact and remembers Markdown for the session", async (
       }),
     )
     .toBeLessThan(90);
-  await chooseView(note, "Markdown");
+  await chooseView(page, "Markdown");
   await page.reload();
-  await expectView(note, "Markdown");
-  await chooseView(note, "Structure");
-  await expectView(note, "Structure");
+  await expectView(page, "Markdown");
+  await chooseView(page, "Structure");
+  await expectView(page, "Structure");
 });
 
 test("keeps the active tab visible beside editing controls in a crowded strip", async ({

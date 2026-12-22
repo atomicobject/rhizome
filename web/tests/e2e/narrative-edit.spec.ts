@@ -21,10 +21,8 @@ test("replays queued narrative typing and discards back to disk", async ({ page 
     await route.fulfill({ response });
   });
   await page.goto("/notes?note=notes%2Fspecs%2Fsearch-rewrite.md#%5Estory-001");
-  await expect(page.locator(".ontology-identity__title:visible")).toHaveText(
-    "Stable typed retrieval",
-  );
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(page.locator(".rz-leaf-title:visible")).toHaveText("Stable typed retrieval");
+  await page.getByRole("button", { name: "Edit fields", exact: true }).click();
   const editor = page.getByRole("textbox", { name: "Narrative markdown" });
   await expect(editor).toBeVisible();
   const editorText = async () => (await editor.locator(".cm-line").allTextContents()).join("\n");
@@ -54,14 +52,14 @@ test("replays queued narrative typing and discards back to disk", async ({ page 
   await expect(page.locator(".ontology-edit-bar__error")).toHaveCount(0);
   page.on("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Discard", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Edit fields", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Edit fields", exact: true }).click();
   await expect.poll(editorText).toBe(original);
 });
 
 for (const width of [1440, 1100]) {
   for (const appearance of ["light", "dark"]) {
-    test(`keeps note headings and property labels aligned while editing at ${width} ${appearance}`, async ({
+    test(`keeps note headings aligned while editing at ${width} ${appearance}`, async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 900 });
@@ -88,19 +86,36 @@ for (const width of [1440, 1100]) {
           }),
         );
 
-      const labels = page.locator(".ontology-properties__key:visible");
-
-      const labelPositions = () =>
-        labels.evaluateAll((elements) =>
-          elements.map((element) => element.getBoundingClientRect().x),
-        );
-
       const before = await textPositions();
-      const labelsBefore = await labelPositions();
       await page.getByRole("button", { name: "Edit", exact: true }).click();
       await expect(page.locator(".note-property-pencil").first()).toBeVisible();
       expect(await textPositions()).toEqual(before);
-      expect(await labelPositions()).toEqual(labelsBefore);
+    });
+
+    test(`keeps property labels aligned while editing at ${width} ${appearance}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/notes?note=notes/type-views/meetings/2026-10-02-lantern.md");
+      await page.evaluate(
+        (value) => (document.documentElement.dataset.appearance = value),
+        appearance,
+      );
+      const labels = page.locator(".ontology-properties__key:visible");
+      await expect(labels.filter({ hasText: "Attendees" })).toBeVisible();
+
+      // Editing adds the fields that have no value; the others stay in place.
+      const positions = async () =>
+        Object.fromEntries(
+          await labels.evaluateAll((elements) =>
+            elements.map((element) => [element.textContent, element.getBoundingClientRect().x]),
+          ),
+        );
+
+      const before = await positions();
+      await page.getByRole("button", { name: "Edit", exact: true }).click();
+      await expect(page.locator(".widget-date-editor").first()).toBeVisible();
+      expect(await positions()).toMatchObject(before);
     });
   }
 }

@@ -577,7 +577,7 @@ describe("AppShell", () => {
       const state = {
         [tabsKey]: JSON.stringify({ v: 3, tabs: [{ kind: "note", path: "docs/a.md" }] }),
         [homeKey]: "/notes/spec",
-        [railKey]: "outline",
+        [railKey]: "chat",
         [viewKey]: viewState("draft"),
       };
 
@@ -689,6 +689,7 @@ describe("AppShell", () => {
         }
 
         noteReplies();
+        http.onGraphQL("PublicLocalGraph", () => jsonReply({ errors: [{ message: "no graph" }] }));
         window.history.replaceState({}, "", "/notes?note=docs%2Fa.md");
         window.__RHIZOME_DESKTOP_VIEW_STATE_HOST__ = true;
 
@@ -711,7 +712,7 @@ describe("AppShell", () => {
                     ],
                   }),
                   [homeKey]: "/notes/spec",
-                  [railKey]: "outline",
+                  [railKey]: "graph",
                 },
               },
             }),
@@ -723,7 +724,7 @@ describe("AppShell", () => {
           "aria-selected",
           "true",
         );
-        expect(sessionStorage.getItem(railKey)).toBe("outline");
+        expect(sessionStorage.getItem(railKey)).toBe("graph");
         await act(async () => {
           fireEvent.click(screen.getByRole("tab", { name: "Home" }));
         });
@@ -753,7 +754,7 @@ describe("AppShell", () => {
                   tabs: [{ kind: "note", path: "docs/a.md", title: "First note" }],
                 }),
                 [homeKey]: "/notes/spec",
-                [railKey]: "outline",
+                [railKey]: "chat",
               },
             },
           }),

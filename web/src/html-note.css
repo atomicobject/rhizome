@@ -200,57 +200,42 @@ button.html-note-viewer__ghost svg {
    the type, a 14/600 title, its identity, the metadata disclosure, then the
    presentation switch and the viewer's Refresh and Open. The authored page
    starts right below and carries its own heading. */
-.notes-shell .ontology-pane__controls:has(> .ontology-pane__html-head) {
-  overflow: visible;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
-
-.notes-shell .ontology-pane__controls > .ontology-pane__html-head {
+.ontology-pane__html-head {
   display: flex;
-  flex: 0 1 auto;
+  flex: none;
   align-items: center;
-  gap: var(--sp-4);
+  gap: 14px;
   min-width: 0;
+  min-height: 40px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface);
   white-space: nowrap;
 }
 
-.notes-shell .ontology-pane__html-head > .ontology-identity {
+.ontology-pane__html-head > .ontology-identity {
   flex: 0 1 auto;
-  flex-flow: row nowrap;
-  align-items: center;
-  gap: var(--sp-3);
   min-width: 0;
   padding: 0;
-  background: transparent;
 }
 
-/* The tab and the authored page already carry the title, and Metadata lists
-   it in full, so the row keeps it for assistive tech only. */
-.notes-shell .ontology-pane__html-head .ontology-identity__title {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.notes-shell .ontology-pane__html-head .ontology-identity__row {
-  flex: 0 1 auto;
+.ontology-pane__html-head .ontology-identity__row {
   flex-wrap: nowrap;
   min-width: 0;
 }
 
-/* With the title hidden, the short ID names the document beside its type
-   and status. It is the one part that gives way, before the actions do. */
-.notes-shell .ontology-pane__html-head .ontology-identity__slot--id {
+/* The folder gives way first, then the ID, and never the actions. */
+.ontology-pane__html-head :is(.ontology-identity__slot--id, .ontology-pane__toolbar-path) {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
 }
 
-.notes-shell .ontology-pane__html-head .ontology-identity__slot--id * {
+.ontology-pane__html-head .ontology-pane__toolbar-path {
+  flex-shrink: 1000;
+}
+
+.ontology-pane__html-head .ontology-identity__slot--id * {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -332,11 +317,28 @@ button.html-note-viewer__ghost svg {
 
 /* The page starts directly under the control row. */
 .notes-shell .ontology-pane__main--html {
-  padding-top: 0;
+  padding: 0;
+  container: note-main / inline-size;
+}
+
+@container note-main (max-width: 900px) {
+  .ontology-pane__html-head .ontology-pane__toolbar-path {
+    display: none;
+  }
+}
+
+@container note-main (max-width: 560px) {
+  .ontology-pane__html-head {
+    padding-inline: 16px;
+  }
+
+  .ontology-pane__html-head .ontology-identity__changed {
+    display: none;
+  }
 }
 
 .notes-shell .ontology-pane__main--html > .ontology-markdown--html {
-  margin-top: 0;
+  margin: 0;
 }
 
 /* The authored page carries its own status. */

@@ -133,9 +133,7 @@ test("uses the indexed backend for search, filtering, pagination, and source ope
     .click();
   await expect(page).toHaveURL(/note=notes%2Fspecs%2Fsearch-rewrite\.md/);
   await expect(page.getByRole("tab", { name: "Search Rewrite", exact: true })).toBeVisible();
-  await expect(
-    page.getByLabel("Info").getByRole("heading", { name: "Stable typed retrieval", exact: true }),
-  ).toBeVisible();
+  await expect(page.locator(".rz-leaf-title:visible")).toHaveText("Stable typed retrieval");
 });
 
 test("searches from shared chrome in a full-width page", async ({ page }, testInfo) => {
@@ -310,7 +308,7 @@ test("replaces the search page with a new search and restores it after reload", 
   await expect(tabs).toBeHidden();
 });
 
-test("keeps note context tabs fixed while removing redundant outline identity", async ({
+test("keeps the right pane's tabs fixed, with the page's outline and not its name", async ({
   page,
 }) => {
   await page.goto("/notes?note=notes%2Fspecs%2Fsearch-rewrite.md");
@@ -330,10 +328,10 @@ test("keeps note context tabs fixed while removing redundant outline identity", 
   const top = async () => contextTabs.evaluate((element) => element.getBoundingClientRect().top);
   const initialTop = await top();
 
-  await contextTabs.getByRole("tab", { name: "Outline", exact: true }).click();
+  await contextTabs.getByRole("tab", { name: "Info", exact: true }).click();
   await expect.poll(top).toBe(initialTop);
   const context = page.getByRole("complementary", { name: "Note context" });
-  await expect(context.getByText("OUTLINE", { exact: true })).toHaveCount(0);
+  await expect(context.getByRole("heading", { name: /^On this page/ })).toBeVisible();
   await expect(context.getByText("Search Rewrite", { exact: true })).toHaveCount(0);
   await expect(context.getByRole("button", { name: "Requirements", exact: true })).toBeVisible();
 

@@ -10,20 +10,6 @@
     display: none;
   }
 
-  .notes-shell .ontology-pane__controls {
-    flex-wrap: wrap;
-    padding-inline: 12px;
-    gap: 4px 8px;
-  }
-
-  .notes-shell .ontology-pane__controls > .ontology-pane__toolbar-path {
-    flex: 1 1 65%;
-  }
-
-  .notes-shell .ontology-pane__controls > .view-selector {
-    flex: 1 1 auto;
-  }
-
   .ontology-pane__toolbar-path.middle-truncate {
     display: block;
     max-height: 3.2em;

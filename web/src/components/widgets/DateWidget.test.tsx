@@ -19,7 +19,15 @@ describe("DateWidget", () => {
 
   it("renders an empty placeholder when missing", () => {
     render(<DateWidget value="" editing={false} />);
-    expect(screen.getByText("—")).toBeInTheDocument();
+    expect(screen.getByText("Not recorded")).toBeInTheDocument();
+  });
+
+  it("renders a time in words, with the authored text as its tooltip", () => {
+    render(<DateWidget kind="datetime" value="2026-04-12T14:30:17-04:00" editing={false} />);
+    expect(screen.getByText(/^Apr 1[23], 2026, \d{1,2}:30/)).toHaveAttribute(
+      "title",
+      expect.stringMatching(/^2026-04-12T14:30:17-04:00/),
+    );
   });
 
   it("renders a date input pre-populated with ISO form in edit mode", () => {

@@ -253,7 +253,7 @@ test("edits and saves the whole file in Atomic Markdown mode", async ({ page }) 
   await page.goto(`/notes?note=${encodeURIComponent(notePath)}`);
   const notePane = page.getByRole("article").first();
   await expect(notePane.getByRole("heading", { name: "Search Rewrite" })).toBeVisible();
-  await chooseView(notePane, "Markdown");
+  await chooseView(page, "Markdown");
   await page.getByRole("button", { name: "Edit", exact: true }).click();
 
   const editor = notePane.getByRole("textbox", { name: "Markdown source" });

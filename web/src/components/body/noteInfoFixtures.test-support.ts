@@ -114,25 +114,11 @@ export function workspaceWithNavigation(): NodeWorkspace {
   return workspace;
 }
 
-export function workspaceWithSectionsAndNearby(): NodeWorkspace {
+export function workspaceWithSections(): NodeWorkspace {
   const workspace = workspaceWithEmbeddedRelation();
 
   workspace.focusedNodeId = "focused-section";
   workspace.nodes = [
-    {
-      id: "parent-section",
-      kind: "section",
-      ref: {
-        notePath: "docs/people/drew.md",
-        fragment: "Overview",
-        structuralFingerprint: "parent-stable",
-        kind: "SECTION",
-      },
-      notePath: "docs/people/drew.md",
-      status: workspace.status,
-      capabilities: workspace.capabilities,
-      data: { title: "Overview" },
-    },
     {
       id: "focused-section",
       kind: "section",
@@ -143,25 +129,9 @@ export function workspaceWithSectionsAndNearby(): NodeWorkspace {
         kind: "SECTION",
       },
       notePath: "docs/people/drew.md",
-      parentId: "parent-section",
       status: workspace.status,
       capabilities: workspace.capabilities,
       data: { title: "Current" },
-    },
-    {
-      id: "nearby-section",
-      kind: "section",
-      ref: {
-        notePath: "docs/people/drew.md",
-        fragment: "Old nearby heading",
-        structuralFingerprint: "nearby-stable",
-        kind: "SECTION",
-      },
-      notePath: "docs/people/drew.md",
-      parentId: "parent-section",
-      status: workspace.status,
-      capabilities: workspace.capabilities,
-      data: { title: "Nearby section" },
     },
     {
       id: "field-sections",

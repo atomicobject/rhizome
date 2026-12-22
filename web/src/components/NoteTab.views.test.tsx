@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { isString } from "../api/parse";
 import type { PublicNode, PublicNodeIdentityData } from "../api/publicGraphQLTypes";
 import type { OntologyEditSessionResponse, ViewCatalog, ViewCatalogEntry } from "../api/types";
+import { SET_HEADER_MESSAGE, type ViewHeaderChrome } from "../lib/customViewMessages";
 import { RECORD_READ_ONLY } from "../lib/readOnly";
 import { publishVaultEvent } from "../query/vaultEvents";
 import { EDITOR_FLUSH_EVENT } from "./editing/editorFlush";
@@ -503,9 +504,29 @@ describe("focused node presentations", () => {
     expect(viewSegment("Source")).toBeVisible();
 
     const crumbs = screen.getByRole("navigation", { name: "Node path" });
-    expect(crumbs).toHaveTextContent("Coverage›Service Component 001");
+    // The page and the tab carry the record's own title; this line is the way out.
+    expect(crumbs).toHaveTextContent(/^in\s*Coverage$/);
     fireEvent.click(within(crumbs).getByRole("button", { name: "Coverage" }));
     expect(onOpen).toHaveBeenCalledWith("model/coverage.yaml", "activate");
+
+    // A page that links to its record's note itself takes the line's place, until it goes.
+    const setHeader = (header: ViewHeaderChrome | null) =>
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            source: screen.getByTitle<HTMLIFrameElement>("Model record").contentWindow,
+            origin: window.location.origin,
+            data: { type: SET_HEADER_MESSAGE, header },
+          }),
+        );
+      });
+
+    setHeader({ subtitle: "Item" });
+    expect(crumbs).toBeVisible();
+    setHeader({ parent: true });
+    expect(screen.queryByRole("navigation", { name: "Node path" })).toBeNull();
+    setHeader(null);
+    expect(screen.getByRole("navigation", { name: "Node path" })).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
     expect(await screen.findByText("Copied link.")).toBeVisible();
@@ -890,7 +911,7 @@ describe("focused node presentations", () => {
     rendered.rerender(<NoteTab {...props()} tab={tab()} anchor="^effort-1" infoPaneOpen />);
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Root unavailable");
+    expect(within(alert).getByTitle("Root unavailable")).toBeVisible();
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
 
     await waitFor(() =>
@@ -1073,11 +1094,7 @@ describe("focused node presentations", () => {
 
     render(<NoteTab {...props()} tab={tab("notes/a.md")} anchor="missing-section" />);
     await screen.findByRole("alert");
-    expect(
-      within(screen.getByRole("navigation", { name: "Node path" })).getByRole("button", {
-        name: "Effort",
-      }),
-    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Open the note" })).toBeVisible();
   });
 
   it("preserves parent navigation when a stale YAML record reports identity errors alongside a valid note", async () => {
@@ -1119,10 +1136,6 @@ describe("focused node presentations", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "record_locator_stale: record locator is stale",
     );
-    expect(
-      within(screen.getByRole("navigation", { name: "Node path" })).getByRole("button", {
-        name: "Coverage",
-      }),
-    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Open the note" })).toBeVisible();
   });
 });

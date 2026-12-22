@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { changeSummary } from "../staging/stagedState";
 import type { OntologyEditSessionResponse } from "../api/types";
+import { conflictWords } from "./NoteFailure";
 
 export function OntologyEditSessionPanel({
   session,
@@ -191,7 +192,7 @@ export function OntologyEditSessionPanel({
                 <div
                   key={`${conflict.notePath}:${conflict.nodeRef || ""}:${conflict.field || ""}:${conflict.kind}`}
                 >
-                  {conflict.message}
+                  <span title={conflict.message}>{conflictWords(conflict.message)}</span>
                 </div>
               ))}
               <div className="ontology-edit-bar__hint">
