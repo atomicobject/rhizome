@@ -137,6 +137,8 @@ export type RowProps = {
   href?: string;
   /** Opens the full record. In a list with a leaf, a plain click selects instead. */
   onOpen?: (options: { beside: boolean }) => void;
+  /** The row leads to another page and is no record of this list, so a click always opens it. */
+  away?: boolean;
   /** `RowAction`s, shown on hover and focus. The leaf's foot has the same ones with labels. */
   actions?: ReactNode;
   className?: string;
@@ -159,12 +161,14 @@ export function Row({
   wrap = false,
   href,
   onOpen,
+  away = false,
   actions,
   className,
   children,
   "data-rhizome-cite": cite,
 }: RowProps) {
-  const { columns, selected, select } = useContext(LedgerContext);
+  const { columns, selected, ...list } = useContext(LedgerContext);
+  const select = away ? undefined : list.select;
   const { span, cells } = layCells(columns, children);
   const current = useSyncExternalStore(selected.subscribe, () => selected.get() === id);
 

@@ -195,6 +195,20 @@ describe("Ledger", () => {
     fireEvent.click(screen.getByRole("button", { name: "A note" }));
     expect(onOpen).toHaveBeenCalledWith({ beside: false });
   });
+
+  it("opens a row that leads away instead of selecting it", () => {
+    const onOpen = vi.fn();
+
+    render(
+      <List>
+        <Row id="next" title="Where this went" onOpen={onOpen} away />
+      </List>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Where this went" }));
+    expect(onOpen).toHaveBeenCalledWith({ beside: false });
+    expect(leafTitle()).toBe("Leaf r1");
+  });
 });
 
 describe("Ledger on a narrow page", () => {
@@ -232,6 +246,14 @@ describe("Ledger on a narrow page", () => {
     press("Enter");
     press("Escape");
     expect(ledger?.hasAttribute("data-reading")).toBe(false);
+  });
+
+  it("names the way back when the page says what the list is", () => {
+    setWidth(390);
+    render(<List back="Action items in this note" />);
+
+    fireEvent.click(screen.getByRole("link", { name: "Row r2" }));
+    expect(screen.getByRole("button", { name: "Action items in this note" })).toBeVisible();
   });
 });
 

@@ -130,6 +130,8 @@ export type LedgerProps = {
   selection?: LedgerSelection;
   /** The open record, a `Leaf`. Without it the list takes the whole width. */
   leaf?: ReactNode;
+  /** Names the way from the open record to its list on a narrow page. */
+  back?: ReactNode;
   /** An `Answer` above the column head. */
   answer?: ReactNode;
   /** The list's reads, from `sectionStatus(...)`. */
@@ -157,6 +159,7 @@ export function Ledger({
   markWidth = 16,
   selection,
   leaf,
+  back: backLabel = "Back to list",
   answer,
   what = "records",
   partial,
@@ -275,7 +278,7 @@ export function Ledger({
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path d="M10 3.5 5.5 8l4.5 4.5" />
             </svg>
-            Back to list
+            {backLabel}
           </button>
           {leaf}
         </section>
