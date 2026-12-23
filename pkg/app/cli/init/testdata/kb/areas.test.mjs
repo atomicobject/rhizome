@@ -603,6 +603,33 @@ test('an area with nothing its audience can cite is never due, and is listed for
   assert.equal((await check(fixture(AREAS, CLAIMS, cut).gql)).needed, true, 'a cut-off count never hides a due area');
 });
 
+test('a claim restricted after it was summarized never reaches a client parent, and its area is rewritten', async () => {
+  const parent = { ...AREAS[1], path: 'areas/area-top.md', kbId: 'area-top', title: 'Top', parent: null };
+  const areas = [parent, { ...AREAS[0], parent: { path: parent.path } }];
+  const live = topicCounts([[parent.path, 5, 1], [SYS, 5, 1]]);
+  const childOf = async (claims, counted = live, audience = 'client') => {
+    const { gql } = fixture(areas.map((a) => (a === parent ? { ...a, audience } : a)), claims, { ...COUNTS, live: counted });
+    return (await packets(gql, { area: parent.path })).packets[0].children[0];
+  };
+  const restricted = { ...CLAIMS, 'assertions/a-1.md': { ...CLAIMS['assertions/a-1.md'], sensitivity: 'leadership' } };
+  assert.equal((await childOf(CLAIMS)).summary, 'Takes orders by email.');
+  for (const child of [await childOf(restricted), await childOf(CLAIMS, topicCounts([[parent.path, 5, 1], [SYS, 1, 1]]))]) {
+    assert.equal(child.summary, null);
+    assert.match(child.summaryWithheld, /claims this audience cannot see/);
+  }
+  assert.equal((await childOf(restricted, live, 'team')).summary, 'Takes orders by email.');
+  const own = await packets(fixture(AREAS, restricted).gql, { area: SYS });
+  assert.deepEqual([own.selected[0].mode, own.packets[0].mode], ['rewrite', 'rewrite']);
+});
+
+test('a claim whose status alone says superseded, in any case, is neither counted nor packeted', async () => {
+  const claims = Object.fromEntries(['superseded', 'Withdrawn', 'open'].map((status) => [`assertions/${status}.md`, { ...CLAIMS['assertions/a-1.md'], path: `assertions/${status}.md`, kbId: status, status }]));
+  const { gql, calls } = fixture(AREAS, claims);
+  assert.deepEqual((await packets(gql, { area: SYS })).packets[0].claims.map((c) => c.id), ['open']);
+  const query = calls.find((q) => q.includes('live: groupCounts'));
+  for (const status of ['superseded', 'Superseded', 'withdrawn', 'Withdrawn', 'RETRACTED']) assert.ok(query.includes(`"${status}"`), status);
+});
+
 test('a domain tagged with and without # is one unplaced topic', async () => {
   const topics = { tags: [['domain/people', 2], ['#domain/people', 1, 1]] };
   const quiet = { ...COUNTS, pairs: counts([ga(SYS, 50, SYS)]), since0: counts([]) };
@@ -764,6 +791,43 @@ test('evolve refuses a client area left with only restricted claims, counting it
   }
 });
 
+test('evolve stops when a note changes while it writes, and never deletes the edit', async () => {
+  await inVault(TREE, async ({ root, put, read, run }) => {
+    const batch = { merge: [{ from: LEFT, into: RIGHT }] };
+    const edited = `${TREE[LEFT]}\n## Notes\n\nMine.\n`;
+    // The edit lands between the target's write and the source's deletion.
+    const unwatched = Buffer.prototype.equals;
+    let compared = 0;
+    Buffer.prototype.equals = function equals(other) { const same = unwatched.call(this, other); if (++compared === 3) put(LEFT, edited); return same; };
+    let r;
+    try { r = await run(batch); } finally { Buffer.prototype.equals = unwatched; }
+    assert.equal(r.ok, false, JSON.stringify(r));
+    assert.match(r.refused, /area-left\.md changed while the batch was being written; \d of \d changes were made/);
+    assert.equal(read(LEFT), edited);
+  });
+});
+
+test('a rerun after a merged parent is gone resolves that parent to the area it went into', async () => {
+  const child = 'areas/area-child.md';
+  const files = { ...TREE, [child]: note('area-child', 'parent: "[[area-left]]"\nconcepts: ["[[concepts/c6]]"]\n') };
+  const batch = { areas: [{ area: child, title: 'Child', parent: LEFT }], merge: [{ from: LEFT, into: RIGHT }, { from: OTHER, into: RIGHT }] };
+  await inVault(files, async ({ root, put, run, read }) => {
+    const plan = await planEvolve(root, heldGql(), batch);
+    for (const s of plan.steps.slice(0, -1)) if (s.text === null) unlinkSync(join(root, s.path)); else put(s.path, s.text);
+    assert.deepEqual([existsSync(join(root, LEFT)), existsSync(join(root, OTHER))].sort(), [false, true]);
+    const done = await run(batch);
+    assert.equal(done.ok, true, JSON.stringify(done));
+    assert.ok(!existsSync(join(root, LEFT)) && !existsSync(join(root, OTHER)));
+    assert.match(read(child), /parent: "\[\[areas\/area-right\]\]"/);
+  });
+});
+
+test('a note under areas/ with no frontmatter does not stop a batch that never names it', async () => {
+  await inVault({ ...TREE, 'areas/README.md': 'How we use areas.\n' }, async ({ run }) => {
+    assert.equal((await run({ areas: [{ area: OTHER, title: 'Other' }] })).ok, true);
+  });
+});
+
 test('evolve refuses to leave an area empty, and says to merge it', async () => {
   const empties = /areas\/area-other\.md: would be left with no concept, domain or child area; merge it/;
   await inVault(TREE, async ({ run }) => {
@@ -851,6 +915,8 @@ test('evolve refuses a batch whole, naming every problem, and writes nothing', a
     ['merge authored body', merge(LEFT, RIGHT), /content outside Summary and Findings/, { files: { [LEFT]: `${TREE[LEFT]}\n## Notes\n\nMine.\n` } }],
     ['merge a pinned area', merge(LEFT, RIGHT), /a person pinned it to the map/, { files: { [LEFT]: note('area-left', 'concepts: ["[[concepts/c1]]"]\npin: {x: 0.2, y: 0.4}\n') } }],
     ['merge an area linked by a ./ path', merge(LEFT, RIGHT), /linked from areas\/area-other\.md; change those links/, { files: { [OTHER]: note('area-other', 'concepts: ["[[concepts/c4]]"]\n', '## Summary\n\nSee [[./area-left]].\n') } }],
+    ['merge an area linked by a partial path', merge('areas/region/area-a.md', LEFT), /linked from docs\/a\.md; change those links/, { files: { 'areas/region/area-a.md': note('area-a'), 'docs/a.md': 'See [[region/area-a]].\n' } }],
+    ['merge an area linked by a wrong path', merge(LEFT, RIGHT), /linked from docs\/a\.md, docs\/b\.md; change those links/, { files: { 'docs/a.md': '[[old/area-left]]\n', 'docs/b.md': '[it](old/area-left.md)\n' } }],
     ['merge a linked area', merge(LEFT, RIGHT), /linked from docs\/plan\.md, docs\/z\.md; change those links/, { files: { 'docs/plan.md': 'See [[area-left|it]].\n', 'docs/z.md': '[it](../areas/area-left.md)\n', 'docs/no.md': 'area-left\n' } }],
     ['merge authored frontmatter', merge(LEFT, RIGHT), /areas\/area-left\.md: has frontmatter an Area does not define \(owner, review-notes\)/, { files: { [LEFT]: note('area-left', 'type: Area\nowner: Pat\nconcepts: ["[[concepts/c1]]"]\nreview-notes: Ask Sam.\nsummarizedAt: "2026-11-15T00:00:00Z"\n') } }],
     ['merge an area other areas link to', merge(LEFT, RIGHT), /linked from areas\/area-right\.md, areas\/area-top\.md; change those links/, { files: { [RIGHT]: note('area-right', 'parent: "[[area-left]]"\n', '## Summary\n\nSee [[area-left]].\n'), [TOP]: note('area-top', 'related: "[[areas/area-left]]"\n') } }],

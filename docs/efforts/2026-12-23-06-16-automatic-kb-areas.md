@@ -28,11 +28,11 @@ Excluded: Neighborhood splits and new Concepts, which keep their approval rules.
 
 ## Spec Coverage Checklist
 
-- [ ] US5: `areas.mjs structure` works with and without Areas and stays bounded.
-- [ ] US5: `areas.mjs evolve` creates, updates and merges, refuses invalid batches before writing, and is idempotent.
-- [ ] US5: the check asks for work when established topics have no area, including on a KB with no Areas.
-- [ ] US5: an ingest through the installed skill creates Areas on an empty KB, and a later ingest evolves them, without asking.
-- [ ] US2: the skill, ontology, guide and views describe agent-owned structure, and no text asks a person to approve it.
+- [x] US5: `areas.mjs structure` works with and without Areas and stays bounded.
+- [x] US5: `areas.mjs evolve` creates, updates and merges, refuses invalid batches before writing, and is idempotent.
+- [x] US5: the check asks for work when established topics have no area, including on a KB with no Areas.
+- [x] US5: an ingest through the installed skill creates Areas on an empty KB, and a later ingest evolves them, without asking.
+- [x] US2: the skill, ontology, guide and views describe agent-owned structure, and no text asks a person to approve it.
 
 ## Plan
 
@@ -52,7 +52,11 @@ A person ingests sources and finds a current map of the KB, without setting up A
 
 ## Actual Delivered
 
-Record verified delivery, including partial outcomes.
+- `areas.mjs structure` prints one bounded packet: the tree, the topics no area holds and crowded or overlapping areas. `areas.mjs evolve` applies one batch that creates, updates or merges areas. It checks the whole batch first, writes nothing when any part is invalid, and reapplying it changes nothing.
+- `areas.mjs check` also asks for work when established topics have no area, including on a KB with no Areas. An area with nothing its audience can cite never asks for work.
+- Ingest, standalone curation and the weekly task run the same structure pass, then refresh the affected text and report what changed. The ontology no longer asks for confirmation of `parent`, `concepts` or `domains`.
+- A person still owns `pin`, `products` and an existing area's `audience`. `evolve` also refuses a merge that would lose a person's notes, fields or incoming links.
+- Explore's empty state offers to create the first areas and says ingest does it too. It was not checked on screen: a disposable vault needs `rzm trust` from a person at a terminal before it shows module views.
 
 ## Execution Notes
 
@@ -61,6 +65,14 @@ Record verified delivery, including partial outcomes.
 - 2026-12-23T11:44:00Z That run showed the skill never said that only `domain/` tags count as topics. Fixed in the ingest and Areas references.
 - 2026-12-23T11:45:00Z Astra round 1 returned ten findings. Nine accepted, with a smaller fix for the product-scope finding. The tenth is partly declined: `evolve` reads each Markdown note once per batch, as `assertions.mjs` does, and took 1.8 to 2.8 seconds at 50,000 claims. The repeated scan per merge is removed.
 - 2026-12-23T13:10:00Z Astra round 2 passed the round 1 fixes and returned six findings. Four shared one cause: they treated an Area's `products` as an isolation boundary, which membership has never honored. The packet filter from round 1 is removed and only a person sets `products`. An area with nothing its audience can cite is no longer due, and `./` wikilinks now resolve, so a merge cannot break one.
+
+## Review Ledger
+
+| Round | Reviewer | Head | Verdict | Findings and resolution |
+| --- | --- | --- | --- | --- |
+| 1 | Codex GPT-6.3 Astra (xhigh) | `3e0b0d852` | `CHANGES` | Ten findings. Nine fixed. One partly declined: `evolve` still reads each note once per batch. |
+| 2 | Codex GPT-6.3 Astra (xhigh) | `953e5f7d0` | `CHANGES` | Round 1 fixes confirmed. Six findings. Four came from treating `products` as an isolation boundary, so the filter is gone and only a person sets the field. The other two are fixed directly. |
+| 3 | Codex GPT-6.3 Astra (xhigh) | `0605703b2` | `CHANGES` | Round 2 fixes confirmed. Six findings, all fixed: withheld child summaries, the wrong checkout in task runs, partial-path links, edits made during a write, status counted differently from packets, and reruns after a merged parent is gone. |
 
 ## Deviations
 

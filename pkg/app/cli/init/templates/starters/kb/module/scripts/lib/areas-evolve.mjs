@@ -197,6 +197,7 @@ export async function planEvolve(root, gql, batch) {
   };
 
   const mergedAway = new Set();
+  const mergedInto = new Map();
   const mergeRefs = merges.flatMap((m) => {
     if (!isObj(m)) { bad('each "merge" entry must be {"from", "into"}'); return []; }
     for (const key of Object.keys(m)) if (!MERGE_KEYS.has(key)) bad(`unknown merge field "${key}"`);
@@ -206,6 +207,7 @@ export async function planEvolve(root, gql, batch) {
     if (from === into) { bad(`${from}: cannot merge an area into itself`); return []; }
     if (mergedAway.has(from)) { bad(`${from}: merged twice in one batch`); return []; }
     mergedAway.add(from);
+    mergedInto.set(from, into);
     return [{ from, into }];
   });
   for (const m of mergeRefs) if (mergedAway.has(m.into)) bad(`${m.into}: is both merged away and merged into; merge straight into the area that stays`);
@@ -246,8 +248,10 @@ export async function planEvolve(root, gql, batch) {
       else if (op.audience !== area.audience) bad(`${path}: audience is ${area.audience}; only a person changes an existing area's audience`);
     }
     if (op.parent !== undefined) {
-      const parent = op.parent === null ? null : areaRef(op.parent, `${path}: parent`);
-      if (parent !== area.parent || area.badParent) Object.assign(area, { parent, parentSet: true, badParent: null });
+      const asked = op.parent === null ? null : areaRef(op.parent, `${path}: parent`);
+      // On a rerun the parent may already be merged away; it then means the area it went into.
+      const parent = areas.has(asked) ? asked : mergedInto.get(asked) ?? asked;
+      if (parent === path && parent !== asked) { /* the survivor already took its parent's place */ } else if (parent !== area.parent || area.badParent) Object.assign(area, { parent, parentSet: true, badParent: null });
     }
     for (const [key, addKey, removeKey] of [['concepts', 'addConcepts', 'removeConcepts'], ['domains', 'addDomains', 'removeDomains']]) {
       const refs = (field, adding) => {
@@ -348,6 +352,7 @@ export async function planEvolve(root, gql, batch) {
 
   const writes = [];
   for (const a of areas.values()) {
+    if (a.file && !a.file.parts) continue; // not named in the batch, or refused above
     const final = render(a);
     if (!final.ok) { bad(final.message); continue; }
     if (final.nextText === a.file?.raw) continue;
@@ -405,11 +410,13 @@ export async function evolve(root, gql, batch) {
   for (const s of steps) if (!first.has(s.path)) first.set(s.path, s);
   const moved = [...first.values()].filter((s) => { const f = now(s.path); return f ? !s.was?.equals(f.bytes) : s.was !== null; });
   if (moved.length) return { ok: false, refused: 'files changed while the batch was being checked; nothing was written', problems: moved.map((s) => `${s.path}: changed on disk; run evolve again`) };
-  for (const s of steps) {
+  for (const [i, s] of steps.entries()) {
     const file = join(realRoot, s.path);
+    const f = now(s.path);
+    if (f ? !s.was?.equals(f.bytes) : s.was !== null) return { ok: false, refused: `${s.path} changed while the batch was being written; ${i} of ${steps.length} changes were made and every topic still has a home`, problems: [`${s.path}: changed on disk; run rzm index, then evolve again with the same batch`] };
     if (s.text === null) { unlinkSync(file); continue; }
     mkdirSync(dirname(file), { recursive: true });
-    writeAtomic(file, s.text, now(s.path)?.mode);
+    writeAtomic(file, s.text, f?.mode);
   }
   return { ok: true, ...result };
 }

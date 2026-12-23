@@ -20,8 +20,8 @@
  *                                       or refuses it whole; exits 1 on a refusal. See
  *                                       lib/areas-evolve.mjs for the shape
  *
- * Run from the repository root. A scheduled check runs in a detached checkout, so queries go
- * to $RZM_TASK_MAIN_CHECKOUT's vault when it is set. $RZM picks the binary (default `rzm`).
+ * Run from the repository root. A scheduled check runs in a detached checkout with no index, so
+ * `check` alone reads $RZM_TASK_MAIN_CHECKOUT's vault when it is set; the rest read the notes they edit. $RZM picks the binary (default `rzm`).
  * `--stdin` merges a JSON object from stdin into the options (module actions).
  */
 import { spawnSync } from 'node:child_process';
@@ -212,6 +212,9 @@ async function misfit(gql, tree, area) {
   }
 }
 
+/** Whether a client area's findings cite a claim its audience may not see. */
+const leaks = (a) => a.audience === 'client' && a.findings.some((f) => f.problems.some((p) => p.reason === 'restricted'));
+
 /** One bounded packet per selected area, leaves first, plus structure to review. */
 export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
   const { areas, outline, ranked } = await core.readAreaOutline(gql);
@@ -227,6 +230,8 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
   for (const pick of selected) {
     const a = byPath.get(pick.path);
     if (!a) throw new Error(`no Area note at ${pick.path}`);
+    // Old text can carry a claim restricted since it was written: rewrite it, and keep it from parents.
+    if (leaks(a)) pick.mode = 'rewrite';
     const rewrite = pick.mode === 'rewrite' || !a.summarizedAt;
     const members = await memberRows(gql, areas, a.path);
     // Superseded and withdrawn claims can't be cited (verify refuses them), so they never enter a packet.
@@ -236,6 +241,7 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
     const byClaim = new Map(detail.map((c) => [c.path, c]));
     const visibleChildren = a.children.filter((p) => a.audience !== 'client' || byPath.get(p).audience !== 'team');
     const fresh = visibleChildren.filter((p) => selected.some((s) => s.path === p)).map((p) => byPath.get(p).title);
+    const withheld = (c) => a.audience === 'client' && !!c.summary && (c.citable === 0 || leaks(c));
     const redactFinding = (f) => {
       if (a.audience !== 'client') return f;
       const restrictedTargets = new Set(f.problems.filter((p) => p.reason === 'restricted').map((p) => p.target));
@@ -259,7 +265,7 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
       claims: chosen.map((r, i) => [byClaim.get(r.path), i < (selection.changed ?? 0)]).filter(([c]) => c).map(([c, changed]) => ({
         id: c.kbId, path: c.path, headline: clip(c.headline, 200), kind: c.kind, confidence: c.confidence, validFrom: c.validFrom ?? null, source: c.provenanceSource ?? null, excerpt: claimExcerpt(c.content), ...(changed ? { changed: true } : {}),
       })),
-      children: visibleChildren.map((p) => ({ path: p, title: byPath.get(p).title, summary: clip(byPath.get(p).summary, 600), members: byPath.get(p).members })),
+      children: visibleChildren.map((p) => ({ path: p, title: byPath.get(p).title, ...(withheld(byPath.get(p)) ? { summary: null, summaryWithheld: 'it may rest on claims this audience cannot see; refresh the child first, or leave it out' } : { summary: clip(byPath.get(p).summary, 600) }), members: byPath.get(p).members })),
       ...(fresh.length ? { childrenNote: `${fresh.join(', ')} ${fresh.length === 1 ? 'is' : 'are'} refreshed earlier in this run: summarize from the summaries you just applied for ${fresh.length === 1 ? 'it' : 'them'}, not the summary shown here.` } : {}),
       semanticMisfit: await misfit(gql, tree, notes.get(a.path)),
     };
@@ -349,8 +355,8 @@ if (isMain) {
   });
   const opts = { ...(values.stdin ? JSON.parse(readStdin() || '{}') : {}), ...values };
   const root = process.cwd();
-  const gql = rzmQuery(process.env.RZM_TASK_MAIN_CHECKOUT || root);
   const command = positionals[0];
+  const gql = rzmQuery((command === 'check' && process.env.RZM_TASK_MAIN_CHECKOUT) || root);
   try {
     let out;
     if (command === 'check') out = await check(gql);

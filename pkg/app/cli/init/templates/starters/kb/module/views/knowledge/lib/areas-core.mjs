@@ -256,7 +256,7 @@ export function displayHome(tree, concepts, tags) {
 }
 
 export const isWithdrawn = (r) => !!r.withdrawnAt || ['withdrawn', 'retracted'].includes(String(r.status ?? '').toLowerCase());
-export const isSuperseded = (r) => !!(r.supersededBy?.length || r.frontmatterSupersededBy?.length || r.connectionsSection?.supersededBy?.length);
+export const isSuperseded = (r) => String(r.status ?? '').toLowerCase() === 'superseded' || !!(r.supersededBy?.length || r.frontmatterSupersededBy?.length || r.connectionsSection?.supersededBy?.length);
 const after = (a, b) => !!a && !!b && Date.parse(a) > Date.parse(b);
 
 /** Checks each finding's citations (US4). A problem is one of: `uncited`, `unresolved`,
@@ -467,11 +467,14 @@ export async function readAreaOutline(gql) {
   return { areas: withResolved, outline, ranked: scoreAreas(outline) };
 }
 
+/** Statuses that end a claim, in the spellings people type: classes match exactly. */
+const DROPPED = ['withdrawn', 'retracted', 'superseded'].flatMap((s) => [s, s[0].toUpperCase() + s.slice(1), s.toUpperCase()]);
+
 /** Group keys that keep live claims and flag restricted ones. Supersession declared only in
  * another claim's `## Connections` is not groupable, so those claims still count. */
 export const LIVE_KEYS = [
   { field: 'withdrawnAt', also: ['frontmatterSupersededBy'], classes: '[{label: "live", values: [], missing: true}]', required: true },
-  { field: 'status', classes: '[{label: "dropped", values: ["withdrawn", "retracted", "superseded"]}]' },
+  { field: 'status', classes: `[{label: "dropped", values: ${JSON.stringify(DROPPED)}}]` },
   { field: 'sensitivity', classes: `[{label: "restricted", values: ${JSON.stringify(RESTRICTED)}}]` },
 ];
 export const LIVE_COUNTED = "claims and restricted leave out withdrawn claims and claims whose frontmatter marks them superseded; members, direct, unfiled and total count every claim";
@@ -622,7 +625,7 @@ export function structureProposals(outline, ranked) {
   const byDepth = [...outline.areas].sort((x, y) => x.depth - y.depth || (x.path < y.path ? -1 : 1));
   for (const a of byDepth) {
     if (a.direct > TOO_BIG_MEMBERS || a.concepts.length > TOO_BIG_CONCEPTS) out.push({ kind: 'too-big', path: a.path, detail: `${a.title}: ${a.direct} direct members, ${a.concepts.length} direct concepts; consider splitting it into child areas.` });
-    if (a.citable === 0) out.push({ kind: 'nothing-citable', path: a.path, detail: `${a.title} holds no current claim its ${a.audience} audience can see, so its text can't be refreshed; consider merging it, or leave it until it gains claims.` });
+    if (a.citable === 0) out.push({ kind: 'nothing-citable', path: a.path, detail: `${a.title} holds no current claim its ${a.audience} audience can see, so its text can't be refreshed${a.summary ? ' and may be out of date' : ''}; consider merging it, or leave it until it gains claims.` });
     const r = ranked.find((x) => x.path === a.path);
     if (r?.signals.overlap >= 0.5) out.push({ kind: 'overlap', path: a.path, detail: `${a.title} shares ${Math.round(r.signals.overlap * 100)}% of its members with a sibling; consider merging or sharpening the boundary.` });
   }
