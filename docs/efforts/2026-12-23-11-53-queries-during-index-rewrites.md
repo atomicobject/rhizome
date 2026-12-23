@@ -4,9 +4,10 @@ id: "EFF-2026-12-23-11-53"
 aliases: ["EFF-2026-12-23-11-53"]
 name: "Queries during index rewrites"
 created-at: "2026-12-23T16:53:21Z"
-status: active
+status: complete
 summary: "Keep pages usable while the index is rewritten, and show live progress when they cannot be."
 governing-specs: ["[[docs/specs/technical/navigation-read-availability-during-indexing|SPEC-0097]]"]
+closed-at: "2026-12-23T19:12:14Z"
 ---
 
 # Queries during index rewrites
@@ -101,7 +102,8 @@ Type lists, the summary, the atlas, graphs and the view catalog still read the s
 - 2026-12-23T16:53:21Z: Drew asked for a modal indexing display with live updates when queries cannot be served, and for indexing in the background when an existing index is close enough.
 - 2026-12-23: Drew reviewed screenshots of the display and approved it with three changes: a title that says why the page waits, no repeated message behind the card on a first index, and a plain sentence before the raw error.
 - 2026-12-23: Replayed the incident on a disposable Knowledge Base vault with 4,180 generated notes, using the `main` build and this one. A documentation edit to `areas.graphql` made the `main` build hold an Area query for 10.14 seconds and answer 503. This build answered all 119 reads, the slowest in 0.10 seconds. A new field made `main` hold a read for 8.13 seconds; this build answered 123 reads, the slowest in 0.06 seconds, and answered a query for the new field 6.1 seconds after the edit.
-- 2026-12-23: In Chromium on the same vault, Explore showed the display on a first index and filled in without a reload. During later rewrites it stayed on screen, including after a reload partway through.
+- 2026-12-23: In Chromium on the same vault, Explore showed the display on a first index and filled in without a reload. During later rewrites it stayed on screen, including after a reload partway through. That replay also found that views calling the kit's `graphql()` directly now failed after a second on a cold index, where they used to wait. They wait again: three cold runs logged no page errors.
+- 2026-12-23: Main took materialization version 34 for note introductions while this branch was open. This branch's stored-row change became version 35.
 
 ## Review Ledger
 
@@ -119,10 +121,10 @@ Reviews ran on Astra 6.3 in place of the Sol loop, following Drew's earlier dire
 
 ## Closure Checklist
 
-- [ ] Required quality gates pass.
-- [ ] Alignment and actual outcomes are verified.
-- [ ] Specs and documentation are reconciled.
-- [ ] Follow-ups are triaged.
+- [x] Required quality gates pass.
+- [x] Alignment and actual outcomes are verified.
+- [x] Specs and documentation are reconciled.
+- [x] Follow-ups are triaged.
 
 ## Compounding Follow-ups
 
@@ -133,4 +135,4 @@ Reviews ran on Astra 6.3 in place of the Sol loop, following Drew's earlier dire
 
 ## Status
 
-Active. All batches are merged. Final gates and review are running.
+Verified on the branch. No release or live vault edits.

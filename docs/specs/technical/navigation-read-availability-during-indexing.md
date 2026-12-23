@@ -56,7 +56,7 @@ Startup gating must reflect whether a request has any usable read model. A warm 
 
 - id:: ^SPEC-0097-US1
 - summary:: Editing only the documentation in an ontology file updates guides at once and rewrites no ontology rows, so a starter update that rewords guidance never interrupts a reader.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -68,7 +68,7 @@ Startup gating must reflect whether a request has any usable read model. A warm 
 
 - id:: ^SPEC-0097-US2
 - summary:: While a changed schema is being published, a query that the published schema can answer gets the published index's answer, including after a restart, and refreshes when the new index publishes.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -83,7 +83,7 @@ Startup gating must reflect whether a request has any usable read model. A warm 
 
 - id:: ^SPEC-0097-US3
 - summary:: A page whose query cannot be answered yet covers its content with the current indexing step and live progress, then fills in by itself.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
