@@ -273,16 +273,18 @@ const after = (a, b) => !!a && !!b && Date.parse(a) > Date.parse(b);
 const ownText = (area) => [area.summary ?? '', ...area.findings.map((f) => f.text)].join('\n');
 const LOCAL_TARGET = String.raw`\s*<?(?![\s<]|https?:|mailto:|#|$)`;
 const INLINE_LINK = new RegExp(String.raw`\]\(${LOCAL_TARGET}`, 'i');
-const LINK_DEFINITION = new RegExp(String.raw`\]:${LOCAL_TARGET}`, 'i');
+const LINK_LABEL = String.raw`\[((?:\\.|[^\[\]\\])+)\]`;
 const HTML_LINK = /<[a-z][^>]*\b(?:href|src|data)\s*=/i;
+const AUTOLINK = /<(?!https?:|mailto:)[a-z][a-z\d+.-]*:/i;
+const labels = (text, after = '') => [...text.matchAll(new RegExp(LINK_LABEL + after, 'gi'))].map((m) => m[1].trim().replace(/\s+/g, ' ').toLowerCase());
 /** Whether an area's summary or findings may link to a note other than by wikilink: a Markdown link, a
- * reference to a definition anywhere in `note`, or HTML. The index leaves those out of the area's
+ * label some definition in `note` turns into one, an `<obsidian://…>` link, or HTML. The index leaves those out of the area's
  * links, so a claim behind one can't be checked. It errs toward yes. */
 export function linksUnchecked(area, note) {
-  const plain = (text) => text.replace(/\[\[[^\]\n]*\]\]/g, ' ');
-  const text = plain(ownText(area));
-  if (INLINE_LINK.test(text) || HTML_LINK.test(text)) return true;
-  return /\[[^\]]+\]/.test(text.replace(/\[[^\]]*\]\([^)]*\)/g, ' ')) && LINK_DEFINITION.test(plain(note));
+  const text = ownText(area);
+  if ([INLINE_LINK, HTML_LINK, AUTOLINK].some((link) => link.test(text))) return true;
+  const defined = new Set(labels(note, `:${LOCAL_TARGET}`));
+  return labels(text).some((label) => defined.has(label));
 }
 /** The ways Rhizome reads a wikilink target: as written, from the note's folder, by file name. */
 const readings = (area, target) => {

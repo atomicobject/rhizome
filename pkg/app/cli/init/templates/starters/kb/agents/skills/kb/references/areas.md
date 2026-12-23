@@ -98,7 +98,7 @@ The weekly `kb/areas` task (team scope, `every: 7d`) runs `areas.mjs check` for 
 | `not-member` | The cited claim is not a member of the area or a descendant |
 | `withdrawn`, `superseded` | The cited claim was withdrawn or superseded, by its `status` or a link |
 | `edited` | The cited claim changed after `summarizedAt` (same id, newer `updatedAt`) |
-| `not-wikilink` | A `client` area's summary or findings link to a note with Markdown or HTML, or use `[brackets]` that a link definition in the note could turn into a link. Use wikilinks |
+| `not-wikilink` | A `client` area's summary or findings link to a note with Markdown or HTML, or by a `[label]` the note defines as one. Use wikilinks |
 | `restricted` | A `client` area links to a `team-only` or `leadership` claim, in its findings or anywhere else in the note |
 
 ## 6. After Ingest

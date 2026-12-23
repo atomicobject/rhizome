@@ -693,15 +693,16 @@ test('apply refuses client text that links to a restricted claim, or to a note o
       assert.equal(readFileSync(join(root, SYS), 'utf8'), before);
     };
     for (const link of ['a-2', '../assertions/a-2', '../../assertions/a-2', 'assertions/a-2.md|money']) await refused(`Money is short ([[${link}]]).`, [finding], 'restricted');
-    const other = ['[budget](../assertions/a-2.md)', '[budget](<../assertions/a-2.md> "Why")', '[budget]( ../assertions/a-2.md)', '[budget][b]\n\n[b]: ../assertions/a-2.md', '<a href="../assertions/a-2.md">budget</a>'];
+    const other = ['[budget](../assertions/a-2.md)', '[budget](<../assertions/a-2.md> "Why")', '[budget]( ../assertions/a-2.md)', '[budget][b]\n\n[b]: ../assertions/a-2.md', '<a href="../assertions/a-2.md">budget</a>', '<obsidian://open?file=a-2>'];
     for (const link of other) {
       await refused(`Money is short: ${link}`, [finding], 'not-wikilink');
       await refused('New.', [`${finding} ${link}`], 'not-wikilink');
     }
+    await refused('Money is short: [[1]](../assertions/a-2.md)', [finding], 'not-wikilink');
     // A definition a person keeps elsewhere in the note turns plain brackets into a link.
-    writeFileSync(join(root, SYS), `${SYSTEM_BODY}\n## References\n\n[cost]: ../assertions/a-2.md\n`);
-    for (const link of ['[budget][cost]', '[cost][]', '[cost]']) await refused(`Money is short: ${link}`, [finding], 'not-wikilink');
-    assert.equal((await apply(root, fixture().gql, { area: SYS, summary: 'About [[concepts/intake]] and [a page](https://example.com/a-2).', findings: ['Orders arrive by email ([[a-1]]).'] })).ok, true, 'a concept link is fine');
+    writeFileSync(join(root, SYS), `${SYSTEM_BODY}\n## References\n\n[cost]: ../assertions/a-2.md\n[1]: <../assertions/a-2.md>\n`);
+    for (const link of ['[budget][cost]', '[Cost][]', '[ cost ]', '[[1]]', '[[1]][cost]']) await refused(`Money is short: ${link}`, [finding], 'not-wikilink');
+    assert.equal((await apply(root, fixture().gql, { area: SYS, summary: 'About [[concepts/intake|intake]] and [a page](https://example.com/a-2) [sic].', findings: ['Orders arrive by email ([[a-1]]).'] })).ok, true, 'a concept link is fine');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
