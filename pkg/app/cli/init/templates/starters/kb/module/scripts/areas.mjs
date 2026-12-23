@@ -165,7 +165,7 @@ async function memberRows(gql, areas, path) {
   const scope = [path, ...tree.descendants(path)].map((p) => tree.byPath.get(p));
   const concepts = [...new Set(scope.flatMap((a) => a.concepts))];
   const domains = [...new Set(scope.flatMap((a) => a.domains))];
-  const light = 'path kind confidence createdAt updatedAt sensitivity status withdrawnAt tags memberConcepts { path } supersededBy { notePath } frontmatterSupersededBy connectionsSection { supersededBy { path } }';
+  const light = 'path kind confidence createdAt updatedAt sensitivity status withdrawnAt products tags memberConcepts { path } supersededBy { notePath } frontmatterSupersededBy connectionsSection { supersededBy { path } }';
   const rows = new Map();
   if (concepts.length) {
     const d = await gql(`{ c: concept(filters: [{field: "path", op: in, values: ${JSON.stringify(concepts)}}], first: ${concepts.length}) { linkedAssertions { ${light} } linkingAssertions { ${light} } } }`);
@@ -229,8 +229,10 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
     if (!a) throw new Error(`no Area note at ${pick.path}`);
     const rewrite = pick.mode === 'rewrite' || !a.summarizedAt;
     const members = await memberRows(gql, areas, a.path);
+    // A record with no products or `*` is shared; an area like that takes every claim.
+    const scope = a.products.length && !a.products.includes('*') ? [...a.products, '*'] : [''];
     // Superseded and withdrawn claims can't be cited (verify refuses them), so they never enter a packet.
-    const eligible = members.rows.filter((r) => !(a.audience === 'client' && RESTRICTED.has(r.sensitivity ?? '')) && !core.isWithdrawn(r) && !core.isSuperseded(r));
+    const eligible = members.rows.filter((r) => scope.some((p) => core.matchesProduct(r.products, p)) && !(a.audience === 'client' && RESTRICTED.has(r.sensitivity ?? '')) && !core.isWithdrawn(r) && !core.isSuperseded(r));
     const { claims: chosen, selection } = core.pickClaims(eligible, members, { since: rewrite ? null : a.summarizedAt });
     const detail = chosen.length ? (await gql(`{ r: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(chosen.map((r) => r.path))}}], first: ${chosen.length}) { path kbId headline kind confidence validFrom provenanceSource content } }`)).r : [];
     const byClaim = new Map(detail.map((c) => [c.path, c]));

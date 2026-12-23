@@ -172,6 +172,23 @@ test('packets leave superseded and withdrawn claims out', async () => {
   assert.match(system.selection.rule, /^created or updated after summarizedAt, newest first; then round-robin/);
 });
 
+test('a packet for an area with products leaves out claims outside them, and keeps shared ones', async () => {
+  const claim = (id, products) => ({ ...CLAIMS['assertions/a-1.md'], path: `assertions/${id}.md`, kbId: id, products });
+  const claims = Object.fromEntries([claim('web', ['web']), claim('both', ['mobile', 'web']), claim('mobile', ['mobile']), claim('shared', []), claim('unset', null), claim('every', ['*'])].map((c) => [c.path, c]));
+  const ids = async (products) => {
+    const { gql, calls } = fixture([{ ...AREAS[0], products }], claims);
+    const p = (await packets(gql, { area: SYS })).packets[0];
+    assert.match(calls.find((q) => q.includes('c: concept(')), /\bproducts\b/);
+    assert.equal(p.selection.of, p.claims.length);
+    assert.equal(p.stats.members, 5, 'counts still cover every member');
+    return p.claims.map((c) => c.id).sort();
+  };
+  assert.deepEqual(await ids(['web']), ['both', 'every', 'shared', 'unset', 'web']);
+  assert.deepEqual(await ids(['web', 'mobile']), ['both', 'every', 'mobile', 'shared', 'unset', 'web']);
+  assert.equal((await ids([])).length, 6);
+  assert.equal((await ids(['*'])).length, 6);
+});
+
 test('a parent packet says to use the child summaries applied earlier in the run', async () => {
   const r = await packets(fixture().gql, { top: 5 });
   assert.equal(r.packets[1].children[0].summary, null);
