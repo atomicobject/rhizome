@@ -197,7 +197,7 @@ button.work-row:hover {
   transition: transform 0.12s var(--ease);
 }
 
-[aria-expanded="true"] > :is(svg:last-child, .work-row__chevron) {
+:is(.turn-head, .work-row)[aria-expanded="true"] > svg:last-child {
   transform: rotate(90deg);
 }
 
