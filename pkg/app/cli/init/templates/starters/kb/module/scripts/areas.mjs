@@ -331,10 +331,14 @@ export async function apply(root, gql, { area, summary, findings, rewrite = fals
   draft.cited = [...new Set(Object.values(resolved).filter(Boolean))];
   const tree = core.buildTree(areas.map((a) => (a.path === area ? draft : a)));
   const checks = core.verifyFindings(draft, tree, await core.readCitedRows(gql, draft.cited));
-  const quoted = await core.resolveText(gql, { ...draft, summary, findings: [], resolved: {} });
-  const { ours } = core.restrictedLinks({ ...quoted, links: Object.values(quoted.resolved) }, await core.readCitedRows(gql, [...new Set(Object.values(quoted.resolved).filter(Boolean))]));
-  const inSummary = ours.length ? [{ text: summary, ok: false, problems: ours.map((path) => ({ target: path, path, reason: 'restricted' })), citations: [] }] : [];
-  const failing = [...checks.filter((c) => !c.ok), ...inSummary];
+  const quoted = await Promise.all([summary, ...items].map((text) => core.resolveText(gql, { ...draft, summary: text, findings: [], resolved: {} })));
+  const rows = await core.readCitedRows(gql, [...new Set(quoted.flatMap((q) => Object.values(q.resolved)).filter(Boolean))]);
+  // Citations are wikilinks, so `checks` misses a restricted claim linked any other way, or from the summary.
+  const restricted = quoted.flatMap((q, i) => {
+    const { ours } = core.restrictedLinks({ ...q, links: Object.values(q.resolved) }, rows);
+    return ours.length && checks[i - 1]?.ok !== false ? [{ text: q.summary, ok: false, problems: ours.map((path) => ({ target: path, path, reason: 'restricted' })), citations: [] }] : [];
+  });
+  const failing = [...checks.filter((c) => !c.ok), ...restricted];
   if (failing.length) return { ok: false, refused: 'findings fail verification', findings: failing };
 
   let text = readFileSync(file, 'utf8').replace(/\r\n?/g, '\n');

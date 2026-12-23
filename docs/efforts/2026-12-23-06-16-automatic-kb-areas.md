@@ -78,6 +78,7 @@ A person ingests sources and finds a current map of the KB, without setting up A
 | 6 | Codex GPT-6.3 Astra (xhigh) | `eba8215e7` | `CHANGES` | Round 5 cases confirmed. Four findings, all fixed: a frontmatter comment after an apostrophe, comments dropped from notes that stay, relative links to restricted claims in a new summary, and a weekly run repeated for a link only a person can fix. `apply` also keeps underlined sections, a fault it already had on `main`. |
 | 7 | Codex GPT-6.3 Astra (xhigh) | `9b99fc5ca` | `CHANGES` | Round 6 cases confirmed. Three findings, all fixed: quoted words lost from a moved comment, a product label lost when merging inside a product folder, and a weekly run still repeated for two shapes of restricted link outside the agent's text. |
 | 8 | Codex GPT-6.3 Astra (xhigh) | `bf80cf6e1` | `CHANGES` | Round 7 cases confirmed. One blocker, fixed: an area created in a folder Rhizome ignores, such as `areas/vendor/`, was never indexed and restarted the weekly run. New areas now go directly under `areas/`. A new area also cannot take any existing note's file name. |
+| PR 1 | Greptile on PR #350 | `bf80cf6e1` | `2/5` | Two findings, both valid. A restricted claim linked with Markdown rather than a wikilink passed `apply` and was reported as outside the text: fixed for inline links and link definitions, in the summary and findings. A new area could take an ordinary note's file name: already fixed after round 8. |
 
 ## Deviations
 

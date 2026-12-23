@@ -269,7 +269,11 @@ export const isSuperseded = (r) => String(r.status ?? '').toLowerCase() === 'sup
 const after = (a, b) => !!a && !!b && Date.parse(a) > Date.parse(b);
 
 const ownText = (area) => [area.summary ?? '', ...area.findings.map((f) => f.text)].join('\n');
-/** The ways Rhizome reads a wikilink target: as written, from the note's folder, by file name. */
+/** Every local target `text` links to: wikilinks, and Markdown links written inline or as a definition. */
+const localTargets = (text) => [...linkTargets(text), ...[...text.matchAll(/\](?:\(|:)\s*(?:<([^>\n]+)>|([^)\s]+))/g)]
+  .map(([, angled, plain]) => (angled ?? plain).replace(/[?#].*$/, '')).filter((t) => t && !/^[a-z][a-z\d+.-]*:/i.test(t))
+  .map((t) => { try { return decodeURIComponent(t); } catch { return t; } })];
+/** The ways Rhizome reads a link target: as written, from the note's folder, by file name. */
 const readings = (area, target) => {
   const parts = [];
   for (const p of `${area.path}/../${target}`.split('/')) if (p === '..') parts.pop(); else if (p !== '.') parts.push(p);
@@ -277,11 +281,11 @@ const readings = (area, target) => {
 };
 
 /** The claims an area's summary and findings link to, from targets `resolveText` resolved. */
-const textLinks = (area) => [...new Set(linkTargets(ownText(area)).map((t) => readings(area, t).map((r) => area.resolved?.[r]).find(Boolean)).filter(Boolean))];
+const textLinks = (area) => [...new Set(localTargets(ownText(area)).map((t) => readings(area, t).map((r) => area.resolved?.[r]).find(Boolean)).filter(Boolean))];
 
 /** `area` with every claim link in its summary and findings resolved. */
 export async function resolveText(gql, area) {
-  const targets = linkTargets(ownText(area)).flatMap((t) => readings(area, t));
+  const targets = localTargets(ownText(area)).flatMap((t) => readings(area, t));
   return { ...area, resolved: { ...area.resolved, ...(await resolveTargets(gql, [{ findings: [{ targets }] }])) } };
 }
 

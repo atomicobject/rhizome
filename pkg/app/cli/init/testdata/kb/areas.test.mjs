@@ -627,6 +627,8 @@ test('a claim restricted after it was summarized never reaches a client parent, 
   // So does one outside the findings, which starts a refresh and fails verify.
   const outside = [{ ...AREAS[0], content: SYSTEM_BODY.replace('[[a-1]]', '[[a-3]]').replace('by email.', 'by email ([[a-1]]).'), findingsSection: { citedAssertions: [] }, linked: [{ path: 'assertions/a-1.md' }] }, AREAS[1]];
   const quiet = { ...COUNTS, since0: counts([]) };
+  const markdown = [{ ...outside[0], content: outside[0].content.replace('([[a-1]])', '([x](../assertions/a-1.md))') }, AREAS[1]];
+  assert.match((await check(fixture(markdown, restricted, quiet).gql)).summary, /1 with failing findings/);
   assert.equal((await packets(fixture(outside, restricted, quiet).gql, { area: SYS })).packets[0].text.summary, null);
   assert.match((await check(fixture(outside, restricted, quiet).gql)).summary, /1 with failing findings/);
   assert.deepEqual((await verify(fixture(outside, restricted).gql, { area: SYS })).areas[0].findings.at(-1).problems, [{ target: 'assertions/a-1.md', path: 'assertions/a-1.md', reason: 'restricted' }]);
@@ -658,18 +660,24 @@ test('apply keeps a section a person underlined', async () => {
   }
 });
 
-test('apply refuses a client summary that links to a restricted claim', async () => {
+test('apply refuses client text that links to a restricted claim, however it is written', async () => {
   const root = mkdtempSync(join(tmpdir(), 'kb-areas-summary-'));
   try {
     mkdirSync(join(root, 'areas'));
     writeFileSync(join(root, SYS), SYSTEM_BODY);
-    for (const link of ['a-2', '../assertions/a-2', '../../assertions/a-2', 'assertions/a-2.md|money']) {
-      const r = await apply(root, fixture().gql, { area: SYS, summary: `Money is short ([[${link}]]).`, findings: ['Orders arrive by email ([[a-1]]).'] });
-      assert.equal(r.ok, false, link);
-      assert.deepEqual([...new Set(r.findings.flatMap((f) => f.problems.map((p) => p.reason)))], ['restricted'], link);
-      assert.equal(readFileSync(join(root, SYS), 'utf8'), SYSTEM_BODY);
+    const finding = 'Orders arrive by email ([[a-1]]).';
+    for (const link of ['[[a-2]]', '[[../assertions/a-2]]', '[[../../assertions/a-2]]', '[[assertions/a-2.md|money]]', '[budget](../assertions/a-2.md)',
+      '[budget](<../assertions/a-2.md#why> "Why")', '[budget](%2E%2E/assertions/a-2.md)', '[budget][b]\n\n[b]: ../assertions/a-2.md']) {
+      for (const [summary, findings] of [[`Money is short: ${link}`, [finding]], ['New.', [`${finding} ${link}`]]]) {
+        const r = await apply(root, fixture().gql, { area: SYS, summary, findings });
+        assert.equal(r.ok, false, link);
+        // A finding's wikilink the verifier cannot resolve is refused as unresolved instead.
+        const reasons = [...new Set(r.findings.flatMap((f) => f.problems.map((p) => p.reason)))];
+        assert.deepEqual(reasons, [summary === 'New.' && link.startsWith('[[..') ? 'unresolved' : 'restricted'], link);
+        assert.equal(readFileSync(join(root, SYS), 'utf8'), SYSTEM_BODY);
+      }
     }
-    assert.equal((await apply(root, fixture().gql, { area: SYS, summary: 'About [[concepts/intake]].', findings: ['Orders arrive by email ([[a-1]]).'] })).ok, true, 'a concept link is fine');
+    assert.equal((await apply(root, fixture().gql, { area: SYS, summary: 'About [[concepts/intake]] and [a page](https://example.com/a-2).', findings: ['Orders arrive by email ([[a-1]]).'] })).ok, true, 'a concept link is fine');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
