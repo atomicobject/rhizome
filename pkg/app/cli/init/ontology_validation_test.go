@@ -8,6 +8,7 @@ import (
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -26,6 +27,41 @@ func TestAgenticEngineeringOntologyUsesCanonicalTemplateAndCompanionPaths(t *tes
 	require.Contains(t, text, "docs/engineering/review-and-approval.md")
 	require.NotContains(t, text, "docs/engineering/workflow.md")
 	require.NotContains(t, text, "docs/engineering/efforts.md")
+}
+
+// Each starter must validate on its own, so its docs can declare only types that it or its required starters define.
+func TestInstalledStarterDocsPassOntologyValidation(t *testing.T) {
+	t.Parallel()
+	registry, err := loadStarterTemplateMetadataRegistry()
+	require.NoError(t, err)
+	for id := range registry {
+		if id == "core" {
+			continue // Never installed alone; every other starter requires it.
+		}
+		t.Run(id, func(t *testing.T) {
+			t.Parallel()
+			workflow, addons := "none", id
+			if id == templateAgenticEngineering || id == "complex-domain" {
+				workflow, addons = id, "none"
+			}
+			root := t.TempDir()
+			require.NoError(t, Run(RunOptions{
+				Env:           testkit.Env(t),
+				Dir:           root,
+				Workflow:      workflow,
+				Addons:        addons,
+				Agents:        "none",
+				Hooks:         "off",
+				Search:        "off",
+				BinaryManager: "external",
+				Stdout:        io.Discard,
+				Stderr:        io.Discard,
+			}))
+
+			result := buildStarterOntologyIndex(t, root)
+			require.Empty(t, result.ValidationIssues)
+		})
+	}
 }
 
 func TestStarterOntologySchemasValidateAuthoredShapes(t *testing.T) {
@@ -201,12 +237,7 @@ confidence: source_backed
 			installStarterOntologySchemas(t, root, tt.templates...)
 			tt.writeNotes(t, root)
 
-			schema, err := ontoschema.LoadSchema(root)
-			require.NoError(t, err)
-			sources, err := testkit.NoteMetadataIndexer(t).BuildNoteSourceSnapshots(context.Background(), obsidian.VaultDefinition{Path: root}, &obsidian.Note{})
-			require.NoError(t, err)
-			result, err := ontology.BuildIndexFromNoteSources(context.Background(), obsidian.VaultDefinition{Path: root}, sources, schema, "notes-hash")
-			require.NoError(t, err)
+			result := buildStarterOntologyIndex(t, root)
 			requireStarterNode(t, result.Nodes, tt.validType, tt.validTitle)
 			require.Empty(t, starterIssuesForPath(result.ValidationIssues, tt.validPath, ""))
 
@@ -216,6 +247,17 @@ confidence: source_backed
 			}
 		})
 	}
+}
+
+func buildStarterOntologyIndex(t *testing.T, root string) *ontology.BuildResult {
+	t.Helper()
+	schema, err := ontoschema.LoadSchema(root)
+	require.NoError(t, err)
+	sources, err := testkit.NoteMetadataIndexer(t).BuildNoteSourceSnapshots(context.Background(), obsidian.VaultDefinition{Path: root}, &obsidian.Note{})
+	require.NoError(t, err)
+	result, err := ontology.BuildIndexFromNoteSources(context.Background(), obsidian.VaultDefinition{Path: root}, sources, schema, "notes-hash")
+	require.NoError(t, err)
+	return result
 }
 
 func installStarterOntologySchemas(t *testing.T, root string, templates ...string) {
