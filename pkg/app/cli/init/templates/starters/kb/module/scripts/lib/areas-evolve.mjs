@@ -8,8 +8,7 @@
  *
  * The current tree comes from the Area notes on disk, never the index, so a batch right after
  * another batch (or after new Concepts) needs no reindex. The index answers one question: whether
- * a client area would be left holding only restricted claims. `backlinks` answers the other, which
- * notes link to an area being merged away, from the files as they are now.
+ * a client area would be left holding only restricted claims.
  */
 import { randomBytes } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -87,28 +86,47 @@ function readArea(file, idx) {
   };
 }
 
-/** Body lines a person wrote outside `## Summary` and `## Findings`. */
-function authoredBody(area) {
-  let ours = false;
-  return (area.file.parts?.body ?? area.file.raw).split(/\r?\n/).some((line) => {
-    const h = /^(#{1,2})\s+(.*?)\s*#*\s*$/.exec(line);
-    if (h) { ours = h[1] === '##' && /^(summary|findings)$/i.test(h[2]); return !ours && !(h[1] === '#' && h[2] === area.title); }
-    return !ours && line.trim() !== '';
+/** Markdown that `apply` never puts in a summary: headings, quotes, lists, tables, code, HTML. */
+const MARKUP = /^\s*(?:[#>|<]|[-*+]\s|\d+[.)]\s|```|~~~|=+\s*$|-+\s*$|\[[^\]]+\]:)|^(?: {4}|\t)/;
+
+/** Whether the note holds only what `evolve` and `apply` write: plain frontmatter, a prose summary
+ * and one-line findings. A merge deletes nothing else, because the rest may be a person's. */
+function onlyOurs(area) {
+  const { parts } = area.file;
+  if (!parts || parts.yaml.split(parts.eol).some((line) => splitComment(line).comment)) return false;
+  const seen = [];
+  return parts.body.split(/\r?\n/).every((line) => {
+    if (line.trim() === '') return true;
+    if (/^## (?:Summary|Findings)\s*$/.test(line)) { seen.push(line.trim()); return new Set(seen).size === seen.length; }
+    if (line.includes('<!--')) return false;
+    if (!seen.length) return line === `# ${area.title}`;
+    return seen.at(-1) === '## Findings' ? /^- \S/.test(line) : !MARKUP.test(line);
   });
 }
 
-/** The other notes linking to each of `sources`, by source path. `backlinks(paths)` is Rhizome's own
- * reading of the files, the one `rzm note move` rewrites links from, so no link form is missed. An
- * area whose only link is its `parent` is left out, because the merge rewrites it. */
-async function linkingNotes(backlinks, sources, areas) {
-  if (!sources.length) return new Map();
-  const found = await backlinks(sources.map((a) => a.path));
-  const decoded = (text) => text.replace(/(?:%[0-9a-f]{2})+/gi, (m) => { try { return decodeURIComponent(m); } catch { return m; } }).toLowerCase();
-  return new Map(sources.map((a) => {
-    const names = [stemOf(a.path), ...listOf(a.file.fm.aliases).map((n) => String(n).toLowerCase())];
-    const parentOnly = (p) => areas.has(p) && !names.some((n) => decoded(withoutParent(areas.get(p).file)).includes(n));
-    return [a.path, found.get(a.path).filter((p) => p !== a.path && !parentOnly(p))];
-  }));
+const LINKING_FILE = /\.(?:md|markdown|html?|ya?ml|canvas|base)$/i;
+
+/** The other files naming each of `sources`, by source path, from one pass over the vault. Any mention
+ * of the file name counts, so no way of writing a link is missed. An area whose only mention is its
+ * `parent` is left out, because the merge rewrites it. */
+function namingFiles(realRoot, sources, areas) {
+  const out = new Map(sources.map((a) => [a.path, []]));
+  if (!sources.length) return out;
+  const plain = (text) => text.replace(/(?:%[0-9a-f]{2})+/gi, (m) => { try { return decodeURIComponent(m); } catch { return m; } }).replace(/\\([!-/:-@[-`{-~])/g, '$1').normalize('NFC');
+  const names = sources.map((a) => [a.path, new RegExp(`(?<![\\p{L}\\p{N}-])${plain(stemOf(a.path)).replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')}(?![\\p{L}\\p{N}-])`, 'iu')]);
+  const walk = (dir) => {
+    for (const e of readdirSync(join(realRoot, dir), { withFileTypes: true })) {
+      const path = dir ? `${dir}/${e.name}` : e.name;
+      if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+      if (e.isDirectory()) walk(path);
+      if (!e.isFile() || !LINKING_FILE.test(e.name)) continue;
+      const text = plain(areas.has(path) ? withoutParent(areas.get(path).file) : readFileSync(join(realRoot, path), 'utf8'));
+      for (const [source, name] of names) if (path !== source && name.test(text)) out.get(source).push(path);
+    }
+  };
+  walk('');
+  for (const files of out.values()) files.sort();
+  return out;
 }
 
 function withoutParent({ raw, parts }) {
@@ -155,7 +173,7 @@ function render(area, keep = false) {
 /** Validates a batch and orders its file writes, touching nothing. Applying any prefix of `steps`
  * ({path, text, was} with `text: null` a deletion and `was` the bytes planned from) leaves every
  * concept and domain placed, and planning the batch again finishes the rest. */
-export async function planEvolve(root, gql, batch, backlinks) {
+export async function planEvolve(root, gql, batch) {
   const problems = [];
   const bad = (message) => { if (!problems.includes(message)) problems.push(message); };
   const refuse = () => ({ ok: false, refused: 'the batch breaks area structure rules; nothing was written', problems });
@@ -282,7 +300,7 @@ export async function planEvolve(root, gql, batch, backlinks) {
 
   const merged = [];
   const deletes = [];
-  const linkedFrom = await linkingNotes(backlinks, mergeRefs.map((m) => start.get(m.from)).filter(Boolean), start);
+  const namedIn = namingFiles(realRoot, mergeRefs.map((m) => start.get(m.from)).filter(Boolean), start);
   for (const { from, into } of mergeRefs) {
     const a = areas.get(from);
     const b = areas.get(into);
@@ -293,9 +311,9 @@ export async function planEvolve(root, gql, batch, backlinks) {
     if (a.file.fm.pin != null) bad(`${from}: a person pinned it to the map; merge the other way or ask them`);
     const authored = Object.keys(a.file.fm).filter((key) => !AREA_KEYS.has(key));
     if (authored.length) bad(`${from}: has frontmatter an Area does not define (${authored.join(', ')}); move it before merging`);
-    if (authoredBody(a)) bad(`${from}: has content outside Summary and Findings; move it before merging`);
-    const linking = linkedFrom.get(from);
-    if (linking.length) bad(`${from}: linked from ${linking.slice(0, 10).join(', ')}${linking.length > 10 ? ` and ${linking.length - 10} more` : ''}; change those links before merging`);
+    if (!onlyOurs(a)) bad(`${from}: holds more than a plain summary and one-line findings, such as a comment or another section, which a merge would delete; keep it, or have a person move that first`);
+    const naming = namedIn.get(from);
+    if (naming.length) bad(`${from}: named in ${naming.slice(0, 10).join(', ')}${naming.length > 10 ? ` and ${naming.length - 10} more` : ''}; a merge would break any link there, so change those first or keep this area`);
     for (const e of a.concepts) if (!e.value) bad(`${from}: concept link ${e.raw} does not resolve; fix or remove it before merging`);
     // What the batch removes from the surviving area stays off it, as it would when run again.
     for (const key of LISTS) addAll(b, key, [...valuesOf(a, key)].filter((v) => !b.removes?.[key].has(v)));
@@ -405,8 +423,8 @@ async function onlyRestricted(gql, areas, tree, oldTree) {
   return [...core.liveCounts((await gql(query, variables)).held)].filter(([, n]) => n.restricted === n.claims).map(([path]) => path);
 }
 
-export async function evolve(root, gql, batch, backlinks) {
-  const plan = await planEvolve(root, gql, batch, backlinks);
+export async function evolve(root, gql, batch) {
+  const plan = await planEvolve(root, gql, batch);
   if (!plan.ok) return plan;
   const { realRoot, steps, ...result } = plan;
   delete result.ok;

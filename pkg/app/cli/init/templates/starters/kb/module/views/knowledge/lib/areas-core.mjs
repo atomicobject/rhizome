@@ -17,7 +17,7 @@
 /** @typedef {{ values: string[][], count: number, distinct?: number | null }} Group */
 /** @typedef {{ total: number, truncated: boolean, groups: Group[] }} GroupCounts */
 /** @typedef {{ text: string, targets: string[] }} Finding */
-/** @typedef {{ path: string, id: string, title: string, parent: string | null, concepts: string[], conceptProducts?: Record<string, string[]>, domains: string[], products: string[], summarizedAt: string | null, rewrittenAt: string | null, patches: number, pin: { x: number, y: number } | null, audience: 'client' | 'team', summary: string | null, findings: Finding[], cited: string[], resolved?: Record<string, string | null> }} AreaNote */
+/** @typedef {{ path: string, id: string, title: string, parent: string | null, concepts: string[], conceptProducts?: Record<string, string[]>, domains: string[], products: string[], summarizedAt: string | null, rewrittenAt: string | null, patches: number, pin: { x: number, y: number } | null, audience: 'client' | 'team', summary: string | null, findings: Finding[], cited: string[], links?: string[], resolved?: Record<string, string | null> }} AreaNote */
 /** @typedef {{ path: string, kbId?: string | null, headline?: string | null, createdAt?: string | null, updatedAt?: string | null, status?: string | null, withdrawnAt?: string | null, sensitivity?: string | null, products?: string[] | null, tags?: string[] | null, memberConcepts?: { path: string }[], supersededBy?: unknown[], frontmatterSupersededBy?: string[] | null, connectionsSection?: { supersededBy?: { path: string }[] } | null }} CitedRow */
 
 export const TOO_BIG_MEMBERS = 1500;
@@ -138,13 +138,16 @@ export function inProduct(group, product) {
   return !product || (group.values[group.values.length - 1] ?? []).includes(product);
 }
 
-export const AREA_SELECTION = 'path title kbId parent { path } concepts { path products } domains products summarizedAt rewrittenAt patches pinX pinY audience content findingsSection { citedAssertions { path } }';
+export const AREA_SELECTION = 'path title kbId parent { path } concepts { path products } domains products summarizedAt rewrittenAt patches pinX pinY audience content linked(type: "Assertion", first: 1000) { path } findingsSection { citedAssertions { path } }';
 export const CITED_SELECTION = 'path kbId headline kind confidence createdAt updatedAt status withdrawnAt sensitivity products tags memberConcepts { path } supersededBy { notePath } frontmatterSupersededBy connectionsSection { supersededBy { path } }';
 export const CLAIM_SELECTION = 'path kbId headline kind confidence createdAt updatedAt sensitivity provenanceSource tags memberConcepts { path }';
 
 const stem = (p) => String(p ?? '').replace(/\.md$/i, '');
 const base = (p) => stem(p).split('/').pop();
 const tagName = (t) => String(t).replace(/^#/, '');
+
+/** The distinct wikilink targets in a text. */
+export const linkTargets = (text) => [...new Set([...text.matchAll(/\[\[([^\]|#^]+)/g)].map((m) => m[1].trim()))];
 
 /** Splits an Area body into its summary text and findings with their wikilink targets. */
 export function parseAreaBody(markdown) {
@@ -164,7 +167,7 @@ export function parseAreaBody(markdown) {
     if (item) findings.push({ text: item[1].trim(), targets: [] });
     else if (findings.length && line.trim()) findings[findings.length - 1].text += ` ${line.trim()}`;
   }
-  for (const f of findings) f.targets = [...new Set([...f.text.matchAll(/\[\[([^\]|#^]+)/g)].map((m) => m[1].trim()))];
+  for (const f of findings) f.targets = linkTargets(f.text);
   return { summary, findings };
 }
 
@@ -189,6 +192,7 @@ export function areaFromRow(row) {
     summary,
     findings,
     cited: (row.findingsSection?.citedAssertions ?? []).map((a) => a.path),
+    links: (row.linked ?? []).map((a) => a.path),
   };
 }
 
@@ -258,6 +262,14 @@ export function displayHome(tree, concepts, tags) {
 export const isWithdrawn = (r) => !!r.withdrawnAt || ['withdrawn', 'retracted'].includes(String(r.status ?? '').toLowerCase());
 export const isSuperseded = (r) => String(r.status ?? '').toLowerCase() === 'superseded' || !!(r.supersededBy?.length || r.frontmatterSupersededBy?.length || r.connectionsSection?.supersededBy?.length);
 const after = (a, b) => !!a && !!b && Date.parse(a) > Date.parse(b);
+
+/** The claims a client area links to, anywhere in the note, that its audience may not see. From the
+ * index, so it holds however the text spells or places the link. */
+export const restrictedLinks = (area, rows) => {
+  if (area.audience !== 'client') return [];
+  const links = new Set([...area.cited, ...(area.links ?? [])]);
+  return rows.filter((r) => links.has(r.path) && RESTRICTED.includes(r.sensitivity ?? '')).map((r) => r.path);
+};
 
 /** Checks each finding's citations (US4). A problem is one of: `uncited`, `unresolved`,
  * `not-member`, `withdrawn`, `superseded`, `edited` (updated after summarizedAt), or
@@ -396,8 +408,7 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
       } : null,
       findings,
       failing: findings.filter((f) => !f.ok).length,
-      // From the indexed citations, so it holds however a finding spells its link.
-      citesRestricted: a.audience === 'client' && citedRows.some((r) => RESTRICTED.includes(r.sensitivity ?? '')),
+      citesRestricted: restrictedLinks(a, cited).length > 0,
     };
   });
   return { areas: rows, total, unfiled, truncated, roots: tree.roots, kinds: Object.fromEntries(kinds), confidence: Object.fromEntries(confidence) };
@@ -461,7 +472,7 @@ export async function readAreaOutline(gql) {
       if (!err.versionSkew && /groupCounts|GroupClassInput/.test(err.message)) throw new Error(`this Rhizome build has no groupCounts area classes (SPEC-0145); update Rhizome (${err.message.split('; ')[0]})`);
       throw err;
     }),
-    readCitedRows(gql, [...new Set(areas.flatMap((a) => a.cited))]),
+    readCitedRows(gql, [...new Set(areas.flatMap((a) => [...a.cited, ...a.links]))]),
     resolveTargets(gql, areas),
   ]);
   const withResolved = areas.map((a) => ({ ...a, resolved }));
@@ -540,7 +551,7 @@ export function scoreAreas(outline) {
     const siblings = (a.parent ? byPath.get(a.parent).children : outline.roots).filter((p) => p !== a.path);
     const overlap = a.members ? Math.max(0, ...a.related.filter((r) => siblings.includes(r.path)).map((r) => r.shared / a.members)) : 0;
     const signals = {
-      rot: a.failing,
+      rot: a.failing || (a.citesRestricted ? 1 : 0),
       missing: a.summary ? 0 : 1,
       churn: a.summary && a.since ? Math.min(1, (a.since.claims + a.since.edited.length) / Math.max(a.members, 1)) : 0,
       patches: a.patches,

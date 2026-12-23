@@ -45,8 +45,8 @@ Ingest, curation and the weekly task all run this pass, including on a KB with n
    node .rhizome/modules/kb/scripts/areas.mjs evolve --input <file.json>
    ```
 
-   A path that does not exist creates that area. Fields you leave out stay as they are. The command checks the whole batch before writing, and refuses cycles, unknown Concepts, name collisions, product leaks, merging away an area that is pinned, linked to or holds a person's own notes or fields, changes to `pin` or `products`, client areas over only restricted claims, and any change that would leave a placed topic without a home. Fix what `problems` names and run it again. Rerunning an applied batch changes nothing.
-5. Run `rzm index`, then refresh the text of every path in the result's `refresh` list, in order (§5 steps 2–5, with `packet --area <path>`). `evolve` marks those areas due for a rewrite, so an interrupted run resumes from the next check.
+   A path that does not exist creates that area. Fields you leave out stay as they are. The command checks the whole batch before writing, and refuses cycles, unknown Concepts, name collisions, product leaks, merging away an area that is pinned, named in another file, or holds anything beyond a plain summary and one-line findings, changes to `pin` or `products`, client areas over only restricted claims, and any change that would leave a placed topic without a home. Fix what `problems` names and run it again. Rerunning an applied batch changes nothing.
+5. Run `rzm index`. The text of every path in the result's `refresh` list is now due. Ingest (§6) and the weekly task refresh those paths in their own next step. Otherwise refresh them now, in order (§5 steps 2–5, with `packet --area <path>`). `evolve` marks those areas due for a rewrite, so an interrupted run resumes from the next check.
 
 An Area note looks like this:
 
@@ -98,7 +98,7 @@ The weekly `kb/areas` task (team scope, `every: 7d`) runs `areas.mjs check` for 
 | `not-member` | The cited claim is not a member of the area or a descendant |
 | `withdrawn`, `superseded` | The cited claim was withdrawn or superseded, by its `status` or a link |
 | `edited` | The cited claim changed after `summarizedAt` (same id, newer `updatedAt`) |
-| `restricted` | A `client` area cites a `team-only` or `leadership` claim |
+| `restricted` | A `client` area links to a `team-only` or `leadership` claim, in its findings or anywhere else in the note |
 
 ## 6. After Ingest
 

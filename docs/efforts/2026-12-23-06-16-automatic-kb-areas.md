@@ -73,7 +73,8 @@ A person ingests sources and finds a current map of the KB, without setting up A
 | 1 | Codex GPT-6.3 Astra (xhigh) | `3e0b0d852` | `CHANGES` | Ten findings. Nine fixed. One partly declined: `evolve` still reads the vault for names and aliases on every batch. |
 | 2 | Codex GPT-6.3 Astra (xhigh) | `953e5f7d0` | `CHANGES` | Round 1 fixes confirmed. Six findings. Four came from treating `products` as an isolation boundary, so the filter is gone and only a person sets the field. The other two are fixed directly. |
 | 3 | Codex GPT-6.3 Astra (xhigh) | `0605703b2` | `CHANGES` | Round 2 fixes confirmed. Six findings, all fixed: withheld child summaries, the wrong checkout in task runs, partial-path links, edits made during a write, status counted differently from packets, and reruns after a merged parent is gone. |
-| 4 | Codex GPT-6.3 Astra (xhigh) | `81060968b` | `CHANGES` | Round 3 cases confirmed. Four findings, all fixed. Rounds 1 to 4 each found a link form the scripts' own link reader missed, so a merge now asks Rhizome which notes link to the area, and the shared resolver is back to its behavior on `main`. Restricted citations are found from the index, and the weekly task can finish when an area has nothing left to cite. |
+| 4 | Codex GPT-6.3 Astra (xhigh) | `81060968b` | `CHANGES` | Round 3 cases confirmed. Four findings, all fixed. Rounds 1 to 4 each found a link form the scripts' own link reader missed, so the shared resolver is back to its behavior on `main` and a merge asked Rhizome for incoming links instead. Restricted citations are found from the index, and the weekly task can finish when an area has nothing left to cite. |
+| 5 | Codex GPT-6.3 Astra (xhigh) | `fc948da68` | `CHANGES` | Round 4 cases confirmed. Three findings, all fixed. Merges kept finding new ways to lose something because they tried to prove a deletion safe. They now delete only a note in the exact shape `evolve` and `apply` write, and only when no other file mentions its name. A restricted claim linked anywhere in a client area counts, not only in its findings. |
 
 ## Deviations
 
@@ -90,6 +91,7 @@ Reviews ran on Astra 6.3 in place of the policy's Sol loop, at Drew's direction 
 
 - The sensitivity guidance in `steer.md` does not cover security weaknesses or audit failures, and new Areas default to `client`. Extend the guidance and have ingest load it.
 - `ingest.md` never lists the allowed Assertion `kind` and `confidence` values or shows a complete Assertion note, so an agent reads view code to find them.
+- Rhizome's own backlink reader misses Markdown links with a title or angle brackets, such as `[x](<a.md>)`, so `rzm agent files --include-backlinks` and note moves can miss them.
 - `rzm init --search off` writes `provider: voyage` without disabling embeddings.
 
 ## Status

@@ -71,18 +71,6 @@ export function rzmQuery(root, rzm = resolveRzm(root)) {
   };
 }
 
-/** Which notes link to each path, as Rhizome reads the files now. */
-function rzmBacklinks(root, rzm = resolveRzm(root)) {
-  return async (paths) => new Map(paths.map((path) => {
-    const r = spawnSync(rzm, ['agent', 'files', '--input', path, '--include-backlinks', '--include-content=false', '--no-suppress'], { cwd: root, encoding: 'utf8', maxBuffer: 256 << 20 });
-    if (r.error) throw new Error(`could not run ${rzm}: ${r.error.message}`);
-    let file;
-    try { file = JSON.parse(r.stdout).files.find((f) => f.path === path); } catch { /* reported below */ }
-    if (r.status !== 0 || !file) throw new Error(`could not read the links to ${path}: ${(r.stderr || r.stdout).trim().split('\n')[0]}`);
-    return [path, [...new Set((file.backlinks ?? []).map((b) => b.referrer))].sort()];
-  }));
-}
-
 const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
 
 /** The task check (SPEC-0127 US4): one JSON object, needed when an area is due
@@ -158,11 +146,16 @@ export async function verify(gql, { area, full = false } = {}) {
   const chosen = area ? areas.filter((a) => a.path === area) : areas;
   if (area && !chosen.length) throw new Error(`no Area note at ${area}`);
   const [cited, resolved] = await Promise.all([
-    core.readCitedRows(gql, [...new Set(chosen.flatMap((a) => a.cited))]),
+    core.readCitedRows(gql, [...new Set(chosen.flatMap((a) => [...a.cited, ...a.links]))]),
     core.resolveTargets(gql, chosen),
   ]);
   const member = core.membership(tree);
-  const report = chosen.map((a) => ({ path: a.path, title: a.title, findings: core.verifyFindings({ ...a, resolved }, tree, cited, member) }));
+  const report = chosen.map((a) => {
+    const findings = core.verifyFindings({ ...a, resolved }, tree, cited, member);
+    const known = new Set(findings.flatMap((f) => f.problems.filter((p) => p.reason === 'restricted').map((p) => p.path)));
+    const problems = core.restrictedLinks(a, cited).filter((path) => !known.has(path)).map((path) => ({ target: path, path, reason: 'restricted' }));
+    return { path: a.path, title: a.title, findings: [...findings, ...(problems.length ? [{ text: 'Outside the findings', ok: false, problems, citations: [] }] : [])] };
+  });
   const failing = report.reduce((n, a) => n + a.findings.filter((f) => !f.ok).length, 0);
   const areasOut = full ? report : report.map((a) => ({ ...a, findings: a.findings.filter((f) => !f.ok) })).filter((a) => a.findings.length);
   return { ok: failing === 0, failing, areas: areasOut };
@@ -335,7 +328,11 @@ export async function apply(root, gql, { area, summary, findings, rewrite = fals
   draft.cited = [...new Set(Object.values(resolved).filter(Boolean))];
   const tree = core.buildTree(areas.map((a) => (a.path === area ? draft : a)));
   const checks = core.verifyFindings(draft, tree, await core.readCitedRows(gql, draft.cited));
-  const failing = checks.filter((c) => !c.ok);
+  const quoted = { ...draft, findings: [{ text: summary, targets: core.linkTargets(summary) }] };
+  quoted.resolved = await core.resolveTargets(gql, [quoted]);
+  quoted.cited = Object.values(quoted.resolved).filter(Boolean);
+  const inSummary = core.verifyFindings(quoted, tree, await core.readCitedRows(gql, quoted.cited)).map((c) => ({ ...c, problems: c.problems.filter((p) => p.reason === 'restricted') })).filter((c) => c.problems.length);
+  const failing = [...checks.filter((c) => !c.ok), ...inSummary];
   if (failing.length) return { ok: false, refused: 'findings fail verification', findings: failing };
 
   let text = readFileSync(file, 'utf8').replace(/\r\n?/g, '\n');
@@ -383,7 +380,7 @@ if (isMain) {
       if (!out.ok) process.exitCode = 1;
     } else if (command === 'structure') out = await structure(gql);
     else if (command === 'evolve') {
-      out = await evolve(root, gql, readInput(opts.input), rzmBacklinks(root));
+      out = await evolve(root, gql, readInput(opts.input));
       if (!out.ok) process.exitCode = 1;
     } else throw new Error('usage: areas.mjs <check|packet|verify|apply|structure|evolve> [--top K] [--area PATH] [--input FILE|JSON] [--rewrite] [--full]');
     process.stdout.write(`${JSON.stringify(out, null, ['check', 'structure'].includes(command) ? 0 : 2)}\n`);
