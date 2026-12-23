@@ -1,5 +1,4 @@
 ---
-type: ReferenceDoc
 summary: "Guide to the compounding add-on: mining agent sessions into reviewed shards, document edits, and findings; privacy boundaries; TypeSafe; the weekly mining task; hooks and trust; the friction report; and the review workspace."
 reference-kind: guide
 status: active

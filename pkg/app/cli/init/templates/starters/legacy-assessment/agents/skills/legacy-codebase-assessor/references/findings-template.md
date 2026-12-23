@@ -6,7 +6,6 @@ Starting template for `docs/assessment/findings-summary.md`. The `legacy-codebas
 
 ```yaml
 ---
-type: ReferenceDoc
 reference-kind: assessment
 status: draft
 assessment-date: [PLACEHOLDER: YYYY-MM-DD of this run]
