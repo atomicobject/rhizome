@@ -4,9 +4,10 @@ id: "EFF-2026-12-23-07-01"
 aliases: ["EFF-2026-12-23-07-01"]
 name: "Review evolving KB concepts against evidence"
 created-at: "2026-12-23T12:01:34Z"
-status: planned
+status: complete
 summary: "Keep Concept boundaries, evidence and downstream accounts coherent as knowledge changes."
 governing-specs: ["[[docs/specs/technical/ao-kb-native-modeling-and-inquiry|SPEC-0144]]"]
+closed-at: "2026-12-23T14:41:51Z"
 ---
 
 # Review evolving KB concepts against evidence
@@ -46,6 +47,8 @@ Drew approved the design.md local plan in chat on 2026-12-23. “Approve the loc
 Drew clarified the scope after the engagement replay on 2026-12-23. “Fix the weaknesses I meant”. Keep the work local and preserve the existing schema and approval boundaries.
 
 Drew approved the local optimization proposal on 2026-12-23 with “Do it”. This covers Concept discovery, impact, evidence reconciliation and post-change verification with reusable code-mode functions and commands.
+
+Drew authorized publication and squash merge of this branch with “Full send” on 2026-12-23, subject to the repository gates. Other efforts and live vaults remain outside this authorization.
 
 ## Original Intended Delivery
 
@@ -88,6 +91,10 @@ Local guidance, four read-only commands, composable code-mode helpers, compariso
 
 - 2026-12-23T14:26:50Z Compatibility fix passed all 16 stewardship tests, make build, BASE_REF=426e712a6 make check-changed, both validation commands, and the installed replay on the branch and combined build. Exercised the final installed shell sequence with a saved plan on a disposable Concept. It reported differs before the edit and matches plan afterward. The isolated stewardship patch applies to 6284161a5 with the dependency kept separate.
 
+- 2026-12-23T14:38:00Z Rebased onto 6284161a5 after automatic Areas landed. The rebased skill edits and new Concept guide matched the tested integration patch. Scoped this effort to the Concept review portion of US4. The wider story retains its existing status.
+
+- 2026-12-23T14:41:40Z On the rebased branch with isolated inquiry inputs (evidence.mjs SHA-256 prefix 9b533bee9768), make build, the installed Orchard probe with automatic Areas, 16 stewardship tests, BASE_REF=origin/main make check-changed, repository validation and frozen-scope-drift passed. The branch drift report read Git but its graph call timed out. The closure-drift-pack query independently resolved the frozen spec and story. Confirmed the story is ready in source and no human-only checks are owed. Added the changelog entry and the Concept review contract in US4.
+
 ## Review Ledger
 
 | Round | Reviewer | Verdict | Open findings | Head |
@@ -109,10 +116,10 @@ Used an Orchard pilot for the local decision. A subsequent two-checkpoint engage
 
 ## Closure Checklist
 
-- [ ] Required quality gates pass.
-- [ ] Alignment and actual outcomes are verified.
-- [ ] Specs and documentation are reconciled.
-- [ ] Follow-ups are triaged.
+- [x] Required quality gates pass.
+- [x] Alignment and actual outcomes are verified.
+- [x] Specs and documentation are reconciled.
+- [x] Follow-ups are triaged.
 
 ## Compounding Follow-ups
 
@@ -120,4 +127,4 @@ Check effective graph membership after changes to frontmatter.
 
 ## Status
 
-Local verification and Astra review passed for the authority guidance. The extension passed local and combined checks. Astra approved the scripts. The fresh replay and main integration are complete. The new plan ordering still needs a future unprompted agent test. No publication or closure requested.
+The Concept review slice passed local verification, independent Astra review and the combined replay. The wider US4 story remains ready. The next longitudinal evaluation should check whether an unprompted writer saves the plan before editing. Automatic Neighborhood assignment and refreshing legacy generated text remain outside this slice.
