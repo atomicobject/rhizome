@@ -6,7 +6,6 @@ import (
 	"github.com/vektah/gqlparser/v2/ast"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 
@@ -243,18 +242,8 @@ func compileSchema(vaultPath string, authoredFiles []authoredSchemaFile, pathCas
 		}
 	}
 
-	for _, name := range names {
-		noteType := schema.Types[name]
-		if noteType == nil {
-			continue
-		}
-		for _, alias := range noteType.DeclaredTypes {
-			for _, other := range names {
-				if other != name && schema.Types[other] != nil && strings.EqualFold(alias, other) {
-					return nil, compileError(doc.Types[name].Position, "declared_type_alias_conflict", name, "", "@node(declaredTypes:) on %s lists %q, which is the name of type %s", name, alias, other)
-				}
-			}
-		}
+	if err := validateDeclaredTypes(doc, schema, names); err != nil {
+		return nil, err
 	}
 	if err := validateRecordBindings(schema); err != nil {
 		return nil, err
@@ -341,21 +330,6 @@ func (s *Schema) MatchDoc(typeName string, doc *Subject) bool {
 		}
 	}
 	return false
-}
-
-// TypesDeclaredAs lists, sorted, the types whose @node(declaredTypes:) accepts
-// the authored type name, ignoring case.
-func (s *Schema) TypesDeclaredAs(authored string) []string {
-	var out []string
-	for name, noteType := range s.Types {
-		if noteType != nil && slices.ContainsFunc(noteType.DeclaredTypes, func(alias string) bool {
-			return strings.EqualFold(alias, authored)
-		}) {
-			out = append(out, name)
-		}
-	}
-	sort.Strings(out)
-	return out
 }
 
 func intArg(v any, fallback int) int {

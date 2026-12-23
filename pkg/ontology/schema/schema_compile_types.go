@@ -65,18 +65,9 @@ func compileNoteType(def *ast.Definition, doc *ast.Schema, schema *Schema) (*Not
 		if err != nil {
 			return nil, compileError(def.Position, "invalid_node_matcher", def.Name, "", "invalid @node matcher: %v", err)
 		}
-		declared, err = verbatimListArg(args["declaredTypes"])
+		declared, err = compileDeclaredTypes(def, args, role, isDefault)
 		if err != nil {
-			return nil, compileError(def.Position, "invalid_node_declared_types", def.Name, "", "invalid @node declaredTypes: %v", err)
-		}
-		// Only the first @node is read, so aliases on an extension's @node would be lost.
-		for _, extra := range def.Directives.ForNames("node")[1:] {
-			if extra.Arguments.ForName("declaredTypes") != nil {
-				return nil, compileError(extra.Position, "declared_types_extension", def.Name, "", "declare declaredTypes in the @node where type %q is defined; a second @node on an extension is not read", def.Name)
-			}
-		}
-		if len(declared) > 0 && (role != TypeRoleNote || isDefault) {
-			return nil, compileError(def.Position, "declared_type_alias_role", def.Name, "", "@node(declaredTypes:) on %q needs a file-backed type with paths or matches", def.Name)
+			return nil, err
 		}
 		if isDefault && role != TypeRoleNote {
 			return nil, compileError(def.Position, "default_node_role", def.Name, "", "@node(default: true) is only valid on file-backed note types")
