@@ -37,6 +37,7 @@ Districts reported quarterly.
 	writeTouchParityNote(t, root, second, "---\ntitle: Observatory\n---\n## Sources\nA report.\n")
 	const untitled = "notes/claims/filenameonly.md"
 	writeTouchParityNote(t, root, untitled, "Standalone introduction.\n\n## Sources\nAnother report.\n")
+	writeTouchParityNote(t, root, "notes/claims/object.md", "---\ntitle: {id: maponly}\n---\n## Sources\nReport.\n")
 	writeTouchParityNote(t, root, "notes/Source.md", "# Pilot project\nPilot rollout.\n")
 	idx := testkit.NoteMetadataIndexer(t)
 	opts := UnifiedOptions{VaultPath: root, VaultDef: def, NoteMetadata: idx}
@@ -54,6 +55,7 @@ Districts reported quarterly.
 	  assertion(text: "pilot", first: 200) { path score }
 	  intro: assertion(text: "rollout", first: 200) { path score }
 	  together: assertion(text: "pilot rollout", filters: [{field: "status", op: eq, value: "active"}]) { path score }
+	  filtered: assertion(text: "pilot", filters: [{field: "status", op: eq, value: "closed"}]) { path }
 	  titleOnly: assertion(text: "observatory") { path score }
 	  proseOnly: assertion(text: "standalone") { path score }
 	  repeated: assertion(text: "districts") { path score }
@@ -62,7 +64,9 @@ Districts reported quarterly.
 	  filename: assertion(text: "pathonly") { path }
 	  fallback: assertion(text: "filenameonly") { path }
 	  property: assertion(text: "active") { path }
+	  object: assertion(text: "maponly") { path }
 	  metadata: assertion(text: "doc section") { path }
+	  introKind: assertion(text: "ontology note intro") { path }
 	}`)
 	require.Empty(t, errs)
 	result := query.Execute(ctx, deps, schema, prepared)
@@ -84,9 +88,18 @@ Districts reported quarterly.
 			require.Positive(t, row["score"])
 		})
 	}
-	for _, field := range []string{"separate", "filename", "fallback", "property", "metadata"} {
+	for _, field := range []string{"filtered", "separate", "filename", "fallback", "property", "object", "metadata", "introKind"} {
 		require.Empty(t, result.Data[field], field)
 	}
+
+	// The title is neither an embedded record nor a new unified search result.
+	records, err := store.SearchRecordNodeIDsByText(ctx, "pilot", []string{"Assertion"}, 10)
+	require.NoError(t, err)
+	require.Empty(t, records)
+	hits, err := store.SearchIntelFTS(ctx, "pilot", 10)
+	require.NoError(t, err)
+	require.Len(t, hits, 1)
+	require.Equal(t, "notes/Source.md", hits[0].Path)
 }
 
 func TestTypedTextRefreshesMarkdownIntroduction(t *testing.T) {
@@ -117,7 +130,10 @@ func TestTypedTextRefreshesMarkdownIntroduction(t *testing.T) {
 	require.NoError(t, err)
 	check("pilot deployment", 0)
 	check("report", 1)
-	require.NoError(t, runUnifiedCoreForTest(t, ctx, opts))
+	boot := opts
+	boot.AutomaticBootCatchUp = true
+	boot.SkipConfigPersistence = true
+	require.NoError(t, runUnifiedCoreForTest(t, ctx, boot))
 	check("pilot deployment", 1)
 
 	writeTouchParityNote(t, root, path, "---\ntitle: Launch\n---\nRollout complete.\n## Sources\nReport.\n")
@@ -125,5 +141,11 @@ func TestTypedTextRefreshesMarkdownIntroduction(t *testing.T) {
 	check("pilot", 0)
 	check("deployment", 0)
 	check("launch rollout", 1)
+	check("report", 1)
+
+	writeTouchParityNote(t, root, path, "## Sources\nReport.\n")
+	require.NoError(t, runUnifiedCoreForTest(t, ctx, opts))
+	check("launch", 0)
+	check("rollout", 0)
 	check("report", 1)
 }
