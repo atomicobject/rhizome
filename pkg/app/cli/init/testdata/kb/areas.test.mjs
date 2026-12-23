@@ -721,6 +721,23 @@ test('evolve merges an area: topics and children move, then the note goes', asyn
   });
 });
 
+test('evolve keeps a topic off the surviving area when the batch removes it there', async () => {
+  const batch = { areas: [{ area: RIGHT, removeConcepts: ['concepts/c1.md'], removeDomains: ['domain/x'] }, { area: OTHER, addConcepts: ['concepts/c1.md'], addDomains: ['domain/x'] }], merge: [{ from: LEFT, into: RIGHT }] };
+  await inVault(TREE, async ({ run, read, snapshot }) => {
+    assert.equal((await run(batch)).ok, true);
+    assert.match(read(RIGHT), /c3.*\n.*c2/);
+    assert.doesNotMatch(read(RIGHT), /c1|domain\/x/);
+    const before = snapshot();
+    const again = await run(batch);
+    assert.deepEqual([again.ok, again.updated], [true, []]);
+    assert.deepEqual(snapshot(), before);
+  });
+  await inVault(TREE, async ({ run }) => {
+    const r = await run({ ...batch, areas: batch.areas.slice(0, 1) });
+    assert.deepEqual(r.problems, ['concepts/c1.md: would be left in no area; add it to another area in this batch', 'domain/x: would be left in no area; add it to another area in this batch']);
+  });
+});
+
 test('evolve stopped after any write has lost no placement, and running it again finishes', async () => {
   const batch = { areas: [
     { area: NEW, title: 'New', parent: TOP, addConcepts: ['concepts/c5.md'] },
@@ -788,6 +805,9 @@ test('evolve refuses a batch whole, naming every problem, and writes nothing', a
     ['merge authored body', merge(LEFT, RIGHT), /content outside Summary and Findings/, { files: { [LEFT]: `${TREE[LEFT]}\n## Notes\n\nMine.\n` } }],
     ['merge a pinned area', merge(LEFT, RIGHT), /a person pinned it to the map/, { files: { [LEFT]: note('area-left', 'concepts: ["[[concepts/c1]]"]\npin: {x: 0.2, y: 0.4}\n') } }],
     ['merge a linked area', merge(LEFT, RIGHT), /linked from docs\/plan\.md, docs\/z\.md; change those links/, { files: { 'docs/plan.md': 'See [[area-left|it]].\n', 'docs/z.md': '[it](../areas/area-left.md)\n', 'docs/no.md': 'area-left\n' } }],
+    ['merge authored frontmatter', merge(LEFT, RIGHT), /areas\/area-left\.md: has frontmatter an Area does not define \(owner, review-notes\)/, { files: { [LEFT]: note('area-left', 'type: Area\nowner: Pat\nconcepts: ["[[concepts/c1]]"]\nreview-notes: Ask Sam.\nsummarizedAt: "2026-11-15T00:00:00Z"\n') } }],
+    ['merge an area other areas link to', merge(LEFT, RIGHT), /linked from areas\/area-right\.md, areas\/area-top\.md; change those links/, { files: { [RIGHT]: note('area-right', 'parent: "[[area-left]]"\n', '## Summary\n\nSee [[area-left]].\n'), [TOP]: note('area-top', 'related: "[[areas/area-left]]"\n') } }],
+    ['merge two linked areas', { merge: [{ from: LEFT, into: TOP }, { from: OTHER, into: TOP }] }, /areas\/area-other\.md: linked from docs\/other\.md; change/, { files: { 'docs/left.md': '[[area-left]]\n', 'docs/other.md': '[[area-other]]\n' } }],
     ['merge a dangling concept', merge(LEFT, RIGHT), /concept link \[\[concepts\/gone\]\] does not resolve/, { files: { [LEFT]: note('area-left', 'concepts: ["[[concepts/gone]]"]\n') } }],
     ['source-owned note', edit(LEFT, { title: 'x' }), /kb_source_owned: areas\/area-left\.md/, { files: { '.rhizome/source-ownership.yml': 'sources:\n  - owner: sync\n    reason: generated\n    paths:\n      - areas/area-left.md\n' } }],
     ['source-owned deletion', merge(LEFT, RIGHT), /kb_source_owned: areas\/area-left\.md/, { files: { '.rhizome/source-ownership.yml': 'sources:\n  - owner: sync\n    reason: generated\n    paths:\n      - areas/area-left.md\n' } }],

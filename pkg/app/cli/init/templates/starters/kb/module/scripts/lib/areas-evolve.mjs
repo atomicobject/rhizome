@@ -26,6 +26,8 @@ const NEW_STEM = /^area-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const OP_KEYS = new Set(['area', 'title', 'parent', 'addConcepts', 'removeConcepts', 'addDomains', 'removeDomains', 'products', 'audience']);
 const MERGE_KEYS = new Set(['from', 'into']);
 const LISTS = ['concepts', 'domains'];
+/** Frontmatter the Area type defines, plus the note's own `type` and `title`; a merge loses the rest. */
+const AREA_KEYS = new Set(['type', 'id', 'title', 'parent', 'concepts', 'domains', 'products', 'summarizedAt', 'rewrittenAt', 'patches', 'pin', 'audience']);
 const EDITED_KEYS = ['title', 'parent', 'concepts', 'domains', 'products', 'patches'];
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -84,15 +86,30 @@ function authoredBody(area) {
   });
 }
 
-/** Notes other than Areas that link to `path`. The index lists only typed linking notes, so this
- * reads the files. shortcut: Markdown only, extend if KBs start linking areas from HTML notes. */
-function linkingNotes(realRoot, area, idx) {
-  const names = [stemOf(area.path), ...listOf(area.file.fm.aliases).map((a) => String(a).toLowerCase())];
-  return [...idx.byPath.values()].flat().filter((p) => !AREA_PATH.test(p) && !p.split('/').some((s) => s.startsWith('.'))).filter((p) => {
-    const text = readFileSync(join(realRoot, p), 'utf8');
+/** The other notes linking to each of `sources`, by source path, from one pass over the vault. An
+ * area's `parent` is left out, because the merge rewrites it. The index lists only typed linking
+ * notes, so this reads the files. shortcut: Markdown only, extend if KBs start linking areas from
+ * HTML notes. */
+function linkingNotes(realRoot, sources, areas, idx) {
+  const names = sources.flatMap((a) => [stemOf(a.path), ...listOf(a.file.fm.aliases).map((n) => String(n).toLowerCase())]);
+  const out = new Map(sources.map((a) => [a.path, []]));
+  if (!sources.length) return out;
+  for (const p of [...idx.byPath.values()].flat().filter((q) => !q.split('/').some((s) => s.startsWith('.'))).sort()) {
+    const text = areas.has(p) ? withoutParent(areas.get(p).file) : readFileSync(join(realRoot, p), 'utf8');
     const lower = text.toLowerCase();
-    return names.some((n) => lower.includes(n)) && extractLinks(text).links.some((l) => resolveLink(l, p, idx).candidates.includes(area.path));
-  }).sort();
+    if (!names.some((n) => lower.includes(n))) continue;
+    const targets = new Set(extractLinks(text).links.flatMap((l) => resolveLink(l, p, idx).candidates));
+    for (const [path, notes] of out) if (path !== p && targets.has(path)) notes.push(p);
+  }
+  return out;
+}
+
+function withoutParent({ raw, parts }) {
+  if (!parts) return raw;
+  const lines = parts.yaml.split(parts.eol);
+  const at = scanSpans(lines, 0, lines.length).spans.find((e) => e.key === 'parent');
+  if (at) lines.splice(at.start, at.end - at.start);
+  return [...lines, parts.body].join('\n');
 }
 
 /** The note's next text; `keep` leaves removed entries in place. */
@@ -246,11 +263,13 @@ export async function planEvolve(root, gql, batch) {
       };
       area[key] = area[key].filter((e) => !removed(e));
       addAll(area, key, adds);
+      area.removes = { ...area.removes, [key]: removes };
     }
   }
 
   const merged = [];
   const deletes = [];
+  const linkedFrom = linkingNotes(realRoot, mergeRefs.map((m) => start.get(m.from)).filter(Boolean), start, idx);
   for (const { from, into } of mergeRefs) {
     const a = areas.get(from);
     const b = areas.get(into);
@@ -259,11 +278,14 @@ export async function planEvolve(root, gql, batch) {
     if (a.audience !== b.audience) bad(`${from}: cannot merge a ${a.audience} area into ${into}, a ${b.audience} area`);
     if (!sameSet(new Set(scopeOf(a.path, a.products).products), new Set(scopeOf(b.path, b.products).products))) bad(`${from}: cannot merge into ${into}, which has different products`);
     if (a.file.fm.pin != null) bad(`${from}: a person pinned it to the map; merge the other way or ask them`);
+    const authored = Object.keys(a.file.fm).filter((key) => !AREA_KEYS.has(key));
+    if (authored.length) bad(`${from}: has frontmatter an Area does not define (${authored.join(', ')}); move it before merging`);
     if (authoredBody(a)) bad(`${from}: has content outside Summary and Findings; move it before merging`);
-    const linking = linkingNotes(realRoot, a, idx);
+    const linking = linkedFrom.get(from);
     if (linking.length) bad(`${from}: linked from ${linking.slice(0, 10).join(', ')}${linking.length > 10 ? ` and ${linking.length - 10} more` : ''}; change those links before merging`);
     for (const e of a.concepts) if (!e.value) bad(`${from}: concept link ${e.raw} does not resolve; remove it before merging`);
-    for (const key of LISTS) addAll(b, key, valuesOf(a, key));
+    // What the batch removes from the surviving area stays off it, as it would when run again.
+    for (const key of LISTS) addAll(b, key, [...valuesOf(a, key)].filter((v) => !b.removes?.[key].has(v)));
     for (const child of areas.values()) if (child.parent === from) Object.assign(child, { parent: child === b ? a.parent : into, parentSet: true });
     areas.delete(from);
     deletes.push(a);
