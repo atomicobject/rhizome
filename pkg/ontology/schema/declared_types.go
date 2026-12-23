@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"cmp"
 	"slices"
 	"sort"
 	"strings"
@@ -61,11 +62,16 @@ func (s *Schema) TypesDeclaredAs(authored string) []string {
 }
 
 // RequiredDeclaredType returns the alias a new note must declare because every
-// selector tests `type:` for one, or "" when the type's own name can match.
+// selector, or every @admit expression, tests `type:` for one. It returns ""
+// when the type's own name can match.
 func (t *NoteType) RequiredDeclaredType() string {
+	return cmp.Or(requiredByAll(t.Matchers, t.DeclaredTypes), requiredByAll(t.AdmissionMatchers, t.DeclaredTypes))
+}
+
+func requiredByAll(matchers []*NoteMatcher, aliases []string) string {
 	required := ""
-	for _, matcher := range t.Matchers {
-		alias := requiredAlias(matcher.Expression, t.DeclaredTypes)
+	for _, matcher := range matchers {
+		alias := requiredAlias(matcher.Expression, aliases)
 		if alias == "" {
 			return ""
 		}

@@ -24,15 +24,17 @@ func TestGuideListsDeclaredTypeAliases(t *testing.T) {
 }
 
 func TestGuideAuthorsTheTypeSpellingSelectorsRequire(t *testing.T) {
-	for _, tc := range []struct{ name, selectors, want string }{
-		{"selector requires the alias", `matches:["sources/_raw AND type:raw-transcript"]`, "raw-transcript"},
-		{"a path also selects", `paths:["raw/*.md"], matches:["type:raw-transcript"]`, "RawTranscript"},
-		{"selector accepts either name", `matches:["type:RawTranscript OR type:raw-transcript"]`, "RawTranscript"},
-		{"selector excludes the alias", `matches:["raw AND NOT type:raw-transcript"]`, "RawTranscript"},
-		{"selector accepts either alias", `matches:["type:raw-transcript OR type:transcript"]`, "raw-transcript"},
+	for _, tc := range []struct{ name, selectors, admit, want string }{
+		{"selector requires the alias", `matches:["sources/_raw AND type:raw-transcript"]`, "", "raw-transcript"},
+		{"a path also selects", `paths:["raw/*.md"], matches:["type:raw-transcript"]`, "", "RawTranscript"},
+		{"selector accepts either name", `matches:["type:RawTranscript OR type:raw-transcript"]`, "", "RawTranscript"},
+		{"selector excludes the alias", `matches:["raw AND NOT type:raw-transcript"]`, "", "RawTranscript"},
+		{"admission requires the alias", `paths:["raw/*.md"]`, `@admit(matches:["type:raw-transcript"])`, "raw-transcript"},
+		{"alias needs YAML quotes", `matches:["type:[[Transcript]]"]`, "", "'[[Transcript]]'"},
+		{"selector accepts either alias", `matches:["type:raw-transcript OR type:transcript"]`, "", "raw-transcript"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			schema := testCustomSchema(t, `type RawTranscript @node(`+tc.selectors+`, declaredTypes:["raw-transcript", "transcript"]){title:String}`)
+			schema := testCustomSchema(t, `type RawTranscript @node(`+tc.selectors+`, declaredTypes:["raw-transcript", "transcript", "[[Transcript]]"])`+tc.admit+` {title:String}`)
 			guide, err := RenderGuideMarkdown(schema, GuideOptions{Types: []string{"RawTranscript"}})
 			require.NoError(t, err)
 			require.Contains(t, guide, "set `type: "+tc.want+"`")

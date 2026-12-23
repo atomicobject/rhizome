@@ -1,11 +1,12 @@
 package schemadoc
 
 import (
-	"cmp"
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"sort"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 type guideType struct {
@@ -23,7 +24,7 @@ type guideType struct {
 	Matches             []string
 	Admission           []*ontoschema.NoteMatcher
 	DeclaredTypes       []string
-	AuthoredType        string // the `type:` value a new note writes
+	AuthoredType        string // the `type:` value a new note writes, as YAML
 	Fields              []*ontoschema.Field
 	Semantics           ontoschema.SemanticsKind
 	CompanionDocs       []ontoschema.CompanionDocRef
@@ -32,6 +33,19 @@ type guideType struct {
 	SourceMarker        string
 	SourcePaths         []string
 	Record              *ontoschema.RecordSourceBinding
+}
+
+func authoredType(noteType *ontoschema.NoteType) string {
+	alias := noteType.RequiredDeclaredType()
+	if alias == "" {
+		return noteType.Name
+	}
+	// An alias such as [[Raw Transcript]] is a list or a comment without quotes.
+	quoted, err := yaml.Marshal(alias)
+	if err != nil {
+		return alias
+	}
+	return strings.TrimSpace(string(quoted))
 }
 
 func selectTypes(schema *ontoschema.Schema, requested []string) ([]string, []string, error) {
@@ -176,7 +190,7 @@ func guideTypeFromSchema(schema *ontoschema.Schema, name string) *guideType {
 			Paths:               append([]string(nil), noteType.Paths...),
 			Matches:             append([]string(nil), noteType.Matches...),
 			DeclaredTypes:       noteType.DeclaredTypes,
-			AuthoredType:        cmp.Or(noteType.RequiredDeclaredType(), noteType.Name),
+			AuthoredType:        authoredType(noteType),
 			Fields:              noteType.Fields,
 			preferredIdentifier: noteType.PreferredIdentifierField(),
 			Semantics:           noteType.Semantics,
