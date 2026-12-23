@@ -1,7 +1,6 @@
 package web
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -88,17 +87,16 @@ func (s *Server) ontologyContext() (*ontology.Service, *ontologyDefinitions, err
 	return ontology.NewService(store, defs.schema), defs, nil
 }
 
-func (s *Server) ontologyQueryDeps(service *ontology.Service, noteReader obsidian.NoteReader) (ontologyquery.Deps, error) {
-	return s.ontologyQueryDepsForExactPaths(service, noteReader, nil)
-}
-
-func (s *Server) ontologyQueryDepsForExactPaths(service *ontology.Service, noteReader obsidian.NoteReader, exactSnapshot *exactNoteReadSnapshot) (ontologyquery.Deps, error) {
+// ontologyQueryDeps composes one read's dependencies. defs and store must come
+// from the same admission. A nil defs reads notes without an ontology.
+func (s *Server) ontologyQueryDeps(defs *ontologyDefinitions, store *semdb.Store, noteReader obsidian.NoteReader, exactSnapshot *exactNoteReadSnapshot) (ontologyquery.Deps, error) {
 	if noteReader == nil {
 		noteReader = s.defaultOntologyNoteReader()
 	}
-	store := s.runtime.Intel()
-	if service != nil && service.Store != nil {
-		store = service.Store
+	var schema *ontoschema.Schema
+	var exec *ontologyquery.ExecutableSchema
+	if defs != nil {
+		schema, exec = defs.schema, defs.exec
 	}
 	vaultDef := s.vaultDef()
 	deps := ontologyquery.Deps{
@@ -128,24 +126,9 @@ func (s *Server) ontologyQueryDepsForExactPaths(service *ontology.Service, noteR
 	}
 	_, noteProvider := s.runtime.NoteEmbeddings()
 	_, codeProvider := s.runtime.CodeEmbeddings()
-	deps, err := queryengine.Dependencies(deps, unifiedsearch.Options{VaultPath: s.cfg.VaultPath, VaultDef: vaultDef, IntelStore: store, NoteProvider: noteProvider, CodeProvider: codeProvider})
+	deps, err := queryengine.Dependencies(deps, unifiedsearch.Options{VaultPath: s.cfg.VaultPath, VaultDef: vaultDef, IntelStore: store, OntologySchema: schema, NoteProvider: noteProvider, CodeProvider: codeProvider})
 	if err != nil {
 		return ontologyquery.Deps{}, err
-	}
-	var schema *ontoschema.Schema
-	var exec *ontologyquery.ExecutableSchema
-	if service != nil {
-		schema = service.Schema
-	}
-	s.ontologyMu.RLock()
-	if s.ontologyDefs != nil && (schema == nil || s.ontologyDefs.schema == schema) {
-		schema, exec = s.ontologyDefs.schema, s.ontologyDefs.exec
-	}
-	s.ontologyMu.RUnlock()
-	if exec == nil && service != nil && schema != nil {
-		// A label edit replaced the cached definitions after this request was
-		// prepared. The request keeps the schema it was prepared with.
-		exec, _ = ontologyquery.BuildExecutableSchema(schema)
 	}
 	providers := runtimeproviders.New(schema, exec, deps, s.codeAnchorService())
 	deps.OntologyRuntime, deps.CodeRuntime = providers, providers
@@ -787,7 +770,7 @@ func (s *Server) ontologyInspect(ctx context.Context, notePath string) (Ontology
 	return resp, nil
 }
 
-func (s *Server) executeOntologyQueryOperation(ctx context.Context, rawQuery string, variables map[string]any, operationName string, overlay *ontologyquery.ReadOverlay) (ontologyquery.Result, error) {
+func (s *Server) executeOntologyQueryOperation(ctx context.Context, rawQuery string, variables map[string]any, operationName string, session *EditSessionReadRequest) (ontologyquery.Result, error) {
 	trace := os.Getenv("RZM_TRACE_GRAPHQL") != ""
 	start := time.Now()
 	last := start
@@ -799,229 +782,56 @@ func (s *Server) executeOntologyQueryOperation(ctx context.Context, rawQuery str
 		log.Printf("graphql execute trace step=%s delta=%s total=%s", label, now.Sub(last), now.Sub(start))
 		last = now
 	}
-	defs, err := s.ontologyDefinitions()
-	traceStep("definitions")
-	if err != nil {
-		return ontologyquery.Result{}, err
-	}
-	if defs == nil {
-		return ontologyquery.Result{}, fmt.Errorf("ontology is unavailable")
-	}
-	if defs.exec == nil {
-		if defs.execErr != nil {
-			return ontologyquery.Result{}, fmt.Errorf("ontology query schema is unavailable: %w", defs.execErr)
+	var overlay *ontologyquery.ReadOverlay
+	result, err := answerFromIndex(ctx, s, func(bool) (admittedQuery, admittedIndex, error) {
+		// Unsaved edits need the current schema, which can change between runs.
+		query, err := s.admitQuery(ctx, prepareGraphQL(rawQuery, variables, operationName), true)
+		if err == nil {
+			overlay, err = s.admittedOverlay(ctx, query.defs, session)
 		}
-		return ontologyquery.Result{}, fmt.Errorf("ontology query schema is unavailable")
-	}
-	prepared, errs := ontologyquery.PrepareWithOptions(defs.exec, rawQuery, ontologyquery.PrepareOptions{
-		Variables:     variables,
-		OperationName: strings.TrimSpace(operationName),
+		traceStep("admit")
+		return query, query.admittedIndex, err
+	}, func(query admittedQuery) (ontologyquery.Result, error) {
+		return s.runAdmittedQuery(ctx, query, query.prepared, query.snapshot, overlay)
 	})
-	traceStep("prepare")
-	if len(errs) > 0 {
-		return ontologyquery.Result{Errors: errs}, nil
+	if invalid, ok := errors.AsType[queryRejected](err); ok {
+		return ontologyquery.Result{Errors: invalid.errs}, nil
 	}
-	deps, err := s.ontologyQueryDepsForPrepared(ctx, defs, prepared)
-	if err != nil {
-		return ontologyquery.Result{}, err
-	}
-	traceStep("context")
-	deps.ReadOverlay = overlay
-	traceStep("deps")
-	engine, err := queryengine.New(defs.schema, defs.exec, deps)
-	if err != nil {
-		return ontologyquery.Result{}, err
-	}
-	result, err := engine.Run(ctx, prepared)
 	traceStep("execute-prepared")
 	return result, err
 }
 
-func (s *Server) ontologyQueryDepsForPrepared(ctx context.Context, defs *ontologyDefinitions, prepared *ontologyquery.PreparedQuery) (ontologyquery.Deps, error) {
-	store, exactSnapshot, err := s.waitForPreparedQuery(ctx, defs, prepared)
+// queryRejected reports that a schema does not accept a GraphQL query.
+type queryRejected struct{ errs []ontologyquery.Error }
+
+func (queryRejected) Error() string { return "the query is not valid for the ontology schema" }
+
+func prepareGraphQL(query string, variables map[string]any, operationName string) prepareQuery {
+	return func(defs *ontologyDefinitions) (*ontologyquery.PreparedQuery, error) {
+		prepared, errs := ontologyquery.PrepareWithOptions(defs.exec, query, ontologyquery.PrepareOptions{
+			Variables:     variables,
+			OperationName: strings.TrimSpace(operationName),
+		})
+		if len(errs) > 0 {
+			return nil, queryRejected{errs: errs}
+		}
+		return prepared, nil
+	}
+}
+
+// runAdmittedQuery executes prepared with the definitions and store that
+// admitted query. prepared is query's own, or a helper lookup for it.
+func (s *Server) runAdmittedQuery(ctx context.Context, query admittedQuery, prepared *ontologyquery.PreparedQuery, snapshot *exactNoteReadSnapshot, overlay *ontologyquery.ReadOverlay) (ontologyquery.Result, error) {
+	deps, err := s.ontologyQueryDeps(query.defs, query.store, nil, snapshot)
 	if err != nil {
-		return ontologyquery.Deps{}, err
+		return ontologyquery.Result{}, err
 	}
-	if store == nil {
-		return ontologyquery.Deps{}, fmt.Errorf("ontology is unavailable")
-	}
-	service := ontology.NewService(store, defs.schema)
-	return s.ontologyQueryDepsForExactPaths(service, nil, exactSnapshot)
-}
-
-func (s *Server) waitForPreparedQuery(ctx context.Context, defs *ontologyDefinitions, prepared *ontologyquery.PreparedQuery) (*semdb.Store, *exactNoteReadSnapshot, error) {
-	if s == nil || s.runtime == nil {
-		return nil, nil, nil
-	}
-	gateCtx, cancel := context.WithTimeout(ctx, indexGateTimeout)
-	defer cancel()
-	links := paths.NewSymlinkCache()
-	notePaths, exactNotes := prepared.ExactNotePaths()
-	rawOnly := exactNotes
-	if !rawOnly {
-		if err := s.runtime.WaitIndexReady(gateCtx, indexGateTimeout); err != nil {
-			return nil, nil, fmt.Errorf("%w: %v", errIndexInitializing, err)
-		}
-		notePaths, exactNotes = prepared.SelectedNotePaths()
-	}
-	var admitted map[string]struct{}
-	if exactNotes {
-		var err error
-		notePaths, admitted, err = s.canonicalExactNotePaths(notePaths)
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, notePath := range notePaths {
-			if !s.exactNotePathOwned(notePath, links) {
-				exactNotes = false
-				break
-			}
-		}
-	}
-	if exactNotes {
-		if err := s.runtime.WaitNoteReadReady(gateCtx, indexGateTimeout); err != nil {
-			return nil, nil, fmt.Errorf("%w: %v", errIndexInitializing, err)
-		}
-		ticker := time.NewTicker(exactNoteAvailabilityPollInterval)
-		defer ticker.Stop()
-		for exactNotes {
-			for _, notePath := range notePaths {
-				if !s.exactNotePathOwned(notePath, links) {
-					exactNotes = false
-					break
-				}
-			}
-			if !exactNotes {
-				break
-			}
-			store := s.runtime.Intel()
-			if store == nil {
-				select {
-				case <-gateCtx.Done():
-					return nil, nil, fmt.Errorf("%w: %v", errIndexInitializing, gateCtx.Err())
-				case <-ticker.C:
-					continue
-				}
-			}
-			// Admit the schema first: the wait can span a publication, and facts
-			// loaded before it would describe the previous one.
-			if !rawOnly {
-				if err := s.awaitPublishedQuerySchema(gateCtx, store, defs.schema); err != nil {
-					return nil, nil, err
-				}
-			}
-			facts, loadErr := s.exactNoteFactsFromStore(gateCtx, store, notePaths, links)
-			if loadErr != nil {
-				return nil, nil, fmt.Errorf("%w: load exact note facts: %v", errIndexInitializing, loadErr)
-			}
-			allAccountedFor := true
-			for _, notePath := range notePaths {
-				if _, available := facts.MetadataRows[notePath]; available {
-					continue
-				}
-				if !s.runtime.IndexReady() || !s.exactNoteSourceMissing(notePath) {
-					allAccountedFor = false
-					break
-				}
-			}
-			if allAccountedFor && !rawOnly {
-				catalogPaths, err := ontology.PublishedCatalogPaths(gateCtx, store, facts.MetadataRows, defs.schema.Hash)
-				if err != nil {
-					return nil, nil, fmt.Errorf("%w: load selected nodes: %v", errIndexInitializing, err)
-				}
-				for _, notePath := range notePaths {
-					if !catalogPaths[notePath] && !s.exactNoteSourceMissing(notePath) {
-						allAccountedFor = false
-						break
-					}
-				}
-				if allAccountedFor {
-					return store, nil, nil
-				}
-			}
-			if allAccountedFor {
-				return store, &exactNoteReadSnapshot{admittedPaths: admitted, facts: facts}, nil
-			}
-			select {
-			case <-gateCtx.Done():
-				return nil, nil, fmt.Errorf("%w: %v", errIndexInitializing, gateCtx.Err())
-			case <-ticker.C:
-			}
-		}
-	}
-	err := s.runtime.WaitIndexReady(gateCtx, indexGateTimeout)
+	deps.ReadOverlay = overlay
+	engine, err := queryengine.New(query.defs.schema, query.defs.exec, deps)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %v", errIndexInitializing, err)
+		return ontologyquery.Result{}, err
 	}
-	store := s.runtime.Intel()
-	return store, nil, s.awaitPublishedQuerySchema(gateCtx, store, defs.schema)
-}
-
-// awaitPublishedQuerySchema admits a query once the index holds the schema it
-// was prepared with. A startup catch-up or a schema edit usually publishes that
-// schema within seconds, so the request waits up to queryPublicationWait
-// instead of failing. It fails at once when waiting cannot help: the files on
-// disk no longer match the prepared schema, or a newer Rhizome wrote the index.
-func (s *Server) awaitPublishedQuerySchema(ctx context.Context, store *semdb.Store, schema *ontoschema.Schema) error {
-	ctx, cancel := context.WithTimeout(ctx, queryPublicationWait)
-	defer cancel()
-	ticker := time.NewTicker(exactNoteAvailabilityPollInterval)
-	defer ticker.Stop()
-	for {
-		err := s.requirePublishedQuerySchema(ctx, store, schema)
-		if store == nil || errors.Is(err, ontology.ErrFutureOntologyMaterialization) {
-			return err
-		}
-		// The files are read again even when the index matches, because the
-		// request may have waited for the index or a selected note since then.
-		if defs, defsErr := s.ontologyDefinitions(); defsErr != nil || defs == nil || defs.schema.Hash != schema.Hash {
-			return cmp.Or(err, fmt.Errorf("%w: ontology schema changed while waiting", errIndexInitializing))
-		}
-		if err == nil {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return err
-		case <-ticker.C:
-		}
-	}
-}
-
-func (s *Server) requirePublishedQuerySchema(ctx context.Context, store *semdb.Store, schema *ontoschema.Schema) error {
-	if store == nil {
-		return fmt.Errorf("%w: ontology publication is unavailable", errIndexInitializing)
-	}
-	published, err := store.GetOntologySchemaState(ctx)
-	if err != nil {
-		return fmt.Errorf("%w: load ontology publication: %v", errIndexInitializing, err)
-	}
-	if published.MaterializationVersion > ontology.OntologyMaterializationVersion {
-		return fmt.Errorf("%w: %w", errIndexInitializing, ontology.ErrFutureOntologyMaterialization)
-	}
-	if !published.Ready || published.MaterializationVersion != ontology.OntologyMaterializationVersion {
-		return fmt.Errorf("%w: ontology publication is not ready", errIndexInitializing)
-	}
-	if published.SchemaHash != schema.Hash {
-		return fmt.Errorf("%w: ontology schema changed during query preparation", errIndexInitializing)
-	}
-	return nil
-}
-
-const (
-	exactNoteAvailabilityPollInterval = 250 * time.Millisecond
-	// queryPublicationWait bounds how long one request holds its connection for
-	// a pending publication. Clients retry the 503 once after Retry-After.
-	queryPublicationWait = 10 * time.Second
-)
-
-func (s *Server) exactNoteSourceMissing(notePath string) bool {
-	reader := s.defaultOntologyNoteReader()
-	if reader == nil {
-		return false
-	}
-	_, err := reader.GetModTime(s.vaultDef(), notePath)
-	return err != nil && (errors.Is(err, os.ErrNotExist) || err.Error() == obsidian.NoteDoesNotExistError)
+	return engine.Run(ctx, prepared)
 }
 
 func (s *Server) requireOntologyDefinitions() (*ontologyDefinitions, error) {

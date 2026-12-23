@@ -27,6 +27,7 @@ import { flushEditors } from "./editing/editorFlush";
 import { noteCitationRoute } from "./citations/noteCitationRoute";
 import type { RecordNote } from "./NoteRecordPage";
 import type { Crumb } from "./NodePath";
+import { IndexingNote } from "./IndexingCover";
 import { OntologyNotePane } from "./OntologyNotePane";
 import { setPaneViewPage } from "./shellPanes";
 import { buildNoteWebHref, normalizeNotePath } from "../lib/content";
@@ -574,9 +575,11 @@ export const NoteTab = memo(function NoteTab({
 
   if (!activePane && !workspace)
     return (
-      <div className="ontology-empty" role="status">
-        Loading note…
-      </div>
+      <IndexingNote>
+        <div className="ontology-empty" role="status">
+          Loading note…
+        </div>
+      </IndexingNote>
     );
 
   const fallingBackToFull =

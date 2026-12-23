@@ -112,6 +112,7 @@ type Server struct {
 	anchorSvc           *codeanchor.Service
 	ontologyMu          sync.RWMutex
 	ontologyDefs        *ontologyDefinitions
+	publishedDefs       publishedDefinitions
 	summaryMu           sync.Mutex
 	lastSummary         *OntologySummaryResponse
 	noteFoldersMu       sync.Mutex

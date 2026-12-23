@@ -696,6 +696,26 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/index/retry:
+    post:
+      operationId: retryIndex
+      description: Bring the index up to date now, after a failure or before the next automatic attempt.
+      responses:
+        "202":
+          description: Index work queued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accepted]
+                properties:
+                  accepted: { type: boolean }
+        "503":
+          description: The runtime cannot index yet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/v1/validation/diagnostics:
     get:
       operationId: getPublicValidationDiagnostics
@@ -919,6 +939,8 @@ paths:
             Server-sent event stream of public invalidation envelopes. An
             envelope for a change that can alter reads carries the opaque
             index generation as a top-level `generation` string (SPEC-0136 R4).
+            `index.progress` instead reports a running index: its `data` is an
+            IndexProgress, it changes no reads, and at most four arrive a second.
           content:
             text/event-stream:
               schema:
@@ -1848,7 +1870,9 @@ components:
                   current:
                     $ref: "#/components/schemas/ViewPreferencesSnapshot"
     IndexInitializing:
-      description: Index-dependent read deferred until first-launch indexing is ready
+      description: >-
+        Index-dependent read deferred until first-launch indexing is ready. The
+        server waits up to a minute first; `Prefer: wait=<seconds>` asks for less.
       headers:
         Retry-After:
           description: Seconds before the client should retry the request.
@@ -2016,8 +2040,44 @@ components:
             `initializing` and no index can be built (for example, an index
             written by a newer Rhizome). Cleared once a later index opens the
             gate.
+        indexProgress:
+          $ref: "#/components/schemas/IndexProgress"
         live:
           $ref: "#/components/schemas/LiveHealth"
+    IndexProgress:
+      type: object
+      description: The vault's live record of index work, absent when the server does not index.
+      required: [revision, state]
+      properties:
+        revision:
+          type: integer
+          format: int64
+          description: Grows with every change, so a reader can drop a record that arrives late.
+        state:
+          type: string
+          enum: [idle, running, failed]
+        step:
+          type: string
+          enum: [scan, notes, records, code, search, finish]
+          description: The step in progress, set while running.
+        label:
+          type: string
+          description: What the step does, for display.
+        done:
+          type: integer
+          format: int64
+          description: Finished items of the step; absent means zero.
+        total:
+          type: integer
+          format: int64
+          description: The step's size, absent while unknown.
+        percent:
+          type: number
+          description: Progress of the whole run, which never decreases.
+        startedAt: { type: string, format: date-time }
+        error:
+          type: string
+          description: Why the last run failed, set while failed.
     LiveHealth:
       type: object
       required: [role, watcherMode, pendingDirtyCount, scheduler]

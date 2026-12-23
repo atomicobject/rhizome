@@ -100,6 +100,8 @@ func TestViewExecutionThatReadsTheClockIsNotStored(t *testing.T) {
 	require.NotEqual(t, string(schema), withLifecycle)
 	withLifecycle += "\nenum PlanStatus {\n  drafting @view(stage: \"open\")\n  building @view(stage: \"active\")\n}\n"
 	require.NoError(t, os.WriteFile(schemaPath, []byte(withLifecycle), 0o644))
+	_, err = ontologytest.Publish(vaultconfig.WithEnv(t.Context(), fixture.vault.Env), testkit.NoteMetadataIndexer(t), fixture.vaultDef, &obsidian.Note{}, fixture.intelStore)
+	require.NoError(t, err)
 	srv := newFixtureServer(t, fixture, nil)
 	dir := filepath.Join(fixture.root, ".rhizome", "views")
 	require.NoError(t, os.MkdirAll(dir, 0o755))

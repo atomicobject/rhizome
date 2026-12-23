@@ -1337,7 +1337,7 @@ fragment TypeRef on __Type {
 	}
 	compiled, compileIssues := queryrecipe.Compile(recipe, defs.exec, map[string]string{"path": "specs/100-demo/plan.md"})
 	require.Empty(t, compileIssues)
-	deps, err := srv.ontologyQueryDeps(service, nil)
+	deps, err := srv.ontologyQueryDeps(defs, srv.runtime.Intel(), nil, nil)
 	require.NoError(t, err)
 	directRecipeResult := ontologyquery.ExecutePrepared(context.Background(), deps, defs.schema, defs.exec, compiled.Prepared)
 

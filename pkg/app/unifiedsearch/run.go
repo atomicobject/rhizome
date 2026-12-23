@@ -147,6 +147,10 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	if codeStore != nil {
 		codeIndexReader = presentation.AdaptCodeIndex(codeStore)
 	}
+	ontologySchema := opts.OntologySchema
+	if ontologySchema == nil {
+		ontologySchema = loadOntologySchemaBestEffort(opts.VaultPath)
+	}
 	plannerDeps := searchplanner.Deps{
 		NoteFormats: formats,
 		Corpus:      corpus,
@@ -156,7 +160,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		VaultPath:      opts.VaultPath,
 		VaultDef:       opts.VaultDef,
 		NoteReader:     noteMgr,
-		OntologySchema: loadOntologySchemaBestEffort(opts.VaultPath),
+		OntologySchema: ontologySchema,
 		DocPatterns:    resolved.FileContext.DocPatterns,
 	}
 	plannerDeps.Packer = &presentation.DefaultPacker{

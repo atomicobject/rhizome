@@ -105,9 +105,12 @@ type Schema struct {
 	Hash string
 	// SourceHash changes with every authored edit. Use it for in-memory state
 	// that shows labels or groups.
-	SourceHash            string
-	Dir                   string
-	Files                 []string
+	SourceHash string
+	Dir        string
+	Files      []string
+	// Authored holds the files both hashes describe. Compile rebuilds an equal
+	// schema from them. Callers must not change the bytes.
+	Authored              []AuthoredFile
 	EnumTypes             map[string]*EnumType
 	Types                 map[string]*NoteType
 	Interfaces            map[string]*InterfaceType

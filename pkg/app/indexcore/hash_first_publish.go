@@ -27,6 +27,14 @@ func publishHashFirstNoop(
 	hasReadyDerivedDebt bool,
 ) (Result, error) {
 	result := Result{FullDiscovery: d.FullDiscovery}
+	if currentOntologyResult != nil && currentOntologyResult.Schema != nil {
+		if err := ontology.SavePublishedSchema(ctx, store, writer, currentOntologyResult.Schema); err != nil {
+			return result, fmt.Errorf("save published ontology schema: %w", err)
+		}
+		if err := writer.FlushAndWait(ctx); err != nil {
+			return result, err
+		}
+	}
 	if len(scan.sourceTouches) > 0 {
 		if err := indexingperf.RunPhase(ctx, "sync_note_metadata", func(ctx context.Context) error {
 			if err := writer.SubmitNoteMetadataDelta(ctx, sqlite.NoteMetadataDelta{

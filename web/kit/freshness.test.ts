@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { queryKeys } from "../src/api/queryKeys";
 import { GENERATION_MESSAGE, VAULT_EVENT_MESSAGE } from "../src/lib/customViewMessages";
+import { getIndexProgress } from "../src/query/indexProgress";
 import { withFakeEventSource } from "../src/test/fakeEventSource";
 import { recordResponse, shareResponse } from "./coverage";
 import { EVENT_COALESCE_MS, EVENT_MAX_WAIT_MS, connectFreshness, kitQueryKeys } from "./freshness";
@@ -58,6 +59,18 @@ describe("standalone pages", () => {
     expect(invalidated()).toEqual([]);
     settle();
     expect(invalidated()).toEqual(["graphql", "viewOwn", "groups"]);
+  });
+
+  it("follow index progress without refreshing anything", () => {
+    const refresh = vi.spyOn(client, "invalidateQueries");
+    stop = connectFreshness(client, { hosted: false });
+    events
+      .latest()
+      .emit(JSON.stringify({ data: { revision: 3, state: "running" } }), "index.progress");
+    settle();
+    expect(getIndexProgress()?.revision).toBe(3);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(invalidated()).toEqual([]);
   });
 
   it("refresh type documentation on schema changes and summaries on validation changes", () => {

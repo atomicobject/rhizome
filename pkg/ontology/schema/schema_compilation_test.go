@@ -64,6 +64,7 @@ func TestLoadSchema_SectionPreludePreservesQuotedBraces(t *testing.T) {
 		t.Run(template, func(t *testing.T) {
 			root := t.TempDir()
 			writeOntologySchema(t, root, fmt.Sprintf(`
+"extend"
 type Entry implements Section
   @node(locator: EMBEDDED)
   @preview(template: %s)

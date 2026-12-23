@@ -17,7 +17,6 @@ import {
   getOntologyAtlas,
   getOntologySummary,
   getOntologyType,
-  getPublicNodeDetail,
   getPublicValidate,
   getPublicView,
   getStatus,
@@ -181,194 +180,23 @@ describe("api client", () => {
     });
   });
 
-  it("retries one bounded Retry-After response", async () => {
-    const errorBody = {
-      error: "index is initializing",
-      code: "INDEX_INITIALIZING",
-    };
-
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 503,
-        headers: new Headers({
-          "content-type": "application/json",
-          "retry-after": "0",
-        }),
-        clone: vi.fn().mockReturnValue({
-          headers: new Headers({ "content-type": "application/json" }),
-          json: vi.fn().mockResolvedValue(errorBody),
-        }),
-        text: vi.fn().mockResolvedValue(""),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        headers: new Headers({ "content-type": "application/json" }),
-        json: vi.fn().mockResolvedValue({ indexState: "ready" }),
-      });
-
-    vi.stubGlobal("fetch", fetchMock);
-
-    await expect(fetchJSON("/api/v1/status")).resolves.toEqual({
-      indexState: "ready",
-    });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-
+  // The query layer holds a read the index cannot answer (indexHold.ts).
   it.each([
-    ["second initializing response", 0, 2],
-    ["delay above the cap", 11, 1],
-  ])("stops retrying after %s", async (_name, retryAfter, requestCount) => {
-    if (retryAfter === 11) vi.useFakeTimers();
-
-    const initializing = () =>
-      new Response(JSON.stringify({ error: "index is initializing", code: "INDEX_INITIALIZING" }), {
+    ["GET", "INDEX_INITIALIZING"],
+    ["POST", "INDEX_INITIALIZING"],
+    ["GET", "UPSTREAM_DOWN"],
+  ])("reports a refused %s with %s at once", async (method, code) => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: "not now", code }), {
         status: 503,
-        headers: { "content-type": "application/json", "retry-after": String(retryAfter) },
-      });
-
-    const fetchMock = vi.fn().mockImplementation(initializing);
-    vi.stubGlobal("fetch", fetchMock);
-
-    const outcome = fetchJSON("/api/v1/status").then(
-      () => "resolved",
-      (error: ApiError) => error,
+        headers: { "content-type": "application/json", "retry-after": "5" },
+      }),
     );
 
-    try {
-      if (retryAfter === 11) {
-        for (let i = 0; i < 30; i++) await Promise.resolve();
-
-        expect(vi.getTimerCount()).toBe(0);
-      }
-
-      expect(await outcome).toMatchObject({ status: 503, code: "INDEX_INITIALIZING" });
-      expect(fetchMock).toHaveBeenCalledTimes(requestCount);
-    } finally {
-      if (retryAfter === 11) {
-        await vi.runAllTimersAsync();
-        await outcome;
-        vi.useRealTimers();
-      }
-    }
-  });
-
-  it("cancels the retry delay without issuing a second request", async () => {
-    vi.useFakeTimers();
-
-    try {
-      const fetchMock = vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            error: "index is initializing",
-            code: "INDEX_INITIALIZING",
-          }),
-          {
-            status: 503,
-            headers: { "content-type": "application/json", "retry-after": "5" },
-          },
-        ),
-      );
-
-      vi.stubGlobal("fetch", fetchMock);
-      const controller = new AbortController();
-      const cancellation = new Error("route changed");
-      const pending = fetchJSON("/api/v1/graphs/global", { signal: controller.signal });
-
-      const outcome = pending.then(
-        () => null,
-        (error: Error) => error,
-      );
-
-      for (let i = 0; i < 30 && vi.getTimerCount() === 0; i++) await Promise.resolve();
-      expect(vi.getTimerCount()).toBe(1);
-      controller.abort(cancellation);
-      expect(vi.getTimerCount()).toBe(0);
-      expect(await outcome).toBe(cancellation);
-      await vi.advanceTimersByTimeAsync(5000);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-    } finally {
-      await vi.runAllTimersAsync();
-      vi.useRealTimers();
-    }
-  });
-
-  it("does not replay unrelated 503 responses", async () => {
-    const errorBody = { error: "service unavailable", code: "UPSTREAM_DOWN" };
-
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 503,
-      headers: new Headers({
-        "content-type": "application/json",
-        "retry-after": "0",
-      }),
-      clone: vi.fn().mockReturnValue({
-        headers: new Headers({ "content-type": "application/json" }),
-        json: vi.fn().mockResolvedValue(errorBody),
-      }),
-      json: vi.fn().mockResolvedValue(errorBody),
-    });
-
     vi.stubGlobal("fetch", fetchMock);
-
-    await expect(fetchJSON("/api/v1/views/action-items.open/execute")).rejects.toMatchObject({
+    await expect(fetchJSON("/api/v1/status", { method })).rejects.toMatchObject({
       status: 503,
-      code: "UPSTREAM_DOWN",
-    });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("retries a read-only GraphQL POST after initialization", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({ error: "index is initializing", code: "INDEX_INITIALIZING" }),
-          {
-            status: 503,
-            headers: { "content-type": "application/json", "retry-after": "0" },
-          },
-        ),
-      )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ data: { node: null } }), {
-          headers: { "content-type": "application/json" },
-        }),
-      );
-
-    vi.stubGlobal("fetch", fetchMock);
-    await expect(getPublicNodeDetail("notes/new.md")).resolves.toEqual({ data: { node: null } });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0]).toEqual(fetchMock.mock.calls[1]);
-  });
-
-  it("does not replay mutations while the index is initializing", async () => {
-    const errorBody = {
-      error: "index is initializing",
-      code: "INDEX_INITIALIZING",
-    };
-
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 503,
-      headers: new Headers({
-        "content-type": "application/json",
-        "retry-after": "0",
-      }),
-      clone: vi.fn().mockReturnValue({
-        headers: new Headers({ "content-type": "application/json" }),
-        json: vi.fn().mockResolvedValue(errorBody),
-      }),
-      json: vi.fn().mockResolvedValue(errorBody),
-    });
-
-    vi.stubGlobal("fetch", fetchMock);
-
-    await expect(fetchJSON("/api/v1/edit-sessions", { method: "POST" })).rejects.toMatchObject({
-      status: 503,
-      code: "INDEX_INITIALIZING",
+      code,
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -662,22 +490,28 @@ describe("api client", () => {
     await getGlobalGraph({ notesOnly: true });
     await getLocalGraph("docs/spec.md", 25, { diagnostics: true });
 
-    expect(fetchMock.mock.calls).toEqual([
-      ["/api/v1/status", undefined],
-      ["/api/v2/validate", undefined],
-      ["/api/v1/files/tree?limit=25&path=docs", undefined],
-      ["/api/v1/suggest?q=spe&limit=7", undefined],
-      ["/api/v1/search?q=spec&limit=9", undefined],
-      ["/api/v1/search/notes?q=spec&limit=11&offset=0&type=Spec", undefined],
-      ["/api/v1/ontology/summary", undefined],
-      ["/api/v1/ontology/types/Spec", undefined],
-      ["/api/v1/ontology/types/Spec?notes=none", undefined],
-      ["/api/v1/ontology/atlas", undefined],
-      ["/api/v1/graphs/folders", undefined],
-      ["/api/v1/graphs/folders?notesOnly=true", undefined],
-      ["/api/v1/graphs/global?notesOnly=true", undefined],
-      ["/api/v1/graphs/local?limit=25&path=docs%2Fspec.md&diagnostics=true", undefined],
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/v1/status",
+      "/api/v2/validate",
+      "/api/v1/files/tree?limit=25&path=docs",
+      "/api/v1/suggest?q=spe&limit=7",
+      "/api/v1/search?q=spec&limit=9",
+      "/api/v1/search/notes?q=spec&limit=11&offset=0&type=Spec",
+      "/api/v1/ontology/summary",
+      "/api/v1/ontology/types/Spec",
+      "/api/v1/ontology/types/Spec?notes=none",
+      "/api/v1/ontology/atlas",
+      "/api/v1/graphs/folders",
+      "/api/v1/graphs/folders?notesOnly=true",
+      "/api/v1/graphs/global?notesOnly=true",
+      "/api/v1/graphs/local?limit=25&path=docs%2Fspec.md&diagnostics=true",
     ]);
+
+    // The page retries a read the index cannot answer, so the server need not wait it out.
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(init.method).toBeUndefined();
+      expect(init.headers.get("Prefer")).toBe("wait=1");
+    }
   });
 
   it("posts staged edit session snapshot on metadata-only ontology type reads", async () => {
@@ -727,8 +561,12 @@ describe("api client", () => {
       page: { first: 25 },
     });
 
-    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/v1/views", undefined);
-    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/v1/views/view%2Fwith%20space", undefined);
+    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/v1/views", expect.anything());
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "/api/v1/views/view%2Fwith%20space",
+      expect.anything(),
+    );
     expect(fetchMock).toHaveBeenNthCalledWith(
       3,
       "/api/v1/views/view%2Fwith%20space/execute",

@@ -2,6 +2,7 @@
 
 /* Every Ontology page is a header over a pane that scrolls on its own. */
 .ontology-atlas-workspace {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;

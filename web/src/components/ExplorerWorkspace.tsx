@@ -1,3 +1,4 @@
+import { BESIDE_PAGE } from "../query/indexHold";
 import { EMPTY_GRAPH, type ExplorerSelection } from "./ExplorerWorkspaceState";
 import { useQuery } from "@tanstack/react-query";
 import { FolderOpen } from "lucide-react";
@@ -22,6 +23,7 @@ import { ExplorerHeader } from "./ExplorerHeader";
 import { FileLeaf } from "./FileLeaf";
 import { buildTypeColors, graphNodeNavigationTarget, type GraphScope } from "./graphViewShared";
 import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
+import { IndexingContent } from "./IndexingCover";
 import { Section, sectionStatus } from "./ledger";
 import { PathText } from "./PathText";
 import { TreeList } from "./TreeList";
@@ -153,6 +155,7 @@ export function ExplorerWorkspace({
     queryKey: queryKeys.search.suggestions(debouncedQuery, 20),
     queryFn: ({ signal }) => getSuggestions(debouncedQuery, 20, { signal }),
     enabled: debouncedQuery.length > 0,
+    meta: BESIDE_PAGE,
   });
 
   const suggestions = debouncedQuery === query.trim() ? (suggestionsQuery.data?.matches ?? []) : [];
@@ -161,6 +164,7 @@ export function ExplorerWorkspace({
     queryKey: queryKeys.search.paths(submittedSearch ?? "", 200),
     queryFn: ({ signal }) => searchPathMatches(submittedSearch ?? "", 200, { signal }),
     enabled: submittedSearch !== null,
+    meta: BESIDE_PAGE,
   });
 
   const searchPaths = (searchQuery.data?.matches ?? []).flatMap((match) =>
@@ -438,64 +442,68 @@ export function ExplorerWorkspace({
         <div className={`explorer-grid ${hasPanel ? "explorer-grid--with-pane" : ""}`}>
           <section className="explorer-focus" aria-label="Graph">
             <div className="explorer-focus__body">
-              {graphQuery.isPending && !graphQuery.data ? (
-                <GraphLoading />
-              ) : offGraph ? (
-                <div className="graph-notice" role="status">
-                  <div className="graph-notice-title">Not in the graph</div>
-                  <div className="graph-notice-body">
-                    {missing
-                      ? "There is no file here to draw links for."
-                      : "The graph holds notes and code files. This file is neither, so it has no links to draw."}
+              <IndexingContent>
+                {graphQuery.isPending && !graphQuery.data ? (
+                  <GraphLoading />
+                ) : offGraph ? (
+                  <div className="graph-notice" role="status">
+                    <div className="graph-notice-title">Not in the graph</div>
+                    <div className="graph-notice-body">
+                      {missing
+                        ? "There is no file here to draw links for."
+                        : "The graph holds notes and code files. This file is neither, so it has no links to draw."}
+                    </div>
                   </div>
-                </div>
-              ) : graphQuery.isError && !graphQuery.data ? (
-                <div className="graph-notice" role="alert">
-                  <div className="graph-notice-title">Could not load the graph</div>
-                  <div className="graph-notice-body">
-                    {graphQuery.error.message}{" "}
-                    <button
-                      type="button"
-                      className="rz-text-button"
-                      onClick={() => graphQuery.refetch()}
-                    >
-                      Retry
-                    </button>
+                ) : graphQuery.isError && !graphQuery.data ? (
+                  <div className="graph-notice" role="alert">
+                    <div className="graph-notice-title">Could not load the graph</div>
+                    <div className="graph-notice-body">
+                      {graphQuery.error.message}{" "}
+                      <button
+                        type="button"
+                        className="rz-text-button"
+                        onClick={() => graphQuery.refetch()}
+                      >
+                        Retry
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <Suspense fallback={<GraphLoading />}>
-                  <GraphView
-                    nodes={searchNodes}
-                    edges={drawn.edges}
-                    truncated={drawn.truncated}
-                    legendNodes={folders ? graph.nodes : drawn.sourceGraph?.nodes}
-                    legendExtraCounts={folders ? nestedTypeCounts : undefined}
-                    folderCaption={undefined}
-                    sizeCaption={
-                      folders ? "Size counts the notes and code files a folder holds" : undefined
-                    }
-                    {...(folders ? { layoutExtent: folders.layoutExtent } : {})}
-                    displaySlot={displaySlot}
-                    needsIndex={graph.needsIndex}
-                    scope={graphScope}
-                    onResetScope={resetGraphScope}
-                    onNodeClick={onNodeClick}
-                    searchActive={searchActive}
-                    searchPaths={searchPathSet}
-                    searchModules={
-                      new Set(
-                        searchNodes.filter((node) => node.searchMatchCount).map((node) => node.id),
-                      )
-                    }
-                    searchOnlyMatches={searchOnlyMatches}
-                    typeColors={typeColors}
-                    showTypeLegend
-                    showFind={false}
-                    zoomKey={graphZoomKey}
-                  />
-                </Suspense>
-              )}
+                ) : (
+                  <Suspense fallback={<GraphLoading />}>
+                    <GraphView
+                      nodes={searchNodes}
+                      edges={drawn.edges}
+                      truncated={drawn.truncated}
+                      legendNodes={folders ? graph.nodes : drawn.sourceGraph?.nodes}
+                      legendExtraCounts={folders ? nestedTypeCounts : undefined}
+                      folderCaption={undefined}
+                      sizeCaption={
+                        folders ? "Size counts the notes and code files a folder holds" : undefined
+                      }
+                      {...(folders ? { layoutExtent: folders.layoutExtent } : {})}
+                      displaySlot={displaySlot}
+                      needsIndex={graph.needsIndex}
+                      scope={graphScope}
+                      onResetScope={resetGraphScope}
+                      onNodeClick={onNodeClick}
+                      searchActive={searchActive}
+                      searchPaths={searchPathSet}
+                      searchModules={
+                        new Set(
+                          searchNodes
+                            .filter((node) => node.searchMatchCount)
+                            .map((node) => node.id),
+                        )
+                      }
+                      searchOnlyMatches={searchOnlyMatches}
+                      typeColors={typeColors}
+                      showTypeLegend
+                      showFind={false}
+                      zoomKey={graphZoomKey}
+                    />
+                  </Suspense>
+                )}
+              </IndexingContent>
             </div>
           </section>
 

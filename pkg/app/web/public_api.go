@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	_ "embed"
@@ -14,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atomicobject/rhizome/pkg/app/queryengine"
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
 	"github.com/atomicobject/rhizome/pkg/ontology/queryrecipe"
@@ -413,6 +413,7 @@ func (s *Server) publicCapabilities(ctx context.Context) (PublicCapabilitiesResp
 			StreamedKinds: []string{
 				appruntime.GlobalEventValidateChanged,
 				appruntime.GlobalEventIndexChanged,
+				appruntime.GlobalEventIndexProgress,
 				appruntime.GlobalEventNodeChanged,
 				appruntime.GlobalEventValidationInvalidated,
 				appruntime.GlobalEventSchemaInvalidated,
@@ -431,6 +432,7 @@ func (s *Server) publicCapabilities(ctx context.Context) (PublicCapabilitiesResp
 			SupportedKinds: []string{
 				appruntime.GlobalEventValidateChanged,
 				appruntime.GlobalEventIndexChanged,
+				appruntime.GlobalEventIndexProgress,
 				appruntime.GlobalEventNodeChanged,
 				appruntime.GlobalEventValidationInvalidated,
 				appruntime.GlobalEventSchemaInvalidated,
@@ -564,30 +566,37 @@ func (s *Server) queryRecipeCatalog() ([]queryrecipe.Recipe, []queryrecipe.Issue
 	return s.queryRecipes.Catalog()
 }
 
+// recipeRejected carries the issues that keep a recipe from compiling against
+// one schema.
+type recipeRejected struct{ issues []queryrecipe.Issue }
+
+func (recipeRejected) Error() string { return "query recipe failed to compile" }
+
 func (s *Server) executePublicQueryRecipe(ctx context.Context, recipes []queryrecipe.Recipe, loadIssues []queryrecipe.Issue, id string, inputs map[string]string) (queryrecipe.RunResult, []queryrecipe.Issue, error) {
-	defs, err := s.ontologyDefinitions()
-	if err != nil {
-		return queryrecipe.RunResult{}, nil, err
+	type admittedRecipe struct {
+		admittedQuery
+		run queryrecipe.RunResult
 	}
-	if defs == nil || defs.exec == nil {
-		return queryrecipe.RunResult{}, nil, errors.New("ontology query schema is unavailable")
+	result, err := answerFromIndex(ctx, s, func(currentOnly bool) (admittedRecipe, admittedIndex, error) {
+		runs := map[*ontologyDefinitions]queryrecipe.RunResult{}
+		query, err := s.admitQuery(ctx, func(defs *ontologyDefinitions) (*ontologyquery.PreparedQuery, error) {
+			run, prepared, issues, err := queryrecipe.Prepare(recipes, loadIssues, id, inputs, nil, defs.exec)
+			if err == nil && len(issues) > 0 {
+				err = recipeRejected{issues}
+			}
+			runs[defs] = run
+			return prepared, err
+		}, currentOnly)
+		return admittedRecipe{query, runs[query.defs]}, query.admittedIndex, err
+	}, func(recipe admittedRecipe) (queryrecipe.RunResult, error) {
+		var err error
+		recipe.run.Result, err = s.runAdmittedQuery(ctx, recipe.admittedQuery, recipe.prepared, recipe.snapshot, nil)
+		return recipe.run, cmp.Or(err, answeredWithErrors(recipe.run.Result))
+	})
+	if rejected, ok := errors.AsType[recipeRejected](err); ok {
+		return result, rejected.issues, nil
 	}
-	return queryrecipe.Run(ctx, recipes, loadIssues, id, inputs, nil, defs.exec,
-		func(ctx context.Context, prepared *ontologyquery.PreparedQuery) (ontologyquery.Result, error) {
-			var deps ontologyquery.Deps
-			if !prepared.Introspection {
-				var err error
-				deps, err = s.ontologyQueryDepsForPrepared(ctx, defs, prepared)
-				if err != nil {
-					return ontologyquery.Result{}, err
-				}
-			}
-			engine, err := queryengine.New(defs.schema, defs.exec, deps)
-			if err != nil {
-				return ontologyquery.Result{}, err
-			}
-			return engine.Run(ctx, prepared)
-		})
+	return result, nil, err
 }
 
 func parsePublicQueryRecipePath(urlPath string) (recipeID string, action string, err error) {

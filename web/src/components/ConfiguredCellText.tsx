@@ -3,6 +3,7 @@ import { queryKeys } from "../api/queryKeys";
 import { splitWikilinks } from "../lib/content";
 import { createRhizomeLinkAdapter } from "./markdownEditor/rhizomeLinks";
 import { NoteLinkPreview, type OpenNote } from "./notePreview/NoteLinkPreview";
+import { BESIDE_PAGE } from "../query/indexHold";
 
 export function hasCellLinks(value: string) {
   return splitWikilinks(value).some((part) => part.kind === "link");
@@ -57,6 +58,7 @@ function CellLink({
       createRhizomeLinkAdapter({ currentPath: sourcePath || "", signal }).resolveTarget(target),
     staleTime: 30_000,
     retry: false,
+    meta: BESIDE_PAGE,
   });
 
   if (!query.data)

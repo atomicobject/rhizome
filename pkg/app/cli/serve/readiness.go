@@ -34,6 +34,7 @@ type IndexJobRunner func(context.Context, *indexlock.Lease, notemeta.Indexer, st
 
 type modelCountFunc func(context.Context) (int64, error)
 type liveModelCountFunc func(context.Context, *bootstrap.LiveRuntime) (int64, error)
+type liveSchemaFunc func(context.Context, *bootstrap.LiveRuntime) semdb.OntologySchemaIdentity
 
 type validationRefresher interface {
 	Refresh(context.Context) error
@@ -53,6 +54,7 @@ type ReadinessCoordinator struct {
 	runIndex           IndexJobRunner
 	usableNoteCount    liveModelCountFunc
 	completeModelCount liveModelCountFunc
+	publishedSchema    liveSchemaFunc
 
 	mu                        sync.Mutex
 	workers                   sync.WaitGroup
@@ -86,6 +88,7 @@ func NewReadinessCoordinator(runIndex IndexJobRunner) *ReadinessCoordinator {
 		runIndex:           runIndex,
 		usableNoteCount:    runtimeUsableNoteCount,
 		completeModelCount: runtimeCompleteModelCount,
+		publishedSchema:    runtimePublishedSchema,
 		livePublished:      make(chan struct{}),
 		indexAttemptDone:   make(chan struct{}),
 		repairPaths:        validate.NewRepairPathCoordinator(),
@@ -125,6 +128,7 @@ func (c *ReadinessCoordinator) BackgroundIndexer(ctx context.Context, noteMetada
 		c.markIndexReady()
 	}
 
+	schemaBefore := c.publishedSchema(ctx, live)
 	var indexErr error
 	reconciled := false
 	if c.runIndex != nil {
@@ -146,6 +150,10 @@ func (c *ReadinessCoordinator) BackgroundIndexer(ctx context.Context, noteMetada
 	c.mu.Unlock()
 	c.indexAttemptDoneOnce.Do(func() { close(c.indexAttemptDone) })
 	if c.server.Load() != nil {
+		// Pages opened during the catch-up read the previous schema's index.
+		if c.publishedSchema(ctx, live) != schemaBefore {
+			live.PublishGlobalEvent(appruntime.GlobalEventSchemaInvalidated, map[string]string{"source": "background"})
+		}
 		live.PublishGlobalEvent(appruntime.GlobalEventIndexChanged, map[string]string{"source": "background"})
 	}
 	if indexErr == nil {
@@ -157,6 +165,22 @@ func (c *ReadinessCoordinator) BackgroundIndexer(ctx context.Context, noteMetada
 	return indexErr
 }
 
+// runtimePublishedSchema identifies the schema behind the published rows. An index that
+// cannot say has none.
+func runtimePublishedSchema(ctx context.Context, live *bootstrap.LiveRuntime) semdb.OntologySchemaIdentity {
+	store := live.IntelStore()
+	if store == nil {
+		return semdb.OntologySchemaIdentity{}
+	}
+	published, err := store.GetOntologyPublication(ctx)
+	if err != nil {
+		return semdb.OntologySchemaIdentity{}
+	}
+	identity := published.Saved
+	identity.SchemaHash = published.RowsSchemaHash()
+	return identity
+}
+
 // runIndexOnLane runs the boot catch-up index as a KindBootCatchUp job on the
 // runtime's indexing lane, which owns .rhizome/index.lock (SPEC-0104 US3). A
 // catch-up displaced by an explicit index that completes is done (that index
@@ -164,6 +188,12 @@ func (c *ReadinessCoordinator) BackgroundIndexer(ctx context.Context, noteMetada
 // cancelled, or by an external priority request, is resubmitted (bounded).
 // Without a lane (one-shot runtimes, tests) the index runs directly.
 func (c *ReadinessCoordinator) runIndexOnLane(ctx context.Context, live *bootstrap.LiveRuntime, noteMetadata notemeta.Indexer, vaultPath string, debug bool) error {
+	runIndex := func(ctx context.Context, lease *indexlock.Lease) error {
+		ctx, endProgress := live.IndexProgress().Begin(ctx)
+		err := c.runIndex(ctx, lease, noteMetadata, vaultPath, live.Snapshot(), debug)
+		endProgress(err)
+		return err
+	}
 	indexLane := live.Lane()
 	if indexLane == nil {
 		lease, err := indexing.TryAcquireIndexLock(ctx, vaultPath, indexing.LockWaitOptions{Role: lane.KindBootCatchUp.LockRole()})
@@ -171,7 +201,7 @@ func (c *ReadinessCoordinator) runIndexOnLane(ctx context.Context, live *bootstr
 			return err
 		}
 		defer lease.Release()
-		return c.runIndex(ctx, lease, noteMetadata, vaultPath, live.Snapshot(), debug)
+		return runIndex(ctx, lease)
 	}
 	var err error
 	for attempt := 0; attempt < 3; attempt++ {
@@ -179,7 +209,7 @@ func (c *ReadinessCoordinator) runIndexOnLane(ctx context.Context, live *bootstr
 			Kind:     lane.KindBootCatchUp,
 			Coalesce: true,
 			Run: func(jobCtx context.Context, lease *indexlock.Lease, _ lane.Reporter) error {
-				return c.runIndex(jobCtx, lease, noteMetadata, vaultPath, live.Snapshot(), debug)
+				return runIndex(jobCtx, lease)
 			},
 		})
 		if submitErr != nil {
@@ -225,7 +255,7 @@ func (c *ReadinessCoordinator) BindLive(ctx context.Context, live *bootstrap.Liv
 	var webRuntime *web.Runtime
 	if live != nil {
 		webRuntime = &web.Runtime{Live: live}
-		webRuntime.SetLiveHealthProvider(live)
+		webRuntime.SetLiveIndexer(live)
 		webRuntime.SetRepairPathCoordinator(c.repairPaths)
 		webRuntime.SetValidationRefreshRequester(c)
 		webRuntime.EnableIndexGate()

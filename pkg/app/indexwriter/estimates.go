@@ -143,6 +143,12 @@ func estimateOntologyDelta(delta semdb.OntologyDelta) int {
 	if delta.SchemaState != nil {
 		n += len(delta.SchemaState.SchemaHash) + len(delta.SchemaState.NotesHash) + len(delta.SchemaState.ErrorJSON) + 64
 	}
+	if delta.PublishedSchema != nil {
+		n += 128
+		for _, file := range delta.PublishedSchema.Files {
+			n += len(file.Path) + len(file.SDL)*4/3
+		}
+	}
 	return n
 }
 

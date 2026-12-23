@@ -1,9 +1,12 @@
+import { useQuery } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { ApiError } from "../src/api/client";
 import { VAULT_EVENT_MESSAGE } from "../src/lib/customViewMessages";
-import { withFakeFetch } from "../src/test/fakeFetch";
+import { jsonReply, withFakeFetch, type JsonObject } from "../src/test/fakeFetch";
+import { executeView, graphql } from "./index";
 import { startView, type ViewConfig, type ViewModule } from "./startView";
 
 const http = withFakeFetch();
@@ -169,4 +172,61 @@ it("shows why a view with an invalid invocation could not start", async () => {
   expect(load).not.toHaveBeenCalled();
   changed("board");
   expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ["query", (read: () => Promise<string>) => read],
+  // A view may call the kit's one-shot reads from its own query.
+  ["graphql() call", () => async () => (await graphql<{ specs: string }>("{ specs }")).specs],
+  ["executeView() call", () => async () => (await executeView("specs")).rows[0].title ?? ""],
+])("covers a hosted view until the index answers its %s", async (_, queryFnOf) => {
+  const post = (event: string, data: JsonObject) =>
+    act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: window.parent,
+          origin: window.location.origin,
+          data: { type: VAULT_EVENT_MESSAGE, event, data: JSON.stringify({ data }) },
+        }),
+      );
+    });
+
+  let ready = false;
+  http.on("GET", "/api/v1/status", () => jsonReply({}));
+
+  http.on("POST", "/api/v1/views/specs/execute", () =>
+    ready
+      ? jsonReply({ rows: [{ nodeId: "specs", title: "42 specs" }] })
+      : jsonReply({ code: "INDEX_INITIALIZING", error: "index is initializing" }, 503),
+  );
+  http.on("POST", "/api/v1/graphql", () =>
+    ready
+      ? jsonReply({ data: { specs: "42 specs" } })
+      : jsonReply({ code: "INDEX_INITIALIZING", error: "index is initializing" }, 503),
+  );
+
+  const queryFn = queryFnOf(async () => {
+    if (!ready)
+      throw new ApiError("not now", { status: 503, url: "/read", code: "INDEX_INITIALIZING" });
+
+    return "42 specs";
+  });
+
+  function Specs() {
+    return <p>{useQuery({ queryKey: ["specs"], queryFn }).data ?? "loading"}</p>;
+  }
+
+  await start(async () => ({ default: Specs }));
+  await post("index.progress", {
+    revision: 1,
+    state: "running",
+    step: "records",
+    label: "Updating records",
+  });
+  expect(await screen.findByTestId("indexing-display")).toHaveTextContent("Updating records");
+
+  ready = true;
+  await post("index.changed", {});
+  expect(await screen.findByText("42 specs")).toBeVisible();
+  expect(screen.queryByTestId("indexing-display")).toBeNull();
 });

@@ -336,3 +336,29 @@ func TestPublishHashFirstNoopPureMtimeTouchFallbacksAndRecovery(t *testing.T) {
 		require.NotEqual(t, newMtime.Unix(), rows["notes/untouched.md"].Mtime)
 	})
 }
+
+// An index that is already current gains its saved schema from the next no-op
+// publication, without rewriting a row.
+func TestPublishHashFirstNoopSavesMissingOntologySchema(t *testing.T) {
+	t.Parallel()
+	f, projections := newCountingFixture(t)
+	ctx := context.Background()
+	initial := f.publish(t, f.request)
+	require.NoError(t, f.store.AckDerivedWork(ctx, initial.DerivedWork))
+	saved, err := f.store.GetOntologyPublication(ctx)
+	require.NoError(t, err)
+	require.Equal(t, saved.State.SchemaHash, saved.Saved.SchemaHash)
+	_, err = f.store.DB().Exec(`DELETE FROM ontology_published_schema`)
+	require.NoError(t, err)
+	rows := dumpPersistedNoteAndOntologyRows(t, ctx, f.store.DB())
+
+	projections.Store(0)
+	result := f.publish(t, f.request)
+
+	require.False(t, result.Ontology.Rebuilt)
+	require.Zero(t, projections.Load())
+	require.Equal(t, rows, dumpPersistedNoteAndOntologyRows(t, ctx, f.store.DB()))
+	after, err := f.store.GetOntologyPublication(ctx)
+	require.NoError(t, err)
+	require.Equal(t, saved.Saved, after.Saved)
+}

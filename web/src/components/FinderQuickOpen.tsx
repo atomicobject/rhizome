@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 
 import { useRecordFinderOpen } from "./useRecordFinderOpen";
 import { findItems } from "../api/client";
+import { holdIndexRead } from "../query/indexHold";
 import type { FindItem } from "../api/types";
 import { useDesktopCommands } from "./desktopHost";
 import { FinderPalette, type FinderPaletteItem, IS_MAC } from "./FinderPalette";
@@ -160,7 +161,11 @@ function QuickOpenPalette({
   // resets the selection; describe applies them as rows render.
   const search = useCallback(
     (query: string, signal: AbortSignal) =>
-      findItems(query, { signal }).then((response) =>
+      holdIndexRead(
+        () => findItems(query, { signal }),
+        "finder",
+        () => signal,
+      ).then((response) =>
         response.items.map((item): QuickOpenItem => ({
           id: `${item.kind}:${item.path}`,
           kind: item.kind,

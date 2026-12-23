@@ -25,6 +25,7 @@ func (s *Store) ReplaceOntologySnapshot(ctx context.Context, snapshot OntologySn
 			`DELETE FROM ontology_edges`,
 			`DELETE FROM ontology_type_policies`,
 			`DELETE FROM ontology_schema_state`,
+			`DELETE FROM ontology_published_schema`,
 			`DELETE FROM ontology_node_embedding_state`,
 			`DELETE FROM ontology_node_field_values`,
 			`DELETE FROM ontology_node_field_value_dependencies`,

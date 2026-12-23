@@ -86,6 +86,8 @@ export type Event =
   | { readonly type: "nodeChanged"; readonly ref: NodeRef; readonly canonicalRef?: NodeRef }
   | { readonly type: "nodeDeleted"; readonly ref: NodeRef }
   | { readonly type: "noteFilesChanged"; readonly paths: readonly string[] }
+  // The index published another schema, which can change any note's type and fields.
+  | { readonly type: "schemaPublished" }
   | { readonly type: "indexAdvanced" }
   // React committed a render of `shown`. 128679924 retried the outdated
   // failures it showed in an effect then, after the edit session's, whose
@@ -422,6 +424,10 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
       });
       break;
     }
+
+    case "schemaPublished":
+      update((pane) => (pane.view.status === "deleted" ? pane : load(pane)));
+      break;
 
     case "indexAdvanced":
       update((pane) => {

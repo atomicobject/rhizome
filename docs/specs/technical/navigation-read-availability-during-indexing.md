@@ -3,7 +3,7 @@ type: TechnicalSpec
 id: SPEC-0097
 summary: "Defines note and node read availability while metadata ownership and ontology indexes refresh, including startup gating and cross-process behavior."
 spec-status: active
-last-updated: 2026-09-08
+last-updated: 2026-12-23
 aliases:
   - SPEC-0097
   - navigation-read-availability-during-indexing
@@ -49,6 +49,50 @@ Startup gating must reflect whether a request has any usable read model. A warm 
 - Followers MUST observe the same usable-read transition as the indexing leader through durable state, without process-local readiness assumptions.
 - Public HTTP concurrency coverage MUST exercise reads across the real ownership/publication boundary. Package regressions MUST cover unrelated transition, deletion or exclusion, provider transition, successful refresh, failed refresh, and canceled refresh.
 - Validation MUST include cold and warm startup timing, immediate graph-to-note navigation during controlled background work, and exact request timing bounds from the tested environment.
+
+## User Stories
+
+### US1 - Documentation edits leave the index alone
+
+- id:: ^SPEC-0097-US1
+- summary:: Editing only the documentation in an ontology file updates guides at once and rewrites no ontology rows, so a starter update that rewords guidance never interrupts a reader.
+- status:: satisfied
+
+#### Acceptance Criteria
+
+- Adding, changing or removing descriptions, `@guidance`, `@policy` or comments causes no ontology publication, and queries keep answering without a wait. ^SPEC-0097-US1-AC1
+- Guides, type documentation, field assessments and issue text show the new wording without a rewrite. ^SPEC-0097-US1-AC2
+- An edit that can change a stored row or a query result, such as a selector, field source, link rule or type, still publishes. ^SPEC-0097-US1-AC3
+
+### US2 - The previous index answers during a rewrite
+
+- id:: ^SPEC-0097-US2
+- summary:: While a changed schema is being published, a query that the published schema can answer gets the published index's answer, including after a restart, and refreshes when the new index publishes.
+- status:: satisfied
+
+#### Acceptance Criteria
+
+- The index database holds the authored schema that produced its published rows, written in the same transaction as those rows. ^SPEC-0097-US2-AC1
+- A query, query recipe or configured view that validates against the published schema answers from it during a rewrite and after a restart with a changed schema. ^SPEC-0097-US2-AC2
+- One answer never combines one schema with rows published for another. ^SPEC-0097-US2-AC3
+- Answers from the previous index are replaced after the new index publishes, without a page reload. ^SPEC-0097-US2-AC4
+- A query that names something only the new schema has waits, and edits always require the current schema. ^SPEC-0097-US2-AC5
+- An index without a saved schema, or one from another materialization version, keeps the established wait. ^SPEC-0097-US2-AC6
+
+### US3 - A page that must wait shows indexing progress
+
+- id:: ^SPEC-0097-US3
+- summary:: A page whose query cannot be answered yet covers its content with the current indexing step and live progress, then fills in by itself.
+- status:: satisfied
+
+#### Acceptance Criteria
+
+- The display appears within about two seconds of a query being blocked and shows the step, records done out of the total when known, and elapsed time. ^SPEC-0097-US3-AC1
+- Progress advances during a single long ontology write and never moves backward within one run. ^SPEC-0097-US3-AC2
+- When the index publishes, the page fills in and the display closes without a reload. ^SPEC-0097-US3-AC3
+- The display covers only the page's content, so notes, chat and navigation stay usable. ^SPEC-0097-US3-AC4
+- A failed index replaces progress with the error and a retry. ^SPEC-0097-US3-AC5
+- Indexing that blocks nothing shows its progress only in the activity indicator. ^SPEC-0097-US3-AC6
 
 ## Open Questions
 

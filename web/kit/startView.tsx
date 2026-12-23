@@ -4,6 +4,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, type ComponentType, type ReactElement } from "react";
 
+import { IndexingContent } from "../src/components/IndexingCover";
+import { holdIndexQueries } from "../src/query/indexHold";
 import type { ViewModuleProps } from "../src/views/context";
 import { shareResponse } from "./coverage";
 import {
@@ -15,7 +17,7 @@ import {
 import { connectFreshness } from "./freshness";
 import type { ViewOrigin } from "./types";
 import { getShellInvocation, type KitViewInvocation } from "./viewContext";
-import { ViewError, ViewRoot } from "./viewRoot";
+import { FRAME_COVER_CLASS, ViewError, ViewRoot } from "./viewRoot";
 
 export type ViewConfig = {
   id: string;
@@ -213,6 +215,8 @@ function startExperienceFrame(
     startup.queryClient ??
     new QueryClient({ defaultOptions: { queries: experienceQueryDefaults } });
 
+  holdIndexQueries(queryClient);
+
   // The host rebuilds the frame when the experience's definition changes, so
   // the frame neither watches its folder nor reloads itself.
   const stopFreshness = connectFreshness(queryClient, { origin: view.origin, hosted: true });
@@ -222,7 +226,9 @@ function startExperienceFrame(
   startup.render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
-        <ExperiencePages frame={frame} />
+        <IndexingContent coverClass={FRAME_COVER_CLASS}>
+          <ExperiencePages frame={frame} />
+        </IndexingContent>
       </QueryClientProvider>
     </StrictMode>,
   );
@@ -248,6 +254,8 @@ async function startPage(
     new QueryClient({
       defaultOptions: { queries: { staleTime: 5_000, structuralSharing: shareResponse } },
     });
+
+  holdIndexQueries(queryClient);
 
   const { stamp, stampValue } = view;
 

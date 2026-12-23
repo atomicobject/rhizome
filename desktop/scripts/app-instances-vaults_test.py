@@ -112,7 +112,7 @@ else:
         write_json(self.data / "session.json", {"windows": list(windows), **fields})
 
     def runtime(self, version=VERSION, build=None, mode="headless", executable=None,
-                ready=True, transition=False, wrong_identity=False):
+                ready=True, transition=False, wrong_identity=False, on_first_probe=None):
         self.probes = 0
         manifest_path = self.rhizome / "runtime.json"
 
@@ -120,6 +120,9 @@ else:
             self.probes += 1
             health = {key: manifest[key] for key in
                       ("vaultPath", "pid", "runId", "ready", "mode", "version", "buildId")}
+            if on_first_probe and self.probes == 1:
+                on_first_probe()
+                manifest["ready"] = True
             if transition and self.probes == 1:
                 manifest.update(runId="0123456789abcdef", version=VERSION,
                                 buildId=self.expected_build)
@@ -407,6 +410,29 @@ else:
         self.assertEqual(result, 0, output)
         self.assertGreaterEqual(probes, 2)
         self.assertIn(f"OK: {self.vault} serving {VERSION} ({expected_holder[0]})", output)
+
+    def test_linux_app_override_keeps_its_file_when_the_image_appears_later(self):
+        self.session(self.window)
+        self.installed = self.bundle_dir
+        root = self.root / "late installation"
+        digest = hashlib.sha256(self.executable.read_bytes()).hexdigest()
+        image = root / "images" / digest / "rzm"
+        write_json(self.rhizome / "inspection.json", {
+            "authority": "local-override", "executable": str(self.executable),
+            "override": {"mode": "dev-app", "target": str(self.executable)},
+        })
+
+        def publish_image():
+            image.parent.mkdir(parents=True)
+            image.write_bytes(self.executable.read_bytes())
+            image.chmod(0o700)
+            os.utime(image, ns=(1_800_000_000_987_654_321,) * 2)
+
+        self.runtime(ready=False, on_first_probe=publish_image)
+        result, output = self.verify(seconds="2", APP_OS="Linux", APP_INSTALLATION_ROOT=str(root))
+        self.assertEqual(result, 0, output)
+        self.assertGreaterEqual(self.probes, 2)
+        self.assertIn(f"OK: {self.vault} serving {VERSION} ({self.expected_build})", output)
 
     def test_installed_pin_uses_its_marker_without_executing_binary(self):
         self.session(self.window)

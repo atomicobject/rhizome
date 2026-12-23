@@ -27,6 +27,7 @@ import "./chat-drawer.css";
 import "./ledger.css";
 import "./ledger-host.css";
 import "./request-button.css";
+import "./indexing.css";
 import "./note-reader.css";
 import "./html-note.css";
 import "./search.css";

@@ -102,6 +102,7 @@ func (rt *LiveRuntime) startLeaderIndexing(
 			CodeSemanticStore:      codeSemanticStore,
 			Lane:                   indexLane,
 			Health:                 rt.liveHealth,
+			Progress:               rt.indexProgress,
 			Options:                watcherOpts,
 			PublishEvent:           rt.PublishGlobalEvent,
 			OnConfigurationChanged: rt.publishOwnershipConfiguration,

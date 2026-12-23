@@ -5,16 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"io"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 
 	appviews "github.com/atomicobject/rhizome/pkg/app/views"
-	"github.com/atomicobject/rhizome/pkg/ontology"
 	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
-	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
+	semdb "github.com/atomicobject/rhizome/pkg/store"
 )
 
 const maxPublicViewExecuteBodyBytes = 1 << 20
@@ -73,29 +72,25 @@ func (s *Server) handlePublicViewFieldCandidates(w http.ResponseWriter, r *http.
 		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
 		return
 	}
-	var service *appviews.Service
-	if r.Method == http.MethodPost {
-		overlay, ok := s.readOverlayForStagedRead(w, r)
-		if !ok {
-			return
-		}
-		service, err = s.configuredViewsService(r.Context(), overlay)
-	} else {
-		// GET keeps the older server-held session id form for existing clients.
-		service, err = s.configuredViewsServiceForEditSession(r.Context(), &EditSessionReadRequest{SessionID: strings.TrimSpace(r.URL.Query().Get("editSessionId"))})
-	}
-	if err != nil {
-		writePublicViewReadSetupError(w, err)
+	session, ok := decodeStagedRead(w, r)
+	if !ok {
 		return
+	}
+	if r.Method == http.MethodGet {
+		// GET keeps the older server-held session id form for existing clients.
+		session = &EditSessionReadRequest{SessionID: strings.TrimSpace(r.URL.Query().Get("editSessionId"))}
 	}
 	limit := parsePositiveInt(r.URL.Query().Get("limit"), 50)
 	if limit > 200 {
 		limit = 200
 	}
-	resp, err := service.FieldCandidates(r.Context(), viewID, appviews.FieldCandidatesRequest{
+	req := appviews.FieldCandidatesRequest{
 		Field: strings.TrimSpace(r.URL.Query().Get("field")),
 		Query: strings.TrimSpace(r.URL.Query().Get("q")),
 		Limit: limit,
+	}
+	resp, err := answerFromView(r.Context(), s, session, viewID, appviews.ExecuteRequest{}, []string{req.Field}, func(view admittedView) (appviews.FieldCandidatesResponse, error) {
+		return view.service.FieldCandidates(r.Context(), viewID, req)
 	})
 	if err != nil {
 		writePublicViewExecutionError(w, err)
@@ -161,12 +156,9 @@ func (s *Server) handlePublicViewExecute(w http.ResponseWriter, r *http.Request)
 	}
 	s.reads.bypass(readQueryHash("view", viewID))
 	valGen, _ := s.validationGenerationToken(r.Context())
-	service, err := s.configuredViewsServiceForEditSession(r.Context(), overlayReq)
-	if err != nil {
-		writePublicViewReadSetupError(w, err)
-		return
-	}
-	resp, err := service.Execute(r.Context(), viewID, req)
+	resp, err := answerFromView(r.Context(), s, overlayReq, viewID, req, nil, func(view admittedView) (appviews.ExecuteResponse, error) {
+		return view.service.Execute(r.Context(), viewID, req)
+	})
 	if err != nil {
 		writePublicViewExecutionError(w, err)
 		return
@@ -221,36 +213,20 @@ func (s *Server) publicViewsCatalog(ctx context.Context) (appviews.Catalog, erro
 	return service.Catalog(ctx)
 }
 
-func (s *Server) configuredViewsServiceForEditSession(ctx context.Context, req *EditSessionReadRequest) (*appviews.Service, error) {
-	overlay, err := s.readOverlayForEditSession(ctx, req)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", errInvalidEditSessionRead, err)
-	}
-	return s.configuredViewsService(ctx, overlay)
-}
-
+// configuredViewsService reads view definitions against the schema on disk.
+// Executions go through answerFromView instead, which admits a schema that
+// matches the published rows.
 func (s *Server) configuredViewsService(ctx context.Context, overlay *ontologyquery.ReadOverlay) (*appviews.Service, error) {
-	_ = ctx
 	defs, err := s.ontologyDefinitions()
 	if err != nil {
 		return nil, err
 	}
-	var schema *ontoschema.Schema
-	var execSchema *ontologyquery.ExecutableSchema
-	if defs != nil {
-		schema = defs.schema
-		execSchema = defs.exec
-	}
-	noteReader := s.noteReader
-	if noteReader == nil {
-		noteReader = &obsidian.Note{}
-	}
-	store := s.runtime.Intel()
-	var ontologyService *ontology.Service
-	if store != nil && schema != nil {
-		ontologyService = ontology.NewService(store, schema)
-	}
-	deps, err := s.ontologyQueryDeps(ontologyService, noteReader)
+	return s.viewsService(defs, s.runtime.Intel(), overlay)
+}
+
+func (s *Server) viewsService(defs *ontologyDefinitions, store *semdb.Store, overlay *ontologyquery.ReadOverlay) (*appviews.Service, error) {
+	noteReader := s.defaultOntologyNoteReader()
+	deps, err := s.ontologyQueryDeps(defs, store, noteReader, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -259,17 +235,80 @@ func (s *Server) configuredViewsService(ctx context.Context, overlay *ontologyqu
 		VaultPath:    s.cfg.VaultPath,
 		VaultDef:     deps.VaultDef,
 		NoteReader:   noteReader,
-		Schema:       schema,
-		ExecSchema:   execSchema,
 		QueryDeps:    deps,
 		ReadOverlay:  overlay,
 		Bundled:      BundledViews(s.assets),
+	}
+	if defs != nil {
+		opts.Schema, opts.ExecSchema = defs.schema, defs.exec
 	}
 	// A nil *Store in the interface would pass the service's nil checks.
 	if store != nil {
 		opts.Store = store
 	}
 	return appviews.New(opts), nil
+}
+
+// admittedView is a views service whose schema matches the rows it reads.
+type admittedView struct {
+	admittedIndex
+	service *appviews.Service
+}
+
+// answerFromView runs one read of a view's rows with an admitted schema. req
+// and also name what the read needs besides the view's own fields.
+func answerFromView[T any](ctx context.Context, s *Server, session *EditSessionReadRequest, viewID string, req appviews.ExecuteRequest, also []string, run func(admittedView) (T, error)) (T, error) {
+	return answerFromIndex(ctx, s, func(currentOnly bool) (admittedView, admittedIndex, error) {
+		admitted, err := s.admitView(ctx, session, viewID, req, also, currentOnly || !session.IsZero())
+		return admitted, admitted.admittedIndex, err
+	}, run)
+}
+
+func (s *Server) admitView(ctx context.Context, session *EditSessionReadRequest, viewID string, req appviews.ExecuteRequest, also []string, currentOnly bool) (admittedView, error) {
+	store := s.runtime.Intel()
+	undeclared := func(defs *ontologyDefinitions) ([]string, error) {
+		service, err := s.viewsService(defs, store, nil)
+		if err != nil {
+			return nil, err
+		}
+		return service.UndeclaredNames(ctx, viewID, req, also...)
+	}
+	accept := func(defs *ontologyDefinitions) (bool, error) {
+		missing, err := undeclared(defs)
+		if err != nil {
+			return false, err
+		}
+		// Views tolerate a name no schema declares. A name only the schema on
+		// disk declares needs that schema's rows.
+		current, err := s.ontologyDefinitions()
+		if err != nil || current == nil || current == defs || len(missing) == 0 {
+			return false, nil
+		}
+		stillMissing, err := undeclared(current)
+		if err != nil {
+			return false, nil
+		}
+		for _, name := range missing {
+			if !slices.Contains(stillMissing, name) {
+				return false, fmt.Errorf("%w: %q is not in the published schema", appviews.ErrInvalidRequest, name)
+			}
+		}
+		return false, nil
+	}
+	var admitted admittedIndex
+	defs, err := s.ontologyDefinitions()
+	if err == nil && (defs == nil || store == nil) {
+		// Without a schema or an index, a view reads notes only.
+		admitted = admittedIndex{admission: admitCurrent, defs: defs, store: store, rowless: true}
+	} else if admitted, err = s.awaitIndex(ctx, indexRead{accept: accept, currentOnly: currentOnly}); err != nil {
+		return admittedView{}, err
+	}
+	overlay, err := s.admittedOverlay(ctx, admitted.defs, session)
+	if err != nil {
+		return admittedView{}, err
+	}
+	service, err := s.viewsService(admitted.defs, admitted.store, overlay)
+	return admittedView{admittedIndex: admitted, service: service}, err
 }
 
 func publicViewEditSessionRequest(req *appviews.EditSessionRequest) (*EditSessionReadRequest, error) {
@@ -292,6 +331,11 @@ func publicViewEditSessionRequest(req *appviews.EditSessionRequest) (*EditSessio
 
 func writePublicViewExecutionError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errIndexInitializing):
+		w.Header().Set("Retry-After", "5")
+		writePublicError(w, http.StatusServiceUnavailable, PublicErrorIndexInitializing, errIndexInitializing)
+	case errors.Is(err, errInvalidEditSessionRead):
+		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
 	case errors.Is(err, appviews.ErrViewNotFound):
 		writePublicError(w, http.StatusNotFound, PublicErrorNotFound, err)
 	case errors.Is(err, appviews.ErrInvalidView), errors.Is(err, appviews.ErrUnsupportedVariant), errors.Is(err, appviews.ErrInvalidRequest):
@@ -299,14 +343,6 @@ func writePublicViewExecutionError(w http.ResponseWriter, err error) {
 	default:
 		writePublicError(w, http.StatusInternalServerError, PublicErrorInternal, err)
 	}
-}
-
-func writePublicViewReadSetupError(w http.ResponseWriter, err error) {
-	if errors.Is(err, errInvalidEditSessionRead) {
-		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
-		return
-	}
-	writePublicError(w, http.StatusInternalServerError, PublicErrorInternal, err)
 }
 
 func parsePublicViewPath(urlPath string) (viewID string, action string, err error) {

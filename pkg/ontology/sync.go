@@ -210,6 +210,9 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 			return nil, err
 		}
 		if proof.Ready {
+			if err := SavePublishedSchema(ctx, store, writeQueue, schema); err != nil {
+				return nil, err
+			}
 			return &SyncResult{Schema: schema, NotesHash: noteState.NotesHash, Issues: decodeIssues(state.ErrorJSON)}, nil
 		}
 	}
@@ -381,6 +384,9 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 	catalogReadModel.FullReplace = fullRebuild
 	catalogReadModel.NotePaths = catalogPaths
 	delta.ReadModels = []readmodel.NodeReadModel{catalogReadModel}
+	if err := attachPublishedSchema(ctx, store, schema, &delta); err != nil {
+		return nil, err
+	}
 	delta.Readiness = ontologyReadinessPublication(schema, formats, *delta.SchemaState, noteState)
 	if err := withOntologyPhase(ctx, "write_ontology", func(phaseCtx context.Context) error {
 		indexingperf.AddCount(phaseCtx, indexingperf.OntologyDeltaRows, int64(delta.RowCount()))

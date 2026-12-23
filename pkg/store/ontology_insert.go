@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"strings"
+
+	"github.com/atomicobject/rhizome/pkg/indexprogress"
 )
 
 func insertOntologyNoteTypes(ctx context.Context, tx *sql.Tx, rows []OntologyNoteTypeRow) error {
@@ -18,7 +20,9 @@ func insertOntologyNoteTypes(ctx context.Context, tx *sql.Tx, rows []OntologyNot
 		return err
 	}
 	defer stmt.Close()
+	written := indexprogress.CounterFrom(ctx)
 	for _, row := range rows {
+		written.Add(1)
 		if strings.TrimSpace(row.NotePath) == "" || strings.TrimSpace(row.TypeName) == "" {
 			continue
 		}
@@ -42,7 +46,9 @@ func insertOntologyAssessments(ctx context.Context, tx *sql.Tx, rows []OntologyN
 	}
 	defer stmt.Close()
 
+	written := indexprogress.CounterFrom(ctx)
 	for _, row := range rows {
+		written.Add(1)
 		if _, err := stmt.ExecContext(ctx, row.NotePath, row.DeclaredType, row.ResolvedType, row.AssessmentJSON, boolToInt(row.HasIssues), boolToInt(row.TypeAmbiguous), row.SchemaHash, row.UpdatedAt); err != nil {
 			return err
 		}
@@ -75,7 +81,9 @@ func insertOntologyTypePolicies(ctx context.Context, tx *sql.Tx, rows []Ontology
 		return err
 	}
 	defer stmt.Close()
+	written := indexprogress.CounterFrom(ctx)
 	for _, row := range rows {
+		written.Add(1)
 		if strings.TrimSpace(row.TypeName) == "" || strings.TrimSpace(row.PolicyJSON) == "" {
 			continue
 		}

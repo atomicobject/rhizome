@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Changing only the documentation in an ontology file (descriptions, `@guidance`, `@policy`, comments, or formatting) no longer rewrites the ontology index, so pages keep working. Guides and field descriptions show the new wording at once. The first start after this update rewrites the ontology index once.
+- Pages, query recipes, and views keep answering from the previous index while an ontology change rewrites it, including after a restart and while the schema file has an error. A query that needs something only the new schema has waits for the rewrite. Edits still need the current schema.
+- A page, view, or note that has to wait for indexing now shows what Rhizome is doing, how far along it is, and how long it has taken. It fills in by itself when the index is ready, and the rest of the window stays usable. Before, a first launch could load for up to a minute without a word.
+- When indexing fails, the page says so and offers Retry, with the error under Details. Indexing that no page waits for shows its progress in the toolbar's activity list.
 - Keyword queries on typed Markdown notes now find the title and opening prose before the first heading. Existing indexes refresh once on upgrade.
 - When a client selects a product, Knowledge Base inquiry now withholds linked records from other products even in verbose results. Citations to an unrestricted Source in scope can still appear when the Source itself did not match the query.
 - Boards in the Knowledge Base's Explore scrolls like a page. A board fills the window's width and scrolls down, stays centred when the window is wider, and scrolls sideways only when you zoom in past the window. Resizing the window no longer leaves a column cut off at the edge.

@@ -29,6 +29,7 @@ import {
   type ViewMessage,
 } from "../src/lib/customViewMessages";
 import { isViewParamValues, readViewParams, viewParamsIdentity } from "../src/views/params";
+import { showDirectReadPage } from "../src/query/indexHold";
 import { frameGeneration, type FrameGeneration } from "./generation";
 import {
   PageActiveContext,
@@ -56,6 +57,8 @@ type Page = {
   tabId: string;
   /** View, context, and identity params; the panel's page is keyed by view only. */
   key: string;
+  /** Unique to this mount: a page left and opened again is another. */
+  mount: number;
   binding: PageBinding;
   view: ViewConfig;
   load: () => Promise<ViewModule>;
@@ -77,6 +80,8 @@ type LocationFields = {
   generation?: unknown;
   revision?: unknown;
 };
+
+const mountOf = ({ mount }: Page) => String(mount);
 
 type FrameState = { pages: readonly Page[]; activeTabId: string | null; suspended: boolean };
 
@@ -188,11 +193,13 @@ export function createExperienceFrame(options: FrameOptions) {
   const listeners = new Set<() => void>();
   let state: FrameState = { pages: [], activeTabId: null, suspended: false };
   let clock = 0;
+  let mounts = 0;
 
   const publish = (next: FrameState) => {
     state = next;
     const active = next.pages.find((page) => page.tabId === next.activeTabId);
     setActivePageBinding(active?.binding ?? null);
+    showDirectReadPage(active ? mountOf(active) : "", next.pages.map(mountOf));
 
     for (const listener of listeners) listener();
   };
@@ -288,6 +295,7 @@ export function createExperienceFrame(options: FrameOptions) {
           : {
               tabId,
               key,
+              mount: ++mounts,
               binding,
               view,
               load: loader(
@@ -305,6 +313,7 @@ export function createExperienceFrame(options: FrameOptions) {
       page = {
         tabId,
         key: navigationId,
+        mount: ++mounts,
         binding: {
           tabId,
           navigationId,
