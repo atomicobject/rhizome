@@ -146,6 +146,7 @@ Native source-value workspaces include the declared owner's name in `readOnlyRea
 
 ## Review checklist — problems to catch
 
+- **Missed link dependencies.** When narrowing `planOntologySync`, use the resolver's own lookups, including unresolved and ambiguous names. A separate parser or a scan of successful edges can miss a field that starts resolving when a note appears. Keep the full dependency plan when coverage is uncertain. Compare edges and diagnostics with a clean rebuild as a name goes from missing to unique to ambiguous and back. Include aliases and inverse links.
 - **Projection drift**: catalog/field-value rows built from anything other than `NodeProjection.Fields`, or non-deterministic projection output (map iteration order, time-dependent IDs outside the `now` parameter).
 - **Approximate edit spans**: treating a readable projected value as patchable when `ValueRangesExact` is false, or omitting structural/source nodes from a complete discovery pass.
 - **Hand-rolled frontmatter parsing**: code reading `type:`/field values directly from YAML instead of going through the compiled schema + projection — bypasses property-case rules, field sources, and span tracking.

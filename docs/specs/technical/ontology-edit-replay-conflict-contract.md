@@ -31,8 +31,8 @@ Related governing specs, listed as paths instead of wikilinks so this spec does 
 - `pkg/ontology/projection.go` owns `NodeRef`, snapshot parsing, locator resolution, structural fingerprints, byte ranges, field bindings, and collection bindings.
 - `pkg/ontology/body.go` owns node body block projection: narrative, inline field, child section, and collection spans.
 - `pkg/ontology/fixes.go` and `pkg/ontology/node_link.go` emit validation/linkability operations that must replay through the same edit-session path.
-- `pkg/app/web/ontology.go`, `pkg/app/web/ontology_sessions.go`, `pkg/app/web/ontology_diff.go`, and `pkg/app/web/types.go` own the HTTP edit-session contract, canonicalized op snapshots, restored-session behavior, diff payloads, and workspace refresh after commit.
-- Regression anchors are `pkg/ontology/projection_edit_test.go` and the ontology edit-session tests in `pkg/app/web/server_integration_test.go`.
+- `pkg/app/web/ontology.go`, `pkg/app/web/ontology_sessions.go`, `pkg/app/web/ontology_diff.go`, and `pkg/app/web/types_ontology.go` own the HTTP edit-session contract, canonicalized op snapshots, restored-session behavior, diff payloads, and workspace refresh after commit.
+- See `pkg/ontology/projection_edit_identity_test.go` for replay identity, `pkg/app/web/item_edit_target_test.go` for target resolution, and `web/src/components/useOntologyEditSession.test.tsx` for acknowledgements and recovery.
 
 ## Goals
 
@@ -121,7 +121,7 @@ Related governing specs, listed as paths instead of wikilinks so this spec does 
 
 ### Web Edit Sessions
 
-- `/api/ontology/edit-sessions` is the canonical browser write surface for provider capabilities currently supported by ontology edit replay; `/api/ontology/edit` is only a transitional short-lived shim. Formats without compatible structural edit capabilities MUST NOT be routed through this Markdown operation model.
+- Browser workspaces create a session with `POST /api/v1/edit-sessions`, stage further edits with `POST /api/v1/edit-sessions/{id}/stage`, and save with `POST /api/v1/edit-sessions/{id}/commit`. Immediate edits use `POST /api/v1/edits` to commit a batch in a temporary session. Formats without compatible structural edit capabilities MUST NOT be routed through this Markdown operation model.
 - Create and stage responses may return canonical dirty state without revalidating against disk; GET, preview, diff, and commit MUST revalidate against disk.
 - Session creation, recovery, and explicit review responses MUST include the canonical compact operation list and verified original bases needed for recovery. Ordinary stage acknowledgements MAY return only accepted operation IDs, revisions, affected identities, and status.
 - Client-stored snapshots are backup state, not write authority. Restored sessions MUST replay server-side and re-run preview/rebase/conflict detection before committing.
@@ -167,7 +167,7 @@ Related governing specs, listed as paths instead of wikilinks so this spec does 
 - Field and narrative edits preserve unowned markdown.
   verification:: `go test ./pkg/ontology -run 'TestEditSession_SetInlineField_PreservesEmbeddedFormatting|TestEditSession_SetScalarAndLinkFields_CommitPreservesBody|TestEditSession_SetNarrative_CommitRebasesByMatchingNarrativeBlock'`
 - Body-block ownership prevents narrative edits from consuming inline fields, child sections, or collection members.
-  verification:: Inspect `BuildNodeBody` and `resolveNarrativeBlock`; targeted regression coverage belongs in `pkg/ontology/body_test.go` or `pkg/ontology/projection_edit_test.go`.
+  verification:: Inspect `BuildNodeBody` and `resolveNarrativeBlock`. Add regression tests in `pkg/ontology/body_test.go` or `pkg/ontology/projection_edit_narrative_test.go`.
 
 ### US2 - Rebase through unrelated drift but conflict on unsafe drift
 - id:: ^SPEC-0046-US2

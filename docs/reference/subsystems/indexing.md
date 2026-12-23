@@ -157,6 +157,7 @@ Coverage remains bounded: retained-prefix percentiles and interval unions have e
 
 ## Review checklist — problems to catch
 
+- **Skipping unfinished work on restart.** Before reusing a phase's output, identify the durable evidence that all its writes completed. If that evidence is missing, run recovery. Test an interruption between publishing source metadata and publishing dependent rows, then compare symbols and links with a clean rebuild.
 - DB writes outside the writer lane: direct store calls (`Apply*`, `Upsert*`, `Replace*`) from worker goroutines instead of `q.Submit*`.
 - Unbatched per-row queries or autocommit-per-row loops inside flush handlers; N+1 reads where in-memory same-run state already has the answer.
 - New "extra pass" added after the pipeline instead of work integrated into an existing stage (look for second walks over all files/notes, fresh full-table scans post-drain).
