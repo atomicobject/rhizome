@@ -7,18 +7,18 @@ const frontmatterValue = (text, key) =>
   text.match(new RegExp(`^${key}:[ \\t]*['"]?([\\w.-]+)`, 'm'))?.[1];
 
 function parseProducts(vault) {
-  const fm = vault.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
+  const fm = vault.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)/)?.[1] ?? '';
   if (!fm) return [];
   const strip = (s) => s.replace(/\s+#.*$/, '').trim().replace(/^(['"])(.*)\1$/, '$2');
-  const inline = fm.match(/^products:[ \t]*([^\r\n]*)/m)?.[1]?.trim();
+  const inline = fm.match(/^products:[ \t]*([^\r\n]*)/m)?.[1]?.replace(/(^|\s+)#.*$/, '').trim();
   if (inline) {
     if (!inline.startsWith('[') || !inline.endsWith(']')) return [];
     return inline.slice(1, -1).split(',').map(strip).filter(Boolean);
   }
-  const block = fm.match(/^products:[ \t]*\r?\n((?:[ \t]*-[^\r\n]*(?:\r?\n|$))*)/m)?.[1] ?? '';
+  const block = fm.match(/^products:[ \t]*(?:#[^\r\n]*)?\r?\n((?:[ \t]*[-#][^\r\n]*(?:\r?\n|$))*)/m)?.[1] ?? '';
   return block
     .split(/\r?\n/)
-    .filter((s) => s.trim())
+    .filter((s) => /^\s*-/.test(s))
     .map((s) => strip(s.replace(/^\s*-\s*/, '')))
     .filter(Boolean);
 }

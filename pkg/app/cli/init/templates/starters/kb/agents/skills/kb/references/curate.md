@@ -45,6 +45,18 @@ A follow-up with no closing evidence stays `open`, even past due.
 
 ## 2. Supersede Stale or Corrected Claims
 
+### Reconcile each changed proposition
+
+Work within the authorized product and audience. Use the same pass during ingest and standalone curation.
+
+1. **Identify the subject.** Search names, acronyms and former terms across items, Concepts, claims and Assertions. Compare role, product, time and linked neighbors. Reuse a stable ID for a confirmed match and keep the alternate wording discoverable in the evidence. Similar names alone warrant a proposed match. Never fuse distinct products or silently merge Concepts.
+2. **Separate origin from representation.** Match the event, speaker, passage and underlying observation. Reuse equivalent records on replay. A recap, transcript and summary of one meeting share an origin. Preserve each independent observation with its own locator. Never replace the first citation with the last or count a YAML claim and its Markdown counterpart twice.
+3. **Check what changed.** Compare the exact subject, condition, effective interval and authority on both sides. Trace each confirmed decision back to the claims it actually replaces. Retire only a wholly displaced proposition. For a narrower change, preserve the surviving rule and its source, record the exception and flag any ambiguous pairing. A proposal, later recap or observed workaround cannot revoke an agreement. Keep conflicting accounts citable with a challenge or contradiction and state what would settle it.
+4. **Revisit questions in both formats.** Look for an explicit answer to each affected question, including ones buried in earlier source text. Keep a partially answered tension open. Link the evidence and name the remaining condition. Use §1 only when the whole tension is settled. Preserve unanswered conditions, cite a tentative answer as such and identify who can settle it if known. An unanswered question becomes a follow-up only when someone accepts the work.
+5. **Read back both layers.** After verification, follow the affected IDs through related Assertions and Concept links. Apply §6 to displaced Assertions where authorized. Check the old and new summary memberships after refresh. A YAML status change alone cannot retire a Markdown member. Flag any stale summary, missing assertion support or disagreement between layers before reporting success.
+
+### Record a replacement
+
 When newer verified evidence replaces an older `KbClaim`, first upsert the replacement claim (`clm-intake-gap-v2`) with its `provenance` via `kb-graph.mjs apply`, then run `kb-graph.mjs supersede` so the prior claim becomes `status: superseded` and a `predicate: "supersedes"` claim links them:
 
 ```bash
@@ -63,13 +75,13 @@ In multi-product KBs (`products/<slug>/`), keep product-specific records isolate
 
 - Run `node .rhizome/modules/kb/scripts/kb-graph.mjs audit --product <slug>` to catch any `CROSS_PRODUCT_LEAK` where a record in product A references a record belonging exclusively to product B.
 - For bespoke cross-layer curation reads (e.g., joining open tensions, active decisions excluding `draft`/`withdrawn`/`superseded`, and Markdown note bodies), compose an inline `rzm agent code execute <<'JS'` query (`references/inquire.md`).
-- Query active open tensions in GraphQL:
+- This queue lists explicitly open tensions only. For a complete review, also inspect scoped claims without the status filter and Markdown questions (`references/inquire.md`, “Current decisions and open questions”). Review missing or unfamiliar statuses separately. Check pagination and resolving evidence before reporting a count.
 
 ```graphql
 query CurationQueue {
   openTensions: kbClaim(filters: [
     { field: "kind", op: eq, value: "tension" },
-    { field: "status", op: neq, value: "resolved" }
+    { field: "status", op: eq, value: "open" }
   ], first: 50) {
     kbId headline severity status optionGroup products notePath
     subjects { __typename ... on KbEndpoint { kbId } ... on Node { title } }

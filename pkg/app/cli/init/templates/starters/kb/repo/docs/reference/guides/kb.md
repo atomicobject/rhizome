@@ -48,6 +48,7 @@ Ask the `kb` skill to "ingest this transcript" or use the `kb-ingest` skill. Bot
 
 Use the `kb-curate` skill for existing records, the `kb-next` skill for read-only recommendations or the `kb-brief` skill for a grounded brief. All four shortcuts use the same references as `kb`, including:
 
+- **`investigate.md`** — open-ended questions: choosing angles, wide first reads, computation, testing the conclusion and matching depth to the question
 - **`inquire.md`** — cross-layer inquiry with a progressive-disclosure ladder (Areas, then a dense Concept's Neighborhood summaries, then only the delta or member leaves), inline `rzm agent code execute <<'JS'` composition, `inquire.js`, and GraphQL templates
 - **`areas.md`** and **`neighborhoods.md`** — reading and maintaining `Area` regions and the `Neighborhood` quarters inside dense Concepts, plus read-only unfiled and hygiene triage reports
 - **`ingest.md`** — source archiving, parallel transcript extraction, verified curation, summary refresh and replay
@@ -66,6 +67,7 @@ Use the `kb-curate` skill for existing records, the `kb-next` skill for read-onl
 - **Deterministic graph CLI (`kb-graph.mjs`):** `rzm kb kb-graph` or `node .rhizome/modules/kb/scripts/kb-graph.mjs` provides atomic, schema-checked writes (`apply`, `link`, `supersede`) and zero-Rhizome standalone reads/audits (`query`, `traverse`, `cite`, `audit` with `--verify-quotes`, `--packet`, `--emit-judge-packet`).
 - **Quote verifier (`verify-quotes.mjs`):** `rzm kb verify-quotes` or `node .rhizome/modules/kb/scripts/verify-quotes.mjs` verifies (`--strict`) and computes (`--compute --source <src> --locator <loc>`) SHA-256 `quote_hash` across both Markdown `Assertion`s and YAML `KbClaim`s.
 - **Query recipes:** `kb-modeling.yaml` ships 6 modeling recipes (`kb-workflow-trace`, `kb-hypothesis-lineage`, `kb-component-checks`, `kb-behavior-trace`, `kb-invariant-coverage`, `kb-thin-ice`) beside 5 Markdown spine recipes in `kb.yaml` (`kb-claim-to-source`, `kb-reverse-impact`, `kb-concept-evidence`, `kb-artifact-evidence`, `kb-model-to-evidence`).
+- **Inquiry commands (`.rhizome/modules/kb/scripts/reads/`):** `survey.js` searches claims and assertions from several angles at once. `trace.js` follows one record to its claims, corrections, rules, checks and original passages. `passages.js` opens the words behind chosen records. Agents can import the same functions from `lib/evidence.mjs` and combine them in code mode. These are team reads and refuse a client audience.
 - **Code-mode read scripts (`.rhizome/modules/kb/scripts/reads/`):** `inquire.js`, `thin-ice.js`, `workflow-audit.js`, `behavior-audit.js`, and `invariant-coverage.js` accept `kbProducts` (and `products`) and report `recallMode` and truncation explicitly. `areas.js` returns live Area facts, and `neighborhoods.js` returns one Concept's neighborhood summaries with freshness flags and its unassigned pool.
 
 ## Neighborhoods and Triage (Dense Concepts and Unfiled Claims)

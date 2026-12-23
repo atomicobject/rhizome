@@ -17,10 +17,11 @@ Markdown spine traversal recipes in `kb.yaml`: `kb-claim-to-source`, `kb-reverse
 
 ## Code-Mode Read Scripts (`.rhizome/modules/kb/scripts/reads/`)
 
-**Scripts vs. inline code mode:** Use deterministic scripts (`thin-ice.js`, `workflow-audit.js`, `behavior-audit.js`, `invariant-coverage.js`, `kb-graph.mjs`) for repeatable audits and validated writes. Compose a short inline `rzm agent code execute <<'JS'` program (`inquire.md`) for bespoke cross-layer questions instead of chaining sequential reads.
+**Scripts vs. inline code mode:** Use scripts for targeted reads whose shape is fixed (`survey.js`, `trace.js`, `passages.js`), repeatable audits (`thin-ice.js`, `workflow-audit.js`, `behavior-audit.js`, `invariant-coverage.js`) and validated writes (`kb-graph.mjs`). Compose a short inline `rzm agent code execute <<'JS'` program (`inquire.md`) for bespoke cross-layer questions instead of chaining sequential reads.
 
 Run with `rzm agent code execute [--session-id <id>] --input '<json>' < .rhizome/modules/kb/scripts/reads/<name>.js` (omit `--session-id` for 1–2 read calls):
 
+- `survey.js`, `trace.js`, `passages.js` — search from several angles, follow one record, open original passages. Inputs are in `SKILL.md`. Inline code can import the same functions from `lib/evidence.mjs` (`inquire.md` §1).
 - `inquire.js` — quick cross-layer survey across the 6 YAML `RECORD` roots, 4 Markdown spine roots, and Tier 2 `KbGraphRecord` types (semantic-first by default, compact deduplicated `hits`, optional `includeBody`, explicit `recallMode` and `truncated`).
 - `thin-ice.js` — deterministic thin-ice sweep + bounded `JudgePacket` builder.
 - `workflow-audit.js` — ordered swimlanes, actor handoffs, ungrounded/contested steps, non-monotonic ordering.
