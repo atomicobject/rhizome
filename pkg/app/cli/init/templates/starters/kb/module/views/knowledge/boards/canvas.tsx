@@ -250,6 +250,12 @@ export function Canvas({
 
   useLayoutEffect(() => show(FITTED), [resetKey, show]);
 
+  // A phone's column has no zoom to come back to, and an animation aimed at another width lands now.
+  useLayoutEffect(() => {
+    if (native) show(FITTED);
+    else if (cancelAnim.current) show(goal.current);
+  }, [native, frame.w, world.w, show]);
+
   // Once a held board fits its frame, narrowing the frame again must not bring its columns back.
   useLayoutEffect(() => {
     if (view.held !== null && settled.held === null && !native && shown) show(settled);

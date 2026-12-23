@@ -158,6 +158,48 @@ test("Boards never zooms out on a zoom in after the window narrows", async ({ pa
   await expect.poll(async () => (await box()).width).toBeGreaterThanOrEqual(before - 1);
 });
 
+test("Boards opens at the fit after a phone's width, whatever width it returns to", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 700 });
+  await page.goto(area("explore"));
+  const { view, world, box, frame } = boards(page);
+  await expect(world).toBeVisible();
+
+  for (const phone of [390, 620]) {
+    await page.setViewportSize({ width: 1400, height: 700 });
+    await view.getByRole("button", { name: "Zoom in" }).click();
+    await expect.poll(async () => (await box()).width).toBeGreaterThan((await frame()).width);
+    await page.setViewportSize({ width: phone, height: 700 });
+    await expect(view.locator(".kbb-stage[data-native]")).toBeVisible();
+    await page.setViewportSize({ width: 1000, height: 700 });
+    await expect(view.locator(".kbb-stage[data-native]")).toHaveCount(0);
+    await expect
+      .poll(async () => Math.abs((await box()).width - ((await frame()).width - 24)))
+      .toBeLessThan(2);
+  }
+});
+
+test("Boards finishes a zoom at once when the window's width changes under it", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto(area("explore"));
+  const { view, world, box, frame } = boards(page);
+  await expect(world).toBeVisible();
+  // No animation frame ever arrives, so the zoom stays in flight until something ends it.
+  await view.locator("body").evaluate(() => {
+    window.requestAnimationFrame = () => 1;
+  });
+  const fit = (await box()).width;
+  await view.getByRole("button", { name: "Zoom out" }).click();
+  expect((await box()).width).toBeCloseTo(fit, 0);
+  await page.setViewportSize({ width: 1180, height: 950 });
+  await expect
+    .poll(async () => (await box()).width / ((await frame()).width - 24))
+    .toBeCloseTo(1 / 1.4, 2);
+});
+
 test("Boards keeps its columns and scale when only the window's height changes", async ({
   page,
 }) => {
