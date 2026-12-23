@@ -258,6 +258,22 @@ export function useChatAgent(session?: Pick<AgentSession, "harness"> | null) {
 
       return Boolean(harness && saved && harness !== saved.harness);
     },
+    /**
+     * Whether a message can use the chat the server just opened with `harness`,
+     * read after `saved`. When this window shows another agent, the server's
+     * choice settles it, since another window may have changed that choice.
+     * Only a choice made since the chat opened is worth opening another for.
+     */
+    canUseNewChat: async (harness: AgentSession["harness"]) => {
+      const shown = currentChoice(queryClient.getQueryData<AgentSettingsResponse>(key) ?? response);
+
+      if (!shown || shown.harness === harness) return true;
+      const { data, error } = await query.refetch();
+
+      if (error) throw error;
+
+      return data?.resolved.harness === harness;
+    },
     recheck: () => recheck.mutate(),
     refreshModels: async () => {
       const current = queryClient.getQueryData<AgentSettingsResponse>(key);

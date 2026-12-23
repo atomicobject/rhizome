@@ -465,6 +465,18 @@ describe("Chat in the right pane", () => {
       },
     });
 
+    const chosen: AgentSettingsResponse = {
+      ...both,
+      settings: {
+        harness: "claude",
+        harnesses: {
+          ...both.settings.harnesses,
+          claude: { model: "opus", permissionMode: "approval-required" },
+        },
+      },
+      resolved: { harness: "claude", model: "opus", reason: "configured" },
+    };
+
     const opening = deferredReply<AgentSessionResponse>();
     const claudeChat = session({ id: "claude-chat", harness: "claude" });
     let creates = 0;
@@ -474,16 +486,10 @@ describe("Chat in the right pane", () => {
       .on("POST", "/api/agent/sessions", () =>
         creates++ === 0 ? opening.promise : jsonReply({ session: claudeChat }),
       )
-      .json("PUT", "/api/agent/settings", {
-        ...both,
-        settings: {
-          harness: "claude",
-          harnesses: {
-            ...both.settings.harnesses,
-            claude: { model: "opus", permissionMode: "approval-required" },
-          },
-        },
-        resolved: { harness: "claude", model: "opus", reason: "configured" },
+      .on("PUT", "/api/agent/settings", () => {
+        http.json("GET", "/api/agent/settings", chosen);
+
+        return jsonReply(chosen);
       })
       .json("GET", "/api/agent/sessions/claude-chat", {
         session: claudeChat,

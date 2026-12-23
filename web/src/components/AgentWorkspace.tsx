@@ -390,9 +390,12 @@ export function AgentWorkspace({
 
         upsertListedSession(queryClient, created.session);
 
+        if (!(await agent.saved())) return;
+        const usable = await agent.canUseNewChat(created.session.harness);
+
         if (!(await agent.saved()) || !live()) return;
 
-        if (!agent.startsNewChat(created.session.harness)) sessionID = created.session.id;
+        if (usable) sessionID = created.session.id;
         else submission = retargetChatSubmission(rootKey, submission);
       }
 
