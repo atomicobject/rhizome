@@ -25,14 +25,14 @@ func TestGuideListsDeclaredTypeAliases(t *testing.T) {
 
 func TestGuideAuthorsTheTypeSpellingSelectorsRequire(t *testing.T) {
 	for _, tc := range []struct{ name, selectors, admit, want string }{
-		{"selector requires the alias", `matches:["sources/_raw AND type:raw-transcript"]`, "", "raw-transcript"},
+		{"selector requires the alias", `matches:["sources/_raw AND type:raw-transcript"]`, "", `"raw-transcript"`},
 		{"a path also selects", `paths:["raw/*.md"], matches:["type:raw-transcript"]`, "", "RawTranscript"},
 		{"selector accepts either name", `matches:["type:RawTranscript OR type:raw-transcript"]`, "", "RawTranscript"},
 		{"selector excludes the alias", `matches:["raw AND NOT type:raw-transcript"]`, "", "RawTranscript"},
-		{"admission requires the alias", `paths:["raw/*.md"]`, `@admit(matches:["type:raw-transcript"])`, "raw-transcript"},
-		{"admission narrows the selectors", `matches:["type:transcript OR type:raw-transcript"]`, `@admit(matches:["type:transcript"])`, "transcript"},
-		{"selector ignores link brackets, YAML needs quotes", `matches:["type:Meeting"]`, "", `"[[Meeting]]"`},
-		{"selector accepts either alias", `matches:["type:raw-transcript OR type:transcript"]`, "", "raw-transcript"},
+		{"admission requires the alias", `paths:["raw/*.md"]`, `@admit(matches:["type:raw-transcript"])`, `"raw-transcript"`},
+		{"admission narrows the selectors", `matches:["type:transcript OR type:raw-transcript"]`, `@admit(matches:["type:transcript"])`, `"transcript"`},
+		{"selector ignores link brackets", `matches:["type:Meeting"]`, "", `"[[Meeting]]"`},
+		{"selector accepts either alias", `matches:["type:raw-transcript OR type:transcript"]`, "", `"raw-transcript"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			schema := testCustomSchema(t, `type RawTranscript @node(`+tc.selectors+`, declaredTypes:["raw-transcript", "transcript", "[[Meeting]]"])`+tc.admit+` {title:String}`)

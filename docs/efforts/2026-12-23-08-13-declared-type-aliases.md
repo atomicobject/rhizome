@@ -80,6 +80,7 @@ Declared aliases accepted beside the canonical name, with selectors still requir
 | 4 | Astra 6.3 high | `b50b04555` | CHANGES | 3 guide findings fixed by replacing the inference. |
 | 5 | Astra 6.3 high | `de4247846` | CHANGES | 2 guide findings declined and documented: an alias whose case differs from a quoted selector, and a selector and `@admit` that exclude each other by path. |
 | 6 | Greptile | `28dd26129` | 4/5 | 1 finding fixed: `schemadoc` may import only the schema package and the standard library, so the guide quotes aliases without the YAML package. |
+| 7 | Greptile | `a778a3a6f` | 5/5 | 1 comment fixed: the guide quotes every alias, so YAML keywords such as `null` stay text. |
 
 ## Deviations
 

@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
 )
 
 type guideType struct {
@@ -37,13 +36,11 @@ type guideType struct {
 
 func authoredType(noteType *ontoschema.NoteType) string {
 	name := noteType.AuthoredTypeName()
-	// YAML reads an alias such as [[Raw Transcript]] or #raw as something else unless quoted.
-	if strings.ContainsFunc(name, func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' && r != '_'
-	}) {
-		return strconv.Quote(name)
+	if name == noteType.Name {
+		return name
 	}
-	return name
+	// Unquoted, YAML reads an alias such as [[Raw Transcript]] or null as another kind of value.
+	return strconv.Quote(name)
 }
 
 func selectTypes(schema *ontoschema.Schema, requested []string) ([]string, []string, error) {
