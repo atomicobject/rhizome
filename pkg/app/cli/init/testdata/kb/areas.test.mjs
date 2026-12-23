@@ -734,21 +734,21 @@ async function inVault(files, fn) {
 
 test('evolve creates a tree with no areas yet, and the same batch again writes nothing without a reindex', async () => {
   const batch = { areas: [
-    { area: 'areas/sub/area-child.md', title: 'Child: "one"', parent: NEW, addConcepts: ['concepts/c1.md', '[[concepts/c2]]'], addDomains: ['#domain/x'], audience: 'team' },
+    { area: 'areas/area-child.md', title: 'Child: "one"', parent: NEW, addConcepts: ['concepts/c1.md', '[[concepts/c2]]'], addDomains: ['#domain/x'], audience: 'team' },
     { area: NEW, title: 'New' },
   ] };
   const files = Object.fromEntries(Object.entries(TREE).filter(([p]) => !p.startsWith('areas/')));
   await inVault(files, async ({ run, read, snapshot }) => {
     const done = await run(batch);
-    assert.deepEqual(done, { ok: true, created: ['areas/sub/area-child.md', NEW], updated: [], merged: [], refresh: ['areas/sub/area-child.md', NEW] });
-    assert.equal(read('areas/sub/area-child.md'), '---\nid: area-child\ntitle: "Child: \\"one\\""\nparent: "[[areas/area-new]]"\nconcepts:\n  - "[[concepts/c1]]"\n  - "[[concepts/c2]]"\ndomains:\n  - "domain/x"\naudience: team\n---\n## Summary\n\n## Findings\n');
+    assert.deepEqual(done, { ok: true, created: ['areas/area-child.md', NEW], updated: [], merged: [], refresh: ['areas/area-child.md', NEW] });
+    assert.equal(read('areas/area-child.md'), '---\nid: area-child\ntitle: "Child: \\"one\\""\nparent: "[[areas/area-new]]"\nconcepts:\n  - "[[concepts/c1]]"\n  - "[[concepts/c2]]"\ndomains:\n  - "domain/x"\naudience: team\n---\n## Summary\n\n## Findings\n');
     const before = snapshot();
     const again = await run(batch);
     assert.deepEqual([again.ok, again.created, again.updated, again.merged], [true, [], [], []]);
     assert.deepEqual(snapshot(), before);
     // The next batch builds on files the index has never seen.
-    const next = await run({ areas: [{ area: 'areas/sub/area-child.md', removeConcepts: ['concepts/c2.md'] }, { area: NEW, addConcepts: ['concepts/c2.md'] }] });
-    assert.deepEqual(next.updated.sort(), [NEW, 'areas/sub/area-child.md']);
+    const next = await run({ areas: [{ area: 'areas/area-child.md', removeConcepts: ['concepts/c2.md'] }, { area: NEW, addConcepts: ['concepts/c2.md'] }] });
+    assert.deepEqual(next.updated.sort(), ['areas/area-child.md', NEW]);
   });
 });
 
@@ -945,7 +945,9 @@ test('evolve refuses a batch whole, naming every problem, and writes nothing', a
     ['nothing in it', create({ addConcepts: [] }), /needs at least one concept, domain or child area/],
     ['a concept has the name', create({ area: 'areas/area-taken.md' }), /shares its file name with concepts\/area-taken\.md/],
     ['an alias has the name', create(), /areas\/area-new\.md: its file name is an alias of docs\/plan\.md/, { files: { 'docs/plan.md': '---\naliases: [Area-New]\n---\n' } }],
-    ['another area has the name', create({ area: 'areas/x/area-left.md' }), /shares its file name with areas\/area-left\.md/],
+    ['a new area in a folder', create({ area: 'areas/vendor/area-new.md' }), /a new area goes directly under areas\//],
+    ['another area has the name', create(), /shares its file name with areas\/x\/area-new\.md/, { files: { 'areas/x/area-new.md': note('area-new') } }],
+    ['any other note has the name', create(), /shares its file name with docs\/Area-New\.md/, { files: { 'docs/Area-New.md': '# New\n' } }],
     ['missing concept', create({ addConcepts: ['concepts/nope.md'] }), /no Concept note at concepts\/nope\.md/],
     ['not a concept', create({ addConcepts: ['assertions/a-1.md'] }), /is not a concept path/],
     ['bad tag', create({ addDomains: ['two words'] }), /"two words" is not a tag/],

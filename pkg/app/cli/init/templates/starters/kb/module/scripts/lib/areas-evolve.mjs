@@ -266,13 +266,14 @@ export async function planEvolve(root, gql, batch) {
       if (idx.byPath.has(path.slice(0, -3).toLowerCase())) { bad(`${path}: exists but is not a readable Area note`); continue; }
       const stem = posix.basename(path, '.md');
       if (!NEW_STEM.test(stem)) bad(`${path}: a new area's file name must be area-<slug>.md in lowercase letters, digits and hyphens`);
+      // Rhizome ignores folders such as `vendor` and `build` by default, so an area in one is never seen.
+      if (posix.dirname(path) !== 'areas') bad(`${path}: a new area goes directly under areas/; its parent field, not a folder, places it in the tree`);
       const sameStem = idx.byStem.get(stemOf(path)) ?? [];
       // A bare link falls back to an alias only while no file has the name.
       const aliased = sameStem.length ? [] : idx.byAlias.get(stemOf(path)) ?? [];
       if (aliased.length) bad(`${path}: its file name is an alias of ${aliased.join(', ')}, so links to that note would point here instead; pick another name`);
-      const clash = sameStem.filter((p) => AREA_PATH.test(p) || TARGET_KIND.concept.re.test(p));
       const twin = created.find((a) => stemOf(a.path) === stemOf(path));
-      if (clash.length || twin) bad(`${path}: shares its file name with ${twin?.path ?? clash.join(', ')}, which makes links to either ambiguous`);
+      if (sameStem.length || twin) bad(`${path}: shares its file name with ${twin?.path ?? sameStem.join(', ')}, which makes links to either ambiguous`);
       if (!isText(op.title)) bad(`${path}: a new area needs a title`);
       area = { path, file: null, title: null, parent: null, concepts: [], domains: [], products: [], audience: 'client', summary: null, patches: 0, before: null };
       areas.set(path, area);

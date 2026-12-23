@@ -77,6 +77,7 @@ A person ingests sources and finds a current map of the KB, without setting up A
 | 5 | Codex GPT-6.3 Astra (xhigh) | `fc948da68` | `CHANGES` | Round 4 cases confirmed. Three findings, all fixed. Merges kept finding new ways to lose something because they tried to prove a deletion safe. They now delete only a note in the exact shape `evolve` and `apply` write, and only when no other file mentions its name. A restricted claim linked anywhere in a client area counts, not only in its findings. |
 | 6 | Codex GPT-6.3 Astra (xhigh) | `eba8215e7` | `CHANGES` | Round 5 cases confirmed. Four findings, all fixed: a frontmatter comment after an apostrophe, comments dropped from notes that stay, relative links to restricted claims in a new summary, and a weekly run repeated for a link only a person can fix. `apply` also keeps underlined sections, a fault it already had on `main`. |
 | 7 | Codex GPT-6.3 Astra (xhigh) | `9b99fc5ca` | `CHANGES` | Round 6 cases confirmed. Three findings, all fixed: quoted words lost from a moved comment, a product label lost when merging inside a product folder, and a weekly run still repeated for two shapes of restricted link outside the agent's text. |
+| 8 | Codex GPT-6.3 Astra (xhigh) | `bf80cf6e1` | `CHANGES` | Round 7 cases confirmed. One blocker, fixed: an area created in a folder Rhizome ignores, such as `areas/vendor/`, was never indexed and restarted the weekly run. New areas now go directly under `areas/`. A new area also cannot take any existing note's file name. |
 
 ## Deviations
 
