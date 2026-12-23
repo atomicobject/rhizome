@@ -6,6 +6,11 @@ import { recordFragments } from "./workspaceView";
 
 const notePath = "notes/meetings/sprint-planning.md";
 
+const fixture = new URL(
+  `../../../testdata/integration/python-app/vault/${notePath}`,
+  import.meta.url,
+);
+
 const target = "Follow up on dashboard rollout";
 
 const sibling = "Check release plan";
@@ -28,7 +33,11 @@ const test = base.extend<{ note: Note }>({
     const file = path.join(status.vaultPath, notePath);
     const original = readFileSync(file, "utf8");
     const earlier = `- [ ] ${sibling} #editable-action-item\n  status:: open\n`;
-    const source = original.replace(`- [ ] ${target}`, earlier + `- [ ] ${target}`);
+
+    const source = readFileSync(fixture, "utf8").replace(
+      `- [ ] ${target}`,
+      earlier + `- [ ] ${target}`,
+    );
 
     // Equal-length rows put the sibling exactly where the target was clicked.
     const inserted = source.replace(
@@ -72,6 +81,8 @@ const markDone = (page: Page) => page.getByRole("button", { name: /Mark done/ })
 const reopen = (page: Page) => page.getByRole("button", { name: /Reopen/ });
 
 const save = (page: Page) => page.getByRole("button", { name: "Save", exact: true });
+
+const reloadAlert = (page: Page) => page.getByRole("alert").filter({ hasText: /reload/i });
 
 async function clickAndWait(button: Locator, endpoint: string) {
   const [response] = await Promise.all([button.page().waitForResponse(endpoint), button.click()]);
@@ -117,7 +128,7 @@ async function insertOnClick(page: Page, note: Note, endpoint: string) {
   );
   const response = await clickAndWait(markDone(page), endpoint);
   expect(response.ok()).toBe(false);
-  await expect(page.getByRole("alert").filter({ hasText: /reload/i })).toBeVisible();
+  await expect(reloadAlert(page)).toBeVisible();
   expect(readFileSync(note.file, "utf8")).toBe(note.inserted);
 }
 
@@ -187,6 +198,8 @@ for (const source of ["unchanged", "stale"]) {
 
       if (source === "stale") writeFileSync(note.file, note.inserted);
     });
+
+    if (source === "stale") await expect(reloadAlert(page)).toBeVisible();
     const expected = source === "stale" ? note.targetDoneAfterInsert : note.bothDone;
     await saveAndCheck(page, note.file, expected);
   });
