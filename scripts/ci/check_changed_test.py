@@ -68,7 +68,7 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(list(steps), ["secrets", "web"])
         self.assertEqual(
             steps["web"],
-            ("make", "web-generate", "web-lint", "web-typecheck", "web-typecheck-node", "web-test"),
+            ("make", "-k", "web-generate", "web-lint", "web-typecheck", "web-typecheck-node", "web-test"),
         )
 
     def test_web_state_machine_change_adds_web_models(self):
@@ -201,6 +201,16 @@ class GitDiscoveryTest(unittest.TestCase):
             new.mkdir()
             (new / "go.mod").write_text("module new\n")
             self.assertEqual(cc.cloudproto_modules(tmp), ["tools/cloudproto/aws/kept", "tools/cloudproto/aws/new"])
+
+    def test_a_failed_step_does_not_stop_the_ones_after_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def step(name, code):
+                script = f"open({name!r}, 'w').close(); raise SystemExit({code})"
+                return cc.Step(name, (sys.executable, "-c", script), cwd=tmp)
+
+            failed = cc.run_steps([step("a", 1), step("b", 0), step("c", 2)])
+            self.assertEqual(failed, ["a", "c"])
+            self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()), ["a", "b", "c"])
 
 
 if __name__ == "__main__":
