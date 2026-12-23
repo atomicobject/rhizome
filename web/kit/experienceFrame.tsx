@@ -29,6 +29,7 @@ import {
   type ViewMessage,
 } from "../src/lib/customViewMessages";
 import { isViewParamValues, readViewParams, viewParamsIdentity } from "../src/views/params";
+import { showDirectReadPage } from "../src/query/indexHold";
 import { frameGeneration, type FrameGeneration } from "./generation";
 import {
   PageActiveContext,
@@ -77,6 +78,8 @@ type LocationFields = {
   generation?: unknown;
   revision?: unknown;
 };
+
+const pageId = ({ tabId, key }: Page) => `${tabId} ${key}`;
 
 type FrameState = { pages: readonly Page[]; activeTabId: string | null; suspended: boolean };
 
@@ -193,6 +196,7 @@ export function createExperienceFrame(options: FrameOptions) {
     state = next;
     const active = next.pages.find((page) => page.tabId === next.activeTabId);
     setActivePageBinding(active?.binding ?? null);
+    showDirectReadPage(active ? pageId(active) : "", next.pages.map(pageId));
 
     for (const listener of listeners) listener();
   };

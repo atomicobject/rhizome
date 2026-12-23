@@ -1,11 +1,17 @@
 import { QueryClient, QueryObserver, useQuery } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { HOLD_POLL_MS, holdIndexQueries, observeIndexEvent } from "../src/query/indexHold";
-import { jsonReply, withFakeFetch } from "../src/test/fakeFetch";
+import {
+  HOLD_POLL_MS,
+  holdIndexQueries,
+  observeIndexEvent,
+  showDirectReadPage,
+} from "../src/query/indexHold";
+import { graphQLRequestBody, jsonReply, withFakeFetch } from "../src/test/fakeFetch";
 import { graphql } from "./index";
+import { readNodes } from "./read-nodes";
 import { ViewRoot } from "./viewRoot";
 
 const http = withFakeFetch();
@@ -21,8 +27,11 @@ beforeEach(() => {
   ready = false;
   reads = 0;
   client = holdIndexQueries(new QueryClient());
+  showDirectReadPage("", []);
   http.on("GET", "/api/v1/status", () => jsonReply({}));
-  http.on("POST", "/api/v1/graphql", () => {
+  http.on("POST", "/api/v1/graphql", (request) => {
+    if (graphQLRequestBody(request).query?.includes("missing"))
+      return jsonReply({ errors: [{ message: "no such field" }] });
     reads += 1;
 
     return ready
@@ -45,8 +54,6 @@ async function publish() {
   await settle();
 }
 
-// Whether a direct read has answered is kept for the page's life, so this test
-// comes before any other lets one answer.
 it("covers a view that reads in an effect until it has something to show", async () => {
   function Specs() {
     const [specs, setSpecs] = useState<string>();
@@ -86,27 +93,96 @@ it("leaves content usable while a direct read refreshes it", async () => {
   expect(screen.queryByTestId("indexing-display")).toBeNull();
 });
 
-it("does not fail a query's direct read that nothing awaits yet", async () => {
-  const failed = vi.fn();
-  process.on("unhandledRejection", failed);
+it("waits for the page on screen only", async () => {
+  function Specs() {
+    const [specs, setSpecs] = useState<string>();
+    useEffect(() => void readSpecs().then(setSpecs), []);
 
-  const queryFn = async () => {
-    const [first, second] = [readSpecs(), readSpecs()];
+    return <p>{specs ?? "loading"}</p>;
+  }
 
-    return [await first, await second];
+  const cover = () => screen.queryByTestId("indexing-display");
+
+  const show = async (page: string, content: ReactElement) => {
+    showDirectReadPage(page, ["first", "help", "second"]);
+    view.rerender(<ViewRoot queryClient={client}>{content}</ViewRoot>);
+    await settle(1_000);
   };
 
-  const observer = new QueryObserver(client, { queryKey: ["specs"], queryFn });
-  const close = observer.subscribe(() => undefined);
-  await settle(100);
+  const view = render(<ViewRoot queryClient={client}>{null}</ViewRoot>);
+  await show("first", <Specs key="first" />);
+  expect(cover()).toBeVisible();
+  await show("help", <button>Help</button>);
+  expect(cover()).toBeNull();
   await publish();
-  expect(observer.getCurrentResult().data).toEqual(["42 specs", "42 specs"]);
-  vi.useRealTimers();
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  process.off("unhandledRejection", failed);
-  expect(failed).not.toHaveBeenCalled();
+  ready = false;
+  await show("second", <Specs key="second" />);
+  expect(cover()).toBeVisible();
+  await publish();
+  expect(cover()).toBeNull();
+});
+
+it("shows a failure beside a held direct read, which then ends", async () => {
+  function Page() {
+    const { error } = useQuery({
+      queryKey: ["specs"],
+      retry: false,
+      queryFn: () => Promise.all([readSpecs(), graphql("{ missing }")]),
+    });
+
+    return <p>{error?.message ?? "loading"}</p>;
+  }
+
+  render(
+    <ViewRoot queryClient={client}>
+      <Page />
+    </ViewRoot>,
+  );
+  await settle(1_000);
+  expect(screen.getByText("no such field")).toBeVisible();
+  expect(screen.queryByTestId("indexing-display")).toBeNull();
+  await settle(3 * HOLD_POLL_MS);
+  expect(reads).toBe(1);
+});
+
+it("stops a held direct read when its own signal aborts", async () => {
+  const own = new AbortController();
+
+  const observer = new QueryObserver(client, {
+    queryKey: ["nodes"],
+    retry: false,
+    queryFn: () => readNodes(["a.md"], "path", { signal: own.signal }),
+  });
+
+  const close = observer.subscribe(() => undefined);
+  await settle();
+  own.abort();
+  await settle();
+  expect(observer.getCurrentResult().fetchStatus).toBe("idle");
   close();
 });
+
+// Vitest fails the run on an unhandled rejection.
+it.each(["publishes", "closes"])(
+  "leaves no unhandled failure when a query awaits held reads in turn and %s",
+  async (end) => {
+    const queryFn = async () => {
+      const [first, second] = [graphql("{ specs }"), graphql("{ specs }")];
+
+      return [await first, await second];
+    };
+
+    const observer = new QueryObserver(client, { queryKey: ["specs"], queryFn });
+    const close = observer.subscribe(() => undefined);
+    await settle(100);
+
+    if (end === "closes") close();
+    await publish();
+    expect(reads).toBe(end === "closes" ? 2 : 4);
+    expect(observer.getCurrentResult().isSuccess).toBe(end === "publishes");
+    close();
+  },
+);
 
 it.each(["before", "after"])(
   "stops a direct read whose query's page closed %s the refusal",
