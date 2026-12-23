@@ -7,6 +7,7 @@ import { isCallable, isString } from "../api/parse";
 import { isValidationSnapshotQuery, queryKeys } from "../api/queryKeys";
 import { recordReconnect } from "../diagnostics/clientMetrics";
 import { trackRefresh } from "../diagnostics/refreshChurn";
+import { observeIndexEvent } from "./indexHold";
 import {
   initialState,
   step,
@@ -21,6 +22,7 @@ import {
   VALIDATION_EVENTS,
   VAULT_EVENTS,
   publishVaultEvent,
+  type VaultEvent,
 } from "./vaultEvents";
 
 // The global graph response is multi-megabyte and re-laid out on arrival, so a
@@ -37,6 +39,11 @@ const INDEX_INVALIDATE_WINDOW_MS = 750;
 const TIMER_DELAY_MS: Record<Timer, number> = {
   indexWindow: INDEX_INVALIDATE_WINDOW_MS,
   graphRefresh: GLOBAL_GRAPH_INVALIDATE_DELAY_MS,
+};
+
+const announce = (event: VaultEvent) => {
+  observeIndexEvent(event);
+  publishVaultEvent(event);
 };
 
 const isGlobalGraphQuery = (query: { queryKey: QueryKey }) =>
@@ -134,7 +141,7 @@ export function VaultInvalidationBridge() {
           }
 
           void queryClient.invalidateQueries({ queryKey: queryKeys.all });
-          publishVaultEvent({ event: STREAM_RECONNECTED_EVENT });
+          announce({ event: STREAM_RECONNECTED_EVENT });
           break;
         case "startTimer":
           timers.set(
@@ -192,7 +199,7 @@ export function VaultInvalidationBridge() {
       // Framed custom views open no stream of their own; their frames forward these.
       for (const event of VAULT_EVENTS) {
         source.addEventListener(event, ({ data }: MessageEvent) =>
-          publishVaultEvent(isString(data) && data ? { event, data } : { event }),
+          announce(isString(data) && data ? { event, data } : { event }),
         );
       }
     });

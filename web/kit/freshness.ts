@@ -16,6 +16,7 @@ import { openReconnectingEventSource } from "../src/api/eventStream";
 import { isJsonObject, isString } from "../src/api/parse";
 import { isValidationSnapshotQuery, queryKeys } from "../src/api/queryKeys";
 import { GENERATION_MESSAGE, VAULT_EVENT_MESSAGE } from "../src/lib/customViewMessages";
+import { observeIndexEvent } from "../src/query/indexHold";
 import {
   INDEX_EVENTS,
   STREAM_RECONNECTED_EVENT,
@@ -215,6 +216,9 @@ export function connectFreshness(queryClient: QueryClient, options: FreshnessOpt
 
   const handle = (message: FreshnessEvent) => {
     const { event, data } = message;
+
+    // Progress says nothing about any generation or data.
+    if (observeIndexEvent(message)) return;
 
     if (!options.hosted && (event === VIEW_PREFERENCES_EVENT || event === STREAM_RECONNECTED_EVENT))
       publishVaultEvent({ event, data });

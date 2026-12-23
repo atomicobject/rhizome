@@ -22,6 +22,7 @@ import {
 } from "./ConfiguredTableCellHelpers";
 import { relationDisplayValue } from "./ConfiguredTableCellReadOnly";
 import { useReturnFocusOnClose } from "./focusManagement";
+import { BESIDE_PAGE } from "../query/indexHold";
 
 /**
  * Shows the relation as links and edits it on request. A list relation edits
@@ -73,6 +74,7 @@ export function NodeEditableCell({
       (editing || (!resolved && cellValues(value).length > 0)) &&
       Boolean(viewID) &&
       embeddedCandidates.length === 0,
+    options: { meta: BESIDE_PAGE },
   });
 
   // Only the first load blocks the control; refetches keep the current list.

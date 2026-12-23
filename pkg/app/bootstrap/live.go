@@ -20,10 +20,12 @@ import (
 	"time"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
+	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	"github.com/atomicobject/rhizome/pkg/app/runtimeview"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	embsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 	"github.com/atomicobject/rhizome/pkg/embedindex"
+	"github.com/atomicobject/rhizome/pkg/indexprogress"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/search/semantic"
@@ -80,6 +82,7 @@ type LiveRuntime struct {
 	watcherTickInterval    time.Duration
 
 	globalEventSink atomic.Value // stores GlobalEventSink
+	indexProgress   *indexprogress.Tracker
 
 	// Capability channels (closed when ready)
 	searchReady         chan struct{}
@@ -337,6 +340,9 @@ func NewLiveRuntime(ctx context.Context, opts LiveOptions) (*LiveRuntime, error)
 	rt.ownershipVaultDef.Store(&vaultDef)
 	rt.VaultPath = vaultDef.BasePath()
 	rt.liveHealth = newLiveHealthTracker(rt.VaultPath)
+	rt.indexProgress = indexprogress.NewTracker(func(snapshot indexprogress.Snapshot) {
+		rt.PublishGlobalEvent(appruntime.GlobalEventIndexProgress, snapshot)
+	})
 	rt.resolvedConfig.Store(&resolved)
 	rt.configGeneration.advance(rt.VaultPath)
 	rt.LocalCfg = resolved.Local

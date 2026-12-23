@@ -8,6 +8,7 @@ import (
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap/lane"
+	"github.com/atomicobject/rhizome/pkg/indexprogress"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 
@@ -77,6 +78,7 @@ type unifiedSemanticWatcher struct {
 	codeSyncer          *embedindex.Syncer
 	lane                lane.Lane
 	health              *liveHealthTracker
+	progress            *indexprogress.Tracker
 	debug               bool
 	opts                UnifiedSemanticWatcherOptions
 
@@ -154,6 +156,7 @@ type WatcherDeps struct {
 	// the watcher observes changes but performs no indexing work.
 	Lane         lane.Lane
 	Health       *liveHealthTracker
+	Progress     *indexprogress.Tracker
 	Options      *UnifiedSemanticWatcherOptions
 	PublishEvent func(kind string, data any)
 	// OnConfigurationChanged publishes one validated ownership/configuration replacement.
@@ -204,6 +207,7 @@ func StartUnifiedSemanticWatcher(ctx context.Context, vaultPath string, deps Wat
 		codeSyncer:             deps.CodeSyncer,
 		lane:                   deps.Lane,
 		health:                 deps.Health,
+		progress:               deps.Progress,
 		debug:                  debug,
 		opts:                   opts,
 		publishEvent:           deps.PublishEvent,

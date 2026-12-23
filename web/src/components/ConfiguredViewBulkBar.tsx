@@ -26,6 +26,7 @@ import {
 } from "./ConfiguredTableCellHelpers";
 import { fieldCapability } from "./ConfiguredViewModel";
 import { rowTarget } from "./nativeCitation";
+import { BESIDE_PAGE } from "../query/indexHold";
 
 type Props = {
   rows: ViewTableRow[];
@@ -228,6 +229,7 @@ function AddLink({
         signal,
       }),
     enabled: embedded.length === 0,
+    options: { meta: BESIDE_PAGE },
   });
 
   const candidates = embedded.length ? embedded : (query.data?.candidates ?? EMPTY_EDIT_CANDIDATES);

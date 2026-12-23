@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -13,6 +15,24 @@ import (
 // out, while still releasing the request so a stuck indexer never wedges
 // the connection.
 const indexGateTimeout = 60 * time.Second
+
+type waitPreferenceKey struct{}
+
+// withWaitPreference honors `Prefer: wait=<seconds>` (RFC 7240) on a closed
+// gate. The web app shows progress and retries by itself, so it asks for a
+// short wait; a client that sends nothing keeps the full one.
+func withWaitPreference(r *http.Request) *http.Request {
+	for _, header := range r.Header.Values("Prefer") {
+		for preference := range strings.SplitSeq(header, ",") {
+			name, value, _ := strings.Cut(strings.TrimSpace(preference), "=")
+			seconds, err := strconv.Atoi(strings.TrimSpace(value))
+			if strings.EqualFold(strings.TrimSpace(name), "wait") && err == nil && seconds > 0 && seconds < int(indexGateTimeout/time.Second) {
+				return r.WithContext(context.WithValue(r.Context(), waitPreferenceKey{}, time.Duration(seconds)*time.Second))
+			}
+		}
+	}
+	return r
+}
 
 var errIndexInitializing = errors.New("index is initializing")
 
@@ -200,6 +220,9 @@ func waitGate(ctx context.Context, timeout time.Duration, gated bool, ch <-chan 
 		case <-ctx.Done():
 			return ctx.Err()
 		}
+	}
+	if preferred, ok := ctx.Value(waitPreferenceKey{}).(time.Duration); ok {
+		timeout = min(timeout, preferred)
 	}
 	timeoutCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

@@ -19,6 +19,7 @@ import { ConfiguredTableCellContent, configuredTableRowKey } from "./ConfiguredT
 import { fieldValue, recordDisplayTitle } from "./ConfiguredTableCellHelpers";
 import { ChangedCell, relationValuesForField } from "./ConfiguredTableCellReadOnly";
 import { ConfiguredViewLeafLinks } from "./ConfiguredViewLeafLinks";
+import { IndexingSection } from "./IndexingCover";
 import { capabilityLabel, fieldCapability } from "./ConfiguredViewModel";
 import { isDeadlineField, isOverdue } from "./ConfiguredViewTableModel";
 import { Ask, Leaf, LeafAction, type LeafFact, LeafItem, Section } from "./ledger";
@@ -248,15 +249,17 @@ export function ConfiguredViewLeaf({
             onOpen={(sibling) => onSelectRow(sibling) || onOpenRow(sibling)}
           />
         )}
-        <ConfiguredViewLeafLinks
-          row={row}
-          profile={profile}
-          capabilities={capabilities}
-          source={source}
-          editSession={editSession}
-          onOpenRow={onOpenRow}
-          typeColor={typeColor}
-        />
+        <IndexingSection>
+          <ConfiguredViewLeafLinks
+            row={row}
+            profile={profile}
+            capabilities={capabilities}
+            source={source}
+            editSession={editSession}
+            onOpenRow={onOpenRow}
+            typeColor={typeColor}
+          />
+        </IndexingSection>
       </Leaf>
     </div>
   );

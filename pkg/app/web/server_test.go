@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/atomicobject/rhizome/internal/testkit"
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap"
+	"github.com/atomicobject/rhizome/pkg/indexprogress"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
@@ -14,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 )
 
@@ -110,9 +112,22 @@ func TestSetIntelStoreClosesOwnedStoreWhenLiveStoreReplacesFallback(t *testing.T
 	require.Empty(t, ownedCleanup(rt))
 }
 
-type fakeLiveHealthProvider struct{}
+type fakeLiveIndexer struct {
+	progress *indexprogress.Tracker
+	retries  *atomic.Int64
+}
 
-func (fakeLiveHealthProvider) LiveHealth() bootstrap.LiveHealth {
+func (f fakeLiveIndexer) IndexProgress() *indexprogress.Tracker { return f.progress }
+
+func (f fakeLiveIndexer) RequestOntologyRefresh() bool {
+	if f.retries == nil {
+		return false
+	}
+	f.retries.Add(1)
+	return true
+}
+
+func (fakeLiveIndexer) LiveHealth() bootstrap.LiveHealth {
 	return bootstrap.LiveHealth{
 		Role:              "leader",
 		WatcherMode:       "single-process",
@@ -131,7 +146,7 @@ func (fakeLiveHealthProvider) LiveHealth() bootstrap.LiveHealth {
 
 func TestStatusResponseSerializesLiveHealth(t *testing.T) {
 	rt := &Runtime{}
-	rt.SetLiveHealthProvider(fakeLiveHealthProvider{})
+	rt.SetLiveIndexer(fakeLiveIndexer{})
 	srv := &Server{
 		runtime: rt,
 		lastReady: StatusResponse{

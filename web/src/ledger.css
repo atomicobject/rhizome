@@ -4,7 +4,8 @@
    in the kit's components layer, so a view's utilities still win. */
 
 /* ---- Blocks, states, and counts ---- */
-.rz-section + .rz-section {
+.rz-section + .rz-section,
+.rz-section + .indexing-content > .rz-section:first-child {
   margin-top: 22px;
 }
 

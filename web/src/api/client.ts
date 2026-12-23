@@ -11,7 +11,7 @@ import {
   plainNoteWorkspace,
 } from "./nodeWorkspaceAdapter";
 import type { JsonObject } from "./parse";
-import { isCallable, isErrorResponse, isString } from "./parse";
+import { isErrorResponse, isString } from "./parse";
 import type {
   PublicGraphQLResult,
   PublicLocalGraphData,
@@ -140,7 +140,7 @@ function stagedRead<T>(url: string, options: PublicReadOptions = {}) {
 
   if (!body.editSession) return fetchJSON<T>(url, requestInit(options));
 
-  return postJSON<typeof body, T>(url, body, options, true);
+  return postJSON<typeof body, T>(url, body, options);
 }
 
 export class ApiError extends Error {
@@ -167,101 +167,22 @@ export class ApiError extends Error {
   }
 }
 
-// The index gate returns 503 + Retry-After while first-launch indexing is in
-// progress. Retry once, but keep the delay bounded and abortable so route
-// changes/unmounts do not leave a stale request sleeping in the background.
-const FETCH_JSON_RETRY_AFTER_CAP_SECONDS = 10;
+// A read the index cannot answer comes back as a 503 after a second, instead of
+// waiting out a first index in silence (query/indexHold.ts retries it).
+function fetchAPI(url: string, init?: RequestInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Prefer", "wait=1");
 
-const INDEX_INITIALIZING_CODE = "INDEX_INITIALIZING";
+  return fetch(url, { ...init, headers });
+}
 
-export function fetchJSON<T>(url: string, init?: RequestInit, retryRead = false): Promise<T> {
-  return fetchWithRetryAfter(url, init, retryRead).then(async (res) => {
+export function fetchJSON<T>(url: string, init?: RequestInit): Promise<T> {
+  return fetchAPI(url, init).then(async (res) => {
     if (!res.ok) {
       throw await apiErrorFromResponse(res, url, init?.signal);
     }
 
     return parseJSONResponse<T>(res, url, init?.signal);
-  });
-}
-
-async function fetchWithRetryAfter(
-  url: string,
-  init?: RequestInit,
-  retryRead = false,
-): Promise<Response> {
-  const res = await fetch(url, init);
-
-  if (res.status !== 503) return res;
-
-  const method = (init?.method || "GET").toUpperCase();
-
-  if (!retryRead && method !== "GET" && method !== "HEAD") return res;
-
-  const retryAfter = parseRetryAfterSeconds(res.headers?.get?.("retry-after"));
-
-  if (
-    retryAfter == null ||
-    retryAfter > FETCH_JSON_RETRY_AFTER_CAP_SECONDS ||
-    !(await isIndexInitializingResponse(res))
-  ) {
-    return res;
-  }
-
-  await drainBody(res, init?.signal);
-  await delay(retryAfter * 1000, init?.signal ?? undefined);
-
-  return fetch(url, init);
-}
-
-async function isIndexInitializingResponse(res: Response): Promise<boolean> {
-  if (!isCallable(res.clone)) return false;
-  const clone = res.clone();
-  const contentType = clone.headers?.get?.("content-type") || "";
-
-  if (!contentType.toLowerCase().includes("application/json")) return false;
-
-  try {
-    const body: unknown = await clone.json();
-
-    return isErrorResponse(body) && body.code === INDEX_INITIALIZING_CODE;
-  } catch {
-    return false;
-  }
-}
-
-function parseRetryAfterSeconds(raw: string | null | undefined): number | null {
-  if (!raw) return null;
-  const trimmed = raw.trim();
-
-  if (trimmed === "") return null;
-  const numeric = Number(trimmed);
-
-  if (Number.isFinite(numeric) && numeric >= 0) return numeric;
-  const dateMs = Date.parse(trimmed);
-
-  if (Number.isNaN(dateMs)) return null;
-
-  return Math.max(0, Math.round((dateMs - Date.now()) / 1000));
-}
-
-function delay(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) {
-    return Promise.reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
-  }
-
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-
-    const onAbort = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
-      reject(signal?.reason ?? new DOMException("Aborted", "AbortError"));
-    };
-
-    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -354,9 +275,8 @@ function postJSON<TRequest extends object, TResponse>(
   url: string,
   body: TRequest,
   options: RequestOptions = {},
-  retryRead = false,
 ) {
-  return fetchJSON<TResponse>(url, postInit(body, options), retryRead);
+  return fetchJSON<TResponse>(url, postInit(body, options));
 }
 
 async function postJSONAllowConflict<TRequest extends object, TResponse>(
@@ -472,6 +392,11 @@ export function refreshPublicValidation() {
   return fetchJSON<{ accepted: boolean }>("/api/v2/validate/refresh", { method: "POST" });
 }
 
+/** Ask the server to bring the index up to date now. */
+export function retryIndex() {
+  return fetchJSON<{ accepted: boolean }>("/api/v1/index/retry", { method: "POST" });
+}
+
 export function getPublicValidate(options: RequestOptions = {}) {
   return fetchJSON<ValidateEnvelope>("/api/v2/validate", requestInit(options));
 }
@@ -581,7 +506,6 @@ export function queryPublicGraphQLOperation<TData, TVariables extends JsonObject
       options,
     ),
     requestOptions ?? options,
-    true,
   );
 }
 
@@ -784,7 +708,7 @@ export async function executePublicViewWithGeneration(
   const url = `/api/v1/views/${encodeURIComponent(id)}/execute`;
   const request: ViewExecuteReadRequest = withEditSessionSnapshot(body, options);
   const init = postInit(request, options);
-  const res = await fetchWithRetryAfter(url, init);
+  const res = await fetchAPI(url, init);
 
   if (!res.ok) throw await apiErrorFromResponse(res, url, init.signal);
 
@@ -817,7 +741,7 @@ export async function getViewInvocation(
   if (options.preferenceSlot) query.set("preferenceSlot", options.preferenceSlot);
   const url = `/api/v1/views/${encodeURIComponent(id)}/invocation?${query}`;
   const init = requestInit(options);
-  const res = await fetchWithRetryAfter(url, init);
+  const res = await fetch(url, init);
 
   if (!res.ok) throw await apiErrorFromResponse(res, url, init?.signal);
 

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { recordIndexProgress, resetIndexProgress } from "../query/indexProgress";
 import { ActivityIndicator } from "./ActivityIndicator";
 import { clearAllBackgroundActivities, setBackgroundActivity } from "./backgroundActivity";
 
@@ -11,6 +12,20 @@ describe("ActivityIndicator", () => {
   it("renders nothing when no background activities are running", () => {
     const { container } = render(<ActivityIndicator />);
     expect(container.firstChild).toBeNull();
+  });
+
+  it("measures indexing, and only indexing, in the popover", () => {
+    render(<ActivityIndicator />);
+    act(() => {
+      setBackgroundActivity("index", { title: "Indexing", source: "index" });
+      setBackgroundActivity("starter:ao-kb", { title: "Starter", source: "starter" });
+      recordIndexProgress({ revision: 1, state: "running", done: 3, total: 12, percent: 25 });
+    });
+    fireEvent.mouseEnter(screen.getByTestId("activity-indicator"));
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "3 of 12");
+
+    act(resetIndexProgress);
+    expect(screen.queryByRole("progressbar")).toBeNull();
   });
 
   it("shows on hover and pins on click for multiple background processes", () => {

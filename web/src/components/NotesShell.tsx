@@ -17,6 +17,7 @@ import { EDITOR_DRAFTS_CHANGED_EVENT, hasPersistedEditorDrafts } from "./editing
 import { flushEditors } from "./editing/editorFlush";
 import { useFocusRegions } from "./focusManagement";
 import { clearPersistedEditorDrafts, editCommitSucceeded } from "./editing/editSessionState";
+import { IndexingPage } from "./IndexingCover";
 import { NotesLeftRail } from "./NotesLeftRail";
 import {
   ExperienceFrameLayer,
@@ -1004,16 +1005,18 @@ export function NotesShell({ active = true }: { active?: boolean }) {
                     className={`notes-shell__panel${tabs.activeId === tab.id ? " is-active" : ""}`}
                     inert={tabs.activeId === tab.id ? undefined : true}
                   >
-                    <SearchWorkspace
-                      tab={tab}
-                      active={active && tabs.activeId === tab.id}
-                      restoreReady={tabs.hydrated}
-                      types={summary?.types ?? []}
-                      editSession={editSession.session}
-                      onRefineSearch={tabs.refineSearch}
-                      onOpenNote={openTab}
-                      onScrollPosition={tabs.setSearchScroll}
-                    />
+                    <IndexingPage>
+                      <SearchWorkspace
+                        tab={tab}
+                        active={active && tabs.activeId === tab.id}
+                        restoreReady={tabs.hydrated}
+                        types={summary?.types ?? []}
+                        editSession={editSession.session}
+                        onRefineSearch={tabs.refineSearch}
+                        onOpenNote={openTab}
+                        onScrollPosition={tabs.setSearchScroll}
+                      />
+                    </IndexingPage>
                   </section>,
                 ]
               : [],
@@ -1038,7 +1041,9 @@ export function NotesShell({ active = true }: { active?: boolean }) {
                 inert={tabs.activeId === "home" ? undefined : true}
               >
                 <ExperienceTabContext value="home">
-                  {renderHomeTab("home", homeSelection, homeSelectedType, homeLocation)}
+                  <IndexingPage>
+                    {renderHomeTab("home", homeSelection, homeSelectedType, homeLocation)}
+                  </IndexingPage>
                 </ExperienceTabContext>
               </section>
               {tabs.tabs.flatMap((tab) =>
@@ -1053,12 +1058,16 @@ export function NotesShell({ active = true }: { active?: boolean }) {
                         inert={tabs.activeId === tab.id ? undefined : true}
                       >
                         <ExperienceTabContext value={tab.id}>
-                          {renderHomeTab(
-                            tab.id,
-                            COLLECTION_SELECTIONS[tab.collection],
-                            tab.collection === "issues" ? PSEUDO_TYPE_ISSUES : PSEUDO_TYPE_MODIFIED,
-                            locationForCollection(tab),
-                          )}
+                          <IndexingPage>
+                            {renderHomeTab(
+                              tab.id,
+                              COLLECTION_SELECTIONS[tab.collection],
+                              tab.collection === "issues"
+                                ? PSEUDO_TYPE_ISSUES
+                                : PSEUDO_TYPE_MODIFIED,
+                              locationForCollection(tab),
+                            )}
+                          </IndexingPage>
                         </ExperienceTabContext>
                       </section>,
                     ]
@@ -1076,19 +1085,21 @@ export function NotesShell({ active = true }: { active?: boolean }) {
                         inert={tabs.activeId === tab.id ? undefined : true}
                       >
                         <ExperienceTabContext value={tab.id}>
-                          <ViewTab
-                            tab={tab}
-                            active={noteSurfacesActive && tabs.activeId === tab.id}
-                            editSession={viewEditSession}
-                            onOpenNote={openTab}
-                            onOpenNode={openNode}
-                            onOpenView={openView}
-                            onOpenSearch={openSearch}
-                            onStageOps={stageOps}
-                            onOpenIssues={selectIssues}
-                            onSelectCollection={selectCollection}
-                            onTitle={tabs.setTitle}
-                          />
+                          <IndexingPage>
+                            <ViewTab
+                              tab={tab}
+                              active={noteSurfacesActive && tabs.activeId === tab.id}
+                              editSession={viewEditSession}
+                              onOpenNote={openTab}
+                              onOpenNode={openNode}
+                              onOpenView={openView}
+                              onOpenSearch={openSearch}
+                              onStageOps={stageOps}
+                              onOpenIssues={selectIssues}
+                              onSelectCollection={selectCollection}
+                              onTitle={tabs.setTitle}
+                            />
+                          </IndexingPage>
                         </ExperienceTabContext>
                       </section>,
                     ]

@@ -45,7 +45,9 @@ func (commandOptions *vaultCommandOptions) registerIndexJobHooks(hooks *appserve
 	}
 }
 
-func (commandOptions *vaultCommandOptions) runExplicitIndexJob(ctx context.Context, lease *indexlock.Lease, progress lane.Reporter, rt *bootstrap.LiveRuntime) error {
+func (commandOptions *vaultCommandOptions) runExplicitIndexJob(ctx context.Context, lease *indexlock.Lease, progress lane.Reporter, rt *bootstrap.LiveRuntime) (err error) {
+	ctx, endProgress := rt.IndexProgress().Begin(ctx)
+	defer func() { endProgress(err) }()
 	collector := indexingperf.FromContext(ctx)
 	if collector == nil {
 		collector = indexingperf.New()
@@ -57,7 +59,7 @@ func (commandOptions *vaultCommandOptions) runExplicitIndexJob(ctx context.Conte
 		return err
 	}
 	snapshot := rt.Snapshot()
-	err := indexing.RunUnifiedCore(ctx, lease, indexing.UnifiedOptions{
+	return indexing.RunUnifiedCore(ctx, lease, indexing.UnifiedOptions{
 		SkillOverlays:         initactions.ValidateBundledSkillOverlays,
 		VaultPath:             rt.VaultPath,
 		VaultDef:              snapshot.VaultDefinition,
@@ -68,7 +70,6 @@ func (commandOptions *vaultCommandOptions) runExplicitIndexJob(ctx context.Conte
 		TxLockMode:            sqliteutil.TxLockImmediate,
 		SkipConfigPersistence: true,
 	})
-	return err
 }
 
 func indexJobSummary(ctx context.Context) json.RawMessage {

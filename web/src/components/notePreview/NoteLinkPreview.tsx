@@ -23,6 +23,7 @@ import { useStagedQuery } from "../../staging/stagedQuery";
 import { useActiveEditSession } from "../useOntologyEditSession";
 import { NotePreviewCard } from "./NotePreviewCard";
 import { type HoverIntentSource, useHoverIntent } from "./useHoverIntent";
+import { BESIDE_PAGE } from "../../query/indexHold";
 
 const VIEWPORT_MARGIN = 8;
 
@@ -112,6 +113,7 @@ export function useNodePreviewQuery(target: string, from?: string) {
     queryFn: ({ signal, editSession }) => getNodePreview(target, from, { editSession, signal }),
     staleTime: 30_000,
     retry: false,
+    options: { meta: BESIDE_PAGE },
   });
 }
 

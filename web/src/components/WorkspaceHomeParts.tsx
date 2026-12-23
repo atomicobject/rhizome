@@ -47,6 +47,7 @@ import {
   type RecentNote,
   type SavedEvent,
 } from "./workspaceHomeModel";
+import { BESIDE_PAGE } from "../query/indexHold";
 
 const ICON = { size: 16, strokeWidth: 1.5, absoluteStrokeWidth: true, "aria-hidden": true };
 
@@ -466,6 +467,7 @@ export function NotePicker({
     queryFn: ({ signal }) => findItems(trimmed, { kind: "note", limit: 8, signal }),
     enabled: trimmed !== "",
     placeholderData: (previous) => previous,
+    meta: BESIDE_PAGE,
   });
 
   const items = trimmed === "" ? [] : (matches.data?.items ?? []);

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useBackgroundActivities, type BackgroundActivity } from "./backgroundActivity";
+import { IndexingMeter } from "./IndexingCover";
+import { useIndexProgress } from "../query/indexProgress";
 import "./activityIndicator.css";
 
 function formatSummary(activities: readonly BackgroundActivity[]): string {
@@ -19,6 +21,9 @@ function ActivityPopover({
   activities: readonly BackgroundActivity[];
   fixed?: boolean;
 }) {
+  const progress = useIndexProgress();
+  const indexing = progress?.state === "running" ? progress : null;
+
   return (
     <div
       className={`activity-indicator__popover${fixed ? " activity-indicator__popover--fixed" : ""}`}
@@ -40,6 +45,7 @@ function ActivityPopover({
               {item.detail ? (
                 <span className="activity-indicator__detail">{item.detail}</span>
               ) : null}
+              {item.source === "index" && indexing ? <IndexingMeter progress={indexing} /> : null}
             </div>
           </li>
         ))}

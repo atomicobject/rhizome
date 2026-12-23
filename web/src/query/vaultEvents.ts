@@ -17,11 +17,15 @@ export const VALIDATION_EVENTS = ["validate.changed", "validation.invalidated"] 
 /** A view folder under `.rhizome/views` changed. `{ id, kind, data: { folder } }` */
 export const VIEWS_CHANGED_EVENT = "views.changed";
 
+/** A running index moved on. It changes no data, so it refreshes nothing. */
+export const INDEX_PROGRESS_EVENT = "index.progress";
+
 export const VIEW_PREFERENCES_EVENT = "view_preferences.changed";
 
 export const VAULT_EVENTS = [
   ...INDEX_EVENTS,
   ...VALIDATION_EVENTS,
+  INDEX_PROGRESS_EVENT,
   "starter-readiness.changed",
   VIEWS_CHANGED_EVENT,
   VIEW_PREFERENCES_EVENT,

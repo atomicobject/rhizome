@@ -3,6 +3,7 @@ import { useCallback, useMemo } from "react";
 
 import { getOntologyAtlas } from "../api/client";
 import { queryKeys } from "../api/queryKeys";
+import { IndexingContent } from "./IndexingCover";
 import { OntologyAtlasHome } from "./OntologyAtlasHome";
 import { sectionStatus } from "./ledger";
 import { OntologyTypeDetail } from "./OntologyTypeDetail";
@@ -126,22 +127,24 @@ export function OntologyAtlasWorkspace({
       </WorkbenchSidebar>
       <div className="workbench__panel">
         <div className="ontology-atlas-workspace">
-          {selection.kind === "type" ? (
-            <OntologyTypeDetail
-              name={selection.name}
-              atlas={atlas}
-              groups={groups}
-              onNavigate={navigate}
-            />
-          ) : (
-            <OntologyAtlasHome
-              atlas={atlas}
-              status={atlas ? undefined : sectionStatus(atlasQuery)}
-              groups={groups}
-              view={selection}
-              onNavigate={navigate}
-            />
-          )}
+          <IndexingContent>
+            {selection.kind === "type" ? (
+              <OntologyTypeDetail
+                name={selection.name}
+                atlas={atlas}
+                groups={groups}
+                onNavigate={navigate}
+              />
+            ) : (
+              <OntologyAtlasHome
+                atlas={atlas}
+                status={atlas ? undefined : sectionStatus(atlasQuery)}
+                groups={groups}
+                view={selection}
+                onNavigate={navigate}
+              />
+            )}
+          </IndexingContent>
         </div>
       </div>
     </div>

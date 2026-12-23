@@ -11,6 +11,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/indexwriter"
 	"github.com/atomicobject/rhizome/pkg/app/noteownership"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
+	"github.com/atomicobject/rhizome/pkg/indexprogress"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/paths"
@@ -339,7 +340,8 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	indexCode := func() error {
 		err := indexingperf.RunPhase(ctx, "index_code", func(ctx context.Context) error {
 			var err error
-			result.Code, err = codeintel.IndexCandidates(ctx, codeService, writer, vp.Root(), codeCandidates, progress)
+			callbacks := countCandidates(ctx, indexprogress.StepCode, len(codeCandidates), progress)
+			result.Code, err = codeintel.IndexCandidates(ctx, codeService, writer, vp.Root(), codeCandidates, callbacks)
 			return err
 		})
 		if err != nil {
@@ -353,7 +355,8 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	// build either is reported after code indexing finishes.
 	err = indexingperf.RunPhase(ctx, "ingest_notes", func(ctx context.Context) error {
 		var err error
-		result.Notes, err = codeintel.IngestMarkdownCandidatesWithSources(ctx, service, writer, request.NoteMetadata, vp.Root(), noteCandidates, sources, progress)
+		callbacks := countCandidates(ctx, indexprogress.StepNotes, len(noteCandidates), progress)
+		result.Notes, err = codeintel.IngestMarkdownCandidatesWithSources(ctx, service, writer, request.NoteMetadata, vp.Root(), noteCandidates, sources, callbacks)
 		return err
 	})
 	if err != nil {
@@ -413,6 +416,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		ontologyChanged = noteStrings(d.CompleteNotePaths())
 	}
 	ontologyQueue := newOntologyDeltaDirtyMarker(store, writer, request, result.Notes.ChangedPaths, result.Notes.DeletedPaths, tickets, &markedOntologyGlobal)
+	indexprogress.Enter(ctx, indexprogress.StepRecords)
 	result.Ontology, err = syncPublishedOntology(ctx, request, d, store, ontologyQueue, ontologyChanged, result.Notes.DeletedPaths, inPlace)
 	var ontologyErr error
 	if err != nil {

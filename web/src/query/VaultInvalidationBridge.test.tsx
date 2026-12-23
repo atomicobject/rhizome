@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { queryKeys } from "../api/queryKeys";
 import { takeBatch } from "../diagnostics/clientMetrics";
 
+import { getIndexProgress } from "./indexProgress";
 import { VaultInvalidationBridge } from "./VaultInvalidationBridge";
 import { subscribeVaultEvents, type VaultEvent } from "./vaultEvents";
 
@@ -63,6 +64,31 @@ describe("VaultInvalidationBridge", () => {
 
     act(() => vi.advanceTimersByTime(5000));
     expect(isInvalidated(client, globalGraphKey)).toBe(true);
+  });
+
+  it("records index progress without refreshing any query", () => {
+    vi.useFakeTimers();
+    const { client, source } = mountWithCachedQueries();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const seen: VaultEvent[] = [];
+    const stop = subscribeVaultEvents((event) => seen.push(event));
+
+    act(() => {
+      source.emit(
+        JSON.stringify({
+          kind: "index.progress",
+          data: { revision: 7, state: "running", step: "records", done: 5, total: 10 },
+        }),
+        "index.progress",
+      );
+      vi.advanceTimersByTime(10_000);
+    });
+
+    expect(getIndexProgress()).toMatchObject({ revision: 7, done: 5 });
+    expect(invalidate).not.toHaveBeenCalled();
+    // Views the workspace frames follow the same event.
+    expect(seen.map(({ event }) => event)).toEqual(["index.progress"]);
+    stop();
   });
 
   it("refetches at once for the first event of a save's burst and once after it", () => {

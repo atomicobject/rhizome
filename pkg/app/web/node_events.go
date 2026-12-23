@@ -366,7 +366,7 @@ func (s *Server) handleNodeEvents(w http.ResponseWriter, r *http.Request) {
 	defer unsubscribe()
 
 	defer s.holdRuntime()()
-	streamJSONEvents(w, r, flusher, events, func(event ontology.NodeEvent) (string, string) {
+	streamJSONEvents(w, r, flusher, events, nil, func(event ontology.NodeEvent) (string, string) {
 		return event.ID, ""
 	})
 }

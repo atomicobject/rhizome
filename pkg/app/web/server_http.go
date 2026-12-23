@@ -41,7 +41,7 @@ func (s *Server) Handler() http.Handler {
 		if control := s.cfg.RuntimeControl; control != nil && control.Touch != nil && strings.HasPrefix(r.URL.Path, "/api/") {
 			control.Touch()
 		}
-		s.mux.ServeHTTP(w, r)
+		s.mux.ServeHTTP(w, withWaitPreference(r))
 	}))
 }
 
@@ -122,6 +122,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/v1/validate", s.handleRetiredValidation)
 	s.mux.HandleFunc("/api/v2/validate", s.handlePublicValidate)
 	s.mux.HandleFunc("/api/v2/validate/refresh", s.handlePublicValidationRefresh)
+	s.mux.HandleFunc("/api/v1/index/retry", s.handleIndexRetry)
 	s.mux.HandleFunc("/api/v1/validation/diagnostics", s.handlePublicValidationDiagnostics)
 	s.mux.HandleFunc("/api/v1/validation/summaries", s.handlePublicValidationSummaries)
 	s.mux.HandleFunc("/api/v1/validation/groups", s.handlePublicValidationGroups)

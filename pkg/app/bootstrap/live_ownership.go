@@ -202,6 +202,8 @@ func (w *unifiedSemanticWatcher) reconcileBatchUnderLease(ctx context.Context, l
 	watcherEvent(ctx, slog.LevelInfo, "batch.inputs", watcherReasonAttrs(reasons, slog.Int("dirty_paths", len(dirty)), slog.Bool("resync", resynced), slog.Bool("startup_reconcile", startupReconcile), slog.Bool("pending_reconciliation", pending), slog.Int64("generation", generation))...)
 
 	epoch := w.health.begin(dirty, resynced || startupReconcile)
+	ctx, endProgress := w.progress.Begin(ctx)
+	defer func() { endProgress(batchErr) }()
 	err = w.reconcileOwnershipBatch(ctx, lease, dirty, pendingValidationOnly, resynced, startupReconcile, pending, generation, now, epochID(epoch))
 	if err != nil {
 		w.health.fail(epochID(epoch), "ownership", err)

@@ -1,9 +1,11 @@
+import { useQuery } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { ApiError } from "../src/api/client";
 import { VAULT_EVENT_MESSAGE } from "../src/lib/customViewMessages";
-import { withFakeFetch } from "../src/test/fakeFetch";
+import { jsonReply, withFakeFetch, type JsonObject } from "../src/test/fakeFetch";
 import { startView, type ViewConfig, type ViewModule } from "./startView";
 
 const http = withFakeFetch();
@@ -169,4 +171,45 @@ it("shows why a view with an invalid invocation could not start", async () => {
   expect(load).not.toHaveBeenCalled();
   changed("board");
   expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it("covers a hosted view inside its frame until the index answers its query", async () => {
+  const post = (event: string, data: JsonObject) =>
+    act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: window.parent,
+          origin: window.location.origin,
+          data: { type: VAULT_EVENT_MESSAGE, event, data: JSON.stringify({ data }) },
+        }),
+      );
+    });
+
+  let ready = false;
+  http.on("GET", "/api/v1/status", () => jsonReply({}));
+
+  const read = async () => {
+    if (!ready)
+      throw new ApiError("not now", { status: 503, url: "/read", code: "INDEX_INITIALIZING" });
+
+    return "42 specs";
+  };
+
+  function Specs() {
+    return <p>{useQuery({ queryKey: ["specs"], queryFn: read }).data ?? "loading"}</p>;
+  }
+
+  await start(async () => ({ default: Specs }));
+  await post("index.progress", {
+    revision: 1,
+    state: "running",
+    step: "records",
+    label: "Updating records",
+  });
+  expect(await screen.findByTestId("indexing-display")).toHaveTextContent("Updating records");
+
+  ready = true;
+  await post("index.changed", {});
+  expect(await screen.findByText("42 specs")).toBeVisible();
+  expect(screen.queryByTestId("indexing-display")).toBeNull();
 });

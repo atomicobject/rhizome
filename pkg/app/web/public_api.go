@@ -413,6 +413,7 @@ func (s *Server) publicCapabilities(ctx context.Context) (PublicCapabilitiesResp
 			StreamedKinds: []string{
 				appruntime.GlobalEventValidateChanged,
 				appruntime.GlobalEventIndexChanged,
+				appruntime.GlobalEventIndexProgress,
 				appruntime.GlobalEventNodeChanged,
 				appruntime.GlobalEventValidationInvalidated,
 				appruntime.GlobalEventSchemaInvalidated,
@@ -431,6 +432,7 @@ func (s *Server) publicCapabilities(ctx context.Context) (PublicCapabilitiesResp
 			SupportedKinds: []string{
 				appruntime.GlobalEventValidateChanged,
 				appruntime.GlobalEventIndexChanged,
+				appruntime.GlobalEventIndexProgress,
 				appruntime.GlobalEventNodeChanged,
 				appruntime.GlobalEventValidationInvalidated,
 				appruntime.GlobalEventSchemaInvalidated,

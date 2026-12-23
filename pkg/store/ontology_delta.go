@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
+	"github.com/atomicobject/rhizome/pkg/indexprogress"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	"slices"
 	"sort"
@@ -254,9 +255,11 @@ func (s *Store) ApplyOntologyDeltaPreservingSemantic(ctx context.Context, delta 
 func (s *Store) applyOntologyDelta(ctx context.Context, delta OntologyDelta, preserveSemantic bool) error {
 	delta = NormalizeOntologyDelta(delta)
 	ctx = indexingperf.WithOp(ctx, "intel.apply_ontology_delta")
+	ctx, rows := countOntologyRows(ctx, delta)
 	var fieldRowsWritten int
 	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
 		fieldRowsWritten = 0
+		rows.Restart()
 		hasFullReplace := slices.ContainsFunc(delta.ReadModels, func(m readmodel.NodeReadModel) bool { return m.FullReplace })
 		var scoped *scopedReadinessContext
 		if !delta.FullRebuild && !hasFullReplace && delta.Readiness != nil {
@@ -355,6 +358,7 @@ func (s *Store) applyOntologyDelta(ctx context.Context, delta OntologyDelta, pre
 			}
 			fieldRowsWritten += written
 		}
+		rows.Finish()
 		return publishOntologyReadinessTx(ctx, tx, delta.Readiness, scoped)
 	})
 	if err == nil {
@@ -424,7 +428,9 @@ func insertOntologyNoteStates(ctx context.Context, tx *sql.Tx, rows []OntologyNo
 		return err
 	}
 	defer stmt.Close()
+	written := indexprogress.CounterFrom(ctx)
 	for _, row := range rows {
+		written.Add(1)
 		if strings.TrimSpace(row.NotePath) == "" {
 			continue
 		}
