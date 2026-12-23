@@ -179,6 +179,7 @@ export function parseAreaBody(markdown) {
 /** Normalizes one `area` row (AREA_SELECTION) into an AreaNote. */
 export function areaFromRow(row) {
   const { summary, findings } = parseAreaBody(row.content);
+  const audience = row.audience === 'team' ? 'team' : 'client';
   const pin = Number.isFinite(row.pinX) && Number.isFinite(row.pinY) ? { x: clamp01(row.pinX), y: clamp01(row.pinY) } : null;
   return {
     path: row.path,
@@ -193,11 +194,12 @@ export function areaFromRow(row) {
     rewrittenAt: row.rewrittenAt || null,
     patches: Number.isInteger(row.patches) ? row.patches : 0,
     pin,
-    audience: row.audience === 'team' ? 'team' : 'client',
+    audience,
     summary,
     findings,
     cited: (row.findingsSection?.citedAssertions ?? []).map((a) => a.path),
     links: (row.linked ?? []).map((a) => a.path),
+    unchecked: audience === 'client' && linksUnchecked({ summary, findings }, row.content ?? ''),
   };
 }
 
@@ -269,12 +271,20 @@ export const isSuperseded = (r) => String(r.status ?? '').toLowerCase() === 'sup
 const after = (a, b) => !!a && !!b && Date.parse(a) > Date.parse(b);
 
 const ownText = (area) => [area.summary ?? '', ...area.findings.map((f) => f.text)].join('\n');
-/** The local targets of `text`'s Markdown links, written inline or as a definition. */
-const markdownTargets = (text) => [...text.matchAll(/\](?:\(|:)\s*(?:<([^>\n]+)>|([^)\s]+))/g)]
-  .map(([, angled, plain]) => (angled ?? plain).replace(/[?#].*$/, '')).filter((t) => t && !/^[a-z][a-z\d+.-]*:/i.test(t))
-  .map((t) => { try { return decodeURIComponent(t); } catch { return t; } });
-const localTargets = (text) => [...linkTargets(text), ...markdownTargets(text)];
-/** The ways Rhizome reads a link target: as written, from the note's folder, by file name. */
+const LOCAL_TARGET = String.raw`\s*<?(?![\s<]|https?:|mailto:|#|$)`;
+const INLINE_LINK = new RegExp(String.raw`\]\(${LOCAL_TARGET}`, 'i');
+const LINK_DEFINITION = new RegExp(String.raw`\]:${LOCAL_TARGET}`, 'i');
+const HTML_LINK = /<[a-z][^>]*\b(?:href|src|data)\s*=/i;
+/** Whether an area's summary or findings may link to a note other than by wikilink: a Markdown link, a
+ * reference to a definition anywhere in `note`, or HTML. The index leaves those out of the area's
+ * links, so a claim behind one can't be checked. It errs toward yes. */
+export function linksUnchecked(area, note) {
+  const plain = (text) => text.replace(/\[\[[^\]\n]*\]\]/g, ' ');
+  const text = plain(ownText(area));
+  if (INLINE_LINK.test(text) || HTML_LINK.test(text)) return true;
+  return /\[[^\]]+\]/.test(text.replace(/\[[^\]]*\]\([^)]*\)/g, ' ')) && LINK_DEFINITION.test(plain(note));
+}
+/** The ways Rhizome reads a wikilink target: as written, from the note's folder, by file name. */
 const readings = (area, target) => {
   const parts = [];
   for (const p of `${area.path}/../${target}`.split('/')) if (p === '..') parts.pop(); else if (p !== '.') parts.push(p);
@@ -282,11 +292,11 @@ const readings = (area, target) => {
 };
 
 /** The claims an area's summary and findings link to, from targets `resolveText` resolved. */
-const textLinks = (area) => [...new Set(localTargets(ownText(area)).map((t) => readings(area, t).map((r) => area.resolved?.[r]).find(Boolean)).filter(Boolean))];
+const textLinks = (area) => [...new Set(linkTargets(ownText(area)).map((t) => readings(area, t).map((r) => area.resolved?.[r]).find(Boolean)).filter(Boolean))];
 
 /** `area` with every claim link in its summary and findings resolved. */
 export async function resolveText(gql, area) {
-  const targets = localTargets(ownText(area)).flatMap((t) => readings(area, t));
+  const targets = linkTargets(ownText(area)).flatMap((t) => readings(area, t));
   return { ...area, resolved: { ...area.resolved, ...(await resolveTargets(gql, [{ findings: [{ targets }] }])) } };
 }
 
@@ -442,8 +452,9 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
       } : null,
       findings,
       failing: findings.filter((f) => !f.ok).length,
-      citesRestricted: restricted.ours.length + restricted.outside.length > 0,
-      restrictedText: restricted.ours.length > 0,
+      // A link nobody can check counts as restricted, so the text is withheld and rewritten.
+      citesRestricted: !!a.unchecked || restricted.ours.length + restricted.outside.length > 0,
+      restrictedText: !!a.unchecked || restricted.ours.length > 0,
       restrictedOutside: restricted.outside.length > 0,
     };
   });
@@ -452,10 +463,7 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
 
 /** Every Area note, through `gql(query, variables) → data` (a code-mode, CLI or kit client). */
 export async function readAreaNotes(gql) {
-  const areas = (await gql(`{ area(first: 1000) { ${AREA_SELECTION} } }`)).area.map(areaFromRow);
-  // `linked` leaves out Markdown links, so a client area's restricted ones would go unseen.
-  return Promise.all(areas.map(async (a) => (a.audience === 'client' && markdownTargets(ownText(a)).length
-    ? { ...a, links: [...new Set([...a.links, ...textLinks(await resolveText(gql, a))])] } : a)));
+  return (await gql(`{ area(first: 1000) { ${AREA_SELECTION} } }`)).area.map(areaFromRow);
 }
 
 /** The CITED_SELECTION rows for these assertion paths. */

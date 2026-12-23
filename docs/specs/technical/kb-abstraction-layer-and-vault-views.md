@@ -100,7 +100,7 @@ This spec adds three things to the `kb` starter and one to the engine, following
 #### Acceptance Criteria
 
 - `node .rhizome/modules/kb/scripts/areas.mjs verify` (and action `kb/areas-verify`) reports, per finding: citations that do not resolve, are not members of the area or a descendant, are withdrawn or superseded, were edited after `summarizedAt` (same id, newer `updatedAt`), or are restricted for the area's audience. It exits non-zero when any finding fails.
-- Restricted means `sensitivity` is `team-only` or `leadership`. For an area whose `audience` is `client` (the default), restricted claims are left out of the packet an agent summarizes from and may not be cited. When a client area links to a claim that has since become restricted, anywhere in the note, it is rewritten from current claims, and its old summary is withheld from its parent's packet. Live counts in views include them and say how many are restricted.
+- Restricted means `sensitivity` is `team-only` or `leadership`. For an area whose `audience` is `client` (the default), restricted claims are left out of the packet an agent summarizes from and may not be cited. When a client area links to a claim that has since become restricted, anywhere in the note, it is rewritten from current claims, and its old summary is withheld from its parent's packet. The index follows only wikilinks out of an area's text, so a client area's summary or findings that link to a note any other way are refused by `apply`, failed by `verify`, and withheld and rewritten in the same way. Live counts in views include them and say how many are restricted.
 - Views mark a failing finding in place ("cites an edited claim") instead of hiding it.
 
 ### US5 - Weekly maintenance that never rereads the KB

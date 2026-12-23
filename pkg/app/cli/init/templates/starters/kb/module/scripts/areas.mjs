@@ -160,15 +160,18 @@ export async function verify(gql, { area, full = false } = {}) {
     const findings = core.verifyFindings(a, tree, cited, member);
     const known = new Set(findings.flatMap((f) => f.problems.filter((p) => p.reason === 'restricted').map((p) => p.path)));
     const { ours, outside } = core.restrictedLinks(a, cited);
-    const extra = [['In the summary or findings', ours.filter((path) => !known.has(path))], ['Outside the summary and findings, so only a person can fix it', outside]]
+    const extra = [['In the summary', ours.filter((path) => !known.has(path))], ['Outside the summary and findings, so only a person can fix it', outside]]
       .filter(([, paths]) => paths.length)
       .map(([text, paths]) => ({ text, ok: false, problems: paths.map((path) => ({ target: path, path, reason: 'restricted' })), citations: [] }));
-    return { path: a.path, title: a.title, findings: [...findings, ...extra] };
+    return { path: a.path, title: a.title, findings: [...findings, ...extra, ...(a.unchecked ? [UNCHECKED] : [])] };
   });
   const failing = report.reduce((n, a) => n + a.findings.filter((f) => !f.ok).length, 0);
   const areasOut = full ? report : report.map((a) => ({ ...a, findings: a.findings.filter((f) => !f.ok) })).filter((a) => a.findings.length);
   return { ok: failing === 0, failing, areas: areasOut };
 }
+
+/** A client area's text that links to a note other than by wikilink. */
+const UNCHECKED = { text: 'In the summary or findings', ok: false, problems: [{ target: null, reason: 'not-wikilink' }], citations: [] };
 
 const clip = (s, n) => (s && s.length > n ? `${s.slice(0, n - 1)}…` : s ?? null);
 
@@ -271,7 +274,7 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
         members: a.members, restricted: a.restricted, kinds: a.kinds, confidence: a.confidence, risks: a.risks, decisions: a.decisions,
         tooBig: a.tooBig, since: a.since, related: a.related.map((r) => ({ title: byPath.get(r.path)?.title, shared: r.shared })),
       },
-      text: a.citesRestricted ? { summary: null, findings: [], withheld: 'it cites claims this audience cannot see; write new text from the claims here' } : { summary: a.summary, findings: a.findings.map((f) => f.text) },
+      text: a.citesRestricted ? { summary: null, findings: [], withheld: 'it cites, or may cite, claims this audience cannot see; write new text from the claims here' } : { summary: a.summary, findings: a.findings.map((f) => f.text) },
       failingFindings: a.findings.filter((f) => !f.ok).map(redactFinding),
       selection,
       claims: chosen.map((r, i) => [byClaim.get(r.path), i < (selection.changed ?? 0)]).filter(([c]) => c).map(([c, changed]) => ({
@@ -337,20 +340,17 @@ export async function apply(root, gql, { area, summary, findings, rewrite = fals
   draft.cited = [...new Set(Object.values(resolved).filter(Boolean))];
   const tree = core.buildTree(areas.map((a) => (a.path === area ? draft : a)));
   const checks = core.verifyFindings(draft, tree, await core.readCitedRows(gql, draft.cited));
-  const quoted = await Promise.all([summary, ...items].map((text) => core.resolveText(gql, { ...draft, summary: text, findings: [], resolved: {} })));
-  const rows = await core.readCitedRows(gql, [...new Set(quoted.flatMap((q) => Object.values(q.resolved)).filter(Boolean))]);
-  // Citations are wikilinks, so `checks` misses a restricted claim linked any other way, or from the summary.
-  const restricted = quoted.flatMap((q, i) => {
-    const { ours } = core.restrictedLinks({ ...q, links: Object.values(q.resolved) }, rows);
-    return ours.length && checks[i - 1]?.ok !== false ? [{ text: q.summary, ok: false, problems: ours.map((path) => ({ target: path, path, reason: 'restricted' })), citations: [] }] : [];
-  });
-  const failing = [...checks.filter((c) => !c.ok), ...restricted];
+  const quoted = await core.resolveText(gql, { ...draft, summary, findings: [], resolved: {} });
+  const { ours } = core.restrictedLinks({ ...quoted, links: Object.values(quoted.resolved) }, await core.readCitedRows(gql, [...new Set(Object.values(quoted.resolved).filter(Boolean))]));
+  const inSummary = ours.length ? [{ text: summary, ok: false, problems: ours.map((path) => ({ target: path, path, reason: 'restricted' })), citations: [] }] : [];
+  const failing = [...checks.filter((c) => !c.ok), ...inSummary];
   if (failing.length) return { ok: false, refused: 'findings fail verification', findings: failing };
 
   let text = readFileSync(file, 'utf8').replace(/\r\n?/g, '\n');
   text = setFrontmatter(text, rewrite ? { summarizedAt: now, rewrittenAt: now, patches: 0 } : { summarizedAt: now, patches: current.patches + 1 });
   text = setSection(text, 'Summary', summary.trim());
   text = setSection(text, 'Findings', items.map((t) => `- ${t}`).join('\n'));
+  if (current.audience === 'client' && core.linksUnchecked(core.parseAreaBody(text), text)) return { ok: false, refused: 'findings fail verification', findings: [UNCHECKED] };
   writeAtomic(file, text);
   return { ok: true, area, summarizedAt: now, mode: rewrite ? 'rewrite' : 'patch', findings: items.length };
 }

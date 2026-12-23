@@ -640,12 +640,14 @@ test('a claim restricted after it was summarized never reaches a client parent, 
   // So does one outside the findings, which starts a refresh and fails verify.
   const outside = [{ ...AREAS[0], content: SYSTEM_BODY.replace('[[a-1]]', '[[a-3]]').replace('by email.', 'by email ([[a-1]]).'), findingsSection: { citedAssertions: [] }, linked: [{ path: 'assertions/a-1.md' }] }, AREAS[1]];
   const quiet = { ...COUNTS, since0: counts([]) };
-  // The index's links leave out Markdown ones.
-  const markdown = { ...outside[0], content: outside[0].content.replace('([[a-1]])', '([x](../assertions/a-1.md))'), linked: [] };
-  assert.match((await check(fixture([markdown, AREAS[1]], restricted, quiet).gql)).summary, /1 with failing findings/);
-  assert.equal((await verify(fixture([markdown, AREAS[1]], restricted).gql, { area: SYS })).ok, false);
-  areas[1] = { ...markdown, parent: { path: parent.path } };
-  assert.equal((await childOf(restricted)).summary, null);
+  // The index's links leave out Markdown ones, so text with one is withheld and rewritten.
+  for (const [link, more] of [['[x](../assertions/a-1.md)', ''], ['[x][cost]', '\n## References\n\n[cost]: ../assertions/a-1.md\n']]) {
+    const markdown = { ...outside[0], content: outside[0].content.replace('([[a-1]])', `(${link})`) + more, linked: [] };
+    assert.match((await check(fixture([markdown, AREAS[1]], restricted, quiet).gql)).summary, /1 with failing findings/);
+    assert.deepEqual((await verify(fixture([markdown, AREAS[1]], restricted).gql, { area: SYS })).areas[0].findings.at(-1).problems, [{ target: null, reason: 'not-wikilink' }]);
+    areas[1] = { ...markdown, parent: { path: parent.path } };
+    assert.equal((await childOf(restricted)).summary, null);
+  }
   assert.equal((await packets(fixture(outside, restricted, quiet).gql, { area: SYS })).packets[0].text.summary, null);
   assert.match((await check(fixture(outside, restricted, quiet).gql)).summary, /1 with failing findings/);
   assert.deepEqual((await verify(fixture(outside, restricted).gql, { area: SYS })).areas[0].findings.at(-1).problems, [{ target: 'assertions/a-1.md', path: 'assertions/a-1.md', reason: 'restricted' }]);
@@ -677,23 +679,28 @@ test('apply keeps a section a person underlined', async () => {
   }
 });
 
-test('apply refuses client text that links to a restricted claim, however it is written', async () => {
+test('apply refuses client text that links to a restricted claim, or to a note other than by wikilink', async () => {
   const root = mkdtempSync(join(tmpdir(), 'kb-areas-summary-'));
   try {
     mkdirSync(join(root, 'areas'));
     writeFileSync(join(root, SYS), SYSTEM_BODY);
     const finding = 'Orders arrive by email ([[a-1]]).';
-    for (const link of ['[[a-2]]', '[[../assertions/a-2]]', '[[../../assertions/a-2]]', '[[assertions/a-2.md|money]]', '[budget](../assertions/a-2.md)',
-      '[budget](<../assertions/a-2.md#why> "Why")', '[budget](%2E%2E/assertions/a-2.md)', '[budget][b]\n\n[b]: ../assertions/a-2.md']) {
-      for (const [summary, findings] of [[`Money is short: ${link}`, [finding]], ['New.', [`${finding} ${link}`]]]) {
-        const r = await apply(root, fixture().gql, { area: SYS, summary, findings });
-        assert.equal(r.ok, false, link);
-        // A finding's wikilink the verifier cannot resolve is refused as unresolved instead.
-        const reasons = [...new Set(r.findings.flatMap((f) => f.problems.map((p) => p.reason)))];
-        assert.deepEqual(reasons, [summary === 'New.' && link.startsWith('[[..') ? 'unresolved' : 'restricted'], link);
-        assert.equal(readFileSync(join(root, SYS), 'utf8'), SYSTEM_BODY);
-      }
+    const refused = async (summary, findings, reason) => {
+      const before = readFileSync(join(root, SYS), 'utf8');
+      const r = await apply(root, fixture().gql, { area: SYS, summary, findings });
+      assert.equal(r.ok, false, summary + findings);
+      assert.deepEqual([...new Set(r.findings.flatMap((f) => f.problems.map((p) => p.reason)))], [reason], summary + findings);
+      assert.equal(readFileSync(join(root, SYS), 'utf8'), before);
+    };
+    for (const link of ['a-2', '../assertions/a-2', '../../assertions/a-2', 'assertions/a-2.md|money']) await refused(`Money is short ([[${link}]]).`, [finding], 'restricted');
+    const other = ['[budget](../assertions/a-2.md)', '[budget](<../assertions/a-2.md> "Why")', '[budget]( ../assertions/a-2.md)', '[budget][b]\n\n[b]: ../assertions/a-2.md', '<a href="../assertions/a-2.md">budget</a>'];
+    for (const link of other) {
+      await refused(`Money is short: ${link}`, [finding], 'not-wikilink');
+      await refused('New.', [`${finding} ${link}`], 'not-wikilink');
     }
+    // A definition a person keeps elsewhere in the note turns plain brackets into a link.
+    writeFileSync(join(root, SYS), `${SYSTEM_BODY}\n## References\n\n[cost]: ../assertions/a-2.md\n`);
+    for (const link of ['[budget][cost]', '[cost][]', '[cost]']) await refused(`Money is short: ${link}`, [finding], 'not-wikilink');
     assert.equal((await apply(root, fixture().gql, { area: SYS, summary: 'About [[concepts/intake]] and [a page](https://example.com/a-2).', findings: ['Orders arrive by email ([[a-1]]).'] })).ok, true, 'a concept link is fine');
   } finally {
     rmSync(root, { recursive: true, force: true });
