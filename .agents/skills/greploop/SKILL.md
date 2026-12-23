@@ -19,7 +19,7 @@ Iteratively fix a PR/MR/CL until Greptile gives a perfect review: 5/5 confidence
 
 ## In this repository
 
-Run `greptile review --json` from the branch after each push, fix what it finds, and note the commit it scored, as [the review policy](../../../docs/engineering/review-and-approval.md) says. Greptile also reviews pull requests here on its own and edits one comment that names the last commit it reviewed, so post no trigger comments and skip the trigger and polling steps below.
+Greptile reviews pull requests here on its own and edits one comment that names the last commit it reviewed. After each push, wait for that comment to name the new head, then fix what it finds, as [the review policy](../../../docs/engineering/review-and-approval.md) says. Post no trigger comments, and skip the trigger and check-run polling steps below.
 
 ## Inputs
 
