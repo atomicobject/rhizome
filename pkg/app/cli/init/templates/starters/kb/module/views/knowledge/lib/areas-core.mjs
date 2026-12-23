@@ -500,11 +500,13 @@ export async function readUnplaced(gql, areas) {
   const held = { concepts: new Set(areas.flatMap((a) => a.concepts)), domains: new Set(areas.flatMap((a) => a.domains)) };
   const none = { claims: 0, restricted: 0 };
   const byConcept = liveCounts(d.byConcept);
+  // shortcut: a claim tagged both `domain/x` and `#domain/x` counts twice; use classes if that matters.
+  const byTag = d.byTag.groups.map((g) => ({ ...g, values: [g.values[0].map(tagName), ...g.values.slice(1)] }));
   const concepts = notes.filter((c) => !held.concepts.has(c.path)).map((c) => ({
     concept: c.path, title: c.title || base(c.path), ...(c.headline ? { headline: c.headline } : {}), products: c.products ?? [], ...(byConcept.get(c.path) ?? none),
   }));
-  const domains = [...liveCounts(d.byTag)].filter(([t]) => tagName(t).startsWith('domain/') && !held.domains.has(tagName(t))).map(([t, n]) => ({
-    domain: tagName(t), title: tagName(t).slice('domain/'.length), products: [...new Set(d.byTag.groups.filter((g) => g.values[0][0] === t).flatMap((g) => g.values[4]))].sort(), ...n,
+  const domains = [...liveCounts({ groups: byTag })].filter(([t]) => t.startsWith('domain/') && !held.domains.has(t)).map(([t, n]) => ({
+    domain: t, title: t.slice('domain/'.length), products: [...new Set(byTag.filter((g) => g.values[0][0] === t).flatMap((g) => g.values[4]))].sort(), ...n,
   }));
   const topics = [...concepts, ...domains].sort((x, y) => y.claims - x.claims || ((x.concept ?? x.domain) < (y.concept ?? y.domain) ? -1 : 1));
   return { topics, total: d.all.total, truncated: ['byConcept', 'byTag'].filter((k) => d[k].truncated) };

@@ -581,6 +581,14 @@ test('check starts no run for areas that only overlap, and still ranks and repor
   assert.match(churned.summary, /^1 summarized area to refresh/);
 });
 
+test('a domain tagged with and without # is one unplaced topic', async () => {
+  const topics = { tags: [['domain/people', 2], ['#domain/people', 1, 1]] };
+  const quiet = { ...COUNTS, pairs: counts([ga(SYS, 50, SYS)]), since0: counts([]) };
+  const r = await structure(fixture([AREAS[0]], CLAIMS, quiet, topics).gql);
+  assert.deepEqual(r.unplaced, [{ domain: 'domain/people', title: 'people', products: [], claims: 3, restricted: 1 }]);
+  assert.match((await check(fixture([AREAS[0]], CLAIMS, quiet, topics).gql)).summary, /^1 topic in no area$/);
+});
+
 // ---------------------------------------------------------------- evolve
 
 const TEXT = '## Summary\n\nWhat it says.\n\n## Findings\n\n- A finding ([[a-1]]).\n';
