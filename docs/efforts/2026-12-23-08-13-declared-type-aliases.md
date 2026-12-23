@@ -6,6 +6,7 @@ name: "Declared type aliases"
 created-at: "2026-12-23T13:13:00Z"
 status: complete
 closed-at: "2026-12-23T13:44:16Z"
+pull-requests: ["#351"]
 summary: "Let an ontology type accept extra frontmatter type spellings, so notes that follow another naming convention validate without edits."
 governing-specs: ["[[docs/specs/technical/identifier-gated-typed-note-classification|SPEC-0055]]"]
 ---
