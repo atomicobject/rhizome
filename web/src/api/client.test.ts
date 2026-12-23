@@ -490,22 +490,28 @@ describe("api client", () => {
     await getGlobalGraph({ notesOnly: true });
     await getLocalGraph("docs/spec.md", 25, { diagnostics: true });
 
-    expect(fetchMock.mock.calls).toEqual([
-      ["/api/v1/status", undefined],
-      ["/api/v2/validate", undefined],
-      ["/api/v1/files/tree?limit=25&path=docs", undefined],
-      ["/api/v1/suggest?q=spe&limit=7", undefined],
-      ["/api/v1/search?q=spec&limit=9", undefined],
-      ["/api/v1/search/notes?q=spec&limit=11&offset=0&type=Spec", undefined],
-      ["/api/v1/ontology/summary", undefined],
-      ["/api/v1/ontology/types/Spec", undefined],
-      ["/api/v1/ontology/types/Spec?notes=none", undefined],
-      ["/api/v1/ontology/atlas", undefined],
-      ["/api/v1/graphs/folders", undefined],
-      ["/api/v1/graphs/folders?notesOnly=true", undefined],
-      ["/api/v1/graphs/global?notesOnly=true", undefined],
-      ["/api/v1/graphs/local?limit=25&path=docs%2Fspec.md&diagnostics=true", undefined],
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/v1/status",
+      "/api/v2/validate",
+      "/api/v1/files/tree?limit=25&path=docs",
+      "/api/v1/suggest?q=spe&limit=7",
+      "/api/v1/search?q=spec&limit=9",
+      "/api/v1/search/notes?q=spec&limit=11&offset=0&type=Spec",
+      "/api/v1/ontology/summary",
+      "/api/v1/ontology/types/Spec",
+      "/api/v1/ontology/types/Spec?notes=none",
+      "/api/v1/ontology/atlas",
+      "/api/v1/graphs/folders",
+      "/api/v1/graphs/folders?notesOnly=true",
+      "/api/v1/graphs/global?notesOnly=true",
+      "/api/v1/graphs/local?limit=25&path=docs%2Fspec.md&diagnostics=true",
     ]);
+
+    // The page retries a read the index cannot answer, so the server need not wait it out.
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(init.method).toBeUndefined();
+      expect(init.headers.get("Prefer")).toBe("wait=1");
+    }
   });
 
   it("posts staged edit session snapshot on metadata-only ontology type reads", async () => {
@@ -555,8 +561,12 @@ describe("api client", () => {
       page: { first: 25 },
     });
 
-    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/v1/views", undefined);
-    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/v1/views/view%2Fwith%20space", undefined);
+    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/v1/views", expect.anything());
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "/api/v1/views/view%2Fwith%20space",
+      expect.anything(),
+    );
     expect(fetchMock).toHaveBeenNthCalledWith(
       3,
       "/api/v1/views/view%2Fwith%20space/execute",

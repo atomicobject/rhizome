@@ -167,8 +167,17 @@ export class ApiError extends Error {
   }
 }
 
+// A read the index cannot answer comes back as a 503 after a second, instead of
+// waiting out a first index in silence (query/indexHold.ts retries it).
+function fetchAPI(url: string, init?: RequestInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Prefer", "wait=1");
+
+  return fetch(url, { ...init, headers });
+}
+
 export function fetchJSON<T>(url: string, init?: RequestInit): Promise<T> {
-  return fetch(url, init).then(async (res) => {
+  return fetchAPI(url, init).then(async (res) => {
     if (!res.ok) {
       throw await apiErrorFromResponse(res, url, init?.signal);
     }
@@ -699,7 +708,7 @@ export async function executePublicViewWithGeneration(
   const url = `/api/v1/views/${encodeURIComponent(id)}/execute`;
   const request: ViewExecuteReadRequest = withEditSessionSnapshot(body, options);
   const init = postInit(request, options);
-  const res = await fetch(url, init);
+  const res = await fetchAPI(url, init);
 
   if (!res.ok) throw await apiErrorFromResponse(res, url, init.signal);
 

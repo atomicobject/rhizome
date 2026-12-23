@@ -3412,7 +3412,7 @@ export interface components {
         };
       };
     };
-    /** @description Index-dependent read deferred until first-launch indexing is ready */
+    /** @description Index-dependent read deferred until first-launch indexing is ready. The server waits up to a minute first; `Prefer: wait=<seconds>` asks for less. */
     IndexInitializing: {
       headers: {
         /** @description Seconds before the client should retry the request. */

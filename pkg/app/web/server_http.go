@@ -41,7 +41,7 @@ func (s *Server) Handler() http.Handler {
 		if control := s.cfg.RuntimeControl; control != nil && control.Touch != nil && strings.HasPrefix(r.URL.Path, "/api/") {
 			control.Touch()
 		}
-		s.mux.ServeHTTP(w, r)
+		s.mux.ServeHTTP(w, withWaitPreference(r))
 	}))
 }
 

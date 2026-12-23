@@ -1870,7 +1870,9 @@ components:
                   current:
                     $ref: "#/components/schemas/ViewPreferencesSnapshot"
     IndexInitializing:
-      description: Index-dependent read deferred until first-launch indexing is ready
+      description: >-
+        Index-dependent read deferred until first-launch indexing is ready. The
+        server waits up to a minute first; `Prefer: wait=<seconds>` asks for less.
       headers:
         Retry-After:
           description: Seconds before the client should retry the request.
