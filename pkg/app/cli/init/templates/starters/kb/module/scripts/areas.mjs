@@ -73,8 +73,8 @@ export function rzmQuery(root, rzm = resolveRzm(root)) {
 
 const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
 
-/** The task check (SPEC-0127 US4): one JSON object, needed when an area scores at or above the
- * threshold, or when enough topics with claims sit in no area: two to start a tree, one after
+/** The task check (SPEC-0127 US4): one JSON object, needed when an area is due
+ * (`core.scoreAreas`), or when enough topics with claims sit in no area: two to start a tree, one after
  * that. Size and overlap never trigger it, because keeping them can be a deliberate choice that
  * would then start a paid run every week. */
 export async function check(gql) {
@@ -83,13 +83,13 @@ export async function check(gql) {
   const ready = unplaced.topics.filter((t) => t.claims >= core.MIN_PLACE_CLAIMS);
   const topics = ready.length ? [`In no area, with ${core.MIN_PLACE_CLAIMS} or more claims:`, ...ready.slice(0, 20).map((t) => `- ${t.title} (${t.concept ?? t.domain}): ${plural(t.claims, 'claim')}`), ...(ready.length > 20 ? [`- and ${ready.length - 20} more`] : [])] : [];
   if (!outline) return ready.length < 2 ? { needed: false, summary: 'no Area notes yet' } : { needed: true, summary: `no Area notes yet; ${plural(ready.length, 'topic')} ready to group`, context: topics.join('\n') };
-  const due = ranked.filter((r) => r.score >= core.SCORE_THRESHOLD);
+  const due = ranked.filter((r) => r.due);
   const lines = ranked.map((r, i) => `${i + 1}. ${r.title} (${r.path}) score ${fmt(r.score)}${r.hard ? ' HARD' : ''}: ${Object.entries(r.signals).map(([k, v]) => `${k} ${fmt(v)}`).join(', ')}`);
   const proposals = core.structureProposals(outline, ranked).map((p) => `- ${p.detail}`);
   const truncated = [...outline.truncated, ...unplaced.truncated];
   const notes = truncated.length ? [`Counts are lower bounds: ${truncated.join(', ')} hit the group limit.`] : [];
-  const context = [`Ranked areas (threshold ${core.SCORE_THRESHOLD}):`, ...lines, ...(topics.length ? ['', ...topics] : []), ...(proposals.length ? ['', 'Structure to review:', ...proposals] : []), ...notes].join('\n');
-  if (!due.length && !ready.length) return { needed: false, summary: `no area scores ${core.SCORE_THRESHOLD} or more`, context };
+  const context = [`Ranked areas (due at ${core.SCORE_THRESHOLD}, before overlap):`, ...lines, ...(topics.length ? ['', ...topics] : []), ...(proposals.length ? ['', 'Structure to review:', ...proposals] : []), ...notes].join('\n');
+  if (!due.length && !ready.length) return { needed: false, summary: 'no area is due for a refresh', context };
   const failing = due.filter((r) => r.hard).length;
   const fresh = due.filter((r) => r.signals.missing).length;
   const parts = [

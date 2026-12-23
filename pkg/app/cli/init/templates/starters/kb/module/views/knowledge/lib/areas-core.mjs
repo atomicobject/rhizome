@@ -39,7 +39,7 @@ export function hasExactDomainTag(tags, domains) {
   const want = new Set(domains.map(tagName));
   return tags.some((t) => want.has(tagName(t)));
 }
-/** An area whose score reaches this needs its text refreshed. */
+/** An area whose score, before overlap, reaches this needs its text refreshed (`scoreAreas`). */
 export const SCORE_THRESHOLD = 1;
 /** After this many patches an area is rewritten from primary evidence. */
 export const REWRITE_AFTER_PATCHES = 4;
@@ -519,7 +519,8 @@ export function badge(area, locale = 'en-US') {
 }
 
 /** Ranks areas for the weekly refresh (US5). Each signal is reported; a failing finding is a
- * hard trigger. Top-level areas weigh more because more people read them. */
+ * hard trigger. Top-level areas weigh more because more people read them. `due` leaves overlap
+ * out: a refresh can't lower it, so it would start a paid run every week. */
 export function scoreAreas(outline) {
   const byPath = new Map(outline.areas.map((a) => [a.path, a]));
   const unfiledShare = outline.total ? outline.unfiled / outline.total : 0;
@@ -535,19 +536,20 @@ export function scoreAreas(outline) {
       overlap,
     };
     const weight = a.depth === 0 ? 1.5 : a.depth === 1 ? 1.2 : 1;
-    const score = (signals.rot ? 10 : 0) + weight * (2 * signals.missing + 3 * signals.churn + 0.25 * signals.patches + 0.5 * signals.unfiled + signals.overlap);
-    return { path: a.path, title: a.title, depth: a.depth, score: Math.round(score * 100) / 100, hard: signals.rot > 0, weight, signals };
+    const stale = (signals.rot ? 10 : 0) + weight * (2 * signals.missing + 3 * signals.churn + 0.25 * signals.patches + 0.5 * signals.unfiled);
+    const round = (n) => Math.round(n * 100) / 100;
+    return { path: a.path, title: a.title, depth: a.depth, score: round(stale + weight * overlap), due: round(stale) >= SCORE_THRESHOLD, hard: signals.rot > 0, weight, signals };
   }).sort((x, y) => y.score - x.score || (x.path < y.path ? -1 : 1));
 }
 
 /** The areas one run refreshes, ordered leaves first: every area with no summary yet (outside
- * the budget, so a first run covers them all), then the top `k` summarized areas at or above the
- * threshold, each `patch` or `rewrite` (after REWRITE_AFTER_PATCHES patches), plus one rotating
+ * the budget, so a first run covers them all), then the top `k` summarized areas that are due,
+ * each `patch` or `rewrite` (after REWRITE_AFTER_PATCHES patches), plus one rotating
  * quiet area rewritten from primary evidence when a slot is left (the one rewritten longest ago). */
 export function selectRefresh(outline, ranked, k = DEFAULT_TOP) {
   const byPath = new Map(outline.areas.map((a) => [a.path, a]));
   const fresh = ranked.filter((r) => !byPath.get(r.path).summary).map((r) => ({ path: r.path, mode: 'rewrite' }));
-  const picked = ranked.filter((r) => byPath.get(r.path).summary && r.score >= SCORE_THRESHOLD).slice(0, k)
+  const picked = ranked.filter((r) => byPath.get(r.path).summary && r.due).slice(0, k)
     .map((r) => ({ path: r.path, mode: byPath.get(r.path).patches >= REWRITE_AFTER_PATCHES ? 'rewrite' : 'patch' }));
   if (picked.length < k) {
     const quiet = outline.areas.filter((a) => a.summary && !picked.some((p) => p.path === a.path))

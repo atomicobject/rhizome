@@ -556,9 +556,9 @@ test('check asks for structure work only when enough topics with claims sit in n
     [[], [['concepts/a.md', 9]], false, /^no Area notes yet$/],
     [[], [['concepts/a.md', 9], ['concepts/b.md', 2]], false, /^no Area notes yet$/],
     [[], [['concepts/a.md', 9], ['concepts/b.md', 3]], true, /^no Area notes yet; 2 topics ready to group$/],
-    [quiet, [['concepts/a.md', 2]], false, /^no area scores 1 or more$/],
+    [quiet, [['concepts/a.md', 2]], false, /^no area is due for a refresh$/],
     [quiet, [['concepts/a.md', 3]], true, /^1 topic in no area$/],
-    [quiet, [['concepts/intake.md', 30]], false, /^no area scores 1 or more$/],
+    [quiet, [['concepts/intake.md', 30]], false, /^no area is due for a refresh$/],
   ]) {
     const r = await check(fixture(areas, CLAIMS, calm, { concepts: topics }).gql);
     assert.equal(r.needed, needed, JSON.stringify(topics));
@@ -568,6 +568,17 @@ test('check asks for structure work only when enough topics with claims sit in n
   const big = await check(fixture(wide, CLAIMS, calm).gql);
   assert.equal(big.needed, false, 'a wide area alone never starts a paid run');
   assert.match(big.context, /Structure to review:\n.*\n?- The system: \d+ direct members, 13 direct concepts/s);
+});
+
+test('check starts no run for areas that only overlap, and still ranks and reports the overlap', async () => {
+  const twins = [SYS, BILL].map((path) => ({ ...AREAS[0], path, kbId: path.slice(6, -3), title: path }));
+  const shared = { ...COUNTS, pairs: counts([ga(SYS, 5, SYS), ga(BILL, 5, BILL), ga(SYS, 5, BILL), ga(BILL, 5, SYS)]), since0: counts([]) };
+  const calm = await check(fixture(twins, CLAIMS, shared).gql);
+  assert.equal(calm.needed, false, calm.summary);
+  assert.match(calm.context, /score 1\.88: .*overlap 1\n/);
+  assert.match(calm.context, /shares 100% of its members with a sibling/);
+  const churned = await check(fixture(twins, CLAIMS, { ...shared, since0: counts([{ ...ga(SYS, 5), distinct: 1 }]) }).gql);
+  assert.match(churned.summary, /^1 summarized area to refresh/);
 });
 
 // ---------------------------------------------------------------- evolve

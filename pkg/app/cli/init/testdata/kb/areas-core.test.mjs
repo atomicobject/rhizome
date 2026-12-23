@@ -110,6 +110,19 @@ test('scores rank a failing area first, select leaves before parents, and propos
   assert.ok(core.structureProposals(o, ranked).some((p) => p.kind === 'unfiled'));
 });
 
+test('overlap raises an area in the ranking but never makes it due', () => {
+  const text = '## Summary\n\nSays.\n';
+  const twins = [area(SYS, { summarizedAt: '2026-11-15T00:00:00Z' }, text), area(PPL, { summarizedAt: '2026-11-15T00:00:00Z' }, text), area(BILL, { summarizedAt: '2026-11-15T00:00:00Z', patches: 1 }, text)];
+  const pairs = result([ga(SYS, 5, SYS), ga(PPL, 5, PPL), ga(BILL, 5, BILL), ga(SYS, 5, PPL), ga(PPL, 5, SYS)]);
+  const rank = (since) => { const o = core.computeOutline(twins, { pairs, since0: result(since) }); const ranked = core.scoreAreas(o); return { ranked, picked: core.selectRefresh(o, ranked, 2) }; };
+  const calm = rank([]);
+  assert.deepEqual(calm.ranked.map((r) => [r.path, r.score, r.due]), [[PPL, 1.5, false], [SYS, 1.5, false], [BILL, 0.38, false]]);
+  assert.deepEqual(calm.picked.map((p) => p.quiet), [true], 'only the rotating quiet area');
+  const churned = rank([ga(BILL, 5), ga(SYS, 5)]);
+  assert.deepEqual(churned.picked.map((p) => p.path).sort(), [BILL, SYS]);
+  assert.equal(churned.ranked[0].path, SYS, 'overlap still breaks the tie');
+});
+
 test('too big flags more than 1,500 members or more than 12 concepts', () => {
   const wide = area('areas/area-wide.md', { concepts: Array.from({ length: 13 }, (_, i) => ({ path: `c/${i}.md` })) });
   const o = core.computeOutline([wide], { pairs: result([ga('areas/area-wide.md', 1, 'areas/area-wide.md')]) });
