@@ -54,18 +54,34 @@ Declared aliases accepted beside the canonical name, with selectors still requir
 
 ## Actual Delivered
 
+- `@node(declaredTypes: [String!])` compiles onto `NoteType`. An alias equal to another type's name, an alias on a default or embedded type, and an alias on an extension's second `@node` fail compilation.
+- An alias limits resolution to the selector-matched types that accept it. Specificity then decides, and a tie reports `type_ambiguous` naming only those types. `unknown_declared_type` and `declared_type_mismatch` still report genuinely wrong declarations.
+- Assessments keep the authored spelling. GraphQL roots, resolved types, and node identity use the GraphQL name, and a note left unresolved reads as untyped.
+- The authoring guide lists aliases and suggests a `type:` its selectors allow. The spec, subsystem contract, schema docs, and `rhizome` skill describe the argument.
+- On a copy of the knowledge base, the 31 `unknown_declared_type` findings went to 0. The four types returned the same 27, 1, 1, and 2 notes, lexical search still found an archived transcript, and the fingerprint of the evidence files did not change.
+- Not done: the same schema edit in the live knowledge base. Its installed Rhizome is v0.61.0, which rejects the argument and would then fail ontology validation and every GraphQL query.
+
 ## Execution Notes
 
 - 2026-12-23T13:13:00Z: No `OntologyMaterializationVersion` bump. A schema without the argument produces the same assessments as before, and a schema with it did not compile before, so no saved row carries its hash.
+- 2026-12-23: The knowledge base check ran on `26acd8fce`. `build_assessment.go` has not changed since.
+- 2026-12-23: A mismatched alias keeps the type its selectors choose, because a mismatched GraphQL name already did. Unresolving only aliases would drop notes from queries when a schema author adds an alias to some other type.
+- 2026-12-23: Review rounds 2 to 4 kept finding `type:` suggestions the schema rejected. The shared assumption was that the spelling could be inferred from the shape of a selector. The guide now tries each spelling with the real matcher.
 
 ## Review Ledger
 
 | Round | Reviewer | Head | Verdict | Findings and resolution |
 | --- | --- | --- | --- | --- |
+| 1 | Astra 6.3 high | `26acd8fce` | CHANGES | 6 findings. Fixed: alias shown as a GraphQL type, alias dropped on an extension, contradictory authoring example, backslash rewriting on Windows. Declined and documented: `ClassifyLifecycleEdit` and starter scripts compare raw `type:` text. |
+| 2 | Astra 6.3 high | `afacea394` | CHANGES | 2 findings. Kept the mismatch behavior and corrected the spec. Fixed the guide's suggested spelling. |
+| 3 | Astra 6.3 high | `7e91a665d` | CHANGES | Agreed on the mismatch behavior. 2 guide findings fixed: `@admit` ignored, YAML quoting. |
+| 4 | Astra 6.3 high | `b50b04555` | CHANGES | 3 guide findings fixed by replacing the inference. |
+| 5 | Astra 6.3 high | `de4247846` | CHANGES | 2 guide findings declined and documented: an alias whose case differs from a quoted selector, and a selector and `@admit` that exclude each other by path. |
 
 ## Deviations
 
 - Astra reviews in place of Sol, per Drew's reviewer rule of 2026-12-22.
+- The review stopped at the five-round limit without an approval. The two open findings affect only the guide's suggested spelling. Drew decides whether to accept that.
 
 ## Closure Checklist
 
@@ -76,8 +92,8 @@ Declared aliases accepted beside the canonical name, with selectors still requir
 
 ## Compounding Follow-ups
 
-None yet.
+- `ClassifyLifecycleEdit` compares raw `type:` text with `EffortNote`, so `type: effortnote` already skips history protection. An alias on a starter's type would do the same.
 
 ## Status
 
-In review.
+Built and reviewed on `t3/declared-type-aliases`. Open: Drew's acceptance of the review outcome, and the live knowledge base edit.
