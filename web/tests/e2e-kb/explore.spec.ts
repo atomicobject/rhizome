@@ -180,6 +180,36 @@ test("Boards opens at the fit after a phone's width, whatever width it returns t
   }
 });
 
+test("Boards never enlarges its cards on a zoom out that changes its columns", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 700 });
+  await page.goto(area("explore"));
+  const { view, world, columns } = boards(page);
+  await expect(world).toBeVisible();
+  const before = await columns();
+  const card = async () => (await world.locator(".kbb-unit").first().boundingBox())!.width;
+  await view.getByRole("button", { name: "Zoom in" }).click();
+  await page.setViewportSize({ width: 1190, height: 700 });
+  const zoomOut = view.getByRole("button", { name: "Zoom out" });
+  await zoomOut.click();
+  const last = await card();
+  await zoomOut.click();
+  await expect.poll(columns).toBeLessThan(before);
+  expect(await card()).toBeCloseTo(last / 1.4, 0);
+});
+
+test("Boards starts at the top after a phone's column was scrolled", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 500 });
+  await page.goto(area("explore"));
+  const { view, world, box, frame } = boards(page);
+  await expect(world).toBeVisible();
+  const scroller = view.locator(".kbb-scroll");
+  await scroller.evaluate((el) => el.scrollTo(0, 300));
+  expect(await scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await page.setViewportSize({ width: 1220, height: 500 });
+  await expect(view.locator(".kbb-stage[data-native]")).toHaveCount(0);
+  await expect.poll(async () => (await box()).y - (await frame()).y).toBeCloseTo(52, 0);
+});
+
 test("Boards finishes a zoom at once when the window's width changes under it", async ({
   page,
 }) => {

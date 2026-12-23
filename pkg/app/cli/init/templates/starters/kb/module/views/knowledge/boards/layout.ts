@@ -36,9 +36,17 @@ export const fitK = (W: number, w: number) => Math.min(FIT_MAX, (w - 2 * PAD) / 
  * Where the reader is, in terms that survive a resize: their zoom relative to the fit, and how
  * far across and down the board the frame's top left corner sits, as fractions of the board.
  * `held` is the frame width a board zoomed wider than its frame was laid out for. `moving` keeps
- * the columns at `held` during an animation, whatever width the board passes through.
+ * the columns at `held` during an animation, whatever width the board passes through. `scale` is
+ * set by a zoom that ends a hold: the new columns take that scale, so zooming out never enlarges.
  */
-export type View = { zoom: number; x: number; y: number; held: number | null; moving?: boolean };
+export type View = {
+  zoom: number;
+  x: number;
+  y: number;
+  held: number | null;
+  moving?: boolean;
+  scale?: number;
+};
 
 /** The whole width of the board, from its top. */
 export const FITTED: View = { zoom: 1, x: 0, y: 0, held: null };
@@ -74,6 +82,7 @@ export function viewOf(c: Cam, world: Size, frame: Size, laidW: number, moving =
     y: (HUD_TOP - c.y) / (world.h * c.k),
     held,
     moving,
+    scale: held === null && laidW !== frame.w ? c.k : undefined,
   };
 }
 

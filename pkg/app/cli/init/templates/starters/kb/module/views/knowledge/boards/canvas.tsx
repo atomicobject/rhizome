@@ -184,6 +184,7 @@ export function Canvas({
   children: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
   const [frame, setFrame] = useState<Size>({ w: 0, h: 0 });
   const [world, setWorld] = useState<Size>({ w: 0, h: 0 });
   const [view, setView] = useState<View>(FITTED);
@@ -252,7 +253,11 @@ export function Canvas({
 
   // A phone's column has no zoom to come back to, and an animation aimed at another width lands now.
   useLayoutEffect(() => {
-    if (native) show(FITTED);
+    if (native) return show(FITTED);
+    const { scale, ...at } = goal.current;
+    if (scroll.current) scroll.current.scrollTop = 0;
+
+    if (scale && world.w) show({ ...at, zoom: scale / fitK(world.w, frame.w) });
     else if (cancelAnim.current) show(goal.current);
   }, [native, frame.w, world.w, show]);
 
@@ -355,7 +360,7 @@ export function Canvas({
     >
       <Frame.Provider value={laid}>
         <World.Provider value={setWorld}>
-          <div className="kbb-scroll">
+          <div ref={scroll} className="kbb-scroll">
             <div
               className="kbb-world"
               data-near={(cam && cam.k >= NEAR) || undefined}
