@@ -8,6 +8,7 @@ status: complete
 summary: "Check client product boundaries and lexical retrieval on installed KBs."
 governing-specs: ["[[docs/specs/technical/ao-kb-native-modeling-and-inquiry|SPEC-0144]]","[[docs/specs/technical/ontology-graphql-query-contract|SPEC-0042]]"]
 closed-at: "2026-12-23T18:18:12Z"
+pull-requests: ["#355"]
 ---
 
 # Keep KB inquiry in scope and find note headlines
