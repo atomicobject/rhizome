@@ -25,14 +25,19 @@ Assign roles by cognitive demand, not rigid brand names:
 3. **Iterative Refinement Loop:**
    - Fix actionable P0/P1 findings (broken `quote_hash`, missing `referencesEntity`, unlinked guard rules, cross-product leaks) via `kb-graph.mjs`, re-run Stage 1, and re-invoke a fresh Judge on the updated packet.
 
+### When a second modeler helps
+
+Keep routine filing with the coordinator. If plausible interpretations lead to different operational decisions, ask one independent read-only worker when available. Give it the `kb` skill, [Concept review](concepts.md), scoped definitions, decisive and contrary passages with locators, and the operational question. Withhold the preferred answer. Ask for the smallest distinction that changes the action, a cited counterexample and any missing fact that could reverse the answer. Skip a second full report.
+
+If dependencies cross domains, assign a separate read-only impact trace in parallel. In a one-product team KB, give the tracer the Concept paths and the reads in [Concept review](concepts.md), so nobody rebuilds them. The coordinator takes the before snapshot and runs the comparison, since it owns the writes. Reuse the extraction workers' evidence and IDs. Share only authorized excerpts. Request affected IDs, reasons and gaps. Expand only where a missing link could change the recommendation. The coordinator checks the proposed action against each missing fact, resolves disagreement from sources where possible, presents one decision and owns all writes.
+
 ## 3. Operational Diminishing-Returns Stop Rule
 
-Stop iterating and present results when **any** of the following holds:
+For the challenge loop, stop iterating and present results when **any** of the following holds. Unchanged audit counts cannot resolve a disputed meaning. Carry unresolved alternatives into the decision.
 - A refinement pass yields **zero new P0/P1 findings** and **flips fewer than 1 verdict** (`SOUND` / `THIN_ICE` / `CONTESTED` / `ABSTAIN_TRUNCATED`).
 - Remaining open items require **human input or new primary evidence** (e.g., an unresolved stakeholder tension, missing source file, or unrun staging reconciliation).
 - Two consecutive passes produce identical Stage 1 deterministic counts.
 
 ## 4. Graceful Single-Agent Degradation
 
-For ingestion without delegation or with a single small, single-topic source (under 200 lines):
-- Execute the exact same pipeline sequentially in one context: run the 5 extraction lenses in order, write via one `kb-graph.mjs apply --batch`, run Stage 1 deterministic audits, and perform a deliberate self-challenge pass strictly anchored to Stage 1's `JudgePacket` (explicitly noting that the judge pass was not context-isolated). Finish ingest §4 in the same context.
+For a small routine update or without delegation, cover all five lenses in one pass. Consider competing interpretations yourself. Use the same per-file batches and verification in `references/ingest.md`. Challenge your conclusions against the audit packet and cited passages. Label the self-check as such. Finish ingest §4.
