@@ -183,6 +183,19 @@ func (s *Server) handleAgentSessionByID(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		writeJSON(w, http.StatusAccepted, resp)
+	case r.Method == http.MethodPost && action == "retry":
+		defer r.Body.Close()
+		var req agentchat.RetryRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		resp, err := s.agentService.Retry(r.Context(), sessionID, req.TurnID)
+		if err != nil {
+			writeAgentError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusAccepted, resp)
 	case r.Method == http.MethodPost && action == "page-relay":
 		s.handleAgentPageRelay(w, r, sessionID)
 	case r.Method == http.MethodPost && strings.HasPrefix(action, "page-relay/"):

@@ -5,15 +5,17 @@
 // a file the default branch changed after the branch's last commit is counted under `stale`, not as work
 // in flight; `stale` lists the newest ten unless the `stale` input asks for all of them. A pull request
 // whose head commit is not fetched is reported `unread`, never read from another commit. Results for
-// each tip are cached by tip and default tip.
+// each tip are cached by tip and default tip. The answer itself is kept for the `last` input, so a page
+// can show it while GitHub is read again.
 //
 //   node .rhizome/modules/agentic-engineering/scripts/in-flight.mjs < /dev/null
 
 import { approvalStated, checklistCounts, parseFrontmatter, readFrozenScope, sectionText, sectionTexts } from '../views/delivery/lib/model.mjs';
 import { EFFORTS_DIR, SPECS_DIR, cache, catFile, defaultBranch, git, isGitRepo, isMain, lastLine, parseTree, run, runAction } from './lib/git.mjs';
 
-// Bump when parsing or the approval reading changes: parsed records are cached by blob.
-const CACHE_VERSION = 9;
+// Bump when parsing, the approval reading, or an answer's shape changes: parsed records are cached by blob,
+// and this action's last answer and history's answer are kept whole.
+export const CACHE_VERSION = 10;
 const PR_LIMIT = 200;
 const STALE_LIMIT = 10;
 const FAILING = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE']);
@@ -204,6 +206,12 @@ function worktrees(root) {
   return out;
 }
 
+/** What inFlight last answered here, or null. The next read replaces it; until then it may be out of date. */
+export function lastInFlight(root) {
+  const { data } = cache(root, 'in-flight-last');
+  return data.version === CACHE_VERSION ? data.answer : null;
+}
+
 /** @param {string} root @param {{ refresh?: boolean, stale?: boolean }} [opts] */
 export async function inFlight(root, opts = {}) {
   if (!isGitRepo(root)) return { read: { git: false, gh: false, reason: 'not a Git repository' }, defaultBranch: null, refs: [] };
@@ -338,7 +346,7 @@ export async function inFlight(root, opts = {}) {
     blobs: Object.fromEntries([...used, ...bases].filter(c => c.blob).map(c => [c.blob, parsed[c.blob]])),
     changedAt,
   });
-  return {
+  const answer = {
     read: { git: true, gh: !ghReason, reason: ghReason },
     defaultBranch: base.name, defaultRef: base.ref, defaultTip: base.tip,
     scanned: { refs: refs.size, tips: tips.length, read: fresh.length, pullRequests: prs.length },
@@ -348,8 +356,10 @@ export async function inFlight(root, opts = {}) {
     staleReason: `without an open pull request, the last commit predates ${base.name}'s newer change to these files; possibly squash-merged history, possibly unmerged work`,
     stale: opts.stale ? stale : stale.slice(0, STALE_LIMIT),
   };
+  if (!opts.stale) cache(root, 'in-flight-last').save({ version: CACHE_VERSION, answer });
+  return answer;
 }
 
 if (isMain(import.meta.url)) {
-  runAction(input => inFlight(process.cwd(), { refresh: Boolean(input.refresh), stale: Boolean(input.stale) }));
+  runAction(input => input.last ? lastInFlight(process.cwd()) : inFlight(process.cwd(), { refresh: Boolean(input.refresh), stale: Boolean(input.stale) }));
 }

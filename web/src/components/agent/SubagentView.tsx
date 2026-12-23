@@ -2,12 +2,10 @@
 // breadcrumb back, its agent and status, Stop, its brief, its transcript
 // from its own stream, and a composer. A CLI's own subagent is read-only:
 // its events come from the session that owns it.
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef } from "react";
 
-import { ApiError } from "../../api/client";
 import { cancelAgentSubagent } from "../../api/internalAgentClient";
 import type { AgentEvent, AgentSubagentNode } from "../../api/types";
-import { ChatTimeline } from "../chat/ChatTimeline";
 import { canSubmitDraft, hasUnconfirmedSend } from "../chat/chatDraft";
 import {
   chatDraftKey,
@@ -15,58 +13,48 @@ import {
   settleChatSubmission,
   takeChatSubmission,
   useChatDraft,
+  useEnterToSend,
 } from "../chat/chatSession";
 import { DraftField } from "../chat/DraftField";
+import type { DraftFieldHandle } from "../chat/draftEditor";
 import { AssistantMarkdown } from "../markdown/AssistantMarkdown";
-import { AgentTimeline, joinDeltas } from "./AgentTimeline";
 import { HARNESS_LABELS } from "./chatAgent";
 import type { PageIdentity } from "./pageText";
 import { agentLabel, SubagentStatus } from "./subagentTimeline";
 import { isActive, nativeFlow, nodesByTurn, ownFlow } from "./subagentTree";
+import { Transcript } from "./Transcript";
+import { joinDeltas } from "./transcriptRows";
 import { useAgentThread } from "./useAgentThread";
 
 const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
-
-const STOP_FIRST = "This subagent is still running. Stop it first, then send your message.";
 
 /** A reply to a delegated subagent, from its own draft (`chatDraftKey` of its session). */
 function SubagentComposer({
   compact,
   sessionID,
-  running,
   send,
 }: {
   compact: boolean;
   sessionID: string;
-  running: boolean;
   send: ReturnType<typeof useAgentThread>["send"];
 }) {
-  const [notice, setNotice] = useState("");
-  const fieldRef = useRef<HTMLTextAreaElement>(null);
+  const fieldRef = useRef<DraftFieldHandle>(null);
   const key = chatDraftKey(sessionID);
   const draft = useChatDraft(key);
   const retry = hasUnconfirmedSend(draft);
   const canSend = canSubmitDraft(draft);
-  const error = draft.sendError || notice;
+  const error = draft.sendError;
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
 
     if (!canSend) return;
 
-    if (running) {
-      setNotice(STOP_FIRST);
-
-      return;
-    }
-
     const submission = takeChatSubmission(key);
 
     if (!submission) return;
     let delivered = false;
     let failure: unknown;
-
-    setNotice("");
 
     try {
       const startupError = await send(sessionID, submission);
@@ -76,14 +64,13 @@ function SubagentComposer({
       if (startupError) setChatDraftError(key, startupError.message);
     } catch (cause) {
       failure = cause;
-      setChatDraftError(
-        key,
-        cause instanceof ApiError && cause.status === 409 ? STOP_FIRST : errorText(cause),
-      );
+      setChatDraftError(key, errorText(cause));
     } finally {
       settleChatSubmission(submission, delivered, failure);
     }
   };
+
+  const pressEnter = useEnterToSend(key, draft.delivery?.status === "sending", () => void submit());
 
   return (
     <form
@@ -91,29 +78,25 @@ function SubagentComposer({
       onSubmit={submit}
     >
       <p className="subagent-composer__note" role={error ? "alert" : undefined}>
-        {error ||
-          (running
-            ? "Stop this subagent to send it a message."
-            : "A message starts a new turn on this subagent. The parent is not rerun.")}
+        {error || "Messages go to this subagent. The parent is not rerun."}
       </p>
       <DraftField
         draftKey={key}
         fieldRef={fieldRef}
         label="Message to subagent"
         placeholder="Reply to this subagent…"
-        rows={2}
         onKeyDown={(event) => {
-          const enter = event.key === "Enter" && !event.nativeEvent.isComposing;
+          const enter = event.key === "Enter" && !event.isComposing;
 
-          if (enter && (event.metaKey || event.ctrlKey || (compact && !event.shiftKey))) {
+          if (enter && !event.shiftKey) {
             event.preventDefault();
-            void submit();
+            pressEnter();
           }
         }}
       >
         <button
           type="submit"
-          className={`button${canSend && !running ? " button--primary" : ""}`}
+          className={`button${canSend ? " button--primary" : ""}`}
           disabled={!canSend}
         >
           {retry ? "Retry send" : "Send"}
@@ -249,16 +232,13 @@ export function SubagentView({
             </button>
           </p>
         ) : null}
-        {compact ? (
-          <ChatTimeline
-            messages={messages}
-            events={events}
-            running={running && !native}
-            subagents={subagents}
-          />
-        ) : (
-          <AgentTimeline messages={messages} events={events} subagents={subagents} />
-        )}
+        <Transcript
+          messages={messages}
+          events={events}
+          running={running}
+          subagents={subagents}
+          onRetry={native ? undefined : thread.retry}
+        />
         {/* A delegated subagent's result is its last reply; a native one's is its summary. */}
         {native && node.summary && !isActive(node) && !nativeText.includes(node.summary) ? (
           <p className="subagent-view__summary">{node.summary}</p>
@@ -266,12 +246,7 @@ export function SubagentView({
       </div>
       {footer}
       {native ? null : (
-        <SubagentComposer
-          compact={compact}
-          sessionID={node.sessionId}
-          running={running}
-          send={thread.send}
-        />
+        <SubagentComposer compact={compact} sessionID={node.sessionId} send={thread.send} />
       )}
     </div>
   );

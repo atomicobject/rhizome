@@ -52,6 +52,34 @@ func TestAttachOntologySuggestionsJoinsOnlyByExactStableIssueKey(t *testing.T) {
 	require.Equal(t, []string{keyed[0].fullIssues[0].Key}, keyed[0].Fixes[0].IssueKeys)
 }
 
+// Suggestions read the assessments of notes with a fixable issue, so a vault's
+// other assessments are never decoded.
+func TestOntologyFixSuggestionsReadOnlyFixableNotes(t *testing.T) {
+	t.Parallel()
+	_, runtime, _ := runPreparedOntologySuite(t, map[string]string{
+		".rhizome/ontology/schema.graphql": `
+type Spec @node(paths: ["specs/*.md"]) { features: [Feature!] @link(inverse: "specs") }
+type Feature @node(paths: ["features/*.md"]) { specs: [Spec!] @link(inverse: "features") }`,
+		"specs/auth.md":     "---\ntype: Spec\nfeatures:\n  - features/login.md\n---\n# Auth\n",
+		"features/login.md": "---\ntype: Feature\n---\n# Login\n",
+		"specs/fine.md":     "---\ntype: Spec\n---\n# Fine\n",
+	})
+	_, err := runtime.Store.DB().Exec(`UPDATE ontology_note_assessments SET assessment_json = 'not json' WHERE note_path = 'specs/fine.md'`)
+	require.NoError(t, err)
+
+	suggestions, err := ontologyFixSuggestions(t.Context(), runtime)
+	require.NoError(t, err)
+	require.Len(t, suggestions, 1)
+	require.Equal(t, "specs/auth.md", suggestions[0].NotePath)
+
+	runtime.Issues = nil
+	_, err = runtime.Store.DB().Exec(`UPDATE ontology_note_assessments SET assessment_json = 'not json'`)
+	require.NoError(t, err)
+	suggestions, err = ontologyFixSuggestions(t.Context(), runtime)
+	require.NoError(t, err)
+	require.Empty(t, suggestions)
+}
+
 // runPreparedOntologySuite indexes the fixture, then runs the ontology check
 // through the product suite path, then explicitly prepares repair operations.
 func runPreparedOntologySuite(t *testing.T, files map[string]string) (string, *ontology.Runtime, Result) {

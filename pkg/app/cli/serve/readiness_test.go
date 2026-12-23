@@ -40,8 +40,66 @@ func TestReadinessCoordinatorWaitsForLivePublicationAndOpensGates(t *testing.T) 
 	require.True(t, runtime.IndexReady())
 }
 
+// A page that read "initializing" waits for an event, so every way the gate
+// opens must publish one that finds the index ready.
+func TestReadinessCoordinatorAnnouncesTheOpenGate(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		count    func(indexing bool) int64
+		indexErr error
+		during   bool
+	}{
+		{name: "existing model, before the catch-up index ends", count: func(bool) int64 { return 1 }, during: true},
+		{name: "first index", count: func(bool) int64 { return 0 }},
+		{name: "another process's index", count: func(indexing bool) int64 {
+			if indexing {
+				return 0
+			}
+			return 1
+		}, indexErr: errors.New("index deferred")},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := t.Context()
+			var announced, indexing atomic.Bool
+			indexing.Store(true)
+			releaseIndex := make(chan struct{})
+			coordinator := NewReadinessCoordinator(func(context.Context, *indexlock.Lease, notemeta.Indexer, string, runtimeview.Snapshot, bool) error {
+				select {
+				case <-releaseIndex:
+				case <-ctx.Done():
+				}
+				indexing.Store(false)
+				return test.indexErr
+			})
+			coordinator.validation = &recordingValidationRefresher{}
+			coordinator.completeModelCount = func(context.Context, *bootstrap.LiveRuntime) (int64, error) {
+				return test.count(indexing.Load()), nil
+			}
+			coordinator.server.Store(&web.Server{})
+			live := &bootstrap.LiveRuntime{}
+			runtime := coordinator.BindLive(ctx, live)
+			live.SetGlobalEventSink(func(kind string, _ any) {
+				if kind == appruntime.GlobalEventIndexChanged && runtime.IndexReady() {
+					announced.Store(true)
+				}
+			})
+
+			indexed := make(chan error, 1)
+			go func() {
+				indexed <- coordinator.BackgroundIndexer(ctx, notemeta.Indexer{}, t.TempDir(), obsidian.VaultDefinition{}, false)
+			}()
+			if test.during {
+				require.Eventually(t, announced.Load, time.Second, time.Millisecond)
+			}
+			close(releaseIndex)
+			require.ErrorIs(t, <-indexed, test.indexErr)
+			require.Eventually(t, announced.Load, time.Second, time.Millisecond)
+		})
+	}
+}
+
 func TestReadinessCoordinatorRefreshesValidationAfterSuccessfulBackgroundIndex(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	coordinator := NewReadinessCoordinator(func(context.Context, *indexlock.Lease, notemeta.Indexer, string, runtimeview.Snapshot, bool) error {
 		return nil
 	})
@@ -54,7 +112,7 @@ func TestReadinessCoordinatorRefreshesValidationAfterSuccessfulBackgroundIndex(t
 }
 
 func TestReadinessCoordinatorDoesNotRefreshValidationAfterFailedBackgroundIndex(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	coordinator := NewReadinessCoordinator(func(context.Context, *indexlock.Lease, notemeta.Indexer, string, runtimeview.Snapshot, bool) error {
 		return errors.New("index failed")
 	})

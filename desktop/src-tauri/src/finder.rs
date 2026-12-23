@@ -10,6 +10,7 @@ use crate::{
     security,
     sessions::Sessions,
     windows::{content_label, create, shell_label},
+    zoom,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -85,8 +86,11 @@ fn ensure_view(window: &Window) -> Result<Webview, String> {
         .map_err(|e| e.to_string())?
         .to_logical::<f64>(window.scale_factor().map_err(|e| e.to_string())?);
     let allowed = finder.clone();
+    let builder = WebviewBuilder::new(&finder, WebviewUrl::App("index.html".into()));
+    #[cfg(target_os = "linux")]
+    let builder = builder.initialization_script(crate::page::PINCH_GUARD);
     let view = match window.add_child(
-        WebviewBuilder::new(&finder, WebviewUrl::App("index.html".into()))
+        builder
             .disable_drag_drop_handler()
             // Transparent outside the palette, so the scrim lets the page show.
             .transparent(true)
@@ -106,6 +110,7 @@ fn ensure_view(window: &Window) -> Result<Webview, String> {
         // A concurrent request may have created and hooked it first.
         Err(error) => return window.get_webview(&finder).ok_or(error.to_string()),
     };
+    let _ = zoom::apply(&view);
     if let Err(error) = crate::menu::install_shortcuts(&view) {
         let _ = view.close();
         return Err(error.to_string());

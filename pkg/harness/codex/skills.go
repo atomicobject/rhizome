@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
@@ -11,7 +12,7 @@ import (
 
 var _ harness.SkillLister = (*Driver)(nil)
 
-const defaultPluginRefreshTimeout = 4 * time.Second
+const pluginSyncTimeout = 4 * time.Second
 
 // ListSkills queries `codex app-server`'s `skills/list` RPC for dir and
 // returns the enabled skills Codex can invoke there.
@@ -29,32 +30,29 @@ func (d *Driver) ListSkills(ctx context.Context, dir string) ([]harness.Skill, e
 			return nil, harness.Phase(harness.ErrSpawn, err)
 		}
 	}
-	starter := d.startSkills
-	if starter == nil {
-		starter = d.start
-	}
-	connection, err := starter(ctx, path, []string{"app-server"}, cwd, nil)
+	connection, err := d.start(ctx, path, []string{"app-server"}, cwd, nil)
 	if err != nil {
 		return nil, harness.Phase(harness.ErrSpawn, err)
 	}
-	probe := newSession(connection, harness.SessionOptions{}, cwd, turnCancelTimeout, d.shutdownTimeout, false, nil)
+	pluginsSynced := make(chan struct{})
+	signalSynced := sync.OnceFunc(func() { close(pluginsSynced) })
+	probe := newSession(connection, harness.SessionOptions{}, cwd, turnCancelTimeout, d.shutdownTimeout, false, func(message rpcMessage) {
+		if message.Method == "skills/changed" {
+			signalSynced()
+		}
+	})
 	defer probe.Stop()
 	if _, err := probe.client.initialize(ctx); err != nil {
 		return nil, probe.preferTerminal(err)
 	}
-	// Refresh installed remote and local marketplace plugins with a bounded
-	// sub-timeout so a slow or stalled catalog sync still leaves time for
-	// local skills/list. Failure is non-fatal unless the caller canceled or
-	// the transport died.
-	refreshTimeout := d.pluginRefreshTimeout
-	if refreshTimeout <= 0 {
-		refreshTimeout = defaultPluginRefreshTimeout
-	}
-	refreshCtx, cancelRefresh := context.WithTimeout(ctx, refreshTimeout)
-	refreshErr := probe.client.refreshPlugins(refreshCtx, cwd)
-	cancelRefresh()
-	if refreshErr != nil && (ctx.Err() != nil || probe.lifetime.Err() != nil) {
-		return nil, probe.preferTerminal(refreshErr)
+	// Codex syncs remote plugins in the background after it starts, and
+	// skills/list omits their skills until it sends skills/changed. A canceled
+	// caller or closed transport ends the wait, and skills/list reports it.
+	select {
+	case <-pluginsSynced:
+	case <-time.After(pluginSyncTimeout):
+	case <-ctx.Done():
+	case <-probe.lifetime.Done():
 	}
 	listed, err := probe.client.skills(ctx, cwd, true)
 	if err != nil {

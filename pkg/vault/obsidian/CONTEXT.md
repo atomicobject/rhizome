@@ -6,4 +6,6 @@ Vault definitions, note I/O and discovery, cached link resolution, filesystem li
 
 Rewrite, tag, and property mutations use the same protected syntax spans as scanners. Code is protected; valid frontmatter property links remain visible. Note discovery admits exact system `CONTEXT.md` outside ordinary includes/excludes while retaining containment and infrastructure/ignore boundaries.
 
+A long-lived process keeps one `Discovery` and calls `Files` in place of `DiscoverFiles`. It returns the last walk's list only after rereading everything that list depended on: directory listings (each after its parent, so a directory replaced by a symlink is not followed), ignore files, where symlinked notes resolve, and the vault definition. A new input to the walk must be recorded and compared there too.
+
 `architecture_test.go` prevents dependencies on configuration, graph, health, stores, embeddings, LLM, and application orchestration from returning to this core.

@@ -37,6 +37,22 @@ pub const LINUX_SCROLL_CANVAS: &str = r#"
 })();
 "#;
 
+/// Pinches arrive as Ctrl+wheel (linux_webviews.rs). One that nothing on the
+/// page handles must not scroll it. The blocking listener is added only while
+/// Ctrl+wheel arrives, since it makes every scroll wait for the page.
+#[cfg(target_os = "linux")]
+pub const PINCH_GUARD: &str = r#"
+(() => {
+  const hold = event => {
+    if (event.ctrlKey) event.preventDefault();
+    else window.removeEventListener('wheel', hold);
+  };
+  window.addEventListener('wheel', event => {
+    if (event.ctrlKey) window.addEventListener('wheel', hold, { passive: false });
+  }, { capture: true, passive: true });
+})();
+"#;
+
 /// Turns on the web UI's React render regions (SPEC-0116). They add noticeable
 /// render time, so a release build adds this only when the user asks.
 pub const RENDER_PROFILING: &str = "window.__RHIZOME_RENDER_PROFILING__ = true;";

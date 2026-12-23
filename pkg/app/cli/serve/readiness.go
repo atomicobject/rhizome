@@ -249,6 +249,7 @@ func (c *ReadinessCoordinator) BindLive(ctx context.Context, live *bootstrap.Liv
 		return nil
 	}
 	c.startWorker(func() { c.observeCompleteModelAfterIndex(ctx, live, webRuntime) })
+	c.startWorker(func() { announceIndexReady(ctx, live, webRuntime) })
 	return webRuntime
 }
 
@@ -331,6 +332,15 @@ func (c *ReadinessCoordinator) observeCompleteModelAfterIndex(ctx context.Contex
 	waitForUsableIndexModel(ctx, runtime, readinessPollInterval, func(ctx context.Context) (int64, error) {
 		return c.completeModelCount(ctx, live)
 	})
+}
+
+// announceIndexReady tells open pages that indexed reads work, however the gate
+// opened. The model is often readable long before the boot index finishes and
+// publishes its own event.
+func announceIndexReady(ctx context.Context, live *bootstrap.LiveRuntime, runtime *web.Runtime) {
+	if runtime.WaitIndexReady(ctx, 0) == nil {
+		live.PublishGlobalEvent(appruntime.GlobalEventIndexChanged, map[string]string{"source": "index-ready"})
+	}
 }
 
 func runtimeCompleteModelCount(ctx context.Context, live *bootstrap.LiveRuntime) (int64, error) {

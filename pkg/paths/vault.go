@@ -149,6 +149,17 @@ func (v VaultPaths) AbsNotePath(note NotePath) (AbsPath, error) {
 	return v.Abs(RelPath(canonical))
 }
 
+// NoteResolvesTo reports whether note names the in-vault file abs, either
+// because abs has that name or because note is a symlink that resolves to it.
+func (v VaultPaths) NoteResolvesTo(note NotePath, abs string) bool {
+	actual, err := v.RelNotePathStrict(abs)
+	if err != nil || actual == note {
+		return err == nil
+	}
+	resolved, err := v.AbsNotePath(note)
+	return err == nil && resolved.String() == abs
+}
+
 // AbsCode converts a CodePath into an absolute filesystem path rooted at the vault.
 func (v VaultPaths) AbsCode(code CodePath) (AbsPath, error) {
 	return v.Abs(RelPath(code))

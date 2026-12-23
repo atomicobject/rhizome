@@ -95,6 +95,71 @@ describe("useLedgerSelection with a stored value", () => {
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 
+  it("reports a held key at most every 250 ms, and the record it stopped on", () => {
+    const at: number[] = [];
+    const onChange = vi.fn(() => void at.push(Date.now()));
+    const ids = Array.from({ length: 40 }, (_, index) => `record ${index}`);
+    const { result } = render({ ids, onChange });
+
+    for (const id of ids) {
+      act(() => result.current.select(id));
+      act(() => void vi.advanceTimersByTime(30));
+    }
+
+    act(() => void vi.runAllTimers());
+    expect(onChange).toHaveBeenLastCalledWith("record 39", { replace: true });
+    expect(at.length).toBeGreaterThan(3);
+
+    for (const [index, time] of at.slice(1).entries())
+      expect(time - at[index]!).toBeGreaterThanOrEqual(250);
+  });
+
+  it("reports a move that waited to the page as it is by then", () => {
+    const before = vi.fn();
+    const after = vi.fn();
+    const ids = ["a", "b", "c"];
+    const { result, rerender } = render({ ids, onChange: before });
+
+    act(() => result.current.select("b"));
+    act(() => result.current.select("c"));
+    rerender({ ids, onChange: after });
+    act(() => void vi.runAllTimers());
+    expect(before).toHaveBeenCalledTimes(1);
+    expect(after.mock.calls).toEqual([["c", { replace: true }]]);
+  });
+
+  it("drops a move that waited when the page goes to another list", () => {
+    const onChange = vi.fn();
+    const { result, rerender } = render({ ids: ["a", "b", "c"], onChange });
+
+    act(() => result.current.select("b"));
+    act(() => result.current.select("c"));
+    rerender({ ids: ["x", "y"], onChange });
+    act(() => void vi.runAllTimers());
+    expect(onChange.mock.calls).toEqual([["b", { replace: true }]]);
+
+    // Back to the first list opens the record its address names.
+    rerender({ ids: ["a", "b", "c"], value: "b", onChange });
+    expect(result.current.selected).toBe("b");
+  });
+
+  it("reports a move that waited when only part of its own list is loaded by then", () => {
+    const onChange = vi.fn();
+    const { result, rerender } = render({ list: "one", ids: ["a", "b", "c"], onChange });
+
+    act(() => result.current.select("b"));
+    act(() => result.current.select("c"));
+    rerender({ list: "one", ids: ["b"], onChange });
+    act(() => void vi.runAllTimers());
+    expect(onChange).toHaveBeenLastCalledWith("c", { replace: true });
+
+    rerender({ list: "one", ids: ["a", "b", "c"], onChange });
+    act(() => result.current.select("a"));
+    rerender({ list: "two", ids: ["x", "y"], onChange });
+    act(() => void vi.runAllTimers());
+    expect(onChange).toHaveBeenLastCalledWith("c", { replace: true });
+  });
+
   it("pushes at once when a page opens over the list", () => {
     const onChange = vi.fn();
     const { result } = render({ ids: ["a", "b"], onChange });

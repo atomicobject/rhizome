@@ -115,12 +115,12 @@ func ontologyNodeLinkDependencySources(ctx context.Context, queryer noteMetadata
 		return nil, nil
 	}
 	seen := make(map[string]struct{})
-	querySources := func(column string, values []string) error {
+	querySources := func(condition string, values []string) error {
 		for batch := range slices.Chunk(values, 400) {
 			holders, args := placeholders(batch)
 			rows, err := queryer.QueryContext(ctx, fmt.Sprintf(
 				`SELECT DISTINCT source_note_path FROM ontology_node_field_value_dependencies WHERE %s IN (%s)`,
-				column,
+				condition,
 				holders,
 			), args...)
 			if err != nil {
@@ -144,7 +144,8 @@ func ontologyNodeLinkDependencySources(ctx context.Context, queryer noteMetadata
 		}
 		return nil
 	}
-	if err := querySources("resolved_target_note_path", resolvedTargetNotePaths); err != nil {
+	// The index on resolved targets is partial, so the query repeats its condition.
+	if err := querySources("resolved_target_note_path != '' AND resolved_target_note_path", resolvedTargetNotePaths); err != nil {
 		return nil, err
 	}
 	if err := querySources("target_input_norm", targetInputNorms); err != nil {

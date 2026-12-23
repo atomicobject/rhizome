@@ -68,6 +68,16 @@ type turnStartParams struct {
 	OutputSchema      json.RawMessage `json:"outputSchema,omitempty"`
 }
 
+// turnSteerParams is turn/steer's request (codex-cli 0.179.0 schema). Codex
+// refuses it when expectedTurnId is not the active turn or the active turn is
+// a review or compaction (activeTurnNotSteerable).
+type turnSteerParams struct {
+	ThreadID            string      `json:"threadId"`
+	ClientUserMessageID string      `json:"clientUserMessageId"`
+	Input               []userInput `json:"input"`
+	ExpectedTurnID      string      `json:"expectedTurnId"`
+}
+
 type userInput struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
@@ -112,10 +122,6 @@ type modelListResponse struct {
 
 type modelListParams struct {
 	Cursor string `json:"cursor,omitempty"`
-}
-
-type pluginListParams struct {
-	Cwds []string `json:"cwds,omitempty"`
 }
 
 type skillsListParams struct {
@@ -169,6 +175,7 @@ type threadItem struct {
 	MessagePhase      string                      `json:"phase"`
 	ID                string                      `json:"id"`
 	Type              string                      `json:"type"`
+	ClientID          string                      `json:"clientId"`
 	Text              string                      `json:"text"`
 	Command           string                      `json:"command"`
 	Cwd               string                      `json:"cwd"`

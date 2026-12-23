@@ -8,6 +8,8 @@ import {
   EMPTY_DRAFT,
   beginUpload,
   finishUpload,
+  isDraftBlank,
+  isDraftEmpty,
   prepareSubmission,
   settleDraft,
   takeSubmission,
@@ -87,6 +89,122 @@ describe("file uploads", () => {
     const ready = finishUpload(failed, "b", file, now);
     expect(ready.notice).toBe("File too large");
     expect(prepareSubmission(ready, mint)?.citations).toHaveLength(1);
+  });
+});
+
+describe("deleting a reference's chip", () => {
+  const file = { name: "plan.pdf", path: ".rhizome/agent/attachments/id/plan.pdf" };
+  const now = "2026-12-13T22:29:15Z";
+
+  const attached = () =>
+    finishUpload(beginUpload(withText(EMPTY_DRAFT, "Read  now"), "f", 5), "f", file, now);
+
+  it("removes a file with its last chip, and undo brings both back", () => {
+    const draft = attached();
+    expect(draft.text).toBe("Read 📎 plan.pdf [1] now");
+
+    const deleted = withText(draft, "Read  now", 5);
+    expect(deleted.citations).toEqual([]);
+    expect(deleted.mentions).toEqual([]);
+    expect(prepareSubmission(deleted, mint)?.citations).toEqual([]);
+
+    const undone = withText(deleted, draft.text, 5 + "📎 plan.pdf [1]".length);
+    expect(undone.citations).toEqual(draft.citations);
+    expect(linked(undone)).toEqual(["📎 plan.pdf [1]"]);
+    expect(undone.removedMentions).toEqual([]);
+  });
+
+  it("keeps a deleted file's number when a send settles, so undo cannot make a duplicate", () => {
+    const first = withText(EMPTY_DRAFT, "Hello");
+    const sent = prepareSubmission(first, mint)!;
+    const going = takeSubmission(first, sent);
+    const uploaded = finishUpload(beginUpload(going, "f", 0), "f", file, now);
+    const settled = settleDraft(withText(uploaded, "", 0), sent, "delivered");
+    const second = finishUpload(beginUpload(settled, "g", 0), "g", file, now);
+    const undone = withText(second, `${uploaded.text} ${second.text}`, uploaded.text.length);
+    const numbers = undone.citations.map((citation) => citation.number);
+
+    expect(numbers).toHaveLength(2);
+    expect(new Set(numbers).size).toBe(2);
+  });
+
+  it("finds the deleted chip's place after later edits, and an edit elsewhere keeps it out", () => {
+    const deleted = withText(attached(), "Read  now", 5);
+    const typedBefore = withText(deleted, "So: Read  now", 4);
+    const typedThere = withText(typedBefore, "So: Read x now", 10);
+
+    expect(typedThere.citations).toEqual([]);
+    const undoneTyping = withText(typedThere, "So: Read  now", 9);
+    const undone = withText(undoneTyping, "So: Read 📎 plan.pdf [1] now", 24);
+
+    expect(linked(undone)).toEqual(["📎 plan.pdf [1]"]);
+    expect(undone.citations.map((citation) => citation.id)).toEqual(["f"]);
+  });
+
+  it("moves a file with its chip through a cut and a paste, and through one drag", () => {
+    const cut = withText(attached(), "Read  now", 5);
+    const pasted = withText(cut, "Read  now📎 plan.pdf [1]", 24);
+
+    expect(linked(pasted)).toEqual(["📎 plan.pdf [1]"]);
+    expect(pasted.citations.map(({ id }) => id)).toEqual(["f"]);
+
+    const dragged = withText(attached(), "Read  now📎 plan.pdf [1]", 24);
+
+    expect(linked(dragged)).toEqual(["📎 plan.pdf [1]"]);
+    expect(dragged.citations.map(({ id }) => id)).toEqual(["f"]);
+  });
+
+  it("moves a file's chip onto or before another that starts and ends the same", () => {
+    const upload = (name: string) => ({ name, path: `.rhizome/agent/attachments/id/${name}` });
+    const a = finishUpload(beginUpload(EMPTY_DRAFT, "a", 0), "a", upload("a.txt"), now);
+    const [tagA, tagB] = ["📎 a.txt [1]", "📎 b.txt [2]"];
+
+    const both = finishUpload(
+      beginUpload(withText(a, `${tagA} `), "b", 13),
+      "b",
+      upload("b.txt"),
+      now,
+    );
+
+    expect(linked(both)).toEqual([tagA, tagB]);
+    const pasted = withText(withText(both, `${tagA} `, 13), `${tagB} `, tagB.length);
+
+    expect(linked(pasted)).toEqual([tagB]);
+    expect(pasted.citations.map(({ id }) => id)).toEqual(["b"]);
+    const dragged = withText(both, `${tagB}${tagA} `, tagB.length);
+
+    expect(linked(dragged)).toEqual([tagB, tagA]);
+    expect(dragged.citations.map(({ id }) => id)).toEqual(["a", "b"]);
+  });
+
+  it("keeps a file while a copy of its chip remains", () => {
+    const copied = withText(attached(), "Read 📎 plan.pdf [1] now📎 plan.pdf [1]", 39);
+    expect(copied.mentions).toHaveLength(2);
+    const first = withText(copied, "Read  now📎 plan.pdf [1]", 5);
+
+    expect(linked(first)).toEqual(["📎 plan.pdf [1]"]);
+    expect(first.citations).toHaveLength(1);
+  });
+
+  it("keeps a quote whose chip was deleted, attached above the text, and relinks it on undo", () => {
+    const draft = insert(withText(attach(EMPTY_DRAFT, "A"), "See  please"), "A", 4);
+    const deleted = withText(draft, "See  please", 4);
+
+    expect(deleted.citations).toHaveLength(1);
+    expect(deleted.mentions).toEqual([]);
+    expect(linked(withText(deleted, draft.text, 7))).toEqual(["[1]"]);
+  });
+
+  it("keeps the draft while only an undo could bring a file back, and a send forgets it", () => {
+    const deleted = withText(finishUpload(beginUpload(EMPTY_DRAFT, "f", 0), "f", file, now), "");
+
+    expect(isDraftBlank(deleted)).toBe(false);
+    expect(isDraftEmpty(deleted)).toBe(true);
+    const typed = withText(attached(), "Read  now", 5);
+    const sent = takeSubmission(typed, prepareSubmission(typed, mint)!);
+
+    expect(typed.removedMentions).toHaveLength(1);
+    expect(sent.removedMentions).toEqual([]);
   });
 });
 

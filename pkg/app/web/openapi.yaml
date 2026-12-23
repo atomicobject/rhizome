@@ -248,6 +248,13 @@ paths:
           description: Opaque token returned by a prior search response.
           schema:
             type: string
+        - in: query
+          name: preview
+          description: >-
+            Skip the query embedding, for early results to show until the same search without
+            this parameter answers. Empty when the vault has no embeddings, as that search is as fast. It has one page.
+          schema:
+            type: boolean
       responses:
         "200":
           description: Search payload

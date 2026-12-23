@@ -256,6 +256,19 @@ describe("AppShell", () => {
     expect(http.count("GET", "/api/v1/status")).toBe(1);
   });
 
+  it("notices the index is ready when no event says so", async () => {
+    const vault = { vaultName: "testvault", vaultPath: "/tmp/x" };
+    statusReplies({ ...vault, indexState: "initializing" }, { ...vault, indexState: "ready" });
+
+    render(<AppShell />);
+
+    expect(await screen.findByTestId("activity-indicator")).toHaveTextContent("Indexing");
+    await waitFor(() => expect(screen.queryByTestId("activity-indicator")).toBeNull(), {
+      timeout: 3_000,
+    });
+    expect(http.count("GET", "/api/v1/status")).toBe(2);
+  });
+
   it.each([false, true])(
     "reports index republication to the top-bar activity indicator (desktop=%s)",
     async (desktop) => {
@@ -917,7 +930,7 @@ describe("AppShell", () => {
       });
       await send({ command: "agent-settings" });
       await waitFor(() =>
-        expect(picker).toHaveAttribute("title", expect.stringMatching(/^Claude Code · /)),
+        expect(picker).toHaveAttribute("title", expect.stringMatching(/^Claude · /)),
       );
     });
 

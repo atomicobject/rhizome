@@ -22,6 +22,8 @@ Steps run in table order, and each round is recorded under its ledger name in th
 | Sol loop | The `sol-loop` skill: a GPT Sol reviewer reviews the full diff, the lead fixes accepted findings, repeat | Sol approves; 3 rounds by default, up to 5 for effort-driven or risky changes | `sol-loop` |
 | Greptile | `greptile review --json` from the branch after every push; commit fixes and rerun | It scores the current head 5/5 with no unresolved comments. When a large diff keeps producing narrower findings, Drew decides whether to stop after one final review | `greptile` |
 
+When successive rounds find different failures of the same assumption, test that assumption before adding another special case. Write down what the design relies on and the smallest example that could disprove it. If it fails, change the design or fall back to the established behavior. Keep the example as a regression test.
+
 ## Authorization modes
 
 | Phrase | Plan approval | Open PR | Merge |

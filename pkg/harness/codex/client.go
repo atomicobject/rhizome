@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 )
 
 type transport interface {
@@ -33,7 +34,8 @@ func newSessionClient(transport transport, route func(context.Context, error, rp
 
 func (c *client) initialize(ctx context.Context) (string, error) {
 	var result initializeResponse
-	params := initializeParams{ClientInfo: clientInfo{Name: "rhizome", Title: "Rhizome", Version: "dev"}}
+	// OpenAI's Compliance Logs identify the client by clientInfo; send Rhizome's own name and build.
+	params := initializeParams{ClientInfo: clientInfo{Name: "rhizome", Title: "Rhizome", Version: version.Version}}
 	if c.experimentalAPI {
 		params.Capabilities = &initializeCapabilities{ExperimentalAPI: true}
 	}
@@ -75,13 +77,16 @@ func (c *client) resumeThread(ctx context.Context, params threadParams, notify f
 
 func (c *client) startTurn(ctx context.Context, params turnStartParams, notify func(rpcMessage) bool) (turn, error) {
 	var response turnResponse
-	if err := c.request(ctx, harness.ErrTurnStart, "turn/start", params, &response, notify); err != nil {
-		return turn{}, err
+	err := c.request(ctx, harness.ErrTurnStart, "turn/start", params, &response, notify)
+	if err == nil && response.Turn.ID == "" {
+		err = harness.Phase(harness.ErrDecode, errors.New("response did not include turn.id"))
 	}
-	if response.Turn.ID == "" {
-		return turn{}, harness.Phase(harness.ErrTurnStart, errors.New("response did not include turn.id"))
+	if errors.Is(err, harness.ErrDecode) {
+		// Codex accepted the turn and may have announced it, so this is no
+		// refusal: the caller settles a closed transport after queued events.
+		err = harness.Phase(harness.ErrTransportClosed, err)
 	}
-	return response.Turn, nil
+	return response.Turn, err
 }
 
 func (c *client) interrupt(ctx context.Context, threadID, turnID string) error {
@@ -135,15 +140,6 @@ func (c *client) models(ctx context.Context) (modelListResponse, error) {
 		}
 		cursor = page.NextCursor
 	}
-}
-
-func (c *client) refreshPlugins(ctx context.Context, dir string) error {
-	var params pluginListParams
-	if strings.TrimSpace(dir) != "" {
-		params.Cwds = []string{dir}
-	}
-	var result json.RawMessage
-	return c.request(ctx, harness.ErrInitialize, "plugin/list", params, &result, nil)
 }
 
 func (c *client) skills(ctx context.Context, dir string, forceReload bool) (skillsListResponse, error) {

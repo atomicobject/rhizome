@@ -29,18 +29,16 @@ type commandRunner interface {
 }
 
 type Driver struct {
-	binary               string
-	start                transportStarter
-	startSkills          transportStarter
-	runner               commandRunner
-	cancelTimeout        time.Duration
-	shutdownTimeout      time.Duration
-	pluginRefreshTimeout time.Duration
-	versions             versioncache.Cache
+	binary          string
+	start           transportStarter
+	runner          commandRunner
+	cancelTimeout   time.Duration
+	shutdownTimeout time.Duration
+	versions        versioncache.Cache
 }
 
 func New() *Driver {
-	return &Driver{binary: "codex", start: startStdio, startSkills: startSkillsStdio, runner: command.OSRunner{Label: "codex command"}, cancelTimeout: turnCancelTimeout, shutdownTimeout: defaultShutdownTimeout}
+	return &Driver{binary: "codex", start: startStdio, runner: command.OSRunner{Label: "codex command"}, cancelTimeout: turnCancelTimeout, shutdownTimeout: defaultShutdownTimeout}
 }
 
 func (d *Driver) StartSession(ctx context.Context, options harness.SessionOptions) (harness.Session, error) {
@@ -109,7 +107,7 @@ func (d *Driver) StartSession(ctx context.Context, options harness.SessionOption
 }
 
 // newSession starts the read loop. A non-nil observe receives every
-// notification in place of event mapping; Generate uses it.
+// notification in place of event mapping; Generate and ListSkills use it.
 func newSession(connection transport, options harness.SessionOptions, cwd string, cancelTimeout, shutdownTimeout time.Duration, interactive bool, observe func(rpcMessage)) *session {
 	lifetime, cancel := context.WithCancel(context.Background())
 	s := &session{
@@ -165,9 +163,12 @@ type session struct {
 	pending         map[string]pendingApproval
 	deltas          map[threadItemID]bool
 	children        map[string]*childThread
-	reader          sync.WaitGroup
-	stopOnce        sync.Once
-	closeErr        error
+	// steers holds the running turn's steers Codex took but has not recorded
+	// as user messages yet. Only the recorded message proves Codex read one.
+	steers   map[string]bool
+	reader   sync.WaitGroup
+	stopOnce sync.Once
+	closeErr error
 }
 
 func (s *session) ID() string {
@@ -309,7 +310,7 @@ func (s *session) clearTurn(done chan error) {
 		if s.turnID != "" {
 			s.lastTurnID = s.turnID
 		}
-		s.running, s.turnID, s.turnDone = false, "", nil
+		s.running, s.turnID, s.turnDone, s.steers = false, "", nil, nil
 	}
 	s.stateMu.Unlock()
 }

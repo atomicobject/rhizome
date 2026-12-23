@@ -10,6 +10,7 @@ export {
   getAgentSkills,
   listAgentSessions,
   interruptAgentSession,
+  retryAgentTurn,
   replyToAgentPageRequest,
   respondToAgentApproval,
   saveAgentSettings,

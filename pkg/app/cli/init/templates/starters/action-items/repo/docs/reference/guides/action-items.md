@@ -1,5 +1,4 @@
 ---
-type: ReferenceDoc
 summary: "Guide for authoring, querying, and viewing direct ActionItem nodes."
 reference-kind: guide
 status: active

@@ -59,8 +59,10 @@ func TestBrokenLinksAgreeWithProviderResolvedEdges(t *testing.T) {
 				actual = append(actual, link.Target)
 			}
 			require.Equal(t, tc.wantBroken, actual)
+			sources, err := run.NoteMetadata.BuildNoteSourceSnapshots(context.Background(), run.VaultDef, &obsidian.Note{})
+			require.NoError(t, err)
 			indexed := false
-			for _, source := range snapshot.sources {
+			for _, source := range sources {
 				if len(source.Links) > 0 {
 					indexed = true
 				}
@@ -78,7 +80,7 @@ func TestBrokenLinksAgreeWithProviderResolvedEdges(t *testing.T) {
 func TestSourceFragmentFactsCoverMarkdownSlugsAndDuplicateHeadings(t *testing.T) {
 	t.Parallel()
 	indexer := testNoteMetadata(t)
-	source, err := indexer.ProjectNoteSource("note.md", "# Root\n\n## Setup details!\n\n## Setup details!\n\nParagraph\n^block\n", 0)
+	source, err := indexer.ProjectNoteLinkSource("note.md", "# Root\n\n## Setup details!\n\n## Setup details!\n\nParagraph\n^block\n", 0)
 	require.NoError(t, err)
 	for _, fragment := range []string{"Root", "Setup details!", "setup-details", "setup-details-1", "^block"} {
 		require.True(t, sourceHasFragment(source.FragmentTargets, fragment, true), fragment)

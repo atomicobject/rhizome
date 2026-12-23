@@ -1,0 +1,214 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import type { Route } from "@playwright/test";
+import { expect, test as base, type Locator, type Page } from "./fixtures";
+import { recordFragments } from "./workspaceView";
+
+const notePath = "notes/meetings/sprint-planning.md";
+
+const fixture = new URL(
+  `../../../testdata/integration/python-app/vault/${notePath}`,
+  import.meta.url,
+);
+
+const target = "Follow up on dashboard rollout";
+
+const sibling = "Check release plan";
+
+const sessions = "**/api/v1/edit-sessions";
+
+const stage = `${sessions}/*/stage`;
+
+type Note = {
+  file: string;
+  inserted: string;
+  bothDone: string;
+  targetDoneAfterInsert: string;
+  blocked: string;
+};
+
+const test = base.extend<{ note: Note }>({
+  note: async ({ page, request }, use) => {
+    const status = await (await request.get("/api/v1/status")).json();
+    const file = path.join(status.vaultPath, notePath);
+    const original = readFileSync(file, "utf8");
+    const earlier = `- [ ] ${sibling} #editable-action-item\n  status:: open\n`;
+
+    const source = readFileSync(fixture, "utf8").replace(
+      `- [ ] ${target}`,
+      earlier + `- [ ] ${target}`,
+    );
+
+    // Equal-length rows put the sibling exactly where the target was clicked.
+    const inserted = source.replace(
+      earlier,
+      earlier.replace(sibling, "Draft release plan") + earlier,
+    );
+
+    try {
+      writeFileSync(file, source);
+      await openTarget(page, 3);
+      await use({
+        file,
+        inserted,
+        bothDone: source.replaceAll("- [ ]", "- [x]"),
+        targetDoneAfterInsert: inserted.replace(`- [ ] ${target}`, `- [x] ${target}`),
+        blocked: source.replace("status:: open", "status:: blocked"),
+      });
+    } finally {
+      writeFileSync(file, original);
+      await expect.poll(() => recordFragments(request)).toHaveLength(2);
+    }
+  },
+});
+
+async function openTarget(page: Page, count: number) {
+  await expect.poll(() => recordFragments(page.request)).toHaveLength(count);
+  const fragment = (await recordFragments(page.request)).at(-2);
+
+  await page.goto(`/notes?note=${encodeURIComponent(notePath)}#${fragment}`);
+  await expect(page.locator(".record-page .rz-leaf-title")).toHaveText(target);
+}
+
+async function selectItem(page: Page, name: string) {
+  const list = page.getByRole("table", { name: "Records in Sprint Planning" });
+  await list.getByRole("button", { name }).click();
+  await expect(page.locator(".record-page .rz-leaf-title")).toContainText(name);
+}
+
+const markDone = (page: Page) => page.getByRole("button", { name: /Mark done/ });
+
+const reopen = (page: Page) => page.getByRole("button", { name: /Reopen/ });
+
+const save = (page: Page) => page.getByRole("button", { name: "Save", exact: true });
+
+const reloadAlert = (page: Page) => page.getByRole("alert").filter({ hasText: /reload/i });
+
+async function clickAndWait(button: Locator, endpoint: string) {
+  const [response] = await Promise.all([button.page().waitForResponse(endpoint), button.click()]);
+
+  return response;
+}
+
+async function stageClick(button: Locator, endpoint = stage) {
+  const response = await clickAndWait(button, endpoint);
+  expect(response.ok(), await response.text()).toBe(true);
+  await expect(save(button.page())).toBeEnabled();
+}
+
+async function checkTarget(page: Page) {
+  await stageClick(markDone(page), sessions);
+  await expect(reopen(page)).toBeVisible();
+}
+
+async function moveCheckedTarget(page: Page) {
+  await checkTarget(page);
+  await selectItem(page, sibling);
+  const status = page.locator('.record-page [data-field="status"]');
+  await stageClick(status.getByRole("button", { name: "Blocked" }));
+  await selectItem(page, target);
+  await expect(reopen(page)).toBeVisible();
+}
+
+async function saveAndCheck(page: Page, file: string, expected: string) {
+  const response = await clickAndWait(save(page), `${sessions}/*/commit`);
+
+  expect(response.ok(), await response.text()).toBe(true);
+  expect(readFileSync(file, "utf8")).toBe(expected);
+}
+
+async function insertOnClick(page: Page, note: Note, endpoint: string) {
+  await page.route(
+    endpoint,
+    async (route) => {
+      writeFileSync(note.file, note.inserted);
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const response = await clickAndWait(markDone(page), endpoint);
+  expect(response.ok()).toBe(false);
+  await expect(reloadAlert(page)).toBeVisible();
+  expect(readFileSync(note.file, "utf8")).toBe(note.inserted);
+}
+
+test("Mark done refuses a displaced item and succeeds after reopening the target", async ({
+  page,
+  note,
+}) => {
+  await insertOnClick(page, note, sessions);
+  await openTarget(page, 4);
+  await checkTarget(page);
+  await saveAndCheck(page, note.file, note.targetDoneAfterInsert);
+});
+
+test("refusing a stale second click preserves the first edit", async ({ page, note }) => {
+  await checkTarget(page);
+  await selectItem(page, sibling);
+  await insertOnClick(page, note, stage);
+  await saveAndCheck(page, note.file, note.targetDoneAfterInsert);
+});
+
+test("Reopen after a sibling grows saves only the sibling edit", async ({ page, note }) => {
+  await moveCheckedTarget(page);
+  await stageClick(reopen(page));
+  await saveAndCheck(page, note.file, note.blocked);
+});
+
+async function reloadDuringStage(button: Locator, interrupt: (route: Route) => Promise<void>) {
+  const page = button.page();
+  let hold!: (route: Route) => void;
+
+  const held = new Promise<Route>((resolve) => {
+    hold = resolve;
+  });
+
+  await page.route(stage, hold, { times: 1 });
+  await button.click();
+  const route = await held;
+
+  try {
+    await interrupt(route);
+
+    const [preview] = await Promise.all([
+      page.waitForResponse(`${sessions}/*/preview`),
+      page.reload({ waitUntil: "domcontentloaded" }),
+    ]);
+
+    expect(preview.ok(), await preview.text()).toBe(true);
+  } finally {
+    await route.abort();
+  }
+
+  await expect(save(page)).toBeEnabled();
+}
+
+for (const source of ["unchanged", "stale"]) {
+  test(`after session loss, recheck the pending click against ${source} source`, async ({
+    page,
+    note,
+  }) => {
+    await checkTarget(page);
+    await selectItem(page, sibling);
+    await reloadDuringStage(markDone(page), async (route) => {
+      const url = route.request().url();
+      const session = url.slice(0, -"/stage".length);
+
+      await expect(await page.request.delete(session)).toBeOK();
+
+      if (source === "stale") writeFileSync(note.file, note.inserted);
+    });
+
+    if (source === "stale") await expect(reloadAlert(page)).toBeVisible();
+    const expected = source === "stale" ? note.targetDoneAfterInsert : note.bothDone;
+    await saveAndCheck(page, note.file, expected);
+  });
+}
+
+test("reload after the server accepts Reopen keeps the moved item open", async ({ page, note }) => {
+  await moveCheckedTarget(page);
+  await reloadDuringStage(reopen(page), async (route) => {
+    await expect(await route.fetch()).toBeOK();
+  });
+  await saveAndCheck(page, note.file, note.blocked);
+});

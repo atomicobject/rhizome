@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
+	"github.com/atomicobject/rhizome/pkg/harness/internal/command"
 	"github.com/atomicobject/rhizome/pkg/harness/internal/processlog"
 	"github.com/atomicobject/rhizome/pkg/loginpath"
 	"github.com/atomicobject/rhizome/pkg/proctree"
@@ -26,7 +27,7 @@ const forceKillAfter = 2 * time.Second
 // killWaitFloor bounds the wait for a killed child to be reaped.
 const killWaitFloor = time.Second
 
-const defaultMaxLineBytes = 4 * 1024 * 1024
+const maxLineBytes = 4 * 1024 * 1024
 
 type recvResult[M any] struct {
 	message M
@@ -64,24 +65,12 @@ type Transport[M any] struct {
 // shell's, minus Rhizome's repository delegation bypass, and owns the child
 // until Close.
 func Start[M any](ctx context.Context, vendor, binary string, args []string, cwd string, env ...[]string) (*Transport[M], error) {
-	return StartWithLimit[M](ctx, vendor, binary, args, cwd, defaultMaxLineBytes, env...)
-}
-
-// StartWithLimit starts a JSON-stdio child like Start with a custom maximum
-// frame size in bytes (for probes such as Codex plugin/list whose catalog
-// response exceeds the default 4 MiB line cap).
-func StartWithLimit[M any](ctx context.Context, vendor, binary string, args []string, cwd string, maxLineBytes int, env ...[]string) (*Transport[M], error) {
-	if maxLineBytes < 64*1024 {
-		maxLineBytes = defaultMaxLineBytes
-	}
 	if err := ctx.Err(); err != nil {
 		return nil, harness.Phase(harness.ErrSpawn, err)
 	}
 	cmd := exec.Command(binary, args...)
-	cmd.Dir, cmd.Env = cwd, inheritedEnviron()
-	for _, vars := range env {
-		cmd.Env = append(cmd.Env, vars...)
-	}
+	// A bare NAME in env removes that variable (command.Environ).
+	cmd.Dir, cmd.Env = cwd, command.Environ(inheritedEnviron(), slices.Concat(env...))
 	// Harness CLIs spawn shells, tools, and MCP servers, some in process
 	// groups or sessions of their own; Close kills everything the tracker
 	// can attribute to the child.
@@ -118,7 +107,7 @@ func StartWithLimit[M any](ctx context.Context, vendor, binary string, args []st
 	t.tree = proctree.Track(cmd.Process, proctree.DefaultInterval)
 	t.exited, t.stderrDone = make(chan struct{}), make(chan struct{})
 	processlog.Spawn(vendor, binary, cwd, t.corr, cmd.Process.Pid)
-	go t.scan(stdout, maxLineBytes)
+	go t.scan(stdout)
 	go func() {
 		defer close(t.stderrDone)
 		t.drainStderr(stderr)
@@ -147,7 +136,7 @@ func inheritedEnviron() []string {
 // New connects a typed JSON stream without spawning a process.
 func New[M any](vendor string, reader io.Reader, writer io.Writer, closer io.Closer) *Transport[M] {
 	t := newTransport[M](vendor, writer, closer)
-	go t.scan(reader, defaultMaxLineBytes)
+	go t.scan(reader)
 	return t
 }
 
@@ -230,7 +219,7 @@ func (t *Transport[M]) Recv(ctx context.Context) (M, error) {
 	}
 }
 
-func (t *Transport[M]) scan(reader io.Reader, maxLineBytes int) {
+func (t *Transport[M]) scan(reader io.Reader) {
 	defer close(t.recv)
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 64*1024), maxLineBytes)

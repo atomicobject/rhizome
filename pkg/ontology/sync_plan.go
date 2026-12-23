@@ -45,6 +45,16 @@ func planOntologySync(ctx context.Context, store *semdb.Store, changedPaths, del
 			forcePaths[row.SrcPath] = struct{}{}
 			forcePaths[row.DstPath] = struct{}{}
 		}
+		// A typed section can take a relation from any link kind, and one its
+		// target did not qualify for until now left no dependency to follow.
+		sources, err := store.GraphDocNoteLinkSourcesByTargets(phaseCtx, changedPaths)
+		if err != nil {
+			return nil, err
+		}
+		for _, source := range sources {
+			affected[source] = struct{}{}
+			forcePaths[source] = struct{}{}
+		}
 	}
 
 	edges, err := store.OntologyEdgesForPaths(phaseCtx, touched, true, "", 0)

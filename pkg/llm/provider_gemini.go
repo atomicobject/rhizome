@@ -8,7 +8,13 @@ import (
 	"strings"
 )
 
-const geminiEndpointTemplate = "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s"
+const geminiModelsBase = "https://generativelanguage.googleapis.com/v1beta/models/"
+
+// geminiKeyHeader carries the key, which Google's API reference asks for. A
+// key in the URL would reach error text, since Go's HTTP errors quote the URL.
+func geminiKeyHeader(apiKey string) map[string]string {
+	return map[string]string{"x-goog-api-key": apiKey}
+}
 
 // GeminiProvider implements the Gemini generateContent API.
 type GeminiProvider struct {
@@ -46,8 +52,8 @@ func (p *GeminiProvider) Complete(ctx context.Context, req Request) (Response, e
 	}
 
 	var response geminiResponse
-	url := fmt.Sprintf(geminiEndpointTemplate, req.Model, p.apiKey)
-	if err := doJSON(ctx, p.client, "POST", url, nil, payload, &response); err != nil {
+	endpoint := geminiModelsBase + url.PathEscape(req.Model) + ":generateContent"
+	if err := doJSON(ctx, p.client, "POST", endpoint, geminiKeyHeader(p.apiKey), payload, &response); err != nil {
 		return Response{}, err
 	}
 	text := response.FirstText()
@@ -81,8 +87,8 @@ func (p *GeminiProvider) StreamComplete(ctx context.Context, req Request, callba
 		}
 	}
 	var builder strings.Builder
-	streamURL := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:streamGenerateContent?key=%s&alt=sse", url.PathEscape(req.Model), p.apiKey)
-	err := doSSE(ctx, p.client, "POST", streamURL, nil, payload, func(_ string, data []byte) error {
+	streamURL := geminiModelsBase + url.PathEscape(req.Model) + ":streamGenerateContent?alt=sse"
+	err := doSSE(ctx, p.client, "POST", streamURL, geminiKeyHeader(p.apiKey), payload, func(_ string, data []byte) error {
 		var response geminiResponse
 		if err := json.Unmarshal(data, &response); err != nil {
 			return nil

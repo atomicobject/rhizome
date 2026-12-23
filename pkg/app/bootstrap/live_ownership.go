@@ -7,6 +7,7 @@ import (
 	"log"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -407,7 +408,7 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 			if err := queue.FlushAndWait(ctx); err != nil {
 				return err
 			}
-			indexingperf.AddCount(ctx, indexingperf.WatcherNotesIngested, int64(len(result.Notes.ChangedPaths)))
+			indexingperf.AddCount(ctx, indexingperf.WatcherNotesIngested, int64(result.Notes.Count))
 			indexingperf.AddCount(ctx, indexingperf.WatcherCodeIngested, int64(len(result.Code.IndexedPaths)))
 			indexingperf.AddCount(ctx, indexingperf.WatcherNotesDeleted, int64(len(result.Notes.DeletedPaths)))
 			indexingperf.AddCount(ctx, indexingperf.WatcherCodeRetired, int64(len(result.CodeRetirements)))
@@ -431,7 +432,9 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 	}
 	w.advanceInternalWatchSnapshot(resyncInternalSnap, appliedInternalFiles, appliedOntology, appliedRecipes, selectionChanged, appliedIgnoreDigest)
 	validationOnlyPaths := w.collectValidationOnlyPaths(processed, validationOnly, seenInternal, result)
-	w.publishProcessedEvents(resynced, result.Notes.ChangedPaths, result.Notes.DeletedPaths, result.Code.IndexedPaths, result.CodeRetirements, internal, validationOnlyPaths, forceMetadata, ontologySchemaChanged)
+	// A label-only schema edit leaves every ontology row current, and open pages
+	// still need the event to show the new label.
+	w.publishProcessedEvents(resynced, result.Notes.ChangedPaths, result.Notes.DeletedPaths, result.Code.IndexedPaths, result.CodeRetirements, internal, validationOnlyPaths, forceMetadata, ontologySchemaChanged || slices.ContainsFunc(internal, isOntologySchemaPath))
 	w.health.complete(epoch)
 	return nil
 }

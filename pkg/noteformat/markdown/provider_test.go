@@ -2,6 +2,7 @@ package markdown_test
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/noteformat"
@@ -251,4 +252,44 @@ func projectMarkdown(t *testing.T, notePath, content string) noteformat.Projecti
 		t.Fatalf("Project: %v", err)
 	}
 	return projection
+}
+
+// Link readers must see the same facts as the index without paying for the
+// structural parse, for valid and for unreadable frontmatter.
+func TestProjectLinksMatchesProjectWithoutStructure(t *testing.T) {
+	runtime, err := builtin.NewRuntime()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := "# Heading\n\n- [ ] item [[Target#section|Label]] ^block-a\n\n```\n[[Fenced]]\n```\n\n## Heading\n![Diagram](docs/diagram.md#details) `[[code]]`\n"
+	for name, content := range map[string]string{
+		"frontmatter": "---\ntitle: Planned\naliases: [PLAN-1, Plan]\nlink: \"[[Front]]\"\n---\n" + body,
+		"invalid":     "---\nbad: [\n---\n" + body,
+		"none":        body,
+		"empty":       "",
+		"blank NaN":   "---\n\"\": .nan\n---\n" + body,
+	} {
+		source, err := noteformat.NewAuthoredSource("Notes/A.md", markdown.New().Descriptor(), []byte(content), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		full, err := runtime.Project(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		links, err := runtime.ProjectLinks(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := noteformat.ProjectionFacts{
+			Title: full.Facts.Title, Aliases: full.Facts.Aliases, DocumentBase: full.Facts.DocumentBase,
+			Links: full.Facts.Links, FragmentTargets: full.Facts.FragmentTargets,
+		}
+		for i := range want.Links {
+			want.Links[i].Owner = ""
+		}
+		if links.Status != full.Status || !reflect.DeepEqual(links.Facts, want) {
+			t.Errorf("%s: link facts = %#v, want %#v and no other fact", name, links.Facts, want)
+		}
+	}
 }

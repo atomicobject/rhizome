@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -1122,10 +1121,6 @@ func installStandaloneKbVault(t *testing.T) string {
 		Stderr:        io.Discard,
 	}
 	require.NoError(t, Run(opts))
-	// Core's managed guide declares `type: ReferenceDoc`, which is defined by
-	// agentic-engineering rather than standalone kb; remove it so standalone
-	// vault validation inspects only KB notes and YAML model records.
-	require.NoError(t, os.Remove(filepath.Join(root, "docs", "reference", "guides", "core-identity.md")))
 	return root
 }
 

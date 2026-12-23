@@ -134,7 +134,18 @@ export function stagedFieldValue(
   target: StagedTarget,
   field: string,
 ): { value: JsonValue | undefined } | null {
-  let staged: { value: JsonValue | undefined } | null = null;
+  const op = stagedFieldOp(session, target, field);
+
+  return op && { value: stagedOpValue(op) };
+}
+
+/** The latest edit staged for a field on this node, or null when none is staged. */
+export function stagedFieldOp(
+  session: Session,
+  target: StagedTarget,
+  field: string,
+): OntologyEditOp | null {
+  let staged: OntologyEditOp | null = null;
 
   for (const op of session?.ops || []) {
     if (
@@ -143,7 +154,7 @@ export function stagedFieldValue(
       !opTargets(op, target, session?.refLineage ?? [])
     )
       continue;
-    staged = { value: stagedOpValue(op) };
+    staged = op;
   }
 
   return staged;
@@ -210,7 +221,7 @@ export function editPathForRef(ref: NodeRef | null | undefined, fallbackPath = "
   return ref?.notePath || fallbackPath;
 }
 
-function stagedOpValue(op: OntologyEditOp): JsonValue | undefined {
+export function stagedOpValue(op: OntologyEditOp): JsonValue | undefined {
   switch (op.fieldValue?.kind) {
     case "scalar":
       return op.fieldValue.scalar;

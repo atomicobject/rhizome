@@ -1228,6 +1228,10 @@ export function App() {
         />
       );
     }
+    const opening = worktree?.path === open.worktree ? worktree : undefined;
+    const canUseApp =
+      opening?.pinOffer?.state !== "incompatible" &&
+      (open.code !== "missing_executable" || global?.bundled || !!global?.bundledPath);
     return (
       <OpenStatus
         state={open}
@@ -1241,29 +1245,32 @@ export function App() {
             await openWorktree(open.repository, open.worktree, false, ticket);
           })
         }
-        onUseAppExecutable={() => selected && useAppExecutable(selected, open.worktree)}
-        canUseApp={
-          !(worktree?.path === open.worktree && worktree.pinOffer?.state === "incompatible")
+        configuredDevelopment={
+          opening?.authority === "development" && opening.configuredDevelopment
+        }
+        appAction={
+          canUseApp
+            ? {
+                label: isDevApp ? "Use Rhizome Dev" : "Use the app’s Rhizome",
+                run: () => useAppExecutable(selected, open.worktree),
+              }
+            : undefined
         }
         canCheckForUpdates={update?.state !== "disabled"}
         onChooseExecutable={() => selected && pickExecutable(selected, open.worktree)}
         onRestoreDefault={
-          selected && worktree?.path === open.worktree && worktree.authority === "local-override"
+          opening?.authority === "local-override"
             ? () => restoreDefaultExecutable(selected, open.worktree)
             : undefined
         }
         restoreDefaultLabel={
-          worktree?.repoAuthority === "managed" && worktree.pinnedVersion
-            ? `Switch back to pinned ${worktree.pinnedVersion}`
+          opening?.repoAuthority === "managed" && opening.pinnedVersion
+            ? `Switch back to pinned ${opening.pinnedVersion}`
             : "Restore repository default"
         }
         onManageInstallation={openSettings}
-        upgrade={
-          worktree?.path === open.worktree && worktree.pinOffer?.state === "advance"
-            ? worktree.pinOffer.available
-            : undefined
-        }
-        upgradeCaution={worktree?.path === open.worktree ? worktree.pinOffer?.caution : undefined}
+        upgrade={opening?.pinOffer?.state === "advance" ? opening.pinOffer.available : undefined}
+        upgradeCaution={opening?.pinOffer?.caution}
         onUpgrade={(version) => selected && advancePin(selected, open.worktree, version)}
         onCheckForUpdates={checkForAppUpdates}
       />

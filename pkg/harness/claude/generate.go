@@ -39,7 +39,7 @@ func (d *Driver) Generate(ctx context.Context, request harness.GenerateRequest) 
 		}
 		args = append(args, "--json-schema", string(request.Schema))
 	}
-	result, err := d.runner.Run(ctx, command.Spec{Path: path, Args: args, Stdin: strings.NewReader(request.Prompt), Env: []string{"FORCE_PROMPT_CACHING_5M=1"}})
+	result, err := d.runner.Run(ctx, command.Spec{Path: path, Args: args, Stdin: strings.NewReader(request.Prompt), Env: claudeEnv("FORCE_PROMPT_CACHING_5M=1")})
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(ctx.Err(), context.Canceled) {
 			return harness.GenerateResult{}, harness.Phase(harness.ErrTimeout, ctx.Err())

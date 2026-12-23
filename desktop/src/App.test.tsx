@@ -2103,6 +2103,67 @@ describe("Rhizome Dev build local overrides", () => {
     },
   };
 
+  async function missingDevelopmentBuild(configuredDevelopment: boolean, bundled = true) {
+    const executable = "/Users/developer/rhizome/bin/linux/rzm";
+    const configured: Discovery = {
+      ...discovery,
+      worktrees: [
+        {
+          ...worktree(main, "main"),
+          authority: "development",
+          configuredDevelopment,
+          sourceCheckout: !configuredDevelopment,
+          executable,
+        },
+      ],
+    };
+    start(undefined, (operation) => {
+      if (operation === "global-status") return { ...devGlobal, bundled };
+      if (operation === "discover") return configured;
+      if (operation === "set-local-override") return { worktree: main };
+      return undefined;
+    });
+    await waitFor(() => expect(opened()).toHaveLength(1));
+    report({
+      step: "error",
+      code: "missing_executable",
+      message: `Rhizome executable is missing or cannot run: ${executable}`,
+    });
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(executable);
+    return alert;
+  }
+
+  it("opens with Rhizome Dev when the configured development build is missing", async () => {
+    const alert = await missingDevelopmentBuild(true);
+    const useDev = within(alert).getByRole("button", { name: "Use Rhizome Dev" });
+    expect(useDev).toHaveClass("primary");
+    expect(alert).toHaveTextContent("rhizome.devBinaryDir");
+    expect(within(alert).getByRole("button", { name: "Try again" })).not.toHaveClass("primary");
+    fireEvent.click(useDev);
+    await waitFor(() => expect(opened()).toHaveLength(2));
+    expect(opened()[1]).toMatchObject({ worktree: main });
+    expect(call).toHaveBeenCalledWith("set-local-override", {
+      id: repository.id,
+      worktree: main,
+      mode: "dev-app",
+      executable: null,
+    });
+  });
+
+  it("still offers a manual choice when the app has no bundled executable", async () => {
+    const alert = within(await missingDevelopmentBuild(true, false));
+    expect(alert.queryByRole("button", { name: "Use Rhizome Dev" })).toBeNull();
+    expect(alert.getByRole("button", { name: "Choose executable…" })).toBeEnabled();
+  });
+
+  it("keeps the source checkout's own build separate from a configured dev path", async () => {
+    const alert = await missingDevelopmentBuild(false);
+    expect(alert).not.toHaveTextContent("devBinaryDir");
+    expect(within(alert).queryByRole("button", { name: "Use Rhizome Dev" })).toBeNull();
+    expect(within(alert).getByRole("button", { name: "Manage installation" })).toBeEnabled();
+  });
+
   it("shows Pinned v0.56.0 in Rhizome Dev and switches via set-local-override", async () => {
     const pinnedDiscovery: Discovery = {
       ...discovery,

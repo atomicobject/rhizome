@@ -9,37 +9,23 @@ type Props = {
   session: AgentSession | null;
   harness: AgentHarnessKind | undefined;
   status: AgentHarnessStatus | undefined;
-  messageCount: number;
 };
 
-const harnessName = (kind: AgentHarnessKind) => HARNESS_LABELS[kind];
-
-const installHint = (kind?: AgentHarnessKind) =>
-  kind === "claude" ? "Install Claude Code to use chat." : "Install the Codex CLI to use chat.";
-
-export function AgentStatusHeader({ session, harness, status, messageCount, action, lead }: Props) {
-  let state = "Checking harness status…";
-
-  if (session?.readOnly) {
-    state = "Pre-harness history";
-  } else if (status) {
-    if (!status.installed) {
-      state = installHint(harness);
-    } else if (status.lastError) {
-      state = status.lastError;
-    } else if (!status.loggedIn) {
-      state = "Login required";
-    } else {
-      state = "Ready";
-    }
-  }
-
+/**
+ * The chat's title line. What stops a chat shows where it can be acted on: in
+ * the transcript, or above the composer (ChatAgentNotice). The agent's
+ * version, account, and last status error are diagnostics, behind the title's
+ * info mark.
+ */
+export function AgentStatusHeader({ session, harness, status, action, lead }: Props) {
   const shown = session?.harness || harness;
 
-  // The version and account are diagnostics: in the title's info tip, and the
-  // version only when the state line does not already name it.
-  const version =
-    status?.version && !(status.lastError ?? "").includes(status.version) ? status.version : "";
+  const diagnostics = [
+    ["Agent", shown ? HARNESS_LABELS[shown] : ""],
+    ["Version", status?.version],
+    ["Account", status?.account],
+    ["Last status check", status?.lastError],
+  ].filter(([, value]) => value);
 
   return (
     <ViewHeader
@@ -47,47 +33,17 @@ export function AgentStatusHeader({ session, harness, status, messageCount, acti
       lead={lead}
       title={session?.title || "Rhizome agent"}
       titleHint={session?.title}
-      count={session ? messageCount : undefined}
       about={
-        <>
-          {session && (
-            <span>
-              {messageCount} {messageCount === 1 ? "message" : "messages"}
-            </span>
-          )}
-          {shown && (
-            <span>
-              {harnessName(shown)}
-              {state === "Ready" && " · Ready"}
-            </span>
-          )}
-          {!session?.readOnly && (version || status?.account) && (
-            <dl>
-              {version ? (
-                <>
-                  <dt>Version</dt>
-                  <dd>
-                    <code>{version}</code>
-                  </dd>
-                </>
-              ) : null}
-              {status?.account ? (
-                <>
-                  <dt>Account</dt>
-                  <dd>{status.account}</dd>
-                </>
-              ) : null}
-            </dl>
-          )}
-        </>
-      }
-      // A ready agent needs no words on the line; what stops a chat does.
-      facts={
-        state !== "Ready" && (
-          <span className="view-header__fact" title={state}>
-            {shown || session?.readOnly ? state : "Chat not set up"}
-          </span>
-        )
+        !session?.readOnly && diagnostics.length ? (
+          <dl>
+            {diagnostics.map(([name, value]) => (
+              <div key={name}>
+                <dt>{name}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null
       }
       tools={action}
     />

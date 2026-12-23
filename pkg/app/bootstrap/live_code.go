@@ -101,7 +101,7 @@ func (rt *LiveRuntime) initPhase3Code() {
 			return
 		}
 		if provider != nil {
-			rt.noteProvider.Store(provider)
+			rt.publishNoteProvider(*provider)
 		}
 	}
 	rt.intelStore.Store(store)

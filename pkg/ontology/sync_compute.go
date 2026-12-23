@@ -14,7 +14,29 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
-func loadExternalOntologyTypes(ctx context.Context, store *semdb.Store, schema *ontoschema.Schema, jobs []noteSyncJob, cache *obsidian.NotePathCache, replaceSet map[string]struct{}, graphRows []semdb.GraphDocEdge) (map[string]string, error) {
+// externalOntologyTypes resolves the published types of notes this sync does not
+// reassess. The likely ones load in one batch; section and item links can reach
+// others, which load when first asked for.
+type externalOntologyTypes struct {
+	load  func(paths []string) error
+	mu    sync.Mutex
+	known map[string]string
+	err   error
+}
+
+func (t *externalOntologyTypes) resolve(path string) string {
+	if t == nil { // a full build assesses every note
+		return ""
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if _, ok := t.known[path]; !ok && t.err == nil {
+		t.err = t.load([]string{path})
+	}
+	return t.known[path]
+}
+
+func loadExternalOntologyTypes(ctx context.Context, store *semdb.Store, schema *ontoschema.Schema, jobs []noteSyncJob, cache *obsidian.NotePathCache, replaceSet map[string]struct{}, graphRows []semdb.GraphDocEdge) (*externalOntologyTypes, error) {
 	targets := make(map[string]struct{}, len(jobs)*4)
 	addTarget := func(path string) {
 		if _, replacing := replaceSet[path]; !replacing {
@@ -59,15 +81,15 @@ func loadExternalOntologyTypes(ctx context.Context, store *semdb.Store, schema *
 		paths = append(paths, path)
 	}
 	sort.Strings(paths)
-	rows, err := store.OntologyTypesByPaths(indexingperf.WithPhase(ctx, "load_ontology_inputs"), paths)
-	if err != nil {
-		return nil, err
+	types := &externalOntologyTypes{known: make(map[string]string, len(paths))}
+	types.load = func(paths []string) error {
+		rows, err := store.OntologyTypesByPaths(indexingperf.WithPhase(ctx, "load_ontology_inputs"), paths)
+		for _, path := range paths {
+			types.known[path] = strings.TrimSpace(rows[path].TypeName)
+		}
+		return err
 	}
-	out := make(map[string]string, len(rows))
-	for path, row := range rows {
-		out[path] = row.TypeName
-	}
-	return out, nil
+	return types, types.load(paths)
 }
 
 func globalSourceLinkTargets(note *projectedNote, cache *obsidian.NotePathCache) ([]string, error) {
@@ -127,7 +149,7 @@ func globalSourceLinkTargets(note *projectedNote, cache *obsidian.NotePathCache)
 	return out, nil
 }
 
-func computeOntologyJobs(ctx context.Context, jobs []noteSyncJob, schema *ontoschema.Schema, cache *obsidian.NotePathCache, graphByPath map[string][]semdb.GraphDocEdge, externalTypes map[string]string) (_ []noteSyncResult, err error) {
+func computeOntologyJobs(ctx context.Context, jobs []noteSyncJob, schema *ontoschema.Schema, cache *obsidian.NotePathCache, graphByPath map[string][]semdb.GraphDocEdge, external *externalOntologyTypes) (_ []noteSyncResult, err error) {
 	if len(jobs) == 0 {
 		return nil, nil
 	}
@@ -141,17 +163,18 @@ func computeOntologyJobs(ctx context.Context, jobs []noteSyncJob, schema *ontosc
 	computedTypes := make(map[string]string, len(jobs))
 	docTypes := make(map[string]*ontoschema.NoteType, len(jobs))
 	for _, job := range jobs {
+		computedTypes[job.doc.Path] = ""
 		if job.assessment == nil || job.assessment.ResolvedType == "" {
 			continue
 		}
-		computedTypes[job.doc.Path] = job.assessment.ResolvedType
+		computedTypes[job.doc.Path] = strings.TrimSpace(job.assessment.ResolvedType)
 		docTypes[job.doc.Path] = schema.Types[job.assessment.ResolvedType]
 	}
 	resolveType := func(path string) string {
-		if v := strings.TrimSpace(computedTypes[path]); v != "" {
-			return v
+		if typeName, ok := computedTypes[path]; ok {
+			return typeName
 		}
-		return strings.TrimSpace(externalTypes[path])
+		return external.resolve(path)
 	}
 
 	// One publication time per sync: an inbound edge is emitted by its target's

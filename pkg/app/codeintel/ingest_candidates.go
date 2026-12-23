@@ -54,8 +54,7 @@ func validateMarkdownCandidates(root string, candidates []FileCandidate) error {
 		if err != nil || rel.String() != candidate.RelPath {
 			return fmt.Errorf("Markdown candidate has invalid vault-relative path %q", candidate.RelPath)
 		}
-		actual, err := vaultPaths.RelNotePathStrict(candidate.AbsPath)
-		if err != nil || actual != rel {
+		if !vaultPaths.NoteResolvesTo(rel, candidate.AbsPath) {
 			return fmt.Errorf("Markdown candidate absolute path %q does not match relative path %q", candidate.AbsPath, candidate.RelPath)
 		}
 	}

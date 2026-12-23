@@ -741,6 +741,8 @@ export type AgentSession = {
   model?: string;
   readOnly?: boolean;
   turnRunning?: boolean;
+  /** Only from a read of this session: none runs, but one waits or its agent is starting. */
+  turnPending?: boolean;
   createdAt: string;
   updatedAt: string;
   archived?: boolean;
@@ -930,6 +932,8 @@ export type AgentMessage = {
   citations?: ChatCitation[];
   /** The id the browser gave its send, so a retry of the same send is recognized. */
   clientSubmissionId?: string;
+  /** Waits for a turn of its own behind the running turn; a steered message is not queued. */
+  queued?: boolean;
   createdAt: string;
 };
 
@@ -972,6 +976,8 @@ export type AgentEvent = {
   subagent?: AgentSubagentNode;
   /** `descendant-request` and `descendant-request-resolved` on an ancestor's stream. */
   request?: AgentInputRequest;
+  /** `message-updated`: the stored message as it now is, to upsert by id. */
+  message?: AgentMessage;
   error?: string;
   createdAt: string;
 };

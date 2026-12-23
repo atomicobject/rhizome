@@ -114,7 +114,7 @@ type Record @node(matches: ["tag:record"]) {
 	for index := 0; index < 200; index++ {
 		fmt.Fprintf(&content, "\n## Item %d\nid:: item.%d\nRepeated section content for a large identifier validation snapshot.\n", index, index)
 	}
-	runCtx := RunContext{NoteMetadata: testNoteMetadata(t), sourceSnapshot: &validationRunSnapshot{sources: []notemeta.NoteSourceSnapshot{{Path: paths.NotePath("large.md"), Format: noteformat.FormatID("markdown"), Content: content.String()}}}}
+	runCtx := RunContext{NoteMetadata: testNoteMetadata(t), sourceSnapshot: &validationRunSnapshot{sources: []notemeta.NoteLinkSource{{Path: paths.NotePath("large.md"), Format: noteformat.FormatID("markdown"), Content: content.String()}}}}
 	ctx := newCancelAfterChecksContext(context.Background(), 25, context.DeadlineExceeded)
 	started := time.Now()
 	issues, fixes, err := RunIdentifierBlockIDMigration(ctx, runCtx, &ontology.Runtime{Schema: schema})

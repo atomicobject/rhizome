@@ -870,8 +870,11 @@ jobs:
       - name: Point the E2E servers at the prebuilt binary
         run: |
           chmod +x bin/linux/rzm-e2e
-          echo "RHIZOME_E2E_BINARY=$GITHUB_WORKSPACE/bin/linux/rzm-e2e" >> "$GITHUB_ENV"
-          echo "PLAYWRIGHT_VERSION=$(node -p "require('./web/package-lock.json').packages['node_modules/playwright'].version")" >> "$GITHUB_ENV"
+          {
+            echo "RHIZOME_E2E_BINARY=$GITHUB_WORKSPACE/bin/linux/rzm-e2e"
+            echo "PLAYWRIGHT_VERSION=$(node -p "require('./web/package-lock.json').packages['node_modules/playwright'].version")"
+            echo "RUNNER_IMAGE=$ImageOS-$ImageVersion"
+          } >> "$GITHUB_ENV"
 
       - name: Restore Playwright browsers
         id: playwright-cache
@@ -880,9 +883,30 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}
 
+      # The Ubuntu mirror sometimes serves these 140 MB at a few KB/s, which takes up to 20 minutes.
+      - name: Restore Playwright system packages
+        id: playwright-apt-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/apt-archives
+          key: playwright-apt-${{ env.RUNNER_IMAGE }}-${{ env.PLAYWRIGHT_VERSION }}
+          restore-keys: playwright-apt-
+
       - name: Install Playwright system dependencies
         working-directory: web
-        run: npx playwright install-deps chromium webkit
+        run: |
+          mkdir -p ~/apt-archives/partial
+          echo "Dir::Cache::archives \"$HOME/apt-archives\";" | sudo tee /etc/apt/apt.conf.d/99playwright-archives
+          npx playwright install-deps chromium webkit
+          sudo apt-get -qq autoclean # drops versions the mirror has replaced
+          sudo rm -rf ~/apt-archives/partial ~/apt-archives/lock # root's own, which the cache cannot read
+
+      - name: Save Playwright system packages
+        if: steps.playwright-apt-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && matrix.key == 'main-ro-webkit'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/apt-archives
+          key: ${{ steps.playwright-apt-cache.outputs.cache-primary-key }}
 
       - name: Install Playwright Chromium and WebKit
         if: steps.playwright-cache.outputs.cache-hit != 'true'

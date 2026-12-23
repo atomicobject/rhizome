@@ -1,5 +1,4 @@
 ---
-type: ReferenceDoc
 summary: "Guide for configuring note-backed Person identity and current-user state."
 reference-kind: guide
 status: active

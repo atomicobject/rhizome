@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, FileCode2 } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 
@@ -133,28 +133,39 @@ function RankedSearchWorkspace({
     enabled: active,
   });
 
+  // The full search waits for the embedding provider, so matches on the words themselves show first.
+  const preview = useQuery({
+    queryKey: [...queryKey, "preview"],
+    queryFn: ({ signal }) => searchWorkspace(tab.query, { ...request, preview: true }, { signal }),
+    enabled: active && query.isPending,
+    retry: false,
+  });
+
+  const early = query.isPending ? preview.data?.matches : undefined;
+  const previewing = Boolean(early?.length);
+
   const pageRef = useSearchScrollRestoration(tab, active, restoreReady && Boolean(query.data));
 
   const pages = query.data?.pages ?? [];
 
   const results = useMemo(
     () =>
-      (query.data?.pages ?? [])
-        .flatMap((page) => page.matches ?? [])
-        .map((match) => ({
-          // What the server tells results apart by, so a URL finds the same one again. It gives
-          // a section's structural hash only some of the time.
-          id: `${match.path}#${match.nodeRef?.fragment || match.nodeID || match.fqn || ""}`,
-          match,
-        })),
-    [query.data],
+      (early ?? (query.data?.pages ?? []).flatMap((page) => page.matches ?? [])).map((match) => ({
+        // What the server tells results apart by, so a URL finds the same one again. It gives
+        // a section's structural hash only some of the time.
+        id: `${match.path}#${match.nodeRef?.fragment || match.nodeID || match.fqn || ""}`,
+        match,
+      })),
+    [early, query.data],
   );
 
   const ids = useMemo(() => results.map(({ id }) => id), [results]);
   const location = useRecordLocation(tab.viewParams, active);
 
-  // A later page can still hold the linked result, so nothing else opens until every page is read.
-  const seeking = location.record !== null && query.hasNextPage && !ids.includes(location.record);
+  // The full search or a later page can still hold the linked result, so nothing else opens until
+  // every page is read.
+  const seeking =
+    location.record !== null && (previewing || query.hasNextPage) && !ids.includes(location.record);
 
   const { fetchNextPage } = query;
 
@@ -164,12 +175,15 @@ function RankedSearchWorkspace({
 
   const selection = {
     ...useLedgerSelection({
-      ids: seeking ? NO_IDS : ids,
+      // Nothing opens by itself from the early matches, as the full search may put another first.
+      ids: seeking || (previewing && location.record === null) ? NO_IDS : ids,
+      // While results are missing, one the reader chose can still come on a later page.
+      list: previewing || query.hasNextPage ? JSON.stringify(queryKey) : undefined,
       value: location.record,
       onChange: location.onRecordChange,
     }),
-    // The keys still move through the results on screen, as when a later page fails.
-    ids,
+    // The keys wait for the full order, then move through the results on screen even while seeking.
+    ids: previewing ? NO_IDS : ids,
   };
 
   const open = results.find(({ id }) => id === selection.selected)?.match;
@@ -250,7 +264,7 @@ function RankedSearchWorkspace({
         <button
           type="button"
           className="rz-text-button"
-          onClick={() => void queryClient.resetQueries({ queryKey, exact: true })}
+          onClick={() => void queryClient.resetQueries({ queryKey })} // the preview's key starts with it
         >
           Results changed. Refresh search
         </button>
@@ -333,7 +347,7 @@ function RankedSearchWorkspace({
           status={
             seeking && !query.isError
               ? { status: "loading" }
-              : query.data
+              : query.data || previewing
                 ? { status: "ready" }
                 : sectionStatus(query)
           }
@@ -353,16 +367,32 @@ function RankedSearchWorkspace({
               : undefined
           }
           answer={
-            results.length > 0 && (
-              <SearchAnswer
-                shown={results.length}
-                searched={searched}
-                // Confidence, target resolution, and coverage describe the whole search, so they
-                // come from the first page rather than whichever page happens to be loaded last.
-                response={pages[0]}
-                refreshing={query.isFetching && !query.isFetchingNextPage}
-                onClearFilters={hasFilters ? clearFilters : undefined}
-              />
+            previewing ? (
+              <div role="group" aria-label="Search status">
+                <Answer
+                  verdict="Still searching"
+                  // As tall as the full answer, so the rows stay put when it arrives.
+                  after={
+                    <div className="answer-line">
+                      <span>These match your words. The full results replace them.</span>
+                    </div>
+                  }
+                >
+                  in {searched}.
+                </Answer>
+              </div>
+            ) : (
+              results.length > 0 && (
+                <SearchAnswer
+                  shown={results.length}
+                  searched={searched}
+                  // Confidence, target resolution, and coverage describe the whole search, so they
+                  // come from the first page rather than whichever page happens to be loaded last.
+                  response={pages[0]}
+                  refreshing={query.isFetching && !query.isFetchingNextPage}
+                  onClearFilters={hasFilters ? clearFilters : undefined}
+                />
+              )
             )
           }
           leaf={

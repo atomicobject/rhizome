@@ -1,5 +1,5 @@
 import { getNodeEventsUrl } from "../api/client";
-import { openReconnectingEventSource } from "../api/eventStream";
+import { EVENT_SOURCE_CLOSED, openReconnectingEventSource } from "../api/eventStream";
 import { decodeJson, isNodeEvent } from "../api/parse";
 import type { NodeEvent, NodeRef } from "../api/types";
 import { canonicalNodeRefKey, nodeRefMatches } from "./nodeRef";
@@ -18,6 +18,15 @@ let nextSubscriberID = 0;
 let activeStream: (() => void) | null = null;
 
 let activeUnionKey = "";
+
+/**
+ * Events may have been missed since the panes last caught up. Outlives the
+ * stream, which is replaced when the refs change, maybe before it opens.
+ */
+let behind = false;
+
+/** The server refused the stream, and the panes caught up without it. */
+let refused = false;
 
 function refsByCanonicalKey(refs: readonly NodeRef[]): Map<string, NodeRef> {
   const result = new Map<string, NodeRef>();
@@ -83,25 +92,47 @@ function syncSource(): void {
 
   closeActiveStream();
   activeUnionKey = nextUnionKey;
+  // The server may refuse these nodes too, for another one.
+  refused = false;
 
   if (refs.length === 0 || typeof EventSource === "undefined") return;
 
-  const stream = openReconnectingEventSource(getNodeEventsUrl(refs), (source, reconnected) => {
-    let opened = reconnected;
-    source.onopen = () => {
-      if (stream !== activeStream) return;
+  const stream = openReconnectingEventSource(
+    getNodeEventsUrl(refs),
+    (source, _reconnected, resumed) => {
+      if (resumed) {
+        behind = true;
+        refused = false;
+      }
 
-      if (opened) dispatchStaleAll();
-      opened = true;
-    };
+      source.onopen = () => {
+        if (stream !== activeStream) return;
+        const missed = behind;
+        behind = refused = false;
 
-    source.onmessage = (message) => {
-      if (stream !== activeStream) return;
-      const event = decodeJson(message.data, isNodeEvent);
+        if (missed) dispatchStaleAll();
+      };
 
-      if (event) dispatch(event);
-    };
-  });
+      // One node deleted meanwhile makes the server refuse the whole stream, so
+      // catch up without it: once after each time away, not on every retry.
+      source.onerror = () => {
+        if (stream !== activeStream) return;
+        const missed = behind;
+        behind = true;
+
+        if (!missed || refused || source.readyState !== EVENT_SOURCE_CLOSED) return;
+        refused = true;
+        dispatchStaleAll();
+      };
+
+      source.onmessage = (message) => {
+        if (stream !== activeStream) return;
+        const event = decodeJson(message.data, isNodeEvent);
+
+        if (event) dispatch(event);
+      };
+    },
+  );
 
   activeStream = stream;
 }

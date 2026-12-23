@@ -457,6 +457,45 @@ func TestDiscoverFiles_CollectionNeverReadsIgnoredDirectories(t *testing.T) {
 	}
 }
 
+func TestDiscoverFilesAmong_SelectsLikeDiscoverFilesAndReadsOnlyParents(t *testing.T) {
+	root := t.TempDir()
+	for _, file := range []string{"docs/deep/A.md", "docs/other/B.md", "ignored/C.md", ".hidden/D.md", "plain.txt", "README.md", "docs/was-dir.md"} {
+		mkfile(t, filepath.Join(root, filepath.FromSlash(file)))
+	}
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("ignored/\n"), 0o644); err != nil {
+		t.Fatalf("write .gitignore: %v", err)
+	}
+	for _, def := range []VaultDefinition{{Path: root}, {Root: root, Includes: []string{"docs/**/*.md"}}} {
+		all, err := DiscoverFiles(def)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		among := []string{"docs/deep/A.md", "ignored/C.md", ".hidden/D.md", "plain.txt", "README.md", "docs/deep/gone.md", "docs/was-dir.md/gone.md"}
+		var want []string
+		for _, file := range all {
+			if slices.Contains(among, file) {
+				want = append(want, file)
+			}
+		}
+		recorder := &readDirRecorder{}
+		discoveryFS = func(dir string) fs.FS {
+			recorder.FS = os.DirFS(dir)
+			return recorder
+		}
+		got, err := DiscoverFilesAmong(def, among)
+		discoveryFS = os.DirFS
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(want) == 0 || !slices.Equal(got, want) {
+			t.Fatalf("expected %v, got %v", want, got)
+		}
+		if slices.Contains(recorder.dirs, "docs/other") {
+			t.Fatalf("read a directory that holds none of the files: %v", recorder.dirs)
+		}
+	}
+}
+
 func TestVaultDefinition_WatchRoots(t *testing.T) {
 	root := t.TempDir()
 
