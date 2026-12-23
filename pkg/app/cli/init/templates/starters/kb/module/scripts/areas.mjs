@@ -26,7 +26,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { resolve, sep } from 'node:path';
+import { posix, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import * as core from './lib/areas-core.mjs';
@@ -153,8 +153,11 @@ export async function verify(gql, { area, full = false } = {}) {
   const report = chosen.map((a) => {
     const findings = core.verifyFindings({ ...a, resolved }, tree, cited, member);
     const known = new Set(findings.flatMap((f) => f.problems.filter((p) => p.reason === 'restricted').map((p) => p.path)));
-    const problems = core.restrictedLinks(a, cited).filter((path) => !known.has(path)).map((path) => ({ target: path, path, reason: 'restricted' }));
-    return { path: a.path, title: a.title, findings: [...findings, ...(problems.length ? [{ text: 'Outside the findings', ok: false, problems, citations: [] }] : [])] };
+    const { ours, outside } = core.restrictedLinks(a, cited);
+    const extra = [['In the summary', ours.filter((path) => !known.has(path))], ['Outside the summary and findings, so only a person can fix it', outside]]
+      .filter(([, paths]) => paths.length)
+      .map(([text, paths]) => ({ text, ok: false, problems: paths.map((path) => ({ target: path, path, reason: 'restricted' })), citations: [] }));
+    return { path: a.path, title: a.title, findings: [...findings, ...extra] };
   });
   const failing = report.reduce((n, a) => n + a.findings.filter((f) => !f.ok).length, 0);
   const areasOut = full ? report : report.map((a) => ({ ...a, findings: a.findings.filter((f) => !f.ok) })).filter((a) => a.findings.length);
@@ -301,7 +304,7 @@ function setSection(text, heading, body) {
   const start = lines.findIndex((l) => new RegExp(`^##\\s+${heading}\\s*$`, 'i').test(l));
   const block = [`## ${heading}`, '', ...body.split('\n'), ''];
   if (start < 0) return `${text.replace(/\n*$/, '\n\n')}${block.join('\n')}`;
-  let end = lines.findIndex((l, i) => i > start && /^#{1,2}\s/.test(l));
+  let end = lines.findIndex((l, i) => i > start && (/^#{1,2}\s/.test(l) || core.isUnderlined(lines, i)));
   if (end < 0) end = lines.length;
   return [...lines.slice(0, start), ...block, ...lines.slice(end)].join('\n').replace(/\n{3,}/g, '\n\n').replace(/\n*$/, '\n');
 }
@@ -328,7 +331,8 @@ export async function apply(root, gql, { area, summary, findings, rewrite = fals
   draft.cited = [...new Set(Object.values(resolved).filter(Boolean))];
   const tree = core.buildTree(areas.map((a) => (a.path === area ? draft : a)));
   const checks = core.verifyFindings(draft, tree, await core.readCitedRows(gql, draft.cited));
-  const quoted = { ...draft, findings: [{ text: summary, targets: core.linkTargets(summary) }] };
+  // Rhizome also reads a path relative to the note, and falls back to the file name.
+  const quoted = { ...draft, findings: [{ text: summary, targets: core.linkTargets(summary).flatMap((t) => [t, posix.join(posix.dirname(area), t), posix.basename(t)]) }] };
   quoted.resolved = await core.resolveTargets(gql, [quoted]);
   quoted.cited = Object.values(quoted.resolved).filter(Boolean);
   const inSummary = core.verifyFindings(quoted, tree, await core.readCitedRows(gql, quoted.cited)).map((c) => ({ ...c, problems: c.problems.filter((p) => p.reason === 'restricted') })).filter((c) => c.problems.length);

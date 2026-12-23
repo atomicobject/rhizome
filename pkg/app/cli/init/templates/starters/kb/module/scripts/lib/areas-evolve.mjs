@@ -86,6 +86,10 @@ function readArea(file, idx) {
   };
 }
 
+/** A frontmatter line's comment. Quoted values come out first, so neither an apostrophe in plain text
+ * nor a `#` in quotes misleads it. */
+const commentOf = (line) => /(?:^|\s)(#.*)$/.exec(line.replace(/(^|[\s[,:{])(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')/g, '$1'))?.[1];
+
 /** Markdown that `apply` never puts in a summary: headings, quotes, lists, tables, code, HTML. */
 const MARKUP = /^\s*(?:[#>|<]|[-*+]\s|\d+[.)]\s|```|~~~|=+\s*$|-+\s*$|\[[^\]]+\]:)|^(?: {4}|\t)/;
 
@@ -93,7 +97,7 @@ const MARKUP = /^\s*(?:[#>|<]|[-*+]\s|\d+[.)]\s|```|~~~|=+\s*$|-+\s*$|\[[^\]]+\]
  * and one-line findings. A merge deletes nothing else, because the rest may be a person's. */
 function onlyOurs(area) {
   const { parts } = area.file;
-  if (!parts || parts.yaml.split(parts.eol).some((line) => splitComment(line).comment)) return false;
+  if (!parts || parts.yaml.split(parts.eol).some(commentOf)) return false;
   const seen = [];
   return parts.body.split(/\r?\n/).every((line) => {
     if (line.trim() === '') return true;
@@ -167,6 +171,12 @@ function render(area, keep = false) {
     expected[key] = [...before[key].filter((e) => !removed.has(e.k)).map((e) => e.raw), ...added];
   }
   if (area.patches !== before.patches) setScalar('patches', area.patches);
+  // A comment is a person's: one that sat on a line this edit drops moves to its own line.
+  const left = lines.map(commentOf);
+  for (const note of file.parts.yaml.split(file.parts.eol).map(commentOf).filter(Boolean)) {
+    const at = left.indexOf(note);
+    if (at >= 0) left.splice(at, 1); else lines.push(note);
+  }
   return assembleAndVerify(file, lines, expected, EDITED_KEYS);
 }
 

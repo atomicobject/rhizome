@@ -632,15 +632,43 @@ test('a claim restricted after it was summarized never reaches a client parent, 
   assert.deepEqual((await verify(fixture(outside, restricted).gql, { area: SYS })).areas[0].findings.at(-1).problems, [{ target: 'assertions/a-1.md', path: 'assertions/a-1.md', reason: 'restricted' }]);
 });
 
+test('a restricted link in a section a person wrote is reported, not refreshed every week', async () => {
+  const restricted = { ...CLAIMS, 'assertions/a-1.md': { ...CLAIMS['assertions/a-1.md'], sensitivity: 'leadership' } };
+  const quiet = { ...COUNTS, pairs: counts([ga(SYS, 50, SYS)]), since0: counts([]) };
+  for (const heading of ['## Maintainer notes', 'Maintainer notes\n----------------']) {
+    const areas = [{ ...AREAS[0], content: `${SYSTEM_BODY.replace('[[a-1]]', '[[a-3]]')}\n${heading}\n\nAsk about [[a-1]].\n`, findingsSection: { citedAssertions: [{ path: 'assertions/a-3.md' }] }, linked: [{ path: 'assertions/a-1.md' }, { path: 'assertions/a-3.md' }] }];
+    const claims = { ...restricted, 'assertions/a-3.md': { ...CLAIMS['assertions/a-3.md'], memberConcepts: [{ path: 'concepts/intake.md' }], createdAt: '2026-11-01T00:00:00Z' } };
+    const r = await check(fixture(areas, claims, quiet).gql);
+    assert.equal(r.needed, false, `${heading}: ${r.context}`);
+    assert.match(r.context, /links to a restricted claim outside its summary and findings; ask a person/);
+    assert.match((await verify(fixture(areas, claims).gql)).areas[0].findings[0].text, /only a person can fix it/);
+  }
+});
+
+test('apply keeps a section a person underlined', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'kb-areas-setext-'));
+  try {
+    mkdirSync(join(root, 'areas'));
+    writeFileSync(join(root, SYS), `${SYSTEM_BODY}\nEscalation contacts\n---\n\nCall Jim first.\n`);
+    assert.equal((await apply(root, fixture().gql, { area: SYS, summary: 'New.', findings: ['Orders arrive by email ([[a-1]]).'] })).ok, true);
+    assert.match(readFileSync(join(root, SYS), 'utf8'), /\(\[\[a-1\]\]\)\.\n\nEscalation contacts\n---\n\nCall Jim first\.\n$/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('apply refuses a client summary that links to a restricted claim', async () => {
   const root = mkdtempSync(join(tmpdir(), 'kb-areas-summary-'));
   try {
     mkdirSync(join(root, 'areas'));
     writeFileSync(join(root, SYS), SYSTEM_BODY);
-    const r = await apply(root, fixture().gql, { area: SYS, summary: 'Money is short ([[a-2]]).', findings: ['Orders arrive by email ([[a-1]]).'] });
-    assert.equal(r.ok, false);
-    assert.deepEqual(r.findings.map((f) => f.problems.map((p) => p.reason)), [['restricted']]);
-    assert.equal(readFileSync(join(root, SYS), 'utf8'), SYSTEM_BODY);
+    for (const link of ['a-2', '../assertions/a-2', '../../assertions/a-2', 'assertions/a-2.md|money']) {
+      const r = await apply(root, fixture().gql, { area: SYS, summary: `Money is short ([[${link}]]).`, findings: ['Orders arrive by email ([[a-1]]).'] });
+      assert.equal(r.ok, false, link);
+      assert.deepEqual([...new Set(r.findings.flatMap((f) => f.problems.map((p) => p.reason)))], ['restricted'], link);
+      assert.equal(readFileSync(join(root, SYS), 'utf8'), SYSTEM_BODY);
+    }
+    assert.equal((await apply(root, fixture().gql, { area: SYS, summary: 'About [[concepts/intake]].', findings: ['Orders arrive by email ([[a-1]]).'] })).ok, true, 'a concept link is fine');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -942,6 +970,7 @@ test('evolve refuses a batch whole, naming every problem, and writes nothing', a
     ].map(([what, extra]) => [`merge ${what}`, merge(LEFT, RIGHT), /area-left\.md: holds more than a plain summary/, { files: { [LEFT]: `${TREE[LEFT]}${extra}` } }]),
     ['merge a list in the summary', merge(LEFT, RIGHT), /holds more than a plain summary/, { files: { [LEFT]: TREE[LEFT].replace('What it says.', 'What it says.\n\n- Mine') } }],
     ['merge a frontmatter comment', merge(LEFT, RIGHT), /holds more than a plain summary/, { files: { [LEFT]: TREE[LEFT].replace('patches: 9', 'patches: 9 # keep apart from area-right') } }],
+    ['merge a frontmatter comment after an apostrophe', merge(LEFT, RIGHT), /holds more than a plain summary/, { files: { [LEFT]: TREE[LEFT].replace('title: area-left', "title: Broker's desk # Keep until May") } }],
     ['merge a frontmatter comment line', merge(LEFT, RIGHT), /holds more than a plain summary/, { files: { [LEFT]: TREE[LEFT].replace('patches: 9', '# keep apart\npatches: 9') } }],
     ['merge a pinned area', merge(LEFT, RIGHT), /a person pinned it to the map/, { files: { [LEFT]: note('area-left', 'concepts: ["[[concepts/c1]]"]\npin: {x: 0.2, y: 0.4}\n') } }],
     ['merge a linked area, however the link is written', merge(LEFT, RIGHT), /areas\/area-left\.md: named in docs\/a\.md, docs\/b\.md, docs\/c\.md, docs\/d\.md, docs\/e\.md, docs\/f\.html, docs\/g\.md, model\/h\.yaml, sources\/_raw\/i\.md; a merge would break/, { files: { 'docs/a.md': '[[area-left|it]]', 'docs/b.md': '[x](../areas/area-left.md "Title")', 'docs/c.md': '[x](<../areas/area-left.md>)', 'docs/d.md': '[See [it]](../areas/area%2Dleft.md)', 'docs/e.md': '[[old/Area-Left#Summary]]', 'docs/f.html': '<a href=../areas/area-left.md>x</a>', 'docs/g.md': '[x][l]\n\n[l]: ../areas/area\\-left.md', 'model/h.yaml': 'area: area-left', 'sources/_raw/i.md': '![[./area-left]]', 'docs/no.md': 'area-left-over, my-area-left', '.agents/x.md': '[[area-left]]' } }],
@@ -975,6 +1004,21 @@ test('a child area linked only by its parent does not block a merge, however the
     const r = await run({ merge: [{ from: LEFT, into: RIGHT }] });
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.match(read(child), /parent: "\[\[areas\/area-right\]\]"/);
+  });
+});
+
+test('evolve keeps every frontmatter comment on a note it edits, and none it invents', async () => {
+  const left = note('area-left', 'parent: "[[area-top]]" # Agreed with Pat\nconcepts: ["[[concepts/c1]]", "[[c2]]"]\ndomains:\n  # Legal owns this\n  - domain/x # until May\n', TEXT).replace('title: area-left', 'title: "Team # 1"');
+  await inVault({ ...TREE, [LEFT]: left }, async ({ run, read, snapshot }) => {
+    const batch = { areas: [{ area: NEW, title: 'New', parent: LEFT, addDomains: ['domain/x'] }, { area: LEFT, title: 'Left', parent: null, removeDomains: ['domain/x'] }] };
+    const r = await run(batch);
+    assert.equal(r.ok, true, JSON.stringify(r));
+    const text = read(LEFT);
+    for (const comment of ['# Agreed with Pat', '# Legal owns this', '# until May']) assert.equal(text.split(comment).length, 2, `${comment}\n${text}`);
+    assert.doesNotMatch(text, /# 1/);
+    const before = snapshot();
+    assert.equal((await run(batch)).ok, true);
+    assert.deepEqual(snapshot(), before);
   });
 });
 

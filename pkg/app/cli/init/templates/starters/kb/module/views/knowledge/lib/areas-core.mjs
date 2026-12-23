@@ -149,12 +149,17 @@ const tagName = (t) => String(t).replace(/^#/, '');
 /** The distinct wikilink targets in a text. */
 export const linkTargets = (text) => [...new Set([...text.matchAll(/\[\[([^\]|#^]+)/g)].map((m) => m[1].trim()))];
 
+/** Whether a line is a heading by the `===` or `---` under it. */
+export const isUnderlined = (lines, i) => /^[^\s>#*+-]/.test(lines[i]) && /^(?:=+|-+)\s*$/.test(lines[i + 1] ?? '');
+
 /** Splits an Area body into its summary text and findings with their wikilink targets. */
 export function parseAreaBody(markdown) {
   const body = String(markdown ?? '').replace(/^﻿/, '').replace(/\r\n?/g, '\n').replace(/^---\n[\s\S]*?\n---(?:\n|$)/, '');
   const sections = {};
   let current = null;
-  for (const line of body.split('\n')) {
+  const lines = body.split('\n');
+  for (const [i, line] of lines.entries()) {
+    if (isUnderlined(lines, i)) { current = null; continue; }
     const h = /^##\s+(.+?)\s*#*\s*$/.exec(line);
     if (h) { current = h[1].trim().toLowerCase(); sections[current] = []; continue; }
     if (/^#\s/.test(line)) { current = null; continue; }
@@ -263,12 +268,16 @@ export const isWithdrawn = (r) => !!r.withdrawnAt || ['withdrawn', 'retracted'].
 export const isSuperseded = (r) => String(r.status ?? '').toLowerCase() === 'superseded' || !!(r.supersededBy?.length || r.frontmatterSupersededBy?.length || r.connectionsSection?.supersededBy?.length);
 const after = (a, b) => !!a && !!b && Date.parse(a) > Date.parse(b);
 
-/** The claims a client area links to, anywhere in the note, that its audience may not see. From the
- * index, so it holds however the text spells or places the link. */
+/** The claims a client area links to that its audience may not see: `ours` in the summary and findings,
+ * which a refresh rewrites, and `outside` them, which only a person can fix. From the index, so it
+ * holds however the text spells the link. */
 export const restrictedLinks = (area, rows) => {
-  if (area.audience !== 'client') return [];
+  if (area.audience !== 'client') return { ours: [], outside: [] };
   const links = new Set([...area.cited, ...(area.links ?? [])]);
-  return rows.filter((r) => links.has(r.path) && RESTRICTED.includes(r.sensitivity ?? '')).map((r) => r.path);
+  const text = [area.summary ?? '', ...area.findings.map((f) => f.text)].join('\n').toLowerCase();
+  const paths = rows.filter((r) => links.has(r.path) && RESTRICTED.includes(r.sensitivity ?? '')).map((r) => r.path);
+  const inText = (p) => area.cited.includes(p) || text.includes(base(p).toLowerCase());
+  return { ours: paths.filter(inText), outside: paths.filter((p) => !inText(p)) };
 };
 
 /** Checks each finding's citations (US4). A problem is one of: `uncited`, `unresolved`,
@@ -389,6 +398,7 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
     const findings = verifyFindings(a, tree, cited, member);
     const citedRows = cited.filter((r) => a.cited.includes(r.path));
     const sum = since.get(a.path);
+    const restricted = restrictedLinks(a, cited);
     return {
       path: a.path, id: a.id, title: a.title, parent: tree.parentOf.get(a.path), depth: tree.depth.get(a.path),
       children: tree.children.get(a.path), concepts: a.concepts, domains: a.domains, products: a.products ?? [], audience: a.audience, pin: a.pin,
@@ -408,7 +418,9 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
       } : null,
       findings,
       failing: findings.filter((f) => !f.ok).length,
-      citesRestricted: restrictedLinks(a, cited).length > 0,
+      citesRestricted: restricted.ours.length + restricted.outside.length > 0,
+      restrictedText: restricted.ours.length > 0,
+      restrictedOutside: restricted.outside.length > 0,
     };
   });
   return { areas: rows, total, unfiled, truncated, roots: tree.roots, kinds: Object.fromEntries(kinds), confidence: Object.fromEntries(confidence) };
@@ -551,7 +563,7 @@ export function scoreAreas(outline) {
     const siblings = (a.parent ? byPath.get(a.parent).children : outline.roots).filter((p) => p !== a.path);
     const overlap = a.members ? Math.max(0, ...a.related.filter((r) => siblings.includes(r.path)).map((r) => r.shared / a.members)) : 0;
     const signals = {
-      rot: a.failing || (a.citesRestricted ? 1 : 0),
+      rot: a.failing || (a.restrictedText ? 1 : 0),
       missing: a.summary ? 0 : 1,
       churn: a.summary && a.since ? Math.min(1, (a.since.claims + a.since.edited.length) / Math.max(a.members, 1)) : 0,
       patches: a.patches,
@@ -639,6 +651,7 @@ export function structureProposals(outline, ranked) {
   for (const a of byDepth) {
     if (a.direct > TOO_BIG_MEMBERS || a.concepts.length > TOO_BIG_CONCEPTS) out.push({ kind: 'too-big', path: a.path, detail: `${a.title}: ${a.direct} direct members, ${a.concepts.length} direct concepts; consider splitting it into child areas.` });
     if (a.citable === 0) out.push({ kind: 'nothing-citable', path: a.path, detail: `${a.title} holds no current claim its ${a.audience} audience can see, so its text can't be refreshed${a.summary ? ' and may be out of date' : ''}; consider merging it, or leave it until it gains claims.` });
+    if (a.restrictedOutside) out.push({ kind: 'restricted-link', path: a.path, detail: `${a.title} is a client area, but links to a restricted claim outside its summary and findings; ask a person to move or remove that link.` });
     const r = ranked.find((x) => x.path === a.path);
     if (r?.signals.overlap >= 0.5) out.push({ kind: 'overlap', path: a.path, detail: `${a.title} shares ${Math.round(r.signals.overlap * 100)}% of its members with a sibling; consider merging or sharpening the boundary.` });
   }
