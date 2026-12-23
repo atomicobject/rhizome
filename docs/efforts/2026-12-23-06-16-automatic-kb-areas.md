@@ -86,6 +86,8 @@ A person ingests sources and finds a current map of the KB, without setting up A
 | 11 | Codex GPT-6.3 Astra (xhigh) | `9136fe3ef` | `CHANGES` | Round 10 cases confirmed. One blocker, the third of its kind: a reference-style link whose definition sits in another section still hid a restricted claim. The design changed instead of reading one more spelling: in a client area, a summary or finding that links to a note other than by wikilink is refused, failed by `verify`, withheld and rewritten. Not changed: unusual include patterns such as `areas/area-b*.md` can hold back the first weekly run, with a message that names the fix. |
 | PR 4 | Greptile on PR #350 | `374339b32` | `5/5` | No findings. |
 | 12 | Codex GPT-6.3 Astra (xhigh) | `374339b32` | `CHANGES` | Round 11 cases confirmed. One blocker, fixed: the new check dropped the label of a numbered citation such as `[[1]](../assertions/x.md)` before looking for a link. It now reads the text as written and matches link definitions by label, which also stops it refusing unrelated brackets. Then checked against a CommonMark parser on generated links: that found `<obsidian://…>` autolinks, also fixed, and no other miss. |
+| PR 5 | Greptile on PR #350 | `b309a23e1` | `5/5` | No findings. |
+| 13 | Codex GPT-6.3 Astra (xhigh) | `b309a23e1` | `CHANGES` | Round 12 cases confirmed. One blocker, fixed: a definition label broken across quoted lines or folded to capitals, and an escaped `[[x\|y]]` in a table, still passed. The check is reversed: it allows prose, plain wikilinks and web links, and counts anything else Markdown could read as a link. A CommonMark parser found no miss in 336,000 generated notes, with these forms included. |
 
 ## Deviations
 

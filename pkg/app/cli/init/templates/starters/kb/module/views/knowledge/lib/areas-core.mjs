@@ -271,20 +271,22 @@ export const isSuperseded = (r) => String(r.status ?? '').toLowerCase() === 'sup
 const after = (a, b) => !!a && !!b && Date.parse(a) > Date.parse(b);
 
 const ownText = (area) => [area.summary ?? '', ...area.findings.map((f) => f.text)].join('\n');
-const LOCAL_TARGET = String.raw`\s*<?(?![\s<]|https?:|mailto:|#|$)`;
-const INLINE_LINK = new RegExp(String.raw`\]\(${LOCAL_TARGET}`, 'i');
-const LINK_LABEL = String.raw`\[((?:\\.|[^\[\]\\])+)\]`;
-const HTML_LINK = /<[a-z][^>]*\b(?:href|src|data)\s*=/i;
-const AUTOLINK = /<(?!https?:|mailto:)[a-z][a-z\d+.-]*:/i;
-const labels = (text, after = '') => [...text.matchAll(new RegExp(LINK_LABEL + after, 'gi'))].map((m) => m[1].trim().replace(/\s+/g, ' ').toLowerCase());
-/** Whether an area's summary or findings may link to a note other than by wikilink: a Markdown link, a
- * label some definition in `note` turns into one, an `<obsidian://…>` link, or HTML. The index leaves those out of the area's
- * links, so a claim behind one can't be checked. It errs toward yes. */
+const NOT_WEB = String.raw`\s*<?(?![\s<]|https?:|mailto:|#|$)`;
+const INLINE_LINK = new RegExp(String.raw`\]\(${NOT_WEB}`, 'i');
+const TAG_OR_AUTOLINK = /<(?!https?:|mailto:)[a-z/!?]/i;
+const ESCAPED_WIKILINK = /\[\[[^\]|]*(?:\\|&#?\w+;)/;
+const LABEL = String.raw`\[((?:\\.|[^\[\]\\])+)\]`;
+const labels = (text, after = '') => [...text.matchAll(new RegExp(LABEL + after, 'gi'))].map((m) => m[1].replace(/[\s>]+/g, ' ').trim().toLowerCase().toUpperCase());
+/** Whether an area's summary or findings may link to a note other than by wikilink. The index leaves
+ * those links out, so a claim behind one can't be checked. This allows only what is safe (prose, plain
+ * wikilinks, web links) and counts anything else Markdown could read as a link: `](`, a tag, or
+ * brackets while `note` defines a link anywhere. */
 export function linksUnchecked(area, note) {
   const text = ownText(area);
-  if ([INLINE_LINK, HTML_LINK, AUTOLINK].some((link) => link.test(text))) return true;
-  const defined = new Set(labels(note, `:${LOCAL_TARGET}`));
-  return labels(text).some((label) => defined.has(label));
+  if ([INLINE_LINK, TAG_OR_AUTOLINK, ESCAPED_WIKILINK].some((link) => link.test(text))) return true;
+  const defined = new Set(labels(note, `:${NOT_WEB}`));
+  if (!defined.size) return false;
+  return text.replace(/\[\[[^[\]]+\]\](?!\[)|\[[^[\]]*\]\([^)]*\)/g, ' ').includes('[') || labels(text).some((label) => defined.has(label));
 }
 /** The ways Rhizome reads a wikilink target: as written, from the note's folder, by file name. */
 const readings = (area, target) => {
