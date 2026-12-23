@@ -20,7 +20,7 @@ const SUMMARIES = ['Area', 'Neighborhood', 'Artifact'];
 const CONCEPT_PATH = /^(?!.*\/\.\.?\/)concepts\/[^\n\r]{1,300}\.md$/;
 // What a rewrite can lose without breaking a link. Claims get theirs from `records`.
 const FIELDS = {
-  KbClaim: 'statement subkind confidence attestation ownerIds decidedOn deciders due when closedOn reopeningCondition observed expected codeRefs',
+  KbClaim: 'statement subkind sensitivity products confidence attestation ownerIds decidedOn deciders due when closedOn reopeningCondition observed expected codeRefs',
   KbItem: 'name kind status mode owner parentIds conceptIds handledByIds dependsOnIds enforcesIds governedByIds automatesIds carriesIds codeRefs',
   KbRule: 'title ruleKind severity confirmationStatus condition action exception appliesToIds sourceSystemIds targetSystemIds codeRefs',
   KbAttribute: 'name summary dataType cardinality nullable keyRole ownerIds referencesEntityIds sourceColumns',
@@ -29,7 +29,7 @@ const FIELDS = {
 };
 const EVIDENCE = ['source', 'at', 'quoteHash', 'evidenceIds', 'standing', 'replacedBy', 'status', 'validFrom', 'validUntil'];
 const CLAIM_FIELDS = ['kind', 'predicate', 'headline', 'speaker', 'subjectIds', 'objectIds', ...EVIDENCE];
-const COMPARED = [...new Set(['notePath', ...CLAIM_FIELDS, ...Object.values(FIELDS).flatMap((fields) => fields.split(' '))])];
+const COMPARED = [...new Set(['notePath', 'frontmatterContradicts', 'connectionsHash', ...CLAIM_FIELDS, ...Object.values(FIELDS).flatMap((fields) => fields.split(' '))])];
 const ancestor = (depth) => `path kbId title summarizedAt${depth ? ` parent { ${ancestor(depth - 1)} }` : ''}`;
 const SUMMARY = { Area: ancestor(5), Neighborhood: 'path kbId title summarizedAt members', Artifact: 'path kbId title: name' };
 
@@ -134,7 +134,7 @@ export async function conceptSnapshot(rzm, { concepts, ...args }) {
 
 async function snapshot(rzm, { types, kbProducts }, paths) {
   const takenAt = new Date().toISOString();
-  const MEMBERS = `(first: ${LIMITS.members}) { path kbId confidence attestation }`;
+  const MEMBERS = `(first: ${LIMITS.members}) { path kbId confidence attestation sensitivity products frontmatterContradicts }`;
   const found = await ask(rzm, `query Concepts($paths: [String!]!) {
     concept(first: ${paths.length}, filters: [{field: "notePath", op: in, values: $paths}]) {
       path kbId name headline aliases content
@@ -193,7 +193,7 @@ async function snapshot(rzm, { types, kbProducts }, paths) {
       ${found.data.concept.map((row, i) => `s${i}: concept(first: 20, filters: [{field: "notePath", op: contains, value: ${JSON.stringify(`/${linkReference(row.path)}.md`)}}]) { path kbId }`).join('\n')}
     }`, { ids: found.data.concept.map((row) => row.kbId).filter(Boolean) }) : { data: {}, incomplete: {} },
     ...chunks(members, 200).map((batch) => ask(rzm, `query Cited($paths: [String!]!) {
-      cited: assertion(first: ${batch.length}, filters: [{field: "notePath", op: in, values: $paths}]) { path kbId supersededBy(first: ${LIMITS.links + 1}) { notePath } ${SUMMARIES.map((type) => inbound(type, SUMMARY[type], 50)).join('\n')} }
+      cited: assertion(first: ${batch.length}, filters: [{field: "notePath", op: in, values: $paths}]) { path kbId connectionsSection { content } supersededBy(first: ${LIMITS.links + 1}) { notePath } ${SUMMARIES.map((type) => inbound(type, SUMMARY[type], 50)).join('\n')} }
     }`, { paths: batch })),
   ]);
 
@@ -217,6 +217,7 @@ async function snapshot(rzm, { types, kbProducts }, paths) {
       // Inquiry can hide reverse links in its normalized row. Preserve the actual
       // links here in the team-only snapshot, independently of the inquiry display.
       const member = held[keyOf('Assertion', row)];
+      if (row.connectionsSection?.content) member.connectionsHash = createHash('sha256').update(row.connectionsSection.content).digest('hex');
       const replacements = row.supersededBy ?? [];
       if (replacements.length > LIMITS.links) incomplete[`${row.path} replacements`] = `more than ${LIMITS.links}`;
       if (replacements.length) member.replacedBy = unique(replacements.map((section) => section.notePath));
@@ -268,7 +269,10 @@ async function overlapsFor(rzm, concepts, names) {
     ...start.data.concept.map((row) => ({ of: row.path, names: [row.name, ...(row.aliases ?? []), linkReference(row.path)], meaning: [row.name, row.headline].filter(Boolean), row })),
     ...list(names).map((name) => ({ of: String(name), names: [String(name)], meaning: [String(name)] })),
   ].map((subject) => ({ ...subject, spelled: spellings(subject.names) }));
-  const searched = unique(subjects.flatMap((subject) => subject.spelled));
+  // A shorter alias can be contained in a proposed name. Keep full spellings first
+  // and compare leads against the complete name, so shared words alone do not match.
+  const words = spellings(list(names)).flatMap((name) => name.split(' ')).filter((word) => word.length > 3);
+  const searched = unique([...subjects.flatMap((subject) => subject.spelled), ...words]);
   if (searched.length > LIMITS.names) incomplete.names = `searched ${LIMITS.names} of ${searched.length} spellings`;
   const lanes = searched.slice(0, LIMITS.names).flatMap((name, i) => [['name', name], ['aliases', name], ['notePath', name.replaceAll(' ', '-')]]
     .map(([field, value]) => `${field}${i}: concept(first: 200, filters: [{field: "${field}", op: contains, value: ${JSON.stringify(value)}}]) { ${CARD} }`));

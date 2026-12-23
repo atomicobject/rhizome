@@ -132,6 +132,13 @@ assert lead["path"] == "concepts/retail-carton.md" and "rc" in lead["sameName"] 
 missing = code(example)
 assert not missing["coverage"]["complete"] and len(missing["coverage"]["missing"]) == 2 and not missing["evidence"]
 
+# With semantic search disabled a proposed phrase still finds a shorter alias.
+appointment = root / "concepts/appointment.md"
+appointment.write_text("---\nid: appointment\nname: Appointment\naliases: [booking]\nproducts: [core]\n---\n")
+short = command("concept-overlaps.js", names=["Booking request"])
+assert any(lead["path"] == "concepts/appointment.md" and lead.get("similarName") for lead in short["candidates"])
+appointment.unlink()
+
 # A valid quote cannot make a missing evidence link complete.
 model = root / "model/rc-quarantine.yaml"
 original_model = model.read_text()
@@ -205,7 +212,17 @@ certainty = verify()
 assert certainty["status"] == "differs", certainty
 assert any(row["id"] == moved and set(row["fields"]) == {"confidence", "attestation"} for row in certainty["changedRecords"])
 assert verify(change=[dict(id=moved, fields=["confidence", "attestation"], why="Correct the attribution")])["status"] == "matches plan"
+support_note.write_text(original_assertion.replace("products: [core]", 'products: ["*"]').replace(
+    "sensitivity: internal", "sensitivity: team-only\nconnections:\n  contradicts: [a-2026-03-11-ari-proposes-two-day-export]"
+) + "\n## Connections\n\n- contradicts:: [[a-2026-03-11-ari-proposes-two-day-export]]\n")
+changed = verify()
+assert changed["status"] == "differs"
+assert any(row["id"] == moved and set(row["fields"]) == {
+    "products", "sensitivity", "frontmatterContradicts", "connectionsHash",
+} for row in changed["changedRecords"]), changed["changedRecords"]
+snapshot(crate)
 support_note.write_text(original_assertion)
+assert verify()["status"] == "differs"
 
 # Transfer one membership to a Concept that has no note yet, independent of the policy example.
 before = snapshot(crate, export)

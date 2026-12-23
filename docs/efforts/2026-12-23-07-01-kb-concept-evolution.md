@@ -100,6 +100,8 @@ Local guidance, four read-only commands, composable code-mode helpers, compariso
 
 - 2026-12-23T16:31:20Z Reproduced both findings from PR #353 against the installed CLI. A missing locator behind an evidence-only decision returned complete. A changed Assertion confidence returned unchanged. Reconciliation now follows one hop through the resolved evidence links for substantive claims without a source. The snapshot selects confidence and attestation on both directions of Markdown membership. The installed replay rejects missing locators, changed source text and unexpected field changes, and accepts a valid passage by ID or filename and the planned metadata edits. A separate 13-reference check named the unchecked citation and returned incomplete at the limit of 12.
 
+- 2026-12-23T16:37:12Z The independent parent comparison on 8245ee653 passed with notes. The verifier ran the installed guide, checked that an upgrade preserved authored files and detected deletion in a 264-member Concept. A relay test timed out in its broad run and passed alone. Follow-up changes require approval for splits suggested by Neighborhood triage, find shorter aliases for proposed names without embeddings, and track sensitivity and products on claims and Assertions. The installed replay detected lost frontmatter dissent and changed Connections text. A separate disposable check confirmed both scope fields on a YAML claim. Assertion narrative and other frontmatter links still require manual inspection.
+
 ## Review Ledger
 
 | Round | Reviewer | Verdict | Open findings | Head |
@@ -118,6 +120,8 @@ Local guidance, four read-only commands, composable code-mode helpers, compariso
 | PR review | Greptile | Changes | Accepted both findings about supporting quotes and Markdown certainty fields. | 8245ee653 |
 | PR fixes 1 | GPT-6.3 Astra | Changes | Confirmed both fixes for IDs and found the filename case. Reproduced it and resolved the indexed endpoint before reading support. | 36e2fa44e + local fixes |
 | PR fixes 2 | GPT-6.3 Astra | Approved | Verified endpoint resolution and certainty comparisons. | 36e2fa44e + revised fixes |
+| Installed comparison | Claude Opus 5.6 | Pass with notes | Followed up on split permission, short aliases and limits of field checks. | 8245ee653 |
+| Follow-up review | GPT-6.3 Astra | Approved | Checked the additional fields, word search and approval guidance. | 23c771bf9 + local changes |
 
 ## Deviations
 
