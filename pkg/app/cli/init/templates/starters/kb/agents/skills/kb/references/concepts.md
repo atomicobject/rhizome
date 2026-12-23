@@ -12,7 +12,7 @@ For example, reception says “cancel the appointment.” A request survives rel
 
 ## Trace the impact before proposing edits
 
-Use existing evidence first. For a consequential ambiguity use the independent read in `references/orchestration.md`. The reads below are for the team, in a KB that holds one product. They refuse a client audience or a shared KB. For client work use the audience-filtered route in `references/inquire.md` instead. In a shared KB use `trace.js` and `survey.js` with `"kbProducts"`, and report that no before and after comparison ran.
+Use existing evidence first. For a consequential ambiguity use the independent read in `references/orchestration.md`. The reads below are for the team, in a KB that holds one product. They refuse a client audience or a shared KB. For client work follow the audience and product restrictions in `references/inquire.md`. If you cannot enforce both, withhold the results. For internal work in a shared KB use `trace.js`, `survey.js` or `passages.js` with `"kbProducts"` and report that no before and after comparison ran.
 
 Use only the reads the decision needs. For a possible synonym, start with `concept-overlaps.js` and `{"names":["Booking request"]}`. For original words alone, batch IDs with `passages.js`. Trace competing accounts only for claims that could change the answer. Skip discovery when the targets are known.
 

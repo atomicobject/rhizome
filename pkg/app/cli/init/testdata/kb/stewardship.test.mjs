@@ -73,7 +73,7 @@ test('every read refuses a client, an unknown audience, a product filter and a s
       [{}, { tags: ['core', 'billing'] }, /more than one product/],
     ]) {
       const { rzm, queries } = engine({ concepts: [concept(A)], ...setup });
-      await assert.rejects(read(rzm, args), (error) => reason.test(error.message) && !/WITHHELD|billing/.test(error.message));
+      await assert.rejects(read(rzm, args), (error) => reason.test(error.message) && !/WITHHELD|billing|inquire\.js/.test(error.message));
       assert.ok(queries.every((query) => /possibleTypes|groupCounts/.test(query)), 'only the access check ran');
     }
   }

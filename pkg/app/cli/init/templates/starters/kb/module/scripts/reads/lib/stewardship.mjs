@@ -85,9 +85,9 @@ async function checkAttachments(rows, kbProducts) {
 
 /** Refuses anything but a team read of a one-product KB, using registry and indexed tags. Scope raw reads too. */
 async function openTeamKb(rzm, { audience, product, products, kbProducts, aoProducts }) {
-  if (![undefined, null, 'team', 'internal'].includes(audience)) throw new Error('This read is for the team only. For a client use inquire.js with "audience": "client".');
-  if (list([product, products, kbProducts, aoProducts].flat()).some(Boolean)) throw new Error('This read takes no product filter. It works only in a KB that holds one product. Use inquire.js or trace.js with "kbProducts".');
-  const shared = new Error('This KB holds more than one product, so this read is refused. Use inquire.js, survey.js or trace.js with "kbProducts".');
+  if (![undefined, null, 'team', 'internal'].includes(audience)) throw new Error('This read is for the team only. For client work, follow the audience and product restrictions in references/inquire.md.');
+  if (list([product, products, kbProducts, aoProducts].flat()).some(Boolean)) throw new Error('This read takes no product filter. It works only in a KB that holds one product. For team evidence, use trace.js with "kbProducts".');
+  const shared = new Error('This KB holds more than one product, so this read is refused. For team evidence, use survey.js or trace.js with "kbProducts".');
   if ((await projectionScope()).kind !== 'single') throw shared;
   // projectionScope only recognizes simple lists. Registries may also use multiline YAML.
   const registry = await readFile('.kb/config/vault.md', 'utf8').catch((error) => {
