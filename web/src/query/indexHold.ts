@@ -1,0 +1,255 @@
+// A read the index cannot answer yet is held, not failed: it runs again when the
+// index publishes, and slowly by itself in case that event was missed. While it
+// waits, `useQueriesHeld` and `useReadHeld` let a page say so.
+import type { QueryCache, QueryClient, QueryPersister } from "@tanstack/react-query";
+import { useCallback, useSyncExternalStore } from "react";
+
+import { ApiError, getStatus } from "../api/client";
+import { isCallable, isJsonObject } from "../api/parse";
+import {
+  getIndexProgress,
+  recordIndexProgress,
+  resetIndexProgress,
+  subscribeIndexProgress,
+} from "./indexProgress";
+import { INDEX_PROGRESS_EVENT, STREAM_RECONNECTED_EVENT, type VaultEvent } from "./vaultEvents";
+
+export const HOLD_POLL_MS = 5_000;
+
+// How many reads each key holds. A query's key is its hash.
+const held = new Map<string, number>();
+
+const heldListeners = new Set<() => void>();
+
+const waiting = new Set<() => void>();
+
+let releases = 0;
+
+/** The key a note pane's reads are held under. */
+export const NOTE_READ = "note";
+
+/** Run every held read again now. */
+export function releaseIndexHolds() {
+  releases += 1;
+
+  for (const wake of waiting) wake();
+}
+
+// The index publishes partway through a run, so a new step can free a read too.
+let step: string | undefined;
+
+subscribeIndexProgress(() => {
+  const progress = getIndexProgress();
+  const next = progress ? `${progress.state} ${progress.step ?? ""}` : undefined;
+
+  if (next === step) return;
+  step = next;
+  releaseIndexHolds();
+});
+
+let statusRead: Promise<void> | undefined;
+
+function readProgress() {
+  statusRead ??= getStatus()
+    .then((status) => recordIndexProgress(status.indexProgress))
+    // The held read reports a server that is gone.
+    .catch(() => undefined)
+    .finally(() => {
+      statusRead = undefined;
+    });
+}
+
+const RELEASING_EVENTS = new Set(["index.changed", "index.invalidated", "schema.invalidated"]);
+
+function progressOf(data: string | undefined) {
+  if (!data) return undefined;
+
+  try {
+    const payload: unknown = JSON.parse(data);
+
+    // SAFETY: the server's `index.progress` payload is an IndexProgress, the
+    // schema `/api/v1/status` declares; the revision is what orders records.
+    return isJsonObject(payload) && isJsonObject(payload.data) && "revision" in payload.data
+      ? (payload.data as Parameters<typeof recordIndexProgress>[0])
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Follow one vault event. True for a progress event, which nothing else should act on. */
+export function observeIndexEvent({ event, data }: VaultEvent) {
+  if (event === INDEX_PROGRESS_EVENT) {
+    recordIndexProgress(progressOf(data));
+
+    return true;
+  }
+
+  if (event === STREAM_RECONNECTED_EVENT) {
+    resetIndexProgress();
+
+    if (held.size > 0) readProgress();
+    releaseIndexHolds();
+  } else if (RELEASING_EVENTS.has(event)) {
+    releaseIndexHolds();
+  }
+
+  return false;
+}
+
+function hold(key: string) {
+  const change = (by: number) => {
+    const count = (held.get(key) ?? 0) + by;
+
+    if (count > 0) held.set(key, count);
+    else held.delete(key);
+
+    for (const listener of heldListeners) listener();
+  };
+
+  change(1);
+
+  return () => change(-1);
+}
+
+function nextRelease(signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const stop = () => {
+      clearTimeout(timer);
+      waiting.delete(wake);
+      signal?.removeEventListener("abort", abort);
+    };
+
+    const wake = () => {
+      stop();
+      resolve();
+    };
+
+    const abort = () => {
+      stop();
+      reject(signal?.reason ?? new DOMException("Aborted", "AbortError"));
+    };
+
+    const timer = setTimeout(() => {
+      readProgress();
+      wake();
+    }, HOLD_POLL_MS);
+
+    if (signal?.aborted) return abort();
+    waiting.add(wake);
+    signal?.addEventListener("abort", abort, { once: true });
+  });
+}
+
+/**
+ * `run`, held under `key` while the index cannot answer it. `signal` is asked
+ * for only once the read is held, because reading a query's signal makes
+ * React Query cancel that query when its page goes away.
+ */
+export async function holdIndexRead<T>(
+  run: () => T | Promise<T>,
+  key: string,
+  signal: () => AbortSignal | undefined,
+): Promise<T> {
+  let release: (() => void) | undefined;
+
+  try {
+    for (;;) {
+      const releasesSeen = releases;
+
+      try {
+        return await run();
+      } catch (error) {
+        if (!(error instanceof ApiError && error.code === "INDEX_INITIALIZING")) throw error;
+
+        if (!release) {
+          release = hold(key);
+          readProgress();
+        }
+
+        signal()?.throwIfAborted();
+
+        // The index may have published while the refusal was on its way.
+        if (releasesSeen === releases) await nextRelease(signal());
+      }
+    }
+  } finally {
+    release?.();
+  }
+}
+
+const holdQuery: QueryPersister = (queryFn, context, query) =>
+  holdIndexRead(
+    () => queryFn(context),
+    query.queryHash,
+    () => context.signal,
+  );
+
+/** `meta` for a query beside the page's own content, such as a cell's choices, which never covers it. */
+export const BESIDE_PAGE = { indexingPage: null };
+
+/** Hold every query `client` reads that the index cannot answer yet. */
+export function holdIndexQueries(client: QueryClient) {
+  const defaults = client.getDefaultOptions();
+  client.setDefaultOptions({
+    ...defaults,
+    queries: { ...defaults.queries, persister: holdQuery },
+  });
+
+  return client;
+}
+
+function subscribeHeld(listener: () => void) {
+  heldListeners.add(listener);
+
+  return () => {
+    heldListeners.delete(listener);
+  };
+}
+
+/** Whether a read is held under any of `keys`. */
+export function useReadHeld(...keys: string[]) {
+  const anyHeld = () => keys.some((key) => held.has(key));
+
+  return useSyncExternalStore(subscribeHeld, anyHeld, anyHeld);
+}
+
+/**
+ * Whether a component is waiting on a held query with nothing to show for it.
+ * A query refreshing content already on screen does not count. `page` limits
+ * this to the queries read inside one `IndexingScope`.
+ */
+export function useQueriesHeld(cache: QueryCache, page?: string) {
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const stops = [subscribeHeld(listener), cache.subscribe(listener)];
+
+      return () => {
+        for (const stop of stops) stop();
+      };
+    },
+    [cache],
+  );
+
+  const anyWaiting = () => {
+    for (const hash of held.keys()) {
+      const query = cache.get(hash);
+
+      const waits = query?.observers.some((observer) => {
+        const { enabled, meta } = observer.options;
+
+        return (
+          (page === undefined ? meta?.indexingPage !== null : meta?.indexingPage === page) &&
+          (isCallable(enabled) ? enabled(query) : enabled) !== false &&
+          observer.getCurrentResult().data === undefined
+        );
+      });
+
+      if (waits) return true;
+    }
+
+    return false;
+  };
+
+  return useSyncExternalStore(subscribe, anyWaiting, anyWaiting);
+}

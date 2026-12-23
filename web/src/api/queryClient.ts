@@ -1,5 +1,6 @@
 import { QueryClient, type QueryClientConfig } from "@tanstack/react-query";
 
+import { holdIndexQueries } from "../query/indexHold";
 import { ApiError } from "./client";
 
 function shouldRetry(failureCount: number, error: Error): boolean {
@@ -27,10 +28,7 @@ export function createAppQueryClient(overrides: QueryClientConfig = {}): QueryCl
     },
   };
 
-  return new QueryClient({
-    ...overrides,
-    defaultOptions,
-  });
+  return holdIndexQueries(new QueryClient({ ...overrides, defaultOptions }));
 }
 
 export const appQueryClient = createAppQueryClient();

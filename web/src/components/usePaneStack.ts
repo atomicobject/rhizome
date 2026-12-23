@@ -19,6 +19,7 @@ import type {
   OntologyEditSessionResponse,
   StructuralNode,
 } from "../api/types";
+import { NOTE_READ, holdIndexRead } from "../query/indexHold";
 import { getVaultIndexRevision, subscribeVaultIndexRevision } from "../query/vaultIndexRevision";
 import { STREAM_RECONNECTED_EVENT, subscribeVaultEvents } from "../query/vaultEvents";
 import { editSessionFingerprint } from "../staging/stagedQuery";
@@ -141,7 +142,11 @@ function createRunner(fetcher: WorkspaceFetcher): Runner {
     let settled: Event;
 
     try {
-      const workspace = await fetcher(target, session, controller.signal);
+      const workspace = await holdIndexRead(
+        () => fetcher(target, session, controller.signal),
+        NOTE_READ,
+        () => controller.signal,
+      );
 
       settled = { type: "readSucceeded", read: id, workspace };
     } catch (error) {
