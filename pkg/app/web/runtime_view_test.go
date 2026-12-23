@@ -4,7 +4,6 @@ import (
 	"context"
 	"github.com/atomicobject/rhizome/internal/testkit"
 	"github.com/atomicobject/rhizome/pkg/app/runtimeview"
-	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/queryrecipe"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/atomicobject/rhizome/pkg/paths"
@@ -51,9 +50,11 @@ type swappingIntelRuntimeView struct {
 }
 
 type ownershipFlipRuntimeView struct {
-	store    *semdb.Store
-	calls    atomic.Int32
-	onSecond func()
+	store *semdb.Store
+	calls atomic.Int32
+	// onExecute runs at the third snapshot. The first two decide admission,
+	// before and after the startup gate; execution takes the third.
+	onExecute func()
 }
 
 func (view *delayedIntelRuntimeView) Snapshot() runtimeview.Snapshot {
@@ -64,7 +65,8 @@ func (*delayedIntelRuntimeView) WaitForSemantic(context.Context) error  { return
 func (*delayedIntelRuntimeView) WaitForCodeIndex(context.Context) error { return nil }
 
 func (view *swappingIntelRuntimeView) Snapshot() runtimeview.Snapshot {
-	if view.calls.Add(1) == 1 {
+	// The first two snapshots decide admission, before and after the startup gate.
+	if view.calls.Add(1) <= 2 {
 		return runtimeview.Snapshot{IntelStore: view.first}
 	}
 	return runtimeview.Snapshot{IntelStore: view.next}
@@ -74,8 +76,8 @@ func (*swappingIntelRuntimeView) WaitForSemantic(context.Context) error  { retur
 func (*swappingIntelRuntimeView) WaitForCodeIndex(context.Context) error { return nil }
 
 func (view *ownershipFlipRuntimeView) Snapshot() runtimeview.Snapshot {
-	if view.calls.Add(1) == 2 && view.onSecond != nil {
-		view.onSecond()
+	if view.calls.Add(1) == 3 && view.onExecute != nil {
+		view.onExecute()
 	}
 	return runtimeview.Snapshot{IntelStore: view.store}
 }
@@ -180,7 +182,7 @@ func TestExactGraphQLUsesTheStoreThatPassedTheAvailabilityGate(t *testing.T) {
 	result, err := srv.executeOntologyQueryOperation(context.Background(), `{ node(ref: "specs/100-demo/plan.md") { path title } }`, nil, "", nil)
 	require.NoError(t, err)
 	require.NotNil(t, result.Data["node"])
-	require.Greater(t, view.calls.Load(), int32(1), "test must exercise a live store swap after the gate probe")
+	require.Greater(t, view.calls.Load(), int32(2), "test must exercise a live store swap after admission")
 }
 
 func TestExactGraphQLUsesTheOwnershipDecisionThatPassedTheAvailabilityGate(t *testing.T) {
@@ -194,7 +196,7 @@ func TestExactGraphQLUsesTheOwnershipDecisionThatPassedTheAvailabilityGate(t *te
 	srv := newFixtureServer(t, fixture, runtime)
 	srv.cfg.NotePathOwned = func(string, *paths.SymlinkCache) bool { return owned.Load() }
 	view.calls.Store(0)
-	view.onSecond = func() { owned.Store(false) }
+	view.onExecute = func() { owned.Store(false) }
 
 	result, err := srv.executeOntologyQueryOperation(context.Background(), `{ node: note(path: "specs/100-demo/plan.md") { path frontmatter tags } }`, nil, "", nil)
 	require.NoError(t, err)
@@ -216,14 +218,14 @@ func TestExactGraphQLHydratesOneDurableFactSnapshot(t *testing.T) {
 	srv := newFixtureServer(t, fixture, runtime)
 	view.calls.Store(0)
 	var mutationErr error
-	view.onSecond = func() {
+	view.onExecute = func() {
 		mutationErr = replaceDurableNoteFacts(context.Background(), fixture.intelStore, notePath, "Generation B title", "Generation B summary", "generation-b")
 	}
 
 	result, err := srv.executeOntologyQueryOperation(context.Background(), `{ node: note(path: "specs/100-demo/plan.md") { title frontmatter tags } }`, nil, "", nil)
 	require.NoError(t, err)
 	require.NoError(t, mutationErr)
-	require.GreaterOrEqual(t, view.calls.Load(), int32(2), "test must replace durable facts after admission")
+	require.GreaterOrEqual(t, view.calls.Load(), int32(3), "test must replace durable facts after admission")
 	node := result.Data["node"].(map[string]any)
 	require.Equal(t, "Generation A title", node["title"])
 	require.Equal(t, "Generation A summary", node["frontmatter"].(map[string]any)["summary"])
@@ -255,7 +257,7 @@ func TestPublicQueryRecipeHydratesOneDurableFactSnapshot(t *testing.T) {
 	srv := newFixtureServer(t, fixture, runtime)
 	view.calls.Store(0)
 	var mutationErr error
-	view.onSecond = func() {
+	view.onExecute = func() {
 		mutationErr = replaceDurableNoteFacts(context.Background(), fixture.intelStore, notePath, "Recipe generation B title", "Recipe generation B summary", "recipe-generation-b")
 	}
 	recipe := queryrecipe.Recipe{
@@ -283,7 +285,7 @@ func TestPublicQueryRecipeHydratesOneDurableFactSnapshot(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, issues)
 	require.NoError(t, mutationErr)
-	require.GreaterOrEqual(t, view.calls.Load(), int32(2), "test must replace durable facts after admission")
+	require.GreaterOrEqual(t, view.calls.Load(), int32(3), "test must replace durable facts after admission")
 	note := run.Result.Data["note"].(map[string]any)
 	require.Equal(t, "Recipe generation A title", note["title"])
 	require.Equal(t, "Recipe generation A summary", note["frontmatter"].(map[string]any)["summary"])
@@ -320,7 +322,7 @@ func TestOntologyDefaultsUseServerNoteReaderAndRespectExplicitOverride(t *testin
 		noteReader: startup,
 	}
 
-	beforeDeps, err := srv.ontologyQueryDeps(nil, nil)
+	beforeDeps, err := srv.ontologyQueryDeps(nil, nil, nil, nil)
 	require.NoError(t, err)
 	before := beforeDeps.NoteReader
 	content, err := before.GetContents(srv.cfg.VaultDef, "note.md")
@@ -329,7 +331,7 @@ func TestOntologyDefaultsUseServerNoteReaderAndRespectExplicitOverride(t *testin
 
 	view.snapshot.IntelStore = &semdb.Store{}
 	srv.ontologyDefs = &ontologyDefinitions{schema: &ontoschema.Schema{}}
-	afterDeps, err := srv.ontologyQueryDeps(nil, nil)
+	afterDeps, err := srv.ontologyQueryDeps(nil, nil, nil, nil)
 	require.NoError(t, err)
 	content, err = afterDeps.NoteReader.GetContents(srv.cfg.VaultDef, "note.md")
 	require.NoError(t, err)
@@ -339,14 +341,14 @@ func TestOntologyDefaultsUseServerNoteReaderAndRespectExplicitOverride(t *testin
 	require.Equal(t, []string{"startup.md"}, paths)
 
 	explicit := &runtimeViewNoteReader{content: "explicit"}
-	explicitDeps, err := srv.ontologyQueryDeps(nil, explicit)
+	explicitDeps, err := srv.ontologyQueryDeps(nil, nil, explicit, nil)
 	require.NoError(t, err)
 	content, err = explicitDeps.NoteReader.GetContents(srv.cfg.VaultDef, "note.md")
 	require.NoError(t, err)
 	require.Equal(t, "explicit", content)
 }
 
-func TestOntologyQueryDepsKeepTheServiceStoreAcrossLivePublication(t *testing.T) {
+func TestOntologyQueryDepsKeepTheAdmittedStoreAcrossLivePublication(t *testing.T) {
 	requestStore, err := semdb.Open(filepath.Join(t.TempDir(), "request.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, requestStore.Close()) })
@@ -358,8 +360,7 @@ func TestOntologyQueryDepsKeepTheServiceStoreAcrossLivePublication(t *testing.T)
 		cfg:     Config{VaultDef: obsidian.VaultDefinition{Path: t.TempDir()}},
 		runtime: &Runtime{Live: view},
 	}
-	service := ontology.NewService(requestStore, &ontoschema.Schema{})
-	deps, err := srv.ontologyQueryDeps(service, nil)
+	deps, err := srv.ontologyQueryDeps(&ontologyDefinitions{schema: &ontoschema.Schema{}}, requestStore, nil, nil)
 	require.NoError(t, err)
 	require.Same(t, requestStore, deps.Store)
 

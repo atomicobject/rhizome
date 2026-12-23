@@ -11,6 +11,7 @@ import (
 	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
 	"github.com/atomicobject/rhizome/pkg/ontology/queryrecipe"
 	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
+	"maps"
 	"strings"
 )
 
@@ -23,13 +24,7 @@ func (r defaultSourceResolver) resolveQueryRecipeSourceWithScope(ctx context.Con
 		registry = queryrecipe.NewRegistry(queryrecipe.DefaultSourceRoots(r.opts.VaultPath))
 	}
 	recipes, issues := registry.Catalog()
-	inputs := map[string]string{}
-	for key, value := range view.SourceSpec.Inputs {
-		inputs[key] = value
-	}
-	for key, value := range req.Inputs {
-		inputs[key] = value
-	}
+	inputs := recipeInputs(view, req)
 	usesValidation := false
 	run, issues, err := queryrecipe.Run(ctx, recipes, issues, view.SourceSpec.QueryRecipe, inputs, nil, r.opts.ExecSchema, func(ctx context.Context, prepared *ontologyquery.PreparedQuery) (ontologyquery.Result, error) {
 		usesValidation = usesValidation || ontologyquery.OperationUsesValidation(prepared)
@@ -59,6 +54,15 @@ func (r defaultSourceResolver) resolveQueryRecipeSourceWithScope(ctx context.Con
 	warnings = append(warnings, hydrateWarnings...)
 	return SourceResult{Rows: items, Capabilities: r.ontologyEditCapabilitiesForTypes(ctx, scope, rowResolvedTypeNames(items)), Warnings: warnings, ValidationDependent: usesValidation}, nil
 }
+
+// recipeInputs applies a request's inputs over the view's own.
+func recipeInputs(view viewconfig.ViewDefinition, req ExecuteRequest) map[string]string {
+	inputs := map[string]string{}
+	maps.Copy(inputs, view.SourceSpec.Inputs)
+	maps.Copy(inputs, req.Inputs)
+	return inputs
+}
+
 func queryErrorSummary(errors []ontologyquery.Error) string {
 	parts := make([]string, 0, len(errors))
 	for _, err := range errors {

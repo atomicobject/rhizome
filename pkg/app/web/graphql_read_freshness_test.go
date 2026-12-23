@@ -480,7 +480,9 @@ variants:
 	req := appviews.ExecuteRequest{}
 	encoded, err := json.Marshal(req)
 	require.NoError(t, err)
-	key := readCacheKey(gen, "view", "plans-issues-view", string(encoded), "false")
+	defs, err := srv.ontologyDefinitions()
+	require.NoError(t, err)
+	key := readCacheKey(gen, "view", defs.schema.SourceHash, "plans-issues-view", string(encoded), "false")
 
 	// Seed an in-flight entry stamped with an older validation generation V1,
 	// run the caller in a goroutine, wait for the join on the test goroutine,
