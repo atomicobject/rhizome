@@ -257,8 +257,9 @@ export function Canvas({
     const { scale, ...at } = goal.current;
     if (scroll.current) scroll.current.scrollTop = 0;
 
-    if (scale && world.w) show({ ...at, zoom: scale / fitK(world.w, frame.w) });
-    else if (cancelAnim.current) show(goal.current);
+    if (scale && world.w && scale.W !== world.w)
+      show({ ...at, zoom: scale.k / fitK(world.w, frame.w) });
+    else if (scale || cancelAnim.current) show(at);
   }, [native, frame.w, world.w, show]);
 
   // Once a held board fits its frame, narrowing the frame again must not bring its columns back.

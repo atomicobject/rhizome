@@ -197,6 +197,27 @@ test("Boards never enlarges its cards on a zoom out that changes its columns", a
   expect(await card()).toBeCloseTo(last / 1.4, 0);
 });
 
+test("Boards keeps its zoom relative to the fit after a hold ends with the same columns", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1372, height: 700 });
+  await page.goto(area("explore"));
+  const { view, world, box, frame, columns } = boards(page);
+  await expect(world).toBeVisible();
+  const before = await columns();
+  const relative = async () => (await box()).width / ((await frame()).width - 24);
+  await view.getByRole("button", { name: "Zoom in" }).click();
+  await page.setViewportSize({ width: 1592, height: 700 });
+  await expect.poll(async () => (await frame()).width).toBeGreaterThan(1300);
+  await view.getByRole("button", { name: "Zoom out" }).click();
+  await expect.poll(relative).toBeLessThan(0.9);
+  expect(await columns()).toBe(before);
+  const zoom = await relative();
+  await page.setViewportSize({ width: 1372, height: 700 });
+  await expect.poll(async () => (await frame()).width).toBeLessThan(1200);
+  await expect.poll(relative).toBeCloseTo(zoom, 2);
+});
+
 test("Boards starts at the top after a phone's column was scrolled", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 500 });
   await page.goto(area("explore"));
