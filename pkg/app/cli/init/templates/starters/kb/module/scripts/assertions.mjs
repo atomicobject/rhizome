@@ -280,13 +280,8 @@ export function resolveLink(link, fromPath, idx) {
     if (!hits.length && !t.includes('/')) hits = matchStem(idx, t);
   } else {
     const clean = t.replace(/^\/+/, '');
-    hits = /^\.\.?\//.test(clean) ? matchPath(posix.join(posix.dirname(fromPath), clean))
+    hits = clean.startsWith('../') ? matchPath(posix.join(posix.dirname(fromPath), clean))
       : clean.includes('/') ? matchPath(clean) : matchStem(idx, clean);
-  }
-  // Rhizome falls back to the file name, never an alias, when a path matches no note.
-  if (!hits.length && t.includes('/')) {
-    const name = stripMd(posix.basename(t));
-    hits = bestMatch(idx.byStem, name.toLowerCase(), name, (p) => stripMd(posix.basename(p)));
   }
   return hits.length === 1 ? { status: 'resolved', path: hits[0], candidates: hits }
     : hits.length > 1 ? { status: 'ambiguous', path: null, candidates: hits }

@@ -63,16 +63,17 @@ A person ingests sources and finds a current map of the KB, without setting up A
 - 2026-12-23T11:32:10Z Merged `structure` and `evolve`. A merge that would drop a person's `pin` is refused.
 - 2026-12-23T11:42:00Z A fresh agent ingested two invented interviews through the installed skill in a disposable KB with no Areas. The request did not mention Areas. The first ingest created three Areas and the second added one and refreshed the others, without asking. All 34 claims were filed, all 54 quotes and every finding verified, and the weekly check reported nothing to do.
 - 2026-12-23T11:44:00Z That run showed the skill never said that only `domain/` tags count as topics. Fixed in the ingest and Areas references.
-- 2026-12-23T11:45:00Z Astra round 1 returned ten findings. Nine accepted, with a smaller fix for the product-scope finding. The tenth is partly declined: `evolve` reads each Markdown note once per batch, as `assertions.mjs` does, and took 1.8 to 2.8 seconds at 50,000 claims. The repeated scan per merge is removed.
+- 2026-12-23T11:45:00Z Astra round 1 returned ten findings. Nine accepted, with a smaller fix for the product-scope finding. The tenth is partly declined: `evolve` still reads every Markdown note for its name and aliases, as `assertions.mjs` does, and took 1.8 to 2.8 seconds at 50,000 claims. The repeated scan per merge is removed.
 - 2026-12-23T13:10:00Z Astra round 2 passed the round 1 fixes and returned six findings. Four shared one cause: they treated an Area's `products` as an isolation boundary, which membership has never honored. The packet filter from round 1 is removed and only a person sets `products`. An area with nothing its audience can cite is no longer due, and `./` wikilinks now resolve, so a merge cannot break one.
 
 ## Review Ledger
 
 | Round | Reviewer | Head | Verdict | Findings and resolution |
 | --- | --- | --- | --- | --- |
-| 1 | Codex GPT-6.3 Astra (xhigh) | `3e0b0d852` | `CHANGES` | Ten findings. Nine fixed. One partly declined: `evolve` still reads each note once per batch. |
+| 1 | Codex GPT-6.3 Astra (xhigh) | `3e0b0d852` | `CHANGES` | Ten findings. Nine fixed. One partly declined: `evolve` still reads the vault for names and aliases on every batch. |
 | 2 | Codex GPT-6.3 Astra (xhigh) | `953e5f7d0` | `CHANGES` | Round 1 fixes confirmed. Six findings. Four came from treating `products` as an isolation boundary, so the filter is gone and only a person sets the field. The other two are fixed directly. |
 | 3 | Codex GPT-6.3 Astra (xhigh) | `0605703b2` | `CHANGES` | Round 2 fixes confirmed. Six findings, all fixed: withheld child summaries, the wrong checkout in task runs, partial-path links, edits made during a write, status counted differently from packets, and reruns after a merged parent is gone. |
+| 4 | Codex GPT-6.3 Astra (xhigh) | `81060968b` | `CHANGES` | Round 3 cases confirmed. Four findings, all fixed. Rounds 1 to 4 each found a link form the scripts' own link reader missed, so a merge now asks Rhizome which notes link to the area, and the shared resolver is back to its behavior on `main`. Restricted citations are found from the index, and the weekly task can finish when an area has nothing left to cite. |
 
 ## Deviations
 

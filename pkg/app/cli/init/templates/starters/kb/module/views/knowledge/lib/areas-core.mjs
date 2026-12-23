@@ -396,6 +396,8 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
       } : null,
       findings,
       failing: findings.filter((f) => !f.ok).length,
+      // From the indexed citations, so it holds however a finding spells its link.
+      citesRestricted: a.audience === 'client' && citedRows.some((r) => RESTRICTED.includes(r.sensitivity ?? '')),
     };
   });
   return { areas: rows, total, unfiled, truncated, roots: tree.roots, kinds: Object.fromEntries(kinds), confidence: Object.fromEntries(confidence) };
@@ -471,7 +473,7 @@ export async function readAreaOutline(gql) {
 const DROPPED = ['withdrawn', 'retracted', 'superseded'].flatMap((s) => [s, s[0].toUpperCase() + s.slice(1), s.toUpperCase()]);
 
 /** Group keys that keep live claims and flag restricted ones. Supersession declared only in
- * another claim's `## Connections` is not groupable, so those claims still count. */
+ * a `## Connections` section, either claim's, is not groupable, so those claims still count. */
 export const LIVE_KEYS = [
   { field: 'withdrawnAt', also: ['frontmatterSupersededBy'], classes: '[{label: "live", values: [], missing: true}]', required: true },
   { field: 'status', classes: `[{label: "dropped", values: ${JSON.stringify(DROPPED)}}]` },

@@ -71,6 +71,18 @@ export function rzmQuery(root, rzm = resolveRzm(root)) {
   };
 }
 
+/** Which notes link to each path, as Rhizome reads the files now. */
+function rzmBacklinks(root, rzm = resolveRzm(root)) {
+  return async (paths) => new Map(paths.map((path) => {
+    const r = spawnSync(rzm, ['agent', 'files', '--input', path, '--include-backlinks', '--include-content=false', '--no-suppress'], { cwd: root, encoding: 'utf8', maxBuffer: 256 << 20 });
+    if (r.error) throw new Error(`could not run ${rzm}: ${r.error.message}`);
+    let file;
+    try { file = JSON.parse(r.stdout).files.find((f) => f.path === path); } catch { /* reported below */ }
+    if (r.status !== 0 || !file) throw new Error(`could not read the links to ${path}: ${(r.stderr || r.stdout).trim().split('\n')[0]}`);
+    return [path, [...new Set((file.backlinks ?? []).map((b) => b.referrer))].sort()];
+  }));
+}
+
 const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
 
 /** The task check (SPEC-0127 US4): one JSON object, needed when an area is due
@@ -212,9 +224,6 @@ async function misfit(gql, tree, area) {
   }
 }
 
-/** Whether a client area's findings cite a claim its audience may not see. */
-const leaks = (a) => a.audience === 'client' && a.findings.some((f) => f.problems.some((p) => p.reason === 'restricted'));
-
 /** One bounded packet per selected area, leaves first, plus structure to review. */
 export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
   const { areas, outline, ranked } = await core.readAreaOutline(gql);
@@ -230,8 +239,8 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
   for (const pick of selected) {
     const a = byPath.get(pick.path);
     if (!a) throw new Error(`no Area note at ${pick.path}`);
-    // Old text can carry a claim restricted since it was written: rewrite it, and keep it from parents.
-    if (leaks(a)) pick.mode = 'rewrite';
+    // Old text can carry a claim restricted since it was written: write it afresh, and show it to no one.
+    if (a.citesRestricted) pick.mode = 'rewrite';
     const rewrite = pick.mode === 'rewrite' || !a.summarizedAt;
     const members = await memberRows(gql, areas, a.path);
     // Superseded and withdrawn claims can't be cited (verify refuses them), so they never enter a packet.
@@ -241,13 +250,14 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
     const byClaim = new Map(detail.map((c) => [c.path, c]));
     const visibleChildren = a.children.filter((p) => a.audience !== 'client' || byPath.get(p).audience !== 'team');
     const fresh = visibleChildren.filter((p) => selected.some((s) => s.path === p)).map((p) => byPath.get(p).title);
-    const withheld = (c) => a.audience === 'client' && !!c.summary && (c.citable === 0 || leaks(c));
+    const withheld = (c) => a.audience === 'client' && !!c.summary && (c.citable === 0 || c.citesRestricted);
     const redactFinding = (f) => {
       if (a.audience !== 'client') return f;
       const restrictedTargets = new Set(f.problems.filter((p) => p.reason === 'restricted').map((p) => p.target));
-      if (!restrictedTargets.size) return f;
+      if (!restrictedTargets.size && !a.citesRestricted) return f;
       return {
         ...f,
+        ...(a.citesRestricted ? { text: null } : {}),
         citations: f.citations.map((c) => (restrictedTargets.has(c.target) ? { ...c, headline: null } : c)),
       };
     };
@@ -259,7 +269,7 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
         members: a.members, restricted: a.restricted, kinds: a.kinds, confidence: a.confidence, risks: a.risks, decisions: a.decisions,
         tooBig: a.tooBig, since: a.since, related: a.related.map((r) => ({ title: byPath.get(r.path)?.title, shared: r.shared })),
       },
-      text: { summary: a.summary, findings: a.findings.map((f) => f.text) },
+      text: a.citesRestricted ? { summary: null, findings: [], withheld: 'it cites claims this audience cannot see; write new text from the claims here' } : { summary: a.summary, findings: a.findings.map((f) => f.text) },
       failingFindings: a.findings.filter((f) => !f.ok).map(redactFinding),
       selection,
       claims: chosen.map((r, i) => [byClaim.get(r.path), i < (selection.changed ?? 0)]).filter(([c]) => c).map(([c, changed]) => ({
@@ -373,7 +383,7 @@ if (isMain) {
       if (!out.ok) process.exitCode = 1;
     } else if (command === 'structure') out = await structure(gql);
     else if (command === 'evolve') {
-      out = await evolve(root, gql, readInput(opts.input));
+      out = await evolve(root, gql, readInput(opts.input), rzmBacklinks(root));
       if (!out.ok) process.exitCode = 1;
     } else throw new Error('usage: areas.mjs <check|packet|verify|apply|structure|evolve> [--top K] [--area PATH] [--input FILE|JSON] [--rewrite] [--full]');
     process.stdout.write(`${JSON.stringify(out, null, ['check', 'structure'].includes(command) ? 0 : 2)}\n`);

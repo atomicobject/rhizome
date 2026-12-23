@@ -8,7 +8,8 @@
  *
  * The current tree comes from the Area notes on disk, never the index, so a batch right after
  * another batch (or after new Concepts) needs no reindex. The index answers one question: whether
- * a client area would be left holding only restricted claims.
+ * a client area would be left holding only restricted claims. `backlinks` answers the other, which
+ * notes link to an area being merged away, from the files as they are now.
  */
 import { randomBytes } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -59,16 +60,24 @@ function areaPaths(realRoot) {
   return names.map((n) => `areas/${n.replaceAll('\\', '/')}`).filter((p) => p.endsWith('.md') && !p.split('/').some((s) => s.startsWith('.'))).sort();
 }
 
+/** The note a `parent` link names. Rhizome falls back to the file name when a path matches nothing. */
+function parentPath(link, from, idx) {
+  const { path, candidates } = resolveLink(link, from, idx);
+  const named = candidates.length ? [] : idx.byStem.get(stemOf(link.target)) ?? [];
+  return path ?? (named.length === 1 ? named[0] : null);
+}
+
 /** One Area note as the batch sees it. List entries keep their original index, so an edit
  * touches only the entries it names. */
 function readArea(file, idx) {
   const { fm, rel } = file;
   const parentLink = fm.parent == null || fm.parent === '' ? null : extractLinks(fm.parent);
+  const parent = parentLink?.standalone ? parentPath(parentLink.links[0], rel, idx) : null;
   return {
     path: rel, file,
     title: typeof fm.title === 'string' ? fm.title : null,
-    parent: parentLink && (parentLink.standalone ? resolveLink(parentLink.links[0], rel, idx).path : null),
-    badParent: parentLink && !(parentLink.standalone && resolveLink(parentLink.links[0], rel, idx).path) ? String(fm.parent) : null,
+    parent,
+    badParent: parentLink && !parent ? String(fm.parent) : null,
     concepts: listOf(fm.concepts).map((raw, k) => ({ raw, k, value: resolveConceptEntry(raw, rel, idx).path })),
     domains: listOf(fm.domains).map((raw, k) => ({ raw, k, value: tag(raw) })),
     products: listOf(fm.products).map(String),
@@ -88,22 +97,18 @@ function authoredBody(area) {
   });
 }
 
-/** The other notes linking to each of `sources`, by source path, from one pass over the vault. An
- * area's `parent` is left out, because the merge rewrites it. The index lists only typed linking
- * notes, so this reads the files. shortcut: Markdown only, extend if KBs start linking areas from
- * HTML notes. */
-function linkingNotes(realRoot, sources, areas, idx) {
-  const names = sources.flatMap((a) => [stemOf(a.path), ...listOf(a.file.fm.aliases).map((n) => String(n).toLowerCase())]);
-  const out = new Map(sources.map((a) => [a.path, []]));
-  if (!sources.length) return out;
-  for (const p of [...idx.byPath.values()].flat().filter((q) => !q.split('/').some((s) => s.startsWith('.'))).sort()) {
-    const text = areas.has(p) ? withoutParent(areas.get(p).file) : readFileSync(join(realRoot, p), 'utf8');
-    const lower = text.toLowerCase();
-    if (!names.some((n) => lower.includes(n))) continue;
-    const targets = new Set(extractLinks(text).links.flatMap((l) => resolveLink(l, p, idx).candidates));
-    for (const [path, notes] of out) if (path !== p && targets.has(path)) notes.push(p);
-  }
-  return out;
+/** The other notes linking to each of `sources`, by source path. `backlinks(paths)` is Rhizome's own
+ * reading of the files, the one `rzm note move` rewrites links from, so no link form is missed. An
+ * area whose only link is its `parent` is left out, because the merge rewrites it. */
+async function linkingNotes(backlinks, sources, areas) {
+  if (!sources.length) return new Map();
+  const found = await backlinks(sources.map((a) => a.path));
+  const decoded = (text) => text.replace(/(?:%[0-9a-f]{2})+/gi, (m) => { try { return decodeURIComponent(m); } catch { return m; } }).toLowerCase();
+  return new Map(sources.map((a) => {
+    const names = [stemOf(a.path), ...listOf(a.file.fm.aliases).map((n) => String(n).toLowerCase())];
+    const parentOnly = (p) => areas.has(p) && !names.some((n) => decoded(withoutParent(areas.get(p).file)).includes(n));
+    return [a.path, found.get(a.path).filter((p) => p !== a.path && !parentOnly(p))];
+  }));
 }
 
 function withoutParent({ raw, parts }) {
@@ -150,7 +155,7 @@ function render(area, keep = false) {
 /** Validates a batch and orders its file writes, touching nothing. Applying any prefix of `steps`
  * ({path, text, was} with `text: null` a deletion and `was` the bytes planned from) leaves every
  * concept and domain placed, and planning the batch again finishes the rest. */
-export async function planEvolve(root, gql, batch) {
+export async function planEvolve(root, gql, batch, backlinks) {
   const problems = [];
   const bad = (message) => { if (!problems.includes(message)) problems.push(message); };
   const refuse = () => ({ ok: false, refused: 'the batch breaks area structure rules; nothing was written', problems });
@@ -277,7 +282,7 @@ export async function planEvolve(root, gql, batch) {
 
   const merged = [];
   const deletes = [];
-  const linkedFrom = linkingNotes(realRoot, mergeRefs.map((m) => start.get(m.from)).filter(Boolean), start, idx);
+  const linkedFrom = await linkingNotes(backlinks, mergeRefs.map((m) => start.get(m.from)).filter(Boolean), start);
   for (const { from, into } of mergeRefs) {
     const a = areas.get(from);
     const b = areas.get(into);
@@ -291,7 +296,7 @@ export async function planEvolve(root, gql, batch) {
     if (authoredBody(a)) bad(`${from}: has content outside Summary and Findings; move it before merging`);
     const linking = linkedFrom.get(from);
     if (linking.length) bad(`${from}: linked from ${linking.slice(0, 10).join(', ')}${linking.length > 10 ? ` and ${linking.length - 10} more` : ''}; change those links before merging`);
-    for (const e of a.concepts) if (!e.value) bad(`${from}: concept link ${e.raw} does not resolve; remove it before merging`);
+    for (const e of a.concepts) if (!e.value) bad(`${from}: concept link ${e.raw} does not resolve; fix or remove it before merging`);
     // What the batch removes from the surviving area stays off it, as it would when run again.
     for (const key of LISTS) addAll(b, key, [...valuesOf(a, key)].filter((v) => !b.removes?.[key].has(v)));
     for (const child of areas.values()) if (child.parent === from) Object.assign(child, { parent: child === b ? a.parent : into, parentSet: true });
@@ -400,8 +405,8 @@ async function onlyRestricted(gql, areas, tree, oldTree) {
   return [...core.liveCounts((await gql(query, variables)).held)].filter(([, n]) => n.restricted === n.claims).map(([path]) => path);
 }
 
-export async function evolve(root, gql, batch) {
-  const plan = await planEvolve(root, gql, batch);
+export async function evolve(root, gql, batch, backlinks) {
+  const plan = await planEvolve(root, gql, batch, backlinks);
   if (!plan.ok) return plan;
   const { realRoot, steps, ...result } = plan;
   delete result.ok;

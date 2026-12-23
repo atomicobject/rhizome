@@ -620,6 +620,10 @@ test('a claim restricted after it was summarized never reaches a client parent, 
   assert.equal((await childOf(restricted, live, 'team')).summary, 'Takes orders by email.');
   const own = await packets(fixture(AREAS, restricted).gql, { area: SYS });
   assert.deepEqual([own.selected[0].mode, own.packets[0].mode], ['rewrite', 'rewrite']);
+  assert.ok(!JSON.stringify(own.packets[0]).includes('rders by email') && !JSON.stringify(own.packets[0]).includes('Orders arrive'), 'the old text is withheld from its own packet');
+  // A spelling the verifier cannot resolve still counts as a citation of the claim.
+  areas[1] = { ...areas[1], content: SYSTEM_BODY.replace('[[a-1]]', '[[../assertions/a-1]]') };
+  assert.equal((await childOf(restricted)).summary, null);
 });
 
 test('a claim whose status alone says superseded, in any case, is neither counted nor packeted', async () => {
@@ -666,6 +670,9 @@ const heldGql = (...held) => async (q, variables) => {
   return { held: topicCounts(held.filter(([path]) => asked.includes(path))) };
 };
 
+/** Answers which notes link to each area being merged away. */
+const linked = (links = {}) => async (paths) => new Map(paths.map((p) => [p, links[p] ?? []]));
+
 async function inVault(files, fn) {
   const root = mkdtempSync(join(tmpdir(), 'kb-evolve-'));
   const put = (path, text) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
@@ -673,7 +680,7 @@ async function inVault(files, fn) {
     for (const [path, text] of Object.entries(files)) put(path, text);
     const read = (path) => readFileSync(join(root, path), 'utf8');
     const snapshot = () => Object.fromEntries(readdirSync(root, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)).sort().map((f) => [f, readFileSync(f, 'utf8')]));
-    return await fn({ root, put, read, snapshot, run: (batch, gql = heldGql()) => evolve(root, gql, batch) });
+    return await fn({ root, put, read, snapshot, run: (batch, gql = heldGql(), links = {}) => evolve(root, gql, batch, linked(links)) });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -812,7 +819,7 @@ test('a rerun after a merged parent is gone resolves that parent to the area it 
   const files = { ...TREE, [child]: note('area-child', 'parent: "[[area-left]]"\nconcepts: ["[[concepts/c6]]"]\n') };
   const batch = { areas: [{ area: child, title: 'Child', parent: LEFT }], merge: [{ from: LEFT, into: RIGHT }, { from: OTHER, into: RIGHT }] };
   await inVault(files, async ({ root, put, run, read }) => {
-    const plan = await planEvolve(root, heldGql(), batch);
+    const plan = await planEvolve(root, heldGql(), batch, linked());
     for (const s of plan.steps.slice(0, -1)) if (s.text === null) unlinkSync(join(root, s.path)); else put(s.path, s.text);
     assert.deepEqual([existsSync(join(root, LEFT)), existsSync(join(root, OTHER))].sort(), [false, true]);
     const done = await run(batch);
@@ -857,7 +864,7 @@ test('evolve stopped after any write has lost no placement, and running it again
   let stop = 0;
   for (let total = 1; stop <= total; stop++) {
     await inVault(TREE, async ({ root, run, put, snapshot }) => {
-      const plan = await planEvolve(root, heldGql(), batch);
+      const plan = await planEvolve(root, heldGql(), batch, linked());
       total = plan.steps.length;
       for (const s of plan.steps.slice(0, stop)) if (s.text === null) unlinkSync(join(root, s.path)); else put(s.path, s.text);
       const now = placed(areaTexts(snapshot()));
@@ -914,22 +921,20 @@ test('evolve refuses a batch whole, naming every problem, and writes nothing', a
     ['merge products', merge(LEFT, RIGHT), /which has different products/, { files: { [RIGHT]: note('area-right', 'products: [web]\n') } }],
     ['merge authored body', merge(LEFT, RIGHT), /content outside Summary and Findings/, { files: { [LEFT]: `${TREE[LEFT]}\n## Notes\n\nMine.\n` } }],
     ['merge a pinned area', merge(LEFT, RIGHT), /a person pinned it to the map/, { files: { [LEFT]: note('area-left', 'concepts: ["[[concepts/c1]]"]\npin: {x: 0.2, y: 0.4}\n') } }],
-    ['merge an area linked by a ./ path', merge(LEFT, RIGHT), /linked from areas\/area-other\.md; change those links/, { files: { [OTHER]: note('area-other', 'concepts: ["[[concepts/c4]]"]\n', '## Summary\n\nSee [[./area-left]].\n') } }],
-    ['merge an area linked by a partial path', merge('areas/region/area-a.md', LEFT), /linked from docs\/a\.md; change those links/, { files: { 'areas/region/area-a.md': note('area-a'), 'docs/a.md': 'See [[region/area-a]].\n' } }],
-    ['merge an area linked by a wrong path', merge(LEFT, RIGHT), /linked from docs\/a\.md, docs\/b\.md; change those links/, { files: { 'docs/a.md': '[[old/area-left]]\n', 'docs/b.md': '[it](old/area-left.md)\n' } }],
-    ['merge a linked area', merge(LEFT, RIGHT), /linked from docs\/plan\.md, docs\/z\.md; change those links/, { files: { 'docs/plan.md': 'See [[area-left|it]].\n', 'docs/z.md': '[it](../areas/area-left.md)\n', 'docs/no.md': 'area-left\n' } }],
+    ['merge a linked area', merge(LEFT, RIGHT), /linked from docs\/plan\.md, sources\/_raw\/z\.md; change those links/, { links: { [LEFT]: ['docs/plan.md', 'sources/_raw/z.md'] } }],
     ['merge authored frontmatter', merge(LEFT, RIGHT), /areas\/area-left\.md: has frontmatter an Area does not define \(owner, review-notes\)/, { files: { [LEFT]: note('area-left', 'type: Area\nowner: Pat\nconcepts: ["[[concepts/c1]]"]\nreview-notes: Ask Sam.\nsummarizedAt: "2026-11-15T00:00:00Z"\n') } }],
-    ['merge an area other areas link to', merge(LEFT, RIGHT), /linked from areas\/area-right\.md, areas\/area-top\.md; change those links/, { files: { [RIGHT]: note('area-right', 'parent: "[[area-left]]"\n', '## Summary\n\nSee [[area-left]].\n'), [TOP]: note('area-top', 'related: "[[areas/area-left]]"\n') } }],
-    ['merge two linked areas', { merge: [{ from: LEFT, into: TOP }, { from: OTHER, into: TOP }] }, /areas\/area-other\.md: linked from docs\/other\.md; change/, { files: { 'docs/left.md': '[[area-left]]\n', 'docs/other.md': '[[area-other]]\n' } }],
+    ['merge an area other areas link to', merge(LEFT, RIGHT), /linked from areas\/area-right\.md, areas\/area-top\.md; change those links/, { files: { [RIGHT]: note('area-right', 'parent: "[[area-left]]"\n', '## Summary\n\nSee [[area-left]].\n'), [TOP]: note('area-top', 'related: "[[areas/area-left]]"\n') }, links: { [LEFT]: [RIGHT, TOP] } }],
+    ['merge an area a child links to by an escaped name', merge(LEFT, RIGHT), /linked from areas\/area-other\.md; change/, { files: { [OTHER]: note('area-other', 'parent: "[[area-left]]"\n', '## Summary\n\n[See [it]](area%2Dleft.md)\n') }, links: { [LEFT]: [OTHER] } }],
+    ['merge two linked areas', { merge: [{ from: LEFT, into: TOP }, { from: OTHER, into: TOP }] }, /areas\/area-other\.md: linked from docs\/other\.md; change/, { links: { [OTHER]: ['docs/other.md'] } }],
     ['merge a dangling concept', merge(LEFT, RIGHT), /concept link \[\[concepts\/gone\]\] does not resolve/, { files: { [LEFT]: note('area-left', 'concepts: ["[[concepts/gone]]"]\n') } }],
     ['source-owned note', edit(LEFT, { title: 'x' }), /kb_source_owned: areas\/area-left\.md/, { files: { '.rhizome/source-ownership.yml': 'sources:\n  - owner: sync\n    reason: generated\n    paths:\n      - areas/area-left.md\n' } }],
     ['source-owned deletion', merge(LEFT, RIGHT), /kb_source_owned: areas\/area-left\.md/, { files: { '.rhizome/source-ownership.yml': 'sources:\n  - owner: sync\n    reason: generated\n    paths:\n      - areas/area-left.md\n' } }],
     ['unreadable area', create(), /areas\/area-bad\.md: invalid YAML/, { files: { 'areas/area-bad.md': '---\nconcepts: [\n---\n' } }],
   ];
-  for (const [name, batch, message, { files = {}, gql } = {}] of cases) {
+  for (const [name, batch, message, { files = {}, gql, links } = {}] of cases) {
     await inVault({ ...TREE, ...files }, async ({ run, snapshot }) => {
       const before = snapshot();
-      const r = await run(batch, gql);
+      const r = await run(batch, gql, links);
       assert.equal(r.ok, false, name);
       assert.equal(typeof r.refused, 'string', name);
       assert.ok(r.problems.some((p) => message.test(p)), `${name}: ${JSON.stringify(r.problems)}`);
@@ -939,6 +944,15 @@ test('evolve refuses a batch whole, naming every problem, and writes nothing', a
   await inVault(TREE, async ({ run }) => {
     const r = await run({ areas: [{ area: NEW }, { area: LEFT, pin: 1, removeConcepts: ['concepts/c1.md'] }] });
     assert.equal(r.problems.length, 4, r.problems.join('\n'));
+  });
+});
+
+test('a child area linked only by its parent does not block a merge, however the parent is written', async () => {
+  const child = 'areas/area-child.md';
+  await inVault({ ...TREE, [child]: note('area-child', 'parent: "[[old/area-left]]"\nconcepts: ["[[concepts/c6]]"]\n') }, async ({ run, read }) => {
+    const r = await run({ merge: [{ from: LEFT, into: RIGHT }] }, heldGql(), { [LEFT]: [child] });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.match(read(child), /parent: "\[\[areas\/area-right\]\]"/);
   });
 });
 
@@ -964,6 +978,24 @@ test('evolve follows no symlink out of the vault, and stops when a file changes 
     assert.match(late.problems.join(), /areas\/area-left\.md: changed on disk; run evolve again/);
     assert.equal(read(LEFT), 'edited meanwhile');
     assert.equal(existsSync(join(root, NEW)), false);
+  });
+});
+
+test('the evolve CLI asks Rhizome which notes link to a merged area, and stops when it cannot tell', { skip: process.platform === 'win32' && 'needs an executable fake rzm' }, async () => {
+  await inVault(TREE, async ({ root, snapshot }) => {
+    const fake = join(root, 'fake-rzm');
+    const merge = (body) => {
+      writeFileSync(fake, `#!${process.execPath}\nconst args = process.argv.slice(2);\n${body}\n`);
+      chmodSync(fake, 0o755);
+      const before = snapshot();
+      const r = spawnSync(process.execPath, [SCRIPT, 'evolve', '--input', JSON.stringify({ merge: [{ from: LEFT, into: RIGHT }] })], { cwd: root, encoding: 'utf8', env: { ...process.env, RZM: fake } });
+      assert.equal(r.status, 1);
+      assert.deepEqual(snapshot(), before);
+      return r;
+    };
+    const refused = merge(`if (args[1] !== 'files' || !args.includes('--include-backlinks') || !args.includes('--no-suppress')) process.exit(3);\nconsole.log(JSON.stringify({ files: [{ path: args[args.indexOf('--input') + 1], backlinks: [{ referrer: 'docs/b.md' }, { referrer: 'docs/a.md' }, { referrer: 'docs/a.md' }] }] }));`);
+    assert.match(JSON.parse(refused.stdout).problems.join(), /linked from docs\/a\.md, docs\/b\.md; change/);
+    assert.match(merge("console.log('{\"files\":[]}');").stderr, /could not read the links to areas\/area-left\.md/);
   });
 });
 
