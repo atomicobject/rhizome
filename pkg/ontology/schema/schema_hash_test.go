@@ -165,7 +165,8 @@ type Place @guidance(meaning: "a", authoring: """b""") @node(paths: ["places/*.m
   parts: [Part!] @contains(level: H2)
 }
 `,
-		"formatting": strings.ReplaceAll(strings.ReplaceAll(plainSDL, "\n  ", "\n\t\t"), ")", " )"),
+		"line endings": strings.ReplaceAll(plainSDL, "\n", "\r\n"),
+		"formatting":   strings.ReplaceAll(strings.ReplaceAll(plainSDL, "\n  ", "\n\t\t"), ")", " )"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			documented := load(sdl)
