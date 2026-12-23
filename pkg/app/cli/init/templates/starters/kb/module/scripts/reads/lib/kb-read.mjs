@@ -139,13 +139,14 @@ export async function fetchClientSources(
   rzm,
   {
     selection = 'kbId path sensitivity products',
+    includeUnclassified = false,
     pageSize = 200,
     maxPages = 50,
   } = {},
 ) {
   // Missing sensitivity cannot be restricted. Keep the policy and normalization in modeling-core.
   const res = await paginateRoot(rzm, 'source', selection, {
-    pageSize, maxPages, filterArg: 'filters: [{field: "sensitivity", op: exists}]',
+    pageSize, maxPages, filterArg: includeUnclassified ? '' : 'filters: [{field: "sensitivity", op: exists}]',
   });
   return classifyClientSourceLookup(res);
 }

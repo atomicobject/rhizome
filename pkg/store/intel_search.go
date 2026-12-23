@@ -66,6 +66,7 @@ func (s *Store) SearchIntelFTSFiltered(ctx context.Context, query string, limit 
 	if ftsQuery == "" {
 		return nil, nil
 	}
+	ftsQuery = "(" + ftsQuery + `) NOT item_type : "` + ontologyNoteIntroFTSType + `"`
 
 	whereClauses := []string{"intel_fts MATCH ?"}
 	args := []any{ftsQuery}

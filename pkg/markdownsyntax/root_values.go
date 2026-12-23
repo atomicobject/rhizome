@@ -5,12 +5,20 @@ import (
 	"strings"
 )
 
-// TitleValue extracts the authored Markdown note title.
-func TitleValue(notePath, content string, frontmatter map[string]any) string {
+// FrontmatterTitle returns the authored title or name without heading or path fallbacks.
+func FrontmatterTitle(frontmatter map[string]any) string {
 	for _, key := range []string{"title", "name"} {
 		if value, ok := frontmatter[key].(string); ok && strings.TrimSpace(value) != "" {
 			return strings.TrimSpace(value)
 		}
+	}
+	return ""
+}
+
+// TitleValue extracts the authored Markdown note title.
+func TitleValue(notePath, content string, frontmatter map[string]any) string {
+	if title := FrontmatterTitle(frontmatter); title != "" {
+		return title
 	}
 	if title := SingleMarkdownH1Title(content); title != "" {
 		return title

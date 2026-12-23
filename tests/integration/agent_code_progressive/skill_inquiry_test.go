@@ -557,6 +557,7 @@ items:
 	write("assertions/by-heading.md", "---\nid: a-000000003001\nheadline: Alarm missed at night\nspeaker: Cy\nprovenance:\n  source: report\n  locator: \"Findings > Night shift\"\n---\nAlarm missed at night\n")
 	write("assertions/by-noon.md", "---\nid: a-noon\nheadline: Siren on at noon\nstatus: active\nprovenance: {source: report, locator: L5}\n---\nSiren on at noon\n")
 	write("assertions/by-dusk.md", "---\nid: a-dusk\nheadline: Siren on at dusk\nspeaker: Bo\nprovenance: {source: call, locator: L1}\n---\nSiren on at dusk\n")
+	write("assertions/shift.md", "---\nid: a-shift\nheadline: Overnight coverage\nprovenance: {source: report, locator: L5}\n---\nThe desk needs relief.\n\n## Sources\n\n[[report]]\n")
 	run("index")
 
 	survey := func(input string) (header string, rows map[string][]string, uncited string) {
@@ -581,7 +582,6 @@ items:
 	header, rows, uncited := survey(`{"angles":{"noise":["alarm"],"delay":"delayed"}}`)
 	require.Contains(t, header, "search: text (meaning search failed: ", "search is off, so the result names the fallback and why")
 	require.Contains(t, header, "). every match shown")
-	require.Contains(t, header, "Also grep assertions/")
 	require.Len(t, rows, 5)
 	require.Contains(t, rows, "retired-echo", "a claim whose standing differs keeps its own line")
 	require.Equal(t, []string{"by-line", "", "active", "", "Alarm delayed", "L2-L3", "noise+delay", "sources/_raw/call.txt"}, rows["by-line"])
@@ -596,9 +596,12 @@ items:
 		require.Contains(t, sirens, id, "another status or speaker keeps both lines")
 	}
 	header, _, _ = survey(`{"angles":{"noise":["alarm"]},"perAngle":1}`)
-	require.Contains(t, header, "). more rows: noise\n")
+	require.Contains(t, header, "). more rows: noise")
 	_, rows, _ = survey(`{"angles":{"delay":["nothing says this","delayed"]}}`)
 	require.Contains(t, rows, "by-line", "every phrasing is searched when meaning search is off")
+	_, shift, _ := survey(`{"angles":{"title":["overnight"],"intro":["relief"]}}`)
+	require.Contains(t, shift, "a-shift")
+	require.ElementsMatch(t, []string{"title", "intro"}, strings.Split(shift["a-shift"][6], "+"))
 
 	var opened struct {
 		Passages   []kbRow

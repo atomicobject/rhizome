@@ -15,8 +15,8 @@ type NoteTextHit struct {
 	Score float64
 }
 
-// SearchNotePathsByText returns notes of the given resolved types with a
-// section, provider region, or embedded record containing every query word.
+// SearchNotePathsByText returns notes of the given resolved types with every
+// query word in one introduction, section, provider region, or embedded record.
 // Hits are grouped by note path, ranked by their best row, and capped at
 // limit before the caller applies any other constraint. Text without words
 // returns no hits rather than widening to every note.
@@ -28,7 +28,7 @@ func (s *Store) SearchNotePathsByText(ctx context.Context, text string, noteType
 	if err := s.ensureAnalyticsTables(ctx); err != nil {
 		return nil, err
 	}
-	args := []any{match, "doc_section", noteRegionFTSVisible, noteRegionFTSSupplemental, ontologyRecordFTSType}
+	args := []any{match, "doc_section", noteRegionFTSVisible, noteRegionFTSSupplemental, ontologyRecordFTSType, ontologyNoteIntroFTSType}
 	typePlaceholders := strings.TrimRight(strings.Repeat("?,", len(noteTypes)), ",")
 	for _, typeName := range noteTypes {
 		args = append(args, typeName)
@@ -42,7 +42,7 @@ func (s *Store) SearchNotePathsByText(ctx context.Context, text string, noteType
 			SELECT path, item_type, bm25(intel_fts, 0.0, 0.0, 0.15, 1.2, 2.5) AS raw_score
 			FROM intel_fts
 			WHERE intel_fts MATCH ?
-				AND item_type IN (?, ?, ?, ?)
+				AND item_type IN (?, ?, ?, ?, ?)
 				AND EXISTS (SELECT 1 FROM ontology_note_types nt WHERE nt.note_path = intel_fts.path AND nt.type_name IN (`+typePlaceholders+`))
 		)
 		SELECT path, MIN(CASE item_type WHEN 'note_region_supplemental' THEN raw_score * 0.55 ELSE raw_score END) AS score

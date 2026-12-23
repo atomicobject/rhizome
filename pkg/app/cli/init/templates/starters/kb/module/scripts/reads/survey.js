@@ -24,7 +24,6 @@ const shown = 15;
 const rest = [...unreached].sort((a, b) => (b.recordedDate ?? '').localeCompare(a.recordedDate ?? ''));
 return [
   `search: ${lane}${fallback ? ` (meaning search failed: ${fallback})` : ''}. ${Object.entries(reasons).map(([why, angles]) => `${why}: ${angles.join(', ')}`).join('. ') || 'every match shown'}`,
-  ...(lane === 'text' ? ['Word search misses much of a Markdown assertion. Also grep assertions/ for the key terms.'] : []),
   ...warnings.map((warning) => JSON.stringify(warning)),
   'id | kind | status | speaker | headline | locator | angles',
   ...Object.entries(files).sort((a, b) => b[1].length - a[1].length).flatMap(([file, rows]) => [

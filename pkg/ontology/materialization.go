@@ -63,10 +63,12 @@ import (
 // silently losing its type.
 // v33: only a type that lists Section among its interfaces takes the Section fields.
 // Directive text naming Section, such as a label, no longer adds them.
-// v34: assessments no longer store field descriptions, which are read from the
+// v34: typed Markdown notes publish their authored title and introduction
+// before the first heading as one lexical search row.
+// v35: assessments no longer store field descriptions, which are read from the
 // current schema, and Section fields are added by declaration, so text in a
 // comment or description no longer hides one.
-const OntologyMaterializationVersion = 34
+const OntologyMaterializationVersion = 35
 
 // ErrFutureOntologyMaterialization means the persisted ontology projection was
 // produced by a newer materializer than this binary understands.

@@ -3,7 +3,7 @@ type: TechnicalSpec
 summary: "Defines the read-only GraphQL query contract generated from Rhizome ontology SDL: bounded roots, generated type surfaces, GraphQL variables, NodeRef locators, section resolution, relation semantics, batching, errors, limits, semantic fallback, and regression fixtures."
 id: SPEC-0042
 spec-status: active
-last-updated: 2026-12-07
+last-updated: 2026-12-23
 aliases:
   - SPEC-0042
   - ontology-graphql-query-contract
@@ -291,7 +291,7 @@ type SimilarNodesResult { matches: [SimilarNodeMatch!]!, unembeddedCount: Int!, 
 ### Text Root Selection
 
 - Generated note roots, eligible note-interface roots, `RECORD`-backed embedded roots, and homogeneous `RECORD`-interface roots MUST accept `text: String`. Markdown `SECTION`-backed embedded roots and `notes(...)` do not accept it. On `RECORD` roots, `text` MUST match indexed `ontology_record` FTS rows narrowed to the root's concrete `RECORD` implementors via `Store.SearchRecordNodeIDsByText`, and MUST be mutually exclusive with `semantic: [String!]`.
-- `text` MUST match notes whose indexed lexical text (the title or body of one doc section, provider-owned region, or embedded record of the note) contains every word of the input, with the index's stemming. Whitespace separates words, and every word counts, including one-character words and stopwords. The index tokenizer splits each word, and its parts MUST appear together in order (`soc_2` matches the phrase "soc 2"; `H₂O` is one token). Index metadata such as item kinds, ids, and paths never matches. A section's title is its heading; a Markdown note without headings is one section titled by its file name, which is that note's title, so it matches like any title. It MUST NOT accept FTS query syntax; quotes and operators in the input are literal.
+- `text` MUST match notes whose indexed lexical text (the title or body of one introduction, doc section, provider-owned region, or embedded record of the note) contains every word of the input, with the index's stemming. Whitespace separates words, and every word counts, including one-character words and stopwords. The index tokenizer splits each word, and its parts MUST appear together in order (`soc_2` matches the phrase "soc 2"; `H₂O` is one token). Index metadata such as item kinds, ids, and paths never matches. For typed Markdown with headings, the introduction pairs the authored display title (falling back to a string `title` or `name`) with the prose between frontmatter and the first heading. Other frontmatter fields are not introduction text. A section's title is its heading. A Markdown note without headings is one section titled by its file name, which is that note's title, so it matches like any title. It MUST NOT accept FTS query syntax; quotes and operators in the input are literal.
 - Prepare-time validation MUST reject a blank `text` string. Input with no indexable words MUST return no records rather than widening to the type's collection.
 - Type and interface narrowing MUST run inside the index query, before the candidate cap, using the root's concrete implementors.
 - `filters` and `sort` MUST apply to the full bounded candidate window (at most 5000 notes) before pagination, with the same coverage statuses as other selectors. Without `sort`, results MUST be ordered by relevance, ties broken by note path.

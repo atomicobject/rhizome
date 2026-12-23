@@ -90,13 +90,14 @@ type NodeReadModel struct {
 	RecordSearchTexts []RecordSearchText `json:",omitempty"`
 }
 
-// RecordSearchText is one embedded record's lexical search evidence. It is
-// published with the record's node row, so lexical search needs no embeddings.
+// RecordSearchText holds an embedded record or a typed note's introduction.
+// Both are published and retired with their owning catalog node.
 type RecordSearchText struct {
-	NodeID   string
-	NotePath string
-	Title    string
-	Body     string
+	NodeID           string
+	NotePath         string
+	Title            string
+	Body             string
+	NoteIntroduction bool `json:",omitempty"`
 }
 
 type FieldOperator string
