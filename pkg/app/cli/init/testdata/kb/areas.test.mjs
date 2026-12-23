@@ -640,8 +640,12 @@ test('a claim restricted after it was summarized never reaches a client parent, 
   // So does one outside the findings, which starts a refresh and fails verify.
   const outside = [{ ...AREAS[0], content: SYSTEM_BODY.replace('[[a-1]]', '[[a-3]]').replace('by email.', 'by email ([[a-1]]).'), findingsSection: { citedAssertions: [] }, linked: [{ path: 'assertions/a-1.md' }] }, AREAS[1]];
   const quiet = { ...COUNTS, since0: counts([]) };
-  const markdown = [{ ...outside[0], content: outside[0].content.replace('([[a-1]])', '([x](../assertions/a-1.md))') }, AREAS[1]];
-  assert.match((await check(fixture(markdown, restricted, quiet).gql)).summary, /1 with failing findings/);
+  // The index's links leave out Markdown ones.
+  const markdown = { ...outside[0], content: outside[0].content.replace('([[a-1]])', '([x](../assertions/a-1.md))'), linked: [] };
+  assert.match((await check(fixture([markdown, AREAS[1]], restricted, quiet).gql)).summary, /1 with failing findings/);
+  assert.equal((await verify(fixture([markdown, AREAS[1]], restricted).gql, { area: SYS })).ok, false);
+  areas[1] = { ...markdown, parent: { path: parent.path } };
+  assert.equal((await childOf(restricted)).summary, null);
   assert.equal((await packets(fixture(outside, restricted, quiet).gql, { area: SYS })).packets[0].text.summary, null);
   assert.match((await check(fixture(outside, restricted, quiet).gql)).summary, /1 with failing findings/);
   assert.deepEqual((await verify(fixture(outside, restricted).gql, { area: SYS })).areas[0].findings.at(-1).problems, [{ target: 'assertions/a-1.md', path: 'assertions/a-1.md', reason: 'restricted' }]);

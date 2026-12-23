@@ -160,7 +160,7 @@ export async function verify(gql, { area, full = false } = {}) {
     const findings = core.verifyFindings(a, tree, cited, member);
     const known = new Set(findings.flatMap((f) => f.problems.filter((p) => p.reason === 'restricted').map((p) => p.path)));
     const { ours, outside } = core.restrictedLinks(a, cited);
-    const extra = [['In the summary', ours.filter((path) => !known.has(path))], ['Outside the summary and findings, so only a person can fix it', outside]]
+    const extra = [['In the summary or findings', ours.filter((path) => !known.has(path))], ['Outside the summary and findings, so only a person can fix it', outside]]
       .filter(([, paths]) => paths.length)
       .map(([text, paths]) => ({ text, ok: false, problems: paths.map((path) => ({ target: path, path, reason: 'restricted' })), citations: [] }));
     return { path: a.path, title: a.title, findings: [...findings, ...extra] };

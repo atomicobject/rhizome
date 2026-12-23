@@ -269,10 +269,11 @@ export const isSuperseded = (r) => String(r.status ?? '').toLowerCase() === 'sup
 const after = (a, b) => !!a && !!b && Date.parse(a) > Date.parse(b);
 
 const ownText = (area) => [area.summary ?? '', ...area.findings.map((f) => f.text)].join('\n');
-/** Every local target `text` links to: wikilinks, and Markdown links written inline or as a definition. */
-const localTargets = (text) => [...linkTargets(text), ...[...text.matchAll(/\](?:\(|:)\s*(?:<([^>\n]+)>|([^)\s]+))/g)]
+/** The local targets of `text`'s Markdown links, written inline or as a definition. */
+const markdownTargets = (text) => [...text.matchAll(/\](?:\(|:)\s*(?:<([^>\n]+)>|([^)\s]+))/g)]
   .map(([, angled, plain]) => (angled ?? plain).replace(/[?#].*$/, '')).filter((t) => t && !/^[a-z][a-z\d+.-]*:/i.test(t))
-  .map((t) => { try { return decodeURIComponent(t); } catch { return t; } })];
+  .map((t) => { try { return decodeURIComponent(t); } catch { return t; } });
+const localTargets = (text) => [...linkTargets(text), ...markdownTargets(text)];
 /** The ways Rhizome reads a link target: as written, from the note's folder, by file name. */
 const readings = (area, target) => {
   const parts = [];
@@ -451,7 +452,10 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
 
 /** Every Area note, through `gql(query, variables) → data` (a code-mode, CLI or kit client). */
 export async function readAreaNotes(gql) {
-  return (await gql(`{ area(first: 1000) { ${AREA_SELECTION} } }`)).area.map(areaFromRow);
+  const areas = (await gql(`{ area(first: 1000) { ${AREA_SELECTION} } }`)).area.map(areaFromRow);
+  // `linked` leaves out Markdown links, so a client area's restricted ones would go unseen.
+  return Promise.all(areas.map(async (a) => (a.audience === 'client' && markdownTargets(ownText(a)).length
+    ? { ...a, links: [...new Set([...a.links, ...textLinks(await resolveText(gql, a))])] } : a)));
 }
 
 /** The CITED_SELECTION rows for these assertion paths. */
