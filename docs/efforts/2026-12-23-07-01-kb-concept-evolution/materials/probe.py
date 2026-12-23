@@ -149,6 +149,31 @@ assert not opposition["complete"] and len(challenge_gaps) == 1, challenge_gaps
 assert "hyp-2026-03-11-ari-two-day-export" in challenge_gaps[0], challenge_gaps
 # Keep the choice and endpoints while removing its only support.
 unsupported = re.sub(r"    provenance:\n(?:      .*\n)+", "", body, count=1)
+# A decision without its own provenance can point to the Assertion that quotes the source.
+model.write_text(prefix + "  - id: dec-2026-02-01-export-five-day-exception" + unsupported)
+support_note = root / target
+original_assertion = support_note.read_text()
+support_note.write_text(original_assertion.replace("locator: L1", "locator: L9999"))
+bad_locator = command("evidence-reconcile.js", ids=[decision["id"]])
+assert not bad_locator["complete"] and moved in str(bad_locator["items"][0].get("unresolved")), bad_locator["complete"]
+support_note.write_text(original_assertion)
+original_file = root / "sources/_raw/2026-02-01-packing-council.txt"
+original_passage = original_file.read_text()
+original_file.write_text(original_passage.replace("five days", "six days"))
+bad_quote = command("evidence-reconcile.js", ids=[decision["id"]])
+assert not bad_quote["complete"] and "hash" in str(bad_quote["items"][0]["unresolved"])
+original_file.write_text(original_passage)
+supported = command("evidence-reconcile.js", ids=[decision["id"]])
+support, = supported["items"][0]["support"]
+assert support["id"] == moved and support["words"]["at"].endswith(":1") and support["words"]["text"]
+assert supported["complete"], supported["items"][0].get("unresolved")
+# The same evidence reference can be the Markdown filename rather than the authored ID.
+support_note.write_text(original_assertion.replace(f"id: {moved}", "id: a-export-filing"))
+by_stem = command("evidence-reconcile.js", ids=[decision["id"]])
+assert by_stem["complete"], by_stem["items"][0].get("unresolved")
+assert by_stem["items"][0]["support"][0]["words"] == support["words"]
+support_note.write_text(original_assertion)
+
 unsupported = re.sub(r"    evidence: .*\n", "", unsupported, count=1)
 model.write_text(prefix + "  - id: dec-2026-02-01-export-five-day-exception" + unsupported)
 unbacked = command("evidence-reconcile.js", ids=[decision["id"]])
@@ -172,6 +197,15 @@ assert not indented["items"][0]["words"].get("text")
 assert "BILLING-ONLY" not in str(code(adapted))
 source.write_text(original_source)
 attachment.unlink()
+
+# Changes in a Markdown member's certainty must be compared even when all links survive.
+snapshot(crate)
+support_note.write_text(original_assertion.replace("confidence: high", "confidence: low\nattestation: secondhand"))
+certainty = verify()
+assert certainty["status"] == "differs", certainty
+assert any(row["id"] == moved and set(row["fields"]) == {"confidence", "attestation"} for row in certainty["changedRecords"])
+assert verify(change=[dict(id=moved, fields=["confidence", "attestation"], why="Correct the attribution")])["status"] == "matches plan"
+support_note.write_text(original_assertion)
 
 # Transfer one membership to a Concept that has no note yet, independent of the policy example.
 before = snapshot(crate, export)

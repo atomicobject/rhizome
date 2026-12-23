@@ -297,3 +297,27 @@ test('reverse replacement history survives a compact inquiry projection', async 
   assert.equal(diff.status, 'differs');
   assert.deepEqual(diff.changedRecords[0].evidenceLost, ['replacedBy']);
 });
+
+test('snapshot and comparison preserve confidence and attestation on Markdown members', async (t) => {
+  inKb(t);
+  const read = async (confidence, attestation) => {
+    const links = members(1);
+    Object.assign(links.linkingAssertions[0], { confidence, attestation });
+    const { rzm, queries } = engine({ concepts: [concept(A, links)] });
+    const result = await conceptSnapshot(rzm, { concepts: [A] });
+    const query = queries.find((q) => q.includes('query Concepts('));
+    for (const relation of ['linkedAssertions(', 'linkingAssertions(']) {
+      const selection = query.split(relation)[1].split('}')[0];
+      assert.match(selection, /\bconfidence\b/);
+      assert.match(selection, /\battestation\b/);
+    }
+    return result;
+  };
+  const before = await read('high', 'direct');
+  const after = await read('low', 'secondhand');
+  after.takenAt = new Date(Date.parse(before.takenAt) + 1000).toISOString();
+  const fields = ['confidence', 'attestation'];
+  assert.deepEqual(compareSnapshots(before, after).changedRecords, [{ id: 'm0', type: 'Assertion', fields }]);
+  const change = [{ id: 'm0', fields, why: 'Correct the attribution' }];
+  assert.equal(compareSnapshots(before, after, { change }).status, 'matches plan');
+});

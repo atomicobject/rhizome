@@ -98,6 +98,8 @@ Local guidance, four read-only commands, composable code-mode helpers, compariso
 
 - 2026-12-23T16:16:22Z Integrated the published inquiry readers from #352. The shared trace now reports missing links by record and checks all three fields of direct claims. The probe caught a duplicated warning attributed to both the decision and its challenger. The revised comparison identifies only the challenger and checks subjects and objects separately only on nested responses. The scope test allows reading Connections text while guarding against full note reads. All 16 stewardship tests and the installed Orchard probe with automatic Areas passed. The private replay matched its saved plan with 27 paths to revisit and no unexpected fields. All three selected passages resolved and the absent ID stayed unresolved.
 
+- 2026-12-23T16:31:20Z Reproduced both findings from PR #353 against the installed CLI. A missing locator behind an evidence-only decision returned complete. A changed Assertion confidence returned unchanged. Reconciliation now follows one hop through the resolved evidence links for substantive claims without a source. The snapshot selects confidence and attestation on both directions of Markdown membership. The installed replay rejects missing locators, changed source text and unexpected field changes, and accepts a valid passage by ID or filename and the planned metadata edits. A separate 13-reference check named the unchecked citation and returned incomplete at the limit of 12.
+
 ## Review Ledger
 
 | Round | Reviewer | Verdict | Open findings | Head |
@@ -113,6 +115,9 @@ Local guidance, four read-only commands, composable code-mode helpers, compariso
 | Reads 4 | GPT-6.3 Astra | Approved | Confirmed the missing challenge support case and no remaining material blocker. | 426e712a6 + final scripts |
 | Reads 5 | GPT-6.3 Astra | Approved | Verified direct replacement history and generated-text guidance. The example sequencing clarification was checked separately on the installed skill. | 426e712a6 + compatibility fix |
 | Integration | GPT-6.3 Astra | Approved | Verified scoped refusal guidance, gap attribution and batched response checks against #352. | 18fa38e5e |
+| PR review | Greptile | Changes | Accepted both findings about supporting quotes and Markdown certainty fields. | 8245ee653 |
+| PR fixes 1 | GPT-6.3 Astra | Changes | Confirmed both fixes for IDs and found the filename case. Reproduced it and resolved the indexed endpoint before reading support. | 36e2fa44e + local fixes |
+| PR fixes 2 | GPT-6.3 Astra | Approved | Verified endpoint resolution and certainty comparisons. | 36e2fa44e + revised fixes |
 
 ## Deviations
 

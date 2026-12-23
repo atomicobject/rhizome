@@ -134,7 +134,7 @@ export async function conceptSnapshot(rzm, { concepts, ...args }) {
 
 async function snapshot(rzm, { types, kbProducts }, paths) {
   const takenAt = new Date().toISOString();
-  const MEMBERS = `(first: ${LIMITS.members}) { path kbId }`;
+  const MEMBERS = `(first: ${LIMITS.members}) { path kbId confidence attestation }`;
   const found = await ask(rzm, `query Concepts($paths: [String!]!) {
     concept(first: ${paths.length}, filters: [{field: "notePath", op: in, values: $paths}]) {
       path kbId name headline aliases content
@@ -377,6 +377,58 @@ async function checkResponseEndpoints(rzm, traced, first) {
   }
 }
 
+// A link alone does not establish what the source said. Open one hop of support
+// for claims without their own passage, sharing the budget across all traces.
+async function readSupport(rzm, traced, options) {
+  const requests = traced.map((entry) => {
+    const links = new Map();
+    for (const row of [entry.focus, ...list(entry.claims), ...list(entry.incoming), ...list(entry.responses)]) {
+      if (!row || row.source || row.kind === 'relation') continue;
+      for (const id of list(row.evidenceIds)) {
+        if (!links.has(id)) links.set(id, new Set());
+        links.get(id).add(row.kbId);
+      }
+    }
+    return links;
+  });
+  const ids = unique(requests.flatMap((links) => [...links.keys()])).slice(0, LIMITS.ids);
+  if (!ids.length) return [];
+  // A Markdown citation may use the filename even when the note has a different ID.
+  // Resolve the actual edges before requesting the scoped records and their passages.
+  const citing = new Map(ids.map((id) => [id, unique(requests.flatMap((links) => [...(links.get(id) ?? [])]))]));
+  const parents = unique([...citing.values()].flat());
+  const targets = new Map();
+  for (const batch of chunks(parents, 100)) {
+    const result = await ask(rzm, `query Support($ids: [String!]!) {
+      claims: kbClaim(first: ${batch.length}, filters: [{field: "kbId", op: in, values: $ids}]) {
+        kbId evidence(first: 100) { __typename kbId ... on NoteNode { path } }
+      }
+    }`, { ids: batch });
+    if (result.warnings.length || Object.keys(result.incomplete).length) continue;
+    for (const [key, rows] of Map.groupBy(result.data.claims, (row) => row.kbId)) {
+      if (rows.length === 1) targets.set(key, list(rows[0].evidence));
+    }
+  }
+  const resolved = new Map();
+  for (const [id, claimIds] of citing) {
+    const endpoints = claimIds.map((key) => {
+      const matches = (targets.get(key) ?? []).filter((end) => end.kbId === id || (end.path && linkReference(end.path) === id));
+      if (matches.length === 1 && ['Assertion', 'KbClaim'].includes(matches[0].__typename)) return matches[0].kbId;
+    });
+    if (endpoints[0] && unique(endpoints).length === 1) resolved.set(id, endpoints[0]);
+  }
+  const keys = unique([...resolved.values()]);
+  const found = Map.groupBy(keys.length ? await records(rzm, keys, options) : [], (row) => row.kbId);
+  const selected = [...found.values()].filter((rows) => rows.length === 1).flat();
+  const opened = await passages(rzm, selected, options);
+  await checkAttachments(opened, options.kbProducts);
+  const byId = new Map(opened.map(({ kbId, ...words }) => [kbId, words]));
+  return requests.map((links) => [...links].map(([id, claims]) => ({
+    id, claims: [...claims],
+    words: byId.get(resolved.get(id)) ?? { gap: ids.includes(id) ? 'no unique in-scope claim or Assertion' : 'support limit reached' },
+  })));
+}
+
 /**
  * Checks chosen records against their original words and against everything that answers, opposes or replaces them.
  * Runs `trace` on each ID and keeps what bears on that record, including challenges to a rule or claim it rests on.
@@ -394,12 +446,13 @@ export async function reconcileEvidence(rzm, { ids, maxLines = 40, around = 0, f
   for (const batch of chunks(wanted, 4)) traced.push(...await Promise.all(batch.map((id) => trace(rzm, { id, first, maxLines, around, kbProducts }))));
   await checkResponseEndpoints(rzm, traced, first);
   await checkAttachments(traced.flatMap((entry) => entry.passages ?? []), kbProducts);
+  const support = await readSupport(rzm, traced, { kbProducts, maxLines, around });
   const quoted = new Set();
-  const items = traced.map((found, i) => settle(wanted[i], found, quoted));
+  const items = traced.map((found, i) => settle(wanted[i], found, quoted, support[i] ?? []));
   return { complete: items.every((item) => !item.unresolved), items };
 }
 
-function settle(id, traced, quoted) {
+function settle(id, traced, quoted, support) {
   const focus = Array.isArray(traced.focus) ? null : traced.focus;
   const unresolved = [];
   if (Array.isArray(traced.focus)) unresolved.push(`ambiguous: ${traced.focus.map((row) => row.notePath).join(', ')} share this ID`);
@@ -407,17 +460,20 @@ function settle(id, traced, quoted) {
   for (const [name, why] of Object.entries(traced.incomplete ?? {})) unresolved.push(`${name}: ${why}`);
   for (const gap of traced.gaps ?? []) unresolved.push(`${gap.record ?? id} ${gap.field} did not resolve: ${gap.unresolved.join(', ')}`);
   unresolved.push(...(traced.warnings ?? []).map((warning) => warning.message ?? JSON.stringify(warning)));
+  const quoteOnce = (passage) => {
+    const { text, ...rest } = passage;
+    if (!text || quoted.has(passage.at)) return rest;
+    quoted.add(passage.at);
+    return passage;
+  };
   const words = (row) => {
     if ((row.type === 'claim' || row.type === 'assertion' || row.kind) && !['item', 'rule'].includes(row.type)
         && row.kind !== 'relation' && !row.source && !row.evidenceIds?.length) {
       unresolved.push(`${row.kbId}: no source or supporting evidence recorded`);
     }
     const { kbId, source, ...passage } = (traced.passages ?? []).find((each) => each.kbId === row.kbId && (each.source === undefined || each.source === row.source)) ?? {};
-    if (!Object.keys(passage).length) return null;
-    const { text, ...rest } = passage;
-    if (!text || quoted.has(passage.at)) return rest;
-    quoted.add(passage.at);
-    return passage;
+    if (!Object.keys(passage).length || (!row.source && row.evidenceIds?.length)) return null;
+    return quoteOnce(passage);
   };
   const show = (relation, row) => present({ relation, id: row.kbId, notePath: row.notePath, headline: row.headline ?? row.title, status: row.status, standing: row.standing, validFrom: row.validFrom, from: row.subjectIds, words: words(row) });
   const own = focus && words(focus);
@@ -430,14 +486,18 @@ function settle(id, traced, quoted) {
     ...(traced.incoming ?? []).map((claim) => show(`${claim.predicate ?? claim.kind} ${claim.direct ? 'this' : list(claim.objectIds).join(', ')}`, claim)),
     ...(traced.responses ?? []).map((row) => show('behind an answer', row)),
   ];
-  for (const { id, words } of answers) {
+  for (const item of support) {
+    if (!item.words.text && !item.words.gap) item.words.gap = 'supporting passage is empty';
+    item.words = quoteOnce(item.words);
+  }
+  for (const { id, words } of [...answers, ...support]) {
     if (words?.gap || words?.warning) unresolved.push(`${id} original words: ${words.gap ?? words.warning}`);
     if (words?.continuesTo) unresolved.push(`${id} original words: clipped, continue to line ${words.continuesTo}`);
   }
   return {
     id,
     ...(focus ? { record: present({ type: focus.type, notePath: focus.notePath, kind: focus.kind, headline: focus.headline ?? focus.title ?? focus.name, status: focus.status, standing: focus.standing, validFrom: focus.validFrom, validUntil: focus.validUntil, source: focus.source, evidenceIds: focus.evidenceIds }), words: own } : {}),
-    answers,
+    answers, ...(support.length ? { support } : {}),
     related: unique([...(traced.claims ?? []), ...(traced.rules ?? []), ...(traced.dependents ?? []), ...(traced.checks ?? [])].map((row) => row.kbId)),
     ...(unresolved.length ? { unresolved: unique(unresolved) } : {}),
   };
