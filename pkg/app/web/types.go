@@ -4,6 +4,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/answer"
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap"
 	searchapplication "github.com/atomicobject/rhizome/pkg/app/unifiedsearch/application"
+	"github.com/atomicobject/rhizome/pkg/indexprogress"
 
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/queryrecipe"
@@ -34,12 +35,15 @@ type StatusResponse struct {
 	Generation string `json:"generation"`
 	// ValidationGeneration is the opaque validation generation (SPEC-0136 R4);
 	// compare values for equality only.
-	ValidationGeneration string                `json:"validationGeneration,omitempty"`
-	Ready                bool                  `json:"ready"`
-	ReadyReason          string                `json:"readyReason,omitempty"`
-	IndexState           string                `json:"indexState"`
-	IndexError           string                `json:"indexError,omitempty"`
-	Live                 *bootstrap.LiveHealth `json:"live,omitempty"`
+	ValidationGeneration string `json:"validationGeneration,omitempty"`
+	Ready                bool   `json:"ready"`
+	ReadyReason          string `json:"readyReason,omitempty"`
+	IndexState           string `json:"indexState"`
+	IndexError           string `json:"indexError,omitempty"`
+	// IndexProgress is the live record of index work; the index.progress event
+	// carries the same shape.
+	IndexProgress *indexprogress.Snapshot `json:"indexProgress,omitempty"`
+	Live          *bootstrap.LiveHealth   `json:"live,omitempty"`
 }
 
 type ValidationStatusInfo struct {

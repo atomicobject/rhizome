@@ -372,6 +372,7 @@ func (s *Server) status(ctx context.Context) StatusResponse {
 	}
 	resp.IndexState = indexReadyState(s.runtime.IndexReady())
 	resp.IndexError = s.runtime.IndexFailure()
+	resp.IndexProgress = s.runtime.IndexProgress()
 	resp.Live = s.runtime.LiveHealth()
 	resp.UpdatedAt = time.Now()
 	return resp

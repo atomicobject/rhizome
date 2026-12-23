@@ -8,6 +8,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap/lane"
 	"github.com/atomicobject/rhizome/pkg/app/codeintel"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
+	"github.com/atomicobject/rhizome/pkg/indexprogress"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 
@@ -499,6 +500,7 @@ func newLiveOwnershipTestWatcher(t *testing.T, root string, definition obsidian.
 		noteMetadataIndexer: testkit.NoteMetadataIndexer(t),
 		intelStore:          store,
 		health:              newLiveHealthTracker(root),
+		progress:            indexprogress.NewTracker(nil),
 		opts:                UnifiedSemanticWatcherOptions{}.normalize(),
 	}, store
 }

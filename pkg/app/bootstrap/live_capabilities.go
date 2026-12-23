@@ -10,6 +10,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	embsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 	"github.com/atomicobject/rhizome/pkg/embedindex"
+	"github.com/atomicobject/rhizome/pkg/indexprogress"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/sourceownership"
@@ -37,6 +38,15 @@ func (rt *LiveRuntime) PublishGlobalEvent(kind string, data any) {
 	if fn != nil {
 		fn(kind, data)
 	}
+}
+
+// IndexProgress returns the vault's one record of running index work. Every
+// job on the indexing lane begins its run here.
+func (rt *LiveRuntime) IndexProgress() *indexprogress.Tracker {
+	if rt == nil {
+		return nil
+	}
+	return rt.indexProgress
 }
 
 // WaitForSearch blocks until the search capability is ready or context is cancelled.

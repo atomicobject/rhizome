@@ -476,6 +476,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/index/retry": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Bring the index up to date now, after a failure or before the next automatic attempt. */
+    post: operations["retryIndex"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/validation/diagnostics": {
     parameters: {
       query?: never;
@@ -1112,7 +1129,41 @@ export interface components {
       indexState: "initializing" | "ready";
       /** @description Why the startup index failed, set while `indexState` is `initializing` and no index can be built (for example, an index written by a newer Rhizome). Cleared once a later index opens the gate. */
       indexError?: string;
+      indexProgress?: components["schemas"]["IndexProgress"];
       live?: components["schemas"]["LiveHealth"];
+    };
+    /** @description The vault's live record of index work, absent when the server does not index. */
+    IndexProgress: {
+      /**
+       * Format: int64
+       * @description Grows with every change, so a reader can drop a record that arrives late.
+       */
+      revision: number;
+      /** @enum {string} */
+      state: "idle" | "running" | "failed";
+      /**
+       * @description The step in progress, set while running.
+       * @enum {string}
+       */
+      step?: "scan" | "notes" | "records" | "code" | "search" | "finish";
+      /** @description What the step does, for display. */
+      label?: string;
+      /**
+       * Format: int64
+       * @description Finished items of the step; absent means zero.
+       */
+      done?: number;
+      /**
+       * Format: int64
+       * @description The step's size, absent while unknown.
+       */
+      total?: number;
+      /** @description Progress of the whole run, which never decreases. */
+      percent?: number;
+      /** Format: date-time */
+      startedAt?: string;
+      /** @description Why the last run failed, set while failed. */
+      error?: string;
     };
     LiveHealth: {
       /** @enum {string} */
@@ -4202,6 +4253,37 @@ export interface operations {
       };
     };
   };
+  retryIndex: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Index work queued */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            accepted: boolean;
+          };
+        };
+      };
+      /** @description The runtime cannot index yet */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
   getPublicValidationDiagnostics: {
     parameters: {
       query: {
@@ -4485,7 +4567,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Server-sent event stream of public invalidation envelopes. An envelope for a change that can alter reads carries the opaque index generation as a top-level `generation` string (SPEC-0136 R4). */
+      /** @description Server-sent event stream of public invalidation envelopes. An envelope for a change that can alter reads carries the opaque index generation as a top-level `generation` string (SPEC-0136 R4). `index.progress` instead reports a running index: its `data` is an IndexProgress, it changes no reads, and at most four arrive a second. */
       200: {
         headers: {
           [name: string]: unknown;

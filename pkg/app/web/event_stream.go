@@ -7,7 +7,9 @@ import (
 	"time"
 )
 
-func streamJSONEvents[T any](w http.ResponseWriter, r *http.Request, flusher http.Flusher, events <-chan T, frame func(T) (id, name string)) {
+// streamJSONEvents writes events until the client leaves or events closes.
+// latest, which may be nil, carries values that give way to queued events.
+func streamJSONEvents[T any](w http.ResponseWriter, r *http.Request, flusher http.Flusher, events, latest <-chan T, frame func(T) (id, name string)) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
@@ -17,6 +19,20 @@ func streamJSONEvents[T any](w http.ResponseWriter, r *http.Request, flusher htt
 
 	heartbeat := time.NewTicker(20 * time.Second)
 	defer heartbeat.Stop()
+
+	send := func(event T) {
+		data, err := json.Marshal(event)
+		if err != nil {
+			return
+		}
+		id, name := frame(event)
+		_, _ = fmt.Fprintf(w, "id: %s\n", id)
+		if name != "" {
+			_, _ = fmt.Fprintf(w, "event: %s\n", name)
+		}
+		_, _ = fmt.Fprintf(w, "data: %s\n\n", data)
+		flusher.Flush()
+	}
 
 	for {
 		select {
@@ -29,17 +45,20 @@ func streamJSONEvents[T any](w http.ResponseWriter, r *http.Request, flusher htt
 			if !ok {
 				return
 			}
-			data, err := json.Marshal(event)
-			if err != nil {
-				continue
+			send(event)
+		case event := <-latest:
+			for queued := true; queued; {
+				select {
+				case first, ok := <-events:
+					if !ok {
+						return
+					}
+					send(first)
+				default:
+					queued = false
+				}
 			}
-			id, name := frame(event)
-			_, _ = fmt.Fprintf(w, "id: %s\n", id)
-			if name != "" {
-				_, _ = fmt.Fprintf(w, "event: %s\n", name)
-			}
-			_, _ = fmt.Fprintf(w, "data: %s\n\n", data)
-			flusher.Flush()
+			send(event)
 		}
 	}
 }

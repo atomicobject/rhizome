@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"sync"
 	"sync/atomic"
+
+	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 )
 
 // GlobalEvent is a vault-wide event sent over the /api/v1/events SSE channel.
@@ -43,15 +45,22 @@ func GlobalEventReason(data any) string {
 // globalEventBroker fans out vault-wide events to SSE subscribers.
 type globalEventBroker struct {
 	mu     sync.RWMutex
-	subs   map[uint64]chan GlobalEvent
+	subs   map[uint64]globalEventSubscriber
 	seq    atomic.Uint64
 	nextID atomic.Uint64
 	closed bool
 }
 
+type globalEventSubscriber struct {
+	events chan GlobalEvent
+	// progress holds only the latest index.progress event. A slow subscriber
+	// loses older progress, never a place in events.
+	progress chan GlobalEvent
+}
+
 func newGlobalEventBroker() *globalEventBroker {
 	return &globalEventBroker{
-		subs: make(map[uint64]chan GlobalEvent),
+		subs: make(map[uint64]globalEventSubscriber),
 	}
 }
 
@@ -59,24 +68,30 @@ func (b *globalEventBroker) Close() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.closed = true
-	for id, ch := range b.subs {
+	for id, sub := range b.subs {
 		delete(b.subs, id)
-		close(ch)
+		close(sub.events)
 	}
 }
 
 func (b *globalEventBroker) Subscribe() (<-chan GlobalEvent, func()) {
+	events, _, unsubscribe := b.subscribeWithProgress()
+	return events, unsubscribe
+}
+
+func (b *globalEventBroker) subscribeWithProgress() (events, progress <-chan GlobalEvent, unsubscribe func()) {
 	ch := make(chan GlobalEvent, 8)
+	latest := make(chan GlobalEvent, 1)
 	id := b.seq.Add(1)
 	b.mu.Lock()
 	if b.closed {
 		b.mu.Unlock()
 		close(ch)
-		return ch, func() {}
+		return ch, latest, func() {}
 	}
-	b.subs[id] = ch
+	b.subs[id] = globalEventSubscriber{events: ch, progress: latest}
 	b.mu.Unlock()
-	return ch, func() {
+	return ch, latest, func() {
 		b.mu.Lock()
 		if _, ok := b.subs[id]; ok {
 			delete(b.subs, id)
@@ -103,17 +118,39 @@ func (b *globalEventBroker) Publish(kind string, data any, generation, validatio
 	if b.closed {
 		return
 	}
-	for _, ch := range b.subs {
+	for _, sub := range b.subs {
 		select {
-		case ch <- event:
+		case sub.events <- event:
 		default:
 			// Drop if subscriber is slow.
 		}
 	}
 }
 
+// PublishProgress replaces the progress event each subscriber has yet to read.
+func (b *globalEventBroker) PublishProgress(data any) {
+	if b == nil {
+		return
+	}
+	event := GlobalEvent{ID: fmt.Sprintf("g-%d", b.nextID.Add(1)), Kind: appruntime.GlobalEventIndexProgress, Data: data}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, sub := range b.subs {
+		select {
+		case <-sub.progress:
+		default:
+		}
+		sub.progress <- event
+	}
+}
+
 // NotifyGlobalEvent publishes a global event to all SSE subscribers.
 func (s *Server) NotifyGlobalEvent(kind string, data any) {
+	if s != nil && kind == appruntime.GlobalEventIndexProgress {
+		// Progress changes no data, so it needs no generation.
+		s.globalEvents.PublishProgress(data)
+		return
+	}
 	if s != nil {
 		s.invalidateFinderOnEvent(kind)
 	}
@@ -134,12 +171,12 @@ func (s *Server) handleGlobalEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	events, unsubscribe := s.globalEvents.Subscribe()
+	events, progress, unsubscribe := s.globalEvents.subscribeWithProgress()
 	defer unsubscribe()
 	defer s.watchViewFolders()()
 
 	defer s.holdRuntime()()
-	streamJSONEvents(w, r, flusher, events, func(event GlobalEvent) (string, string) {
+	streamJSONEvents(w, r, flusher, events, progress, func(event GlobalEvent) (string, string) {
 		return event.ID, event.Kind
 	})
 }

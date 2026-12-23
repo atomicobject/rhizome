@@ -5,6 +5,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/runtimeview"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	codeemb "github.com/atomicobject/rhizome/pkg/embeddings/codeindex"
+	"github.com/atomicobject/rhizome/pkg/indexprogress"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/validate"
 	"github.com/atomicobject/rhizome/pkg/vault/ignore"
@@ -19,23 +20,21 @@ import (
 // requireIndexReady to defer index-dependent reads during first launch and
 // post-migration windows. See gate.go for the gate contract.
 type Runtime struct {
-	configuration *repoconfig.Resolved
-	mu            sync.RWMutex
-	Live          runtimeview.View
-	NoteIndex     embeddings.Index
-	NoteProvider  embeddings.Provider
-	CodeIndex     codeemb.Index
-	CodeProvider  embeddings.Provider
-	IntelStore    *semdb.Store
-	Ignore        *ignore.Matcher
-	WatchHub      *watchhub.Hub
-	ownsNote      bool
-	ownsCode      bool
-	ownsIntel     bool
-	hubListeners  []func(*watchhub.Hub)
-	liveHealth    interface {
-		LiveHealth() bootstrap.LiveHealth
-	}
+	configuration              *repoconfig.Resolved
+	mu                         sync.RWMutex
+	Live                       runtimeview.View
+	NoteIndex                  embeddings.Index
+	NoteProvider               embeddings.Provider
+	CodeIndex                  codeemb.Index
+	CodeProvider               embeddings.Provider
+	IntelStore                 *semdb.Store
+	Ignore                     *ignore.Matcher
+	WatchHub                   *watchhub.Hub
+	ownsNote                   bool
+	ownsCode                   bool
+	ownsIntel                  bool
+	hubListeners               []func(*watchhub.Hub)
+	liveIndexer                liveIndexer
 	indexReady                 chan struct{}
 	indexReadyOnce             sync.Once
 	noteReadReady              chan struct{}
@@ -174,27 +173,54 @@ func (r *Runtime) OnWatchHubSet(listener func(*watchhub.Hub)) {
 	}
 }
 
-func (r *Runtime) SetLiveHealthProvider(provider interface {
+// liveIndexer is the live runtime's index work as the web server sees it.
+type liveIndexer interface {
 	LiveHealth() bootstrap.LiveHealth
-}) {
+	IndexProgress() *indexprogress.Tracker
+	RequestOntologyRefresh() bool
+}
+
+func (r *Runtime) SetLiveIndexer(indexer liveIndexer) {
 	if r == nil {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.liveHealth = provider
+	r.liveIndexer = indexer
 }
 
-func (r *Runtime) LiveHealth() *bootstrap.LiveHealth {
+func (r *Runtime) indexer() liveIndexer {
 	if r == nil {
 		return nil
 	}
 	r.mu.RLock()
-	provider := r.liveHealth
-	r.mu.RUnlock()
-	if provider == nil {
+	defer r.mu.RUnlock()
+	return r.liveIndexer
+}
+
+func (r *Runtime) LiveHealth() *bootstrap.LiveHealth {
+	indexer := r.indexer()
+	if indexer == nil {
 		return nil
 	}
-	health := provider.LiveHealth()
+	health := indexer.LiveHealth()
 	return &health
+}
+
+// IndexProgress returns the record of running index work, or nil when this
+// runtime does not index.
+func (r *Runtime) IndexProgress() *indexprogress.Snapshot {
+	indexer := r.indexer()
+	if indexer == nil {
+		return nil
+	}
+	snapshot := indexer.IndexProgress().Snapshot()
+	return &snapshot
+}
+
+// RetryIndex asks the runtime to bring the index up to date now. It reports
+// false while nothing can index.
+func (r *Runtime) RetryIndex() bool {
+	indexer := r.indexer()
+	return indexer != nil && indexer.RequestOntologyRefresh()
 }

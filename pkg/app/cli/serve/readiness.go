@@ -164,6 +164,12 @@ func (c *ReadinessCoordinator) BackgroundIndexer(ctx context.Context, noteMetada
 // cancelled, or by an external priority request, is resubmitted (bounded).
 // Without a lane (one-shot runtimes, tests) the index runs directly.
 func (c *ReadinessCoordinator) runIndexOnLane(ctx context.Context, live *bootstrap.LiveRuntime, noteMetadata notemeta.Indexer, vaultPath string, debug bool) error {
+	runIndex := func(ctx context.Context, lease *indexlock.Lease) error {
+		ctx, endProgress := live.IndexProgress().Begin(ctx)
+		err := c.runIndex(ctx, lease, noteMetadata, vaultPath, live.Snapshot(), debug)
+		endProgress(err)
+		return err
+	}
 	indexLane := live.Lane()
 	if indexLane == nil {
 		lease, err := indexing.TryAcquireIndexLock(ctx, vaultPath, indexing.LockWaitOptions{Role: lane.KindBootCatchUp.LockRole()})
@@ -171,7 +177,7 @@ func (c *ReadinessCoordinator) runIndexOnLane(ctx context.Context, live *bootstr
 			return err
 		}
 		defer lease.Release()
-		return c.runIndex(ctx, lease, noteMetadata, vaultPath, live.Snapshot(), debug)
+		return runIndex(ctx, lease)
 	}
 	var err error
 	for attempt := 0; attempt < 3; attempt++ {
@@ -179,7 +185,7 @@ func (c *ReadinessCoordinator) runIndexOnLane(ctx context.Context, live *bootstr
 			Kind:     lane.KindBootCatchUp,
 			Coalesce: true,
 			Run: func(jobCtx context.Context, lease *indexlock.Lease, _ lane.Reporter) error {
-				return c.runIndex(jobCtx, lease, noteMetadata, vaultPath, live.Snapshot(), debug)
+				return runIndex(jobCtx, lease)
 			},
 		})
 		if submitErr != nil {
@@ -225,7 +231,7 @@ func (c *ReadinessCoordinator) BindLive(ctx context.Context, live *bootstrap.Liv
 	var webRuntime *web.Runtime
 	if live != nil {
 		webRuntime = &web.Runtime{Live: live}
-		webRuntime.SetLiveHealthProvider(live)
+		webRuntime.SetLiveIndexer(live)
 		webRuntime.SetRepairPathCoordinator(c.repairPaths)
 		webRuntime.SetValidationRefreshRequester(c)
 		webRuntime.EnableIndexGate()

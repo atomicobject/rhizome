@@ -18,7 +18,7 @@ func TestJSONEventStreamPreservesWireFrames(t *testing.T) {
 		close(events)
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "/api/v1/events", nil)
-		streamJSONEvents(w, r, w, events, func(event GlobalEvent) (string, string) {
+		streamJSONEvents(w, r, w, events, nil, func(event GlobalEvent) (string, string) {
 			return event.ID, event.Kind
 		})
 		require.Equal(t, ": connected\n\nid: g-1\nevent: schema.invalidated\ndata: {\"id\":\"g-1\",\"kind\":\"schema.invalidated\",\"data\":{\"reason\":\"test\"}}\n\n", w.Body.String())
@@ -33,7 +33,7 @@ func TestJSONEventStreamPreservesWireFrames(t *testing.T) {
 		close(events)
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "/api/v1/nodes/events", nil)
-		streamJSONEvents(w, r, w, events, func(event ontology.NodeEvent) (string, string) {
+		streamJSONEvents(w, r, w, events, nil, func(event ontology.NodeEvent) (string, string) {
 			return event.ID, ""
 		})
 		require.Equal(t, ": connected\n\nid: n-1\ndata: {\"id\":\"n-1\",\"kind\":\"node.updated\",\"ref\":{\"notePath\":\"notes/a.md\",\"fragment\":\"^block\",\"kind\":\"EMBEDDED\"}}\n\n", w.Body.String())
@@ -46,7 +46,7 @@ func TestJSONEventStreamReturnsOnCanceledRequest(t *testing.T) {
 	cancel()
 	r := httptest.NewRequest(http.MethodGet, "/api/v1/events", nil).WithContext(ctx)
 	w := httptest.NewRecorder()
-	streamJSONEvents(w, r, w, make(chan GlobalEvent), func(event GlobalEvent) (string, string) {
+	streamJSONEvents(w, r, w, make(chan GlobalEvent), nil, func(event GlobalEvent) (string, string) {
 		return event.ID, event.Kind
 	})
 	require.Equal(t, ": connected\n\n", w.Body.String())

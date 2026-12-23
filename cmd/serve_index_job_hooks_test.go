@@ -12,6 +12,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap"
 	appserve "github.com/atomicobject/rhizome/pkg/app/cli/serve"
 	"github.com/atomicobject/rhizome/pkg/app/runtimeview"
+	"github.com/atomicobject/rhizome/pkg/indexprogress"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
@@ -47,12 +48,13 @@ func TestBootCatchUpUsesAppliedSelectionAndPreservesPendingConfiguration(t *test
 	settle([]string{"private.md", "public.md"})
 	startup := rt.Snapshot()
 	var catchUpPaths []string
+	var catchUpProgress indexprogress.Snapshot
 	coordinator := appserve.NewReadinessCoordinator(func(ctx context.Context, lease *indexlock.Lease, noteMetadata notemeta.Indexer, vaultPath string, snapshot runtimeview.Snapshot, debug bool) error {
 		if err := runBackgroundIndex(ctx, lease, noteMetadata, vaultPath, snapshot, debug, "test"); err != nil {
 			return err
 		}
 		paths, err := rt.IntelStore().NotePaths(ctx)
-		catchUpPaths = paths
+		catchUpPaths, catchUpProgress = paths, rt.IndexProgress().Snapshot()
 		return err
 	})
 	defer func() {
@@ -79,6 +81,8 @@ func TestBootCatchUpUsesAppliedSelectionAndPreservesPendingConfiguration(t *test
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
+	require.Equal(t, indexprogress.StepFinish, catchUpProgress.Step)
+	require.Equal(t, indexprogress.StateIdle, rt.IndexProgress().Snapshot().State)
 	require.Equal(t, []string{"public.md"}, catchUpPaths, "catch-up must preserve the selection before validation refreshes it")
 	stored, present, err := rt.IntelStore().GetScopeConfigHash(ctx)
 	require.NoError(t, err)
@@ -149,12 +153,20 @@ func TestExplicitIndexUsesAppliedSelectionAndPreservesPendingConfiguration(t *te
 			(&vaultCommandOptions{}).registerIndexJobHooks(&hooks, rt)
 			handle, _, err := hooks.SubmitIndex(ctx)
 			require.NoError(t, err)
-			select {
-			case <-handle.Done():
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
+			steps := map[indexprogress.Step]bool{}
+			for running := true; running; {
+				steps[rt.IndexProgress().Snapshot().Step] = true
+				select {
+				case <-handle.Done():
+					running = false
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				default:
+				}
 			}
 			require.NoError(t, handle.Err())
+			require.True(t, steps[indexprogress.StepFinish], "steps seen: %v", steps)
+			require.Equal(t, indexprogress.StateIdle, rt.IndexProgress().Snapshot().State)
 			paths, err := rt.IntelStore().NotePaths(ctx)
 			require.NoError(t, err)
 			sort.Strings(paths)
