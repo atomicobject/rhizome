@@ -540,6 +540,11 @@ html[data-compact] .toolbar {
 .status-panel h1 {
   font-size: var(--fs-xl);
 }
+.status-panel .actions {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  max-width: 100%;
+}
 .elapsed {
   color: var(--text-faint);
   font-weight: 450;

@@ -52,8 +52,8 @@ export function OpenStatus({
   onRetry,
   onTrust,
   onSkipSeed,
-  onUseAppExecutable,
-  canUseApp = true,
+  configuredDevelopment,
+  appAction,
   canCheckForUpdates = true,
   onChooseExecutable,
   onRestoreDefault,
@@ -69,9 +69,8 @@ export function OpenStatus({
   onRetry: () => void;
   onTrust: () => void;
   onSkipSeed: () => void;
-  onUseAppExecutable?: () => void;
-  /** False when the app's own Rhizome is known incompatible with this worktree's index. */
-  canUseApp?: boolean;
+  configuredDevelopment?: boolean;
+  appAction?: { label: string; run: () => void };
   /** False when this build does not self-update (such as Rhizome Dev). */
   canCheckForUpdates?: boolean;
   onChooseExecutable: () => void;
@@ -158,10 +157,12 @@ export function OpenStatus({
     const overrideMissing = state.code === "override_missing";
     const unpublished = unavailable || tooOld;
     const offered = unpublished || state.code === "install_error" ? upgrade : undefined;
-    const useApp = unavailable && canUseApp && !!onUseAppExecutable;
+    const missingDev = state.code === "missing_executable" && configuredDevelopment;
+    const useApp = (unavailable || missingDev) && appAction;
     const checkUpdates = unpublished && !offered && canCheckForUpdates;
     const hasPrimaryAction = !!(
-      (unpublished && (offered || useApp || checkUpdates)) ||
+      useApp ||
+      (unpublished && (offered || checkUpdates)) ||
       (overrideMissing && onRestoreDefault)
     );
     const upgradeButton = offered && (
@@ -174,12 +175,8 @@ export function OpenStatus({
       </button>
     );
     const useAppButton = useApp && (
-      <button
-        className={!offered ? "primary" : undefined}
-        disabled={busy}
-        onClick={onUseAppExecutable}
-      >
-        Use the app’s Rhizome
+      <button className={!offered ? "primary" : undefined} disabled={busy} onClick={useApp.run}>
+        {useApp.label}
       </button>
     );
     return (
@@ -191,6 +188,13 @@ export function OpenStatus({
         </h1>
         <p className="error-text">{state.message}</p>
         <p className="path">{state.worktree}</p>
+        {missingDev && (
+          <p className="hint">
+            <code>rhizome.devBinaryDir</code> in <code>.rhizome/config.yml</code> selects this
+            build. Your choice applies to Desktop and terminal <code>rzm</code> for this worktree
+            only. The shared config stays unchanged.
+          </p>
+        )}
         {offered && (
           <p className="hint">
             {useApp
@@ -239,15 +243,15 @@ export function OpenStatus({
               Start without copying
             </button>
           )}
-          {/* A chosen executable stands in only for a pin that cannot install. */}
-          {(overrideMissing ||
+          {(missingDev ||
+            overrideMissing ||
             state.code === "external_executable_required" ||
             (unpublished && !offered && !tooOld)) && (
             <button disabled={busy} onClick={onChooseExecutable}>
               Choose executable…
             </button>
           )}
-          {state.code === "missing_executable" && (
+          {state.code === "missing_executable" && !missingDev && (
             <button disabled={busy} onClick={onManageInstallation}>
               Manage installation
             </button>
