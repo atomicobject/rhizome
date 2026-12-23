@@ -8,6 +8,7 @@ status: complete
 summary: "Let KB agents compose deep, efficient investigations for tasks no recipe covers, measured against the current skill and AO KB."
 governing-specs: ["[[docs/specs/technical/ao-kb-native-modeling-and-inquiry|SPEC-0144]]"]
 closed-at: "2026-12-23T15:59:55Z"
+pull-requests: ["#352"]
 ---
 
 # Teach open-ended KB inquiry
@@ -139,7 +140,7 @@ Open native questions, blind graded, one judge. Unsupported statements are mater
 
 ## Closure Checklist
 
-- [x] Required quality gates pass. `make check-changed`, the starter tests, the content tests and the installed KB tests pass on the final code, and again on a merge with main.
+- [x] Required quality gates pass. `make check-changed`, the starter tests, the content tests and the installed KB tests pass on the final code. After the rebase onto main everything passed again except `tools/cloudproto/internal/readerclient`, outside this change, which hung under load and passes alone.
 - [x] Alignment and actual outcomes are verified.
 - [x] Specs and documentation are reconciled.
 - [x] Follow-ups are triaged.
