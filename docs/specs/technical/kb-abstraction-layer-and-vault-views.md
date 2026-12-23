@@ -151,6 +151,7 @@ This spec adds three things to the `kb` starter and one to the engine, following
 #### Acceptance Criteria
 
 - The top board shows one card per top-level area with its summary, live stats and badge. Opening an area shows its child areas and concepts as cards, plus typed lenses for its members: a risk matrix (count and top 3 per cell), a decision timeline binned by week or month over the data's own range, and a kind breakdown.
+- A board scrolls like a page (2026-12-23). The fit fills the frame's width, and the frame's width alone sets the columns. A board no wider than its frame stays centred, and a resize relays its columns and keeps the zoom relative to the fit. A board zoomed wider than its frame scrolls sideways, and a resize changes neither its columns nor its scale.
 - No board lists more than one screen of cards. Past that, cards group by a computed key (child area, concept, month) and open as sub-boards.
 - Claim cards appear only at concept level and page with `offset`.
 

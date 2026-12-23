@@ -19,29 +19,64 @@ export type Cam = { k: number; x: number; y: number };
 
 // ---------- the camera
 
+type Size = { w: number; h: number };
+
 /** The most a fit enlarges a small world. */
 export const FIT_MAX = 1.25;
 
+/** Room around the board, for the path above it, and for the hints and zoom control below it. */
+export const PAD = 12,
+  HUD_TOP = 52,
+  HUD_BOTTOM = 48;
+
+/** The scale at which a board `W` wide fits a frame `w` wide. */
+export const fitK = (W: number, w: number) => Math.min(FIT_MAX, (w - 2 * PAD) / W);
+
 /**
- * The camera that shows a W×H world in a w×h frame: the whole world, centred, unless that would
- * shrink it below 60% of its fit-to-width size or below `minK`, the scale it stays readable at,
- * when it fits the width from the top.
+ * Where the reader is, in terms that survive a resize: their zoom relative to the fit, and how
+ * far across and down the board the frame's top left corner sits, as fractions of the board.
+ * A board zoomed wider than its frame also remembers how wide it is on screen and the frame width
+ * its columns were laid out for.
  */
-export function fitCam(
-  W: number,
-  H: number,
-  w: number,
-  h: number,
-  pad = 12,
-  top = pad,
-  minK = 0,
-): Cam {
-  const kw = Math.min(FIT_MAX, (w - 2 * pad) / W);
-  const all = Math.min(kw, (h - pad - top) / H);
+export type View = {
+  zoom: number;
+  x: number;
+  y: number;
+  held: { frameW: number; boardW: number } | null;
+};
 
-  if (all < Math.min(kw, Math.max(0.6 * kw, minK))) return { k: kw, x: (w - W * kw) / 2, y: top };
+/** The whole width of the board, from its top. */
+export const FITTED: View = { zoom: 1, x: 0, y: 0, held: null };
 
-  return { k: all, x: (w - W * all) / 2, y: top + (h - pad - top - H * all) / 2 };
+const overflows = (boardW: number, w: number) => boardW > w - 2 * PAD + 1;
+
+/**
+ * The frame width to lay columns out for: the frame's own, unless the board is zoomed wider than
+ * the frame. Then its columns stay put, so a resize never adds one that is cut off.
+ */
+export const layoutWidth = (v: View, w: number) =>
+  v.held && overflows(v.held.boardW, w) ? v.held.frameW : w;
+
+/** The camera that shows a view of the `world` in a `frame`. */
+export function camOf(v: View, world: Size, frame: Size): Cam {
+  const held = v.held && overflows(v.held.boardW, frame.w);
+  const zoomed = v.zoom * fitK(world.w, layoutWidth(v, frame.w));
+  const k = held ? zoomed : Math.min(zoomed, (frame.w - 2 * PAD) / world.w);
+
+  return clampCam({ k, x: PAD - v.x * world.w * k, y: HUD_TOP - v.y * world.h * k }, world, frame);
+}
+
+/** The view a camera shows, for a world laid out for a frame `laidW` wide. */
+export function viewOf(c: Cam, world: Size, frame: Size, laidW: number): View {
+  const boardW = world.w * c.k;
+  const held = overflows(boardW, frame.w) ? { frameW: laidW, boardW } : null;
+
+  return {
+    zoom: c.k / fitK(world.w, held ? laidW : frame.w),
+    x: (PAD - c.x) / boardW,
+    y: (HUD_TOP - c.y) / (world.h * c.k),
+    held,
+  };
 }
 
 /** Zoom to `k` about the frame point (px, py), which stays put. */
@@ -52,28 +87,17 @@ export const zoomAt = (c: Cam, px: number, py: number, k: number): Cam => ({
 });
 
 /**
- * Pan between the two edge alignments on each axis. At fit, only a board taller than the
- * available height can move.
+ * Scroll like a browser page: an axis the board fits stays centred, and one it overflows moves
+ * between its two edges.
  */
-export function clampCam(
-  c: Cam,
-  W: number,
-  H: number,
-  w: number,
-  h: number,
-  fit: Cam,
-  pad = 12,
-  top = pad,
-): Cam {
-  const limit = (value: number, start: number, end: number) =>
-    Math.min(Math.max(start, end), Math.max(Math.min(start, end), value));
-  const fitted = Math.abs(c.k / fit.k - 1) < 1e-6;
-  const bottom = h - pad - H * c.k;
+export function clampCam(c: Cam, world: Size, frame: Size): Cam {
+  const axis = (value: number, start: number, end: number) =>
+    end >= start ? (start + end) / 2 : Math.min(start, Math.max(end, value));
 
   return {
     k: c.k,
-    x: fitted ? fit.x : limit(c.x, pad, w - pad - W * c.k),
-    y: fitted && bottom >= top ? fit.y : limit(c.y, top, bottom),
+    x: axis(c.x, PAD, frame.w - PAD - world.w * c.k),
+    y: axis(c.y, HUD_TOP, frame.h - HUD_BOTTOM - PAD - world.h * c.k),
   };
 }
 
@@ -147,53 +171,15 @@ export const packWidth = (s: Spacing, count: number) =>
  * when the packing is fitted to the width of a frame `w` wide. It depends on the frame alone, so
  * content changing height never changes it.
  */
-export function readableCols(
-  w: number,
-  s: Spacing,
-  px: number,
-  { min = 1, max = 6 } = {},
-  pad = 12,
-): number {
+export function readableCols(w: number, s: Spacing, px: number, { min = 1, max = 6 } = {}): number {
   let n = min;
 
   for (let c = min + 1; c <= max; c++) {
-    if (Math.min(FIT_MAX, (w - 2 * pad) / packWidth(s, c)) * s.colW < px) break;
+    if (fitK(packWidth(s, c), w) * s.colW < px) break;
     n = c;
   }
 
   return n;
-}
-
-/**
- * The column count whose packing reads biggest in a frame of this shape, from `min` to `max`
- * columns (never more than the items fill). Ties go to fewer columns.
- */
-export function packToFit(
-  heights: number[],
-  aspect: number,
-  s: Spacing,
-  top = 0,
-  { min = 1, max = 4 } = {},
-  spans: number[] = [],
-): Packed {
-  // A caller's `Math.max(...spans)` over no items is -Infinity, and `n++` never leaves it.
-  const lo = Number.isFinite(min) ? Math.max(1, min) : 1;
-  const fill = heights.reduce((n, _, i) => n + (spans[i] ?? 1), 0);
-  const hi = Math.max(lo, Math.min(max, fill));
-  let best: Packed | null = null;
-  let k = -Infinity;
-
-  for (let n = lo; n <= hi; n++) {
-    const p = pack(heights, n, s, top, spans);
-    const fit = Math.min(aspect / p.W, 1 / p.H);
-
-    if (fit > k + 1e-12) {
-      best = p;
-      k = fit;
-    }
-  }
-
-  return best ?? pack(heights, 1, s, top, spans);
 }
 
 // ---------- connectors

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Boards in the Knowledge Base's Explore scrolls like a page. A board fills the window's width and scrolls down, stays centred when the window is wider, and scrolls sideways only when you zoom in past the window. Resizing the window no longer leaves a column cut off at the edge.
+
 ## [v0.61.0] - 2026-12-22
 
 - Every view has a new design: the list stays in place and the open record sits beside it. J, K, and the arrow keys move through the list, Enter opens the full record, and Escape returns. The record's pane can be resized, and becomes a page with a Back button in a narrow window.
