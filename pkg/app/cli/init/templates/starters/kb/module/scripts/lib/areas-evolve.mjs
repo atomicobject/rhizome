@@ -17,7 +17,7 @@ import {
   TARGET_KIND, assembleAndVerify, buildVaultNoteIndex, canonicalizeNotePath, conceptLink, extractLinks, inspectVaultFile, patchTopList,
   readRegisteredProducts, readVaultFile, resolveConceptEntry, resolveLink, scanSpans, scopesMatch, splitComment,
 } from '../assertions.mjs';
-import { includesCover } from '../check.mjs';
+import { includesAreas } from '../check.mjs';
 import * as core from './areas-core.mjs';
 import { resolveRecordProductScope } from './modeling-core.mjs';
 import { assertWritableBySourceOwnership } from './source-ownership.mjs';
@@ -56,7 +56,7 @@ export function writeAtomic(file, text, mode) {
 
 /** Why Rhizome would not see a new Area note, or null. An Area nobody indexes is never refreshed, and
  * its topics look unplaced forever. */
-export const areasUnindexed = (root) => (includesCover(root, ['areas']) ? null
+export const areasUnindexed = (root, path) => (includesAreas(root, path) ? null
   : 'notes.includes in .rhizome/config.yml leaves out areas/, so Rhizome would never see an Area note; run `rzm config add-note-includes "areas/**/*.md"`, then `rzm index`');
 
 export function areaPaths(realRoot) {
@@ -386,8 +386,7 @@ export async function planEvolve(root, gql, batch) {
   const oldTree = treeOf(starting);
   for (const path of await onlyRestricted(gql, areas, tree, oldTree)) bad(`${path}: every claim it would hold, child areas included, is team-only or leadership, and a client area can't cite those; keep these topics under areas created with "audience": "team"`);
   if (created.length) {
-    const unindexed = areasUnindexed(realRoot);
-    if (unindexed) bad(unindexed);
+    for (const a of created) { const unindexed = areasUnindexed(realRoot, a.path); if (unindexed) bad(unindexed); }
     // The disk scan above skips raw evidence and HTML, which bare links reach through the index.
     const names = await gql(`{ ${created.map((a, i) => `n${i}: resolve(ref: ${JSON.stringify(posix.basename(a.path, '.md'))}) { path candidates { notePath } }`).join(' ')} }`);
     created.forEach((a, i) => {

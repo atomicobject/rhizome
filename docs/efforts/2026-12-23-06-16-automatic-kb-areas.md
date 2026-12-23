@@ -80,6 +80,7 @@ A person ingests sources and finds a current map of the KB, without setting up A
 | 8 | Codex GPT-6.3 Astra (xhigh) | `bf80cf6e1` | `CHANGES` | Round 7 cases confirmed. One blocker, fixed: an area created in a folder Rhizome ignores, such as `areas/vendor/`, was never indexed and restarted the weekly run. New areas now go directly under `areas/`. A new area also cannot take any existing note's file name. |
 | PR 1 | Greptile on PR #350 | `bf80cf6e1` | `2/5` | Two findings, both valid. A restricted claim linked with Markdown rather than a wikilink passed `apply` and was reported as outside the text: fixed for inline links and link definitions, in the summary and findings. A new area could take an ordinary note's file name: already fixed after round 8. |
 | 9 | Codex GPT-6.3 Astra (xhigh) | `03a2379ee` | `CHANGES` | Round 8 cases confirmed. One blocker, fixed: with a `notes.includes` list that leaves out `areas/`, every new area was invisible and the weekly run repeated. `evolve` now refuses and names the command that fixes it, the readiness check covers `areas/`, and the weekly check starts no run while the index can see no areas. Also fixed: a new area could take the file name of raw evidence or an HTML note, which the disk scan skips; `evolve` now asks the index. |
+| PR 2 | Greptile on PR #350 | `bf9862c40` | `4/5` | One finding, valid: the new include check compared exact patterns, so it refused a working `areas/*.md`. It now matches the new area's path against each pattern. |
 
 ## Deviations
 

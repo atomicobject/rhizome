@@ -775,6 +775,14 @@ test('evolve creates a tree with no areas yet, and the same batch again writes n
   });
 });
 
+test('evolve creates an area under any include pattern that matches it', async () => {
+  for (const [rule, ok] of [['areas/*.md', true], ['areas/area-n*.md', true], ['areas/area-x*.md', false]]) {
+    await inVault({ ...TREE, '.rhizome/config.yml': `notes:\n  includes:\n    - "concepts/**"\n    - "${rule}"\n` }, async ({ run }) => {
+      assert.equal((await run({ areas: [{ area: NEW, title: 'New', addConcepts: ['concepts/c5.md'] }] })).ok, ok, rule);
+    });
+  }
+});
+
 test('evolve edits only what it names, byte for byte', async () => {
   const authored = '\uFEFF---\r\nid: area-left\r\nowner: "Pat"   # keep\r\ntitle: \'Left\'\r\nconcepts: # why these\r\n  - "[[concepts/c1]]" # first\r\n  - "[[c2|Two]]"\r\npin: {x: 0.2, y: 0.4}\r\n---\r\n## Summary\r\n\r\nOld text.  \r\n\r\n## Mine\r\n\r\nKept.';
   await inVault({ ...TREE, [LEFT]: authored }, async ({ run, read }) => {

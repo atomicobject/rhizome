@@ -11,7 +11,7 @@
  * Zero dependency on `.kb/config/vault.md`, `uv`, or `bindings/`.
  */
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseModelYaml } from './lib/model-yaml.mjs';
 import { detectAoKbSetup } from './migrate-from-ao-kb.mjs';
@@ -87,10 +87,14 @@ function parseNoteIncludes(configText) {
   return inIncludes ? found : DEFAULT_INCLUDES;
 }
 
-/** Whether `notes.includes` covers every one of `dirs`. A glob in any other form counts as not covering. */
-export function includesCover(root, dirs) {
+/** Whether `notes.includes` covers everything under `dir`. */
+const coversDir = (patterns, dir) => patterns.some((rule) => ['**/*.md', '**', `${dir}/**`, `${dir}/**/*.md`].includes(rule));
+
+/** Whether `notes.includes` covers a new Area note. Those sit directly under `areas/`, so `areas/*.md` is
+ * enough. Node before 20.17 has no glob matching, and there only the plain forms count. */
+export function includesAreas(root, path = 'areas/area-new.md') {
   const patterns = parseNoteIncludes(readIfExists(root, '.rhizome/config.yml'));
-  return dirs.every((p) => patterns.some((rule) => ['**/*.md', '**', `${p}/**`, `${p}/**/*.md`].includes(rule)));
+  return coversDir(patterns, 'areas') || patterns.some((rule) => posix.matchesGlob?.(path, rule));
 }
 
 function walkModelYamlFiles(root) {
@@ -307,7 +311,8 @@ export function check(root) {
   // Check note includes in .rhizome/config.yml.
   const configPath = '.rhizome/config.yml';
   inspect('note includes', configPath, () => {
-    const covered = includesCover(root, ['assertions', 'sources', 'concepts', 'areas', 'artifacts']);
+    const patterns = parseNoteIncludes(readIfExists(root, configPath));
+    const covered = ['assertions', 'sources', 'concepts', 'artifacts'].every((dir) => coversDir(patterns, dir)) && includesAreas(root);
     add(
       'note includes',
       covered ? 'ok' : 'warning',
