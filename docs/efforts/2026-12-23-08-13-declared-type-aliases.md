@@ -85,10 +85,10 @@ Declared aliases accepted beside the canonical name, with selectors still requir
 
 ## Closure Checklist
 
-- [ ] Required quality gates pass.
+- [x] Required quality gates pass.
 - [ ] Alignment and actual outcomes are verified.
-- [ ] Specs and documentation are reconciled.
-- [ ] Follow-ups are triaged.
+- [x] Specs and documentation are reconciled.
+- [x] Follow-ups are triaged.
 
 ## Compounding Follow-ups
 
