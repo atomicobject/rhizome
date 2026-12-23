@@ -79,6 +79,7 @@ const ENDPOINT_HYDRATE = [
 ].join(' ');
 
 const audience = modeling.normalizeAudience(args.audience);
+const scopedClient = audience === 'client' && productScope != null;
 const verbose = args.verbose === true;
 // A compact internal hit keeps ids and scalars only. Related records are read when the full
 // record is returned (verbose) or client redaction needs each endpoint's type and sensitivity.
@@ -351,6 +352,46 @@ if (audience === 'client') {
   }
 }
 
+// Hydrated endpoints establish sensitivity, but lack product ownership. Only the
+// top-level hits have passed both checks. Keep their IDs, never raw endpoints.
+if (scopedClient) {
+  const visibleIds = new Set();
+  const visibleSources = new Set();
+  for (const { root, rows } of results) {
+    for (const row of rows) {
+      if (row.kbId) visibleIds.add(row.kbId);
+      if (root === 'source') {
+        if (row.kbId) visibleSources.add(row.kbId);
+        if (row.path) visibleSources.add(row.path);
+      }
+    }
+  }
+  const ownFields = new Set(`
+    __typename kbId ref path notePath products sensitivity name title headline abstract summary
+    kind subkind status aliases tags recordedDate artifactType confidence attestation priority horizon
+    surfaceKind order optionGroup actor autonomy humanGate statement predicate severity validFrom validUntil
+    decidedOn deciders observed expected ruleKind rulebook category condition action confirmationStatus
+    appliesToSurfaceKinds dataType cardinality keyRole nullable transitionKind guard effect checkKind
+    method graderKind metric targetBar score evalStatus latestRun verifiedCommit
+  `.trim().split(/\s+/));
+  const citationFields = new Set(['provenanceSource', 'provenanceLocator', 'passageLocator', 'provenanceQuoteHash']);
+  for (const res of results) {
+    res.rows = res.rows.map((row) => {
+      const record = {};
+      for (const [key, value] of Object.entries(row)) {
+        if (ownFields.has(key) || (key === 'owner' && res.root === 'kbItem')) {
+          record[key] = value;
+        } else if (key.endsWith('Ids') && Array.isArray(value)) {
+          record[key] = value.filter((id) => visibleIds.has(id));
+        } else if (citationFields.has(key) && visibleSources.has(row.provenanceSource)) {
+          record[key] = value;
+        }
+      }
+      return record;
+    });
+  }
+}
+
 const truncateText = (val, max = 280) => {
   if (typeof val !== 'string') return undefined;
   const trimmed = val.trim();
@@ -449,10 +490,10 @@ if (clientRedactionIncomplete) {
 // One-shot Markdown body hydration for top N Markdown hits when `rzm.files` is available.
 // Defaults to `false` (0) in client audience so raw Markdown bodies cannot leak restricted
 // references unless explicitly requested (and scrubbed when enabled). Suppressed completely
-// when client source lookup is incomplete (fail closed).
+// when client source lookup is incomplete or raw links could cross the selected products.
 const includeBodyArg = args.includeBody;
 const bodyLimit =
-  clientRedactionIncomplete || includeBodyArg === false || includeBodyArg === 0
+  scopedClient || clientRedactionIncomplete || includeBodyArg === false || includeBodyArg === 0
     ? 0
     : typeof includeBodyArg === 'number' && Number.isFinite(includeBodyArg) && includeBodyArg > 0
       ? Math.min(Math.floor(includeBodyArg), 20)

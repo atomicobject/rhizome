@@ -201,15 +201,20 @@ test('inquire keeps related records within the client product scope in verbose a
   }
 });
 
-test('inquire withholds raw body links when a client selects a product', async (t) => {
+test('inquire keeps a visible citation but withholds raw body links when a client selects a product', async (t) => {
   const root = vault(t);
-  const { rzm } = inquireEngine();
+  const { rzm } = inquireEngine({ rows: {
+    source: [{ kbId: 'src-north', path: 'sources/north/notes.md', products: ['north'], sensitivity: 'public' }],
+    assertion: [{ ...ROWS.assertion[0], provenanceSource: 'src-north', provenanceLocator: 'L12' }],
+  } });
   rzm.files = async () => ({ payload: { files: [{ path: 'assertions/a-1.md', content: 'See [[wf-south|South workflow]].' }] } });
-  const args = { roots: ['assertion'], audience: 'client', includeBody: true };
+  const args = { roots: ['source', 'assertion'], audience: 'client', includeBody: true, verbose: true };
   const unscoped = await run(root, 'inquire.js', args, rzm);
-  assert.match(unscoped.hits[0].bodyExcerpt, /South workflow/);
+  assert.match(unscoped.hits.find(h => h.id === 'a-1').bodyExcerpt, /South workflow/);
   const scoped = await run(root, 'inquire.js', { ...args, product: 'north' }, rzm);
-  assert.equal(scoped.hits[0].id, 'a-1');
+  const assertion = scoped.hits.find(h => h.id === 'a-1').record;
+  assert.equal(assertion.provenanceSource, 'src-north');
+  assert.equal(assertion.provenanceLocator, 'L12');
   assert.doesNotMatch(JSON.stringify(scoped.hits), /wf-south|South workflow/);
 });
 
