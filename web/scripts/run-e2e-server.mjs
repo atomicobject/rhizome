@@ -80,6 +80,8 @@ for (const note of fs.readdirSync(groupNotes, { recursive: true })) {
 const serverEnv = {
   HOME: fs.mkdtempSync(path.join(os.tmpdir(), "rhizome-web-e2e-home-")),
   RZM_SKIP_REPO_DELEGATE: "1",
+  // indexing-cover.spec.ts writes this file to hold, slow or fail an index.
+  RHIZOME_E2E_ONTOLOGY_PACE: `${fixtureRoot}-pace`,
 };
 
 const run = (cmd, args, cwd = repoRoot, env = {}) => {
