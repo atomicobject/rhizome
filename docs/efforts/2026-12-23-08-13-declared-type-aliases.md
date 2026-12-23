@@ -4,7 +4,8 @@ id: "EFF-2026-12-23-08-13"
 aliases: ["EFF-2026-12-23-08-13"]
 name: "Declared type aliases"
 created-at: "2026-12-23T13:13:00Z"
-status: active
+status: complete
+closed-at: "2026-12-23T13:44:16Z"
 summary: "Let an ontology type accept extra frontmatter type spellings, so notes that follow another naming convention validate without edits."
 governing-specs: ["[[docs/specs/technical/identifier-gated-typed-note-classification|SPEC-0055]]"]
 ---
@@ -81,14 +82,18 @@ Declared aliases accepted beside the canonical name, with selectors still requir
 ## Deviations
 
 - Astra reviews in place of Sol, per Drew's reviewer rule of 2026-12-22.
-- The review stopped at the five-round limit without an approval. The two open findings affect only the guide's suggested spelling. Drew decides whether to accept that.
+- The review stopped at the five-round limit without an approval. The two open findings affect only the guide's suggested spelling. Drew accepted that outcome on 2026-12-23.
 
 ## Closure Checklist
 
 - [x] Required quality gates pass.
-- [ ] Alignment and actual outcomes are verified.
+- [x] Alignment and actual outcomes are verified.
 - [x] Specs and documentation are reconciled.
 - [x] Follow-ups are triaged.
+
+## Owed Checks
+
+- [ ] **Live run**: Once the live knowledge base runs a Rhizome with this change, add the four aliases to its schema, then confirm the 31 warnings are gone and the four types still return their notes. #action-item assignee:: [[docs/people/Drew Colthorp|Drew Colthorp]]
 
 ## Compounding Follow-ups
 
@@ -96,4 +101,4 @@ Declared aliases accepted beside the canonical name, with selectors still requir
 
 ## Status
 
-Built and reviewed on `t3/declared-type-aliases`. Open: Drew's acceptance of the review outcome, and the live knowledge base edit.
+Complete. One live run is owed after the merge.

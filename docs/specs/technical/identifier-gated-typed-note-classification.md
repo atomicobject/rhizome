@@ -149,7 +149,7 @@ Classification therefore has two gates. Explicit `type:` frontmatter remains the
 
 - id:: ^SPEC-0055-US4
 - summary:: A schema lists the external `type:` spellings a type accepts, so immutable notes such as archived `raw-transcript` evidence validate without edits and stay queryable by GraphQL name.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
