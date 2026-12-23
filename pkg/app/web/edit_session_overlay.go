@@ -28,6 +28,21 @@ type stagedReadRequest struct {
 // committed state; POST decodes a stagedReadRequest. On failure it writes the
 // error response and returns false.
 func (s *Server) readOverlayForStagedRead(w http.ResponseWriter, r *http.Request) (*ontologyquery.ReadOverlay, bool) {
+	session, ok := decodeStagedRead(w, r)
+	if !ok {
+		return nil, false
+	}
+	overlay, err := s.readOverlayForEditSession(r.Context(), session)
+	if err != nil {
+		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
+		return nil, false
+	}
+	return overlay, true
+}
+
+// decodeStagedRead returns the edit session a staged read names, or nil for a
+// GET. On failure it writes the error response and returns false.
+func decodeStagedRead(w http.ResponseWriter, r *http.Request) (*EditSessionReadRequest, bool) {
 	if r.Method != http.MethodPost {
 		return nil, true
 	}
@@ -42,12 +57,7 @@ func (s *Server) readOverlayForStagedRead(w http.ResponseWriter, r *http.Request
 		writePublicError(w, status, PublicErrorBadRequest, err)
 		return nil, false
 	}
-	overlay, err := s.readOverlayForEditSession(r.Context(), req.EditSession)
-	if err != nil {
-		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
-		return nil, false
-	}
-	return overlay, true
+	return req.EditSession, true
 }
 
 // stagedNoteFacts projects the staged source of a note the overlay touches
@@ -83,7 +93,29 @@ func (s *Server) stagedNoteFacts(overlay *ontologyquery.ReadOverlay, notePath st
 }
 
 func (s *Server) readOverlayForEditSession(ctx context.Context, req *EditSessionReadRequest) (*ontologyquery.ReadOverlay, error) {
-	if req == nil || req.IsZero() {
+	if req.IsZero() {
+		return nil, nil
+	}
+	defs, err := s.ontologyDefinitions()
+	if err != nil {
+		return nil, err
+	}
+	return s.readOverlayWithDefinitions(ctx, defs, req)
+}
+
+// admittedOverlay builds the overlay for a read admitted with defs.
+func (s *Server) admittedOverlay(ctx context.Context, defs *ontologyDefinitions, req *EditSessionReadRequest) (*ontologyquery.ReadOverlay, error) {
+	overlay, err := s.readOverlayWithDefinitions(ctx, defs, req)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", errInvalidEditSessionRead, err)
+	}
+	return overlay, nil
+}
+
+// readOverlayWithDefinitions builds the overlay with defs, which must be the
+// definitions that interpret the rest of the read.
+func (s *Server) readOverlayWithDefinitions(ctx context.Context, defs *ontologyDefinitions, req *EditSessionReadRequest) (*ontologyquery.ReadOverlay, error) {
+	if req.IsZero() {
 		return nil, nil
 	}
 	sessionID := strings.TrimSpace(req.RequestedID())
@@ -92,10 +124,6 @@ func (s *Server) readOverlayForEditSession(ctx context.Context, req *EditSession
 	}
 	if sessionID == "" {
 		return nil, fmt.Errorf("editSession.sessionId is required")
-	}
-	defs, err := s.ontologyDefinitions()
-	if err != nil {
-		return nil, err
 	}
 	if defs == nil || defs.schema == nil {
 		return nil, fmt.Errorf("ontology is unavailable")

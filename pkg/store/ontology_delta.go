@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
@@ -69,7 +70,11 @@ func MergeOntologyDelta(dst *OntologyDelta, src OntologyDelta) {
 		*dst = OntologyDelta{}
 	}
 	if src.PublishedSchema != nil {
-		dst.PublishedSchema = src.PublishedSchema
+		// Applying a rebuild saves its schema without a check, so a stale save
+		// queued behind one must not replace that schema.
+		if !dst.FullRebuild || src.PublishedSchema.describes(cmp.Or(src.SchemaState, dst.SchemaState)) {
+			dst.PublishedSchema = src.PublishedSchema
+		}
 		src.PublishedSchema = nil
 	}
 	// A later partial write cannot inherit an earlier complete-sync validator.

@@ -28,6 +28,17 @@ const (
 
 var errOntologyUnavailable = errors.New("ontology is unavailable")
 
+// errAnswerHasErrors marks an answer that carries GraphQL errors. It never
+// leaves answerFromIndex.
+var errAnswerHasErrors = errors.New("the answer has errors")
+
+func answeredWithErrors(result ontologyquery.Result) error {
+	if len(result.Errors) > 0 {
+		return errAnswerHasErrors
+	}
+	return nil
+}
+
 // indexAdmission names which definitions may read the published index.
 type indexAdmission int
 
@@ -158,20 +169,40 @@ func (s *Server) stillPublished(ctx context.Context, admitted admittedIndex) (bo
 // answerFromIndex admits a read and runs it. A publication that replaces the
 // admitted schema during the run discards the answer, or the error, and starts
 // over, so one answer never combines a schema with another schema's rows.
-func answerFromIndex[A, T any](ctx context.Context, s *Server, admit func() (A, admittedIndex, error), run func(A) (T, error)) (T, error) {
+//
+// Some names, such as a filter's field, are arguments that only execution
+// checks. So a failure from the previous index does not answer the read when
+// the schema on disk accepts it: that read is admitted again with currentOnly.
+func answerFromIndex[A, T any](ctx context.Context, s *Server, admit func(currentOnly bool) (A, admittedIndex, error), run func(A) (T, error)) (T, error) {
 	var none T
+	var previous struct {
+		failed bool
+		answer T
+		err    error
+	}
 	for range publicationReruns {
-		query, admitted, err := admit()
+		query, admitted, err := admit(previous.failed)
 		if err != nil {
+			if previous.failed && !errors.Is(err, errIndexInitializing) {
+				return previous.answer, previous.err
+			}
 			return none, err
 		}
 		answer, runErr := run(query)
+		failed := runErr != nil
+		if errors.Is(runErr, errAnswerHasErrors) {
+			runErr = nil
+		}
 		if runErr != nil && ctx.Err() != nil {
 			return none, runErr
 		}
 		same, err := s.stillPublished(ctx, admitted)
 		if err != nil {
 			return none, err
+		}
+		if same && failed && admitted.admission == admitPrevious {
+			previous.failed, previous.answer, previous.err = true, answer, runErr
+			continue
 		}
 		if same {
 			return answer, runErr

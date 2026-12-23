@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	_ "embed"
@@ -574,7 +575,7 @@ func (s *Server) executePublicQueryRecipe(ctx context.Context, recipes []queryre
 		admittedQuery
 		run queryrecipe.RunResult
 	}
-	result, err := answerFromIndex(ctx, s, func() (admittedRecipe, admittedIndex, error) {
+	result, err := answerFromIndex(ctx, s, func(currentOnly bool) (admittedRecipe, admittedIndex, error) {
 		runs := map[*ontologyDefinitions]queryrecipe.RunResult{}
 		query, err := s.admitQuery(ctx, func(defs *ontologyDefinitions) (*ontologyquery.PreparedQuery, error) {
 			run, prepared, issues, err := queryrecipe.Prepare(recipes, loadIssues, id, inputs, nil, defs.exec)
@@ -583,12 +584,12 @@ func (s *Server) executePublicQueryRecipe(ctx context.Context, recipes []queryre
 			}
 			runs[defs] = run
 			return prepared, err
-		}, false)
+		}, currentOnly)
 		return admittedRecipe{query, runs[query.defs]}, query.admittedIndex, err
 	}, func(recipe admittedRecipe) (queryrecipe.RunResult, error) {
 		var err error
 		recipe.run.Result, err = s.runAdmittedQuery(ctx, recipe.admittedQuery, recipe.prepared, recipe.snapshot, nil)
-		return recipe.run, err
+		return recipe.run, cmp.Or(err, answeredWithErrors(recipe.run.Result))
 	})
 	if rejected, ok := errors.AsType[recipeRejected](err); ok {
 		return result, rejected.issues, nil

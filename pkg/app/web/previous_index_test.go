@@ -163,6 +163,11 @@ func TestReadsAnswerFromThePreviousIndexDuringARewrite(t *testing.T) {
 	srv, fixture := newGraphQLReadCacheServer(t)
 	writePlanRecipe(t, fixture, "plans", "path summary")
 	writePlanRecipe(t, fixture, "priorities", "path priority")
+	writePlanRecipe(t, fixture, "unprioritized", "path")
+	recipe := filepath.Join(fixture.root, ".rhizome", "query-recipes", "unprioritized.yaml")
+	authored, err := os.ReadFile(recipe)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(recipe, []byte(strings.Replace(string(authored), "plan(first: 5)", `plan(first: 5, filters: [{field: "priority", op: eq, value: "high"}])`, 1)), 0o644))
 	writePlanView(t, fixture, "plan-table", "summary")
 	writePlanView(t, fixture, "priority-table", "priority")
 	reads := map[string]struct {
@@ -180,6 +185,9 @@ func TestReadsAnswerFromThePreviousIndexDuringARewrite(t *testing.T) {
 		payload any
 	}{
 		"field":              {"/api/v1/graphql", map[string]any{"query": `{ plan(first: 5) { path priority } }`}},
+		"filter argument":    {"/api/v1/graphql", map[string]any{"query": `{ plan(first: 5, filters: [{field: "priority", op: eq, value: "high"}]) { path } }`}},
+		"group argument":     {"/api/v1/graphql", map[string]any{"query": `{ groupCounts(type: "Plan", by: [{field: "priority"}]) { groups { count } } }`}},
+		"recipe argument":    {"/api/v1/query-recipes/unprioritized/execute", map[string]any{}},
 		"type":               {"/api/v1/graphql", map[string]any{"query": `{ milestone(first: 5) { path } }`}},
 		"recipe":             {"/api/v1/query-recipes/priorities/execute", map[string]any{}},
 		"view column":        {"/api/v1/views/priority-table/execute", map[string]any{}},
@@ -246,7 +254,58 @@ func TestReadsAnswerFromThePreviousIndexDuringARewrite(t *testing.T) {
 	for name, read := range newOnly {
 		res := postRead(t, srv, read.path, read.payload)
 		require.Equal(t, http.StatusOK, res.Code, "%s: %s", name, res.Body)
+		require.NotContains(t, res.Body.String(), PublicErrorGraphQLValidation, name)
 	}
+}
+
+// Execution errors that the schema on disk would also give are still answered.
+func TestPreviousIndexReportsErrorsWaitingCannotFix(t *testing.T) {
+	srv, fixture := newGraphQLReadCacheServer(t)
+	editQueryFixtureSchema(t, fixture, "type Plan\n", "type Plan {\n")
+	res := postRead(t, srv, "/api/v1/graphql", map[string]any{"query": `{ plan(first: 5, filters: [{field: "priority", op: eq, value: "high"}]) { path } }`})
+	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+	require.Contains(t, res.Body.String(), PublicErrorGraphQLValidation)
+}
+
+func TestEditSessionReadsNeverUseThePreviousIndex(t *testing.T) {
+	srv, fixture := newGraphQLReadCacheServer(t)
+	created := postRead(t, srv, "/api/v1/edit-sessions", map[string]any{"baseNotes": map[string]any{}})
+	require.Equal(t, http.StatusOK, created.Code, created.Body.String())
+	var session struct {
+		SessionID string `json:"sessionId"`
+	}
+	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &session))
+	require.NotEmpty(t, session.SessionID)
+	moveQueryFixturePlan(t, fixture)
+	holdPublication(t, fixture)
+	view := "/api/v1/views/" + viewconfig.GeneratedTypeID("Plan")
+	staged := map[string]any{"editSession": map[string]any{"sessionId": session.SessionID}}
+	requireIndexInitializing(t, postRead(t, srv, view+"/execute", staged))
+	requireIndexInitializing(t, postRead(t, srv, view+"/field-candidates?field=summary", staged))
+}
+
+// The schema can change again while a staged read waits, so its overlay must
+// come from the schema that finally answers.
+func TestStagedReadBuildsItsOverlayWithTheSchemaThatAnswers(t *testing.T) {
+	srv, fixture := newGraphQLReadCacheServer(t)
+	created, err := srv.createOntologyEditSessionResponse(t.Context(), OntologyEditSessionCreateRequest{Ops: []OntologyEditOp{
+		{ID: "field:plan-summary", Kind: "setField", Path: previousPlan, Field: "summary", Value: "Staged"},
+	}})
+	require.NoError(t, err)
+	editQueryFixtureSchema(t, fixture, "type Quickstart\n", "type Interim @node(paths: [\"interim/*.md\"]) { summary: String }\n\ntype Quickstart\n")
+	reads := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		reads <- postRead(t, srv, "/api/v1/graphql", map[string]any{
+			"query":       `{ plan(first: 5) { path } }`,
+			"editSession": map[string]any{"sessionId": created.SessionID},
+		})
+	}()
+	time.Sleep(exactNoteAvailabilityPollInterval / 2)
+	moveQueryFixturePlan(t, fixture)
+	holdPublication(t, fixture)()
+	data := graphQLData(t, <-reads)
+	require.Contains(t, data, publishedPlan)
+	require.NotContains(t, data, previousPlan)
 }
 
 func TestReadsAnswerFromThePreviousIndexAfterARestart(t *testing.T) {
@@ -364,8 +423,8 @@ func TestAnswerRunsAgainWhenThePublishedSchemaMoves(t *testing.T) {
 	publish := holdPublication(t, fixture)
 	prepare := prepareGraphQL(readPlans, nil, "")
 	var admissions []indexAdmission
-	result, err := answerFromIndex(t.Context(), srv, func() (admittedQuery, admittedIndex, error) {
-		query, err := srv.admitQuery(t.Context(), prepare, false)
+	result, err := answerFromIndex(t.Context(), srv, func(currentOnly bool) (admittedQuery, admittedIndex, error) {
+		query, err := srv.admitQuery(t.Context(), prepare, currentOnly)
 		return query, query.admittedIndex, err
 	}, func(query admittedQuery) (string, error) {
 		admissions = append(admissions, query.admission)
@@ -388,8 +447,8 @@ func TestAnswerRunsAgainWhenThePublishedSchemaMoves(t *testing.T) {
 func TestAnswerStopsWhenThePublishedSchemaKeepsMoving(t *testing.T) {
 	srv, fixture := newGraphQLReadCacheServer(t)
 	runs := 0
-	_, err := answerFromIndex(t.Context(), srv, func() (admittedQuery, admittedIndex, error) {
-		query, err := srv.admitQuery(t.Context(), prepareGraphQL(readPlans, nil, ""), false)
+	_, err := answerFromIndex(t.Context(), srv, func(currentOnly bool) (admittedQuery, admittedIndex, error) {
+		query, err := srv.admitQuery(t.Context(), prepareGraphQL(readPlans, nil, ""), currentOnly)
 		return query, query.admittedIndex, err
 	}, func(admittedQuery) (string, error) {
 		runs++

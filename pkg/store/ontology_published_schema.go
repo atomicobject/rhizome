@@ -29,6 +29,11 @@ type PublishedOntologySchema struct {
 	Files []OntologySchemaFile
 }
 
+// describes reports whether schema built the rows state publishes.
+func (schema PublishedOntologySchema) describes(state *OntologySchemaState) bool {
+	return state != nil && state.SchemaHash == schema.SchemaHash && state.MaterializationVersion == schema.MaterializationVersion
+}
+
 // OntologyPublication is the schema state and the saved schema's identity from
 // one snapshot. The state describes the latest sync, which records an invalid
 // schema without replacing any row. The saved schema describes the rows.

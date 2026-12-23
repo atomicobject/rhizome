@@ -72,19 +72,13 @@ func (s *Server) handlePublicViewFieldCandidates(w http.ResponseWriter, r *http.
 		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
 		return
 	}
-	var overlay *ontologyquery.ReadOverlay
-	if r.Method == http.MethodPost {
-		var ok bool
-		if overlay, ok = s.readOverlayForStagedRead(w, r); !ok {
-			return
-		}
-	} else {
+	session, ok := decodeStagedRead(w, r)
+	if !ok {
+		return
+	}
+	if r.Method == http.MethodGet {
 		// GET keeps the older server-held session id form for existing clients.
-		overlay, err = s.readOverlayForEditSession(r.Context(), &EditSessionReadRequest{SessionID: strings.TrimSpace(r.URL.Query().Get("editSessionId"))})
-		if err != nil {
-			writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
-			return
-		}
+		session = &EditSessionReadRequest{SessionID: strings.TrimSpace(r.URL.Query().Get("editSessionId"))}
 	}
 	limit := parsePositiveInt(r.URL.Query().Get("limit"), 50)
 	if limit > 200 {
@@ -95,7 +89,7 @@ func (s *Server) handlePublicViewFieldCandidates(w http.ResponseWriter, r *http.
 		Query: strings.TrimSpace(r.URL.Query().Get("q")),
 		Limit: limit,
 	}
-	resp, err := answerFromView(r.Context(), s, overlay, viewID, appviews.ExecuteRequest{}, []string{req.Field}, func(view admittedView) (appviews.FieldCandidatesResponse, error) {
+	resp, err := answerFromView(r.Context(), s, session, viewID, appviews.ExecuteRequest{}, []string{req.Field}, func(view admittedView) (appviews.FieldCandidatesResponse, error) {
 		return view.service.FieldCandidates(r.Context(), viewID, req)
 	})
 	if err != nil {
@@ -162,12 +156,7 @@ func (s *Server) handlePublicViewExecute(w http.ResponseWriter, r *http.Request)
 	}
 	s.reads.bypass(readQueryHash("view", viewID))
 	valGen, _ := s.validationGenerationToken(r.Context())
-	overlay, err := s.readOverlayForEditSession(r.Context(), overlayReq)
-	if err != nil {
-		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
-		return
-	}
-	resp, err := answerFromView(r.Context(), s, overlay, viewID, req, nil, func(view admittedView) (appviews.ExecuteResponse, error) {
+	resp, err := answerFromView(r.Context(), s, overlayReq, viewID, req, nil, func(view admittedView) (appviews.ExecuteResponse, error) {
 		return view.service.Execute(r.Context(), viewID, req)
 	})
 	if err != nil {
@@ -268,17 +257,17 @@ type admittedView struct {
 
 // answerFromView runs one read of a view's rows with an admitted schema. req
 // and also name what the read needs besides the view's own fields.
-func answerFromView[T any](ctx context.Context, s *Server, overlay *ontologyquery.ReadOverlay, viewID string, req appviews.ExecuteRequest, also []string, run func(admittedView) (T, error)) (T, error) {
-	return answerFromIndex(ctx, s, func() (admittedView, admittedIndex, error) {
-		admitted, err := s.admitView(ctx, overlay, viewID, req, also)
+func answerFromView[T any](ctx context.Context, s *Server, session *EditSessionReadRequest, viewID string, req appviews.ExecuteRequest, also []string, run func(admittedView) (T, error)) (T, error) {
+	return answerFromIndex(ctx, s, func(currentOnly bool) (admittedView, admittedIndex, error) {
+		admitted, err := s.admitView(ctx, session, viewID, req, also, currentOnly || !session.IsZero())
 		return admitted, admitted.admittedIndex, err
 	}, run)
 }
 
-func (s *Server) admitView(ctx context.Context, overlay *ontologyquery.ReadOverlay, viewID string, req appviews.ExecuteRequest, also []string) (admittedView, error) {
+func (s *Server) admitView(ctx context.Context, session *EditSessionReadRequest, viewID string, req appviews.ExecuteRequest, also []string, currentOnly bool) (admittedView, error) {
 	store := s.runtime.Intel()
 	undeclared := func(defs *ontologyDefinitions) ([]string, error) {
-		service, err := s.viewsService(defs, store, overlay)
+		service, err := s.viewsService(defs, store, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -311,7 +300,11 @@ func (s *Server) admitView(ctx context.Context, overlay *ontologyquery.ReadOverl
 	if err == nil && (defs == nil || store == nil) {
 		// Without a schema or an index, a view reads notes only.
 		admitted = admittedIndex{admission: admitCurrent, defs: defs, store: store, rowless: true}
-	} else if admitted, err = s.awaitIndex(ctx, indexRead{accept: accept, currentOnly: overlay != nil}); err != nil {
+	} else if admitted, err = s.awaitIndex(ctx, indexRead{accept: accept, currentOnly: currentOnly}); err != nil {
+		return admittedView{}, err
+	}
+	overlay, err := s.admittedOverlay(ctx, admitted.defs, session)
+	if err != nil {
 		return admittedView{}, err
 	}
 	service, err := s.viewsService(admitted.defs, admitted.store, overlay)
@@ -341,6 +334,8 @@ func writePublicViewExecutionError(w http.ResponseWriter, err error) {
 	case errors.Is(err, errIndexInitializing):
 		w.Header().Set("Retry-After", "5")
 		writePublicError(w, http.StatusServiceUnavailable, PublicErrorIndexInitializing, errIndexInitializing)
+	case errors.Is(err, errInvalidEditSessionRead):
+		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
 	case errors.Is(err, appviews.ErrViewNotFound):
 		writePublicError(w, http.StatusNotFound, PublicErrorNotFound, err)
 	case errors.Is(err, appviews.ErrInvalidView), errors.Is(err, appviews.ErrUnsupportedVariant), errors.Is(err, appviews.ErrInvalidRequest):

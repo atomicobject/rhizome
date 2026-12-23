@@ -79,6 +79,16 @@ func TestPublishedOntologySchemaFollowsItsRows(t *testing.T) {
 		require.False(t, saved(t, store).State.Ready)
 		require.Equal(t, "h1", saved(t, store).RowsSchemaHash())
 	})
+	t.Run("a stale schema merged behind a rebuild keeps the rebuild's schema", func(t *testing.T) {
+		store := open(t)
+		merged := publishedSchemaDelta("h2", "s2")
+		MergeOntologyDelta(&merged, OntologyDelta{PublishedSchema: publishedSchemaDelta("h1", "s1").PublishedSchema})
+		require.NoError(t, store.ApplyOntologyDelta(ctx, merged))
+		require.Equal(t, "s2", saved(t, store).Saved.SourceHash)
+		MergeOntologyDelta(&merged, OntologyDelta{PublishedSchema: publishedSchemaDelta("h2", "s2b").PublishedSchema})
+		require.NoError(t, store.ApplyOntologyDelta(ctx, merged))
+		require.Equal(t, "s2b", saved(t, store).Saved.SourceHash)
+	})
 	t.Run("a publication without a schema drops the old one", func(t *testing.T) {
 		store := open(t)
 		require.NoError(t, store.ApplyOntologyDelta(ctx, publishedSchemaDelta("h1", "s1")))

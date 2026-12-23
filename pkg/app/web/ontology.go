@@ -770,7 +770,7 @@ func (s *Server) ontologyInspect(ctx context.Context, notePath string) (Ontology
 	return resp, nil
 }
 
-func (s *Server) executeOntologyQueryOperation(ctx context.Context, rawQuery string, variables map[string]any, operationName string, overlay *ontologyquery.ReadOverlay) (ontologyquery.Result, error) {
+func (s *Server) executeOntologyQueryOperation(ctx context.Context, rawQuery string, variables map[string]any, operationName string, session *EditSessionReadRequest) (ontologyquery.Result, error) {
 	trace := os.Getenv("RZM_TRACE_GRAPHQL") != ""
 	start := time.Now()
 	last := start
@@ -782,9 +782,13 @@ func (s *Server) executeOntologyQueryOperation(ctx context.Context, rawQuery str
 		log.Printf("graphql execute trace step=%s delta=%s total=%s", label, now.Sub(last), now.Sub(start))
 		last = now
 	}
-	result, err := answerFromIndex(ctx, s, func() (admittedQuery, admittedIndex, error) {
-		// Staged edits can only be read with the schema they were staged for.
+	var overlay *ontologyquery.ReadOverlay
+	result, err := answerFromIndex(ctx, s, func(bool) (admittedQuery, admittedIndex, error) {
+		// Unsaved edits need the current schema, which can change between runs.
 		query, err := s.admitQuery(ctx, prepareGraphQL(rawQuery, variables, operationName), true)
+		if err == nil {
+			overlay, err = s.admittedOverlay(ctx, query.defs, session)
+		}
 		traceStep("admit")
 		return query, query.admittedIndex, err
 	}, func(query admittedQuery) (ontologyquery.Result, error) {

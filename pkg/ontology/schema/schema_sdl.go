@@ -250,7 +250,7 @@ func injectSectionPreludeFields(input string) string {
 func sectionBodyStart(tokens []lexer.Token, at int) int {
 	keyword := tokens[at]
 	if keyword.Kind != lexer.Name || keyword.Value != "type" && keyword.Value != "interface" ||
-		at > 0 && tokens[at-1].Value == "extend" ||
+		at > 0 && tokens[at-1].Kind == lexer.Name && tokens[at-1].Value == "extend" ||
 		at+2 >= len(tokens) || tokens[at+1].Kind != lexer.Name || tokens[at+2].Value != "implements" {
 		return -1
 	}

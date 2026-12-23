@@ -2,10 +2,10 @@ package web
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -56,11 +56,7 @@ func (s *Server) publicGraphQLBody(ctx context.Context, generation string, cache
 				valGen, _ = s.validationGenerationToken(ctx)
 			}
 		}
-		overlay, err := s.readOverlayForEditSession(ctx, req.EditSession)
-		if err != nil {
-			return nil, "", fmt.Errorf("%w: %v", errInvalidEditSessionRead, err)
-		}
-		resp, err := s.executeOntologyQueryOperation(ctx, req.Query, req.Variables, req.OperationName, overlay)
+		resp, err := s.executeOntologyQueryOperation(ctx, req.Query, req.Variables, req.OperationName, req.EditSession)
 		if err != nil {
 			return nil, "", err
 		}
@@ -69,8 +65,8 @@ func (s *Server) publicGraphQLBody(ctx context.Context, generation string, cache
 	}
 
 	prepare := prepareGraphQL(req.Query, req.Variables, req.OperationName)
-	answer, err := answerFromIndex(ctx, s, func() (admittedQuery, admittedIndex, error) {
-		query, err := s.admitQuery(ctx, prepare, false)
+	answer, err := answerFromIndex(ctx, s, func(currentOnly bool) (admittedQuery, admittedIndex, error) {
+		query, err := s.admitQuery(ctx, prepare, currentOnly)
 		return query, query.admittedIndex, err
 	}, func(query admittedQuery) (graphQLAnswer, error) {
 		return s.answerGraphQL(ctx, generation, cacheable, req, query)
@@ -101,11 +97,13 @@ func (s *Server) answerGraphQL(ctx context.Context, generation string, cacheable
 		cacheable = cacheable && valCacheable
 	}
 	queryHash := readQueryHash("graphql", req.Query, strings.TrimSpace(req.OperationName))
+	var failed error
 	run := func(ctx context.Context) ([]byte, bool, error) {
 		result, err := s.runAdmittedQuery(ctx, query, prepared, query.snapshot, nil)
 		if err != nil {
 			return nil, false, err
 		}
+		failed = answeredWithErrors(result)
 		body, err := graphQLResponseBody(result, generation, valGen)
 		if err != nil {
 			return nil, false, err
@@ -119,7 +117,7 @@ func (s *Server) answerGraphQL(ctx context.Context, generation string, cacheable
 	direct := func() (graphQLAnswer, error) {
 		s.reads.bypass(queryHash)
 		body, _, err := run(ctx)
-		return graphQLAnswer{body, valGen}, err
+		return graphQLAnswer{body, valGen}, cmp.Or(err, failed)
 	}
 	if !cacheable || query.admission != admitCurrent || graphQLReadBypassed(query.defs, prepared) {
 		return direct()
