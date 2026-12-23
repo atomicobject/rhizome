@@ -2,36 +2,39 @@
 
 ## [Unreleased]
 
-- If a list item moves before you click **Mark done**, Rhizome asks you to retry when it can't identify the item safely. Previously, it could check a different item and report success.
+## [v0.61.0] - 2026-12-22
+
+- Every view has a new design: the list stays in place and the open record sits beside it. J, K, and the arrow keys move through the list, Enter opens the full record, and Escape returns. The record's pane can be resized, and becomes a page with a Back button in a narrow window.
+- All notes opens on one list of what needs a look, where you left off, what changed, and every type and folder. Briefings start with the answer, and a group opens on its Briefing only when two or more of its types hold notes.
+- Notes and the records inside them read as one page: each fact shows once, empty fields share a line, and metadata such as `assignee::` reads as words.
+- Problems, Changes, and Search show the selected item beside the list. In Search, click to select and press Enter to open.
+- Tables, cards, and boards share the design, long lists answer the keyboard about three times faster, and board columns follow a schema's `@view(order:)`. The right pane no longer has a Record tab.
+- Tasks opens with what needs you, with runs, conversation, and settings as tabs. A new **All chats** page lists every chat with its last question and answer. Ontology lists types beside the map, and Explorer shows source with line numbers.
+- The Agentic Engineering, Compounding, Action Items, Uncovered Requirements, Knowledge Base, and AO KB views are rebuilt. The knowledge bases compare two claims on one page and no longer have a pager or ⌘F into search. If you edited your installed copies, `rzm init` asks which version to keep.
+- Custom views can use the same parts from `@rhizome/kit`, including `Ledger`, `Band`, `Row`, `Leaf`, `Ask`, `Mark`, `Panel`, and `useLedgerSelection`. `setViewParams` takes `{ replace: true }` to change a param without adding a step to Back.
 - Much of Rhizome is faster, most of all on large vaults and repositories:
   - Search shows matches on your words right away and adds related results when they are ready. Changing a search's scope or filters answers faster, and a search without a network no longer pauses for about three seconds.
   - The first index of a large code repository is several times faster. Repositories with symlinked notes, or `CONTEXT.md` files outside the note folders, no longer redo most of their index on every start.
   - `rzm validate`, `rzm agent validate`, and validation fixes finish several times faster. Agent queries answer faster, especially when several run at once.
   - Marking a record done or reopening it updates the page as soon as you click. On macOS, saving waits for the drive once instead of at every step.
   - Explorer opens faster, Agentic Engineering's Home and Work lists settle sooner, and views that read many records respond faster. Reopening Rhizome from another device no longer downloads the app again.
-- Choosing two records in a list quickly and then opening a tab no longer closes that tab.
-- Rhizome's views have a new design. Pages that list records show the list on a faint sheet with the open record beside it, so you can read one record after another without losing your place. J, K, and the arrow keys move through the list, Enter opens the full record, and Escape returns to the list. The record's pane has a width you can drag, and in a narrow window it becomes a page over the list with a Back button.
-- All notes opens on one list: what needs a look, where you left off, what changed, and every type and folder, with the open note beside it. Briefing, Overview, Trace, and Sections work the same way. Each Briefing starts with the answer, and a group opens on its Briefing only when two or more of its types hold notes.
-- Notes, and the records inside them, read as one page. Each fact shows once, fields with nothing in them share one line, and metadata such as `assignee::` reads as words. A story or an action item opens beside the note's other records.
-- Problems, Changes, and Search show the selected item beside the list, code results included. In Search, click to select and press Enter to open.
-- Agentic Engineering pages are rebuilt. A spec or an effort opens with where it stands, an effort follows its delivery stages, and every list works from the keyboard. The sidebar panel shows what is in hand.
-- Tasks opens with what needs you, and a task's runs, conversation, and settings are tabs. A new **All chats** page lists every chat with its last question and answer. Ontology has a list of types beside the map, and Explorer shows source with line numbers.
-- Compounding is one review list, with the evidence beside each proposal. Action Items keeps due dates in view on a phone, and Uncovered Requirements starts with the accepted and candidate requirements that no criterion covers.
-- Both knowledge base starters are rebuilt: every page is a list with the open record beside it and starts with what it found, and Boards, Atlas, Strata, and Structure fill the window. Comparing two claims is one page with both side by side. If you edited your installed copies of these views, `rzm init` asks which version to keep.
-- Tables, cards, and boards share one design, with the open record beside the list. Long lists answer the keyboard about three times faster, records name their note by its title, and board columns follow the order a schema gives with `@view(order:)`.
-- In GraphQL, the response no longer covers the Run button when Docs or History is open in a narrow window. Page titles no longer disappear when your system reduces motion.
-- The Rhizome Cloud reader has the same lists and page header, and its note page has more room on a phone.
-- Status marks are simpler: finished records have a quiet check instead of a green dot, so the ones that need you stand out.
-- Custom views can use the same list, record, mark, and sidebar panel parts from `@rhizome/kit`: `Ledger`, `Band`, `Row`, `Leaf`, `Ask`, `Mark`, `Panel`, `useLedgerSelection`, and more. The `rhizome` skill installed by `rzm init` has an example of each. `setViewParams` also takes `{ replace: true }` to change a param without adding a step to Back.
-- Pages that read typed notes open sooner after Rhizome starts or a schema changes. Changing only a type's display names no longer makes the saved index unusable, the ontology updates before code is indexed, and a page that opens during the update waits for it instead of showing an error.
-- `rzm init` no longer hides a team's rules from Claude Code. Claude stops reading `AGENTS.md` once a `CLAUDE.md` exists, so the `CLAUDE.md` that init creates now includes `AGENTS.md`. Rerun `rzm init` to fix one an earlier version created; a `CLAUDE.md` you wrote is unchanged.
-- `rzm validate` no longer reports an unknown `ReferenceDoc` type in Rhizome's own guides when Action items, Compounding, or a knowledge base starter is installed without Agentic Engineering. In an existing vault, run `rzm init --refresh-docs` to update the guides. New Legacy assessment findings notes no longer report the same problem.
-- `rzm init` no longer deletes text after a mention of an old Rhizome heading in `AGENTS.md` or `CLAUDE.md`.
-- Agentic Engineering status no longer reads "Approval pending" as an approved plan or suggests work from an archived effort. It no longer calls a pull request ready while another effort in it is open, says checks pass when none were reported, or credits a pushed commit's checks to later local work.
-- `rzm tasks start` now applies a task's `deny` list in Claude Code, and refuses to start the task in Codex, which cannot enforce it.
+- Heading and link edits on heavily linked notes appear about four times sooner, and several notes open in browser tabs no longer stop later tabs from loading.
 - Agent chat is quieter and looks the same on the Agent page, in the side pane, and in Tasks. An agent's reasoning and tool calls fold into one line between its messages when it finishes, and open with a click. Skills, files, and quotes are chips in the message box and in sent messages. Token counts are gone.
 - You can send a message while an agent works. Claude Code, Codex, and Antigravity read it during the turn when they can. Otherwise it waits and runs next.
 - When a turn fails, the chat shows the reason as a reply with a Retry button.
+- Rhizome Desktop has display zoom from 50% to 200%, with Ctrl/Cmd and `+`, `-`, or `0`, or from the View menu. On Linux, a touchpad pinch zooms canvases instead of the whole window, and Ctrl+scroll over other content no longer scrolls.
+- `rzm init` no longer hides a team's rules from Claude Code: the `CLAUDE.md` it creates now includes `AGENTS.md`. Rerun `rzm init` to fix one an earlier version created; a `CLAUDE.md` you wrote is unchanged.
+- `rzm init` no longer deletes text after a mention of an old Rhizome heading in `AGENTS.md` or `CLAUDE.md`.
+- Agentic Engineering status no longer reads "Approval pending" as an approved plan, suggests work from an archived effort, calls a pull request ready while another effort in it is open, says checks pass when none were reported, or credits a pushed commit's checks to later local work.
+- `rzm tasks start` applies a task's `deny` list in Claude Code, and refuses to start the task in Codex, which cannot enforce it.
+- In GraphQL, the response no longer covers the Run button in a narrow window. Page titles no longer disappear when your system reduces motion.
+- The Rhizome Cloud reader alpha, which is deployed separately, has the same lists and page header.
+- Pages that read typed notes open sooner after Rhizome starts or a schema changes. Changing only a type's display names no longer makes the saved index unusable, the ontology updates before code is indexed, and a page that opens during the update waits for it instead of showing an error.
+- A vault that already has an index no longer looks stuck on "Indexing" at launch until you reload the page.
+- If a list item moves before you click **Mark done**, Rhizome asks you to retry when it can't identify the item safely. Previously, it could check a different item and report success.
+- The skill list in a Codex chat no longer fails with "token too long".
+- When a repository's configured development build is missing, Desktop offers its bundled Rhizome or a file picker.
+- `rzm validate` no longer reports an unknown `ReferenceDoc` type in Rhizome's own guides when Action items, Compounding, or a knowledge base starter is installed without Agentic Engineering. In an existing vault, run `rzm init --refresh-docs` to update the guides. New Legacy assessment findings notes no longer report the same problem.
 
 ## [v0.60.0] - 2026-12-21
 
