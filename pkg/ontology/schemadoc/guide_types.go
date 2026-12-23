@@ -21,6 +21,7 @@ type guideType struct {
 	Paths               []string
 	Matches             []string
 	Admission           []*ontoschema.NoteMatcher
+	DeclaredTypes       []string
 	Fields              []*ontoschema.Field
 	Semantics           ontoschema.SemanticsKind
 	CompanionDocs       []ontoschema.CompanionDocRef
@@ -172,6 +173,7 @@ func guideTypeFromSchema(schema *ontoschema.Schema, name string) *guideType {
 			PropertyCase:        noteType.PropertyCase,
 			Paths:               append([]string(nil), noteType.Paths...),
 			Matches:             append([]string(nil), noteType.Matches...),
+			DeclaredTypes:       noteType.DeclaredTypes,
 			Fields:              noteType.Fields,
 			preferredIdentifier: noteType.PreferredIdentifierField(),
 			Semantics:           noteType.Semantics,

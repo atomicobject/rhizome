@@ -79,7 +79,7 @@ Stages:
 ### Key concepts
 
 - **`NodeRef`**: canonical identity for note roots, structural sections, and embedded ontology nodes. Author-facing locators (paths, `note#Heading`, `note#^block-id`, `nodeId`) are inputs; read/write/search/cache surfaces canonicalize before persisting. `NodeRef.String()` is an author-facing locator only — not a complete cache/graph identity.
-- **Typed note**: note resolved to a single ontology type. `type:` frontmatter is an optional author-intent hint; actual membership comes from `@node(paths:/matches:)`.
+- **Typed note**: note resolved to a single ontology type. `type:` frontmatter is an optional author-intent hint; actual membership comes from `@node(paths:/matches:)`. `@node(declaredTypes:)` lists other `type:` spellings a type accepts.
 - **Embedded node** (`@node(locator: EMBEDDED)`): schema-declared body node (must `implement Section`) that can be focused, hydrated, linked, graphed, indexed, and edited without collapsing to the parent note.
 - **Structural relation** (`@link`): validated, frontmatter/inline-backed, inverses enforced. **Ambient relation** (`@neighbors`): derived from body links/backlinks; exploratory, not validated. Never merge the two into one field.
 - **Sections vs embedded nodes**: `@contains` binds body structure (heading/list/checkbox) to typed subtrees. Plain `implements Section` = structural-only; `@node(locator: EMBEDDED)` = first-class graph/query/edit node.

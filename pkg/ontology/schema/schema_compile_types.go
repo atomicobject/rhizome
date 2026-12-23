@@ -30,6 +30,7 @@ func compileNoteType(def *ast.Definition, doc *ast.Schema, schema *Schema) (*Not
 		args      map[string]any
 		paths     []string
 		matches   []string
+		declared  []string
 		matchers  []*NoteMatcher
 		isDefault bool
 		err       error
@@ -64,6 +65,13 @@ func compileNoteType(def *ast.Definition, doc *ast.Schema, schema *Schema) (*Not
 		if err != nil {
 			return nil, compileError(def.Position, "invalid_node_matcher", def.Name, "", "invalid @node matcher: %v", err)
 		}
+		declared, err = stringListArg(args["declaredTypes"])
+		if err != nil {
+			return nil, compileError(def.Position, "invalid_node_declared_types", def.Name, "", "invalid @node declaredTypes: %v", err)
+		}
+		if len(declared) > 0 && (role != TypeRoleNote || isDefault) {
+			return nil, compileError(def.Position, "declared_type_alias_role", def.Name, "", "@node(declaredTypes:) on %q needs a file-backed type with paths or matches", def.Name)
+		}
 		if isDefault && role != TypeRoleNote {
 			return nil, compileError(def.Position, "default_node_role", def.Name, "", "@node(default: true) is only valid on file-backed note types")
 		}
@@ -95,6 +103,7 @@ func compileNoteType(def *ast.Definition, doc *ast.Schema, schema *Schema) (*Not
 		Paths:         paths,
 		Matches:       matches,
 		Matchers:      matchers,
+		DeclaredTypes: declared,
 		Implements:    append([]string(nil), implements...),
 		Fields:        make([]*Field, 0, len(def.Fields)),
 		ByName:        make(map[string]*Field, len(def.Fields)),

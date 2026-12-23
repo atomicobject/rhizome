@@ -51,6 +51,17 @@ func resolveNoteAssessment(doc *noteDoc, schema *ontoschema.Schema) *NoteAssessm
 			declaredType = folded
 		}
 	}
+	// An alias from @node(declaredTypes:) limits resolution to the matched types that accept it.
+	eligible := candidates
+	var aliased, accepting []string
+	if declaredType != "" && schema.Types[declaredType] == nil {
+		aliased = schema.TypesDeclaredAs(declaredType)
+		for _, candidate := range candidates {
+			if slices.Contains(aliased, candidate) {
+				accepting = append(accepting, candidate)
+			}
+		}
+	}
 	assessment := &NoteAssessment{
 		NotePath:               doc.Path,
 		DeclaredType:           authoredType,
@@ -58,6 +69,12 @@ func resolveNoteAssessment(doc *noteDoc, schema *ontoschema.Schema) *NoteAssessm
 		SelectorCandidateTypes: selectorCandidates,
 	}
 	switch {
+	case len(accepting) > 0:
+		eligible = accepting
+	case len(aliased) > 0:
+		assessment.Issues = append(assessment.Issues, declaredTypeMismatch(doc.Path, declaredType, candidates,
+			fmt.Sprintf("note %q declares %s (accepted by %s) but selectors match %s", doc.Path, declaredType,
+				strings.Join(aliased, ", "), firstNonEmpty(strings.Join(candidates, ", "), "no type"))))
 	case declaredType != "":
 		if schema.Types[declaredType] == nil {
 			assessment.Issues = append(assessment.Issues, withNameVariant(ValidationIssue{
@@ -69,38 +86,42 @@ func resolveNoteAssessment(doc *noteDoc, schema *ontoschema.Schema) *NoteAssessm
 		} else if containsString(candidates, declaredType) {
 			assessment.ResolvedType = declaredType
 		} else {
-			issue := ValidationIssue{
-				Code:     "declared_type_mismatch",
-				NotePath: doc.Path,
-				TypeName: declaredType,
-				Message:  fmt.Sprintf("note %q declares %s but selectors match %s", doc.Path, declaredType, strings.Join(candidates, ", ")),
-			}
-			issue.VariantKey, issue.VariantLabel = declaredTypeVariant(declaredType, candidates)
-			assessment.Issues = append(assessment.Issues, issue)
+			assessment.Issues = append(assessment.Issues, declaredTypeMismatch(doc.Path, declaredType, candidates,
+				fmt.Sprintf("note %q declares %s but selectors match %s", doc.Path, declaredType, strings.Join(candidates, ", "))))
 		}
 	}
 	if assessment.ResolvedType == "" {
-		switch len(candidates) {
+		switch len(eligible) {
 		case 1:
-			assessment.ResolvedType = candidates[0]
+			assessment.ResolvedType = eligible[0]
 		case 0:
 			// unresolved
 		default:
-			if winner := ontoschema.MostSpecificCandidate(selectorSubjectForDoc(doc), candidates, schema); winner != "" {
+			if winner := ontoschema.MostSpecificCandidate(selectorSubjectForDoc(doc), eligible, schema); winner != "" {
 				assessment.ResolvedType = winner
 			} else {
+				message := fmt.Sprintf("note %q matches multiple ontology types: %s", doc.Path, strings.Join(eligible, ", "))
+				if len(accepting) > 0 {
+					message = fmt.Sprintf("note %q declares %q, which several matching types accept: %s", doc.Path, declaredType, strings.Join(eligible, ", "))
+				}
 				issue := ValidationIssue{
 					Code:           "type_ambiguous",
 					NotePath:       doc.Path,
-					Message:        fmt.Sprintf("note %q matches multiple ontology types: %s", doc.Path, strings.Join(candidates, ", ")),
-					CandidateTypes: slices.Sorted(slices.Values(candidates)),
+					Message:        message,
+					CandidateTypes: slices.Sorted(slices.Values(eligible)),
 				}
-				issue.VariantKey, issue.VariantLabel = candidateTypesVariant(candidates)
+				issue.VariantKey, issue.VariantLabel = candidateTypesVariant(eligible)
 				assessment.Issues = append(assessment.Issues, issue)
 			}
 		}
 	}
 	return assessment
+}
+
+func declaredTypeMismatch(path, declared string, candidates []string, message string) ValidationIssue {
+	issue := ValidationIssue{Code: "declared_type_mismatch", NotePath: path, TypeName: declared, Message: message}
+	issue.VariantKey, issue.VariantLabel = declaredTypeVariant(declared, candidates)
+	return issue
 }
 
 // matchSelectorCandidateTypes records selector evidence before the required

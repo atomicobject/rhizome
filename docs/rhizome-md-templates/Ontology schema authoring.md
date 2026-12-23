@@ -17,10 +17,11 @@ Ontology files live in `.rhizome/ontology/*.graphql`. They are committed to git.
 
 ### Directives
 
-- `@node(paths:, matches:, label:, color:, keyField:, locator:, default:)`
+- `@node(paths:, matches:, declaredTypes:, label:, color:, keyField:, locator:, default:)`
   - defines which notes belong to a type and how the type should be presented.
   - `paths` is best when the type is folder-shaped.
   - `matches` is best when the type is semantic and should follow Rhizome list-style selectors.
+  - `declaredTypes` lists other frontmatter `type:` spellings the type accepts, such as `declaredTypes: ["raw-transcript"]` on `RawTranscript`, for notes whose `type:` follows another convention and must not be rewritten. The type's selectors must still match. Matching ignores case but not punctuation, the note keeps its spelling, and queries use the GraphQL name.
   - `locator: FILE` (default) means a standalone note/file-backed node.
   - `locator: EMBEDDED` means an embedded node persisted inside a parent note's body; embedded nodes must `implement Section`.
   - `default: true` is allowed on at most one concrete file-backed type and cannot be combined with `paths` or `matches`; it resolves otherwise-untyped notes after explicit selector/frontmatter resolution fails.
