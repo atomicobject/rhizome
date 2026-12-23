@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/atomicobject/rhizome/pkg/indexprogress"
 )
 
 // queryInBatches runs one query per batch of at most batchSize values so a
@@ -91,6 +93,7 @@ func execValuesBatch(ctx context.Context, tx *sql.Tx, prefix string, values [][]
 // toArgs returns nil to skip a row. It returns the number of rows written.
 func execRowsInValuesBatches[T any](ctx context.Context, tx *sql.Tx, prefix string, rows []T, valuesPerRow int, suffix string, toArgs func(T) []any) (int, error) {
 	written := 0
+	progress := indexprogress.CounterFrom(ctx)
 	for chunk := range slices.Chunk(rows, max(1, sqliteValuesBatchMaxParams/valuesPerRow)) {
 		values := make([][]any, 0, len(chunk))
 		for _, row := range chunk {
@@ -102,6 +105,10 @@ func execRowsInValuesBatches[T any](ctx context.Context, tx *sql.Tx, prefix stri
 			return written, err
 		}
 		written += len(values)
+		progress.Add(len(chunk))
+		if err := paceOntologyWrite(ctx); err != nil {
+			return written, err
+		}
 	}
 	return written, nil
 }

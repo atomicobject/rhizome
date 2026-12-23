@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/atomicobject/rhizome/pkg/indexprogress"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 )
 
@@ -54,7 +55,9 @@ func insertOntologyRecordFTSTx(ctx context.Context, tx *sql.Tx, texts []readmode
 	}
 	defer mapRow.Close()
 	seen := make(map[string]bool, len(texts))
+	inserted := indexprogress.CounterFrom(ctx)
 	for _, text := range texts {
+		inserted.Add(1)
 		nodeID := strings.TrimSpace(text.NodeID)
 		if nodeID == "" || seen[nodeID] {
 			continue

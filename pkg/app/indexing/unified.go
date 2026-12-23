@@ -22,6 +22,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/indexcore"
 	"github.com/atomicobject/rhizome/pkg/app/indexwriter"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
+	"github.com/atomicobject/rhizome/pkg/indexprogress"
 	"github.com/atomicobject/rhizome/pkg/indexstore"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/ontology"
@@ -255,6 +256,7 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 	if err != nil {
 		return err
 	}
+	indexprogress.Enter(ctx, indexprogress.StepSearch)
 
 	total, noteResult, initialOntologyResult := structuralResult.Code, structuralResult.Notes, structuralResult.Ontology
 	progress.Println(fmt.Sprintf("[index] Indexed %d code files (%d unchanged)", total.Indexed, total.Unchanged))
@@ -403,6 +405,7 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 		!forceGraph && !structuralResult.Reconciliation.Required() && len(completedDerived) == 0 &&
 		(initialOntologyResult == nil || (!initialOntologyResult.Dirty && !initialOntologyResult.Rebuilt && !initialOntologyResult.PoliciesChanged && !initialOntologyResult.SchemaChanged))
 
+	indexprogress.Enter(ctx, indexprogress.StepFinish)
 	if err := runUnifiedPostIndex(ctx, unifiedPostIndexOptions{
 		ForceGraph:            forceGraph,
 		VaultPath:             opts.VaultPath,
