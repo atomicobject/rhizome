@@ -8,6 +8,7 @@ status: complete
 summary: "Keep Concept boundaries, evidence and downstream accounts coherent as knowledge changes."
 governing-specs: ["[[docs/specs/technical/ao-kb-native-modeling-and-inquiry|SPEC-0144]]"]
 closed-at: "2026-12-23T14:41:51Z"
+pull-requests: ["#353"]
 ---
 
 # Review evolving KB concepts against evidence
