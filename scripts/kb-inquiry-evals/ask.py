@@ -72,6 +72,8 @@ def main():
         sys.exit(f"{args.work} exists. The agent works there without asking, so it has to be a new copy.")
     if args.work in (args.out, *args.out.parents) or args.vault.resolve() in args.work.parents:
         sys.exit("Keep the output outside the copy, and the copy outside the vault.")
+    if args.vault.resolve() in (args.out, *args.out.parents):
+        sys.exit("Keep the output outside the vault.")
     # The copy keeps the index, so embedded text is never sent to the provider again.
     subprocess.run(["cp", "-Rc", args.vault, args.work], check=True)  # an APFS clone
     # A missing .git, or one that points elsewhere, would let the run change another repository.

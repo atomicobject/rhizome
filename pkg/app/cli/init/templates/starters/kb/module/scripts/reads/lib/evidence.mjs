@@ -193,7 +193,7 @@ async function markReplaced(rzm, keep, rows, n = 0) {
   const [edges, declared, declaring] = await Promise.all([
     read(rzm, `query Replacing($ids: [String!]!) {
       replacing: kbClaim(first: ${Math.max(200, n)}, filters: [{field: "objectIds", op: in, values: $ids}, {field: "predicate", op: eq, value: "supersedes"}]) {
-        kbId notePath status products objectIds objects(first: 200) { ${ENDPOINT} }
+        kbId notePath status products subjectIds objectIds objects(first: 200) { ${ENDPOINT} }
         subjects(first: 20) { __typename ... on Assertion { withdrawnAt } ${WITH_STATUS.map((type) => `... on ${type} { status }`).join(' ')} } }
     }`, { ids }),
     declaredBy(rzm, notes.map((row) => row.notePath), notes.map((row) => row.kbId).filter(Boolean), ['supersedes'], n),
@@ -201,7 +201,9 @@ async function markReplaced(rzm, keep, rows, n = 0) {
   ]);
   // Resolved endpoints, since one name can fit two notes. A replacement counts once it is in force.
   const key = (row) => (row.notePath.endsWith('.md') ? row.notePath : `${row.notePath} ${row.kbId}`);
-  const made = (edge) => inForce(edge) && (!edge.subjects?.length || edge.subjects.some(inForce));
+  const made = (edge) => inForce(edge) && (!edge.subjectIds?.length || edge.subjects?.some(inForce));
+  // One that names a replacement nobody recorded settles nothing, and the reader has to know.
+  const lost = (edge) => inForce(edge) && !made(edge) && edge.subjectIds.length > (edge.subjects?.length ?? 0);
   const replacing = keep(edges.data.replacing);
   const replaced = new Set([
     ...replacing.filter(made).flatMap((edge) => edge.objects ?? []).map((end) => ({ ...end, notePath: end.notePath ?? end.path })).filter((end) => end.notePath).map(key),
@@ -209,7 +211,8 @@ async function markReplaced(rzm, keep, rows, n = 0) {
   ]);
   const inScope = new Set(keep(declaring.data.owners.filter(inForce)).map((row) => row.notePath));
   for (const row of open) if (replaced.has(key(row)) || row[REPLACED_BY]?.some((path) => inScope.has(path))) row.standing = 'superseded';
-  const long = Object.fromEntries(replacing.filter((edge) => edge.objectIds?.length > 200).map((edge) => [edge.kbId, `first 200 of ${edge.objectIds.length}`]));
+  const long = Object.fromEntries(replacing.filter((edge) => edge.objectIds?.length > 200).map((edge) => [edge.kbId, `first 200 of ${edge.objectIds.length}`])
+    .concat(replacing.filter(lost).map((edge) => [edge.kbId, `says ${edge.objectIds.join(', ')} was replaced, by a record that was not found`])));
   return Object.fromEntries(Object.entries({ ...edges.incomplete, ...declared.incomplete, ...declaring.incomplete, ...long }).map(([name, why]) => [`replacements (${name})`, why]));
 }
 

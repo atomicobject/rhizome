@@ -1008,6 +1008,7 @@ func TestInstalledKBReadsDoNotOverclaim(t *testing.T) {
   - {id: refused, predicate: supersedes, status: rejected, objects: [hours], products: [clinic]}
   - {id: idea, headline: Hours idea, status: draft, products: [clinic]}
   - {id: by-idea, predicate: supersedes, status: active, subjects: [idea], objects: [hours], products: [clinic]}
+  - {id: by-nobody, predicate: supersedes, status: active, subjects: [never-decided], objects: [hours], products: [clinic]}
   - {id: ended, headline: Hours ended, status: active, products: [clinic]}
   - {id: by-new, predicate: supersedes, status: active, subjects: [hours], objects: [ended], products: [clinic]}
   - {id: over-twin, predicate: supersedes, status: active, objects: [twin], products: [clinic]}
@@ -1068,6 +1069,7 @@ return [await read([...Array.from({ length: %d }, (_, i) => "tag" + i + ".md"), 
 		hours := trace("hours")
 		require.Empty(t, hours.Focus.Standing)
 		require.Contains(t, hours.Responses, kbRow{KbID: "option", NotePath: "model/options.yaml", Status: "proposed"}, "a response shows that it is only proposed")
+		require.Contains(t, hours.Incomplete["replacements (by-nobody)"], "not found", "a replacement nobody recorded is a caveat")
 		require.Equal(t, "superseded", trace("ended").Focus.Standing)
 		require.Empty(t, trace("a-plan").Focus.Standing)
 		for _, id := range []string{"a-waits", "a-waits-too"} {
