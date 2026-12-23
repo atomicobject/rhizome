@@ -56,11 +56,14 @@ Record verified delivery, including partial outcomes.
 
 ## Execution Notes
 
-Append timestamped UTC second-precision entries for decisions, surprises, learnings, validation, blockers, handoffs, and resumes.
+- 2026-12-23T11:32:10Z Merged `structure` and `evolve`. A merge that would drop a person's `pin` is refused.
+- 2026-12-23T11:42:00Z A fresh agent ingested two invented interviews through the installed skill in a disposable KB with no Areas. The request did not mention Areas. The first ingest created three Areas and the second added one and refreshed the others, without asking. All 34 claims were filed, all 54 quotes and every finding verified, and the weekly check reported nothing to do.
+- 2026-12-23T11:44:00Z That run showed the skill never said that only `domain/` tags count as topics. Fixed in the ingest and Areas references.
+- 2026-12-23T11:45:00Z Astra round 1 returned ten findings. Nine accepted, with a smaller fix for the product-scope finding. The tenth is partly declined: `evolve` reads each Markdown note once per batch, as `assertions.mjs` does, and took 1.8 to 2.8 seconds at 50,000 claims. The repeated scan per merge is removed.
 
 ## Deviations
 
-Record differences from the frozen plan and scope, with their authority.
+Reviews ran on Astra 6.3 in place of the policy's Sol loop, at Drew's direction ("astra for review not sol").
 
 ## Closure Checklist
 
@@ -71,7 +74,9 @@ Record differences from the frozen plan and scope, with their authority.
 
 ## Compounding Follow-ups
 
-Record recurring friction and the smallest durable improvement.
+- The sensitivity guidance in `steer.md` does not cover security weaknesses or audit failures, and new Areas default to `client`. Extend the guidance and have ingest load it.
+- `ingest.md` never lists the allowed Assertion `kind` and `confidence` values or shows a complete Assertion note, so an agent reads view code to find them.
+- `rzm init --search off` writes `provider: voyage` without disabling embeddings.
 
 ## Status
 
