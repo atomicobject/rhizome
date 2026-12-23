@@ -582,7 +582,6 @@ func relationHasTarget(targets []RelationTarget, edge semdb.OntologyEdgeRow) boo
 func baseFieldAssessment(field *ontoschema.Field) FieldAssessment {
 	return FieldAssessment{
 		Name:                field.Name,
-		Description:         field.Description,
 		Kind:                field.Kind,
 		TypeName:            field.TypeName,
 		Required:            field.Required,
@@ -605,7 +604,6 @@ func emptyFieldAssessment(field *ontoschema.Field) FieldAssessment {
 func baseRelationAssessment(field *ontoschema.Field) RelationAssessment {
 	return RelationAssessment{
 		Name:          field.Name,
-		Description:   field.Description,
 		Kind:          field.Kind,
 		TypeName:      field.TypeName,
 		Required:      field.Required,

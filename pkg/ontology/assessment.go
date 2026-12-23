@@ -3,13 +3,15 @@ package ontology
 import (
 	"encoding/json"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"slices"
 	"strings"
 
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 )
 
 type FieldAssessment struct {
-	Name                string                   `json:"name"`
+	Name string `json:"name"`
+	// Description is filled on read by DescribeAssessment and never stored.
 	Description         string                   `json:"description,omitempty"`
 	Kind                ontoschema.FieldKind     `json:"kind"`
 	TypeName            string                   `json:"typeName"`
@@ -35,7 +37,8 @@ type RelationTarget struct {
 }
 
 type RelationAssessment struct {
-	Name          string                       `json:"name"`
+	Name string `json:"name"`
+	// Description is filled on read by DescribeAssessment and never stored.
 	Description   string                       `json:"description,omitempty"`
 	Kind          ontoschema.FieldKind         `json:"kind"`
 	TypeName      string                       `json:"typeName"`
@@ -94,6 +97,29 @@ func (a *NoteAssessment) Relation(name string) (RelationAssessment, bool) {
 		}
 	}
 	return RelationAssessment{}, false
+}
+
+// DescribeAssessment returns the assessment with each field's and relation's
+// description from schema. Stored assessments hold no documentation, so a
+// wording edit shows at once and rewrites nothing.
+func DescribeAssessment(schema *ontoschema.Schema, assessment NoteAssessment) NoteAssessment {
+	if schema == nil || schema.Types[assessment.ResolvedType] == nil {
+		return assessment
+	}
+	fields := schema.Types[assessment.ResolvedType].ByName
+	assessment.Fields = slices.Clone(assessment.Fields)
+	for i := range assessment.Fields {
+		if field := fields[assessment.Fields[i].Name]; field != nil {
+			assessment.Fields[i].Description = field.Description
+		}
+	}
+	assessment.Relations = slices.Clone(assessment.Relations)
+	for i := range assessment.Relations {
+		if field := fields[assessment.Relations[i].Name]; field != nil {
+			assessment.Relations[i].Description = field.Description
+		}
+	}
+	return assessment
 }
 
 // AssessmentHasIssues reports whether the note, any of its fields, or any of
