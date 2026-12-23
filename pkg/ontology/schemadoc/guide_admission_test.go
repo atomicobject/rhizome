@@ -31,7 +31,7 @@ func TestGuideAuthorsTheTypeSpellingSelectorsRequire(t *testing.T) {
 		{"selector excludes the alias", `matches:["raw AND NOT type:raw-transcript"]`, "", "RawTranscript"},
 		{"admission requires the alias", `paths:["raw/*.md"]`, `@admit(matches:["type:raw-transcript"])`, "raw-transcript"},
 		{"admission narrows the selectors", `matches:["type:transcript OR type:raw-transcript"]`, `@admit(matches:["type:transcript"])`, "transcript"},
-		{"selector ignores link brackets, YAML needs quotes", `matches:["type:Meeting"]`, "", "'[[Meeting]]'"},
+		{"selector ignores link brackets, YAML needs quotes", `matches:["type:Meeting"]`, "", `"[[Meeting]]"`},
 		{"selector accepts either alias", `matches:["type:raw-transcript OR type:transcript"]`, "", "raw-transcript"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

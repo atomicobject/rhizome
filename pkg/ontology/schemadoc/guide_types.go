@@ -4,9 +4,9 @@ import (
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"sort"
+	"strconv"
 	"strings"
-
-	"gopkg.in/yaml.v3"
+	"unicode"
 )
 
 type guideType struct {
@@ -37,12 +37,13 @@ type guideType struct {
 
 func authoredType(noteType *ontoschema.NoteType) string {
 	name := noteType.AuthoredTypeName()
-	// An alias such as [[Raw Transcript]] is a list or a comment without quotes.
-	quoted, err := yaml.Marshal(name)
-	if err != nil {
-		return name
+	// YAML reads an alias such as [[Raw Transcript]] or #raw as something else unless quoted.
+	if strings.ContainsFunc(name, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' && r != '_'
+	}) {
+		return strconv.Quote(name)
 	}
-	return strings.TrimSpace(string(quoted))
+	return name
 }
 
 func selectTypes(schema *ontoschema.Schema, requested []string) ([]string, []string, error) {
