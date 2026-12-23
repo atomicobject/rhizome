@@ -750,6 +750,7 @@ test('evolve refuses a batch whole, naming every problem, and writes nothing', a
     ['merge audiences', merge(LEFT, RIGHT), /cannot merge a client area into areas\/area-right\.md, a team area/, { files: { [RIGHT]: note('area-right', 'audience: team\n') } }],
     ['merge products', merge(LEFT, RIGHT), /which has different products/, { files: { [RIGHT]: note('area-right', 'products: [web]\n') } }],
     ['merge authored body', merge(LEFT, RIGHT), /content outside Summary and Findings/, { files: { [LEFT]: `${TREE[LEFT]}\n## Notes\n\nMine.\n` } }],
+    ['merge a pinned area', merge(LEFT, RIGHT), /a person pinned it to the map/, { files: { [LEFT]: note('area-left', 'concepts: ["[[concepts/c1]]"]\npin: {x: 0.2, y: 0.4}\n') } }],
     ['merge a linked area', merge(LEFT, RIGHT), /linked from docs\/plan\.md, docs\/z\.md; change those links/, { files: { 'docs/plan.md': 'See [[area-left|it]].\n', 'docs/z.md': '[it](../areas/area-left.md)\n', 'docs/no.md': 'area-left\n' } }],
     ['merge a dangling concept', merge(LEFT, RIGHT), /concept link \[\[concepts\/gone\]\] does not resolve/, { files: { [LEFT]: note('area-left', 'concepts: ["[[concepts/gone]]"]\n') } }],
     ['source-owned note', edit(LEFT, { title: 'x' }), /kb_source_owned: areas\/area-left\.md/, { files: { '.rhizome/source-ownership.yml': 'sources:\n  - owner: sync\n    reason: generated\n    paths:\n      - areas/area-left.md\n' } }],

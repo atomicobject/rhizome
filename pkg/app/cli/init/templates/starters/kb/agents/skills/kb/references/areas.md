@@ -27,7 +27,7 @@ Ingest, curation and the weekly task all run this pass, including on a KB with n
    - **Place** an unplaced Concept or domain tag in the area whose subject contains it. Use a second area only when the topic is genuinely part of both.
    - **Create** an area when two or more related topics fit no existing area, or one topic is clearly its own region. For a KB with no Areas, group what exists into a few broad regions and grow toward 5 to 6. Two well-supported regions beat six thin ones, and a KB with a single topic needs none yet.
    - **Split** an area by adding child areas and moving its Concepts into them when `proposals` calls it crowded or its topics no longer share one summary. **Merge** siblings that cover the same subject.
-   - Leave the rest alone. People navigate by this map, so never rename or regroup for wording or symmetry. Leave a one-off or logistical topic unplaced and say so.
+   - Leave the rest alone. People navigate by this map, so never rename or regroup for wording or symmetry. A topic with three or more claims always needs a home, or the weekly check keeps asking. Leave a thinner one-off unplaced and say so.
 3. Name areas for the subject in the KB's own vocabulary. An area over mostly restricted claims takes `"audience": "team"` when you create it. In a multi-product KB, set `products` on an area whose topics belong to one product. Never put a restricted fact in a title.
 4. Write the batch to a file outside the repository and apply it:
 
@@ -45,7 +45,7 @@ Ingest, curation and the weekly task all run this pass, including on a KB with n
    node .rhizome/modules/kb/scripts/areas.mjs evolve --input <file.json>
    ```
 
-   A path that does not exist creates that area. Fields you leave out stay as they are. The command checks the whole batch before writing, and refuses cycles, unknown Concepts, name collisions, product leaks and any change that would leave a placed topic without a home. Fix what `problems` names and run it again. Rerunning an applied batch changes nothing.
+   A path that does not exist creates that area. Fields you leave out stay as they are. The command checks the whole batch before writing, and refuses cycles, unknown Concepts, name collisions, product leaks, merging away a pinned or linked-to area, and any change that would leave a placed topic without a home. Fix what `problems` names and run it again. Rerunning an applied batch changes nothing.
 5. Run `rzm index`, then refresh the text of every path in the result's `refresh` list, in order (§5 steps 2–5, with `packet --area <path>`). `evolve` marks those areas due for a rewrite, so an interrupted run resumes from the next check.
 
 An Area note looks like this:

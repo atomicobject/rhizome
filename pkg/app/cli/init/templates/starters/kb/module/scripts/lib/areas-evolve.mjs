@@ -258,6 +258,7 @@ export async function planEvolve(root, gql, batch) {
     if (!a) continue;
     if (a.audience !== b.audience) bad(`${from}: cannot merge a ${a.audience} area into ${into}, a ${b.audience} area`);
     if (!sameSet(new Set(scopeOf(a.path, a.products).products), new Set(scopeOf(b.path, b.products).products))) bad(`${from}: cannot merge into ${into}, which has different products`);
+    if (a.file.fm.pin != null) bad(`${from}: a person pinned it to the map; merge the other way or ask them`);
     if (authoredBody(a)) bad(`${from}: has content outside Summary and Findings; move it before merging`);
     const linking = linkingNotes(realRoot, a, idx);
     if (linking.length) bad(`${from}: linked from ${linking.slice(0, 10).join(', ')}${linking.length > 10 ? ` and ${linking.length - 10} more` : ''}; change those links before merging`);
