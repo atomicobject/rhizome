@@ -6,7 +6,7 @@ aliases:
   - kb-abstraction-layer-and-vault-views
 summary: "Adds a maintained abstraction layer to the kb starter (region Area notes holding judgment only, with membership, rollups and staleness computed on read), an engine grouped-count read (`groupCounts`) so views get totals without downloading rows, a citation checker, audience filtering, a weekly scored maintenance task, and four views on one outline read: Atlas, Boards, Strata and Structure."
 spec-status: proposed
-last-updated: 2026-12-21
+last-updated: 2026-12-23
 ---
 
 # KB abstraction layer and vault views
@@ -18,7 +18,7 @@ People need to look across a whole knowledge base at several levels: the big pic
 This spec adds three things to the `kb` starter and one to the engine, following the council round 1 decisions ([[docs/design/vault-views/COUNCIL-R1|COUNCIL-R1.md]]):
 
 1. **Region Area notes** above concepts. An Area note holds only judgment: title, parent, linked concepts, domain tags, an agent-written summary, cited findings and `summarizedAt`. Membership, rollups, staleness and the "since this summary" delta are computed on read from the index, so stats are live even when the text is stale.
-2. **Upkeep by scripts, adjusted by agents.** A citation checker, audience filtering, and a weekly scheduled task whose model-free check scores areas so the agent rewrites only the top few. Ingest refreshes affected summaries immediately. Weekly review looks for patterns across ingestions. Neither pass rereads the whole KB.
+2. **Upkeep by scripts, adjusted by agents.** A citation checker, audience filtering, and a weekly scheduled task whose model-free check scores areas so the agent rewrites only the top few. Ingest evolves the Area structure and refreshes affected summaries immediately. Weekly review looks for patterns across ingestions. Neither pass rereads the whole KB.
 3. **Four views on one outline read.** Atlas and Boards (semantic), Strata and Structure (about the KB itself). They read area notes, small typed lists and grouped counts, and fetch rows only on demand.
 4. **An engine grouped-count read.** `groupCounts` returns counts grouped by indexed field values, links, neighbors, tags and date buckets, with the same filters as typed roots, so totals for 50,000 claims never require downloading 50,000 rows.
 
@@ -27,13 +27,13 @@ This spec adds three things to the `kb` starter and one to the engine, following
 - A person opens Atlas on a 50,000-claim KB and sees regions, cities (concepts) and terrain (confidence) with live counts, without any "capped" notice and without any view downloading every claim.
 - Every Area summary sits beside live, index-backed facts and a "summarized on DATE, N newer claims" badge.
 - Keeping areas current costs a bounded, configurable amount per week, scaled by what changed, not by KB size.
-- Structure (which areas exist, their parents, their concepts and tags) changes only with a person's approval. Agents rewrite summary and findings text only.
+- Structure (which areas exist, their parents, their concepts and tags) keeps up with the evidence without setup or approval. Agents create and evolve it during ingest, curation and weekly review, and report each change. A person can edit any area, and agents build around those edits (Drew, 2026-12-23).
 
 ## Non-Goals
 
 - A platform `Area` interface shared across starters. It waits for a second consumer.
 - A membership rule language, member fingerprints, cached rollups, per-item stored positions, or secondary-grouping entities. Lenses are group-bys on existing fields.
-- Automatic split or merge, and embedding clustering. Views show a computed "too big" flag instead.
+- Splitting or merging areas by rule or by embedding clustering. An agent judges structure from the evidence. Scripts only list candidates and validate the result.
 - Tours (comp 10) and Orbits (comp 07, a matters view).
 - Moving the existing KB views (Knowledge home, Concepts, Sources, Review) off `ORIENTATION_QUERY`. This spec adds the read that makes it possible; the migration is a follow-up.
 - A vault-wide download of every claim headline.
@@ -75,7 +75,7 @@ This spec adds three things to the `kb` starter and one to the engine, following
 - `Area` exposes `findings` as a section whose links to assertions are readable as `citedAssertions`. Those links are excluded from every membership input, so findings never feed membership.
 - Concept, MapOfContent, Matter and FeatureArea are unchanged.
 - `rzm init --restore kb` installs the ontology, scripts, task and views into an existing KB, and a KB without any Area notes keeps working: the new views show an empty state that explains how to add the first areas.
-- The kb skill documents Area notes, what agents may change (summary and findings text, `summarizedAt`, `rewrittenAt`, `patches`) and what needs a person (create, delete, rename, re-parent, change `concepts` or `domains`).
+- The kb skill documents Area notes, what agents may change (structure through `areas.mjs evolve`, summary and findings text through `areas.mjs apply`) and what needs a person (`pin`, and the `audience` of an existing area).
 
 ### US3 - Live stats beside a stale summary
 
@@ -88,7 +88,7 @@ This spec adds three things to the `kb` starter and one to the engine, following
 - The outline computes, per area and from grouped counts: member total (distinct), counts by `kind` and `confidence`, open risks (kind `risk` whose `status` the shared `isOpen` rule in `lib/kinds.ts` keeps open) and decisions (by `kind`), claims per display home, claims per month, related areas (shared members), and unfiled claims (members of no area).
 - "Since this summary" per area: new member claims created after `summarizedAt`, cited assertions edited after `summarizedAt` (by `updatedAt`) or superseded or withdrawn since, and sources newly contributing member claims.
 - A view always pairs an area's summary with these facts and a badge such as "Summarized Dec 6, 214 newer claims". An area with no summary shows the facts and "Not summarized yet".
-- An area whose distinct members exceed 1,500, or whose direct concepts exceed 12, shows a computed "too big" flag. No split happens automatically.
+- An area whose distinct members exceed 1,500, or whose direct concepts exceed 12, shows a computed "too big" flag. Views never split it.
 - The same logic runs as a code-mode read (`areas` in `module/scripts/reads/`) for agents, from one shared pure module, so views and scripts agree.
 
 ### US4 - Findings stay supported
@@ -111,15 +111,18 @@ This spec adds three things to the `kb` starter and one to the engine, following
 
 #### Acceptance Criteria
 
-- The starter ships `module/tasks/areas.yml` (`every: 7d`, `scope: team`). Its `check` runs `areas.mjs check`, which reads only the index and exits with "nothing to do" when no area scores above the threshold.
+- The starter ships `module/tasks/areas.yml` (`every: 7d`, `scope: team`). Its `check` runs `areas.mjs check`, which reads only the index and reports nothing to do when no area scores above the threshold and no established topic lacks an area. A topic is a Concept or `domain/*` tag, and it is established at 3 claims. A KB with no Areas needs work once it has two established topics. Crowded or overlapping areas alone never start a run, so a structure an agent chose to keep does not cost a run every week.
 - The score per area combines: citation rot (any failing finding is a hard trigger), churn since `summarizedAt` relative to size, `patches` since `rewrittenAt`, unfiled pressure, sibling overlap, and missing summaries, weighted by visibility (top-level areas weigh more). The check prints the ranked list with each signal.
 - `areas.mjs packet --top <K>` (default 5, configurable in the task) emits one bounded packet per selected area: the live stats, the current text, failing findings, up to 30 member claims (headline, prose excerpt, kind, confidence, `validFrom`, id; new or changed claims first for a patch, a sample across concepts, domains and kinds for a rewrite; never superseded or withdrawn), and for parents the child summaries. Each packet stays under about 4,000 tokens. Semantic misfit (share of `semantic:` hits for the summary that are members) is added when semantic search is available, and skipped otherwise.
 - Text refreshes run bottom-up: leaves before parents, parents from child summaries. After 4 patches, or for one rotating quiet area per run, an area is rewritten from primary evidence and `rewrittenAt` is set.
-- Structure proposals (too big, overlap, unfiled clusters) are written to the run report top-down for a person. The task never creates, deletes or re-parents areas.
+- `areas.mjs structure` prints one bounded packet for judging structure: the tree, the Concepts and domain tags in no area with their claim counts, unfiled totals, and crowded or overlapping areas. It works on a KB with no Areas.
+- `areas.mjs evolve` applies one batch that creates, updates or merges areas. It checks the resulting hierarchy before writing anything and refuses cycles, unknown Concepts, file names shared with a Concept, product leaks, source-owned notes, changes to `pin` or an existing `audience`, a client area over only restricted claims, and any batch that leaves a placed topic without an area. Reapplying a batch writes nothing. Ids stay stable across retitling and re-parenting.
+- `evolve` marks each summarized area whose membership inputs changed as due for a rewrite and returns the areas to refresh, leaves first, so an interrupted run resumes from the next check.
+- Every ingest and standalone curation, and the weekly task, evolve the structure before refreshing text, without asking for approval, then report the areas created, changed or merged and the topics left unplaced. The first ingest into a KB with no Areas creates them when the evidence supports at least two topics. Preview and read-only requests change nothing.
 - `areas.mjs apply` writes an agent's new summary and findings to the note, sets `summarizedAt` and `patches`, and refuses text whose findings fail `verify`.
 - `kb-graph.mjs apply` reports which areas each applied batch touched, as a starting point for ingest. The coordinator also accounts for old and new assertion membership and parent areas.
 - A request to ingest includes parallel read-only extraction for substantial transcripts where available, one coordinator for writes, evidence-based curation, and immediate verification of affected Neighborhoods and Areas, leaves first. Weekly ranking never limits this pass. Report blocked refreshes as incomplete and skip unchanged writes on replay.
-- Weekly maintenance compares sources across ingestions, revisits accumulated patches and proposes structural improvements for human review.
+- Weekly maintenance compares sources across ingestions, revisits accumulated patches and improves the Area structure across the whole KB.
 - The KB skill and its four shortcuts share the same workflows for ingest, curation, read-only next steps and grounded briefs.
 
 ### US6 - Atlas
@@ -227,6 +230,7 @@ This spec adds three things to the `kb` starter and one to the engine, following
 - The grouped-count read lands in this effort, because the KB views' single `first: 5000` read caps around month 6 at SalesBridge's rate, and paging does not make counting cheap (council round 1, revised decision).
 - Refresh budget: weekly, top 5 by default, bounded packets (council round 1).
 - Region level: about 5 to 6 Area notes, each linking concepts and naming `domain/*` tags (council round 1).
+- Agents own Area structure and evolve it as part of ingest, replacing council round 1's rule that structure changes need a person (Drew, 2026-12-23). `pin` and an existing area's `audience` stay with a person, because one is a layout choice and the other controls disclosure.
 - Views in scope: Atlas, Boards, Strata, Structure. Orbits and Tours are out (Drew, 2026-12-06).
 
 ## Open questions

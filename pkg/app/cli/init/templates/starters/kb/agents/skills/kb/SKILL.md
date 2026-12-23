@@ -80,14 +80,14 @@ For other goals, load the matching reference.
 | Migrate an existing `ao-kb` repository or legacy `_model/*.yaml` files cleanly into `kb` | `references/migrate.md` |
 | Answer cross-layer questions across evidence, workflows, data, rules, and code, including who owes what (open and overdue follow-ups, §6). Use §0 for orientation or §1 for more complex traces | `references/inquire.md` |
 | Recommend what to do next in this KB (read-only) | `references/next.md` |
-| Ingest a transcript, interview, export, document or inbox. Include parallel extraction where available, evidence-backed curation and immediate Neighborhood and Area refresh in the same run | `references/ingest.md` |
+| Ingest a transcript, interview, export, document or inbox. Include parallel extraction where available, evidence-backed curation, and immediate Area creation, restructuring and summary refresh in the same run | `references/ingest.md` |
 | Author or update `KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck` | `references/model.md` |
 | Compare competing options, falsifiers, and open tensions before deciding | `references/hypothesize.md` |
 | Steer execution ("steer our next slice"): capture/resolve risks, frame opportunities, pick a definition strategy, or draft human-curated escalations | `references/steer.md` |
 | Extend the ontology (Tier 1 zero-SDL / Tier 2 10-line SDL) or progressive-disclosure UX | `references/extend.md` |
 | Audit this KB: run deterministic checks + isolated Agent-as-Judge verification (`SOUND`/`THIN_ICE`/`CONTESTED`/`ABSTAIN_TRUNCATED`) | `references/challenge.md` |
 | Resolve tensions, close follow-ups, supersede stale claims, apply assertion triage batches, refresh indexes, audit product scope | `references/curate.md` |
-| Read or maintain Area notes (the regions above concepts): live area facts, summary and findings refresh, citation checks, what needs a person | `references/areas.md` |
+| Read, create, reorganize or refresh Area notes (the regions above concepts): live area facts, structure changes, summaries and citation checks | `references/areas.md` |
 | Read or maintain Neighborhood notes (topical quarters inside dense concepts): split proposals, attachment, summary refresh, verification; read-only unfiled and hygiene triage reports | `references/neighborhoods.md` |
 | Write grounded stakeholder briefs, migration specs, or decision memos (`Artifact`) | `references/brief.md` |
 | Coordinate parallel subagents, fast vs frontier model roles, and stop rules | `references/orchestration.md` |

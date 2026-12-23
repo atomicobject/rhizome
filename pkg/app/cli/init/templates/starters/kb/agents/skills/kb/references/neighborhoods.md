@@ -12,7 +12,7 @@ A Neighborhood note lives at `neighborhoods/<concept-slug>/<slug>.md` and holds 
 | Append unassigned claims to accepted neighborhoods, prune stale member ids, `membershipUpdatedAt` | Agents, only through `neighborhoods.mjs attach --apply` |
 | Initial split of a Concept, new, deleted, renamed, merged, or re-homed neighborhoods; `concept`, `audience`, `id` | A person. Agents run `propose-split --out <file>` and hand the proposal over; `propose-split --apply --from <file>` writes it only after a person approves |
 
-Proposals for a person: a Concept whose unassigned pool reaches 6 or more claims ("new neighborhood proposal"), any neighborhood flagged `tooBig` (more than 35 eligible members; v1 never splits recursively), and new Concepts or Areas from `triage.mjs unfiled`.
+Proposals for a person: a Concept whose unassigned pool reaches 6 or more claims ("new neighborhood proposal"), any neighborhood flagged `tooBig` (more than 35 eligible members; v1 never splits recursively), and new Concepts from `triage.mjs unfiled`. Agents apply its Area suggestions themselves through `references/areas.md` §3.
 
 ## 2. Membership and Identity
 

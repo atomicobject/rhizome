@@ -1,6 +1,6 @@
 # Areas: the Regions Above Concepts
 
-Use this reference to read, author, or maintain `Area` notes: the 5 to 6 regions (and their sub-areas) that sit above concepts so people can see the whole KB at several levels (SPEC-0145).
+Use this reference to read, create, evolve, or refresh `Area` notes: the 5 to 6 regions (and their sub-areas) that sit above concepts so people can see the whole KB at several levels (SPEC-0145).
 
 An Area note holds **judgment only**: its title, parent, concepts, domain tags, an agent-written summary, cited findings, and three stamps. Everything else (members, counts, staleness, "since this summary") is computed live from the index on every read, so numbers never wait for a maintenance run and nothing derived is ever written to a note.
 
@@ -9,17 +9,46 @@ An Area note holds **judgment only**: its title, parent, concepts, domain tags, 
 | Change | Who |
 | --- | --- |
 | `## Summary` and `## Findings` text, `summarizedAt`, `rewrittenAt`, `patches` | Agents, only through `areas.mjs apply` |
-| Create, delete, rename, or re-parent an area; change `concepts`, `domains`, `pin`, or `audience` | A person. Agents propose these and never make them |
+| Create, retitle, re-parent, split, or merge areas; change `concepts`, `domains`, or `products` | Agents, only through `areas.mjs evolve` (§3), without asking first. Report every structural change afterward |
+| `pin`, and the `audience` of an existing area | A person. Change these only when asked |
 
-Split, merge, and new-area ideas (too big, sibling overlap, unfiled claims) go in your report as proposals for a person.
+A person may edit any Area note directly. Treat their structure as a decision: build around it, and undo it only when they ask.
 
 ## 2. Membership
 
 An assertion is a member of an area when it links or is linked by one of the area's `concepts` (either direction), or carries one of its `domains` tags exactly (frontmatter `tags:` on the assertion). An area counts its own members plus all its descendants' members, each record once. Membership is many-to-many: there is no primary area. A view that draws a record once uses its display home, the deepest area containing it (ties go to the lowest area id). Links in `## Findings` never count toward membership.
 
-## 3. Authoring an Area (a person's job, or an agent at a person's request)
+## 3. Create and Evolve the Structure (mutation gate)
 
-Name the file by its id, `areas/area-<slug>.md` (sub-areas may sit in folders, such as `areas/system/area-billing.md`). Never give an area note the same file name as a concept: a shared name makes every `[[slug]]` link ambiguous, and claims linking that concept silently drop out of membership. Link concepts by path.
+Ingest, curation and the weekly task all run this pass, including on a KB with no Areas yet. Skip it when asked only to read, preview or review.
+
+1. Run `rzm index`, then `node .rhizome/modules/kb/scripts/areas.mjs structure`. It prints the current tree, the `unplaced` Concepts and domain tags with their claim counts, the `unfiled` total, and `proposals` for crowded or overlapping areas.
+2. Decide the smallest change that gives every durable topic a home:
+   - **Place** an unplaced Concept or domain tag in the area whose subject contains it. Use a second area only when the topic is genuinely part of both.
+   - **Create** an area when two or more related topics fit no existing area, or one topic is clearly its own region. For a KB with no Areas, group what exists into a few broad regions and grow toward 5 to 6. Two well-supported regions beat six thin ones, and a KB with a single topic needs none yet.
+   - **Split** an area by adding child areas and moving its Concepts into them when `proposals` calls it crowded or its topics no longer share one summary. **Merge** siblings that cover the same subject.
+   - Leave the rest alone. People navigate by this map, so never rename or regroup for wording or symmetry. Leave a one-off or logistical topic unplaced and say so.
+3. Name areas for the subject in the KB's own vocabulary. An area over mostly restricted claims takes `"audience": "team"` when you create it. In a multi-product KB, set `products` on an area whose topics belong to one product. Never put a restricted fact in a title.
+4. Write the batch to a file outside the repository and apply it:
+
+   ```json
+   {
+     "areas": [
+       {"area": "areas/area-billing.md", "title": "Billing", "parent": "areas/area-system.md", "addConcepts": ["concepts/invoicing.md"], "addDomains": ["domain/billing"]},
+       {"area": "areas/area-system.md", "removeConcepts": ["concepts/invoicing.md"]}
+     ],
+     "merge": [{"from": "areas/area-payments.md", "into": "areas/area-billing.md"}]
+   }
+   ```
+
+   ```bash
+   node .rhizome/modules/kb/scripts/areas.mjs evolve --input <file.json>
+   ```
+
+   A path that does not exist creates that area. Fields you leave out stay as they are. The command checks the whole batch before writing, and refuses cycles, unknown Concepts, name collisions, product leaks and any change that would leave a placed topic without a home. Fix what `problems` names and run it again. Rerunning an applied batch changes nothing.
+5. Run `rzm index`, then refresh the text of every path in the result's `refresh` list, in order (§5 steps 2–5, with `packet --area <path>`). `evolve` marks those areas due for a rewrite, so an interrupted run resumes from the next check.
+
+An Area note looks like this:
 
 ```markdown
 ---
@@ -36,7 +65,7 @@ pin: {x: 0.2, y: 0.4}                 # optional, top-level areas only
 ## Findings
 ```
 
-Leave `## Summary` and `## Findings` empty: the weekly task fills them. Areas above about 1,500 members or 12 direct concepts show a "too big" flag; a person decides whether to split them. A KB without `areas/` keeps working, and the area views explain how to add the first ones.
+When a person writes one by hand, name the file by its id, `areas/area-<slug>.md` (sub-areas may sit in folders, such as `areas/system/area-billing.md`). Never give it the same file name as a concept: a shared name makes every `[[slug]]` link ambiguous, and claims linking that concept silently drop out of membership. Link concepts by path.
 
 ## 4. Read Live Area Facts (fast, read-only)
 
@@ -51,7 +80,7 @@ The second form adds kind, confidence, and period breakdowns, related areas, the
 
 ## 5. Maintain Area Text (mutation and audit gate)
 
-The weekly `kb/areas` task (team scope, `every: 7d`) runs `areas.mjs check` for free and only starts an agent when an area scores at or above the threshold. Its prompt follows these steps, which also work by hand:
+The weekly `kb/areas` task (team scope, `every: 7d`) runs `areas.mjs check` for free and only starts an agent when an area scores at or above the threshold or an established topic has no area. Its prompt runs §3 and then these steps, which also work by hand:
 
 1. `node .rhizome/modules/kb/scripts/areas.mjs check` prints `{needed, summary, context}` with every area ranked and each signal: citation rot (a failing finding, a hard trigger), missing summary, churn since `summarizedAt` relative to size, `patches` since the last rewrite, unfiled pressure, and sibling overlap, weighted toward top-level areas.
 2. `node .rhizome/modules/kb/scripts/areas.mjs packet --top 5` emits one bounded packet (under about 4,000 tokens) per area to refresh. Every area with no summary is included regardless of `--top`, which caps only already-summarized areas. The top-level `selected` array is the run's order, **leaves first**, and `packets` follows it. Each packet holds live stats, current text, failing findings, up to 30 member claims (headline, an `excerpt` of the prose, `kind`, `confidence`, `validFrom`, id), child summaries for a parent, and `semanticMisfit` when semantic search works. `--area <path>` packets one area. Restricted claims are left out of `client` packets, and superseded or withdrawn claims out of every packet.
@@ -72,9 +101,10 @@ The weekly `kb/areas` task (team scope, `every: 7d`) runs `areas.mjs check` for 
 
 ## 6. After Ingest
 
-Refresh affected Areas now, even when the weekly check says nothing is due. Weekly review revisits accumulated patches and looks across sources for patterns, contradictions and structural improvements.
+Evolve the structure and refresh affected Areas now, even when the weekly check says nothing is due. This includes the first ingest into a KB with no Areas. Weekly review revisits accumulated patches and looks across sources for patterns, contradictions and structural improvements.
 
-1. Build one list of paths from every batch's `touchedAreas` and the assertions' former and current membership (§2). Include all parents and deduplicate. In a bounded inline code-mode read, query just the affected assertions' `memberConcepts { path }` and `tags`. Match these against Area `concepts { path }` and `domains`, then follow `parent { path }`. Keep only in-scope paths. Never infer coverage from a missing or empty batch hint.
-2. Work leaves first. Run `node .rhizome/modules/kb/scripts/areas.mjs packet --area <path>` for each, with a fresh index after child writes. Follow §5 steps 3–4. Use the packet's mode. Revise the summary and findings wherever the evidence changes them, even when the new claim was already attached. Use only audience-safe evidence, including visible children. Never carry restricted material from the transcript or a team child into client text.
-3. Reuse still-supported findings. If a packet omits an affected assertion, check its current membership, status and sensitivity before relying on it. Use fewer findings when the evidence is thin. With no eligible citations, report the gap instead of stamping a refresh. Skip identical text only if verification is clean and the summary is current.
-4. Run `rzm index` after writes and `node .rhizome/modules/kb/scripts/areas.mjs verify --area <path>` for each target. Fix failed citations before reporting completion. Report missing structure as proposals (§1).
+1. Run §3 once for the whole ingest, after its claims are indexed. Start with the Concepts and domain tags the new evidence touched, and place whatever it left without a home. Restructure existing areas only where this evidence calls for it.
+2. Build one list of paths from §3's `refresh`, every batch's `touchedAreas` and the assertions' former and current membership (§2). Include all parents and deduplicate. In a bounded inline code-mode read, query just the affected assertions' `memberConcepts { path }` and `tags`. Match these against Area `concepts { path }` and `domains`, then follow `parent { path }`. Keep only in-scope paths. Never infer coverage from a missing or empty batch hint.
+3. Work leaves first. Run `node .rhizome/modules/kb/scripts/areas.mjs packet --area <path>` for each, with a fresh index after child writes. Follow §5 steps 3–4. Use the packet's mode. Revise the summary and findings wherever the evidence changes them, even when the new claim was already attached. Use only audience-safe evidence, including visible children. Never carry restricted material from the transcript or a team child into client text.
+4. Reuse still-supported findings. If a packet omits an affected assertion, check its current membership, status and sensitivity before relying on it. Use fewer findings when the evidence is thin. With no eligible citations, report the gap instead of stamping a refresh. Skip identical text only if verification is clean and the summary is current.
+5. Run `rzm index` after writes and `node .rhizome/modules/kb/scripts/areas.mjs verify --area <path>` for each target. Fix failed citations before reporting completion. Report the areas you created, changed or merged and why, plus any topic you left unplaced.

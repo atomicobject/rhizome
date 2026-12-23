@@ -27,9 +27,9 @@ This spec adds four tightly scoped capabilities, grounded in `SPEC-0145` ([[docs
 
 ## Relationship to `SPEC-0145`
 
-- **Preserved:** `Area` structure above `Concept` remains human-approved; `Concept` schema and prose stay untouched (no generated findings written into `Concept` notes, avoiding bidirectional `memberConcepts` feedback loops); no derived data (counts, centroids, layout positions) is committed to Git; global world outline cost at 50,000 claims stays unchanged.
+- **Preserved:** `Area` structure above `Concept` follows `SPEC-0145` (agents evolve it since 2026-12-23); `Concept` schema and prose stay untouched (no generated findings written into `Concept` notes, avoiding bidirectional `memberConcepts` feedback loops); no derived data (counts, centroids, layout positions) is committed to Git; global world outline cost at 50,000 claims stays unchanged.
 - **Explicit adjustment to `SPEC-0145` Non-Goals and US6:**
-  - `SPEC-0145` deferred embedding clustering and sub-city structure. `SPEC-0146` introduces bounded stored-vector reads and depth-1 `Neighborhood` notes under dense `Concept`s. Initial splits and new Concept/Area creations still require a person's approval (honoring `vault-views/COUNCIL-R1.md` item 6); only incremental attachment of newly arriving assertions to already-accepted neighborhoods may run automatically.
+  - `SPEC-0145` deferred embedding clustering and sub-city structure. `SPEC-0146` introduces bounded stored-vector reads and depth-1 `Neighborhood` notes under dense `Concept`s. Initial splits and new Concepts still require a person's approval (honoring `vault-views/COUNCIL-R1.md` item 6); only incremental attachment of newly arriving assertions to already-accepted neighborhoods may run automatically.
   - `SPEC-0145` US6 places a city's claims in kind-ordered sectors. When a `Concept` has accepted `Neighborhood` notes and is rendered undotted/unsampled within `DOT_CAP`, `SPEC-0146` US4 switches default city sectors to Neighborhoods (keeping `kind` on each mark's glyph) and preserves the original kind-sector layout as a lens toggle.
 
 ## Goals
