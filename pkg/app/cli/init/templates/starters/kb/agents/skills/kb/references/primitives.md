@@ -30,6 +30,11 @@ Run with `rzm agent code execute [--session-id <id>] --input '<json>' < .rhizome
 - `areas.js` — live Area facts: members, breakdowns, "since this summary" delta, failing findings, and maintenance scores (`areas.md`).
 - `neighborhoods.js` — one dense Concept's neighborhood summaries, compact findings (`ok`, `citationCount`; pass `"includeCitations": true` for full citation objects), freshness flags, and live unassigned pool (`{"concept": "concepts/<slug>.md"}`; `neighborhoods.md`).
 
+For internal Concept review in a single-product KB, see `concepts.md`.
+
+- `concept-overlaps.js` finds shared names and claims. `evidence-reconcile.js` traces selected IDs to supporting and competing accounts.
+- `concept-snapshot.js` records memberships and selected fields. `concept-verify.js` checks the approved changes and lists summaries to revisit.
+
 ## Maintenance Actions & CLI
 
 - `rzm kb kb-graph` / `node .rhizome/modules/kb/scripts/kb-graph.mjs`: `apply`, `link`, `cite` (read-only), `supersede`, `audit` (`--verify-quotes`, `--packet`, `--packet-only`, `--emit-judge-packet <path>`), `query`, `traverse`.

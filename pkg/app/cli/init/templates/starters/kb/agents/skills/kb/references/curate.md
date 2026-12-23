@@ -8,6 +8,10 @@ Use this reference to keep the hybrid Knowledge Base healthy over time without d
 
 **Standalone curation.** For "curate the KB", use the requested scope or the active KB. Inspect open follow-ups, tensions, supersessions and filing gaps. Use §5 for broader triage when available. Apply supported repairs under the same evidence rules, verify, then evolve the Area structure and refresh affected summaries using `references/neighborhoods.md` §7 and `references/areas.md` §§3 and 6. Report changes and outstanding decisions. For a review-only request, report proposals without edits.
 
+### Concept review
+
+During either pass, look for names used interchangeably, different things sharing a name, and exceptions that the current definition cannot explain. In the requested scope, inspect overlapping definitions and shared claims even when everything is already filed. For routine corroboration, reuse the match and its origin trail. For a new abstraction, disputed identity or proposed change, follow [Review Concept boundaries](concepts.md) before editing. In a one-product team KB, `concept-overlaps.js` lists leads for up to 20 Concepts or a proposed name, `evidence-reconcile.js` checks up to 12 records against their words and whatever opposes them, and `concept-snapshot.js` with `concept-verify.js` compares links before and after. Run them from `.rhizome/modules/kb/scripts/reads/` as `rzm agent code execute --input '<json>' < <script>`. They propose nothing and write nothing. After refresh, check that the resulting accounts preserve the distinction.
+
 ## 1. Resolve Open Tensions Cleanly
 
 Never delete an open `KbClaim(kind: "tension")` once resolved. Close it with traceable lineage:
@@ -28,8 +32,8 @@ Never delete an open `KbClaim(kind: "tension")` once resolved. Close it with tra
 
 A `KbClaim(kind: "follow-up")` closes the same way, and only on evidence. After every ingest, list the open follow-ups (`references/inquire.md` §6) and check each against the new sources:
 
-1. Find the passage that shows the action done or explicitly dropped (dated on or after the follow-up's `validFrom`; a restated plan does not count) and the assertion or claim that cites it, writing that assertion first if none exists.
-2. Link the evidence first, so an interrupted close leaves an open follow-up that the next sweep finds already linked, never a closed one with no evidence:
+1. Find a report of completion or explicit withdrawal dated on or after `validFrom`. A restated plan is insufficient. If an undated annotation says “done”, preserve that report as an Assertion and flag the missing date. Do not use the original meeting date or filing time to date a later annotation. Without dated closing evidence, stop here for this follow-up.
+2. Reuse or write the claim or Assertion citing the passage. Link it first, so an interrupted close leaves an open follow-up that the next sweep finds already linked, never a closed one with no evidence:
    ```bash
    node .rhizome/modules/kb/scripts/kb-graph.mjs link \
      --file model/delivery/follow-ups.yaml \
