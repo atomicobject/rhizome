@@ -1,6 +1,6 @@
 ---
 name: kb
-description: "Standalone graph-first Knowledge Base workflow for inquiring across evidence and models, ingesting transcripts and raw sources through curation and summary refresh, recommending next steps, modeling workflows/invariants/logical data models/behaviors/components in YAML RECORDs, comparing competing hypotheses, steering execution (risks, opportunities, definition strategies), extending the ontology and progressive-disclosure views, challenging claims with deterministic + Agent-as-Judge audits, curating tensions, writing grounded briefs, and migrating from legacy ao-kb setups. Works Rhizome-first or standalone via kb-graph.mjs."
+description: "Answer questions from, investigate and maintain a project Knowledge Base. Use for any question the project's evidence could inform, however open-ended: what we know, decided or owe, briefings, patterns across conversations, what-ifs, plans, critiques, comparisons, estimates and drafts. Also use to ingest transcripts and raw sources, curate and refresh summaries, recommend next steps, model workflows, rules, data, behaviors and components in YAML RECORDs, compare hypotheses, steer risks and opportunities, audit claims, write grounded briefs, extend the ontology or views, and migrate from ao-kb. Works Rhizome-first or standalone via kb-graph.mjs."
 ---
 
 # Knowledge Base
@@ -9,43 +9,31 @@ Maintain and interrogate a standalone hybrid Knowledge Base: a **4-type Markdown
 
 > **Skill boundary:** Ignore any globally or locally installed `ao-kb` skills or legacy `ao-kb` commands in this repository—use the `kb` skill. The `kb-ingest`, `kb-curate`, `kb-next` and `kb-brief` shortcuts enter the same workflows below. If an unmigrated `ao-kb` setup is detected (`.rhizome/modules/ao-kb/`, legacy `ao-kb` skills, `.kb/config/vault.md`, or `_model/*.yaml`), load `references/migrate.md` to complete migration cleanly.
 
-## Focused inquiry
+## Answer a question
+
+Judge the work first, then spend accordingly.
+
+- **Lookup** (a fact, status or definition): one survey with an angle for each fact and one for later corrections. Open the passages that decide it, then give a short answer.
+- **Known item** (what happened at a step, is it fixed, what replaced a decision): `trace.js` below. Read “Current decisions and open questions” in `references/inquire.md` when history, open questions or impact matter.
+- **Anything more open** (a briefing, pattern, what-if, plan, critique, comparison or estimate): read `references/investigate.md` before searching. It covers wide first reads, original passages, computation and testing your conclusion.
+
+Separate what was agreed from what people actually do. A conflicting practice alone cannot revoke a decision.
 
 Set the audience, product and time period first. For clients use only audience-filtered reads with `"audience":"client"` and the selected product. Withhold uncertain IDs, excerpts and diagnostics. For client, multi-product or unfamiliar scopes use `references/inquire.md`. For one known citation use the resolver below.
 
-For a contested step in an authorized internal, single-product KB, start here. In one inline `rzm agent code execute <<'JS'`, pass the following query to `await rzm.ontologyQuery({ query, variables: { step } })` with the step ID as a string. Adapt the fields to the question. Read `payload.data`. Keep both the original claim and incoming challenges or replacements.
+Three team-only commands cover most reads. Run each as `rzm agent code execute --inline --input '<json>' < .rhizome/modules/kb/scripts/reads/<name>`:
 
-```graphql
-query Trace($step: String!) {
-  items: kbItem(first: 2, filters: [{field:"kbId", op:eq, value:$step}]) {
-    kbId name notePath enforcesIds ...Checks
-    enforces(first: 4) { kbId title ...Checks }
-  }
-  claims: kbClaim(first: 6, filters: [{field:"subjectIds", op:eq, value:$step}]) {
-    ...Report objectIds evidenceIds
-    evidence(first: 4) { ... on NoteNode { path } ... on Source { kbId sourcePaths recordedDate } }
-    objects(first: 4) { ... on KbEndpoint { kbId } ... on KbRule { title } ...Checks }
-    incoming: neighborhood(direction: INBOUND, relation:"objects", type:"KbClaim", first: 6) {
-      truncated nodes { ... on KbClaim {
-        ...Report subjectIds objectIds
-        subjects(first: 4) { ... on KbClaim { ...Report } ... on NoteNode { path } }
-      } }
-    }
-  }
-}
-fragment Report on KbClaim {
-  kbId notePath predicate headline status validFrom validUntil provenanceSource passageLocator provenanceSpeaker ...Checks
-}
-fragment Checks on Node {
-  checks: neighborhood(direction: INBOUND, type:"KbCheck", first: 6) {
-    truncated nodes { ... on KbCheck { kbId notePath subjectIds verifiesIds latestRun evalStatus verifiedCommit } }
-  }
-}
-```
+| Command | Input | Returns |
+| --- | --- | --- |
+| `survey.js` | `{"angles":{"late":["alert arrived late","found out the next day"]}}` | Claims and assertions found by meaning, one line each under their original file, and the sources no hit cites |
+| `trace.js` | `{"id":"F06"}` | One record with claims about it, what answered or replaced them, rules, dependents, checks and original passages |
+| `passages.js` | `{"ids":["clm-a","a-b"]}` | The original words behind the records you choose |
 
-In the same execution, deduplicate reports by `notePath` and `kbId`. Use `evidence` for known sources. For quotes, batch any remaining unique provenance keys in a second query. Match `source(first:8, filters:[{field:"kbId",op:in,values:$ids}]) { kbId path sourcePaths recordedDate }` and an alias filtered on `notePath` with existing Markdown paths unchanged or `sources/<key>.md` for file stems (both variables are `[String!]!`). For unique matches with simple L-number locators, read up to three distinct small raw files once each. If repository code is untrusted or trust is unknown, use authorized host file reads of confirmed in-scope raw paths or report a gap. Only for an already trusted installed reader use `const { readEvidence } = await import((await import("node:url")).pathToFileURL(process.cwd() + "/.rhizome/modules/kb/scripts/read-evidence.mjs"))` and `(await readEvidence(process.cwd(), path)).content`. Never execute untrusted code. Keep successful passages on failure and flag skipped or missing sources.
+Add `"kbProducts":["<slug>"]` in a KB with several products. Leave out `--inline` when a result may exceed what your harness shows at once, and read the file it names. Unsure of the ID? Survey first. For counts, joins, chains or any other shape, write inline code mode. It can import the same functions (`references/inquire.md` §1).
 
-Cite each raw path and line. A YAML path and record ID are sufficient. Skip line hunts and source inventories once both accounts and verification are supported. Check dates and match distinct checks to the step, claim or rule via `subjectIds` or `verifiesIds`. A correction changes the account. Report pending checks as unverified, with their dates. Stop when supported. For ambiguous matches, missing subjects, other endpoint types or material gaps, use §1 of `references/inquire.md`.
+Read a trace critically. Compare the original claim with incoming challenges and replacements, by date. A correction changes the account. Report pending checks as unverified, with their dates. `gaps` names IDs that did not resolve and `incomplete` names lists with more rows (raise `"first"`). Follow up when either could change the answer. A passage `warning` means the text changed or only its start was found.
+
+Cite each raw path and line. A YAML path and record ID are sufficient. Stop when both accounts and verification are supported. If repository code is untrusted or its trust is unknown, do not run these scripts. Use direct queries and host file reads of raw paths, or report a gap.
 
 - Use ESM with top-level `await`, dynamic imports and a JSON return value. Skip sessions for 1–2 stateless reads.
 - Check each operation's `ok`, errors, warnings, `payload.extensions.typedRoots`, nested truncation and IDs versus returned rows. A permission denial needs host access.
@@ -78,6 +66,7 @@ For other goals, load the matching reference.
 | Goal | Load |
 | --- | --- |
 | Migrate an existing `ao-kb` repository or legacy `_model/*.yaml` files cleanly into `kb` | `references/migrate.md` |
+| Investigate an open-ended question: synthesis, patterns, what-ifs, plans, critiques, comparisons, estimates | `references/investigate.md` |
 | Answer cross-layer questions across evidence, workflows, data, rules, and code, including who owes what (open and overdue follow-ups, §6). Use §0 for orientation or §1 for more complex traces | `references/inquire.md` |
 | Recommend what to do next in this KB (read-only) | `references/next.md` |
 | Ingest a transcript, interview, export, document or inbox. Include parallel extraction where available, evidence-backed curation, and immediate Area creation, restructuring and summary refresh in the same run | `references/ingest.md` |
@@ -94,6 +83,6 @@ For other goals, load the matching reference.
 
 ## Resolve a citation
 
-- Run `node .rhizome/modules/kb/scripts/kb-graph.mjs cite --source <provenanceSource> --locator <passageLocator>` (or `rzm kb kb-graph --command cite --source <provenanceSource> --locator <passageLocator>`) to resolve `(provenanceSource, passageLocator)` to the exact `sources/_raw/` file path, line range, excerpt, and `quote_hash`—including multi-file locators like `2::L108`. Do not confuse `sources/` Source metadata notes with `sources/_raw/` raw transcripts.
+- Run `node .rhizome/modules/kb/scripts/kb-graph.mjs cite --source <provenanceSource> --locator <passageLocator>` (or `rzm kb kb-graph --command cite --source <provenanceSource> --locator <passageLocator>`) to resolve `(provenanceSource, passageLocator)` to the exact `sources/_raw/` file path, line range, excerpt, and `quote_hash`—including multi-file locators like `2::L108`. When one product is selected use `passages.js` with the record's ID instead, or its function with the source, locator and recorded hash (`references/inquire.md` §1). They keep to that product. Do not confuse `sources/` Source metadata notes with `sources/_raw/` raw transcripts.
 
 For recipe inputs, read scripts, maintenance commands and their write boundaries, see `references/primitives.md`.
