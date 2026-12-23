@@ -59,3 +59,45 @@ func (s *Schema) TypesDeclaredAs(authored string) []string {
 	sort.Strings(out)
 	return out
 }
+
+// RequiredDeclaredType returns the alias a new note must declare because every
+// selector tests `type:` for one, or "" when the type's own name can match.
+func (t *NoteType) RequiredDeclaredType() string {
+	required := ""
+	for _, matcher := range t.Matchers {
+		alias := requiredAlias(matcher.Expression, t.DeclaredTypes)
+		if alias == "" {
+			return ""
+		}
+		if required == "" {
+			required = alias
+		}
+	}
+	return required
+}
+
+func requiredAlias(expr *matchExpression, aliases []string) string {
+	if expr == nil {
+		return ""
+	}
+	switch expr.Type {
+	case matchExprLeaf:
+		if expr.Input.Type == matchInputProperty && strings.EqualFold(expr.Input.Property, "type") {
+			for _, alias := range aliases {
+				if strings.EqualFold(alias, expr.Input.Value) {
+					return expr.Input.Value
+				}
+			}
+		}
+	case matchExprAnd:
+		if alias := requiredAlias(expr.Left, aliases); alias != "" {
+			return alias
+		}
+		return requiredAlias(expr.Right, aliases)
+	case matchExprOr:
+		if requiredAlias(expr.Right, aliases) != "" {
+			return requiredAlias(expr.Left, aliases)
+		}
+	}
+	return ""
+}

@@ -43,6 +43,8 @@ type Decision @node(paths: ["decisions/*.md"]) { date: String }
 			code: "unknown_declared_type", message: `note declares unknown type "client-mail"`},
 		{name: "alias needs a selector match", path: "decisions/a.md", declared: "raw-transcript", resolved: "Decision",
 			code: "declared_type_mismatch", message: `note "decisions/a.md" declares raw-transcript (accepted by RawTranscript) but selectors match Decision`},
+		{name: "canonical name needs a selector match too", path: "decisions/a.md", declared: "RawTranscript", resolved: "Decision",
+			code: "declared_type_mismatch", message: `note "decisions/a.md" declares RawTranscript but selectors match Decision`},
 		{name: "alias with no selector match at all", path: "other/a.md", declared: "raw-transcript",
 			code: "declared_type_mismatch", message: `note "other/a.md" declares raw-transcript (accepted by RawTranscript) but selectors match no type`},
 		{name: "shared alias takes the only selected type", path: "raw/a.md", declared: "mail", resolved: "EmailThread"},

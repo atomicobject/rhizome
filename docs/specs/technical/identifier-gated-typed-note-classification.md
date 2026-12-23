@@ -61,9 +61,9 @@ Classification therefore has two gates. Explicit `type:` frontmatter remains the
 - An alias MUST NOT select a note. It limits resolution to the types whose selectors match the note and that accept the alias.
 - Comparison MUST ignore case, as it does for a type's own name, and MUST NOT normalize punctuation or infer spellings from the GraphQL name.
 - Several types MAY share an alias. When more than one matches a note, the usual selector specificity decides, and a tie MUST report `type_ambiguous` naming only the types that accept the alias.
-- An alias that no matching type accepts MUST report `declared_type_mismatch` naming the types that do accept it. A name that is neither a type nor an alias MUST still report `unknown_declared_type`.
+- An alias that no matching type accepts MUST report `declared_type_mismatch` naming the types that do accept it, and the selectors MUST then classify the note as they do when a type's own name mismatches. A name that is neither a type nor an alias MUST still report `unknown_declared_type`.
 - Compilation MUST reject an alias that equals another object type's name, ignoring case, aliases on default or embedded types, and aliases on an extension's additional `@node`.
-- The assessment MUST keep the authored spelling. The resolved type, GraphQL roots, and node identity MUST use the GraphQL name, and a note whose alias does not resolve MUST read as untyped.
+- The assessment MUST keep the authored spelling. The resolved type, GraphQL roots, and node identity MUST use the GraphQL name, and a note left with no resolved type MUST read as untyped, never as the alias. The authoring guide MUST show the alias as the `type:` to write when every selector requires it.
 - Changing an alias MUST reassess indexed notes on the next sync.
 
 ### Nested spec directories

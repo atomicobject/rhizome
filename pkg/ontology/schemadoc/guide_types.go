@@ -1,6 +1,7 @@
 package schemadoc
 
 import (
+	"cmp"
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"sort"
@@ -22,6 +23,7 @@ type guideType struct {
 	Matches             []string
 	Admission           []*ontoschema.NoteMatcher
 	DeclaredTypes       []string
+	AuthoredType        string // the `type:` value a new note writes
 	Fields              []*ontoschema.Field
 	Semantics           ontoschema.SemanticsKind
 	CompanionDocs       []ontoschema.CompanionDocRef
@@ -174,6 +176,7 @@ func guideTypeFromSchema(schema *ontoschema.Schema, name string) *guideType {
 			Paths:               append([]string(nil), noteType.Paths...),
 			Matches:             append([]string(nil), noteType.Matches...),
 			DeclaredTypes:       noteType.DeclaredTypes,
+			AuthoredType:        cmp.Or(noteType.RequiredDeclaredType(), noteType.Name),
 			Fields:              noteType.Fields,
 			preferredIdentifier: noteType.PreferredIdentifierField(),
 			Semantics:           noteType.Semantics,
@@ -189,6 +192,7 @@ func guideTypeFromSchema(schema *ontoschema.Schema, name string) *guideType {
 	if iface := schema.Interfaces[name]; iface != nil {
 		return &guideType{
 			Name:                iface.Name,
+			AuthoredType:        iface.Name,
 			Description:         iface.Description,
 			Summary:             guidanceSummary(iface.Guidance, iface.Description),
 			Meaning:             guidanceMeaning(iface.Guidance),
