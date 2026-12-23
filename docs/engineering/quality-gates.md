@@ -4,7 +4,7 @@ Consulted when running verification and when deciding what is safe to run withou
 
 ## Commands
 
-During editing and before committing a scoped branch, run `make check-changed` (it diffs `BASE_REF`, default `main` with `origin/main` fallback, plus uncommitted changes and runs only affected Go packages and touched surfaces). Use [testing policy](testing-policy.md) to pick focused tests, `make check-fast` for repo-wide static checks, `make check` for full non-race unit coverage, and `make check-full` for race, model, and integration coverage. The final gate requirements below still apply.
+During editing and before committing a scoped branch, run `make check-changed` (it diffs `BASE_REF`, default `main` with `origin/main` fallback, plus uncommitted changes and runs only affected Go packages and touched surfaces). It runs every selected check even after one fails, then lists the failures. Use [testing policy](testing-policy.md) to pick focused tests, `make check-fast` for repo-wide static checks, `make check` for full non-race unit coverage, and `make check-full` for race, model, and integration coverage. The final gate requirements below still apply.
 
 | Gate | When | Command |
 | --- | --- | --- |

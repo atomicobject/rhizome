@@ -3,7 +3,8 @@
 
 Compares HEAD plus staged, unstaged, and untracked files against a base ref
 (default: main, falling back to origin/main) and runs only the checks whose
-inputs changed.
+inputs changed. A failed check does not stop the ones after it; the run ends
+with a list of the failures and exits 1.
 
     check_changed.py --base main
     check_changed.py --base main --race
@@ -330,7 +331,7 @@ def build_plan(
             ))
 
     if needs_web(changed):
-        steps.append(Step("web", ("make", "web-generate", "web-lint", "web-typecheck", "web-typecheck-node", "web-test")))
+        steps.append(Step("web", ("make", "-k", "web-generate", "web-lint", "web-typecheck", "web-typecheck-node", "web-test")))
 
     if needs_web_models(changed):
         steps.append(Step("web-models", ("make", "web-models")))
@@ -345,6 +346,17 @@ def format_plan(ref: str, changed: list[str], steps: list[Step]) -> str:
         suffix = ")" if step.cwd else ""
         lines.append(f"  [{step.name}] {prefix}{shlex.join(step.command)}{suffix}")
     return "\n".join(lines)
+
+
+def run_steps(steps: list[Step]) -> list[str]:
+    """Run every step, and return the names of the ones that failed."""
+    failed = []
+    for step in steps:
+        print(f"\n==> check-changed: {step.name}", flush=True)
+        run_env = {**os.environ, **dict(step.env)} if step.env else None
+        if subprocess.run(step.command, cwd=step.cwd, env=run_env).returncode != 0:
+            failed.append(step.name)
+    return failed
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -371,12 +383,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         return 0
 
-    for step in steps:
-        print(f"\n==> check-changed: {step.name}", flush=True)
-        run_env = {**os.environ, **dict(step.env)} if step.env else None
-        res = subprocess.run(step.command, cwd=step.cwd, env=run_env)
-        if res.returncode != 0:
-            return res.returncode
+    failed = run_steps(steps)
+    if failed:
+        print(f"\ncheck-changed: {len(failed)} of {len(steps)} checks failed: {', '.join(failed)}", file=sys.stderr)
+        return 1
+    print(f"\ncheck-changed: all {len(steps)} checks passed")
     return 0
 
 
