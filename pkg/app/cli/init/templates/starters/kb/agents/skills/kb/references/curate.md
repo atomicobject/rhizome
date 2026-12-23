@@ -4,9 +4,9 @@ Use this reference to keep the hybrid Knowledge Base healthy over time without d
 
 ## Choose the scope
 
-**Ingestion pass.** Use the run checklist and new sources. Check open follow-ups against those sources (§1). Compare affected records with their existing neighbors for duplicates, corrections, tensions and missing Concept links. Reuse canonical records. Close only on dated evidence, resolve supported tensions, supersede clearly replaced claims with lineage (§§1–2), and file clear matches to existing Concepts (§6). An unresolved disagreement stays visible. Propose ambiguous merges, new structure and human decisions. Verify changes (§4), add both former and current membership to the checklist and return to ingest §4. Skip vault-wide triage.
+**Ingestion pass.** Use the run checklist and new sources. Check open follow-ups against those sources (§1). Compare affected records with their existing neighbors for duplicates, corrections, tensions and missing Concept links. Reuse canonical records. Close only on dated evidence, resolve supported tensions, supersede clearly replaced claims with lineage (§§1–2), and file clear matches to existing Concepts (§6). An unresolved disagreement stays visible. Propose ambiguous record merges, new Concepts or Neighborhoods and human decisions. Area structure needs no approval: ingest §4 evolves it. Verify changes (§4), add both former and current membership to the checklist and return to ingest §4. Skip vault-wide triage.
 
-**Standalone curation.** For "curate the KB", use the requested scope or the active KB. Inspect open follow-ups, tensions, supersessions and filing gaps. Use §5 for broader triage when available. Apply supported repairs under the same evidence rules, verify, then refresh affected summaries using `references/neighborhoods.md` §7 and `references/areas.md` §6. Report changes and outstanding decisions. For a review-only request, report proposals without edits.
+**Standalone curation.** For "curate the KB", use the requested scope or the active KB. Inspect open follow-ups, tensions, supersessions and filing gaps. Use §5 for broader triage when available. Apply supported repairs under the same evidence rules, verify, then evolve the Area structure and refresh affected summaries using `references/neighborhoods.md` §7 and `references/areas.md` §§3 and 6. Report changes and outstanding decisions. For a review-only request, report proposals without edits.
 
 ## 1. Resolve Open Tensions Cleanly
 
@@ -112,7 +112,7 @@ After any curation batch:
 
 ## 5. Triage Unfiled Claims and Hygiene (read-only reports)
 
-`triage.mjs` finds curation work from stored embeddings plus Jev and never edits the vault. Act on Markdown `Assertion` proposals with `assertions.mjs` (§6), act on YAML `KbClaim` updates with `kb-graph.mjs` (§1 and §2), and get a person's approval for new Concepts, Areas, or neighborhoods (`references/neighborhoods.md` §6 has the details):
+`triage.mjs` finds curation work from stored embeddings plus Jev and never edits the vault. Act on Markdown `Assertion` proposals with `assertions.mjs` (§6), act on YAML `KbClaim` updates with `kb-graph.mjs` (§1 and §2), place Concepts and create Areas with `areas.mjs evolve` (`references/areas.md` §3), and get a person's approval for new Concepts or neighborhoods (`references/neighborhoods.md` §6 has the details):
 
 - **Unfiled claims:** `node .rhizome/modules/kb/scripts/triage.mjs unfiled --json --out .rhizome/state/kb-triage/unfiled.json` proposes existing Concepts for assertions that link none (high and medium tiers), Areas for Concepts in no Area, and names for new Concepts or Areas from homeless clusters.
 - **Hygiene:** `node .rhizome/modules/kb/scripts/triage.mjs hygiene --concept concepts/<slug>.md` (or `--since <ISO>`, or `--by-concept`) flags unlinked near-duplicates, likely supersessions, contradictions, and answered questions with pair links and scores. Confirm each against the claims' sources before linking `supersedes`, `contradicts`, `resolves`, or `duplicate`.

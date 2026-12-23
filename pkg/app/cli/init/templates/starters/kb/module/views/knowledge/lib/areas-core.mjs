@@ -17,12 +17,14 @@
 /** @typedef {{ values: string[][], count: number, distinct?: number | null }} Group */
 /** @typedef {{ total: number, truncated: boolean, groups: Group[] }} GroupCounts */
 /** @typedef {{ text: string, targets: string[] }} Finding */
-/** @typedef {{ path: string, id: string, title: string, parent: string | null, concepts: string[], conceptProducts?: Record<string, string[]>, domains: string[], products: string[], summarizedAt: string | null, rewrittenAt: string | null, patches: number, pin: { x: number, y: number } | null, audience: 'client' | 'team', summary: string | null, findings: Finding[], cited: string[], resolved?: Record<string, string | null> }} AreaNote */
+/** @typedef {{ path: string, id: string, title: string, parent: string | null, concepts: string[], conceptProducts?: Record<string, string[]>, domains: string[], products: string[], summarizedAt: string | null, rewrittenAt: string | null, patches: number, pin: { x: number, y: number } | null, audience: 'client' | 'team', summary: string | null, findings: Finding[], cited: string[], links?: string[], resolved?: Record<string, string | null> }} AreaNote */
 /** @typedef {{ path: string, kbId?: string | null, headline?: string | null, createdAt?: string | null, updatedAt?: string | null, status?: string | null, withdrawnAt?: string | null, sensitivity?: string | null, products?: string[] | null, tags?: string[] | null, memberConcepts?: { path: string }[], supersededBy?: unknown[], frontmatterSupersededBy?: string[] | null, connectionsSection?: { supersededBy?: { path: string }[] } | null }} CitedRow */
 
 export const TOO_BIG_MEMBERS = 1500;
 export const TOO_BIG_CONCEPTS = 12;
 export const RESTRICTED = ['team-only', 'leadership'];
+/** Claims a concept or domain tag needs before leaving it in no area is worth a paid run. */
+export const MIN_PLACE_CLAIMS = 3;
 /** Statuses that close a risk or a question; anything else (or none) is open. Views, code
  * mode, and maintenance packets share this one rule. */
 const CLOSED_STATUS = /^(closed|resolved|mitigated|answered|accepted|retired|done|withdrawn|superseded)$/i;
@@ -37,7 +39,7 @@ export function hasExactDomainTag(tags, domains) {
   const want = new Set(domains.map(tagName));
   return tags.some((t) => want.has(tagName(t)));
 }
-/** An area whose score reaches this needs its text refreshed. */
+/** An area whose score, before overlap, reaches this needs its text refreshed (`scoreAreas`). */
 export const SCORE_THRESHOLD = 1;
 /** After this many patches an area is rewritten from primary evidence. */
 export const REWRITE_AFTER_PATCHES = 4;
@@ -136,7 +138,7 @@ export function inProduct(group, product) {
   return !product || (group.values[group.values.length - 1] ?? []).includes(product);
 }
 
-export const AREA_SELECTION = 'path title kbId parent { path } concepts { path products } domains products summarizedAt rewrittenAt patches pinX pinY audience content findingsSection { citedAssertions { path } }';
+export const AREA_SELECTION = 'path title kbId parent { path } concepts { path products } domains products summarizedAt rewrittenAt patches pinX pinY audience content linked(type: "Assertion", first: 1000) { path } findingsSection { citedAssertions { path } }';
 export const CITED_SELECTION = 'path kbId headline kind confidence createdAt updatedAt status withdrawnAt sensitivity products tags memberConcepts { path } supersededBy { notePath } frontmatterSupersededBy connectionsSection { supersededBy { path } }';
 export const CLAIM_SELECTION = 'path kbId headline kind confidence createdAt updatedAt sensitivity provenanceSource tags memberConcepts { path }';
 
@@ -144,12 +146,20 @@ const stem = (p) => String(p ?? '').replace(/\.md$/i, '');
 const base = (p) => stem(p).split('/').pop();
 const tagName = (t) => String(t).replace(/^#/, '');
 
+/** The distinct wikilink targets in a text. */
+export const linkTargets = (text) => [...new Set([...text.matchAll(/\[\[([^\]|#^]+)/g)].map((m) => m[1].trim()))];
+
+/** Whether a line is a heading by the `===` or `---` under it. */
+export const isUnderlined = (lines, i) => /^[^\s>#*+-]/.test(lines[i]) && /^(?:=+|-+)\s*$/.test(lines[i + 1] ?? '');
+
 /** Splits an Area body into its summary text and findings with their wikilink targets. */
 export function parseAreaBody(markdown) {
   const body = String(markdown ?? '').replace(/^﻿/, '').replace(/\r\n?/g, '\n').replace(/^---\n[\s\S]*?\n---(?:\n|$)/, '');
   const sections = {};
   let current = null;
-  for (const line of body.split('\n')) {
+  const lines = body.split('\n');
+  for (const [i, line] of lines.entries()) {
+    if (isUnderlined(lines, i)) { current = null; continue; }
     const h = /^##\s+(.+?)\s*#*\s*$/.exec(line);
     if (h) { current = h[1].trim().toLowerCase(); sections[current] = []; continue; }
     if (/^#\s/.test(line)) { current = null; continue; }
@@ -162,13 +172,14 @@ export function parseAreaBody(markdown) {
     if (item) findings.push({ text: item[1].trim(), targets: [] });
     else if (findings.length && line.trim()) findings[findings.length - 1].text += ` ${line.trim()}`;
   }
-  for (const f of findings) f.targets = [...new Set([...f.text.matchAll(/\[\[([^\]|#^]+)/g)].map((m) => m[1].trim()))];
+  for (const f of findings) f.targets = linkTargets(f.text);
   return { summary, findings };
 }
 
 /** Normalizes one `area` row (AREA_SELECTION) into an AreaNote. */
 export function areaFromRow(row) {
   const { summary, findings } = parseAreaBody(row.content);
+  const audience = row.audience === 'team' ? 'team' : 'client';
   const pin = Number.isFinite(row.pinX) && Number.isFinite(row.pinY) ? { x: clamp01(row.pinX), y: clamp01(row.pinY) } : null;
   return {
     path: row.path,
@@ -183,10 +194,12 @@ export function areaFromRow(row) {
     rewrittenAt: row.rewrittenAt || null,
     patches: Number.isInteger(row.patches) ? row.patches : 0,
     pin,
-    audience: row.audience === 'team' ? 'team' : 'client',
+    audience,
     summary,
     findings,
     cited: (row.findingsSection?.citedAssertions ?? []).map((a) => a.path),
+    links: (row.linked ?? []).map((a) => a.path),
+    unchecked: audience === 'client' && linksUnchecked({ summary, findings }, row.content ?? ''),
   };
 }
 
@@ -254,8 +267,56 @@ export function displayHome(tree, concepts, tags) {
 }
 
 export const isWithdrawn = (r) => !!r.withdrawnAt || ['withdrawn', 'retracted'].includes(String(r.status ?? '').toLowerCase());
-export const isSuperseded = (r) => !!(r.supersededBy?.length || r.frontmatterSupersededBy?.length || r.connectionsSection?.supersededBy?.length);
+export const isSuperseded = (r) => String(r.status ?? '').toLowerCase() === 'superseded' || !!(r.supersededBy?.length || r.frontmatterSupersededBy?.length || r.connectionsSection?.supersededBy?.length);
 const after = (a, b) => !!a && !!b && Date.parse(a) > Date.parse(b);
+
+const ownText = (area) => [area.summary ?? '', ...area.findings.map((f) => f.text)].join('\n');
+const NOT_WEB = String.raw`\s*<?(?![\s<]|https?:|mailto:|#|$)`;
+const INLINE_LINK = new RegExp(String.raw`\]\(${NOT_WEB}`, 'i');
+const TAG_OR_AUTOLINK = /<(?!https?:|mailto:)[a-z/!?]/i;
+const ESCAPED_WIKILINK = /\[\[[^\]|]*(?:\\|&#?\w+;)/;
+const LABEL = String.raw`\[((?:\\.|[^\[\]\\])+)\]`;
+const labels = (text, after = '') => [...text.matchAll(new RegExp(LABEL + after, 'gi'))].map((m) => m[1].replace(/[\s>]+/g, ' ').trim().toLowerCase().toUpperCase());
+/** Whether an area's summary or findings may link to a note other than by wikilink. The index leaves
+ * those links out, so a claim behind one can't be checked. This allows only what is safe (prose, plain
+ * wikilinks, web links) and counts anything else Markdown could read as a link: `](`, a tag, or
+ * brackets while `note` defines a link anywhere. */
+export function linksUnchecked(area, note) {
+  const text = ownText(area);
+  if ([INLINE_LINK, TAG_OR_AUTOLINK, ESCAPED_WIKILINK].some((link) => link.test(text))) return true;
+  const defined = new Set(labels(note, `:${NOT_WEB}`));
+  if (!defined.size) return false;
+  return text.replace(/\[\[[^[\]]+\]\](?!\[(?!\[))|\[[^[\]]*\]\([^)]*\)/g, ' ').includes('[') || labels(text).some((label) => defined.has(label));
+}
+/** The ways Rhizome reads a wikilink target: as written, from the note's folder, by file name. */
+const readings = (area, target) => {
+  const parts = [];
+  for (const p of `${area.path}/../${target}`.split('/')) if (p === '..') parts.pop(); else if (p !== '.') parts.push(p);
+  return [target, parts.join('/'), base(target)];
+};
+
+/** The claims an area's summary and findings link to, from targets `resolveText` resolved. */
+const textLinks = (area) => [...new Set(linkTargets(ownText(area)).map((t) => readings(area, t).map((r) => area.resolved?.[r]).find(Boolean)).filter(Boolean))];
+
+/** `area` with every claim link in its summary and findings resolved. */
+export async function resolveText(gql, area) {
+  const targets = linkTargets(ownText(area)).flatMap((t) => readings(area, t));
+  return { ...area, resolved: { ...area.resolved, ...(await resolveTargets(gql, [{ findings: [{ targets }] }])) } };
+}
+
+/** `areas`, with the text of each that links to a claim its audience may not see resolved. */
+export const resolveRestricted = (gql, areas, rows) => Promise.all(areas.map((a) => (restrictedLinks(a, rows).outside.length ? resolveText(gql, a) : a)));
+
+/** The claims a client area links to that its audience may not see: `ours` in the summary and findings,
+ * which a refresh rewrites, and `outside` them, which only a person can fix. From the index, so it
+ * holds however the text spells the link. Needs `resolveText` to tell the two apart. */
+export const restrictedLinks = (area, rows) => {
+  if (area.audience !== 'client') return { ours: [], outside: [] };
+  const links = new Set([...area.cited, ...(area.links ?? [])]);
+  const paths = rows.filter((r) => links.has(r.path) && RESTRICTED.includes(r.sensitivity ?? '')).map((r) => r.path);
+  const inText = new Set(textLinks(area));
+  return { ours: paths.filter((p) => inText.has(p)), outside: paths.filter((p) => !inText.has(p)) };
+};
 
 /** Checks each finding's citations (US4). A problem is one of: `uncited`, `unresolved`,
  * `not-member`, `withdrawn`, `superseded`, `edited` (updated after summarizedAt), or
@@ -364,6 +425,8 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
   }
 
   const truncated = Object.entries(counts).filter(([, r]) => r?.truncated).map(([k]) => k);
+  const live = counts.live && !counts.live.truncated ? liveCounts(counts.live) : null;
+  const citable = (a) => { const n = live.get(a.path) ?? { claims: 0, restricted: 0 }; return n.claims - (a.audience === 'client' ? n.restricted : 0); };
   const related = (p) => {
     const kin = new Set([p, ...tree.ancestors(p), ...tree.descendants(p)]);
     return [...per.get(p).shared].filter(([q]) => !kin.has(q)).sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)).slice(0, 5).map(([path, shared]) => ({ path, shared }));
@@ -373,11 +436,14 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
     const findings = verifyFindings(a, tree, cited, member);
     const citedRows = cited.filter((r) => a.cited.includes(r.path));
     const sum = since.get(a.path);
+    const restricted = restrictedLinks(a, cited);
     return {
       path: a.path, id: a.id, title: a.title, parent: tree.parentOf.get(a.path), depth: tree.depth.get(a.path),
       children: tree.children.get(a.path), concepts: a.concepts, domains: a.domains, products: a.products ?? [], audience: a.audience, pin: a.pin,
       summary: a.summary, summarizedAt: a.summarizedAt, rewrittenAt: a.rewrittenAt, patches: a.patches,
       members: s.members, direct: s.direct, restricted: s.restricted,
+      // Live claims its audience may see; null when not counted (`readAreaOutline` counts them).
+      citable: live && citable(a),
       kinds: Object.fromEntries(s.kinds), confidence: Object.fromEntries(s.confidence), kindConfidence: s.kindConfidence, periods: Object.fromEntries([...s.periods].sort()),
       risks: counts.riskStatus ? s.risks : (s.kinds.get('risk') ?? 0), decisions: s.kinds.get('decision') ?? 0,
       related: related(a.path),
@@ -390,6 +456,10 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
       } : null,
       findings,
       failing: findings.filter((f) => !f.ok).length,
+      // A link nobody can check counts as restricted, so the text is withheld and rewritten.
+      citesRestricted: !!a.unchecked || restricted.ours.length + restricted.outside.length > 0,
+      restrictedText: !!a.unchecked || restricted.ours.length > 0,
+      restrictedOutside: restricted.outside.length > 0,
     };
   });
   return { areas: rows, total, unfiled, truncated, roots: tree.roots, kinds: Object.fromEntries(kinds), confidence: Object.fromEntries(confidence) };
@@ -397,7 +467,11 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
 
 /** Every Area note, through `gql(query, variables) → data` (a code-mode, CLI or kit client). */
 export async function readAreaNotes(gql) {
-  return (await gql(`{ area(first: 1000) { ${AREA_SELECTION} } }`)).area.map(areaFromRow);
+  const areas = (await gql(`{ area(first: 1000) { ${AREA_SELECTION} } }`)).area.map(areaFromRow);
+  // The index skips some wikilinks, such as one with code in its alias, so resolve any it left out.
+  const missing = (a) => { const known = new Set([...a.cited, ...a.links].flatMap((p) => [stem(p), base(p)])); return linkTargets(ownText(a)).some((t) => !readings(a, t).slice(0, 2).some((r) => known.has(stem(r)))); };
+  return Promise.all(areas.map(async (a) => (a.audience === 'client' && missing(a)
+    ? { ...a, links: [...new Set([...a.links, ...textLinks(await resolveText(gql, a))])] } : a)));
 }
 
 /** The CITED_SELECTION rows for these assertion paths. */
@@ -447,18 +521,70 @@ export async function resolveTargets(gql, areas) {
 export async function readAreaOutline(gql) {
   const areas = await readAreaNotes(gql);
   if (!areas.length) return { areas, outline: null, ranked: [] };
-  const { query, variables } = groupCountsQuery(outlineCalls(areas), areaVariables(buildTree(areas)));
+  const { query, variables } = groupCountsQuery([...outlineCalls(areas), groupCountsCall('live', [AREA, ...LIVE_KEYS])], areaVariables(buildTree(areas)));
   const [counts, cited, resolved] = await Promise.all([
     gql(query, variables).catch((err) => {
       if (!err.versionSkew && /groupCounts|GroupClassInput/.test(err.message)) throw new Error(`this Rhizome build has no groupCounts area classes (SPEC-0145); update Rhizome (${err.message.split('; ')[0]})`);
       throw err;
     }),
-    readCitedRows(gql, [...new Set(areas.flatMap((a) => a.cited))]),
+    readCitedRows(gql, [...new Set(areas.flatMap((a) => [...a.cited, ...a.links]))]),
     resolveTargets(gql, areas),
   ]);
-  const withResolved = areas.map((a) => ({ ...a, resolved }));
+  const withResolved = await resolveRestricted(gql, areas.map((a) => ({ ...a, resolved })), cited);
   const outline = computeOutline(withResolved, counts, cited);
   return { areas: withResolved, outline, ranked: scoreAreas(outline) };
+}
+
+/** Statuses that end a claim, in the spellings people type: classes match exactly. */
+const DROPPED = ['withdrawn', 'retracted', 'superseded'].flatMap((s) => [s, s[0].toUpperCase() + s.slice(1), s.toUpperCase()]);
+
+/** Group keys that keep live claims and flag restricted ones. Supersession declared only in
+ * a `## Connections` section, either claim's, is not groupable, so those claims still count. */
+export const LIVE_KEYS = [
+  { field: 'withdrawnAt', also: ['frontmatterSupersededBy'], classes: '[{label: "live", values: [], missing: true}]', required: true },
+  { field: 'status', classes: `[{label: "dropped", values: ${JSON.stringify(DROPPED)}}]` },
+  { field: 'sensitivity', classes: `[{label: "restricted", values: ${JSON.stringify(RESTRICTED)}}]` },
+];
+export const LIVE_COUNTED = "claims and restricted leave out withdrawn claims and claims whose frontmatter marks them superseded; members, direct, unfiled and total count every claim";
+
+/** Live and restricted claims per value of the first key, from groups keyed [key, ...LIVE_KEYS]. */
+export function liveCounts(result) {
+  const out = new Map();
+  for (const { values: [[key], , [dropped], [restricted]], count } of result.groups) {
+    if (!key || dropped) continue;
+    const row = out.get(key) ?? out.set(key, { claims: 0, restricted: 0 }).get(key);
+    row.claims += count;
+    if (restricted) row.restricted += count;
+  }
+  return out;
+}
+
+/** Concepts and `domain/*` tags that no area holds, most claims first, from grouped counts. */
+export async function readUnplaced(gql, areas) {
+  const calls = [
+    groupCountsCall('byConcept', [{ field: 'memberConcepts' }, ...LIVE_KEYS]),
+    groupCountsCall('byTag', [{ field: 'tags' }, ...LIVE_KEYS, { field: 'products', mode: 'SET' }]),
+    groupCountsCall('all', [{ field: 'kind' }], { first: 1 }),
+  ];
+  const d = await gql(`{\n${calls.join('\n')}\n}`);
+  const notes = [];
+  for (let page; !page || page.length === 5000;) {
+    page = (await gql(`{ concepts: concept(first: 5000, offset: ${notes.length}, sort: [{field: "path"}]) { path title headline products } }`)).concepts;
+    notes.push(...page);
+  }
+  const held = { concepts: new Set(areas.flatMap((a) => a.concepts)), domains: new Set(areas.flatMap((a) => a.domains)) };
+  const none = { claims: 0, restricted: 0 };
+  const byConcept = liveCounts(d.byConcept);
+  // shortcut: a claim tagged both `domain/x` and `#domain/x` counts twice; use classes if that matters.
+  const byTag = d.byTag.groups.map((g) => ({ ...g, values: [g.values[0].map(tagName), ...g.values.slice(1)] }));
+  const concepts = notes.filter((c) => !held.concepts.has(c.path)).map((c) => ({
+    concept: c.path, title: c.title || base(c.path), ...(c.headline ? { headline: c.headline } : {}), products: c.products ?? [], ...(byConcept.get(c.path) ?? none),
+  }));
+  const domains = [...liveCounts({ groups: byTag })].filter(([t]) => t.startsWith('domain/') && !held.domains.has(t)).map(([t, n]) => ({
+    domain: t, title: t.slice('domain/'.length), products: [...new Set(byTag.filter((g) => g.values[0][0] === t).flatMap((g) => g.values[4]))].sort(), ...n,
+  }));
+  const topics = [...concepts, ...domains].sort((x, y) => y.claims - x.claims || ((x.concept ?? x.domain) < (y.concept ?? y.domain) ? -1 : 1));
+  return { topics, total: d.all.total, truncated: ['byConcept', 'byTag'].filter((k) => d[k].truncated) };
 }
 
 /** The badge a view shows beside an area's summary. */
@@ -470,7 +596,9 @@ export function badge(area, locale = 'en-US') {
 }
 
 /** Ranks areas for the weekly refresh (US5). Each signal is reported; a failing finding is a
- * hard trigger. Top-level areas weigh more because more people read them. */
+ * hard trigger. Top-level areas weigh more because more people read them. `due` leaves overlap
+ * out: a refresh can't lower it, so it would start a paid run every week. An area with nothing
+ * citable is never due for the same reason. */
 export function scoreAreas(outline) {
   const byPath = new Map(outline.areas.map((a) => [a.path, a]));
   const unfiledShare = outline.total ? outline.unfiled / outline.total : 0;
@@ -478,7 +606,7 @@ export function scoreAreas(outline) {
     const siblings = (a.parent ? byPath.get(a.parent).children : outline.roots).filter((p) => p !== a.path);
     const overlap = a.members ? Math.max(0, ...a.related.filter((r) => siblings.includes(r.path)).map((r) => r.shared / a.members)) : 0;
     const signals = {
-      rot: a.failing,
+      rot: a.failing || (a.restrictedText ? 1 : 0),
       missing: a.summary ? 0 : 1,
       churn: a.summary && a.since ? Math.min(1, (a.since.claims + a.since.edited.length) / Math.max(a.members, 1)) : 0,
       patches: a.patches,
@@ -486,22 +614,24 @@ export function scoreAreas(outline) {
       overlap,
     };
     const weight = a.depth === 0 ? 1.5 : a.depth === 1 ? 1.2 : 1;
-    const score = (signals.rot ? 10 : 0) + weight * (2 * signals.missing + 3 * signals.churn + 0.25 * signals.patches + 0.5 * signals.unfiled + signals.overlap);
-    return { path: a.path, title: a.title, depth: a.depth, score: Math.round(score * 100) / 100, hard: signals.rot > 0, weight, signals };
+    const stale = (signals.rot ? 10 : 0) + weight * (2 * signals.missing + 3 * signals.churn + 0.25 * signals.patches + 0.5 * signals.unfiled);
+    const round = (n) => Math.round(n * 100) / 100;
+    return { path: a.path, title: a.title, depth: a.depth, score: round(stale + weight * overlap), due: a.citable !== 0 && round(stale) >= SCORE_THRESHOLD, hard: signals.rot > 0, weight, signals };
   }).sort((x, y) => y.score - x.score || (x.path < y.path ? -1 : 1));
 }
 
 /** The areas one run refreshes, ordered leaves first: every area with no summary yet (outside
- * the budget, so a first run covers them all), then the top `k` summarized areas at or above the
- * threshold, each `patch` or `rewrite` (after REWRITE_AFTER_PATCHES patches), plus one rotating
- * quiet area rewritten from primary evidence when a slot is left (the one rewritten longest ago). */
+ * the budget, so a first run covers them all), then the top `k` summarized areas that are due,
+ * each `patch` or `rewrite` (after REWRITE_AFTER_PATCHES patches), plus one rotating
+ * quiet area rewritten from primary evidence when a slot is left (the one rewritten longest ago).
+ * An area with nothing citable is skipped: a refresh needs a finding it can cite. */
 export function selectRefresh(outline, ranked, k = DEFAULT_TOP) {
   const byPath = new Map(outline.areas.map((a) => [a.path, a]));
-  const fresh = ranked.filter((r) => !byPath.get(r.path).summary).map((r) => ({ path: r.path, mode: 'rewrite' }));
-  const picked = ranked.filter((r) => byPath.get(r.path).summary && r.score >= SCORE_THRESHOLD).slice(0, k)
+  const fresh = ranked.filter((r) => !byPath.get(r.path).summary && byPath.get(r.path).citable !== 0).map((r) => ({ path: r.path, mode: 'rewrite' }));
+  const picked = ranked.filter((r) => byPath.get(r.path).summary && r.due).slice(0, k)
     .map((r) => ({ path: r.path, mode: byPath.get(r.path).patches >= REWRITE_AFTER_PATCHES ? 'rewrite' : 'patch' }));
   if (picked.length < k) {
-    const quiet = outline.areas.filter((a) => a.summary && !picked.some((p) => p.path === a.path))
+    const quiet = outline.areas.filter((a) => a.summary && a.citable !== 0 && !picked.some((p) => p.path === a.path))
       .sort((x, y) => String(x.rewrittenAt ?? x.summarizedAt ?? '').localeCompare(String(y.rewrittenAt ?? y.summarizedAt ?? '')) || (x.path < y.path ? -1 : 1))[0];
     if (quiet) picked.push({ path: quiet.path, mode: 'rewrite', quiet: true });
   }
@@ -555,13 +685,16 @@ export function pickClaims(rows, { concepts = [], domains = [] }, { since = null
   return { claims: picks, selection: { rule, of: rows.length, ...(since ? { changed: changed.length } : {}) } };
 }
 
-/** Structure proposals for a person, top-down: too big, sibling overlap, unfiled claims. */
+/** Structure to review, top-down: too big, sibling overlap, unfiled claims. Only an area's own
+ * members and concepts call for a split, so an area already split into children isn't told to again. */
 export function structureProposals(outline, ranked) {
   const out = [];
   if (outline.unfiled) out.push({ kind: 'unfiled', detail: `${outline.unfiled} of ${outline.total} claims are in no area; consider linking their concepts or domain tags to an area.` });
   const byDepth = [...outline.areas].sort((x, y) => x.depth - y.depth || (x.path < y.path ? -1 : 1));
   for (const a of byDepth) {
-    if (a.tooBig) out.push({ kind: 'too-big', path: a.path, detail: `${a.title}: ${a.members} members, ${a.concepts.length} direct concepts; consider splitting it into child areas.` });
+    if (a.direct > TOO_BIG_MEMBERS || a.concepts.length > TOO_BIG_CONCEPTS) out.push({ kind: 'too-big', path: a.path, detail: `${a.title}: ${a.direct} direct members, ${a.concepts.length} direct concepts; consider splitting it into child areas.` });
+    if (a.citable === 0) out.push({ kind: 'nothing-citable', path: a.path, detail: `${a.title} holds no current claim its ${a.audience} audience can see, so its text can't be refreshed${a.summary ? ' and may be out of date' : ''}; consider merging it, or leave it until it gains claims.` });
+    if (a.restrictedOutside) out.push({ kind: 'restricted-link', path: a.path, detail: `${a.title} is a client area, but links to a restricted claim outside its summary and findings; ask a person to move or remove that link.` });
     const r = ranked.find((x) => x.path === a.path);
     if (r?.signals.overlap >= 0.5) out.push({ kind: 'overlap', path: a.path, detail: `${a.title} shares ${Math.round(r.signals.overlap * 100)}% of its members with a sibling; consider merging or sharpening the boundary.` });
   }

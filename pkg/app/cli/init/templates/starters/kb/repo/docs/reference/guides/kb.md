@@ -44,7 +44,7 @@ Supported raw evidence extensions under `sources/_raw/**` (and `products/<slug>/
 
 ## `kb` Skill Routes & Built-In Tooling
 
-Ask the `kb` skill to "ingest this transcript" or use the `kb-ingest` skill. Both include curation and immediate updates to affected Neighborhoods and Areas, including parent summaries. Weekly maintenance compares evidence across ingestions and proposes broader improvements.
+Ask the `kb` skill to "ingest this transcript" or use the `kb-ingest` skill. Both include curation, create or reorganize Areas as topics emerge, and update the affected Neighborhood and Area summaries, including parents. The run reports every Area it created, changed or merged. Weekly maintenance compares evidence across ingestions and makes broader improvements to the Areas.
 
 Use the `kb-curate` skill for existing records, the `kb-next` skill for read-only recommendations or the `kb-brief` skill for a grounded brief. All four shortcuts use the same references as `kb`, including:
 

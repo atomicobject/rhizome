@@ -32,11 +32,11 @@ export const NoAreas = ({ canvas, filtered }: { canvas: string; filtered: boolea
       <Empty title="No areas yet">
         <p>
           {canvas} draws the knowledge base by area: a note that names the topics it covers and sums
-          up what they say.
+          up what they say. Ingesting new content creates and updates them by itself.
         </p>
         <Ask
-          text="Using the kb skill (the Areas reference), propose the first few areas for the topics in this knowledge base: one per broad region, each with the topics it covers. Write nothing until I confirm."
-          label="Propose the first areas"
+          text="Using the kb skill (the Areas reference), create the first areas for the topics in this knowledge base: one per broad region, each with the topics it covers, then write their summaries."
+          label="Create the first areas"
           shortcut={null}
         />
       </Empty>

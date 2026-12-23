@@ -126,7 +126,7 @@ export type Outline = {
   /** Aliases of grouped counts that hit their group limit: their counts are lower bounds. */
   truncated: string[];
   layout: Map<string, { x: number; y: number; angle: number }>;
-  /** No Area notes yet: views show how to add the first areas. */
+  /** No Area notes yet: views offer to create the first areas. */
   empty: boolean;
   kinds: Record<string, number>;
   confidence: Record<string, number>;
