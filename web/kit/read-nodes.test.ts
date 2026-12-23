@@ -192,7 +192,7 @@ describe("readNodes", () => {
     frameGeneration.stop();
   });
 
-  it("waits for the index, reading only the refused batch again", async () => {
+  it("waits for the index", async () => {
     let call = 0;
 
     serve(() => {
@@ -209,7 +209,7 @@ describe("readNodes", () => {
     observeIndexEvent({ event: "index.changed" });
 
     expect((await reading).nodes).toHaveLength(201);
-    expect(call).toBe(3);
+    expect(call).toBe(4);
     frameGeneration.stop();
   });
 });

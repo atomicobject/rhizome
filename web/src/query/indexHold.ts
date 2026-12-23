@@ -29,11 +29,7 @@ let releases = 0;
 /** The key a note pane's reads are held under. */
 export const NOTE_READ = "note";
 
-/**
- * The key a view's direct reads, such as the kit's `graphql()`, are held under.
- * They often run inside a query, which then waits without being refused itself.
- */
-export const DIRECT_READ = "direct";
+const DIRECT_READ = "direct";
 
 /** Run every held read again now. */
 export function releaseIndexHolds() {
@@ -185,13 +181,38 @@ export async function holdIndexRead<T>(
   }
 }
 
+type Owner = { key: string; signal: () => AbortSignal | undefined };
+
+// The query starting its read now, which owns the direct reads it makes.
+let startingQuery: Owner | undefined;
+
+// Whether a direct read has given the page something to show.
+let directAnswered = false;
+
+/**
+ * `run`, a view's own read outside the query hooks, held while the index cannot
+ * answer it. A read that a query starts is held as that query's, because the
+ * query knows which page waits and when it closes.
+ */
+export async function holdDirectRead<T>(run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (startingQuery) return holdIndexRead(run, startingQuery.key, startingQuery.signal);
+  const answer = await holdIndexRead(run, DIRECT_READ, () => signal);
+
+  if (!directAnswered) {
+    directAnswered = true;
+
+    for (const listener of heldListeners) listener();
+  }
+
+  return answer;
+}
+
 const holdQuery: QueryPersister = (queryFn, context, query) => {
   const shown = query.getObserversCount() > 0;
 
-  return holdIndexRead(
-    () => queryFn(context),
-    query.queryHash,
-    () => {
+  const owner: Owner = {
+    key: query.queryHash,
+    signal: () => {
       // React Query lets a read that ignores its signal finish after its page
       // goes away. A held one would run again for nobody.
       if (shown && query.getObserversCount() === 0)
@@ -199,7 +220,19 @@ const holdQuery: QueryPersister = (queryFn, context, query) => {
 
       return context.signal;
     },
-  );
+  };
+
+  const start = () => {
+    startingQuery = owner;
+
+    try {
+      return queryFn(context);
+    } finally {
+      startingQuery = undefined;
+    }
+  };
+
+  return holdIndexRead(start, owner.key, owner.signal);
 };
 
 /** `meta` for a query beside the page's own content, such as a cell's choices, which never covers it. */
@@ -234,7 +267,8 @@ export function useReadHeld(...keys: string[]) {
 /**
  * Whether a component is waiting on a held query with nothing to show for it.
  * A query refreshing content already on screen does not count. `page` limits
- * this to the queries read inside one `IndexingScope`.
+ * this to the queries read inside one `IndexingScope`. A frame also waits on a
+ * held direct read while no read has given it anything to show.
  */
 export function useQueriesHeld(cache: QueryCache, page?: string) {
   const subscribe = useCallback(
@@ -260,9 +294,15 @@ export function useQueriesHeld(cache: QueryCache, page?: string) {
     });
 
   const anyWaiting = () => {
-    // A direct read does not say which query it runs in, so any still reading counts.
-    if (held.has(DIRECT_READ))
-      return cache.getAll().some((query) => query.state.fetchStatus === "fetching" && waits(query));
+    if (
+      page === undefined &&
+      held.has(DIRECT_READ) &&
+      !directAnswered &&
+      !cache
+        .getAll()
+        .some((query) => query.getObserversCount() > 0 && query.state.data !== undefined)
+    )
+      return true;
 
     for (const hash of held.keys()) {
       const query = cache.get(hash);

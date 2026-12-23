@@ -34,6 +34,7 @@ type IndexJobRunner func(context.Context, *indexlock.Lease, notemeta.Indexer, st
 
 type modelCountFunc func(context.Context) (int64, error)
 type liveModelCountFunc func(context.Context, *bootstrap.LiveRuntime) (int64, error)
+type liveSchemaFunc func(context.Context, *bootstrap.LiveRuntime) semdb.OntologySchemaIdentity
 
 type validationRefresher interface {
 	Refresh(context.Context) error
@@ -53,6 +54,7 @@ type ReadinessCoordinator struct {
 	runIndex           IndexJobRunner
 	usableNoteCount    liveModelCountFunc
 	completeModelCount liveModelCountFunc
+	publishedSchema    liveSchemaFunc
 
 	mu                        sync.Mutex
 	workers                   sync.WaitGroup
@@ -86,6 +88,7 @@ func NewReadinessCoordinator(runIndex IndexJobRunner) *ReadinessCoordinator {
 		runIndex:           runIndex,
 		usableNoteCount:    runtimeUsableNoteCount,
 		completeModelCount: runtimeCompleteModelCount,
+		publishedSchema:    runtimePublishedSchema,
 		livePublished:      make(chan struct{}),
 		indexAttemptDone:   make(chan struct{}),
 		repairPaths:        validate.NewRepairPathCoordinator(),
@@ -125,6 +128,7 @@ func (c *ReadinessCoordinator) BackgroundIndexer(ctx context.Context, noteMetada
 		c.markIndexReady()
 	}
 
+	schemaBefore := c.publishedSchema(ctx, live)
 	var indexErr error
 	reconciled := false
 	if c.runIndex != nil {
@@ -146,6 +150,10 @@ func (c *ReadinessCoordinator) BackgroundIndexer(ctx context.Context, noteMetada
 	c.mu.Unlock()
 	c.indexAttemptDoneOnce.Do(func() { close(c.indexAttemptDone) })
 	if c.server.Load() != nil {
+		// Pages opened during the catch-up read the previous schema's index.
+		if c.publishedSchema(ctx, live) != schemaBefore {
+			live.PublishGlobalEvent(appruntime.GlobalEventSchemaInvalidated, map[string]string{"source": "background"})
+		}
 		live.PublishGlobalEvent(appruntime.GlobalEventIndexChanged, map[string]string{"source": "background"})
 	}
 	if indexErr == nil {
@@ -155,6 +163,22 @@ func (c *ReadinessCoordinator) BackgroundIndexer(ctx context.Context, noteMetada
 		c.markIndexReady()
 	}
 	return indexErr
+}
+
+// runtimePublishedSchema identifies the schema behind the published rows. An index that
+// cannot say has none.
+func runtimePublishedSchema(ctx context.Context, live *bootstrap.LiveRuntime) semdb.OntologySchemaIdentity {
+	store := live.IntelStore()
+	if store == nil {
+		return semdb.OntologySchemaIdentity{}
+	}
+	published, err := store.GetOntologyPublication(ctx)
+	if err != nil {
+		return semdb.OntologySchemaIdentity{}
+	}
+	identity := published.Saved
+	identity.SchemaHash = published.RowsSchemaHash()
+	return identity
 }
 
 // runIndexOnLane runs the boot catch-up index as a KindBootCatchUp job on the

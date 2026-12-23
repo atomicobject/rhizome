@@ -2,7 +2,7 @@
 // and by default only the first 50, so a scope larger than one batch needs
 // several reads with `first` set. readNodes does that and merges the answers.
 import { queryPublicGraphQLOperation } from "../src/api/client";
-import { DIRECT_READ, holdIndexRead } from "../src/query/indexHold";
+import { holdDirectRead } from "../src/query/indexHold";
 import type { PublicGraphQLError } from "../src/api/publicGraphQLTypes";
 import { recordResponse, stampGeneration, type Truncation } from "./coverage";
 import { frameGeneration } from "./generation";
@@ -43,11 +43,20 @@ const batchQuery = (selection: string) =>
  * inline fragments such as `... on Assertion { path title }`), in batches of at
  * most 200. Two refs that name the same node return it once. A batch's field
  * errors and unresolved refs are reported, not thrown; a failed batch throws.
+ * Waits while the index cannot answer it yet.
  */
-export async function readNodes<TNode>(
+export function readNodes<TNode>(
   refs: readonly string[],
   selection: string,
   options: { signal?: AbortSignal } = {},
+): Promise<ReadNodesResult<TNode>> {
+  return holdDirectRead(() => readBatches<TNode>(refs, selection, options), options.signal);
+}
+
+async function readBatches<TNode>(
+  refs: readonly string[],
+  selection: string,
+  options: { signal?: AbortSignal },
 ): Promise<ReadNodesResult<TNode>> {
   const unique = [...new Set(refs)];
   const batches: string[][] = [];
@@ -57,7 +66,7 @@ export async function readNodes<TNode>(
 
   const query = batchQuery(selection);
 
-  const readBatch = (batch: string[]) =>
+  const read = (batch: string[]) =>
     frameGeneration.read(async () => {
       const response = await queryPublicGraphQLOperation<BatchData<TNode>>(
         query,
@@ -72,13 +81,6 @@ export async function readNodes<TNode>(
         validationGeneration: response.extensions?.validationGeneration,
       };
     }, options.signal);
-
-  const read = (batch: string[]) =>
-    holdIndexRead(
-      () => readBatch(batch),
-      DIRECT_READ,
-      () => options.signal,
-    );
 
   let responses = await Promise.all(batches.map(read));
   // No refs means no batches, and an empty, complete result with no generation.

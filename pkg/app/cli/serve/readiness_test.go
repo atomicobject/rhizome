@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/web"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/sqliteutil/migration"
+	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
@@ -94,6 +96,51 @@ func TestReadinessCoordinatorAnnouncesTheOpenGate(t *testing.T) {
 			close(releaseIndex)
 			require.ErrorIs(t, <-indexed, test.indexErr)
 			require.Eventually(t, announced.Load, time.Second, time.Millisecond)
+		})
+	}
+}
+
+// Open notes keep their old type and fields until a schema event, and a schema
+// edited while the server was down reaches the index during the catch-up.
+func TestReadinessCoordinatorAnnouncesASchemaTheCatchUpPublished(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		after    string
+		indexErr error
+		want     []string
+	}{
+		{name: "same schema", after: "old", want: []string{appruntime.GlobalEventIndexChanged}},
+		{name: "new schema", after: "new", want: []string{appruntime.GlobalEventSchemaInvalidated, appruntime.GlobalEventIndexChanged}},
+		{name: "new schema, then a later stage failed", after: "new", indexErr: errors.New("code index failed"),
+			want: []string{appruntime.GlobalEventSchemaInvalidated, appruntime.GlobalEventIndexChanged}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := t.Context()
+			schema := "old"
+			coordinator := NewReadinessCoordinator(func(context.Context, *indexlock.Lease, notemeta.Indexer, string, runtimeview.Snapshot, bool) error {
+				schema = test.after
+				return test.indexErr
+			})
+			coordinator.validation = &recordingValidationRefresher{}
+			coordinator.publishedSchema = func(context.Context, *bootstrap.LiveRuntime) semdb.OntologySchemaIdentity {
+				return semdb.OntologySchemaIdentity{SchemaHash: schema}
+			}
+			coordinator.server.Store(&web.Server{})
+			live := &bootstrap.LiveRuntime{}
+			coordinator.BindLive(ctx, live)
+			var mu sync.Mutex
+			var kinds []string
+			live.SetGlobalEventSink(func(kind string, data any) {
+				if fields, ok := data.(map[string]string); ok && fields["source"] == "background" {
+					mu.Lock()
+					defer mu.Unlock()
+					kinds = append(kinds, kind)
+				}
+			})
+			require.ErrorIs(t, coordinator.BackgroundIndexer(ctx, notemeta.Indexer{}, t.TempDir(), obsidian.VaultDefinition{}, false), test.indexErr)
+			mu.Lock()
+			defer mu.Unlock()
+			require.Equal(t, test.want, kinds)
 		})
 	}
 }

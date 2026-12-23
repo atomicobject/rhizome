@@ -141,16 +141,14 @@
 }
 
 /* A sidebar panel says why it waits. The page beside it shows the progress. */
-@media (max-width: 300px) {
-  .indexing-cover--frame .indexing-display {
-    padding: 0;
-    border: 0;
-    box-shadow: none;
-  }
+:root[data-rhizome-panel] .indexing-display {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
 
-  .indexing-cover--frame .indexing-meter {
-    display: none;
-  }
+:root[data-rhizome-panel] .indexing-meter {
+  display: none;
 }
 
 @keyframes indexing-sweep {

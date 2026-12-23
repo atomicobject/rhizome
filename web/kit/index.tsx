@@ -17,7 +17,7 @@ import { recordResponse, shareResponse } from "./coverage";
 import { frameGeneration } from "./generation";
 import type { OntologyEditOp, ViewExecuteRequest, ViewExecuteResponse } from "../src/api/types";
 import { remapCommittedEditOps } from "../src/components/editing/editSessionState";
-import { DIRECT_READ, holdIndexRead } from "../src/query/indexHold";
+import { holdDirectRead } from "../src/query/indexHold";
 import { postPhase, reportPhasesToHost } from "./experienceFrame";
 import { startView, type ViewConfig, type ViewModule } from "./startView";
 import { postToHost } from "./navigation";
@@ -225,11 +225,7 @@ export {
  * Waits while the index cannot answer it yet.
  */
 export function graphql<TData>(query: string, variables?: JsonObject): Promise<TData> {
-  return holdIndexRead(
-    () => readGraphQL<TData>(query, variables, null),
-    DIRECT_READ,
-    () => undefined,
-  );
+  return holdDirectRead(() => readGraphQL<TData>(query, variables, null));
 }
 
 /** A GraphQL error, as `useGraphQL` reports in `partialErrors`. */
@@ -455,11 +451,7 @@ function useFieldEditMutation<Input>(
  * executor. Waits while the index cannot answer it yet.
  */
 export function executeView(id: string, request: ViewExecuteRequest = {}) {
-  return holdIndexRead(
-    () => readViewRows(id, request, null),
-    DIRECT_READ,
-    () => undefined,
-  );
+  return holdDirectRead(() => readViewRows(id, request, null));
 }
 
 // View rows name their generation in a header and follow the same rule as GraphQL reads.

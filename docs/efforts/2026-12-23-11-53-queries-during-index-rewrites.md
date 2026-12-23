@@ -109,6 +109,7 @@ Type lists, the summary, the atlas, graphs and the view catalog still read the s
 | --- | --- | --- | --- | --- |
 | 1 | Codex GPT-6.3 Astra (high) | `8e505d90a` | `CHANGES` | Batches 1 and 2 only. Five findings, all fixed: an edit overlay built with an older schema, new field names in filter and group arguments failing instead of waiting, a stale schema save replacing a rebuild's, an empty edit session reading the previous index, and a description reading exactly `"extend"`. |
 | 2 | Codex GPT-6.3 Astra (high) | `0b2e55e7b` | `CHANGES` | Round 1 fixes confirmed. Five findings fixed: an open note kept its old type after publication, a first read that crossed a publication kept old rows, an unindexed note ignored the client's requested wait, a short run seen through status never cleared, and a view closed early kept retrying. One nit declined: the finder shows "Searching…" rather than progress on a first index, while the toolbar shows it. |
+| 3 | Codex GPT-6.3 Astra (high) | `6582061be` | `CHANGES` | Round 2 fixes confirmed except one. Four findings and a nit, all fixed: a schema published by the startup catch-up did not refresh open notes, and a view's direct reads (`graphql()`, `executeView()`, `readNodes()`) kept running after their query closed, showed no display when made outside a query, and could cover content already shown. The narrow-panel style now applies only to the sidebar panel. |
 
 ## Deviations
 
