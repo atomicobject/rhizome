@@ -9,6 +9,7 @@ import { isCallable, isJsonObject } from "../api/parse";
 import {
   getIndexProgress,
   recordIndexProgress,
+  recordIndexStatus,
   resetIndexProgress,
   subscribeIndexProgress,
 } from "./indexProgress";
@@ -51,7 +52,7 @@ let statusRead: Promise<void> | undefined;
 
 function readProgress() {
   statusRead ??= getStatus()
-    .then((status) => recordIndexProgress(status.indexProgress))
+    .then(recordIndexStatus)
     // The held read reports a server that is gone.
     .catch(() => undefined)
     .finally(() => {

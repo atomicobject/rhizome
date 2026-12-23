@@ -84,6 +84,20 @@ describe("IndexReadyBanner", () => {
     }
   });
 
+  it("leaves a failed run's raw error to the page that waits on it", () => {
+    render(
+      <IndexReadyBanner
+        status={{
+          ...makeStatus("initializing", "write: disk full"),
+          indexProgress: { revision: 9, state: "failed", error: "write: disk full" },
+        }}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Your notes could not be indexed");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("disk full");
+    act(resetIndexProgress);
+  });
+
   it("shows a startup index failure instead of endless preparation", () => {
     render(
       <IndexReadyBanner

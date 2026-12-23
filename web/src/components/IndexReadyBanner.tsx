@@ -1,9 +1,9 @@
 import { useEffect } from "react";
 
 import type { StatusResponse } from "../api/types";
-import { recordIndexProgress, useIndexProgress } from "../query/indexProgress";
+import { recordIndexStatus, useIndexProgress } from "../query/indexProgress";
 import { useReportBackgroundActivity } from "./backgroundActivity";
-import { INDEXING_DELAY_MS, useLasting } from "./IndexingCover";
+import { INDEXING_DELAY_MS, INDEXING_FAILED, useLasting } from "./IndexingCover";
 
 type IndexReadyBannerProps = {
   status: StatusResponse | null;
@@ -19,16 +19,18 @@ type IndexReadyBannerProps = {
 // whether the current index snapshot is available.
 export function IndexReadyBanner({ status, rebuilding = false }: IndexReadyBannerProps) {
   const initializing = status?.indexState === "initializing";
-  // A startup index that failed (one this build cannot read, say) never
-  // becomes ready, so it reads as a failure, not as endless preparation.
-  const failure = initializing ? status.indexError : undefined;
-
   const progress = useIndexProgress();
+  // A startup index that failed (one this build cannot read, say) never
+  // becomes ready, so it reads as a failure until a retry runs. A page that
+  // waits on a failed run has the raw error under Details.
+  const failure = initializing && progress?.state !== "running" ? status.indexError : undefined;
   // Most indexes follow one saved note and finish at once; only a long one shows.
   const running = useLasting(progress?.state === "running", INDEXING_DELAY_MS);
   const active = (initializing || rebuilding || running) && !failure;
 
-  useEffect(() => recordIndexProgress(status?.indexProgress), [status?.indexProgress]);
+  useEffect(() => {
+    if (status) recordIndexStatus(status);
+  }, [status]);
 
   useReportBackgroundActivity(
     "index",
@@ -51,7 +53,9 @@ export function IndexReadyBanner({ status, rebuilding = false }: IndexReadyBanne
       data-testid="index-ready-banner"
     >
       <span className="index-ready-banner__label">Index unavailable</span>
-      <span className="index-ready-banner__hint">{failure}</span>
+      <span className="index-ready-banner__hint">
+        {progress?.state === "failed" ? INDEXING_FAILED : failure}
+      </span>
     </div>
   );
 }

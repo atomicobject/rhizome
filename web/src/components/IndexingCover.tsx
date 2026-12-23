@@ -4,12 +4,15 @@ import { createContext, use, useEffect, useId, useMemo, useState, type ReactNode
 import { retryIndex } from "../api/client";
 import { queryKeys } from "../api/queryKeys";
 import { NOTE_READ, releaseIndexHolds, useQueriesHeld, useReadHeld } from "../query/indexHold";
-import { useIndexProgress, type IndexProgress } from "../query/indexProgress";
+import { useFirstIndex, useIndexProgress, type IndexProgress } from "../query/indexProgress";
 
 const SUMMARY_HASH = hashKey(queryKeys.ontology.summary());
 
 /** A wait shorter than this shows nothing. */
 export const INDEXING_DELAY_MS = 500;
+
+/** What every surface says first about a failed run. */
+export const INDEXING_FAILED = "Your notes could not be indexed";
 
 /** True once `active` has lasted `ms`, and false as soon as it ends. */
 export function useLasting(active: boolean, ms: number) {
@@ -87,6 +90,7 @@ export function IndexingMeter({ progress }: { progress: IndexProgress | null }) 
 function IndexingFailure({ progress }: { progress: IndexProgress }) {
   // The record that failed, once Retry was pressed for it.
   const [retried, setRetried] = useState<number>();
+  // Why the server would not start a retry.
   const [refusal, setRefusal] = useState<string>();
   const retrying = retried === progress.revision;
 
@@ -106,9 +110,15 @@ function IndexingFailure({ progress }: { progress: IndexProgress }) {
   return (
     <>
       <div role="alert">
-        <p className="indexing-display__title">Indexing failed</p>
-        <p className="indexing-display__error">{refusal ?? progress.error}</p>
+        <p className="indexing-display__title">{INDEXING_FAILED}</p>
+        <p className="indexing-display__step">
+          {refusal ? "The retry did not start. Try again in a moment." : "The notes are unchanged."}
+        </p>
       </div>
+      <details className="indexing-display__details">
+        <summary>Details</summary>
+        <p>{refusal ?? progress.error}</p>
+      </details>
       <button
         type="button"
         className="indexing-display__retry"
@@ -134,8 +144,8 @@ export function IndexingDisplay({ className }: { className?: string }) {
         ) : (
           <>
             <div role="status">
-              <p className="indexing-display__title">{running?.label ?? "Preparing the index"}</p>
-              <p className="indexing-display__hint">This fills in when the index is ready.</p>
+              <p className="indexing-display__title">Indexing your notes</p>
+              <p className="indexing-display__step">{running?.label ?? "Getting ready"}</p>
             </div>
             <IndexingMeter progress={running} />
           </>
@@ -173,7 +183,8 @@ export function IndexingScope({ children }: { children: ReactNode }) {
 /**
  * Page content, covered by the indexing display while a query of its scope (in
  * a view's frame, any query) waits on the index with nothing to show. The
- * nearest positioned ancestor bounds the cover.
+ * nearest positioned ancestor bounds the cover. A first index hides the content
+ * behind the cover, since all it could say is that it is loading.
  */
 export function IndexingContent({
   children,
@@ -184,13 +195,16 @@ export function IndexingContent({
 }) {
   const waiting = useQueriesHeld(useQueryClient().getQueryCache(), use(ScopeContext));
   const covered = useLasting(waiting, INDEXING_DELAY_MS);
+  const firstIndex = useFirstIndex();
 
   return (
     <>
       <div className="indexing-content" inert={covered}>
         {children}
       </div>
-      {covered && <IndexingDisplay className={coverClass} />}
+      {covered && (
+        <IndexingDisplay className={firstIndex ? `${coverClass} indexing-opaque` : coverClass} />
+      )}
     </>
   );
 }

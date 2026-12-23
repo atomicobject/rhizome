@@ -17,6 +17,10 @@
   background: color-mix(in srgb, var(--surface) 78%, transparent);
 }
 
+.indexing-opaque {
+  background: var(--surface);
+}
+
 /* A frame is the page, so its cover stays in view however long the view is. */
 .indexing-cover--frame {
   position: fixed;
@@ -58,14 +62,20 @@
   font-weight: 600;
 }
 
-.indexing-display__hint {
+.indexing-display__step,
+.indexing-display__details {
   color: var(--text-muted);
 }
 
-.indexing-display__error {
+.indexing-display__details > summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.indexing-display__details > p {
   max-height: 10em;
+  margin-top: var(--sp-2);
   overflow: auto;
-  color: var(--text-muted);
   overflow-wrap: anywhere;
 }
 

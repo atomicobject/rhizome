@@ -4,7 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../api/client";
 import { createAppQueryClient } from "../api/queryClient";
-import { BESIDE_PAGE, NOTE_READ, holdIndexRead, observeIndexEvent } from "../query/indexHold";
+import {
+  BESIDE_PAGE,
+  HOLD_POLL_MS,
+  NOTE_READ,
+  holdIndexRead,
+  observeIndexEvent,
+} from "../query/indexHold";
 import { recordIndexProgress, resetIndexProgress } from "../query/indexProgress";
 import { jsonReply, withFakeFetch } from "../test/fakeFetch";
 import { INDEXING_DELAY_MS, IndexingNote, IndexingPage, IndexingSection } from "./IndexingCover";
@@ -89,6 +95,22 @@ describe("a page whose query waits on the index", () => {
     expect(screen.getByText("content a").closest("[inert]")).toBeNull();
   });
 
+  it("hides the page's own loading text during a first index", async () => {
+    http.on("GET", "/api/v1/status", () => jsonReply({ indexState: "initializing" }));
+    renderPages(
+      <IndexingPage>
+        <Reader name="a" />
+      </IndexingPage>,
+    );
+    await wait(INDEXING_DELAY_MS);
+    expect(covers()[0]).toHaveClass("indexing-opaque");
+
+    http.on("GET", "/api/v1/status", () => jsonReply({ indexState: "ready" }));
+    await publishIndex();
+    await wait(HOLD_POLL_MS);
+    expect(covers()[0]).not.toHaveClass("indexing-opaque");
+  });
+
   it("shows nothing for a short wait", async () => {
     renderPages(
       <IndexingPage>
@@ -146,7 +168,7 @@ describe("a page whose query waits on the index", () => {
       </IndexingPage>,
     );
     await wait(INDEXING_DELAY_MS);
-    expect(screen.getByRole("status")).toHaveTextContent("Preparing the index");
+    expect(screen.getByRole("status")).toHaveTextContent("Indexing your notes");
     expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
 
     act(() =>
@@ -182,12 +204,16 @@ describe("a page whose query waits on the index", () => {
     );
     act(() => recordIndexProgress({ revision: 1, state: "failed", error: "disk is full" }));
     await wait(INDEXING_DELAY_MS);
-    expect(screen.getByRole("alert")).toHaveTextContent("disk is full");
+    expect(screen.getByRole("alert")).toHaveTextContent("Your notes could not be indexed");
+    expect(screen.getByText("disk is full")).not.toBeVisible();
+    fireEvent.click(screen.getByText("Details"));
+    expect(screen.getByText("disk is full")).toBeVisible();
     expect(screen.queryByRole("progressbar")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await wait();
-    expect(screen.getByRole("alert")).toHaveTextContent("the runtime is starting");
+    expect(screen.getByRole("alert")).toHaveTextContent("The retry did not start.");
+    expect(screen.getByText("the runtime is starting")).toBeInTheDocument();
 
     http.on("POST", "/api/v1/index/retry", () => jsonReply({ accepted: true }, 202));
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));

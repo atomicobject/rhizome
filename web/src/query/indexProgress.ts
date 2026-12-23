@@ -22,6 +22,21 @@ export function recordIndexProgress(next: IndexProgress | null | undefined) {
   publish(next);
 }
 
+let firstIndex = false;
+
+/** Keep what a status response says about the index. */
+export function recordIndexStatus(status: StatusResponse) {
+  const first = status.indexState === "initializing";
+
+  if (first !== firstIndex) {
+    firstIndex = first;
+
+    for (const listener of listeners) listener();
+  }
+
+  recordIndexProgress(status.indexProgress);
+}
+
 /** Forget the record: events were lost, and a new server numbers its own. */
 export function resetIndexProgress() {
   if (current) publish(null);
@@ -39,3 +54,9 @@ export function subscribeIndexProgress(listener: () => void) {
 
 export const useIndexProgress = () =>
   useSyncExternalStore(subscribeIndexProgress, getIndexProgress, getIndexProgress);
+
+const isFirstIndex = () => firstIndex;
+
+/** Whether the vault has no index yet, so no page has anything to show. */
+export const useFirstIndex = () =>
+  useSyncExternalStore(subscribeIndexProgress, isFirstIndex, isFirstIndex);
