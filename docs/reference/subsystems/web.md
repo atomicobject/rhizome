@@ -79,6 +79,12 @@ code-anchors:
 
 Exercise public HTTP routes with real fixture stores and configured providers. For editing or event changes, cover source bytes, readiness, canonical refs, receipts, and refresh behavior. Run the browser checks for the affected user flow and the repository's web end-to-end gate before delivery.
 
+For edit identity or recovery changes, exercise the real browser controls through Save. See `web/tests/e2e/item-edit-recovery.spec.ts`.
+
+- Insert a sibling externally so a different item takes the clicked position. Verify that the stale click leaves the file unchanged and a retry edits only the intended item.
+- Move the target with an earlier staged edit, then undo the target's change.
+- Interrupt staging before server acceptance and, separately, after acceptance but before the reply arrives. Reload and save. Compare the entire Markdown file, including earlier edits and untouched siblings.
+
 ## Review checklist — problems to catch
 
 - Direct catalog or file reads duplicating `noderead` hydration and overlay semantics.
