@@ -136,10 +136,10 @@ function selectedExecutable(info, saved, global, bundled) {
     if (info.override?.missing || !info.executable) {
       return { executable: info.override?.target || info.executable };
     }
-    const usesBundle =
-      (info.override?.mode === "dev-app" || info.override?.mode === "app") &&
-      sameFile(metadata(info.executable), metadata(bundled));
-    return { executable: info.executable, usesBundle };
+    // An override runs its exact file. On Linux the staged binary it can name and
+    // the image copied from it later differ in identity, so expectedBuild
+    // compares the file on every check.
+    return { executable: info.executable };
   }
   if (saved) return saved;
   if (info.authority === "external") {
