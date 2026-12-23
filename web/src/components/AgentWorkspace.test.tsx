@@ -3,7 +3,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { queryKeys } from "../api/queryKeys";
 import type { AgentEvent } from "../api/types";
 import { withFakeEventSource } from "../test/fakeEventSource";
-import { deferredReply, withFakeFetch } from "../test/fakeFetch";
+import { deferredReply, jsonReply, withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { AgentWorkspace } from "./AgentWorkspace";
 import {
@@ -312,6 +312,35 @@ describe("AgentWorkspace", () => {
 
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions/created/messages")).toBe(1));
     expect(http.count("POST", `/api/agent/sessions/${current.id}/messages`)).toBe(0);
+  });
+
+  it("opens one chat when another window chose another agent", async () => {
+    const response = settingsWith(readyStatus);
+    response.harnesses.push({ kind: "claude", status: { ...readyStatus, models: [] } });
+    const created = session({ id: "created", harness: "claude", title: "hello" });
+    let creates = 0;
+    http
+      .json("GET", "/api/agent/settings", response)
+      .json("GET", "/api/agent/sessions", { sessions: [] })
+      // A runaway fails on its third chat rather than hanging the test.
+      .on("POST", "/api/agent/sessions", () =>
+        ++creates > 2 ? jsonReply({ error: "runaway" }, 500) : jsonReply({ session: created }),
+      )
+      .json("GET", "/api/agent/sessions/created", { session: created, messages: [], events: [] })
+      .json("POST", "/api/agent/sessions/created/messages", { session: created });
+
+    render(<AgentWorkspace />);
+    await screen.findByRole("button", { name: /GPT Standard/ });
+    typeDraft(screen.getByLabelText("Message"), "hello");
+    http.json("GET", "/api/agent/settings", {
+      ...response,
+      settings: { ...response.settings, harness: "claude" },
+      resolved: { harness: "claude", reason: "configured" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() => expect(http.count("POST", "/api/agent/sessions/created/messages")).toBe(1));
+    expect(http.count("POST", "/api/agent/sessions")).toBe(1);
   });
 
   it("creates the new agent's chat only once choosing that agent is saved", async () => {

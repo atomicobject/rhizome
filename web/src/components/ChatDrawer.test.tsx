@@ -511,6 +511,88 @@ describe("Chat in the right pane", () => {
     expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(0);
   });
 
+  describe("when the server opens a chat with another agent than this window shows", () => {
+    const opusStatus = {
+      ...readyStatus,
+      models: [{ id: "opus", displayName: "Opus 5.5", efforts: ["high"], default: true }],
+    };
+
+    const opened = session({ id: "opened", harness: "claude" });
+
+    function serveOpenedChat() {
+      let creates = 0;
+
+      http
+        // A runaway fails on its third chat rather than hanging the test.
+        .on("POST", "/api/agent/sessions", () =>
+          ++creates > 2 ? jsonReply({ error: "runaway" }, 500) : jsonReply({ session: opened }),
+        )
+        .json("GET", "/api/agent/sessions/opened", { session: opened, messages: [], events: [] })
+        .json("POST", "/api/agent/sessions/opened/messages", { session: opened });
+    }
+
+    async function sendFromPane() {
+      render(<ChatDrawer />);
+      const pane = screen.getByRole("complementary", { name: "Chat" });
+      const composer = within(pane).getByRole("textbox", { name: "Message" });
+
+      await within(pane).findByRole("button", { name: /GPT Standard/ });
+      typeDraft(composer, "Summarize this");
+
+      return { pane, composer, enter: () => fireEvent.keyDown(composer, { key: "Enter" }) };
+    }
+
+    it("opens one chat and shows the agent another window chose", async () => {
+      const both = settingsWith(readyStatus);
+      both.harnesses.push({ kind: "claude", status: opusStatus });
+      http.json("GET", "/api/agent/settings", both);
+      serveOpenedChat();
+      const { pane, enter } = await sendFromPane();
+
+      http.json("GET", "/api/agent/settings", {
+        ...both,
+        settings: { ...both.settings, harness: "claude" },
+        resolved: { harness: "claude", model: "opus", reason: "configured" },
+      });
+      enter();
+
+      await waitFor(() =>
+        expect(http.count("POST", "/api/agent/sessions/opened/messages")).toBe(1),
+      );
+      expect(http.count("POST", "/api/agent/sessions")).toBe(1);
+      expect(within(pane).getByRole("button", { name: /Opus 5.5/ })).toBeVisible();
+    });
+
+    it("opens one chat when the server's agent is not listed here", async () => {
+      const response = settingsWith(readyStatus);
+      http.json("GET", "/api/agent/settings", {
+        ...response,
+        resolved: { harness: "claude", reason: "configured" },
+      });
+      serveOpenedChat();
+      (await sendFromPane()).enter();
+
+      await waitFor(() =>
+        expect(http.count("POST", "/api/agent/sessions/opened/messages")).toBe(1),
+      );
+      expect(http.count("POST", "/api/agent/sessions")).toBe(1);
+    });
+
+    it("keeps the message when the server's choice cannot be read", async () => {
+      serveOpenedChat();
+      const { composer, enter } = await sendFromPane();
+
+      http.on("GET", "/api/agent/settings", () =>
+        jsonReply({ error: "settings unavailable" }, 400),
+      );
+      enter();
+
+      expect(await screen.findByText("settings unavailable")).toBeVisible();
+      expect(draftText(composer)).toBe("Summarize this");
+      expect(http.count("POST", "/api/agent/sessions")).toBe(1);
+    });
+  });
+
   it("sends again after a choice failed to save", async () => {
     window.localStorage.setItem(SESSION_KEY, "agt-1");
     const saving = deferredReply<AgentSettingsResponse>();
