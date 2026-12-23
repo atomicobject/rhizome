@@ -71,7 +71,7 @@ func (s *Store) validateIntelSchemaTx(ctx context.Context, tx *sql.Tx) error {
 		"ontology_edges":                         {"occurrences_json", "src_path", "src_node_id", "relation_name", "dst_path", "dst_node_id", "dst_type", "provenance", "structural", "schema_hash", "updated_at"},
 		"ontology_type_policies":                 {"type_name", "policy_json", "schema_hash", "updated_at"},
 		"ontology_schema_state":                  {"schema_hash", "notes_hash", "materialization_version", "loaded_at", "ready", "error_json", "broken_links_json"},
-		"ontology_published_schema":              {"id", "schema_hash", "source_hash", "materialization_version", "files_json"},
+		"ontology_published_schema":              {"id", "schema_hash", "source_hash", "materialization_version", "files_json", "rewrite"},
 		"validation_state":                       {"id", "status", "result_json", "error", "generation", "published_generation", "started_at", "finished_at", "duration_ms"},
 		"validation_generations":                 {"generation", "vault_identity", "scope", "selected_checks_json", "schema_identity", "config_identity", "input_revision", "started_at", "finished_at", "duration_ms", "completion", "stale_reason", "issue_count", "error_count", "affected_file_count", "affected_note_count", "repair_action_count", "repair_plan_fingerprint"},
 		"validation_checks":                      {"generation", "check_order", "check_name", "outcome", "issue_count", "summary", "notes_json", "error", "duration_ms"},

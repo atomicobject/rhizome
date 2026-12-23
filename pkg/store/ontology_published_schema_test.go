@@ -107,6 +107,20 @@ func TestPublishedOntologySchemaFollowsItsRows(t *testing.T) {
 		require.NoError(t, store.ApplyOntologyDelta(ctx, OntologyDelta{PublishedSchema: publishedSchemaDelta("h0", "s0").PublishedSchema}))
 		require.Equal(t, "s1b", saved(t, store).Saved.SourceHash)
 	})
+	t.Run("each rewrite has its own name", func(t *testing.T) {
+		store := open(t)
+		names := map[string]bool{}
+		for _, hash := range []string{"h1", "h2", "h1"} {
+			require.NoError(t, store.ApplyOntologyDelta(ctx, publishedSchemaDelta(hash, "s1")))
+			names[saved(t, store).Rewrite] = true
+		}
+		require.Len(t, names, 3)
+		last := saved(t, store).Rewrite
+		require.NotEmpty(t, last)
+		require.NoError(t, store.ApplyOntologyDelta(ctx, OntologyDelta{PublishedSchema: publishedSchemaDelta("h1", "s1b").PublishedSchema}))
+		require.Equal(t, "s1b", saved(t, store).Saved.SourceHash)
+		require.Equal(t, last, saved(t, store).Rewrite, "saving new documentation rewrites no row")
+	})
 	t.Run("a domain reset drops it with the rows", func(t *testing.T) {
 		store := open(t)
 		require.NoError(t, store.ApplyOntologyDelta(ctx, publishedSchemaDelta("h1", "s1")))

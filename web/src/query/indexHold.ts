@@ -359,7 +359,7 @@ export function useQueriesHeld(cache: QueryCache, page?: string) {
       !directAnswered.has(directPage) &&
       !cache
         .getAll()
-        .some((query) => query.getObserversCount() > 0 && query.state.data !== undefined)
+        .some((query) => query.getObserversCount() > 0 && query.state.status !== "pending")
     )
       return true;
 

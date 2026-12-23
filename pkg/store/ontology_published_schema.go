@@ -40,6 +40,9 @@ func (schema PublishedOntologySchema) describes(state *OntologySchemaState) bool
 type OntologyPublication struct {
 	State OntologySchemaState
 	Saved OntologySchemaIdentity
+	// Rewrite names the rewrite that produced the rows, so an edit that was
+	// published and then undone does not look like no rewrite at all.
+	Rewrite string
 }
 
 // RowsSchemaHash returns the hash of the schema the published rows were built
@@ -61,7 +64,8 @@ func createOntologyPublishedSchemaTable(ctx context.Context, tx *sql.Tx) error {
 			schema_hash TEXT NOT NULL,
 			source_hash TEXT NOT NULL,
 			materialization_version INTEGER NOT NULL,
-			files_json TEXT NOT NULL
+			files_json TEXT NOT NULL,
+			rewrite TEXT NOT NULL
 		);`)
 	return err
 }
@@ -73,13 +77,14 @@ func (s *Store) GetOntologyPublication(ctx context.Context) (OntologyPublication
 	err := s.db.QueryRowContext(ctx, `
 		SELECT COALESCE(o.schema_hash, ''), COALESCE(o.notes_hash, ''), COALESCE(o.materialization_version, 0),
 			COALESCE(o.loaded_at, 0), COALESCE(o.ready, 0), COALESCE(o.error_json, ''),
-			COALESCE(p.schema_hash, ''), COALESCE(p.source_hash, ''), COALESCE(p.materialization_version, 0)
+			COALESCE(p.schema_hash, ''), COALESCE(p.source_hash, ''), COALESCE(p.materialization_version, 0),
+			COALESCE(p.rewrite, '')
 		FROM (SELECT 1)
 		LEFT JOIN (SELECT * FROM ontology_schema_state ORDER BY loaded_at DESC LIMIT 1) o ON 1
 		LEFT JOIN ontology_published_schema p ON p.id = 1
 	`).Scan(&out.State.SchemaHash, &out.State.NotesHash, &out.State.MaterializationVersion,
 		&out.State.LoadedAt, &ready, &out.State.ErrorJSON,
-		&out.Saved.SchemaHash, &out.Saved.SourceHash, &out.Saved.MaterializationVersion)
+		&out.Saved.SchemaHash, &out.Saved.SourceHash, &out.Saved.MaterializationVersion, &out.Rewrite)
 	out.State.Ready = ready != 0
 	return out, err
 }
@@ -107,15 +112,18 @@ func (s *Store) PublishedOntologySchemaFiles(ctx context.Context, identity Ontol
 
 // savePublishedOntologySchemaTx saves the schema the published rows were built
 // with. A full rebuild wrote those rows in this transaction. Any other save can
-// arrive after a newer publication, so it must match the published state.
+// arrive after a newer publication, so it must match the published state, and it
+// keeps the name of the rewrite whose rows it describes.
 func savePublishedOntologySchemaTx(ctx context.Context, tx *sql.Tx, schema PublishedOntologySchema, fullRebuild bool) error {
 	files, err := json.Marshal(schema.Files)
 	if err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `
-		INSERT OR REPLACE INTO ontology_published_schema (id, schema_hash, source_hash, materialization_version, files_json)
-		SELECT 1, ?1, ?2, ?3, ?4 WHERE ?5 OR EXISTS (
+		INSERT OR REPLACE INTO ontology_published_schema (id, schema_hash, source_hash, materialization_version, files_json, rewrite)
+		SELECT 1, ?1, ?2, ?3, ?4,
+			COALESCE((SELECT rewrite FROM ontology_published_schema WHERE id = 1 AND NOT ?5), lower(hex(randomblob(8))))
+		WHERE ?5 OR EXISTS (
 			SELECT 1 FROM ontology_schema_state WHERE ready = 1 AND schema_hash = ?1 AND materialization_version = ?3)
 	`, schema.SchemaHash, schema.SourceHash, schema.MaterializationVersion, string(files), fullRebuild)
 	return err

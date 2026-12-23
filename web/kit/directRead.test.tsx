@@ -158,12 +158,21 @@ it("does not read again for a page that closes as the index publishes", async ()
   expect(reads).toBe(1);
 });
 
-it("shows a failure beside a held direct read, which then ends", async () => {
+// After an await, a direct read no longer knows its query, so it only stops
+// covering the failure.
+it.each([
+  ["first", true],
+  ["after an await", false],
+])("shows a failure beside a direct read held %s", async (_, ends) => {
   function Page() {
     const { error } = useQuery({
       queryKey: ["specs"],
       retry: false,
-      queryFn: () => Promise.all([readSpecs(), graphql("{ missing }")]),
+      queryFn: async () => {
+        if (!ends) await Promise.resolve();
+
+        return Promise.all([readSpecs(), graphql("{ missing }")]);
+      },
     });
 
     return <p>{error?.message ?? "loading"}</p>;
@@ -178,7 +187,9 @@ it("shows a failure beside a held direct read, which then ends", async () => {
   expect(screen.getByText("no such field")).toBeVisible();
   expect(screen.queryByTestId("indexing-display")).toBeNull();
   await settle(3 * HOLD_POLL_MS);
-  expect(reads).toBe(1);
+
+  if (ends) expect(reads).toBe(1);
+  await publish();
 });
 
 it("stops a held direct read when its own signal aborts", async () => {

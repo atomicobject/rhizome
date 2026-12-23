@@ -64,6 +64,8 @@ type admittedIndex struct {
 	admission indexAdmission
 	defs      *ontologyDefinitions
 	store     *semdb.Store
+	// rewrite names the rewrite that produced the published rows.
+	rewrite string
 	// rowless reads load no published ontology row, so no publication can
 	// change their schema.
 	rowless bool
@@ -92,6 +94,7 @@ func (s *Server) admitIndex(ctx context.Context, read indexRead) (admittedIndex,
 		currentErr = fmt.Errorf("ontology query schema is unavailable: %w", current.execErr)
 	}
 	published, publishedErr := loadOntologyPublication(ctx, admitted.store)
+	admitted.rewrite = published.Rewrite
 	if currentErr == nil {
 		admitted.defs = current
 		if publishedErr == nil && published.State.Ready && published.State.SchemaHash == current.schema.Hash &&
@@ -154,7 +157,7 @@ func (s *Server) awaitIndex(ctx context.Context, read indexRead) (admittedIndex,
 }
 
 // stillPublished reports whether the index still holds rows for the admitted
-// schema, so everything the read loaded belongs to it.
+// schema from the same rewrite, so everything the read loaded belongs to it.
 func (s *Server) stillPublished(ctx context.Context, admitted admittedIndex) (bool, error) {
 	if admitted.rowless || admitted.store == nil {
 		return true, nil
@@ -163,7 +166,7 @@ func (s *Server) stillPublished(ctx context.Context, admitted admittedIndex) (bo
 	if err != nil {
 		return false, err
 	}
-	return published.RowsSchemaHash() == admitted.defs.schema.Hash, nil
+	return published.RowsSchemaHash() == admitted.defs.schema.Hash && published.Rewrite == admitted.rewrite, nil
 }
 
 // answerFromIndex admits a read and runs it. A publication that replaces the

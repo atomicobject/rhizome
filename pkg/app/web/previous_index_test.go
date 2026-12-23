@@ -17,10 +17,12 @@ import (
 
 	"github.com/atomicobject/rhizome/internal/testkit"
 	"github.com/atomicobject/rhizome/pkg/app/indexwriter"
+	"github.com/atomicobject/rhizome/pkg/fileio"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -43,7 +45,10 @@ func editQueryFixtureSchema(t *testing.T, fixture fixtureVault, pairs ...string)
 	require.NotEqual(t, string(before), after)
 	next := filepath.Join(t.TempDir(), "schema.graphql")
 	require.NoError(t, os.WriteFile(next, []byte(after), 0o644))
-	require.NoError(t, os.Rename(next, path))
+	// Windows refuses the rename while a concurrent read has the file open.
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		require.NoError(c, fileio.Replace(next, path))
+	}, 10*time.Second, time.Millisecond)
 }
 
 // moveQueryFixturePlan makes Plan match the research note, and adds a field and
@@ -458,6 +463,29 @@ func TestAnswerRunsAgainWhenThePublishedSchemaMoves(t *testing.T) {
 	require.Equal(t, []indexAdmission{admitPrevious, admitCurrent}, admissions)
 	require.Contains(t, result, publishedPlan)
 	require.NotContains(t, result, previousPlan)
+}
+
+// The schema that admitted the read is published again when it ends, but another
+// schema's rows were there in between.
+func TestAnswerRunsAgainWhenARewriteWasUndone(t *testing.T) {
+	srv, fixture := newGraphQLReadCacheServer(t)
+	runs := 0
+	_, err := answerFromIndex(t.Context(), srv, func(currentOnly bool) (admittedQuery, admittedIndex, error) {
+		query, err := srv.admitQuery(t.Context(), prepareGraphQL(readPlans, nil, ""), currentOnly)
+		return query, query.admittedIndex, err
+	}, func(admittedQuery) (string, error) {
+		runs++
+		if runs == 1 {
+			const extra = "type Extra @node(paths: [\"extra/*.md\"]) { summary: String }\n\n"
+			editQueryFixtureSchema(t, fixture, "type Quickstart\n", extra+"type Quickstart\n")
+			holdPublication(t, fixture)()
+			editQueryFixtureSchema(t, fixture, extra, "")
+			holdPublication(t, fixture)()
+		}
+		return "", nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, 2, runs)
 }
 
 func TestAnswerStopsWhenThePublishedSchemaKeepsMoving(t *testing.T) {
