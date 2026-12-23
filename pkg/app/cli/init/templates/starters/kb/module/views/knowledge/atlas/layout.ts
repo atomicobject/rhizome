@@ -1,7 +1,7 @@
 // The Atlas's places (SPEC-0145 US6). Top-level areas are islands on a sheet shaped to the frame,
 // child areas subdivide their parent's ground, and concepts are cities in their display-home
 // area. Every anchor comes from ids (and a top-level `pin`) plus the area tree and its concept
-// links, which only a person changes: claims never move a region's site. Claim counts size
+// links, which only structural work changes: claims never move a region's site. Claim counts size
 // things: an island's share of the sheet, a sub-region's share of its island, a city's walls,
 // and the capes a coast throws out to keep its cities on land. The sheet never changes size: a KB
 // that needs more ground than it has shrinks its claim-sized things instead (`Atlas.s`), so the

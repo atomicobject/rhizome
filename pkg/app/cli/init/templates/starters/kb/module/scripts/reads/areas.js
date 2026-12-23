@@ -2,7 +2,7 @@
 // "since this summary" delta, failing findings and maintenance score, from the same
 // areas-core module the views and areas.mjs use. Reads only the index: Area notes, grouped
 // counts and the cited assertions. Pass an area path for its full facts; omit it for a
-// compact ranked list. Change area text with areas.mjs apply, never by hand-editing stamps.
+// compact ranked list. Change area text with areas.mjs apply and structure with areas.mjs evolve.
 // rzm agent code execute --input '{"area": "areas/area-system.md"}' < .rhizome/modules/kb/scripts/reads/areas.js
 const args = input?.input ?? input ?? {};
 const { pathToFileURL } = await import('node:url');
@@ -18,7 +18,7 @@ const gql = async (query, variables) => {
 };
 
 const { outline, ranked } = await core.readAreaOutline(gql);
-if (!outline) return { areas: [], next: ['No Area notes yet: a person adds areas under areas/ (see the kb skill\'s areas reference).'] };
+if (!outline) return { areas: [], next: ['No Area notes yet: ingest creates them, or decide them now from areas.mjs structure and create them with areas.mjs evolve (see the kb skill\'s areas reference).'] };
 
 if (args.area) {
   const area = outline.areas.find((a) => a.path === args.area);
