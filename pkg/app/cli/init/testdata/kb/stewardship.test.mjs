@@ -98,7 +98,10 @@ test('a snapshot asks the same number of questions for 1 Concept as for 20, and 
   for (const query of all.queries) {
     assert.equal(query.match(/neighborhood\(/g)?.length, query.match(/neighborhood\([^)]*first: \d+\)/g)?.length);
     assert.doesNotMatch(query, /type: "(KbGraphRecord|KbEndpoint)"/, 'an interface name matches nothing, so it would read as empty');
-    assert.ok(!/\bcontent\b/.test(query) || query.includes('query Concepts('), 'only the named Concepts are opened');
+    // The shared records reader needs the Connections section to resolve typed links.
+    const outsideConnections = query.replace(/connectionsSection\s*\{\s*content\b/g, '');
+    assert.equal(outsideConnections.match(/\bcontent\b/g)?.length ?? 0, query.includes('query Concepts(') ? 1 : 0,
+      'only the requested Concepts may return full note bodies');
   }
   await assert.rejects(conceptSnapshot(all.rzm, { concepts: Array(21).fill().map((_, i) => `concepts/${i}.md`) }), /at most 20/);
   for (const bad of ['assertions/a.md', 'concepts/../a.md', undefined]) await assert.rejects(conceptSnapshot(all.rzm, { concepts: bad }), /note path under concepts/);

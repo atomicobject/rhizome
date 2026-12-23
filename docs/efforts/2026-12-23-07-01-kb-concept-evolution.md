@@ -95,6 +95,8 @@ Local guidance, four read-only commands, composable code-mode helpers, compariso
 
 - 2026-12-23T14:41:40Z On the rebased branch with isolated inquiry inputs (evidence.mjs SHA-256 prefix 9b533bee9768), make build, the installed Orchard probe with automatic Areas, 16 stewardship tests, BASE_REF=origin/main make check-changed, repository validation and frozen-scope-drift passed. The branch drift report read Git but its graph call timed out. The closure-drift-pack query independently resolved the frozen spec and story. Confirmed the story is ready in source and no human-only checks are owed. Added the changelog entry and the Concept review contract in US4.
 
+- 2026-12-23T16:16:22Z Integrated the published inquiry readers from #352. The shared trace now reports missing links by record and checks all three fields of direct claims. The probe caught a duplicated warning attributed to both the decision and its challenger. The revised comparison identifies only the challenger and checks subjects and objects separately only on nested responses. The scope test allows reading Connections text while guarding against full note reads. All 16 stewardship tests and the installed Orchard probe with automatic Areas passed. The private replay matched its saved plan with 27 paths to revisit and no unexpected fields. All three selected passages resolved and the absent ID stayed unresolved.
+
 ## Review Ledger
 
 | Round | Reviewer | Verdict | Open findings | Head |
@@ -109,10 +111,11 @@ Local guidance, four read-only commands, composable code-mode helpers, compariso
 | Reads 3 | GPT-6.3 Astra | Changes | Confirmed both fixes. Accepted the missing evidence on an incoming challenge. Batch the support checks for the focal claim, related claims, challenges and responses. | 426e712a6 + attachment checks |
 | Reads 4 | GPT-6.3 Astra | Approved | Confirmed the missing challenge support case and no remaining material blocker. | 426e712a6 + final scripts |
 | Reads 5 | GPT-6.3 Astra | Approved | Verified direct replacement history and generated-text guidance. The example sequencing clarification was checked separately on the installed skill. | 426e712a6 + compatibility fix |
+| Integration | GPT-6.3 Astra | Approved | Verified scoped refusal guidance, gap attribution and batched response checks against #352. | 18fa38e5e |
 
 ## Deviations
 
-Used an Orchard pilot for the local decision. A subsequent two-checkpoint engagement replay exposed the authority gaps above. The larger protocol remains a research design. Both sibling changes were unmerged at first. The final integration used an archive of main with automatic Areas, plus an isolated copy of pending inquiry.
+Used an Orchard pilot for the local decision. A subsequent two-checkpoint engagement replay exposed the authority gaps above. The larger protocol remains a research design. Both sibling changes were unmerged at first. Initial integration used an archive of main with automatic Areas and an isolated copy of pending inquiry. The final replay used the published dependency.
 
 ## Closure Checklist
 
