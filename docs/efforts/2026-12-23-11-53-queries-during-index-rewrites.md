@@ -8,6 +8,7 @@ status: complete
 summary: "Keep pages usable while the index is rewritten, and show live progress when they cannot be."
 governing-specs: ["[[docs/specs/technical/navigation-read-availability-during-indexing|SPEC-0097]]"]
 closed-at: "2026-12-23T19:12:14Z"
+pull-requests: ["#356"]
 ---
 
 # Queries during index rewrites
