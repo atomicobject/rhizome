@@ -23,6 +23,8 @@
 export const TOO_BIG_MEMBERS = 1500;
 export const TOO_BIG_CONCEPTS = 12;
 export const RESTRICTED = ['team-only', 'leadership'];
+/** Claims a concept or domain tag needs before leaving it in no area is worth a paid run. */
+export const MIN_PLACE_CLAIMS = 3;
 /** Statuses that close a risk or a question; anything else (or none) is open. Views, code
  * mode, and maintenance packets share this one rule. */
 const CLOSED_STATUS = /^(closed|resolved|mitigated|answered|accepted|retired|done|withdrawn|superseded)$/i;
@@ -461,6 +463,53 @@ export async function readAreaOutline(gql) {
   return { areas: withResolved, outline, ranked: scoreAreas(outline) };
 }
 
+/** Group keys that keep live claims and flag restricted ones. Supersession declared only in
+ * another claim's `## Connections` is not groupable, so those claims still count. */
+export const LIVE_KEYS = [
+  { field: 'withdrawnAt', also: ['frontmatterSupersededBy'], classes: '[{label: "live", values: [], missing: true}]', required: true },
+  { field: 'status', classes: '[{label: "dropped", values: ["withdrawn", "retracted", "superseded"]}]' },
+  { field: 'sensitivity', classes: `[{label: "restricted", values: ${JSON.stringify(RESTRICTED)}}]` },
+];
+export const LIVE_COUNTED = "claims and restricted leave out withdrawn claims and claims whose frontmatter marks them superseded; members, direct, unfiled and total count every claim";
+
+/** Live and restricted claims per value of the first key, from groups keyed [key, ...LIVE_KEYS]. */
+export function liveCounts(result) {
+  const out = new Map();
+  for (const { values: [[key], , [dropped], [restricted]], count } of result.groups) {
+    if (!key || dropped) continue;
+    const row = out.get(key) ?? out.set(key, { claims: 0, restricted: 0 }).get(key);
+    row.claims += count;
+    if (restricted) row.restricted += count;
+  }
+  return out;
+}
+
+/** Concepts and `domain/*` tags that no area holds, most claims first, from grouped counts. */
+export async function readUnplaced(gql, areas) {
+  const calls = [
+    groupCountsCall('byConcept', [{ field: 'memberConcepts' }, ...LIVE_KEYS]),
+    groupCountsCall('byTag', [{ field: 'tags' }, ...LIVE_KEYS, { field: 'products', mode: 'SET' }]),
+    groupCountsCall('all', [{ field: 'kind' }], { first: 1 }),
+  ];
+  const d = await gql(`{\n${calls.join('\n')}\n}`);
+  const notes = [];
+  for (let page; !page || page.length === 5000;) {
+    page = (await gql(`{ concepts: concept(first: 5000, offset: ${notes.length}, sort: [{field: "path"}]) { path title headline products } }`)).concepts;
+    notes.push(...page);
+  }
+  const held = { concepts: new Set(areas.flatMap((a) => a.concepts)), domains: new Set(areas.flatMap((a) => a.domains)) };
+  const none = { claims: 0, restricted: 0 };
+  const byConcept = liveCounts(d.byConcept);
+  const concepts = notes.filter((c) => !held.concepts.has(c.path)).map((c) => ({
+    concept: c.path, title: c.title || base(c.path), ...(c.headline ? { headline: c.headline } : {}), products: c.products ?? [], ...(byConcept.get(c.path) ?? none),
+  }));
+  const domains = [...liveCounts(d.byTag)].filter(([t]) => tagName(t).startsWith('domain/') && !held.domains.has(tagName(t))).map(([t, n]) => ({
+    domain: tagName(t), title: tagName(t).slice('domain/'.length), products: [...new Set(d.byTag.groups.filter((g) => g.values[0][0] === t).flatMap((g) => g.values[4]))].sort(), ...n,
+  }));
+  const topics = [...concepts, ...domains].sort((x, y) => y.claims - x.claims || ((x.concept ?? x.domain) < (y.concept ?? y.domain) ? -1 : 1));
+  return { topics, total: d.all.total, truncated: ['byConcept', 'byTag'].filter((k) => d[k].truncated) };
+}
+
 /** The badge a view shows beside an area's summary. */
 export function badge(area, locale = 'en-US') {
   if (!area.summarizedAt || !area.summary) return 'Not summarized yet';
@@ -555,13 +604,14 @@ export function pickClaims(rows, { concepts = [], domains = [] }, { since = null
   return { claims: picks, selection: { rule, of: rows.length, ...(since ? { changed: changed.length } : {}) } };
 }
 
-/** Structure proposals for a person, top-down: too big, sibling overlap, unfiled claims. */
+/** Structure to review, top-down: too big, sibling overlap, unfiled claims. Only an area's own
+ * members and concepts call for a split, so an area already split into children isn't told to again. */
 export function structureProposals(outline, ranked) {
   const out = [];
   if (outline.unfiled) out.push({ kind: 'unfiled', detail: `${outline.unfiled} of ${outline.total} claims are in no area; consider linking their concepts or domain tags to an area.` });
   const byDepth = [...outline.areas].sort((x, y) => x.depth - y.depth || (x.path < y.path ? -1 : 1));
   for (const a of byDepth) {
-    if (a.tooBig) out.push({ kind: 'too-big', path: a.path, detail: `${a.title}: ${a.members} members, ${a.concepts.length} direct concepts; consider splitting it into child areas.` });
+    if (a.direct > TOO_BIG_MEMBERS || a.concepts.length > TOO_BIG_CONCEPTS) out.push({ kind: 'too-big', path: a.path, detail: `${a.title}: ${a.direct} direct members, ${a.concepts.length} direct concepts; consider splitting it into child areas.` });
     const r = ranked.find((x) => x.path === a.path);
     if (r?.signals.overlap >= 0.5) out.push({ kind: 'overlap', path: a.path, detail: `${a.title} shares ${Math.round(r.signals.overlap * 100)}% of its members with a sibling; consider merging or sharpening the boundary.` });
   }

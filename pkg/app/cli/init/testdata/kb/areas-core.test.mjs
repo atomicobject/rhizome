@@ -118,6 +118,16 @@ test('too big flags more than 1,500 members or more than 12 concepts', () => {
   assert.equal(big.areas[0].tooBig, true);
 });
 
+test('a split is proposed only for an area that is big itself, not one already split', () => {
+  const kinds = (direct) => {
+    const o = core.computeOutline([areas[2]], { pairs: result([ga(PPL, 1501, PPL)]), direct: result([ga(PPL, direct)]) });
+    assert.equal(o.areas[0].tooBig, true, "the views' flag still counts every member");
+    return core.structureProposals(o, core.scoreAreas(o)).map((p) => p.kind);
+  };
+  assert.deepEqual(kinds(1501), ['too-big']);
+  assert.deepEqual(kinds(200), []);
+});
+
 test('display home is the deepest area, ties to the lowest id', () => {
   const tree = core.buildTree(areas);
   assert.equal(core.displayHome(tree, ['c/billing.md', 'c/intake.md'], []), 'areas/area-billing.md');

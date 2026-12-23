@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { apply, check, claimExcerpt, packets, rzmQuery, verify } from '../../templates/starters/kb/module/scripts/areas.mjs';
+import { PACKET_BYTES, apply, check, claimExcerpt, packets, rzmQuery, structure, verify } from '../../templates/starters/kb/module/scripts/areas.mjs';
+import { evolve, planEvolve } from '../../templates/starters/kb/module/scripts/lib/areas-evolve.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../../templates/starters/kb/module/scripts/areas.mjs', import.meta.url));
 
@@ -38,11 +39,23 @@ const COUNTS = {
   since0: counts([{ ...ga(SYS, 2), distinct: 2 }, { ...ga(BILL, 1), distinct: 1 }]),
 };
 
+// Topics as readUnplaced reads them: [path or tag, live claims, restricted claims].
+const topicCounts = (rows, ...extra) => counts(rows.flatMap(([key, claims, restricted = 0]) => [
+  { values: [[key], ['live'], [], [], ...extra], count: claims - restricted },
+  { values: [[key], ['live'], [], ['restricted'], ...extra], count: restricted },
+  { values: [[key], ['live'], ['dropped'], [], ...extra], count: 50 },
+].filter((g) => g.count)));
+
 /** A GraphQL client answering the queries areas.mjs makes, from the fixtures above. */
-function fixture(areas = AREAS, claims = CLAIMS, countOverrides = COUNTS) {
+function fixture(areas = AREAS, claims = CLAIMS, countOverrides = COUNTS, { concepts = [], tags = [], total = 7 } = {}) {
   const calls = [];
   const gql = async (q, variables) => {
     calls.push(q);
+    if (q.includes('byConcept:')) return { byConcept: topicCounts(concepts), byTag: topicCounts(tags, []), all: { total, truncated: true, groups: [] } };
+    if (q.includes('concepts: concept(')) {
+      const offset = Number(/offset: (\d+)/.exec(q)[1]);
+      return { concepts: concepts.slice(offset, offset + 5000).map(([path]) => ({ path, title: path.split('/').pop().replace('.md', ''), headline: `About ${path}`, products: [] })) };
+    }
     if (q.includes('groupCounts')) {
       assert.deepEqual(Object.keys(variables ?? {}).sort(), ['areas', 'direct']);
       return Object.fromEntries(Object.entries(countOverrides).filter(([k]) => q.includes(`${k}: groupCounts`)));
@@ -500,4 +513,298 @@ test('rzmQuery defaults to <root>/bin/rzm when RZM is unset', { skip: process.pl
     if (prev !== undefined) process.env.RZM = prev;
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('structure with no areas lists every topic, biggest first, and counts live claims', async () => {
+  const topics = { concepts: [['concepts/intake.md', 5, 2], ['concepts/billing.md', 9], ['concepts/idle.md', 0]], tags: [['domain/people', 6, 6], ['urgent', 40]], total: 31 };
+  const r = await structure(fixture([], {}, {}, topics).gql);
+  assert.deepEqual([r.total, r.unfiled, r.areas, r.proposals], [31, 31, [], []]);
+  assert.deepEqual(r.unplaced, [
+    { concept: 'concepts/billing.md', title: 'billing', headline: 'About concepts/billing.md', products: [], claims: 9, restricted: 0 },
+    { domain: 'domain/people', title: 'people', products: [], claims: 6, restricted: 6 },
+    { concept: 'concepts/intake.md', title: 'intake', headline: 'About concepts/intake.md', products: [], claims: 5, restricted: 2 },
+    { concept: 'concepts/idle.md', title: 'idle', headline: 'About concepts/idle.md', products: [], claims: 0, restricted: 0 },
+  ]);
+});
+
+test('structure with areas shows the tree and only what no area holds', async () => {
+  const r = await structure(fixture(AREAS, CLAIMS, COUNTS, { concepts: [['concepts/intake.md', 3], ['concepts/team.md', 2]], tags: [['domain/system', 1], ['#domain/people', 4]] }).gql);
+  assert.deepEqual([r.total, r.unfiled], [7, 2]);
+  assert.deepEqual(r.areas.map((a) => [a.path, a.parent, a.members, a.direct, a.concepts]), [[SYS, null, 5, 4, ['concepts/intake.md']], [BILL, SYS, 1, 1, ['concepts/billing.md']]]);
+  assert.deepEqual(r.unplaced.map((t) => t.concept ?? t.domain), ['domain/people', 'concepts/team.md']);
+  assert.equal(r.proposals[0].kind, 'unfiled');
+});
+
+test('structure stays bounded, says what it left out, and pages concepts', async () => {
+  const concepts = Array.from({ length: 5001 }, (_, i) => [`concepts/topic-${String(i).padStart(4, '0')}.md`, 6000 - i]);
+  const wide = [area(SYS, { concepts: Array.from({ length: 3000 }, (_, i) => ({ path: `concepts/held-${i}.md` })) })];
+  const { gql, calls } = fixture(wide, CLAIMS, COUNTS, { concepts });
+  const r = await structure(gql);
+  assert.ok(Buffer.byteLength(JSON.stringify(r)) <= PACKET_BYTES);
+  assert.equal(calls.filter((q) => q.includes('concepts: concept(')).length, 2);
+  assert.equal(r.unplaced[0].claims, 6000);
+  assert.ok(r.unplaced.length >= 20);
+  assert.equal(r.unplaced.length + r.omitted.unplaced, 5001);
+  assert.equal(r.areas[0].concepts.length + r.areas[0].topicsOmitted, 3000);
+  assert.equal(r.omitted.areaTopics, r.areas[0].topicsOmitted);
+});
+
+test('check asks for structure work only when enough topics with claims sit in no area', async () => {
+  const quiet = [{ ...AREAS[0], domains: ['domain/system'], content: SYSTEM_BODY }];
+  const calm = { ...COUNTS, pairs: counts([ga(SYS, 50, SYS)]), since0: counts([]) };
+  for (const [areas, topics, needed, summary] of [
+    [[], [['concepts/a.md', 9]], false, /^no Area notes yet$/],
+    [[], [['concepts/a.md', 9], ['concepts/b.md', 2]], false, /^no Area notes yet$/],
+    [[], [['concepts/a.md', 9], ['concepts/b.md', 3]], true, /^no Area notes yet; 2 topics ready to group$/],
+    [quiet, [['concepts/a.md', 2]], false, /^no area scores 1 or more$/],
+    [quiet, [['concepts/a.md', 3]], true, /^1 topic in no area$/],
+    [quiet, [['concepts/intake.md', 30]], false, /^no area scores 1 or more$/],
+  ]) {
+    const r = await check(fixture(areas, CLAIMS, calm, { concepts: topics }).gql);
+    assert.equal(r.needed, needed, JSON.stringify(topics));
+    assert.match(r.summary, summary);
+  }
+  const wide = [{ ...quiet[0], concepts: ['intake', ...Array(12).keys()].map((c) => ({ path: `concepts/${c}.md` })) }];
+  const big = await check(fixture(wide, CLAIMS, calm).gql);
+  assert.equal(big.needed, false, 'a wide area alone never starts a paid run');
+  assert.match(big.context, /Structure to review:\n.*\n?- The system: \d+ direct members, 13 direct concepts/s);
+});
+
+// ---------------------------------------------------------------- evolve
+
+const TEXT = '## Summary\n\nWhat it says.\n\n## Findings\n\n- A finding ([[a-1]]).\n';
+const note = (id, fields = '', body = '## Summary\n\n## Findings\n') => `---\nid: ${id}\ntitle: ${id}\n${fields}---\n${body}`;
+/** Top > (Left: c1, c2, domain/x | Right: c3), and Other: c4. Top, Left and Right have text. */
+const TREE = {
+  'areas/area-top.md': note('area-top', 'patches: 1\n', TEXT),
+  'areas/area-left.md': note('area-left', 'parent: "[[area-top]]"\nconcepts: ["[[concepts/c1]]", "[[c2]]"]\ndomains: [domain/x]\npatches: 9\n', TEXT),
+  'areas/area-right.md': note('area-right', 'parent: "[[areas/area-top]]"\nconcepts:\n  - "[[concepts/c3]]"\n', TEXT),
+  'areas/area-other.md': note('area-other', 'concepts: ["[[concepts/c4]]"]\n'),
+  ...Object.fromEntries(['c1', 'c2', 'c3', 'c4', 'c5', 'c6'].map((c) => [`concepts/${c}.md`, `---\nid: ${c}\n---\n`])),
+  'concepts/area-taken.md': '---\nid: area-taken\n---\n',
+  'concepts/mobile.md': '---\nid: mobile\nproducts: [mobile]\n---\n',
+  'assertions/a-1.md': '---\nid: a-1\nconcepts: ["[[concepts/c1]]"]\n---\nText.\n',
+};
+const LEFT = 'areas/area-left.md';
+const RIGHT = 'areas/area-right.md';
+const TOP = 'areas/area-top.md';
+const OTHER = 'areas/area-other.md';
+const NEW = 'areas/area-new.md';
+
+/** Answers evolve's one index read: `held` is [area path, live claims, restricted claims]. */
+const heldGql = (...held) => async (q, variables) => {
+  assert.match(q, /held: groupCounts/);
+  assert.deepEqual(Object.keys(variables), ['direct']);
+  return { held: topicCounts(held) };
+};
+
+async function inVault(files, fn) {
+  const root = mkdtempSync(join(tmpdir(), 'kb-evolve-'));
+  const put = (path, text) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
+  try {
+    for (const [path, text] of Object.entries(files)) put(path, text);
+    const read = (path) => readFileSync(join(root, path), 'utf8');
+    const snapshot = () => Object.fromEntries(readdirSync(root, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)).sort().map((f) => [f, readFileSync(f, 'utf8')]));
+    return await fn({ root, put, read, snapshot, run: (batch, gql = heldGql()) => evolve(root, gql, batch) });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('evolve creates a tree with no areas yet, and the same batch again writes nothing without a reindex', async () => {
+  const batch = { areas: [
+    { area: 'areas/sub/area-child.md', title: 'Child: "one"', parent: NEW, addConcepts: ['concepts/c1.md', '[[concepts/c2]]'], addDomains: ['#domain/x'], audience: 'team' },
+    { area: NEW, title: 'New' },
+  ] };
+  const files = Object.fromEntries(Object.entries(TREE).filter(([p]) => !p.startsWith('areas/')));
+  await inVault(files, async ({ run, read, snapshot }) => {
+    const done = await run(batch);
+    assert.deepEqual(done, { ok: true, created: ['areas/sub/area-child.md', NEW], updated: [], merged: [], refresh: ['areas/sub/area-child.md', NEW] });
+    assert.equal(read('areas/sub/area-child.md'), '---\nid: area-child\ntitle: "Child: \\"one\\""\nparent: "[[areas/area-new]]"\nconcepts:\n  - "[[concepts/c1]]"\n  - "[[concepts/c2]]"\ndomains:\n  - "domain/x"\naudience: team\n---\n## Summary\n\n## Findings\n');
+    const before = snapshot();
+    const again = await run(batch);
+    assert.deepEqual([again.ok, again.created, again.updated, again.merged], [true, [], [], []]);
+    assert.deepEqual(snapshot(), before);
+    // The next batch builds on files the index has never seen.
+    const next = await run({ areas: [{ area: 'areas/sub/area-child.md', removeConcepts: ['concepts/c2.md'] }, { area: NEW, addConcepts: ['concepts/c2.md'] }] });
+    assert.deepEqual(next.updated.sort(), [NEW, 'areas/sub/area-child.md']);
+  });
+});
+
+test('evolve edits only what it names, byte for byte', async () => {
+  const authored = '\uFEFF---\r\nid: area-left\r\nowner: "Pat"   # keep\r\ntitle: \'Left\'\r\nconcepts: # why these\r\n  - "[[concepts/c1]]" # first\r\n  - "[[c2|Two]]"\r\npin: {x: 0.2, y: 0.4}\r\n---\r\n## Summary\r\n\r\nOld text.  \r\n\r\n## Mine\r\n\r\nKept.';
+  await inVault({ ...TREE, [LEFT]: authored }, async ({ run, read }) => {
+    const done = await run({ areas: [{ area: LEFT, removeConcepts: ['concepts/c2.md'], addConcepts: ['concepts/c5.md'], addDomains: ['domain/y'] }, { area: OTHER, addConcepts: ['concepts/c2.md'] }] });
+    assert.equal(done.ok, true, JSON.stringify(done));
+    assert.equal(read(LEFT), authored
+      .replace('  - "[[c2|Two]]"\r\n', '  - "[[concepts/c5]]"\r\n')
+      .replace('y: 0.4}\r\n', 'y: 0.4}\r\ndomains:\r\n  - "domain/y"\r\npatches: 4\r\n'));
+  });
+});
+
+test('evolve marks the text of changed areas and their ancestors due, old and new, never lowering patches', async () => {
+  await inVault(TREE, async ({ run, read }) => {
+    const done = await run({ areas: [{ area: LEFT, addConcepts: ['concepts/c5.md'] }] });
+    assert.deepEqual(done.updated.sort(), [LEFT, TOP]);
+    assert.deepEqual(done.refresh, [LEFT, TOP], 'leaves first, ancestors included, siblings left alone');
+    assert.match(read(TOP), /patches: 4\n/);
+    assert.match(read(LEFT), /patches: 9\n/);
+    assert.doesNotMatch(read(RIGHT), /patches/);
+  });
+  await inVault(TREE, async ({ run, read }) => {
+    const done = await run({ areas: [{ area: RIGHT, parent: OTHER }] });
+    assert.deepEqual(done.updated.sort(), [RIGHT, TOP], 'area-other has no text to mark');
+    assert.deepEqual(done.refresh, [OTHER, TOP], 'the moved area itself still reads right');
+    assert.match(read(RIGHT), /parent: "\[\[areas\/area-other\]\]"/);
+    assert.doesNotMatch(read(RIGHT), /patches/);
+    const up = await run({ areas: [{ area: RIGHT, parent: null, title: 'Right' }] });
+    assert.equal(up.ok, true);
+    assert.equal(read(RIGHT), TREE[RIGHT].replace('parent: "[[areas/area-top]]"\n', '').replace('title: area-right', 'title: "Right"'));
+  });
+});
+
+test('evolve merges an area: topics and children move, then the note goes', async () => {
+  const child = { 'areas/area-leaf.md': note('area-leaf', 'parent: "[[area-left]]"\nconcepts: ["[[concepts/c6]]"]\n') };
+  await inVault({ ...TREE, ...child }, async ({ root, run, read, snapshot }) => {
+    const batch = { merge: [{ from: LEFT, into: RIGHT }] };
+    const done = await run(batch);
+    assert.deepEqual(done.merged, [{ from: LEFT, into: RIGHT }]);
+    assert.deepEqual(done.refresh, [RIGHT, TOP], 'the moved child holds what it held');
+    assert.equal(existsSync(join(root, LEFT)), false);
+    assert.match(read(RIGHT), /concepts:\n  - "\[\[concepts\/c3\]\]"\n  - "\[\[concepts\/c1\]\]"\n  - "\[\[concepts\/c2\]\]"\ndomains:\n  - "domain\/x"\npatches: 4\n/);
+    assert.match(read('areas/area-leaf.md'), /parent: "\[\[areas\/area-right\]\]"/);
+    const before = snapshot();
+    const again = await run(batch);
+    assert.deepEqual([again.ok, again.updated, again.merged], [true, [], []]);
+    assert.deepEqual(snapshot(), before);
+  });
+  await inVault(TREE, async ({ run, read }) => {
+    assert.equal((await run({ merge: [{ from: TOP, into: LEFT }] })).ok, true, 'a parent merges into its own child');
+    assert.doesNotMatch(read(LEFT), /parent:/);
+    assert.match(read(RIGHT), /area-left/);
+  });
+});
+
+test('evolve stopped after any write has lost no placement, and running it again finishes', async () => {
+  const batch = { areas: [
+    { area: NEW, title: 'New', parent: TOP, addConcepts: ['concepts/c5.md'] },
+    { area: LEFT, removeConcepts: ['concepts/c1.md'], addConcepts: ['concepts/c3.md'] },
+    { area: RIGHT, removeConcepts: ['concepts/c3.md'], addConcepts: ['concepts/c1.md'], parent: NEW },
+  ], merge: [{ from: OTHER, into: LEFT }] };
+  const placed = (texts) => new Set(texts.flatMap((t) => [...t.matchAll(/concepts\/c\d|\[\[c\d|domain\/x/g)].map((m) => m[0].replace(/^\[\[/, 'concepts/'))));
+  const areaTexts = (snapshot) => Object.entries(snapshot).filter(([f]) => /area-/.test(f) && !f.includes('taken')).map(([, t]) => t);
+  const whole = await inVault(TREE, async ({ run, root, snapshot }) => { assert.equal((await run(batch)).ok, true); return Object.fromEntries(Object.entries(snapshot()).map(([f, t]) => [f.slice(root.length), t])); });
+  let stop = 0;
+  for (let total = 1; stop <= total; stop++) {
+    await inVault(TREE, async ({ root, run, put, snapshot }) => {
+      const plan = await planEvolve(root, heldGql(), batch);
+      total = plan.steps.length;
+      for (const s of plan.steps.slice(0, stop)) if (s.text === null) unlinkSync(join(root, s.path)); else put(s.path, s.text);
+      const now = placed(areaTexts(snapshot()));
+      for (const v of placed(areaTexts(TREE))) assert.ok(now.has(v), `${v} lost after ${stop} of ${total}`);
+      assert.equal((await run(batch)).ok, true);
+      const end = Object.fromEntries(Object.entries(snapshot()).map(([f, t]) => [f.slice(root.length), t]));
+      assert.deepEqual(Object.keys(end), Object.keys(whole));
+      assert.deepEqual(placed(areaTexts(end)), placed(areaTexts(whole)));
+      assert.match(end[`/${TOP}`], /patches: 4/, `the parent is due after stopping at ${stop}`);
+    });
+  }
+  assert.ok(stop > 6);
+});
+
+test('evolve refuses a batch whole, naming every problem, and writes nothing', async () => {
+  const create = (fields) => ({ areas: [{ area: NEW, title: 'New', addConcepts: ['concepts/c5.md'], ...fields }] });
+  const edit = (area, fields) => ({ areas: [{ area, ...fields }] });
+  const merge = (from, into) => ({ merge: [{ from, into }] });
+  const cases = [
+    ['no batch', [], /must be a JSON object/],
+    ['empty batch', {}, /no "areas" and no "merge"/],
+    ['unknown batch field', { area: [] }, /unknown batch field "area"/],
+    ['unknown field', create({ concepts: [] }), /unknown field "concepts"/],
+    ['pin', edit(LEFT, { pin: { x: 0, y: 0 } }), /pin belongs to a person/],
+    ['audience change', edit(LEFT, { audience: 'team' }), /only a person changes an existing area's audience/],
+    ['bad audience', create({ audience: 'public' }), /audience must be client or team/],
+    ['outside areas/', create({ area: 'concepts/area-new.md' }), /not an area path under areas\//],
+    ['escape', create({ area: 'areas/../../area-new.md' }), /not an area path under areas\//],
+    ['bad name', create({ area: 'areas/new.md' }), /must be area-<slug>\.md/],
+    ['no title', create({ title: undefined }), /a new area needs a title/],
+    ['nothing in it', create({ addConcepts: [] }), /needs at least one concept, domain or child area/],
+    ['a concept has the name', create({ area: 'areas/area-taken.md' }), /shares its file name with concepts\/area-taken\.md/],
+    ['another area has the name', create({ area: 'areas/x/area-left.md' }), /shares its file name with areas\/area-left\.md/],
+    ['missing concept', create({ addConcepts: ['concepts/nope.md'] }), /no Concept note at concepts\/nope\.md/],
+    ['not a concept', create({ addConcepts: ['assertions/a-1.md'] }), /is not a concept path/],
+    ['bad tag', create({ addDomains: ['two words'] }), /"two words" is not a tag/],
+    ['missing parent', create({ parent: 'areas/area-gone.md' }), /parent areas\/area-gone\.md is not an area/],
+    ['cycle', edit(TOP, { parent: LEFT }), /parent cycle: areas\/area-left\.md -> areas\/area-top\.md -> areas\/area-left\.md/],
+    ['self parent', edit(TOP, { parent: TOP }), /parent cycle/],
+    ['product scope', create({ products: ['web'], addConcepts: ['concepts/mobile.md'] }), /concepts\/mobile\.md belongs to mobile, outside this area's products \(web\)/],
+    ['unplaced concept', edit(LEFT, { removeConcepts: ['concepts/c1.md'] }), /concepts\/c1\.md: would be left in no area/],
+    ['unplaced domain', edit(LEFT, { removeDomains: ['domain/x'] }), /domain\/x: would be left in no area/],
+    ['add and remove', edit(LEFT, { addConcepts: ['concepts/c5.md'], removeConcepts: ['concepts/c5.md'] }), /both added and removed/],
+    ['listed twice', { areas: [{ area: LEFT }, { area: LEFT }] }, /listed twice/],
+    ['only restricted claims', create(), /every claim it would hold is team-only or leadership; create it with "audience": "team"/, { gql: heldGql([NEW, 3, 3]) }],
+    ['merge into itself', merge(LEFT, LEFT), /into itself/],
+    ['merge into nothing', merge(LEFT, NEW), /merge target does not exist/],
+    ['merge chain', { merge: [{ from: LEFT, into: RIGHT }, { from: RIGHT, into: TOP }] }, /both merged away and merged into/],
+    ['edit and merge', { ...edit(LEFT, { title: 'x' }), ...merge(LEFT, RIGHT) }, /both edited and merged away/],
+    ['merge audiences', merge(LEFT, RIGHT), /cannot merge a client area into areas\/area-right\.md, a team area/, { files: { [RIGHT]: note('area-right', 'audience: team\n') } }],
+    ['merge products', merge(LEFT, RIGHT), /which has different products/, { files: { [RIGHT]: note('area-right', 'products: [web]\n') } }],
+    ['merge authored body', merge(LEFT, RIGHT), /content outside Summary and Findings/, { files: { [LEFT]: `${TREE[LEFT]}\n## Notes\n\nMine.\n` } }],
+    ['merge a linked area', merge(LEFT, RIGHT), /linked from docs\/plan\.md, docs\/z\.md; change those links/, { files: { 'docs/plan.md': 'See [[area-left|it]].\n', 'docs/z.md': '[it](../areas/area-left.md)\n', 'docs/no.md': 'area-left\n' } }],
+    ['merge a dangling concept', merge(LEFT, RIGHT), /concept link \[\[concepts\/gone\]\] does not resolve/, { files: { [LEFT]: note('area-left', 'concepts: ["[[concepts/gone]]"]\n') } }],
+    ['source-owned note', edit(LEFT, { title: 'x' }), /kb_source_owned: areas\/area-left\.md/, { files: { '.rhizome/source-ownership.yml': 'sources:\n  - owner: sync\n    reason: generated\n    paths:\n      - areas/area-left.md\n' } }],
+    ['source-owned deletion', merge(LEFT, RIGHT), /kb_source_owned: areas\/area-left\.md/, { files: { '.rhizome/source-ownership.yml': 'sources:\n  - owner: sync\n    reason: generated\n    paths:\n      - areas/area-left.md\n' } }],
+    ['unreadable area', create(), /areas\/area-bad\.md: invalid YAML/, { files: { 'areas/area-bad.md': '---\nconcepts: [\n---\n' } }],
+  ];
+  for (const [name, batch, message, { files = {}, gql } = {}] of cases) {
+    await inVault({ ...TREE, ...files }, async ({ run, snapshot }) => {
+      const before = snapshot();
+      const r = await run(batch, gql);
+      assert.equal(r.ok, false, name);
+      assert.equal(typeof r.refused, 'string', name);
+      assert.ok(r.problems.some((p) => message.test(p)), `${name}: ${JSON.stringify(r.problems)}`);
+      assert.deepEqual(snapshot(), before, name);
+    });
+  }
+  await inVault(TREE, async ({ run }) => {
+    const r = await run({ areas: [{ area: NEW }, { area: LEFT, pin: 1, removeConcepts: ['concepts/c1.md'] }] });
+    assert.equal(r.problems.length, 4, r.problems.join('\n'));
+  });
+});
+
+test('evolve can drop a link to a deleted concept', async () => {
+  await inVault({ ...TREE, [LEFT]: TREE[LEFT].replace('"[[concepts/c1]]"', '"[[concepts/c1]]", "[[concepts/gone]]", "[[lost]]"') }, async ({ run, read }) => {
+    assert.equal((await run({ areas: [{ area: LEFT, removeConcepts: ['concepts/gone.md', 'concepts/lost.md'] }] })).ok, true);
+    assert.match(read(LEFT), /concepts: \["\[\[concepts\/c1\]\]", "\[\[c2\]\]"\]/);
+  });
+});
+
+test('evolve follows no symlink out of the vault, and stops when a file changes under it', { skip: process.platform === 'win32' && 'needs symlinks' }, async () => {
+  await inVault(TREE, async ({ root, put, run, read }) => {
+    const outside = mkdtempSync(join(tmpdir(), 'kb-evolve-out-'));
+    try {
+      symlinkSync(outside, join(root, 'areas/out'));
+      const r = await run({ areas: [{ area: 'areas/out/area-new.md', title: 'New', addConcepts: ['concepts/c5.md'] }] });
+      assert.match(r.problems.join(), /symlinks are not allowed/);
+      assert.deepEqual(readdirSync(outside), []);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+    const late = await run({ areas: [{ area: NEW, title: 'New', addConcepts: ['concepts/c5.md'] }, { area: LEFT, title: 'Mine' }] }, async (...args) => { put(LEFT, 'edited meanwhile'); return heldGql()(...args); });
+    assert.match(late.problems.join(), /areas\/area-left\.md: changed on disk; run evolve again/);
+    assert.equal(read(LEFT), 'edited meanwhile');
+    assert.equal(existsSync(join(root, NEW)), false);
+  });
+});
+
+test('the evolve CLI prints a refusal and exits 1', async () => {
+  await inVault(TREE, async ({ root }) => {
+    const run = (batch) => spawnSync(process.execPath, [SCRIPT, 'evolve', '--input', JSON.stringify(batch)], { cwd: root, encoding: 'utf8' });
+    const refused = run({ areas: [{ area: LEFT, pin: {} }] });
+    assert.equal(refused.status, 1);
+    assert.match(JSON.parse(refused.stdout).problems[0], /pin belongs to a person/);
+    const done = run({ areas: [{ area: LEFT, addConcepts: ['concepts/c5.md'] }] });
+    assert.equal(done.status, 0, done.stderr);
+    assert.deepEqual(JSON.parse(done.stdout).refresh, [LEFT, TOP]);
+  });
 });

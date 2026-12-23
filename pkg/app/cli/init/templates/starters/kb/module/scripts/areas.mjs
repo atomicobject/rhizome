@@ -14,17 +14,23 @@
  *   areas.mjs apply --area PATH --input FILE|JSON [--rewrite]
  *                                       writes {summary, findings} to the note and stamps it,
  *                                       refusing findings that fail verification
+ *   areas.mjs structure                 one bounded packet for deciding structure: the area tree,
+ *                                       and the concepts and domain tags no area holds
+ *   areas.mjs evolve --input FILE|JSON  applies one batch of area creations, updates and merges,
+ *                                       or refuses it whole; exits 1 on a refusal. See
+ *                                       lib/areas-evolve.mjs for the shape
  *
  * Run from the repository root. A scheduled check runs in a detached checkout, so queries go
  * to $RZM_TASK_MAIN_CHECKOUT's vault when it is set. $RZM picks the binary (default `rzm`).
  * `--stdin` merges a JSON object from stdin into the options (module actions).
  */
 import { spawnSync } from 'node:child_process';
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import * as core from './lib/areas-core.mjs';
+import { evolve, writeAtomic } from './lib/areas-evolve.mjs';
 import { resolveRzm } from './lib/model-calls.mjs';
 import { assertWritableBySourceOwnership } from './lib/source-ownership.mjs';
 
@@ -67,24 +73,67 @@ export function rzmQuery(root, rzm = resolveRzm(root)) {
 
 const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
 
-/** The task check (SPEC-0127 US4): one JSON object, needed only when an area scores at or
- * above the threshold. */
+/** The task check (SPEC-0127 US4): one JSON object, needed when an area scores at or above the
+ * threshold, or when enough topics with claims sit in no area: two to start a tree, one after
+ * that. Size and overlap never trigger it, because keeping them can be a deliberate choice that
+ * would then start a paid run every week. */
 export async function check(gql) {
-  const { outline, ranked } = await core.readAreaOutline(gql);
-  if (!outline) return { needed: false, summary: 'no Area notes yet' };
+  const { areas, outline, ranked } = await core.readAreaOutline(gql);
+  const unplaced = await core.readUnplaced(gql, areas);
+  const ready = unplaced.topics.filter((t) => t.claims >= core.MIN_PLACE_CLAIMS);
+  const topics = ready.length ? [`In no area, with ${core.MIN_PLACE_CLAIMS} or more claims:`, ...ready.slice(0, 20).map((t) => `- ${t.title} (${t.concept ?? t.domain}): ${plural(t.claims, 'claim')}`), ...(ready.length > 20 ? [`- and ${ready.length - 20} more`] : [])] : [];
+  if (!outline) return ready.length < 2 ? { needed: false, summary: 'no Area notes yet' } : { needed: true, summary: `no Area notes yet; ${plural(ready.length, 'topic')} ready to group`, context: topics.join('\n') };
   const due = ranked.filter((r) => r.score >= core.SCORE_THRESHOLD);
   const lines = ranked.map((r, i) => `${i + 1}. ${r.title} (${r.path}) score ${fmt(r.score)}${r.hard ? ' HARD' : ''}: ${Object.entries(r.signals).map(([k, v]) => `${k} ${fmt(v)}`).join(', ')}`);
   const proposals = core.structureProposals(outline, ranked).map((p) => `- ${p.detail}`);
-  const notes = outline.truncated.length ? [`Counts are lower bounds: ${outline.truncated.join(', ')} hit the group limit.`] : [];
-  const context = [`Ranked areas (threshold ${core.SCORE_THRESHOLD}):`, ...lines, ...(proposals.length ? ['', 'Structure proposals for a person:', ...proposals] : []), ...notes].join('\n');
-  if (!due.length) return { needed: false, summary: `no area scores ${core.SCORE_THRESHOLD} or more`, context };
+  const truncated = [...outline.truncated, ...unplaced.truncated];
+  const notes = truncated.length ? [`Counts are lower bounds: ${truncated.join(', ')} hit the group limit.`] : [];
+  const context = [`Ranked areas (threshold ${core.SCORE_THRESHOLD}):`, ...lines, ...(topics.length ? ['', ...topics] : []), ...(proposals.length ? ['', 'Structure to review:', ...proposals] : []), ...notes].join('\n');
+  if (!due.length && !ready.length) return { needed: false, summary: `no area scores ${core.SCORE_THRESHOLD} or more`, context };
   const failing = due.filter((r) => r.hard).length;
   const fresh = due.filter((r) => r.signals.missing).length;
   const parts = [
     ...(fresh ? [`${plural(fresh, 'area')} with no summary yet (all included, outside --top)`] : []),
     ...(due.length > fresh ? [`${plural(due.length - fresh, 'summarized area')} to refresh (--top caps these)`] : []),
   ];
-  return { needed: true, summary: `${parts.join(' and ')}${failing ? `, ${failing} with failing findings` : ''}`, context };
+  const text = `${parts.join(' and ')}${failing ? `, ${failing} with failing findings` : ''}`;
+  return { needed: true, summary: [text, ready.length ? `${plural(ready.length, 'topic')} in no area` : ''].filter(Boolean).join('; '), context };
+}
+
+/** One bounded packet for deciding structure. Works with no Area notes. */
+export async function structure(gql) {
+  const { areas, outline, ranked } = await core.readAreaOutline(gql);
+  const { topics, total, truncated } = await core.readUnplaced(gql, areas);
+  const packet = {
+    total: outline?.total ?? total,
+    unfiled: outline?.unfiled ?? total,
+    counted: core.LIVE_COUNTED,
+    // Largest first, so a trim drops the smallest.
+    areas: (outline?.areas ?? []).map((a) => ({
+      path: a.path, title: a.title, parent: a.parent, audience: a.audience, products: a.products, concepts: a.concepts, domains: a.domains,
+      members: a.members, direct: a.direct, ...(a.tooBig ? { tooBig: true } : {}),
+    })).sort((x, y) => y.members - x.members || (x.path < y.path ? -1 : 1)),
+    // 200 is more than fits, and keeps the trim below cheap on a KB with thousands of concepts.
+    unplaced: topics.slice(0, 200).map((t) => ({ ...t, ...(t.headline ? { headline: clip(t.headline, 200) } : {}) })),
+    proposals: outline ? core.structureProposals(outline, ranked) : [],
+    lowerBounds: [...(outline?.truncated ?? []), ...truncated],
+    omitted: { unplaced: Math.max(0, topics.length - 200), areaTopics: 0, proposals: 0, areas: 0 },
+  };
+  const cut = (key, list, keep) => list.length > keep && (list.pop(), packet.omitted[key]++, true);
+  const cutWidest = () => {
+    const width = (a) => a.concepts.length + a.domains.length;
+    const a = packet.areas.reduce((x, y) => (width(y) > (x ? width(x) : 0) ? y : x), null);
+    if (!a) return false;
+    const list = a.concepts.length ? a.concepts : a.domains;
+    const gone = list.splice(Math.floor(list.length / 2)).length;
+    packet.omitted.areaTopics += gone;
+    a.topicsOmitted = (a.topicsOmitted ?? 0) + gone;
+    return true;
+  };
+  // In this order: the tree and the biggest unplaced topics matter most, so they go last.
+  const trims = [() => cut('unplaced', packet.unplaced, 20), () => cut('proposals', packet.proposals, 10), cutWidest, () => cut('proposals', packet.proposals, 0), () => cut('areas', packet.areas, 0), () => cut('unplaced', packet.unplaced, 0)];
+  while (Buffer.byteLength(JSON.stringify(packet)) > PACKET_BYTES && trims.some((trim) => trim()));
+  return packet;
 }
 
 const plural = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
@@ -163,7 +212,7 @@ async function misfit(gql, tree, area) {
   }
 }
 
-/** One bounded packet per selected area, leaves first, plus structure proposals. */
+/** One bounded packet per selected area, leaves first, plus structure to review. */
 export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
   const { areas, outline, ranked } = await core.readAreaOutline(gql);
   if (!outline) return { selected: [], packets: [], proposals: [] };
@@ -249,8 +298,8 @@ function setSection(text, heading, body) {
 }
 
 /** Writes an agent's summary and findings to an Area note (US5), after verifying the new
- * findings against the index. Sets summarizedAt, and patches or rewrittenAt. Never touches
- * parent, concepts or domains. */
+ * findings against the index. Sets summarizedAt, and patches or rewrittenAt. Text only: `evolve`
+ * changes parent, concepts and domains. */
 export async function apply(root, gql, { area, summary, findings, rewrite = false, now = new Date().toISOString() }) {
   if (!area) throw new Error('--area is required');
   if (!summary?.trim()) throw new Error('summary is required');
@@ -277,14 +326,19 @@ export async function apply(root, gql, { area, summary, findings, rewrite = fals
   text = setFrontmatter(text, rewrite ? { summarizedAt: now, rewrittenAt: now, patches: 0 } : { summarizedAt: now, patches: current.patches + 1 });
   text = setSection(text, 'Summary', summary.trim());
   text = setSection(text, 'Findings', items.map((t) => `- ${t}`).join('\n'));
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, text);
-  renameSync(tmp, file);
+  writeAtomic(file, text);
   return { ok: true, area, summarizedAt: now, mode: rewrite ? 'rewrite' : 'patch', findings: items.length };
 }
 
 function readStdin() {
   try { return readFileSync(0, 'utf8'); } catch { return ''; }
+}
+
+function readInput(value) {
+  if (value && typeof value === 'object') return value;
+  const raw = String(value ?? '').trim();
+  if (!raw) throw new Error('--input <file or JSON> is required');
+  return JSON.parse(raw.startsWith('{') ? raw : readFileSync(resolve(raw), 'utf8'));
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
@@ -308,13 +362,15 @@ if (isMain) {
         process.stderr.write(`${plural(out.failing, 'finding')} fail: ${out.areas.filter((a) => a.findings.some((f) => !f.ok)).map((a) => a.path).join(', ')}\n`);
       }
     } else if (command === 'apply') {
-      const raw = String(opts.input ?? '').trim();
-      if (!raw) throw new Error('--input <file or JSON> is required');
-      const input = JSON.parse(raw.startsWith('{') ? raw : readFileSync(resolve(raw), 'utf8'));
+      const input = readInput(opts.input);
       out = await apply(root, gql, { area: opts.area ?? input.area, summary: input.summary, findings: input.findings, rewrite: Boolean(opts.rewrite ?? input.rewrite) });
       if (!out.ok) process.exitCode = 1;
-    } else throw new Error('usage: areas.mjs <check|packet|verify|apply> [--top K] [--area PATH] [--input FILE|JSON] [--rewrite] [--full]');
-    process.stdout.write(`${JSON.stringify(out, null, command === 'check' ? 0 : 2)}\n`);
+    } else if (command === 'structure') out = await structure(gql);
+    else if (command === 'evolve') {
+      out = await evolve(root, gql, readInput(opts.input));
+      if (!out.ok) process.exitCode = 1;
+    } else throw new Error('usage: areas.mjs <check|packet|verify|apply|structure|evolve> [--top K] [--area PATH] [--input FILE|JSON] [--rewrite] [--full]');
+    process.stdout.write(`${JSON.stringify(out, null, ['check', 'structure'].includes(command) ? 0 : 2)}\n`);
   } catch (err) {
     process.stderr.write(`${err.message}\n`);
     process.exitCode = 1;

@@ -1,0 +1,373 @@
+/**
+ * `areas.mjs evolve`: one validated, idempotent batch of Area structure changes.
+ *
+ *   {"areas": [{"area": "areas/area-x.md", "title"?, "parent"?: "areas/area-y.md" | null,
+ *               "addConcepts"?: [path], "removeConcepts"?: [path], "addDomains"?: [tag],
+ *               "removeDomains"?: [tag], "products"?: [slug], "audience"?: "client" | "team"}],
+ *    "merge": [{"from": "areas/area-a.md", "into": "areas/area-b.md"}]}
+ *
+ * The current tree comes from the Area notes on disk, never the index, so a batch right after
+ * another batch (or after new Concepts) needs no reindex. The index answers one question: whether
+ * a new client area would hold only restricted claims.
+ */
+import { randomBytes } from 'node:crypto';
+import { chmodSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join, posix, resolve } from 'node:path';
+import {
+  TARGET_KIND, assembleAndVerify, buildVaultNoteIndex, canonicalizeNotePath, conceptLink, extractLinks, inspectVaultFile, patchTopList,
+  readRegisteredProducts, readVaultFile, resolveConceptEntry, resolveLink, scanSpans, scopesMatch, splitComment,
+} from '../assertions.mjs';
+import * as core from './areas-core.mjs';
+import { resolveRecordProductScope } from './modeling-core.mjs';
+import { assertWritableBySourceOwnership } from './source-ownership.mjs';
+
+const AREA_PATH = /^areas\/.+\.md$/;
+const NEW_STEM = /^area-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const OP_KEYS = new Set(['area', 'title', 'parent', 'addConcepts', 'removeConcepts', 'addDomains', 'removeDomains', 'products', 'audience']);
+const MERGE_KEYS = new Set(['from', 'into']);
+const LISTS = ['concepts', 'domains'];
+const EDITED_KEYS = ['title', 'parent', 'concepts', 'domains', 'products', 'patches'];
+
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isText = (v) => typeof v === 'string' && v.trim() !== '' && !/[\r\n]/.test(v);
+const stemOf = (path) => posix.basename(path, '.md').toLowerCase();
+const tag = (v) => String(v).trim().replace(/^#/, '');
+const listOf = (v) => (v == null || v === '' ? [] : typeof v === 'string' ? [v] : v);
+const sameSet = (a, b) => a.size === b.size && [...a].every((v) => b.has(v));
+const valuesOf = (area, key) => new Set(area[key].map((e) => e.value).filter(Boolean));
+
+/** Writes through a temporary file, so a reader never sees half a note. */
+export function writeAtomic(file, text, mode) {
+  const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  try {
+    writeFileSync(tmp, text);
+    if (mode !== undefined) chmodSync(tmp, mode);
+    renameSync(tmp, file);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
+}
+
+function areaPaths(realRoot) {
+  let names;
+  try { names = readdirSync(join(realRoot, 'areas'), { recursive: true }); } catch (err) { if (err.code === 'ENOENT') return []; throw err; }
+  return names.map((n) => `areas/${n.replaceAll('\\', '/')}`).filter((p) => p.endsWith('.md') && !p.split('/').some((s) => s.startsWith('.'))).sort();
+}
+
+/** One Area note as the batch sees it. List entries keep their original index, so an edit
+ * touches only the entries it names. */
+function readArea(file, idx) {
+  const { fm, rel } = file;
+  const parentLink = fm.parent == null || fm.parent === '' ? null : extractLinks(fm.parent);
+  return {
+    path: rel, file,
+    title: typeof fm.title === 'string' ? fm.title : null,
+    parent: parentLink && (parentLink.standalone ? resolveLink(parentLink.links[0], rel, idx).path : null),
+    badParent: parentLink && !(parentLink.standalone && resolveLink(parentLink.links[0], rel, idx).path) ? String(fm.parent) : null,
+    concepts: listOf(fm.concepts).map((raw, k) => ({ raw, k, value: resolveConceptEntry(raw, rel, idx).path })),
+    domains: listOf(fm.domains).map((raw, k) => ({ raw, k, value: tag(raw) })),
+    products: listOf(fm.products).map(String),
+    audience: fm.audience === 'team' ? 'team' : 'client',
+    summary: core.parseAreaBody(file.raw).summary,
+    patches: Number.isInteger(fm.patches) ? fm.patches : 0,
+  };
+}
+
+/** Body lines a person wrote outside `## Summary` and `## Findings`. */
+function authoredBody(area) {
+  let ours = false;
+  return (area.file.parts?.body ?? area.file.raw).split(/\r?\n/).some((line) => {
+    const h = /^(#{1,2})\s+(.*?)\s*#*\s*$/.exec(line);
+    if (h) { ours = h[1] === '##' && /^(summary|findings)$/i.test(h[2]); return !ours && !(h[1] === '#' && h[2] === area.title); }
+    return !ours && line.trim() !== '';
+  });
+}
+
+/** Notes other than Areas that link to `path`. The index lists only typed linking notes, so this
+ * reads the files. shortcut: Markdown only, extend if KBs start linking areas from HTML notes. */
+function linkingNotes(realRoot, area, idx) {
+  const names = [stemOf(area.path), ...listOf(area.file.fm.aliases).map((a) => String(a).toLowerCase())];
+  return [...idx.byPath.values()].flat().filter((p) => !AREA_PATH.test(p) && !p.split('/').some((s) => s.startsWith('.'))).filter((p) => {
+    const text = readFileSync(join(realRoot, p), 'utf8');
+    const lower = text.toLowerCase();
+    return names.some((n) => lower.includes(n)) && extractLinks(text).links.some((l) => resolveLink(l, p, idx).candidates.includes(area.path));
+  }).sort();
+}
+
+/** The note's next text; `keep` leaves removed entries in place. */
+function render(area, keep = false) {
+  if (!area.file) {
+    const list = (key) => (area[key].length ? [`${key}:`, ...area[key].map((e) => `  - ${JSON.stringify(e.raw)}`)] : []);
+    return { ok: true, nextText: ['---', `id: ${posix.basename(area.path, '.md')}`, `title: ${JSON.stringify(area.title)}`,
+      ...(area.parent ? [`parent: ${JSON.stringify(conceptLink(area.parent))}`] : []), ...list('concepts'), ...list('domains'),
+      ...(area.products.length ? [`products: ${JSON.stringify(area.products)}`] : []), ...(area.audience === 'team' ? ['audience: team'] : []),
+      '---', '## Summary', '', '## Findings', ''].join('\n') };
+  }
+  const { file, before } = area;
+  const lines = file.parts.empty ? [] : file.parts.yaml.split(file.parts.eol);
+  const expected = structuredClone(file.fm);
+  const setScalar = (key, value) => {
+    const at = scanSpans(lines, 0, lines.length).spans.find((e) => e.key === key);
+    const next = value === null ? [] : [`${at?.rawKey ?? key}: ${JSON.stringify(value)}${at ? splitComment(at.valueRaw).comment : ''}`];
+    if (at) lines.splice(at.start, at.end - at.start, ...next);
+    else lines.push(...next);
+    if (value === null) delete expected[key]; else expected[key] = value;
+  };
+  if (area.title !== before.title) setScalar('title', area.title);
+  if (area.parentSet) setScalar('parent', area.parent && conceptLink(area.parent));
+  for (const key of LISTS) {
+    const kept = new Set(area[key].map((e) => e.k));
+    const removed = new Set(keep ? [] : before[key].map((e) => e.k).filter((k) => !kept.has(k)));
+    const added = area[key].filter((e) => e.k === undefined).map((e) => e.raw);
+    if (!removed.size && !added.length) continue;
+    patchTopList(lines, key, file.fm[key], removed, added);
+    expected[key] = [...before[key].filter((e) => !removed.has(e.k)).map((e) => e.raw), ...added];
+  }
+  if (!sameSet(new Set(area.products), new Set(before.products))) setScalar('products', area.products);
+  if (area.patches !== before.patches) setScalar('patches', area.patches);
+  return assembleAndVerify(file, lines, expected, EDITED_KEYS);
+}
+
+/** Validates a batch and orders its file writes, touching nothing. Applying any prefix of `steps`
+ * ({path, text, was} with `text: null` a deletion and `was` the bytes planned from) leaves every
+ * concept and domain placed, and planning the batch again finishes the rest. */
+export async function planEvolve(root, gql, batch) {
+  const problems = [];
+  const bad = (message) => { if (!problems.includes(message)) problems.push(message); };
+  const refuse = () => ({ ok: false, refused: 'the batch breaks area structure rules; nothing was written', problems });
+  if (!isObj(batch)) { bad('the batch must be a JSON object with "areas" and/or "merge"'); return refuse(); }
+  for (const key of Object.keys(batch)) if (key !== 'areas' && key !== 'merge') bad(`unknown batch field "${key}"`);
+  for (const key of ['areas', 'merge']) if (batch[key] !== undefined && !Array.isArray(batch[key])) bad(`"${key}" must be a list`);
+  if (problems.length) return refuse();
+  const ops = batch.areas ?? [];
+  const merges = batch.merge ?? [];
+  if (!ops.length && !merges.length) { bad('the batch has no "areas" and no "merge"'); return refuse(); }
+
+  const realRoot = realpathSync.native(resolve(root));
+  const products = readRegisteredProducts(realRoot);
+  const idx = buildVaultNoteIndex(realRoot);
+  const scopeOf = (path, tags) => resolveRecordProductScope({ notePath: path, products: tags }, products);
+  const areas = new Map();
+  for (const path of areaPaths(realRoot)) {
+    const file = inspectVaultFile(realRoot, path);
+    if (!file.ok) { bad(file.message); continue; }
+    if (file.declaredType && file.declaredType !== 'area') continue;
+    const shape = LISTS.find((key) => !listOf(file.fm[key]).every?.((v) => typeof v === 'string'));
+    if (shape) { bad(`${path}: "${shape}" must be a list of quoted strings; fix the note by hand`); continue; }
+    areas.set(path, readArea(file, idx));
+  }
+  for (const a of areas.values()) a.before = { ...a };
+  const start = new Map(areas);
+
+  /** The canonical path of an area reference: an existing note, or a safe new one. */
+  const areaRef = (raw, what) => {
+    const path = typeof raw === 'string' ? canonicalizeNotePath(raw, realRoot) : null;
+    if (!path || !AREA_PATH.test(path)) { bad(`${what} ${JSON.stringify(raw ?? null)} is not an area path under areas/`); return null; }
+    const file = readVaultFile(realRoot, path);
+    if (file.ok) return file.rel;
+    if (file.code !== 'not_found') { bad(file.message); return null; }
+    return path;
+  };
+  const conceptRef = (raw, area, adding) => {
+    const path = typeof raw === 'string' ? canonicalizeNotePath(raw, realRoot) : null;
+    if (!path || !TARGET_KIND.concept.re.test(path)) { bad(`${area}: ${JSON.stringify(raw)} is not a concept path`); return null; }
+    if (!adding) return path;
+    const file = inspectVaultFile(realRoot, path);
+    if (!file.ok || (file.declaredType && file.declaredType !== 'concept')) { bad(`${area}: no Concept note at ${path}`); return null; }
+    return file.rel;
+  };
+
+  const mergedAway = new Set();
+  const mergeRefs = merges.flatMap((m) => {
+    if (!isObj(m)) { bad('each "merge" entry must be {"from", "into"}'); return []; }
+    for (const key of Object.keys(m)) if (!MERGE_KEYS.has(key)) bad(`unknown merge field "${key}"`);
+    const from = areaRef(m.from, 'merge from');
+    const into = areaRef(m.into, 'merge into');
+    if (!from || !into) return [];
+    if (from === into) { bad(`${from}: cannot merge an area into itself`); return []; }
+    if (mergedAway.has(from)) { bad(`${from}: merged twice in one batch`); return []; }
+    mergedAway.add(from);
+    return [{ from, into }];
+  });
+  for (const m of mergeRefs) if (mergedAway.has(m.into)) bad(`${m.into}: is both merged away and merged into; merge straight into the area that stays`);
+
+  const named = new Set(mergeRefs.map((m) => m.into));
+  const seen = new Set();
+  const created = [];
+  for (const op of ops) {
+    if (!isObj(op)) { bad('each "areas" entry must be an object'); continue; }
+    const path = areaRef(op.area, 'area');
+    if (!path) continue;
+    if (seen.has(path)) { bad(`${path}: listed twice in "areas"; use one entry`); continue; }
+    seen.add(path);
+    named.add(path);
+    if (mergedAway.has(path)) bad(`${path}: is both edited and merged away in one batch`);
+    for (const key of Object.keys(op)) if (!OP_KEYS.has(key)) bad(key === 'pin' ? `${path}: pin belongs to a person and evolve never sets it` : `${path}: unknown field "${key}"`);
+    let area = areas.get(path);
+    if (!area) {
+      if (idx.byPath.has(path.slice(0, -3).toLowerCase())) { bad(`${path}: exists but is not a readable Area note`); continue; }
+      const stem = posix.basename(path, '.md');
+      if (!NEW_STEM.test(stem)) bad(`${path}: a new area's file name must be area-<slug>.md in lowercase letters, digits and hyphens`);
+      const clash = (idx.byStem.get(stemOf(path)) ?? []).filter((p) => AREA_PATH.test(p) || TARGET_KIND.concept.re.test(p));
+      const twin = created.find((a) => stemOf(a.path) === stemOf(path));
+      if (clash.length || twin) bad(`${path}: shares its file name with ${twin?.path ?? clash.join(', ')}, which makes links to either ambiguous`);
+      if (!isText(op.title)) bad(`${path}: a new area needs a title`);
+      area = { path, file: null, title: null, parent: null, concepts: [], domains: [], products: [], audience: 'client', summary: null, patches: 0, before: null };
+      areas.set(path, area);
+      created.push(area);
+    }
+    if (op.title !== undefined) { if (isText(op.title)) area.title = op.title.trim(); else if (area.file) bad(`${path}: title must be one line of text`); }
+    if (op.audience !== undefined) {
+      if (op.audience !== 'client' && op.audience !== 'team') bad(`${path}: audience must be client or team`);
+      else if (!area.file) area.audience = op.audience;
+      else if (op.audience !== area.audience) bad(`${path}: audience is ${area.audience}; only a person changes an existing area's audience`);
+    }
+    if (op.products !== undefined) { if (Array.isArray(op.products) && op.products.every(isText)) area.products = [...new Set(op.products.map((p) => p.trim()))]; else bad(`${path}: products must be a list of product names`); }
+    if (op.parent !== undefined) {
+      const parent = op.parent === null ? null : areaRef(op.parent, `${path}: parent`);
+      if (parent !== area.parent || area.badParent) Object.assign(area, { parent, parentSet: true, badParent: null });
+    }
+    for (const [key, addKey, removeKey] of [['concepts', 'addConcepts', 'removeConcepts'], ['domains', 'addDomains', 'removeDomains']]) {
+      const refs = (field, adding) => {
+        const list = op[field] ?? [];
+        if (!Array.isArray(list)) { bad(`${path}: ${field} must be a list`); return []; }
+        if (key === 'concepts') return list.map((raw) => conceptRef(raw, path, adding)).filter(Boolean);
+        return list.flatMap((raw) => (typeof raw === 'string' && /^#?[^\s#]+$/.test(raw.trim()) ? [tag(raw)] : (bad(`${path}: ${JSON.stringify(raw)} is not a tag`), [])));
+      };
+      const removes = new Set(refs(removeKey, false));
+      const adds = refs(addKey, true);
+      for (const v of adds) if (removes.has(v)) bad(`${path}: ${v} is both added and removed`);
+      // A link to a deleted concept resolves to nothing, so it is matched by the name it carries.
+      const removed = (e) => {
+        if (e.value) return removes.has(e.value);
+        const name = canonicalizeNotePath(e.raw, realRoot);
+        return [...removes].some((v) => v === name || posix.basename(v) === name);
+      };
+      area[key] = area[key].filter((e) => !removed(e));
+      addAll(area, key, adds);
+    }
+  }
+
+  const merged = [];
+  const deletes = [];
+  for (const { from, into } of mergeRefs) {
+    const a = areas.get(from);
+    const b = areas.get(into);
+    if (!b) { bad(`${into}: merge target does not exist`); continue; }
+    if (!a) continue;
+    if (a.audience !== b.audience) bad(`${from}: cannot merge a ${a.audience} area into ${into}, a ${b.audience} area`);
+    if (!sameSet(new Set(scopeOf(a.path, a.products).products), new Set(scopeOf(b.path, b.products).products))) bad(`${from}: cannot merge into ${into}, which has different products`);
+    if (authoredBody(a)) bad(`${from}: has content outside Summary and Findings; move it before merging`);
+    const linking = linkingNotes(realRoot, a, idx);
+    if (linking.length) bad(`${from}: linked from ${linking.slice(0, 10).join(', ')}${linking.length > 10 ? ` and ${linking.length - 10} more` : ''}; change those links before merging`);
+    for (const e of a.concepts) if (!e.value) bad(`${from}: concept link ${e.raw} does not resolve; remove it before merging`);
+    for (const key of LISTS) addAll(b, key, valuesOf(a, key));
+    for (const child of areas.values()) if (child.parent === from) Object.assign(child, { parent: child === b ? a.parent : into, parentSet: true });
+    areas.delete(from);
+    deletes.push(a);
+    merged.push({ from, into });
+  }
+
+  for (const a of areas.values()) {
+    if (a.badParent) bad(`${a.path}: parent ${a.badParent} does not resolve to a note; set its parent in this batch`);
+    else if (a.parent && !areas.has(a.parent)) bad(`${a.path}: parent ${a.parent} is not an area`);
+    const chain = [a.path];
+    for (let p = a.parent; p && areas.has(p); p = areas.get(p).parent) {
+      if (chain.includes(p)) { const loop = chain.slice(chain.indexOf(p)); if (loop[0] === [...loop].sort()[0]) bad(`parent cycle: ${[...loop, p].join(' -> ')}`); break; }
+      chain.push(p);
+    }
+    if (!a.file && !a.concepts.length && !a.domains.length && ![...areas.values()].some((c) => c.parent === a.path)) bad(`${a.path}: a new area needs at least one concept, domain or child area`);
+    if (!named.has(a.path)) continue;
+    if (a.file && !a.file.parts) bad(`${a.path}: has no frontmatter`);
+    else if (a.file?.parts.mixedEol) bad(`${a.path}: frontmatter has mixed line endings`);
+    const scope = scopeOf(a.path, a.products);
+    for (const c of valuesOf(a, 'concepts')) {
+      const theirs = scopeOf(c, inspectVaultFile(realRoot, c).fm?.products);
+      if (!scopesMatch(scope, theirs)) bad(`${a.path}: ${c} belongs to ${theirs.products.join(', ')}, outside this area's products (${scope.products.join(', ')})`);
+    }
+  }
+  for (const key of LISTS) {
+    const placed = (list) => new Set([...list].flatMap((a) => [...valuesOf(a, key)]));
+    const after = placed(areas.values());
+    for (const v of placed([...start.values()].map((a) => a.before))) if (!after.has(v)) bad(`${v}: would be left in no area; add it to another area in this batch`);
+  }
+  if (!problems.length) for (const path of await onlyRestricted(gql, created)) bad(`${path}: every claim it would hold is team-only or leadership; create it with "audience": "team"`);
+  if (problems.length) return refuse();
+
+  // Membership changes age an area's text and every ancestor's, in the old tree and the new.
+  const tree = core.buildTree([...areas.values()].map((a) => ({ path: a.path, id: a.path, parent: a.parent, concepts: [], domains: [] })));
+  const oldTree = core.buildTree([...start.values()].map((a) => ({ path: a.path, id: a.path, parent: a.before.parent, concepts: [], domains: [] })));
+  const changed = new Set();
+  for (const a of areas.values()) {
+    const same = a.before && LISTS.every((key) => sameSet(valuesOf(a, key), valuesOf(a.before, key))) && sameSet(new Set(tree.children.get(a.path)), new Set(oldTree.children.get(a.path)));
+    if (!same) for (const p of [a.path, ...tree.ancestors(a.path), ...(a.before ? oldTree.ancestors(a.path) : [])]) changed.add(p);
+  }
+  for (const p of changed) { const a = areas.get(p); if (a?.summary) a.patches = Math.max(a.patches, core.REWRITE_AFTER_PATCHES); }
+
+  const writes = [];
+  for (const a of areas.values()) {
+    const final = render(a);
+    if (!final.ok) { bad(final.message); continue; }
+    if (final.nextText === a.file?.raw) continue;
+    const kept = a.file ? render(a, true) : final;
+    if (!kept.ok) { bad(kept.message); continue; }
+    writes.push({ area: a, final: final.nextText, kept: kept.nextText, gains: LISTS.some((key) => a[key].some((e) => e.k === undefined)) || a.parentSet });
+  }
+  for (const path of [...writes.map((w) => w.area.path), ...deletes.map((a) => a.path)]) try { assertWritableBySourceOwnership(realRoot, path); } catch (err) { bad(err.message); }
+  if (problems.length) return refuse();
+
+  // Stale marks, then new areas (parents first), then additions, then removals, then deletions.
+  const step = (a, text, was = a.file?.bytes ?? null) => ({ path: a.path, text, was });
+  const updates = writes.filter((w) => w.area.file);
+  const losing = (w) => w.final !== w.kept;
+  const steps = [
+    ...updates.filter((w) => !w.gains && !losing(w)).map((w) => step(w.area, w.final)),
+    ...writes.filter((w) => !w.area.file).sort((x, y) => tree.depth.get(x.area.path) - tree.depth.get(y.area.path)).map((w) => step(w.area, w.final)),
+    ...updates.filter((w) => w.gains).map((w) => step(w.area, w.kept)),
+    ...updates.filter(losing).map((w) => step(w.area, w.final, w.gains ? Buffer.from(w.kept) : undefined)),
+    ...deletes.map((a) => step(a, null)),
+  ];
+  const due = new Set([...named, ...changed].flatMap((p) => (areas.has(p) ? [p, ...tree.ancestors(p)] : [])));
+  return {
+    ok: true, realRoot, steps,
+    created: created.map((a) => a.path),
+    updated: updates.map((w) => w.area.path),
+    merged,
+    refresh: [...due].filter((p) => !areas.get(p).summary || areas.get(p).patches >= core.REWRITE_AFTER_PATCHES)
+      .sort((x, y) => tree.depth.get(y) - tree.depth.get(x) || (x < y ? -1 : 1)),
+  };
+}
+
+function addAll(area, key, values) {
+  const have = valuesOf(area, key);
+  for (const value of values) if (!have.has(value)) { have.add(value); area[key] = [...area[key], { value, raw: key === 'concepts' ? conceptLink(value) : value }]; }
+}
+
+/** New client areas whose live claims are all restricted. */
+async function onlyRestricted(gql, created) {
+  const clients = created.filter((a) => a.audience === 'client' && (a.concepts.length || a.domains.length));
+  if (!clients.length) return [];
+  const { direct } = core.areaVariables(core.buildTree(clients.map((a) => ({ path: a.path, id: a.path, parent: null, concepts: [...valuesOf(a, 'concepts')], domains: [...valuesOf(a, 'domains')] }))));
+  const { query, variables } = core.groupCountsQuery([core.groupCountsCall('held', [core.DIRECT, ...core.LIVE_KEYS])], { direct });
+  return [...core.liveCounts((await gql(query, variables)).held)].filter(([, n]) => n.restricted === n.claims).map(([path]) => path);
+}
+
+export async function evolve(root, gql, batch) {
+  const plan = await planEvolve(root, gql, batch);
+  if (!plan.ok) return plan;
+  const { realRoot, steps, ...result } = plan;
+  delete result.ok;
+  const now = (path) => { const f = readVaultFile(realRoot, path); return f.ok ? f : null; };
+  const first = new Map();
+  for (const s of steps) if (!first.has(s.path)) first.set(s.path, s);
+  const moved = [...first.values()].filter((s) => { const f = now(s.path); return f ? !s.was?.equals(f.bytes) : s.was !== null; });
+  if (moved.length) return { ok: false, refused: 'files changed while the batch was being checked; nothing was written', problems: moved.map((s) => `${s.path}: changed on disk; run evolve again`) };
+  for (const s of steps) {
+    const file = join(realRoot, s.path);
+    if (s.text === null) { unlinkSync(file); continue; }
+    mkdirSync(dirname(file), { recursive: true });
+    writeAtomic(file, s.text, now(s.path)?.mode);
+  }
+  return { ok: true, ...result };
+}
