@@ -102,6 +102,8 @@ Local guidance, four read-only commands, composable code-mode helpers, compariso
 
 - 2026-12-23T16:37:12Z The independent parent comparison on 8245ee653 passed with notes. The verifier ran the installed guide, checked that an upgrade preserved authored files and detected deletion in a 264-member Concept. A relay test timed out in its broad run and passed alone. Follow-up changes require approval for splits suggested by Neighborhood triage, find shorter aliases for proposed names without embeddings, and track sensitivity and products on claims and Assertions. The installed replay detected lost frontmatter dissent and changed Connections text. A separate disposable check confirmed both scope fields on a YAML claim. Assertion narrative and other frontmatter links still require manual inspection.
 
+- 2026-12-23T16:43:50Z After #352 landed, #353 retargeted to main automatically. The old and new base trees were identical, as were the two branch trees. The independent install confirmed all previous fixes but found a frontmatter replacement could disappear while the Assertion remained superseded. Reproduced an unchanged verdict after retargeting the link. Added both supersession fields to the snapshot and comparison. The installed probe now distinguishes unchanged, redirected and lost links. All 17 focused tests passed.
+
 ## Review Ledger
 
 | Round | Reviewer | Verdict | Open findings | Head |
@@ -122,6 +124,8 @@ Local guidance, four read-only commands, composable code-mode helpers, compariso
 | PR fixes 2 | GPT-6.3 Astra | Approved | Verified endpoint resolution and certainty comparisons. | 36e2fa44e + revised fixes |
 | Installed comparison | Claude Opus 5.6 | Pass with notes | Followed up on split permission, short aliases and limits of field checks. | 8245ee653 |
 | Follow-up review | GPT-6.3 Astra | Approved | Checked the additional fields, word search and approval guidance. | 23c771bf9 + local changes |
+| Second installed comparison | Claude Opus 5.6 | Pass with notes | Confirmed 38 installed checks. Flagged the missing frontmatter replacement links. | fc1febd87, identical tree to 4cb9fb367 |
+| History follow-up | GPT-6.3 Astra | Approved | Verified both frontmatter directions and the new regression cases. | 4cb9fb367 + final fix |
 
 ## Deviations
 

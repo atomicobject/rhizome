@@ -29,7 +29,8 @@ const FIELDS = {
 };
 const EVIDENCE = ['source', 'at', 'quoteHash', 'evidenceIds', 'standing', 'replacedBy', 'status', 'validFrom', 'validUntil'];
 const CLAIM_FIELDS = ['kind', 'predicate', 'headline', 'speaker', 'subjectIds', 'objectIds', ...EVIDENCE];
-const COMPARED = [...new Set(['notePath', 'frontmatterContradicts', 'connectionsHash', ...CLAIM_FIELDS, ...Object.values(FIELDS).flatMap((fields) => fields.split(' '))])];
+const ASSERTION_LINKS = ['frontmatterContradicts', 'frontmatterSupersedes', 'frontmatterSupersededBy'];
+const COMPARED = [...new Set(['notePath', ...ASSERTION_LINKS, 'connectionsHash', ...CLAIM_FIELDS, ...Object.values(FIELDS).flatMap((fields) => fields.split(' '))])];
 const ancestor = (depth) => `path kbId title summarizedAt${depth ? ` parent { ${ancestor(depth - 1)} }` : ''}`;
 const SUMMARY = { Area: ancestor(5), Neighborhood: 'path kbId title summarizedAt members', Artifact: 'path kbId title: name' };
 
@@ -134,7 +135,7 @@ export async function conceptSnapshot(rzm, { concepts, ...args }) {
 
 async function snapshot(rzm, { types, kbProducts }, paths) {
   const takenAt = new Date().toISOString();
-  const MEMBERS = `(first: ${LIMITS.members}) { path kbId confidence attestation sensitivity products frontmatterContradicts }`;
+  const MEMBERS = `(first: ${LIMITS.members}) { path kbId confidence attestation sensitivity products ${ASSERTION_LINKS.join(' ')} }`;
   const found = await ask(rzm, `query Concepts($paths: [String!]!) {
     concept(first: ${paths.length}, filters: [{field: "notePath", op: in, values: $paths}]) {
       path kbId name headline aliases content

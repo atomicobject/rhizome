@@ -224,6 +224,27 @@ snapshot(crate)
 support_note.write_text(original_assertion)
 assert verify()["status"] == "differs"
 
+# Keeping the status must not hide a lost or redirected replacement link.
+retired = original_assertion.replace("status: active", "status: superseded")
+previous = "a-2026-02-01-rc-two-day-quarantine"
+replacement = "a-2026-03-11-ari-proposes-two-day-export"
+chain = retired.replace("status: superseded", f"""status: superseded
+connections:
+  supersedes: [{previous}]
+  superseded-by: [{replacement}]""")
+support_note.write_text(chain)
+snapshot(crate)
+assert verify()["status"] == "unchanged"
+support_note.write_text(chain.replace(f"superseded-by: [{replacement}]", f"superseded-by: [{previous}]"))
+redirected = verify()
+assert redirected["status"] == "differs" and redirected["changedRecords"][0]["fields"] == ["frontmatterSupersededBy"]
+support_note.write_text(retired)
+lost_history = verify()
+assert lost_history["status"] == "differs" and set(lost_history["changedRecords"][0]["fields"]) == {
+    "frontmatterSupersedes", "frontmatterSupersededBy",
+}
+support_note.write_text(original_assertion)
+
 # Transfer one membership to a Concept that has no note yet, independent of the policy example.
 before = snapshot(crate, export)
 assert before["missing"] == [export] and not before["complete"]
