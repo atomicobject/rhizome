@@ -10,29 +10,30 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 )
 
-// ontologyRecordFTSType is the Intel FTS item type for embedded records. Its
-// item_id is the record's ontology node_id, so rows follow node replacement.
-const ontologyRecordFTSType = "ontology_record"
+const (
+	ontologyRecordFTSType    = "ontology_record"
+	ontologyNoteIntroFTSType = "ontology_note_intro"
+)
 
 func deleteAllOntologyRecordFTSTx(ctx context.Context, tx *sql.Tx) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM intel_fts WHERE rowid IN (SELECT fts_rowid FROM intel_fts_rowid WHERE item_type = ?)`, ontologyRecordFTSType); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM intel_fts WHERE rowid IN (SELECT fts_rowid FROM intel_fts_rowid WHERE item_type IN (?, ?))`, ontologyRecordFTSType, ontologyNoteIntroFTSType); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `DELETE FROM intel_fts_rowid WHERE item_type = ?`, ontologyRecordFTSType)
+	_, err := tx.ExecContext(ctx, `DELETE FROM intel_fts_rowid WHERE item_type IN (?, ?)`, ontologyRecordFTSType, ontologyNoteIntroFTSType)
 	return err
 }
 
-// deleteOntologyRecordFTSForPathsTx removes the record rows of the persisted
-// nodes on notePaths. Call it before those nodes are replaced or deleted.
+// deleteOntologyRecordFTSForPathsTx removes introductions and records for the
+// persisted nodes on notePaths. Call it before those nodes are replaced or deleted.
 func deleteOntologyRecordFTSForPathsTx(ctx context.Context, tx *sql.Tx, notePaths []string) error {
 	for batch := range slices.Chunk(normalizeNonEmptyStrings(notePaths), 400) {
 		holders, args := placeholders(batch)
 		ids := `SELECT node_id FROM ontology_nodes WHERE note_path IN (` + holders + `)`
-		args = append([]any{ontologyRecordFTSType}, args...)
-		if _, err := tx.ExecContext(ctx, `DELETE FROM intel_fts WHERE rowid IN (SELECT fts_rowid FROM intel_fts_rowid WHERE item_type = ? AND item_id IN (`+ids+`))`, args...); err != nil {
+		args = append([]any{ontologyRecordFTSType, ontologyNoteIntroFTSType}, args...)
+		if _, err := tx.ExecContext(ctx, `DELETE FROM intel_fts WHERE rowid IN (SELECT fts_rowid FROM intel_fts_rowid WHERE item_type IN (?, ?) AND item_id IN (`+ids+`))`, args...); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM intel_fts_rowid WHERE item_type = ? AND item_id IN (`+ids+`)`, args...); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM intel_fts_rowid WHERE item_type IN (?, ?) AND item_id IN (`+ids+`)`, args...); err != nil {
 			return err
 		}
 	}
@@ -60,7 +61,11 @@ func insertOntologyRecordFTSTx(ctx context.Context, tx *sql.Tx, texts []readmode
 			continue
 		}
 		seen[nodeID] = true
-		result, err := insert.ExecContext(ctx, ontologyRecordFTSType, nodeID, strings.TrimSpace(text.NotePath), text.Title, text.Body)
+		itemType := ontologyRecordFTSType
+		if text.NoteIntroduction {
+			itemType = ontologyNoteIntroFTSType
+		}
+		result, err := insert.ExecContext(ctx, itemType, nodeID, strings.TrimSpace(text.NotePath), text.Title, text.Body)
 		if err != nil {
 			return err
 		}
@@ -68,7 +73,7 @@ func insertOntologyRecordFTSTx(ctx context.Context, tx *sql.Tx, texts []readmode
 		if err != nil {
 			return fmt.Errorf("record fts rowid: %w", err)
 		}
-		if _, err := mapRow.ExecContext(ctx, ontologyRecordFTSType, nodeID, rowID); err != nil {
+		if _, err := mapRow.ExecContext(ctx, itemType, nodeID, rowID); err != nil {
 			return err
 		}
 	}

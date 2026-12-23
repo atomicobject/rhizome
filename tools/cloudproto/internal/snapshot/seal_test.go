@@ -686,6 +686,10 @@ func TestSealAndOpenV2RejectTamperedMissingFTSAndStaleDB(t *testing.T) {
 			stmts: []string{`INSERT INTO intel_fts(item_type, item_id, path, title, body) VALUES ('ontology_record', 'ghost-1', 'notes/deleted.md', 'Ghost', 'stale ghost text')`},
 		},
 		{
+			name:  "stale deleted-note ontology_note_intro in intel_fts",
+			stmts: []string{`INSERT INTO intel_fts(item_type, item_id, path, title, body) VALUES ('ontology_note_intro', 'ghost-1', 'notes/deleted.md', 'Ghost', 'stale ghost text')`},
+		},
+		{
 			name:  "extra unindexed row in notes table",
 			stmts: []string{`INSERT INTO notes(path, title, content_hash, indexer_version, mtime, size, indexed_at) VALUES ('notes/zombie.md', 'Zombie', '', '', 0, 0, 0)`},
 		},

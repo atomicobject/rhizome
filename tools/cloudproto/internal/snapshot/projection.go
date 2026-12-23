@@ -161,7 +161,7 @@ func verifyDatabaseAndLexicalV2(ctx context.Context, st *readindex.Index, expect
 				return fmt.Errorf("%w: doc_section FTS content mismatch", ErrDatabaseMismatch)
 			}
 			seenFTSSectionRowIDs[itemID] = rowID
-		case "note_region_visible", "note_region_supplemental", "ontology_record":
+		case "note_region_visible", "note_region_supplemental", "ontology_record", "ontology_note_intro":
 			if _, ok := expected[ftsPath]; !ok {
 				_ = ftsRows.Close()
 				return fmt.Errorf("%w: stale note FTS row for absent path", ErrDatabaseMismatch)

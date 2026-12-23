@@ -4,6 +4,8 @@ Use this reference to answer questions spanning primary evidence (`Source`, `Ass
 
 Establish the product, audience and time period. For a client, use the audience-filtered reads with `"audience":"client"` and the selected product, without `"verbose"`. If filtering is incomplete, withhold uncertain material including IDs, excerpts and diagnostics. The inline examples below assume an authorized internal, single-product scope.
 
+With a product selected, client results from `inquire.js` omit raw note bodies. Citations can point to an unrestricted Source in scope even when it did not match the query. Other links are limited to visible hits, so a missing link may have fallen outside the search or page. Check the target with the same audience and product before drawing a conclusion.
+
 **When you select one product in a KB with several**, use `survey.js`, `trace.js` and `passages.js`, or the functions behind them, with `"kbProducts":["<slug>"]`. They keep to that product and to shared records, original files included.
 
 Do not count on that from any other read, even one that takes a product. The other scripts, `kb-graph.mjs`, GraphQL, recipes and text searches can return other products' records, names or totals, and Area and Neighborhood summaries mix products. When you need one, look at each row's `products` and at any product folder in its path. Leave out what belongs to another product or cannot be placed, and do not report a total you could not check that way.
