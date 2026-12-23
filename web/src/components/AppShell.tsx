@@ -44,6 +44,7 @@ import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
 import { NotesShell } from "./NotesShell";
 import { TypeLabelsProvider } from "./typeLabels";
 import { NOTES_ROOT_PATH, parseNotesLocation } from "./notesRoute";
+import { IndexingScope } from "./IndexingCover";
 import { OntologyAtlasWorkspace } from "./OntologyAtlasWorkspace";
 import { isOntologyPath, ONTOLOGY_ROOT_PATH } from "./ontologyRoute";
 import { CitationCapture, CitePickToggle } from "./citations/CitationCapture";
@@ -759,7 +760,9 @@ export function AppShell() {
                 </div>
               ) : null}
               {route === "notes" ? null : route === "ontology" ? (
-                <OntologyAtlasWorkspace sidebarTitle={sidebarTitle} sidebarHint={sidebarHint} />
+                <IndexingScope>
+                  <OntologyAtlasWorkspace sidebarTitle={sidebarTitle} sidebarHint={sidebarHint} />
+                </IndexingScope>
               ) : route === "agent" ? (
                 <AgentWorkspace sidebarTitle={sidebarTitle} sidebarHint={sidebarHint} />
               ) : route === "tasks" ? (
@@ -782,11 +785,13 @@ export function AppShell() {
                   />
                 </Suspense>
               ) : (
-                <ExplorerWorkspace
-                  vaultName={vaultName ?? ""}
-                  sidebarTitle={sidebarTitle}
-                  sidebarHint={sidebarHint}
-                />
+                <IndexingScope>
+                  <ExplorerWorkspace
+                    vaultName={vaultName ?? ""}
+                    sidebarTitle={sidebarTitle}
+                    sidebarHint={sidebarHint}
+                  />
+                </IndexingScope>
               )}
             </ErrorBoundary>
           </OntologyEditSessionProvider>

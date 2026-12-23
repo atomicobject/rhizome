@@ -1,4 +1,5 @@
 import { isString } from "../api/parse";
+import { IndexingNote } from "./IndexingCover";
 import { recordTarget } from "./nativeCitation";
 import { targetRefForNode } from "./usePaneStack";
 import { useViewHeaderSlotRefs, ViewHeaderSlotsProvider } from "./ConfiguredViewHeader";
@@ -2390,7 +2391,11 @@ export function OntologyNotePane({
           )}
         </div>
       )}
-      {!showsRecord && loading && !hasReadableContent && <NoteLoading />}
+      {!showsRecord && loading && !hasReadableContent && (
+        <IndexingNote>
+          <NoteLoading />
+        </IndexingNote>
+      )}
       {!showsRecord && !loading && error && !hasReadableContent && failure}
       {!showsRecord && !loading && !error && !hasReadableContent && (
         <div className="ontology-empty ontology-empty--pane">

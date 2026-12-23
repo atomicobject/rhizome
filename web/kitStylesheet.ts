@@ -28,6 +28,7 @@ export const kitTheme = [
   read(path.join(web, "src/markdown.css")),
   read(path.join(web, "src/diagram.css")),
   read(path.join(web, "src/request-button.css")),
+  read(path.join(web, "src/indexing.css")),
 ].join("\n");
 
 // Utilities come from the kit, bundled views, and the bundled starters' views,

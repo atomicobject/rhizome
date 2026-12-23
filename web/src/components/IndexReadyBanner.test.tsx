@@ -1,7 +1,9 @@
-import { render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StatusResponse } from "../api/types";
+import { recordIndexProgress, resetIndexProgress } from "../query/indexProgress";
 import { clearAllBackgroundActivities, getBackgroundActivities } from "./backgroundActivity";
+import { INDEXING_DELAY_MS } from "./IndexingCover";
 import { IndexReadyBanner } from "./IndexReadyBanner";
 
 function makeStatus(state: StatusResponse["indexState"], indexError?: string): StatusResponse {
@@ -53,6 +55,33 @@ describe("IndexReadyBanner", () => {
     rerender(<IndexReadyBanner status={makeStatus("initializing")} />);
     unmount();
     expect(getBackgroundActivities()).toHaveLength(0);
+  });
+
+  it("reports a run that lasts, and not one that ends at once", () => {
+    vi.useFakeTimers();
+
+    try {
+      render(
+        <IndexReadyBanner
+          status={{
+            ...makeStatus("ready"),
+            indexProgress: { revision: 1, state: "running", step: "notes", label: "Reading notes" },
+          }}
+        />,
+      );
+      act(() => vi.advanceTimersByTime(INDEXING_DELAY_MS - 1));
+      expect(getBackgroundActivities()).toHaveLength(0);
+      act(() => vi.advanceTimersByTime(1));
+      expect(getBackgroundActivities()).toMatchObject([
+        { title: "Indexing", detail: "Reading notes" },
+      ]);
+
+      act(() => recordIndexProgress({ revision: 2, state: "idle" }));
+      expect(getBackgroundActivities()).toHaveLength(0);
+    } finally {
+      act(resetIndexProgress);
+      vi.useRealTimers();
+    }
   });
 
   it("shows a startup index failure instead of endless preparation", () => {

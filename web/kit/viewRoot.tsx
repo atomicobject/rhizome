@@ -1,6 +1,10 @@
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { Component, type ReactNode } from "react";
 
+import { IndexingContent } from "../src/components/IndexingCover";
+
+export const FRAME_COVER_CLASS = "indexing-cover indexing-cover--frame";
+
 export function ViewError({ title, detail }: { title: string; detail: string }) {
   return (
     <div
@@ -42,7 +46,9 @@ export function ViewRoot({
 }) {
   return (
     <QueryClientProvider client={queryClient}>
-      <ViewErrorBoundary>{children}</ViewErrorBoundary>
+      <ViewErrorBoundary>
+        <IndexingContent coverClass={FRAME_COVER_CLASS}>{children}</IndexingContent>
+      </ViewErrorBoundary>
     </QueryClientProvider>
   );
 }
