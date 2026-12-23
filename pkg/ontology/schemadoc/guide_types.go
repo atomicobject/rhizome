@@ -36,14 +36,11 @@ type guideType struct {
 }
 
 func authoredType(noteType *ontoschema.NoteType) string {
-	alias := noteType.RequiredDeclaredType()
-	if alias == "" {
-		return noteType.Name
-	}
+	name := noteType.AuthoredTypeName()
 	// An alias such as [[Raw Transcript]] is a list or a comment without quotes.
-	quoted, err := yaml.Marshal(alias)
+	quoted, err := yaml.Marshal(name)
 	if err != nil {
-		return alias
+		return name
 	}
 	return strings.TrimSpace(string(quoted))
 }

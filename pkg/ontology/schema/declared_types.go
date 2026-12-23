@@ -1,11 +1,11 @@
 package schema
 
 import (
-	"cmp"
 	"slices"
 	"sort"
 	"strings"
 
+	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/vektah/gqlparser/v2/ast"
 )
 
@@ -61,49 +61,38 @@ func (s *Schema) TypesDeclaredAs(authored string) []string {
 	return out
 }
 
-// RequiredDeclaredType returns the alias a new note must declare because every
-// selector, or every @admit expression, tests `type:` for one. It returns ""
-// when the type's own name can match.
-func (t *NoteType) RequiredDeclaredType() string {
-	return cmp.Or(requiredByAll(t.Matchers, t.DeclaredTypes), requiredByAll(t.AdmissionMatchers, t.DeclaredTypes))
-}
-
-func requiredByAll(matchers []*NoteMatcher, aliases []string) string {
-	required := ""
-	for _, matcher := range matchers {
-		alias := requiredAlias(matcher.Expression, aliases)
-		if alias == "" {
-			return ""
-		}
-		if required == "" {
-			required = alias
+// AuthoredTypeName returns the `type:` value a new note should declare: the
+// type's own name, or its first alias when the selectors and @admit together
+// can only match a note that declares one.
+func (t *NoteType) AuthoredTypeName() string {
+	for _, name := range append([]string{t.Name}, t.DeclaredTypes...) {
+		doc := &Subject{Frontmatter: map[string]any{"type": name}}
+		admits := func(matcher *NoteMatcher) bool { return couldMatch(matcher.Expression, doc, true) }
+		if slices.ContainsFunc(t.Matchers, admits) && (t.AdmissionMatchers == nil || slices.ContainsFunc(t.AdmissionMatchers, admits)) {
+			return name
 		}
 	}
-	return required
+	return t.Name
 }
 
-func requiredAlias(expr *matchExpression, aliases []string) string {
+// couldMatch reports whether expr can evaluate to want for some note with doc's
+// `type:`. Terms that do not read `type` can go either way.
+func couldMatch(expr *matchExpression, doc *Subject, want bool) bool {
 	if expr == nil {
-		return ""
+		return want
 	}
 	switch expr.Type {
-	case matchExprLeaf:
-		if expr.Input.Type == matchInputProperty && strings.EqualFold(expr.Input.Property, "type") {
-			for _, alias := range aliases {
-				if strings.EqualFold(alias, expr.Input.Value) {
-					return expr.Input.Value
-				}
-			}
+	case matchExprNot:
+		return couldMatch(expr.Left, doc, !want)
+	case matchExprAnd, matchExprOr:
+		left, right := couldMatch(expr.Left, doc, want), couldMatch(expr.Right, doc, want)
+		if (expr.Type == matchExprAnd) == want {
+			return left && right
 		}
-	case matchExprAnd:
-		if alias := requiredAlias(expr.Left, aliases); alias != "" {
-			return alias
-		}
-		return requiredAlias(expr.Right, aliases)
-	case matchExprOr:
-		if requiredAlias(expr.Right, aliases) != "" {
-			return requiredAlias(expr.Left, aliases)
-		}
+		return left || right
 	}
-	return ""
+	if !strings.EqualFold(expr.Input.Property, "type") {
+		return true
+	}
+	return evalMatchExpression(expr, doc, paths.CaseExact) == want
 }
