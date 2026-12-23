@@ -122,6 +122,42 @@ it("waits for the page on screen only", async () => {
   expect(cover()).toBeNull();
 });
 
+it("covers a page whose query waits on a query of its own", async () => {
+  function Page() {
+    const { data } = useQuery({
+      queryKey: ["evidence"],
+      queryFn: async ({ client: queries }) => {
+        await Promise.resolve();
+
+        return queries.fetchQuery({ queryKey: ["inventory"], queryFn: readSpecs });
+      },
+    });
+
+    return <p>{data ?? "loading"}</p>;
+  }
+
+  render(
+    <ViewRoot queryClient={client}>
+      <Page />
+    </ViewRoot>,
+  );
+  await settle(1_000);
+  expect(screen.getByTestId("indexing-display")).toBeVisible();
+  await publish();
+  expect(screen.getByText("42 specs")).toBeVisible();
+  expect(screen.queryByTestId("indexing-display")).toBeNull();
+});
+
+it("does not read again for a page that closes as the index publishes", async () => {
+  const observer = new QueryObserver(client, { queryKey: ["specs"], queryFn: readSpecs });
+  const close = observer.subscribe(() => undefined);
+  await settle();
+  observeIndexEvent({ event: "index.changed" });
+  close();
+  await settle();
+  expect(reads).toBe(1);
+});
+
 it("shows a failure beside a held direct read, which then ends", async () => {
   function Page() {
     const { error } = useQuery({

@@ -2,6 +2,7 @@
 // with frame=experience, the kit says when it listens, and only a frame
 // without a generation takes one from a location.
 import { act, render, screen } from "@testing-library/react";
+import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -12,11 +13,16 @@ import {
   type HostMessage,
   type ViewMessage,
 } from "../src/lib/customViewMessages";
+import { deferredReply, jsonReply, withFakeFetch } from "../src/test/fakeFetch";
 import { createExperienceFrame } from "./experienceFrame";
 import { createFrameGeneration } from "./generation";
+import { graphql } from "./index";
 import { startView } from "./startView";
+import { useViewContext, type ViewContext } from "./viewContext";
 
 const parentDescriptor = Object.getOwnPropertyDescriptor(window, "parent")!;
+
+const http = withFakeFetch();
 
 let stops: Array<() => void>;
 
@@ -183,4 +189,67 @@ describe("experience mode", () => {
     expect(types()).toContain(VIEW_RENDERED_MESSAGE);
     expect(types()).not.toContain(FRAME_READY_MESSAGE);
   });
+});
+
+it("keeps a page's indexing display when an earlier page of its tab answers late", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  vi.spyOn(window, "postMessage").mockImplementation(() => undefined);
+  const late = deferredReply<{ data: { specs: string } }>();
+  const replies = [late.promise];
+  http.on("GET", "/api/v1/status", () => jsonReply({}));
+  http.on(
+    "POST",
+    "/api/v1/graphql",
+    () =>
+      replies.shift() ??
+      jsonReply({ code: "INDEX_INITIALIZING", error: "index is initializing" }, 503),
+  );
+
+  function Page() {
+    const { kind } = useViewContext();
+    const [specs, setSpecs] = useState("loading");
+    useEffect(() => {
+      if (kind === "standalone")
+        void graphql<{ specs: string }>("{ specs }").then((data) => setSpecs(data.specs));
+    }, [kind]);
+
+    return <p>{kind === "standalone" ? specs : "record"}</p>;
+  }
+
+  await act(async () => {
+    stops.push(
+      await startView(
+        async () => ({ default: Page }),
+        { id: "a", name: "A", origin: "bundled" },
+        {
+          hosted: true,
+          experience: true,
+          reload: () => undefined,
+          render: (element) => render(element),
+        },
+      ),
+    );
+  });
+
+  const show = async (navigationId: string, context: ViewContext) => {
+    const invocation = { view: { id: "a", name: "A", experienceKey: "x" }, context, entry: "a" };
+    await act(async () => {
+      fromHost({ type: LOCATION_MESSAGE, tabId: "tab", navigationId, params: {}, invocation });
+    });
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+  };
+
+  await show("1", { kind: "standalone" });
+  await show("2", { kind: "node", type: "Spec", ref: { notePath: "a.md", kind: "NOTE" } });
+  expect(screen.getByText("record")).toBeVisible();
+  expect(screen.queryByTestId("indexing-display")).toBeNull();
+  await show("3", { kind: "standalone" });
+  expect(screen.getByTestId("indexing-display")).toBeVisible();
+
+  late.resolve({ data: { specs: "late" } });
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
+  expect(screen.getByText("loading")).toBeVisible();
+  expect(screen.getByTestId("indexing-display")).toBeVisible();
+  vi.useRealTimers();
 });

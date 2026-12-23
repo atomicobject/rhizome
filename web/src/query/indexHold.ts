@@ -171,6 +171,8 @@ export async function holdIndexRead<T>(
 
         // The index may have published while the refusal was on its way.
         if (releasesSeen === releases) await nextRelease(signal());
+        // Its page may have closed since the release.
+        signal()?.throwIfAborted();
       }
     }
   } finally {
@@ -346,9 +348,14 @@ export function useQueriesHeld(cache: QueryCache, page?: string) {
     });
 
   const anyWaiting = () => {
+    // A query that nothing observes was fetched by view code, like a direct read.
+    const directHeld = () =>
+      held.has(directKey(directPage)) ||
+      [...held.keys()].some((hash) => cache.get(hash)?.getObserversCount() === 0);
+
     if (
       page === undefined &&
-      held.has(directKey(directPage)) &&
+      directHeld() &&
       !directAnswered.has(directPage) &&
       !cache
         .getAll()
