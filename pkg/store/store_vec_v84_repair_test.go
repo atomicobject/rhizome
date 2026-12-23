@@ -54,9 +54,9 @@ func TestFreshSchemaV84FingerprintAndPublish(t *testing.T) {
 	require.Equal(t, []string{"chunk-fresh-1024"}, scoredChunkIDs(hits))
 }
 
-func TestFreshSchemaV85FingerprintAndPublish(t *testing.T) {
+func TestFreshSchemaV86FingerprintAndPublish(t *testing.T) {
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "fresh-v85.sqlite")
+	dbPath := filepath.Join(t.TempDir(), "fresh-v86.sqlite")
 
 	s, err := Open(dbPath)
 	require.NoError(t, err)
@@ -65,7 +65,7 @@ func TestFreshSchemaV85FingerprintAndPublish(t *testing.T) {
 	var version int
 	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT version FROM rzm_migration_state WHERE domain = 'intel'`).Scan(&version))
 	require.Equal(t, currentSchemaVersion, version)
-	require.Equal(t, 85, currentSchemaVersion)
+	require.Equal(t, 86, currentSchemaVersion)
 
 	var validatedVersion int
 	var fingerprint string

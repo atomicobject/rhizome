@@ -201,7 +201,7 @@ type Place @guidance(meaning: "a", authoring: """b""") @node(paths: ["places/*.m
 // SDL that does not lex is hashed as written.
 func TestMaterializationHashKeepsUnlexableSource(t *testing.T) {
 	hash := func(sdl string) string {
-		return materializationHash([]authoredSchemaFile{{rel: "schema.graphql", data: []byte(sdl)}}, paths.CaseExact)
+		return materializationHash([]AuthoredFile{{Path: "schema.graphql", SDL: []byte(sdl)}}, paths.CaseExact)
 	}
 	for _, sdl := range []string{
 		"type A @display(singular: \"x\") { name: 'bad' }",

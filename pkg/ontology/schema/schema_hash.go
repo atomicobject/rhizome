@@ -21,22 +21,22 @@ var documentationDirectives = map[string]bool{"guidance": true, "policy": true}
 
 // hashAuthoredFiles fingerprints each file's repository-relative path and the
 // bytes content returns for it.
-func hashAuthoredFiles(files []authoredSchemaFile, content func([]byte) []byte) string {
+func hashAuthoredFiles(files []AuthoredFile, content func([]byte) []byte) string {
 	hasher := sha256.New()
 	for _, file := range files {
-		_, _ = hasher.Write([]byte(file.rel))
+		_, _ = hasher.Write([]byte(file.Path))
 		_, _ = hasher.Write([]byte{0})
-		_, _ = hasher.Write(content(file.data))
+		_, _ = hasher.Write(content(file.SDL))
 		_, _ = hasher.Write([]byte{0})
 	}
 	return hex.EncodeToString(hasher.Sum(nil))
 }
 
-func sourceHash(files []authoredSchemaFile, pathCase paths.CasePolicy) string {
+func sourceHash(files []AuthoredFile, pathCase paths.CasePolicy) string {
 	return withPathCase(hashAuthoredFiles(files, func(data []byte) []byte { return data }), pathCase)
 }
 
-func materializationHash(files []authoredSchemaFile, pathCase paths.CasePolicy) string {
+func materializationHash(files []AuthoredFile, pathCase paths.CasePolicy) string {
 	return withPathCase(hashAuthoredFiles(files, materializedSDL), pathCase)
 }
 

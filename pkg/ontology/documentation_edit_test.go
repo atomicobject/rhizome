@@ -13,7 +13,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
-func TestDocumentationEditPublishesNothing(t *testing.T) {
+func TestDocumentationEditSavesOnlyTheSchemaText(t *testing.T) {
 	root := t.TempDir()
 	writeOntologyTestConfig(t, root)
 	writeOntologySchema(t, root, `
@@ -68,7 +68,10 @@ type Project @node(paths: ["notes/*.md"]) @guidance(meaning: "Work") {
 	result := sync()
 	require.False(t, result.Rebuilt)
 	require.False(t, result.Dirty)
-	require.Equal(t, before, writes())
+	require.Equal(t, before+1, writes(), "the saved schema is one small write")
+	require.Contains(t, savedSchemaText(t, root, store), "New name wording.")
+	require.False(t, sync().Rebuilt)
+	require.Equal(t, before+1, writes(), "a second sync has nothing to save")
 	name, next = describe()
 	require.Equal(t, []string{"New name wording.", "New next wording."}, []string{name, next})
 
