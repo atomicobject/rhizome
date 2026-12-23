@@ -2,7 +2,7 @@
 // and that the cheaper paths return what the fuller ones did. The scripts run here as code
 // mode runs them, with `input` and an `rzm` that records every call.
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -40,9 +40,9 @@ const ROWS = {
   migrationTable: [{ __typename: 'MigrationTable', kbId: 'mig-orders', title: 'Legacy Orders Table', ref: { ref: 'model/mig.yaml#mig-orders', notePath: 'model/mig.yaml' } }],
 };
 
-// An engine over ROWS. `semantic(root)` returns an error message to fail that root's semantic
+// An engine over fixture rows. `semantic(root)` returns an error message to fail that root's semantic
 // query, or nothing to answer it.
-function inquireEngine({ semantic = () => null } = {}) {
+function inquireEngine({ semantic = () => null, rows = ROWS } = {}) {
   const calls = { queries: [], semantic: [], text: [], files: 0 };
   const rzm = {
     async ontologyQuery({ query }) {
@@ -59,7 +59,7 @@ function inquireEngine({ semantic = () => null } = {}) {
       } else if (args.includes('text:')) {
         calls.text.push(root);
       }
-      return { ok: true, payload: { data: { r: ROWS[root] ?? [] }, extensions: { typedRoots: { r: { status: 'complete', hasMore: false } } } } };
+      return { ok: true, payload: { data: { r: rows[root] ?? [] }, extensions: { typedRoots: { r: { status: 'complete', hasMore: false } } } } };
     },
     async files() {
       calls.files++;
@@ -169,6 +169,48 @@ test('inquire reads related records only for the output or the redaction that us
   assert.doesNotMatch(scrub, /\b(?:title|products|ref)\b/);
   assert.match(rootQuery(client.calls, 'kbClaim'), /subjects \{ __typename .*\.\.\. on KbItem \{ sensitivity \}/);
   assert.match(rootQuery(client.calls, 'kbRule'), /appliesTo \{ __typename /);
+});
+
+test('inquire keeps related records within the client product scope in verbose and compact hits', async (t) => {
+  const root = vault(t);
+  for (const product of ['north', 'south']) mkdirSync(join(root, 'products', product), { recursive: true });
+  const parent = { kbId: 'wf-south', name: 'South workflow', kind: 'workflow', sensitivity: 'public' };
+  const step = {
+    kbId: 'step-north', kind: 'step', name: 'Submit order', products: ['north'], notePath: 'model/orders.yaml',
+    parentIds: ['wf-south'], parent: [parent], enforcesIds: ['rule-south'],
+    enforces: [{ kbId: 'rule-south', title: 'South rule', sensitivity: 'public' }],
+  };
+  const { rzm } = inquireEngine({ rows: {
+    kbItem: [step, { ...parent, products: ['south'], notePath: 'model/orders.yaml' }],
+    kbClaim: [{
+      kbId: 'cl-north', headline: 'Orders need approval', products: ['north'], notePath: 'model/orders.yaml',
+      subjectIds: ['step-north', 'wf-south'], objectIds: ['unresolved-target'], evidenceIds: ['src-south'],
+      subjects: [{ __typename: 'KbItem', kbId: 'wf-south', title: 'South workflow', sensitivity: 'public' }],
+      provenanceSource: 'src-south', passageLocator: 'sources/src-south.md#Approval',
+    }],
+  } });
+  const args = { roots: ['kbItem', 'kbClaim'], semantic: false };
+  const team = await run(root, 'inquire.js', { ...args, verbose: true }, rzm);
+  assert.deepEqual(team.hits.find(h => h.id === 'step-north').record.parent, [parent]);
+  for (const verbose of [true, false]) {
+    const out = await run(root, 'inquire.js', { ...args, audience: 'client', kbProducts: ['north'], verbose }, rzm);
+    assert.deepEqual(out.hits.map(h => h.id), ['step-north', 'cl-north']);
+    assert.doesNotMatch(JSON.stringify(out.hits), /-south|South workflow|South rule|unresolved-target/);
+    const claim = out.hits[1];
+    assert.deepEqual((verbose ? claim.record : claim).subjectIds, ['step-north']);
+  }
+});
+
+test('inquire withholds raw body links when a client selects a product', async (t) => {
+  const root = vault(t);
+  const { rzm } = inquireEngine();
+  rzm.files = async () => ({ payload: { files: [{ path: 'assertions/a-1.md', content: 'See [[wf-south|South workflow]].' }] } });
+  const args = { roots: ['assertion'], audience: 'client', includeBody: true };
+  const unscoped = await run(root, 'inquire.js', args, rzm);
+  assert.match(unscoped.hits[0].bodyExcerpt, /South workflow/);
+  const scoped = await run(root, 'inquire.js', { ...args, product: 'north' }, rzm);
+  assert.equal(scoped.hits[0].id, 'a-1');
+  assert.doesNotMatch(JSON.stringify(scoped.hits), /wf-south|South workflow/);
 });
 
 // An engine for orient.js: TOTALS is each root's record count. `indexed(type)` says whether
