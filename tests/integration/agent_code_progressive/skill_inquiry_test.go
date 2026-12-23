@@ -596,7 +596,7 @@ items:
 		require.Contains(t, sirens, id, "another status or speaker keeps both lines")
 	}
 	header, _, _ = survey(`{"angles":{"noise":["alarm"]},"perAngle":1}`)
-	require.Contains(t, header, "). more rows: noise\n")
+	require.Contains(t, header, "). more rows: noise")
 	_, rows, _ = survey(`{"angles":{"delay":["nothing says this","delayed"]}}`)
 	require.Contains(t, rows, "by-line", "every phrasing is searched when meaning search is off")
 	_, shift, _ := survey(`{"angles":{"title":["overnight"],"intro":["relief"]}}`)

@@ -284,11 +284,13 @@ if (audience === 'client') {
       targetSet.add(trimmed);
       if (norm) {
         targetSet.add(norm);
+        targetSet.add(norm.replace(/\.md$/i, ''));
         const stem = norm.split('/').pop()?.replace(/\.md$/i, '').trim();
         if (stem) targetSet.add(stem);
       }
     }
   };
+
   const addRestrictedTokens = (row) => addTokensToSet(extraRestrictedIds, row);
   // Always paginate `source` in client mode so restricted Source IDs/paths/stems are scrubbed
   // from provenanceSource, evidenceIds, and sourceReferences even when `roots` omits `source`
@@ -296,17 +298,71 @@ if (audience === 'client') {
   const sourcePageSize = Number(args.sourcePageSize ?? args.pageSize);
   const sourceMaxPages = Number(args.sourceMaxPages ?? args.maxPages);
   clientSourceLookup = await readLib.fetchClientSources(rzm, {
-    selection: 'kbId path sensitivity',
+    selection: scopedClient ? 'kbId path sensitivity products sourcePaths' : 'kbId path sensitivity sourcePaths',
+    includeUnclassified: scopedClient,
     ...(Number.isFinite(sourcePageSize) && sourcePageSize > 0 ? { pageSize: Math.floor(sourcePageSize) } : {}),
     ...(Number.isFinite(sourceMaxPages) && sourceMaxPages > 0 ? { maxPages: Math.floor(sourceMaxPages) } : {}),
   });
   clientRedactionIncomplete = !clientSourceLookup.complete;
+  const normalizeRef = (ref) => String(ref ?? '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
+  const sourceAccess = new Map();
+  const rawAccess = new Map();
+  const hiddenFiles = new Set();
   for (const row of clientSourceLookup.items) {
-    if (modeling.isRecordRestricted(row)) {
-      addRestrictedTokens(row);
+    const restricted = modeling.isRecordRestricted(row);
+    if (restricted) addRestrictedTokens(row);
+    const allowed = !restricted && modeling.inSelectedProductScope(row, productScope, registeredProducts);
+    for (const file of row.sourcePaths ?? []) {
+      const path = normalizeRef(file);
+      if (!path) continue;
+      if (restricted) extraRestrictedIds.add(path);
+      const visible = allowed && modeling.inSelectedProductScope({ path }, productScope, registeredProducts);
+      if (!visible) hiddenFiles.add(path.split('/').pop());
+      rawAccess.set(path, visible && rawAccess.get(path) !== false);
     }
+    if (!scopedClient || clientRedactionIncomplete) continue;
+    const aliases = new Set(row.kbId ? [row.kbId] : []);
+    const parts = normalizeRef(row.path).split('/');
+    for (let i = 0; i < parts.length; i++) {
+      const suffix = parts.slice(i).join('/');
+      if (!suffix) continue;
+      aliases.add(suffix);
+      aliases.add(suffix.replace(/\.md$/i, ''));
+    }
+    for (const alias of aliases) sourceAccess.set(alias, allowed && !sourceAccess.has(alias));
   }
+  const visibleSource = (ref) => {
+    const key = normalizeRef(ref);
+    if (!key || clientRedactionIncomplete) return false;
+    if (rawAccess.has(key)) return rawAccess.get(key) && !sourceAccess.has(key);
+    return sourceAccess.get(key) === true;
+  };
+  const citationFields = new Set(['provenanceSource', 'provenanceLocator', 'passageLocator', 'provenanceQuoteHash']);
+  const hiddenCitation = (row) => {
+    const source = normalizeRef(row.provenanceSource);
+    if (scopedClient && !visibleSource(source)) return true;
+    if (extraRestrictedIds.has(source) || rawAccess.get(source) === false) return true;
+    const locator = row.passageLocator ?? row.provenanceLocator;
+    if (!locator?.includes('::')) return false;
+    const file = normalizeRef(locator.split('::')[0]);
+    return hiddenFiles.has(file) || rawAccess.get(file) === false ||
+      (scopedClient && file.includes('/') && !visibleSource(file));
+  };
   for (const res of results) {
+    if (!clientRedactionIncomplete && (res.root === 'assertion' || res.root === 'kbClaim')) {
+      res.rows = res.rows.map((row) => {
+        for (const id of row.evidenceIds ?? []) {
+          if (rawAccess.get(normalizeRef(id)) === false) extraRestrictedIds.add(id);
+        }
+        if (!hiddenCitation(row)) return row;
+        const safe = { ...row };
+        for (const key of citationFields) {
+          if (scopedClient) delete safe[key];
+          else if (key in safe) safe[key] = null;
+        }
+        return safe;
+      });
+    }
     const col = rootToCollection[res.root];
     if (col) {
       snap[col] = res.rows;
@@ -346,49 +402,37 @@ if (audience === 'client') {
         });
     }
   }
+  if (scopedClient) {
+    const visibleIds = new Set();
+    for (const { root, rows } of results) {
+      if (root === 'source') continue;
+      for (const row of rows) addTokensToSet(visibleIds, row);
+    }
+    const ownFields = new Set(`
+      __typename kbId ref path notePath products sensitivity name title headline abstract summary
+      kind subkind status aliases tags recordedDate artifactType confidence attestation priority horizon
+      surfaceKind order optionGroup actor autonomy humanGate statement predicate severity validFrom validUntil
+      decidedOn deciders observed expected ruleKind rulebook category condition action confirmationStatus
+      appliesToSurfaceKinds dataType cardinality keyRole nullable transitionKind guard effect checkKind
+      method graderKind metric targetBar score evalStatus latestRun verifiedCommit
+    `.trim().split(/\s+/));
+    for (const res of results) {
+      res.rows = res.rows.map((row) => {
+        const record = {};
+        for (const [key, value] of Object.entries(row)) {
+          if (ownFields.has(key) || (citationFields.has(key) && !clientRedactionIncomplete) || (key === 'owner' && res.root === 'kbItem')) {
+            record[key] = value;
+          } else if (key.endsWith('Ids') && Array.isArray(value)) {
+            record[key] = value.filter((id) => visibleIds.has(id) || visibleSource(id));
+          }
+        }
+        return record;
+      });
+    }
+  }
 } else {
   for (const res of results) {
     res.rows = res.rows.map((row) => modeling.normalizeProjectSensitivity(row));
-  }
-}
-
-// Hydrated endpoints establish sensitivity, but lack product ownership. Only the
-// top-level hits have passed both checks. Keep their IDs, never raw endpoints.
-if (scopedClient) {
-  const visibleIds = new Set();
-  const visibleSources = new Set();
-  for (const { root, rows } of results) {
-    for (const row of rows) {
-      if (row.kbId) visibleIds.add(row.kbId);
-      if (root === 'source') {
-        if (row.kbId) visibleSources.add(row.kbId);
-        if (row.path) visibleSources.add(row.path);
-      }
-    }
-  }
-  const ownFields = new Set(`
-    __typename kbId ref path notePath products sensitivity name title headline abstract summary
-    kind subkind status aliases tags recordedDate artifactType confidence attestation priority horizon
-    surfaceKind order optionGroup actor autonomy humanGate statement predicate severity validFrom validUntil
-    decidedOn deciders observed expected ruleKind rulebook category condition action confirmationStatus
-    appliesToSurfaceKinds dataType cardinality keyRole nullable transitionKind guard effect checkKind
-    method graderKind metric targetBar score evalStatus latestRun verifiedCommit
-  `.trim().split(/\s+/));
-  const citationFields = new Set(['provenanceSource', 'provenanceLocator', 'passageLocator', 'provenanceQuoteHash']);
-  for (const res of results) {
-    res.rows = res.rows.map((row) => {
-      const record = {};
-      for (const [key, value] of Object.entries(row)) {
-        if (ownFields.has(key) || (key === 'owner' && res.root === 'kbItem')) {
-          record[key] = value;
-        } else if (key.endsWith('Ids') && Array.isArray(value)) {
-          record[key] = value.filter((id) => visibleIds.has(id));
-        } else if (citationFields.has(key) && visibleSources.has(row.provenanceSource)) {
-          record[key] = value;
-        }
-      }
-      return record;
-    });
   }
 }
 

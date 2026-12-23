@@ -17,9 +17,6 @@ func recordSearchText(node *NodeProjection, row readmodel.NodeRow) (readmodel.Re
 		return text, true
 	}
 
-	// Markdown doc sections start at the first heading. A headingless note
-	// already has a whole-file section. Keep the introduction separate from
-	// headings and exclude filename fallbacks and unrelated frontmatter.
 	snapshot := node.Snapshot
 	if node.Ref.Kind != NodeKindNote || IsFallbackNoteProjection(node) || snapshot == nil || len(snapshot.Sections) == 0 {
 		return text, false

@@ -66,8 +66,6 @@ func (s *Store) SearchIntelFTSFiltered(ctx context.Context, query string, limit 
 	if ftsQuery == "" {
 		return nil, nil
 	}
-	// Typed note introductions have no unified search handle. Exclude them in
-	// the inverted index before ranking so they cannot consume result slots.
 	ftsQuery = "(" + ftsQuery + `) NOT item_type : "` + ontologyNoteIntroFTSType + `"`
 
 	whereClauses := []string{"intel_fts MATCH ?"}

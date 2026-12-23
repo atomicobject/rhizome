@@ -66,6 +66,12 @@ func TestStructureParityBaseline(t *testing.T) {
 			result := parityResult{Spans: snapshot.SourceSpans}
 			result.Catalog, err = ontology.BuildIntelOntologyNodeReadModel(schema, projection, 123)
 			require.NoError(t, err)
+			if name == "unicode" {
+				require.Equal(t, []readmodel.RecordSearchText{{
+					NodeID: result.Catalog.Nodes[0].NodeID, NotePath: path, NoteIntroduction: true, Body: "\uFEFF# Unicode",
+				}}, result.Catalog.RecordSearchTexts)
+				result.Catalog.RecordSearchTexts = nil
+			}
 			result.Chunks, err = BuildOntologyNodeChunks(schema, projection, embeddings.ProviderConfig{Provider: "test", Model: "deterministic"}, 123)
 			require.NoError(t, err)
 			refs := []ontology.NodeRef{}

@@ -10,7 +10,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 )
 
-// Both item types use the owning ontology node_id as item_id.
 const (
 	ontologyRecordFTSType    = "ontology_record"
 	ontologyNoteIntroFTSType = "ontology_note_intro"
@@ -24,8 +23,8 @@ func deleteAllOntologyRecordFTSTx(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
-// deleteOntologyRecordFTSForPathsTx removes the record rows of the persisted
-// nodes on notePaths. Call it before those nodes are replaced or deleted.
+// deleteOntologyRecordFTSForPathsTx removes introductions and records for the
+// persisted nodes on notePaths. Call it before those nodes are replaced or deleted.
 func deleteOntologyRecordFTSForPathsTx(ctx context.Context, tx *sql.Tx, notePaths []string) error {
 	for batch := range slices.Chunk(normalizeNonEmptyStrings(notePaths), 400) {
 		holders, args := placeholders(batch)

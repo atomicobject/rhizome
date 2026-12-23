@@ -40,8 +40,6 @@ const ROWS = {
   migrationTable: [{ __typename: 'MigrationTable', kbId: 'mig-orders', title: 'Legacy Orders Table', ref: { ref: 'model/mig.yaml#mig-orders', notePath: 'model/mig.yaml' } }],
 };
 
-// An engine over fixture rows. `semantic(root)` returns an error message to fail that root's semantic
-// query, or nothing to answer it.
 function inquireEngine({ semantic = () => null, rows = ROWS } = {}) {
   const calls = { queries: [], semantic: [], text: [], files: 0 };
   const rzm = {
@@ -216,6 +214,76 @@ test('inquire keeps a visible citation but withholds raw body links when a clien
   assert.equal(assertion.provenanceSource, 'src-north');
   assert.equal(assertion.provenanceLocator, 'L12');
   assert.doesNotMatch(JSON.stringify(scoped.hits), /wf-south|South workflow/);
+});
+
+test('scoped client citations resolve outside the search page and fail closed on ambiguous or unsafe references', async (t) => {
+  const root = vault(t);
+  const keep = ['src-north', 'sources/north/notes.md', 'sources/north/notes', 'notes', 'sources/_raw/orders.txt'];
+  const omit = ['missing', 'south', 'shared-name', 'sources/_raw/private.txt'];
+  const { rzm, calls } = inquireEngine({ rows: {
+    source: [
+      { kbId: 'src-north', path: 'sources/north/notes.md', products: ['north'], sourcePaths: ['sources/_raw/orders.txt'] },
+      { path: 'sources/south.md', products: ['south'] },
+      { path: 'sources/north/shared-name.md', products: ['north'] },
+      { path: 'sources/south/shared-name.md', products: ['south'] },
+      { path: 'sources/private.md', sensitivity: 'restricted', sourcePaths: ['sources/_raw/private.txt'] },
+    ],
+    kbClaim: [...keep, ...omit].map((ref, i) => ({
+      kbId: 'claim-' + i, products: ['north'], provenanceSource: ref, passageLocator: 'L' + i, evidenceIds: [ref],
+    })),
+  } });
+  const args = { audience: 'client', product: 'north', query: 'refund', roots: ['kbClaim'], semantic: false };
+  for (const verbose of [true, false]) {
+    const out = await run(root, 'inquire.js', { ...args, verbose }, rzm);
+    assert.equal(out.hits.length, keep.length + omit.length);
+    for (const [i, hit] of out.hits.entries()) {
+      const record = verbose ? hit.record : hit;
+      assert.equal(record.provenanceSource, keep[i]);
+      assert.equal(record.passageLocator, i < keep.length ? 'L' + i : undefined);
+      if (verbose) assert.deepEqual(record.evidenceIds, i < keep.length ? [keep[i]] : []);
+    }
+  }
+  const query = calls.queries.find(q => q.includes('source('));
+  assert.match(query, /sourcePaths/);
+  assert.match(query, /products/);
+  assert.doesNotMatch(query, /op: exists/);
+  const incomplete = await run(root, 'inquire.js', { ...args, sourcePageSize: 0.5 }, rzm);
+  assert.equal(incomplete.clientRedactionIncomplete, true);
+  assert.doesNotMatch(JSON.stringify(incomplete.hits), /src-north|orders.txt|passageLocator/);
+});
+
+test('client inquiry checks relative source names, shared files and file-qualified locators', async (t) => {
+  const root = vault(t);
+  for (const product of ['north', 'south']) mkdirSync(join(root, 'products', product), { recursive: true });
+  const shared = 'sources/_raw/joint.txt';
+  const secret = 'sources/_raw/redacted.txt';
+  const south = 'products/south/raw/plan.txt';
+  const keep = ['call.md', './sources/north/call.md', 'north/call', shared];
+  const { rzm } = inquireEngine({ rows: {
+    source: [
+      { kbId: 'src', path: 'sources/north/call.md', products: ['north'], sourcePaths: [shared, south, secret] },
+      { path: 'sources/north/other.md', products: ['north'], sourcePaths: [shared] },
+      { path: 'sources/private.md', sensitivity: 'restricted', sourcePaths: [secret] },
+    ],
+    kbClaim: [...keep, secret, 'src', 'src'].map((ref, i) => ({
+      kbId: 'claim-' + i, products: ['north'], provenanceSource: ref, evidenceIds: i === 4 ? ['./' + ref] : [ref],
+      passageLocator: i === 5 ? south + '::L3' : i === 6 ? secret + '::L4' : 'joint.txt::L1',
+    })),
+  } });
+  const args = { audience: 'client', roots: ['kbClaim'], semantic: false };
+  for (const verbose of [true, false]) {
+    const out = await run(root, 'inquire.js', { ...args, kbProducts: ['north'], verbose }, rzm);
+    assert.equal(out.hits.length, 7);
+    for (const [i, hit] of out.hits.slice(0, keep.length).entries()) {
+      const record = verbose ? hit.record : hit;
+      assert.equal(record.provenanceSource, keep[i]);
+      assert.equal(record.passageLocator, 'joint.txt::L1');
+      if (verbose) assert.deepEqual(record.evidenceIds, [keep[i]]);
+    }
+    assert.doesNotMatch(JSON.stringify(out.hits), /redacted.txt|plan.txt/);
+    const all = await run(root, 'inquire.js', { ...args, verbose }, rzm);
+    assert.doesNotMatch(JSON.stringify(all.hits), /redacted.txt/);
+  }
 });
 
 // An engine for orient.js: TOTALS is each root's record count. `indexed(type)` says whether

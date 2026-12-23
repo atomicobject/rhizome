@@ -92,7 +92,6 @@ Districts reported quarterly.
 		require.Empty(t, result.Data[field], field)
 	}
 
-	// The title is neither an embedded record nor a new unified search result.
 	records, err := store.SearchRecordNodeIDsByText(ctx, "pilot", []string{"Assertion"}, 10)
 	require.NoError(t, err)
 	require.Empty(t, records)
@@ -122,7 +121,6 @@ func TestTypedTextRefreshesMarkdownIntroduction(t *testing.T) {
 		}
 	}
 
-	// Recreate the v33 index for unchanged source bytes. Only the heading was searchable.
 	_, err := store.DB().ExecContext(ctx, `
 		DELETE FROM intel_fts_rowid WHERE fts_rowid IN (SELECT rowid FROM intel_fts WHERE path = ? AND item_type <> 'doc_section');
 		DELETE FROM intel_fts WHERE path = ? AND item_type <> 'doc_section';
