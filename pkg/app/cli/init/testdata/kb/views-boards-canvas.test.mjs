@@ -10,7 +10,7 @@ import {
   camOf,
   clampCam,
   connectors,
-  layoutWidth,
+  settle,
   viewOf,
   informative,
   ledger,
@@ -114,22 +114,26 @@ test("a resize keeps the reader's zoom and place, and columns only while the boa
   const board = { w: 800, h: 1600 };
 
   const out = viewOf({ k: 0.5, x: 0, y: -348 }, board, f, f.w);
-  assert.equal(layoutWidth(out, 1600), 1600, "zoomed out, the columns follow the frame");
+  assert.equal(settle(out, 800, 1600).held, null, "zoomed out, the columns follow the frame");
   assert.equal(camOf(out, { w: 1576, h: 900 }, frame(1600, 700)).k, 0.5, "at the same zoom");
 
   const half = viewOf({ k: 1, x: 12, y: 52 - 800 }, board, f, f.w);
   assert.equal(camOf(half, { w: 800, h: 2000 }, f).y, 52 - 1000, "still half way down");
 
   const zoomed = viewOf({ k: 1.5, x: -100, y: 0 }, board, f, f.w);
-  assert.equal(layoutWidth(zoomed, 1200), 824, "still wider than the frame: same columns");
-  assert.deepEqual(
-    [camOf(zoomed, board, frame(1200, 700)).k, camOf(zoomed, board, frame(1200, 700)).x],
-    [1.5, -12],
-    "the same scale, up to the board's right edge",
-  );
-  assert.equal(layoutWidth(zoomed, 1300), 1300, "it fits now, so the columns follow the frame");
-  assert.equal(camOf(zoomed, { w: 1276, h: 900 }, frame(1300, 700)).k, 1, "and stay whole");
-  assert.equal(layoutWidth(zoomed, 1200), 824, "narrowing again brings them back");
+  assert.equal(settle(zoomed, 800, 1200).held, 824, "still wider than the frame: same columns");
+  const { k, x } = camOf(zoomed, board, frame(1200, 700));
+  assert.deepEqual([k, x], [1.5, -12], "the same scale, up to the board's right edge");
+
+  const released = settle(zoomed, 800, 1300);
+  assert.equal(released.held, null, "it fits now, so the columns follow the frame");
+  assert.equal(camOf(released, { w: 1276, h: 900 }, frame(1300, 700)).k, 1, "and stay whole");
+  assert.equal(settle(released, 1276, 1200).held, null, "narrowing again keeps it whole");
+  assert.equal(camOf(released, { w: 1276, h: 900 }, frame(1200, 700)).k, 1176 / 1276);
+
+  const grown = viewOf({ k: 1.5, x: -100, y: 0 }, { w: 500, h: 900 }, frame(600, 700), 600);
+  assert.equal(settle(grown, 500, 800).held, null, "measured as the board is now: 750 wide fits 800");
+  assert.equal(settle({ ...grown, zoom: 2 }, 1500, 800).held, 600, "1152 wide does not");
 });
 
 test("zooming keeps the point under the pointer fixed", () => {

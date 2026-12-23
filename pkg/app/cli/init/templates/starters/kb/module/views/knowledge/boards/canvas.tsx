@@ -20,8 +20,8 @@ import {
   camOf,
   clampCam,
   fitK,
-  layoutWidth,
   pack,
+  settle,
   viewOf,
   zoomAt,
   type Cam,
@@ -190,7 +190,8 @@ export function Canvas({
   const native = frame.w > 0 && frame.w < PHONE;
   const shown = frame.w > 0 && world.w > 0;
   const cam = shown && !native ? camOf(view, world, frame) : null;
-  const laidW = native ? frame.w : layoutWidth(view, frame.w);
+  const settled = shown && !native ? settle(view, world.w, frame.w) : view;
+  const laidW = native ? frame.w : (settled.held ?? frame.w);
   const laid = useMemo(() => ({ w: laidW }), [laidW]);
   const live = useRef({ view, frame, world });
   live.current = { view, frame, world };
@@ -219,17 +220,11 @@ export function Canvas({
       const { view: v, frame: f, world: w } = live.current;
       const from = camOf(v, w, f);
       const to = camOf(next, w, f);
-      const frameW = layoutWidth(v, f.w);
+      const laidW = settle(v, w.w, f.w).held ?? f.w;
       goal.current = next;
       cancelAnim.current = animateCamera(
         (e) => {
-          const c = lerpCam(from, to, e);
-          // The columns stay put until the animation lands, whatever width it passes through.
-          const step = {
-            ...viewOf(c, w, f, frameW),
-            zoom: c.k / fitK(w.w, frameW),
-            held: { frameW, boardW: Infinity },
-          };
+          const step = viewOf(lerpCam(from, to, e), w, f, laidW, true);
           live.current.view = step;
           setView(step);
         },
@@ -255,6 +250,11 @@ export function Canvas({
 
   useLayoutEffect(() => show(FITTED), [resetKey, show]);
 
+  // Once a held board fits its frame, narrowing the frame again must not bring its columns back.
+  useLayoutEffect(() => {
+    if (view.held !== null && settled.held === null && !native && shown) show(settled);
+  });
+
   const fit = useCallback(() => {
     if (live.current.world.w) animateTo(FITTED);
   }, [animateTo]);
@@ -266,7 +266,12 @@ export function Canvas({
 
       if (!w.w) return;
       const base = source === "pointer" ? v : goal.current;
-      const next = viewOf(clampCam(to(camOf(base, w, f), w, f), w, f), w, f, layoutWidth(v, f.w));
+      const next = viewOf(
+        clampCam(to(camOf(base, w, f), w, f), w, f),
+        w,
+        f,
+        settle(v, w.w, f.w).held ?? f.w,
+      );
 
       if (source === "pointer") show(next);
       else animateTo(next);
@@ -274,12 +279,18 @@ export function Canvas({
     [animateTo, show],
   );
 
-  /** Zoom by `factor` about a frame point, within 0.5× to 8× of the fit. */
+  /**
+   * Zoom by `factor` about a frame point, within 0.5× to 8× of the fit. A resize can leave the
+   * scale outside that range; zooming then never moves it the other way.
+   */
   const zoomBy = useCallback(
     (factor: number, px?: number, py?: number, source?: CameraSource) =>
       move((c, w, f) => {
         const k0 = fitK(w.w, f.w);
-        const k = Math.min(Math.max(k0 * 8, 3), Math.max(k0 * 0.5, c.k * factor));
+        const k = Math.min(
+          Math.max(k0 * 8, 3, c.k),
+          Math.max(Math.min(k0 * 0.5, c.k), c.k * factor),
+        );
 
         return zoomAt(c, px ?? f.w / 2, py ?? f.h / 2, k);
       }, source),

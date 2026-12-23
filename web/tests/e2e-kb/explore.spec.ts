@@ -119,6 +119,45 @@ test("Boards adds and drops columns with the window while zoomed out", async ({ 
   await expect.poll(async () => (await box()).width).toBeCloseTo(out, 0);
 });
 
+test("Boards stays whole when a zoomed board comes to fit a wide window that then narrows", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1220, height: 520 });
+  await page.goto(area("explore"));
+  const { view, world, box, frame, columns } = boards(page);
+  await expect(world).toBeVisible();
+  const before = await columns();
+  const narrow = (await frame()).width;
+  await view.getByRole("button", { name: "Zoom in" }).click();
+  await expect.poll(async () => (await box()).width).toBeGreaterThan(narrow);
+
+  await page.setViewportSize({ width: 2000, height: 520 });
+  await expect.poll(columns).toBeGreaterThan(before);
+  await page.setViewportSize({ width: 1300, height: 520 });
+  await expect.poll(async () => (await frame()).width).toBeLessThan(narrow + 100);
+  await expect.poll(async () => (await box()).width).toBeLessThanOrEqual((await frame()).width);
+});
+
+test("Boards never zooms out on a zoom in after the window narrows", async ({ page }) => {
+  await page.setViewportSize({ width: 1700, height: 520 });
+  await page.goto(area("explore"));
+  const { view, world, box, frame } = boards(page);
+  await expect(world).toBeVisible();
+  const wide = (await frame()).width;
+  const zoomIn = view.getByRole("button", { name: "Zoom in" });
+
+  for (let i = 0; i < 12 && (await zoomIn.isEnabled()); i++) await zoomIn.click();
+  await page.setViewportSize({ width: 1000, height: 520 });
+  await expect.poll(async () => (await frame()).width).toBeLessThan(wide);
+  const before = (await box()).width;
+  await view.locator(".kbb-stage").dispatchEvent("wheel", {
+    deltaY: -1,
+    ctrlKey: true,
+    cancelable: true,
+  });
+  await expect.poll(async () => (await box()).width).toBeGreaterThanOrEqual(before - 1);
+});
+
 test("Boards keeps its columns and scale when only the window's height changes", async ({
   page,
 }) => {

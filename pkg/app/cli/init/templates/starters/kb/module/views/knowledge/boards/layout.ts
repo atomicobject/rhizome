@@ -35,15 +35,10 @@ export const fitK = (W: number, w: number) => Math.min(FIT_MAX, (w - 2 * PAD) / 
 /**
  * Where the reader is, in terms that survive a resize: their zoom relative to the fit, and how
  * far across and down the board the frame's top left corner sits, as fractions of the board.
- * A board zoomed wider than its frame also remembers how wide it is on screen and the frame width
- * its columns were laid out for.
+ * `held` is the frame width a board zoomed wider than its frame was laid out for. `moving` keeps
+ * the columns at `held` during an animation, whatever width the board passes through.
  */
-export type View = {
-  zoom: number;
-  x: number;
-  y: number;
-  held: { frameW: number; boardW: number } | null;
-};
+export type View = { zoom: number; x: number; y: number; held: number | null; moving?: boolean };
 
 /** The whole width of the board, from its top. */
 export const FITTED: View = { zoom: 1, x: 0, y: 0, held: null };
@@ -51,31 +46,34 @@ export const FITTED: View = { zoom: 1, x: 0, y: 0, held: null };
 const overflows = (boardW: number, w: number) => boardW > w - 2 * PAD + 1;
 
 /**
- * The frame width to lay columns out for: the frame's own, unless the board is zoomed wider than
- * the frame. Then its columns stay put, so a resize never adds one that is cut off.
+ * The view as a frame `w` wide allows it. A board still wider than the frame keeps its columns, so
+ * a resize never adds one that is cut off; any other follows the frame and stays whole.
  */
-export const layoutWidth = (v: View, w: number) =>
-  v.held && overflows(v.held.boardW, w) ? v.held.frameW : w;
+export function settle(v: View, W: number, w: number): View {
+  if (v.held !== null && (v.moving || overflows(W * fitK(W, v.held) * v.zoom, w))) return v;
+  const zoom = Math.min(v.zoom, (w - 2 * PAD) / W / fitK(W, w));
+
+  return v.held === null && zoom === v.zoom ? v : { ...v, zoom, held: null };
+}
 
 /** The camera that shows a view of the `world` in a `frame`. */
-export function camOf(v: View, world: Size, frame: Size): Cam {
-  const held = v.held && overflows(v.held.boardW, frame.w);
-  const zoomed = v.zoom * fitK(world.w, layoutWidth(v, frame.w));
-  const k = held ? zoomed : Math.min(zoomed, (frame.w - 2 * PAD) / world.w);
+export function camOf(view: View, world: Size, frame: Size): Cam {
+  const v = settle(view, world.w, frame.w);
+  const k = v.zoom * fitK(world.w, v.held ?? frame.w);
 
   return clampCam({ k, x: PAD - v.x * world.w * k, y: HUD_TOP - v.y * world.h * k }, world, frame);
 }
 
 /** The view a camera shows, for a world laid out for a frame `laidW` wide. */
-export function viewOf(c: Cam, world: Size, frame: Size, laidW: number): View {
-  const boardW = world.w * c.k;
-  const held = overflows(boardW, frame.w) ? { frameW: laidW, boardW } : null;
+export function viewOf(c: Cam, world: Size, frame: Size, laidW: number, moving = false): View {
+  const held = moving || overflows(world.w * c.k, frame.w) ? laidW : null;
 
   return {
-    zoom: c.k / fitK(world.w, held ? laidW : frame.w),
-    x: (PAD - c.x) / boardW,
+    zoom: c.k / fitK(world.w, held ?? frame.w),
+    x: (PAD - c.x) / (world.w * c.k),
     y: (HUD_TOP - c.y) / (world.h * c.k),
     held,
+    moving,
   };
 }
 
