@@ -340,22 +340,17 @@ export async function reviewConcepts(rzm, { concepts, select, ...args }) {
   return { now, overlaps, claims, picked, evidence };
 }
 
-// The inquiry trace reads different endpoint fields in each direction. Check all three
-// fields on each YAML claim we rely on, fetching a shared counterclaim only once.
-async function checkEndpoints(rzm, traced, first) {
+// trace resolves all three endpoints on claims, but only evidence on nested responses.
+async function checkResponseEndpoints(rzm, traced, first) {
   const uses = new Map();
   for (const entry of traced) {
-    const claims = [
-      ...(entry.focus?.type === 'claim' ? [entry.focus] : []),
-      ...(entry.claims ?? []), ...(entry.incoming ?? []),
-      ...(entry.responses ?? []).filter((row) => row.__typename === 'KbClaim'),
-    ];
-    for (const claim of claims) {
+    for (const claim of entry.responses ?? []) {
+      if (claim.__typename !== 'KbClaim') continue;
       if (!uses.has(claim.kbId)) uses.set(claim.kbId, new Map());
       uses.get(claim.kbId).set(entry, claim);
     }
   }
-  const fields = { subjects: 'subjectIds', objects: 'objectIds', evidence: 'evidenceIds' };
+  const fields = { subjects: 'subjectIds', objects: 'objectIds' };
   for (const ids of chunks([...uses.keys()], 100)) {
     const result = await ask(rzm, `query Endpoints($ids: [String!]!) {
       claims: kbClaim(first: ${ids.length}, filters: [{field: "kbId", op: in, values: $ids}]) {
@@ -376,7 +371,7 @@ async function checkEndpoints(rzm, traced, first) {
         if (keys.length > first) entry.incomplete[`${id}.${field}`] = `first ${first} of ${keys.length}`;
         const targets = list(rows[0][field]);
         const unresolved = keys.filter((key) => targets.filter((r) => r.kbId === key || (r.path && linkReference(r.path) === key)).length !== 1);
-        if (unresolved.length) entry.gaps.push({ claim: id, field, unresolved });
+        if (unresolved.length) entry.gaps.push({ record: id, field, unresolved });
       }
     }
   }
@@ -397,7 +392,7 @@ export async function reconcileEvidence(rzm, { ids, maxLines = 40, around = 0, f
   }
   const traced = [];
   for (const batch of chunks(wanted, 4)) traced.push(...await Promise.all(batch.map((id) => trace(rzm, { id, first, maxLines, around, kbProducts }))));
-  await checkEndpoints(rzm, traced, first);
+  await checkResponseEndpoints(rzm, traced, first);
   await checkAttachments(traced.flatMap((entry) => entry.passages ?? []), kbProducts);
   const quoted = new Set();
   const items = traced.map((found, i) => settle(wanted[i], found, quoted));
@@ -410,7 +405,7 @@ function settle(id, traced, quoted) {
   if (Array.isArray(traced.focus)) unresolved.push(`ambiguous: ${traced.focus.map((row) => row.notePath).join(', ')} share this ID`);
   else if (!focus) unresolved.push(traced.gap ?? 'missing: claims name this ID, but no claim, assertion, item or rule has it');
   for (const [name, why] of Object.entries(traced.incomplete ?? {})) unresolved.push(`${name}: ${why}`);
-  for (const gap of traced.gaps ?? []) unresolved.push(`${gap.claim ?? id} ${gap.field} did not resolve: ${gap.unresolved.join(', ')}`);
+  for (const gap of traced.gaps ?? []) unresolved.push(`${gap.record ?? id} ${gap.field} did not resolve: ${gap.unresolved.join(', ')}`);
   unresolved.push(...(traced.warnings ?? []).map((warning) => warning.message ?? JSON.stringify(warning)));
   const words = (row) => {
     if ((row.type === 'claim' || row.type === 'assertion' || row.kind) && !['item', 'rule'].includes(row.type)

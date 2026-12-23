@@ -144,7 +144,9 @@ assert not broken["complete"] and "missing-assertion" in str(broken["items"][0][
 model.write_text(original_model.replace("evidence: [a-2026-03-11-ari-proposes-two-day-export]",
                                        "evidence: [missing-challenge-support]"))
 opposition = command("evidence-reconcile.js", ids=[decision["id"]])
-assert not opposition["complete"] and "missing-challenge-support" in str(opposition["items"][0]["unresolved"])
+challenge_gaps = [gap for gap in opposition["items"][0]["unresolved"] if "missing-challenge-support" in gap]
+assert not opposition["complete"] and len(challenge_gaps) == 1, challenge_gaps
+assert "hyp-2026-03-11-ari-two-day-export" in challenge_gaps[0], challenge_gaps
 # Keep the choice and endpoints while removing its only support.
 unsupported = re.sub(r"    provenance:\n(?:      .*\n)+", "", body, count=1)
 unsupported = re.sub(r"    evidence: .*\n", "", unsupported, count=1)
