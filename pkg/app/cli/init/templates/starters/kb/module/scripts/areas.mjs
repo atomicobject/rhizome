@@ -30,7 +30,7 @@ import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import * as core from './lib/areas-core.mjs';
-import { evolve, writeAtomic } from './lib/areas-evolve.mjs';
+import { areaPaths, areasUnindexed, evolve, writeAtomic } from './lib/areas-evolve.mjs';
 import { resolveRzm } from './lib/model-calls.mjs';
 import { assertWritableBySourceOwnership } from './lib/source-ownership.mjs';
 
@@ -76,9 +76,15 @@ const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
 /** The task check (SPEC-0127 US4): one JSON object, needed when an area is due
  * (`core.scoreAreas`), or when enough topics with claims sit in no area: two to start a tree, one after
  * that. Size and overlap never trigger it, because keeping them can be a deliberate choice that
- * would then start a paid run every week. */
-export async function check(gql) {
+ * would then start a paid run every week. Neither does a KB whose Areas the index can't see: no run
+ * could place a topic there. */
+export async function check(gql, root) {
   const { areas, outline, ranked } = await core.readAreaOutline(gql);
+  if (root && !areas.length) {
+    const onDisk = areaPaths(root).length;
+    const unseen = areasUnindexed(root) ?? (onDisk ? `${plural(onDisk, 'note')} under areas/ but none in the index; run \`rzm index\`, and if they are still missing check notes.excludes and the ignore rules` : null);
+    if (unseen) return { needed: false, summary: unseen };
+  }
   const unplaced = await core.readUnplaced(gql, areas);
   const ready = unplaced.topics.filter((t) => t.claims >= core.MIN_PLACE_CLAIMS);
   const topics = ready.length ? [`In no area, with ${core.MIN_PLACE_CLAIMS} or more claims:`, ...ready.slice(0, 20).map((t) => `- ${t.title} (${t.concept ?? t.domain}): ${plural(t.claims, 'claim')}`), ...(ready.length > 20 ? [`- and ${ready.length - 20} more`] : [])] : [];
@@ -369,10 +375,11 @@ if (isMain) {
   const opts = { ...(values.stdin ? JSON.parse(readStdin() || '{}') : {}), ...values };
   const root = process.cwd();
   const command = positionals[0];
-  const gql = rzmQuery((command === 'check' && process.env.RZM_TASK_MAIN_CHECKOUT) || root);
+  const checked = (command === 'check' && process.env.RZM_TASK_MAIN_CHECKOUT) || root;
+  const gql = rzmQuery(checked);
   try {
     let out;
-    if (command === 'check') out = await check(gql);
+    if (command === 'check') out = await check(gql, checked);
     else if (command === 'packet') out = await packets(gql, { top: opts.top ? Number(opts.top) : core.DEFAULT_TOP, area: opts.area });
     else if (command === 'verify') {
       out = await verify(gql, { area: opts.area, full: Boolean(opts.full) });

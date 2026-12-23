@@ -151,6 +151,9 @@ test('checks note includes, source ownership, frontmatter connections, and produ
     named(fixture(t, { '.rhizome/config.yml': 'notes:\n  includes: ["docs/**"]\n' }), 'note includes')?.status,
     'warning',
   );
+  const listed = (dirs) => named(fixture(t, { '.rhizome/config.yml': `notes:\n  includes: [${dirs.map((d) => `"${d}/**/*.md"`).join(', ')}]\n` }), 'note includes')?.status;
+  assert.equal(listed(['assertions', 'sources', 'concepts', 'artifacts']), 'warning', 'areas/ is not indexed');
+  assert.equal(listed(['assertions', 'sources', 'concepts', 'areas', 'artifacts']), 'ok');
   // Omitted notes.includes -> default **/*.md -> ok
   assert.equal(
     named(fixture(t, { '.rhizome/config.yml': 'notes:\n  links: wikilinks\n' }), 'note includes')?.status,

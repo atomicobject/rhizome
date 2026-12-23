@@ -576,6 +576,19 @@ test('check asks for structure work only when enough topics with claims sit in n
   assert.match(big.context, /Structure to review:\n.*\n?- The system: \d+ direct members, 13 direct concepts/s);
 });
 
+test('check starts no run while the index cannot see Area notes', async () => {
+  const { gql } = fixture([], CLAIMS, COUNTS, { concepts: [['concepts/a.md', 9], ['concepts/b.md', 9]] });
+  await inVault({}, async ({ root, put }) => {
+    assert.equal((await check(gql, root)).needed, true);
+    put('areas/area-a.md', '---\nid: area-a\n---\n');
+    assert.match((await check(gql, root)).summary, /^1 note under areas\/ but none in the index; run `rzm index`/);
+    rmSync(join(root, 'areas'), { recursive: true });
+    put('.rhizome/config.yml', 'notes:\n  includes: ["assertions/**"]\n');
+    const r = await check(gql, root);
+    assert.deepEqual([r.needed, /add-note-includes/.test(r.summary)], [false, true]);
+  });
+});
+
 test('check starts no run for areas that only overlap, and still ranks and reports the overlap', async () => {
   const twins = [SYS, BILL].map((path) => ({ ...AREAS[0], path, kbId: path.slice(6, -3), title: path }));
   const shared = { ...COUNTS, pairs: counts([ga(SYS, 5, SYS), ga(BILL, 5, BILL), ga(SYS, 5, BILL), ga(BILL, 5, SYS)]), since0: counts([]) };
@@ -720,8 +733,10 @@ const TOP = 'areas/area-top.md';
 const OTHER = 'areas/area-other.md';
 const NEW = 'areas/area-new.md';
 
-/** Answers evolve's one index read: `held` is [area path, live claims, restricted claims]. */
+/** Answers evolve's two index reads: `held` is [area path, live claims, restricted claims], and no
+ * new file name is taken. */
 const heldGql = (...held) => async (q, variables) => {
+  if (q.includes('resolve(ref:')) return {};
   assert.match(q, /held: groupCounts/);
   const asked = Object.values(variables)[0].map((c) => c.label);
   return { held: topicCounts(held.filter(([path]) => asked.includes(path))) };
@@ -969,6 +984,8 @@ test('evolve refuses a batch whole, naming every problem, and writes nothing', a
     ['add and remove', edit(LEFT, { addConcepts: ['concepts/c5.md'], removeConcepts: ['concepts/c5.md'] }), /both added and removed/],
     ['listed twice', { areas: [{ area: LEFT }, { area: LEFT }] }, /listed twice/],
     ['only restricted claims', create(), /areas\/area-new\.md: every claim it would hold, child areas included, is team-only or leadership/, { gql: heldGql([NEW, 3, 3]) }],
+    ['a name only the index knows', create(), /areas\/area-new\.md: links to its file name already open docs\/area-new\.html; pick/, { gql: async (q, v) => (q.includes('n0: resolve(ref: "area-new")') ? { n0: { path: 'docs/area-new.html', candidates: [] } } : heldGql()(q, v)) }],
+    ['areas Rhizome does not index', create(), /leaves out areas\/.*rzm config add-note-includes "areas\/\*\*\/\*\.md"/, { files: { '.rhizome/config.yml': 'notes:\n  includes: ["assertions/**", "concepts/**"]\n' } }],
     ['merge into itself', merge(LEFT, LEFT), /into itself/],
     ['merge into nothing', merge(LEFT, NEW), /merge target does not exist/],
     ['merge chain', { merge: [{ from: LEFT, into: RIGHT }, { from: RIGHT, into: TOP }] }, /both merged away and merged into/],

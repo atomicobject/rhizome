@@ -7,8 +7,8 @@
  *    "merge": [{"from": "areas/area-a.md", "into": "areas/area-b.md"}]}
  *
  * The current tree comes from the Area notes on disk, never the index, so a batch right after
- * another batch (or after new Concepts) needs no reindex. The index answers one question: whether
- * a client area would be left holding only restricted claims.
+ * another batch (or after new Concepts) needs no reindex. The index answers two questions: whether
+ * a client area would be left holding only restricted claims, and whether a new file name is taken.
  */
 import { randomBytes } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -17,6 +17,7 @@ import {
   TARGET_KIND, assembleAndVerify, buildVaultNoteIndex, canonicalizeNotePath, conceptLink, extractLinks, inspectVaultFile, patchTopList,
   readRegisteredProducts, readVaultFile, resolveConceptEntry, resolveLink, scanSpans, scopesMatch, splitComment,
 } from '../assertions.mjs';
+import { includesCover } from '../check.mjs';
 import * as core from './areas-core.mjs';
 import { resolveRecordProductScope } from './modeling-core.mjs';
 import { assertWritableBySourceOwnership } from './source-ownership.mjs';
@@ -53,7 +54,12 @@ export function writeAtomic(file, text, mode) {
   }
 }
 
-function areaPaths(realRoot) {
+/** Why Rhizome would not see a new Area note, or null. An Area nobody indexes is never refreshed, and
+ * its topics look unplaced forever. */
+export const areasUnindexed = (root) => (includesCover(root, ['areas']) ? null
+  : 'notes.includes in .rhizome/config.yml leaves out areas/, so Rhizome would never see an Area note; run `rzm config add-note-includes "areas/**/*.md"`, then `rzm index`');
+
+export function areaPaths(realRoot) {
   let names;
   try { names = readdirSync(join(realRoot, 'areas'), { recursive: true }); } catch (err) { if (err.code === 'ENOENT') return []; throw err; }
   return names.map((n) => `areas/${n.replaceAll('\\', '/')}`).filter((p) => p.endsWith('.md') && !p.split('/').some((s) => s.startsWith('.'))).sort();
@@ -379,6 +385,16 @@ export async function planEvolve(root, gql, batch) {
   const tree = treeOf(ending);
   const oldTree = treeOf(starting);
   for (const path of await onlyRestricted(gql, areas, tree, oldTree)) bad(`${path}: every claim it would hold, child areas included, is team-only or leadership, and a client area can't cite those; keep these topics under areas created with "audience": "team"`);
+  if (created.length) {
+    const unindexed = areasUnindexed(realRoot);
+    if (unindexed) bad(unindexed);
+    // The disk scan above skips raw evidence and HTML, which bare links reach through the index.
+    const names = await gql(`{ ${created.map((a, i) => `n${i}: resolve(ref: ${JSON.stringify(posix.basename(a.path, '.md'))}) { path candidates { notePath } }`).join(' ')} }`);
+    created.forEach((a, i) => {
+      const taken = [names[`n${i}`]?.path, ...(names[`n${i}`]?.candidates ?? []).map((c) => c.notePath)].filter((p) => p && p !== a.path);
+      if (taken.length) bad(`${a.path}: links to its file name already open ${[...new Set(taken)].join(', ')}; pick another name`);
+    });
+  }
   if (problems.length) return refuse();
 
   // Membership changes age an area's text and every ancestor's, in the old tree and the new.

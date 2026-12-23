@@ -87,6 +87,12 @@ function parseNoteIncludes(configText) {
   return inIncludes ? found : DEFAULT_INCLUDES;
 }
 
+/** Whether `notes.includes` covers every one of `dirs`. A glob in any other form counts as not covering. */
+export function includesCover(root, dirs) {
+  const patterns = parseNoteIncludes(readIfExists(root, '.rhizome/config.yml'));
+  return dirs.every((p) => patterns.some((rule) => ['**/*.md', '**', `${p}/**`, `${p}/**/*.md`].includes(rule)));
+}
+
 function walkModelYamlFiles(root) {
   const dirs = ['model'];
   const productsDir = join(root, 'products');
@@ -301,17 +307,13 @@ export function check(root) {
   // Check note includes in .rhizome/config.yml.
   const configPath = '.rhizome/config.yml';
   inspect('note includes', configPath, () => {
-    const patterns = parseNoteIncludes(readIfExists(root, configPath));
-    const paths = ['assertions', 'sources', 'concepts', 'artifacts'];
-    const covered =
-      patterns &&
-      paths.every((p) => patterns.some((rule) => ['**/*.md', '**', `${p}/**`, `${p}/**/*.md`].includes(rule)));
+    const covered = includesCover(root, ['assertions', 'sources', 'concepts', 'areas', 'artifacts']);
     add(
       'note includes',
       covered ? 'ok' : 'warning',
       covered
-        ? 'notes.includes covers assertions/, sources/, concepts/, and artifacts/. Ignore rules may still exclude files.'
-        : 'notes.includes does not cover all of assertions/, sources/, concepts/, and artifacts/. Append the missing KB paths without replacing unrelated rules.',
+        ? 'notes.includes covers assertions/, sources/, concepts/, areas/, and artifacts/. Ignore rules may still exclude files.'
+        : 'notes.includes does not cover all of assertions/, sources/, concepts/, areas/, and artifacts/. Append the missing KB paths without replacing unrelated rules.',
       configPath,
     );
   });
