@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Changing only the documentation in an ontology file (descriptions, `@guidance`, `@policy`, comments, or formatting) no longer rewrites the ontology index, so pages keep working. Guides and field descriptions show the new wording at once. The first start after this update rewrites the ontology index once.
+- Pages, query recipes, and views keep answering from the previous index while an ontology change rewrites it, including after a restart and while the schema file has an error. A query that needs something only the new schema has waits for the rewrite. Edits still need the current schema.
 - Boards in the Knowledge Base's Explore scrolls like a page. A board fills the window's width and scrolls down, stays centred when the window is wider, and scrolls sideways only when you zoom in past the window. Resizing the window no longer leaves a column cut off at the edge.
 - Ontology types can accept other frontmatter `type:` spellings with `@node(declaredTypes: ["raw-transcript"])`, so notes that follow another naming convention validate without being rewritten. The type's selectors must still match, and queries keep the GraphQL name.
 - The Knowledge Base starter's `kb` skill answers open-ended questions such as briefings, comparisons, estimates and what-ifs, not only lookups. Agents search from several angles at once, read the original words, and check a draft against the evidence before answering. Open questions take slightly longer and use more tokens than before.

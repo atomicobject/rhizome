@@ -34,22 +34,22 @@ func TypeFieldName() string {
 	return typeFieldName
 }
 
-type authoredSchemaFile struct {
-	path string // absolute
-	rel  string // repository-relative, forward slashes
-	data []byte
+// AuthoredFile is one schema file as the repository holds it.
+type AuthoredFile struct {
+	Path string // repository-relative, forward slashes
+	SDL  []byte
 }
 
 // readAuthoredSchemaFiles reads the top-level *.graphql files of every
 // ontology root: the flat folder, then each module's ontology folder. Each
 // file is named by its repository-relative path so two modules may each ship
 // a file with the same name.
-func readAuthoredSchemaFiles(vaultPath string) ([]authoredSchemaFile, error) {
+func readAuthoredSchemaFiles(vaultPath string) ([]AuthoredFile, error) {
 	roots, err := assetroots.Roots(vaultPath, assetroots.Ontology)
 	if err != nil {
 		return nil, err
 	}
-	var files []authoredSchemaFile
+	var files []AuthoredFile
 	for _, root := range roots {
 		dir := root.Abs(vaultPath)
 		entries, err := os.ReadDir(dir)
@@ -66,7 +66,7 @@ func readAuthoredSchemaFiles(vaultPath string) ([]authoredSchemaFile, error) {
 				return nil, err
 			}
 			rel := root.Rel + "/" + entry.Name()
-			files = append(files, authoredSchemaFile{path: path, rel: rel, data: data})
+			files = append(files, AuthoredFile{Path: rel, SDL: data})
 		}
 	}
 	if len(files) == 0 {
@@ -75,7 +75,7 @@ func readAuthoredSchemaFiles(vaultPath string) ([]authoredSchemaFile, error) {
 	return files, nil
 }
 
-func compileSchema(vaultPath string, authoredFiles []authoredSchemaFile, pathCase paths.CasePolicy) (*Schema, error) {
+func compileSchema(vaultPath string, authoredFiles []AuthoredFile, pathCase paths.CasePolicy) (*Schema, error) {
 	dir := OntologyDir(vaultPath)
 	files := make([]string, 0, len(authoredFiles))
 
@@ -84,9 +84,9 @@ func compileSchema(vaultPath string, authoredFiles []authoredSchemaFile, pathCas
 	noteInterfaceExtended := false
 
 	for _, file := range authoredFiles {
-		files = append(files, file.path)
-		raw := string(file.data)
-		rel := file.rel
+		files = append(files, filepath.Join(vaultPath, filepath.FromSlash(file.Path)))
+		raw := string(file.SDL)
+		rel := file.Path
 		// IMPORTANT: inject generated Section fields after hashing authored bytes.
 		// Compiler/prelude changes should not dirty every vault snapshot when the
 		// repo's SDL did not change.
@@ -142,6 +142,7 @@ func compileSchema(vaultPath string, authoredFiles []authoredSchemaFile, pathCas
 		SourceHash:            sourceHash(authoredFiles, pathCase),
 		Dir:                   dir,
 		Files:                 files,
+		Authored:              authoredFiles,
 		EnumTypes:             make(map[string]*EnumType),
 		Types:                 make(map[string]*NoteType),
 		Interfaces:            make(map[string]*InterfaceType),

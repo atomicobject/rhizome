@@ -1,7 +1,7 @@
 ---
 summary: "Configured native views: schema-derived rows, shared query execution, deterministic presentation, and explicit saved configuration."
 reference-kind: guide
-last-verified: 2026-12-20
+last-verified: 2026-12-23
 code-paths:
   - pkg/app/views
   - pkg/ontology/viewconfig
@@ -30,6 +30,7 @@ code-anchors:
 - Link predicates resolve targets through the shared request scope. Staged aliases, new targets, deleted targets, and ambiguous targets use the same target identity rules as committed rows. An unresolved `valueFrom` binding returns no rows for every operator.
 - Recipe sources use the shared registry, runner, and application query engine. Only the selected recipe's errors block execution. Duplicate selected IDs fail consistently. Extract rows from the declared result path or output contract; never guess the first array in an object.
 - Execution proceeds from source through search, filters, sort, group summaries, and pagination. Apply supported indexed constraints before limits. Diagnostics distinguish pushed and residual constraints without changing the result.
+- During an ontology index rewrite, execution and field candidates use the schema that built the published rows when it declares everything the view and request name ([admission](graphql-query.md)). `Service.UndeclaredNames` lists the names a schema does not declare. A name that only the schema on disk declares makes the read wait. A name neither declares keeps its normal warning or error. The catalog, view definitions, and saves use the schema on disk.
 - Eligible committed indexed type and interface views (no search, no `ReadOverlay`, indexed filters, single-valued indexed scalar/enum/bool/date/month grouping, indexed sort or note-only builtin `updatedAt` sort) execute page-first through `readmodel.ViewPlanStore.WithOntologyViewRead` (`execute_indexed*.go`). One read-only snapshot transaction validates summary readiness, computes index-backed counts, stats, facets, and group buckets, and fetches only the requested page before hydrating rows and attaching link edit candidates. Over-cap candidate sets, high-cardinality groups (`> 64` total or `> 16` intersecting page buckets), multi-bucket duplicate rows, overlays, nested frontmatter JSON properties, faceted relation fields, and unsupported plans bail out early to the general materialization path without altering `PushedConstraints`/`ResidualConstraints` or over-cap window membership.
 - Repository definitions load from `.rhizome/views` and every module's `views/` folder through `assetroots.Roots` ([[rhizome-modules|SPEC-0130]]); each definition records its folder and module in `Source.Root` and `Source.Module`. View ids stay unique across all of them (`duplicate_view_id`). Saving an authored view writes only inside the folder that holds it; saving a generated view and ejecting a bundled one write to `.rhizome/views`.
 - Catalog reads and interactions do not write YAML. Generated defaults remain executable runtime values. Shared saves are explicit, preserve unrelated authored configuration, and reject stale writes or existing destinations. Personal widths and expansion state stay personal until explicitly promoted.

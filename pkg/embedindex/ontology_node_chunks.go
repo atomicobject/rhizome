@@ -240,6 +240,9 @@ func (c ontologyNodeChunker) nodeBodyText(projection *ontology.NodeProjection, n
 	return strings.Join(lines, "\n")
 }
 
+// EmbeddingSchemaSignature witnesses the schema facts embedded text depends on.
+// No embedded text holds labels, descriptions or guidance, so the signature
+// leaves them out and a documentation edit embeds nothing again.
 func EmbeddingSchemaSignature(schema *ontoschema.Schema, typeName, parentType, parentField string) string {
 	if schema == nil || strings.TrimSpace(typeName) == "" {
 		return ""
@@ -287,8 +290,10 @@ func schemaTypeSignature(schema *ontoschema.Schema, typeName string) any {
 			// The type name, not its display label, which no embedded text holds.
 			"label":     t.Name,
 			"semantics": t.Semantics,
-			"guidance":  guidanceSummary(t.Guidance),
-			"fields":    fields,
+			// Guidance is no longer an input. The empty value keeps signatures
+			// already stored for undocumented types.
+			"guidance": "",
+			"fields":   fields,
 		}
 	}
 	return nil
@@ -306,7 +311,7 @@ func fieldSignature(f *ontoschema.Field, schema *ontoschema.Schema) map[string]a
 		"sourceKind":     f.SourceKind,
 		"contextInclude": f.ContextInclude,
 		"semantics":      f.Semantics,
-		"guidance":       guidanceSummary(f.Guidance),
+		"guidance":       "",
 		"sectionHeading": f.SectionHeading,
 		"sectionLevel":   f.SectionLevel,
 		"direction":      f.Direction,
@@ -321,13 +326,6 @@ func fieldSignature(f *ontoschema.Field, schema *ontoschema.Schema) map[string]a
 		out["enumValues"] = names
 	}
 	return out
-}
-
-func guidanceSummary(g *ontoschema.Guidance) string {
-	if g == nil {
-		return ""
-	}
-	return strings.Join(nonEmptyStrings(g.Summary, g.Meaning, g.AgentImplications), " ")
 }
 
 func nodeProjectionTitleForEmbedding(projection *ontology.NodeProjection) string {

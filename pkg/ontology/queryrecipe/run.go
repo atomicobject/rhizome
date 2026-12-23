@@ -51,27 +51,37 @@ func Select(recipes []Recipe, loadIssues []Issue, id string) (Recipe, []Issue, e
 	return recipe, issues, nil
 }
 
-func Run(ctx context.Context, recipes []Recipe, loadIssues []Issue, id string, inputs map[string]string, anchors []string, exec *ontologyquery.ExecutableSchema, execute func(context.Context, *ontologyquery.PreparedQuery) (ontologyquery.Result, error)) (RunResult, []Issue, error) {
+// Prepare selects a recipe and compiles it against exec without running it.
+// The returned RunResult holds everything but the query result.
+func Prepare(recipes []Recipe, loadIssues []Issue, id string, inputs map[string]string, anchors []string, exec *ontologyquery.ExecutableSchema) (RunResult, *ontologyquery.PreparedQuery, []Issue, error) {
 	recipe, issues, err := Select(recipes, loadIssues, id)
 	run := RunResult{Recipe: recipe, OutputContract: recipe.OutputContract}
 	if err != nil || len(issues) > 0 {
-		return run, issues, err
+		return run, nil, issues, err
 	}
 	if issues := validateMetadata(recipe); len(issues) > 0 {
-		return run, issues, nil
+		return run, nil, issues, nil
 	}
 	inputs, err = MergeAnchorInput(recipe, inputs, anchors)
 	if err != nil {
-		return run, nil, err
+		return run, nil, nil, err
 	}
 	compiled, issues := Compile(recipe, exec, inputs)
 	if len(issues) > 0 {
-		return run, issues, nil
+		return run, nil, issues, nil
 	}
 	run.Inputs, run.Variables, run.Query = inputs, compiled.Variables, compiled.Query
+	return run, compiled.Prepared, nil, nil
+}
+
+func Run(ctx context.Context, recipes []Recipe, loadIssues []Issue, id string, inputs map[string]string, anchors []string, exec *ontologyquery.ExecutableSchema, execute func(context.Context, *ontologyquery.PreparedQuery) (ontologyquery.Result, error)) (RunResult, []Issue, error) {
+	run, prepared, issues, err := Prepare(recipes, loadIssues, id, inputs, anchors, exec)
+	if err != nil || len(issues) > 0 {
+		return run, issues, err
+	}
 	if err := ctx.Err(); err != nil {
 		return run, nil, err
 	}
-	run.Result, err = execute(ctx, compiled.Prepared)
+	run.Result, err = execute(ctx, prepared)
 	return run, nil, err
 }

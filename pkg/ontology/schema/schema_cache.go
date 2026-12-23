@@ -51,3 +51,13 @@ func (c *SchemaCache) Load(vaultPath string) (*Schema, error) {
 	c.byRoot[root] = schema
 	return schema, nil
 }
+
+// Compile builds a schema from authored files that are no longer on disk, such
+// as the ones saved with a published index.
+func Compile(vaultPath string, authored []AuthoredFile) (*Schema, error) {
+	root, err := filepath.Abs(vaultPath)
+	if err != nil {
+		return nil, err
+	}
+	return compileSchema(vaultPath, authored, paths.CasePolicyFor(root))
+}

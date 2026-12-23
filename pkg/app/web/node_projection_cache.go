@@ -285,9 +285,11 @@ func nodeProjectionRefKey(ref ontology.NodeRef) string {
 	}, "|")
 }
 
+// ontologySchemaHash identifies the compiled schema a cached projection points
+// into, documentation included.
 func ontologySchemaHash(schema *ontoschema.Schema) string {
 	if schema == nil {
 		return ""
 	}
-	return strings.TrimSpace(schema.Hash)
+	return schema.SourceHash
 }

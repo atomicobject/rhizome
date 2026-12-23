@@ -35,13 +35,19 @@ type OntologyDelta struct {
 	// ReplaceTypePolicies replaces the entire schema policy set, including an empty set.
 	ReplaceTypePolicies bool
 	SchemaState         *OntologySchemaState
-	Readiness           *OntologyReadinessPublication
+	// PublishedSchema saves the authored schema behind the published rows.
+	// Alone, it applies only when the store still holds rows for its hash.
+	PublishedSchema *PublishedOntologySchema
+	Readiness       *OntologyReadinessPublication
 }
 
 func (d OntologyDelta) RowCount() int {
 	count := len(d.DeletePaths) + len(d.ReplacePaths) + len(d.EdgeSources) +
 		len(d.Assessments) + len(d.NoteStates) + len(d.NoteTypes) + len(d.Edges) + len(d.TypePolicies)
 	if d.SchemaState != nil {
+		count++
+	}
+	if d.PublishedSchema != nil {
 		count++
 	}
 	if d.Readiness != nil {
@@ -63,7 +69,12 @@ func MergeOntologyDelta(dst *OntologyDelta, src OntologyDelta) {
 	if src.FullRebuild {
 		*dst = OntologyDelta{}
 	}
+	if src.PublishedSchema != nil {
+		dst.PublishedSchema = src.PublishedSchema
+		src.PublishedSchema = nil
+	}
 	// A later partial write cannot inherit an earlier complete-sync validator.
+	// Saving the schema's text changes no row, so it does not count as one.
 	if src.FullRebuild || src.RowCount() > 0 || len(src.ReadModels) > 0 {
 		dst.Readiness = nil
 	}
@@ -281,6 +292,7 @@ func (s *Store) applyOntologyDelta(ctx context.Context, delta OntologyDelta, pre
 				`DELETE FROM ontology_edges`,
 				`DELETE FROM ontology_type_policies`,
 				`DELETE FROM ontology_schema_state`,
+				`DELETE FROM ontology_published_schema`,
 			} {
 				if _, err := tx.ExecContext(ctx, stmt); err != nil {
 					return err
@@ -326,6 +338,11 @@ func (s *Store) applyOntologyDelta(ctx context.Context, delta OntologyDelta, pre
 		}
 		if delta.SchemaState != nil {
 			if err := replaceOntologySchemaStateTx(ctx, tx, *delta.SchemaState); err != nil {
+				return err
+			}
+		}
+		if delta.PublishedSchema != nil {
+			if err := savePublishedOntologySchemaTx(ctx, tx, *delta.PublishedSchema, delta.FullRebuild); err != nil {
 				return err
 			}
 		}
@@ -388,7 +405,10 @@ func replaceOntologySchemaStateTx(ctx context.Context, tx *sql.Tx, state Ontolog
 		INSERT INTO ontology_schema_state (schema_hash, notes_hash, materialization_version, loaded_at, ready, error_json)
 		VALUES (?, ?, ?, ?, ?, ?)
 	`, state.SchemaHash, state.NotesHash, state.MaterializationVersion, state.LoadedAt, boolToInt(state.Ready), state.ErrorJSON)
-	return err
+	if err != nil {
+		return err
+	}
+	return dropReplacedOntologySchemaTx(ctx, tx, state)
 }
 
 func insertOntologyNoteStates(ctx context.Context, tx *sql.Tx, rows []OntologyNoteStateRow) error {

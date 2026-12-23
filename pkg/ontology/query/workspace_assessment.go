@@ -6,6 +6,7 @@ import (
 )
 
 func (e *executor) resolveWorkspaceAssessment(item ontology.NoteAssessment, set ast.SelectionSet, path []string) map[string]any {
+	item = ontology.DescribeAssessment(e.schema, item)
 	out := make(map[string]any)
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)

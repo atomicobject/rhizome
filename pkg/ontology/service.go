@@ -26,7 +26,8 @@ func (s *Service) ResolvedType(ctx context.Context, notePath string) (semdb.Onto
 	return s.Store.GetOntologyTypeByPath(ctx, notePath)
 }
 
-// Assessment returns the decoded indexed validation assessment for a note path.
+// Assessment returns the indexed validation assessment for a note path, with
+// field descriptions from the service's schema.
 func (s *Service) Assessment(ctx context.Context, notePath string) (*NoteAssessment, bool, error) {
 	if s == nil || s.Store == nil {
 		return nil, false, nil
@@ -42,5 +43,6 @@ func (s *Service) Assessment(ctx context.Context, notePath string) (*NoteAssessm
 	if err != nil || assessment == nil {
 		return nil, false, err
 	}
-	return assessment, true, nil
+	described := DescribeAssessment(s.Schema, *assessment)
+	return &described, true, nil
 }

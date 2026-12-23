@@ -40,17 +40,6 @@ func TestWritePublicViewExecutionErrorMapsUnknownErrorsToInternal(t *testing.T) 
 	require.Equal(t, PublicErrorInternal, resp.Code)
 }
 
-func TestWritePublicViewReadSetupErrorPreservesInternalServiceFailures(t *testing.T) {
-	rec := httptest.NewRecorder()
-
-	writePublicViewReadSetupError(rec, errors.New("view service failed"))
-
-	require.Equal(t, http.StatusInternalServerError, rec.Code)
-	var resp ErrorResponse
-	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
-	require.Equal(t, PublicErrorInternal, resp.Code)
-}
-
 func TestPublicViewSaveCreatesThenConflictsAndRefuses(t *testing.T) {
 	t.Parallel()
 	fixture := prepareOntologyFixtureVault(t)

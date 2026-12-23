@@ -4,12 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
-	"github.com/atomicobject/rhizome/pkg/app/queryengine"
-	"github.com/atomicobject/rhizome/pkg/ontology"
 	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/vektah/gqlparser/v2/ast"
@@ -69,27 +68,31 @@ func (s *Server) publicGraphQLBody(ctx context.Context, generation string, cache
 		return body, valGen, err
 	}
 
-	defs, err := s.ontologyDefinitions()
-	if err != nil {
-		return nil, "", err
-	}
-	if defs == nil {
-		return nil, "", fmt.Errorf("ontology is unavailable")
-	}
-	if defs.exec == nil {
-		if defs.execErr != nil {
-			return nil, "", fmt.Errorf("ontology query schema is unavailable: %w", defs.execErr)
-		}
-		return nil, "", fmt.Errorf("ontology query schema is unavailable")
-	}
-	prepared, errs := ontologyquery.PrepareWithOptions(defs.exec, req.Query, ontologyquery.PrepareOptions{
-		Variables:     req.Variables,
-		OperationName: strings.TrimSpace(req.OperationName),
+	prepare := prepareGraphQL(req.Query, req.Variables, req.OperationName)
+	answer, err := answerFromIndex(ctx, s, func() (admittedQuery, admittedIndex, error) {
+		query, err := s.admitQuery(ctx, prepare, false)
+		return query, query.admittedIndex, err
+	}, func(query admittedQuery) (graphQLAnswer, error) {
+		return s.answerGraphQL(ctx, generation, cacheable, req, query)
 	})
-	if len(errs) > 0 {
-		body, err := graphQLResponseBody(ontologyquery.Result{Errors: errs}, generation, "")
+	if invalid, ok := errors.AsType[queryRejected](err); ok {
+		body, err := graphQLResponseBody(ontologyquery.Result{Errors: invalid.errs}, generation, "")
 		return body, "", err
 	}
+	return answer.body, answer.validationGeneration, err
+}
+
+type graphQLAnswer struct {
+	body                 []byte
+	validationGeneration string
+}
+
+// answerGraphQL executes one admitted query, through the read cache when its
+// answer depends only on the generation. An answer from the previous index is
+// never stored. It carries the generation read before it ran, which the
+// publication then moves, so clients read it again.
+func (s *Server) answerGraphQL(ctx context.Context, generation string, cacheable bool, req OntologyQueryRequest, query admittedQuery) (graphQLAnswer, error) {
+	prepared := query.prepared
 	usesValidation := graphQLUsesValidation(prepared)
 	var valGen string
 	if usesValidation {
@@ -97,27 +100,9 @@ func (s *Server) publicGraphQLBody(ctx context.Context, generation string, cache
 		valGen, valCacheable = s.validationGenerationToken(ctx)
 		cacheable = cacheable && valCacheable
 	}
-	// Readiness admission runs for every request, hit or miss.
-	store, exactSnapshot, err := s.waitForPreparedQuery(ctx, defs, prepared)
-	if err != nil {
-		return nil, valGen, err
-	}
-	if store == nil {
-		return nil, valGen, fmt.Errorf("ontology is unavailable")
-	}
-	execute := func(ctx context.Context, prepared *ontologyquery.PreparedQuery, exactSnapshot *exactNoteReadSnapshot) (ontologyquery.Result, error) {
-		deps, err := s.ontologyQueryDepsForExactPaths(ontology.NewService(store, defs.schema), nil, exactSnapshot)
-		if err != nil {
-			return ontologyquery.Result{}, err
-		}
-		engine, err := queryengine.New(defs.schema, defs.exec, deps)
-		if err != nil {
-			return ontologyquery.Result{}, err
-		}
-		return engine.Run(ctx, prepared)
-	}
+	queryHash := readQueryHash("graphql", req.Query, strings.TrimSpace(req.OperationName))
 	run := func(ctx context.Context) ([]byte, bool, error) {
-		result, err := execute(ctx, prepared, exactSnapshot)
+		result, err := s.runAdmittedQuery(ctx, query, prepared, query.snapshot, nil)
 		if err != nil {
 			return nil, false, err
 		}
@@ -131,32 +116,34 @@ func (s *Server) publicGraphQLBody(ctx context.Context, generation string, cache
 		}
 		return body, graphQLResultStorable(result) && stillCurrent, nil
 	}
-	direct := func() ([]byte, string, error) {
+	direct := func() (graphQLAnswer, error) {
 		s.reads.bypass(queryHash)
 		body, _, err := run(ctx)
-		return body, valGen, err
+		return graphQLAnswer{body, valGen}, err
 	}
-	if !cacheable || graphQLReadBypassed(defs, prepared) {
+	if !cacheable || query.admission != admitCurrent || graphQLReadBypassed(query.defs, prepared) {
 		return direct()
 	}
 	resolve := resolveRefsWith(func(ctx context.Context, prepared *ontologyquery.PreparedQuery) (ontologyquery.Result, error) {
-		return execute(ctx, prepared, nil)
-	}, defs.exec)
+		return s.runAdmittedQuery(ctx, query, prepared, nil, nil)
+	}, query.defs.exec)
 	witness, err := s.namedSourceWitness(ctx, generation, prepared, resolve)
 	if err != nil {
 		return direct()
 	}
 	variables, err := json.Marshal(prepared.Variables)
 	if err != nil {
-		return nil, valGen, err
+		return graphQLAnswer{}, err
 	}
 	cacheGen := generation
 	if usesValidation {
 		cacheGen = generation + "|" + valGen
 	}
-	key := readCacheKey(cacheGen, witness, "graphql", req.Query, strings.TrimSpace(req.OperationName), string(variables))
+	// The generation was read before admission, so it can name an older schema
+	// than the one that answers. The schema keeps such reads apart.
+	key := readCacheKey(cacheGen, witness, "graphql", query.defs.schema.SourceHash, req.Query, strings.TrimSpace(req.OperationName), string(variables))
 	body, err := s.reads.do(ctx, key, queryHash, run)
-	return body, valGen, err
+	return graphQLAnswer{body, valGen}, err
 }
 
 // readStillCurrent reports whether a body read at generation may be stored:

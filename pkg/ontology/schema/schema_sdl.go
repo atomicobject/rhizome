@@ -5,7 +5,6 @@ import (
 	"github.com/vektah/gqlparser/v2/ast"
 	"github.com/vektah/gqlparser/v2/lexer"
 	"github.com/vektah/gqlparser/v2/parser"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -213,175 +212,100 @@ func renderDirectiveList(dirs ast.DirectiveList) string {
 	return " " + strings.Join(parts, " ")
 }
 
-var (
-	sectionDeclarationStartPattern = regexp.MustCompile(`(?m)^[ \t]*(type|interface)\s+[A-Za-z_][A-Za-z0-9_]*\b`)
-	sectionFieldNamePattern        = regexp.MustCompile(`(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s*\([^)]*\))?\s*:`)
-)
-
+// injectSectionPreludeFields adds the built-in Section fields that a type or
+// interface implementing Section does not declare. It reads tokens, so text in a
+// comment, description or directive never counts as a declaration.
 func injectSectionPreludeFields(input string) string {
-	if strings.TrimSpace(input) == "" {
+	tokens, ok := lexSDL(input)
+	if !ok {
 		return input
 	}
+	runes := []rune(input)
 	var out strings.Builder
-	last := 0
-	for _, match := range sectionDeclarationStartPattern.FindAllStringIndex(input, -1) {
-		start := match[0]
-		braceIdx := findSectionBodyBrace(input, match[1])
-		if braceIdx < 0 {
+	copied := 0
+	for i := 0; i < len(tokens); i++ {
+		body := sectionBodyStart(tokens, i)
+		if body < 0 {
 			continue
 		}
-		header := input[start:braceIdx]
-		if !implementsSectionHeader(header) {
-			continue
+		existing, end := declaredFieldNames(tokens, body)
+		if missing := missingSectionPreludeFields(existing); missing != "" {
+			out.WriteString(string(runes[copied:tokens[body].Pos.End]))
+			out.WriteString(missing)
+			copied = tokens[body].Pos.End
 		}
-		bodyStart := braceIdx + 1
-		bodyEnd := findGraphQLBodyEnd(input, braceIdx)
-		if bodyEnd < 0 {
-			continue
-		}
-		missing := missingSectionPreludeFields(input[bodyStart:bodyEnd])
-		if missing == "" {
-			continue
-		}
-		out.WriteString(input[last:bodyStart])
-		out.WriteString(missing)
-		last = bodyStart
+		i = end
 	}
-	if last == 0 {
+	if copied == 0 {
 		return input
 	}
-	out.WriteString(input[last:])
+	out.WriteString(string(runes[copied:]))
 	return out.String()
 }
 
-// implementsSectionHeader reports whether a declaration header lists Section
-// among its interfaces. Directives follow that list, so their text, such as a
-// display group named Section, never counts.
-func implementsSectionHeader(header string) bool {
-	lex := lexer.New(&ast.Source{Input: header})
-	implements := false
-	for {
-		token, err := lex.ReadToken()
-		if err != nil || token.Kind == lexer.EOF || token.Kind == lexer.At {
-			return false
-		}
-		if token.Kind != lexer.Name {
-			continue
-		}
-		if implements && token.Value == "Section" {
-			return true
-		}
-		implements = implements || token.Value == "implements"
+// sectionBodyStart returns the index of the opening brace when tokens[at] starts
+// a type or interface definition that lists Section among its interfaces, and -1
+// otherwise. Directives follow that list, so a display group named Section never
+// counts.
+func sectionBodyStart(tokens []lexer.Token, at int) int {
+	keyword := tokens[at]
+	if keyword.Kind != lexer.Name || keyword.Value != "type" && keyword.Value != "interface" ||
+		at > 0 && tokens[at-1].Value == "extend" ||
+		at+2 >= len(tokens) || tokens[at+1].Kind != lexer.Name || tokens[at+2].Value != "implements" {
+		return -1
 	}
-}
-
-func findGraphQLBodyEnd(input string, open int) int {
-	depth := 0
-	i := open
-	n := len(input)
-	for i < n {
-		c := input[i]
-		switch c {
-		case '"':
-			i = skipGraphQLString(input, i)
-			if i < 0 {
+	next := at + 3
+	section := false
+	for ; next < len(tokens) && (tokens[next].Kind == lexer.Name || tokens[next].Kind == lexer.Amp); next++ {
+		section = section || tokens[next].Value == "Section"
+	}
+	if !section {
+		return -1
+	}
+	for ; next < len(tokens); next++ {
+		switch tokens[next].Kind {
+		case lexer.BraceL:
+			return next
+		case lexer.ParenL:
+			if next = closingParen(tokens, next); next < 0 {
 				return -1
 			}
-			continue
-		case '{':
-			depth++
-		case '}':
-			depth--
-			if depth == 0 {
-				return i
-			}
-		}
-		i++
-	}
-	return -1
-}
-
-// findSectionBodyBrace returns the index of the first `{` at or after `from`
-// in `input` that is not inside a GraphQL string literal. Returns -1 if no
-// such brace exists. Handles both `"..."` and `"""..."""` literals so
-// directive arguments containing `{` (e.g. `@preview(template: "{{title}}")`)
-// do not confuse the scan.
-func findSectionBodyBrace(input string, from int) int {
-	i := from
-	n := len(input)
-	parenDepth := 0
-	bracketDepth := 0
-	for i < n {
-		c := input[i]
-		switch c {
-		case '"':
-			i = skipGraphQLString(input, i)
-			if i < 0 {
-				return -1
-			}
-			continue
-		case '(':
-			parenDepth++
-		case ')':
-			if parenDepth > 0 {
-				parenDepth--
-			}
-		case '[':
-			bracketDepth++
-		case ']':
-			if bracketDepth > 0 {
-				bracketDepth--
-			}
-		case '{':
-			if parenDepth == 0 && bracketDepth == 0 {
-				return i
-			}
+		case lexer.At, lexer.Name:
 		default:
-			i++
-			continue
+			return -1
 		}
-		i++
 	}
 	return -1
 }
 
-// skipGraphQLString returns the first position after the quoted literal at start.
-// GraphQL single-line strings reject raw newlines; block strings end at the next
-// triple quote. Malformed block strings or raw newlines return -1.
-func skipGraphQLString(input string, start int) int {
-	if strings.HasPrefix(input[start:], `"""`) {
-		end := strings.Index(input[start+3:], `"""`)
-		if end < 0 {
-			return -1
-		}
-		return start + 3 + end + 3
-	}
-	i := start + 1
-	for i < len(input) {
-		switch input[i] {
-		case '\\':
-			if i+1 < len(input) {
-				i += 2
-				continue
+// declaredFieldNames returns the fields declared in the body that opens at
+// tokens[open], and the index where the body ends.
+func declaredFieldNames(tokens []lexer.Token, open int) (map[string]struct{}, int) {
+	names := make(map[string]struct{})
+	for i := open + 1; i < len(tokens); i++ {
+		switch tokens[i].Kind {
+		case lexer.BraceR:
+			return names, i
+		case lexer.At:
+			i++ // A directive's name is not a field.
+		case lexer.ParenL:
+			if i = closingParen(tokens, i); i < 0 {
+				return names, len(tokens)
 			}
-		case '"':
-			return i + 1
-		case '\n':
-			return -1
+		case lexer.Name:
+			colon := i + 1
+			if colon < len(tokens) && tokens[colon].Kind == lexer.ParenL {
+				colon = closingParen(tokens, colon) + 1
+			}
+			if colon > 0 && colon < len(tokens) && tokens[colon].Kind == lexer.Colon {
+				names[tokens[i].Value] = struct{}{}
+			}
 		}
-		i++
 	}
-	return i
+	return names, len(tokens)
 }
 
-func missingSectionPreludeFields(body string) string {
-	existing := make(map[string]struct{})
-	for _, match := range sectionFieldNamePattern.FindAllStringSubmatch(body, -1) {
-		if len(match) < 2 {
-			continue
-		}
-		existing[match[1]] = struct{}{}
-	}
+func missingSectionPreludeFields(existing map[string]struct{}) string {
 	lines := make([]string, 0, len(BuiltinSectionFields()))
 	for _, field := range BuiltinSectionFields() {
 		if field == nil {

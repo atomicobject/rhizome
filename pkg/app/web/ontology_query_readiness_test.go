@@ -14,7 +14,7 @@ import (
 
 	"github.com/atomicobject/rhizome/internal/testkit"
 	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
-	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
+	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/vault/identity"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
@@ -53,7 +53,7 @@ func TestPublicGraphQLRejectsUnpublishedSchema(t *testing.T) {
 	require.EqualValues(t, 1, srv.reads.Metrics().Queries[readQueryHash("graphql", query, "")].Hits)
 }
 
-func TestPublicGraphQLStopsWaitingForNewerIndex(t *testing.T) {
+func TestQueryAdmissionStopsWaitingForNewerIndex(t *testing.T) {
 	srv, fixture := newGraphQLReadCacheServer(t)
 	renameQueryFixturePlan(t, fixture)
 	written := make(chan error, 1)
@@ -61,40 +61,10 @@ func TestPublicGraphQLStopsWaitingForNewerIndex(t *testing.T) {
 		_, err := fixture.intelStore.DB().Exec("UPDATE ontology_schema_state SET materialization_version = materialization_version + 1")
 		written <- err
 	})
-	started := time.Now()
-	reply := postGraphQL(t, srv, map[string]any{"query": `{ updatedPlan(first: 2) { path } }`})
+	_, err := srv.admitQuery(t.Context(), prepareGraphQL(`{ updatedPlan(first: 2) { path } }`, nil, ""), false)
 	require.NoError(t, <-written)
-	require.Equal(t, http.StatusServiceUnavailable, reply.status, string(reply.body))
-	require.Less(t, time.Since(started), queryPublicationWait/2)
-}
-
-func TestPublicGraphQLRejectsSchemaReplacedWhileWaiting(t *testing.T) {
-	srv, fixture := newGraphQLReadCacheServer(t)
-	setReady := func(ready int) error {
-		_, err := fixture.intelStore.DB().Exec("UPDATE ontology_schema_state SET ready = ?", ready)
-		return err
-	}
-	require.NoError(t, setReady(0))
-	written := make(chan error, 1)
-	time.AfterFunc(exactNoteAvailabilityPollInterval/2, func() {
-		err := errors.New("the fixture schema was not written")
-		defer func() { written <- err }()
-		renameQueryFixturePlan(t, fixture)
-		err = setReady(1)
-	})
-	reply := postGraphQL(t, srv, map[string]any{"query": `{ plan(first: 2) { path } }`})
-	require.NoError(t, <-written)
-	require.Equal(t, http.StatusServiceUnavailable, reply.status, string(reply.body))
-}
-
-// A selected-note read can wait for its note after the schema was admitted once.
-func TestSchemaAdmissionRejectsPublishedSchemaReplacedOnDisk(t *testing.T) {
-	srv, fixture := newGraphQLReadCacheServer(t)
-	defs, err := srv.ontologyDefinitions()
-	require.NoError(t, err)
-	require.NoError(t, srv.awaitPublishedQuerySchema(t.Context(), fixture.intelStore, defs.schema))
-	renameQueryFixturePlan(t, fixture)
-	require.ErrorIs(t, srv.awaitPublishedQuerySchema(t.Context(), fixture.intelStore, defs.schema), errIndexInitializing)
+	require.ErrorIs(t, err, errIndexInitializing)
+	require.ErrorIs(t, err, ontology.ErrFutureOntologyMaterialization)
 }
 
 func TestPublicGraphQLWaitsForPendingSchemaPublication(t *testing.T) {
@@ -127,11 +97,12 @@ func TestPublicGraphQLServesIndexAcrossLabelEdit(t *testing.T) {
 
 	labelQueryFixturePlan(t, fixture)
 
-	start := time.Now()
 	after := postGraphQL(t, srv, query)
 	require.Equal(t, http.StatusOK, after.status, string(after.body))
 	require.Contains(t, string(after.body), "specs/100-demo/plan.md")
-	require.Less(t, time.Since(start), queryPublicationWait, "a label edit needs no publication")
+	admitted, err := srv.admitQuery(t.Context(), prepareGraphQL(`{ plan(first: 2) { path } }`, nil, ""), false)
+	require.NoError(t, err)
+	require.Equal(t, admitCurrent, admitted.admission, "a label edit needs no publication")
 	defs, err := srv.ontologyDefinitions()
 	require.NoError(t, err)
 	require.Equal(t, "Roadmap", defs.schema.Types["Plan"].Label)
@@ -161,21 +132,9 @@ func TestPublicGraphQLResolvesCurrentUserAcrossLabelEdit(t *testing.T) {
 	require.Contains(t, string(reply.body), "specs/100-demo/plan.md")
 }
 
-func TestPreparedGraphQLRejectsSchemaChangedBeforeAdmission(t *testing.T) {
-	srv, fixture := newGraphQLReadCacheServer(t)
-	defs, err := srv.ontologyDefinitions()
-	require.NoError(t, err)
-	prepared, errs := ontologyquery.Prepare(defs.exec, `{ plan(first: 2) { path } }`)
-	require.Empty(t, errs)
-
-	renameQueryFixturePlan(t, fixture)
-	_, err = ontologytest.Publish(t.Context(), testkit.NoteMetadataIndexer(t), fixture.vaultDef, &obsidian.Note{}, fixture.intelStore)
-	require.NoError(t, err)
-	_, err = srv.ontologyQueryDepsForPrepared(t.Context(), defs, prepared)
-	require.ErrorIs(t, err, errIndexInitializing)
-}
-
-func TestPublicGraphQLRejectsSchemaChangedDuringSelectedPathPolling(t *testing.T) {
+// A selected-note read admits the schema again when a publication lands while it
+// waits for its note.
+func TestPublicGraphQLReadmitsSchemaChangedDuringSelectedPathPolling(t *testing.T) {
 	srv, fixture := newGraphQLReadCacheServer(t)
 	path := "specs/100-demo/late.md"
 	require.NoError(t, os.WriteFile(filepath.Join(fixture.root, path), []byte("# Late\n"), 0o644))
@@ -190,20 +149,10 @@ func TestPublicGraphQLRejectsSchemaChangedDuringSelectedPathPolling(t *testing.T
 			})
 		},
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-	req := newApplicationRequest(http.MethodPost, "/api/v1/graphql", strings.NewReader(`{"query":"{ node(ref: \"specs/100-demo/late.md\") { __typename path } }"}`)).WithContext(ctx)
-	req.Header.Set("Content-Type", "application/json")
-	res := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(res, req)
-	require.NoError(t, ctx.Err(), "a schema mismatch must fail before the selected-path deadline")
-	require.Equal(t, http.StatusServiceUnavailable, res.Code, res.Body.String())
-	require.Contains(t, res.Body.String(), PublicErrorIndexInitializing)
-
-	after := postGraphQL(t, srv, map[string]any{"query": `{ node(ref: "specs/100-demo/late.md") { __typename path } }`})
-	require.Equal(t, http.StatusOK, after.status, string(after.body))
-	require.NotContains(t, after.decoded, "errors")
-	require.Contains(t, string(after.body), path)
+	query, err := srv.admitQuery(t.Context(), prepareGraphQL(`{ node(ref: "specs/100-demo/late.md") { __typename path } }`, nil, ""), false)
+	require.NoError(t, err)
+	require.Equal(t, admitCurrent, query.admission)
+	require.Contains(t, query.defs.schema.Types, "UpdatedPlan")
 }
 
 func labelQueryFixturePlan(t *testing.T, fixture fixtureVault) {

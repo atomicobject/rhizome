@@ -6,6 +6,7 @@ import (
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
+	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/atomicobject/rhizome/pkg/search"
 	searchplanner "github.com/atomicobject/rhizome/pkg/search/planner"
 	"github.com/atomicobject/rhizome/pkg/search/retrieval"
@@ -51,10 +52,13 @@ type Options struct {
 	NoteFormats            noteformat.Runtime
 	ProviderAPIKey         string
 	IntelStore             *semdb.Store
-	NoteProvider           embeddings.Provider
-	NoteProviderConfig     embeddings.ProviderConfig
-	CodeProvider           embeddings.Provider
-	CodeProviderConfig     embeddings.ProviderConfig
+	// OntologySchema is the schema that built the store's rows. Nil loads the
+	// one on disk.
+	OntologySchema     *ontoschema.Schema
+	NoteProvider       embeddings.Provider
+	NoteProviderConfig embeddings.ProviderConfig
+	CodeProvider       embeddings.Provider
+	CodeProviderConfig embeddings.ProviderConfig
 }
 
 type QueryInput struct {

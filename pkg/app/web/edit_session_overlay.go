@@ -113,7 +113,7 @@ func (s *Server) readOverlayForEditSession(ctx context.Context, req *EditSession
 		return nil, err
 	}
 	status := ontologyEditSessionStatus(session.Ops, plan, conflicts)
-	key := ontologyReadOverlayCacheKey(session.Ops, defs.schema.Hash, plan, status, len(conflicts) > 0, session.Rebased)
+	key := ontologyReadOverlayCacheKey(session.Ops, defs.schema.SourceHash, plan, status, len(conflicts) > 0, session.Rebased)
 	if overlay, ok := session.cachedReadOverlayLocked(key); ok {
 		session.mu.Unlock()
 		return overlay, nil

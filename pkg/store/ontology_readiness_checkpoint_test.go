@@ -42,8 +42,12 @@ func TestSchemaV84ToV85UpgradePreservesProofAndDetectsDrift(t *testing.T) {
 		}},
 	}))
 	state := OntologySchemaState{SchemaHash: "schema-v1", NotesHash: metadata.NotesHash, MaterializationVersion: 1, LoadedAt: 10, Ready: true, ErrorJSON: "[]"}
+	_, err = v84.db.ExecContext(ctx, `
+		INSERT INTO ontology_schema_state (schema_hash, notes_hash, materialization_version, loaded_at, ready, error_json)
+		VALUES (?, ?, ?, ?, 1, ?)
+	`, state.SchemaHash, state.NotesHash, state.MaterializationVersion, state.LoadedAt, state.ErrorJSON)
+	require.NoError(t, err)
 	require.NoError(t, v84.ApplyOntologyDelta(ctx, OntologyDelta{
-		SchemaState: &state,
 		Assessments: []OntologyNoteAssessmentRow{{NotePath: "note.md", DeclaredType: "Spec", ResolvedType: "Spec", AssessmentJSON: `{"notePath":"note.md"}`, SchemaHash: "schema-v1", UpdatedAt: 10}},
 		NoteStates:  []OntologyNoteStateRow{{NotePath: "note.md", InputFingerprint: "input-v1", SchemaHash: "schema-v1", ResolvedType: "Spec", UpdatedAt: 10}},
 		NoteTypes:   []OntologyNoteTypeRow{{NotePath: "note.md", TypeName: "Spec", SchemaHash: "schema-v1", UpdatedAt: 10}},
@@ -71,7 +75,7 @@ func TestSchemaV84ToV85UpgradePreservesProofAndDetectsDrift(t *testing.T) {
 
 	var version int
 	require.NoError(t, upgraded.db.QueryRowContext(ctx, `SELECT version FROM rzm_migration_state WHERE domain = 'intel'`).Scan(&version))
-	require.Equal(t, 85, version)
+	require.Equal(t, currentSchemaVersion, version)
 	var fingerprint string
 	require.NoError(t, upgraded.db.QueryRowContext(ctx, `SELECT schema_fingerprint FROM rzm_migration_validation WHERE domain = 'intel'`).Scan(&fingerprint))
 	require.Equal(t, currentIntelSchemaFingerprint, fingerprint)

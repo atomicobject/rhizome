@@ -76,10 +76,10 @@ func TestNewServerReadsFreshDiskSourceWithoutCache(t *testing.T) {
 		_ = srv.Close()
 	})
 
-	service, _, err := srv.ontologyContext()
+	defs, err := srv.ontologyDefinitions()
 	require.NoError(t, err)
-	require.NotNil(t, service)
-	deps, err := srv.ontologyQueryDeps(service, nil)
+	require.NotNil(t, defs)
+	deps, err := srv.ontologyQueryDeps(defs, store, nil, nil)
 	require.NoError(t, err)
 	content, err := deps.NoteReader.GetContents(srv.cfg.VaultDef, "note.md")
 	require.NoError(t, err)
@@ -87,7 +87,7 @@ func TestNewServerReadsFreshDiskSourceWithoutCache(t *testing.T) {
 
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("---\naliases: [new-alias]\n---\n# New\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "added.md"), []byte("# Added\n"), 0o644))
-	deps, err = srv.ontologyQueryDeps(service, nil)
+	deps, err = srv.ontologyQueryDeps(defs, store, nil, nil)
 	require.NoError(t, err)
 	content, err = deps.NoteReader.GetContents(srv.cfg.VaultDef, "note.md")
 	require.NoError(t, err)
@@ -119,13 +119,13 @@ func TestOntologyQueryDepsPreservesExplicitReaderAndRawFallback(t *testing.T) {
 	srv := &Server{cfg: Config{VaultDef: obsidian.VaultDefinition{Path: root}}, runtime: &Runtime{}}
 	explicit := fixedWebNoteReader{content: "# Explicit\n"}
 
-	deps, err := srv.ontologyQueryDeps(nil, explicit)
+	deps, err := srv.ontologyQueryDeps(nil, nil, explicit, nil)
 	require.NoError(t, err)
 	content, err := deps.NoteReader.GetContents(srv.cfg.VaultDef, "note.md")
 	require.NoError(t, err)
 	require.Equal(t, "# Explicit\n", content)
 
-	deps, err = srv.ontologyQueryDeps(nil, nil)
+	deps, err = srv.ontologyQueryDeps(nil, nil, nil, nil)
 	require.NoError(t, err)
 	content, err = deps.NoteReader.GetContents(srv.cfg.VaultDef, "note.md")
 	require.NoError(t, err)
