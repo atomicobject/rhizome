@@ -30,7 +30,7 @@ const PREDICATE_SET = new Set(ALLOWED_CONNECTION_PREDICATES);
 const OP_KEYS = new Set(['assertion', 'addConcepts', 'removeConcepts', 'status', 'addConnections']);
 const CONN_KEYS = new Set(['predicate', 'target']);
 const RAW_SOURCE_RE = /(?:^|\/)sources\/_raw\//;
-const TARGET_KIND = {
+export const TARGET_KIND = {
   assertion: { re: /^(?:products\/[A-Za-z0-9_-]+\/)?assertions\/.+\.md$/, badPath: 'not_assertion_path', badType: 'not_assertion_type' },
   concept: { re: /^(?:products\/[A-Za-z0-9_-]+\/)?concepts\/.+\.md$/, badPath: 'not_concept_path', badType: 'not_concept_type' },
   source: { re: /^(?:products\/[A-Za-z0-9_-]+\/)?sources\/.+\.md$/, badPath: 'not_source_path', badType: 'wrong_target_type', allow: (p) => !RAW_SOURCE_RE.test(p) },
@@ -41,9 +41,9 @@ const USAGE = 'usage: assertions.mjs apply (--input <file.jsonl|json> | --from-t
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isYamlNull = (v) => v === '' || v === 'null' || v === 'Null' || v === 'NULL' || v === '~';
 const stripMd = (p) => p.replace(/\.md$/i, '');
-const conceptLink = (p) => `[[${stripMd(p)}]]`;
+export const conceptLink = (p) => `[[${stripMd(p)}]]`;
 const isBlockScalar = (raw) => /^[|>][+-]?\d*[+-]?$/.test(stripInlineComment(raw).trim());
-const scopesMatch = (a, b) => a.kind !== 'product' || b.kind !== 'product' || a.products.some((p) => b.products.includes(p));
+export const scopesMatch = (a, b) => a.kind !== 'product' || b.kind !== 'product' || a.products.some((p) => b.products.includes(p));
 const parseYaml = (y) => (y.trim() ? parseModelYaml(y, { preserveUnsafeIntegersAsText: true }) : {});
 const emptyTotals = (ops = 0) => ({
   ops, changedOps: 0, unchangedOps: 0, filesChanged: 0, filesWritten: 0,
@@ -116,7 +116,7 @@ export function opsFromTriageReport(report, { minScore = 0.8 } = {}) {
 
 // ---------------------------------------------------------------- paths, files, and link resolution
 
-function canonicalizeNotePath(raw, realRoot) {
+export function canonicalizeNotePath(raw, realRoot) {
   const s0 = String(raw ?? '').trim();
   const wasWiki = s0.startsWith('[[') && s0.endsWith(']]');
   let s = (wasWiki ? s0.slice(2, -2) : s0).split('|')[0].split('#')[0].trim().replace(/\\/g, '/');
@@ -143,7 +143,7 @@ function splitFrontmatter(raw) {
   };
 }
 
-function readVaultFile(realRoot, relPath) {
+export function readVaultFile(realRoot, relPath) {
   if (!safeLocalPath(relPath)) return { ok: false, code: 'invalid_path', message: `invalid path "${relPath}"` };
   let cur = realRoot;
   let st = null;
@@ -166,7 +166,7 @@ function readVaultFile(realRoot, relPath) {
   catch (err) { return { ok: false, code: 'read_error', message: `cannot read ${relPath}: ${err.message}` }; }
 }
 
-function inspectVaultFile(realRoot, relPath) {
+export function inspectVaultFile(realRoot, relPath) {
   const file = readVaultFile(realRoot, relPath);
   if (!file.ok) return file;
   const raw = file.bytes.toString('utf8');
@@ -183,7 +183,7 @@ function inspectVaultFile(realRoot, relPath) {
   };
 }
 
-function readRegisteredProducts(realRoot) {
+export function readRegisteredProducts(realRoot) {
   const set = new Set();
   try {
     const parts = splitFrontmatter(readFileSync(join(realRoot, '.kb', 'config', 'vault.md'), 'utf8'));
@@ -195,7 +195,7 @@ function readRegisteredProducts(realRoot) {
   return [...set].sort();
 }
 
-function buildVaultNoteIndex(realRoot) {
+export function buildVaultNoteIndex(realRoot) {
   const byPath = new Map();
   const byStem = new Map();
   const byAlias = new Map();
@@ -241,7 +241,7 @@ const matchStem = (idx, raw) => {
   return hits.length ? hits : (idx.byAlias.get(stem.toLowerCase()) ?? []);
 };
 
-function extractLinks(raw) {
+export function extractLinks(raw) {
   const s = String(raw ?? '').trim();
   const links = [];
   let fullMatch = false;
@@ -264,7 +264,7 @@ function extractLinks(raw) {
   return { standalone: fullMatch && links.length === 1, links };
 }
 
-function resolveLink(link, fromPath, idx) {
+export function resolveLink(link, fromPath, idx) {
   const matchPath = (raw) => {
     const n = posix.normalize(raw).replace(/^\.\//, '');
     if (!n || n === '.' || n.startsWith('..') || !safeLocalPath(n)) return [];
@@ -288,7 +288,7 @@ function resolveLink(link, fromPath, idx) {
     : { status: 'unresolved', path: null, candidates: [] };
 }
 
-function resolveConceptEntry(raw, fromPath, idx) {
+export function resolveConceptEntry(raw, fromPath, idx) {
   const { standalone, links } = extractLinks(raw);
   if (!links.length) return { status: 'not_a_link', path: null, candidates: [] };
   if (standalone) return resolveLink(links[0], fromPath, idx);
@@ -315,13 +315,13 @@ function parseKey(raw) {
   return k.startsWith("'") && k.endsWith("'") ? k.slice(1, -1).replace(/''/g, "'") : k;
 }
 
-function splitComment(raw) {
+export function splitComment(raw) {
   const without = stripInlineComment(raw);
   const tail = raw.slice(without.length);
   return { value: without.trim(), comment: tail.trimStart().startsWith('#') ? tail : '' };
 }
 
-function scanSpans(lines, from, to, { targetIndent = 0, kind = 'map' } = {}) {
+export function scanSpans(lines, from, to, { targetIndent = 0, kind = 'map' } = {}) {
   let indent = kind === 'map' ? targetIndent : null;
   let indentStr;
   let blockParent = null;
@@ -443,6 +443,13 @@ function patchListEntry(lines, entry, { indentStr, defaultItemIndent, origVal, r
   lines.splice(entry.start, entry.end - entry.start, ...rep);
 }
 
+/** Adds to and removes from (by original index) one top-level frontmatter list. */
+export function patchTopList(lines, key, origVal, removedOrig, additions) {
+  const entry = scanSpans(lines, 0, lines.length).spans.find((e) => e.key === key);
+  if (!entry) lines.push(`${key}:`, ...additions.map((a) => `  - ${JSON.stringify(a)}`));
+  else patchListEntry(lines, entry, { indentStr: '', defaultItemIndent: '  ', origVal, removedOrig, additions });
+}
+
 const renderConnBlock = (predMap, indent = 2) =>
   [...predMap.entries()].flatMap(([p, refs]) => [`${' '.repeat(indent)}${p}:`, ...refs.map((r) => `${' '.repeat(indent + 2)}- ${JSON.stringify(r)}`)]);
 
@@ -504,16 +511,10 @@ function patchAndVerifyFile(file, original, desired) {
 
   const lines = file.parts.empty ? [] : file.parts.yaml.split(file.parts.eol);
   const addedLinks = desired.addedConcepts.map((a) => a.link);
-  if (conceptsChanged) {
-    const entry = scanSpans(lines, 0, lines.length).spans.find((e) => e.key === 'concepts');
-    if (!entry) lines.push('concepts:', ...addedLinks.map((a) => `  - ${JSON.stringify(a)}`));
-    else patchListEntry(lines, entry, { indentStr: '', defaultItemIndent: '  ', origVal: file.fm.concepts, removedOrig: desired.removedOrig, additions: addedLinks });
-  }
+  if (conceptsChanged) patchTopList(lines, 'concepts', file.fm.concepts, desired.removedOrig, addedLinks);
   if (statusChanged) patchStatusLine(lines, desired.status, lines.some((l) => /^(?:id|type|headline|kind|status|confidence):\s*"/.test(l)));
   if (desired.addedConns.size) patchConnectionsBlock(lines, file.fm.connections, desired.addedConns);
 
-  const yaml = lines.join(file.parts.eol);
-  const nextText = `${file.parts.bom}${file.parts.open}${yaml}${file.parts.empty && yaml ? file.parts.eol : ''}${file.parts.close}${file.parts.body}`;
   const expectedFm = structuredClone(file.fm);
   if (conceptsChanged) expectedFm.concepts = [...original.concepts.filter((_, k) => !desired.removedOrig.has(k)), ...addedLinks];
   if (statusChanged) expectedFm.status = desired.status;
@@ -522,7 +523,14 @@ function patchAndVerifyFile(file, original, desired) {
     for (const [pred, added] of desired.addedConns) nextConns[pred] = [...(original.connections.get(pred) ?? []), ...added];
     expectedFm.connections = nextConns;
   }
+  return assembleAndVerify(file, lines, expectedFm, ['status', 'concepts', 'connections'], desired.addedConns.size > 0);
+}
 
+/** The note with its frontmatter lines replaced, refused unless it parses back to exactly
+ * `expectedFm` with the body and fences untouched and no duplicate among `topKeys`. */
+export function assembleAndVerify(file, lines, expectedFm, topKeys, checkConns = false) {
+  const yaml = lines.join(file.parts.eol);
+  const nextText = `${file.parts.bom}${file.parts.open}${yaml}${file.parts.empty && yaml ? file.parts.eol : ''}${file.parts.close}${file.parts.body}`;
   const reparsed = splitFrontmatter(nextText);
   if (!reparsed || reparsed.mixedEol || reparsed.body !== file.parts.body) {
     return { ok: false, code: 'roundtrip_verification_failed', message: `${file.rel}: patch altered fences or body` };
@@ -532,7 +540,7 @@ function patchAndVerifyFile(file, original, desired) {
     return { ok: false, code: 'roundtrip_parse_failed', message: `${file.rel}: patched YAML failed parse (${err.message})` };
   }
   const rLines = reparsed.empty ? [] : reparsed.yaml.split(reparsed.eol);
-  const { dupTop, dupConns } = findDuplicateKeys(rLines, ['status', 'concepts', 'connections'], desired.addedConns.size > 0);
+  const { dupTop, dupConns } = findDuplicateKeys(rLines, topKeys, checkConns);
   if (dupTop.length || dupConns.length || !isDeepStrictEqual(actualFm, expectedFm)) {
     return { ok: false, code: 'roundtrip_verification_failed', message: `${file.rel}: patched frontmatter mismatch` };
   }
