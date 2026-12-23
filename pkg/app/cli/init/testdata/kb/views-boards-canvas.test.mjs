@@ -6,14 +6,16 @@ import {
   chainOrder,
   claimTimeline,
   conceptSlots,
+  FITTED,
+  camOf,
   clampCam,
   connectors,
-  fitCam,
+  settle,
+  viewOf,
   informative,
   ledger,
   links,
   pack,
-  packToFit,
   readableCols,
   relationLabel,
   sharedKinds,
@@ -96,19 +98,42 @@ const source = (id, date, over = {}) => ({
   ...over,
 });
 
-test("the fit shows the whole world centred, or its width from the top when that would be too small", () => {
-  const whole = fitCam(200, 100, 412, 312, 6);
-  assert.equal(whole.k, 2 * 0.625);
-  assert.equal(whole.x, (412 - 200 * whole.k) / 2);
-  assert.equal(whole.y, (312 - 100 * whole.k) / 2);
+const frame = (w, h) => ({ w, h });
 
-  const tall = fitCam(100, 2000, 412, 412, 6);
-  assert.equal(tall.k, 1.25, "a narrow tall world fits its width, capped at 1.25×");
-  assert.equal(tall.y, 6, "from the top");
+test("the fit fills the frame's width from the top, however tall the board or the frame", () => {
+  const board = { w: 800, h: 1600 };
+  assert.deepEqual(camOf(FITTED, board, frame(824, 700)), { k: 1, x: 12, y: 52 });
+  assert.deepEqual(camOf(FITTED, board, frame(824, 1500)), { k: 1, x: 12, y: 52 });
 
-  const inset = fitCam(100, 100, 224, 300, 12, 52);
-  assert.equal(inset.k, 1.25);
-  assert.ok(inset.y >= 52, "the top inset stays clear for the path");
+  const small = camOf(FITTED, { w: 100, h: 100 }, frame(424, 612));
+  assert.deepEqual(small, { k: 1.25, x: 149.5, y: 239.5 }, "enlarged at most 1.25×, then centred");
+});
+
+test("a resize keeps the reader's zoom and place, and columns only while the board overflows", () => {
+  const f = frame(824, 700);
+  const board = { w: 800, h: 1600 };
+
+  const out = viewOf({ k: 0.5, x: 0, y: -348 }, board, f, f.w);
+  assert.equal(settle(out, 800, 1600).held, null, "zoomed out, the columns follow the frame");
+  assert.equal(camOf(out, { w: 1576, h: 900 }, frame(1600, 700)).k, 0.5, "at the same zoom");
+
+  const half = viewOf({ k: 1, x: 12, y: 52 - 800 }, board, f, f.w);
+  assert.equal(camOf(half, { w: 800, h: 2000 }, f).y, 52 - 1000, "still half way down");
+
+  const zoomed = viewOf({ k: 1.5, x: -100, y: 0 }, board, f, f.w);
+  assert.equal(settle(zoomed, 800, 1200).held, 824, "still wider than the frame: same columns");
+  const { k, x } = camOf(zoomed, board, frame(1200, 700));
+  assert.deepEqual([k, x], [1.5, -12], "the same scale, up to the board's right edge");
+
+  const released = settle(zoomed, 800, 1300);
+  assert.equal(released.held, null, "it fits now, so the columns follow the frame");
+  assert.equal(camOf(released, { w: 1276, h: 900 }, frame(1300, 700)).k, 1, "and stay whole");
+  assert.equal(settle(released, 1276, 1200).held, null, "narrowing again keeps it whole");
+  assert.equal(camOf(released, { w: 1276, h: 900 }, frame(1200, 700)).k, 1176 / 1276);
+
+  const grown = viewOf({ k: 1.5, x: -100, y: 0 }, { w: 500, h: 900 }, frame(600, 700), 600);
+  assert.equal(settle(grown, 500, 800).held, null, "measured as the board is now: 750 wide fits 800");
+  assert.equal(settle({ ...grown, zoom: 2 }, 1500, 800).held, 600, "1152 wide does not");
 });
 
 test("zooming keeps the point under the pointer fixed", () => {
@@ -120,27 +145,22 @@ test("zooming keeps the point under the pointer fixed", () => {
 });
 
 test("a fitted board only pans vertically when its contents are tall", () => {
-  const fit = fitCam(800, 1600, 824, 652, 12, 52);
-  const clamp = (cam) => clampCam(cam, 800, 1600, 824, 652, fit, 12, 52);
-  assert.deepEqual(clamp({ ...fit, x: -5000, y: 5000 }), { k: 1, x: 12, y: 52 });
-  assert.deepEqual(clamp({ ...fit, x: 5000, y: -5000 }), { k: 1, x: 12, y: -960 });
-
-  const whole = fitCam(700, 600, 900, 664, 12, 52);
-  assert.equal(whole.k, 1);
-  assert.deepEqual(
-    clampCam({ ...whole, x: 5000, y: -5000 }, 700, 600, 900, 664, whole, 12, 52),
-    whole,
-  );
+  const clamp = (cam) => clampCam(cam, { w: 800, h: 1600 }, frame(824, 700));
+  assert.deepEqual(clamp({ k: 1, x: -5000, y: 5000 }), { k: 1, x: 12, y: 52 });
+  assert.deepEqual(clamp({ k: 1, x: 5000, y: -5000 }), { k: 1, x: 12, y: -960 });
+  assert.deepEqual(clampCam({ k: 1, x: 5000, y: -5000 }, { w: 700, h: 600 }, frame(900, 712)), {
+    k: 1,
+    x: 100,
+    y: 52,
+  });
 });
 
-test("boards can pan at other zooms, within the frame when the board fits", () => {
-  const fit = fitCam(800, 600, 824, 664, 12, 52);
-  const clamp = (k, x, y) => clampCam({ k, x, y }, 800, 600, 824, 664, fit, 12, 52);
+test("a zoomed-in board scrolls to its edges, and a zoomed-out one stays centred", () => {
+  const clamp = (k, x, y) => clampCam({ k, x, y }, { w: 800, h: 600 }, frame(824, 712));
   assert.deepEqual(clamp(2, 5000, -5000), { k: 2, x: 12, y: -548 });
   assert.deepEqual(clamp(2, -5000, 5000), { k: 2, x: -788, y: 52 });
-  assert.deepEqual(clamp(0.95, 5000, -5000), { k: 0.95, x: 52, y: 52 });
-  assert.deepEqual(clamp(0.95, -5000, 5000), { k: 0.95, x: 12, y: 82 });
-  assert.deepEqual(clamp(0.95, 30, 65), { k: 0.95, x: 30, y: 65 });
+  assert.deepEqual(clamp(0.95, 5000, -5000), { k: 0.95, x: 32, y: 67 });
+  assert.deepEqual(clamp(0.95, -5000, 5000), { k: 0.95, x: 32, y: 67 });
 });
 
 test("masonry puts each item into the shortest column, ties to the left, below the head", () => {
@@ -166,18 +186,6 @@ test("a spanning item takes the shortest run of columns and the full width of th
   assert.equal(p.rects[2].y, 5 + 10 + 10);
   assert.equal(p.rects[2].w, 2 * 100 + 20);
   assert.equal(pack([10], 2, S, 0, [5]).rects[0].w, 220, "a span never exceeds the columns");
-});
-
-test("the column count is the one that reads biggest in the frame", () => {
-  const items = [100, 100, 100, 100];
-  assert.equal(packToFit(items, 4, S).count, 4, "a wide frame takes one row");
-  assert.equal(packToFit(items, 0.25, S).count, 1, "a tall frame takes one column");
-  assert.equal(packToFit(items, 4, S, 0, { min: 2, max: 2 }).count, 2);
-  assert.equal(
-    packToFit([10], 4, S, 0, { min: 1, max: 4 }).count,
-    1,
-    "never more columns than items",
-  );
 });
 
 test("related pairs are listed once, strongest first, among the areas given", () => {
@@ -340,11 +348,6 @@ test("a note's prose drops HTML comments but keeps one quoted in code", () => {
   assert.equal(claimBody(note).text, "Use `<!-- draft -->` or ``<!-- a `b` -->`` to hide text.  Done.");
 });
 
-test("packing nothing ends, whatever minimum column count it is given", () => {
-  const p = packToFit([], 1.4, S, 0, { min: Math.max(...[]), max: 4 }, []);
-  assert.deepEqual(p.rects, []);
-});
-
 test("a concept's board holds a board per kind, or per neighborhood when it is split", () => {
   const c = concept("c", { members: 4, byKind: { fact: 1, question: 3 } });
   const dots = [
@@ -470,12 +473,6 @@ test("columns stay readable: as many as keep a column wide enough on screen, fro
   assert.equal(readableCols(600, s, 280, { min: 1, max: 6 }), 1);
   assert.equal(readableCols(600, s, 280, { min: 2, max: 6 }), 2, "never fewer than min");
   assert.equal(readableCols(99999, s, 280, { min: 1, max: 4 }), 4, "never more than max");
-
-  const tall = fitCam(1000, 3000, 1012, 812, 6);
-  assert.equal(tall.k, 1, "too small to read whole: fit the width");
-  const ok = fitCam(1000, 1200, 1012, 812, 6);
-  assert.ok(ok.k < 1 && ok.k > 0.6, "readable whole: fit it all");
-  assert.equal(fitCam(1000, 1200, 1012, 812, 6, 6, 0.9).k, 1, "below minK: fit the width");
 });
 
 test("the strongest related areas are ordered side by side", () => {

@@ -1,42 +1,269 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { area, content, tab } from "./kb";
 
 test.use({ viewport: { width: 1220, height: 950 }, reducedMotion: "reduce" });
 
-test("Boards locks horizontal pan at fit and keeps a smaller board inside the frame", async ({
-  page,
-}) => {
-  await page.goto(area("explore"));
+/** The Boards canvas, with its frame and its board measured on screen after a scroll settles. */
+const boards = (page: Page) => {
   const view = content(page);
   const stage = view.locator(".kbb-stage");
   const world = view.locator(".kbb-world");
-  await expect(world).toBeVisible();
-  const frame = (await stage.boundingBox())!;
+  const box = async () => (await world.boundingBox())!;
 
-  const pan = async (deltaX: number) => {
-    await stage.dispatchEvent("wheel", { deltaX, cancelable: true });
-    await stage.evaluate(
-      () =>
-        new Promise<void>((resolve) =>
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  return {
+    view,
+    world,
+    box,
+    frame: async () => (await stage.boundingBox())!,
+    scroll: async (deltaX: number, deltaY = 0) => {
+      await stage.dispatchEvent("wheel", { deltaX, deltaY, cancelable: true });
+      await stage.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      );
+
+      return box();
+    },
+    /** How many columns the board has. */
+    columns: () =>
+      world
+        .locator(".kbb-unit")
+        .evaluateAll(
+          (els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().x))).size,
         ),
-    );
-
-    return (await world.boundingBox())!;
   };
+};
 
-  const fit = (await world.boundingBox())!;
-  expect((await pan(800)).x).toBeCloseTo(fit.x, 0);
+test("Boards keeps a board narrower than its frame centred, and scrolls a wider one sideways", async ({
+  page,
+}) => {
+  await page.goto(area("explore"));
+  const { view, world, box, frame: frameOf, scroll } = boards(page);
+  await expect(world).toBeVisible();
+  const frame = await frameOf();
+  const centre = frame.x + frame.width / 2;
+
+  const fit = await box();
+  expect((await scroll(800)).x).toBeCloseTo(fit.x, 0);
   await view.getByRole("button", { name: "Zoom out" }).click();
-  await expect.poll(async () => (await world.boundingBox())!.width).toBeLessThan(fit.width);
-  const left = await pan(1000);
-  const right = await pan(-1000);
-  expect(left.x).toBeGreaterThanOrEqual(frame.x);
-  expect(right.x).toBeGreaterThan(left.x);
-  expect(right.x + right.width).toBeLessThanOrEqual(frame.x + frame.width + 1);
+  await expect.poll(async () => (await box()).width).toBeLessThan(fit.width);
+
+  for (const dx of [1000, -1000]) {
+    const at = await scroll(dx);
+    expect(Math.abs(at.x + at.width / 2 - centre)).toBeLessThan(1);
+  }
+
   await view.getByRole("button", { name: "Zoom in" }).dblclick();
-  await expect.poll(async () => (await world.boundingBox())!.width).toBeGreaterThan(frame.width);
-  expect((await pan(800)).x).toBeLessThan((await pan(-800)).x);
+  await expect.poll(async () => (await box()).width).toBeGreaterThan(frame.width);
+  expect((await scroll(800)).x).toBeLessThan((await scroll(-800)).x);
+});
+
+test("Boards shows every column whole when the window changes width after a scroll", async ({
+  page,
+}) => {
+  // Short enough that the board scrolls.
+  await page.setViewportSize({ width: 1220, height: 520 });
+  await page.goto(area("explore"));
+  const { view, world, box, frame: frameOf, scroll, columns } = boards(page);
+  await expect(world).toBeVisible();
+  const top = (await box()).y;
+  const before = await columns();
+  expect((await scroll(0, 200)).y).toBeLessThan(top);
+
+  await page.setViewportSize({ width: 1900, height: 520 });
+  await expect.poll(columns).toBeGreaterThan(before);
+  const frame = await frameOf();
+  const wide = await box();
+  expect(wide.x).toBeGreaterThanOrEqual(frame.x);
+  expect(wide.x + wide.width).toBeLessThanOrEqual(frame.x + frame.width + 1);
+
+  // Zoomed in, a wider window shows more of the same columns instead of adding one off screen.
+  await page.setViewportSize({ width: 1220, height: 520 });
+  await expect.poll(columns).toBe(before);
+  await view.getByRole("button", { name: "Zoom in" }).dblclick();
+  await expect.poll(async () => (await box()).width).toBeGreaterThan(frame.width);
+  const zoomed = (await box()).width;
+  await page.setViewportSize({ width: 1900, height: 520 });
+  await expect.poll(async () => (await frameOf()).width).toBeCloseTo(frame.width, 0);
+  expect(await columns()).toBe(before);
+  expect((await box()).width).toBeCloseTo(zoomed, 0);
+
+  // Fitting the board again lays it out for the window it is in.
+  await view.getByRole("button", { name: /fit/i }).click();
+  await expect.poll(columns).toBeGreaterThan(before);
+  await expect.poll(async () => (await box()).width).toBeCloseTo(wide.width, 0);
+});
+
+test("Boards adds and drops columns with the window while zoomed out", async ({ page }) => {
+  await page.setViewportSize({ width: 1220, height: 520 });
+  await page.goto(area("explore"));
+  const { view, world, box, frame: frameOf, columns } = boards(page);
+  await expect(world).toBeVisible();
+  const before = await columns();
+  const fit = (await box()).width;
+  await view.getByRole("button", { name: "Zoom out" }).click();
+  await expect.poll(async () => (await box()).width).toBeLessThan(fit);
+  const out = (await box()).width;
+
+  await page.setViewportSize({ width: 1900, height: 520 });
+  await expect.poll(columns).toBeGreaterThan(before);
+  const frame = await frameOf();
+  const wide = await box();
+  expect(wide.width).toBeLessThan(frame.width * 0.9);
+  expect(Math.abs(wide.x + wide.width / 2 - frame.x - frame.width / 2)).toBeLessThan(1);
+
+  await page.setViewportSize({ width: 1220, height: 520 });
+  await expect.poll(columns).toBe(before);
+  await expect.poll(async () => (await box()).width).toBeCloseTo(out, 0);
+});
+
+test("Boards stays whole when a zoomed board comes to fit a wide window that then narrows", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1220, height: 520 });
+  await page.goto(area("explore"));
+  const { view, world, box, frame, columns } = boards(page);
+  await expect(world).toBeVisible();
+  const before = await columns();
+  const narrow = (await frame()).width;
+  await view.getByRole("button", { name: "Zoom in" }).click();
+  await expect.poll(async () => (await box()).width).toBeGreaterThan(narrow);
+
+  await page.setViewportSize({ width: 2000, height: 520 });
+  await expect.poll(columns).toBeGreaterThan(before);
+  await page.setViewportSize({ width: 1300, height: 520 });
+  await expect.poll(async () => (await frame()).width).toBeLessThan(narrow + 100);
+  await expect.poll(async () => (await box()).width).toBeLessThanOrEqual((await frame()).width);
+});
+
+test("Boards never zooms out on a zoom in after the window narrows", async ({ page }) => {
+  await page.setViewportSize({ width: 1700, height: 520 });
+  await page.goto(area("explore"));
+  const { view, world, box, frame } = boards(page);
+  await expect(world).toBeVisible();
+  const wide = (await frame()).width;
+  const zoomIn = view.getByRole("button", { name: "Zoom in" });
+
+  for (let i = 0; i < 12 && (await zoomIn.isEnabled()); i++) await zoomIn.click();
+  await page.setViewportSize({ width: 1000, height: 520 });
+  await expect.poll(async () => (await frame()).width).toBeLessThan(wide);
+  const before = (await box()).width;
+  await view.locator(".kbb-stage").dispatchEvent("wheel", {
+    deltaY: -1,
+    ctrlKey: true,
+    cancelable: true,
+  });
+  await expect.poll(async () => (await box()).width).toBeGreaterThanOrEqual(before - 1);
+});
+
+test("Boards opens at the fit after a phone's width, whatever width it returns to", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 700 });
+  await page.goto(area("explore"));
+  const { view, world, box, frame } = boards(page);
+  await expect(world).toBeVisible();
+
+  for (const phone of [390, 620]) {
+    await page.setViewportSize({ width: 1400, height: 700 });
+    await view.getByRole("button", { name: "Zoom in" }).click();
+    await expect.poll(async () => (await box()).width).toBeGreaterThan((await frame()).width);
+    await page.setViewportSize({ width: phone, height: 700 });
+    await expect(view.locator(".kbb-stage[data-native]")).toBeVisible();
+    await page.setViewportSize({ width: 1000, height: 700 });
+    await expect(view.locator(".kbb-stage[data-native]")).toHaveCount(0);
+    await expect
+      .poll(async () => Math.abs((await box()).width - ((await frame()).width - 24)))
+      .toBeLessThan(2);
+  }
+});
+
+test("Boards never enlarges its cards on a zoom out that changes its columns", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 700 });
+  await page.goto(area("explore"));
+  const { view, world, columns } = boards(page);
+  await expect(world).toBeVisible();
+  const before = await columns();
+  const card = async () => (await world.locator(".kbb-unit").first().boundingBox())!.width;
+  await view.getByRole("button", { name: "Zoom in" }).click();
+  await page.setViewportSize({ width: 1190, height: 700 });
+  const zoomOut = view.getByRole("button", { name: "Zoom out" });
+  await zoomOut.click();
+  const last = await card();
+  await zoomOut.click();
+  await expect.poll(columns).toBeLessThan(before);
+  expect(await card()).toBeCloseTo(last / 1.4, 0);
+});
+
+test("Boards keeps its zoom relative to the fit after a hold ends with the same columns", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1372, height: 700 });
+  await page.goto(area("explore"));
+  const { view, world, box, frame, columns } = boards(page);
+  await expect(world).toBeVisible();
+  const before = await columns();
+  const relative = async () => (await box()).width / ((await frame()).width - 24);
+  await view.getByRole("button", { name: "Zoom in" }).click();
+  await page.setViewportSize({ width: 1592, height: 700 });
+  await expect.poll(async () => (await frame()).width).toBeGreaterThan(1300);
+  await view.getByRole("button", { name: "Zoom out" }).click();
+  await expect.poll(relative).toBeLessThan(0.9);
+  expect(await columns()).toBe(before);
+  const zoom = await relative();
+  await page.setViewportSize({ width: 1372, height: 700 });
+  await expect.poll(async () => (await frame()).width).toBeLessThan(1200);
+  await expect.poll(relative).toBeCloseTo(zoom, 2);
+});
+
+test("Boards starts at the top after a phone's column was scrolled", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 500 });
+  await page.goto(area("explore"));
+  const { view, world, box, frame } = boards(page);
+  await expect(world).toBeVisible();
+  const scroller = view.locator(".kbb-scroll");
+  await scroller.evaluate((el) => el.scrollTo(0, 300));
+  expect(await scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await page.setViewportSize({ width: 1220, height: 500 });
+  await expect(view.locator(".kbb-stage[data-native]")).toHaveCount(0);
+  await expect.poll(async () => (await box()).y - (await frame()).y).toBeCloseTo(52, 0);
+});
+
+test("Boards finishes a zoom at once when the window's width changes under it", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto(area("explore"));
+  const { view, world, box, frame } = boards(page);
+  await expect(world).toBeVisible();
+  // No animation frame ever arrives, so the zoom stays in flight until something ends it.
+  await view.locator("body").evaluate(() => {
+    window.requestAnimationFrame = () => 1;
+  });
+  const fit = (await box()).width;
+  await view.getByRole("button", { name: "Zoom out" }).click();
+  expect((await box()).width).toBeCloseTo(fit, 0);
+  await page.setViewportSize({ width: 1180, height: 950 });
+  await expect
+    .poll(async () => (await box()).width / ((await frame()).width - 24))
+    .toBeCloseTo(1 / 1.4, 2);
+});
+
+test("Boards keeps its columns and scale when only the window's height changes", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1500, height: 520 });
+  await page.goto(area("explore"));
+  const { world, box, frame, columns } = boards(page);
+  await expect(world).toBeVisible();
+  const before = { columns: await columns(), width: (await box()).width };
+  const short = (await frame()).height;
+
+  await page.setViewportSize({ width: 1500, height: 1400 });
+  await expect.poll(async () => (await frame()).height).toBeGreaterThan(short + 500);
+  expect({ columns: await columns(), width: (await box()).width }).toEqual(before);
 });
 
 test("Product stays in place across Explore tabs with long product names", async ({ page }) => {

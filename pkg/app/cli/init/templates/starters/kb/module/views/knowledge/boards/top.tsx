@@ -149,10 +149,10 @@ export function TopBoard({
     {
       top: top ? 0 : head.h,
       spans: items.map((i) => i.span ?? 1),
-      cols: { min: Math.min(most, 2), max: most },
+      cols: most,
     },
   );
-  useWorld(m.packed.W, m.packed.H, READABLE / s.colW);
+  useWorld(m.packed.W, m.packed.H);
 
   // A connector stays clear of the sticky pinned under its board.
   const boxes = new Map<string, Rect & { col: number }>();

@@ -16,26 +16,27 @@ import {
 import { animateCamera, type CameraSource } from "../lib/camera.ts";
 import { useCamera } from "../lib/use-camera.ts";
 import {
+  FITTED,
+  camOf,
   clampCam,
-  fitCam,
+  fitK,
   pack,
-  packToFit,
+  settle,
+  viewOf,
   zoomAt,
   type Cam,
   type Packed,
   type Spacing,
+  type View,
 } from "./layout.ts";
 
 type Size = { w: number; h: number };
 
-/** A board's size, and the scale below which its text stops being readable. */
-type WorldSize = Size & { minK?: number };
+const Frame = createContext({ w: 0 });
 
-const Frame = createContext<Size>({ w: 0, h: 0 });
+const World = createContext<(s: Size) => void>(() => {});
 
-const World = createContext<(s: WorldSize) => void>(() => {});
-
-/** The canvas frame's size in screen pixels. */
+/** The width, in screen pixels, of the frame the board is laid out for. */
 export const useFrame = () => useContext(Frame);
 
 /** Below this frame width the board is a phone's scrolling column. */
@@ -43,14 +44,6 @@ export const PHONE = 640;
 
 /** On screen, a column of boards is at least this wide when the board fits its frame's width. */
 export const READABLE = 280;
-
-/** Room the path takes at the top of the frame and the hints and zoom control take at the bottom. */
-const HUD_TOP = 52,
-  HUD_BOTTOM = 48;
-const fitOf = (world: WorldSize, frame: Size) =>
-  fitCam(world.w, world.h, frame.w, frame.h - HUD_BOTTOM, 12, HUD_TOP, world.minK);
-const constrain = (cam: Cam, world: WorldSize, frame: Size, fit = fitOf(world, frame)) =>
-  clampCam(cam, world.w, world.h, frame.w, frame.h - HUD_BOTTOM, fit, 12, HUD_TOP);
 
 /** Zoomed in this far, claim chips are big enough on screen to show their titles. */
 const NEAR = 4;
@@ -67,12 +60,12 @@ function lerpCam(from: Cam, to: Cam, e: number): Cam {
   };
 }
 
-/** Tells the canvas the board's world size and the scale it stays readable at. */
-export function useWorld(W: number, H: number, minK = 0) {
+/** Tells the canvas the board's world size. */
+export function useWorld(W: number, H: number) {
   const set = useContext(World);
   useLayoutEffect(() => {
-    if (W > 0 && H > 0) set({ w: W, h: H, minK });
-  }, [W, H, minK, set]);
+    if (W > 0 && H > 0) set({ w: W, h: H });
+  }, [W, H, set]);
 }
 
 /** An element's height plus `gap`, measured; 0 until it is laid out. */
@@ -93,19 +86,15 @@ export function useHeight(gap = 0) {
 }
 
 /**
- * Masonry over measured items: render each with `ref(key)`, absolutely placed at `at(key)`.
+ * Masonry over measured items, in `cols` columns or as many as they fill: render each with
+ * `ref(key)`, absolutely placed at `at(key)`.
  * Until every item has a height the board stays hidden, so nothing jumps into place.
  */
 export function useMasonry(
   keys: string[],
   s: Spacing,
-  {
-    top = 0,
-    cols,
-    spans = [],
-  }: { top?: number; cols?: { min: number; max: number }; spans?: number[] } = {},
+  { top = 0, cols = 1, spans = [] }: { top?: number; cols?: number; spans?: number[] } = {},
 ) {
-  const frame = useFrame();
   const [heights, setHeights] = useState<Record<string, number>>({});
   const refs = useRef(new Map<string, (el: HTMLElement | null) => void>());
   const els = useRef(new Map<string, HTMLElement>());
@@ -159,11 +148,12 @@ export function useMasonry(
 
   const ready = keys.every((k) => heights[k] !== undefined);
   const hs = keys.map((k) => heights[k] ?? 0);
-  const aspect = frame.w && frame.h ? frame.w / Math.max(1, frame.h - HUD_TOP - HUD_BOTTOM) : 1.4;
-  const sig = `${hs.join(",")}|${spans.join(",")}|${aspect.toFixed(3)}|${s.colW}|${top}|${cols?.min}-${cols?.max}`;
+  const fill = keys.reduce((n, _, i) => n + (spans[i] ?? 1), 0);
+  const count = Math.max(1, Math.min(cols, fill));
+  const sig = `${hs.join(",")}|${spans.join(",")}|${s.colW}|${top}|${count}`;
 
   const packed: Packed = useMemo(
-    () => (cols ? packToFit(hs, aspect, s, top, cols, spans) : pack(hs, 1, s, top)),
+    () => pack(hs, count, s, top, spans),
     // `sig` carries every input.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
     [sig],
@@ -174,7 +164,10 @@ export function useMasonry(
   return { ref, at, packed, ready };
 }
 
-/** The canvas. `resetKey` refits when it changes; so does a resize, until the reader moves. */
+/**
+ * The canvas. It keeps the reader's `View` and works the camera out from it, so a resize or a
+ * board that changes size needs no correction. `resetKey` goes back to the fit when it changes.
+ */
 export function Canvas({
   resetKey,
   label,
@@ -191,14 +184,20 @@ export function Canvas({
   children: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
   const [frame, setFrame] = useState<Size>({ w: 0, h: 0 });
-  const [world, setWorld] = useState<WorldSize>({ w: 0, h: 0 });
-  const [cam, setCam] = useState<Cam | null>(null);
-  const touched = useRef(false);
+  const [world, setWorld] = useState<Size>({ w: 0, h: 0 });
+  const [view, setView] = useState<View>(FITTED);
   const native = frame.w > 0 && frame.w < PHONE;
-  const live = useRef({ cam, frame, world, native });
-  live.current = { cam, frame, world, native };
-  const goal = useRef<Cam | null>(null);
+  const shown = frame.w > 0 && world.w > 0;
+  const cam = shown && !native ? camOf(view, world, frame) : null;
+  const settled = shown && !native ? settle(view, world.w, frame.w) : view;
+  const laidW = native ? frame.w : (settled.held ?? frame.w);
+  const laid = useMemo(() => ({ w: laidW }), [laidW]);
+  const live = useRef({ view, frame, world });
+  live.current = { view, frame, world };
+  /** Where an animation is heading; the view itself when none is running. */
+  const goal = useRef(view);
   const cancelAnim = useRef<(() => void) | null>(null);
 
   const stopAnim = useCallback(() => {
@@ -206,48 +205,34 @@ export function Canvas({
     cancelAnim.current = null;
   }, []);
 
-  const setImmediate = useCallback(
-    (next: Cam | null) => {
+  const show = useCallback(
+    (next: View) => {
       stopAnim();
       goal.current = next;
-      live.current.cam = next;
-      setCam(next);
+      live.current.view = next;
+      setView(next);
     },
     [stopAnim],
   );
 
   const animateTo = useCallback(
-    (next: Cam) => {
+    (next: View) => {
       stopAnim();
-      const from = live.current.cam;
+      const { view: v, frame: f, world: w } = live.current;
+      const from = camOf(v, w, f);
+      const to = camOf(next, w, f);
+      const laidW = settle(v, w.w, f.w).held ?? f.w;
       goal.current = next;
-
-      if (
-        !from ||
-        (Math.abs(from.k - next.k) < 1e-6 &&
-          Math.abs(from.x - next.x) < 0.2 &&
-          Math.abs(from.y - next.y) < 0.2)
-      ) {
-        live.current.cam = next;
-        setCam(next);
-
-        return;
-      }
-
       cancelAnim.current = animateCamera(
         (e) => {
-          const cur = lerpCam(from, next, e);
-          live.current.cam = cur;
-          setCam(cur);
+          const step = viewOf(lerpCam(from, to, e), w, f, laidW, true);
+          live.current.view = step;
+          setView(step);
         },
-        () => {
-          cancelAnim.current = null;
-          live.current.cam = next;
-          setCam(next);
-        },
+        () => show(next),
       );
     },
-    [stopAnim],
+    [show, stopAnim],
   );
 
   useEffect(() => stopAnim, [stopAnim]);
@@ -264,58 +249,70 @@ export function Canvas({
     return () => ro.disconnect();
   }, []);
 
-  useLayoutEffect(() => {
-    touched.current = false;
-    setImmediate(null);
-  }, [resetKey, setImmediate]);
+  useLayoutEffect(() => show(FITTED), [resetKey, show]);
 
+  // A phone's column has no zoom to come back to, and an animation aimed at another width lands now.
   useLayoutEffect(() => {
-    if (!frame.w || !world.w) return;
+    if (native) return show(FITTED);
+    const { scale, ...at } = goal.current;
+    if (scroll.current) scroll.current.scrollTop = 0;
 
-    if (native) setImmediate({ k: 1, x: 0, y: 0 });
-    else if (!touched.current || !live.current.cam) setImmediate(fitOf(world, frame));
-  }, [frame.w, frame.h, world.w, world.h, world.minK, resetKey, native, setImmediate]);
+    if (scale && world.w && scale.W !== world.w)
+      show({ ...at, zoom: scale.k / fitK(world.w, frame.w) });
+    else if (scale || cancelAnim.current) show(at);
+  }, [native, frame.w, world.w, show]);
+
+  // Once a held board fits its frame, narrowing the frame again must not bring its columns back.
+  useLayoutEffect(() => {
+    if (view.held !== null && settled.held === null && !native && shown) show(settled);
+  });
 
   const fit = useCallback(() => {
-    const { frame: f, world: w } = live.current;
-    touched.current = false;
-
-    if (f.w && w.w) animateTo(fitOf(w, f));
+    if (live.current.world.w) animateTo(FITTED);
   }, [animateTo]);
 
-  /** Zoom by `factor` about a frame point, within 0.5× to 8× of the fit. */
-  const zoomBy = useCallback(
-    (factor: number, px?: number, py?: number, source?: CameraSource) => {
-      const { cam: c, frame: f, world: w } = live.current;
-      const base = source === "pointer" ? c : (goal.current ?? c);
+  /** Move the camera from where it is, or from where it is heading unless a pointer drives it. */
+  const move = useCallback(
+    (to: (c: Cam, world: Size, frame: Size) => Cam, source?: CameraSource) => {
+      const { view: v, frame: f, world: w } = live.current;
 
-      if (!base || !w.w) return;
-      touched.current = true;
-      const fit = fitOf(w, f);
-      const k0 = fit.k;
-      const k = Math.min(Math.max(k0 * 8, 3), Math.max(k0 * 0.5, base.k * factor));
-      const next = constrain(zoomAt(base, px ?? f.w / 2, py ?? f.h / 2, k), w, f, fit);
+      if (!w.w) return;
+      const base = source === "pointer" ? v : goal.current;
+      const next = viewOf(
+        clampCam(to(camOf(base, w, f), w, f), w, f),
+        w,
+        f,
+        settle(v, w.w, f.w).held ?? f.w,
+      );
 
-      if (source === "pointer") setImmediate(next);
+      if (source === "pointer") show(next);
       else animateTo(next);
     },
-    [animateTo, setImmediate],
+    [animateTo, show],
+  );
+
+  /**
+   * Zoom by `factor` about a frame point, within 0.5× to 8× of the fit. A resize can leave the
+   * scale outside that range; zooming then never moves it the other way.
+   */
+  const zoomBy = useCallback(
+    (factor: number, px?: number, py?: number, source?: CameraSource) =>
+      move((c, w, f) => {
+        const k0 = fitK(w.w, f.w);
+        const k = Math.min(
+          Math.max(k0 * 8, 3, c.k),
+          Math.max(Math.min(k0 * 0.5, c.k), c.k * factor),
+        );
+
+        return zoomAt(c, px ?? f.w / 2, py ?? f.h / 2, k);
+      }, source),
+    [move],
   );
 
   const panBy = useCallback(
-    (dx: number, dy: number, source?: CameraSource) => {
-      const { cam: c, frame: f, world: w } = live.current;
-      const base = source === "pointer" ? c : (goal.current ?? c);
-
-      if (!base) return;
-      const next = constrain({ ...base, x: base.x + dx, y: base.y + dy }, w, f);
-      if (next.x === base.x && next.y === base.y) return;
-      touched.current = true;
-
-      if (source === "pointer") setImmediate(next);
-      else animateTo(next);
-    },
-    [animateTo, setImmediate],
+    (dx: number, dy: number, source?: CameraSource) =>
+      move((c) => ({ ...c, x: c.x + dx, y: c.y + dy }), source),
+    [move],
   );
 
   useCamera(
@@ -329,7 +326,7 @@ export function Canvas({
     !native,
   );
 
-  const k0 = frame.w && world.w ? fitOf(world, frame).k : 1;
+  const k0 = shown ? fitK(world.w, frame.w) : 1;
   const maxK = Math.max(k0 * 8, 3);
   const minK = k0 * 0.5;
   const zoom: Zoom = {
@@ -362,17 +359,16 @@ export function Canvas({
         onBackOut?.();
       }}
     >
-      <Frame.Provider value={frame}>
+      <Frame.Provider value={laid}>
         <World.Provider value={setWorld}>
-          <div className="kbb-scroll">
+          <div ref={scroll} className="kbb-scroll">
             <div
               className="kbb-world"
               data-near={(cam && cam.k >= NEAR) || undefined}
               style={{
                 width: world.w || undefined,
-                transform:
-                  cam && !native ? `translate(${cam.x}px, ${cam.y}px) scale(${cam.k})` : undefined,
-                visibility: cam ? "visible" : "hidden",
+                transform: cam ? `translate(${cam.x}px, ${cam.y}px) scale(${cam.k})` : undefined,
+                visibility: shown ? "visible" : "hidden",
               }}
             >
               {frame.w > 0 && children}

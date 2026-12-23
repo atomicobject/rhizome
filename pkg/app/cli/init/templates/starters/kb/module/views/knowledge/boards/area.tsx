@@ -271,9 +271,9 @@ export function PaperBoard({
   const m = useMasonry(
     items.map((i) => i.key),
     s,
-    { top: headH.h, spans, cols: { min: Math.min(most, Math.max(...spans)), max: most } },
+    { top: headH.h, spans, cols: most },
   );
-  useWorld(m.packed.W, m.packed.H, READABLE / s.colW);
+  useWorld(m.packed.W, m.packed.H);
   const width =
     frame.w < PHONE ? s.colW : Math.min(m.packed.W - 2 * s.margin, 2 * s.colW + s.colGap);
 
