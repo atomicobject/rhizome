@@ -8,7 +8,7 @@
  *
  * The current tree comes from the Area notes on disk, never the index, so a batch right after
  * another batch (or after new Concepts) needs no reindex. The index answers one question: whether
- * a new client area would hold only restricted claims.
+ * a client area would be left holding only restricted claims.
  */
 import { randomBytes } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -226,7 +226,11 @@ export async function planEvolve(root, gql, batch) {
       if (idx.byPath.has(path.slice(0, -3).toLowerCase())) { bad(`${path}: exists but is not a readable Area note`); continue; }
       const stem = posix.basename(path, '.md');
       if (!NEW_STEM.test(stem)) bad(`${path}: a new area's file name must be area-<slug>.md in lowercase letters, digits and hyphens`);
-      const clash = (idx.byStem.get(stemOf(path)) ?? []).filter((p) => AREA_PATH.test(p) || TARGET_KIND.concept.re.test(p));
+      const sameStem = idx.byStem.get(stemOf(path)) ?? [];
+      // A bare link falls back to an alias only while no file has the name.
+      const aliased = sameStem.length ? [] : idx.byAlias.get(stemOf(path)) ?? [];
+      if (aliased.length) bad(`${path}: its file name is an alias of ${aliased.join(', ')}, so links to that note would point here instead; pick another name`);
+      const clash = sameStem.filter((p) => AREA_PATH.test(p) || TARGET_KIND.concept.re.test(p));
       const twin = created.find((a) => stemOf(a.path) === stemOf(path));
       if (clash.length || twin) bad(`${path}: shares its file name with ${twin?.path ?? clash.join(', ')}, which makes links to either ambiguous`);
       if (!isText(op.title)) bad(`${path}: a new area needs a title`);
@@ -292,7 +296,10 @@ export async function planEvolve(root, gql, batch) {
     merged.push({ from, into });
   }
 
-  for (const a of areas.values()) {
+  const ending = [...areas.values()];
+  const starting = [...start.values()].map((a) => a.before);
+  const empty = (a, all) => !LISTS.some((key) => valuesOf(a, key).size) && !all.some((c) => c.parent === a.path);
+  for (const a of ending) {
     if (a.badParent) bad(`${a.path}: parent ${a.badParent} does not resolve to a note; set its parent in this batch`);
     else if (a.parent && !areas.has(a.parent)) bad(`${a.path}: parent ${a.parent} is not an area`);
     const chain = [a.path];
@@ -300,11 +307,19 @@ export async function planEvolve(root, gql, batch) {
       if (chain.includes(p)) { const loop = chain.slice(chain.indexOf(p)); if (loop[0] === [...loop].sort()[0]) bad(`parent cycle: ${[...loop, p].join(' -> ')}`); break; }
       chain.push(p);
     }
-    if (!a.file && !a.concepts.length && !a.domains.length && ![...areas.values()].some((c) => c.parent === a.path)) bad(`${a.path}: a new area needs at least one concept, domain or child area`);
+    if (empty(a, ending)) {
+      if (!a.file) bad(`${a.path}: a new area needs at least one concept, domain or child area`);
+      else if (!empty(a.before, starting)) bad(`${a.path}: would be left with no concept, domain or child area; merge it into another area instead`);
+    }
+    const scope = scopeOf(a.path, a.products);
+    const parent = areas.get(a.parent);
+    if (parent && (named.has(a.path) || named.has(parent.path))) {
+      const theirs = scopeOf(parent.path, parent.products);
+      if (!scopesMatch(scope, theirs)) bad(`${a.path}: belongs to ${scope.products.join(', ')}, outside its parent ${parent.path}'s products (${theirs.products.join(', ')})`);
+    }
     if (!named.has(a.path)) continue;
     if (a.file && !a.file.parts) bad(`${a.path}: has no frontmatter`);
     else if (a.file?.parts.mixedEol) bad(`${a.path}: frontmatter has mixed line endings`);
-    const scope = scopeOf(a.path, a.products);
     for (const c of valuesOf(a, 'concepts')) {
       const theirs = scopeOf(c, inspectVaultFile(realRoot, c).fm?.products);
       if (!scopesMatch(scope, theirs)) bad(`${a.path}: ${c} belongs to ${theirs.products.join(', ')}, outside this area's products (${scope.products.join(', ')})`);
@@ -315,12 +330,15 @@ export async function planEvolve(root, gql, batch) {
     const after = placed(areas.values());
     for (const v of placed([...start.values()].map((a) => a.before))) if (!after.has(v)) bad(`${v}: would be left in no area; add it to another area in this batch`);
   }
-  if (!problems.length) for (const path of await onlyRestricted(gql, created)) bad(`${path}: every claim it would hold is team-only or leadership; create it with "audience": "team"`);
+  if (problems.length) return refuse();
+
+  const treeOf = (all) => core.buildTree(all.map((a) => ({ path: a.path, id: a.path, parent: a.parent, concepts: [...valuesOf(a, 'concepts')], domains: [...valuesOf(a, 'domains')] })));
+  const tree = treeOf(ending);
+  const oldTree = treeOf(starting);
+  for (const path of await onlyRestricted(gql, areas, tree, oldTree)) bad(`${path}: every claim it would hold, child areas included, is team-only or leadership, and a client area can't cite those; keep these topics under areas created with "audience": "team"`);
   if (problems.length) return refuse();
 
   // Membership changes age an area's text and every ancestor's, in the old tree and the new.
-  const tree = core.buildTree([...areas.values()].map((a) => ({ path: a.path, id: a.path, parent: a.parent, concepts: [], domains: [] })));
-  const oldTree = core.buildTree([...start.values()].map((a) => ({ path: a.path, id: a.path, parent: a.before.parent, concepts: [], domains: [] })));
   const changed = new Set();
   for (const a of areas.values()) {
     const same = a.before && LISTS.every((key) => sameSet(valuesOf(a, key), valuesOf(a.before, key))) && sameSet(new Set(tree.children.get(a.path)), new Set(oldTree.children.get(a.path)));
@@ -367,12 +385,13 @@ function addAll(area, key, values) {
   for (const value of values) if (!have.has(value)) { have.add(value); area[key] = [...area[key], { value, raw: key === 'concepts' ? conceptLink(value) : value }]; }
 }
 
-/** New client areas whose live claims are all restricted. */
-async function onlyRestricted(gql, created) {
-  const clients = created.filter((a) => a.audience === 'client' && (a.concepts.length || a.domains.length));
+/** Client areas whose topics, child areas' included, the batch changes and whose live claims are
+ * then all restricted. */
+async function onlyRestricted(gql, areas, tree, oldTree) {
+  const old = new Map(core.areaVariables(oldTree).areas.map((c) => [c.label, c.values.join('\n')]));
+  const clients = core.areaVariables(tree).areas.filter((c) => c.values.length && areas.get(c.label).audience === 'client' && c.values.join('\n') !== old.get(c.label));
   if (!clients.length) return [];
-  const { direct } = core.areaVariables(core.buildTree(clients.map((a) => ({ path: a.path, id: a.path, parent: null, concepts: [...valuesOf(a, 'concepts')], domains: [...valuesOf(a, 'domains')] }))));
-  const { query, variables } = core.groupCountsQuery([core.groupCountsCall('held', [core.DIRECT, ...core.LIVE_KEYS])], { direct });
+  const { query, variables } = core.groupCountsQuery([core.groupCountsCall('held', [core.AREA, ...core.LIVE_KEYS])], { areas: clients });
   return [...core.liveCounts((await gql(query, variables)).held)].filter(([, n]) => n.restricted === n.claims).map(([path]) => path);
 }
 

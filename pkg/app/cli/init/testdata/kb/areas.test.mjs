@@ -630,8 +630,8 @@ const NEW = 'areas/area-new.md';
 /** Answers evolve's one index read: `held` is [area path, live claims, restricted claims]. */
 const heldGql = (...held) => async (q, variables) => {
   assert.match(q, /held: groupCounts/);
-  assert.deepEqual(Object.keys(variables), ['direct']);
-  return { held: topicCounts(held) };
+  const asked = Object.values(variables)[0].map((c) => c.label);
+  return { held: topicCounts(held.filter(([path]) => asked.includes(path))) };
 };
 
 async function inVault(files, fn) {
@@ -738,6 +738,44 @@ test('evolve keeps a topic off the surviving area when the batch removes it ther
   });
 });
 
+test('evolve refuses a client area left with only restricted claims, counting its child areas', async () => {
+  const child = 'areas/area-child.md';
+  const under = (audience) => ({ areas: [{ area: NEW, title: 'New', ...(audience ? { audience } : {}) }, { area: child, title: 'Child', parent: NEW, addConcepts: ['concepts/c5.md'], audience: 'team' }] });
+  const add = { areas: [{ area: LEFT, addConcepts: ['concepts/c5.md'] }] };
+  for (const [batch, held, refused] of [
+    [under(), [[NEW, 3, 3], [child, 3, 3]], [NEW]],
+    [under(), [[NEW, 4, 3], [child, 4, 3]], []],
+    [under('team'), [[NEW, 3, 3], [child, 3, 3]], []],
+    [add, [[LEFT, 3, 3], [TOP, 9, 3]], [LEFT]],
+    [add, [[LEFT, 3, 3], [TOP, 3, 3]], [LEFT, TOP]],
+    [add, [[LEFT, 3, 2], [RIGHT, 2, 2]], []],
+    [add, [], []],
+    [{ areas: [{ area: LEFT, title: 'Renamed' }] }, [[LEFT, 3, 3]], []],
+  ]) {
+    await inVault(TREE, async ({ run }) => {
+      const r = await run(batch, heldGql(...held));
+      assert.deepEqual((r.problems ?? []).map((p) => /^(\S+): every claim it would hold/.exec(p)?.[1]).sort(), refused, JSON.stringify([batch, held, r]));
+    });
+  }
+});
+
+test('evolve refuses to leave an area empty, and says to merge it', async () => {
+  const empties = /areas\/area-other\.md: would be left with no concept, domain or child area; merge it/;
+  await inVault(TREE, async ({ run }) => {
+    const r = await run({ areas: [{ area: OTHER, removeConcepts: ['concepts/c4.md'] }, { area: LEFT, addConcepts: ['concepts/c4.md'] }] });
+    assert.match(r.problems.join('\n'), empties);
+    assert.equal((await run({ merge: [{ from: OTHER, into: LEFT }] })).ok, true, 'the merge it asks for works');
+  });
+  // Losing its only child empties an area the batch never names.
+  await inVault({ ...TREE, [OTHER]: note('area-other'), [RIGHT]: TREE[RIGHT].replace('areas/area-top', 'areas/area-other') }, async ({ run }) => {
+    assert.match((await run({ areas: [{ area: RIGHT, parent: TOP }] })).problems.join('\n'), empties);
+  });
+  // An area that was already empty can still be edited, and a dead link dropped, so neither is stuck.
+  await inVault({ ...TREE, [OTHER]: note('area-other', 'concepts: ["[[concepts/gone]]"]\n') }, async ({ run }) => {
+    assert.equal((await run({ areas: [{ area: OTHER, title: 'Other', removeConcepts: ['concepts/gone.md'] }] })).ok, true);
+  });
+});
+
 test('evolve stopped after any write has lost no placement, and running it again finishes', async () => {
   const batch = { areas: [
     { area: NEW, title: 'New', parent: TOP, addConcepts: ['concepts/c5.md'] },
@@ -783,6 +821,7 @@ test('evolve refuses a batch whole, naming every problem, and writes nothing', a
     ['no title', create({ title: undefined }), /a new area needs a title/],
     ['nothing in it', create({ addConcepts: [] }), /needs at least one concept, domain or child area/],
     ['a concept has the name', create({ area: 'areas/area-taken.md' }), /shares its file name with concepts\/area-taken\.md/],
+    ['an alias has the name', create(), /areas\/area-new\.md: its file name is an alias of docs\/plan\.md/, { files: { 'docs/plan.md': '---\naliases: [Area-New]\n---\n' } }],
     ['another area has the name', create({ area: 'areas/x/area-left.md' }), /shares its file name with areas\/area-left\.md/],
     ['missing concept', create({ addConcepts: ['concepts/nope.md'] }), /no Concept note at concepts\/nope\.md/],
     ['not a concept', create({ addConcepts: ['assertions/a-1.md'] }), /is not a concept path/],
@@ -791,11 +830,13 @@ test('evolve refuses a batch whole, naming every problem, and writes nothing', a
     ['cycle', edit(TOP, { parent: LEFT }), /parent cycle: areas\/area-left\.md -> areas\/area-top\.md -> areas\/area-left\.md/],
     ['self parent', edit(TOP, { parent: TOP }), /parent cycle/],
     ['product scope', create({ products: ['web'], addConcepts: ['concepts/mobile.md'] }), /concepts\/mobile\.md belongs to mobile, outside this area's products \(web\)/],
+    ['child outside its parent', create({ products: ['web'], parent: OTHER }), /areas\/area-new\.md: belongs to web, outside its parent areas\/area-other\.md's products \(mobile\)/, { files: { [OTHER]: note('area-other', 'products: [mobile]\n') } }],
+    ['parent leaves its child', edit(TOP, { products: ['web'] }), /areas\/area-right\.md: belongs to mobile, outside its parent areas\/area-top\.md's products \(web\)/, { files: { [RIGHT]: note('area-right', 'parent: "[[area-top]]"\nproducts: [mobile]\n') } }],
     ['unplaced concept', edit(LEFT, { removeConcepts: ['concepts/c1.md'] }), /concepts\/c1\.md: would be left in no area/],
     ['unplaced domain', edit(LEFT, { removeDomains: ['domain/x'] }), /domain\/x: would be left in no area/],
     ['add and remove', edit(LEFT, { addConcepts: ['concepts/c5.md'], removeConcepts: ['concepts/c5.md'] }), /both added and removed/],
     ['listed twice', { areas: [{ area: LEFT }, { area: LEFT }] }, /listed twice/],
-    ['only restricted claims', create(), /every claim it would hold is team-only or leadership; create it with "audience": "team"/, { gql: heldGql([NEW, 3, 3]) }],
+    ['only restricted claims', create(), /areas\/area-new\.md: every claim it would hold, child areas included, is team-only or leadership/, { gql: heldGql([NEW, 3, 3]) }],
     ['merge into itself', merge(LEFT, LEFT), /into itself/],
     ['merge into nothing', merge(LEFT, NEW), /merge target does not exist/],
     ['merge chain', { merge: [{ from: LEFT, into: RIGHT }, { from: RIGHT, into: TOP }] }, /both merged away and merged into/],
@@ -860,8 +901,8 @@ test('the evolve CLI prints a refusal and exits 1', async () => {
     const refused = run({ areas: [{ area: LEFT, pin: {} }] });
     assert.equal(refused.status, 1);
     assert.match(JSON.parse(refused.stdout).problems[0], /pin belongs to a person/);
-    const done = run({ areas: [{ area: LEFT, addConcepts: ['concepts/c5.md'] }] });
+    const done = run({ areas: [{ area: LEFT, title: 'Left' }] });
     assert.equal(done.status, 0, done.stderr);
-    assert.deepEqual(JSON.parse(done.stdout).refresh, [LEFT, TOP]);
+    assert.deepEqual(JSON.parse(done.stdout).updated, [LEFT]);
   });
 });
