@@ -286,6 +286,43 @@ test('client inquiry checks relative source names, shared files and file-qualifi
   }
 });
 
+test('scoped client citations check the selected attachment and every possible default', async (t) => {
+  const root = vault(t);
+  for (const product of ['north', 'south']) mkdirSync(join(root, 'products', product), { recursive: true });
+  const north = 'products/north/sources/_raw/receipt.txt';
+  const south = 'products/south/sources/_raw/receipt.txt';
+  const cases = [
+    ['mixed', '1::L3', false], ['mixed', 'L3', false], ['mixed', '2::L3', true],
+    ['mixed', 'receipt.txt::L3', false], ['mixed', '3::L3', false],
+    ['reversed', '1::L3', true], ['reversed', 'L3', false], ['reversed', '2::L3', false],
+    ['safe', 'L3', true], ['safe', 'receipt.txt::L3', true], ['safe', south + '::L3', false],
+    [north, '1::L3', true], ['body', 'L3', true],
+  ];
+  const { rzm } = inquireEngine({ rows: {
+    source: Object.entries({ mixed: [south, north], reversed: [north, south], safe: [north], body: [] })
+      .map(([kbId, sourcePaths]) => ({ kbId, path: 'sources/' + kbId + '.md', products: ['north'], sourcePaths })),
+    kbClaim: cases.map(([provenanceSource, passageLocator], i) => ({
+      kbId: 'cl-' + i, products: ['north'], provenanceSource, passageLocator, provenanceQuoteHash: 'hash-' + i,
+    })),
+    assertion: [{ ...ROWS.assertion[0], provenanceSource: 'mixed', provenanceLocator: '1::L3', provenanceQuoteHash: 'hidden' }],
+  } });
+  for (const verbose of [true, false]) {
+    const args = { audience: 'client', product: 'north', roots: ['kbClaim', 'assertion'], limit: 20, verbose };
+    const out = await run(root, 'inquire.js', args, rzm);
+    assert.equal(out.hits.length, cases.length + 1);
+    for (const hit of out.hits) {
+      const record = verbose ? hit.record : hit;
+      const [source, locator, keep] = hit.root === 'kbClaim' ? cases[Number(hit.id.slice(3))] : [];
+      assert.equal(record.provenanceSource, keep ? source : undefined, hit.id);
+      assert.equal(record.passageLocator, keep ? locator : undefined, hit.id);
+      if (!keep) {
+        assert.equal(record.provenanceLocator, undefined);
+        assert.equal(record.provenanceQuoteHash, undefined);
+      }
+    }
+  }
+});
+
 // An engine for orient.js: TOTALS is each root's record count. `indexed(type)` says whether
 // groupCounts answers that type; a root missing from TOTALS has no query root at all.
 const TOTALS = { assertion: 7, source: 3, concept: 0, artifact: 2, kbItem: 12001, kbClaim: 40, kbRule: 5, kbAttribute: 0, kbTransition: 4, kbCheck: 1, migrationTable: 9 };

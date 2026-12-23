@@ -305,16 +305,16 @@ if (audience === 'client') {
   });
   clientRedactionIncomplete = !clientSourceLookup.complete;
   const normalizeRef = (ref) => String(ref ?? '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
-  const sourceAccess = new Map();
+  const { selectLocator } = await import(pathToFileURL(`${process.cwd()}/.rhizome/modules/kb/scripts/lib/locators-core.mjs`).href);
+  const sourceFiles = new Map();
   const rawAccess = new Map();
   const hiddenFiles = new Set();
   for (const row of clientSourceLookup.items) {
     const restricted = modeling.isRecordRestricted(row);
     if (restricted) addRestrictedTokens(row);
     const allowed = !restricted && modeling.inSelectedProductScope(row, productScope, registeredProducts);
-    for (const file of row.sourcePaths ?? []) {
-      const path = normalizeRef(file);
-      if (!path) continue;
+    const paths = (row.sourcePaths ?? []).map(normalizeRef).filter(Boolean);
+    for (const path of paths) {
       if (restricted) extraRestrictedIds.add(path);
       const visible = allowed && modeling.inSelectedProductScope({ path }, productScope, registeredProducts);
       if (!visible) hiddenFiles.add(path.split('/').pop());
@@ -329,24 +329,31 @@ if (audience === 'client') {
       aliases.add(suffix);
       aliases.add(suffix.replace(/\.md$/i, ''));
     }
-    for (const alias of aliases) sourceAccess.set(alias, allowed && !sourceAccess.has(alias));
+    for (const alias of aliases) sourceFiles.set(alias, allowed && !sourceFiles.has(alias) ? paths : null);
   }
-  const visibleSource = (ref) => {
+  const visibleSourceFiles = (ref) => {
     const key = normalizeRef(ref);
-    if (!key || clientRedactionIncomplete) return false;
-    if (rawAccess.has(key)) return rawAccess.get(key) && !sourceAccess.has(key);
-    return sourceAccess.get(key) === true;
+    if (!key || clientRedactionIncomplete) return null;
+    if (rawAccess.has(key)) return rawAccess.get(key) && !sourceFiles.has(key) ? [key] : null;
+    return sourceFiles.get(key);
   };
   const citationFields = new Set(['provenanceSource', 'provenanceLocator', 'passageLocator', 'provenanceQuoteHash']);
   const hiddenCitation = (row) => {
     const source = normalizeRef(row.provenanceSource);
-    if (scopedClient && !visibleSource(source)) return true;
     if (extraRestrictedIds.has(source) || rawAccess.get(source) === false) return true;
-    const locator = row.passageLocator ?? row.provenanceLocator;
-    if (!locator?.includes('::')) return false;
+    const locator = row.passageLocator ?? row.provenanceLocator ?? '';
+    const files = visibleSourceFiles(source);
+    if (scopedClient) {
+      if (!files) return true;
+      const selected = selectLocator(files, locator);
+      if (selected.status !== 'selected') return true;
+      if (selected.entry) return rawAccess.get(selected.entry) !== true;
+      // Without a selector, passages can fall back to any later file if earlier files are missing.
+      if (files.some(path => rawAccess.get(path) !== true)) return true;
+    }
+    if (!locator.includes('::')) return false;
     const file = normalizeRef(locator.split('::')[0]);
-    return hiddenFiles.has(file) || rawAccess.get(file) === false ||
-      (scopedClient && file.includes('/') && !visibleSource(file));
+    return hiddenFiles.has(file) || rawAccess.get(file) === false || (scopedClient && file.includes('/'));
   };
   for (const res of results) {
     if (!clientRedactionIncomplete && (res.root === 'assertion' || res.root === 'kbClaim')) {
@@ -423,7 +430,7 @@ if (audience === 'client') {
           if (ownFields.has(key) || (citationFields.has(key) && !clientRedactionIncomplete) || (key === 'owner' && res.root === 'kbItem')) {
             record[key] = value;
           } else if (key.endsWith('Ids') && Array.isArray(value)) {
-            record[key] = value.filter((id) => visibleIds.has(id) || visibleSource(id));
+            record[key] = value.filter((id) => visibleIds.has(id) || visibleSourceFiles(id) != null);
           }
         }
         return record;
