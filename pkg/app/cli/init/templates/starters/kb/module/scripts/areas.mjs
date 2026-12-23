@@ -26,7 +26,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { posix, resolve, sep } from 'node:path';
+import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import * as core from './lib/areas-core.mjs';
@@ -150,8 +150,8 @@ export async function verify(gql, { area, full = false } = {}) {
     core.resolveTargets(gql, chosen),
   ]);
   const member = core.membership(tree);
-  const report = chosen.map((a) => {
-    const findings = core.verifyFindings({ ...a, resolved }, tree, cited, member);
+  const report = (await core.resolveRestricted(gql, chosen.map((a) => ({ ...a, resolved })), cited)).map((a) => {
+    const findings = core.verifyFindings(a, tree, cited, member);
     const known = new Set(findings.flatMap((f) => f.problems.filter((p) => p.reason === 'restricted').map((p) => p.path)));
     const { ours, outside } = core.restrictedLinks(a, cited);
     const extra = [['In the summary', ours.filter((path) => !known.has(path))], ['Outside the summary and findings, so only a person can fix it', outside]]
@@ -331,11 +331,9 @@ export async function apply(root, gql, { area, summary, findings, rewrite = fals
   draft.cited = [...new Set(Object.values(resolved).filter(Boolean))];
   const tree = core.buildTree(areas.map((a) => (a.path === area ? draft : a)));
   const checks = core.verifyFindings(draft, tree, await core.readCitedRows(gql, draft.cited));
-  // Rhizome also reads a path relative to the note, and falls back to the file name.
-  const quoted = { ...draft, findings: [{ text: summary, targets: core.linkTargets(summary).flatMap((t) => [t, posix.join(posix.dirname(area), t), posix.basename(t)]) }] };
-  quoted.resolved = await core.resolveTargets(gql, [quoted]);
-  quoted.cited = Object.values(quoted.resolved).filter(Boolean);
-  const inSummary = core.verifyFindings(quoted, tree, await core.readCitedRows(gql, quoted.cited)).map((c) => ({ ...c, problems: c.problems.filter((p) => p.reason === 'restricted') })).filter((c) => c.problems.length);
+  const quoted = await core.resolveText(gql, { ...draft, summary, findings: [], resolved: {} });
+  const { ours } = core.restrictedLinks({ ...quoted, links: Object.values(quoted.resolved) }, await core.readCitedRows(gql, [...new Set(Object.values(quoted.resolved).filter(Boolean))]));
+  const inSummary = ours.length ? [{ text: summary, ok: false, problems: ours.map((path) => ({ target: path, path, reason: 'restricted' })), citations: [] }] : [];
   const failing = [...checks.filter((c) => !c.ok), ...inSummary];
   if (failing.length) return { ok: false, refused: 'findings fail verification', findings: failing };
 

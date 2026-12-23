@@ -86,9 +86,13 @@ function readArea(file, idx) {
   };
 }
 
-/** A frontmatter line's comment. Quoted values come out first, so neither an apostrophe in plain text
- * nor a `#` in quotes misleads it. */
-const commentOf = (line) => /(?:^|\s)(#.*)$/.exec(line.replace(/(^|[\s[,:{])(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')/g, '$1'))?.[1];
+/** A frontmatter line's comment, whole. Quoted values are masked to find where it starts, so neither an
+ * apostrophe in plain text nor a `#` in quotes misleads it. */
+function commentOf(line) {
+  const masked = line.replace(/(?<=^|[\s[,:{])(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')/g, (q) => 'x'.repeat(q.length));
+  const at = masked.search(/(?<=^|\s)#/);
+  return at < 0 ? undefined : line.slice(at);
+}
 
 /** Markdown that `apply` never puts in a summary: headings, quotes, lists, tables, code, HTML. */
 const MARKUP = /^\s*(?:[#>|<]|[-*+]\s|\d+[.)]\s|```|~~~|=+\s*$|-+\s*$|\[[^\]]+\]:)|^(?: {4}|\t)/;
@@ -317,7 +321,8 @@ export async function planEvolve(root, gql, batch) {
     if (!b) { bad(`${into}: merge target does not exist`); continue; }
     if (!a) continue;
     if (a.audience !== b.audience) bad(`${from}: cannot merge a ${a.audience} area into ${into}, a ${b.audience} area`);
-    if (!sameSet(new Set(scopeOf(a.path, a.products).products), new Set(scopeOf(b.path, b.products).products))) bad(`${from}: cannot merge into ${into}, which has different products`);
+    // The labels too: a product folder gives both the same scope whatever a person wrote on them.
+    if (!sameSet(new Set(a.products), new Set(b.products)) || !sameSet(new Set(scopeOf(a.path, a.products).products), new Set(scopeOf(b.path, b.products).products))) bad(`${from}: cannot merge into ${into}, which has different products`);
     if (a.file.fm.pin != null) bad(`${from}: a person pinned it to the map; merge the other way or ask them`);
     const authored = Object.keys(a.file.fm).filter((key) => !AREA_KEYS.has(key));
     if (authored.length) bad(`${from}: has frontmatter an Area does not define (${authored.join(', ')}); move it before merging`);

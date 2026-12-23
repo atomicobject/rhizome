@@ -268,16 +268,35 @@ export const isWithdrawn = (r) => !!r.withdrawnAt || ['withdrawn', 'retracted'].
 export const isSuperseded = (r) => String(r.status ?? '').toLowerCase() === 'superseded' || !!(r.supersededBy?.length || r.frontmatterSupersededBy?.length || r.connectionsSection?.supersededBy?.length);
 const after = (a, b) => !!a && !!b && Date.parse(a) > Date.parse(b);
 
+const ownText = (area) => [area.summary ?? '', ...area.findings.map((f) => f.text)].join('\n');
+/** The ways Rhizome reads a wikilink target: as written, from the note's folder, by file name. */
+const readings = (area, target) => {
+  const parts = [];
+  for (const p of `${area.path}/../${target}`.split('/')) if (p === '..') parts.pop(); else if (p !== '.') parts.push(p);
+  return [target, parts.join('/'), base(target)];
+};
+
+/** The claims an area's summary and findings link to, from targets `resolveText` resolved. */
+const textLinks = (area) => [...new Set(linkTargets(ownText(area)).map((t) => readings(area, t).map((r) => area.resolved?.[r]).find(Boolean)).filter(Boolean))];
+
+/** `area` with every claim link in its summary and findings resolved. */
+export async function resolveText(gql, area) {
+  const targets = linkTargets(ownText(area)).flatMap((t) => readings(area, t));
+  return { ...area, resolved: { ...area.resolved, ...(await resolveTargets(gql, [{ findings: [{ targets }] }])) } };
+}
+
+/** `areas`, with the text of each that links to a claim its audience may not see resolved. */
+export const resolveRestricted = (gql, areas, rows) => Promise.all(areas.map((a) => (restrictedLinks(a, rows).outside.length ? resolveText(gql, a) : a)));
+
 /** The claims a client area links to that its audience may not see: `ours` in the summary and findings,
  * which a refresh rewrites, and `outside` them, which only a person can fix. From the index, so it
- * holds however the text spells the link. */
+ * holds however the text spells the link. Needs `resolveText` to tell the two apart. */
 export const restrictedLinks = (area, rows) => {
   if (area.audience !== 'client') return { ours: [], outside: [] };
   const links = new Set([...area.cited, ...(area.links ?? [])]);
-  const text = [area.summary ?? '', ...area.findings.map((f) => f.text)].join('\n').toLowerCase();
   const paths = rows.filter((r) => links.has(r.path) && RESTRICTED.includes(r.sensitivity ?? '')).map((r) => r.path);
-  const inText = (p) => area.cited.includes(p) || text.includes(base(p).toLowerCase());
-  return { ours: paths.filter(inText), outside: paths.filter((p) => !inText(p)) };
+  const inText = new Set(textLinks(area));
+  return { ours: paths.filter((p) => inText.has(p)), outside: paths.filter((p) => !inText.has(p)) };
 };
 
 /** Checks each finding's citations (US4). A problem is one of: `uncited`, `unresolved`,
@@ -487,7 +506,7 @@ export async function readAreaOutline(gql) {
     readCitedRows(gql, [...new Set(areas.flatMap((a) => [...a.cited, ...a.links]))]),
     resolveTargets(gql, areas),
   ]);
-  const withResolved = areas.map((a) => ({ ...a, resolved }));
+  const withResolved = await resolveRestricted(gql, areas.map((a) => ({ ...a, resolved })), cited);
   const outline = computeOutline(withResolved, counts, cited);
   return { areas: withResolved, outline, ranked: scoreAreas(outline) };
 }

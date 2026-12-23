@@ -635,8 +635,9 @@ test('a claim restricted after it was summarized never reaches a client parent, 
 test('a restricted link in a section a person wrote is reported, not refreshed every week', async () => {
   const restricted = { ...CLAIMS, 'assertions/a-1.md': { ...CLAIMS['assertions/a-1.md'], sensitivity: 'leadership' } };
   const quiet = { ...COUNTS, pairs: counts([ga(SYS, 50, SYS)]), since0: counts([]) };
+  // Neither the index, which reads past an underlined heading, nor a longer file name, makes it ours.
   for (const heading of ['## Maintainer notes', 'Maintainer notes\n----------------']) {
-    const areas = [{ ...AREAS[0], content: `${SYSTEM_BODY.replace('[[a-1]]', '[[a-3]]')}\n${heading}\n\nAsk about [[a-1]].\n`, findingsSection: { citedAssertions: [{ path: 'assertions/a-3.md' }] }, linked: [{ path: 'assertions/a-1.md' }, { path: 'assertions/a-3.md' }] }];
+    const areas = [{ ...AREAS[0], content: `${SYSTEM_BODY.replace('email ([[a-1]])', 'email, as a-10 says ([[a-3]])')}\n${heading}\n\nAsk about [[a-1]].\n`, findingsSection: { citedAssertions: [{ path: 'assertions/a-1.md' }, { path: 'assertions/a-3.md' }] }, linked: [{ path: 'assertions/a-1.md' }, { path: 'assertions/a-3.md' }] }];
     const claims = { ...restricted, 'assertions/a-3.md': { ...CLAIMS['assertions/a-3.md'], memberConcepts: [{ path: 'concepts/intake.md' }], createdAt: '2026-11-01T00:00:00Z' } };
     const r = await check(fixture(areas, claims, quiet).gql);
     assert.equal(r.needed, false, `${heading}: ${r.context}`);
@@ -963,6 +964,7 @@ test('evolve refuses a batch whole, naming every problem, and writes nothing', a
     ['merge chain', { merge: [{ from: LEFT, into: RIGHT }, { from: RIGHT, into: TOP }] }, /both merged away and merged into/],
     ['edit and merge', { ...edit(LEFT, { title: 'x' }), ...merge(LEFT, RIGHT) }, /both edited and merged away/],
     ['merge audiences', merge(LEFT, RIGHT), /cannot merge a client area into areas\/area-right\.md, a team area/, { files: { [RIGHT]: note('area-right', 'audience: team\n') } }],
+    ['merge product labels in a product folder', merge('areas/web/area-a.md', 'areas/web/area-b.md'), /which has different products/, { files: { '.kb/config/vault.md': '---\nproducts: [web]\n---\n', 'areas/web/area-a.md': note('area-a', 'products: [web]\n'), 'areas/web/area-b.md': note('area-b') } }],
     ['merge products', merge(LEFT, RIGHT), /which has different products/, { files: { [RIGHT]: note('area-right', 'products: [web]\n') } }],
     ...[
       ['a section', '\n## Notes\n\nMine.\n'], ['an underlined section', '\nEscalation contacts\n-------------------\n\nCall Jim first.\n'], ['prose after the findings', '\nCall Jim first.\n'],
@@ -1008,13 +1010,13 @@ test('a child area linked only by its parent does not block a merge, however the
 });
 
 test('evolve keeps every frontmatter comment on a note it edits, and none it invents', async () => {
-  const left = note('area-left', 'parent: "[[area-top]]" # Agreed with Pat\nconcepts: ["[[concepts/c1]]", "[[c2]]"]\ndomains:\n  # Legal owns this\n  - domain/x # until May\n', TEXT).replace('title: area-left', 'title: "Team # 1"');
+  const left = note('area-left', 'parent: "[[area-top]]" # Ask "Pat" before changing this\nconcepts: ["[[concepts/c1]]", "[[c2]]"]\ndomains:\n  # Legal owns this\n  - domain/x # "Do not publish"\n', TEXT).replace('title: area-left', 'title: "Team # 1"');
   await inVault({ ...TREE, [LEFT]: left }, async ({ run, read, snapshot }) => {
     const batch = { areas: [{ area: NEW, title: 'New', parent: LEFT, addDomains: ['domain/x'] }, { area: LEFT, title: 'Left', parent: null, removeDomains: ['domain/x'] }] };
     const r = await run(batch);
     assert.equal(r.ok, true, JSON.stringify(r));
     const text = read(LEFT);
-    for (const comment of ['# Agreed with Pat', '# Legal owns this', '# until May']) assert.equal(text.split(comment).length, 2, `${comment}\n${text}`);
+    for (const comment of ['# Ask "Pat" before changing this', '# Legal owns this', '# "Do not publish"']) assert.equal(text.split(comment).length, 2, `${comment}\n${text}`);
     assert.doesNotMatch(text, /# 1/);
     const before = snapshot();
     assert.equal((await run(batch)).ok, true);
