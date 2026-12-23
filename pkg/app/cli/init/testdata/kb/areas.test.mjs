@@ -648,6 +648,11 @@ test('a claim restricted after it was summarized never reaches a client parent, 
     areas[1] = { ...markdown, parent: { path: parent.path } };
     assert.equal((await childOf(restricted)).summary, null);
   }
+  // Nor does it list a wikilink with code in its alias, which is still checked.
+  const coded = { ...outside[0], content: outside[0].content.replace('([[a-1]])', '([[assertions/a-1|`cap`]])'), linked: [] };
+  assert.deepEqual((await verify(fixture([coded, AREAS[1]], restricted).gql, { area: SYS })).areas[0].findings.at(-1).problems, [{ target: 'assertions/a-1.md', path: 'assertions/a-1.md', reason: 'restricted' }]);
+  areas[1] = { ...coded, parent: { path: parent.path } };
+  assert.deepEqual([(await childOf(CLAIMS)).summary === null, (await childOf(restricted)).summary], [false, null]);
   assert.equal((await packets(fixture(outside, restricted, quiet).gql, { area: SYS })).packets[0].text.summary, null);
   assert.match((await check(fixture(outside, restricted, quiet).gql)).summary, /1 with failing findings/);
   assert.deepEqual((await verify(fixture(outside, restricted).gql, { area: SYS })).areas[0].findings.at(-1).problems, [{ target: 'assertions/a-1.md', path: 'assertions/a-1.md', reason: 'restricted' }]);
@@ -702,7 +707,7 @@ test('apply refuses client text that links to a restricted claim, or to a note o
     // A definition a person keeps elsewhere in the note turns plain brackets into a link.
     writeFileSync(join(root, SYS), `${SYSTEM_BODY}\n## References\n\n[cost]: ../assertions/a-2.md\n[1]: <../assertions/a-2.md>\n\n> [cost\n> review]: ../assertions/a-2.md\n\n[STRASSE]: ../assertions/a-2.md\n`);
     for (const link of ['[budget][cost]', '[Cost][]', '[ cost ]', '[[1]]', '[[1]][cost]', '[cost review]', '[Straße]', '[[Straße]]']) await refused(`Money is short: ${link}`, [finding], 'not-wikilink');
-    assert.equal((await apply(root, fixture().gql, { area: SYS, summary: 'About [[concepts/intake|intake]] and [a page](https://example.com/a-2).', findings: ['Orders arrive by email ([[a-1]]).'] })).ok, true, 'a concept link is fine');
+    assert.equal((await apply(root, fixture().gql, { area: SYS, summary: 'About [[concepts/intake|intake]] and [a page](https://example.com/a-2).', findings: ['Orders arrive by email [[a-1]][[assertions/a-1]].'] })).ok, true, 'a concept link is fine');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -55,6 +55,8 @@ A person ingests sources and finds a current map of the KB, without setting up A
 - `areas.mjs structure` prints one bounded packet: the tree, the topics no area holds and crowded or overlapping areas. `areas.mjs evolve` applies one batch that creates, updates or merges areas. It checks the whole batch first, writes nothing when any part is invalid, and reapplying it changes nothing.
 - `areas.mjs check` also asks for work when established topics have no area, including on a KB with no Areas. An area with nothing its audience can cite never asks for work.
 - Ingest, standalone curation and the weekly task run the same structure pass, then refresh the affected text and report what changed. The ontology no longer asks for confirmation of `parent`, `concepts` or `domains`.
+- Client areas are better protected. Text that links to a claim that became restricted is withheld from every packet and rewritten. A client summary or finding may link to a note only by plain wikilink, so nothing the index can't follow hides such a claim.
+- `evolve` creates areas only where Rhizome indexes them, and the weekly check starts no run while it can't see any.
 - A person still owns `pin`, `products` and an existing area's `audience`. `evolve` also refuses a merge that would lose a person's notes, fields or incoming links.
 - Explore's empty state offers to create the first areas and says ingest does it too. It was not checked on screen: a disposable vault needs `rzm trust` from a person at a terminal before it shows module views.
 
@@ -88,6 +90,10 @@ A person ingests sources and finds a current map of the KB, without setting up A
 | 12 | Codex GPT-6.3 Astra (xhigh) | `374339b32` | `CHANGES` | Round 11 cases confirmed. One blocker, fixed: the new check dropped the label of a numbered citation such as `[[1]](../assertions/x.md)` before looking for a link. It now reads the text as written and matches link definitions by label, which also stops it refusing unrelated brackets. Then checked against a CommonMark parser on generated links: that found `<obsidian://…>` autolinks, also fixed, and no other miss. |
 | PR 5 | Greptile on PR #350 | `b309a23e1` | `5/5` | No findings. |
 | 13 | Codex GPT-6.3 Astra (xhigh) | `b309a23e1` | `CHANGES` | Round 12 cases confirmed. One blocker, fixed: a definition label broken across quoted lines or folded to capitals, and an escaped `[[x\|y]]` in a table, still passed. The check is reversed: it allows prose, plain wikilinks and web links, and counts anything else Markdown could read as a link. A CommonMark parser found no miss in 336,000 generated notes, with these forms included. |
+| PR 6 | Greptile on PR #350 | `eba9cce02` | `5/5` | No findings. |
+| 14 | Codex GPT-6.3 Astra (xhigh) | `eba9cce02` | `CHANGES` | Round 13 cases confirmed. One blocker, fixed: Rhizome's index leaves out a wikilink with code in its alias, so a restricted claim behind one went unseen. Client text's own wikilinks are now resolved whenever the index did not list them. Also fixed: back-to-back citations were refused in a note that defines links. |
+
+Later verdicts, on the commit that closes this effort, are recorded on the pull request.
 
 ## Deviations
 
@@ -95,18 +101,22 @@ Reviews ran on Astra 6.3 in place of the policy's Sol loop, at Drew's direction 
 
 ## Closure Checklist
 
-- [ ] Required quality gates pass.
-- [ ] Alignment and actual outcomes are verified.
-- [ ] Specs and documentation are reconciled.
-- [ ] Follow-ups are triaged.
+- [x] Required quality gates pass.
+- [x] Alignment and actual outcomes are verified.
+- [x] Specs and documentation are reconciled.
+- [x] Follow-ups are triaged.
 
 ## Compounding Follow-ups
 
 - The sensitivity guidance in `steer.md` does not cover security weaknesses or audit failures, and new Areas default to `client`. Extend the guidance and have ingest load it.
 - `ingest.md` never lists the allowed Assertion `kind` and `confidence` values or shows a complete Assertion note, so an agent reads view code to find them.
 - Rhizome's own backlink reader misses Markdown links with a title or angle brackets, such as `[x](<a.md>)`, so `rzm agent files --include-backlinks` and note moves can miss them.
+- Check Explore's empty state on screen in a trusted KB with no Areas.
+- After the first few runs on a real KB, review whether the groupings are useful, especially merges and renames. Only small invented KBs were tested.
+- The KB readiness check misreads `notes: {includes: [...]}` written on one line.
+- Rhizome's index leaves out a wikilink whose alias contains code, such as ``[[note|`name`]]``, and an escaped one in a table, so backlinks miss them.
 - `rzm init --search off` writes `provider: voyage` without disabling embeddings.
 
 ## Status
 
-Explain the current state, next unfinished task, and any blocker.
+Complete. Delivered in [PR #350](https://github.com/atomicobject/rhizome/pull/350). The follow-ups above are open and none blocks this work.

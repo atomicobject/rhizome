@@ -286,7 +286,7 @@ export function linksUnchecked(area, note) {
   if ([INLINE_LINK, TAG_OR_AUTOLINK, ESCAPED_WIKILINK].some((link) => link.test(text))) return true;
   const defined = new Set(labels(note, `:${NOT_WEB}`));
   if (!defined.size) return false;
-  return text.replace(/\[\[[^[\]]+\]\](?!\[)|\[[^[\]]*\]\([^)]*\)/g, ' ').includes('[') || labels(text).some((label) => defined.has(label));
+  return text.replace(/\[\[[^[\]]+\]\](?!\[(?!\[))|\[[^[\]]*\]\([^)]*\)/g, ' ').includes('[') || labels(text).some((label) => defined.has(label));
 }
 /** The ways Rhizome reads a wikilink target: as written, from the note's folder, by file name. */
 const readings = (area, target) => {
@@ -467,7 +467,11 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
 
 /** Every Area note, through `gql(query, variables) → data` (a code-mode, CLI or kit client). */
 export async function readAreaNotes(gql) {
-  return (await gql(`{ area(first: 1000) { ${AREA_SELECTION} } }`)).area.map(areaFromRow);
+  const areas = (await gql(`{ area(first: 1000) { ${AREA_SELECTION} } }`)).area.map(areaFromRow);
+  // The index skips some wikilinks, such as one with code in its alias, so resolve any it left out.
+  const missing = (a) => { const known = new Set([...a.cited, ...a.links].flatMap((p) => [stem(p), base(p)])); return linkTargets(ownText(a)).some((t) => !readings(a, t).slice(0, 2).some((r) => known.has(stem(r)))); };
+  return Promise.all(areas.map(async (a) => (a.audience === 'client' && missing(a)
+    ? { ...a, links: [...new Set([...a.links, ...textLinks(await resolveText(gql, a))])] } : a)));
 }
 
 /** The CITED_SELECTION rows for these assertion paths. */
