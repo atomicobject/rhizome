@@ -4,9 +4,11 @@ id: "EFF-2026-12-23-06-16"
 aliases: ["EFF-2026-12-23-06-16"]
 name: "Create and evolve KB Areas automatically"
 created-at: "2026-12-23T11:16:43Z"
-status: active
+status: complete
 summary: "Ingest, curation and the weekly task create and evolve the Area hierarchy without a person's approval, then report what changed."
 governing-specs: ["[[docs/specs/technical/kb-abstraction-layer-and-vault-views|SPEC-0145]]"]
+pull-requests: ["#350"]
+closed-at: "2026-12-23T14:04:33Z"
 ---
 
 # Create and evolve KB Areas automatically
