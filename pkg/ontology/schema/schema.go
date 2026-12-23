@@ -242,6 +242,9 @@ func compileSchema(vaultPath string, authoredFiles []authoredSchemaFile, pathCas
 		}
 	}
 
+	if err := validateDeclaredTypes(doc, schema, names); err != nil {
+		return nil, err
+	}
 	if err := validateRecordBindings(schema); err != nil {
 		return nil, err
 	}
@@ -396,6 +399,15 @@ func optionalIntArg(args map[string]any, key string) (int, bool) {
 }
 
 func stringListArg(v any) ([]string, error) {
+	out, err := verbatimListArg(v)
+	for i := range out {
+		out[i] = filepath.ToSlash(out[i])
+	}
+	return out, err
+}
+
+// verbatimListArg trims entries and drops empty ones, leaving separators as authored.
+func verbatimListArg(v any) ([]string, error) {
 	if v == nil {
 		return nil, nil
 	}
@@ -409,7 +421,7 @@ func stringListArg(v any) ([]string, error) {
 		if !ok {
 			return nil, compileError(nil, "invalid_string_list_entry", "", "", "expected string entry, got %T", item)
 		}
-		s = strings.TrimSpace(filepath.ToSlash(s))
+		s = strings.TrimSpace(s)
 		if s == "" {
 			continue
 		}

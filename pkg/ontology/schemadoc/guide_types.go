@@ -4,6 +4,7 @@ import (
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -21,6 +22,8 @@ type guideType struct {
 	Paths               []string
 	Matches             []string
 	Admission           []*ontoschema.NoteMatcher
+	DeclaredTypes       []string
+	AuthoredType        string // the `type:` value a new note writes, as YAML
 	Fields              []*ontoschema.Field
 	Semantics           ontoschema.SemanticsKind
 	CompanionDocs       []ontoschema.CompanionDocRef
@@ -29,6 +32,15 @@ type guideType struct {
 	SourceMarker        string
 	SourcePaths         []string
 	Record              *ontoschema.RecordSourceBinding
+}
+
+func authoredType(noteType *ontoschema.NoteType) string {
+	name := noteType.AuthoredTypeName()
+	if name == noteType.Name {
+		return name
+	}
+	// Unquoted, YAML reads an alias such as [[Raw Transcript]] or null as another kind of value.
+	return strconv.Quote(name)
 }
 
 func selectTypes(schema *ontoschema.Schema, requested []string) ([]string, []string, error) {
@@ -172,6 +184,8 @@ func guideTypeFromSchema(schema *ontoschema.Schema, name string) *guideType {
 			PropertyCase:        noteType.PropertyCase,
 			Paths:               append([]string(nil), noteType.Paths...),
 			Matches:             append([]string(nil), noteType.Matches...),
+			DeclaredTypes:       noteType.DeclaredTypes,
+			AuthoredType:        authoredType(noteType),
 			Fields:              noteType.Fields,
 			preferredIdentifier: noteType.PreferredIdentifierField(),
 			Semantics:           noteType.Semantics,
@@ -187,6 +201,7 @@ func guideTypeFromSchema(schema *ontoschema.Schema, name string) *guideType {
 	if iface := schema.Interfaces[name]; iface != nil {
 		return &guideType{
 			Name:                iface.Name,
+			AuthoredType:        iface.Name,
 			Description:         iface.Description,
 			Summary:             guidanceSummary(iface.Guidance, iface.Description),
 			Meaning:             guidanceMeaning(iface.Guidance),

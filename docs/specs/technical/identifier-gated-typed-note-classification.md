@@ -3,7 +3,7 @@ type: TechnicalSpec
 summary: "Defines how Rhizome classifies nested typed notes without treating freeform sibling notes as specs, efforts, or plans when the schema requires an identifier."
 id: SPEC-0055
 spec-status: active
-last-updated: 2026-07-11
+last-updated: 2026-12-23
 aliases:
   - SPEC-0055
   - Identifier-gated typed note classification
@@ -30,7 +30,7 @@ Classification therefore has two gates. Explicit `type:` frontmatter remains the
 - adding filename-pattern selectors such as `**/SPEC-*.md`
 - adding path-negation glob support
 - migrating existing freeform `plan.md` / `plan-v2.md` files to typed `Plan` notes
-- changing how declared type mismatch validation works
+- changing how declared type mismatch validation works for a type's own name
 - adding a new warning surface for every untyped note in a typed directory in this slice
 
 ## Requirements
@@ -52,6 +52,19 @@ Classification therefore has two gates. Explicit `type:` frontmatter remains the
 - The implementation should use the existing field-presence logic rather than duplicating frontmatter or inline parsing rules.
 - The implementation should keep the gate local to assessment/candidate resolution so projection, indexing, validation, and GraphQL read paths share the same resolved-type truth.
 - The implementation should leave diagnostic warning design to a follow-on unless validation shows authors have lost necessary feedback.
+
+### Declared type aliases
+
+#### Must
+
+- `@node(declaredTypes: [String!])` MUST list extra frontmatter `type:` values that a file-backed type accepts besides its GraphQL name. Omitting it MUST leave classification unchanged.
+- An alias MUST NOT select a note. It limits resolution to the types whose selectors match the note and that accept the alias.
+- Comparison MUST ignore case, as it does for a type's own name, and MUST NOT normalize punctuation or infer spellings from the GraphQL name.
+- Several types MAY share an alias. When more than one matches a note, the usual selector specificity decides, and a tie MUST report `type_ambiguous` naming only the types that accept the alias.
+- An alias that no matching type accepts MUST report `declared_type_mismatch` naming the types that do accept it, and the selectors MUST then classify the note as they do when a type's own name mismatches. A name that is neither a type nor an alias MUST still report `unknown_declared_type`.
+- Compilation MUST reject an alias that equals another object type's name, ignoring case, aliases on default or embedded types, and aliases on an extension's additional `@node`.
+- The assessment MUST keep the authored spelling. The resolved type, GraphQL roots, and node identity MUST use the GraphQL name, and a note left with no resolved type MUST read as untyped, never as the alias. The authoring guide MUST show the first listed spelling, starting with the type's own name, that the `type:` conditions in the selectors and `@admit` allow.
+- Changing an alias MUST reassess indexed notes on the next sync.
 
 ### Nested spec directories
 
@@ -131,6 +144,21 @@ Classification therefore has two gates. Explicit `type:` frontmatter remains the
 - SPEC-0005 says subdirectories under each spec family are allowed and that `type:` or required identifier presence, not filename precision, determines classification for important typed families. ^SPEC-0055-US3-AC1
 - SPEC-0025 documents required `@identifier` fields as the schema-level switch between path-only classification and identifier-gated classification. ^SPEC-0055-US3-AC2
 - Live schema, starter schema, and bundled ontology example schemas agree on nested globs and the `Plan` type. ^SPEC-0055-US3-AC3
+
+### US4 - Notes that follow another naming convention keep their type spelling
+
+- id:: ^SPEC-0055-US4
+- summary:: A schema lists the external `type:` spellings a type accepts, so immutable notes such as archived `raw-transcript` evidence validate without edits and stay queryable by GraphQL name.
+- status:: satisfied
+
+#### Acceptance Criteria
+
+- A note whose `type:` is a listed alias of its one selector-matched type resolves to that type with no issue and keeps its spelling. ^SPEC-0055-US4-AC1
+- The type's own name still resolves in any case, and a schema without aliases classifies as before. ^SPEC-0055-US4-AC2
+- An unlisted spelling, including one that differs only in punctuation, reports `unknown_declared_type`. ^SPEC-0055-US4-AC3
+- A listed alias on a note that no accepting type's selectors match reports `declared_type_mismatch`. ^SPEC-0055-US4-AC4
+- A shared alias resolves by selectors and specificity, and an unresolved tie reports `type_ambiguous` with the accepting types. An alias equal to another type's name fails compilation. ^SPEC-0055-US4-AC5
+- Adding an alias to the schema clears the stored finding on the next sync without touching the note. ^SPEC-0055-US4-AC6
 
 ## Open Questions
 

@@ -2,9 +2,9 @@
 # runs update files nobody edited and ask about files someone did. Commit it.
 version: 1
 writtenBy:
-  version: v0.60.0
+  version: v0.61.0
   channel: dev
-  commit: e26ce6819
+  commit: b50b04555
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -49,7 +49,7 @@ written:
   .agents/skills/rhizome/references/installation-and-integration.md: ffb2d48d29d49719
   .agents/skills/rhizome/references/markdown-mutations.md: 5ccfad689d31c368
   .agents/skills/rhizome/references/onboarding.md: 6bd3a892014e1ef2
-  .agents/skills/rhizome/references/ontology-authoring.md: d4f6ab0e9521f51b
+  .agents/skills/rhizome/references/ontology-authoring.md: 070db19f9a904672
   .agents/skills/rhizome/references/ontology-usage.md: b2696e65f6392353
   .agents/skills/rhizome/references/reports-and-health.md: 47849fa37df2132c
   .agents/skills/rhizome/references/search-and-code-evidence.md: bc08f1fad49adf39
@@ -106,7 +106,7 @@ written:
   .claude/skills/rhizome/references/installation-and-integration.md: ffb2d48d29d49719
   .claude/skills/rhizome/references/markdown-mutations.md: 5ccfad689d31c368
   .claude/skills/rhizome/references/onboarding.md: 6bd3a892014e1ef2
-  .claude/skills/rhizome/references/ontology-authoring.md: d4f6ab0e9521f51b
+  .claude/skills/rhizome/references/ontology-authoring.md: 070db19f9a904672
   .claude/skills/rhizome/references/ontology-usage.md: b2696e65f6392353
   .claude/skills/rhizome/references/reports-and-health.md: 47849fa37df2132c
   .claude/skills/rhizome/references/search-and-code-evidence.md: bc08f1fad49adf39

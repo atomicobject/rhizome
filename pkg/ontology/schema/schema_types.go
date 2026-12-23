@@ -246,6 +246,9 @@ type NoteType struct {
 
 	AdmissionMatchers []*NoteMatcher
 
+	// DeclaredTypes are the extra frontmatter `type:` spellings this type accepts.
+	DeclaredTypes []string
+
 	// Preview is set on section-role types that declare @preview. Note-role
 	// types reject @preview at compile time — it only makes sense inside
 	// repeated, collapsible section cards.

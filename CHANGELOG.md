@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Boards in the Knowledge Base's Explore scrolls like a page. A board fills the window's width and scrolls down, stays centred when the window is wider, and scrolls sideways only when you zoom in past the window. Resizing the window no longer leaves a column cut off at the edge.
+- Ontology types can accept other frontmatter `type:` spellings with `@node(declaredTypes: ["raw-transcript"])`, so notes that follow another naming convention validate without being rewritten. The type's selectors must still match, and queries keep the GraphQL name.
 
 ## [v0.61.0] - 2026-12-22
 

@@ -49,6 +49,8 @@ Generated views derive a type profile from schema metadata, not field names: the
 
 Use the default canonical authored property naming unless the live schema says otherwise. Add alternate property spellings only as explicit migration or compatibility inputs, never as an unexamined second contract.
 
+When existing notes declare a `type:` that is not a valid or matching GraphQL name, such as `raw-transcript`, and must keep it, list that spelling on the type: `@node(matches: ["sources/_raw AND type:raw-transcript"], declaredTypes: ["raw-transcript"])`. The selectors must still match the note, case is ignored, punctuation is not, and queries keep the GraphQL name. Two types may share a spelling when their selectors tell the notes apart; otherwise validation reports `type_ambiguous`. Use it for conventions you do not control or evidence you must not edit. When a selector or `@admit` tests `type:`, as here, new notes may need that spelling too. Write the `type:` the authoring guide shows. Put `declaredTypes` in the `@node` where the type is defined, not on an `extend type`. Do not add spellings to a type a starter owns: its scripts, and the protection of finished efforts, read the authored `type:` text.
+
 ## Identifier strategy migration
 
 A user can request the complete workflow in plain language, for example: "Migrate the selected type's identifiers to its approved strategy. Show the plan before applying it. Do not hand-edit identifiers or references."

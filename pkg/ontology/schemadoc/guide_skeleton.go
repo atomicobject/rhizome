@@ -49,7 +49,7 @@ func skeletonWithID(schema *ontoschema.Schema, noteType *guideType, suggestedID 
 	var b strings.Builder
 	b.WriteString("---\n")
 	b.WriteString("type: ")
-	b.WriteString(noteType.Name)
+	b.WriteString(noteType.AuthoredType)
 	b.WriteByte('\n')
 	fields := authoredGuideTypeFields(noteType)
 	orderedFields := append(fields.required, fields.optional...)
