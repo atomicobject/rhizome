@@ -1,7 +1,7 @@
 // A read the index cannot answer yet is held, not failed: it runs again when the
 // index publishes, and slowly by itself in case that event was missed. While it
 // waits, `useQueriesHeld` and `useReadHeld` let a page say so.
-import type { QueryCache, QueryClient, QueryPersister } from "@tanstack/react-query";
+import type { Query, QueryCache, QueryClient, QueryPersister } from "@tanstack/react-query";
 import { useCallback, useSyncExternalStore } from "react";
 
 import { ApiError, getStatus } from "../api/client";
@@ -28,6 +28,12 @@ let releases = 0;
 
 /** The key a note pane's reads are held under. */
 export const NOTE_READ = "note";
+
+/**
+ * The key a view's direct reads, such as the kit's `graphql()`, are held under.
+ * They often run inside a query, which then waits without being refused itself.
+ */
+export const DIRECT_READ = "direct";
 
 /** Run every held read again now. */
 export function releaseIndexHolds() {
@@ -179,12 +185,22 @@ export async function holdIndexRead<T>(
   }
 }
 
-const holdQuery: QueryPersister = (queryFn, context, query) =>
-  holdIndexRead(
+const holdQuery: QueryPersister = (queryFn, context, query) => {
+  const shown = query.getObserversCount() > 0;
+
+  return holdIndexRead(
     () => queryFn(context),
     query.queryHash,
-    () => context.signal,
+    () => {
+      // React Query lets a read that ignores its signal finish after its page
+      // goes away. A held one would run again for nobody.
+      if (shown && query.getObserversCount() === 0)
+        void query.cancel({ revert: true }).catch(() => undefined);
+
+      return context.signal;
+    },
   );
+};
 
 /** `meta` for a query beside the page's own content, such as a cell's choices, which never covers it. */
 export const BESIDE_PAGE = { indexingPage: null };
@@ -232,21 +248,26 @@ export function useQueriesHeld(cache: QueryCache, page?: string) {
     [cache],
   );
 
+  const waits = (query: Query) =>
+    query.observers.some((observer) => {
+      const { enabled, meta } = observer.options;
+
+      return (
+        (page === undefined ? meta?.indexingPage !== null : meta?.indexingPage === page) &&
+        (isCallable(enabled) ? enabled(query) : enabled) !== false &&
+        observer.getCurrentResult().data === undefined
+      );
+    });
+
   const anyWaiting = () => {
+    // A direct read does not say which query it runs in, so any still reading counts.
+    if (held.has(DIRECT_READ))
+      return cache.getAll().some((query) => query.state.fetchStatus === "fetching" && waits(query));
+
     for (const hash of held.keys()) {
       const query = cache.get(hash);
 
-      const waits = query?.observers.some((observer) => {
-        const { enabled, meta } = observer.options;
-
-        return (
-          (page === undefined ? meta?.indexingPage !== null : meta?.indexingPage === page) &&
-          (isCallable(enabled) ? enabled(query) : enabled) !== false &&
-          observer.getCurrentResult().data === undefined
-        );
-      });
-
-      if (waits) return true;
+      if (query && waits(query)) return true;
     }
 
     return false;

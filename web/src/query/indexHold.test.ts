@@ -124,6 +124,29 @@ describe("a query the index cannot answer yet", () => {
     expect(client.getQueryState(["read"])?.fetchStatus).toBe("idle");
   });
 
+  it("stops when its last observer left before the refusal arrived", async () => {
+    let refuse = () => {};
+
+    const read = vi.fn(
+      () =>
+        new Promise((_, reject) => {
+          refuse = () => reject(refused());
+        }),
+    );
+
+    const client = holdIndexQueries(new QueryClient());
+    const observer = new QueryObserver(client, { queryKey: ["read"], queryFn: read });
+    const stop = observer.subscribe(() => undefined);
+    await settle();
+    stop();
+    refuse();
+    await settle();
+    observeIndexEvent({ event: "index.changed" });
+    await vi.advanceTimersByTimeAsync(3 * HOLD_POLL_MS);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(client.getQueryState(["read"])?.fetchStatus).toBe("idle");
+  });
+
   it("holds an infinite query's pages too", async () => {
     const client = holdIndexQueries(new QueryClient());
     const read = vi.fn().mockRejectedValueOnce(refused()).mockResolvedValue("page");

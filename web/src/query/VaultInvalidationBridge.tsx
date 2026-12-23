@@ -1,4 +1,9 @@
-import { useQueryClient, type Query, type QueryKey } from "@tanstack/react-query";
+import {
+  useQueryClient,
+  type Query,
+  type QueryFilters,
+  type QueryKey,
+} from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import { getPublicEventsUrl } from "../api/client";
@@ -92,6 +97,24 @@ export function VaultInvalidationBridge() {
       predicate: (query: Query) => !isValidationSnapshotQuery(query),
     };
 
+    // A first read still in flight has no data, so invalidating joins it
+    // instead of starting a new read. Its answer may predate the event, so
+    // read it again once it settles.
+    const rereadFirstReads = (filters: QueryFilters) => {
+      for (const query of cache.findAll({ ...filters, fetchStatus: "fetching" })) {
+        if (query.state.data !== undefined) continue;
+
+        const refetch = () =>
+          queryClient.invalidateQueries(
+            { queryKey: query.queryKey, exact: true },
+            // Two events during one read share the replacement read.
+            { cancelRefetch: false },
+          );
+
+        void query.promise?.then(refetch, refetch);
+      }
+    };
+
     const statusQuery = { queryKey: queryKeys.status() };
 
     const run = (command: Command) => {
@@ -103,6 +126,7 @@ export function VaultInvalidationBridge() {
           void cancelLinkTargetReads();
           void cancelRecentReads();
           trackRefresh(cache, [indexQueries]);
+          rereadFirstReads(indexQueries);
           void queryClient.invalidateQueries(indexQueries);
           break;
         case "refetchValidation":
@@ -124,22 +148,7 @@ export function VaultInvalidationBridge() {
           void cancelRecentReads();
           trackRefresh(cache, [{ queryKey: queryKeys.all }]);
 
-          // A first read still in flight has no data, so invalidating joins it
-          // instead of starting a new read. Its answer may predate the outage,
-          // so read it again once it settles.
-          for (const query of cache.findAll({ queryKey: queryKeys.all, fetchStatus: "fetching" })) {
-            if (query.state.data !== undefined) continue;
-
-            const refetch = () =>
-              queryClient.invalidateQueries(
-                { queryKey: query.queryKey, exact: true },
-                // Two reconnects during one read share the replacement read.
-                { cancelRefetch: false },
-              );
-
-            void query.promise?.then(refetch, refetch);
-          }
-
+          rereadFirstReads({ queryKey: queryKeys.all });
           void queryClient.invalidateQueries({ queryKey: queryKeys.all });
           announce({ event: STREAM_RECONNECTED_EVENT });
           break;

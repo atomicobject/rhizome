@@ -34,6 +34,14 @@ func withWaitPreference(r *http.Request) *http.Request {
 	return r
 }
 
+// preferredWait returns the wait the client asked for, up to limit.
+func preferredWait(ctx context.Context, limit time.Duration) time.Duration {
+	if preferred, ok := ctx.Value(waitPreferenceKey{}).(time.Duration); ok {
+		return min(limit, preferred)
+	}
+	return limit
+}
+
 var errIndexInitializing = errors.New("index is initializing")
 
 // EnableIndexGate marks this runtime as one that expects to gate
@@ -221,10 +229,7 @@ func waitGate(ctx context.Context, timeout time.Duration, gated bool, ch <-chan 
 			return ctx.Err()
 		}
 	}
-	if preferred, ok := ctx.Value(waitPreferenceKey{}).(time.Duration); ok {
-		timeout = min(timeout, preferred)
-	}
-	timeoutCtx, cancel := context.WithTimeout(ctx, timeout)
+	timeoutCtx, cancel := context.WithTimeout(ctx, preferredWait(ctx, timeout))
 	defer cancel()
 	select {
 	case <-ch:

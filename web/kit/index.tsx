@@ -17,6 +17,7 @@ import { recordResponse, shareResponse } from "./coverage";
 import { frameGeneration } from "./generation";
 import type { OntologyEditOp, ViewExecuteRequest, ViewExecuteResponse } from "../src/api/types";
 import { remapCommittedEditOps } from "../src/components/editing/editSessionState";
+import { DIRECT_READ, holdIndexRead } from "../src/query/indexHold";
 import { postPhase, reportPhasesToHost } from "./experienceFrame";
 import { startView, type ViewConfig, type ViewModule } from "./startView";
 import { postToHost } from "./navigation";
@@ -219,9 +220,16 @@ export {
   type TypedRootCoverage,
 } from "./coverage";
 
-/** Run a read-only GraphQL query against the vault. Throws on GraphQL errors. */
+/**
+ * Run a read-only GraphQL query against the vault. Throws on GraphQL errors.
+ * Waits while the index cannot answer it yet.
+ */
 export function graphql<TData>(query: string, variables?: JsonObject): Promise<TData> {
-  return readGraphQL<TData>(query, variables, null);
+  return holdIndexRead(
+    () => readGraphQL<TData>(query, variables, null),
+    DIRECT_READ,
+    () => undefined,
+  );
 }
 
 /** A GraphQL error, as `useGraphQL` reports in `partialErrors`. */
@@ -442,9 +450,16 @@ function useFieldEditMutation<Input>(
   };
 }
 
-/** Execute an existing native view definition through Rhizome's shared row executor. */
+/**
+ * Execute an existing native view definition through Rhizome's shared row
+ * executor. Waits while the index cannot answer it yet.
+ */
 export function executeView(id: string, request: ViewExecuteRequest = {}) {
-  return readViewRows(id, request, null);
+  return holdIndexRead(
+    () => readViewRows(id, request, null),
+    DIRECT_READ,
+    () => undefined,
+  );
 }
 
 // View rows name their generation in a header and follow the same rule as GraphQL reads.

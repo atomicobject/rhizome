@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "../src/api/client";
 import { isString } from "../src/api/parse";
+import { observeIndexEvent } from "../src/query/indexHold";
 import { graphQLRequestBody, jsonReply, withFakeFetch } from "../src/test/fakeFetch";
 import { inspectResponseValidationGeneration } from "./coverage";
 import { responseGeneration, responseValidationGeneration, truncation } from "./index";
@@ -187,6 +189,27 @@ describe("readNodes", () => {
       value: undefined,
       conflict: true,
     });
+    frameGeneration.stop();
+  });
+
+  it("waits for the index, reading only the refused batch again", async () => {
+    let call = 0;
+
+    serve(() => {
+      call += 1;
+
+      if (call === 2)
+        throw new ApiError("not now", { status: 503, url: "/read", code: "INDEX_INITIALIZING" });
+
+      return "G7";
+    });
+    http.on("GET", "/api/v1/status", () => jsonReply({}));
+    const reading = readNodes<{ path: string }>(refs(201), "... on Note { path }");
+    await vi.waitFor(() => expect(call).toBe(2));
+    observeIndexEvent({ event: "index.changed" });
+
+    expect((await reading).nodes).toHaveLength(201);
+    expect(call).toBe(3);
     frameGeneration.stop();
   });
 });

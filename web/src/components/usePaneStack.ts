@@ -348,6 +348,8 @@ function usePaneStackRunner(
               void runner.dispatch({ type: "nodeChanged", ref });
         }
 
+        if (event.event === "schema.invalidated") void runner.dispatch({ type: "schemaPublished" });
+
         if (event.event !== "node.changed") return;
         const data = decodeJson(event.data, isJsonObject)?.data;
 

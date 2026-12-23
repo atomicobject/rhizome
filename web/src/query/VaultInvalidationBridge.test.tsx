@@ -337,6 +337,44 @@ describe("VaultInvalidationBridge", () => {
   });
 });
 
+it("reads a view again when the index publishes during its first read", async () => {
+  FakeEventSource.instances.length = 0;
+  vi.stubGlobal("EventSource", FakeEventSource);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const answers: ((rows: string) => void)[] = [];
+
+  function View() {
+    const { data } = useQuery({
+      queryKey: [...queryKeys.all, "view", "plans"],
+      queryFn: () => new Promise<string>((resolve) => answers.push(resolve)),
+    });
+
+    return <div>{data ?? "loading"}</div>;
+  }
+
+  const view = render(
+    <QueryClientProvider client={client}>
+      <VaultInvalidationBridge />
+      <View />
+    </QueryClientProvider>,
+  );
+
+  try {
+    await waitFor(() => expect(answers).toHaveLength(1));
+
+    act(() => FakeEventSource.instances[0].emit("", "schema.invalidated"));
+    await act(async () => answers[0]("previous rows"));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => answers[1]("published rows"));
+    await waitFor(() => expect(view.container).toHaveTextContent("published rows"));
+    expect(answers).toHaveLength(2);
+  } finally {
+    view.unmount();
+    client.clear();
+    vi.unstubAllGlobals();
+  }
+});
+
 describe("validation snapshot pagination", () => {
   beforeEach(() => {
     FakeEventSource.instances.length = 0;

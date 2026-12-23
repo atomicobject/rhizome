@@ -94,6 +94,27 @@ describe("pane request lifecycle", () => {
     },
   );
 
+  it("reads a shown note again when the index publishes another schema", async () => {
+    const ref = { notePath: "notes/foo.md", kind: "NOTE" };
+    let type = "Plan";
+    http.onGraphQL("PublicNodeDetail", () => {
+      const reply = nodeDetailReply(ref);
+
+      if (!reply.data?.node) throw new Error("missing fixture node");
+      reply.data.node.resolvedType = type;
+
+      return jsonReply(reply);
+    });
+    const { result } = renderHook(() => usePaneStack());
+    const shownType = () => result.current.paneStack[0]?.workspace?.node.resolvedType;
+    await act(() => result.current.openRootPane(ref.notePath));
+    expect(shownType()).toBe("Plan");
+    type = "Research";
+    act(() => publishVaultEvent({ event: "schema.invalidated" }));
+    expect(shownType()).toBe("Plan");
+    await waitFor(() => expect(shownType()).toBe("Research"));
+  });
+
   it("replaces an initial read still pending when committed metadata arrives", async () => {
     const ref = { notePath: "notes/foo.md", kind: "NOTE" };
     const initial = deferredReply<NodeDetailReply>();

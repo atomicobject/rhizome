@@ -417,6 +417,22 @@ func TestSelectedNoteAddedDuringARewriteWaits(t *testing.T) {
 	requireIndexInitializing(t, postRead(t, srv, "/api/v1/graphql", map[string]any{"query": `{ node(ref: "specs/100-demo/late.md") { __typename path } }`}))
 }
 
+// Without a rewrite, the client's own wait bounds how long an unindexed note
+// holds the request.
+func TestSelectedNoteHonorsTheRequestedWait(t *testing.T) {
+	srv, fixture := newGraphQLReadCacheServer(t)
+	require.NoError(t, os.WriteFile(filepath.Join(fixture.root, "specs/100-demo/late.md"), []byte("# Late\n"), 0o644))
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	req := newApplicationRequest(http.MethodPost, "/api/v1/graphql", strings.NewReader(`{"query":"{ node(ref: \"specs/100-demo/late.md\") { __typename path } }"}`)).WithContext(ctx)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Prefer", "wait=1")
+	res := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(res, req)
+	requireIndexInitializing(t, res)
+	require.NoError(t, ctx.Err(), "the request ended by itself")
+}
+
 func TestAnswerRunsAgainWhenThePublishedSchemaMoves(t *testing.T) {
 	srv, fixture := newGraphQLReadCacheServer(t)
 	moveQueryFixturePlan(t, fixture)

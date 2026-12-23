@@ -332,7 +332,11 @@ func (s *Server) admitQuery(ctx context.Context, prepare prepareQuery, currentOn
 		}
 		// A note edited or added since the previous publication has no rows for
 		// it until the rewrite ends.
-		if admitted.admission == admitPrevious && time.Since(started) >= queryPublicationWait {
+		wait := preferredWait(ctx, indexGateTimeout)
+		if admitted.admission == admitPrevious {
+			wait = min(wait, queryPublicationWait)
+		}
+		if time.Since(started) >= wait {
 			return admittedQuery{}, fmt.Errorf("%w: a selected note is not published", errIndexInitializing)
 		}
 		select {

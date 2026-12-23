@@ -89,15 +89,30 @@ An index rewrite never leaves a page silently loading.
 
 ## Actual Delivered
 
-Nothing yet.
+- A documentation-only schema edit causes no ontology rewrite. Guides and descriptions still show the new wording at once.
+- GraphQL, query recipes and configured views answer from the previous index during a rewrite, after a restart, and while the schema file has an error. A read that needs something only the new schema has waits.
+- A page, section or view that must wait shows "Indexing your notes" with the step, counts and elapsed time, and fills in without a reload. A failed index shows a plain sentence, the error under Details, and Retry. Work that blocks nothing shows only in the toolbar.
+- The desktop install check no longer reports a mismatch when an app override's image appears after the first probe.
+
+Type lists, the summary, the atlas, graphs and the view catalog still read the schema on disk.
 
 ## Execution Notes
 
 - 2026-12-23T16:53:21Z: Drew asked for a modal indexing display with live updates when queries cannot be served, and for indexing in the background when an existing index is close enough.
+- 2026-12-23: Drew reviewed screenshots of the display and approved it with three changes: a title that says why the page waits, no repeated message behind the card on a first index, and a plain sentence before the raw error.
+- 2026-12-23: Replayed the incident on a disposable Knowledge Base vault with 4,180 generated notes, using the `main` build and this one. A documentation edit to `areas.graphql` made the `main` build hold an Area query for 10.14 seconds and answer 503. This build answered all 119 reads, the slowest in 0.10 seconds. A new field made `main` hold a read for 8.13 seconds; this build answered 123 reads, the slowest in 0.06 seconds, and answered a query for the new field 6.1 seconds after the edit.
+- 2026-12-23: In Chromium on the same vault, Explore showed the display on a first index and filled in without a reload. During later rewrites it stayed on screen, including after a reload partway through.
+
+## Review Ledger
+
+| Round | Reviewer | Head | Verdict | Findings and resolution |
+| --- | --- | --- | --- | --- |
+| 1 | Codex GPT-6.3 Astra (high) | `8e505d90a` | `CHANGES` | Batches 1 and 2 only. Five findings, all fixed: an edit overlay built with an older schema, new field names in filter and group arguments failing instead of waiting, a stale schema save replacing a rebuild's, an empty edit session reading the previous index, and a description reading exactly `"extend"`. |
+| 2 | Codex GPT-6.3 Astra (high) | `0b2e55e7b` | `CHANGES` | Round 1 fixes confirmed. Five findings fixed: an open note kept its old type after publication, a first read that crossed a publication kept old rows, an unindexed note ignored the client's requested wait, a short run seen through status never cleared, and a view closed early kept retrying. One nit declined: the finder shows "Searching…" rather than progress on a first index, while the toolbar shows it. |
 
 ## Deviations
 
-None.
+Reviews ran on Astra 6.3 in place of the Sol loop, following Drew's earlier direction ("astra for review not sol").
 
 ## Closure Checklist
 
@@ -109,7 +124,10 @@ None.
 ## Compounding Follow-ups
 
 - Find why `intel.apply_ontology_delta` took 1.4 to 36 seconds for about 77,000 rows on one machine in one day.
+- Show index progress in the finder during a first index.
+- The sidebar's file list says "Loading files…" during a first index.
+- Two end-to-end tests fail now and then on `main` too: `shell-polish.spec.ts:68` and `areas.spec.ts:378`.
 
 ## Status
 
-Active. Next: batches 1 and 3.
+Active. All batches are merged. Final gates and review are running.

@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ApiError } from "../src/api/client";
 import { VAULT_EVENT_MESSAGE } from "../src/lib/customViewMessages";
 import { jsonReply, withFakeFetch, type JsonObject } from "../src/test/fakeFetch";
+import { executeView, graphql } from "./index";
 import { startView, type ViewConfig, type ViewModule } from "./startView";
 
 const http = withFakeFetch();
@@ -173,7 +174,12 @@ it("shows why a view with an invalid invocation could not start", async () => {
   expect(reload).toHaveBeenCalledTimes(1);
 });
 
-it("covers a hosted view inside its frame until the index answers its query", async () => {
+it.each([
+  ["query", (read: () => Promise<string>) => read],
+  // A view may call the kit's one-shot reads from its own query.
+  ["graphql() call", () => async () => (await graphql<{ specs: string }>("{ specs }")).specs],
+  ["executeView() call", () => async () => (await executeView("specs")).rows[0].title ?? ""],
+])("covers a hosted view until the index answers its %s", async (_, queryFnOf) => {
   const post = (event: string, data: JsonObject) =>
     act(async () => {
       window.dispatchEvent(
@@ -188,15 +194,26 @@ it("covers a hosted view inside its frame until the index answers its query", as
   let ready = false;
   http.on("GET", "/api/v1/status", () => jsonReply({}));
 
-  const read = async () => {
+  http.on("POST", "/api/v1/views/specs/execute", () =>
+    ready
+      ? jsonReply({ rows: [{ nodeId: "specs", title: "42 specs" }] })
+      : jsonReply({ code: "INDEX_INITIALIZING", error: "index is initializing" }, 503),
+  );
+  http.on("POST", "/api/v1/graphql", () =>
+    ready
+      ? jsonReply({ data: { specs: "42 specs" } })
+      : jsonReply({ code: "INDEX_INITIALIZING", error: "index is initializing" }, 503),
+  );
+
+  const queryFn = queryFnOf(async () => {
     if (!ready)
       throw new ApiError("not now", { status: 503, url: "/read", code: "INDEX_INITIALIZING" });
 
     return "42 specs";
-  };
+  });
 
   function Specs() {
-    return <p>{useQuery({ queryKey: ["specs"], queryFn: read }).data ?? "loading"}</p>;
+    return <p>{useQuery({ queryKey: ["specs"], queryFn }).data ?? "loading"}</p>;
   }
 
   await start(async () => ({ default: Specs }));

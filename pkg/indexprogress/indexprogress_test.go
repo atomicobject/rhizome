@@ -188,6 +188,20 @@ func TestTrackerStaysQuietForShortRunsButReportsTheirFailure(t *testing.T) {
 	})
 }
 
+func TestShortRunSeenThroughStatusPublishesItsEnd(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var sent []Snapshot
+		tracker := NewTracker(func(snapshot Snapshot) { sent = append(sent, snapshot) })
+		_, end := tracker.Begin(t.Context())
+		require.Equal(t, StateRunning, tracker.Snapshot().State)
+		end(nil)
+		time.Sleep(PublishInterval)
+		synctest.Wait()
+		require.Len(t, sent, 1)
+		require.Equal(t, StateIdle, sent[0].State)
+	})
+}
+
 func TestProgressWithoutARunDoesNothing(t *testing.T) {
 	ctx := t.Context()
 	require.False(t, Tracked(ctx))

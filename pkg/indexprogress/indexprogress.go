@@ -120,7 +120,12 @@ func (t *Tracker) Snapshot() Snapshot {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.snapshotLocked()
+	snapshot := t.snapshotLocked()
+	if snapshot.State == StateRunning {
+		// This reader must hear when the run ends, even a short one.
+		t.published = StateRunning
+	}
+	return snapshot
 }
 
 func (t *Tracker) snapshotLocked() Snapshot {

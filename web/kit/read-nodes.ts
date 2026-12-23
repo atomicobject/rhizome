@@ -2,6 +2,7 @@
 // and by default only the first 50, so a scope larger than one batch needs
 // several reads with `first` set. readNodes does that and merges the answers.
 import { queryPublicGraphQLOperation } from "../src/api/client";
+import { DIRECT_READ, holdIndexRead } from "../src/query/indexHold";
 import type { PublicGraphQLError } from "../src/api/publicGraphQLTypes";
 import { recordResponse, stampGeneration, type Truncation } from "./coverage";
 import { frameGeneration } from "./generation";
@@ -56,7 +57,7 @@ export async function readNodes<TNode>(
 
   const query = batchQuery(selection);
 
-  const read = (batch: string[]) =>
+  const readBatch = (batch: string[]) =>
     frameGeneration.read(async () => {
       const response = await queryPublicGraphQLOperation<BatchData<TNode>>(
         query,
@@ -71,6 +72,13 @@ export async function readNodes<TNode>(
         validationGeneration: response.extensions?.validationGeneration,
       };
     }, options.signal);
+
+  const read = (batch: string[]) =>
+    holdIndexRead(
+      () => readBatch(batch),
+      DIRECT_READ,
+      () => options.signal,
+    );
 
   let responses = await Promise.all(batches.map(read));
   // No refs means no batches, and an empty, complete result with no generation.
