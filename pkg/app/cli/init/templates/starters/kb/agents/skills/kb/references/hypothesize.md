@@ -103,8 +103,8 @@ query OptionArena {
 
 ## 4. Graduate Cleanly to a Decision
 
-Once falsifier checks have run and high/critical tensions are resolved (via `predicate: resolves`) or explicitly accepted by humans:
+Require evidence that an authorized person actually chose the option. Passing checks or resolving tensions alone cannot make that choice. Once falsifier checks have run and high/critical tensions are resolved (via `predicate: resolves`) or explicitly accepted by humans:
 
-1. Record a `KbClaim` with `kind: "decision"`, `predicate: "chooses"`, `optionGroup`, `subjects: [<chosen-option>]`, `objects: [<rejected-options>]`, `decidedOn`, `deciders`, `reopeningCondition`, and `evidence` citing the decisive sources and passing `KbCheck`s.
+1. Record a `KbClaim` with `kind: "decision"`, `predicate: "chooses"`, `optionGroup`, `subjects: [<chosen-option>]`, `evidence` citing the decisive sources and passing `KbCheck`s. Include rejected options in `objects` only if ruled out. Supply `decidedOn`, `deciders` and `reopeningCondition` only as supported. Disclose missing decision metadata as in `references/ingest.md` §2.
 2. Optionally record `predicate: "rejects"` claims for ruled-out options with their falsifying evidence so future readers do not re-litigate closed paths.
 3. Update the chosen `KbItem(kind: "option")` `status` from `proposed` to `chosen` (and rejected options to `rejected`) via `kb-graph.mjs apply`.

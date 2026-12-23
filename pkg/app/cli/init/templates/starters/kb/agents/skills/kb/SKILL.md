@@ -50,6 +50,11 @@ Cite each raw path and line. A YAML path and record ID are sufficient. Stop when
 6. **Non-destructive lifecycle.** Never silently overwrite or delete disputed claims or historical decisions. Use `kb-graph.mjs supersede` to preserve lineage (`status: superseded` + `predicate: supersedes`) and `predicate: resolves` to close tensions with evidence.
 7. **Answer from the graph.** With Rhizome, query `kbItem` and `kbClaim` for every KB answer (`references/inquire.md` §1). In standalone fallback, query the same model records and state the limitation. Markdown or grep alone misses decisions, tensions, steps and actors. Follow the relevant links and check for challenges or replacements before treating a claim as current.
 
+## Before writing
+
+- **Concept authority.** Change a Concept note only when the user explicitly requests that edit or approves a specific proposal. A general ingest or curation request, ambiguous permission or agreement in a source leaves Concept files unchanged. Continue filing evidence under confirmed existing meanings. Return proposed edits separately (`references/concepts.md`).
+- **Evidence for each field.** Read each proposed owner, status, date, relationship and check method in isolation. Could you support that exact value from the cited evidence? A qualifier in prose cannot weaken a definite field. Omit unsupported optional values. If a required value is unknown, preserve the supported fact as an Assertion and the gap as an open question instead of guessing.
+
 ## Execution Modes: Rhizome-First vs Standalone Fallback
 
 - **Rhizome-first:** Use the focused inquiry above when it fits. No setup, validation or full audit is needed for a healthy index. Normal indexing discovers `model/**/*.yaml` and `products/*/model/**/*.yaml`. Use the `rhizome` skill for unfamiliar mechanics, stale indexes, multi-turn sessions, link-safe moves or custom experiences.
@@ -71,6 +76,7 @@ For other goals, load the matching reference.
 | Recommend what to do next in this KB (read-only) | `references/next.md` |
 | Ingest a transcript, interview, export, document or inbox. Include parallel extraction where available, evidence-backed curation, and immediate Area creation, restructuring and summary refresh in the same run | `references/ingest.md` |
 | Author or update `KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck` | `references/model.md` |
+| Review Concept boundaries, consolidate synonyms or split a conflated term | `references/curate.md` and `references/concepts.md` |
 | Compare competing options, falsifiers, and open tensions before deciding | `references/hypothesize.md` |
 | Steer execution ("steer our next slice"): capture/resolve risks, frame opportunities, pick a definition strategy, or draft human-curated escalations | `references/steer.md` |
 | Extend the ontology (Tier 1 zero-SDL / Tier 2 10-line SDL) or progressive-disclosure UX | `references/extend.md` |

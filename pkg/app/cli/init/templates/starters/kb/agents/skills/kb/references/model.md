@@ -17,6 +17,10 @@ All 6 types live in top-level arrays inside any `model/**/*.yaml` file (`items`,
 
 Reference targets on polymorphic `KbEndpoint` fields match **either** a Markdown spine note's `$fileStem` (e.g., `intake-interview`, `customer`) **or** any record's logical `kbId` (`id:` field in YAML or frontmatter).
 
+### Keep facts and proposals separate
+
+Model the narrowest supported proposition. If only the goal is agreed, keep the proposed implementation in a separate option or hypothesis. Leave a suggested grader off the agreed check's `graderKind`. A report that two records are linked does not establish a physical foreign key, cardinality or nullability. Verify those details against a schema or code before asserting them. Keep a proposed check distinct from an observed result.
+
 ## 2. Concrete YAML Examples
 
 ### Workflows, Ordered Steps, and Cross-Surface Invariants
@@ -85,7 +89,11 @@ claims:
 
 ### Follow-ups (`kind: follow-up`)
 
-A follow-up is a commitment made in a meeting or thread: a person or team says they will do a concrete thing, or accepts a request (the recipient owns it). Hopes, ideas, and questions nobody takes stay assertions. Keep all follow-ups in one file (`model/delivery/follow-ups.yaml` here):
+A follow-up is a commitment made in a meeting or thread: a person or team says they will do a concrete thing, or accepts a request (the recipient owns it). Hopes, ideas, and questions nobody takes stay assertions.
+
+Require evidence of both acceptance and identity. “Caller B: I’ll verify the import” establishes the action. A likely match from a roster or technical role cannot establish the actor. Keep “Caller B” in provenance, record the action as an Assertion and leave ownership open. Do not create a placeholder actor or put a guessed name in the headline, participants or `owner`. Once a reliable mapping or explicit confirmation identifies the speaker, cite it alongside the commitment and file the follow-up once.
+
+Keep all follow-ups in one file (`model/delivery/follow-ups.yaml` here):
 
 ```yaml
 claims:

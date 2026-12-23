@@ -7,6 +7,7 @@
 - The Knowledge Base starter's `kb` skill answers open-ended questions such as briefings, comparisons, estimates and what-ifs, not only lookups. Agents search from several angles at once, read the original words, and check a draft against the evidence before answering. Open questions take slightly longer and use more tokens than before.
 - The Knowledge Base starter has three read scripts agents can run or combine: `survey.js` searches claims and assertions, `trace.js` follows one record's corrections and checks, and `passages.js` opens the original passages. They keep to the selected products and refuse a client audience.
 - The Knowledge Base starter's read scripts no longer lose the product list in `.kb/config/vault.md` when it holds a comment. Before, one product's reads could return another's records.
+- The Knowledge Base skill now asks before changing a Concept when new evidence suggests a split or a merge. In a single-product team KB, it can check approved changes for lost claims, altered evidence and summaries that need another look.
 
 ## [v0.61.0] - 2026-12-22
 
