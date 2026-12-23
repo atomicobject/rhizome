@@ -3,7 +3,7 @@
  *
  *   {"areas": [{"area": "areas/area-x.md", "title"?, "parent"?: "areas/area-y.md" | null,
  *               "addConcepts"?: [path], "removeConcepts"?: [path], "addDomains"?: [tag],
- *               "removeDomains"?: [tag], "products"?: [slug], "audience"?: "client" | "team"}],
+ *               "removeDomains"?: [tag], "audience"?: "client" | "team"}],
  *    "merge": [{"from": "areas/area-a.md", "into": "areas/area-b.md"}]}
  *
  * The current tree comes from the Area notes on disk, never the index, so a batch right after
@@ -23,12 +23,14 @@ import { assertWritableBySourceOwnership } from './source-ownership.mjs';
 
 const AREA_PATH = /^areas\/.+\.md$/;
 const NEW_STEM = /^area-[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const OP_KEYS = new Set(['area', 'title', 'parent', 'addConcepts', 'removeConcepts', 'addDomains', 'removeDomains', 'products', 'audience']);
+const OP_KEYS = new Set(['area', 'title', 'parent', 'addConcepts', 'removeConcepts', 'addDomains', 'removeDomains', 'audience']);
+/** Fields only a person sets on an Area note. */
+const PERSON_KEYS = new Set(['pin', 'products']);
 const MERGE_KEYS = new Set(['from', 'into']);
 const LISTS = ['concepts', 'domains'];
 /** Frontmatter the Area type defines, plus the note's own `type` and `title`; a merge loses the rest. */
 const AREA_KEYS = new Set(['type', 'id', 'title', 'parent', 'concepts', 'domains', 'products', 'summarizedAt', 'rewrittenAt', 'patches', 'pin', 'audience']);
-const EDITED_KEYS = ['title', 'parent', 'concepts', 'domains', 'products', 'patches'];
+const EDITED_KEYS = ['title', 'parent', 'concepts', 'domains', 'patches'];
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isText = (v) => typeof v === 'string' && v.trim() !== '' && !/[\r\n]/.test(v);
@@ -118,7 +120,7 @@ function render(area, keep = false) {
     const list = (key) => (area[key].length ? [`${key}:`, ...area[key].map((e) => `  - ${JSON.stringify(e.raw)}`)] : []);
     return { ok: true, nextText: ['---', `id: ${posix.basename(area.path, '.md')}`, `title: ${JSON.stringify(area.title)}`,
       ...(area.parent ? [`parent: ${JSON.stringify(conceptLink(area.parent))}`] : []), ...list('concepts'), ...list('domains'),
-      ...(area.products.length ? [`products: ${JSON.stringify(area.products)}`] : []), ...(area.audience === 'team' ? ['audience: team'] : []),
+      ...(area.audience === 'team' ? ['audience: team'] : []),
       '---', '## Summary', '', '## Findings', ''].join('\n') };
   }
   const { file, before } = area;
@@ -141,7 +143,6 @@ function render(area, keep = false) {
     patchTopList(lines, key, file.fm[key], removed, added);
     expected[key] = [...before[key].filter((e) => !removed.has(e.k)).map((e) => e.raw), ...added];
   }
-  if (!sameSet(new Set(area.products), new Set(before.products))) setScalar('products', area.products);
   if (area.patches !== before.patches) setScalar('patches', area.patches);
   return assembleAndVerify(file, lines, expected, EDITED_KEYS);
 }
@@ -220,7 +221,7 @@ export async function planEvolve(root, gql, batch) {
     seen.add(path);
     named.add(path);
     if (mergedAway.has(path)) bad(`${path}: is both edited and merged away in one batch`);
-    for (const key of Object.keys(op)) if (!OP_KEYS.has(key)) bad(key === 'pin' ? `${path}: pin belongs to a person and evolve never sets it` : `${path}: unknown field "${key}"`);
+    for (const key of Object.keys(op)) if (!OP_KEYS.has(key)) bad(PERSON_KEYS.has(key) ? `${path}: ${key} belongs to a person and evolve never sets it` : `${path}: unknown field "${key}"`);
     let area = areas.get(path);
     if (!area) {
       if (idx.byPath.has(path.slice(0, -3).toLowerCase())) { bad(`${path}: exists but is not a readable Area note`); continue; }
@@ -244,7 +245,6 @@ export async function planEvolve(root, gql, batch) {
       else if (!area.file) area.audience = op.audience;
       else if (op.audience !== area.audience) bad(`${path}: audience is ${area.audience}; only a person changes an existing area's audience`);
     }
-    if (op.products !== undefined) { if (Array.isArray(op.products) && op.products.every(isText)) area.products = [...new Set(op.products.map((p) => p.trim()))]; else bad(`${path}: products must be a list of product names`); }
     if (op.parent !== undefined) {
       const parent = op.parent === null ? null : areaRef(op.parent, `${path}: parent`);
       if (parent !== area.parent || area.badParent) Object.assign(area, { parent, parentSet: true, badParent: null });

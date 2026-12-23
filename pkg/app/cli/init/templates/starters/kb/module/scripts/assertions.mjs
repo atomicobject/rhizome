@@ -280,7 +280,7 @@ export function resolveLink(link, fromPath, idx) {
     if (!hits.length && !t.includes('/')) hits = matchStem(idx, t);
   } else {
     const clean = t.replace(/^\/+/, '');
-    hits = clean.startsWith('../') ? matchPath(posix.join(posix.dirname(fromPath), clean))
+    hits = /^\.\.?\//.test(clean) ? matchPath(posix.join(posix.dirname(fromPath), clean))
       : clean.includes('/') ? matchPath(clean) : matchStem(idx, clean);
   }
   return hits.length === 1 ? { status: 'resolved', path: hits[0], candidates: hits }

@@ -9,8 +9,8 @@ An Area note holds **judgment only**: its title, parent, concepts, domain tags, 
 | Change | Who |
 | --- | --- |
 | `## Summary` and `## Findings` text, `summarizedAt`, `rewrittenAt`, `patches` | Agents, only through `areas.mjs apply` |
-| Create, retitle, re-parent, split, or merge areas; change `concepts`, `domains`, or `products` | Agents, only through `areas.mjs evolve` (§3), without asking first. Report every structural change afterward |
-| `pin`, and the `audience` of an existing area | A person. Change these only when asked |
+| Create, retitle, re-parent, split, or merge areas; change `concepts` or `domains` | Agents, only through `areas.mjs evolve` (§3), without asking first. Report every structural change afterward |
+| `pin`, `products`, and the `audience` of an existing area | A person. Change these only when asked |
 
 A person may edit any Area note directly. Treat their structure as a decision: build around it, and undo it only when they ask.
 
@@ -28,7 +28,7 @@ Ingest, curation and the weekly task all run this pass, including on a KB with n
    - **Create** an area when two or more related topics fit no existing area, or one topic is clearly its own region. For a KB with no Areas, group what exists into a few broad regions and grow toward 5 to 6. Two well-supported regions beat six thin ones, and a KB with a single topic needs none yet. A KB without Concepts can build its areas from domain tags alone.
    - **Split** an area by adding child areas and moving its Concepts into them when `proposals` calls it crowded or its topics no longer share one summary. **Merge** siblings that cover the same subject. Never empty an area by moving its topics out: merge it instead.
    - Leave the rest alone. People navigate by this map, so never rename or regroup for wording or symmetry. A topic with three or more claims always needs a home, or the weekly check keeps asking. Leave a thinner one-off unplaced and say so.
-3. Name areas for the subject in the KB's own vocabulary. An area over mostly restricted claims takes `"audience": "team"` when you create it. In a multi-product KB, set `products` on an area whose topics belong to one product. Never put a restricted fact in a title.
+3. Name areas for the subject in the KB's own vocabulary. An area over mostly restricted claims takes `"audience": "team"` when you create it. In a multi-product KB, group topics that belong to one product together and name that product in the title. An area's members come only from its topics, so `products` on an Area never keeps another product's claims out of its text. Never put a restricted fact in a title.
 4. Write the batch to a file outside the repository and apply it:
 
    ```json
@@ -45,7 +45,7 @@ Ingest, curation and the weekly task all run this pass, including on a KB with n
    node .rhizome/modules/kb/scripts/areas.mjs evolve --input <file.json>
    ```
 
-   A path that does not exist creates that area. Fields you leave out stay as they are. The command checks the whole batch before writing, and refuses cycles, unknown Concepts, name collisions, product leaks, merging away an area that is pinned, linked to or holds a person's own notes or fields, client areas over only restricted claims, and any change that would leave a placed topic without a home. Fix what `problems` names and run it again. Rerunning an applied batch changes nothing.
+   A path that does not exist creates that area. Fields you leave out stay as they are. The command checks the whole batch before writing, and refuses cycles, unknown Concepts, name collisions, product leaks, merging away an area that is pinned, linked to or holds a person's own notes or fields, changes to `pin` or `products`, client areas over only restricted claims, and any change that would leave a placed topic without a home. Fix what `problems` names and run it again. Rerunning an applied batch changes nothing.
 5. Run `rzm index`, then refresh the text of every path in the result's `refresh` list, in order (§5 steps 2–5, with `packet --area <path>`). `evolve` marks those areas due for a rewrite, so an interrupted run resumes from the next check.
 
 An Area note looks like this:
@@ -82,7 +82,7 @@ The second form adds kind, confidence, and period breakdowns, related areas, the
 
 The weekly `kb/areas` task (team scope, `every: 7d`) runs `areas.mjs check` for free and only starts an agent when an area's text is due for a refresh or a topic with three or more claims has no area. Its prompt runs §3 and then these steps, which also work by hand:
 
-1. `node .rhizome/modules/kb/scripts/areas.mjs check` prints `{needed, summary, context}` with every area ranked and each signal: citation rot (a failing finding, a hard trigger), missing summary, churn since `summarizedAt` relative to size, `patches` since the last rewrite, unfiled pressure, and sibling overlap, weighted toward top-level areas. Overlap ranks areas but never makes one due by itself.
+1. `node .rhizome/modules/kb/scripts/areas.mjs check` prints `{needed, summary, context}` with every area ranked and each signal: citation rot (a failing finding, a hard trigger), missing summary, churn since `summarizedAt` relative to size, `patches` since the last rewrite, unfiled pressure, and sibling overlap, weighted toward top-level areas. Overlap ranks areas but never makes one due by itself. An area with no current claim its audience can see is never due; the context lists it under `Structure to review` instead.
 2. `node .rhizome/modules/kb/scripts/areas.mjs packet --top 5` emits one bounded packet (under about 4,000 tokens) per area to refresh. Every area with no summary is included regardless of `--top`, which caps only already-summarized areas. The top-level `selected` array is the run's order, **leaves first**, and `packets` follows it. Each packet holds live stats, current text, failing findings, up to 30 member claims (headline, an `excerpt` of the prose, `kind`, `confidence`, `validFrom`, id), child summaries for a parent, and `semanticMisfit` when semantic search works. `--area <path>` packets one area. Restricted claims are left out of `client` packets, and superseded or withdrawn claims out of every packet.
    - `selection` names the rule that chose the claims and `of`, how many candidates there were. A `patch` lists claims created or updated since `summarizedAt` first (marked `changed`), newest first. A `rewrite`, and the rest of a patch, samples round-robin across the area's concepts and domain tags, balancing kinds with a double share for decisions and risks, and puts decisions, risks, and validated claims first, newest first within each.
    - `childrenNote` appears when the area's children were refreshed earlier in the same run: their `summary` in the packet is stale or empty, so use the summaries just applied.

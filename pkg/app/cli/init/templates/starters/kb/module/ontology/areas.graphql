@@ -13,13 +13,13 @@ type Area @node(paths: ["areas/**/*.md"], propertyCase: AS_DEFINED) @display(gro
     @guidance(
       meaning: "The one broader area that contains this area, forming a tree of regions.",
       authoring: "Agents evolve area structure (create, merge, re-parent, concepts, domains) through `areas.mjs evolve`, which validates the whole tree. Set a parent only when this area is a genuine subdivision of it.",
-      agentImplications: "Change `pin`, or an existing area's `audience`, only when a person asks. Rollups count an area's own members plus its descendants' members as distinct records."
+      agentImplications: "Change `pin`, `products`, or an existing area's `audience`, only when a person asks. Rollups count an area's own members plus its descendants' members as distinct records."
     )
   """Concepts whose members belong to this area: assertions that link or are linked by them (SPEC-0135 D1). Frontmatter only; body and findings links never count. Agents change them through `areas.mjs evolve`."""
   concepts: [Concept!] @link(includeBodyLinks: false, includeBacklinks: false)
   """Frontmatter tag names (such as domain/system) whose tagged assertions belong to this area, matched exactly. Agents change them through `areas.mjs evolve`."""
   domains: [String!] @field(source: "domains")
-  """KB authored products; absent and unknown values are preserved without inferred defaults."""
+  """KB authored products; absent and unknown values are preserved without inferred defaults. A label only: it never narrows membership or the text agents write. Changes only at a person's request."""
   products: [String!] @field(source: "products")
   """When the summary and findings text was last written (ISO timestamp). Set by `areas.mjs apply`."""
   summarizedAt: String @field(source: "summarizedAt")

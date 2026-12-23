@@ -366,6 +366,8 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
   }
 
   const truncated = Object.entries(counts).filter(([, r]) => r?.truncated).map(([k]) => k);
+  const live = counts.live && !counts.live.truncated ? liveCounts(counts.live) : null;
+  const citable = (a) => { const n = live.get(a.path) ?? { claims: 0, restricted: 0 }; return n.claims - (a.audience === 'client' ? n.restricted : 0); };
   const related = (p) => {
     const kin = new Set([p, ...tree.ancestors(p), ...tree.descendants(p)]);
     return [...per.get(p).shared].filter(([q]) => !kin.has(q)).sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)).slice(0, 5).map(([path, shared]) => ({ path, shared }));
@@ -380,6 +382,8 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
       children: tree.children.get(a.path), concepts: a.concepts, domains: a.domains, products: a.products ?? [], audience: a.audience, pin: a.pin,
       summary: a.summary, summarizedAt: a.summarizedAt, rewrittenAt: a.rewrittenAt, patches: a.patches,
       members: s.members, direct: s.direct, restricted: s.restricted,
+      // Live claims its audience may see; null when not counted (`readAreaOutline` counts them).
+      citable: live && citable(a),
       kinds: Object.fromEntries(s.kinds), confidence: Object.fromEntries(s.confidence), kindConfidence: s.kindConfidence, periods: Object.fromEntries([...s.periods].sort()),
       risks: counts.riskStatus ? s.risks : (s.kinds.get('risk') ?? 0), decisions: s.kinds.get('decision') ?? 0,
       related: related(a.path),
@@ -449,7 +453,7 @@ export async function resolveTargets(gql, areas) {
 export async function readAreaOutline(gql) {
   const areas = await readAreaNotes(gql);
   if (!areas.length) return { areas, outline: null, ranked: [] };
-  const { query, variables } = groupCountsQuery(outlineCalls(areas), areaVariables(buildTree(areas)));
+  const { query, variables } = groupCountsQuery([...outlineCalls(areas), groupCountsCall('live', [AREA, ...LIVE_KEYS])], areaVariables(buildTree(areas)));
   const [counts, cited, resolved] = await Promise.all([
     gql(query, variables).catch((err) => {
       if (!err.versionSkew && /groupCounts|GroupClassInput/.test(err.message)) throw new Error(`this Rhizome build has no groupCounts area classes (SPEC-0145); update Rhizome (${err.message.split('; ')[0]})`);
@@ -522,7 +526,8 @@ export function badge(area, locale = 'en-US') {
 
 /** Ranks areas for the weekly refresh (US5). Each signal is reported; a failing finding is a
  * hard trigger. Top-level areas weigh more because more people read them. `due` leaves overlap
- * out: a refresh can't lower it, so it would start a paid run every week. */
+ * out: a refresh can't lower it, so it would start a paid run every week. An area with nothing
+ * citable is never due for the same reason. */
 export function scoreAreas(outline) {
   const byPath = new Map(outline.areas.map((a) => [a.path, a]));
   const unfiledShare = outline.total ? outline.unfiled / outline.total : 0;
@@ -540,21 +545,22 @@ export function scoreAreas(outline) {
     const weight = a.depth === 0 ? 1.5 : a.depth === 1 ? 1.2 : 1;
     const stale = (signals.rot ? 10 : 0) + weight * (2 * signals.missing + 3 * signals.churn + 0.25 * signals.patches + 0.5 * signals.unfiled);
     const round = (n) => Math.round(n * 100) / 100;
-    return { path: a.path, title: a.title, depth: a.depth, score: round(stale + weight * overlap), due: round(stale) >= SCORE_THRESHOLD, hard: signals.rot > 0, weight, signals };
+    return { path: a.path, title: a.title, depth: a.depth, score: round(stale + weight * overlap), due: a.citable !== 0 && round(stale) >= SCORE_THRESHOLD, hard: signals.rot > 0, weight, signals };
   }).sort((x, y) => y.score - x.score || (x.path < y.path ? -1 : 1));
 }
 
 /** The areas one run refreshes, ordered leaves first: every area with no summary yet (outside
  * the budget, so a first run covers them all), then the top `k` summarized areas that are due,
  * each `patch` or `rewrite` (after REWRITE_AFTER_PATCHES patches), plus one rotating
- * quiet area rewritten from primary evidence when a slot is left (the one rewritten longest ago). */
+ * quiet area rewritten from primary evidence when a slot is left (the one rewritten longest ago).
+ * An area with nothing citable is skipped: a refresh needs a finding it can cite. */
 export function selectRefresh(outline, ranked, k = DEFAULT_TOP) {
   const byPath = new Map(outline.areas.map((a) => [a.path, a]));
-  const fresh = ranked.filter((r) => !byPath.get(r.path).summary).map((r) => ({ path: r.path, mode: 'rewrite' }));
+  const fresh = ranked.filter((r) => !byPath.get(r.path).summary && byPath.get(r.path).citable !== 0).map((r) => ({ path: r.path, mode: 'rewrite' }));
   const picked = ranked.filter((r) => byPath.get(r.path).summary && r.due).slice(0, k)
     .map((r) => ({ path: r.path, mode: byPath.get(r.path).patches >= REWRITE_AFTER_PATCHES ? 'rewrite' : 'patch' }));
   if (picked.length < k) {
-    const quiet = outline.areas.filter((a) => a.summary && !picked.some((p) => p.path === a.path))
+    const quiet = outline.areas.filter((a) => a.summary && a.citable !== 0 && !picked.some((p) => p.path === a.path))
       .sort((x, y) => String(x.rewrittenAt ?? x.summarizedAt ?? '').localeCompare(String(y.rewrittenAt ?? y.summarizedAt ?? '')) || (x.path < y.path ? -1 : 1))[0];
     if (quiet) picked.push({ path: quiet.path, mode: 'rewrite', quiet: true });
   }
@@ -616,6 +622,7 @@ export function structureProposals(outline, ranked) {
   const byDepth = [...outline.areas].sort((x, y) => x.depth - y.depth || (x.path < y.path ? -1 : 1));
   for (const a of byDepth) {
     if (a.direct > TOO_BIG_MEMBERS || a.concepts.length > TOO_BIG_CONCEPTS) out.push({ kind: 'too-big', path: a.path, detail: `${a.title}: ${a.direct} direct members, ${a.concepts.length} direct concepts; consider splitting it into child areas.` });
+    if (a.citable === 0) out.push({ kind: 'nothing-citable', path: a.path, detail: `${a.title} holds no current claim its ${a.audience} audience can see, so its text can't be refreshed; consider merging it, or leave it until it gains claims.` });
     const r = ranked.find((x) => x.path === a.path);
     if (r?.signals.overlap >= 0.5) out.push({ kind: 'overlap', path: a.path, detail: `${a.title} shares ${Math.round(r.signals.overlap * 100)}% of its members with a sibling; consider merging or sharpening the boundary.` });
   }

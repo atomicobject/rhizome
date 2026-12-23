@@ -172,21 +172,10 @@ test('packets leave superseded and withdrawn claims out', async () => {
   assert.match(system.selection.rule, /^created or updated after summarizedAt, newest first; then round-robin/);
 });
 
-test('a packet for an area with products leaves out claims outside them, and keeps shared ones', async () => {
-  const claim = (id, products) => ({ ...CLAIMS['assertions/a-1.md'], path: `assertions/${id}.md`, kbId: id, products });
-  const claims = Object.fromEntries([claim('web', ['web']), claim('both', ['mobile', 'web']), claim('mobile', ['mobile']), claim('shared', []), claim('unset', null), claim('every', ['*'])].map((c) => [c.path, c]));
-  const ids = async (products) => {
-    const { gql, calls } = fixture([{ ...AREAS[0], products }], claims);
-    const p = (await packets(gql, { area: SYS })).packets[0];
-    assert.match(calls.find((q) => q.includes('c: concept(')), /\bproducts\b/);
-    assert.equal(p.selection.of, p.claims.length);
-    assert.equal(p.stats.members, 5, 'counts still cover every member');
-    return p.claims.map((c) => c.id).sort();
-  };
-  assert.deepEqual(await ids(['web']), ['both', 'every', 'shared', 'unset', 'web']);
-  assert.deepEqual(await ids(['web', 'mobile']), ['both', 'every', 'mobile', 'shared', 'unset', 'web']);
-  assert.equal((await ids([])).length, 6);
-  assert.equal((await ids(['*'])).length, 6);
+test("an area's products never narrow its packet", async () => {
+  const claims = Object.fromEntries([['web', ['web']], ['mobile', ['mobile']], ['shared', []]].map(([id, products]) => [`assertions/${id}.md`, { ...CLAIMS['assertions/a-1.md'], path: `assertions/${id}.md`, kbId: id, products }]));
+  const p = (await packets(fixture([{ ...AREAS[0], products: ['web'] }], claims).gql, { area: SYS })).packets[0];
+  assert.deepEqual(p.claims.map((c) => c.id).sort(), ['mobile', 'shared', 'web']);
 });
 
 test('a parent packet says to use the child summaries applied earlier in the run', async () => {
@@ -598,6 +587,22 @@ test('check starts no run for areas that only overlap, and still ranks and repor
   assert.match(churned.summary, /^1 summarized area to refresh/);
 });
 
+test('an area with nothing its audience can cite is never due, and is listed for review', async () => {
+  const live = (...rows) => topicCounts(rows);
+  const failing = AREAS.map((a) => (a.path === SYS ? { ...a, content: SYSTEM_BODY.replace('[[a-1]]', '[[gone]]') } : a));
+  for (const [audience, claims, restricted, expected] of [['client', 0, 0, false], ['client', 3, 3, false], ['client', 3, 2, true], ['team', 3, 3, true]]) {
+    const areas = failing.map((a) => ({ ...a, audience }));
+    const { gql } = fixture(areas, CLAIMS, { ...COUNTS, live: live([SYS, claims, restricted], [BILL, claims, restricted]) });
+    const r = await check(gql);
+    const label = `${audience} ${claims}/${restricted}`;
+    assert.equal(r.needed, expected, `${label}: ${r.summary}`);
+    assert.equal((await packets(gql, { top: 5 })).selected.length, expected ? 2 : 0, label);
+    assert.equal(/Billing holds no current claim its (client|team) audience can see/.test(r.context), !expected, label);
+  }
+  const cut = { ...COUNTS, live: { ...live(), truncated: true } };
+  assert.equal((await check(fixture(AREAS, CLAIMS, cut).gql)).needed, true, 'a cut-off count never hides a due area');
+});
+
 test('a domain tagged with and without # is one unplaced topic', async () => {
   const topics = { tags: [['domain/people', 2], ['#domain/people', 1, 1]] };
   const quiet = { ...COUNTS, pairs: counts([ga(SYS, 50, SYS)]), since0: counts([]) };
@@ -813,6 +818,7 @@ test('evolve refuses a batch whole, naming every problem, and writes nothing', a
     ['unknown batch field', { area: [] }, /unknown batch field "area"/],
     ['unknown field', create({ concepts: [] }), /unknown field "concepts"/],
     ['pin', edit(LEFT, { pin: { x: 0, y: 0 } }), /pin belongs to a person/],
+    ['products', create({ products: ['web'] }), /products belongs to a person/],
     ['audience change', edit(LEFT, { audience: 'team' }), /only a person changes an existing area's audience/],
     ['bad audience', create({ audience: 'public' }), /audience must be client or team/],
     ['outside areas/', create({ area: 'concepts/area-new.md' }), /not an area path under areas\//],
@@ -829,9 +835,8 @@ test('evolve refuses a batch whole, naming every problem, and writes nothing', a
     ['missing parent', create({ parent: 'areas/area-gone.md' }), /parent areas\/area-gone\.md is not an area/],
     ['cycle', edit(TOP, { parent: LEFT }), /parent cycle: areas\/area-left\.md -> areas\/area-top\.md -> areas\/area-left\.md/],
     ['self parent', edit(TOP, { parent: TOP }), /parent cycle/],
-    ['product scope', create({ products: ['web'], addConcepts: ['concepts/mobile.md'] }), /concepts\/mobile\.md belongs to mobile, outside this area's products \(web\)/],
-    ['child outside its parent', create({ products: ['web'], parent: OTHER }), /areas\/area-new\.md: belongs to web, outside its parent areas\/area-other\.md's products \(mobile\)/, { files: { [OTHER]: note('area-other', 'products: [mobile]\n') } }],
-    ['parent leaves its child', edit(TOP, { products: ['web'] }), /areas\/area-right\.md: belongs to mobile, outside its parent areas\/area-top\.md's products \(web\)/, { files: { [RIGHT]: note('area-right', 'parent: "[[area-top]]"\nproducts: [mobile]\n') } }],
+    ['product scope', edit(OTHER, { addConcepts: ['concepts/mobile.md'] }), /concepts\/mobile\.md belongs to mobile, outside this area's products \(web\)/, { files: { [OTHER]: note('area-other', 'products: [web]\n') } }],
+    ['child outside its parent', edit(RIGHT, { parent: OTHER }), /areas\/area-right\.md: belongs to web, outside its parent areas\/area-other\.md's products \(mobile\)/, { files: { [OTHER]: note('area-other', 'products: [mobile]\n'), [RIGHT]: note('area-right', 'products: [web]\n') } }],
     ['unplaced concept', edit(LEFT, { removeConcepts: ['concepts/c1.md'] }), /concepts\/c1\.md: would be left in no area/],
     ['unplaced domain', edit(LEFT, { removeDomains: ['domain/x'] }), /domain\/x: would be left in no area/],
     ['add and remove', edit(LEFT, { addConcepts: ['concepts/c5.md'], removeConcepts: ['concepts/c5.md'] }), /both added and removed/],
@@ -845,6 +850,7 @@ test('evolve refuses a batch whole, naming every problem, and writes nothing', a
     ['merge products', merge(LEFT, RIGHT), /which has different products/, { files: { [RIGHT]: note('area-right', 'products: [web]\n') } }],
     ['merge authored body', merge(LEFT, RIGHT), /content outside Summary and Findings/, { files: { [LEFT]: `${TREE[LEFT]}\n## Notes\n\nMine.\n` } }],
     ['merge a pinned area', merge(LEFT, RIGHT), /a person pinned it to the map/, { files: { [LEFT]: note('area-left', 'concepts: ["[[concepts/c1]]"]\npin: {x: 0.2, y: 0.4}\n') } }],
+    ['merge an area linked by a ./ path', merge(LEFT, RIGHT), /linked from areas\/area-other\.md; change those links/, { files: { [OTHER]: note('area-other', 'concepts: ["[[concepts/c4]]"]\n', '## Summary\n\nSee [[./area-left]].\n') } }],
     ['merge a linked area', merge(LEFT, RIGHT), /linked from docs\/plan\.md, docs\/z\.md; change those links/, { files: { 'docs/plan.md': 'See [[area-left|it]].\n', 'docs/z.md': '[it](../areas/area-left.md)\n', 'docs/no.md': 'area-left\n' } }],
     ['merge authored frontmatter', merge(LEFT, RIGHT), /areas\/area-left\.md: has frontmatter an Area does not define \(owner, review-notes\)/, { files: { [LEFT]: note('area-left', 'type: Area\nowner: Pat\nconcepts: ["[[concepts/c1]]"]\nreview-notes: Ask Sam.\nsummarizedAt: "2026-11-15T00:00:00Z"\n') } }],
     ['merge an area other areas link to', merge(LEFT, RIGHT), /linked from areas\/area-right\.md, areas\/area-top\.md; change those links/, { files: { [RIGHT]: note('area-right', 'parent: "[[area-left]]"\n', '## Summary\n\nSee [[area-left]].\n'), [TOP]: note('area-top', 'related: "[[areas/area-left]]"\n') } }],
