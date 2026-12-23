@@ -11,6 +11,8 @@ func TestDeclaredTypeAliasCompileContract(t *testing.T) {
 		{"another type's name", `type Raw @node(paths:["raw/*.md"], declaredTypes:["decision"]){a:String}
 type Decision @node(paths:["decisions/*.md"]){a:String}`, "declared_type_alias_conflict"},
 		{"default type", `type Reference @node(default: true, declaredTypes:["reference-doc"]){a:String}`, "declared_type_alias_role"},
+		{"extension", `type Raw @node(paths:["raw/*.md"]){a:String}
+extend type Raw @node(declaredTypes:["raw-file"])`, "declared_types_extension"},
 		{"embedded type", `type Item implements Section @node(locator:EMBEDDED, declaredTypes:["item"]){extra:String}`, "declared_type_alias_role"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

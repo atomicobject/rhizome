@@ -58,7 +58,7 @@ func toolingNotes(noteType *guideType) []string {
 
 func renderDeclaredTypeAliases(b *strings.Builder, typ *guideType) {
 	if len(typ.DeclaredTypes) > 0 {
-		fmt.Fprintf(b, "\n- also accepted as declared `type`: `%s` (existing notes keep their spelling)", strings.Join(typ.DeclaredTypes, "`, `"))
+		fmt.Fprintf(b, "\n- also accepted as declared `type`: `%s` (keep it in existing notes, and use it where a selector requires it)", strings.Join(typ.DeclaredTypes, "`, `"))
 	}
 }
 

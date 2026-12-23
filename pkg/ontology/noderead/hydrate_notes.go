@@ -350,7 +350,8 @@ func (s *Scope) hydrateStoreNotesLocked(ctx context.Context, pathsList []string,
 	for _, path := range knownPaths {
 		rec := recordsByPath[path]
 		if rec.TypeName == "" {
-			if t := stringValue(rec.Frontmatter[typeFieldKey]); t != "" {
+			// An unresolved @node(declaredTypes:) alias is a spelling, not a type name.
+			if t := stringValue(rec.Frontmatter[typeFieldKey]); t != "" && (s.service.Schema == nil || len(s.service.Schema.TypesDeclaredAs(t)) == 0) {
 				rec.TypeName = t
 				rec.Ref.TypeName = t
 				recordsByPath[path] = rec
