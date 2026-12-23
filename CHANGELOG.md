@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- If a list item moves before you click **Mark done**, Rhizome asks you to retry when it can't identify the item safely. Previously, it could check a different item and report success.
 - Much of Rhizome is faster, most of all on large vaults and repositories:
   - Search shows matches on your words right away and adds related results when they are ready. Changing a search's scope or filters answers faster, and a search without a network no longer pauses for about three seconds.
   - The first index of a large code repository is several times faster. Repositories with symlinked notes, or `CONTEXT.md` files outside the note folders, no longer redo most of their index on every start.

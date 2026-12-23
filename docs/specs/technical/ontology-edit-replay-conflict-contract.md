@@ -3,7 +3,7 @@ type: TechnicalSpec
 summary: "Defines ontology edit replay invariants: canonical locator capture, safe rebase boundaries, conflict taxonomy, span ownership, restored-session behavior, and regression surfaces for source-preserving markdown edits."
 id: SPEC-0046
 spec-status: active
-last-updated: 2026-09-11
+last-updated: 2026-12-22
 aliases:
   - SPEC-0046
   - ontology-edit-replay-conflict-contract
@@ -76,6 +76,7 @@ Related governing specs, listed as paths instead of wikilinks so this spec does 
 - Browser and validation callers MAY submit author-facing locators such as `note.md`, `note.md#Heading`, `note.md#^block-id`, or op-specific `nodeId` values.
 - Before an operation is persisted in a web edit session, the server MUST resolve non-root node locators and copy the resolved `NodeID` and `Structural` fingerprint onto the operation.
 - Stored operations MUST keep enough identity to distinguish note roots, structural sections, and embedded nodes after headings or byte offsets drift.
+- A list-item offset MUST resolve in the exact source text and hash supplied by the caller. Accept the current file or the session’s current field-only preview if the source spans still correspond in order, shape, block ID and parent. Otherwise ask the caller to reload. A fingerprint in the path MUST agree with the item at that offset. Canonical operations replay by their separate structural fingerprint or block ID.
 - `NodeRef.String()` MUST remain an author-facing locator only; conflict detection and session dirty state must use canonical identity that includes `NodeID`, `Kind`, and structural fingerprint when available.
 - Replaying a structural ref MUST reject a projection whose resolved structural fingerprint no longer matches the requested fingerprint.
 - Replaying a node-id ref without structural identity MUST reject a projection whose resolved node id changes.

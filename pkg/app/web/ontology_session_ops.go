@@ -11,6 +11,7 @@ import (
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/atomicobject/rhizome/pkg/sourceownership"
+	"slices"
 	"strings"
 	"time"
 )
@@ -43,12 +44,30 @@ func cloneOntologyEditOps(in []OntologyEditOp) []OntologyEditOp {
 	return out
 }
 
+// The browser backup includes later queued clicks too. Only the individual
+// stage requests can validate those offsets against the source they saw.
+func stageRecoverySnapshot(backup *OntologyEditSessionSnapshot) *OntologyEditSessionSnapshot {
+	if backup == nil {
+		return nil
+	}
+	snapshot := *backup
+	snapshot.Ops = slices.DeleteFunc(slices.Clone(backup.Ops), func(op OntologyEditOp) bool {
+		ref, _ := ontologyNodeRefFromOp(op)
+		return namesItemByOffset(ref)
+	})
+	return &snapshot
+}
+
 func validateOntologyEditSnapshotBases(snapshot *OntologyEditSessionSnapshot) error {
 	if snapshot == nil {
 		return nil
 	}
 	wanted := make(map[string]struct{})
 	for _, op := range snapshot.Ops {
+		ref, _ := ontologyNodeRefFromOp(op)
+		if namesItemByOffset(ref) {
+			return errStaleItem
+		}
 		raw := strings.TrimSpace(strings.SplitN(op.Path, "#", 2)[0])
 		clean, err := paths.CleanNotePath(raw)
 		if err != nil {
@@ -92,6 +111,19 @@ func (s *Server) admitOntologyEditOps(ops []OntologyEditOp) error {
 }
 
 func (s *Server) canonicalizeOntologyEditOps(ctx context.Context, defs *ontologyDefinitions, ops []OntologyEditOp) ([]OntologyEditOp, error) {
+	return s.canonicalizeOntologyEditOpsForSessionLocked(ctx, defs, nil, ops)
+}
+
+func isOntologyFieldEdit(op OntologyEditOp) bool {
+	switch strings.TrimSpace(op.Kind) {
+	case "setField", "setLinkField", "setRootMetadataList":
+		return true
+	}
+	return false
+}
+
+// A non-nil session must stay locked through appending the canonical operations.
+func (s *Server) canonicalizeOntologyEditOpsForSessionLocked(ctx context.Context, defs *ontologyDefinitions, session *ontologyEditSession, ops []OntologyEditOp) ([]OntologyEditOp, error) {
 	// Docs: [[ontology-edit-replay-conflict-contract]]
 	// requires web sessions to persist canonical node identity in addition to
 	// the author-facing locator that came from the UI.
@@ -100,6 +132,7 @@ func (s *Server) canonicalizeOntologyEditOps(ctx context.Context, defs *ontology
 	}
 	out := cloneOntologyEditOps(ops)
 	nodeScope := s.nodeReadScope(ctx, defs)
+	var targets itemEditTargets
 	for i := range out {
 		ref, err := ontologyNodeRefFromOp(out[i])
 		if err != nil {
@@ -118,17 +151,41 @@ func (s *Server) canonicalizeOntologyEditOps(ctx context.Context, defs *ontology
 		if !needsProjection {
 			continue
 		}
-		projection, err := s.resolveNodeProjection(ctx, defs, nodeScope, ref)
-		if err != nil {
+		op := &out[i]
+		byOffset := namesItemByOffset(ref)
+		var projection *ontology.NodeProjection
+		if byOffset {
+			projection, err = targets.resolve(ctx, nodeScope, defs.schema, session, ref, op.Expected)
+		} else {
+			projection, err = s.resolveNodeProjection(ctx, defs, nodeScope, ref)
+		}
+		if err == nil && strings.TrimSpace(op.Kind) == "setLinkField" {
+			err = s.validateOntologyEditLinkTargets(ctx, defs, nodeScope, projection, *op)
+		}
+		if err == nil {
+			op.NodeID, op.Structural = projection.Ref.NodeID, projection.Ref.Structural
+			if byOffset && session != nil && isOntologyFieldEdit(*op) {
+				retainStagedItemTarget(op, session.Ops)
+			}
+			continue
+		}
+		if byOffset || session == nil || !isOntologyFieldEdit(*op) {
 			return nil, err
 		}
-		out[i].NodeID = projection.Ref.NodeID
-		out[i].Structural = projection.Ref.Structural
-		if strings.TrimSpace(out[i].Kind) == "setLinkField" {
-			if err := s.validateOntologyEditLinkTargets(ctx, defs, nodeScope, projection, out[i]); err != nil {
-				return nil, err
+		preview, lineage, previewScope, previewErr := s.projectOntologyEditOpFromSessionLocked(ctx, defs, session, *op)
+		if previewErr != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(op.Kind) == "setLinkField" {
+			if validationErr := s.validateOntologyEditLinkTargets(ctx, defs, previewScope, preview, *op); validationErr != nil {
+				return nil, validationErr
 			}
 		}
+		baseRef, ok := matchingSessionBaseRef(lineage, preview.Ref)
+		if !ok {
+			return nil, err
+		}
+		op.Path, op.NodeID, op.Structural = baseRef.String(), baseRef.NodeID, baseRef.Structural
 	}
 	for i := range out {
 		ensureOntologyEditOpID(&out[i])
@@ -202,51 +259,6 @@ func ensureOntologyEditOpID(op *OntologyEditOp) {
 	}
 	sum := sha256.Sum256([]byte(identity))
 	op.ID = "op-" + hex.EncodeToString(sum[:8])
-}
-
-// canonicalizeOntologyEditOpsForSessionLocked requires session.mu. The caller
-// keeps that lock through appending the canonical operations so preview lineage
-// cannot be applied to a different session state.
-func (s *Server) canonicalizeOntologyEditOpsForSessionLocked(ctx context.Context, defs *ontologyDefinitions, session *ontologyEditSession, ops []OntologyEditOp) ([]OntologyEditOp, error) {
-	// The draft-projection fallback below must not replace an ownership refusal.
-	if err := s.admitOntologyEditOps(ops); err != nil {
-		return nil, err
-	}
-	out := make([]OntologyEditOp, 0, len(ops))
-	for _, op := range ops {
-		canonical, err := s.canonicalizeOntologyEditOps(ctx, defs, []OntologyEditOp{op})
-		if err == nil {
-			out = append(out, canonical[0])
-			continue
-		}
-		kind := strings.TrimSpace(op.Kind)
-		if kind != "setField" && kind != "setLinkField" && kind != "setRootMetadataList" {
-			return nil, err
-		}
-		projection, lineage, previewScope, previewErr := s.projectOntologyEditOpFromSessionLocked(ctx, defs, session, op)
-		if previewErr != nil {
-			return nil, err
-		}
-		if kind == "setLinkField" {
-			if validationErr := s.validateOntologyEditLinkTargets(ctx, defs, previewScope, projection, op); validationErr != nil {
-				return nil, validationErr
-			}
-		}
-		baseRef, ok := matchingSessionBaseRef(lineage, projection.Ref)
-		if !ok {
-			return nil, err
-		}
-		canonicalOp := op
-		canonicalOp.Path = baseRef.NotePath
-		if baseRef.Fragment != "" {
-			canonicalOp.Path += "#" + baseRef.Fragment
-		}
-		canonicalOp.NodeID = baseRef.NodeID
-		canonicalOp.Structural = baseRef.Structural
-		ensureOntologyEditOpID(&canonicalOp)
-		out = append(out, canonicalOp)
-	}
-	return out, nil
 }
 
 func (s *Server) projectOntologyEditOpFromSessionLocked(ctx context.Context, defs *ontologyDefinitions, session *ontologyEditSession, op OntologyEditOp) (*ontology.NodeProjection, []ontology.PreviewRefLineage, *noderead.Scope, error) {
@@ -382,12 +394,10 @@ func replaceableOntologyEditOpKey(op OntologyEditOp) (string, bool) {
 	if id := strings.TrimSpace(op.ID); id != "" {
 		return "id|" + id, true
 	}
-	kind := strings.TrimSpace(op.Kind)
-	switch kind {
-	case "setField", "setLinkField", "setRootMetadataList":
-	default:
+	if !isOntologyFieldEdit(op) {
 		return "", false
 	}
+	kind := strings.TrimSpace(op.Kind)
 	field := strings.TrimSpace(op.Field)
 	if field == "" {
 		return "", false
@@ -400,8 +410,7 @@ func replaceableOntologyEditOpKey(op OntologyEditOp) (string, bool) {
 }
 
 func (s *Server) ontologyEditOpMatchesCurrentValue(ctx context.Context, defs *ontologyDefinitions, nodeScope *noderead.Scope, op OntologyEditOp) (bool, error) {
-	kind := strings.TrimSpace(op.Kind)
-	if kind != "setField" && kind != "setLinkField" && kind != "setRootMetadataList" {
+	if !isOntologyFieldEdit(op) {
 		return false, nil
 	}
 	field := strings.TrimSpace(op.Field)

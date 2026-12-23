@@ -1091,7 +1091,7 @@ func (s *Server) stageOntologyEditSessionResponse(ctx context.Context, sessionID
 	if len(req.Ops) == 0 {
 		return OntologyEditSessionResponse{}, fmt.Errorf("ops are required")
 	}
-	session, err := s.ensureOntologyEditSession(ctx, defs, sessionID, req.Snapshot)
+	session, err := s.ensureOntologyEditSession(ctx, defs, sessionID, stageRecoverySnapshot(req.Snapshot))
 	if err != nil {
 		return OntologyEditSessionResponse{}, err
 	}

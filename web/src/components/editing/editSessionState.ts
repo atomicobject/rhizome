@@ -307,6 +307,7 @@ function isPendingCommitSubmission(v: unknown): v is PendingCommitSubmission {
 
 /** Snapshot we previously wrote to localStorage; re-validated because the tab may be stale. */
 export type StoredEditSnapshot = OntologyEditSessionSnapshot & {
+  acknowledgedItemKeys?: string[];
   pendingCommitRequestId?: string;
   pendingCommit?: PendingCommitSubmission;
   localRevisions?: Record<string, number>;
@@ -321,6 +322,7 @@ function isStoredSnapshot(v: unknown): v is StoredEditSnapshot {
     (v.pendingCommitRequestId === undefined || isString(v.pendingCommitRequestId)) &&
     (v.pendingCommit === undefined || isPendingCommitSubmission(v.pendingCommit)) &&
     (v.localRevisions === undefined || isNumberMap(v.localRevisions)) &&
+    (v.acknowledgedItemKeys === undefined || isStringArray(v.acknowledgedItemKeys)) &&
     (v.ops === undefined || (Array.isArray(v.ops) && v.ops.every(isEditOp))) &&
     (v.baseFingerprints === undefined || isFingerprintMap(v.baseFingerprints)) &&
     (v.baseDocuments === undefined ||
@@ -349,6 +351,7 @@ export function readStoredSnapshot(vaultKey: string | null): StoredEditSnapshot 
       pendingCommitRequestId: parsed.pendingCommitRequestId,
       pendingCommit: parsed.pendingCommit,
       localRevisions: parsed.localRevisions || {},
+      acknowledgedItemKeys: parsed.acknowledgedItemKeys,
     };
   } catch {
     return null;
@@ -360,6 +363,7 @@ export function persistSnapshot(
   session: OntologyEditSessionResponse | null,
   pendingCommit?: PendingCommitSubmission,
   localRevisions: Record<string, number> = {},
+  acknowledgedItems?: WeakSet<OntologyEditOp>,
 ): string | null {
   if (typeof window === "undefined") return null;
 
@@ -387,6 +391,9 @@ export function persistSnapshot(
         baseDocuments: session.baseDocuments || baseDocumentsFromOps(session.ops || []),
         pendingCommit,
         localRevisions,
+        acknowledgedItemKeys: session.ops
+          ?.filter((op) => acknowledgedItems?.has(op))
+          .map(operationKey),
       }),
     );
 
