@@ -12,6 +12,19 @@ func valuesPlaceholders(count int) string {
 	return strings.TrimSuffix(strings.Repeat("(?),", count), ",")
 }
 
+func existingIndexedNotePathsSQL(count int) string {
+	// Drive from requested paths -> notes(path) UNIQUE so SQLite seeks
+	// sqlite_autoindex_notes_1 rather than scanning idx_notes_indexed_at
+	// after ANALYZE on large batches.
+	return `
+		WITH requested(p) AS (VALUES ` + valuesPlaceholders(count) + `)
+		SELECT n.path
+		FROM requested r
+		CROSS JOIN notes n ON n.path = r.p
+		WHERE +n.indexed_at > 0
+	`
+}
+
 func notePathsByLinkKeysSQL(column string, count int) string {
 	// Drive the join from requested VALUES with CROSS JOIN and +indexed_at so
 	// SQLite seeks idx_notes_note_key_full / idx_notes_note_key_base at any
@@ -54,6 +67,41 @@ func noteAliasesByPathsSQL(count int) string {
 		WHERE +n.indexed_at > 0
 		ORDER BY n.path, pv.list_ordinal, pv.value_text
 	`
+}
+
+// ExistingIndexedNotePaths returns the subset of notePaths currently present as
+// indexed rows in notes, seeking the UNIQUE path index at any batch size.
+func (s *Store) ExistingIndexedNotePaths(ctx context.Context, notePaths []string) (map[string]struct{}, error) {
+	state, err := s.GetNoteMetadataState(ctx)
+	if err != nil || !state.Ready || state.LoadedAt == 0 {
+		return map[string]struct{}{}, err
+	}
+	notePaths = normalizeNonEmptyStrings(notePaths)
+	if len(notePaths) == 0 {
+		return map[string]struct{}{}, nil
+	}
+	existing := make(map[string]struct{}, len(notePaths))
+	for start := 0; start < len(notePaths); start += sqliteValuesBatchMaxParams {
+		batch := notePaths[start:min(start+sqliteValuesBatchMaxParams, len(notePaths))]
+		rows, err := s.db.QueryContext(ctx, existingIndexedNotePathsSQL(len(batch)), sliceAny(batch)...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var notePath string
+			if err := rows.Scan(&notePath); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			existing[notePath] = struct{}{}
+		}
+		err = rows.Err()
+		_ = rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return existing, nil
 }
 
 // NotePathsByLinkKeys returns every indexed note whose normalized full key or

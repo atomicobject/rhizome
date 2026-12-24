@@ -70,6 +70,13 @@ var casePolicies sync.Map
 // references stay correct because ExistingSpelling asks the filesystem per
 // component. Probe per directory if that case ever matters.
 func CasePolicyFor(root string) CasePolicy {
+	return CasePolicyForWithHints(root, nil)
+}
+
+// CasePolicyForWithHints probes root read-only and reports how its filesystem
+// compares letter case, checking known directory/path hints first so flat
+// vaults do not enumerate all entries on a cold cache.
+func CasePolicyForWithHints(root string, relPaths []string) CasePolicy {
 	root = strings.TrimSpace(root)
 	if root == "" {
 		return CaseExact
@@ -81,26 +88,138 @@ func CasePolicyFor(root string) CasePolicy {
 	if cached, ok := casePolicies.Load(root); ok {
 		return cached.(CasePolicy)
 	}
-	entries, err := os.ReadDir(root)
+	if policy, ok := probeCaseDir(root, ".rhizome"); ok {
+		casePolicies.Store(root, policy)
+		return policy
+	}
+	seenHint := make(map[string]struct{}, len(relPaths))
+	for _, rel := range relPaths {
+		seg := firstPathSegment(rel)
+		if seg == "" || seg == ".rhizome" {
+			continue
+		}
+		if _, dup := seenHint[seg]; dup {
+			continue
+		}
+		seenHint[seg] = struct{}{}
+		if policy, ok := probeCaseCandidate(root, seg); ok {
+			casePolicies.Store(root, policy)
+			return policy
+		}
+	}
+
+	dir, err := os.Open(root)
 	if err != nil {
 		return CaseExact
 	}
-	names := make(map[string]bool, len(entries))
-	for _, entry := range entries {
-		names[entry.Name()] = true
+	defer func() { _ = dir.Close() }()
+
+	// Stream directory names in small chunks so a flat directory with tens of
+	// thousands of files stops after the first conclusive entry.
+	var singleLetter []string
+	var allNames map[string]bool
+	for {
+		chunk, readErr := dir.Readdirnames(32)
+		for _, name := range chunk {
+			if policy, ok := probeCaseCandidate(root, name); ok {
+				casePolicies.Store(root, policy)
+				return policy
+			}
+			if swapCase(name) != name {
+				singleLetter = append(singleLetter, name)
+			}
+			if len(singleLetter) > 0 {
+				if allNames == nil {
+					allNames = make(map[string]bool, len(chunk))
+				}
+				allNames[name] = true
+			}
+		}
+		if readErr != nil {
+			break
+		}
 	}
-	for _, entry := range entries {
-		swapped := swapCase(entry.Name())
-		if swapped != entry.Name() && names[swapped] {
+	for _, name := range singleLetter {
+		swapped := swapCase(name)
+		if swapped != name && allNames[swapped] {
 			casePolicies.Store(root, CaseExact)
 			return CaseExact
 		}
-		if policy, ok := probeCaseEntry(root, entry.Name()); ok {
+		if policy, ok := probeCaseEntry(root, name); ok {
 			casePolicies.Store(root, policy)
 			return policy
 		}
 	}
 	return CaseExact
+}
+
+func firstPathSegment(rel string) string {
+	rel = strings.TrimLeft(filepath.ToSlash(strings.TrimSpace(rel)), "/")
+	if rel == "" {
+		return ""
+	}
+	if idx := strings.IndexByte(rel, '/'); idx >= 0 {
+		rel = rel[:idx]
+	}
+	if rel == "." || rel == ".." {
+		return ""
+	}
+	return rel
+}
+
+// probeCaseDir probes a non-symlink directory entry. Directories cannot be
+// hardlinked on POSIX filesystems, so SameFile under swapped case is conclusive.
+func probeCaseDir(dir, name string) (CasePolicy, bool) {
+	if swapCase(name) == name {
+		return CasePolicy{}, false
+	}
+	info, err := os.Lstat(filepath.Join(dir, name))
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return CasePolicy{}, false
+	}
+	return probeCaseAlt(dir, info, swapCase(name))
+}
+
+// probeCaseCandidate probes an entry without listing its parent directory. For
+// non-directories, it checks two distinct case permutations when available so a
+// pair of hardlinked twins (e.g. Probe and pROBE) still proves CaseExact.
+func probeCaseCandidate(dir, name string) (CasePolicy, bool) {
+	alt1 := swapCase(name)
+	if alt1 == name {
+		return CasePolicy{}, false
+	}
+	info, err := os.Lstat(filepath.Join(dir, name))
+	if err != nil {
+		return CasePolicy{}, false
+	}
+	policy, ok := probeCaseAlt(dir, info, alt1)
+	if !ok {
+		return CasePolicy{}, false
+	}
+	if policy == CaseExact || (info.IsDir() && info.Mode()&os.ModeSymlink == 0) {
+		return policy, true
+	}
+	alt2 := flipFirstASCII(name)
+	if alt2 == name || alt2 == alt1 {
+		// Single-ASCII-letter non-directory could be a hardlink twin; let the
+		// caller check sibling names.
+		return CasePolicy{}, false
+	}
+	return probeCaseAlt(dir, info, alt2)
+}
+
+func probeCaseAlt(dir string, info os.FileInfo, alt string) (CasePolicy, bool) {
+	other, err := os.Lstat(filepath.Join(dir, alt))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return CaseExact, true
+	case err != nil:
+		return CasePolicy{}, false
+	case os.SameFile(info, other):
+		return CaseFold, true
+	default:
+		return CaseExact, true
+	}
 }
 
 func probeCaseEntry(dir, name string) (CasePolicy, bool) {
@@ -112,17 +231,22 @@ func probeCaseEntry(dir, name string) (CasePolicy, bool) {
 	if err != nil {
 		return CasePolicy{}, false
 	}
-	other, err := os.Lstat(filepath.Join(dir, swapped))
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return CaseExact, true
-	case err != nil:
-		return CasePolicy{}, false
-	case os.SameFile(info, other):
-		return CaseFold, true
-	default:
-		return CaseExact, true
+	return probeCaseAlt(dir, info, swapped)
+}
+
+func flipFirstASCII(name string) string {
+	b := []byte(name)
+	for i, c := range b {
+		switch {
+		case c >= 'A' && c <= 'Z':
+			b[i] = c + ('a' - 'A')
+			return string(b)
+		case c >= 'a' && c <= 'z':
+			b[i] = c - ('a' - 'A')
+			return string(b)
+		}
 	}
+	return name
 }
 
 func swapCase(name string) string {

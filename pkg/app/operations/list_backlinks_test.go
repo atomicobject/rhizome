@@ -206,6 +206,61 @@ func TestListFilesBacklinksStoreAliasResolutionAndCompetition(t *testing.T) {
 	}, backlinks["specs/target.md"])
 }
 
+func TestListFilesBacklinksStoreSourceRelativeMarkdownShadowParity(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeVaultFiles(t, root, map[string]string{
+		".rhizome/config.yml": "notes:\n  links: both\n",
+		"target.md":           "---\naliases:\n  - Foo\n  - Bar\n---\n# Target\n",
+		"other.md":            "---\naliases:\n  - refs/Foo\n  - refs/guide.html\n---\n# Other\n",
+		"refs/Bar.md":         "# Local Bar Shadows Alias\n",
+		"docs/guide.html":     "<h1>Guide</h1>\n",
+		"refs/ref.md": strings.Join([]string{
+			"Real wikilink: [[target#Real]]",
+			"Shadowed by source-relative alias refs/Foo: [other](Foo#WrongAlias)",
+			"Shadowed by source-relative file refs/Bar.md: [bar](Bar#WrongFile)",
+			"Shadowed by source-relative alias refs/guide.html: [guide](guide.html#WrongHTML)",
+			"Real HTML link: [real-guide](../docs/guide.html#RealHTML)",
+		}, "\n"),
+	})
+
+	vaultDef := obsidian.VaultDefinition{Name: "relshadow", Path: root, Links: obsidian.LinkTypeBoth}
+	store := indexFixtureVault(t, root, vaultDef)
+	vault := &fixedVault{def: vaultDef, name: "relshadow"}
+	inputs := []ListInput{
+		{Type: InputTypeFile, Value: "target.md"},
+		{Type: InputTypeFile, Value: "docs/guide.html"},
+	}
+
+	indexedBacklinks := map[string][]obsidian.Backlink{}
+	_, err := ListFiles(vault, &obsidian.Note{}, ListParams{
+		Inputs:                inputs,
+		IncludeBacklinks:      true,
+		Backlinks:             &indexedBacklinks,
+		SessionStore:          store,
+		MetadataStoreFallback: MetadataStoreFallbackLive,
+	})
+	require.NoError(t, err)
+
+	liveBacklinks := map[string][]obsidian.Backlink{}
+	_, err = ListFiles(vault, &obsidian.Note{}, ListParams{
+		Inputs:                inputs,
+		IncludeBacklinks:      true,
+		Backlinks:             &liveBacklinks,
+		MetadataStoreFallback: MetadataStoreFallbackLive,
+	})
+	require.NoError(t, err)
+
+	require.Equal(t, liveBacklinks, indexedBacklinks)
+	require.Equal(t, []obsidian.Backlink{
+		{Referrer: "refs/ref.md", LinkType: markdownsyntax.BacklinkTypeHeading, Fragment: "Real"},
+	}, indexedBacklinks["target.md"])
+	require.Equal(t, []obsidian.Backlink{
+		{Referrer: "refs/ref.md", LinkType: markdownsyntax.BacklinkTypeHeading, Fragment: "RealHTML"},
+	}, indexedBacklinks["docs/guide.html"])
+}
+
 func TestListFilesBacklinksStoreHasNoSilentCap(t *testing.T) {
 	t.Parallel()
 
@@ -536,4 +591,94 @@ func TestListFilesBacklinksWorkBoundedToReferrers(t *testing.T) {
 			require.Equal(t, int64(2), reader.contentCalls.Load(), "indexed backlinks must read only referring notes, independent of vault population")
 		})
 	}
+
+	// Verify a flat vault root with execute-only (0111) permissions succeeds
+	// end-to-end with zero ReadDir on root (including cold CasePolicyForWithHints
+	// in collection mode) and reads only the referring notes.
+	t.Run("flat-root-collection-no-readdir", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		files := map[string]string{
+			".rhizome/config.yml": "notes:\n  links: both\n",
+			"target.md":           "---\naliases:\n  - FLAT-TARGET\n---\n# Target\n",
+			"ref-1.md":            "See [[FLAT-TARGET#One]]\n",
+			"ref-2.md":            "See [[target#Two]]\n",
+		}
+		for i := 0; i < 200; i++ {
+			files[fmt.Sprintf("bg-%04d.md", i)] = fmt.Sprintf("Links [[bg-%04d]]\n", (i+1)%200)
+		}
+		writeVaultFiles(t, root, files)
+
+		vaultDef := obsidian.VaultDefinition{
+			Name:     "flat-root",
+			Root:     root,
+			Includes: []string{"*.md"},
+			Links:    obsidian.LinkTypeBoth,
+		}
+		store := indexFixtureVault(t, root, vaultDef)
+		vault := &fixedVault{def: vaultDef, name: "flat-root"}
+
+		if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+			require.NoError(t, os.Chmod(root, 0o111))
+			t.Cleanup(func() { _ = os.Chmod(root, 0o755) })
+			_, readDirErr := os.ReadDir(root)
+			require.Error(t, readDirErr, "execute-only flat root must block ReadDir")
+		}
+
+		reader := &countingBacklinkNoteReader{inner: &obsidian.Note{}}
+		backlinks := map[string][]obsidian.Backlink{}
+		matches, err := ListFiles(vault, reader, ListParams{
+			Inputs:                []ListInput{{Type: InputTypeFind, Value: "FLAT-TARGET"}},
+			IncludeBacklinks:      true,
+			Backlinks:             &backlinks,
+			SessionStore:          store,
+			MetadataStoreFallback: MetadataStoreFallbackLive,
+		})
+		require.NoError(t, err)
+		require.Equal(t, []string{"target.md"}, matches)
+		require.Equal(t, []obsidian.Backlink{
+			{Referrer: "ref-1.md", LinkType: markdownsyntax.BacklinkTypeHeading, Fragment: "One"},
+			{Referrer: "ref-2.md", LinkType: markdownsyntax.BacklinkTypeHeading, Fragment: "Two"},
+		}, backlinks["target.md"])
+		require.Zero(t, reader.listCalls.Load())
+		require.Equal(t, int64(1), reader.filterCalls.Load())
+		require.Equal(t, int64(2), reader.contentCalls.Load())
+	})
+
+	// Explicit-file matching in list.go still resolves the file input before
+	// loadBacklinks (owned by the sibling plain-lookup branch), while backlink
+	// collection itself reads only the referring notes' contents.
+	t.Run("explicit-file-input-backlink-content-reads-bounded", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		files := map[string]string{
+			".rhizome/config.yml": "notes:\n  links: both\n",
+			"notes/target.md":     "# Target\n",
+			"notes/ref-1.md":      "See [[target#Details]]\n",
+			"notes/ref-2.md":      "See [[target#More]]\n",
+		}
+		for i := 0; i < 200; i++ {
+			files[fmt.Sprintf("notes/bg-%04d.md", i)] = fmt.Sprintf("Links [[bg-%04d]]\n", (i+1)%200)
+		}
+		writeVaultFiles(t, root, files)
+
+		vaultDef := obsidian.VaultDefinition{Name: "explicit-file", Path: root, Links: obsidian.LinkTypeBoth}
+		store := indexFixtureVault(t, root, vaultDef)
+		vault := &fixedVault{def: vaultDef, name: "explicit-file"}
+
+		reader := &countingBacklinkNoteReader{inner: &obsidian.Note{}}
+		backlinks := map[string][]obsidian.Backlink{}
+		matches, err := ListFiles(vault, reader, ListParams{
+			Inputs:                []ListInput{{Type: InputTypeFile, Value: "notes/target.md"}},
+			IncludeBacklinks:      true,
+			Backlinks:             &backlinks,
+			SessionStore:          store,
+			MetadataStoreFallback: MetadataStoreFallbackLive,
+		})
+		require.NoError(t, err)
+		require.Equal(t, []string{"notes/target.md"}, matches)
+		require.Len(t, backlinks["notes/target.md"], 2)
+		require.Equal(t, int64(1), reader.filterCalls.Load())
+		require.Equal(t, int64(2), reader.contentCalls.Load(), "backlink collection must read only referring notes")
+	})
 }

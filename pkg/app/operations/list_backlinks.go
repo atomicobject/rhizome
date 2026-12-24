@@ -101,12 +101,12 @@ func collectBacklinksWithStore(
 	// Confirm every requested target exists in the indexed note table. Explicit
 	// file inputs can match a newly created or renamed note on disk before the
 	// index catches up; fall back to live scanning for those unindexed targets.
-	targetRows, err := store.CurrentNoteMetadataRowsByPaths(ctx, normalizedTargets)
+	existingTargets, err := store.ExistingIndexedNotePaths(ctx, normalizedTargets)
 	if err != nil {
 		return nil, false, nil
 	}
 	for _, target := range normalizedTargets {
-		if _, ok := targetRows[target]; !ok {
+		if _, ok := existingTargets[target]; !ok {
 			return nil, false, nil
 		}
 	}
@@ -133,11 +133,6 @@ func collectBacklinksWithStore(
 		}
 	}
 
-	cache, err := scopedBacklinkNotePathCache(ctx, store, normalizedTargets)
-	if err != nil {
-		return nil, false, nil
-	}
-
 	entries := make([]obsidian.NoteEntry, 0, len(referrers))
 	for _, referrer := range referrers {
 		content, err := note.GetContents(vaultDef, referrer)
@@ -152,6 +147,14 @@ func collectBacklinksWithStore(
 			Content: content,
 		})
 	}
+	if len(entries) == 0 {
+		return emptyBacklinksResult(targets), true, nil
+	}
+
+	cache, err := scopedBacklinkNotePathCache(ctx, store, vaultDef, normalizedTargets, entries, options)
+	if err != nil {
+		return nil, false, nil
+	}
 
 	return vaultgraph.CollectBacklinksFromSources(
 		vaultDef,
@@ -163,13 +166,33 @@ func collectBacklinksWithStore(
 	), true, nil
 }
 
-func scopedBacklinkNotePathCache(ctx context.Context, store *semdb.Store, targets []string) (*obsidian.NotePathCache, error) {
+func scopedBacklinkNotePathCache(
+	ctx context.Context,
+	store *semdb.Store,
+	vaultDef obsidian.VaultDefinition,
+	targets []string,
+	entries []obsidian.NoteEntry,
+	options markdownsyntax.WikilinkOptions,
+) (*obsidian.NotePathCache, error) {
 	aliasesByPath, err := store.NoteAliasesByPaths(ctx, targets)
 	if err != nil {
 		return nil, err
 	}
 
-	lookupKeys := backlinkTargetLookupKeys(targets, aliasesByPath)
+	baseKeySet := backlinkTargetLookupKeySet(targets, aliasesByPath)
+	lookupKeySet := make(map[string]struct{}, len(baseKeySet))
+	for k := range baseKeySet {
+		lookupKeySet[k] = struct{}{}
+	}
+	if vaultDef.SupportsMarkdownLinks() {
+		addSourceRelativeMarkdownShadowKeys(lookupKeySet, baseKeySet, entries, options)
+	}
+	lookupKeys := make([]string, 0, len(lookupKeySet))
+	for key := range lookupKeySet {
+		lookupKeys = append(lookupKeys, key)
+	}
+	sort.Strings(lookupKeys)
+
 	pathCandidates, err := store.NotePathsByLinkKeys(ctx, lookupKeys)
 	if err != nil {
 		return nil, err
@@ -212,12 +235,31 @@ func scopedBacklinkNotePathCache(ctx context.Context, store *semdb.Store, target
 	return obsidian.BuildNotePathCacheWithAliases(candidates, aliasesByPath), nil
 }
 
-// backlinkTargetLookupKeys returns every note_key_full, note_key_base, and
-// alias LinkKey that can resolve to or shadow a link to any requested target.
-func backlinkTargetLookupKeys(targets []string, aliasesByPath map[string][]string) []string {
-	keySet := make(map[string]struct{}, len(targets)*2+len(aliasesByPath)*2)
-	addKey := func(raw string) {
-		key := paths.LinkKey(strings.TrimSpace(raw))
+// backlinkTargetLookupKeySet returns every note_key_full, note_key_base,
+// explicit path, and alias LinkKey that can resolve to or shadow a link to any
+// requested target.
+func backlinkTargetLookupKeySet(targets []string, aliasesByPath map[string][]string) map[string]struct{} {
+	keySet := make(map[string]struct{}, len(targets)*3+len(aliasesByPath)*2)
+	for _, target := range targets {
+		canonical := paths.Normalize(strings.TrimSpace(target)).String()
+		if canonical == "" {
+			continue
+		}
+		addLookupKeyVariants(keySet, canonical)
+		for _, alias := range aliasesByPath[target] {
+			addLookupKeyVariants(keySet, alias)
+		}
+	}
+	return keySet
+}
+
+func addLookupKeyVariants(keySet map[string]struct{}, raw string) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return
+	}
+	add := func(s string) {
+		key := paths.LinkKey(s)
 		if key == "" {
 			return
 		}
@@ -226,23 +268,70 @@ func backlinkTargetLookupKeys(targets []string, aliasesByPath map[string][]strin
 			keySet[base] = struct{}{}
 		}
 	}
-	for _, target := range targets {
-		canonical := paths.Normalize(strings.TrimSpace(target)).String()
-		if canonical == "" {
+	add(trimmed)
+	if ext := path.Ext(trimmed); ext != "" {
+		add(strings.TrimSuffix(trimmed, ext))
+	}
+}
+
+// addSourceRelativeMarkdownShadowKeys adds source-relative path and alias keys
+// for Markdown links in candidate referrers whose authored target could fall
+// back to a requested target (e.g. from refs/ref.md, `[x](Foo)` tries
+// `refs/Foo` before falling back to `Foo`). Loading any competitor matching
+// `refs/Foo` prevents the scoped cache from falling back when the full vault
+// resolves the link to another note.
+func addSourceRelativeMarkdownShadowKeys(
+	lookupKeySet map[string]struct{},
+	baseKeySet map[string]struct{},
+	entries []obsidian.NoteEntry,
+	options markdownsyntax.WikilinkOptions,
+) {
+	mdOpts := markdownsyntax.MdLinkOptions(options)
+	for _, entry := range entries {
+		dir := path.Dir(normalizeBacklinkTargetPath(entry.Path))
+		if dir == "." || dir == "/" || dir == "" {
 			continue
 		}
-		withoutExt := strings.TrimSuffix(canonical, path.Ext(canonical))
-		addKey(withoutExt)
-		for _, alias := range aliasesByPath[target] {
-			addKey(alias)
+		for _, detail := range markdownsyntax.ScanAllLinks(entry.Content, options, mdOpts) {
+			if detail.LinkType != "mdlink" {
+				continue
+			}
+			rawTarget, _ := markdownsyntax.SplitMarkdownTarget(detail.Target)
+			rawTarget = strings.TrimSpace(rawTarget)
+			if rawTarget == "" || strings.HasPrefix(rawTarget, "/") {
+				continue
+			}
+			authoredTarget := paths.Normalize(strings.TrimPrefix(rawTarget, "/")).String()
+			if authoredTarget == "" || !markdownLinkCouldFallbackToTarget(authoredTarget, baseKeySet) {
+				continue
+			}
+			relTarget := paths.Normalize(strings.TrimSpace(strings.TrimPrefix(path.Join(dir, strings.ReplaceAll(rawTarget, "\\", "/")), "/"))).String()
+			if relTarget == "" || relTarget == authoredTarget {
+				continue
+			}
+			addLookupKeyVariants(lookupKeySet, relTarget)
 		}
 	}
-	out := make([]string, 0, len(keySet))
-	for key := range keySet {
-		out = append(out, key)
+}
+
+func markdownLinkCouldFallbackToTarget(authoredTarget string, baseKeySet map[string]struct{}) bool {
+	if _, ok := baseKeySet[paths.LinkKey(authoredTarget)]; ok {
+		return true
 	}
-	sort.Strings(out)
-	return out
+	baseName := authoredTarget
+	if ext := path.Ext(baseName); strings.EqualFold(ext, ".md") {
+		baseName = strings.TrimSuffix(baseName, ext)
+	}
+	key := paths.LinkKey(baseName)
+	if _, ok := baseKeySet[key]; ok {
+		return true
+	}
+	if base := path.Base(key); base != "" && base != "." && base != "/" {
+		if _, ok := baseKeySet[base]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 func normalizeBacklinkTargetPath(raw string) string {

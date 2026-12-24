@@ -71,6 +71,13 @@ func TestNotePathsByLinkKeysAndAliasKeys(t *testing.T) {
 	byPath, err := store.NoteAliasesByPaths(ctx, []string{"specs/design.md", "other.md", "missing.md"})
 	require.NoError(t, err)
 	require.Equal(t, map[string][]string{"specs/design.md": {"SPEC-001"}}, byPath)
+
+	existing, err := store.ExistingIndexedNotePaths(ctx, []string{"specs/design.md", "other.md", "missing.md"})
+	require.NoError(t, err)
+	require.Equal(t, map[string]struct{}{
+		"specs/design.md": {},
+		"other.md":        {},
+	}, existing)
 }
 
 func TestNotePathsByLinkKeysHasNoSilentCap(t *testing.T) {
@@ -184,6 +191,13 @@ func TestBacklinkCandidateQueriesSeekIndexesAtLargeBatch(t *testing.T) {
 			require.NotContains(t, aliasPlan, "AUTOMATIC")
 
 			for _, nPaths := range []int{8, batchN} {
+				existsPlan := explainQueryPlan(t, store, existingIndexedNotePathsSQL(nPaths), pathArgs[:nPaths])
+				require.Contains(t, existsPlan, "SEARCH n USING")
+				require.Contains(t, existsPlan, "(path=?)")
+				require.NotContains(t, existsPlan, "idx_notes_indexed_at")
+				require.NotContains(t, existsPlan, "SCAN n")
+				require.NotContains(t, existsPlan, "AUTOMATIC")
+
 				byPathArgs := make([]any, 0, nPaths+2)
 				byPathArgs = append(byPathArgs, pathArgs[:nPaths]...)
 				byPathArgs = append(byPathArgs, propID, int(NotePropertySourceFrontmatter))

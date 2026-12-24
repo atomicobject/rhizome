@@ -99,7 +99,10 @@ func FilterAdmittedNotePaths(cfg VaultDefinition, among []string) ([]string, err
 
 	matcher := LoadVaultIgnoreMatcher(root, cfg.Excludes)
 	hardMatcher := LoadVaultHardIgnoreMatcher(root)
-	pathCase := paths.CasePolicyFor(root)
+	var pathCase paths.CasePolicy
+	if cfg.IsCollection() || len(cfg.Includes) > 0 {
+		pathCase = paths.CasePolicyForWithHints(root, among)
+	}
 
 	dirOK := make(map[string]bool)
 	seen := make(map[string]struct{}, len(among))
