@@ -265,7 +265,7 @@ where
 
 fn tell(app: &AppHandle, message: String) {
     app.dialog()
-        .message(crate::quit::dialog_message(&message))
+        .message(crate::dialog_message(&message))
         .title("Rhizome")
         .show(|_| {});
 }

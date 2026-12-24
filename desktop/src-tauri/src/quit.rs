@@ -61,19 +61,6 @@ const NOTICE: &str = if cfg!(target_os = "macos") {
     "Rhizome keeps running in the system tray so scheduled tasks run on time, and your windows come back when you open it again. To stop it, choose Quit Completely from the File menu or Quit Rhizome Completely from the system tray icon."
 };
 
-/// `rfd` 0.16 passes GTK message-dialog text as a printf format string.
-pub(crate) fn dialog_message(text: &str) -> String {
-    if cfg!(target_os = "linux") {
-        escape_gtk_format(text)
-    } else {
-        text.to_string()
-    }
-}
-
-fn escape_gtk_format(text: &str) -> String {
-    text.replace('%', "%%")
-}
-
 /// Quit. The first time, a notice explains that Rhizome keeps running.
 pub fn quit(app: &AppHandle) {
     if !keeps_running(app) {
@@ -87,7 +74,7 @@ pub fn quit(app: &AppHandle) {
     let handle = app.clone();
     let mut dialog = app
         .dialog()
-        .message(dialog_message(NOTICE))
+        .message(crate::dialog_message(NOTICE))
         .title("Rhizome is still running")
         .buttons(MessageDialogButtons::OkCustom("OK".into()));
     // A sheet on the window Quit came from, so Return dismisses it.
@@ -177,7 +164,7 @@ pub fn quit_completely(app: &AppHandle) {
             let (dismissed, wait) = tokio::sync::oneshot::channel();
             let mut dialog = app
                 .dialog()
-                .message(dialog_message(&message))
+                .message(crate::dialog_message(&message))
                 .title("Quit Rhizome Completely")
                 .kind(MessageDialogKind::Warning);
             if let Some(window) = windows::focused_window(&app) {
@@ -221,14 +208,18 @@ fn describe(running: &[(String, String)]) -> String {
     }
 }
 
-fn question_buttons(question: Question) -> MessageDialogButtons {
+fn question_buttons(question: Question, linux: bool) -> MessageDialogButtons {
     match question {
         Question::Quit => {
             MessageDialogButtons::YesNoCancelCustom(WAIT.into(), STOP.into(), "Cancel".into())
         }
         // On Linux GTK, dismissing a two-button dialog maps to the cancel
-        // button's label, so keep Wait on Cancel and Stop on Ok.
-        Question::Started => MessageDialogButtons::OkCancelCustom(STOP.into(), WAIT.into()),
+        // button's label, so keep Wait on Cancel and Stop on Ok. On macOS,
+        // NSAlert makes the first button Return's default, so keep Wait first.
+        Question::Started if linux => {
+            MessageDialogButtons::OkCancelCustom(STOP.into(), WAIT.into())
+        }
+        Question::Started => MessageDialogButtons::OkCancelCustom(WAIT.into(), STOP.into()),
         Question::Waiting => MessageDialogButtons::OkCancelCustom(STOP.into(), KEEP_WAITING.into()),
     }
 }
@@ -248,25 +239,30 @@ async fn ask(app: &AppHandle, running: &[(String, String)], question: Question) 
     };
     let mut dialog = app
         .dialog()
-        .message(dialog_message(&message))
+        .message(crate::dialog_message(&message))
         .title("Quit Rhizome Completely")
-        .buttons(question_buttons(question));
+        .buttons(question_buttons(question, cfg!(target_os = "linux")));
     if let Some(window) = windows::focused_window(app) {
         dialog = dialog.parent(&window);
     }
     dialog.show_with_result(move |result| {
         let _ = sent.send(result);
     });
-    choice(chosen.await.unwrap_or_default(), question)
+    choice_for(
+        chosen.await.unwrap_or_default(),
+        question,
+        cfg!(target_os = "linux"),
+    )
 }
 
-fn choice(result: MessageDialogResult, question: Question) -> Choice {
+fn choice_for(result: MessageDialogResult, question: Question, linux: bool) -> Choice {
     match (result, question) {
         (MessageDialogResult::Custom(label), _) if label == WAIT => Choice::Wait,
         (MessageDialogResult::Custom(label), _) if label == STOP => Choice::Stop,
         (MessageDialogResult::Yes, Question::Quit) => Choice::Wait,
         (MessageDialogResult::No, Question::Quit)
-        | (MessageDialogResult::Ok, Question::Started | Question::Waiting) => Choice::Stop,
+        | (MessageDialogResult::Ok, Question::Waiting) => Choice::Stop,
+        (MessageDialogResult::Ok, Question::Started) if linux => Choice::Stop,
         // Quitting has begun, so dismissing the question waits.
         (_, Question::Started) => Choice::Wait,
         _ => Choice::Cancel,
@@ -429,66 +425,85 @@ mod tests {
     fn the_running_task_question_maps_each_answer() {
         let custom = |label: &str| MessageDialogResult::Custom(label.into());
         use Question::*;
-        assert_eq!(choice(custom(WAIT), Quit), Choice::Wait);
-        assert_eq!(choice(custom(STOP), Quit), Choice::Stop);
-        assert_eq!(choice(custom("Cancel"), Quit), Choice::Cancel);
-        assert_eq!(choice(MessageDialogResult::Cancel, Quit), Choice::Cancel);
-        assert_eq!(choice(MessageDialogResult::Yes, Quit), Choice::Wait);
-        assert_eq!(choice(MessageDialogResult::No, Quit), Choice::Stop);
-        // A run the drain found after quitting began: wait or stop, never cancel.
-        assert_eq!(choice(custom(STOP), Started), Choice::Stop);
-        assert_eq!(choice(MessageDialogResult::Ok, Started), Choice::Stop);
-        assert_eq!(choice(custom(WAIT), Started), Choice::Wait);
-        assert_eq!(choice(MessageDialogResult::Cancel, Started), Choice::Wait);
-        // While already waiting, the question is only whether to stop.
-        assert_eq!(choice(custom(STOP), Waiting), Choice::Stop);
-        assert_eq!(choice(MessageDialogResult::Ok, Waiting), Choice::Stop);
-        assert_eq!(choice(custom(KEEP_WAITING), Waiting), Choice::Cancel);
+        for linux in [false, true] {
+            assert_eq!(choice_for(custom(WAIT), Quit, linux), Choice::Wait);
+            assert_eq!(choice_for(custom(STOP), Quit, linux), Choice::Stop);
+            assert_eq!(choice_for(custom("Cancel"), Quit, linux), Choice::Cancel);
+            assert_eq!(
+                choice_for(MessageDialogResult::Cancel, Quit, linux),
+                Choice::Cancel
+            );
+            assert_eq!(
+                choice_for(MessageDialogResult::Yes, Quit, linux),
+                Choice::Wait
+            );
+            assert_eq!(
+                choice_for(MessageDialogResult::No, Quit, linux),
+                Choice::Stop
+            );
+            // A run the drain found after quitting began: wait or stop, never cancel.
+            assert_eq!(choice_for(custom(STOP), Started, linux), Choice::Stop);
+            assert_eq!(choice_for(custom(WAIT), Started, linux), Choice::Wait);
+            assert_eq!(
+                choice_for(MessageDialogResult::Cancel, Started, linux),
+                Choice::Wait
+            );
+            // While already waiting, the question is only whether to stop.
+            assert_eq!(choice_for(custom(STOP), Waiting, linux), Choice::Stop);
+            assert_eq!(
+                choice_for(MessageDialogResult::Ok, Waiting, linux),
+                Choice::Stop
+            );
+            assert_eq!(
+                choice_for(custom(KEEP_WAITING), Waiting, linux),
+                Choice::Cancel
+            );
+        }
+
+        // On macOS, the first button is Return's default, so Started keeps Wait first.
+        assert!(matches!(
+            question_buttons(Started, false),
+            MessageDialogButtons::OkCancelCustom(ok, cancel) if ok == WAIT && cancel == STOP
+        ));
+        assert_eq!(
+            choice_for(MessageDialogResult::Ok, Started, false),
+            Choice::Wait
+        );
 
         // On Linux GTK, dismissing a dialog produces Cancel, which Tauri maps
         // to the cancel button's label. Dismissing Started must wait, not stop.
         assert_eq!(
-            choice(
-                map_linux_result(MessageDialogResult::Cancel, question_buttons(Started)),
+            choice_for(
+                map_linux_result(MessageDialogResult::Cancel, question_buttons(Started, true)),
                 Started,
+                true,
             ),
             Choice::Wait
         );
         assert_eq!(
-            choice(
-                map_linux_result(MessageDialogResult::Ok, question_buttons(Started)),
+            choice_for(
+                map_linux_result(MessageDialogResult::Ok, question_buttons(Started, true)),
                 Started,
+                true,
             ),
             Choice::Stop
         );
         assert_eq!(
-            choice(
-                map_linux_result(MessageDialogResult::Cancel, question_buttons(Quit)),
+            choice_for(
+                map_linux_result(MessageDialogResult::Cancel, question_buttons(Quit, true)),
                 Quit,
+                true,
             ),
             Choice::Cancel
         );
         assert_eq!(
-            choice(
-                map_linux_result(MessageDialogResult::Cancel, question_buttons(Waiting)),
+            choice_for(
+                map_linux_result(MessageDialogResult::Cancel, question_buttons(Waiting, true)),
                 Waiting,
+                true,
             ),
             Choice::Cancel
         );
-    }
-
-    #[test]
-    fn gtk_dialog_messages_escape_percent_signs() {
-        assert_eq!(
-            escape_gtk_format("100% done in /tmp/%s/%n"),
-            "100%% done in /tmp/%%s/%%n"
-        );
-        let sample = "task 50% failed: %s";
-        if cfg!(target_os = "linux") {
-            assert_eq!(dialog_message(sample), "task 50%% failed: %%s");
-        } else {
-            assert_eq!(dialog_message(sample), sample);
-        }
     }
 
     #[test]

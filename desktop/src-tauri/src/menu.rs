@@ -894,7 +894,9 @@ fn dispatch(app: &AppHandle, id: &str, window: Option<Window>) {
                 None::<&str>,
             ) {
                 app.dialog()
-                    .message(format!("Could not open release notes: {error}"))
+                    .message(crate::dialog_message(&format!(
+                        "Could not open release notes: {error}"
+                    )))
                     .title("Rhizome")
                     .show(|_| {});
             }

@@ -196,6 +196,19 @@ fn launch(args: &[String], restarted: bool, tray_ready: bool) -> windows::Launch
     windows::Launch::Open
 }
 
+/// `rfd` 0.16 passes GTK message-dialog text as a printf format string.
+pub(crate) fn dialog_message(text: &str) -> String {
+    if cfg!(target_os = "linux") {
+        escape_gtk_format(text)
+    } else {
+        text.to_string()
+    }
+}
+
+fn escape_gtk_format(text: &str) -> String {
+    text.replace('%', "%%")
+}
+
 fn startup_stage(stage: &str) {
     if std::env::var_os("RHIZOME_DESKTOP_STARTUP_TRACE").is_none() {
         return;
@@ -236,6 +249,20 @@ mod tests {
             (&plain[..], true, false, Launch::Open),
         ] {
             assert_eq!(super::launch(args, restarted, tray), expected);
+        }
+    }
+
+    #[test]
+    fn gtk_dialog_messages_escape_percent_signs() {
+        assert_eq!(
+            super::escape_gtk_format("100% done in /tmp/%s/%n"),
+            "100%% done in /tmp/%%s/%%n"
+        );
+        let sample = "task 50% failed: %s";
+        if cfg!(target_os = "linux") {
+            assert_eq!(super::dialog_message(sample), "task 50%% failed: %%s");
+        } else {
+            assert_eq!(super::dialog_message(sample), sample);
         }
     }
 }

@@ -66,8 +66,49 @@ fn autostart_entry(identifier: &str, executable: &Path) -> Result<String, String
     ))
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn decode_string_value(encoded: &str) -> Option<String> {
+    let mut decoded = String::with_capacity(encoded.len());
+    let mut chars = encoded.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            match chars.next() {
+                Some('\\') => decoded.push('\\'),
+                _ => return None,
+            }
+        } else {
+            decoded.push(ch);
+        }
+    }
+    Some(decoded)
+}
+
+/// Owned if it matches this executable's exact entry, or if it matches an
+/// earlier Rhizome autostart entry whose `TryExec` file is now missing (for
+/// example after moving the AppImage). Live installations and edited entries
+/// stay protected.
+#[cfg(any(target_os = "linux", test))]
+fn owned_autostart(bytes: &[u8], identifier: &str, expected: &str) -> bool {
+    if bytes == expected.as_bytes() {
+        return true;
+    }
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    let Some(raw_try_exec) = text.lines().find_map(|line| line.strip_prefix("TryExec=")) else {
+        return false;
+    };
+    let Some(old_path) = decode_string_value(raw_try_exec) else {
+        return false;
+    };
+    let old_path = Path::new(&old_path);
+    autostart_entry(identifier, old_path).is_ok_and(|entry| entry.as_bytes() == bytes)
+        && std::fs::symlink_metadata(old_path)
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
 /// Writes this app's autostart entry when `enabled`, or removes it when false.
-/// Foreign, edited, or other-installation entries are left untouched.
+/// Foreign, edited, or other live-installation entries are left untouched.
 #[cfg(any(target_os = "linux", test))]
 fn set_autostart_in(
     autostart: &Path,
@@ -81,7 +122,7 @@ fn set_autostart_in(
     let expected = autostart_entry(identifier, executable)?;
     let before = snapshot(&path, ENTRY_LIMIT)?;
     if let Some(bytes) = before.as_deref() {
-        if bytes != expected.as_bytes() {
+        if !owned_autostart(bytes, identifier, &expected) {
             return Err(foreign_entry(&path));
         }
     }
@@ -144,7 +185,7 @@ fn remove_owned_autostart_in(
     let path = autostart.join(format!("{identifier}.desktop"));
     let expected = autostart_entry(identifier, executable)?;
     let before = match snapshot(&path, ENTRY_LIMIT) {
-        Ok(Some(bytes)) if bytes == expected.as_bytes() => bytes,
+        Ok(Some(bytes)) if owned_autostart(&bytes, identifier, &expected) => bytes,
         // Absent, symlink, oversized, or edited/foreign: leave untouched.
         Ok(_) | Err(_) => return Ok(()),
     };
@@ -247,23 +288,25 @@ X-Rhizome-Identifier={identifier}
         let autostart = config.path().join("autostart");
         let identifier = "com.example.app";
         let path = autostart.join(format!("{identifier}.desktop"));
-        let first = Path::new("/home/user/Apps/Rhizome-a.AppImage");
-        let second = Path::new("/home/user/Apps/Rhizome-b.AppImage");
+        let first = config.path().join("Rhizome-a.AppImage");
+        let second = config.path().join("Rhizome-b.AppImage");
+        std::fs::write(&first, b"first app").unwrap();
+        std::fs::write(&second, b"second app").unwrap();
 
-        // Another installation's entry is left alone on enable, disable, and uninstall.
-        set_autostart_in(&autostart, identifier, first, true).unwrap();
+        // Another live installation's entry is left alone on enable, disable, and uninstall.
+        set_autostart_in(&autostart, identifier, &first, true).unwrap();
         let original = std::fs::read(&path).unwrap();
-        assert!(set_autostart_in(&autostart, identifier, second, true).is_err());
-        assert!(set_autostart_in(&autostart, identifier, second, false).is_err());
-        remove_owned_autostart_in(&autostart, identifier, second).unwrap();
+        assert!(set_autostart_in(&autostart, identifier, &second, true).is_err());
+        assert!(set_autostart_in(&autostart, identifier, &second, false).is_err());
+        remove_owned_autostart_in(&autostart, identifier, &second).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), original);
 
         // An edited entry is left alone on enable, disable, and uninstall.
         let edited = b"[Desktop Entry]\nName=User autostart\n";
         std::fs::write(&path, edited).unwrap();
-        assert!(set_autostart_in(&autostart, identifier, first, true).is_err());
-        assert!(set_autostart_in(&autostart, identifier, first, false).is_err());
-        remove_owned_autostart_in(&autostart, identifier, first).unwrap();
+        assert!(set_autostart_in(&autostart, identifier, &first, true).is_err());
+        assert!(set_autostart_in(&autostart, identifier, &first, false).is_err());
+        remove_owned_autostart_in(&autostart, identifier, &first).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), edited);
 
         // A symlink is foreign and neither the link nor its target is touched.
@@ -271,16 +314,50 @@ X-Rhizome-Identifier={identifier}
         let target = config.path().join("foreign.desktop");
         std::fs::write(&target, b"foreign").unwrap();
         symlink(&target, &path).unwrap();
-        assert!(set_autostart_in(&autostart, identifier, first, true).is_err());
-        assert!(set_autostart_in(&autostart, identifier, first, false).is_err());
-        remove_owned_autostart_in(&autostart, identifier, first).unwrap();
+        assert!(set_autostart_in(&autostart, identifier, &first, true).is_err());
+        assert!(set_autostart_in(&autostart, identifier, &first, false).is_err());
+        remove_owned_autostart_in(&autostart, identifier, &first).unwrap();
         assert_eq!(std::fs::read_link(&path).unwrap(), target);
         assert_eq!(std::fs::read(&target).unwrap(), b"foreign");
 
         // An owned entry is removed by uninstall cleanup.
         std::fs::remove_file(&path).unwrap();
-        set_autostart_in(&autostart, identifier, first, true).unwrap();
-        remove_owned_autostart_in(&autostart, identifier, first).unwrap();
+        set_autostart_in(&autostart, identifier, &first, true).unwrap();
+        remove_owned_autostart_in(&autostart, identifier, &first).unwrap();
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn moved_appimage_autostart_entry_can_be_updated_disabled_and_removed() {
+        let config = tempfile::tempdir().unwrap();
+        let autostart = config.path().join("autostart");
+        let identifier = "com.example.app";
+        let path = autostart.join(format!("{identifier}.desktop"));
+        let old = config.path().join("Downloads/Rhi\\zome.AppImage");
+        let moved = config.path().join("Applications/Rhizome.AppImage");
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+        std::fs::write(&old, b"app").unwrap();
+
+        // Register from old path, then move the AppImage to the new path.
+        set_autostart_in(&autostart, identifier, &old, true).unwrap();
+        std::fs::rename(&old, &moved).unwrap();
+
+        // Re-enabling from the moved path updates the stale autostart entry.
+        set_autostart_in(&autostart, identifier, &moved, true).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            autostart_entry(identifier, &moved).unwrap()
+        );
+
+        // Disabling from the moved path removes a stale entry too.
+        std::fs::write(&path, autostart_entry(identifier, &old).unwrap()).unwrap();
+        set_autostart_in(&autostart, identifier, &moved, false).unwrap();
+        assert!(!path.exists());
+
+        // Uninstall cleanup also removes a stale entry after a move.
+        std::fs::write(&path, autostart_entry(identifier, &old).unwrap()).unwrap();
+        remove_owned_autostart_in(&autostart, identifier, &moved).unwrap();
         assert!(!path.exists());
     }
 
