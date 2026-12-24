@@ -27,6 +27,7 @@ type executeTransport struct {
 	err        error
 	frame      []byte
 	result     []byte
+	evidence   *wireEvidenceTracker
 	// readyAt and resultAt are written by the stdout copier and read after
 	// the process wait, which orders them.
 	readyAt, resultAt time.Time
@@ -36,7 +37,8 @@ func newExecuteTransport(ctx context.Context, nodeWriter io.WriteCloser) *execut
 	ctx, cancel := context.WithCancel(ctx)
 	hostInput, hostWriter := io.Pipe()
 	return &executeTransport{ctx: ctx, cancel: cancel,
-		nodeWriter: nodeWriter, hostInput: hostInput, hostWriter: hostWriter, failed: make(chan struct{})}
+		nodeWriter: nodeWriter, hostInput: hostInput, hostWriter: hostWriter,
+		failed: make(chan struct{}), evidence: newWireEvidenceTracker()}
 }
 
 func (transport *executeTransport) start(options ExecuteOptions, input []byte) {
@@ -53,7 +55,7 @@ func (transport *executeTransport) start(options ExecuteOptions, input []byte) {
 		defer transport.nodeWriter.Close()
 		// A spawning host must copy through Write instead of inheriting the
 		// Node stdin descriptor while Execute may close it during shutdown.
-		output := struct{ io.Writer }{transport.nodeWriter}
+		output := &wireResponseObserver{writer: transport.nodeWriter, tracker: transport.evidence}
 		if err := options.OperationHost(transport.ctx, transport.hostInput, output, options.ReadWrite); err != nil {
 			transport.fail(fmt.Errorf("operation host: %w", err))
 		}
@@ -129,6 +131,7 @@ func (transport *executeTransport) routeFrame(line []byte) error {
 		if len(line) > maxFrameBytes {
 			return errors.New("operation request exceeded its frame limit")
 		}
+		transport.evidence.observeRequest(line)
 		_, err := transport.hostWriter.Write(line)
 		return err
 	}
@@ -142,6 +145,10 @@ func (transport *executeTransport) routeFrame(line []byte) error {
 		return nil
 	}
 	return errors.New("Node.js emitted an invalid execution frame")
+}
+
+func (transport *executeTransport) wireEvidence(includeInFlightUncertain bool) (*outcomeEvidence, string) {
+	return transport.evidence.snapshot(includeInFlightUncertain)
 }
 
 func (transport *executeTransport) timing(started time.Time) ExecuteTiming {

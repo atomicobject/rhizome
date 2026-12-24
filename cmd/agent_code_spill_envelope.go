@@ -37,17 +37,19 @@ type agentCodeSpillEnvelope struct {
 
 // spillDetail sets how much the stdout envelope previews; byte limits are
 // JSON-encoded sizes. Levels shed detail until the envelope fits, and the
-// last level keeps only the file facts, ok, mayHaveExecuted, and the error.
+// last levels keep file facts, ok, mayHaveExecuted, error, and bounded
+// runtime outcome evidence / access denial when present.
 type spillDetail struct {
-	summaryFields, scalarBytes, preservedBytes, diagnostics, diagnosticBytes, omissionItems, errorBytes, detailsBytes int
-	minimal                                                                                                           bool
+	summaryFields, scalarBytes, preservedBytes, diagnostics, diagnosticBytes, evidenceBytes, denialBytes, omissionItems, errorBytes, detailsBytes int
+	minimal                                                                                                                                       bool
 }
 
 var spillDetailLevels = []spillDetail{
-	{summaryFields: 30, scalarBytes: 120, preservedBytes: 600, diagnostics: 5, diagnosticBytes: 240, omissionItems: 8, errorBytes: 1000, detailsBytes: 600},
-	{summaryFields: 12, scalarBytes: 80, preservedBytes: 200, diagnostics: 2, diagnosticBytes: 160, omissionItems: 3, errorBytes: 400, detailsBytes: 200},
-	{summaryFields: 0, scalarBytes: 60, preservedBytes: 80, errorBytes: 200},
-	{errorBytes: 200, minimal: true},
+	{summaryFields: 30, scalarBytes: 120, preservedBytes: 600, diagnostics: 5, diagnosticBytes: 240, evidenceBytes: 1200, denialBytes: 240, omissionItems: 8, errorBytes: 1000, detailsBytes: 600},
+	{summaryFields: 12, scalarBytes: 80, preservedBytes: 200, diagnostics: 2, diagnosticBytes: 160, evidenceBytes: 600, denialBytes: 160, omissionItems: 3, errorBytes: 400, detailsBytes: 200},
+	{summaryFields: 0, scalarBytes: 60, preservedBytes: 80, evidenceBytes: 300, denialBytes: 160, errorBytes: 200},
+	{evidenceBytes: 160, denialBytes: 120, errorBytes: 200, minimal: true},
+	{evidenceBytes: 96, denialBytes: 80, errorBytes: 200, minimal: true},
 }
 
 // spillEnvelopeFits reports whether a minimal envelope naming path, with a
@@ -71,6 +73,7 @@ func buildSpillEnvelope(result agentcode.ExecuteResult, path string, data []byte
 		scan.walk(value, "$", 0)
 	}
 	mayHaveExecuted := detailsMayHaveExecuted(result.Error)
+	logDiagnostics, evidenceDiagnostics, denialDiagnostics := partitionSpillDiagnostics(result.Diagnostics)
 	for _, detail := range spillDetailLevels {
 		envelope := agentCodeSpillEnvelope{
 			OK: result.OK, Spilled: true, OutputFile: path, OutputBytes: len(data), OutputLines: bytes.Count(data, []byte("\n")),
@@ -83,9 +86,15 @@ func buildSpillEnvelope(result agentcode.ExecuteResult, path string, data []byte
 			} else {
 				envelope.Summary = map[string]any{"type": "unparsed"}
 			}
-			for i := max(0, len(result.Diagnostics)-detail.diagnostics); i < len(result.Diagnostics); i++ {
-				envelope.Diagnostics = append(envelope.Diagnostics, truncateJSONString(result.Diagnostics[i], detail.diagnosticBytes))
+			for i := max(0, len(logDiagnostics)-detail.diagnostics); i < len(logDiagnostics); i++ {
+				envelope.Diagnostics = append(envelope.Diagnostics, truncateJSONString(logDiagnostics[i], detail.diagnosticBytes))
 			}
+		}
+		for _, ev := range evidenceDiagnostics {
+			envelope.Diagnostics = append(envelope.Diagnostics, agentcode.BoundOutcomeEvidenceDiagnostic(ev, detail.evidenceBytes))
+		}
+		for _, denial := range denialDiagnostics {
+			envelope.Diagnostics = append(envelope.Diagnostics, truncateJSONString(denial, detail.denialBytes))
 		}
 		if result.Error != nil {
 			envelope.Error = map[string]any{
@@ -105,6 +114,20 @@ func buildSpillEnvelope(result agentcode.ExecuteResult, path string, data []byte
 		}
 	}
 	return nil, errEnvelopeLarge
+}
+
+func partitionSpillDiagnostics(diagnostics []string) (logs, evidence, denials []string) {
+	for _, line := range diagnostics {
+		switch {
+		case agentcode.IsOutcomeEvidenceDiagnostic(line):
+			evidence = append(evidence, line)
+		case strings.HasPrefix(line, "runtime_access_denied: "):
+			denials = append(denials, line)
+		default:
+			logs = append(logs, line)
+		}
+	}
+	return logs, evidence, denials
 }
 
 func detailsMayHaveExecuted(executeError *agentcode.ExecuteError) *bool {
