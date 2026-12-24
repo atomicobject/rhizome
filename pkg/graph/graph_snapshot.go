@@ -47,8 +47,13 @@ func BuildGraphSnapshot(vaultDef obsidian.VaultDefinition, note obsidian.NoteRea
 	}
 	entries = mergeGraphDocEntries(entries, discoverGraphDocEntries(vaultDef, options))
 	allNotes := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		allNotes = append(allNotes, entry.Path)
+	for i := range entries {
+		allNotes = append(allNotes, entries[i].Path)
+		if entries[i].Frontmatter == nil {
+			if fm, fmErr := markdownsyntax.ExtractFrontmatter(entries[i].Content); fmErr == nil && fm != nil {
+				entries[i].Frontmatter = fm
+			}
+		}
 	}
 	cache := obsidian.BuildNotePathCacheWithAliases(allNotes, obsidian.AliasesFromNoteEntries(entries))
 
@@ -63,7 +68,7 @@ func BuildGraphSnapshot(vaultDef obsidian.VaultDefinition, note obsidian.NoteRea
 		}
 		tags := append([]string(nil), entry.Tags...)
 		if len(tags) == 0 {
-			tags = extractTags(entry.Content)
+			tags = extractTagsWithFrontmatter(entry.Frontmatter, entry.Content)
 		}
 		contentTime := entry.ContentTime
 		if contentTime.IsZero() {

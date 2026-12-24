@@ -328,6 +328,149 @@ func TestListFilesBacklinksStoreFreshnessAndErrors(t *testing.T) {
 		})
 		require.ErrorIs(t, err, boom)
 	})
+
+	t.Run("referrer added to .rhizome/ignore after indexing is excluded", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		writeVaultFiles(t, root, map[string]string{
+			".rhizome/config.yml": "notes:\n  links: both\n",
+			"notes/target.md":     "# Target\n",
+			"notes/keep.md":       "Keep [[target#A]]\n",
+			"notes/secret.md":     "Hide [[target#B]]\n",
+		})
+		vaultDef := obsidian.VaultDefinition{Name: "ignore", Path: root, Links: obsidian.LinkTypeBoth}
+		store := indexFixtureVault(t, root, vaultDef)
+		writeVaultFiles(t, root, map[string]string{
+			".rhizome/ignore": "notes/secret.md\n",
+		})
+
+		vault := &fixedVault{def: vaultDef, name: "ignore"}
+		backlinks := map[string][]obsidian.Backlink{}
+		_, err := ListFiles(vault, &obsidian.Note{}, ListParams{
+			Inputs:                []ListInput{{Type: InputTypeFile, Value: "notes/target.md"}},
+			IncludeBacklinks:      true,
+			Backlinks:             &backlinks,
+			SessionStore:          store,
+			MetadataStoreFallback: MetadataStoreFallbackLive,
+		})
+		require.NoError(t, err)
+		require.Equal(t, []obsidian.Backlink{
+			{Referrer: "notes/keep.md", LinkType: markdownsyntax.BacklinkTypeHeading, Fragment: "A"},
+		}, backlinks["notes/target.md"])
+	})
+
+	t.Run("mixed indexed and unindexed targets preserve alias backlinks on live fallback", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		writeVaultFiles(t, root, map[string]string{
+			".rhizome/config.yml": "notes:\n  links: both\n",
+			"specs/indexed.md":    "---\naliases:\n  - SPEC-42\n---\n# Indexed\n",
+			"notes/ref.md":        "Alias [[SPEC-42#Details]] and fresh [[unindexed#Top]]\n",
+		})
+		vaultDef := obsidian.VaultDefinition{Name: "mixed", Path: root, Links: obsidian.LinkTypeBoth}
+		store := indexFixtureVault(t, root, vaultDef)
+		writeVaultFiles(t, root, map[string]string{
+			"specs/unindexed.md": "# Unindexed\n",
+		})
+
+		vault := &fixedVault{def: vaultDef, name: "mixed"}
+		backlinks := map[string][]obsidian.Backlink{}
+		_, err := ListFiles(vault, &obsidian.Note{}, ListParams{
+			Inputs: []ListInput{
+				{Type: InputTypeFile, Value: "specs/indexed.md"},
+				{Type: InputTypeFile, Value: "specs/unindexed.md"},
+			},
+			IncludeBacklinks:      true,
+			Backlinks:             &backlinks,
+			SessionStore:          store,
+			MetadataStoreFallback: MetadataStoreFallbackLive,
+		})
+		require.NoError(t, err)
+		require.Equal(t, []obsidian.Backlink{
+			{Referrer: "notes/ref.md", LinkType: markdownsyntax.BacklinkTypeHeading, Fragment: "Details"},
+		}, backlinks["specs/indexed.md"])
+		require.Equal(t, []obsidian.Backlink{
+			{Referrer: "notes/ref.md", LinkType: markdownsyntax.BacklinkTypeHeading, Fragment: "Top"},
+		}, backlinks["specs/unindexed.md"])
+	})
+
+	t.Run("outer SkipAnchors and SkipEmbeds fields apply to backlinks", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		writeVaultFiles(t, root, map[string]string{
+			".rhizome/config.yml": "notes:\n  links: both\n",
+			"notes/target.md":     "# Target\n",
+			"notes/ref.md":        "Basic [[target]], heading [[target#Sec]], embed ![[target]]\n",
+		})
+		vaultDef := obsidian.VaultDefinition{Name: "outer-opts", Path: root, Links: obsidian.LinkTypeBoth}
+		store := indexFixtureVault(t, root, vaultDef)
+		vault := &fixedVault{def: vaultDef, name: "outer-opts"}
+
+		for _, withStore := range []bool{false, true} {
+			params := ListParams{
+				Inputs:                []ListInput{{Type: InputTypeFile, Value: "notes/target.md"}},
+				SkipAnchors:           true,
+				SkipEmbeds:            true,
+				IncludeBacklinks:      true,
+				MetadataStoreFallback: MetadataStoreFallbackLive,
+			}
+			if withStore {
+				params.SessionStore = store
+			}
+			backlinks := map[string][]obsidian.Backlink{}
+			params.Backlinks = &backlinks
+			_, err := ListFiles(vault, &obsidian.Note{}, params)
+			require.NoError(t, err)
+			require.Equal(t, []obsidian.Backlink{
+				{Referrer: "notes/ref.md", LinkType: markdownsyntax.BacklinkTypeBasic},
+			}, backlinks["notes/target.md"], "withStore=%v", withStore)
+		}
+	})
+
+	t.Run("indexed ready store boundary trusts graph_doc_edges without scanning unrelated notes", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		writeVaultFiles(t, root, map[string]string{
+			".rhizome/config.yml": "notes:\n  links: both\n",
+			"notes/target.md":     "# Target\n",
+			"notes/unrelated.md":  "# Unrelated\n",
+		})
+		vaultDef := obsidian.VaultDefinition{Name: "indexed-boundary", Path: root, Links: obsidian.LinkTypeBoth}
+		store := indexFixtureVault(t, root, vaultDef)
+
+		// Add a new link in a previously unrelated note without reindexing.
+		writeVaultFiles(t, root, map[string]string{
+			"notes/unrelated.md": "Added without reindex [[target#Later]]\n",
+		})
+
+		vault := &fixedVault{def: vaultDef, name: "indexed-boundary"}
+		reader := &countingBacklinkNoteReader{inner: &obsidian.Note{}}
+		indexedBacklinks := map[string][]obsidian.Backlink{}
+		_, err := ListFiles(vault, reader, ListParams{
+			Inputs:                []ListInput{{Type: InputTypeFind, Value: "target"}},
+			IncludeBacklinks:      true,
+			Backlinks:             &indexedBacklinks,
+			SessionStore:          store,
+			MetadataStoreFallback: MetadataStoreFallbackLive,
+		})
+		require.NoError(t, err)
+		require.Empty(t, indexedBacklinks["notes/target.md"])
+		require.Zero(t, reader.listCalls.Load())
+		require.Zero(t, reader.contentCalls.Load())
+
+		// Live read without a ready store sees the unindexed edit.
+		liveBacklinks := map[string][]obsidian.Backlink{}
+		_, err = ListFiles(vault, &obsidian.Note{}, ListParams{
+			Inputs:                []ListInput{{Type: InputTypeFile, Value: "notes/target.md"}},
+			IncludeBacklinks:      true,
+			Backlinks:             &liveBacklinks,
+			MetadataStoreFallback: MetadataStoreFallbackLive,
+		})
+		require.NoError(t, err)
+		require.Equal(t, []obsidian.Backlink{
+			{Referrer: "notes/unrelated.md", LinkType: markdownsyntax.BacklinkTypeHeading, Fragment: "Later"},
+		}, liveBacklinks["notes/target.md"])
+	})
 }
 
 func TestListFilesBacklinksWorkBoundedToReferrers(t *testing.T) {

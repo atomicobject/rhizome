@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
+	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/noteformat/builtin"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
@@ -747,4 +748,56 @@ func TestFilesToolExactPathDoesNotListTheVault(t *testing.T) {
 		require.Equal(t, want, got, input)
 	}
 	require.Zero(t, reader.fullLists, "explicit paths must not list the vault")
+}
+
+func TestFilesToolBacklinksHonorsSkipOptionsAndPostIndexIgnore(t *testing.T) {
+	t.Parallel()
+	env := testkit.Env(t)
+	env.LookupEnv = os.LookupEnv
+	ctx := vaultconfig.WithEnv(context.Background(), env)
+
+	tempDir := t.TempDir()
+	root := filepath.Join(tempDir, "vault")
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes:\n  links: both\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "target.md"), []byte("# Target\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "keep.md"), []byte("Basic [[target]], heading [[target#Sec]], embed ![[target]]\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "secret.md"), []byte("Secret [[target]]\n"), 0o644))
+
+	obsidianConfig := filepath.Join(tempDir, "obsidian.json")
+	cfgBody, err := json.Marshal(map[string]any{"vaults": map[string]any{"vault": map[string]string{"path": root}}})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(obsidianConfig, cfgBody, 0o644))
+	env.ObsidianConfigFile = obsidianConfig
+
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	require.NoError(t, err)
+	defer store.Close()
+
+	vaultDef := obsidian.VaultDefinition{Name: "vault", Path: root, Links: obsidian.LinkTypeBoth}
+	indexer := configuredMCPNoteMetadata(t)
+	_, err = indexer.EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
+	require.NoError(t, err)
+
+	// Add secret.md to .rhizome/ignore after indexing.
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "ignore"), []byte("secret.md\n"), 0o644))
+
+	cfg := Config{
+		Vault:        &repoconfig.Vault{Env: env, Name: "vault"},
+		VaultPath:    root,
+		VaultDef:     vaultDef,
+		IntelStore:   store,
+		NoteMetadata: indexer,
+	}
+	parsed := callFilesTool(t, cfg, map[string]any{
+		"inputs":           []any{"target.md"},
+		"includeContent":   false,
+		"includeBacklinks": true,
+		"skipAnchors":      true,
+		"skipEmbeds":       true,
+	})
+	require.Len(t, parsed.Files, 1)
+	require.Len(t, parsed.Files[0].Backlinks, 1)
+	require.Equal(t, "keep.md", parsed.Files[0].Backlinks[0].Referrer)
+	require.Equal(t, markdownsyntax.BacklinkTypeBasic, parsed.Files[0].Backlinks[0].LinkType)
 }

@@ -67,6 +67,10 @@ func TestNotePathsByLinkKeysAndAliasKeys(t *testing.T) {
 	gotAlias, err = store.NoteAliasPathsByKeys(ctx, []string{paths.LinkKey("SPEC-001")})
 	require.NoError(t, err)
 	require.Equal(t, []string{"specs/design.md"}, gotAlias, "inline alias rows must not match frontmatter alias lookup")
+
+	byPath, err := store.NoteAliasesByPaths(ctx, []string{"specs/design.md", "other.md", "missing.md"})
+	require.NoError(t, err)
+	require.Equal(t, map[string][]string{"specs/design.md": {"SPEC-001"}}, byPath)
 }
 
 func TestNotePathsByLinkKeysHasNoSilentCap(t *testing.T) {
@@ -178,6 +182,19 @@ func TestBacklinkCandidateQueriesSeekIndexesAtLargeBatch(t *testing.T) {
 			require.NotContains(t, aliasPlan, "SCAN pv")
 			require.NotContains(t, aliasPlan, "SCAN n")
 			require.NotContains(t, aliasPlan, "AUTOMATIC")
+
+			for _, nPaths := range []int{8, batchN} {
+				byPathArgs := make([]any, 0, nPaths+2)
+				byPathArgs = append(byPathArgs, pathArgs[:nPaths]...)
+				byPathArgs = append(byPathArgs, propID, int(NotePropertySourceFrontmatter))
+				byPathPlan := explainQueryPlan(t, store, noteAliasesByPathsSQL(nPaths), byPathArgs)
+				require.Contains(t, byPathPlan, "SEARCH n USING")
+				require.Contains(t, byPathPlan, "SEARCH pv USING INDEX idx_note_property_values_note")
+				require.NotContains(t, byPathPlan, "idx_note_property_values_lookup")
+				require.NotContains(t, byPathPlan, "SCAN pv")
+				require.NotContains(t, byPathPlan, "SCAN n")
+				require.NotContains(t, byPathPlan, "AUTOMATIC")
+			}
 
 			edgePlan := explainQueryPlan(t, store, `SELECT DISTINCT src_path FROM graph_doc_edges WHERE dst_path IN (`+holders+`) AND (kind IN ('wikilink','mdlink') OR kind GLOB 'note_link:*')`, pathArgs)
 			require.Contains(t, edgePlan, "SEARCH graph_doc_edges USING COVERING INDEX idx_graph_doc_edges_dst")

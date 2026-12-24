@@ -9,10 +9,22 @@ import (
 	"strings"
 
 	vaultgraph "github.com/atomicobject/rhizome/pkg/graph"
+	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
+
+type scopedNotesLister interface {
+	GetNotesListAmong(obsidian.VaultDefinition, []string) ([]string, error)
+}
+
+func backlinkWikilinkOptions(params ListParams) markdownsyntax.WikilinkOptions {
+	return markdownsyntax.WikilinkOptions{
+		SkipAnchors: params.SkipAnchors || params.WikilinkOptions.SkipAnchors,
+		SkipEmbeds:  params.SkipEmbeds || params.WikilinkOptions.SkipEmbeds,
+	}
+}
 
 func loadBacklinks(vaultDef obsidian.VaultDefinition, note obsidian.NoteReader, store *semdb.Store, matches []string, params ListParams) error {
 	if !params.IncludeBacklinks || params.Backlinks == nil {
@@ -23,14 +35,15 @@ func loadBacklinks(vaultDef obsidian.VaultDefinition, note obsidian.NoteReader, 
 		return nil
 	}
 
-	if backlinks, usedStore, err := collectBacklinksWithStore(context.Background(), vaultDef, note, store, matches, params); err != nil {
+	opts := backlinkWikilinkOptions(params)
+	if backlinks, usedStore, err := collectBacklinksWithStore(context.Background(), vaultDef, note, store, matches, opts, params.SuppressedTags); err != nil {
 		return err
 	} else if usedStore {
 		*params.Backlinks = backlinks
 		return nil
 	}
 
-	backlinks, err := vaultgraph.CollectBacklinks(vaultDef, note, matches, params.WikilinkOptions, params.SuppressedTags)
+	backlinks, err := vaultgraph.CollectBacklinks(vaultDef, note, matches, opts, params.SuppressedTags)
 	if err != nil {
 		return err
 	}
@@ -41,21 +54,27 @@ func loadBacklinks(vaultDef obsidian.VaultDefinition, note obsidian.NoteReader, 
 // collectBacklinksWithStore derives first-degree backlinks proportionally to
 // the matched targets and their referring notes when a ready metadata index is
 // available. It seeks candidate referrers from graph_doc_edges (without caps),
+// filters them through scoped ignore/discovery rules when supported by note,
 // builds a scoped NotePathCache covering all path and alias competitors for the
 // requested targets, and scans only those referring notes' live content so
 // authored fragments, anchor/embed options, link preference, suppression tags,
 // and exact ordering match CollectBacklinks.
 //
-// If the metadata store is absent/unready or any requested target is not
-// materialized in the index (e.g., an unindexed newly created or renamed note),
-// it reports used=false so the caller falls back to the live vault scan.
+// Freshness boundary (matching ListFiles's metadataStoreReady contract):
+//   - Unindexed/new targets missing from notes fall back to live scanning.
+//   - Live edits, link removals, suppression tag changes, deletions, and newly
+//     applied ignore rules on indexed referrers are observed on read.
+//   - A new link added on disk inside a previously non-referring note (or a new
+//     unindexed referrer file) targeting an already-indexed note is not
+//     discovered until reindexed, avoiding an O(N_vault) disk walk.
 func collectBacklinksWithStore(
 	ctx context.Context,
 	vaultDef obsidian.VaultDefinition,
 	note obsidian.NoteReader,
 	store *semdb.Store,
 	targets []string,
-	params ListParams,
+	options markdownsyntax.WikilinkOptions,
+	suppressedTags []string,
 ) (map[string][]obsidian.Backlink, bool, error) {
 	if note == nil || store == nil || !metadataStoreReady(ctx, vaultDef, note, store) {
 		return nil, false, nil
@@ -100,6 +119,20 @@ func collectBacklinksWithStore(
 		return emptyBacklinksResult(targets), true, nil
 	}
 
+	// Re-verify candidate referrers against current ignore/include/exclude rules
+	// without walking unrelated directories so a newly ignored referrer is
+	// excluded even before reindexing.
+	if lister, ok := note.(scopedNotesLister); ok {
+		admitted, err := lister.GetNotesListAmong(vaultDef, referrers)
+		if err != nil {
+			return nil, false, nil
+		}
+		referrers = admitted
+		if len(referrers) == 0 {
+			return emptyBacklinksResult(targets), true, nil
+		}
+	}
+
 	cache, err := scopedBacklinkNotePathCache(ctx, store, normalizedTargets)
 	if err != nil {
 		return nil, false, nil
@@ -125,21 +158,15 @@ func collectBacklinksWithStore(
 		targets,
 		entries,
 		cache,
-		params.WikilinkOptions,
-		params.SuppressedTags,
+		options,
+		suppressedTags,
 	), true, nil
 }
 
 func scopedBacklinkNotePathCache(ctx context.Context, store *semdb.Store, targets []string) (*obsidian.NotePathCache, error) {
-	targetAliasRows, err := store.CurrentNotePropertyValues(ctx, targets, []string{"aliases"}, semdb.NotePropertySourceFrontmatter)
+	aliasesByPath, err := store.NoteAliasesByPaths(ctx, targets)
 	if err != nil {
 		return nil, err
-	}
-	aliasesByPath := make(map[string][]string, len(targets))
-	for _, row := range targetAliasRows {
-		if alias := strings.TrimSpace(row.ValueText); alias != "" {
-			aliasesByPath[row.NotePath] = append(aliasesByPath[row.NotePath], alias)
-		}
 	}
 
 	lookupKeys := backlinkTargetLookupKeys(targets, aliasesByPath)
@@ -168,14 +195,12 @@ func scopedBacklinkNotePathCache(ctx context.Context, store *semdb.Store, target
 	}
 	if len(extraAliasOwners) > 0 {
 		sort.Strings(extraAliasOwners)
-		extraRows, err := store.CurrentNotePropertyValues(ctx, extraAliasOwners, []string{"aliases"}, semdb.NotePropertySourceFrontmatter)
+		extraAliases, err := store.NoteAliasesByPaths(ctx, extraAliasOwners)
 		if err != nil {
 			return nil, err
 		}
-		for _, row := range extraRows {
-			if alias := strings.TrimSpace(row.ValueText); alias != "" {
-				aliasesByPath[row.NotePath] = append(aliasesByPath[row.NotePath], alias)
-			}
+		for notePath, aliases := range extraAliases {
+			aliasesByPath[notePath] = aliases
 		}
 	}
 
