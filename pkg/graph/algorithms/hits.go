@@ -1,7 +1,10 @@
 // Docs: [Indexing pipeline - Graph signals (doc scores + anchor PageRank)](docs/reference/analysis/Indexing pipeline - Graph signals (doc scores + anchor PageRank).md)
 package algorithms
 
-import "math"
+import (
+	"math"
+	"slices"
+)
 
 // HITSResult contains the hub and authority scores from the HITS algorithm.
 type HITSResult struct {
@@ -16,9 +19,11 @@ type HITSResult struct {
 // - Authority score: measures how often a node is referenced by good hubs
 //
 // Algorithm:
-// - Runs 30 iterations of alternating updates (authority then hub)
-// - Normalizes scores via L2 norm after each iteration to prevent explosion
-// - Initializes all scores to 1.0
+//   - Runs 30 iterations of alternating updates (authority then hub)
+//   - Normalizes scores via L2 norm after each iteration to prevent explosion
+//   - Initializes all scores to 1.0
+//   - Assigns canonical sorted dense node IDs and accumulates sums in ascending ID order
+//     so repeated calls produce bit-for-bit deterministic results
 //
 // Hub and authority scores are mutually reinforcing: good hubs link to good authorities,
 // and good authorities are linked to by good hubs. This makes HITS effective for finding
@@ -37,78 +42,123 @@ func ComputeHITS(adjacency map[string]map[string]struct{}) HITSResult {
 		}
 	}
 
-	// Build reverse adjacency for efficient authority computation:
-	// reverse[dst] = set of nodes that link TO dst.
-	reverse := make(map[string]map[string]struct{}, n)
-	for node := range adjacency {
-		reverse[node] = make(map[string]struct{})
+	nodes := make([]string, 0, n)
+	capEdges := 0
+	for node, targets := range adjacency {
+		nodes = append(nodes, node)
+		capEdges += len(targets)
 	}
-	for src, targets := range adjacency {
-		for dst := range targets {
-			if _, ok := reverse[dst]; !ok {
-				reverse[dst] = make(map[string]struct{})
+	if capEdges == 0 {
+		resHubs := make(map[string]float64, n)
+		resAuth := make(map[string]float64, n)
+		for _, node := range nodes {
+			resHubs[node] = 0
+			resAuth[node] = 0
+		}
+		return HITSResult{
+			Hubs:        resHubs,
+			Authorities: resAuth,
+		}
+	}
+	slices.Sort(nodes)
+
+	idByNode := make(map[string]int, n)
+	for i, node := range nodes {
+		idByNode[node] = i
+	}
+
+	// Build contiguous outgoing CSR adjacency with sorted target IDs per node.
+	outOffsets := make([]int, n+1)
+	outTargets := make([]int, 0, capEdges)
+	for u, node := range nodes {
+		start := len(outTargets)
+		outOffsets[u] = start
+		for dst := range adjacency[node] {
+			if v, ok := idByNode[dst]; ok {
+				outTargets = append(outTargets, v)
 			}
-			reverse[dst][src] = struct{}{}
+		}
+		if len(outTargets)-start > 1 {
+			slices.Sort(outTargets[start:])
+		}
+	}
+	outOffsets[n] = len(outTargets)
+
+	resHubs := make(map[string]float64, n)
+	resAuth := make(map[string]float64, n)
+	if len(outTargets) == 0 {
+		for _, node := range nodes {
+			resHubs[node] = 0
+			resAuth[node] = 0
+		}
+		return HITSResult{
+			Hubs:        resHubs,
+			Authorities: resAuth,
 		}
 	}
 
-	// Initialize scores.
-	hub := make(map[string]float64, n)
-	auth := make(map[string]float64, n)
-	for node := range adjacency {
-		hub[node] = 1.0
-		auth[node] = 1.0
+	hub := make([]float64, n)
+	auth := make([]float64, n)
+	for u := range hub {
+		hub[u] = 1.0
 	}
 
-	// Iterative refinement.
+	// Iterative refinement reusing score buffers in canonical dense ID order.
 	for i := 0; i < iterations; i++ {
-		// Update authority scores: auth(p) = sum of hub(q) for all q that link to p.
-		newAuth := make(map[string]float64, n)
-		for node := range adjacency {
-			sum := 0.0
-			for src := range reverse[node] {
-				sum += hub[src]
+		// Update authority scores: auth(v) = sum of hub(u) for all u that link to v.
+		// Iterating u in ascending ID order accumulates each auth[v] in canonical source order.
+		clear(auth)
+		for u := 0; u < n; u++ {
+			hu := hub[u]
+			if hu == 0 {
+				continue
 			}
-			newAuth[node] = sum
+			for _, v := range outTargets[outOffsets[u]:outOffsets[u+1]] {
+				auth[v] += hu
+			}
 		}
 
-		// Update hub scores: hub(p) = sum of auth(q) for all q that p links to.
-		newHub := make(map[string]float64, n)
-		for node, targets := range adjacency {
+		// Update hub scores: hub(u) = sum of auth(v) for all v that u links to,
+		// using the updated authority scores in canonical sorted target order.
+		for u := 0; u < n; u++ {
 			sum := 0.0
-			for dst := range targets {
-				sum += newAuth[dst] // Use updated authority scores.
+			for _, v := range outTargets[outOffsets[u]:outOffsets[u+1]] {
+				sum += auth[v]
 			}
-			newHub[node] = sum
+			hub[u] = sum
 		}
 
 		// Normalize to prevent score explosion.
-		authNorm := 0.0
-		hubNorm := 0.0
-		for node := range adjacency {
-			authNorm += newAuth[node] * newAuth[node]
-			hubNorm += newHub[node] * newHub[node]
+		authNormSq := 0.0
+		hubNormSq := 0.0
+		for u := 0; u < n; u++ {
+			a := auth[u]
+			h := hub[u]
+			authNormSq += a * a
+			hubNormSq += h * h
 		}
-		authNorm = math.Sqrt(authNorm)
-		hubNorm = math.Sqrt(hubNorm)
+		authNorm := math.Sqrt(authNormSq)
+		hubNorm := math.Sqrt(hubNormSq)
 
 		if authNorm > 0 {
-			for node := range adjacency {
-				newAuth[node] /= authNorm
+			for u := 0; u < n; u++ {
+				auth[u] /= authNorm
 			}
 		}
 		if hubNorm > 0 {
-			for node := range adjacency {
-				newHub[node] /= hubNorm
+			for u := 0; u < n; u++ {
+				hub[u] /= hubNorm
 			}
 		}
+	}
 
-		auth = newAuth
-		hub = newHub
+	for u, node := range nodes {
+		resHubs[node] = hub[u]
+		resAuth[node] = auth[u]
 	}
 
 	return HITSResult{
-		Hubs:        hub,
-		Authorities: auth,
+		Hubs:        resHubs,
+		Authorities: resAuth,
 	}
 }
