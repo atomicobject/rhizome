@@ -26,7 +26,10 @@ endef
 RESOLVED_GOCACHE = $(eval RESOLVED_GOCACHE := $(call resolve-go-cache,GOCACHE,$(PWD)/.gocache))$(RESOLVED_GOCACHE)
 RESOLVED_GOMODCACHE = $(eval RESOLVED_GOMODCACHE := $(call resolve-go-cache,GOMODCACHE,$(PWD)/.gomodcache))$(RESOLVED_GOMODCACHE)
 RESOLVED_GOTMPDIR = $(eval RESOLVED_GOTMPDIR := $(call resolve-go-tmpdir,$(PWD)/.gotmp))$(RESOLVED_GOTMPDIR)
-GO_CACHE_ENV = GOCACHE="$(RESOLVED_GOCACHE)" GOMODCACHE="$(RESOLVED_GOMODCACHE)"$(if $(RESOLVED_GOTMPDIR), GOTMPDIR="$(RESOLVED_GOTMPDIR)")
+# Keep repo-local .gomodcache writable so worktree removal does not fail with
+# EACCES on Go's default 0555/0444 module cache entries.
+GO_LOCAL_MODCACHE_FLAG = $(if $(or $(subst $(PWD)/.gomodcache,,$(RESOLVED_GOMODCACHE)),$(subst $(RESOLVED_GOMODCACHE),,$(PWD)/.gomodcache)),,-modcacherw)
+GO_CACHE_ENV = GOCACHE="$(RESOLVED_GOCACHE)" GOMODCACHE="$(RESOLVED_GOMODCACHE)"$(if $(RESOLVED_GOTMPDIR), GOTMPDIR="$(RESOLVED_GOTMPDIR)")$(if $(GO_LOCAL_MODCACHE_FLAG), GOFLAGS="$(strip $(filter-out -modcacherw,$(GOFLAGS)) $(GO_LOCAL_MODCACHE_FLAG))")
 
 RELEASE_LDFLAGS=-s -w -X github.com/atomicobject/rhizome/pkg/vault/version.Channel=release
 RELEASE_FLAGS=-trimpath -ldflags "$(RELEASE_LDFLAGS)" -buildvcs=false
@@ -486,7 +489,7 @@ desktop-install-dev:
 # team-api-dev runs the whole local stack with fake upstreams on port 8788 and
 # repository-local state; development builds of rzm start their own live
 # gateway on 8787 (pkg/app/teamdev), so the two never share an origin.
-TEAM_API_ENV=$(GO_CACHE_ENV) GOFLAGS=-mod=mod GOTOOLCHAIN=local
+TEAM_API_ENV=$(GO_CACHE_ENV) GOFLAGS="$(strip -mod=mod $(GO_LOCAL_MODCACHE_FLAG))" GOTOOLCHAIN=local
 TEAM_API_BIN=bin/$(GOOS)/team-api$(EXE_SUFFIX)
 TEAM_API_DEV_DIR ?= $(PWD)/.team-api-dev
 TEAM_API_DEV_LISTEN ?= 127.0.0.1:8788
