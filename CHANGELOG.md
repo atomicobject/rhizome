@@ -14,6 +14,8 @@
 - The Knowledge Base starter has three read scripts agents can run or combine: `survey.js` searches claims and assertions, `trace.js` follows one record's corrections and checks, and `passages.js` opens the original passages. They keep to the selected products and refuse a client audience.
 - The Knowledge Base starter's read scripts no longer lose the product list in `.kb/config/vault.md` when it holds a comment. Before, one product's reads could return another's records.
 - The Knowledge Base skill now asks before changing a Concept when new evidence suggests a split or a merge. In a single-product team KB, it can check approved changes for lost claims, altered evidence and summaries that need another look.
+- Sending from a window that still shows the old agent, after another window chose a different one, no longer creates thousands of empty chats. The window switches to the chosen agent and sends the message once.
+- The sidebar, right pane, and menu buttons no longer show their icons sideways while open.
 
 ## [v0.61.0] - 2026-12-22
 

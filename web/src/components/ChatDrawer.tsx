@@ -552,10 +552,13 @@ function ChatConversation() {
         upsertListedSession(queryClient, created.session);
         title = created.session.title;
 
+        if (!(await agent.saved())) return;
+        const usable = await agent.canUseNewChat(created.session.harness);
+
         // A send stopped meanwhile must not select its chat over a newer one.
         if (!(await agent.saved()) || !chatSendLive(id)) return;
 
-        if (!agent.startsNewChat(created.session.harness)) target = created.session.id;
+        if (usable) target = created.session.id;
         else submission = retargetChatSubmission(draftKey, submission);
       }
 

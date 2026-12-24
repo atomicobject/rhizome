@@ -103,6 +103,10 @@ test("persists the right pane and panel widths, and closes the pane on Home", as
 
   await page.getByRole("button", { name: "Show right pane" }).click();
   await expect(contextTabs).toBeVisible();
+  // Only the transcript's chevrons turn when their button is expanded.
+  await expect(
+    page.getByRole("button", { name: "Hide right pane" }).first().locator("svg"),
+  ).toHaveCSS("transform", "none");
   const paneHandle = page.getByRole("separator", { name: "Resize right pane" });
   await paneHandle.focus();
   await paneHandle.press("End");
