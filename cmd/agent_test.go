@@ -759,6 +759,36 @@ func TestAgentFilesCommandOutputsJSON(t *testing.T) {
 	require.Contains(t, resp.Files[0].Content, "hello world")
 }
 
+func TestAgentFilesIncludeBacklinksDegradesLiveWithoutIndexAndPreservesFragments(t *testing.T) {
+	vault := setupAgentTestVault(t, map[string]string{
+		"Target.md": "# Target\n\n## Details\n",
+		"Ref.md":    "See [[Target#Details]] and [md](Target.md#Other)\n",
+	})
+	require.NoError(t, os.Remove(filepath.Join(vault.path, ".rhizome", "db.sqlite")))
+
+	stdout, stderr, err := runRootCLI(t, vaultconfig.WithEnv(context.Background(), vault.env), []string{
+		"agent", "files", "--vault", vault.name,
+		"--input", "Target.md", "--include-backlinks", "--include-content", "false",
+	})
+	require.NoError(t, err, "stderr=%s", stderr)
+	require.Empty(t, stderr)
+
+	var resp agentapi.FilesResponse
+	require.NoError(t, json.Unmarshal([]byte(stdout), &resp))
+	require.Len(t, resp.Files, 1)
+	require.Equal(t, "Target.md", resp.Files[0].Path)
+	require.Len(t, resp.Files[0].Backlinks, 2)
+	require.Equal(t, "Ref.md", resp.Files[0].Backlinks[0].Referrer)
+	require.Equal(t, "Details", resp.Files[0].Backlinks[0].Fragment)
+	require.Equal(t, "Other", resp.Files[0].Backlinks[1].Fragment)
+
+	// Missing index must stay read-only and never create db.sqlite or WAL sidecars.
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		_, statErr := os.Stat(filepath.Join(vault.path, ".rhizome", "db.sqlite") + suffix)
+		require.ErrorIs(t, statErr, os.ErrNotExist)
+	}
+}
+
 func TestAgentFilesDepthZeroCodePathQueryIncludesIndexedCode(t *testing.T) {
 	for _, tc := range []struct{ name, input, path, body string }{
 		{"code file", "pkg/example.go", "pkg/example.go", "package example\n\nfunc Run() {}\n"},

@@ -237,3 +237,27 @@ func TestRequestPlanKeepsOptionalFilesGraphEnrichmentLiveOnIndexFailure(t *testi
 	require.NoError(t, err)
 	require.Equal(t, UnavailableDegrade, plan.Unavailable)
 }
+
+func TestRequestPlanUsesReadOnlyStoreForFilesIncludeBacklinks(t *testing.T) {
+	plan, err := RequestPlan("agent.files", map[string]any{
+		FilesRequestPlanHasPathInputsArg:    false,
+		FilesRequestPlanIncludeBacklinksArg: true,
+	})
+	require.NoError(t, err)
+	require.True(t, plan.RuntimeRequirements().Includes(bootstrap.RuntimeCapabilityCodeIndex))
+	require.Contains(t, plan.Readiness, ReadinessCodeIndex)
+	require.Equal(t, StoreExistingReadOnly, plan.StoreAccess)
+	require.Equal(t, CodeIndexFreshnessNone, plan.CodeIndexFreshness)
+	require.Equal(t, NoteStateLive, plan.NoteState)
+	require.Equal(t, UnavailableDegrade, plan.Unavailable)
+	require.Equal(t, SessionNone, plan.Session)
+	require.NoError(t, plan.Validate())
+
+	normalizedFalse, err := RequestPlan("agent.files", map[string]any{
+		FilesRequestPlanHasPathInputsArg:    false,
+		FilesRequestPlanIncludeBacklinksArg: false,
+		"includeBacklinks":                  true,
+	})
+	require.NoError(t, err)
+	require.False(t, normalizedFalse.RuntimeRequirements().Includes(bootstrap.RuntimeCapabilityCodeIndex))
+}

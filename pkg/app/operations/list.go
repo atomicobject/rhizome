@@ -16,7 +16,6 @@ import (
 	"strings"
 	"sync"
 
-	vaultgraph "github.com/atomicobject/rhizome/pkg/graph"
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
@@ -197,7 +196,7 @@ func ListFiles(vault repoconfig.VaultManager, note obsidian.NoteReader, params L
 		linkedFiles = FilterSuppressedFiles(linkedFiles, note, params.SuppressedTags, params.DebugOutput)
 		params.debugf("After suppression filtering linked files: %d files\n", len(linkedFiles))
 
-		if err := loadBacklinks(vaultDef, note, matches, params); err != nil {
+		if err := loadBacklinks(vaultDef, note, store, matches, params); err != nil {
 			return nil, err
 		}
 
@@ -207,7 +206,7 @@ func ListFiles(vault repoconfig.VaultManager, note obsidian.NoteReader, params L
 		return linkedFiles, nil
 	}
 
-	if err := loadBacklinks(vaultDef, note, matches, params); err != nil {
+	if err := loadBacklinks(vaultDef, note, store, matches, params); err != nil {
 		return nil, err
 	}
 
@@ -215,22 +214,6 @@ func ListFiles(vault repoconfig.VaultManager, note obsidian.NoteReader, params L
 	params.debugf("Notifying OnMatch with %d files (no link following)\n", len(matches))
 	notifyMatches(matches, params.OnMatch)
 	return matches, nil
-}
-
-func loadBacklinks(vaultDef obsidian.VaultDefinition, note obsidian.NoteReader, matches []string, params ListParams) error {
-	if !params.IncludeBacklinks || params.Backlinks == nil {
-		return nil
-	}
-
-	// Backlink fragments are not persisted in graph_doc_edges. Always derive
-	// backlinks from the live source snapshot so heading/block identity is not
-	// silently collapsed when a session store is available.
-	backlinks, err := vaultgraph.CollectBacklinks(vaultDef, note, matches, params.WikilinkOptions, params.SuppressedTags)
-	if err != nil {
-		return err
-	}
-	*params.Backlinks = backlinks
-	return nil
 }
 
 // notifyMatches calls the OnMatch callback for each file if a callback is provided

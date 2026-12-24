@@ -1,0 +1,377 @@
+package operations
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/atomicobject/rhizome/internal/testkit"
+	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
+	semdb "github.com/atomicobject/rhizome/pkg/store"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
+	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
+	"github.com/stretchr/testify/require"
+)
+
+type countingBacklinkNoteReader struct {
+	inner        obsidian.NoteReader
+	listCalls    atomic.Int64
+	contentCalls atomic.Int64
+	failPath     string
+	failErr      error
+}
+
+func (c *countingBacklinkNoteReader) GetContents(def obsidian.VaultDefinition, path string) (string, error) {
+	c.contentCalls.Add(1)
+	if c.failPath != "" && path == c.failPath {
+		return "", c.failErr
+	}
+	return c.inner.GetContents(def, path)
+}
+
+func (c *countingBacklinkNoteReader) GetNotesList(def obsidian.VaultDefinition) ([]string, error) {
+	c.listCalls.Add(1)
+	return c.inner.GetNotesList(def)
+}
+
+func (c *countingBacklinkNoteReader) GetModTime(def obsidian.VaultDefinition, path string) (time.Time, error) {
+	return c.inner.GetModTime(def, path)
+}
+
+func (c *countingBacklinkNoteReader) Title(path string) (string, bool) {
+	return c.inner.Title(path)
+}
+
+func writeVaultFiles(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for rel, body := range files {
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+		require.NoError(t, os.WriteFile(full, []byte(body), 0o644))
+	}
+}
+
+func indexFixtureVault(t *testing.T, root string, vaultDef obsidian.VaultDefinition) *semdb.Store {
+	t.Helper()
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	_, err = testkit.NoteMetadataIndexer(t).EnsureIndexed(context.Background(), vaultDef, &obsidian.Note{}, store)
+	require.NoError(t, err)
+	return store
+}
+
+func TestListFilesBacklinksStoreParityWithLive(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeVaultFiles(t, root, map[string]string{
+		".rhizome/config.yml": "notes:\n  links: both\n",
+		".rhizome/ignore":     "ignored/\n",
+		"notes/target.md":     "# Target\n\n## Section One\n\nBody ^blk-1\n\nSelf [[target]]\n",
+		"notes/nolinks.md":    "# No Links\n",
+		"notes/Decision.MD":   "# Mixed Case Extension\n",
+		"notes/v1.2.md":       "# Dotted Filename\n",
+		"notes/My Note.md":    "# Space Filename\n",
+		"notes/Hash#Note.md":  "# Hash Filename\n\n## Frag\n",
+		"a/dup.md":            "# Dup A\n",
+		"b/dup.md":            "# Dup B\n",
+		"refs/wiki-mix.md": strings.Join([]string{
+			"Basic [[target]], alias [[target|Custom]], heading [[target#Section One]],",
+			"block [[target#^blk-1]], embed ![[target]], embed-head ![[target#Section One]],",
+			"md-heading [md](../notes/target.md#Section%20One), md-basic [plain](../notes/target.md),",
+			"mixed-case [[Decision.MD]], dotted [[v1.2#Part]],",
+			"encoded-space [space](../notes/My%20Note.md), encoded-hash [hash](../notes/Hash%23Note.md#Frag),",
+			"ambiguous [[dup]], explicit [[a/dup#Top]].",
+			"Inline code `[[target#IgnoredCode]]`.",
+			"```markdown",
+			"[[target#IgnoredFence]]",
+			"[fence](../notes/target.md#IgnoredFence)",
+			"```",
+		}, "\n"),
+		"refs/md-only.md":            "[heading](../notes/target.md#Alpha) and [second](../notes/target.md#Beta) and ![img](../notes/target.md)\n",
+		"refs/prefer-wiki.md":        "[md](../notes/target.md) and [[target|Preferred]]\n",
+		"refs/suppressed-fm.md":      "---\ntags:\n  - no-prompt\n---\nLinks to [[target]]\n",
+		"refs/suppressed-inline.md":  "#no-prompt\nLinks to [[target#Inline]]\n",
+		"ignored/secret-referrer.md": "Should never appear: [[target]]\n",
+	})
+
+	targets := []string{
+		"notes/target.md",
+		"notes/nolinks.md",
+		"notes/Decision.MD",
+		"notes/v1.2.md",
+		"notes/My Note.md",
+		"notes/Hash#Note.md",
+		"a/dup.md",
+		"b/dup.md",
+	}
+	inputs := make([]ListInput, 0, len(targets))
+	for _, target := range targets {
+		inputs = append(inputs, ListInput{Type: InputTypeFile, Value: target})
+	}
+
+	for _, linkMode := range []string{obsidian.LinkTypeBoth, obsidian.LinkTypeWikilinks, obsidian.LinkTypeMarkdown} {
+		vaultDef := obsidian.VaultDefinition{Name: "parity", Path: root, Links: linkMode}
+		store := indexFixtureVault(t, root, vaultDef)
+		vault := &fixedVault{def: vaultDef, name: "parity"}
+
+		for _, opts := range []markdownsyntax.WikilinkOptions{
+			{SkipAnchors: false, SkipEmbeds: false},
+			{SkipAnchors: true, SkipEmbeds: false},
+			{SkipAnchors: false, SkipEmbeds: true},
+			{SkipAnchors: true, SkipEmbeds: true},
+		} {
+			for _, suppressed := range [][]string{nil, {"no-prompt"}} {
+				name := fmt.Sprintf("links=%s/skipA=%v/skipE=%v/suppress=%d", linkMode, opts.SkipAnchors, opts.SkipEmbeds, len(suppressed))
+				t.Run(name, func(t *testing.T) {
+					liveBacklinks := map[string][]obsidian.Backlink{}
+					_, err := ListFiles(vault, &obsidian.Note{}, ListParams{
+						Inputs:                inputs,
+						IncludeBacklinks:      true,
+						Backlinks:             &liveBacklinks,
+						SuppressedTags:        suppressed,
+						WikilinkOptions:       opts,
+						MetadataStoreFallback: MetadataStoreFallbackLive,
+					})
+					require.NoError(t, err)
+
+					storeBacklinks := map[string][]obsidian.Backlink{}
+					_, err = ListFiles(vault, &obsidian.Note{}, ListParams{
+						Inputs:                inputs,
+						IncludeBacklinks:      true,
+						Backlinks:             &storeBacklinks,
+						SuppressedTags:        suppressed,
+						WikilinkOptions:       opts,
+						SessionStore:          store,
+						MetadataStoreFallback: MetadataStoreFallbackLive,
+					})
+					require.NoError(t, err)
+					require.Equal(t, liveBacklinks, storeBacklinks)
+				})
+			}
+		}
+	}
+}
+
+func TestListFilesBacklinksStoreAliasResolutionAndCompetition(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeVaultFiles(t, root, map[string]string{
+		".rhizome/config.yml":  "notes:\n  links: both\n",
+		"specs/target.md":      "---\naliases:\n  - SPEC-001\n  - ShadowAlias\n  - SharedAlias\n  - CaseAlias\n---\n# Target\n",
+		"notes/ShadowAlias.md": "# Real File Beats Alias\n",
+		"specs/competitor.md":  "---\naliases:\n  - SharedAlias\n  - casealias\n---\n# Competitor\n",
+		"refs/referrer.md": strings.Join([]string{
+			"Unique alias: [[SPEC-001#Details]]",
+			"Shadowed alias (resolves to ShadowAlias.md, not target): [[ShadowAlias#Shadow]]",
+			"Ambiguous alias (must not resolve): [[SharedAlias#Ambig]]",
+			"Exact-case NFC alias tie-break (resolves to target): [[CaseAlias#ExactCase]]",
+		}, "\n"),
+	})
+
+	vaultDef := obsidian.VaultDefinition{Name: "aliases", Path: root, Links: obsidian.LinkTypeBoth}
+	store := indexFixtureVault(t, root, vaultDef)
+	vault := &fixedVault{def: vaultDef, name: "aliases"}
+
+	backlinks := map[string][]obsidian.Backlink{}
+	_, err := ListFiles(vault, &obsidian.Note{}, ListParams{
+		Inputs:                []ListInput{{Type: InputTypeFind, Value: "SPEC-001"}},
+		IncludeBacklinks:      true,
+		Backlinks:             &backlinks,
+		SessionStore:          store,
+		MetadataStoreFallback: MetadataStoreFallbackLive,
+	})
+	require.NoError(t, err)
+	require.Equal(t, []obsidian.Backlink{
+		{Referrer: "refs/referrer.md", LinkType: markdownsyntax.BacklinkTypeHeading, Fragment: "Details"},
+		{Referrer: "refs/referrer.md", LinkType: markdownsyntax.BacklinkTypeHeading, Fragment: "ExactCase"},
+	}, backlinks["specs/target.md"])
+}
+
+func TestListFilesBacklinksStoreHasNoSilentCap(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	files := map[string]string{
+		".rhizome/config.yml": "notes:\n  links: both\n",
+		"notes/hub.md":        "# Hub\n",
+	}
+	const referrerCount = 600
+	for i := 0; i < referrerCount; i++ {
+		files[fmt.Sprintf("refs/r-%04d.md", i)] = fmt.Sprintf("Links to [[hub#Sec-%04d]]\n", i)
+	}
+	writeVaultFiles(t, root, files)
+
+	vaultDef := obsidian.VaultDefinition{Name: "nocap", Path: root, Links: obsidian.LinkTypeBoth}
+	store := indexFixtureVault(t, root, vaultDef)
+	vault := &fixedVault{def: vaultDef, name: "nocap"}
+
+	backlinks := map[string][]obsidian.Backlink{}
+	_, err := ListFiles(vault, &obsidian.Note{}, ListParams{
+		Inputs:                []ListInput{{Type: InputTypeFile, Value: "notes/hub.md"}},
+		IncludeBacklinks:      true,
+		Backlinks:             &backlinks,
+		SessionStore:          store,
+		MetadataStoreFallback: MetadataStoreFallbackLive,
+	})
+	require.NoError(t, err)
+	require.Len(t, backlinks["notes/hub.md"], referrerCount)
+	require.Equal(t, "refs/r-0000.md", backlinks["notes/hub.md"][0].Referrer)
+	require.Equal(t, "Sec-0000", backlinks["notes/hub.md"][0].Fragment)
+	require.Equal(t, fmt.Sprintf("refs/r-%04d.md", referrerCount-1), backlinks["notes/hub.md"][referrerCount-1].Referrer)
+}
+
+func TestListFilesBacklinksStoreFreshnessAndErrors(t *testing.T) {
+	t.Parallel()
+
+	t.Run("unindexed new target falls back to live scan", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		writeVaultFiles(t, root, map[string]string{
+			".rhizome/config.yml": "notes:\n  links: both\n",
+			"notes/existing.md":   "# Existing\n",
+			"notes/ref.md":        "Future link [[fresh-note#Intro]]\n",
+		})
+		vaultDef := obsidian.VaultDefinition{Name: "fresh", Path: root, Links: obsidian.LinkTypeBoth}
+		store := indexFixtureVault(t, root, vaultDef)
+		// Create new target on disk without reindexing.
+		writeVaultFiles(t, root, map[string]string{
+			"notes/fresh-note.md": "# Fresh\n",
+		})
+		vault := &fixedVault{def: vaultDef, name: "fresh"}
+		backlinks := map[string][]obsidian.Backlink{}
+		matches, err := ListFiles(vault, &obsidian.Note{}, ListParams{
+			Inputs:                []ListInput{{Type: InputTypeFile, Value: "notes/fresh-note.md"}},
+			IncludeBacklinks:      true,
+			Backlinks:             &backlinks,
+			SessionStore:          store,
+			MetadataStoreFallback: MetadataStoreFallbackLive,
+		})
+		require.NoError(t, err)
+		require.Equal(t, []string{"notes/fresh-note.md"}, matches)
+		require.Equal(t, []obsidian.Backlink{
+			{Referrer: "notes/ref.md", LinkType: markdownsyntax.BacklinkTypeHeading, Fragment: "Intro"},
+		}, backlinks["notes/fresh-note.md"])
+	})
+
+	t.Run("live edits and deletions on indexed referrers are reflected", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		writeVaultFiles(t, root, map[string]string{
+			".rhizome/config.yml": "notes:\n  links: both\n",
+			"notes/target.md":     "# Target\n",
+			"notes/edited.md":     "Old [[target#Old]]\n",
+			"notes/removed.md":    "Removed [[target]]\n",
+			"notes/deleted.md":    "Deleted [[target]]\n",
+			"notes/suppressed.md": "Visible [[target]]\n",
+		})
+		vaultDef := obsidian.VaultDefinition{Name: "edits", Path: root, Links: obsidian.LinkTypeBoth}
+		store := indexFixtureVault(t, root, vaultDef)
+
+		// Mutate referrers on disk without reindexing.
+		writeVaultFiles(t, root, map[string]string{
+			"notes/edited.md":     "Updated [[target#NewHeading]]\n",
+			"notes/removed.md":    "No longer links here\n",
+			"notes/suppressed.md": "#no-prompt\nStill links [[target]]\n",
+		})
+		require.NoError(t, os.Remove(filepath.Join(root, "notes", "deleted.md")))
+
+		vault := &fixedVault{def: vaultDef, name: "edits"}
+		backlinks := map[string][]obsidian.Backlink{}
+		_, err := ListFiles(vault, &obsidian.Note{}, ListParams{
+			Inputs:                []ListInput{{Type: InputTypeFile, Value: "notes/target.md"}},
+			IncludeBacklinks:      true,
+			Backlinks:             &backlinks,
+			SuppressedTags:        []string{"no-prompt"},
+			SessionStore:          store,
+			MetadataStoreFallback: MetadataStoreFallbackLive,
+		})
+		require.NoError(t, err)
+		require.Equal(t, []obsidian.Backlink{
+			{Referrer: "notes/edited.md", LinkType: markdownsyntax.BacklinkTypeHeading, Fragment: "NewHeading"},
+		}, backlinks["notes/target.md"])
+	})
+
+	t.Run("read error on candidate referrer propagates", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		writeVaultFiles(t, root, map[string]string{
+			".rhizome/config.yml": "notes:\n  links: both\n",
+			"notes/target.md":     "# Target\n",
+			"notes/ref.md":        "Links [[target]]\n",
+		})
+		vaultDef := obsidian.VaultDefinition{Name: "err", Path: root, Links: obsidian.LinkTypeBoth}
+		store := indexFixtureVault(t, root, vaultDef)
+		vault := &fixedVault{def: vaultDef, name: "err"}
+
+		boom := errors.New("permission denied")
+		reader := &countingBacklinkNoteReader{
+			inner:    &obsidian.Note{},
+			failPath: "notes/ref.md",
+			failErr:  boom,
+		}
+		backlinks := map[string][]obsidian.Backlink{}
+		_, err := ListFiles(vault, reader, ListParams{
+			Inputs:                []ListInput{{Type: InputTypeFind, Value: "target"}},
+			IncludeBacklinks:      true,
+			Backlinks:             &backlinks,
+			SessionStore:          store,
+			MetadataStoreFallback: MetadataStoreFallbackLive,
+		})
+		require.ErrorIs(t, err, boom)
+	})
+}
+
+func TestListFilesBacklinksWorkBoundedToReferrers(t *testing.T) {
+	t.Parallel()
+
+	for _, population := range []int{50, 500} {
+		population := population
+		t.Run(fmt.Sprintf("notes=%d", population), func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			files := map[string]string{
+				".rhizome/config.yml": "notes:\n  links: both\n",
+				"notes/target.md":     "---\naliases:\n  - UNIQUE-TARGET\n---\n# Target\n",
+				"notes/ref-1.md":      "See [[UNIQUE-TARGET#Details]] and [[bg-0001]]\n",
+				"notes/ref-2.md":      "Embed ![[target#^b1]] and [[bg-0002]]\n",
+			}
+			for i := 0; i < population; i++ {
+				next1 := (i + 1) % population
+				next2 := (i + 3) % population
+				files[fmt.Sprintf("notes/bg-%04d.md", i)] = fmt.Sprintf("Links [[bg-%04d]] and [[bg-%04d]]\n", next1, next2)
+			}
+			writeVaultFiles(t, root, files)
+
+			vaultDef := obsidian.VaultDefinition{Name: "bounded", Path: root, Links: obsidian.LinkTypeBoth}
+			store := indexFixtureVault(t, root, vaultDef)
+			vault := &fixedVault{def: vaultDef, name: "bounded"}
+
+			reader := &countingBacklinkNoteReader{inner: &obsidian.Note{}}
+			backlinks := map[string][]obsidian.Backlink{}
+			matches, err := ListFiles(vault, reader, ListParams{
+				Inputs:                []ListInput{{Type: InputTypeFind, Value: "UNIQUE-TARGET"}},
+				IncludeBacklinks:      true,
+				Backlinks:             &backlinks,
+				SessionStore:          store,
+				MetadataStoreFallback: MetadataStoreFallbackLive,
+			})
+			require.NoError(t, err)
+			require.Equal(t, []string{"notes/target.md"}, matches)
+			require.Equal(t, []obsidian.Backlink{
+				{Referrer: "notes/ref-1.md", LinkType: markdownsyntax.BacklinkTypeHeading, Fragment: "Details"},
+				{Referrer: "notes/ref-2.md", LinkType: markdownsyntax.BacklinkTypeEmbed, Fragment: "^b1"},
+			}, backlinks["notes/target.md"])
+			require.Zero(t, reader.listCalls.Load(), "indexed backlinks must not enumerate disk notes")
+			require.Equal(t, int64(2), reader.contentCalls.Load(), "indexed backlinks must read only referring notes, independent of vault population")
+		})
+	}
+}

@@ -195,3 +195,43 @@ func TestCollectBacklinksKeepsDistinctFragmentsFromSameReferrer(t *testing.T) {
 	}
 	assert.ElementsMatch(t, []string{"alpha", "beta"}, fragments)
 }
+
+func TestCollectBacklinksEmptyTargetsSkipsNotesScan(t *testing.T) {
+	mockNote := &MockNoteReader{}
+	vaultDef := obsidian.VaultDefinition{Name: "test", Path: "/test/vault", Links: obsidian.LinkTypeBoth}
+
+	backlinks, err := CollectBacklinks(vaultDef, mockNote, nil, markdownsyntax.WikilinkOptions{}, nil)
+	assert.NoError(t, err)
+	assert.Empty(t, backlinks)
+	mockNote.AssertNotCalled(t, "GetNotesList", mock.Anything)
+}
+
+func TestCollectBacklinksFromSourcesMatchesCollectBacklinks(t *testing.T) {
+	vaultPath := filepath.Join("..", "..", "mocks", "vaults", "backlinks")
+	vaultDef := obsidian.VaultDefinition{Name: "backlinks", Path: vaultPath}
+	note := &obsidian.Note{}
+
+	allNotes, err := note.GetNotesList(vaultDef)
+	assert.NoError(t, err)
+	cache := obsidian.BuildNotePathCache(allNotes)
+
+	sources := make([]obsidian.NoteEntry, 0, len(allNotes))
+	for _, notePath := range allNotes {
+		content, readErr := note.GetContents(vaultDef, notePath)
+		assert.NoError(t, readErr)
+		sources = append(sources, obsidian.NoteEntry{Path: notePath, Content: content})
+	}
+
+	targets := []string{"target.md", "nolinks.md"}
+	for _, opts := range []markdownsyntax.WikilinkOptions{
+		{SkipAnchors: false, SkipEmbeds: false},
+		{SkipAnchors: true, SkipEmbeds: false},
+		{SkipAnchors: false, SkipEmbeds: true},
+		{SkipAnchors: true, SkipEmbeds: true},
+	} {
+		want, err := CollectBacklinks(vaultDef, note, targets, opts, nil)
+		assert.NoError(t, err)
+		got := CollectBacklinksFromSources(vaultDef, targets, sources, cache, opts, nil)
+		assert.Equal(t, want, got, "options=%+v", opts)
+	}
+}

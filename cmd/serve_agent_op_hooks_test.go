@@ -42,6 +42,7 @@ func TestAgentOperationIntelStorePolicyForPlan(t *testing.T) {
 		// Request-derived plans
 		{name: "semantic-query", operationID: "agent.semantic-query", want: mcp.IntelStoreManagedReadOnly},
 		{name: "files plain live", operationID: "agent.files", args: map[string]any{oneshotruntime.FilesRequestPlanHasPathInputsArg: false}, want: mcp.IntelStoreNoFallback},
+		{name: "files depth-0 backlinks", operationID: "agent.files", args: map[string]any{oneshotruntime.FilesRequestPlanHasPathInputsArg: false, oneshotruntime.FilesRequestPlanIncludeBacklinksArg: true}, want: mcp.IntelStoreManagedReadOnly},
 		{name: "files depth-0 code path", operationID: "agent.files", args: map[string]any{oneshotruntime.FilesRequestPlanHasPathInputsArg: true}, want: mcp.IntelStoreManagedReadOnly},
 		{name: "files graph depth>0", operationID: "agent.files", args: map[string]any{"maxDepth": 1}, want: mcp.IntelStoreManagedReadOnly},
 		{name: "list-tags", operationID: "agent.list-tags", want: mcp.IntelStoreNoFallback},
