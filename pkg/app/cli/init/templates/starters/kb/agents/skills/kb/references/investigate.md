@@ -35,6 +35,7 @@ rzm agent code execute --inline --input '{"angles":{
 - **Read what people said.** A record is one analyst's reading. Open the passages that carry the answer in one call, by record ID (`passages.js`) or by path and line. For the few conversations that matter most, read the whole transcript once.
 - **Read each thing once.** Check sizes first and slice long files by line range across parallel calls, so nothing is cut off and fetched again.
 - **Follow consequences.** `trace.js` shows what replaced a decision and which rules, components and checks it touches. When one result decides the next read, chain them in one inline script with the same functions (`references/inquire.md` §1).
+- **Test a proposed consolidation.** Follow refinements and supersessions to the original passages before recommending whether to merge Concepts (`references/concepts.md`). Look for a case where the same term leads to a different action. For Area recommendations, cite the current membership that supports keeping or changing the grouping. Use the live read in `references/areas.md` §4 only for an internal, single-product KB. If you cannot verify membership within scope, say what remains unknown.
 - **Compute.** Count, group, join and total in inline code mode. Return the figure, the rows behind it and what was excluded. Compare what the numbers show with what people said.
 - **Read long material yourself when it fits.** Hand it to subagents only when it would crowd out your own reasoning. Give each a separate share, the question and your angles. Ask for passages with locations and surprises, and keep the conclusions yourself.
 
@@ -53,19 +54,19 @@ Prefer a few rounds of several reads over many rounds of one. Before each round,
 
 ## 6. Check the draft against the evidence
 
-Draft the answer, then go back over what you read before you send it. A weak answer usually had the evidence and lost part of it on the way.
+**From the evidence to the draft.** Start with the passages that decide each question, including later corrections and opposing accounts. Note who must do what, by when, what is forbidden, which cases are exceptions and which decisions remain open. Keep each condition with the step it governs and its citation. For example, “ask before the first delivery” and “skip duplicates on retries” are two different instructions.
 
-**From the evidence to the draft.** Take each decision, number, commitment and step in the draft and look at its passage again. Who owns it? Under what condition, with what exception, by when? Was it floated, proposed, agreed or done? What did a later or opposing account say? Put back whatever would change what the reader does or says. Then reread the request and answer every part of it, including what comes before and after the step they asked about and what to do if it fails.
+Check the draft against these notes and each part of the request. Restore anything whose omission could change what the reader says or does, including prerequisites, stop conditions and what to do next if a step succeeds or fails. Name prohibited actions explicitly, even under a word limit. “Send the totals” loses the safeguard in “Send the totals. Never attach individual responses.” Cut background first.
 
 **From the draft to the evidence.** Find the words behind each factual sentence, and correct the ones that say more than their source:
 
 - "nobody has" or "never", when you only found no record
-- planned or assigned work told as under way or finished
+- a proposal treated as approval, or assigned work described as under way or finished
 - a rule for one case told as a rule for all
 - a comparison nobody made, or a figure moved to another unit, group or period
 - your own conclusion told as something people said
 
-Make one more round of reads if the check opens a gap.
+Make one more round of reads if the check opens a gap. After shortening, read the opening and any suggested wording on their own. Check that each answer agrees with the details. Give separate verdicts for decisions with different outcomes. “The trial is approved. Launch still needs sign-off” keeps both decisions clear.
 
 ## 7. Answer the person
 

@@ -19,7 +19,8 @@ Mark the first result that supports or challenges a claim in the answer. Count g
 
 | Record per question and version | How to count |
 | --- | --- |
-| Answer quality | Check each claim against the key. Record unsupported claims, missed evidence, citation errors, missing caveats and authority violations separately. |
+| Evidence retrieved | For each point in the key, did a tool result show the agent the supporting or conflicting evidence? A headline or an unopened file path earns no credit for a detail it omits. Mark retrieval unknown when the trace is incomplete and the evidence is unseen. |
+| Evidence used | Score the same points independently in the final answer. Check the decision, scope, conditions and exceptions, including in the summary. Flag omissions, contradictions, unsupported claims, citation errors and authority violations separately. |
 | Elapsed time | Measure request to final answer. Separate startup, research, retries and final synthesis when observable. Overlapping durations count once on the wall clock. |
 | Model rounds | One round is one model dispatch of tools before it sees results. Include setup, instruction reads, retries, spill reads and verification. Count a mixed round once. Mark which rounds retrieved evidence. |
 | Tool invocations | Count individual calls even when issued together. Record separate CLI invocations inside a shell command. Record concurrent groups only when the trace shows them. |
@@ -29,9 +30,9 @@ For example, two independent tool calls launched together cost one round. If one
 
 For each run, keep a row like the one below. Use separate rows for each attempt, including failures.
 
-| Question / version | Correct and cited? | Misses or unsupported claims | Total / evidence rounds | Tools / CLI / internal calls | Rows / bodies / bytes | Wall time | Reason for next read |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Example, delivery | No | Inferred sender from assignee | 2 / 1 | 2 / 1 / 3 | 2 / 3 / 1400 | 19 s | Clarify attribution in the skill |
+| Question / version | Evidence retrieved? | Used correctly and cited? | Misses or unsupported claims | Total / evidence rounds | Tools / CLI / internal calls | Rows / bodies / bytes | Wall time | Reason for next read |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Example, delivery | Yes, the receipt names the sender | No | Inferred sender from assignee | 2 / 1 | 2 / 1 / 3 | 2 / 3 / 1400 | 19 s | Clarify attribution in the skill |
 
 ## Improve the next run
 
