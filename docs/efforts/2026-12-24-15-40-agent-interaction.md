@@ -8,6 +8,7 @@ status: complete
 summary: "Make live schema discovery and graph exploration selective while preserving projected evidence."
 governing-specs: ["[[docs/specs/technical/agent-compact-discovery-and-evidence|SPEC-0093]]","[[docs/specs/technical/managed-agent-code-execution|SPEC-0094]]"]
 closed-at: "2026-12-24T22:09:28Z"
+pull-requests: ["#362"]
 ---
 
 # Discover graph relationships as needed
