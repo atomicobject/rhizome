@@ -41,7 +41,7 @@ Direct store writes are still fine for cold or isolated operations, but hot inde
 
 ## Follow-ups
 
-- [Indexing pipeline architecture](../technical/indexing-pipeline-architecture.md)
-- [Semantic code index spine](../technical/semantic-code-index-spine.md)
+- [Indexing pipeline architecture](../../specs/technical/indexing-pipeline-architecture.md)
+- [Semantic code index spine](../../specs/technical/semantic-code-index-spine.md)
 - [Indexing pipeline - Concurrency + batching requirements](../../reference-notes/Indexing pipeline - Concurrency + batching requirements.md)
 - [Code Index - Unified SQLite DB](../analysis/Code Index - Unified SQLite DB.md)

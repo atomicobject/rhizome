@@ -20,7 +20,7 @@ type EnsureResult struct {
 	FullLinkRebuild  bool
 }
 
-const noteMetadataIndexerVersion = "16"
+const noteMetadataIndexerVersion = "17"
 
 type noteEntry struct {
 	Title       string
