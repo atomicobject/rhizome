@@ -155,6 +155,7 @@ func rewriteLinksInContent(content, oldPath, newPath string, basenameUnique, pre
 	}
 
 	// Masks keep byte offsets, so matches index the authored content directly.
+	protected := markdownsyntax.ProtectedSpans(content)
 	masked := markdownsyntax.MaskProtected(content)
 	var edits []rewriteEdit
 	for _, match := range rewriteWikiPattern.FindAllStringSubmatchIndex(masked, -1) {
@@ -193,11 +194,14 @@ func rewriteLinksInContent(content, oldPath, newPath string, basenameUnique, pre
 			if link.DisplaySpan.Valid() && strings.Contains(link.Display, "](") {
 				visitStructured(slice[link.DisplaySpan.Start:link.DisplaySpan.End], displayStart)
 			}
+			start, end := offset+link.TargetSpan.Start, offset+link.TargetSpan.End
+			if markdownsyntax.Contains(protected, rawStart) || markdownsyntax.Contains(protected, start) || (end > start && markdownsyntax.Contains(protected, end-1)) {
+				continue
+			}
 			replacement, ok := rewriteTarget(link.Target, true)
 			if !ok {
 				continue
 			}
-			start, end := offset+link.TargetSpan.Start, offset+link.TargetSpan.End
 			titled := strings.TrimSpace(content[end:rawEnd-1]) != ""
 			if content[start-1] != '<' && titled && bareDestinationNeedsAngles(replacement) {
 				replacement = "<" + replacement + ">"
