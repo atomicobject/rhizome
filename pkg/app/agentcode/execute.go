@@ -69,6 +69,7 @@ type executeInput struct {
 	SessionID  string          `json:"sessionId,omitempty"`
 	Module     string          `json:"module"`
 	Operations []string        `json:"operations"`
+	WriteRules []writeCallRule `json:"writeRules,omitempty"`
 }
 
 type executeEnvelope struct {
@@ -97,7 +98,7 @@ func Execute(ctx context.Context, options ExecuteOptions) (result ExecuteResult,
 	module := generateModule(description) + "\nexport { createManagedClient };\n"
 	input, err := json.Marshal(executeInput{
 		Code: options.Code, Input: options.Input, SessionID: options.SessionID,
-		Module: module, Operations: description.Selected,
+		Module: module, Operations: description.Selected, WriteRules: trackedWriteRules,
 	})
 	if err != nil {
 		return ExecuteResult{}, fmt.Errorf("encode execution input: %w", err)
@@ -134,27 +135,27 @@ func Execute(ctx context.Context, options ExecuteOptions) (result ExecuteResult,
 		_ = terminateExecuteProcessTree(command)
 		transport.close()
 		<-wait
-		wireEv, wireDenial := transport.wireEvidence(true)
-		return interruptedExecution(executionCtx.Err(), mergeDiagnosticsWithProtected(nil, stderr.diagnostics(), wireEv, wireDenial), true), nil
+		hostEv, hostDenial := transport.hostEvidence(true)
+		return interruptedExecution(executionCtx.Err(), mergeDiagnosticsWithProtected(nil, stderr.diagnostics(), hostEv, hostDenial), true), nil
 	case <-transport.failed:
 		_ = terminateExecuteProcessTree(command)
 		transport.close()
 		<-wait
-		wireEv, wireDenial := transport.wireEvidence(true)
-		return failedExecution("execution_transport_failed", transport.failure().Error(), mergeDiagnosticsWithProtected(nil, stderr.diagnostics(), wireEv, wireDenial)), nil
+		hostEv, hostDenial := transport.hostEvidence(true)
+		return failedExecution("execution_transport_failed", transport.failure().Error(), mergeDiagnosticsWithProtected(nil, stderr.diagnostics(), hostEv, hostDenial)), nil
 	}
 	if len(transport.frame) != 0 {
 		transport.fail(errors.New("Node.js ended with an incomplete execution frame"))
 	}
 	transport.close()
 	if err := transport.failure(); err != nil {
-		wireEv, wireDenial := transport.wireEvidence(true)
-		return failedExecution("execution_transport_failed", err.Error(), mergeDiagnosticsWithProtected(nil, stderr.diagnostics(), wireEv, wireDenial)), nil
+		hostEv, hostDenial := transport.hostEvidence(true)
+		return failedExecution("execution_transport_failed", err.Error(), mergeDiagnosticsWithProtected(nil, stderr.diagnostics(), hostEv, hostDenial)), nil
 	}
 	result, evidence, parseErr := parseExecuteResult(transport.result)
 	if parseErr != nil {
-		wireEv, wireDenial := transport.wireEvidence(true)
-		diags := mergeDiagnosticsWithProtected(nil, stderr.diagnostics(), wireEv, wireDenial)
+		hostEv, hostDenial := transport.hostEvidence(true)
+		diags := mergeDiagnosticsWithProtected(nil, stderr.diagnostics(), hostEv, hostDenial)
 		if waitErr != nil {
 			return failedExecution("node_execution_failed", "Node.js execution failed", diags), nil
 		}

@@ -1,6 +1,7 @@
 package agentcode
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	moduleactions "github.com/atomicobject/rhizome/pkg/app/actions"
 	"github.com/stretchr/testify/require"
 )
 
@@ -560,4 +562,350 @@ return {retained:after-before};`)
 	f, ok := findEvent(ev.Events, "files", "failure")
 	require.True(t, ok)
 	require.EqualValues(t, 200, f["count"])
+}
+
+func TestExecuteTimeoutDoesNotOverclaimActionRefusalsOrPlannedNoteMoves(t *testing.T) {
+	requireNode(t)
+
+	t.Run("action_run refusal and error on timeout kill", func(t *testing.T) {
+		const (
+			privateRefusal = "private-refusal-detail"
+			privateErr     = "private-error-detail"
+		)
+		entered := filepath.Join(t.TempDir(), "after-actions")
+		result, err := Execute(context.Background(), ExecuteOptions{
+			VaultPath: t.TempDir(),
+			Timeout:   2 * time.Second,
+			Code: `
+await rzm.actionRun({id:"demo/untrusted"});
+await rzm.actionRun({id:"demo/broken"});
+(await import("node:fs")).writeFileSync(` + string(mustJSON(t, entered)) + `, "ran");
+while (true) {}`,
+			OperationHost: func(ctx context.Context, input io.Reader, output io.Writer, _ bool) error {
+				return Serve(ctx, input, output, func(_ context.Context, _ string, params map[string]any) (CallOutcome, error) {
+					if params["id"] == "demo/untrusted" {
+						return CallOutcome{OK: true, Payload: moduleactions.Envelope{Status: moduleactions.StatusRefused, Reason: privateRefusal}}, nil
+					}
+					return CallOutcome{OK: true, Payload: map[string]any{"status": "error", "reason": privateErr}}, nil
+				})
+			},
+		})
+		require.NoError(t, err)
+		require.FileExists(t, entered)
+		require.False(t, result.OK)
+		require.Equal(t, "deadline_exceeded", result.Error.Code)
+
+		ev, ok := extractOutcomeEvidence(t, result.Diagnostics)
+		require.True(t, ok, "expected action refusal/error evidence on timeout: %v", result.Diagnostics)
+		var statuses []string
+		for _, event := range ev.Events {
+			require.NotEqual(t, "mutation", event["kind"], "refused/errored action_run must never invent a mutation event: %+v", ev.Events)
+			if event["op"] == "action_run" && event["kind"] == "action" {
+				statuses = append(statuses, fmt.Sprint(event["status"]))
+			}
+		}
+		require.ElementsMatch(t, []string{"refused", "error"}, statuses)
+		joined := strings.Join(result.Diagnostics, "\n")
+		require.NotContains(t, joined, privateRefusal)
+		require.NotContains(t, joined, privateErr)
+	})
+
+	t.Run("action_run ok envelope completes and missing status stays uncertain", func(t *testing.T) {
+		entered := filepath.Join(t.TempDir(), "after-action-ok")
+		result, err := Execute(context.Background(), ExecuteOptions{
+			VaultPath: t.TempDir(),
+			Timeout:   2 * time.Second,
+			Code: `
+await rzm.actionRun({id:"demo/ok"});
+await rzm.actionRun({id:"demo/ambiguous"});
+(await import("node:fs")).writeFileSync(` + string(mustJSON(t, entered)) + `, "ran");
+while (true) {}`,
+			OperationHost: func(ctx context.Context, input io.Reader, output io.Writer, _ bool) error {
+				return Serve(ctx, input, output, func(_ context.Context, _ string, params map[string]any) (CallOutcome, error) {
+					if params["id"] == "demo/ok" {
+						return CallOutcome{OK: true, Payload: moduleactions.Envelope{Status: moduleactions.StatusOK, Result: json.RawMessage(`{"detail":"private-ok-result"}`)}}, nil
+					}
+					return CallOutcome{OK: true, Payload: map[string]any{"note": "missing status"}}, nil
+				})
+			},
+		})
+		require.NoError(t, err)
+		require.FileExists(t, entered)
+		require.False(t, result.OK)
+		require.Equal(t, "deadline_exceeded", result.Error.Code)
+
+		ev, ok := extractOutcomeEvidence(t, result.Diagnostics)
+		require.True(t, ok)
+		decisions := map[string]map[string]any{}
+		for _, event := range ev.Events {
+			if event["op"] == "action_run" && event["kind"] == "mutation" {
+				decisions[fmt.Sprint(event["decision"])] = event
+			}
+		}
+		require.Contains(t, decisions, "completed")
+		require.Contains(t, decisions, "uncertain")
+		require.Equal(t, true, decisions["uncertain"]["mayHaveExecuted"])
+		require.NotContains(t, decisions, "committed")
+		require.NotContains(t, strings.Join(result.Diagnostics, "\n"), "private-ok-result")
+	})
+
+	t.Run("planned note_move not_started receipt survives timeout without claiming committed", func(t *testing.T) {
+		entered := filepath.Join(t.TempDir(), "after-plan-move")
+		result, err := Execute(context.Background(), ExecuteOptions{
+			VaultPath: t.TempDir(),
+			Timeout:   2 * time.Second,
+			Code: `
+await rzm.noteMove({source:"a.md", target:"b.md"});
+(await import("node:fs")).writeFileSync(` + string(mustJSON(t, entered)) + `, "planned");
+while (true) {}`,
+			OperationHost: func(ctx context.Context, input io.Reader, output io.Writer, _ bool) error {
+				return Serve(ctx, input, output, func(_ context.Context, _ string, _ map[string]any) (CallOutcome, error) {
+					return CallOutcome{
+						OK: true,
+						Diagnostic: map[string]any{
+							"mutation": map[string]any{
+								"current": map[string]any{"decision": "not_started", "transactionId": "tx-plan", "receiptPath": "", "recoveryPending": false},
+							},
+						},
+					}, nil
+				})
+			},
+		})
+		require.NoError(t, err)
+		require.FileExists(t, entered)
+		require.False(t, result.OK)
+		require.Equal(t, "deadline_exceeded", result.Error.Code)
+
+		ev, ok := extractOutcomeEvidence(t, result.Diagnostics)
+		require.True(t, ok)
+		m, ok := findEvent(ev.Events, "note_move", "mutation")
+		require.True(t, ok)
+		require.Equal(t, "not_started", m["decision"])
+		require.Equal(t, "tx-plan", m["transactionId"])
+	})
+
+	t.Run("note_move dry-run payload and missing receipt never infer committed", func(t *testing.T) {
+		for _, tc := range []struct {
+			name         string
+			payload      map[string]any
+			hang         bool
+			wantDecision string
+		}{
+			{name: "planned payload normal exit", payload: map[string]any{"planned": true}, hang: false, wantDecision: ""},
+			{name: "planned payload timeout kill", payload: map[string]any{"planned": true}, hang: true, wantDecision: ""},
+			{name: "missing receipt normal exit", payload: map[string]any{}, hang: false, wantDecision: "uncertain"},
+			{name: "missing receipt timeout kill", payload: map[string]any{}, hang: true, wantDecision: "uncertain"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				entered := filepath.Join(t.TempDir(), "marker")
+				code := `await rzm.noteMove({source:"a.md", target:"b.md"}); return "ok";`
+				if tc.hang {
+					code = `await rzm.noteMove({source:"a.md", target:"b.md"}); (await import("node:fs")).writeFileSync(` + string(mustJSON(t, entered)) + `, "ran"); while (true) {}`
+				}
+				result, err := Execute(context.Background(), ExecuteOptions{
+					VaultPath: t.TempDir(),
+					Timeout:   2 * time.Second,
+					Code:      code,
+					OperationHost: func(ctx context.Context, input io.Reader, output io.Writer, _ bool) error {
+						return Serve(ctx, input, output, func(_ context.Context, _ string, _ map[string]any) (CallOutcome, error) {
+							return CallOutcome{OK: true, Payload: tc.payload}, nil
+						})
+					},
+				})
+				require.NoError(t, err)
+				if tc.hang {
+					require.FileExists(t, entered)
+					require.Equal(t, "deadline_exceeded", result.Error.Code)
+				} else {
+					require.True(t, result.OK, "%+v", result.Error)
+				}
+				ev, ok := extractOutcomeEvidence(t, result.Diagnostics)
+				if tc.wantDecision == "" {
+					require.False(t, ok, "dry-run note_move must not emit mutation evidence: %+v", ev)
+					return
+				}
+				require.True(t, ok, "expected uncertain evidence: %v", result.Diagnostics)
+				m, ok := findEvent(ev.Events, "note_move", "mutation")
+				require.True(t, ok)
+				require.Equal(t, tc.wantDecision, m["decision"])
+				require.Equal(t, true, m["mayHaveExecuted"])
+			})
+		}
+	})
+
+	t.Run("validate dry-run fix without apply emits no mutation on timeout", func(t *testing.T) {
+		entered := filepath.Join(t.TempDir(), "in-flight-dryrun")
+		result, err := Execute(context.Background(), ExecuteOptions{
+			VaultPath: t.TempDir(),
+			Timeout:   2 * time.Second,
+			Code:      `await rzm.validate({action:"fix", apply:false});`,
+			OperationHost: func(ctx context.Context, input io.Reader, output io.Writer, _ bool) error {
+				return Serve(ctx, input, output, func(ctx context.Context, _ string, _ map[string]any) (CallOutcome, error) {
+					_ = os.WriteFile(entered, []byte("started"), 0o600)
+					<-ctx.Done()
+					return CallOutcome{}, ctx.Err()
+				})
+			},
+		})
+		require.NoError(t, err)
+		require.FileExists(t, entered)
+		require.False(t, result.OK)
+		require.Equal(t, "deadline_exceeded", result.Error.Code)
+		ev, ok := extractOutcomeEvidence(t, result.Diagnostics)
+		require.False(t, ok, "dry-run validate fix must not emit mutation evidence: %+v", ev)
+	})
+}
+
+func TestServeExecutionOutcomeRecorderOrdinaryReadsAndBoundedBuffers(t *testing.T) {
+	t.Run("ordinary reads skip payload scanning and retain zero recorder state", func(t *testing.T) {
+		description, err := Describe([]string{"files", "ontology_query", "current_user", "view", "validate"})
+		require.NoError(t, err)
+		rec := newExecutionOutcomeRecorder()
+		input := frames(t,
+			request(1, "initialize", map[string]any{"protocolVersion": ProtocolVersion, "selected": description.Selected, "contractHash": description.ContractHash}),
+			request(2, "call", map[string]any{"operation": "files", "input": map[string]any{"inputs": []string{"README.md"}}, "timeoutMs": 1000}),
+			request(3, "call", map[string]any{"operation": "current_user", "input": map[string]any{"action": "show"}, "timeoutMs": 1000}),
+			request(4, "call", map[string]any{"operation": "view", "input": map[string]any{"action": "list"}, "timeoutMs": 1000}),
+			request(5, "call", map[string]any{"operation": "validate", "input": map[string]any{"action": "run"}, "timeoutMs": 1000}),
+			request(6, "shutdown", map[string]any{}),
+		)
+		reader, writer := io.Pipe()
+		go func() {
+			_, _ = io.WriteString(writer, input)
+		}()
+		defer writer.Close()
+		var output bytes.Buffer
+		err = Serve(withExecutionOutcomeRecorder(context.Background(), rec), reader, &output, func(_ context.Context, _ string, _ map[string]any) (CallOutcome, error) {
+			return CallOutcome{
+				OK:      true,
+				Payload: map[string]any{"text": `{"mutation":{"current":{"decision":"committed"}},"runtime_access_denied":"not a diagnostic"}`},
+			}, nil
+		})
+		require.NoError(t, err)
+		require.Empty(t, rec.inFlight)
+		require.Empty(t, rec.buf.events)
+		ev, denial := rec.snapshot(true)
+		require.Nil(t, ev)
+		require.Empty(t, denial)
+	})
+
+	t.Run("runtime_access_denied diagnostic on read survives without payload scan", func(t *testing.T) {
+		description, err := Describe([]string{"files"})
+		require.NoError(t, err)
+		rec := newExecutionOutcomeRecorder()
+		input := frames(t,
+			request(1, "initialize", map[string]any{"protocolVersion": ProtocolVersion, "selected": description.Selected, "contractHash": description.ContractHash}),
+			request(2, "call", map[string]any{"operation": "files", "input": map[string]any{"inputs": []string{"README.md"}}, "timeoutMs": 1000}),
+			request(3, "shutdown", map[string]any{}),
+		)
+		reader, writer := io.Pipe()
+		go func() { _, _ = io.WriteString(writer, input) }()
+		defer writer.Close()
+		var output bytes.Buffer
+		err = Serve(withExecutionOutcomeRecorder(context.Background(), rec), reader, &output, func(_ context.Context, _ string, _ map[string]any) (CallOutcome, error) {
+			return CallOutcome{
+				OK:         false,
+				ExitCode:   1,
+				Diagnostic: map[string]any{"code": "runtime_access_denied", "message": "loopback blocked"},
+			}, nil
+		})
+		require.NoError(t, err)
+		ev, denial := rec.snapshot(true)
+		require.Nil(t, ev)
+		require.Equal(t, "runtime_access_denied: loopback blocked", denial)
+	})
+
+	t.Run("recorder bounds event buffers before snapshot and prioritizes mutations", func(t *testing.T) {
+		rec := newExecutionOutcomeRecorder()
+		for i := range 200 {
+			id := fmt.Sprintf("a-%d", i)
+			rec.beginWrite(id, "action_run")
+			rec.finishCall(id, "action_run", writeModeAction, true, &CallOutcome{
+				OK:      true,
+				Payload: moduleactions.Envelope{Status: moduleactions.StatusRefused, Reason: "untrusted"},
+			}, nil, nil)
+		}
+		for i := range 200 {
+			id := fmt.Sprintf("m-%d", i)
+			rec.beginWrite(id, "note_move")
+			rec.finishCall(id, "note_move", writeModeReceipt, true, &CallOutcome{
+				OK: true,
+				Diagnostic: map[string]any{
+					"mutation": map[string]any{
+						"current": map[string]any{"decision": "committed", "transactionId": fmt.Sprintf("tx-%03d", i), "receiptPath": ".rhizome/edit-receipts/r.json"},
+					},
+				},
+			}, nil, nil)
+		}
+		require.Empty(t, rec.inFlight)
+		require.LessOrEqual(t, len(rec.buf.events), maxBufferedOutcomeEvents, "buffer must stay bounded before snapshot")
+		require.LessOrEqual(t, len(rec.buf.byKey), maxBufferedOutcomeEvents, "coalesce map must stay bounded before snapshot")
+		require.Greater(t, rec.buf.omitted, 0)
+
+		ev, denial := rec.snapshot(true)
+		require.Empty(t, denial)
+		require.NotNil(t, ev)
+		require.Len(t, ev.Events, maxOutcomeEvidenceEvents)
+		require.True(t, ev.Truncated)
+		require.Greater(t, ev.Omitted, 0)
+		for _, event := range ev.Events {
+			require.Equal(t, "mutation", event.Kind, "higher-priority mutations must outrank earlier action refusals")
+		}
+	})
+
+	t.Run("concurrent Serve reads and writes with recorder stay race-free", func(t *testing.T) {
+		description, err := Describe([]string{"files", "note_move", "action_run"})
+		require.NoError(t, err)
+		rec := newExecutionOutcomeRecorder()
+		reqs := []map[string]any{
+			request(1, "initialize", map[string]any{"protocolVersion": ProtocolVersion, "selected": description.Selected, "contractHash": description.ContractHash}),
+		}
+		id := 2
+		for i := range 10 {
+			reqs = append(reqs,
+				request(id, "call", map[string]any{"operation": "files", "input": map[string]any{"inputs": []string{"README.md"}}, "timeoutMs": 2000}),
+				request(id+1, "call", map[string]any{"operation": "action_run", "input": map[string]any{"id": fmt.Sprintf("demo/act-%d", i)}, "timeoutMs": 2000}),
+				request(id+2, "call", map[string]any{"operation": "note_move", "input": map[string]any{"source": fmt.Sprintf("a-%d.md", i), "target": fmt.Sprintf("b-%d.md", i)}, "timeoutMs": 2000}),
+			)
+			id += 3
+		}
+		reqs = append(reqs, request(id, "shutdown", map[string]any{}))
+		reader, writer := io.Pipe()
+		go func() { _, _ = io.WriteString(writer, frames(t, reqs...)) }()
+		defer writer.Close()
+		var output bytes.Buffer
+		err = Serve(withExecutionOutcomeRecorder(context.Background(), rec), reader, &output, func(_ context.Context, op string, params map[string]any) (CallOutcome, error) {
+			switch op {
+			case "action_run":
+				return CallOutcome{OK: true, Payload: moduleactions.Envelope{Status: moduleactions.StatusRefused, Reason: "untrusted"}}, nil
+			case "note_move":
+				return CallOutcome{
+					OK: true,
+					Diagnostic: map[string]any{
+						"mutation": map[string]any{
+							"current": map[string]any{"decision": "committed", "transactionId": "tx-" + fmt.Sprint(params["source"]), "receiptPath": ".rhizome/r.json"},
+						},
+					},
+				}, nil
+			default:
+				return CallOutcome{OK: true, Payload: map[string]any{"files": []any{}}}, nil
+			}
+		})
+		require.NoError(t, err)
+		ev, _ := rec.snapshot(true)
+		require.NotNil(t, ev)
+		var mutations, refusals int
+		for _, event := range ev.Events {
+			switch event.Kind {
+			case "mutation":
+				mutations++
+			case "action":
+				if event.Status == "refused" {
+					refusals += max(1, event.Count)
+				}
+			}
+		}
+		require.Equal(t, 10, mutations)
+		require.Equal(t, 10, refusals)
+	})
 }

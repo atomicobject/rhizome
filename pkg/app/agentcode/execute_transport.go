@@ -27,7 +27,7 @@ type executeTransport struct {
 	err        error
 	frame      []byte
 	result     []byte
-	evidence   *wireEvidenceTracker
+	evidence   *executionOutcomeRecorder
 	// readyAt and resultAt are written by the stdout copier and read after
 	// the process wait, which orders them.
 	readyAt, resultAt time.Time
@@ -38,7 +38,7 @@ func newExecuteTransport(ctx context.Context, nodeWriter io.WriteCloser) *execut
 	hostInput, hostWriter := io.Pipe()
 	return &executeTransport{ctx: ctx, cancel: cancel,
 		nodeWriter: nodeWriter, hostInput: hostInput, hostWriter: hostWriter,
-		failed: make(chan struct{}), evidence: newWireEvidenceTracker()}
+		failed: make(chan struct{}), evidence: newExecutionOutcomeRecorder()}
 }
 
 func (transport *executeTransport) start(options ExecuteOptions, input []byte) {
@@ -55,8 +55,9 @@ func (transport *executeTransport) start(options ExecuteOptions, input []byte) {
 		defer transport.nodeWriter.Close()
 		// A spawning host must copy through Write instead of inheriting the
 		// Node stdin descriptor while Execute may close it during shutdown.
-		output := &wireResponseObserver{writer: transport.nodeWriter, tracker: transport.evidence}
-		if err := options.OperationHost(transport.ctx, transport.hostInput, output, options.ReadWrite); err != nil {
+		output := struct{ io.Writer }{transport.nodeWriter}
+		hostCtx := withExecutionOutcomeRecorder(transport.ctx, transport.evidence)
+		if err := options.OperationHost(hostCtx, transport.hostInput, output, options.ReadWrite); err != nil {
 			transport.fail(fmt.Errorf("operation host: %w", err))
 		}
 	}()
@@ -131,7 +132,6 @@ func (transport *executeTransport) routeFrame(line []byte) error {
 		if len(line) > maxFrameBytes {
 			return errors.New("operation request exceeded its frame limit")
 		}
-		transport.evidence.observeRequest(line)
 		_, err := transport.hostWriter.Write(line)
 		return err
 	}
@@ -147,7 +147,7 @@ func (transport *executeTransport) routeFrame(line []byte) error {
 	return errors.New("Node.js emitted an invalid execution frame")
 }
 
-func (transport *executeTransport) wireEvidence(includeInFlightUncertain bool) (*outcomeEvidence, string) {
+func (transport *executeTransport) hostEvidence(includeInFlightUncertain bool) (*outcomeEvidence, string) {
 	return transport.evidence.snapshot(includeInFlightUncertain)
 }
 

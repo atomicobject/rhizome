@@ -48,16 +48,24 @@ const maxLocalEvidence = 64;
 const evidenceByKey = new Map();
 let evidenceOmitted = 0;
 
+let writeRules = [];
 function isObj(v) { return Boolean(v) && typeof v === "object" && !Array.isArray(v); }
 function nonNegInt(v) { return typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : undefined; }
-function isWriteCall(op, input) {
-  if (op === "note_move" || op === "action_run") return true;
-  if (!isObj(input)) return false;
-  if (op === "current_user") return input.action === "set";
-  if (op === "view") return input.action === "eject";
-  if (op === "validate") return input.action === "fix" && input.apply === true;
-  return false;
+function isDryRunObj(v) {
+  return isObj(v) && (v.dryRun === true || v.dry_run === true || v.plan === true || v.planned === true ||
+    v.planOnly === true || v.apply === false || v.applied === false || v.mode === "plan" || v.mode === "dry_run");
 }
+function classifyWriteCall(op, input) {
+  for (const rule of writeRules) {
+    if (rule.op !== op) continue;
+    if (isDryRunObj(input)) return "";
+    if (rule.action && (!isObj(input) || input.action !== rule.action)) continue;
+    if (rule.apply && (!isObj(input) || input.apply !== true)) continue;
+    return rule.mode;
+  }
+  return "";
+}
+function eventPriority(kind) { return kind === "mutation" ? 1 : (kind === "failure" || kind === "action" || kind === "recipe_partial") ? 2 : (kind === "coverage" || kind === "files") ? 3 : 4; }
 function addEvidenceEvent(event) {
   let key;
   if (event.kind === "files" || event.kind === "warning") key = event.kind + ":" + event.op;
@@ -102,15 +110,15 @@ function addEvidenceEvent(event) {
     return;
   }
   if (evidenceByKey.size >= maxLocalEvidence) {
-    if (event.kind === "mutation") {
-      for (const [oldKey, oldEv] of evidenceByKey) {
-        if (oldEv.kind !== "mutation") {
-          evidenceByKey.delete(oldKey);
-          evidenceOmitted++;
-          evidenceByKey.set(key, event);
-          return;
-        }
-      }
+    const incomingPriority = eventPriority(event.kind);
+    let worstKey, worstPriority = incomingPriority;
+    for (const [oldKey, oldEv] of evidenceByKey) {
+      const p = eventPriority(oldEv.kind);
+      if (p > worstPriority) { worstKey = oldKey; worstPriority = p; }
+    }
+    if (worstKey !== undefined) {
+      evidenceByKey.delete(worstKey);
+      evidenceByKey.set(key, event);
     }
     evidenceOmitted++;
     return;
@@ -143,7 +151,7 @@ function recordMutationFromDiagnostic(op, diagnostic) {
   });
   return true;
 }
-function recordOutcomeEvidence(op, isWrite, outcome) {
+function recordOutcomeEvidence(op, writeMode, outcome) {
   if (!isObj(outcome)) return;
   if (outcome.ok === false && outcome.diagnostic?.code === "runtime_access_denied") {
     runtimeDenial ??= diagnosticPrefix("runtime_access_denied: " + outcome.diagnostic.message, diagnosticLimit);
@@ -151,16 +159,23 @@ function recordOutcomeEvidence(op, isWrite, outcome) {
   }
   const payload = isObj(outcome.payload) ? outcome.payload : null;
   const recordedMutation = recordMutationFromDiagnostic(op, outcome.diagnostic);
-  if (!recordedMutation && isWrite && outcome.ok === true) {
-    if (op === "action_run") {
+  if (!recordedMutation && writeMode && outcome.ok === true) {
+    if (writeMode === "action") {
       const status = payload?.status;
       if (status === "refused" || status === "error") addEvidenceEvent({ op, kind: "action", status });
-      else if (status === "ok") addEvidenceEvent({ op, kind: "mutation", decision: "completed" });
-    } else {
-      addEvidenceEvent({ op, kind: "mutation", decision: "committed" });
+      else if (status === "ok") {
+        if (!isDryRunObj(payload)) addEvidenceEvent({ op, kind: "mutation", decision: "completed" });
+      } else {
+        addEvidenceEvent({ op, kind: "mutation", decision: "uncertain", mayHaveExecuted: true });
+      }
+    } else if (!isDryRunObj(payload)) {
+      if (writeMode === "commit") addEvidenceEvent({ op, kind: "mutation", decision: "committed" });
+      else addEvidenceEvent({ op, kind: "mutation", decision: "uncertain", mayHaveExecuted: true });
     }
-  } else if (op === "action_run" && outcome.ok === true && (payload?.status === "refused" || payload?.status === "error")) {
+  } else if (writeMode === "action" && outcome.ok === true && (payload?.status === "refused" || payload?.status === "error")) {
     addEvidenceEvent({ op, kind: "action", status: payload.status });
+  } else if (!recordedMutation && op === "validate" && writeMode === "commit" && outcome.ok === false && payload) {
+    addEvidenceEvent({ op, kind: "mutation", decision: "uncertain", mayHaveExecuted: true });
   }
 
   const gql = op === "ontology_query" ? payload : (op === "query_recipe" && isObj(payload?.result) ? payload.result : null);
@@ -269,12 +284,12 @@ function recordOutcomeEvidence(op, isWrite, outcome) {
     if (partial > 0) addEvidenceEvent({ op, kind: "coverage", status: "partial", count: partial });
   }
 }
-function recordRejectionEvidence(op, isWrite, error) {
+function recordRejectionEvidence(op, writeMode, error) {
   const code = typeof error?.code === "string" && error.code ? error.code : "operation_failed";
   const mayHaveExecuted = error?.details?.mayHaveExecuted === true;
   addEvidenceEvent({ op, kind: "failure", code, mayHaveExecuted });
   const recordedMutation = recordMutationFromDiagnostic(op, error?.details?.outcome?.diagnostic);
-  if (!recordedMutation && isWrite && mayHaveExecuted) {
+  if (!recordedMutation && writeMode && mayHaveExecuted) {
     addEvidenceEvent({ op, kind: "mutation", decision: "uncertain", mayHaveExecuted: true });
   }
 }
@@ -325,6 +340,7 @@ try {
     process.stdin.on("data", readConfig);
     process.stdin.once("end", () => reject(new Error("execution input ended before configuration")));
   });
+  writeRules = Array.isArray(config.writeRules) ? config.writeRules : [];
   const moduleURL = "data:text/javascript;base64," + Buffer.from(config.module, "utf8").toString("base64");
   sdk = await import(moduleURL);
   const pendingCalls = new Set(), unobservedFailures = new Map();
@@ -340,7 +356,7 @@ try {
         return Promise.reject(error);
       }
       const activeClient = client ??= sdk.createManagedClient({ sessionId: config.sessionId }, connection);
-      const isWrite = isWriteCall(operation, args[0]);
+      const writeMode = classifyWriteCall(operation, args[0]);
       const promise = activeClient[method](...args);
       const record = { order: nextCallOrder++, observed: false };
       const observe = () => { record.observed = true; unobservedFailures.delete(record.order); };
@@ -352,13 +368,13 @@ try {
       pendingCalls.add(record);
       record.wait = promise.then(outcome => {
         pendingCalls.delete(record);
-        recordOutcomeEvidence(operation, isWrite, outcome);
+        recordOutcomeEvidence(operation, writeMode, outcome);
         if (!record.observed && outcome && outcome.ok === false) {
           unobservedFailures.set(record.order, { code: "unawaited_operation_failed", message: "an unawaited Rhizome operation returned a failed outcome", details: { outcome, mayHaveExecuted: true } });
         }
       }, error => {
         pendingCalls.delete(record);
-        recordRejectionEvidence(operation, isWrite, error);
+        recordRejectionEvidence(operation, writeMode, error);
         if (!record.observed) {
           unobservedFailures.set(record.order, { code: "unawaited_operation_failed", message: "an unawaited Rhizome operation failed", details: { cause: errorRecord(error, "operation_failed"), mayHaveExecuted: true } });
         }

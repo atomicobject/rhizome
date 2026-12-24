@@ -335,10 +335,22 @@ func (s *serverState) run(parent context.Context, rawID, raw json.RawMessage, re
 		}
 		return CallOutcome{}, protocolError{"cancelled", "call was cancelled before handler start"}
 	}
+	recorder := executionOutcomeRecorderFromContext(parent)
+	var writeMode writeOutcomeMode
+	var isWrite bool
+	if recorder != nil {
+		writeMode, isWrite = classifyWriteCall(params.Operation, params.Input)
+		if isWrite {
+			recorder.beginWrite(id, params.Operation)
+		}
+	}
 	outcome, err := call(requestCtx, params.Operation, params.Input)
 	var completion *CallOutcome
 	if err == nil {
 		completion = &outcome
+	}
+	if recorder != nil {
+		recorder.finishCall(id, params.Operation, writeMode, isWrite, completion, err, requestCtx.Err())
 	}
 	if errors.Is(requestCtx.Err(), context.DeadlineExceeded) {
 		return CallOutcome{}, executedError{protocolError{"deadline_exceeded", "call deadline exceeded"}, completion}

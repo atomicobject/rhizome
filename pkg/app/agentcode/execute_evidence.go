@@ -2,12 +2,17 @@ package agentcode
 
 import (
 	"bytes"
+	"cmp"
+	"context"
 	"encoding/json"
-	"io"
-	"sort"
+	"maps"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	moduleactions "github.com/atomicobject/rhizome/pkg/app/actions"
 )
 
 const (
@@ -18,10 +23,36 @@ const (
 	runtimeAccessDeniedPrefix = "runtime_access_denied: "
 
 	maxOutcomeEvidenceEvents  = 16
+	maxBufferedOutcomeEvents  = 64
 	maxOutcomeEvidenceBytes   = 4096
 	maxOutcomeEvidenceCodes   = 8
 	maxOutcomeEvidenceReasons = 6
 )
+
+type writeOutcomeMode string
+
+const (
+	writeModeReceipt writeOutcomeMode = "receipt"
+	writeModeAction  writeOutcomeMode = "action"
+	writeModeCommit  writeOutcomeMode = "commit"
+)
+
+type writeCallRule struct {
+	Operation string           `json:"op"`
+	Action    string           `json:"action,omitempty"`
+	Apply     bool             `json:"apply,omitempty"`
+	Mode      writeOutcomeMode `json:"mode"`
+}
+
+// trackedWriteRules is the single write-classification owner shared between
+// server dispatch observation and the managed JavaScript runner.
+var trackedWriteRules = []writeCallRule{
+	{Operation: "note_move", Mode: writeModeReceipt},
+	{Operation: "action_run", Mode: writeModeAction},
+	{Operation: "current_user", Action: "set", Mode: writeModeCommit},
+	{Operation: "view", Action: "eject", Mode: writeModeCommit},
+	{Operation: "validate", Action: "fix", Apply: true, Mode: writeModeCommit},
+}
 
 type outcomeEvidence struct {
 	Events    []outcomeEvidenceEvent `json:"events,omitempty"`
@@ -68,9 +99,8 @@ func BoundOutcomeEvidenceDiagnostic(line string, maxBytes int) string {
 	if !IsOutcomeEvidenceDiagnostic(line) {
 		return line
 	}
-	raw := strings.TrimPrefix(line, OutcomeEvidencePrefix)
 	var parsed outcomeEvidence
-	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+	if json.Unmarshal([]byte(strings.TrimPrefix(line, OutcomeEvidencePrefix)), &parsed) != nil {
 		return OutcomeEvidencePrefix + `{"omitted":1,"truncated":true}`
 	}
 	normalized := sanitizeOutcomeEvidence(&parsed)
@@ -84,34 +114,74 @@ func sanitizeOutcomeEvidence(raw *outcomeEvidence) *outcomeEvidence {
 	if raw == nil {
 		return nil
 	}
-	omitted := max(0, raw.Omitted)
-	events := make([]outcomeEvidenceEvent, 0, len(raw.Events))
-	byKey := make(map[string]int, len(raw.Events))
+	buf := outcomeEvidenceBuffer{limit: maxBufferedOutcomeEvents, omitted: max(0, raw.Omitted), truncated: raw.Truncated}
 	for _, candidate := range raw.Events {
-		clean, ok := sanitizeOutcomeEvidenceEvent(candidate)
-		if !ok {
-			omitted++
-			continue
-		}
-		key := outcomeEventCoalesceKey(clean)
-		if idx, exists := byKey[key]; exists {
-			mergeOutcomeEvidenceEvent(&events[idx], clean)
-			continue
-		}
-		byKey[key] = len(events)
-		events = append(events, clean)
+		buf.add(candidate)
 	}
-	if len(events) == 0 && omitted == 0 {
+	return buf.snapshot(maxOutcomeEvidenceEvents)
+}
+
+type outcomeEvidenceBuffer struct {
+	limit     int
+	events    []outcomeEvidenceEvent
+	byKey     map[string]int
+	omitted   int
+	truncated bool
+}
+
+func (b *outcomeEvidenceBuffer) add(candidate outcomeEvidenceEvent) {
+	clean, ok := sanitizeOutcomeEvidenceEvent(candidate)
+	if !ok {
+		b.omitted++
+		b.truncated = true
+		return
+	}
+	key := outcomeEventCoalesceKey(clean)
+	if idx, exists := b.byKey[key]; exists {
+		mergeOutcomeEvidenceEvent(&b.events[idx], clean)
+		return
+	}
+	limit := b.limit
+	if limit <= 0 {
+		limit = maxBufferedOutcomeEvents
+	}
+	if len(b.events) >= limit {
+		worstIdx, worstPriority := -1, outcomeKindPriority(clean.Kind)
+		for i := len(b.events) - 1; i >= 0; i-- {
+			if p := outcomeKindPriority(b.events[i].Kind); p > worstPriority {
+				worstIdx, worstPriority = i, p
+			}
+		}
+		if worstIdx >= 0 {
+			delete(b.byKey, outcomeEventCoalesceKey(b.events[worstIdx]))
+			b.events[worstIdx] = clean
+			b.byKey[key] = worstIdx
+		}
+		b.omitted++
+		b.truncated = true
+		return
+	}
+	if b.byKey == nil {
+		b.byKey = make(map[string]int, min(limit, 16))
+	}
+	b.byKey[key] = len(b.events)
+	b.events = append(b.events, clean)
+}
+
+func (b *outcomeEvidenceBuffer) snapshot(maxEvents int) *outcomeEvidence {
+	if len(b.events) == 0 && b.omitted == 0 {
 		return nil
 	}
-	sort.SliceStable(events, func(i, j int) bool {
-		return outcomeKindPriority(events[i].Kind) < outcomeKindPriority(events[j].Kind)
+	events := append([]outcomeEvidenceEvent(nil), b.events...)
+	slices.SortStableFunc(events, func(a, b outcomeEvidenceEvent) int {
+		return cmp.Compare(outcomeKindPriority(a.Kind), outcomeKindPriority(b.Kind))
 	})
-	if len(events) > maxOutcomeEvidenceEvents {
-		omitted += len(events) - maxOutcomeEvidenceEvents
-		events = events[:maxOutcomeEvidenceEvents]
+	omitted := b.omitted
+	if len(events) > maxEvents {
+		omitted += len(events) - maxEvents
+		events = events[:maxEvents]
 	}
-	return &outcomeEvidence{Events: events, Omitted: omitted, Truncated: raw.Truncated || omitted > 0}
+	return &outcomeEvidence{Events: events, Omitted: omitted, Truncated: b.truncated || omitted > 0}
 }
 
 func sanitizeOutcomeEvidenceEvent(in outcomeEvidenceEvent) (outcomeEvidenceEvent, bool) {
@@ -125,45 +195,37 @@ func sanitizeOutcomeEvidenceEvent(in outcomeEvidenceEvent) (outcomeEvidenceEvent
 	}
 	switch in.Kind {
 	case "mutation":
-		decision := sanitizeDecision(in.Decision)
-		if decision == "" {
+		switch in.Decision {
+		case "committed", "unresolved", "restored", "not_started", "uncertain", "completed":
+			out.Decision = in.Decision
+		default:
 			return outcomeEvidenceEvent{}, false
 		}
-		out.Decision = decision
-		out.TransactionID = sanitizeTransactionID(in.TransactionID)
-		out.RecoveryPending = in.RecoveryPending
-		out.HasReceipt = in.HasReceipt
-		if in.RecoveredCount > 0 {
-			out.RecoveredCount = in.RecoveredCount
-		}
-		out.RecoveredTruncated = in.RecoveredTruncated
+		out.TransactionID = sanitizeToken(in.TransactionID, 64, func(c byte) bool {
+			return isAlphaNum(c) || c == '_' || c == '.' || c == ':' || c == '-'
+		})
+		out.RecoveryPending, out.HasReceipt = in.RecoveryPending, in.HasReceipt
+		out.RecoveredCount, out.RecoveredTruncated = max(0, in.RecoveredCount), in.RecoveredTruncated
 		out.MayHaveExecuted = in.MayHaveExecuted
 	case "failure":
-		out.Code = sanitizeCode(in.Code)
+		out.Code = sanitizeToken(in.Code, 64, func(c byte) bool {
+			return isAlphaNum(c) || c == '_' || c == '.' || c == '-'
+		})
 		if out.Code == "" {
 			out.Code = "operation_failed"
 		}
-		if in.ExitCode > 0 {
-			out.ExitCode = in.ExitCode
-		}
-		if in.ErrorCount > 0 {
-			out.ErrorCount = in.ErrorCount
-		}
-		out.MayHaveExecuted = in.MayHaveExecuted
+		out.ExitCode, out.ErrorCount, out.MayHaveExecuted = max(0, in.ExitCode), max(0, in.ErrorCount), in.MayHaveExecuted
 	case "action":
 		if in.Status != "refused" && in.Status != "error" {
 			return outcomeEvidenceEvent{}, false
 		}
 		out.Status = in.Status
 	case "recipe_partial":
-		if in.ExitCode > 0 {
-			out.ExitCode = in.ExitCode
-		}
-		if in.ErrorCount > 0 {
-			out.ErrorCount = in.ErrorCount
-		}
+		out.ExitCode, out.ErrorCount = max(0, in.ExitCode), max(0, in.ErrorCount)
 	case "coverage":
-		out.Status = sanitizeStatus(in.Status)
+		out.Status = sanitizeToken(in.Status, 40, func(c byte) bool {
+			return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'
+		})
 		if out.Status == "" {
 			out.Status = "incomplete"
 		}
@@ -178,14 +240,9 @@ func sanitizeOutcomeEvidenceEvent(in outcomeEvidenceEvent) (outcomeEvidenceEvent
 			v := *in.NextOffset
 			out.NextOffset = &v
 		}
-		if in.Count > 0 {
-			out.Count = in.Count
-		}
+		out.Count = max(0, in.Count)
 	case "files":
-		out.Omitted = max(0, in.Omitted)
-		out.Deduped = max(0, in.Deduped)
-		out.Truncated = max(0, in.Truncated)
-		out.Remaining = max(0, in.Remaining)
+		out.Omitted, out.Deduped, out.Truncated, out.Remaining = max(0, in.Omitted), max(0, in.Deduped), max(0, in.Truncated), max(0, in.Remaining)
 		out.Reasons = sanitizeReasons(in.Reasons)
 		if out.Omitted == 0 && out.Deduped == 0 && out.Truncated == 0 && out.Remaining == 0 && len(out.Reasons) == 0 {
 			return outcomeEvidenceEvent{}, false
@@ -216,24 +273,22 @@ func outcomeKindPriority(kind string) int {
 
 func outcomeEventCoalesceKey(e outcomeEvidenceEvent) string {
 	switch e.Kind {
-	case "files":
-		return e.Kind + ":" + e.Op
-	case "warning":
+	case "files", "warning":
 		return e.Kind + ":" + e.Op
 	case "mutation":
 		return e.Kind + ":" + e.Op + ":" + e.Decision + ":" + e.TransactionID
 	case "coverage":
 		next := "-"
 		if e.NextOffset != nil {
-			next = intKey(*e.NextOffset)
+			next = strconv.Itoa(*e.NextOffset)
 		}
 		return e.Kind + ":" + e.Op + ":" + e.Alias + ":" + e.Status + ":" + next
 	case "action":
 		return e.Kind + ":" + e.Op + ":" + e.Status
 	case "recipe_partial":
-		return e.Kind + ":" + e.Op + ":" + intKey(e.ExitCode) + ":" + intKey(e.ErrorCount)
+		return e.Kind + ":" + e.Op + ":" + strconv.Itoa(e.ExitCode) + ":" + strconv.Itoa(e.ErrorCount)
 	default:
-		return e.Kind + ":" + e.Op + ":" + e.Code + ":" + intKey(e.ExitCode) + ":" + boolKey(e.MayHaveExecuted)
+		return e.Kind + ":" + e.Op + ":" + e.Code + ":" + strconv.Itoa(e.ExitCode) + ":" + strconv.FormatBool(e.MayHaveExecuted)
 	}
 }
 
@@ -250,8 +305,7 @@ func mergeOutcomeEvidenceEvent(dst *outcomeEvidenceEvent, src outcomeEvidenceEve
 			}
 			for reason, n := range src.Reasons {
 				if _, exists := dst.Reasons[reason]; !exists && len(dst.Reasons) >= maxOutcomeEvidenceReasons {
-					dst.Reasons["other"] += n
-					continue
+					reason = "other"
 				}
 				dst.Reasons[reason] += n
 			}
@@ -282,19 +336,13 @@ func formatOutcomeEvidenceDiagnostic(ev *outcomeEvidence, maxBytes int) string {
 	if maxBytes <= 0 {
 		maxBytes = maxOutcomeEvidenceBytes
 	}
-	current := outcomeEvidence{
-		Events:    append([]outcomeEvidenceEvent(nil), ev.Events...),
-		Omitted:   ev.Omitted,
-		Truncated: ev.Truncated,
-	}
+	current := outcomeEvidence{Events: append([]outcomeEvidenceEvent(nil), ev.Events...), Omitted: ev.Omitted, Truncated: ev.Truncated}
 	for {
-		encoded, err := encodeCompactJSON(current)
-		if err == nil && len(OutcomeEvidencePrefix)+len(encoded) <= maxBytes {
+		if encoded, err := encodeCompactJSON(current); err == nil && len(OutcomeEvidencePrefix)+len(encoded) <= maxBytes {
 			return OutcomeEvidencePrefix + string(encoded)
 		}
 		if len(current.Events) == 0 {
-			summary := outcomeEvidence{Omitted: max(1, current.Omitted), Truncated: true}
-			encoded, _ := encodeCompactJSON(summary)
+			encoded, _ := encodeCompactJSON(outcomeEvidence{Omitted: max(1, current.Omitted), Truncated: true})
 			return OutcomeEvidencePrefix + string(encoded)
 		}
 		current.Events = current.Events[:len(current.Events)-1]
@@ -314,92 +362,41 @@ func encodeCompactJSON(value any) ([]byte, error) {
 }
 
 func sanitizeOpName(raw string) (string, bool) {
-	if len(raw) == 0 || len(raw) > 64 {
+	if len(raw) == 0 || raw[0] < 'a' || raw[0] > 'z' {
 		return "", false
 	}
-	for i := 0; i < len(raw); i++ {
-		c := raw[i]
-		isLower := c >= 'a' && c <= 'z'
-		isDigit := c >= '0' && c <= '9'
-		if i == 0 && !isLower {
-			return "", false
-		}
-		if !isLower && !isDigit && c != '_' {
-			return "", false
-		}
-	}
-	return raw, true
-}
-
-func sanitizeCode(raw string) string {
-	return sanitizeToken(raw, 64, func(c byte) bool {
-		return isAlphaNum(c) || c == '_' || c == '.' || c == '-'
-	})
-}
-
-func sanitizeStatus(raw string) string {
-	return sanitizeToken(raw, 40, func(c byte) bool {
+	s := sanitizeToken(raw, 64, func(c byte) bool {
 		return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'
 	})
+	return s, s != ""
 }
 
 func sanitizeAlias(raw string) string {
-	if len(raw) == 0 || len(raw) > 64 {
+	if len(raw) == 0 || !((raw[0] >= 'a' && raw[0] <= 'z') || (raw[0] >= 'A' && raw[0] <= 'Z') || raw[0] == '_') {
 		return "invalid_alias"
 	}
-	for i := 0; i < len(raw); i++ {
-		c := raw[i]
-		isLetter := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
-		isDigit := c >= '0' && c <= '9'
-		if i == 0 && !isLetter {
-			return "invalid_alias"
-		}
-		if !isLetter && !isDigit {
-			return "invalid_alias"
-		}
+	if s := sanitizeToken(raw, 64, func(c byte) bool { return isAlphaNum(c) || c == '_' }); s != "" {
+		return s
 	}
-	return raw
-}
-
-func sanitizeDecision(raw string) string {
-	switch raw {
-	case "committed", "unresolved", "restored", "not_started", "uncertain", "completed":
-		return raw
-	default:
-		return ""
-	}
-}
-
-func sanitizeTransactionID(raw string) string {
-	return sanitizeToken(raw, 64, func(c byte) bool {
-		return isAlphaNum(c) || c == '_' || c == '.' || c == ':' || c == '-'
-	})
+	return "invalid_alias"
 }
 
 func sanitizeReasons(in map[string]int) map[string]int {
 	if len(in) == 0 {
 		return nil
 	}
-	keys := make([]string, 0, len(in))
-	for k := range in {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	out := make(map[string]int, min(len(keys), maxOutcomeEvidenceReasons))
-	for _, key := range keys {
+	out := make(map[string]int, min(len(in), maxOutcomeEvidenceReasons))
+	for _, key := range slices.Sorted(maps.Keys(in)) {
 		count := in[key]
 		if count <= 0 {
 			continue
 		}
-		clean := sanitizeToken(key, 32, func(c byte) bool {
-			return isAlphaNum(c) || c == '_' || c == '-'
-		})
+		clean := sanitizeToken(key, 32, func(c byte) bool { return isAlphaNum(c) || c == '_' || c == '-' })
 		if clean == "" {
 			clean = "other"
 		}
 		if _, exists := out[clean]; !exists && len(out) >= maxOutcomeEvidenceReasons {
-			out["other"] += count
-			continue
+			clean = "other"
 		}
 		out[clean] += count
 	}
@@ -413,22 +410,16 @@ func sanitizeWarningCodes(in []string) []string {
 	if len(in) == 0 {
 		return nil
 	}
-	seen := make(map[string]struct{}, len(in))
 	out := make([]string, 0, min(len(in), maxOutcomeEvidenceCodes))
 	for _, raw := range in {
-		clean := sanitizeToken(raw, 48, func(c byte) bool {
+		if clean := sanitizeToken(raw, 48, func(c byte) bool {
 			return isAlphaNum(c) || c == '_' || c == '.' || c == ':' || c == '-'
-		})
-		if clean == "" {
-			continue
+		}); clean != "" {
+			out = append(out, clean)
 		}
-		if _, exists := seen[clean]; exists {
-			continue
-		}
-		seen[clean] = struct{}{}
-		out = append(out, clean)
 	}
-	sort.Strings(out)
+	slices.Sort(out)
+	out = slices.Compact(out)
 	if len(out) > maxOutcomeEvidenceCodes {
 		out = out[:maxOutcomeEvidenceCodes]
 	}
@@ -454,35 +445,6 @@ func isAlphaNum(c byte) bool {
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
 }
 
-func intKey(v int) string {
-	if v == 0 {
-		return "0"
-	}
-	var buf [20]byte
-	i := len(buf)
-	neg := v < 0
-	if neg {
-		v = -v
-	}
-	for v > 0 {
-		i--
-		buf[i] = byte('0' + v%10)
-		v /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
-}
-
-func boolKey(v bool) string {
-	if v {
-		return "1"
-	}
-	return "0"
-}
-
 // mergeDiagnosticsWithProtected combines ordinary script/stderr logs with
 // runtime-owned outcome evidence and runtime denial diagnostics inside
 // maxExecuteDiagnostics. Protected diagnostics are never evicted by noisy logs.
@@ -496,7 +458,6 @@ func mergeDiagnosticsWithProtected(scriptLogs, stderrLogs []string, ev *outcomeE
 				denial = line
 			}
 		case IsOutcomeEvidenceDiagnostic(line):
-			// Runtime evidence enters only via structured ev, never raw logs.
 			logs = append(logs, "log: "+line)
 		default:
 			logs = append(logs, line)
@@ -513,17 +474,17 @@ func mergeDiagnosticsWithProtected(scriptLogs, stderrLogs []string, ev *outcomeE
 	}
 
 	var protected []string
+	protectedBytes := 0
 	if evLine := formatOutcomeEvidenceDiagnostic(sanitizeOutcomeEvidence(ev), maxOutcomeEvidenceBytes); evLine != "" {
 		protected = append(protected, evLine)
+		protectedBytes += len(evLine)
 	}
 	if denial != "" {
-		protected = append(protected, utf8Prefix(denial, maxExecuteDiagnostics))
+		denial = utf8Prefix(denial, maxExecuteDiagnostics)
+		protected = append(protected, denial)
+		protectedBytes += len(denial)
 	}
 
-	protectedBytes := 0
-	for _, p := range protected {
-		protectedBytes += len(p)
-	}
 	remaining := max(0, maxExecuteDiagnostics-protectedBytes)
 	out := make([]string, 0, len(logs)+len(protected))
 	for _, line := range logs {
@@ -531,8 +492,7 @@ func mergeDiagnosticsWithProtected(scriptLogs, stderrLogs []string, ev *outcomeE
 			break
 		}
 		if len(line) > remaining {
-			line = utf8Prefix(line, remaining)
-			if line == "" {
+			if line = utf8Prefix(line, remaining); line == "" {
 				break
 			}
 		}
@@ -570,237 +530,246 @@ func utf8Prefix(text string, limit int) string {
 	return text[:cut]
 }
 
-// wireEvidenceTracker observes JSON-RPC frames crossing executeTransport so
-// committed or in-flight write decisions survive hard kills (timeout, cancel,
-// process exit) without retaining payloads or parsing clean reads.
-type wireEvidenceTracker struct {
+type executionOutcomeRecorderKey struct{}
+
+func withExecutionOutcomeRecorder(ctx context.Context, recorder *executionOutcomeRecorder) context.Context {
+	if recorder == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, executionOutcomeRecorderKey{}, recorder)
+}
+
+func executionOutcomeRecorderFromContext(ctx context.Context) *executionOutcomeRecorder {
+	if ctx == nil {
+		return nil
+	}
+	recorder, _ := ctx.Value(executionOutcomeRecorderKey{}).(*executionOutcomeRecorder)
+	return recorder
+}
+
+// executionOutcomeRecorder observes typed dispatch in Serve during managed
+// execution so in-flight writes and mutation receipts survive hard kills
+// without copying or scanning serialized responses.
+type executionOutcomeRecorder struct {
 	mu       sync.Mutex
 	inFlight map[string]string
-	events   []outcomeEvidenceEvent
+	buf      outcomeEvidenceBuffer
 	denial   string
 }
 
-func newWireEvidenceTracker() *wireEvidenceTracker {
-	return &wireEvidenceTracker{inFlight: map[string]string{}}
+func newExecutionOutcomeRecorder() *executionOutcomeRecorder {
+	return &executionOutcomeRecorder{
+		inFlight: map[string]string{},
+		buf:      outcomeEvidenceBuffer{limit: maxBufferedOutcomeEvents},
+	}
 }
 
-func (t *wireEvidenceTracker) observeRequest(line []byte) {
-	if !bytes.Contains(line, []byte(`"method":"call"`)) {
-		return
+func classifyWriteCall(op string, input map[string]any) (writeOutcomeMode, bool) {
+	for _, rule := range trackedWriteRules {
+		if rule.Operation != op {
+			continue
+		}
+		if isDryRunMap(input) {
+			return "", false
+		}
+		if rule.Action != "" {
+			if action, _ := input["action"].(string); action != rule.Action {
+				return "", false
+			}
+		}
+		if rule.Apply {
+			if apply, _ := input["apply"].(bool); !apply {
+				return "", false
+			}
+		}
+		return rule.Mode, true
 	}
-	if !bytes.Contains(line, []byte(`"note_move"`)) &&
-		!bytes.Contains(line, []byte(`"action_run"`)) &&
-		!bytes.Contains(line, []byte(`"current_user"`)) &&
-		!bytes.Contains(line, []byte(`"view"`)) &&
-		!bytes.Contains(line, []byte(`"validate"`)) {
-		return
-	}
-	var frame struct {
-		ID     json.RawMessage `json:"id"`
-		Method string          `json:"method"`
-		Params struct {
-			Operation string         `json:"operation"`
-			Input     map[string]any `json:"input"`
-		} `json:"params"`
-	}
-	if json.Unmarshal(line, &frame) != nil || frame.Method != "call" {
-		return
-	}
-	id, ok := requestID(frame.ID)
-	if !ok {
-		return
-	}
-	if !isTrackedWireWrite(frame.Params.Operation, frame.Params.Input) {
-		return
-	}
-	t.mu.Lock()
-	t.inFlight[id] = frame.Params.Operation
-	t.mu.Unlock()
+	return "", false
 }
 
-func isTrackedWireWrite(op string, input map[string]any) bool {
-	switch op {
-	case "note_move", "action_run":
-		return true
-	case "current_user":
-		action, _ := input["action"].(string)
-		return action == "set"
-	case "view":
-		action, _ := input["action"].(string)
-		return action == "eject"
-	case "validate":
-		action, _ := input["action"].(string)
-		apply, _ := input["apply"].(bool)
-		return action == "fix" && apply
-	default:
+func isDryRunMap(m map[string]any) bool {
+	if len(m) == 0 {
 		return false
 	}
+	for _, key := range []string{"dryRun", "dry_run", "plan", "planned", "planOnly"} {
+		if b, _ := m[key].(bool); b {
+			return true
+		}
+	}
+	for _, key := range []string{"apply", "applied"} {
+		if b, ok := m[key].(bool); ok && !b {
+			return true
+		}
+	}
+	mode, _ := m["mode"].(string)
+	return mode == "plan" || mode == "dry_run"
 }
 
-func (t *wireEvidenceTracker) observeResponseLine(line []byte) {
-	t.mu.Lock()
-	hasInFlight := len(t.inFlight) > 0
-	t.mu.Unlock()
-	if !hasInFlight && !bytes.Contains(line, []byte(`"mutation"`)) && !bytes.Contains(line, []byte(`"runtime_access_denied"`)) {
-		return
-	}
-	var reply struct {
-		ID     json.RawMessage `json:"id"`
-		Result *struct {
-			OK         bool `json:"ok"`
-			ExitCode   int  `json:"exitCode"`
-			Diagnostic any  `json:"diagnostic"`
-		} `json:"result"`
-		Error *struct {
-			Data map[string]any `json:"data"`
-		} `json:"error"`
-	}
-	if json.Unmarshal(line, &reply) != nil {
-		return
-	}
-	id, hasID := requestID(reply.ID)
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	op := ""
-	if hasID {
-		op = t.inFlight[id]
-		delete(t.inFlight, id)
-	}
-	if reply.Result != nil {
-		if diagMap, ok := reply.Result.Diagnostic.(map[string]any); ok {
-			if diagMap["code"] == "runtime_access_denied" && t.denial == "" {
-				if msg, ok := diagMap["message"].(string); ok {
-					t.denial = runtimeAccessDeniedPrefix + msg
-				}
-			}
+func isDryRunPayload(payload any) bool {
+	switch p := payload.(type) {
+	case map[string]any:
+		return isDryRunMap(p)
+	case json.RawMessage:
+		var f struct {
+			DryRun, Plan, Planned, PlanOnly bool
+			DryRunSC                        bool `json:"dry_run"`
+			Apply, Applied                  *bool
+			Mode                            string
 		}
-		if event, ok := mutationEventFromDiagnostic(opOrDefault(op, "note_move"), reply.Result.Diagnostic); ok {
-			t.events = append(t.events, event)
+		return json.Unmarshal(p, &f) == nil && (f.DryRun || f.DryRunSC || f.Plan || f.Planned || f.PlanOnly ||
+			(f.Apply != nil && !*f.Apply) || (f.Applied != nil && !*f.Applied) ||
+			f.Mode == "plan" || f.Mode == "dry_run")
+	}
+	return false
+}
+
+func actionPayloadStatus(payload any) string {
+	switch p := payload.(type) {
+	case moduleactions.Envelope:
+		return p.Status
+	case *moduleactions.Envelope:
+		if p != nil {
+			return p.Status
+		}
+	case map[string]any:
+		status, _ := p["status"].(string)
+		return status
+	case json.RawMessage:
+		var env struct{ Status string }
+		if json.Unmarshal(p, &env) == nil {
+			return env.Status
+		}
+	}
+	return ""
+}
+
+func (r *executionOutcomeRecorder) beginWrite(id, op string) {
+	r.mu.Lock()
+	r.inFlight[id] = op
+	r.mu.Unlock()
+}
+
+func (r *executionOutcomeRecorder) finishCall(id, op string, mode writeOutcomeMode, isWrite bool, completion *CallOutcome, callErr, ctxErr error) {
+	if !isWrite {
+		if completion == nil || completion.Diagnostic == nil {
 			return
 		}
-		if op != "" && reply.Result.OK {
-			decision := "committed"
-			if op == "action_run" {
-				decision = "completed"
-			}
-			t.events = append(t.events, outcomeEvidenceEvent{Op: op, Kind: "mutation", Decision: decision})
+		denial := extractRuntimeDenial(completion)
+		mutEvent, hasMut := mutationEventFromDiagnostic(op, completion.Diagnostic)
+		if denial != "" || hasMut {
+			r.record(id, false, denial, mutEvent, hasMut)
 		}
 		return
 	}
-	if reply.Error != nil && reply.Error.Data != nil {
-		if outcome, ok := reply.Error.Data["outcome"].(map[string]any); ok {
-			if event, ok := mutationEventFromDiagnostic(opOrDefault(op, "note_move"), outcome["diagnostic"]); ok {
-				t.events = append(t.events, event)
-				return
+
+	var denial string
+	var event outcomeEvidenceEvent
+	var hasEvent bool
+	if completion != nil && completion.Diagnostic != nil {
+		denial = extractRuntimeDenial(completion)
+		event, hasEvent = mutationEventFromDiagnostic(op, completion.Diagnostic)
+	}
+	if !hasEvent {
+		switch {
+		case completion != nil && completion.OK && mode == writeModeAction:
+			switch status := actionPayloadStatus(completion.Payload); status {
+			case "refused", "error":
+				event, hasEvent = outcomeEvidenceEvent{Op: op, Kind: "action", Status: status}, true
+			case "ok":
+				if !isDryRunPayload(completion.Payload) {
+					event, hasEvent = outcomeEvidenceEvent{Op: op, Kind: "mutation", Decision: "completed"}, true
+				}
+			default:
+				event, hasEvent = outcomeEvidenceEvent{Op: op, Kind: "mutation", Decision: "uncertain", MayHaveExecuted: true}, true
 			}
-		}
-		if op != "" {
-			if mayHave, ok := reply.Error.Data["mayHaveExecuted"].(bool); ok && mayHave {
-				t.events = append(t.events, outcomeEvidenceEvent{
-					Op: op, Kind: "mutation", Decision: "uncertain", MayHaveExecuted: true,
-				})
+		case callErr != nil || ctxErr != nil:
+			event, hasEvent = outcomeEvidenceEvent{Op: op, Kind: "mutation", Decision: "uncertain", MayHaveExecuted: true}, true
+		case completion != nil && completion.OK:
+			if !isDryRunPayload(completion.Payload) {
+				if mode == writeModeCommit {
+					event, hasEvent = outcomeEvidenceEvent{Op: op, Kind: "mutation", Decision: "committed"}, true
+				} else {
+					event, hasEvent = outcomeEvidenceEvent{Op: op, Kind: "mutation", Decision: "uncertain", MayHaveExecuted: true}, true
+				}
 			}
+		case completion != nil && op == "validate" && mode == writeModeCommit && completion.Payload != nil:
+			event, hasEvent = outcomeEvidenceEvent{Op: op, Kind: "mutation", Decision: "uncertain", MayHaveExecuted: true}, true
 		}
 	}
+	r.record(id, true, denial, event, hasEvent)
 }
 
-func opOrDefault(op, fallback string) string {
-	if op != "" {
-		return op
+func (r *executionOutcomeRecorder) record(id string, isWrite bool, denial string, event outcomeEvidenceEvent, hasEvent bool) {
+	r.mu.Lock()
+	if isWrite {
+		delete(r.inFlight, id)
 	}
-	return fallback
+	if denial != "" && r.denial == "" {
+		r.denial = denial
+	}
+	if hasEvent {
+		r.buf.add(event)
+	}
+	r.mu.Unlock()
+}
+
+func extractRuntimeDenial(completion *CallOutcome) string {
+	if completion == nil || completion.OK {
+		return ""
+	}
+	diagMap, ok := completion.Diagnostic.(map[string]any)
+	if !ok || diagMap["code"] != "runtime_access_denied" {
+		return ""
+	}
+	if msg, _ := diagMap["message"].(string); msg != "" {
+		return utf8Prefix(runtimeAccessDeniedPrefix+msg, maxExecuteDiagnostics)
+	}
+	return ""
 }
 
 func mutationEventFromDiagnostic(op string, diagnostic any) (outcomeEvidenceEvent, bool) {
-	raw := boundedMutationStatus(diagnostic)
-	if len(raw) == 0 {
+	fields, ok := diagnostic.(map[string]any)
+	if !ok {
 		return outcomeEvidenceEvent{}, false
 	}
-	var status struct {
-		Current struct {
-			Decision        string `json:"decision"`
-			TransactionID   string `json:"transactionId"`
-			ReceiptPath     string `json:"receiptPath"`
-			RecoveryPending bool   `json:"recoveryPending"`
-		} `json:"current"`
-		RecoveredCount     int  `json:"recoveredCount"`
-		RecoveredTruncated bool `json:"recoveredTruncated"`
-	}
-	if json.Unmarshal(raw, &status) != nil || status.Current.Decision == "" {
+	status, ok := fields["mutation"].(map[string]any)
+	if !ok {
 		return outcomeEvidenceEvent{}, false
 	}
+	current, ok := status["current"].(map[string]any)
+	if !ok {
+		return outcomeEvidenceEvent{}, false
+	}
+	decision, _ := current["decision"].(string)
+	switch decision {
+	case "not_started", "restored", "committed", "unresolved":
+	default:
+		return outcomeEvidenceEvent{}, false
+	}
+	txID, _ := current["transactionId"].(string)
+	receiptPath, _ := current["receiptPath"].(string)
+	recoveryPending, _ := current["recoveryPending"].(bool)
+	recoveredCount, _ := mutationRecoveredCount(status["recoveredCount"])
+	recoveredTruncated, _ := status["recoveredTruncated"].(bool)
 	return outcomeEvidenceEvent{
-		Op:                 op,
-		Kind:               "mutation",
-		Decision:           status.Current.Decision,
-		TransactionID:      status.Current.TransactionID,
-		RecoveryPending:    status.Current.RecoveryPending,
-		HasReceipt:         status.Current.ReceiptPath != "",
-		RecoveredCount:     status.RecoveredCount,
-		RecoveredTruncated: status.RecoveredTruncated,
+		Op: op, Kind: "mutation", Decision: decision, TransactionID: txID,
+		RecoveryPending: recoveryPending, HasReceipt: receiptPath != "",
+		RecoveredCount: recoveredCount, RecoveredTruncated: recoveredTruncated,
 	}, true
 }
 
-func (t *wireEvidenceTracker) snapshot(includeInFlightUncertain bool) (*outcomeEvidence, string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	events := append([]outcomeEvidenceEvent(nil), t.events...)
-	if includeInFlightUncertain && len(t.inFlight) > 0 {
-		ids := make([]string, 0, len(t.inFlight))
-		for id := range t.inFlight {
-			ids = append(ids, id)
-		}
-		sort.Strings(ids)
-		for _, id := range ids {
-			events = append(events, outcomeEvidenceEvent{
-				Op: t.inFlight[id], Kind: "mutation", Decision: "uncertain", MayHaveExecuted: true,
-			})
-		}
+func (r *executionOutcomeRecorder) snapshot(includeInFlightUncertain bool) (*outcomeEvidence, string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !includeInFlightUncertain || len(r.inFlight) == 0 {
+		return r.buf.snapshot(maxOutcomeEvidenceEvents), r.denial
 	}
-	if len(events) == 0 {
-		return nil, t.denial
+	buf := outcomeEvidenceBuffer{limit: maxBufferedOutcomeEvents, omitted: r.buf.omitted, truncated: r.buf.truncated}
+	for _, ev := range r.buf.events {
+		buf.add(ev)
 	}
-	return sanitizeOutcomeEvidence(&outcomeEvidence{Events: events}), t.denial
-}
-
-// wireResponseObserver tees OperationHost response lines to wireEvidenceTracker
-// without exposing Fd() or io.Closer to the host callback.
-type wireResponseObserver struct {
-	mu      sync.Mutex
-	writer  io.Writer
-	tracker *wireEvidenceTracker
-	line    []byte
-	skip    bool
-}
-
-func (o *wireResponseObserver) Write(data []byte) (int, error) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	n, err := o.writer.Write(data)
-	chunk := data[:n]
-	for len(chunk) > 0 {
-		nl := bytes.IndexByte(chunk, '\n')
-		part := chunk
-		if nl >= 0 {
-			part = chunk[:nl]
-		}
-		if !o.skip {
-			if len(o.line)+len(part) > maxFrameBytes {
-				o.skip = true
-				o.line = o.line[:0]
-			} else {
-				o.line = append(o.line, part...)
-			}
-		}
-		if nl < 0 {
-			break
-		}
-		if !o.skip && len(o.line) > 0 {
-			o.tracker.observeResponseLine(o.line)
-		}
-		o.line = o.line[:0]
-		o.skip = false
-		chunk = chunk[nl+1:]
+	for _, id := range slices.Sorted(maps.Keys(r.inFlight)) {
+		buf.add(outcomeEvidenceEvent{Op: r.inFlight[id], Kind: "mutation", Decision: "uncertain", MayHaveExecuted: true})
 	}
-	return n, err
+	return buf.snapshot(maxOutcomeEvidenceEvents), r.denial
 }
