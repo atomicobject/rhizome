@@ -38,4 +38,26 @@ func TestFilesRequestPlanFactsKeepAndOnlyTagPathQueryRuntimeFree(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.False(t, facts.HasPathInputs)
+	require.False(t, facts.IncludeBacklinks)
+}
+
+func TestFilesRequestPlanFactsCarryIncludeBacklinksFromArgsAndCursor(t *testing.T) {
+	t.Parallel()
+	direct, err := NormalizeFilesRequestPlan(map[string]any{
+		"inputs":           []any{"Alpha.md"},
+		"includeBacklinks": true,
+	})
+	require.NoError(t, err)
+	require.True(t, direct.IncludeBacklinks)
+
+	token, err := encodeFilesCursor(filesCursor{
+		Inputs:           []string{"Alpha.md"},
+		IncludeBacklinks: true,
+	})
+	require.NoError(t, err)
+	fromCursor, err := NormalizeFilesRequestPlan(map[string]any{
+		"continuationToken": token,
+	})
+	require.NoError(t, err)
+	require.True(t, fromCursor.IncludeBacklinks)
 }

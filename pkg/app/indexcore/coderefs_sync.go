@@ -60,7 +60,7 @@ func postDeltaNoteAliases(ctx context.Context, store *sqlite.Store, baseline not
 		delete(out, row.Path)
 	}
 	for _, pv := range metadata.PropertyValues {
-		if pv.Source != sqlite.NotePropertySourceFrontmatter || pv.PropertyName != "aliases" {
+		if pv.Source != sqlite.NotePropertySourceFrontmatter || pv.PropertyName != "aliases" || pv.ValueKind != sqlite.NotePropertyValueString {
 			continue
 		}
 		if val := strings.TrimSpace(pv.ValueText); val != "" {

@@ -137,10 +137,17 @@ func sortedKeys(m map[string]struct{}) []string {
 }
 
 func extractTags(content string) []string {
+	frontmatter, err := markdownsyntax.ExtractFrontmatter(content)
+	if err != nil {
+		frontmatter = nil
+	}
+	return extractTagsWithFrontmatter(frontmatter, content)
+}
+
+func extractTagsWithFrontmatter(frontmatter map[string]interface{}, content string) []string {
 	tags := make(map[string]struct{})
 
-	frontmatter, err := markdownsyntax.ExtractFrontmatter(content)
-	if err == nil && frontmatter != nil {
+	if frontmatter != nil {
 		if raw, ok := frontmatter["tags"]; ok {
 			if slice, ok := raw.([]string); ok {
 				for _, t := range slice {

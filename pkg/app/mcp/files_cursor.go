@@ -31,19 +31,22 @@ type filesCursor struct {
 // FilesRequestPlanFacts are the normalized files request details that select
 // one-shot runtime capabilities. They intentionally omit response settings.
 type FilesRequestPlanFacts struct {
-	MaxDepth       int
-	HasPathInputs  bool
-	OnlyFileInputs bool
-	FileInputs     []string
+	MaxDepth         int
+	HasPathInputs    bool
+	OnlyFileInputs   bool
+	FileInputs       []string
+	IncludeBacklinks bool
 }
 
 // NormalizeFilesRequestPlan decodes files continuation state before runtime
 // composition. The shared files handler remains the authority for all cursor
-// fields; planning needs only traversal depth and code-path eligibility.
+// fields; planning needs only traversal depth, backlink lookup, and code-path
+// eligibility.
 func NormalizeFilesRequestPlan(args map[string]any) (FilesRequestPlanFacts, error) {
 	var (
-		inputs   []string
-		maxDepth int
+		inputs           []string
+		maxDepth         int
+		includeBacklinks bool
 	)
 	rawToken, _ := args["continuationToken"].(string)
 	if strings.TrimSpace(rawToken) != "" {
@@ -53,6 +56,7 @@ func NormalizeFilesRequestPlan(args map[string]any) (FilesRequestPlanFacts, erro
 		}
 		inputs = cursor.Inputs
 		maxDepth = cursor.MaxDepth
+		includeBacklinks = cursor.IncludeBacklinks
 	} else {
 		var err error
 		inputs, err = filesRequestInputs(args)
@@ -60,6 +64,7 @@ func NormalizeFilesRequestPlan(args map[string]any) (FilesRequestPlanFacts, erro
 			return FilesRequestPlanFacts{}, err
 		}
 		maxDepth = filesRequestMaxDepth(args)
+		includeBacklinks, _ = args["includeBacklinks"].(bool)
 	}
 
 	parsedInputs, expr, err := actions.ParseInputsWithExpression(inputs)
@@ -68,10 +73,11 @@ func NormalizeFilesRequestPlan(args map[string]any) (FilesRequestPlanFacts, erro
 	}
 	info := actions.AnalyzeExpression(expr)
 	return FilesRequestPlanFacts{
-		MaxDepth:       maxDepth,
-		HasPathInputs:  filesPathInputsCanEnumerateCode(parsedInputs, info),
-		OnlyFileInputs: len(parsedInputs) > 0 && len(info.FileInputs) == len(parsedInputs),
-		FileInputs:     append([]string(nil), info.FileInputs...),
+		MaxDepth:         maxDepth,
+		HasPathInputs:    filesPathInputsCanEnumerateCode(parsedInputs, info),
+		OnlyFileInputs:   len(parsedInputs) > 0 && len(info.FileInputs) == len(parsedInputs),
+		FileInputs:       append([]string(nil), info.FileInputs...),
+		IncludeBacklinks: includeBacklinks,
 	}, nil
 }
 

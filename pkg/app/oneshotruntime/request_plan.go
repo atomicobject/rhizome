@@ -25,6 +25,10 @@ const (
 	// FilesRequestPlanHasPathInputsArg reports whether the normalized files
 	// request can enumerate indexed code paths.
 	FilesRequestPlanHasPathInputsArg = "filesRequestPlanHasPathInputs"
+	// FilesRequestPlanIncludeBacklinksArg reports whether the normalized files
+	// request asks for incoming links, allowing an existing read-only index to
+	// avoid a whole-vault backlink scan while degrading cleanly to live reads.
+	FilesRequestPlanIncludeBacklinksArg = "filesRequestPlanIncludeBacklinks"
 )
 
 // NormalizeRequestPlanArgs derives neutral planning facts from a shared agent
@@ -47,6 +51,7 @@ func NormalizeRequestPlanArgs(operationID OperationID, args map[string]any, vaul
 	}
 	args[FilesRequestPlanMaxDepthArg] = facts.MaxDepth
 	args[FilesRequestPlanHasPathInputsArg] = facts.HasPathInputs
+	args[FilesRequestPlanIncludeBacklinksArg] = facts.IncludeBacklinks
 	return nil
 }
 
@@ -108,6 +113,25 @@ func RequestPlan(operationID OperationID, args map[string]any) (Plan, error) {
 				Readiness:          []Readiness{ReadinessCodeIndex},
 				StoreAccess:        StoreExistingReadOnly,
 				CodeIndexFreshness: CodeIndexFreshnessCurrent,
+				NoteState:          NoteStateLive,
+				Unavailable:        UnavailableDegrade,
+			}
+			if hasSessionID(args) {
+				plan.Session = SessionExistingOnly
+				plan.Readiness = append(plan.Readiness, ReadinessSession)
+			}
+			return plan, nil
+		}
+		includeBacklinks := boolArg(args, "includeBacklinks")
+		if _, normalized := args[FilesRequestPlanIncludeBacklinksArg]; normalized {
+			includeBacklinks = boolArg(args, FilesRequestPlanIncludeBacklinksArg)
+		}
+		if includeBacklinks {
+			plan := Plan{
+				Capabilities:       []bootstrap.RuntimeCapability{bootstrap.RuntimeCapabilityCodeIndex},
+				Readiness:          []Readiness{ReadinessCodeIndex},
+				StoreAccess:        StoreExistingReadOnly,
+				CodeIndexFreshness: CodeIndexFreshnessNone,
 				NoteState:          NoteStateLive,
 				Unavailable:        UnavailableDegrade,
 			}

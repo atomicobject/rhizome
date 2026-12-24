@@ -39,6 +39,9 @@ func linkCandidateFiles() map[string]string {
 		"notes/referrer.md":     "[[Old Name]] [[New Name]]\n",
 		"specs/widget.md":       "---\nid: SPEC-9001\n---\n# Widget\n\n## Details\n",
 		"pages/report.html":     "<html><head><title>Report</title></head><body><h1>Report</h1></body></html>",
+		"notes/num-only.md":     "---\naliases:\n  - 2024\n---\n# Numeric Alias\n",
+		"notes/str-year.md":     "---\naliases:\n  - \"2025\"\n---\n# String Year\n",
+		"notes/num-year.md":     "---\naliases:\n  - 2025\n---\n# Numeric Year\n",
 	}
 }
 
@@ -129,6 +132,8 @@ func TestScopeResolveReadsLinkCandidatesWithFullInventoryParity(t *testing.T) {
 		{name: "fragment on a shadowing name", input: "[[ExactShadow#Sec]]", resolved: []string{"ExactShadow.md#sec-10"}},
 		{name: "fragment on a colliding path", input: "[[folder_a/Collision#Sec]]", resolved: []string{"folder_a/Collision.md#sec-5"}},
 		{name: "fragment on an identifier", input: "[[SPEC-9001#Details]]", resolved: []string{"specs/widget.md#details-32"}},
+		{name: "numeric alias is ignored", input: "[[2024]]", resolved: []string{"2024"}},
+		{name: "string alias beats numeric twin", input: "[[2025]]", resolved: []string{"notes/str-year.md"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			result := requireResolveMatchesFullInventory(t, service, store, ScopeOptions{}, test.from, test.input)

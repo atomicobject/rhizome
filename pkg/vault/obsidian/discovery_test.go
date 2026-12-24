@@ -497,6 +497,137 @@ func TestDiscoverFilesAmong_SelectsLikeDiscoverFilesAndReadsOnlyParents(t *testi
 	}
 }
 
+func TestFilterAdmittedNotePathsMatchesDiscoverFilesWithoutReadDir(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	mkfile(t, filepath.Join(outside, "escape.md"))
+	for _, file := range []string{
+		"docs/deep/A.md",
+		"docs/deep/nested-ignored.md",
+		"docs/other/B.md",
+		"ignored/C.md",
+		".hidden/D.md",
+		"plain.txt",
+		"README.md",
+		"docs/was-dir.md",
+		"CONTEXT.md",
+	} {
+		mkfile(t, filepath.Join(root, filepath.FromSlash(file)))
+	}
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("ignored/\n"), 0o644); err != nil {
+		t.Fatalf("write .gitignore: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "docs", "deep", ".gitignore"), []byte("nested-ignored.md\n"), 0o644); err != nil {
+		t.Fatalf("write nested .gitignore: %v", err)
+	}
+
+	among := []string{
+		"docs/deep/A.md",
+		"docs/deep/A.md", // duplicate input should be emitted once
+		"docs/deep/nested-ignored.md",
+		"ignored/C.md",
+		".hidden/D.md",
+		"plain.txt",
+		"README.md",
+		"CONTEXT.md",
+		"docs/deep/gone.md",
+		"docs/was-dir.md/gone.md",
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(filepath.Join(root, "docs", "deep", "A.md"), filepath.Join(root, "docs", "in-vault-link.md")); err != nil {
+			t.Fatalf("symlink in-vault file: %v", err)
+		}
+		if err := os.Symlink(filepath.Join(outside, "escape.md"), filepath.Join(root, "docs", "escape-link.md")); err != nil {
+			t.Fatalf("symlink outside file: %v", err)
+		}
+		if err := os.Symlink(filepath.Join(root, "docs", "deep"), filepath.Join(root, "docs", "linked-dir")); err != nil {
+			t.Fatalf("symlink in-vault dir: %v", err)
+		}
+		if err := os.Symlink(outside, filepath.Join(root, "docs", "escape-dir")); err != nil {
+			t.Fatalf("symlink outside dir: %v", err)
+		}
+		among = append(among,
+			"docs/in-vault-link.md",
+			"docs/escape-link.md",
+			"docs/linked-dir/A.md",
+			"docs/escape-dir/escape.md",
+		)
+	}
+
+	for _, def := range []VaultDefinition{{Path: root}, {Root: root, Includes: []string{"docs/**/*.md"}}} {
+		all, err := DiscoverFiles(def)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		var want []string
+		seenWant := make(map[string]struct{})
+		for _, file := range among {
+			if _, ok := seenWant[file]; ok {
+				continue
+			}
+			if slices.Contains(all, file) {
+				seenWant[file] = struct{}{}
+				want = append(want, file)
+			}
+		}
+		got, err := FilterAdmittedNotePaths(def, among)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("expected %v, got %v", want, got)
+		}
+	}
+
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		t.Run("execute-only flat root succeeds with cold case policy cache", func(t *testing.T) {
+			for _, tc := range []struct {
+				name       string
+				collection bool
+			}{
+				{name: "classic", collection: false},
+				{name: "collection", collection: true},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					flatRoot := t.TempDir()
+					mkfile(t, filepath.Join(flatRoot, "Keep.md"))
+					mkfile(t, filepath.Join(flatRoot, "Ignored.md"))
+					if err := os.WriteFile(filepath.Join(flatRoot, ".gitignore"), []byte("Ignored.md\n"), 0o644); err != nil {
+						t.Fatalf("write root .gitignore: %v", err)
+					}
+					// Execute-only (0111) on the vault root itself blocks os.ReadDir on
+					// root (including cold CasePolicyFor probes) while allowing direct
+					// stat/open of known candidate paths.
+					if err := os.Chmod(flatRoot, 0o111); err != nil {
+						t.Fatalf("chmod 0111: %v", err)
+					}
+					t.Cleanup(func() { _ = os.Chmod(flatRoot, 0o755) })
+
+					if _, err := os.ReadDir(flatRoot); err == nil {
+						t.Fatal("expected os.ReadDir to fail on execute-only root")
+					}
+					def := VaultDefinition{Path: flatRoot}
+					if tc.collection {
+						def = VaultDefinition{Root: flatRoot, Includes: []string{"*.md"}}
+					}
+					got, err := FilterAdmittedNotePaths(def, []string{
+						"Keep.md",
+						"Ignored.md",
+						"Missing.md",
+					})
+					if err != nil {
+						t.Fatalf("FilterAdmittedNotePaths failed on execute-only flat root: %v", err)
+					}
+					want := []string{"Keep.md"}
+					if !slices.Equal(got, want) {
+						t.Fatalf("expected %v, got %v", want, got)
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestVaultDefinition_WatchRoots(t *testing.T) {
 	root := t.TempDir()
 

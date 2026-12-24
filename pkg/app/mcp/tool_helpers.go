@@ -30,6 +30,15 @@ func (r projectedFactsNoteReader) GetNotesListMatchingPaths(cfg obsidian.VaultDe
 	return obsidian.NotesListMatchingPaths(cfg, r.NoteReader, inputs)
 }
 
+func (r projectedFactsNoteReader) FilterAdmittedNotes(def obsidian.VaultDefinition, among []string) ([]string, error) {
+	if filter, ok := r.NoteReader.(interface {
+		FilterAdmittedNotes(obsidian.VaultDefinition, []string) ([]string, error)
+	}); ok {
+		return filter.FilterAdmittedNotes(def, among)
+	}
+	return among, nil
+}
+
 // withProjectedNoteFacts adds current persisted projection facts when the
 // live runtime has published them. Cold or stale metadata deliberately yields
 // no facts; handlers omit syntax-derived detail instead of parsing Markdown.

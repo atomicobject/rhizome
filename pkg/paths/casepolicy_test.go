@@ -3,6 +3,7 @@ package paths
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -176,5 +177,30 @@ func TestCasePolicyForDistinctHardlinkNames(t *testing.T) {
 	}
 	if got := CasePolicyFor(root); got != CaseExact {
 		t.Fatalf("two distinct directory entries must compare exactly, got %s", got)
+	}
+}
+
+func TestCasePolicyForWithHintsColdExecuteOnlyRoot(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("chmod 0111 does not restrict this platform/user")
+	}
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "Probe.md"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want := CaseExact
+	if sameFileUnderSwappedCase(t, root, "Probe.md") {
+		want = CaseFold
+	}
+	// Execute-only root guarantees cold CasePolicyForWithHints cannot ReadDir root.
+	if err := os.Chmod(root, 0o111); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(root, 0o755) })
+	if _, err := os.ReadDir(root); err == nil {
+		t.Skip("filesystem ignores chmod 0111")
+	}
+	if got := CasePolicyForWithHints(root, []string{"Probe.md"}); got != want {
+		t.Fatalf("CasePolicyForWithHints on cold execute-only root = %s, want %s", got, want)
 	}
 }
