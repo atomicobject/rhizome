@@ -41,7 +41,7 @@ This means:
 
 ## Follow-ups
 
-- [Indexing pipeline architecture](../technical/indexing-pipeline-architecture.md)
+- [Indexing pipeline architecture](../../specs/technical/indexing-pipeline-architecture.md)
 - [Use a single queued writer lane for SQLite-backed indexing writes](Use a single queued writer lane for SQLite-backed indexing writes.md)
 - [Indexing pipeline - Concurrency + batching requirements](../../reference-notes/Indexing pipeline - Concurrency + batching requirements.md)
 - [Indexing pipeline - Performance tradeoffs + guardrails](../../reference-notes/Indexing pipeline - Performance tradeoffs + guardrails.md)

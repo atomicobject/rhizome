@@ -42,6 +42,6 @@ The pipeline should overlap early work aggressively, but it should stop and cons
 
 ## Follow-ups
 
-- [Indexing pipeline architecture](../technical/indexing-pipeline-architecture.md)
+- [Indexing pipeline architecture](../../specs/technical/indexing-pipeline-architecture.md)
 - [Indexing pipeline - Performance tradeoffs + guardrails](../../reference-notes/Indexing pipeline - Performance tradeoffs + guardrails.md)
 - [Indexing pipeline - rzm index orchestration](../../reference-notes/Indexing pipeline - rzm index orchestration.md)
