@@ -2,6 +2,7 @@ package markdownsyntax
 
 import (
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -193,7 +194,7 @@ func TestScanStructuredLinksMarkdownDestinations(t *testing.T) {
 				require.Equal(t, l.Path, l.PathSpan.Text(tc.content))
 				require.Equal(t, l.Fragment, l.FragmentSpan.Text(tc.content))
 				require.Equal(t, l.Display, l.DisplaySpan.Text(tc.content))
-				require.Equal(t, l.Target, l.ResolverInput())
+				require.Equal(t, filepath.ToSlash(l.Target), l.ResolverInput())
 				got = append(got, link{l.RawSpan.Text(tc.content), l.Target, l.Path, l.Fragment, l.Display, l.Embed})
 			}
 			require.Equal(t, tc.want, got)
