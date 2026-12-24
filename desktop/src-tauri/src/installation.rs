@@ -24,7 +24,9 @@ mod tests;
 pub mod uninstall;
 
 #[cfg(all(unix, any(target_os = "linux", test)))]
-pub(crate) use desktop_entry::{executable_value, string_value};
+pub(crate) use desktop_entry::{
+    executable_value, foreign_entry, snapshot, string_value, ENTRY_LIMIT,
+};
 #[cfg(target_os = "linux")]
 pub(crate) use paths::account_home;
 

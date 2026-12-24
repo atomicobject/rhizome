@@ -690,7 +690,7 @@ pub async fn desktop_request(
             let removed = integration::run(&state, integration::Action::RemoveDesktop).await?;
             // The login entry starts the app this just removed.
             #[cfg(target_os = "linux")]
-            crate::quit::set_settings(&app, None, Some(false))?;
+            crate::quit::remove_login_on_uninstall(&app)?;
             Ok(removed)
         }
         Action::PinAdvance { id, worktree } => {

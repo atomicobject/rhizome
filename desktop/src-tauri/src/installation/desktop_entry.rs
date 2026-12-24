@@ -13,7 +13,7 @@ const DEV: &str = "com.atomicobject.rhizome.dev";
 const ICON_HASH_KEY: &str = "X-Rhizome-IconHash=";
 const RELEASE_ICON: &[u8] = include_bytes!("../../icons/128x128.png");
 const DEV_ICON: &[u8] = include_bytes!("../../icons-dev/128x128.png");
-const ENTRY_LIMIT: u64 = 16 * 1024;
+pub(crate) const ENTRY_LIMIT: u64 = 16 * 1024;
 
 pub struct Location {
     pub entry: PathBuf,
@@ -235,7 +235,7 @@ pub(crate) fn string_value(text: &str) -> String {
     text.replace('\\', "\\\\")
 }
 
-fn snapshot(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, String> {
+pub(crate) fn snapshot(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, String> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -278,7 +278,7 @@ fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn foreign_entry(path: &Path) -> String {
+pub(crate) fn foreign_entry(path: &Path) -> String {
     format!(
         "{} belongs to another installation or was edited. It was left in place.",
         path.display()

@@ -321,6 +321,27 @@ it("saves the system tray settings on Linux", async () => {
   expect(call).toHaveBeenCalledWith("set-menu-bar-settings", { launchAtLogin: true });
 });
 
+it("refreshes the Linux system tray checkbox after removing desktop integration", async () => {
+  portableWindow("linux");
+  let launchAtLogin = true;
+  call.mockImplementation(async (operation) => {
+    if (operation === "menu-bar-settings") return { keepInMenuBar: true, launchAtLogin };
+    if (operation === "desktop-integration-remove") {
+      launchAtLogin = false;
+      return link("absent");
+    }
+    return { enabled: false, always: false };
+  });
+  render(<Settings {...props()} link={link("installed")} />);
+  const login = await screen.findByRole("checkbox", {
+    name: "Launch at login, in the system tray",
+  });
+  await waitFor(() => expect(login).toBeChecked());
+  fireEvent.click(screen.getByRole("button", { name: "Remove Desktop Integration" }));
+  await waitFor(() => expect(login).not.toBeChecked());
+  expect(call).toHaveBeenCalledWith("desktop-integration-remove", {});
+});
+
 it("shows no system tray settings on Linux without a tray", async () => {
   portableWindow("linux");
   call.mockImplementation(async (operation) =>

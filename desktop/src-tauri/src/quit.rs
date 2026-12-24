@@ -61,6 +61,19 @@ const NOTICE: &str = if cfg!(target_os = "macos") {
     "Rhizome keeps running in the system tray so scheduled tasks run on time, and your windows come back when you open it again. To stop it, choose Quit Completely from the File menu or Quit Rhizome Completely from the system tray icon."
 };
 
+/// `rfd` 0.16 passes GTK message-dialog text as a printf format string.
+pub(crate) fn dialog_message(text: &str) -> String {
+    if cfg!(target_os = "linux") {
+        escape_gtk_format(text)
+    } else {
+        text.to_string()
+    }
+}
+
+fn escape_gtk_format(text: &str) -> String {
+    text.replace('%', "%%")
+}
+
 /// Quit. The first time, a notice explains that Rhizome keeps running.
 pub fn quit(app: &AppHandle) {
     if !keeps_running(app) {
@@ -74,7 +87,7 @@ pub fn quit(app: &AppHandle) {
     let handle = app.clone();
     let mut dialog = app
         .dialog()
-        .message(NOTICE)
+        .message(dialog_message(NOTICE))
         .title("Rhizome is still running")
         .buttons(MessageDialogButtons::OkCustom("OK".into()));
     // A sheet on the window Quit came from, so Return dismisses it.
@@ -164,7 +177,7 @@ pub fn quit_completely(app: &AppHandle) {
             let (dismissed, wait) = tokio::sync::oneshot::channel();
             let mut dialog = app
                 .dialog()
-                .message(message)
+                .message(dialog_message(&message))
                 .title("Quit Rhizome Completely")
                 .kind(MessageDialogKind::Warning);
             if let Some(window) = windows::focused_window(&app) {
@@ -208,34 +221,36 @@ fn describe(running: &[(String, String)]) -> String {
     }
 }
 
+fn question_buttons(question: Question) -> MessageDialogButtons {
+    match question {
+        Question::Quit => {
+            MessageDialogButtons::YesNoCancelCustom(WAIT.into(), STOP.into(), "Cancel".into())
+        }
+        // On Linux GTK, dismissing a two-button dialog maps to the cancel
+        // button's label, so keep Wait on Cancel and Stop on Ok.
+        Question::Started => MessageDialogButtons::OkCancelCustom(STOP.into(), WAIT.into()),
+        Question::Waiting => MessageDialogButtons::OkCancelCustom(STOP.into(), KEEP_WAITING.into()),
+    }
+}
+
 async fn ask(app: &AppHandle, running: &[(String, String)], question: Question) -> Choice {
     let (sent, chosen) = tokio::sync::oneshot::channel();
     let wait_or_stop = format!(
         "{} Wait for it to finish before quitting, or stop it now? A stopped run is recorded as stopped.",
         describe(running)
     );
-    let (message, buttons) = match question {
-        Question::Quit => (
-            wait_or_stop,
-            MessageDialogButtons::YesNoCancelCustom(WAIT.into(), STOP.into(), "Cancel".into()),
-        ),
-        Question::Started => (
-            wait_or_stop,
-            MessageDialogButtons::OkCancelCustom(WAIT.into(), STOP.into()),
-        ),
-        Question::Waiting => (
-            format!(
-                "{} Rhizome quits when it finishes. Stop it and quit now?",
-                describe(running)
-            ),
-            MessageDialogButtons::OkCancelCustom(STOP.into(), KEEP_WAITING.into()),
+    let message = match question {
+        Question::Quit | Question::Started => wait_or_stop,
+        Question::Waiting => format!(
+            "{} Rhizome quits when it finishes. Stop it and quit now?",
+            describe(running)
         ),
     };
     let mut dialog = app
         .dialog()
-        .message(message)
+        .message(dialog_message(&message))
         .title("Quit Rhizome Completely")
-        .buttons(buttons);
+        .buttons(question_buttons(question));
     if let Some(window) = windows::focused_window(app) {
         dialog = dialog.parent(&window);
     }
@@ -251,7 +266,7 @@ fn choice(result: MessageDialogResult, question: Question) -> Choice {
         (MessageDialogResult::Custom(label), _) if label == STOP => Choice::Stop,
         (MessageDialogResult::Yes, Question::Quit) => Choice::Wait,
         (MessageDialogResult::No, Question::Quit)
-        | (MessageDialogResult::Ok, Question::Waiting) => Choice::Stop,
+        | (MessageDialogResult::Ok, Question::Started | Question::Waiting) => Choice::Stop,
         // Quitting has begun, so dismissing the question waits.
         (_, Question::Started) => Choice::Wait,
         _ => Choice::Cancel,
@@ -292,43 +307,123 @@ fn keep_changed(app: &AppHandle) {
     crate::tray::refresh(app);
 }
 
-/// What Settings shows under Menu bar, or System tray on Linux.
-pub fn settings(app: &AppHandle) -> Value {
-    let saved = preferences(app);
+fn settings_value(saved: &Preferences) -> Value {
     json!({
         "keepInMenuBar": saved.keep_in_menu_bar.0,
         "launchAtLogin": saved.launch_at_login,
     })
 }
 
-/// Saves a change from Settings. Launch at login registers or removes the
-/// login item first, so a failure leaves the setting as it was.
+/// What Settings shows under Menu bar, or System tray on Linux.
+pub fn settings(app: &AppHandle) -> Value {
+    settings_value(&preferences(app))
+}
+
+/// Applies menu bar or system tray settings under the caller's preferences
+/// lock, rolling back a login-item change if saving preferences fails.
+fn apply_settings(
+    directory: &std::path::Path,
+    keep_in_menu_bar: Option<bool>,
+    launch_at_login: Option<bool>,
+    mut set_login: impl FnMut(bool) -> Result<(), String>,
+) -> Result<(bool, Preferences), String> {
+    let mut saved = Preferences::load(directory);
+    let before_keep = saved.keep_in_menu_bar.0;
+    let before_login = saved.launch_at_login;
+    if let Some(enabled) = launch_at_login {
+        set_login(enabled)?;
+    }
+    if let Some(keep) = keep_in_menu_bar {
+        saved.keep_in_menu_bar.0 = keep;
+    }
+    if let Some(enabled) = launch_at_login {
+        saved.launch_at_login = enabled;
+    }
+    if let Err(error) = saved.save(directory) {
+        if let Some(enabled) = launch_at_login.filter(|&enabled| enabled != before_login) {
+            let _ = set_login(!enabled);
+        }
+        return Err(error);
+    }
+    Ok((saved.keep_in_menu_bar.0 != before_keep, saved))
+}
+
+/// Saves a change from Settings under the preferences lock so the login item
+/// and saved preference stay serialized and consistent.
 pub fn set_settings(
     app: &AppHandle,
     keep_in_menu_bar: Option<bool>,
     launch_at_login: Option<bool>,
 ) -> Result<Value, String> {
-    if let Some(enabled) = launch_at_login {
-        login::set(&app.config().identifier, enabled)?;
-    }
-    let before = preferences(app).keep_in_menu_bar.0;
-    let saved = change(app, |saved| {
-        if let Some(keep) = keep_in_menu_bar {
-            saved.keep_in_menu_bar.0 = keep;
-        }
-        if let Some(enabled) = launch_at_login {
-            saved.launch_at_login = enabled;
-        }
-    })?;
-    if saved.keep_in_menu_bar.0 != before {
+    let desktop = app.state::<Desktop>();
+    let (keep_toggled, saved) = {
+        let _saving = desktop.preferences.lock().unwrap();
+        let identifier = app.config().identifier.as_str();
+        apply_settings(
+            &desktop.directory,
+            keep_in_menu_bar,
+            launch_at_login,
+            |enabled| login::set(identifier, enabled),
+        )?
+    };
+    if keep_toggled {
         keep_changed(app);
     }
-    Ok(settings(app))
+    Ok(settings_value(&saved))
+}
+
+/// Disables Launch at login when Linux desktop integration is removed. If
+/// Launch at login was enabled, foreign or edited autostart files fail loudly
+/// like the applications launcher; if it was never enabled, only an owned file
+/// is removed and foreign files are left untouched.
+#[cfg(target_os = "linux")]
+pub fn remove_login_on_uninstall(app: &AppHandle) -> Result<(), String> {
+    let desktop = app.state::<Desktop>();
+    let _saving = desktop.preferences.lock().unwrap();
+    let identifier = app.config().identifier.as_str();
+    let saved = Preferences::load(&desktop.directory);
+    if saved.launch_at_login {
+        apply_settings(&desktop.directory, None, Some(false), |enabled| {
+            login::set(identifier, enabled)
+        })?;
+        return Ok(());
+    }
+    login::remove_if_owned(identifier)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Mirrors `tauri-plugin-dialog`'s Linux mapping from raw GTK dialog
+    /// responses (`Ok`, `Yes`, `No`, `Cancel`) to custom button labels.
+    fn map_linux_result(
+        raw: MessageDialogResult,
+        buttons: MessageDialogButtons,
+    ) -> MessageDialogResult {
+        match (raw, buttons) {
+            (MessageDialogResult::Ok, MessageDialogButtons::OkCustom(s)) => {
+                MessageDialogResult::Custom(s)
+            }
+            (MessageDialogResult::Ok, MessageDialogButtons::OkCancelCustom(ok, _)) => {
+                MessageDialogResult::Custom(ok)
+            }
+            (MessageDialogResult::Cancel, MessageDialogButtons::OkCancelCustom(_, cancel)) => {
+                MessageDialogResult::Custom(cancel)
+            }
+            (MessageDialogResult::Yes, MessageDialogButtons::YesNoCancelCustom(yes, _, _)) => {
+                MessageDialogResult::Custom(yes)
+            }
+            (MessageDialogResult::No, MessageDialogButtons::YesNoCancelCustom(_, no, _)) => {
+                MessageDialogResult::Custom(no)
+            }
+            (
+                MessageDialogResult::Cancel,
+                MessageDialogButtons::YesNoCancelCustom(_, _, cancel),
+            ) => MessageDialogResult::Custom(cancel),
+            (other, _) => other,
+        }
+    }
 
     #[test]
     fn the_running_task_question_maps_each_answer() {
@@ -342,12 +437,86 @@ mod tests {
         assert_eq!(choice(MessageDialogResult::No, Quit), Choice::Stop);
         // A run the drain found after quitting began: wait or stop, never cancel.
         assert_eq!(choice(custom(STOP), Started), Choice::Stop);
+        assert_eq!(choice(MessageDialogResult::Ok, Started), Choice::Stop);
         assert_eq!(choice(custom(WAIT), Started), Choice::Wait);
         assert_eq!(choice(MessageDialogResult::Cancel, Started), Choice::Wait);
         // While already waiting, the question is only whether to stop.
         assert_eq!(choice(custom(STOP), Waiting), Choice::Stop);
         assert_eq!(choice(MessageDialogResult::Ok, Waiting), Choice::Stop);
         assert_eq!(choice(custom(KEEP_WAITING), Waiting), Choice::Cancel);
+
+        // On Linux GTK, dismissing a dialog produces Cancel, which Tauri maps
+        // to the cancel button's label. Dismissing Started must wait, not stop.
+        assert_eq!(
+            choice(
+                map_linux_result(MessageDialogResult::Cancel, question_buttons(Started)),
+                Started,
+            ),
+            Choice::Wait
+        );
+        assert_eq!(
+            choice(
+                map_linux_result(MessageDialogResult::Ok, question_buttons(Started)),
+                Started,
+            ),
+            Choice::Stop
+        );
+        assert_eq!(
+            choice(
+                map_linux_result(MessageDialogResult::Cancel, question_buttons(Quit)),
+                Quit,
+            ),
+            Choice::Cancel
+        );
+        assert_eq!(
+            choice(
+                map_linux_result(MessageDialogResult::Cancel, question_buttons(Waiting)),
+                Waiting,
+            ),
+            Choice::Cancel
+        );
+    }
+
+    #[test]
+    fn gtk_dialog_messages_escape_percent_signs() {
+        assert_eq!(
+            escape_gtk_format("100% done in /tmp/%s/%n"),
+            "100%% done in /tmp/%%s/%%n"
+        );
+        let sample = "task 50% failed: %s";
+        if cfg!(target_os = "linux") {
+            assert_eq!(dialog_message(sample), "task 50%% failed: %%s");
+        } else {
+            assert_eq!(dialog_message(sample), sample);
+        }
+    }
+
+    #[test]
+    fn a_failed_preference_save_rolls_back_the_login_registration() {
+        let dir = tempfile::tempdir().unwrap();
+        let blocked = dir.path().join("not-a-directory");
+        std::fs::write(&blocked, b"file").unwrap();
+        let mut calls = vec![];
+        let result = apply_settings(&blocked, None, Some(true), |enabled| {
+            calls.push(enabled);
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert_eq!(calls, vec![true, false]);
+
+        // A successful save updates both login and preferences without rollback.
+        let writable = tempfile::tempdir().unwrap();
+        calls.clear();
+        let (keep_toggled, saved) =
+            apply_settings(writable.path(), Some(false), Some(true), |enabled| {
+                calls.push(enabled);
+                Ok(())
+            })
+            .unwrap();
+        assert!(keep_toggled);
+        assert!(!saved.keep_in_menu_bar.0);
+        assert!(saved.launch_at_login);
+        assert_eq!(calls, vec![true]);
     }
 
     #[test]

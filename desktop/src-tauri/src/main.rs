@@ -174,22 +174,26 @@ fn keeps_running(code: Option<i32>, tray_available: bool) -> bool {
     cfg!(any(target_os = "macos", target_os = "linux")) && tray_available && code.is_none()
 }
 
-/// A login launch opens no window. After an updater restart, the windows
-/// that were open come back, but none is forced. Without a tray icon, every
-/// launch opens windows, since nothing else could.
+/// After an updater restart, the windows that were open come back even when
+/// the original process was launched with `--login` (`AppHandle::restart`
+/// forwards the original arguments). Otherwise a login launch opens no window.
+/// Without a tray icon, every launch opens windows, since nothing else could.
 #[cfg_attr(
     not(any(target_os = "macos", target_os = "linux")),
     allow(unused_variables)
 )]
 fn launch(args: &[String], restarted: bool, tray_ready: bool) -> windows::Launch {
+    if !tray_ready {
+        return windows::Launch::Open;
+    }
+    if restarted {
+        return windows::Launch::Restarted;
+    }
     #[cfg(any(target_os = "macos", target_os = "linux"))]
-    if tray_ready && login::requested(args) {
+    if login::requested(args) {
         return windows::Launch::Login;
     }
-    match restarted && tray_ready {
-        true => windows::Launch::Restarted,
-        false => windows::Launch::Open,
-    }
+    windows::Launch::Open
 }
 
 fn startup_stage(stage: &str) {
@@ -226,7 +230,9 @@ mod tests {
             (&plain[..], false, true, Launch::Open),
             (&plain[..], true, true, Launch::Restarted),
             (&login[..], false, true, Launch::Login),
+            (&login[..], true, true, Launch::Restarted),
             (&login[..], false, false, Launch::Open),
+            (&login[..], true, false, Launch::Open),
             (&plain[..], true, false, Launch::Open),
         ] {
             assert_eq!(super::launch(args, restarted, tray), expected);

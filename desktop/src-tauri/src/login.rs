@@ -22,7 +22,7 @@ pub fn set(identifier: &str, enabled: bool) -> Result<(), String> {
 }
 
 #[cfg(target_os = "linux")]
-pub fn set(identifier: &str, enabled: bool) -> Result<(), String> {
+fn autostart_directory() -> Result<PathBuf, String> {
     use crate::installation;
     let config = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -31,50 +31,129 @@ pub fn set(identifier: &str, enabled: bool) -> Result<(), String> {
         Some(path) => path,
         None => installation::account_home()?.join(".config"),
     };
-    let executable = match enabled {
-        true => Some(installation::durable_executable()?),
-        false => None,
-    };
-    set_autostart_in(&config.join("autostart"), identifier, executable.as_deref())
+    Ok(config.join("autostart"))
 }
 
-/// Writes the autostart entry that launches `executable`, or removes it for
-/// `None`.
+#[cfg(target_os = "linux")]
+pub fn set(identifier: &str, enabled: bool) -> Result<(), String> {
+    let autostart = autostart_directory()?;
+    let executable = crate::installation::durable_executable()?;
+    set_autostart_in(&autostart, identifier, &executable, enabled)
+}
+
+/// Removes this app's own autostart entry during uninstall, leaving edited or
+/// foreign entries untouched without failing.
+#[cfg(target_os = "linux")]
+pub fn remove_if_owned(identifier: &str) -> Result<(), String> {
+    let autostart = autostart_directory()?;
+    let executable = crate::installation::durable_executable()?;
+    remove_owned_autostart_in(&autostart, identifier, &executable)
+}
+
 #[cfg(any(target_os = "linux", test))]
-fn set_autostart_in(
-    autostart: &Path,
-    identifier: &str,
-    executable: Option<&Path>,
-) -> Result<(), String> {
+fn autostart_entry(identifier: &str, executable: &Path) -> Result<String, String> {
     use crate::installation::{executable_value, string_value};
-    use std::{fs, io::Write, os::unix::fs::PermissionsExt};
-    let path = autostart.join(format!("{identifier}.desktop"));
-    let Some(executable) = executable else {
-        return remove(&path);
-    };
     let (name, icon) = match identifier.ends_with(".dev") {
         true => ("Rhizome Dev", "rhizome-dev"),
         false => ("Rhizome", "rhizome"),
     };
     // As in the applications-menu launcher, env takes a path GIO would refuse
     // as the command itself.
-    let entry = format!(
-        "[Desktop Entry]\nType=Application\nName={name}\nComment=Run Rhizome scheduled tasks in the background\nExec=/usr/bin/env -- {} {ARGUMENT}\nTryExec={}\nIcon={icon}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+    Ok(format!(
+        "[Desktop Entry]\nType=Application\nName={name}\nComment=Run Rhizome scheduled tasks in the background\nExec=/usr/bin/env -- {} {ARGUMENT}\nTryExec={}\nIcon={icon}\nTerminal=false\nX-GNOME-Autostart-enabled=true\nX-Rhizome-Identifier={identifier}\n",
         executable_value(executable)?,
         string_value(&executable.to_string_lossy()),
-    );
-    let write = || -> std::io::Result<()> {
-        fs::create_dir_all(autostart)?;
-        let mut staged = tempfile::NamedTempFile::new_in(autostart)?;
-        staged.write_all(entry.as_bytes())?;
+    ))
+}
+
+/// Writes this app's autostart entry when `enabled`, or removes it when false.
+/// Foreign, edited, or other-installation entries are left untouched.
+#[cfg(any(target_os = "linux", test))]
+fn set_autostart_in(
+    autostart: &Path,
+    identifier: &str,
+    executable: &Path,
+    enabled: bool,
+) -> Result<(), String> {
+    use crate::installation::{foreign_entry, snapshot, ENTRY_LIMIT};
+    use std::{fs, io::Write, os::unix::fs::PermissionsExt};
+    let path = autostart.join(format!("{identifier}.desktop"));
+    let expected = autostart_entry(identifier, executable)?;
+    let before = snapshot(&path, ENTRY_LIMIT)?;
+    if let Some(bytes) = before.as_deref() {
+        if bytes != expected.as_bytes() {
+            return Err(foreign_entry(&path));
+        }
+    }
+    if !enabled {
+        let Some(before) = before else {
+            return Ok(());
+        };
+        if snapshot(&path, ENTRY_LIMIT)?.as_ref() != Some(&before) {
+            return Err(
+                "The login item changed during removal. It was left in place; try again.".into(),
+            );
+        }
+        return remove(&path);
+    }
+    if before.as_deref() == Some(expected.as_bytes()) {
+        return Ok(());
+    }
+    let write = || -> Result<(), String> {
+        fs::create_dir_all(autostart).map_err(|e| format!("Cannot add the login item: {e}"))?;
+        let mut staged = tempfile::NamedTempFile::new_in(autostart)
+            .map_err(|e| format!("Cannot add the login item: {e}"))?;
+        staged
+            .write_all(expected.as_bytes())
+            .map_err(|e| format!("Cannot add the login item: {e}"))?;
         staged
             .as_file()
-            .set_permissions(fs::Permissions::from_mode(0o644))?;
-        staged.as_file().sync_all()?;
-        staged.persist(&path)?;
+            .set_permissions(fs::Permissions::from_mode(0o644))
+            .map_err(|e| format!("Cannot add the login item: {e}"))?;
+        staged
+            .as_file()
+            .sync_all()
+            .map_err(|e| format!("Cannot add the login item: {e}"))?;
+        if snapshot(&path, ENTRY_LIMIT)? != before {
+            return Err(
+                "The login item changed during installation. It was left in place; try again."
+                    .into(),
+            );
+        }
+        if before.is_some() {
+            staged
+                .persist(&path)
+                .map_err(|e| format!("Cannot add the login item: {e}"))?;
+        } else {
+            staged
+                .persist_noclobber(&path)
+                .map_err(|e| format!("Cannot add the login item: {e}"))?;
+        }
         Ok(())
     };
-    write().map_err(|e| format!("Cannot add the login item: {e}"))
+    write()
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn remove_owned_autostart_in(
+    autostart: &Path,
+    identifier: &str,
+    executable: &Path,
+) -> Result<(), String> {
+    use crate::installation::{snapshot, ENTRY_LIMIT};
+    let path = autostart.join(format!("{identifier}.desktop"));
+    let expected = autostart_entry(identifier, executable)?;
+    let before = match snapshot(&path, ENTRY_LIMIT) {
+        Ok(Some(bytes)) if bytes == expected.as_bytes() => bytes,
+        // Absent, symlink, oversized, or edited/foreign: leave untouched.
+        Ok(_) | Err(_) => return Ok(()),
+    };
+    if snapshot(&path, ENTRY_LIMIT)?.as_ref() != Some(&before) {
+        return Err(
+            "The login item changed during removal. It was left in place; try again.".into(),
+        );
+    }
+    remove(&path)
 }
 
 fn remove(path: &Path) -> Result<(), String> {
@@ -133,8 +212,8 @@ mod tests {
             ("com.example.app", "Rhizome", "rhizome"),
             ("com.example.app.dev", "Rhizome Dev", "rhizome-dev"),
         ] {
-            set_autostart_in(&autostart, identifier, Some(executable)).unwrap();
-            set_autostart_in(&autostart, identifier, Some(executable)).unwrap();
+            set_autostart_in(&autostart, identifier, executable, true).unwrap();
+            set_autostart_in(&autostart, identifier, executable, true).unwrap();
             let path = autostart.join(format!("{identifier}.desktop"));
             assert_eq!(
                 std::fs::read_to_string(&path).unwrap(),
@@ -148,16 +227,61 @@ TryExec=/home/user/Apps/Rhi "zome" $5 100%.AppImage
 Icon={icon}
 Terminal=false
 X-GNOME-Autostart-enabled=true
+X-Rhizome-Identifier={identifier}
 "#
                 )
             );
             let mode = std::fs::metadata(&path).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o644);
-            set_autostart_in(&autostart, identifier, None).unwrap();
+            set_autostart_in(&autostart, identifier, executable, false).unwrap();
             assert!(!path.exists());
-            set_autostart_in(&autostart, identifier, None).unwrap();
+            set_autostart_in(&autostart, identifier, executable, false).unwrap();
         }
         assert_eq!(std::fs::read_dir(&autostart).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn foreign_edited_or_symlinked_autostart_entries_are_preserved() {
+        use std::os::unix::fs::symlink;
+        let config = tempfile::tempdir().unwrap();
+        let autostart = config.path().join("autostart");
+        let identifier = "com.example.app";
+        let path = autostart.join(format!("{identifier}.desktop"));
+        let first = Path::new("/home/user/Apps/Rhizome-a.AppImage");
+        let second = Path::new("/home/user/Apps/Rhizome-b.AppImage");
+
+        // Another installation's entry is left alone on enable, disable, and uninstall.
+        set_autostart_in(&autostart, identifier, first, true).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        assert!(set_autostart_in(&autostart, identifier, second, true).is_err());
+        assert!(set_autostart_in(&autostart, identifier, second, false).is_err());
+        remove_owned_autostart_in(&autostart, identifier, second).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+
+        // An edited entry is left alone on enable, disable, and uninstall.
+        let edited = b"[Desktop Entry]\nName=User autostart\n";
+        std::fs::write(&path, edited).unwrap();
+        assert!(set_autostart_in(&autostart, identifier, first, true).is_err());
+        assert!(set_autostart_in(&autostart, identifier, first, false).is_err());
+        remove_owned_autostart_in(&autostart, identifier, first).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), edited);
+
+        // A symlink is foreign and neither the link nor its target is touched.
+        std::fs::remove_file(&path).unwrap();
+        let target = config.path().join("foreign.desktop");
+        std::fs::write(&target, b"foreign").unwrap();
+        symlink(&target, &path).unwrap();
+        assert!(set_autostart_in(&autostart, identifier, first, true).is_err());
+        assert!(set_autostart_in(&autostart, identifier, first, false).is_err());
+        remove_owned_autostart_in(&autostart, identifier, first).unwrap();
+        assert_eq!(std::fs::read_link(&path).unwrap(), target);
+        assert_eq!(std::fs::read(&target).unwrap(), b"foreign");
+
+        // An owned entry is removed by uninstall cleanup.
+        std::fs::remove_file(&path).unwrap();
+        set_autostart_in(&autostart, identifier, first, true).unwrap();
+        remove_owned_autostart_in(&autostart, identifier, first).unwrap();
+        assert!(!path.exists());
     }
 
     #[cfg(target_os = "macos")]

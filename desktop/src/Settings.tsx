@@ -183,15 +183,23 @@ const systemTrayText: typeof menuBarText = {
 };
 
 /** Menu bar (macOS) or system tray (Linux) hosting of scheduled tasks (SPEC-0104 US8). */
-function MenuBar({ text }: { text: typeof menuBarText }) {
+function MenuBar({ text, refreshKey = 0 }: { text: typeof menuBarText; refreshKey?: number }) {
   const [settings, setSettings] = useState<MenuBarSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
+    let cancelled = false;
     void request("menu-bar-settings", {})
-      .then(setSettings)
-      .catch((cause) => setError(failure(cause).message));
-  }, []);
+      .then((loaded) => {
+        if (!cancelled) setSettings(loaded);
+      })
+      .catch((cause) => {
+        if (!cancelled) setError(failure(cause).message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey]);
   async function change(next: Partial<MenuBarSettings>) {
     setSaving(true);
     setError("");
@@ -362,6 +370,7 @@ export function Settings({
   const [removingIntegration, setRemovingIntegration] = useState(false);
   const [integrationError, setIntegrationError] = useState("");
   const [integrationNotice, setIntegrationNotice] = useState("");
+  const [trayRefresh, setTrayRefresh] = useState(0);
   useEffect(() => setPath(selected ?? ""), [selected]);
   useEffect(() => {
     const close = (event: globalThis.KeyboardEvent) => {
@@ -377,6 +386,7 @@ export function Settings({
     try {
       await request("desktop-integration-remove", {});
       setIntegrationNotice("Desktop integration removed. You can delete the app.");
+      setTrayRefresh((count) => count + 1);
     } catch (cause) {
       setIntegrationError(failure(cause).message);
     } finally {
@@ -449,7 +459,9 @@ export function Settings({
         </div>
       </div>
       <Appearance settings={appearance} onChange={onAppearance} />
-      {(macOS || linux) && <MenuBar text={linux ? systemTrayText : menuBarText} />}
+      {(macOS || linux) && (
+        <MenuBar text={linux ? systemTrayText : menuBarText} refreshKey={trayRefresh} />
+      )}
       <ChatSettings />
       <div className="settings-technical">
         <h2>Services and tools</h2>
