@@ -322,7 +322,7 @@ func markdownLinkCouldFallbackToTarget(authoredTarget string, baseKeySet map[str
 		return true
 	}
 	baseName := authoredTarget
-	if ext := path.Ext(baseName); strings.EqualFold(ext, ".md") {
+	if ext := path.Ext(baseName); ext != "" {
 		baseName = strings.TrimSuffix(baseName, ext)
 	}
 	key := paths.LinkKey(baseName)
