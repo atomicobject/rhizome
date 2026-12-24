@@ -13,7 +13,7 @@ const DEV: &str = "com.atomicobject.rhizome.dev";
 const ICON_HASH_KEY: &str = "X-Rhizome-IconHash=";
 const RELEASE_ICON: &[u8] = include_bytes!("../../icons/128x128.png");
 const DEV_ICON: &[u8] = include_bytes!("../../icons-dev/128x128.png");
-const ENTRY_LIMIT: u64 = 16 * 1024;
+pub(crate) const ENTRY_LIMIT: u64 = 16 * 1024;
 
 pub struct Location {
     pub entry: PathBuf,
@@ -211,7 +211,7 @@ fn path_text(path: &Path) -> Result<&str, String> {
 
 // Desktop Entry Exec quoting is not shell quoting. String-value backslashes
 // are decoded first, then argument quoting and literal-percent expansion.
-fn executable_value(path: &Path) -> Result<String, String> {
+pub(crate) fn executable_value(path: &Path) -> Result<String, String> {
     let text = path_text(path)?;
     if text.contains('=') {
         return Err("A desktop launcher's executable path cannot contain '='. Move the AppImage to a path without that character.".into());
@@ -231,11 +231,11 @@ fn executable_value(path: &Path) -> Result<String, String> {
     Ok(string_value(&quoted))
 }
 
-fn string_value(text: &str) -> String {
+pub(crate) fn string_value(text: &str) -> String {
     text.replace('\\', "\\\\")
 }
 
-fn snapshot(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, String> {
+pub(crate) fn snapshot(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, String> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -278,7 +278,7 @@ fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn foreign_entry(path: &Path) -> String {
+pub(crate) fn foreign_entry(path: &Path) -> String {
     format!(
         "{} belongs to another installation or was edited. It was left in place.",
         path.display()

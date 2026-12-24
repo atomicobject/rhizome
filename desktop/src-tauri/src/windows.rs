@@ -105,8 +105,8 @@ pub fn restore(app: &AppHandle, session: Session, launch: Launch) -> tauri::Resu
 }
 
 /// Quit Rhizome: saves every open window as the session to resume, then
-/// closes them. The menu bar host keeps running.
-#[cfg(target_os = "macos")]
+/// closes them. The tray host keeps running.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn stash(app: &AppHandle) {
     app.state::<Sessions>().stash(snapshots(app));
     for window in app.windows().into_values() {
@@ -396,6 +396,12 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
             crate::inbox::closing(&app, events.label());
             app.state::<Sessions>()
                 .close(events.label(), snapshot(&events));
+            // Tauri leaves closed GtkWindows in muda's pointer-keyed menu map;
+            // a reopened window at a reused address then skips its menu bar and
+            // all accelerators. CloseRequested runs on the main thread, so this
+            // detaches the menu synchronously before the GtkWindow is destroyed.
+            #[cfg(target_os = "linux")]
+            let _ = events.remove_menu();
         }
         WindowEvent::Destroyed => {
             app.state::<Panes>().remove(events.label());
@@ -424,6 +430,8 @@ fn discard_failed_window(window: &Window) {
     app.state::<Panes>().remove(window.label());
     app.state::<Sessions>()
         .close(window.label(), WindowSnapshot::default());
+    #[cfg(target_os = "linux")]
+    let _ = window.remove_menu();
     if let Err(error) = window.destroy() {
         eprintln!("Rhizome Desktop could not discard a failed window: {error}");
     }
@@ -676,6 +684,7 @@ pub fn reopen(app: &AppHandle) {
     }
     match focused_window(app) {
         Some(window) => {
+            let _ = window.show();
             let _ = window.unminimize();
             let _ = window.set_focus();
         }

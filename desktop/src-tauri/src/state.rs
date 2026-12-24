@@ -489,12 +489,12 @@ pub struct Preferences {
     /// The workbench sidebar's state in every window (SPEC-0128).
     #[serde(deserialize_with = "lenient")]
     pub sidebar_collapsed: bool,
-    /// macOS: ⌘Q closes windows and keeps the menu bar host (SPEC-0104 US8).
+    /// macOS and Linux: Quit closes windows and keeps the tray host (SPEC-0104 US8).
     #[serde(deserialize_with = "lenient")]
     pub keep_in_menu_bar: On,
     #[serde(deserialize_with = "lenient")]
     pub launch_at_login: bool,
-    /// The one-time notice that Quit Rhizome keeps the menu bar host.
+    /// The one-time notice that Quit Rhizome keeps the tray host.
     #[serde(deserialize_with = "lenient")]
     pub menu_bar_notice_shown: bool,
     /// The display size of every window.

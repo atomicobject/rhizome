@@ -644,7 +644,7 @@ impl Panes {
     }
 
     /// Fences every open and returns the views that need to leave their runtime pages.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub fn sleep_all(&self) -> Vec<String> {
         let mut panes = self.0.lock().unwrap();
         let mut cleared = vec![];

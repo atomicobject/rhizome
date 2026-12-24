@@ -176,7 +176,15 @@ fn paused_draining_and_unreachable_hosts_say_so() {
 #[test]
 fn an_empty_or_failed_listing_and_a_pending_quit_are_shown() {
     let none = texts(&model(&[], None, true, false, now()));
-    assert_eq!(none[0], "No repository runs tasks on this Mac");
+    let computer = if cfg!(target_os = "macos") {
+        "Mac"
+    } else {
+        "computer"
+    };
+    assert_eq!(
+        none[0],
+        format!("No repository runs tasks on this {computer}")
+    );
     assert!(!none.iter().any(|t| t.starts_with("Pause")));
     let failed = texts(&model(&[], Some("Update Rhizome."), true, false, now()));
     assert_eq!(failed[0], "Update Rhizome.");

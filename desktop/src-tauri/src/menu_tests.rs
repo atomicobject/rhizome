@@ -130,3 +130,117 @@ fn go_menu_shortcuts_map_sections_and_tabs_and_avoid_macos_screenshot_keys() {
         assert!(SHORTCUTS.contains(&("section-graphql", "Ctrl+Shift+6")));
     }
 }
+
+fn menus(platform: Platform) -> Vec<(&'static str, Vec<Entry>)> {
+    layout(platform)
+        .into_iter()
+        .map(|menu| (menu.title.unwrap_or("<app>"), menu.entries))
+        .collect()
+}
+
+#[test]
+fn linux_has_a_file_edit_view_go_window_help_menu_and_none_named_after_the_app() {
+    use Entry::*;
+    assert_eq!(
+        menus(Platform::Linux),
+        [
+            (
+                "File",
+                vec![
+                    NewWindow,
+                    Repositories,
+                    Worktrees,
+                    AddRepository,
+                    Separator,
+                    Settings,
+                    Separator,
+                    CloseTab,
+                    CloseWindow,
+                    Separator,
+                    Quit,
+                    QuitCompletely,
+                ]
+            ),
+            (
+                "Edit",
+                vec![Cut, Copy, Paste, SelectAll, Separator, Find, Search, CopyUrl]
+            ),
+            (
+                "View",
+                vec![
+                    Reload, Back, Forward, Separator, Appearance, Theme, Separator, ZoomIn,
+                    ZoomOut, ZoomReset, Separator, Sidebar, Chat, Fullscreen,
+                ]
+            ),
+            ("Go", vec![Sections, Separator, Tabs]),
+            ("Window", vec![Minimize, Maximize]),
+            (
+                "Help",
+                vec![
+                    KeyboardShortcuts,
+                    ReleaseNotes,
+                    Separator,
+                    CheckForUpdates,
+                    About,
+                ]
+            ),
+        ]
+    );
+}
+
+#[test]
+fn macos_and_windows_keep_their_app_menu_and_undo() {
+    use Entry::*;
+    let file = vec![
+        NewWindow,
+        Repositories,
+        Worktrees,
+        AddRepository,
+        Separator,
+        CloseTab,
+        CloseWindow,
+    ];
+    let edit = vec![
+        Undo, Redo, Separator, Cut, Copy, Paste, SelectAll, Separator, Find, Search, CopyUrl,
+    ];
+    let mac = menus(Platform::MacOs);
+    let windows = menus(Platform::Windows);
+    assert_eq!(
+        mac[0],
+        (
+            "<app>",
+            vec![
+                About,
+                CheckForUpdates,
+                Separator,
+                Settings,
+                Separator,
+                Hide,
+                HideOthers,
+                ShowAll,
+                Separator,
+                Quit,
+                QuitCompletely,
+            ]
+        )
+    );
+    assert_eq!(
+        windows[0],
+        (
+            "<app>",
+            vec![About, CheckForUpdates, Separator, Settings, Separator, Quit]
+        )
+    );
+    for menus in [&mac, &windows] {
+        let titles: Vec<_> = menus.iter().map(|(title, _)| *title).collect();
+        assert_eq!(
+            titles,
+            ["<app>", "File", "Edit", "View", "Go", "Window", "Help"]
+        );
+        assert_eq!(menus[1].1, file);
+        assert_eq!(menus[2].1, edit);
+        assert_eq!(menus[6].1, [KeyboardShortcuts, ReleaseNotes]);
+    }
+    assert!(mac[3].1.contains(&ZoomInPlus));
+    assert!(!windows[3].1.contains(&ZoomInPlus));
+}

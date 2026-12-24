@@ -375,7 +375,6 @@ fn copy_page_url(window: &Window) -> Result<(), String> {
 
 const SIDEBAR_SHORTCUT: &str = "CmdOrCtrl+B";
 /// ⌥⌘Q: no system shortcut, and Quit Rhizome keeps ⌘Q.
-#[cfg(any(target_os = "macos", test))]
 const QUIT_COMPLETELY: &str = "Alt+CmdOrCtrl+Q";
 
 fn sidebar_label(collapsed: bool) -> &'static str {
@@ -506,6 +505,142 @@ fn command(app: &AppHandle, name: &str, window: Option<Window>) {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Platform {
+    MacOs,
+    Windows,
+    Linux,
+}
+
+const PLATFORM: Platform = if cfg!(target_os = "macos") {
+    Platform::MacOs
+} else if cfg!(windows) {
+    Platform::Windows
+} else {
+    Platform::Linux
+};
+
+/// What a line of the application menu is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Entry {
+    Separator,
+    About,
+    CheckForUpdates,
+    Settings,
+    Hide,
+    HideOthers,
+    ShowAll,
+    Quit,
+    QuitCompletely,
+    NewWindow,
+    Repositories,
+    Worktrees,
+    AddRepository,
+    CloseTab,
+    CloseWindow,
+    Undo,
+    Redo,
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+    Find,
+    Search,
+    CopyUrl,
+    Reload,
+    Back,
+    Forward,
+    Appearance,
+    Theme,
+    ZoomIn,
+    ZoomInPlus,
+    ZoomOut,
+    ZoomReset,
+    Sidebar,
+    Chat,
+    Fullscreen,
+    /// Every workspace section, then every tab shortcut: one item each.
+    Sections,
+    Tabs,
+    Minimize,
+    Maximize,
+    KeyboardShortcuts,
+    ReleaseNotes,
+}
+
+/// A top-level menu. One without a title is named after the app.
+struct TopMenu {
+    title: Option<&'static str>,
+    entries: Vec<Entry>,
+}
+
+const HELP: &str = "Help";
+
+/// The application menu. macOS and Windows open with a menu named after the
+/// app; Linux has none, so File and Help hold its items. Linux also has no
+/// Undo and Redo: GTK leaves those items permanently disabled.
+fn layout(platform: Platform) -> Vec<TopMenu> {
+    use Entry::*;
+    let linux = platform == Platform::Linux;
+    let app = match platform {
+        Platform::MacOs => vec![
+            About,
+            CheckForUpdates,
+            Separator,
+            Settings,
+            Separator,
+            Hide,
+            HideOthers,
+            ShowAll,
+            Separator,
+            Quit,
+            QuitCompletely,
+        ],
+        Platform::Windows => vec![About, CheckForUpdates, Separator, Settings, Separator, Quit],
+        Platform::Linux => vec![],
+    };
+    let mut file = vec![NewWindow, Repositories, Worktrees, AddRepository, Separator];
+    if linux {
+        file.extend([Settings, Separator]);
+    }
+    file.extend([CloseTab, CloseWindow]);
+    if linux {
+        file.extend([Separator, Quit, QuitCompletely]);
+    }
+    let mut edit = vec![];
+    if !linux {
+        edit.extend([Undo, Redo, Separator]);
+    }
+    edit.extend([
+        Cut, Copy, Paste, SelectAll, Separator, Find, Search, CopyUrl,
+    ]);
+    let mut view = vec![
+        Reload, Back, Forward, Separator, Appearance, Theme, Separator, ZoomIn,
+    ];
+    if platform == Platform::MacOs {
+        view.push(ZoomInPlus);
+    }
+    view.extend([ZoomOut, ZoomReset, Separator, Sidebar, Chat, Fullscreen]);
+    let mut help = vec![KeyboardShortcuts, ReleaseNotes];
+    if linux {
+        help.extend([Separator, CheckForUpdates, About]);
+    }
+    let mut menus = vec![
+        (None, app),
+        (Some("File"), file),
+        (Some("Edit"), edit),
+        (Some("View"), view),
+        (Some("Go"), vec![Sections, Separator, Tabs]),
+        (Some("Window"), vec![Minimize, Maximize]),
+        (Some(HELP), help),
+    ];
+    menus.retain(|(_, entries)| !entries.is_empty());
+    menus
+        .into_iter()
+        .map(|(title, entries)| TopMenu { title, entries })
+        .collect()
+}
+
 pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
     let mut shortcuts = Vec::new();
     let mut item = |id: &str, label: &str, enabled: bool| -> tauri::Result<MenuItem<Wry>> {
@@ -538,86 +673,31 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
     let (appearance_menu, theme_menu) = appearance::submenus(app)?;
     // GTK does not implement the predefined quit, minimize, maximize, or
     // fullscreen items, and Windows needs fullscreen and minimize routed
-    // through dispatch, so those platforms use ordinary items. macOS has
-    // its own quits (SPEC-0104 US8).
+    // through dispatch, so those platforms use ordinary items. macOS and
+    // Linux have their own quits (SPEC-0104 US8).
     #[cfg(windows)]
     let quit = PredefinedMenuItem::quit(app, None)?;
-    #[cfg(target_os = "macos")]
     let name = &app.package_info().name;
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     let quit = MenuItem::with_id(
         app,
         "quit",
-        format!("Quit {name}"),
+        match PLATFORM {
+            Platform::Linux => "Quit".into(),
+            _ => format!("Quit {name}"),
+        },
         true,
         Some("CmdOrCtrl+Q"),
     )?;
-    #[cfg(target_os = "macos")]
     let quit_completely = MenuItem::with_id(
         app,
         "quit-completely",
-        format!("Quit {name} Completely"),
+        match PLATFORM {
+            Platform::Linux => "Quit Completely".into(),
+            _ => format!("Quit {name} Completely"),
+        },
         true,
         Some(QUIT_COMPLETELY),
-    )?;
-    #[cfg(target_os = "linux")]
-    let quit = MenuItem::with_id(app, "quit", "Quit", true, Some("Ctrl+Q"))?;
-    let app_menu = Submenu::with_items(
-        app,
-        &app.package_info().name,
-        true,
-        &[
-            &PredefinedMenuItem::about(app, None, None)?,
-            &updates,
-            &PredefinedMenuItem::separator(app)?,
-            &settings,
-            &PredefinedMenuItem::separator(app)?,
-            #[cfg(not(windows))]
-            &PredefinedMenuItem::hide(app, None)?,
-            #[cfg(not(windows))]
-            &PredefinedMenuItem::hide_others(app, None)?,
-            #[cfg(not(windows))]
-            &PredefinedMenuItem::show_all(app, None)?,
-            #[cfg(not(windows))]
-            &PredefinedMenuItem::separator(app)?,
-            &quit,
-            #[cfg(target_os = "macos")]
-            &quit_completely,
-        ],
-    )?;
-    #[cfg(target_os = "macos")]
-    crate::quit::manage_items(app, app_menu.clone(), quit_completely);
-    let file_menu = Submenu::with_items(
-        app,
-        "File",
-        true,
-        &[
-            &new_window,
-            &repositories,
-            &worktrees,
-            &add,
-            &PredefinedMenuItem::separator(app)?,
-            &close_tab,
-            &close_window,
-        ],
-    )?;
-    let edit_menu = Submenu::with_items(
-        app,
-        "Edit",
-        true,
-        &[
-            &PredefinedMenuItem::undo(app, None)?,
-            &PredefinedMenuItem::redo(app, None)?,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::cut(app, None)?,
-            &PredefinedMenuItem::copy(app, None)?,
-            &PredefinedMenuItem::paste(app, None)?,
-            &PredefinedMenuItem::select_all(app, None)?,
-            &PredefinedMenuItem::separator(app)?,
-            &find,
-            &search,
-            &copy_url,
-        ],
     )?;
     let reload = item("reload", "Reload Page", true)?;
     // No shortcuts: the editor uses Cmd-[ and Cmd-] for indentation.
@@ -636,39 +716,8 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
     #[cfg(not(target_os = "macos"))]
     let fullscreen = item("fullscreen", "Toggle Full Screen", true)?;
     let zoom_in = item("zoom-in", "Zoom In", true)?;
-    #[cfg(target_os = "macos")]
-    let zoom_in_plus = MenuItem::with_id(
-        app,
-        ZOOM_IN_PLUS,
-        "Zoom In",
-        true,
-        Some("CmdOrCtrl+NumpadAdd"),
-    )?;
     let zoom_out = item("zoom-out", "Zoom Out", true)?;
     let zoom_reset = item("zoom-reset", "Actual Size", true)?;
-    let view_menu = Submenu::with_items(
-        app,
-        "View",
-        true,
-        &[
-            &reload,
-            &back,
-            &forward,
-            &PredefinedMenuItem::separator(app)?,
-            &appearance_menu,
-            &theme_menu,
-            &PredefinedMenuItem::separator(app)?,
-            &zoom_in,
-            #[cfg(target_os = "macos")]
-            &zoom_in_plus,
-            &zoom_out,
-            &zoom_reset,
-            &PredefinedMenuItem::separator(app)?,
-            &sidebar,
-            &chat,
-            &fullscreen,
-        ],
-    )?;
     let section_items: Vec<MenuItem<Wry>> = SECTION_SHORTCUTS
         .iter()
         .map(|(id, label, _, _)| item(id, label, false))
@@ -678,13 +727,6 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
         .map(|(id, label, _, _)| item(id, label, false))
         .collect::<tauri::Result<_>>()?;
     app.manage(TabItems(tab_items.clone()));
-    let go_separator = PredefinedMenuItem::separator(app)?;
-    let mut go_items: Vec<&dyn IsMenuItem<Wry>> =
-        Vec::with_capacity(section_items.len() + 1 + tab_items.len());
-    go_items.extend(section_items.iter().map(|i| i as &dyn IsMenuItem<Wry>));
-    go_items.push(&go_separator);
-    go_items.extend(tab_items.iter().map(|i| i as &dyn IsMenuItem<Wry>));
-    let go_menu = Submenu::with_items(app, "Go", true, &go_items)?;
     let minimize = PredefinedMenuItem::minimize(app, None)?;
     #[cfg(not(target_os = "macos"))]
     let minimize = MenuItem::with_id(app, "minimize", minimize.text()?, true, None::<&str>)?;
@@ -692,33 +734,100 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
     let maximize = PredefinedMenuItem::maximize(app, None)?;
     #[cfg(target_os = "linux")]
     let maximize = MenuItem::with_id(app, "maximize", "Maximize", true, None::<&str>)?;
-    let window_menu = Submenu::with_items(app, "Window", true, &[&minimize, &maximize])?;
     let release_notes =
         MenuItem::with_id(app, "release-notes", "Release Notes", true, None::<&str>)?;
     let keyboard_shortcuts =
         MenuItem::with_id(app, "shortcuts", "Keyboard Shortcuts", false, None::<&str>)?;
-    let help_menu = Submenu::with_id_and_items(
+    // GTK's About shows nothing without metadata, omits the app name from its
+    // label, and shows a broken-image placeholder without an explicit icon.
+    #[cfg(target_os = "linux")]
+    let about = PredefinedMenuItem::about(
         app,
-        HELP_SUBMENU_ID,
-        "Help",
-        true,
-        &[&keyboard_shortcuts, &release_notes],
+        Some(&format!("About {name}")),
+        Some(tauri::menu::AboutMetadata {
+            name: Some(name.clone()),
+            version: Some(app.package_info().version.to_string()),
+            icon: tauri::image::Image::from_bytes(crate::tray::app_icon(app)).ok(),
+            ..Default::default()
+        }),
     )?;
+    #[cfg(not(target_os = "linux"))]
+    let about = PredefinedMenuItem::about(app, None, None)?;
+    let lines = |entry: Entry| -> tauri::Result<Vec<MenuItemKind<Wry>>> {
+        let line = match entry {
+            Entry::Separator => PredefinedMenuItem::separator(app)?.kind(),
+            Entry::About => about.kind(),
+            Entry::CheckForUpdates => updates.kind(),
+            Entry::Settings => settings.kind(),
+            Entry::Hide => PredefinedMenuItem::hide(app, None)?.kind(),
+            Entry::HideOthers => PredefinedMenuItem::hide_others(app, None)?.kind(),
+            Entry::ShowAll => PredefinedMenuItem::show_all(app, None)?.kind(),
+            Entry::Quit => quit.kind(),
+            Entry::QuitCompletely => quit_completely.kind(),
+            Entry::NewWindow => new_window.kind(),
+            Entry::Repositories => repositories.kind(),
+            Entry::Worktrees => worktrees.kind(),
+            Entry::AddRepository => add.kind(),
+            Entry::CloseTab => close_tab.kind(),
+            Entry::CloseWindow => close_window.kind(),
+            Entry::Undo => PredefinedMenuItem::undo(app, None)?.kind(),
+            Entry::Redo => PredefinedMenuItem::redo(app, None)?.kind(),
+            Entry::Cut => PredefinedMenuItem::cut(app, None)?.kind(),
+            Entry::Copy => PredefinedMenuItem::copy(app, None)?.kind(),
+            Entry::Paste => PredefinedMenuItem::paste(app, None)?.kind(),
+            Entry::SelectAll => PredefinedMenuItem::select_all(app, None)?.kind(),
+            Entry::Find => find.kind(),
+            Entry::Search => search.kind(),
+            Entry::CopyUrl => copy_url.kind(),
+            Entry::Reload => reload.kind(),
+            Entry::Back => back.kind(),
+            Entry::Forward => forward.kind(),
+            Entry::Appearance => appearance_menu.kind(),
+            Entry::Theme => theme_menu.kind(),
+            Entry::ZoomIn => zoom_in.kind(),
+            Entry::ZoomInPlus => {
+                let key = Some("CmdOrCtrl+NumpadAdd");
+                MenuItem::with_id(app, ZOOM_IN_PLUS, "Zoom In", true, key)?.kind()
+            }
+            Entry::ZoomOut => zoom_out.kind(),
+            Entry::ZoomReset => zoom_reset.kind(),
+            Entry::Sidebar => sidebar.kind(),
+            Entry::Chat => chat.kind(),
+            Entry::Fullscreen => fullscreen.kind(),
+            Entry::Sections => return Ok(section_items.iter().map(|i| i.kind()).collect()),
+            Entry::Tabs => return Ok(tab_items.iter().map(|i| i.kind()).collect()),
+            Entry::Minimize => minimize.kind(),
+            Entry::Maximize => maximize.kind(),
+            Entry::KeyboardShortcuts => keyboard_shortcuts.kind(),
+            Entry::ReleaseNotes => release_notes.kind(),
+        };
+        Ok(vec![line])
+    };
+    let mut menus = vec![];
+    for TopMenu { title, entries } in layout(PLATFORM) {
+        let mut items = vec![];
+        for entry in &entries {
+            items.extend(lines(*entry)?);
+        }
+        let items: Vec<&dyn IsMenuItem<Wry>> =
+            items.iter().map(|i| i as &dyn IsMenuItem<Wry>).collect();
+        let title = title.unwrap_or(name);
+        let menu = match title {
+            HELP => Submenu::with_id_and_items(app, HELP_SUBMENU_ID, title, true, &items)?,
+            _ => Submenu::with_items(app, title, true, &items)?,
+        };
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if entries.contains(&Entry::QuitCompletely) {
+            crate::quit::manage_items(app, menu.clone(), quit_completely.clone());
+        }
+        menus.push(menu);
+    }
     let mut workspace_items = section_items;
     workspace_items.push(keyboard_shortcuts);
     app.manage(WorkspaceItems(workspace_items));
-    app.set_menu(Menu::with_items(
-        app,
-        &[
-            &app_menu,
-            &file_menu,
-            &edit_menu,
-            &view_menu,
-            &go_menu,
-            &window_menu,
-            &help_menu,
-        ],
-    )?)?;
+    let menus: Vec<&dyn IsMenuItem<Wry>> =
+        menus.iter().map(|m| m as &dyn IsMenuItem<Wry>).collect();
+    app.set_menu(Menu::with_items(app, &menus)?)?;
     #[cfg(target_os = "macos")]
     hide_zoom_in_plus();
     app.manage(ShortcutItems(shortcuts));
@@ -785,7 +894,9 @@ fn dispatch(app: &AppHandle, id: &str, window: Option<Window>) {
                 None::<&str>,
             ) {
                 app.dialog()
-                    .message(format!("Could not open release notes: {error}"))
+                    .message(crate::dialog_message(&format!(
+                        "Could not open release notes: {error}"
+                    )))
                     .title("Rhizome")
                     .show(|_| {});
             }
@@ -840,11 +951,9 @@ fn dispatch(app: &AppHandle, id: &str, window: Option<Window>) {
                 let _ = browse(&window, to);
             }
         }
-        #[cfg(target_os = "linux")]
-        "quit" => app.exit(0),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         "quit" => crate::quit::quit(app),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         "quit-completely" => crate::quit::quit_completely(app),
         #[cfg(not(target_os = "macos"))]
         "minimize" => {

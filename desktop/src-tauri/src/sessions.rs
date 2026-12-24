@@ -44,12 +44,12 @@ pub fn number(window: &str) -> Option<u64> {
 }
 
 /// How the app was started.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Launch {
     /// By the person: restore the session, or open one window.
     Open,
-    /// At login: menu bar only; the session waits for Open Rhizome.
+    /// At login: tray only; the session waits for Open Rhizome.
     Login,
     /// By the updater: reopen windows that were open, but never force one.
     Restarted,
@@ -242,7 +242,7 @@ impl Sessions {
     /// Quit Rhizome: saves every open window, with its geometry, as the
     /// session to resume, and stops tracking them as open, so closing them
     /// next keeps them. The app is not quitting.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
     pub fn stash(&self, snapshots: impl IntoIterator<Item = (String, WindowSnapshot)>) {
         self.capture(snapshots);
         let open = std::mem::take(&mut *self.windows.lock().unwrap());

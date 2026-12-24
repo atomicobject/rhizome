@@ -264,9 +264,9 @@ pub fn check_from_menu(app: &AppHandle) {
             Status::Ready { version } => {
                 let restart = app.clone();
                 app.dialog()
-                    .message(format!(
+                    .message(crate::dialog_message(&format!(
                         "Rhizome {version} is ready. Restart now to finish updating? Open repositories reopen after the restart."
-                    ))
+                    )))
                     .title("Rhizome Updates")
                     .buttons(MessageDialogButtons::OkCancelCustom(
                         "Restart Now".into(),
@@ -287,7 +287,7 @@ pub fn check_from_menu(app: &AppHandle) {
             Status::Idle | Status::Checking | Status::Downloading { .. } => return,
         };
         app.dialog()
-            .message(message)
+            .message(crate::dialog_message(&message))
             .title("Rhizome Updates")
             .show(|_| {});
     });

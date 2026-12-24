@@ -167,16 +167,39 @@ function Disclosure({
   );
 }
 
-/** macOS menu bar hosting of scheduled tasks (SPEC-0104 US8). */
-function MenuBar() {
+const menuBarText = {
+  heading: "Menu bar",
+  description:
+    "Rhizome runs scheduled tasks from the menu bar while its windows are closed. Quit Rhizome Completely stops them.",
+  keep: "Keep running in the menu bar when you quit",
+  login: "Launch at login, in the menu bar",
+};
+const systemTrayText: typeof menuBarText = {
+  heading: "System tray",
+  description:
+    "Rhizome runs scheduled tasks from the system tray while its windows are closed. Quit Rhizome Completely stops them.",
+  keep: "Keep running in the system tray when you quit",
+  login: "Launch at login, in the system tray",
+};
+
+/** Menu bar (macOS) or system tray (Linux) hosting of scheduled tasks (SPEC-0104 US8). */
+function MenuBar({ text, refreshKey = 0 }: { text: typeof menuBarText; refreshKey?: number }) {
   const [settings, setSettings] = useState<MenuBarSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
+    let cancelled = false;
     void request("menu-bar-settings", {})
-      .then(setSettings)
-      .catch((cause) => setError(failure(cause).message));
-  }, []);
+      .then((loaded) => {
+        if (!cancelled) setSettings(loaded);
+      })
+      .catch((cause) => {
+        if (!cancelled) setError(failure(cause).message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey]);
   async function change(next: Partial<MenuBarSettings>) {
     setSaving(true);
     setError("");
@@ -191,11 +214,8 @@ function MenuBar() {
   if (!settings && !error) return null;
   return (
     <div className="setting-group">
-      <h2>Menu bar</h2>
-      <p>
-        Rhizome runs scheduled tasks from the menu bar while its windows are closed. Quit Rhizome
-        Completely stops them.
-      </p>
+      <h2>{text.heading}</h2>
+      <p>{text.description}</p>
       <div className="inline-choices">
         <label>
           <input
@@ -204,7 +224,7 @@ function MenuBar() {
             disabled={!settings || saving}
             onChange={(e) => void change({ keepInMenuBar: e.target.checked })}
           />
-          Keep running in the menu bar when you quit
+          {text.keep}
         </label>
         <label>
           <input
@@ -213,7 +233,7 @@ function MenuBar() {
             disabled={!settings || saving}
             onChange={(e) => void change({ launchAtLogin: e.target.checked })}
           />
-          Launch at login, in the menu bar
+          {text.login}
         </label>
       </div>
       {error && (
@@ -350,6 +370,7 @@ export function Settings({
   const [removingIntegration, setRemovingIntegration] = useState(false);
   const [integrationError, setIntegrationError] = useState("");
   const [integrationNotice, setIntegrationNotice] = useState("");
+  const [trayRefresh, setTrayRefresh] = useState(0);
   useEffect(() => setPath(selected ?? ""), [selected]);
   useEffect(() => {
     const close = (event: globalThis.KeyboardEvent) => {
@@ -365,6 +386,7 @@ export function Settings({
     try {
       await request("desktop-integration-remove", {});
       setIntegrationNotice("Desktop integration removed. You can delete the app.");
+      setTrayRefresh((count) => count + 1);
     } catch (cause) {
       setIntegrationError(failure(cause).message);
     } finally {
@@ -376,6 +398,7 @@ export function Settings({
   const shell = link?.shell;
   const updating = update?.state === "checking" || update?.state === "downloading";
   const macOS = window.__RHIZOME_MACOS__ !== false;
+  const linux = window.__RHIZOME_PLATFORM__ === "linux";
   const dev = !!info && (info.isDevApp || info.channel === "dev");
   const linkAttention =
     link?.state === "dangling" ||
@@ -436,7 +459,9 @@ export function Settings({
         </div>
       </div>
       <Appearance settings={appearance} onChange={onAppearance} />
-      {macOS && <MenuBar />}
+      {(macOS || linux) && (
+        <MenuBar text={linux ? systemTrayText : menuBarText} refreshKey={trayRefresh} />
+      )}
       <ChatSettings />
       <div className="settings-technical">
         <h2>Services and tools</h2>

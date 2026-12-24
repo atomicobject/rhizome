@@ -180,7 +180,7 @@ export type UpdateStatus =
   | { state: "disabled" | "idle" | "checking" }
   | { state: "current" | "downloading" | "ready"; version: string }
   | { state: "failed"; message: string };
-/** macOS: what Quit Rhizome (⌘Q) does, and whether Rhizome starts at login. */
+/** macOS and Linux: what Quit does, and whether Rhizome starts at login. Null without a tray. */
 export interface MenuBarSettings {
   keepInMenuBar: boolean;
   launchAtLogin: boolean;

@@ -1,10 +1,10 @@
-//! The menu bar menu (SPEC-0104 US8): for each hosted repository, the next
-//! task and when it runs, a running indicator, the inbox count, and the last
-//! failure, all from the runtime's host stream, with Run now, Pause tasks,
-//! Open Rhizome, and Quit Rhizome Completely. The model is plain data so it
-//! can be tested; only macOS draws it.
-// The menu bar host runs only on macOS; other platforms compile it for tests.
-#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+//! The tray menu, in the macOS menu bar or the Linux system tray (SPEC-0104
+//! US8): for each hosted repository, the next task and when it runs, a running
+//! indicator, the inbox count, and the last failure, all from the runtime's
+//! host stream, with Run now, Pause tasks, Open Rhizome, and Quit Rhizome
+//! Completely. The model is plain data so it can be tested; Windows does not
+//! draw it.
+#![cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 use crate::host::{api::label, View};
 use chrono::{DateTime, Days, Local};
 
@@ -27,6 +27,11 @@ pub struct Model {
 }
 
 const LONGEST: usize = 80;
+const COMPUTER: &str = if cfg!(target_os = "macos") {
+    "Mac"
+} else {
+    "computer"
+};
 
 fn short(text: &str) -> String {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -36,7 +41,7 @@ fn short(text: &str) -> String {
     }
 }
 
-/// When an RFC 3339 time falls, in this Mac's time zone, as the menu says it.
+/// When an RFC 3339 time falls, in this computer's time zone, as the menu says it.
 pub fn when(at: &str, now: DateTime<Local>) -> String {
     let Ok(at) = DateTime::parse_from_rfc3339(at) else {
         return at.to_string();
@@ -73,7 +78,7 @@ pub fn model(
     } else if views.is_empty() {
         model
             .entries
-            .push(text("No repository runs tasks on this Mac".into()));
+            .push(text(format!("No repository runs tasks on this {COMPUTER}")));
     }
     let mut attention = 0;
     let mut paused = false;
@@ -185,15 +190,22 @@ pub fn tomorrow(now: DateTime<Local>) -> Option<String> {
     Some(midnight.and_local_timezone(Local).earliest()?.to_rfc3339())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[path = "tray/native.rs"]
 mod native;
-#[cfg(target_os = "macos")]
-pub use native::{install, refresh};
+#[cfg(target_os = "linux")]
+pub use native::app_icon;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub use native::{available, install, refresh};
 
-/// Other platforms have no menu bar host.
-#[cfg(not(target_os = "macos"))]
+/// Windows has no tray host.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn refresh(_app: &tauri::AppHandle) {}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn available() -> bool {
+    false
+}
 
 #[cfg(test)]
 #[path = "tray/tests.rs"]

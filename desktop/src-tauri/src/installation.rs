@@ -23,6 +23,13 @@ mod paths;
 mod tests;
 pub mod uninstall;
 
+#[cfg(all(unix, any(target_os = "linux", test)))]
+pub(crate) use desktop_entry::{
+    executable_value, foreign_entry, snapshot, string_value, ENTRY_LIMIT,
+};
+#[cfg(target_os = "linux")]
+pub(crate) use paths::account_home;
+
 static PREPARED: OnceLock<Prepared> = OnceLock::new();
 const RECORD: &str = "installation.json";
 
@@ -68,10 +75,7 @@ fn prepare_metadata(identifier: &str, version: &str) -> Result<Prepared, String>
     if !valid_identifier(identifier) {
         return Err("Unknown Rhizome desktop application identifier.".into());
     }
-    let current = std::env::current_exe()
-        .map_err(message)?
-        .canonicalize()
-        .map_err(message)?;
+    let current = current_executable()?;
     let source = current
         .parent()
         .ok_or("Cannot locate the app installation.")?
@@ -90,6 +94,18 @@ fn prepare_metadata(identifier: &str, version: &str) -> Result<Prepared, String>
         &source,
         desktop_home.as_deref(),
     )
+}
+
+fn current_executable() -> Result<PathBuf, String> {
+    std::env::current_exe()
+        .and_then(|path| path.canonicalize())
+        .map_err(message)
+}
+
+/// The path that starts this app again: the AppImage, not its temporary mount.
+#[cfg(target_os = "linux")]
+pub(crate) fn durable_executable() -> Result<PathBuf, String> {
+    paths::durable_app(&current_executable()?)
 }
 
 pub fn sidecar() -> Option<PathBuf> {

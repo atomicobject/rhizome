@@ -379,7 +379,7 @@ impl WindowRuntimes {
     }
 
     /// Waits for bridge opens already in flight and fences any new ones.
-    #[cfg(any(target_os = "macos", test))]
+    #[cfg(any(target_os = "macos", target_os = "linux", test))]
     async fn close(&self) -> HeadlessWorktrees {
         self.0
             .write()
@@ -392,7 +392,7 @@ impl WindowRuntimes {
 
 /// Saves each page before sleeping its pane, so supervised runtimes can be
 /// stopped without the supervisor relaunching them.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub async fn release_windows(app: &AppHandle) -> HeadlessWorktrees {
     let worktrees = app.state::<WindowRuntimes>().close().await;
     windows::quit(app);
@@ -435,10 +435,10 @@ pub async fn open_runtime(
         .await
 }
 
-/// Opens the runtime of a repository's task checkout for the menu bar host,
+/// Opens the runtime of a repository's task checkout for the tray host,
 /// starting it when needed. The library need not list the repository; when
 /// it does, the worktree's chosen executable applies.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 pub async fn hold(app: &AppHandle, worktree: &str) -> Result<Opened, Failure> {
     let desktop = app.state::<Desktop>();
     let library = desktop.library().await?.1;
