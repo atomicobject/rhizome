@@ -215,16 +215,19 @@ func TestListFilesBacklinksStoreSourceRelativeMarkdownShadowParity(t *testing.T)
 
 	root := t.TempDir()
 	writeVaultFiles(t, root, map[string]string{
-		".rhizome/config.yml": "notes:\n  links: both\n",
-		"target.md":           "---\naliases:\n  - Foo\n  - Bar\n---\n# Target\n",
-		"other.md":            "---\naliases:\n  - refs/Foo\n  - refs/guide.html\n---\n# Other\n",
-		"refs/Bar.md":         "# Local Bar Shadows Alias\n",
-		"docs/guide.html":     "<h1>Guide</h1>\n",
+		".rhizome/config.yml":  "notes:\n  links: both\n",
+		"target.md":            "---\naliases:\n  - Foo\n  - Bar\n---\n# Target\n",
+		"other.md":             "---\naliases:\n  - refs/Foo\n---\n# Other\n",
+		"refs/Bar.md":          "# Local Bar Shadows Alias\n",
+		"refs/guide.html":      "<h1>Local Guide Shadows Root Guide</h1>\n",
+		"refs/docs/guide.html": "<h1>Source-Relative Dir Guide Shadows Vault-Root Guide</h1>\n",
+		"docs/guide.html":      "<h1>Guide</h1>\n",
 		"refs/ref.md": strings.Join([]string{
 			"Real wikilink: [[target#Real]]",
-			"Shadowed by source-relative alias refs/Foo: [other](Foo#WrongAlias)",
+			"Bare alias not shadowed by directory-qualified alias refs/Foo: [other](Foo#TargetAlias)",
 			"Shadowed by source-relative file refs/Bar.md: [bar](Bar#WrongFile)",
-			"Shadowed by source-relative alias refs/guide.html: [guide](guide.html#WrongHTML)",
+			"Shadowed by source-relative file refs/guide.html: [guide](guide.html#WrongHTML)",
+			"Shadowed by source-relative dir path refs/docs/guide.html: [dir-guide](docs/guide.html#WrongDirHTML)",
 			"Real HTML link: [real-guide](../docs/guide.html#RealHTML)",
 		}, "\n"),
 	})
@@ -259,6 +262,7 @@ func TestListFilesBacklinksStoreSourceRelativeMarkdownShadowParity(t *testing.T)
 	require.Equal(t, liveBacklinks, indexedBacklinks)
 	require.Equal(t, []obsidian.Backlink{
 		{Referrer: "refs/ref.md", LinkType: markdownsyntax.BacklinkTypeHeading, Fragment: "Real"},
+		{Referrer: "refs/ref.md", LinkType: markdownsyntax.BacklinkTypeHeading, Fragment: "TargetAlias"},
 	}, indexedBacklinks["target.md"])
 	require.Equal(t, []obsidian.Backlink{
 		{Referrer: "refs/ref.md", LinkType: markdownsyntax.BacklinkTypeHeading, Fragment: "RealHTML"},
