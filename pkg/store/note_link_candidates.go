@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"maps"
 	"path"
 	"slices"
@@ -84,12 +85,13 @@ func noteKeyClaimantsSQL(holders string) string {
 }
 
 func noteAliasClaimantsSQL(holders string) string {
-	return `
+	return fmt.Sprintf(`
 		SELECT n.path, v.value_text
 		FROM property_keys k
 		CROSS JOIN note_property_values v INDEXED BY idx_note_property_values_lookup ON v.property_id = k.property_id
 		CROSS JOIN notes n ON n.id = v.note_id
-		WHERE n.indexed_at > 0 AND k.property_name = 'aliases' AND v.source = 1 AND v.value_norm IN (` + holders + `)`
+		WHERE n.indexed_at > 0 AND k.property_name = 'aliases' AND v.source = %d AND v.value_kind = %d AND v.value_norm IN (%s)`,
+		NotePropertySourceFrontmatter, NotePropertyValueString, holders)
 }
 
 // noteLinkPathKeys returns the note_key_full and note_key_base values that can
