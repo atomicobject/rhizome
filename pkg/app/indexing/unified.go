@@ -194,6 +194,11 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 		semanticResources.close() // the finalizer that would close them is not registered yet
 		return err
 	}
+	graphReuse, err := newGraphScoreReuse(ctx, intelStore, ownershipDiscovery, opts, codeCfg, currentScopeHash)
+	if err != nil {
+		semanticResources.close()
+		return err
+	}
 	writeQueue := indexwriter.New(ctx, indexcore.BindWriterHandlers(semanticResources.writerHandlers(intelStore), service, intelStore))
 	semanticResources.bindWriter(writeQueue)
 	finalizer := &unifiedBatchFinalizer{writeQueue: writeQueue, semanticResources: semanticResources}
@@ -204,6 +209,7 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 		progress.Println(fmt.Sprintf("[index] Warning: "+format, args...))
 	})
 	if reverseIndexReset {
+		graphReuse.disarm()
 		if err := writeQueue.SubmitReverseIndexReset(ctx); err != nil {
 			return err
 		}
@@ -245,7 +251,7 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 	}
 
 	progress.SetSegment(0, mainPhaseEnd)
-	structuralResult, err := indexcore.Publish(ctx, lease, structuralRequest, ownershipDiscovery, service, intelStore, writeQueue, indexcore.PublishOptions{
+	structuralResult, err := indexcore.Publish(ctx, lease, structuralRequest, ownershipDiscovery, service, intelStore, graphReuse.wrapWriter(writeQueue), indexcore.PublishOptions{
 		BeforeIngest: func(codeFiles, noteFiles int) *codeintel.ProgressCallbacks {
 			fileProgress := newFixedTotalFileProgress(progress, codeFiles+noteFiles)
 			streaming.Start()
@@ -405,6 +411,11 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 		!forceGraph && !structuralResult.Reconciliation.Required() && len(completedDerived) == 0 &&
 		(initialOntologyResult == nil || (!initialOntologyResult.Dirty && !initialOntologyResult.Rebuilt && !initialOntologyResult.PoliciesChanged && !initialOntologyResult.SchemaChanged))
 
+	if total.Indexed > 0 || len(structuralResult.CodeRetirements) > 0 ||
+		(initialOntologyResult != nil && (initialOntologyResult.Dirty || initialOntologyResult.Rebuilt || initialOntologyResult.PoliciesChanged || initialOntologyResult.SchemaChanged)) {
+		graphReuse.disarm()
+	}
+
 	indexprogress.Enter(ctx, indexprogress.StepFinish)
 	if err := runUnifiedPostIndex(ctx, unifiedPostIndexOptions{
 		ForceGraph:            forceGraph,
@@ -414,6 +425,7 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 		CodeEmbExplicit:       codeEmbExplicit,
 		SkipConfigPersistence: opts.SkipConfigPersistence,
 		SkipMaintenance:       provenNoop,
+		GraphReuse:            graphReuse,
 	}, progress, intelStore, writeQueue, semanticResources, codeCfg, embCfg, codeEmbCfg, total, noteResult); err != nil {
 		return err
 	}

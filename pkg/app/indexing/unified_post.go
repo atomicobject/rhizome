@@ -33,6 +33,7 @@ type unifiedPostIndexOptions struct {
 	// SkipMaintenance skips VACUUM/ANALYZE/PRAGMA optimize/integrity/checkpoint
 	// on a proven no-change automatic boot catch-up.
 	SkipMaintenance bool
+	GraphReuse      *graphScoreReuse
 }
 
 func runUnifiedPostIndex(
@@ -54,19 +55,21 @@ func runUnifiedPostIndex(
 	noteChanged := len(noteResult.ChangedPaths) > 0 || noteResult.Deleted > 0
 	progress.AdvanceTo("Computing graph", ontologyEnd)
 	if noteChanged || total.Indexed > 0 || opts.ForceGraph {
-		if err := runPhase(ctx, "compute_graph", func(phaseCtx context.Context) error {
-			progress.SetStage("Computing doc scores")
-			scores, err := graphindex.ComputeDerivedScores(phaseCtx, intelStore, graphindex.DocScoresOptions{WikilinkOptions: markdownsyntax.DefaultWikilinkOptions, VaultRoot: opts.VaultPath})
-			if err != nil {
-				return fmt.Errorf("graph scores: %w", err)
-			}
-			if err := writeQueue.SubmitGraphScores(phaseCtx, scores); err != nil {
-				return fmt.Errorf("publish graph scores: %w", err)
-			}
+		if err := opts.GraphReuse.publish(ctx, writeQueue, func() error {
+			return runPhase(ctx, "compute_graph", func(phaseCtx context.Context) error {
+				progress.SetStage("Computing doc scores")
+				scores, err := graphindex.ComputeDerivedScores(phaseCtx, intelStore, graphindex.DocScoresOptions{WikilinkOptions: markdownsyntax.DefaultWikilinkOptions, VaultRoot: opts.VaultPath})
+				if err != nil {
+					return fmt.Errorf("graph scores: %w", err)
+				}
+				if err := writeQueue.SubmitGraphScores(phaseCtx, scores); err != nil {
+					return fmt.Errorf("publish graph scores: %w", err)
+				}
 
-			return nil
+				return nil
+			})
 		}); err != nil {
-			return err
+			return fmt.Errorf("publish derived graph: %w", err)
 		}
 	}
 	progress.AdvanceTo("Computing graph", graphEnd)
