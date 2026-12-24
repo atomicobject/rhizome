@@ -4,12 +4,74 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	"github.com/vektah/gqlparser/v2/ast"
 )
+
+type neighborhoodGroupKey struct {
+	direction  noderead.TraversalDirection
+	relation   string
+	targetType string
+}
+
+type neighborhoodGroup struct {
+	direction  noderead.TraversalDirection
+	relation   string
+	targetType string
+	count      int
+	sample     ontology.NodeRef
+}
+
+func summarizeNeighborhoodGroups(edges []noderead.NeighborhoodEdge) []neighborhoodGroup {
+	if len(edges) == 0 {
+		return nil
+	}
+	groups := make([]neighborhoodGroup, 0)
+	indexByKey := make(map[neighborhoodGroupKey]int)
+	for _, edge := range edges {
+		dir := edge.Direction
+		if dir != noderead.TraversalDirectionInbound {
+			dir = noderead.TraversalDirectionOutbound
+		}
+		relation := strings.TrimSpace(edge.RelationName)
+		targetType := strings.TrimSpace(firstNonEmpty(edge.TargetType, edge.Target.TypeName))
+		key := neighborhoodGroupKey{
+			direction:  dir,
+			relation:   relation,
+			targetType: targetType,
+		}
+		if idx, exists := indexByKey[key]; exists {
+			groups[idx].count++
+			continue
+		}
+		indexByKey[key] = len(groups)
+		groups = append(groups, neighborhoodGroup{
+			direction:  dir,
+			relation:   relation,
+			targetType: targetType,
+			count:      1,
+			sample:     edge.Target,
+		})
+	}
+	slices.SortFunc(groups, func(a, b neighborhoodGroup) int {
+		if a.count != b.count {
+			return b.count - a.count
+		}
+		if a.direction != b.direction {
+			return strings.Compare(traversalDirectionGraphQLValue(a.direction), traversalDirectionGraphQLValue(b.direction))
+		}
+		if a.relation != b.relation {
+			return strings.Compare(a.relation, b.relation)
+		}
+		return strings.Compare(a.targetType, b.targetType)
+	})
+	return groups
+}
 
 func (e *executor) resolveNeighborhoodSelectionSet(ctx context.Context, source ontology.NodeRef, canonicalSource bool, field *ast.Field, path []string) map[string]any {
 	args := e.fieldArgs(field)
@@ -20,14 +82,8 @@ func (e *executor) resolveNeighborhoodSelectionSet(ctx context.Context, source o
 	if first > nestedFieldFirstMax {
 		first = nestedFieldFirstMax
 	}
+	wantsNodes := e.selectionHasField(field.SelectionSet, "nodes")
 	if e.deferNodeRootReads {
-		wantsNodes := false
-		for _, selection := range field.SelectionSet {
-			if current, ok := selection.(*ast.Field); ok && current.Name == "nodes" {
-				wantsNodes = true
-				break
-			}
-		}
 		target := make(map[string]any)
 		e.pendingNeighborhoods = append(e.pendingNeighborhoods, &pendingNeighborhood{
 			target:          target,
@@ -44,8 +100,13 @@ func (e *executor) resolveNeighborhoodSelectionSet(ctx context.Context, source o
 		})
 		return target
 	}
+	var hydrateOpts noderead.HydrateOptions
+	if wantsNodes {
+		hydrateOpts = noderead.HydrateOptions{Profile: noderead.HydrateSummary}
+	}
 	req := noderead.NeighborhoodRequest{
 		Sources:           []ontology.NodeRef{source},
+		CanonicalSources:  canonicalSource,
 		Direction:         traversalDirectionValue(args["direction"]),
 		RelationNames:     optionalSingle(stringValue(args["relation"])),
 		IncludeStructural: true,
@@ -53,7 +114,7 @@ func (e *executor) resolveNeighborhoodSelectionSet(ctx context.Context, source o
 		TargetTypes:       optionalSingle(stringValue(args["type"])),
 		FirstPerSource:    first,
 		FirstTotal:        first,
-		Hydrate:           noderead.HydrateOptions{Profile: noderead.HydrateSummary},
+		Hydrate:           hydrateOpts,
 	}
 	result := noderead.NeighborhoodResult{}
 	if e.loaders != nil && e.loaders.scope != nil {
@@ -72,86 +133,116 @@ func (e *executor) resolveNeighborhoodSelectionSet(ctx context.Context, source o
 		e.addTruncation(path, len(result.Edges), first)
 	}
 	out := make(map[string]any)
-	for _, selection := range field.SelectionSet {
-		current, ok := selection.(*ast.Field)
-		if !ok {
-			continue
-		}
-		key := responseKey(current)
-		switch current.Name {
-		case "edges":
-			edges := make([]any, 0, len(result.Edges))
-			for _, edge := range result.Edges {
-				edges = append(edges, e.resolveRelationEdgeSelectionSet(edge, current.SelectionSet, append(path, key)))
+	e.populateNeighborhoodSelectionSet(out, field.SelectionSet, path, result.Edges, truncated, func(set ast.SelectionSet, fieldPath []string) []any {
+		nodes := make([]any, 0, len(result.Nodes))
+		for _, record := range result.Nodes {
+			if node, err := e.rootNodeFromRef(ctx, record.Ref); err == nil && node != nil {
+				nodes = append(nodes, e.resolveAnyNodeSelectionSet(ctx, node, set, fieldPath))
 			}
-			out[key] = edges
-		case "nodes":
-			nodes := make([]any, 0, len(result.Nodes))
-			for _, record := range result.Nodes {
-				if node, err := e.rootNodeFromRef(ctx, record.Ref); err == nil && node != nil {
-					nodes = append(nodes, e.resolveAnyNodeSelectionSet(ctx, node, current.SelectionSet, append(path, key)))
-				}
-			}
-			out[key] = nodes
-		case "truncated":
-			out[key] = truncated
-		default:
-			e.addError(append(path, key), fmt.Sprintf("field %q does not exist on NodeNeighborhood", current.Name))
 		}
-	}
+		return nodes
+	})
 	return out
+}
+
+func (e *executor) populateNeighborhoodSelectionSet(out map[string]any, set ast.SelectionSet, path []string, edges []noderead.NeighborhoodEdge, truncated bool, resolveNodes func(ast.SelectionSet, []string) []any) {
+	var grouped []neighborhoodGroup
+	var groupedReady bool
+	resolved := e.resolveSelections(set, path, "unsupported selection on NodeNeighborhood", func(condition string) bool {
+		return condition == "" || condition == "NodeNeighborhood"
+	}, func(current *ast.Field, fieldPath []string) (any, bool) {
+		switch current.Name {
+		case "__typename":
+			return "NodeNeighborhood", true
+		case "edges":
+			rows := make([]any, 0, len(edges))
+			for _, edge := range edges {
+				rows = append(rows, e.resolveRelationEdgeSelectionSet(edge, current.SelectionSet, fieldPath))
+			}
+			return rows, true
+		case "groups":
+			if !groupedReady {
+				grouped = summarizeNeighborhoodGroups(edges)
+				groupedReady = true
+			}
+			rows := make([]any, 0, len(grouped))
+			for _, group := range grouped {
+				rows = append(rows, e.resolveNeighborhoodGroupSelectionSet(group, current.SelectionSet, fieldPath))
+			}
+			return rows, true
+		case "nodes":
+			if resolveNodes == nil {
+				return []any{}, true
+			}
+			return resolveNodes(current.SelectionSet, fieldPath), true
+		case "truncated":
+			return truncated, true
+		default:
+			e.addError(fieldPath, fmt.Sprintf("field %q does not exist on NodeNeighborhood", current.Name))
+			return nil, false
+		}
+	})
+	maps.Copy(out, resolved)
 }
 
 func (e *executor) emptyNeighborhoodSelectionSet(set ast.SelectionSet, path []string) map[string]any {
 	out := make(map[string]any)
-	for _, selection := range set {
-		field, ok := selection.(*ast.Field)
-		if !ok {
-			continue
-		}
-		key := responseKey(field)
-		switch field.Name {
-		case "edges", "nodes":
-			out[key] = []any{}
-		case "truncated":
-			out[key] = false
-		default:
-			e.addError(append(path, key), fmt.Sprintf("field %q does not exist on NodeNeighborhood", field.Name))
-		}
-	}
+	e.populateNeighborhoodSelectionSet(out, set, path, nil, false, nil)
 	return out
 }
 
-func (e *executor) resolveRelationEdgeSelectionSet(edge noderead.NeighborhoodEdge, set ast.SelectionSet, path []string) map[string]any {
-	out := make(map[string]any)
-	for _, selection := range set {
-		field, ok := selection.(*ast.Field)
-		if !ok {
-			continue
-		}
-		key := responseKey(field)
+func (e *executor) resolveNeighborhoodGroupSelectionSet(group neighborhoodGroup, set ast.SelectionSet, path []string) map[string]any {
+	return e.resolveSelections(set, path, "unsupported selection on NodeNeighborhoodGroup", func(condition string) bool {
+		return condition == "" || condition == "NodeNeighborhoodGroup"
+	}, func(field *ast.Field, fieldPath []string) (any, bool) {
 		switch field.Name {
-		case "source":
-			out[key] = e.nodeRefGraphQLValue(edge.Source, field.SelectionSet)
-		case "target":
-			out[key] = e.nodeRefGraphQLValue(edge.Target, field.SelectionSet)
+		case "__typename":
+			return "NodeNeighborhoodGroup", true
 		case "direction":
-			out[key] = traversalDirectionGraphQLValue(edge.Direction)
+			return traversalDirectionGraphQLValue(group.direction), true
 		case "relation":
-			out[key] = emptyNil(edge.RelationName)
-		case "provenance":
-			out[key] = emptyNil(edge.Provenance)
-		case "structural":
-			out[key] = edge.Structural
+			return emptyNil(group.relation), true
 		case "targetType":
-			out[key] = emptyNil(edge.TargetType)
-		case "depth":
-			out[key] = edge.Depth
+			return emptyNil(group.targetType), true
+		case "count":
+			return group.count, true
+		case "sample":
+			return e.nodeRefGraphQLValue(group.sample, field.SelectionSet), true
 		default:
-			e.addError(append(path, key), fmt.Sprintf("field %q does not exist on NodeRelationEdge", field.Name))
+			e.addError(fieldPath, fmt.Sprintf("field %q does not exist on NodeNeighborhoodGroup", field.Name))
+			return nil, false
 		}
-	}
-	return out
+	})
+}
+
+func (e *executor) resolveRelationEdgeSelectionSet(edge noderead.NeighborhoodEdge, set ast.SelectionSet, path []string) map[string]any {
+	return e.resolveSelections(set, path, "unsupported selection on NodeRelationEdge", func(condition string) bool {
+		return condition == "" || condition == "NodeRelationEdge"
+	}, func(field *ast.Field, fieldPath []string) (any, bool) {
+		switch field.Name {
+		case "__typename":
+			return "NodeRelationEdge", true
+		case "source":
+			return e.nodeRefGraphQLValue(edge.Source, field.SelectionSet), true
+		case "target":
+			return e.nodeRefGraphQLValue(edge.Target, field.SelectionSet), true
+		case "direction":
+			return traversalDirectionGraphQLValue(edge.Direction), true
+		case "relation":
+			return emptyNil(edge.RelationName), true
+		case "provenance":
+			return emptyNil(edge.Provenance), true
+		case "structural":
+			return edge.Structural, true
+		case "targetType":
+			return emptyNil(edge.TargetType), true
+		case "depth":
+			return edge.Depth, true
+		default:
+			e.addError(fieldPath, fmt.Sprintf("field %q does not exist on NodeRelationEdge", field.Name))
+			return nil, false
+		}
+	})
 }
 
 func (e *executor) resolveLocalGraphSelectionSet(ctx context.Context, source ontology.NodeRef, field *ast.Field, path []string) map[string]any {

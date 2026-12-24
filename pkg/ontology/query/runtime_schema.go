@@ -201,6 +201,7 @@ func runtimeTypeNames() map[string]struct{} {
 		"CodeFile":                {},
 		"CodeSymbol":              {},
 		"NodeNeighborhood":        {},
+		"NodeNeighborhoodGroup":   {},
 		"NodeRelationEdge":        {},
 		"LocalGraph":              {},
 		"LocalGraphNode":          {},

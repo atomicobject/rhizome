@@ -2,7 +2,6 @@ package query
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -417,45 +416,27 @@ func (e *executor) resolveNeighborhoodItemsIndividually(ctx context.Context, ite
 }
 
 func (e *executor) populateNeighborhoodTarget(ctx context.Context, out map[string]any, set ast.SelectionSet, path []string, srcRes noderead.NeighborhoodSourceResult, hydratedByRefKey map[string]noderead.NodeRecord) {
-	for _, selection := range set {
-		current, ok := selection.(*ast.Field)
-		if !ok {
-			continue
-		}
-		key := responseKey(current)
-		switch current.Name {
-		case "edges":
-			edges := make([]any, 0, len(srcRes.Edges))
-			for _, edge := range srcRes.Edges {
-				edges = append(edges, e.resolveRelationEdgeSelectionSet(edge, current.SelectionSet, append(path, key)))
+	e.populateNeighborhoodSelectionSet(out, set, path, srcRes.Edges, srcRes.Truncated, func(nodeSet ast.SelectionSet, fieldPath []string) []any {
+		seenTarget := make(map[string]struct{}, len(srcRes.Edges))
+		nodes := make([]any, 0, len(srcRes.Edges))
+		for _, edge := range srcRes.Edges {
+			normTarget := noderead.NormalizeRef(edge.Target)
+			tKey := noderead.RefIdentityKey(normTarget)
+			if _, dup := seenTarget[tKey]; dup {
+				continue
 			}
-			out[key] = edges
-		case "nodes":
-			seenTarget := make(map[string]struct{}, len(srcRes.Edges))
-			nodes := make([]any, 0, len(srcRes.Edges))
-			for _, edge := range srcRes.Edges {
-				normTarget := noderead.NormalizeRef(edge.Target)
-				tKey := noderead.RefIdentityKey(normTarget)
-				if _, dup := seenTarget[tKey]; dup {
-					continue
-				}
-				seenTarget[tKey] = struct{}{}
-				rec, ok := hydratedByRefKey[tKey]
-				if !ok && (normTarget.Kind == "" || normTarget.Kind == ontology.NodeKindNote) {
-					rec, ok = hydratedByRefKey[noderead.RefIdentityKey(ontology.NodeRef{NotePath: normTarget.NotePath, Kind: ontology.NodeKindNote})]
-				}
-				if !ok {
-					continue
-				}
-				if node, err := e.rootNodeFromRef(ctx, rec.Ref); err == nil && node != nil {
-					nodes = append(nodes, e.resolveAnyNodeSelectionSet(ctx, node, current.SelectionSet, append(path, key)))
-				}
+			seenTarget[tKey] = struct{}{}
+			rec, ok := hydratedByRefKey[tKey]
+			if !ok && (normTarget.Kind == "" || normTarget.Kind == ontology.NodeKindNote) {
+				rec, ok = hydratedByRefKey[noderead.RefIdentityKey(ontology.NodeRef{NotePath: normTarget.NotePath, Kind: ontology.NodeKindNote})]
 			}
-			out[key] = nodes
-		case "truncated":
-			out[key] = srcRes.Truncated
-		default:
-			e.addError(append(path, key), fmt.Sprintf("field %q does not exist on NodeNeighborhood", current.Name))
+			if !ok {
+				continue
+			}
+			if node, err := e.rootNodeFromRef(ctx, rec.Ref); err == nil && node != nil {
+				nodes = append(nodes, e.resolveAnyNodeSelectionSet(ctx, node, nodeSet, fieldPath))
+			}
 		}
-	}
+		return nodes
+	})
 }
