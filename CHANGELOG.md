@@ -2,18 +2,21 @@
 
 ## [Unreleased]
 
-- Changing only the documentation in an ontology file (descriptions, `@guidance`, `@policy`, comments, or formatting) no longer rewrites the ontology index, so pages keep working. Guides and field descriptions show the new wording at once. The first start after this update rewrites the ontology index once.
+## [v0.62.0] - 2026-12-24
+
 - Pages, query recipes, and views keep answering from the previous index while an ontology change rewrites it, including after a restart and while the schema file has an error. A query that needs something only the new schema has waits for the rewrite. Edits still need the current schema.
-- A page, view, or note that has to wait for indexing now shows what Rhizome is doing, how far along it is, and how long it has taken. It fills in by itself when the index is ready, and the rest of the window stays usable. Before, a first launch could load for up to a minute without a word.
-- When indexing fails, the page says so and offers Retry, with the error under Details. Indexing that no page waits for shows its progress in the toolbar's activity list.
-- Keyword queries on typed Markdown notes now find the title and opening prose before the first heading. Existing indexes refresh once on upgrade.
-- When a client selects a product, Knowledge Base inquiry now withholds linked records from other products even in verbose results. Citations to an unrestricted Source in scope can still appear when the Source itself did not match the query.
-- Boards in the Knowledge Base's Explore scrolls like a page. A board fills the window's width and scrolls down, stays centred when the window is wider, and scrolls sideways only when you zoom in past the window. Resizing the window no longer leaves a column cut off at the edge.
-- Ontology types can accept other frontmatter `type:` spellings with `@node(declaredTypes: ["raw-transcript"])`, so notes that follow another naming convention validate without being rewritten. The type's selectors must still match, and queries keep the GraphQL name.
-- The Knowledge Base starter's `kb` skill answers open-ended questions such as briefings, comparisons, estimates and what-ifs, not only lookups. Agents search from several angles at once, read the original words, and check a draft against the evidence before answering. Open questions take slightly longer and use more tokens than before.
+- Changing only the documentation in an ontology file (descriptions, `@guidance`, `@policy`, comments, or formatting) no longer rewrites the ontology index. Guides and field descriptions show the new wording at once. The first start after this update rewrites the ontology index once.
+- A page, view, or note that has to wait for indexing shows what Rhizome is doing, how far along it is, and how long it has taken. It fills in by itself when the index is ready, and the rest of the window stays usable. When indexing fails, the page says so and offers Retry, with the error under Details. Indexing that no page waits for shows its progress in the toolbar's activity list.
+- The Knowledge Base starter's `kb` skill answers open-ended questions such as briefings, comparisons, estimates, and what-ifs, not only lookups. Agents search from several angles at once, read the original words, and check a draft against the evidence before answering. Open questions take longer and use more tokens than before.
 - The Knowledge Base starter has three read scripts agents can run or combine: `survey.js` searches claims and assertions, `trace.js` follows one record's corrections and checks, and `passages.js` opens the original passages. They keep to the selected products and refuse a client audience.
+- Knowledge Base ingest, curation, and the weekly Areas task create, split, merge, and re-parent Areas without asking, then report what changed. A person still decides an Area's `pin` and `products`, and an existing Area's `audience`. `areas.mjs structure` shows what needs a place, and `areas.mjs evolve` applies a checked batch of changes.
+- Client Areas withhold and rewrite text that cites a claim that has become restricted. Their summaries and findings link to notes only with plain wikilinks.
+- The Knowledge Base skill asks before changing a Concept when new evidence suggests a split or a merge. In a single-product team KB, it can check approved changes for lost claims, altered evidence, and summaries that need another look.
+- When a client selects a product, Knowledge Base inquiry withholds linked records from other products even in verbose results. Citations to an unrestricted Source in scope can still appear when the Source itself did not match the query.
 - The Knowledge Base starter's read scripts no longer lose the product list in `.kb/config/vault.md` when it holds a comment. Before, one product's reads could return another's records.
-- The Knowledge Base skill now asks before changing a Concept when new evidence suggests a split or a merge. In a single-product team KB, it can check approved changes for lost claims, altered evidence and summaries that need another look.
+- Boards in the Knowledge Base's Explore scrolls like a page. A board fills the window's width and scrolls down, stays centred when the window is wider, and scrolls sideways only when you zoom in past the window. Resizing the window no longer leaves a column cut off at the edge.
+- Ontology types can accept other frontmatter `type:` spellings with `@node(declaredTypes: ["raw-transcript"])`, so notes that follow another naming convention validate without being rewritten. The type's selectors must still match, and queries keep the GraphQL name. Earlier versions of Rhizome reject a schema that uses the argument.
+- Keyword queries on typed Markdown notes find the title and opening prose before the first heading. Existing indexes refresh once on upgrade.
 - Sending from a window that still shows the old agent, after another window chose a different one, no longer creates thousands of empty chats. The window switches to the chosen agent and sends the message once.
 - The sidebar, right pane, and menu buttons no longer show their icons sideways while open.
 

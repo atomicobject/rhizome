@@ -1,7 +1,7 @@
 {
-  "base_tag": "v0.60.0",
-  "release_date": "2026-12-22",
+  "base_tag": "v0.61.0",
+  "release_date": "2026-12-24",
   "schema_version": 1,
-  "source_commit": "f85ef9b393027b7601c41b54559b4739ec59d7c6",
-  "version": "v0.61.0"
+  "source_commit": "d67dedc532e5695e8948613d46abcd6eab995bf8",
+  "version": "v0.62.0"
 }
