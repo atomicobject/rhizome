@@ -62,7 +62,8 @@ func referencedLegacyProcessDocs(projectRoot string, catalog legacyProcessFinger
 			case markdownsyntax.StructuredLinkWikilink:
 				if strings.HasPrefix(link.Path, "./") || strings.HasPrefix(link.Path, "../") {
 					target, ok = cache.ResolveMdLink(link.Target, source)
-				} else {
+				}
+				if !ok {
 					target, ok = cache.ResolveNote(link.Target)
 				}
 			case markdownsyntax.StructuredLinkMarkdown:

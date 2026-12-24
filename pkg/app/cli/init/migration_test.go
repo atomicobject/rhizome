@@ -312,3 +312,21 @@ func TestInsertLegacyProcessRetirementNoticePlacementAndIdempotence(t *testing.T
 		})
 	}
 }
+
+func TestReferencedLegacyProcessDocsRetainsRelativeWikilinkFallback(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	for rel, body := range map[string]string{
+		"docs/specs/process/agent-workflow.md": "# Workflow\n",
+		"docs/specs/process/other.md":          "# Other\n",
+		"docs/efforts/active.md":               "See [[../agent-workflow]] and [missing](../missing/other.md).\n",
+	} {
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+		require.NoError(t, os.WriteFile(full, []byte(body), 0o644))
+	}
+	referenced, err := referencedLegacyProcessDocs(root, legacyProcessFingerprintCatalog{})
+	require.NoError(t, err)
+	require.True(t, referenced["docs/specs/process/agent-workflow.md"], "relative wikilink resolved by graph must retain legacy target")
+	require.False(t, referenced["docs/specs/process/other.md"], "missing explicit relative Markdown path must not retain unrelated legacy target")
+}

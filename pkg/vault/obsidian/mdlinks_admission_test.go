@@ -70,6 +70,7 @@ func TestResolveMdLinkCandidatesSeparatesExplicitPathsFromBasenamesAndAliases(t 
 	cache := BuildNotePathCacheWithAliases([]string{
 		"docs/engineering/architecture.md",
 		"docs/engineering/README.md",
+		"docs/specs.md",
 		"docs/specs/technical/experiences.md",
 		"docs/specs/technical/design-system-parity.md",
 		"docs/efforts/2026-12-23-07-01-kb-concept-evolution/materials/design.md",
@@ -80,6 +81,7 @@ func TestResolveMdLinkCandidatesSeparatesExplicitPathsFromBasenamesAndAliases(t 
 		"Notes/Choice.md",
 		"Notes/CHOICE.md",
 		"Notes/Local.md",
+		"Notes.md",
 		"RootOnly.md",
 	}, map[string][]string{
 		"docs/specs/technical/design-system-parity.md": {"DESIGN-ALIAS", "SPEC-0125"},
@@ -163,6 +165,11 @@ func TestResolveMdLinkCandidatesSeparatesExplicitPathsFromBasenamesAndAliases(t 
 			name:   "parent dot-only target never matches note",
 			source: "Notes/Local.md",
 			target: "..",
+		},
+		{
+			name:   "current dot-only target never matches same-named note",
+			source: "Notes/Local.md",
+			target: ".",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
