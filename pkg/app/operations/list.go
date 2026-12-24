@@ -18,6 +18,7 @@ import (
 
 	vaultgraph "github.com/atomicobject/rhizome/pkg/graph"
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
+	"github.com/atomicobject/rhizome/pkg/paths"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
@@ -163,11 +164,16 @@ func ListFiles(vault repoconfig.VaultManager, note obsidian.NoteReader, params L
 			}
 		}
 		if matches == nil {
-			allNotes, err := loadAllNotes()
+			var candidates []string
+			if targets, ok := boundedFileInputs(expr); ok {
+				candidates, err = obsidian.NotesListMatchingPaths(vaultDef, note, targets)
+			} else {
+				candidates, err = loadAllNotes()
+			}
 			if err != nil {
 				return nil, err
 			}
-			matches = evaluateExpressionMatches(allNotes, note, expr)
+			matches = evaluateExpressionMatches(candidates, note, expr)
 		}
 	}
 	params.debugf("Found %d initial matching files\n", len(matches))
@@ -286,6 +292,26 @@ func expressionUsesOnlyFileInputs(expr *InputExpression) bool {
 	left := expr.Left == nil || expressionUsesOnlyFileInputs(expr.Left)
 	right := expr.Right == nil || expressionUsesOnlyFileInputs(expr.Right)
 	return left && right
+}
+
+// boundedFileInputs returns the file inputs of an expression that can only match
+// notes at or below them. A negation or a whole-vault input is not bounded.
+func boundedFileInputs(expr *InputExpression) ([]string, bool) {
+	switch {
+	case expr == nil:
+		return nil, false
+	case expr.Type == exprAnd || expr.Type == exprOr:
+		left, leftOK := boundedFileInputs(expr.Left)
+		right, rightOK := boundedFileInputs(expr.Right)
+		return append(left, right...), leftOK && rightOK
+	case expr.Type != exprLeaf || expr.Input == nil || expr.Input.Type != InputTypeFile:
+		return nil, false
+	}
+	switch paths.Normalize(expr.Input.Value) {
+	case "", ".", "*":
+		return nil, false
+	}
+	return []string{expr.Input.Value}, true
 }
 
 func buildOrExpression(inputs []ListInput) *InputExpression {

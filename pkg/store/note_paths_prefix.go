@@ -19,13 +19,8 @@ func (s *Store) NotePathsByPathPrefix(ctx context.Context, prefix string, limit 
 		limit = 60
 	}
 
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT path
-		FROM notes
-		WHERE indexed_at > 0 AND (path = ? OR path LIKE ? ESCAPE '\')
-		ORDER BY path
-		LIMIT ?
-	`, prefix, escapeLike(prefix)+"/%", limit)
+	directory := prefix + "/"
+	rows, err := s.db.QueryContext(ctx, notePathsUnderSQL+` LIMIT ?`, prefix, directory, prefixUpperBound(directory), limit)
 	if err != nil {
 		return nil, err
 	}

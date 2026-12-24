@@ -41,9 +41,11 @@ func DiscoverFiles(cfg VaultDefinition) ([]string, error) {
 	return walk.files, nil
 }
 
-// A nil wanted selects every path. Otherwise it maps each wanted file to true and
-// each directory above one to false.
-func discover(cfg VaultDefinition, wanted map[string]bool) (*discoveryWalk, error) {
+// pathFilter reports whether a walk admits a file or enters a directory.
+type pathFilter func(relPath string, isDir bool) bool
+
+// A nil wanted selects every path.
+func discover(cfg VaultDefinition, wanted pathFilter) (*discoveryWalk, error) {
 	for _, pattern := range cfg.Includes {
 		if !doublestar.ValidatePattern(filepath.ToSlash(pattern)) {
 			return nil, fmt.Errorf("include pattern %q: %w", pattern, doublestar.ErrBadPattern)
@@ -141,7 +143,7 @@ func notePathMatchesSelection(cfg VaultDefinition, relPath string, pathCase path
 // discoverByWalk walks root once, pruning hidden and ignored directories, and
 // admits note files the vault definition selects. Collection includes are
 // matched per file, so ignored subtrees such as node_modules are never read.
-func discoverByWalk(cfg VaultDefinition, root string, wanted map[string]bool) (*discoveryWalk, error) {
+func discoverByWalk(cfg VaultDefinition, root string, wanted pathFilter) (*discoveryWalk, error) {
 	cfg.Includes, cfg.Excludes = slices.Clone(cfg.Includes), slices.Clone(cfg.Excludes)
 	walk := &discoveryWalk{
 		FS: discoveryFS(root), cfg: cfg, root: root,
@@ -158,14 +160,11 @@ func discoverByWalk(cfg VaultDefinition, root string, wanted map[string]bool) (*
 			}
 			return fs.SkipDir
 		}
-		if wanted != nil && relPath != "." {
-			file, ok := wanted[string(paths.Normalize(relPath))]
-			if d.IsDir() && !ok {
+		if wanted != nil && relPath != "." && !wanted(paths.Normalize(relPath).String(), d.IsDir()) {
+			if d.IsDir() {
 				return fs.SkipDir
 			}
-			if !d.IsDir() && !file {
-				return nil
-			}
+			return nil
 		}
 		if d.IsDir() {
 			if relPath == "." {

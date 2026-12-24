@@ -70,6 +70,11 @@ func (m *Note) GetNotesListAmong(cfg VaultDefinition, among []string) ([]string,
 	return DiscoverFilesAmong(cfg, among)
 }
 
+// GetNotesListMatchingPaths is GetNotesList for a few files or directories.
+func (m *Note) GetNotesListMatchingPaths(cfg VaultDefinition, inputs []string) ([]string, error) {
+	return DiscoverFilesMatchingPaths(cfg, inputs)
+}
+
 // GetNotesListContext provides the context-aware NoteReader extension used by
 // cancellable health scans.
 func (m *Note) GetNotesListContext(ctx context.Context, cfg VaultDefinition) ([]string, error) {

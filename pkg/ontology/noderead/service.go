@@ -19,6 +19,7 @@ type ReadStore interface {
 	CurrentNotePropertyValues(context.Context, []string, []string, semdb.NotePropertySource) ([]semdb.NotePropertyValueRow, error)
 	CurrentNoteTags(context.Context, []string) ([]semdb.NoteTagRow, error)
 	CurrentNoteAliases(context.Context) (map[string][]string, error)
+	StoredNoteLinkCandidates(ctx context.Context, pathInputs, aliasInputs []string) (notePaths []string, aliases map[string][]string, ready bool, err error)
 	OntologyAssessmentsByPaths(context.Context, []string) (map[string]semdb.OntologyNoteAssessmentRow, error)
 	OntologyAssessmentFlags(context.Context) (map[string]semdb.OntologyAssessmentFlags, error)
 	OntologyAssessmentFlagsByPaths(context.Context, []string) (map[string]semdb.OntologyAssessmentFlags, error)

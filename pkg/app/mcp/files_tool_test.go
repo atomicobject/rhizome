@@ -697,3 +697,54 @@ func TestFilesToolBudgetTruncatesSingleLargeFile(t *testing.T) {
 	assert.LessOrEqual(t, len(entry.Content), 200)
 	assert.Empty(t, parsed.ContinuationToken)
 }
+
+type listCountingFilesReader struct {
+	obsidian.Note
+	fullLists int
+}
+
+func (r *listCountingFilesReader) GetNotesList(def obsidian.VaultDefinition) ([]string, error) {
+	r.fullLists++
+	return r.Note.GetNotesList(def)
+}
+
+func TestFilesToolExactPathDoesNotListTheVault(t *testing.T) {
+	t.Parallel()
+	env := testkit.Env(t)
+	env.LookupEnv = os.LookupEnv
+	ctx := vaultconfig.WithEnv(context.Background(), env)
+	root := t.TempDir()
+	for name, content := range map[string]string{
+		"notes/target.md": "# Target\n", "unrelated/other.md": "# Other\n", ".rhizome/config.yml": "notes: {}\n",
+	} {
+		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte(content), 0o644))
+	}
+	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "index.sqlite"))
+	require.NoError(t, err)
+	defer store.Close()
+	indexer := configuredMCPNoteMetadata(t)
+	vaultDef := obsidian.VaultDefinition{Name: "vault", Path: root}
+	_, err = indexer.EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
+	require.NoError(t, err)
+
+	reader := &listCountingFilesReader{}
+	cfg := Config{Vault: &repoconfig.Vault{Env: env, Name: root}, VaultPath: root, VaultDef: vaultDef, NoteReader: reader, IntelStore: store, NoteMetadata: indexer}
+	for input, want := range map[string][]string{
+		"notes/target.md": {"notes/target.md"}, "notes": {"notes/target.md"}, "notes/missing.md": nil,
+	} {
+		result, err := FilesTool(cfg)(ctx, mcp.CallToolRequest{Params: mcp.CallToolParams{
+			Name: "files", Arguments: map[string]any{"inputs": []any{input}, "includeContent": false},
+		}})
+		require.NoError(t, err)
+		require.False(t, result.IsError, input)
+		var response FilesResponse
+		require.NoError(t, json.Unmarshal([]byte(result.Content[0].(mcp.TextContent).Text), &response))
+		var got []string
+		for _, file := range response.Files {
+			got = append(got, file.Path)
+		}
+		require.Equal(t, want, got, input)
+	}
+	require.Zero(t, reader.fullLists, "explicit paths must not list the vault")
+}

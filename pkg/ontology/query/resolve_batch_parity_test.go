@@ -149,19 +149,19 @@ type Product @node(paths: ["*.md", "products/*.md"]) {
 	deps.NoteReader = reader
 
 	// 1a. Multi-alias resolve (exact cache-witness shape, no title) on 40 flat root-level refs:
-	// builds path+alias cache once, batches catalog locator lookup in 1 query, opens zero note bodies.
+	// scans no vault-wide paths or aliases, batches catalog locator lookup in 1 query, opens zero note bodies.
 	witnessQ, witnessVars := buildMultiResolveQuery(flatRefs, false)
 	preparedWitness, errs := PrepareWithVariables(env.execSchema, witnessQ, witnessVars)
 	require.Empty(t, errs)
 	res := Execute(context.Background(), deps, env.schema, preparedWitness)
 	require.Empty(t, res.Errors)
-	require.EqualValues(t, 1, store.pathLoads.Load(), "flat multi-resolve witness must scan metadata paths once")
-	require.EqualValues(t, 1, store.aliasLoads.Load(), "flat multi-resolve witness must scan aliases once")
+	require.EqualValues(t, 0, store.pathLoads.Load(), "flat multi-resolve witness must not scan every metadata path")
+	require.EqualValues(t, 0, store.aliasLoads.Load(), "flat multi-resolve witness must not scan every alias")
 	require.EqualValues(t, 1, store.locatorLoads.Load(), "flat multi-resolve witness must batch catalog locator lookup in one query")
 	require.EqualValues(t, 0, reader.contents.Load(), "plain NOTE resolve witness must not read note bodies from disk")
 
 	// 1b. Multi-alias resolve with title selected (@display(role: TITLE)):
-	// still builds path+alias cache once, batches locator + title catalog lookup, opens zero note bodies.
+	// still scans no vault-wide paths or aliases, batches locator + title catalog lookup, opens zero note bodies.
 	store.reset()
 	reader.contents.Store(0)
 	resolveQ, resolveVars := buildMultiResolveQuery(flatRefs, true)
@@ -169,8 +169,8 @@ type Product @node(paths: ["*.md", "products/*.md"]) {
 	require.Empty(t, errs)
 	res = Execute(context.Background(), deps, env.schema, preparedResolve)
 	require.Empty(t, res.Errors)
-	require.EqualValues(t, 1, store.pathLoads.Load(), "flat multi-resolve must scan metadata paths once")
-	require.EqualValues(t, 1, store.aliasLoads.Load(), "flat multi-resolve must scan aliases once")
+	require.EqualValues(t, 0, store.pathLoads.Load(), "flat multi-resolve must not scan every metadata path")
+	require.EqualValues(t, 0, store.aliasLoads.Load(), "flat multi-resolve must not scan every alias")
 	require.LessOrEqual(t, store.locatorLoads.Load(), int64(2), "flat multi-resolve with display title must batch catalog locator lookups")
 	require.EqualValues(t, 0, reader.contents.Load(), "plain NOTE resolve must not read note bodies from disk")
 	for i, ref := range flatRefs {
@@ -180,7 +180,7 @@ type Product @node(paths: ["*.md", "products/*.md"]) {
 		require.Equal(t, fmt.Sprintf("Flat Title %03d", i), got["title"])
 	}
 
-	// 2. nodes(refs:) on 40 flat root-level refs: builds inventory once, opens zero note bodies.
+	// 2. nodes(refs:) on 40 flat root-level refs: scans no vault-wide inventory, opens zero note bodies.
 	store.reset()
 	reader.contents.Store(0)
 	nodesQ, errs := PrepareWithVariables(env.execSchema, `query HomeTitles($refs: [String!]!) {
@@ -196,8 +196,8 @@ type Product @node(paths: ["*.md", "products/*.md"]) {
 	require.Empty(t, errs)
 	res = Execute(context.Background(), deps, env.schema, nodesQ)
 	require.Empty(t, res.Errors)
-	require.EqualValues(t, 1, store.pathLoads.Load(), "flat nodes(refs:) must scan metadata paths once")
-	require.EqualValues(t, 1, store.aliasLoads.Load(), "flat nodes(refs:) must scan aliases once")
+	require.EqualValues(t, 0, store.pathLoads.Load(), "flat nodes(refs:) must not scan every metadata path")
+	require.EqualValues(t, 0, store.aliasLoads.Load(), "flat nodes(refs:) must not scan every alias")
 	require.LessOrEqual(t, store.locatorLoads.Load(), int64(2), "flat nodes(refs:) must batch catalog locator lookups")
 	require.EqualValues(t, 0, reader.contents.Load(), "summary nodes(refs:) must not read note bodies from disk")
 	items := res.Data["nodes"].(map[string]any)["items"].([]any)

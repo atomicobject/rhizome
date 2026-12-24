@@ -62,7 +62,12 @@ func (s *Scope) canonicalCandidateRefs(ctx context.Context, candidates []obsidia
 	return refs, nil
 }
 
+// explicitResolveTarget parses a reference that names its host path. Authored
+// links never do: they resolve against the note inventory.
 func explicitResolveTarget(input string, target string) (parsedResolveTarget, bool) {
+	if isLikelyMarkdownLink(input) || isWikilink(input) {
+		return parsedResolveTarget{}, false
+	}
 	isCode := strings.HasPrefix(strings.TrimSpace(input), "code:")
 	if isCode {
 		target = strings.TrimPrefix(strings.TrimSpace(target), "code:")
@@ -166,6 +171,15 @@ func (c *SharedNotePathCache) get(ctx context.Context, build func(context.Contex
 	}
 }
 
+func (c *SharedNotePathCache) loaded() *obsidian.NotePathCache {
+	if c == nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.cache
+}
+
 func (s *Scope) notePathCache(ctx context.Context) (*obsidian.NotePathCache, error) {
 	if s == nil || s.service == nil || (s.service.NoteReader == nil && s.service.Store == nil) {
 		return nil, nil
@@ -265,39 +279,82 @@ func (s *Scope) buildNotePathCache(ctx context.Context, index *ReadOverlayIndex)
 		aliases = rows
 	}
 	if index != nil {
-		paths := make(map[string]bool, len(notes)+len(index.TouchedPaths))
-		for _, path := range notes {
-			paths[path] = true
-		}
-		stagedAliases := make(map[string][]string, len(aliases)+len(index.TouchedPaths))
-		for path, values := range aliases {
-			stagedAliases[path] = values
-		}
-		for path, snapshot := range index.SnapshotsByPath {
-			if snapshot != nil {
-				paths[path] = true
-				stagedAliases[path] = obsidian.AliasListFromFrontmatter(snapshot.Frontmatter)
-			}
-		}
-		for _, record := range index.RecordsByRef {
-			if record.Ref.Kind == ontology.NodeKindNote {
-				paths[record.Ref.NotePath] = true
-				stagedAliases[record.Ref.NotePath] = obsidian.AliasListFromFrontmatter(record.Frontmatter)
-			}
-		}
-		for path := range index.DeletedPaths {
-			delete(paths, path)
-			delete(stagedAliases, path)
-		}
-		notes = make([]string, 0, len(paths))
-		for path := range paths {
-			notes = append(notes, path)
-		}
-		sort.Strings(notes)
-		aliases = stagedAliases
+		notes, aliases = index.mergeNotePaths(notes, aliases)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	return obsidian.BuildNotePathCacheWithAliases(notes, aliases), nil
+}
+
+// mergeNotePaths applies the overlay's staged notes, aliases and deletions to
+// committed ones.
+func (index *ReadOverlayIndex) mergeNotePaths(notes []string, aliases map[string][]string) ([]string, map[string][]string) {
+	paths := make(map[string]bool, len(notes)+len(index.TouchedPaths))
+	for _, path := range notes {
+		paths[path] = true
+	}
+	stagedAliases := make(map[string][]string, len(aliases)+len(index.TouchedPaths))
+	for path, values := range aliases {
+		stagedAliases[path] = values
+	}
+	for path, snapshot := range index.SnapshotsByPath {
+		if snapshot != nil {
+			paths[path] = true
+			stagedAliases[path] = obsidian.AliasListFromFrontmatter(snapshot.Frontmatter)
+		}
+	}
+	for _, record := range index.RecordsByRef {
+		if record.Ref.Kind == ontology.NodeKindNote {
+			paths[record.Ref.NotePath] = true
+			stagedAliases[record.Ref.NotePath] = obsidian.AliasListFromFrontmatter(record.Frontmatter)
+		}
+	}
+	for path := range index.DeletedPaths {
+		delete(paths, path)
+		delete(stagedAliases, path)
+	}
+	notes = make([]string, 0, len(paths))
+	for path := range paths {
+		notes = append(notes, path)
+	}
+	sort.Strings(notes)
+	return notes, stagedAliases
+}
+
+// scopedNotePathCache returns a cache that resolves inputs exactly as
+// notePathCache does while reading only the notes that could claim them. It
+// answers no other input, so it is never memoized.
+func (s *Scope) scopedNotePathCache(ctx context.Context, inputs []string) (*obsidian.NotePathCache, error) {
+	if s == nil || s.service == nil || s.service.Store == nil {
+		return s.notePathCache(ctx)
+	}
+	s.mu.Lock()
+	loaded := s.cachedNotePathCache
+	shared := s.opts.SharedNotePathCache
+	index, err := s.overlayIndexLocked(ctx)
+	s.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if loaded == nil && index == nil {
+		loaded = shared.loaded()
+	}
+	if loaded != nil {
+		return loaded, nil
+	}
+	notes, aliases, ready, err := s.service.Store.StoredNoteLinkCandidates(ctx, inputs, inputs)
+	if canceled := readCancellation(ctx, err); canceled != nil {
+		return nil, canceled
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !ready {
+		return s.notePathCache(ctx)
+	}
+	if index != nil {
+		notes, aliases = index.mergeNotePaths(notes, aliases)
 	}
 	return obsidian.BuildNotePathCacheWithAliases(notes, aliases), nil
 }

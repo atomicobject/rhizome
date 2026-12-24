@@ -73,6 +73,11 @@ func (s *currentMetadataQueryStore) CurrentNoteAliases(context.Context) (map[str
 	return s.aliases, nil
 }
 
+func (s *currentMetadataQueryStore) StoredNoteLinkCandidates(ctx context.Context, _, _ []string) ([]string, map[string][]string, bool, error) {
+	paths, err := s.Store.CurrentNoteMetadataPaths(ctx)
+	return paths, s.aliases, true, err
+}
+
 func (s *boundedQueryStore) CurrentNoteMetadataRows(ctx context.Context) ([]semdb.NoteMetadataRow, error) {
 	s.allMetadataReads++
 	return s.Store.CurrentNoteMetadataRows(ctx)
