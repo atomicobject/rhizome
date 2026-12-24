@@ -56,6 +56,8 @@ Include these sections in order:
    - Explicitly surface open `high`/`critical` tensions and active falsifier probes—never hide thin ice to make a brief sound smoother.
 5. **Recommended Next Actions:** Concrete owners, falsifiers to run, or decisions awaiting human approval.
 
+Before sharing, check the draft against the evidence (`references/investigate.md` §6). A reader acting on the executive summary alone should reach the same decision, under the same conditions, as one reading the full brief.
+
 ## 3. Audience & Sensitivity Check
 
 Before sharing outside the internal team (`sensitivity: client-ready`), **explicitly pass `audience: "client"`** on every retrieval/audit call (`kb-graph.mjs audit --packet --audience client`, `thin-ice.js`, or `inquire.js`) and inspect the `sensitivity` field on **both** cited Markdown `Source` notes **and** every YAML `RECORD` (`KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck`). **Verify zero restricted citations remain** in the draft—strip any record marked `internal`, `team-only`, `restricted`, `confidential`, or `leadership` (such as internal risk notes, team-only meeting prep, or unverified guesses). Keep escalation memos human-curated (`references/steer.md`), and rephrase uncertainty disclosures cleanly as open verification items.
