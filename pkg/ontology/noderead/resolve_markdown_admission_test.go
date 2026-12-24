@@ -26,7 +26,9 @@ func TestResolveMarkdownPreservesAdmissionAliasesAndAmbiguity(t *testing.T) {
 		{"confined parent", "Notes/Source.md", "../specs/product.md", true},
 		{"root alias", "Source.md", "ALIAS", true},
 		{"nested alias", "Notes/Source.md", "ALIAS", true},
-		{"confined parent alias", "Notes/Source.md", "../ALIAS", true},
+		{"confined parent alias rejected", "Notes/Source.md", "../ALIAS", false},
+		{"missing parent path rejected", "Notes/Source.md", "../missing/product.md", false},
+		{"missing root path rejected", "Notes/Source.md", "/product.md", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result, err := service.NewScope(ScopeOptions{}).Resolve(ctx, ResolveRequest{FromPath: tc.source, Targets: []NodeTarget{{Input: "[target](" + tc.target + ")"}}})
@@ -52,6 +54,16 @@ func TestResolveMarkdownPreservesAdmissionAliasesAndAmbiguity(t *testing.T) {
 	require.Equal(t, "target_ambiguous", result.Diagnostics[0].Code)
 	require.Len(t, result.Diagnostics[0].Candidates, 2)
 	require.ElementsMatch(t, []string{"specs/product.md", "archive/product.md"}, []string{result.Diagnostics[0].Candidates[0].NotePath, result.Diagnostics[0].Candidates[1].NotePath})
+	for _, target := range []string{"../product.md", "../missing/product.md", "/product.md", "./product.md"} {
+		missing, err := service.NewScope(ScopeOptions{}).Resolve(ctx, ResolveRequest{
+			FromPath: "Notes/Source.md", Targets: []NodeTarget{{Input: "[missing](" + target + ")"}},
+		})
+		require.NoError(t, err)
+		require.Empty(t, missing.Resolved)
+		require.Len(t, missing.Diagnostics, 1)
+		require.Equal(t, "target_unresolved", missing.Diagnostics[0].Code, target)
+		require.Empty(t, missing.Diagnostics[0].Candidates, target)
+	}
 	writeFixtureNote(t, vault.Path, "Notes/ALIAS.md", "# Local\n")
 	_, err = ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vault, &obsidian.Note{}, store)
 	require.NoError(t, err)

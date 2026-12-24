@@ -952,4 +952,20 @@ func TestMetadataStateHash_IgnoresBasePathAndInvalidatesV15(t *testing.T) {
 	_, _ = v15Sum.Write([]byte("private/**"))
 	_, _ = v15Sum.Write([]byte{0})
 	require.NotEqual(t, hex.EncodeToString(v15Sum.Sum(nil)), hashA)
+
+	// Version 17 separates explicit Markdown paths from basename/alias fallback,
+	// so persisted v16 hashes must rederive stored graph_doc_edges.
+	v16Sum := sha256.New()
+	_, _ = v16Sum.Write([]byte("16"))
+	_, _ = v16Sum.Write([]byte{0})
+	_, _ = v16Sum.Write([]byte(rawHash))
+	_, _ = v16Sum.Write([]byte{0})
+	_, _ = v16Sum.Write([]byte(vaultA.Links))
+	_, _ = v16Sum.Write([]byte{0})
+	_, _ = v16Sum.Write([]byte("notes/**/*.md"))
+	_, _ = v16Sum.Write([]byte{0})
+	_, _ = v16Sum.Write([]byte{1})
+	_, _ = v16Sum.Write([]byte("private/**"))
+	_, _ = v16Sum.Write([]byte{0})
+	require.NotEqual(t, hex.EncodeToString(v16Sum.Sum(nil)), hashA)
 }

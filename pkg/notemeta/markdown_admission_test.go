@@ -130,3 +130,57 @@ func TestAngleDestinationsPublishEdgesFreshAndAfterProjectionUpgrade(t *testing.
 	require.False(t, result.Dirty)
 	require.Equal(t, want, got)
 }
+
+func TestMarkdownPublicationRejectsExplicitPathBasenameFallback(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	root := t.TempDir()
+	for name, body := range map[string]string{
+		"docs/engineering/architecture.md":             "[skill](../../pkg/app/cli/init/templates/skills/markdown/rhizome/references/custom-views/experiences.md#change-an-experience-as-one-unit)\n[starter](../../pkg/app/cli/init/templates/starters/README.md)\n[ok](../specs/technical/experiences.md)\n",
+		"docs/specs/technical/design-system-parity.md": "---\naliases: [DESIGN-ALIAS]\n---\n[design](../../../DESIGN.md)\n[alias](../../../DESIGN-ALIAS)\n[readme](../../../README.md)\n",
+		"docs/specs/technical/experiences.md":          "# Experiences\n",
+		"docs/efforts/materials/design.md":             "# Design\n",
+		"docs/decisions/README.md":                     "# Decisions\n",
+		"docs/guides/README.md":                        "# Guides\n",
+	} {
+		writePublishedTestFile(t, root, name, body)
+	}
+	vault := obsidian.VaultDefinition{Path: root, Links: obsidian.LinkTypeBoth}
+	reader := &obsidian.Note{}
+	store := openPublishedMetadataStore(t, root)
+	indexer := testIndexer(t)
+	_, err := indexer.EnsureIndexed(ctx, vault, reader, store)
+	require.NoError(t, err)
+	edges, err := store.GraphDocNoteLinkEdges(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []semdb.GraphDocEdgeRow{{
+		SrcPath: "docs/engineering/architecture.md", DstPath: "docs/specs/technical/experiences.md",
+		Kind: "note_link:mdlink:basic", Confidence: semdb.EdgeConfidenceExtracted, ConfidenceScore: 0.9,
+	}}, edges)
+
+	// Incremental SyncPaths must match full EnsureIndexed when a bare alias link is added.
+	writePublishedTestFile(t, root, "docs/specs/technical/experiences.md", "# Experiences\nSee [bare](DESIGN-ALIAS) and [[missing/design.md]].\n")
+	require.NoError(t, indexer.SyncPaths(ctx, vault, reader, store, []string{"docs/specs/technical/experiences.md"}, nil))
+	afterSync, err := store.GraphDocNoteLinkEdges(ctx)
+	require.NoError(t, err)
+	fresh := openPublishedMetadataStore(t, t.TempDir())
+	_, err = indexer.EnsureIndexed(ctx, vault, reader, fresh)
+	require.NoError(t, err)
+	afterRebuild, err := fresh.GraphDocNoteLinkEdges(ctx)
+	require.NoError(t, err)
+	require.Equal(t, afterRebuild, afterSync)
+	require.Equal(t, []semdb.GraphDocEdgeRow{
+		{
+			SrcPath: "docs/engineering/architecture.md", DstPath: "docs/specs/technical/experiences.md",
+			Kind: "note_link:mdlink:basic", Confidence: semdb.EdgeConfidenceExtracted, ConfidenceScore: 0.9,
+		},
+		{
+			SrcPath: "docs/specs/technical/experiences.md", DstPath: "docs/efforts/materials/design.md",
+			Kind: "note_link:wikilink:basic", Confidence: semdb.EdgeConfidenceExtracted, ConfidenceScore: 1,
+		},
+		{
+			SrcPath: "docs/specs/technical/experiences.md", DstPath: "docs/specs/technical/design-system-parity.md",
+			Kind: "note_link:mdlink:basic", Confidence: semdb.EdgeConfidenceExtracted, ConfidenceScore: 0.9,
+		},
+	}, afterSync)
+}
