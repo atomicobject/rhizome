@@ -149,17 +149,68 @@ func TestScanStructuredLinksIsolatesAngleDestinationAndTitle(t *testing.T) {
 	require.Equal(t, "Folder/My Spec.md#details", links[0].TargetSpan.Text(content))
 	require.Equal(t, content, links[0].RawSpan.Text(content))
 
-	// Keep the long-standing extraction API's authored parenthesized body while
-	// the rewrite-oriented scanner isolates the path component.
-	require.Equal(t, []string{`<Folder/My Spec.md#details> "Readable title"`}, ExtractMdLinks(content, DefaultMdLinkOptions))
+	require.Equal(t, []string{"Folder/My Spec.md#details"}, ExtractMdLinks(content, DefaultMdLinkOptions))
 }
 
-func TestStructuredLinkResolverInputMatchesLegacyScanAllLinks(t *testing.T) {
+func TestScanStructuredLinksMarkdownDestinations(t *testing.T) {
+	type link struct {
+		raw, target, path, fragment, display string
+		embed                                bool
+	}
+	for _, tc := range []struct {
+		name, content string
+		want          []link
+	}{
+		{"spaces", `see [x](<../My Notes/A B.md>).`, []link{{raw: `[x](<../My Notes/A B.md>)`, target: "../My Notes/A B.md", path: "../My Notes/A B.md", display: "x"}}},
+		{"heading", `[x](<A B.md#Part One>)`, []link{{raw: `[x](<A B.md#Part One>)`, target: "A B.md#Part One", path: "A B.md", fragment: "Part One", display: "x"}}},
+		{"block", `[x](<A B.md#^b-1>)`, []link{{raw: `[x](<A B.md#^b-1>)`, target: "A B.md#^b-1", path: "A B.md", fragment: "^b-1", display: "x"}}},
+		{"same note", `[x](<#Part One>)`, []link{{raw: `[x](<#Part One>)`, target: "#Part One", fragment: "Part One", display: "x"}}},
+		{"encoded hash", `[x](<A%23B C.md#d>)`, []link{{raw: `[x](<A%23B C.md#d>)`, target: "A%23B C.md#d", path: "A%23B C.md", fragment: "d", display: "x"}}},
+		{"double title", `[x](<A B.md> "T (1) \" > #2")`, []link{{raw: `[x](<A B.md> "T (1) \" > #2")`, target: "A B.md", path: "A B.md", display: "x"}}},
+		{"single title", `[x]( <A B.md>   'T \' t' )`, []link{{raw: `[x]( <A B.md>   'T \' t' )`, target: "A B.md", path: "A B.md", display: "x"}}},
+		{"paren title", `[x](<A B.md> (T))`, []link{{raw: `[x](<A B.md> (T))`, target: "A B.md", path: "A B.md", display: "x"}}},
+		{"title on next line", "[x](<A B.md>\n\"T\")", []link{{raw: "[x](<A B.md>\n\"T\")", target: "A B.md", path: "A B.md", display: "x"}}},
+		{"bare with title", `[x](a.md#h "T")`, []link{{raw: `[x](a.md#h "T")`, target: "a.md#h", path: "a.md", fragment: "h", display: "x"}}},
+		{"parentheses", `[x](<A (draft).md>) [y](b_(1).md)`, []link{
+			{raw: `[x](<A (draft).md>)`, target: "A (draft).md", path: "A (draft).md", display: "x"},
+			{raw: `[y](b_(1).md)`, target: "b_(1).md", path: "b_(1).md", display: "y"},
+		}},
+		{"escapes stay authored", `[a \[b\]](<A\>B\(1\) C.md>)`, []link{{raw: `[a \[b\]](<A\>B\(1\) C.md>)`, target: `A\>B\(1\) C.md`, path: `A\>B\(1\) C.md`, display: `a \[b\]`}}},
+		{"embed", `![alt](<My Image.png> "T")`, []link{{raw: `![alt](<My Image.png> "T")`, target: "My Image.png", path: "My Image.png", display: "alt", embed: true}}},
+		{"escaped openers", `\[x](<A B.md>) \![x](<A B.md>)`, nil},
+		{"title needs whitespace", `[x](<A B.md>"T") [y](<A B.md>'T') [z](<A B.md>(T))`, nil},
+		{"code", "`[x](<A B.md>)`\n\n```\n[x](<A B.md>)\n```\n\n    [x](<A B.md>)\n", nil},
+		{"external", `[a](<https://example.com/a b.md>) [b](<mailto:a@example.com>) [c](<//example.com/a b.md> "T")`, nil},
+		{"empty", `[a](<>) [b](<  >)`, nil},
+		{"unterminated", `[x](<A B.md)`, nil},
+		{"trailing text", `[x](<A B.md> junk)`, nil},
+		{"line breaks", "[a](<A\nB.md>) [b](<A\\\nB.md>) [c](<A\rB.md>) [d](<A\\\r\nB.md>)", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []link
+			for _, l := range ScanStructuredLinks(tc.content) {
+				require.Equal(t, l.Target, l.TargetSpan.Text(tc.content))
+				require.Equal(t, l.Path, l.PathSpan.Text(tc.content))
+				require.Equal(t, l.Fragment, l.FragmentSpan.Text(tc.content))
+				require.Equal(t, l.Display, l.DisplaySpan.Text(tc.content))
+				require.Equal(t, l.Target, l.ResolverInput())
+				got = append(got, link{l.RawSpan.Text(tc.content), l.Target, l.Path, l.Fragment, l.Display, l.Embed})
+			}
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestStructuredLinkResolverInputMatchesScanAllLinks(t *testing.T) {
 	content := `[[Target|Label]] and [Spec](<Folder/My Spec.md#details> "Readable title")`
 	links := ScanStructuredLinks(content)
 	require.Len(t, links, 2)
-	require.Equal(t, "Target", links[0].ResolverInput())
-	require.Equal(t, `<Folder/My Spec.md#details> "Readable title"`, links[1].ResolverInput())
+	details := ScanAllLinks(content, DefaultWikilinkOptions, DefaultMdLinkOptions)
+	require.Len(t, details, 2)
+	for i, want := range []string{"Target", "Folder/My Spec.md#details"} {
+		require.Equal(t, want, links[i].ResolverInput())
+		require.Equal(t, want, details[i].Target)
+	}
 }
 
 func TestScanStructuredLinksRequiresLegalFenceCloser(t *testing.T) {

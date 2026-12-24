@@ -20,7 +20,7 @@ func TestUnchangedSourceUpgradesMarkdownProjection(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	reader := fakeNoteReader{notes: map[string]string{"note.md": "~~~\n#incorrect\n~~~\n#visible"}}
 	vault := obsidian.VaultDefinition{Path: t.TempDir()}
-	legacy := legacyMarkdownProjector{}
+	legacy := legacyMarkdownProjector{version: "markdown-projection-v3"}
 	registry, err := noteformat.NewRegistry(legacy)
 	require.NoError(t, err)
 	runtime, err := noteformat.NewRuntime(registry, legacy)
@@ -53,16 +53,19 @@ func TestLoadAliasMapReturnsStoreReadFailure(t *testing.T) {
 	require.Error(t, err)
 }
 
-type legacyMarkdownProjector struct{ markdown.Provider }
+type legacyMarkdownProjector struct {
+	markdown.Provider
+	version string
+}
 
-func (legacyMarkdownProjector) Descriptor() noteformat.Descriptor {
+func (l legacyMarkdownProjector) Descriptor() noteformat.Descriptor {
 	d := markdown.New().Descriptor()
-	d.ProjectionVersion = "markdown-projection-v3"
+	d.ProjectionVersion = l.version
 	return d
 }
-func (legacyMarkdownProjector) Project(source noteformat.AuthoredSource) (noteformat.Projection, error) {
+func (l legacyMarkdownProjector) Project(source noteformat.AuthoredSource) (noteformat.Projection, error) {
 	p, err := markdown.New().Project(source)
-	p.ProjectionVersion = "markdown-projection-v3"
+	p.ProjectionVersion = l.version
 	return p, err
 }
 

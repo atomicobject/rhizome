@@ -68,7 +68,9 @@ import (
 // v35: assessments no longer store field descriptions, which are read from the
 // current schema, and Section fields are added by declaration, so text in a
 // comment or description no longer hides one.
-const OntologyMaterializationVersion = 35
+// v36: Markdown links with an angle-wrapped destination or a title resolve, so
+// they contribute link targets, edges, and section neighbors.
+const OntologyMaterializationVersion = 36
 
 // ErrFutureOntologyMaterialization means the persisted ontology projection was
 // produced by a newer materializer than this binary understands.

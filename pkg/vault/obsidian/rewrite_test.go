@@ -211,3 +211,71 @@ And ` + "`[link](Old Note.md)`" + ` inline.`
 	assert.Contains(t, rewritten, "[link](Old Note.md) in code") // Preserved
 	assert.Contains(t, rewritten, "`[link](Old Note.md)`")       // Preserved
 }
+
+func TestRewriteLinksInContent_StructuredMarkdownLinks(t *testing.T) {
+	for _, tc := range []struct {
+		name, content, newPath, want string
+		count                        int
+	}{
+		{"angle", `[x](<docs/Old Note.md>)`, "", `[x](<Arch/New Note.md>)`, 1},
+		{"angle basename", `[x](<Old Note.md>)`, "", `[x](<New Note.md>)`, 1},
+		{"angle extensionless", `[x](<docs/Old Note>)`, "", `[x](<Arch/New Note>)`, 1},
+		{"angle anchors", `[x](<docs/Old Note.md#Part One>) [y](<docs/Old Note.md#^b1>)`, "", `[x](<Arch/New Note.md#Part One>) [y](<Arch/New Note.md#^b1>)`, 2},
+		{"angle titles", `[x](<docs/Old Note.md>  "T \" (1)") [y](<docs/Old Note.md> 'T') [z](<docs/Old Note.md> (T))`, "", `[x](<Arch/New Note.md>  "T \" (1)") [y](<Arch/New Note.md> 'T') [z](<Arch/New Note.md> (T))`, 3},
+		{"surrounding whitespace", "[x]( <docs/Old Note.md>\n\"T\" )", "", "[x]( <Arch/New Note.md>\n\"T\" )", 1},
+		{"embed", `![x](<docs/Old Note.md> "T")`, "", `![x](<Arch/New Note.md> "T")`, 1},
+		{"encoded angle", `[x](<docs%2FOld%20Note.md#h> "T")`, "", `[x](<Arch%2FNew%20Note.md#h> "T")`, 1},
+		{"escaped label", `[a \[b\] \](c)](<docs/Old Note.md>)`, "", `[a \[b\] \](c)](<Arch/New Note.md>)`, 1},
+		{"code label", "[`c`](<docs/Old Note.md>)", "", "[`c`](<Arch/New Note.md>)", 1},
+		{"image in label", `[![i](docs/Old%20Note.md)](<docs/Old Note.md>)`, "", `[![i](Arch%2FNew%20Note.md)](<Arch/New Note.md>)`, 2},
+		{"wikilink in label and title", `[see [[Old Note]]](<docs/Old Note.md> "[[Old Note]]")`, "", `[see [[New Note]]](<Arch/New Note.md> "[[New Note]]")`, 3},
+		{"angle keeps parentheses", `[x](<docs/Old Note.md>)`, "Arch/N (d.md", `[x](<Arch/N (d.md>)`, 1},
+		{"angle bracket in new name", `[x](<docs/Old Note.md>)`, "Arch/a > b.md", `[x](<Arch/a %3E b.md>)`, 1},
+		{"escaped openers", `\[x](<docs/Old Note.md>) \![x](<docs/Old Note.md>) \[x](docs/Old Note.md) \![x](docs/Old Note.md)`, "", `\[x](<docs/Old Note.md>) \![x](<docs/Old Note.md>) \[x](docs/Old Note.md) \![x](docs/Old Note.md)`, 0},
+		{"escaped backslash is not an escape", `\\[x](<docs/Old Note.md>) \\[x](docs/Old Note.md)`, "", `\\[x](<Arch/New Note.md>) \\[x](Arch/New Note.md)`, 2},
+		{"code", "`[x](<docs/Old Note.md>)`\n\n~~~\n[x](<docs/Old Note.md> \"T\")\n~~~\n\n    [x](<docs/Old Note.md>)\n", "", "`[x](<docs/Old Note.md>)`\n\n~~~\n[x](<docs/Old Note.md> \"T\")\n~~~\n\n    [x](<docs/Old Note.md>)\n", 0},
+		{"malformed", `[x](<docs/Old Note.md) [x](<docs/Old Note.md>"T") [x](<docs/Old Note.md> junk)`, "", `[x](<docs/Old Note.md) [x](<docs/Old Note.md>"T") [x](<docs/Old Note.md> junk)`, 0},
+		{"external", `[x](<https://example.com/docs/Old Note.md>) [x](https://example.com/docs/Old%20Note.md "T")`, "", `[x](<https://example.com/docs/Old Note.md>) [x](https://example.com/docs/Old%20Note.md "T")`, 0},
+		{"legacy and structured", `[a](docs/Old Note.md) [b](<docs/Old Note.md>) [c](docs/Old Note.md#h)`, "", `[a](Arch/New Note.md) [b](<Arch/New Note.md>) [c](Arch/New Note.md#h)`, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.newPath == "" {
+				tc.newPath = "Arch/New Note.md"
+			}
+			got, count := RewriteLinksInContent(tc.content, "docs/Old Note.md", tc.newPath)
+			assert.Equal(t, tc.want, got)
+			assert.Equal(t, tc.count, count)
+		})
+	}
+}
+
+func TestRewriteLinksInContent_BareMarkdownDestinations(t *testing.T) {
+	for _, tc := range []struct{ name, content, newPath, want string }{
+		{"title stays valid", `[x](old.md "T")`, "New Note.md", `[x](<New Note.md> "T")`},
+		{"title and anchor", `![x](old.md#h 'T')`, "New Note.md", `![x](<New Note.md#h> 'T')`},
+		{"title without spaces", `[x](old.md "T")`, "new.md", `[x](new.md "T")`},
+		{"encoded title", `[x](%6Fld.md "T")`, "New Note.md", `[x](New%20Note.md "T")`},
+		{"no title keeps bare spaces", `[x](old.md)`, "New Note.md", `[x](New Note.md)`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, count := RewriteLinksInContent(tc.content, "old.md", tc.newPath)
+			assert.Equal(t, tc.want, got)
+			assert.Equal(t, 1, count)
+		})
+	}
+	got, count := RewriteLinksInContent("[x](old_(1).md) [y](old_(1).md 'T')", "old_(1).md", "new_(2).md")
+	assert.Equal(t, "[x](new_(2).md) [y](new_(2).md 'T')", got)
+	assert.Equal(t, 2, count)
+}
+
+func TestRewriteLinksPreservingDisplay_AngleLinks(t *testing.T) {
+	content := `[[Old Note]] [[Old Note#A]] [x](<Old Note.md> "T") [y](<Old Note.md#A> "T")`
+
+	got, count := RewriteLinksPreservingDisplay(content, "Old Note", "New Note", true)
+	assert.Equal(t, `[[New Note|Old Note]] [[Old Note#A]] [x](<New Note.md> "T") [y](<Old Note.md#A> "T")`, got)
+	assert.Equal(t, 2, count)
+
+	got, count = RewriteLinksPreservingDisplay(content, "Old Note#A", "Old Note#B", true)
+	assert.Equal(t, `[[Old Note]] [[Old Note#B|Old Note#A]] [x](<Old Note.md> "T") [y](<Old Note.md#B> "T")`, got)
+	assert.Equal(t, 2, count)
+}

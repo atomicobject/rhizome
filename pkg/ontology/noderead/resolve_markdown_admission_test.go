@@ -2,6 +2,7 @@ package noderead
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/atomicobject/rhizome/internal/testkit"
@@ -85,5 +86,49 @@ func TestResolveMarkdownRejectsAuthoredURIAndDriveNormalization(t *testing.T) {
 				require.Empty(t, result.Diagnostics[0].Candidates)
 			})
 		}
+	}
+}
+
+func TestResolveMarkdownAngleDestinations(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	vault, store, schema := buildFixture(t, `type ProductSpec @node(paths: ["specs/*.md"]) { summary: String }`, "# Product\n")
+	writeFixtureNote(t, vault.Path, "specs/my product.md", "# Mine\n\n## sec\n\nBody\n")
+	writeFixtureNote(t, vault.Path, "specs/plan (draft).md", "# Plan\n")
+	_, err := ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vault, &obsidian.Note{}, store)
+	require.NoError(t, err)
+	service := NewService(vault, &obsidian.Note{}, store, schema)
+	for _, tc := range []struct{ input, source, path, fragment string }{
+		{`[label](<specs/my product.md#sec> "Title")`, "Source.md", "specs/my product.md", "sec"},
+		{`[label](<../specs/my product.md#sec> (Title))`, "Notes/Source.md", "specs/my product.md", "sec"},
+		{`![label](<specs/my product.md>)`, "Source.md", "specs/my product.md", ""},
+		{`[a \[b\]](<specs/plan (draft).md>)`, "Source.md", "specs/plan (draft).md", ""},
+		{`[label](specs/product.md 'Title')`, "Source.md", "specs/product.md", ""},
+		{`[label](specs/my product.md#sec)`, "Source.md", "specs/my product.md", "sec"},
+		{`[label](<https://example.test/specs/product.md>)`, "Source.md", "", ""},
+		{`[label](<https%3A//example.test/specs/product.md> "Title")`, "Source.md", "", ""},
+		{`[label](<mailto:product>)`, "Source.md", "", ""},
+		{`[label](<//example.test/specs/product.md>)`, "Source.md", "", ""},
+		{`[label](<../specs/product.md>)`, "Source.md", "", ""},
+		{`[label](<specs/product.md>"Title")`, "Source.md", "", ""},
+		{`[label](<product.md)`, "Source.md", "", ""},
+	} {
+		t.Run(tc.source+"/"+tc.input, func(t *testing.T) {
+			result, err := service.NewScope(ScopeOptions{}).Resolve(ctx, ResolveRequest{FromPath: tc.source, Targets: []NodeTarget{{Input: tc.input}}})
+			require.NoError(t, err)
+			if tc.path == "" {
+				require.Empty(t, result.Resolved)
+				require.Len(t, result.Diagnostics, 1)
+				require.Equal(t, "target_unresolved", result.Diagnostics[0].Code)
+				require.Empty(t, result.Diagnostics[0].Candidates)
+				return
+			}
+			require.Empty(t, result.Diagnostics)
+			require.Len(t, result.Resolved, 1)
+			require.Equal(t, tc.path, result.Resolved[0].Ref.NotePath)
+			// Section refs append a generated suffix to the authored heading.
+			heading, _, _ := strings.Cut(result.Resolved[0].Ref.Fragment, "-")
+			require.Equal(t, tc.fragment, heading)
+		})
 	}
 }

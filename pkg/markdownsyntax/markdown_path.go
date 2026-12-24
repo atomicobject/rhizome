@@ -27,8 +27,26 @@ func EncodeMarkdownPath(path string) string {
 }
 
 // SplitMarkdownTarget separates the authored fragment before URL decoding, so
-// an encoded hash in the filename cannot become a fragment delimiter.
+// an encoded hash in the filename cannot become a fragment delimiter. It also
+// accepts a complete angle destination with an optional title, as authored
+// between a link's parentheses; anything else stays literal.
 func SplitMarkdownTarget(target string) (path, fragment string) {
-	path, fragment, _ = strings.Cut(target, "#")
+	path, fragment, _ = strings.Cut(unwrapAngleDestination(target), "#")
 	return DecodeMarkdownPath(path), DecodeMarkdownPath(fragment)
+}
+
+func unwrapAngleDestination(target string) string {
+	start := skipMarkdownSpace(target, 0)
+	if start == len(target) || target[start] != '<' {
+		return target
+	}
+	// The parser reads up to a link's closing parenthesis, so supply one.
+	destination, ok := parseAngleMarkdownDestination(target+")", start)
+	if !ok || destination.outerClose != len(target) {
+		return target
+	}
+	if inner := target[destination.targetStart:destination.targetEnd]; strings.TrimSpace(inner) != "" {
+		return inner
+	}
+	return target
 }

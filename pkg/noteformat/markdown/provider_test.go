@@ -155,12 +155,27 @@ func TestProjectLinkSyntaxParity(t *testing.T) {
 		{noteformat.LinkResolutionNoteReference, "heading", "note#heading", "note", "heading"},
 		{noteformat.LinkResolutionNoteReference, "heading", "#same", "", "same"},
 		{noteformat.LinkResolutionRelativePath, "basic", "docs/one.md", "docs/one.md", ""},
-		{noteformat.LinkResolutionRelativePath, "heading", `<Folder/My Spec.md#details> "Readable title"`, "Folder/My Spec.md", "details"},
+		{noteformat.LinkResolutionRelativePath, "heading", "Folder/My Spec.md#details", "Folder/My Spec.md", "details"},
 	}
 	for index, expected := range want {
 		link := got[index]
 		if link.Resolution != expected.resolution || link.Subtype != expected.subtype || link.ResolverInput != expected.input || link.Path != expected.path || link.Fragment != expected.fragment {
 			t.Fatalf("link %d = %#v, want resolution=%q subtype=%q input=%q path=%q fragment=%q", index, link, expected.resolution, expected.subtype, expected.input, expected.path, expected.fragment)
+		}
+	}
+
+	angle := got[6]
+	for name, authored := range map[string]struct {
+		got  noteformat.SourceRange
+		want string
+	}{
+		"raw":      {angle.RawRange, `[angle](<Folder/My Spec.md#details> "Readable title")`},
+		"target":   {angle.TargetRange, "Folder/My Spec.md#details"},
+		"path":     {angle.PathRange.Range, "Folder/My Spec.md"},
+		"fragment": {angle.FragmentRange.Range, "details"},
+	} {
+		if text := content[authored.got.StartByte:authored.got.EndByte]; text != authored.want {
+			t.Fatalf("angle %s range = %q, want %q", name, text, authored.want)
 		}
 	}
 }

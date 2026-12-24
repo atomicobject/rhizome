@@ -47,6 +47,21 @@ func TestResolveMdLinkTarget_CanonicalURLPaths(t *testing.T) {
 		{name: "confined extensionless parent path", target: "../Other/Only", from: "Notes/Source.md", path: "Other/Only.md", ok: true},
 		{name: "missing explicit HTML", target: "Report.html"},
 		{name: "ambiguous basename", target: "Duplicate"},
+		{name: "angle spaces", target: "<Archive/Budget USD.md>", path: "Archive/Budget USD.md", ok: true},
+		{name: "angle relative heading and title", target: `<../Archive/Budget USD.md#Part One> "Budget"`, from: "Reviewed/Final.md", path: "Archive/Budget USD.md", fragment: "Part One", ok: true},
+		{name: "angle block", target: "<Archive/Budget USD.md#^b1> 'T'", path: "Archive/Budget USD.md", fragment: "^b1", ok: true},
+		{name: "angle encoded hash before fragment", target: "<Archive/Budget%23USD.md#h> (T)", path: "Archive/Budget#USD.md", fragment: "h", ok: true},
+		{name: "angle same note", target: "<#Part One>", from: "Report.md", path: "Report.md", fragment: "Part One", ok: true},
+		{name: "angle URL", target: "<https://example.test/Reviewed/Final.md>"},
+		{name: "angle mail", target: "<mailto:Final>"},
+		{name: "angle protocol relative", target: "<//example.test/Reviewed/Final.md>"},
+		{name: "angle drive", target: "<C:/Reviewed/Final.md>"},
+		{name: "angle parent escape", target: "<../Other/Only.md>"},
+		{name: "angle encoded parent escape", target: "<%2e%2e/Other/Only.md> 'T'"},
+		{name: "unterminated angle", target: "<Report.md"},
+		{name: "angle with trailing text", target: "<Report.md> junk"},
+		{name: "angle with attached title", target: `<Report.md>"T"`},
+		{name: "empty angle", target: "<>", from: "Report.md"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, ok := cache.ResolveMdLinkTarget(tc.target, tc.from)

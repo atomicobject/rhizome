@@ -38,7 +38,7 @@ func TestIndexerEnsureIndexedPublishesCurrentProviderProvenance(t *testing.T) {
 	require.Equal(t, semdb.NoteProjectionStatusCurrent, row.Projection.Status)
 	require.Equal(t, row.ContentHash, row.Projection.SourceContentHash)
 	require.Equal(t, "markdown-provider-v1", row.Projection.ProviderVersion)
-	require.Equal(t, "markdown-projection-v9", row.Projection.ProjectionVersion)
+	require.Equal(t, "markdown-projection-v10", row.Projection.ProjectionVersion)
 }
 
 func TestIndexerProviderVersionChangeReprojectsWithoutRawHashChange(t *testing.T) {
@@ -232,7 +232,7 @@ func TestLinkLookupPathUsesDecodedRelativeMarkdownPath(t *testing.T) {
 	t.Parallel()
 	link := noteformat.UnresolvedAuthoredLinkFact{
 		Resolution:    noteformat.LinkResolutionRelativePath,
-		ResolverInput: `<Folder/My Spec.md#details> "Readable title"`,
+		ResolverInput: "Folder/My Spec.md#details",
 		Path:          "Folder/My Spec.md",
 		Fragment:      "details",
 	}

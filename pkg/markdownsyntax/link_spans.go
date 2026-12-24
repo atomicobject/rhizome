@@ -88,7 +88,6 @@ func (s *sealHasher) writeStructuredLink(link StructuredLink) {
 	s.writeSpan(link.PathSpan)
 	s.writeSpan(link.FragmentSpan)
 	s.writeSpan(link.DisplaySpan)
-	s.writeString(link.markdownBody)
 	s.writeInt(link.scanIndex)
 	s.writeInt(link.scanCount)
 }
@@ -160,22 +159,16 @@ type StructuredLink struct {
 	FragmentSpan Span
 	DisplaySpan  Span
 
-	markdownBody string
-	sourceSeal   string
-	scanIndex    int
-	scanCount    int
+	sourceSeal string
+	scanIndex  int
+	scanCount  int
 }
 
-// ResolverInput returns exactly the value legacy shared link resolution used
-// for this scanned link. Markdown preserves its authored parenthesized body
-// for compatibility (including angle destinations and titles); wikilinks use
-// their decoded target. It performs no resolution or vault access.
+// ResolverInput returns the authored target that shared link resolution takes
+// for this scanned link, without the angle brackets or title of a Markdown
+// destination. It performs no resolution or vault access.
 func (link StructuredLink) ResolverInput() string {
-	input := link.Target
-	if link.Kind == StructuredLinkMarkdown && link.markdownBody != "" {
-		input = link.markdownBody
-	}
-	return filepath.ToSlash(input)
+	return filepath.ToSlash(link.Target)
 }
 
 // ScanStructuredLinks discovers internal links in source order. It skips

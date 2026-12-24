@@ -5,8 +5,6 @@ import "strings"
 type markdownDestination struct {
 	targetStart int
 	targetEnd   int
-	bodyStart   int
-	bodyEnd     int
 	outerClose  int
 }
 
@@ -50,7 +48,7 @@ func scanStructuredMarkdownLinks(content string, options MdLinkOptions, excluded
 
 		targetSpan := linkSpan(destination.targetStart, destination.targetEnd)
 		target := targetSpan.Text(content)
-		if target == "" || isExternalStructuredTarget(target) {
+		if strings.TrimSpace(target) == "" || isExternalStructuredTarget(target) {
 			continue
 		}
 		if embed && options.SkipEmbeds {
@@ -64,16 +62,14 @@ func scanStructuredMarkdownLinks(content string, options MdLinkOptions, excluded
 		if embed {
 			rawStart--
 		}
-		link := structuredLink(
+		links = append(links, structuredLink(
 			content,
 			StructuredLinkMarkdown,
 			embed,
 			linkSpan(rawStart, destination.outerClose+1),
 			targetSpan,
 			linkSpan(idx+1, closeIdx),
-		)
-		link.markdownBody = content[destination.bodyStart:destination.bodyEnd]
-		links = append(links, link)
+		))
 	}
 	return links
 }
@@ -121,25 +117,25 @@ func markdownLabelClose(content string, open int) (int, bool) {
 }
 
 func parseMarkdownDestination(content string, openParen int) (markdownDestination, bool) {
-	bodyStart := openParen + 1
-	start := skipMarkdownSpace(content, bodyStart)
+	start := skipMarkdownSpace(content, openParen+1)
 	if start >= len(content) {
 		return markdownDestination{}, false
 	}
 
 	if content[start] == '<' {
-		return parseAngleMarkdownDestination(content, bodyStart, start)
+		return parseAngleMarkdownDestination(content, start)
 	}
-	return parseBareMarkdownDestination(content, bodyStart, start)
+	return parseBareMarkdownDestination(content, start)
 }
 
-func parseAngleMarkdownDestination(content string, bodyStart, angleStart int) (markdownDestination, bool) {
+func parseAngleMarkdownDestination(content string, angleStart int) (markdownDestination, bool) {
 	for i := angleStart + 1; i < len(content); i++ {
-		if content[i] == '\\' && i+1 < len(content) {
+		// A backslash cannot carry the destination onto the next line.
+		if content[i] == '\\' && i+1 < len(content) && content[i+1] != '\n' && content[i+1] != '\r' {
 			i++
 			continue
 		}
-		if content[i] == '\n' || content[i] == '<' {
+		if content[i] == '\n' || content[i] == '\r' || content[i] == '<' {
 			return markdownDestination{}, false
 		}
 		if content[i] != '>' {
@@ -152,15 +148,13 @@ func parseAngleMarkdownDestination(content string, bodyStart, angleStart int) (m
 		return markdownDestination{
 			targetStart: angleStart + 1,
 			targetEnd:   i,
-			bodyStart:   bodyStart,
-			bodyEnd:     outerClose,
 			outerClose:  outerClose,
 		}, true
 	}
 	return markdownDestination{}, false
 }
 
-func parseBareMarkdownDestination(content string, bodyStart, start int) (markdownDestination, bool) {
+func parseBareMarkdownDestination(content string, start int) (markdownDestination, bool) {
 	depth := 0
 	for i := start; i < len(content); i++ {
 		if content[i] == '\\' && i+1 < len(content) {
@@ -175,8 +169,6 @@ func parseBareMarkdownDestination(content string, bodyStart, start int) (markdow
 				return markdownDestination{
 					targetStart: start,
 					targetEnd:   i,
-					bodyStart:   bodyStart,
-					bodyEnd:     i,
 					outerClose:  i,
 				}, true
 			}
@@ -190,8 +182,6 @@ func parseBareMarkdownDestination(content string, bodyStart, start int) (markdow
 				return markdownDestination{
 					targetStart: start,
 					targetEnd:   i,
-					bodyStart:   bodyStart,
-					bodyEnd:     outerClose,
 					outerClose:  outerClose,
 				}, true
 			}
@@ -207,6 +197,9 @@ func markdownTitleAndClose(content string, start int) (int, bool) {
 	}
 	if content[i] == ')' {
 		return i, true
+	}
+	if i == start {
+		return 0, false // CommonMark requires whitespace before a title.
 	}
 
 	open := content[i]

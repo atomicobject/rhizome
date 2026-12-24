@@ -108,7 +108,13 @@ func TestExtractMdLinks(t *testing.T) {
 			name:     "link with title attribute",
 			content:  `Check [link](path.md "title") out.`,
 			options:  markdownsyntax.DefaultMdLinkOptions,
-			expected: []string{`path.md "title"`}, // Title is part of the path in simple parsing
+			expected: []string{"path.md"},
+		},
+		{
+			name:     "angle-wrapped links",
+			content:  `See [a](<My Note.md>), [b](<sub dir/My Note.md#Part One> "title") and [c](<https://example.com/a b>).`,
+			options:  markdownsyntax.DefaultMdLinkOptions,
+			expected: []string{"My Note.md", "sub dir/My Note.md#Part One"},
 		},
 	}
 
@@ -125,6 +131,7 @@ func TestResolveMdLink(t *testing.T) {
 		"notes/one.md",
 		"notes/two.md",
 		"docs/readme.md",
+		"docs/My Guide.md",
 		"root.md",
 	}
 	cache := BuildNotePathCache(allNotes)
@@ -170,6 +177,13 @@ func TestResolveMdLink(t *testing.T) {
 			fromNote:   "notes/one.md",
 			wantPath:   "",
 			wantExists: false,
+		},
+		{
+			name:       "authored angle body with anchor and title",
+			link:       `<../docs/My Guide.md#Part One> "Guide"`,
+			fromNote:   "notes/one.md",
+			wantPath:   "docs/My Guide.md",
+			wantExists: true,
 		},
 	}
 

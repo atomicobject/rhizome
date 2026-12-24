@@ -92,8 +92,8 @@ func unwrapResolveTarget(input string) string {
 		}
 		return strings.TrimSpace(input)
 	}
-	if match := markdownLinkTargetPattern.FindStringSubmatch(input); len(match) == 2 {
-		return strings.TrimSpace(match[1])
+	if target, ok := markdownLinkTarget(input); ok {
+		return target
 	}
 	if target := unwrapResolveTargetURL(input); target != "" {
 		return target
@@ -120,8 +120,25 @@ func unwrapResolveTargetURL(input string) string {
 	return ""
 }
 
+// markdownLinkTarget returns the destination of an input that is one complete
+// Markdown link. External and malformed links fall back to the loose pattern so
+// they still report as unresolved links rather than as plain note names.
+func markdownLinkTarget(input string) (string, bool) {
+	input = strings.TrimSpace(input)
+	for _, link := range markdownsyntax.ScanStructuredLinks(input) {
+		if link.Kind == markdownsyntax.StructuredLinkMarkdown && link.RawSpan.Text(input) == input {
+			return link.Target, true
+		}
+	}
+	if match := markdownLinkTargetPattern.FindStringSubmatch(input); len(match) == 2 {
+		return strings.TrimSpace(match[1]), true
+	}
+	return "", false
+}
+
 func isLikelyMarkdownLink(input string) bool {
-	return markdownLinkTargetPattern.MatchString(strings.TrimSpace(input))
+	_, ok := markdownLinkTarget(input)
+	return ok
 }
 
 func isWikilink(input string) bool {
