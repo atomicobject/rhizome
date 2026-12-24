@@ -228,6 +228,9 @@ func applyRewriteEdits(content string, edits []rewriteEdit) (string, int) {
 }
 
 func bareDestinationNeedsAngles(target string) bool {
+	if strings.ContainsAny(target, " \t\n\r") {
+		return true
+	}
 	probe := "[x](" + target + ` "T")`
 	links := markdownsyntax.ScanStructuredLinks(probe)
 	return len(links) != 1 || links[0].Kind != markdownsyntax.StructuredLinkMarkdown || links[0].Target != target

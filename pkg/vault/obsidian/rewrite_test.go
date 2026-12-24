@@ -255,6 +255,7 @@ func TestRewriteLinksInContent_BareMarkdownDestinations(t *testing.T) {
 		{"title stays valid", `[x](old.md "T")`, "New Note.md", `[x](<New Note.md> "T")`},
 		{"title unbalanced open paren", `[x](old.md "T")`, "new(1.md", `[x](<new(1.md> "T")`},
 		{"title unbalanced close paren", `[x](old.md "T")`, "new)1.md", `[x](<new)1.md> "T")`},
+		{"title spaces inside parens", `[x](old.md "T")`, "Plan(final copy).md", `[x](<Plan(final copy).md> "T")`},
 		{"title and anchor", `![x](old.md#h 'T')`, "New Note.md", `![x](<New Note.md#h> 'T')`},
 		{"title without spaces", `[x](old.md "T")`, "new.md", `[x](new.md "T")`},
 		{"encoded title", `[x](%6Fld.md "T")`, "New Note.md", `[x](New%20Note.md "T")`},
