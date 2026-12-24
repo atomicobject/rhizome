@@ -309,11 +309,11 @@ func ensureDocScoresWithEntries(ctx context.Context, noteMetadata notemeta.Index
 		return nil
 	}
 
-	sections, err := store.IntelDocSections(ctx)
+	hasSections, err := store.HasIntelDocSections(ctx)
 	if err != nil {
 		return err
 	}
-	if len(sections) == 0 {
+	if !hasSections {
 		noteSvc := codeanchor.NewServiceWithOptions(
 			store,
 			nil,

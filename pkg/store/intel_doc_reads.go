@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
-	"github.com/atomicobject/rhizome/pkg/anchors"
+	"database/sql"
+	"errors"
 	"strings"
+
+	"github.com/atomicobject/rhizome/pkg/anchors"
 )
 
 // IntelDocSections returns all stored intel doc sections.
@@ -52,13 +55,18 @@ func (s *Store) IntelDocSectionMetas(ctx context.Context) ([]codeanchor.IntelDoc
 	return sections, rows.Err()
 }
 
-// IntelNotePaths returns distinct note paths that have indexed doc sections.
-func (s *Store) IntelNotePaths(ctx context.Context) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `
+const (
+	intelNotePathsSQL = `
 		SELECT DISTINCT path
 		FROM intel_doc_sections
 		ORDER BY path
-	`)
+	`
+	hasIntelDocSectionsSQL = `SELECT 1 FROM intel_doc_sections LIMIT 1`
+)
+
+// IntelNotePaths returns distinct note paths that have indexed doc sections.
+func (s *Store) IntelNotePaths(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, intelNotePathsSQL)
 	if err != nil {
 		return nil, err
 	}
@@ -76,6 +84,19 @@ func (s *Store) IntelNotePaths(ctx context.Context) ([]string, error) {
 		out = append(out, path)
 	}
 	return out, rows.Err()
+}
+
+// HasIntelDocSections reports whether at least one indexed doc section exists.
+func (s *Store) HasIntelDocSections(ctx context.Context) (bool, error) {
+	var exists int
+	err := s.db.QueryRowContext(ctx, hasIntelDocSectionsSQL).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // IntelNoteMtimes returns stored note mtimes (unix seconds) per indexed note path.

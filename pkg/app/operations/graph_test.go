@@ -3,17 +3,23 @@ package operations
 import (
 	"context"
 	"github.com/atomicobject/rhizome/internal/testkit"
+	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	vaultgraph "github.com/atomicobject/rhizome/pkg/graph"
+	graphindex "github.com/atomicobject/rhizome/pkg/graph/index"
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/sqliteutil"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
+	"github.com/mattn/go-sqlite3"
 	"github.com/stretchr/testify/require"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -291,4 +297,107 @@ func seedGraphMetadataStore(t *testing.T, root string, note obsidian.NoteReader)
 	_, err = testkit.NoteMetadataIndexer(t).EnsureIndexed(context.Background(), obsidian.VaultDefinition{Name: "vault", Path: root, Links: obsidian.LinkTypeBoth}, note, store)
 	require.NoError(t, err)
 	return store
+}
+
+func TestEnsureDocScoresDoesNotReadSectionBodiesWhenSectionsExist(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	root := t.TempDir()
+	note := &memoryNoteReader{
+		entries: []testNoteEntry{
+			{Path: "alpha.md", Content: "# Alpha\n\n[[beta]]\n", ModTime: time.Unix(10, 0)},
+			{Path: "beta.md", Content: "# Beta\n\nBody.\n", ModTime: time.Unix(11, 0)},
+		},
+	}
+	store := seedGraphMetadataStore(t, root, note)
+	t.Cleanup(func() { _ = store.Close() })
+
+	largeBody := strings.Repeat("x", 16*1024)
+	require.NoError(t, store.ReplaceIntelDocSections(ctx, "alpha.md", []codeanchor.IntelDocSection{{
+		SectionID: "alpha.md#s0", Path: "alpha.md", Title: "Alpha", Level: 1,
+		StartByte: 0, EndByte: int64(len(largeBody)), Content: largeBody, Fingerprint: "fp-a", UpdatedAt: 10,
+	}}, nil, nil))
+	require.NoError(t, store.ReplaceIntelDocSections(ctx, "beta.md", []codeanchor.IntelDocSection{{
+		SectionID: "beta.md#s0", Path: "beta.md", Title: "Beta", Level: 1,
+		StartByte: 0, EndByte: int64(len(largeBody)), Content: largeBody, Fingerprint: "fp-b", UpdatedAt: 11,
+	}}, nil, nil))
+
+	store.DB().SetMaxOpenConns(1)
+	conn, err := store.DB().Conn(ctx)
+	require.NoError(t, err)
+	var (
+		mu       sync.Mutex
+		readCols = map[string]struct{}{}
+	)
+	require.NoError(t, conn.Raw(func(driverConn any) error {
+		sc, ok := driverConn.(*sqlite3.SQLiteConn)
+		require.True(t, ok)
+		sc.RegisterAuthorizer(func(action int, arg1, arg2, _ string) int {
+			if action == sqlite3.SQLITE_READ && strings.EqualFold(arg1, "intel_doc_sections") && arg2 != "" {
+				mu.Lock()
+				readCols[strings.ToLower(arg2)] = struct{}{}
+				mu.Unlock()
+			}
+			return sqlite3.SQLITE_OK
+		})
+		return nil
+	}))
+	require.NoError(t, conn.Close())
+	t.Cleanup(func() {
+		if c, err := store.DB().Conn(context.Background()); err == nil {
+			_ = c.Raw(func(driverConn any) error {
+				if sc, ok := driverConn.(*sqlite3.SQLiteConn); ok {
+					sc.RegisterAuthorizer(nil)
+				}
+				return nil
+			})
+			_ = c.Close()
+		}
+	})
+
+	vaultDef := obsidian.VaultDefinition{Name: "vault", Path: root, Links: obsidian.LinkTypeBoth}
+	require.NoError(t, EnsureDocScores(ctx, testkit.NoteMetadataIndexer(t), vaultDef, note, store, graphindex.DocScoresOptions{
+		WikilinkOptions: markdownsyntax.DefaultWikilinkOptions,
+		VaultRoot:       root,
+	}))
+
+	mu.Lock()
+	cols := make([]string, 0, len(readCols))
+	for c := range readCols {
+		cols = append(cols, c)
+	}
+	mu.Unlock()
+	sort.Strings(cols)
+	require.Contains(t, cols, "path", "authorizer must observe intel_doc_sections.path read")
+	for _, col := range cols {
+		require.True(t, slices.Contains([]string{"id", "path"}, col),
+			"EnsureDocScores read disallowed intel_doc_sections column %q (all read columns: %v)", col, cols)
+	}
+
+	scores, err := store.GraphDocScoresByPaths(ctx, []string{"alpha.md", "beta.md"})
+	require.NoError(t, err)
+	require.Contains(t, scores, "alpha.md")
+	require.Contains(t, scores, "beta.md")
+	require.Equal(t, 1, scores["alpha.md"].Outbound)
+	require.Equal(t, 1, scores["beta.md"].Inbound)
+
+	// When intel_doc_sections is empty, EnsureDocScores ingests entries before computing scores.
+	emptyRoot := t.TempDir()
+	emptyStore := seedGraphMetadataStore(t, emptyRoot, note)
+	t.Cleanup(func() { _ = emptyStore.Close() })
+	has, err := emptyStore.HasIntelDocSections(ctx)
+	require.NoError(t, err)
+	require.False(t, has)
+	emptyVaultDef := obsidian.VaultDefinition{Name: "vault", Path: emptyRoot, Links: obsidian.LinkTypeBoth}
+	require.NoError(t, EnsureDocScores(ctx, testkit.NoteMetadataIndexer(t), emptyVaultDef, note, emptyStore, graphindex.DocScoresOptions{
+		WikilinkOptions: markdownsyntax.DefaultWikilinkOptions,
+		VaultRoot:       emptyRoot,
+	}))
+	has, err = emptyStore.HasIntelDocSections(ctx)
+	require.NoError(t, err)
+	require.True(t, has)
+	emptyScores, err := emptyStore.GraphDocScoresByPaths(ctx, []string{"alpha.md", "beta.md"})
+	require.NoError(t, err)
+	require.Contains(t, emptyScores, "alpha.md")
+	require.Contains(t, emptyScores, "beta.md")
 }
