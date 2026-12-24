@@ -376,6 +376,9 @@ func FilesTool(config Config) func(context.Context, mcp.CallToolRequest) (*mcp.C
 			Files:     make([]FileEntry, 0, len(pageOrder)),
 		}
 
+		explicit, unmatched := filesInputCoverage(inputs, parsedInputs, order)
+		response.UnmatchedInputIndexes = unmatched
+
 		vaultPath := config.VaultPath
 
 		remainingBudget := -1
@@ -411,13 +414,21 @@ func FilesTool(config Config) func(context.Context, mcp.CallToolRequest) (*mcp.C
 
 			switch fileType {
 			case fileTypeNote:
+				var metadataHash string
 				if isPrimaryAuthoringPath {
+					if explicit[file] {
+						entry.MetadataStatus = "unavailable"
+					}
 					info, err := actions.GetFileInfo(config.Vault, note, file)
 					if err != nil {
 						if config.Debug {
 							log.Printf("Unable to get info for %s: %v", file, err)
 						}
 					} else {
+						if explicit[file] {
+							entry.MetadataStatus = "unverified"
+							metadataHash = info.ContentHash
+						}
 						entry.Tags = info.Tags
 
 						if info.Frontmatter != nil {
@@ -453,13 +464,23 @@ func FilesTool(config Config) func(context.Context, mcp.CallToolRequest) (*mcp.C
 							candidate = contextpack.TrimToBudget(candidate, entryBudget)
 							truncated = len(candidate) < len(content)
 						}
+						var fp string
+						if metadataHash != "" {
+							fp = fingerprintText(content)
+							entry.MetadataStatus = "differs_from_live"
+							if fp == metadataHash {
+								entry.MetadataStatus = "matches_live"
+							}
+						}
 						if candidate == "" {
 							if len(content) > 0 && entryBudget >= 0 {
 								entry.ContentOmittedReason = contentOmittedBudget
 							}
 						} else {
 							key := "note:" + string(paths.NormalizeNotePath(file))
-							fp := fingerprintText(candidate)
+							if fp == "" || truncated {
+								fp = fingerprintText(candidate)
+							}
 							if useDedupe {
 								if tracker.Allow(key, fp) {
 									entry.Content = candidate
@@ -586,6 +607,7 @@ func FilesTool(config Config) func(context.Context, mcp.CallToolRequest) (*mcp.C
 			}
 		}
 
+		response.Warnings = filesEvidenceWarnings(response)
 		nextOffset := offset + len(response.Files)
 		response.Returned = len(response.Files)
 		response.Count = response.Returned

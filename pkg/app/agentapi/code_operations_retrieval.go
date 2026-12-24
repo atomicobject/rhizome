@@ -27,7 +27,7 @@ func codeFilesDescriptor() ToolDescriptor {
 		"maxDepth":          {Description: "Additional graph traversal depth around selected files, not a filesystem recursion limit. Zero disables graph expansion.", Default: 0, HasDefault: true},
 		"includeBacklinks":  {Description: "Include incoming-link metadata for returned files.", Default: false, HasDefault: true},
 		"dedupe":            {Description: "Deduplicate full content delivered to JavaScript, before script projection. Use false for a targeted reread when the model needs previously omitted evidence.", Default: true, HasDefault: true},
-	}, "Use inputs for a first page or only continuationToken for later pages; the token carries the original paging and content settings.")
+	}, "Use inputs for a first page or only continuationToken for later pages. For plain paths, unmatchedInputIndexes lists zero-based inputs with no visible match across pages. This cannot establish absence. Note content is live. Trust projected tags and frontmatter for that content only when metadataStatus is matches_live. differs_from_live signals a different source version, unverified means no comparison and unavailable means no usable metadata.")
 }
 
 func codeFileContextDescriptor() ToolDescriptor {

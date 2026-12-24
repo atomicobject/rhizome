@@ -445,3 +445,17 @@ func TestAgentCodeExecuteSpillsLargeResultsFromCLI(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(stdout), &result))
 	require.Contains(t, string(result.Result), strings.Repeat("x", 10000))
 }
+
+func TestAgentCodeSpillPreservesExplicitFileGaps(t *testing.T) {
+	value := map[string]any{"payload": map[string]any{
+		"unmatchedInputIndexes": []int{1, 3},
+		"files": []any{map[string]any{
+			"path": "a.md", "content": strings.Repeat("text", 2000), "metadataStatus": "differs_from_live",
+		}},
+	}}
+	envelope := spill(t, spillTestResult(t, value), t.TempDir(), spillDefaults)
+	omissions, err := json.Marshal(envelope.Preserved["fileOmissions"])
+	require.NoError(t, err)
+	require.Contains(t, string(omissions), `"unmatchedInputIndexes":[1,3]`)
+	require.Contains(t, string(omissions), `"metadataStatus":"differs_from_live"`)
+}

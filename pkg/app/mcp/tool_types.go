@@ -13,6 +13,7 @@ import (
 )
 
 type FileEntry struct {
+	MetadataStatus       string                 `json:"metadataStatus,omitempty"`
 	Path                 string                 `json:"path"`
 	AbsolutePath         string                 `json:"absolutePath,omitempty"`
 	FileType             string                 `json:"fileType,omitempty"`
@@ -27,16 +28,18 @@ type FileEntry struct {
 
 // FilesResponse wraps the full files response
 type FilesResponse struct {
-	SessionID         string      `json:"sessionId,omitempty"`
-	DedupeHits        int         `json:"dedupeHits,omitempty"`
-	Vault             string      `json:"vault"`
-	Offset            int         `json:"offset,omitempty"`
-	Returned          int         `json:"returned,omitempty"`
-	Total             int         `json:"total,omitempty"`
-	Count             int         `json:"count"`
-	Remaining         int         `json:"remaining,omitempty"`
-	ContinuationToken string      `json:"continuationToken,omitempty"`
-	Files             []FileEntry `json:"files"`
+	Warnings              []actions.IndexedContextWarning `json:"warnings,omitempty"`
+	UnmatchedInputIndexes []int                           `json:"unmatchedInputIndexes,omitempty"`
+	SessionID             string                          `json:"sessionId,omitempty"`
+	DedupeHits            int                             `json:"dedupeHits,omitempty"`
+	Vault                 string                          `json:"vault"`
+	Offset                int                             `json:"offset,omitempty"`
+	Returned              int                             `json:"returned,omitempty"`
+	Total                 int                             `json:"total,omitempty"`
+	Count                 int                             `json:"count"`
+	Remaining             int                             `json:"remaining,omitempty"`
+	ContinuationToken     string                          `json:"continuationToken,omitempty"`
+	Files                 []FileEntry                     `json:"files"`
 	// Text is populated when includeContent="compress" is used.
 	// When set, Files will have empty content and this field contains
 	// the LLM-compressed summary of all file contents.

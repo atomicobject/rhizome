@@ -22,6 +22,7 @@ type NoteFacts struct {
 // consumers. Format and search regions stay authoritative to the source
 // snapshot: consumers must not infer syntax from the path or content.
 type NoteFact struct {
+	ContentHash   string
 	Format        noteformat.FormatID
 	Frontmatter   map[string]any
 	InlineProps   map[string][]string
@@ -59,6 +60,7 @@ func NewNoteFacts(sources []notemeta.NoteSourceSnapshot) NoteFacts {
 		}
 		set.byPath[path] = NoteFact{
 			Format:        source.Format,
+			ContentHash:   source.ContentHash,
 			Frontmatter:   cloneFactsMap(source.Frontmatter),
 			InlineProps:   cloneFactsInline(source.InlineProps),
 			Tags:          append([]string(nil), source.Tags...),
@@ -81,6 +83,7 @@ func (f NoteFacts) LookupFact(path string) (NoteFact, bool) {
 	}
 	return NoteFact{
 		Format:        entry.Format,
+		ContentHash:   entry.ContentHash,
 		Frontmatter:   cloneFactsMap(entry.Frontmatter),
 		InlineProps:   cloneFactsInline(entry.InlineProps),
 		Tags:          append([]string(nil), entry.Tags...),
