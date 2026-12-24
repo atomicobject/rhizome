@@ -107,7 +107,7 @@ With Agentic Engineering, edit `docs/engineering/` with your team's test command
 | Browse and edit an existing AO KB's knowledge | [AO KB knowledge](pkg/app/cli/init/templates/starters/ao-kb/repo/docs/reference/guides/ao-kb.md) |
 | Compare workflows | [Choosing a starter](docs/reference/guides/choosing-your-starter.md) |
 | Understand retrieval and links between notes and code | [How Rhizome works](docs/reference/guides/how-rhizome-works.md) |
-| Use `rzm` from a terminal or script, or install without the app | [Command-line reference](docs/reference/guides/command-line.md) |
+| Use `rzm` from a terminal or script, or install without the app (`rzm agent files --include-backlinks` reads indexed referrers' live contents; links added in previously unrelated notes appear after reindexing, and raw Markdown syntax in `.html` notes is skipped when indexed) | [Command-line reference](docs/reference/guides/command-line.md) |
 | Run composed JavaScript against a vault with `rzm agent code execute` (results over `--max-stdout-bytes`, default 6,144, spill to `.rhizome/state/code-execute/` with a bounded stdout summary; use `--inline` or `--output-file <path>` to override) | [Managed agent code execution](docs/specs/technical/managed-agent-code-execution.md) |
 | Add note include patterns from a module script with `rzm config add-note-includes` | [Modules, actions, and views](docs/reference/guides/command-line.md#modules-actions-and-views) |
 | Diagnose slow indexing, runtime failures, or workspace stalls | [Operational diagnostics](docs/reference/guides/diagnostics.md) |

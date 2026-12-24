@@ -237,6 +237,7 @@ Module scripts that compute which sources indexing needs append them with `rzm c
 
 Agents normally reach these through the installed skills; they are listed here for scripting and debugging.
 
+- `rzm agent files --include-backlinks` uses the ready index to find referring notes and reads those referrers' live contents (re-checking ignore rules, edits, deletions, and suppression tags). New links added in previously unrelated or unindexed notes appear after reindexing, and raw Markdown/wikilink syntax inside `.html` notes is skipped when using the index. Without a ready index it falls back to a live vault scan without creating `.rhizome/db.sqlite`.
 - `rzm agent ontology-query-schema --type Effort --depth 1` reports a type's query fields and related types in one call, or `rzm.ontologyQuerySchema({type: "Effort", depth: 1})` in code mode. `--types` selects several types.
 - `rzm agent code execute --session-id <id> --input '{"path": "Projects/Atlas.md"}' < script.js` runs a code-mode script, which reads the JSON value as `input`. `--input-file <path>` reads it from a file instead. Skills can ship such scripts to gather their context in one step.
 - `rzm agent view run --omit-capabilities` reads a view's rows without its field capability catalog.
