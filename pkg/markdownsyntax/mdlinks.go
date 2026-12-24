@@ -48,11 +48,7 @@ func scanMdLinks(content string, options MdLinkOptions) []MdLink {
 	spans := scanStructuredMarkdownLinks(content, options, ProtectedSpans(content))
 	links := make([]MdLink, 0, len(spans))
 	for _, detail := range spans {
-		target := detail.Target
-		if detail.markdownBody != "" {
-			target = detail.markdownBody
-		}
-		link := MdLink{Target: filepath.ToSlash(target), Text: detail.Display}
+		link := MdLink{Target: filepath.ToSlash(detail.Target), Text: detail.Display}
 		switch {
 		case detail.Embed:
 			link.LinkType = MdLinkTypeEmbed

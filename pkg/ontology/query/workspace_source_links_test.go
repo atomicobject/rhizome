@@ -132,6 +132,25 @@ func TestWorkspaceSourceLinkOverlayAndOccurrenceCount(t *testing.T) {
 	require.Equal(t, "notes/source.md#Focus", page[3].(map[string]any)["target"])
 }
 
+func TestWorkspaceSourceLinksResolveAngleDestinations(t *testing.T) {
+	env := newCustomQueryTestEnv(t, `type Source @node(paths: ["notes/*.md"]) { title: String }`, map[string]string{
+		"notes/source.md":       "[a](<My Plan.md#Part One> \"T\") [b](<Plan (draft).md>) [c](Plan_(1).md 'T') [d](<Missing (draft).md>)\n",
+		"notes/My Plan.md":      "# Plan\n\n## Part One\n",
+		"notes/Plan (draft).md": "# Draft\n",
+		"notes/Plan_(1).md":     "# One\n",
+	})
+	prepared, errs := Prepare(env.execSchema, `{ node(ref: "notes/source.md") { workspace { sourceLinks(first: 10) { authoredTarget target resolved } } } }`)
+	require.Empty(t, errs)
+	result := Execute(context.Background(), env.deps(nil), env.schema, prepared)
+	require.Empty(t, result.Errors)
+	require.Equal(t, []any{
+		map[string]any{"authoredTarget": "My Plan.md#Part One", "target": "notes/My Plan.md#Part One", "resolved": true},
+		map[string]any{"authoredTarget": "Plan (draft).md", "target": "notes/Plan (draft).md", "resolved": true},
+		map[string]any{"authoredTarget": "Plan_(1).md", "target": "notes/Plan_(1).md", "resolved": true},
+		map[string]any{"authoredTarget": "Missing (draft).md", "target": "Missing (draft).md", "resolved": false},
+	}, result.Data["node"].(map[string]any)["workspace"].(map[string]any)["sourceLinks"])
+}
+
 type sourceLinkHydrationStore struct {
 	*semdb.Store
 	propertyPaths []string

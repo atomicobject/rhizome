@@ -45,9 +45,8 @@ func buildIncrementalProjectionLinkCache(ctx context.Context, store Store, vault
 }
 
 // linkLookupPath adapts only the closed resolution semantics into the store's
-// candidate lookup vocabulary. Path is provider-decoded, so authored
-// ResolverInput remains opaque and is reserved for final shared-cache
-// resolution (for example, Markdown angle destinations with titles).
+// candidate lookup vocabulary. Path is provider-decoded; ResolverInput remains
+// opaque and is reserved for final shared-cache resolution.
 func linkLookupPath(sourcePath string, base *noteformat.DocumentBaseFact, link noteformat.UnresolvedAuthoredLinkFact) string {
 	targetPath := strings.TrimSpace(link.Path)
 	if targetPath == "" {

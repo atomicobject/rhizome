@@ -1,11 +1,12 @@
 package obsidian
 
 import (
+	"bytes"
 	"net/url"
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"strconv"
+	"sort"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
@@ -35,42 +36,6 @@ func NormalizeForComparison(s string) string {
 	return s
 }
 
-// protectedRegion represents a code block or inline code that should not be modified
-type protectedRegion struct {
-	placeholder string
-	content     string
-}
-
-// extractProtectedRegions replaces fenced, indented, and inline code with
-// placeholders so link rewriting touches exactly the links the scanners see.
-func extractProtectedRegions(content string) (string, []protectedRegion) {
-	spans := markdownsyntax.ProtectedSpans(content)
-	if len(spans) == 0 {
-		return content, nil
-	}
-	var b strings.Builder
-	regions := make([]protectedRegion, 0, len(spans))
-	cursor := 0
-	for index, span := range spans {
-		placeholder := "\x00CODE" + strconv.Itoa(index) + "\x00"
-		b.WriteString(content[cursor:span.Start])
-		b.WriteString(placeholder)
-		regions = append(regions, protectedRegion{placeholder: placeholder, content: content[span.Start:span.End]})
-		cursor = span.End
-	}
-	b.WriteString(content[cursor:])
-	return b.String(), regions
-}
-
-// restoreProtectedRegions puts the original code blocks and inline code back
-func restoreProtectedRegions(content string, regions []protectedRegion) string {
-	result := content
-	for _, region := range regions {
-		result = strings.Replace(result, region.placeholder, region.content, 1)
-	}
-	return result
-}
-
 // RewriteLinksInContent updates internal wikilinks and markdown links targeting oldPath to point to newPath.
 // It preserves alias text and fragments (headings/block refs) and returns the rewritten content plus count of replacements.
 // Use RewriteLinksInContentWithOptions to disable basename matching for ambiguous names.
@@ -96,13 +61,20 @@ func RewriteLinksPreservingDisplay(content, oldPath, newPath string, basenameUni
 }
 
 var (
-	rewriteWikiPattern     = regexp.MustCompile(`(!)?\[\[(.+?)\]\]`)
-	rewriteMarkdownPattern = regexp.MustCompile(`(!)?\[([^\]]*)\]\(([^)]+)\)`)
+	rewriteWikiPattern = regexp.MustCompile(`(!)?\[\[(.+?)\]\]`)
+	// The legacy pattern finds links the structured scanner rejects, chiefly
+	// destinations with bare spaces.
+	rewriteLegacyMarkdownPattern = regexp.MustCompile(`\[[^\]]*\]\(([^)]+)\)`)
+	rewriteEscapePattern         = regexp.MustCompile(`\\(?:!?\[|[\]\\])`)
+	rewriteAngleEscaper          = strings.NewReplacer("<", "%3C", ">", "%3E")
 )
 
+type rewriteEdit struct {
+	start, end int
+	text       string
+}
+
 func rewriteLinksInContent(content, oldPath, newPath string, basenameUnique, preserveDisplay bool, oldPathAliases ...string) (string, int) {
-	// Protect code blocks and inline code from modification
-	protectedContent, regions := extractProtectedRegions(content)
 	oldPath, oldFragment := splitRewriteFragment(oldPath)
 	newPath, newFragment := splitRewriteFragment(newPath)
 
@@ -134,7 +106,6 @@ func rewriteLinksInContent(content, oldPath, newPath string, basenameUnique, pre
 		return false
 	}
 
-	rewriteCount := 0
 	rewriteTarget := func(target string, markdown bool) (string, bool) {
 		base, fragment := splitRewriteFragment(target)
 		if (oldFragment != "" || preserveDisplay) && fragment != oldFragment {
@@ -147,6 +118,9 @@ func rewriteLinksInContent(content, oldPath, newPath string, basenameUnique, pre
 		}
 		ext := filepath.Ext(decoded)
 		hadExt := ext != ""
+		if hadExt && !strings.EqualFold(ext, oldExt) {
+			return "", false
+		}
 		if !hadExt {
 			ext = oldExt
 		}
@@ -171,44 +145,108 @@ func rewriteLinksInContent(content, oldPath, newPath string, basenameUnique, pre
 
 		if decoded != base {
 			replacement = url.PathEscape(replacement)
+		} else if markdown {
+			replacement = rewriteAngleEscaper.Replace(replacement)
 		}
 		if newFragment != "" {
 			fragment = newFragment
 		}
-		rewriteCount++
 		return replacement + fragment, true
 	}
 
-	protectedContent = rewriteWikiPattern.ReplaceAllStringFunc(protectedContent, func(match string) string {
-		parts := rewriteWikiPattern.FindStringSubmatch(match)
-		target, alias, _ := strings.Cut(parts[2], "|")
+	// Masks keep byte offsets, so matches index the authored content directly.
+	protected := markdownsyntax.ProtectedSpans(content)
+	masked := markdownsyntax.MaskProtected(content)
+	var edits []rewriteEdit
+	for _, match := range rewriteWikiPattern.FindAllStringSubmatchIndex(masked, -1) {
+		start, end := match[4], match[5]
+		target, alias, _ := strings.Cut(content[start:end], "|")
 		replacement, ok := rewriteTarget(target, false)
 		if !ok {
-			return match
-		}
-		if preserveDisplay && alias == "" && parts[1] == "" {
-			alias = target
+			continue
 		}
 		if alias != "" {
-			replacement += "|" + alias
+			end = start + len(target)
+		} else if preserveDisplay && match[2] < 0 {
+			replacement += "|" + target
 		}
-		return parts[1] + "[[" + replacement + "]]"
-	})
+		edits = append(edits, rewriteEdit{start, end, replacement})
+	}
 
-	protectedContent = rewriteMarkdownPattern.ReplaceAllStringFunc(protectedContent, func(match string) string {
-		parts := rewriteMarkdownPattern.FindStringSubmatch(match)
-		href := strings.TrimSpace(parts[3])
+	legacy := rewriteEscapePattern.ReplaceAllFunc([]byte(masked), func(escape []byte) []byte {
+		return bytes.Repeat([]byte(" "), len(escape))
+	})
+	var visitStructured func(slice string, offset int)
+	visitStructured = func(slice string, offset int) {
+		for _, link := range markdownsyntax.ScanStructuredLinks(slice) {
+			if link.Kind != markdownsyntax.StructuredLinkMarkdown {
+				continue
+			}
+			rawStart, rawEnd := offset+link.RawSpan.Start, offset+link.RawSpan.End
+			displayStart, displayEnd := offset+link.DisplaySpan.Start, offset+link.DisplaySpan.End
+			// Hide this link from the legacy pass but leave its label, which can
+			// hold a nested image.
+			for i := rawStart; i < rawEnd; i++ {
+				if !link.DisplaySpan.Valid() || i < displayStart || i >= displayEnd {
+					legacy[i] = ' '
+				}
+			}
+			if link.DisplaySpan.Valid() && strings.Contains(link.Display, "](") {
+				visitStructured(slice[link.DisplaySpan.Start:link.DisplaySpan.End], displayStart)
+			}
+			start, end := offset+link.TargetSpan.Start, offset+link.TargetSpan.End
+			if markdownsyntax.Contains(protected, rawStart) || markdownsyntax.Contains(protected, start) || (end > start && markdownsyntax.Contains(protected, end-1)) {
+				continue
+			}
+			replacement, ok := rewriteTarget(link.Target, true)
+			if !ok {
+				continue
+			}
+			titled := strings.TrimSpace(content[end:rawEnd-1]) != ""
+			if content[start-1] != '<' && titled && bareDestinationNeedsAngles(replacement) {
+				replacement = "<" + replacement + ">"
+			}
+			edits = append(edits, rewriteEdit{start, end, replacement})
+		}
+	}
+	visitStructured(content, 0)
+	for _, match := range rewriteLegacyMarkdownPattern.FindAllSubmatchIndex(legacy, -1) {
+		start, end := match[2], match[3]
+		href := strings.TrimSpace(content[start:end])
 		if strings.HasPrefix(href, "http://") || strings.HasPrefix(href, "https://") {
-			return match
+			continue
 		}
-		replacement, ok := rewriteTarget(href, true)
-		if !ok {
-			return match
+		if replacement, ok := rewriteTarget(href, true); ok {
+			edits = append(edits, rewriteEdit{start, end, replacement})
 		}
-		return parts[1] + "[" + parts[2] + "](" + replacement + ")"
-	})
+	}
+	return applyRewriteEdits(content, edits)
+}
 
-	return restoreProtectedRegions(protectedContent, regions), rewriteCount
+func applyRewriteEdits(content string, edits []rewriteEdit) (string, int) {
+	sort.Slice(edits, func(i, j int) bool { return edits[i].start < edits[j].start })
+	var b strings.Builder
+	last, count := 0, 0
+	for _, edit := range edits {
+		if edit.start < last {
+			continue // A wikilink inside a rewritten Markdown destination.
+		}
+		b.WriteString(content[last:edit.start])
+		b.WriteString(edit.text)
+		last = edit.end
+		count++
+	}
+	b.WriteString(content[last:])
+	return b.String(), count
+}
+
+func bareDestinationNeedsAngles(target string) bool {
+	if strings.ContainsAny(target, " \t\n\r") {
+		return true
+	}
+	probe := "[x](" + target + ` "T")`
+	links := markdownsyntax.ScanStructuredLinks(probe)
+	return len(links) != 1 || links[0].Kind != markdownsyntax.StructuredLinkMarkdown || links[0].Target != target
 }
 
 func splitRewriteFragment(target string) (string, string) {

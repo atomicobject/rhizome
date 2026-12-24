@@ -227,7 +227,12 @@ func workspaceSourceLinkResolverInput(cache *obsidian.NotePathCache, fromPath st
 		if _, ok := cache.ResolveMdLinkTarget(target, fromPath); !ok {
 			return "", false
 		}
-		return "[source](" + target + ")", true
+		if strings.ContainsAny(target, "<>") {
+			return "[source](" + target + ")", true
+		}
+		// The target has lost its authored brackets; restore them so spaces and
+		// parentheses stay part of the path.
+		return "[source](<" + target + ">)", true
 	default:
 		return "", false
 	}
