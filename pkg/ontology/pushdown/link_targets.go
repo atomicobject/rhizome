@@ -205,6 +205,9 @@ func (r *CatalogLinkResolver) loadCandidates(ctx context.Context, targetType str
 			return out, err
 		}
 		for _, alias := range aliases {
+			if alias.ValueKind != semdb.NotePropertyValueString {
+				continue
+			}
 			if _, ok := out.byPath[alias.NotePath]; ok && alias.ValueText != "" {
 				out.aliasesByPath[alias.NotePath] = append(out.aliasesByPath[alias.NotePath], alias.ValueText)
 			}
