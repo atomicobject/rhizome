@@ -302,9 +302,15 @@ function recordRejectionEvidence(op, writeMode, error) {
   const code = typeof error?.code === "string" && error.code ? error.code : "operation_failed";
   const mayHaveExecuted = error?.details?.mayHaveExecuted === true;
   addEvidenceEvent({ op, kind: "failure", code, mayHaveExecuted });
-  const recordedMutation = recordMutationFromDiagnostic(op, error?.details?.outcome?.diagnostic);
-  if (!recordedMutation && writeMode === "repair" && isObj(error?.details?.outcome?.payload)) {
-    recordRepair(op, error.details.outcome.payload);
+  const outcome = error?.details?.outcome;
+  // A rejected call can carry a completed action, including a refusal.
+  if (writeMode === "action" && outcome?.ok === true) {
+    recordOutcomeEvidence(op, writeMode, outcome);
+    return;
+  }
+  const recordedMutation = recordMutationFromDiagnostic(op, outcome?.diagnostic);
+  if (!recordedMutation && writeMode === "repair" && isObj(outcome?.payload)) {
+    recordRepair(op, outcome.payload);
   } else if (!recordedMutation && writeMode && mayHaveExecuted) {
     addEvidenceEvent({ op, kind: "mutation", decision: "uncertain", mayHaveExecuted: true });
   }

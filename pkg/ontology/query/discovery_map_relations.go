@@ -200,7 +200,7 @@ func (idx *schemaMapIndex) populateInboundRelations(entry *SchemaMapType, def *a
 					List:        f.List,
 					Required:    f.Required,
 					HasFirstArg: astField.Arguments.ForName("first") != nil,
-					CountField:  relationCountFieldName(def, f.Name),
+					CountField:  idx.relationCountFieldName(def, f),
 				})
 				covered = append(covered, reverseCoverage{sourceType: f.TypeName, viaField: f.ReverseField})
 			case ontoschema.FieldKindNeighbor:
@@ -215,7 +215,7 @@ func (idx *schemaMapIndex) populateInboundRelations(entry *SchemaMapType, def *a
 					List:        f.List,
 					Required:    f.Required,
 					HasFirstArg: astField.Arguments.ForName("first") != nil,
-					CountField:  relationCountFieldName(def, f.Name),
+					CountField:  idx.relationCountFieldName(def, f),
 				})
 			}
 		}
@@ -261,15 +261,18 @@ func (idx *schemaMapIndex) populateInboundRelations(entry *SchemaMapType, def *a
 	entry.Inbound = inbound
 }
 
-func relationCountFieldName(def *ast.Definition, fieldName string) string {
-	if def == nil || fieldName == "" {
+func (idx *schemaMapIndex) relationCountFieldName(def *ast.Definition, field *ontoschema.Field) string {
+	var authored map[string]*ontoschema.Field
+	if note := idx.schema.Types[def.Name]; note != nil {
+		authored = note.ByName
+	} else if iface := idx.schema.Interfaces[def.Name]; iface != nil {
+		authored = iface.ByName
+	}
+	name := derivedRelationCountName(field, authored)
+	if name == "" || def.Fields.ForName(name) == nil {
 		return ""
 	}
-	candidate := fieldName + "Count"
-	if def.Fields.ForName(candidate) != nil {
-		return candidate
-	}
-	return ""
+	return name
 }
 
 func sortMapRelations(rels []SchemaMapRelation) {

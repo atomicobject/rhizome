@@ -250,8 +250,11 @@ Wikilinks and Markdown links keep the style you wrote. Each `heading_rename_skip
 Agents normally reach these through the installed skills; they are listed here for scripting and debugging.
 
 - `rzm agent files --include-backlinks` uses the ready index to find referring notes and reads those referrers' live contents (re-checking ignore rules, edits, deletions, and suppression tags). New links added in previously unrelated or unindexed notes appear after reindexing, and raw Markdown/wikilink syntax inside `.html` notes is skipped when using the index. Without a ready index it falls back to a live vault scan without creating `.rhizome/db.sqlite`.
+- `rzm agent code surface --about file` finds operations by name, method, summary or effect. Omit `--about` to list them all.
+- `rzm agent ontology-query-schema --map` lists graph types. Add `--about release` to search the schema or `--type Effort` to inspect a type's fields, links and runnable query. In code mode use `rzm.ontologyQuerySchema({map: true, about: "release"})`. A map describes possible links. Query a record's neighborhood to see its indexed links.
 - `rzm agent ontology-query-schema --type Effort --depth 1` reports a type's query fields and related types in one call, or `rzm.ontologyQuerySchema({type: "Effort", depth: 1})` in code mode. `--types` selects several types.
 - `rzm agent code execute --session-id <id> --input '{"path": "Projects/Atlas.md"}' < script.js` runs a code-mode script, which reads the JSON value as `input`. `--input-file <path>` reads it from a file instead. Skills can ship such scripts to gather their context in one step.
+- `rzm agent code execute --table < script.js` can return `{format: "table", columns, rows}` under `result` for an array of flat objects with the same keys. Read each row in column order. The CLI keeps the original array when it cannot safely save at least 32 bytes and 10%. Check `diagnostics` for incomplete reads or write outcomes even if the script succeeds.
 - `rzm agent view run --omit-capabilities` reads a view's rows without its field capability catalog.
 - `rzm agent next-id` and `rzm agent ontology-authoring-guide` suggest identifiers from the current ontology and shared identifier pool.
 - `rzm agent current-user set "<Person title>"` and `rzm agent current-user validate` configure the local user's Person note.

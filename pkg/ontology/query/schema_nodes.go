@@ -296,13 +296,22 @@ func isRelationList(field *ontoschema.Field) bool {
 	return field != nil && field.List && (field.Kind == ontoschema.FieldKindNeighbor || field.Kind == ontoschema.FieldKindReverse)
 }
 
+// Authored fields take precedence even when their type matches a generated count.
+func derivedRelationCountName(field *ontoschema.Field, authored map[string]*ontoschema.Field) string {
+	if !isRelationList(field) {
+		return ""
+	}
+	name := field.Name + "Count"
+	if authored[name] != nil {
+		return ""
+	}
+	return name
+}
+
 func writeRelationCountFields(b *strings.Builder, fields []*ontoschema.Field, authored map[string]*ontoschema.Field, skip map[string]struct{}) {
 	for _, field := range fields {
-		if !isRelationList(field) {
-			continue
-		}
-		name := field.Name + "Count"
-		if authored[name] != nil {
+		name := derivedRelationCountName(field, authored)
+		if name == "" {
 			continue
 		}
 		if _, exists := skip[name]; exists {

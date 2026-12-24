@@ -227,18 +227,37 @@ type Decision @node(paths: ["notes/decisions/*.md"]) {
 type Project @node(paths: ["notes/projects/*.md"]) {
   decisions: [Decision!] @neighbors(direction: OUTBOUND, type: "Decision")
   decisionsCount: String @field
+  flagged: [Decision!] @neighbors(direction: INBOUND, type: "Decision")
+  flaggedCount: Int! @field
   related: [Decision!] @neighbors(direction: OUTBOUND, type: "Decision")
 }
 `, map[string]string{
-		"notes/projects/a.md":    "---\ndecisionsCount: authored\n---\n",
+		"notes/projects/a.md":    "---\ndecisions-count: authored\nflagged-count: 42\n---\n",
 		"notes/decisions/one.md": "# One\n",
 	})
 
 	require.Equal(t, "Count of the related relation.", requireSchemaField(t, env.execSchema, "Project", "relatedCount", "Int!").Description)
 	requireSchemaField(t, env.execSchema, "Project", "decisionsCount", "String")
-	prepared, errs := Prepare(env.execSchema, `{ __type(name: "Project") { fields { name } } }`)
+	mapped, err := DiscoverSchema(env.schema, env.execSchema, SchemaDiscoveryOptions{Map: true, Type: "Project"})
+	require.NoError(t, err)
+	entry := mapped.Map.Types[0]
+	counts := map[string]string{}
+	for _, rel := range append(entry.Inbound, entry.Outbound...) {
+		counts[rel.Field] = rel.CountField
+	}
+	require.Equal(t, map[string]string{"decisions": "", "flagged": "", "related": "relatedCount"}, counts)
+	prepared, errs := Prepare(env.execSchema, `{ project { decisionsCount flaggedCount relatedCount } }`)
 	require.Empty(t, errs)
 	result := ExecutePrepared(context.Background(), env.deps(nil), env.schema, env.execSchema, prepared)
+	require.Empty(t, result.Errors)
+	project := result.Data["project"].([]any)[0].(map[string]any)
+	require.Equal(t, "authored", project["decisionsCount"])
+	require.EqualValues(t, 42, project["flaggedCount"])
+	require.EqualValues(t, 0, project["relatedCount"])
+
+	prepared, errs = Prepare(env.execSchema, `{ __type(name: "Project") { fields { name } } }`)
+	require.Empty(t, errs)
+	result = ExecutePrepared(t.Context(), env.deps(nil), env.schema, env.execSchema, prepared)
 	require.Empty(t, result.Errors)
 	fieldNames := map[string]bool{}
 	for _, raw := range result.Data["__type"].(map[string]any)["fields"].([]any) {
@@ -267,6 +286,10 @@ type FeatureArea implements Portfolio @node(paths: ["areas/*.md"]) {
 	require.Equal(t, ast.Interface, env.execSchema.Schema.Types["Portfolio"].Kind)
 	for _, owner := range []string{"Portfolio", "FeatureArea"} {
 		requireSchemaField(t, env.execSchema, owner, "specsCount", "Int!")
+		mapped, err := DiscoverSchema(env.schema, env.execSchema, SchemaDiscoveryOptions{Map: true, Type: owner})
+		require.NoError(t, err)
+		require.Len(t, mapped.Map.Types[0].Inbound, 1)
+		require.Equal(t, "specsCount", mapped.Map.Types[0].Inbound[0].CountField)
 	}
 }
 

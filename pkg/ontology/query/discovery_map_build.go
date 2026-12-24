@@ -257,7 +257,7 @@ func (idx *schemaMapIndex) populateAuthoredMembers(entry *SchemaMapType, def *as
 				List:        f.List,
 				Required:    f.Required,
 				HasFirstArg: astField.Arguments.ForName("first") != nil,
-				CountField:  relationCountFieldName(def, f.Name),
+				CountField:  idx.relationCountFieldName(def, f),
 			})
 		case ontoschema.FieldKindReverse:
 			// Handled in populateInboundRelations.

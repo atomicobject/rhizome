@@ -116,3 +116,45 @@ return "processed";`))
 	require.Equal(t, []any{"committed"}, decisions)
 	require.ElementsMatch(t, []any{float64(1), float64(99)}, tails)
 }
+
+func TestCaughtActionDeadlineKeepsCompletedOutcome(t *testing.T) {
+	requireNode(t)
+	fake := writeExecuteServer(t, `
+const status = frame.params.input.id.split("/")[1];
+const payload = {status, reason:"private-action-result"};
+if (status === "preview") Object.assign(payload,{status:"ok", dryRun:true});
+const data = {code:"deadline_exceeded", mayHaveExecuted:true, outcome:{ok:true,payload}};
+process.stdout.write(JSON.stringify({jsonrpc:"2.0",id:frame.id,error:{code:-32000,message:"late",data}})+"\n");
+`)
+	for _, tc := range []struct{ status, action, decision string }{
+		{"refused", "refused", ""}, {"error", "error", ""}, {"ok", "", "completed"},
+		{"preview", "", ""}, {"unknown", "", "uncertain"},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			result, err := Execute(t.Context(), executeOptions(t, fake, `
+try { await rzm.actionRun({id:"demo/`+tc.status+`"}); } catch { return "caught"; }
+throw Error("expected rejection");`))
+			require.NoError(t, err)
+			require.True(t, result.OK, "%+v", result.Error)
+			require.JSONEq(t, `"caught"`, string(result.Result))
+			ev, ok := extractOutcomeEvidence(t, result.Diagnostics)
+			require.True(t, ok)
+			failure, ok := findEvent(ev.Events, "action_run", "failure")
+			require.True(t, ok)
+			require.Equal(t, "deadline_exceeded", failure["code"])
+			action, hasAction := findEvent(ev.Events, "action_run", "action")
+			mutation, hasMutation := findEvent(ev.Events, "action_run", "mutation")
+			require.Equal(t, tc.action != "", hasAction, "%v", ev.Events)
+			require.Equal(t, tc.decision != "", hasMutation, "%v", ev.Events)
+			if hasAction {
+				require.Equal(t, tc.action, action["status"])
+			}
+			if hasMutation {
+				require.Equal(t, tc.decision, mutation["decision"])
+			}
+			for _, line := range result.Diagnostics {
+				require.NotContains(t, line, "private-action-result")
+			}
+		})
+	}
+}

@@ -76,7 +76,7 @@ Code mode preserves bounded observations of incomplete reads, operation failures
 | council · GPT-6.3 Astra Extra High | 8.0, 8.5, 9.5. Preserved repair execution facts, failed-result serialization evidence, semantic tails, unresolved references and distinct clipped paths. Its separate architecture pass led to carrying observed nested clipping through the read plan. |
 | sol-loop · Gemini 4 Neon High, round 1 | Drew selected Neon High in place of Sol. Requested changes. F1 found reversed RECORD reference directions and missing indexed containment. F2 found a path which passed preflight but could not fit diagnostics after execution. Both regression tests failed on the reviewed code. |
 | sol-loop · Gemini 4 Neon High, round 2 | Approved. F1 now derives names and neighborhood directions from both record bindings, including differing interface implementations. The test follows each reported direction at both endpoints against real indexed records. F2 reserves room for both protected diagnostics before the script runs. The longest accepted path passes the spill test. The reviewer also checked regenerated guidance. |
-| greptile | No pull request was requested. |
+| greptile · #362 · 6152cf1b0 | 4/5. Reproduced a caught deadline losing the action status and an authored field being advertised as a generated counter. Shared outcome handling and count generation now cover both cases. Updated the README, CLI guide and MCP reference for the new options. |
 
 ## Deviations
 
