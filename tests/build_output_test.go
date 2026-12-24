@@ -282,12 +282,13 @@ func TestMakefileLocalGoModCacheUsesModCacheRW(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(fixture, "Makefile"), makefile, 0o644))
 	require.NoError(t, os.MkdirAll(filepath.Join(fixture, "services", "team-api"), 0o755))
 
-	// Stub go records GOMODCACHE and GOFLAGS on build, and returns STUB_GOMODCACHE on `go env GOMODCACHE`.
+	// Stub go records GOMODCACHE and GOFLAGS on build, and returns stub values on `go env`.
 	stubGo := `#!/bin/sh
 if [ "$1" = "env" ]; then
   case "$2" in
     GOMODCACHE) printf '%s\n' "$STUB_GOMODCACHE"; exit 0 ;;
     GOCACHE) printf '%s\n' "$STUB_GOCACHE"; exit 0 ;;
+    GOFLAGS) printf '%s\n' "$STUB_SAVED_GOFLAGS"; exit 0 ;;
     GOOS) printf 'linux\n'; exit 0 ;;
     GOARCH) printf 'amd64\n'; exit 0 ;;
   esac
@@ -339,6 +340,14 @@ exit 0
 	// Preserves caller GOFLAGS without duplicating -modcacherw.
 	got = run("build", unwritableCache, "GOFLAGS=-v -modcacherw")
 	require.Equal(t, "-v -modcacherw", got["GOFLAGS"])
+
+	// Preserves quoted multiword GOFLAGS without shell-splitting them.
+	got = run("build", unwritableCache, `GOFLAGS="-ldflags=-s -w"`)
+	require.Equal(t, `"-ldflags=-s -w" -modcacherw`, got["GOFLAGS"])
+
+	// Preserves saved `go env -w GOFLAGS` when no GOFLAGS override is set.
+	got = run("build", unwritableCache, "STUB_SAVED_GOFLAGS=-race")
+	require.Equal(t, "-race -modcacherw", got["GOFLAGS"])
 
 	// team-api keeps -mod=mod and adds -modcacherw for repo-local .gomodcache.
 	got = run("team-api-build", unwritableCache)
