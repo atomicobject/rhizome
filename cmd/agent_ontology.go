@@ -50,8 +50,10 @@ func (commandOptions *vaultCommandOptions) newAgentOntologyQuerySchemaCmd() *cob
 	}
 	cmd.Flags().StringVar(&options.Type, "type", "", "return a selected executable type fragment and its root arguments")
 	cmd.Flags().StringSliceVar(&options.Types, "types", nil, "return fragments for selected types (comma-separated; excludes --type)")
-	cmd.Flags().IntVar(&options.Depth, "depth", 0, "include related output types up to this depth (0..2; requires --type or --types)")
-	cmd.Flags().IntVar(&options.MaxBytes, "max-bytes", 0, "maximum selected schema bytes (0 uses 32768; maximum 131072)")
+	cmd.Flags().IntVar(&options.Depth, "depth", 0, "include related output types up to this depth (0..2; requires --type, --types, or --about with --map)")
+	cmd.Flags().IntVar(&options.MaxBytes, "max-bytes", 0, "maximum selected schema or map bytes (0 uses 32768; maximum 131072)")
+	cmd.Flags().BoolVar(&options.Map, "map", false, "return a compact structured map of real typed roots, fields, indexed operators, relationships, and bounded examples")
+	cmd.Flags().StringVar(&options.About, "about", "", "search public type and field names and descriptions (requires --map; excludes --type and --types)")
 	return cmd
 }
 

@@ -13,14 +13,17 @@ import (
 // SchemaDiscovery preserves the full-schema response by default. Selected
 // fragments include whole definitions and identify unexpanded output types.
 type SchemaDiscovery struct {
-	Schema          string                 `json:"schema"`
+	Schema          string                 `json:"schema,omitempty"`
 	Scope           string                 `json:"scope,omitempty"`
 	Type            string                 `json:"type,omitempty"`
+	About           string                 `json:"about,omitempty"`
 	SchemaHash      string                 `json:"schemaHash,omitempty"`
 	ReferencedTypes []string               `json:"referencedTypes,omitempty"`
 	Roots           []DiscoveredRoot       `json:"roots,omitempty"`
 	Types           []string               `json:"types,omitempty"`
 	IncludedTypes   []string               `json:"includedTypes,omitempty"`
+	OmittedTypes    []string               `json:"omittedTypes,omitempty"`
+	Map             *SchemaMap             `json:"map,omitempty"`
 	Limits          *SchemaDiscoveryLimits `json:"limits,omitempty"`
 	Truncated       bool                   `json:"truncated,omitempty"`
 	LimitReasons    []string               `json:"limitReasons,omitempty"`
@@ -38,6 +41,8 @@ type SchemaDiscoveryOptions struct {
 	Types    []string `json:"types,omitempty"`
 	Depth    int      `json:"depth,omitempty"`
 	MaxBytes int      `json:"maxBytes,omitempty"`
+	Map      bool     `json:"map,omitempty"`
+	About    string   `json:"about,omitempty"`
 }
 
 type SchemaDiscoveryLimits struct {
@@ -51,6 +56,16 @@ func DecodeSchemaDiscoveryOptions(input map[string]any) (SchemaDiscoveryOptions,
 	if value, present := input["type"]; present {
 		if _, ok := value.(string); !ok {
 			return options, fmt.Errorf("type must be a string")
+		}
+	}
+	if value, present := input["about"]; present {
+		if _, ok := value.(string); !ok {
+			return options, fmt.Errorf("about must be a string")
+		}
+	}
+	if value, present := input["map"]; present {
+		if _, ok := value.(bool); !ok {
+			return options, fmt.Errorf("map must be a boolean")
 		}
 	}
 	data, err := json.Marshal(input)
@@ -70,6 +85,9 @@ func DiscoverSchema(schema *ontoschema.Schema, exec *ExecutableSchema, options S
 	if schema == nil || exec == nil || exec.Schema == nil {
 		return SchemaDiscovery{}, fmt.Errorf("compiled ontology and executable schemas are required")
 	}
+	if options.Map || strings.TrimSpace(options.About) != "" {
+		return discoverSchemaMap(schema, exec, options)
+	}
 	names, maxBytes, err := options.selection()
 	if err != nil {
 		return SchemaDiscovery{}, err
@@ -80,7 +98,7 @@ func DiscoverSchema(schema *ontoschema.Schema, exec *ExecutableSchema, options S
 	included := map[string]bool{}
 	for _, name := range names {
 		if exec.Schema.Types[name] == nil || !publicDiscoveryType(name) {
-			return SchemaDiscovery{}, fmt.Errorf("public query type %q not found", name)
+			return SchemaDiscovery{}, unknownPublicTypeError(schema, exec, name)
 		}
 		included[name] = true
 	}

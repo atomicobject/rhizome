@@ -80,6 +80,9 @@ func TestValidateCodeInputUsesSelectedContract(t *testing.T) {
 	require.ErrorContains(t, ValidateCodeInput("query_recipe", map[string]any{"op": "show"}), "list, validate, run")
 	require.NoError(t, ValidateCodeInput("ontology_query", map[string]any{"query": "query { types { name } }", "variables": map[string]any{}}))
 	require.NoError(t, ValidateCodeInput("ontology_query_schema", map[string]any{"types": []any{"Project", "Person"}, "depth": 1, "maxBytes": 8192}))
+	require.NoError(t, ValidateCodeInput("ontology_query_schema", map[string]any{"map": true, "about": "shipping release", "maxBytes": 8192}))
+	require.Error(t, ValidateCodeInput("ontology_query_schema", map[string]any{"map": "true"}))
+	require.Error(t, ValidateCodeInput("ontology_query_schema", map[string]any{"map": true, "about": 42}))
 	require.Error(t, ValidateCodeInput("ontology_query_schema", map[string]any{"types": "Project"}))
 	require.Error(t, ValidateCodeInput("ontology_query_schema", map[string]any{"type": "Project", "depth": 1.5}))
 }
@@ -100,6 +103,7 @@ func TestCodeContractsDescribeDefaultsAndConditionalInputs(t *testing.T) {
 		{"next_id", "count", float64(1)},
 		{"ontology_query_schema", "depth", float64(0)},
 		{"ontology_query_schema", "maxBytes", float64(0)},
+		{"ontology_query_schema", "map", false},
 	} {
 		descriptor, ok := CodeOperationDescriptor(test.operation)
 		require.True(t, ok, test.operation)

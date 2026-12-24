@@ -385,6 +385,9 @@ type Team @node(paths: ["teams/*.md"]) { name: String! }
 		{"--depth", "1"},
 		{"--type", "Project", "--depth", "3"},
 		{"--type", "Project", "--max-bytes", "-1"},
+		{"--about", "project"},
+		{"--map", "--type", "Project", "--about", "project"},
+		{"--map", "--depth", "1"},
 	} {
 		t.Run("invalid/"+flags[len(flags)-1], func(t *testing.T) {
 			args := append([]string{"agent", "ontology-query-schema", "--vault", vault.name}, flags...)
@@ -392,6 +395,62 @@ type Team @node(paths: ["teams/*.md"]) { name: String! }
 			require.Error(t, err)
 		})
 	}
+}
+
+func TestAgentOntologyQuerySchemaMapAndAboutCLIAndCodeMode(t *testing.T) {
+	vault := setupAgentTestVault(t, map[string]string{
+		".rhizome/ontology/schema.graphql": `
+"""Tracks outbound shipments awaiting QA approval."""
+type Dispatch @node(paths: ["dispatches/*.md"]) { approval: [ShippingRelease!] @link }
+"""QA sign-off for outgoing shipments."""
+type ShippingRelease @node(paths: ["releases/*.md"]) { outgoing: [Dispatch!]! @reverse(field: "approval") }
+type Person @node(paths: ["people/*.md"]) { name: String! }
+`,
+	})
+	ctx := vaultconfig.WithEnv(context.Background(), vault.env)
+
+	// CLI --map --about
+	stdout, stderr, err := runRootCLI(t, ctx, []string{"agent", "ontology-query-schema", "--vault", vault.name, "--map", "--about", "QA approval"})
+	require.NoError(t, err, stderr)
+	require.Empty(t, stderr)
+	var aboutResult query.SchemaDiscovery
+	require.NoError(t, json.Unmarshal([]byte(stdout), &aboutResult))
+	require.Equal(t, "map", aboutResult.Scope)
+	require.Equal(t, "QA approval", aboutResult.About)
+	require.NotEmpty(t, aboutResult.SchemaHash)
+	require.Empty(t, aboutResult.Schema)
+	require.NotNil(t, aboutResult.Map)
+	require.Equal(t, []string{"Dispatch", "ShippingRelease"}, aboutResult.IncludedTypes)
+
+	// CLI --map --type with reverse field & runnable bounded example
+	stdout, stderr, err = runRootCLI(t, ctx, []string{"agent", "ontology-query-schema", "--vault", vault.name, "--map", "--type", "ShippingRelease"})
+	require.NoError(t, err, stderr)
+	require.Empty(t, stderr)
+	var focusedResult query.SchemaDiscovery
+	require.NoError(t, json.Unmarshal([]byte(stdout), &focusedResult))
+	require.Equal(t, "map", focusedResult.Scope)
+	require.Len(t, focusedResult.Map.Types, 1)
+	require.Equal(t, "shippingRelease", focusedResult.Map.Types[0].Root.Name)
+	require.Len(t, focusedResult.Map.Types[0].Inbound, 1)
+	require.Equal(t, "outgoing", focusedResult.Map.Types[0].Inbound[0].Field)
+	require.Contains(t, focusedResult.Map.Types[0].Example, "shippingRelease(first: 5)")
+
+	// CLI mistyped --type recovery suggests nearby public type
+	_, stderr, err = runRootCLI(t, ctx, []string{"agent", "ontology-query-schema", "--vault", vault.name, "--map", "--type", "ShipingRelease"})
+	require.Error(t, err)
+	require.Contains(t, stderr, "ShippingRelease")
+
+	// Code-mode local dispatcher parity: rzm.ontologyQuerySchema({ map: true, about: ... })
+	commandOptions := newRuntimeOptionsForTest(t)
+	commandOptions.vaultName = vault.name
+	outcome, handled := commandOptions.callAgentCodeLocal(ctx, "ontology_query_schema", map[string]any{"map": true, "about": "QA approval"}, false)
+	require.True(t, handled)
+	require.True(t, outcome.OK, outcome.Stderr)
+	encodedPayload, err := json.Marshal(outcome.Payload)
+	require.NoError(t, err)
+	var localResult query.SchemaDiscovery
+	require.NoError(t, json.Unmarshal(encodedPayload, &localResult))
+	require.Equal(t, aboutResult, localResult)
 }
 
 func TestOntologyReferenceCommandRendersMarkdown(t *testing.T) {

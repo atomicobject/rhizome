@@ -13,13 +13,15 @@ import (
 
 func codeOntologyQuerySchemaDescriptor() ToolDescriptor {
 	d := codeLocal(agentCLI(agentCapability(descriptor("ontology_query_schema", "ontology-query-schema", SurfaceAgentAPI|SurfaceAgentCLI|SurfaceCapabilities, MutationNever, mcpapi.OntologyQuerySchemaTool), 16), 21, AgentCLICategoryOntology), CodeLocalService.OntologyQuerySchema)
-	c := contract("Return the full executable schema or bounded type fragments with related output types.", input(map[string]codeSchema{"type": str(), "types": codeSchema{"type": "array", "items": str(), "maxItems": ontologyquery.SchemaDiscoveryMaxTypes}, "depth": codeSchema{"type": "integer", "minimum": 0, "maximum": ontologyquery.SchemaDiscoveryMaxDepth}, "maxBytes": codeSchema{"type": "integer", "minimum": 0, "maximum": ontologyquery.SchemaDiscoveryMaxBytes}}), schemaForType(reflect.TypeOf(ontologyquery.SchemaDiscovery{}), map[reflect.Type]bool{}), map[string]any{"type": "Project", "depth": 1}, "reads ontology configuration")
+	c := contract("Return the full executable schema, bounded type fragments, or a structured schema map.", input(map[string]codeSchema{"type": str(), "types": codeSchema{"type": "array", "items": str(), "maxItems": ontologyquery.SchemaDiscoveryMaxTypes}, "depth": codeSchema{"type": "integer", "minimum": 0, "maximum": ontologyquery.SchemaDiscoveryMaxDepth}, "maxBytes": codeSchema{"type": "integer", "minimum": 0, "maximum": ontologyquery.SchemaDiscoveryMaxBytes}, "map": boolean(), "about": str()}), schemaForType(reflect.TypeOf(ontologyquery.SchemaDiscovery{}), map[reflect.Type]bool{}), map[string]any{"type": "Project", "depth": 1}, "reads ontology configuration")
 	return completeCodeDescriptor(d, c, []string{"agent ontology-query-schema"}, map[string]codeInputFieldMetadata{
-		"type":     {Description: "One public type to discover; mutually exclusive with types. Omit both for the full executable schema."},
-		"types":    {Description: "Public types to discover together, at most 32; mutually exclusive with type."},
-		"depth":    {Description: "Related output-type hops to include, 0..2; requires type or types. Inputs, enums, and scalars are always included.", Default: 0, HasDefault: true},
-		"maxBytes": {Description: "Maximum bytes of selected SDL, at most 131072; zero uses 32768. Requires type or types. Whole definitions are retained; omitted related types remain in referencedTypes.", Default: 0, HasDefault: true},
-	}, "Omitting type and types preserves full discovery. Selected discovery includes root arguments and input dependencies; depth includes related output types within maxBytes and the 32-type ceiling. Inspect includedTypes, referencedTypes, limits, truncated, and limitReasons before assuming a related type was returned.")
+		"type":     {Description: "One public type to discover; mutually exclusive with types and about. Omit selectors for the full executable schema or full map."},
+		"types":    {Description: "Public types to discover together, at most 32; mutually exclusive with type and about."},
+		"depth":    {Description: "Related output-type hops to include, 0..2; requires type, types, or about with map. Inputs, enums, and scalars are always included in fragments.", Default: 0, HasDefault: true},
+		"maxBytes": {Description: "Maximum bytes of selected SDL or serialized map, at most 131072; zero uses 32768. Whole definitions or map entries are retained; omitted types remain visible.", Default: 0, HasDefault: true},
+		"map":      {Description: "Return a compact structured map of real typed roots, fields, indexed operators, inbound/outbound relationships, and bounded examples.", Default: false, HasDefault: true},
+		"about":    {Description: "Search public type and field names and descriptions; requires map=true and is mutually exclusive with type and types."},
+	}, "Omitting map, type, and types preserves full SDL discovery. Set map=true for a bounded structured map with scope='map', optionally focused by type, types, or about; inspect includedTypes, omittedTypes, referencedTypes, limits, truncated, and limitReasons before assuming completeness.")
 }
 
 func codeOntologyQueryDescriptor() ToolDescriptor {

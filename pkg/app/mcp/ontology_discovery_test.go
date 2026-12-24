@@ -109,7 +109,47 @@ type Team @node(paths: ["teams/*.md"]) { name: String! }
 		{"type": "Project", "depth": float64(1.5)},
 		{"type": "Project", "depth": float64(3)},
 		{"type": "Project", "maxBytes": float64(-1)},
+		{"map": "true"},
+		{"about": "project"},
+		{"map": true, "about": 42},
+		{"map": true, "type": "Project", "about": "project"},
 	} {
 		require.True(t, call(args).IsError, "%v", args)
 	}
+}
+
+func TestOntologyQuerySchemaHandlerSupportsMapAndAbout(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	dir := filepath.Join(root, ".rhizome", "ontology")
+	require.NoError(t, os.MkdirAll(dir, 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "schema.graphql"), []byte(`
+"""Tracks shipments waiting for QA approval."""
+type Dispatch @node(paths: ["dispatches/*.md"]) { approval: [ShippingRelease!] @link }
+"""QA approval for outgoing shipments."""
+type ShippingRelease @node(paths: ["releases/*.md"]) { outgoing: [Dispatch!]! @reverse(field: "approval") }
+type Person @node(paths: ["people/*.md"]) { name: String! }
+`), 0644))
+	handler := OntologyQuerySchemaTool(Config{VaultPath: root})
+	call := func(args map[string]any) *mcp.CallToolResult {
+		t.Helper()
+		result, err := handler(context.Background(), mcp.CallToolRequest{Params: mcp.CallToolParams{Arguments: args}})
+		require.NoError(t, err)
+		return result
+	}
+
+	res := call(map[string]any{"map": true, "about": "approval"})
+	require.False(t, res.IsError)
+	var mapped ontologyquery.SchemaDiscovery
+	require.NoError(t, json.Unmarshal([]byte(res.Content[0].(mcp.TextContent).Text), &mapped))
+	require.Equal(t, "map", mapped.Scope)
+	require.Equal(t, "approval", mapped.About)
+	require.NotEmpty(t, mapped.SchemaHash)
+	require.Empty(t, mapped.Schema)
+	require.NotNil(t, mapped.Map)
+	require.Equal(t, []string{"Dispatch", "ShippingRelease"}, mapped.IncludedTypes)
+
+	typo := call(map[string]any{"map": true, "type": "ShipingRelease"})
+	require.True(t, typo.IsError)
+	require.Contains(t, typo.Content[0].(mcp.TextContent).Text, "ShippingRelease")
 }
