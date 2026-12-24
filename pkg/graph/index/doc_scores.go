@@ -57,7 +57,7 @@ func ComputeDocScores(ctx context.Context, store *semdb.Store, opts DocScoresOpt
 	vaultPaths, _ := paths.NewVaultPaths(opts.VaultRoot)
 	normalizeDocPath := vaultPaths.NormalizeDocPath
 
-	sections, err := store.IntelDocSections(ctx)
+	noteSectionPaths, err := store.IntelNotePaths(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -76,10 +76,10 @@ func ComputeDocScores(ctx context.Context, store *semdb.Store, opts DocScoresOpt
 		}
 	}
 
-	noteSet := make(map[string]struct{})
+	noteSet := make(map[string]struct{}, len(noteSectionPaths))
 	docTypes := make(map[string]string)
-	for _, s := range sections {
-		path := normalizeDocPath(s.Path)
+	for _, rawPath := range noteSectionPaths {
+		path := normalizeDocPath(rawPath)
 		if _, current := currentNotes[path]; !current {
 			continue
 		}
