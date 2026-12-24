@@ -368,6 +368,21 @@ pub fn set_settings(
     Ok(settings_value(&saved))
 }
 
+/// Refreshes an enabled, owned Linux autostart entry at startup so moving the
+/// AppImage keeps Launch at login working. Edited, symlinked, or live
+/// other-installation entries are left untouched.
+#[cfg(target_os = "linux")]
+pub fn sync_login_at_startup(app: &AppHandle) {
+    let desktop = app.state::<Desktop>();
+    let _saving = desktop.preferences.lock().unwrap();
+    if !Preferences::load(&desktop.directory).launch_at_login {
+        return;
+    }
+    if let Err(error) = login::refresh_if_owned(&app.config().identifier) {
+        eprintln!("Rhizome Desktop could not refresh the login item: {error}");
+    }
+}
+
 /// Disables Launch at login when Linux desktop integration is removed. If
 /// Launch at login was enabled, foreign or edited autostart files fail loudly
 /// like the applications launcher; if it was never enabled, only an owned file

@@ -127,6 +127,8 @@ fn main() {
             presence::start(app.handle().clone());
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             if tray_ready {
+                #[cfg(target_os = "linux")]
+                quit::sync_login_at_startup(app.handle());
                 host::start(app.handle().clone());
                 // A launch that opened no window lives in the tray.
                 quit::to_menu_bar(app.handle());

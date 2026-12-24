@@ -50,6 +50,16 @@ pub fn remove_if_owned(identifier: &str) -> Result<(), String> {
     remove_owned_autostart_in(&autostart, identifier, &executable)
 }
 
+/// Refreshes an existing owned autostart entry on startup (for example after
+/// moving the AppImage), leaving absent, edited, symlinked, or live
+/// other-installation entries untouched.
+#[cfg(target_os = "linux")]
+pub fn refresh_if_owned(identifier: &str) -> Result<(), String> {
+    let autostart = autostart_directory()?;
+    let executable = crate::installation::durable_executable()?;
+    refresh_owned_autostart_in(&autostart, identifier, &executable)
+}
+
 #[cfg(any(target_os = "linux", test))]
 fn autostart_entry(identifier: &str, executable: &Path) -> Result<String, String> {
     use crate::installation::{executable_value, string_value};
@@ -107,6 +117,46 @@ fn owned_autostart(bytes: &[u8], identifier: &str, expected: &str) -> bool {
             .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn write_autostart_entry(
+    autostart: &Path,
+    path: &Path,
+    expected: &str,
+    before: Option<&[u8]>,
+) -> Result<(), String> {
+    use crate::installation::{snapshot, ENTRY_LIMIT};
+    use std::{fs, io::Write, os::unix::fs::PermissionsExt};
+    fs::create_dir_all(autostart).map_err(|e| format!("Cannot add the login item: {e}"))?;
+    let mut staged = tempfile::NamedTempFile::new_in(autostart)
+        .map_err(|e| format!("Cannot add the login item: {e}"))?;
+    staged
+        .write_all(expected.as_bytes())
+        .map_err(|e| format!("Cannot add the login item: {e}"))?;
+    staged
+        .as_file()
+        .set_permissions(fs::Permissions::from_mode(0o644))
+        .map_err(|e| format!("Cannot add the login item: {e}"))?;
+    staged
+        .as_file()
+        .sync_all()
+        .map_err(|e| format!("Cannot add the login item: {e}"))?;
+    if snapshot(path, ENTRY_LIMIT)?.as_deref() != before {
+        return Err(
+            "The login item changed during installation. It was left in place; try again.".into(),
+        );
+    }
+    if before.is_some() {
+        staged
+            .persist(path)
+            .map_err(|e| format!("Cannot add the login item: {e}"))?;
+    } else {
+        staged
+            .persist_noclobber(path)
+            .map_err(|e| format!("Cannot add the login item: {e}"))?;
+    }
+    Ok(())
+}
+
 /// Writes this app's autostart entry when `enabled`, or removes it when false.
 /// Foreign, edited, or other live-installation entries are left untouched.
 #[cfg(any(target_os = "linux", test))]
@@ -117,7 +167,6 @@ fn set_autostart_in(
     enabled: bool,
 ) -> Result<(), String> {
     use crate::installation::{foreign_entry, snapshot, ENTRY_LIMIT};
-    use std::{fs, io::Write, os::unix::fs::PermissionsExt};
     let path = autostart.join(format!("{identifier}.desktop"));
     let expected = autostart_entry(identifier, executable)?;
     let before = snapshot(&path, ENTRY_LIMIT)?;
@@ -140,39 +189,27 @@ fn set_autostart_in(
     if before.as_deref() == Some(expected.as_bytes()) {
         return Ok(());
     }
-    let write = || -> Result<(), String> {
-        fs::create_dir_all(autostart).map_err(|e| format!("Cannot add the login item: {e}"))?;
-        let mut staged = tempfile::NamedTempFile::new_in(autostart)
-            .map_err(|e| format!("Cannot add the login item: {e}"))?;
-        staged
-            .write_all(expected.as_bytes())
-            .map_err(|e| format!("Cannot add the login item: {e}"))?;
-        staged
-            .as_file()
-            .set_permissions(fs::Permissions::from_mode(0o644))
-            .map_err(|e| format!("Cannot add the login item: {e}"))?;
-        staged
-            .as_file()
-            .sync_all()
-            .map_err(|e| format!("Cannot add the login item: {e}"))?;
-        if snapshot(&path, ENTRY_LIMIT)? != before {
-            return Err(
-                "The login item changed during installation. It was left in place; try again."
-                    .into(),
-            );
-        }
-        if before.is_some() {
-            staged
-                .persist(&path)
-                .map_err(|e| format!("Cannot add the login item: {e}"))?;
-        } else {
-            staged
-                .persist_noclobber(&path)
-                .map_err(|e| format!("Cannot add the login item: {e}"))?;
-        }
-        Ok(())
+    write_autostart_entry(autostart, &path, &expected, before.as_deref())
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn refresh_owned_autostart_in(
+    autostart: &Path,
+    identifier: &str,
+    executable: &Path,
+) -> Result<(), String> {
+    use crate::installation::{snapshot, ENTRY_LIMIT};
+    let path = autostart.join(format!("{identifier}.desktop"));
+    let expected = autostart_entry(identifier, executable)?;
+    let before = match snapshot(&path, ENTRY_LIMIT) {
+        Ok(Some(bytes)) if owned_autostart(&bytes, identifier, &expected) => bytes,
+        // Absent, symlink, oversized, or edited/foreign: leave untouched.
+        Ok(_) | Err(_) => return Ok(()),
     };
-    write()
+    if before.as_slice() == expected.as_bytes() {
+        return Ok(());
+    }
+    write_autostart_entry(autostart, &path, &expected, Some(&before))
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -359,6 +396,29 @@ X-Rhizome-Identifier={identifier}
         std::fs::write(&path, autostart_entry(identifier, &old).unwrap()).unwrap();
         remove_owned_autostart_in(&autostart, identifier, &moved).unwrap();
         assert!(!path.exists());
+
+        // Startup refresh updates a stale owned entry after a move, without
+        // recreating an absent file or overwriting edited/live entries.
+        refresh_owned_autostart_in(&autostart, identifier, &moved).unwrap();
+        assert!(!path.exists());
+        std::fs::write(&path, autostart_entry(identifier, &old).unwrap()).unwrap();
+        refresh_owned_autostart_in(&autostart, identifier, &moved).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            autostart_entry(identifier, &moved).unwrap()
+        );
+        let edited = b"[Desktop Entry]\nName=User autostart\n";
+        std::fs::write(&path, edited).unwrap();
+        refresh_owned_autostart_in(&autostart, identifier, &moved).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), edited);
+
+        let other = config.path().join("Other/Rhizome.AppImage");
+        std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+        std::fs::write(&other, b"other live app").unwrap();
+        let other_entry = autostart_entry(identifier, &other).unwrap();
+        std::fs::write(&path, &other_entry).unwrap();
+        refresh_owned_autostart_in(&autostart, identifier, &moved).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), other_entry);
     }
 
     #[cfg(target_os = "macos")]
