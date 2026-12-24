@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Rhizome Desktop on Linux adds a system tray icon that keeps scheduled tasks running in the background when you close windows or press Quit, with **Quit Completely**, **Launch at login**, and **System tray** settings matching macOS. Its application menu also drops the macOS-style app submenu in favor of standard Linux **File**, **Edit**, **View**, **Go**, **Window**, and **Help** menus.
+
 ## [v0.62.0] - 2026-12-24
 
 - Pages, query recipes, and views keep answering from the previous index while an ontology change rewrites it, including after a restart and while the schema file has an error. A query that needs something only the new schema has waits for the rewrite. Edits still need the current schema.

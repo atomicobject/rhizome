@@ -2,10 +2,10 @@
 //! keeps a runtime up for every repository with "Run tasks on this machine"
 //! on, and holds its `GET /api/tasks/host` stream: the runtime dispatches
 //! scheduled tasks only while a host holds it, and the stream counts as
-//! activity, so the runtime does not idle-exit. The menu bar menu and task
+//! activity, so the runtime does not idle-exit. The tray menu and task
 //! notifications read the streamed status.
-// The menu bar host runs only on macOS; other platforms compile it for tests.
-#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+// The tray host runs on macOS and Linux; Windows compiles it for tests.
+#![cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 use crate::{bridge, commands::Desktop, pipeline, state::Library};
 use serde::Deserialize;
 use std::{
@@ -28,8 +28,11 @@ mod notices;
 mod release;
 
 pub use api::{Api, HostStatus};
-// Quit Completely (macOS only) uses all of these; every platform uses terminate.
-#[cfg_attr(not(target_os = "macos"), allow(unused_imports))]
+// Quit Completely (macOS and Linux) uses all of these; every platform uses terminate.
+#[cfg_attr(
+    not(any(target_os = "macos", target_os = "linux")),
+    allow(unused_imports)
+)]
 pub use release::{drain_all, freeze, release_all, stop_runs, terminate, wait_idle, Busy};
 
 /// How often the loop lists hosted repositories when nothing wakes it.
@@ -72,7 +75,7 @@ impl Held {
     }
 }
 
-/// What the menu bar shows for one hosted repository.
+/// What the tray menu shows for one hosted repository.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct View {
     pub key: String,
@@ -93,7 +96,7 @@ pub struct Release {
 #[derive(Default)]
 pub struct Host {
     hosts: Mutex<BTreeMap<String, Held>>,
-    /// Listing hosted repositories failed, for the menu bar.
+    /// Listing hosted repositories failed, for the tray menu.
     listing: Mutex<Option<String>>,
     wake: Notify,
     /// Quit Completely or exit began: ensure no runtime, hold no stream.

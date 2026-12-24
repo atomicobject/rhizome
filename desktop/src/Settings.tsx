@@ -167,8 +167,23 @@ function Disclosure({
   );
 }
 
-/** macOS menu bar hosting of scheduled tasks (SPEC-0104 US8). */
-function MenuBar() {
+const menuBarText = {
+  heading: "Menu bar",
+  description:
+    "Rhizome runs scheduled tasks from the menu bar while its windows are closed. Quit Rhizome Completely stops them.",
+  keep: "Keep running in the menu bar when you quit",
+  login: "Launch at login, in the menu bar",
+};
+const systemTrayText: typeof menuBarText = {
+  heading: "System tray",
+  description:
+    "Rhizome runs scheduled tasks from the system tray while its windows are closed. Quit Rhizome Completely stops them.",
+  keep: "Keep running in the system tray when you quit",
+  login: "Launch at login, in the system tray",
+};
+
+/** Menu bar (macOS) or system tray (Linux) hosting of scheduled tasks (SPEC-0104 US8). */
+function MenuBar({ text }: { text: typeof menuBarText }) {
   const [settings, setSettings] = useState<MenuBarSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -191,11 +206,8 @@ function MenuBar() {
   if (!settings && !error) return null;
   return (
     <div className="setting-group">
-      <h2>Menu bar</h2>
-      <p>
-        Rhizome runs scheduled tasks from the menu bar while its windows are closed. Quit Rhizome
-        Completely stops them.
-      </p>
+      <h2>{text.heading}</h2>
+      <p>{text.description}</p>
       <div className="inline-choices">
         <label>
           <input
@@ -204,7 +216,7 @@ function MenuBar() {
             disabled={!settings || saving}
             onChange={(e) => void change({ keepInMenuBar: e.target.checked })}
           />
-          Keep running in the menu bar when you quit
+          {text.keep}
         </label>
         <label>
           <input
@@ -213,7 +225,7 @@ function MenuBar() {
             disabled={!settings || saving}
             onChange={(e) => void change({ launchAtLogin: e.target.checked })}
           />
-          Launch at login, in the menu bar
+          {text.login}
         </label>
       </div>
       {error && (
@@ -376,6 +388,7 @@ export function Settings({
   const shell = link?.shell;
   const updating = update?.state === "checking" || update?.state === "downloading";
   const macOS = window.__RHIZOME_MACOS__ !== false;
+  const linux = window.__RHIZOME_PLATFORM__ === "linux";
   const dev = !!info && (info.isDevApp || info.channel === "dev");
   const linkAttention =
     link?.state === "dangling" ||
@@ -436,7 +449,7 @@ export function Settings({
         </div>
       </div>
       <Appearance settings={appearance} onChange={onAppearance} />
-      {macOS && <MenuBar />}
+      {(macOS || linux) && <MenuBar text={linux ? systemTrayText : menuBarText} />}
       <ChatSettings />
       <div className="settings-technical">
         <h2>Services and tools</h2>

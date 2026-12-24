@@ -142,10 +142,11 @@ pub enum Action {
     SetRenderProfiling {
         enabled: bool,
     },
-    /// macOS: "Keep running in the menu bar" and "Launch at login".
+    /// macOS and Linux: "Keep running in the menu bar" (the system tray on
+    /// Linux) and "Launch at login". Null where there is no tray.
     MenuBarSettings,
     #[serde(rename_all = "camelCase")]
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
     SetMenuBarSettings {
         keep_in_menu_bar: Option<bool>,
         launch_at_login: Option<bool>,
@@ -658,23 +659,25 @@ pub async fn desktop_request(
             }
             Ok(json!(page::profiling_for(&app)))
         }
-        #[cfg(target_os = "macos")]
-        Action::MenuBarSettings => Ok(crate::quit::settings(&app)),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        Action::MenuBarSettings if crate::tray::available() => Ok(crate::quit::settings(&app)),
         Action::MenuBarSettings => Ok(Value::Null),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         Action::SetMenuBarSettings {
             keep_in_menu_bar,
             launch_at_login,
-        } => Ok(crate::quit::set_settings(
+        } if crate::tray::available() => Ok(crate::quit::set_settings(
             &app,
             keep_in_menu_bar,
             launch_at_login,
         )?),
-        #[cfg(not(target_os = "macos"))]
-        Action::SetMenuBarSettings { .. } => Err("Menu bar settings are available only on macOS."
-            .to_string()
-            .into()),
+        Action::SetMenuBarSettings { .. } => Err(if cfg!(target_os = "linux") {
+            "System tray settings are unavailable because no compatible system tray library was found."
+        } else {
+            "Menu bar settings are available only on macOS and Linux."
+        }
+        .to_string()
+        .into()),
         Action::CheckForUpdates => Ok(json!(updater::check(&app).await)),
         Action::InstallUpdate => {
             updater::install(&app)?;
@@ -684,7 +687,11 @@ pub async fn desktop_request(
         Action::CliLinkInstall => integration::run(&state, integration::Action::Install).await,
         Action::CliLinkRemove => integration::run(&state, integration::Action::RemoveCli).await,
         Action::DesktopIntegrationRemove => {
-            integration::run(&state, integration::Action::RemoveDesktop).await
+            let removed = integration::run(&state, integration::Action::RemoveDesktop).await?;
+            // The login entry starts the app this just removed.
+            #[cfg(target_os = "linux")]
+            crate::quit::set_settings(&app, None, Some(false))?;
+            Ok(removed)
         }
         Action::PinAdvance { id, worktree } => {
             worktree_action(

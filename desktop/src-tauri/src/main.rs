@@ -9,7 +9,7 @@ mod inbox;
 mod installation;
 #[cfg(target_os = "linux")]
 mod linux_webviews;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod login;
 mod menu;
 mod page;
@@ -17,7 +17,7 @@ mod pane;
 mod pipeline;
 mod presence;
 mod process;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod quit;
 mod security;
 mod sessions;
@@ -63,7 +63,7 @@ fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             // A login launch while Rhizome already runs changes nothing.
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             if login::requested(&args) {
                 return;
             }
@@ -99,25 +99,36 @@ fn main() {
             app.manage(inbox::Inbox::default());
             inbox::listen(app.handle());
             #[cfg(target_os = "linux")]
-            appearance::watch_omarchy(app.handle());
+            {
+                // Sets GTK's application name so the tray StatusNotifierItem
+                // Title and native dialogs show "Rhizome" instead of the binary name.
+                gtk::glib::set_application_name(&app.package_info().name);
+                appearance::watch_omarchy(app.handle());
+            }
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            let tray_ready = {
+                app.manage(host::Host::default());
+                // Before the menu and windows, which depend on having a tray.
+                tray::install(app.handle())?
+            };
+            #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+            let tray_ready = false;
             menu::install_menu(app.handle())?;
             let settings = appearance::current(&app.state::<commands::Desktop>());
             app.handle().set_theme(settings.native());
             let args = std::env::args().collect::<Vec<_>>();
             let restarted = updater::take_restart_marker();
             startup_stage("restoring windows");
-            windows::restore(app.handle(), session, launch(&args, restarted))?;
+            windows::restore(app.handle(), session, launch(&args, restarted, tray_ready))?;
             startup_stage("windows restored");
             terminal::handle(app.handle(), &args);
             updater::handle(app.handle(), &args, restarted);
             updater::start(app.handle());
             presence::start(app.handle().clone());
-            #[cfg(target_os = "macos")]
-            {
-                app.manage(host::Host::default());
-                tray::install(app.handle())?;
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            if tray_ready {
                 host::start(app.handle().clone());
-                // A launch that opened no window lives in the menu bar.
+                // A launch that opened no window lives in the tray.
                 quit::to_menu_bar(app.handle());
             }
             Ok(())
@@ -128,11 +139,13 @@ fn main() {
     app.run(|app, event| match event {
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { .. } => windows::reopen(app),
-        tauri::RunEvent::ExitRequested { code, api, .. } if keeps_running(code) => {
-            // The last window closed: Rhizome stays available, from the menu
-            // bar on macOS. Every other exit request proceeds.
+        tauri::RunEvent::ExitRequested { code, api, .. }
+            if keeps_running(code, tray::available()) =>
+        {
+            // The last window closed: Rhizome stays available from the tray.
+            // Every other exit request proceeds.
             api.prevent_exit();
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             quit::to_menu_bar(app);
         }
         // Quitting does not close windows one by one, so the session keeps them.
@@ -154,22 +167,26 @@ fn quitting(app: &tauri::AppHandle) {
     windows::quit(app);
 }
 
-/// Only closing the last window, on macOS, leaves the app running; an exit
-/// the app or the OS requested is never prevented (SPEC-0104 US7).
-fn keeps_running(code: Option<i32>) -> bool {
-    cfg!(target_os = "macos") && code.is_none()
+/// Only closing the last window, while a tray icon can bring Rhizome back,
+/// leaves the app running; an exit the app or the OS requested is never
+/// prevented (SPEC-0104 US7).
+fn keeps_running(code: Option<i32>, tray_available: bool) -> bool {
+    cfg!(any(target_os = "macos", target_os = "linux")) && tray_available && code.is_none()
 }
 
 /// A login launch opens no window. After an updater restart, the windows
-/// that were open come back, but none is forced. Elsewhere the app has no
-/// menu bar host, so every launch opens windows.
-#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
-fn launch(args: &[String], restarted: bool) -> windows::Launch {
-    #[cfg(target_os = "macos")]
-    if login::requested(args) {
+/// that were open come back, but none is forced. Without a tray icon, every
+/// launch opens windows, since nothing else could.
+#[cfg_attr(
+    not(any(target_os = "macos", target_os = "linux")),
+    allow(unused_variables)
+)]
+fn launch(args: &[String], restarted: bool, tray_ready: bool) -> windows::Launch {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if tray_ready && login::requested(args) {
         return windows::Launch::Login;
     }
-    match restarted && cfg!(target_os = "macos") {
+    match restarted && tray_ready {
         true => windows::Launch::Restarted,
         false => windows::Launch::Open,
     }
@@ -187,11 +204,32 @@ fn startup_stage(stage: &str) {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn only_the_last_window_closing_keeps_the_app_running() {
-        assert_eq!(super::keeps_running(None), cfg!(target_os = "macos"));
+    fn only_the_last_window_closing_beside_a_tray_keeps_the_app_running() {
+        assert_eq!(
+            super::keeps_running(None, true),
+            cfg!(any(target_os = "macos", target_os = "linux"))
+        );
+        assert!(!super::keeps_running(None, false));
         // app.exit, app.restart (the updater), and Quit Completely.
         for code in [0, 1, i32::MAX] {
-            assert!(!super::keeps_running(Some(code)));
+            assert!(!super::keeps_running(Some(code), true));
+        }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_launch_stays_windowless_only_beside_a_tray() {
+        use crate::windows::Launch;
+        let plain = ["app".to_string()];
+        let login = ["app".to_string(), "--login".to_string()];
+        for (args, restarted, tray, expected) in [
+            (&plain[..], false, true, Launch::Open),
+            (&plain[..], true, true, Launch::Restarted),
+            (&login[..], false, true, Launch::Login),
+            (&login[..], false, false, Launch::Open),
+            (&plain[..], true, false, Launch::Open),
+        ] {
+            assert_eq!(super::launch(args, restarted, tray), expected);
         }
     }
 }

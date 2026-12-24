@@ -42,10 +42,12 @@ function openGroup(title: string) {
   expect(screen.getByText(title).closest("details")).toHaveAttribute("open");
 }
 
-function portableWindow() {
+function portableWindow(platform?: "linux" | "windows") {
   window.__RHIZOME_MACOS__ = false;
+  window.__RHIZOME_PLATFORM__ = platform;
   onTestFinished(() => {
     delete window.__RHIZOME_MACOS__;
+    delete window.__RHIZOME_PLATFORM__;
   });
 }
 
@@ -295,10 +297,45 @@ it("keeps Rhizome in the menu bar by default and saves the menu bar settings", a
   expect(call).toHaveBeenCalledWith("set-menu-bar-settings", { launchAtLogin: true });
 });
 
-it("has no menu bar settings off macOS", () => {
-  portableWindow();
+it("saves the system tray settings on Linux", async () => {
+  portableWindow("linux");
+  call.mockImplementation(async (operation, args) => {
+    if (operation === "menu-bar-settings") return { keepInMenuBar: true, launchAtLogin: false };
+    if (operation === "set-menu-bar-settings")
+      return { keepInMenuBar: true, launchAtLogin: false, ...args };
+    return { enabled: false, always: false };
+  });
+  render(<Settings {...props()} />);
+  expect(await screen.findByRole("heading", { name: "System tray" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Menu bar" })).toBeNull();
+  const keep = screen.getByRole("checkbox", {
+    name: "Keep running in the system tray when you quit",
+  });
+  expect(keep).toBeChecked();
+  fireEvent.click(keep);
+  await waitFor(() => expect(keep).not.toBeChecked());
+  expect(call).toHaveBeenCalledWith("set-menu-bar-settings", { keepInMenuBar: false });
+  const login = screen.getByRole("checkbox", { name: "Launch at login, in the system tray" });
+  fireEvent.click(login);
+  await waitFor(() => expect(login).toBeChecked());
+  expect(call).toHaveBeenCalledWith("set-menu-bar-settings", { launchAtLogin: true });
+});
+
+it("shows no system tray settings on Linux without a tray", async () => {
+  portableWindow("linux");
+  call.mockImplementation(async (operation) =>
+    operation === "menu-bar-settings" ? null : { enabled: false, always: false },
+  );
+  render(<Settings {...props()} />);
+  await waitFor(() => expect(call).toHaveBeenCalledWith("menu-bar-settings", {}));
+  expect(screen.queryByRole("heading", { name: "System tray" })).toBeNull();
+});
+
+it("has no menu bar or system tray settings on Windows", () => {
+  portableWindow("windows");
   render(<Settings {...props()} />);
   expect(screen.queryByRole("heading", { name: "Menu bar" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "System tray" })).toBeNull();
   expect(call).not.toHaveBeenCalledWith("menu-bar-settings", {});
 });
 

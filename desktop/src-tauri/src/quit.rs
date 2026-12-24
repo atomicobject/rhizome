@@ -1,9 +1,9 @@
-//! Quitting on macOS (SPEC-0104 US8). Quit Rhizome (⌘Q) stashes the window
-//! session, closes the windows, and keeps the menu bar host. Quit Rhizome
+//! Quitting on macOS and Linux (SPEC-0104 US8). Quit (⌘Q, Ctrl+Q) stashes the
+//! window session, closes the windows, and keeps the tray host. Quit Rhizome
 //! Completely asks whether to wait for or stop a running task, drains every
 //! held runtime, stops the runtimes the app holds, and exits through the
-//! normal terminate path. "Keep running in the menu bar" off makes ⌘Q quit
-//! completely.
+//! normal terminate path. With "Keep running in the menu bar" (the system tray
+//! on Linux) off, or no tray to run in, Quit quits completely.
 use crate::{commands::Desktop, host, login, pipeline, state::Preferences, windows};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -36,19 +36,34 @@ fn change(app: &AppHandle, f: impl FnOnce(&mut Preferences)) -> Result<Preferenc
     Ok(saved)
 }
 
-/// The last window closed: Rhizome stays in the menu bar, without a Dock icon.
-pub fn to_menu_bar(app: &AppHandle) {
-    let handle = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        if handle.windows().is_empty() {
-            let _ = handle.set_activation_policy(tauri::ActivationPolicy::Accessory);
-        }
-    });
+/// The last window closed: on macOS, Rhizome stays in the menu bar without a
+/// Dock icon. Linux has no app icon to drop.
+pub fn to_menu_bar(_app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        let handle = _app.clone();
+        let _ = _app.run_on_main_thread(move || {
+            if handle.windows().is_empty() {
+                let _ = handle.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
+        });
+    }
 }
 
-/// ⌘Q. The first time, a notice explains that Rhizome keeps running.
+/// Whether Quit leaves Rhizome running in the tray.
+fn keeps_running(app: &AppHandle) -> bool {
+    crate::tray::available() && preferences(app).keep_in_menu_bar.0
+}
+
+const NOTICE: &str = if cfg!(target_os = "macos") {
+    "Rhizome keeps running in the menu bar so scheduled tasks run on time, and your windows come back when you open it again. To stop it, choose Quit Rhizome Completely from the Rhizome menu or the menu bar icon."
+} else {
+    "Rhizome keeps running in the system tray so scheduled tasks run on time, and your windows come back when you open it again. To stop it, choose Quit Completely from the File menu or Quit Rhizome Completely from the system tray icon."
+};
+
+/// Quit. The first time, a notice explains that Rhizome keeps running.
 pub fn quit(app: &AppHandle) {
-    if !preferences(app).keep_in_menu_bar.0 {
+    if !keeps_running(app) {
         return quit_completely(app);
     }
     let first = !preferences(app).menu_bar_notice_shown
@@ -57,12 +72,12 @@ pub fn quit(app: &AppHandle) {
         return windows::stash(app);
     }
     let handle = app.clone();
-    let mut dialog = app.dialog().message(
-            "Rhizome keeps running in the menu bar so scheduled tasks run on time, and your windows come back when you open it again. To stop it, choose Quit Rhizome Completely from the Rhizome menu or the menu bar icon.",
-        )
-    .title("Rhizome is still running")
-    .buttons(MessageDialogButtons::OkCustom("OK".into()));
-    // A sheet on the window ⌘Q came from, so Return dismisses it.
+    let mut dialog = app
+        .dialog()
+        .message(NOTICE)
+        .title("Rhizome is still running")
+        .buttons(MessageDialogButtons::OkCustom("OK".into()));
+    // A sheet on the window Quit came from, so Return dismisses it.
     if let Some(window) = windows::focused_window(app) {
         dialog = dialog.parent(&window);
     }
@@ -243,8 +258,9 @@ fn choice(result: MessageDialogResult, question: Question) -> Choice {
     }
 }
 
-/// The app menu's Quit Rhizome Completely, shown only while ⌘Q keeps
-/// Rhizome in the menu bar; otherwise ⌘Q itself quits completely.
+/// The application menu's Quit Completely, last in the menu that holds it and
+/// shown only while Quit keeps Rhizome running; otherwise Quit itself quits
+/// completely.
 struct QuitItems {
     menu: Submenu<Wry>,
     completely: MenuItem<Wry>,
@@ -259,7 +275,7 @@ fn refresh_items(app: &AppHandle) {
     let Some(items) = app.try_state::<QuitItems>() else {
         return;
     };
-    let keep = preferences(app).keep_in_menu_bar.0;
+    let keep = keeps_running(app);
     let shown = (items.menu.items().unwrap_or_default().iter())
         .any(|item| item.id() == items.completely.id());
     if keep && !shown {
@@ -269,14 +285,14 @@ fn refresh_items(app: &AppHandle) {
     }
 }
 
-/// Keeps or drops Quit Rhizome Completely in the app menu, and relabels the
-/// menu bar's quit, after "Keep running in the menu bar" changes.
+/// Keeps or drops Quit Completely in the application menu, and relabels the
+/// tray's quit, after "Keep running in the menu bar" changes.
 fn keep_changed(app: &AppHandle) {
     refresh_items(app);
     crate::tray::refresh(app);
 }
 
-/// What Settings shows under Menu bar.
+/// What Settings shows under Menu bar, or System tray on Linux.
 pub fn settings(app: &AppHandle) -> Value {
     let saved = preferences(app);
     json!({

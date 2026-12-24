@@ -4,7 +4,7 @@ use std::{
 };
 
 #[cfg(unix)]
-pub(super) fn account_home() -> Result<PathBuf, String> {
+pub(crate) fn account_home() -> Result<PathBuf, String> {
     use std::{ffi::CStr, os::unix::ffi::OsStrExt};
     let mut record = std::mem::MaybeUninit::<libc::passwd>::uninit();
     let mut result = ptr::null_mut();

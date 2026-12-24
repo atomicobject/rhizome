@@ -211,7 +211,7 @@ fn path_text(path: &Path) -> Result<&str, String> {
 
 // Desktop Entry Exec quoting is not shell quoting. String-value backslashes
 // are decoded first, then argument quoting and literal-percent expansion.
-fn executable_value(path: &Path) -> Result<String, String> {
+pub(crate) fn executable_value(path: &Path) -> Result<String, String> {
     let text = path_text(path)?;
     if text.contains('=') {
         return Err("A desktop launcher's executable path cannot contain '='. Move the AppImage to a path without that character.".into());
@@ -231,7 +231,7 @@ fn executable_value(path: &Path) -> Result<String, String> {
     Ok(string_value(&quoted))
 }
 
-fn string_value(text: &str) -> String {
+pub(crate) fn string_value(text: &str) -> String {
     text.replace('\\', "\\\\")
 }
 

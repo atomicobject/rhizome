@@ -1,12 +1,17 @@
 //! GTK owns Linux webview layout. Wry's Wayland set_bounds does not position
 //! views created in Tauri's default GtkBox, so they must share an overlay host.
-use gtk::{gdk, glib, glib::translate::ToGlibPtr, prelude::*};
+use gtk::{
+    gdk, glib,
+    glib::translate::{IntoGlib, ToGlibPtr},
+    prelude::*,
+};
 use std::cell::Cell;
 use tauri::{Rect, Webview};
 
 pub fn mount_shell(shell: &Webview) -> tauri::Result<()> {
     shell.with_webview(|platform| {
         let widget = platform.inner();
+        break_ipc_cycle(&widget);
         forward_pinch(&widget);
         let parent = widget.parent().expect("shell GTK parent");
         let parent = parent.downcast::<gtk::Box>().expect("Tauri GTK box");
@@ -50,6 +55,7 @@ pub fn mount_overlay(view: &Webview) -> tauri::Result<()> {
             .find_map(|child| child.downcast::<gtk::Overlay>().ok())
             .expect("shell overlay host");
         forward_pinch(&widget);
+        break_ipc_cycle(&widget);
         parent.remove(&widget);
         widget.set_halign(gtk::Align::Fill);
         widget.set_valign(gtk::Align::Fill);
@@ -73,6 +79,37 @@ pub fn layout(content: &Webview, bounds: Rect) -> tauri::Result<()> {
         widget.set_margin_end(0);
         widget.set_margin_bottom(0);
     })
+}
+
+/// wry's GTK IPC handler connects `script-message-received` on the WebView's
+/// `UserContentManager` with a strong ref to the WebView, forming a GObject
+/// reference cycle that keeps each closed window's `WebKitWebProcess` and GPU
+/// handles alive. Disconnecting that signal on widget destroy breaks the cycle.
+fn break_ipc_cycle(view: &impl IsA<gtk::Widget>) {
+    let Some(manager) = view.property::<Option<glib::Object>>("user-content-manager") else {
+        return;
+    };
+    let Some(signal) = glib::subclass::SignalId::lookup("script-message-received", manager.type_())
+    else {
+        return;
+    };
+    let manager = manager.downgrade();
+    view.connect_destroy(move |_| {
+        if let Some(manager) = manager.upgrade() {
+            // SAFETY: `manager` is a live GObject and only `G_SIGNAL_MATCH_ID` is set.
+            unsafe {
+                glib::gobject_ffi::g_signal_handlers_disconnect_matched(
+                    manager.to_glib_none().0,
+                    glib::gobject_ffi::G_SIGNAL_MATCH_ID,
+                    signal.into_glib(),
+                    0,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                );
+            }
+        }
+    });
 }
 
 /// WebKit magnifies the whole page on a touchpad pinch, before the page hears
@@ -169,6 +206,11 @@ fn prepare_hidden_menu(bar: &gtk::MenuBar) {
                 allow_shortcuts(&submenu);
             }
         }
+        // The menu can gain items while the window is open: Quit Completely
+        // comes and goes with its setting. GTK reports those as inserts.
+        if let Some(menu) = widget.downcast_ref::<gtk::Menu>() {
+            menu.connect_insert(|_, child, _| allow_shortcuts(child));
+        }
         if let Some(container) = widget.downcast_ref::<gtk::Container>() {
             for child in container.children() {
                 allow_shortcuts(&child);
@@ -259,6 +301,24 @@ mod tests {
         prepare_hidden_menu(&bar);
         assert!(activate(), "Ctrl+O must activate the hidden menu item");
         assert_eq!(fired.get(), 1);
+        let later = gtk::MenuItem::with_label("Quit Completely");
+        let calls = fired.clone();
+        later.connect_activate(move |_| calls.set(calls.get() + 10));
+        let quit = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::MOD1_MASK;
+        later.add_accelerator(
+            "activate",
+            &group,
+            *gdk::keys::constants::q,
+            quit,
+            gtk::AccelFlags::VISIBLE,
+        );
+        submenu.append(&later);
+        later.show();
+        assert!(
+            activate_shortcut(&window, *gdk::keys::constants::q, quit),
+            "an item added after the window opened keeps its shortcut"
+        );
+        assert_eq!(fired.replace(1), 11);
         let copy = gtk::MenuItem::with_label("Copy");
         copy.add_accelerator(
             "activate",
