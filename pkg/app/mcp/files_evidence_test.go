@@ -12,7 +12,7 @@ import (
 func TestFilesEvidenceAfterEditAndDeletion(t *testing.T) {
 	t.Parallel()
 	cfg := newCodeFilesConfig(t, nil)
-	path := filepath.Join(cfg.VaultPath, "note.md")
+	path := filepath.Join(cfg.VaultPath, "Draft [x].md")
 	removed := filepath.Join(cfg.VaultPath, "removed.md")
 	const original = "---\nstatus: accepted\ntags: [first]\n---\nold"
 	const changed = "---\nstatus: rejected\ntags: [later]\n---\nnew"
@@ -27,7 +27,7 @@ func TestFilesEvidenceAfterEditAndDeletion(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte(changed), 0o600))
 	require.NoError(t, os.Remove(removed))
 
-	args := map[string]any{"inputs": []any{"./note.md", "removed.md"}, "includeFrontmatter": true}
+	args := map[string]any{"inputs": []any{"./Draft [x].md", "removed.md"}, "includeFrontmatter": true}
 	got := callFilesTool(t, cfg, args)
 	require.Equal(t, []int{1}, got.UnmatchedInputIndexes)
 	require.Equal(t, 1, got.Total)
@@ -80,7 +80,7 @@ func TestFilesEvidenceDoesNotDiscloseWhyAnInputWasUnmatched(t *testing.T) {
 	_, err := cfg.NoteMetadata.EnsureIndexed(t.Context(), cfg.VaultDef, &obsidian.Note{}, cfg.IntelStore)
 	require.NoError(t, err)
 	cfg.SuppressedTags = []string{"private"}
-	for _, input := range []string{"hidden.md", "ignored.md", "absent.md", "unknown.xyz", "../outside.md"} {
+	for _, input := range []string{"hidden.md", "ignored.md", "absent.md", "Gone [x].md", "Why?.md", "unknown.xyz", "../outside.md"} {
 		got := callFilesTool(t, cfg, map[string]any{"inputs": []any{input}})
 		require.Empty(t, got.Files, input)
 		require.Equal(t, []int{0}, got.UnmatchedInputIndexes, input)

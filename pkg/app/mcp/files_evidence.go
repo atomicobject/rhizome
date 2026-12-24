@@ -19,7 +19,7 @@ func filesInputCoverage(inputs []string, parsed []actions.ListInput, visible []s
 		if input.Type != actions.InputTypeFile || input.Value != strings.Trim(inputs[i], `"`) {
 			return nil, nil
 		}
-		if !strings.ContainsAny(input.Value, "*?[") {
+		if !strings.Contains(input.Value, "*") {
 			matched[paths.Normalize(input.Value).String()] = false
 		}
 	}
