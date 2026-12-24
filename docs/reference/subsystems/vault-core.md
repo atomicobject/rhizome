@@ -1,7 +1,7 @@
 ---
 summary: "Operational design constraints and review checklist for vault core: path normalization through pkg/paths, vault/link/tag primitives in pkg/vault/obsidian, config discovery, blessed frontmatter, and unified ignore matching."
 reference-kind: guide
-last-verified: 2026-12-22
+last-verified: 2026-12-24
 code-paths:
   - pkg/fileio
   - pkg/noteformat

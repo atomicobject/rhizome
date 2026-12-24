@@ -175,28 +175,37 @@ func rewriteLinksInContent(content, oldPath, newPath string, basenameUnique, pre
 	legacy := rewriteEscapePattern.ReplaceAllFunc([]byte(masked), func(escape []byte) []byte {
 		return bytes.Repeat([]byte(" "), len(escape))
 	})
-	for _, link := range markdownsyntax.ScanStructuredLinks(content) {
-		if link.Kind != markdownsyntax.StructuredLinkMarkdown {
-			continue
-		}
-		// Hide this link from the legacy pass but leave its label, which can
-		// hold an image.
-		for i := link.RawSpan.Start; i < link.RawSpan.End; i++ {
-			if i < link.DisplaySpan.Start || i >= link.DisplaySpan.End {
-				legacy[i] = ' '
+	var visitStructured func(slice string, offset int)
+	visitStructured = func(slice string, offset int) {
+		for _, link := range markdownsyntax.ScanStructuredLinks(slice) {
+			if link.Kind != markdownsyntax.StructuredLinkMarkdown {
+				continue
 			}
+			rawStart, rawEnd := offset+link.RawSpan.Start, offset+link.RawSpan.End
+			displayStart, displayEnd := offset+link.DisplaySpan.Start, offset+link.DisplaySpan.End
+			// Hide this link from the legacy pass but leave its label, which can
+			// hold a nested image.
+			for i := rawStart; i < rawEnd; i++ {
+				if !link.DisplaySpan.Valid() || i < displayStart || i >= displayEnd {
+					legacy[i] = ' '
+				}
+			}
+			if link.DisplaySpan.Valid() && strings.Contains(link.Display, "](") {
+				visitStructured(slice[link.DisplaySpan.Start:link.DisplaySpan.End], displayStart)
+			}
+			replacement, ok := rewriteTarget(link.Target, true)
+			if !ok {
+				continue
+			}
+			start, end := offset+link.TargetSpan.Start, offset+link.TargetSpan.End
+			titled := strings.TrimSpace(content[end:rawEnd-1]) != ""
+			if content[start-1] != '<' && titled && bareDestinationNeedsAngles(replacement) {
+				replacement = "<" + replacement + ">"
+			}
+			edits = append(edits, rewriteEdit{start, end, replacement})
 		}
-		replacement, ok := rewriteTarget(link.Target, true)
-		if !ok {
-			continue
-		}
-		start, end := link.TargetSpan.Start, link.TargetSpan.End
-		titled := strings.TrimSpace(content[end:link.RawSpan.End-1]) != ""
-		if content[start-1] != '<' && titled && bareDestinationNeedsAngles(replacement) {
-			replacement = "<" + replacement + ">"
-		}
-		edits = append(edits, rewriteEdit{start, end, replacement})
 	}
+	visitStructured(content, 0)
 	for _, match := range rewriteLegacyMarkdownPattern.FindAllSubmatchIndex(legacy, -1) {
 		start, end := match[2], match[3]
 		href := strings.TrimSpace(content[start:end])
