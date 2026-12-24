@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.61.0
   channel: dev
-  commit: b50b04555
+  commit: d67dedc53
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -56,7 +56,7 @@ written:
   .agents/skills/rhizome/references/sessions.md: 1140014aef639ece
   .agents/skills/rhizome/references/setup-and-starters.md: 7594380e6d0324d0
   .agents/skills/rhizome/references/skill-authoring.md: 3e9f01e6b3e4c49d
-  .agents/skills/rhizome/references/skill-evaluation.md: f286e6aafb4373b5
+  .agents/skills/rhizome/references/skill-evaluation.md: 932db80060eba1ed
   .agents/skills/rhizome/references/skill-scripts.md: 01503c8bf5976155
   .agents/skills/rhizome/references/structured-markdown.md: 854c3c460c33f429
   .agents/skills/rhizome/references/usage.md: 87ab6c5862ca4938
@@ -113,7 +113,7 @@ written:
   .claude/skills/rhizome/references/sessions.md: 1140014aef639ece
   .claude/skills/rhizome/references/setup-and-starters.md: 7594380e6d0324d0
   .claude/skills/rhizome/references/skill-authoring.md: 3e9f01e6b3e4c49d
-  .claude/skills/rhizome/references/skill-evaluation.md: f286e6aafb4373b5
+  .claude/skills/rhizome/references/skill-evaluation.md: 932db80060eba1ed
   .claude/skills/rhizome/references/skill-scripts.md: 01503c8bf5976155
   .claude/skills/rhizome/references/structured-markdown.md: 854c3c460c33f429
   .claude/skills/rhizome/references/usage.md: 87ab6c5862ca4938

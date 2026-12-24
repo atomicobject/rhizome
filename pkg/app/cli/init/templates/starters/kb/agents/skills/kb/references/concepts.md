@@ -8,6 +8,8 @@ Start with a decision someone makes. Read the current definition, examples, exce
 - **One thing changing?** Trace the same identity over time. A role, state or changed policy can explain the difference. Keep effective dates and earlier authority. A later clarification of an old term does not supersede every claim that used it.
 - **Separate things?** Look for independent lifetimes, different counts or an action that changes one while leaving the other intact. State their relationship and only the cardinality the evidence supports. Propose a Concept when a shared definition or relationship explains several claims and helps predict a new case. Keep incidental details on the claim. A large topic alone is a Neighborhood question.
 
+Before recommending a merge or split, follow claims that refine or supersede the proposed definition to their original passages. Check whether the relationship holds for earlier records too. If only new reservations create a linked request, say which reservations can stand alone. If the evidence stops at a headline, leave that question open.
+
 For example, reception says “cancel the appointment.” A request survives release of its reservation. A walk-in encounter has neither. Propose separate meanings for request, reservation and encounter. Releasing a reservation need not close the request or imply a visit. Keep “appointment” as ambiguous where the original speaker's intent is unknown. Ask reception which action they meant. Check the cancellation handler and visit count against those cases.
 
 ## Trace the impact before proposing edits

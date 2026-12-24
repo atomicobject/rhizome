@@ -15,7 +15,7 @@ Judge the work first, then spend accordingly.
 
 - **Lookup** (a fact, status or definition): one survey with an angle for each fact and one for later corrections. Open the passages that decide it, then give a short answer.
 - **Known item** (what happened at a step, is it fixed, what replaced a decision): `trace.js` below. Read “Current decisions and open questions” in `references/inquire.md` when history, open questions or impact matter.
-- **Anything more open** (a briefing, pattern, what-if, plan, critique, comparison or estimate): read `references/investigate.md` before searching. It covers wide first reads, original passages, computation and testing your conclusion.
+- **Anything more open** (a briefing, pattern, what-if, plan, critique, comparison or estimate): read `references/investigate.md` before searching. As you read, note what each decision requires, forbids or leaves open. Check the final recommendation against those notes, even in a short handoff.
 
 Separate what was agreed from what people actually do. A conflicting practice alone cannot revoke a decision.
 

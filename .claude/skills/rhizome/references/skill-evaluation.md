@@ -19,7 +19,8 @@ Mark the first result that supports or challenges a claim in the answer. Count g
 
 | Record per question and version | How to count |
 | --- | --- |
-| Answer quality | Check each claim against the key. Record unsupported claims, missed evidence, citation errors, missing caveats and authority violations separately. |
+| Evidence retrieved | For each point in the key, did a tool result show the agent the supporting or conflicting evidence? A headline or an unopened file path earns no credit for a detail it omits. Mark retrieval unknown when the trace is incomplete and the evidence is unseen. |
+| Evidence used | Score the same points independently in the final answer. Check the decision, scope, conditions and exceptions, including in the summary. Flag omissions, contradictions, unsupported claims, citation errors and authority violations separately. |
 | Elapsed time | Measure request to final answer. Separate startup, research, retries and final synthesis when observable. Overlapping durations count once on the wall clock. |
 | Model rounds | One round is one model dispatch of tools before it sees results. Include setup, instruction reads, retries, spill reads and verification. Count a mixed round once. Mark which rounds retrieved evidence. |
 | Tool invocations | Count individual calls even when issued together. Record separate CLI invocations inside a shell command. Record concurrent groups only when the trace shows them. |
