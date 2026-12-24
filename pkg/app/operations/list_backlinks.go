@@ -60,13 +60,16 @@ func loadBacklinks(vaultDef obsidian.VaultDefinition, note obsidian.NoteReader, 
 // authored fragments, anchor/embed options, link preference, suppression tags,
 // and exact ordering match CollectBacklinks.
 //
-// Freshness boundary (matching ListFiles's metadataStoreReady contract):
+// Freshness and format boundary (matching ListFiles's metadataStoreReady contract):
 //   - Unindexed/new targets missing from notes fall back to live scanning.
 //   - Live edits, link removals, suppression tag changes, deletions, and newly
 //     applied ignore rules on indexed referrers are observed on read.
 //   - A new link added on disk inside a previously non-referring note (or a new
 //     unindexed referrer file) targeting an already-indexed note is not
 //     discovered until reindexed, avoiding an O(N_vault) disk walk.
+//   - Literal Markdown/wikilink syntax inside .html notes is not indexed as a
+//     graph_doc_edges note link (HTML notes extract HTML links via their format
+//     provider), whereas live CollectBacklinks scans raw bytes for Markdown syntax.
 func collectBacklinksWithStore(
 	ctx context.Context,
 	vaultDef obsidian.VaultDefinition,

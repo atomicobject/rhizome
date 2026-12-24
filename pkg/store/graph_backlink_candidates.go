@@ -48,6 +48,7 @@ func noteAliasPathsByKeysSQL(count int) string {
 		 AND pv.value_norm = r.k
 		JOIN notes n ON n.id = pv.note_id
 		WHERE pv.source = ?
+		  AND pv.value_kind = ?
 		  AND +n.indexed_at > 0
 	`
 }
@@ -64,7 +65,8 @@ func noteAliasesByPathsSQL(count int) string {
 		  ON pv.note_id = n.id
 		 AND pv.property_id = ?
 		 AND pv.source = ?
-		WHERE +n.indexed_at > 0
+		WHERE pv.value_kind = ?
+		  AND +n.indexed_at > 0
 		ORDER BY n.path, pv.list_ordinal, pv.value_text
 	`
 }
@@ -164,12 +166,12 @@ func (s *Store) NoteAliasPathsByKeys(ctx context.Context, keys []string) ([]stri
 	}
 
 	candidates := make(map[string]struct{})
-	const batchLimit = sqliteValuesBatchMaxParams - 2
+	const batchLimit = sqliteValuesBatchMaxParams - 3
 	for start := 0; start < len(keys); start += batchLimit {
 		batch := keys[start:min(start+batchLimit, len(keys))]
-		args := make([]any, 0, len(batch)+2)
+		args := make([]any, 0, len(batch)+3)
 		args = append(args, sliceAny(batch)...)
-		args = append(args, propertyID, int(NotePropertySourceFrontmatter))
+		args = append(args, propertyID, int(NotePropertySourceFrontmatter), int(NotePropertyValueString))
 		rows, err := s.db.QueryContext(ctx, noteAliasPathsByKeysSQL(len(batch)), args...)
 		if err != nil {
 			return nil, err
@@ -213,12 +215,12 @@ func (s *Store) NoteAliasesByPaths(ctx context.Context, notePaths []string) (map
 	}
 
 	out := make(map[string][]string, len(notePaths))
-	const batchLimit = sqliteValuesBatchMaxParams - 2
+	const batchLimit = sqliteValuesBatchMaxParams - 3
 	for start := 0; start < len(notePaths); start += batchLimit {
 		batch := notePaths[start:min(start+batchLimit, len(notePaths))]
-		args := make([]any, 0, len(batch)+2)
+		args := make([]any, 0, len(batch)+3)
 		args = append(args, sliceAny(batch)...)
-		args = append(args, propertyID, int(NotePropertySourceFrontmatter))
+		args = append(args, propertyID, int(NotePropertySourceFrontmatter), int(NotePropertyValueString))
 		rows, err := s.db.QueryContext(ctx, noteAliasesByPathsSQL(len(batch)), args...)
 		if err != nil {
 			return nil, err

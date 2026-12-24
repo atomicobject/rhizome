@@ -182,7 +182,9 @@ func probeCaseDir(dir, name string) (CasePolicy, bool) {
 
 // probeCaseCandidate probes an entry without listing its parent directory. For
 // non-directories, it checks two distinct case permutations when available so a
-// pair of hardlinked twins (e.g. Probe and pROBE) still proves CaseExact.
+// pair of hardlinked twins (e.g. Probe and pROBE) still proves CaseExact. Three
+// distinct case permutations of the same file hardlinked together in a root
+// without a real .rhizome directory could still appear case-insensitive.
 func probeCaseCandidate(dir, name string) (CasePolicy, bool) {
 	alt1 := swapCase(name)
 	if alt1 == name {

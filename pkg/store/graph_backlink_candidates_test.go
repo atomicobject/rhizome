@@ -53,6 +53,14 @@ func TestNotePathsByLinkKeysAndAliasKeys(t *testing.T) {
 				ValueNorm:    paths.LinkKey("SPEC-001"),
 				ValueKind:    NotePropertyValueString,
 			},
+			{
+				NotePath:     "other.md",
+				PropertyName: "aliases",
+				Source:       NotePropertySourceFrontmatter,
+				ValueText:    "2024",
+				ValueNorm:    paths.LinkKey("2024"),
+				ValueKind:    NotePropertyValueInt,
+			},
 		},
 	}))
 
@@ -64,13 +72,17 @@ func TestNotePathsByLinkKeysAndAliasKeys(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"a/Foo.md", "b/foo.md", "notes/Cafe\u0301.md", "releases/v1.2.md"}, got)
 
-	gotAlias, err = store.NoteAliasPathsByKeys(ctx, []string{paths.LinkKey("SPEC-001")})
+	gotAlias, err = store.NoteAliasPathsByKeys(ctx, []string{paths.LinkKey("SPEC-001"), paths.LinkKey("2024")})
 	require.NoError(t, err)
-	require.Equal(t, []string{"specs/design.md"}, gotAlias, "inline alias rows must not match frontmatter alias lookup")
+	require.Equal(t, []string{"specs/design.md"}, gotAlias, "inline and non-string alias rows must not match frontmatter string alias lookup")
 
 	byPath, err := store.NoteAliasesByPaths(ctx, []string{"specs/design.md", "other.md", "missing.md"})
 	require.NoError(t, err)
 	require.Equal(t, map[string][]string{"specs/design.md": {"SPEC-001"}}, byPath)
+
+	allAliases, err := store.CurrentNoteAliases(ctx)
+	require.NoError(t, err)
+	require.Equal(t, map[string][]string{"specs/design.md": {"SPEC-001"}}, allAliases)
 
 	existing, err := store.ExistingIndexedNotePaths(ctx, []string{"specs/design.md", "other.md", "missing.md"})
 	require.NoError(t, err)
@@ -160,13 +172,13 @@ func TestBacklinkCandidateQueriesSeekIndexesAtLargeBatch(t *testing.T) {
 	holders := strings.TrimSuffix(strings.Repeat("?,", batchN), ",")
 	keyArgs := make([]any, batchN)
 	pathArgs := make([]any, batchN)
-	aliasArgs := make([]any, 0, batchN+2)
+	aliasArgs := make([]any, 0, batchN+3)
 	for i := 0; i < batchN; i++ {
 		keyArgs[i] = fmt.Sprintf("n-%04d", i)
 		pathArgs[i] = fmt.Sprintf("notes/n-%04d.md", i)
 		aliasArgs = append(aliasArgs, fmt.Sprintf("alias-%04d", i))
 	}
-	aliasArgs = append(aliasArgs, propID, int(NotePropertySourceFrontmatter))
+	aliasArgs = append(aliasArgs, propID, int(NotePropertySourceFrontmatter), int(NotePropertyValueString))
 
 	for _, analyzed := range []bool{false, true} {
 		if analyzed {
@@ -198,9 +210,9 @@ func TestBacklinkCandidateQueriesSeekIndexesAtLargeBatch(t *testing.T) {
 				require.NotContains(t, existsPlan, "SCAN n")
 				require.NotContains(t, existsPlan, "AUTOMATIC")
 
-				byPathArgs := make([]any, 0, nPaths+2)
+				byPathArgs := make([]any, 0, nPaths+3)
 				byPathArgs = append(byPathArgs, pathArgs[:nPaths]...)
-				byPathArgs = append(byPathArgs, propID, int(NotePropertySourceFrontmatter))
+				byPathArgs = append(byPathArgs, propID, int(NotePropertySourceFrontmatter), int(NotePropertyValueString))
 				byPathPlan := explainQueryPlan(t, store, noteAliasesByPathsSQL(nPaths), byPathArgs)
 				require.Contains(t, byPathPlan, "SEARCH n USING")
 				require.Contains(t, byPathPlan, "SEARCH pv USING INDEX idx_note_property_values_note")

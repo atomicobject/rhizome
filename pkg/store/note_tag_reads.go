@@ -20,6 +20,9 @@ func (s *Store) CurrentNoteAliases(ctx context.Context) (map[string][]string, er
 	}
 	out := make(map[string][]string, len(rows))
 	for _, row := range rows {
+		if row.ValueKind != NotePropertyValueString {
+			continue
+		}
 		value := strings.TrimSpace(row.ValueText)
 		if value == "" {
 			continue

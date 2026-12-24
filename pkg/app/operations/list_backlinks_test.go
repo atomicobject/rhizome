@@ -37,6 +37,10 @@ func (c *countingBacklinkNoteReader) FilterAdmittedNotes(def obsidian.VaultDefin
 	return among, nil
 }
 
+func (c *countingBacklinkNoteReader) GetNotesListMatchingPaths(def obsidian.VaultDefinition, inputs []string) ([]string, error) {
+	return obsidian.NotesListMatchingPaths(def, c.inner, inputs)
+}
+
 func (c *countingBacklinkNoteReader) GetContents(def obsidian.VaultDefinition, path string) (string, error) {
 	c.contentCalls.Add(1)
 	if c.failPath != "" && path == c.failPath {
@@ -259,6 +263,89 @@ func TestListFilesBacklinksStoreSourceRelativeMarkdownShadowParity(t *testing.T)
 	require.Equal(t, []obsidian.Backlink{
 		{Referrer: "refs/ref.md", LinkType: markdownsyntax.BacklinkTypeHeading, Fragment: "RealHTML"},
 	}, indexedBacklinks["docs/guide.html"])
+}
+
+func TestListFilesBacklinksStoreIgnoresNonStringAliases(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  []obsidian.Backlink
+	}{
+		{
+			name: "numeric alias on target does not create extra backlink",
+			files: map[string]string{
+				".rhizome/config.yml": "notes:\n  links: both\n",
+				"target.md":           "---\naliases:\n  - 2024\n---\n# Target\n",
+				"r.md":                "Direct [[target#A]] and numeric [[2024#B]]\n",
+			},
+			want: []obsidian.Backlink{
+				{Referrer: "r.md", LinkType: markdownsyntax.BacklinkTypeHeading, Fragment: "A"},
+			},
+		},
+		{
+			name: "numeric alias on other note does not shadow string alias when only alias is linked",
+			files: map[string]string{
+				".rhizome/config.yml": "notes:\n  links: both\n",
+				"target.md":           "---\naliases:\n  - \"2024\"\n---\n# Target\n",
+				"other.md":            "---\naliases:\n  - 2024\n---\n# Other\n",
+				"r.md":                "Alias only [[2024#B]]\n",
+			},
+			want: []obsidian.Backlink{
+				{Referrer: "r.md", LinkType: markdownsyntax.BacklinkTypeHeading, Fragment: "B"},
+			},
+		},
+		{
+			name: "numeric alias on other note does not shadow string alias alongside direct link",
+			files: map[string]string{
+				".rhizome/config.yml": "notes:\n  links: both\n",
+				"target.md":           "---\naliases:\n  - \"2024\"\n---\n# Target\n",
+				"other.md":            "---\naliases:\n  - 2024\n---\n# Other\n",
+				"r.md":                "Direct [[target#A]] and alias [[2024#B]]\n",
+			},
+			want: []obsidian.Backlink{
+				{Referrer: "r.md", LinkType: markdownsyntax.BacklinkTypeHeading, Fragment: "A"},
+				{Referrer: "r.md", LinkType: markdownsyntax.BacklinkTypeHeading, Fragment: "B"},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			writeVaultFiles(t, root, tc.files)
+
+			vaultDef := obsidian.VaultDefinition{Name: "nonstring", Path: root, Links: obsidian.LinkTypeBoth}
+			store := indexFixtureVault(t, root, vaultDef)
+			vault := &fixedVault{def: vaultDef, name: "nonstring"}
+			inputs := []ListInput{{Type: InputTypeFile, Value: "target.md"}}
+
+			indexedBacklinks := map[string][]obsidian.Backlink{}
+			_, err := ListFiles(vault, &obsidian.Note{}, ListParams{
+				Inputs:                inputs,
+				IncludeBacklinks:      true,
+				Backlinks:             &indexedBacklinks,
+				SessionStore:          store,
+				MetadataStoreFallback: MetadataStoreFallbackLive,
+			})
+			require.NoError(t, err)
+
+			liveBacklinks := map[string][]obsidian.Backlink{}
+			_, err = ListFiles(vault, &obsidian.Note{}, ListParams{
+				Inputs:                inputs,
+				IncludeBacklinks:      true,
+				Backlinks:             &liveBacklinks,
+				MetadataStoreFallback: MetadataStoreFallbackLive,
+			})
+			require.NoError(t, err)
+
+			require.Equal(t, liveBacklinks, indexedBacklinks)
+			require.Equal(t, tc.want, indexedBacklinks["target.md"])
+		})
+	}
 }
 
 func TestListFilesBacklinksStoreHasNoSilentCap(t *testing.T) {
@@ -645,9 +732,8 @@ func TestListFilesBacklinksWorkBoundedToReferrers(t *testing.T) {
 		require.Equal(t, int64(2), reader.contentCalls.Load())
 	})
 
-	// Explicit-file matching in list.go still resolves the file input before
-	// loadBacklinks (owned by the sibling plain-lookup branch), while backlink
-	// collection itself reads only the referring notes' contents.
+	// With bounded explicit-file matching on main (#365), an explicit file input
+	// with --include-backlinks avoids both whole-vault listing and full content reads.
 	t.Run("explicit-file-input-backlink-content-reads-bounded", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
@@ -678,6 +764,7 @@ func TestListFilesBacklinksWorkBoundedToReferrers(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, []string{"notes/target.md"}, matches)
 		require.Len(t, backlinks["notes/target.md"], 2)
+		require.Zero(t, reader.listCalls.Load(), "explicit file input with indexed backlinks must not list the whole vault")
 		require.Equal(t, int64(1), reader.filterCalls.Load())
 		require.Equal(t, int64(2), reader.contentCalls.Load(), "backlink collection must read only referring notes")
 	})
