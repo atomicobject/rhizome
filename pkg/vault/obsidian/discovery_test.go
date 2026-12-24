@@ -497,6 +497,122 @@ func TestDiscoverFilesAmong_SelectsLikeDiscoverFilesAndReadsOnlyParents(t *testi
 	}
 }
 
+func TestFilterAdmittedNotePathsMatchesDiscoverFilesWithoutReadDir(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	mkfile(t, filepath.Join(outside, "escape.md"))
+	for _, file := range []string{
+		"docs/deep/A.md",
+		"docs/deep/nested-ignored.md",
+		"docs/other/B.md",
+		"ignored/C.md",
+		".hidden/D.md",
+		"plain.txt",
+		"README.md",
+		"docs/was-dir.md",
+		"CONTEXT.md",
+	} {
+		mkfile(t, filepath.Join(root, filepath.FromSlash(file)))
+	}
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("ignored/\n"), 0o644); err != nil {
+		t.Fatalf("write .gitignore: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "docs", "deep", ".gitignore"), []byte("nested-ignored.md\n"), 0o644); err != nil {
+		t.Fatalf("write nested .gitignore: %v", err)
+	}
+
+	among := []string{
+		"docs/deep/A.md",
+		"docs/deep/A.md", // duplicate input should be emitted once
+		"docs/deep/nested-ignored.md",
+		"ignored/C.md",
+		".hidden/D.md",
+		"plain.txt",
+		"README.md",
+		"CONTEXT.md",
+		"docs/deep/gone.md",
+		"docs/was-dir.md/gone.md",
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(filepath.Join(root, "docs", "deep", "A.md"), filepath.Join(root, "docs", "in-vault-link.md")); err != nil {
+			t.Fatalf("symlink in-vault file: %v", err)
+		}
+		if err := os.Symlink(filepath.Join(outside, "escape.md"), filepath.Join(root, "docs", "escape-link.md")); err != nil {
+			t.Fatalf("symlink outside file: %v", err)
+		}
+		if err := os.Symlink(filepath.Join(root, "docs", "deep"), filepath.Join(root, "docs", "linked-dir")); err != nil {
+			t.Fatalf("symlink in-vault dir: %v", err)
+		}
+		if err := os.Symlink(outside, filepath.Join(root, "docs", "escape-dir")); err != nil {
+			t.Fatalf("symlink outside dir: %v", err)
+		}
+		among = append(among,
+			"docs/in-vault-link.md",
+			"docs/escape-link.md",
+			"docs/linked-dir/A.md",
+			"docs/escape-dir/escape.md",
+		)
+	}
+
+	for _, def := range []VaultDefinition{{Path: root}, {Root: root, Includes: []string{"docs/**/*.md"}}} {
+		all, err := DiscoverFiles(def)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		var want []string
+		seenWant := make(map[string]struct{})
+		for _, file := range among {
+			if _, ok := seenWant[file]; ok {
+				continue
+			}
+			if slices.Contains(all, file) {
+				seenWant[file] = struct{}{}
+				want = append(want, file)
+			}
+		}
+		got, err := FilterAdmittedNotePaths(def, among)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("expected %v, got %v", want, got)
+		}
+	}
+
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		t.Run("execute-only flat directory succeeds without ReadDir", func(t *testing.T) {
+			flatRoot := t.TempDir()
+			flatDir := filepath.Join(flatRoot, "flat")
+			mkfile(t, filepath.Join(flatDir, "keep.md"))
+			mkfile(t, filepath.Join(flatDir, "ignored.md"))
+			if err := os.WriteFile(filepath.Join(flatDir, ".gitignore"), []byte("ignored.md\n"), 0o644); err != nil {
+				t.Fatalf("write flat .gitignore: %v", err)
+			}
+			// Execute-only (0111) blocks os.ReadDir while allowing direct stat/open of known paths.
+			if err := os.Chmod(flatDir, 0o111); err != nil {
+				t.Fatalf("chmod 0111: %v", err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(flatDir, 0o755) })
+
+			if _, err := os.ReadDir(flatDir); err == nil {
+				t.Fatal("expected os.ReadDir to fail on execute-only directory")
+			}
+			got, err := FilterAdmittedNotePaths(VaultDefinition{Path: flatRoot}, []string{
+				"flat/keep.md",
+				"flat/ignored.md",
+				"flat/missing.md",
+			})
+			if err != nil {
+				t.Fatalf("FilterAdmittedNotePaths failed on execute-only dir: %v", err)
+			}
+			want := []string{"flat/keep.md"}
+			if !slices.Equal(got, want) {
+				t.Fatalf("expected %v, got %v", want, got)
+			}
+		})
+	}
+}
+
 func TestVaultDefinition_WatchRoots(t *testing.T) {
 	root := t.TempDir()
 

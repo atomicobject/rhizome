@@ -30,11 +30,11 @@ func (r projectedFactsNoteReader) GetNotesListMatchingPaths(cfg obsidian.VaultDe
 	return obsidian.NotesListMatchingPaths(cfg, r.NoteReader, inputs)
 }
 
-func (r projectedFactsNoteReader) GetNotesListAmong(def obsidian.VaultDefinition, among []string) ([]string, error) {
-	if lister, ok := r.NoteReader.(interface {
-		GetNotesListAmong(obsidian.VaultDefinition, []string) ([]string, error)
+func (r projectedFactsNoteReader) FilterAdmittedNotes(def obsidian.VaultDefinition, among []string) ([]string, error) {
+	if filter, ok := r.NoteReader.(interface {
+		FilterAdmittedNotes(obsidian.VaultDefinition, []string) ([]string, error)
 	}); ok {
-		return lister.GetNotesListAmong(def, among)
+		return filter.FilterAdmittedNotes(def, among)
 	}
 	return among, nil
 }

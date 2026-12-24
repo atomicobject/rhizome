@@ -75,6 +75,12 @@ func (m *Note) GetNotesListMatchingPaths(cfg VaultDefinition, inputs []string) (
 	return DiscoverFilesMatchingPaths(cfg, inputs)
 }
 
+// FilterAdmittedNotes checks candidate note paths directly against current
+// selection and ignore rules without enumerating directory siblings.
+func (m *Note) FilterAdmittedNotes(cfg VaultDefinition, among []string) ([]string, error) {
+	return FilterAdmittedNotePaths(cfg, among)
+}
+
 // GetNotesListContext provides the context-aware NoteReader extension used by
 // cancellable health scans.
 func (m *Note) GetNotesListContext(ctx context.Context, cfg VaultDefinition) ([]string, error) {

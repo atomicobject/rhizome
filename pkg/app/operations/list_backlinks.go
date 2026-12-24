@@ -15,8 +15,8 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
-type scopedNotesLister interface {
-	GetNotesListAmong(obsidian.VaultDefinition, []string) ([]string, error)
+type admittedNotesFilter interface {
+	FilterAdmittedNotes(obsidian.VaultDefinition, []string) ([]string, error)
 }
 
 func backlinkWikilinkOptions(params ListParams) markdownsyntax.WikilinkOptions {
@@ -120,10 +120,10 @@ func collectBacklinksWithStore(
 	}
 
 	// Re-verify candidate referrers against current ignore/include/exclude rules
-	// without walking unrelated directories so a newly ignored referrer is
-	// excluded even before reindexing.
-	if lister, ok := note.(scopedNotesLister); ok {
-		admitted, err := lister.GetNotesListAmong(vaultDef, referrers)
+	// directly without enumerating directory siblings so a newly ignored referrer
+	// is excluded in O(len(referrers) * depth) even in large flat directories.
+	if filter, ok := note.(admittedNotesFilter); ok {
+		admitted, err := filter.FilterAdmittedNotes(vaultDef, referrers)
 		if err != nil {
 			return nil, false, nil
 		}

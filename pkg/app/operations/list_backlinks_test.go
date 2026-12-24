@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -23,8 +24,17 @@ type countingBacklinkNoteReader struct {
 	inner        obsidian.NoteReader
 	listCalls    atomic.Int64
 	contentCalls atomic.Int64
+	filterCalls  atomic.Int64
 	failPath     string
 	failErr      error
+}
+
+func (c *countingBacklinkNoteReader) FilterAdmittedNotes(def obsidian.VaultDefinition, among []string) ([]string, error) {
+	c.filterCalls.Add(1)
+	if filter, ok := c.inner.(admittedNotesFilter); ok {
+		return filter.FilterAdmittedNotes(def, among)
+	}
+	return among, nil
 }
 
 func (c *countingBacklinkNoteReader) GetContents(def obsidian.VaultDefinition, path string) (string, error) {
@@ -498,6 +508,14 @@ func TestListFilesBacklinksWorkBoundedToReferrers(t *testing.T) {
 			store := indexFixtureVault(t, root, vaultDef)
 			vault := &fixedVault{def: vaultDef, name: "bounded"}
 
+			if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+				notesDir := filepath.Join(root, "notes")
+				require.NoError(t, os.Chmod(notesDir, 0o111))
+				t.Cleanup(func() { _ = os.Chmod(notesDir, 0o755) })
+				_, readDirErr := os.ReadDir(notesDir)
+				require.Error(t, readDirErr, "execute-only notes dir must block ReadDir")
+			}
+
 			reader := &countingBacklinkNoteReader{inner: &obsidian.Note{}}
 			backlinks := map[string][]obsidian.Backlink{}
 			matches, err := ListFiles(vault, reader, ListParams{
@@ -514,6 +532,7 @@ func TestListFilesBacklinksWorkBoundedToReferrers(t *testing.T) {
 				{Referrer: "notes/ref-2.md", LinkType: markdownsyntax.BacklinkTypeEmbed, Fragment: "^b1"},
 			}, backlinks["notes/target.md"])
 			require.Zero(t, reader.listCalls.Load(), "indexed backlinks must not enumerate disk notes")
+			require.Equal(t, int64(1), reader.filterCalls.Load(), "indexed backlinks must exercise direct admission filtering")
 			require.Equal(t, int64(2), reader.contentCalls.Load(), "indexed backlinks must read only referring notes, independent of vault population")
 		})
 	}
