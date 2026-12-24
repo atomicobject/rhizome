@@ -149,6 +149,9 @@ claims:
 	write("assertions/note-first.md", "---\nid: a-first\nheadline: First note\nstatus: active\nprovenance: {source: interview, locator: L2}\n---\nFirst note\n")
 	write("assertions/note-second.md", "---\nid: a-second\nheadline: Second note\nstatus: active\nprovenance: {source: second, locator: L3}\n---\nSecond note\n\n## Connections\n\n- supersedes:: [[note-first]]\n")
 	write("assertions/note-third.md", "---\nid: a-third\nheadline: Third note\nstatus: active\nprovenance: {source: third, locator: L2}\n---\nThird note\n\n## Connections\n\n- supersedes:: [[note-second]]\n")
+	write("assertions/v1/account.md", "---\nid: A-start\nheadline: Starting account\nstatus: active\n---\nStarting account\n")
+	write("assertions/v2/account.md", "---\nheadline: Middle account\nstatus: active\n---\nMiddle account\n\n## Connections\n\n- supersedes:: [[assertions/v1/account]]\n")
+	write("assertions/end.md", "---\nid: A-end\nheadline: Last account\nstatus: active\n---\nLast account\n\n## Connections\n\n- supersedes:: [[assertions/v2/account]]\n")
 	run("index")
 
 	t.Run("superseded response emits continuation and follow-through reveals further correction", func(t *testing.T) {
@@ -198,6 +201,7 @@ claims:
 	t.Run("continuations are bounded and never leak unseen replacement ids", func(t *testing.T) {
 		got, _, raw := runKBTraceRaw(t, binary, root, `{"id":"F09"}`)
 		require.Len(t, got.Next, 3, raw)
+		require.Equal(t, "first 3 of 4", got.Incomplete["next"])
 		seen := map[string]bool{}
 		for _, entry := range got.Next {
 			id, ok := entry.Input["id"].(string)
@@ -224,6 +228,16 @@ claims:
 
 		_, thirdFields, thirdRaw := runKBTraceRaw(t, binary, root, `{"id":"a-third"}`)
 		require.NotContains(t, thirdFields, "next", thirdRaw)
+	})
+
+	t.Run("a Markdown response without an ID can be traced by its full path", func(t *testing.T) {
+		start, _, raw := runKBTraceRaw(t, binary, root, `{"id":"A-start"}`)
+		require.Len(t, start.Next, 1, raw)
+		require.Equal(t, "assertions/v2/account", start.Next[0].Input["id"])
+		follow, _, raw := runKBTraceRaw(t, binary, root, mustMarshalInput(t, start.Next[0].Input))
+		require.NotNil(t, follow.Focus, raw)
+		require.Equal(t, "assertions/v2/account.md", follow.Focus.NotePath)
+		require.Contains(t, kbIDs(follow.Connections), "A-end")
 	})
 
 	t.Run("trace.js makes no extra ontology queries beyond kb.trace", func(t *testing.T) {

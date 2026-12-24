@@ -419,7 +419,7 @@ func (e *executor) prefetchSectionSubtreeOutboundEdges(ctx context.Context, sect
 		hydrateRows := deduped
 		if first > 0 {
 			if ordered, ok := orderSectionNeighborRows(deduped); ok {
-				hydrateRows = e.firstEdgeRows(ordered, field.TypeName, first)
+				hydrateRows, _ = e.firstEdgeRows(ordered, field.TypeName, first)
 			} else {
 				// Lacks occurrences_json; resolver will fall back to projection.
 				continue
@@ -460,25 +460,26 @@ func (e *executor) prefetchSectionSubtreeOutboundEdges(ctx context.Context, sect
 	return nil
 }
 
-func (e *executor) indexedSectionSubtreeOutboundRecords(ctx context.Context, node *sectionRecord, field *ontoschema.Field, set ast.SelectionSet, first int) ([]*noteRecord, bool, error) {
+func (e *executor) indexedSectionSubtreeOutboundRecords(ctx context.Context, node *sectionRecord, field *ontoschema.Field, set ast.SelectionSet, first int) ([]*noteRecord, bool, bool, error) {
 	ref := e.sectionNodeRef(node)
 	key := sectionSubtreeEdgeKey(ref, field.Name)
 	if !e.sectionSubtreeKnown[key] {
 		if err := e.prefetchSectionSubtreeOutboundEdges(ctx, []ontology.NodeRef{ref}, field, set, first); err != nil {
-			return nil, false, err
+			return nil, false, false, err
 		}
 	}
 	ordered, ok := orderSectionNeighborRows(e.sectionSubtreeEdges[key])
 	if !ok {
-		return nil, false, nil
+		return nil, false, false, nil
 	}
-	rows := e.firstEdgeRows(ordered, field.TypeName, first)
+	rows, clipped := e.firstEdgeRows(ordered, field.TypeName, first)
 	if len(rows) == 0 {
-		return []*noteRecord{}, true, nil
+		return []*noteRecord{}, false, true, nil
 	}
 	records, err := e.edgeRecordsWithNeeds(ctx, rows, set, field.TypeName)
 	if err != nil {
-		return nil, false, err
+		return nil, false, false, err
 	}
-	return firstRecords(e.filterRecordsByType(records, field.TypeName), first), true, nil
+	records, clippedRecords := firstRecords(e.filterRecordsByType(records, field.TypeName), first)
+	return records, clipped || clippedRecords, true, nil
 }

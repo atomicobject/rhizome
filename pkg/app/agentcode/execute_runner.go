@@ -70,7 +70,7 @@ function addEvidenceEvent(event) {
   let key;
   if (event.kind === "files" || event.kind === "warning") key = event.kind + ":" + event.op;
   else if (event.kind === "mutation") key = "mutation:" + event.op + ":" + event.decision + ":" + (event.transactionId || "");
-  else if (event.kind === "coverage") key = "coverage:" + event.op + ":" + (event.alias || "") + ":" + (event.status || "") + ":" + (event.nextOffset ?? "-");
+  else if (event.kind === "coverage") key = "coverage:" + event.op + ":" + (event.alias || "") + ":" + (event.path || []).join(".") + ":" + (event.status || "") + ":" + (event.nextOffset ?? "-") + ":" + (event.remaining ?? 0);
   else if (event.kind === "action") key = "action:" + event.op + ":" + event.status;
   else if (event.kind === "recipe_partial") key = "recipe_partial:" + event.op + ":" + (event.exitCode || 0) + ":" + (event.errorCount || 0);
   else key = "failure:" + event.op + ":" + (event.code || "") + ":" + (event.exitCode || 0) + ":" + (event.mayHaveExecuted ? 1 : 0);
@@ -151,6 +151,14 @@ function recordMutationFromDiagnostic(op, diagnostic) {
   });
   return true;
 }
+function recordRepair(op, payload) {
+  const fix = payload.fixExecution;
+  if (fix?.appliedTransactions > 0 || fix?.appliedWrites > 0) {
+    addEvidenceEvent({ op, kind: "mutation", decision: "committed" });
+  } else if (fix?.failed?.length) {
+    addEvidenceEvent({ op, kind: "mutation", decision: "uncertain", mayHaveExecuted: true });
+  }
+}
 function recordOutcomeEvidence(op, writeMode, outcome) {
   if (!isObj(outcome)) return;
   if (outcome.ok === false && outcome.diagnostic?.code === "runtime_access_denied") {
@@ -159,7 +167,9 @@ function recordOutcomeEvidence(op, writeMode, outcome) {
   }
   const payload = isObj(outcome.payload) ? outcome.payload : null;
   const recordedMutation = recordMutationFromDiagnostic(op, outcome.diagnostic);
-  if (!recordedMutation && writeMode && outcome.ok === true) {
+  if (!recordedMutation && writeMode === "repair") {
+    if (payload) recordRepair(op, payload);
+  } else if (!recordedMutation && writeMode && outcome.ok === true) {
     if (writeMode === "action") {
       const status = payload?.status;
       if (status === "refused" || status === "error") addEvidenceEvent({ op, kind: "action", status });
@@ -174,8 +184,6 @@ function recordOutcomeEvidence(op, writeMode, outcome) {
     }
   } else if (writeMode === "action" && outcome.ok === true && (payload?.status === "refused" || payload?.status === "error")) {
     addEvidenceEvent({ op, kind: "action", status: payload.status });
-  } else if (!recordedMutation && op === "validate" && writeMode === "commit" && outcome.ok === false && payload) {
-    addEvidenceEvent({ op, kind: "mutation", decision: "uncertain", mayHaveExecuted: true });
   }
 
   const gql = op === "ontology_query" ? payload : (op === "query_recipe" && isObj(payload?.result) ? payload.result : null);
@@ -215,7 +223,10 @@ function recordOutcomeEvidence(op, writeMode, outcome) {
       }
     }
     if (Array.isArray(ext.truncated) && ext.truncated.length > 0) {
-      addEvidenceEvent({ op, kind: "coverage", status: "truncated", count: ext.truncated.length });
+      for (const cut of ext.truncated) {
+        const path = Array.isArray(cut?.path) ? cut.path.slice(0, 8).filter(s => typeof s === "string" && /^[_A-Za-z][_A-Za-z0-9]{0,63}$/.test(s)) : [];
+        addEvidenceEvent({ op, kind: "coverage", status: "truncated", path, returnedCount: nonNegInt(cut?.returned) });
+      }
     }
     if (Array.isArray(ext.warnings) && ext.warnings.length > 0) {
       addEvidenceEvent({ op, kind: "warning", count: ext.warnings.length, codes: extractWarningCodes(ext.warnings) });
@@ -228,6 +239,9 @@ function recordOutcomeEvidence(op, writeMode, outcome) {
     addEvidenceEvent({ op, kind: "warning", count: payload.indexedEnrichment.warnings.length, codes: extractWarningCodes(payload.indexedEnrichment.warnings) });
   }
 
+  if (op === "semantic_query" && nonNegInt(payload?.remaining) > 0) {
+    addEvidenceEvent({ op, kind: "coverage", status: "capped", remaining: payload.remaining });
+  }
   if (op === "files" && payload) {
     let omitted = 0, deduped = 0, truncated = 0;
     const reasons = {};
@@ -289,7 +303,9 @@ function recordRejectionEvidence(op, writeMode, error) {
   const mayHaveExecuted = error?.details?.mayHaveExecuted === true;
   addEvidenceEvent({ op, kind: "failure", code, mayHaveExecuted });
   const recordedMutation = recordMutationFromDiagnostic(op, error?.details?.outcome?.diagnostic);
-  if (!recordedMutation && writeMode && mayHaveExecuted) {
+  if (!recordedMutation && writeMode === "repair" && isObj(error?.details?.outcome?.payload)) {
+    recordRepair(op, error.details.outcome.payload);
+  } else if (!recordedMutation && writeMode && mayHaveExecuted) {
     addEvidenceEvent({ op, kind: "mutation", decision: "uncertain", mayHaveExecuted: true });
   }
 }
@@ -311,7 +327,11 @@ async function emit(value) {
   const outcomeEvidence = exportOutcomeEvidence();
   let output;
   try { output = JSON.stringify({ executionResult: { ...value, diagnostics, ...(outcomeEvidence ? { outcomeEvidence } : {}) } }) + "\n"; }
-  catch { output = '{"executionResult":{"ok":false,"result":null,"error":{"code":"execution_result_encoding_failed","message":"could not encode execution result"}}}\n'; }
+  catch {
+    // Discard the non-serializable user error, keeping observed outcomes.
+    const error = {code:"execution_result_encoding_failed", message:"could not encode execution result"};
+    output = JSON.stringify({executionResult:{ok:false,result:null,error,diagnostics,outcomeEvidence}}) + "\n";
+  }
   await new Promise((resolve, reject) => originalWrite(output, error => error ? reject(error) : resolve()));
   process.exit(0);
 }

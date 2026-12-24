@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.62.0
   channel: dev
-  commit: 7c5c4c25e
+  commit: a9b2cb2dc
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -26,9 +26,9 @@ written:
   .agents/skills/agentic-engineering/references/status.md: a95f5fd1550cb1b9
   .agents/skills/compounding/SKILL.md: b122c943e11f2dcc
   .agents/skills/compounding/references/models.md: ba80e96ccd08f5db
-  .agents/skills/rhizome/SKILL.md: c306dc487d3ff6b6
+  .agents/skills/rhizome/SKILL.md: 4a6640466e16a683
   .agents/skills/rhizome/references/automation.md: 59687b35f01927d8
-  .agents/skills/rhizome/references/code-mode.md: 7c887c81256185c7
+  .agents/skills/rhizome/references/code-mode.md: 4f6bc574ec2f9be5
   .agents/skills/rhizome/references/companion-skills.md: 4de0d8f718ab47b7
   .agents/skills/rhizome/references/configuration.md: c44f590db061d480
   .agents/skills/rhizome/references/custom-views.md: 2d164964e292cfc8
@@ -50,7 +50,7 @@ written:
   .agents/skills/rhizome/references/markdown-mutations.md: 5ccfad689d31c368
   .agents/skills/rhizome/references/onboarding.md: 6bd3a892014e1ef2
   .agents/skills/rhizome/references/ontology-authoring.md: 070db19f9a904672
-  .agents/skills/rhizome/references/ontology-usage.md: 148e5d04a5184d35
+  .agents/skills/rhizome/references/ontology-usage.md: 3379ac297bb1c50b
   .agents/skills/rhizome/references/reports-and-health.md: 47849fa37df2132c
   .agents/skills/rhizome/references/search-and-code-evidence.md: bc08f1fad49adf39
   .agents/skills/rhizome/references/sessions.md: 1140014aef639ece
@@ -58,7 +58,7 @@ written:
   .agents/skills/rhizome/references/skill-authoring.md: 3e9f01e6b3e4c49d
   .agents/skills/rhizome/references/skill-evaluation.md: 9ef847a8007a674f
   .agents/skills/rhizome/references/skill-scripts.md: 01503c8bf5976155
-  .agents/skills/rhizome/references/structured-markdown.md: 854c3c460c33f429
+  .agents/skills/rhizome/references/structured-markdown.md: 600949424785d176
   .agents/skills/rhizome/references/usage.md: 87ab6c5862ca4938
   .agents/skills/rhizome/references/validation-and-repair.md: d19b7023dc899b6c
   .agents/skills/rhizome/references/views.md: 6eaff5c0db5e3766
@@ -83,9 +83,9 @@ written:
   .claude/skills/agentic-engineering/references/status.md: a95f5fd1550cb1b9
   .claude/skills/compounding/SKILL.md: b122c943e11f2dcc
   .claude/skills/compounding/references/models.md: ba80e96ccd08f5db
-  .claude/skills/rhizome/SKILL.md: c306dc487d3ff6b6
+  .claude/skills/rhizome/SKILL.md: 4a6640466e16a683
   .claude/skills/rhizome/references/automation.md: 59687b35f01927d8
-  .claude/skills/rhizome/references/code-mode.md: 7c887c81256185c7
+  .claude/skills/rhizome/references/code-mode.md: 4f6bc574ec2f9be5
   .claude/skills/rhizome/references/companion-skills.md: 4de0d8f718ab47b7
   .claude/skills/rhizome/references/configuration.md: c44f590db061d480
   .claude/skills/rhizome/references/custom-views.md: 2d164964e292cfc8
@@ -107,7 +107,7 @@ written:
   .claude/skills/rhizome/references/markdown-mutations.md: 5ccfad689d31c368
   .claude/skills/rhizome/references/onboarding.md: 6bd3a892014e1ef2
   .claude/skills/rhizome/references/ontology-authoring.md: 070db19f9a904672
-  .claude/skills/rhizome/references/ontology-usage.md: 148e5d04a5184d35
+  .claude/skills/rhizome/references/ontology-usage.md: 3379ac297bb1c50b
   .claude/skills/rhizome/references/reports-and-health.md: 47849fa37df2132c
   .claude/skills/rhizome/references/search-and-code-evidence.md: bc08f1fad49adf39
   .claude/skills/rhizome/references/sessions.md: 1140014aef639ece
@@ -115,7 +115,7 @@ written:
   .claude/skills/rhizome/references/skill-authoring.md: 3e9f01e6b3e4c49d
   .claude/skills/rhizome/references/skill-evaluation.md: 9ef847a8007a674f
   .claude/skills/rhizome/references/skill-scripts.md: 01503c8bf5976155
-  .claude/skills/rhizome/references/structured-markdown.md: 854c3c460c33f429
+  .claude/skills/rhizome/references/structured-markdown.md: 600949424785d176
   .claude/skills/rhizome/references/usage.md: 87ab6c5862ca4938
   .claude/skills/rhizome/references/validation-and-repair.md: d19b7023dc899b6c
   .claude/skills/rhizome/references/views.md: 6eaff5c0db5e3766

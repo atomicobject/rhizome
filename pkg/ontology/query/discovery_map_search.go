@@ -7,7 +7,7 @@ import (
 	"unicode"
 
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
-	"github.com/vektah/gqlparser/v2/ast"
+	"github.com/vektah/gqlparser/v2/validator/core"
 )
 
 func (idx *schemaMapIndex) rankTypesAbout(about string) []string {
@@ -23,8 +23,8 @@ func (idx *schemaMapIndex) rankTypesAbout(about string) []string {
 	}
 	var scored []scoredType
 	for _, name := range idx.domainTypes {
-		entry := idx.entry(name)
-		score := idx.scoreEntryAbout(entry, queryCompact, tokens)
+		entry, fields := idx.identify(name)
+		score := idx.scoreEntryAbout(entry, fields, queryCompact, tokens)
 		if score > 0 {
 			scored = append(scored, scoredType{name: name, score: score, hasRoot: entry.Root != nil})
 		}
@@ -45,8 +45,13 @@ func (idx *schemaMapIndex) rankTypesAbout(about string) []string {
 	return out
 }
 
-func (idx *schemaMapIndex) scoreEntryAbout(entry SchemaMapType, queryCompact string, tokens []string) int {
+func (idx *schemaMapIndex) scoreEntryAbout(entry SchemaMapType, fields []*ontoschema.Field, queryCompact string, tokens []string) int {
 	nameKeys := []string{entry.Name, entry.Label}
+	if t := idx.schema.Types[entry.Name]; t != nil {
+		nameKeys = append(nameKeys, t.PluralLabel)
+	} else if it := idx.schema.Interfaces[entry.Name]; it != nil {
+		nameKeys = append(nameKeys, it.PluralLabel)
+	}
 	if entry.Root != nil {
 		nameKeys = append(nameKeys, entry.Root.Name)
 	}
@@ -78,37 +83,38 @@ func (idx *schemaMapIndex) scoreEntryAbout(entry SchemaMapType, queryCompact str
 			target[tok] = true
 		}
 	}
+	// Search declared fields only. Universal helpers like path and ref and
+	// scalar types like Int would match almost every root.
 	if nt := idx.schema.Types[entry.Name]; nt != nil {
 		addTokens(descTokenSet, nt.Description)
-		for _, f := range nt.Fields {
-			if f != nil {
-				addTokens(descTokenSet, f.Description)
-			}
-		}
-	} else if iface := idx.schema.Interfaces[entry.Name]; iface != nil {
-		addTokens(descTokenSet, iface.Description)
-		for _, f := range iface.Fields {
-			if f != nil {
-				addTokens(descTokenSet, f.Description)
-			}
-		}
-	} else {
-		addTokens(descTokenSet, entry.Description)
+	} else if it := idx.schema.Interfaces[entry.Name]; it != nil {
+		addTokens(descTokenSet, it.Description)
 	}
-	for _, f := range entry.Fields {
+	for _, f := range fields {
+		if f == nil || !publicDiscoveryType(f.TypeName) {
+			continue
+		}
 		addTokens(fieldTokenSet, f.Name)
-		for _, ev := range f.EnumValues {
-			addTokens(descTokenSet, ev)
+		addTokens(fieldTokenSet, fieldStorage(f).edgeName)
+		addTokens(descTokenSet, f.Description)
+		switch f.Kind {
+		case ontoschema.FieldKindEnum:
+			if enum := idx.schema.EnumTypes[f.TypeName]; enum != nil {
+				for _, v := range enum.Values {
+					if v != nil {
+						addTokens(descTokenSet, v.Name)
+					}
+				}
+			}
+		case ontoschema.FieldKindScalar:
+		default:
+			addTokens(fieldTokenSet, f.TypeName)
 		}
 	}
-	for _, rel := range entry.Outbound {
-		addTokens(fieldTokenSet, rel.Field)
-		addTokens(fieldTokenSet, rel.Target)
-	}
-	for _, rel := range entry.Inbound {
-		addTokens(fieldTokenSet, rel.Field)
-		addTokens(fieldTokenSet, rel.ViaField)
-		addTokens(fieldTokenSet, rel.Source)
+	for _, rel := range idx.inboundLinks[entry.Name] {
+		addTokens(fieldTokenSet, rel.viaField)
+		addTokens(fieldTokenSet, rel.edgeName)
+		addTokens(fieldTokenSet, rel.source)
 	}
 
 	matchedTokens := 0
@@ -118,7 +124,7 @@ func (idx *schemaMapIndex) scoreEntryAbout(entry SchemaMapType, queryCompact str
 		case nameTokenSet[tok]:
 			score += 30
 			tokMatched = true
-		case hasPrefixOrSubstringToken(nameTokenSet, tok):
+		case hasRelatedToken(nameTokenSet, tok):
 			score += 18
 			tokMatched = true
 		}
@@ -126,11 +132,11 @@ func (idx *schemaMapIndex) scoreEntryAbout(entry SchemaMapType, queryCompact str
 		case fieldTokenSet[tok]:
 			score += 20
 			tokMatched = true
-		case hasPrefixOrSubstringToken(fieldTokenSet, tok):
+		case hasRelatedToken(fieldTokenSet, tok):
 			score += 10
 			tokMatched = true
 		}
-		if descTokenSet[tok] || hasPrefixOrSubstringToken(descTokenSet, tok) {
+		if descTokenSet[tok] || hasRelatedToken(descTokenSet, tok) {
 			score += 8
 			tokMatched = true
 		}
@@ -144,12 +150,15 @@ func (idx *schemaMapIndex) scoreEntryAbout(entry SchemaMapType, queryCompact str
 	return score
 }
 
-func hasPrefixOrSubstringToken(set map[string]bool, query string) bool {
+func hasRelatedToken(set map[string]bool, query string) bool {
 	if len(query) < 3 {
 		return false
 	}
+	if strings.HasSuffix(query, "ies") && set[strings.TrimSuffix(query, "ies")+"y"] {
+		return true
+	}
 	for tok := range set {
-		if strings.Contains(tok, query) || (len(tok) >= 3 && strings.Contains(query, tok)) {
+		if strings.HasPrefix(tok, query) || (len(tok) >= 3 && (query == tok+"s" || query == tok+"es")) {
 			return true
 		}
 	}
@@ -165,114 +174,23 @@ func unknownPublicTypeError(schema *ontoschema.Schema, exec *ExecutableSchema, r
 }
 
 func nearbyPublicTypes(schema *ontoschema.Schema, exec *ExecutableSchema, requested string, limit int) []string {
-	queryCompact := compactSearchKey(requested)
-	queryTokens := searchTokens(requested)
-	if queryCompact == "" && len(queryTokens) == 0 {
+	// Use the same spelling repair as GraphQL. Only compare identifiers, never
+	// an arbitrary question or an internal execution type.
+	if len(requested) > 128 || strings.ContainsAny(requested, " \t\r\n") {
 		return nil
 	}
-
-	candidateSet := map[string]bool{}
-	if schema != nil {
-		for name := range schema.Types {
-			if publicDiscoveryType(name) && exec.Schema.Types[name] != nil {
-				candidateSet[name] = true
-			}
-		}
-		for name := range schema.Interfaces {
-			if publicDiscoveryType(name) && exec.Schema.Types[name] != nil {
-				candidateSet[name] = true
-			}
+	names := map[string]bool{}
+	for name := range schema.Types {
+		if publicDiscoveryType(name) && exec.Schema.Types[name] != nil {
+			names[name] = true
 		}
 	}
-	if len(candidateSet) == 0 && exec != nil && exec.Schema != nil {
-		for name, def := range exec.Schema.Types {
-			if publicDiscoveryType(name) && !def.BuiltIn && (def.Kind == ast.Object || def.Kind == ast.Interface) && name != exec.Schema.Query.Name {
-				candidateSet[name] = true
-			}
+	for name := range schema.Interfaces {
+		if publicDiscoveryType(name) && exec.Schema.Types[name] != nil {
+			names[name] = true
 		}
 	}
-
-	type scoredCandidate struct {
-		name  string
-		score int
-	}
-	var matches []scoredCandidate
-	for _, name := range sortedDiscoveryNames(candidateSet) {
-		best := 0
-		keys := []string{name, queryRootFieldName(name)}
-		if schema != nil {
-			if nt := schema.Types[name]; nt != nil {
-				if nt.Label != "" {
-					keys = append(keys, nt.Label)
-				}
-				if nt.PluralLabel != "" {
-					keys = append(keys, nt.PluralLabel)
-				}
-				keys = append(keys, nt.DeclaredTypes...)
-			}
-		}
-		for _, key := range keys {
-			candCompact := compactSearchKey(key)
-			if candCompact == "" {
-				continue
-			}
-			s := 0
-			switch {
-			case candCompact == queryCompact:
-				s = 100
-			case strings.HasPrefix(candCompact, queryCompact) || strings.HasPrefix(queryCompact, candCompact):
-				if min(len(candCompact), len(queryCompact)) >= 3 {
-					s = 75
-				}
-			case len(queryCompact) >= 3 && (strings.Contains(candCompact, queryCompact) || strings.Contains(queryCompact, candCompact)):
-				s = 60
-			default:
-				dist := levenshteinDistance(queryCompact, candCompact)
-				maxDist := max(2, max(len(queryCompact), len(candCompact))/3)
-				if len(queryCompact) >= 3 && dist <= maxDist {
-					s = 50 - dist*8
-				}
-			}
-			if s > best {
-				best = s
-			}
-		}
-		if len(queryTokens) > 0 {
-			candTokens := map[string]bool{}
-			for _, tok := range searchTokens(name) {
-				candTokens[tok] = true
-			}
-			overlap := 0
-			for _, qt := range queryTokens {
-				if candTokens[qt] || hasPrefixOrSubstringToken(candTokens, qt) {
-					overlap++
-				}
-			}
-			if overlap > 0 {
-				tokenScore := 30 + (20*overlap)/len(queryTokens)
-				if tokenScore > best {
-					best = tokenScore
-				}
-			}
-		}
-		if best > 0 {
-			matches = append(matches, scoredCandidate{name: name, score: best})
-		}
-	}
-	sort.Slice(matches, func(i, j int) bool {
-		if matches[i].score != matches[j].score {
-			return matches[i].score > matches[j].score
-		}
-		return matches[i].name < matches[j].name
-	})
-	if len(matches) > limit {
-		matches = matches[:limit]
-	}
-	out := make([]string, len(matches))
-	for i, m := range matches {
-		out[i] = m.name
-	}
-	return out
+	return capStringSlice(core.SuggestionList(requested, sortedDiscoveryNames(names)), limit)
 }
 
 func compactSearchKey(raw string) string {
@@ -327,31 +245,4 @@ func searchTokens(raw string) []string {
 		return longTokens
 	}
 	return allTokens
-}
-
-func levenshteinDistance(a, b string) int {
-	ra, rb := []rune(a), []rune(b)
-	if len(ra) == 0 {
-		return len(rb)
-	}
-	if len(rb) == 0 {
-		return len(ra)
-	}
-	prev := make([]int, len(rb)+1)
-	curr := make([]int, len(rb)+1)
-	for j := range prev {
-		prev[j] = j
-	}
-	for i := 1; i <= len(ra); i++ {
-		curr[0] = i
-		for j := 1; j <= len(rb); j++ {
-			cost := 1
-			if ra[i-1] == rb[j-1] {
-				cost = 0
-			}
-			curr[j] = min(min(curr[j-1]+1, prev[j]+1), prev[j-1]+cost)
-		}
-		prev, curr = curr, prev
-	}
-	return prev[len(rb)]
 }

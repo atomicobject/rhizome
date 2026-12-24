@@ -1,0 +1,118 @@
+package agentcode
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/atomicobject/rhizome/pkg/app/validationrun"
+	"github.com/atomicobject/rhizome/pkg/validate"
+	"github.com/stretchr/testify/require"
+)
+
+func TestProjectedRepairUsesExecutionNotValidationStatus(t *testing.T) {
+	requireNode(t)
+	for _, tc := range []struct {
+		name      string
+		ok        bool
+		execution *validate.FixExecution
+		decision  string
+	}{
+		{"nothing to repair", true, nil, ""},
+		{"issues remain after commit", false, &validate.FixExecution{AppliedTransactions: 1, AppliedWrites: 2, RemainingFindings: 3}, "committed"},
+		{"failed transaction", false, &validate.FixExecution{Failed: []string{"one"}}, "uncertain"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			payload := validationrun.ValidationResult{}
+			payload.FixExecution = tc.execution
+			reply := CallOutcome{OK: tc.ok, Payload: payload}
+			recorder := newExecutionOutcomeRecorder()
+			recorder.finishCall("1", "validate", writeModeRepair, true, &reply, nil, nil)
+			// Both the interrupt fallback and the normal runner see the same result.
+			encoded, err := json.Marshal(reply)
+			require.NoError(t, err)
+			fake := writeExecuteServer(t, "reply("+string(encoded)+");")
+			result, err := Execute(context.Background(), executeOptions(t, fake, `await rzm.validate({action:"fix",apply:true});return "done";`))
+			require.NoError(t, err)
+			require.True(t, result.OK)
+			ev, _ := extractOutcomeEvidence(t, result.Diagnostics)
+			got, found := findEvent(ev.Events, "validate", "mutation")
+			if tc.decision == "" {
+				require.False(t, found)
+				require.Empty(t, recorder.buf.events)
+			} else {
+				require.True(t, found)
+				require.Equal(t, tc.decision, got["decision"])
+				require.Len(t, recorder.buf.events, 1)
+				require.Equal(t, tc.decision, recorder.buf.events[0].Decision)
+			}
+		})
+	}
+}
+
+func TestEncodingFailureKeepsReceiptsAndIncompletePaths(t *testing.T) {
+	requireNode(t)
+	fake := writeExecuteServer(t, `
+switch (frame.params.operation) {
+case "note_move": reply({ok:true,diagnostic:{mutation:{current:{decision:"committed",transactionId:"tx-one"}}}}); break;
+case "semantic_query": reply({ok:true,payload:{matches:[],remaining:9}});break;
+case "ontology_query": reply({ok:true,payload:{data:{},extensions:{truncated:[
+ {path:["release","shipments"],returned:5,limit:5},
+ {path:["release","approvals"],returned:3,limit:3}
+]}}});break;
+}`)
+	result, err := Execute(context.Background(), executeOptions(t, fake, `
+await rzm.semanticQuery({queries:["notes"],limit:1});
+await rzm.ontologyQuery({query:"{ types { name } }"});
+await rzm.noteMove({source:"a.md",target:"b.md"});
+throw {code:"later",details:{n:1n}};`))
+	require.NoError(t, err)
+	require.False(t, result.OK)
+	require.Equal(t, "execution_result_encoding_failed", result.Error.Code)
+	ev, ok := extractOutcomeEvidence(t, result.Diagnostics)
+	require.True(t, ok)
+	mutation, _ := findEvent(ev.Events, "note_move", "mutation")
+	require.Equal(t, "tx-one", mutation["transactionId"])
+	semantic, _ := findEvent(ev.Events, "semantic_query", "coverage")
+	require.EqualValues(t, 9, semantic["remaining"])
+	var paths []any
+	for _, event := range ev.Events {
+		if event["op"] == "ontology_query" {
+			paths = append(paths, event["path"])
+		}
+	}
+	require.ElementsMatch(t, []any{[]any{"release", "shipments"}, []any{"release", "approvals"}}, paths)
+}
+
+func TestRejectedRepairAndMultipleSearchTails(t *testing.T) {
+	requireNode(t)
+	fake := writeExecuteServer(t, `
+if (frame.params.operation === "semantic_query") {
+  reply({ok:true,payload:{remaining:frame.params.input.limit}});
+} else {
+  const payload = frame.params.input.selector === "links" ? {fixExecution:{appliedTransactions:1}} : {};
+  const data = {code:"deadline_exceeded", mayHaveExecuted:true, outcome:{ok:true,payload}};
+  process.stdout.write(JSON.stringify({jsonrpc:"2.0",id:frame.id,error:{code:-32000,message:"late",data}})+"\n");
+}`)
+	result, err := Execute(context.Background(), executeOptions(t, fake, `
+for(const limit of [1,99]) await rzm.semanticQuery({queries:["notes"], limit});
+for(const selector of ["links","identifiers"]) {
+  try {await rzm.validate({action:"fix",apply:true,selector})} catch {}
+}
+return "processed";`))
+	require.NoError(t, err)
+	require.True(t, result.OK)
+	ev, ok := extractOutcomeEvidence(t, result.Diagnostics)
+	require.True(t, ok)
+	var decisions, tails []any
+	for _, event := range ev.Events {
+		if event["kind"] == "mutation" {
+			decisions = append(decisions, event["decision"])
+		}
+		if event["kind"] == "coverage" {
+			tails = append(tails, event["remaining"])
+		}
+	}
+	require.Equal(t, []any{"committed"}, decisions)
+	require.ElementsMatch(t, []any{float64(1), float64(99)}, tails)
+}

@@ -1,7 +1,7 @@
 ---
 summary: "Design constraints and review checklist for the agent surface: rzm agent * command family, agentapi in-process bridge, contextpack budgeting, answer packets, presentation packing."
 reference-kind: guide
-last-verified: 2026-12-13
+last-verified: 2026-12-24
 code-paths:
   - pkg/app/agentchat
   - pkg/app/agentapi
@@ -45,6 +45,8 @@ The agent surface is everything an AI agent consumes from Rhizome: the `rzm agen
 A submitted user message owns its captured citations. Each keeps its origin and displayed content through navigation and replay. A picked element can carry a bounded inspection with raw values and record references. `rhizome_session.inspect_element` reads the saved inspection, and `rhizome_session.ontology_query` reads current vault state. A diagnostic's primary reference identifies its owning note. Its captured diagnostic and current validation evidence can differ. Plain quotes carry their source and excerpt. See the [interaction and delivery design](../../design/chat-citations.md).
 
 ## Design constraints
+
+`agent code surface --about` narrows the registered inventory before printing. Match all words across names, methods, summaries and effects. Keep the catalog version and effects. Discovery never invokes the matching operation.
 
 - **Agent chat is local.** It runs the person's own agent CLI under their own subscription, on their own computer. A hosted Rhizome uses provider API keys instead; see "Subscriptions stay on the person's own computer" in [[harness]].
 

@@ -169,7 +169,10 @@ func (options SchemaDiscoveryOptions) selection() ([]string, int, error) {
 	if len(names) > SchemaDiscoveryMaxTypes {
 		return nil, 0, fmt.Errorf("select at most %d types", SchemaDiscoveryMaxTypes)
 	}
-	if len(names) == 0 && (options.Depth != 0 || options.MaxBytes != 0) {
+	if options.Map && len(names) == 0 && strings.TrimSpace(options.About) == "" && options.Depth != 0 {
+		return nil, 0, fmt.Errorf("type, types, or about is required with depth")
+	}
+	if !options.Map && len(names) == 0 && (options.Depth != 0 || options.MaxBytes != 0) {
 		return nil, 0, fmt.Errorf("type or types is required with depth or maxBytes")
 	}
 	maxBytes := options.MaxBytes

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
 	"testing"
 
@@ -154,4 +155,28 @@ return {dedupedHidden: second.payload.files.length, pad: "x".repeat(9000)};`
 	}
 	require.True(t, sawInvalidInput, "expected caught invalid_input in CLI evidence: %+v", parsed.Events)
 	require.True(t, sawDeduped, "expected deduped file evidence in CLI evidence: %+v", parsed.Events)
+}
+
+// The longest accepted path must still leave room for both protected
+// diagnostics, even when the operation failed after performing a write.
+func TestSpillPreflightReservesProtectedDiagnostics(t *testing.T) {
+	path := func(n int) string { return "/" + strings.Repeat("p", n) }
+	limit := sort.Search(maxSpillEnvelopeBytes, func(n int) bool { return !spillEnvelopeFits(path(n)) })
+	require.Greater(t, limit, 2500)
+	options := agentCodeOutputOptions{OutputFile: path(limit)}
+	require.ErrorContains(t, options.prepare(os.Getwd), "too long")
+	result := agentcode.ExecuteResult{
+		Error: &agentcode.ExecuteError{Code: strings.Repeat("x", 256), Message: strings.Repeat("!", 400), Details: map[string]any{"mayHaveExecuted": false}},
+		Diagnostics: []string{
+			agentcode.OutcomeEvidencePrefix + `{"events":[{"op":"note_move","kind":"mutation","decision":"committed"}]}`,
+			"runtime_access_denied: " + strings.Repeat("\"", 120),
+		},
+	}
+	line, err := buildSpillEnvelope(result, path(limit-1), bytes.Repeat([]byte("\n"), 1<<20))
+	require.NoError(t, err)
+	require.LessOrEqual(t, len(line), maxSpillEnvelopeBytes)
+	env := decodeSpillEnvelope(t, line)
+	require.Len(t, env.Diagnostics, 2)
+	require.True(t, agentcode.IsOutcomeEvidenceDiagnostic(env.Diagnostics[0]))
+	require.True(t, strings.HasPrefix(env.Diagnostics[1], "runtime_access_denied: "))
 }

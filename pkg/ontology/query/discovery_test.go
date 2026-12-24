@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/stretchr/testify/require"
 )
 
@@ -197,7 +198,7 @@ approval:
 	expectedFull, _ := json.Marshal(map[string]string{"schema": env.execSchema.SDL})
 	require.JSONEq(t, string(expectedFull), string(rawFull))
 
-	mapped, err := DiscoverSchema(env.schema, env.execSchema, SchemaDiscoveryOptions{Map: true})
+	mapped, err := DiscoverSchema(env.schema, env.execSchema, SchemaDiscoveryOptions{Map: true, Types: []string{"Dispatch", "Person", "ShippingRelease"}})
 	require.NoError(t, err)
 	require.Equal(t, "map", mapped.Scope)
 	require.Equal(t, env.schema.Hash, mapped.SchemaHash)
@@ -209,7 +210,7 @@ approval:
 	require.Empty(t, mapped.LimitReasons)
 
 	// Deterministic across repeated invocations.
-	again, err := DiscoverSchema(env.schema, env.execSchema, SchemaDiscoveryOptions{Map: true})
+	again, err := DiscoverSchema(env.schema, env.execSchema, SchemaDiscoveryOptions{Map: true, Types: []string{"Dispatch", "Person", "ShippingRelease"}})
 	require.NoError(t, err)
 	require.Equal(t, mapped, again)
 
@@ -338,6 +339,16 @@ type Organization @node(paths: ["orgs/*.md"]) {
 	require.Equal(t, "map", aboutQA.Scope)
 	require.Equal(t, "QA approval", aboutQA.About)
 	require.Equal(t, 2, aboutQA.Map.MatchedCount)
+	require.NotEmpty(t, aboutQA.Map.Types[0].Example)
+	require.Empty(t, aboutQA.Map.Types[0].Fields)
+	directory, err := DiscoverSchema(env.schema, env.execSchema, SchemaDiscoveryOptions{Map: true})
+	require.NoError(t, err)
+	require.Len(t, directory.Map.Types, 3)
+	for _, entry := range directory.Map.Types {
+		require.Empty(t, entry.Example)
+		require.Empty(t, entry.Fields)
+		require.NotNil(t, entry.Root)
+	}
 	require.Equal(t, []string{"Dispatch", "ShippingRelease"}, aboutQA.IncludedTypes)
 	require.NotContains(t, aboutQA.IncludedTypes, "Organization")
 
@@ -351,6 +362,11 @@ type Organization @node(paths: ["orgs/*.md"]) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"Organization"}, aboutFieldDesc.IncludedTypes)
 
+	for _, word := range []string{"interview", "refund", "print", "pathway"} {
+		result, err := DiscoverSchema(env.schema, env.execSchema, SchemaDiscoveryOptions{Map: true, About: word})
+		require.NoError(t, err)
+		require.Empty(t, result.Map.Types, word)
+	}
 	// Zero-match about returns empty map cleanly with nearby public suggestions when mistyped.
 	zeroMatch, err := DiscoverSchema(env.schema, env.execSchema, SchemaDiscoveryOptions{Map: true, About: "Disptch"})
 	require.NoError(t, err)
@@ -423,7 +439,7 @@ type ShippingRelease @node(paths: ["releases/*.md"]) {
   outgoing: [Dispatch!]! @reverse(field: "approval")
 }
 `, nil)
-	m2, err := DiscoverSchema(v2.schema, v2.execSchema, SchemaDiscoveryOptions{Map: true})
+	m2, err := DiscoverSchema(v2.schema, v2.execSchema, SchemaDiscoveryOptions{Map: true, Types: []string{"Dispatch", "Person", "Project", "ShippingRelease"}})
 	require.NoError(t, err)
 	require.NotEqual(t, m1.SchemaHash, m2.SchemaHash)
 	require.Equal(t, []string{"Dispatch", "Person", "Project", "ShippingRelease"}, m2.IncludedTypes)
@@ -450,7 +466,7 @@ type ShippingRelease @node(paths: ["releases/*.md"]) {
   notes: String
 }
 `, nil)
-	m3, err := DiscoverSchema(v3.schema, v3.execSchema, SchemaDiscoveryOptions{Map: true})
+	m3, err := DiscoverSchema(v3.schema, v3.execSchema, SchemaDiscoveryOptions{Map: true, Types: []string{"Dispatch", "Project", "ShippingRelease"}})
 	require.NoError(t, err)
 	require.NotEqual(t, m2.SchemaHash, m3.SchemaHash)
 	require.Equal(t, []string{"Dispatch", "Project", "ShippingRelease"}, m3.IncludedTypes)
@@ -529,7 +545,7 @@ type Claim @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["claims/*.yam
 }
 `, nil)
 
-	mapped, err := DiscoverSchema(env.schema, env.execSchema, SchemaDiscoveryOptions{Map: true})
+	mapped, err := DiscoverSchema(env.schema, env.execSchema, SchemaDiscoveryOptions{Map: true, Types: []string{"Story", "WorkItem", "Criterion", "Claim", "Finding"}})
 	require.NoError(t, err)
 	byName := map[string]SchemaMapType{}
 	for _, entry := range mapped.Map.Types {
@@ -549,6 +565,10 @@ type Claim @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["claims/*.yam
 	require.NotNil(t, claim.Root)
 	require.Equal(t, "claim", claim.Root.Name)
 	require.Equal(t, []string{"semantic", "text"}, claim.Root.ExclusiveSelectors)
+	require.Equal(t, "id", claim.KeyField)
+	require.Contains(t, claim.Lookup, "$key: String!")
+	require.True(t, claim.Outbound[0].TypedOnly)
+
 	require.Len(t, claim.Outbound, 1)
 	require.Equal(t, []string{"code"}, claim.Outbound[0].TargetKeys)
 	_, errs = Prepare(env.execSchema, claim.Example)
@@ -556,15 +576,133 @@ type Claim @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["claims/*.yam
 
 	finding := byName["Finding"]
 	require.Len(t, finding.Inbound, 1)
+	require.True(t, finding.Inbound[0].TypedOnly)
 	require.Equal(t, "Claim", finding.Inbound[0].Source)
 	require.Equal(t, "subject", finding.Inbound[0].ViaField)
 	require.Equal(t, []string{"code"}, finding.Inbound[0].TargetKeys)
 
 	criterion := byName["Criterion"]
 	require.Len(t, criterion.Inbound, 1)
+	require.True(t, criterion.Inbound[0].TypedOnly)
 	require.Equal(t, "contains", criterion.Inbound[0].Kind)
 	require.Equal(t, "Story", criterion.Inbound[0].Source)
 	require.Equal(t, "criteria", criterion.Inbound[0].ViaField)
 	_, errs = Prepare(env.execSchema, criterion.Example)
 	require.Empty(t, errs)
+}
+
+func TestMapSearchDistinguishesPluralsFromUnrelatedWords(t *testing.T) {
+	env := newCustomQueryTestEnv(t, `
+ type Policy @node(paths:["policies/*.md"]) { status:String evidencePath:String }
+ type Gap @node(paths:["gaps/*.md"]) { name:String }
+ `, nil)
+	for term, want := range map[string][]string{"retention policies": {"Policy"}, "gaps": {"Gap"}, "pathway": nil, "statusline": nil, "nameplate": nil} {
+		result, err := DiscoverSchema(env.schema, env.execSchema, SchemaDiscoveryOptions{Map: true, About: term})
+		require.NoError(t, err)
+		require.Equal(t, want, result.IncludedTypes, term)
+	}
+}
+
+func TestMapNamesTheStorageAndActualEdge(t *testing.T) {
+	env := newCustomQueryTestEnv(t, `
+"""This summary intentionally covers many things before naming the final distinctive vocabulary inside this type's description. Merchandising."""
+type Finding @node(paths: ["findings/*.md"]) {
+  code: String! @identifier
+  claims: [Claim!] @reverse(field:"subject")
+}
+type Claim @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["claims/*.yaml"], select: "claims[]", key: {field: "id"}, title: ["title", "$key"], space:"test", logicalKind:"claim") {
+  recordId: ID! @field(path: "id")
+  subject: Finding @field(path:"subject") @references(to:["Finding"], targetKey:"code", mode:STRICT)
+  replaces: [Claim!] @field(path:"replaces") @references(to:["Claim"], values:ELEMENTS, mode:STRICT, edge:{name:"supersedes", direction:OUTBOUND})
+}`, nil)
+	about, err := DiscoverSchema(env.schema, env.execSchema, SchemaDiscoveryOptions{Map: true, About: "merchandising"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"Finding"}, about.IncludedTypes)
+	m, err := DiscoverSchema(env.schema, env.execSchema, SchemaDiscoveryOptions{Map: true, Types: []string{"Claim", "Finding"}})
+	require.NoError(t, err)
+	claim, finding := m.Map.Types[0], m.Map.Types[1]
+	require.Equal(t, "recordId", claim.KeyField)
+	require.NotNil(t, claim.Source)
+	require.Equal(t, "id", claim.Source.Key)
+	require.Equal(t, "claims[]", claim.Source.Select)
+	require.Equal(t, []string{"claims/*.yaml"}, claim.Source.Paths)
+	require.Equal(t, "supersedes", claim.Inbound[0].Edge)
+	require.Equal(t, "supersedes", claim.Outbound[0].Edge)
+	require.True(t, finding.Inbound[0].TypedOnly)
+}
+
+func TestMapRecordEdgeDirectionsMatchIndexedNeighborhoods(t *testing.T) {
+	env := newConfiguredQueryTestEnv(t, `
+type Service @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["services.yaml"], select: "services", key: {field: "id"}, title: ["$key"], space: "test", logicalKind: "service") {
+  jobs: [Job!] @contains(shape: RECORD, select: "jobs", edge: {name: "made-of"})
+}
+type Job @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["services.yaml"], select: "services[].jobs", key: null, title: ["$key"], container: "Service", scalarAs: "id", space: "test", logicalKind: "job") {
+  id: String @field(path: "id")
+}
+type Collection @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["collections.yaml"], select: "collections", key: {field: "id"}, title: ["$key"], space: "test", logicalKind: "collection") {
+  owner: String @field(path: "owner") @references(to: ["Service"], mode: STRICT, values: VALUE, edge: {name: "governs", direction: INBOUND})
+}`, map[string]string{
+		"services.yaml":    "services: [{id: S1, jobs: [first]}]\n",
+		"collections.yaml": "collections: [{id: C1, owner: S1}]\n",
+	}, []string{"*.yaml"})
+	m, err := DiscoverSchema(env.schema, env.execSchema, SchemaDiscoveryOptions{Map: true, Types: []string{"Service", "Collection", "Job"}})
+	require.NoError(t, err)
+	byName := map[string]SchemaMapType{}
+	for _, entry := range m.Map.Types {
+		byName[entry.Name] = entry
+	}
+	for _, tc := range []struct {
+		root, edge, direction, target string
+		relations                     []SchemaMapRelation
+		fallback                      string
+	}{
+		{"collection", "governs", "INBOUND", "Service", byName["Collection"].Outbound, "OUTBOUND"},
+		{"service", "governs", "OUTBOUND", "Collection", byName["Service"].Inbound, "INBOUND"},
+		{"service", "made-of", "OUTBOUND", "Job", byName["Service"].Outbound, "OUTBOUND"},
+		{"job", "made-of", "INBOUND", "Service", byName["Job"].Inbound, "INBOUND"},
+	} {
+		t.Run(tc.root+"/"+tc.edge, func(t *testing.T) {
+			require.Len(t, tc.relations, 1)
+			r := tc.relations[0]
+			require.False(t, r.TypedOnly)
+			require.Equal(t, tc.edge, r.Edge)
+			direction := r.Direction
+			if direction == "" {
+				direction = tc.fallback
+			}
+			require.Equal(t, tc.direction, direction)
+			q, errs := Prepare(env.execSchema, fmt.Sprintf(`{%s{neighborhood(direction:%s,relation:%q){edges{target{typeName}}}}}`, tc.root, direction, r.Edge))
+			require.Empty(t, errs)
+			result := Execute(t.Context(), env.deps(nil), env.schema, q)
+			require.Empty(t, result.Errors)
+			nodes := result.Data[tc.root].([]any)
+			require.Len(t, nodes, 1)
+			edges := nodes[0].(map[string]any)["neighborhood"].(map[string]any)["edges"].([]any)
+			require.Len(t, edges, 1)
+			require.Equal(t, tc.target, edges[0].(map[string]any)["target"].(map[string]any)["typeName"])
+		})
+	}
+	about, err := DiscoverSchema(env.schema, env.execSchema, SchemaDiscoveryOptions{Map: true, About: "made-of"})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"Job", "Service"}, about.IncludedTypes)
+}
+
+func TestMapReverseStorageRequiresAgreementOnDirection(t *testing.T) {
+	impl := func(direction ontoschema.NeighborDirection) *ontoschema.NoteType {
+		return &ontoschema.NoteType{ByName: map[string]*ontoschema.Field{
+			"owner": {Name: "owner", Kind: ontoschema.FieldKindLink, Record: &ontoschema.RecordFieldBinding{
+				References: &ontoschema.RecordReferenceBinding{Edge: &ontoschema.RecordEdge{Name: "owner", Direction: direction}},
+			}},
+		}}
+	}
+	idx := schemaMapIndex{
+		schema: &ontoschema.Schema{Types: map[string]*ontoschema.NoteType{
+			"A": impl(ontoschema.NeighborDirectionInbound), "B": impl(ontoschema.NeighborDirectionOutbound),
+		}},
+		implementors: map[string][]string{"Owned": {"A", "B"}},
+	}
+	require.Equal(t, "OUTBOUND", idx.reverseStorage("A", "owner").reverseDirection)
+	require.Empty(t, idx.reverseStorage("Owned", "owner").reverseDirection)
+	idx.schema.Types["B"] = impl(ontoschema.NeighborDirectionInbound)
+	require.Equal(t, "OUTBOUND", idx.reverseStorage("Owned", "owner").reverseDirection)
 }

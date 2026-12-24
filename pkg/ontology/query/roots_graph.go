@@ -17,14 +17,13 @@ type neighborhoodGroupKey struct {
 	direction  noderead.TraversalDirection
 	relation   string
 	targetType string
+	structural bool
 }
 
 type neighborhoodGroup struct {
-	direction  noderead.TraversalDirection
-	relation   string
-	targetType string
-	count      int
-	sample     ontology.NodeRef
+	neighborhoodGroupKey
+	count  int
+	sample ontology.NodeRef
 }
 
 func summarizeNeighborhoodGroups(edges []noderead.NeighborhoodEdge) []neighborhoodGroup {
@@ -44,6 +43,7 @@ func summarizeNeighborhoodGroups(edges []noderead.NeighborhoodEdge) []neighborho
 			direction:  dir,
 			relation:   relation,
 			targetType: targetType,
+			structural: edge.Structural,
 		}
 		if idx, exists := indexByKey[key]; exists {
 			groups[idx].count++
@@ -51,11 +51,9 @@ func summarizeNeighborhoodGroups(edges []noderead.NeighborhoodEdge) []neighborho
 		}
 		indexByKey[key] = len(groups)
 		groups = append(groups, neighborhoodGroup{
-			direction:  dir,
-			relation:   relation,
-			targetType: targetType,
-			count:      1,
-			sample:     edge.Target,
+			neighborhoodGroupKey: key,
+			count:                1,
+			sample:               edge.Target,
 		})
 	}
 	slices.SortFunc(groups, func(a, b neighborhoodGroup) int {
@@ -67,6 +65,12 @@ func summarizeNeighborhoodGroups(edges []noderead.NeighborhoodEdge) []neighborho
 		}
 		if a.relation != b.relation {
 			return strings.Compare(a.relation, b.relation)
+		}
+		if a.structural != b.structural {
+			if a.structural {
+				return -1
+			}
+			return 1
 		}
 		return strings.Compare(a.targetType, b.targetType)
 	})
@@ -204,6 +208,8 @@ func (e *executor) resolveNeighborhoodGroupSelectionSet(group neighborhoodGroup,
 			return emptyNil(group.relation), true
 		case "targetType":
 			return emptyNil(group.targetType), true
+		case "structural":
+			return group.structural, true
 		case "count":
 			return group.count, true
 		case "sample":

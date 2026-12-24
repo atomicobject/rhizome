@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -14,6 +15,7 @@ import (
 // maxSpillEnvelopeBytes bounds the stdout summary for a spilled result,
 // including its trailing newline.
 const maxSpillEnvelopeBytes = 4 << 10
+const spillErrorCodeBytes = 64
 
 const spillHint = "outputFile holds the full execution envelope ({ok, result, timing, ...}); your script's return value is under .result (e.g. jq '.result' <outputFile>). Read outputFile with a file read (by line range when large) or query it with jq; rerun with --inline to print it all on stdout."
 
@@ -52,12 +54,28 @@ var spillDetailLevels = []spillDetail{
 	{evidenceBytes: 96, denialBytes: 80, errorBytes: 200, minimal: true},
 }
 
-// spillEnvelopeFits reports whether a minimal envelope naming path, with a
-// worst-case error, fits the stdout limit.
+// Reserve the largest minimal summary before running a possibly mutating
+// script. The runtime emits at most one evidence record and one denial.
+// Evidence is compact JSON embedded in a JSON string, so quotes and
+// backslashes can double its byte count. Other limits already include quotes.
 func spillEnvelopeFits(path string) bool {
-	result := agentcode.ExecuteResult{Error: &agentcode.ExecuteError{Code: strings.Repeat("x", 200), Message: strings.Repeat("x", 400), Details: map[string]any{"mayHaveExecuted": true}}}
-	_, err := buildSpillEnvelope(result, path, bytes.Repeat([]byte("\n"), 1<<20))
-	return err == nil
+	detail := spillDetailLevels[len(spillDetailLevels)-1]
+	mayHaveExecuted := false // "false" takes one more byte than "true".
+	probe := agentCodeSpillEnvelope{
+		Spilled: true, OutputFile: path, Hint: spillHint,
+		OutputBytes: math.MaxInt, OutputLines: math.MaxInt,
+		MayHaveExecuted: &mayHaveExecuted,
+		Error: map[string]any{
+			"code":    strings.Repeat("x", spillErrorCodeBytes-2),
+			"message": strings.Repeat("x", detail.errorBytes-2),
+		},
+		Diagnostics: []string{
+			strings.Repeat(`\`, detail.evidenceBytes),
+			strings.Repeat("x", detail.denialBytes-2),
+		},
+	}
+	line, err := encodeJSONLine(probe)
+	return err == nil && len(line) <= maxSpillEnvelopeBytes
 }
 
 // buildSpillEnvelope returns the stdout line for a spilled result, at most
@@ -98,7 +116,7 @@ func buildSpillEnvelope(result agentcode.ExecuteResult, path string, data []byte
 		}
 		if result.Error != nil {
 			envelope.Error = map[string]any{
-				"code":    truncateJSONString(result.Error.Code, 64),
+				"code":    truncateJSONString(result.Error.Code, spillErrorCodeBytes),
 				"message": truncateJSONString(result.Error.Message, detail.errorBytes),
 			}
 			if result.Error.Details != nil && detail.detailsBytes > 0 {

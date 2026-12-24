@@ -1,0 +1,107 @@
+---
+type: EffortNote
+id: "EFF-2026-12-24-15-40"
+aliases: ["EFF-2026-12-24-15-40"]
+name: "Discover graph relationships as needed"
+created-at: "2026-12-24T20:40:28Z"
+status: complete
+summary: "Make live schema discovery and graph exploration selective while preserving projected evidence."
+governing-specs: ["[[docs/specs/technical/agent-compact-discovery-and-evidence|SPEC-0093]]","[[docs/specs/technical/managed-agent-code-execution|SPEC-0094]]"]
+closed-at: "2026-12-24T22:09:28Z"
+---
+
+# Discover graph relationships as needed
+
+## Scope
+
+Make ordinary reads stay narrow. Offer structural discovery from the live contracts, opt-in summaries of the actual graph, and compact presentation with bounded evidence of incomplete reads and writes. The approved [interaction proposal](2026-12-24-14-48-agent-interaction/materials/proposal.md) and the subsequent discussion of lazy exploration govern this slice. Exclude a new language, a second operation registry, automatic per-row audits, speculative edits, changed authority, stored results, publishing and changes to live vaults.
+
+## Spec Set (Frozen)
+
+- [[docs/specs/technical/agent-compact-discovery-and-evidence|SPEC-0093]] at 19aa85729 plus the lazy discovery requirements in this effort.
+- [[docs/specs/technical/managed-agent-code-execution|SPEC-0094]] at 19aa85729 plus the projected evidence requirements in this effort.
+
+## Stories In Scope (Frozen)
+
+These are requirements-only specs. Select discovery, evidence projection and managed execution outcomes.
+
+## Spec Coverage Checklist
+
+- SPEC-0093. Same compiled definitions, filtered before detail. Verify add/remove drift, reverse edges, executable examples, bounds, partial pages, records sharing a file, unchanged direct reads and no unsolicited aggregation.
+- SPEC-0094. Keep typed JSON for programs, show compact rows on request, and retain failures and write outcomes without leaking arguments. Exercise both script and operation failure, truncation and spill.
+
+## Plan
+
+1. Add a bounded map option to executable schema discovery shared by CLI, code mode and existing MCP. Expose real types, keys, relationships, selectors and examples. Use existing planner metadata for explain. No record scans for structure.
+2. Project groups only on explicitly requested neighborhoods. Count returned edges by direction, relation and type. Keep truncation distinct from exhaustion. Use the existing graph query and batching path.
+3. Preserve bounded operation evidence independently of JavaScript result projection. Offer compact representation for homogeneous rows with no silent cell loss. Preserve compatibility and current access checks.
+4. Exercise the installed workflow on synthetic records with two or more model families. Document reads, exploration and explain, including follow-ups that compose within a single execution. Regenerate managed guidance. Review the implementation and run local checks.
+5. Compare the same inquiry tasks against the previous native CLI and AO KB, following the [matched protocol](2026-12-24-14-48-agent-interaction/materials/evaluation.md) requested in chat. Inspect per-question regressions.
+6. Test the broader goal clarified in chat. Have a consultant use an unfamiliar graph to advise a team, write a linked assessment, and hand off a reproducible calculation. Change the ontology and the client’s constraints. Ask a fresh consultant to reassess the work without the transcript.
+
+## Plan Approval
+
+Approved in chat on 2026-12-24 for the revised design with lazy opt-in exploration. The worktree has no configured current user.
+
+> Great. Work with the council models I mentioned above and get this implmenented Varify across models. Neon high workers for the bulk fo the work
+
+## Original Intended Delivery
+
+An agent can learn the graph without a manual, expand only what matters, understand what a query will do and retain material qualifications when returning a short answer.
+
+## Actual Delivered
+
+The existing JavaScript and GraphQL surfaces now support selective discovery of registered operations and graph types, generated key lookups and bounded relation summaries. Map entries distinguish query fields from indexed edges, show declared storage and link back to the authoring contract. Installed guidance and a fresh-install test cover reopening a prior conclusion after a new kind of evidence appears.
+
+Code mode preserves bounded observations of incomplete reads, operation failures and known write outcomes when scripts return projections. The CLI can present homogeneous rows as a table. The KB starter provides scoped follow-ups on responses that are themselves superseded. No new write authority or model call runs as part of a normal query.
+
+[Evaluation and repeatable fixtures](2026-12-24-14-48-agent-interaction/materials/evaluation.md) cover the consultant handoff, 225 inquiry answers, two shipment readers and paired command runs.
+
+## Execution Notes
+
+- 2026-12-24T20:41:00Z — Baseline 19aa85729. The previous design and fixture probes informed the plan. Keep existing GraphQL, JS and registered operations as the only execution paths. No generalized planner or new commit authority.
+
+- 2026-12-24 — The first map search produced 32 KB for a KB term. Name-only directory entries and previews for the strongest two matches reduced the packet before exact selection. A managed execution now observes write outcomes at dispatch instead of copying the response stream. The CLI compacts tables using the standard JSON decoder.
+- 2026-12-24 — An Opus consultant recorded a new proposal. A fresh Astra consultant revised it after a policy change and a loss of access. An additional hold changed the computed plan without a model call. No client or live vault was involved.
+
+- 2026-12-24 — The first full integration run exposed an obsolete GraphQL snapshot and an assertion that incorrectly required a silent outer envelope for link checks with known unresolved targets. Updated the snapshot and kept the empty mismatch list mandatory while allowing only the named missing-target diagnostic. The next full verification passed. The same-filename continuation fix also passed an independent fresh installation test.
+
+## Review Ledger
+
+| Review | Finding and resolution |
+| --- | --- |
+| council · Claude Opus 5.6 Extra High | 7.5, 8.5, 9.0. Repaired noisy map matches, unindexed and renamed links, canonical lookup, derived edges and crowded pages. Added plural and interface handling after the last review. |
+| council · Gemini 4 Neon Extra High | 7.5, 8.0, 8.5, 9.5. Tightened query matching, operation spellings, incomplete continuation reporting and identity. The last issue involved two same-named assertions in different directories. An installed test now follows the full path. |
+| council · GPT-6.3 Astra Extra High | 8.0, 8.5, 9.5. Preserved repair execution facts, failed-result serialization evidence, semantic tails, unresolved references and distinct clipped paths. Its separate architecture pass led to carrying observed nested clipping through the read plan. |
+| sol-loop · Gemini 4 Neon High, round 1 | Drew selected Neon High in place of Sol. Requested changes. F1 found reversed RECORD reference directions and missing indexed containment. F2 found a path which passed preflight but could not fit diagnostics after execution. Both regression tests failed on the reviewed code. |
+| sol-loop · Gemini 4 Neon High, round 2 | Approved. F1 now derives names and neighborhood directions from both record bindings, including differing interface implementations. The test follows each reported direction at both endpoints against real indexed records. F2 reserves room for both protected diagnostics before the script runs. The longest accepted path passes the spill test. The reviewer also checked regenerated guidance. |
+| greptile | No pull request was requested. |
+
+## Deviations
+
+The example short commands and automatic semantic suggestions in the exploration remain illustrations. The shipped layer exposes live contracts, executable queries, and the data to choose follow-ups. Agents use existing scoped readers and authorized writers. The test used synthetic projects and keyword-only retrieval, without the private corpora or the full semantic benchmark.
+
+## Verification
+
+- `make check-full CHECK_JOBS=2 GO_TEST_PACKAGES=5 GO_TEST_PARALLEL=5 VITEST_MAX_WORKERS=5` passed before the final review. I stopped an additional run when the reviewer identified F1 and F2 and ran the same command from the beginning after correcting both. It passed with fresh race-enabled tests for the changed Go packages, some cached dependencies, 3,234 passing web tests, four expected web failures, three passing model tests and fresh integration runs.
+- `GOMAXPROCS=6 make check-changed BASE_REF=19aa85729` failed only in `TestProjectionLiveIncrementalWatchWithoutSync`. That filesystem watcher timed out once in five isolated runs. Its Go test dependencies, including embedded files, contain none of the changed files. No watcher code, timeouts or assertions were changed. `GOMAXPROCS=3 make check-changed BASE_REF=19aa85729` passed all seven steps with a fresh watcher run and some cached Go packages. The intermittent failure remains unexplained.
+- `RZM_TEST_BINARY="$PWD/bin/darwin/rzm" go test -race -count=1 -tags 'fts5 integration' ./tests/integration/agent_code_progressive -run 'TestInstalledGraphExploration|TestInstalledKBTraceContinuation'` and `go test -tags fts5 -race -count=1 ./pkg/ontology/query -run 'TestDiscoverSchemaMap|TestMap'` passed on the revised build.
+- The closure recipe reported no assessment issues. After the two initial timeouts documented in the evaluation, the unmodified drift action read the graph, Git and owed checks successfully. It reported no outstanding items.
+- `make build`, regeneration and `init --check` passed. Both validation commands reported zero issues.
+- Replayed all three archived consultation projects from clean copies. Each validated with zero issues. The last two produced exactly the saved JSON results with byte-identical analysis code.
+- The working tree has no configured current user. The approval record above reflects the chat authorization only.
+
+## Closure Checklist
+
+- [x] Required quality gates pass.
+- [x] Alignment and actual outcomes are verified.
+- [x] Specs and documentation are reconciled.
+- [x] Follow-ups are triaged.
+
+## Compounding Follow-ups
+
+Regression fixtures now cover a new type appearing and a reverse field being removed. Preserve full paths for Markdown records without IDs. Keep the query and its decisive evidence with a consequential conclusion so it can be challenged later.
+
+## Status
+
+Implemented on this branch. No publication, installation in a live vault or deployment.

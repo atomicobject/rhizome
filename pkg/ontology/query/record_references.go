@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/ontology"
@@ -69,7 +70,13 @@ func (e *executor) resolveRecordReferenceBatch(ctx context.Context, pending []*p
 			return out
 		}
 	}
+	if len(pending) > 1 {
+		slices.SortStableFunc(pending, func(a, b *pendingRecordReferences) int {
+			return slices.Compare(a.path, b.path)
+		})
+	}
 	refsByItem := make(map[*pendingRecordReferences][]ontology.NodeRef, len(pending))
+	truncatedByItem := make(map[*pendingRecordReferences]bool)
 	var summaryRefs []ontology.NodeRef
 	var hostPaths []string
 	for _, item := range pending {
@@ -77,6 +84,7 @@ func (e *executor) resolveRecordReferenceBatch(ctx context.Context, pending []*p
 		// Cap before any target is hydrated or resolved.
 		if item.field.List && item.first > 0 && len(refs) > item.first {
 			refs = refs[:item.first]
+			truncatedByItem[item] = true
 		}
 		refsByItem[item] = refs
 		for _, ref := range refs {
@@ -110,7 +118,7 @@ func (e *executor) resolveRecordReferenceBatch(ctx context.Context, pending []*p
 		}
 	}
 	for _, item := range pending {
-		values := make([]any, 0, len(refsByItem[item]))
+		targets := make([]*resolvedNode, 0, len(refsByItem[item]))
 		failed := false
 		for _, ref := range refsByItem[item] {
 			target := summaries[noderead.RefIdentityKey(ref)]
@@ -133,6 +141,15 @@ func (e *executor) resolveRecordReferenceBatch(ctx context.Context, pending []*p
 				}
 			}
 			if target != nil {
+				targets = append(targets, target)
+			}
+		}
+		if !failed && truncatedByItem[item] {
+			e.addTruncation(item.path, len(targets), item.first)
+		}
+		values := make([]any, 0, len(targets))
+		if !failed {
+			for _, target := range targets {
 				values = append(values, e.resolveAnyNodeSelectionSet(ctx, target, item.set, item.path))
 			}
 		}

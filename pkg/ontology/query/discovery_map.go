@@ -3,6 +3,7 @@ package query
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 
@@ -11,7 +12,6 @@ import (
 
 const (
 	schemaMapMaxDescriptionRunes      = 120
-	schemaMapMaxEnumValues            = 16
 	schemaMapMaxFieldsPerType         = 32
 	schemaMapMaxRelationsPerDirection = 32
 	schemaMapExampleFirst             = 5
@@ -21,6 +21,7 @@ const (
 // SchemaMap is a compact, budget-bounded projection of the compiled ontology
 // vocabulary, roots, field capabilities, relationships, and runnable examples.
 type SchemaMap struct {
+	Next         string          `json:"next"`
 	Types        []SchemaMapType `json:"types"`
 	TotalTypes   int             `json:"totalTypes"`
 	MatchedCount int             `json:"matchedCount,omitempty"`
@@ -39,17 +40,28 @@ type SchemaMapType struct {
 	Implements       []string            `json:"implements,omitempty"`
 	Implementors     []string            `json:"implementors,omitempty"`
 	Root             *SchemaMapRoot      `json:"root,omitempty"`
+	FieldNames       []string            `json:"fieldNames,omitempty"`
 	Fields           []SchemaMapField    `json:"fields,omitempty"`
 	OmittedFields    int                 `json:"omittedFields,omitempty"`
 	Outbound         []SchemaMapRelation `json:"outbound,omitempty"`
 	Inbound          []SchemaMapRelation `json:"inbound,omitempty"`
 	OmittedRelations int                 `json:"omittedRelations,omitempty"`
+	Source           *SchemaMapSource    `json:"source,omitempty"`
+	Lookup           string              `json:"lookup,omitempty"`
 	Example          string              `json:"example,omitempty"`
+}
+
+// SchemaMapSource identifies the declared authoring location. It is not a
+// resolved file, write permission or permission to bypass a module writer.
+type SchemaMapSource struct {
+	Paths  []string `json:"paths,omitempty"`
+	Select string   `json:"select,omitempty"`
+	Key    string   `json:"key,omitempty"`
 }
 
 type SchemaMapRoot struct {
 	Name               string   `json:"name"`
-	MaxFirst           int      `json:"maxFirst"`
+	MaxFirst           int      `json:"maxFirst,omitempty"`
 	ExclusiveSelectors []string `json:"exclusiveSelectors,omitempty"`
 	SupportsFilters    bool     `json:"supportsFilters,omitempty"`
 	SupportsSort       bool     `json:"supportsSort,omitempty"`
@@ -73,6 +85,8 @@ type SchemaMapField struct {
 
 type SchemaMapRelation struct {
 	Field            string   `json:"field,omitempty"`
+	Edge             string   `json:"edge,omitempty"`
+	TypedOnly        bool     `json:"typedOnly,omitempty"`
 	ViaField         string   `json:"viaField,omitempty"`
 	Target           string   `json:"target,omitempty"`
 	Source           string   `json:"source,omitempty"`
@@ -88,7 +102,8 @@ type SchemaMapRelation struct {
 }
 
 type inboundSchemaEdge struct {
-	source           string
+	source string
+	schemaMapStorage
 	viaField         string
 	kind             string
 	list             bool
@@ -104,64 +119,59 @@ type schemaMapIndex struct {
 	domainTypes  []string
 	inboundLinks map[string][]inboundSchemaEdge
 	entries      map[string]SchemaMapType
-}
-
-func (options SchemaDiscoveryOptions) mapSelection() ([]string, string, int, error) {
-	about := strings.TrimSpace(options.About)
-	if !options.Map {
-		return nil, "", 0, fmt.Errorf("map is required with about")
-	}
-	if options.Depth < 0 || options.Depth > SchemaDiscoveryMaxDepth {
-		return nil, "", 0, fmt.Errorf("depth must be between 0 and %d", SchemaDiscoveryMaxDepth)
-	}
-	if options.MaxBytes < 0 || options.MaxBytes > SchemaDiscoveryMaxBytes {
-		return nil, "", 0, fmt.Errorf("maxBytes must be between 1 and %d, or 0 for the default", SchemaDiscoveryMaxBytes)
-	}
-	names := map[string]bool{}
-	if name := strings.TrimSpace(options.Type); name != "" {
-		if len(options.Types) > 0 {
-			return nil, "", 0, fmt.Errorf("type and types cannot be combined")
-		}
-		names[name] = true
-	}
-	for _, raw := range options.Types {
-		name := strings.TrimSpace(raw)
-		if name == "" {
-			return nil, "", 0, fmt.Errorf("types must contain nonempty type names")
-		}
-		names[name] = true
-	}
-	if len(names) > SchemaDiscoveryMaxTypes {
-		return nil, "", 0, fmt.Errorf("select at most %d types", SchemaDiscoveryMaxTypes)
-	}
-	if about != "" && len(names) > 0 {
-		return nil, "", 0, fmt.Errorf("about cannot be combined with type or types")
-	}
-	if len(names) == 0 && about == "" && options.Depth != 0 {
-		return nil, "", 0, fmt.Errorf("type, types, or about is required with depth")
-	}
-	maxBytes := options.MaxBytes
-	if maxBytes == 0 {
-		maxBytes = SchemaDiscoveryDefaultMaxBytes
-	}
-	return sortedDiscoveryNames(names), about, maxBytes, nil
+	// A non-nil set selects previews within an otherwise names-only index.
+	previews map[string]bool
 }
 
 func discoverSchemaMap(schema *ontoschema.Schema, exec *ExecutableSchema, options SchemaDiscoveryOptions) (SchemaDiscovery, error) {
-	names, about, maxBytes, err := options.mapSelection()
+	if !options.Map {
+		return SchemaDiscovery{}, fmt.Errorf("map is required with about")
+	}
+	about := strings.TrimSpace(options.About)
+	names, maxBytes, err := options.selection()
 	if err != nil {
 		return SchemaDiscovery{}, err
 	}
+	if about != "" && len(names) > 0 {
+		return SchemaDiscovery{}, fmt.Errorf("about cannot be combined with type or types")
+	}
+	if len(about) > 512 {
+		return SchemaDiscovery{}, fmt.Errorf("about must fit in 512 bytes")
+	}
 	idx := newSchemaMapIndex(schema, exec)
+	if len(names) > 0 || about != "" {
+		idx.collectInboundEdges()
+	}
 	limits := &SchemaDiscoveryLimits{Depth: options.Depth, MaxBytes: maxBytes, MaxTypes: SchemaDiscoveryMaxTypes}
 
-	if len(names) > 0 {
-		return idx.discoverFocusedMap(options, names, limits)
+	for _, name := range names {
+		if !publicDiscoveryType(name) || exec.Schema.Types[name] == nil {
+			return SchemaDiscovery{}, unknownPublicTypeError(schema, exec, name)
+		}
 	}
-	if about != "" {
-		return idx.discoverAboutMap(options, about, limits)
+	candidates := names
+	matched := 0
+	var suggestions []string
+	if len(names) == 0 {
+		if options.Depth == 0 {
+			idx.previews = map[string]bool{}
+		}
+		if about == "" {
+			candidates = idx.overviewNames()
+		} else {
+			candidates = idx.rankTypesAbout(about)
+			matched = len(candidates)
+			if matched == 0 {
+				suggestions = nearbyPublicTypes(schema, exec, about, schemaMapMaxSuggestions)
+			}
+			if idx.previews != nil {
+				for _, name := range candidates[:min(2, matched)] {
+					idx.previews[name] = true
+				}
+			}
+		}
 	}
-	return idx.discoverOverviewMap(options, limits)
+	return idx.pack(options, limits, candidates, len(names), matched, suggestions)
 }
 
 func newSchemaMapIndex(schema *ontoschema.Schema, exec *ExecutableSchema) *schemaMapIndex {
@@ -220,82 +230,10 @@ func newSchemaMapIndex(schema *ontoschema.Schema, exec *ExecutableSchema) *schem
 	}
 	idx.domainTypes = sortedDiscoveryNames(domainSet)
 
-	idx.collectInboundEdges()
 	return idx
 }
 
-func (idx *schemaMapIndex) discoverFocusedMap(options SchemaDiscoveryOptions, names []string, limits *SchemaDiscoveryLimits) (SchemaDiscovery, error) {
-	for _, name := range names {
-		if idx.exec.Schema.Types[name] == nil || !publicDiscoveryType(name) {
-			return SchemaDiscovery{}, unknownPublicTypeError(idx.schema, idx.exec, name)
-		}
-	}
-	selectedOrder := append([]string(nil), names...)
-	includedSet := map[string]bool{}
-	for _, name := range selectedOrder {
-		includedSet[name] = true
-	}
-	reasons := map[string]bool{}
-	omittedSet := map[string]bool{}
-
-	resp, size, err := idx.assembleBoundedMap(options, selectedOrder, includedSet, omittedSet, reasons, limits, 0, nil)
-	if err != nil {
-		return SchemaDiscovery{}, err
-	}
-	if size > limits.MaxBytes {
-		return SchemaDiscovery{}, fmt.Errorf("selected map types require %d bytes; maxBytes is %d: select fewer types or raise maxBytes (maximum %d)", size, limits.MaxBytes, SchemaDiscoveryMaxBytes)
-	}
-
-	selectedOrder = idx.expandMapFrontier(options, selectedOrder, includedSet, omittedSet, reasons, limits, 0, options.Depth)
-
-	for len(selectedOrder) > len(names) {
-		resp, size, err = idx.assembleBoundedMap(options, selectedOrder, includedSet, omittedSet, reasons, limits, 0, nil)
-		if err != nil {
-			return SchemaDiscovery{}, err
-		}
-		if size <= limits.MaxBytes {
-			return resp, nil
-		}
-		last := selectedOrder[len(selectedOrder)-1]
-		selectedOrder = selectedOrder[:len(selectedOrder)-1]
-		delete(includedSet, last)
-		omittedSet[last] = true
-		reasons["maxBytes"] = true
-	}
-
-	resp, size, err = idx.assembleBoundedMap(options, selectedOrder, includedSet, omittedSet, reasons, limits, 0, nil)
-	if err != nil {
-		return SchemaDiscovery{}, err
-	}
-	if size > limits.MaxBytes {
-		return SchemaDiscovery{}, fmt.Errorf("selected map types require %d bytes; maxBytes is %d: select fewer types or raise maxBytes (maximum %d)", size, limits.MaxBytes, SchemaDiscoveryMaxBytes)
-	}
-	return resp, nil
-}
-
-func (idx *schemaMapIndex) discoverAboutMap(options SchemaDiscoveryOptions, about string, limits *SchemaDiscoveryLimits) (SchemaDiscovery, error) {
-	ranked := idx.rankTypesAbout(about)
-	if len(ranked) == 0 {
-		suggestions := nearbyPublicTypes(idx.schema, idx.exec, about, schemaMapMaxSuggestions)
-		resp, size, err := idx.assembleBoundedMap(options, nil, map[string]bool{}, map[string]bool{}, map[string]bool{}, limits, 0, suggestions)
-		if err != nil {
-			return SchemaDiscovery{}, err
-		}
-		if size > limits.MaxBytes {
-			resp, size, err = idx.assembleBoundedMap(options, nil, map[string]bool{}, map[string]bool{}, map[string]bool{"maxBytes": true}, limits, 0, nil)
-			if err != nil {
-				return SchemaDiscovery{}, err
-			}
-			if size > limits.MaxBytes {
-				return SchemaDiscovery{}, fmt.Errorf("map requires at least %d bytes; maxBytes is %d: raise maxBytes (maximum %d)", size, limits.MaxBytes, SchemaDiscoveryMaxBytes)
-			}
-		}
-		return resp, nil
-	}
-	return idx.packCandidates(options, ranked, limits, len(ranked), options.Depth)
-}
-
-func (idx *schemaMapIndex) discoverOverviewMap(options SchemaDiscoveryOptions, limits *SchemaDiscoveryLimits) (SchemaDiscovery, error) {
+func (idx *schemaMapIndex) overviewNames() []string {
 	var rooted, otherInterfaces, otherTypes []string
 	for _, name := range idx.domainTypes {
 		if idx.rootsByType[name] != nil {
@@ -310,130 +248,62 @@ func (idx *schemaMapIndex) discoverOverviewMap(options SchemaDiscoveryOptions, l
 	candidates = append(candidates, rooted...)
 	candidates = append(candidates, otherInterfaces...)
 	candidates = append(candidates, otherTypes...)
-	if len(candidates) == 0 {
-		resp, size, err := idx.assembleBoundedMap(options, nil, map[string]bool{}, map[string]bool{}, map[string]bool{}, limits, 0, nil)
-		if err != nil {
-			return SchemaDiscovery{}, err
-		}
-		if size > limits.MaxBytes {
-			return SchemaDiscovery{}, fmt.Errorf("map requires at least %d bytes; maxBytes is %d: raise maxBytes (maximum %d)", size, limits.MaxBytes, SchemaDiscoveryMaxBytes)
-		}
-		return resp, nil
-	}
-	return idx.packCandidates(options, candidates, limits, 0, 0)
+	return candidates
 }
 
-func (idx *schemaMapIndex) packCandidates(options SchemaDiscoveryOptions, candidates []string, limits *SchemaDiscoveryLimits, matchedCount int, depth int) (SchemaDiscovery, error) {
-	var selectedOrder []string
-	includedSet := map[string]bool{}
-	omittedSet := map[string]bool{}
-	reasons := map[string]bool{}
-	firstSize := 0
-
-	for i, name := range candidates {
-		if len(includedSet) >= SchemaDiscoveryMaxTypes {
-			reasons["maxTypes"] = true
-			for _, rem := range candidates[i:] {
-				omittedSet[rem] = true
-			}
-			break
-		}
-		trialOrder := append(append([]string(nil), selectedOrder...), name)
-		includedSet[name] = true
-		trialOmitted := map[string]bool{}
-		for _, rem := range candidates[i+1:] {
-			trialOmitted[rem] = true
-		}
-		trialReasons := cloneBoolMap(reasons)
-		if len(trialOmitted) > 0 && len(trialOrder) == SchemaDiscoveryMaxTypes {
-			trialReasons["maxTypes"] = true
-		}
-		_, size, err := idx.assembleBoundedMap(options, trialOrder, includedSet, trialOmitted, trialReasons, limits, matchedCount, nil)
-		if err != nil {
-			return SchemaDiscovery{}, err
-		}
-		if size > limits.MaxBytes {
-			delete(includedSet, name)
-			if len(selectedOrder) == 0 {
-				firstSize = size
-				break
-			}
-			reasons["maxBytes"] = true
-			for _, rem := range candidates[i:] {
-				omittedSet[rem] = true
-			}
-			break
-		}
-		selectedOrder = trialOrder
-	}
-
-	if len(selectedOrder) == 0 {
-		return SchemaDiscovery{}, fmt.Errorf("map requires at least %d bytes; maxBytes is %d: narrow selection or raise maxBytes (maximum %d)", firstSize, limits.MaxBytes, SchemaDiscoveryMaxBytes)
-	}
-
-	if depth > 0 && !reasons["maxBytes"] && !reasons["maxTypes"] {
-		selectedOrder = idx.expandMapFrontier(options, selectedOrder, includedSet, omittedSet, reasons, limits, matchedCount, depth)
-	}
-
-	for len(selectedOrder) > 0 {
-		finalResp, finalSize, err := idx.assembleBoundedMap(options, selectedOrder, includedSet, omittedSet, reasons, limits, matchedCount, nil)
-		if err != nil {
-			return SchemaDiscovery{}, err
-		}
-		if finalSize <= limits.MaxBytes {
-			return finalResp, nil
-		}
-		firstSize = finalSize
-		last := selectedOrder[len(selectedOrder)-1]
-		selectedOrder = selectedOrder[:len(selectedOrder)-1]
-		delete(includedSet, last)
-		omittedSet[last] = true
-		reasons["maxBytes"] = true
-	}
-	return SchemaDiscovery{}, fmt.Errorf("map requires at least %d bytes; maxBytes is %d: narrow selection or raise maxBytes (maximum %d)", firstSize, limits.MaxBytes, SchemaDiscoveryMaxBytes)
-}
-
-func (idx *schemaMapIndex) expandMapFrontier(
-	options SchemaDiscoveryOptions,
-	selectedOrder []string,
-	includedSet map[string]bool,
-	omittedSet map[string]bool,
-	reasons map[string]bool,
-	limits *SchemaDiscoveryLimits,
-	matchedCount int,
-	depth int,
-) []string {
-	blocked := map[string]bool{}
-	for hop := 0; hop < depth; hop++ {
-		changed := false
-		for _, ref := range idx.referencedTypes(selectedOrder, includedSet) {
-			if blocked[ref] || includedSet[ref] {
+// Keep an ordered prefix. Explicitly selected types are mandatory. For an
+// overview or search, preserve the best match before spending bytes on more
+// types. References are expanded breadth first, never beyond the type limit.
+func (idx *schemaMapIndex) pack(options SchemaDiscoveryOptions, limits *SchemaDiscoveryLimits, candidates []string, required, matched int, suggestions []string) (SchemaDiscovery, error) {
+	order := make([]string, 0, limits.MaxTypes)
+	included, omitted, reasons := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	add := func(names []string) {
+		for _, name := range names {
+			if included[name] {
 				continue
 			}
-			if len(includedSet) >= SchemaDiscoveryMaxTypes {
+			if len(order) >= limits.MaxTypes {
+				omitted[name] = true
 				reasons["maxTypes"] = true
-				blocked[ref] = true
-				omittedSet[ref] = true
 				continue
 			}
-			trialOrder := append(append([]string(nil), selectedOrder...), ref)
-			includedSet[ref] = true
-			_, size, err := idx.assembleBoundedMap(options, trialOrder, includedSet, omittedSet, reasons, limits, matchedCount, nil)
-			if err != nil || size > limits.MaxBytes {
-				delete(includedSet, ref)
-				reasons["maxBytes"] = true
-				blocked[ref] = true
-				omittedSet[ref] = true
-				continue
-			}
-			selectedOrder = trialOrder
-			changed = true
-		}
-		if !changed {
-			break
+			included[name] = true
+			order = append(order, name)
 		}
 	}
-	return selectedOrder
+	add(candidates)
+	for range options.Depth {
+		if len(omitted) > 0 {
+			break
+		}
+		refs := idx.referencedTypes(order, included)
+		if len(refs) == 0 {
+			break
+		}
+		add(refs)
+	}
+	minimum := max(required, min(1, len(order)))
+	for {
+		response, size, err := idx.assembleBoundedMap(options, order, included, omitted, reasons, limits, matched, suggestions)
+		if err != nil {
+			return SchemaDiscovery{}, err
+		}
+		if size <= limits.MaxBytes {
+			return response, nil
+		}
+		reasons["maxBytes"] = true
+		if len(suggestions) > 0 {
+			suggestions = nil
+			continue
+		}
+		if len(order) <= minimum {
+			return SchemaDiscovery{}, fmt.Errorf("selected map types require %d bytes; maxBytes is %d: narrow selection or raise maxBytes (maximum %d)", size, limits.MaxBytes, SchemaDiscoveryMaxBytes)
+		}
+		last := order[len(order)-1]
+		order = order[:len(order)-1]
+		delete(included, last)
+		omitted[last] = true
+	}
 }
 
 func (idx *schemaMapIndex) assembleBoundedMap(
@@ -450,16 +320,25 @@ func (idx *schemaMapIndex) assembleBoundedMap(
 	for _, name := range selectedOrder {
 		entries = append(entries, idx.entry(name))
 	}
-	cleanOmitted := map[string]bool{}
-	for name := range omittedSet {
-		if !includedSet[name] {
-			cleanOmitted[name] = true
+	omittedNames := sortedDiscoveryNames(omittedSet)
+	referencedNames := idx.referencedTypes(selectedOrder, includedSet)
+	effReasons := maps.Clone(reasons)
+	for _, entry := range entries {
+		if entry.OmittedFields > 0 {
+			effReasons["maxFields"] = true
+		}
+		if entry.OmittedRelations > 0 {
+			effReasons["maxRelations"] = true
 		}
 	}
-	omittedNames := sortedDiscoveryNames(cleanOmitted)
-	referencedNames := idx.referencedTypes(selectedOrder, includedSet)
-	effReasons := cloneBoolMap(reasons)
 
+	next := "Use type for fields, operators and links, or about for matching schema terms."
+	if idx.previews == nil {
+		next = "Use ontologyQuery with example or lookup. For authoring use ontologyReference({type, compact:true}). Use type alone for the exact schema."
+	}
+	if options.About != "" && len(entries) == 0 {
+		next = "No schema match. Try a type or field name. For record contents use search."
+	}
 	build := func(omitted, referenced []string, reasonSet map[string]bool) SchemaDiscovery {
 		resp := SchemaDiscovery{
 			Scope:           "map",
@@ -470,10 +349,10 @@ func (idx *schemaMapIndex) assembleBoundedMap(
 			IncludedTypes:   sortedDiscoveryNames(includedSet),
 			OmittedTypes:    omitted,
 			Map: &SchemaMap{
-				Types:        entries,
+				Next: next, Types: entries,
 				TotalTypes:   len(idx.domainTypes),
 				MatchedCount: matchedCount,
-				OmittedCount: len(cleanOmitted),
+				OmittedCount: len(omittedSet),
 				Suggestions:  suggestions,
 			},
 			Limits:       limits,
@@ -492,46 +371,20 @@ func (idx *schemaMapIndex) assembleBoundedMap(
 		return resp
 	}
 
-	resp := build(omittedNames, referencedNames, effReasons)
-	encoded, err := json.Marshal(resp)
-	if err != nil {
-		return SchemaDiscovery{}, 0, err
-	}
-	if len(encoded) <= limits.MaxBytes {
-		return resp, len(encoded), nil
-	}
-
-	// Keep the exact omitted count, but trim long omitted/referenced lists if
-	// they alone push an otherwise-fitting map past maxBytes.
-	if len(omittedNames) > 0 {
+	for {
+		resp := build(omittedNames, referencedNames, effReasons)
+		encoded, err := json.Marshal(resp)
+		if err != nil || len(encoded) <= limits.MaxBytes || (len(omittedNames) == 0 && len(referencedNames) == 0) {
+			return resp, len(encoded), err
+		}
+		// Keep the exact omission count even if there is no room for all names.
 		effReasons["maxBytes"] = true
-		for len(omittedNames) > 0 {
+		if len(omittedNames) > 0 {
 			omittedNames = omittedNames[:len(omittedNames)/2]
-			resp = build(omittedNames, referencedNames, effReasons)
-			encoded, err = json.Marshal(resp)
-			if err != nil {
-				return SchemaDiscovery{}, 0, err
-			}
-			if len(encoded) <= limits.MaxBytes {
-				return resp, len(encoded), nil
-			}
-		}
-	}
-	if len(referencedNames) > 0 {
-		effReasons["maxBytes"] = true
-		for len(referencedNames) > 0 {
+		} else {
 			referencedNames = referencedNames[:len(referencedNames)/2]
-			resp = build(nil, referencedNames, effReasons)
-			encoded, err = json.Marshal(resp)
-			if err != nil {
-				return SchemaDiscovery{}, 0, err
-			}
-			if len(encoded) <= limits.MaxBytes {
-				return resp, len(encoded), nil
-			}
 		}
 	}
-	return resp, len(encoded), nil
 }
 
 func (idx *schemaMapIndex) referencedTypes(selectedOrder []string, includedSet map[string]bool) []string {
@@ -565,14 +418,4 @@ func (idx *schemaMapIndex) referencedTypes(selectedOrder []string, includedSet m
 		}
 	}
 	return sortedDiscoveryNames(refs)
-}
-
-func cloneBoolMap(src map[string]bool) map[string]bool {
-	out := make(map[string]bool, len(src))
-	for k, v := range src {
-		if v {
-			out[k] = true
-		}
-	}
-	return out
 }

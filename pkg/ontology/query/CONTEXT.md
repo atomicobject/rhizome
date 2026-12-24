@@ -1,5 +1,7 @@
 ## Read-only ontology query execution
 
+Build the optional map from the same schema used to prepare queries. Compute neighborhood groups only when selected, from the edges already returned. Counts measure edges in that page. A caller must check truncation before interpreting absence.
+
 Builds GraphQL-shaped query results from compiled SDL, indexed note metadata, ontology edges, markdown projection, and synthetic runtime roots. Keep this as a bounded read layer: note roots need path/find/property/semantic/text bounds, runtime roots must stay read-only/provider-backed, and relation scheduling compiles through `noderead.Scope.Execute` rather than becoming a second indexing runtime.
 
 - **Schema discovery**: `DiscoverSchema` uses the executable AST. Unselected output preserves full SDL. `type` or `types` selects a combined fragment; `depth` expands output references and interface implementations up to two hops. Inputs/enums/scalars are complete dependencies. Limits apply to whole definitions (32 KiB by default, at most 128 KiB and 32 output types); requested definitions must fit. Included names, unexpanded references, and explicit truncation reasons accompany bounded expansion.

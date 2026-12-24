@@ -11,7 +11,7 @@ Maintain and interrogate a standalone hybrid Knowledge Base: a **4-type Markdown
 
 ## Answer a question
 
-Judge the work first, then spend accordingly. Even a short answer must keep any condition, prohibition, exception or open decision that changes what the reader should do.
+Even a short answer must keep any condition, prohibition, exception or open decision that changes what the reader should do. For a business case, pair the success target with the measured baseline, its largest drivers and the effect on people. Say which part the proposal can actually change.
 
 - **Lookup** (a fact, status or definition): one survey with an angle for each fact and one for later corrections. Open the passages that decide it, then give a short answer.
 - **Known item** (what happened at a step, is it fixed, what replaced a decision): `trace.js` below. Read “Current decisions and open questions” in `references/inquire.md` when history, open questions or impact matter.
@@ -31,7 +31,7 @@ Three team-only commands cover most reads. Run each as `rzm agent code execute -
 
 Add `"kbProducts":["<slug>"]` in a KB with several products. Leave out `--inline` when a result may exceed what your harness shows at once, and read the file it names. Unsure of the ID? Survey first. For counts, joins, chains or any other shape, write inline code mode. It can import the same functions (`references/inquire.md` §1).
 
-Read a trace critically. Compare the original claim with incoming challenges and replacements, by date. A correction changes the account. Report pending checks as unverified, with their dates. `gaps` names IDs that did not resolve and `incomplete` names lists with more rows (raise `"first"`). Follow up when either could change the answer. A passage `warning` means the text changed or only its start was found.
+Read a trace critically. Compare the original claim with incoming challenges and replacements, by date. A correction changes the account. Report pending checks as unverified, with their dates. `gaps` names IDs that did not resolve and `incomplete` names lists with more rows (raise `"first"`). Follow up when either could change the answer. A `next` entry gives the input for tracing a superseded response in the same scope. A passage `warning` means the text changed or only its start was found.
 
 Cite each raw path and line. A YAML path and record ID are sufficient. Stop when both accounts and verification are supported. If repository code is untrusted or its trust is unknown, do not run these scripts. Use direct queries and host file reads of raw paths, or report a gap.
 

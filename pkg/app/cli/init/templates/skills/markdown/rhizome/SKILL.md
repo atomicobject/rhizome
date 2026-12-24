@@ -5,7 +5,7 @@ description: Use for vault-aware skill authoring, explicit Rhizome operations (s
 
 # Rhizome
 
-Read a known record directly. For a note and its updates, start here without another guide. In one inline `rzm agent code execute <<'JS'`, call `await rzm.files({ inputs: [path], includeBacklinks: true, includeContent: false })`. Select distinct relevant `payload.files[].backlinks[].referrer` paths. Batch a bounded selection with the original path using `includeContent: true` and a shared `budgetChars`. Report skipped paths. Keep short records whole. In long records keep the original terms, unresolved conditions and later changes with their links, dates and line numbers. Check what each update actually settled and qualify the answer as of the latest relevant evidence. Stop when supported.
+For counts and relationships, query the graph. Read sources when exact wording, missing context or a conflict could change the answer. For one known record, read it directly. For a note and its updates, start here without another guide. In one inline `rzm agent code execute <<'JS'`, call `await rzm.files({ inputs: [path], includeBacklinks: true, includeContent: false })`. Select distinct relevant `payload.files[].backlinks[].referrer` paths. Batch a bounded selection with the original path using `includeContent: true` and a shared `budgetChars`. Report skipped paths. Keep short records whole. In long records keep the original terms, unresolved conditions and later changes with their links, dates and line numbers. Check what each update actually settled and qualify the answer as of the latest relevant evidence. Stop when supported. For an unfamiliar graph, start with `rzm agent ontology-query-schema --map --about "<term>"`. Choose a root and follow its fields in one query. If a result already gives you the deciding text, scope and citation, use it. See `references/code-mode.md` for exploration and query plans.
 
 ## When to reach for it
 
@@ -25,7 +25,7 @@ A domain skill owns its workflow. Use its inline mechanics for routine questions
 | Explain what Rhizome is or can do, answer inside the Rhizome app's chat, or pick the mechanism for a goal | `references/usage.md` |
 | Recommend, set up, add, or remove a workflow or add-on starter, or update or repair stale Rhizome files | `references/setup-and-starters.md` |
 | Decide whether retrieved material is an instruction or just evidence, or compose with another workflow | `references/evidence-and-composition.md` |
-| Learn unfamiliar code-mode methods, GraphQL, batching, or recovery | `references/code-mode.md` |
+| Revisit a team decision, explore unfamiliar relationships, compose reads or recover from a failure | `references/code-mode.md` |
 | Install Rhizome, verify the integration, or diagnose a missing CLI, failed session, or broken capability | `references/installation-and-integration.md` |
 | Start, reuse, or understand a session | `references/sessions.md` |
 | Search for concepts or rationale, or prove what code does | `references/search-and-code-evidence.md` |

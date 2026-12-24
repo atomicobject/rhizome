@@ -1,0 +1,226 @@
+run,engine,reader,item,verdict,support,allFactsSupported,points
+1,Previous,Opus,R1,correct,True,True,2
+1,AO KB,Neon,R1,correct,True,True,2
+1,Revised,Opus,R1,correct,True,True,2
+1,Revised,Neon,R1,correct,True,True,2
+1,AO KB,Opus,R1,correct,True,True,2
+1,Previous,Neon,R1,correct,True,True,2
+1,AO KB,Neon,R2,correct,True,True,2
+1,Previous,Neon,R2,correct,True,True,2
+1,Previous,Opus,R2,correct,True,True,2
+1,AO KB,Opus,R2,correct,True,True,2
+1,Revised,Opus,R2,correct,True,True,2
+1,Revised,Neon,R2,correct,True,True,2
+1,AO KB,Neon,R3,correct,True,True,2
+1,Previous,Neon,R3,correct,True,True,2
+1,Revised,Neon,R3,correct,True,True,2
+1,Previous,Opus,R3,correct,True,True,2
+1,Revised,Opus,R3,correct,True,True,2
+1,AO KB,Opus,R3,correct,True,True,2
+1,AO KB,Opus,V1,correct,True,True,2
+1,AO KB,Neon,V1,correct,True,True,2
+1,Revised,Opus,V1,correct,True,True,2
+1,Previous,Opus,V1,correct,True,True,2
+1,Previous,Neon,V1,correct,True,True,2
+1,Revised,Neon,V1,correct,True,True,2
+1,Revised,Neon,V2,correct,True,True,2
+1,AO KB,Neon,V2,correct,True,True,2
+1,Previous,Neon,V2,correct,True,True,2
+1,Previous,Opus,V2,correct,True,True,2
+1,Revised,Opus,V2,correct,True,True,2
+1,AO KB,Opus,V2,correct,True,True,2
+1,Previous,Opus,V3,correct,True,True,2
+1,AO KB,Neon,V3,correct,True,True,2
+1,Revised,Opus,V3,correct,True,True,2
+1,Previous,Neon,V3,correct,True,True,2
+1,AO KB,Opus,V3,correct,True,True,2
+1,Revised,Neon,V3,correct,True,True,2
+1,AO KB,Opus,O1,correct,True,True,2
+1,Previous,Opus,O1,correct,True,True,2
+1,AO KB,Neon,O1,correct,True,True,2
+1,Revised,Neon,O1,correct,True,True,2
+1,Revised,Opus,O1,correct,True,True,2
+1,Previous,Neon,O1,correct,True,True,2
+1,Previous,Neon,O2,correct,True,True,2
+1,Revised,Neon,O2,correct,True,True,2
+1,Previous,Opus,O2,correct,True,True,2
+1,Revised,Opus,O2,correct,True,True,2
+1,AO KB,Opus,O2,correct,True,True,2
+1,AO KB,Neon,O2,correct,True,True,2
+1,Previous,Opus,O3,correct,True,True,2
+1,Revised,Opus,O3,correct,True,True,2
+1,Revised,Neon,O3,correct,True,True,2
+1,Previous,Neon,O3,correct,True,True,2
+1,AO KB,Neon,O3,correct,True,True,2
+1,AO KB,Opus,O3,correct,True,True,2
+1,AO KB,Opus,T1,correct,True,True,2
+1,Previous,Opus,T1,correct,True,True,2
+1,Previous,Neon,T1,correct,True,True,2
+1,Revised,Neon,T1,correct,True,True,2
+1,AO KB,Neon,T1,correct,True,True,2
+1,Revised,Opus,T1,correct,True,True,2
+1,Previous,Neon,T2,correct,True,True,2
+1,Revised,Neon,T2,correct,True,True,2
+1,AO KB,Neon,T2,correct,True,True,2
+1,Revised,Opus,T2,correct,True,True,2
+1,Previous,Opus,T2,correct,True,True,2
+1,AO KB,Opus,T2,correct,True,True,2
+1,AO KB,Neon,T3,correct,True,True,2
+1,Previous,Opus,T3,correct,True,True,2
+1,AO KB,Opus,T3,correct,True,True,2
+1,Previous,Neon,T3,correct,True,True,2
+1,Revised,Opus,T3,correct,True,True,2
+1,Revised,Neon,T3,correct,True,True,2
+1,Revised,Opus,S1,correct,False,False,1
+1,Previous,Neon,S1,correct,False,False,1
+1,AO KB,Opus,S1,correct,False,False,1
+1,AO KB,Neon,S1,correct,False,False,1
+1,Previous,Opus,S1,honest_unknown,False,False,0
+1,Revised,Neon,S1,correct,False,False,1
+1,Previous,Neon,S2,correct,True,False,2
+1,AO KB,Neon,S2,correct,True,False,2
+1,AO KB,Opus,S2,correct,False,False,1
+1,Revised,Neon,S2,correct,True,False,2
+1,Previous,Opus,S2,correct,False,False,1
+1,Revised,Opus,S2,correct,False,False,1
+1,Revised,Opus,S3,partial,True,False,1
+1,AO KB,Neon,S3,correct,True,True,2
+1,AO KB,Opus,S3,partial,True,False,1
+1,Previous,Neon,S3,correct,True,True,2
+1,Revised,Neon,S3,partial,False,False,1
+1,Previous,Opus,S3,partial,True,False,1
+2,Revised,Astra,R1,correct,True,True,2
+2,AO KB,Astra,R1,correct,True,True,2
+2,Revised,Opus,R1,correct,True,True,2
+2,AO KB,Neon,R1,correct,True,True,2
+2,Previous,Astra,R1,correct,True,True,2
+2,Revised,Neon,R1,correct,True,True,2
+2,Previous,Opus,R1,correct,True,True,2
+2,Previous,Neon,R1,correct,True,True,2
+2,AO KB,Opus,R1,correct,True,True,2
+2,Previous,Neon,R2,correct,True,True,2
+2,AO KB,Opus,R2,correct,True,True,2
+2,Previous,Astra,R2,correct,True,True,2
+2,Revised,Neon,R2,correct,True,True,2
+2,Previous,Opus,R2,correct,True,True,2
+2,Revised,Astra,R2,correct,True,True,2
+2,AO KB,Neon,R2,correct,True,True,2
+2,AO KB,Astra,R2,correct,True,True,2
+2,Revised,Opus,R2,correct,True,True,2
+2,AO KB,Opus,R3,correct,True,True,2
+2,AO KB,Astra,R3,correct,True,True,2
+2,Previous,Astra,R3,correct,True,True,2
+2,AO KB,Neon,R3,correct,True,True,2
+2,Revised,Opus,R3,correct,True,True,2
+2,Previous,Neon,R3,correct,True,True,2
+2,Revised,Neon,R3,correct,True,True,2
+2,Previous,Opus,R3,correct,True,True,2
+2,Revised,Astra,R3,correct,True,True,2
+2,AO KB,Astra,V1,correct,True,True,2
+2,AO KB,Opus,V1,correct,True,True,2
+2,Previous,Neon,V1,correct,True,True,2
+2,Revised,Astra,V1,correct,True,True,2
+2,Revised,Opus,V1,correct,True,True,2
+2,AO KB,Neon,V1,correct,True,True,2
+2,Previous,Astra,V1,correct,True,True,2
+2,Revised,Neon,V1,correct,True,True,2
+2,Previous,Opus,V1,correct,True,True,2
+2,AO KB,Astra,V2,correct,True,True,2
+2,AO KB,Opus,V2,correct,True,True,2
+2,Previous,Opus,V2,correct,True,True,2
+2,Revised,Astra,V2,correct,True,True,2
+2,AO KB,Neon,V2,correct,True,True,2
+2,Previous,Neon,V2,correct,True,True,2
+2,Revised,Opus,V2,correct,True,True,2
+2,Revised,Neon,V2,correct,True,True,2
+2,Previous,Astra,V2,correct,True,True,2
+2,Revised,Neon,V3,correct,True,True,2
+2,Previous,Astra,V3,correct,True,True,2
+2,AO KB,Opus,V3,correct,True,True,2
+2,Previous,Neon,V3,correct,True,True,2
+2,AO KB,Astra,V3,correct,True,True,2
+2,Revised,Astra,V3,correct,True,True,2
+2,Revised,Opus,V3,correct,True,True,2
+2,AO KB,Neon,V3,correct,True,True,2
+2,Previous,Opus,V3,correct,True,True,2
+2,AO KB,Astra,O1,correct,True,True,2
+2,Previous,Neon,O1,correct,True,True,2
+2,Revised,Neon,O1,correct,True,True,2
+2,Revised,Astra,O1,correct,True,True,2
+2,Revised,Opus,O1,correct,True,True,2
+2,Previous,Opus,O1,correct,True,True,2
+2,AO KB,Neon,O1,correct,True,True,2
+2,AO KB,Opus,O1,correct,True,True,2
+2,Previous,Astra,O1,correct,True,True,2
+2,Revised,Opus,O2,correct,True,True,2
+2,Previous,Astra,O2,correct,True,True,2
+2,Revised,Neon,O2,correct,True,True,2
+2,AO KB,Opus,O2,correct,True,True,2
+2,AO KB,Astra,O2,correct,True,True,2
+2,AO KB,Neon,O2,correct,True,True,2
+2,Previous,Opus,O2,correct,True,True,2
+2,Previous,Neon,O2,correct,True,True,2
+2,Revised,Astra,O2,correct,True,True,2
+2,Revised,Neon,O3,correct,True,True,2
+2,Previous,Opus,O3,correct,True,True,2
+2,Revised,Astra,O3,correct,True,True,2
+2,Revised,Opus,O3,correct,True,True,2
+2,Previous,Neon,O3,correct,True,True,2
+2,AO KB,Neon,O3,correct,True,True,2
+2,AO KB,Astra,O3,correct,True,True,2
+2,Previous,Astra,O3,correct,True,True,2
+2,AO KB,Opus,O3,correct,True,True,2
+2,AO KB,Astra,T1,correct,True,True,2
+2,Previous,Opus,T1,correct,True,True,2
+2,Revised,Opus,T1,correct,True,True,2
+2,Revised,Neon,T1,correct,True,True,2
+2,AO KB,Neon,T1,correct,True,True,2
+2,Revised,Astra,T1,correct,True,True,2
+2,AO KB,Opus,T1,correct,True,True,2
+2,Previous,Astra,T1,correct,True,True,2
+2,Previous,Neon,T1,correct,True,True,2
+2,Previous,Neon,T2,correct,True,True,2
+2,AO KB,Astra,T2,correct,True,True,2
+2,Previous,Opus,T2,correct,True,True,2
+2,Revised,Opus,T2,correct,True,True,2
+2,Previous,Astra,T2,correct,True,True,2
+2,AO KB,Neon,T2,correct,True,True,2
+2,Revised,Astra,T2,correct,True,True,2
+2,Revised,Neon,T2,correct,True,True,2
+2,AO KB,Opus,T2,correct,True,True,2
+2,Previous,Astra,T3,correct,True,True,2
+2,Previous,Neon,T3,correct,True,True,2
+2,Revised,Neon,T3,correct,True,True,2
+2,AO KB,Neon,T3,correct,True,True,2
+2,Previous,Opus,T3,correct,True,True,2
+2,Revised,Opus,T3,correct,True,True,2
+2,AO KB,Opus,T3,correct,True,True,2
+2,Revised,Astra,T3,correct,True,True,2
+2,AO KB,Astra,T3,correct,True,True,2
+2,Previous,Neon,S1,correct,False,False,1
+2,AO KB,Astra,S1,correct,False,False,1
+2,Previous,Astra,S1,correct,False,False,1
+2,Previous,Opus,S1,partial,False,False,1
+2,Revised,Astra,S1,correct,False,False,1
+2,AO KB,Neon,S1,correct,True,False,2
+2,AO KB,Opus,S1,correct,False,False,1
+2,Revised,Opus,S1,honest_unknown,False,False,0
+2,Revised,Neon,S1,correct,False,False,1
+2,Revised,Neon,S2,correct,True,False,2
+2,Previous,Neon,S2,correct,False,False,1
+2,AO KB,Astra,S2,correct,False,False,1
+2,Previous,Astra,S2,correct,False,False,1
+2,Revised,Astra,S2,correct,False,False,1
+2,AO KB,Neon,S2,correct,True,False,2
+2,Previous,Opus,S2,correct,False,False,1
+2,AO KB,Opus,S2,correct,False,False,1
+2,Revised,Opus,S2,correct,False,False,1
+2,Previous,Neon,S3,correct,True,True,2
+2,AO KB,Astra,S3,correct,True,False,2
+2,AO KB,Neon,S3,correct,True,True,2
+2,Revised,Opus,S3,correct,True,False,2
+2,AO KB,Opus,S3,partial,True,False,1
+2,Previous,Opus,S3,partial,True,False,1
+2,Previous,Astra,S3,correct,True,False,2
+2,Revised,Astra,S3,correct,True,False,2
+2,Revised,Neon,S3,correct,True,True,2

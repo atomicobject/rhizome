@@ -27,6 +27,18 @@ func CodeOperationDescriptor(name string) (ToolDescriptor, bool) {
 	return ToolDescriptor{}, false
 }
 
+// CodeOperationNames lists the currently registered methods without copying
+// unrelated schemas and examples into callers that need only the names.
+func CodeOperationNames() []string {
+	var names []string
+	for _, descriptor := range toolCatalog {
+		if descriptor.CodeContract != nil {
+			names = append(names, descriptor.Name)
+		}
+	}
+	return names
+}
+
 func CodeOperationDescriptors() []ToolDescriptor {
 	var descriptors []ToolDescriptor
 	for _, descriptor := range toolCatalog {

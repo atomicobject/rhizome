@@ -22,12 +22,16 @@ func (e *executor) resolveNeighborField(ctx context.Context, node *noteRecord, f
 	if !ok {
 		return nil, false
 	}
-	records, err := e.edgeRecordsWithNeeds(ctx, e.firstEdgeRows(rows, field.TypeName, first), set, field.TypeName)
+	selectedRows, clipped := e.firstEdgeRows(rows, field.TypeName, first)
+	records, err := e.edgeRecordsWithNeeds(ctx, selectedRows, set, field.TypeName)
 	if err != nil {
 		e.addError(path, err.Error())
 		return nil, false
 	}
-	records = firstRecords(e.filterRecordsByType(records, field.TypeName), first)
+	records, clippedRecords := firstRecords(e.filterRecordsByType(records, field.TypeName), first)
+	if field.List && first > 0 && (clipped || clippedRecords) {
+		e.addTruncation(path, len(records), first)
+	}
 	return e.resolveNodeList(ctx, records, set, path), true
 }
 
@@ -51,34 +55,54 @@ func (e *executor) relationFirst(field *ast.Field) int {
 
 // firstEdgeRows keeps the first rows whose target can be of the expected type
 // (an untyped row may still resolve to it), so a capped relation hydrates no
-// more than it returns; 0 keeps every row.
-func (e *executor) firstEdgeRows(rows []semdb.OntologyEdgeRow, expected string, first int) []semdb.OntologyEdgeRow {
+// more than it returns; 0 keeps every row. It also reports whether any
+// additional matching row was dropped by the limit.
+func (e *executor) firstEdgeRows(rows []semdb.OntologyEdgeRow, expected string, first int) ([]semdb.OntologyEdgeRow, bool) {
 	if first <= 0 {
-		return rows
+		return rows, false
 	}
 	out := make([]semdb.OntologyEdgeRow, 0, min(first, len(rows)))
 	for _, row := range rows {
 		if len(out) == first {
-			break
+			if e.edgeRowMatchesExpectedType(row, expected) {
+				return out, true
+			}
+			continue
 		}
 		if row.DstType == "" || expected == "" || e.typeMatchesOrImplements(row.DstType, expected) {
 			out = append(out, row)
 		}
 	}
-	return out
+	return out, false
+}
+
+func (e *executor) edgeRowMatchesExpectedType(row semdb.OntologyEdgeRow, expected string) bool {
+	if expected == "" {
+		return true
+	}
+	dstType := row.DstType
+	if dstType == "" && e.loaders != nil {
+		dstType = e.loaders.typeByPath[row.DstPath].TypeName
+	}
+	return dstType != "" && e.typeMatchesOrImplements(dstType, expected)
 }
 
 // firstRecords keeps a resolved relation's first records; 0 keeps all.
-func firstRecords(records []*noteRecord, first int) []*noteRecord {
+func firstRecords(records []*noteRecord, first int) ([]*noteRecord, bool) {
 	if first > 0 && len(records) > first {
-		return records[:first]
+		return records[:first], true
 	}
-	return records
+	return records, false
 }
 
 func (e *executor) resolveReverseField(ctx context.Context, ref ontology.NodeRef, field *ontoschema.Field, set ast.SelectionSet, path []string, first int) (any, bool) {
-	refs, prefetched := e.reverseRelations[noderead.RefIdentityKey(ref)][relationCacheName(field.Name, first)]
-	if !prefetched {
+	cached, prefetched := e.reverseRelations[noderead.RefIdentityKey(ref)][relationCacheName(field.Name, first)]
+	var refs []ontology.NodeRef
+	truncated := false
+	if prefetched {
+		refs = cached.refs
+		truncated = cached.truncated
+	} else {
 		result, err := e.loaders.scope.Edges(ctx, noderead.NeighborhoodRequest{
 			Sources: []ontology.NodeRef{ref}, Direction: noderead.TraversalDirectionInbound,
 			RelationNames: []string{field.ReverseField}, IncludeStructural: true,
@@ -98,6 +122,7 @@ func (e *executor) resolveReverseField(ctx context.Context, ref ontology.NodeRef
 	})
 	if first > 0 && len(refs) > first {
 		refs = refs[:first]
+		truncated = true
 	}
 	paths := make([]string, 0, len(refs))
 	seedTypes := make(map[string]semdb.OntologyNoteTypeRow)
@@ -152,6 +177,9 @@ func (e *executor) resolveReverseField(ctx context.Context, ref ontology.NodeRef
 			order = append(order, targetIndex{note: true, index: len(notes)})
 			notes = append(notes, note)
 		}
+	}
+	if field.List && first > 0 && truncated {
+		e.addTruncation(path, len(order), first)
 	}
 	noteValues := e.resolveNodeList(ctx, notes, set, path)
 	sectionValues := e.resolveSectionList(ctx, sections, set, path)

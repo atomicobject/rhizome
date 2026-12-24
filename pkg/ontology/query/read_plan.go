@@ -12,6 +12,16 @@ import (
 	"github.com/vektah/gqlparser/v2/ast"
 )
 
+type prefetchedReverseRelation struct {
+	refs      []ontology.NodeRef
+	truncated bool
+}
+
+type prefetchedStructuralRelation struct {
+	rows      []semdb.OntologyEdgeRow
+	truncated bool
+}
+
 func (e *executor) executeNodeReadPlan(ctx context.Context, records []*noteRecord, set ast.SelectionSet) {
 	if e == nil || len(records) == 0 || len(set) == 0 {
 		return
@@ -62,31 +72,41 @@ func (e *executor) executeNodeReadPlan(ctx context.Context, records []*noteRecor
 		case ontoschema.FieldKindReverse:
 			key := noderead.RefIdentityKey(group.Source)
 			if e.reverseRelations == nil {
-				e.reverseRelations = map[string]map[string][]ontology.NodeRef{}
+				e.reverseRelations = map[string]map[string]prefetchedReverseRelation{}
 			}
 			if e.reverseRelations[key] == nil {
-				e.reverseRelations[key] = map[string][]ontology.NodeRef{}
+				e.reverseRelations[key] = map[string]prefetchedReverseRelation{}
 			}
 			refs := make([]ontology.NodeRef, 0, len(group.Edges))
 			for _, edge := range group.Edges {
 				refs = append(refs, edge.Target)
 			}
-			e.reverseRelations[key][group.Name] = refs
+			e.reverseRelations[key][group.Name] = prefetchedReverseRelation{
+				refs:      refs,
+				truncated: group.Truncated,
+			}
 		case ontoschema.FieldKindLink:
 			if group.Source.Kind != ontology.NodeKindNote {
 				continue
 			}
 			if e.structuralRelations == nil {
-				e.structuralRelations = map[string]map[string][]semdb.OntologyEdgeRow{}
+				e.structuralRelations = map[string]map[string]prefetchedStructuralRelation{}
 			}
 			if e.structuralRelations[group.Source.NotePath] == nil {
-				e.structuralRelations[group.Source.NotePath] = map[string][]semdb.OntologyEdgeRow{}
+				e.structuralRelations[group.Source.NotePath] = map[string]prefetchedStructuralRelation{}
 			}
 			edgeRows := make([]semdb.OntologyEdgeRow, 0, len(group.Edges))
 			for _, edge := range group.Edges {
-				edgeRows = append(edgeRows, edge.Edge)
+				row := edge.Edge
+				if row.DstType == "" {
+					row.DstType = edge.TargetType
+				}
+				edgeRows = append(edgeRows, row)
 			}
-			e.structuralRelations[group.Source.NotePath][group.Name] = edgeRows
+			e.structuralRelations[group.Source.NotePath][group.Name] = prefetchedStructuralRelation{
+				rows:      edgeRows,
+				truncated: group.Truncated,
+			}
 		}
 	}
 }

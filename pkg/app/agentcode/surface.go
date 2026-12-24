@@ -31,8 +31,44 @@ type OperationIndex struct {
 type SurfaceResponse struct {
 	FormatVersion string           `json:"formatVersion"`
 	VersionHash   string           `json:"versionHash"`
+	About         string           `json:"about,omitempty"`
 	Operations    []OperationIndex `json:"operations"`
 	Examples      []string         `json:"examples"`
+}
+
+// ForTopic narrows the inventory while retaining the full catalog version. Only
+// point at describe: a matching operation may have effects or require trust.
+func (s SurfaceResponse) ForTopic(text string) (SurfaceResponse, error) {
+	terms := strings.Fields(strings.ToLower(text))
+	for i, term := range terms {
+		terms[i] = strings.ReplaceAll(strings.TrimPrefix(term, "rzm."), "-", "_")
+	}
+	topic := strings.Join(terms, " ")
+	if strings.TrimSpace(topic) == "" {
+		return SurfaceResponse{}, fmt.Errorf("--about requires a search term")
+	}
+	matches := make([]OperationIndex, 0)
+	example := ""
+operations:
+	for _, op := range s.Operations {
+		haystack := strings.ToLower(op.Name + " " + op.Method + " " + op.Summary + " " + strings.Join(op.Effects, " "))
+		haystack = strings.ReplaceAll(haystack, "-", "_")
+		for _, word := range terms {
+			if !strings.Contains(haystack, word) {
+				continue operations
+			}
+		}
+		matches = append(matches, op)
+		if example == "" || strings.EqualFold(topic, op.Name) || strings.EqualFold(topic, op.Method) {
+			example = op.Method
+		}
+	}
+	s.About, s.Operations = strings.TrimSpace(text), matches
+	s.Examples = []string{"rzm agent code surface"}
+	if example != "" {
+		s.Examples = []string{"rzm agent code describe --schema input --operation " + example}
+	}
+	return s, nil
 }
 
 type OperationDescription struct {
@@ -100,12 +136,7 @@ func Surface() SurfaceResponse {
 }
 
 func supportedOperationNames() []string {
-	descriptors := agentapi.CodeOperationDescriptors()
-	names := make([]string, len(descriptors))
-	for i, descriptor := range descriptors {
-		names[i] = descriptor.Name
-	}
-	return names
+	return agentapi.CodeOperationNames()
 }
 
 func Describe(selected []string) (DescribeResponse, error) {
@@ -119,12 +150,13 @@ func Describe(selected []string) (DescribeResponse, error) {
 		if !ok {
 			return DescribeResponse{}, fmt.Errorf("unsupported code operation %q", name)
 		}
+		// CodeOperationDescriptor already returns a deep copy.
 		contract := descriptor.CodeContract
 		operations = append(operations, OperationDescription{
 			Name: name, Method: camelCase(name), AgentCommand: descriptor.AgentCommand, Summary: contract.Summary,
-			Effects: append([]string(nil), contract.Effects...), InputSchema: cloneRaw(contract.InputSchema),
-			OutputSchema: cloneRaw(contract.OutputSchema), Example: cloneMap(contract.Example),
-			Interpretation: append([]string(nil), contract.Interpretation...),
+			Effects: contract.Effects, InputSchema: contract.InputSchema,
+			OutputSchema: contract.OutputSchema, Example: contract.Example,
+			Interpretation: contract.Interpretation,
 		})
 	}
 	response := DescribeResponse{
@@ -145,9 +177,9 @@ func normalizeSelection(selected []string) ([]string, error) {
 	seen := make(map[string]struct{}, len(selected))
 	names := append([]string(nil), selected...)
 	aliases := make(map[string]string)
-	for _, descriptor := range agentapi.CodeOperationDescriptors() {
-		aliases[descriptor.Name] = descriptor.Name
-		aliases[camelCase(descriptor.Name)] = descriptor.Name
+	for _, name := range supportedOperationNames() {
+		aliases[name] = name
+		aliases[camelCase(name)] = name
 	}
 	for i, input := range names {
 		name := strings.TrimSpace(input)
@@ -156,7 +188,13 @@ func normalizeSelection(selected []string) ([]string, error) {
 		}
 		canonical, ok := aliases[name]
 		if !ok {
-			return nil, fmt.Errorf("unsupported code operation %q; use rzm agent code surface to list operation names and methods", name)
+			// A CLI spelling or a qualified JS call is a useful hint, never
+			// an alias for selection or dispatch.
+			guess := strings.ReplaceAll(strings.TrimPrefix(name, "rzm."), "-", "_")
+			if match, found := aliases[guess]; found {
+				return nil, fmt.Errorf("unsupported code operation %q. Try rzm agent code describe --operation %s", name, camelCase(match))
+			}
+			return nil, fmt.Errorf("unsupported code operation %q. Use rzm agent code surface to list operation names and methods", name)
 		}
 		name = canonical
 		if _, duplicate := seen[name]; duplicate {
@@ -177,13 +215,4 @@ func descriptionHash(response DescribeResponse) (string, error) {
 	}
 	sum := sha256.Sum256(payload)
 	return hex.EncodeToString(sum[:]), nil
-}
-
-func cloneRaw(value json.RawMessage) json.RawMessage { return append(json.RawMessage(nil), value...) }
-
-func cloneMap(value map[string]any) map[string]any {
-	payload, _ := json.Marshal(value)
-	var cloned map[string]any
-	_ = json.Unmarshal(payload, &cloned)
-	return cloned
 }

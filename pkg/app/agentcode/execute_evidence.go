@@ -3,16 +3,12 @@ package agentcode
 import (
 	"bytes"
 	"cmp"
-	"context"
 	"encoding/json"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"unicode/utf8"
-
-	moduleactions "github.com/atomicobject/rhizome/pkg/app/actions"
 )
 
 const (
@@ -29,31 +25,6 @@ const (
 	maxOutcomeEvidenceReasons = 6
 )
 
-type writeOutcomeMode string
-
-const (
-	writeModeReceipt writeOutcomeMode = "receipt"
-	writeModeAction  writeOutcomeMode = "action"
-	writeModeCommit  writeOutcomeMode = "commit"
-)
-
-type writeCallRule struct {
-	Operation string           `json:"op"`
-	Action    string           `json:"action,omitempty"`
-	Apply     bool             `json:"apply,omitempty"`
-	Mode      writeOutcomeMode `json:"mode"`
-}
-
-// trackedWriteRules is the single write-classification owner shared between
-// server dispatch observation and the managed JavaScript runner.
-var trackedWriteRules = []writeCallRule{
-	{Operation: "note_move", Mode: writeModeReceipt},
-	{Operation: "action_run", Mode: writeModeAction},
-	{Operation: "current_user", Action: "set", Mode: writeModeCommit},
-	{Operation: "view", Action: "eject", Mode: writeModeCommit},
-	{Operation: "validate", Action: "fix", Apply: true, Mode: writeModeCommit},
-}
-
 type outcomeEvidence struct {
 	Events    []outcomeEvidenceEvent `json:"events,omitempty"`
 	Omitted   int                    `json:"omitted,omitempty"`
@@ -65,6 +36,7 @@ type outcomeEvidenceEvent struct {
 	Kind               string         `json:"kind"`
 	Code               string         `json:"code,omitempty"`
 	Status             string         `json:"status,omitempty"`
+	Path               []string       `json:"path,omitempty"`
 	Alias              string         `json:"alias,omitempty"`
 	NextOffset         *int           `json:"nextOffset,omitempty"`
 	ReturnedCount      *int           `json:"returnedCount,omitempty"`
@@ -229,6 +201,12 @@ func sanitizeOutcomeEvidenceEvent(in outcomeEvidenceEvent) (outcomeEvidenceEvent
 		if out.Status == "" {
 			out.Status = "incomplete"
 		}
+		out.Remaining = max(0, in.Remaining)
+		for _, segment := range in.Path[:min(8, len(in.Path))] {
+			if value := sanitizeAlias(segment); value != "" {
+				out.Path = append(out.Path, value)
+			}
+		}
 		if in.Alias != "" {
 			out.Alias = sanitizeAlias(in.Alias)
 		}
@@ -282,7 +260,7 @@ func outcomeEventCoalesceKey(e outcomeEvidenceEvent) string {
 		if e.NextOffset != nil {
 			next = strconv.Itoa(*e.NextOffset)
 		}
-		return e.Kind + ":" + e.Op + ":" + e.Alias + ":" + e.Status + ":" + next
+		return e.Kind + ":" + e.Op + ":" + e.Alias + ":" + strings.Join(e.Path, ".") + ":" + e.Status + ":" + next + ":" + strconv.Itoa(e.Remaining)
 	case "action":
 		return e.Kind + ":" + e.Op + ":" + e.Status
 	case "recipe_partial":
@@ -443,333 +421,4 @@ func sanitizeToken(raw string, maxLen int, allow func(byte) bool) string {
 
 func isAlphaNum(c byte) bool {
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-}
-
-// mergeDiagnosticsWithProtected combines ordinary script/stderr logs with
-// runtime-owned outcome evidence and runtime denial diagnostics inside
-// maxExecuteDiagnostics. Protected diagnostics are never evicted by noisy logs.
-func mergeDiagnosticsWithProtected(scriptLogs, stderrLogs []string, ev *outcomeEvidence, extraDenial string) []string {
-	var logs []string
-	var denial string
-	for _, line := range scriptLogs {
-		switch {
-		case strings.HasPrefix(line, runtimeAccessDeniedPrefix):
-			if denial == "" {
-				denial = line
-			}
-		case IsOutcomeEvidenceDiagnostic(line):
-			logs = append(logs, "log: "+line)
-		default:
-			logs = append(logs, line)
-		}
-	}
-	for _, line := range stderrLogs {
-		if IsOutcomeEvidenceDiagnostic(line) || strings.HasPrefix(line, runtimeAccessDeniedPrefix) {
-			line = "stderr: " + line
-		}
-		logs = append(logs, line)
-	}
-	if denial == "" && strings.HasPrefix(extraDenial, runtimeAccessDeniedPrefix) {
-		denial = extraDenial
-	}
-
-	var protected []string
-	protectedBytes := 0
-	if evLine := formatOutcomeEvidenceDiagnostic(sanitizeOutcomeEvidence(ev), maxOutcomeEvidenceBytes); evLine != "" {
-		protected = append(protected, evLine)
-		protectedBytes += len(evLine)
-	}
-	if denial != "" {
-		denial = utf8Prefix(denial, maxExecuteDiagnostics)
-		protected = append(protected, denial)
-		protectedBytes += len(denial)
-	}
-
-	remaining := max(0, maxExecuteDiagnostics-protectedBytes)
-	out := make([]string, 0, len(logs)+len(protected))
-	for _, line := range logs {
-		if remaining <= 0 {
-			break
-		}
-		if len(line) > remaining {
-			if line = utf8Prefix(line, remaining); line == "" {
-				break
-			}
-		}
-		out = append(out, line)
-		remaining -= len(line)
-	}
-	out = append(out, protected...)
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
-
-func protectedDiagnosticsOnly(diagnostics []string) []string {
-	var out []string
-	for _, line := range diagnostics {
-		if IsOutcomeEvidenceDiagnostic(line) || strings.HasPrefix(line, runtimeAccessDeniedPrefix) {
-			out = append(out, line)
-		}
-	}
-	return out
-}
-
-func utf8Prefix(text string, limit int) string {
-	if len(text) <= limit {
-		return text
-	}
-	if limit <= 0 {
-		return ""
-	}
-	cut := limit
-	for cut > 0 && !utf8.RuneStart(text[cut]) {
-		cut--
-	}
-	return text[:cut]
-}
-
-type executionOutcomeRecorderKey struct{}
-
-func withExecutionOutcomeRecorder(ctx context.Context, recorder *executionOutcomeRecorder) context.Context {
-	if recorder == nil {
-		return ctx
-	}
-	return context.WithValue(ctx, executionOutcomeRecorderKey{}, recorder)
-}
-
-func executionOutcomeRecorderFromContext(ctx context.Context) *executionOutcomeRecorder {
-	if ctx == nil {
-		return nil
-	}
-	recorder, _ := ctx.Value(executionOutcomeRecorderKey{}).(*executionOutcomeRecorder)
-	return recorder
-}
-
-// executionOutcomeRecorder observes typed dispatch in Serve during managed
-// execution so in-flight writes and mutation receipts survive hard kills
-// without copying or scanning serialized responses.
-type executionOutcomeRecorder struct {
-	mu       sync.Mutex
-	inFlight map[string]string
-	buf      outcomeEvidenceBuffer
-	denial   string
-}
-
-func newExecutionOutcomeRecorder() *executionOutcomeRecorder {
-	return &executionOutcomeRecorder{
-		inFlight: map[string]string{},
-		buf:      outcomeEvidenceBuffer{limit: maxBufferedOutcomeEvents},
-	}
-}
-
-func classifyWriteCall(op string, input map[string]any) (writeOutcomeMode, bool) {
-	for _, rule := range trackedWriteRules {
-		if rule.Operation != op {
-			continue
-		}
-		if isDryRunMap(input) {
-			return "", false
-		}
-		if rule.Action != "" {
-			if action, _ := input["action"].(string); action != rule.Action {
-				return "", false
-			}
-		}
-		if rule.Apply {
-			if apply, _ := input["apply"].(bool); !apply {
-				return "", false
-			}
-		}
-		return rule.Mode, true
-	}
-	return "", false
-}
-
-func isDryRunMap(m map[string]any) bool {
-	if len(m) == 0 {
-		return false
-	}
-	for _, key := range []string{"dryRun", "dry_run", "plan", "planned", "planOnly"} {
-		if b, _ := m[key].(bool); b {
-			return true
-		}
-	}
-	for _, key := range []string{"apply", "applied"} {
-		if b, ok := m[key].(bool); ok && !b {
-			return true
-		}
-	}
-	mode, _ := m["mode"].(string)
-	return mode == "plan" || mode == "dry_run"
-}
-
-func isDryRunPayload(payload any) bool {
-	switch p := payload.(type) {
-	case map[string]any:
-		return isDryRunMap(p)
-	case json.RawMessage:
-		var f struct {
-			DryRun, Plan, Planned, PlanOnly bool
-			DryRunSC                        bool `json:"dry_run"`
-			Apply, Applied                  *bool
-			Mode                            string
-		}
-		return json.Unmarshal(p, &f) == nil && (f.DryRun || f.DryRunSC || f.Plan || f.Planned || f.PlanOnly ||
-			(f.Apply != nil && !*f.Apply) || (f.Applied != nil && !*f.Applied) ||
-			f.Mode == "plan" || f.Mode == "dry_run")
-	}
-	return false
-}
-
-func actionPayloadStatus(payload any) string {
-	switch p := payload.(type) {
-	case moduleactions.Envelope:
-		return p.Status
-	case *moduleactions.Envelope:
-		if p != nil {
-			return p.Status
-		}
-	case map[string]any:
-		status, _ := p["status"].(string)
-		return status
-	case json.RawMessage:
-		var env struct{ Status string }
-		if json.Unmarshal(p, &env) == nil {
-			return env.Status
-		}
-	}
-	return ""
-}
-
-func (r *executionOutcomeRecorder) beginWrite(id, op string) {
-	r.mu.Lock()
-	r.inFlight[id] = op
-	r.mu.Unlock()
-}
-
-func (r *executionOutcomeRecorder) finishCall(id, op string, mode writeOutcomeMode, isWrite bool, completion *CallOutcome, callErr, ctxErr error) {
-	if !isWrite {
-		if completion == nil || completion.Diagnostic == nil {
-			return
-		}
-		denial := extractRuntimeDenial(completion)
-		mutEvent, hasMut := mutationEventFromDiagnostic(op, completion.Diagnostic)
-		if denial != "" || hasMut {
-			r.record(id, false, denial, mutEvent, hasMut)
-		}
-		return
-	}
-
-	var denial string
-	var event outcomeEvidenceEvent
-	var hasEvent bool
-	if completion != nil && completion.Diagnostic != nil {
-		denial = extractRuntimeDenial(completion)
-		event, hasEvent = mutationEventFromDiagnostic(op, completion.Diagnostic)
-	}
-	if !hasEvent {
-		switch {
-		case completion != nil && completion.OK && mode == writeModeAction:
-			switch status := actionPayloadStatus(completion.Payload); status {
-			case "refused", "error":
-				event, hasEvent = outcomeEvidenceEvent{Op: op, Kind: "action", Status: status}, true
-			case "ok":
-				if !isDryRunPayload(completion.Payload) {
-					event, hasEvent = outcomeEvidenceEvent{Op: op, Kind: "mutation", Decision: "completed"}, true
-				}
-			default:
-				event, hasEvent = outcomeEvidenceEvent{Op: op, Kind: "mutation", Decision: "uncertain", MayHaveExecuted: true}, true
-			}
-		case callErr != nil || ctxErr != nil:
-			event, hasEvent = outcomeEvidenceEvent{Op: op, Kind: "mutation", Decision: "uncertain", MayHaveExecuted: true}, true
-		case completion != nil && completion.OK:
-			if !isDryRunPayload(completion.Payload) {
-				if mode == writeModeCommit {
-					event, hasEvent = outcomeEvidenceEvent{Op: op, Kind: "mutation", Decision: "committed"}, true
-				} else {
-					event, hasEvent = outcomeEvidenceEvent{Op: op, Kind: "mutation", Decision: "uncertain", MayHaveExecuted: true}, true
-				}
-			}
-		case completion != nil && op == "validate" && mode == writeModeCommit && completion.Payload != nil:
-			event, hasEvent = outcomeEvidenceEvent{Op: op, Kind: "mutation", Decision: "uncertain", MayHaveExecuted: true}, true
-		}
-	}
-	r.record(id, true, denial, event, hasEvent)
-}
-
-func (r *executionOutcomeRecorder) record(id string, isWrite bool, denial string, event outcomeEvidenceEvent, hasEvent bool) {
-	r.mu.Lock()
-	if isWrite {
-		delete(r.inFlight, id)
-	}
-	if denial != "" && r.denial == "" {
-		r.denial = denial
-	}
-	if hasEvent {
-		r.buf.add(event)
-	}
-	r.mu.Unlock()
-}
-
-func extractRuntimeDenial(completion *CallOutcome) string {
-	if completion == nil || completion.OK {
-		return ""
-	}
-	diagMap, ok := completion.Diagnostic.(map[string]any)
-	if !ok || diagMap["code"] != "runtime_access_denied" {
-		return ""
-	}
-	if msg, _ := diagMap["message"].(string); msg != "" {
-		return utf8Prefix(runtimeAccessDeniedPrefix+msg, maxExecuteDiagnostics)
-	}
-	return ""
-}
-
-func mutationEventFromDiagnostic(op string, diagnostic any) (outcomeEvidenceEvent, bool) {
-	fields, ok := diagnostic.(map[string]any)
-	if !ok {
-		return outcomeEvidenceEvent{}, false
-	}
-	status, ok := fields["mutation"].(map[string]any)
-	if !ok {
-		return outcomeEvidenceEvent{}, false
-	}
-	current, ok := status["current"].(map[string]any)
-	if !ok {
-		return outcomeEvidenceEvent{}, false
-	}
-	decision, _ := current["decision"].(string)
-	switch decision {
-	case "not_started", "restored", "committed", "unresolved":
-	default:
-		return outcomeEvidenceEvent{}, false
-	}
-	txID, _ := current["transactionId"].(string)
-	receiptPath, _ := current["receiptPath"].(string)
-	recoveryPending, _ := current["recoveryPending"].(bool)
-	recoveredCount, _ := mutationRecoveredCount(status["recoveredCount"])
-	recoveredTruncated, _ := status["recoveredTruncated"].(bool)
-	return outcomeEvidenceEvent{
-		Op: op, Kind: "mutation", Decision: decision, TransactionID: txID,
-		RecoveryPending: recoveryPending, HasReceipt: receiptPath != "",
-		RecoveredCount: recoveredCount, RecoveredTruncated: recoveredTruncated,
-	}, true
-}
-
-func (r *executionOutcomeRecorder) snapshot(includeInFlightUncertain bool) (*outcomeEvidence, string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if !includeInFlightUncertain || len(r.inFlight) == 0 {
-		return r.buf.snapshot(maxOutcomeEvidenceEvents), r.denial
-	}
-	buf := outcomeEvidenceBuffer{limit: maxBufferedOutcomeEvents, omitted: r.buf.omitted, truncated: r.buf.truncated}
-	for _, ev := range r.buf.events {
-		buf.add(ev)
-	}
-	for _, id := range slices.Sorted(maps.Keys(r.inFlight)) {
-		buf.add(outcomeEvidenceEvent{Op: r.inFlight[id], Kind: "mutation", Decision: "uncertain", MayHaveExecuted: true})
-	}
-	return buf.snapshot(maxOutcomeEvidenceEvents), r.denial
 }

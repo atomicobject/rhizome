@@ -118,11 +118,18 @@ func (e *executor) resolveSectionStructuralField(ctx context.Context, node *sect
 	// A value that is missing, untyped or another type is left out with a
 	// warning, as note-level links are; workspace links keep its outcome.
 	selectedPaths := make([]string, 0, len(values))
+	truncated := false
 	for i, raw := range values {
-		if field.List && first > 0 && len(selectedPaths) == first {
-			break
-		}
 		targetPath := resolvedPaths[i]
+		if field.List && first > 0 && len(selectedPaths) == first {
+			if targetPath != "" {
+				if record := typeByPath[targetPath]; record != nil && sectionLinkTypeMatchesOrImplements(e.schema, record.TypeName, field.TypeName) {
+					truncated = true
+					break
+				}
+			}
+			continue
+		}
 		if targetPath == "" {
 			e.addWarning(path, "link_target_missing", fmt.Sprintf("field %s.%s target %q does not resolve to a note", node.TypeName, field.Name, raw))
 			continue
@@ -164,6 +171,9 @@ func (e *executor) resolveSectionStructuralField(ctx context.Context, node *sect
 		}
 	}
 	if field.List {
+		if first > 0 && truncated {
+			e.addTruncation(path, len(records), first)
+		}
 		return e.resolveNodeList(ctx, records, set, path), true
 	}
 	if len(records) == 0 {
@@ -351,8 +361,10 @@ func (e *executor) resolveStructuralField(ctx context.Context, node *noteRecord,
 	// Docs: [[ontology-graphql-query-contract]] keeps
 	// @link fields on structural ontology edges instead of ambient note links.
 	var rawRows []semdb.OntologyEdgeRow
+	truncated := false
 	if prefetched, ok := e.structuralRelations[node.Path][relationCacheName(field.Name, first)]; ok {
-		rawRows = prefetched
+		rawRows = prefetched.rows
+		truncated = prefetched.truncated
 	} else {
 		grouped, err := e.loaders.structuralEdges(ctx, []string{node.Path}, field.Name)
 		if err != nil {
@@ -361,7 +373,8 @@ func (e *executor) resolveStructuralField(ctx context.Context, node *noteRecord,
 		}
 		rawRows = grouped[node.Path]
 	}
-	rows := e.firstEdgeRows(dedupeOntologyEdgeRows(rawRows), field.TypeName, first)
+	rows, clipped := e.firstEdgeRows(dedupeOntologyEdgeRows(rawRows), field.TypeName, first)
+	truncated = truncated || clipped
 	records, err := e.edgeRecordsWithNeeds(ctx, rows, set, field.TypeName)
 	if err != nil {
 		e.addError(path, err.Error())
@@ -382,6 +395,9 @@ func (e *executor) resolveStructuralField(ctx context.Context, node *noteRecord,
 		if field.Required && len(records) == 0 && !node.hasField(field) {
 			e.addError(path, fmt.Sprintf("required relation %s.%s is missing", node.TypeName, field.Name))
 			return nil, false
+		}
+		if first > 0 && truncated {
+			e.addTruncation(path, len(records), first)
 		}
 		return e.resolveNodeList(ctx, records, set, path), true
 	}

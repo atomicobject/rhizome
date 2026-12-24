@@ -407,8 +407,8 @@ reply({
   }}
 });`)
 		for name, code := range map[string]string{
-			"node result_limit_exceeded":   `await rzm.noteMove({source:"a.md", target:"b.md"}); return "x".repeat(1048577);`,
-			"go output_limit_exceeded":     `await rzm.noteMove({source:"a.md", target:"b.md"}); return "<".repeat(1048570);`,
+			"node result_limit_exceeded": `await rzm.noteMove({source:"a.md", target:"b.md"}); return "x".repeat(1048577);`,
+			"go output_limit_exceeded":   `await rzm.noteMove({source:"a.md", target:"b.md"}); return "<".repeat(1048570);`,
 		} {
 			t.Run(name, func(t *testing.T) {
 				result, err := Execute(context.Background(), executeOptions(t, fake, code))

@@ -23,20 +23,28 @@ func (e *executor) resolveSectionNeighborField(ctx context.Context, node *sectio
 		if !ok {
 			return nil, false
 		}
-		records, err := e.edgeRecordsWithNeeds(ctx, e.firstEdgeRows(rows, field.TypeName, first), set, field.TypeName)
+		selectedRows, clipped := e.firstEdgeRows(rows, field.TypeName, first)
+		records, err := e.edgeRecordsWithNeeds(ctx, selectedRows, set, field.TypeName)
 		if err != nil {
 			e.addError(path, err.Error())
 			return nil, false
 		}
-		return e.resolveNodeList(ctx, firstRecords(records, first), set, path), true
+		records, clippedRecords := firstRecords(records, first)
+		if field.List && first > 0 && (clipped || clippedRecords) {
+			e.addTruncation(path, len(records), first)
+		}
+		return e.resolveNodeList(ctx, records, set, path), true
 	}
 	if field.Direction == ontoschema.NeighborDirectionOutbound && node.catalogNodeID != "" && !e.readOverlayTouchesPath(node.Note.Path) {
-		records, ok, err := e.indexedSectionSubtreeOutboundRecords(ctx, node, field, set, first)
+		records, truncated, ok, err := e.indexedSectionSubtreeOutboundRecords(ctx, node, field, set, first)
 		if err != nil {
 			e.addError(path, err.Error())
 			return nil, false
 		}
 		if ok {
+			if field.List && first > 0 && truncated {
+				e.addTruncation(path, len(records), first)
+			}
 			return e.resolveNodeList(ctx, records, set, path), true
 		}
 		// Indexed rows lacked authored occurrence ordinals; project the section
@@ -56,18 +64,21 @@ func (e *executor) resolveSectionNeighborField(ctx context.Context, node *sectio
 		copied.Projection = proj
 		node = &copied
 	}
-	records, err := e.subtreeNeighborRecords(ctx, node, field, first)
+	records, truncated, err := e.subtreeNeighborRecords(ctx, node, field, first)
 	if err != nil {
 		e.addError(path, err.Error())
 		return nil, false
 	}
+	if field.List && first > 0 && truncated {
+		e.addTruncation(path, len(records), first)
+	}
 	return e.resolveNodeList(ctx, records, set, path), true
 }
 
-func (e *executor) subtreeNeighborRecords(ctx context.Context, node *sectionRecord, field *ontoschema.Field, first int) ([]*noteRecord, error) {
+func (e *executor) subtreeNeighborRecords(ctx context.Context, node *sectionRecord, field *ontoschema.Field, first int) ([]*noteRecord, bool, error) {
 	cache, err := e.notePathCacheForSections(ctx)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	pathsSeen := make(map[string]struct{})
 	pathsList := make([]string, 0)
@@ -81,7 +92,7 @@ func (e *executor) subtreeNeighborRecords(ctx context.Context, node *sectionReco
 		}
 		types, err := e.loaders.scope.TypesByPaths(ctx, candidates)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		resolveType := func(path string) string { return types[path].TypeName }
 		for _, scanned := range links {
@@ -100,7 +111,7 @@ func (e *executor) subtreeNeighborRecords(ctx context.Context, node *sectionReco
 	if field.Direction == ontoschema.NeighborDirectionInbound || field.Direction == ontoschema.NeighborDirectionBoth {
 		inbound, err := e.inboundSectionNeighborIndex(ctx, node.Note.Path)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		targetID := inboundSectionNeighborKey(node.Note.Path, sectionAnchorMatchKey(node.Node))
 		targetIDs := []string{targetID}
@@ -125,7 +136,11 @@ func (e *executor) subtreeNeighborRecords(ctx context.Context, node *sectionReco
 			}
 		}
 	}
-	return e.filterTypedRecords(ctx, pathsList, field.TypeName, first)
+	records, err := e.filterTypedRecords(ctx, pathsList, field.TypeName, first)
+	if err != nil {
+		return nil, false, err
+	}
+	return records, first > 0 && len(pathsList) > first, nil
 }
 
 // shortcut: incoming sources still need provider projection; persist resolved fragment endpoints to remove these reads.

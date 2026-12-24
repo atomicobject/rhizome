@@ -14,18 +14,19 @@ if (nearby.length) {
   found.nearby = nearby.map(({ kbId, predicate, standing, status, headline, objectIds }) => [kbId, standing ?? status, `${predicate} ${objectIds}`, headline].join(' | '));
 }
 const MAX_CONTINUATIONS = 3;
-const NOT_IN_FORCE = new Set(['draft', 'proposed', 'rejected', 'withdrawn', 'retracted']);
 const TRACEABLE = new Set(['KbClaim', 'Assertion', 'KbItem', 'KbRule']);
 const FORWARD_EDGES = new Set(['supersededBy', 'resolvedBy', 'contradictedBy', 'refinedBy']);
-const inForce = (row) => row && row.standing !== 'withdrawn' && !NOT_IN_FORCE.has(String(row.status ?? '').toLowerCase());
-const bareId = (ref) => String(ref).trim().replace(/^\[\[|\]\]$/g, '').replace(/[|#].*$/, '').replace(/\.md$/, '');
+const traceId = (row) => row?.kbId || (row?.notePath?.endsWith('.md') && kb.bareLink(row.notePath));
+const candidates = [...(found.responses ?? []), ...(found.connections ?? []).filter((row) => FORWARD_EDGES.has(row.edge))]
+  .filter((row) => row?.standing === 'superseded' && traceId(row) && (!row.__typename || TRACEABLE.has(row.__typename)));
+if (!candidates.length) return kb.tidy(found);
+const inForce = (row) => row && row.standing !== 'withdrawn' && kb.inForce(row);
+const bareId = kb.bareLink;
 const keysOf = (row) => {
   const keys = [];
   if (row?.kbId) keys.push(row.kbId);
-  if (row?.notePath?.endsWith('.md')) {
-    const bare = row.notePath.slice(0, -3);
-    keys.push(bare, bare.split('/').pop());
-  }
+  // A matching basename in another folder does not establish identity.
+  if (row?.notePath?.endsWith('.md')) keys.push(bareId(row.notePath));
   return keys;
 };
 const focus = Array.isArray(found.focus) ? null : found.focus;
@@ -48,34 +49,33 @@ const addressed = new Set(
 for (const claim of [...(found.claims ?? []), ...(found.incoming ?? [])]) {
   if (claim.predicate !== 'supersedes' || !inForce(claim)) continue;
   const subjects = claim.subjectIds ?? [];
-  if (subjects.length && !subjects.some((id) => visibleActive.has(bareId(id)))) continue;
+  if (found.incomplete?.[`${claim.kbId}.objects`] || !subjects.some((id) => visibleActive.has(bareId(id)))) continue;
   const bad = unresolvedObjects.get(claim.kbId);
   for (const id of claim.objectIds ?? []) {
     const key = bareId(id);
     if (!bad?.has(key)) addressed.add(key);
   }
 }
-const scopeArgs = Object.fromEntries(
-  ['kbProducts', 'products', 'aoProducts', 'product', 'audience']
-    .filter((key) => (Array.isArray(args[key]) ? args[key].length > 0 : args[key] !== undefined && args[key] !== null && args[key] !== ''))
-    .map((key) => [key, args[key]]),
-);
+// Preserve the same winning product alias as resolveReadScope, even when
+// an empty primary selector shadows another supplied alias.
+const products = args.kbProducts ?? args.products ?? args.aoProducts;
+const scopeArgs = { product: args.product, kbProducts: products, audience: args.audience, first: args.first };
 const seen = new Set();
 const next = [];
-for (const row of [...(found.responses ?? []), ...(found.connections ?? []).filter((entry) => FORWARD_EDGES.has(entry.edge))]) {
-  if (next.length >= MAX_CONTINUATIONS) break;
-  if (row?.standing !== 'superseded' || !row.kbId) continue;
-  if (row.__typename && !TRACEABLE.has(row.__typename)) continue;
-  if (seen.has(row.kbId)) continue;
+for (const row of candidates) {
+  const id = traceId(row);
+  if (seen.has(id)) continue;
   const rowKeys = keysOf(row);
   if (rowKeys.some((key) => focusKeys.has(key) || addressed.has(key))) continue;
-  seen.add(row.kbId);
+  seen.add(id);
+  if (next.length === MAX_CONTINUATIONS) continue;
   next.push({
     action: 'trace',
     script: '.rhizome/modules/kb/scripts/reads/trace.js',
-    input: { id: row.kbId, ...scopeArgs },
-    reason: `Visible response ${row.kbId} is marked superseded and has no superseding claim in this trace. Re-trace it to inspect any further in-scope correction without assuming it is resolved.`,
+    input: { id, ...scopeArgs },
+    reason: `${id} was superseded. Check the next correction without assuming it is resolved.`,
   });
 }
 if (next.length) found.next = next;
+if (seen.size > next.length) found.incomplete = { ...found.incomplete, next: `first ${next.length} of ${seen.size}` };
 return kb.tidy(found);

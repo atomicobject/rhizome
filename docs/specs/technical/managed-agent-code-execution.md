@@ -4,7 +4,7 @@ id: SPEC-0094
 aliases: [SPEC-0094]
 summary: "Execute JavaScript with Rhizome operations already available and tool-owned process lifetime."
 spec-status: active
-last-updated: 2026-12-07
+last-updated: 2026-12-24
 ---
 
 # Managed agent code execution
@@ -20,6 +20,9 @@ An agent submits JavaScript, calls Rhizome operations through an available `rzm`
 - Finish each execution with bounded output and cleaned-up processes.
 
 ## Requirements
+
+- Keep bounded evidence of material operation outcomes outside the script's selected return value. Preserve observed failures, partial reads and write outcomes even if later code throws. Limit this evidence to safe metadata. A successful script alone cannot certify completion or authorize replay.
+- On request, compact a uniform array of flat objects as named columns and ordered rows when doing so meaningfully reduces output. Preserve scalar values, nulls, row order and material omissions. Leave other shapes and the ordinary return contract unchanged.
 
 - `rzm agent code execute` accepts JavaScript through `--code` or standard input. The script supports top-level `await` and `return`, with the catalog's camel-cased operation methods on `rzm`. Agents need no imports, generated files, connection manifest, interactive driver, or lifecycle calls.
 - Reuse [[persistent-agent-code-mode|SPEC-0092]]'s client, catalog, shared handlers, and operation outcomes. Every supported operation is callable without a generation or selection step; `code surface` and selective `code describe` remain the discovery contract.

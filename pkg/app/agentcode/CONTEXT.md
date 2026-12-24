@@ -1,5 +1,7 @@
 # Agent code package
 
+Keep operation lookup separate from contract loading. Name normalization needs only catalog names. `CodeOperationDescriptor` owns the deep copy for each selected contract. Projection can omit data from a script result, so preserve bounded operation evidence at dispatch, independently of what the script returns.
+
 `Start` includes an additive `runtime` connection report supplied by the command's bounded check alongside context assembly. It preserves session creation when the caller cannot connect; consumers resolve `access_denied` before requesting runtime-backed work. Connected status proves the local health identity, not that every query capability has finished initializing.
 
 This package implements [SPEC-0092](../../../docs/specs/technical/persistent-agent-code-mode.md). `Surface` and `Describe` project code contracts from the existing `agentapi` catalog. `Generate` publishes an immutable, selected ESM client under a caller-chosen directory, and `Serve` is the bounded JSON-RPC stdio host used by `rzm agent code serve`.
