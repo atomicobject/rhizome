@@ -21,6 +21,40 @@ type inputRef struct {
 	Ref   ontology.NodeRef
 }
 
+// lookupTarget unwraps input and joins a relative wikilink to its source note.
+func lookupTarget(input, fromPath string) (target string, relativeWiki bool) {
+	target = unwrapResolveTarget(input)
+	if !isWikilink(input) || !strings.HasPrefix(target, "./") && !strings.HasPrefix(target, "../") {
+		return target, false
+	}
+	notePath, fragment := splitLocatorTarget(target)
+	fromPath, _ = splitLocatorTarget(fromPath)
+	target = filepath.ToSlash(filepath.Clean(filepath.Join(filepath.Dir(fromPath), notePath)))
+	if fragment != "" {
+		target += "#" + fragment
+	}
+	return target, true
+}
+
+// noteLookupInputs returns every path or name parseResolveTargets looks up in
+// the note path cache.
+func noteLookupInputs(req ResolveRequest) []string {
+	var inputs []string
+	for _, rawTarget := range req.Targets {
+		input := strings.TrimSpace(rawTarget.Input)
+		if _, ok := ParseNodeRefJSON(input); ok {
+			continue
+		}
+		target, _ := lookupTarget(input, req.FromPath)
+		if isLikelyMarkdownLink(input) {
+			inputs = append(inputs, obsidian.MdLinkLookupPaths(target, req.FromPath)...)
+		} else if _, ok := explicitResolveTarget(input, target); !ok {
+			inputs = append(inputs, target)
+		}
+	}
+	return inputs
+}
+
 func (s *Scope) parseResolveTargets(ctx context.Context, req ResolveRequest) ([]parsedResolveTarget, []NodeResolveDiagnostic, error) {
 	targets := make([]parsedResolveTarget, 0, len(req.Targets))
 	diagnostics := make([]NodeResolveDiagnostic, 0)
@@ -31,7 +65,7 @@ func (s *Scope) parseResolveTargets(ctx context.Context, req ResolveRequest) ([]
 			return cache, nil
 		}
 		var err error
-		cache, err = s.notePathCache(ctx)
+		cache, err = s.scopedNotePathCache(ctx, noteLookupInputs(req))
 		return cache, err
 	}
 	if len(req.Targets) > 1 {
@@ -48,14 +82,11 @@ func (s *Scope) parseResolveTargets(ctx context.Context, req ResolveRequest) ([]
 				continue
 			}
 			target := unwrapResolveTarget(input)
-			isWikilink := strings.HasPrefix(input, "[[") && strings.HasSuffix(input, "]]")
-			if isWikilink && (strings.HasPrefix(target, "./") || strings.HasPrefix(target, "../")) {
+			if isWikilink(input) && (strings.HasPrefix(target, "./") || strings.HasPrefix(target, "../")) {
 				continue
 			}
-			if !isWikilink {
-				if _, ok := explicitResolveTarget(input, target); ok {
-					continue
-				}
+			if _, ok := explicitResolveTarget(input, target); ok {
+				continue
 			}
 			identifierTarget, _ := splitLocatorTarget(target)
 			if identifierTarget != "" {
@@ -77,26 +108,13 @@ func (s *Scope) parseResolveTargets(ctx context.Context, req ResolveRequest) ([]
 			targets = append(targets, parsed)
 			continue
 		}
-		target := unwrapResolveTarget(input)
+		target, relativeWiki := lookupTarget(input, req.FromPath)
 		// Authored wikilinks still need inventory resolution for omitted
 		// extensions and relative spellings before any canonical-path reads.
-		isWikilink := strings.HasPrefix(input, "[[") && strings.HasSuffix(input, "]]")
-		if !isLikelyMarkdownLink(input) && !isWikilink {
-			if parsed, ok := explicitResolveTarget(input, target); ok {
-				explicitPositions = append(explicitPositions, len(targets))
-				targets = append(targets, parsed)
-				continue
-			}
-		}
-		relativeWiki := isWikilink && (strings.HasPrefix(target, "./") || strings.HasPrefix(target, "../"))
-		if relativeWiki {
-			notePath, fragment := splitLocatorTarget(target)
-			fromPath, _ := splitLocatorTarget(req.FromPath)
-			notePath = filepath.ToSlash(filepath.Clean(filepath.Join(filepath.Dir(fromPath), notePath)))
-			target = notePath
-			if fragment != "" {
-				target += "#" + fragment
-			}
+		if parsed, ok := explicitResolveTarget(input, target); ok {
+			explicitPositions = append(explicitPositions, len(targets))
+			targets = append(targets, parsed)
+			continue
 		}
 		var resolved obsidian.ResolvedNoteTarget
 		var ok bool

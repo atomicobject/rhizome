@@ -24,14 +24,16 @@ import (
 
 type countingPathResolveStore struct {
 	*semdb.Store
-	pathCalls       atomic.Int64
-	aliasCalls      atomic.Int64
-	planCalls       atomic.Int64
-	failNextPath    atomic.Bool
-	blockFirstPath  bool
-	firstPathStart  chan struct{}
-	firstPathResume chan struct{}
-	blockOnce       sync.Once
+	pathCalls          atomic.Int64
+	aliasCalls         atomic.Int64
+	candidateCalls     atomic.Int64
+	planCalls          atomic.Int64
+	failNextPath       atomic.Bool
+	failNextCandidates atomic.Bool
+	blockFirstPath     bool
+	firstPathStart     chan struct{}
+	firstPathResume    chan struct{}
+	blockOnce          sync.Once
 }
 
 func (s *countingPathResolveStore) CurrentNoteMetadataPaths(ctx context.Context) ([]string, error) {
@@ -54,6 +56,14 @@ func (s *countingPathResolveStore) CurrentNoteMetadataPaths(ctx context.Context)
 func (s *countingPathResolveStore) CurrentNoteAliases(ctx context.Context) (map[string][]string, error) {
 	s.aliasCalls.Add(1)
 	return s.Store.CurrentNoteAliases(ctx)
+}
+
+func (s *countingPathResolveStore) StoredNoteLinkCandidates(ctx context.Context, pathInputs, aliasInputs []string) ([]string, map[string][]string, bool, error) {
+	s.candidateCalls.Add(1)
+	if s.failNextCandidates.Swap(false) {
+		return nil, nil, false, errors.New("injected link candidate failure")
+	}
+	return s.Store.StoredNoteLinkCandidates(ctx, pathInputs, aliasInputs)
 }
 
 func (s *countingPathResolveStore) OntologyNodesByTypePlan(ctx context.Context, plan readmodel.NodeQueryPlan) ([]readmodel.NodeRow, error) {
@@ -98,17 +108,14 @@ func TestSharedNotePathCacheReusesSingleBuildAcrossSiblingScopes(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			scope := svc.NewScope(ScopeOptions{SharedNotePathCache: shared})
-			res, err := scope.Resolve(context.Background(), ResolveRequest{
-				Targets: []NodeTarget{{Input: fmt.Sprintf("ItemAlias%02d", idx)}},
-				Hydrate: HydrateOptions{Profile: HydrateSummary, NoteFields: &NoteHydrateFields{NeedMetadata: true, NeedTypes: true}},
-			})
+			cache, err := scope.notePathCache(context.Background())
 			if err != nil {
 				errs <- err
 				return
 			}
 			want := fmt.Sprintf("item%02d.md", idx)
-			if len(res.Resolved) != 1 || res.Resolved[0].Ref.NotePath != want {
-				errs <- fmt.Errorf("idx %d got %+v, want %s", idx, res.Resolved, want)
+			if got, _ := cache.ResolveNote(fmt.Sprintf("ItemAlias%02d", idx)); got != want {
+				errs <- fmt.Errorf("idx %d got %q, want %s", idx, got, want)
 			}
 		}(i)
 	}
@@ -312,7 +319,7 @@ type Product @node(paths: ["*.md"]) {
 	require.EqualValues(t, 3, batchStore.planCalls.Load(), "unsaturated mixed-hit chunk must resolve all 3 preferred-ID types in 3 batched plans")
 }
 
-func TestScopeResolveFailsImmediatelyOnOneShotPathCacheErrorInBatch(t *testing.T) {
+func TestScopeResolveFailsImmediatelyOnOneShotLinkCandidateErrorInBatch(t *testing.T) {
 	vault, realStore, schema := buildMultiFileFixture(t, `
 type Spec @node(paths: ["specs/*.md"]) {
   id: String @field(source: "id") @identifier(preferred: true)
@@ -322,15 +329,15 @@ type Spec @node(paths: ["specs/*.md"]) {
 		"specs/b.md": "---\ntype: Spec\nid: SPEC-B\naliases:\n  - AliasTwo\n---\n",
 	})
 	store := &countingPathResolveStore{Store: realStore}
-	store.failNextPath.Store(true)
+	store.failNextCandidates.Store(true)
 	scope := NewService(vault, &obsidian.Note{}, store, schema).NewScope(ScopeOptions{})
 
 	_, err := scope.Resolve(context.Background(), ResolveRequest{
 		Targets: []NodeTarget{{Input: "AliasOne"}, {Input: "AliasTwo"}},
 		Hydrate: HydrateOptions{Profile: HydrateSummary},
 	})
-	require.Error(t, err, "one-shot path inventory error on first alias must fail the batch immediately instead of being overwritten by retry")
-	require.EqualValues(t, 1, store.pathCalls.Load(), "batch must stop after first path-cache failure")
+	require.Error(t, err, "one-shot link candidate error on first alias must fail the batch immediately instead of being overwritten by retry")
+	require.EqualValues(t, 1, store.candidateCalls.Load(), "batch must stop after the first link candidate failure")
 }
 
 func TestScopeResolvePrefetchPreferredIdentifiersReusesHitsForIDHeavyBatch(t *testing.T) {

@@ -46,6 +46,20 @@ func (s *Store) CurrentNotePathsByPropertyValue(ctx context.Context, propertyNam
 	return out, rows.Err()
 }
 
+// INDEXED BY keeps ANALYZE from preferring a table scan when most notes share a
+// few tags, which would make a missing tag read every row.
+const notePathsByTagSQL = `
+	SELECT n.path
+	FROM note_tags t INDEXED BY idx_note_tags_tag
+	CROSS JOIN notes n ON n.id = t.note_id
+	WHERE n.indexed_at > 0 AND t.tag_norm = ?
+	UNION
+	SELECT n.path
+	FROM note_tags t INDEXED BY idx_note_tags_tag
+	CROSS JOIN notes n ON n.id = t.note_id
+	WHERE n.indexed_at > 0 AND t.tag_norm >= ? AND t.tag_norm < ?
+	ORDER BY path`
+
 func (s *Store) CurrentNotePathsByTag(ctx context.Context, tagNorm string) ([]string, error) {
 	state, err := s.GetNoteMetadataState(ctx)
 	if err != nil || !state.Ready || state.LoadedAt == 0 {
@@ -55,13 +69,8 @@ func (s *Store) CurrentNotePathsByTag(ctx context.Context, tagNorm string) ([]st
 	if tagNorm == "" {
 		return []string{}, nil
 	}
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT DISTINCT n.path
-		FROM note_tags t
-		JOIN notes n ON n.id = t.note_id
-		WHERE n.indexed_at > 0 AND (t.tag_norm = ? OR t.tag_norm LIKE ?)
-		ORDER BY n.path
-	`, tagNorm, tagNorm+"/%")
+	nested := tagNorm + "/"
+	rows, err := s.db.QueryContext(ctx, notePathsByTagSQL, tagNorm, nested, prefixUpperBound(nested))
 	if err != nil {
 		return nil, err
 	}

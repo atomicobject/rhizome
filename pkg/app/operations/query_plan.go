@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/notemeta"
+	"github.com/atomicobject/rhizome/pkg/paths"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
@@ -89,29 +90,10 @@ func evaluatePlannedExpressionMatchesWithStore(ctx context.Context, store *semdb
 	if expr == nil || store == nil {
 		return nil, false, nil
 	}
-	pathsList := candidatePaths
-	if pathsList == nil {
-		// The planner still needs a universe for OR/NOT semantics. Callers can pass
-		// a narrower candidate set so fallback find validation never expands back to
-		// the full note corpus.
-		var err error
-		pathsList, err = store.CurrentNoteMetadataPaths(ctx)
-		if err != nil {
-			return nil, false, err
-		}
-	}
-	universe := make(map[string]struct{}, len(pathsList))
-	for _, path := range pathsList {
-		universe[path] = struct{}{}
-	}
-
-	state := &storePlannerState{
-		store:    store,
-		universe: universe,
-	}
-	rootCandidate := map[string]struct{}(nil)
+	state := &storePlannerState{store: store}
+	var rootCandidate map[string]struct{}
 	if candidatePaths != nil {
-		rootCandidate = universe
+		rootCandidate = sliceToPathSet(candidatePaths)
 	}
 	matches, ok, err := evalPlannedExpressionSet(ctx, state, expr, rootCandidate)
 	if err != nil || !ok {
@@ -123,8 +105,21 @@ func evaluatePlannedExpressionMatchesWithStore(ctx context.Context, store *semdb
 
 type storePlannerState struct {
 	store      *semdb.Store
-	universe   map[string]struct{}
+	universe   map[string]struct{} // nil until loadUniverse
 	rowsByPath map[string]semdb.NoteMetadataRow
+}
+
+// loadUniverse reads every indexed path. Only expressions that no index can
+// narrow need it: an unscoped negation, "*" or a find the index cannot answer.
+func (s *storePlannerState) loadUniverse(ctx context.Context) (map[string]struct{}, error) {
+	if s.universe == nil {
+		notePaths, err := s.store.CurrentNoteMetadataPaths(ctx)
+		if err != nil {
+			return nil, err
+		}
+		s.universe = sliceToPathSet(notePaths)
+	}
+	return s.universe, nil
 }
 
 func (s *storePlannerState) metadataRows(ctx context.Context, candidates map[string]struct{}) (map[string]semdb.NoteMetadataRow, error) {
@@ -179,7 +174,10 @@ func evalPlannedExpressionSet(ctx context.Context, state *storePlannerState, exp
 	case exprNot:
 		base := candidate
 		if base == nil {
-			base = state.universe
+			var err error
+			if base, err = state.loadUniverse(ctx); err != nil {
+				return nil, false, err
+			}
 		}
 		child, ok, err := evalPlannedExpressionSet(ctx, state, expr.Left, base)
 		if err != nil || !ok {
@@ -205,7 +203,11 @@ func evalPlannedLeafSet(ctx context.Context, state *storePlannerState, expr *pla
 		if candidate != nil {
 			return clonePathSet(candidate), true, nil
 		}
-		return clonePathSet(state.universe), true, nil
+		universe, err := state.loadUniverse(ctx)
+		if err != nil {
+			return nil, false, err
+		}
+		return clonePathSet(universe), true, nil
 	case plannedLeafPath:
 		paths, err = state.store.CurrentNotePathsByPathPrefix(ctx, expr.Input.Value)
 	case plannedLeafTag:
@@ -227,7 +229,9 @@ func evalPlannedLeafSet(ctx context.Context, state *storePlannerState, expr *pla
 	if !ok {
 		fallbackBase := candidate
 		if fallbackBase == nil {
-			fallbackBase = state.universe
+			if fallbackBase, err = state.loadUniverse(ctx); err != nil {
+				return nil, false, err
+			}
 		}
 		return evalFallbackFindSet(ctx, state, expr.Input, fallbackBase)
 	}
@@ -255,8 +259,8 @@ func evalFallbackFindSet(ctx context.Context, state *storePlannerState, input *L
 		}
 	}
 	if input != nil && input.Type == InputTypeFind {
-		if token := strings.TrimSpace(input.Value); token != "" {
-			aliasPaths, err := state.store.CurrentNotePathsByPropertyValue(ctx, "aliases", notemeta.NormalizePropertyValue(token), semdb.NotePropertySourceFrontmatter)
+		if key := findAliasLookupKey(input.Value); key != "" {
+			aliasPaths, err := state.store.CurrentNotePathsByPropertyValue(ctx, "aliases", key, semdb.NotePropertySourceFrontmatter)
 			if err == nil {
 				for _, path := range aliasPaths {
 					if candidateAllows(base, path) {
@@ -281,8 +285,8 @@ func validateFindCandidates(ctx context.Context, state *storePlannerState, patte
 			out[path] = struct{}{}
 		}
 	}
-	if token := strings.TrimSpace(pattern); token != "" {
-		aliasPaths, err := state.store.CurrentNotePathsByPropertyValue(ctx, "aliases", notemeta.NormalizePropertyValue(token), semdb.NotePropertySourceFrontmatter)
+	if key := findAliasLookupKey(pattern); key != "" {
+		aliasPaths, err := state.store.CurrentNotePathsByPropertyValue(ctx, "aliases", key, semdb.NotePropertySourceFrontmatter)
 		if err == nil {
 			for _, path := range aliasPaths {
 				if candidateAllows(outerCandidate, path) {
@@ -361,4 +365,8 @@ func candidateAllows(candidate map[string]struct{}, path string) bool {
 
 func stringValue(value string) string {
 	return strings.TrimSpace(value)
+}
+
+func findAliasLookupKey(raw string) string {
+	return paths.LinkKey(notemeta.NormalizePropertyValue(raw))
 }

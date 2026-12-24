@@ -44,21 +44,10 @@ func (c *NotePathCache) ResolveMdLinkCandidates(link string, fromNote string) []
 	authoredPath := strings.TrimPrefix(target, "/")
 	firstSeparator := strings.IndexAny(authoredPath, ":/\\")
 	exactOnly := firstSeparator >= 0 && authoredPath[firstSeparator] == ':'
-	authoredTarget := paths.Normalize(authoredPath).String()
+	target, authoredTarget := mdLinkPaths(target, fromNote)
 	if exactOnly && authoredTarget != authoredPath {
 		return nil
 	}
-
-	// Handle relative paths
-	if !strings.HasPrefix(target, "/") && fromNote != "" {
-		dir := filepath.Dir(fromNote)
-		if dir != "." {
-			target = filepath.Join(dir, target)
-		}
-	}
-
-	// Normalize the path
-	target = paths.Normalize(strings.TrimSpace(strings.TrimPrefix(target, "/"))).String()
 
 	if _, err := paths.CleanRelPath(target); err != nil {
 		firstSeparator := strings.IndexAny(target, ":/\\")
@@ -95,4 +84,24 @@ func (c *NotePathCache) ResolveMdLinkCandidates(link string, fromNote string) []
 		candidates = c.resolveNotePathCandidates(authoredTarget, fragment)
 	}
 	return candidates
+}
+
+// MdLinkLookupPaths returns every path ResolveMdLinkCandidates looks up for
+// link, so callers can load only the notes that could claim them.
+func MdLinkLookupPaths(link string, fromNote string) []string {
+	target, _ := markdownsyntax.SplitMarkdownTarget(link)
+	relative, authored := mdLinkPaths(strings.TrimSpace(target), fromNote)
+	return []string{relative, authored}
+}
+
+// mdLinkPaths returns the vault paths a decoded target names relative to its
+// source note and relative to the vault root.
+func mdLinkPaths(target, fromNote string) (relative, authored string) {
+	authored = paths.Normalize(strings.TrimPrefix(target, "/")).String()
+	if !strings.HasPrefix(target, "/") && fromNote != "" {
+		if dir := filepath.Dir(fromNote); dir != "." {
+			target = filepath.Join(dir, target)
+		}
+	}
+	return paths.Normalize(strings.TrimSpace(strings.TrimPrefix(target, "/"))).String(), authored
 }

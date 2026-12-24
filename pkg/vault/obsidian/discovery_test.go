@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -621,6 +622,93 @@ func TestDiscoverFiles_SymlinkContainment(t *testing.T) {
 		slices.Sort(files)
 		if want := []string{"alias.md", "real.md"}; !slices.Equal(files, want) {
 			t.Fatalf("collection=%v: expected %v, got %v", collection, want, files)
+		}
+	}
+}
+
+func TestDiscoverFilesMatchingPaths_SelectsLikeDiscoverFilesAndReadsOnlyInputDirectories(t *testing.T) {
+	root := t.TempDir()
+	for _, file := range []string{
+		"README.md", "docs/deep/A.md", "docs/deep/deeper/B.md", "docs/deep-old/C.md", "docs/deep.md", "docs/other/D.md", "docs/CONTEXT.md",
+		"src/pkg/CONTEXT.md", "src/pkg/note.md", "ignored/E.md", "docs/deep/drop/F.md", ".hidden/G.md", "plain.txt",
+	} {
+		mkfile(t, filepath.Join(root, filepath.FromSlash(file)))
+	}
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("ignored/\n"), 0o644); err != nil {
+		t.Fatalf("write .gitignore: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "docs", "deep", ".gitignore"), []byte("drop/\n"), 0o644); err != nil {
+		t.Fatalf("write nested .gitignore: %v", err)
+	}
+	if err := os.Symlink(filepath.Join(root, "README.md"), filepath.Join(root, "docs", "deep", "link.md")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := os.Symlink(filepath.Join(root, "docs", "deep"), filepath.Join(root, "linked")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	t.Cleanup(func() { discoveryFS = os.DirFS })
+
+	tests := []struct {
+		inputs, reads []string
+	}{
+		{[]string{"README.md"}, []string{"."}},
+		{[]string{"readme.md"}, []string{"."}},
+		{[]string{"missing.md"}, []string{"."}},
+		{[]string{"docs/deep/A.md"}, []string{".", "docs", "docs/deep"}},
+		{[]string{"docs/deep/a.md"}, []string{".", "docs", "docs/deep"}},
+		{[]string{"Docs/deep/A.md"}, []string{"."}},
+		{[]string{"docs/deep/missing.md"}, []string{".", "docs", "docs/deep"}},
+		{[]string{"docs/deep/A.md/below.md"}, []string{".", "docs", "docs/deep"}},
+		{[]string{"docs/deep"}, []string{".", "docs", "docs/deep", "docs/deep/deeper"}},
+		{[]string{"./docs//deep/"}, []string{".", "docs", "docs/deep", "docs/deep/deeper"}},
+		{[]string{"docs/deep", "docs/deep/A.md"}, []string{".", "docs", "docs/deep", "docs/deep/deeper"}},
+		{[]string{"docs/deep/A.md", "README.md"}, []string{".", "docs", "docs/deep"}},
+		{[]string{"docs/deep/link.md", "linked/A.md"}, []string{".", "docs", "docs/deep"}},
+		{[]string{"src/pkg/CONTEXT.md"}, []string{".", "src", "src/pkg"}},
+		{[]string{"src"}, []string{".", "src", "src/pkg"}},
+		{[]string{"ignored/E.md", ".hidden/G.md", "plain.txt"}, []string{"."}},
+		{[]string{"docs/deep/drop/F.md"}, []string{".", "docs", "docs/deep"}},
+		{[]string{"../outside.md", "/abs/note.md"}, []string{"."}},
+	}
+	for _, def := range []VaultDefinition{{Path: root}, {Root: root, Includes: []string{"docs/**/*.md"}}, {Root: root, Excludes: []string{"docs/deep/**"}}} {
+		all, err := DiscoverFiles(def)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		for _, test := range tests {
+			var want []string
+			for _, file := range all {
+				if slices.ContainsFunc(test.inputs, func(input string) bool {
+					input = path.Clean(input)
+					return file == input || strings.HasPrefix(file, input+"/")
+				}) {
+					want = append(want, file)
+				}
+			}
+			recorder := &readDirRecorder{}
+			discoveryFS = func(dir string) fs.FS {
+				recorder.FS = os.DirFS(dir)
+				return recorder
+			}
+			got, err := DiscoverFilesMatchingPaths(def, test.inputs)
+			discoveryFS = os.DirFS
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("%v: expected %v, got %v", test.inputs, want, got)
+			}
+			for _, dir := range recorder.dirs {
+				if !slices.Contains(test.reads, dir) {
+					t.Errorf("%v: read unrelated directory %q", test.inputs, dir)
+				}
+			}
+		}
+		for _, input := range []string{"", ".", "*"} {
+			got, err := DiscoverFilesMatchingPaths(def, []string{"README.md", input})
+			if err != nil || !slices.Equal(got, all) {
+				t.Errorf("%q: expected the whole vault %v, got %v (%v)", input, all, got, err)
+			}
 		}
 	}
 }

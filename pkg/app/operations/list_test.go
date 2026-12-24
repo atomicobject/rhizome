@@ -1501,3 +1501,68 @@ func TestListFilesFollowsAliasWikilinksViaStoreWithoutListingDisk(t *testing.T) 
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{"notes/source.md", "specs/indexed-search.md"}, matches)
 }
+
+type listCountingNote struct {
+	obsidian.Note
+	fullLists int
+}
+
+func (n *listCountingNote) GetNotesList(def obsidian.VaultDefinition) ([]string, error) {
+	n.fullLists++
+	return n.Note.GetNotesList(def)
+}
+
+func TestListFilesExplicitPathsReadOnlyTheirOwnDirectories(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	write := func(notePath string) {
+		abs := filepath.Join(root, filepath.FromSlash(notePath))
+		require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0o755))
+		require.NoError(t, os.WriteFile(abs, []byte("# Note\n"), 0o644))
+	}
+	for _, notePath := range []string{"notes/target.md", "notes/sub/deep.md", "notes-old/x.md", "Shadow.md", "notes/Shadow.md", "unrelated/a.md"} {
+		write(notePath)
+	}
+	vault := &fixedVault{def: obsidian.VaultDefinition{Name: "TestVault", Path: root}, name: "TestVault"}
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	require.NoError(t, err)
+	defer func() { _ = store.Close() }()
+	_, err = testkit.NoteMetadataIndexer(t).EnsureIndexed(context.Background(), vault.def, &obsidian.Note{}, store)
+	require.NoError(t, err)
+	write("notes/new.md")
+	require.NoError(t, os.Remove(filepath.Join(root, "notes", "sub", "deep.md")))
+	write("notes/sub/renamed.md")
+
+	for _, test := range []struct {
+		args    []string
+		want    []string
+		fullRun bool
+	}{
+		{args: []string{"notes/target.md"}, want: []string{"notes/target.md"}},
+		{args: []string{"notes/missing.md"}},
+		{args: []string{"Notes/Target.md"}},
+		{args: []string{"Shadow.md"}, want: []string{"Shadow.md"}},
+		{args: []string{"notes/new.md"}, want: []string{"notes/new.md"}},
+		{args: []string{"notes/sub/deep.md"}},
+		{args: []string{"notes"}, want: []string{"notes/Shadow.md", "notes/new.md", "notes/sub/renamed.md", "notes/target.md"}},
+		{args: []string{"Shadow.md", "OR", "notes/sub"}, want: []string{"Shadow.md", "notes/sub/renamed.md"}},
+		{args: []string{"notes", "AND", "notes/sub"}, want: []string{"notes/sub/renamed.md"}},
+		{args: []string{"notes", "AND", "NOT", "notes/sub"}, want: []string{"notes/Shadow.md", "notes/new.md", "notes/target.md"}, fullRun: true},
+		{args: []string{"*"}, want: []string{"Shadow.md", "notes-old/x.md", "notes/Shadow.md", "notes/new.md", "notes/sub/renamed.md", "notes/target.md", "unrelated/a.md"}, fullRun: true},
+		{args: []string{"."}, fullRun: true},
+	} {
+		inputs, expr, err := ParseInputsWithExpression(test.args)
+		require.NoError(t, err, test.args)
+		params := ListParams{Inputs: inputs, Expression: expr, SessionStore: store}
+		note := &listCountingNote{}
+		matches, err := ListFiles(vault, note, params)
+		require.NoError(t, err, test.args)
+		require.ElementsMatch(t, test.want, matches, test.args)
+		require.Equal(t, test.fullRun, note.fullLists > 0, "%v listed the whole vault", test.args)
+
+		// A reader without the bounded listing must return the same notes.
+		unbounded, err := ListFiles(vault, struct{ obsidian.NoteReader }{&obsidian.Note{}}, params)
+		require.NoError(t, err, test.args)
+		require.ElementsMatch(t, unbounded, matches, test.args)
+	}
+}

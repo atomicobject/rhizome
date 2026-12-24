@@ -128,14 +128,14 @@ func evalLeafSet(ctx context.Context, store *semdb.Store, input *ListInput, rows
 		// Alias shortcut: a `find:` token that matches a note's
 		// frontmatter alias (e.g. `find:SPEC-001`) resolves directly to
 		// the owning note even when fuzzy matching would miss the long
-		// filename. The DB stores aliases under `value_norm`
-		// (lowercased + trimmed by notemeta.NormalizePropertyValue at index
-		// time), so we normalize the token the same way before the
-		// lookup — otherwise mixed-case inputs like `SPEC-001` never
-		// hit alias rows. This is a find/search shortcut only; wikilink
-		// target resolution follows Obsidian and does not resolve aliases.
-		if token := strings.TrimSpace(input.Value); token != "" {
-			if aliasPaths, err := store.CurrentNotePathsByPropertyValue(ctx, "aliases", notemeta.NormalizePropertyValue(token), semdb.NotePropertySourceFrontmatter); err == nil {
+		// filename. The DB stores aliases under `value_norm` as
+		// paths.LinkKey of the trimmed text, so we normalize the token the
+		// same way before the lookup — otherwise mixed-case inputs like
+		// `SPEC-001` never hit alias rows. This is a find/search shortcut
+		// only; wikilink target resolution follows Obsidian and does not
+		// resolve aliases.
+		if key := findAliasLookupKey(input.Value); key != "" {
+			if aliasPaths, err := store.CurrentNotePathsByPropertyValue(ctx, "aliases", key, semdb.NotePropertySourceFrontmatter); err == nil {
 				for _, path := range aliasPaths {
 					out[path] = struct{}{}
 				}

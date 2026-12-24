@@ -90,14 +90,14 @@ func (s *modelBatchSpyStore) CurrentNoteMetadataRowsByPaths(ctx context.Context,
 	return s.Store.CurrentNoteMetadataRowsByPaths(ctx, paths)
 }
 
-func (s *modelBatchSpyStore) CurrentNoteMetadataPaths(ctx context.Context) ([]string, error) {
+func (s *modelBatchSpyStore) StoredNoteLinkCandidates(ctx context.Context, pathInputs, aliasInputs []string) ([]string, map[string][]string, bool, error) {
 	s.mu.Lock()
 	err := s.resolvePathsErr
 	s.mu.Unlock()
 	if err != nil {
-		return nil, err
+		return nil, nil, false, err
 	}
-	return s.Store.CurrentNoteMetadataPaths(ctx)
+	return s.Store.StoredNoteLinkCandidates(ctx, pathInputs, aliasInputs)
 }
 
 type modelBatchReader struct {

@@ -25,6 +25,11 @@ type projectedFactsNoteReader struct {
 
 func (r projectedFactsNoteReader) NoteFacts() actions.NoteFacts { return r.facts }
 
+// GetNotesListMatchingPaths keeps the wrapped reader's bounded listing reachable.
+func (r projectedFactsNoteReader) GetNotesListMatchingPaths(cfg obsidian.VaultDefinition, inputs []string) ([]string, error) {
+	return obsidian.NotesListMatchingPaths(cfg, r.NoteReader, inputs)
+}
+
 // withProjectedNoteFacts adds current persisted projection facts when the
 // live runtime has published them. Cold or stale metadata deliberately yields
 // no facts; handlers omit syntax-derived detail instead of parsing Markdown.

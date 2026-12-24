@@ -85,7 +85,7 @@ func InputSpecifiesStructuralSelector(input string) bool {
 
 func unwrapResolveTarget(input string) string {
 	input = strings.TrimSpace(input)
-	if strings.HasPrefix(input, "[[") && strings.HasSuffix(input, "]]") {
+	if isWikilink(input) {
 		input = strings.TrimSuffix(strings.TrimPrefix(input, "[["), "]]")
 		if idx := strings.Index(input, "|"); idx >= 0 {
 			input = input[:idx]
@@ -122,6 +122,10 @@ func unwrapResolveTargetURL(input string) string {
 
 func isLikelyMarkdownLink(input string) bool {
 	return markdownLinkTargetPattern.MatchString(strings.TrimSpace(input))
+}
+
+func isWikilink(input string) bool {
+	return strings.HasPrefix(input, "[[") && strings.HasSuffix(input, "]]")
 }
 
 func splitLocatorTarget(target string) (string, string) {
