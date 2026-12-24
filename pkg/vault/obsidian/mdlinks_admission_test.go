@@ -167,6 +167,26 @@ func TestResolveMdLinkCandidatesSeparatesExplicitPathsFromBasenamesAndAliases(t 
 			target: "..",
 		},
 		{
+			name:   "root-anchored path never falls back to suffix match",
+			source: "Notes/Local.md",
+			target: "/technical/experiences.md",
+		},
+		{
+			name:   "dot-relative path never falls back to suffix match",
+			source: "Notes/Local.md",
+			target: "./technical/experiences.md",
+		},
+		{
+			name:   "parent-relative path never falls back to suffix match",
+			source: "docs/engineering/architecture.md",
+			target: "../technical/experiences.md",
+		},
+		{
+			name:   "non-anchored subpath never crosses file formats",
+			source: "Notes/Local.md",
+			target: "technical/experiences.html",
+		},
+		{
 			name:   "current dot-only target never matches same-named note",
 			source: "Notes/Local.md",
 			target: ".",
@@ -212,6 +232,18 @@ func TestResolveMdLinkCandidatesSeparatesExplicitPathsFromBasenamesAndAliases(t 
 			source:   "docs/specs/technical/design-system-parity.md",
 			target:   "docs/engineering/README.md",
 			wantPath: "docs/engineering/README.md",
+		},
+		{
+			name:     "non-anchored directory subpath matches unique path-boundary suffix",
+			source:   "",
+			target:   "technical/experiences.md",
+			wantPath: "docs/specs/technical/experiences.md",
+		},
+		{
+			name:     "non-anchored extensionless directory subpath matches unique suffix",
+			source:   "Notes/Local.md",
+			target:   "engineering/architecture",
+			wantPath: "docs/engineering/architecture.md",
 		},
 		{
 			name:     "bare filename resolves unique basename across folders",

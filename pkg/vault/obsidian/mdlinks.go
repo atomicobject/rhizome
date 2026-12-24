@@ -6,6 +6,7 @@ import (
 
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/paths"
+	"golang.org/x/text/unicode/norm"
 )
 
 // ResolveMdLink resolves a markdown link target to an actual note path.
@@ -32,10 +33,11 @@ func (c *NotePathCache) ResolveMdLinkTarget(link string, fromNote string) (Resol
 //
 // Markdown destinations with explicit path intent (root-anchored "/", relative
 // "."/".." segments, directory-qualified paths, or colon/drive spellings) match
-// only exact cached paths (including exact extensionless note paths) and never
+// only matching cached paths (including exact extensionless note paths) and never
 // fall back to vault-wide basenames or frontmatter aliases. Non-anchored
-// directory-qualified paths check source-relative exact identity first, then
-// vault-root-relative exact identity.
+// directory-qualified paths check source-relative exact identity, then
+// vault-root-relative exact identity, then path-boundary suffix identity (for
+// example, "notes/release-plan.md" matching "vault/notes/release-plan.md").
 //
 // Bare Markdown destinations (no path separators or relative/root markers)
 // prefer exact sibling/root identity and otherwise retain basename ambiguity
@@ -98,17 +100,58 @@ func (c *NotePathCache) ResolveMdLinkCandidates(link string, fromNote string) []
 	}
 	if hasDir {
 		// Directory-qualified Markdown links without ./, ../, or / (such as
-		// vault-root paths emitted by link-safe moves or Obsidian docs) may
-		// match an exact vault-root-relative note, never a basename or alias.
-		if resolvedPath != authoredTarget {
-			if _, err := paths.CleanRelPath(authoredTarget); err == nil {
-				return c.resolveExactPathCandidates(authoredTarget, fragment)
+		// vault-root paths emitted by link-safe moves or Obsidian/code-comment
+		// subpaths) may match an exact vault-root-relative note or a
+		// path-boundary suffix match, never a bare basename or alias.
+		if _, err := paths.CleanRelPath(authoredTarget); err == nil {
+			if resolvedPath != authoredTarget {
+				if candidates := c.resolveExactPathCandidates(authoredTarget, fragment); len(candidates) > 0 {
+					return candidates
+				}
 			}
+			return c.resolvePathSuffixCandidates(authoredTarget, fragment)
 		}
 		return nil
 	}
 
 	return c.resolveNotePathCandidates(authoredTarget, fragment)
+}
+
+func (c *NotePathCache) resolvePathSuffixCandidates(target, fragment string) []ResolvedNoteTarget {
+	if c == nil || target == "" || target == "." {
+		return nil
+	}
+	c.ensureMutable()
+	ext := path.Ext(target)
+	explicitExt := ext != "" && (strings.EqualFold(ext, ".md") || strings.EqualFold(ext, ".html") || strings.EqualFold(ext, ".htm") || c.HasNoteExtension(ext))
+	base := path.Base(target)
+	if explicitExt {
+		base = strings.TrimSuffix(base, ext)
+	}
+	suffixFolded := "/" + paths.LinkKey(target)
+	suffixExact := "/" + norm.NFC.String(target)
+	var matched []string
+	var exact []string
+	for _, candidate := range c.pathCandidates[paths.LinkKey(base)] {
+		candPath := candidate
+		if !explicitExt {
+			candPath = strings.TrimSuffix(candidate, path.Ext(candidate))
+		}
+		if !strings.HasSuffix(paths.LinkKey(candPath), suffixFolded) {
+			continue
+		}
+		matched = append(matched, candidate)
+		if strings.HasSuffix(norm.NFC.String(candPath), suffixExact) {
+			exact = append(exact, candidate)
+		}
+	}
+	if len(matched) == 0 {
+		return nil
+	}
+	if len(exact) == 1 {
+		return c.targets(exact, fragment)
+	}
+	return c.targets(matched, fragment)
 }
 
 func (c *NotePathCache) resolveExactPathCandidates(target, fragment string) []ResolvedNoteTarget {
