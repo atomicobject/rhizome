@@ -11,7 +11,7 @@ Maintain and interrogate a standalone hybrid Knowledge Base: a **4-type Markdown
 
 ## Answer a question
 
-Judge the work first, then spend accordingly.
+Judge the work first, then spend accordingly. Even a short answer must keep any condition, prohibition, exception or open decision that changes what the reader should do.
 
 - **Lookup** (a fact, status or definition): one survey with an angle for each fact and one for later corrections. Open the passages that decide it, then give a short answer.
 - **Known item** (what happened at a step, is it fixed, what replaced a decision): `trace.js` below. Read “Current decisions and open questions” in `references/inquire.md` when history, open questions or impact matter.

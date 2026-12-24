@@ -30,9 +30,9 @@ For example, two independent tool calls launched together cost one round. If one
 
 For each run, keep a row like the one below. Use separate rows for each attempt, including failures.
 
-| Question / version | Correct and cited? | Misses or unsupported claims | Total / evidence rounds | Tools / CLI / internal calls | Rows / bodies / bytes | Wall time | Reason for next read |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Example, delivery | No | Inferred sender from assignee | 2 / 1 | 2 / 1 / 3 | 2 / 3 / 1400 | 19 s | Clarify attribution in the skill |
+| Question / version | Evidence retrieved? | Used correctly and cited? | Misses or unsupported claims | Total / evidence rounds | Tools / CLI / internal calls | Rows / bodies / bytes | Wall time | Reason for next read |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Example, delivery | Yes, the receipt names the sender | No | Inferred sender from assignee | 2 / 1 | 2 / 1 / 3 | 2 / 3 / 1400 | 19 s | Clarify attribution in the skill |
 
 ## Improve the next run
 
