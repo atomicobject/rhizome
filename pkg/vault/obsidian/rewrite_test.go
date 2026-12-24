@@ -236,6 +236,7 @@ func TestRewriteLinksInContent_StructuredMarkdownLinks(t *testing.T) {
 		{"code", "`[x](<docs/Old Note.md>)`\n\n~~~\n[x](<docs/Old Note.md> \"T\")\n~~~\n\n    [x](<docs/Old Note.md>)\n", "", "`[x](<docs/Old Note.md>)`\n\n~~~\n[x](<docs/Old Note.md> \"T\")\n~~~\n\n    [x](<docs/Old Note.md>)\n", 0},
 		{"malformed", `[x](<docs/Old Note.md) [x](<docs/Old Note.md>"T") [x](<docs/Old Note.md> junk)`, "", `[x](<docs/Old Note.md) [x](<docs/Old Note.md>"T") [x](<docs/Old Note.md> junk)`, 0},
 		{"external", `[x](<https://example.com/docs/Old Note.md>) [x](https://example.com/docs/Old%20Note.md "T")`, "", `[x](<https://example.com/docs/Old Note.md>) [x](https://example.com/docs/Old%20Note.md "T")`, 0},
+		{"different explicit extension stays untouched", `[PDF](<docs/Old Note.pdf> "Download") [PDF2](<Old Note.pdf>) [[Old Note.pdf]]`, "", `[PDF](<docs/Old Note.pdf> "Download") [PDF2](<Old Note.pdf>) [[Old Note.pdf]]`, 0},
 		{"legacy and structured", `[a](docs/Old Note.md) [b](<docs/Old Note.md>) [c](docs/Old Note.md#h)`, "", `[a](Arch/New Note.md) [b](<Arch/New Note.md>) [c](Arch/New Note.md#h)`, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -252,6 +253,8 @@ func TestRewriteLinksInContent_StructuredMarkdownLinks(t *testing.T) {
 func TestRewriteLinksInContent_BareMarkdownDestinations(t *testing.T) {
 	for _, tc := range []struct{ name, content, newPath, want string }{
 		{"title stays valid", `[x](old.md "T")`, "New Note.md", `[x](<New Note.md> "T")`},
+		{"title unbalanced open paren", `[x](old.md "T")`, "new(1.md", `[x](<new(1.md> "T")`},
+		{"title unbalanced close paren", `[x](old.md "T")`, "new)1.md", `[x](<new)1.md> "T")`},
 		{"title and anchor", `![x](old.md#h 'T')`, "New Note.md", `![x](<New Note.md#h> 'T')`},
 		{"title without spaces", `[x](old.md "T")`, "new.md", `[x](new.md "T")`},
 		{"encoded title", `[x](%6Fld.md "T")`, "New Note.md", `[x](New%20Note.md "T")`},

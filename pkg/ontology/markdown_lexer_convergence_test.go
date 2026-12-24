@@ -33,3 +33,12 @@ func TestOntologyLexersRespectExactFenceBoundaries(t *testing.T) {
 		})
 	}
 }
+
+func TestScanMarkdownBodyLinksPreservesMultilineAngleLinksAndLineNumbers(t *testing.T) {
+	content := "---\nrelated: \"[front](<Front.md>)\"\n---\n\nSee [Guide](<My Guide.md#Part One>\n\"Readable title\")\nand [[Next]].\n"
+	links := ScanMarkdownBodyLinks(content, markdownsyntax.DefaultWikilinkOptions, markdownsyntax.DefaultMdLinkOptions)
+	require.Equal(t, []scannedMarkdownLink{
+		{Line: 5, Detail: markdownsyntax.LinkDetail{Target: "My Guide.md#Part One", LinkType: "mdlink", Subtype: "heading"}},
+		{Line: 7, Detail: markdownsyntax.LinkDetail{Target: "Next", LinkType: "wikilink", Subtype: "basic"}},
+	}, links)
+}

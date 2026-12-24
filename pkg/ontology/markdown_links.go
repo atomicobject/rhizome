@@ -15,21 +15,53 @@ type scannedMarkdownLink struct {
 // It skips leading YAML frontmatter, fenced code blocks, and inline code spans while
 // preserving original 1-based line numbers from the source content.
 func ScanMarkdownBodyLinks(content string, wikiOpts markdownsyntax.WikilinkOptions, mdOpts markdownsyntax.MdLinkOptions) []scannedMarkdownLink {
-	masked := []byte(markdownsyntax.MaskProtected(content))
 	_, _, bodyStart, _ := markdownsyntax.FrontmatterSpan(content)
-	for i := 0; i < bodyStart; i++ {
-		if masked[i] != '\n' && masked[i] != '\r' {
-			masked[i] = ' '
+	links := markdownsyntax.ScanStructuredLinks(content)
+	out := make([]scannedMarkdownLink, 0, len(links))
+	line, pos := 1, 0
+	for _, link := range links {
+		if link.RawSpan.Start < bodyStart {
+			continue
+		}
+		line += strings.Count(content[pos:link.RawSpan.Start], "\n")
+		pos = link.RawSpan.Start
+		switch link.Kind {
+		case markdownsyntax.StructuredLinkWikilink:
+			if wikiOpts.SkipEmbeds && link.Embed || wikiOpts.SkipAnchors && link.FragmentSpan.Valid() {
+				continue
+			}
+			subtype := markdownsyntax.BacklinkTypeBasic
+			switch {
+			case link.Embed:
+				subtype = markdownsyntax.BacklinkTypeEmbed
+			case link.DisplaySpan.Valid():
+				subtype = markdownsyntax.BacklinkTypeAlias
+			case strings.HasPrefix(link.Fragment, "^"):
+				subtype = markdownsyntax.BacklinkTypeBlock
+			case link.FragmentSpan.Valid():
+				subtype = markdownsyntax.BacklinkTypeHeading
+			}
+			out = append(out, scannedMarkdownLink{
+				Line:   line,
+				Detail: markdownsyntax.LinkDetail{Target: link.Target, LinkType: "wikilink", Subtype: string(subtype)},
+			})
+		case markdownsyntax.StructuredLinkMarkdown:
+			if mdOpts.SkipEmbeds && link.Embed || mdOpts.SkipAnchors && strings.Contains(link.Target, "#") {
+				continue
+			}
+			subtype := markdownsyntax.MdLinkTypeBasic
+			switch {
+			case link.Embed:
+				subtype = markdownsyntax.MdLinkTypeEmbed
+			case link.FragmentSpan.Valid():
+				subtype = markdownsyntax.MdLinkTypeHeading
+			}
+			out = append(out, scannedMarkdownLink{
+				Line:   line,
+				Detail: markdownsyntax.LinkDetail{Target: link.ResolverInput(), LinkType: "mdlink", Subtype: string(subtype)},
+			})
 		}
 	}
-	lines := strings.Split(string(masked), "\n")
-	out := make([]scannedMarkdownLink, 0)
-	for idx, line := range lines {
-		for _, detail := range markdownsyntax.ScanAllLinks(line, wikiOpts, mdOpts) {
-			out = append(out, scannedMarkdownLink{Line: idx + 1, Detail: detail})
-		}
-	}
-
 	return out
 }
 

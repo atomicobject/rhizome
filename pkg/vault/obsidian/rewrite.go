@@ -118,6 +118,9 @@ func rewriteLinksInContent(content, oldPath, newPath string, basenameUnique, pre
 		}
 		ext := filepath.Ext(decoded)
 		hadExt := ext != ""
+		if hadExt && !strings.EqualFold(ext, oldExt) {
+			return "", false
+		}
 		if !hadExt {
 			ext = oldExt
 		}
@@ -189,7 +192,7 @@ func rewriteLinksInContent(content, oldPath, newPath string, basenameUnique, pre
 		}
 		start, end := link.TargetSpan.Start, link.TargetSpan.End
 		titled := strings.TrimSpace(content[end:link.RawSpan.End-1]) != ""
-		if content[start-1] != '<' && titled && strings.Contains(replacement, " ") {
+		if content[start-1] != '<' && titled && bareDestinationNeedsAngles(replacement) {
 			replacement = "<" + replacement + ">"
 		}
 		edits = append(edits, rewriteEdit{start, end, replacement})
@@ -222,6 +225,12 @@ func applyRewriteEdits(content string, edits []rewriteEdit) (string, int) {
 	}
 	b.WriteString(content[last:])
 	return b.String(), count
+}
+
+func bareDestinationNeedsAngles(target string) bool {
+	probe := "[x](" + target + ` "T")`
+	links := markdownsyntax.ScanStructuredLinks(probe)
+	return len(links) != 1 || links[0].Kind != markdownsyntax.StructuredLinkMarkdown || links[0].Target != target
 }
 
 func splitRewriteFragment(target string) (string, string) {
