@@ -3,6 +3,8 @@ package agentcode
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"strings"
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/app/validationrun"
@@ -117,6 +119,29 @@ return "processed";`))
 	require.ElementsMatch(t, []any{float64(1), float64(99)}, tails)
 }
 
+func TestOversizedRepairReplyLeavesWriteUncertain(t *testing.T) {
+	requireNode(t)
+	result, err := Execute(t.Context(), ExecuteOptions{
+		VaultPath: t.TempDir(), ReadWrite: true,
+		Code: `return await rzm.validate({action:"fix",apply:true}).catch(e => e.code);`,
+		OperationHost: func(ctx context.Context, input io.Reader, output io.Writer, _ bool) error {
+			return Serve(ctx, input, output, func(context.Context, string, map[string]any) (CallOutcome, error) {
+				return CallOutcome{OK: true, Payload: validationrun.ValidationResult{
+					FixExecution: &validate.FixExecution{AppliedWrites: 1},
+				}, Stdout: strings.Repeat("x", maxFrameBytes)}, nil
+			})
+		},
+	})
+	require.NoError(t, err)
+	require.True(t, result.OK, "%+v", result.Error)
+	require.JSONEq(t, `"output_limit_exceeded"`, string(result.Result))
+	ev, ok := extractOutcomeEvidence(t, result.Diagnostics)
+	require.True(t, ok)
+	mutation, found := findEvent(ev.Events, "validate", "mutation")
+	require.True(t, found, "%v", ev.Events)
+	require.Equal(t, "uncertain", mutation["decision"])
+}
+
 func TestCaughtActionDeadlineKeepsCompletedOutcome(t *testing.T) {
 	requireNode(t)
 	fake := writeExecuteServer(t, `
@@ -160,7 +185,6 @@ throw Error("expected rejection");`))
 }
 
 func TestCommitWriteDeadlineKeepsKnownDecision(t *testing.T) {
-	requireNode(t)
 	for _, tc := range []struct {
 		name     string
 		outcome  *CallOutcome
@@ -171,6 +195,7 @@ func TestCommitWriteDeadlineKeepsKnownDecision(t *testing.T) {
 		{"preview", &CallOutcome{OK: true, Payload: map[string]any{"dryRun": true}}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			requireNode(t)
 			encoded, err := json.Marshal(tc.outcome)
 			require.NoError(t, err)
 			fake := writeExecuteServer(t, `

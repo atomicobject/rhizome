@@ -202,8 +202,6 @@ func (r *executionOutcomeRecorder) finishCall(id, op string, mode writeOutcomeMo
 			default:
 				event, hasEvent = outcomeEvidenceEvent{Op: op, Kind: "mutation", Decision: "uncertain", MayHaveExecuted: true}, true
 			}
-		case callErr != nil || ctxErr != nil:
-			event, hasEvent = outcomeEvidenceEvent{Op: op, Kind: "mutation", Decision: "uncertain", MayHaveExecuted: true}, true
 		case completion != nil && completion.OK:
 			if !isDryRunPayload(completion.Payload) {
 				if mode == writeModeCommit {
@@ -212,6 +210,8 @@ func (r *executionOutcomeRecorder) finishCall(id, op string, mode writeOutcomeMo
 					event, hasEvent = outcomeEvidenceEvent{Op: op, Kind: "mutation", Decision: "uncertain", MayHaveExecuted: true}, true
 				}
 			}
+		case callErr != nil || ctxErr != nil:
+			event, hasEvent = outcomeEvidenceEvent{Op: op, Kind: "mutation", Decision: "uncertain", MayHaveExecuted: true}, true
 		}
 	}
 	r.record(id, true, denial, event, hasEvent)

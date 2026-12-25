@@ -83,6 +83,7 @@ Code mode preserves bounded observations of incomplete reads, operation failures
 | Gemini 4 Neon High · d6cc16942 | Passed independent CLI verification against cbf0e055a. Confirmed row parity, grouped links, reference aliases and the warning for an unmatched input. |
 | Greptile · #362 · 6cece7752 | 4/5. Reproduced both findings with the CLI. A map for a concrete note now follows links to its interfaces, with specific routes first. The host retains bounded read evidence if the script later times out. |
 | Gemini 4 Neon High · follow-up | Approved both fixes. The reviewer also identified a stale lookup key after merging and evicting partial recipe results. A regression test reproduced the resulting double count of a single write. Eviction now removes the original key by position. |
+| Greptile · #362 · 39c94848d and Gemini 4 Neon High | Greptile scored 5/5 and flagged late writes. With the managed runner and server, both setting the current user and ejecting a view now preserve the deadline failure alongside the confirmed commit, including on abrupt exit. Neon caught an oversized repair reply losing its uncertainty in the first fix and approved the narrower rule. The deadline and oversized-reply regression tests passed with race detection. |
 
 ## Deviations
 

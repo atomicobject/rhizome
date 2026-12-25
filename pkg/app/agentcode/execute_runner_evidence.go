@@ -312,8 +312,9 @@ function recordRejectionEvidence(op, writeMode, error) {
   const mayHaveExecuted = error?.details?.mayHaveExecuted === true;
   addEvidenceEvent({ op, kind: "failure", code, mayHaveExecuted });
   const outcome = error?.details?.outcome;
-  // A rejected call can carry a completed action, including a refusal.
-  if (writeMode === "action" && outcome?.ok === true) {
+  // A deadline can reject a completed write. Repairs and moves still need
+  // execution details or a receipt, which an oversized reply may omit.
+  if ((writeMode === "commit" || writeMode === "action") && outcome?.ok === true) {
     recordOutcomeEvidence(op, writeMode, outcome);
     return;
   }
