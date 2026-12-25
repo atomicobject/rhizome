@@ -499,10 +499,6 @@ type Deps struct {
 	KeepNodeRefs bool
 }
 
-// NodeRefKey is not a GraphQL name, so no response key can collide with it and
-// the ordered JSON never includes it.
-const NodeRefKey = "#ref"
-
 // PathOwner is the configured, exclusive owner of a vault path. GraphQL uses
 // it only to decide whether a missing note may fall back to code.
 type PathOwner string

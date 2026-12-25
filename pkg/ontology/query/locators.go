@@ -192,6 +192,10 @@ func (e *executor) locatorGraphQLValue(locator ontology.NodeLocator, set ast.Sel
 	})
 }
 
+// NodeRefKey is not a GraphQL name, so no response key can collide with it and
+// the ordered JSON never includes it.
+const NodeRefKey = "#ref"
+
 func (e *executor) nodeRefGraphQLValue(ref ontology.NodeRef, set ast.SelectionSet) map[string]any {
 	kind := graphQLNodeKind(ref.Kind)
 	fields := map[string]any{
