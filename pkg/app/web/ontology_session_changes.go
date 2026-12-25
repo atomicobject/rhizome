@@ -80,6 +80,28 @@ func editsSameOntologyField(left, right OntologyEditOp) bool {
 	return leftRef.NodeID != "" || leftRef.Fragment == rightRef.Fragment
 }
 
+// expectedAfterReplacing returns what the source must still hold when op replaces previous.
+// An expectation of previous's own value was met by previous, so previous's expectation remains.
+func expectedAfterReplacing(previous, op OntologyEditOp, sameOperation bool) *OntologyEditExpected {
+	statesField := op.Expected != nil && op.Expected.Field != nil
+	statesPrevious := false
+	if statesField {
+		values, mode, err := ontologyEditFieldValues(previous)
+		expected, expectedMode, expectedErr := ontologyEditFieldValues(OntologyEditOp{FieldValue: op.Expected.Field})
+		statesPrevious = err == nil && expectedErr == nil && mode == expectedMode && stringSlicesEqual(values, expected)
+	}
+	switch {
+	case previous.Expected != nil && (sameOperation || !statesField || statesPrevious):
+		return previous.Expected
+	case previous.Expected == nil && statesPrevious:
+		expected := *op.Expected
+		expected.Field = nil
+		return &expected
+	default:
+		return op.Expected
+	}
+}
+
 func changedFieldsByNode(ops []OntologyEditOp) map[string][]string {
 	return changedFieldsByKey(ops, func(op OntologyEditOp) string {
 		return strings.TrimSpace(op.Path)

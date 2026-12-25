@@ -178,7 +178,7 @@ func applyOntologyEditOp(editSession *ontology.EditSession, schema *ontoschema.S
 			return err
 		}
 		field := strings.TrimSpace(op.Field)
-		if op.FieldValue != nil && op.Expected != nil && op.Expected.Field != nil {
+		if op.Expected != nil && op.Expected.Field != nil {
 			expected, expectedMode, err := ontologyEditFieldValues(OntologyEditOp{FieldValue: op.Expected.Field})
 			if err != nil {
 				return fmt.Errorf("invalid expected field witness: %w", err)
@@ -199,7 +199,7 @@ func applyOntologyEditOp(editSession *ontology.EditSession, schema *ontoschema.S
 			return err
 		}
 		field := strings.TrimSpace(op.Field)
-		if op.FieldValue != nil && op.Expected != nil && op.Expected.Field != nil {
+		if op.Expected != nil && op.Expected.Field != nil {
 			expected, expectedMode, err := ontologyEditFieldValues(OntologyEditOp{FieldValue: op.Expected.Field})
 			if err != nil {
 				return fmt.Errorf("invalid expected field witness: %w", err)
@@ -215,7 +215,7 @@ func applyOntologyEditOp(editSession *ontology.EditSession, schema *ontoschema.S
 		if err != nil {
 			return err
 		}
-		if op.FieldValue != nil && op.Expected != nil && op.Expected.Field != nil {
+		if op.Expected != nil && op.Expected.Field != nil {
 			expected, expectedMode, err := ontologyEditFieldValues(OntologyEditOp{FieldValue: op.Expected.Field})
 			if err != nil {
 				return fmt.Errorf("invalid expected field witness: %w", err)

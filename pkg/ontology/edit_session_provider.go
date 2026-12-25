@@ -362,11 +362,6 @@ func providerRootFieldValueForReplay(state *documentState, op setFieldOp) ([]str
 	if err != nil {
 		return nil, "", err
 	}
-	if binding, declared := node.Fields[op.Field]; declared && !op.RawRootMetadata && !strings.EqualFold(op.Field, "title") {
-		// Pages show and state the projected value, not the raw metadata.
-		values, kind := bindingValueForReplay(binding, op)
-		return values, kind, nil
-	}
 	fact, present, err := metadataFactForField(state.schema, node, projection, op)
 	if err != nil {
 		return nil, "", err
@@ -387,6 +382,36 @@ func providerRootFieldValueForReplay(state *documentState, op setFieldOp) ([]str
 	default:
 		return []string{fmt.Sprint(typed)}, "scalar", nil
 	}
+}
+
+// providerRootShowsExpected reports whether a page still shows the value that op expects.
+// Pages show projected text: a relation as a list, and a blank for a value they cannot
+// show. When the text is unchanged but the metadata is not, the text hides a newer value.
+func providerRootShowsExpected(baseState, currentState *documentState, op setFieldOp) bool {
+	if rootOnly, err := currentState.providerRootOnly(); err != nil || !rootOnly || op.RawRootMetadata ||
+		strings.EqualFold(op.Field, "title") || strings.EqualFold(op.Field, ontoschema.TypeFieldName()) {
+		return false
+	}
+	shows := func(state *documentState) (bool, string) {
+		_, projection, node, err := state.projectProviderRoot(state.content)
+		if err != nil {
+			return false, ""
+		}
+		fact, present, err := metadataFactForField(state.schema, node, projection, op)
+		binding, declared := node.Fields[op.Field]
+		if err != nil || !declared {
+			return false, ""
+		}
+		raw := ""
+		if present {
+			raw = string(fact.Value.CanonicalJSON())
+		}
+		values, kind := bindingValueForReplay(binding, op)
+		return equalEditFieldValue(op.ExpectedValueKind, op.ExpectedValues, kind, values), raw
+	}
+	currentShows, currentRaw := shows(currentState)
+	baseShows, baseRaw := shows(baseState)
+	return currentShows && (!baseShows || baseRaw == currentRaw)
 }
 
 func providerMetadataValue(schema *ontoschema.Schema, field *ontoschema.Field, op setFieldOp) (any, error) {

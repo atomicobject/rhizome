@@ -91,6 +91,9 @@ func fieldChangedConflict(baseState, currentState *documentState, ops []editOp) 
 		if err != nil || equalEditFieldValue(expectedKind, expected, currentKind, current) {
 			continue
 		}
+		if op.ExpectedCaptured && providerRootShowsExpected(baseState, currentState, op) {
+			continue
+		}
 		return &ConflictReport{
 			Kind:             ConflictKindFieldChanged,
 			NotePath:         op.Ref.NotePath,

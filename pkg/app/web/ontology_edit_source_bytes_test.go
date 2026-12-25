@@ -38,6 +38,7 @@ type Goal @node(paths: ["goals/*.html", "goals/*.md"], matches: ["type:Goal", "t
   labels: [String!] @field
   done: Boolean @field
   parent: Goal @link
+  type: String @field(source: "category")
 }
 
 type Sprint @node(paths: ["sprints/*.html"], label: "Sprint", propertyCase: SNAKE) {
@@ -262,5 +263,121 @@ func TestPublicEditsApplyOperationsOnOneFieldInOrder(t *testing.T) {
 				require.Equal(t, note(tc.after), f.read(target.path))
 			})
 		}
+	}
+}
+
+func TestPublicEditsReplaceEarlierEditsOfOneField(t *testing.T) {
+	list := func(items ...string) *OntologyEditFieldValue {
+		return &OntologyEditFieldValue{Kind: "list", Items: items}
+	}
+	unset := &OntologyEditFieldValue{Kind: "unset"}
+	type edit struct {
+		id              string
+		value, expected *OntologyEditFieldValue
+	}
+	for name, tc := range map[string]struct {
+		edits  []edit
+		status int
+		after  string
+	}{
+		"an operation ID returns":           {[]edit{{"a", list("one"), nil}, {"b", unset, nil}, {"a", list("three"), nil}}, http.StatusOK, "three"},
+		"no operation IDs":                  {[]edit{{"", list("one"), nil}, {"", unset, nil}, {"", list("one"), nil}}, http.StatusOK, "one"},
+		"expects the earlier edit":          {[]edit{{"a", list("one"), nil}, {"b", list("two"), list("one")}}, http.StatusOK, "two"},
+		"each expects what it replaces":     {[]edit{{"a", list("one"), list("zero")}, {"b", list("two"), list("one")}}, http.StatusOK, "two"},
+		"the first expected value is stale": {[]edit{{"a", list("one"), list("old")}, {"b", list("two"), list("one")}}, http.StatusConflict, "zero"},
+		"the last expected value is stale":  {[]edit{{"a", list("one"), list("zero")}, {"b", list("two"), list("old")}}, http.StatusConflict, "zero"},
+	} {
+		for _, target := range []struct {
+			kind, path, field string
+			note              func(string) string
+		}{
+			{"setRootMetadataList", "goals/a.html", "tags", func(item string) string { return htmlNote("\"tags\": [\n    \"" + item + "\"\n  ]") }},
+			{"setField", "goals/a.html", "labels", func(item string) string { return htmlNote("\"labels\": [\n    \"" + item + "\"\n  ]") }},
+			{"setField", "goals/a.md", "labels", func(item string) string { return "---\nlabels: [" + item + "]\n---\n# Goal\n" }},
+		} {
+			t.Run(name+" "+target.path+" "+target.field, func(t *testing.T) {
+				f := newEditBytesFixture(t, map[string]string{target.path: target.note("zero")})
+				var ops []OntologyEditOp
+				for _, edit := range tc.edits {
+					op := OntologyEditOp{ID: edit.id, Kind: target.kind, Path: target.path, Field: target.field, FieldValue: edit.value}
+					if edit.expected != nil {
+						op.Expected = &OntologyEditExpected{Field: edit.expected}
+					}
+					ops = append(ops, op)
+				}
+				f.save(tc.status, ops...)
+				require.Equal(t, target.note(tc.after), f.read(target.path))
+			})
+		}
+	}
+}
+
+// A page shows a value it cannot display as blank. The source it loaded tells whether that blank is still the same value.
+func TestPublicEditsSeeNewerHTMLValuesThatPagesShowAsBlank(t *testing.T) {
+	const path = "goals/a.html"
+	for name, tc := range map[string]struct {
+		field, loaded, newer string
+		expected, desired    *OntologyEditFieldValue
+		after                string
+	}{
+		"list": {
+			"labels", `"labels": []`, `"labels": [""]`, &OntologyEditFieldValue{Kind: "list"},
+			&OntologyEditFieldValue{Kind: "list", Items: []string{"mine"}}, "\"labels\": [\n    \"mine\"\n  ]",
+		},
+		"scalar": {"state", `"state": ""`, `"state": {"important":"newer"}`, scalarValue(""), scalarValue("mine"), `"state": "mine"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newEditBytesFixture(t, map[string]string{path: htmlNote(tc.newer)})
+			op := func(source string) OntologyEditOp {
+				snapshot, err := ontology.BuildDocumentSnapshot(path, source, time.Time{})
+				require.NoError(t, err)
+				return OntologyEditOp{
+					Kind: "setField", Path: path, Field: tc.field, FieldValue: tc.desired,
+					Expected: &OntologyEditExpected{Field: tc.expected, SourceHash: snapshot.ContentFingerprint, SourceContent: source},
+				}
+			}
+			refused := f.save(http.StatusConflict, op(htmlNote(tc.loaded)))
+			require.Equal(t, htmlNote(tc.newer), f.read(path))
+
+			// Keep mine: the page states the value that the conflict reported.
+			keep := op(htmlNote(tc.loaded))
+			conflict := refused.Conflicts[0]
+			keep.Expected.Field = &OntologyEditFieldValue{Kind: conflict.CurrentValueKind, Items: conflict.CurrentValues, Scalar: conflict.CurrentValue}
+			f.save(http.StatusOK, keep)
+			require.Equal(t, htmlNote(tc.after), f.read(path))
+
+			f.write(path, htmlNote(tc.newer))
+			f.save(http.StatusOK, op(htmlNote(tc.newer)))
+			require.Equal(t, htmlNote(tc.after), f.read(path))
+		})
+	}
+}
+
+func TestPublicEditsCheckTheAuthoredTypeOfHTMLNotes(t *testing.T) {
+	const path = "goals/a.html"
+	note := func(typeName string) string { return htmlNote(`"category": "objective"`, `"type": "`+typeName+`"`) }
+	f := newEditBytesFixture(t, map[string]string{path: note("Goal")})
+	op := OntologyEditOp{Kind: "setField", Path: path, Field: "type", FieldValue: scalarValue("Sprint"), Expected: &OntologyEditExpected{Field: scalarValue("objective")}}
+	f.save(http.StatusConflict, op)
+	require.Equal(t, note("Goal"), f.read(path))
+	op.Expected.Field = scalarValue("Goal")
+	f.save(http.StatusOK, op)
+	require.Equal(t, note("Sprint"), f.read(path))
+}
+
+func TestPublicEditsCheckTheExpectedValueOfAPlainValue(t *testing.T) {
+	for path, note := range map[string]func(string) string{
+		"goals/a.html": func(value string) string { return htmlNote(`"state": "` + value + `"`) },
+		"goals/a.md":   func(value string) string { return "---\nstate: " + value + "\n---\n# Goal\n" },
+	} {
+		t.Run(path, func(t *testing.T) {
+			f := newEditBytesFixture(t, map[string]string{path: note("newer")})
+			op := OntologyEditOp{Kind: "setField", Path: path, Field: "state", Value: "mine", Expected: &OntologyEditExpected{Field: scalarValue("older")}}
+			f.save(http.StatusConflict, op)
+			require.Equal(t, note("newer"), f.read(path))
+			op.Expected.Field = scalarValue("newer")
+			f.save(http.StatusOK, op)
+			require.Equal(t, note("mine"), f.read(path))
+		})
 	}
 }
