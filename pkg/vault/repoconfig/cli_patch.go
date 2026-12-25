@@ -54,9 +54,7 @@ func rewriteCliConfig(env config.Env, edit func(root *yaml.Node, data []byte) er
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		return errors.New(RhizomeConfigParseError)
 	}
-	if len(document.Content) == 0 {
-		document = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
-	}
+	fillEmptyYAMLDocument(&document, data)
 	root := document.Content[0]
 	if root.Kind != yaml.MappingNode {
 		return errors.New(RhizomeConfigParseError)

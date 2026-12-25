@@ -31,7 +31,7 @@ func decodeLocalConfig(configPath string, data []byte) (*LocalConfig, error) {
 		return nil, fmt.Errorf("%s: %w", configPath, err)
 	}
 	cfg.Warnings = warnings
-	cfg.sourceYAML, err = parseYAMLDocument(data)
+	cfg.sourceYAML, err = ParseYAMLDocument(data)
 	if err != nil {
 		return nil, err
 	}
@@ -84,25 +84,42 @@ func ensureSingleYAMLDocument(decoder *yaml.Decoder) error {
 	return nil
 }
 
-func parseYAMLDocument(data []byte) (*yaml.Node, error) {
+// ParseYAMLDocument parses a configuration file for editing. A file without
+// settings becomes an empty mapping that keeps the file's comments.
+func ParseYAMLDocument(data []byte) (*yaml.Node, error) {
 	var doc yaml.Node
 	if strings.TrimSpace(string(data)) != "" {
 		if err := yaml.Unmarshal(data, &doc); err != nil {
 			return nil, err
 		}
 	}
-	if len(doc.Content) == 0 {
-		doc.Kind = yaml.DocumentNode
-		doc.Content = []*yaml.Node{{
-			Kind: yaml.MappingNode,
-			Tag:  "!!map",
-		}}
-		return &doc, nil
-	}
+	fillEmptyYAMLDocument(&doc, data)
 	if doc.Content[0].Kind != yaml.MappingNode {
 		return nil, errors.New("repo-local config must contain a YAML mapping")
 	}
 	return &doc, nil
+}
+
+// fillEmptyYAMLDocument gives a document that is empty or null an empty mapping
+// to edit. The decoder drops the comments of an empty document, so they are
+// taken from data, where nothing but a comment can hold a "#".
+func fillEmptyYAMLDocument(doc *yaml.Node, data []byte) {
+	if len(doc.Content) > 0 && doc.Content[0].Tag != "!!null" {
+		return
+	}
+	lines := strings.Split(string(data), "\n")
+	for i, line := range lines {
+		_, comment, found := strings.Cut(strings.TrimSpace(line), "#")
+		if found {
+			comment = "#" + comment
+		}
+		lines[i] = comment
+	}
+	*doc = yaml.Node{
+		Kind:        yaml.DocumentNode,
+		HeadComment: strings.TrimSpace(strings.Join(lines, "\n")),
+		Content:     []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}},
+	}
 }
 
 func saveYAMLDocumentPreservingUnknown(path string, value any, source *yaml.Node, schema reflect.Type) error {
@@ -155,7 +172,7 @@ func encodeYAMLDocument(value any) (*yaml.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parseYAMLDocument(data)
+	return ParseYAMLDocument(data)
 }
 
 func yamlDocumentRoot(doc *yaml.Node) *yaml.Node {

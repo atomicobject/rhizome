@@ -60,10 +60,6 @@ func writeConfigPatched(root string, cfg repoconfig.LocalConfig, changes changeS
 	}
 
 	rootNode := rootMapping(doc)
-	if rootNode == nil {
-		doc = ensureConfigNode()
-		rootNode = rootMapping(doc)
-	}
 	legacyWorkflowKeysPresent := getMappingValue(rootNode, sectionWorkflowTmpls) != nil ||
 		getMappingValue(rootNode, sectionWorkflowAddons) != nil ||
 		getMappingValue(rootNode, sectionWorkflowMgmt) != nil

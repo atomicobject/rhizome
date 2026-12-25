@@ -61,7 +61,7 @@ func loadDeclaration(root string) (*Declaration, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
 	var declaration Declaration
-	if err := decoder.Decode(&declaration); err != nil {
+	if err := decoder.Decode(&declaration); err != nil && err != io.EOF {
 		return nil, fmt.Errorf("invalid source ownership: %w", err)
 	}
 	var trailing any
