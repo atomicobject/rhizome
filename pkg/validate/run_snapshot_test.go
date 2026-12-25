@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atomicobject/rhizome/pkg/noteformat"
+	"github.com/atomicobject/rhizome/pkg/noteformat/markdown"
+	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
@@ -166,6 +169,17 @@ func TestPreparedOntologyPostcheckCapturesOnlyAffectedSources(t *testing.T) {
 	}
 }
 
+// badNoteProjector is Markdown that breaks the structure rules for bad.md.
+type badNoteProjector struct{ markdown.Provider }
+
+func (p badNoteProjector) Project(source noteformat.AuthoredSource) (noteformat.Projection, error) {
+	projection, err := p.Provider.Project(source)
+	if err == nil && source.Path() == "notes/bad.md" {
+		projection.Facts.Structure.Owners[0].Range.Range.EndByte = 0
+	}
+	return projection, err
+}
+
 // Recovering an interrupted repair re-indexes only the repaired paths, so its
 // check must itself reject an unrelated note with invalid structure instead of
 // letting the recovery finish and drop its journal.
@@ -173,15 +187,21 @@ func TestPostRepairCheckRejectsUnindexedInvalidStructure(t *testing.T) {
 	t.Parallel()
 	reader := &countingValidationReader{contents: map[string]string{
 		"notes/edited.md": "# Edited\n",
-		"notes/bad.md":    "- a ^dup\n  - b ^dup\n",
+		"notes/bad.md":    "- a\n",
 	}}
 	root := t.TempDir()
 	require.NoError(t, writeFixtureFiles(root, reader.contents))
+	registry, err := noteformat.NewRegistry(badNoteProjector{})
+	require.NoError(t, err)
+	formats, err := noteformat.NewRuntime(registry, badNoteProjector{})
+	require.NoError(t, err)
+	metadata, err := notemeta.NewIndexer(formats)
+	require.NoError(t, err)
 	runCtx := &RunContext{
 		VaultDef:  obsidian.VaultDefinition{Name: "snapshot", Path: root, Links: obsidian.LinkTypeBoth},
-		VaultPath: root, NoteReader: reader, NoteMetadata: testNoteMetadata(t),
+		VaultPath: root, NoteReader: reader, NoteMetadata: metadata,
 	}
-	_, _, err := RunSuiteOncePrepared(t.Context(), ScanOptions{
+	_, _, err = RunSuiteOncePrepared(t.Context(), ScanOptions{
 		Checks: []string{CheckLinkHygiene}, RunContext: runCtx, postApplyJournalValidation: true,
 	}, nil, nil)
 	require.ErrorContains(t, err, `project note "notes/bad.md"`)

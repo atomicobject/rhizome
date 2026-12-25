@@ -3,6 +3,7 @@
 package markdown
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -30,7 +31,7 @@ func (Provider) Descriptor() noteformat.Descriptor {
 		ID:                "markdown",
 		Extensions:        []string{".md"},
 		ProviderVersion:   "markdown-provider-v1",
-		ProjectionVersion: "markdown-projection-v10",
+		ProjectionVersion: "markdown-projection-v11",
 		OwnershipPolicy:   noteformat.OwnershipDefault,
 		Capabilities: noteformat.MustCapabilities(
 			noteformat.CapabilitySourceReading,
@@ -130,6 +131,9 @@ func appendRootMetadata(frontmatter map[string]any, diagnostics []noteformat.Dia
 	facts := make([]noteformat.RootMetadataFact, 0, len(keys))
 	for _, key := range keys {
 		value, err := noteformat.NewMetadataValue(frontmatter[key])
+		if strings.TrimSpace(key) == "" {
+			err = errors.New("the key is blank")
+		}
 		if err != nil {
 			diagnostics = append(diagnostics, noteformat.Diagnostic{
 				Code:    "markdown_metadata_unsupported",

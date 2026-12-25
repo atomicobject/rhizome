@@ -38,8 +38,8 @@ type markdownSourceLine struct {
 // code, and inline-code lookalikes are excluded.
 func EnumerateMarkdownTargets(content string) []MarkdownTarget {
 	lines := markdownSourceLines(content)
-	maskedContent := MaskProtected(content)
-	protected := ProtectedSpans(content)
+	protected := NoteProtectedSpans(content)
+	maskedContent := maskSpans(content, protected)
 	if _, _, bodyStart, ok := FrontmatterSpan(content); ok {
 		protected = MergeSpans(append(protected, linkSpan(0, bodyStart)))
 	}
@@ -68,7 +68,8 @@ func EnumerateMarkdownTargets(content string) []MarkdownTarget {
 				previous := lines[previousSetextCandidate]
 				previousMasked := maskedContent[previous.startByte:previous.endByte]
 				text := strings.TrimSpace(previous.text)
-				if _, start, _, found := trailingMarkdownBlockID(previous.text, previousMasked); found {
+				_, start, _, found := trailingMarkdownBlockID(previous.text, previousMasked)
+				if found {
 					text = strings.TrimSpace(previous.text[:start])
 				}
 				if text != "" {
@@ -81,6 +82,11 @@ func EnumerateMarkdownTargets(content string) []MarkdownTarget {
 						StartByte:      previous.startByte,
 						EndByte:        line.endByte,
 					})
+					if found {
+						// The heading starts before the block ID its text ends with.
+						last := len(targets) - 1
+						targets[last-1], targets[last] = targets[last], targets[last-1]
+					}
 				}
 			}
 			previousSetextCandidate = -1
@@ -164,9 +170,11 @@ func markdownSourceLines(content string) []markdownSourceLine {
 	return lines
 }
 
-func MaskProtected(content string) string {
+func MaskProtected(content string) string { return maskSpans(content, ProtectedSpans(content)) }
+
+func maskSpans(content string, spans []Span) string {
 	masked := []byte(content)
-	for _, span := range ProtectedSpans(content) {
+	for _, span := range spans {
 		for i := span.Start; i < span.End; i++ {
 			if masked[i] != '\n' && masked[i] != '\r' {
 				masked[i] = ' '

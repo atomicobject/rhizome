@@ -158,7 +158,7 @@ func bulletMetadataFieldOccurrence(item string) (listInlineFieldOccurrence, bool
 		return listInlineFieldOccurrence{}, false
 	}
 	key := strings.TrimSpace(item[:idx])
-	if key == "" || strings.Contains(key, " ") || !isInlineKeyLike(key) {
+	if !markdownsyntax.IsMetadataKey(key) {
 		return listInlineFieldOccurrence{}, false
 	}
 	valueStart := idx + 2
@@ -183,7 +183,7 @@ func ScanInlineFieldsInListOwnContent(content string, ranges []ByteRange) []Inli
 }
 
 func ScanInlineFieldsInListSegment(segment string, baseOffset int) []InlineFieldSpan {
-	lines := strings.SplitAfter(segment, "\n")
+	lines := strings.SplitAfter(blankFences(segment), "\n")
 	out := make([]InlineFieldSpan, 0)
 	offset := baseOffset
 	for _, rawLine := range lines {
@@ -246,7 +246,7 @@ func inlineFieldOccurrences(line string, trimTrailingMarkers bool) []listInlineF
 		}
 		keyStart++
 		key := strings.TrimSpace(line[keyStart:idx])
-		if key == "" || strings.Contains(key, " ") || !isInlineKeyLike(key) || !inlineKeyHasBoundary(line, keyStart) {
+		if !markdownsyntax.IsMetadataKey(key) || !inlineKeyHasBoundary(line, keyStart) {
 			cursor = idx + 2
 			continue
 		}
@@ -337,22 +337,4 @@ func isMarkerCharString(s string) bool {
 
 func isInlineKeyLikeRune(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_'
-}
-
-func isInlineKeyLike(key string) bool {
-	key = strings.TrimSpace(key)
-	if key == "" {
-		return false
-	}
-	for i, r := range key {
-		switch {
-		case unicode.IsLetter(r), unicode.IsDigit(r), r == '-', r == '_', r == ' ':
-			if i == 0 && !(unicode.IsLetter(r) || unicode.IsDigit(r)) {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-	return true
 }

@@ -13,9 +13,21 @@ func CodeMask(content string) func(int) bool {
 	return func(pos int) bool { return spanContains(spans, pos) }
 }
 
-func ProtectedSpans(content string) []Span {
-	fences := fencedCodeSpans(content)
-	blocks := append([]Span(nil), fences...)
+// ProtectedSpans returns the code in content, which can be any part of a note.
+func ProtectedSpans(content string) []Span { return protectedSpans(content, 0) }
+
+// NoteProtectedSpans returns the code in a whole note. Fenced and inline code
+// never continue from its frontmatter into its body.
+func NoteProtectedSpans(content string) []Span {
+	_, _, bodyStart, _ := FrontmatterSpan(content)
+	return protectedSpans(content, bodyStart)
+}
+
+func protectedSpans(content string, bodyStart int) []Span {
+	blocks := FencedCodeSpans(content[:bodyStart])
+	for _, fence := range FencedCodeSpans(content[bodyStart:]) {
+		blocks = append(blocks, linkSpan(bodyStart+fence.Start, bodyStart+fence.End))
+	}
 	blocks = append(blocks, indentedCodeSpans(content)...)
 	blocks = MergeSpans(blocks)
 	spans := append([]Span(nil), blocks...)
@@ -23,6 +35,9 @@ func ProtectedSpans(content string) []Span {
 	nextSameLength := make([]int, len(runs))
 	nextByLength := make(map[int]int)
 	for index := len(runs) - 1; index >= 0; index-- {
+		if index+1 < len(runs) && runs[index].start < bodyStart && runs[index+1].start >= bodyStart {
+			clear(nextByLength)
+		}
 		nextSameLength[index] = -1
 		if next, found := nextByLength[runs[index].length]; found {
 			nextSameLength[index] = next
@@ -130,62 +145,29 @@ func MergeSpans(spans []Span) []Span {
 	return out
 }
 
-func fencedCodeSpans(content string) []Span {
+// FencedCodeSpans returns each fenced code block, with its delimiter lines.
+func FencedCodeSpans(content string) []Span {
 	var spans []Span
-	openStart := -1
-	var fenceByte byte
-	fenceLen := 0
-	for lineStart := 0; lineStart <= len(content); {
-		lineEnd := strings.IndexByte(content[lineStart:], '\n')
-		if lineEnd < 0 {
-			lineEnd = len(content)
-		} else {
-			lineEnd += lineStart + 1
+	openStart, fence := 0, ""
+	for lineStart := 0; lineStart < len(content); {
+		lineEnd := len(content)
+		if newline := strings.IndexByte(content[lineStart:], '\n'); newline >= 0 {
+			lineEnd = lineStart + newline + 1
 		}
-		contentEnd := lineEnd
-		for contentEnd > lineStart && (content[contentEnd-1] == '\n' || content[contentEnd-1] == '\r') {
-			contentEnd--
-		}
-		marker, validIndent := fenceMarkerStart(content, lineStart, contentEnd)
-		if validIndent && marker < contentEnd && (content[marker] == '`' || content[marker] == '~') {
-			run := ByteRun(content, marker, content[marker])
-			if run >= 3 {
-				if openStart < 0 {
-					openStart, fenceByte, fenceLen = lineStart, content[marker], run
-				} else if content[marker] == fenceByte && run >= fenceLen && onlyMarkdownSpace(content[marker+run:contentEnd]) {
-					spans = append(spans, linkSpan(openStart, lineEnd))
-					openStart = -1
-				}
+		if next, toggled := FenceDelimiter(content[lineStart:lineEnd], fence); toggled {
+			if fence == "" {
+				openStart = lineStart
+			} else {
+				spans = append(spans, linkSpan(openStart, lineEnd))
 			}
-		}
-		if lineEnd == len(content) {
-			break
+			fence = next
 		}
 		lineStart = lineEnd
 	}
-	if openStart >= 0 {
+	if fence != "" {
 		spans = append(spans, linkSpan(openStart, len(content)))
 	}
 	return spans
-}
-
-// fenceMarkerStart accepts any leading indentation: a fence inside a nested
-// list item is still code, and an over-indented fence line is code either way.
-func fenceMarkerStart(content string, lineStart, lineEnd int) (int, bool) {
-	marker := lineStart
-	for marker < lineEnd && (content[marker] == ' ' || content[marker] == '\t') {
-		marker++
-	}
-	return marker, true
-}
-
-func onlyMarkdownSpace(content string) bool {
-	for i := range content {
-		if content[i] != ' ' && content[i] != '\t' {
-			return false
-		}
-	}
-	return true
 }
 
 func ByteRun(content string, start int, value byte) int {

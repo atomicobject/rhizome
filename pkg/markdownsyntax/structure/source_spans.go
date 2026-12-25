@@ -28,6 +28,7 @@ type SourceSpan struct {
 	ID               string
 	NotePath         string
 	Shape            Shape
+	Level            int // Heading level. Zero for a list item.
 	Title            string
 	ParentID         string
 	Children         []*SourceSpan
@@ -51,15 +52,14 @@ func ParseMarkdownListSourceSpans(notePath, content string) []*SourceSpan {
 
 	frontmatter := frontmatterRange(content)
 	raw := make([]rawMarkdownItem, 0)
+	var headings []int
 	fence := ""
-	segment := 0
 	for i, line := range lines {
 		start := lineOffsets[i]
 		if frontmatter.Valid(len(content)) && start < frontmatter.End {
 			continue
 		}
-		trim := strings.TrimSpace(line)
-		if nextFence, toggled := markdownsyntax.FenceDelimiter(trim, fence); toggled {
+		if nextFence, toggled := markdownsyntax.FenceDelimiter(line, fence); toggled {
 			fence = nextFence
 			continue
 		}
@@ -67,15 +67,14 @@ func ParseMarkdownListSourceSpans(notePath, content string) []*SourceSpan {
 			continue
 		}
 		if isTopLevelATXHeading(line) {
-			segment++
+			headings = append(headings, start)
 			continue
 		}
 		item, ok := parseListItemStart(line, start)
 		if !ok {
 			continue
 		}
-		item.lineIndex = i
-		item.segment = segment
+		item.segment = len(headings)
 		raw = append(raw, item)
 	}
 	assignListParents(raw)
@@ -83,7 +82,7 @@ func ParseMarkdownListSourceSpans(notePath, content string) []*SourceSpan {
 	out := make([]*SourceSpan, 0, len(raw))
 	byIndex := make(map[int]*SourceSpan, len(raw))
 	for idx := range raw {
-		raw[idx].sourceEndByte = listItemEndByte(raw, idx, lines, lineOffsets, len(content))
+		raw[idx].sourceEndByte = listItemEndByte(raw, idx, headings, len(content))
 		span := markdownSourceSpanFromRaw(notePath, content, raw[idx])
 		out = append(out, span)
 		byIndex[idx] = span
@@ -120,9 +119,8 @@ func ParseMarkdownListSourceSpans(notePath, content string) []*SourceSpan {
 
 func sectionSourceSpans(nodes []*sectionparse.Node) []*SourceSpan {
 	out := make([]*SourceSpan, 0)
-	byID := make(map[string]*SourceSpan)
-	var walk func([]*sectionparse.Node, string)
-	walk = func(current []*sectionparse.Node, parentID string) {
+	var walk func([]*sectionparse.Node, *SourceSpan)
+	walk = func(current []*sectionparse.Node, parent *SourceSpan) {
 		for _, section := range current {
 			if section == nil {
 				continue
@@ -131,8 +129,8 @@ func sectionSourceSpans(nodes []*sectionparse.Node) []*SourceSpan {
 				ID:               section.ID,
 				NotePath:         section.NotePath,
 				Shape:            Section,
+				Level:            section.Level,
 				Title:            section.Title,
-				ParentID:         parentID,
 				BlockID:          section.BlockID,
 				MalformedBlockID: section.MalformedBlockID,
 				Range:            ByteRange{Start: section.StartByte, End: section.EndByte},
@@ -140,11 +138,11 @@ func sectionSourceSpans(nodes []*sectionparse.Node) []*SourceSpan {
 				Content:          section.Content,
 			}
 			out = append(out, span)
-			byID[span.ID] = span
-			if parent := byID[parentID]; parent != nil {
+			if parent != nil {
+				span.ParentID = parent.ID
 				parent.Children = append(parent.Children, span)
 			}
-			walk(section.Children, section.ID)
+			walk(section.Children, span)
 			childRanges := make([]ByteRange, 0, len(span.Children))
 			for _, child := range span.Children {
 				if child == nil {
@@ -155,6 +153,6 @@ func sectionSourceSpans(nodes []*sectionparse.Node) []*SourceSpan {
 			span.OwnContentRanges = subtractByteRanges(span.ContentRange, childRanges)
 		}
 	}
-	walk(nodes, "")
+	walk(nodes, nil)
 	return out
 }

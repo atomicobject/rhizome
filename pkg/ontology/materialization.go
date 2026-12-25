@@ -70,7 +70,9 @@ import (
 // comment or description no longer hides one.
 // v36: Markdown links with an angle-wrapped destination or a title resolve, so
 // they contribute link targets, edges, and section neighbors.
-const OntologyMaterializationVersion = 36
+// v37: a `#` line inside a list item's code fence no longer ends the item, so
+// the item keeps the text and nested items after it.
+const OntologyMaterializationVersion = 37
 
 // ErrFutureOntologyMaterialization means the persisted ontology projection was
 // produced by a newer materializer than this binary understands.

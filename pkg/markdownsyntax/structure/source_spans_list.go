@@ -2,7 +2,6 @@ package structure
 
 import (
 	"fmt"
-	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax/sectionparse"
 
 	"strings"
@@ -10,8 +9,7 @@ import (
 )
 
 type rawMarkdownItem struct {
-	lineIndex     int
-	segment       int // Top-level ATX headings end every open list.
+	segment       int // Headings before the item. A heading ends every open list.
 	parentIndex   int
 	indent        int
 	startByte     int
@@ -37,9 +35,10 @@ func parseListItemStart(line string, lineStart int) (rawMarkdownItem, bool) {
 	for contentStart < len(line) && (line[contentStart] == ' ' || line[contentStart] == '\t') {
 		contentStart++
 	}
+	blockID, malformed := sectionparse.ItemBlockID(line[contentStart:])
 	markerRange := ByteRange{Start: lineStart + pos, End: lineStart + contentStart}
 	var checkbox *CheckboxState
-	if checked, tokenEnd, ok := checkboxToken(line[contentStart:]); ok {
+	if checked, tokenEnd, ok := sectionparse.CheckboxToken(line[contentStart:]); ok {
 		tokenRange := ByteRange{Start: lineStart + contentStart, End: lineStart + contentStart + tokenEnd}
 		checkbox = &CheckboxState{Checked: checked, TokenRange: tokenRange}
 		contentStart += tokenEnd
@@ -54,7 +53,6 @@ func parseListItemStart(line string, lineStart int) (rawMarkdownItem, bool) {
 			return rawMarkdownItem{}, false
 		}
 	}
-	blockID, malformed := blockIDFromItemLine(line[contentStart:])
 	return rawMarkdownItem{
 		parentIndex:  -1,
 		indent:       indent,
@@ -83,28 +81,20 @@ func assignListParents(items []rawMarkdownItem) {
 	}
 }
 
-func listItemEndByte(items []rawMarkdownItem, idx int, lines []string, lineOffsets []int, contentLen int) int {
+func listItemEndByte(items []rawMarkdownItem, idx int, headings []int, contentLen int) int {
 	item := items[idx]
-	end := contentLen
-	for next := idx + 1; next < len(items); next++ {
-		if items[next].indent <= item.indent {
-			end = items[next].startByte
+	for _, next := range items[idx+1:] {
+		if next.segment != item.segment {
 			break
 		}
-	}
-	for lineIdx := item.lineIndex + 1; lineIdx < len(lines); lineIdx++ {
-		lineStart := lineOffsets[lineIdx]
-		if lineStart <= item.startByte {
-			continue
-		}
-		if lineStart >= end {
-			break
-		}
-		if isTopLevelATXHeading(lines[lineIdx]) {
-			return lineStart
+		if next.indent <= item.indent {
+			return next.startByte
 		}
 	}
-	return end
+	if item.segment < len(headings) {
+		return headings[item.segment]
+	}
+	return contentLen
 }
 
 func listMarkerEnd(line string, pos int) (int, bool) {
@@ -136,36 +126,6 @@ func listMarkerEnd(line string, pos int) (int, bool) {
 		}
 		return 0, false
 	}
-}
-
-func checkboxToken(s string) (bool, int, bool) {
-	if len(s) < 3 || s[0] != '[' || s[2] != ']' {
-		return false, 0, false
-	}
-	switch s[1] {
-	case ' ':
-		return false, 3, true
-	case 'x', 'X':
-		return true, 3, true
-	default:
-		return false, 0, false
-	}
-}
-
-func blockIDFromItemLine(line string) (string, string) {
-	if candidate, malformed, ok := sectionparse.ProseBlockIDCandidate(strings.TrimSpace(line)); ok {
-		if malformed {
-			return "", candidate
-		}
-		return candidate, ""
-	}
-	if candidate, ok := sectionparse.InlineIdentifierBlockID(strings.TrimSpace(line)); ok {
-		if !markdownsyntax.ValidBlockID(candidate) {
-			return "", candidate
-		}
-		return candidate, ""
-	}
-	return "", ""
 }
 
 func markdownSourceSpanFromRaw(notePath, content string, item rawMarkdownItem) *SourceSpan {

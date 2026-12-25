@@ -1,6 +1,7 @@
 package structure
 
 import (
+	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax/sectionparse"
 	"sort"
 	"strings"
@@ -11,7 +12,7 @@ func markerSpans(content string, owner ByteRange) []MarkerSpan {
 	if !owner.Valid(len(content)) || owner.Len() == 0 {
 		return nil
 	}
-	segment := content[owner.Start:owner.End]
+	segment := blankFences(content[owner.Start:owner.End])
 	out := make([]MarkerSpan, 0)
 	for offset := 0; offset < len(segment); offset++ {
 		if segment[offset] != '#' {
@@ -37,6 +38,28 @@ func markerSpans(content string, owner ByteRange) []MarkerSpan {
 		})
 	}
 	return out
+}
+
+// blankFences replaces the code blocks below a list item's first line with
+// spaces, so a `#tag` or `key:: value` in code is not read as the item's own.
+func blankFences(segment string) string {
+	below := strings.IndexByte(segment, '\n') + 1
+	if below == 0 {
+		return segment
+	}
+	fences := markdownsyntax.FencedCodeSpans(segment[below:])
+	if len(fences) == 0 {
+		return segment
+	}
+	blanked := []byte(segment)
+	for _, fence := range fences {
+		for i := below + fence.Start; i < below+fence.End; i++ {
+			if blanked[i] != '\n' {
+				blanked[i] = ' '
+			}
+		}
+	}
+	return string(blanked)
 }
 
 func isMarkerBoundary(r rune) bool {

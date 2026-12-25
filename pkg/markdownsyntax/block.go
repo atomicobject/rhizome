@@ -36,7 +36,7 @@ func FenceDelimiter(line, current string) (string, bool) {
 	if current == "" {
 		return marker, true
 	}
-	if line[0] == current[0] && run >= len(current) && strings.TrimSpace(line[run:]) == "" {
+	if line[0] == current[0] && run >= len(current) && strings.Trim(line[run:], " \t\r\n") == "" {
 		return "", true
 	}
 	return current, false

@@ -10,22 +10,13 @@ import (
 // Parse moves the existing heading/list scanners behind the provider boundary.
 // Syntax candidates stay independent of ontology type and identity selection.
 func Parse(notePath, content string) *noteformat.StructureFacts {
-	sections := sectionparse.Parse(notePath, content)
-	spans := append(sectionSourceSpans(sections), ParseMarkdownListSourceSpans(notePath, content)...)
+	spans := sectionSourceSpans(sectionparse.Parse(notePath, content))
+	spans = append(spans, ParseMarkdownListSourceSpans(notePath, content)...)
 	linkListSourceSpansToSections(spans)
 	sort.SliceStable(spans, func(i, j int) bool { return spans[i].Range.Start < spans[j].Range.Start })
 	facts := &noteformat.StructureFacts{Root: "$document"}
 	root := noteformat.OwnerFact{Key: facts.Root, Shape: noteformat.OwnerDocument, Range: exact(ByteRange{End: len(content)})}
 
-	levels := map[string]int{}
-	var indexLevels func([]*sectionparse.Node)
-	indexLevels = func(nodes []*sectionparse.Node) {
-		for _, s := range nodes {
-			levels[s.ID] = s.Level
-			indexLevels(s.Children)
-		}
-	}
-	indexLevels(sections)
 	ordinals := map[noteformat.OwnerKey]int{}
 	keys := map[*SourceSpan]noteformat.OwnerKey{}
 	parents := map[*SourceSpan]*SourceSpan{}
@@ -58,7 +49,7 @@ func Parse(notePath, content string) *noteformat.StructureFacts {
 		for _, r := range subtractByteRanges(s.ContentRange, childRanges) {
 			o.OwnRanges = append(o.OwnRanges, noteformat.SourceRange{StartByte: r.Start, EndByte: r.End})
 		}
-		md := &noteformat.MarkdownOwnerFact{SourceID: s.ID, HeadingLevel: levels[s.ID], MalformedBlockID: s.MalformedBlockID, ContentRange: exact(s.ContentRange)}
+		md := &noteformat.MarkdownOwnerFact{SourceID: s.ID, HeadingLevel: s.Level, MalformedBlockID: s.MalformedBlockID, ContentRange: exact(s.ContentRange)}
 		if s.Shape != Section {
 			md.MarkerRange = exact(s.MarkerRange)
 		}
