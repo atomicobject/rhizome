@@ -185,6 +185,21 @@ func ReadsNoteTitle(field *ontoschema.Field) bool {
 		ontoschema.ScalarKindForType(field.TypeName) == ontoschema.ScalarKindString
 }
 
+// WrittenTitleField names the rows that keep a declared title as written, beside
+// the title rows that hold the shown one. A view reads them as frontmatter.title.
+const WrittenTitleField = "title@written"
+
+// RowField returns the declared field whose values the index stores under name.
+func RowField(noteType *ontoschema.NoteType, name string) *ontoschema.Field {
+	if noteType == nil {
+		return nil
+	}
+	if name == WrittenTitleField {
+		name = "title"
+	}
+	return noteType.ByName[name]
+}
+
 func IntelOntologyNodeFieldReadModelForProjection(schema *ontoschema.Schema, projection *NodeProjection, node readmodel.NodeRow, now int64, opts BuildIntelOntologyNodeReadModelOptions) ([]readmodel.FieldValueRow, []readmodel.LinkDependencyRow) {
 	if projection == nil || projection.Type == nil || strings.TrimSpace(node.NodeID) == "" {
 		return nil, nil
@@ -206,6 +221,11 @@ func IntelOntologyNodeFieldReadModelForProjection(schema *ontoschema.Schema, pro
 		}
 		binding, ok := projection.Fields[field.Name]
 		if projection.Record == nil && projection.Ref.Kind == NodeKindNote && ReadsNoteTitle(field) {
+			for i, value := range presentValues(binding) {
+				row := ontologyNodeFieldValueForValue(schema, node, field, binding, value, i, now)
+				row.FieldName = WrittenTitleField
+				out = append(out, row)
+			}
 			if title := NodeTitle(projection); title != "" {
 				binding.Values, binding.Present, binding.Presence, ok = []string{title}, true, SourcePresent, true
 			}
@@ -233,14 +253,10 @@ func IntelOntologyNodeFieldReadModelForProjection(schema *ontoschema.Schema, pro
 			}
 			continue
 		}
-		values := binding.Values
 		if ontoschema.IsSectionSummary(field) {
-			values = SectionSummaryValues(projection, field)
+			binding.Values = SectionSummaryValues(projection, field)
 		}
-		if len(values) == 0 && binding.Present {
-			values = []string{""}
-		}
-		for i, value := range values {
+		for i, value := range presentValues(binding) {
 			// Empty-binding Link fields would emit a row with empty value_norm and
 			// no target identity, which leaves a stale "present but unresolved"
 			// signal in the index. Skip the row instead so reads stay quiet.
@@ -255,6 +271,13 @@ func IntelOntologyNodeFieldReadModelForProjection(schema *ontoschema.Schema, pro
 		}
 	}
 	return out, dependencies
+}
+
+func presentValues(binding FieldBinding) []string {
+	if len(binding.Values) == 0 && binding.Present {
+		return []string{""}
+	}
+	return binding.Values
 }
 
 func ontologyNodeFieldValueForValue(schema *ontoschema.Schema, node readmodel.NodeRow, field *ontoschema.Field, binding FieldBinding, value string, ordinal int, now int64) readmodel.FieldValueRow {

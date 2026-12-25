@@ -36,7 +36,7 @@ func TestLinkDependencyKeyFindsEveryNoteThatChangesTheTarget(t *testing.T) {
 		}
 		aliases := map[string][]string{}
 		if random.IntN(3) == 0 {
-			aliases[added] = []string{pick("nick", "Nick", "a b", "C#", "#1", "x/y#z")}
+			aliases[added] = []string{pick("nick", "Nick", "a b", "C#", "#1", "x/y#z", "nick.md")}
 		}
 		old, oldOK := ResolveLinkValue(obsidian.BuildNotePathCacheWithAliases(before, nil), raw, from)
 		now, nowOK := ResolveLinkValue(obsidian.BuildNotePathCacheWithAliases(append(before, added), aliases), raw, from)

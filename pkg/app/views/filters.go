@@ -105,7 +105,7 @@ func rowMatchesSearch(row TableRow, search string) bool {
 func rowMatchesFilter(row TableRow, filter viewconfig.FilterSpec, capabilities map[string]FieldCapability) (bool, error) {
 	field := strings.TrimSpace(filter.Field)
 	op := strings.ToLower(strings.TrimSpace(filter.Op))
-	value, exists := constraintValue(row, field)
+	value, exists := fieldValue(row, field)
 	linkLike := filterFieldUsesPathMatching(field, capabilities[field])
 	if cap := capabilities[field]; len(cap.IndexedFilterOps) > 0 && !linkLike {
 		schemaField := indexedScalarField(cap.ValueKind)

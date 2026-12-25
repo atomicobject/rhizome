@@ -80,7 +80,7 @@ func (s *Scope) allImplementorsSupportPredicates(typeNames []string, predicates 
 			if noteType == nil {
 				return false
 			}
-			field := noteType.ByName[fieldName]
+			field := ontology.RowField(noteType, fieldName)
 			if field == nil {
 				return false
 			}
@@ -125,7 +125,7 @@ func (s *Scope) allImplementorsSupportSorts(typeNames []string, sorts []readmode
 			if noteType == nil {
 				return false
 			}
-			field := noteType.ByName[fieldName]
+			field := ontology.RowField(noteType, fieldName)
 			if field == nil {
 				return false
 			}

@@ -42,7 +42,7 @@ func NoteDependencyKeys(notePath string) []string {
 // AliasDependencyKeys returns the keys of every link that could name a note's
 // alias.
 func AliasDependencyKeys(alias string) []string {
-	return []string{LinkDependencyKey(alias), fileNameDependencyKey(alias)}
+	return []string{LinkDependencyKey(alias), fileNameDependencyKey(alias), fileNameDependencyKey(alias + ".md")}
 }
 
 // markdownLinkDependencyKey is the file name alone. A Markdown target can match

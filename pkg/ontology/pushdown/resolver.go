@@ -1,6 +1,7 @@
 package pushdown
 
 import (
+	"github.com/atomicobject/rhizome/pkg/ontology"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"strings"
 )
@@ -53,6 +54,14 @@ type ViewResolver struct {
 	NoteType *ontoschema.NoteType
 }
 
+// writtenRow names the index rows that hold field as its source has it.
+func (r ViewResolver) writtenRow(field *ontoschema.Field) string {
+	if r.NoteType.Role == ontoschema.TypeRoleNote && r.NoteType.Record == nil && ontology.ReadsNoteTitle(field) {
+		return ontology.WrittenTitleField
+	}
+	return field.Name
+}
+
 func (r ViewResolver) Resolve(key string) (FieldKey, *ontoschema.Field, bool) {
 	key = strings.TrimSpace(key)
 	if IsBuiltinFieldKey(key) {
@@ -95,11 +104,11 @@ func (r ViewResolver) Resolve(key string) (FieldKey, *ontoschema.Field, bool) {
 		}
 		for _, srcName := range ontoschema.FieldSourceNames(field) {
 			if strings.EqualFold(srcName, sourceName) {
-				return FieldKey{Requested: key, Canonical: field.Name, Source: source}, field, true
+				return FieldKey{Requested: key, Canonical: r.writtenRow(field), Source: source}, field, true
 			}
 		}
 		if strings.EqualFold(field.Name, sourceName) {
-			return FieldKey{Requested: key, Canonical: field.Name, Source: source}, field, true
+			return FieldKey{Requested: key, Canonical: r.writtenRow(field), Source: source}, field, true
 		}
 	}
 	return FieldKey{Requested: key}, nil, false

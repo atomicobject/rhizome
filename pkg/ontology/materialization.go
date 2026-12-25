@@ -79,8 +79,9 @@ import (
 // bracket, and the title before it no longer keeps the opening one.
 // v40: an item a note holds directly under its title derives its ID, and an item
 // that can derive none reports the missing ID.
-// v41: a declared title field stores the title shown for its note, and a link
-// field written as a Markdown link resolves from the note that holds it.
+// v41: a declared title field stores the title shown for its note, with the
+// written title in rows of its own, and a link field written as a Markdown link
+// resolves from the note that holds it.
 const OntologyMaterializationVersion = 41
 
 // ErrFutureOntologyMaterialization means the persisted ontology projection was

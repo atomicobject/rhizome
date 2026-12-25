@@ -31,12 +31,10 @@ func (r defaultSourceResolver) enrichRowFromRecord(row TableRow, record noderead
 	if r.opts.Schema != nil {
 		if noteType := r.opts.Schema.Types[row.ResolvedType]; noteType != nil {
 			addSemanticFields(row.Fields, noteType, record)
-			addWrittenTitle(row.Fields, noteType)
 		}
 	}
 	return row
 }
-
 func addSemanticFields(fields map[string]any, noteType *ontoschema.NoteType, record noderead.NodeRecord) {
 	for _, field := range noteType.Fields {
 		if field == nil || field.Name == "" {

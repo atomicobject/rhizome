@@ -46,8 +46,7 @@ func (s *Scope) recordSchemaField(record NodeRecord, name string) *ontoschema.Fi
 	if s.service.Schema == nil {
 		return nil
 	}
-	_, field, _ := (pushdown.SchemaResolver{NoteType: s.service.Schema.Types[record.TypeName]}).Resolve(name)
-	return field
+	return ontology.RowField(s.service.Schema.Types[record.TypeName], strings.TrimSpace(name))
 }
 
 func (s *Scope) scalarFieldRows(record NodeRecord, name string, field *ontoschema.Field) []readmodel.FieldValueRow {
@@ -67,7 +66,7 @@ func (s *Scope) scalarFieldRows(record NodeRecord, name string, field *ontoschem
 
 func (s *Scope) scalarFieldValues(record NodeRecord, name string, field *ontoschema.Field) []string {
 	var values []string
-	if ontology.ReadsNoteTitle(field) && (record.Ref.Kind == "" || record.Ref.Kind == ontology.NodeKindNote) && record.Title != "" {
+	if name != ontology.WrittenTitleField && ontology.ReadsNoteTitle(field) && (record.Ref.Kind == "" || record.Ref.Kind == ontology.NodeKindNote) && record.Title != "" {
 		return []string{record.Title}
 	}
 	if field != nil {
