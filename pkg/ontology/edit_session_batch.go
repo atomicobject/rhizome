@@ -301,8 +301,16 @@ func sourceSpanTitleEdit(snapshot *DocumentSnapshot, span *MarkdownSourceSpan, v
 	if titleEnd < lineEnd && value != "" && snapshot.Content[titleEnd] != ' ' && snapshot.Content[titleEnd] != '\t' {
 		value += " "
 	}
-	if len(fields) > 0 && !lineReadsAs(value+snapshot.Content[titleEnd:lineEnd], append(scanInlineFieldsInListSegment(value, 0), fields...)) {
-		return contentEdit{}, fmt.Errorf("%w: this title would change the value of a field beside it, because one of its brackets or backticks has no pair", errUnsupportedTarget)
+	if len(fields) > 0 {
+		line := value + snapshot.Content[titleEnd:lineEnd]
+		ok := lineReadsAs(line, append(scanInlineFieldsInListSegment(value, 0), fields...))
+		for _, inline := range scanInlineFieldsInListSegment(line, 0) {
+			ok = ok && (inline.KeyRange.Start < len(value) ||
+				mdstructure.ItemTextEnd(line, 0, mdstructure.ByteRange(inline.WholeRange), mdstructure.ByteRange(inline.Brackets)) >= len(strings.TrimSpace(value)))
+		}
+		if !ok {
+			return contentEdit{}, fmt.Errorf("%w: this title has a bracket or backtick without its pair, which would pair with one in a field beside it", errUnsupportedTarget)
+		}
 	}
 	return contentEdit{r: ByteRange{Start: span.ContentRange.Start, End: titleEnd}, replacement: value}, nil
 }

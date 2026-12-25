@@ -257,6 +257,14 @@ func TestPublicEditsKeepInlinePropertiesWithTheirOwner(t *testing.T) {
 			query:  todo, row: `{"title":"A","priority":"low)","owner":null}`,
 		},
 		{
+			name:   "a title that a field would cut short is refused",
+			before: "- [ ] A #todo [priority:: low] owner:: Al) ^t1\n",
+			op:     set(task, "title", "B ("),
+			status: http.StatusBadRequest,
+			after:  "- [ ] A #todo [priority:: low] owner:: Al) ^t1\n",
+			query:  todo, row: `{"title":"A","priority":"low","owner":"Al)"}`,
+		},
+		{
 			name:   "a title with an unpaired bracket that changes nothing is saved",
 			before: "- [ ] A #todo (priority:: low) ^t1\n",
 			op:     set(task, "title", "B :("),
