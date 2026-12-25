@@ -77,7 +77,7 @@ func TestRandomBatchEditsMatchFreshIndex(t *testing.T) {
 	}
 }
 
-// A complete walk retires these paths. Looking each one up by its old name does not.
+// Only a complete walk retires these paths. Looking each one up by its old name does not.
 func TestReplacedLinkTargetMatchesFreshIndex(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "Target.md")
 	require.NoError(t, os.WriteFile(outside, []byte("# Outside"), 0o600))

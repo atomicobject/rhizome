@@ -244,5 +244,3 @@ func TestDiscoverKeepsSystemContextNotesOutsideTheSelection(t *testing.T) {
 		require.ElementsMatch(t, validated, present)
 	})
 }
-
-// Only a file the walk saw and that changed since calls for another walk.
