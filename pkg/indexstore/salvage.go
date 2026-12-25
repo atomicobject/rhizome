@@ -208,6 +208,7 @@ func copyVectors(ctx context.Context, path string, store *semdb.Store, code *emb
 		}
 	}
 
+	source := 0
 	copyRows := func(query string, write func([]vectorRow) error) (damage, err error) {
 		rows, err := old.QueryContext(ctx, query)
 		if err != nil {
@@ -216,7 +217,7 @@ func copyVectors(ctx context.Context, path string, store *semdb.Store, code *emb
 		defer rows.Close()
 		var batch []vectorRow
 		for rows.Next() {
-			var row vectorRow
+			row := vectorRow{source: source}
 			if err := row.scan(rows.Scan); err != nil {
 				if err := tolerate(badRow{err}); err != nil {
 					return nil, err
@@ -240,9 +241,15 @@ func copyVectors(ctx context.Context, path string, store *semdb.Store, code *emb
 		dimensions            int
 	}
 	copied := map[key]bool{}
+	// A lookup without a size uses the size of its model's newest row.
+	newest := map[[2]string]vectorRow{}
 	writeIntel := func(rows []vectorRow) error {
 		var entries []semdb.EmbeddingCacheEntry
 		for _, row := range rows {
+			id := [2]string{row.provider, row.model}
+			if last, ok := newest[id]; !ok || row.source == last.source && row.rowid > last.rowid {
+				newest[id] = row
+			}
 			k := key{row.provider, row.model, row.hash, len(row.vector)}
 			if !copied[k] {
 				copied[k] = true
@@ -274,14 +281,14 @@ func copyVectors(ctx context.Context, path string, store *semdb.Store, code *emb
 		return code.RestoreEmbeddingCache(ctx, vectors)
 	}
 
-	// cacheQuery lists a cache's rows by rowid, and is empty without that table.
-	cacheQuery := func(cache vectorCache) (string, error) {
+	copyCache := func(cache vectorCache, write func([]vectorRow) error) error {
+		source++
 		var columns, formats, norms int
 		if err := old.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(name = 'format'), 0), COALESCE(SUM(name = 'norm'), 0) FROM pragma_table_info(?)`, cache.table).Scan(&columns, &formats, &norms); err != nil {
-			return "", tolerate(err)
+			return tolerate(err)
 		}
 		if columns == 0 {
-			return "", nil
+			return nil
 		}
 		format := "''" // Before caches recorded it.
 		if formats > 0 {
@@ -291,15 +298,8 @@ func copyVectors(ctx context.Context, path string, store *semdb.Store, code *emb
 		if norms > 0 {
 			norm = "COALESCE(c.norm, 0)"
 		}
-		return fmt.Sprintf(`SELECT %s, %s, %s FROM %s c %s ORDER BY c.rowid `, cache.columns, format, norm, cache.table, cache.join), nil
-	}
-	copyCache := func(cache vectorCache, write func([]vectorRow) error) error {
-		query, err := cacheQuery(cache)
-		if err != nil || query == "" {
-			return err
-		}
 		for _, order := range cache.orders {
-			damage, err := copyRows(query+order, write)
+			damage, err := copyRows(fmt.Sprintf(`SELECT %s, %s, %s, c.rowid FROM %s c %s ORDER BY c.rowid %s`, cache.columns, format, norm, cache.table, cache.join, order), write)
 			if err != nil || damage == nil {
 				return err
 			}
@@ -307,17 +307,7 @@ func copyVectors(ctx context.Context, path string, store *semdb.Store, code *emb
 		return nil
 	}
 
-	var newest []vectorRow
 	for _, cache := range intelCaches {
-		if len(copied) == 0 {
-			query, err := cacheQuery(cache)
-			if err == nil && query != "" {
-				_, err = copyRows(fmt.Sprintf("%s DESC LIMIT %d", query, salvageBatchSize), func(rows []vectorRow) error { newest = append(newest, rows...); return nil })
-			}
-			if err != nil {
-				return unread, err
-			}
-		}
 		if err := copyCache(cache, writeIntel); err != nil {
 			return unread, err
 		}
@@ -328,14 +318,14 @@ func copyVectors(ctx context.Context, path string, store *semdb.Store, code *emb
 			return unread, err
 		}
 	}
+	source++
 	for _, query := range published {
-		if _, err := copyRows(`SELECT *, 0 FROM (`+query+`)`, writeIntel); err != nil {
+		if _, err := copyRows(`SELECT *, 0, 0 FROM (`+query+`)`, writeIntel); err != nil {
 			return unread, err
 		}
 	}
-	if len(newest) > 0 {
-		// A lookup without a size uses the newest row's, so it stays the newest.
-		if err := store.UpsertEmbeddingCache(ctx, []semdb.EmbeddingCacheEntry{newest[0].entry()}); err != nil {
+	for _, row := range newest {
+		if err := store.UpsertEmbeddingCache(ctx, []semdb.EmbeddingCacheEntry{row.entry()}); err != nil {
 			return unread, err
 		}
 	}
@@ -353,6 +343,10 @@ func copyVectors(ctx context.Context, path string, store *semdb.Store, code *emb
 type vectorRow struct {
 	provider, model, hash, format string
 	vector                        embeddings.Embedding
+	// A higher rowid is newer among the rows of one source, and an earlier source
+	// is more authoritative.
+	source int
+	rowid  int64
 }
 
 func (r *vectorRow) entry() semdb.EmbeddingCacheEntry {
@@ -367,7 +361,7 @@ func (r *vectorRow) scan(scan func(...any) error) error {
 	var dimensions int
 	var blob []byte
 	var recorded float64 // Zero when unknown.
-	if err := scan(&r.provider, &r.model, &dimensions, &r.hash, &blob, &r.format, &recorded); err != nil {
+	if err := scan(&r.provider, &r.model, &dimensions, &r.hash, &blob, &r.format, &recorded, &r.rowid); err != nil {
 		return err
 	}
 	if r.provider == "" || r.model == "" {

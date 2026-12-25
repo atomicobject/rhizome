@@ -2,10 +2,13 @@ package indexing
 
 import (
 	"database/sql"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
+	embsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 	"github.com/stretchr/testify/require"
 )
 
@@ -41,5 +44,42 @@ func TestPrepareFreshRebuild_RemovesDatabaseAndSidecars(t *testing.T) {
 	for _, path := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
 		_, err := os.Stat(path)
 		require.ErrorIs(t, err, os.ErrNotExist, "explicit rebuild must clobber %s", path)
+	}
+}
+
+// Only a former size of the provider's own makes the kept vectors useless.
+// Starting over drops them, so no other failure may cause it.
+func TestRunFreshRebuildStartsOverOnlyWhenTheProvidersSizeChanged(t *testing.T) {
+	changed := fmt.Errorf("flush: %w", embsqlite.ErrDimensionMismatch)
+	for name, test := range map[string]struct {
+		dimensions int
+		discard    bool
+		first      error
+		runs       int
+	}{
+		"size changed":              {first: changed, runs: 2},
+		"size configured":           {dimensions: 4, first: changed, runs: 1},
+		"nothing was kept":          {discard: true, first: changed, runs: 1},
+		"failed for another reason": {first: errors.New("provider is down"), runs: 1},
+		"succeeded":                 {runs: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			vault := t.TempDir()
+			require.NoError(t, os.MkdirAll(filepath.Join(vault, ".rhizome"), 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(vault, ".rhizome", "config.yml"), fmt.Appendf(nil, "codeEmbeddings: {enabled: true, provider: openai, model: test, dimensions: %d}\n", test.dimensions), 0o600))
+			runs := 0
+			err := RunFreshRebuild(t.Context(), vault, test.discard, func() error {
+				if runs++; runs == 1 {
+					return test.first
+				}
+				return nil
+			})
+			require.Equal(t, test.runs, runs)
+			if test.runs == 2 {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, test.first)
+			}
+		})
 	}
 }

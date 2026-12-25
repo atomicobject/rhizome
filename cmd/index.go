@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/app/indexing"
-	embsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
@@ -160,22 +159,13 @@ func (commandOptions *indexInvocationOptions) runResolvedIndexCommand(
 	if err := ensureEmbeddingCredentials(cmd.Context(), resolved.Local, os.Stdin, cmd.ErrOrStderr()); err != nil {
 		return err
 	}
-	if commandOptions.indexRebuild {
-		if err := indexing.PrepareFreshRebuild(ctx, vaultPath, commandOptions.indexDiscardEmbeddings); err != nil {
-			return err
-		}
-	}
 	run := func() error {
 		return commandOptions.runIndexCommandWithRebuildGuidance(cmd, lease, noteMetadata, vaultPath, vaultDef, bar, &resolved)
 	}
-	err = run()
-	if code, _ := resolved.CodeEmbeddingsFor(resolved.NoteEmbeddings); commandOptions.indexRebuild && code.Dimensions == 0 && errors.Is(err, embsqlite.ErrDimensionMismatch) {
-		// Without a configured size, only a response shows that the kept vectors
-		// are of a former one. Keeping them must not fail the rebuild.
-		fmt.Fprintf(cmd.ErrOrStderr(), "Indexes: the provider's embedding size changed, so the kept embeddings are of no use: %v\n", err)
-		if err = indexing.PrepareFreshRebuild(ctx, vaultPath, true); err == nil {
-			err = run()
-		}
+	if commandOptions.indexRebuild {
+		err = indexing.RunFreshRebuild(ctx, vaultPath, commandOptions.indexDiscardEmbeddings, run)
+	} else {
+		err = run()
 	}
 	if err != nil {
 		return err

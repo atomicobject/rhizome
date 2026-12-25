@@ -2,12 +2,14 @@ package indexing
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
+	embsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 	"github.com/atomicobject/rhizome/pkg/indexstore"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
@@ -47,6 +49,28 @@ func PrepareFreshRebuild(ctx context.Context, vaultPath string, discardEmbedding
 	}
 	fmt.Fprintln(os.Stderr, "Indexes: rebuilding from scratch")
 	return nil
+}
+
+// RunFreshRebuild replaces the index as PrepareFreshRebuild does and fills the new
+// one with run. Without a configured size, only the provider's response to new code
+// text shows that the kept vectors are of a former one. Keeping them must not fail
+// the rebuild, so it then starts over without them.
+func RunFreshRebuild(ctx context.Context, vaultPath string, discardEmbeddings bool, run func() error) error {
+	if err := PrepareFreshRebuild(ctx, vaultPath, discardEmbeddings); err != nil {
+		return err
+	}
+	err := run()
+	if discardEmbeddings || !errors.Is(err, embsqlite.ErrDimensionMismatch) {
+		return err
+	}
+	if _, codeDimensions, configErr := fullRebuildPaths(vaultPath); configErr != nil || codeDimensions > 0 {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "Indexes: the provider's embedding size changed, so the kept embeddings are of no use: %v\n", err)
+	if err := PrepareFreshRebuild(ctx, vaultPath, true); err != nil {
+		return err
+	}
+	return run()
 }
 
 func describeSalvage(salvage indexstore.Salvage, discardEmbeddings bool) string {

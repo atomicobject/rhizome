@@ -371,10 +371,10 @@ func damagePages(t *testing.T, path string, vector embeddings.Embedding) {
 // not end up newer.
 func TestClobberKeepsTheNewestSizeNewest(t *testing.T) {
 	t.Parallel()
-	sized := func(text string, dims int) embeddings.Embedding {
+	sized := func(dims, i int) embeddings.Embedding {
 		vector := make(embeddings.Embedding, dims)
-		for i := range vector {
-			vector[i] = float32(text[len(text)-1]) + float32(text[len(text)-2])*256
+		for j := range vector {
+			vector[j] = float32(dims*1000 + i)
 		}
 		return vector
 	}
@@ -385,7 +385,7 @@ func TestClobberKeepsTheNewestSizeNewest(t *testing.T) {
 		},
 		"a page of the earlier size is damaged": func(t *testing.T, store *semdb.Store, path string) {
 			require.NoError(t, store.Close())
-			damagePages(t, path, sized("256 of 50", 256))
+			damagePages(t, path, sized(256, 40))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -394,9 +394,11 @@ func TestClobberKeepsTheNewestSizeNewest(t *testing.T) {
 			require.NoError(t, err)
 			var entries []semdb.EmbeddingCacheEntry
 			for _, dims := range []int{256, 512} {
-				for i := range 90 {
-					text := fmt.Sprintf("%d of %d", dims, i+10)
-					entries = append(entries, semdb.EmbeddingCacheEntry{Provider: "test", Model: "small", TextHash: embeddings.HashText(text), Vector: sized(text, dims)})
+				for _, model := range []string{"small", "large"} {
+					for i := range 90 {
+						hash := embeddings.HashText(fmt.Sprint(dims, " ", i))
+						entries = append(entries, semdb.EmbeddingCacheEntry{Provider: "test", Model: model, TextHash: hash, Vector: sized(dims, i)})
+					}
 				}
 			}
 			require.NoError(t, store.UpsertEmbeddingCache(t.Context(), entries))
@@ -404,13 +406,15 @@ func TestClobberKeepsTheNewestSizeNewest(t *testing.T) {
 
 			salvage, err := Clobber(t.Context(), path, 0, false)
 			require.NoError(t, err)
-			require.Greater(t, salvage.Kept, 150)
+			require.Greater(t, salvage.Kept, 320)
 			store, err = semdb.Open(path)
 			require.NoError(t, err)
 			defer func() { require.NoError(t, store.Close()) }()
-			dims, err := store.EmbeddingCacheDimensions(t.Context(), "test", "small")
-			require.NoError(t, err)
-			require.Equal(t, 512, dims)
+			for _, model := range []string{"small", "large"} {
+				dims, err := store.EmbeddingCacheDimensions(t.Context(), "test", model)
+				require.NoError(t, err)
+				require.Equal(t, 512, dims, model)
+			}
 		})
 	}
 }
