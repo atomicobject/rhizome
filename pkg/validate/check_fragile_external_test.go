@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
@@ -203,4 +204,89 @@ id:: US-1
 		MaxIssues:    20,
 	}
 
+}
+
+// Repairs that touch a copied section must give it its own ID, and leave the
+// ID and the links of the section it was copied from alone.
+func TestRepairsKeepTheOwnerOfARepeatedBlockID(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		identifier, spec, ref, issue string
+		check                        func(*testing.T, string, string)
+	}{
+		"identifier migration": {
+			identifier: "id: ID! @field @identifier(preferred: true, derivable: false)",
+			spec:       "# One\n\n## Original\n^x1\n\n## Old Heading\nid:: second\n^x1\n\n## Third\n^x1\n",
+			ref:        "# Ref\n\n[[one#^x1]]\n", issue: "identifier_block_id_migration",
+			check: func(t *testing.T, spec, ref string) {
+				require.Contains(t, spec, "## Original\n^x1\n")
+				require.Contains(t, spec, "id:: ^second\n")
+				require.Equal(t, "# Ref\n\n[[one#^x1]]\n", ref)
+			},
+		},
+		"identifier of the owner": {
+			identifier: "id: ID! @field @identifier(preferred: true, derivable: false)",
+			spec:       "# One\n\n## Original\nA fact. ^x1\nid:: first\n\n## Old Heading\n^x1\nid:: ^second\n",
+			ref:        "# Ref\n\n[[one#^x1]]\n",
+		},
+		"fragile heading": {
+			identifier: "note: String @field",
+			spec:       "# One\n\n## Original\n^x1\n\n## Old Heading\n^x1\n",
+			ref:        "# Ref\n\n[[one#Old Headng]]\n", issue: CheckFragileExternal,
+			check: func(t *testing.T, spec, ref string) {
+				require.Contains(t, spec, "## Original\n^x1\n")
+				_, id, found := strings.Cut(strings.TrimSpace(ref), "#^")
+				require.True(t, found, ref)
+				require.Contains(t, spec, "## Old Heading\n^"+strings.TrimSuffix(id, "]]")+"\n")
+			},
+		},
+		"fragile heading with an identifier below the copy": {
+			identifier: "id: ID! @field @identifier(preferred: true, derivable: false)",
+			spec:       "# One\n\n## Original\n^x1\n\n## Old Heading\n^x1\nid:: second\n",
+			ref:        "# Ref\n\n[[one#Old Headng]]\n", issue: CheckFragileExternal,
+			check: func(t *testing.T, spec, ref string) {
+				require.Contains(t, spec, "## Original\n^x1\n")
+				_, id, found := strings.Cut(strings.TrimSpace(ref), "#^")
+				require.True(t, found, ref)
+				require.Contains(t, spec, "## Old Heading\n^"+strings.TrimSuffix(id, "]]")+"\n")
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			require.NoError(t, writeFixtureFiles(root, map[string]string{
+				".rhizome/ontology/schema.graphql": "type Story implements Section @node(locator: EMBEDDED) { " + tc.identifier + " }\ntype Spec @node(paths: [\"specs/*.md\"]) { stories: [Story!] @contains(level: H2) }\n",
+				"specs/one.md":                     tc.spec,
+				"notes/ref.md":                     tc.ref,
+			}))
+			runCtx := RunContext{VaultDef: obsidian.VaultDefinition{Path: root, Links: obsidian.LinkTypeBoth}, VaultPath: root, NoteReader: &obsidian.Note{}, NoteMetadata: testNoteMetadata(t), MaxIssues: 100}
+			var result CheckResult
+			if tc.issue != CheckFragileExternal {
+				result = preparedCheck(t, t.Context(), runCtx, ScanOptions{}, CheckOntology)
+			} else {
+				result = RunFragileExternal(t.Context(), runCtx, ScanOptions{})
+			}
+			require.Empty(t, result.Error)
+			if tc.issue == "" {
+				for _, fix := range result.Fixes {
+					require.NotEqual(t, "identifier_block_id_migration", fix.IssueCode, "%+v", fix)
+				}
+				return
+			}
+			applied := 0
+			for _, fix := range result.Fixes {
+				if fix.IssueCode == tc.issue {
+					applyCheckFixThroughPlan(t, runCtx, result, fix)
+					applied++
+				}
+			}
+			require.Equal(t, 1, applied, "%+v %+v", result.Fixes, result.Issues)
+			spec, err := os.ReadFile(filepath.Join(root, "specs/one.md"))
+			require.NoError(t, err)
+			ref, err := os.ReadFile(filepath.Join(root, "notes/ref.md"))
+			require.NoError(t, err)
+			tc.check(t, string(spec), string(ref))
+		})
+	}
 }

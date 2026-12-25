@@ -49,6 +49,12 @@ func ensureIdentifierBackedBlockID(snapshot *DocumentSnapshot, projection *NodeP
 	if err != nil {
 		return "", false, err
 	}
+	if node := snapshot.SectionsByID[projection.Ref.NodeID]; node != nil && node.RepeatedBlockID != "" {
+		// A copied anchor above the field still decides the ID. Replace that instead.
+		if ok, err := blockIDNamesNodeAt(snapshot.NotePath, updated, blockID, node.StartByte); err != nil || !ok {
+			return "", false, err
+		}
+	}
 	return updated, true, nil
 }
 
@@ -122,7 +128,7 @@ func (op removeBlockIDOp) apply(state *documentState) error {
 	if node == nil {
 		return fmt.Errorf("%w: node %s not found", errMissingNode, projection.Ref.String())
 	}
-	if strings.TrimSpace(node.BlockID) == "" {
+	if authoredBlockID(node) == "" {
 		return nil
 	}
 	// WHY: per SPEC-0023.US8, identifier-backed lines on derivable-identity

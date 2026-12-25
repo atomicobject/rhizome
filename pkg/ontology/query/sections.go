@@ -256,6 +256,7 @@ func sectionNodeFromProjection(projection *ontology.NodeProjection) *ontology.Se
 			Title:            span.Title,
 			BlockID:          span.BlockID,
 			MalformedBlockID: span.MalformedBlockID,
+			RepeatedBlockID:  span.RepeatedBlockID,
 			StartByte:        span.Range.Start,
 			EndByte:          span.Range.End,
 			Content:          span.Content,

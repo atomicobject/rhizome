@@ -7,8 +7,8 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology"
 )
 
-// Only a projection captured by this scope can identify an unanchored
-// occurrence independently of its identical siblings. External refs stay strict.
+// A projection captured by this scope identifies an unanchored occurrence
+// independently of its identical siblings. One from another scope is refused.
 func (s *Scope) boundProjectionRefsLocked(ctx context.Context, projections []*ontology.NodeProjection) (map[string]ontology.NodeRef, error) {
 	bound := map[string]ontology.NodeRef{}
 	for _, projection := range projections {

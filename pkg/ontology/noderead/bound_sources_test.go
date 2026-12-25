@@ -34,5 +34,8 @@ func TestRelationCountsBoundSourcesDoNotAuthorizeExternalOrForeignRefs(t *testin
 	require.ErrorContains(t, err, "does not belong to this read scope")
 	request.SourceProjections = nil
 	_, err = scope.RelationCounts(ctx, request)
+	require.NoError(t, err)
+	request.Sources[0].NodeID = "specs/product.md#item-1"
+	_, err = scope.RelationCounts(ctx, request)
 	require.ErrorIs(t, err, ontology.ErrAmbiguousSourceSpanIdentity)
 }

@@ -35,7 +35,7 @@ func (s *Scope) projectionLocked(ctx context.Context, ref ontology.NodeRef) (*on
 		s.projectionKnown[key] = true
 		return nil, nil
 	}
-	projection, err := prepared.Project(ref)
+	projection, err := prepared.ProjectForRead(ref)
 	if err != nil {
 		return nil, err
 	}

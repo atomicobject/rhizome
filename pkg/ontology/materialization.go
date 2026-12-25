@@ -82,7 +82,9 @@ import (
 // v41: a declared title field stores the title shown for its note, with the
 // written title in rows of its own, and a link field written as a Markdown link
 // resolves from the note that holds it.
-const OntologyMaterializationVersion = 41
+// v42: a list item or section whose block ID an earlier one in the note has
+// keeps its own node, instead of replacing that one.
+const OntologyMaterializationVersion = 42
 
 // ErrFutureOntologyMaterialization means the persisted ontology projection was
 // produced by a newer materializer than this binary understands.

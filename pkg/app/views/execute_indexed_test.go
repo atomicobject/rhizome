@@ -1219,7 +1219,7 @@ type AliasTask @node(paths: ["tasks/*.md"]) {
 		require.Positive(t, spy.pageNodesCalls)
 	})
 
-	t.Run("off-page duplicate unanchored embedded items fall back and preserve view_source_hydration_failed", func(t *testing.T) {
+	t.Run("off-page duplicate unanchored embedded items fall back and are all counted", func(t *testing.T) {
 		files := map[string]string{
 			"meetings/m1.md": "---\nheld: 2026-05-01\n---\n# M1\n- [ ] Unique task #action-item due:: 2026-05-01 ^act-uniq\n",
 			"meetings/m2.md": "---\nheld: 2026-05-02\n---\n# M2\n- [ ] Duplicate task #action-item due:: 2026-05-10\n- [ ] Duplicate task #action-item due:: 2026-05-10\n",
@@ -1243,11 +1243,8 @@ type AliasTask @node(paths: ["tasks/*.md"]) {
 		require.NoError(t, err)
 		assertExecuteParity(t, want, got)
 		require.Zero(t, spy.pageNodesCalls)
-		var codes []string
-		for _, w := range got.Warnings {
-			codes = append(codes, w.Code)
-		}
-		require.Contains(t, codes, "view_source_hydration_failed")
+		require.Empty(t, got.Warnings)
+		require.Equal(t, 3, got.PageInfo.Total)
 	})
 
 	t.Run("declared title field and embedded ITEM_SUMMARY field fall back for exact fill counts and groups", func(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/atomicobject/rhizome/pkg/paths"
+	"slices"
 	"strings"
 )
 
@@ -111,6 +112,77 @@ func fieldChangedConflict(baseState, currentState *documentState, ops []editOp) 
 		}
 	}
 	return nil
+}
+
+// checkSharedBlockID refuses an edit when the note is no longer the one it was
+// made for, and the node or one around it shares its block ID with another. The
+// first node with an ID owns it, and copies are told apart by position, so other
+// changes can make the same ref name another node. Earlier field and block ID
+// edits of this session keep every node in its place, so those are allowed.
+//
+// ref is what op.Ref is called now, which differs once this session changed it.
+func (s *documentState) checkSharedBlockID(op editOp, ref NodeRef) error {
+	original, _ := op.conflictTarget()
+	if s.baseSnapshot == nil || (!s.nodesMoved && s.content == s.baseContent) || ref.Kind == NodeKindNote || (ref.NodeID == "" && ref.Fragment == "" && ref.Structural == "") {
+		return nil
+	}
+	current, err := s.documentSnapshot()
+	if err != nil {
+		return err
+	}
+	shared := map[string]bool{}
+	for _, snapshot := range []*DocumentSnapshot{s.baseSnapshot, current} {
+		for _, span := range snapshot.SourceSpans {
+			if span.RepeatedBlockID != "" {
+				shared[span.RepeatedBlockID] = true
+			}
+		}
+	}
+	if len(shared) == 0 {
+		return nil
+	}
+	find := func(snapshot *DocumentSnapshot, ref NodeRef) (int, string) {
+		nodeID := ref.NodeID // Kept when several nodes match the ref.
+		if projection, err := projectSnapshot(snapshot, s.schema, ref, s.allowSelectorRecovery); err == nil {
+			nodeID = projection.Ref.NodeID
+		}
+		target := slices.IndexFunc(snapshot.SourceSpans, func(span *MarkdownSourceSpan) bool { return span.ID == nodeID })
+		if target < 0 {
+			return target, ""
+		}
+		at := snapshot.SourceSpans[target].Range
+		for _, span := range snapshot.SourceSpans {
+			id := firstNonEmpty(span.BlockID, span.RepeatedBlockID)
+			if shared[id] && span.Range.Start <= at.Start && at.End <= span.Range.End {
+				return target, id
+			}
+		}
+		return target, ""
+	}
+	before, sharedBefore := find(s.baseSnapshot, original)
+	after, sharedAfter := find(current, ref)
+	// A ref to a node that this session added is not in the base. Its own block ID names it.
+	known := before >= 0 || strings.Contains(ref.NodeID+ref.Fragment, "^")
+	if known && sharedBefore == "" && sharedAfter == "" {
+		return nil
+	}
+	if s.nodesMoved || before != after || len(s.baseSnapshot.SourceSpans) != len(current.SourceSpans) {
+		return fmt.Errorf("%w: the note has changed and repeats a block ID, so this edit could reach the wrong item or section", ErrEditSourceChanged)
+	}
+	return nil
+}
+
+func targetRef(op editOp) NodeRef {
+	ref, _ := op.conflictTarget()
+	return ref
+}
+
+func keepsNodesInPlace(op editOp) bool {
+	switch op.(type) {
+	case setFieldOp, ensureBlockIDOp, setBlockIDOp, removeBlockIDOp:
+		return true
+	}
+	return false
 }
 
 func fieldValueForReplay(state *documentState, op setFieldOp) ([]string, string, error) {

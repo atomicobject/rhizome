@@ -16,10 +16,12 @@ type Node struct {
 	Level            int
 	BlockID          string
 	MalformedBlockID string
-	StartByte        int
-	EndByte          int
-	Content          string
-	Children         []*Node
+	// RepeatedBlockID is an authored block ID that an earlier section owns.
+	RepeatedBlockID string
+	StartByte       int
+	EndByte         int
+	Content         string
+	Children        []*Node
 }
 
 // Parse returns source-spanned markdown heading sections, excluding headings
@@ -131,19 +133,27 @@ func Parse(notePath, content string) []*Node {
 
 	root := make([]*Node, 0)
 	stack := make([]*Node, 0)
+	owned := map[string]bool{}
 	for _, item := range raw {
 		node := &Node{
 			ID:               fmt.Sprintf("%s#%s-%d", notePath, markdownsyntax.HeadingSlug(item.title), item.startByte),
 			NotePath:         notePath,
 			Title:            item.title,
 			Level:            item.level,
-			BlockID:          item.blockID,
 			MalformedBlockID: item.malformedBlockID,
 			StartByte:        item.startByte,
 			EndByte:          item.endByte,
 			Content:          SubstringBytes(content, item.startByte, item.endByte),
 		}
-		if item.blockID != "" {
+		// The first section with a block ID owns it. A repeat, such as a pasted
+		// copy, keeps its positional ID, so neither section hides the other.
+		switch {
+		case item.blockID == "":
+		case owned[item.blockID]:
+			node.RepeatedBlockID = item.blockID
+		default:
+			owned[item.blockID] = true
+			node.BlockID = item.blockID
 			node.ID = fmt.Sprintf("%s#^%s", notePath, item.blockID)
 		}
 		for len(stack) > 0 && stack[len(stack)-1].Level >= node.Level {

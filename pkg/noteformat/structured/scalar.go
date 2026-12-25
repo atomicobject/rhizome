@@ -102,7 +102,9 @@ func scalar(n *yaml.Node) (Kind, string, error) {
 	}
 	if yamlDate.MatchString(s) {
 		if _, err := time.Parse("2006-01-02", s); err != nil || strings.HasPrefix(s, "0000") {
-			return "", "", fmt.Errorf("invalid date")
+			// No such day, so it is text, like the same value in quotes. A Date
+			// field reports it, and the rest of the file stays readable.
+			return String, s, nil
 		}
 		return Date, s, nil
 	}
@@ -144,7 +146,7 @@ func timestamp(m []string) (Kind, string, error) {
 	}
 	text := m[1] + "-" + pad(m[2]) + "-" + pad(m[3]) + "T" + pad(m[4]) + ":" + m[5] + ":" + m[6] + fraction + zone
 	if _, err := time.Parse(time.RFC3339Nano, text); err != nil || m[1] == "0000" {
-		return "", "", fmt.Errorf("invalid timestamp")
+		return String, m[0], nil
 	}
 	return Timestamp, text, nil
 }

@@ -331,10 +331,10 @@ func advancePastHeadingLine(content string, start, cap int) int {
 }
 
 func sectionBlockIDRange(content string, node *SectionNode) (ByteRange, bool) {
-	if node == nil || strings.TrimSpace(node.BlockID) == "" {
+	if node == nil || authoredBlockID(node) == "" {
 		return ByteRange{}, false
 	}
-	blockID := "^" + strings.TrimPrefix(strings.TrimSpace(node.BlockID), "^")
+	blockID := "^" + authoredBlockID(node)
 	line := "\n" + blockID
 	// Only a whole line counts: `^US1` also starts the line `^US10`.
 	own := content[node.StartByte:sectionOwnEnd(node)]

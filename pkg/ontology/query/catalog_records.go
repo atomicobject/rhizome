@@ -96,7 +96,7 @@ func (e *executor) sectionRecordsFromNodeListItems(ctx context.Context, items []
 		if err != nil || noteProjection == nil {
 			return nil, err
 		}
-		projection, err := noteProjection.Prepared.Project(ref)
+		projection, err := noteProjection.Prepared.ProjectForRead(ref)
 		if err != nil || projection == nil {
 			continue
 		}

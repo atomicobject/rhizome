@@ -61,7 +61,9 @@ const IndexerVersion = "v1.21.0"
 // instead of also naming the section around it.
 // v1.4.0 re-extracts doc sections that a code fence on a list marker line, or
 // inline code that starts with three backticks, used to hide.
-const NoteIndexerVersion = "v1.4.0"
+// v1.5.0 re-extracts doc sections now that a section with a block ID that an
+// earlier section has keeps its own identity.
+const NoteIndexerVersion = "v1.5.0"
 
 // ReverseIndexVersion is a hash/version string that changes when reverse-index
 // persistence or lookup behavior changes.

@@ -1,6 +1,7 @@
 package ontology
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -291,6 +292,24 @@ func (p *PreparedDocument) attach(projection *NodeProjection) *NodeProjection {
 func (p *PreparedDocument) Project(ref NodeRef) (*NodeProjection, error) {
 	return p.project(ref, false)
 }
+
+// ProjectForRead resolves a ref for display. When several items have the same
+// text, it returns the one at the ref's place, by node ID and content, so equal
+// items can be read one by one. Edits use Project, which refuses such a ref: the
+// same place and text may hold another item by now.
+func (p *PreparedDocument) ProjectForRead(ref NodeRef) (*NodeProjection, error) {
+	node, err := p.project(ref, false)
+	if errors.Is(err, ErrAmbiguousSourceSpanIdentity) {
+		if p.markdown != nil {
+			if span := p.markdown.snapshot.SourceSpansByID[ref.NodeID]; span != nil {
+				ref.StartByte, ref.EndByte = span.Range.Start, span.Range.End
+			}
+		}
+		return p.project(ref, true)
+	}
+	return node, err
+}
+
 func (p *PreparedDocument) ProjectBound(ref NodeRef) (*NodeProjection, error) {
 	return p.project(ref, true)
 }

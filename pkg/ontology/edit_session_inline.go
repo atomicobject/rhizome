@@ -239,7 +239,7 @@ func embeddedNodeNeedsBlockID(snapshot *DocumentSnapshot, projection *NodeProjec
 	if node == nil {
 		return false
 	}
-	return strings.TrimSpace(node.BlockID) == ""
+	return authoredBlockID(node) == ""
 }
 
 func replaceRange(content string, r ByteRange, replacement string) string {
