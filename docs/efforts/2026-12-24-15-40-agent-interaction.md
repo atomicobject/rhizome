@@ -67,6 +67,8 @@ Code mode preserves bounded observations of incomplete reads, operation failures
 
 - 2026-12-24 — The first full integration run exposed an obsolete GraphQL snapshot and an assertion that incorrectly required a silent outer envelope for link checks with known unresolved targets. Updated the snapshot and kept the empty mismatch list mandatory while allowing only the named missing-target diagnostic. The next full verification passed. The same-filename continuation fix also passed an independent fresh installation test.
 
+- 2026-12-25 — After integrating #375, graph edges and group samples use the same reference resolver. A query with repeated, aliased fields returned the same reference for a sample and the corresponding edge. Integrating #366 exposed a loss of evidence when table output spilled to disk. The new test reproduced it. Rows marked `metadataStatus: "differs_from_live"` now keep their keys so the summary can identify the affected files.
+
 ## Review Ledger
 
 | Review | Finding and resolution |
@@ -77,6 +79,8 @@ Code mode preserves bounded observations of incomplete reads, operation failures
 | sol-loop · Gemini 4 Neon High, round 1 | Drew selected Neon High in place of Sol. Requested changes. F1 found reversed RECORD reference directions and missing indexed containment. F2 found a path which passed preflight but could not fit diagnostics after execution. Both regression tests failed on the reviewed code. |
 | sol-loop · Gemini 4 Neon High, round 2 | Approved. F1 now derives names and neighborhood directions from both record bindings, including differing interface implementations. The test follows each reported direction at both endpoints against real indexed records. F2 reserves room for both protected diagnostics before the script runs. The longest accepted path passes the spill test. The reviewer also checked regenerated guidance. |
 | greptile · #362 · 6152cf1b0 | 4/5. Reproduced a caught deadline losing the action status and an authored field being advertised as a generated counter. Shared outcome handling and count generation now cover both cases. Updated the README, CLI guide and MCP reference for the new options. |
+| greptile · #362 · 6e7a06721 | 5/5 with the three initial findings resolved. This score predates the rebase. |
+| Gemini 4 Neon High · d6cc16942 | Passed independent CLI verification against cbf0e055a. Confirmed row parity, grouped links, reference aliases and the warning for an unmatched input. |
 
 ## Deviations
 
@@ -90,6 +94,8 @@ The example short commands and automatic semantic suggestions in the exploration
 - The closure recipe reported no assessment issues. After the two initial timeouts documented in the evaluation, the unmodified drift action read the graph, Git and owed checks successfully. It reported no outstanding items.
 - `make build`, regeneration and `init --check` passed. Both validation commands reported zero issues.
 - Replayed all three archived consultation projects from clean copies. Each validated with zero issues. The last two produced exactly the saved JSON results with byte-identical analysis code.
+- After the rebase, `GOMAXPROCS=5 make check-changed BASE_REF=e446aa81c` passed the changed packages but failed in two unrelated packages. The store test missed an intermediate progress update. The cloud reader test failed its retry assertion and hung during cleanup. Both failures also reproduced on unmodified main. The store rerun passed and the reader rerun timed out. Neither package depends on the PR's changes. No checks were weakened.
+- On d6cc16942 the complete installed-agent integration package, code reference tests, content checks, generated guidance and both documentation validations passed.
 - The working tree has no configured current user. The approval record above reflects the chat authorization only.
 
 ## Closure Checklist
@@ -105,4 +111,4 @@ Regression fixtures now cover a new type appearing and a reverse field being rem
 
 ## Status
 
-Implemented on this branch. No publication, installation in a live vault or deployment.
+Implemented in [PR #362](https://github.com/atomicobject/rhizome/pull/362). No installation in a live vault or deployment.
