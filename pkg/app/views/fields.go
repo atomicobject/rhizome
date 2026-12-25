@@ -449,22 +449,6 @@ func fieldValue(row TableRow, selector string) (any, bool) {
 	return sourceFieldValue(row.Fields, selector)
 }
 
-// sourceFieldValue ignores the case of a frontmatter. or inline. name, as
-// pushdown.ViewResolver does.
-func sourceFieldValue(fields map[string]any, selector string) (any, bool) {
-	source, name, ok := strings.Cut(selector, ".")
-	if !ok || (source != "frontmatter" && source != "inline") {
-		return nil, false
-	}
-	values, _ := fields[source].(map[string]any)
-	for key, value := range values {
-		if strings.EqualFold(key, name) {
-			return value, true
-		}
-	}
-	return nil, false
-}
-
 func capabilityFieldValue(row TableRow, selector string, capability FieldCapability) (any, bool) {
 	seen := map[string]struct{}{}
 	for _, selectors := range [][]string{{selector, capability.Key}, capability.SourceKeys, {capability.CanonicalField}} {
