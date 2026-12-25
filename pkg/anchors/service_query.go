@@ -2,8 +2,11 @@ package codeanchor
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
 )
@@ -450,10 +453,7 @@ func (s *Service) NotesForFile(ctx context.Context, path string) (FileContext, e
 		}
 	}
 
-	var notes []Note
-	for _, n := range noteSet {
-		notes = append(notes, n)
-	}
+	notes := slices.SortedFunc(maps.Values(noteSet), func(a, b Note) int { return strings.Compare(a.Path, b.Path) })
 
 	var anchorNotes []AnchorNotes
 	if len(notesByAnchor) > 0 {

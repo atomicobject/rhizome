@@ -1347,7 +1347,7 @@ func (s *Server) readRenderedNote(ctx context.Context, rel string) (RenderedFile
 	}
 	info, err := os.Stat(readPath.abs)
 	if err != nil {
-		return RenderedFileResponse{}, err
+		return RenderedFileResponse{}, vaultReadError(rel, err)
 	}
 	if info.IsDir() {
 		return RenderedFileResponse{}, errors.New("path is a directory")
@@ -1363,7 +1363,7 @@ func (s *Server) readRenderedNote(ctx context.Context, rel string) (RenderedFile
 	}
 	contentBytes, err := os.ReadFile(readPath.abs)
 	if err != nil {
-		return RenderedFileResponse{}, err
+		return RenderedFileResponse{}, vaultReadError(rel, err)
 	}
 	content := string(contentBytes)
 

@@ -83,7 +83,11 @@ type ResolveRequest struct {
 	IncludeLocators bool
 	// IndexOnly rejects fragment targets missing from the catalog instead of
 	// projecting note content to resolve them.
-	IndexOnly        bool
+	IndexOnly bool
+	// ExactPath makes a plain target that is a note's whole path, such as a root
+	// README.md, name that note even when other folders hold the same file name.
+	// Authored links keep their name ambiguity.
+	ExactPath        bool
 	Targets          []NodeTarget
 	EnsureLinkTarget ontology.EnsureLinkTargetMode
 	FromPath         string

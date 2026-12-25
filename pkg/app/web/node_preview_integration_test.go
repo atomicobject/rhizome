@@ -24,6 +24,8 @@ func TestNodePreviewEndpoint(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(fixture.root, "notes", "plain.md"), []byte("---\nsummary: Plain summary\nflag: true\n---\n# Plain\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(fixture.root, "notes", "fragments.md"), []byte("# Fragment examples\n\n## C# Guide\n\n## Array]\n\n## Some Heading\n\nBlock paragraph. ^Block-ID\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(fixture.root, "notes", "chart.html"), []byte(`<!doctype html><html><head><title>Chart page</title></head><body><h1>Chart page</h1><div id="Chart-A">Chart</div><a name="Legacy-A">Legacy</a></body></html>`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(fixture.root, "CONTEXT.md"), []byte("---\nsummary: Root context\n---\n# Context\n\n## Terms\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(fixture.root, "notes", "CONTEXT.md"), []byte("---\nsummary: Notes context\n---\n# Context\n\n## Terms\n"), 0o644))
 	fixture.vaultDef.Root = fixture.root
 	fixture.vaultDef.Includes = []string{"**/*.md", "**/*.html"}
 	_, err := ontologytest.Publish(context.Background(), testkit.NoteMetadataIndexer(t), fixture.vaultDef, &obsidian.Note{}, fixture.intelStore)
@@ -93,6 +95,11 @@ func TestNodePreviewEndpoint(t *testing.T) {
 		{name: "missing structural selector", method: http.MethodGet, path: "/api/v1/nodes/preview?ref=specs%2F100-demo%2Fspec.md%23struct%3Amissing", status: http.StatusNotFound},
 		{name: "missing ref", method: http.MethodGet, path: "/api/v1/nodes/preview", status: http.StatusBadRequest},
 		{name: "unresolved ref", method: http.MethodGet, path: "/api/v1/nodes/preview?ref=missing%2Fnote.md", status: http.StatusNotFound},
+		{name: "root path beside a file of the same name", method: http.MethodGet, path: "/api/v1/nodes/preview?ref=CONTEXT.md", status: http.StatusOK, wantSummary: "Root context", wantRef: "CONTEXT.md"},
+		{name: "fragment on a root path beside a file of the same name", method: http.MethodGet, path: "/api/v1/nodes/preview?ref=CONTEXT.md%23Terms", status: http.StatusOK, fragmentResolved: boolPointer(true), wantFragment: &NodePreviewFragment{Kind: "heading", Text: "Terms"}, wantSummary: "Root context"},
+		{name: "bare name with two matches", method: http.MethodGet, path: "/api/v1/nodes/preview?ref=CONTEXT", status: http.StatusNotFound},
+		{name: "wikilink with two matches", method: http.MethodGet, path: "/api/v1/nodes/preview?ref=%5B%5BCONTEXT.md%5D%5D", status: http.StatusNotFound},
+		{name: "relative path beside a root file of the same name", method: http.MethodGet, path: "/api/v1/nodes/preview?ref=.%2FCONTEXT.md&from=notes%2Fplain.md", status: http.StatusNotFound},
 		{name: "wrong method", method: http.MethodPut, path: "/api/v1/nodes/preview?ref=notes%2Fplain.md", status: http.StatusMethodNotAllowed},
 	}
 

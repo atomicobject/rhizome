@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- When a file or folder cannot be read, the error names its path in the vault instead of its full path on disk.
+- The notes listed for a code file keep the same order each time you open it.
+- Note previews leave out nested frontmatter values, as the note pane does. Before, they showed raw text such as `map[name:Ann]`. A date without a time in an untyped note now shows as a date.
+- Hovering a link to a root note, such as `CONTEXT.md`, shows its preview even when another folder has a note with the same file name. A link by bare name, such as `[[CONTEXT]]`, still has no preview while two notes match.
 - Links from code comments to notes report the right line after a multi-line string. Before, an escaped line break or a quoted value spanning lines shifted every later link in the file upwards, so opening one landed on the wrong line. Python files with Windows line endings also keep a comment that follows such a string. Existing indexes correct their stored lines once on upgrade, without sending text to an embedding provider.
 - Queries return every field they ask for inside `ref`, `locator`, and other built-in objects. Before, an aliased field such as `structuralFingerprint: structural` was missing with no error, so custom views that selected it lost their check for conflicting edits when saving. Repeating a field, or asking for it in two fragments, now combines the requested fields instead of dropping some.
 - Typed queries and grouped counts warn when a note's frontmatter does not parse and its records could be missing from the result. The `malformed_source` warning names the notes. Before, a filtered query left them out and still reported a complete read.

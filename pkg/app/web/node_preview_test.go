@@ -90,6 +90,35 @@ func TestBuildNodePreview(t *testing.T) {
 			},
 		},
 		{
+			name: "nested frontmatter values are left out",
+			build: func() (noderead.NodeRecord, *ontoschema.NoteType, map[string]NodePreviewValue) {
+				fields := []*ontoschema.Field{
+					{Name: "owner", Kind: ontoschema.FieldKindScalar, TypeName: "String", Source: "owner"},
+					{Name: "parts", Kind: ontoschema.FieldKindScalar, TypeName: "String", Source: "parts", List: true},
+					{Name: "status", Kind: ontoschema.FieldKindScalar, TypeName: "String", Source: "status"},
+				}
+				return noderead.NodeRecord{Title: "Nested", Frontmatter: map[string]any{
+					"owner": map[string]any{"name": "Ada"}, "parts": []any{map[string]any{"n": 1}}, "status": "active",
+				}}, &ontoschema.NoteType{Name: "Doc", Fields: fields}, nil
+			},
+			check: func(t *testing.T, preview NodePreview) {
+				require.Equal(t, []string{"status"}, previewFieldNames(preview.Fields))
+			},
+		},
+		{
+			name: "untyped nested frontmatter values are left out",
+			build: func() (noderead.NodeRecord, *ontoschema.NoteType, map[string]NodePreviewValue) {
+				return noderead.NodeRecord{Title: "Nested", Frontmatter: map[string]any{
+					"date": date, "external_id": uint64(1 << 63), "owner": map[string]any{"name": "Ada"}, "pairs": []any{[]any{"a", "b"}}, "tags": []any{"one", "two"},
+				}}, nil, nil
+			},
+			check: func(t *testing.T, preview NodePreview) {
+				require.Equal(t, []string{"date", "external_id", "tags"}, previewFieldNames(preview.Fields))
+				require.Equal(t, []string{"2026-06-12"}, previewValueTexts(preview.Fields[0]))
+				require.Equal(t, []string{"9223372036854775808"}, previewValueTexts(preview.Fields[1]))
+			},
+		},
+		{
 			name: "caps summary values and fields",
 			build: func() (noderead.NodeRecord, *ontoschema.NoteType, map[string]NodePreviewValue) {
 				fields := []*ontoschema.Field{{Name: "summary", Kind: ontoschema.FieldKindScalar, TypeName: "String", Source: "summary"}}

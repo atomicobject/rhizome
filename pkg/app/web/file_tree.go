@@ -25,7 +25,7 @@ func (s *Server) listTree(ctx context.Context, rel string, limit int) (TreeRespo
 	rel = readPath.rel
 	info, err := os.Stat(readPath.abs)
 	if err != nil {
-		return TreeResponse{}, err
+		return TreeResponse{}, vaultReadError(rel, err)
 	}
 	if !info.IsDir() {
 		return TreeResponse{}, errors.New("path is not a directory")
@@ -38,7 +38,7 @@ func (s *Server) listTree(ctx context.Context, rel string, limit int) (TreeRespo
 
 	entries, err := os.ReadDir(readPath.abs)
 	if err != nil {
-		return TreeResponse{}, err
+		return TreeResponse{}, vaultReadError(rel, err)
 	}
 	out := TreeResponse{Path: rel}
 	// Each entry is still resolved and confined fresh in treeEntry; the cache
