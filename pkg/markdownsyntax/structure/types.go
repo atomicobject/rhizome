@@ -18,8 +18,15 @@ func (r ByteRange) Len() int {
 	}
 	return r.End - r.Start
 }
-func (r ByteRange) Valid(n int) bool      { return r.Start >= 0 && r.End >= r.Start && r.End <= n }
-func (r ByteRange) shift(n int) ByteRange { return ByteRange{Start: r.Start + n, End: r.End + n} }
+func (r ByteRange) Valid(n int) bool { return r.Start >= 0 && r.End >= r.Start && r.End <= n }
+
+// shift keeps an empty range at zero, which stands for no range.
+func (r ByteRange) shift(n int) ByteRange {
+	if r.Len() == 0 {
+		return ByteRange{}
+	}
+	return ByteRange{Start: r.Start + n, End: r.End + n}
+}
 
 type InlineFieldSpan struct {
 	Key, Value                                  string
