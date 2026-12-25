@@ -158,3 +158,54 @@ throw Error("expected rejection");`))
 		})
 	}
 }
+
+func TestCommitWriteDeadlineKeepsKnownDecision(t *testing.T) {
+	requireNode(t)
+	for _, tc := range []struct {
+		name     string
+		outcome  *CallOutcome
+		decision string
+	}{
+		{"successful write", &CallOutcome{OK: true}, "committed"},
+		{"no completion", nil, "uncertain"},
+		{"preview", &CallOutcome{OK: true, Payload: map[string]any{"dryRun": true}}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			encoded, err := json.Marshal(tc.outcome)
+			require.NoError(t, err)
+			fake := writeExecuteServer(t, `
+const data = {code:"deadline_exceeded", mayHaveExecuted:true, outcome:`+string(encoded)+`};
+process.stdout.write(JSON.stringify({jsonrpc:"2.0",id:frame.id,error:{code:-32000,message:"late",data}})+"\n");`)
+			result, err := Execute(t.Context(), executeOptions(t, fake, `
+await rzm.currentUser({action:"set",personTitleOrRef:"Sample"}).catch(() => {});
+await rzm.view({action:"eject",id:"demo/active"}).catch(() => {});
+return "caught";`))
+			require.NoError(t, err)
+			require.True(t, result.OK, "%+v", result.Error)
+			ev, ok := extractOutcomeEvidence(t, result.Diagnostics)
+			require.True(t, ok)
+			for _, op := range []string{"current_user", "view"} {
+				failure, found := findEvent(ev.Events, op, "failure")
+				require.True(t, found)
+				require.Equal(t, "deadline_exceeded", failure["code"])
+				mutation, found := findEvent(ev.Events, op, "mutation")
+				require.Equal(t, tc.decision != "", found, "%v", ev.Events)
+				if found {
+					require.Equal(t, tc.decision, mutation["decision"], op)
+				}
+			}
+		})
+		t.Run(tc.name+" on host", func(t *testing.T) {
+			recorder := newExecutionOutcomeRecorder()
+			recorder.finishCall("1", "current_user", writeModeCommit, true, tc.outcome, nil, context.DeadlineExceeded)
+			ev, _ := recorder.snapshot(true)
+			if tc.decision == "" {
+				require.Nil(t, ev)
+				return
+			}
+			require.NotNil(t, ev)
+			require.Len(t, ev.Events, 1)
+			require.Equal(t, tc.decision, ev.Events[0].Decision)
+		})
+	}
+}
