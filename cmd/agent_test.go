@@ -1230,6 +1230,40 @@ func TestPlannedLiveFallbackActionsDoNotCreateMetadataStore(t *testing.T) {
 	}
 }
 
+func TestAgentInventoriesReadIndexedNotesWithinMatch(t *testing.T) {
+	vault := setupAgentTestVault(t, map[string]string{
+		"Alpha.md": "---\ntags: [shared, team0]\n---\n",
+		"Beta.md":  "---\ntags: [shared, team1]\n---\n",
+	})
+	ctx := vaultconfig.WithEnv(context.Background(), vault.env)
+	_, stderr, err := runRootCLI(t, ctx, []string{"index", "--in-process", "--vault", vault.name})
+	require.NoError(t, err, stderr)
+
+	for _, tc := range []struct {
+		match    string
+		tags     string
+		noteTags string
+	}{
+		{tags: `[{"name":"shared","individualCount":2,"aggregateCount":2},{"name":"team0","individualCount":1,"aggregateCount":1},{"name":"team1","individualCount":1,"aggregateCount":1}]`, noteTags: `"noteCount":2`},
+		{match: "tag:team0", tags: `[{"name":"shared","individualCount":1,"aggregateCount":1},{"name":"team0","individualCount":1,"aggregateCount":1}]`, noteTags: `"noteCount":1`},
+		{match: "tag:absent", tags: `[]`, noteTags: `{"properties":[]}`},
+	} {
+		t.Run("match "+tc.match, func(t *testing.T) {
+			run := func(command string) string {
+				args := []string{"agent", command, "--vault", vault.name}
+				if tc.match != "" {
+					args = append(args, "--match", tc.match)
+				}
+				stdout, stderr, err := runRootCLI(t, ctx, args)
+				require.NoError(t, err, stderr)
+				return stdout
+			}
+			require.JSONEq(t, `{"tags":`+tc.tags+`}`, run("list-tags"))
+			require.Contains(t, run("list-properties"), tc.noteTags)
+		})
+	}
+}
+
 func TestPlannedReadOnlyActionsDoNotMutateSQLite(t *testing.T) {
 	rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
 	indexCmd, _, _ := rootCmd.Find([]string{"index"})

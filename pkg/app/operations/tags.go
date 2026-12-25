@@ -17,7 +17,7 @@ type TagSummary struct {
 
 // TagsOptions allows restricting the scan to a subset of notes.
 type TagsOptions struct {
-	Notes []string // optional subset of note paths to analyze; if empty, scans all notes
+	Notes []string // note paths to analyze; nil means all notes, empty means no notes
 }
 
 // tagNode represents a node in the tag hierarchy tree
@@ -36,7 +36,7 @@ func Tags(vault repoconfig.VaultManager, note obsidian.NoteReader, opts ...TagsO
 	}
 
 	facts := NoteFactsFromReader(note)
-	hasSubset := len(opts) > 0 && len(opts[0].Notes) > 0
+	hasSubset := len(opts) > 0 && opts[0].Notes != nil
 
 	individualCount := make(map[string]int)
 	aggregateCount := make(map[string]int)
