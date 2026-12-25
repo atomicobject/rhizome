@@ -156,7 +156,7 @@ See [[Intel Spine - Current State]] for authoritative per-table ownership.
 
 ## Invariants / rules of thumb
 
-- **One DB, separable rebuilds.** Semantic-only rebuild drops `emb_*`; code-only rebuild drops `code_*` + their vec mirrors; the `intel_*` spine is derived and reindexed; embedding caches are preserved when provider/model/dims still match.
+- **One DB, separable rebuilds.** Semantic-only rebuild drops `emb_*`; code-only rebuild drops `code_*` + their vec mirrors; the `intel_*` spine is derived and reindexed; embedding caches are preserved when provider/model/dims still match, including by `rzm index --rebuild`.
 - **One writer lane.** SQLite WAL allows many readers but one writer commit; under `serve` all three stores share one mutex via `SetWriteMu`. Prefer per-open `_txlock` over runtime mutation; batch writes into larger transactions.
 - **vec mirrors follow, never lead.** Treat `embedding BLOB` rows as source of truth and `*_vec_d{N}` as trigger-maintained sidecars; never write the vec table directly.
 - **Root-relative, slash-normalized paths.** Persisted paths survive directory moves; do not store absolute or escaped paths (see repo path-normalization rules).

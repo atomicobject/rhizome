@@ -8,7 +8,7 @@ rzm index --status
 
 For slow or failed indexing, read `rzm diagnostics index --last --json` before rerunning it. `references/diagnostics.md` explains the retained timings, fallback reasons, history, and evidence gaps. This offline read works even when the index or runtime is unavailable.
 
-Normal `rzm index` refreshes configured notes, code, and enabled embeddings based on content freshness. Reserve `--rebuild` for index-format/config changes, corrupt state, or persistently stale matches after a normal sync; it is more expensive than an incremental update.
+Normal `rzm index` refreshes configured notes, code, and enabled embeddings based on content freshness. Reserve `--rebuild` for index-format/config changes, corrupt state, or persistently stale matches after a normal sync; it is slower than an incremental update. It keeps the embeddings already paid for, so unchanged text is not sent to the provider again, and it prints how many it kept. Add `--discard-embeddings` only when the vectors themselves are wrong, for example after a local model changed under the same name: every text is then embedded and paid for again.
 
 ## The vault runtime
 

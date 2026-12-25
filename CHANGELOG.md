@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- `rzm index --rebuild` keeps the embeddings you already paid for, so unchanged text is no longer sent to the provider again. It prints how many it kept, and still works when the old index is damaged or unreadable. Add `--discard-embeddings` to pay for every embedding again. Recovering an index from an old version of Rhizome keeps them too.
 - Rhizome Desktop on Linux adds a system tray icon that keeps scheduled tasks running in the background when you close windows or press Quit, with **Quit Completely**, **Launch at login**, and **System tray** settings matching macOS. Its application menu also drops the macOS-style app submenu in favor of standard Linux **File**, **Edit**, **View**, **Go**, **Window**, and **Help** menus.
 
 ## [v0.62.0] - 2026-12-24

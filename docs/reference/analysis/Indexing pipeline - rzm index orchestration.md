@@ -26,7 +26,7 @@ status: active
 - ancestor/context or primary-chunk format changes expand affected ontology owners explicitly; schema/format rebuilds may force full sync
 - scope-config hash changes invalidate discovery caches automatically
 - explicit `--rebuild` clobbers the unified DB and WAL/SHM sidecars before recreating every domain; mode-scoped rebuilds are retired
-- incremental indexing reuses compatible embeddings; explicit full rebuilds discard the derived database and its caches
+- incremental indexing and `--rebuild` both reuse embeddings of unchanged text; `--rebuild` copies the paid vectors into the new database and derives everything else again, and only `--discard-embeddings` drops them
 - `--timings` should keep planning/rendering, provider embedding, writeback, prune, graph, and maintenance phases distinct
 - index lock acquisition happens before competing batch/background indexers write shared state
 
