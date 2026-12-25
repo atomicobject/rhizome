@@ -154,7 +154,7 @@ return r.payload.data.nodes.items.filter(x=>x.node).length
 	require.NotContains(t, before, "Restriction")
 	write(".rhizome/ontology/restriction.graphql", `
 type Restriction @node(paths:["legal/*.md"]) {
-  blocks: [ShippingRelease!] @link(source:"blocks")
+  blocks: [Note!] @link(source:"blocks")
 }`)
 	write("legal/hold.md", "---\ntype: Restriction\nblocks: [\"approvals/release.md\"]\n---\n# Hold\n")
 	run("index")
@@ -162,4 +162,15 @@ type Restriction @node(paths:["legal/*.md"]) {
 	require.Contains(t, afterChange, `"targetType":"Restriction"`, afterChange)
 	require.Contains(t, afterChange, "legal/hold.md")
 	require.Contains(t, afterChange, `"skipped":0`)
+
+	// The new link targets any note. A teammate starting from the concrete
+	// release type must be able to discover the route seen in the live graph.
+	routes := run("agent", "code", "execute", "--inline", "--code", `
+const schema = await rzm.ontologyQuerySchema({map:true, type:"ShippingRelease"})
+return schema.payload.map.types[0].inbound
+  .filter(r => r.source === "Restriction").map(r => r.viaField)
+`)
+	var discovery struct{ Result []string }
+	require.NoError(t, json.Unmarshal([]byte(routes), &discovery))
+	require.Equal(t, []string{"blocks"}, discovery.Result, routes)
 }
