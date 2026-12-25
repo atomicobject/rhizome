@@ -434,6 +434,24 @@ func TestAgentCodeExecuteTableCLIAndSpillBehavior(t *testing.T) {
 		require.EqualValues(t, 60, omissions["count"])
 	})
 
+	t.Run("table-preserves-metadata-mismatch-on-spill", func(t *testing.T) {
+		script := `
+			return Array.from({length: 60}, (_, i) => ({
+				path: "notes/file-" + i + ".md",
+				metadataStatus: i === 1 ? "differs_from_live" : "matches_live",
+				optionGroup: "Kite",
+				status: "active"
+			}));
+		`
+		stdout, stderr, err := runRootCLI(t, ctx, []string{"agent", "code", "execute", "--vault", vault.name, "--table", "--max-stdout-bytes", "1500", "--code", script})
+		require.NoError(t, err, stderr)
+		envelope := decodeSpillEnvelope(t, []byte(stdout))
+		omissions, ok := envelope.Preserved["fileOmissions"].(map[string]any)
+		require.True(t, ok, "metadata mismatch must survive a table spill")
+		require.EqualValues(t, 1, omissions["count"])
+		require.Contains(t, omissions["items"], map[string]any{"at": "$[1]", "metadataStatus": "differs_from_live", "path": "notes/file-1.md"})
+	})
+
 	t.Run("table-preserves-failures-and-ineligible-envelopes", func(t *testing.T) {
 		stdout, _, err := runRootCLI(t, ctx, []string{"agent", "code", "execute", "--vault", vault.name, "--table", "--code", `console.log("before-throw"); throw new Error("script failed");`})
 		require.Error(t, err)

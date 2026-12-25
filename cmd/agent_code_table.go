@@ -99,15 +99,20 @@ func (t *agentCodeTable) readRow(dec *json.Decoder) bool {
 	return true
 }
 
-// preservesSpillOmission declines table encoding when a row carries an rzm.files
-// omission marker so buildSpillEnvelope's omissionScan still surfaces fileOmissions.
+// Keep the named cells that omissionScan needs for the spill summary.
 func preservesSpillOmission(key string, rawVal []byte) bool {
-	if key == "contentOmittedReason" {
-		if len(rawVal) < 2 || rawVal[0] != '"' {
+	switch key {
+	case "contentOmittedReason", "metadataStatus":
+		var value string
+		if json.Unmarshal(rawVal, &value) != nil {
 			return false
 		}
-		var reason string
-		return json.Unmarshal(rawVal, &reason) == nil && reason != ""
+		if key == "metadataStatus" {
+			return value == "differs_from_live"
+		}
+		return value != ""
+	case "contentTruncated":
+		return bytes.Equal(rawVal, []byte("true"))
 	}
-	return key == "contentTruncated" && bytes.Equal(rawVal, []byte("true"))
+	return false
 }
