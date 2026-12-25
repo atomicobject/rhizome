@@ -1,7 +1,7 @@
 ---
 summary: "Design constraints, invariants, and review checklist for the noderead/readmodel typed read seam: request-scoped Scope batching, hydration profiles, edit-session read overlays, graph assembly, and consumer caching."
 reference-kind: guide
-last-verified: 2026-12-20
+last-verified: 2026-12-25
 code-paths:
   - pkg/ontology/noderead
   - pkg/ontology/readmodel
