@@ -162,17 +162,17 @@ type pendingRelationValue struct {
 	value     string
 }
 
-// resolveRawRelationValues reads the link values of records that carry no
-// indexed field rows, such as note roots. Values the index still holds, by
-// field name and text, take its target in one batched read; staged, unindexed,
-// or changed values resolve, sharing one Resolve unless their meaning depends
-// on the note that authors them.
+// resolveRawRelationValues reads the link values of records whose indexed rows
+// hold none, such as note roots, which carry rows for nested fields only.
+// Values the index still holds, by field name and text, take its target in one
+// batched read; staged, unindexed, or changed values resolve, sharing one
+// Resolve unless their meaning depends on the note that authors them.
 func resolveRawRelationValues(ctx context.Context, scope *noderead.Scope, schema *ontoschema.Schema, records []noderead.NodeRecord) (map[string]map[string][]TableRelationValue, error) {
 	result := map[string]map[string][]TableRelationValue{}
 	var pending []pendingRelationValue
 	var raw []noderead.NodeRecord
 	for _, record := range records {
-		if len(record.FieldValues) > 0 || schema == nil {
+		if schema == nil || len(relationValuesForRecord(schema, record)) > 0 {
 			continue
 		}
 		noteType := schema.Types[record.TypeName]

@@ -280,6 +280,30 @@ evidence:[Assertion!] @field(path:"evidence") @references(to:["Assertion"],targe
 	}
 }
 
+// A target keyed by title is matched by the title it writes, not the one shown,
+// whether it is reprojected or read as published.
+func TestRecordBindingMatchesTheWrittenTitle(t *testing.T) {
+	f := newRecordInvalidationFixture(t, `type Host @node(default:true){status:String}
+type Assertion @node(matches:["evidence"]){title:String headline:String @display(role:TITLE)}
+type Row @node(locator:EMBEDDED) @source(shape:RECORD,paths:["model/*.yaml"],select:"rows",key:{field:"id"},title:["id"],space:"test",logicalKind:"row"){
+id:ID @field(path:"id")
+evidence:[Assertion!] @field(path:"evidence") @references(to:["Assertion"],targetKey:["title"],mode:TOLERANT,values:ELEMENTS,edge:{name:"evidenced-by"})
+}`, map[string]string{
+		"model/a.yaml":    "rows: [{id: A, evidence: [Written, Heading]}]\n",
+		"evidence/one.md": "---\ntitle: Written\nheadline: Shown\n---\n",
+		"evidence/two.md": "# Heading\n",
+	})
+	want := []string{"model/a.yaml -> evidence/one.md"}
+	require.Equal(t, want, f.edges(t, "evidenced-by", "model/a.yaml"))
+	f.write(t, "model/a.yaml", "rows: [{id: A, evidence: [Written, Heading, Shown]}]\n")
+	f.sync(t, []string{"model/a.yaml"}, nil)
+	require.Equal(t, want, f.edges(t, "evidenced-by", "model/a.yaml"))
+	assertStructuredPublicationConverges(t, f.indexer, f.vault, f.store)
+	// An edit that keeps the written title leaves the hosts alone.
+	f.write(t, "evidence/two.md", "# Heading\n\nEdited.\n")
+	require.Equal(t, 1, f.sync(t, []string{"evidence/two.md"}, nil).Assessed)
+}
+
 // A present but empty key field offers no lookup entry, published or not.
 func TestRecordBindingIgnoresEmptyTargetKeys(t *testing.T) {
 	f := newRecordInvalidationFixture(t, `type Host @node(default:true){status:String}

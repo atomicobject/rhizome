@@ -200,6 +200,28 @@ func TestStagedNoteLinkEditResolvesNewTarget(t *testing.T) {
 	requireRelationTarget(t, byPath["ideas/idea-001.md"], "category", "opportunities/opp-03.md", "Opportunity 03")
 }
 
+// A note root carries indexed rows for its nested fields. They must not hide its
+// links.
+func TestNoteLinksResolveBesideNestedFields(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeSourceFixture(t, root, ".rhizome/ontology/schema.graphql", `type Person @node(paths: ["people/*.md"]) { role: String }
+type Report @node(paths: ["reports/*.md"]) {
+  title: String @field(path: "meta.title")
+  author: Person @link
+}`)
+	writeSourceFixture(t, root, "people/ada.md", "# Ada\n")
+	writeSourceFixture(t, root, "reports/a.md", "---\nauthor: \"[[people/ada]]\"\n---\n# Heading\n")
+	writeSourceFixture(t, root, "reports/b.md", "---\nauthor: \"[[people/ada]]\"\nmeta:\n  title: Nested\n---\n")
+	service, _ := indexTypeViewsFixture(t, root)
+	response, err := service.Execute(context.Background(), viewconfig.GeneratedTypeID("Report"), ExecuteRequest{})
+	require.NoError(t, err)
+	require.Len(t, response.Rows, 2)
+	for _, row := range response.Rows {
+		requireRelationTarget(t, row, "author", "people/ada.md", "Ada")
+	}
+}
+
 func requireRelationTarget(t *testing.T, row TableRow, field, path, title string) {
 	t.Helper()
 	values := row.RelationValues[field]

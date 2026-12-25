@@ -3,6 +3,7 @@ package ontology
 import (
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
@@ -21,8 +22,10 @@ func TestLinkDependencyKeyFindsEveryNoteThatChangesTheTarget(t *testing.T) {
 	}
 	changed := 0
 	for range 60000 {
-		target := pick("", "./", "../", "/", "p/", "q/", "../p/", "p/q/", `p\`) + pick("a", "A", "b", "a%20b", "v1.2", "a.html", "nick", "C%23", "C%20%231", "%231", "a.md%232", "x/y%23z") + pick("", ".md", ".html", ".htm", "#Role")
+		target := pick("", "./", "../", "/", "p/", "q/", "../p/", "p/q/", `p\`) + pick("a", "A", "b", "a%20b", "v1.2", "a.html", "nick", "C%23", "C%20%231", "%231", "a.md%232", "x/y%23z", "%20") + pick("", ".md", ".html", ".htm", "#Role")
 		raw := "[Ada](" + target + pick("", ` "Ada"`) + ")"
+		key := readmodel.LinkDependencyKey(raw)
+		require.Equal(t, strings.TrimSpace(key), key, raw) // the store drops a blank key
 		from := pick("n.md", "p/n.md", "p/q/n.md")
 		before := []string{from}
 		for range random.IntN(4) {
@@ -44,7 +47,7 @@ func TestLinkDependencyKeyFindsEveryNoteThatChangesTheTarget(t *testing.T) {
 			continue
 		}
 		changed++
-		require.Contains(t, ontologyDependencyTargetInputNorms([]string{added}, aliases), readmodel.LinkDependencyKey(raw), "%s from %s, adding %s to %v", raw, from, added, before)
+		require.Contains(t, ontologyDependencyTargetInputNorms([]string{added}, aliases), key, "%s from %s, adding %s to %v", raw, from, added, before)
 	}
 	require.Greater(t, changed, 500)
 }

@@ -62,5 +62,5 @@ func fileNameDependencyKey(notePath string) string {
 	if ext := path.Ext(name); obsidian.IsDefaultNoteExtension(ext) {
 		name = strings.TrimSuffix(name, ext)
 	}
-	return name
+	return strings.TrimSpace(name)
 }
