@@ -84,6 +84,9 @@ func TestMoveNotesKeepsLinksOnTheirNotes(t *testing.T) {
 		{"attachment beside a note named after it", "a/Old.png", "a/New.png",
 			map[string]string{"a/Old.png": "p", "a/Old.png.md": "q", "B.md": "![x](a/Old.png) ![[a/Old.png]] [[a/Old.png.md]]"},
 			map[string]string{"B.md": "![x](a/New.png) ![[a/New.png]] [[a/Old.png.md]]"}, 2},
+		{"attachment with an encoded dot", "assets/Old.png", "assets/New.png",
+			map[string]string{"assets/Old.png": "p", "docs/Old.png.md": "q", "B.md": "[x](Old%2Epng)"},
+			map[string]string{"B.md": "[x](New.png)"}, 1},
 		{"attachment named without its folder", "a/Old.png", "a/New.png",
 			map[string]string{"a/Old.png": "p", "Old.png.md": "q", "b/Old.png.md": "r", "B.md": "![[Old.png]] ![x](Old.png)"},
 			map[string]string{"B.md": "![[New.png]] ![x](New.png)"}, 2},
@@ -98,7 +101,13 @@ func TestMoveNotesKeepsLinksOnTheirNotes(t *testing.T) {
 			map[string]string{"work/B.md": "![[c.png]]"}, 0},
 		{"relative wikilink", "a/Old.png", "a/New.png",
 			map[string]string{"a/Old.png": "p", "Old.png": "q", "a/B.md": "![[./Old.png]]"},
-			map[string]string{"a/B.md": "![[New.png]]"}, 1},
+			map[string]string{"a/B.md": "![[./New.png]]"}, 1},
+		{"relative wikilink to a note that changes folder", "a/Old.md", "b/Old.md",
+			map[string]string{"a/Old.md": "o", "a/B.md": "[[./Old]] [[./Old.md#h|x]]"},
+			map[string]string{"a/B.md": "[[../b/Old]] [[../b/Old.md#h|x]]"}, 2},
+		{"folder with the note's name, spelled as a folder", "docs/Old.md", "docs/New.md",
+			map[string]string{"docs/Old.md": "o", "docs/Old/README.md": "r", "b/B.md": "[x](../docs/Old/) [y](../docs/Old.md)"},
+			map[string]string{"b/B.md": "[x](../docs/Old/) [y](../docs/New.md)"}, 1},
 		{"encoded slash", "a/Old.md", "a/New.md",
 			map[string]string{"a/Old.md": "o", "x/a/Old.md": "xo", "B.md": "[x](a%2FOld)", ".rhizome/ignore": "/a/Old.md\n"},
 			map[string]string{"B.md": "[x](a/New)"}, 1},
@@ -169,6 +178,22 @@ func TestMoveNotesFindsLinksWhenTheRequestSpellsAnotherCase(t *testing.T) {
 	require.Equal(t, "[[Old]] [[Old]] [x](Old.md)", after["B.md"])
 }
 
+// macOS opens a file whichever way its accents are spelled.
+func TestMoveNotesFindsAFileByEitherAccentSpelling(t *testing.T) {
+	t.Parallel()
+	const onDisk, typed = "files/Re\u0301sume\u0301.pdf", "files/R\u00e9sum\u00e9.pdf"
+	probe := t.TempDir()
+	seedMoveEndpoint(t, probe, onDisk, "p")
+	if _, err := os.Stat(filepath.Join(probe, typed)); err != nil {
+		t.Skip("this filesystem keeps the two spellings apart")
+	}
+	after, summary, err := moveInLinkVault(t, map[string]string{onDisk: "p", "B.md": "![[" + path.Base(typed) + "]] [x](" + typed + ") [y](" + onDisk + ")"}, false,
+		actions.MoveRequest{Source: typed, Target: "files/New.pdf"})
+	require.NoError(t, err)
+	require.Equal(t, 3, summary.TotalLinkUpdates)
+	require.Equal(t, "![[New.pdf]] [x](files/New.pdf) [y](files/New.pdf)", after["B.md"])
+}
+
 const ignoredFolder = "ignored/"
 
 type reachedLink struct {
@@ -220,6 +245,8 @@ func reachedLinks(t *testing.T, files map[string]string, note string) []reachedL
 			result.opens = literal
 		case files[literal+".md"] != "" && strings.Contains(written, "/"):
 			result.opens = literal + ".md"
+		case !markdown && (strings.HasPrefix(written, "./") || strings.HasPrefix(written, "../")):
+			result.opens = "" // the graph matches by name, but Obsidian opens nothing
 		case found && path.Base(file) == path.Base(written) && path.Ext(file) != ".md":
 			result.opens = file
 		// The graph calls a name that several notes share ambiguous. Obsidian opens
@@ -282,7 +309,7 @@ func TestMoveNotesKeepsEveryResolvedLink(t *testing.T) {
 						lines = append(lines, "- "+pick([]string{
 							"[[" + name + at + "]]", "[[" + strings.TrimSuffix(to, ".md") + at + "|label]]", "![[" + to + "]]",
 							"[x](<" + angled + at + ">)", "[x](" + escaped + at + ")", `[x](` + escaped + ` "T")`, "[x](" + strings.TrimSuffix(escaped, ".md") + ")",
-							"[x](/" + strings.ReplaceAll(url.PathEscape(to), "%2F", "/") + ")", "[[Nick]]", "[[stale/" + name + "]]", "![[" + path.Base(to) + "]]", "![[./" + rel + "]]", "[[Missing]]", "`[[" + name + "]]`",
+							"[x](/" + strings.ReplaceAll(url.PathEscape(to), "%2F", "/") + ")", "[[Nick]]", "[[stale/" + name + "]]", "![[" + path.Base(to) + "]]", "![[./" + rel + "]]", "[[./" + strings.TrimSuffix(rel, ".md") + "]]", "[[Missing]]", "`[[" + name + "]]`",
 							"[![i](" + escaped + ")](" + escaped + ")",
 						}))
 					}

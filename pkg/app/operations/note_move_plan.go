@@ -147,6 +147,10 @@ func inspectMoveEndpoint(vaultPaths paths.VaultPaths, input string, source bool)
 		if err != nil {
 			return noteMoveEndpoint{}, err
 		}
+		// The request may spell case or accents differently from the disk.
+		if spelled, ok := vaultPaths.ExistingSpelling(sourceRel); ok {
+			sourceRel = spelled
+		}
 		canonicalRel = sourceRel.String()
 	}
 	return noteMoveEndpoint{rel: canonicalRel, abs: abs, info: info}, nil

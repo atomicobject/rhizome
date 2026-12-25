@@ -15,6 +15,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/atomicobject/rhizome/pkg/vault/ignore"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
+	"golang.org/x/text/unicode/norm"
 )
 
 // noteMoveLinks keeps links on their notes across a move. It resolves each link
@@ -40,6 +41,11 @@ type noteLinkVault struct {
 	stat func(rel string) (string, linkedEntry)
 }
 
+// fileKey identifies a vault file however a link or a request spells its accents.
+func fileKey(rel string) string {
+	return obsidian.NormalizeForComparison(norm.NFC.String(rel))
+}
+
 type linkedEntry int
 
 const (
@@ -50,13 +56,13 @@ const (
 
 func (p *noteNamespacePlanner) newNoteMoveLinks(vault paths.VaultPaths, plans []noteMovePlan, matcher *ignore.Matcher, capture func(string) (*noteNamespaceFile, error)) (*noteMoveLinks, error) {
 	links := &noteMoveLinks{moves: make(map[string]noteLinkMove)}
-	targets := make(map[string]bool)
+	targets := make(map[string]string)
 	for i, plan := range plans {
 		move := noteLinkMove{index: i, source: plan.source.rel, target: plan.target.rel}
 		for _, source := range append(plan.sourceAliases(), plan.source.rel) {
-			links.moves[obsidian.NormalizeForComparison(source)] = move
+			links.moves[fileKey(source)] = move
 		}
-		targets[obsidian.NormalizeForComparison(plan.target.rel)] = true
+		targets[fileKey(plan.target.rel)] = plan.target.rel
 	}
 
 	graphNotes, err := (&obsidian.Note{}).GetNotesList(p.definition)
@@ -67,11 +73,7 @@ func (p *noteNamespacePlanner) newNoteMoveLinks(vault paths.VaultPaths, plans []
 	links.before.notes = obsidian.BuildNotePathCacheWithAliases(graphNotes, aliases)
 	links.after.notes = links.before.notes.Clone()
 	for _, plan := range plans {
-		// The request may spell a note's case differently from the graph.
-		if note, ok := links.before.notes.ResolveExplicitPath(plan.source.rel); ok {
-			links.moves[obsidian.NormalizeForComparison(note)] = links.moves[obsidian.NormalizeForComparison(plan.source.rel)]
-			links.after.notes.Remove(note)
-		}
+		links.after.notes.Remove(plan.source.rel)
 		if plan.target.info != nil && !plan.caseOnly {
 			// An overwritten note takes its aliases with it.
 			if note, ok := links.before.notes.ResolveExplicitPath(plan.target.rel); ok {
@@ -111,11 +113,11 @@ func (p *noteNamespacePlanner) newNoteMoveLinks(vault paths.VaultPaths, plans []
 		return rel, linkedFile
 	}
 	links.after.stat = func(rel string) (string, linkedEntry) {
-		if targets[obsidian.NormalizeForComparison(rel)] {
-			return rel, linkedFile
+		if target := targets[fileKey(rel)]; target != "" {
+			return target, linkedFile
 		}
 		rel, kind := links.before.stat(rel)
-		if _, moved := links.moves[obsidian.NormalizeForComparison(rel)]; moved {
+		if _, moved := links.moves[fileKey(rel)]; moved {
 			return rel, linkedNothing
 		}
 		return rel, kind
@@ -148,7 +150,8 @@ func (v noteLinkVault) resolve(link obsidian.AuthoredLink, host string) (target 
 		fact.Resolution = noteformat.LinkResolutionRelativePath
 	}
 	target, inGraph = notemeta.ResolveProjectedLink(v.notes, host, nil, fact)
-	written, ext := authoredLinkPath(link), path.Ext(link.Path)
+	written := authoredLinkPath(link)
+	ext := path.Ext(written)
 	if written == "" || written == "/" {
 		return target, inGraph
 	}
@@ -171,8 +174,14 @@ func (v noteLinkVault) resolve(link obsidian.AuthoredLink, host string) (target 
 		case linkedFile:
 			return name, inGraph && name == target
 		case linkedFolder:
-			if folder == "" && link.Markdown {
-				folder = name // only a Markdown link opens a folder
+			if !link.Markdown {
+				continue // only a Markdown link opens a folder
+			}
+			if strings.HasSuffix(link.Path, "/") {
+				return name, false
+			}
+			if folder == "" {
+				folder = name
 			}
 		}
 	}
@@ -204,10 +213,14 @@ func namedLinkPaths(link obsidian.AuthoredLink, host, written string) []string {
 		return []string{written[1:]}
 	case link.Markdown:
 		return []string{path.Join(path.Dir(host), written), written}
-	case strings.HasPrefix(written, "./") || strings.HasPrefix(written, "../"):
+	case isRelativeWikilink(link):
 		return []string{path.Join(path.Dir(host), written)}
 	}
 	return []string{written}
+}
+
+func isRelativeWikilink(link obsidian.AuthoredLink) bool {
+	return !link.Markdown && (strings.HasPrefix(link.Path, "./") || strings.HasPrefix(link.Path, "../"))
 }
 
 func authoredLinkPath(link obsidian.AuthoredLink) string {
@@ -255,6 +268,9 @@ func linkStyles(link obsidian.AuthoredLink) []noteLinkStyle {
 	if link.Markdown {
 		return []noteLinkStyle{linkFromHost, linkFromVault, linkFromRoot, linkByName}
 	}
+	if isRelativeWikilink(link) {
+		return []noteLinkStyle{linkFromHost, linkFromVault, linkByName}
+	}
 	return []noteLinkStyle{linkFromVault, linkByName}
 }
 
@@ -263,7 +279,7 @@ func linkStyles(link obsidian.AuthoredLink) []noteLinkStyle {
 // that no spelling can keep.
 func (l *noteMoveLinks) rewrite(host noteNamespaceHost, results []MoveResult) string {
 	content := string(host.file.content)
-	hostMove, hostMoved := l.moves[obsidian.NormalizeForComparison(host.source)]
+	hostMove, hostMoved := l.moves[fileKey(host.source)]
 	rewritten, intact := obsidian.RewriteLinkPaths(content, func(link obsidian.AuthoredLink) (string, bool) {
 		if link.Path == "" {
 			return "", false // a fragment of the same note
@@ -272,7 +288,7 @@ func (l *noteMoveLinks) rewrite(host noteNamespaceHost, results []MoveResult) st
 		if target == "" {
 			return "", false
 		}
-		move, targetMoved := l.moves[obsidian.NormalizeForComparison(target)]
+		move, targetMoved := l.moves[fileKey(target)]
 		oldTargets, newTarget := []string{target}, target
 		if targetMoved {
 			oldTargets, newTarget = []string{move.source, target}, move.target
@@ -282,7 +298,7 @@ func (l *noteMoveLinks) rewrite(host noteNamespaceHost, results []MoveResult) st
 		reaches := func(link obsidian.AuthoredLink) bool {
 			reached, stillInGraph := l.after.resolve(link, host.final)
 			_, isNote := l.after.notes.NotePaths[newTarget]
-			return reached == newTarget && (stillInGraph || !inGraph || !isNote || link.Loose)
+			return fileKey(reached) == fileKey(newTarget) && (stillInGraph || !inGraph || !isNote || link.Loose)
 		}
 
 		if !targetMoved && !hostMoved {
@@ -304,6 +320,9 @@ func (l *noteMoveLinks) rewrite(host noteNamespaceHost, results []MoveResult) st
 			}
 			for _, form := range forms {
 				written := form.spell(newTarget, host.final)
+				if !link.Markdown && form.style == linkFromHost && !strings.HasPrefix(written, "../") {
+					written = "./" + written // without it, a wikilink path starts at the vault
+				}
 				if strings.HasSuffix(link.Path, "/") {
 					written += "/"
 				}
@@ -332,6 +351,9 @@ func (l *noteMoveLinks) rewrite(host noteNamespaceHost, results []MoveResult) st
 // of its target, such as an alias.
 func (l *noteMoveLinks) chooseForm(link obsidian.AuthoredLink, host noteNamespaceHost, oldTargets []string, newTarget string) (form noteLinkForm, keep bool) {
 	written := authoredLinkPath(link)
+	if isRelativeWikilink(link) {
+		written = path.Clean(written)
+	}
 	for _, target := range oldTargets {
 		for _, style := range linkStyles(link) {
 			for _, withExt := range []bool{true, false} {
