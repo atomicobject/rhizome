@@ -100,11 +100,15 @@ func resolveDiskNotePath(vaultPaths paths.VaultPaths, cfg obsidian.VaultDefiniti
 	if !admitted {
 		return "", false
 	}
-	abs, err := vaultPaths.AbsNotePath(rel)
-	if err != nil || abs == "" {
-		return "", false
+	// Opening the path follows its links as they are at that moment. Resolving
+	// them here first costs several lookups for every read, so do that only for a
+	// path the system cannot open, such as a longer chain of links than it follows.
+	abs := paths.AbsPath(filepath.Join(vaultPaths.Root(), filepath.FromSlash(rel.String())))
+	if _, err := os.Stat(abs.String()); err == nil {
+		return abs, true
 	}
-	return abs, true
+	resolved, err := vaultPaths.AbsNotePath(rel)
+	return resolved, err == nil && resolved != ""
 }
 
 func streamDiskAuthoredSourceIdentity(formats noteformat.Runtime, notePath string, abs paths.AbsPath, needModTime bool, state *identityStreamState) (authoredSourceIdentity, error) {

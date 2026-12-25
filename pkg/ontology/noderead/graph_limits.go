@@ -1,8 +1,13 @@
 package noderead
 
+import "slices"
+
 // limitGraph reserves requested endpoints, then admits relevant edges only
 // when both endpoints fit. This keeps every emitted edge endpoint-closed.
 func limitGraph(nodes map[string]GraphEndpoint, edges map[string]GraphReadEdge, sourceIDs map[string]struct{}, paths []string, nodeLimit, edgeLimit int) ([]GraphEndpoint, []GraphReadEdge) {
+	if nodeLimit <= 0 && edgeLimit <= 0 {
+		return allGraph(nodes, edges)
+	}
 	requested := make(map[string]struct{}, len(sourceIDs)+2*len(paths))
 	for id := range sourceIDs {
 		requested[id] = struct{}{}
@@ -49,6 +54,16 @@ func limitGraph(nodes map[string]GraphEndpoint, edges map[string]GraphReadEdge, 
 		retained[node.ID] = node
 	}
 	return sortedGraphEndpoints(retained, 0), selectedEdges
+}
+
+// allGraph is limitGraph without limits: every node, and each edge between two.
+func allGraph(nodes map[string]GraphEndpoint, edges map[string]GraphReadEdge) ([]GraphEndpoint, []GraphReadEdge) {
+	orderedEdges := sortedGraphEdges(edges, 0)
+	return sortedGraphEndpoints(nodes, 0), slices.DeleteFunc(orderedEdges, func(edge GraphReadEdge) bool {
+		_, sourceOK := nodes[edge.Source]
+		_, targetOK := nodes[edge.Target]
+		return !sourceOK || !targetOK
+	})
 }
 
 func graphEdgePriority(edge GraphReadEdge) int {

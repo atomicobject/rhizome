@@ -48,7 +48,7 @@ func (i Indexer) readProjectedEntry(vaultDef obsidian.VaultDefinition, noteMgr o
 
 // readNoteFile returns a note's content and modification time. A direct read or
 // stat that fails is repeated by the reader, which words the error. The stat
-// resolves the path again, because a link may have changed since the read.
+// follows the path again, because a link may have changed since the read.
 func readNoteFile(vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, resolveDisk func(string) (paths.AbsPath, bool), notePath string) (string, int64, error) {
 	content, err := readNoteContent(vaultDef, noteMgr, resolveDisk, notePath)
 	if err != nil {

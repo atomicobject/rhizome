@@ -2,6 +2,7 @@ package noderead
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -46,21 +47,24 @@ func (s *Scope) GraphFacts(ctx context.Context, req GraphFactsRequest) (GraphFac
 		return GraphFactsResult{}, err
 	}
 
+	nodes := make([]GraphEndpoint, 0, len(graph.Nodes))
 	nodesByID := make(map[string]GraphEndpoint, len(graph.Nodes))
 	for _, node := range graph.Nodes {
 		if !req.IncludeEmbedded && (node.Kind == GraphEndpointEmbedded || node.Kind == GraphEndpointSection) {
 			continue
 		}
+		nodes = append(nodes, node)
 		nodesByID[node.ID] = node
 	}
-
-	edgesByKey := make(map[string]GraphReadEdge, len(graph.Edges))
-	for _, edge := range graph.Edges {
-		if graphFactEdgeIncluded(edge, req) {
+	selectedEdges := slices.DeleteFunc(graph.Edges, func(edge GraphReadEdge) bool { return !graphFactEdgeIncluded(edge, req) })
+	// Graph sorted both already, so only a limit needs another selection.
+	if req.NodeLimit > 0 || req.EdgeLimit > 0 {
+		edgesByKey := make(map[string]GraphReadEdge, len(selectedEdges))
+		for _, edge := range selectedEdges {
 			edgesByKey[graphReadEdgeKey(edge)] = edge
 		}
+		nodes, selectedEdges = limitGraph(nodesByID, edgesByKey, graph.sourceIDs, req.Paths, req.NodeLimit, req.EdgeLimit)
 	}
-	nodes, selectedEdges := limitGraph(nodesByID, edgesByKey, graph.sourceIDs, req.Paths, req.NodeLimit, req.EdgeLimit)
 	facts := make([]GraphFactEdge, 0, len(selectedEdges))
 	for _, edge := range selectedEdges {
 		source, sourceOK := nodesByID[edge.Source]

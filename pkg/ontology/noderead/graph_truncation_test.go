@@ -140,3 +140,56 @@ func TestScopeGraphLimitsPreserveHeadingSourceWithBlockID(t *testing.T) {
 		})
 	}
 }
+
+// A limit nothing reaches takes the selecting path, so it checks the direct one.
+func TestScopeGraphWithoutLimitsMatchesAnUnreachedLimit(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := &graphTruncationStore{}
+	for i := range 40 {
+		src, dst := fmt.Sprintf("n%02d.md", i%13), fmt.Sprintf("n%02d.md", (i*7)%17)
+		store.typed = append(store.typed, readmodel.GraphTypedEdgeRow{SrcPath: src, DstPath: dst, RelationName: "related"})
+		store.docs = append(store.docs,
+			readmodel.GraphDocEdgeRow{SrcPath: src, DstPath: fmt.Sprintf("n%02d.md", (i*5)%19), SourceKind: "note", TargetKind: "note", Kind: "wikilink", Weight: 1},
+			readmodel.GraphDocEdgeRow{SrcPath: src, DstPath: fmt.Sprintf("c%d.go", i%3), SourceKind: "note", TargetKind: "code", Kind: "code_ref", Weight: i})
+	}
+	newScope := func() *Scope {
+		return NewService(obsidian.VaultDefinition{}, nil, store, nil).NewScope(ScopeOptions{})
+	}
+	const unreached = 10_000
+	for _, code := range []bool{false, true} {
+		profile := GraphProfileNotesOnly
+		if code {
+			profile = GraphProfileCodeAware
+		}
+		all, err := newScope().Graph(ctx, GraphRequest{Profile: profile, NodeLimit: -1, EdgeLimit: -1})
+		require.NoError(t, err)
+		require.NotEmpty(t, all.Edges)
+		limited, err := newScope().Graph(ctx, GraphRequest{Profile: profile, NodeLimit: unreached, EdgeLimit: unreached})
+		require.NoError(t, err)
+		require.Equal(t, limited.Nodes, all.Nodes)
+		require.Equal(t, limited.Edges, all.Edges)
+
+		for _, docLinks := range []bool{false, true} {
+			req := GraphFactsRequest{IncludeOntology: true, IncludeDocLinks: docLinks, IncludeCode: code, NodeLimit: -1, EdgeLimit: -1}
+			allFacts, err := newScope().GraphFacts(ctx, req)
+			require.NoError(t, err)
+			require.NotEmpty(t, allFacts.Edges)
+			req.NodeLimit, req.EdgeLimit = unreached, unreached
+			limitedFacts, err := newScope().GraphFacts(ctx, req)
+			require.NoError(t, err)
+			require.Equal(t, limitedFacts, allFacts)
+		}
+	}
+}
+
+func TestScopeGraphFactsReturnsEmptyListsAfterACachedGraph(t *testing.T) {
+	t.Parallel()
+	scope := NewService(obsidian.VaultDefinition{}, nil, &graphTruncationStore{}, nil).NewScope(ScopeOptions{})
+	_, err := scope.Graph(context.Background(), GraphRequest{Profile: GraphProfileNotesOnly, NodeLimit: -1, EdgeLimit: -1})
+	require.NoError(t, err)
+	facts, err := scope.GraphFacts(context.Background(), GraphFactsRequest{IncludeOntology: true, NodeLimit: -1, EdgeLimit: -1})
+	require.NoError(t, err)
+	require.NotNil(t, facts.Nodes)
+	require.NotNil(t, facts.Edges)
+}
