@@ -250,6 +250,9 @@ func sourceSpanTitleEdit(snapshot *DocumentSnapshot, span *MarkdownSourceSpan, v
 	if !span.ContentRange.Valid(len(snapshot.Content)) || span.ContentRange.Len() == 0 {
 		return contentEdit{}, fmt.Errorf("%w: invalid title range", errCollectionDrift)
 	}
+	if listItemOpensFence(snapshot.Content, span) {
+		return contentEdit{}, fmt.Errorf("%w: the item starts with a code block, so it has no title line to edit", errUnsupportedTarget)
+	}
 	lineEnd := span.ContentRange.End
 	if nextLine := strings.IndexByte(snapshot.Content[span.ContentRange.Start:span.ContentRange.End], '\n'); nextLine >= 0 {
 		lineEnd = span.ContentRange.Start + nextLine

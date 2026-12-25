@@ -75,7 +75,7 @@ func rewritePackedInlinePropertyBlock(content string, lineStart int, blockID str
 			afterLine = lineEnd + 1
 		}
 		line := strings.TrimSpace(content[scan:lineEnd])
-		if scan > lineStart && (line == "" || strings.HasPrefix(line, "#") || markdownsyntax.Contains(fenced, scan)) {
+		if scan > lineStart && (line == "" || strings.HasPrefix(line, "#") || markdownsyntax.Contains(fenced, lineEnd-1)) {
 			blockEnd = scan
 			break
 		}

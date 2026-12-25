@@ -114,6 +114,12 @@ func TestEditSession_ListItemInlinePropertyStaysUnderItem(t *testing.T) {
 			value:    "done",
 		},
 		{
+			name:     "add after a fence on the marker line",
+			source:   "1. ```sh\n   one\n\n# comment\n   ```\n   Note #radar\n2. **Next** #radar\n",
+			expected: "1. ```sh\n   one\n\n# comment\n   ```\n   Note #radar\n   triage:: done\n2. **Next** #radar\n",
+			value:    "done",
+		},
+		{
 			name:     "add before an unclosed fence",
 			source:   "- **Simpler core** #radar\n  state:: Open.\n  ```sh\n  code\n\n## Next\n\nProse.\n",
 			expected: "- **Simpler core** #radar\n  state:: Open.\n  triage:: done\n  ```sh\n  code\n\n## Next\n\nProse.\n",
@@ -191,4 +197,25 @@ enum RadarTriage { done drop keep }
 			require.Equal(t, notePrefix+tc.expected, string(written))
 		})
 	}
+}
+
+// An item whose first line opens a code fence has no text there to edit, so an edit that
+// needs that line, or a place outside an unclosed fence, is refused rather than misplaced.
+func TestListItemStartingWithAFenceRefusesFirstLineEdits(t *testing.T) {
+	for _, content := range []string{"1. ```sh\n   one\n   ```\n   Note #radar\n", "1. ```sh\n   one\n"} {
+		snapshot, err := BuildDocumentSnapshot("note.md", content, time.Time{})
+		require.NoError(t, err)
+		require.Len(t, snapshot.SourceSpans, 1)
+		span := snapshot.SourceSpans[0]
+		_, err = sourceSpanTitleEdit(snapshot, span, "Renamed")
+		require.ErrorIs(t, err, errUnsupportedTarget)
+		projection := &NodeProjection{Ref: NodeRef{NotePath: "note.md", NodeID: span.ID, Kind: NodeKindEmbedded}}
+		_, _, err = EnsureBlockIDInSnapshot(snapshot, projection, "task")
+		require.ErrorIs(t, err, errUnsupportedTarget)
+	}
+	snapshot, err := BuildDocumentSnapshot("note.md", "1. ```sh\n   one\n", time.Time{})
+	require.NoError(t, err)
+	insertAt, _, ok := listItemInlineInsert(snapshot.Content, snapshot.SourceSpans[0])
+	require.True(t, ok)
+	require.Equal(t, -1, insertAt)
 }
