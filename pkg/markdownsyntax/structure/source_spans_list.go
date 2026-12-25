@@ -10,8 +10,7 @@ import (
 )
 
 type rawMarkdownItem struct {
-	lineIndex     int
-	segment       int // Top-level ATX headings end every open list.
+	segment       int // Headings before the item. A heading ends every open list.
 	parentIndex   int
 	indent        int
 	startByte     int
@@ -83,28 +82,20 @@ func assignListParents(items []rawMarkdownItem) {
 	}
 }
 
-func listItemEndByte(items []rawMarkdownItem, idx int, lines []string, lineOffsets []int, contentLen int) int {
+func listItemEndByte(items []rawMarkdownItem, idx int, headings []int, contentLen int) int {
 	item := items[idx]
-	end := contentLen
-	for next := idx + 1; next < len(items); next++ {
-		if items[next].indent <= item.indent {
-			end = items[next].startByte
+	for _, next := range items[idx+1:] {
+		if next.segment != item.segment {
 			break
 		}
-	}
-	for lineIdx := item.lineIndex + 1; lineIdx < len(lines); lineIdx++ {
-		lineStart := lineOffsets[lineIdx]
-		if lineStart <= item.startByte {
-			continue
-		}
-		if lineStart >= end {
-			break
-		}
-		if isTopLevelATXHeading(lines[lineIdx]) {
-			return lineStart
+		if next.indent <= item.indent {
+			return next.startByte
 		}
 	}
-	return end
+	if item.segment < len(headings) {
+		return headings[item.segment]
+	}
+	return contentLen
 }
 
 func listMarkerEnd(line string, pos int) (int, bool) {

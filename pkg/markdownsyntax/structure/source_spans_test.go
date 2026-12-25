@@ -29,7 +29,7 @@ ignored:
 - Plain follow-up #note-item
 `, "\n")
 
-	items := ParseMarkdownListSourceSpans("notes/meeting.md", content)
+	items := ParseMarkdownListSourceSpans("notes/meeting.md", content, nil)
 	require.Len(t, items, 4)
 
 	first := items[0]
@@ -74,7 +74,7 @@ ignored:
 }
 
 func TestParseMarkdownListSourceSpans_IgnoresInlineCodeIdentifierBlockIDExamples(t *testing.T) {
-	items := ParseMarkdownListSourceSpans("notes/spec.md", "- Prefer a metadata bullet such as `- id:: ^SPEC-0023-US1`.\n")
+	items := ParseMarkdownListSourceSpans("notes/spec.md", "- Prefer a metadata bullet such as `- id:: ^SPEC-0023-US1`.\n", nil)
 	require.Len(t, items, 1)
 	require.Empty(t, items[0].BlockID)
 	require.Empty(t, items[0].MalformedBlockID)
@@ -93,7 +93,7 @@ func TestParseMarkdownListSourceSpans_KeepsTopLevelSiblingAfterNestedDetail(t *t
 - Results stay compact and support continuation when truncated.
 `, "\n")
 
-	items := ParseMarkdownListSourceSpans("docs/specs/product/search.md", content)
+	items := ParseMarkdownListSourceSpans("docs/specs/product/search.md", content, nil)
 	require.Len(t, items, 4)
 	require.Equal(t, "Mixed result handles", items[0].Title)
 	require.Empty(t, items[0].ParentID)
@@ -106,8 +106,61 @@ func TestParseMarkdownListSourceSpans_KeepsTopLevelSiblingAfterNestedDetail(t *t
 
 func TestParseStartsNewListAfterHeading(t *testing.T) {
 	content := "- one\n\n## Next\n  - two\n"
-	spans := ParseMarkdownListSourceSpans("note.md", content)
+	spans := ParseMarkdownListSourceSpans("note.md", content, nil)
 	require.Len(t, spans, 2)
 	require.Empty(t, spans[1].ParentID)
 	require.NoError(t, noteformat.ValidateStructureFacts(Parse("note.md", content), len(content)))
+}
+
+func TestParseKeepsListItemsWithTheirAuthoredParent(t *testing.T) {
+	for _, tc := range []struct {
+		name, content string
+		want          []string // child < parent, in source order
+	}{
+		{"item owns its id field", "# A\n\n## Items\n\n- first id:: ^x\n- second\n",
+			[]string{"A < ", "Items < A", "first id:: < Items", "second < Items"}},
+		{"heading comment in a fence", "- [ ] parent\n  ```\n  # comment\n  ```\n  - [ ] child\n",
+			[]string{"parent < ", "child < parent"}},
+		{"duplicate block ids", "# A\n- a ^x\n  - b\n- c ^x\n\n## D\n^x\n\n- e\n",
+			[]string{"A < ", "a < A", "b < a", "c < A", "D < A", "e < D"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			facts := Parse("note.md", tc.content)
+			require.NoError(t, noteformat.ValidateStructureFacts(facts, len(tc.content)))
+			titles := map[noteformat.OwnerKey]string{}
+			var got []string
+			for _, owner := range facts.Owners[1:] {
+				titles[owner.Key] = owner.Title.Value
+				got = append(got, owner.Title.Value+" < "+titles[owner.Parent])
+			}
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestParseGivesAnIdentifierFieldOneOwner(t *testing.T) {
+	for content, want := range map[string]string{
+		"## Items\n- first id:: ^x\n":   "first id::",
+		"## Items\n- [ ] id:: ^x\n":     "id::",
+		"## Items\n- id:: ^x\n- text\n": "Items",
+		"## Items\nid:: ^x\n- text\n":   "Items",
+	} {
+		var got []string
+		for _, owner := range Parse("note.md", content).Owners {
+			for _, locator := range owner.Locators {
+				if locator.Kind == noteformat.FragmentTargetBlock {
+					require.Equal(t, "x", locator.Value)
+					got = append(got, owner.Title.Value)
+				}
+			}
+		}
+		require.Equal(t, []string{want}, got, content)
+	}
+}
+
+func TestParseKeepsFencedLinesInTheirListItem(t *testing.T) {
+	content := "- parent\n  ```sh\n  # comment\n  ```\n  after\n\n# Next\n"
+	items := ParseMarkdownListSourceSpans("note.md", content, nil)
+	require.Len(t, items, 1)
+	require.Equal(t, strings.TrimSuffix(content, "# Next\n"), items[0].Content)
 }

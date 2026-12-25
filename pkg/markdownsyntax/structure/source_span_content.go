@@ -135,7 +135,7 @@ func sourceSpanDetailLineIsInlineField(line string) bool {
 		return false
 	}
 	key := strings.TrimSpace(trimmed[:idx])
-	if key == "" || strings.Contains(key, " ") || !isInlineKeyLike(key) {
+	if !markdownsyntax.IsMetadataKey(key) {
 		return false
 	}
 	value := strings.TrimSpace(trimmed[idx+2:])

@@ -68,7 +68,8 @@ func EnumerateMarkdownTargets(content string) []MarkdownTarget {
 				previous := lines[previousSetextCandidate]
 				previousMasked := maskedContent[previous.startByte:previous.endByte]
 				text := strings.TrimSpace(previous.text)
-				if _, start, _, found := trailingMarkdownBlockID(previous.text, previousMasked); found {
+				_, start, _, found := trailingMarkdownBlockID(previous.text, previousMasked)
+				if found {
 					text = strings.TrimSpace(previous.text[:start])
 				}
 				if text != "" {
@@ -81,6 +82,11 @@ func EnumerateMarkdownTargets(content string) []MarkdownTarget {
 						StartByte:      previous.startByte,
 						EndByte:        line.endByte,
 					})
+					if found {
+						// The heading starts before the block ID its text ends with.
+						last := len(targets) - 1
+						targets[last-1], targets[last] = targets[last], targets[last-1]
+					}
 				}
 			}
 			previousSetextCandidate = -1

@@ -52,10 +52,14 @@ func Parse(notePath, content string) []*Node {
 		}
 		if len(active) > 0 {
 			identifierLine := trim
-			listItem := false
+			listItem, itemOwnsID := false, false
 			if content, ok := sectionListItemContent(trim); ok {
 				identifierLine = content
 				listItem = true
+				// A space-indented list item owns its block ID. Only a metadata
+				// bullet, such as `- id:: ^x`, names the section.
+				key, _, _ := strings.Cut(content, "::")
+				itemOwnsID = strings.HasPrefix(line[leadingSpaces:], trim) && !markdownsyntax.IsMetadataKey(strings.TrimSpace(key))
 			}
 			if candidate, malformed, ok := ProseBlockIDCandidate(trim); ok && !listItem {
 				current := active[len(active)-1]
@@ -77,7 +81,7 @@ func Parse(notePath, content string) []*Node {
 					}
 					continue
 				}
-				if raw[current].blockID == "" {
+				if raw[current].blockID == "" && !itemOwnsID {
 					raw[current].blockID = candidate
 				}
 			}
