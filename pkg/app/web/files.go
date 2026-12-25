@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -28,7 +29,7 @@ func (s *Server) readFileView(ctx context.Context, rel string) (FileViewResponse
 	rel = readPath.rel
 	info, err := os.Stat(readPath.abs)
 	if err != nil {
-		return FileViewResponse{}, err
+		return FileViewResponse{}, vaultReadError(rel, err)
 	}
 	if info.IsDir() {
 		return FileViewResponse{}, errors.New("path is a directory")
@@ -51,7 +52,7 @@ func (s *Server) readFileView(ctx context.Context, rel string) (FileViewResponse
 
 	content, err := os.ReadFile(readPath.abs)
 	if err != nil {
-		return FileViewResponse{}, err
+		return FileViewResponse{}, vaultReadError(rel, err)
 	}
 
 	resp := FileViewResponse{
@@ -130,11 +131,12 @@ func resolveVaultReadPathIn(vaultPaths paths.VaultPaths, input string) (vaultRea
 	}
 	resolved, err := filepath.EvalSymlinks(filepath.Join(vaultPaths.Root(), filepath.FromSlash(rel.String())))
 	if err != nil {
-		return vaultReadPath{}, err
+		return vaultReadPath{}, vaultReadError(rel.String(), err)
 	}
 	resolvedRel, err := vaultPaths.RelStrict(resolved)
 	if err != nil {
-		return vaultReadPath{}, err
+		// A Windows junction to another drive fails with both absolute paths.
+		return vaultReadPath{}, paths.ErrOutsideVault
 	}
 	// Only a path that resolves elsewhere can have a symlink on the way.
 	symlink := false
@@ -144,7 +146,7 @@ func resolveVaultReadPathIn(vaultPaths paths.VaultPaths, input string) (vaultRea
 			current = filepath.Join(current, part)
 			info, err := os.Lstat(current)
 			if err != nil {
-				return vaultReadPath{}, err
+				return vaultReadPath{}, vaultReadError(rel.String(), err)
 			}
 			if info.Mode()&os.ModeSymlink != 0 {
 				symlink = true
@@ -158,6 +160,15 @@ func resolveVaultReadPathIn(vaultPaths paths.VaultPaths, input string) (vaultRea
 		abs:         resolved,
 		symlink:     symlink,
 	}, nil
+}
+
+// vaultReadError names the vault-relative path a client asked for instead of
+// the absolute path the filesystem reports.
+func vaultReadError(rel string, err error) error {
+	if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
+		return &fs.PathError{Op: pathErr.Op, Path: rel, Err: pathErr.Err}
+	}
+	return err
 }
 
 func frontmatterFromProjection(projection noteformat.Projection) map[string]interface{} {

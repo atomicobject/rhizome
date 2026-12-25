@@ -14,10 +14,12 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 	"github.com/stretchr/testify/require"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -145,6 +147,43 @@ func TestListTreeConfinesResolvedDirectoriesToVault(t *testing.T) {
 		require.NoError(t, err)
 		_, err = srv.listTree(t.Context(), "outside-link", 20)
 		require.ErrorIs(t, err, paths.ErrOutsideVault)
+	})
+}
+
+func TestVaultReadErrorsNameTheVaultRelativePath(t *testing.T) {
+	root := t.TempDir()
+	vaultDef := obsidian.VaultDefinition{Root: root}
+	catalog, err := NewFileCatalog(vaultDef, nil, testkit.NoteMetadataIndexer(t))
+	require.NoError(t, err)
+	srv := &Server{cfg: Config{VaultPath: root, VaultDef: vaultDef, NoteMetadata: testkit.NoteMetadataIndexer(t)}, catalog: catalog}
+	view := func(rel string) error { _, err := srv.readFileView(t.Context(), rel); return err }
+	rendered := func(rel string) error { _, err := srv.readRenderedNote(t.Context(), rel); return err }
+	tree := func(rel string) error { _, err := srv.listTree(t.Context(), rel, 20); return err }
+	check := func(t *testing.T, rel string, cause error, reads ...func(string) error) {
+		t.Helper()
+		for _, read := range reads {
+			err := read(rel)
+			require.ErrorIs(t, err, cause)
+			require.Contains(t, err.Error(), " "+rel+": ")
+			require.NotContains(t, err.Error(), filepath.Base(root))
+		}
+	}
+
+	check(t, "notes/missing.md", fs.ErrNotExist, view, rendered, tree)
+	t.Run("dangling symlink", func(t *testing.T) {
+		if err := os.Symlink(filepath.Join(root, "gone.md"), filepath.Join(root, "dangling.md")); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		check(t, "dangling.md", fs.ErrNotExist, view, rendered, tree)
+	})
+	t.Run("permission denied", func(t *testing.T) {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("file modes do not deny reads here")
+		}
+		require.NoError(t, os.WriteFile(filepath.Join(root, "denied.md"), nil, 0o000))
+		require.NoError(t, os.Mkdir(filepath.Join(root, "denied"), 0o000))
+		check(t, "denied.md", fs.ErrPermission, view, rendered)
+		check(t, "denied", fs.ErrPermission, tree)
 	})
 }
 

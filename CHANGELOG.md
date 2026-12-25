@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- When a file or folder cannot be read, the error names its path in the vault instead of its full path on disk.
 - The notes listed for a code file keep the same order each time you open it.
 - Note previews leave out nested frontmatter values, as the note pane does. Before, they showed raw text such as `map[name:Ann]`. A date without a time in an untyped note now shows as a date.
 - Hovering a link to a root note, such as `CONTEXT.md`, shows its preview even when another folder has a note with the same file name. A link by bare name, such as `[[CONTEXT]]`, still has no preview while two notes match.
