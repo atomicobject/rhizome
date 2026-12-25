@@ -233,6 +233,18 @@ An action is an operation a module declares in `actions/<name>.yaml`, with typed
 
 Module scripts that compute which sources indexing needs append them with `rzm config add-note-includes <pattern>...`. It edits the `.rhizome/config.yml` found from the working directory under Rhizome's configuration lock, skips patterns already listed, starts an absent list with `**/*.md`, refreshes the managed guidance block, and prints `{"added": [...]}`. It is hidden from `rzm --help` because people edit `notes.includes` directly.
 
+## Rename a heading
+
+`rzm note rename-heading <path> "<old heading>" "<new heading>"` prints the planned change as JSON and writes nothing. Add `--apply` to rename the heading and update the links to it:
+
+```console
+$ rzm note rename-heading A.md "Old part" "New part" --apply
+Renamed heading in A.md; rewrites: 3; skipped: 1
+heading_rename_skipped B.md:7 (code_block): link is inside a code block or code span
+```
+
+Wikilinks and Markdown links keep the style you wrote. Each `heading_rename_skipped` line names a link to check by hand, such as one in a code sample or an HTML note. [Heading rename safety](../../specs/technical/heading-rename-safety-and-fragile-external-links.md)
+
 ## Agent-facing commands
 
 Agents normally reach these through the installed skills; they are listed here for scripting and debugging.

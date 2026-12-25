@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"strconv"
 	"strings"
 	"sync"
 )
@@ -44,17 +43,10 @@ func isImageLink(target string) bool {
 func buildFragmentIndex(content string) fragmentIndex {
 	blocks, headings := markdownsyntax.BlockIDsAndHeadings(content)
 	anchors := map[string]struct{}{}
-	slugCounts := map[string]int{}
+	slugs := markdownsyntax.HeadingAnchors{}
 	for _, target := range markdownsyntax.EnumerateMarkdownTargets(content) {
 		if target.Kind == markdownsyntax.MarkdownTargetHeading {
-			// Renderers suffix repeated slugs: #setup, #setup-1, #setup-2.
-			slug := markdownsyntax.MarkdownHeadingSlug(target.Text)
-			if n := slugCounts[slug]; n > 0 {
-				anchors[slug+"-"+strconv.Itoa(n)] = struct{}{}
-			} else {
-				anchors[slug] = struct{}{}
-			}
-			slugCounts[slug]++
+			anchors[slugs.Next(target.Text)] = struct{}{}
 		}
 	}
 	for _, match := range htmlAnchorName.FindAllStringSubmatch(content, -1) {

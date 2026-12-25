@@ -113,6 +113,7 @@ With Agentic Engineering, edit `docs/engineering/` with your team's test command
 | Rebuild a damaged or outdated index with `rzm index --rebuild` | It keeps the embeddings you already paid for. Add `--discard-embeddings` to drop them and pay for every one again. [Index and open the workspace](docs/reference/guides/command-line.md#index-and-open-the-workspace) |
 | Add note include patterns from a module script with `rzm config add-note-includes` | [Modules, actions, and views](docs/reference/guides/command-line.md#modules-actions-and-views) |
 | Run a module's check with `rzm <module> <action>`, such as `rzm kb check` (a failing check prints its findings as JSON on stdout and exits 1) | [Modules, actions, and views](docs/reference/guides/command-line.md#modules-actions-and-views) |
+| Rename a heading and update the links to it with `rzm note rename-heading` (previews by default; `--apply` writes and lists each link to fix by hand) | [Rename a heading](docs/reference/guides/command-line.md#rename-a-heading) |
 | Diagnose slow indexing, runtime failures, or workspace stalls | [Operational diagnostics](docs/reference/guides/diagnostics.md) |
 | Contribute to Rhizome itself | [Contributor guide](CONTRIBUTING.md) |
 

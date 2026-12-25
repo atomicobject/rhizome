@@ -62,3 +62,14 @@ func TestRenameHeadingApplyResultPreservesCommittedWarning(t *testing.T) {
 	}))
 	require.Equal(t, "Renamed heading in target.md; rewrites: 0; skipped: 0\nno inbound heading references remain; files were saved, but recovery cleanup failed\n", out.String())
 }
+
+func TestRenameHeadingApplyResultPrintsEverySkippedLink(t *testing.T) {
+	vault := setupAgentTestVault(t, map[string]string{
+		"target.md": "# Target\n\n## Old part\n",
+		"ref.md":    "[x](target.md#old-part)\n`[[target#Old part]]`\n",
+	})
+	t.Chdir(vault.path)
+	stdout, stderr, err := runRootCLI(t, vaultconfig.WithEnv(context.Background(), vault.env), []string{"note", "rename-heading", "target.md", "Old part", "New part", "--apply"})
+	require.NoError(t, err, stderr)
+	require.Equal(t, "Renamed heading in target.md; rewrites: 1; skipped: 1\nheading_rename_skipped ref.md:2 (code_block): link is inside a code block or code span", stdout)
+}

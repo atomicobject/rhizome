@@ -2,6 +2,8 @@ package notemeta
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"sort"
@@ -93,6 +95,13 @@ func (i Indexer) BuildNoteLinkSources(ctx context.Context, vaultDef obsidian.Vau
 // the index may never have seen, so it runs and checks the full projection.
 func (i Indexer) ProjectNoteLinkSource(path, content string, mtime int64) (NoteLinkSource, error) {
 	return i.noteLinkSource(path, content, mtime, "")
+}
+
+// ProjectNoteLinks is ProjectNoteLinkSource without the structure check, for
+// edits that must follow the links in notes whose structure is invalid.
+func (i Indexer) ProjectNoteLinks(path, content string) (NoteLinkSource, error) {
+	sum := sha256.Sum256([]byte(content))
+	return i.noteLinkSource(path, content, 0, hex.EncodeToString(sum[:]))
 }
 
 func (i Indexer) noteLinkSource(path, content string, mtime int64, acceptedHash string) (NoteLinkSource, error) {
