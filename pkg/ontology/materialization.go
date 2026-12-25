@@ -75,7 +75,9 @@ import (
 // v38: a code fence may open on a list marker line, and a line of inline code
 // that starts with three backticks opens none, so neither hides what follows.
 // An unclosed fence no longer makes a list item own the rest of the note.
-const OntologyMaterializationVersion = 38
+// v39: a value written in brackets, `(priority:: low)`, ends at the closing
+// bracket, and the title before it no longer keeps the opening one.
+const OntologyMaterializationVersion = 39
 
 // ErrFutureOntologyMaterialization means the persisted ontology projection was
 // produced by a newer materializer than this binary understands.

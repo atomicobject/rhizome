@@ -315,10 +315,11 @@ func inlineFieldEdits(snapshot *DocumentSnapshot, projection *NodeProjection, fi
 		edits := make([]contentEdit, 0, len(binding.InlineSpans))
 		first := binding.InlineSpans[0]
 		editRange := inlineFieldEditRange(snapshot.Content, first)
-		replacement := inlineFieldReplacementPrefix(snapshot.Content, first) + lineText
-		if editRange != first.LineRange {
-			replacement = lineText
-		} else if rangeStartsLine(snapshot.Content, first.LineRange.Start) {
+		replacement, err := inlineFieldReplacement(snapshot.Content, first, lineText)
+		if err != nil {
+			return nil, err
+		}
+		if editRange == first.LineRange && rangeStartsLine(snapshot.Content, first.LineRange.Start) {
 			replacement += documentEOL(snapshot.Content)
 		}
 		edits = append(edits, contentEdit{r: editRange, replacement: replacement})
@@ -327,10 +328,11 @@ func inlineFieldEdits(snapshot *DocumentSnapshot, projection *NodeProjection, fi
 		}
 		return edits, nil
 	}
-	insertAt, indent := inlineInsertOffset(snapshot, projection), ""
+	indent := ""
+	insertAt, separator := inlineInsertOffset(snapshot, projection)
 	if span := snapshot.SourceSpansByID[projection.Ref.NodeID]; projection.Ref.Kind == NodeKindEmbedded && span != nil {
 		if at, itemIndent, ok := listItemInlineInsert(snapshot.Content, span); ok {
-			insertAt, indent = at, itemIndent
+			insertAt, indent, separator = at, itemIndent, ""
 		}
 	}
 	if insertAt < 0 || insertAt > len(snapshot.Content) {
@@ -340,5 +342,5 @@ func inlineFieldEdits(snapshot *DocumentSnapshot, projection *NodeProjection, fi
 	if insertAt > 0 && snapshot.Content[insertAt-1] != '\n' {
 		prefix = documentEOL(snapshot.Content)
 	}
-	return []contentEdit{{r: ByteRange{Start: insertAt, End: insertAt}, replacement: prefix + indent + lineText + documentEOL(snapshot.Content)}}, nil
+	return []contentEdit{{r: ByteRange{Start: insertAt, End: insertAt}, replacement: prefix + indent + lineText + documentEOL(snapshot.Content) + separator}}, nil
 }

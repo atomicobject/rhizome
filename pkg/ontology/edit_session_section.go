@@ -104,7 +104,7 @@ func orderedSectionInsertOffset(snapshot *DocumentSnapshot, parent *NodeProjecti
 		}
 	}
 	if insertAt < 0 {
-		insertAt = inlineInsertOffset(snapshot, parent)
+		insertAt = collectionInsertOffset(snapshot, parent, targetName)
 	}
 	if insertAt < 0 || insertAt > len(snapshot.Content) {
 		return 0, fmt.Errorf("%w: invalid insertion point for section field %s", errCollectionDrift, targetName)

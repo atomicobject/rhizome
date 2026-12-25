@@ -143,23 +143,28 @@ func listItemOpensFence(content string, span *MarkdownSourceSpan) bool {
 	return opens
 }
 
-func inlineFieldReplacementPrefix(content string, span InlineFieldSpan) string {
-	if !span.LineRange.Valid(len(content)) || !span.KeyRange.Valid(len(content)) {
-		return ""
+// inlineFieldReplacement writes text over the key and value and keeps what encloses them:
+// the bullet of `- key:: value` or the brackets of `(key:: value)`. It refuses a value with
+// a bracket that would end the field early, because the rest of it would not be read back.
+func inlineFieldReplacement(content string, span InlineFieldSpan, text string) (string, error) {
+	line := ByteRange{Start: strings.LastIndexByte(content[:span.KeyRange.Start], '\n') + 1, End: len(content)}
+	if nl := strings.IndexByte(content[span.ValueRange.End:], '\n'); nl >= 0 {
+		line.End = span.ValueRange.End + nl
 	}
-	if span.KeyRange.Start < span.LineRange.Start || span.KeyRange.Start > span.LineRange.End {
-		return ""
+	before, after := content[line.Start:span.KeyRange.Start], content[span.ValueRange.End:line.End]
+	if value := inlineFieldValueAt(before+text+after, len(before)); value != inlineFieldValueAt(text, 0) {
+		return "", fmt.Errorf("%w: %s stands inside brackets, and the new value has a bracket without its pair", errUnsupportedTarget, span.Key)
 	}
-	prefix := content[span.LineRange.Start:span.KeyRange.Start]
-	if isBulletInlinePropertyPrefix(prefix) {
-		return prefix
-	}
-	return ""
+	return content[span.WholeRange.Start:span.KeyRange.Start] + text + content[span.ValueRange.End:span.WholeRange.End], nil
 }
 
-func isBulletInlinePropertyPrefix(prefix string) bool {
-	trimmed := strings.TrimSpace(prefix)
-	return trimmed == "-" || trimmed == "*" || trimmed == "+"
+func inlineFieldValueAt(line string, keyStart int) string {
+	for _, field := range scanInlineFieldsInListSegment(line, 0) {
+		if field.KeyRange.Start == keyStart {
+			return field.Value
+		}
+	}
+	return ""
 }
 
 func rangeStartsLine(content string, start int) bool {
@@ -176,21 +181,31 @@ func collectionInsertOffset(snapshot *DocumentSnapshot, parentProjection *NodePr
 	return parentProjection.Ref.EndByte
 }
 
-func inlineInsertOffset(snapshot *DocumentSnapshot, projection *NodeProjection) int {
+// inlineInsertOffset finds where a new inline property goes in a note or section, and the
+// text that separates it from a subsection heading that follows. In a section it goes before
+// the section's own `^id` line, or at the end of the section's own text, next to a property
+// that already ends that text.
+func inlineInsertOffset(snapshot *DocumentSnapshot, projection *NodeProjection) (int, string) {
 	if projection.Ref.Kind == NodeKindNote {
-		return len(snapshot.Content)
+		return len(snapshot.Content), ""
 	}
 	node := snapshot.SectionsByID[projection.Ref.NodeID]
 	if node == nil {
-		return projection.Ref.EndByte
+		return projection.Ref.EndByte, ""
 	}
-	if strings.TrimSpace(node.BlockID) != "" {
-		line := documentEOL(snapshot.Content) + "^" + strings.TrimPrefix(node.BlockID, "^")
-		if idx := strings.LastIndex(node.Content, line); idx >= 0 {
-			return node.StartByte + idx
-		}
+	if r, ok := sectionBlockIDRange(snapshot.Content, node); ok {
+		return len(strings.TrimSuffix(snapshot.Content[:r.Start-1], "\r")), ""
 	}
-	return node.EndByte
+	end := sectionOwnEnd(node)
+	if end == node.EndByte {
+		return end, ""
+	}
+	text := strings.TrimRight(snapshot.Content[node.StartByte:end], " \t\r\n")
+	lastLine := ByteRange{Start: node.StartByte + strings.LastIndexByte(text, '\n') + 1, End: end}
+	if fields := scanInlineFields(snapshot.Content, []ByteRange{lastLine}); len(fields) > 0 && fields[0].WholeRange.Start == lastLine.Start {
+		return fields[0].LineRange.End, ""
+	}
+	return end, documentEOL(snapshot.Content)
 }
 
 func embeddedNodeNeedsBlockID(snapshot *DocumentSnapshot, projection *NodeProjection) bool {

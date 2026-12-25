@@ -335,20 +335,13 @@ func sectionBlockIDRange(content string, node *SectionNode) (ByteRange, bool) {
 	}
 	blockID := "^" + strings.TrimPrefix(strings.TrimSpace(node.BlockID), "^")
 	line := "\n" + blockID
-	if idx := strings.LastIndex(node.Content, line); idx >= 0 {
-		start := node.StartByte + idx + 1
-		end := start + len(blockID)
-		if end == len(content) || content[end] == '\n' || content[end] == '\r' {
-			return ByteRange{Start: start, End: end}, true
+	// Only a whole line counts: `^US1` also starts the line `^US10`.
+	own := content[node.StartByte:sectionOwnEnd(node)]
+	for idx := strings.LastIndex(own, line); idx >= 0; idx = strings.LastIndex(own[:idx], line) {
+		end := idx + len(line)
+		if end == len(own) || own[end] == '\n' || own[end] == '\r' {
+			return ByteRange{Start: node.StartByte + idx + 1, End: node.StartByte + end}, true
 		}
-	}
-	bodyStart := advancePastHeadingLine(content, node.StartByte, node.EndByte)
-	if bodyStart+len(blockID) <= node.EndByte && strings.HasPrefix(content[bodyStart:], blockID) {
-		end := bodyStart + len(blockID)
-		if end != len(content) && content[end] != '\n' && content[end] != '\r' {
-			return ByteRange{}, false
-		}
-		return ByteRange{Start: bodyStart, End: bodyStart + len(blockID)}, true
 	}
 	return ByteRange{}, false
 }
