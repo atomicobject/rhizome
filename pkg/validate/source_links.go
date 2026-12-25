@@ -70,6 +70,9 @@ func (inventory *validationSourceLinks) resolve(source notemeta.NoteLinkSource, 
 // that follow links agree with the broken-link check. It reads only the path
 // and document base of source.
 func ResolveAuthoredLink(cache *obsidian.NotePathCache, files func() *obsidian.VaultFileIndex, source notemeta.NoteLinkSource, fact noteformat.UnresolvedAuthoredLinkFact) (string, bool) {
+	if validationLinkExternal(source, fact) {
+		return "", false
+	}
 	target, exists := notemeta.ResolveProjectedLink(cache, source.Path.String(), source.DocumentBase, fact)
 	if fact.Path == "" && fact.Fragment != "" && fact.Resolution == noteformat.LinkResolutionNoteReference {
 		return source.Path.String(), true

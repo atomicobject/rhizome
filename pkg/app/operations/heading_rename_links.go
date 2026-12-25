@@ -173,6 +173,9 @@ func (r headingRename) links(source *notemeta.NoteLinkSource, editable bool, els
 			fact.Fragment, fact.Target = strings.TrimSuffix(fact.Fragment, `\`), strings.TrimSuffix(fact.Target, `\`)
 			fact.FragmentRange.Range.EndByte--
 		}
+		if fact.Resolution == noteformat.LinkResolutionURI {
+			fact.Fragment = url.PathEscape(fact.Fragment) // HTML fragments arrive decoded.
+		}
 		anchor := fact.Fragment
 		if markdown {
 			anchor = markdownsyntax.DecodeMarkdownPath(anchor)

@@ -147,6 +147,20 @@ func TestRenameHeadingLeavesOtherHeadingsAlone(t *testing.T) {
 	require.Equal(t, "no inbound heading references remain", result.Message)
 }
 
+func TestRenameHeadingReportsOnlyHTMLLinksThatOpenTheHeading(t *testing.T) {
+	t.Parallel()
+	// Web links and a link to the heading titled "Old%20part" open something else.
+	result, _ := applyHeadingRename(t, map[string]string{
+		"A.md":     "## Old part\n\n## Old%20part\n",
+		"B.html":   "<p><a href=\"https://example.com/A.md#old-part\">x</a> <a href=\"//example.com/A.md#old-part\">x</a> <a href=\"A.md#Old%2520part\">x</a>\n<a href=\"A.md#Old%20part\">x</a></p>\n",
+		"web.html": "<head><base href=\"https://example.com/\"></head><p><a href=\"A.md#old-part\">x</a></p>\n",
+	}, "New part")
+	require.Equal(t, 1, result.MatchedReferences)
+	require.Len(t, result.Skipped, 1)
+	require.Equal(t, "B.html", result.Skipped[0].SourceNote)
+	require.Equal(t, 2, result.Skipped[0].Line)
+}
+
 func TestRenameHeadingReadsNestedAndBlockFragmentsAsValidationDoes(t *testing.T) {
 	t.Parallel()
 	// "Parent#Old part" is two headings, not the one titled "Parent Old part".
