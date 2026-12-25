@@ -111,6 +111,7 @@ func TestRenameHeadingReportsEveryLinkLeftBroken(t *testing.T) {
 		"Markdown link in code":       {"B.md", "\n`[x](A.md#old-part)`\n", "New part", "code_block"},
 		"definition in code":          {"B.md", "```\n[r]: A.md#old-part\n```\n", "New part", "code_block"},
 		"link in another heading":     {"B.md", "\n## [x](A.md#old-part)\n\n[c](#xamdold-part)\n", "New part", "unsafe_rewrite_range"},
+		"escape in a YAML string":     {"B.md", "---\nref: \"[[A#Old part]]\"\nfolder: 'C:\\temp'\n---\n", `C:\temp`, "unsafe_rewrite_range"},
 		"quote ends a YAML string":    {"B.md", "---\nref: \"[[A#Old part]]\"\n---\n", `A "quote"`, "unsafe_rewrite_range"},
 		"reads as a block ID":         {"B.md", "\n[[A#Old part]]\n", "`^1.2.3`", "unsafe_rewrite_range"},
 		"escapes the closing bracket": {"B.md", "\n[[A#Old part]]\n", `C:\`, "unsafe_rewrite_range"},
@@ -164,6 +165,23 @@ func TestRenameHeadingReportsTextThatOpensAnotherSlug(t *testing.T) {
 	require.Equal(t, "[x](A.md#Old%20part) [y](A.md#getting-started-1) [[A#getting-started]]\n", after["B.md"])
 	require.Len(t, result.Skipped, 1)
 	require.Equal(t, "unsafe_rewrite_range", result.Skipped[0].Reason)
+}
+
+func TestRenameHeadingReportsLinksTheNewHeadingTakesOver(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ note, link, newHeading string }{
+		"repeated slug": {"## Overview\n\n## Old part\n\n## Overview\n", "[x](A.md#overview-1)", "Overview 1"},
+		"exact text":    {"## Plan B\n\n## Old part\n", "[[A#Plan: B]]", "Plan: B"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			result, after := applyHeadingRename(t, map[string]string{"A.md": tc.note, "B.md": tc.link}, tc.newHeading)
+			require.Equal(t, tc.link, after["B.md"])
+			require.Len(t, result.Skipped, 1)
+			require.Equal(t, "unsafe_rewrite_range", result.Skipped[0].Reason)
+			require.Empty(t, result.Message)
+		})
+	}
 }
 
 func TestRenameHeadingKeepsEscapedYAMLQuotesValid(t *testing.T) {

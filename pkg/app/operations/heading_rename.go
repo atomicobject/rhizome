@@ -170,6 +170,7 @@ func RenameHeading(vault repoconfig.VaultManager, params RenameHeadingParams) (R
 			target, ok := notemeta.ResolveProjectedLink(byPath, source, projected.DocumentBase, fact)
 			return ok && target != notePath
 		})...)
+		projected.AuthoredLinks = nil // The kept links hold the note; release the rest.
 	}
 
 	cache := obsidian.BuildNotePathCacheWithAliases(allNotes, aliases)
@@ -194,7 +195,7 @@ func RenameHeading(vault repoconfig.VaultManager, params RenameHeadingParams) (R
 		}
 		fragment := link.fact.FragmentRange
 		if link.outcome == fragmentUnsafe || !fragment.Present {
-			skip(source, line, "unsafe_rewrite_range", "link to the renamed heading must be updated by hand")
+			skip(source, line, "unsafe_rewrite_range", "link cannot follow this rename safely; update it by hand")
 			continue
 		}
 		result.Rewrites = append(result.Rewrites, HeadingRenameRewrite{
