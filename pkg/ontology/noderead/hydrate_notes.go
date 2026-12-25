@@ -414,6 +414,12 @@ func (s *Scope) hydrateStoreNotesLocked(ctx context.Context, pathsList []string,
 		}
 	}
 
+	if mask.allProperties || len(mask.onlyProps) > 0 {
+		if err := s.readNumberTextLocked(ctx, knownPaths, recordsByPath); err != nil {
+			return err
+		}
+	}
+
 	// Catalog fields and @display(role: TITLE)
 	orderedRecords := make([]NodeRecord, len(knownPaths))
 	orderedStates := make([]*noteHydrateState, len(knownPaths))

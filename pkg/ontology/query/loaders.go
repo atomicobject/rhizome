@@ -266,6 +266,7 @@ func mergeNoteRecord(dst, src *noteRecord) {
 	}
 	if len(src.Frontmatter) > 0 {
 		dst.Frontmatter = cloneMap(src.Frontmatter)
+		dst.NumberText = src.NumberText
 	}
 	if len(src.IndexedFields) > 0 {
 		dst.IndexedFields = src.IndexedFields
@@ -450,6 +451,7 @@ func noteRecordsFromNodeRecords(records []noderead.NodeRecord) []*noteRecord {
 			Title:                  record.Title,
 			Content:                record.Content,
 			Frontmatter:            cloneMap(record.Frontmatter),
+			NumberText:             record.NumberText,
 			InlineProps:            cloneInlineProps(record.InlineProps),
 			Tags:                   cloneStrings(record.Tags),
 			TypeName:               record.TypeName,

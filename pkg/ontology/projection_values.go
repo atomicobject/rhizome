@@ -12,7 +12,7 @@ func extractFieldValues(doc *noteDoc, field *ontoschema.Field) ([]string, bool) 
 		return nil, false
 	}
 	if field.SourcePath != "" {
-		value, present := ontoschema.FrontmatterPathValue(doc.Frontmatter, field.SourcePath)
+		value, present := frontmatterPathValue(doc, field)
 		return FieldTextValues(field, value), present
 	}
 	present := false
@@ -29,26 +29,40 @@ func extractFieldValues(doc *noteDoc, field *ontoschema.Field) ([]string, bool) 
 		present = present || ok
 		// A null key allows an alias to supply the value. An empty list does not.
 		if value != nil {
-			return FieldTextValues(field, value), true
+			return FieldTextValues(field, writtenNumbers(doc, field, []string{name}, value)), true
 		}
 	}
 	return nil, present
 }
 
-func lookupProperty[T any](values map[string]T, key string) (T, bool) {
-	if value, ok := values[key]; ok {
-		return value, true
+func frontmatterPathValue(doc *noteDoc, field *ontoschema.Field) (any, bool) {
+	value, present := ontoschema.FrontmatterPathValue(doc.Frontmatter, field.SourcePath)
+	return writtenNumbers(doc, field, strings.Split(field.SourcePath, "."), value), present
+}
+
+func lookupProperty[T any](values map[string]T, name string) (T, bool) {
+	key, found := propertyKey(values, name)
+	if !found {
+		var zero T
+		return zero, false
 	}
-	needle := strings.ToLower(strings.TrimSpace(key))
-	var matched string
-	var value T
-	found := false
-	for name, candidate := range values {
-		if strings.ToLower(strings.TrimSpace(name)) == needle && (!found || name < matched) {
-			matched, value, found = name, candidate, true
+	return values[key], true
+}
+
+// propertyKey returns the key of values that name selects: the exact one, or
+// the first in order that differs only in case.
+func propertyKey[T any](values map[string]T, name string) (string, bool) {
+	if _, ok := values[name]; ok {
+		return name, true
+	}
+	needle := strings.ToLower(strings.TrimSpace(name))
+	matched, found := "", false
+	for key := range values {
+		if strings.ToLower(strings.TrimSpace(key)) == needle && (!found || key < matched) {
+			matched, found = key, true
 		}
 	}
-	return value, found
+	return matched, found
 }
 
 func normalizeStringValues(values []string) []string {

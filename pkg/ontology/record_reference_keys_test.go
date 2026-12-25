@@ -40,6 +40,35 @@ type Row @node(locator:EMBEDDED) @source(shape:RECORD,paths:["*.native"],select:
 	}
 }
 
+// A reference to a text field compares the number as each file writes it.
+func TestRecordReferencesMatchAWrittenNumber(t *testing.T) {
+	schema := recordFixtureSchema(t, `type Release @node(paths:["releases/*.md"]){version:String}
+type Row @node(locator:EMBEDDED) @source(shape:RECORD,paths:["*.yaml","*.json"],select:"rows",key:{field:"id"},title:["id"],space:"alpha",logicalKind:"row"){
+ id:ID @field(path:"id")
+ release:String @field(path:"release") @references(to:["Release"],targetKey:"version",mode:STRICT,values:VALUE,edge:{name:"ships-in"})
+}`)
+	var releases []*PreparedDocument
+	for path, version := range map[string]string{"releases/one.md": "1.1", "releases/ten.md": "1.10", "releases/7.md": "007", "releases/quoted.md": "'007'"} {
+		snapshot, err := BuildDocumentSnapshot(path, "---\nversion: "+version+"\n---\n# Release\n", time.Time{})
+		require.NoError(t, err)
+		release, err := prepareMarkdownSnapshot(snapshot, schema)
+		require.NoError(t, err)
+		releases = append(releases, release)
+	}
+	for name, content := range map[string]string{
+		"rows.yaml": "rows:\n  - {id: A, release: 1.1}\n  - {id: B, release: 1.10}\n  - {id: C, release: \"1.10\"}\n  - {id: D, release: 007}\n",
+		"rows.json": `{"rows":[{"id":"A","release":1.1},{"id":"B","release":1.10},{"id":"C","release":"1.10"},{"id":"D","release":7}]}`,
+	} {
+		host := structuredProjection(t, schema, name, content).Prepared
+		BindRecordDocuments(append([]*PreparedDocument{host}, releases...)...)
+		for i, want := range []string{"releases/one.md", "releases/ten.md", "releases/ten.md", "releases/7.md"} {
+			targets := host.records[i].projection.Fields["release"].ReferenceTargets
+			require.Len(t, targets, 1, "%s row %d", name, i)
+			require.Equal(t, want, targets[0].NotePath, "%s row %d", name, i)
+		}
+	}
+}
+
 // AO cites an assertion by its file stem first and its frontmatter id second
 // (kb-site trace.py at e9dce951). Neither ".md" nor a path spelling resolves,
 // and a stem shared by two notes is ambiguous instead of falling through.

@@ -293,6 +293,7 @@ func nodeRecordFromOverlayProjection(projection *ontology.NodeProjection, update
 		Tags:            snapshotTags(projection.Snapshot),
 		FieldValues:     nil,
 		projectedFields: captureProjectedFieldValues(projection),
+		NumberText:      projectedNumberText(projection),
 		TypeName:        projection.ResolvedType,
 		UpdatedAt:       updatedAt,
 	}

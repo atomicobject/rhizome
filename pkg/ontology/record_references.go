@@ -129,6 +129,15 @@ func (p *PreparedDocument) referenceValues(id noteformat.ValueID, mode string) [
 	}
 }
 
+// writtenReference returns id as the source spells it when it is a decimal, since
+// a note's text field that a reference names keeps 1.10 apart from 1.1.
+func (p *PreparedDocument) writtenReference(reference recordReferenceValue, id string) string {
+	if source, _ := p.value(reference.value); source.Kind == noteformat.MetadataFloat && SameNumber(source.Number, id) {
+		return source.Number
+	}
+	return id
+}
+
 func (p *PreparedDocument) bindRecordReferences(record *recordProjection, field *ontoschema.Field, index *recordReferenceIndex) {
 	rule := field.Record.References
 	binding := record.projection.Fields[field.Name]
@@ -192,7 +201,7 @@ func (p *PreparedDocument) bindRecordReferences(record *recordProjection, field 
 		}
 		matches := index.resolve(record.identity.Space, allowed, id, rule.MatchPath)
 		if len(matches) == 0 && member.Text == "" {
-			physical := index.physicalTargets(allowed, id, rule.TargetKeys)
+			physical := index.physicalTargets(allowed, id, p.writtenReference(value, id), rule.TargetKeys)
 			if len(physical) == 1 {
 				ref := physical[0]
 				occurrence.Target = &ref

@@ -70,6 +70,9 @@ func cloneTypeListResult(result ontology.TypeListResult) ontology.TypeListResult
 
 func cloneNodeRecord(record NodeRecord) NodeRecord {
 	record.Frontmatter = cloneMap(record.Frontmatter)
+	if record.NumberText != nil {
+		record.NumberText = cloneStringSliceMap(record.NumberText)
+	}
 	record.InlineProps = cloneInlineProps(record.InlineProps)
 	record.FieldValues = cloneRecordFieldValues(record.FieldValues)
 	record.Tags = cloneStrings(record.Tags)

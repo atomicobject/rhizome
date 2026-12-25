@@ -8,6 +8,8 @@ type SourceValueFact struct {
 	Items   []ValueID           `json:"items,omitempty"`
 	Entries []SourceEntryFact   `json:"entries,omitempty"`
 	Range   OptionalSourceRange `json:"range"`
+	// Number is a number as the source spells it, such as 1.10, when known.
+	Number string `json:"-"`
 }
 
 type SourceEntryFact struct {

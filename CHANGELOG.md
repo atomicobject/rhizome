@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- A text or ID field keeps the last zeros of a plain number in frontmatter. `version: 1.10` now shows, sorts and filters as `1.10`. Before, it read as `1.1`, so versions 1.1 and 1.10 looked the same. Typed notes with such a number in a text or ID field are sent to the embedding provider once more, because their text for search changes.
 - One odd line no longer hides other records:
   - Items or sections that repeat a block ID, as a copied line does, are all listed. Before, only the last item appeared. A link to the ID opens the first section that has it, or else the first item, and making a link to a copy gives the copy its own ID. While IDs repeat, an edit to one of those items, or inside it, is refused if the note changed in the meantime, so it cannot land on the wrong one.
   - Queries and views read list items with the same text, and empty items, one by one. Before, they failed with "ambiguous source span identity". Editing one of several identical items is still refused, because Rhizome cannot tell which one you mean.
