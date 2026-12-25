@@ -201,24 +201,33 @@ func TestStagedNoteLinkEditResolvesNewTarget(t *testing.T) {
 }
 
 // A note root carries indexed rows for its nested fields. They must not hide its
-// links.
+// other links, and a missing nested link must not read a top-level property.
 func TestNoteLinksResolveBesideNestedFields(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	writeSourceFixture(t, root, ".rhizome/ontology/schema.graphql", `type Person @node(paths: ["people/*.md"]) { role: String }
 type Report @node(paths: ["reports/*.md"]) {
   title: String @field(path: "meta.title")
+  editor: Person @link(path: "meta.editor")
   author: Person @link
 }`)
 	writeSourceFixture(t, root, "people/ada.md", "# Ada\n")
-	writeSourceFixture(t, root, "reports/a.md", "---\nauthor: \"[[people/ada]]\"\n---\n# Heading\n")
-	writeSourceFixture(t, root, "reports/b.md", "---\nauthor: \"[[people/ada]]\"\nmeta:\n  title: Nested\n---\n")
+	writeSourceFixture(t, root, "people/bo.md", "# Bo\n")
+	author := "---\nauthor: \"[[people/ada]]\"\n"
+	writeSourceFixture(t, root, "reports/both.md", author+"meta:\n  title: Both\n  editor: \"[[people/bo]]\"\n---\n")
+	writeSourceFixture(t, root, "reports/title.md", author+"editor: \"[[people/bo]]\"\nmeta:\n  title: Title\n---\n")
+	writeSourceFixture(t, root, "reports/none.md", author+"editor: \"[[people/bo]]\"\n---\n# Heading\n")
 	service, _ := indexTypeViewsFixture(t, root)
 	response, err := service.Execute(context.Background(), viewconfig.GeneratedTypeID("Report"), ExecuteRequest{})
 	require.NoError(t, err)
-	require.Len(t, response.Rows, 2)
+	require.Len(t, response.Rows, 3)
 	for _, row := range response.Rows {
 		requireRelationTarget(t, row, "author", "people/ada.md", "Ada")
+		if row.Path == "reports/both.md" {
+			requireRelationTarget(t, row, "editor", "people/bo.md", "Bo")
+		} else {
+			require.Empty(t, row.RelationValues["editor"], row.Path)
+		}
 	}
 }
 

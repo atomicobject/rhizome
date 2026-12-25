@@ -8,6 +8,7 @@ import (
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -264,6 +265,12 @@ func IntelOntologyNodeFieldReadModelForProjection(schema *ontoschema.Schema, pro
 				continue
 			}
 			row, dependency := ontologyNodeFieldValueForValueWithOptions(schema, node, field, binding, value, i, now, opts)
+			// A type can declare both title and Title. They share rows, which hold a value once.
+			if row.FieldName == "title" && slices.ContainsFunc(out, func(other readmodel.FieldValueRow) bool {
+				return other.FieldName == row.FieldName && other.ListOrdinal == row.ListOrdinal && other.ValueNorm == row.ValueNorm && other.TargetNodeID == row.TargetNodeID
+			}) {
+				continue
+			}
 			out = append(out, row)
 			if dependency != nil {
 				dependencies = append(dependencies, *dependency)

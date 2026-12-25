@@ -149,3 +149,13 @@ type Second @node(matches: ["tag:overlap"]) { name: String }
 		})
 	}
 }
+
+// Two fields named title share index rows by case. A shown title that repeats
+// the other's value must not stop the note from publishing.
+func TestCatalogCompletenessAcceptsTwoTitleFields(t *testing.T) {
+	f := newRecordInvalidationFixture(t, `type Assertion @node(matches: ["evidence"]) { title: String @field(source: "caption") Title: String @field(source: "label") }`, map[string]string{
+		"evidence/one.md": "---\nlabel: Heading\ncaption: Other\n---\n# Heading\n",
+		"evidence/two.md": "---\nlabel: Heading\n---\n# Heading\n",
+	})
+	assertStructuredPublicationConverges(t, f.indexer, f.vault, f.store)
+}

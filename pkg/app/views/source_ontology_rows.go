@@ -2,6 +2,7 @@ package views
 
 import (
 	"context"
+	"maps"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/diag"
@@ -129,7 +130,11 @@ func (r defaultSourceResolver) hydrateRowsWithScope(ctx context.Context, scope *
 		warnings = append(warnings, diag.Warning{Code: "view_relation_resolution_failed", Message: relationErr.Error()})
 	}
 	for key, values := range overlayRelationValues {
-		relationValuesByKey[key] = values
+		if relationValuesByKey[key] == nil {
+			relationValuesByKey[key] = values
+		} else {
+			maps.Copy(relationValuesByKey[key], values)
+		}
 	}
 	out := make([]TableRow, 0, len(rows))
 	for _, row := range rows {

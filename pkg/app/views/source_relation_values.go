@@ -162,9 +162,9 @@ type pendingRelationValue struct {
 	value     string
 }
 
-// resolveRawRelationValues reads the link values of records whose indexed rows
-// hold none, such as note roots, which carry rows for nested fields only.
-// Values the index still holds, by field name and text, take its target in one
+// resolveRawRelationValues reads the link fields a record carries no indexed
+// rows for. A note root carries rows for its nested fields only, and a nested
+// link has no other source. Values the index still holds, by field name and text, take its target in one
 // batched read; staged, unindexed, or changed values resolve, sharing one
 // Resolve unless their meaning depends on the note that authors them.
 func resolveRawRelationValues(ctx context.Context, scope *noderead.Scope, schema *ontoschema.Schema, records []noderead.NodeRecord) (map[string]map[string][]TableRelationValue, error) {
@@ -172,7 +172,7 @@ func resolveRawRelationValues(ctx context.Context, scope *noderead.Scope, schema
 	var pending []pendingRelationValue
 	var raw []noderead.NodeRecord
 	for _, record := range records {
-		if schema == nil || len(relationValuesForRecord(schema, record)) > 0 {
+		if schema == nil {
 			continue
 		}
 		noteType := schema.Types[record.TypeName]
@@ -181,7 +181,7 @@ func resolveRawRelationValues(ctx context.Context, scope *noderead.Scope, schema
 		}
 		recordKey := noderead.RefIdentityKey(record.Ref)
 		for _, field := range noteType.Fields {
-			if field == nil || field.Kind != ontoschema.FieldKindLink {
+			if field == nil || field.Kind != ontoschema.FieldKindLink || field.SourcePath != "" || len(indexedRelationFieldRows(record.FieldValues, field.Name)) > 0 {
 				continue
 			}
 			rawValues := rawRelationFieldValues(record, field)
