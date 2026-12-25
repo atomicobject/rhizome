@@ -198,3 +198,47 @@ func TestNodeLinkToolOnlyReportsLinksThatResolve(t *testing.T) {
 		})
 	}
 }
+
+func TestNodeLinkToolKeepsBareNameApartFromPathInBatch(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeNodeLinkTestVault(t, root, nodeLinkTestSchema, map[string]string{"Dup.md": "# Dup\n", "a/Dup.md": "# Dup\n"})
+	cfg := Config{VaultPath: root, VaultDef: obsidian.VaultDefinition{Path: root}}
+	for _, targets := range [][]any{{"Dup", "Dup.md"}, {"Dup.md", "Dup"}} {
+		response, err := NodeLinkTool(cfg)(t.Context(), mcp.CallToolRequest{Params: mcp.CallToolParams{Name: "node_link", Arguments: map[string]any{"targets": targets}}})
+		require.NoError(t, err)
+		locators := nodeLinkPayload(t, response).Locators
+		require.Len(t, locators, 2)
+		require.Equal(t, ontology.NodeLocatorLinkable, locators["Dup.md"].Status)
+		require.Equal(t, ontology.NodeLocatorUnresolved, locators["Dup"].Status)
+		require.Equal(t, "note_ambiguous", locators["Dup"].Diagnostics[0].Code)
+	}
+}
+
+// cancelingNoteReader cancels its request on the first note it reads.
+type cancelingNoteReader struct {
+	obsidian.NoteReader
+	cancel context.CancelFunc
+	reads  int
+}
+
+func (r *cancelingNoteReader) GetContents(def obsidian.VaultDefinition, path string) (string, error) {
+	r.reads++
+	r.cancel()
+	return r.NoteReader.GetContents(def, path)
+}
+
+func TestNodeLinkToolStopsReadingAliasesWhenCanceled(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeNodeLinkTestVault(t, root, nodeLinkTestSchema, map[string]string{"a.md": "# A\n", "b.md": "# B\n", "c.md": "# C\n"})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	reader := &cancelingNoteReader{NoteReader: &obsidian.Note{}, cancel: cancel}
+	cfg := Config{VaultPath: root, VaultDef: obsidian.VaultDefinition{Path: root}, NoteReader: reader}
+	response, err := NodeLinkTool(cfg)(ctx, mcp.CallToolRequest{Params: mcp.CallToolParams{Name: "node_link", Arguments: map[string]any{"targets": []any{"Nickname"}}}})
+	require.NoError(t, err)
+	require.True(t, response.IsError)
+	require.Contains(t, response.Content[0].(mcp.TextContent).Text, context.Canceled.Error())
+	require.Equal(t, 1, reader.reads)
+}

@@ -47,7 +47,10 @@ func NodeLinkTool(config Config) func(context.Context, mcp.CallToolRequest) (*mc
 		if err != nil {
 			return mcp.NewToolResultError(fmt.Sprintf("node_link: %v", err)), nil
 		}
-		inputs, locators := resolveNodeLinkInputs(ctx, config.VaultDef, reader, notes, inputs)
+		inputs, locators, err := resolveNodeLinkInputs(ctx, config.VaultDef, reader, notes, inputs)
+		if err != nil {
+			return mcp.NewToolResultError(fmt.Sprintf("node_link: %v", err)), nil
+		}
 		refs := make([]ontology.NodeRef, 0, len(inputs))
 		for _, input := range inputs {
 			refs = append(refs, input.ref)
@@ -131,7 +134,7 @@ type nodeLinkInput struct {
 // resolveNodeLinkInputs points authored names at the note a wikilink would
 // open. A name that fits several notes gets an unresolved locator instead, so
 // no caller can cite or edit a guess. Unmatched names keep their literal path.
-func resolveNodeLinkInputs(ctx context.Context, vaultDef obsidian.VaultDefinition, reader obsidian.NoteReader, notes []string, inputs []nodeLinkInput) ([]nodeLinkInput, map[string]ontology.NodeLocator) {
+func resolveNodeLinkInputs(ctx context.Context, vaultDef obsidian.VaultDefinition, reader obsidian.NoteReader, notes []string, inputs []nodeLinkInput) ([]nodeLinkInput, map[string]ontology.NodeLocator, error) {
 	names := obsidian.BuildNotePathCache(notes)
 	var aliases *obsidian.NotePathCache
 	resolved := make([]nodeLinkInput, 0, len(inputs))
@@ -151,7 +154,10 @@ func resolveNodeLinkInputs(ctx context.Context, vaultDef obsidian.VaultDefinitio
 		} else if len(candidates) == 0 {
 			// Aliases need every note's frontmatter, so only an unmatched name pays for them.
 			if aliases == nil {
-				aliases = actions.NoteLinkCache(ctx, vaultDef, reader, notes)
+				var err error
+				if aliases, err = actions.NoteLinkCache(ctx, vaultDef, reader, notes); err != nil {
+					return nil, nil, err
+				}
 			}
 			candidates = aliases.ResolveNoteCandidates(input.name)
 		}
@@ -179,7 +185,7 @@ func resolveNodeLinkInputs(ctx context.Context, vaultDef obsidian.VaultDefinitio
 		}
 		resolved = append(resolved, input)
 	}
-	return resolved, ambiguous
+	return resolved, ambiguous, nil
 }
 
 func nodeLinkInputsFromArgs(args map[string]any) ([]nodeLinkInput, error) {
@@ -204,7 +210,26 @@ func nodeLinkInputsFromArgs(args map[string]any) ([]nodeLinkInput, error) {
 			inputs = append(inputs, input)
 		}
 	}
+	separateNodeLinkKeys(inputs)
 	return inputs, nil
+}
+
+// separateNodeLinkKeys keeps a bare name from sharing a locator key with a path.
+// "Dup" and "Dup.md" can name different notes, so when a batch asks for both,
+// the bare name's locator is filed under the name as written.
+func separateNodeLinkKeys(inputs []nodeLinkInput) {
+	isBare := func(input nodeLinkInput) bool { return input.name != "" && input.name != input.ref.NotePath }
+	pathKeys := map[string]bool{}
+	for _, input := range inputs {
+		if !isBare(input) {
+			pathKeys[input.key] = true
+		}
+	}
+	for i, input := range inputs {
+		if isBare(input) && pathKeys[input.key] {
+			inputs[i].key = input.name + strings.TrimPrefix(input.key, input.ref.NotePath)
+		}
+	}
 }
 
 func parseNodeLinkRefValues(raw any) ([]nodeLinkInput, error) {
