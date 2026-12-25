@@ -19,6 +19,7 @@ const (
 	MetaKeyParserConfigHash = "parser_config_hash"
 	MetaKeyReverseIndexVer  = "reverse_index_version"
 	MetaKeyReverseIdxReady  = "reverse_index_backfill_complete"
+	MetaKeyFullMaintenance  = "full_maintenance"
 )
 
 // GetMetadata retrieves a metadata value by key.

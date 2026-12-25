@@ -96,7 +96,8 @@ func tryAcquireOwned(lockPath string, opts AcquireOptions, acquiredOwner *LockDa
 		lockData.Path = abs
 	}
 	lockData.Token = rand.Text()
-	if acquiredOwner != nil {
+	vaultWriter := acquiredOwner != nil
+	if vaultWriter {
 		*acquiredOwner = lockData
 	}
 	lockDataJSON, err := json.Marshal(lockData)
@@ -144,7 +145,7 @@ func tryAcquireOwned(lockPath string, opts AcquireOptions, acquiredOwner *LockDa
 			// Can't stat; treat as held.
 			return nil, false, nil
 		}
-		return acquireAfterStale(lockPath, lockData, lockDataJSON, func(current []byte) bool {
+		return acquireAfterStale(lockPath, lockData, lockDataJSON, vaultWriter, func(current []byte) bool {
 			if !bytes.Equal(current, existing) {
 				return false
 			}
@@ -155,7 +156,7 @@ func tryAcquireOwned(lockPath string, opts AcquireOptions, acquiredOwner *LockDa
 
 	if existingData.Runtime == "" || existingData.Runtime != runtimeID {
 		if lockFromPreviousBoot(existingData, runtimeID) {
-			return acquireAfterStale(lockPath, lockData, lockDataJSON, func(current []byte) bool {
+			return acquireAfterStale(lockPath, lockData, lockDataJSON, vaultWriter, func(current []byte) bool {
 				var owner LockData
 				return json.Unmarshal(current, &owner) == nil && sameLockOwner(owner, existingData) && lockFromPreviousBoot(owner, runtimeID)
 			})
@@ -173,7 +174,7 @@ func tryAcquireOwned(lockPath string, opts AcquireOptions, acquiredOwner *LockDa
 	}
 
 	if IsCopiedLock(lockPath, existingData) {
-		return acquireAfterStale(lockPath, lockData, lockDataJSON, func(current []byte) bool {
+		return acquireAfterStale(lockPath, lockData, lockDataJSON, vaultWriter, func(current []byte) bool {
 			var owner LockData
 			return json.Unmarshal(current, &owner) == nil && sameLockOwner(owner, existingData) && IsCopiedLock(lockPath, owner)
 		})
@@ -181,7 +182,7 @@ func tryAcquireOwned(lockPath string, opts AcquireOptions, acquiredOwner *LockDa
 
 	// Check if the PID in the lock file is still alive
 	if !pidExists(existingData.PID) {
-		return acquireAfterStale(lockPath, lockData, lockDataJSON, func(current []byte) bool {
+		return acquireAfterStale(lockPath, lockData, lockDataJSON, vaultWriter, func(current []byte) bool {
 			var currentData LockData
 			return json.Unmarshal(current, &currentData) == nil && currentData.Runtime == runtimeID && !pidExists(currentData.PID)
 		})
@@ -305,40 +306,6 @@ func removeLockFileIfOwner(lockPath string, owner LockData) error {
 		// live owner's lock in place forever now that age never steals it.
 		time.Sleep(10 * time.Millisecond)
 	}
-}
-
-func acquireAfterStale(lockPath string, owner LockData, ownerJSON []byte, stillStale func([]byte) bool) (func() error, bool, error) {
-	var release func() error
-	var acquired bool
-	err := withLockGuard(lockPath, func() error {
-		current, err := fileio.ReadFile(lockPath)
-		if err != nil {
-			if !os.IsNotExist(err) {
-				return err
-			}
-		} else if !stillStale(current) {
-			return nil
-		}
-		var publishErr error
-		if err == nil {
-			publishErr = replaceLockMetadata(lockPath, ownerJSON)
-		} else {
-			publishErr = publishLockMetadata(lockPath, ownerJSON)
-		}
-		if publishErr != nil {
-			if os.IsExist(publishErr) {
-				return nil
-			}
-			return publishErr
-		}
-		release = func() error { return removeLockFileIfOwner(lockPath, owner) }
-		acquired = true
-		return nil
-	})
-	if errors.Is(err, errGuardBusy) {
-		return nil, false, nil
-	}
-	return release, acquired, err
 }
 
 func withLockGuard(lockPath string, fn func() error) error {

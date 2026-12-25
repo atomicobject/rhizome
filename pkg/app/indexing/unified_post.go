@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"regexp"
+	"time"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/codeintel"
@@ -19,10 +20,12 @@ import (
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/sqliteutil"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
+	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 )
 
 type unifiedPostIndexOptions struct {
+	Lease            *indexlock.Lease
 	ForceGraph       bool
 	VaultPath        string
 	Vacuum           bool
@@ -33,7 +36,10 @@ type unifiedPostIndexOptions struct {
 	// SkipMaintenance skips VACUUM/ANALYZE/PRAGMA optimize/integrity/checkpoint
 	// on a proven no-change automatic boot catch-up.
 	SkipMaintenance bool
-	GraphReuse      *graphScoreReuse
+	// RewroteMuch marks a run that replaced a whole projection or a large share
+	// of the notes or code files.
+	RewroteMuch bool
+	GraphReuse  *graphScoreReuse
 }
 
 func runUnifiedPostIndex(
@@ -143,9 +149,10 @@ func runUnifiedPostIndex(
 			}
 		}
 		progress.AdvanceTo("Optimizing index", graphEnd)
-		needsAnalyze := total.Indexed > 0 || noteResult.Count > 0 || noteChanged || opts.ForceGraph || vecCompacted
+		full := opts.Vacuum || autoVac || vecCompacted || opts.RewroteMuch ||
+			fullMaintenanceDue(ctx, intelStore, opts.Lease, opts.VaultPath, time.Now())
 		if err := runPhase(ctx, "analyze_optimize_checkpoint", func(phaseCtx context.Context) error {
-			if needsAnalyze {
+			if full {
 				endAnalyze := indexingperf.StartSpan(phaseCtx, "sqlite_analyze")
 				err := intelStore.Analyze(phaseCtx)
 				endAnalyze(err)
@@ -160,12 +167,22 @@ func runUnifiedPostIndex(
 			} else {
 				endOptimize(nil)
 			}
-			endIntegrity := indexingperf.StartSpan(phaseCtx, "sqlite_quick_check")
-			if err := intelStore.CheckIntegrity(phaseCtx); err != nil {
-				endIntegrity(err)
-				reportIntegrityFailure(phaseCtx, err)
-			} else {
-				endIntegrity(nil)
+			if full {
+				endIntegrity := indexingperf.StartSpan(phaseCtx, "sqlite_quick_check")
+				checkErr := intelStore.CheckIntegrity(phaseCtx)
+				endIntegrity(checkErr)
+				if checkErr != nil {
+					reportIntegrityFailure(phaseCtx, checkErr)
+				}
+				var err error
+				if checkErr == nil {
+					err = recordFullMaintenance(phaseCtx, intelStore, opts.Lease, opts.VaultPath, time.Now())
+				} else {
+					err = recordFailedMaintenance(phaseCtx, intelStore, opts.Lease)
+				}
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "Warning: failed to record database maintenance: %v\n", err)
+				}
 			}
 			endCheckpoint := indexingperf.StartSpan(phaseCtx, "sqlite_checkpoint")
 			if err := intelStore.Checkpoint(phaseCtx, true); err != nil {

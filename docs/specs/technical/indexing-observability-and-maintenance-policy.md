@@ -74,8 +74,8 @@ This spec narrows [[indexing-workflow]] and [[indexing-pipeline-architecture]] f
 
 #### Acceptance Criteria
 
-- Routine post-index maintenance always attempts `ANALYZE`, `PRAGMA optimize`, and a truncating WAL checkpoint after writes have flushed.
-  verification:: Inspect `runUnifiedPostIndex`; it attempts routine maintenance after writer flush/config persistence and before successful handoff.
+- Routine post-index maintenance always attempts `PRAGMA optimize` and a truncating WAL checkpoint after writes have flushed. Work that reads the whole database, `ANALYZE` and the integrity check, runs only when it is due.
+  verification:: Run `go test ./pkg/app/indexing -run 'TestFullMaintenance|TestIndexFindsDamage|TestAutomaticBootCatchUpNoop'`.
 - Automatic full `VACUUM` only runs when SQLite freelist stats show at least 64 MiB reclaimable, or at least 16 MiB reclaimable with at least 20 percent freelist ratio.
   verification:: Run `go test ./pkg/app/indexing -run TestVacuumStatsNeedReclaim`.
 - Manual `rzm index --vacuum` remains an unconditional full-vacuum override.
@@ -110,7 +110,13 @@ This spec narrows [[indexing-workflow]] and [[indexing-pipeline-architecture]] f
 ### SQLite Maintenance
 
 - Routine post-index maintenance MUST run after indexing writes and queued writer flushes complete.
-- Routine maintenance MUST attempt `ANALYZE`, `PRAGMA optimize`, and a truncating WAL checkpoint.
+- Routine maintenance MUST attempt `PRAGMA optimize(0x10012)` and a truncating WAL checkpoint. That mask checks every table, not only those the connection has read, and analyzes one whose size changed about tenfold since its last analysis. It reads only a sample of each index, because SQLite misjudges the size of a table whose first rows are unusually long or short and analyzes it on every run. Plans made for a nearly empty table can otherwise be a hundred times slower.
+- Full maintenance adds `ANALYZE` and `PRAGMA quick_check`. It MUST run when any of these holds:
+  - The run rewrote much of the index: changed and deleted files are at least a tenth of the notes or of the code files that remain, or the run did a complete metadata, ontology or reverse-index publication, a vector compaction or a `VACUUM`.
+  - The database has no record of a full maintenance that passed within the last 24 hours, in this vault and since this machine started.
+  - A vault writer died while it held the index lock since that record. The process that takes over the lock writes a new ID to `.rhizome/index.lock.unclean`, and each database records the ID its check followed.
+- A check that does not pass MUST write a new ID to that file as well, so it repeats on the next run even when the database cannot be written. Damage from outside Rhizome, such as a restored database file, is found by the daily check.
+- A proven no-change automatic boot catch-up skips maintenance and keeps the evidence for the next run.
 - Routine maintenance failures SHOULD warn rather than fail the completed indexing run.
 - Unified indexing owns progress-stage labels for "Optimizing index" and optional "Vacuuming index"; code-only indexing owns plain `[code]` maintenance lines unless/until it adopts the integrated progress bar.
 - Full `VACUUM` MUST NOT run on every index.
