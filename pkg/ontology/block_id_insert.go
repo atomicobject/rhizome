@@ -35,7 +35,7 @@ func EnsureBlockIDInSnapshot(snapshot *DocumentSnapshot, projection *NodeProject
 		return "", "", fmt.Errorf("%w: invalid block ID %q", errUnsupportedTarget, blockID)
 	}
 	blockID = uniqueBlockID(blockID, existingBlockIDs(snapshot), projection)
-	insertAt := blockIDInsertOffset(node)
+	insertAt := sectionOwnEnd(node)
 	if insertAt < 0 || insertAt > len(snapshot.Content) {
 		return "", "", fmt.Errorf("%w: invalid block ID insert offset for %s", errUnsupportedTarget, projection.Ref.String())
 	}
@@ -80,17 +80,4 @@ func sourceSpanBlockIDInsertOffset(content string, span *MarkdownSourceSpan) int
 	}
 	line, _, _ := strings.Cut(content[span.Range.Start:span.Range.End], "\n")
 	return span.Range.Start + len(strings.TrimRight(line, " \t\r"))
-}
-
-func blockIDInsertOffset(node *SectionNode) int {
-	if node == nil {
-		return -1
-	}
-	insertAt := node.EndByte
-	for _, child := range node.Children {
-		if child != nil && child.StartByte > node.StartByte && child.StartByte < insertAt {
-			insertAt = child.StartByte
-		}
-	}
-	return insertAt
 }

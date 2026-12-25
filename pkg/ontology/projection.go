@@ -127,6 +127,7 @@ type InlineFieldSpan struct {
 	KeyRange       ByteRange
 	ValueRange     ByteRange
 	WholeRange     ByteRange
+	Brackets       ByteRange `json:",omitzero"`
 	PropertyKey    string
 	AuthoringStyle ontoschema.FieldAuthoringStyle
 }

@@ -625,6 +625,47 @@ status:: TODO
 	require.Less(t, strings.Index(updated, "^story-a"), strings.Index(updated, "#### Acceptance Criteria"))
 }
 
+// An `id::` line below the criteria would name them, and the story would still need a fix.
+func TestLinkTargetsApplyWritesIdentifierBeforeSubsections(t *testing.T) {
+	root := t.TempDir()
+	writeOntologyTestConfig(t, root)
+	writeOntologySchema(t, root, `
+type Criteria implements Section {}
+
+type UserStory implements Section @node(locator: EMBEDDED) {
+  id: ID! @field @identifier(preferred: true, derivedSuffix: "US")
+  criteria: Criteria @contains(level: H4, heading: "Acceptance Criteria")
+}
+
+type UserStoriesSection implements Section {
+  stories: [UserStory!] @contains(level: H3)
+}
+
+type Spec @node(paths: ["specs/*/spec.md"]) {
+  id: String! @field @identifier(preferred: true, prefix: "SPEC")
+  userStoriesSection: UserStoriesSection @contains(level: H2, heading: "User Stories")
+}
+`)
+	const head = "---\nid: SPEC-0001\n---\n\n# Spec\n\n## User Stories\n\n### US1 - Sign in\n\nAs a user.\n\n"
+	const criteria = "#### Acceptance Criteria\n\n- One\n"
+	writeOntologyNote(t, root, "specs/001-test/spec.md", head+criteria)
+	schema, err := ontoschema.LoadSchema(root)
+	require.NoError(t, err)
+	ref := firstStoryRef(t, root, schema)
+	service := &NodeLinkService{VaultDef: obsidian.VaultDefinition{Path: root}, NoteReader: &obsidian.Note{}, Schema: schema}
+	result, err := service.LinkTargets(context.Background(), LinkTargetRequest{Refs: []NodeRef{ref}, Ensure: EnsureLinkTargetApply})
+	require.NoError(t, err)
+	require.True(t, result.Applied)
+	require.Len(t, result.Targets, 1)
+	for _, target := range result.Targets {
+		require.True(t, target.Exists)
+		require.False(t, target.RequiresFix)
+		content, err := service.NoteReader.GetContents(service.VaultDef, ref.NotePath)
+		require.NoError(t, err)
+		require.Equal(t, head+"id:: ^"+target.BlockID+"\n\n"+criteria, content)
+	}
+}
+
 func TestValidateEmbeddedBlockIDsClassifiesMissingMalformedAndDuplicate(t *testing.T) {
 	root := t.TempDir()
 	writeOntologyTestConfig(t, root)

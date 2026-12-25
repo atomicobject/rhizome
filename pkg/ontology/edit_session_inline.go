@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"slices"
 	"strings"
 )
 
@@ -143,23 +144,50 @@ func listItemOpensFence(content string, span *MarkdownSourceSpan) bool {
 	return opens
 }
 
-func inlineFieldReplacementPrefix(content string, span InlineFieldSpan) string {
-	if !span.LineRange.Valid(len(content)) || !span.KeyRange.Valid(len(content)) {
-		return ""
+// inlineFieldReplacement writes text over the key and value and keeps what encloses them:
+// the bullet of `- key:: value` or the brackets of `(key:: value)`. It refuses a value that
+// would not be read back, or that would change another field on the line.
+func inlineFieldReplacement(content string, span InlineFieldSpan, text string) (string, error) {
+	line := ByteRange{Start: strings.LastIndexByte(content[:span.KeyRange.Start], '\n') + 1, End: len(content)}
+	if nl := strings.IndexByte(content[span.ValueRange.End:], '\n'); nl >= 0 {
+		line.End = span.ValueRange.End + nl
 	}
-	if span.KeyRange.Start < span.LineRange.Start || span.KeyRange.Start > span.LineRange.End {
-		return ""
+	before, after := content[line.Start:span.KeyRange.Start], content[span.ValueRange.End:line.End]
+	var want []InlineFieldSpan
+	for _, field := range scanInlineFieldsInListSegment(content[line.Start:line.End], 0) {
+		if field.KeyRange.Start == len(before) {
+			want = append(want, scanInlineFields(text, []ByteRange{{End: len(text)}})...)
+		} else {
+			want = append(want, field)
+		}
 	}
-	prefix := content[span.LineRange.Start:span.KeyRange.Start]
-	if isBulletInlinePropertyPrefix(prefix) {
-		return prefix
+	splits := span.Brackets.Len() > 0 && strings.Contains(text, "\n")
+	// The value of a bullet is the rest of its line, whatever that holds.
+	bullet := span.AuthoringStyle == ontoschema.FieldAuthoringStyleListMetadata
+	if splits || !bullet && !lineReadsAs(before+text+after, want) {
+		return "", fmt.Errorf("%w: %s stands in brackets or beside other fields, so its value cannot have a line break or a bracket or backtick without its pair", errUnsupportedTarget, span.Key)
 	}
-	return ""
+	return content[span.WholeRange.Start:span.KeyRange.Start] + text + content[span.ValueRange.End:span.WholeRange.End], nil
 }
 
-func isBulletInlinePropertyPrefix(prefix string) bool {
-	trimmed := strings.TrimSpace(prefix)
-	return trimmed == "-" || trimmed == "*" || trimmed == "+"
+func lineReadsAs(line string, want []InlineFieldSpan) bool {
+	return slices.Equal(readableFields(scanInlineFieldsInListSegment(line, 0)), readableFields(want))
+}
+
+// readableFields lists the fields that hold a value. It leaves out the tags and block ID
+// after a value, which belong to the item unless the value stands in brackets.
+func readableFields(fields []InlineFieldSpan) []string {
+	var out []string
+	for _, field := range fields {
+		value := field.Value
+		for end := trailingListMetadataTokenStart(value, 0, len(value)); end >= 0; end = trailingListMetadataTokenStart(value, 0, len(value)) {
+			value = strings.TrimSpace(value[:end])
+		}
+		if value != "" {
+			out = append(out, field.Key+":: "+value)
+		}
+	}
+	return out
 }
 
 func rangeStartsLine(content string, start int) bool {
@@ -176,21 +204,31 @@ func collectionInsertOffset(snapshot *DocumentSnapshot, parentProjection *NodePr
 	return parentProjection.Ref.EndByte
 }
 
-func inlineInsertOffset(snapshot *DocumentSnapshot, projection *NodeProjection) int {
+// inlineInsertOffset finds where a new inline property goes in a note or section, and the
+// text that separates it from a subsection heading that follows. In a section it goes before
+// the section's own `^id` line, or at the end of the section's own text, next to a property
+// that already ends that text.
+func inlineInsertOffset(snapshot *DocumentSnapshot, projection *NodeProjection) (int, string) {
 	if projection.Ref.Kind == NodeKindNote {
-		return len(snapshot.Content)
+		return len(snapshot.Content), ""
 	}
 	node := snapshot.SectionsByID[projection.Ref.NodeID]
 	if node == nil {
-		return projection.Ref.EndByte
+		return projection.Ref.EndByte, ""
 	}
-	if strings.TrimSpace(node.BlockID) != "" {
-		line := documentEOL(snapshot.Content) + "^" + strings.TrimPrefix(node.BlockID, "^")
-		if idx := strings.LastIndex(node.Content, line); idx >= 0 {
-			return node.StartByte + idx
-		}
+	if r, ok := sectionBlockIDRange(snapshot.Content, node); ok {
+		return len(strings.TrimSuffix(snapshot.Content[:r.Start-1], "\r")), ""
 	}
-	return node.EndByte
+	end := sectionOwnEnd(node)
+	if end == node.EndByte {
+		return end, ""
+	}
+	text := strings.TrimRight(snapshot.Content[node.StartByte:end], " \t\r\n")
+	lastLine := ByteRange{Start: node.StartByte + strings.LastIndexByte(text, '\n') + 1, End: end}
+	if fields := scanInlineFields(snapshot.Content, []ByteRange{lastLine}); len(fields) > 0 && fields[0].WholeRange.Start == lastLine.Start {
+		return fields[0].LineRange.End, ""
+	}
+	return end, documentEOL(snapshot.Content)
 }
 
 func embeddedNodeNeedsBlockID(snapshot *DocumentSnapshot, projection *NodeProjection) bool {

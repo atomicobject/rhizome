@@ -234,3 +234,28 @@ status:: ready
 	requireIssueCode(t, badIssues, "field_authoring_style_mismatch")
 	requireIssueCode(t, badIssues, "contains_min_not_met")
 }
+
+func TestBuildIndex_ValidatesBracketedSectionFields(t *testing.T) {
+	root := t.TempDir()
+	writeOntologyTestConfig(t, root)
+	writeOntologySchema(t, root, `
+enum Status { draft ready }
+
+type Review implements Section {
+  status: Status! @field
+}
+
+type Spec @node(paths: ["specs/*.md"]) {
+  review: Review @contains(level: H2, heading: "Review")
+}
+`)
+	writeOntologyNote(t, root, "specs/good.md", "# Good\n\n## Review\n\n(status:: ready)\n")
+	writeOntologyNote(t, root, "specs/bad.md", "# Bad\n\n## Review\n\n(status:: maybe)\n")
+	schema, err := ontoschema.LoadSchema(root)
+	require.NoError(t, err)
+	result, err := buildIndexFromCanonicalSourcesForTest(t, context.Background(), obsidian.VaultDefinition{Path: root}, &obsidian.Note{}, schema, "notes-hash")
+	require.NoError(t, err)
+	require.Len(t, result.ValidationIssues, 1)
+	require.Equal(t, "specs/bad.md", result.ValidationIssues[0].NotePath)
+	require.Equal(t, "field_type_mismatch", result.ValidationIssues[0].Code)
+}

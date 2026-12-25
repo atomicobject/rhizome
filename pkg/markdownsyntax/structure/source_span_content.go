@@ -30,9 +30,7 @@ func SourceSpanItemHeadline(content string, contentRange ByteRange, markers []Ma
 		}
 	}
 	for _, inline := range ScanInlineFieldsInListSegment(content[contentRange.Start:lineEnd], contentRange.Start) {
-		if inline.WholeRange.Start >= contentRange.Start && inline.WholeRange.Start < titleEnd {
-			titleEnd = inline.WholeRange.Start
-		}
+		titleEnd = min(titleEnd, ItemTextEnd(content, contentRange.Start, inline.WholeRange, inline.Brackets))
 	}
 	if tokenStart := TrailingListMetadataTokenStart(content[contentRange.Start:lineEnd], 0, lineEnd-contentRange.Start); tokenStart >= 0 {
 		absolute := contentRange.Start + tokenStart

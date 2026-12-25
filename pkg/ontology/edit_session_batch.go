@@ -2,7 +2,9 @@ package ontology
 
 import (
 	"fmt"
+	mdstructure "github.com/atomicobject/rhizome/pkg/markdownsyntax/structure"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -44,11 +46,15 @@ func tryApplySetFieldOpsBatch(state *documentState, ops []setFieldOp) (string, [
 			edits = append(edits, opEdits[j])
 		}
 	}
-	if editsOverlap(edits) {
+	if editsOverlap(edits) || editsPairMarks(snapshot.Content, edits) {
 		return "", nil, nil, false, nil, nil
 	}
 	sort.SliceStable(edits, func(i, j int) bool {
 		if edits[i].r.Start == edits[j].r.Start {
+			// A replacement goes first, or it would overwrite what is inserted before it.
+			if inserts := edits[i].r.Len() == 0; inserts != (edits[j].r.Len() == 0) {
+				return !inserts
+			}
 			return edits[i].order > edits[j].order
 		}
 		return edits[i].r.Start > edits[j].r.Start
@@ -208,6 +214,24 @@ func editsOverlap(edits []contentEdit) bool {
 	return false
 }
 
+// editsPairMarks reports edits of one line where a new text has an unpaired bracket or
+// backtick, which could pair with one in another. Those run one at a time, so that each is
+// checked against what the line then holds.
+func editsPairMarks(content string, edits []contentEdit) bool {
+	sorted := slices.Clone(edits)
+	slices.SortFunc(sorted, func(a, b contentEdit) int { return a.r.Start - b.r.Start })
+	for i := 1; i < len(sorted); i++ {
+		before, after := sorted[i-1], sorted[i]
+		if strings.Contains(content[before.r.Start:after.r.Start], "\n") {
+			continue
+		}
+		if mdstructure.HasUnpairedMark(before.replacement) || mdstructure.HasUnpairedMark(after.replacement) {
+			return true
+		}
+	}
+	return false
+}
+
 func setFieldBatchEdits(snapshot *DocumentSnapshot, projection *NodeProjection, field *ontoschema.Field, op setFieldOp) ([]contentEdit, bool, error) {
 	if strings.EqualFold(op.Field, "title") {
 		return titleBatchEdits(snapshot, projection, op.Values)
@@ -263,10 +287,9 @@ func sourceSpanTitleEdit(snapshot *DocumentSnapshot, span *MarkdownSourceSpan, v
 			titleEnd = marker.Range.Start
 		}
 	}
-	for _, inline := range scanInlineFieldsInListSegment(snapshot.Content[span.ContentRange.Start:lineEnd], span.ContentRange.Start) {
-		if inline.WholeRange.Start >= span.ContentRange.Start && inline.WholeRange.Start < titleEnd {
-			titleEnd = inline.WholeRange.Start
-		}
+	fields := scanInlineFieldsInListSegment(snapshot.Content[span.ContentRange.Start:lineEnd], span.ContentRange.Start)
+	for _, inline := range fields {
+		titleEnd = min(titleEnd, mdstructure.ItemTextEnd(snapshot.Content, span.ContentRange.Start, mdstructure.ByteRange(inline.WholeRange), mdstructure.ByteRange(inline.Brackets)))
 	}
 	if tokenStart := trailingListMetadataTokenStart(snapshot.Content[span.ContentRange.Start:lineEnd], 0, lineEnd-span.ContentRange.Start); tokenStart >= 0 {
 		absolute := span.ContentRange.Start + tokenStart
@@ -277,6 +300,17 @@ func sourceSpanTitleEdit(snapshot *DocumentSnapshot, span *MarkdownSourceSpan, v
 	titleEnd = trimSpaceLeftBounded(snapshot.Content, span.ContentRange.Start, titleEnd)
 	if titleEnd < lineEnd && value != "" && snapshot.Content[titleEnd] != ' ' && snapshot.Content[titleEnd] != '\t' {
 		value += " "
+	}
+	if len(fields) > 0 {
+		line := value + snapshot.Content[titleEnd:lineEnd]
+		ok := lineReadsAs(line, append(scanInlineFieldsInListSegment(value, 0), fields...))
+		for _, inline := range scanInlineFieldsInListSegment(line, 0) {
+			ok = ok && (inline.KeyRange.Start < len(value) ||
+				mdstructure.ItemTextEnd(line, 0, mdstructure.ByteRange(inline.WholeRange), mdstructure.ByteRange(inline.Brackets)) >= len(strings.TrimSpace(value)))
+		}
+		if !ok {
+			return contentEdit{}, fmt.Errorf("%w: this title has a bracket or backtick without its pair, which would pair with one in a field beside it", errUnsupportedTarget)
+		}
 	}
 	return contentEdit{r: ByteRange{Start: span.ContentRange.Start, End: titleEnd}, replacement: value}, nil
 }
@@ -315,10 +349,12 @@ func inlineFieldEdits(snapshot *DocumentSnapshot, projection *NodeProjection, fi
 		edits := make([]contentEdit, 0, len(binding.InlineSpans))
 		first := binding.InlineSpans[0]
 		editRange := inlineFieldEditRange(snapshot.Content, first)
-		replacement := inlineFieldReplacementPrefix(snapshot.Content, first) + lineText
-		if editRange != first.LineRange {
-			replacement = lineText
-		} else if rangeStartsLine(snapshot.Content, first.LineRange.Start) {
+		replacement, err := inlineFieldReplacement(snapshot.Content, first, lineText)
+		if err != nil {
+			return nil, err
+		}
+		endsLine := editRange.End == len(snapshot.Content) || strings.HasSuffix(snapshot.Content[:editRange.End], "\n")
+		if editRange == first.LineRange && endsLine && rangeStartsLine(snapshot.Content, first.LineRange.Start) {
 			replacement += documentEOL(snapshot.Content)
 		}
 		edits = append(edits, contentEdit{r: editRange, replacement: replacement})
@@ -327,10 +363,11 @@ func inlineFieldEdits(snapshot *DocumentSnapshot, projection *NodeProjection, fi
 		}
 		return edits, nil
 	}
-	insertAt, indent := inlineInsertOffset(snapshot, projection), ""
+	indent := ""
+	insertAt, separator := inlineInsertOffset(snapshot, projection)
 	if span := snapshot.SourceSpansByID[projection.Ref.NodeID]; projection.Ref.Kind == NodeKindEmbedded && span != nil {
 		if at, itemIndent, ok := listItemInlineInsert(snapshot.Content, span); ok {
-			insertAt, indent = at, itemIndent
+			insertAt, indent, separator = at, itemIndent, ""
 		}
 	}
 	if insertAt < 0 || insertAt > len(snapshot.Content) {
@@ -340,5 +377,5 @@ func inlineFieldEdits(snapshot *DocumentSnapshot, projection *NodeProjection, fi
 	if insertAt > 0 && snapshot.Content[insertAt-1] != '\n' {
 		prefix = documentEOL(snapshot.Content)
 	}
-	return []contentEdit{{r: ByteRange{Start: insertAt, End: insertAt}, replacement: prefix + indent + lineText + documentEOL(snapshot.Content)}}, nil
+	return []contentEdit{{r: ByteRange{Start: insertAt, End: insertAt}, replacement: prefix + indent + lineText + documentEOL(snapshot.Content) + separator}}, nil
 }

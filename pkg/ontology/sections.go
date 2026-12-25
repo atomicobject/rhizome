@@ -168,6 +168,19 @@ func SectionBody(node *SectionNode) string {
 	return ""
 }
 
+// sectionOwnEnd is where a section's own text ends: before its first subsection. Every
+// edit that adds text to the section itself puts it before this offset, because text
+// after it belongs to a subsection.
+func sectionOwnEnd(node *SectionNode) int {
+	end := node.EndByte
+	for _, child := range node.Children {
+		if child != nil && child.StartByte > node.StartByte && child.StartByte < end {
+			end = child.StartByte
+		}
+	}
+	return end
+}
+
 // SectionOwnContent returns the section's body with descendant section ranges
 // removed. It keeps the text before the first child, between consecutive
 // children, and after the last child — i.e. everything that belongs to this
