@@ -125,9 +125,19 @@ func (b *outcomeEvidenceBuffer) add(candidate outcomeEvidenceEvent) {
 			}
 		}
 		if worstIdx >= 0 {
-			delete(b.byKey, outcomeEventCoalesceKey(b.events[worstIdx]))
-			b.events[worstIdx] = clean
-			b.byKey[key] = worstIdx
+			// Match the runner's insertion order after eviction. Otherwise
+			// a second late failure would precede the first on interruption.
+			b.events = slices.Delete(b.events, worstIdx, worstIdx+1)
+			// A merged event's error count can differ from its original key.
+			for k, i := range b.byKey {
+				if i == worstIdx {
+					delete(b.byKey, k)
+				} else if i > worstIdx {
+					b.byKey[k] = i - 1
+				}
+			}
+			b.byKey[key] = len(b.events)
+			b.events = append(b.events, clean)
 		}
 		b.omitted++
 		b.truncated = true

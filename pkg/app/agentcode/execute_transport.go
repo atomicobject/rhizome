@@ -115,12 +115,15 @@ func (transport *executeTransport) Write(data []byte) (int, error) {
 	return length, nil
 }
 
+const maxOutcomeCheckpointBytes = maxExecuteDiagnostics
+
 func (transport *executeTransport) routeFrame(line []byte) error {
 	var frame struct {
-		JSONRPC string          `json:"jsonrpc"`
-		Method  string          `json:"method"`
-		Result  json.RawMessage `json:"executionResult"`
-		Ready   bool            `json:"executionReady"`
+		JSONRPC  string          `json:"jsonrpc"`
+		Method   string          `json:"method"`
+		Result   json.RawMessage `json:"executionResult"`
+		Ready    bool            `json:"executionReady"`
+		Evidence json.RawMessage `json:"outcomeEvidence"`
 	}
 	if err := json.Unmarshal(line, &frame); err != nil {
 		return errors.New("Node.js emitted malformed execution framing")
@@ -128,20 +131,34 @@ func (transport *executeTransport) routeFrame(line []byte) error {
 	if transport.result != nil {
 		return errors.New("Node.js emitted a frame after its final result")
 	}
-	if frame.JSONRPC == "2.0" && frame.Method != "" && frame.Result == nil {
+	if frame.JSONRPC == "2.0" && frame.Method != "" && frame.Result == nil && frame.Evidence == nil && !frame.Ready {
 		if len(line) > maxFrameBytes {
 			return errors.New("operation request exceeded its frame limit")
 		}
 		_, err := transport.hostWriter.Write(line)
+		if errors.Is(err, io.ErrClosedPipe) && transport.ctx.Err() != nil {
+			return nil
+		}
 		return err
 	}
-	if frame.JSONRPC == "" && frame.Result != nil {
+	if frame.JSONRPC == "" && frame.Method == "" && frame.Result != nil && frame.Evidence == nil && !frame.Ready {
 		transport.result = append([]byte(nil), frame.Result...)
 		transport.resultAt = time.Now()
 		return nil
 	}
-	if frame.JSONRPC == "" && frame.Ready && transport.readyAt.IsZero() {
+	if frame.JSONRPC == "" && frame.Method == "" && frame.Result == nil && frame.Evidence == nil && frame.Ready && transport.readyAt.IsZero() {
 		transport.readyAt = time.Now()
+		return nil
+	}
+	if frame.JSONRPC == "" && frame.Method == "" && frame.Result == nil && !frame.Ready && frame.Evidence != nil {
+		if len(line) > maxOutcomeCheckpointBytes {
+			return errors.New("outcome evidence checkpoint exceeded its frame limit")
+		}
+		var checkpoint *outcomeEvidence
+		if err := json.Unmarshal(frame.Evidence, &checkpoint); err != nil || checkpoint == nil {
+			return errors.New("Node.js emitted a malformed outcome evidence checkpoint")
+		}
+		transport.evidence.recordCheckpoint(*checkpoint)
 		return nil
 	}
 	return errors.New("Node.js emitted an invalid execution frame")

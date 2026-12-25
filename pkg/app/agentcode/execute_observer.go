@@ -217,6 +217,28 @@ func (r *executionOutcomeRecorder) finishCall(id, op string, mode writeOutcomeMo
 	r.record(id, true, denial, event, hasEvent)
 }
 
+func isHostOwnedOutcomeKind(kind string) bool {
+	return kind == "mutation" || kind == "action"
+}
+
+func (r *executionOutcomeRecorder) recordCheckpoint(checkpoint outcomeEvidence) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if checkpoint.Omitted > 0 {
+		r.buf.omitted += checkpoint.Omitted
+		r.buf.truncated = true
+	}
+	if checkpoint.Truncated {
+		r.buf.truncated = true
+	}
+	for _, candidate := range checkpoint.Events {
+		if isHostOwnedOutcomeKind(candidate.Kind) {
+			continue
+		}
+		r.buf.add(candidate)
+	}
+}
+
 func (r *executionOutcomeRecorder) record(id string, isWrite bool, denial string, event outcomeEvidenceEvent, hasEvent bool) {
 	r.mu.Lock()
 	if isWrite {
