@@ -481,13 +481,6 @@ func diagnostic(code, message string, start, end int, category noteformat.Diagno
 	return noteformat.Diagnostic{Code: code, Category: category, Message: message, Range: noteformat.OptionalSourceRange{Present: true, Range: noteformat.SourceRange{StartByte: start, EndByte: end}}}
 }
 
-// metadataReadDiagnostic reports metadata the note authors but is projected without.
-func metadataReadDiagnostic(code, message string, start, end int) noteformat.Diagnostic {
-	out := diagnostic(code, message, start, end, noteformat.DiagnosticCategoryMetadata)
-	out.AffectedOperation = noteformat.DiagnosticOperationMetadataRead
-	return out
-}
-
 func lineNumber(source []byte, offset int) int {
 	if offset < 0 {
 		return 1

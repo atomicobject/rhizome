@@ -101,6 +101,13 @@ func rootMetadataFacts(source []byte, document parsedDocument) ([]noteformat.Roo
 	return facts, title, diagnostics
 }
 
+// metadataReadDiagnostic reports metadata the note authors but is projected without.
+func metadataReadDiagnostic(code, message string, start, end int) noteformat.Diagnostic {
+	out := diagnostic(code, message, start, end, noteformat.DiagnosticCategoryMetadata)
+	out.AffectedOperation = noteformat.DiagnosticOperationMetadataRead
+	return out
+}
+
 func normalizeJSONValue(value any) any {
 	switch value := value.(type) {
 	case jsonObject:
