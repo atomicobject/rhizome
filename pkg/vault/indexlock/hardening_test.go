@@ -27,7 +27,7 @@ func TestStaleRecheckDoesNotRemoveSuccessor(t *testing.T) {
 	expected := []byte{}
 	// The first read was empty. The guarded recheck must compare its bytes
 	// with the current successor even when the first snapshot has length zero.
-	_, acquired, err := acquireAfterStale(lockPath, owner, ownerJSON, func(current []byte) bool {
+	_, acquired, err := acquireAfterStale(lockPath, owner, ownerJSON, false, func(current []byte) bool {
 		return bytes.Equal(current, expected)
 	})
 	if err != nil || acquired {

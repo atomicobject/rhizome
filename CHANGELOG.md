@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- `rzm index` no longer reads the whole database after every run to look for damage and refresh query statistics. It does so once a day, after a large change, after a restart of the machine, and after an indexing process died. In a vault of 5,000 notes this saves about 0.2 s per run and 100 MB of peak memory.
 - `rzm index` is faster after a small edit. It no longer works out where the same folder really is once for every note in it. In a vault of 5,000 notes, indexing one edited note takes about 1.1 s instead of 1.5 s.
 - One odd line no longer hides other records:
   - Items or sections that repeat a block ID, as a copied line does, are all listed. Before, only the last item appeared. A link to the ID opens the first section that has it, or else the first item, and making a link to a copy gives the copy its own ID. While IDs repeat, an edit to one of those items, or inside it, is refused if the note changed in the meantime, so it cannot land on the wrong one.

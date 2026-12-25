@@ -120,7 +120,7 @@ func TestStaleRecheckPublishesAfterOwnerDisappears(t *testing.T) {
 	owner := LockData{PID: os.Getpid(), Token: "new-owner"}
 	raw, err := json.Marshal(owner)
 	require.NoError(t, err)
-	release, acquired, err := acquireAfterStale(path, owner, raw, func([]byte) bool {
+	release, acquired, err := acquireAfterStale(path, owner, raw, false, func([]byte) bool {
 		t.Fatal("a missing owner has no stale metadata to revalidate")
 		return false
 	})

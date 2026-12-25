@@ -418,6 +418,7 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 
 	indexprogress.Enter(ctx, indexprogress.StepFinish)
 	if err := runUnifiedPostIndex(ctx, unifiedPostIndexOptions{
+		Lease:                 lease,
 		ForceGraph:            forceGraph,
 		VaultPath:             opts.VaultPath,
 		Vacuum:                opts.Vacuum,
@@ -425,6 +426,7 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 		CodeEmbExplicit:       codeEmbExplicit,
 		SkipConfigPersistence: opts.SkipConfigPersistence,
 		SkipMaintenance:       provenNoop,
+		Rebuilt:               ontologyRebuilt || reverseIndexReset || ownershipDiscovery.Recovery,
 		GraphReuse:            graphReuse,
 	}, progress, intelStore, writeQueue, semanticResources, codeCfg, embCfg, codeEmbCfg, total, noteResult); err != nil {
 		return err

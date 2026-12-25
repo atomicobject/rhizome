@@ -14,6 +14,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
+	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -66,9 +67,14 @@ func TestRunUnifiedPostIndexCompactsBloatedVecTables(t *testing.T) {
 	defer func() { _ = writer.Close() }()
 	progress := newIntegratedProgress(nil, false)
 
+	lease, acquired, err := indexlock.TryAcquireLease(root, indexlock.AcquireOptions{})
+	require.NoError(t, err)
+	require.True(t, acquired)
+	defer func() { _ = lease.Release() }()
 	err = runUnifiedPostIndex(
 		perfCtx,
 		unifiedPostIndexOptions{
+			Lease:                 lease,
 			VaultPath:             root,
 			SkipConfigPersistence: true,
 		},

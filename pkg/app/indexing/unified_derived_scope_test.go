@@ -126,6 +126,8 @@ func TestAutomaticBootCatchUpNoopSkipsMaintenanceWhileExplicitIndexRunsIt(t *tes
 		SkipConfigPersistence: true,
 	}
 
+	// The vault is a copy, so its first explicit index runs full maintenance.
+	require.NoError(t, runUnifiedCoreForTest(t, ctx, opts))
 	hasSpan := func(snap indexingperf.Snapshot, name string) bool {
 		for _, span := range snap.Spans {
 			if span.Name == name && span.Count > 0 {
@@ -143,8 +145,8 @@ func TestAutomaticBootCatchUpNoopSkipsMaintenanceWhileExplicitIndexRunsIt(t *tes
 	require.NoError(t, runUnifiedCoreForTest(t, bootCtx, bootOpts))
 	require.False(t, hasSpan(bootCollector.Snapshot(), "analyze_optimize_checkpoint"), "unchanged automatic boot catch-up must skip SQLite maintenance")
 
-	// 2. Explicit indexing still runs maintenance even with zero changes, skipping full ANALYZE
-	// when no structural writes occurred while still emitting granular sub-spans.
+	// 2. Explicit indexing still runs maintenance even with zero changes. A recent
+	// full maintenance covers the parts that read the whole database.
 	explicitCollector := indexingperf.New()
 	explicitCtx := indexingperf.WithCollector(ctx, explicitCollector)
 	require.NoError(t, runUnifiedCoreForTest(t, explicitCtx, opts))
@@ -152,10 +154,10 @@ func TestAutomaticBootCatchUpNoopSkipsMaintenanceWhileExplicitIndexRunsIt(t *tes
 	require.True(t, hasSpan(explicitSnap, "analyze_optimize_checkpoint"), "explicit index must still run SQLite maintenance")
 	require.False(t, hasSpan(explicitSnap, "sqlite_analyze"), "zero-change explicit index must skip full ANALYZE")
 	require.True(t, hasSpan(explicitSnap, "sqlite_optimize"), "explicit index must emit sqlite_optimize sub-span")
-	require.True(t, hasSpan(explicitSnap, "sqlite_quick_check"), "explicit index must emit sqlite_quick_check sub-span")
+	require.False(t, hasSpan(explicitSnap, "sqlite_quick_check"), "a recent check covers a zero-change explicit index")
 	require.True(t, hasSpan(explicitSnap, "sqlite_checkpoint"), "explicit index must emit sqlite_checkpoint sub-span")
 
-	// 3. Automatic boot catch-up WITH a qualifying note write still runs full maintenance including ANALYZE.
+	// 3. Automatic boot catch-up that rewrites much of a small vault runs full maintenance.
 	notePath := filepath.Join(root, "notes", "guide.md")
 	require.NoError(t, os.WriteFile(notePath, []byte("# Guide\n\nUpdated body for boot catch-up maintenance.\n"), 0o600))
 	changedCollector := indexingperf.New()
