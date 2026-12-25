@@ -1,5 +1,7 @@
 package structure
 
+import "strings"
+
 import "github.com/atomicobject/rhizome/pkg/markdownsyntax"
 
 type Shape string
@@ -39,11 +41,14 @@ type InlineFieldSpan struct {
 
 // ItemTextEnd is where an item's text ends when one of its fields follows: before the
 // field and before the brackets it stands in, unless the item opens with other text in them.
-func ItemTextEnd(itemStart int, whole, brackets ByteRange) int {
-	if brackets.Len() > 0 && (brackets.Start > itemStart || brackets.Start+1 == whole.Start) {
-		return min(whole.Start, brackets.Start)
+func ItemTextEnd(content string, itemStart int, whole, brackets ByteRange) int {
+	if brackets.Len() == 0 || whole.Start <= brackets.Start {
+		return whole.Start
 	}
-	return whole.Start
+	if brackets.Start == itemStart && strings.TrimSpace(content[brackets.Start+1:whole.Start]) != "" {
+		return whole.Start
+	}
+	return brackets.Start
 }
 
 func frontmatterRange(content string) ByteRange {

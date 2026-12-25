@@ -4,6 +4,7 @@ import (
 	"fmt"
 	mdstructure "github.com/atomicobject/rhizome/pkg/markdownsyntax/structure"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -45,7 +46,7 @@ func tryApplySetFieldOpsBatch(state *documentState, ops []setFieldOp) (string, [
 			edits = append(edits, opEdits[j])
 		}
 	}
-	if editsOverlap(edits) {
+	if editsOverlap(edits) || editsPairMarks(snapshot.Content, edits) {
 		return "", nil, nil, false, nil, nil
 	}
 	sort.SliceStable(edits, func(i, j int) bool {
@@ -213,6 +214,24 @@ func editsOverlap(edits []contentEdit) bool {
 	return false
 }
 
+// editsPairMarks reports edits of one line where a new text has an unpaired bracket or
+// backtick, which could pair with one in another. Those run one at a time, so that each is
+// checked against what the line then holds.
+func editsPairMarks(content string, edits []contentEdit) bool {
+	sorted := slices.Clone(edits)
+	slices.SortFunc(sorted, func(a, b contentEdit) int { return a.r.Start - b.r.Start })
+	for i := 1; i < len(sorted); i++ {
+		before, after := sorted[i-1], sorted[i]
+		if strings.Contains(content[before.r.Start:after.r.Start], "\n") {
+			continue
+		}
+		if mdstructure.HasUnpairedMark(before.replacement) || mdstructure.HasUnpairedMark(after.replacement) {
+			return true
+		}
+	}
+	return false
+}
+
 func setFieldBatchEdits(snapshot *DocumentSnapshot, projection *NodeProjection, field *ontoschema.Field, op setFieldOp) ([]contentEdit, bool, error) {
 	if strings.EqualFold(op.Field, "title") {
 		return titleBatchEdits(snapshot, projection, op.Values)
@@ -268,8 +287,9 @@ func sourceSpanTitleEdit(snapshot *DocumentSnapshot, span *MarkdownSourceSpan, v
 			titleEnd = marker.Range.Start
 		}
 	}
-	for _, inline := range scanInlineFieldsInListSegment(snapshot.Content[span.ContentRange.Start:lineEnd], span.ContentRange.Start) {
-		titleEnd = min(titleEnd, mdstructure.ItemTextEnd(span.ContentRange.Start, mdstructure.ByteRange(inline.WholeRange), mdstructure.ByteRange(inline.Brackets)))
+	fields := scanInlineFieldsInListSegment(snapshot.Content[span.ContentRange.Start:lineEnd], span.ContentRange.Start)
+	for _, inline := range fields {
+		titleEnd = min(titleEnd, mdstructure.ItemTextEnd(snapshot.Content, span.ContentRange.Start, mdstructure.ByteRange(inline.WholeRange), mdstructure.ByteRange(inline.Brackets)))
 	}
 	if tokenStart := trailingListMetadataTokenStart(snapshot.Content[span.ContentRange.Start:lineEnd], 0, lineEnd-span.ContentRange.Start); tokenStart >= 0 {
 		absolute := span.ContentRange.Start + tokenStart
@@ -280,6 +300,9 @@ func sourceSpanTitleEdit(snapshot *DocumentSnapshot, span *MarkdownSourceSpan, v
 	titleEnd = trimSpaceLeftBounded(snapshot.Content, span.ContentRange.Start, titleEnd)
 	if titleEnd < lineEnd && value != "" && snapshot.Content[titleEnd] != ' ' && snapshot.Content[titleEnd] != '\t' {
 		value += " "
+	}
+	if len(fields) > 0 && !lineReadsAs(value+snapshot.Content[titleEnd:lineEnd], append(scanInlineFieldsInListSegment(value, 0), fields...)) {
+		return contentEdit{}, fmt.Errorf("%w: this title would change the value of a field beside it, because one of its brackets or backticks has no pair", errUnsupportedTarget)
 	}
 	return contentEdit{r: ByteRange{Start: span.ContentRange.Start, End: titleEnd}, replacement: value}, nil
 }

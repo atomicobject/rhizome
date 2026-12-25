@@ -338,10 +338,7 @@ func setFieldBrackets(line string, fields []listInlineFieldOccurrence) {
 // first and round ones only within them, as in a Markdown link, so `:(` in one field cannot
 // pair with `:)` in the next. Brackets in inline code and those without a pair are text.
 func bracketPairs(line string) map[int]int {
-	inCode := func(int) bool { return false }
-	if strings.Contains(line, "`") {
-		inCode = markdownsyntax.CodeMask(line)
-	}
+	inCode := lineCodeMask(line)
 	pairs := map[int]int{}
 	pair := func(open []int, end int) []int {
 		start := open[len(open)-1]
@@ -372,6 +369,27 @@ func bracketPairs(line string) map[int]int {
 		}
 	}
 	return pairs
+}
+
+func lineCodeMask(line string) func(int) bool {
+	if !strings.Contains(line, "`") {
+		return func(int) bool { return false }
+	}
+	return markdownsyntax.CodeMask(line)
+}
+
+// HasUnpairedMark reports a bracket or backtick that could pair with one elsewhere on a line.
+func HasUnpairedMark(text string) bool {
+	if !strings.ContainsAny(text, "([)]`") {
+		return false
+	}
+	pairs, inCode := bracketPairs(text), lineCodeMask(text)
+	for i := range len(text) {
+		if _, paired := pairs[i]; !paired && strings.IndexByte("([)]`", text[i]) >= 0 && !inCode(i) {
+			return true
+		}
+	}
+	return false
 }
 
 func inlineKeyHasBoundary(line string, keyStart int) bool {

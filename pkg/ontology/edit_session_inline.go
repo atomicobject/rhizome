@@ -164,10 +164,14 @@ func inlineFieldReplacement(content string, span InlineFieldSpan, text string) (
 	splits := span.Brackets.Len() > 0 && strings.Contains(text, "\n")
 	// The value of a bullet is the rest of its line, whatever that holds.
 	bullet := span.AuthoringStyle == ontoschema.FieldAuthoringStyleListMetadata
-	if splits || !bullet && !slices.Equal(readableFields(want), readableFields(scanInlineFieldsInListSegment(before+text+after, 0))) {
+	if splits || !bullet && !lineReadsAs(before+text+after, want) {
 		return "", fmt.Errorf("%w: %s stands in brackets or beside other fields, so its value cannot have a line break or a bracket or backtick without its pair", errUnsupportedTarget, span.Key)
 	}
 	return content[span.WholeRange.Start:span.KeyRange.Start] + text + content[span.ValueRange.End:span.WholeRange.End], nil
+}
+
+func lineReadsAs(line string, want []InlineFieldSpan) bool {
+	return slices.Equal(readableFields(scanInlineFieldsInListSegment(line, 0)), readableFields(want))
 }
 
 // readableFields lists the fields that hold a value. It leaves out the tags and block ID

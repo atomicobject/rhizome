@@ -51,3 +51,12 @@ func TestSectionInlinePropertiesKeepsWrappedValuesAroundBrackets(t *testing.T) {
 		"summary": {"A long value that wraps"}, "owner": {"Al"}, "note": {"Uses (std::map) here and there"},
 	}, SectionInlineProperties("summary:: A long value\nthat wraps (owner:: Al) loose text\nmore text\n\nnote:: Uses (std::map) here\nand there\n"))
 }
+
+func TestHasUnpairedMark(t *testing.T) {
+	for text, want := range map[string]bool{
+		"plain": false, "(a) [b (c)]": false, "`(` code": false,
+		"a (": true, ":)": true, "[a (]": true, "a ` b": true,
+	} {
+		require.Equal(t, want, HasUnpairedMark(text), text)
+	}
+}

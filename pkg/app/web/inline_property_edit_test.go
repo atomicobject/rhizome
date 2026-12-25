@@ -232,6 +232,38 @@ func TestPublicEditsKeepInlinePropertiesWithTheirOwner(t *testing.T) {
 			query:  todo, row: `{"title":"B","priority":"low","owner":"Al"}`,
 		},
 		{
+			name:   "name an item and set the last field in its brackets in one save",
+			before: "- [ ] ( priority:: low owner:: Al) #todo ^t1\n",
+			op:     set(task, "title", "B"),
+			then:   []OntologyEditOp{set(task, "owner", "Bo")},
+			after:  "- [ ] B ( priority:: low owner:: Bo) #todo ^t1\n",
+			query:  todo, row: `{"title":"B","priority":"low","owner":"Bo"}`,
+		},
+		{
+			name:   "two values whose brackets would pair across fields are refused",
+			before: "- [ ] A #todo ^t1\n  priority:: low owner:: Al\n",
+			op:     set(task, "priority", "high ("),
+			then:   []OntologyEditOp{set(task, "owner", "Bo) tail")},
+			status: http.StatusBadRequest,
+			after:  "- [ ] A #todo ^t1\n  priority:: low owner:: Al\n",
+			query:  todo, row: `{"title":"A","priority":"low","owner":"Al"}`,
+		},
+		{
+			name:   "a title that would change a field beside it is refused",
+			before: "- [ ] A #todo priority:: low) ^t1\n",
+			op:     set(task, "title", "B ("),
+			status: http.StatusBadRequest,
+			after:  "- [ ] A #todo priority:: low) ^t1\n",
+			query:  todo, row: `{"title":"A","priority":"low)","owner":null}`,
+		},
+		{
+			name:   "a title with an unpaired bracket that changes nothing is saved",
+			before: "- [ ] A #todo (priority:: low) ^t1\n",
+			op:     set(task, "title", "B :("),
+			after:  "- [ ] B :( #todo (priority:: low) ^t1\n",
+			query:  todo, row: `{"title":"B :(","priority":"low","owner":null}`,
+		},
+		{
 			name:   "set a field and name its item in one save",
 			before: "- [ ] (priority:: low) #todo ^t1\n",
 			op:     set(task, "priority", "high"),
@@ -320,7 +352,7 @@ func TestPublicEditsKeepInlinePropertiesWithTheirOwner(t *testing.T) {
 			} else {
 				var refused map[string]any
 				postJSONWithStatus(t, server.URL+"/api/v1/edits", edit, tc.status, &refused)
-				require.Contains(t, refused["error"], "stands in brackets")
+				require.Contains(t, refused["error"], "bracket")
 			}
 			note, err := os.ReadFile(notePath)
 			require.NoError(t, err)
