@@ -4,8 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"github.com/atomicobject/rhizome/pkg/sqliteutil/migration"
 	"strings"
+
+	"github.com/atomicobject/rhizome/pkg/sqliteutil"
+	"github.com/atomicobject/rhizome/pkg/sqliteutil/migration"
+	"github.com/mattn/go-sqlite3"
 )
 
 func dropVecTablesByPrefix(ctx context.Context, db *sql.DB, prefix string) error {
@@ -61,6 +64,13 @@ func isSchemaError(err error) bool {
 	default:
 		return false
 	}
+}
+
+// isStoredDataError reports an error caused by the rows or tables a database
+// holds, which a retry cannot fix and a domain reset can.
+func isStoredDataError(err error) bool {
+	var sqliteErr sqlite3.Error
+	return sqliteutil.IsUnreadable(err) || (errors.As(err, &sqliteErr) && sqliteErr.Code == sqlite3.ErrConstraint)
 }
 
 // IsSchemaIncompatibleError reports schema-version mismatches that require

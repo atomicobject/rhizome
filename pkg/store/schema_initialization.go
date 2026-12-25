@@ -129,7 +129,6 @@ func (s *Store) ensureSchema(ctx context.Context, schemaVersion int) error {
 			FOREIGN KEY(note_id) REFERENCES notes(id) ON DELETE CASCADE
 		) WITHOUT ROWID, STRICT;`,
 		`CREATE INDEX IF NOT EXISTS idx_note_search_terms_lookup ON note_search_terms(scope, token_text, note_id, segment_ordinal, token_ordinal);`,
-		`CREATE INDEX IF NOT EXISTS idx_note_search_terms_note ON note_search_terms(note_id, scope, segment_ordinal, token_ordinal);`,
 		`CREATE TABLE IF NOT EXISTS note_metadata_state (
 			notes_hash TEXT NOT NULL,
 			raw_notes_hash TEXT NOT NULL DEFAULT '',

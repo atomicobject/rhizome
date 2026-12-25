@@ -6,6 +6,7 @@ name: "Compact index storage"
 created-at: "2026-12-25T15:14:18Z"
 status: complete
 closed-at: "2026-12-25T15:20:00Z"
+pull-requests: ["#399"]
 summary: "Store long note rows without half-empty pages and drop indexes that no query searches, so a first index writes less."
 governing-specs: ["[[docs/specs/technical/engine-performance-and-quality|SPEC-0089]]", "[[docs/specs/technical/indexing-observability-and-maintenance-policy|SPEC-0047]]"]
 ---
@@ -81,6 +82,8 @@ None.
 ## Compounding Follow-ups
 
 A migration that fails validation resets the index without a message and keeps only the embedding cache. The first version of the migration test hit this with inconsistent test data. Compare rows before and after in every migration test, because opening the database succeeds either way.
+
+Review found that raising the version changed what happened to an index left by an interim v78 build or damaged by hand. A repair that ran only at the current version saved some of those embedding caches and stopped others from being saved. It is gone. Validation now reports such an index as drift, and the domain reset saves every vector before it rebuilds. `TestOpenDamagedSchemaKeepsPaidVectors` holds the cases; extend it with the next migration that rewrites a table. `ensureSchema` also recreated a dropped index whenever the schema was validated again.
 
 ## Status
 

@@ -112,9 +112,10 @@ func cacheVectorRows(ctx context.Context, tx *sql.Tx, query string) error {
 	return err
 }
 
-// rescuePublishedVectors adds the published vectors the cache lacks to it
-// before a domain reset drops them, replacing a cache that is absent or
-// malformed. Intel tables that cannot be read have nothing to rescue.
+// rescuePublishedVectors adds every published vector the cache lacks to it, also
+// when the backfills say it has them all, before a domain reset drops them, replacing a cache that is absent or
+// malformed. It moves the rows of an interim cache first, which may be their only
+// copy. Tables that cannot be read have nothing to rescue.
 func rescuePublishedVectors(ctx context.Context, db *sql.DB, intact bool) error {
 	if !intact {
 		if err := dropViewIfExists(ctx, db, "intel_embedding_cache"); err != nil {
@@ -128,7 +129,16 @@ func rescuePublishedVectors(ctx context.Context, db *sql.DB, intact bool) error 
 		if err := createEmbeddingCacheSchema(ctx, tx); err != nil {
 			return err
 		}
-		queries, err := PublishedVectorRows(ctx, tx, !intact)
+		legacy, err := tableExistsQuery(ctx, tx, legacyEmbeddingCacheTable)
+		if err != nil {
+			return err
+		}
+		if legacy {
+			if err := moveLegacyEmbeddingCache(ctx, tx); err != nil && (ctx.Err() != nil || !isStoredDataError(err)) {
+				return err
+			}
+		}
+		queries, err := PublishedVectorRows(ctx, tx, true)
 		if err != nil && (ctx.Err() != nil || !sqliteutil.IsUnreadable(err)) {
 			return err
 		}

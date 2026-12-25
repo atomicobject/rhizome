@@ -57,12 +57,15 @@ func migrateCompactIndexStorage(ctx context.Context, tx *sql.Tx) error {
 		statements = append(statements, "DROP INDEX IF EXISTS "+index)
 	}
 	for _, table := range rowidStorageTables {
-		next := table.name + "_next"
+		// Not ALTER TABLE RENAME, which fails when a view names the table.
+		old := table.name + "_v86"
 		statements = append(statements,
-			"CREATE TABLE "+next+table.definition,
-			fmt.Sprintf("INSERT INTO %s(%s) SELECT %s FROM %s", next, table.columns, table.columns, table.name),
+			"DROP TABLE IF EXISTS "+old,
+			fmt.Sprintf("CREATE TABLE %s AS SELECT %s FROM %s", old, table.columns, table.name),
 			"DROP TABLE "+table.name,
-			fmt.Sprintf("ALTER TABLE %s RENAME TO %s", next, table.name))
+			"CREATE TABLE "+table.name+table.definition,
+			fmt.Sprintf("INSERT INTO %s(%s) SELECT %s FROM %s", table.name, table.columns, table.columns, old),
+			"DROP TABLE "+old)
 	}
 	// Dropping a table drops its triggers. Copied rows are not a change, so the
 	// readiness triggers return only after the copy.
@@ -70,7 +73,13 @@ func migrateCompactIndexStorage(ctx context.Context, tx *sql.Tx) error {
 		statements = append(statements, ontologyReadinessTriggerSQL("ontology_note_assessments", event))
 	}
 	for _, statement := range statements {
-		if _, err := tx.ExecContext(ctx, statement); err != nil {
+		_, err := tx.ExecContext(ctx, statement)
+		if isStoredDataError(err) {
+			// Rows or views that already broke the old schema stop the copy. Drift
+			// resets the domain, which rebuilds these tables and keeps paid vectors.
+			return intelSchemaDrift("compact index storage: %w", err)
+		}
+		if err != nil {
 			return fmt.Errorf("compact index storage: %w", err)
 		}
 	}

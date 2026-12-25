@@ -109,6 +109,12 @@ func (s *Store) validateIntelSchemaTx(ctx context.Context, tx *sql.Tx) error {
 	} else if !intact {
 		return intelSchemaDrift("unexpected columns in intel_embedding_cache")
 	}
+	// The domain reset moves its paid vectors into intel_embedding_cache.
+	if legacy, err := tableExistsQuery(ctx, tx, legacyEmbeddingCacheTable); err != nil {
+		return fmt.Errorf("validate table %s: %w", legacyEmbeddingCacheTable, err)
+	} else if legacy {
+		return intelSchemaDrift("interim table %s", legacyEmbeddingCacheTable)
+	}
 	if err := validateIntelVecOwnerPartitionsTx(ctx, tx); err != nil {
 		return err
 	}

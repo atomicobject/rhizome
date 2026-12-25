@@ -75,6 +75,19 @@ func TestOpenV87KeepsRowsInTheRewrittenTables(t *testing.T) {
 	require.NoError(t, store.db.QueryRowContext(ctx, `SELECT count(*) FROM intel_embeddings_vec_d4`).Scan(&vectors))
 	require.Equal(t, 1, vectors)
 
+	for range 2 {
+		var dropped int
+		require.NoError(t, store.db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN (
+			'idx_note_search_terms_note', 'idx_graph_doc_edges_src', 'idx_intel_fts_rowid_item', 'idx_graph_doc_edges_confidence',
+			'idx_ontology_note_state_schema', 'idx_ontology_note_assessments_resolved', 'idx_note_search_regions_kind')`).Scan(&dropped))
+		require.Zero(t, dropped)
+		// An open that has to validate the schema again must not bring them back.
+		exec(store, `UPDATE rzm_migration_validation SET schema_fingerprint = 'outdated'`)
+		require.NoError(t, store.Close())
+		store, err = Open(path)
+		require.NoError(t, err)
+	}
+
 	exec(store, `UPDATE ontology_note_assessments SET has_issues = 1 WHERE note_path = 'notes/01.md'`)
 	require.Len(t, rows(store, "ontology_readiness", "id"), 1, "a changed assessment still clears readiness")
 	exec(store, `DELETE FROM notes WHERE id = 1`)

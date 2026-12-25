@@ -57,47 +57,6 @@ func embeddingCacheIntact(ctx context.Context, q queryRower) (bool, error) {
 	return columns == strings.Join(slices.Sorted(slices.Values(embeddingCacheColumns)), ","), nil
 }
 
-// repairEmbeddingCache converges a current-version database from an interim
-// build without resetting the rest of Intel: it rebuilds a cache table whose
-// columns are wrong, moves the rows of the interim ontology-only table, and
-// backfills ontology vectors from stored vectors.
-func (s *Store) repairEmbeddingCache(ctx context.Context) error {
-	version, dirty, exists, err := s.intelSchemaState(ctx)
-	if err != nil || !exists || dirty || version != currentSchemaVersion {
-		return err
-	}
-	// Any other missing table is drift that the domain reset repairs.
-	for _, table := range []string{"intel_embeddings", "intel_chunks", "ontology_node_embedding_state"} {
-		if exists, err := tableExistsQuery(ctx, s.db, table); err != nil || !exists {
-			return err
-		}
-	}
-	intact, err := embeddingCacheIntact(ctx, s.db)
-	if err != nil {
-		return err
-	}
-	legacy, err := tableExistsQuery(ctx, s.db, legacyEmbeddingCacheTable)
-	if err != nil || (intact && !legacy) {
-		return err
-	}
-	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		if !intact {
-			if _, err := tx.ExecContext(ctx, `DROP TABLE IF EXISTS intel_embedding_cache`); err != nil {
-				return err
-			}
-		}
-		if err := createEmbeddingCacheSchema(ctx, tx); err != nil {
-			return err
-		}
-		if legacy {
-			if err := moveLegacyEmbeddingCache(ctx, tx); err != nil {
-				return err
-			}
-		}
-		return backfillEmbeddingCacheSchema(ctx, tx)
-	})
-}
-
 // moveLegacyEmbeddingCache copies the interim table's vectors, including
 // unreferenced history that the stored-vector backfill cannot recover, then
 // drops it. A table missing the key or vector columns has nothing usable.
@@ -120,7 +79,8 @@ func moveLegacyEmbeddingCache(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `
 			INSERT OR IGNORE INTO intel_embedding_cache (provider, model, dimensions, text_hash, vector, format)
 			SELECT provider, model, dimensions, text_hash, vector, `+format+` FROM `+legacyEmbeddingCacheTable+`
-			WHERE provider != '' AND model != '' AND dimensions > 0 AND text_hash != '' AND length(vector) = dimensions * 4`); err != nil {
+			WHERE provider != '' AND model != '' AND dimensions > 0 AND text_hash != '' AND typeof(provider) = 'text' AND typeof(model) = 'text' AND typeof(text_hash) = 'text'
+				AND typeof(vector) = 'blob' AND length(vector) = dimensions * 4`); err != nil {
 			return err
 		}
 	}
