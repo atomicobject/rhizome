@@ -28,20 +28,22 @@ type Story implements Section @node(locator: EMBEDDED) { status: String @field }
 type StoriesSection implements Section { stories: [Story!] @contains(level: H3) }
 type Spec @node(paths: ["specs/*.md"]) { stories: StoriesSection @contains(level: H2, heading: "Stories") }
 `,
-				"specs/one.md": source,
+				".rhizome/ignore":  "specs/ignored.md\n",
+				"specs/one.md":     source,
+				"specs/ignored.md": source,
 			})
 			args := []string{"mcp", "serve", "--tools", "node_link"}
 			if readWrite {
 				args = append(args, "--read-write")
 			}
-			response := callMCPServe(t, vault.env, args, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"node_link","arguments":{"targets":["specs/one.md#Story A","specs/missing.md#Story A"],"ensure":"apply"}}}`)
+			response := callMCPServe(t, vault.env, args, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"node_link","arguments":{"targets":["specs/one.md#Story A","specs/ignored.md#Story A","specs/missing.md#Story A"],"ensure":"apply"}}}`)
 			require.Len(t, response.Content, 1)
 			text := response.Content[0].(mcp.TextContent).Text
 			require.Equal(t, !readWrite, response.IsError, text)
-			content, err := os.ReadFile(filepath.Join(vault.path, "specs/one.md"))
-			require.NoError(t, err)
 			if !readWrite {
 				require.Contains(t, text, "apply_requires_read_write")
+				content, err := os.ReadFile(filepath.Join(vault.path, "specs/one.md"))
+				require.NoError(t, err)
 				require.Equal(t, source, string(content))
 				return
 			}
@@ -54,10 +56,14 @@ type Spec @node(paths: ["specs/*.md"]) { stories: StoriesSection @contains(level
 				} `json:"locators"`
 			}
 			require.NoError(t, json.Unmarshal([]byte(text), &payload))
-			locator := payload.Locators["specs/one.md#Story A"]
-			require.Equal(t, "linkable", locator.Status, text)
-			require.NotEmpty(t, locator.LinkTarget.BlockID)
-			require.Contains(t, string(content), "^"+locator.LinkTarget.BlockID)
+			for _, path := range []string{"specs/one.md", "specs/ignored.md"} {
+				locator := payload.Locators[path+"#Story A"]
+				require.Equal(t, "linkable", locator.Status, text)
+				require.NotEmpty(t, locator.LinkTarget.BlockID)
+				content, err := os.ReadFile(filepath.Join(vault.path, path))
+				require.NoError(t, err)
+				require.Contains(t, string(content), "^"+locator.LinkTarget.BlockID)
+			}
 			require.Equal(t, "unresolved", payload.Locators["specs/missing.md#Story A"].Status, text)
 		})
 	}

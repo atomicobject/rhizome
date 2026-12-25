@@ -67,7 +67,11 @@ func NodeLinkTool(config Config) func(context.Context, mcp.CallToolRequest) (*mc
 			for _, ref := range refs {
 				// The writer reindexes every note it is given, so one missing note would
 				// fail the batch after the others were edited. Locators reports it instead.
-				if ref.Kind == ontology.NodeKindEmbedded && slices.Contains(notes, ref.NotePath) {
+				// The note list omits ignored notes, so ask for the source itself.
+				if ref.Kind != ontology.NodeKindEmbedded {
+					continue
+				}
+				if _, err := reader.GetModTime(config.VaultDef, ref.NotePath); err == nil {
 					embedded = append(embedded, ref)
 				}
 			}
