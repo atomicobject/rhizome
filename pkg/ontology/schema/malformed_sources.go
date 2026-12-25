@@ -29,8 +29,10 @@ func (s *Schema) MembershipUnknown(typeName string, source MalformedSource) bool
 		return s.noteMembershipUnknown(noteType, source)
 	}
 	if noteType.SourceShape != "" {
-		// @source selects by path alone, so only an unread record file hides these records.
-		return noteType.Record != nil && source.Fatal && slices.ContainsFunc(noteType.SourceMatchers, source.couldMatch)
+		// @source selects by path alone, so only an unread file hides these
+		// records. List items come from notes, never from YAML or JSON.
+		return source.Fatal && (noteType.Record != nil || source.HasMetadata) &&
+			(len(noteType.SourceMatchers) == 0 || slices.ContainsFunc(noteType.SourceMatchers, source.couldMatch))
 	}
 	for name, host := range s.Types {
 		if host != nil && EffectiveTypeRole(host) == TypeRoleNote && s.noteMembershipUnknown(host, source) && s.contains(name, typeName, map[string]bool{}) {

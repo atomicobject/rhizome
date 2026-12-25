@@ -77,7 +77,7 @@ func (e *executor) warnMalformedSources(ctx context.Context, typeName string, ar
 	types := e.possibleConcreteTypes(typeName)
 	property, _ := args["property"].(map[string]any)
 	readsMetadata := property != nil && !strings.EqualFold(strings.TrimSpace(stringValue(property["source"])), string(PropertySourceInline))
-	find := strings.ToLower(strings.TrimSpace(stringValue(args["find"])))
+	find := strings.Fields(strings.ToLower(stringValue(args["find"])))
 
 	var affected []string
 	for _, source := range sources {
@@ -94,8 +94,8 @@ func (e *executor) warnMalformedSources(ctx context.Context, typeName string, ar
 		unknown := false
 		if e.typeMatchesOrImplements(source.TypeName, typeName) {
 			unknown = readsMetadata || e.schema.MembershipUnknown(source.TypeName, source) ||
-				// find reads titles too, and the title may be lost.
-				!strings.Contains(strings.ToLower(source.Path), find) ||
+				// find takes a note when any word is in its path or title, and the title may be lost.
+				len(find) > 0 && !slices.ContainsFunc(find, func(word string) bool { return strings.Contains(strings.ToLower(source.Path), word) }) ||
 				slices.ContainsFunc(fields, func(name string) bool { return e.fieldReadsMetadata(source.TypeName, name) })
 		} else {
 			unknown = slices.ContainsFunc(types, func(name string) bool { return e.schema.MembershipUnknown(name, source) })

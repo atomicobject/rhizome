@@ -102,6 +102,7 @@ func TestTypedReadsWarnAboutMalformedSources(t *testing.T) {
 		{"sections of a note that kept its type", `step{title}`, ""},
 		{"inline property selector", `task(property:{name:"size",value:"3",source:INLINE}){path}`, ""},
 		{"find that matches the path", `task(find:"Broken"){path}`, ""},
+		{"find with one word in the path", `task(find:"broken report"){path}`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			prepared, errs := Prepare(env.execSchema, `{ r: `+tc.root+` }`)
@@ -150,6 +151,30 @@ type B implements Sized @node(paths:["b/*.md"]) { size: Int @field }`, `sized(fi
 			message, warned := malformedWarnings(result)["r"]
 			require.Equal(t, tc.want, warned, message)
 		})
+	}
+}
+
+// unreadNoteStore reports one note as unread, as after its file lost read permission.
+type unreadNoteStore struct{ *codeanchorsqlite.Store }
+
+func (unreadNoteStore) MalformedNoteSources(context.Context) ([]codeanchorsqlite.MalformedNoteSource, error) {
+	return []codeanchorsqlite.MalformedNoteSource{{Path: "a/Unread.md", Fatal: true}}, nil
+}
+
+func TestUnreadNoteWarnsForItsListItems(t *testing.T) {
+	for source, want := range map[string]bool{``: true, `,paths:["**/*.md"]`: true, `,paths:["b/*.md"]`: false} {
+		env := newCustomQueryTestEnv(t, `type Item implements Section @node(locator:EMBEDDED) @source(shape:CHECKBOX_ITEM,marker:"#item"`+source+`) { due: Date @field(sourceKind: INLINE) }`,
+			map[string]string{"b/Good.md": "# Good\n- [ ] Call #item\n"})
+		deps := env.deps(nil)
+		deps.Store = unreadNoteStore{env.store}
+		prepared, errs := Prepare(env.execSchema, `{ item{title} groupCounts(type:"Item",by:[{field:"due"}]){total} }`)
+		require.Empty(t, errs)
+		result := Execute(t.Context(), deps, env.schema, prepared)
+		require.Empty(t, result.Errors)
+		require.Len(t, result.Data["item"], 1)
+		warnings := malformedWarnings(result)
+		require.Equal(t, want, warnings["item"] != "", source)
+		require.Equal(t, want, warnings["groupCounts"] != "", source)
 	}
 }
 
