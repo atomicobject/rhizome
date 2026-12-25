@@ -242,6 +242,32 @@ test('evidence takes a bounded list of IDs', async (t) => {
   await assert.rejects(reconcileEvidence(rzm, { ids: Array.from({ length: LIMITS.ids + 1 }, (_, i) => `c${i}`) }), /at most 12/);
 });
 
+test('a malformed file elsewhere is reported without hiding the support a claim cites', async (t) => {
+  inKb(t);
+  const read = async (...warnings) => {
+    const { rzm } = engine({ claims: [claim('s1', { source: 'talk', at: 'talk:3' })] });
+    const answer = rzm.ontologyQuery;
+    const rows = {
+      Start: { claim: [claim('c1', { source: '', evidenceIds: ['s1'], evidence: [{ kbId: 's1' }] })] },
+      Support: { claims: [{ kbId: 'c1', evidence: [{ __typename: 'KbClaim', kbId: 's1' }] }] },
+    };
+    const empty = Object.fromEntries('item rule claim assertion named claims incoming dependents applicable rules about verifying source assertions replacing owners'.split(' ').map((name) => [name, []]));
+    rzm.ontologyQuery = async (request) => {
+      if (/possibleTypes|groupCounts|query Records\(/.test(request.query)) return answer(request);
+      const name = /query (\w+)/.exec(request.query)?.[1];
+      return { ok: true, payload: { data: { ...empty, ...rows[name] }, extensions: { typedRoots: {}, warnings } } };
+    };
+    return (await reconcileEvidence(rzm, { ids: ['c1'] })).items[0];
+  };
+  const healthy = await read();
+  const malformed = await read({ code: 'malformed_source', message: 'model/broken.yaml did not parse' });
+  assert.match(JSON.stringify(healthy), /talk:3/);
+  assert.match(JSON.stringify(malformed), /talk:3/);
+  assert.doesNotMatch(JSON.stringify(malformed), /no unique in-scope claim/);
+  assert.ok(malformed.unresolved.some((why) => /index warnings withheld|broken\.yaml/.test(why)));
+  assert.match(JSON.stringify(await read({ code: 'unresolved_reference', message: 'x' })), /no unique in-scope claim/);
+});
+
 test('an approved field edit cannot cover missing work or unplanned authority changes', () => {
   const links = { [A]: [['KbClaim:c', 'subjects']] };
   const before = shot(links);

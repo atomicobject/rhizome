@@ -46,7 +46,7 @@ async function ask(rzm, query, variables) {
   const { typedRoots = {}, warnings = [] } = r.payload.extensions ?? {};
   const incomplete = Object.fromEntries(Object.entries(typedRoots).filter(([, root]) => root.hasMore || root.status !== 'complete')
     .map(([name, root]) => [name, root.hasMore ? 'more rows' : root.status]));
-  return { data: r.payload.data, incomplete, warnings: warnings.map((warning) => warning.message ?? JSON.stringify(warning)) };
+  return { data: r.payload.data, incomplete, warnings: warnings.map((warning) => warning.message ?? JSON.stringify(warning)), codes: warnings.map((warning) => warning.code) };
 }
 
 // The lightweight product scanner ignores indented keys. Require both parsers to agree
@@ -409,7 +409,8 @@ async function readSupport(rzm, traced, options) {
         kbId evidence(first: 100) { __typename kbId ... on NoteNode { path } }
       }
     }`, { ids: batch });
-    if (result.warnings.length || Object.keys(result.incomplete).length) continue;
+    // A malformed file hides records but leaves these links right. The trace already reports it.
+    if (result.codes.some((code) => code !== 'malformed_source') || Object.keys(result.incomplete).length) continue;
     for (const [key, rows] of Map.groupBy(result.data.claims, (row) => row.kbId)) {
       if (rows.length === 1) targets.set(key, list(rows[0].evidence));
     }

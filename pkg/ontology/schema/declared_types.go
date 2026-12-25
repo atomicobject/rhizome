@@ -67,7 +67,11 @@ func (s *Schema) TypesDeclaredAs(authored string) []string {
 func (t *NoteType) AuthoredTypeName() string {
 	for _, name := range append([]string{t.Name}, t.DeclaredTypes...) {
 		doc := &Subject{Frontmatter: map[string]any{"type": name}}
-		admits := func(matcher *NoteMatcher) bool { return couldMatch(matcher.Expression, doc, true) }
+		admits := func(matcher *NoteMatcher) bool {
+			return couldMatch(matcher.Expression, true, func(input *matchInput) (matches, known bool) {
+				return evalMatchInput(input, doc, paths.CaseExact), strings.EqualFold(input.Property, "type")
+			})
+		}
 		if slices.ContainsFunc(t.Matchers, admits) && (t.AdmissionMatchers == nil || slices.ContainsFunc(t.AdmissionMatchers, admits)) {
 			return name
 		}
@@ -75,24 +79,22 @@ func (t *NoteType) AuthoredTypeName() string {
 	return t.Name
 }
 
-// couldMatch reports whether expr can evaluate to want for some note with doc's
-// `type:`. Terms that do not read `type` can go either way.
-func couldMatch(expr *matchExpression, doc *Subject, want bool) bool {
+// couldMatch reports whether expr can evaluate to want for some note. decide
+// answers the terms the caller knows; a term it does not know can go either way.
+func couldMatch(expr *matchExpression, want bool, decide func(*matchInput) (matches, known bool)) bool {
 	if expr == nil {
 		return want
 	}
 	switch expr.Type {
 	case matchExprNot:
-		return couldMatch(expr.Left, doc, !want)
+		return couldMatch(expr.Left, !want, decide)
 	case matchExprAnd, matchExprOr:
-		left, right := couldMatch(expr.Left, doc, want), couldMatch(expr.Right, doc, want)
+		left, right := couldMatch(expr.Left, want, decide), couldMatch(expr.Right, want, decide)
 		if (expr.Type == matchExprAnd) == want {
 			return left && right
 		}
 		return left || right
 	}
-	if !strings.EqualFold(expr.Input.Property, "type") {
-		return true
-	}
-	return evalMatchExpression(expr, doc, paths.CaseExact) == want
+	matches, known := decide(expr.Input)
+	return !known || matches == want
 }
