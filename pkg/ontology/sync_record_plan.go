@@ -214,7 +214,7 @@ type publishedRecordTarget struct {
 // field returns the values the note was projected with, so a published note and
 // a reprojected one offer the same keys. A title is matched as written.
 func (t publishedRecordTarget) field(key string) []string {
-	if ReadsNoteTitle(t.typ, t.typ.ByName[key]) {
+	if HasWrittenTitle(t.typ.ByName[key]) {
 		key = WrittenTitleField
 	}
 	return t.fields[strings.ToLower(key)]

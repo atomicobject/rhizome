@@ -202,7 +202,7 @@ func TestStagedNoteLinkEditResolvesNewTarget(t *testing.T) {
 }
 
 // A note root carries indexed rows for its nested fields. They must not hide its
-// other links, and a missing nested link must not read a top-level property. A
+// other links, and a nested link the index cannot read must stay empty. A
 // staged edit elsewhere in the note changes neither.
 func TestNoteLinksResolveBesideNestedFields(t *testing.T) {
 	t.Parallel()
@@ -218,7 +218,7 @@ type Report @node(paths: ["reports/*.md"]) {
 	author := "---\nauthor: \"[[people/ada]]\"\n"
 	writeSourceFixture(t, root, "reports/both.md", author+"meta:\n  title: Both\n  editor: \"[[people/bo|Alias]]\"\n---\n")
 	writeSourceFixture(t, root, "reports/title.md", author+"editor: \"[[people/bo]]\"\nmeta:\n  title: Title\n---\n")
-	writeSourceFixture(t, root, "reports/none.md", author+"editor: \"[[people/bo]]\"\n---\n# Heading\n")
+	writeSourceFixture(t, root, "reports/none.md", author+"editor: \"[[people/bo]]\"\nmeta:\n  editor: [\"[[people/bo]]\", {name: Bo}]\n---\n# Heading\n")
 	service, _ := indexTypeViewsFixture(t, root)
 	check := func(service *Service) {
 		response, err := service.Execute(context.Background(), viewconfig.GeneratedTypeID("Report"), ExecuteRequest{})
@@ -246,7 +246,7 @@ type Report @node(paths: ["reports/*.md"]) {
 	require.NoError(t, err)
 	overlay.Index = index
 	opts := service.opts
-	opts.ReadOverlay, opts.QueryDeps.ReadOverlay = overlay, overlay
+	opts.ReadOverlay, opts.QueryDeps.ReadOverlay, opts.SourceResolver = overlay, overlay, nil
 	check(New(opts))
 }
 

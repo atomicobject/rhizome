@@ -50,3 +50,31 @@ func TestViewSeparatesWrittenTitleFromShownTitle(t *testing.T) {
 		})
 	}
 }
+
+// Types behind one interface can store their title differently. A view over the
+// interface still sorts and filters them together by the written title.
+func TestInterfaceViewSortsByWrittenTitle(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct{ name, first, second, source, key string }{
+		{"one with Title", `title: String Title: Int @field(source: "rank")`, `title: String`, "title", "frontmatter.Title"},
+		{"one identifier, both renamed", `title: String @field(source: "raw") @identifier`, `title: String @field(source: "raw")`, "raw", "frontmatter.Raw"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			writeSourceFixture(t, root, ".rhizome/ontology/schema.graphql", `interface Textual { title: String }
+type First implements Textual @node(paths: ["d/*.md"]) { `+test.first+` }
+type Second implements Textual @node(paths: ["s/*.md"]) { `+test.second+` }`)
+			writeSourceFixture(t, root, "d/zulu.md", "---\n"+test.source+": Zulu\n---\n# Able\n")
+			writeSourceFixture(t, root, "s/alpha.md", "---\n"+test.source+": Alpha\n---\n# Young\n")
+			service, _ := indexTypeViewsFixture(t, root)
+			sorted := ExecuteRequest{Sort: []viewconfig.SortSpec{{Field: test.key}}}
+			response, err := service.Execute(context.Background(), viewconfig.GeneratedInterfaceID("Textual"), sorted)
+			require.NoError(t, err)
+			require.Equal(t, []string{"s/alpha.md", "d/zulu.md"}, rowPaths(response.Rows))
+			response, err = service.Execute(context.Background(), viewconfig.GeneratedInterfaceID("Textual"), ExecuteRequest{Filters: []viewconfig.FilterSpec{{Field: test.key, Op: "eq", Value: "Zulu"}}})
+			require.NoError(t, err)
+			require.Equal(t, []string{"d/zulu.md"}, rowPaths(response.Rows))
+		})
+	}
+}

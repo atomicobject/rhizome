@@ -289,7 +289,7 @@ func existingRelationRefsByInput(resolved []noderead.ResolvedNode) map[string]on
 func rawRelationFieldValues(record noderead.NodeRecord, field *ontoschema.Field) []string {
 	if field.SourcePath != "" {
 		value, _ := ontoschema.FrontmatterPathValue(record.Frontmatter, field.SourcePath)
-		return nonEmptyRelationValues(value)
+		return nonEmptyRelationValues(ontology.FieldTextValues(field, value))
 	}
 	sources := ontoschema.FieldSourceNames(field)
 	if len(sources) == 0 {

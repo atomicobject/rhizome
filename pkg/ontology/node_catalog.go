@@ -8,7 +8,6 @@ import (
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -177,34 +176,6 @@ func IntelOntologyNodeFieldValuesForProjection(schema *ontoschema.Schema, projec
 	return rows
 }
 
-// ReadsNoteTitle reports whether a note's declared field answers with the title
-// shown for the note, which can come from its heading. The built-in title hides
-// a declared one, so filters and sorts must read what is shown. An identifier
-// or a value that is not text stays the authored value. So does the title of a
-// type that also declares Title, because the two fields share index rows.
-func ReadsNoteTitle(noteType *ontoschema.NoteType, field *ontoschema.Field) bool {
-	return noteType != nil && field != nil && field.Name == "title" && field.Kind == ontoschema.FieldKindScalar && !field.List && !field.IsIdentifier &&
-		ontoschema.ScalarKindForType(field.TypeName) == ontoschema.ScalarKindString &&
-		!slices.ContainsFunc(noteType.Fields, func(other *ontoschema.Field) bool {
-			return other != nil && other.Name != "title" && strings.EqualFold(other.Name, "title")
-		})
-}
-
-// WrittenTitleField names the rows that keep a declared title as written, beside
-// the title rows that hold the shown one. A view reads them as frontmatter.title.
-const WrittenTitleField = "title@written"
-
-// RowField returns the declared field whose values the index stores under name.
-func RowField(noteType *ontoschema.NoteType, name string) *ontoschema.Field {
-	if noteType == nil {
-		return nil
-	}
-	if name == WrittenTitleField {
-		name = "title"
-	}
-	return noteType.ByName[name]
-}
-
 func IntelOntologyNodeFieldReadModelForProjection(schema *ontoschema.Schema, projection *NodeProjection, node readmodel.NodeRow, now int64, opts BuildIntelOntologyNodeReadModelOptions) ([]readmodel.FieldValueRow, []readmodel.LinkDependencyRow) {
 	if projection == nil || projection.Type == nil || strings.TrimSpace(node.NodeID) == "" {
 		return nil, nil
@@ -225,13 +196,13 @@ func IntelOntologyNodeFieldReadModelForProjection(schema *ontoschema.Schema, pro
 			continue
 		}
 		binding, ok := projection.Fields[field.Name]
-		if projection.Record == nil && projection.Ref.Kind == NodeKindNote && ReadsNoteTitle(projection.Type, field) {
+		if projection.Record == nil && projection.Ref.Kind == NodeKindNote && HasWrittenTitle(field) {
 			for i, value := range presentValues(binding) {
 				row := ontologyNodeFieldValueForValue(schema, node, field, binding, value, i, now)
 				row.FieldName = WrittenTitleField
 				out = append(out, row)
 			}
-			if title := NodeTitle(projection); title != "" {
+			if title := NodeTitle(projection); title != "" && ReadsNoteTitle(projection.Type, field) {
 				binding.Values, binding.Present, binding.Presence, ok = []string{title}, true, SourcePresent, true
 			}
 		}
