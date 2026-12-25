@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 )
 
@@ -28,11 +29,12 @@ func rewriteIdentifierFieldByBlockID(runCtx RunContext, notePath, blockID string
 		return fixedNoteContent{}, false, nil
 	}
 	lines := strings.SplitAfter(content, "\n")
+	fenced := markdownsyntax.NoteFencedCodeSpans(content)
 	offset := 0
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(strings.TrimRight(line, "\n"))
 		idx := strings.Index(trimmed, "::")
-		if idx <= 0 || !identifierFields[strings.ToLower(strings.TrimSpace(trimmed[:idx]))] {
+		if idx <= 0 || markdownsyntax.Contains(fenced, offset) || !identifierFields[strings.ToLower(strings.TrimSpace(trimmed[:idx]))] {
 			offset += len(line)
 			continue
 		}
@@ -47,7 +49,7 @@ func rewriteIdentifierFieldByBlockID(runCtx RunContext, notePath, blockID string
 		if valueStart < 0 {
 			return fixedNoteContent{}, false, nil
 		}
-		if updated, ok := rewritePackedInlinePropertyBlock(content, lineStart, blockID, inlineFields); ok {
+		if updated, ok := rewritePackedInlinePropertyBlock(content, lineStart, blockID, inlineFields, fenced); ok {
 			return fixedNoteContent{absPath: absPath, content: updated}, true, nil
 		}
 		start := lineStart + valueStart
@@ -58,7 +60,7 @@ func rewriteIdentifierFieldByBlockID(runCtx RunContext, notePath, blockID string
 	return fixedNoteContent{}, false, nil
 }
 
-func rewritePackedInlinePropertyBlock(content string, lineStart int, blockID string, knownFields map[string]bool) (string, bool) {
+func rewritePackedInlinePropertyBlock(content string, lineStart int, blockID string, knownFields map[string]bool, fenced []markdownsyntax.Span) (string, bool) {
 	if lineStart < 0 || lineStart >= len(content) {
 		return content, false
 	}
@@ -73,7 +75,7 @@ func rewritePackedInlinePropertyBlock(content string, lineStart int, blockID str
 			afterLine = lineEnd + 1
 		}
 		line := strings.TrimSpace(content[scan:lineEnd])
-		if scan > lineStart && (line == "" || strings.HasPrefix(line, "#")) {
+		if scan > lineStart && (line == "" || strings.HasPrefix(line, "#") || markdownsyntax.Contains(fenced, lineEnd-1)) {
 			blockEnd = scan
 			break
 		}

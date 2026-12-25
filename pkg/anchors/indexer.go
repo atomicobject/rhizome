@@ -59,7 +59,9 @@ const IndexerVersion = "v1.21.0"
 // its hashes, so a line-start tag such as #todo stays body text.
 // v1.3.0 re-extracts doc sections now that a list item keeps its own block ID
 // instead of also naming the section around it.
-const NoteIndexerVersion = "v1.3.0"
+// v1.4.0 re-extracts doc sections that a code fence on a list marker line, or
+// inline code that starts with three backticks, used to hide.
+const NoteIndexerVersion = "v1.4.0"
 
 // ReverseIndexVersion is a hash/version string that changes when reverse-index
 // persistence or lookup behavior changes.

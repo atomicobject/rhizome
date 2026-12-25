@@ -73,6 +73,8 @@ func inlineFieldRemovalRange(content string, span InlineFieldSpan) ByteRange {
 // on its own line after the item's last line before any child item or any paragraph that a
 // blank line has moved out of the item, indented like the item's last property line that
 // reaches its content column without becoming indented code, or to that column otherwise.
+// A fence that never closes would swallow the property, so it goes before that fence, and
+// the offset is -1 when the item starts with that fence.
 func listItemInlineInsert(content string, span *MarkdownSourceSpan) (int, string, bool) {
 	if span.Shape != ontoschema.EmbeddedSourceShapeListItem && span.Shape != ontoschema.EmbeddedSourceShapeCheckboxItem {
 		return 0, "", false
@@ -94,6 +96,7 @@ func listItemInlineInsert(content string, span *MarkdownSourceSpan) (int, string
 	indent := itemLine[:min(itemLead, column)] + strings.Repeat(" ", max(column-itemLead, 0))
 	insertAt, afterBlank := end, false
 	protected := markdownsyntax.CodeMask(content[start:end])
+	fence, fenceStart := "", start
 	for lineStart := start; lineStart < end; {
 		lineEnd, next := end, end
 		if nl := strings.IndexByte(content[lineStart:end], '\n'); nl >= 0 {
@@ -102,10 +105,14 @@ func listItemInlineInsert(content string, span *MarkdownSourceSpan) (int, string
 		line := strings.TrimRight(content[lineStart:lineEnd], "\r")
 		trimmed := strings.TrimSpace(line)
 		lead := len(line) - len(strings.TrimLeft(line, " \t"))
+		inFence := fence != ""
+		if fence, _ = markdownsyntax.FenceDelimiter(line, fence); !inFence {
+			fenceStart = lineStart
+		}
 		switch {
 		case trimmed == "":
 			afterBlank = true
-		case lineStart > start && afterBlank && lead < column:
+		case lineStart > start && afterBlank && lead < column && !inFence:
 			return insertAt, indent, true
 		default:
 			afterBlank = false
@@ -116,7 +123,24 @@ func listItemInlineInsert(content string, span *MarkdownSourceSpan) (int, string
 		}
 		lineStart = next
 	}
+	if fence != "" {
+		insertAt = fenceStart
+		if fenceStart == start {
+			insertAt = -1
+		}
+	}
 	return insertAt, indent, true
+}
+
+// listItemOpensFence reports whether an item's first line opens a code fence, which leaves
+// that line no room for a title or a block ID.
+func listItemOpensFence(content string, span *MarkdownSourceSpan) bool {
+	if !span.ContentRange.Valid(len(content)) {
+		return false
+	}
+	line, _, _ := strings.Cut(content[span.ContentRange.Start:span.ContentRange.End], "\n")
+	_, opens := markdownsyntax.FenceDelimiter(line, "")
+	return opens
 }
 
 func inlineFieldReplacementPrefix(content string, span InlineFieldSpan) string {

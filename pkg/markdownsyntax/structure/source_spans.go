@@ -52,18 +52,21 @@ func ParseMarkdownListSourceSpans(notePath, content string) []*SourceSpan {
 
 	frontmatter := frontmatterRange(content)
 	raw := make([]rawMarkdownItem, 0)
-	var headings []int
+	var headings, fencedHeadings []int
 	fence := ""
 	for i, line := range lines {
 		start := lineOffsets[i]
 		if frontmatter.Valid(len(content)) && start < frontmatter.End {
 			continue
 		}
-		if nextFence, toggled := markdownsyntax.FenceDelimiter(line, fence); toggled {
-			fence = nextFence
-			continue
-		}
-		if fence != "" {
+		inFence := fence != ""
+		fence, _ = markdownsyntax.FenceDelimiter(line, fence)
+		if inFence {
+			if fence == "" {
+				fencedHeadings = nil
+			} else if isTopLevelATXHeading(line) {
+				fencedHeadings = append(fencedHeadings, start)
+			}
 			continue
 		}
 		if isTopLevelATXHeading(line) {
@@ -77,6 +80,9 @@ func ParseMarkdownListSourceSpans(notePath, content string) []*SourceSpan {
 		item.segment = len(headings)
 		raw = append(raw, item)
 	}
+	// A fence that never closes hides no heading, so a stray opener cannot make
+	// an item own the rest of the note.
+	headings = append(headings, fencedHeadings...)
 	assignListParents(raw)
 
 	out := make([]*SourceSpan, 0, len(raw))

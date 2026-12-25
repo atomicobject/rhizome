@@ -353,3 +353,25 @@ func TestRenameHeadingReadOnlyBacklinkHasOnePublicationOutcome(t *testing.T) {
 		require.Equal(t, expected, string(got), path)
 	}
 }
+
+func TestRenameHeadingLeavesHeadingsInsideFences(t *testing.T) {
+	t.Parallel()
+	vaultDir := t.TempDir()
+	front := "---\nexample: |\n  ~~~\n---\n"
+	fence := "````md\n```\n## Old Heading\n```\n## Old Heading\n````\n\n1. ```md\n## Old Heading\n   ```\n\n"
+	target := filepath.Join(vaultDir, "target.md")
+	require.NoError(t, os.WriteFile(target, []byte(front+"# Target\n\n"+fence+"## Old Heading\n"), 0o644))
+
+	result, err := RenameHeading(stubVault{path: vaultDir}, RenameHeadingParams{
+		NoteMetadata: testkit.NoteMetadataIndexer(t),
+		Path:         "target.md",
+		OldHeading:   "Old Heading",
+		NewHeading:   "New Heading",
+		Apply:        true,
+	})
+	require.NoError(t, err)
+	require.True(t, result.Applied)
+	written, err := os.ReadFile(target)
+	require.NoError(t, err)
+	assert.Equal(t, front+"# Target\n\n"+fence+"## New Heading\n", string(written))
+}

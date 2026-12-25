@@ -47,7 +47,7 @@ func TestProjectAcceptsRandomMarkdownLines(t *testing.T) {
 	lines := []string{
 		"# A", "## B", "### C ^x", "####### seven", "#tag", "#", "   # indented", "    # code", "# `open",
 		"- a", "- b ^x", "- c id:: ^x", "- id:: ^x", "- status:: open", "- [ ] t", "- [x] t ^y", "- [ ] id:: ^x", "- **id**:: ^x", "- ",
-		" - one", "  - n", "  - [ ] n ^x", "    - deep", "\t- tab id:: ^x", "1. o", "1) o id:: ^y", "- ```", "- # h", "- > # q",
+		" - one", "  - n", "  - [ ] n ^x", "    - deep", "\t- tab id:: ^x", "1. o", "1) o id:: ^y", "- ```", "- ```sh id:: ^x", "- [ ] ~~~", "- ```c``` id:: ^x", "```c``` id:: ^x", "- # h", "- > # q",
 		"- ^(a|b)$ id:: ^x", "- [ ] ^y b id:: ^x", "```", "  ```", "````", "~~~", "``` go", "\u00a0```", "```\u00a0", "```\r", "`", "``", "a ` b",
 		"^x", "id:: ^x", "key:: value", "text ^y", "text", "  text", "    text", "", "", "\r", "---", "...", "===", "> # q", "| a |", "[x]: y", "- [[L]] ^x", "é:: v\u0085",
 	}
