@@ -7,6 +7,8 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +21,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+var configIdentity = regexp.MustCompile(`"configIdentity":"[^"]*",`)
 
 const randomEditSchema = `type Project @node(paths: ["notes/**/*.md"]) {
   name: String!
@@ -73,6 +77,41 @@ func TestRandomBatchEditsMatchFreshIndex(t *testing.T) {
 	}
 }
 
+// A complete walk retires these paths. Looking each one up by its old name does not.
+func TestReplacedLinkTargetMatchesFreshIndex(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "outside.md")
+	require.NoError(t, os.WriteFile(outside, []byte("# Outside"), 0o600))
+	if err := os.Symlink(outside, outside+".link"); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	for name, replace := range map[string]func(folder, target string) error{
+		"case-only rename": func(_, target string) error {
+			return os.Rename(target, filepath.Join(filepath.Dir(target), "target.md"))
+		},
+		"link out of the vault": func(_, target string) error { return errors.Join(os.Remove(target), os.Symlink(outside, target)) },
+		"link to itself":        func(_, target string) error { return errors.Join(os.Remove(target), os.Symlink("Target.md", target)) },
+		"folder link out of the vault": func(folder, _ string) error {
+			return errors.Join(os.RemoveAll(folder), os.Symlink(filepath.Dir(outside), folder))
+		},
+		"file in place of the folder": func(folder, _ string) error {
+			return errors.Join(os.RemoveAll(folder), os.WriteFile(folder, []byte("a file"), 0o600))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			v := newRandomVault(t, 1)
+			v.write("notes/dir/Target.md", "---\nname: Target\n---\n# Target\n")
+			v.write("notes/source.md", "---\nname: Source\npeer: \"[[Target]]\"\n---\n# Source\n\nSee [[Target]].\n")
+			v.index(v.root)
+			folder := filepath.Join(v.root, "notes/dir")
+			require.NoError(t, replace(folder, filepath.Join(folder, "Target.md")))
+			fresh := t.TempDir()
+			v.copyTo(fresh)
+			require.Equal(t, v.index(fresh), v.index(v.root))
+		})
+	}
+}
+
 type randomVault struct {
 	t     *testing.T
 	rng   *rand.Rand
@@ -100,9 +139,29 @@ func newRandomVault(t *testing.T, seed uint64) *randomVault {
 
 func (v *randomVault) write(path, content string) {
 	v.t.Helper()
+	require.NoError(v.t, os.WriteFile(v.clear(path), []byte(content), 0o600))
+}
+
+// clear makes the path writable where an earlier change left a link, or a file
+// in place of its folder.
+func (v *randomVault) clear(path string) string {
+	v.t.Helper()
 	abs := filepath.Join(v.root, path)
+	if info, err := os.Lstat(filepath.Dir(abs)); err == nil && !info.IsDir() {
+		require.NoError(v.t, os.Remove(filepath.Dir(abs)))
+	}
 	require.NoError(v.t, os.MkdirAll(filepath.Dir(abs), 0o755))
-	require.NoError(v.t, os.WriteFile(abs, []byte(content), 0o600))
+	if info, err := os.Lstat(abs); err == nil && !info.Mode().IsRegular() {
+		require.NoError(v.t, os.Remove(abs))
+	}
+	return abs
+}
+
+// symlink leaves nothing at path where the system does not allow links.
+func (v *randomVault) symlink(target, path string) {
+	if err := os.Symlink(target, path); runtime.GOOS != "windows" {
+		require.NoError(v.t, err)
+	}
 }
 
 func (v *randomVault) pick(options ...string) string { return options[v.rng.IntN(len(options))] }
@@ -116,7 +175,7 @@ func (v *randomVault) newPath() string {
 func (v *randomVault) notes() []string {
 	var found []string
 	require.NoError(v.t, filepath.WalkDir(filepath.Join(v.root, "notes"), func(path string, entry fs.DirEntry, err error) error {
-		if err == nil && !entry.IsDir() {
+		if err == nil && entry.Type().IsRegular() && strings.EqualFold(filepath.Ext(path), ".md") {
 			rel, relErr := filepath.Rel(v.root, path)
 			found, err = append(found, filepath.ToSlash(rel)), relErr
 		}
@@ -164,7 +223,7 @@ func (v *randomVault) code() string {
 
 // change makes one random edit and describes it.
 func (v *randomVault) change() string {
-	op := v.rng.IntN(12)
+	op := v.rng.IntN(15)
 	notes := slices.DeleteFunc(v.notes(), func(path string) bool { return path == "notes/fixed.md" })
 	if len(notes) == 0 {
 		op, notes = 5, []string{""}
@@ -186,8 +245,7 @@ func (v *randomVault) change() string {
 		return "add " + added
 	case 7:
 		moved := v.newPath()
-		require.NoError(v.t, os.MkdirAll(filepath.Dir(filepath.Join(v.root, moved)), 0o755))
-		require.NoError(v.t, os.Rename(abs, filepath.Join(v.root, moved)))
+		require.NoError(v.t, os.Rename(abs, v.clear(moved)))
 		return "rename " + path + " to " + moved
 	case 8:
 		require.NoError(v.t, os.Remove(abs))
@@ -199,6 +257,26 @@ func (v *randomVault) change() string {
 		extra := v.pick("", "status: String", "status: String!")
 		v.write(".rhizome/ontology/schema.graphql", fmt.Sprintf(randomEditSchema, extra))
 		return "schema with " + strconv.Quote(extra)
+	case 11:
+		recased := filepath.Join(filepath.Dir(path), strings.ToUpper(filepath.Base(path)[:1])+filepath.Base(path)[1:])
+		require.NoError(v.t, os.Rename(abs, filepath.Join(v.root, recased)))
+		return "change the case of " + path
+	case 12:
+		outside := filepath.Join(v.t.TempDir(), "outside.md")
+		require.NoError(v.t, os.WriteFile(outside, []byte("# Outside"), 0o600))
+		target := v.pick(filepath.Base(path), outside, outside+".missing")
+		require.NoError(v.t, os.Remove(abs))
+		v.symlink(target, abs)
+		return "replace " + path + " with a link to " + target
+	case 13:
+		sub := filepath.Join(v.root, "notes/sub")
+		require.NoError(v.t, os.RemoveAll(sub))
+		if v.rng.IntN(2) == 0 {
+			require.NoError(v.t, os.WriteFile(sub, []byte("a file"), 0o600))
+			return "replace notes/sub with a file"
+		}
+		v.symlink(v.t.TempDir(), sub)
+		return "replace notes/sub with a link out of the vault"
 	default:
 		if v.rng.IntN(2) == 0 {
 			v.write("src/unit.go", v.code())
@@ -229,11 +307,18 @@ func (v *randomVault) copyTo(root string) {
 			if err != nil {
 				return err
 			}
-			content, err := os.ReadFile(path)
-			if err != nil {
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(root, rel)), 0o755); err != nil {
 				return err
 			}
-			if err := os.MkdirAll(filepath.Dir(filepath.Join(root, rel)), 0o755); err != nil {
+			if entry.Type()&fs.ModeSymlink != 0 {
+				target, err := os.Readlink(path)
+				if err != nil {
+					return err
+				}
+				return os.Symlink(target, filepath.Join(root, rel))
+			}
+			content, err := os.ReadFile(path)
+			if err != nil {
 				return err
 			}
 			return os.WriteFile(filepath.Join(root, rel), content, 0o600)
@@ -255,5 +340,12 @@ func (v *randomVault) index(root string) map[string][]string {
 	snapshot, err := canonicalWorkloadSnapshot(v.t, ctx, store, root)
 	require.NoError(v.t, err)
 	require.NoError(v.t, addPublishedValidationSnapshot(v.t, ctx, store, root, snapshot))
+	// This digest covers the stored form of an empty issue list, which is [] after
+	// the last issue goes and null in a first index.
+	for _, table := range []string{"validation", "published-validation"} {
+		for i, row := range snapshot[table] {
+			snapshot[table][i] = configIdentity.ReplaceAllString(row, "")
+		}
+	}
 	return snapshot
 }

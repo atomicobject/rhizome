@@ -234,17 +234,18 @@ func DiscoverScoped(ctx context.Context, input DiscoveryInput, requested []paths
 	candidates := make(map[string]Candidate)
 	walkStarted := time.Now()
 	links := paths.NewSymlinkCache()
-	for _, scope := range scopes.sorted() {
-		if err := discoverScope(ctx, selector, links, paths.RelPath(scope), candidates); err != nil {
+	for _, scope := range scopes {
+		if err := discoverScope(ctx, selector, links, scope, candidates); err != nil {
 			return Snapshot{}, err
 		}
 	}
-	if err := keepIndexedContextNotes(ctx, selector, links, previous, scopes.contain, candidates); err != nil {
+	inScope := func(path string) bool { return inDiscoveryScope(path, scopes) }
+	if err := keepIndexedContextNotes(ctx, selector, links, previous, inScope, candidates); err != nil {
 		return Snapshot{}, err
 	}
 	indexingperf.ObserveLatency(ctx, indexingperf.FsWalk, time.Since(walkStarted))
 	for path, owner := range previous {
-		if !scopes.contain(path) {
+		if !inDiscoveryScope(path, scopes) {
 			continue
 		}
 		candidate, found := candidates[path]
@@ -267,20 +268,19 @@ func DiscoverScoped(ctx context.Context, input DiscoveryInput, requested []paths
 	return newSnapshot(result)
 }
 
-// Reobserve returns the snapshot with the requested files and subtrees observed
-// again, at a cost set by the request rather than by the vault.
-func (s Snapshot) Reobserve(ctx context.Context, input DiscoveryInput, requested []paths.RelPath) (Snapshot, error) {
-	scoped, err := DiscoverScoped(ctx, input, requested)
-	if err != nil {
-		return Snapshot{}, err
+// StillCurrent reports that each present candidate among the paths is still the
+// file the walk saw, so a complete snapshot needs no second walk.
+func (s Snapshot) StillCurrent(requested map[string]struct{}) bool {
+	for _, candidate := range s.candidates {
+		if _, ok := requested[candidate.Path.String()]; !ok || !candidate.Present {
+			continue
+		}
+		info, err := os.Stat(candidate.AbsPath.String())
+		if err != nil || !info.Mode().IsRegular() || info.ModTime().Unix() != candidate.ModTime || info.Size() != candidate.Size {
+			return false
+		}
 	}
-	scopes, err := canonicalDiscoveryScopes(requested)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	inScope := func(candidate Candidate) bool { return scopes.contain(candidate.Path.String()) }
-	merged := s.filter(func(candidate Candidate) bool { return !inScope(candidate) })
-	return newSnapshot(append(merged, scoped.filter(inScope)...))
+	return true
 }
 
 // discoverScope observes one file or directory subtree.
@@ -356,6 +356,32 @@ func walkReaches(root, path string) bool {
 	name := filepath.FromSlash(path)
 	dir, err := filepath.EvalSymlinks(filepath.Join(root, filepath.Dir(name)))
 	return err == nil && dir == filepath.Join(resolvedRoot, filepath.Dir(name))
+}
+
+func canonicalDiscoveryScopes(raw []paths.RelPath) ([]paths.RelPath, error) {
+	seen := make(map[string]struct{}, len(raw))
+	result := make([]paths.RelPath, 0, len(raw))
+	for _, path := range raw {
+		clean, err := paths.CleanRelPath(path.String())
+		if err != nil || clean == "" || clean != path {
+			return nil, fmt.Errorf("ownership discovery scope must be canonical and vault-relative: %q", path)
+		}
+		if _, exists := seen[clean.String()]; !exists {
+			seen[clean.String()] = struct{}{}
+			result = append(result, clean)
+		}
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].String() < result[j].String() })
+	return result, nil
+}
+
+func inDiscoveryScope(path string, scopes []paths.RelPath) bool {
+	for _, scope := range scopes {
+		if path == scope.String() || strings.HasPrefix(path, scope.String()+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 func discoveryWalk(ctx context.Context, selector Selector, links *paths.SymlinkCache, candidates map[string]Candidate) fs.WalkDirFunc {
