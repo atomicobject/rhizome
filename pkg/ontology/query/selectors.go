@@ -268,6 +268,11 @@ func pageTypedRootRecords[T any](records []T, first, offset int, dropOffset bool
 	return records, false
 }
 
+// partial reports whether the root can have more matches than it returned.
+func (c typedRootCoverage) partial() bool {
+	return c.Offset > 0 || c.Status != "complete"
+}
+
 func newTypedRootCoverage(first, offset, returned int, hasMore, noLookahead, candidateBound bool) typedRootCoverage {
 	coverage := typedRootCoverage{RequestedFirst: first, ReturnedCount: returned, Offset: offset, Status: "complete"}
 	if hasMore {
