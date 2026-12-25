@@ -2,6 +2,7 @@ package indexing
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -103,6 +104,17 @@ func recordFullMaintenance(ctx context.Context, store *semdb.Store, lease *index
 		return err
 	}
 	return store.SetMetadata(ctx, semdb.MetaKeyFullMaintenance, now.UTC().Format(time.RFC3339)+" "+coverage)
+}
+
+// recordFailedMaintenance makes the next run check again. The marker file comes
+// first because the damaged database may refuse writes, and the database is the
+// fallback because the folder may.
+func recordFailedMaintenance(ctx context.Context, store *semdb.Store, lease *indexlock.Lease) error {
+	err := lease.MarkUnclean()
+	if err == nil {
+		return nil
+	}
+	return errors.Join(err, store.SetMetadata(ctx, semdb.MetaKeyFullMaintenance, ""))
 }
 
 // changedMuch reports whether a run changed enough of the files that remain

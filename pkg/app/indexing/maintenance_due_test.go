@@ -36,8 +36,17 @@ func TestFullMaintenanceIsDueUnlessARecentOneCoversTheDatabase(t *testing.T) {
 	require.True(t, due(now.Add(-time.Hour)), "the clock went back")
 	require.True(t, fullMaintenanceDue(ctx, store, lease, root+"-copy", now), "the database came from another vault")
 
-	require.NoError(t, lease.MarkUnclean())
+	require.NoError(t, recordFailedMaintenance(ctx, store, lease))
 	require.True(t, due(now), "a check that did not pass repeats")
+
+	marker := filepath.Join(root, ".rhizome", "index.lock.unclean")
+	require.NoError(t, os.Remove(marker))
+	require.NoError(t, recordFullMaintenance(ctx, store, lease, root, now))
+	require.False(t, due(now))
+	require.NoError(t, os.MkdirAll(filepath.Join(marker, "in the way"), 0o755))
+	require.Error(t, recordFailedMaintenance(ctx, store, lease))
+	require.NoError(t, os.RemoveAll(marker))
+	require.True(t, due(now), "a failure counts even when its marker cannot be written")
 
 	require.NoError(t, recordFullMaintenance(ctx, store, lease, root, now))
 	stored, _, err := store.GetMetadata(ctx, semdb.MetaKeyFullMaintenance)

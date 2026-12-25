@@ -174,13 +174,13 @@ func runUnifiedPostIndex(
 				if checkErr != nil {
 					reportIntegrityFailure(phaseCtx, checkErr)
 				}
-				record := opts.Lease.MarkUnclean
+				var err error
 				if checkErr == nil {
-					record = func() error {
-						return recordFullMaintenance(phaseCtx, intelStore, opts.Lease, opts.VaultPath, time.Now())
-					}
+					err = recordFullMaintenance(phaseCtx, intelStore, opts.Lease, opts.VaultPath, time.Now())
+				} else {
+					err = recordFailedMaintenance(phaseCtx, intelStore, opts.Lease)
 				}
-				if err := record(); err != nil {
+				if err != nil {
 					fmt.Fprintf(os.Stderr, "Warning: failed to record database maintenance: %v\n", err)
 				}
 			}
