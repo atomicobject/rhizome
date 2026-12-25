@@ -443,10 +443,7 @@ func fieldValue(row TableRow, selector string) (any, bool) {
 	case "tags":
 		return row.Tags, len(row.Tags) > 0
 	}
-	if value, ok := nestedFieldValue(row.Fields, selector); ok {
-		return value, true
-	}
-	return sourceFieldValue(row.Fields, selector)
+	return nestedFieldValue(row.Fields, selector)
 }
 
 func capabilityFieldValue(row TableRow, selector string, capability FieldCapability) (any, bool) {

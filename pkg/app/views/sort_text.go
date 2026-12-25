@@ -20,7 +20,7 @@ func sortRows(rows []TableRow, specs []viewconfig.SortSpec, capabilities []Field
 	for i, row := range rows {
 		order[i] = i
 		for j, spec := range specs {
-			value, exists := fieldValue(row, spec.Field)
+			value, exists := constraintValue(row, spec.Field)
 			if cap := caps[spec.Field]; indexedScalarSort(cap) {
 				value = pushdown.AggregateSortRows(indexedScalarRows(value, exists, cap.ValueKind), cap.ValueKind, strings.EqualFold(spec.Direction, "desc"))
 			}

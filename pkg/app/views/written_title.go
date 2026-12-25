@@ -7,8 +7,15 @@ import (
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 )
 
-// sourceFieldValue ignores the case of a frontmatter. or inline. name, as
-// pushdown.ViewResolver does.
+// constraintValue reads the value a filter or sort names. Such a name may differ
+// in case from the note's, as pushdown.ViewResolver allows.
+func constraintValue(row TableRow, selector string) (any, bool) {
+	if value, ok := fieldValue(row, selector); ok {
+		return value, true
+	}
+	return sourceFieldValue(row.Fields, selector)
+}
+
 func sourceFieldValue(fields map[string]any, selector string) (any, bool) {
 	source, name, ok := strings.Cut(selector, ".")
 	if !ok || (source != "frontmatter" && source != "inline") {
