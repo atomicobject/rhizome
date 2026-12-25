@@ -1,0 +1,239 @@
+package cmd
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+
+	semdb "github.com/atomicobject/rhizome/pkg/store"
+	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
+	"github.com/stretchr/testify/require"
+)
+
+// countingEmbeddingServer is a paid provider that records every text it is sent
+// and answers each with a vector only that model and text produce.
+func countingEmbeddingServer(t *testing.T) (endpoint string, takeTexts func() []string) {
+	t.Helper()
+	var mu sync.Mutex
+	var texts []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Model string   `json:"model"`
+			Input []string `json:"input"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		texts = append(texts, request.Input...)
+		mu.Unlock()
+		data := make([]map[string]any, len(request.Input))
+		for i, text := range request.Input {
+			sum := sha256.Sum256([]byte(request.Model + "\n" + text))
+			vector := make([]float32, 8)
+			for j := range vector {
+				vector[j] = float32(sum[j]) + 1
+			}
+			data[i] = map[string]any{"object": "embedding", "index": i, "embedding": vector}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": data})
+	}))
+	t.Cleanup(server.Close)
+	return server.URL, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		taken := texts
+		texts = nil
+		return taken
+	}
+}
+
+// embeddedRebuildVault has a typed note, a plain note and code, so every
+// embedding lane pays for text.
+func embeddedRebuildVault(t *testing.T, endpoint string) string {
+	t.Helper()
+	t.Setenv("RHIZOME_OPENAI_API_KEY", "fake-test-api-key")
+	t.Setenv("HOME", t.TempDir())
+	vault := t.TempDir()
+	embeddings := "\n  enabled: true\n  provider: openai\n  model: text-embedding-3-small\n  endpoint: " + endpoint + "\n  dimensions: 8\n"
+	for rel, content := range map[string]string{
+		".rhizome/config.yml":              "notes:\n  includes: [\"notes/*.md\"]\ncode:\n  enabled: true\n  goRoots: [src]\nnoteEmbeddings:" + embeddings + "codeEmbeddings:" + embeddings,
+		".rhizome/ontology/schema.graphql": "type Decision @node(paths: [\"notes/decision-*.md\"]) { summary: String }\n",
+		"notes/decision-cache.md":          "---\nsummary: Cache embeddings\n---\n# Cache embeddings\n\nReuse vectors when content is unchanged.\n\n## Consequences\n\nRebuilds stay cheap.\n",
+		"notes/guide.md":                   "# Guide\n\nUntyped guidance.\n\n## Usage\n\nRun the index after edits.\n",
+		"src/foo.go":                       "package fixture\n\n// Foo computes a result.\nfunc Foo() int { return 1 }\n\n// Bar computes another result.\nfunc Bar() int { return 2 }\n",
+	} {
+		path := filepath.Join(vault, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	}
+	return vault
+}
+
+func rebuildTestIndex(t *testing.T, vault string, args ...string) string {
+	t.Helper()
+	_, stderr, err := runCLIWithVault(t, append([]string{"index", "--in-process", "--vault", vault}, args...), "", vault)
+	require.NoError(t, err, stderr)
+	return stderr
+}
+
+func execRebuildTestIndex(t *testing.T, vault string, statements ...string) {
+	t.Helper()
+	store, err := semdb.Open(repoconfig.UnifiedIndexPath(vault, ""))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, store.Close()) }()
+	for _, statement := range statements {
+		_, err := store.DB().ExecContext(context.Background(), statement)
+		require.NoError(t, err, statement)
+	}
+}
+
+// publishedVectors returns the vector search uses for each chunk.
+func publishedVectors(t *testing.T, vault string) map[string][]byte {
+	t.Helper()
+	store, err := semdb.Open(repoconfig.UnifiedIndexPath(vault, ""))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, store.Close()) }()
+	rows, err := store.DB().QueryContext(context.Background(), `SELECT c.chunk_id, v.embedding FROM intel_embeddings_vec_d8 v JOIN intel_chunks c ON c.id = v.chunk_id`)
+	require.NoError(t, err)
+	defer rows.Close()
+	vectors := map[string][]byte{}
+	for rows.Next() {
+		var chunk string
+		var vector []byte
+		require.NoError(t, rows.Scan(&chunk, &vector))
+		vectors[chunk] = vector
+	}
+	require.NoError(t, rows.Err())
+	return vectors
+}
+
+func TestRebuildSendsNoUnchangedTextToTheProvider(t *testing.T) {
+	endpoint, takeTexts := countingEmbeddingServer(t)
+	vault := embeddedRebuildVault(t, endpoint)
+	rebuildTestIndex(t, vault)
+	require.NotEmpty(t, takeTexts(), "the first index must embed the fixture")
+	before := publishedVectors(t, vault)
+	require.NotEmpty(t, before)
+
+	rebuildTestIndex(t, vault, "--rebuild")
+	require.Empty(t, takeTexts(), "a rebuild over unchanged text must not pay for it again")
+	require.Equal(t, before, publishedVectors(t, vault), "every chunk keeps the vector its own text produced")
+
+	require.NoError(t, os.WriteFile(filepath.Join(vault, "notes", "guide.md"), []byte("# Guide\n\nUntyped guidance.\n\n## Usage\n\nRun the index after every edit.\n"), 0o600))
+	rebuildTestIndex(t, vault, "--rebuild")
+	require.Len(t, takeTexts(), 1, "only the edited section is new text")
+}
+
+// A database from before the vector cache holds its paid vectors only in the
+// vector tables, whether the rebuild is explicit or recovery resets the domain.
+func TestRebuildAndRecoveryReuseVectorsFromBeforeTheVectorCache(t *testing.T) {
+	beforeCache := []string{
+		`DROP TABLE intel_embedding_cache`,
+		`DELETE FROM emb_embedding_cache`,
+		`DELETE FROM index_metadata WHERE key = 'intel_embedding_cache_note_backfill'`,
+	}
+	for _, test := range []struct {
+		name      string
+		plainOnly bool
+		state     string
+		args      []string
+	}{
+		{name: "rebuild typed notes", state: `UPDATE rzm_migration_state SET version = 77 WHERE domain = 'intel'`, args: []string{"--rebuild"}},
+		{name: "rebuild plain notes", plainOnly: true, state: `UPDATE rzm_migration_state SET version = 77 WHERE domain = 'intel'`, args: []string{"--rebuild"}},
+		{name: "recover typed notes", state: `UPDATE rzm_migration_state SET version = 40 WHERE domain = 'intel'`},
+		{name: "recover plain notes", plainOnly: true, state: `UPDATE rzm_migration_state SET version = 40 WHERE domain = 'intel'`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			endpoint, takeTexts := countingEmbeddingServer(t)
+			vault := embeddedRebuildVault(t, endpoint)
+			if test.plainOnly {
+				require.NoError(t, os.RemoveAll(filepath.Join(vault, ".rhizome", "ontology")))
+			}
+			rebuildTestIndex(t, vault)
+			require.NotEmpty(t, takeTexts())
+			before := publishedVectors(t, vault)
+			require.NotEmpty(t, before)
+
+			execRebuildTestIndex(t, vault, append(beforeCache, test.state)...)
+			rebuildTestIndex(t, vault, test.args...)
+			require.Empty(t, takeTexts())
+			require.Equal(t, before, publishedVectors(t, vault))
+		})
+	}
+}
+
+// Rhizome tells people to rebuild an index it cannot use, so following that
+// advice must not cost them their embeddings.
+func TestRebuildAdvisedByAnErrorSendsNoUnchangedText(t *testing.T) {
+	endpoint, takeTexts := countingEmbeddingServer(t)
+	vault := embeddedRebuildVault(t, endpoint)
+	rebuildTestIndex(t, vault)
+	require.NotEmpty(t, takeTexts())
+	before := publishedVectors(t, vault)
+	execRebuildTestIndex(t, vault, `UPDATE rzm_migration_state SET version = 999 WHERE domain = 'intel'`)
+
+	_, _, err := runCLIWithVault(t, []string{"index", "--in-process", "--vault", vault}, "", vault)
+	require.ErrorContains(t, err, "rerun with --rebuild")
+	require.ErrorContains(t, err, "embeddings that can still be read are kept")
+	require.Empty(t, takeTexts())
+
+	rebuildTestIndex(t, vault, "--rebuild")
+	require.Empty(t, takeTexts())
+	require.Equal(t, before, publishedVectors(t, vault))
+}
+
+func TestRebuildUnderAnotherModelUsesOnlyThatModelsVectors(t *testing.T) {
+	endpoint, takeTexts := countingEmbeddingServer(t)
+	vault := embeddedRebuildVault(t, endpoint)
+	rebuildTestIndex(t, vault)
+	first := takeTexts()
+	before := publishedVectors(t, vault)
+
+	config := filepath.Join(vault, ".rhizome", "config.yml")
+	content, err := os.ReadFile(config)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(config, bytes.ReplaceAll(content, []byte("text-embedding-3-small"), []byte("text-embedding-3-large")), 0o600))
+	rebuildTestIndex(t, vault, "--rebuild")
+	require.ElementsMatch(t, first, takeTexts(), "the new model has embedded none of these texts")
+	after := publishedVectors(t, vault)
+	require.Len(t, after, len(before))
+	for chunk, vector := range after {
+		require.NotEqual(t, before[chunk], vector, "chunk %s must not keep the other model's vector", chunk)
+	}
+
+	rebuildTestIndex(t, vault, "--rebuild")
+	require.Empty(t, takeTexts())
+	require.Equal(t, after, publishedVectors(t, vault))
+}
+
+func TestRebuildDiscardsEmbeddingsOnRequest(t *testing.T) {
+	endpoint, takeTexts := countingEmbeddingServer(t)
+	vault := embeddedRebuildVault(t, endpoint)
+	rebuildTestIndex(t, vault)
+	first := takeTexts()
+
+	_, _, err := runCLIWithVault(t, []string{"index", "--in-process", "--vault", vault, "--discard-embeddings"}, "", vault)
+	require.EqualError(t, err, "--discard-embeddings requires --rebuild")
+
+	rebuildTestIndex(t, vault, "--rebuild", "--discard-embeddings")
+	require.ElementsMatch(t, first, takeTexts())
+}
+
+func TestRebuildReportsTheEmbeddingsItKept(t *testing.T) {
+	endpoint, _ := countingEmbeddingServer(t)
+	vault := embeddedRebuildVault(t, endpoint)
+	rebuildTestIndex(t, vault)
+	require.Regexp(t, `kept [1-9]\d* embeddings\n`, rebuildTestIndex(t, vault, "--rebuild"))
+
+	require.NoError(t, os.WriteFile(repoconfig.UnifiedIndexPath(vault, ""), []byte("not a database"), 0o600))
+	require.Contains(t, rebuildTestIndex(t, vault, "--rebuild"), "no embeddings could be kept: file is not a database")
+}
