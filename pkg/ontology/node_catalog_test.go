@@ -66,7 +66,7 @@ func TestOntologyNodeFieldReadModelForProjection_ResolvesLinkTargetsAndDependenc
 	}
 
 	rows, deps := IntelOntologyNodeFieldReadModelForProjection(&ontoschema.Schema{Hash: "schema-hash"}, projection, node, 123, BuildIntelOntologyNodeReadModelOptions{
-		LinkResolver: OntologyLinkTargetResolverFunc(func(field *ontoschema.Field, targetInput string) (OntologyLinkTarget, bool) {
+		LinkResolver: OntologyLinkTargetResolverFunc(func(field *ontoschema.Field, targetInput, _ string) (OntologyLinkTarget, bool) {
 			require.Equal(t, "owner", field.Name)
 			require.Equal(t, "ALICE", targetInput)
 			return OntologyLinkTarget{
@@ -203,7 +203,7 @@ type ActionItem implements Section @node(locator: EMBEDDED) @source(shape: CHECK
 	require.NoError(t, err)
 
 	model, err := BuildIntelOntologyNodeReadModelWithOptions(schema, projection, 7, BuildIntelOntologyNodeReadModelOptions{
-		LinkResolver: OntologyLinkTargetResolverFunc(func(field *ontoschema.Field, targetInput string) (OntologyLinkTarget, bool) {
+		LinkResolver: OntologyLinkTargetResolverFunc(func(field *ontoschema.Field, targetInput, _ string) (OntologyLinkTarget, bool) {
 			require.Equal(t, "assignee", field.Name)
 			require.Equal(t, "people/Alice", targetInput)
 			return OntologyLinkTarget{NotePath: "people/Alice.md", TypeName: "Person", NodeID: "person:alice"}, true

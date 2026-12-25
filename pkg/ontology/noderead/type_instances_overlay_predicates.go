@@ -24,7 +24,7 @@ func (s *Scope) recordMatchesPredicates(ctx context.Context, record NodeRecord, 
 				row := ontology.FieldValueRow(field, value)
 				op := strings.ToLower(strings.TrimSpace(string(predicate.Op)))
 				if row.ValueNorm != "" && op != "exists" && op != "missing" {
-					resolved, err := s.resolveLinkFieldRowLocked(ctx, row)
+					resolved, err := s.resolveLinkFieldRowLocked(ctx, row, record.Ref.NotePath)
 					if err != nil {
 						return false, err
 					}
@@ -40,7 +40,7 @@ func (s *Scope) recordMatchesPredicates(ctx context.Context, record NodeRecord, 
 	return true, nil
 }
 
-func (s *Scope) resolveLinkFieldRowLocked(ctx context.Context, row readmodel.FieldValueRow) (readmodel.FieldValueRow, error) {
+func (s *Scope) resolveLinkFieldRowLocked(ctx context.Context, row readmodel.FieldValueRow, fromPath string) (readmodel.FieldValueRow, error) {
 	cache, err := s.notePathCacheLocked(ctx)
 	if err != nil {
 		return row, err
@@ -50,7 +50,7 @@ func (s *Scope) resolveLinkFieldRowLocked(ctx context.Context, row readmodel.Fie
 	if cache == nil {
 		return row, nil
 	}
-	target, ok := cache.ResolveNoteTarget(targetInput)
+	target, ok := ontology.ResolveLinkValue(cache, targetInput, fromPath)
 	if !ok {
 		return row, nil
 	}

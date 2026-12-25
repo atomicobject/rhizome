@@ -150,10 +150,11 @@ func nodeScopedLinkEdges(schema *ontoschema.Schema, cache *obsidian.NotePathCach
 		}
 		binding := projection.Fields[field.Name]
 		for _, raw := range binding.Values {
-			targetPath, ok := cache.ResolveNote(UnwrapLinkValue(raw))
+			target, ok := ResolveLinkValue(cache, raw, projection.Ref.NotePath)
 			if !ok {
 				continue
 			}
+			targetPath := target.Path
 			dstType := ""
 			if resolveType != nil {
 				dstType = resolveType(targetPath)

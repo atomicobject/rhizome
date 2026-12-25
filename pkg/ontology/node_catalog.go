@@ -36,16 +36,16 @@ type OntologyLinkTarget struct {
 }
 
 type OntologyLinkTargetResolver interface {
-	ResolveOntologyLinkTarget(field *ontoschema.Field, targetInput string) (OntologyLinkTarget, bool)
+	ResolveOntologyLinkTarget(field *ontoschema.Field, targetInput, fromPath string) (OntologyLinkTarget, bool)
 }
 
-type OntologyLinkTargetResolverFunc func(field *ontoschema.Field, targetInput string) (OntologyLinkTarget, bool)
+type OntologyLinkTargetResolverFunc func(field *ontoschema.Field, targetInput, fromPath string) (OntologyLinkTarget, bool)
 
-func (fn OntologyLinkTargetResolverFunc) ResolveOntologyLinkTarget(field *ontoschema.Field, targetInput string) (OntologyLinkTarget, bool) {
+func (fn OntologyLinkTargetResolverFunc) ResolveOntologyLinkTarget(field *ontoschema.Field, targetInput, fromPath string) (OntologyLinkTarget, bool) {
 	if fn == nil {
 		return OntologyLinkTarget{}, false
 	}
-	return fn(field, targetInput)
+	return fn(field, targetInput, fromPath)
 }
 
 type BuildIntelOntologyNodeReadModelOptions struct {
@@ -176,6 +176,14 @@ func IntelOntologyNodeFieldValuesForProjection(schema *ontoschema.Schema, projec
 	return rows
 }
 
+// ReadsNoteTitle reports whether a note's declared field answers with the title
+// shown for the note, which can come from its heading. The built-in title hides
+// a declared one, so filters and sorts must read what is shown. An identifier
+// stays the authored value.
+func ReadsNoteTitle(field *ontoschema.Field) bool {
+	return field != nil && field.Name == "title" && field.Kind == ontoschema.FieldKindScalar && !field.List && !field.IsIdentifier
+}
+
 func IntelOntologyNodeFieldReadModelForProjection(schema *ontoschema.Schema, projection *NodeProjection, node readmodel.NodeRow, now int64, opts BuildIntelOntologyNodeReadModelOptions) ([]readmodel.FieldValueRow, []readmodel.LinkDependencyRow) {
 	if projection == nil || projection.Type == nil || strings.TrimSpace(node.NodeID) == "" {
 		return nil, nil
@@ -196,6 +204,11 @@ func IntelOntologyNodeFieldReadModelForProjection(schema *ontoschema.Schema, pro
 			continue
 		}
 		binding, ok := projection.Fields[field.Name]
+		if projection.Record == nil && projection.Ref.Kind == NodeKindNote && ReadsNoteTitle(field) {
+			if title := nodeProjectionTitle(projection); title != "" {
+				binding.Values, binding.Present, binding.Presence, ok = []string{title}, true, SourcePresent, true
+			}
+		}
 		if !ok {
 			continue
 		}
@@ -270,7 +283,7 @@ func ontologyNodeFieldValueForValueWithOptions(schema *ontoschema.Schema, node r
 		if opts.LinkResolver == nil {
 			row.TargetNotePath = targetInput
 			row.TargetSourceLocator = row.TargetNotePath
-		} else if target, ok := opts.LinkResolver.ResolveOntologyLinkTarget(field, targetInput); ok {
+		} else if target, ok := opts.LinkResolver.ResolveOntologyLinkTarget(field, targetInput, node.NotePath); ok {
 			row.TargetNotePath = strings.TrimSpace(target.NotePath)
 			row.TargetTypeName = strings.TrimSpace(target.TypeName)
 			row.TargetNodeID = strings.TrimSpace(target.NodeID)

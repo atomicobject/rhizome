@@ -67,6 +67,9 @@ func (s *Scope) scalarFieldRows(record NodeRecord, name string, field *ontoschem
 
 func (s *Scope) scalarFieldValues(record NodeRecord, name string, field *ontoschema.Field) []string {
 	var values []string
+	if ontology.ReadsNoteTitle(field) && (record.Ref.Kind == "" || record.Ref.Kind == ontology.NodeKindNote) && record.Title != "" {
+		return []string{record.Title}
+	}
 	if field != nil {
 		if binding, ok := record.projectedFields[field.Name]; ok {
 			values = pushdown.PresentSortValues(field, binding.values, binding.present)

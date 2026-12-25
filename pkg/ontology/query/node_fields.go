@@ -37,6 +37,31 @@ func NoteBuiltinFieldPrecedes(name string) bool {
 	return noteBuiltinFields[name]
 }
 
+// declaredScoreField returns the numeric `score` a note type declares when a
+// selection reads it. The built-in score is a search result's relevance, which
+// a selection on Note or NoteNode still reads.
+func (e *executor) declaredScoreField(typeName string, field *ast.Field) *ontoschema.Field {
+	if field.Name != "score" || field.ObjectDefinition == nil {
+		return nil
+	}
+	noteType := e.schema.Types[typeName]
+	if noteType == nil {
+		return nil
+	}
+	score := noteType.ByName["score"]
+	if score == nil || score.Kind != ontoschema.FieldKindScalar || score.List {
+		return nil
+	}
+	if kind := ontoschema.ScalarKindForType(score.TypeName); kind != ontoschema.ScalarKindInt && kind != ontoschema.ScalarKindReal {
+		return nil
+	}
+	parent := field.ObjectDefinition.Name
+	if iface := e.schema.Interfaces[parent]; parent != typeName && (iface == nil || iface.ByName["score"] == nil) {
+		return nil
+	}
+	return score
+}
+
 // NoteRelationReadsIndexOnly reports whether a note node resolves the authored
 // relation field from the index's edges alone. An ambient @neighbors list
 // reads indexed body-link and backlink edges (resolveNeighborField), and a
@@ -59,7 +84,7 @@ func NoteRelationReadsIndexOnly(schema *ontoschema.Schema, field *ontoschema.Fie
 }
 
 func (e *executor) resolveNodeField(ctx context.Context, node *noteRecord, field *ast.Field, path []string) (any, bool) {
-	if noteBuiltinFields[field.Name] {
+	if noteBuiltinFields[field.Name] && e.declaredScoreField(node.TypeName, field) == nil {
 		return e.resolveNoteBuiltinField(ctx, node, field, path)
 	}
 	return e.resolveNoteAuthoredField(ctx, node, field, path)
