@@ -228,7 +228,8 @@ func sectionAmbiguityRoots(schema *ontoschema.Schema, parentType *ontoschema.Not
 // collectSectionBindingsForRoot walks heading-section bindings under root, and
 // item bindings too when items is set, so item targets see other item bindings
 // as collisions. Heading targets keep the heading-only walk, so a recursive
-// item type cannot turn their analysis into a cycle.
+// item type cannot turn their analysis into a cycle. A cycle ends the walk with
+// partial bindings, since following every path through one grows factorially.
 func collectSectionBindingsForRoot(schema *ontoschema.Schema, root *ontoschema.NoteType, items bool) ([]sectionBindingEntry, bool) {
 	if schema == nil || root == nil {
 		return nil, false
@@ -255,10 +256,13 @@ func collectSectionBindingsForRoot(schema *ontoschema.Schema, root *ontoschema.N
 			}
 			if active[child.Name] {
 				hasCycle = true
-				continue
+				return
 			}
 			active[child.Name] = true
 			walk(child, nextPath)
+			if hasCycle {
+				return
+			}
 			delete(active, child.Name)
 		}
 	}

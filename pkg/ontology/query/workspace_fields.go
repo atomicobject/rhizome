@@ -59,7 +59,7 @@ func (e *executor) resolveWorkspaceFieldDeferred(item ontology.NodeFieldState, l
 		case "sectionNodes":
 			values := make([]any, 0, len(item.ChildRefs))
 			for _, value := range item.ChildRefs {
-				values = append(values, nodeRefGraphQLValue(value))
+				values = append(values, e.nodeRefGraphQLValue(value, field.SelectionSet))
 			}
 			out[key] = values
 		case "capability":
@@ -82,14 +82,14 @@ func (e *executor) resolveWorkspaceFieldCapability(item ontology.NodeFieldCapabi
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)
 		values := map[string]any{
-			"ownerRef":            nodeRefGraphQLValue(item.OwnerRef),
+			"ownerRef":            e.nodeRefGraphQLValue(item.OwnerRef, field.SelectionSet),
 			"ownerType":           item.OwnerType,
 			"typeName":            item.TypeName,
 			"valueKind":           string(item.ValueKind),
 			"list":                item.List,
 			"required":            item.Required,
 			"enumValues":          append([]string{}, item.EnumValues...),
-			"enumOptions":         nodeFieldEnumOptionsGraphQLValue(item.EnumOptions),
+			"enumOptions":         e.nodeFieldEnumOptionsGraphQLValue(item.EnumOptions, field.SelectionSet),
 			"targetType":          emptyNil(item.TargetType),
 			"sourceKind":          emptyNil(string(item.SourceKind)),
 			"valueOrigin":         string(item.ValueOrigin),
@@ -108,10 +108,22 @@ func (e *executor) resolveWorkspaceFieldCapability(item ontology.NodeFieldCapabi
 	return out
 }
 
-func nodeFieldEnumOptionsGraphQLValue(options []ontology.NodeFieldEnumOption) []any {
+func (e *executor) nodeFieldEnumOptionsGraphQLValue(options []ontology.NodeFieldEnumOption, set ast.SelectionSet) []any {
 	out := make([]any, 0, len(options))
 	for _, option := range options {
-		out = append(out, map[string]any{"value": option.Value, "label": option.Label, "tone": emptyNil(option.Tone), "stage": emptyNil(string(option.Stage))})
+		out = append(out, e.resolveObject(set, func(field *ast.Field) any {
+			switch field.Name {
+			case "value":
+				return option.Value
+			case "label":
+				return option.Label
+			case "tone":
+				return emptyNil(option.Tone)
+			case "stage":
+				return emptyNil(string(option.Stage))
+			}
+			return nil
+		}))
 	}
 	return out
 }
@@ -155,7 +167,7 @@ func (e *executor) resolveWorkspaceCollection(item ontology.NodeCollectionState,
 					childKey := responseKey(child)
 					switch child.Name {
 					case "ref":
-						entry[childKey] = nodeRefGraphQLValue(value.Ref)
+						entry[childKey] = e.nodeRefGraphQLValue(value.Ref, child.SelectionSet)
 					case "range":
 						entry[childKey] = e.resolveWorkspaceRange(value.Range, child.SelectionSet, append(path, key, childKey))
 					default:

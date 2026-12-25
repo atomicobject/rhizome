@@ -236,7 +236,7 @@ func renderFullType(b *strings.Builder, schema *ontoschema.Schema, noteType *gui
 	}
 
 	b.WriteString("\n\n### Validation Traps\n")
-	for _, issue := range validationGuideNotes(schema, noteType.Role, noteType.Fields) {
+	for _, issue := range validationGuideNotes(schema, noteType) {
 		b.WriteString("\n- ")
 		b.WriteString(issue)
 	}

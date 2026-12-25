@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.62.0
   channel: dev
-  commit: ec731f6c5
+  commit: 7c5c4c25e
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -137,9 +137,9 @@ written:
   .rhizome/modules/agentic-engineering/scripts/drift.mjs: 874f8db8775af1e6
   .rhizome/modules/agentic-engineering/scripts/history.mjs: 9dbf1c2b9ccded6f
   .rhizome/modules/agentic-engineering/scripts/in-flight.mjs: d14cb5c8031e57bc
-  .rhizome/modules/agentic-engineering/scripts/lib/git.mjs: cef77ec8c5a7af5a
+  .rhizome/modules/agentic-engineering/scripts/lib/git.mjs: d44f6b2c0ab3939e
   .rhizome/modules/agentic-engineering/scripts/show.mjs: d69a132053f096f5
-  .rhizome/modules/agentic-engineering/scripts/status.mjs: 3a3f4e9aee6841a1
+  .rhizome/modules/agentic-engineering/scripts/status.mjs: ae68e206f335cdc3
   .rhizome/modules/agentic-engineering/scripts/write-decision-record.mjs: 28463eb9ba67479c
   .rhizome/modules/agentic-engineering/scripts/write-effort-close.mjs: 5138cc9cf45bb4bc
   .rhizome/modules/agentic-engineering/scripts/write-effort-new.mjs: a9e6018887a8c2fc
@@ -150,7 +150,7 @@ written:
   .rhizome/modules/agentic-engineering/views/delivery/branch-effort.tsx: 75cce86ba0b44534
   .rhizome/modules/agentic-engineering/views/delivery/branch-effort.yaml: 6c351c8c2ef73b0d
   .rhizome/modules/agentic-engineering/views/delivery/compare.tsx: c80346966e7c75a7
-  .rhizome/modules/agentic-engineering/views/delivery/data.tsx: 5cd47bd3114a6efe
+  .rhizome/modules/agentic-engineering/views/delivery/data.tsx: 2835dd713dd636f4
   .rhizome/modules/agentic-engineering/views/delivery/decisions.tsx: bd6019ffab45fbf2
   .rhizome/modules/agentic-engineering/views/delivery/decisions.yaml: 12f64191bb458a81
   .rhizome/modules/agentic-engineering/views/delivery/delivery.css: c79edd9f6ca50953

@@ -155,7 +155,7 @@ export const lastLine = text => String(text ?? '').trim().split('\n').filter(Boo
 
 const GRAPH_CODE = `const [graph, user, ...extra] = await Promise.all([
   rzm.ontologyQuery({ query: input.query }),
-  rzm.currentUser({ action: 'show' }),
+  rzm.currentUser({ action: 'validate' }).catch(error => ({ ok: false, error: String(error?.message ?? error) })),
   ...input.extra.map(query => rzm.ontologyQuery({ query }).catch(error => ({ ok: false, error: String(error?.message ?? error) }))),
 ]);
 return { graph, user, extra };`;
@@ -215,7 +215,7 @@ export async function graphRead(root, query, extra = []) {
     }
   }
   const { graph, user, extra: extraResults = [] } = result ?? {};
-  const who = user?.ok ? user.payload : { configured: false, found: false, error: lastLine(user?.stderr) || 'current user not read' };
+  const who = user?.ok ? user.payload : { configured: false, found: false, error: user?.diagnostic?.error || lastLine(user?.stderr) || user?.error || 'current user not read' };
   return { ...queryResult(graph), user: who, extra: extra.map((_, i) => queryResult(extraResults[i])) };
 }
 

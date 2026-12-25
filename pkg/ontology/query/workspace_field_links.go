@@ -232,7 +232,7 @@ func (e *executor) resolveWorkspaceFieldLinks(item ontology.NodeFieldState, link
 			case "ref":
 				link[key] = nil
 				if ok {
-					link[key] = nodeRefGraphQLValue(resolved.Ref)
+					link[key] = e.nodeRefGraphQLValue(resolved.Ref, field.SelectionSet)
 				}
 			case "title":
 				link[key] = nil

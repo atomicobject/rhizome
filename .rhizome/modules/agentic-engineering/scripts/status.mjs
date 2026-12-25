@@ -127,7 +127,8 @@ export async function status(root, opts = {}) {
       gates: marks(gates),
     };
   });
-  const who = user?.found ? { name: user.title, path: user.path } : null;
+  // A ref can resolve to a note that is not a Person: found, with an errorCode.
+  const who = user?.found && !user.errorCode ? { name: user.title, path: user.path } : null;
   const waiting = needsYou(ctx, { user: who?.path ?? null });
   const positions = {};
   for (const p of ctx.positions.values()) positions[p.key] = (positions[p.key] ?? 0) + 1;

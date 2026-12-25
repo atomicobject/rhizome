@@ -233,7 +233,7 @@ func (e *executor) resolveWorkspaceBodyNode(item workspaceBodyNode, links fieldL
 		key := responseKey(field)
 		switch field.Name {
 		case "ref":
-			out[key] = nodeRefGraphQLValue(item.Projection.Ref)
+			out[key] = e.nodeRefGraphQLValue(item.Projection.Ref, field.SelectionSet)
 		case "title":
 			out[key] = item.Workspace.Node.Title
 		case "resolvedType":
@@ -243,9 +243,9 @@ func (e *executor) resolveWorkspaceBodyNode(item workspaceBodyNode, links fieldL
 		case "parentRef":
 			switch {
 			case item.Parent != nil:
-				out[key] = nodeRefGraphQLValue(*item.Parent)
+				out[key] = e.nodeRefGraphQLValue(*item.Parent, field.SelectionSet)
 			case item.Workspace.Node.ParentRef != nil:
-				out[key] = nodeRefGraphQLValue(*item.Workspace.Node.ParentRef)
+				out[key] = e.nodeRefGraphQLValue(*item.Workspace.Node.ParentRef, field.SelectionSet)
 			default:
 				out[key] = nil
 			}
@@ -373,12 +373,12 @@ func (e *executor) resolveWorkspaceBodyBlock(item ontology.NodeBodyBlock, set as
 			if item.ChildRef == nil {
 				out[key] = nil
 			} else {
-				out[key] = nodeRefGraphQLValue(*item.ChildRef)
+				out[key] = e.nodeRefGraphQLValue(*item.ChildRef, field.SelectionSet)
 			}
 		case "childRefs":
 			refs := make([]any, 0, len(item.ChildRefs))
 			for _, ref := range item.ChildRefs {
-				refs = append(refs, nodeRefGraphQLValue(ref))
+				refs = append(refs, e.nodeRefGraphQLValue(ref, field.SelectionSet))
 			}
 			out[key] = refs
 		case "sectionDisplay":

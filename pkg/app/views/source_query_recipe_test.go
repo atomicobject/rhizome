@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -234,4 +235,54 @@ adaptationGuidance: {summary: Inspect schema.}
 	require.Empty(t, result.Rows)
 	require.Len(t, result.Warnings, 1)
 	require.Equal(t, "duplicate_recipe_id", result.Warnings[0].Code)
+}
+
+// A row's identity comes from the record the query returned, whichever ref
+// fields the recipe shows.
+func TestQueryRecipeRowsKeepRecordIdentityForAnyRefSelection(t *testing.T) {
+	service, _ := newTypeViewsService(t, map[string]string{
+		".rhizome/ontology/schema.graphql": `
+type UserStory implements Section @node(locator: EMBEDDED) {
+  status: String @field
+}
+type UserStoriesSection implements Section {
+  stories: [UserStory!] @contains(level: H3)
+}
+type Spec @node(paths: ["specs/*.md"]) {
+  userStories: UserStoriesSection @contains(level: H2, heading: "User Stories")
+}
+`,
+		"specs/a.md": "---\ntype: Spec\n---\n\n## User Stories\n\n### Durable story\nstatus:: planned\n^durable\n",
+	})
+	for name, selection := range map[string]string{
+		"path": "path", "locator": "ref", "locator-and-type": "ref typeName",
+		"aliased": "p: path fingerprint: structural", "swapped": "notePath: kind path: kind kind: path fragment: typeName structural: path",
+	} {
+		t.Run(name, func(t *testing.T) {
+			writeSourceFixture(t, service.opts.VaultPath, ".rhizome/query-recipes/"+name+".yaml", `apiVersion: rhizome.query-recipe.v1
+id: `+name+`
+name: Stories
+problem: List stories.
+inputSpec: {mode: none}
+query:
+  graphQL: |
+    query Stories { userStory(first: 5) { title ref { `+selection+` } } }
+outputContract: {rowPath: userStory, empty: none}
+adaptationGuidance: {summary: test}
+`)
+			resolver := defaultSourceResolver{opts: service.opts}
+			result, err := resolver.ResolveSource(t.Context(), viewconfig.ViewDefinition{SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindQueryRecipe, QueryRecipe: name}}, ExecuteRequest{})
+			require.NoError(t, err)
+			require.Empty(t, result.Warnings)
+			require.Len(t, result.Rows, 1)
+			row := result.Rows[0]
+			require.Equal(t, "specs/a.md", row.Ref.NotePath)
+			require.Equal(t, "^durable", row.Ref.Fragment)
+			require.Equal(t, ontology.NodeKindEmbedded, row.Ref.Kind)
+			require.Equal(t, "UserStory", row.ResolvedType)
+			require.Regexp(t, "^[0-9a-f]{64}$", row.Ref.Structural)
+			require.Len(t, row.Fields["ref"], strings.Count(selection, " ")+1-strings.Count(selection, ":"), "only selected fields reach the row")
+			require.NotEmpty(t, result.Capabilities)
+		})
+	}
 }

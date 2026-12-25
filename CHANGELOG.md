@@ -3,12 +3,16 @@
 ## [Unreleased]
 
 - `rzm index --rebuild` keeps the embeddings you already paid for, so unchanged text is no longer sent to the provider again. It prints how many it kept, and still works when the old index is damaged or unreadable. An index it could not open, for example because of its permissions, is renamed and not deleted. Add `--discard-embeddings` to pay for every embedding again. Recovering an index from an old version of Rhizome keeps them too.
+- Queries return every field they ask for inside `ref`, `locator`, and other built-in objects. Before, an aliased field such as `structuralFingerprint: structural` was missing with no error, so custom views that selected it lost their check for conflicting edits when saving. Repeating a field, or asking for it in two fragments, now combines the requested fields instead of dropping some.
 - Typed queries and grouped counts warn when a note's frontmatter does not parse and its records could be missing from the result. The `malformed_source` warning names the notes. Before, a filtered query left them out and still reported a complete read.
 - Query and view range filters (`gt`, `gte`, `lt`, `lte`) on number, date, timestamp, and true/false fields now report an error when the bound is not a valid value, such as `next week`, `2025-02-30`, or `lots`. Previously they compared it as text and could return every record. A date alone, such as `2026-03-20`, filters a timestamp field from midnight UTC.
+- A type page and its authoring guide load when a section type contains itself, directly or through another section type. Before, the page never loaded and memory kept growing. The guide now expands a repeated section type once.
+- A type's note list shows each field issue once instead of twice.
 - Rhizome Desktop on Linux adds a system tray icon that keeps scheduled tasks running in the background when you close windows or press Quit, with **Quit Completely**, **Launch at login**, and **System tray** settings matching macOS. Its application menu also drops the macOS-style app submenu in favor of standard Linux **File**, **Edit**, **View**, **Go**, **Window**, and **Help** menus.
 - `rzm agent list-properties --match`, and `listProperties` and `listTags` in agent code, return an empty list when the match selects no notes. Before, they reported on every note in the vault.
 - `rzm agent list-tags` lists an indexed vault's tags. It had always returned an empty list.
 - A module action that reports problems and fails, such as `rzm kb check`, now shows its findings on the command line, to agents, and to custom views. Before, it showed only `exit status 1`. The command still exits 1.
+- `rzm agentic-engineering status` lists only what needs you once your current user is set. It never recognized the configured Person, so it listed everyone's decisions and owed checks. When the current user does not resolve to a Person, `status` says why and lists everything, and the Delivery page no longer filters by it. `rzm agent current-user show` help now says it does not look the Person up.
 
 ## [v0.62.0] - 2026-12-24
 

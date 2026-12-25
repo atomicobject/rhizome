@@ -304,7 +304,7 @@ func (e *executor) resolveWorkspaceSourceLink(item workspaceSourceLink, set ast.
 			if item.ResolvedRef == nil {
 				out[key] = nil
 			} else {
-				out[key] = nodeRefGraphQLValue(*item.ResolvedRef)
+				out[key] = e.nodeRefGraphQLValue(*item.ResolvedRef, field.SelectionSet)
 			}
 		case "title":
 			out[key] = emptyNil(item.Title)

@@ -28,7 +28,9 @@ func (r defaultSourceResolver) resolveQueryRecipeSourceWithScope(ctx context.Con
 	usesValidation := false
 	run, issues, err := queryrecipe.Run(ctx, recipes, issues, view.SourceSpec.QueryRecipe, inputs, nil, r.opts.ExecSchema, func(ctx context.Context, prepared *ontologyquery.PreparedQuery) (ontologyquery.Result, error) {
 		usesValidation = usesValidation || ontologyquery.OperationUsesValidation(prepared)
-		engine, err := queryengine.New(r.opts.Schema, r.opts.ExecSchema, r.opts.QueryDeps)
+		deps := r.opts.QueryDeps
+		deps.KeepNodeRefs = true
+		engine, err := queryengine.New(r.opts.Schema, r.opts.ExecSchema, deps)
 		if err != nil {
 			return ontologyquery.Result{}, err
 		}
@@ -171,8 +173,12 @@ func rowFromMap(obj map[string]any) (TableRow, bool) {
 	if !hasRef {
 		ref, hasRef = nodeRefFromMapValue(obj["nodeRef"])
 	}
+	if !hasRef {
+		// The rows are refs themselves, such as resolve.candidates.
+		ref, hasRef = nodeRefFromMapValue(obj[ontologyquery.NodeRefKey])
+	}
 	if hasRef {
-		path = firstNonEmpty(path, ref.NotePath)
+		path = ref.NotePath
 	}
 	if path == "" {
 		return TableRow{}, false
@@ -188,12 +194,38 @@ func rowFromMap(obj map[string]any) (TableRow, bool) {
 	if ref.TypeName != "" {
 		resolvedType = firstNonEmpty(resolvedType, ref.TypeName)
 	}
-	return TableRow{Ref: ref, Path: path, Title: title, ResolvedType: resolvedType, Fields: obj}, true
+	return TableRow{Ref: ref, Path: path, Title: title, ResolvedType: resolvedType, Fields: selectedFields(obj).(map[string]any)}, true
+}
+
+// selectedFields drops the node identities the query engine kept for this
+// package, so a row shows only what its recipe selected.
+func selectedFields(value any) any {
+	switch current := value.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(current))
+		for key, item := range current {
+			if key != ontologyquery.NodeRefKey {
+				out[key] = selectedFields(item)
+			}
+		}
+		return out
+	case []any:
+		out := make([]any, len(current))
+		for i, item := range current {
+			out[i] = selectedFields(item)
+		}
+		return out
+	default:
+		return value
+	}
 }
 func nodeRefFromMapValue(value any) (ontology.NodeRef, bool) {
 	obj, ok := value.(map[string]any)
 	if !ok {
 		return ontology.NodeRef{}, false
+	}
+	if canonical, ok := obj[ontologyquery.NodeRefKey].(map[string]any); ok {
+		obj = canonical
 	}
 	ref := ontology.NodeRef{NotePath: firstString(obj["notePath"], obj["path"]), Fragment: firstString(obj["fragment"]), NodeID: firstString(obj["nodeId"], obj["nodeID"], obj["node_id"]), TypeName: firstString(obj["typeName"], obj["type"]), Kind: ontology.NodeKind(firstString(obj["kind"])), StartByte: intValue(obj["startByte"]), EndByte: intValue(obj["endByte"]), ParentID: firstString(obj["parentId"], obj["parentID"], obj["parent_id"]), Structural: firstString(obj["structuralFingerprint"], obj["structural"])}
 	if ref.NotePath == "" {

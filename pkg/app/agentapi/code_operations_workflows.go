@@ -82,7 +82,7 @@ func codeCurrentUserDescriptor() ToolDescriptor {
 	return completeCodeDescriptor(d, c, []string{"agent current-user show", "agent current-user set", "agent current-user validate"}, map[string]codeInputFieldMetadata{
 		"action":           {Description: "Identity operation: show, set, or validate."},
 		"personTitleOrRef": {Description: "Person title or reference. Required for set, which requires read-write authority."},
-	}, "set requires personTitleOrRef and a read-write connection; show and validate are read-only identity checks.")
+	}, "set requires personTitleOrRef and a read-write connection; show and set report the configured ref without looking it up, so found is always false; use validate to resolve the Person. show and validate are read-only.")
 }
 
 func codeStartDescriptor() ToolDescriptor {
