@@ -78,6 +78,7 @@ func buildTransitionPlanWithFilesystem(ctx context.Context, input TransitionInpu
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].Path.String() < candidates[j].Path.String() })
 	result := TransitionPlan{sources: map[paths.NotePath]noteformat.AuthoredSource{}}
 	seen := map[string]struct{}{}
+	links := paths.NewSymlinkCache()
 	for _, c := range candidates {
 		if err := ctx.Err(); err != nil {
 			return TransitionPlan{}, err
@@ -108,7 +109,8 @@ func buildTransitionPlanWithFilesystem(ctx context.Context, input TransitionInpu
 		if err != nil {
 			return TransitionPlan{}, err
 		}
-		if err := verifyPath(input.VaultPaths, c.AbsPath, path); err != nil {
+		// Most candidates stop here. stableRead resolves the ones it reads afresh.
+		if err := verifyPath(input.VaultPaths, c.AbsPath, path, links); err != nil {
 			return TransitionPlan{}, err
 		}
 		affected := affected(input.AffectedPaths, path)
@@ -169,11 +171,11 @@ func descriptorFor(runtime noteformat.Runtime, c Candidate, path paths.NotePath)
 	}
 	return provider.Descriptor(), runtime.CanProject(c.Provider), nil
 }
-func verifyPath(vault paths.VaultPaths, abs paths.AbsPath, expected paths.NotePath) error {
+func verifyPath(vault paths.VaultPaths, abs paths.AbsPath, expected paths.NotePath, links *paths.SymlinkCache) error {
 	if abs == "" {
 		return fmt.Errorf("note-owned candidate has no absolute path")
 	}
-	if !vault.NoteResolvesTo(expected, abs.String()) {
+	if !vault.NoteResolvesToCached(expected, abs.String(), links) {
 		return fmt.Errorf("candidate absolute path resolves to %q, not canonical path %q", abs, expected)
 	}
 	return nil
@@ -197,7 +199,7 @@ func noteState(filesystem filesystem, vault paths.VaultPaths, c Candidate, path 
 func stableRead(filesystem filesystem, vault paths.VaultPaths, c Candidate, path paths.NotePath, descriptor noteformat.Descriptor) (noteformat.AuthoredSource, *readFailure, error) {
 	var last readFailure
 	for attempts := 0; attempts < 2; attempts++ {
-		if err := verifyPath(vault, c.AbsPath, path); err != nil {
+		if err := verifyPath(vault, c.AbsPath, path, nil); err != nil {
 			return noteformat.AuthoredSource{}, nil, err
 		}
 		before, err := filesystem.Stat(c.AbsPath.String())
@@ -215,7 +217,7 @@ func stableRead(filesystem filesystem, vault paths.VaultPaths, c Candidate, path
 		if err != nil {
 			return noteformat.AuthoredSource{}, &readFailure{code: UnreadableSourceDiagnosticCode, detail: UnreadableSourceDiagnosticDetail, mtime: before.ModTime().Unix(), size: before.Size()}, nil
 		}
-		if err := verifyPath(vault, c.AbsPath, path); err != nil {
+		if err := verifyPath(vault, c.AbsPath, path, nil); err != nil {
 			return noteformat.AuthoredSource{}, nil, err
 		}
 		last = readFailure{code: UnstableSourceDiagnosticCode, detail: UnstableSourceDiagnosticDetail, mtime: after.ModTime().Unix(), size: after.Size()}

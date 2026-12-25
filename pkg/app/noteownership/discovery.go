@@ -172,9 +172,10 @@ func Discover(ctx context.Context, input DiscoveryInput) (Snapshot, error) {
 	}
 	candidates := make(map[string]Candidate)
 	walkStarted := time.Now()
-	err = filepath.WalkDir(vaultPaths.Root(), discoveryWalk(ctx, selector, candidates))
+	links := paths.NewSymlinkCache()
+	err = filepath.WalkDir(vaultPaths.Root(), discoveryWalk(ctx, selector, links, candidates))
 	if err == nil {
-		err = keepIndexedContextNotes(ctx, selector, previous, func(string) bool { return true }, candidates)
+		err = keepIndexedContextNotes(ctx, selector, links, previous, func(string) bool { return true }, candidates)
 	}
 	indexingperf.ObserveLatency(ctx, indexingperf.FsWalk, time.Since(walkStarted))
 	if err != nil {
@@ -232,13 +233,14 @@ func DiscoverScoped(ctx context.Context, input DiscoveryInput, requested []paths
 	}
 	candidates := make(map[string]Candidate)
 	walkStarted := time.Now()
+	links := paths.NewSymlinkCache()
 	for _, scope := range scopes {
-		if err := discoverScope(ctx, selector, scope, candidates); err != nil {
+		if err := discoverScope(ctx, selector, links, scope, candidates); err != nil {
 			return Snapshot{}, err
 		}
 	}
 	inScope := func(path string) bool { return inDiscoveryScope(path, scopes) }
-	if err := keepIndexedContextNotes(ctx, selector, previous, inScope, candidates); err != nil {
+	if err := keepIndexedContextNotes(ctx, selector, links, previous, inScope, candidates); err != nil {
 		return Snapshot{}, err
 	}
 	indexingperf.ObserveLatency(ctx, indexingperf.FsWalk, time.Since(walkStarted))
@@ -267,7 +269,7 @@ func DiscoverScoped(ctx context.Context, input DiscoveryInput, requested []paths
 }
 
 // discoverScope observes one file or directory subtree.
-func discoverScope(ctx context.Context, selector Selector, scope paths.RelPath, candidates map[string]Candidate) error {
+func discoverScope(ctx context.Context, selector Selector, links *paths.SymlinkCache, scope paths.RelPath, candidates map[string]Candidate) error {
 	if symlinkedFile(selector.vaultPaths.Root(), scope) {
 		return discoverSymlinkedNote(ctx, selector, scope, candidates)
 	}
@@ -285,18 +287,18 @@ func discoverScope(ctx context.Context, selector Selector, scope paths.RelPath, 
 		return err
 	}
 	if info.IsDir() {
-		return filepath.WalkDir(abs.String(), discoveryWalk(ctx, selector, candidates))
+		return filepath.WalkDir(abs.String(), discoveryWalk(ctx, selector, links, candidates))
 	}
 	if !info.Mode().IsRegular() {
 		return nil
 	}
-	return discoverFile(ctx, selector, abs.String(), fs.FileInfoToDirEntry(info), candidates)
+	return discoverFile(ctx, selector, links, abs.String(), fs.FileInfoToDirEntry(info), candidates)
 }
 
 // keepIndexedContextNotes observes the indexed CONTEXT.md notes below folders a
 // user exclude prunes: the exclude does not hide them. Validation's discovery
 // finds new ones, so ownership need not walk excluded trees a second time.
-func keepIndexedContextNotes(ctx context.Context, selector Selector, previous map[string]notediscovery.Owner, inScope func(string) bool, candidates map[string]Candidate) error {
+func keepIndexedContextNotes(ctx context.Context, selector Selector, links *paths.SymlinkCache, previous map[string]notediscovery.Owner, inScope func(string) bool, candidates map[string]Candidate) error {
 	for path, owner := range previous {
 		if _, found := candidates[path]; found || owner != notediscovery.Note || !ignore.IsSystemContextPath(path) || !inScope(path) {
 			continue
@@ -308,7 +310,7 @@ func keepIndexedContextNotes(ctx context.Context, selector Selector, previous ma
 		if name, ok := selector.vaultPaths.ExistingSpelling(paths.RelPath(path)); !ok || name.String() != path {
 			continue
 		}
-		if err := discoverScope(ctx, selector, paths.RelPath(path), candidates); err != nil {
+		if err := discoverScope(ctx, selector, links, paths.RelPath(path), candidates); err != nil {
 			return err
 		}
 	}
@@ -367,7 +369,7 @@ func inDiscoveryScope(path string, scopes []paths.RelPath) bool {
 	return false
 }
 
-func discoveryWalk(ctx context.Context, selector Selector, candidates map[string]Candidate) fs.WalkDirFunc {
+func discoveryWalk(ctx context.Context, selector Selector, links *paths.SymlinkCache, candidates map[string]Candidate) fs.WalkDirFunc {
 	return func(abs string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -376,7 +378,7 @@ func discoveryWalk(ctx context.Context, selector Selector, candidates map[string
 			return err
 		}
 		if entry.IsDir() {
-			skip, err := selector.skipDirectory(abs, entry.Name())
+			skip, err := selector.skipDirectory(abs, entry.Name(), links)
 			if err != nil {
 				return err
 			}
@@ -402,16 +404,16 @@ func discoveryWalk(ctx context.Context, selector Selector, candidates map[string
 		if entry.Type()&fs.ModeType != 0 {
 			return nil
 		}
-		return discoverFile(ctx, selector, abs, entry, candidates)
+		return discoverFile(ctx, selector, links, abs, entry, candidates)
 	}
 }
 
-func discoverFile(ctx context.Context, selector Selector, abs string, entry fs.DirEntry, candidates map[string]Candidate) error {
-	rel, err := selector.vaultPaths.RelStrict(abs)
+func discoverFile(ctx context.Context, selector Selector, links *paths.SymlinkCache, abs string, entry fs.DirEntry, candidates map[string]Candidate) error {
+	rel, err := selector.vaultPaths.RelStrictCached(abs, links)
 	if err != nil {
 		return err
 	}
-	selection, err := selector.Select(rel)
+	selection, err := selector.SelectCached(rel, links)
 	if err != nil {
 		return err
 	}
@@ -425,7 +427,7 @@ func discoverFile(ctx context.Context, selector Selector, abs string, entry fs.D
 	if err != nil || !info.Mode().IsRegular() {
 		return err
 	}
-	absPath, err := selector.vaultPaths.Abs(rel)
+	absPath, err := selector.vaultPaths.AbsCached(rel, links)
 	if err != nil || absPath == "" {
 		return fmt.Errorf("resolve ownership candidate %q: %w", rel, err)
 	}
