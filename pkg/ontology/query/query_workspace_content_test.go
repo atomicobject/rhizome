@@ -58,7 +58,7 @@ status:: planned
           list
           required
           enumValues
-          enumOptions { value label tone }
+          enumOptions { value label tone stage }
           targetType
           sourceKind
           valueOrigin

@@ -494,6 +494,9 @@ type Deps struct {
 	CodeRuntime             CodeRuntimeProvider
 	ReadOverlay             *ReadOverlay
 	NoteFormats             noteformat.Runtime
+	// KeepNodeRefs adds each NodeRef's complete fields to Result.Data under
+	// NodeRefKey, for callers that need identity the query did not select.
+	KeepNodeRefs bool
 }
 
 // PathOwner is the configured, exclusive owner of a vault path. GraphQL uses

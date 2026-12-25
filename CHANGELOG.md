@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Queries return every field they ask for inside `ref`, `locator`, and other built-in objects. Before, an aliased field such as `structuralFingerprint: structural` was missing with no error, so custom views that selected it lost their check for conflicting edits when saving. Repeating a field, or asking for it in two fragments, now combines the requested fields instead of dropping some.
 - Typed queries and grouped counts warn when a note's frontmatter does not parse and its records could be missing from the result. The `malformed_source` warning names the notes. Before, a filtered query left them out and still reported a complete read.
 - Query and view range filters (`gt`, `gte`, `lt`, `lte`) on number, date, timestamp, and true/false fields now report an error when the bound is not a valid value, such as `next week`, `2025-02-30`, or `lots`. Previously they compared it as text and could return every record. A date alone, such as `2026-03-20`, filters a timestamp field from midnight UTC.
 - A type page and its authoring guide load when a section type contains itself, directly or through another section type. Before, the page never loaded and memory kept growing. The guide now expands a repeated section type once.

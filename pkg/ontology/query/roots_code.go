@@ -74,7 +74,7 @@ func (e *executor) resolveCodeField(ctx context.Context, node *codeRecord, field
 	ref := codeNodeRef(node)
 	switch field.Name {
 	case "ref":
-		return nodeRefGraphQLValue(ref), true
+		return e.nodeRefGraphQLValue(ref, field.SelectionSet), true
 	case "nodeId":
 		if node.Anchor != nil {
 			return "code-symbol:" + node.Anchor.AnchorID, true
@@ -95,7 +95,7 @@ func (e *executor) resolveCodeField(ctx context.Context, node *codeRecord, field
 		}
 		return "CodeFile", true
 	case "locator":
-		return locatorGraphQLValue(ontology.NodeLocator{
+		return e.locatorGraphQLValue(ontology.NodeLocator{
 			Ref:           ref,
 			Kind:          ref.Kind,
 			SourceLocator: queryLocatorKey(ref),
@@ -107,7 +107,7 @@ func (e *executor) resolveCodeField(ctx context.Context, node *codeRecord, field
 				Exists:       true,
 				RequiresFix:  false,
 			},
-		}), true
+		}, field.SelectionSet), true
 	case "neighborhood":
 		return e.emptyNeighborhoodSelectionSet(field.SelectionSet, path), true
 	case "localGraph":
@@ -183,12 +183,12 @@ func (e *executor) resolveRefSelectionSet(ctx context.Context, input string, set
 			if resolution.Ref == nil {
 				out[key] = nil
 			} else {
-				out[key] = nodeRefGraphQLValue(*resolution.Ref)
+				out[key] = e.nodeRefGraphQLValue(*resolution.Ref, field.SelectionSet)
 			}
 		case "candidates":
 			candidates := make([]any, 0, len(resolution.Candidates))
 			for _, candidate := range resolution.Candidates {
-				candidates = append(candidates, nodeRefGraphQLValue(candidate))
+				candidates = append(candidates, e.nodeRefGraphQLValue(candidate, field.SelectionSet))
 			}
 			out[key] = candidates
 		case "kind":

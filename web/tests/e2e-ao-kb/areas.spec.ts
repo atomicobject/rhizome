@@ -384,7 +384,7 @@ test(
     await page.goto(area("overview", { tab: "sources", product: "alpha" }));
     await expect(view.getByText(/1 with no date/)).toBeVisible();
     await page.goto(area("overview", { tab: "sources", product: "beta" }));
-    await expect(view.getByRole("status")).toBeVisible();
+    await expect(view.getByText("0 sources")).toBeVisible();
     await expect(view.getByText(/with no date/)).toHaveCount(0);
   },
 );
