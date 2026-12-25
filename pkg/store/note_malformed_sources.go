@@ -14,7 +14,7 @@ type MalformedNoteSource struct {
 // CROSS JOIN keeps the malformed notes driving; the planner otherwise scans every note.
 const malformedNoteSourcesSQL = `
 	WITH malformed AS (
-		SELECT note_id FROM note_projection_diagnostics WHERE category = 'metadata'
+		SELECT note_id FROM note_projection_diagnostics WHERE affected_operation = 'metadata_read'
 		UNION
 		SELECT note_id FROM note_projection_state WHERE status = 'fatal'
 	)

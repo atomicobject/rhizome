@@ -53,7 +53,7 @@ func rootMetadataFacts(source []byte, document parsedDocument) ([]noteformat.Roo
 	diagnostics := make([]noteformat.Diagnostic, 0)
 	if len(document.metadata) > 1 {
 		for _, candidate := range document.metadata[1:] {
-			diagnostics = append(diagnostics, diagnostic("html_duplicate_metadata", "multiple canonical metadata blocks were found", candidate.start, candidate.end, noteformat.DiagnosticCategoryMetadata))
+			diagnostics = append(diagnostics, metadataReadDiagnostic("html_duplicate_metadata", "multiple canonical metadata blocks were found", candidate.start, candidate.end))
 		}
 		return nil, "", diagnostics
 	}
@@ -66,12 +66,12 @@ func rootMetadataFacts(source []byte, document parsedDocument) ([]noteformat.Roo
 		}
 	}
 	if body == nil {
-		diagnostics = append(diagnostics, diagnostic("html_metadata_invalid_json", "canonical metadata block has no JSON body", candidate.start, candidate.end, noteformat.DiagnosticCategoryMetadata))
+		diagnostics = append(diagnostics, metadataReadDiagnostic("html_metadata_invalid_json", "canonical metadata block has no JSON body", candidate.start, candidate.end))
 		return nil, "", diagnostics
 	}
 	parsed, err := parseJSONMetadata(source[body.start:body.end])
 	if err != nil {
-		diagnostics = append(diagnostics, diagnostic("html_metadata_invalid_json", err.Error(), body.start, body.end, noteformat.DiagnosticCategoryMetadata))
+		diagnostics = append(diagnostics, metadataReadDiagnostic("html_metadata_invalid_json", err.Error(), body.start, body.end))
 		return nil, "", diagnostics
 	}
 	facts := make([]noteformat.RootMetadataFact, 0, len(parsed.members))
@@ -80,7 +80,7 @@ func rootMetadataFacts(source []byte, document parsedDocument) ([]noteformat.Roo
 		decodedValue := normalizeJSONValue(member.value)
 		value, err := noteformat.NewMetadataValue(decodedValue)
 		if err != nil {
-			diagnostics = append(diagnostics, diagnostic("html_metadata_unsupported_value", fmt.Sprintf("metadata field %q: %v", member.key, err), body.start+member.valueStart, body.start+member.valueEnd, noteformat.DiagnosticCategoryMetadata))
+			diagnostics = append(diagnostics, metadataReadDiagnostic("html_metadata_unsupported_value", fmt.Sprintf("metadata field %q: %v", member.key, err), body.start+member.valueStart, body.start+member.valueEnd))
 			continue
 		}
 		fact := noteformat.RootMetadataFact{

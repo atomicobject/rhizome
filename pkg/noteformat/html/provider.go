@@ -26,7 +26,7 @@ func (Provider) Descriptor() noteformat.Descriptor {
 		ID:                "html",
 		Extensions:        []string{".html", ".htm"},
 		ProviderVersion:   "html-provider-v2",
-		ProjectionVersion: "html-projection-v3",
+		ProjectionVersion: "html-projection-v4",
 		OwnershipPolicy:   noteformat.OwnershipDefault,
 		Capabilities: noteformat.MustCapabilities(
 			noteformat.CapabilitySourceReading,

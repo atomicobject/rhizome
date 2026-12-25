@@ -17,45 +17,57 @@ type MalformedSource struct {
 	HasMetadata bool
 }
 
-// CouldHide reports whether source could hold records of typeName that the
-// index does not: its path admits the type, but the metadata that decides the
-// type did not read, or nothing in the source was read. A note already
-// resolved to the type hides nothing. The default type has no selectors, so it
-// is never reported.
-func (s *Schema) CouldHide(typeName string, source MalformedSource) bool {
+// MembershipUnknown reports whether the index can be wrong about which typeName
+// records source holds: the metadata that decides a type did not read, or
+// nothing in the source was read. Terms that name a path still count.
+func (s *Schema) MembershipUnknown(typeName string, source MalformedSource) bool {
 	noteType := s.Types[typeName]
 	if noteType == nil {
 		return false
 	}
 	if EffectiveTypeRole(noteType) == TypeRoleNote {
-		return source.TypeName != typeName && noteType.couldTake(source)
+		return noteType.membershipUnknown(source)
 	}
 	if noteType.SourceShape != "" {
-		// @source selects by path alone, so only an unread body hides these records.
-		return source.Fatal && (len(noteType.SourceMatchers) == 0 || slices.ContainsFunc(noteType.SourceMatchers, source.couldMatch))
-	}
-	if s.contains(source.TypeName, typeName, nil) {
-		return false
+		// @source selects by path alone, so only an unread record file hides these records.
+		return noteType.Record != nil && source.Fatal && slices.ContainsFunc(noteType.SourceMatchers, source.couldMatch)
 	}
 	for name, host := range s.Types {
-		if host != nil && EffectiveTypeRole(host) == TypeRoleNote && s.contains(name, typeName, nil) && host.couldTake(source) {
+		if host != nil && EffectiveTypeRole(host) == TypeRoleNote && host.membershipUnknown(source) && s.contains(name, typeName, map[string]bool{}) {
 			return true
 		}
 	}
 	return false
 }
 
-func (t *NoteType) couldTake(source MalformedSource) bool {
-	return slices.ContainsFunc(t.Matchers, source.couldMatch) &&
-		(t.AdmissionMatchers == nil || slices.ContainsFunc(t.AdmissionMatchers, source.couldMatch))
+// membershipUnknown reports whether the unread metadata could take source out
+// of t, when the note resolved to t, or bring it in, when it did not.
+func (t *NoteType) membershipUnknown(source MalformedSource) bool {
+	selected := source.couldMatch
+	if source.TypeName == t.Name {
+		selected = func(matcher *NoteMatcher) bool { return !source.couldMiss(matcher) }
+	}
+	// A default type has no selectors. It takes a note no other type did.
+	member := slices.ContainsFunc(t.Matchers, selected) ||
+		t.Default && (source.TypeName == t.Name || source.TypeName == "" && source.HasMetadata)
+	member = member && (t.AdmissionMatchers == nil || slices.ContainsFunc(t.AdmissionMatchers, selected))
+	return member != (source.TypeName == t.Name)
 }
 
-// couldMatch decides paths and leaves every term that reads metadata open.
 func (source MalformedSource) couldMatch(matcher *NoteMatcher) bool {
+	return source.couldEvaluate(matcher, true)
+}
+
+func (source MalformedSource) couldMiss(matcher *NoteMatcher) bool {
+	return source.couldEvaluate(matcher, false)
+}
+
+// couldEvaluate decides paths and leaves every term that reads metadata open.
+func (source MalformedSource) couldEvaluate(matcher *NoteMatcher, want bool) bool {
 	if matcher.Expression == nil {
-		return matcher.pathCase.Match(matcher.PathPrefix, filepath.ToSlash(source.Path))
+		return matcher.pathCase.Match(matcher.PathPrefix, filepath.ToSlash(source.Path)) == want
 	}
-	return couldMatch(matcher.Expression, true, func(input *matchInput) (matches, known bool) {
+	return couldMatch(matcher.Expression, want, func(input *matchInput) (matches, known bool) {
 		switch input.Type {
 		case matchInputFile:
 			return matchSelectorPath(matcher.pathCase, source.Path, input.Value), true
@@ -69,12 +81,12 @@ func (source MalformedSource) couldMatch(matcher *NoteMatcher) bool {
 }
 
 // contains reports whether hostName declares sections of typeName at any depth.
-func (s *Schema) contains(hostName, typeName string, seen []string) bool {
+func (s *Schema) contains(hostName, typeName string, seen map[string]bool) bool {
 	host := s.Types[hostName]
-	if host == nil || slices.Contains(seen, hostName) {
+	if host == nil || seen[hostName] {
 		return false
 	}
-	seen = append(seen, hostName)
+	seen[hostName] = true
 	return slices.ContainsFunc(host.Fields, func(field *Field) bool {
 		return field.Kind == FieldKindSection && (TypeMatchesOrImplements(s, typeName, field.TypeName) || s.contains(field.TypeName, typeName, seen))
 	})

@@ -14,6 +14,9 @@ import (
 
 const malformedSchema = `interface Work { rank: Int }
 type Task implements Work @node(paths:["notes/*.md"]) { due: Date @field rank: Int @field size: Int @field(sourceKind: INLINE) steps: Step @contains(level: H2, heading: "Steps") }
+type Dated @node(paths:["dated/*.md"]) { updatedAt: Date @field(source: "updated") }
+type Page @node(paths:["pages/*.html"]) { rank: Int @field }
+type Titled @node(paths:["titled/*.html"]) { rank: Int @field }
 type Project @node(paths:["projects/*.md"]) { name: String @field }
 type Tagged @node(matches:["tags AND tag:task"]) { rank: Int @field log: Entry @contains(level: H2, heading: "Log") }
 type Untagged @node(matches:["open AND NOT tag:closed"]) { rank: Int @field }
@@ -24,7 +27,13 @@ type Row @node(locator:EMBEDDED) @source(shape:RECORD,paths:["model/*.yaml"],sel
 
 func malformedNotes() map[string]string {
 	broken := "---\ntype: Task\nrank: 5\nname: [oops\n---\n# Broken\n"
+	page := `<head><script id="rhizome-metadata" type="application/json">%s</script></head><body><a href="http://[">bad link</a></body>`
 	return map[string]string{
+		"dated/Good.md":     "---\nupdated: 2026-12-01\n---\n# Good\n",
+		"dated/Broken.md":   "---\nupdated: 2026-12-02\nname: [oops\n---\n# Broken\n",
+		"pages/Good.html":   fmt.Sprintf(page, `{"rank":5}`),
+		"pages/Broken.html": fmt.Sprintf(page, `{"rank":`),
+		"titled/Page.html":  fmt.Sprintf(page, `{"rank":5,"title":7}`),
 		"notes/Good.md":     "---\ntype: Task\nrank: 5\n---\n# Good\n",
 		"notes/Broken.md":   broken + "size:: 3\n## Steps\nnote:: a\n",
 		"projects/Ok.md":    "---\nname: Alpha\n---\n# Ok\n",
@@ -59,7 +68,7 @@ func malformedWarnings(result Result) map[string]string {
 }
 
 func TestTypedReadsWarnAboutMalformedSources(t *testing.T) {
-	env := newConfiguredQueryTestEnv(t, malformedSchema, malformedNotes(), []string{"**/*.md", "model/*.yaml"})
+	env := newConfiguredQueryTestEnv(t, malformedSchema, malformedNotes(), []string{"**/*.md", "**/*.html", "model/*.yaml"})
 	rank := `filters:[{field:"rank",op:gt,value:"2"}]`
 	for _, tc := range []struct{ name, root, want string }{
 		{"filter at the exact path", `task(path:"notes/Broken.md",` + rank + `){path}`, "notes/Broken.md"},
@@ -69,13 +78,20 @@ func TestTypedReadsWarnAboutMalformedSources(t *testing.T) {
 		{"counts under a filter", `groupCounts(type:"Task",by:[{field:"size"}],` + rank + `){total}`, "notes/Broken.md"},
 		{"counts by a lost field", `groupCounts(type:"Task",by:[{field:"rank"}]){total}`, "notes/Broken.md"},
 		{"sorted page", `task(first:1,sort:[{field:"rank",direction:desc}]){path}`, "notes/Broken.md"},
+		{"filter by an authored updatedAt", `dated(filters:[{field:"updatedAt",op:gt,value:"2026-01-01"}]){path}`, "dated/Broken.md"},
+		{"counts by an authored updatedAt", `groupCounts(type:"Dated",by:[{field:"updatedAt"}]){total}`, "dated/Broken.md"},
+		{"HTML metadata", `page(` + rank + `){path}`, "pages/Broken.html"},
 		{"tag decides the type", `tagged{path}`, "tags/Broken.md"},
 		{"tag decides the type at the exact path", `tagged(path:"tags/Broken.md"){path}`, "tags/Broken.md"},
 		{"sections of a note that lost its type", `entry{title}`, "tags/Broken.md"},
+		{"a lost tag could exclude the returned note", `untagged{path}`, "open/Broken.md"},
+		{"find reads a lost title", `task(find:"Quarterly"){path}`, "notes/Broken.md"},
 		{"unread records", `row{id}`, "model/broken.yaml"},
 
 		{"broken note is returned", `task{path}`, ""},
 		{"path sort returns it", `task(first:1,sort:[{field:"path"}]){path}`, ""},
+		{"modification time still reads", `task(first:1,sort:[{field:"updatedAt"}]){path}`, ""},
+		{"HTML title of the wrong type loses no field", `titled(` + rank + `){path}`, ""},
 		{"complete sort returns it", `task(sort:[{field:"rank"}]){path}`, ""},
 		{"inline field still reads", `task(filters:[{field:"size",op:eq,value:"3"}]){path}`, ""},
 		{"counts by an inline field", `groupCounts(type:"Task",by:[{field:"size"}]){total}`, ""},
@@ -84,7 +100,8 @@ func TestTypedReadsWarnAboutMalformedSources(t *testing.T) {
 		{"path prefix outside", `task(filters:[{field:"notePath",op:contains,value:"Good"},{field:"rank",op:gt,value:"2"}]){path}`, ""},
 		{"other type", `project(filters:[{field:"name",op:eq,value:"Alpha"}]){path}`, ""},
 		{"sections of a note that kept its type", `step{title}`, ""},
-		{"negated tag still selects it", `untagged{path}`, ""},
+		{"inline property selector", `task(property:{name:"size",value:"3",source:INLINE}){path}`, ""},
+		{"find that matches the path", `task(find:"Broken"){path}`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			prepared, errs := Prepare(env.execSchema, `{ r: `+tc.root+` }`)
@@ -101,8 +118,39 @@ func TestTypedReadsWarnAboutMalformedSources(t *testing.T) {
 	}
 }
 
+func TestMalformedSourceMembershipFollowsTheSchema(t *testing.T) {
+	broken := "---\ntags: [pub, a]\nname: [oops\n---\n# Broken\n"
+	for _, tc := range []struct {
+		name, schema, root string
+		notes              map[string]string
+		want               bool
+	}{
+		{"admitted default type", `type Doc @node(default:true) @admit(matches:["tag:pub"]) { rank: Int @field }`, `doc{path}`, map[string]string{"a/Bad.md": broken}, true},
+		{"counts of an admitted default type", `type Doc @node(default:true) @admit(matches:["tag:pub"]) { size: Int @field(sourceKind: INLINE) }`, `groupCounts(type:"Doc",by:[{field:"size"}]){total}`, map[string]string{"a/Bad.md": broken}, true},
+		{"plain default type", `type Doc @node(default:true) { rank: Int @field }`, `doc{path}`, map[string]string{"a/Bad.md": broken}, false},
+		{"sections lost by falling back to another host", `type A @node(matches:["tag:a"]) { log: E @contains(level: H2, heading: "Log") }
+type B @node(paths:["b/*.md"]) { other: E @contains(level: H2, heading: "Other") }
+type E implements Section @node(locator: EMBEDDED) { note: String @field(sourceKind: INLINE) }`, `e{title}`, map[string]string{"b/Bad.md": broken + "## Log\nnote:: x\n"}, true},
+		{"items an unread YAML file cannot hold", `type Doc @node(default:true) { rank: Int @field }
+type Item implements Section @node(locator:EMBEDDED) @source(shape:CHECKBOX_ITEM,marker:"#item") { due: Date @field(sourceKind: INLINE) }`, `item{title}`, map[string]string{"ops/broken.yaml": "rows: [\n"}, false},
+		{"interface field the note's own type reads inline", `interface Sized { size: Int }
+type A implements Sized @node(paths:["a/*.md"]) { size: Int @field(sourceKind: INLINE) }
+type B implements Sized @node(paths:["b/*.md"]) { size: Int @field }`, `sized(filters:[{field:"size",op:eq,value:"3"}]){size}`, map[string]string{"a/Bad.md": broken + "size:: 3\n"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newConfiguredQueryTestEnv(t, tc.schema, tc.notes, []string{"**/*.md", "ops/*.yaml"})
+			prepared, errs := Prepare(env.execSchema, `{ r: `+tc.root+` }`)
+			require.Empty(t, errs)
+			result := Execute(t.Context(), env.deps(nil), env.schema, prepared)
+			require.Empty(t, result.Errors)
+			message, warned := malformedWarnings(result)["r"]
+			require.Equal(t, tc.want, warned, message)
+		})
+	}
+}
+
 func TestMalformedSourceWarningLeavesPaginationCompleteAndReadsOnce(t *testing.T) {
-	env := newConfiguredQueryTestEnv(t, malformedSchema, malformedNotes(), []string{"**/*.md", "model/*.yaml"})
+	env := newConfiguredQueryTestEnv(t, malformedSchema, malformedNotes(), []string{"**/*.md", "**/*.html", "model/*.yaml"})
 	store := &malformedCountingStore{Store: env.store}
 	deps := env.deps(nil)
 	deps.Store = store
@@ -130,6 +178,16 @@ func TestMalformedSourceWarningLeavesPaginationCompleteAndReadsOnce(t *testing.T
 	require.Equal(t, []any{map[string]any{"path": "notes/Good.md"}}, response.Data["a"])
 	require.Equal(t, "complete", response.Extensions.TypedRoots["a"].Status)
 	require.Len(t, response.Extensions.Warnings, 3)
+}
+
+func TestMalformedSourceWarningCoversAPageWithAnUnknownEnd(t *testing.T) {
+	env := newConfiguredQueryTestEnv(t, malformedSchema, malformedNotes(), []string{"**/*.md", "**/*.html", "model/*.yaml"})
+	lowerPublicRootFirstMax(t, 1)
+	prepared, errs := Prepare(env.execSchema, `{ task(first:1,sort:[{field:"rank",direction:desc}]){path} }`)
+	require.Empty(t, errs)
+	result := Execute(t.Context(), env.deps(nil), env.schema, prepared)
+	require.Empty(t, result.Errors)
+	require.Contains(t, malformedWarnings(result)["task"], "notes/Broken.md")
 }
 
 func TestMalformedSourceWarningIsBounded(t *testing.T) {

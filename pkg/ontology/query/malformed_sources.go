@@ -75,7 +75,9 @@ func (e *executor) warnMalformedSources(ctx context.Context, typeName string, ar
 		}
 	}
 	types := e.possibleConcreteTypes(typeName)
-	readsMetadata := args["property"] != nil || slices.ContainsFunc(fields, func(name string) bool { return e.fieldReadsMetadata(types, name) })
+	property, _ := args["property"].(map[string]any)
+	readsMetadata := property != nil && !strings.EqualFold(strings.TrimSpace(stringValue(property["source"])), string(PropertySourceInline))
+	find := strings.ToLower(strings.TrimSpace(stringValue(args["find"])))
 
 	var affected []string
 	for _, source := range sources {
@@ -89,14 +91,18 @@ func (e *executor) warnMalformedSources(ctx context.Context, typeName string, ar
 		}) {
 			continue
 		}
+		unknown := false
 		if e.typeMatchesOrImplements(source.TypeName, typeName) {
-			if !readsMetadata {
-				continue
-			}
-		} else if !slices.ContainsFunc(types, func(name string) bool { return e.schema.CouldHide(name, source) }) {
-			continue
+			unknown = readsMetadata || e.schema.MembershipUnknown(source.TypeName, source) ||
+				// find reads titles too, and the title may be lost.
+				!strings.Contains(strings.ToLower(source.Path), find) ||
+				slices.ContainsFunc(fields, func(name string) bool { return e.fieldReadsMetadata(source.TypeName, name) })
+		} else {
+			unknown = slices.ContainsFunc(types, func(name string) bool { return e.schema.MembershipUnknown(name, source) })
 		}
-		affected = append(affected, source.Path)
+		if unknown {
+			affected = append(affected, source.Path)
+		}
 	}
 	if len(affected) == 0 {
 		return
@@ -106,30 +112,30 @@ func (e *executor) warnMalformedSources(ctx context.Context, typeName string, ar
 		listed += fmt.Sprintf(", and %d more", more)
 	}
 	e.addWarning(path, warningMalformedSource, fmt.Sprintf(
-		"results may omit or misplace %s records: %d malformed source(s) did not parse, so their type and fields are unknown: %s", typeName, len(affected), listed))
+		"results may omit, misplace, or wrongly include %s records: %d malformed source(s) did not parse, so their type and fields are unknown: %s", typeName, len(affected), listed))
 }
 
-// fieldReadsMetadata reports whether a field's value comes from the metadata
-// block a malformed note loses, for any of the types.
-func (e *executor) fieldReadsMetadata(types []string, name string) bool {
+// fieldReadsMetadata reports whether the type's field takes its value from the
+// metadata block a malformed note loses.
+func (e *executor) fieldReadsMetadata(typeName, name string) bool {
+	if field := rootSchemaField(e.schema.Types[typeName], name); field != nil {
+		return field.SourceKind == ontoschema.FieldSourceFrontmatter
+	}
 	switch name {
 	case "path", "notePath", "ref", recordFieldUpdatedAt:
 		return false
 	}
-	return slices.ContainsFunc(types, func(typeName string) bool {
-		field := rootSchemaField(e.schema.Types[typeName], name)
-		return field == nil || field.SourceKind == ontoschema.FieldSourceFrontmatter
-	})
+	return true
 }
 
 // typedRootMetadataFields lists the fields that can drop a record from a typed
-// root: its filters, and on a page of a longer result its sort.
-func typedRootMetadataFields(args map[string]any, paged bool) []string {
+// root: its filters, and its sort unless the page is known to hold every match.
+func typedRootMetadataFields(args map[string]any, coverage typedRootCoverage) []string {
 	var fields []string
 	for _, filter := range rootFilterInputs(args["filters"]) {
 		fields = append(fields, strings.TrimSpace(filter.Field))
 	}
-	if paged {
+	if coverage.Offset > 0 || coverage.Status != "complete" {
 		for _, sort := range rootSortInputs(args["sort"]) {
 			fields = append(fields, strings.TrimSpace(sort.Field))
 		}
@@ -138,7 +144,7 @@ func typedRootMetadataFields(args map[string]any, paged bool) []string {
 }
 
 func groupCountsMetadataFields(args map[string]any) []string {
-	fields := typedRootMetadataFields(args, false)
+	fields := typedRootMetadataFields(args, typedRootCoverage{Status: "complete"})
 	for _, raw := range append(slices.Clip(anyList(args["by"])), args["distinct"]) {
 		key, _ := raw.(map[string]any)
 		if key != nil {

@@ -689,8 +689,9 @@ func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path 
 						return nil, false
 					}
 				}
-				e.warnMalformedSources(ctx, typeName, args, typedRootMetadataFields(args, hasMore || offset > 0), path)
-				e.typedRootCoverage[path[len(path)-1]] = newTypedRootCoverage(first, offset, len(records), hasMore, fetchFirst <= first, page.candidateBound)
+				coverage := newTypedRootCoverage(first, offset, len(records), hasMore, fetchFirst <= first, page.candidateBound)
+				e.typedRootCoverage[path[len(path)-1]] = coverage
+				e.warnMalformedSources(ctx, typeName, args, typedRootMetadataFields(args, coverage), path)
 				return e.resolveSectionList(ctx, records, field.SelectionSet, path), true
 			}
 			page, err := e.rootTypedNotes(ctx, typeName, args, field.SelectionSet)
@@ -699,8 +700,9 @@ func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path 
 				return nil, false
 			}
 			records, hasMore := pageTypedRootRecords(page.records, first, offset, selector)
-			e.warnMalformedSources(ctx, typeName, args, typedRootMetadataFields(args, hasMore || offset > 0), path)
-			e.typedRootCoverage[path[len(path)-1]] = newTypedRootCoverage(first, offset, len(records), hasMore, fetchFirst <= first, page.candidateBound)
+			coverage := newTypedRootCoverage(first, offset, len(records), hasMore, fetchFirst <= first, page.candidateBound)
+			e.typedRootCoverage[path[len(path)-1]] = coverage
+			e.warnMalformedSources(ctx, typeName, args, typedRootMetadataFields(args, coverage), path)
 			return e.resolveNodeList(ctx, records, field.SelectionSet, path), true
 		}
 		e.addError(path, fmt.Sprintf("unsupported root field %q", name))
