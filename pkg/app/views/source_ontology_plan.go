@@ -29,7 +29,8 @@ var viewRowFilterKeys = map[string]bool{"title": true, "path": true, "notePath":
 // filterFieldError rejects an ontology view filter that would silently match
 // nothing, as GraphQL roots do (SPEC-0136 R8): a field no source type declares,
 // or a computed relation views cannot count. Row values, raw frontmatter. and
-// inline. keys, and counts of list relations stay filterable.
+// inline. keys, and counts of list relations stay filterable. It also rejects a
+// range bound that does not parse as the field's declared type.
 func (r defaultSourceResolver) filterFieldError(view viewconfig.ViewDefinition, filters []viewconfig.FilterSpec) error {
 	typeNames := r.sourceTypeNames(view)
 	if len(typeNames) == 0 {
@@ -41,6 +42,14 @@ func (r defaultSourceResolver) filterFieldError(view viewconfig.ViewDefinition, 
 	}
 	for _, filter := range filters {
 		field := strings.TrimSpace(filter.Field)
+		// A value bound at run time is checked where the filter is evaluated.
+		if strings.TrimSpace(filter.ValueFrom) == "" {
+			for i, resolver := range resolvers {
+				if err := pushdown.FilterRangeError(filterToPushdownInput(filter), resolver); err != nil {
+					return fmt.Errorf("%w: %s: %v", ErrInvalidRequest, typeNames[i], err)
+				}
+			}
+		}
 		if field == "" || viewRowFilterKeys[field] || strings.HasPrefix(field, "frontmatter.") || strings.HasPrefix(field, "inline.") || countsRelation(field, resolvers) {
 			continue
 		}

@@ -73,7 +73,11 @@ func rootFilterMatches(values []string, filter pushdown.FilterInput, kind string
 				predicate.Values = append(predicate.Values, readmodel.FieldValueRow{ValueNorm: path})
 			}
 		} else {
-			predicate.Values = append(predicate.Values, ontology.FieldValueRow(field, want))
+			row, err := pushdown.OperandRow(field, predicate.Op, want)
+			if err != nil {
+				return false, err
+			}
+			predicate.Values = append(predicate.Values, row)
 		}
 	}
 	return pushdown.Match(predicate, rows), nil
