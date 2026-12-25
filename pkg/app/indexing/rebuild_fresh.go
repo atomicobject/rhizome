@@ -1,12 +1,14 @@
 package indexing
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
+	"github.com/atomicobject/rhizome/pkg/indexstore"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 )
@@ -16,10 +18,14 @@ import (
 // vault's index lock; selecting --rebuild is the operator's authorization to
 // remove the database and its WAL/SHM sidecars.
 //
+// The paid embedding vectors survive in the new database unless
+// discardEmbeddings is set, so unchanged text is not sent to the provider again.
+// An old database that cannot be read never stops the rebuild.
+//
 // It refuses while a vault runtime is live: the database must never be
 // unlinked under an open handle, so a rebuild stops the runtime first
 // (SPEC-0104 US2).
-func PrepareFreshRebuild(vaultPath, _ string) error {
+func PrepareFreshRebuild(ctx context.Context, vaultPath string, discardEmbeddings bool) error {
 	if err := refuseRebuildUnderLiveRuntime(vaultPath); err != nil {
 		return err
 	}
@@ -29,12 +35,31 @@ func PrepareFreshRebuild(vaultPath, _ string) error {
 	}
 	for _, path := range paths {
 		fmt.Fprintf(os.Stderr, "Indexes: clobbering %s for full rebuild\n", path)
-		if err := removeSQLiteIndex(path); err != nil {
-			return fmt.Errorf("prepare full rebuild at %s: %w", path, err)
+		salvage, err := indexstore.Clobber(ctx, path, discardEmbeddings)
+		if err != nil {
+			err = fmt.Errorf("prepare full rebuild at %s: %w", path, err)
+			if !discardEmbeddings {
+				err = fmt.Errorf("%w\nNo embeddings were lost. Fix the cause and rerun, or add --discard-embeddings to pay for every embedding again", err)
+			}
+			return err
 		}
+		fmt.Fprintln(os.Stderr, "Indexes: "+describeSalvage(salvage, discardEmbeddings))
 	}
 	fmt.Fprintln(os.Stderr, "Indexes: rebuilding from scratch")
 	return nil
+}
+
+func describeSalvage(salvage indexstore.Salvage, discardEmbeddings bool) string {
+	switch {
+	case discardEmbeddings:
+		return "discarded all embeddings"
+	case salvage.Unread != nil && salvage.Kept == 0:
+		return fmt.Sprintf("no embeddings could be kept: %v", salvage.Unread)
+	case salvage.Unread != nil:
+		return fmt.Sprintf("kept %d embeddings; part of the old index could not be read: %v", salvage.Kept, salvage.Unread)
+	default:
+		return fmt.Sprintf("kept %d embeddings", salvage.Kept)
+	}
 }
 
 func refuseRebuildUnderLiveRuntime(vaultPath string) error {
@@ -50,15 +75,6 @@ func refuseRebuildUnderLiveRuntime(vaultPath string) error {
 		"a vault runtime (pid %d, %s) has this index open; stop it with `rzm stop` before rebuilding",
 		manifest.PID, manifest.Mode,
 	)
-}
-
-func removeSQLiteIndex(path string) error {
-	for _, candidate := range []string{path + "-wal", path + "-shm", path} {
-		if err := os.Remove(candidate); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("remove %s: %w", candidate, err)
-		}
-	}
-	return nil
 }
 
 func fullRebuildPaths(vaultPath string) ([]string, error) {

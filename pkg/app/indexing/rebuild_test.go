@@ -12,7 +12,6 @@ import (
 func TestPrepareRebuild_ReplacesIncompatibleSchemaDB(t *testing.T) {
 	vault := t.TempDir()
 	dbPath := filepath.Join(vault, ".rhizome", "db.sqlite")
-	lockPath := filepath.Join(vault, ".rhizome", "index.lock")
 	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o755))
 
 	db, err := sql.Open("sqlite3", dbPath)
@@ -22,7 +21,7 @@ func TestPrepareRebuild_ReplacesIncompatibleSchemaDB(t *testing.T) {
 	_, err = db.Exec(`INSERT INTO schema_version(version) VALUES (999)`)
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
-	err = PrepareFreshRebuild(vault, lockPath)
+	err = PrepareFreshRebuild(t.Context(), vault, false)
 	require.NoError(t, err)
 
 	_, err = os.Stat(dbPath)
@@ -37,7 +36,7 @@ func TestPrepareFreshRebuild_RemovesDatabaseAndSidecars(t *testing.T) {
 		require.NoError(t, os.WriteFile(path, []byte("stale"), 0o644))
 	}
 
-	require.NoError(t, PrepareFreshRebuild(vault, filepath.Join(vault, ".rhizome", "index.lock")))
+	require.NoError(t, PrepareFreshRebuild(t.Context(), vault, false))
 
 	for _, path := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
 		_, err := os.Stat(path)

@@ -108,6 +108,29 @@ func (s *engine) CacheEmbeddings(ctx context.Context, vectors map[string]embeddi
 		return bulkUpsertEmbeddingCacheTx(ctx, tx, s.spec.cache, rows, time.Now().Unix())
 	})
 }
+
+// CachedVector is one content cache row read from another database.
+type CachedVector struct {
+	Hash   string
+	Vector embeddings.Embedding
+	// Format names the text format that produced the vector, or is empty.
+	Format string
+}
+
+// RestoreEmbeddingCache adds vectors read from another database, keeping the
+// format each one records so pruning treats it as it would have there.
+func (s *engine) RestoreEmbeddingCache(ctx context.Context, vectors []CachedVector) error {
+	ctx = indexingperf.WithOp(ctx, s.spec.label+".restore_embedding_cache")
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		now := time.Now().Unix()
+		for _, v := range vectors {
+			if _, err := tx.ExecContext(ctx, cacheInsertSQL(s.spec.cache)+` VALUES(?,?,?,?,?,?)`+cacheConflictSQL(s.spec.cache), v.Hash, embedToBytes(v.Vector), math.Sqrt(dotFloat64(v.Vector, v.Vector)), len(v.Vector), now, v.Format); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
 func (s *engine) ClearEmbeddingCache(ctx context.Context) error {
 	ctx = indexingperf.WithOp(ctx, s.spec.label+".clear_embedding_cache")
 	return s.withWrite(ctx, func(ctx context.Context, db *sql.DB) error {

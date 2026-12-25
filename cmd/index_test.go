@@ -23,14 +23,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func acquireRebuildTestLock(t *testing.T, vault string) string {
+func acquireRebuildTestLock(t *testing.T, vault string) {
 	t.Helper()
-	lockPath := repoconfig.IndexLockPath(vault)
-	release, acquired, err := indexlock.TryAcquire(lockPath)
+	release, acquired, err := indexlock.TryAcquire(repoconfig.IndexLockPath(vault))
 	require.NoError(t, err)
 	require.True(t, acquired)
 	t.Cleanup(func() { require.NoError(t, release()) })
-	return lockPath
 }
 
 func TestRunResolvedIndexCommand_ComposesNoteMetadataBeforeSideEffects(t *testing.T) {
@@ -106,9 +104,9 @@ func TestPrepareIndexRebuild_ReplacesCorruptIndex(t *testing.T) {
 		},
 	}
 	require.NoError(t, repoconfig.SaveLocalConfig(vault, cfg))
-	lockPath := acquireRebuildTestLock(t, vault)
+	acquireRebuildTestLock(t, vault)
 
-	require.NoError(t, indexing.PrepareFreshRebuild(vault, lockPath))
+	require.NoError(t, indexing.PrepareFreshRebuild(t.Context(), vault, false))
 
 	_, err := os.Stat(dbPath)
 	require.ErrorIs(t, err, os.ErrNotExist, "explicit rebuild must clobber a corrupt index")
@@ -133,7 +131,7 @@ func TestPrepareIndexRebuild_FullRebuildClobbersUnifiedDB(t *testing.T) {
 		},
 	}
 	require.NoError(t, repoconfig.SaveLocalConfig(vault, cfg))
-	lockPath := acquireRebuildTestLock(t, vault)
+	acquireRebuildTestLock(t, vault)
 
 	codeStore, err := semdb.Open(dbPath)
 	require.NoError(t, err)
@@ -143,7 +141,7 @@ func TestPrepareIndexRebuild_FullRebuildClobbersUnifiedDB(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, embStore.Close())
 
-	require.NoError(t, indexing.PrepareFreshRebuild(vault, lockPath))
+	require.NoError(t, indexing.PrepareFreshRebuild(t.Context(), vault, false))
 	require.NoError(t, err)
 
 	_, err = os.Stat(dbPath)

@@ -118,7 +118,7 @@ func Open(vaultPath string, opts Options) (*semdb.Store, func(), error) {
 			return store, cleanup, nil
 		}
 	}
-	return nil, nil, fmt.Errorf("automatic removal of corrupt index %s is disabled for safety; stop every Rhizome process, move the database and its -wal/-shm sidecars aside, then rebuild: %w", indexPath, err)
+	return nil, nil, fmt.Errorf("index %s is corrupt and is never removed automatically; run `rzm index --rebuild`, which keeps the embeddings it can still read: %w", indexPath, err)
 }
 
 // isEmbeddingsCorruption checks if a corruption error mentions embeddings tables.

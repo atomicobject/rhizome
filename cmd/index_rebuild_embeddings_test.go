@@ -235,5 +235,5 @@ func TestRebuildReportsTheEmbeddingsItKept(t *testing.T) {
 	require.Regexp(t, `kept [1-9]\d* embeddings\n`, rebuildTestIndex(t, vault, "--rebuild"))
 
 	require.NoError(t, os.WriteFile(repoconfig.UnifiedIndexPath(vault, ""), []byte("not a database"), 0o600))
-	require.Contains(t, rebuildTestIndex(t, vault, "--rebuild"), "no embeddings could be kept: file is not a database")
+	require.Regexp(t, `no embeddings could be kept: .*file is not a database\n`, rebuildTestIndex(t, vault, "--rebuild"))
 }
