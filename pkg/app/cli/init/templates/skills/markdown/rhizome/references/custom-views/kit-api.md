@@ -121,7 +121,7 @@ const dismiss = useActionCommand<null, { cluster: string; reason: string }>("com
 
 - `useActionQuery(id, input?, options?)` is a TanStack query keyed `["action", id, input]` whose `data` is the ok `result`. It polls every 15 s while the page is visible, refetches on vault changes like other data, and never retries a refused action. `options` takes ordinary query options such as `enabled`.
 - `useActionCommand(id)` is a TanStack mutation; `mutateAsync(input)` resolves to the ok `result`. On ok it refetches every `useActionQuery` once.
-- Both reject with `ActionError`, whose `status` is `refused` (a deliberate no, such as an untrusted repository; show `reason`) or `error` (a failure, an unknown action, or invalid input; `stderrTail` holds the command's last output). Show the reason beside the control that ran it.
+- Both reject with `ActionError`, whose `status` is `refused` (a deliberate no, such as an untrusted repository; show `reason`) or `error` (a failure, an unknown action, or invalid input; `stderrTail` holds the command's last stderr output, and `result` the JSON value a failed command printed, such as a check's findings). Show the reason beside the control that ran it.
 - Input is a JSON object matching the action's declared inputs; the server rejects anything else. An action runs with the user's authority, so run commands only from a deliberate click.
 
 ## Personal view preferences

@@ -49,6 +49,7 @@ describe("runAction", () => {
       status: "error",
       reason: "exit 1",
       stderrTail: "boom",
+      result: { ok: false },
     });
     http.json("POST", "/api/v1/actions/m/missing", { error: "unknown action m/missing" }, 404);
     http.json("POST", "/api/v1/actions/m/bad", { error: "input count must be an int" }, 400);
@@ -63,6 +64,7 @@ describe("runAction", () => {
       status: "error",
       reason: "exit 1",
       stderrTail: "boom",
+      result: { ok: false },
     });
     await expect(runAction("m/missing")).rejects.toMatchObject({
       status: "error",

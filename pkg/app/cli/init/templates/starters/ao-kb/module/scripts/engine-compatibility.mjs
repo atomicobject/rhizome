@@ -202,6 +202,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   } catch (error) {
     report = {status: 'failed', reason: 'ao_action_input', canPrepare: false, engine: null, stage: 'resolve', checks: {}, message: `ao_action_input: ${error.message}`};
   }
-  // The action runner shows stdout only on exit 0, so every outcome is reported through `status`.
+  // A nonzero exit is an action error, so every compatibility outcome is reported through `status`.
   process.stdout.write(JSON.stringify(report, null, 2) + '\n');
 }

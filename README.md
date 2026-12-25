@@ -112,6 +112,7 @@ With Agentic Engineering, edit `docs/engineering/` with your team's test command
 | Check explicit paths in `rzm agent files` or `rzm.files` | `unmatchedInputIndexes` lists zero-based inputs with no visible match before paging. A gap does not prove a file is absent. Only `metadataStatus: matches_live` confirms that tags and frontmatter describe the live note. [File read details](docs/reference/subsystems/mcp-server.md#design-constraints) |
 | Rebuild a damaged or outdated index with `rzm index --rebuild` | It keeps the embeddings you already paid for. Add `--discard-embeddings` to drop them and pay for every one again. [Index and open the workspace](docs/reference/guides/command-line.md#index-and-open-the-workspace) |
 | Add note include patterns from a module script with `rzm config add-note-includes` | [Modules, actions, and views](docs/reference/guides/command-line.md#modules-actions-and-views) |
+| Run a module's check with `rzm <module> <action>`, such as `rzm kb check` (a failing check prints its findings as JSON on stdout and exits 1) | [Modules, actions, and views](docs/reference/guides/command-line.md#modules-actions-and-views) |
 | Diagnose slow indexing, runtime failures, or workspace stalls | [Operational diagnostics](docs/reference/guides/diagnostics.md) |
 | Contribute to Rhizome itself | [Contributor guide](CONTRIBUTING.md) |
 

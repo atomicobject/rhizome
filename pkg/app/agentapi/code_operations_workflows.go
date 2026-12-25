@@ -157,5 +157,5 @@ func codeActionRunDescriptor() ToolDescriptor {
 	return completeCodeDescriptor(d, c, []string{"module <module> <action>"}, map[string]codeInputFieldMetadata{
 		"id":    {Description: "Action id, <module>/<name>, as action_list returns it."},
 		"input": {Description: "Input object matching the action's declared inputs; omit when it declares none."},
-	}, "status is ok with the action's result, refused with a reason (including an untrusted repository), or error with a reason and stderrTail. An unknown id or input that does not match the declaration fails the call without running anything.")
+	}, "status is ok with the action's result, refused with a reason (including an untrusted repository), or error with a reason, stderrTail, and any JSON value the command printed as result. An unknown id or input that does not match the declaration fails the call without running anything.")
 }

@@ -5264,7 +5264,8 @@ components:
         status:
           type: string
           enum: [ok, refused, error]
-        result: {}
+        result:
+          description: The ok result, or the one JSON value a command printed before it failed with status error.
         reason: { type: string }
         stderrTail: { type: string }
     ErrorResponse:
