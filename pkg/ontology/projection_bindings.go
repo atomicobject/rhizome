@@ -8,18 +8,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 )
 
-// noteFieldSource returns the frontmatter source key for a note field, falling
-// back to the field name when no @field(source:) is set.
-func noteFieldSource(field *ontoschema.Field) string {
-	if field == nil {
-		return ""
-	}
-	if s := strings.TrimSpace(field.Source); s != "" {
-		return s
-	}
-	return field.Name
-}
-
 func (r *projectionResolver) noteSectionBinding(field *ontoschema.Field) FieldBinding {
 	if field.EmbeddedSourceShape != "" && field.EmbeddedSourceShape != ontoschema.EmbeddedSourceShapeSection {
 		return sourceSpanNodesBinding(r, field, matchSourceSpansForField(r.snapshot.SourceSpans, field))

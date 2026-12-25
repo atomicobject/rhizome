@@ -223,6 +223,5 @@ func positionalSourceRefWithStructural(ref ontology.NodeRef) bool {
 	if strings.TrimSpace(ref.Structural) == "" {
 		return false
 	}
-	fragment := strings.TrimPrefix(strings.TrimSpace(ref.Fragment), "#")
-	return strings.HasPrefix(fragment, "item-") || strings.Contains(strings.TrimSpace(ref.NodeID), "#item-")
+	return ontology.NamesListItem(ref.Fragment) || ontology.NamesListItem(ref.NodeID)
 }

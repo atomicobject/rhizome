@@ -91,6 +91,12 @@ type IdentifierStrategyContract interface {
 // authored link/display spellings identify the same value. Authored spelling
 // is preserved separately wherever exact source edits are required.
 func NormalizeIdentifierSemanticValue(value string) string {
+	return strings.ToLower(IdentifierTarget(value))
+}
+
+// IdentifierTarget returns the identifier an authored value names, without its
+// caret, link brackets or display text. It keeps the authored letter case.
+func IdentifierTarget(value string) string {
 	value = strings.TrimSpace(value)
 	value = strings.TrimPrefix(value, "^")
 	value = strings.TrimSpace(value)
@@ -102,7 +108,7 @@ func NormalizeIdentifierSemanticValue(value string) string {
 	}
 	value = strings.TrimSpace(value)
 	value = strings.TrimPrefix(value, "^")
-	return strings.ToLower(strings.TrimSpace(value))
+	return strings.TrimSpace(value)
 }
 
 // StrategyContract returns the syntax/replacement implementation selected by

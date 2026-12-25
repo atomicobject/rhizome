@@ -212,7 +212,7 @@ func nodeRefFromString(raw string) ontology.NodeRef {
 		} else if strings.HasPrefix(ref.Fragment, "symbol:") {
 			ref.Kind = "CODE_SYMBOL"
 			ref.TypeName = "CodeSymbol"
-		} else if strings.HasPrefix(ref.Fragment, "^") || strings.HasPrefix(ref.Fragment, "section-") || strings.HasPrefix(ref.Fragment, "item-") {
+		} else if strings.HasPrefix(ref.Fragment, "^") || strings.HasPrefix(ref.Fragment, "section-") || ontology.NamesListItem(ref.Fragment) {
 			ref.Kind = ontology.NodeKindEmbedded
 		} else if ref.Kind == ontology.NodeKindNote {
 			// Resolve a regular fragment through the catalog/projection first. If

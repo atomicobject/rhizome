@@ -291,7 +291,7 @@ func ontologyNodeRefFromOp(op OntologyEditOp) (ontology.NodeRef, error) {
 			}
 			ref.Fragment = joinAnchorFragment(strings.TrimSpace(nodeIDFragment), nodeIDFragmentType)
 			ref.Kind = ontology.NodeKindSection
-			if nodeIDFragmentType == "block" || isItemFragment(nodeIDFragment) {
+			if nodeIDFragmentType == "block" || ontology.NamesListItem(nodeIDFragment) {
 				ref.Kind = ontology.NodeKindEmbedded
 			}
 		}
@@ -299,12 +299,8 @@ func ontologyNodeRefFromOp(op OntologyEditOp) (ontology.NodeRef, error) {
 	}
 	ref.Fragment = joinAnchorFragment(strings.TrimSpace(fragment), fragmentType)
 	ref.Kind = ontology.NodeKindSection
-	if fragmentType == "block" || isItemFragment(fragment) {
+	if fragmentType == "block" || ontology.NamesListItem(fragment) {
 		ref.Kind = ontology.NodeKindEmbedded
 	}
 	return ref, nil
-}
-
-func isItemFragment(fragment string) bool {
-	return strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(fragment, "#")), "item-")
 }

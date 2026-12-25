@@ -195,7 +195,9 @@ func ontologyProjectableMetadataRow(formats noteformat.Runtime, row semdb.NoteMe
 
 func ontologyNodeRequiredFieldRowsMaterialized(schema *ontoschema.Schema, node readmodel.NodeRow, rows map[string]struct{}, assessment *NoteAssessment) bool {
 	noteType := schema.Types[strings.TrimSpace(node.TypeName)]
-	if noteType == nil {
+	// The host's assessment reports a plain section's missing fields by path, such
+	// as steps.status, so no issue names the section itself.
+	if noteType == nil || ontoschema.EffectiveTypeRole(noteType) == ontoschema.TypeRoleSection {
 		return true
 	}
 	for _, field := range noteType.Fields {

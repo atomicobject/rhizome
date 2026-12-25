@@ -136,7 +136,13 @@ func validateCollectionCardinality(snapshot *DocumentSnapshot, lines lineIndex, 
 
 func validateEmbeddedScalarBinding(snapshot *DocumentSnapshot, lines lineIndex, projection *NodeProjection, field *ontoschema.Field, binding FieldBinding, schema *ontoschema.Schema) []ValidationIssue {
 	if len(binding.Values) == 0 {
-		if field.Required && !fieldAllowsMissingAuthoredValue(field) {
+		if field.Required {
+			message := fmt.Sprintf("required field %s is missing", field.Name)
+			// The projection already derived what it could, so an omitted ID that is
+			// still empty has no value at all.
+			if fieldAllowsMissingAuthoredValue(field) {
+				message += " and could not be derived from an ID above it"
+			}
 			return []ValidationIssue{withTypeFieldVariant(ValidationIssue{
 				Code:       "missing_required_field",
 				NotePath:   snapshot.NotePath,
@@ -146,7 +152,7 @@ func validateEmbeddedScalarBinding(snapshot *DocumentSnapshot, lines lineIndex, 
 				NodeID:     projection.Ref.NodeID,
 				Structural: projection.Ref.Structural,
 				Line:       lines.lineAt(projection.Ref.StartByte),
-				Message:    fmt.Sprintf("required field %s is missing", field.Name),
+				Message:    message,
 			})}
 		}
 		return nil

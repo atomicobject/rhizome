@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- Four more kinds of note no longer stop the whole vault from indexing:
+  - A note with items directly under its title whose IDs come from the note's, such as `## Step one`. Those items now get their IDs, as deeper ones do. When neither the item nor the note has an ID, `rzm validate` reports the missing one.
+  - A note with a typed section that lacks a required field. `rzm validate` reports the field.
+  - A note where a nested item repeats the block ID of the item above it.
+  - A note with a typed heading named like `## Item 1`.
+
+  An ID that comes from the note's now also works when the note's ID uses another accepted property name, and never repeats one already written in the note. The first start after this update rewrites the ontology index once.
+
 - Sorting a query by a type's own `updatedAt` field uses the value in the note, not the time its file last changed. Before, lists of the newest changes in an AO Knowledge vault came out in path order when a clone or copy gave every file the same time. A declared field that differs from `path` or `notePath` only in letter case, such as `Path`, now also sorts and filters by its own value.
 - Saving a property of an HTML note no longer overwrites a newer value. When the note's type came from its path or a `matches` rule, Rhizome skipped the check for a change made since the page loaded. It now reports the conflict, as it does for other notes. The edits API also checks an expected value sent with a plain `value` or `values`, which it ignored before.
 - Adding a block ID to a list item in a note with Windows line endings keeps the line ending whole. Before, the ID landed between the carriage return and the line feed.

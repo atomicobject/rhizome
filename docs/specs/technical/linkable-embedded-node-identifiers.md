@@ -520,7 +520,7 @@ effort:: EFF-2026-05-01-12-00
 - Populate on creation requires authored ids.
   `populate: ON_CREATE` means authors must write the block-safe identifier line when creating the node. For section-backed embedded nodes, prefer a metadata bullet such as `- id:: ^SPEC-0023-US1`. Spec-driven `UserStory.id` uses this policy, so stories author the story id immediately and validation treats missing story ids as defects.
 - Populate on link defers authored ids.
-  `populate: ON_LINK` means the semantic id may stay derived until an external citation requires a durable target. On-demand fix-up writes the identifier-backed line; orphan cleanup may remove it when references drop to zero.
+  `populate: ON_LINK` means the semantic id may stay derived until an external citation requires a durable target. On-demand fix-up writes the identifier-backed line; orphan cleanup may remove it when references drop to zero. When neither the node nor anything above it has an ID, there is nothing to derive from, and validation reports the missing ID.
 - Identifierless embedded nodes use plain locators.
   Embedded nodes without `@identifier`, including spec-driven `AcceptanceCriterion`, do not have semantic `id::` fields. When one is externally cited or selected into effort scope, `EnsureLinkTargetApply` mints a plain standalone block locator.
 - Uncited criteria do not need locators.

@@ -3,8 +3,11 @@ package ontology
 import (
 	"context"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"path/filepath"
 	"testing"
 
+	"github.com/atomicobject/rhizome/internal/testkit"
+	codeanchorsqlite "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
@@ -272,4 +275,143 @@ func allSections(nodes []*SectionNode) []*SectionNode {
 		out = append(out, allSections(n.Children)...)
 	}
 	return out
+}
+
+const noteLevelItemSchema = `
+type Item implements Section @node(locator: EMBEDDED) {
+  id: ID! @field @identifier(preferred: true, derivedSuffix: "I")
+  parts: [Part!] @contains(level: H3)
+  points: [Point!] @contains(shape: LIST_ITEM)
+}
+
+type Part implements Section @node(locator: EMBEDDED) {
+  id: ID! @field @identifier(preferred: true, derivedSuffix: "P")
+}
+
+type Steps implements Section {
+  status: String! @field
+}
+
+type Point implements Section @node(locator: EMBEDDED) {
+  id: ID! @field @identifier(preferred: true, derivedSuffix: "L")
+  points: [Point!] @contains(shape: LIST_ITEM)
+}
+
+type List @node(paths: ["lists/*.md"]) {
+  listId: ID @field(sources: ["listId", "key"]) @identifier(preferred: true)
+  steps: Steps @contains(level: H5, heading: "Steps")
+  items: [Item!] @contains(level: H2)
+  appendix: Item @contains(level: H4, heading: "Appendix")
+}
+`
+
+// A note that holds its items directly must index whether or not they, or the
+// note, carry an ID: one failure here stops the whole vault.
+func TestSyncPaths_DerivesIDsForItemsHeldDirectlyByANote(t *testing.T) {
+	const items = "## One\n\ntext\n\n## Two\n\n- id:: ^L-1-I1\n\n## Three\n\n#### Appendix\n"
+	derived := map[string]string{"One": "L-1-I2", "Two": "L-1-I1", "Three": "L-1-I3"}
+	for name, tc := range map[string]struct {
+		content string
+		ids     map[string]string
+		missing int
+	}{
+		"below the note title":                     {"---\nlistId: L-1\n---\n# T\n\n" + items, derived, 0},
+		"without a note title":                     {"---\nlistId: L-1\n---\n" + items, derived, 0},
+		"below several titles":                     {"---\nlistId: L-1\n---\n# T\n\n#### Appendix\n\n# U\n", map[string]string{"Appendix": "L-1-I1"}, 0},
+		"block ID repeated by a nested section":    {"---\nlistId: L-1\n---\n# T\n\n## One\n^same-1\n\n### Part\n^same-1\n", nil, 0},
+		"block ID repeated by a nested item":       {"---\nlistId: L-1\n---\n# T\n\n## One\n\n- a ^same-1\n  - b ^same-1\n", nil, 0},
+		"titled like a list item":                  {"---\nlistId: L-1\n---\n# T\n\n## Item\n\n## Item 1\n\n### Item 2\n", map[string]string{"Item": "L-1-I1", "Item 1": "L-1-I2", "Item 2": "L-1-I2-P1"}, 0},
+		"note ID under its other name":             {"---\nkey: L-1\n---\n# T\n\n## One\n", map[string]string{"One": "L-1-I1"}, 0},
+		"plain section without its required field": {"---\nlistId: L-1\n---\n# T\n\n##### Steps\n\ntext\n", nil, 0},
+		"in a note without IDs":                    {"# T\n\n" + items, map[string]string{"Two": "L-1-I1"}, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writeOntologyTestConfig(t, root)
+			writeOntologySchema(t, root, noteLevelItemSchema)
+			writeOntologyNote(t, root, "lists/a.md", tc.content)
+			store, err := codeanchorsqlite.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+			require.NoError(t, err)
+			defer func() { _ = store.Close() }()
+
+			ctx := context.Background()
+			vault, paths := obsidian.VaultDefinition{Path: root}, []string{"lists/a.md"}
+			require.NoError(t, testkit.NoteMetadataIndexer(t).SyncPaths(ctx, vault, &obsidian.Note{}, store, paths, nil))
+			_, err = syncPathsForTest(ctx, testkit.NoteMetadataIndexer(t), vault, &obsidian.Note{}, store, nil, paths, nil)
+			require.NoError(t, err)
+
+			schema, err := ontoschema.LoadSchema(root)
+			require.NoError(t, err)
+			snapshot, err := LoadDocumentSnapshot(ctx, vault, &obsidian.Note{}, "lists/a.md")
+			require.NoError(t, err)
+			for title, id := range tc.ids {
+				proj, err := ProjectNodeFromSnapshot(snapshot, schema, mustFindEmbeddedNodeByTitle(t, snapshot, schema, title))
+				require.NoError(t, err)
+				require.Equal(t, []string{id}, proj.Fields["id"].Values, title)
+			}
+
+			result, err := buildIndexFromCanonicalSourcesForTest(t, ctx, vault, &obsidian.Note{}, schema, "notes-hash")
+			require.NoError(t, err)
+			missing := 0
+			for _, issue := range result.ValidationIssues {
+				if issue.Code == "missing_required_field" && issue.TypeName == "Item" && issue.FieldName == "id" {
+					missing++
+				}
+			}
+			require.Equal(t, tc.missing, missing)
+		})
+	}
+}
+
+func TestProjection_DerivedIDsSkipAuthoredIDsInAnySpelling(t *testing.T) {
+	root := t.TempDir()
+	writeOntologyTestConfig(t, root)
+	writeOntologySchema(t, root, `
+type Item implements Section @node(locator: EMBEDDED) {
+  itemId: ID! @field @identifier(preferred: true, derivedSuffix: "I")
+}
+type List @node(paths: ["lists/*.md"], propertyCase: SNAKE) {
+  listId: ID @field(source: "list_id") @identifier(preferred: true)
+  items: [Item!] @contains(level: H2)
+}
+`)
+	schema, err := ontoschema.LoadSchema(root)
+	require.NoError(t, err)
+	for _, authored := range []string{"^L-1-I1", "^l-1-i1", "[[L-1-I1]]"} {
+		writeOntologyNote(t, root, "lists/a.md", "---\nlist_id: '[[L-1|List]]'\n---\n# T\n\n## One\n\n## Two\n\n- item_id:: "+authored+"\n")
+		snapshot, err := LoadDocumentSnapshot(context.Background(), obsidian.VaultDefinition{Path: root}, &obsidian.Note{}, "lists/a.md")
+		require.NoError(t, err)
+		proj, err := ProjectNodeFromSnapshot(snapshot, schema, mustFindEmbeddedNodeByTitle(t, snapshot, schema, "One"))
+		require.NoError(t, err)
+		require.Equal(t, []string{"L-1-I2"}, proj.Fields["itemId"].Values, authored)
+	}
+}
+
+// A heading titled "Item" or "Item 1" is named much as a list item is. Once it
+// moves, its old name can belong to something else, so an edit must not follow.
+func TestProjection_MovedItemHeadingIsRefused(t *testing.T) {
+	root := t.TempDir()
+	writeOntologyTestConfig(t, root)
+	writeOntologySchema(t, root, noteLevelItemSchema)
+	schema, err := ontoschema.LoadSchema(root)
+	require.NoError(t, err)
+	load := func(content string) *DocumentSnapshot {
+		writeOntologyNote(t, root, "lists/a.md", content)
+		snapshot, err := LoadDocumentSnapshot(context.Background(), obsidian.VaultDefinition{Path: root}, &obsidian.Note{}, "lists/a.md")
+		require.NoError(t, err)
+		return snapshot
+	}
+	for _, title := range []string{"Item", "Item 1"} {
+		before := load("# T\n\n## " + title + "\n\nFirst\n")
+		ref := mustFindEmbeddedNodeByTitle(t, before, schema, title)
+		_, err = ProjectNodeFromSnapshot(before, schema, ref)
+		require.NoError(t, err)
+		for _, content := range []string{
+			"# T\n\n- urgent\n\n## " + title + "\n",
+			"# T\n\nNew text\n\n## " + title + "\n\nSecond\n",
+		} {
+			_, err = ProjectNodeFromSnapshot(load(content), schema, ref)
+			require.ErrorContains(t, err, "structural fingerprint did not resolve", content)
+		}
+	}
 }
