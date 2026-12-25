@@ -111,3 +111,89 @@ func TestParseStartsNewListAfterHeading(t *testing.T) {
 	require.Empty(t, spans[1].ParentID)
 	require.NoError(t, noteformat.ValidateStructureFacts(Parse("note.md", content), len(content)))
 }
+
+func TestParseKeepsListItemsWithTheirAuthoredParent(t *testing.T) {
+	for _, tc := range []struct {
+		name, content string
+		want          []string // child < parent, in source order
+	}{
+		{"item owns its id field", "# A\n\n## Items\n\n- first id:: ^x\n- second\n",
+			[]string{"A < ", "Items < A", "first id:: < Items", "second < Items"}},
+		{"heading comment in a fence", "- [ ] parent\n  ```\n  # comment\n  ```\n  - [ ] child\n",
+			[]string{"parent < ", "child < parent"}},
+		{"duplicate block ids", "# A\n- a ^x\n  - b\n- c ^x\n\n## D\n^x\n\n- e\n",
+			[]string{"A < ", "a < A", "b < a", "c < A", "D < A", "e < D"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			facts := Parse("note.md", tc.content)
+			require.NoError(t, noteformat.ValidateStructureFacts(facts, len(tc.content)))
+			titles := map[noteformat.OwnerKey]string{}
+			var got []string
+			for _, owner := range facts.Owners[1:] {
+				titles[owner.Key] = owner.Title.Value
+				got = append(got, owner.Title.Value+" < "+titles[owner.Parent])
+			}
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestParseGivesAnIdentifierFieldOneOwner(t *testing.T) {
+	for content, want := range map[string][]string{
+		"## Items\n- first id:: ^x\n":   {"first id:: ^x"},
+		"## Items\n- [ ] id:: ^x\n":     {"id:: ^x"},
+		"## Items\n- id:: ^x\n- text\n": {"Items ^x"},
+		"## Items\nid:: ^x\n- text\n":   {"Items ^x"},
+		// The item takes the first ID on its line and leaves the other.
+		"## Items\n- a ^y id:: ^x\n": {"Items ^x", "a ^y id:: ^y"},
+		// The heading and list parsers must agree on where each code fence ends.
+		"## Items\n\u00a0~~~\n- a id:: ^x\n":                        {"a id:: ^x"},
+		"## Items\n```\n```\u00a0\n- a id:: ^y\n```\n- b id:: ^x\n": {"b id:: ^x"},
+		"---\nd: |\n  ~~~\n---\n~~~\n# code\n- a ^y\n~~~\n- b ^x\n": {"b ^x"},
+		// A checkbox is not part of the text that names the item.
+		"## Items\n- [ ] ^(a|b)$ id:: ^x\n": {"Items ^x"},
+	} {
+		var got []string
+		for _, owner := range Parse("note.md", content).Owners {
+			for _, locator := range owner.Locators {
+				if locator.Kind == noteformat.FragmentTargetBlock {
+					got = append(got, owner.Title.Value+" ^"+locator.Value)
+				}
+			}
+		}
+		require.Equal(t, want, got, content)
+	}
+}
+
+func TestParseKeepsFencedLinesInTheirListItem(t *testing.T) {
+	content := "- parent\n  ```sh\n  # comment\n  ```\n  after\n\n# Next\n"
+	items := ParseMarkdownListSourceSpans("note.md", content)
+	require.Len(t, items, 1)
+	require.Equal(t, strings.TrimSuffix(content, "# Next\n"), items[0].Content)
+}
+
+func TestParseReadsNoMarkersOrFieldsInAnItemsFence(t *testing.T) {
+	content := "- parent #real\n  ```sh\n  # comment\n  #action-item\n  status:: fenced\n  ```\n  status:: open\n"
+	facts := Parse("note.md", content)
+	require.Len(t, facts.Owners, 2)
+	item := facts.Owners[1]
+	require.Len(t, item.Markdown.Markers, 1)
+	require.Equal(t, "#real", item.Markdown.Markers[0].Value)
+	require.Len(t, item.Properties, 1)
+	field := item.Properties[0].ValueRange.Range
+	require.Equal(t, "open", content[field.StartByte:field.EndByte])
+	require.Equal(t, "```sh\n# comment\n#action-item\nstatus:: fenced\n```", item.Markdown.ItemDetail.Value)
+}
+
+func TestParseKeepsHeadingLevelsWhenABlockIDRepeats(t *testing.T) {
+	var levels []int
+	for _, owner := range Parse("note.md", "# A\n^same\n## B\n^same\n### C\n").Owners[1:] {
+		levels = append(levels, owner.Markdown.HeadingLevel)
+	}
+	require.Equal(t, []int{1, 2, 3}, levels)
+}
+
+// Section text has no frontmatter, even when it starts with a horizontal rule.
+func TestSectionInlinePropertiesIgnoresCodeBelowARule(t *testing.T) {
+	require.Empty(t, SectionInlineProperties("---\n```yaml\n---\nstatus:: code\n- owner:: code\n```\n"))
+}

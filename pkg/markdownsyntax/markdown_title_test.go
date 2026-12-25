@@ -16,6 +16,7 @@ func TestMarkdownH1TitleSemanticsMatchLegacyMetadataTitles(t *testing.T) {
 		{name: "single equals excluded", content: "Title\n=\n", first: "", single: ""},
 		{name: "setext H1", content: "Title\n===\n", first: "Title", single: "Title"},
 		{name: "frontmatter and fence excluded", content: "---\ntitle: no\n---\n```md\n# no\n```\n# yes\n", first: "yes", single: "yes"},
+		{name: "body rules are not frontmatter", content: "---\nkind: note\n---\n---\n```yaml\n---\n# Example\n```\n\n# Real\n", first: "Real", single: "Real"},
 		{name: "multiple H1 has no single", content: "# One\n# Two\n", first: "One", single: ""},
 		{name: "inline wikilink", content: "# [[Tech Lead Sync]] 2022-05-12\n", first: "Tech Lead Sync 2022-05-12", single: "Tech Lead Sync 2022-05-12"},
 		{name: "bold wrapper", content: "# **AI in Healthcare Principles**\n", first: "AI in Healthcare Principles", single: "AI in Healthcare Principles"},

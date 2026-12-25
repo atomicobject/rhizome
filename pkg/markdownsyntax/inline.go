@@ -158,6 +158,12 @@ func isInlineLineStart(text string, idx int) bool {
 	}
 }
 
+// IsMetadataKey reports whether key names the field of a `- key:: value`
+// metadata bullet. Unlike a prose field's key, it has no spaces.
+func IsMetadataKey(key string) bool {
+	return !strings.Contains(key, " ") && isValidInlineKey(key)
+}
+
 func isValidInlineKey(key string) bool {
 	runes := []rune(key)
 	if len(runes) == 0 {

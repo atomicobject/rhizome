@@ -89,8 +89,10 @@ func normalizeSourceSpanItemDetail(detail string) string {
 		lines = lines[:len(lines)-1]
 	}
 	filtered := lines[:0]
+	fence := ""
 	for _, line := range lines {
-		if sourceSpanDetailLineIsInlineField(line) {
+		fence, _ = markdownsyntax.FenceDelimiter(line, fence)
+		if fence == "" && sourceSpanDetailLineIsInlineField(line) {
 			continue
 		}
 		filtered = append(filtered, line)
@@ -135,7 +137,7 @@ func sourceSpanDetailLineIsInlineField(line string) bool {
 		return false
 	}
 	key := strings.TrimSpace(trimmed[:idx])
-	if key == "" || strings.Contains(key, " ") || !isInlineKeyLike(key) {
+	if !markdownsyntax.IsMetadataKey(key) {
 		return false
 	}
 	value := strings.TrimSpace(trimmed[idx+2:])

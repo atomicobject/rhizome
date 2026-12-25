@@ -52,6 +52,13 @@ func TestEnumerateMarkdownTargets_SetextLevels(t *testing.T) {
 	}, targets)
 }
 
+func TestEnumerateMarkdownTargets_SetextHeadingPrecedesItsBlockID(t *testing.T) {
+	require.Equal(t, []MarkdownTarget{
+		{Kind: MarkdownTargetHeading, Text: "Title", NormalizedText: "title", Ordinal: 1, Level: 2, Line: 1, StartByte: 0, EndByte: 12},
+		{Kind: MarkdownTargetBlock, Text: "x", NormalizedText: "x", Ordinal: 1, Line: 1, StartByte: 6, EndByte: 8},
+	}, EnumerateMarkdownTargets("Title ^x\n---\n"))
+}
+
 func TestEnumerateMarkdownTargets_SetextDoesNotCrossContainerBoundary(t *testing.T) {
 	tests := map[string]string{
 		"block quote":        "> Quoted paragraph\n---\n",

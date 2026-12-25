@@ -6,14 +6,9 @@ func linkListSourceSpansToSections(spans []*SourceSpan) {
 	if len(spans) == 0 {
 		return
 	}
-	byID := make(map[string]*SourceSpan, len(spans))
 	var sections []*SourceSpan
 	for _, span := range spans {
-		if span == nil {
-			continue
-		}
-		byID[span.ID] = span
-		if span.Shape == Section {
+		if span != nil && span.Shape == Section {
 			sections = append(sections, span)
 		}
 	}
@@ -27,14 +22,6 @@ func linkListSourceSpansToSections(spans []*SourceSpan) {
 		}
 		span.ParentID = parent.ID
 		parent.Children = append(parent.Children, span)
-	}
-	for _, span := range spans {
-		if span == nil || strings.TrimSpace(span.ParentID) == "" {
-			continue
-		}
-		if parent := byID[span.ParentID]; parent != nil && !sourceSpanHasChild(parent, span.ID) {
-			parent.Children = append(parent.Children, span)
-		}
 	}
 }
 
@@ -52,13 +39,4 @@ func nearestContainingSection(sections []*SourceSpan, child ByteRange) *SourceSp
 		}
 	}
 	return best
-}
-
-func sourceSpanHasChild(parent *SourceSpan, childID string) bool {
-	for _, child := range parent.Children {
-		if child != nil && child.ID == childID {
-			return true
-		}
-	}
-	return false
 }
