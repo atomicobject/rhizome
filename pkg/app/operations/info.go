@@ -10,6 +10,7 @@ import (
 
 // FileInfo represents the information about a file
 type FileInfo struct {
+	ContentHash string
 	Frontmatter map[string]interface{}
 	Tags        []string
 }
@@ -43,6 +44,7 @@ func GetFileInfo(vault repoconfig.VaultManager, note obsidian.NoteReader, filePa
 	}
 
 	return &FileInfo{
+		ContentHash: fact.ContentHash,
 		Frontmatter: fact.Frontmatter,
 		Tags:        fact.Tags,
 	}, nil

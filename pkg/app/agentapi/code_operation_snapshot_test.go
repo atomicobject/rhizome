@@ -25,7 +25,7 @@ func TestCodeOperationSchemaContracts(t *testing.T) {
 		"evaluate_batch":           "464fbfe48a6682123f38d9d2d4d06399548131bbc5d8a20cca7d9f2540efd231",
 		"external_references":      "887d63d4f6fd6325adeb52525aa419702123d363d5b9575cc7e004644a975bcd",
 		"file_context":             "a3a07a7add13dd08d8e2bf8171910ad45c44dcc3ee1bc287d66e76cac417e5d6",
-		"files":                    "1ec76e0234e80334e0c97cd77746f54d005d22ec3bd0ffe2814b41bfe802c290",
+		"files":                    "51fee287ade1316e29ee4a054a594fbc751a70e91b78916de2112cfc4a457958",
 		"find_connections":         "8bcfe94cda9453ff1f3c22be745bb56ec58a798d50d55f26753e314a84fb0faa",
 		"generate":                 "22d95f0dea7a7317d313370660c87abb9fe3f64109148c01e982152617328188",
 		"graph_path":               "038bdbec2b7f0795cc1cf71d964d963c217aee3bf3738068d00b4002777799f8",

@@ -246,6 +246,16 @@ Agents normally reach these through the installed skills; they are listed here f
 - `rzm harness status --configured` reports which coding agent `agent.harness` selects, without starting it. The workspace's Agent tab sets the same value.
 - `rzm agent evaluate-batch --check-credentials` reports whether Jev evaluation has a credential, without calling it or printing the key. It prints `{"configured": true|false, "source": ...}`, adds `reason` and an actionable `hint` (such as running `rzm auth login`) when no credential is configured, and always exits 0.
 
+### Check an explicit file read
+
+```sh
+rzm agent files --input Decision.md --input Archive.md --include-frontmatter
+```
+
+If `unmatchedInputIndexes` is `[1]`, the second input, `Archive.md`, had no visible match. It could be excluded or missing. Even when `remaining` is zero, you have no evidence from that file.
+
+Check each note's `metadataStatus` before using tags or frontmatter with its live text. `matches_live` confirms the same source version. `differs_from_live` means the versions disagree. `unverified` means no comparison was possible, and `unavailable` means there was no usable metadata. In code mode, keep these fields from the `rzm.files` payload when selecting results.
+
 ## Diagnostics
 
 `rzm diagnostics perf` summarizes performance. [Operational diagnostics](diagnostics.md) covers slow indexing, runtime failures, and workspace stalls.

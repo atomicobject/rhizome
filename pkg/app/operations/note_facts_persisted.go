@@ -20,7 +20,7 @@ func NewPersistedNoteFacts(facts semdb.DurableNoteFacts) (NoteFacts, error) {
 	set := NoteFacts{byPath: make(map[string]NoteFact, len(facts.MetadataRows))}
 	hasPayload := map[string]bool{}
 	for path, row := range facts.MetadataRows {
-		entry := NoteFact{Format: noteformat.FormatID(row.FormatID)}
+		entry := NoteFact{Format: noteformat.FormatID(row.FormatID), ContentHash: row.ContentHash}
 		if raw, ok := facts.ProjectionPayloads[path]; ok {
 			var payload struct {
 				Frontmatter map[string]any

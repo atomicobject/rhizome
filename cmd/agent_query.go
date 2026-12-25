@@ -15,6 +15,13 @@ func (commandOptions *vaultCommandOptions) newAgentFilesCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "files",
 		Short: "List files and optionally include content as JSON",
+		Long: `List files and optionally include content as JSON.
+
+For plain paths, unmatchedInputIndexes gives zero-based input positions with no
+visible match before paging. A gap does not explain why a source is unavailable.
+Note bodies are live. Only metadataStatus=matches_live verifies that projected
+tags and frontmatter describe those bytes. Check remaining, contentTruncated
+and contentOmittedReason before treating a read as complete.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			payload := map[string]any{}
 			maybeSetString(payload, "sessionId", commandOptions.agentSessionID)

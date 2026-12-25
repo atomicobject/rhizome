@@ -203,7 +203,7 @@ func preservedSpillFields(value any, scan *omissionScan, detail spillDetail) map
 			"count":           scan.count,
 			"sampleTruncated": scan.count > len(items),
 			"items":           items,
-			"note":            "rzm.files withheld or truncated content: an omitted or truncated body is not an empty file, and remaining > 0 means unread files.",
+			"note":            "Check rzm.files for unmatched inputs, unread or clipped bodies and metadata that differs from live content. remaining > 0 means unread files.",
 		}
 	}
 	if len(preserved) == 0 {
@@ -218,10 +218,8 @@ const (
 	maxWalkPathBytes   = 160
 )
 
-// omissionScan counts rzm.files entries whose content was withheld
-// (contentOmittedReason) or truncated (contentTruncated), and rzm.files
-// payloads with unread files (a files array with remaining > 0), keeping
-// a bounded sample. It stops descending at maxWalkDepth.
+// omissionScan samples file entries and batches with incomplete or
+// conflicting evidence. It stops descending at maxWalkDepth.
 type omissionScan struct {
 	items []map[string]any
 	count int
@@ -240,7 +238,13 @@ func (s *omissionScan) walk(value any, at string, depth int) {
 		if truncated, ok := v["contentTruncated"].(bool); ok && truncated {
 			item["contentTruncated"] = true
 		}
+		if v["metadataStatus"] == "differs_from_live" {
+			item["metadataStatus"] = v["metadataStatus"]
+		}
 		if _, isFiles := v["files"].([]any); isFiles {
+			if indexes, ok := v["unmatchedInputIndexes"].([]any); ok && len(indexes) > 0 {
+				item["unmatchedInputIndexes"] = boundedSpillValue(indexes, 120)
+			}
 			if remaining, ok := v["remaining"].(json.Number); ok {
 				if n, err := remaining.Float64(); err == nil && n > 0 {
 					item["remaining"] = remaining
