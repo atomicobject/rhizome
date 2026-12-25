@@ -2,6 +2,7 @@ package noteownership
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -155,6 +156,44 @@ func TestTransitionPlan_DeterministicWithoutProjectionAndCopiesResults(t *testin
 	require.True(t, ok)
 	require.Equal(t, "# current", string(currentSource.Bytes()))
 	require.Zero(t, *calls)
+}
+
+func TestTransitionPlan_ReadsManySourcesAsItReadsOne(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	runtime := transitionRuntime(t)
+	var candidates []Candidate
+	for i := range 40 {
+		candidate := transitionCandidate(t, root, fmt.Sprintf("notes/%02d.md", i), fmt.Sprintf("# Note %d", i), notediscovery.Code, notediscovery.Note, "markdown")
+		if i%7 == 3 {
+			require.NoError(t, os.Remove(candidate.AbsPath.String()))
+		}
+		candidates = append(candidates, candidate)
+	}
+	many := transitionPlan(t, root, runtime, candidates, 90, nil)
+	require.Len(t, many.Transitions(), len(candidates))
+	for i, candidate := range candidates {
+		one := transitionPlan(t, root, runtime, []Candidate{candidate}, 90, nil)
+		require.Equal(t, one.Transitions()[0], many.Transitions()[i])
+		path := paths.NotePath(candidate.Path)
+		wantSource, wantOK := one.Source(path)
+		source, ok := many.Source(path)
+		require.Equal(t, wantOK, ok)
+		require.Equal(t, wantSource, source)
+	}
+}
+
+func TestTransitionPlan_ReportsTheFirstPathThatFails(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	first := transitionCandidate(t, root, "a.md", "# a", notediscovery.Code, notediscovery.Note, "markdown")
+	second := transitionCandidate(t, root, "b.md", "# b", notediscovery.Code, notediscovery.Note, "markdown")
+	require.NoError(t, os.Chtimes(first.AbsPath.String(), time.Unix(-5, 0), time.Unix(-5, 0)))
+	second.AbsPath = first.AbsPath
+	snapshot, err := newSnapshot([]Candidate{first, second})
+	require.NoError(t, err)
+	_, err = BuildTransitionPlan(t.Context(), TransitionInput{VaultPaths: transitionVault(t, root), Snapshot: snapshot, Runtime: transitionRuntime(t), ObservedAt: 91})
+	require.ErrorContains(t, err, "invalid ownership source state")
 }
 
 func transitionPlan(t *testing.T, root string, runtime noteformat.Runtime, candidates []Candidate, observed int64, filesystem filesystem) TransitionPlan {

@@ -3,6 +3,7 @@ package ontology
 import (
 	"context"
 
+	"github.com/atomicobject/rhizome/pkg/fileio"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
@@ -20,11 +21,20 @@ func loadNoteDocsFromStoreByPaths(ctx context.Context, noteMetadata notemeta.Ind
 	if err != nil {
 		return nil, nil, err
 	}
-	docsByPath := make(map[string]*noteDoc, len(sources))
-	for _, source := range sources {
-		doc, err := projectNoteSource(source)
-		if err != nil {
-			return nil, nil, err
+	docs, failures := make([]*noteDoc, len(sources)), make([]error, len(sources))
+	if err := fileio.Each(len(sources), func(i int) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		docs[i], failures[i] = projectNoteSource(sources[i])
+		return nil
+	}); err != nil {
+		return nil, nil, err
+	}
+	docsByPath := make(map[string]*noteDoc, len(docs))
+	for i, doc := range docs {
+		if failures[i] != nil {
+			return nil, nil, failures[i]
 		}
 		docsByPath[doc.Path] = doc
 	}
