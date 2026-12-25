@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	actions "github.com/atomicobject/rhizome/pkg/app/operations"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
@@ -29,12 +32,28 @@ func NodeLinkTool(config Config) func(context.Context, mcp.CallToolRequest) (*mc
 			})
 			return mcp.NewToolResultError(string(encoded)), nil
 		}
-		refs, err := nodeLinkRefsFromArgs(args)
+		inputs, err := nodeLinkInputsFromArgs(args)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
-		if len(refs) == 0 {
+		if len(inputs) == 0 {
 			return mcp.NewToolResultError("provide refs or targets"), nil
+		}
+		reader := resolveNoteReader(config)
+		if ensure == ontology.EnsureLinkTargetApply {
+			reader = &obsidian.Note{}
+		}
+		notes, err := reader.GetNotesList(config.VaultDef)
+		if err != nil {
+			return mcp.NewToolResultError(fmt.Sprintf("node_link: %v", err)), nil
+		}
+		inputs, locators, err := resolveNodeLinkInputs(ctx, config.VaultDef, reader, notes, inputs)
+		if err != nil {
+			return mcp.NewToolResultError(fmt.Sprintf("node_link: %v", err)), nil
+		}
+		refs := make([]ontology.NodeRef, 0, len(inputs))
+		for _, input := range inputs {
+			refs = append(refs, input.ref)
 		}
 		if err := validateNodeLinkRefFormats(refs, config); err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
@@ -43,12 +62,16 @@ func NodeLinkTool(config Config) func(context.Context, mcp.CallToolRequest) (*mc
 		if err != nil {
 			return mcp.NewToolResultError(fmt.Sprintf("node_link: %v", err)), nil
 		}
-		reader := resolveNoteReader(config)
 		if ensure == ontology.EnsureLinkTargetApply {
-			reader = &obsidian.Note{}
 			embedded := make([]ontology.NodeRef, 0, len(refs))
 			for _, ref := range refs {
-				if ref.Kind == ontology.NodeKindEmbedded {
+				// The writer reindexes every note it is given, so one missing note would
+				// fail the batch after the others were edited. Locators reports it instead.
+				// The note list omits ignored notes, so ask for the source itself.
+				if ref.Kind != ontology.NodeKindEmbedded {
+					continue
+				}
+				if _, err := reader.GetModTime(config.VaultDef, ref.NotePath); err == nil {
 					embedded = append(embedded, ref)
 				}
 			}
@@ -66,11 +89,11 @@ func NodeLinkTool(config Config) func(context.Context, mcp.CallToolRequest) (*mc
 		if readEnsure == ontology.EnsureLinkTargetApply {
 			readEnsure = ontology.EnsureLinkTargetNever
 		}
-		result, err := (&ontology.NodeLinkService{
+		resolved, err := ontology.NodeLinkService{
 			VaultDef:   config.VaultDef,
 			NoteReader: reader,
 			Schema:     schema,
-		}).Locators(ctx, ontology.LinkTargetRequest{
+		}.WithNotePaths(notes).Locators(ctx, ontology.LinkTargetRequest{
 			Refs:    refs,
 			Ensure:  readEnsure,
 			Purpose: "node_link",
@@ -78,9 +101,14 @@ func NodeLinkTool(config Config) func(context.Context, mcp.CallToolRequest) (*mc
 		if err != nil {
 			return mcp.NewToolResultError(fmt.Sprintf("node_link: %v", err)), nil
 		}
+		for _, input := range inputs {
+			if locator, ok := resolved[ontology.NodeLocatorKey(input.ref)]; ok {
+				locators[input.key] = locator
+			}
+		}
 		return respondJSON(map[string]any{
 			"ensure":   string(ensure),
-			"locators": result,
+			"locators": locators,
 		}, "marshal node_link result")
 	}
 }
@@ -99,14 +127,79 @@ func parseNodeLinkEnsure(args map[string]any) (ontology.EnsureLinkTargetMode, er
 	}
 }
 
-func nodeLinkRefsFromArgs(args map[string]any) ([]ontology.NodeRef, error) {
-	refs := make([]ontology.NodeRef, 0)
+// nodeLinkInput keeps the locator key a caller asked with beside the ref it
+// names. name holds an authored link's note part; canonical refs leave it empty.
+type nodeLinkInput struct {
+	key  string
+	name string
+	ref  ontology.NodeRef
+}
+
+// resolveNodeLinkInputs points authored names at the note a wikilink would
+// open. A name that fits several notes gets an unresolved locator instead, so
+// no caller can cite or edit a guess. Unmatched names keep their literal path.
+func resolveNodeLinkInputs(ctx context.Context, vaultDef obsidian.VaultDefinition, reader obsidian.NoteReader, notes []string, inputs []nodeLinkInput) ([]nodeLinkInput, map[string]ontology.NodeLocator, error) {
+	names := obsidian.BuildNotePathCache(notes)
+	var aliases *obsidian.NotePathCache
+	resolved := make([]nodeLinkInput, 0, len(inputs))
+	ambiguous := map[string]ontology.NodeLocator{}
+	for _, input := range inputs {
+		if _, exact := names.NotePaths[input.name]; exact || input.name == "" {
+			resolved = append(resolved, input)
+			continue
+		}
+		candidates := names.ResolveNoteCandidates(input.name)
+		if folder := path.Dir(input.name); folder != "." {
+			// A wikilink falls back to the same filename in another folder. A mistyped
+			// path must not cite or edit that note.
+			candidates = slices.DeleteFunc(candidates, func(candidate obsidian.ResolvedNoteTarget) bool {
+				return paths.LinkKey(path.Dir(candidate.Path)) != paths.LinkKey(folder)
+			})
+		} else if len(candidates) == 0 {
+			// Aliases need every note's frontmatter, so only an unmatched name pays for them.
+			if aliases == nil {
+				var err error
+				if aliases, err = actions.NoteLinkCache(ctx, vaultDef, reader, notes); err != nil {
+					return nil, nil, err
+				}
+			}
+			candidates = aliases.ResolveNoteCandidates(input.name)
+		}
+		if len(candidates) > 1 {
+			fits := make([]string, 0, len(candidates))
+			for _, candidate := range candidates {
+				fits = append(fits, candidate.Path)
+			}
+			ambiguous[input.key] = ontology.NodeLocator{
+				Ref:           input.ref,
+				Kind:          input.ref.Kind,
+				SourceLocator: input.key,
+				Status:        ontology.NodeLocatorUnresolved,
+				Diagnostics: []ontology.NodeLinkDiagnostic{{
+					Code:     "note_ambiguous",
+					NotePath: input.ref.NotePath,
+					Ref:      input.ref,
+					Message:  fmt.Sprintf("%q fits %d notes; use a full path: %s", input.name, len(fits), strings.Join(fits, ", ")),
+				}},
+			}
+			continue
+		}
+		if len(candidates) == 1 {
+			input.ref.NotePath = candidates[0].Path
+		}
+		resolved = append(resolved, input)
+	}
+	return resolved, ambiguous, nil
+}
+
+func nodeLinkInputsFromArgs(args map[string]any) ([]nodeLinkInput, error) {
+	inputs := make([]nodeLinkInput, 0)
 	if rawRefs, ok := args["refs"]; ok {
 		parsed, err := parseNodeLinkRefValues(rawRefs)
 		if err != nil {
 			return nil, err
 		}
-		refs = append(refs, parsed...)
+		inputs = append(inputs, parsed...)
 	}
 	if rawTargets, ok := args["targets"]; ok {
 		targets, err := stringArrayArgValue(rawTargets, "targets")
@@ -114,22 +207,41 @@ func nodeLinkRefsFromArgs(args map[string]any) ([]ontology.NodeRef, error) {
 			return nil, err
 		}
 		for _, target := range targets {
-			ref, err := nodeRefFromLinkTarget(target)
+			input, err := nodeLinkInputFromTarget(target)
 			if err != nil {
 				return nil, err
 			}
-			refs = append(refs, ref)
+			inputs = append(inputs, input)
 		}
 	}
-	return refs, nil
+	separateNodeLinkKeys(inputs)
+	return inputs, nil
 }
 
-func parseNodeLinkRefValues(raw any) ([]ontology.NodeRef, error) {
+// separateNodeLinkKeys keeps a bare name from sharing a locator key with a path.
+// "Dup" and "Dup.md" can name different notes, so when a batch asks for both,
+// the bare name's locator is filed under the name as written.
+func separateNodeLinkKeys(inputs []nodeLinkInput) {
+	isBare := func(input nodeLinkInput) bool { return input.name != "" && input.name != input.ref.NotePath }
+	pathKeys := map[string]bool{}
+	for _, input := range inputs {
+		if !isBare(input) {
+			pathKeys[input.key] = true
+		}
+	}
+	for i, input := range inputs {
+		if isBare(input) && pathKeys[input.key] {
+			inputs[i].key = input.name + strings.TrimPrefix(input.key, input.ref.NotePath)
+		}
+	}
+}
+
+func parseNodeLinkRefValues(raw any) ([]nodeLinkInput, error) {
 	items, ok := raw.([]any)
 	if !ok {
 		return nil, fmt.Errorf("refs must be an array of NodeRef objects or JSON strings")
 	}
-	refs := make([]ontology.NodeRef, 0, len(items))
+	inputs := make([]nodeLinkInput, 0, len(items))
 	for _, item := range items {
 		var ref ontology.NodeRef
 		switch v := item.(type) {
@@ -148,11 +260,12 @@ func parseNodeLinkRefValues(raw any) ([]ontology.NodeRef, error) {
 					return nil, err
 				}
 			} else {
-				parsed, err := nodeRefFromLinkTarget(input)
+				parsed, err := nodeLinkInputFromTarget(input)
 				if err != nil {
 					return nil, err
 				}
-				ref = parsed
+				inputs = append(inputs, parsed)
+				continue
 			}
 		default:
 			return nil, fmt.Errorf("refs entries must be NodeRef objects or strings")
@@ -160,9 +273,9 @@ func parseNodeLinkRefValues(raw any) ([]ontology.NodeRef, error) {
 		if ref.IsZero() {
 			return nil, fmt.Errorf("refs entries require notePath")
 		}
-		refs = append(refs, ref)
+		inputs = append(inputs, nodeLinkInput{key: ontology.NodeLocatorKey(ref), ref: ref})
 	}
-	return refs, nil
+	return inputs, nil
 }
 
 func stringArrayArgValue(raw any, name string) ([]string, error) {
@@ -183,38 +296,30 @@ func stringArrayArgValue(raw any, name string) ([]string, error) {
 	return out, nil
 }
 
-func nodeRefFromLinkTarget(input string) (ontology.NodeRef, error) {
+func nodeLinkInputFromTarget(input string) (nodeLinkInput, error) {
 	target := unwrapNodeLinkTarget(input)
 	if target == "" {
-		return ontology.NodeRef{}, fmt.Errorf("empty link target")
+		return nodeLinkInput{}, fmt.Errorf("empty link target")
 	}
 	notePath, fragment := splitNodeLinkTarget(target)
 	if strings.TrimSpace(notePath) == "" {
-		return ontology.NodeRef{}, fmt.Errorf("target %q is missing a note path", input)
+		return nodeLinkInput{}, fmt.Errorf("target %q is missing a note path", input)
 	}
-	normalized, err := normalizeMarkdownNodeLinkTargetCompat(notePath)
+	name, err := paths.CleanNotePath(notePath)
 	if err != nil {
-		return ontology.NodeRef{}, fmt.Errorf("target %q has an invalid note path: %w", input, err)
+		return nodeLinkInput{}, fmt.Errorf("target %q has an invalid note path: %w", input, err)
 	}
-	ref := ontology.NodeRef{NotePath: normalized, Kind: ontology.NodeKindNote}
+	// A target without an extension names a Markdown note until it matches another format.
+	normalized := name
+	if filepath.Ext(name.String()) == "" {
+		normalized = paths.EnsureNoteExtension(name.String(), ".md")
+	}
+	ref := ontology.NodeRef{NotePath: normalized.String(), Kind: ontology.NodeKindNote}
 	if fragment != "" {
 		ref.Fragment = strings.TrimPrefix(fragment, "#")
 		ref.Kind = ontology.NodeKindEmbedded
 	}
-	return ref, nil
-}
-
-// normalizeMarkdownNodeLinkTargetCompat preserves the legacy target grammar
-// for node_link strings. Generic NodeRef inputs keep their authored paths.
-func normalizeMarkdownNodeLinkTargetCompat(path string) (string, error) {
-	normalized, err := paths.CleanNotePath(path)
-	if err != nil {
-		return "", err
-	}
-	if filepath.Ext(normalized.String()) == "" {
-		normalized = paths.EnsureNoteExtension(normalized.String(), ".md")
-	}
-	return normalized.String(), nil
+	return nodeLinkInput{key: ontology.NodeLocatorKey(ref), name: name.String(), ref: ref}, nil
 }
 
 func validateNodeLinkRefFormats(refs []ontology.NodeRef, config Config) error {

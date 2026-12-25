@@ -1,7 +1,7 @@
 ---
 summary: "Design constraints, responsiveness/async-init rules, and review checklist for MCP handlers, catalog dispatch, and per-call live capability snapshots."
 reference-kind: guide
-last-verified: 2026-12-24
+last-verified: 2026-12-25
 code-paths:
   - pkg/app/mcp
   - pkg/app/agentapi
@@ -68,6 +68,7 @@ Persistent MCP and code-mode invokers also record request preparation and forwar
 - **Result materialization is selection-driven I/O.** Semantic-query uses a request-scoped synchronized read-through cache and at most eight I/O workers for already-selected bodies/previews. Physical-read diagnostics count cache misses, not consumers; do not prefetch unselected candidates or derive worker count from CPU count.
 - **Minimal, high-signal options.** The tool surface is intentionally pared down vs CLI flags: sensible defaults over knobs. Adding an option to a handler requires justifying it against this bias.
 - **Catalog dispatch, handler-owned readiness.** `pkg/app/agentapi/catalog.go` is the authoritative tool inventory and shared-handler factory. `CapabilitiesTool` consumes its projection through `Config.ToolInventory`. `pkg/app/oneshotruntime` holds one-shot build/await/access plans and executable-front exhaustiveness outside the catalog. Readiness is deliberately absent from descriptors; handlers choose their phase-specific wait/degrade behavior.
+- **`rzm mcp serve --read-write` supplies the link-target writer.** `cmd/mcp.go` binds `Config.ApplyLinkTargets` to the same coordinator as `rzm graph file-context`, so `node_link` with `ensure=apply` edits the note and converges its index rows. A read-only connection never receives the writer. `file_context` on this server uses bounded indexed reads and still refuses apply.
 - **Mutation waits preserve request cancellation.** Shared direct note mutation handlers pass the request context through to the CLI writer lease; disconnecting or canceling a request must stop a pending lock wait without editing files.
 - **Background indexing belongs to the vault runtime.** Election on `.rhizome/runtime.lock` and the index lock (`pkg/vault/indexlock`, `.rhizome/index.lock`) prevent concurrent indexing across processes; only the runtime that won election runs the indexing lane ([[vault-runtime]]). Tool handlers must not spawn their own indexing; one-shot MCP commands only ensure a runtime exists.
 
