@@ -19,8 +19,7 @@ func (e *executor) rootEmbeddedNodes(ctx context.Context, typeName string, args 
 		if err := e.validateInterfaceRootConstraints(ctx, typeName, args); err != nil {
 			return rootPage[*sectionRecord]{}, err
 		}
-	}
-	if err := e.validateLinkRootFilters(ctx, typeName, args["filters"]); err != nil {
+	} else if err := e.validateRootFilters(ctx, typeName, args["filters"]); err != nil {
 		return rootPage[*sectionRecord]{}, err
 	}
 	semanticArgs := semanticArgList(args["semantic"])

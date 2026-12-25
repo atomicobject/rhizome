@@ -191,3 +191,77 @@ func TestPlannerRetainsResidualStringOperators(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, readmodel.FieldOpEq, equality.Predicate.Op)
 }
+
+func TestPlannerRejectsMalformedTypedRangeBounds(t *testing.T) {
+	noteType := &ontoschema.NoteType{
+		Name: "Task",
+		Fields: []*ontoschema.Field{
+			{Name: "due", Kind: ontoschema.FieldKindScalar, TypeName: "Date", Source: "due", SourceKind: ontoschema.FieldSourceFrontmatter},
+			{Name: "at", Kind: ontoschema.FieldKindScalar, TypeName: "DateTime", Source: "at", SourceKind: ontoschema.FieldSourceFrontmatter},
+			{Name: "rank", Kind: ontoschema.FieldKindScalar, TypeName: "Int", Source: "rank", SourceKind: ontoschema.FieldSourceFrontmatter},
+			{Name: "score", Kind: ontoschema.FieldKindScalar, TypeName: "Float", Source: "score", SourceKind: ontoschema.FieldSourceFrontmatter},
+			{Name: "ready", Kind: ontoschema.FieldKindScalar, TypeName: "Boolean", Source: "ready", SourceKind: ontoschema.FieldSourceFrontmatter},
+			{Name: "label", Kind: ontoschema.FieldKindScalar, TypeName: "String", Source: "label", SourceKind: ontoschema.FieldSourceFrontmatter},
+		},
+	}
+	noteType.ByName = map[string]*ontoschema.Field{}
+	for _, field := range noteType.Fields {
+		noteType.ByName[field.Name] = field
+	}
+	schema := &ontoschema.Schema{Types: map[string]*ontoschema.NoteType{"Task": noteType}}
+
+	for _, resolver := range []Resolver{SchemaResolver{NoteType: noteType}, ViewResolver{NoteType: noteType}} {
+		planner := Planner{Schema: schema, Resolver: resolver}
+		for _, tc := range []struct {
+			field, value, want string
+		}{
+			{"due", "next week", `valid Date bound`},
+			{"due", "2025-02-30", `valid Date bound`},
+			{"due", "", `valid Date bound`},
+			{"due", "2026-03-20T00:00:00Z", `valid Date bound`},
+			{"at", "next week", `valid DateTime bound`},
+			{"at", "2026-03", `valid DateTime bound`},
+			{"at", "2025-02-30T10:00:00Z", `valid DateTime bound`},
+			{"rank", "lots", `valid Int bound`},
+			{"rank", "1.5", `valid Int bound`},
+			{"rank", "+Inf", `valid Int bound`},
+			{"rank", "9223372036854775808", `valid Int bound`},
+			{"rank", "", `valid Int bound`},
+			{"score", "lots", `valid Float bound`},
+			{"score", "NaN", `valid Float bound`},
+			{"score", "", `valid Float bound`},
+			{"ready", "maybe", `valid Boolean bound`},
+		} {
+			for _, op := range []string{"gt", "gte", "lt", "lte"} {
+				filter := FilterInput{Field: tc.field, Op: op, Value: tc.value}
+				err := FilterRangeError(filter, resolver)
+				require.ErrorContains(t, err, tc.want, "%s %s %q", tc.field, op, tc.value)
+				result, ok := planner.BuildPredicate(context.Background(), filter)
+				require.False(t, ok, "must not push lexical fallback for %s %s %q", tc.field, op, tc.value)
+				require.Len(t, result.Warnings, 1)
+				require.Equal(t, "invalid_range_bound", result.Warnings[0].Code)
+			}
+		}
+
+		// Valid typed range bounds, Float +/-Inf, text ordering, and raw equality remain allowed.
+		for _, filter := range []FilterInput{
+			{Field: "due", Op: "lte", Value: "2026-03-20"},
+			{Field: "due", Op: "gte", Value: "2026/03/20"},
+			{Field: "at", Op: "gt", Value: "2026-06-01T06:00:00Z"},
+			{Field: "at", Op: "lte", Value: "2026-06-01 06:00"},
+			{Field: "at", Op: "gte", Value: "2026-06-01"},
+			{Field: "rank", Op: "lte", Value: "5"},
+			{Field: "score", Op: "lt", Value: "+Inf"},
+			{Field: "score", Op: "gt", Value: "-Inf"},
+			{Field: "label", Op: "lt", Value: "2"},
+			{Field: "due", Op: "eq", Value: "2025-02-30"},
+			{Field: "rank", Op: "eq", Value: "lots"},
+		} {
+			require.NoError(t, FilterRangeError(filter, resolver), "%+v", filter)
+		}
+	}
+
+	viewResolver := ViewResolver{NoteType: noteType}
+	require.ErrorContains(t, FilterRangeError(FilterInput{Field: "frontmatter.due", Op: "lte", Value: "next week"}, viewResolver), "valid Date bound")
+	require.NoError(t, FilterRangeError(FilterInput{Field: "frontmatter.undeclared", Op: "lte", Value: "next week"}, viewResolver))
+}

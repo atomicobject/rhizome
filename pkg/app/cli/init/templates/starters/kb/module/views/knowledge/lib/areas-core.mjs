@@ -128,7 +128,7 @@ export function outlineCalls(areas, { bucket = 'MONTH', product = '' } = {}) {
     groupCountsCall('periods', scoped([AREA, { field: 'createdTime', bucket }])),
     groupCountsCall('riskStatus', scoped([AREA, { field: 'status' }]), { filters: [{ field: 'kind', op: 'eq', value: 'risk' }] }),
   ];
-  sinceStamps(areas).forEach((at, i) => calls.push(groupCountsCall(`since${i}`, scoped([AREA]), { filters: [{ field: 'createdTime', op: 'gt', value: at }], distinct: { field: 'provenanceSource' } })));
+  sinceStamps(areas).forEach((at, i) => calls.push(groupCountsCall(`since${i}`, scoped([AREA]), { filters: [{ field: 'createdTime', op: 'gt', value: new Date(at).toISOString() }], distinct: { field: 'provenanceSource' } })));
   return calls;
 }
 
