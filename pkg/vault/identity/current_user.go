@@ -42,6 +42,9 @@ func ReadCurrentUser(vaultRoot string) (CurrentUser, bool, error) {
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return CurrentUser{}, true, fmt.Errorf("read current user: %w", err)
 	}
+	if cfg == (CurrentUser{}) {
+		return CurrentUser{}, false, nil // nothing set, as when the file is missing
+	}
 	cfg.Ref = strings.TrimSpace(cfg.Ref)
 	if cfg.Version == 0 {
 		cfg.Version = currentUserVersion

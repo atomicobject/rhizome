@@ -53,3 +53,12 @@ func TestPolicyCapturesOneDeclarationAndRetainsLoadFailures(t *testing.T) {
 	require.Contains(t, failed.ReadOnlyReason("any.md"), "invalid source ownership")
 	require.NoError(t, Check(root, []string{"owned/a.md"}))
 }
+
+func TestEmptyOwnershipDeclarationActsAsMissing(t *testing.T) {
+	for _, input := range []string{"", "# none yet\n", "---\n# none yet\n"} {
+		root := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0755))
+		require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "source-ownership.yml"), []byte(input), 0644))
+		require.NoError(t, Check(root, []string{"note.md"}), "%q", input)
+	}
+}

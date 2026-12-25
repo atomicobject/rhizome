@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,7 +85,7 @@ func FindLocalConfigForDelegation(startDir string) (string, *LocalConfig, error)
 				Rhizome LocalRhizomeConfig `yaml:"rhizome,omitempty"`
 			}
 			decoder := yaml.NewDecoder(bytes.NewReader(data))
-			if err := decoder.Decode(&selection); err != nil {
+			if err := decoder.Decode(&selection); err != nil && !errors.Is(err, io.EOF) {
 				return "", nil, err
 			}
 			if err := ensureSingleYAMLDocument(decoder); err != nil {

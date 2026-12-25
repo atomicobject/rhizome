@@ -122,7 +122,7 @@ func saveLocalConfig(dir string, cfg LocalConfig) error {
 	// authored after load survive the save.
 	cfg.sourceYAML = nil
 	if data, err := fileio.ReadFile(rhizomeConfigPath(dir)); err == nil {
-		cfg.sourceYAML, err = parseYAMLDocument(data)
+		cfg.sourceYAML, err = ParseYAMLDocument(data)
 		if err != nil {
 			return err
 		}
@@ -166,7 +166,7 @@ func LoadLocalWorkflowConfig(dir string) (LocalWorkflowConfig, bool, error) {
 		return LocalWorkflowConfig{}, true, err
 	}
 	cfg.Warnings = warnings
-	cfg.sourceYAML, err = parseYAMLDocument(data)
+	cfg.sourceYAML, err = ParseYAMLDocument(data)
 	if err != nil {
 		return LocalWorkflowConfig{}, true, err
 	}
@@ -240,7 +240,7 @@ func SaveLocalWorkflowConfig(dir string, cfg LocalWorkflowConfig) error {
 	// Merge into the current file, as SaveLocalConfig does.
 	cfg.sourceYAML = nil
 	if data, err := fileio.ReadFile(path); err == nil {
-		cfg.sourceYAML, err = parseYAMLDocument(data)
+		cfg.sourceYAML, err = ParseYAMLDocument(data)
 		if err != nil {
 			return err
 		}
