@@ -17,14 +17,14 @@ interface Note { score: Float }
 type Project @node(paths: ["projects/*.md"]) { title: String! }
 type Report @node(paths: ["reports/*.md"]) { title: String headline: String @display(role: TITLE) }
 type Person implements Note & Rated @node(paths: ["people/*.md"]) { score: Float boss: Person @link friends: [Person!] @link }
-type Level @node(paths: ["levels/*.md"]) { score: Int! }
+type Level @node(paths: ["levels/*.md"]) { score: Int! title: Int @field(source: "rank") }
 type Todo implements Section @node(locator: EMBEDDED) @source(shape: CHECKBOX_ITEM, marker: "#todo", paths: ["people/*.md"]) { who: Person @link }
 `, map[string]string{
 		"projects/x.md": "# Bo\n",
 		"projects/y.md": "---\ntitle: Al\n---\n# Heading\n",
 		"projects/z.md": "No heading.\n",
 		"reports/r.md":  "---\ntitle: Written\nheadline: Shown\n---\n# Heading\n",
-		"levels/one.md": "---\nscore: 3\n---\n# One\n",
+		"levels/one.md": "---\nscore: 3\nrank: 15\n---\n# One\n",
 		"people/ada.md": "---\nscore: 7.5\n---\n# Ada\n",
 		"people/bea.md": `---
 boss: "[Ada](ada.md)"
@@ -45,6 +45,7 @@ friends: ["[Ada](../people/ada.md)", "[Cy](<cy d.md>)", "[Gone](gone.md)", "[Web
 		{"title sort", `{ project(sort: [{field: "title", direction: desc}]) { title } }`, `{"project":[{"title":"z"},{"title":"Bo"},{"title":"Al"}]}`},
 		{"title groups", `{ groupCounts(type: "Project", by: [{field: "title"}]) { groups { values } } }`, `{"groupCounts":{"groups":[{"values":[["Al"]]},{"values":[["Bo"]]},{"values":[["z"]]}]}}`},
 		{"title from the display role", `{ report(filters: [{field: "title", value: "Shown"}]) { title } }`, `{"report":[{"title":"Shown"}]}`},
+		{"a title that is a number keeps its value", `{ level(filters: [{field: "title", op: gt, value: "10"}]) { path } }`, `{"level":[{"path":"levels/one.md"}]}`},
 		{"score", `{ person(filters: [{field: "score", op: gt, value: "7"}]) { score } }`, `{"person":[{"score":7.5}]}`},
 		{"whole score", `{ level { score } }`, `{"level":[{"score":3}]}`},
 		{"score through an interface", `{ note(path: "people/ada.md") { ... on Rated { score } } }`, `{"note":{"score":7.5}}`},

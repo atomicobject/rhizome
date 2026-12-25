@@ -17,11 +17,11 @@ func TestLinkDependencyKeyFindsEveryNoteThatChangesTheTarget(t *testing.T) {
 	random := rand.New(rand.NewPCG(1, 2))
 	pick := func(values ...string) string { return values[random.IntN(len(values))] }
 	notePath := func() string {
-		return pick("", "p/", "q/", "p/q/", "P/") + pick("a", "A", "b", "a b", "v1.2", "a.html", "C#", "C #1") + pick(".md", ".md", ".html", ".htm")
+		return pick("", "p/", "q/", "p/q/", "P/") + pick("a", "A", "b", "a b", "v1.2", "a.html", "C#", "C #1", "#1", "a.md#2") + pick(".md", ".md", ".html", ".htm")
 	}
 	changed := 0
-	for range 20000 {
-		target := pick("", "./", "../", "/", "p/", "q/", "../p/", "p/q/", `p\`) + pick("a", "A", "b", "a%20b", "v1.2", "a.html", "nick", "C%23", "C%20%231") + pick("", ".md", ".html", ".htm", "#Role")
+	for range 60000 {
+		target := pick("", "./", "../", "/", "p/", "q/", "../p/", "p/q/", `p\`) + pick("a", "A", "b", "a%20b", "v1.2", "a.html", "nick", "C%23", "C%20%231", "%231", "a.md%232", "x/y%23z") + pick("", ".md", ".html", ".htm", "#Role")
 		raw := "[Ada](" + target + pick("", ` "Ada"`) + ")"
 		from := pick("n.md", "p/n.md", "p/q/n.md")
 		before := []string{from}
@@ -36,7 +36,7 @@ func TestLinkDependencyKeyFindsEveryNoteThatChangesTheTarget(t *testing.T) {
 		}
 		aliases := map[string][]string{}
 		if random.IntN(3) == 0 {
-			aliases[added] = []string{pick("nick", "Nick", "a b")}
+			aliases[added] = []string{pick("nick", "Nick", "a b", "C#", "#1", "x/y#z")}
 		}
 		old, oldOK := ResolveLinkValue(obsidian.BuildNotePathCacheWithAliases(before, nil), raw, from)
 		now, nowOK := ResolveLinkValue(obsidian.BuildNotePathCacheWithAliases(append(before, added), aliases), raw, from)

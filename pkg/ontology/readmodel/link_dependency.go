@@ -28,19 +28,39 @@ func LinkDependencyKey(value string) string {
 	return strings.TrimSuffix(paths.LinkKey(strings.TrimSpace(value)), ".md")
 }
 
+// NoteDependencyKeys returns the keys of every link that could name notePath.
+func NoteDependencyKeys(notePath string) []string {
+	extension := path.Ext(notePath)
+	return []string{
+		LinkDependencyKey(notePath),
+		LinkDependencyKey(strings.TrimSuffix(notePath, extension)),
+		LinkDependencyKey(strings.TrimSuffix(path.Base(notePath), extension)),
+		fileNameDependencyKey(notePath),
+	}
+}
+
+// AliasDependencyKeys returns the keys of every link that could name a note's
+// alias.
+func AliasDependencyKeys(alias string) []string {
+	return []string{LinkDependencyKey(alias), fileNameDependencyKey(alias)}
+}
+
 // markdownLinkDependencyKey is the file name alone. A Markdown target can match
 // beside its note, at the vault root or by path suffix, and every note it can
 // match has that name.
 func markdownLinkDependencyKey(target string) string {
 	name, _ := markdownsyntax.SplitMarkdownTarget(target)
-	if name = strings.TrimSpace(name); name == "" {
+	return fileNameDependencyKey(name)
+}
+
+// fileNameDependencyKey keeps a "#", which a file name can hold.
+func fileNameDependencyKey(notePath string) string {
+	if notePath = strings.TrimSpace(notePath); notePath == "" {
 		return ""
 	}
-	name = path.Base(paths.LinkKey(strings.ReplaceAll(name, "\\", "/")))
+	name := path.Base(paths.LinkKey(strings.ReplaceAll(notePath, "\\", "/")))
 	if ext := path.Ext(name); obsidian.IsDefaultNoteExtension(ext) {
 		name = strings.TrimSuffix(name, ext)
 	}
-	// A note's own key ends at the first "#", also when its file name has one.
-	name, _, _ = strings.Cut(name, "#")
-	return strings.TrimSpace(name)
+	return name
 }

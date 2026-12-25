@@ -179,9 +179,10 @@ func IntelOntologyNodeFieldValuesForProjection(schema *ontoschema.Schema, projec
 // ReadsNoteTitle reports whether a note's declared field answers with the title
 // shown for the note, which can come from its heading. The built-in title hides
 // a declared one, so filters and sorts must read what is shown. An identifier
-// stays the authored value.
+// or a value that is not text stays the authored value.
 func ReadsNoteTitle(field *ontoschema.Field) bool {
-	return field != nil && field.Name == "title" && field.Kind == ontoschema.FieldKindScalar && !field.List && !field.IsIdentifier
+	return field != nil && field.Name == "title" && field.Kind == ontoschema.FieldKindScalar && !field.List && !field.IsIdentifier &&
+		ontoschema.ScalarKindForType(field.TypeName) == ontoschema.ScalarKindString
 }
 
 func IntelOntologyNodeFieldReadModelForProjection(schema *ontoschema.Schema, projection *NodeProjection, node readmodel.NodeRow, now int64, opts BuildIntelOntologyNodeReadModelOptions) ([]readmodel.FieldValueRow, []readmodel.LinkDependencyRow) {

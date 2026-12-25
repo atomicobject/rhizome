@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"path"
 	"slices"
 	"strings"
 
@@ -105,7 +104,7 @@ func ontologyLinkDependentsForMetadataDeltaTx(ctx context.Context, tx *sql.Tx, d
 		if !survivedInPlace || !slices.Equal(oldSet, newSet) {
 			targets = append(targets, p)
 			for _, a := range newSet {
-				extraKeys = append(extraKeys, readmodel.LinkDependencyKey(a))
+				extraKeys = append(extraKeys, readmodel.AliasDependencyKeys(a)...)
 			}
 		}
 	}
@@ -119,10 +118,10 @@ func ontologyLinkDependentsForMetadataDeltaTx(ctx context.Context, tx *sql.Tx, d
 	}
 	keys := make([]string, 0, 3*len(targets)+len(aliases)+len(extraKeys))
 	for _, target := range targets {
-		keys = append(keys, readmodel.LinkDependencyKey(target), readmodel.LinkDependencyKey(strings.TrimSuffix(target, path.Ext(target))), readmodel.LinkDependencyKey(strings.TrimSuffix(path.Base(target), path.Ext(target))))
+		keys = append(keys, readmodel.NoteDependencyKeys(target)...)
 	}
 	for _, alias := range aliases {
-		keys = append(keys, readmodel.LinkDependencyKey(alias.ValueText))
+		keys = append(keys, readmodel.AliasDependencyKeys(alias.ValueText)...)
 	}
 	keys = append(keys, extraKeys...)
 	return ontologyNodeLinkDependencySources(ctx, tx, targets, keys)
@@ -141,10 +140,10 @@ func ontologyLinkDependentsBeforeTargetsChangeTx(ctx context.Context, tx *sql.Tx
 	}
 	keys := make([]string, 0, 3*len(targets)+len(aliases))
 	for _, target := range targets {
-		keys = append(keys, readmodel.LinkDependencyKey(target), readmodel.LinkDependencyKey(strings.TrimSuffix(target, path.Ext(target))), readmodel.LinkDependencyKey(strings.TrimSuffix(path.Base(target), path.Ext(target))))
+		keys = append(keys, readmodel.NoteDependencyKeys(target)...)
 	}
 	for _, alias := range aliases {
-		keys = append(keys, readmodel.LinkDependencyKey(alias.ValueText))
+		keys = append(keys, readmodel.AliasDependencyKeys(alias.ValueText)...)
 	}
 	return ontologyNodeLinkDependencySources(ctx, tx, targets, keys)
 }

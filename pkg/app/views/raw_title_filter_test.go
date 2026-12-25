@@ -2,6 +2,7 @@ package views
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
@@ -12,37 +13,37 @@ import (
 // with title.
 func TestViewSeparatesWrittenTitleFromShownTitle(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	for path, content := range map[string]string{
-		".rhizome/ontology/schema.graphql": `type Report @node(paths: ["reports/*.md"]) { title: String headline: String @display(role: TITLE) }`,
-		"reports/b.md":                     "---\ntitle: Written B\nheadline: Shown A\n---\n",
-		"reports/a.md":                     "---\ntitle: Written A\nheadline: Shown B\n---\n",
-	} {
-		writeSourceFixture(t, root, path, content)
-	}
-	service, _ := indexTypeViewsFixture(t, root)
 	for _, test := range []struct {
-		field, value string
-		want         []string
+		name, field, line string
+		keys              []string
 	}{
-		{"frontmatter.title", "Written B", []string{"Shown A"}},
-		{"frontmatter.title", "Shown A", []string{}},
-		{"title", "Shown A", []string{"Shown A"}},
+		{"frontmatter", `title: String`, "title: %s\n---\n", []string{"frontmatter.title", "frontmatter.Title"}},
+		{"renamed", `title: String @field(source: "displayTitle")`, "displayTitle: %s\n---\n", []string{"frontmatter.displayTitle", "frontmatter.displaytitle", "frontmatter.title"}},
+		{"inline", `title: String @field(sourceKind: INLINE)`, "---\ntitle:: %s\n", []string{"inline.title"}},
+		{"nested", `title: String @field(path: "meta.title")`, "meta:\n  title: %s\n---\n", []string{"frontmatter.title"}},
 	} {
-		response, err := service.Execute(context.Background(), viewconfig.GeneratedTypeID("Report"), ExecuteRequest{
-			Filters: []viewconfig.FilterSpec{{Field: test.field, Op: "eq", Value: test.value}},
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			writeSourceFixture(t, root, ".rhizome/ontology/schema.graphql", `type Report @node(paths: ["reports/*.md"]) { `+test.field+` headline: String @display(role: TITLE) }`)
+			writeSourceFixture(t, root, "reports/a.md", "---\nheadline: Shown B\n"+fmt.Sprintf(test.line, "Written A"))
+			writeSourceFixture(t, root, "reports/b.md", "---\nheadline: Shown A\n"+fmt.Sprintf(test.line, "Written B"))
+			service, _ := indexTypeViewsFixture(t, root)
+			titles := func(request ExecuteRequest) []string {
+				response, err := service.Execute(context.Background(), viewconfig.GeneratedTypeID("Report"), request)
+				require.NoError(t, err)
+				return rowTitles(response.Rows)
+			}
+			filter := func(field, value string) []string {
+				return titles(ExecuteRequest{Filters: []viewconfig.FilterSpec{{Field: field, Op: "eq", Value: value}}})
+			}
+			for _, key := range test.keys {
+				require.Equal(t, []string{"Shown A"}, filter(key, "Written B"), key)
+				require.Empty(t, filter(key, "Shown A"), key)
+				require.Equal(t, []string{"Shown B", "Shown A"}, titles(ExecuteRequest{Sort: []viewconfig.SortSpec{{Field: key}}}), key)
+			}
+			require.Equal(t, []string{"Shown A"}, filter("title", "Shown A"))
+			require.Equal(t, []string{"Shown A", "Shown B"}, titles(ExecuteRequest{Sort: []viewconfig.SortSpec{{Field: "title"}}}))
 		})
-		require.NoError(t, err)
-		require.Equal(t, test.want, rowTitles(response.Rows), "%s = %s", test.field, test.value)
-	}
-	for field, want := range map[string][]string{
-		"frontmatter.title": {"Shown B", "Shown A"},
-		"title":             {"Shown A", "Shown B"},
-	} {
-		response, err := service.Execute(context.Background(), viewconfig.GeneratedTypeID("Report"), ExecuteRequest{
-			Sort: []viewconfig.SortSpec{{Field: field}},
-		})
-		require.NoError(t, err)
-		require.Equal(t, want, rowTitles(response.Rows), "sorted by %s", field)
 	}
 }

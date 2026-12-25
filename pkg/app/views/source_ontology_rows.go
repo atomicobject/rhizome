@@ -31,10 +31,40 @@ func (r defaultSourceResolver) enrichRowFromRecord(row TableRow, record noderead
 	if r.opts.Schema != nil {
 		if noteType := r.opts.Schema.Types[row.ResolvedType]; noteType != nil {
 			addSemanticFields(row.Fields, noteType, record)
+			addWrittenTitle(row.Fields, noteType)
 		}
 	}
 	return row
 }
+
+// addWrittenTitle lets every name a view may use for a declared title, such as
+// frontmatter.title, read the value in the note. The index holds the shown title.
+func addWrittenTitle(fields map[string]any, noteType *ontoschema.NoteType) {
+	field := noteType.ByName["title"]
+	if !ontology.ReadsNoteTitle(field) {
+		return
+	}
+	source := strings.ToLower(string(field.SourceKind))
+	values, _ := fields[source].(map[string]any)
+	if value, ok := ontoschema.FrontmatterPathValue(values, field.SourcePath); ok && field.SourcePath != "" {
+		values[field.Name] = value
+		return
+	}
+	names := append(ontoschema.FieldSourceNames(field), field.Name)
+	for _, name := range names {
+		value, ok := sourceFieldValue(fields, source+"."+name)
+		if !ok {
+			continue
+		}
+		for _, other := range names {
+			if _, ok := sourceFieldValue(fields, source+"."+other); !ok {
+				values[other] = value
+			}
+		}
+		return
+	}
+}
+
 func addSemanticFields(fields map[string]any, noteType *ontoschema.NoteType, record noderead.NodeRecord) {
 	for _, field := range noteType.Fields {
 		if field == nil || field.Name == "" {
