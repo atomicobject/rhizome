@@ -290,12 +290,12 @@ test('status narrows what needs you to the configured Person, and to no one else
   commit('start');
   const decision = (who, name) => ({ status: 'proposed', by: { displayName: name, ref: { notePath: `people/${who}.md` } }, title: `${name} decides`, ref: { ref: `docs/decisions/log.md#${who}`, notePath: 'docs/decisions/log.md', typeName: 'Decision' } });
   // Runs the action's own code against rzm's answers: show reports the configured ref and looks nothing up.
-  const answer = async validated => {
+  const answer = async (validated, failure) => {
     const host = `const rows = ${JSON.stringify({ decision: [decision('ann', 'Ann Lee'), decision('bob', 'Bob Ray')], actionItem: [] })};
       const { ref, ...found } = ${JSON.stringify(validated)};
       const rzm = {
         ontologyQuery: async () => ({ ok: true, payload: { data: rows } }),
-        currentUser: async ({ action }) => ({ ok: true, payload: action === 'validate' || !ref ? { ref, ...found } : { configured: true, ref, found: false } }),
+        currentUser: async ({ action }) => (${failure ?? 'null'}) ?? ({ ok: true, payload: action === 'validate' || !ref ? { ref, ...found } : { configured: true, ref, found: false } }),
       };
       const arg = name => process.argv[process.argv.indexOf(name) + 1];
       const run = Object.getPrototypeOf(async () => {}).constructor;
@@ -318,6 +318,13 @@ test('status narrows what needs you to the configured Person, and to no one else
     [{ configured: true, ref: 'docs/glossary.md', found: true, path: 'docs/glossary.md', title: 'Glossary', errorCode: 'current_user_not_person', error: 'ref is not a Person' }, 'ref is not a Person'],
   ]) {
     assert.deepEqual(await answer(validated), { user: { name: null, path: null, filtered: false, reason }, waiting: everyone }, reason);
+  }
+  // A lookup that fails or never answers costs the user, not the graph read.
+  for (const [failure, reason] of [
+    [`{ ok: false, payload: null, stderr: '{"error":"read current user: bad yaml"}\\n', diagnostic: { error: 'read current user: bad yaml' } }`, 'read current user: bad yaml'],
+    [`await Promise.reject(new Error('call deadline exceeded'))`, 'call deadline exceeded'],
+  ]) {
+    assert.deepEqual(await answer({ configured: true, ref: 'people/ann.md' }, failure), { user: { name: null, path: null, filtered: false, reason }, waiting: everyone }, reason);
   }
 });
 
