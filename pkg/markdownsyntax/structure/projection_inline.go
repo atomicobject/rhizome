@@ -40,9 +40,24 @@ func ScanSectionInlineFields(content string, ranges []ByteRange) []InlineFieldSp
 // with such a field comes from the scanner that edits use.
 func SectionInlineProperties(content string) map[string][]string {
 	all := []ByteRange{{Start: 0, End: len(content)}}
-	spans := ScanInlineFields(content, all)
-	var prose strings.Builder
-	var fields []InlineFieldSpan
+	inCode := markdownsyntax.CodeMask(content)
+	var spans []InlineFieldSpan
+	for _, span := range ScanInlineFields(content, all) {
+		if !inCode(span.KeyRange.Start) {
+			spans = append(spans, span)
+		}
+	}
+	props := map[string][]string{}
+	addProse := func(text string) {
+		for _, property := range markdownsyntax.ExtractInlinePropertyOccurrences(text) {
+			props[property.Key] = append(props[property.Key], property.Value)
+		}
+	}
+	addSpans := func(spans []InlineFieldSpan) {
+		for _, span := range spans {
+			props[span.PropertyKey] = append(props[span.PropertyKey], span.Value)
+		}
+	}
 	cursor := 0
 	for first := 0; first < len(spans); {
 		line, start := spans[first].LineRange, spans[first].WholeRange.Start
@@ -56,17 +71,14 @@ func SectionInlineProperties(content string) map[string][]string {
 			if brackets := spans[first].Brackets; brackets.Len() > 0 {
 				start = min(start, brackets.Start)
 			}
-			prose.WriteString(content[cursor:start] + "\n\n")
+			addProse(content[cursor:start])
+			addSpans(spans[first:next])
 			cursor = line.End
-			fields = append(fields, spans[first:next]...)
 		}
 		first = next
 	}
-	prose.WriteString(content[cursor:])
-	props := markdownsyntax.ExtractInlineProperties(prose.String())
-	for _, span := range append(fields, scanBulletMetadataInlineFields(content, all)...) {
-		props[span.PropertyKey] = append(props[span.PropertyKey], span.Value)
-	}
+	addProse(content[cursor:])
+	addSpans(scanBulletMetadataInlineFields(content, all))
 	return props
 }
 

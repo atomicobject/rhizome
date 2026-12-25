@@ -45,6 +45,8 @@ func TestInlineFieldsEndAtTheirBrackets(t *testing.T) {
 }
 
 func TestSectionInlinePropertiesKeepsWrappedValuesAroundBrackets(t *testing.T) {
+	require.Equal(t, map[string][]string{"steps": {"one", "two", "three"}, "owner": {"Al"}},
+		SectionInlineProperties("steps:: one\n\n(steps:: two) (owner:: Al) `count:: 99`\n\nsteps:: three\n"))
 	require.Equal(t, map[string][]string{
 		"summary": {"A long value that wraps"}, "owner": {"Al"}, "note": {"Uses (std::map) here and there"},
 	}, SectionInlineProperties("summary:: A long value\nthat wraps (owner:: Al) loose text\nmore text\n\nnote:: Uses (std::map) here\nand there\n"))
