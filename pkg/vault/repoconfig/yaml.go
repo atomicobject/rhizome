@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/atomicobject/rhizome/pkg/fileio"
 
@@ -111,6 +112,9 @@ func ParseYAMLDocument(data []byte) (*yaml.Node, error) {
 func fillEmptyYAMLDocument(doc *yaml.Node, data []byte) {
 	if len(doc.Content) > 0 && (doc.Content[0].Kind != yaml.ScalarNode || doc.Content[0].Tag != "!!null") {
 		return
+	}
+	if !utf8.Valid(data) {
+		data = nil // shortcut: UTF-16 comments are lost on edit, transcode if someone needs them
 	}
 	lines := strings.Split(string(data), "\n")
 	for i, line := range lines {

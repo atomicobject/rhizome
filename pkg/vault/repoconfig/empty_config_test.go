@@ -97,3 +97,14 @@ func TestSaveNeverReplacesSettingsItMistookForAnEmptyConfig(t *testing.T) {
 		require.Contains(t, string(got), "keep")
 	}
 }
+
+func TestEditOfUTF16CommentsOnlyConfigStaysReadable(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".rhizome", "config.yml")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, []byte("\xff\xfe#\x00 \x00k\x00\n\x00"), 0o644))
+	require.NoError(t, repoconfig.SaveLocalTasksDefaultLand(t.Context(), dir, "pr"))
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, "tasks:\n  defaultLand: pr\n", string(got))
+}
