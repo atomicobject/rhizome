@@ -56,8 +56,7 @@ func (e *executor) rootTypedNotes(ctx context.Context, typeName string, args map
 		if err := e.validateInterfaceRootConstraints(ctx, typeName, args); err != nil {
 			return rootPage[*noteRecord]{}, err
 		}
-	}
-	if err := e.validateLinkRootFilters(ctx, typeName, args["filters"]); err != nil {
+	} else if err := e.validateRootFilters(ctx, typeName, args["filters"]); err != nil {
 		return rootPage[*noteRecord]{}, err
 	}
 	pathArg := strings.TrimSpace(stringValue(args["path"]))
@@ -101,28 +100,29 @@ func (e *executor) rootTypedNotes(ctx context.Context, typeName string, args map
 	return rootPage[*noteRecord]{records: records, candidateBound: candidateBound}, err
 }
 
-func (e *executor) validateLinkRootFilters(ctx context.Context, typeName string, raw any) error {
+func (e *executor) validateRootFilters(ctx context.Context, typeName string, raw any) error {
 	var fields map[string]*ontoschema.Field
 	if noteType := e.schema.Types[typeName]; noteType != nil {
 		fields = noteType.ByName
 	} else if iface := e.schema.Interfaces[typeName]; iface != nil {
 		fields = iface.ByName
 	}
-	filters, _ := raw.([]any)
 	resolvers := e.rootFilterResolvers(typeName)
-	for _, item := range filters {
-		filter, _ := item.(map[string]any)
-		name := strings.TrimSpace(stringValue(filter["field"]))
+	for _, filter := range rootFilterInputs(raw) {
+		name := strings.TrimSpace(filter.Field)
 		if name != "" && name != "title" && name != "ref" {
 			if err := pushdown.FilterFieldError(name, resolvers...); err != nil {
 				return fmt.Errorf("%s: %w", typeName, err)
 			}
 		}
+		if err := pushdown.FilterRangeError(filter, resolvers...); err != nil {
+			return fmt.Errorf("%s: %w", typeName, err)
+		}
 		field := fields[name]
 		if field == nil || field.Kind != ontoschema.FieldKindLink {
 			continue
 		}
-		op := strings.ToLower(strings.TrimSpace(stringValue(filter["op"])))
+		op := strings.ToLower(strings.TrimSpace(filter.Op))
 		if op == "" {
 			op = "eq"
 		}
@@ -132,9 +132,9 @@ func (e *executor) validateLinkRootFilters(ctx context.Context, typeName string,
 		if op == "exists" {
 			continue
 		}
-		values := []string{stringValue(filter["value"])}
+		values := []string{filter.Value}
 		if op == "in" {
-			values = stringListValue(filter["values"])
+			values = filter.Values
 		}
 		if len(values) == 0 {
 			return fmt.Errorf("%s.%s link filter %s requires a target value", typeName, field.Name, op)
