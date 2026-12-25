@@ -30,11 +30,18 @@ func (l *Lease) MarkUnclean() error { return markUnclean(l.state.lockPath) }
 
 func markUnclean(lockPath string) error {
 	marker := uncleanStopPath(lockPath)
-	// A crash in between leaves a stale lock, whose takeover marks again.
-	if err := os.Remove(marker); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	id := []byte(rand.Text())
+	err := replaceLockMetadata(marker, id)
+	if err == nil {
+		return nil
+	}
+	// Windows does not replace a read-only file. Never remove the marker first:
+	// a failed write would then lose the stop it records.
+	info, statErr := os.Lstat(marker)
+	if statErr != nil || !info.Mode().IsRegular() || os.Chmod(marker, 0o644) != nil {
 		return err
 	}
-	return publishLockMetadata(marker, []byte(rand.Text()))
+	return replaceLockMetadata(marker, id)
 }
 
 func acquireAfterStale(lockPath string, owner LockData, ownerJSON []byte, vaultWriter bool, stillStale func([]byte) bool) (func() error, bool, error) {

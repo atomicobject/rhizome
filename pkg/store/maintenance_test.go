@@ -70,3 +70,35 @@ func TestMaintenanceDoesNotApproveSchemaDrift(t *testing.T) {
 	}
 	require.ErrorAs(t, err, &drift, "maintenance must not publish proof for an invalid schema")
 }
+
+// A small run skips ANALYZE, so Optimize alone must notice a table that outgrew
+// its statistics, whichever connection wrote it.
+func TestOptimizeRefreshesStatisticsOfATableThatOutgrewThem(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := currentSchemaTestDBPath(t, "intel.db")
+	store, err := Open(path)
+	require.NoError(t, err)
+	defer store.Close()
+	fill := func(count int) {
+		t.Helper()
+		_, err := store.DB().ExecContext(ctx, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+			INSERT OR IGNORE INTO graph_doc_edges(src_path, dst_path, kind) SELECT 'a' || i || '.md', 'b.md', 'wikilink' FROM n`, count)
+		require.NoError(t, err)
+	}
+	estimate := func() string {
+		t.Helper()
+		var stat string
+		require.NoError(t, store.DB().QueryRowContext(ctx, `SELECT stat FROM sqlite_stat1 WHERE idx = 'idx_graph_doc_edges_dst'`).Scan(&stat))
+		return stat
+	}
+	fill(2)
+	require.NoError(t, store.Analyze(ctx))
+	require.Equal(t, "2 2", estimate())
+	fill(500)
+	require.NoError(t, store.Close())
+	store, err = Open(path)
+	require.NoError(t, err)
+	require.NoError(t, store.Optimize(ctx))
+	require.Equal(t, "500 500", estimate())
+}

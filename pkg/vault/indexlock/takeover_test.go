@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -61,4 +62,26 @@ func TestTakingOverADeadVaultWriterRecordsAnUncleanStop(t *testing.T) {
 	require.True(t, acquired)
 	require.NoError(t, release())
 	require.NoFileExists(t, uncleanStopPath(other), "only a vault writer can leave a database behind")
+}
+
+func TestAFailedMarkKeepsTheEarlierStop(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder that refuses new files")
+	}
+	root := t.TempDir()
+	lease, acquired, err := TryAcquireLease(root, AcquireOptions{})
+	require.NoError(t, err)
+	require.True(t, acquired)
+	defer func() { require.NoError(t, lease.Release()) }()
+	require.NoError(t, lease.MarkUnclean())
+	first, err := lease.UncleanStop()
+	require.NoError(t, err)
+	folder := filepath.Join(root, ".rhizome")
+	require.NoError(t, os.Chmod(folder, 0o500))
+	markErr := lease.MarkUnclean()
+	require.NoError(t, os.Chmod(folder, 0o700))
+	require.Error(t, markErr)
+	kept, err := lease.UncleanStop()
+	require.NoError(t, err)
+	require.Equal(t, first, kept)
 }

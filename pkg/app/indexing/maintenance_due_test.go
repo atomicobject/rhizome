@@ -44,7 +44,9 @@ func TestFullMaintenanceIsDueUnlessARecentOneCoversTheDatabase(t *testing.T) {
 	require.NoError(t, recordFullMaintenance(ctx, store, lease, root, now))
 	require.False(t, due(now))
 	require.NoError(t, os.MkdirAll(filepath.Join(marker, "in the way"), 0o755))
-	require.Error(t, recordFailedMaintenance(ctx, store, lease))
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	require.Error(t, recordFailedMaintenance(cancelled, store, lease))
 	require.NoError(t, os.RemoveAll(marker))
 	require.True(t, due(now), "a failure counts even when its marker cannot be written")
 

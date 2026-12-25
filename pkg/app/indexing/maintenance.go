@@ -62,7 +62,8 @@ func recordAutoVacuum(dbPath string) error {
 }
 
 // fullMaintenanceInterval bounds how long damage or outdated query statistics
-// go unnoticed while runs stay small.
+// go unnoticed while runs stay small. PRAGMA optimize refreshes the statistics
+// of a table that outgrew them on every run.
 const fullMaintenanceInterval = 24 * time.Hour
 
 // fullMaintenanceDue decides whether this run reads the whole database to check
@@ -108,13 +109,13 @@ func recordFullMaintenance(ctx context.Context, store *semdb.Store, lease *index
 
 // recordFailedMaintenance makes the next run check again. The marker file comes
 // first because the damaged database may refuse writes, and the database is the
-// fallback because the folder may.
+// fallback because the folder may. A cancelled check has not passed either.
 func recordFailedMaintenance(ctx context.Context, store *semdb.Store, lease *indexlock.Lease) error {
 	err := lease.MarkUnclean()
 	if err == nil {
 		return nil
 	}
-	return errors.Join(err, store.SetMetadata(ctx, semdb.MetaKeyFullMaintenance, ""))
+	return errors.Join(err, store.SetMetadata(context.WithoutCancel(ctx), semdb.MetaKeyFullMaintenance, ""))
 }
 
 // changedMuch reports whether a run changed enough of the files that remain
