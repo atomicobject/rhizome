@@ -192,29 +192,28 @@ func (e *executor) locatorGraphQLValue(locator ontology.NodeLocator, set ast.Sel
 	})
 }
 
+// nodeRefGraphQLValue also keeps the fields the request left out, under their
+// schema names. Saved-query views rebuild a row's identity from Result.Data; the
+// ordered response drops the extras.
 func (e *executor) nodeRefGraphQLValue(ref ontology.NodeRef, set ast.SelectionSet) map[string]any {
 	kind := graphQLNodeKind(ref.Kind)
-	return e.resolveObject(set, func(field *ast.Field) any {
-		switch field.Name {
-		case "ref":
-			return publicLocatorKey(ref)
-		case "notePath":
-			return notePathForNodeKind(kind, ref.NotePath)
-		case "path":
-			return ref.NotePath
-		case "fragment":
-			return emptyNil(ref.Fragment)
-		case "kind":
-			return kind
-		case "nodeId":
-			return emptyNil(ref.NodeID)
-		case "structural":
-			return emptyNil(ref.Structural)
-		case "typeName":
-			return emptyNil(ref.TypeName)
+	fields := map[string]any{
+		"ref":        publicLocatorKey(ref),
+		"notePath":   notePathForNodeKind(kind, ref.NotePath),
+		"path":       ref.NotePath,
+		"fragment":   emptyNil(ref.Fragment),
+		"kind":       kind,
+		"nodeId":     emptyNil(ref.NodeID),
+		"structural": emptyNil(ref.Structural),
+		"typeName":   emptyNil(ref.TypeName),
+	}
+	out := e.resolveObject(set, func(field *ast.Field) any { return fields[field.Name] })
+	for name, value := range fields {
+		if _, selected := out[name]; !selected {
+			out[name] = value
 		}
-		return nil
-	})
+	}
+	return out
 }
 
 func publicLocatorKey(ref ontology.NodeRef) string {

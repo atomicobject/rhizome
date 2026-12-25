@@ -80,6 +80,7 @@ func PrepareWithOptions(execSchema *ExecutableSchema, raw string, opts PrepareOp
 		if errs := validateIntrospectionRootOnly(op.SelectionSet, doc.Fragments); len(errs) > 0 {
 			return nil, errs
 		}
+		mergeOperation(doc, op)
 		return &PreparedQuery{
 			Raw:           raw,
 			Document:      doc,
@@ -95,10 +96,7 @@ func PrepareWithOptions(execSchema *ExecutableSchema, raw string, opts PrepareOp
 	if errs := validateSelectionSet(execSchema, op.SelectionSet, doc.Fragments, true, &usesSemantic, &usesSearch, &usesLexical, coercedVariables); len(errs) > 0 {
 		return nil, errs
 	}
-	for _, fragment := range doc.Fragments {
-		fragment.SelectionSet = mergeSelections(fragment.SelectionSet, doc.Fragments)
-	}
-	op.SelectionSet = mergeSelections(op.SelectionSet, doc.Fragments)
+	mergeOperation(doc, op)
 
 	return &PreparedQuery{
 		Raw:          raw,

@@ -7,6 +7,13 @@ import (
 	"github.com/vektah/gqlparser/v2/ast"
 )
 
+func mergeOperation(doc *ast.QueryDocument, op *ast.OperationDefinition) {
+	for _, fragment := range doc.Fragments {
+		fragment.SelectionSet = mergeSelections(fragment.SelectionSet, doc.Fragments)
+	}
+	op.SelectionSet = mergeSelections(op.SelectionSet, doc.Fragments)
+}
+
 // mergeSelections performs GraphQL field collection ahead of execution: a
 // resolver sees each response key once, with every subfield the request asks
 // for. Fragments on nodes and interfaces stay in place because only the
@@ -14,6 +21,7 @@ import (
 func mergeSelections(set ast.SelectionSet, fragments ast.FragmentDefinitionList) ast.SelectionSet {
 	out := make(ast.SelectionSet, 0, len(set))
 	indexes := make(map[string]int, len(set))
+	var spreads []string
 	var visit func(ast.SelectionSet)
 	visit = func(set ast.SelectionSet) {
 		for _, selection := range set {
@@ -35,6 +43,10 @@ func mergeSelections(set ast.SelectionSet, fragments ast.FragmentDefinitionList)
 				fragment.SelectionSet = mergeSelections(current.SelectionSet, fragments)
 				out = append(out, &fragment)
 			case *ast.FragmentSpread:
+				if slices.Contains(spreads, current.Name) {
+					continue
+				}
+				spreads = append(spreads, current.Name)
 				if fragmentsAlwaysApply(current.ObjectDefinition) {
 					visit(fragments.ForName(current.Name).SelectionSet)
 					continue
@@ -54,13 +66,15 @@ func mergeSelections(set ast.SelectionSet, fragments ast.FragmentDefinitionList)
 	return out
 }
 
-// joinFields copies because fragments share their fields between uses. The
-// validator lets arguments that differ inside a list or object through; those
-// are different reads, so the last one wins.
+// joinFields returns a copy because fragments share their fields between uses
+// and callers replace the result's selection set. The validator lets arguments
+// that differ inside a list or object through; those are different reads, so the
+// last one wins.
 func joinFields(first, second *ast.Field) *ast.Field {
 	for _, argument := range first.Arguments {
 		if other := second.Arguments.ForName(argument.Name); other == nil || !sameArgumentValue(argument.Value, other.Value) {
-			return second
+			last := *second
+			return &last
 		}
 	}
 	joined := *first
@@ -134,6 +148,7 @@ type rootSelectionItem struct {
 func (e *executor) collectSelectionItems(set ast.SelectionSet, path []string, unsupported string, matchesType func(string) bool) []rootSelectionItem {
 	items := make([]rootSelectionItem, 0, len(set))
 	expanded := false
+	var spreads []string
 	var visit func(ast.SelectionSet)
 	visit = func(set ast.SelectionSet) {
 		for _, selection := range set {
@@ -166,6 +181,10 @@ func (e *executor) collectSelectionItems(set ast.SelectionSet, path []string, un
 					})
 					continue
 				}
+				if slices.Contains(spreads, current.Name) {
+					continue
+				}
+				spreads = append(spreads, current.Name)
 				condition, nested = fragment.TypeCondition, fragment.SelectionSet
 			default:
 				items = append(items, rootSelectionItem{

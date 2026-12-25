@@ -27,6 +27,7 @@ func orderResponseObject(data map[string]any, set ast.SelectionSet, fragments as
 	// of every fragment that names it.
 	nested := make([]ast.SelectionSet, 0, len(data))
 	indexes := make(map[string]int, len(data))
+	var spreads []string
 	var appendSelections func(ast.SelectionSet)
 	appendSelections = func(currentSet ast.SelectionSet) {
 		for _, selection := range currentSet {
@@ -48,7 +49,8 @@ func orderResponseObject(data map[string]any, set ast.SelectionSet, fragments as
 				appendSelections(current.SelectionSet)
 			case *ast.FragmentSpread:
 				fragment := fragments.ForName(current.Name)
-				if fragment != nil {
+				if fragment != nil && !slices.Contains(spreads, current.Name) {
+					spreads = append(spreads, current.Name)
 					appendSelections(fragment.SelectionSet)
 				}
 			}

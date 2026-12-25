@@ -227,9 +227,46 @@ func TestExecute_ResponseObjectSelections(t *testing.T) {
 			`{"node":{"path":"notes/specs/spec.md","nodeKind":"NOTE"}}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			data, ordered := executeResponseObjects(t, env, test.query)
+			_, ordered := executeResponseObjects(t, env, test.query)
 			require.Equal(t, test.want, ordered)
-			require.JSONEq(t, test.want, data)
+		})
+	}
+}
+
+func TestExecuteIntrospection_CombinesRepeatedFields(t *testing.T) {
+	env := newResponseObjectsEnv(t)
+	for _, text := range []string{
+		`{ __schema { queryType { name } queryType { kind } } }`,
+		`{ __schema { ...A ...B } } fragment A on __Schema { queryType { name } } fragment B on __Schema { queryType { kind } }`,
+	} {
+		prepared, errs := Prepare(env.execSchema, text)
+		require.Empty(t, errs, text)
+		result := ExecuteIntrospection(env.execSchema, prepared)
+		require.Empty(t, result.Errors, text)
+		encoded, err := json.Marshal(result)
+		require.NoError(t, err)
+		require.JSONEq(t, `{"data":{"__schema":{"queryType":{"name":"Query","kind":"OBJECT"}}}}`, string(encoded), text)
+	}
+}
+
+// Each fragment spreads the next one twice, so collecting every spread again
+// doubles the work per level and takes minutes at this depth.
+func TestExecute_RepeatedFragmentSpreadsExpandOnce(t *testing.T) {
+	env := newResponseObjectsEnv(t)
+	for _, test := range []struct{ parent, query, leaf, want string }{
+		{"NodeWorkspaceProjection", `{ node(ref: "notes/specs/spec.md") { workspace { ...F0 } } }`, "parentRef { path }", `{"node":{"workspace":{"parentRef":null}}}`},
+		{"Node", `{ node(ref: "notes/specs/spec.md") { ...F0 } }`, "ref { path }", `{"node":{"ref":{"path":"notes/specs/spec.md"}}}`},
+	} {
+		t.Run(test.parent, func(t *testing.T) {
+			const depth = 18
+			var text strings.Builder
+			text.WriteString(test.query)
+			for i := range depth {
+				fmt.Fprintf(&text, " fragment F%d on %s { ...F%d ...F%d }", i, test.parent, i+1, i+1)
+			}
+			fmt.Fprintf(&text, " fragment F%d on %s { %s }", depth, test.parent, test.leaf)
+			_, ordered := executeResponseObjects(t, env, text.String())
+			require.Equal(t, test.want, ordered)
 		})
 	}
 }
