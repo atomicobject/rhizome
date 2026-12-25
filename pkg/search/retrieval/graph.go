@@ -441,7 +441,10 @@ func (r *GraphRetriever) storeGraphFresh(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	requiredUpdatedAt := (noteState.LoadedAt + int64(time.Second) - 1) / int64(time.Second)
-	return scoreState.NoteUpdatedAt >= requiredUpdatedAt, nil
+	if scoreState.NoteUpdatedAt >= requiredUpdatedAt {
+		return true, nil
+	}
+	return r.Store.ReusedGraphScoresMatch(ctx, noteState)
 }
 
 func buildGraphCandidate(kind string, score float64, seedPath, community, path string, rowsByPath map[string]semdb.NoteMetadataRow) search.Candidate {
