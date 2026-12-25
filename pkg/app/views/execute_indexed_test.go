@@ -3318,6 +3318,7 @@ type Doc @node(paths: ["docs/*.md"]) { updatedAt: String @field(source: "updated
 	}{
 		{[]viewconfig.SortSpec{updated}, []string{"docs/a.md", "docs/c.md", "docs/b.md"}},
 		{[]viewconfig.SortSpec{issues, updated}, []string{"docs/a.md", "docs/c.md", "docs/b.md"}},
+		{[]viewconfig.SortSpec{{Field: " updatedAt ", Direction: "desc"}}, []string{"docs/a.md", "docs/c.md", "docs/b.md"}},
 		{[]viewconfig.SortSpec{{Field: "frontmatter.updatedAt", Direction: "desc"}}, []string{"docs/b.md", "docs/c.md", "docs/a.md"}},
 	} {
 		for _, svc := range []*Service{fast, general} {
