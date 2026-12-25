@@ -28,11 +28,15 @@ import (
 // unlinked under an open handle, so a rebuild stops the runtime first
 // (SPEC-0104 US2).
 func PrepareFreshRebuild(ctx context.Context, vaultPath string, discardEmbeddings bool) error {
-	if err := refuseRebuildUnderLiveRuntime(vaultPath); err != nil {
-		return err
-	}
 	paths, codeDimensions, err := fullRebuildPaths(vaultPath)
 	if err != nil {
+		return err
+	}
+	return replaceIndexes(ctx, vaultPath, paths, codeDimensions, discardEmbeddings)
+}
+
+func replaceIndexes(ctx context.Context, vaultPath string, paths []string, codeDimensions int, discardEmbeddings bool) error {
+	if err := refuseRebuildUnderLiveRuntime(vaultPath); err != nil {
 		return err
 	}
 	for _, path := range paths {
@@ -53,21 +57,23 @@ func PrepareFreshRebuild(ctx context.Context, vaultPath string, discardEmbedding
 
 // RunFreshRebuild replaces the index as PrepareFreshRebuild does and fills the new
 // one with run. Without a configured size, only the provider's response to new code
-// text shows that the kept vectors are of a former one. Keeping them must not fail
-// the rebuild, so it then starts over without them.
+// text shows that the kept code vectors are of a former one. Keeping them must not
+// fail the rebuild, so it then starts over with those of the provider's size.
 func RunFreshRebuild(ctx context.Context, vaultPath string, discardEmbeddings bool, run func() error) error {
 	if err := PrepareFreshRebuild(ctx, vaultPath, discardEmbeddings); err != nil {
 		return err
 	}
 	err := run()
-	if discardEmbeddings || !errors.Is(err, embsqlite.ErrDimensionMismatch) {
+	var mismatch *embsqlite.DimensionMismatchError
+	if discardEmbeddings || !errors.As(err, &mismatch) {
 		return err
 	}
-	if _, codeDimensions, configErr := fullRebuildPaths(vaultPath); configErr != nil || codeDimensions > 0 {
+	paths, codeDimensions, configErr := fullRebuildPaths(vaultPath)
+	if configErr != nil || codeDimensions > 0 {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "Indexes: the provider's embedding size changed, so the kept embeddings are of no use: %v\n", err)
-	if err := PrepareFreshRebuild(ctx, vaultPath, true); err != nil {
+	fmt.Fprintf(os.Stderr, "Indexes: the provider's embedding size for code changed from %d to %d; starting over without the code embeddings of the old size\n", mismatch.Want, mismatch.Have)
+	if err := replaceIndexes(ctx, vaultPath, paths, mismatch.Have, false); err != nil {
 		return err
 	}
 	return run()

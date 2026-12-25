@@ -36,8 +36,8 @@ type Salvage struct {
 // with one that holds only its embedding vectors, or removes it when there are
 // none. The vectors cost money, and depend only on the text, provider, model and
 // dimensions they are keyed by, so every other table can be rebuilt around them.
-// discardEmbeddings drops them too. codeDimensions is the vector size configured
-// for code, or zero: the code cache serves one size.
+// discardEmbeddings drops them too. codeDimensions is the vector size in use for
+// code, or zero when unknown: the code cache serves one size.
 //
 // The old database may be damaged, from another schema version or not a
 // database at all. Whatever cannot be read is reported in Salvage and never

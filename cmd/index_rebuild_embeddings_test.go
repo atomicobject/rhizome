@@ -230,13 +230,48 @@ func TestRebuildPaysOnceAfterTheConfiguredDimensionsAreRemoved(t *testing.T) {
 	// longer the provider's. An index run names the way out, and a rebuild takes it.
 	require.NoError(t, os.WriteFile(filepath.Join(vault, "src", "foo.go"), []byte("package fixture\n\n// Foo computes a new result.\nfunc Foo() int { return 3 }\n"), 0o600))
 	_, _, err := runCLIWithVault(t, []string{"index", "--in-process", "--vault", vault}, "", vault)
-	require.ErrorContains(t, err, "run `rzm index --rebuild --discard-embeddings`")
-	require.Contains(t, rebuildTestIndex(t, vault, "--rebuild"), "the provider's embedding size changed")
+	require.ErrorContains(t, err, "run `rzm index --rebuild`")
+	require.Contains(t, rebuildTestIndex(t, vault, "--rebuild"), "starting over without the code embeddings of the old size")
 	takeTexts()
 	after := publishedVectors(t, vault)
 	rebuildTestIndex(t, vault, "--rebuild")
 	require.Empty(t, takeTexts())
 	require.Equal(t, after, publishedVectors(t, vault))
+}
+
+// Notes and code set their sizes apart, so a new size for code says nothing about
+// the notes.
+func TestRebuildThatStartsOverForCodeSendsNoUnchangedNote(t *testing.T) {
+	endpoint, takeTexts := countingEmbeddingServer(t)
+	vault := embeddedRebuildVault(t, endpoint)
+	editRebuildTestConfig(t, vault, "dimensions: 8", "dimensions: 4")
+	editRebuildTestConfig(t, vault, "dimensions: 4\ncodeEmbeddings:", "dimensions: 8\ncodeEmbeddings:")
+	rebuildTestIndex(t, vault)
+	first := takeTexts()
+	before := publishedVectors(t, vault)
+	require.NotEmpty(t, before)
+
+	editRebuildTestConfig(t, vault, "  dimensions: 4\n", "")
+	require.NoError(t, os.WriteFile(filepath.Join(vault, "src", "foo.go"), []byte("package fixture\n\n// Baz computes a new result.\nfunc Baz() int { return 3 }\n"), 0o600))
+	require.Contains(t, rebuildTestIndex(t, vault, "--rebuild"), "starting over without the code embeddings of the old size")
+	sent := takeTexts()
+	require.NotEmpty(t, sent)
+	for _, text := range sent {
+		require.NotContains(t, first, text)
+	}
+	require.Subset(t, publishedVectors(t, vault), before, "code now has vectors of this size too")
+}
+
+// The code cache serves one size, so the configured one decides which vectors stay.
+func TestRebuildKeepsCodeVectorsOfTheConfiguredSize(t *testing.T) {
+	endpoint, takeTexts := countingEmbeddingServer(t)
+	vault := embeddedRebuildVault(t, endpoint)
+	rebuildTestIndex(t, vault)
+	require.NotEmpty(t, takeTexts())
+	execRebuildTestIndex(t, vault, `INSERT INTO code_embedding_cache (content_hash, embedding, norm, dimensions, created_at) VALUES ('`+embeddings.HashText("newer")+`', X'0000803F', 1, 1, 1)`)
+
+	rebuildTestIndex(t, vault, "--rebuild")
+	require.Empty(t, takeTexts())
 }
 
 // A database from before the vector cache holds its paid vectors only in the

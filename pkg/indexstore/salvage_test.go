@@ -450,9 +450,14 @@ func TestClobberKeepsCodeVectorsOfTheSizeInUse(t *testing.T) {
 // The tables that search reads repeat the vectors of the code cache.
 func TestClobberReadsCodeVectorsWithoutTheirCache(t *testing.T) {
 	t.Parallel()
-	for name, lose := range map[string]string{
-		"older than the cache": `DROP TABLE code_embedding_cache`,
-		"emptied":              `DELETE FROM code_embedding_cache`,
+	recovered := []string{noteRow, "code|test|small|item|", "code|test|small|chunk|"}
+	for name, test := range map[string]struct {
+		lose string
+		kept []string
+	}{
+		"older than the cache": {`DROP TABLE code_embedding_cache`, recovered},
+		"emptied":              {`DELETE FROM code_embedding_cache`, recovered},
+		"damaged":              {`INSERT INTO code_embedding_cache (content_hash, embedding, norm, dimensions, created_at) VALUES ('damaged', X'00', 0, 4, 1)`, append([]string{codeRow}, recovered...)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "db.sqlite")
@@ -460,7 +465,7 @@ func TestClobberReadsCodeVectorsWithoutTheirCache(t *testing.T) {
 			row := func(text string) string {
 				return fmt.Sprintf(`'%s', X'%X', 4, 1`, embeddings.HashText(text), vectorBytes(vectorOf(text)...))
 			}
-			execAll(t, store, lose,
+			execAll(t, store, test.lose,
 				`INSERT INTO intel_code_anchors (id, anchor_id, lang, kind, path, symbol, start_byte, end_byte, start_line, end_line, fingerprint, updated_at) VALUES (1, 'a', 'go', 'func', 'a.go', 'A', 0, 1, 1, 1, 'f', 1)`,
 				`INSERT INTO code_items (id, anchor_row_id, updated_at) VALUES (1, 1, 1)`,
 				`INSERT INTO code_item_embeddings (item_row_id, content_hash, embedding, dimensions, created_at) VALUES (1, `+row("item")+`)`,
@@ -469,8 +474,8 @@ func TestClobberReadsCodeVectorsWithoutTheirCache(t *testing.T) {
 
 			salvage, err := Clobber(t.Context(), path, 0, false)
 			require.NoError(t, err)
-			require.Equal(t, Salvage{Kept: 3}, salvage)
-			require.ElementsMatch(t, []string{noteRow, "code|test|small|item|", "code|test|small|chunk|"}, paidVectors(t, path, "note", "item", "chunk"))
+			require.Equal(t, len(test.kept), salvage.Kept)
+			require.ElementsMatch(t, test.kept, paidVectors(t, path, "note", "code", "item", "chunk"))
 		})
 	}
 }

@@ -64,6 +64,24 @@ func TestEmbeddingCacheSurvivesRetirementAndMatchesExactKey(t *testing.T) {
 // projection bump reuses them. Plain-note vectors are copied once by
 // BackfillNoteEmbeddingCache, and only when the caller's section limit makes
 // the stored hashes exact.
+// A vault that embeds only code has its size in the code index, which serves one
+// provider and model.
+func TestEmbeddingCacheDimensionsFallBackToTheCodeIndexOfTheSameModel(t *testing.T) {
+	t.Parallel()
+	store, err := Open(currentSchemaTestDBPath(t, "code-dimensions.db"))
+	require.NoError(t, err)
+	defer func() { _ = store.Close() }()
+	_, err = store.DB().ExecContext(t.Context(), `
+		CREATE TABLE code_index_meta (id INTEGER PRIMARY KEY, provider TEXT, model TEXT, dimensions INTEGER);
+		INSERT INTO code_index_meta VALUES (1, 'test', 'small', 8)`)
+	require.NoError(t, err)
+	for key, want := range map[[2]string]int{{"test", "small"}: 8, {"other", "small"}: 0, {"test", "large"}: 0} {
+		dims, err := store.EmbeddingCacheDimensions(t.Context(), key[0], key[1])
+		require.NoError(t, err)
+		require.Equal(t, want, dims, key)
+	}
+}
+
 func TestEmbeddingCacheBackfillsExistingVectorsOnUpgrade(t *testing.T) {
 	t.Parallel()
 
