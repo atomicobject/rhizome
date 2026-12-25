@@ -14,8 +14,12 @@ func CodeMask(content string) func(int) bool {
 }
 
 func ProtectedSpans(content string) []Span {
-	fences := FencedCodeSpans(content)
-	blocks := append([]Span(nil), fences...)
+	// Fenced and inline code never continue from the frontmatter into the body.
+	_, _, bodyStart, _ := FrontmatterSpan(content)
+	blocks := FencedCodeSpans(content[:bodyStart])
+	for _, fence := range FencedCodeSpans(content[bodyStart:]) {
+		blocks = append(blocks, linkSpan(bodyStart+fence.Start, bodyStart+fence.End))
+	}
 	blocks = append(blocks, indentedCodeSpans(content)...)
 	blocks = MergeSpans(blocks)
 	spans := append([]Span(nil), blocks...)
@@ -23,6 +27,9 @@ func ProtectedSpans(content string) []Span {
 	nextSameLength := make([]int, len(runs))
 	nextByLength := make(map[int]int)
 	for index := len(runs) - 1; index >= 0; index-- {
+		if index+1 < len(runs) && runs[index].start < bodyStart && runs[index+1].start >= bodyStart {
+			clear(nextByLength)
+		}
 		nextSameLength[index] = -1
 		if next, found := nextByLength[runs[index].length]; found {
 			nextSameLength[index] = next
