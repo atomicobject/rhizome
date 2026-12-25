@@ -137,7 +137,15 @@ Dogfood an HTML effort overview, visual implementation plan, and separate Markdo
 
 ## Actual Delivered
 
-The history above records implemented shared effort types and queries, linked workspace materials, reusable starter assets, release evidence parsing, and viewer changes, with their verification results. This is an active effort: final lifecycle execution evidence, reconciliation, and closure remain open.
+Delivered and verified (see Verification and Execution Notes above):
+
+- Shared `Effort` interface implemented by Markdown `EffortNote` and folder `EffortWorkspace`, with `EffortMaterial` components and one EFF identifier pool.
+- HTML note path resolution and provenance, collapsed metadata disclosure, and a viewer that fills the note workspace.
+- Lifecycle recipes (`effort-execution-context`, `closure-drift-pack`) that read both effort forms.
+- Starter templates for both forms, init include reconciliation for effort HTML, and dual-form agent guidance.
+- Release evidence parsing for `EffortWorkspace` through its linked work log.
+
+This effort predates the public repository; its work reached `main` in the initial commit (`7ec4bcb9f`), so it has no pull request number.
 
 ## Deviations
 
@@ -145,15 +153,17 @@ The historical [deviations and follow-ups](#deviations-and-follow-ups) remain pr
 
 2026-12-03 (frozen-scope-drift acknowledged for SPEC-0083): [[2026-12-03-07-12-html-default-notes|EFF-2026-12-03-07-12]] made HTML a default note format, so `**/*.md` and absent includes now cover the effort workspace HTML that this pilot authorized through `docs/efforts/**/*.html`. The workspace documents stay notes; nothing this pilot delivered changes.
 
+2026-12-07T19:12:34Z: Closed with the r5 end-to-end lifecycle run, the same-brief creation-cost comparison, and the final integrated gate unfinished. These are carried forward rather than delivered.
+
 ## Closure Checklist
 
-- [ ] Complete remaining delivery and lifecycle verification.
-- [ ] Reconcile governing documentation and outstanding follow-ups.
-- [ ] Record final gate evidence and authorized closure.
+- [ ] Complete remaining delivery and lifecycle verification. Carried forward: the full create/plan/approve/resume/close run for one effort of each form and the same-brief creation-cost comparison were never executed. Later efforts have exercised the folder form in practice. Authority: Drew Colthorp in chat on 2026-12-07: "OK close those out."
+- [x] Reconcile governing documentation and outstanding follow-ups. Subsystem and package docs were reconciled on 2026-09-13 (see the [documentation] entry); remaining follow-ups are the carried-forward items here.
+- [ ] Record final gate evidence and authorized closure. Carried forward: the last recorded integrated gate was not green because of failures outside this effort, and local validation was blocked by an index lock. Closure itself is authorized by Drew Colthorp in chat on 2026-12-07: "OK close those out."
 
 ## Status
 
-Active, matching the owning overview. The current plan is r5. This contract migration enables shared query and release parsing; continue the remaining review fixes and verification before closure.
+Complete. Closed 2026-12-07T19:12:34Z after landing on `main`, with the lifecycle run, creation-cost comparison, and final gate carried forward. The folder effort form was adopted as a supported choice.
 
 ## Execution Notes
 
@@ -165,3 +175,4 @@ The preceding Execution history, Verification, Feedback history, Resume point, a
 - 2026-09-13T19:54:50Z [focused evidence] Workers reported passing `go test ./pkg/app/cli/init ./pkg/ontology`, guidance checks, and `cd scripts/release && python3 -m unittest effort_evidence_test.py collect_evidence_test.py` (26 tests). The viewer worker reported 7 focused HTML E2E journeys and 12 component tests passing. The coordinating agent verified that integrated local `make build` passed and full `make web-e2e` passed all 48 tests, including the new short-viewport case. These are supplied verification results, not reruns by the log editor.
 - 2026-09-13T19:54:50Z [integrated gate limits] The integrated local `make check` failed on the known baseline `cmd` search ordering/raw materialization tests and `pkg/app/unifiedsearch` timestamp test and one intermittent, unchanged HTML viewer download test; that download test passed in three focused reruns. The repository gate is not green. Local `./scripts/rzm validate` and `./scripts/rzm validate frozen-scope-drift` were blocked (exit 2) because the existing server/index lock prevented validation projection; CI Rhizome Content passed on head `2aa80e1c`. These outcomes were supplied by the coordinating agent and do not imply that local content validation completed.
 - 2026-09-13T19:54:50Z [remaining boundaries] An isolated built-binary init with agentic-engineering installed the effort assets and HTML include on its first run; the second run changed only the generic managed `- **Links mode**: both` line in AGENTS.md. The core template reproduces the same generic change. The second-run idempotence gate remains unrelated and unsatisfied. This append records review fixes and verification evidence only; the effort remains active, with the previously recorded lifecycle execution, creation-cost comparison, reconciliation, and closure obligations still open.
+- 2026-12-07T19:12:34Z [closure] Closed after landing, on authority of Drew Colthorp in chat on 2026-12-07: "OK close those out." Updated Actual Delivered, Deviations, Closure Checklist, and Status; set the overview's `status` to `complete` and `closed-at`. No frozen stories were selected, so none change status.
