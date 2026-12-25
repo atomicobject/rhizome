@@ -36,9 +36,9 @@ const (
 // PropertiesOptions controls scanning and enum detection behavior.
 type PropertiesOptions struct {
 	ExcludeTags           bool
-	ValueLimit            int // max distinct values to emit as enum/value list
-	MaxValues             int // cap stored values to avoid unbounded memory
-	Notes                 []string
+	ValueLimit            int      // max distinct values to emit as enum/value list
+	MaxValues             int      // cap stored values to avoid unbounded memory
+	Notes                 []string // note paths to analyze; nil means all notes, empty means no notes
 	Only                  []string
 	ForceEnumMixed        bool
 	Source                PropertySource // which property sources to scan (default: all)
@@ -73,6 +73,9 @@ func Properties(vault repoconfig.VaultManager, note obsidian.NoteReader, opts Pr
 	vaultDef, err := vault.Definition()
 	if err != nil {
 		return nil, err
+	}
+	if opts.Notes != nil && len(opts.Notes) == 0 {
+		return []PropertySummary{}, nil
 	}
 
 	var filter map[string]struct{}
