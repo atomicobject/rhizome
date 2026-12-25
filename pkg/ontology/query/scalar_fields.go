@@ -191,11 +191,14 @@ func noteHydrateFieldsNeedsMoreThanTypes(f *noderead.NoteHydrateFields) bool {
 // issues already surface via assessNestedSectionIssues at index time, and
 // reusing the assessment here would require a nested lookup path.
 func (e *executor) resolveSectionScalarField(ctx context.Context, node *sectionRecord, field *ontoschema.Field, path []string) (any, bool) {
-	_ = ctx
 	if node == nil {
 		return nil, true
 	}
-	values := node.fieldValues(field, node.PropertyCase)
+	values, err := e.sectionScalarValues(ctx, node, field)
+	if err != nil {
+		e.addError(path, err.Error())
+		return nil, false
+	}
 	if field.Required && len(values) == 0 && (!field.List || !node.hasFieldValue(field, node.PropertyCase)) {
 		e.addError(path, fmt.Sprintf("required field %s.%s is missing", node.TypeName, field.Name))
 		return nil, false
@@ -213,6 +216,23 @@ func (e *executor) resolveSectionScalarField(ctx context.Context, node *sectionR
 		return nil, true
 	}
 	return fieldValue(field, validValues), true
+}
+
+// sectionScalarValues reads an identifier of a section matched from source text
+// through the projection that also builds the index. The projection derives an
+// unwritten identifier and normalizes a written one, which the text alone cannot.
+func (e *executor) sectionScalarValues(ctx context.Context, node *sectionRecord, field *ontoschema.Field) ([]string, error) {
+	if field.IsIdentifier && node.Projection == nil && node.catalogRef.IsZero() {
+		projection, err := e.projectSectionRecord(ctx, node)
+		if err != nil {
+			return nil, err
+		}
+		// An ambiguous schema can project the section as another type.
+		if projection != nil && projection.ResolvedType == node.TypeName {
+			return normalizeStrings(projection.Fields[field.Name].Values), nil
+		}
+	}
+	return node.fieldValues(field, node.PropertyCase), nil
 }
 
 // validateSectionScalarValues mirrors the note-field assessment rules for

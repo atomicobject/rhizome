@@ -17,6 +17,7 @@
 - One note no longer stops the whole vault from indexing. These notes used to: a list item with a field like `first id:: ^x`, a `#` line in a code block inside a list item, a block ID used twice in a note, a block ID on the line above `---`, and a blank property name. A list item now keeps the text and nested items after such a code block, and a tag or field inside the code block is no longer read as the item's own. The first start after this update reads every note again once.
 - A code fence or stray backtick in a note's properties no longer hides the headings below it.
 - An empty `.rhizome/config.yml`, or one with only comments, means all defaults. Before, every `rzm` command in that repository stopped with only `EOF`. An empty `.rhizome/source-ownership.yml` or current-user file now acts as a missing one. Changing a setting keeps the comments of a repository or user config that held only comments. An empty scheduled task, module action, module lifecycle file, or fenced query recipe says what it lacks.
+- A query that asks for `content` or `locator` on a story or acceptance criterion keeps its derived ID, such as `SPEC-0001-US1`, when the note has no `id::` line. Before, the ID was missing and the query reported an error. A written ID such as `^SPEC-0001-US1` now also reads as `SPEC-0001-US1` in these queries, as it already did in others.
 
 ## [v0.62.0] - 2026-12-24
 
