@@ -284,6 +284,43 @@ const fakeRzm = (t, efforts) => {
   t.after(() => rmSync(join(bin, 'rzm'), { force: true }));
 };
 
+test('status narrows what needs you to the configured Person, and to no one else when none resolves', { skip: shellStubs }, async t => {
+  const { root, write, commit } = repo(t);
+  write('docs/decisions/log.md', '# Log\n');
+  commit('start');
+  const decision = (who, name) => ({ status: 'proposed', by: { displayName: name, ref: { notePath: `people/${who}.md` } }, title: `${name} decides`, ref: { ref: `docs/decisions/log.md#${who}`, notePath: 'docs/decisions/log.md', typeName: 'Decision' } });
+  // Runs the action's own code against rzm's answers: show reports the configured ref and looks nothing up.
+  const answer = async validated => {
+    const host = `const rows = ${JSON.stringify({ decision: [decision('ann', 'Ann Lee'), decision('bob', 'Bob Ray')], actionItem: [] })};
+      const { ref, ...found } = ${JSON.stringify(validated)};
+      const rzm = {
+        ontologyQuery: async () => ({ ok: true, payload: { data: rows } }),
+        currentUser: async ({ action }) => ({ ok: true, payload: action === 'validate' || !ref ? { ref, ...found } : { configured: true, ref, found: false } }),
+      };
+      const arg = name => process.argv[process.argv.indexOf(name) + 1];
+      const run = Object.getPrototypeOf(async () => {}).constructor;
+      new run('rzm', 'input', arg('--code'))(rzm, JSON.parse(arg('--input'))).then(result => console.log(JSON.stringify({ ok: true, result })));`;
+    writeFileSync(join(bin, 'host.cjs'), host);
+    writeFileSync(join(bin, 'rzm'), `#!/bin/sh\nexec '${process.execPath}' '${join(bin, 'host.cjs')}' "$@"\n`);
+    chmodSync(join(bin, 'rzm'), 0o755);
+    const s = await status(root);
+    assert.equal(s.read.graph, true, s.read.graphReason);
+    return { user: s.user, waiting: s.needsYou.rows.map(r => r.title) };
+  };
+  t.after(() => rmSync(join(bin, 'rzm'), { force: true }));
+  const everyone = ['Ann Lee decides', 'Bob Ray decides'];
+
+  assert.deepEqual(await answer({ configured: true, ref: 'people/ann.md', found: true, path: 'people/ann.md', title: 'Ann Lee', typeName: 'Person' }),
+    { user: { name: 'Ann Lee', path: 'people/ann.md', filtered: true }, waiting: ['Ann Lee decides'] });
+  for (const [validated, reason] of [
+    [{ configured: false, found: false, errorCode: 'missing_current_user', error: 'current user is not configured' }, 'current user is not configured'],
+    [{ configured: true, ref: 'people/gone.md', found: false, errorCode: 'unresolved_current_user', error: 'ref did not resolve' }, 'ref did not resolve'],
+    [{ configured: true, ref: 'docs/glossary.md', found: true, path: 'docs/glossary.md', title: 'Glossary', errorCode: 'current_user_not_person', error: 'ref is not a Person' }, 'ref is not a Person'],
+  ]) {
+    assert.deepEqual(await answer(validated), { user: { name: null, path: null, filtered: false, reason }, waiting: everyone }, reason);
+  }
+});
+
 test('graphRead reads inline results and results rzm spilled to a file', { skip: shellStubs }, async t => {
   const result = { graph: { ok: true, payload: { data: { effort: [{ id: 'EFF-S' }] }, extensions: { typedRoots: { effort: { total: 1 } } } } }, user: { ok: true, payload: { configured: true } }, extra: [{ ok: true, payload: { data: { actionItem: [] } } }] };
   const dir = mkdtempSync(join(tmpdir(), 'ae-spill-'));
