@@ -32,7 +32,7 @@ const (
 // headingLink is an authored link with a heading fragment, before its target
 // note is known.
 type headingLink struct {
-	source  notemeta.NoteLinkSource
+	source  *notemeta.NoteLinkSource
 	fact    noteformat.UnresolvedAuthoredLinkFact
 	inCode  bool
 	outcome fragmentOutcome
@@ -95,8 +95,10 @@ func (r headingRename) rewrite(fragment string, markdown, angle bool) (string, f
 		return "", fragmentNearMiss
 	case !names || broken:
 		return "", fragmentUnaffected
-	case r.after.find(r.linkText(markdown)) != r.renamed:
+	case r.after.find(r.linkText(markdown)) != r.renamed || strings.HasPrefix(r.linkText(markdown), "^"):
 		return "", fragmentUnsafe
+	case markdown && len(parts) == 1 && !slices.Contains([]int{-1, r.renamed}, indexOf(r.afterSlugs, r.newHeading)):
+		return "", fragmentUnsafe // The new text is another heading's slug, and slugs win.
 	}
 	var next strings.Builder
 	separators := separator.FindAllString(fragment, -1)
@@ -154,10 +156,11 @@ func indexOf(values []string, want string) int {
 	return -1
 }
 
-// links returns the links in one note whose fragment the rename affects.
-// Target notes are not resolved yet. editable notes use Markdown syntax, which
-// adds reference definitions and links shown in code.
-func (r headingRename) links(source notemeta.NoteLinkSource, editable bool) []headingLink {
+// links returns the links in one note that may open the renamed heading.
+// elsewhere drops links already known to open another note, so a vault-wide scan
+// keeps only a few. editable notes use Markdown syntax, which adds reference
+// definitions and links shown in code.
+func (r headingRename) links(source *notemeta.NoteLinkSource, editable bool, elsewhere func(noteformat.UnresolvedAuthoredLinkFact) bool) []headingLink {
 	var links []headingLink
 	add := func(fact noteformat.UnresolvedAuthoredLinkFact, inCode bool) {
 		markdown := fact.Resolution != noteformat.LinkResolutionNoteReference
@@ -176,7 +179,7 @@ func (r headingRename) links(source notemeta.NoteLinkSource, editable bool) []he
 		target := fact.TargetRange.StartByte
 		angle := target > 0 && source.Content[target-1] == '<'
 		next, outcome := r.rewrite(fact.Fragment, markdown, angle)
-		if outcome == fragmentUnaffected {
+		if outcome == fragmentUnaffected || elsewhere(fact) {
 			return
 		}
 		if outcome == fragmentRewritten && (!editable || !inCode && !safeToEdit(source, fact, next)) {
@@ -202,11 +205,19 @@ func (r headingRename) links(source notemeta.NoteLinkSource, editable bool) []he
 	return links
 }
 
-// safeToEdit reports whether replacing the fragment changes only the link. An
-// edit inside a heading would rename that heading and break its own links, and
-// an edit inside frontmatter must leave YAML that still holds the new link.
-func safeToEdit(source notemeta.NoteLinkSource, fact noteformat.UnresolvedAuthoredLinkFact, next string) bool {
-	start := fact.RawRange.StartByte
+// safeToEdit reports whether replacing the fragment changes only the link. The
+// link must read back with the new fragment. An edit inside a heading would
+// rename that heading and break its own links, and an edit inside frontmatter
+// must leave YAML that still holds the new link.
+func safeToEdit(source *notemeta.NoteLinkSource, fact noteformat.UnresolvedAuthoredLinkFact, next string) bool {
+	start, fragment := fact.RawRange.StartByte, fact.FragmentRange.Range
+	raw := applyHeadingEdits(source.Content[start:fact.RawRange.EndByte], []headingEdit{{fragment.StartByte - start, fragment.EndByte - start, next}})
+	links := append(markdownsyntax.ScanStructuredLinks(raw), markdownsyntax.ScanMarkdownReferenceDefinitions(raw, nil)...)
+	if !slices.ContainsFunc(links, func(link markdownsyntax.StructuredLink) bool {
+		return link.RawSpan.Start == 0 && link.RawSpan.End == len(raw) && strings.TrimSuffix(link.Fragment, `\`) == next
+	}) {
+		return false
+	}
 	for _, target := range source.FragmentTargets {
 		if target.Kind == noteformat.FragmentTargetHeading && target.Range.Range.StartByte <= start && start < target.Range.Range.EndByte {
 			return false
@@ -217,12 +228,13 @@ func safeToEdit(source notemeta.NoteLinkSource, fact noteformat.UnresolvedAuthor
 		return true
 	}
 	before, err := markdownsyntax.ExtractFrontmatter(source.Content)
-	if err != nil || !strings.Contains(fmt.Sprint(before), fact.Fragment) {
-		return true // Malformed already, or the link is in a YAML comment.
+	if err != nil {
+		return true // Malformed already.
 	}
-	fragment := fact.FragmentRange.Range
 	after, err := markdownsyntax.ExtractFrontmatter(applyHeadingEdits(source.Content, []headingEdit{{fragment.StartByte, fragment.EndByte, next}}))
-	return err == nil && strings.Contains(fmt.Sprint(after), next)
+	oldYAML, newYAML := fmt.Sprint(before), fmt.Sprint(after)
+	// A link in a YAML comment changes no value.
+	return err == nil && (strings.Contains(newYAML, next) || oldYAML == newYAML && !strings.Contains(oldYAML, fact.Fragment))
 }
 
 // headingLinkFact is the projected form of a link the note projection omits.

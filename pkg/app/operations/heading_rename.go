@@ -133,6 +133,7 @@ func RenameHeading(vault repoconfig.VaultManager, params RenameHeadingParams) (R
 		result.Skipped = append(result.Skipped, HeadingRenameDiagnostic{Code: "heading_rename_skipped", SourceNote: source, Line: line, Reason: reason, Message: message})
 	}
 	aliases := make(map[string][]string)
+	byPath := obsidian.BuildNotePathCache(allNotes)
 	var links []headingLink
 	for _, source := range allNotes {
 		if _, err := noteMutationFormat(params.NoteMetadata, source, noteformat.CapabilityAuthoredLinkExtraction); err != nil {
@@ -157,13 +158,24 @@ func RenameHeading(vault repoconfig.VaultManager, params RenameHeadingParams) (R
 		}
 		aliases[source] = projected.Aliases
 		_, err = noteMutationFormat(params.NoteMetadata, source, noteformat.CapabilityLinkRetargeting)
-		links = append(links, rename.links(projected, err == nil)...)
+		// A note path outranks every alias, so a link that opens another note by
+		// path is settled before all aliases are known. HTML weighs them together.
+		links = append(links, rename.links(&projected, err == nil, func(fact noteformat.UnresolvedAuthoredLinkFact) bool {
+			if fact.Resolution == noteformat.LinkResolutionURI {
+				return false
+			}
+			if fact.Path == "" {
+				return source != notePath
+			}
+			target, ok := notemeta.ResolveProjectedLink(byPath, source, projected.DocumentBase, fact)
+			return ok && target != notePath
+		})...)
 	}
 
 	cache := obsidian.BuildNotePathCacheWithAliases(allNotes, aliases)
 	files := obsidian.LazyVaultFileIndex(vaultDef, allNotes)
 	for _, link := range links {
-		if target, ok := validate.ResolveAuthoredLink(cache, files, link.source, link.fact); !ok || target != notePath {
+		if target, ok := validate.ResolveAuthoredLink(cache, files, *link.source, link.fact); !ok || target != notePath {
 			continue
 		}
 		source, body, raw := link.source.Path.String(), link.source.Content, link.fact.RawRange

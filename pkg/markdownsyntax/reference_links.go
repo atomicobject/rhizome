@@ -50,7 +50,11 @@ func ScanMarkdownReferenceDefinitions(content string, protected []Span) []Struct
 					}
 				}
 				if target, ok := markdownReferenceDestination(content, start, destinationEnd); ok && !isExternalStructuredTarget(target.Text(content)) {
-					links = append(links, structuredLink(content, StructuredLinkMarkdown, false, linkSpan(cursor, target.End), target, Span{}))
+					end := target.End
+					if content[target.Start-1] == '<' {
+						end++ // the closing angle bracket
+					}
+					links = append(links, structuredLink(content, StructuredLinkMarkdown, false, linkSpan(cursor, end), target, Span{}))
 				}
 			}
 		}

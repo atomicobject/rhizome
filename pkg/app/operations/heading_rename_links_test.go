@@ -45,6 +45,8 @@ func TestRenameHeadingRewritesLinksInTheAuthoredStyle(t *testing.T) {
 		"encoded separator":          {"New part", "[x](A.md#A%23Old%20part)", "[x](A.md#A%23New%20part)"},
 		"table cell alias":           {"New part", `| [[A#Old part\|x]] |`, `| [[A#New part\|x]] |`},
 		"quoted frontmatter":         {"What's new: all", "---\nref: \"[[A#Old part]]\"\n---", "---\nref: \"[[A#What's new: all]]\"\n---"},
+		"angle reference definition": {"New part", "[r]: <A.md#Old part> 'T'", "[r]: <A.md#New part> 'T'"},
+		"YAML comment":               {"New part", "---\nx: 1 # [[A#Old part]]\n---", "---\nx: 1 # [[A#New part]]\n---"},
 		"reference definition":       {"New part", "[x][r]\n\n[r]: A.md#old-part 'T'", "[x][r]\n\n[r]: A.md#new-part 'T'"},
 		"nested wikilink":            {"New part", "[[A#A#Old part]]", "[[A#A#New part]]"},
 		"renamed parent":             {"New part", "[[A#Old part#Child|c]]", "[[A#New part#Child|c]]"},
@@ -106,17 +108,19 @@ func TestRenameHeadingKeepsLinksToHeadingsSharingASlug(t *testing.T) {
 func TestRenameHeadingReportsEveryLinkLeftBroken(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct{ file, body, newHeading, reason string }{
-		"Markdown link in code":     {"B.md", "\n`[x](A.md#old-part)`\n", "New part", "code_block"},
-		"definition in code":        {"B.md", "```\n[r]: A.md#old-part\n```\n", "New part", "code_block"},
-		"link in another heading":   {"B.md", "\n## [x](A.md#old-part)\n\n[c](#xamdold-part)\n", "New part", "unsafe_rewrite_range"},
-		"quote ends a YAML string":  {"B.md", "---\nref: \"[[A#Old part]]\"\n---\n", `A "quote"`, "unsafe_rewrite_range"},
-		"HTML note":                 {"B.html", "<p>\n<a href=\"A.md#old-part\">x</a></p>\n", "New part", "unsafe_rewrite_range"},
-		"new heading has no slug":   {"B.md", "\n[x](A.md#old-part)\n", "🎉", "unsafe_rewrite_range"},
-		"slug in a wikilink":        {"B.md", "\n[[A#old-part]]\n", "New part", "ambiguous_target"},
-		"unknown parent":            {"B.md", "\n[[A#Gone#Old part]]\n", "New part", "ambiguous_target"},
-		"near-match Markdown slug":  {"B.md", "\n[x](A.md#old-prt)\n", "New part", "ambiguous_target"},
-		"near-match wikilink text":  {"B.md", "\n[[A#Old prt]]\n", "New part", "ambiguous_target"},
-		"near-match inside a chain": {"B.md", "\n[[A#A#Old prt]]\n", "New part", "ambiguous_target"},
+		"Markdown link in code":       {"B.md", "\n`[x](A.md#old-part)`\n", "New part", "code_block"},
+		"definition in code":          {"B.md", "```\n[r]: A.md#old-part\n```\n", "New part", "code_block"},
+		"link in another heading":     {"B.md", "\n## [x](A.md#old-part)\n\n[c](#xamdold-part)\n", "New part", "unsafe_rewrite_range"},
+		"quote ends a YAML string":    {"B.md", "---\nref: \"[[A#Old part]]\"\n---\n", `A "quote"`, "unsafe_rewrite_range"},
+		"reads as a block ID":         {"B.md", "\n[[A#Old part]]\n", "`^1.2.3`", "unsafe_rewrite_range"},
+		"escapes the closing bracket": {"B.md", "\n[[A#Old part]]\n", `C:\`, "unsafe_rewrite_range"},
+		"HTML note":                   {"B.html", "<p>\n<a href=\"A.md#old-part\">x</a></p>\n", "New part", "unsafe_rewrite_range"},
+		"new heading has no slug":     {"B.md", "\n[x](A.md#old-part)\n", "🎉", "unsafe_rewrite_range"},
+		"slug in a wikilink":          {"B.md", "\n[[A#old-part]]\n", "New part", "ambiguous_target"},
+		"unknown parent":              {"B.md", "\n[[A#Gone#Old part]]\n", "New part", "ambiguous_target"},
+		"near-match Markdown slug":    {"B.md", "\n[x](A.md#old-prt)\n", "New part", "ambiguous_target"},
+		"near-match wikilink text":    {"B.md", "\n[[A#Old prt]]\n", "New part", "ambiguous_target"},
+		"near-match inside a chain":   {"B.md", "\n[[A#A#Old prt]]\n", "New part", "ambiguous_target"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -150,6 +154,33 @@ func TestRenameHeadingReadsNestedAndBlockFragmentsAsValidationDoes(t *testing.T)
 	require.Equal(t, links+"[[A#Parent#New part]]\n", after["B.md"])
 	require.Equal(t, 1, result.MatchedReferences)
 	require.Empty(t, result.Skipped)
+}
+
+func TestRenameHeadingReportsTextThatOpensAnotherSlug(t *testing.T) {
+	t.Parallel()
+	// A slug wins over heading text, so #getting-started opens the first heading.
+	const links = "[x](A.md#Old%20part) [y](A.md#old-part) [[A#Old part]]\n"
+	result, after := applyHeadingRename(t, map[string]string{"A.md": "## Getting started\n\n## Old part\n", "B.md": links}, "getting-started")
+	require.Equal(t, "[x](A.md#Old%20part) [y](A.md#getting-started-1) [[A#getting-started]]\n", after["B.md"])
+	require.Len(t, result.Skipped, 1)
+	require.Equal(t, "unsafe_rewrite_range", result.Skipped[0].Reason)
+}
+
+func TestRenameHeadingKeepsEscapedYAMLQuotesValid(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	const source = "---\nref: \"[[A#Old \\\"part\\\"]]\"\n---\n"
+	require.NoError(t, os.WriteFile(filepath.Join(root, "A.md"), []byte("## Old \"part\"\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "B.md"), []byte(source), 0o644))
+	result, err := RenameHeading(stubVault{path: root}, RenameHeadingParams{
+		NoteMetadata: testkit.NoteMetadataIndexer(t), Path: "A.md", OldHeading: `Old "part"`, NewHeading: `New "part"`, Apply: true,
+	})
+	require.NoError(t, err)
+	require.Len(t, result.Skipped, 1)
+	require.Equal(t, "unsafe_rewrite_range", result.Skipped[0].Reason)
+	got, err := os.ReadFile(filepath.Join(root, "B.md"))
+	require.NoError(t, err)
+	require.Equal(t, source, string(got))
 }
 
 func TestRenameHeadingFindsEveryHeadingALinkCanName(t *testing.T) {
