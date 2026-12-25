@@ -14,16 +14,24 @@ export class ActionError extends Error {
   readonly status: Exclude<ActionStatus, "ok">;
   readonly reason?: string;
   readonly stderrTail?: string;
+  /** What a command printed before it failed, such as a check's findings. */
+  readonly result?: unknown;
 
   constructor(
     id: string,
-    { status, reason, stderrTail }: Pick<ActionError, "status" | "reason" | "stderrTail">,
+    {
+      status,
+      reason,
+      stderrTail,
+      result,
+    }: Pick<ActionError, "status" | "reason" | "stderrTail" | "result">,
   ) {
     super(reason || `Action ${id} ${status === "refused" ? "was refused" : "failed"}`);
     this.name = "ActionError";
     this.status = status;
     this.reason = reason;
     this.stderrTail = stderrTail;
+    this.result = result;
   }
 }
 
@@ -77,6 +85,7 @@ export async function runAction<TResult = unknown>(
     status: envelope.status === "refused" ? "refused" : "error",
     reason: isString(envelope.reason) ? envelope.reason : undefined,
     stderrTail: isString(envelope.stderrTail) ? envelope.stderrTail : undefined,
+    result: envelope.result,
   });
 }
 

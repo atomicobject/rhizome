@@ -48,7 +48,7 @@ timeout: 30s
 - `run` holds exactly one of `script` (a module-relative code-mode script) or `command` (an argument list; `{module}` expands to the module folder). For unindexed files the repository exposes, use `/api/v1/files/view` for known paths. The `/api/v1/files/tree` listing can omit unclassified files and is capped.
 - `timeout` defaults to 60 seconds and cannot exceed 5 minutes.
 
-A script action runs through read-write code mode with `input` set to `{ action, input, moduleDir, repoRoot }`, so the caller's values are at `input.input`. Whatever it returns is the result; returning `{ refused: "<reason>" }` refuses with that reason. A command receives the input as JSON on stdin and prints one JSON value: exit 0 is ok, exit 2 is refused with the last stderr line as the reason, anything else is an error.
+A script action runs through read-write code mode with `input` set to `{ action, input, moduleDir, repoRoot }`, so the caller's values are at `input.input`. Whatever it returns is the result; returning `{ refused: "<reason>" }` refuses with that reason. A command receives the input as JSON on stdin and prints one JSON value: exit 0 is ok, exit 2 is refused with the last stderr line as the reason, anything else is an error. A check can print its findings as that JSON value and exit 1: callers see an error that still carries the findings as `result`.
 
 ```js
 // .rhizome/modules/pipeline/scripts/stalled.js

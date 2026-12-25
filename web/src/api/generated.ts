@@ -3294,6 +3294,7 @@ export interface components {
     ActionEnvelope: {
       /** @enum {string} */
       status: "ok" | "refused" | "error";
+      /** @description The ok result, or the one JSON value a command printed before it failed with status error. */
       result?: unknown;
       reason?: string;
       stderrTail?: string;
