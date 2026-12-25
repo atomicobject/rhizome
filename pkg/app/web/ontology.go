@@ -2161,7 +2161,8 @@ func hydratedAssessments(ctx context.Context, assessments map[string]*ontology.N
 // assessmentIssueDetails returns both a bool map for filtering and a flattened
 // list of issue messages per note so list items can surface concrete problems
 // (e.g. on the Issues home screen). Per-note lists include the top-level
-// assessment Issues followed by field- and relation-scoped issues.
+// assessment Issues followed by field- and relation-scoped issues not already
+// among them.
 func assessmentIssueDetails(ctx context.Context, schema *ontoschema.Schema, assessments map[string]*ontology.NoteAssessment, load assessmentLoader) (map[string]bool, map[string][]OntologyNoteIssueItem, int, int, error) {
 	all, err := hydratedAssessments(ctx, assessments, load)
 	if err != nil {
@@ -2247,9 +2248,19 @@ func assessmentFixTargets(assessment *ontology.NoteAssessment) []string {
 	return out
 }
 
+// visitAssessmentIssues visits note issues, then the field and relation issues
+// the note list lacks. The indexer usually records a field issue in both.
 func visitAssessmentIssues(assessment *ontology.NoteAssessment, visit func(ontology.ValidationIssue, string)) {
 	if assessment == nil {
 		return
+	}
+	key := func(issue ontology.ValidationIssue, field string) string {
+		return ontology.ValidationIssueKey(issue, field) + "|" + issue.Message
+	}
+	noteIssues := make(map[string]bool, len(assessment.Issues))
+	for _, issue := range assessment.Issues {
+		noteIssues[key(issue, "")] = true
+		visit(issue, issue.FieldName)
 	}
 	visitGroup := func(issues []ontology.ValidationIssue, fallbackField string) {
 		for _, issue := range issues {
@@ -2257,10 +2268,11 @@ func visitAssessmentIssues(assessment *ontology.NoteAssessment, visit func(ontol
 			if field == "" {
 				field = fallbackField
 			}
-			visit(issue, field)
+			if !noteIssues[key(issue, field)] {
+				visit(issue, field)
+			}
 		}
 	}
-	visitGroup(assessment.Issues, "")
 	for _, field := range assessment.Fields {
 		visitGroup(field.Issues, field.Name)
 	}

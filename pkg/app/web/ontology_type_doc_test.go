@@ -64,6 +64,23 @@ func TestOntologyTypeNotesNoneReturnsSchemaWithoutNotes(t *testing.T) {
 	}
 }
 
+func TestOntologyTypeListsFieldIssueOnce(t *testing.T) {
+	t.Parallel()
+	fixture := prepareInterfaceFixtureVault(t)
+	require.NoError(t, os.WriteFile(filepath.Join(fixture.root, "specs", "prod.md"), []byte("# Incomplete spec\n"), 0o644))
+	_, err := ontologytest.Publish(context.Background(), testkit.NoteMetadataIndexer(t), fixture.vaultDef, &obsidian.Note{}, fixture.intelStore)
+	require.NoError(t, err)
+	srv := newFixtureServer(t, fixture, &Runtime{IntelStore: fixture.intelStore})
+
+	page := getOntologyTypeJSON(t, srv, "/api/v1/ontology/types/ProductSpec")
+	notes := page["notes"].([]any)
+	require.Len(t, notes, 1)
+	issues := notes[0].(map[string]any)["issues"].([]any)
+	require.Len(t, issues, 1)
+	require.Equal(t, "missing_required_field", issues[0].(map[string]any)["code"])
+	require.Equal(t, "summary", issues[0].(map[string]any)["field"])
+}
+
 func TestOntologyTypeNotesNonePreservesStagedOverlayAndRepublish(t *testing.T) {
 	t.Parallel()
 	fixture := prepareInterfaceFixtureVault(t)
