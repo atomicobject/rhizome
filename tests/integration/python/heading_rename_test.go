@@ -43,6 +43,8 @@ Code sample remains literal: [[notes/heading-rename/target#Old Heading]]
 `+"```"+`
 `), 0o644))
 
+	require.NoError(t, os.WriteFile(filepath.Join(ws.CodeRoot, "notes/heading-rename/misspelled.md"), []byte("[[notes/heading-rename/target#Old Headingg]]\n"), 0o644))
+
 	stdout, stderr, err := runOntologyCLI(t, ws.CodeRoot,
 		"note", "rename-heading", targetRel, "Old Heading", "New Heading",
 		"--vault", ws.CodeRoot,
