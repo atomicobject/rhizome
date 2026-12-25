@@ -44,13 +44,14 @@ func (s *Schema) MembershipUnknown(typeName string, source MalformedSource) bool
 	return false
 }
 
-// noteMembershipUnknown adds to membershipUnknown that a default type holds a
-// note only while no other type claims it.
+// noteMembershipUnknown adds to membershipUnknown that a type can lose a note
+// to another type that also claims it: the more specific one wins, and a tie
+// resolves to neither.
 func (s *Schema) noteMembershipUnknown(noteType *NoteType, source MalformedSource) bool {
 	if noteType.membershipUnknown(source) {
 		return true
 	}
-	if !noteType.Default || source.TypeName != noteType.Name {
+	if source.TypeName != noteType.Name {
 		return false
 	}
 	for _, other := range s.Types {

@@ -132,6 +132,8 @@ func TestMalformedSourceMembershipFollowsTheSchema(t *testing.T) {
 		{"plain default type", `type Doc @node(default:true) { rank: Int @field }`, `doc{path}`, map[string]string{"a/Bad.md": broken}, false},
 		{"default type another type could have claimed", `type Doc @node(default:true) { rank: Int @field }
 type Task @node(matches:["tag:task"]) { rank: Int @field }`, `doc{path}`, map[string]string{"a/Bad.md": broken}, true},
+		{"path type a more specific type could have claimed", `type Doc @node(matches:["notes"]) { rank: Int @field }
+type Task @node(matches:["notes AND tag:pub"]) { rank: Int @field }`, `doc{path}`, map[string]string{"notes/Bad.md": broken}, true},
 		{"default type no other path allows", `type Doc @node(default:true) { rank: Int @field }
 type Task @node(paths:["tasks/*.md"]) { rank: Int @field }`, `doc{path}`, map[string]string{"a/Bad.md": broken}, false},
 		{"sections lost by falling back to another host", `type A @node(matches:["tag:a"]) { log: E @contains(level: H2, heading: "Log") }
