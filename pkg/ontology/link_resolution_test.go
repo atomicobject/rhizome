@@ -17,11 +17,11 @@ func TestLinkDependencyKeyFindsEveryNoteThatChangesTheTarget(t *testing.T) {
 	random := rand.New(rand.NewPCG(1, 2))
 	pick := func(values ...string) string { return values[random.IntN(len(values))] }
 	notePath := func() string {
-		return pick("", "p/", "q/", "p/q/", "P/") + pick("a", "A", "b", "a b", "v1.2", "a.html") + pick(".md", ".md", ".html", ".htm")
+		return pick("", "p/", "q/", "p/q/", "P/") + pick("a", "A", "b", "a b", "v1.2", "a.html", "C#", "C #1") + pick(".md", ".md", ".html", ".htm")
 	}
 	changed := 0
 	for range 20000 {
-		target := pick("", "./", "../", "/", "p/", "q/", "../p/", "p/q/", `p\`) + pick("a", "A", "b", "a%20b", "v1.2", "a.html", "nick") + pick("", ".md", ".html", ".htm", "#Role")
+		target := pick("", "./", "../", "/", "p/", "q/", "../p/", "p/q/", `p\`) + pick("a", "A", "b", "a%20b", "v1.2", "a.html", "nick", "C%23", "C%20%231") + pick("", ".md", ".html", ".htm", "#Role")
 		raw := "[Ada](" + target + pick("", ` "Ada"`) + ")"
 		from := pick("n.md", "p/n.md", "p/q/n.md")
 		before := []string{from}

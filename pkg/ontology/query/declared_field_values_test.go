@@ -13,9 +13,10 @@ func TestExecute_DeclaredFieldsAnswerWithOneValue(t *testing.T) {
 	t.Parallel()
 	env := newCustomQueryTestEnv(t, `
 interface Rated { score: Float }
+interface Note { score: Float }
 type Project @node(paths: ["projects/*.md"]) { title: String! }
 type Report @node(paths: ["reports/*.md"]) { title: String headline: String @display(role: TITLE) }
-type Person implements Rated @node(paths: ["people/*.md"]) { score: Float boss: Person @link friends: [Person!] @link }
+type Person implements Note & Rated @node(paths: ["people/*.md"]) { score: Float boss: Person @link friends: [Person!] @link }
 type Level @node(paths: ["levels/*.md"]) { score: Int! }
 type Todo implements Section @node(locator: EMBEDDED) @source(shape: CHECKBOX_ITEM, marker: "#todo", paths: ["people/*.md"]) { who: Person @link }
 `, map[string]string{
@@ -48,6 +49,7 @@ friends: ["[Ada](../people/ada.md)", "[Cy](<cy d.md>)", "[Gone](gone.md)", "[Web
 		{"whole score", `{ level { score } }`, `{"level":[{"score":3}]}`},
 		{"score through an interface", `{ note(path: "people/ada.md") { ... on Rated { score } } }`, `{"note":{"score":7.5}}`},
 		{"score on any note is relevance", `{ note(path: "people/ada.md") { ... on NoteNode { score } } }`, `{"note":{"score":null}}`},
+		{"score on Note is relevance", `{ note(path: "people/ada.md") { ... on Note { score } } }`, `{"note":{"score":null}}`},
 		{"Markdown links", `{ person(filters: [{field: "boss", value: "people/ada.md"}]) { boss { path } friends { path } } }`, `{"person":[{"boss":{"path":"people/ada.md"},"friends":[{"path":"people/ada.md"},{"path":"people/cy d.md"}]}]}`},
 		{"Markdown links in list items", `{ todo { title who { path } } }`, `{"todo":[{"title":"beside","who":{"path":"people/ada.md"}},{"title":"titled","who":{"path":"people/ada.md"}},{"title":"from the root","who":{"path":"people/ada.md"}},{"title":"missing","who":null}]}`},
 	} {
@@ -58,5 +60,40 @@ friends: ["[Ada](../people/ada.md)", "[Cy](<cy d.md>)", "[Gone](gone.md)", "[Web
 			require.NoError(t, err)
 			require.JSONEq(t, test.want, string(got))
 		})
+	}
+}
+
+// The title a note shows is the one filters find, however it is written and
+// whether the note is saved or staged.
+func TestExecute_DeclaredTitleFiltersByTheShownTitle(t *testing.T) {
+	t.Parallel()
+	notes := []struct{ name, content, title string }{
+		{"header", "---\ntitle: Written\n---\n# Heading\n", "Written"},
+		{"summary", "---\nsummary: Sum\n---\nBody.\n", ""},
+		{"setext", "Under\n=====\n", "Under"},
+		{"indented", "  # Indented\n", ""},
+		{"block", "# Block ^intro\n", "Block"},
+		{"styled", "# *Styled* [link](x.md)\n", "Styled link"},
+		{"two", "# One\n\n# Two\n", ""},
+	}
+	saved, staged := map[string]string{}, map[string]string{}
+	for _, note := range notes {
+		saved["projects/"+note.name+".md"] = note.content
+		saved["projects/staged-"+note.name+".md"] = "# Before\n"
+		staged["projects/staged-"+note.name+".md"] = note.content
+	}
+	env := newCustomQueryTestEnv(t, `type Project @node(paths: ["projects/*.md"]) { title: String! }`, saved)
+	for _, note := range notes {
+		for _, prefix := range []string{"", "staged-"} {
+			title := note.title
+			if title == "" {
+				title = prefix + note.name
+			}
+			result := executeOverlaySelection(t, env, `{ project(filters: [{field: "title", value: "`+title+`"}]) { path title } }`,
+				&ReadOverlay{SourceFormat: "markdown", UpdatedContentByPath: staged})
+			got, err := json.Marshal(result.Data["project"])
+			require.NoError(t, err)
+			require.Contains(t, string(got), `{"path":"projects/`+prefix+note.name+`.md","title":"`+title+`"}`)
+		}
 	}
 }

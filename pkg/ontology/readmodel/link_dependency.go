@@ -6,6 +6,7 @@ import (
 
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/paths"
+	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
 // LinkDependencyKey identifies the authored target before link resolution.
@@ -36,9 +37,10 @@ func markdownLinkDependencyKey(target string) string {
 		return ""
 	}
 	name = path.Base(paths.LinkKey(strings.ReplaceAll(name, "\\", "/")))
-	switch ext := path.Ext(name); ext {
-	case ".md", ".html", ".htm":
-		return strings.TrimSuffix(name, ext)
+	if ext := path.Ext(name); obsidian.IsDefaultNoteExtension(ext) {
+		name = strings.TrimSuffix(name, ext)
 	}
-	return name
+	// A note's own key ends at the first "#", also when its file name has one.
+	name, _, _ = strings.Cut(name, "#")
+	return strings.TrimSpace(name)
 }

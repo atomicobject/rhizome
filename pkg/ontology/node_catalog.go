@@ -205,7 +205,7 @@ func IntelOntologyNodeFieldReadModelForProjection(schema *ontoschema.Schema, pro
 		}
 		binding, ok := projection.Fields[field.Name]
 		if projection.Record == nil && projection.Ref.Kind == NodeKindNote && ReadsNoteTitle(field) {
-			if title := nodeProjectionTitle(projection); title != "" {
+			if title := NodeTitle(projection); title != "" {
 				binding.Values, binding.Present, binding.Presence, ok = []string{title}, true, SourcePresent, true
 			}
 		}

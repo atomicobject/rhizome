@@ -134,6 +134,9 @@ func (p Planner) BuildPredicate(ctx context.Context, filter FilterInput) (Predic
 	if !ok {
 		return PredicateResult{}, false
 	}
+	if readsRawTitle(key, field) {
+		return PredicateResult{}, false
+	}
 	if key.IsBuiltin() {
 		predicate, ok := buildBuiltinPredicate(key.Canonical, op, filter)
 		return PredicateResult{Predicate: predicate, Key: key}, ok
@@ -201,7 +204,7 @@ func (p Planner) resolveLink(ctx context.Context, field *ontoschema.Field, value
 func (p Planner) BuildSort(sortItem SortInput) (readmodel.FieldSort, bool) {
 	desc := strings.EqualFold(strings.TrimSpace(sortItem.Direction), "desc")
 	key, field, ok := p.Resolver.Resolve(sortItem.Field)
-	if !ok {
+	if !ok || readsRawTitle(key, field) {
 		return readmodel.FieldSort{}, false
 	}
 	if key.IsBuiltin() {
@@ -217,6 +220,12 @@ func (p Planner) BuildSort(sortItem SortInput) (readmodel.FieldSort, bool) {
 		Desc:      desc,
 		NullsLast: true,
 	}, true
+}
+
+// readsRawTitle reports whether key names the title written in the note's
+// source, such as frontmatter.title. The index stores the title shown instead.
+func readsRawTitle(key FieldKey, field *ontoschema.Field) bool {
+	return (key.Source == FieldKeyFrontmatter || key.Source == FieldKeyInline) && ontology.ReadsNoteTitle(field)
 }
 
 func normalizeOp(op string) readmodel.FieldOperator {

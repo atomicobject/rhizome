@@ -195,8 +195,14 @@ func NodeCapabilitiesFromProjection(policy *sourceownership.Policy, projection *
 	return capabilities
 }
 
-// NodeTitle is the title a workspace built from projection reports.
+// NodeTitle is the title a read of projection's node reports. A note without a
+// TITLE-role value answers with the title its metadata row stores, so staged
+// and committed reads agree.
 func NodeTitle(projection *NodeProjection) string {
+	if projection != nil && projection.Record == nil && projection.Ref.Kind == NodeKindNote &&
+		projection.RootSnapshot != nil && projection.RootSnapshot.Title != "" && titleRoleValue(projection) == "" {
+		return projection.RootSnapshot.Title
+	}
 	return nodeProjectionTitle(projection)
 }
 

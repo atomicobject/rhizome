@@ -56,6 +56,9 @@ func (e *executor) declaredScoreField(typeName string, field *ast.Field) *ontosc
 		return nil
 	}
 	parent := field.ObjectDefinition.Name
+	if parent == "Note" || parent == "NoteNode" {
+		return nil
+	}
 	if iface := e.schema.Interfaces[parent]; parent != typeName && (iface == nil || iface.ByName["score"] == nil) {
 		return nil
 	}
