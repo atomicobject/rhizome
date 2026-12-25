@@ -1,6 +1,6 @@
 # Agent code package
 
-Keep operation lookup separate from contract loading. Name normalization needs only catalog names. `CodeOperationDescriptor` owns the deep copy for each selected contract. Projection can omit data from a script result, so preserve bounded operation evidence at dispatch, independently of what the script returns.
+Keep operation lookup separate from contract loading. Name normalization needs only catalog names. `CodeOperationDescriptor` owns the deep copy for each selected contract. Before returning control to the script, the runner sends the host bounded evidence of failed or incomplete reads and warnings. Clean reads skip this step. On interruption the host combines these details with its own write outcomes. On a normal exit use only the final report to avoid counting events twice.
 
 `Start` includes an additive `runtime` connection report supplied by the command's bounded check alongside context assembly. It preserves session creation when the caller cannot connect; consumers resolve `access_denied` before requesting runtime-backed work. Connected status proves the local health identity, not that every query capability has finished initializing.
 

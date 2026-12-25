@@ -81,6 +81,8 @@ Code mode preserves bounded observations of incomplete reads, operation failures
 | greptile · #362 · 6152cf1b0 | 4/5. Reproduced a caught deadline losing the action status and an authored field being advertised as a generated counter. Shared outcome handling and count generation now cover both cases. Updated the README, CLI guide and MCP reference for the new options. |
 | greptile · #362 · 6e7a06721 | 5/5 with the three initial findings resolved. This score predates the rebase. |
 | Gemini 4 Neon High · d6cc16942 | Passed independent CLI verification against cbf0e055a. Confirmed row parity, grouped links, reference aliases and the warning for an unmatched input. |
+| Greptile · #362 · 6cece7752 | 4/5. Reproduced both findings with the CLI. A map for a concrete note now follows links to its interfaces, with specific routes first. The host retains bounded read evidence if the script later times out. |
+| Gemini 4 Neon High · follow-up | Approved both fixes. The reviewer also identified a stale lookup key after merging and evicting partial recipe results. A regression test reproduced the resulting double count of a single write. Eviction now removes the original key by position. |
 
 ## Deviations
 
@@ -96,6 +98,7 @@ The example short commands and automatic semantic suggestions in the exploration
 - Replayed all three archived consultation projects from clean copies. Each validated with zero issues. The last two produced exactly the saved JSON results with byte-identical analysis code.
 - After the rebase, `GOMAXPROCS=5 make check-changed BASE_REF=e446aa81c` passed the changed packages but failed in two unrelated packages. The store test missed an intermediate progress update. The cloud reader test failed its retry assertion and hung during cleanup. Both failures also reproduced on unmodified main. The store rerun passed and the reader rerun timed out. Neither package depends on the PR's changes. No checks were weakened.
 - On d6cc16942 the complete installed-agent integration package, code reference tests, content checks, generated guidance and both documentation validations passed.
+- After the two further fixes, `go test -mod=vendor -race -tags fts5 -count=1` passed for both `./pkg/ontology/query` and `./pkg/app/agentcode`. With the rebuilt binary, `go test -mod=vendor -race -tags 'fts5 integration' -count=1 ./tests/integration/agent_code_progressive` passed. The installed test found a new restriction declared against any note from a concrete release map. A separate CLI run with 72 capped reads and a failure retained the same 16 events and reported 57 omissions on normal exit and timeout.
 - The working tree has no configured current user. The approval record above reflects the chat authorization only.
 
 ## Closure Checklist
