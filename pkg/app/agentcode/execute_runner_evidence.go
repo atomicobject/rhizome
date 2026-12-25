@@ -170,7 +170,7 @@ function recordRepair(op, payload) {
     addEvidenceEvent({ op, kind: "mutation", decision: "uncertain", mayHaveExecuted: true });
   }
 }
-function recordOutcomeEvidence(op, writeMode, outcome) {
+function recordOutcomeEvidence(op, writeMode, outcome, reportedCode) {
   if (!isObj(outcome)) return;
   if (outcome.ok === false && outcome.diagnostic?.code === "runtime_access_denied") {
     runtimeDenial ??= diagnosticPrefix("runtime_access_denied: " + outcome.diagnostic.message, diagnosticLimit);
@@ -211,7 +211,9 @@ function recordOutcomeEvidence(op, writeMode, outcome) {
   }
   if (!handledFailure && (outcome.ok === false || gqlErrors > 0)) {
     const code = cleanToken(outcome.diagnostic?.code, codePattern, gqlErrors > 0 ? "graphql_error" : "operation_failed");
-    addEvidenceEvent({ op, kind: "failure", code, exitCode: nonNegInt(outcome.exitCode) || 0, errorCount: gqlErrors });
+    if (code !== reportedCode) {
+      addEvidenceEvent({ op, kind: "failure", code, exitCode: nonNegInt(outcome.exitCode) || 0, errorCount: gqlErrors });
+    }
   }
 
   const ext = isObj(gql?.extensions) ? gql.extensions : null;
@@ -310,12 +312,15 @@ function recordOutcomeEvidence(op, writeMode, outcome) {
 function recordRejectionEvidence(op, writeMode, error) {
   const code = cleanToken(error?.code, codePattern, "operation_failed");
   const mayHaveExecuted = error?.details?.mayHaveExecuted === true;
-  addEvidenceEvent({ op, kind: "failure", code, mayHaveExecuted });
   const outcome = error?.details?.outcome;
-  // A deadline can reject a completed write. Repairs and moves still need
+  // An oversized reply repeats the transport code in its stripped outcome.
+  const exitCode = outcome?.diagnostic?.code === code ? nonNegInt(outcome.exitCode) : undefined;
+  addEvidenceEvent({ op, kind: "failure", code, mayHaveExecuted, exitCode });
+  // Even a failed read can return partial data. Repairs and moves still need
   // execution details or a receipt, which an oversized reply may omit.
-  if ((writeMode === "commit" || writeMode === "action") && outcome?.ok === true) {
-    recordOutcomeEvidence(op, writeMode, outcome);
+  const completedWrite = (writeMode === "commit" || writeMode === "action") && outcome?.ok === true;
+  if (!writeMode || completedWrite) {
+    recordOutcomeEvidence(op, writeMode, outcome, code);
     return;
   }
   const recordedMutation = recordMutationFromDiagnostic(op, outcome?.diagnostic);

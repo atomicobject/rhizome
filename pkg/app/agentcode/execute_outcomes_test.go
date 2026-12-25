@@ -167,13 +167,18 @@ return "processed";`))
 	require.ElementsMatch(t, []any{float64(1), float64(99)}, tails)
 }
 
-func TestOversizedRepairReplyLeavesWriteUncertain(t *testing.T) {
+func TestOversizedRepliesKeepOneFailureAndLeaveRepairUncertain(t *testing.T) {
 	requireNode(t)
 	result, err := Execute(t.Context(), ExecuteOptions{
 		VaultPath: t.TempDir(), ReadWrite: true,
-		Code: `return await rzm.validate({action:"fix",apply:true}).catch(e => e.code);`,
+		Code: `
+await rzm.ontologyQuery({query:"{items{title}}"}).catch(() => {});
+return await rzm.validate({action:"fix",apply:true}).catch(e => e.code);`,
 		OperationHost: func(ctx context.Context, input io.Reader, output io.Writer, _ bool) error {
-			return Serve(ctx, input, output, func(context.Context, string, map[string]any) (CallOutcome, error) {
+			return Serve(ctx, input, output, func(_ context.Context, op string, _ map[string]any) (CallOutcome, error) {
+				if op == "ontology_query" {
+					return CallOutcome{OK: false, ExitCode: 1, Stdout: strings.Repeat("x", maxFrameBytes)}, nil
+				}
 				return CallOutcome{OK: true, Payload: validationrun.ValidationResult{
 					FixExecution: &validate.FixExecution{AppliedWrites: 1},
 				}, Stdout: strings.Repeat("x", maxFrameBytes)}, nil
@@ -185,6 +190,12 @@ func TestOversizedRepairReplyLeavesWriteUncertain(t *testing.T) {
 	require.JSONEq(t, `"output_limit_exceeded"`, string(result.Result))
 	ev, ok := extractOutcomeEvidence(t, result.Diagnostics)
 	require.True(t, ok)
+	require.Len(t, ev.Events, 3, "one failure per call and one repair decision")
+	read, _ := findEvent(ev.Events, "ontology_query", "failure")
+	require.Equal(t, "output_limit_exceeded", read["code"])
+	require.EqualValues(t, 1, read["exitCode"])
+	require.Equal(t, true, read["mayHaveExecuted"])
+	require.Nil(t, read["count"])
 	mutation, found := findEvent(ev.Events, "validate", "mutation")
 	require.True(t, found, "%v", ev.Events)
 	require.Equal(t, "uncertain", mutation["decision"])
