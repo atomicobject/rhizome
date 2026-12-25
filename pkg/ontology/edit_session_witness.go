@@ -83,6 +83,11 @@ func fieldChangedConflict(baseState, currentState *documentState, ops []editOp) 
 			continue
 		}
 		current, currentKind, err := fieldValueForReplay(currentState, op)
+		if err != nil && op.ExpectedCaptured {
+			// The caller stated what it saw, so never save over a value we cannot read.
+			conflict := conflictFromError(op.Ref.NotePath, op, err)
+			return &conflict
+		}
 		if err != nil || equalEditFieldValue(expectedKind, expected, currentKind, current) {
 			continue
 		}
@@ -130,18 +135,27 @@ func fieldValueForReplay(state *documentState, op setFieldOp) ([]string, string,
 	if !ok {
 		return nil, "", fmt.Errorf("%w: field %s not found", errMissingField, op.Field)
 	}
+	values, kind := bindingValueForReplay(binding, op)
+	return values, kind, nil
+}
+
+func bindingValueForReplay(binding FieldBinding, op setFieldOp) ([]string, string) {
 	if !binding.Present {
-		return nil, "unset", nil
+		return nil, "unset"
 	}
 	kind := "scalar"
 	if op.IsLinks || op.RequireScalarList {
 		kind = "list"
 	}
+	if op.ExpectedCaptured && op.ExpectedValueKind != "unset" {
+		// A removal names no kind, so read the value in the form the caller stated.
+		kind = op.ExpectedValueKind
+	}
 	values := append([]string(nil), binding.Values...)
 	if kind == "scalar" && len(values) == 0 {
 		values = []string{""}
 	}
-	return values, kind, nil
+	return values, kind
 }
 
 func fieldValueKindForOp(op setFieldOp) string {

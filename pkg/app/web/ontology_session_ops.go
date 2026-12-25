@@ -339,6 +339,11 @@ func (s *Server) reduceOntologyEditOps(ctx context.Context, defs *ontologyDefini
 	}
 	pruned := out[:0]
 	for _, op := range out {
+		// After an earlier edit to the same field, the value on disk is not what this edit replaces.
+		if slices.ContainsFunc(pruned, func(earlier OntologyEditOp) bool { return editsSameOntologyField(earlier, op) }) {
+			pruned = append(pruned, op)
+			continue
+		}
 		if ok, err := s.ontologyEditOpMatchesCurrentValue(ctx, defs, nodeScope, op); err != nil {
 			return nil, err
 		} else if ok {

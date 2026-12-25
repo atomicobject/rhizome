@@ -3,7 +3,7 @@ type: TechnicalSpec
 summary: "Defines ontology edit replay invariants: canonical locator capture, safe rebase boundaries, conflict taxonomy, span ownership, restored-session behavior, and regression surfaces for source-preserving markdown edits."
 id: SPEC-0046
 spec-status: active
-last-updated: 2026-12-22
+last-updated: 2026-12-25
 aliases:
   - SPEC-0046
   - ontology-edit-replay-conflict-contract
@@ -91,6 +91,7 @@ Related governing specs, listed as paths instead of wikilinks so this spec does 
 - Unsupported targets, invalid block IDs, duplicate block IDs, invalid insertion offsets, and unsupported op kinds MUST report `UNSUPPORTED_TARGET`.
 - A targeted field whose current value differs from the operation's captured expected value MUST report `FIELD_CHANGED` with the expected, current, and proposed values.
 - A syntactically valid operation that produces no source change MUST report a successful no-op outcome rather than a conflict.
+- Several operations on one field in a request or session MUST give the result of applying them in order. An operation that asks for the value on disk MUST NOT be dropped as a no-op after an earlier operation on that field.
 - Conflict reports MUST include note path, node ref when available, field/collection when available, and a message preserving the lower-level reason.
 - A file may be marked rebased without being conflicted when current disk drift does not invalidate any staged operation.
 

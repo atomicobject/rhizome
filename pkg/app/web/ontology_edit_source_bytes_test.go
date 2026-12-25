@@ -36,6 +36,8 @@ type Goal @node(paths: ["goals/*.html", "goals/*.md"], matches: ["type:Goal", "t
   state: String @field
   nextStep: String @field
   labels: [String!] @field
+  done: Boolean @field
+  parent: Goal @link
 }
 
 type Sprint @node(paths: ["sprints/*.html"], label: "Sprint", propertyCase: SNAKE) {
@@ -129,6 +131,62 @@ func TestPublicEditsCheckTheExpectedValueOfHTMLNotes(t *testing.T) {
 			f.save(http.StatusOK, op)
 			require.Equal(t, note("mine"), f.read(tc.path))
 		})
+	}
+}
+
+// Pages state every relation and every removed list as a list, and scalars as text.
+func TestPublicEditsAcceptTheExpectedValueAPageShows(t *testing.T) {
+	list := func(items ...string) *OntologyEditFieldValue {
+		return &OntologyEditFieldValue{Kind: "list", Items: items}
+	}
+	unset := &OntologyEditFieldValue{Kind: "unset"}
+	for name, tc := range map[string]struct {
+		kind, field              string
+		expected, stale, desired *OntologyEditFieldValue
+		html, htmlAfter          string
+		md, mdAfter              string
+	}{
+		"single relation": {
+			"setLinkField", "parent", list("[[goals/b]]"), list("[[goals/old]]"), list("[[goals/c]]"),
+			`"parent": "[[goals/b]]"`, `"parent": "[[goals/c]]"`, "parent: \"[[goals/b]]\"\n", "parent: \"[[goals/c]]\"\n",
+		},
+		"removed list": {
+			"setField", "labels", list("one"), list("old"), unset,
+			"\"labels\": [\n    \"one\"\n  ]", "", "labels: [one]\n", "",
+		},
+		"list stored as one value": {
+			"setField", "labels", list("one"), list("old"), list("two"),
+			`"labels": "one"`, "\"labels\": [\n    \"two\"\n  ]", "", "",
+		},
+		"boolean": {
+			"setField", "done", scalarValue("false"), scalarValue("true"), scalarValue("true"),
+			`"done": false`, `"done": true`, "done: false\n", "done: true\n",
+		},
+	} {
+		html := func(metadata string) string {
+			if metadata == "" {
+				return htmlNote(`"state": "open"`)
+			}
+			return htmlNote(metadata, `"state": "open"`)
+		}
+		md := func(metadata string) string { return "---\nstate: open\n" + metadata + "---\n# Goal\n" }
+		for path, note := range map[string][2]string{
+			"goals/a.html": {html(tc.html), html(tc.htmlAfter)},
+			"goals/a.md":   {md(tc.md), md(tc.mdAfter)},
+		} {
+			if tc.md == "" && strings.HasSuffix(path, ".md") {
+				continue // Markdown notes refuse to turn a single value into a list.
+			}
+			t.Run(name+" "+path, func(t *testing.T) {
+				f := newEditBytesFixture(t, map[string]string{path: note[0], "goals/b.md": "# B\n", "goals/c.md": "# C\n"})
+				op := OntologyEditOp{Kind: tc.kind, Path: path, Field: tc.field, FieldValue: tc.desired, Expected: &OntologyEditExpected{Field: tc.stale}}
+				f.save(http.StatusConflict, op)
+				require.Equal(t, note[0], f.read(path))
+				op.Expected.Field = tc.expected
+				f.save(http.StatusOK, op)
+				require.Equal(t, note[1], f.read(path))
+			})
+		}
 	}
 }
 

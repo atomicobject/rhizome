@@ -67,6 +67,19 @@ func canonicalNodeRefKey(ref ontology.NodeRef) string {
 	}, "|")
 }
 
+func editsSameOntologyField(left, right OntologyEditOp) bool {
+	if !isOntologyFieldEdit(left) || !isOntologyFieldEdit(right) || !strings.EqualFold(strings.TrimSpace(left.Field), strings.TrimSpace(right.Field)) {
+		return false
+	}
+	leftRef, leftErr := ontologyNodeRefFromOp(left)
+	rightRef, rightErr := ontologyNodeRefFromOp(right)
+	if leftErr != nil || rightErr != nil || leftRef.NotePath != rightRef.NotePath || leftRef.NodeID != rightRef.NodeID {
+		return false
+	}
+	// A node ID names the item however each path spells it.
+	return leftRef.NodeID != "" || leftRef.Fragment == rightRef.Fragment
+}
+
 func changedFieldsByNode(ops []OntologyEditOp) map[string][]string {
 	return changedFieldsByKey(ops, func(op OntologyEditOp) string {
 		return strings.TrimSpace(op.Path)
