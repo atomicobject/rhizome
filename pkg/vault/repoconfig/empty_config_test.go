@@ -79,3 +79,21 @@ func TestEmptyUserConfigMeansDefaultsAndKeepsCommentsOnEdit(t *testing.T) {
 		})
 	}
 }
+
+func TestSaveNeverReplacesSettingsItMistookForAnEmptyConfig(t *testing.T) {
+	for _, data := range []string{
+		"---\n# keep\n---\nindexPath: custom.db\n",
+		"!!null {indexPath: custom.db, future: keep}\n",
+	} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, ".rhizome", "config.yml")
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(data), 0o644))
+		_ = repoconfig.SaveLocalConfig(dir, repoconfig.LocalConfig{IndexPath: "custom.db"})
+		_ = repoconfig.SaveLocalTasksDefaultLand(t.Context(), dir, "pr")
+		got, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.Contains(t, string(got), "indexPath: custom.db")
+		require.Contains(t, string(got), "keep")
+	}
+}

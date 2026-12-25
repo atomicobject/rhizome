@@ -318,7 +318,7 @@ func decodeRecipeYAML(data []byte, source Source) (Recipe, *Issue) {
 	if err := dec.Decode(&recipe); err != nil {
 		message := err.Error()
 		if errors.Is(err, io.EOF) {
-			message = "recipe is empty: it needs apiVersion, id, name, problem, and query.graphQL"
+			message = "recipe is empty: it needs apiVersion, id, name, problem, inputSpec.mode, query.graphQL, outputContract.empty, and adaptationGuidance.summary"
 		}
 		return Recipe{}, &Issue{Code: "recipe_parse_error", Recipe: recipe.ID, Path: source.Path, Line: source.Line, Message: message}
 	}

@@ -46,6 +46,6 @@ func TestEmptyRecipeFenceNamesWhatItLacks(t *testing.T) {
 		require.Empty(t, recipes)
 		require.Len(t, issues, 1)
 		require.Equal(t, path, issues[0].Path)
-		require.Equal(t, "recipe is empty: it needs apiVersion, id, name, problem, and query.graphQL", issues[0].Message)
+		require.Equal(t, "recipe is empty: it needs apiVersion, id, name, problem, inputSpec.mode, query.graphQL, outputContract.empty, and adaptationGuidance.summary", issues[0].Message)
 	}
 }

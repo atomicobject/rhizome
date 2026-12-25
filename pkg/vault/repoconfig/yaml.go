@@ -89,7 +89,12 @@ func ensureSingleYAMLDocument(decoder *yaml.Decoder) error {
 func ParseYAMLDocument(data []byte) (*yaml.Node, error) {
 	var doc yaml.Node
 	if strings.TrimSpace(string(data)) != "" {
-		if err := yaml.Unmarshal(data, &doc); err != nil {
+		decoder := yaml.NewDecoder(bytes.NewReader(data))
+		if err := decoder.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
+			return nil, err
+		}
+		// Saving would drop the settings of a second document.
+		if err := ensureSingleYAMLDocument(decoder); err != nil {
 			return nil, err
 		}
 	}
@@ -104,7 +109,7 @@ func ParseYAMLDocument(data []byte) (*yaml.Node, error) {
 // to edit. The decoder drops the comments of an empty document, so they are
 // taken from data, where nothing but a comment can hold a "#".
 func fillEmptyYAMLDocument(doc *yaml.Node, data []byte) {
-	if len(doc.Content) > 0 && doc.Content[0].Tag != "!!null" {
+	if len(doc.Content) > 0 && (doc.Content[0].Kind != yaml.ScalarNode || doc.Content[0].Tag != "!!null") {
 		return
 	}
 	lines := strings.Split(string(data), "\n")
