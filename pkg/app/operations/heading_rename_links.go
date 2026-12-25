@@ -1,7 +1,10 @@
 package operations
 
 import (
+	"fmt"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
@@ -61,11 +64,16 @@ func (r headingRename) rewrite(fragment string, markdown, angle bool) (string, f
 		}
 	}
 
-	// A nested fragment (`Parent#Child`) names one heading per part. Heading
-	// text can itself hold a hash, so the whole fragment is tried first.
-	parts := []string{fragment}
-	if r.before.find(decode(fragment)) < 0 {
-		parts = strings.Split(fragment, "#")
+	// A nested fragment (`Parent#Child`) names one heading per part. Markdown
+	// fragments are decoded before they are split, so %23 also separates.
+	separator := wikilinkPartSeparator
+	if markdown {
+		separator = markdownPartSeparator
+	}
+	parts := separator.Split(fragment, -1)
+	unresolved := func(part string) bool { return strings.TrimSpace(part) != "" && r.before.find(decode(part)) < 0 }
+	if slices.ContainsFunc(parts, unresolved) && len(r.before.named(decode(fragment))) > 0 {
+		parts = []string{fragment} // The heading text itself holds a hash.
 	}
 	names, broken, near := false, false, false
 	for i, part := range parts {
@@ -90,8 +98,21 @@ func (r headingRename) rewrite(fragment string, markdown, angle bool) (string, f
 	case r.after.find(r.linkText(markdown)) != r.renamed:
 		return "", fragmentUnsafe
 	}
-	return strings.Join(parts, "#"), fragmentRewritten
+	var next strings.Builder
+	separators := separator.FindAllString(fragment, -1)
+	for i, part := range parts {
+		if i > 0 {
+			next.WriteString(separators[i-1])
+		}
+		next.WriteString(part)
+	}
+	return next.String(), fragmentRewritten
 }
+
+var (
+	wikilinkPartSeparator = regexp.MustCompile(`#`)
+	markdownPartSeparator = regexp.MustCompile(`#|%23`)
+)
 
 // linkText is the new heading as a link writes it. Backticks inside a wikilink
 // would open a code span and end the link; Obsidian ignores them in headings.
@@ -139,16 +160,26 @@ func indexOf(values []string, want string) int {
 func (r headingRename) links(source notemeta.NoteLinkSource, editable bool) []headingLink {
 	var links []headingLink
 	add := func(fact noteformat.UnresolvedAuthoredLinkFact, inCode bool) {
-		if fact.Fragment == "" || strings.HasPrefix(fact.Fragment, "^") {
+		markdown := fact.Resolution != noteformat.LinkResolutionNoteReference
+		if end := fact.TargetRange.EndByte; !markdown && strings.HasSuffix(fact.Fragment, `\`) && strings.HasPrefix(source.Content[end:], "|") {
+			// In a table cell, `\|` separates the alias. The backslash is not heading text.
+			fact.Fragment, fact.Target = strings.TrimSuffix(fact.Fragment, `\`), strings.TrimSuffix(fact.Target, `\`)
+			fact.FragmentRange.Range.EndByte--
+		}
+		anchor := fact.Fragment
+		if markdown {
+			anchor = markdownsyntax.DecodeMarkdownPath(anchor)
+		}
+		if anchor == "" || strings.HasPrefix(anchor, "^") {
 			return
 		}
 		target := fact.TargetRange.StartByte
 		angle := target > 0 && source.Content[target-1] == '<'
-		next, outcome := r.rewrite(fact.Fragment, fact.Resolution != noteformat.LinkResolutionNoteReference, angle)
+		next, outcome := r.rewrite(fact.Fragment, markdown, angle)
 		if outcome == fragmentUnaffected {
 			return
 		}
-		if !editable && outcome == fragmentRewritten {
+		if outcome == fragmentRewritten && (!editable || !inCode && !safeToEdit(source, fact, next)) {
 			outcome = fragmentUnsafe
 		}
 		links = append(links, headingLink{source: source, fact: fact, inCode: inCode, outcome: outcome, next: next})
@@ -159,15 +190,39 @@ func (r headingRename) links(source notemeta.NoteLinkSource, editable bool) []he
 	if !editable {
 		return links
 	}
-	for _, link := range markdownsyntax.ScanMarkdownReferenceDefinitions(source.Content) {
-		add(headingLinkFact(link, 0), false)
+	protected := markdownsyntax.ProtectedSpans(source.Content)
+	for _, link := range markdownsyntax.ScanMarkdownReferenceDefinitions(source.Content, nil) {
+		add(headingLinkFact(link, 0), markdownsyntax.Contains(protected, link.RawSpan.Start))
 	}
-	for _, span := range markdownsyntax.ProtectedSpans(source.Content) {
+	for _, span := range protected {
 		for _, link := range markdownsyntax.ScanCommentLinks(span.Text(source.Content)) {
 			add(headingLinkFact(link, span.Start), true)
 		}
 	}
 	return links
+}
+
+// safeToEdit reports whether replacing the fragment changes only the link. An
+// edit inside a heading would rename that heading and break its own links, and
+// an edit inside frontmatter must leave YAML that still holds the new link.
+func safeToEdit(source notemeta.NoteLinkSource, fact noteformat.UnresolvedAuthoredLinkFact, next string) bool {
+	start := fact.RawRange.StartByte
+	for _, target := range source.FragmentTargets {
+		if target.Kind == noteformat.FragmentTargetHeading && target.Range.Range.StartByte <= start && start < target.Range.Range.EndByte {
+			return false
+		}
+	}
+	_, _, bodyStart, ok := markdownsyntax.FrontmatterSpan(source.Content)
+	if !ok || start >= bodyStart {
+		return true
+	}
+	before, err := markdownsyntax.ExtractFrontmatter(source.Content)
+	if err != nil || !strings.Contains(fmt.Sprint(before), fact.Fragment) {
+		return true // Malformed already, or the link is in a YAML comment.
+	}
+	fragment := fact.FragmentRange.Range
+	after, err := markdownsyntax.ExtractFrontmatter(applyHeadingEdits(source.Content, []headingEdit{{fragment.StartByte, fragment.EndByte, next}}))
+	return err == nil && strings.Contains(fmt.Sprint(after), next)
 }
 
 // headingLinkFact is the projected form of a link the note projection omits.

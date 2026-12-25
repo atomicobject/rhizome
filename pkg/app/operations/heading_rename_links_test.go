@@ -42,6 +42,9 @@ func TestRenameHeadingRewritesLinksInTheAuthoredStyle(t *testing.T) {
 		"angle-bracket text":         {"New part", "[x](<A.md#Old part>)", "[x](<A.md#New part>)"},
 		"title is kept":              {"New part", `[x](A.md#old-part "T")`, `[x](A.md#new-part "T")`},
 		"nested Markdown":            {"New part", "[x](A.md#A#Old%20part)", "[x](A.md#A#New%20part)"},
+		"encoded separator":          {"New part", "[x](A.md#A%23Old%20part)", "[x](A.md#A%23New%20part)"},
+		"table cell alias":           {"New part", `| [[A#Old part\|x]] |`, `| [[A#New part\|x]] |`},
+		"quoted frontmatter":         {"What's new: all", "---\nref: \"[[A#Old part]]\"\n---", "---\nref: \"[[A#What's new: all]]\"\n---"},
 		"reference definition":       {"New part", "[x][r]\n\n[r]: A.md#old-part 'T'", "[x][r]\n\n[r]: A.md#new-part 'T'"},
 		"nested wikilink":            {"New part", "[[A#A#Old part]]", "[[A#A#New part]]"},
 		"renamed parent":             {"New part", "[[A#Old part#Child|c]]", "[[A#New part#Child|c]]"},
@@ -104,6 +107,9 @@ func TestRenameHeadingReportsEveryLinkLeftBroken(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct{ file, body, newHeading, reason string }{
 		"Markdown link in code":     {"B.md", "\n`[x](A.md#old-part)`\n", "New part", "code_block"},
+		"definition in code":        {"B.md", "```\n[r]: A.md#old-part\n```\n", "New part", "code_block"},
+		"link in another heading":   {"B.md", "\n## [x](A.md#old-part)\n\n[c](#xamdold-part)\n", "New part", "unsafe_rewrite_range"},
+		"quote ends a YAML string":  {"B.md", "---\nref: \"[[A#Old part]]\"\n---\n", `A "quote"`, "unsafe_rewrite_range"},
 		"HTML note":                 {"B.html", "<p>\n<a href=\"A.md#old-part\">x</a></p>\n", "New part", "unsafe_rewrite_range"},
 		"new heading has no slug":   {"B.md", "\n[x](A.md#old-part)\n", "🎉", "unsafe_rewrite_range"},
 		"slug in a wikilink":        {"B.md", "\n[[A#old-part]]\n", "New part", "ambiguous_target"},
@@ -136,11 +142,22 @@ func TestRenameHeadingLeavesOtherHeadingsAlone(t *testing.T) {
 	require.Equal(t, "no inbound heading references remain", result.Message)
 }
 
+func TestRenameHeadingReadsNestedAndBlockFragmentsAsValidationDoes(t *testing.T) {
+	t.Parallel()
+	// "Parent#Old part" is two headings, not the one titled "Parent Old part".
+	const links = "[[A#Parent#Child]] [x](A.md#Parent#Child) [y](A.md#%5Eold-part)\n"
+	result, after := applyHeadingRename(t, map[string]string{"A.md": "# Parent\n\n## Child\n\n## Old part\n\n## Parent Old part\n\ntext ^old-part\n", "B.md": links + "[[A#Parent#Old part]]\n"}, "New part")
+	require.Equal(t, links+"[[A#Parent#New part]]\n", after["B.md"])
+	require.Equal(t, 1, result.MatchedReferences)
+	require.Empty(t, result.Skipped)
+}
+
 func TestRenameHeadingFindsEveryHeadingALinkCanName(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct{ before, want string }{
 		"closing hashes":              {"## Old part ##\n", "## New part ##\n"},
 		"closing hashes and block ID": {"## Old part ## ^id\n", "## New part ## ^id\n"},
+		"nonbreaking space":           {"## \u00a0Old part\n", "## \u00a0New part\n"},
 		"indented, wide marker":       {"  ##   Old part\r\n", "  ##   New part\r\n"},
 		"underlined":                  {"Old part\n--------\n", "New part\n--------\n"},
 		"frontmatter comment":         {"---\n# Old part\nx: 1\n---\n\n## Old part\n", "---\n# Old part\nx: 1\n---\n\n## New part\n"},

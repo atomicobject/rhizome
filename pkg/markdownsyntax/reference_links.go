@@ -8,16 +8,16 @@ import "strings"
 // caller because definitions do not carry source-note semantics themselves.
 func ExtractMarkdownReferenceDefinitions(content string) []string {
 	var targets []string
-	for _, link := range ScanMarkdownReferenceDefinitions(content) {
+	for _, link := range ScanMarkdownReferenceDefinitions(content, ProtectedSpans(content)) {
 		targets = append(targets, link.Target)
 	}
 	return targets
 }
 
 // ScanMarkdownReferenceDefinitions returns the same definitions with source
-// spans, so callers can edit a destination in place.
-func ScanMarkdownReferenceDefinitions(content string) []StructuredLink {
-	protected := ProtectedSpans(content)
+// spans, so callers can edit a destination in place. Definitions in protected
+// spans are skipped; pass nil to include the ones shown in code.
+func ScanMarkdownReferenceDefinitions(content string, protected []Span) []StructuredLink {
 	var links []StructuredLink
 	for lineStart := 0; lineStart < len(content); {
 		lineEnd := lineStart

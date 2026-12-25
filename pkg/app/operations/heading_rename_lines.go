@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 )
@@ -66,10 +67,10 @@ func (headings noteHeadings) slugs() []string {
 // closing hashes, block ID, spacing, and line ending as written.
 func headingTextSpan(content string, heading markdownsyntax.MarkdownTarget) (int, int) {
 	line := content[heading.StartByte:heading.EndByte]
-	rest := strings.TrimLeft(line, " \t")
+	rest := strings.TrimLeftFunc(line, unicode.IsSpace)
 	firstLine, _, _ := strings.Cut(line, "\n")
 	if _, _, atx := markdownsyntax.ATXHeading(strings.TrimRight(firstLine, "\r")); atx {
-		rest = strings.TrimLeft(rest[heading.Level:], " \t")
+		rest = strings.TrimLeftFunc(rest[heading.Level:], unicode.IsSpace)
 	}
 	start := heading.EndByte - len(rest)
 	return start, start + len(heading.Text)
