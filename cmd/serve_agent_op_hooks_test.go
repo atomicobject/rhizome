@@ -45,7 +45,7 @@ func TestAgentOperationIntelStorePolicyForPlan(t *testing.T) {
 		{name: "files depth-0 backlinks", operationID: "agent.files", args: map[string]any{oneshotruntime.FilesRequestPlanHasPathInputsArg: false, oneshotruntime.FilesRequestPlanIncludeBacklinksArg: true}, want: mcp.IntelStoreManagedReadOnly},
 		{name: "files depth-0 code path", operationID: "agent.files", args: map[string]any{oneshotruntime.FilesRequestPlanHasPathInputsArg: true}, want: mcp.IntelStoreManagedReadOnly},
 		{name: "files graph depth>0", operationID: "agent.files", args: map[string]any{"maxDepth": 1}, want: mcp.IntelStoreManagedReadOnly},
-		{name: "list-tags", operationID: "agent.list-tags", want: mcp.IntelStoreNoFallback},
+		{name: "list-tags", operationID: "agent.list-tags", want: mcp.IntelStoreManagedReadOnly},
 		{name: "list-properties", operationID: "agent.list-properties", want: mcp.IntelStoreManagedReadOnly},
 		{name: "community-list", operationID: "agent.community-list", want: mcp.IntelStoreManagedReadOnly},
 		{name: "vault-health", operationID: "agent.vault-health", want: mcp.IntelStoreManagedReadOnly},

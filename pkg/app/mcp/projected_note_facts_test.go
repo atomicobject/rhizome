@@ -93,3 +93,58 @@ func TestListTagsToolUsesPersistedBulkReadWithoutSourceReads(t *testing.T) {
 		{Name: "topic/sub", IndividualCount: 1, AggregateCount: 1},
 	}, payload.Tags)
 }
+
+func TestInventoryToolsKeepUnmatchedScopeEmpty(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes:\n  includes: ['**/*.md']\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "alpha.md"), []byte("---\ntags: [shared, dept/team0]\n---\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "beta.md"), []byte("---\ntags: [shared, dept/team1]\n---\n"), 0o644))
+	store := newIntelStore(t)
+	indexer := configuredMCPNoteMetadata(t)
+	vaultDef := obsidian.VaultDefinition{Name: "test", Path: root}
+	_, err := indexer.EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
+	require.NoError(t, err)
+	config := Config{
+		Vault:        &repoconfig.Vault{Env: testkit.Env(t), Name: root},
+		VaultDef:     vaultDef,
+		VaultPath:    root,
+		NoteMetadata: indexer,
+		IntelStore:   store,
+	}
+
+	for name, tc := range map[string]struct {
+		args       map[string]any
+		wantShared int
+	}{
+		"omitted":        {args: map[string]any{}, wantShared: 2},
+		"no patterns":    {args: map[string]any{"match": []any{}}, wantShared: 2},
+		"matching tag":   {args: map[string]any{"match": []any{"tag:dept/team0"}}, wantShared: 1},
+		"unmatched tag":  {args: map[string]any{"match": []any{"tag:no-such-tag"}}},
+		"blank pattern":  {args: map[string]any{"match": []any{""}}},
+		"unmatched path": {args: map[string]any{"match": []any{"absent/not-here.md"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			call := func(handler func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error)) string {
+				res, err := handler(ctx, mcp.CallToolRequest{Params: mcp.CallToolParams{Arguments: tc.args}})
+				require.NoError(t, err)
+				require.False(t, res.IsError)
+				return res.Content[0].(mcp.TextContent).Text
+			}
+			tagsJSON, propertiesJSON := call(ListTagsTool(config)), call(ListPropertiesTool(config))
+			if tc.wantShared == 0 {
+				require.JSONEq(t, `{"tags":[]}`, tagsJSON)
+				require.JSONEq(t, `{"properties":[]}`, propertiesJSON)
+				return
+			}
+			var tags TagListResponse
+			require.NoError(t, json.Unmarshal([]byte(tagsJSON), &tags))
+			require.Contains(t, tags.Tags, actions.TagSummary{Name: "shared", IndividualCount: tc.wantShared, AggregateCount: tc.wantShared})
+			var properties PropertyListResponse
+			require.NoError(t, json.Unmarshal([]byte(propertiesJSON), &properties))
+			require.Len(t, properties.Properties, 1)
+			require.Equal(t, tc.wantShared, properties.Properties[0].EnumValueCounts["shared"])
+		})
+	}
+}

@@ -129,14 +129,16 @@ func TestRequestPlanDoesNotAwaitIgnoredTagOrPropertySessions(t *testing.T) {
 	}
 }
 
-func TestRequestPlanUsesCurrentPropertyProjectionWithoutFallbackWrites(t *testing.T) {
-	plan, err := RequestPlan("agent.list-properties", map[string]any{"sessionId": "ignored"})
-	require.NoError(t, err)
-	require.True(t, plan.RuntimeRequirements().Includes(bootstrap.RuntimeCapabilityCodeIndex))
-	require.Equal(t, StoreExistingReadOnly, plan.StoreAccess)
-	require.Equal(t, NoteStateLive, plan.NoteState)
-	require.Equal(t, UnavailableDegrade, plan.Unavailable)
-	require.Equal(t, SessionNone, plan.Session)
+func TestRequestPlanUsesCurrentTagAndPropertyProjectionWithoutFallbackWrites(t *testing.T) {
+	for _, operationID := range []OperationID{"agent.list-tags", "agent.list-properties"} {
+		plan, err := RequestPlan(operationID, map[string]any{"sessionId": "ignored"})
+		require.NoError(t, err)
+		require.True(t, plan.RuntimeRequirements().Includes(bootstrap.RuntimeCapabilityCodeIndex))
+		require.Equal(t, StoreExistingReadOnly, plan.StoreAccess)
+		require.Equal(t, NoteStateLive, plan.NoteState)
+		require.Equal(t, UnavailableDegrade, plan.Unavailable)
+		require.Equal(t, SessionNone, plan.Session)
+	}
 }
 
 func TestRequestPlanPreservesIndexedGraphAndHealthEnrichment(t *testing.T) {
@@ -196,6 +198,7 @@ func TestRequestPlansDeclareCodeIndexFreshnessWithoutOperationSwitches(t *testin
 	}{
 		{operation: "agent.files", args: map[string]any{"maxDepth": 1}, want: CodeIndexFreshnessCurrent},
 		{operation: "agent.semantic-query", want: CodeIndexFreshnessCurrent},
+		{operation: "agent.list-tags", want: CodeIndexFreshnessNone},
 		{operation: "agent.list-properties", want: CodeIndexFreshnessNone},
 		{operation: "agent.find-connections", want: CodeIndexFreshnessNone},
 	} {
