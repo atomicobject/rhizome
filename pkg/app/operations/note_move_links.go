@@ -143,21 +143,24 @@ func (v noteLinkVault) resolve(link obsidian.AuthoredLink, host string) (target 
 		fact.Resolution = noteformat.LinkResolutionRelativePath
 	}
 	target, inGraph = notemeta.ResolveProjectedLink(v.notes, host, nil, fact)
-	named := namedLinkPaths(link, host)
-	if inGraph && slices.ContainsFunc(named, func(name string) bool { return name == target || paths.LinkKey(name) == paths.LinkKey(target) }) {
+	isTarget := func(name string) bool { return inGraph && paths.LinkKey(name) == paths.LinkKey(target) }
+	// A bare wikilink names a note, not a path, so the graph's answer stands.
+	ext := path.Ext(link.Path)
+	bareNote := !link.Markdown && !strings.Contains(link.Path, "/") && (ext == "" || strings.EqualFold(ext, ".md"))
+	if inGraph && bareNote || isTarget(authoredLinkPath(link)) {
 		return target, true
 	}
-	// The graph falls back to a file name. A file the link names by its path,
-	// such as an ignored note or an attachment, is what its author meant. A bare
-	// wikilink names no path, and only a Markdown link can open a folder.
+	// The graph can fall back to a file name or add an extension. A file the link
+	// names by its path, such as an ignored note or an attachment, is what its
+	// author meant. Only a Markdown link can open a folder.
 	folder := ""
-	for _, name := range named {
-		if !link.Markdown && !strings.Contains(link.Path, "/") {
-			break
+	for _, name := range namedLinkPaths(link, host) {
+		if isTarget(name) {
+			return target, true
 		}
 		switch name, kind := v.stat(name); kind {
 		case linkedFile:
-			return name, inGraph && name == target
+			return name, isTarget(name)
 		case linkedFolder:
 			if folder == "" && link.Markdown {
 				folder = name
@@ -179,21 +182,18 @@ func (v noteLinkVault) resolve(link obsidian.AuthoredLink, host string) (target 
 // namedLinkPaths lists the vault paths a link's text spells out, nearest first.
 func namedLinkPaths(link obsidian.AuthoredLink, host string) []string {
 	written := authoredLinkPath(link)
-	var named []string
 	switch {
 	case written == "" || written == "/":
 		return nil
+	case !link.Markdown && path.Ext(written) == "":
+		return []string{written + ".md"}
 	case !link.Markdown:
-		named = []string{written}
+		return []string{written, written + ".md"}
 	case strings.HasPrefix(written, "/"):
-		named = []string{written[1:]}
-	default:
-		named = []string{path.Join(path.Dir(host), written), written}
+		return []string{written[1:], written[1:] + ".md"}
 	}
-	for _, name := range named {
-		named = append(named, name+".md")
-	}
-	return named
+	fromHost := path.Join(path.Dir(host), written)
+	return []string{fromHost, fromHost + ".md", written, written + ".md"}
 }
 
 func authoredLinkPath(link obsidian.AuthoredLink) string {

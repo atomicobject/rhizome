@@ -186,6 +186,9 @@ type AuthoredLink struct {
 // the link's syntax cannot hold path at all.
 func (link AuthoredLink) Spell(path string) (string, bool) {
 	if !link.Markdown {
+		if strings.Contains(path, "`") && !strings.Contains(link.Path, "`") {
+			return "", false // It can open a code span with any later backtick.
+		}
 		links := markdownsyntax.ScanStructuredLinks("[[" + path + "]]")
 		return path, len(links) == 1 && links[0].Path == path && links[0].Display == ""
 	}
@@ -209,8 +212,7 @@ func (link AuthoredLink) Spell(path string) (string, bool) {
 // RewriteLinkPaths offers every internal link outside code to rewrite and
 // replaces the paths of those it accepts. Fragments, titles, display text and
 // all other bytes stay as written. It reports false when a new path changes how
-// the rest of the note reads: a backtick can open a code span over other links,
-// and a quote can end a quoted property.
+// the rest of the note reads, as when a quote ends a quoted property.
 func RewriteLinkPaths(content string, rewrite func(AuthoredLink) (string, bool)) (string, bool) {
 	var edits []rewriteEdit
 	links := 0
