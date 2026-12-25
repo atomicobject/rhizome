@@ -79,6 +79,7 @@ func TestViewFiltersRejectMalformedTypedRangeBounds(t *testing.T) {
 		for _, view := range []viewconfig.ViewDefinition{typeView, interfaceView} {
 			_, err := resolver.ResolveSource(context.Background(), view, ExecuteRequest{Filters: []viewconfig.FilterSpec{filter}})
 			require.ErrorIs(t, err, ErrInvalidRequest, "%s %+v", view.ID, filter)
+			require.ErrorContains(t, err, "Task: filter ", "the error names the type that rejects the bound")
 		}
 	}
 

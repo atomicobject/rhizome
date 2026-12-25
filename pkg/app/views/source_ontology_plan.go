@@ -44,8 +44,10 @@ func (r defaultSourceResolver) filterFieldError(view viewconfig.ViewDefinition, 
 		field := strings.TrimSpace(filter.Field)
 		// A value bound at run time is checked where the filter is evaluated.
 		if strings.TrimSpace(filter.ValueFrom) == "" {
-			if err := pushdown.FilterRangeError(filterToPushdownInput(filter), resolvers...); err != nil {
-				return fmt.Errorf("%w: %v", ErrInvalidRequest, err)
+			for i, resolver := range resolvers {
+				if err := pushdown.FilterRangeError(filterToPushdownInput(filter), resolver); err != nil {
+					return fmt.Errorf("%w: %s: %v", ErrInvalidRequest, typeNames[i], err)
+				}
 			}
 		}
 		if field == "" || viewRowFilterKeys[field] || strings.HasPrefix(field, "frontmatter.") || strings.HasPrefix(field, "inline.") || countsRelation(field, resolvers) {
