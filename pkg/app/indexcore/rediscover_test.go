@@ -43,6 +43,12 @@ func TestCompletePublicationSeesAffectedNotesChangeAfterItsWalk(t *testing.T) {
 			},
 			want: []string{"notes/SOURCE.md", "notes/untouched.md"},
 		},
+		"its referring note is ignored": {
+			change: func(source, _ string) error {
+				return os.WriteFile(filepath.Join(filepath.Dir(source), "../.rhizome/ignore"), []byte("notes/source.md\n"), 0o600)
+			},
+			want: []string{"notes/untouched.md"},
+		},
 		"its referring note becomes a link to another file": {
 			change: func(source, _ string) error {
 				other := filepath.Join(filepath.Dir(source), "other.txt")

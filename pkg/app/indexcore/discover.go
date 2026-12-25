@@ -190,20 +190,20 @@ func (d *Discovery) captureTransitionEdges(ctx context.Context, store *sqlite.St
 }
 
 // rediscover observes the affected paths again after a transition added some. A
-// complete walk already covers them, and stands unless one changed since.
+// complete walk already covers them, and stands unless a lookup now disagrees.
 func (d Discovery) rediscover(ctx context.Context) (noteownership.Snapshot, error) {
-	if d.FullDiscovery {
-		if d.Snapshot.StillCurrent(d.input.VaultDefinition, d.affected) {
-			return d.Snapshot, nil
-		}
-		return noteownership.Discover(ctx, d.input)
-	}
 	raw := sortedSet(d.affected)
 	scopes := make([]paths.RelPath, len(raw))
 	for i, p := range raw {
 		scopes[i] = paths.RelPath(p)
 	}
-	return noteownership.DiscoverScoped(ctx, d.input, scopes)
+	if !d.FullDiscovery {
+		return noteownership.DiscoverScoped(ctx, d.input, scopes)
+	}
+	if d.Snapshot.StillCurrent(ctx, d.input, scopes) {
+		return d.Snapshot, nil
+	}
+	return noteownership.Discover(ctx, d.input)
 }
 func CodeRoots(c anchors.Config) []string {
 	result := append([]string{}, c.PythonRoots...)
