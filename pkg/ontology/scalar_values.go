@@ -84,6 +84,8 @@ func FieldTextValues(field *ontoschema.Field, raw any) []string {
 		return []string{strconv.Itoa(value)}
 	case int64:
 		return []string{strconv.FormatInt(value, 10)}
+	case uint64: // YAML integers above the int64 range
+		return []string{strconv.FormatUint(value, 10)}
 	case float64:
 		return []string{strconv.FormatFloat(value, 'f', -1, 64)}
 	case time.Time:
