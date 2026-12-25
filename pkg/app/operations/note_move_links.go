@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -41,9 +42,13 @@ type noteLinkVault struct {
 	stat func(rel string) (string, linkedEntry)
 }
 
-// fileKey identifies a vault file however a link or a request spells its accents.
+// fileKey identifies a vault file. macOS opens a file whichever way its accents
+// are spelled; elsewhere two spellings are two files.
 func fileKey(rel string) string {
-	return obsidian.NormalizeForComparison(norm.NFC.String(rel))
+	if runtime.GOOS == "darwin" {
+		rel = norm.NFC.String(rel)
+	}
+	return obsidian.NormalizeForComparison(rel)
 }
 
 type linkedEntry int

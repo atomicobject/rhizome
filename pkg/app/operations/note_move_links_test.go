@@ -178,14 +178,19 @@ func TestMoveNotesFindsLinksWhenTheRequestSpellsAnotherCase(t *testing.T) {
 	require.Equal(t, "[[Old]] [[Old]] [x](Old.md)", after["B.md"])
 }
 
-// macOS opens a file whichever way its accents are spelled.
-func TestMoveNotesFindsAFileByEitherAccentSpelling(t *testing.T) {
+// macOS opens a file whichever way its accents are spelled. Linux and Windows
+// keep the two spellings apart.
+func TestMoveNotesReadsAccentsAsTheFilesystemDoes(t *testing.T) {
 	t.Parallel()
 	const onDisk, typed = "files/Re\u0301sume\u0301.pdf", "files/R\u00e9sum\u00e9.pdf"
 	probe := t.TempDir()
 	seedMoveEndpoint(t, probe, onDisk, "p")
 	if _, err := os.Stat(filepath.Join(probe, typed)); err != nil {
-		t.Skip("this filesystem keeps the two spellings apart")
+		after, _, err := moveInLinkVault(t, map[string]string{typed: "p", onDisk: "q", "B.md": "[x](" + typed + ") [y](" + onDisk + ")"}, false,
+			actions.MoveRequest{Source: typed, Target: "files/New.pdf"})
+		require.NoError(t, err)
+		require.Equal(t, "[x](files/New.pdf) [y]("+onDisk+")", after["B.md"])
+		return
 	}
 	after, summary, err := moveInLinkVault(t, map[string]string{onDisk: "p", "B.md": "![[" + path.Base(typed) + "]] [x](" + typed + ") [y](" + onDisk + ")"}, false,
 		actions.MoveRequest{Source: typed, Target: "files/New.pdf"})
