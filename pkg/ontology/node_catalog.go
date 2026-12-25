@@ -180,10 +180,14 @@ func IntelOntologyNodeFieldValuesForProjection(schema *ontoschema.Schema, projec
 // ReadsNoteTitle reports whether a note's declared field answers with the title
 // shown for the note, which can come from its heading. The built-in title hides
 // a declared one, so filters and sorts must read what is shown. An identifier
-// or a value that is not text stays the authored value.
-func ReadsNoteTitle(field *ontoschema.Field) bool {
-	return field != nil && field.Name == "title" && field.Kind == ontoschema.FieldKindScalar && !field.List && !field.IsIdentifier &&
-		ontoschema.ScalarKindForType(field.TypeName) == ontoschema.ScalarKindString
+// or a value that is not text stays the authored value. So does the title of a
+// type that also declares Title, because the two fields share index rows.
+func ReadsNoteTitle(noteType *ontoschema.NoteType, field *ontoschema.Field) bool {
+	return noteType != nil && field != nil && field.Name == "title" && field.Kind == ontoschema.FieldKindScalar && !field.List && !field.IsIdentifier &&
+		ontoschema.ScalarKindForType(field.TypeName) == ontoschema.ScalarKindString &&
+		!slices.ContainsFunc(noteType.Fields, func(other *ontoschema.Field) bool {
+			return other != nil && other.Name != "title" && strings.EqualFold(other.Name, "title")
+		})
 }
 
 // WrittenTitleField names the rows that keep a declared title as written, beside
@@ -221,7 +225,7 @@ func IntelOntologyNodeFieldReadModelForProjection(schema *ontoschema.Schema, pro
 			continue
 		}
 		binding, ok := projection.Fields[field.Name]
-		if projection.Record == nil && projection.Ref.Kind == NodeKindNote && ReadsNoteTitle(field) {
+		if projection.Record == nil && projection.Ref.Kind == NodeKindNote && ReadsNoteTitle(projection.Type, field) {
 			for i, value := range presentValues(binding) {
 				row := ontologyNodeFieldValueForValue(schema, node, field, binding, value, i, now)
 				row.FieldName = WrittenTitleField
@@ -265,12 +269,6 @@ func IntelOntologyNodeFieldReadModelForProjection(schema *ontoschema.Schema, pro
 				continue
 			}
 			row, dependency := ontologyNodeFieldValueForValueWithOptions(schema, node, field, binding, value, i, now, opts)
-			// A type can declare both title and Title. They share rows, which hold a value once.
-			if row.FieldName == "title" && slices.ContainsFunc(out, func(other readmodel.FieldValueRow) bool {
-				return other.FieldName == row.FieldName && other.ListOrdinal == row.ListOrdinal && other.ValueNorm == row.ValueNorm && other.TargetNodeID == row.TargetNodeID
-			}) {
-				continue
-			}
 			out = append(out, row)
 			if dependency != nil {
 				dependencies = append(dependencies, *dependency)

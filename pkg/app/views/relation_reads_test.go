@@ -6,6 +6,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -201,7 +202,8 @@ func TestStagedNoteLinkEditResolvesNewTarget(t *testing.T) {
 }
 
 // A note root carries indexed rows for its nested fields. They must not hide its
-// other links, and a missing nested link must not read a top-level property.
+// other links, and a missing nested link must not read a top-level property. A
+// staged edit elsewhere in the note changes neither.
 func TestNoteLinksResolveBesideNestedFields(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -214,21 +216,38 @@ type Report @node(paths: ["reports/*.md"]) {
 	writeSourceFixture(t, root, "people/ada.md", "# Ada\n")
 	writeSourceFixture(t, root, "people/bo.md", "# Bo\n")
 	author := "---\nauthor: \"[[people/ada]]\"\n"
-	writeSourceFixture(t, root, "reports/both.md", author+"meta:\n  title: Both\n  editor: \"[[people/bo]]\"\n---\n")
+	writeSourceFixture(t, root, "reports/both.md", author+"meta:\n  title: Both\n  editor: \"[[people/bo|Alias]]\"\n---\n")
 	writeSourceFixture(t, root, "reports/title.md", author+"editor: \"[[people/bo]]\"\nmeta:\n  title: Title\n---\n")
 	writeSourceFixture(t, root, "reports/none.md", author+"editor: \"[[people/bo]]\"\n---\n# Heading\n")
 	service, _ := indexTypeViewsFixture(t, root)
-	response, err := service.Execute(context.Background(), viewconfig.GeneratedTypeID("Report"), ExecuteRequest{})
-	require.NoError(t, err)
-	require.Len(t, response.Rows, 3)
-	for _, row := range response.Rows {
-		requireRelationTarget(t, row, "author", "people/ada.md", "Ada")
-		if row.Path == "reports/both.md" {
-			requireRelationTarget(t, row, "editor", "people/bo.md", "Bo")
-		} else {
-			require.Empty(t, row.RelationValues["editor"], row.Path)
+	check := func(service *Service) {
+		response, err := service.Execute(context.Background(), viewconfig.GeneratedTypeID("Report"), ExecuteRequest{})
+		require.NoError(t, err)
+		require.Len(t, response.Rows, 3)
+		for _, row := range response.Rows {
+			requireRelationTarget(t, row, "author", "people/ada.md", "Ada")
+			if row.Path == "reports/both.md" {
+				requireRelationTarget(t, row, "editor", "people/bo.md", "Bo")
+			} else {
+				require.Empty(t, row.RelationValues["editor"], row.Path)
+			}
 		}
 	}
+	check(service)
+
+	overlay := &ontologyquery.ReadOverlay{SourceFormat: "markdown", UpdatedContentByPath: map[string]string{}}
+	for _, path := range []string{"reports/both.md", "reports/none.md", "reports/title.md"} {
+		content, err := os.ReadFile(filepath.Join(root, path))
+		require.NoError(t, err)
+		overlay.UpdatedContentByPath[path] = string(content) + "\nEdited.\n"
+		overlay.TouchedPaths = append(overlay.TouchedPaths, path)
+	}
+	index, err := noderead.BuildReadOverlayIndex(context.Background(), service.opts.Schema, overlay)
+	require.NoError(t, err)
+	overlay.Index = index
+	opts := service.opts
+	opts.ReadOverlay, opts.QueryDeps.ReadOverlay = overlay, overlay
+	check(New(opts))
 }
 
 func requireRelationTarget(t *testing.T, row TableRow, field, path, title string) {

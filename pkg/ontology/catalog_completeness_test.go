@@ -150,12 +150,19 @@ type Second @node(matches: ["tag:overlap"]) { name: String }
 	}
 }
 
-// Two fields named title share index rows by case. A shown title that repeats
-// the other's value must not stop the note from publishing.
-func TestCatalogCompletenessAcceptsTwoTitleFields(t *testing.T) {
-	f := newRecordInvalidationFixture(t, `type Assertion @node(matches: ["evidence"]) { title: String @field(source: "caption") Title: String @field(source: "label") }`, map[string]string{
-		"evidence/one.md": "---\nlabel: Heading\ncaption: Other\n---\n# Heading\n",
-		"evidence/two.md": "---\nlabel: Heading\n---\n# Heading\n",
-	})
-	assertStructuredPublicationConverges(t, f.indexer, f.vault, f.store)
+// Two fields named title share index rows by case, so such a type keeps the
+// written values, whatever the note shows as its title.
+func TestCatalogKeepsWrittenValuesOfTwoTitleFields(t *testing.T) {
+	for _, field := range []string{`Title: String @field(source: "label")`, `Title: Int @field(source: "label")`, `Title: Assertion @link(source: "label")`} {
+		f := newRecordInvalidationFixture(t, `type Assertion @node(matches: ["evidence"]) { title: String @field(source: "caption") `+field+` }`, map[string]string{
+			"evidence/one.md": "---\nlabel: 15\ncaption: Other\n---\n# 15\n",
+		})
+		f.write(t, "evidence/15.md", "# Target\n")
+		f.sync(t, []string{"evidence/15.md"}, nil)
+		roots, err := f.store.OntologyPublishedRoots(t.Context(), []string{"Assertion"}, []string{"title"}, []string{"evidence/one.md"})
+		require.NoError(t, err)
+		require.Len(t, roots, 1)
+		require.ElementsMatch(t, []string{"Other", "15"}, roots[0].Fields["title"], field)
+		assertStructuredPublicationConverges(t, f.indexer, f.vault, f.store)
+	}
 }

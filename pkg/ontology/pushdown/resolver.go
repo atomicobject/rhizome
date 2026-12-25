@@ -56,7 +56,7 @@ type ViewResolver struct {
 
 // writtenRow names the index rows that hold field as its source has it.
 func (r ViewResolver) writtenRow(field *ontoschema.Field) string {
-	if r.NoteType.Role == ontoschema.TypeRoleNote && r.NoteType.Record == nil && ontology.ReadsNoteTitle(field) {
+	if r.NoteType.Role == ontoschema.TypeRoleNote && r.NoteType.Record == nil && ontology.ReadsNoteTitle(r.NoteType, field) {
 		return ontology.WrittenTitleField
 	}
 	return field.Name
