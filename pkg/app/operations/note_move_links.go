@@ -136,64 +136,69 @@ func (p *noteNamespacePlanner) noteAliases(notes []string, capture func(string) 
 }
 
 // resolve returns the vault path a link reaches from host, and whether the
-// graph has that link.
+// graph has that link. A file at the path the link spells out comes first, then
+// the graph's answer, then the file Obsidian would open.
 func (v noteLinkVault) resolve(link obsidian.AuthoredLink, host string) (target string, inGraph bool) {
 	fact := noteformat.UnresolvedAuthoredLinkFact{Resolution: noteformat.LinkResolutionNoteReference, Path: link.Path, ResolverInput: link.Path}
 	if link.Markdown {
 		fact.Resolution = noteformat.LinkResolutionRelativePath
 	}
 	target, inGraph = notemeta.ResolveProjectedLink(v.notes, host, nil, fact)
-	isTarget := func(name string) bool { return inGraph && paths.LinkKey(name) == paths.LinkKey(target) }
-	// A bare wikilink names a note, not a path, so the graph's answer stands.
-	ext := path.Ext(link.Path)
-	bareNote := !link.Markdown && !strings.Contains(link.Path, "/") && (ext == "" || strings.EqualFold(ext, ".md"))
-	if inGraph && bareNote || isTarget(authoredLinkPath(link)) {
-		return target, true
+	written, ext := authoredLinkPath(link), path.Ext(link.Path)
+	if written == "" || written == "/" {
+		return target, inGraph
 	}
-	// The graph can fall back to a file name or add an extension. A file the link
-	// names by its path, such as an ignored note or an attachment, is what its
-	// author meant. Only a Markdown link can open a folder.
+	isNoteName := ext == "" || strings.EqualFold(ext, ".md")
+	hasFolder := strings.Contains(link.Path, "/")
+
+	var named []string
+	if link.Markdown || hasFolder && ext != "" {
+		named = namedLinkPaths(link, host, written)
+	}
+	if hasFolder && !strings.EqualFold(ext, ".md") {
+		named = append(named, namedLinkPaths(link, host, written+".md")...)
+	}
 	folder := ""
-	for _, name := range namedLinkPaths(link, host) {
-		if isTarget(name) {
+	for _, name := range named {
+		if inGraph && paths.LinkKey(name) == paths.LinkKey(target) {
 			return target, true
 		}
 		switch name, kind := v.stat(name); kind {
 		case linkedFile:
-			return name, isTarget(name)
+			return name, inGraph && name == target
 		case linkedFolder:
 			if folder == "" && link.Markdown {
-				folder = name
+				folder = name // only a Markdown link opens a folder
 			}
 		}
+	}
+	file, found := v.files.Resolve(written, host)
+	if found && !isNoteName && paths.LinkKey(path.Base(file)) == paths.LinkKey(path.Base(written)) {
+		return file, false // an attachment, not a note named after it
 	}
 	if inGraph {
 		return target, true
 	}
-	if link.Markdown {
+	if folder != "" {
 		return folder, false
 	}
-	if file, ok := v.files.Resolve(link.Path, host); ok && !v.files.Ambiguous(link.Path) {
+	// A name that fits several notes reaches none in the graph. Obsidian opens
+	// the one at the root.
+	if _, isNote := v.notes.NotePaths[file]; found && (!isNote || !strings.Contains(file, "/") || !v.files.Ambiguous(written)) {
 		return file, false
 	}
 	return "", false
 }
 
-// namedLinkPaths lists the vault paths a link's text spells out, nearest first.
-func namedLinkPaths(link obsidian.AuthoredLink, host string) []string {
-	written := authoredLinkPath(link)
+// namedLinkPaths lists the vault paths that written spells out, nearest first.
+func namedLinkPaths(link obsidian.AuthoredLink, host, written string) []string {
 	switch {
-	case written == "" || written == "/":
-		return nil
-	case !link.Markdown && path.Ext(written) == "":
-		return []string{written + ".md"}
-	case !link.Markdown:
-		return []string{written, written + ".md"}
 	case strings.HasPrefix(written, "/"):
-		return []string{written[1:], written[1:] + ".md"}
+		return []string{written[1:]}
+	case link.Markdown:
+		return []string{path.Join(path.Dir(host), written), written}
 	}
-	fromHost := path.Join(path.Dir(host), written)
-	return []string{fromHost, fromHost + ".md", written, written + ".md"}
+	return []string{written}
 }
 
 func authoredLinkPath(link obsidian.AuthoredLink) string {
