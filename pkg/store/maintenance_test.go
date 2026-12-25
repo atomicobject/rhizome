@@ -99,6 +99,7 @@ func TestOptimizeRefreshesStatisticsOfATableThatOutgrewThem(t *testing.T) {
 	require.NoError(t, store.Close())
 	store, err = Open(path)
 	require.NoError(t, err)
+	defer store.Close()
 	require.NoError(t, store.Optimize(ctx))
 	require.Equal(t, "500 500", estimate())
 }
