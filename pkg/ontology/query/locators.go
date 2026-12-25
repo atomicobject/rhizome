@@ -192,9 +192,6 @@ func (e *executor) locatorGraphQLValue(locator ontology.NodeLocator, set ast.Sel
 	})
 }
 
-// nodeRefGraphQLValue also keeps the fields the request left out, under their
-// schema names. Saved-query views rebuild a row's identity from Result.Data; the
-// ordered response drops the extras.
 func (e *executor) nodeRefGraphQLValue(ref ontology.NodeRef, set ast.SelectionSet) map[string]any {
 	kind := graphQLNodeKind(ref.Kind)
 	fields := map[string]any{
@@ -208,10 +205,8 @@ func (e *executor) nodeRefGraphQLValue(ref ontology.NodeRef, set ast.SelectionSe
 		"typeName":   emptyNil(ref.TypeName),
 	}
 	out := e.resolveObject(set, func(field *ast.Field) any { return fields[field.Name] })
-	for name, value := range fields {
-		if _, selected := out[name]; !selected {
-			out[name] = value
-		}
+	if e.deps.KeepNodeRefs {
+		out[NodeRefKey] = fields
 	}
 	return out
 }

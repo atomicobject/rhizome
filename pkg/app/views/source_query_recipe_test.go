@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -254,7 +255,8 @@ type Spec @node(paths: ["specs/*.md"]) {
 		"specs/a.md": "---\ntype: Spec\n---\n\n## User Stories\n\n### Durable story\nstatus:: planned\n^durable\n",
 	})
 	for name, selection := range map[string]string{
-		"path": "path", "locator": "ref", "locator-and-type": "ref typeName", "aliased": "p: path fingerprint: structural",
+		"path": "path", "locator": "ref", "locator-and-type": "ref typeName",
+		"aliased": "p: path fingerprint: structural", "swapped": "notePath: kind path: kind kind: path fragment: typeName structural: path",
 	} {
 		t.Run(name, func(t *testing.T) {
 			writeSourceFixture(t, service.opts.VaultPath, ".rhizome/query-recipes/"+name+".yaml", `apiVersion: rhizome.query-recipe.v1
@@ -278,7 +280,8 @@ adaptationGuidance: {summary: test}
 			require.Equal(t, "^durable", row.Ref.Fragment)
 			require.Equal(t, ontology.NodeKindEmbedded, row.Ref.Kind)
 			require.Equal(t, "UserStory", row.ResolvedType)
-			require.NotEmpty(t, row.Ref.Structural)
+			require.Regexp(t, "^[0-9a-f]{64}$", row.Ref.Structural)
+			require.Len(t, row.Fields["ref"], strings.Count(selection, " ")+1-strings.Count(selection, ":"), "only selected fields reach the row")
 			require.NotEmpty(t, result.Capabilities)
 		})
 	}
