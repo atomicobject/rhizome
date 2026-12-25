@@ -112,7 +112,7 @@ func (s *Store) ensureIntelVecMirror(ctx context.Context, dims int) error {
 		return nil
 	}
 	if s.readOnly {
-		return fmt.Errorf("indexed vector table for %d dimensions is missing; run `rzm index`", dims)
+		return fmt.Errorf("indexed vector table for %d dimensions is missing; run `rzm index`, or `rzm index --rebuild --discard-embeddings` if the configured dimensions changed", dims)
 	}
 
 	var createdVer int64

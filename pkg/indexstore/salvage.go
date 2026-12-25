@@ -36,7 +36,8 @@ type Salvage struct {
 // with one that holds only its embedding vectors, or removes it when there are
 // none. The vectors cost money, and depend only on the text, provider, model and
 // dimensions they are keyed by, so every other table can be rebuilt around them.
-// discardEmbeddings drops them too.
+// discardEmbeddings drops them too. codeDimensions is the vector size configured
+// for code, or zero: the code cache serves one size.
 //
 // The old database may be damaged, from another schema version or not a
 // database at all. Whatever cannot be read is reported in Salvage and never
@@ -48,17 +49,17 @@ type Salvage struct {
 // The vectors are complete in a second file before the old one is touched, and
 // one rename swaps them. A call that stopped earlier leaves that file, and the
 // next call adds to it.
-func Clobber(ctx context.Context, path string, discardEmbeddings bool) (Salvage, error) {
+func Clobber(ctx context.Context, path string, codeDimensions int, discardEmbeddings bool) (Salvage, error) {
 	next := path + rebuildSuffix
 	var salvage Salvage
 	if !discardEmbeddings && (fileExists(path) || fileExists(next)) {
 		var err error
-		salvage, err = salvageEmbeddings(ctx, path, next)
+		salvage, err = salvageEmbeddings(ctx, path, next, codeDimensions)
 		if sqliteutil.IsCorruptError(err) || semdb.IsSchemaIncompatibleError(err) {
 			// Damage to the old database is tolerated, so this is what an
 			// interrupted call left.
 			if err = removeDatabase(next); err == nil {
-				salvage, err = salvageEmbeddings(ctx, path, next)
+				salvage, err = salvageEmbeddings(ctx, path, next, codeDimensions)
 			}
 		}
 		if err != nil {
@@ -95,12 +96,12 @@ func Clobber(ctx context.Context, path string, discardEmbeddings bool) (Salvage,
 // salvageEmbeddings copies the vectors of the index database at oldPath into the
 // one at newPath, which it creates or, after an interrupted call, extends. The
 // old database wins where both have a vector.
-func salvageEmbeddings(ctx context.Context, oldPath, newPath string) (Salvage, error) {
+func salvageEmbeddings(ctx context.Context, oldPath, newPath string, codeDimensions int) (Salvage, error) {
 	store, err := semdb.OpenWithOptions(newPath, semdb.OpenOptions{Context: ctx})
 	if err != nil {
 		return Salvage{}, err
 	}
-	salvage, err := salvageInto(ctx, store, oldPath)
+	salvage, err := salvageInto(ctx, store, oldPath, codeDimensions)
 	if err == nil {
 		err = sqliteutil.Checkpoint(ctx, store.DB(), true)
 	}
@@ -114,7 +115,7 @@ func salvageEmbeddings(ctx context.Context, oldPath, newPath string) (Salvage, e
 	return salvage, nil
 }
 
-func salvageInto(ctx context.Context, store *semdb.Store, oldPath string) (Salvage, error) {
+func salvageInto(ctx context.Context, store *semdb.Store, oldPath string, codeDimensions int) (Salvage, error) {
 	var salvage Salvage
 	code, err := embsqlite.OpenCode(ctx, embsqlite.Borrowed(store.DB()), embsqlite.Options{Access: embsqlite.WriteIndex})
 	if err != nil {
@@ -122,7 +123,7 @@ func salvageInto(ctx context.Context, store *semdb.Store, oldPath string) (Salva
 	}
 	defer code.Close()
 	if fileExists(oldPath) {
-		if salvage.Unread, err = copyVectors(ctx, oldPath, store, code); err != nil {
+		if salvage.Unread, err = copyVectors(ctx, oldPath, store, code, codeDimensions); err != nil {
 			return salvage, err
 		}
 	}
@@ -147,10 +148,10 @@ var (
 const (
 	keyedColumns   = "c.provider, c.model, c.dimensions, c.text_hash, c.vector"
 	unkeyedColumns = "COALESCE(m.provider, ''), COALESCE(m.model, ''), c.dimensions, c.content_hash, c.embedding"
+	codeMetadata   = "LEFT JOIN code_index_meta m ON m.id = 1"
 )
 
-// intelCaches are copied to the Intel cache, the most authoritative first. Their
-// row order survives, because a lookup without a size uses the newest row's. The
+// intelCaches are copied to the Intel cache, the most authoritative first. The
 // metadata records a size of zero until the provider reports one.
 var intelCaches = []vectorCache{
 	{"intel_embedding_cache", keyedColumns, "", oldestFirst},
@@ -158,9 +159,15 @@ var intelCaches = []vectorCache{
 	{"emb_embedding_cache", unkeyedColumns, "LEFT JOIN emb_index_meta m ON m.id = 1 AND COALESCE(m.dimensions, 0) IN (0, c.dimensions)", oldestFirst},
 }
 
-// A model change empties the code cache, so its metadata names the model of every
-// row, whatever size it records.
-var codeCache = vectorCache{"code_embedding_cache", unkeyedColumns, "LEFT JOIN code_index_meta m ON m.id = 1", newestFirst}
+// codeCaches are copied to the code cache. The tables behind the first repeat its
+// vectors, for a database that is older than the cache or lost it. A model change
+// empties all three, so the metadata names the model of every row, whatever size it
+// records.
+var codeCaches = []vectorCache{
+	{"code_embedding_cache", unkeyedColumns, codeMetadata, newestFirst},
+	{"code_item_embeddings", unkeyedColumns, codeMetadata, newestFirst},
+	{"code_chunk_embeddings", unkeyedColumns, codeMetadata, newestFirst},
+}
 
 // badRow is a row whose content shows that it cannot be used.
 type badRow struct{ error }
@@ -174,7 +181,7 @@ func isDamage(err error) bool {
 
 // copyVectors copies the first vector it finds for each key from the database at
 // path. unread is as in Salvage.
-func copyVectors(ctx context.Context, path string, store *semdb.Store, code *embsqlite.CodeStore) (unread, err error) {
+func copyVectors(ctx context.Context, path string, store *semdb.Store, code *embsqlite.CodeStore, codeDimensions int) (unread, err error) {
 	// tolerate records what hid vectors, and passes on what must stop the copy.
 	tolerate := func(err error) error {
 		if ctx.Err() != nil {
@@ -239,41 +246,42 @@ func copyVectors(ctx context.Context, path string, store *semdb.Store, code *emb
 			k := key{row.provider, row.model, row.hash, len(row.vector)}
 			if !copied[k] {
 				copied[k] = true
-				entries = append(entries, semdb.EmbeddingCacheEntry{Provider: row.provider, Model: row.model, TextHash: row.hash, Vector: row.vector, Format: row.format})
+				entries = append(entries, row.entry())
 			}
 		}
 		return store.UpsertEmbeddingCache(ctx, entries)
 	}
-	codeSize := 0
+	copiedCode := map[string]bool{}
 	writeCode := func(rows []vectorRow) error {
-		if len(rows) == 0 {
-			return nil
+		if codeDimensions == 0 && len(rows) > 0 {
+			codeDimensions = len(rows[0].vector) // The newest.
 		}
-		if codeSize == 0 {
-			// One metadata row names the model and size of the whole code cache.
-			// A leftover of another model is reset, so two never mix, and rows
-			// of any size but the newest could not be served.
-			codeSize = len(rows[0].vector)
-			if err := code.ValidateOrInitMetadata(ctx, embeddings.IndexMetadata{Provider: rows[0].provider, Model: rows[0].model, Dimensions: codeSize}); err != nil {
-				return err
-			}
-		}
-		vectors := make([]embsqlite.CachedVector, 0, len(rows))
+		var vectors []embsqlite.CachedVector
 		for _, row := range rows {
-			if len(row.vector) == codeSize {
-				vectors = append(vectors, embsqlite.CachedVector{Hash: row.hash, Vector: row.vector, Format: row.format})
+			if len(row.vector) != codeDimensions || copiedCode[row.hash] {
+				continue
 			}
+			if len(copiedCode) == 0 {
+				// One metadata row names the model and size of the whole code
+				// cache. A leftover of another is reset, so two never mix.
+				if err := code.ValidateOrInitMetadata(ctx, embeddings.IndexMetadata{Provider: row.provider, Model: row.model, Dimensions: codeDimensions}); err != nil {
+					return err
+				}
+			}
+			copiedCode[row.hash] = true
+			vectors = append(vectors, embsqlite.CachedVector{Hash: row.hash, Vector: row.vector, Format: row.format})
 		}
 		return code.RestoreEmbeddingCache(ctx, vectors)
 	}
 
-	copyCache := func(cache vectorCache, write func([]vectorRow) error) error {
+	// cacheQuery lists a cache's rows by rowid, and is empty without that table.
+	cacheQuery := func(cache vectorCache) (string, error) {
 		var columns, formats, norms int
 		if err := old.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(name = 'format'), 0), COALESCE(SUM(name = 'norm'), 0) FROM pragma_table_info(?)`, cache.table).Scan(&columns, &formats, &norms); err != nil {
-			return tolerate(err)
+			return "", tolerate(err)
 		}
 		if columns == 0 {
-			return nil
+			return "", nil
 		}
 		format := "''" // Before caches recorded it.
 		if formats > 0 {
@@ -283,8 +291,15 @@ func copyVectors(ctx context.Context, path string, store *semdb.Store, code *emb
 		if norms > 0 {
 			norm = "COALESCE(c.norm, 0)"
 		}
+		return fmt.Sprintf(`SELECT %s, %s, %s FROM %s c %s ORDER BY c.rowid `, cache.columns, format, norm, cache.table, cache.join), nil
+	}
+	copyCache := func(cache vectorCache, write func([]vectorRow) error) error {
+		query, err := cacheQuery(cache)
+		if err != nil || query == "" {
+			return err
+		}
 		for _, order := range cache.orders {
-			damage, err := copyRows(fmt.Sprintf(`SELECT %s, %s, %s FROM %s c %s ORDER BY c.rowid %s`, cache.columns, format, norm, cache.table, cache.join, order), write)
+			damage, err := copyRows(query+order, write)
 			if err != nil || damage == nil {
 				return err
 			}
@@ -292,7 +307,17 @@ func copyVectors(ctx context.Context, path string, store *semdb.Store, code *emb
 		return nil
 	}
 
+	var newest []vectorRow
 	for _, cache := range intelCaches {
+		if len(copied) == 0 {
+			query, err := cacheQuery(cache)
+			if err == nil && query != "" {
+				_, err = copyRows(fmt.Sprintf("%s DESC LIMIT %d", query, salvageBatchSize), func(rows []vectorRow) error { newest = append(newest, rows...); return nil })
+			}
+			if err != nil {
+				return unread, err
+			}
+		}
 		if err := copyCache(cache, writeIntel); err != nil {
 			return unread, err
 		}
@@ -308,13 +333,30 @@ func copyVectors(ctx context.Context, path string, store *semdb.Store, code *emb
 			return unread, err
 		}
 	}
-	err = copyCache(codeCache, writeCode)
-	return unread, err
+	if len(newest) > 0 {
+		// A lookup without a size uses the newest row's, so it stays the newest.
+		if err := store.UpsertEmbeddingCache(ctx, []semdb.EmbeddingCacheEntry{newest[0].entry()}); err != nil {
+			return unread, err
+		}
+	}
+	for i, cache := range codeCaches {
+		if i == 1 && len(copiedCode) > 0 && unread == nil {
+			break // The cache holds them all.
+		}
+		if err := copyCache(cache, writeCode); err != nil {
+			return unread, err
+		}
+	}
+	return unread, nil
 }
 
 type vectorRow struct {
 	provider, model, hash, format string
 	vector                        embeddings.Embedding
+}
+
+func (r *vectorRow) entry() semdb.EmbeddingCacheEntry {
+	return semdb.EmbeddingCacheEntry{Provider: r.provider, Model: r.model, TextHash: r.hash, Vector: r.vector, Format: r.format}
 }
 
 // scan reads one row and rejects a key or vector the provider cannot have

@@ -43,6 +43,17 @@ func cacheNote(t *testing.T, store *semdb.Store, model, text string) {
 	}))
 }
 
+// cacheLegacyNote fills the note cache that builds before the Intel cache used.
+func cacheLegacyNote(t *testing.T, store *semdb.Store, text string) {
+	t.Helper()
+	notes, err := embsqlite.OpenNotes(t.Context(), embsqlite.Borrowed(store.DB()), embsqlite.Options{
+		Access: embsqlite.WriteIndex, Metadata: &embeddings.IndexMetadata{Provider: "test", Model: "small", Dimensions: 4},
+	})
+	require.NoError(t, err)
+	require.NoError(t, notes.RestoreEmbeddingCache(t.Context(), []embsqlite.CachedVector{{Hash: embeddings.HashText(text), Vector: vectorOf(text)}}))
+	require.NoError(t, notes.Close())
+}
+
 func cacheCode(t *testing.T, store *semdb.Store, model, text string) {
 	t.Helper()
 	code, err := embsqlite.OpenCode(t.Context(), embsqlite.Borrowed(store.DB()), embsqlite.Options{
@@ -116,18 +127,13 @@ func TestClobberKeepsOnlyPaidVectors(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "db.sqlite")
 	store := seedPaidVectors(t, path)
 	execAll(t, store, `INSERT INTO index_metadata(key, value) VALUES ('stale', '1')`)
-	notes, err := embsqlite.OpenNotes(t.Context(), embsqlite.Borrowed(store.DB()), embsqlite.Options{
-		Access: embsqlite.WriteIndex, Metadata: &embeddings.IndexMetadata{Provider: "test", Model: "small", Dimensions: 4},
-	})
-	require.NoError(t, err)
-	require.NoError(t, notes.RestoreEmbeddingCache(t.Context(), []embsqlite.CachedVector{{Hash: embeddings.HashText("legacy"), Vector: vectorOf("legacy")}}))
-	require.NoError(t, notes.Close())
+	cacheLegacyNote(t, store, "legacy")
 	execAll(t, store,
 		`CREATE TABLE ontology_embedding_cache (provider TEXT, model TEXT, dimensions INTEGER, text_hash TEXT, vector BLOB, last_used_at INTEGER)`,
 		fmt.Sprintf(`INSERT INTO ontology_embedding_cache VALUES ('test', 'small', 4, '%s', X'%X', 1)`, embeddings.HashText("interim"), vectorBytes(vectorOf("interim")...)))
 	require.NoError(t, store.Close())
 
-	salvage, err := Clobber(t.Context(), path, false)
+	salvage, err := Clobber(t.Context(), path, 0, false)
 	require.NoError(t, err)
 	require.Equal(t, Salvage{Kept: 4}, salvage)
 	requireNoLeftovers(t, path)
@@ -139,7 +145,7 @@ func TestClobberKeepsOnlyPaidVectors(t *testing.T) {
 	require.Zero(t, stale, "everything but the vectors is rebuilt")
 	require.NoError(t, store.Close())
 
-	salvage, err = Clobber(t.Context(), path, true)
+	salvage, err = Clobber(t.Context(), path, 0, true)
 	require.NoError(t, err)
 	require.Zero(t, salvage)
 	require.NoFileExists(t, path)
@@ -165,7 +171,7 @@ func killedDatabase(t *testing.T) string {
 func TestClobberReadsVectorsOnlyTheWALHolds(t *testing.T) {
 	t.Parallel()
 	path := killedDatabase(t)
-	salvage, err := Clobber(t.Context(), path, false)
+	salvage, err := Clobber(t.Context(), path, 0, false)
 	require.NoError(t, err)
 	require.Equal(t, Salvage{Kept: 2}, salvage)
 	requireNoLeftovers(t, path)
@@ -182,7 +188,7 @@ func TestClobberSurvivesADatabaseItCannotRead(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "db.sqlite")
 			require.NoError(t, os.WriteFile(path, content, 0o600))
-			salvage, err := Clobber(t.Context(), path, false)
+			salvage, err := Clobber(t.Context(), path, 0, false)
 			require.NoError(t, err)
 			require.Zero(t, salvage.Kept)
 			require.Empty(t, salvage.SetAside, "damage does not go away")
@@ -210,7 +216,7 @@ func TestClobberSetsAsideADatabaseItCouldNotOpen(t *testing.T) {
 			prepare(t, path)
 			require.NoError(t, os.Chmod(path, 0))
 
-			salvage, err := Clobber(t.Context(), path, false)
+			salvage, err := Clobber(t.Context(), path, 0, false)
 			require.NoError(t, err)
 			require.Zero(t, salvage.Kept)
 			require.Error(t, salvage.Unread)
@@ -259,7 +265,7 @@ func TestClobberDoesNotWaitForAReaderOfTheOldDatabase(t *testing.T) {
 	require.NoError(t, reader.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM intel_embedding_cache`).Scan(&rows))
 
 	started := time.Now()
-	salvage, err := Clobber(t.Context(), path, false)
+	salvage, err := Clobber(t.Context(), path, 0, false)
 	require.NoError(t, err)
 	require.Equal(t, 2, salvage.Kept)
 	require.Less(t, time.Since(started), 25*time.Second, "SQLite's default busy wait is 30 seconds")
@@ -280,7 +286,7 @@ func TestClobberKeepsVectorsOfOtherSchemaVersions(t *testing.T) {
 			execAll(t, store, statements...)
 			require.NoError(t, store.Close())
 
-			salvage, err := Clobber(t.Context(), path, false)
+			salvage, err := Clobber(t.Context(), path, 0, false)
 			require.NoError(t, err)
 			require.Equal(t, 2, salvage.Kept)
 			wantCode := codeRow
@@ -317,7 +323,7 @@ func TestClobberLeavesBadRowsBehind(t *testing.T) {
 			execAll(t, store, statement)
 			require.NoError(t, store.Close())
 
-			salvage, err := Clobber(t.Context(), path, false)
+			salvage, err := Clobber(t.Context(), path, 0, false)
 			require.NoError(t, err)
 			require.Equal(t, 2, salvage.Kept)
 			require.Error(t, salvage.Unread)
@@ -340,11 +346,127 @@ func TestClobberDropsCodeVectorsOfAnUnknownModel(t *testing.T) {
 			execAll(t, store, statement)
 			require.NoError(t, store.Close())
 
-			salvage, err := Clobber(t.Context(), path, false)
+			salvage, err := Clobber(t.Context(), path, 0, false)
 			require.NoError(t, err)
 			require.Equal(t, 1, salvage.Kept)
 			require.EqualError(t, salvage.Unread, "embedding of an unknown provider or model")
 			require.Equal(t, []string{noteRow}, paidVectors(t, path, "note", "code"))
+		})
+	}
+}
+
+// damagePages overwrites the pages that start where path holds vector.
+func damagePages(t *testing.T, path string, vector embeddings.Embedding) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	const page = 4096
+	start := bytes.Index(data, vectorBytes(vector...)[:1024]) / page * page
+	require.Positive(t, start)
+	copy(data[start:start+4*page], bytes.Repeat([]byte{0xA5}, 4*page))
+	require.NoError(t, os.WriteFile(path, data, 0o600))
+}
+
+// A lookup without a size uses the newest row's, so rows of an earlier size must
+// not end up newer.
+func TestClobberKeepsTheNewestSizeNewest(t *testing.T) {
+	t.Parallel()
+	sized := func(text string, dims int) embeddings.Embedding {
+		vector := make(embeddings.Embedding, dims)
+		for i := range vector {
+			vector[i] = float32(text[len(text)-1]) + float32(text[len(text)-2])*256
+		}
+		return vector
+	}
+	for name, age := range map[string]func(t *testing.T, store *semdb.Store, path string){
+		"the note cache has the earlier size": func(t *testing.T, store *semdb.Store, _ string) {
+			cacheLegacyNote(t, store, "earlier")
+			require.NoError(t, store.Close())
+		},
+		"a page of the earlier size is damaged": func(t *testing.T, store *semdb.Store, path string) {
+			require.NoError(t, store.Close())
+			damagePages(t, path, sized("256 of 50", 256))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "db.sqlite")
+			store, err := sqlitefixture.Open(path)
+			require.NoError(t, err)
+			var entries []semdb.EmbeddingCacheEntry
+			for _, dims := range []int{256, 512} {
+				for i := range 90 {
+					text := fmt.Sprintf("%d of %d", dims, i+10)
+					entries = append(entries, semdb.EmbeddingCacheEntry{Provider: "test", Model: "small", TextHash: embeddings.HashText(text), Vector: sized(text, dims)})
+				}
+			}
+			require.NoError(t, store.UpsertEmbeddingCache(t.Context(), entries))
+			age(t, store, path)
+
+			salvage, err := Clobber(t.Context(), path, 0, false)
+			require.NoError(t, err)
+			require.Greater(t, salvage.Kept, 150)
+			store, err = semdb.Open(path)
+			require.NoError(t, err)
+			defer func() { require.NoError(t, store.Close()) }()
+			dims, err := store.EmbeddingCacheDimensions(t.Context(), "test", "small")
+			require.NoError(t, err)
+			require.Equal(t, 512, dims)
+		})
+	}
+}
+
+// The code cache serves one size. The configured one decides, since a newer row
+// of another may be what a setting the user took back left behind.
+func TestClobberKeepsCodeVectorsOfTheSizeInUse(t *testing.T) {
+	t.Parallel()
+	for _, configured := range []int{0, 4} {
+		t.Run(fmt.Sprint("configured ", configured), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "db.sqlite")
+			store := seedPaidVectors(t, path)
+			execAll(t, store, fmt.Sprintf(`INSERT INTO code_embedding_cache (content_hash, embedding, norm, dimensions, created_at) VALUES ('%s', X'%X', 0, 2, 1)`, embeddings.HashText("newer"), vectorBytes(1, 2)))
+			require.NoError(t, store.Close())
+
+			salvage, err := Clobber(t.Context(), path, configured, false)
+			require.NoError(t, err)
+			require.Equal(t, Salvage{Kept: 2}, salvage)
+			store, err = semdb.Open(path)
+			require.NoError(t, err)
+			defer func() { require.NoError(t, store.Close()) }()
+			var kept, recorded int
+			require.NoError(t, store.DB().QueryRowContext(t.Context(), `SELECT c.dimensions, m.dimensions FROM code_embedding_cache c, code_index_meta m`).Scan(&kept, &recorded))
+			want := 2
+			if configured > 0 {
+				want = configured
+			}
+			require.Equal(t, [2]int{want, want}, [2]int{kept, recorded})
+		})
+	}
+}
+
+// The tables that search reads repeat the vectors of the code cache.
+func TestClobberReadsCodeVectorsWithoutTheirCache(t *testing.T) {
+	t.Parallel()
+	for name, lose := range map[string]string{
+		"older than the cache": `DROP TABLE code_embedding_cache`,
+		"emptied":              `DELETE FROM code_embedding_cache`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "db.sqlite")
+			store := seedPaidVectors(t, path)
+			row := func(text string) string {
+				return fmt.Sprintf(`'%s', X'%X', 4, 1`, embeddings.HashText(text), vectorBytes(vectorOf(text)...))
+			}
+			execAll(t, store, lose,
+				`INSERT INTO intel_code_anchors (id, anchor_id, lang, kind, path, symbol, start_byte, end_byte, start_line, end_line, fingerprint, updated_at) VALUES (1, 'a', 'go', 'func', 'a.go', 'A', 0, 1, 1, 1, 'f', 1)`,
+				`INSERT INTO code_items (id, anchor_row_id, updated_at) VALUES (1, 1, 1)`,
+				`INSERT INTO code_item_embeddings (item_row_id, content_hash, embedding, dimensions, created_at) VALUES (1, `+row("item")+`)`,
+				`INSERT INTO code_chunk_embeddings (item_row_id, chunk_index, granularity, content_hash, embedding, dimensions, created_at) VALUES (1, 1, 'body', `+row("chunk")+`)`)
+			require.NoError(t, store.Close())
+
+			salvage, err := Clobber(t.Context(), path, 0, false)
+			require.NoError(t, err)
+			require.Equal(t, Salvage{Kept: 3}, salvage)
+			require.ElementsMatch(t, []string{noteRow, "code|test|small|item|", "code|test|small|chunk|"}, paidVectors(t, path, "note", "item", "chunk"))
 		})
 	}
 }
@@ -369,15 +491,9 @@ func TestClobberReadsAroundDamagedPages(t *testing.T) {
 	require.NoError(t, store.UpsertEmbeddingCache(t.Context(), entries))
 	require.NoError(t, store.Close())
 
-	data, err := os.ReadFile(path)
-	require.NoError(t, err)
-	const page = 4096
-	middle := bytes.Index(data, vectorBytes(vectors[entries[total/2].TextHash]...)[:1024]) / page * page
-	require.Positive(t, middle)
-	copy(data[middle:middle+4*page], bytes.Repeat([]byte{0xA5}, 4*page))
-	require.NoError(t, os.WriteFile(path, data, 0o600))
+	damagePages(t, path, entries[total/2].Vector)
 
-	salvage, err := Clobber(t.Context(), path, false)
+	salvage, err := Clobber(t.Context(), path, 0, false)
 	require.NoError(t, err)
 	require.Error(t, salvage.Unread)
 	require.Greater(t, salvage.Kept, total*9/10, "damage in the middle must not hide the rows behind it")
@@ -412,7 +528,7 @@ func TestClobberResumesAnInterruptedCall(t *testing.T) {
 			require.NoError(t, partial.Close())
 		},
 		"after copying, with the old database gone": func(t *testing.T, path string) {
-			_, err := salvageEmbeddings(t.Context(), path, path+rebuildSuffix)
+			_, err := salvageEmbeddings(t.Context(), path, path+rebuildSuffix, 0)
 			require.NoError(t, err)
 			require.NoError(t, os.WriteFile(path, nil, 0o600))
 		},
@@ -423,7 +539,7 @@ func TestClobberResumesAnInterruptedCall(t *testing.T) {
 			require.NoError(t, stale.Close())
 		},
 		"after the swap": func(t *testing.T, path string) {
-			_, err := Clobber(t.Context(), path, false)
+			_, err := Clobber(t.Context(), path, 0, false)
 			require.NoError(t, err)
 		},
 	} {
@@ -432,7 +548,7 @@ func TestClobberResumesAnInterruptedCall(t *testing.T) {
 			require.NoError(t, seedPaidVectors(t, path).Close())
 			interrupt(t, path)
 
-			salvage, err := Clobber(t.Context(), path, false)
+			salvage, err := Clobber(t.Context(), path, 0, false)
 			require.NoError(t, err)
 			require.Equal(t, 2, salvage.Kept)
 			requireNoLeftovers(t, path)
@@ -450,13 +566,13 @@ func TestClobberKeepsTheOldDatabaseWhenItCannotFinish(t *testing.T) {
 
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err = Clobber(canceled, path, false)
+	_, err = Clobber(canceled, path, 0, false)
 	require.ErrorIs(t, err, context.Canceled)
 
 	// Nothing can be written where a directory stands.
 	require.NoError(t, removeDatabase(path+rebuildSuffix))
 	require.NoError(t, os.MkdirAll(filepath.Join(path+rebuildSuffix, "in-the-way"), 0o755))
-	_, err = Clobber(t.Context(), path, false)
+	_, err = Clobber(t.Context(), path, 0, false)
 	require.ErrorContains(t, err, path+rebuildSuffix, "the error names the file it leaves behind")
 
 	after, err := os.ReadFile(path)

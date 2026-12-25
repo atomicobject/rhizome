@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -155,7 +156,7 @@ func createEmbeddingCacheSchema(ctx context.Context, db execer) error {
 // model, or zero. Default provider configurations learn their size only from a
 // first provider response, which a run that reuses every vector never gets. The
 // texts that a size since changed misses are cached at the right one, which
-// every later call then returns.
+// every later call then returns. A vault that embeds only code has the size there.
 func (s *Store) EmbeddingCacheDimensions(ctx context.Context, provider, model string) (int, error) {
 	// Only a cache of several sizes needs the newest row, which no index finds
 	// but which is nearly always of the model in use.
@@ -168,6 +169,16 @@ func (s *Store) EmbeddingCacheDimensions(ctx context.Context, provider, model st
 			(SELECT MIN(dimensions) FROM intel_embedding_cache WHERE provider = ?1 AND model = ?2) AS smallest,
 			(SELECT MAX(dimensions) FROM intel_embedding_cache WHERE provider = ?1 AND model = ?2) AS largest)`,
 		provider, model).Scan(&size)
+	if err != nil || size.Valid {
+		return int(size.Int64), err
+	}
+	if exists, err := tableExistsQuery(ctx, s.db, "code_index_meta"); err != nil || !exists {
+		return 0, err
+	}
+	err = s.db.QueryRowContext(ctx, `SELECT dimensions FROM code_index_meta WHERE id = 1 AND provider = ? AND model = ?`, provider, model).Scan(&size)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
 	return int(size.Int64), err
 }
 

@@ -169,6 +169,44 @@ func TestRebuildWithoutConfiguredDimensionsSendsNoUnchangedText(t *testing.T) {
 	}
 }
 
+// No note reports a size to the note index here, and search rejects an index
+// without one.
+func TestRebuildOfAVaultThatEmbedsOnlyCodeStaysSearchable(t *testing.T) {
+	endpoint, takeTexts := countingEmbeddingServer(t)
+	vault := embeddedRebuildVault(t, endpoint)
+	editRebuildTestConfig(t, vault, "  dimensions: 8\n", "")
+	require.NoError(t, os.RemoveAll(filepath.Join(vault, "notes")))
+	rebuildTestIndex(t, vault)
+	require.NotEmpty(t, takeTexts())
+
+	rebuildTestIndex(t, vault, "--rebuild")
+	require.Empty(t, takeTexts())
+	stdout, stderr, err := runCLIWithVault(t, []string{"search", "computes a result", "--timeout", "0s"}, "", vault)
+	require.NoError(t, err, stderr)
+	require.Contains(t, stdout, "src/foo.go")
+}
+
+// Only a response shows that the kept vectors are no longer the provider's size,
+// and a search is the first to get one. Its message must name the way out.
+func TestSearchAfterTheConfiguredDimensionsAreRemovedNamesTheWayOut(t *testing.T) {
+	endpoint, takeTexts := countingEmbeddingServer(t)
+	vault := embeddedRebuildVault(t, endpoint)
+	editRebuildTestConfig(t, vault, "dimensions: 8", "dimensions: 4")
+	rebuildTestIndex(t, vault)
+	editRebuildTestConfig(t, vault, "  dimensions: 4\n", "")
+	rebuildTestIndex(t, vault, "--rebuild")
+	takeTexts()
+
+	search := func() string {
+		stdout, stderr, err := runCLIWithVault(t, []string{"search", "reuse vectors", "--timeout", "0s"}, "", vault)
+		require.NoError(t, err, stderr)
+		return stdout + stderr
+	}
+	require.Contains(t, search(), "`rzm index --rebuild --discard-embeddings` if the configured dimensions changed")
+	rebuildTestIndex(t, vault, "--rebuild", "--discard-embeddings")
+	require.NotContains(t, search(), "--discard-embeddings")
+}
+
 // Removing the configured size leaves vectors of two sizes behind. The first
 // rebuild may pay for the new size, but no later one may pay again.
 func TestRebuildPaysOnceAfterTheConfiguredDimensionsAreRemoved(t *testing.T) {
@@ -189,12 +227,16 @@ func TestRebuildPaysOnceAfterTheConfiguredDimensionsAreRemoved(t *testing.T) {
 	require.Empty(t, takeTexts())
 
 	// The code index holds one size, and only a new vector shows that it is no
-	// longer the provider's. The error must name the way out.
+	// longer the provider's. An index run names the way out, and a rebuild takes it.
 	require.NoError(t, os.WriteFile(filepath.Join(vault, "src", "foo.go"), []byte("package fixture\n\n// Foo computes a new result.\nfunc Foo() int { return 3 }\n"), 0o600))
 	_, _, err := runCLIWithVault(t, []string{"index", "--in-process", "--vault", vault}, "", vault)
 	require.ErrorContains(t, err, "run `rzm index --rebuild --discard-embeddings`")
-	rebuildTestIndex(t, vault, "--rebuild", "--discard-embeddings")
-	require.NotEmpty(t, publishedVectors(t, vault))
+	require.Contains(t, rebuildTestIndex(t, vault, "--rebuild"), "the provider's embedding size changed")
+	takeTexts()
+	after := publishedVectors(t, vault)
+	rebuildTestIndex(t, vault, "--rebuild")
+	require.Empty(t, takeTexts())
+	require.Equal(t, after, publishedVectors(t, vault))
 }
 
 // A database from before the vector cache holds its paid vectors only in the

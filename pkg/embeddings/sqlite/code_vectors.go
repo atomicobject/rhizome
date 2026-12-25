@@ -43,6 +43,9 @@ func (s *CodeStore) GetItemEmbedding(ctx context.Context, anchorID codeindex.Anc
 	return emb, contentHash, true, nil
 }
 
+// ErrDimensionMismatch reports a vector of another size than the code index holds.
+var ErrDimensionMismatch = errors.New("embedding dimension mismatch")
+
 // UpsertItemEmbedding stores the embedding for a code item.
 func (s *CodeStore) UpsertItemEmbedding(ctx context.Context, anchorID codeindex.AnchorID, contentHash string, emb embeddings.Embedding) error {
 	if err := s.requireWrite(); err != nil {
@@ -153,7 +156,7 @@ func (s *CodeStore) UpsertItemEmbeddingBatch(ctx context.Context, items []codein
 			}
 			dims := s.runtime.Dimensions.Load()
 			if dims > 0 && len(vec) != int(dims) {
-				return fmt.Errorf("embedding dimension mismatch: have %d want %d; if the configured dimensions changed, run `rzm index --rebuild --discard-embeddings`", len(vec), dims)
+				return fmt.Errorf("%w: have %d want %d; if the configured dimensions changed, run `rzm index --rebuild --discard-embeddings`", ErrDimensionMismatch, len(vec), dims)
 			}
 			rowID := rowIDs[string(item.AnchorID)]
 			if rowID <= 0 {

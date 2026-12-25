@@ -29,13 +29,13 @@ func PrepareFreshRebuild(ctx context.Context, vaultPath string, discardEmbedding
 	if err := refuseRebuildUnderLiveRuntime(vaultPath); err != nil {
 		return err
 	}
-	paths, err := fullRebuildPaths(vaultPath)
+	paths, codeDimensions, err := fullRebuildPaths(vaultPath)
 	if err != nil {
 		return err
 	}
 	for _, path := range paths {
 		fmt.Fprintf(os.Stderr, "Indexes: clobbering %s for full rebuild\n", path)
-		salvage, err := indexstore.Clobber(ctx, path, discardEmbeddings)
+		salvage, err := indexstore.Clobber(ctx, path, codeDimensions, discardEmbeddings)
 		if err != nil {
 			err = fmt.Errorf("prepare full rebuild at %s: %w", path, err)
 			if !discardEmbeddings {
@@ -54,7 +54,7 @@ func describeSalvage(salvage indexstore.Salvage, discardEmbeddings bool) string 
 	case discardEmbeddings:
 		return "discarded all embeddings"
 	case salvage.SetAside != "":
-		return fmt.Sprintf("kept %d embeddings; the old index could not be read (%v) and is now at %s. To recover its embeddings, fix the cause, move it back and rebuild again. Otherwise delete it", salvage.Kept, salvage.Unread, salvage.SetAside)
+		return fmt.Sprintf("kept %d embeddings; the old index could not be read (%v) and is now at %s. To recover its embeddings, fix the cause, put it and its -wal file in place of the new index and its -wal and -shm files, and rebuild again. Otherwise delete it", salvage.Kept, salvage.Unread, salvage.SetAside)
 	case salvage.Unread != nil && salvage.Kept == 0:
 		return fmt.Sprintf("no embeddings could be kept: %v", salvage.Unread)
 	case salvage.Unread != nil:
@@ -79,10 +79,12 @@ func refuseRebuildUnderLiveRuntime(vaultPath string) error {
 	)
 }
 
-func fullRebuildPaths(vaultPath string) ([]string, error) {
+// fullRebuildPaths returns the databases to replace, and the vector size configured
+// for code or zero.
+func fullRebuildPaths(vaultPath string) (paths []string, codeDimensions int, err error) {
 	resolved, err := repoconfig.Load(vaultPath)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	embCfg, codeCfg := resolved.NoteEmbeddings, resolved.Code
 	codeEmbCfg, _ := resolved.CodeEmbeddingsFor(embCfg)
@@ -103,10 +105,10 @@ func fullRebuildPaths(vaultPath string) ([]string, error) {
 	add(codeCfg.IndexPath)
 	add(codeEmbCfg.IndexPath)
 
-	paths := make([]string, 0, len(unique))
+	paths = make([]string, 0, len(unique))
 	for path := range unique {
 		paths = append(paths, path)
 	}
 	sort.Strings(paths)
-	return paths, nil
+	return paths, codeEmbCfg.Dimensions, nil
 }
