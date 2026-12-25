@@ -62,6 +62,7 @@ func Execute(ctx context.Context, deps Deps, schema *ontoschema.Schema, prepared
 		recordFactPaths:     make(map[string]struct{}),
 		recordFactScopes:    make(map[semdb.ValidationScope]struct{}),
 		groupReads:          newGroupReads(),
+		malformedSources:    malformedSourceReader(ctx, deps),
 		sharedNotePathCache: sharedPaths,
 	}
 	data := exec.resolveQuerySelectionSet(ctx, prepared.Operation.SelectionSet, nil)
@@ -168,6 +169,8 @@ type executor struct {
 
 	// groupReads is shared by every root of one request.
 	groupReads *groupReads
+	// malformedSources reads the index's malformed notes once per request.
+	malformedSources func() ([]ontoschema.MalformedSource, error)
 
 	// Execution-local read-only sharing across concurrent root workers.
 	sharedNotePathCache   *noderead.SharedNotePathCache
@@ -261,6 +264,7 @@ func (e *executor) newChildExecutor(baseOwnership *sourceownership.Policy) *exec
 		recordFactPaths:       make(map[string]struct{}),
 		recordFactScopes:      make(map[semdb.ValidationScope]struct{}),
 		groupReads:            e.groupReads,
+		malformedSources:      e.malformedSources,
 		sharedNotePathCache:   e.sharedNotePathCache,
 		sharedResolvePrefetch: e.sharedResolvePrefetch,
 	}
@@ -685,7 +689,9 @@ func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path 
 						return nil, false
 					}
 				}
-				e.typedRootCoverage[path[len(path)-1]] = newTypedRootCoverage(first, offset, len(records), hasMore, fetchFirst <= first, page.candidateBound)
+				coverage := newTypedRootCoverage(first, offset, len(records), hasMore, fetchFirst <= first, page.candidateBound)
+				e.typedRootCoverage[path[len(path)-1]] = coverage
+				e.warnMalformedSources(ctx, typeName, args, typedRootMetadataFields(args, coverage.partial()), coverage.partial(), path)
 				return e.resolveSectionList(ctx, records, field.SelectionSet, path), true
 			}
 			page, err := e.rootTypedNotes(ctx, typeName, args, field.SelectionSet)
@@ -694,7 +700,9 @@ func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path 
 				return nil, false
 			}
 			records, hasMore := pageTypedRootRecords(page.records, first, offset, selector)
-			e.typedRootCoverage[path[len(path)-1]] = newTypedRootCoverage(first, offset, len(records), hasMore, fetchFirst <= first, page.candidateBound)
+			coverage := newTypedRootCoverage(first, offset, len(records), hasMore, fetchFirst <= first, page.candidateBound)
+			e.typedRootCoverage[path[len(path)-1]] = coverage
+			e.warnMalformedSources(ctx, typeName, args, typedRootMetadataFields(args, coverage.partial()), coverage.partial(), path)
 			return e.resolveNodeList(ctx, records, field.SelectionSet, path), true
 		}
 		e.addError(path, fmt.Sprintf("unsupported root field %q", name))

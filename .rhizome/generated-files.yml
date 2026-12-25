@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.62.0
   channel: dev
-  commit: 2052d00dc
+  commit: ec731f6c5
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -50,7 +50,7 @@ written:
   .agents/skills/rhizome/references/markdown-mutations.md: 5ccfad689d31c368
   .agents/skills/rhizome/references/onboarding.md: 6bd3a892014e1ef2
   .agents/skills/rhizome/references/ontology-authoring.md: 070db19f9a904672
-  .agents/skills/rhizome/references/ontology-usage.md: b2696e65f6392353
+  .agents/skills/rhizome/references/ontology-usage.md: 148e5d04a5184d35
   .agents/skills/rhizome/references/reports-and-health.md: 47849fa37df2132c
   .agents/skills/rhizome/references/search-and-code-evidence.md: bc08f1fad49adf39
   .agents/skills/rhizome/references/sessions.md: 1140014aef639ece
@@ -107,7 +107,7 @@ written:
   .claude/skills/rhizome/references/markdown-mutations.md: 5ccfad689d31c368
   .claude/skills/rhizome/references/onboarding.md: 6bd3a892014e1ef2
   .claude/skills/rhizome/references/ontology-authoring.md: 070db19f9a904672
-  .claude/skills/rhizome/references/ontology-usage.md: b2696e65f6392353
+  .claude/skills/rhizome/references/ontology-usage.md: 148e5d04a5184d35
   .claude/skills/rhizome/references/reports-and-health.md: 47849fa37df2132c
   .claude/skills/rhizome/references/search-and-code-evidence.md: bc08f1fad49adf39
   .claude/skills/rhizome/references/sessions.md: 1140014aef639ece
