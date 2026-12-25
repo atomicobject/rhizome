@@ -3,6 +3,7 @@ package codeanchor
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -378,6 +379,35 @@ func TestService_NotesForFile_MatchesBaseClassAndAnnotationAndCalls(t *testing.T
 
 	// Trace sanity
 	require.Len(t, fc.Trace, 3)
+}
+
+func TestService_NotesForFile_ListsNotesByPath(t *testing.T) {
+	t.Parallel()
+	file := string(paths.NormalizeCode("svc/invoice.py"))
+	store := &stubStore{
+		calls: map[string][]CallSite{file: {{File: file, CalleeSymbol: SymbolRef{Lang: LangPy, Pkg: "svc", Name: "charge"}}}},
+		anchors: []Anchor{
+			{ID: 1, Label: "Charge", Kind: AnchorFunc, BaseSym: &SymbolRef{Lang: LangPy, Pkg: "svc", Name: "charge"}},
+		},
+		notesByAnchor: map[int64][]Note{1: {}},
+		scopeByAnchor: map[int64]struct {
+			syms  []string
+			files []string
+		}{1: {files: []string{file}}},
+	}
+	var want []string
+	for i := range 9 {
+		path := fmt.Sprintf("notes/%d.md", i)
+		want = append(want, path)
+		store.notesByAnchor[1] = append(store.notesByAnchor[1], Note{ID: int64(20 - i), Path: path})
+	}
+	fc, err := NewServiceWithOptions(store, nil, WithoutWarmCache()).NotesForFile(context.Background(), "svc/invoice.py")
+	require.NoError(t, err)
+	var got []string
+	for _, note := range fc.Notes {
+		got = append(got, note.Path)
+	}
+	require.Equal(t, want, got)
 }
 
 type countingStore struct {

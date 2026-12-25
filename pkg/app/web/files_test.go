@@ -3,11 +3,13 @@ package web
 import (
 	"context"
 	"github.com/atomicobject/rhizome/internal/testkit"
+	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/noteformat/markdown"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	vaultignore "github.com/atomicobject/rhizome/pkg/vault/ignore"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
@@ -144,6 +146,30 @@ func TestListTreeConfinesResolvedDirectoriesToVault(t *testing.T) {
 		_, err = srv.listTree(t.Context(), "outside-link", 20)
 		require.ErrorIs(t, err, paths.ErrOutsideVault)
 	})
+}
+
+func TestRelatedNotesForCodeKeepOneOrder(t *testing.T) {
+	root := t.TempDir()
+	store, err := sqlitefixture.Open(filepath.Join(root, "index.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { store.Close() })
+	labels := strings.Split("abcdefghijklmnopqrstuvwxyz", "")
+	content := "---\ncode-anchors:\n  go:\n"
+	for _, label := range labels {
+		content += "    - {label: " + label + ", glob: \"src/*.go\"}\n"
+	}
+	anchors := codeanchor.NewServiceWithOptions(store, nil, codeanchor.WithBasePath(root), codeanchor.WithoutWarmCache(), codeanchor.WithWriteAccess())
+	source, err := testkit.NoteMetadataIndexer(t).ProjectNoteSource("notes/anchored.md", content+"---\n", 1)
+	require.NoError(t, err)
+	_, err = anchors.IngestNoteSource(t.Context(), source)
+	require.NoError(t, err)
+
+	srv := &Server{cfg: Config{VaultPath: root}, runtime: &Runtime{IntelStore: store}}
+	var got []string
+	for _, note := range srv.relatedNotesForCode(t.Context(), filepath.Join(root, "src", "x.go"), nil) {
+		got = append(got, note.AnchorLabel)
+	}
+	require.Equal(t, labels, got, "one note bound by several anchors lists them by label")
 }
 
 func TestListTreeFiltersSymlinkEntriesByResolvedTarget(t *testing.T) {

@@ -363,7 +363,10 @@ func (s *Server) relatedNotesForCode(ctx context.Context, absPath string, refs [
 		if out[i].Reason != out[j].Reason {
 			return out[i].Reason < out[j].Reason
 		}
-		return out[i].Path < out[j].Path
+		if out[i].Path != out[j].Path {
+			return out[i].Path < out[j].Path
+		}
+		return out[i].AnchorLabel < out[j].AnchorLabel
 	})
 	return out
 }
