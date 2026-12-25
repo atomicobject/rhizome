@@ -151,3 +151,31 @@ type: Spec
 	require.Equal(t, ref.String(), conflicts[0].NodeRef)
 	require.Equal(t, "missing.details", conflicts[0].Field)
 }
+
+// The new subsection goes after the parent's own `^id` line. Before it, the ID would name
+// the subsection.
+func TestEditSessionAddSectionFieldKeepsParentBlockID(t *testing.T) {
+	root := t.TempDir()
+	writeOntologyTestConfig(t, root)
+	writeOntologySchema(t, root, `
+type Leaf implements Section {}
+
+type Story implements Section @node(locator: EMBEDDED) {
+  notes: Leaf @contains(level: H4, heading: "Notes")
+}
+
+type Spec @node(paths: ["specs/*.md"]) {
+  stories: [Story!] @contains(level: H3)
+}
+`)
+	writeOntologyNote(t, root, "specs/one.md", "# One\n\n### Sign in\n\nProse.\n\n^story-1\n")
+	schema, err := ontoschema.LoadSchema(root)
+	require.NoError(t, err)
+	session := NewEditSession(obsidian.VaultDefinition{Path: root}, &obsidian.Note{}, schema)
+	require.NoError(t, session.AddSectionField(NodeRef{NotePath: "specs/one.md", Fragment: "^story-1", Kind: NodeKindEmbedded}, "notes"))
+	plan, conflicts, err := session.PreviewCurrent(context.Background())
+	require.NoError(t, err)
+	require.Empty(t, conflicts)
+	require.Len(t, plan.Files, 1)
+	require.Equal(t, "# One\n\n### Sign in\n\nProse.\n\n^story-1\n\n#### Notes\n", plan.Files[0].UpdatedContentPreview)
+}
