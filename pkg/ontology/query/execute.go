@@ -691,7 +691,7 @@ func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path 
 				}
 				coverage := newTypedRootCoverage(first, offset, len(records), hasMore, fetchFirst <= first, page.candidateBound)
 				e.typedRootCoverage[path[len(path)-1]] = coverage
-				e.warnMalformedSources(ctx, typeName, args, typedRootMetadataFields(args, coverage), path)
+				e.warnMalformedSources(ctx, typeName, args, typedRootMetadataFields(args, coverage.partial()), coverage.partial(), path)
 				return e.resolveSectionList(ctx, records, field.SelectionSet, path), true
 			}
 			page, err := e.rootTypedNotes(ctx, typeName, args, field.SelectionSet)
@@ -702,7 +702,7 @@ func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path 
 			records, hasMore := pageTypedRootRecords(page.records, first, offset, selector)
 			coverage := newTypedRootCoverage(first, offset, len(records), hasMore, fetchFirst <= first, page.candidateBound)
 			e.typedRootCoverage[path[len(path)-1]] = coverage
-			e.warnMalformedSources(ctx, typeName, args, typedRootMetadataFields(args, coverage), path)
+			e.warnMalformedSources(ctx, typeName, args, typedRootMetadataFields(args, coverage.partial()), coverage.partial(), path)
 			return e.resolveNodeList(ctx, records, field.SelectionSet, path), true
 		}
 		e.addError(path, fmt.Sprintf("unsupported root field %q", name))

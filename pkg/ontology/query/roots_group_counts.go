@@ -103,7 +103,7 @@ func (e *executor) resolveGroupCounts(ctx context.Context, field *ast.Field, pat
 		e.addError(path, "groupCounts: "+err.Error())
 		return nil, false
 	}
-	e.warnMalformedSources(ctx, stringValue(args["type"]), args, groupCountsMetadataFields(args), path)
+	e.warnMalformedSources(ctx, stringValue(args["type"]), args, groupCountsMetadataFields(args), false, path)
 	matchType := func(want string) func(string) bool {
 		return func(condition string) bool { return condition == "" || condition == want }
 	}

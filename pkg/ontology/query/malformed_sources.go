@@ -34,11 +34,14 @@ func malformedSourceReader(ctx context.Context, deps Deps) func() ([]ontoschema.
 			if deps.ReadOverlay.TouchesPath(row.Path) {
 				continue
 			}
-			provider, ok := deps.NoteFormats.ProviderForPath(paths.RelPath(row.Path))
-			out = append(out, ontoschema.MalformedSource{
-				Path: row.Path, TypeName: row.TypeName, Fatal: row.Fatal,
-				HasMetadata: !ok || provider.Descriptor().Capabilities.Has(noteformat.CapabilityRootMetadataReading),
-			})
+			source := ontoschema.MalformedSource{Path: row.Path, TypeName: row.TypeName, Fatal: row.Fatal, HasMetadata: true, HasItems: true}
+			if provider, ok := deps.NoteFormats.ProviderForPath(paths.RelPath(row.Path)); ok {
+				capabilities := provider.Descriptor().Capabilities
+				source.HasMetadata = capabilities.Has(noteformat.CapabilityRootMetadataReading)
+				// YAML and JSON read as structure too, but only as records.
+				source.HasItems = source.HasMetadata && capabilities.Has(noteformat.CapabilityStructuralReading)
+			}
+			out = append(out, source)
 		}
 		return out, nil
 	})
@@ -48,8 +51,8 @@ func malformedSourceReader(ctx context.Context, deps Deps) func() ([]ontoschema.
 // of notes whose source did not parse. Pagination coverage stays as it is:
 // `complete` says the indexed match was exhausted, and this says what the
 // index could not know. fields are the ones the root filters, sorts, or groups
-// by. A note the root's path argument or path filters exclude never warns.
-func (e *executor) warnMalformedSources(ctx context.Context, typeName string, args map[string]any, fields []string, path []string) {
+// by, and partial says the page may leave matches out. A note the root's path argument or path filters exclude never warns.
+func (e *executor) warnMalformedSources(ctx context.Context, typeName string, args map[string]any, fields []string, partial bool, path []string) {
 	sources, err := e.malformedSources()
 	if err != nil {
 		e.addWarning(path, warningMalformedSource, "could not check for malformed notes: "+err.Error())
@@ -94,8 +97,8 @@ func (e *executor) warnMalformedSources(ctx context.Context, typeName string, ar
 		unknown := false
 		if e.typeMatchesOrImplements(source.TypeName, typeName) {
 			unknown = readsMetadata || e.schema.MembershipUnknown(source.TypeName, source) ||
-				// find takes a note when any word is in its path or title, and the title may be lost.
-				len(find) > 0 && !slices.ContainsFunc(find, func(word string) bool { return strings.Contains(strings.ToLower(source.Path), word) }) ||
+				// find takes a note when any word is in its path or title, and ranks by how many are. The title may be lost.
+				len(find) > 0 && (partial || !slices.ContainsFunc(find, func(word string) bool { return strings.Contains(strings.ToLower(source.Path), word) })) ||
 				slices.ContainsFunc(fields, func(name string) bool { return e.fieldReadsMetadata(source.TypeName, name) })
 		} else {
 			unknown = slices.ContainsFunc(types, func(name string) bool { return e.schema.MembershipUnknown(name, source) })
@@ -129,13 +132,13 @@ func (e *executor) fieldReadsMetadata(typeName, name string) bool {
 }
 
 // typedRootMetadataFields lists the fields that can drop a record from a typed
-// root: its filters, and its sort unless the page is known to hold every match.
-func typedRootMetadataFields(args map[string]any, coverage typedRootCoverage) []string {
+// root: its filters, and its sort on a partial page.
+func typedRootMetadataFields(args map[string]any, partial bool) []string {
 	var fields []string
 	for _, filter := range rootFilterInputs(args["filters"]) {
 		fields = append(fields, strings.TrimSpace(filter.Field))
 	}
-	if coverage.Offset > 0 || coverage.Status != "complete" {
+	if partial {
 		for _, sort := range rootSortInputs(args["sort"]) {
 			fields = append(fields, strings.TrimSpace(sort.Field))
 		}
@@ -144,7 +147,7 @@ func typedRootMetadataFields(args map[string]any, coverage typedRootCoverage) []
 }
 
 func groupCountsMetadataFields(args map[string]any) []string {
-	fields := typedRootMetadataFields(args, typedRootCoverage{Status: "complete"})
+	fields := typedRootMetadataFields(args, false)
 	for _, raw := range append(slices.Clip(anyList(args["by"])), args["distinct"]) {
 		key, _ := raw.(map[string]any)
 		if key != nil {

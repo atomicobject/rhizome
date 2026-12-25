@@ -15,6 +15,8 @@ type MalformedSource struct {
 	Fatal    bool
 	// HasMetadata is false for formats such as YAML that never carry tags or properties.
 	HasMetadata bool
+	// HasItems is true for formats whose list items the index reads, such as Markdown.
+	HasItems bool
 }
 
 // MembershipUnknown reports whether the index can be wrong about which typeName
@@ -30,8 +32,8 @@ func (s *Schema) MembershipUnknown(typeName string, source MalformedSource) bool
 	}
 	if noteType.SourceShape != "" {
 		// @source selects by path alone, so only an unread file hides these
-		// records. List items come from notes, never from YAML or JSON.
-		return source.Fatal && (noteType.Record != nil || source.HasMetadata) &&
+		// records.
+		return source.Fatal && (noteType.Record != nil || source.HasItems) &&
 			(len(noteType.SourceMatchers) == 0 || slices.ContainsFunc(noteType.SourceMatchers, source.couldMatch))
 	}
 	for name, host := range s.Types {

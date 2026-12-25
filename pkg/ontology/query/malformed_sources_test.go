@@ -86,6 +86,7 @@ func TestTypedReadsWarnAboutMalformedSources(t *testing.T) {
 		{"sections of a note that lost its type", `entry{title}`, "tags/Broken.md"},
 		{"a lost tag could exclude the returned note", `untagged{path}`, "open/Broken.md"},
 		{"find reads a lost title", `task(find:"Quarterly"){path}`, "notes/Broken.md"},
+		{"a lost title could rank higher on a cut page", `task(first:1,find:"good broken report"){path}`, "notes/Broken.md"},
 		{"unread records", `row{id}`, "model/broken.yaml"},
 
 		{"broken note is returned", `task{path}`, ""},
@@ -155,26 +156,38 @@ type B implements Sized @node(paths:["b/*.md"]) { size: Int @field }`, `sized(fi
 }
 
 // unreadNoteStore reports one note as unread, as after its file lost read permission.
-type unreadNoteStore struct{ *codeanchorsqlite.Store }
+type unreadNoteStore struct {
+	*codeanchorsqlite.Store
+	path string
+}
 
-func (unreadNoteStore) MalformedNoteSources(context.Context) ([]codeanchorsqlite.MalformedNoteSource, error) {
-	return []codeanchorsqlite.MalformedNoteSource{{Path: "a/Unread.md", Fatal: true}}, nil
+func (s unreadNoteStore) MalformedNoteSources(context.Context) ([]codeanchorsqlite.MalformedNoteSource, error) {
+	return []codeanchorsqlite.MalformedNoteSource{{Path: s.path, Fatal: true}}, nil
 }
 
 func TestUnreadNoteWarnsForItsListItems(t *testing.T) {
-	for source, want := range map[string]bool{``: true, `,paths:["**/*.md"]`: true, `,paths:["b/*.md"]`: false} {
-		env := newCustomQueryTestEnv(t, `type Item implements Section @node(locator:EMBEDDED) @source(shape:CHECKBOX_ITEM,marker:"#item"`+source+`) { due: Date @field(sourceKind: INLINE) }`,
+	for _, tc := range []struct {
+		source, unread string
+		want           bool
+	}{
+		{``, "a/Unread.md", true},
+		{`,paths:["**/*.md"]`, "a/Unread.md", true},
+		{`,paths:["b/*.md"]`, "a/Unread.md", false},
+		{``, "a/unread.html", false},
+		{``, "a/unread.yaml", false},
+	} {
+		env := newCustomQueryTestEnv(t, `type Item implements Section @node(locator:EMBEDDED) @source(shape:CHECKBOX_ITEM,marker:"#item"`+tc.source+`) { due: Date @field(sourceKind: INLINE) }`,
 			map[string]string{"b/Good.md": "# Good\n- [ ] Call #item\n"})
 		deps := env.deps(nil)
-		deps.Store = unreadNoteStore{env.store}
+		deps.Store = unreadNoteStore{env.store, tc.unread}
 		prepared, errs := Prepare(env.execSchema, `{ item{title} groupCounts(type:"Item",by:[{field:"due"}]){total} }`)
 		require.Empty(t, errs)
 		result := Execute(t.Context(), deps, env.schema, prepared)
 		require.Empty(t, result.Errors)
 		require.Len(t, result.Data["item"], 1)
 		warnings := malformedWarnings(result)
-		require.Equal(t, want, warnings["item"] != "", source)
-		require.Equal(t, want, warnings["groupCounts"] != "", source)
+		require.Equal(t, tc.want, warnings["item"] != "", tc)
+		require.Equal(t, tc.want, warnings["groupCounts"] != "", tc)
 	}
 }
 
