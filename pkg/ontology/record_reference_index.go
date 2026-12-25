@@ -100,15 +100,20 @@ func (index *recordReferenceIndex) addMarkdownTargets(schema *ontoschema.Schema,
 
 // physicalTargets returns the matches of the first target key that has any;
 // several matches stay ambiguous rather than falling through to a later key.
-func (index *recordReferenceIndex) physicalTargets(types []string, id string, targetKeys []string) []NodeRef {
+// written is id as its source spells it, to compare with a text field.
+func (index *recordReferenceIndex) physicalTargets(types []string, id, written string, targetKeys []string) []NodeRef {
 	if len(targetKeys) == 0 {
 		targetKeys = []string{""}
 	}
 	for _, targetKey := range targetKeys {
+		value := written
+		if targetKey == "" || targetKey == ontoschema.RecordTargetKeyFileStem {
+			value = id
+		}
 		var out []NodeRef
 		seen := map[NodeRef]bool{}
 		for _, typ := range types {
-			for _, ref := range index.physical[referenceLookupKey(targetKey, typ, id)] {
+			for _, ref := range index.physical[referenceLookupKey(targetKey, typ, value)] {
 				if !seen[ref] {
 					seen[ref] = true
 					out = append(out, ref)

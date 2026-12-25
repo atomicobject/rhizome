@@ -383,6 +383,9 @@ func previewFieldValues(record noderead.NodeRecord, field *ontoschema.Field) []s
 	if field == nil {
 		return nil
 	}
+	if texts := record.NumberText[field.Name]; len(texts) > 0 {
+		return texts
+	}
 	if rows := record.FieldValues[field.Name]; len(rows) > 0 {
 		values := make([]string, 0, len(rows))
 		for _, row := range rows {

@@ -39,14 +39,17 @@ type HydrateOptions struct {
 // NodeRecord is the hydrated read-side representation of a note, section, or
 // embedded ontology node.
 type NodeRecord struct {
-	Ref                    ontology.NodeRef
-	Path                   string
-	Title                  string
-	SourceContent          *ontology.NodeSourceContent
-	Content                string
-	Frontmatter            map[string]any
-	InlineProps            map[string][]string
-	FieldValues            map[string][]readmodel.FieldValueRow
+	Ref           ontology.NodeRef
+	Path          string
+	Title         string
+	SourceContent *ontology.NodeSourceContent
+	Content       string
+	Frontmatter   map[string]any
+	InlineProps   map[string][]string
+	FieldValues   map[string][]readmodel.FieldValueRow
+	// NumberText holds the values of each String or ID field whose frontmatter
+	// has a decimal number, as the note writes them. Frontmatter has the number.
+	NumberText             map[string][]string
 	Tags                   []string
 	TypeName               string
 	Format                 noteformat.FormatID

@@ -117,6 +117,9 @@ func (s *Scope) schemaFieldValues(record NodeRecord, field *ontoschema.Field) ([
 	if field == nil {
 		return nil, false, false
 	}
+	if texts, ok := record.NumberText[field.Name]; ok {
+		return append([]string(nil), texts...), true, true
+	}
 	if field.SourcePath != "" {
 		value, present := ontoschema.FrontmatterPathValue(record.Frontmatter, field.SourcePath)
 		return ontology.FieldTextValues(field, value), present, true

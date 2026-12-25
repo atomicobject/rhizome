@@ -67,6 +67,9 @@ func structureFacts(root *Value) (*noteformat.StructureFacts, error) {
 				return 0, err
 			}
 			value.Kind, value.Scalar = scalar.Kind(), &scalar
+			if v.Kind() == Number {
+				value.Number = v.Lexeme()
+			}
 		}
 		facts.Values[id-1] = value
 		return id, nil

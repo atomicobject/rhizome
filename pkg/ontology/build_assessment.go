@@ -263,7 +263,7 @@ func appendIssuesToAssessments(assessmentByPath map[string]*NoteAssessment, issu
 func assessScalarField(doc *noteDoc, noteType *ontoschema.NoteType, field *ontoschema.Field, schema *ontoschema.Schema) (FieldAssessment, []ValidationIssue) {
 	var assessment FieldAssessment
 	if field.SourcePath != "" {
-		raw, present := ontoschema.FrontmatterPathValue(doc.Frontmatter, field.SourcePath)
+		raw, present := frontmatterPathValue(doc, field)
 		assessment = AssessScalarFieldSource(doc.Path, noteType.Name, field, schema, raw, present)
 	} else {
 		values, present := extractFieldValues(doc, field)

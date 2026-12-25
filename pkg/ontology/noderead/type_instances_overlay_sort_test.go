@@ -270,6 +270,18 @@ func TestScopeReadOverlayTypeInstancesMatchesCommitted(t *testing.T) {
 			paths: []string{"specs/product.md", "specs/b.md"},
 		},
 		{
+			name:   "a staged number keeps its spelling",
+			schema: `type ProductSpec @node(paths: ["specs/*.md"]) { version: String }`,
+			before: map[string]string{
+				"specs/product.md": "---\nversion: 1.1\n---\n# A\n",
+				"specs/b.md":       "---\nversion: 1.10\n---\n# B\n",
+			},
+			updates: map[string]string{"specs/product.md": "---\nversion: 1.10\n---\n# A\n"},
+			request: TypeInstancesRequest{Limit: 10, Sort: []readmodel.FieldSort{{FieldName: "path"}}, Predicates: []readmodel.FieldPredicate{{FieldName: "version", Op: readmodel.FieldOpEq,
+				Values: []readmodel.FieldValueRow{{ValueText: "1.10", ValueNorm: "1.10"}}}}},
+			paths: []string{"specs/b.md", "specs/product.md"},
+		},
+		{
 			name:   "typed boolean excludes touched false",
 			schema: `type ProductSpec @node(paths: ["specs/*.md"]) { ready: Boolean @field }`,
 			before: map[string]string{

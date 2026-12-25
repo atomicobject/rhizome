@@ -3,11 +3,13 @@ package views
 import (
 	"context"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/diag"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
+	"github.com/atomicobject/rhizome/pkg/ontology/pushdown"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 )
 
@@ -32,10 +34,38 @@ func (r defaultSourceResolver) enrichRowFromRecord(row TableRow, record noderead
 	if r.opts.Schema != nil {
 		if noteType := r.opts.Schema.Types[row.ResolvedType]; noteType != nil {
 			addSemanticFields(row.Fields, noteType, record)
+			addWrittenFrontmatter(row.Fields, noteType, record)
 		}
 	}
 	return row
 }
+
+// addWrittenFrontmatter shows a written number under frontmatter.X too when the
+// indexed filters and sorts read that selector from the text field's rows. The
+// values must match, since the field may read another property than X.
+func addWrittenFrontmatter(fields map[string]any, noteType *ontoschema.NoteType, record noderead.NodeRecord) {
+	if len(record.NumberText) == 0 {
+		return
+	}
+	frontmatter, _ := fields["frontmatter"].(map[string]any)
+	resolver := pushdown.ViewResolver{NoteType: noteType}
+	for key, value := range frontmatter {
+		_, field, ok := resolver.Resolve("frontmatter." + key)
+		if !ok || len(record.NumberText[field.Name]) == 0 {
+			continue
+		}
+		texts := record.NumberText[field.Name]
+		if !slices.EqualFunc(texts, ontology.FieldTextValues(field, value), func(a, b string) bool { return a == b || ontology.SameNumber(a, b) }) {
+			continue
+		}
+		if _, list := value.([]any); list {
+			frontmatter[key] = append([]string(nil), texts...)
+		} else {
+			frontmatter[key] = texts[0]
+		}
+	}
+}
+
 func addSemanticFields(fields map[string]any, noteType *ontoschema.NoteType, record noderead.NodeRecord) {
 	for _, field := range noteType.Fields {
 		if field == nil || field.Name == "" {
@@ -44,6 +74,12 @@ func addSemanticFields(fields map[string]any, noteType *ontoschema.NoteType, rec
 		if ontoschema.IsSectionSummary(field) {
 			if values, ok := lookupInlineProp(record.InlineProps, field.Name); ok && len(values) > 0 {
 				fields[field.Name] = strings.Join(values, " ")
+			}
+			continue
+		}
+		if texts := record.NumberText[field.Name]; len(texts) > 0 {
+			if fields[field.Name] = texts[0]; field.List || len(texts) > 1 {
+				fields[field.Name] = append([]string(nil), texts...)
 			}
 			continue
 		}

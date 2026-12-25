@@ -170,6 +170,7 @@ func (s *Scope) nodeRecordFromProjectionLocked(ctx context.Context, projection *
 		Tags:            projectionTags(projection),
 		FieldValues:     nil,
 		projectedFields: captureProjectedFieldValues(projection),
+		NumberText:      projectedNumberText(projection),
 		TypeName:        projection.ResolvedType,
 		UpdatedAt:       s.noteRowByPath[projection.Ref.NotePath].Mtime,
 		HasIssues:       s.issueByPath[projection.Ref.NotePath],

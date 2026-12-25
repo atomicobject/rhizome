@@ -206,6 +206,9 @@ func frontmatterStringForField(record noderead.NodeRecord, noteType *ontoschema.
 	if field == nil || field.SourceKind != ontoschema.FieldSourceFrontmatter {
 		return ""
 	}
+	if texts := record.NumberText[field.Name]; len(texts) > 0 {
+		return texts[0]
+	}
 	if field.SourcePath != "" {
 		if value, ok := nestedRecordValue(record, field); ok {
 			return strings.TrimSpace(fmt.Sprint(value))
