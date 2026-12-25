@@ -15,7 +15,7 @@ type Provider struct {
 }
 
 func NewYAML() Provider {
-	return Provider{descriptor("yaml", []string{".yaml", ".yml"}, "yaml-projection-v1-"+ScalarProfile), ParseYAML}
+	return Provider{descriptor("yaml", []string{".yaml", ".yml"}, "yaml-projection-v2-"+ScalarProfile), ParseYAML}
 }
 
 func NewJSON() Provider {

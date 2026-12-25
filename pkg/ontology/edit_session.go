@@ -125,6 +125,7 @@ type documentState struct {
 	schema                     *ontoschema.Schema
 	formats                    *noteformat.Runtime
 	allowSelectorRecovery      bool
+	nodesMoved                 bool // content differs from baseContent by more than field and block ID edits
 	snapshot                   *DocumentSnapshot
 	snapshotFor                string
 	captureRefLineage          bool

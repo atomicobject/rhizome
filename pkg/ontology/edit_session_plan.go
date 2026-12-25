@@ -168,12 +168,20 @@ func (s *EditSession) planFile(job fileEditPlanJob, opts planOptions) fileEditPl
 			// so callers can report a safe rebase instead of pretending the file
 			// was unchanged.
 			state.setContent(currentSnapshot.Content)
+			state.nodesMoved = true
 			rebased = true
 		}
 	}
 	if opts.CompareWithDisk {
-		if conflict := fieldChangedConflict(job.baseState, state, job.ops); conflict != nil {
-			result.conflict = conflict
+		for _, op := range job.ops {
+			if err := state.checkSharedBlockID(op, targetRef(op)); err != nil {
+				conflict := conflictFromError(job.notePath, op, err)
+				result.conflict = &conflict
+				break
+			}
+		}
+		if result.conflict == nil {
+			result.conflict = fieldChangedConflict(job.baseState, state, job.ops)
 		}
 	}
 	finish := func() fileEditPlanResult {

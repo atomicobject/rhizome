@@ -70,6 +70,20 @@ func (op reorderCollectionOp) apply(state *documentState) error {
 	if err := validateCollectionPermutation(collection.Items, op.OrderedFragments); err != nil {
 		return fmt.Errorf("%w: collection %s %v", errCollectionDrift, op.Field, err)
 	}
+	if len(collection.Items) > 0 {
+		moving, seen := ByteRange{Start: collection.Items[0].Range.Start, End: collection.Range.End}, map[string]bool{}
+		for _, span := range snapshot.SourceSpans {
+			id := firstNonEmpty(span.BlockID, span.RepeatedBlockID)
+			if id == "" || span.Range.Start < moving.Start || span.Range.Start >= moving.End {
+				continue
+			}
+			if seen[id] {
+				// The first node with an ID owns it, so moving a copy up would silently give it the ID.
+				return fmt.Errorf("%w: block ID ^%s is used more than once in %s, so give each its own before reordering", errUnsupportedTarget, id, op.Field)
+			}
+			seen[id] = true
+		}
+	}
 	if state.baseSnapshot != nil {
 		baseProjection, err := ProjectNodeFromSnapshot(state.baseSnapshot, state.schema, op.ParentRef)
 		if err != nil {

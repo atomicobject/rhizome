@@ -20,16 +20,26 @@ func Parse(notePath, content string) *noteformat.StructureFacts {
 	ordinals := map[noteformat.OwnerKey]int{}
 	keys := map[*SourceSpan]noteformat.OwnerKey{}
 	parents := map[*SourceSpan]*SourceSpan{}
+	// A block ID names one owner: the section that has it, else the first item.
+	// Any other item with it is identified by position, like one without an ID.
 	used := map[string]bool{}
 	for _, span := range spans {
-		key := span.ID
-		if used[key] {
-			key += "~" + strconv.Itoa(span.Range.Start)
+		if span.Shape == Section {
+			used[span.ID] = true
 		}
-		used[key] = true
-		keys[span] = noteformat.OwnerKey(key)
+	}
+	for _, span := range spans {
+		if span.Shape != Section {
+			if used[span.ID] {
+				span.ID = positionalItemID(notePath, span.Range.Start)
+				span.BlockID, span.RepeatedBlockID = "", span.BlockID
+			}
+			used[span.ID] = true
+		}
+		keys[span] = noteformat.OwnerKey(span.ID)
 		for _, child := range span.Children {
 			parents[child] = span
+			child.ParentID = span.ID
 		}
 	}
 	var rootChildren []ByteRange
@@ -49,7 +59,7 @@ func Parse(notePath, content string) *noteformat.StructureFacts {
 		for _, r := range subtractByteRanges(s.ContentRange, childRanges) {
 			o.OwnRanges = append(o.OwnRanges, noteformat.SourceRange{StartByte: r.Start, EndByte: r.End})
 		}
-		md := &noteformat.MarkdownOwnerFact{SourceID: s.ID, HeadingLevel: s.Level, MalformedBlockID: s.MalformedBlockID, ContentRange: exact(s.ContentRange)}
+		md := &noteformat.MarkdownOwnerFact{SourceID: s.ID, HeadingLevel: s.Level, MalformedBlockID: s.MalformedBlockID, RepeatedBlockID: s.RepeatedBlockID, ContentRange: exact(s.ContentRange)}
 		if s.Shape != Section {
 			md.MarkerRange = exact(s.MarkerRange)
 		}

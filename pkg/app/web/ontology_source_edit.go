@@ -88,7 +88,7 @@ func protectedSourceSignature(source string, identityKeys map[string]struct{}) (
 			if section == nil {
 				continue
 			}
-			signature.Sections = append(signature.Sections, string(section.Level)+"\x00"+section.Title+"\x00"+section.BlockID)
+			signature.Sections = append(signature.Sections, string(section.Level)+"\x00"+section.Title+"\x00"+section.BlockID+"\x00"+section.RepeatedBlockID)
 			walk(section.Children)
 		}
 	}
@@ -100,7 +100,7 @@ func protectedSourceSignature(source string, identityKeys map[string]struct{}) (
 				continue
 			}
 			owner := fmt.Sprintf("%s/%d:%s", parent, index, span.Shape)
-			signature.BlockIDs = append(signature.BlockIDs, owner+"\x00"+span.BlockID+"\x00"+span.MalformedBlockID)
+			signature.BlockIDs = append(signature.BlockIDs, owner+"\x00"+span.BlockID+"\x00"+span.MalformedBlockID+"\x00"+span.RepeatedBlockID)
 			walkSourceSpans(span.Children, owner)
 		}
 	}

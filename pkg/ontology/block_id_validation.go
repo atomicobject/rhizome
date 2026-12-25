@@ -17,6 +17,12 @@ type BlockIDValidationIssue struct {
 	Message  string
 }
 
+// authoredBlockID returns the block ID written in a section, whether or not
+// another node owns it.
+func authoredBlockID(node *SectionNode) string {
+	return strings.TrimPrefix(strings.TrimSpace(firstNonEmpty(node.BlockID, node.RepeatedBlockID)), "^")
+}
+
 func ValidateEmbeddedBlockIDs(snapshot *DocumentSnapshot, schema *ontoschema.Schema) []BlockIDValidationIssue {
 	if snapshot == nil || schema == nil {
 		return nil
@@ -33,8 +39,8 @@ func ValidateEmbeddedBlockIDs(snapshot *DocumentSnapshot, schema *ontoschema.Sch
 			if node == nil {
 				continue
 			}
-			if id := strings.TrimSpace(node.BlockID); id != "" {
-				counts[strings.TrimPrefix(id, "^")]++
+			if id := authoredBlockID(node); id != "" {
+				counts[id]++
 			}
 			collect(node.Children)
 		}
@@ -48,7 +54,7 @@ func ValidateEmbeddedBlockIDs(snapshot *DocumentSnapshot, schema *ontoschema.Sch
 				continue
 			}
 			ref := resolver.sectionNodeRef(node)
-			rawBlockID := strings.TrimSpace(strings.TrimPrefix(node.BlockID, "^"))
+			rawBlockID := authoredBlockID(node)
 			malformed := strings.TrimSpace(strings.TrimPrefix(node.MalformedBlockID, "^"))
 			switch ref.Kind {
 			case NodeKindEmbedded:

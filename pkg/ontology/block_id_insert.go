@@ -2,10 +2,9 @@ package ontology
 
 import (
 	"fmt"
+	"strings"
 
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
-
-	"strings"
 )
 
 func EnsureBlockIDInSnapshot(snapshot *DocumentSnapshot, projection *NodeProjection, preferred string) (string, string, error) {
@@ -35,6 +34,9 @@ func EnsureBlockIDInSnapshot(snapshot *DocumentSnapshot, projection *NodeProject
 		return "", "", fmt.Errorf("%w: invalid block ID %q", errUnsupportedTarget, blockID)
 	}
 	blockID = uniqueBlockID(blockID, existingBlockIDs(snapshot), projection)
+	if node.RepeatedBlockID != "" {
+		return replaceRepeatedBlockID(snapshot, projection, ByteRange{Start: node.StartByte, End: sectionOwnEnd(node)}, node.RepeatedBlockID, blockID)
+	}
 	insertAt := sectionOwnEnd(node)
 	if insertAt < 0 || insertAt > len(snapshot.Content) {
 		return "", "", fmt.Errorf("%w: invalid block ID insert offset for %s", errUnsupportedTarget, projection.Ref.String())
@@ -63,6 +65,9 @@ func ensureSourceSpanBlockID(snapshot *DocumentSnapshot, projection *NodeProject
 		return "", "", fmt.Errorf("%w: invalid block ID %q", errUnsupportedTarget, blockID)
 	}
 	blockID = uniqueBlockID(blockID, existingBlockIDs(snapshot), projection)
+	if span.RepeatedBlockID != "" {
+		return replaceRepeatedBlockID(snapshot, projection, span.Range, span.RepeatedBlockID, blockID)
+	}
 	if listItemOpensFence(snapshot.Content, span) {
 		return "", "", fmt.Errorf("%w: %s starts with a code block, so its first line cannot hold a block ID", errUnsupportedTarget, projection.Ref.String())
 	}
@@ -72,6 +77,36 @@ func ensureSourceSpanBlockID(snapshot *DocumentSnapshot, projection *NodeProject
 	}
 	updated := snapshot.Content[:insertAt] + " ^" + blockID + snapshot.Content[insertAt:]
 	return updated, blockID, nil
+}
+
+// replaceRepeatedBlockID gives a copy its own block ID in place of the one that
+// another node owns. The same text can also stand in prose or code, so it keeps
+// only a replacement that the parser reads back as the node's block ID.
+func replaceRepeatedBlockID(snapshot *DocumentSnapshot, projection *NodeProjection, own ByteRange, repeated, blockID string) (string, string, error) {
+	authored := "^" + repeated
+	for from := own.Start; from < own.End; {
+		at := strings.Index(snapshot.Content[from:own.End], authored)
+		if at < 0 {
+			break
+		}
+		from += at + len(authored)
+		updated := replaceRange(snapshot.Content, ByteRange{Start: from - len(authored), End: from}, "^"+blockID)
+		if ok, err := blockIDNamesNodeAt(snapshot.NotePath, updated, blockID, own.Start); err != nil {
+			return "", "", err
+		} else if ok {
+			return updated, blockID, nil
+		}
+	}
+	return "", "", fmt.Errorf("%w: another node in the note already has block ID %s, and it could not be replaced on %s", errUnsupportedTarget, authored, projection.Ref.String())
+}
+
+func blockIDNamesNodeAt(notePath, content, blockID string, start int) (bool, error) {
+	snapshot, err := (&documentState{notePath: notePath, content: content}).documentSnapshot()
+	if err != nil {
+		return false, err
+	}
+	span := snapshot.SourceSpansByID[notePath+"#^"+blockID]
+	return span != nil && span.Range.Start == start, nil
 }
 
 func sourceSpanBlockIDInsertOffset(content string, span *MarkdownSourceSpan) int {

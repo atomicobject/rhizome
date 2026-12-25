@@ -60,6 +60,7 @@ type MarkdownOwnerFact struct {
 	Checkbox                           *CheckboxFact
 	ItemTitle, ItemSummary, ItemDetail *TitleFact
 	MalformedBlockID                   string
+	RepeatedBlockID                    string `json:",omitempty"` // authored, but another owner has it
 	ContentRange                       OptionalSourceRange
 	MarkerRange                        OptionalSourceRange
 }

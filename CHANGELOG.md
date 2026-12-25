@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- One odd line no longer hides other records:
+  - Items or sections that repeat a block ID, as a copied line does, are all listed. Before, only the last item appeared. A link to the ID opens the first section that has it, or else the first item, and making a link to a copy gives the copy its own ID. While IDs repeat, an edit to one of those items, or inside it, is refused if the note changed in the meantime, so it cannot land on the wrong one.
+  - Queries and views read list items with the same text, and empty items, one by one. Before, they failed with "ambiguous source span identity". Editing one of several identical items is still refused, because Rhizome cannot tell which one you mean.
+  - An impossible date in a YAML file, such as `2026-02-30`, empties only that field and is reported as a validation issue. Before, every row of the file disappeared.
+  - Asking the app's server for a file that does not parse answers at once. Before, the request waited a minute and failed.
 - A typed field now shows, sorts and filters by one value in three cases that disagreed. A declared `title` filters, sorts and groups by the title you see, also when it comes from the note's heading. A number field named `score` shows its value instead of nothing. A link field written as a Markdown link, such as `who:: [Ada](ada.md)`, now reaches its note, in the body and in frontmatter. Existing indexes update once on upgrade, without sending text to the embedding provider again. A view also keeps a note's typed links when the note has a nested field, such as one read from `meta.title`. Before, those links stopped opening their record.
 - Four more kinds of note no longer stop the whole vault from indexing:
   - A note with items directly under its title whose IDs come from the note's, such as `## Step one`. Those items now get their IDs, as deeper ones do. When neither the item nor the note has an ID, `rzm validate` reports the missing one.

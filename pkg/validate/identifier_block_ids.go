@@ -70,6 +70,10 @@ func RunIdentifierBlockIDMigration(ctx context.Context, runCtx RunContext, runti
 		if err != nil || prepared == nil {
 			continue
 		}
+		repeated := map[string]bool{}
+		for _, span := range snapshot.SourceSpans {
+			repeated[span.RepeatedBlockID] = span.RepeatedBlockID != ""
+		}
 		var walk func([]*ontology.SectionNode)
 		walk = func(nodes []*ontology.SectionNode) {
 			for _, node := range nodes {
@@ -99,6 +103,12 @@ func RunIdentifierBlockIDMigration(ctx context.Context, runCtx RunContext, runti
 				fieldName := identifierFieldName(projection)
 				hasIdentifierBlockID := projectionHasIdentifierBlockID(projection, fieldName, canonical) || sectionHasIdentifierBlockID(node, fieldName, canonical)
 				if hasIdentifierBlockID && current == "" {
+					walk(node.Children)
+					continue
+				}
+				// Another node has this ID too, so removing it here could remove that
+				// one, and links to it may mean either. duplicate_block_id reports it.
+				if repeated[current] {
 					walk(node.Children)
 					continue
 				}

@@ -393,19 +393,36 @@ func (s *Server) prepareRead(prepare prepareQuery, defs *ontologyDefinitions, li
 	return read, nil
 }
 
-// selectedNotesReady reports whether every selected note either has the rows
-// the query reads or no longer exists.
+// selectedNotesReady reports whether every selected note has the rows the
+// query reads, no longer exists, or does not parse and so gets no rows.
 func (s *Server) selectedNotesReady(ctx context.Context, admitted admittedIndex, query preparedRead, links *paths.SymlinkCache) (semdb.DurableNoteFacts, bool, error) {
 	facts, err := s.exactNoteFactsFromStore(ctx, admitted.store, query.notePaths, links)
 	if err != nil {
 		return facts, false, fmt.Errorf("%w: load exact note facts: %v", errIndexInitializing, err)
 	}
+	var pending []string
 	for _, notePath := range query.notePaths {
 		if _, available := facts.MetadataRows[notePath]; available {
 			continue
 		}
-		if !s.runtime.IndexReady() || !s.exactNoteSourceMissing(notePath) {
+		if !s.runtime.IndexReady() {
 			return facts, false, nil
+		}
+		if !s.exactNoteSourceMissing(notePath) {
+			pending = append(pending, notePath)
+		}
+	}
+	var fatal map[string]bool
+	if len(pending) > 0 {
+		if fatal, err = s.noteMetadata.SettledFatalPaths(ctx, admitted.store, pending, func(notePath string) (string, error) {
+			return s.defaultOntologyNoteReader().GetContents(s.vaultDef(), notePath)
+		}); err != nil {
+			return facts, false, fmt.Errorf("%w: load unreadable notes: %v", errIndexInitializing, err)
+		}
+		for _, notePath := range pending {
+			if !fatal[notePath] {
+				return facts, false, nil
+			}
 		}
 	}
 	if query.raw {
@@ -416,7 +433,7 @@ func (s *Server) selectedNotesReady(ctx context.Context, admitted admittedIndex,
 		return facts, false, fmt.Errorf("%w: load selected nodes: %v", errIndexInitializing, err)
 	}
 	for _, notePath := range query.notePaths {
-		if !catalogPaths[notePath] && !s.exactNoteSourceMissing(notePath) {
+		if !catalogPaths[notePath] && !fatal[notePath] && !s.exactNoteSourceMissing(notePath) {
 			return facts, false, nil
 		}
 	}

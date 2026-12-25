@@ -34,6 +34,7 @@ type SourceSpan struct {
 	Children         []*SourceSpan
 	BlockID          string
 	MalformedBlockID string
+	RepeatedBlockID  string
 	MarkerRange      ByteRange
 	Markers          []MarkerSpan
 	Checkbox         *CheckboxState
@@ -139,6 +140,7 @@ func sectionSourceSpans(nodes []*sectionparse.Node) []*SourceSpan {
 				Title:            section.Title,
 				BlockID:          section.BlockID,
 				MalformedBlockID: section.MalformedBlockID,
+				RepeatedBlockID:  section.RepeatedBlockID,
 				Range:            ByteRange{Start: section.StartByte, End: section.EndByte},
 				ContentRange:     ByteRange{Start: section.StartByte, End: section.EndByte},
 				Content:          section.Content,

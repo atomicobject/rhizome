@@ -19,7 +19,7 @@ func markdownSnapshotFromStructure(path, content string, modTime time.Time, fact
 		m := o.Markdown
 		r := ByteRange{o.Range.Range.StartByte, o.Range.Range.EndByte}
 		cr := ByteRange{m.ContentRange.Range.StartByte, m.ContentRange.Range.EndByte}
-		span := &MarkdownSourceSpan{ID: m.SourceID, NotePath: path, Shape: ontoschema.EmbeddedSourceShape(o.Shape), Title: o.Title.Value, Range: r, ContentRange: cr, Content: content[r.Start:r.End], MalformedBlockID: m.MalformedBlockID}
+		span := &MarkdownSourceSpan{ID: m.SourceID, NotePath: path, Shape: ontoschema.EmbeddedSourceShape(o.Shape), Title: o.Title.Value, Range: r, ContentRange: cr, Content: content[r.Start:r.End], MalformedBlockID: m.MalformedBlockID, RepeatedBlockID: m.RepeatedBlockID}
 		if o.Parent != facts.Root {
 			if parent := spans[o.Parent]; parent != nil {
 				span.ParentID = parent.ID
@@ -48,7 +48,7 @@ func markdownSnapshotFromStructure(path, content string, modTime time.Time, fact
 		spans[o.Key] = span
 		snapshot.SourceSpansByID[span.ID] = span
 		if o.Shape == noteformat.OwnerSection {
-			section := &SectionNode{ID: span.ID, NotePath: path, Title: span.Title, Level: headingLevel(m.HeadingLevel), BlockID: span.BlockID, MalformedBlockID: span.MalformedBlockID, StartByte: r.Start, EndByte: r.End, Content: span.Content}
+			section := &SectionNode{ID: span.ID, NotePath: path, Title: span.Title, Level: headingLevel(m.HeadingLevel), BlockID: span.BlockID, MalformedBlockID: span.MalformedBlockID, RepeatedBlockID: span.RepeatedBlockID, StartByte: r.Start, EndByte: r.End, Content: span.Content}
 			sections[o.Key] = section
 			snapshot.SectionsByID[section.ID] = section
 		}

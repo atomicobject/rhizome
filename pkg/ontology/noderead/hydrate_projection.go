@@ -97,7 +97,7 @@ func (s *Scope) embeddedRecordsFromProjectionNoOverlay(ctx context.Context, refs
 			continue
 		}
 		for _, p := range pending {
-			projection, err := prepared.Project(p.original)
+			projection, err := prepared.ProjectForRead(p.original)
 			if canceled := readCancellation(ctx, err); canceled != nil {
 				return nil, canceled
 			}

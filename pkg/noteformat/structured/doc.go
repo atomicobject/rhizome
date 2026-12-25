@@ -8,8 +8,10 @@
 // only when conversion through SafeLoader's binary64 domain preserves decimal
 // value. Sexagesimal, nonfinite, overflowing, underflowing, and lossy numbers are
 // rejected. Dates and offset timestamps retain calendar and offset evidence;
-// timezone-free, invalid, noncivil-offset, and sub-microsecond timestamps are
-// rejected. Quoted and block scalars remain strings. Lexeme contains the parser's
+// timezone-free, noncivil-offset, and sub-microsecond timestamps are rejected.
+// A date or timestamp that names no real moment, such as 2026-02-30, is a string:
+// SafeLoader fails on it, but one bad value must not hide the rest of the file.
+// Quoted and block scalars remain strings. Lexeme contains the parser's
 // decoded scalar spelling, not the original quoted bytes; use the source for raw
 // syntax. Position claims starts only, with no inferred end ranges.
 //

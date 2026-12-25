@@ -93,8 +93,10 @@ func (s *Scope) embeddedRecordsFromCatalog(ctx context.Context, refs []ontology.
 		}
 		byStructural := make(map[string]readmodel.NodeRow, len(byPath))
 		ambiguous := make(map[string]bool)
+		exact := make(map[string]readmodel.NodeRow, len(byPath))
 		for _, row := range byPath {
 			rowRef := nodeRefFromCatalogRow(row)
+			exact[rowRef.NodeID+"\x00"+rowRef.Structural] = row
 			keys := map[string]bool{}
 			for _, fingerprint := range []string{rowRef.Structural, row.RelocationFingerprint} {
 				if fingerprint == "" {
@@ -117,6 +119,11 @@ func (s *Scope) embeddedRecordsFromCatalog(ctx context.Context, refs []ontology.
 		for _, ref := range positionalRefs {
 			key := positionalCatalogKey(ref)
 			if ambiguous[key] {
+				// Equal items differ only by position. Read the one this ref names.
+				if row, ok := exact[strings.TrimSpace(ref.NodeID)+"\x00"+strings.TrimSpace(ref.Structural)]; ok {
+					rows[RefIdentityKey(ref)] = row
+					continue
+				}
 				return nil, nil, fmt.Errorf("%w: structural fingerprint matches multiple unanchored items in %s", ontology.ErrAmbiguousSourceSpanIdentity, ref.NotePath)
 			}
 			if row, ok := byStructural[key]; ok {

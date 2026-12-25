@@ -70,25 +70,59 @@ func TestScopeHydrateUsesCatalogForCurrentPositionalIdentity(t *testing.T) {
 	require.Zero(t, scope.Diagnostics().ProjectionFallbacks)
 }
 
-func TestScopeHydrateRejectsDuplicateUnanchoredContentIdentity(t *testing.T) {
+func TestScopeHydrateReadsListedDuplicateUnanchoredContent(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	vaultDef, store, schema := buildFixture(t, sourceSpanIdentitySchema, "# Product\n\n## Acceptance Criteria\n\n- First item\n- Target item\n")
 	initial := NewService(vaultDef, &obsidian.Note{}, store, schema).NewScope(ScopeOptions{})
 	items, err := initial.TypeInstances(ctx, TypeInstancesRequest{TypeName: "AcceptanceCriterion"})
 	require.NoError(t, err)
-	targetRef := items.Items[1].Ref
+	movedRef := items.Items[1].Ref
 
-	writeFixtureNote(t, vaultDef.Path, "specs/product.md", "# Product\n\n## Acceptance Criteria\n\n- First item\n- Target item\n- Target item\n")
+	writeFixtureNote(t, vaultDef.Path, "specs/product.md", "# Product\n\n## Acceptance Criteria\n\n- New item\n- First item\n- Target item\n- Target item\n")
 	runtime, err := ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vaultDef, &obsidian.Note{}, store)
 	require.NoError(t, err)
 
-	scope := NewService(vaultDef, &obsidian.Note{}, store, runtime.Schema).NewScope(ScopeOptions{})
-	listed, listErr := scope.TypeInstances(ctx, TypeInstancesRequest{TypeName: "AcceptanceCriterion"})
-	require.NoError(t, listErr)
-	require.Len(t, listed.Items, 3)
-	_, err = scope.Hydrate(ctx, []ontology.NodeRef{targetRef}, HydrateOptions{Profile: HydrateSummary})
-	require.ErrorIs(t, err, ontology.ErrAmbiguousSourceSpanIdentity)
+	for _, profile := range []HydrateProfile{HydrateSummary, HydrateContent} {
+		scope := NewService(vaultDef, &obsidian.Note{}, store, runtime.Schema).NewScope(ScopeOptions{})
+		listed, listErr := scope.TypeInstances(ctx, TypeInstancesRequest{TypeName: "AcceptanceCriterion"})
+		require.NoError(t, listErr)
+		require.Len(t, listed.Items, 4)
+		for _, item := range listed.Items {
+			records, hydrateErr := scope.Hydrate(ctx, []ontology.NodeRef{item.Ref}, HydrateOptions{Profile: profile})
+			require.NoError(t, hydrateErr)
+			require.Len(t, records, 1)
+			require.Equal(t, item.Ref.NodeID, records[0].Ref.NodeID)
+
+			unnamed := item.Ref
+			unnamed.Fragment = ""
+			fresh := NewService(vaultDef, &obsidian.Note{}, store, runtime.Schema).NewScope(ScopeOptions{})
+			records, hydrateErr = fresh.Hydrate(ctx, []ontology.NodeRef{unnamed}, HydrateOptions{Profile: profile})
+			require.NoError(t, hydrateErr)
+			require.Len(t, records, 1)
+		}
+		_, err = scope.Hydrate(ctx, []ontology.NodeRef{movedRef}, HydrateOptions{Profile: profile})
+		require.ErrorIs(t, err, ontology.ErrAmbiguousSourceSpanIdentity, "a ref whose item moved cannot pick between equal items")
+	}
+}
+
+// Both profiles read by place and content, so a cached read cannot differ.
+func TestScopeHydrateReadsDuplicateAtItsPlace(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	vaultDef, store, schema := buildFixture(t, sourceSpanIdentitySchema, "# Product\n\n## Acceptance Criteria\n\n- Target item\n")
+	items, err := NewService(vaultDef, &obsidian.Note{}, store, schema).NewScope(ScopeOptions{}).TypeInstances(ctx, TypeInstancesRequest{TypeName: "AcceptanceCriterion"})
+	require.NoError(t, err)
+	writeFixtureNote(t, vaultDef.Path, "specs/product.md", "# Product\n\n## Acceptance Criteria\n\n- Target   item\n- Target item\n")
+	runtime, err := ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vaultDef, &obsidian.Note{}, store)
+	require.NoError(t, err)
+	for _, profile := range []HydrateProfile{HydrateSummary, HydrateContent} {
+		scope := NewService(vaultDef, &obsidian.Note{}, store, runtime.Schema).NewScope(ScopeOptions{})
+		records, err := scope.Hydrate(ctx, []ontology.NodeRef{items.Items[0].Ref}, HydrateOptions{Profile: profile})
+		require.NoError(t, err, profile)
+		require.Len(t, records, 1)
+		require.Equal(t, items.Items[0].Ref.NodeID, records[0].Ref.NodeID)
+	}
 }
 
 func TestScopeReadOverlayTypeInstancesListsDuplicateUnanchoredContent(t *testing.T) {

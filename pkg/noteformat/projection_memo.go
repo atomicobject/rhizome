@@ -69,7 +69,7 @@ func estimateProjectionBytes(key string, projection Projection) int {
 				size += 64 + len(o.DisplayTitle.Value)
 			}
 			if o.Markdown != nil {
-				size += 192 + len(o.Markdown.SourceID) + len(o.Markdown.MalformedBlockID)
+				size += 192 + len(o.Markdown.SourceID) + len(o.Markdown.MalformedBlockID) + len(o.Markdown.RepeatedBlockID)
 				for j := range o.Markdown.Markers {
 					size += 64 + len(o.Markdown.Markers[j].Value)
 				}

@@ -111,6 +111,31 @@ func (i Indexer) UsableNoteMetadataRowsByPaths(ctx context.Context, store Store,
 	return rows, nil
 }
 
+// SettledFatalPaths returns the notes whose current source the active provider
+// could not parse. Nothing more will be published for them until they change,
+// so a reader must not wait for their facts. A note that changed since the
+// failure is not settled: read returns the source on disk to check that.
+func (i Indexer) SettledFatalPaths(ctx context.Context, store Store, rawPaths []string, read func(path string) (string, error)) (map[string]bool, error) {
+	runtime, err := i.runtime()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := store.DurableNoteMetadataRowsByPaths(ctx, dedupeStrings(rawPaths))
+	if err != nil {
+		return nil, err
+	}
+	fatal := map[string]bool{}
+	for path, row := range rows {
+		if !settledFatalProjection(runtime, row) {
+			continue
+		}
+		if content, err := read(path); err == nil && contentHash(content) == row.ContentHash {
+			fatal[path] = true
+		}
+	}
+	return fatal, nil
+}
+
 // UsableNoteFactsByPaths returns one atomic durable fact snapshot after
 // removing rows whose format-provider projection is no longer current. The
 // store must provide the atomic snapshot capability; separate reads would mix

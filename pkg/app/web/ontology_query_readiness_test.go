@@ -89,6 +89,34 @@ func TestPublicGraphQLWaitsForPendingSchemaPublication(t *testing.T) {
 	}
 }
 
+func TestPublicGraphQLAnswersForUnreadableNote(t *testing.T) {
+	const notePath = "specs/100-demo/broken.yaml"
+	srv, fixture := newGraphQLReadCacheServer(t)
+	vault := obsidian.VaultDefinition{Root: fixture.root, Includes: []string{"**/*.md", "**/*.yaml"}}
+	srv.cfg.VaultDef = vault
+	write := func(content string) {
+		require.NoError(t, os.WriteFile(filepath.Join(fixture.root, notePath), []byte(content), 0o644))
+	}
+	publish := func() error {
+		_, err := ontologytest.Publish(t.Context(), testkit.NoteMetadataIndexer(t), vault, &obsidian.Note{}, fixture.intelStore)
+		return err
+	}
+	query := map[string]any{"query": `{ note(path: "` + notePath + `") { path } }`}
+	write("rows: [\n")
+	require.NoError(t, publish())
+	reply := postGraphQL(t, srv, query)
+	require.Equal(t, http.StatusOK, reply.status, string(reply.body))
+	require.Contains(t, string(reply.body), `"note":null`)
+
+	write("rows: [1, 2]\n")
+	published := make(chan error, 1)
+	time.AfterFunc(2*exactNoteAvailabilityPollInterval, func() { published <- publish() })
+	reply = postGraphQL(t, srv, query)
+	require.NoError(t, <-published)
+	require.Equal(t, http.StatusOK, reply.status, string(reply.body))
+	require.Contains(t, string(reply.body), notePath, "a repaired file waits for its publication")
+}
+
 func TestPublicGraphQLServesIndexAcrossLabelEdit(t *testing.T) {
 	srv, fixture := newGraphQLReadCacheServer(t)
 	query := map[string]any{"query": `{ plan(first: 2) { path } }`}

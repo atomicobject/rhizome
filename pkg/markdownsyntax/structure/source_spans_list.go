@@ -128,6 +128,10 @@ func listMarkerEnd(line string, pos int) (int, bool) {
 	}
 }
 
+func positionalItemID(notePath string, start int) string {
+	return fmt.Sprintf("%s#item-%d", notePath, start)
+}
+
 func markdownSourceSpanFromRaw(notePath, content string, item rawMarkdownItem) *SourceSpan {
 	shape := ListItem
 	if item.checkbox != nil {
@@ -139,7 +143,7 @@ func markdownSourceSpanFromRaw(notePath, content string, item rawMarkdownItem) *
 	}
 	sourceContent := sectionparse.SubstringBytes(content, item.startByte, item.sourceEndByte)
 	itemContent := strings.TrimSpace(sectionparse.SubstringBytes(content, contentRange.Start, contentRange.End))
-	id := fmt.Sprintf("%s#item-%d", notePath, item.startByte)
+	id := positionalItemID(notePath, item.startByte)
 	if item.blockID != "" {
 		id = fmt.Sprintf("%s#^%s", notePath, item.blockID)
 	}

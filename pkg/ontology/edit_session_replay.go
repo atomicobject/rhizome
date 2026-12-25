@@ -35,8 +35,14 @@ func applyEditOps(state *documentState, ops []editOp) *editApplyError {
 		if state.captureRefLineage {
 			beforeStructural = documentStructuralCounts(state)
 		}
+		if err := state.checkSharedBlockID(ops[i], targetRef(ops[i])); err != nil {
+			return &editApplyError{op: ops[i], err: err}
+		}
 		if err := ops[i].apply(state); err != nil {
 			return &editApplyError{op: ops[i], err: err}
+		}
+		if !keepsNodesInPlace(ops[i]) {
+			state.nodesMoved = true
 		}
 		if state.captureRefLineage {
 			state.recordStructuralInvalidations(beforeStructural, documentStructuralCounts(state), ops[i])
@@ -62,6 +68,11 @@ func applySetFieldOps(state *documentState, ops []editOp) *editApplyError {
 			return &editApplyError{op: failed, err: applyErr}
 		}
 		return nil
+	}
+	for _, op := range ops {
+		if err := state.checkSharedBlockID(op, targetRef(op)); err != nil {
+			return &editApplyError{op: op, err: err}
+		}
 	}
 	if len(ops) == 1 && !state.captureRefLineage {
 		if err := ops[0].apply(state); err != nil {
@@ -96,6 +107,9 @@ func applySetFieldOps(state *documentState, ops []editOp) *editApplyError {
 			return &editApplyError{op: rawOp, err: projectionErr}
 		}
 		before := projection.Ref
+		if err := state.checkSharedBlockID(original, effective.Ref); err != nil {
+			return &editApplyError{op: rawOp, err: err}
+		}
 		if err := effective.apply(state); err != nil {
 			return &editApplyError{op: rawOp, err: err}
 		}

@@ -16,10 +16,13 @@ type SectionNode struct {
 	Level            ontoschema.SectionLevel
 	BlockID          string
 	MalformedBlockID string
-	StartByte        int
-	EndByte          int
-	Content          string
-	Children         []*SectionNode
+	// RepeatedBlockID is the authored block ID when another node in the note
+	// owns it. This node then has no BlockID and keeps a positional ID.
+	RepeatedBlockID string `json:",omitempty"`
+	StartByte       int
+	EndByte         int
+	Content         string
+	Children        []*SectionNode
 }
 
 // CanonicalSectionID returns the source identity for an unanchored Markdown
@@ -46,6 +49,7 @@ func convertParsedSections(nodes []*sectionparse.Node) []*SectionNode {
 			Level:            headingLevel(parsed.Level),
 			BlockID:          parsed.BlockID,
 			MalformedBlockID: parsed.MalformedBlockID,
+			RepeatedBlockID:  parsed.RepeatedBlockID,
 			StartByte:        parsed.StartByte,
 			EndByte:          parsed.EndByte,
 			Content:          parsed.Content,

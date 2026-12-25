@@ -49,7 +49,7 @@ func (s *Scope) Projections(ctx context.Context, refs []ontology.NodeRef) ([]*on
 			normRef := NormalizeRef(ref)
 			if prepared, ok := localPrepared[normRef.NotePath]; ok {
 				if prepared != nil {
-					projection, err := prepared.Project(normRef)
+					projection, err := prepared.ProjectForRead(normRef)
 					if err != nil {
 						return nil, err
 					}

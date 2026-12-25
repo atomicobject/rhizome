@@ -30,6 +30,7 @@ type MarkdownSourceSpan struct {
 	Children         []*MarkdownSourceSpan
 	BlockID          string
 	MalformedBlockID string
+	RepeatedBlockID  string `json:",omitempty"`
 	MarkerRange      ByteRange
 	Markers          []MarkerSpan
 	Checkbox         *CheckboxState
