@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -71,6 +73,9 @@ func Load(root string) ([]Descriptor, error) {
 			decoder := yaml.NewDecoder(bytes.NewReader(data))
 			decoder.KnownFields(true)
 			err = decoder.Decode(&d)
+			if errors.Is(err, io.EOF) {
+				err = nil // validate says what an empty file lacks
+			}
 		}
 		if err == nil {
 			err = d.validate()

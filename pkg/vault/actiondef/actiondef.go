@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math"
 	"os"
@@ -113,7 +114,8 @@ func Parse(rel string, data []byte) (Action, []string) {
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
-	if err := dec.Decode(&raw); err != nil {
+	// An empty file goes on to the checks below, which say what it lacks.
+	if err := dec.Decode(&raw); err != nil && !errors.Is(err, io.EOF) {
 		return a, []string{"cannot parse: " + err.Error()}
 	}
 	var problems []string

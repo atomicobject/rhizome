@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -144,7 +145,8 @@ func ParseDefinition(filePath string, data []byte) (Definition, error) {
 	var def Definition
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
-	if err := dec.Decode(&def); err != nil {
+	// An empty file goes on to the checks below, which say what it lacks.
+	if err := dec.Decode(&def); err != nil && !errors.Is(err, io.EOF) {
 		if schedErr := (*ScheduleError)(nil); errors.As(err, &schedErr) {
 			return Definition{}, schedErr
 		}

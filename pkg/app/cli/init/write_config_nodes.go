@@ -11,11 +11,7 @@ func loadConfigNode(path string) (*yaml.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	var node yaml.Node
-	if err := yaml.Unmarshal(data, &node); err != nil {
-		return nil, err
-	}
-	return &node, nil
+	return repoconfig.ParseYAMLDocument(data)
 }
 
 func ensureConfigNode() *yaml.Node {

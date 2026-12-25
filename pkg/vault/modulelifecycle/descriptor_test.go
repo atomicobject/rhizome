@@ -114,3 +114,14 @@ func TestLoadReadsBoundedRepairAndEngineDeclarations(t *testing.T) {
 	long := "repairPrompt: " + strings.Repeat("x", MaxRepairPrompt+1) + "\n"
 	require.Contains(t, write(t, long).Problem, "repairPrompt")
 }
+
+func TestEmptyLifecycleFileNamesWhatItLacks(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".rhizome/modules/demo")
+	require.NoError(t, os.MkdirAll(dir, 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "lifecycle.yml"), []byte("# later\n"), 0644))
+	descriptors, err := Load(root)
+	require.NoError(t, err)
+	require.Len(t, descriptors, 1)
+	require.Contains(t, descriptors[0].Problem, "lifecycle.yml: title and 1 to 32 input paths are required")
+}
