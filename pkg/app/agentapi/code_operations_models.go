@@ -47,7 +47,7 @@ func codeGenerateDescriptor() ToolDescriptor {
 	d := agentCLI(agentCapability(descriptor("generate", "generate", SurfaceAgentAPI|SurfaceAgentCLI|SurfaceCapabilities, MutationNever, mcpapi.GenerateTool), 30), 34, AgentCLICategoryAnalysis)
 	d.CodeAccess = CodeIndependent
 	number := codeSchema{"type": "number"}
-	c := contract("Run one tool-free, sessionless model call through the user's Claude Code or Codex CLI.",
+	c := contract("Ask a separate model to judge or synthesize supplied evidence in one sessionless Claude Code or Codex CLI call.",
 		input(map[string]codeSchema{"provider": enumeration("claude", "codex"), "model": str(), "effort": str(), "prompt": str(), "schema": unknownObject()}, "prompt"),
 		object([]string{"provider", "output", "usage", "toolPolicy"}, map[string]codeSchema{
 			"provider": str(), "output": unknownValue(), "model": str(), "toolPolicy": enumeration("none", "sandboxed"),

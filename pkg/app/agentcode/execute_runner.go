@@ -43,6 +43,8 @@ function errorRecord(error, fallback) {
 }
 let unhandledError;
 process.on("unhandledRejection", error => { unhandledError ??= errorRecord(error, "unhandled_rejection"); });
+
+` + executeRunnerEvidence + `
 async function emit(value) {
   if (runtimeDenial) {
     // Spill summaries preview the last diagnostics. Keep the denial there even after noisy scripts.
@@ -54,9 +56,14 @@ async function emit(value) {
     }
     diagnostics.push(runtimeDenial);
   }
+  const outcomeEvidence = exportOutcomeEvidence();
   let output;
-  try { output = JSON.stringify({ executionResult: { ...value, diagnostics } }) + "\n"; }
-  catch { output = '{"executionResult":{"ok":false,"result":null,"error":{"code":"execution_result_encoding_failed","message":"could not encode execution result"}}}\n'; }
+  try { output = JSON.stringify({ executionResult: { ...value, diagnostics, ...(outcomeEvidence ? { outcomeEvidence } : {}) } }) + "\n"; }
+  catch {
+    // Discard the non-serializable user error, keeping observed outcomes.
+    const error = {code:"execution_result_encoding_failed", message:"could not encode execution result"};
+    output = JSON.stringify({executionResult:{ok:false,result:null,error,diagnostics,outcomeEvidence}}) + "\n";
+  }
   await new Promise((resolve, reject) => originalWrite(output, error => error ? reject(error) : resolve()));
   process.exit(0);
 }
@@ -85,6 +92,7 @@ try {
     process.stdin.on("data", readConfig);
     process.stdin.once("end", () => reject(new Error("execution input ended before configuration")));
   });
+  writeRules = Array.isArray(config.writeRules) ? config.writeRules : [];
   const moduleURL = "data:text/javascript;base64," + Buffer.from(config.module, "utf8").toString("base64");
   sdk = await import(moduleURL);
   const pendingCalls = new Set(), unobservedFailures = new Map();
@@ -100,7 +108,17 @@ try {
         return Promise.reject(error);
       }
       const activeClient = client ??= sdk.createManagedClient({ sessionId: config.sessionId }, connection);
-      const promise = activeClient[method](...args);
+      const writeMode = classifyWriteCall(operation, args[0]);
+      const promise = activeClient[method](...args).then(outcome => {
+        recordOutcomeEvidence(operation, writeMode, outcome);
+        const flushed = flushReadCheckpoint();
+        return flushed ? flushed.then(() => outcome) : outcome;
+      }, error => {
+        recordRejectionEvidence(operation, writeMode, error);
+        const flushed = flushReadCheckpoint();
+        if (flushed) return flushed.then(() => { throw error; });
+        throw error;
+      });
       const record = { order: nextCallOrder++, observed: false };
       const observe = () => { record.observed = true; unobservedFailures.delete(record.order); };
       const tracked = Object.freeze({
@@ -111,9 +129,6 @@ try {
       pendingCalls.add(record);
       record.wait = promise.then(outcome => {
         pendingCalls.delete(record);
-        if (outcome?.ok === false && outcome.diagnostic?.code === "runtime_access_denied") {
-          runtimeDenial ??= diagnosticPrefix("runtime_access_denied: " + outcome.diagnostic.message, diagnosticLimit);
-        }
         if (!record.observed && outcome && outcome.ok === false) {
           unobservedFailures.set(record.order, { code: "unawaited_operation_failed", message: "an unawaited Rhizome operation returned a failed outcome", details: { outcome, mayHaveExecuted: true } });
         }

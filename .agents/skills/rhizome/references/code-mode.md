@@ -11,11 +11,11 @@ Use the direct CLI for one lookup. For a multi-step question, write one inline `
 - **Independent sources.** Ask the host for independent authorized reads in the same turn. Keep connector access with the host. Within code mode, use `Promise.allSettled` for independent bounded calls when one failure should leave the other usable. Inspect both rejections and fulfilled `ok: false` results. A file batch beats a promise per file.
 - **Fixed contract.** Reuse a suitable recipe, audit, audience filter or validated writer. See `references/skill-scripts.md`. Keep question-specific selection inline.
 
-Top-level `await` and `return` work in the ESM runner. Use dynamic `await import("node:fs")`, never `require()`. The body can also come from `--code '<body>'` or stdin. The CLI prints `{ ok, result }` for a small success. Node.js must be on PATH. No client generation is required.
+Top-level `await` and `return` work in the ESM runner. Use dynamic `await import("node:fs")`, never `require()`. The body can also come from `--code '<body>'` or stdin. The CLI prints `{ ok, result }` for a small success. When returning many flat rows with identical keys, use `rzm agent code execute --table`. If it saves space, the CLI prints `{format:"table", columns, rows}` under `result`. Read cells in column order. This leaves the JavaScript values unchanged. Keep warnings and coverage even when that means returning a richer object. Check `diagnostics` for `outcome_evidence` even after a successful script. It summarizes observed failures, partial pages, omissions and writes. A later page can close an earlier gap. Verify uncertain writes before retrying. Node.js must be on PATH. No client generation is required.
 
 ## Get the first useful result
 
-For 1–2 stateless read-only lookups, run `rzm agent code execute <<'JS'` directly with no `--session-id`. Start or reuse one session with `rzm agent start --intent "<task>"` only for multi-turn workflows or when reusing session context and cross-call dedupe. A workflow-provided recipe ID is ready to run: call `rzm.queryRecipe({ op: "run", id: "<id>", inputs: { <k>: "<v>" } })` directly (omit `inputs` when the recipe takes none; note plural `inputs`, unlike CLI `--input`). Otherwise list recipes once and select a matching question. Discover a type's query-schema fragment only when no recipe fits; it includes that type's roots and filter/sort arguments. Expand a referenced type only when the query needs it. For a global helper missing from the selected fragment, filter full-schema discovery inside JavaScript.
+For 1–2 stateless read-only lookups, run `rzm agent code execute <<'JS'` directly with no `--session-id`. Start or reuse one session with `rzm agent start --intent "<task>"` only for multi-turn workflows or when reusing session context and cross-call dedupe. A workflow-provided recipe ID is ready to run: call `rzm.queryRecipe({ op: "run", id: "<id>", inputs: { <k>: "<v>" } })` directly (omit `inputs` when the recipe takes none; note plural `inputs`, unlike CLI `--input`). Skip discovery for a known query. Otherwise use a matching recipe or inspect just the relevant part of the graph below.
 
 Use the inputs and result paths already supplied by the domain skill. For a known recipe, check `q.ok` and `q.payload.result.errors` before selecting from `q.payload.result.data`. For `rzm.ontologyQuery({ query, variables })` the data and errors are directly under `payload`. If a contract is missing, describe unfamiliar inputs together in one `code describe` call. Look up identity only when the question selects a configured person. Batch refs or files and return selected evidence with warnings and pagination state.
 
@@ -33,7 +33,32 @@ Keep a small selected record whole when sampling would cost another turn. For a 
 
 ## Query structured records with GraphQL
 
-Choose the read by the answer you need. Check the live schema for supported fields and selectors.
+**Explore an unfamiliar graph.** Use `rzm agent ontology-query-schema --map --about "release"` or `await rzm.ontologyQuerySchema({map:true, about:"release"})`. Drop the term for an overview or use `type` for an exact match. Use `payload.map.types[].example` from a preview or selected type. Adapt it to the local fields. Schema links describe possibilities. For a filterable key, run `lookup` with `variables: {key: "…"}` and require one match. Use its canonical ref, or nest the neighborhood on the root in that query. A neighborhood covers indexed edges only. The map groups links by which type declares the field. For a neighborhood use the row’s `direction` when present, even if it differs from the group. Read `typedOnly` links through the declared fields.
+
+Given a canonical `ref`, ask about both directions only when a new link could change your answer. Count edges on this page, including repeats. If truncated, narrow by direction, relation or type before claiming absence. A sample identifies one neighbor. Inspect the edge provenance before treating a nonstructural backlink as authored. Use typed fields to follow a known link directly.
+
+```graphql
+query Explore($ref: String!) {
+  node(ref: $ref) {
+    neighborhood(direction: BOTH, first: 200) {
+      truncated
+      groups { direction relation targetType structural count sample { ref } }
+    }
+  }
+}
+```
+
+**Explain an expensive read.** Pass a live type name as `type`, then match the intended filters and selected fields. This reports the planner's choices. Residual filters may require examining candidates after the indexed lookup. Use sibling roots to ask independent questions, nest dependent edges and batch selected details. Skip the plan for a familiar lookup.
+
+```graphql
+query Explain($type: String!) {
+  ontology {
+    queryPlan(type: $type, select: ["title"]) {
+      execution projection pushedFilters residualFilters warnings { code }
+    }
+  }
+}
+```
 
 | Question | Start with |
 | --- | --- |
@@ -72,6 +97,38 @@ return result.ok ? result.payload : result;
 
 Query fields shared by all results on their interface root. Select fields specific to a concrete type inside `... on ConcreteType { ... }`; `__typename` identifies the concrete note, section, or code type. Use types and fields discovered in the current vault. Preserve GraphQL `errors` and `extensions.typedRoots` with the selected data, and continue pagination when the question needs the complete set. Reuse the fragments for later queries while their schema remains current. When native `@neighbors` edges cover only a subset of authored references, `workspace { fields { name links { value resolved ref { ref } } } }` returns authored field links with their resolution status. Use it when the extra projection is needed.
 
+## Revisit a team's working conclusion
+
+Start with the decision and the records it relies on. Identify what would change the recommendation. The original author could not have named a relationship introduced later. For a team read with permission to see the whole selection, this inline example takes canonical refs in `input.refs`. It follows authored structural edges once, then checks the far ends for other incoming evidence. Adapt the direction and fields to the question. Use the approved scoped reader throughout for restricted audiences.
+
+```js
+const seeds = [...new Set(input.refs)]
+if (!seeds.length || seeds.length > 20) throw Error('Choose 1–20 starting records')
+async function read(refs, selection) {
+  const q = await rzm.ontologyQuery({
+    query: 'query($refs:[String!]!){nodes(refs:$refs,first:40){items{requestedRef error{code} node{__typename ' + selection + '}}}}',
+    variables: {refs},
+  })
+  if (!q.ok || q.payload.errors?.length) throw Error('Inspect the failed graph read')
+  return {items:q.payload.data.nodes.items, warnings:q.payload.extensions?.warnings}
+}
+const start = await read(seeds, 'neighborhood(direction:BOTH,first:20){truncated edges{structural direction relation target{ref}}}')
+const known = new Set(seeds)
+const linked = new Set()
+for (const row of start.items) {
+  for (const e of row.node?.neighborhood.edges ?? []) {
+    if (e.structural && !known.has(e.target.ref)) linked.add(e.target.ref)
+  }
+}
+const refs = [...linked].slice(0, 40)
+const incoming = refs.length ? await read(refs, 'neighborhood(direction:INBOUND,first:40){truncated groups{structural relation targetType count sample{ref}}}') : undefined
+return {start, incoming, skipped:linked.size - refs.length}
+```
+
+Keep the branch names and gaps. A sample is a lead. Resolve the new evidence, including who said it and when, before revising the conclusion. Use `edge` if the indexed relation has a different name from its field. For `typedOnly` inspect the source type's forward field or filter. An empty reverse field can miss the link.
+
+If an update is authorized, use the [authoring sequence](structured-markdown.md). Preserve the original decision, record what changed and why, link the evidence and affected work, and distinguish a proposal from an agreement. Keep private advice out of shared records. A future reader should be able to rerun the decisive selection with a different assumption. Save a parameterized query or small calculation when it earns reuse. Re-read the changed record and check the link from the other end. A stale reference, unresolved ID or cut page is a reason to qualify the conclusion.
+
 ## Runtime access and sandbox recovery
 
 Code mode inherits the calling shell's permissions. A child agent or another provider can run under a different sandbox. When delegating after a denial, tell the worker which operation failed and which local access it needs. Select an authorized host mode that grants that access. A parent grant may cover only one command. Keep the worker's task and write scope unchanged.
@@ -97,7 +154,7 @@ if (!path) throw new Error('Pass --input \'{"path": "<note path>"}\'');
 
 ## Discover operations
 
-`rzm agent start` lists every operation with its `method` name (for example `file_context` is `rzm.fileContext`). Describe accepts either the catalog name or that exact method name. Fetch unfamiliar input contracts together when you need arguments:
+Use `rzm agent code surface --about "file"` to find methods by name, summary or effects. Drop the filter for the whole inventory. Check effects before invoking a method. Describe accepts either the catalog name or that exact method name. Fetch unfamiliar input contracts together when you need arguments:
 
 ```bash
 rzm agent code describe --operation queryRecipe --operation semanticQuery --schema input
@@ -284,6 +341,12 @@ Leave the default on for first reads within a session.
 - Scripts run with your host permissions. This is not a sandbox.
 
 Integrations that own a Node runtime can use `rzm agent code generate --operation <name> --output <dir>` for a typed ESM client. Agent scripts do not need it.
+
+## Ask for independent interpretations
+
+When the host permits model calls, `rzm.generate` can give separate readers different authorized evidence without sharing the first theory. This sends the supplied prompt to a configured provider and incurs usage. Check the provider, scope and data policy first. See `rzm agent code describe --operation generate --schema input`. Allow time for both the script and each call.
+
+For example, have each reader reconstruct what one participant was told by a particular date. Select only that participant's passages. Ask the same neutral question and require refs, line numbers and exact quotes in the output schema. Use `Promise.allSettled` on a small number of independent calls. Check every outcome and verify quotes against that reader's own input. A disagreement tells you what to investigate. It proves nothing about anyone's motives.
 
 ## Evaluate evidence with Jev
 

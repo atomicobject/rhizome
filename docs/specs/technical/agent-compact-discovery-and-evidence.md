@@ -4,7 +4,7 @@ id: SPEC-0093
 aliases: [SPEC-0093]
 summary: "Selective discovery and compact evidence let agents consume the relevant Rhizome contract and search results without repeated source bodies."
 spec-status: active
-last-updated: 2026-09-07
+last-updated: 2026-12-24
 ---
 
 # Compact agent discovery and evidence
@@ -26,6 +26,12 @@ Deliver the follow-ups approved by Drew after [[persistent-agent-code-mode|SPEC-
 Removing Bash or the direct CLI, mandatory persistent scripts for simple operations, new ranking weights or long-tail thresholds, new result-limit defaults, extra model evaluation launches, edits to the consumed pilot evidence, main merge, or release publication.
 
 ## Requirements
+
+An agent can narrow the operation inventory by topic without starting a session or losing the effects of matching operations. An empty match is distinguishable from the whole inventory.
+
+For an unfamiliar graph, selective discovery provides a bounded map from the current executable schema, including usable roots, relationships in their declared directions and runnable examples. Adding or removing a field changes discovery without editing starter guidance. A schema map requires no record scan and makes no claim that a relationship has instances.
+
+An agent can request groups of actual neighboring edges by direction, relation and neighboring type. Return counts and an example neighbor within the selected page. Preserve truncation separately. Unselected groups add no traversal. A plan, map and ordinary read can be combined in one execution.
 
 ### Selective discovery
 

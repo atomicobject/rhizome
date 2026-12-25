@@ -42,6 +42,8 @@ Persistent MCP and code-mode invokers also record request preparation and forwar
 
 ## Design constraints
 
+The ontology query schema map uses the same discovery options and byte budget as CLI and code mode. Keep schema selection in the shared query package. Do not infer tool availability or grant write authority from a discovered field.
+
 - Operation routing, schemas, descriptive metadata and conditional validation are assembled together by `agentapi/code_operations_*.go` before the immutable catalog is exposed to CLI and MCP.
 
 - **Stdio admission uses the invocation directory.** The command passes its captured working directory to `mcpserve.NewInvoker`; the neutral path helper requires the canonical vault root and accepts symlink aliases. Admission completes before background runtime startup, and never depends on process-wide directory changes.

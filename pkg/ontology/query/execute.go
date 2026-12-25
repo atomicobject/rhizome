@@ -92,9 +92,8 @@ func Execute(ctx context.Context, deps Deps, schema *ontoschema.Schema, prepared
 	return result
 }
 
-// truncatedRead reports a capped read that dropped results: nodes(refs:),
-// search, and neighborhood. Declared relation lists without first stay
-// uncapped and never appear here.
+// truncatedRead reports a capped read that dropped results. Declared relation
+// lists without first stay uncapped and never appear here.
 type truncatedRead struct {
 	Path     []string `json:"path"`
 	Returned int      `json:"returned"`
@@ -158,8 +157,8 @@ type executor struct {
 	sectionSubtreeEdges      map[string][]semdb.OntologyEdgeRow
 	sectionSubtreeKnown      map[string]bool
 
-	structuralRelations map[string]map[string][]semdb.OntologyEdgeRow
-	reverseRelations    map[string]map[string][]ontology.NodeRef
+	structuralRelations map[string]map[string]prefetchedStructuralRelation
+	reverseRelations    map[string]map[string]prefetchedReverseRelation
 	typedRootCoverage   map[string]typedRootCoverage
 	linkTargetResolver  pushdown.LinkResolver
 
@@ -765,16 +764,19 @@ func (e *executor) resolveNodeBatchSelectionSet(ctx context.Context, field *ast.
 		}
 	}
 	items := make([]nodeBatchItem, 0, len(refs))
+	unresolved := 0
 	for _, ref := range refs {
 		label := strings.TrimSpace(ref)
 		node, err := e.rootNodeWithFields(ctx, ref, noteFields)
 		item := nodeBatchItem{Input: label}
 		if err != nil {
+			unresolved++
 			item.Error = &diag.Warning{Code: "unresolved_ref", Message: err.Error()}
 			items = append(items, item)
 			continue
 		}
 		if node == nil {
+			unresolved++
 			item.Error = &diag.Warning{Code: "unresolved_ref", Message: "node ref did not resolve"}
 			items = append(items, item)
 			continue
@@ -783,6 +785,9 @@ func (e *executor) resolveNodeBatchSelectionSet(ctx context.Context, field *ast.
 		item.Ref = &ref
 		item.Node = node
 		items = append(items, item)
+	}
+	if unresolved > 0 {
+		e.addWarning(path, "unresolved_ref", fmt.Sprintf("%d of %d requested nodes could not be resolved. Inspect items.error.", unresolved, len(refs)))
 	}
 	out := make(map[string]any)
 	for _, selection := range field.SelectionSet {

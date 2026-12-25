@@ -108,6 +108,11 @@ func (e *executor) resolveGroupCounts(ctx context.Context, field *ast.Field, pat
 		return func(condition string) bool { return condition == "" || condition == want }
 	}
 	return e.resolveSelections(field.SelectionSet, path, "unsupported selection on GroupCountResult", matchType("GroupCountResult"), func(current *ast.Field, fieldPath []string) (any, bool) {
+		if result.truncated && (current.Name == "groups" || current.Name == "truncated") {
+			// A clipped page fills the effective limit. The record total stays exact.
+			n := len(result.groups)
+			e.addTruncation(path, n, n)
+		}
 		switch current.Name {
 		case "__typename":
 			return "GroupCountResult", true

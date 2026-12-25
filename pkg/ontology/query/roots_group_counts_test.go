@@ -209,7 +209,18 @@ func TestGroupCountsDateBucketsAndFilters(t *testing.T) {
 func TestGroupCountsTruncatesAndCountsRecords(t *testing.T) {
 	env := newGroupCountsEnv(t)
 	requireGroupCounts(t, env, `{ groupCounts(type: "Claim", by: [{field: "kind"}], first: 1) { total truncated groups { values count } } }`,
-		`{"data":{"groupCounts":{"total":3,"truncated":true,"groups":[{"values":[["risk"]],"count":2}]}}}`)
+		`{"data":{"groupCounts":{"total":3,"truncated":true,"groups":[{"values":[["risk"]],"count":2}]}},
+		 "extensions":{"truncated":[{"path":["groupCounts"],"returned":1,"limit":1}]}}`)
+
+	requireGroupCounts(t, env, `{
+		risks: groupCounts(type: "Claim", by: [{field: "kind"}], first: 1) { rows: groups { count } }
+		allKinds: groupCounts(type: "Claim", by: [{field: "kind"}], first: 2) { groups { count } }
+		records: groupCounts(type: "Claim", by: [{field: "kind"}], first: 1) { total }
+	}`, `{"data":{
+		"risks":{"rows":[{"count":2}]},
+		"allKinds":{"groups":[{"count":2},{"count":1}]},
+		"records":{"total":3}},
+		"extensions":{"truncated":[{"path":["risks"],"returned":1,"limit":1}]}}`)
 
 	// RECORD-backed embedded types group by their indexed fields.
 	requireGroupCounts(t, env, `{ groupCounts(type: "Service", by: [{field: "tier"}]) { __typename total groups { __typename values count } } }`,

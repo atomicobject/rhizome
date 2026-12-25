@@ -21,7 +21,7 @@ const assertionWith = (links) => `kbId path kind headline status validFrom valid
   sourcesSection { citations { recordedLink sources { path products } } }`;
 const ASSERTION = assertionWith('content supersededBy { path }');
 /** The name inside a link: no brackets, alias, heading, leading dots or extension. */
-const bareLink = (ref) => String(ref).trim().replace(/^\[\[|\]\]$/g, '').replace(/[|#].*$/, '').replace(/^(\.{1,2}\/)+/, '').replace(/\.md$/, '').trim();
+export const bareLink = (ref) => String(ref).trim().replace(/^\[\[|\]\]$/g, '').replace(/[|#].*$/, '').replace(/^(\.{1,2}\/)+/, '').replace(/\.md$/, '').trim();
 const LINK = /\[\[[^\]]+\]\]/g;
 /** Each typed line in a Connections section: the links it lists first, then any words after them. A link inside those words only explains. */
 const typedLines = (content) => [...(content ?? '').matchAll(/^\s*[-*]\s*([a-z-]+)::(.*)$/gm)].map(([, name, line]) => {
@@ -45,7 +45,7 @@ const ENDPOINT = '__typename ... on KbEndpoint { kbId } ... on NoteNode { path }
 const WITH_STATUS = ['KbClaim', 'KbItem', 'Assertion', 'Artifact', 'Source'];
 // A record that proposes or once proposed a replacement has not made it.
 const NOT_IN_FORCE = ['draft', 'proposed', 'rejected', 'withdrawn', 'retracted'];
-const inForce = (row) => !isWithdrawn(row) && !NOT_IN_FORCE.includes(String(row.status ?? '').toLowerCase());
+export const inForce = (row) => !isWithdrawn(row) && !NOT_IN_FORCE.includes(String(row.status ?? '').toLowerCase());
 
 /** `incomplete` names each list the engine did not finish and why, so a short list is never read as the whole. */
 async function read(rzm, query, variables) {

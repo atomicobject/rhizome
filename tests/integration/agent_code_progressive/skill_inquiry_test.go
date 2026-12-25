@@ -1130,7 +1130,19 @@ const pairs = `+string(input)+`;
 // Eight traces at once, as the shipped example runs them.
 for (let i = 0; i < pairs.length; i += 4) wrong.push(...(await Promise.all(pairs.slice(i, i + 4).flatMap(p => [check(p.From, p.Edge, p.To), check(p.To, p.Back, p.From)]))).flat());
 return wrong;`)
-			require.JSONEq(t, `{"ok":true,"result":[]}`, wrong)
+			// The return value must still expose every mismatched pair. A
+			// missing target elsewhere in this fixture is now reported separately.
+			var packet struct {
+				OK          bool
+				Result      json.RawMessage
+				Diagnostics []string
+			}
+			require.NoError(t, json.Unmarshal([]byte(wrong), &packet))
+			require.True(t, packet.OK, wrong)
+			require.JSONEq(t, "[]", string(packet.Result))
+			for _, line := range packet.Diagnostics {
+				require.Regexp(t, `^outcome_evidence: \{"events":\[\{"op":"ontology_query","kind":"warning","codes":\["link_target_missing"\](,"count":[0-9]+)?\}\]\}$`, line)
+			}
 		}
 	})
 	t.Run("a shared name points at neither note", func(t *testing.T) {

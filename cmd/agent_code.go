@@ -10,15 +10,25 @@ import (
 
 func (commandOptions *vaultCommandOptions) newAgentCodeCmd() *cobra.Command {
 	command := &cobra.Command{Use: "code", Short: "Execute JavaScript with Rhizome operations or discover selected contracts"}
+	var about string
 	surface := &cobra.Command{
 		Use: "surface", Short: "List the bounded code-mode operations without loading schemas or runtime state", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := assertRuntimeFreeAgentOperation(cmd); err != nil {
 				return agentCodeError(err)
 			}
-			return writeAgentPayload(cmd, agentcode.Surface())
+			index := agentcode.Surface()
+			if cmd.Flags().Changed("about") {
+				matches, err := index.ForTopic(about)
+				if err != nil {
+					return agentCodeError(err)
+				}
+				return writeAgentPayload(cmd, matches)
+			}
+			return writeAgentPayload(cmd, index)
 		},
 	}
+	surface.Flags().StringVar(&about, "about", "", "find operations matching all words in their names, methods, summaries or effects")
 	var describeOperations []string
 	var describeSchema string
 	describe := &cobra.Command{

@@ -85,7 +85,29 @@ type NodeLocator {
 type NodeNeighborhood {
   edges: [NodeRelationEdge!]!
   nodes: [Node!]!
+  """
+  Returned neighborhood edges grouped by structural status, direction, relation and neighboring targetType. Counts cover only the edges returned in this neighborhood page, not global totals; check truncated to see whether more edges exist beyond first.
+  """
+  groups: [NodeNeighborhoodGroup!]!
   truncated: Boolean!
+}
+
+"""
+Summary of returned neighborhood edges sharing one direction, relation, and neighboring targetType.
+"""
+type NodeNeighborhoodGroup {
+  structural: Boolean!
+  direction: TraversalDirection!
+  relation: String
+  targetType: String
+  """
+  Number of returned edges in this group within the current neighborhood page, not a global count.
+  """
+  count: Int!
+  """
+  NodeRef of a neighboring endpoint from one returned edge in this group.
+  """
+  sample: NodeRef!
 }
 
 type NodeRelationEdge {

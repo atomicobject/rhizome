@@ -69,13 +69,15 @@ type executeInput struct {
 	SessionID  string          `json:"sessionId,omitempty"`
 	Module     string          `json:"module"`
 	Operations []string        `json:"operations"`
+	WriteRules []writeCallRule `json:"writeRules,omitempty"`
 }
 
 type executeEnvelope struct {
-	OK          bool            `json:"ok"`
-	Result      json.RawMessage `json:"result"`
-	Error       *ExecuteError   `json:"error"`
-	Diagnostics []string        `json:"diagnostics"`
+	OK              bool             `json:"ok"`
+	Result          json.RawMessage  `json:"result"`
+	Error           *ExecuteError    `json:"error"`
+	Diagnostics     []string         `json:"diagnostics"`
+	OutcomeEvidence *outcomeEvidence `json:"outcomeEvidence,omitempty"`
 }
 
 // Execute evaluates a script against every cataloged code-mode operation. It
@@ -96,7 +98,7 @@ func Execute(ctx context.Context, options ExecuteOptions) (result ExecuteResult,
 	module := generateModule(description) + "\nexport { createManagedClient };\n"
 	input, err := json.Marshal(executeInput{
 		Code: options.Code, Input: options.Input, SessionID: options.SessionID,
-		Module: module, Operations: description.Selected,
+		Module: module, Operations: description.Selected, WriteRules: trackedWriteRules,
 	})
 	if err != nil {
 		return ExecuteResult{}, fmt.Errorf("encode execution input: %w", err)
@@ -133,33 +135,38 @@ func Execute(ctx context.Context, options ExecuteOptions) (result ExecuteResult,
 		_ = terminateExecuteProcessTree(command)
 		transport.close()
 		<-wait
-		return interruptedExecution(executionCtx.Err(), stderr.diagnostics(), true), nil
+		hostEv, hostDenial := transport.hostEvidence(true)
+		return interruptedExecution(executionCtx.Err(), mergeDiagnosticsWithProtected(nil, stderr.diagnostics(), hostEv, hostDenial), true), nil
 	case <-transport.failed:
 		_ = terminateExecuteProcessTree(command)
 		transport.close()
 		<-wait
-		return failedExecution("execution_transport_failed", transport.failure().Error(), stderr.diagnostics()), nil
+		hostEv, hostDenial := transport.hostEvidence(true)
+		return failedExecution("execution_transport_failed", transport.failure().Error(), mergeDiagnosticsWithProtected(nil, stderr.diagnostics(), hostEv, hostDenial)), nil
 	}
 	if len(transport.frame) != 0 {
 		transport.fail(errors.New("Node.js ended with an incomplete execution frame"))
 	}
 	transport.close()
 	if err := transport.failure(); err != nil {
-		return failedExecution("execution_transport_failed", err.Error(), stderr.diagnostics()), nil
+		hostEv, hostDenial := transport.hostEvidence(true)
+		return failedExecution("execution_transport_failed", err.Error(), mergeDiagnosticsWithProtected(nil, stderr.diagnostics(), hostEv, hostDenial)), nil
 	}
-	result, parseErr := parseExecuteResult(transport.result)
+	result, evidence, parseErr := parseExecuteResult(transport.result)
 	if parseErr != nil {
+		hostEv, hostDenial := transport.hostEvidence(true)
+		diags := mergeDiagnosticsWithProtected(nil, stderr.diagnostics(), hostEv, hostDenial)
 		if waitErr != nil {
-			return failedExecution("node_execution_failed", "Node.js execution failed", stderr.diagnostics()), nil
+			return failedExecution("node_execution_failed", "Node.js execution failed", diags), nil
 		}
-		return failedExecution("invalid_execution_output", parseErr.Error(), stderr.diagnostics()), nil
+		return failedExecution("invalid_execution_output", parseErr.Error(), diags), nil
 	}
-	result.Diagnostics = appendBoundedDiagnostics(result.Diagnostics, stderr.diagnostics())
+	result.Diagnostics = mergeDiagnosticsWithProtected(result.Diagnostics, stderr.diagnostics(), evidence, "")
 	if waitErr != nil && result.OK {
 		return failedExecution("node_execution_failed", "Node.js execution failed", result.Diagnostics), nil
 	}
 	if encoded, err := json.Marshal(result); err != nil || len(encoded) > maxExecuteOutputBytes {
-		return failedExecution("execution_output_limit_exceeded", "encoded execution result exceeded its limit", nil), nil
+		return failedExecution("execution_output_limit_exceeded", "encoded execution result exceeded its limit", protectedDiagnosticsOnly(result.Diagnostics)), nil
 	}
 	return result, nil
 }
@@ -228,22 +235,22 @@ func failedExecution(code, message string, diagnostics []string) ExecuteResult {
 	}, Diagnostics: diagnostics}
 }
 
-func parseExecuteResult(output []byte) (ExecuteResult, error) {
+func parseExecuteResult(output []byte) (ExecuteResult, *outcomeEvidence, error) {
 	output = bytes.TrimSpace(output)
 	if len(output) == 0 {
-		return ExecuteResult{}, errors.New("Node.js runtime emitted no result")
+		return ExecuteResult{}, nil, errors.New("Node.js runtime emitted no result")
 	}
 	var envelope executeEnvelope
 	if err := json.Unmarshal(output, &envelope); err != nil {
-		return ExecuteResult{}, fmt.Errorf("decode Node.js result: %w", err)
+		return ExecuteResult{}, nil, fmt.Errorf("decode Node.js result: %w", err)
 	}
 	if envelope.Result == nil {
 		envelope.Result = json.RawMessage("null")
 	}
 	if !json.Valid(envelope.Result) {
-		return ExecuteResult{}, errors.New("Node.js result contains invalid JSON")
+		return ExecuteResult{}, nil, errors.New("Node.js result contains invalid JSON")
 	}
-	return ExecuteResult{OK: envelope.OK, Result: envelope.Result, Error: envelope.Error, Diagnostics: trimDiagnostics(envelope.Diagnostics)}, nil
+	return ExecuteResult{OK: envelope.OK, Result: envelope.Result, Error: envelope.Error, Diagnostics: envelope.Diagnostics}, envelope.OutcomeEvidence, nil
 }
 
 type cappedBuffer struct {
@@ -271,25 +278,4 @@ func (buffer *cappedBuffer) diagnostics() []string {
 		return nil
 	}
 	return []string{string(buffer.Bytes())}
-}
-
-func trimDiagnostics(values []string) []string {
-	return appendBoundedDiagnostics(nil, values)
-}
-
-func appendBoundedDiagnostics(existing, values []string) []string {
-	all := append(append([]string(nil), existing...), values...)
-	bounded := make([]string, 0, len(all))
-	remaining := maxExecuteDiagnostics
-	for _, value := range all {
-		if remaining <= 0 {
-			break
-		}
-		if len(value) > remaining {
-			value = value[:remaining]
-		}
-		bounded = append(bounded, value)
-		remaining -= len(value)
-	}
-	return bounded
 }

@@ -421,7 +421,11 @@ func edgeRowsBySource(result noderead.NeighborhoodResult) map[string][]semdb.Ont
 	for _, source := range result.Sources {
 		rows[source.Source.NotePath] = nil
 		for _, edge := range source.Edges {
-			rows[source.Source.NotePath] = append(rows[source.Source.NotePath], edge.Edge)
+			row := edge.Edge
+			if row.DstType == "" {
+				row.DstType = edge.TargetType
+			}
+			rows[source.Source.NotePath] = append(rows[source.Source.NotePath], row)
 		}
 	}
 	return rows

@@ -27,6 +27,8 @@ Entry points: `query.BuildExecutableSchema`, `query.Prepare` / `PrepareWithVaria
 
 ## Design constraints
 
+A map describes fields the executable schema permits. A neighborhood group counts edges on the selected page and samples the endpoint opposite the focus. Preserve `truncated` even when the visible groups look complete. Skip grouping entirely on ordinary reads.
+
 - **Explicit note paths use canonical indexed spelling.** `rootNote` and `rootNode` share `Scope.StoredNotePaths` with node resolution. The requested text stays in `requestedRef`; returned references and note paths retain the indexed directory-entry spelling. AO KB verification associates batch success with `requestedRef`, so canonical casing is not mistaken for missing coverage.
 
 - Serialized canonical node refs in `node(ref:)` and `nodes(refs:)` resolve through the shared node resolver before path classification. A returned `NodeRef.ref` for a note or section in a filename containing `#` uses this serialized form so a subsequent read resolves the same record. Stale structural selectors remain errors.
