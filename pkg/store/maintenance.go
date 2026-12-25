@@ -48,13 +48,15 @@ func (s *Store) Analyze(ctx context.Context) error {
 
 // Optimize refreshes the query statistics of each table whose size changed about
 // tenfold since its last analysis, so plans keep up between full Analyze runs.
-// 0x10000 looks at every table, not just those this connection has read.
+// 0x10000 looks at every table, not just those this connection has read. 0x10
+// samples a few hundred rows of each index, because SQLite misjudges the size of
+// some tables and analyzes those on every run.
 //
 // Docs:
 // - [[indexing-observability-maintenance-policy#^spec-0047-us3-ac1]]
 func (s *Store) Optimize(ctx context.Context) error {
 	ctx = indexingperf.WithOp(ctx, "intel.optimize")
-	return s.runMaintenance(ctx, `PRAGMA optimize(0x10002);`)
+	return s.runMaintenance(ctx, `PRAGMA optimize(0x10012);`)
 }
 
 // VacuumStats returns SQLite freelist/page-size metrics used to decide whether

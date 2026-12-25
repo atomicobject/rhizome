@@ -110,7 +110,7 @@ This spec narrows [[indexing-workflow]] and [[indexing-pipeline-architecture]] f
 ### SQLite Maintenance
 
 - Routine post-index maintenance MUST run after indexing writes and queued writer flushes complete.
-- Routine maintenance MUST attempt `PRAGMA optimize(0x10002)` and a truncating WAL checkpoint. That mask checks every table, not only those the connection has read, and analyzes one whose size changed about tenfold since its last analysis. Plans made for a nearly empty table can otherwise be a hundred times slower.
+- Routine maintenance MUST attempt `PRAGMA optimize(0x10012)` and a truncating WAL checkpoint. That mask checks every table, not only those the connection has read, and analyzes one whose size changed about tenfold since its last analysis. It reads only a sample of each index, because SQLite misjudges the size of a table whose first rows are unusually long or short and analyzes it on every run. Plans made for a nearly empty table can otherwise be a hundred times slower.
 - Full maintenance adds `ANALYZE` and `PRAGMA quick_check`. It MUST run when any of these holds:
   - The run rewrote much of the index: changed and deleted files are at least a tenth of the notes or of the code files that remain, or the run did a complete metadata, ontology or reverse-index publication, a vector compaction or a `VACUUM`.
   - The database has no record of a full maintenance that passed within the last 24 hours, in this vault and since this machine started.
