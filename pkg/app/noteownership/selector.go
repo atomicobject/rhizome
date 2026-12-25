@@ -79,8 +79,8 @@ func (s Selector) Select(raw paths.RelPath) (Selection, error) {
 }
 
 // SelectCached is Select sharing one read request's symlink resolutions, so a
-// read that selects many paths resolves each directory once. Write admission
-// and discovery use Select, which resolves fresh.
+// read that selects many paths resolves each directory once. Each discovery walk
+// shares one cache; write admission uses Select, which resolves fresh.
 func (s Selector) SelectCached(raw paths.RelPath, links *paths.SymlinkCache) (Selection, error) {
 	path, err := paths.CleanRelPath(raw.String())
 	if err != nil || path == "" || path != raw {
@@ -139,8 +139,8 @@ func (s Selector) traversalEligible(path paths.RelPath) bool {
 		ignore.IsSystemContextPath(path.String()) && s.explicitlyIncluded(hidden)
 }
 
-func (s Selector) skipDirectory(abs string, name string) (bool, error) {
-	rel, err := s.vaultPaths.RelStrict(filepath.Clean(abs))
+func (s Selector) skipDirectory(abs string, name string, links *paths.SymlinkCache) (bool, error) {
+	rel, err := s.vaultPaths.RelStrictCached(filepath.Clean(abs), links)
 	if err != nil {
 		return false, err
 	}

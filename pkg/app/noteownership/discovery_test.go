@@ -244,3 +244,41 @@ func TestDiscoverKeepsSystemContextNotesOutsideTheSelection(t *testing.T) {
 		require.ElementsMatch(t, validated, present)
 	})
 }
+
+// Observing the changed paths again gives what a second full walk gives.
+func TestReobserveMatchesFullDiscovery(t *testing.T) {
+	root := t.TempDir()
+	write := func(path string) {
+		t.Helper()
+		abs := filepath.Join(root, filepath.FromSlash(path))
+		require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0o755))
+		require.NoError(t, os.WriteFile(abs, []byte("# "+path), 0o600))
+	}
+	for _, path := range []string{"keep.md", "notes/edited.md", "notes/removed.md", "notes/folder.md", "notes/linked.md", "notes/folder.md-not/x.md", "ignored/y.md"} {
+		write(path)
+	}
+	write("node_modules/dep/z.md")
+	var observed []string
+	input := scopedDiscoveryInput(t, root, &observed)
+	input.PersistedNotePaths = []paths.NotePath{"keep.md", "gone.md", "notes/edited.md", "notes/removed.md", "notes/folder.md", "notes/linked.md", "node_modules/dep/z.md"}
+	before, err := Discover(t.Context(), input)
+	require.NoError(t, err)
+
+	require.NoError(t, os.WriteFile(filepath.Join(root, "notes/edited.md"), []byte("a longer body than before"), 0o600))
+	for _, path := range []string{"notes/removed.md", "notes/folder.md", "notes/linked.md"} {
+		require.NoError(t, os.Remove(filepath.Join(root, path)))
+	}
+	write("notes/folder.md/inside.md")
+	write("notes/added.md")
+	require.NoError(t, os.Symlink("../keep.md", filepath.Join(root, "notes/linked.md")))
+	changed := []paths.RelPath{"notes/edited.md", "notes/removed.md", "notes/folder.md", "notes/linked.md", "notes/added.md", "gone.md"}
+
+	want, err := Discover(t.Context(), input)
+	require.NoError(t, err)
+	require.NotEqual(t, before.Candidates(), want.Candidates())
+	observed = nil
+	got, err := before.Reobserve(t.Context(), input, changed)
+	require.NoError(t, err)
+	require.Equal(t, want.Candidates(), got.Candidates())
+	require.NotContains(t, observed, "keep.md", "an unchanged path is not observed again")
+}

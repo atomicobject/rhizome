@@ -58,7 +58,13 @@ func (v VaultPaths) RequireWorkingDirectoryAtRoot(cwd string) error {
 
 // RelStrict converts a path into a normalized RelPath and rejects paths outside the vault root.
 func (v VaultPaths) RelStrict(p string) (RelPath, error) {
-	return v.relStrict(p, func(abs string) string { return ResolveSymlinks(abs).String() })
+	return v.RelStrictCached(p, nil)
+}
+
+// RelStrictCached is RelStrict sharing one request's symlink resolutions. Write
+// admission passes nil, or calls RelStrict, to resolve fresh.
+func (v VaultPaths) RelStrictCached(p string, links *SymlinkCache) (RelPath, error) {
+	return v.relStrict(p, func(abs string) string { return resolveSymlinks(abs, links).String() })
 }
 
 // relStrict is RelStrict with the symlink resolution for an absolute path
@@ -152,7 +158,17 @@ func (v VaultPaths) AbsNotePath(note NotePath) (AbsPath, error) {
 // NoteResolvesTo reports whether note names the in-vault file abs, either
 // because abs has that name or because note is a symlink that resolves to it.
 func (v VaultPaths) NoteResolvesTo(note NotePath, abs string) bool {
-	actual, err := v.RelNotePathStrict(abs)
+	return v.NoteResolvesToCached(note, abs, nil)
+}
+
+// NoteResolvesToCached is NoteResolvesTo sharing one request's symlink
+// resolutions. A caller about to read or write abs passes nil to resolve fresh.
+func (v VaultPaths) NoteResolvesToCached(note NotePath, abs string, links *SymlinkCache) bool {
+	rel, err := v.RelStrictCached(abs, links)
+	if err != nil {
+		return false
+	}
+	actual, err := CleanNotePath(rel.String())
 	if err != nil || actual == note {
 		return err == nil
 	}

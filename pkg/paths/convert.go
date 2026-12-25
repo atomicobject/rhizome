@@ -70,6 +70,10 @@ func ToRel(abs AbsPath, root string) (RelPath, error) {
 // Returns cleaned absolute path on error.
 // Always returns forward slashes for consistent cross-platform database lookups.
 func ResolveSymlinks(p string) AbsPath {
+	return resolveSymlinks(p, nil)
+}
+
+func resolveSymlinks(p string, links *SymlinkCache) AbsPath {
 	if p == "" {
 		return AbsPath("")
 	}
@@ -84,7 +88,7 @@ func ResolveSymlinks(p string) AbsPath {
 		return AbsPath(filepath.ToSlash(filepath.Clean(p)))
 	}
 
-	resolved, err := filepath.EvalSymlinks(abs)
+	resolved, err := links.evalSymlinks(abs)
 	if err != nil {
 		return AbsPath(filepath.ToSlash(abs))
 	}
