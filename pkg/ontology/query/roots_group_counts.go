@@ -97,11 +97,13 @@ type groupCountResult struct {
 }
 
 func (e *executor) resolveGroupCounts(ctx context.Context, field *ast.Field, path []string) (any, bool) {
-	result, err := e.groupCounts(ctx, e.fieldArgs(field))
+	args := e.fieldArgs(field)
+	result, err := e.groupCounts(ctx, args)
 	if err != nil {
 		e.addError(path, "groupCounts: "+err.Error())
 		return nil, false
 	}
+	e.warnMalformedSources(ctx, stringValue(args["type"]), args, groupCountsMetadataFields(args), path)
 	matchType := func(want string) func(string) bool {
 		return func(condition string) bool { return condition == "" || condition == want }
 	}
