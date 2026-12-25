@@ -31,7 +31,7 @@ func runIndexWithRebuildGuidance(out io.Writer, explicitRebuild bool, run func()
 	}
 
 	fmt.Fprintln(out, "Index replacement requires explicit operator authorization.")
-	return fmt.Errorf("%w; rerun with --rebuild to clobber and recreate the indexes", err)
+	return fmt.Errorf("%w; rerun with --rebuild to clobber and recreate the indexes; embeddings that can still be read are kept, not paid for again", err)
 }
 
 func shouldRetryIndexWithFreshRebuild(err error) bool {

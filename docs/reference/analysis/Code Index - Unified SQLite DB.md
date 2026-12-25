@@ -27,7 +27,7 @@ Rhizome keeps semantic embeddings, code index data, and code-intel tables in one
 - All openers and the WAL sidecars must remain in one host/VM on a local filesystem; host/container split access through a Docker bind or passthrough mount is unsupported.
 - Heavy write paths must serialize through one writer lane.
 - Per-open txlock configuration is preferred over runtime mutation.
-- In-place domain rebuilds remain supported. Full, corrupt, or incompatible replacement must fail closed and preserve DB/WAL/SHM until an operator stops every Rhizome process and moves the files aside; the current index lock is not a lifecycle lock held by every opener.
+- In-place domain rebuilds remain supported. Full, corrupt, or incompatible replacement must fail closed and preserve DB/WAL/SHM until an operator stops every Rhizome process and runs `rzm index --rebuild`, which carries the paid embedding vectors into the new database; the current index lock is not a lifecycle lock held by every opener.
 
 ## Throughput notes
 

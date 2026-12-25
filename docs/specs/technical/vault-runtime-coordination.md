@@ -72,7 +72,7 @@ Prior art: Watchman's per-root daemon started on demand by clients, and `git mai
   verification:: test sends interrupt mid-job, asserts job cancelled and the lane accepts the next job.
 - Without a usable runtime (auto-start disabled, spawn failed, or `--in-process`), `rzm index` runs in-process under `.rhizome/index.lock` exactly as before, and says which path it took.
   verification:: existing `cmd` index tests plus a test for each fallback trigger.
-- `rzm index --rebuild` stops a headless runtime, clobbers and rebuilds in-process under the index lock, then restarts the runtime; against an attached runtime it refuses with the PID and the instruction to stop it first. The database is never unlinked while any runtime holds it open.
+- `rzm index --rebuild` stops a headless runtime, clobbers and rebuilds in-process under the index lock (keeping paid embedding vectors), then restarts the runtime; against an attached runtime it refuses with the PID and the instruction to stop it first. The database is never unlinked while any runtime holds it open.
   verification:: integration test with headless runtime asserts stop, rebuild, restart; test with attached runtime asserts refusal.
 
 ### US3 - One indexing lane inside the runtime yields promptly

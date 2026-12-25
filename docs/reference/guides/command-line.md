@@ -141,7 +141,7 @@ Trust lets a checkout select and run its pinned Rhizome binary, including future
 
 | Command | What it does |
 | --- | --- |
-| `rzm index` | Build or update the search index. `--rebuild` starts over. |
+| `rzm index` | Build or update the search index. `--rebuild` starts over but keeps the embeddings you already paid for; add `--discard-embeddings` to drop those too, for example after you remove `dimensions` from the config. |
 | `rzm start` | Start Rhizome for this worktree and open the workspace in your browser. Keep the terminal running; Ctrl+C ends it. |
 | `rzm stop` | Stop this worktree's background Rhizome. |
 | `rzm desktop [path]` | Open a folder in Rhizome Desktop, adding it to the library if needed. |

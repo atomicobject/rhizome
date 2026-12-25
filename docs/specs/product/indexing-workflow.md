@@ -55,8 +55,8 @@ The product surface includes configuration-driven full indexing, separate code m
 
 #### Acceptance Criteria
 
-- An explicit `rzm index --rebuild` clobbers the unified SQLite database plus WAL/SHM sidecars, then recreates every indexing domain from scratch. Mode-scoped rebuilds are retired.
-  verification:: Rebuild a healthy, corrupt, and future-schema fixture; verify full replacement and reconstruction under the index lock.
+- An explicit `rzm index --rebuild` clobbers the unified SQLite database plus WAL/SHM sidecars, then recreates every indexing domain from scratch. It keeps the paid embedding vectors, so unchanged text under the same provider, model, and dimensions is not sent to the provider again, and reports how many it kept. `--discard-embeddings` drops them too. Mode-scoped rebuilds are retired.
+  verification:: Rebuild a healthy, corrupt, and future-schema fixture; verify full replacement and reconstruction under the index lock. With a counting fake provider, verify that a rebuild over unchanged text sends nothing.
 - Ontology-ready vaults use source-owned `node_body` chunks as their note semantic surface and prune stale raw authored-section or generated-card chunks for typed notes.
   verification:: Index a typed-note fixture and confirm `ontology_node` body chunks exist without duplicate typed-note `doc_section` or card semantic chunks.
 - Schema, primary-chunk format, and scope changes expand work explicitly enough to refresh affected ontology-node evidence instead of silently leaving stale rows.
@@ -134,6 +134,7 @@ effort:: EFF-2026-07-11-16-30
 - Provider-backed work MUST use the configured embedding provider/model and shared compatible semantic runtime lanes.
 - Progress and timing output MUST label primary-chunk planning, provider work, writeback, pruning, intent sync, graph refresh, and maintenance separately.
 - `rzm index --rebuild` MUST clobber the unified SQLite database and WAL/SHM sidecars before recreating every domain; selecting the flag is explicit operator authorization for replacement.
+- `rzm index --rebuild` MUST carry readable paid embedding vectors into the new database unless `--discard-embeddings` is given. A database that cannot be read MUST NOT stop the rebuild. A vector whose key, size, values, or recorded norm do not check out MUST NOT be carried forward. Neither an interrupted rebuild nor an error other than damage, such as a permission error, may lose the only copy of a vector: the second MUST leave the old database under another name and report where it is.
 - Indexing without `--rebuild` MUST NOT clobber the database; replacement-class failures MUST tell the operator to rerun with `--rebuild`.
 - Automatic maintenance MUST run cheap SQLite upkeep after heavy writes and reserve full `VACUUM` for explicit requests or freelist-gated reclaim.
 - Cross-process indexing MUST coordinate through `.rhizome/index.lock` and priority request files rather than relying on SQLite busy timeouts as the primary guard.

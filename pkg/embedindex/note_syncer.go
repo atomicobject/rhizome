@@ -3,6 +3,7 @@ package embedindex
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"sync"
 
@@ -61,6 +62,7 @@ type NoteMetaWriteQueue interface {
 // publish their vectors to Intel, so it, not the note index's own cache, is
 // what keeps text embedded once from reaching the provider again.
 type NoteEmbeddingCache interface {
+	EmbeddingCacheDimensions(ctx context.Context, provider, model string) (int, error)
 	EmbeddingCacheVectors(ctx context.Context, provider, model string, dims int, textHashes []string) (map[string]embeddings.Embedding, error)
 	UpsertEmbeddingCache(context.Context, []semdb.EmbeddingCacheEntry) error
 }
@@ -177,10 +179,19 @@ func (s *NoteSyncer) ensureReady(ctx context.Context) error {
 	// pass Dimensions=0; we follow up once the value is known.
 	if !s.metaDimsKnown {
 		dims := s.Provider.Dimensions()
+		indexed := dims
+		if dims <= 0 && s.EmbeddingCache != nil {
+			// Search rejects an index without a size, and a run that reuses
+			// every vector never learns it from the provider.
+			var err error
+			if indexed, err = s.EmbeddingCache.EmbeddingCacheDimensions(ctx, s.ProviderInfo.Provider, s.ProviderInfo.Model); err != nil {
+				return fmt.Errorf("load cached embedding size: %w", err)
+			}
+		}
 		if err := s.Index.ValidateOrInitMetadata(ctx, embeddings.IndexMetadata{
 			Provider:   s.ProviderInfo.Provider,
 			Model:      s.ProviderInfo.Model,
-			Dimensions: dims,
+			Dimensions: indexed,
 		}); err != nil {
 			return err
 		}

@@ -37,11 +37,14 @@ func TestEmbeddingCacheSurvivesRetirementAndMatchesExactKey(t *testing.T) {
 		return got
 	}
 	require.Equal(t, embeddings.Embedding{1, 0, 0}, cached()["chunk-hash"])
-	for _, key := range [][2]any{{"other", 3}, {"test", 2}, {"test", 0}} {
+	for _, key := range [][2]any{{"other", 3}, {"other", 0}, {"test", 2}} {
 		got, err := store.EmbeddingCacheVectors(ctx, key[0].(string), "deterministic", key[1].(int), []string{"chunk-hash"})
 		require.NoError(t, err)
-		require.Empty(t, got, "provider and exact dimensions are part of the key; an unknown size with several cached sizes matches nothing")
+		require.Empty(t, got, "provider and exact dimensions are part of the key")
 	}
+	unsized, err := store.EmbeddingCacheVectors(ctx, "test", "deterministic", 0, []string{"chunk-hash", "gone-hash"})
+	require.NoError(t, err)
+	require.Equal(t, map[string]embeddings.Embedding{"chunk-hash": {1, 0, 0, 0}}, unsized, "an unknown size means the one the provider returned last")
 	got, err := store.EmbeddingCacheVectors(ctx, "test", "deterministic", 4, []string{"chunk-hash"})
 	require.NoError(t, err)
 	require.Equal(t, embeddings.Embedding{1, 0, 0, 0}, got["chunk-hash"], "each size is served only its own vector")
@@ -61,6 +64,24 @@ func TestEmbeddingCacheSurvivesRetirementAndMatchesExactKey(t *testing.T) {
 // projection bump reuses them. Plain-note vectors are copied once by
 // BackfillNoteEmbeddingCache, and only when the caller's section limit makes
 // the stored hashes exact.
+// A vault that embeds only code has its size in the code index, which serves one
+// provider and model.
+func TestEmbeddingCacheDimensionsFallBackToTheCodeIndexOfTheSameModel(t *testing.T) {
+	t.Parallel()
+	store, err := Open(currentSchemaTestDBPath(t, "code-dimensions.db"))
+	require.NoError(t, err)
+	defer func() { _ = store.Close() }()
+	_, err = store.DB().ExecContext(t.Context(), `
+		CREATE TABLE code_index_meta (id INTEGER PRIMARY KEY, provider TEXT, model TEXT, dimensions INTEGER);
+		INSERT INTO code_index_meta VALUES (1, 'test', 'small', 8)`)
+	require.NoError(t, err)
+	for key, want := range map[[2]string]int{{"test", "small"}: 8, {"other", "small"}: 0, {"test", "large"}: 0} {
+		dims, err := store.EmbeddingCacheDimensions(t.Context(), key[0], key[1])
+		require.NoError(t, err)
+		require.Equal(t, want, dims, key)
+	}
+}
+
 func TestEmbeddingCacheBackfillsExistingVectorsOnUpgrade(t *testing.T) {
 	t.Parallel()
 
@@ -139,6 +160,49 @@ func TestEmbeddingCacheSurvivesIntactDomainReset(t *testing.T) {
 	got, err = store.EmbeddingCacheVectors(ctx, "test", "deterministic", 2, []string{"kept"})
 	require.NoError(t, err)
 	require.Empty(t, got, "a malformed cache is dropped and recreated")
+}
+
+// A reset of a database that never had the cache, or whose note backfill never
+// ran, first copies the vectors that exist only in the vector tables. The reset
+// does not know the section limit, so note vectors stay unserved until
+// BackfillNoteEmbeddingCache accepts or drops them.
+func TestDomainResetKeepsVectorsOnlyTheVectorTablesHold(t *testing.T) {
+	t.Parallel()
+
+	for _, defaultLimit := range []bool{true, false} {
+		ctx := context.Background()
+		path := currentSchemaTestDBPath(t, "embedding-cache-reset-rescue.db")
+		store, err := Open(path)
+		require.NoError(t, err)
+		seedOntologyNodeSemanticRows(t, store) // state: test/deterministic, "chunk-hash", vector {1, 0, 0}
+		seedPlainNoteSectionVector(t, store, "note-hash", embeddings.Embedding{0, 0, 1})
+		_, err = store.db.ExecContext(ctx, `DROP TABLE intel_embedding_cache`)
+		require.NoError(t, err)
+		cached := func() map[string]embeddings.Embedding {
+			t.Helper()
+			got, err := store.EmbeddingCacheVectors(ctx, "test", "deterministic", 3, []string{"chunk-hash", "note-hash"})
+			require.NoError(t, err)
+			return got
+		}
+
+		for range 2 { // A second reset must not lose what the first one kept.
+			require.NoError(t, store.ResetDomain(ctx))
+			require.NoError(t, store.Close())
+			store, err = Open(path)
+			require.NoError(t, err)
+			require.Equal(t, map[string]embeddings.Embedding{"chunk-hash": {1, 0, 0}}, cached())
+		}
+		require.NoError(t, store.BackfillNoteEmbeddingCache(ctx, defaultLimit))
+		want := map[string]embeddings.Embedding{"chunk-hash": {1, 0, 0}}
+		if defaultLimit {
+			want["note-hash"] = embeddings.Embedding{0, 0, 1}
+		}
+		require.Equal(t, want, cached())
+		var rows int
+		require.NoError(t, store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM intel_embedding_cache`).Scan(&rows))
+		require.Equal(t, len(want), rows, "no unverified vector outlives the backfill")
+		require.NoError(t, store.Close())
+	}
 }
 
 // Earlier builds of this branch named the v78 cache ontology_embedding_cache,

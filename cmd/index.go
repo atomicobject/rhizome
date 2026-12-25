@@ -8,6 +8,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -29,7 +30,8 @@ func (commandOptions *indexInvocationOptions) makeIndexCmd() *cobra.Command {
 Indexes configured notes and code, refreshing changed content and enabled
 embeddings as needed. Use --status to print current index status. An explicit
 --rebuild clobbers the unified SQLite database and its WAL/SHM sidecars, then
-recreates every index from scratch.
+recreates every index from scratch. It keeps the embeddings already paid for;
+add --discard-embeddings to drop those too.
 
 Examples:
   rzm index
@@ -52,6 +54,9 @@ func (commandOptions *indexInvocationOptions) runResolvedIndexCommand(
 ) (err error) {
 	vaultPath := vaultDef.BasePath()
 
+	if commandOptions.indexDiscardEmbeddings && !commandOptions.indexRebuild {
+		return errors.New("--discard-embeddings requires --rebuild")
+	}
 	if commandOptions.indexExplainPath != "" {
 		return runIndexExplain(cmd.OutOrStdout(), vaultDef, commandOptions.indexExplainPath)
 	}
@@ -132,7 +137,6 @@ func (commandOptions *indexInvocationOptions) runResolvedIndexCommand(
 		return err
 	}
 
-	lockPath := repoconfig.IndexLockPath(vaultPath)
 	lockStarted := time.Now()
 	lease, err := indexing.TryAcquireIndexLock(ctx, vaultPath, indexing.LockWaitOptions{RequestPriority: true, Debug: commandOptions.debug, Out: cmd.ErrOrStderr()})
 	indexingperf.ObserveLatency(ctx, indexingperf.IndexLockWait, time.Since(lockStarted))
@@ -155,12 +159,15 @@ func (commandOptions *indexInvocationOptions) runResolvedIndexCommand(
 	if err := ensureEmbeddingCredentials(cmd.Context(), resolved.Local, os.Stdin, cmd.ErrOrStderr()); err != nil {
 		return err
 	}
-	if commandOptions.indexRebuild {
-		if err := indexing.PrepareFreshRebuild(vaultPath, lockPath); err != nil {
-			return err
-		}
+	run := func() error {
+		return commandOptions.runIndexCommandWithRebuildGuidance(cmd, lease, noteMetadata, vaultPath, vaultDef, bar, &resolved)
 	}
-	if err := commandOptions.runIndexCommandWithRebuildGuidance(cmd, lease, noteMetadata, vaultPath, vaultDef, bar, &resolved); err != nil {
+	if commandOptions.indexRebuild {
+		err = indexing.RunFreshRebuild(ctx, vaultPath, commandOptions.indexDiscardEmbeddings, run)
+	} else {
+		err = run()
+	}
+	if err != nil {
 		return err
 	}
 
@@ -183,7 +190,8 @@ func printIndexStatus(cmd *cobra.Command, vaultPath string) error {
 
 func (commandOptions *indexInvocationOptions) registerIndexCommands(indexCmd, rootCmd *cobra.Command) {
 	indexCmd.SilenceUsage = true
-	indexCmd.Flags().BoolVar(&commandOptions.indexRebuild, "rebuild", false, "Clobber and recreate indexes from scratch")
+	indexCmd.Flags().BoolVar(&commandOptions.indexRebuild, "rebuild", false, "Clobber and recreate indexes from scratch, keeping paid embeddings")
+	indexCmd.Flags().BoolVar(&commandOptions.indexDiscardEmbeddings, "discard-embeddings", false, "With --rebuild, also drop the embeddings and pay to embed every text again")
 	indexCmd.Flags().BoolVar(&commandOptions.indexStatus, "status", false, "Print index status and exit")
 	indexCmd.Flags().BoolVar(&commandOptions.indexVacuum, "vacuum", false, "Run VACUUM after indexing (reclaims space; can be slow)")
 	indexCmd.Flags().StringVar(&commandOptions.indexExplainPath, "explain", "", "Explain whether a path would be indexed under the ignore rules (no indexing is performed)")

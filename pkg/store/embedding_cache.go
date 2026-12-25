@@ -3,7 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
-	"fmt"
+	"errors"
 	"slices"
 	"strings"
 
@@ -150,25 +150,45 @@ func createEmbeddingCacheSchema(ctx context.Context, db execer) error {
 	return nil
 }
 
+// EmbeddingCacheDimensions returns the vector size last cached for a provider and
+// model, or zero. Default provider configurations learn their size only from a
+// first provider response, which a run that reuses every vector never gets. The
+// texts that a size since changed misses are cached at the right one, which
+// every later call then returns. A vault that embeds only code has the size there.
+func (s *Store) EmbeddingCacheDimensions(ctx context.Context, provider, model string) (int, error) {
+	// Only a cache of several sizes needs the newest row, which no index finds
+	// but which is nearly always of the model in use.
+	var size sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `
+		SELECT CASE WHEN smallest IS largest THEN smallest ELSE (
+			SELECT dimensions FROM intel_embedding_cache NOT INDEXED
+			WHERE provider = ?1 AND model = ?2 ORDER BY rowid DESC LIMIT 1) END
+		FROM (SELECT
+			(SELECT MIN(dimensions) FROM intel_embedding_cache WHERE provider = ?1 AND model = ?2) AS smallest,
+			(SELECT MAX(dimensions) FROM intel_embedding_cache WHERE provider = ?1 AND model = ?2) AS largest)`,
+		provider, model).Scan(&size)
+	if err != nil || size.Valid {
+		return int(size.Int64), err
+	}
+	if exists, err := tableExistsQuery(ctx, s.db, "code_index_meta"); err != nil || !exists {
+		return 0, err
+	}
+	err = s.db.QueryRowContext(ctx, `SELECT dimensions FROM code_index_meta WHERE id = 1 AND provider = ? AND model = ?`, provider, model).Scan(&size)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return int(size.Int64), err
+}
+
 // EmbeddingCacheVectors returns cached vectors of exactly dims values
-// keyed by text hash. Default provider configurations learn their size only
-// from a first provider response, so an unknown size (dims <= 0) uses the one
-// size cached for this provider and model; with none or several it matches
-// nothing rather than guessing.
+// keyed by text hash. An unknown size (dims <= 0) uses EmbeddingCacheDimensions.
 func (s *Store) EmbeddingCacheVectors(ctx context.Context, provider, model string, dims int, hashes []string) (map[string]embeddings.Embedding, error) {
 	hashes = normalizeNonEmptyStrings(hashes)
 	out := make(map[string]embeddings.Embedding, len(hashes))
 	if dims <= 0 && len(hashes) > 0 {
-		var smallest, largest sql.NullInt64
-		if err := s.db.QueryRowContext(ctx, `
-			SELECT
-				(SELECT MIN(dimensions) FROM intel_embedding_cache WHERE provider = ? AND model = ?),
-				(SELECT MAX(dimensions) FROM intel_embedding_cache WHERE provider = ? AND model = ?)`,
-			provider, model, provider, model).Scan(&smallest, &largest); err != nil {
+		var err error
+		if dims, err = s.EmbeddingCacheDimensions(ctx, provider, model); err != nil {
 			return nil, err
-		}
-		if smallest.Valid && smallest.Int64 == largest.Int64 {
-			dims = int(smallest.Int64)
 		}
 	}
 	if dims <= 0 {
@@ -202,7 +222,8 @@ func (s *Store) EmbeddingCacheVectors(ctx context.Context, provider, model strin
 }
 
 // UpsertEmbeddingCache records provider vectors. Text embedded once is
-// not sent to the provider again; only PruneEmbeddingCache removes rows.
+// not sent to the provider again; only PruneEmbeddingCache removes rows. The
+// vectors become the newest rows, also where they replace earlier ones.
 func (s *Store) UpsertEmbeddingCache(ctx context.Context, entries []EmbeddingCacheEntry) error {
 	if len(entries) == 0 {
 		return nil
@@ -210,11 +231,8 @@ func (s *Store) UpsertEmbeddingCache(ctx context.Context, entries []EmbeddingCac
 	ctx = indexingperf.WithOp(ctx, "intel.upsert_embedding_cache")
 	return s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
 		stmt, err := tx.PrepareContext(ctx, `
-			INSERT INTO intel_embedding_cache (provider, model, dimensions, text_hash, vector, format)
-			VALUES (?, ?, ?, ?, ?, ?)
-			ON CONFLICT(provider, model, dimensions, text_hash) DO UPDATE SET
-				vector = excluded.vector,
-				format = excluded.format`)
+			INSERT OR REPLACE INTO intel_embedding_cache (provider, model, dimensions, text_hash, vector, format)
+			VALUES (?, ?, ?, ?, ?, ?)`)
 		if err != nil {
 			return err
 		}
@@ -228,116 +246,6 @@ func (s *Store) UpsertEmbeddingCache(ctx context.Context, entries []EmbeddingCac
 			}
 		}
 		return nil
-	})
-}
-
-// backfillEmbeddingCacheSchema copies ontology vectors embedded before the
-// cache existed, so the first ownership transition or projection-version bump
-// after an upgrade reuses them instead of calling the provider. Ontology state
-// hashes are the hashes of the exact embedded text. Plain-note vectors are not
-// copied here: their stored hashes depend on the configured section limit,
-// which only indexing knows (BackfillNoteEmbeddingCache). A vector table that
-// cannot be read is skipped; its text is embedded once later.
-func backfillEmbeddingCacheSchema(ctx context.Context, tx *sql.Tx) error { // v77 -> v78
-	if err := createEmbeddingCacheSchema(ctx, tx); err != nil {
-		return err
-	}
-	return forEachIntelVectorTable(ctx, tx, func(dims int, vecTable string) error {
-		_, err := tx.ExecContext(ctx, fmt.Sprintf(`
-			INSERT OR IGNORE INTO intel_embedding_cache (provider, model, dimensions, text_hash, vector)
-			SELECT s.provider, s.model, length(v.embedding) / 4, s.chunk_text_hash, v.embedding
-			FROM ontology_node_embedding_state s
-			JOIN intel_embeddings e ON e.chunk_id = s.chunk_id AND e.dimensions = ?
-			JOIN %s v ON v.chunk_id = e.chunk_row_id
-			WHERE COALESCE(s.provider, '') != '' AND COALESCE(s.model, '') != '' AND s.chunk_text_hash != ''
-				AND length(v.embedding) = ? * 4`, vecTable), dims, dims)
-		return err
-	})
-}
-
-// forEachIntelVectorTable calls fn for each stored Intel vector size whose
-// vector table exists. An fn error stops the walk only when ctx is done.
-func forEachIntelVectorTable(ctx context.Context, tx *sql.Tx, fn func(dims int, vecTable string) error) error {
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT dimensions FROM intel_embeddings WHERE dimensions > 0`)
-	if err != nil {
-		return err
-	}
-	var dimensions []int
-	for rows.Next() {
-		var dims int
-		if err := rows.Scan(&dims); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		dimensions = append(dimensions, dims)
-	}
-	err = rows.Err()
-	_ = rows.Close()
-	if err != nil {
-		return err
-	}
-	for _, dims := range dimensions {
-		exists, err := tableExistsQuery(ctx, tx, intelVecTableName(dims))
-		if err != nil {
-			return err
-		}
-		if !exists {
-			continue
-		}
-		if err := fn(dims, intelVecTableName(dims)); err != nil && ctx.Err() != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// noteEmbeddingCacheBackfillKey records in index_metadata that plain-note
-// vectors stored before the cache existed have been considered.
-const noteEmbeddingCacheBackfillKey = "intel_embedding_cache_note_backfill"
-
-// NoteEmbeddingCacheBackfillPending reports whether BackfillNoteEmbeddingCache
-// has not yet run on this database.
-func (s *Store) NoteEmbeddingCacheBackfillPending(ctx context.Context) (bool, error) {
-	_, ok, err := s.GetMetadata(ctx, noteEmbeddingCacheBackfillKey)
-	return !ok, err
-}
-
-// BackfillNoteEmbeddingCache runs once per database: it copies published
-// plain-note vectors into the cache under their stored chunk hashes, taking
-// provider and model from the note embedding index metadata, and records that
-// it ran. Builds before the cache hashed authored sections at the default
-// section limit whatever limit embedded them, so the stored hash names the
-// embedded text only when the effective limit is the default; any other
-// caller passes copyVectors false and only records the marker. A one-time
-// cache miss is acceptable; a vector served for differently truncated text is
-// not.
-func (s *Store) BackfillNoteEmbeddingCache(ctx context.Context, copyVectors bool) error {
-	ctx = indexingperf.WithOp(ctx, "intel.backfill_note_embedding_cache")
-	return s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
-		noteMeta, err := tableExistsQuery(ctx, tx, "emb_index_meta")
-		if err != nil {
-			return err
-		}
-		if copyVectors && noteMeta {
-			if err := forEachIntelVectorTable(ctx, tx, func(dims int, vecTable string) error {
-				_, err := tx.ExecContext(ctx, fmt.Sprintf(`
-					INSERT OR IGNORE INTO intel_embedding_cache (provider, model, dimensions, text_hash, vector)
-					SELECT m.provider, m.model, length(v.embedding) / 4, c.content_hash, v.embedding
-					FROM emb_index_meta m
-					JOIN intel_chunks c ON c.owner_type = 'doc_section' AND c.content_hash != ''
-					JOIN intel_embeddings e ON e.chunk_id = c.chunk_id AND e.dimensions = ?
-					JOIN %s v ON v.chunk_id = e.chunk_row_id
-					WHERE m.id = 1 AND COALESCE(m.provider, '') != '' AND COALESCE(m.model, '') != '' AND m.dimensions = ?
-						AND length(v.embedding) = ? * 4`, vecTable), dims, dims, dims)
-				return err
-			}); err != nil {
-				return err
-			}
-		}
-		_, err = tx.ExecContext(ctx, `
-			INSERT INTO index_metadata(key, value) VALUES (?, '1')
-			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, noteEmbeddingCacheBackfillKey)
-		return err
 	})
 }
 
