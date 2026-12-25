@@ -221,6 +221,8 @@ func TestExecute_ResponseObjectSelections(t *testing.T) {
 			`{"node":{"x":{"v":"UserStory"}}}`},
 		{"authored interface fragments", `{ spec(path: "notes/specs/spec.md") { plans { ... on Memo { ref { p: path } } ... on Spec { ref { k: kind } } } } }`,
 			`{"spec":[{"plans":[{"ref":{"p":"notes/memos/memo.md"}},{"ref":{"k":"NOTE"}}]}]}`},
+		{"reordered equal arguments", `{ spec(first: 1, filters: [{ field: "stage", op: eq, value: "shaping" }]) { path } spec(filters: [{ value: "shaping", op: eq, field: "stage" }], first: 1) { nodeKind } }`,
+			`{"spec":[{"path":"notes/specs/spec.md","nodeKind":"NOTE"}]}`},
 		{"repeated root", `{ ` + spec + ` { path } ` + spec + ` { nodeKind } }`,
 			`{"node":{"path":"notes/specs/spec.md","nodeKind":"NOTE"}}`},
 	} {

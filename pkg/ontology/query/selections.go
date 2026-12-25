@@ -59,13 +59,29 @@ func mergeSelections(set ast.SelectionSet, fragments ast.FragmentDefinitionList)
 // are different reads, so the last one wins.
 func joinFields(first, second *ast.Field) *ast.Field {
 	for _, argument := range first.Arguments {
-		if other := second.Arguments.ForName(argument.Name); other == nil || other.Value.String() != argument.Value.String() {
+		if other := second.Arguments.ForName(argument.Name); other == nil || !sameArgumentValue(argument.Value, other.Value) {
 			return second
 		}
 	}
 	joined := *first
 	joined.SelectionSet = slices.Concat(first.SelectionSet, second.SelectionSet)
 	return &joined
+}
+
+func sameArgumentValue(first, second *ast.Value) bool {
+	if first.Kind != second.Kind || first.Raw != second.Raw || len(first.Children) != len(second.Children) {
+		return false
+	}
+	for i, child := range first.Children {
+		other := second.Children[i].Value
+		if first.Kind == ast.ObjectValue {
+			other = second.Children.ForName(child.Name)
+		}
+		if other == nil || !sameArgumentValue(child.Value, other) {
+			return false
+		}
+	}
+	return true
 }
 
 // fragmentsAlwaysApply reports whether parent is a built-in result object, whose
