@@ -46,7 +46,9 @@ func LangForPath(path string) (Lang, bool) {
 // and candidate lookup keys in code_link_inputs.
 // v1.20.0 recovers valid TypeScript/TSX files affected by tree-sitter-typescript
 // v0.23.2 grammar quirks so previously errored files publish trusted symbols and refs.
-const IndexerVersion = "v1.20.0"
+// v1.21.0 corrects stored code-to-note reference lines that drifted after a
+// multi-line string.
+const IndexerVersion = "v1.21.0"
 
 // NoteIndexerVersion is a hash/version string that changes when note indexing logic changes.
 // Bump this when note parsing or section extraction behavior changes.

@@ -203,7 +203,7 @@ color: red;
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := extractBlockOnlyComments(tt.source)
+			got := ExtractCommentBlocks("css", tt.source)
 			if tt.want == nil {
 				assert.Empty(t, got)
 				return
@@ -261,7 +261,7 @@ func TestExtractHTMLComments(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := extractHTMLComments(tt.source)
+			got := ExtractCommentBlocks("html", tt.source)
 			if tt.want == nil {
 				assert.Empty(t, got)
 				return
@@ -380,7 +380,7 @@ Line two
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := extractPythonComments(tt.source)
+			got := ExtractCommentBlocks("python", tt.source)
 			if tt.want == nil {
 				assert.Empty(t, got)
 				return
@@ -454,7 +454,7 @@ func TestExtractScriptStyleComments(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := extractScriptStyleComments(tt.source)
+			got := ExtractCommentBlocks("shell", tt.source)
 			if tt.want == nil {
 				assert.Empty(t, got)
 				return
