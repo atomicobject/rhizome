@@ -39,6 +39,10 @@ func (commandOptions *vaultCommandOptions) newMCPServeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			noteMetadata, err := newNoteMetadataIndexer()
+			if err != nil {
+				return err
+			}
 			dispatch, err := mcpserve.NewInvoker(command.Context(), readWrite, mcpserve.Dependencies{
 				WorkingDirectory: cwd,
 				VaultDefinition:  commandOptions.vaultDefOrDefaultContext,
@@ -47,6 +51,9 @@ func (commandOptions *vaultCommandOptions) newMCPServeCommand() *cobra.Command {
 				},
 				Prepare: func(ctx context.Context, name string, operationID oneshotruntime.OperationID, input map[string]any) (agentapi.Config, func(), error) {
 					cfg, runtime, err := commandOptions.prepareAgentJSONTool(ctx, 0, name, operationID, input)
+					if err == nil && readWrite {
+						cfg.ApplyLinkTargets = liveNodeLinkApplier(cfg.VaultDef, noteMetadata)
+					}
 					if err != nil || runtime == nil {
 						return cfg, nil, err
 					}

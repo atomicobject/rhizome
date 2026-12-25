@@ -72,12 +72,15 @@ func nodeLinkTargetWithBlock(ref NodeRef, renderer wikilinkRenderer, label, bloc
 }
 
 type wikilinkRenderer struct {
+	listed     map[string]bool
 	uniqueStem map[string]bool
 }
 
 func newWikilinkRenderer(allNotes []string) wikilinkRenderer {
 	counts := map[string]int{}
+	listed := make(map[string]bool, len(allNotes))
 	for _, note := range allNotes {
+		listed[note] = true
 		stem := strings.TrimSuffix(filepath.Base(note), filepath.Ext(note))
 		if stem != "" {
 			counts[stem]++
@@ -87,7 +90,7 @@ func newWikilinkRenderer(allNotes []string) wikilinkRenderer {
 	for stem, count := range counts {
 		unique[stem] = count == 1
 	}
-	return wikilinkRenderer{uniqueStem: unique}
+	return wikilinkRenderer{listed: listed, uniqueStem: unique}
 }
 
 func (r wikilinkRenderer) target(notePath string) string {
@@ -113,6 +116,11 @@ func nodeLocatorKind(ref NodeRef) NodeKind {
 		return NodeKindNote
 	}
 	return ref.Kind
+}
+
+// NodeLocatorKey returns the key Locators files ref's locator under.
+func NodeLocatorKey(ref NodeRef) string {
+	return nodeLocatorMapKey(normalizeLinkNodeRef(ref))
 }
 
 func nodeLocatorMapKey(ref NodeRef) string {

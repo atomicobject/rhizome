@@ -29,8 +29,7 @@ func ScanConfiguredCodeRefsForInputs(ctx context.Context, vaultDef obsidian.Vaul
 	if err != nil {
 		return nil, err
 	}
-	aliasesByPath := aliasesForConfiguredCodeRefs(ctx, vaultDef, noteReader, notes)
-	noteCache := obsidian.BuildNotePathCacheWithAliases(notes, aliasesByPath)
+	noteCache := NoteLinkCache(ctx, vaultDef, noteReader, notes)
 	vaultPaths, err := paths.NewVaultPaths(vaultDef.BasePath())
 	if err != nil {
 		return nil, err
@@ -68,7 +67,13 @@ func ScanConfiguredCodeRefsForInputs(ctx context.Context, vaultDef obsidian.Vaul
 	return refsByFile, nil
 }
 
-func aliasesForConfiguredCodeRefs(ctx context.Context, vaultDef obsidian.VaultDefinition, noteReader obsidian.NoteReader, notes []string) map[string][]string {
+// NoteLinkCache resolves authored links against notes, including the aliases
+// the reader exposes. Without loaded facts it reads every note for its aliases.
+func NoteLinkCache(ctx context.Context, vaultDef obsidian.VaultDefinition, noteReader obsidian.NoteReader, notes []string) *obsidian.NotePathCache {
+	return obsidian.BuildNotePathCacheWithAliases(notes, noteAliasesFromReader(ctx, vaultDef, noteReader, notes))
+}
+
+func noteAliasesFromReader(ctx context.Context, vaultDef obsidian.VaultDefinition, noteReader obsidian.NoteReader, notes []string) map[string][]string {
 	facts := NoteFactsFromReader(noteReader)
 	if facts.persisted != nil && facts.persisted.store != nil {
 		if aliases, err := facts.persisted.store.CurrentNoteAliases(ctx); err == nil {

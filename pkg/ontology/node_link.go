@@ -230,6 +230,22 @@ func (s *NodeLinkService) LinkTargets(ctx context.Context, req LinkTargetRequest
 	}
 	result := LinkTargetResult{Targets: map[string]NodeLinkTarget{}}
 	snapshots := map[string]*DocumentSnapshot{}
+	loadSnapshot := func(path string) (*DocumentSnapshot, error) {
+		if snapshot := snapshots[path]; snapshot != nil {
+			return snapshot, nil
+		}
+		load := s.LoadSnapshot
+		if load == nil {
+			load = func(ctx context.Context, path string) (*DocumentSnapshot, error) {
+				return LoadDocumentSnapshot(ctx, s.VaultDef, s.NoteReader, path)
+			}
+		}
+		snapshot, err := load(ctx, path)
+		if err == nil {
+			snapshots[path] = snapshot
+		}
+		return snapshot, err
+	}
 	fixPlan := &NodeLinkFixPlan{}
 
 	for _, inputRef := range req.Refs {
@@ -276,6 +292,25 @@ func (s *NodeLinkService) LinkTargets(ctx context.Context, req LinkTargetRequest
 			continue
 		}
 		if ref.Kind == "" || ref.Kind == NodeKindNote {
+			// A path outside the note list can still be a live note the list lags or omits.
+			if !renderer.listed[ref.NotePath] {
+				snapshot, err := loadSnapshot(ref.NotePath)
+				if canceled := ctx.Err(); canceled != nil {
+					return result, canceled
+				}
+				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					return result, err
+				}
+				if err != nil || snapshot == nil {
+					result.Diagnostics = append(result.Diagnostics, NodeLinkDiagnostic{
+						Code:     "note_not_found",
+						NotePath: ref.NotePath,
+						Ref:      ref,
+						Message:  fmt.Sprintf("no note exists at %q", ref.NotePath),
+					})
+					continue
+				}
+			}
 			target := noteLinkTarget(ref, renderer)
 			result.Targets[key] = target
 			continue
@@ -289,32 +324,21 @@ func (s *NodeLinkService) LinkTargets(ctx context.Context, req LinkTargetRequest
 			})
 			continue
 		}
-		snapshot := snapshots[ref.NotePath]
-		if snapshot == nil {
-			load := s.LoadSnapshot
-			if load == nil {
-				load = func(ctx context.Context, path string) (*DocumentSnapshot, error) {
-					return LoadDocumentSnapshot(ctx, s.VaultDef, s.NoteReader, path)
-				}
-			}
-			loaded, err := load(ctx, ref.NotePath)
-			if canceled := ctx.Err(); canceled != nil {
-				return result, canceled
-			}
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				return result, err
-			}
-			if err != nil {
-				result.Diagnostics = append(result.Diagnostics, NodeLinkDiagnostic{
-					Code:     "snapshot_load_failed",
-					NotePath: ref.NotePath,
-					Ref:      ref,
-					Message:  err.Error(),
-				})
-				continue
-			}
-			snapshot = loaded
-			snapshots[ref.NotePath] = snapshot
+		snapshot, err := loadSnapshot(ref.NotePath)
+		if canceled := ctx.Err(); canceled != nil {
+			return result, canceled
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return result, err
+		}
+		if err != nil {
+			result.Diagnostics = append(result.Diagnostics, NodeLinkDiagnostic{
+				Code:     "snapshot_load_failed",
+				NotePath: ref.NotePath,
+				Ref:      ref,
+				Message:  err.Error(),
+			})
+			continue
 		}
 		projection, err := s.projectEmbedded(snapshot, ref)
 		if err != nil || projection == nil {
