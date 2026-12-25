@@ -149,6 +149,7 @@ func TestRebuildAndRecoveryReuseVectorsFromBeforeTheVectorCache(t *testing.T) {
 	}{
 		{name: "rebuild typed notes", state: `UPDATE rzm_migration_state SET version = 77 WHERE domain = 'intel'`, args: []string{"--rebuild"}},
 		{name: "rebuild plain notes", plainOnly: true, state: `UPDATE rzm_migration_state SET version = 77 WHERE domain = 'intel'`, args: []string{"--rebuild"}},
+		{name: "rebuild plain notes after a finished backfill lost its cache", plainOnly: true, state: `INSERT INTO index_metadata (key, value) VALUES ('intel_embedding_cache_note_backfill', '1')`, args: []string{"--rebuild"}},
 		{name: "recover typed notes", state: `UPDATE rzm_migration_state SET version = 40 WHERE domain = 'intel'`},
 		{name: "recover plain notes", plainOnly: true, state: `UPDATE rzm_migration_state SET version = 40 WHERE domain = 'intel'`},
 	} {

@@ -280,11 +280,24 @@ func noteVectorRows(dims int, providerPrefix string) string {
 }
 
 // PublishedVectorRows returns the queries that select, as cache rows (provider,
-// model, dimensions, text_hash, vector, format), every vector published in q
-// that its cache may lack: databases older than the cache hold no other copy.
-// Plain-note rows come back under unverifiedNoteProvider, and only while the
-// note backfill is pending; afterwards the cache already has every usable one.
-func PublishedVectorRows(ctx context.Context, q sqlQueryer) ([]string, error) {
+// model, dimensions, text_hash, vector, format), the vectors published in q that
+// its cache may lack: a database older than the cache holds no other copy. Once
+// both backfills ran the cache has every usable one, so there are no queries
+// unless it is missing or cacheDamaged. Plain-note rows come back under
+// unverifiedNoteProvider.
+func PublishedVectorRows(ctx context.Context, q sqlQueryer, cacheDamaged bool) ([]string, error) {
+	cached, err := tableExistsQuery(ctx, q, "intel_embedding_cache")
+	if err != nil {
+		return nil, err
+	}
+	if metadata, err := tableExistsQuery(ctx, q, "index_metadata"); err != nil {
+		return nil, err
+	} else if metadata && cached && !cacheDamaged {
+		var backfilled bool
+		if err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM index_metadata WHERE key = ?)`, noteEmbeddingCacheBackfillKey).Scan(&backfilled); err != nil || backfilled {
+			return nil, err
+		}
+	}
 	dimensions, err := intelVectorSizes(ctx, q)
 	if err != nil {
 		return nil, err
@@ -292,15 +305,6 @@ func PublishedVectorRows(ctx context.Context, q sqlQueryer) ([]string, error) {
 	notes, err := tableExistsQuery(ctx, q, "emb_index_meta")
 	if err != nil {
 		return nil, err
-	}
-	if metadata, err := tableExistsQuery(ctx, q, "index_metadata"); err != nil {
-		return nil, err
-	} else if metadata {
-		var settled bool
-		if err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM index_metadata WHERE key = ?)`, noteEmbeddingCacheBackfillKey).Scan(&settled); err != nil {
-			return nil, err
-		}
-		notes = notes && !settled
 	}
 	var queries []string
 	for _, dims := range dimensions {
@@ -338,7 +342,7 @@ func rescuePublishedVectors(ctx context.Context, db *sql.DB, intact bool) error 
 		if err := createEmbeddingCacheSchema(ctx, tx); err != nil {
 			return err
 		}
-		queries, err := PublishedVectorRows(ctx, tx)
+		queries, err := PublishedVectorRows(ctx, tx, !intact)
 		if err != nil && (ctx.Err() != nil || !sqliteutil.IsUnreadable(err)) {
 			return err
 		}

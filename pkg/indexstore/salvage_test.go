@@ -120,13 +120,16 @@ func TestClobberKeepsOnlyPaidVectors(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, notes.RestoreEmbeddingCache(t.Context(), []embsqlite.CachedVector{{Hash: embeddings.HashText("legacy"), Vector: vectorOf("legacy")}}))
 	require.NoError(t, notes.Close())
+	execAll(t, store,
+		`CREATE TABLE ontology_embedding_cache (provider TEXT, model TEXT, dimensions INTEGER, text_hash TEXT, vector BLOB, last_used_at INTEGER)`,
+		fmt.Sprintf(`INSERT INTO ontology_embedding_cache VALUES ('test', 'small', 4, '%s', X'%X', 1)`, embeddings.HashText("interim"), vectorBytes(vectorOf("interim")...)))
 	require.NoError(t, store.Close())
 
 	salvage, err := Clobber(t.Context(), path, false)
 	require.NoError(t, err)
-	require.Equal(t, Salvage{Kept: 3}, salvage)
+	require.Equal(t, Salvage{Kept: 4}, salvage)
 	requireNoLeftovers(t, path)
-	require.ElementsMatch(t, []string{noteRow, codeRow, "note|test|small|legacy|"}, paidVectors(t, path, "note", "code", "legacy"))
+	require.ElementsMatch(t, []string{noteRow, codeRow, "note|test|small|legacy|", "note|test|small|interim|"}, paidVectors(t, path, "note", "code", "legacy", "interim"))
 	store, err = semdb.Open(path)
 	require.NoError(t, err)
 	var stale int

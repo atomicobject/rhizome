@@ -1,7 +1,7 @@
 ---
 summary: "Operational design constraints and review checklist for the indexing subsystem: pipeline stages, single queued writer lane, batching policy, index lock, and watcher integration."
 reference-kind: guide
-last-verified: 2026-12-23
+last-verified: 2026-12-24
 code-paths:
   - pkg/app/indexing
   - pkg/app/indexcore

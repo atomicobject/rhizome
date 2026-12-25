@@ -115,20 +115,27 @@ func salvageInto(ctx context.Context, store *semdb.Store, oldPath string) (Salva
 	return salvage, err
 }
 
-// vectorCaches are the content caches a rebuild must not lose. The older note
-// and code caches name their provider and model once, in a metadata row.
-var vectorCaches = []struct {
-	table, columns, join string
-	code                 bool
-}{
-	{table: "emb_embedding_cache", columns: "COALESCE(m.provider, ''), COALESCE(m.model, ''), c.dimensions, c.content_hash, c.embedding", join: "LEFT JOIN emb_index_meta m ON m.id = 1 AND m.dimensions = c.dimensions"},
-	{table: "code_embedding_cache", columns: "COALESCE(m.provider, ''), COALESCE(m.model, ''), c.dimensions, c.content_hash, c.embedding", join: "LEFT JOIN code_index_meta m ON m.id = 1 AND m.dimensions = c.dimensions", code: true},
-	{table: "intel_embedding_cache", columns: "c.provider, c.model, c.dimensions, c.text_hash, c.vector"},
+// vectorCache is a content cache a rebuild must not lose. Its columns are
+// provider, model, dimensions, text hash and vector.
+type vectorCache struct{ table, columns, join string }
+
+// The note and code caches name their provider and model once, in a metadata row.
+const (
+	keyedColumns   = "c.provider, c.model, c.dimensions, c.text_hash, c.vector"
+	unkeyedColumns = "COALESCE(m.provider, ''), COALESCE(m.model, ''), c.dimensions, c.content_hash, c.embedding"
+)
+
+// intelCaches are copied to the Intel cache, the most authoritative first.
+var intelCaches = []vectorCache{
+	{"intel_embedding_cache", keyedColumns, ""},
+	{"ontology_embedding_cache", keyedColumns, ""}, // What interim builds called it.
+	{"emb_embedding_cache", unkeyedColumns, "LEFT JOIN emb_index_meta m ON m.id = 1 AND m.dimensions = c.dimensions"},
 }
 
-// copyVectors reads every vector source of the database at path, the most
-// authoritative last because the last write of a key wins. unread is the first
-// damage it met.
+var codeCache = vectorCache{"code_embedding_cache", unkeyedColumns, "LEFT JOIN code_index_meta m ON m.id = 1 AND m.dimensions = c.dimensions"}
+
+// copyVectors copies the first vector it finds for each key from the database at
+// path. unread is the first damage it met.
 func copyVectors(ctx context.Context, path string, store *semdb.Store, code *embsqlite.CodeStore) (unread, err error) {
 	// tolerate records damage and passes on what is not damage.
 	tolerate := func(err error) error {
@@ -145,7 +152,8 @@ func copyVectors(ctx context.Context, path string, store *semdb.Store, code *emb
 	}
 	old, err := sqliteutil.OpenDSN(sqliteutil.DSNWithOptions(path, sqliteutil.DSNOptions{ReadOnly: true}), sqliteutil.Options{MaxOpenConns: 1})
 	if err != nil {
-		return unread, tolerate(err)
+		err = tolerate(err)
+		return unread, err
 	}
 	defer old.Close()
 	// A read error in a memory-mapped page would crash the process.
@@ -182,10 +190,19 @@ func copyVectors(ctx context.Context, path string, store *semdb.Store, code *emb
 		}
 		return rows.Err(), tolerate(rows.Err())
 	}
+	type key struct {
+		provider, model, hash string
+		dimensions            int
+	}
+	copied := map[key]bool{}
 	writeIntel := func(rows []vectorRow) error {
-		entries := make([]semdb.EmbeddingCacheEntry, len(rows))
-		for i, row := range rows {
-			entries[i] = semdb.EmbeddingCacheEntry{Provider: row.provider, Model: row.model, TextHash: row.hash, Vector: row.vector, Format: row.format}
+		var entries []semdb.EmbeddingCacheEntry
+		for _, row := range rows {
+			k := key{row.provider, row.model, row.hash, len(row.vector)}
+			if !copied[k] {
+				copied[k] = true
+				entries = append(entries, semdb.EmbeddingCacheEntry{Provider: row.provider, Model: row.model, TextHash: row.hash, Vector: row.vector, Format: row.format})
+			}
 		}
 		return store.UpsertEmbeddingCache(ctx, entries)
 	}
@@ -205,7 +222,34 @@ func copyVectors(ctx context.Context, path string, store *semdb.Store, code *emb
 		return code.RestoreEmbeddingCache(ctx, vectors)
 	}
 
-	published, err := semdb.PublishedVectorRows(ctx, old)
+	copyCache := func(cache vectorCache, write func([]vectorRow) error) error {
+		var columns, formats int
+		if err := old.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(name = 'format'), 0) FROM pragma_table_info(?)`, cache.table).Scan(&columns, &formats); err != nil {
+			return tolerate(err)
+		}
+		if columns == 0 {
+			return nil
+		}
+		format := "''" // Before caches recorded it.
+		if formats > 0 {
+			format = "c.format"
+		}
+		query := fmt.Sprintf(`SELECT %s, %s FROM %s c %s ORDER BY c.rowid`, cache.columns, format, cache.table, cache.join)
+		damage, err := copyRows(query, write)
+		if err == nil && damage != nil {
+			// Damage stops a scan where it lies. The other direction reaches
+			// the rows behind it.
+			_, err = copyRows(query+" DESC", write)
+		}
+		return err
+	}
+
+	for _, cache := range intelCaches {
+		if err := copyCache(cache, writeIntel); err != nil {
+			return unread, err
+		}
+	}
+	published, err := semdb.PublishedVectorRows(ctx, old, unread != nil)
 	if err != nil {
 		if err := tolerate(err); err != nil {
 			return unread, err
@@ -216,36 +260,8 @@ func copyVectors(ctx context.Context, path string, store *semdb.Store, code *emb
 			return unread, err
 		}
 	}
-	for _, cache := range vectorCaches {
-		var columns, formats int
-		if err := old.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(name = 'format'), 0) FROM pragma_table_info(?)`, cache.table).Scan(&columns, &formats); err != nil {
-			if err := tolerate(err); err != nil {
-				return unread, err
-			}
-		}
-		if columns == 0 {
-			continue
-		}
-		format := "''" // Before caches recorded it.
-		if formats > 0 {
-			format = "c.format"
-		}
-		write := writeIntel
-		if cache.code {
-			write = writeCode
-		}
-		query := fmt.Sprintf(`SELECT %s, %s FROM %s c %s ORDER BY c.rowid`, cache.columns, format, cache.table, cache.join)
-		damage, err := copyRows(query, write)
-		if err == nil && damage != nil {
-			// Damage stops a scan where it lies. The other direction reaches
-			// the rows behind it.
-			_, err = copyRows(query+" DESC", write)
-		}
-		if err != nil {
-			return unread, err
-		}
-	}
-	return unread, nil
+	err = copyCache(codeCache, writeCode)
+	return unread, err
 }
 
 type vectorRow struct {
