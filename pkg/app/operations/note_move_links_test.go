@@ -1,0 +1,292 @@
+package operations_test
+
+import (
+	"fmt"
+	"io/fs"
+	"math/rand"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	actions "github.com/atomicobject/rhizome/pkg/app/operations"
+	"github.com/atomicobject/rhizome/pkg/noteformat"
+	"github.com/atomicobject/rhizome/pkg/notemeta"
+	"github.com/atomicobject/rhizome/pkg/validate"
+	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
+	"github.com/stretchr/testify/require"
+)
+
+func moveInLinkVault(t *testing.T, files map[string]string, overwrite bool, moves ...actions.MoveRequest) (map[string]string, actions.MoveSummary, error) {
+	t.Helper()
+	root := t.TempDir()
+	for name, content := range files {
+		seedMoveEndpoint(t, root, name, content)
+	}
+	summary, err := actions.MoveNotes(namespaceVault{path: root}, nil, actions.MoveParams{
+		NoteMetadata: namespaceTestMetadata(t), PostApplyRefresher: namespaceTestRefresher(t, root), Moves: moves, Overwrite: overwrite, UpdateBacklinks: true,
+	})
+	after := make(map[string]string)
+	require.NoError(t, fs.WalkDir(os.DirFS(root), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if strings.HasPrefix(name, ".") && name != "." {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if _, seeded := files[name]; seeded || strings.HasSuffix(name, ".md") || slices.ContainsFunc(moves, func(m actions.MoveRequest) bool { return m.Target == name }) {
+			after[name] = readMoveEndpoint(t, filepath.Join(root, name))
+		}
+		return nil
+	}))
+	return after, summary, err
+}
+
+func TestMoveNotesKeepsLinksOnTheirNotes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, source, target string
+		files, want          map[string]string
+		updates              int
+	}{
+		{"space in the new name", "Old.md", "New Name.md",
+			map[string]string{"Old.md": "o", "B.md": `[x](Old.md) [y](Old.md#h "T") [z](<Old.md>)`},
+			map[string]string{"B.md": `[x](New%20Name.md) [y](New%20Name.md#h "T") [z](<New Name.md>)`}, 3},
+		{"path from another folder", "a/Old.md", "a/New.md",
+			map[string]string{"a/Old.md": "o", "b/B.md": "[x](../a/Old.md#h) [y](<../a/Old.md>) [z](a/Old.md) [r](/a/Old.md) [e](../a/Old)"},
+			map[string]string{"b/B.md": "[x](../a/New.md#h) [y](<../a/New.md>) [z](a/New.md) [r](/a/New.md) [e](../a/New)"}, 5},
+		{"path from a deep folder", "Zed.md", "New.md",
+			map[string]string{"Zed.md": "z", "a/deep/New.md": "n", "a/deep/B.md": "[x](<../../Zed.md>)"},
+			map[string]string{"a/deep/B.md": "[x](<../../New.md>)"}, 1},
+		{"the moved note's own links", "Old.md", "c/Old.md",
+			map[string]string{"Old.md": "[x](B.md) [y](a/D.md) ![i](img/p%201.png) [d](img/) [[B]] [gone](Gone.md) [web](https://example.com/B.md) [s](Old.md)", "B.md": "b", "c/B.md": "cb", "a/D.md": "d", "d/D.md": "dd", "img/p 1.png": "p"},
+			// [[B]] named two notes before the move, so it had no target to keep.
+			map[string]string{"c/Old.md": "[x](../B.md) [y](../a/D.md) ![i](../img/p%201.png) [d](../img/) [[B]] [gone](Gone.md) [web](https://example.com/B.md) [s](Old.md)"}, 4},
+		{"another note with the same file name", "Old.md", "New.md",
+			map[string]string{"Old.md": "o", "a/Old.md": "ao", "a/B.md": "[x](Old.md) [y](../Old.md)"},
+			map[string]string{"a/B.md": "[x](Old.md) [y](../New.md)"}, 1},
+		{"new name already taken elsewhere", "a/Old.md", "a/New.md",
+			map[string]string{"a/Old.md": "o", "b/New.md": "n", "B.md": "[[Old]] [[Old#h|label]]"},
+			map[string]string{"B.md": "[[a/New]] [[a/New#h|label]]"}, 2},
+		{"stale folder in a wikilink", "a/Old.md", "a/New.md",
+			map[string]string{"a/Old.md": "o", "B.md": "[[gone/Old]]"},
+			map[string]string{"B.md": "[[a/New]]"}, 1},
+		{"alias", "a/Old.md", "b/New.md",
+			map[string]string{"a/Old.md": "---\naliases: [Nick]\n---\n", "B.md": "[[Nick]]"},
+			map[string]string{"B.md": "[[Nick]]"}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			after, summary, err := moveInLinkVault(t, tc.files, false, actions.MoveRequest{Source: tc.source, Target: tc.target})
+			require.NoError(t, err)
+			for name, want := range tc.want {
+				require.Equal(t, want, after[name], name)
+			}
+			require.Equal(t, tc.updates, summary.TotalLinkUpdates)
+		})
+	}
+}
+
+func TestMoveNotesRefusesToStrandLinks(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, source, target, want string
+		files                      map[string]string
+	}{
+		{"moved to the root beside a same-named note", "a/Old.md", "Old.md", `B.md:2: "a/Old" reaches a/Old.md`,
+			map[string]string{"a/Old.md": "o", "b/Old.md": "bo", "B.md": "\n[[a/Old]]"}},
+		{"new name makes another note's link ambiguous", "a/Old.md", "a/New.md", `B.md:1: "New" reaches New.md`,
+			map[string]string{"a/Old.md": "o", "New.md": "n", "B.md": "[[New]]"}},
+		{"new name takes another note's alias", "Old.md", "Nick.md", `B.md:1: "Nick" reaches a/Real.md`,
+			map[string]string{"Old.md": "o", "a/Real.md": "---\naliases: Nick\n---\n", "B.md": "[[Nick]]"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			after, summary, err := moveInLinkVault(t, tc.files, false, actions.MoveRequest{Source: tc.source, Target: tc.target})
+			require.ErrorContains(t, err, tc.want)
+			require.Equal(t, validate.NamespaceNotStarted, summary.Mutation.Current.Decision)
+			require.Equal(t, tc.files, after)
+		})
+	}
+}
+
+func TestMoveNotesFindsLinksWhenTheRequestSpellsAnotherCase(t *testing.T) {
+	t.Parallel()
+	if !obsidian.IsCaseInsensitiveFS() {
+		t.Skip("the request names no file here")
+	}
+	after, _, err := moveInLinkVault(t, map[string]string{"a/Old.md": "o", "B.md": "[[Old]] [[a/Old]] [x](a/Old.md)"}, false, actions.MoveRequest{Source: "a/old.md", Target: "Old.md"})
+	require.NoError(t, err)
+	require.Equal(t, "[[Old]] [[Old]] [x](Old.md)", after["B.md"])
+}
+
+type reachedLink struct {
+	graph, file string // what the graph reaches, and the file at the literal Markdown path
+	line        int
+}
+
+func reachedLinks(t *testing.T, files map[string]string, note string) []reachedLink {
+	t.Helper()
+	indexer := namespaceTestMetadata(t)
+	var notes []string
+	aliases := make(map[string][]string)
+	for name, content := range files {
+		if strings.HasSuffix(name, ".md") {
+			source, err := indexer.ProjectNoteLinkSource(name, content, 0)
+			require.NoError(t, err)
+			notes = append(notes, name)
+			aliases[name] = source.Aliases
+		}
+	}
+	cache := obsidian.BuildNotePathCacheWithAliases(notes, aliases)
+	source, err := indexer.ProjectNoteLinkSource(note, files[note], 0)
+	require.NoError(t, err)
+	var reached []reachedLink
+	for _, link := range source.AuthoredLinks {
+		target, _ := notemeta.ResolveProjectedLink(cache, note, nil, link)
+		result := reachedLink{graph: target, line: strings.Count(files[note][:link.RawRange.StartByte], "\n")}
+		if link.Resolution == noteformat.LinkResolutionRelativePath && link.Path != "" {
+			decoded, err := url.PathUnescape(link.Path)
+			require.NoError(t, err)
+			literal := path.Join(path.Dir(note), decoded)
+			if strings.HasPrefix(decoded, "/") {
+				literal = decoded[1:]
+			}
+			if files[literal] != "" {
+				result.file = literal
+			}
+		}
+		reached = append(reached, result)
+	}
+	return reached
+}
+
+// For random small vaults, every link that reached a note before a move reaches
+// the same note after it, and no unrelated line changes.
+func TestMoveNotesKeepsEveryResolvedLink(t *testing.T) {
+	t.Parallel()
+	const vaults = 60
+	dirs := []string{"", "a", "b", "My Folder", "a/deep"}
+	names := []string{"Old", "Two Words", "Näme", "Plan (1)", "Zed", "50% #1"}
+	moved := make([]bool, vaults)
+	t.Run("vaults", func(t *testing.T) {
+		for seed := range vaults {
+			t.Run(fmt.Sprint(seed), func(t *testing.T) {
+				t.Parallel()
+				random := rand.New(rand.NewSource(int64(seed)))
+				pick := func(values []string) string { return values[random.Intn(len(values))] }
+				files := map[string]string{"a/pic 1.png": "p"}
+				for range 9 {
+					files[path.Join(pick(dirs), pick(names))+".md"] = "x"
+				}
+				var notes []string
+				for name := range files {
+					notes = append(notes, name)
+				}
+				slices.Sort(notes)
+				for _, note := range notes {
+					if !strings.HasSuffix(note, ".md") {
+						continue
+					}
+					lines := []string{"---", `up: "[[` + strings.TrimSuffix(pick(notes), ".md") + `]]"`}
+					if random.Intn(4) == 0 {
+						lines = append(lines, "aliases: ["+pick([]string{"Nick", "Zed", "Fresh"})+"]")
+					}
+					lines = append(lines, "---", "# Top")
+					for range 8 {
+						to := pick(notes)
+						rel, err := filepath.Rel(path.Dir(note), to)
+						require.NoError(t, err)
+						rel = filepath.ToSlash(rel)
+						escaped := strings.ReplaceAll(url.PathEscape(rel), "%2F", "/")
+						name := strings.TrimSuffix(path.Base(to), ".md")
+						angled := strings.NewReplacer("%", "%25", "#", "%23").Replace(rel)
+						at := pick([]string{"", "", "#Top"})
+						lines = append(lines, "- "+pick([]string{
+							"[[" + name + at + "]]", "[[" + strings.TrimSuffix(to, ".md") + at + "|label]]", "![[" + to + "]]",
+							"[x](<" + angled + at + ">)", "[x](" + escaped + at + ")", `[x](` + escaped + ` "T")`, "[x](" + strings.TrimSuffix(escaped, ".md") + ")",
+							"[x](/" + strings.ReplaceAll(url.PathEscape(to), "%2F", "/") + ")", "[[Nick]]", "[[stale/" + name + "]]", "[[Missing]]", "`[[" + name + "]]`",
+							"[![i](" + escaped + ")](" + escaped + ")",
+						}))
+					}
+					files[note] = strings.Join(lines, "\n") + "\n"
+				}
+
+				targets := make(map[string]string)
+				var moves []actions.MoveRequest
+				for range 1 + random.Intn(2) {
+					from := pick(notes)
+					to := path.Join(pick(append(dirs, "c/new")), pick([]string{path.Base(from), path.Base(from), "Fresh.md", "New (2) Nöte.md", "100% #2.md"}))
+					taken := files[to] != "" || targets[from] != "" || path.Ext(from) != path.Ext(to)
+					for _, other := range targets {
+						taken = taken || other == to
+					}
+					if !taken {
+						targets[from] = to
+						moves = append(moves, actions.MoveRequest{Source: from, Target: to})
+					}
+				}
+				if len(moves) == 0 {
+					return
+				}
+				after, _, err := moveInLinkVault(t, files, false, moves...)
+				if err != nil {
+					require.ErrorContains(t, err, "would stop reaching their note")
+					require.Equal(t, files, after)
+					return
+				}
+				moved[seed] = true
+				final := func(name string) string {
+					if target := targets[name]; target != "" {
+						return target
+					}
+					return name
+				}
+				require.Len(t, after, len(files))
+				for _, note := range notes {
+					if !strings.HasSuffix(note, ".md") {
+						continue
+					}
+					old, now := reachedLinks(t, files, note), reachedLinks(t, after, final(note))
+					oldLines, newLines := strings.Split(files[note], "\n"), strings.Split(after[final(note)], "\n")
+					require.Len(t, newLines, len(oldLines), note)
+					require.Len(t, now, len(old), note)
+					mayChange := make(map[int]bool)
+					for i, link := range old {
+						context := fmt.Sprintf("%v: %s: %q became %q", moves, note, oldLines[link.line], newLines[link.line])
+						if link.graph != "" {
+							require.Equal(t, final(link.graph), now[i].graph, context)
+						}
+						if link.file != "" {
+							require.Equal(t, final(link.file), now[i].file, context)
+						}
+						mayChange[link.line] = mayChange[link.line] || final(note) != note || targets[link.graph] != "" || targets[link.file] != ""
+					}
+					for i := range oldLines {
+						for from := range targets {
+							// The graph calls [[Old]] ambiguous beside a/Old.md, but Obsidian
+							// opens the root note, so a move of the root note updates it.
+							mayChange[i] = mayChange[i] || strings.Contains(oldLines[i], "[["+strings.TrimSuffix(from, ".md"))
+						}
+						if !mayChange[i] {
+							require.Equal(t, oldLines[i], newLines[i], note)
+						}
+					}
+				}
+			})
+		}
+	})
+	count := 0
+	for _, ok := range moved {
+		if ok {
+			count++
+		}
+	}
+	require.Greater(t, count, vaults/3, "too few vaults moved to prove anything")
+}

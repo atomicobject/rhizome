@@ -80,10 +80,3 @@ func MoveNotes(vault repoconfig.VaultManager, uri obsidian.UriManager, params Mo
 
 	return summary, nil
 }
-
-type linkMapping struct {
-	Old            string
-	New            string
-	BasenameUnique bool // true if no other note in the vault shares this basename
-	OldAliases     []string
-}

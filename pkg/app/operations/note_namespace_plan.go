@@ -95,7 +95,6 @@ func (p *noteNamespacePlanner) PlanNamespaceMutation(ctx context.Context, lease 
 	}
 	var operations []validate.RepairOperation
 	var summary noteNamespaceSummary
-	var mappings []linkMapping
 	p.codeMappings = nil
 	for _, plan := range plans {
 		file, err := capture(plan.source.rel)
@@ -120,7 +119,6 @@ func (p *noteNamespacePlanner) PlanNamespaceMutation(ctx context.Context, lease 
 			SourceHash: validate.SourceHash(file.content), SourceMode: &file.mode, DestinationState: destination,
 		})
 		summary.Results = append(summary.Results, MoveResult{Source: plan.source.rel, Target: plan.target.rel})
-		mappings = append(mappings, linkMapping{Old: plan.source.rel, New: plan.target.rel, OldAliases: plan.sourceAliases()})
 		p.codeMappings = append(p.codeMappings, coderefs.RefMapping{OldPath: plan.source.rel, NewPath: plan.target.rel, OldPathAliases: plan.sourceAliases()})
 	}
 	if p.updateBacklinks {
@@ -129,7 +127,6 @@ func (p *noteNamespacePlanner) PlanNamespaceMutation(ctx context.Context, lease 
 		if err != nil {
 			return validate.NamespaceMutationPlan{}, err
 		}
-		setNamespaceBasenameUniqueness(mappings, hosts, matcher)
 		for i := range hosts {
 			host := &hosts[i]
 			reachable, ignored := namespaceHostVisibility(host.final, matcher)
@@ -147,20 +144,32 @@ func (p *noteNamespacePlanner) PlanNamespaceMutation(ctx context.Context, lease 
 			if err != nil {
 				return validate.NamespaceMutationPlan{}, err
 			}
-			content := string(file.content)
-			for j, mapping := range mappings {
-				rewritten, count := obsidian.RewriteLinksInContentWithOptions(content, mapping.Old, mapping.New, mapping.BasenameUnique, mapping.OldAliases...)
-				content = rewritten
-				summary.Results[j].LinkUpdates += count
-				summary.TotalLinkUpdates += count
+			host.file = file
+		}
+		links, err := p.newNoteMoveLinks(vaultPaths.Root(), plans, hosts, matcher, capture)
+		if err != nil {
+			return validate.NamespaceMutationPlan{}, err
+		}
+		for i := range hosts {
+			host := &hosts[i]
+			if host.file == nil {
+				continue
 			}
-			host.file = &noteNamespaceFile{content: []byte(content), mode: file.mode}
+			file := host.file
+			content := links.rewrite(*host, summary.Results)
 			if content != string(file.content) {
+				host.file = &noteNamespaceFile{content: []byte(content), mode: file.mode}
 				operations = append(operations, validate.RepairOperation{
 					Kind: validate.RepairOperationWrite, Path: host.source, Content: host.file.content,
 					SourceHash: validate.SourceHash(file.content), SourceMode: &file.mode,
 				})
 			}
+		}
+		if err := links.lostError(); err != nil {
+			return validate.NamespaceMutationPlan{}, err
+		}
+		for _, result := range summary.Results {
+			summary.TotalLinkUpdates += result.LinkUpdates
 		}
 		for i := range summary.Results {
 			pointers := namespaceHeadingPointers(hosts, summary.Results[i].Target)
@@ -259,27 +268,6 @@ func namespaceHostVisibility(rel string, matcher *ignore.Matcher) (reachable, ig
 		}
 	}
 	return true, matcher.IsIgnoredShallow(rel, false)
-}
-
-func setNamespaceBasenameUniqueness(mappings []linkMapping, hosts []noteNamespaceHost, matcher *ignore.Matcher) {
-	counts := make(map[string]int)
-	for _, host := range hosts {
-		reachable, ignored := namespaceHostVisibility(host.final, matcher)
-		if reachable && !ignored && filepath.Ext(host.final) == ".md" {
-			counts[obsidian.NormalizeForComparison(strings.TrimSuffix(filepath.Base(host.final), ".md"))]++
-		}
-	}
-	for _, mapping := range mappings {
-		oldBase := strings.TrimSuffix(filepath.Base(mapping.Old), filepath.Ext(mapping.Old))
-		newBase := strings.TrimSuffix(filepath.Base(mapping.New), filepath.Ext(mapping.New))
-		if strings.ToLower(filepath.Ext(mapping.Old)) == ".md" && obsidian.NormalizeForComparison(oldBase) != obsidian.NormalizeForComparison(newBase) {
-			counts[obsidian.NormalizeForComparison(oldBase)]++
-		}
-	}
-	for i := range mappings {
-		oldBase := strings.TrimSuffix(filepath.Base(mappings[i].Old), filepath.Ext(mappings[i].Old))
-		mappings[i].BasenameUnique = strings.ToLower(filepath.Ext(mappings[i].Old)) != ".md" || counts[obsidian.NormalizeForComparison(oldBase)] <= 1
-	}
 }
 
 func namespaceHeadingPointers(hosts []noteNamespaceHost, target string) []HeadingPointer {
