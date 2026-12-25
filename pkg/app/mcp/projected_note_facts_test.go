@@ -122,6 +122,7 @@ func TestInventoryToolsKeepUnmatchedScopeEmpty(t *testing.T) {
 		"no patterns":    {args: map[string]any{"match": []any{}}, wantShared: 2},
 		"matching tag":   {args: map[string]any{"match": []any{"tag:dept/team0"}}, wantShared: 1},
 		"unmatched tag":  {args: map[string]any{"match": []any{"tag:no-such-tag"}}},
+		"blank pattern":  {args: map[string]any{"match": []any{""}}},
 		"unmatched path": {args: map[string]any{"match": []any{"absent/not-here.md"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
