@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	embsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
@@ -524,6 +525,36 @@ func TestClobberReadsAroundDamagedPages(t *testing.T) {
 }
 
 // Each case is what a call that died at one step leaves behind.
+// A database from before the vector cache holds its note vectors only in a vec0
+// table, which reports damage and a passing read error alike.
+func TestClobberReadsAroundVectorsTheVectorTableCannotRead(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "db.sqlite")
+	store := seedPaidVectors(t, path)
+	texts := []string{"first", "second", "third", "fourth", "fifth"}
+	vectors := map[string]embeddings.Embedding{}
+	chunks := make([]codeanchor.IntelChunk, len(texts))
+	for i, text := range texts {
+		vectors[text] = vectorOf(text)
+		chunks[i] = codeanchor.IntelChunk{ChunkID: text, OwnerID: "n", OwnerType: "ontology_node", Ord: i, Granularity: "node_body", ContentHash: embeddings.HashText(text), UpdatedAt: 1}
+	}
+	require.NoError(t, store.ReplaceIntelChunks(t.Context(), []string{"n"}, chunks))
+	require.NoError(t, store.UpsertEmbeddings(t.Context(), vectors))
+	execAll(t, store, `PRAGMA foreign_keys = OFF`, `DROP TABLE intel_embedding_cache`)
+	execAll(t, store, `INSERT INTO ontology_node_embedding_state (chunk_id, node_id, note_path, type_name, node_kind, embedding_schema_signature, node_structure_fingerprint, source_content_hash, chunk_text_hash, chunk_granularity, provider, model, updated_at)
+		SELECT chunk_id, 'n', 'n.md', 'T', 'NOTE', '', '', '', content_hash, 'node_body', 'test', 'small', 1 FROM intel_chunks`)
+	// The third vector points at a block of vectors that is not there.
+	execAll(t, store, `UPDATE intel_embeddings_vec_d4_rowids SET chunk_id = 99 WHERE rowid = (SELECT id FROM intel_chunks WHERE chunk_id = 'third')`)
+	require.NoError(t, store.Close())
+
+	salvage, err := Clobber(t.Context(), path, 0, false)
+	require.NoError(t, err)
+	require.ErrorContains(t, salvage.Unread, "opening blob failed")
+	require.FileExists(t, salvage.SetAside, "a later read may reach the vector")
+	require.ElementsMatch(t, []string{"note|test|small|first|", "note|test|small|second|", "note|test|small|fourth|", "note|test|small|fifth|", codeRow},
+		paidVectors(t, path, append(texts, "code")...))
+}
+
 func TestClobberResumesAnInterruptedCall(t *testing.T) {
 	t.Parallel()
 	for name, interrupt := range map[string]func(t *testing.T, path string){

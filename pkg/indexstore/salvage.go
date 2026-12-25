@@ -2,6 +2,7 @@ package indexstore
 
 import (
 	"context"
+	"database/sql"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -172,6 +173,10 @@ var codeCaches = []vectorCache{
 // badRow is a row whose content shows that it cannot be used.
 type badRow struct{ error }
 
+// unexplained is a failed read that may be damage or may pass: sqlite-vec reports
+// both under one code.
+type unexplained struct{ error }
+
 // isDamage reports an error caused by what the old database holds. Any other
 // error may go away, and says nothing about the vectors it hid.
 func isDamage(err error) bool {
@@ -212,7 +217,7 @@ func copyVectors(ctx context.Context, path string, store *semdb.Store, code *emb
 	copyRows := func(query string, write func([]vectorRow) error) (damage, err error) {
 		rows, err := old.QueryContext(ctx, query)
 		if err != nil {
-			return err, tolerate(err)
+			return nil, tolerate(err) // It fails to compile, whichever rows it asks for.
 		}
 		defer rows.Close()
 		var batch []vectorRow
@@ -234,7 +239,11 @@ func copyVectors(ctx context.Context, path string, store *semdb.Store, code *emb
 		if err := write(batch); err != nil {
 			return nil, err
 		}
-		return rows.Err(), tolerate(rows.Err())
+		damage = rows.Err()
+		if sqliteutil.IsUnreadable(damage) && !sqliteutil.IsCorruptError(damage) {
+			damage = unexplained{damage}
+		}
+		return damage, tolerate(damage)
 	}
 	type key struct {
 		provider, model, hash string
@@ -319,8 +328,28 @@ func copyVectors(ctx context.Context, path string, store *semdb.Store, code *emb
 		}
 	}
 	source++
+	// One bad vector ends a scan, so the ids around it are read in smaller ranges.
+	var copyPublished func(query string, first, last int64) error
+	copyPublished = func(query string, first, last int64) error {
+		damage, err := copyRows(fmt.Sprintf(`SELECT *, 0, 0 FROM (%s AND e.chunk_row_id BETWEEN %d AND %d)`, query, first, last), writeIntel)
+		if err != nil || damage == nil || first >= last {
+			return err
+		}
+		middle := first + (last-first)/2
+		if err := copyPublished(query, first, middle); err != nil {
+			return err
+		}
+		return copyPublished(query, middle+1, last)
+	}
 	for _, query := range published {
-		if _, err := copyRows(`SELECT *, 0, 0 FROM (`+query+`)`, writeIntel); err != nil {
+		var first, last sql.NullInt64
+		err := old.QueryRowContext(ctx, `SELECT (SELECT MIN(chunk_row_id) FROM intel_embeddings), (SELECT MAX(chunk_row_id) FROM intel_embeddings)`).Scan(&first, &last)
+		if err != nil {
+			err = tolerate(err)
+		} else {
+			err = copyPublished(query, first.Int64, last.Int64)
+		}
+		if err != nil {
 			return unread, err
 		}
 	}

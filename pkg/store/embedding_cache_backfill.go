@@ -69,7 +69,8 @@ func noteVectorRows(dims int, providerPrefix string) string {
 // its cache may lack: a database older than the cache holds no other copy. Once
 // both backfills ran the cache has every usable one, so there are no queries
 // unless it is missing or cacheDamaged. Plain-note rows come back under
-// unverifiedNoteProvider.
+// unverifiedNoteProvider. Each query ends in a WHERE clause that can take another
+// condition on e, the row of intel_embeddings.
 func PublishedVectorRows(ctx context.Context, q sqlQueryer, cacheDamaged bool) ([]string, error) {
 	cached, err := tableExistsQuery(ctx, q, "intel_embedding_cache")
 	if err != nil {
