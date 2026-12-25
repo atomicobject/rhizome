@@ -66,16 +66,13 @@ const fullMaintenanceInterval = 24 * time.Hour
 
 // fullMaintenanceDue decides whether this run reads the whole database to check
 // it for damage and to refresh query statistics. The cost grows with the vault,
-// so small runs skip it while the last full maintenance is recent, passed on
-// this database in this vault, and no writer or machine has stopped uncleanly.
+// so small runs skip it while the last full maintenance is recent and covers
+// this database as it stands.
 //
 // Docs:
 // - [[indexing-observability-maintenance-policy#^spec-0047-us3]]
 func fullMaintenanceDue(ctx context.Context, store *semdb.Store, lease *indexlock.Lease, vaultPath string, now time.Time) bool {
-	if lease.UncleanStop() {
-		return true
-	}
-	runtimeID, err := indexlock.RuntimeIdentity()
+	coverage, err := maintenanceCoverage(lease, vaultPath)
 	if err != nil {
 		return true
 	}
@@ -83,30 +80,39 @@ func fullMaintenanceDue(ctx context.Context, store *semdb.Store, lease *indexloc
 	if err != nil {
 		return true
 	}
-	at, place, _ := strings.Cut(stored, " ")
+	at, covered, _ := strings.Cut(stored, " ")
 	last, err := time.Parse(time.RFC3339, at)
 	age := now.Sub(last)
-	return err != nil || place != runtimeID+" "+vaultPath || age < 0 || age >= fullMaintenanceInterval
+	return err != nil || covered != coverage || age < 0 || age >= fullMaintenanceInterval
 }
 
-// recordFullMaintenance stores the outcome fullMaintenanceDue reads. A failed
-// check stores nothing valid, so the next run checks and warns again.
-func recordFullMaintenance(ctx context.Context, store *semdb.Store, lease *indexlock.Lease, vaultPath string, now time.Time, passed bool) error {
+// maintenanceCoverage names what a passed check vouches for: this vault, on
+// this machine since it started, since the last writer that died.
+func maintenanceCoverage(lease *indexlock.Lease, vaultPath string) (string, error) {
 	runtimeID, err := indexlock.RuntimeIdentity()
+	if err != nil {
+		return "", err
+	}
+	stop, err := lease.UncleanStop()
+	return fmt.Sprintf("%q %s %s", stop, runtimeID, vaultPath), err
+}
+
+// startFullMaintenance withdraws the last record before the work begins, so a
+// check that fails, or never ends, runs again next time.
+func startFullMaintenance(ctx context.Context, store *semdb.Store) error {
+	return store.SetMetadata(ctx, semdb.MetaKeyFullMaintenance, "started")
+}
+
+func recordFullMaintenance(ctx context.Context, store *semdb.Store, lease *indexlock.Lease, vaultPath string, now time.Time) error {
+	coverage, err := maintenanceCoverage(lease, vaultPath)
 	if err != nil {
 		return err
 	}
-	if !passed {
-		return store.SetMetadata(ctx, semdb.MetaKeyFullMaintenance, "failed")
-	}
-	if err := store.SetMetadata(ctx, semdb.MetaKeyFullMaintenance, now.UTC().Format(time.RFC3339)+" "+runtimeID+" "+vaultPath); err != nil {
-		return err
-	}
-	return lease.ClearUncleanStop()
+	return store.SetMetadata(ctx, semdb.MetaKeyFullMaintenance, now.UTC().Format(time.RFC3339)+" "+coverage)
 }
 
-// changedMuch reports whether a run rewrote enough of the index that its query
-// statistics no longer describe it.
-func changedMuch(changed, unchanged int) bool {
-	return changed > 0 && 10*changed >= changed+unchanged
+// changedMuch reports whether a run changed enough of the files that remain
+// that query statistics no longer describe the index.
+func changedMuch(changed, remaining int) bool {
+	return changed > 0 && 10*changed >= remaining
 }

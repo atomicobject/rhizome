@@ -84,7 +84,7 @@ Three layers sit under that flow:
 - `cmd/runtime_helpers.go` — `runBackgroundIndex`, best-effort boot-time index on the live leader
 - `pkg/app/bootstrap/live_leader.go`, `pkg/app/bootstrap/schedulers.go` — `LiveRuntime` leader work + embed/graph schedulers
 - `cmd/index_timings.go`, `pkg/indexingperf/collector.go` — `--timings` phase/queue/provider/DB diagnostics
-- `pkg/app/indexing/maintenance.go`, `pkg/anchors/sqlite/maintenance.go` — freelist-gated `VACUUM`; routine `ANALYZE`/`PRAGMA optimize`/checkpoint
+- `pkg/app/indexing/maintenance.go`, `pkg/anchors/sqlite/maintenance.go` — freelist-gated `VACUUM`; routine `PRAGMA optimize`/checkpoint; `ANALYZE`/`quick_check` when due
 
 ### Integration points
 
@@ -110,5 +110,5 @@ Three layers sit under that flow:
 - Call-edge-sensitive semantic planning, reverse-index, and graph recompute stay behind the final drain barrier; only call-insensitive code chunks stream early.
 - Provider-backed code/note/ontology-primary work uses `embedindex` compatible lanes (key = provider/model/endpoint/dimensions); never add ad hoc provider batchers.
 - Cross-process indexers coordinate through `.rhizome/index.lock`; interactive `rzm index` requests priority via `.rhizome/index.priority` and background work yields. Never delete a live, fresh lock to fix contention.
-- Routine maintenance is cheap (`ANALYZE`, `PRAGMA optimize`, checkpoint); full `VACUUM` is manual or freelist-gated only — never elapsed-time or WAL-size triggered.
+- Routine maintenance is cheap (`PRAGMA optimize`, checkpoint); `ANALYZE` and `quick_check` read the whole database and run only when due; full `VACUUM` is manual or freelist-gated only — never elapsed-time or WAL-size triggered.
 - `--timings` phase labels map to real barriers; new high-cost work lives under an existing truthful phase or adds a named `runPhase`. A repeated `auto.*` DB-write line means missing instrumentation.

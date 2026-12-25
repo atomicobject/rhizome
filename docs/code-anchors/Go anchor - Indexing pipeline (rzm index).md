@@ -68,7 +68,7 @@ Must preserve:
 - Semantic provider work uses `semanticruntime` compatible lanes; do not add ad hoc provider batchers for code, notes, ontology bodies, or intent exemplars.
 - `rzm index` UX must keep scoped refresh/rebuild behavior observable through timings/progress without hiding skipped or locked work.
 - Default unified `--timings` owns stable phase labels; code-only timing at least exposes maintenance as explicit write-locked DB ops.
-- Routine maintenance is cheap (`ANALYZE`, `PRAGMA optimize`, checkpoint). Full `VACUUM` is manual or freelist-gated; never reintroduce elapsed-time/WAL-size auto-vacuum triggers.
+- Routine maintenance is cheap (`PRAGMA optimize`, checkpoint). `ANALYZE` and `quick_check` read the whole database and run only when due. Full `VACUUM` is manual or freelist-gated; never reintroduce elapsed-time/WAL-size auto-vacuum triggers.
 - Primary ontology chunks remain source-owned; sync fresh projection before embedding and prune obsolete derived rows during migration.
 - Primary-chunk freshness is part of semantic convergence; verify source/context/format/provider fingerprints and run a semantic rebuild before blaming ranking/answer code for missing source-owned context.
 - Cross-process locks are non-blocking primitives. Callers own wait/yield policy.

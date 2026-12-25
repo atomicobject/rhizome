@@ -36,10 +36,10 @@ type unifiedPostIndexOptions struct {
 	// SkipMaintenance skips VACUUM/ANALYZE/PRAGMA optimize/integrity/checkpoint
 	// on a proven no-change automatic boot catch-up.
 	SkipMaintenance bool
-	// Rebuilt marks a run that rewrote a whole projection, whatever number of
-	// source files changed.
-	Rebuilt    bool
-	GraphReuse *graphScoreReuse
+	// RewroteMuch marks a run that replaced a whole projection or a large share
+	// of the notes or code files.
+	RewroteMuch bool
+	GraphReuse  *graphScoreReuse
 }
 
 func runUnifiedPostIndex(
@@ -149,11 +149,13 @@ func runUnifiedPostIndex(
 			}
 		}
 		progress.AdvanceTo("Optimizing index", graphEnd)
-		full := opts.Vacuum || autoVac || vecCompacted || opts.Rebuilt ||
-			changedMuch(noteResult.Count+noteResult.Deleted, noteResult.Unchanged) || changedMuch(total.Indexed, total.Unchanged) ||
+		full := opts.Vacuum || autoVac || vecCompacted || opts.RewroteMuch ||
 			fullMaintenanceDue(ctx, intelStore, opts.Lease, opts.VaultPath, time.Now())
 		if err := runPhase(ctx, "analyze_optimize_checkpoint", func(phaseCtx context.Context) error {
 			if full {
+				if err := startFullMaintenance(phaseCtx, intelStore); err != nil {
+					fmt.Fprintf(os.Stderr, "Warning: failed to record database maintenance: %v\n", err)
+				}
 				endAnalyze := indexingperf.StartSpan(phaseCtx, "sqlite_analyze")
 				err := intelStore.Analyze(phaseCtx)
 				endAnalyze(err)
@@ -174,8 +176,7 @@ func runUnifiedPostIndex(
 				endIntegrity(checkErr)
 				if checkErr != nil {
 					reportIntegrityFailure(phaseCtx, checkErr)
-				}
-				if err := recordFullMaintenance(phaseCtx, intelStore, opts.Lease, opts.VaultPath, time.Now(), checkErr == nil); err != nil {
+				} else if err := recordFullMaintenance(phaseCtx, intelStore, opts.Lease, opts.VaultPath, time.Now()); err != nil {
 					fmt.Fprintf(os.Stderr, "Warning: failed to record database maintenance: %v\n", err)
 				}
 			}

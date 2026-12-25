@@ -1,6 +1,7 @@
 package indexlock
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,19 +12,15 @@ import (
 
 func uncleanStopPath(lockPath string) string { return lockPath + ".unclean" }
 
-// UncleanStop reports that a vault writer died while it held the index lock,
-// and that no ClearUncleanStop has followed. An unreadable marker counts.
-func (l *Lease) UncleanStop() bool {
-	_, err := os.Stat(uncleanStopPath(l.state.lockPath))
-	return !errors.Is(err, fs.ErrNotExist)
-}
-
-// ClearUncleanStop records that the database was found intact.
-func (l *Lease) ClearUncleanStop() error {
-	if err := os.Remove(uncleanStopPath(l.state.lockPath)); !errors.Is(err, fs.ErrNotExist) {
-		return err
+// UncleanStop identifies the last time a vault writer died while it held the
+// index lock, or is empty when none did. A reader compares it with the one it
+// last acted on, so several databases can each act on the same stop.
+func (l *Lease) UncleanStop() (string, error) {
+	id, err := fileio.ReadFile(uncleanStopPath(l.state.lockPath))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
 	}
-	return nil
+	return string(id), err
 }
 
 func acquireAfterStale(lockPath string, owner LockData, ownerJSON []byte, vaultWriter bool, stillStale func([]byte) bool) (func() error, bool, error) {
@@ -39,7 +36,7 @@ func acquireAfterStale(lockPath string, owner LockData, ownerJSON []byte, vaultW
 			return nil
 		} else if vaultWriter {
 			// Before the takeover, so a crash in between cannot lose the evidence.
-			if err := os.WriteFile(uncleanStopPath(lockPath), nil, 0o644); err != nil {
+			if err := replaceLockMetadata(uncleanStopPath(lockPath), []byte(rand.Text())); err != nil {
 				return fmt.Errorf("record unclean stop: %w", err)
 			}
 		}

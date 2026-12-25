@@ -29,17 +29,27 @@ func TestFullMaintenanceIsDueUnlessARecentOneCoversTheDatabase(t *testing.T) {
 	due := func(at time.Time) bool { return fullMaintenanceDue(ctx, store, lease, root, at) }
 
 	require.True(t, due(now), "a new database has no check")
-	require.NoError(t, recordFullMaintenance(ctx, store, lease, root, now, true))
+	require.NoError(t, recordFullMaintenance(ctx, store, lease, root, now))
 	require.False(t, due(now.Add(time.Hour)))
 	require.True(t, due(now.Add(fullMaintenanceInterval)), "the check is a day old")
 	require.True(t, due(now.Add(-time.Hour)), "the clock went back")
 	require.True(t, fullMaintenanceDue(ctx, store, lease, root+"-copy", now), "the database came from another vault")
 
-	require.NoError(t, recordFullMaintenance(ctx, store, lease, root, now, false))
-	require.True(t, due(now), "a failed check repeats")
+	require.NoError(t, startFullMaintenance(ctx, store))
+	require.True(t, due(now), "a check that did not pass repeats")
 
-	require.NoError(t, store.SetMetadata(ctx, semdb.MetaKeyFullMaintenance, now.UTC().Format(time.RFC3339)+" host:boot-1 "+root))
+	require.NoError(t, store.SetMetadata(ctx, semdb.MetaKeyFullMaintenance, now.UTC().Format(time.RFC3339)+` "" host:boot-1 `+root))
 	require.True(t, due(now), "the machine restarted since the check")
+
+	// The vault can switch between databases, and each must see the stop.
+	other, err := semdb.Open(filepath.Join(root, "other.sqlite"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = other.Close() })
+	require.NoError(t, recordFullMaintenance(ctx, store, lease, root, now))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "index.lock.unclean"), []byte("stop-1"), 0o600))
+	require.NoError(t, recordFullMaintenance(ctx, other, lease, root, now))
+	require.False(t, fullMaintenanceDue(ctx, other, lease, root, now))
+	require.True(t, due(now), "the stop came after this database's check")
 }
 
 func TestIndexFindsDamageAfterAWriterDied(t *testing.T) {
@@ -91,5 +101,12 @@ func TestIndexFindsDamageAfterAWriterDied(t *testing.T) {
 	require.EqualValues(t, 1, run)
 	require.Zero(t, failed)
 	run, _ = checks()
-	require.Zero(t, run, "a passed check clears the unclean stop")
+	require.Zero(t, run, "a passed check covers the unclean stop")
+}
+
+func TestChangedMuchCountsEveryKindOfFile(t *testing.T) {
+	require.False(t, changedMuch(0, 0))
+	require.False(t, changedMuch(1, 13))
+	require.True(t, changedMuch(1, 1))
+	require.True(t, changedMuch(2, 0), "every file was deleted")
 }

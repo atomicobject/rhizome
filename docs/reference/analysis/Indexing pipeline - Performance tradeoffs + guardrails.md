@@ -38,4 +38,4 @@ Unified indexing deliberately overlaps parse, embed, and queued-write work, but 
 - reuse persisted primary embeddings when final text and source/context/format/provider fingerprints still match
 - after a clean ontology sync, skip primary follow-up work entirely; when ancestor/context changes affect descendants, scope rendering/pruning to the deterministically affected owner set
 - compare scoped ontology-node rows/chunks before writeback so unchanged typed notes do not rewrite node owners/chunks or fan out to embedding state checks beyond the scoped path set
-- keep automatic `VACUUM` gated by SQLite freelist stats, not elapsed time or WAL size; `ANALYZE`, `PRAGMA optimize`, and checkpointing remain the cheap always-run post-index maintenance
+- keep automatic `VACUUM` gated by SQLite freelist stats, not elapsed time or WAL size; `PRAGMA optimize` and checkpointing remain the cheap always-run post-index maintenance, while `ANALYZE` and `quick_check` read the whole database and run only when due ([[indexing-observability-maintenance-policy]])

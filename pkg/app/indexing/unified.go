@@ -426,8 +426,10 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 		CodeEmbExplicit:       codeEmbExplicit,
 		SkipConfigPersistence: opts.SkipConfigPersistence,
 		SkipMaintenance:       provenNoop,
-		Rebuilt:               ontologyRebuilt || reverseIndexReset || ownershipDiscovery.Recovery,
-		GraphReuse:            graphReuse,
+		RewroteMuch: ontologyRebuilt || derivedScope.notesGlobal || derivedScope.codeGlobal || reverseIndexReset || ownershipDiscovery.Recovery ||
+			changedMuch(len(noteResult.ChangedPaths)+noteResult.Deleted, len(structuralResult.Snapshot.PresentNoteCandidates())) ||
+			changedMuch(total.Indexed+len(structuralResult.CodeRetirements), len(structuralResult.Snapshot.CodeKeepPaths())),
+		GraphReuse: graphReuse,
 	}, progress, intelStore, writeQueue, semanticResources, codeCfg, embCfg, codeEmbCfg, total, noteResult); err != nil {
 		return err
 	}

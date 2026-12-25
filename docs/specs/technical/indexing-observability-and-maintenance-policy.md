@@ -112,10 +112,10 @@ This spec narrows [[indexing-workflow]] and [[indexing-pipeline-architecture]] f
 - Routine post-index maintenance MUST run after indexing writes and queued writer flushes complete.
 - Routine maintenance MUST attempt `PRAGMA optimize` and a truncating WAL checkpoint.
 - Full maintenance adds `ANALYZE` and `PRAGMA quick_check`. It MUST run when any of these holds:
-  - The run rewrote much of the index: at least a tenth of the notes or of the code files, a whole projection, a vector compaction or a `VACUUM`.
+  - The run rewrote much of the index: changed and deleted files are at least a tenth of the notes or of the code files that remain, or the run did a complete metadata, ontology or reverse-index publication, a vector compaction or a `VACUUM`.
   - The database has no record of a full maintenance that passed within the last 24 hours, in this vault and since this machine started.
-  - A vault writer died while it held the index lock. The process that takes over the lock leaves `.rhizome/index.lock.unclean`, and only a passed check removes it.
-- A failed integrity check MUST make the next run check again.
+  - A vault writer died while it held the index lock since that record. The process that takes over the lock writes a new ID to `.rhizome/index.lock.unclean`, and each database records the ID its check followed.
+- Full maintenance MUST withdraw the last record before it starts, so a check that fails or never ends repeats on the next run. Damage from outside Rhizome, such as a restored database file, is found by the daily check.
 - A proven no-change automatic boot catch-up skips maintenance and keeps the evidence for the next run.
 - Routine maintenance failures SHOULD warn rather than fail the completed indexing run.
 - Unified indexing owns progress-stage labels for "Optimizing index" and optional "Vacuuming index"; code-only indexing owns plain `[code]` maintenance lines unless/until it adopts the integrated progress bar.
