@@ -101,6 +101,7 @@ func (s *Server) handleNodePreview(w http.ResponseWriter, r *http.Request) {
 			// may be staged, so resolution may project the note (from its
 			// staged source when touched); canonical paths are known only then.
 			IndexOnly: overlay.Empty() && !strings.Contains(input, "#record-pos:"),
+			ExactPath: true,
 			Targets:   []noderead.NodeTarget{{Input: input}},
 			FromPath:  fromPath,
 			Hydrate:   noderead.HydrateOptions{Profile: noderead.HydrateSummary},
