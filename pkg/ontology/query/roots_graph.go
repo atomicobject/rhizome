@@ -132,9 +132,9 @@ func (e *executor) resolveRelationEdgeSelectionSet(edge noderead.NeighborhoodEdg
 		key := responseKey(field)
 		switch field.Name {
 		case "source":
-			out[key] = nodeRefGraphQLValue(edge.Source)
+			out[key] = e.nodeRefGraphQLValue(edge.Source, field.SelectionSet)
 		case "target":
-			out[key] = nodeRefGraphQLValue(edge.Target)
+			out[key] = e.nodeRefGraphQLValue(edge.Target, field.SelectionSet)
 		case "direction":
 			out[key] = traversalDirectionGraphQLValue(edge.Direction)
 		case "relation":
@@ -248,7 +248,7 @@ func (e *executor) resolveLocalGraphNodeSelectionSet(node noderead.GraphEndpoint
 			if strings.TrimSpace(queryLocatorKey(node.Ref)) == "" {
 				out[key] = nil
 			} else {
-				out[key] = nodeRefGraphQLValue(node.Ref)
+				out[key] = e.nodeRefGraphQLValue(node.Ref, field.SelectionSet)
 			}
 		case "nodeKind":
 			out[key] = strings.ToUpper(string(node.Kind))

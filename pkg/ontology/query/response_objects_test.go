@@ -26,8 +26,17 @@ enum SpecStage {
   shaping @view(label: "Shaping", tone: "warning")
 }
 
-type Spec @node(paths: ["notes/specs/*.md"]) {
+interface Planned {
   stage: SpecStage
+}
+
+type Memo implements Planned @node(paths: ["notes/memos/*.md"]) {
+  stage: SpecStage
+}
+
+type Spec implements Planned @node(paths: ["notes/specs/*.md"]) {
+  stage: SpecStage
+  plans: [Planned!] @link(source: "plans")
   related: [Spec!] @link(source: "related")
   userStories: UserStoriesSection @contains(level: H2, heading: "User Stories")
 }
@@ -36,6 +45,9 @@ type Spec @node(paths: ["notes/specs/*.md"]) {
 type: Spec
 stage: shaping
 related:
+  - "[[notes/specs/related]]"
+plans:
+  - "[[notes/memos/memo]]"
   - "[[notes/specs/related]]"
 ---
 
@@ -51,6 +63,7 @@ status:: planned
 ^durable
 `,
 		"notes/specs/related.md": "---\ntype: Spec\n---\n",
+		"notes/memos/memo.md":    "---\ntype: Memo\n---\n",
 	})
 }
 
@@ -204,8 +217,10 @@ func TestExecute_ResponseObjectSelections(t *testing.T) {
 			`{"node":{"ref":{"__typename":"NodeRef"},"locator":{"t":"NodeLocator","linkTarget":{"__typename":"NodeLinkTarget"}}}}`},
 		{"interface and concrete fragments share a field", `{ ` + spec + ` { ... on Node { ref { path } } ...S } } fragment S on Spec { ref { kind } }`,
 			`{"node":{"ref":{"path":"notes/specs/spec.md","kind":"NOTE"}}}`},
-		{"only the matching type's fields apply", `{ ` + durable + ` { ... on Spec { x: ref { v: path } } ... on UserStory { x: ref { v: kind } } } }`,
-			`{"node":{"x":{"v":"EMBEDDED"}}}`},
+		{"only the matching type's fields apply", `{ ` + durable + ` { ... on Spec { x: ref { v: path } } ... on UserStory { x: ref { v: typeName } } } }`,
+			`{"node":{"x":{"v":"UserStory"}}}`},
+		{"authored interface fragments", `{ spec(path: "notes/specs/spec.md") { plans { ... on Memo { ref { p: path } } ... on Spec { ref { k: kind } } } } }`,
+			`{"spec":[{"plans":[{"ref":{"p":"notes/memos/memo.md"}},{"ref":{"k":"NOTE"}}]}]}`},
 		{"repeated root", `{ ` + spec + ` { path } ` + spec + ` { nodeKind } }`,
 			`{"node":{"path":"notes/specs/spec.md","nodeKind":"NOTE"}}`},
 	} {

@@ -1,6 +1,10 @@
 package query
 
-import "github.com/vektah/gqlparser/v2/ast"
+import (
+	"slices"
+
+	"github.com/vektah/gqlparser/v2/ast"
+)
 
 func orderResponseValue(value any, set ast.SelectionSet, fragments ast.FragmentDefinitionList) any {
 	switch current := value.(type) {
@@ -19,25 +23,27 @@ func orderResponseValue(value any, set ast.SelectionSet, fragments ast.FragmentD
 
 func orderResponseObject(data map[string]any, set ast.SelectionSet, fragments ast.FragmentDefinitionList) orderedObject {
 	out := make(orderedObject, 0, len(data))
-	seen := make(map[string]struct{}, len(data))
+	// Type conditions are already settled in data, so a key takes the subfields
+	// of every fragment that names it.
+	nested := make([]ast.SelectionSet, 0, len(data))
+	indexes := make(map[string]int, len(data))
 	var appendSelections func(ast.SelectionSet)
 	appendSelections = func(currentSet ast.SelectionSet) {
 		for _, selection := range currentSet {
 			switch current := selection.(type) {
 			case *ast.Field:
 				key := responseKey(current)
-				if _, ok := seen[key]; ok {
+				if index, ok := indexes[key]; ok {
+					nested[index] = slices.Concat(nested[index], current.SelectionSet)
 					continue
 				}
 				value, ok := data[key]
 				if !ok {
 					continue
 				}
-				seen[key] = struct{}{}
-				if len(current.SelectionSet) > 0 {
-					value = orderResponseValue(value, current.SelectionSet, fragments)
-				}
+				indexes[key] = len(out)
 				out = append(out, orderedField{key: key, value: value})
+				nested = append(nested, current.SelectionSet)
 			case *ast.InlineFragment:
 				appendSelections(current.SelectionSet)
 			case *ast.FragmentSpread:
@@ -49,5 +55,10 @@ func orderResponseObject(data map[string]any, set ast.SelectionSet, fragments as
 		}
 	}
 	appendSelections(set)
+	for index, set := range nested {
+		if len(set) > 0 {
+			out[index].value = orderResponseValue(out[index].value, set, fragments)
+		}
+	}
 	return out
 }

@@ -324,7 +324,7 @@ func (e *executor) resolveWorkspaceRelationGroup(item workspaceRelationGroup, se
 					childKey := responseKey(child)
 					switch child.Name {
 					case "ref":
-						entry[childKey] = nodeRefGraphQLValue(value.Ref)
+						entry[childKey] = e.nodeRefGraphQLValue(value.Ref, child.SelectionSet)
 					case "title":
 						entry[childKey] = value.Title
 					case "targetTitle":

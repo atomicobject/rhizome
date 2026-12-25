@@ -8,9 +8,10 @@ import (
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	"github.com/vektah/gqlparser/v2/ast"
 )
 
-func (e *executor) resolveLocator(ctx context.Context, ref ontology.NodeRef) map[string]any {
+func (e *executor) resolveLocator(ctx context.Context, ref ontology.NodeRef, set ast.SelectionSet) map[string]any {
 	// Docs: [[ontology-browser-workspace#^spec-0014-us5-ac3]] requires GraphQL
 	// locator payloads to expose requires-fix status instead of rendering
 	// fragile embedded-node links. [[ontology-graphql-query-contract]]
@@ -29,7 +30,7 @@ func (e *executor) resolveLocator(ctx context.Context, ref ontology.NodeRef) map
 			}
 		}
 	}
-	return locatorGraphQLValue(locator)
+	return e.locatorGraphQLValue(locator, set)
 }
 
 // Public refs retain the projected fingerprint. Internal scheduling refs stay
@@ -144,64 +145,97 @@ func allowsCodeFileFallback(ref ontology.NodeRef) bool {
 	return true
 }
 
-func locatorGraphQLValue(locator ontology.NodeLocator) map[string]any {
+func (e *executor) locatorGraphQLValue(locator ontology.NodeLocator, set ast.SelectionSet) map[string]any {
 	kind := locator.Kind
 	if kind == "" {
 		kind = locator.Ref.Kind
 	}
-	out := map[string]any{
-		"ref":           nodeRefGraphQLValue(locator.Ref),
-		"kind":          graphQLNodeKind(kind),
-		"sourceLocator": locator.SourceLocator,
-		"status":        string(locator.Status),
-		"diagnostics":   locatorDiagnosticsGraphQLValue(locator.Diagnostics),
-		"fixActions":    locatorFixActionsGraphQLValue(locator.FixActions),
-		"exists":        false,
-		"requiresFix":   locator.Status == ontology.NodeLocatorRequiresFix,
-	}
-	if locator.LinkTarget != nil {
-		out["durability"] = emptyNil(locator.LinkTarget.Durability)
-		out["revision"] = emptyNil(locator.LinkTarget.Revision)
-		out["linkTarget"] = linkTargetGraphQLValue(*locator.LinkTarget)
-		out["wikilink"] = locator.LinkTarget.Wikilink
-		out["markdown"] = locator.LinkTarget.Markdown
-		out["exists"] = locator.LinkTarget.Exists
-		out["requiresFix"] = locator.LinkTarget.RequiresFix
-	}
-	return out
+	target := locator.LinkTarget
+	return e.resolveObject(set, func(field *ast.Field) any {
+		switch field.Name {
+		case "ref":
+			return e.nodeRefGraphQLValue(locator.Ref, field.SelectionSet)
+		case "kind":
+			return graphQLNodeKind(kind)
+		case "sourceLocator":
+			return locator.SourceLocator
+		case "status":
+			return string(locator.Status)
+		case "diagnostics":
+			return e.locatorDiagnosticsGraphQLValue(locator.Diagnostics, field.SelectionSet)
+		case "fixActions":
+			return e.locatorFixActionsGraphQLValue(locator.FixActions, field.SelectionSet)
+		case "exists":
+			return target != nil && target.Exists
+		case "requiresFix":
+			if target == nil {
+				return locator.Status == ontology.NodeLocatorRequiresFix
+			}
+			return target.RequiresFix
+		}
+		if target == nil {
+			return nil
+		}
+		switch field.Name {
+		case "durability":
+			return emptyNil(target.Durability)
+		case "revision":
+			return emptyNil(target.Revision)
+		case "linkTarget":
+			return e.linkTargetGraphQLValue(*target, field.SelectionSet)
+		case "wikilink":
+			return target.Wikilink
+		case "markdown":
+			return target.Markdown
+		}
+		return nil
+	})
 }
 
-func nodeRefGraphQLValue(ref ontology.NodeRef) map[string]any {
+func (e *executor) nodeRefGraphQLValue(ref ontology.NodeRef, set ast.SelectionSet) map[string]any {
 	kind := graphQLNodeKind(ref.Kind)
-	pathValue := ref.NotePath
-	locator := queryLocatorKey(ref)
-	if strings.Contains(ref.NotePath, "#") && !isCodeNodeKind(ref.Kind) {
-		// A literal hash in the path is indistinguishable from the fragment separator.
-		identity := ontology.NodeRef{Kind: ref.Kind, NotePath: ref.NotePath}
-		if ref.Kind != ontology.NodeKindNote {
-			switch {
-			case strings.HasPrefix(ref.Fragment, "^") || ontology.IsRecordSelector(ref.Fragment):
-				identity.Fragment = ref.Fragment
-			case ref.Structural != "":
-				identity.Structural = ref.Structural
-			default:
-				identity.Fragment = ref.Fragment
-				identity.NodeID = ref.NodeID
-			}
+	return e.resolveObject(set, func(field *ast.Field) any {
+		switch field.Name {
+		case "ref":
+			return publicLocatorKey(ref)
+		case "notePath":
+			return notePathForNodeKind(kind, ref.NotePath)
+		case "path":
+			return ref.NotePath
+		case "fragment":
+			return emptyNil(ref.Fragment)
+		case "kind":
+			return kind
+		case "nodeId":
+			return emptyNil(ref.NodeID)
+		case "structural":
+			return emptyNil(ref.Structural)
+		case "typeName":
+			return emptyNil(ref.TypeName)
 		}
-		encoded, _ := json.Marshal(identity)
-		locator = string(encoded)
+		return nil
+	})
+}
+
+func publicLocatorKey(ref ontology.NodeRef) string {
+	if !strings.Contains(ref.NotePath, "#") || isCodeNodeKind(ref.Kind) {
+		return queryLocatorKey(ref)
 	}
-	return map[string]any{
-		"ref":        locator,
-		"notePath":   notePathForNodeKind(kind, ref.NotePath),
-		"path":       pathValue,
-		"fragment":   emptyNil(ref.Fragment),
-		"kind":       kind,
-		"nodeId":     emptyNil(ref.NodeID),
-		"structural": emptyNil(ref.Structural),
-		"typeName":   emptyNil(ref.TypeName),
+	// A literal hash in the path is indistinguishable from the fragment separator.
+	identity := ontology.NodeRef{Kind: ref.Kind, NotePath: ref.NotePath}
+	if ref.Kind != ontology.NodeKindNote {
+		switch {
+		case strings.HasPrefix(ref.Fragment, "^") || ontology.IsRecordSelector(ref.Fragment):
+			identity.Fragment = ref.Fragment
+		case ref.Structural != "":
+			identity.Structural = ref.Structural
+		default:
+			identity.Fragment = ref.Fragment
+			identity.NodeID = ref.NodeID
+		}
 	}
+	encoded, _ := json.Marshal(identity)
+	return string(encoded)
 }
 
 func notePathForNodeKind(kind string, notePath string) any {
@@ -238,50 +272,71 @@ func emptyNil(value string) any {
 	return value
 }
 
-func linkTargetGraphQLValue(target ontology.NodeLinkTarget) map[string]any {
-	return map[string]any{
-		"ref":          nodeRefGraphQLValue(target.Ref),
-		"markdown":     target.Markdown,
-		"wikilink":     target.Wikilink,
-		"displayLabel": target.DisplayLabel,
-		"exists":       target.Exists,
-		"requiresFix":  target.RequiresFix,
-		"blockId":      target.BlockID,
-		"durability":   emptyNil(target.Durability),
-		"revision":     emptyNil(target.Revision),
-	}
+func (e *executor) linkTargetGraphQLValue(target ontology.NodeLinkTarget, set ast.SelectionSet) map[string]any {
+	return e.resolveObject(set, func(field *ast.Field) any {
+		switch field.Name {
+		case "ref":
+			return e.nodeRefGraphQLValue(target.Ref, field.SelectionSet)
+		case "markdown":
+			return target.Markdown
+		case "wikilink":
+			return target.Wikilink
+		case "displayLabel":
+			return target.DisplayLabel
+		case "exists":
+			return target.Exists
+		case "requiresFix":
+			return target.RequiresFix
+		case "blockId":
+			return target.BlockID
+		case "durability":
+			return emptyNil(target.Durability)
+		case "revision":
+			return emptyNil(target.Revision)
+		}
+		return nil
+	})
 }
 
-func locatorDiagnosticsGraphQLValue(diagnostics []ontology.NodeLinkDiagnostic) []any {
+func (e *executor) locatorDiagnosticsGraphQLValue(diagnostics []ontology.NodeLinkDiagnostic, set ast.SelectionSet) []any {
 	out := make([]any, 0, len(diagnostics))
 	for _, diagnostic := range diagnostics {
-		out = append(out, map[string]any{
-			"code":     diagnostic.Code,
-			"notePath": emptyNil(diagnostic.NotePath),
-			"ref":      optionalNodeRefGraphQLValue(diagnostic.Ref),
-			"blockId":  emptyNil(diagnostic.BlockID),
-			"message":  diagnostic.Message,
-		})
+		out = append(out, e.resolveObject(set, func(field *ast.Field) any {
+			switch field.Name {
+			case "code":
+				return diagnostic.Code
+			case "notePath":
+				return emptyNil(diagnostic.NotePath)
+			case "ref":
+				if diagnostic.Ref.IsZero() {
+					return nil
+				}
+				return e.nodeRefGraphQLValue(diagnostic.Ref, field.SelectionSet)
+			case "blockId":
+				return emptyNil(diagnostic.BlockID)
+			case "message":
+				return diagnostic.Message
+			}
+			return nil
+		}))
 	}
 	return out
 }
 
-func locatorFixActionsGraphQLValue(actions []ontology.NodeLinkFixAction) []any {
+func (e *executor) locatorFixActionsGraphQLValue(actions []ontology.NodeLinkFixAction, set ast.SelectionSet) []any {
 	out := make([]any, 0, len(actions))
 	for _, action := range actions {
-		out = append(out, map[string]any{
-			"ref":     nodeRefGraphQLValue(action.Ref),
-			"blockId": action.BlockID,
-		})
+		out = append(out, e.resolveObject(set, func(field *ast.Field) any {
+			switch field.Name {
+			case "ref":
+				return e.nodeRefGraphQLValue(action.Ref, field.SelectionSet)
+			case "blockId":
+				return action.BlockID
+			}
+			return nil
+		}))
 	}
 	return out
-}
-
-func optionalNodeRefGraphQLValue(ref ontology.NodeRef) any {
-	if ref.IsZero() {
-		return nil
-	}
-	return nodeRefGraphQLValue(ref)
 }
 
 func queryLocatorKey(ref ontology.NodeRef) string {

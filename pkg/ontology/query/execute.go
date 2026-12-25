@@ -814,7 +814,7 @@ func (e *executor) resolveNodeBatchItemSelectionSet(ctx context.Context, item no
 			if item.Ref == nil {
 				out[key] = nil
 			} else {
-				out[key] = nodeRefGraphQLValue(*item.Ref)
+				out[key] = e.nodeRefGraphQLValue(*item.Ref, field.SelectionSet)
 			}
 		case "node":
 			if item.Node == nil {

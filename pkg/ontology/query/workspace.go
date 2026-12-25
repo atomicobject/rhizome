@@ -127,7 +127,7 @@ func (e *executor) resolveWorkspaceSelectionSet(ctx context.Context, ref ontolog
 			if workspace.Node.ParentRef == nil {
 				out[key] = nil
 			} else {
-				out[key] = nodeRefGraphQLValue(*workspace.Node.ParentRef)
+				out[key] = e.nodeRefGraphQLValue(*workspace.Node.ParentRef, field.SelectionSet)
 			}
 		case "parentTitle":
 			out[key] = e.workspaceParentTitle(ctx, workspace.Node.ParentRef, append(path, key))
@@ -376,12 +376,12 @@ func (e *executor) resolveWorkspaceStructure(item workspaceStructureNode, set as
 		key := responseKey(field)
 		switch field.Name {
 		case "ref":
-			out[key] = nodeRefGraphQLValue(item.Ref)
+			out[key] = e.nodeRefGraphQLValue(item.Ref, field.SelectionSet)
 		case "parentRef":
 			if item.ParentRef == nil {
 				out[key] = nil
 			} else {
-				out[key] = nodeRefGraphQLValue(*item.ParentRef)
+				out[key] = e.nodeRefGraphQLValue(*item.ParentRef, field.SelectionSet)
 			}
 		case "title":
 			out[key] = item.Title

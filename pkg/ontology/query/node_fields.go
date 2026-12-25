@@ -68,7 +68,7 @@ func (e *executor) resolveNodeField(ctx context.Context, node *noteRecord, field
 func (e *executor) resolveNoteBuiltinField(ctx context.Context, node *noteRecord, field *ast.Field, path []string) (any, bool) {
 	switch field.Name {
 	case "ref":
-		return nodeRefGraphQLValue(ontology.NodeRef{NotePath: node.Path, Kind: ontology.NodeKindNote, TypeName: node.TypeName}), true
+		return e.nodeRefGraphQLValue(ontology.NodeRef{NotePath: node.Path, Kind: ontology.NodeKindNote, TypeName: node.TypeName}, field.SelectionSet), true
 	case "nodeId":
 		return "note:" + node.Path, true
 	case "nodeKind":
@@ -112,7 +112,7 @@ func (e *executor) resolveNoteBuiltinField(ctx context.Context, node *noteRecord
 		return *node.Score, true
 	case "locator":
 		ref := ontology.NodeRef{NotePath: node.Path, Kind: ontology.NodeKindNote}
-		return e.resolveLocator(ctx, ref), true
+		return e.resolveLocator(ctx, ref, field.SelectionSet), true
 	case "workspace":
 		return e.resolveWorkspaceSelectionSet(ctx, ontology.NodeRef{NotePath: node.Path, Kind: ontology.NodeKindNote, TypeName: node.TypeName}, field.SelectionSet, path), true
 	case "neighborhood":
@@ -261,7 +261,7 @@ func (e *executor) resolveSectionNodeField(ctx context.Context, node *sectionRec
 				e.addError(path, err.Error())
 				return nil, true, true
 			}
-			return nodeRefGraphQLValue(ref), true, true
+			return e.nodeRefGraphQLValue(ref, field.SelectionSet), true, true
 		case "nodeId":
 			return "section:" + ref.NotePath + "#" + ref.NodeID, true, true
 		case "nodeKind":
@@ -308,7 +308,7 @@ func (e *executor) resolveSectionNodeField(ctx context.Context, node *sectionRec
 			}
 			return ontology.SectionBody(node.Node), true, true
 		case "locator":
-			return e.resolveLocator(ctx, e.sectionNodeRef(node)), true, true
+			return e.resolveLocator(ctx, e.sectionNodeRef(node), field.SelectionSet), true, true
 		case "workspace":
 			return e.resolveWorkspaceSelectionSet(ctx, e.sectionNodeRef(node), field.SelectionSet, path), true, true
 		case "neighborhood":
