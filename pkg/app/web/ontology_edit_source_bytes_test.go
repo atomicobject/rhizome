@@ -383,6 +383,18 @@ func TestPublicEditsKeepDifferentKindsOfEditInOrder(t *testing.T) {
 		"frontmatter, then the value on disk": {
 			markdown, markdownState("zero"), []OntologyEditOp{frontmatter("two"), field(markdown, "state", "zero")}, markdownState("zero"),
 		},
+		"field, frontmatter, field, frontmatter": {
+			markdown, markdownState("zero"),
+			[]OntologyEditOp{field(markdown, "state", "one"), frontmatter("two"), field(markdown, "state", "three"), frontmatter("four")}, markdownState("four"),
+		},
+		"field, frontmatter, field, frontmatter as on disk": {
+			markdown, markdownState("zero"),
+			[]OntologyEditOp{field(markdown, "state", "one"), frontmatter("two"), field(markdown, "state", "three"), frontmatter("zero")}, markdownState("zero"),
+		},
+		"field, metadata, field, metadata": {
+			html, htmlTags("zero"),
+			[]OntologyEditOp{topics("one"), tags("two"), topics("three"), tags("four")}, htmlTags("four"),
+		},
 		"field, metadata, field": {
 			html, htmlTags("zero"),
 			[]OntologyEditOp{topics("one"), tags("two"), topics("three")}, htmlTags("three"),
@@ -394,7 +406,7 @@ func TestPublicEditsKeepDifferentKindsOfEditInOrder(t *testing.T) {
 			html, htmlTags("zero"), []OntologyEditOp{tags("one"), topics("zero")}, htmlTags("zero"),
 		},
 	} {
-		for _, ids := range [][]string{{"a", "b", "c"}, {"a", "b", "a"}, {"", "", ""}} {
+		for _, ids := range [][]string{{"a", "b", "c", "d"}, {"a", "b", "a", "b"}, {"", "", "", ""}} {
 			t.Run(name+" ids "+strings.Join(ids, ""), func(t *testing.T) {
 				f := newEditBytesFixture(t, map[string]string{tc.path: tc.before})
 				ops := cloneOntologyEditOps(tc.ops)

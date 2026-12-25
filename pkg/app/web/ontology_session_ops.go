@@ -348,7 +348,7 @@ func (s *Server) reduceOntologyEditOps(ctx context.Context, defs *ontologyDefini
 	}
 	pruned := out[:0]
 	for _, op := range out {
-		if anyMayWriteSameField(pruned, op) {
+		if slices.ContainsFunc(pruned, func(earlier OntologyEditOp) bool { return mayWriteSameField(earlier, op) }) {
 			// The value on disk is not what this edit replaces.
 			pruned = append(pruned, op)
 			continue

@@ -96,42 +96,44 @@ func lastEditOfSameField(ops []OntologyEditOp, op OntologyEditOp) int {
 	return -1
 }
 
-// mayWriteSameField reports whether other could write the source value that the field edit
-// op writes. Raw metadata edits and edits of other kinds can reach it under another name.
+// mayWriteSameField reports whether other could write a source value that op writes, where
+// op is a field or frontmatter edit. Raw edits can reach a field's value under another name.
 func mayWriteSameField(other, op OntologyEditOp) bool {
-	if !isOntologyFieldEdit(op) || modifiedOpNotePath(other) != modifiedOpNotePath(op) {
+	if modifiedOpNotePath(other) != modifiedOpNotePath(op) {
 		return false
 	}
-	if !isOntologyFieldEdit(other) {
-		return true
-	}
-	otherRef, otherErr := ontologyNodeRefFromOp(other)
-	ref, err := ontologyNodeRefFromOp(op)
-	if otherErr == nil && err == nil && otherRef.NodeID != "" && ref.NodeID != "" && otherRef.NodeID != ref.NodeID {
+	otherKind, kind := strings.TrimSpace(other.Kind), strings.TrimSpace(op.Kind)
+	switch {
+	case isOntologyFieldEdit(op) && isOntologyFieldEdit(other):
+		otherRef, otherErr := ontologyNodeRefFromOp(other)
+		ref, err := ontologyNodeRefFromOp(op)
+		if otherErr == nil && err == nil && otherRef.NodeID != "" && ref.NodeID != "" && otherRef.NodeID != ref.NodeID {
+			return false
+		}
+		return (otherKind == "setRootMetadataList") != (kind == "setRootMetadataList") || strings.EqualFold(strings.TrimSpace(other.Field), strings.TrimSpace(op.Field))
+	case isOntologyFieldEdit(op):
+		return slices.Contains([]string{"setFrontmatter", "setSource", "appendAlias", "rewriteBrokenLink"}, otherKind)
+	case kind == "setFrontmatter":
+		return isOntologyFieldEdit(other) || (otherKind == kind && strings.EqualFold(strings.TrimSpace(other.Property), strings.TrimSpace(op.Property)))
+	default:
 		return false
 	}
-	isRaw := func(op OntologyEditOp) bool { return strings.TrimSpace(op.Kind) == "setRootMetadataList" }
-	return isRaw(other) != isRaw(op) || strings.EqualFold(strings.TrimSpace(other.Field), strings.TrimSpace(op.Field))
 }
 
-func anyMayWriteSameField(ops []OntologyEditOp, op OntologyEditOp) bool {
-	return slices.ContainsFunc(ops, func(other OntologyEditOp) bool { return mayWriteSameField(other, op) })
-}
-
-// replaceOntologyEditOp puts op in place of ops[index]. It moves op to the end when a later
-// operation may write the same field, and corrects positions, which maps keys to indexes.
+// replaceOntologyEditOp puts op in place of ops[index], or right after the last operation
+// that may write the same field. It corrects positions, which maps keys to indexes.
 func replaceOntologyEditOp(ops []OntologyEditOp, positions map[string]int, index int, op OntologyEditOp) {
-	if !anyMayWriteSameField(ops[index+1:], op) {
-		ops[index] = op
-		return
+	last := len(ops) - 1
+	for last > index && !mayWriteSameField(ops[last], op) {
+		last--
 	}
-	copy(ops[index:], ops[index+1:])
-	ops[len(ops)-1] = op
+	copy(ops[index:last], ops[index+1:last+1])
+	ops[last] = op
 	for key, position := range positions {
 		switch {
 		case position == index:
-			positions[key] = len(ops) - 1
-		case position > index:
+			positions[key] = last
+		case position > index && position <= last:
 			positions[key]--
 		}
 	}
