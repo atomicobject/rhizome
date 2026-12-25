@@ -148,14 +148,14 @@ func (v noteLinkVault) resolve(link obsidian.AuthoredLink, host string) (target 
 	if written == "" || written == "/" {
 		return target, inGraph
 	}
-	isNoteName := ext == "" || strings.EqualFold(ext, ".md")
+	isNoteName := ext == "" || obsidian.IsDefaultNoteExtension(ext)
 	hasFolder := strings.Contains(link.Path, "/")
 
 	var named []string
 	if link.Markdown || hasFolder && ext != "" {
 		named = namedLinkPaths(link, host, written)
 	}
-	if hasFolder && !strings.EqualFold(ext, ".md") {
+	if hasFolder && !obsidian.IsDefaultNoteExtension(ext) {
 		named = append(named, namedLinkPaths(link, host, written+".md")...)
 	}
 	folder := ""
