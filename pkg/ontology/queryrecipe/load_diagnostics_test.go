@@ -37,3 +37,15 @@ func TestDefaultSourcePresenceRetainsReadErrors(t *testing.T) {
 	require.Equal(t, path, issues[0].Path)
 	require.True(t, HasDefaultSources(root))
 }
+
+func TestEmptyRecipeFenceNamesWhatItLacks(t *testing.T) {
+	for _, body := range []string{"", "# later\n"} {
+		path := filepath.Join(t.TempDir(), "fence.md")
+		require.NoError(t, os.WriteFile(path, []byte("```query-recipe\n"+body+"```\n"), 0o644))
+		recipes, issues := LoadPath(path)
+		require.Empty(t, recipes)
+		require.Len(t, issues, 1)
+		require.Equal(t, path, issues[0].Path)
+		require.Equal(t, "recipe is empty: it needs apiVersion, id, name, problem, and query.graphQL", issues[0].Message)
+	}
+}
