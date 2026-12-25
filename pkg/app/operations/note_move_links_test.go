@@ -35,9 +35,6 @@ func moveInLinkVault(t *testing.T, files map[string]string, overwrite bool, move
 			return err
 		}
 		if entry.IsDir() {
-			if strings.HasPrefix(name, ".") && name != "." {
-				return fs.SkipDir
-			}
 			return nil
 		}
 		if _, seeded := files[name]; seeded || strings.HasSuffix(name, ".md") || slices.ContainsFunc(moves, func(m actions.MoveRequest) bool { return m.Target == name }) {
@@ -93,6 +90,18 @@ func TestMoveNotesKeepsLinksOnTheirNotes(t *testing.T) {
 		{"ignored note beside the link", "Old.md", "New.md",
 			map[string]string{"Old.md": "o", "a/Old.md": "ao", "a/B.md": "[x](Old) [y](Old.md)", ".rhizome/ignore": "/a/Old.md\n"},
 			map[string]string{"a/B.md": "[x](New) [y](Old.md)"}, 1},
+		{"attachment with a copy in the trash", "img/Old.png", "img/New.png",
+			map[string]string{"img/Old.png": "p", ".trash/Old.png": "t", "B.md": "![[Old.png]]"},
+			map[string]string{"B.md": "![[New.png]]"}, 1},
+		{"attachment in an ignored folder", "B.md", "work/B.md",
+			map[string]string{"work/img/c.png": "p", "work/Images/c.png": "q", "Resources/c.png": "r", "B.md": "![[c.png]]", ".rhizome/ignore": "/work/img/\n"},
+			map[string]string{"work/B.md": "![[c.png]]"}, 0},
+		{"relative wikilink", "a/Old.png", "a/New.png",
+			map[string]string{"a/Old.png": "p", "Old.png": "q", "a/B.md": "![[./Old.png]]"},
+			map[string]string{"a/B.md": "![[New.png]]"}, 1},
+		{"encoded slash", "a/Old.md", "a/New.md",
+			map[string]string{"a/Old.md": "o", "x/a/Old.md": "xo", "B.md": "[x](a%2FOld)", ".rhizome/ignore": "/a/Old.md\n"},
+			map[string]string{"B.md": "[x](a/New)"}, 1},
 		{"ignored notes with one name", "a/Old.md", "New.md",
 			map[string]string{"a/Old.md": "o", "a/x/Old.md": "d", "B.md": "[[Old]]", ".rhizome/ignore": "/a/Old.md\n/a/x/Old.md\n"},
 			map[string]string{"B.md": "[[New]]"}, 1},
@@ -160,9 +169,12 @@ func TestMoveNotesFindsLinksWhenTheRequestSpellsAnotherCase(t *testing.T) {
 	require.Equal(t, "[[Old]] [[Old]] [x](Old.md)", after["B.md"])
 }
 
+const ignoredFolder = "ignored/"
+
 type reachedLink struct {
-	graph, file string // what the graph reaches, and the file at the literal Markdown path
-	line        int
+	graph string // the note the graph reaches
+	opens string // the file at the path the link spells out, or the graph's note, or the file Obsidian opens
+	line  int
 }
 
 func reachedLinks(t *testing.T, files map[string]string, note string) []reachedLink {
@@ -171,7 +183,7 @@ func reachedLinks(t *testing.T, files map[string]string, note string) []reachedL
 	var notes []string
 	aliases := make(map[string][]string)
 	for name, content := range files {
-		if strings.HasSuffix(name, ".md") {
+		if strings.HasSuffix(name, ".md") && !strings.HasPrefix(name, ignoredFolder) {
 			source, err := indexer.ProjectNoteLinkSource(name, content, 0)
 			require.NoError(t, err)
 			notes = append(notes, name)
@@ -179,22 +191,41 @@ func reachedLinks(t *testing.T, files map[string]string, note string) []reachedL
 		}
 	}
 	cache := obsidian.BuildNotePathCacheWithAliases(notes, aliases)
+	var visible []string
+	for name := range files {
+		if !strings.HasPrefix(name, ".") {
+			visible = append(visible, name)
+		}
+	}
+	slices.Sort(visible)
+	index := obsidian.NewVaultFileIndex(visible)
 	source, err := indexer.ProjectNoteLinkSource(note, files[note], 0)
 	require.NoError(t, err)
 	var reached []reachedLink
 	for _, link := range source.AuthoredLinks {
 		target, _ := notemeta.ResolveProjectedLink(cache, note, nil, link)
-		result := reachedLink{graph: target, line: strings.Count(files[note][:link.RawRange.StartByte], "\n")}
-		if link.Resolution == noteformat.LinkResolutionRelativePath && link.Path != "" {
-			decoded, err := url.PathUnescape(link.Path)
+		result := reachedLink{graph: target, opens: target, line: strings.Count(files[note][:link.RawRange.StartByte], "\n")}
+		written, markdown := link.Path, link.Resolution == noteformat.LinkResolutionRelativePath
+		if markdown {
+			written, err = url.PathUnescape(link.Path)
 			require.NoError(t, err)
-			literal := path.Join(path.Dir(note), decoded)
-			if strings.HasPrefix(decoded, "/") {
-				literal = decoded[1:]
-			}
-			if files[literal] != "" {
-				result.file = literal
-			}
+		}
+		literal := path.Join(path.Dir(note), written)
+		if strings.HasPrefix(written, "/") || !markdown && !strings.HasPrefix(written, ".") {
+			literal = strings.TrimPrefix(written, "/")
+		}
+		switch file, found := index.Resolve(written, note); {
+		case written == "":
+		case files[literal] != "" && (markdown || strings.Contains(written, "/")):
+			result.opens = literal
+		case files[literal+".md"] != "" && strings.Contains(written, "/"):
+			result.opens = literal + ".md"
+		case found && path.Base(file) == path.Base(written) && path.Ext(file) != ".md":
+			result.opens = file
+		// The graph calls a name that several notes share ambiguous. Obsidian opens
+		// the root note, and a move keeps that much.
+		case target == "" && found && (!slices.Contains(notes, file) || !strings.Contains(file, "/")):
+			result.opens = file
 		}
 		reached = append(reached, result)
 	}
@@ -215,17 +246,23 @@ func TestMoveNotesKeepsEveryResolvedLink(t *testing.T) {
 				t.Parallel()
 				random := rand.New(rand.NewSource(int64(seed)))
 				pick := func(values []string) string { return values[random.Intn(len(values))] }
-				files := map[string]string{"a/pic 1.png": "p"}
+				files := map[string]string{"a/pic 1.png": "p", ".trash/Old.png": "t", ".rhizome/ignore": ignoredFolder + "\n"}
+				for range 4 {
+					files[path.Join(pick(append(dirs, ignoredFolder, ignoredFolder+"a")), pick([]string{"Old.png", "Zed.png", "Plan.md.png"}))] = "p"
+				}
+				files[ignoredFolder+pick(names)+".md"] = "i"
 				for range 9 {
 					files[path.Join(pick(dirs), pick(names))+".md"] = "x"
 				}
 				var notes []string
 				for name := range files {
-					notes = append(notes, name)
+					if !strings.HasPrefix(name, ".") {
+						notes = append(notes, name)
+					}
 				}
 				slices.Sort(notes)
 				for _, note := range notes {
-					if !strings.HasSuffix(note, ".md") {
+					if !strings.HasSuffix(note, ".md") || strings.HasPrefix(note, ignoredFolder) {
 						continue
 					}
 					lines := []string{"---", `up: "[[` + strings.TrimSuffix(pick(notes), ".md") + `]]"`}
@@ -245,7 +282,7 @@ func TestMoveNotesKeepsEveryResolvedLink(t *testing.T) {
 						lines = append(lines, "- "+pick([]string{
 							"[[" + name + at + "]]", "[[" + strings.TrimSuffix(to, ".md") + at + "|label]]", "![[" + to + "]]",
 							"[x](<" + angled + at + ">)", "[x](" + escaped + at + ")", `[x](` + escaped + ` "T")`, "[x](" + strings.TrimSuffix(escaped, ".md") + ")",
-							"[x](/" + strings.ReplaceAll(url.PathEscape(to), "%2F", "/") + ")", "[[Nick]]", "[[stale/" + name + "]]", "[[Missing]]", "`[[" + name + "]]`",
+							"[x](/" + strings.ReplaceAll(url.PathEscape(to), "%2F", "/") + ")", "[[Nick]]", "[[stale/" + name + "]]", "![[" + path.Base(to) + "]]", "![[./" + rel + "]]", "[[Missing]]", "`[[" + name + "]]`",
 							"[![i](" + escaped + ")](" + escaped + ")",
 						}))
 					}
@@ -284,7 +321,7 @@ func TestMoveNotesKeepsEveryResolvedLink(t *testing.T) {
 				}
 				require.Len(t, after, len(files))
 				for _, note := range notes {
-					if !strings.HasSuffix(note, ".md") {
+					if !strings.HasSuffix(note, ".md") || strings.HasPrefix(note, ignoredFolder) {
 						continue
 					}
 					old, now := reachedLinks(t, files, note), reachedLinks(t, after, final(note))
@@ -294,20 +331,15 @@ func TestMoveNotesKeepsEveryResolvedLink(t *testing.T) {
 					mayChange := make(map[int]bool)
 					for i, link := range old {
 						context := fmt.Sprintf("%v: %s: %q became %q", moves, note, oldLines[link.line], newLines[link.line])
-						if link.graph != "" {
+						if link.opens != "" && (targets[link.opens] != "" || final(note) != note || link.graph == link.opens) {
+							require.Equal(t, final(link.opens), now[i].opens, context)
+						}
+						if link.graph != "" && link.graph == link.opens {
 							require.Equal(t, final(link.graph), now[i].graph, context)
 						}
-						if link.file != "" {
-							require.Equal(t, final(link.file), now[i].file, context)
-						}
-						mayChange[link.line] = mayChange[link.line] || final(note) != note || targets[link.graph] != "" || targets[link.file] != ""
+						mayChange[link.line] = mayChange[link.line] || final(note) != note || targets[link.opens] != ""
 					}
 					for i := range oldLines {
-						for from := range targets {
-							// The graph calls [[Old]] ambiguous beside a/Old.md, but Obsidian
-							// opens the root note, so a move of the root note updates it.
-							mayChange[i] = mayChange[i] || strings.Contains(oldLines[i], "[["+strings.TrimSuffix(from, ".md"))
-						}
 						if !mayChange[i] {
 							require.Equal(t, oldLines[i], newLines[i], note)
 						}

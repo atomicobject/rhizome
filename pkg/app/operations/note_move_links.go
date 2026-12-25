@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
@@ -33,8 +34,8 @@ type noteLinkMove struct {
 
 // noteLinkVault is the vault's files on one side of the move.
 type noteLinkVault struct {
-	notes *obsidian.NotePathCache  // the graph's notes
-	files *obsidian.VaultFileIndex // every visible file, for attachments and ignored notes
+	notes *obsidian.NotePathCache         // the graph's notes
+	files func() *obsidian.VaultFileIndex // every file Obsidian can open
 	// stat returns the path of the entry at rel with symlinked folders resolved.
 	stat func(rel string) (string, linkedEntry)
 }
@@ -47,7 +48,7 @@ const (
 	linkedFolder
 )
 
-func (p *noteNamespacePlanner) newNoteMoveLinks(vault paths.VaultPaths, plans []noteMovePlan, hosts []noteNamespaceHost, matcher *ignore.Matcher, capture func(string) (*noteNamespaceFile, error)) (*noteMoveLinks, error) {
+func (p *noteNamespacePlanner) newNoteMoveLinks(vault paths.VaultPaths, plans []noteMovePlan, matcher *ignore.Matcher, capture func(string) (*noteNamespaceFile, error)) (*noteMoveLinks, error) {
 	links := &noteMoveLinks{moves: make(map[string]noteLinkMove)}
 	targets := make(map[string]bool)
 	for i, plan := range plans {
@@ -87,11 +88,14 @@ func (p *noteNamespacePlanner) newNoteMoveLinks(vault paths.VaultPaths, plans []
 		links.after.notes.AddOrUpdate(plan.target.rel, moved[plan.source.rel])
 	}
 
-	var sources, finals []string
-	for _, host := range hosts {
-		sources, finals = append(sources, host.source), append(finals, host.final)
-	}
-	links.before.files, links.after.files = obsidian.NewVaultFileIndex(sources), obsidian.NewVaultFileIndex(finals)
+	links.before.files = obsidian.LazyVaultFileIndex(p.definition, graphNotes)
+	links.after.files = sync.OnceValue(func() *obsidian.VaultFileIndex {
+		renames := make(map[string]string, len(plans))
+		for _, plan := range plans {
+			renames[plan.source.rel] = plan.target.rel
+		}
+		return links.before.files().WithRenames(renames)
+	})
 	links.before.stat = func(rel string) (string, linkedEntry) {
 		abs := filepath.Join(vault.Root(), filepath.FromSlash(rel))
 		info, err := os.Stat(abs)
@@ -149,7 +153,7 @@ func (v noteLinkVault) resolve(link obsidian.AuthoredLink, host string) (target 
 		return target, inGraph
 	}
 	isNoteName := ext == "" || obsidian.IsDefaultNoteExtension(ext)
-	hasFolder := strings.Contains(link.Path, "/")
+	hasFolder := strings.Contains(link.Path, "/") || strings.Contains(written, "/")
 
 	var named []string
 	if link.Markdown || hasFolder && ext != "" {
@@ -172,7 +176,10 @@ func (v noteLinkVault) resolve(link obsidian.AuthoredLink, host string) (target 
 			}
 		}
 	}
-	file, found := v.files.Resolve(written, host)
+	if inGraph && isNoteName {
+		return target, true
+	}
+	file, found := v.files().Resolve(written, host)
 	if found && !isNoteName && paths.LinkKey(path.Base(file)) == paths.LinkKey(path.Base(written)) {
 		return file, false // an attachment, not a note named after it
 	}
@@ -184,7 +191,7 @@ func (v noteLinkVault) resolve(link obsidian.AuthoredLink, host string) (target 
 	}
 	// A name that fits several notes reaches none in the graph. Obsidian opens
 	// the one at the root.
-	if _, isNote := v.notes.NotePaths[file]; found && (!isNote || !strings.Contains(file, "/") || !v.files.Ambiguous(written)) {
+	if _, isNote := v.notes.NotePaths[file]; found && (!isNote || !strings.Contains(file, "/") || !v.files().Ambiguous(written)) {
 		return file, false
 	}
 	return "", false
@@ -197,6 +204,8 @@ func namedLinkPaths(link obsidian.AuthoredLink, host, written string) []string {
 		return []string{written[1:]}
 	case link.Markdown:
 		return []string{path.Join(path.Dir(host), written), written}
+	case strings.HasPrefix(written, "./") || strings.HasPrefix(written, "../"):
+		return []string{path.Join(path.Dir(host), written)}
 	}
 	return []string{written}
 }

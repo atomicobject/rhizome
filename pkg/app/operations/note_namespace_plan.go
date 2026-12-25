@@ -146,7 +146,7 @@ func (p *noteNamespacePlanner) PlanNamespaceMutation(ctx context.Context, lease 
 			}
 			host.file = file
 		}
-		links, err := p.newNoteMoveLinks(vaultPaths, plans, hosts, matcher, capture)
+		links, err := p.newNoteMoveLinks(vaultPaths, plans, matcher, capture)
 		if err != nil {
 			return validate.NamespaceMutationPlan{}, err
 		}
