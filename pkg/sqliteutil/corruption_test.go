@@ -221,3 +221,15 @@ func TestIsCorruptError_Nil(t *testing.T) {
 	t.Parallel()
 	assert.False(t, IsCorruptError(nil))
 }
+
+func TestIsUnreadableExcludesWhatARetryCanFix(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, IsUnreadable(sqlite3.Error{Code: sqlite3.ErrCorrupt}))
+	assert.True(t, IsUnreadable(sqlite3.Error{Code: sqlite3.ErrError}), "a table another schema version shaped")
+	for _, code := range []sqlite3.ErrNo{sqlite3.ErrBusy, sqlite3.ErrLocked, sqlite3.ErrInterrupt, sqlite3.ErrIoErr, sqlite3.ErrFull} {
+		assert.False(t, IsUnreadable(sqlite3.Error{Code: code}), "%v", code)
+	}
+	assert.False(t, IsUnreadable(context.Canceled))
+	assert.False(t, IsUnreadable(nil))
+}

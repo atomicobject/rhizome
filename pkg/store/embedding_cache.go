@@ -9,6 +9,7 @@ import (
 
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
+	"github.com/atomicobject/rhizome/pkg/sqliteutil"
 )
 
 // EmbeddingCacheEntry is one provider vector keyed by the hash of the
@@ -242,58 +243,157 @@ func backfillEmbeddingCacheSchema(ctx context.Context, tx *sql.Tx) error { // v7
 	if err := createEmbeddingCacheSchema(ctx, tx); err != nil {
 		return err
 	}
-	return forEachIntelVectorTable(ctx, tx, func(dims int, vecTable string) error {
-		_, err := tx.ExecContext(ctx, fmt.Sprintf(`
-			INSERT OR IGNORE INTO intel_embedding_cache (provider, model, dimensions, text_hash, vector)
-			SELECT s.provider, s.model, length(v.embedding) / 4, s.chunk_text_hash, v.embedding
-			FROM ontology_node_embedding_state s
-			JOIN intel_embeddings e ON e.chunk_id = s.chunk_id AND e.dimensions = ?
-			JOIN %s v ON v.chunk_id = e.chunk_row_id
-			WHERE COALESCE(s.provider, '') != '' AND COALESCE(s.model, '') != '' AND s.chunk_text_hash != ''
-				AND length(v.embedding) = ? * 4`, vecTable), dims, dims)
-		return err
-	})
-}
-
-// forEachIntelVectorTable calls fn for each stored Intel vector size whose
-// vector table exists. An fn error stops the walk only when ctx is done.
-func forEachIntelVectorTable(ctx context.Context, tx *sql.Tx, fn func(dims int, vecTable string) error) error {
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT dimensions FROM intel_embeddings WHERE dimensions > 0`)
-	if err != nil {
-		return err
-	}
-	var dimensions []int
-	for rows.Next() {
-		var dims int
-		if err := rows.Scan(&dims); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		dimensions = append(dimensions, dims)
-	}
-	err = rows.Err()
-	_ = rows.Close()
+	dimensions, err := intelVectorSizes(ctx, tx)
 	if err != nil {
 		return err
 	}
 	for _, dims := range dimensions {
-		exists, err := tableExistsQuery(ctx, tx, intelVecTableName(dims))
-		if err != nil {
-			return err
-		}
-		if !exists {
-			continue
-		}
-		if err := fn(dims, intelVecTableName(dims)); err != nil && ctx.Err() != nil {
+		if err := cacheVectorRows(ctx, tx, ontologyVectorRows(dims)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
+// ontologyVectorRows and noteVectorRows select the vectors of one size
+// published in Intel as cache rows: provider, model, dimensions, text_hash,
+// vector, format. A note row's provider is prefixed with providerPrefix.
+func ontologyVectorRows(dims int) string {
+	return fmt.Sprintf(`
+		SELECT s.provider, s.model, length(v.embedding) / 4, s.chunk_text_hash, v.embedding, ''
+		FROM ontology_node_embedding_state s
+		JOIN intel_embeddings e ON e.chunk_id = s.chunk_id AND e.dimensions = %[1]d
+		JOIN %[2]s v ON v.chunk_id = e.chunk_row_id
+		WHERE COALESCE(s.provider, '') != '' AND COALESCE(s.model, '') != '' AND s.chunk_text_hash != ''
+			AND length(v.embedding) = %[1]d * 4`, dims, intelVecTableName(dims))
+}
+
+func noteVectorRows(dims int, providerPrefix string) string {
+	return fmt.Sprintf(`
+		SELECT '%[3]s' || m.provider, m.model, length(v.embedding) / 4, c.content_hash, v.embedding, ''
+		FROM emb_index_meta m
+		JOIN intel_chunks c ON c.owner_type = 'doc_section' AND c.content_hash != ''
+		JOIN intel_embeddings e ON e.chunk_id = c.chunk_id AND e.dimensions = %[1]d
+		JOIN %[2]s v ON v.chunk_id = e.chunk_row_id
+		WHERE m.id = 1 AND COALESCE(m.provider, '') != '' AND COALESCE(m.model, '') != '' AND m.dimensions = %[1]d
+			AND length(v.embedding) = %[1]d * 4`, dims, intelVecTableName(dims), providerPrefix)
+}
+
+// PublishedVectorRows returns the queries that select, as cache rows (provider,
+// model, dimensions, text_hash, vector, format), every vector published in q
+// that its cache may lack: databases older than the cache hold no other copy.
+// Plain-note rows come back under unverifiedNoteProvider, and only while the
+// note backfill is pending; afterwards the cache already has every usable one.
+func PublishedVectorRows(ctx context.Context, q sqlQueryer) ([]string, error) {
+	dimensions, err := intelVectorSizes(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	notes, err := tableExistsQuery(ctx, q, "emb_index_meta")
+	if err != nil {
+		return nil, err
+	}
+	if metadata, err := tableExistsQuery(ctx, q, "index_metadata"); err != nil {
+		return nil, err
+	} else if metadata {
+		var settled bool
+		if err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM index_metadata WHERE key = ?)`, noteEmbeddingCacheBackfillKey).Scan(&settled); err != nil {
+			return nil, err
+		}
+		notes = notes && !settled
+	}
+	var queries []string
+	for _, dims := range dimensions {
+		queries = append(queries, ontologyVectorRows(dims))
+		if notes {
+			queries = append(queries, noteVectorRows(dims, unverifiedNoteProvider))
+		}
+	}
+	return queries, nil
+}
+
+// cacheVectorRows adds the rows a query selects to the cache. A vector table
+// that cannot be read is skipped.
+func cacheVectorRows(ctx context.Context, tx *sql.Tx, query string) error {
+	_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO intel_embedding_cache (provider, model, dimensions, text_hash, vector, format) `+query)
+	if ctx.Err() == nil && sqliteutil.IsUnreadable(err) {
+		return nil
+	}
+	return err
+}
+
+// rescuePublishedVectors adds the published vectors the cache lacks to it
+// before a domain reset drops them, replacing a cache that is absent or
+// malformed. Intel tables that cannot be read have nothing to rescue.
+func rescuePublishedVectors(ctx context.Context, db *sql.DB, intact bool) error {
+	if !intact {
+		if err := dropViewIfExists(ctx, db, "intel_embedding_cache"); err != nil {
+			return err
+		}
+		if _, err := db.ExecContext(ctx, `DROP TABLE IF EXISTS intel_embedding_cache`); err != nil {
+			return err
+		}
+	}
+	return sqliteutil.ExecTxWithRetry(ctx, db, func(tx *sql.Tx) error {
+		if err := createEmbeddingCacheSchema(ctx, tx); err != nil {
+			return err
+		}
+		queries, err := PublishedVectorRows(ctx, tx)
+		if err != nil && (ctx.Err() != nil || !sqliteutil.IsUnreadable(err)) {
+			return err
+		}
+		for _, query := range queries {
+			if err := cacheVectorRows(ctx, tx, query); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// intelVectorSizes lists the stored Intel vector sizes whose vector table exists.
+func intelVectorSizes(ctx context.Context, q sqlQueryer) ([]int, error) {
+	rows, err := q.QueryContext(ctx, `SELECT DISTINCT dimensions FROM intel_embeddings WHERE dimensions > 0`)
+	if err != nil {
+		return nil, err
+	}
+	var stored []int
+	for rows.Next() {
+		var dims int
+		if err := rows.Scan(&dims); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		stored = append(stored, dims)
+	}
+	err = rows.Err()
+	_ = rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	var sizes []int
+	for _, dims := range stored {
+		exists, err := tableExistsQuery(ctx, q, intelVecTableName(dims))
+		if err != nil {
+			return nil, err
+		}
+		if exists {
+			sizes = append(sizes, dims)
+		}
+	}
+	return sizes, nil
+}
+
 // noteEmbeddingCacheBackfillKey records in index_metadata that plain-note
 // vectors stored before the cache existed have been considered.
 const noteEmbeddingCacheBackfillKey = "intel_embedding_cache_note_backfill"
+
+// unverifiedNoteProvider prefixes the provider of a plain-note vector carried
+// out of a database whose note backfill never ran. Its hash names the embedded
+// text only at the default section limit, which a reset or rebuild does not
+// know, and no lookup asks for a prefixed provider. BackfillNoteEmbeddingCache
+// accepts or drops these rows.
+const unverifiedNoteProvider = "unverified-section-limit:"
 
 // NoteEmbeddingCacheBackfillPending reports whether BackfillNoteEmbeddingCache
 // has not yet run on this database.
@@ -308,9 +408,9 @@ func (s *Store) NoteEmbeddingCacheBackfillPending(ctx context.Context) (bool, er
 // it ran. Builds before the cache hashed authored sections at the default
 // section limit whatever limit embedded them, so the stored hash names the
 // embedded text only when the effective limit is the default; any other
-// caller passes copyVectors false and only records the marker. A one-time
-// cache miss is acceptable; a vector served for differently truncated text is
-// not.
+// caller passes copyVectors false, which drops the vectors a reset or rebuild
+// carried over unverified and records the marker. A one-time cache miss is
+// acceptable; a vector served for differently truncated text is not.
 func (s *Store) BackfillNoteEmbeddingCache(ctx context.Context, copyVectors bool) error {
 	ctx = indexingperf.WithOp(ctx, "intel.backfill_note_embedding_cache")
 	return s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
@@ -319,20 +419,25 @@ func (s *Store) BackfillNoteEmbeddingCache(ctx context.Context, copyVectors bool
 			return err
 		}
 		if copyVectors && noteMeta {
-			if err := forEachIntelVectorTable(ctx, tx, func(dims int, vecTable string) error {
-				_, err := tx.ExecContext(ctx, fmt.Sprintf(`
-					INSERT OR IGNORE INTO intel_embedding_cache (provider, model, dimensions, text_hash, vector)
-					SELECT m.provider, m.model, length(v.embedding) / 4, c.content_hash, v.embedding
-					FROM emb_index_meta m
-					JOIN intel_chunks c ON c.owner_type = 'doc_section' AND c.content_hash != ''
-					JOIN intel_embeddings e ON e.chunk_id = c.chunk_id AND e.dimensions = ?
-					JOIN %s v ON v.chunk_id = e.chunk_row_id
-					WHERE m.id = 1 AND COALESCE(m.provider, '') != '' AND COALESCE(m.model, '') != '' AND m.dimensions = ?
-						AND length(v.embedding) = ? * 4`, vecTable), dims, dims, dims)
-				return err
-			}); err != nil {
+			dimensions, err := intelVectorSizes(ctx, tx)
+			if err != nil {
 				return err
 			}
+			for _, dims := range dimensions {
+				if err := cacheVectorRows(ctx, tx, noteVectorRows(dims, "")); err != nil {
+					return err
+				}
+			}
+		}
+		if copyVectors {
+			if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE intel_embedding_cache SET provider = substr(provider, length(?1) + 1)
+				WHERE substr(provider, 1, length(?1)) = ?1`, unverifiedNoteProvider); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM intel_embedding_cache
+			WHERE substr(provider, 1, length(?1)) = ?1`, unverifiedNoteProvider); err != nil {
+			return err
 		}
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO index_metadata(key, value) VALUES (?, '1')

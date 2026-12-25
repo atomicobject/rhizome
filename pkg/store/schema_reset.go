@@ -10,7 +10,8 @@ import (
 
 // ResetDomain drops and recreates the code-index domain tables (code anchors + intel + doc_links).
 // It does NOT drop semantic embeddings tables (`emb_*`) nor code embeddings tables (`code_*`),
-// and it keeps an intact intel_embedding_cache so paid vectors are not re-requested.
+// and it keeps intel_embedding_cache, first adding the published vectors it lacks,
+// so paid vectors are not re-requested. A malformed cache is replaced.
 // It clears code item rows, whose integer anchor keys the rebuilt anchors reuse.
 // An interim ontology_embedding_cache is dropped; the repair before any reset moves its rows.
 func (s *Store) ResetDomain(ctx context.Context) error {
@@ -26,6 +27,10 @@ func (s *Store) ResetDomain(ctx context.Context) error {
 		defer func() {
 			_, _ = db.ExecContext(ctx, `PRAGMA foreign_keys = ON`)
 		}()
+
+		if err := rescuePublishedVectors(ctx, db, keepCache); err != nil {
+			return err
+		}
 
 		// Drop views first (a corrupted DB can have a view shadowing a table name).
 		dropViews := []string{
@@ -93,15 +98,11 @@ func (s *Store) ResetDomain(ctx context.Context) error {
 			"ontology_node_field_values",
 			"ontology_node_field_value_dependencies",
 			"ontology_node_embedding_state",
-			"intel_embedding_cache",
 			legacyEmbeddingCacheTable,
 			"mcp_session_item_reservations",
 			"mcp_session_maintenance",
 		}
 		for _, name := range dropViews {
-			if keepCache && name == "intel_embedding_cache" {
-				continue
-			}
 			if err := dropViewIfExists(ctx, db, name); err != nil {
 				return err
 			}
@@ -240,7 +241,6 @@ func (s *Store) ResetDomain(ctx context.Context) error {
 			"ontology_schema_state",
 			"ontology_published_schema",
 			"ontology_node_embedding_state",
-			"intel_embedding_cache",
 			legacyEmbeddingCacheTable,
 			"ontology_node_field_value_dependencies",
 			"ontology_node_field_values",
@@ -301,9 +301,6 @@ func (s *Store) ResetDomain(ctx context.Context) error {
 			"schema_version",
 		}
 		for _, name := range dropTables {
-			if keepCache && name == "intel_embedding_cache" {
-				continue
-			}
 			if _, err := db.ExecContext(ctx, `DROP TABLE IF EXISTS `+name); err != nil {
 				return err
 			}

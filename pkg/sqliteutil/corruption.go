@@ -155,3 +155,11 @@ func IsCorruptError(err error) bool {
 	// including transient ones like SQLITE_BUSY. Now we use IntegrityCheckFailed
 	// for actual corruption detection.
 }
+
+// IsUnreadable reports an error caused by what a database holds: damage, or
+// tables a different schema version shaped. Contention, cancellation, I/O
+// errors and a full disk are not: a retry or free space can fix those.
+func IsUnreadable(err error) bool {
+	var sqliteErr sqlite3.Error
+	return IsCorruptError(err) || (errors.As(err, &sqliteErr) && sqliteErr.Code == sqlite3.ErrError)
+}
