@@ -111,6 +111,7 @@ With Agentic Engineering, edit `docs/engineering/` with your team's test command
 | Run composed JavaScript against a vault with `rzm agent code execute` (results over `--max-stdout-bytes`, default 6,144, spill to `.rhizome/state/code-execute/` with a bounded stdout summary; use `--inline` or `--output-file <path>` to override) | [Managed agent code execution](docs/specs/technical/managed-agent-code-execution.md) |
 | Check explicit paths in `rzm agent files` or `rzm.files` | `unmatchedInputIndexes` lists zero-based inputs with no visible match before paging. A gap does not prove a file is absent. Only `metadataStatus: matches_live` confirms that tags and frontmatter describe the live note. [File read details](docs/reference/subsystems/mcp-server.md#design-constraints) |
 | Add note include patterns from a module script with `rzm config add-note-includes` | [Modules, actions, and views](docs/reference/guides/command-line.md#modules-actions-and-views) |
+| Run a module's check with `rzm <module> <action>`, such as `rzm kb check` (a failing check prints its findings as JSON on stdout and exits 1) | [Modules, actions, and views](docs/reference/guides/command-line.md#modules-actions-and-views) |
 | Diagnose slow indexing, runtime failures, or workspace stalls | [Operational diagnostics](docs/reference/guides/diagnostics.md) |
 | Contribute to Rhizome itself | [Contributor guide](CONTRIBUTING.md) |
 
