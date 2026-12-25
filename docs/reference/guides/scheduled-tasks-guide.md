@@ -367,15 +367,15 @@ timeout: 30s
 
 - `inputs` names each input, lowercase words joined by hyphens, with a `kind` of `string`, `int`, `bool`, or `list` (of strings), and optionally `required` and, for `string` and `list`, an `enum`.
 - `run` holds exactly one of:
-  - `command`: runs in the repository root with the input as JSON on stdin. `{module}` stands for the module folder. Print exactly one JSON value and exit 0 to succeed. Exit 2 to refuse, with the reason as the last line on stderr. Any other exit is an error.
+  - `command`: runs in the repository root with the input as JSON on stdin. `{module}` stands for the module folder. Print exactly one JSON value and exit 0 to succeed. Exit 2 to refuse, with the reason as the last line on stderr. Any other exit is an error; a check can still print its findings as one JSON value, and callers see them with the error.
   - `script`: a code-mode script inside the module, run through `rzm agent code execute` with `input` set to `{action, input, moduleDir, repoRoot}`. Return the result, or `{ refused: "<reason>" }` to refuse. The script can load a module file with `await import(input.moduleDir + "/scripts/lib.mjs")`.
 - `timeout` defaults to 60 s and may be at most 5 minutes. The action and everything it started are stopped when it passes.
 
-Every run returns `{"status": "ok", "result": …}`, `{"status": "refused", "reason": …}`, or `{"status": "error", "reason": …, "stderrTail": …}`. In a repository you have not trusted, every action is refused until you run `rzm trust`.
+Every run returns `{"status": "ok", "result": …}`, `{"status": "refused", "reason": …}`, or `{"status": "error", "reason": …, "stderrTail": …, "result": …}`, where an error has `result` only when the command printed one JSON value before it failed. In a repository you have not trusted, every action is refused until you run `rzm trust`.
 
 Run an action from:
 
-- **The command line:** `rzm <module>` lists the module's actions beside its recipes. `rzm <module> <action> --<input> <value>` runs one, repeating the flag for each value of a `list` input. It prints the result and exits 0, prints the reason and exits 2 when the action refuses, and exits 1 on an error.
+- **The command line:** `rzm <module>` lists the module's actions beside its recipes. `rzm <module> <action> --<input> <value>` runs one, repeating the flag for each value of a `list` input. It prints the result and exits 0, prints the reason and exits 2 when the action refuses, and exits 1 on an error, after printing the reason and any JSON findings the command printed.
 - **Agents:** the code-mode operations `action_list` and `action_run({id, input})`.
 - **Views:** the kit hooks `useActionQuery` and `useActionCommand`, over `GET /api/v1/actions` and `POST /api/v1/actions/<module>/<name>`.
 

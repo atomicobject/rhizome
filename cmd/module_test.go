@@ -133,6 +133,7 @@ func moduleActionFiles() map[string]string {
 		".rhizome/modules/demo/actions/echo.yaml":   "description: Echo the input\ninputs:\n  items: {kind: list, required: true}\n  count: {kind: int}\n  dry: {kind: bool}\n  summary: {kind: string}\nrun:\n  command: [cat]\n",
 		".rhizome/modules/demo/actions/refuse.yaml": "description: Always refuse\nrun:\n  command: [sh, -c, \"echo busy >&2; exit 2\"]\n",
 		".rhizome/modules/demo/actions/fail.yaml":   "description: Always fail\nrun:\n  command: [sh, -c, \"echo boom >&2; exit 1\"]\n",
+		".rhizome/modules/demo/actions/check.yaml":  "description: Report findings and fail\nrun:\n  command: [sh, -c, \"echo '{\\\"ok\\\": false}'; exit 1\"]\n",
 	}
 }
 
@@ -174,6 +175,11 @@ func TestModuleCommandRunsActionsWithExitCodes(t *testing.T) {
 	require.Equal(t, silentExitError{code: 1}, err)
 	require.Equal(t, "exit status 1\nboom", stderr)
 
+	stdout, stderr, err = runRootCLI(t, ctx, []string{"demo", "check"})
+	require.Equal(t, silentExitError{code: 1}, err)
+	require.JSONEq(t, `{"ok": false}`, stdout, "a failing check still prints its findings")
+	require.Equal(t, "exit status 1", stderr)
+
 	_, _, err = runRootCLI(t, ctx, []string{"demo", "echo"})
 	require.ErrorIs(t, err, actiondef.ErrInvalidInput, "a missing required input starts nothing")
 	_, _, err = runRootCLI(t, ctx, []string{"demo", "echo", "--items", "a", "--count", "x"})
@@ -207,6 +213,11 @@ func TestActionOperationsRunThroughTheCodeCatalog(t *testing.T) {
 	require.True(t, outcome.OK, "a refusal is an envelope, not a failed call")
 	payload, _ = json.Marshal(outcome.Payload)
 	require.JSONEq(t, `{"status":"refused","reason":"busy"}`, string(payload))
+
+	outcome, _ = options.callAgentCodeLocal(ctx, "action_run", map[string]any{"id": "demo/check"}, false)
+	require.True(t, outcome.OK, "a failure is an envelope, not a failed call")
+	payload, _ = json.Marshal(outcome.Payload)
+	require.JSONEq(t, `{"status":"error","reason":"exit status 1","result":{"ok":false}}`, string(payload))
 
 	outcome, _ = options.callAgentCodeLocal(ctx, "action_run", map[string]any{"id": "demo/missing"}, false)
 	require.False(t, outcome.OK)

@@ -27,7 +27,7 @@ written:
   .agents/skills/compounding/SKILL.md: b122c943e11f2dcc
   .agents/skills/compounding/references/models.md: ba80e96ccd08f5db
   .agents/skills/rhizome/SKILL.md: c306dc487d3ff6b6
-  .agents/skills/rhizome/references/automation.md: 2b8d42d5d5886993
+  .agents/skills/rhizome/references/automation.md: 59687b35f01927d8
   .agents/skills/rhizome/references/code-mode.md: 7c887c81256185c7
   .agents/skills/rhizome/references/companion-skills.md: 4de0d8f718ab47b7
   .agents/skills/rhizome/references/configuration.md: c44f590db061d480
@@ -35,7 +35,7 @@ written:
   .agents/skills/rhizome/references/custom-views/example.md: 8c61b4fdf2ff44c7
   .agents/skills/rhizome/references/custom-views/experience-design.md: be564f56fca3bc4a
   .agents/skills/rhizome/references/custom-views/experiences.md: 4610cc23da10d8ee
-  .agents/skills/rhizome/references/custom-views/kit-api.md: ea25a8e50f202e63
+  .agents/skills/rhizome/references/custom-views/kit-api.md: 41b44df2f566f802
   .agents/skills/rhizome/references/custom-views/ledger.md: 00453d6c69643d3c
   .agents/skills/rhizome/references/custom-views/module-example.md: f346e63023258ccd
   .agents/skills/rhizome/references/custom-views/mounted-example.md: 26bb4c1bc1384796
@@ -84,7 +84,7 @@ written:
   .claude/skills/compounding/SKILL.md: b122c943e11f2dcc
   .claude/skills/compounding/references/models.md: ba80e96ccd08f5db
   .claude/skills/rhizome/SKILL.md: c306dc487d3ff6b6
-  .claude/skills/rhizome/references/automation.md: 2b8d42d5d5886993
+  .claude/skills/rhizome/references/automation.md: 59687b35f01927d8
   .claude/skills/rhizome/references/code-mode.md: 7c887c81256185c7
   .claude/skills/rhizome/references/companion-skills.md: 4de0d8f718ab47b7
   .claude/skills/rhizome/references/configuration.md: c44f590db061d480
@@ -92,7 +92,7 @@ written:
   .claude/skills/rhizome/references/custom-views/example.md: 8c61b4fdf2ff44c7
   .claude/skills/rhizome/references/custom-views/experience-design.md: be564f56fca3bc4a
   .claude/skills/rhizome/references/custom-views/experiences.md: 4610cc23da10d8ee
-  .claude/skills/rhizome/references/custom-views/kit-api.md: ea25a8e50f202e63
+  .claude/skills/rhizome/references/custom-views/kit-api.md: 41b44df2f566f802
   .claude/skills/rhizome/references/custom-views/ledger.md: 00453d6c69643d3c
   .claude/skills/rhizome/references/custom-views/module-example.md: f346e63023258ccd
   .claude/skills/rhizome/references/custom-views/mounted-example.md: 26bb4c1bc1384796

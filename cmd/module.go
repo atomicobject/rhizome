@@ -241,7 +241,7 @@ func (commandOptions *vaultCommandOptions) newModuleRecipeCmd(recipe queryrecipe
 
 // newModuleActionCmd runs one action. It prints the result as JSON and
 // exits 0, prints the reason and exits 2 when the action refuses, and
-// prints the reason and stderr tail and exits 1 on an error.
+// prints any result, the reason, and the stderr tail and exits 1 on an error.
 func newModuleActionCmd(runner *moduleactions.Runner, action actiondef.Action) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     action.Name,
@@ -273,14 +273,16 @@ func newModuleActionCmd(runner *moduleactions.Runner, action actiondef.Action) *
 			if err != nil {
 				return err
 			}
-			switch envelope.Status {
-			case moduleactions.StatusOK:
+			if envelope.Result != nil {
 				var pretty bytes.Buffer
 				if json.Indent(&pretty, envelope.Result, "", "  ") != nil {
 					pretty.Reset()
 					pretty.Write(envelope.Result)
 				}
 				fmt.Fprintln(cmd.OutOrStdout(), pretty.String())
+			}
+			switch envelope.Status {
+			case moduleactions.StatusOK:
 				return nil
 			case moduleactions.StatusRefused:
 				fmt.Fprintln(cmd.ErrOrStderr(), envelope.Reason)

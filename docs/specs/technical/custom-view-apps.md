@@ -108,7 +108,7 @@ Two limits keep the choice contained: custom view code runs only when a user or 
   verification:: kit unit test with a mocked fetch.
 - `useActionCommand(id)` is a TanStack mutation whose `mutateAsync(input)` resolves to the ok `result` and invalidates every `["action", …]` query once.
   verification:: kit unit test with a mocked fetch.
-- A refused or error envelope, and an HTTP 400 or 404, reject with the exported `ActionError`, carrying `status` (`refused` or `error`), `reason`, and `stderrTail`.
+- A refused or error envelope, and an HTTP 400 or 404, reject with the exported `ActionError`, carrying `status` (`refused` or `error`), `reason`, `stderrTail`, and any `result` a failed command printed.
   verification:: kit unit test with a mocked fetch.
 - `useViewParams()`, `getViewParams()`, `subscribeViewParams()`, `setViewParams(patch)`, and `openView(id, context, params?)` implement view parameters as [[unified-view-contract#^SPEC-0110-US1|SPEC-0110 US1]] defines; the invocation carries the declared params.
   verification:: kit unit tests; browser run.

@@ -56,6 +56,8 @@ func TestCommandEnvelopeForEachExit(t *testing.T) {
 		{"ok", `cat >/dev/null; echo '{"n": 1}'`, Envelope{Status: StatusOK, Result: json.RawMessage(`{"n": 1}`)}},
 		{"refused", `echo first >&2; echo "mining in progress" >&2; echo >&2; exit 2`, Envelope{Status: StatusRefused, Reason: "mining in progress"}},
 		{"failed", `echo boom >&2; exit 1`, Envelope{Status: StatusError, Reason: "exit status 1", StderrTail: "boom\n"}},
+		{"failed with findings", `echo '{"ok": false}'; echo boom >&2; exit 1`, Envelope{Status: StatusError, Result: json.RawMessage(`{"ok": false}`), Reason: "exit status 1", StderrTail: "boom\n"}},
+		{"failed with text", `echo hello; exit 1`, Envelope{Status: StatusError, Reason: "exit status 1"}},
 		{"not json", `echo hello`, Envelope{Status: StatusError, Reason: `stdout is not one JSON value; got "hello\n"`}},
 		{"two values", `echo '1 2'`, Envelope{Status: StatusError, Reason: `stdout is not one JSON value; got "1 2\n"`}},
 	} {

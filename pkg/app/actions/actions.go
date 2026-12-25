@@ -37,7 +37,8 @@ const (
 // ErrUnknownAction marks an id no usable declaration has.
 var ErrUnknownAction = errors.New("unknown action")
 
-// Envelope is every run's outcome.
+// Envelope is every run's outcome. An error carries Result when a command
+// printed one JSON value and then failed, as a check does with its findings.
 type Envelope struct {
 	Status     string          `json:"status"`
 	Result     json.RawMessage `json:"result,omitempty"`
@@ -157,6 +158,10 @@ func (r *Runner) runCommand(ctx context.Context, a actiondef.Action, input map[s
 			reason = "action refused"
 		}
 		return refused(reason)
+	case exit != nil:
+		envelope := failed(err.Error(), stderr.String())
+		envelope.Result, _ = oneJSONValue(out)
+		return envelope
 	case err != nil:
 		return failed(err.Error(), stderr.String())
 	}
