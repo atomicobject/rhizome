@@ -23,12 +23,23 @@ func NoteProtectedSpans(content string) []Span {
 	return protectedSpans(content, bodyStart)
 }
 
-func protectedSpans(content string, bodyStart int) []Span {
-	blocks := FencedCodeSpans(content[:bodyStart])
+// NoteFencedCodeSpans returns the fenced code in a whole note. A fence never
+// continues from its frontmatter into its body.
+func NoteFencedCodeSpans(content string) []Span {
+	_, _, bodyStart, _ := FrontmatterSpan(content)
+	return fencedCodeSpans(content, bodyStart)
+}
+
+func fencedCodeSpans(content string, bodyStart int) []Span {
+	spans := FencedCodeSpans(content[:bodyStart])
 	for _, fence := range FencedCodeSpans(content[bodyStart:]) {
-		blocks = append(blocks, linkSpan(bodyStart+fence.Start, bodyStart+fence.End))
+		spans = append(spans, linkSpan(bodyStart+fence.Start, bodyStart+fence.End))
 	}
-	blocks = append(blocks, indentedCodeSpans(content)...)
+	return spans
+}
+
+func protectedSpans(content string, bodyStart int) []Span {
+	blocks := append(fencedCodeSpans(content, bodyStart), indentedCodeSpans(content)...)
 	blocks = MergeSpans(blocks)
 	spans := append([]Span(nil), blocks...)
 	runs := collectUnprotectedBacktickRuns(content, blocks)
@@ -145,7 +156,8 @@ func MergeSpans(spans []Span) []Span {
 	return out
 }
 
-// FencedCodeSpans returns each fenced code block, with its delimiter lines.
+// FencedCodeSpans returns each fenced code block, with its delimiter lines. A
+// block that opens after a list marker starts at its fence, not at its line.
 func FencedCodeSpans(content string) []Span {
 	var spans []Span
 	openStart, fence := 0, ""
@@ -157,6 +169,9 @@ func FencedCodeSpans(content string) []Span {
 		if next, toggled := FenceDelimiter(content[lineStart:lineEnd], fence); toggled {
 			if fence == "" {
 				openStart = lineStart
+				if at, _ := fenceOpener(content[lineStart:lineEnd]); strings.TrimSpace(content[lineStart:lineStart+at]) != "" {
+					openStart += at
+				}
 			} else {
 				spans = append(spans, linkSpan(openStart, lineEnd))
 			}

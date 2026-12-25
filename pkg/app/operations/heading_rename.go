@@ -307,40 +307,6 @@ func splitLinkFragment(target string) (string, string) {
 	return target[:idx], target[idx+1:]
 }
 
-func headingRenameInFencedCodeBlockAt(content string, pos int) bool {
-	if pos <= 0 {
-		return false
-	}
-	lines := strings.SplitAfter(content[:pos], "\n")
-	inFence := false
-	fenceMarker := ""
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if len(trimmed) < 3 {
-			continue
-		}
-		marker := ""
-		if strings.HasPrefix(trimmed, "```") {
-			marker = "```"
-		} else if strings.HasPrefix(trimmed, "~~~") {
-			marker = "~~~"
-		}
-		if marker == "" {
-			continue
-		}
-		if !inFence {
-			inFence = true
-			fenceMarker = marker
-			continue
-		}
-		if marker == fenceMarker {
-			inFence = false
-			fenceMarker = ""
-		}
-	}
-	return inFence
-}
-
 func nearHeadingRenameFragment(fragment, oldHeading string) bool {
 	left := markdownsyntax.NormalizeMarkdownHeadingFragment(fragment)
 	right := markdownsyntax.NormalizeMarkdownHeadingFragment(oldHeading)
