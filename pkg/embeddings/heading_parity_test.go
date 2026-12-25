@@ -20,6 +20,9 @@ func TestHeadingParsersAgreeOnATXHeadings(t *testing.T) {
 		"frontmatter comment": {"---\n# comment\ntags: [a]\n---\n# Intro\nbody\n## Details\nmore\n", intro, intro},
 		"indented code":       {"# Intro\nbody\n\n    # comment\n\n## Details\nmore\n", intro, intro},
 		"fenced code":         {"# Intro\n```sh\n# comment\n```\n## Details\nmore\n", intro, intro},
+		"nested fence":        {"# Intro\n````md\n```\n# comment\n````\n## Details\nmore\n", intro, intro},
+		"fence in a list":     {"# Intro\n1. ```sh\n# comment\n   ```\n\n## Details\nmore\n", intro, intro},
+		"triple-tick code":    {"# Intro\n```one``` two\n\n## Details\nmore\n", intro, intro},
 		"seven hashes":        {"# Intro\n####### seven hashes\n## Details\nmore\n", intro, intro},
 		"line-start tag":      {"# Intro\n#todo follow up\n## Details\nmore\n", intro, intro},
 		// Known gap: sectionparse is ATX-only, so setext headings are link

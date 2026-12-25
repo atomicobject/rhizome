@@ -91,6 +91,35 @@ func TestEditSession_ListItemInlinePropertyStaysUnderItem(t *testing.T) {
 			value:    "done",
 		},
 		{
+			name:     "add after a fence holding a heading and blank lines",
+			source:   "- **Simpler core** #radar\n  ```sh\n  one\n\n# comment\n  triage:: keep\n\n### step\n  ```\n- **Next** #radar\n",
+			expected: "- **Simpler core** #radar\n  ```sh\n  one\n\n# comment\n  triage:: keep\n\n### step\n  ```\n  triage:: done\n- **Next** #radar\n",
+			value:    "done",
+		},
+		{
+			name:     "replace the property after a fence, not the one inside it",
+			source:   "- **Simpler core** #radar\n  ~~~md\n  # comment\n  triage:: keep\n  ~~~\n  triage:: drop\n- **Next** #radar\n",
+			expected: "- **Simpler core** #radar\n  ~~~md\n  # comment\n  triage:: keep\n  ~~~\n  triage:: done\n- **Next** #radar\n",
+			value:    "done",
+		},
+		{
+			name:     "remove the property after a fence, not the one inside it",
+			source:   "- **Simpler core** #radar\n  ````md\n  ```\n  # comment\n  triage:: keep\n  ````\n  triage:: drop\n- **Next** #radar\n",
+			expected: "- **Simpler core** #radar\n  ````md\n  ```\n  # comment\n  triage:: keep\n  ````\n- **Next** #radar\n",
+		},
+		{
+			name:     "add before a child that follows a fence",
+			source:   "- **Parent** #radar\n  ```sh\n  # comment\n  ```\n  - child note\n- **Next** #radar\n",
+			expected: "- **Parent** #radar\n  ```sh\n  # comment\n  ```\n  triage:: done\n  - child note\n- **Next** #radar\n",
+			value:    "done",
+		},
+		{
+			name:     "add before an unclosed fence",
+			source:   "- **Simpler core** #radar\n  state:: Open.\n  ```sh\n  code\n\n## Next\n\nProse.\n",
+			expected: "- **Simpler core** #radar\n  state:: Open.\n  triage:: done\n  ```sh\n  code\n\n## Next\n\nProse.\n",
+			value:    "done",
+		},
+		{
 			name:     "column-0 property from the old writer is not copied",
 			source:   "- **Simpler core** #radar\n  state:: Open.\nupdated:: 2026-11-13\n- **Next** #radar\n",
 			expected: "- **Simpler core** #radar\n  state:: Open.\nupdated:: 2026-11-13\n  triage:: done\n- **Next** #radar\n",

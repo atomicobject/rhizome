@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/atomicobject/rhizome/pkg/ontology"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
@@ -203,6 +204,37 @@ See [[access-administration#^SPEC-0016-US1]].
 	effort, err := os.ReadFile(filepath.Join(root, "docs/efforts/access.md"))
 	require.NoError(t, err)
 	assert.Contains(t, string(effort), "[[access-administration#^SPEC-0016-US1]]")
+}
+
+func TestRewriteIdentifierFieldLeavesFencesAlone(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	const example = "```md\nid:: Big Story status:: ready\n```\n"
+	const code = "```sh\nstatus:: draft\n# comment\n```\n"
+	require.NoError(t, writeFixtureFiles(root, map[string]string{
+		".rhizome/ontology/schema.graphql": `
+type UserStory implements Section @node(locator: EMBEDDED) {
+  id: ID! @field @identifier(preferred: true)
+  status: String @field
+}
+
+type Spec @node(paths: ["*.md"]) {
+  stories: [UserStory!] @contains(level: H3)
+}
+`,
+		"spec.md": "### Story\n" + example + "id:: Big Story status:: ready\n" + code,
+	}))
+	runCtx := RunContext{
+		VaultDef:     obsidian.VaultDefinition{Path: root},
+		VaultPath:    root,
+		NoteReader:   &obsidian.Note{},
+		NoteMetadata: testNoteMetadata(t),
+	}
+	blockID := ontology.BlockSafeIdentifier("Big Story status:: ready")
+	updated, changed, err := rewriteIdentifierFieldByBlockID(runCtx, "spec.md", blockID)
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.Equal(t, "### Story\n"+example+"id:: ^"+blockID+"\nstatus:: ready\n"+code, updated.content)
 }
 
 func TestResolveChecksRejectsRemovedCardIndexCheck(t *testing.T) {
