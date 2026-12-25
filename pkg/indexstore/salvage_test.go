@@ -145,9 +145,10 @@ func TestClobberKeepsOnlyPaidVectors(t *testing.T) {
 	require.NoFileExists(t, path)
 }
 
-// A killed process leaves its last commits in the WAL, and may leave no SHM.
-func TestClobberReadsVectorsOnlyTheWALHolds(t *testing.T) {
-	t.Parallel()
+// killedDatabase returns the path of a database with its paid vectors in the WAL
+// alone, as a killed process leaves it. The SHM may be missing.
+func killedDatabase(t *testing.T) string {
+	t.Helper()
 	live := filepath.Join(t.TempDir(), "db.sqlite")
 	store := seedPaidVectors(t, live)
 	path := filepath.Join(t.TempDir(), "db.sqlite")
@@ -158,7 +159,12 @@ func TestClobberReadsVectorsOnlyTheWALHolds(t *testing.T) {
 		require.NoError(t, os.WriteFile(path+suffix, data, 0o600))
 	}
 	require.NoError(t, store.Close())
+	return path
+}
 
+func TestClobberReadsVectorsOnlyTheWALHolds(t *testing.T) {
+	t.Parallel()
+	path := killedDatabase(t)
 	salvage, err := Clobber(t.Context(), path, false)
 	require.NoError(t, err)
 	require.Equal(t, Salvage{Kept: 2}, salvage)
@@ -193,20 +199,47 @@ func TestClobberSetsAsideADatabaseItCouldNotOpen(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("file modes do not stop this user from reading")
 	}
-	path := filepath.Join(t.TempDir(), "db.sqlite")
-	require.NoError(t, seedPaidVectors(t, path).Close())
-	require.NoError(t, os.WriteFile(path+"-wal", nil, 0o600))
-	require.NoError(t, os.Chmod(path, 0))
+	for name, prepare := range map[string]func(t *testing.T, path string){
+		"with links": func(*testing.T, string) {},
+		// No file system links a directory, so this refuses after the database
+		// and its WAL already have one.
+		"without links": func(t *testing.T, path string) { require.NoError(t, os.Mkdir(path+"-journal", 0o755)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := killedDatabase(t)
+			prepare(t, path)
+			require.NoError(t, os.Chmod(path, 0))
 
-	salvage, err := Clobber(t.Context(), path, false)
+			salvage, err := Clobber(t.Context(), path, false)
+			require.NoError(t, err)
+			require.Zero(t, salvage.Kept)
+			require.Error(t, salvage.Unread)
+			require.NoFileExists(t, path)
+			require.NoDirExists(t, path+"-journal")
+			requireNoLeftovers(t, path)
+
+			require.NoError(t, os.Chmod(salvage.SetAside, 0o600))
+			require.NoError(t, removeFiles(salvage.SetAside+"-journal"))
+			require.ElementsMatch(t, []string{noteRow, codeRow}, paidVectors(t, salvage.SetAside, "note", "code"))
+		})
+	}
+}
+
+// Clobber removes the old files only after this, so wherever it stops, one path
+// has the database together with its WAL.
+func TestSetAsideLeavesTheOldDatabaseWhole(t *testing.T) {
+	t.Parallel()
+	path := killedDatabase(t)
+	aside, err := setAside(path)
 	require.NoError(t, err)
-	require.Zero(t, salvage.Kept)
-	require.Error(t, salvage.Unread)
-	require.NoFileExists(t, path)
-	requireNoLeftovers(t, path)
-
-	require.NoError(t, os.Chmod(salvage.SetAside, 0o600))
-	require.ElementsMatch(t, []string{noteRow, codeRow}, paidVectors(t, salvage.SetAside, "note", "code"))
+	for _, suffix := range []string{"", "-wal"} {
+		old, err := os.ReadFile(path + suffix)
+		require.NoError(t, err)
+		moved, err := os.ReadFile(aside + suffix)
+		require.NoError(t, err)
+		require.True(t, bytes.Equal(old, moved), suffix)
+	}
+	require.ElementsMatch(t, []string{noteRow, codeRow}, paidVectors(t, aside, "note", "code"))
 }
 
 // The copy is what matters. Folding the old WAL in first is optional, so a

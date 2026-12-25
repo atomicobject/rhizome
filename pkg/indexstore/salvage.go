@@ -73,6 +73,9 @@ func Clobber(ctx context.Context, path string, discardEmbeddings bool) (Salvage,
 		if salvage.SetAside, err = setAside(path); err != nil {
 			return salvage, err
 		}
+		if err = removeDatabase(path); err != nil {
+			return salvage, err
+		}
 	}
 	if salvage.Kept == 0 {
 		return salvage, errors.Join(removeDatabase(next), removeDatabase(path))
@@ -362,15 +365,26 @@ func removeDatabase(path string) error {
 	return nil
 }
 
-// setAside renames a closed SQLite database and returns its new path.
+// setAside puts a closed SQLite database at a new path, which it returns, and
+// leaves the caller to remove what is still at path. Its WAL may hold vectors that
+// the main file does not, so a call that stops early must not part the two. Links
+// leave every file at path until the new one is whole.
 func setAside(path string) (string, error) {
 	aside := path + ".unread-" + time.Now().UTC().Format("20060102-150405.000000000")
-	for _, suffix := range databaseSuffixes {
-		if err := os.Rename(path+suffix, aside+suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return "", err
+	each := func(move func(from, to string) error) error {
+		for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+			if err := move(path+suffix, aside+suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
 		}
+		return nil
 	}
-	return aside, nil
+	if each(os.Link) == nil {
+		return aside, nil
+	}
+	// shortcut: some file systems, and Linux for a file of another user, refuse
+	// links. A process that dies between these renames leaves the WAL behind.
+	return aside, errors.Join(removeDatabase(aside), each(os.Rename))
 }
 
 func removeFiles(paths ...string) error {
