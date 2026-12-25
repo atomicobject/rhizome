@@ -2,15 +2,12 @@ package web
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	appviews "github.com/atomicobject/rhizome/pkg/app/views"
@@ -101,6 +98,7 @@ func (s *Server) handleNodePreview(w http.ResponseWriter, r *http.Request) {
 			// may be staged, so resolution may project the note (from its
 			// staged source when touched); canonical paths are known only then.
 			IndexOnly: overlay.Empty() && !strings.Contains(input, "#record-pos:"),
+			ExactPath: true,
 			Targets:   []noderead.NodeTarget{{Input: input}},
 			FromPath:  fromPath,
 			Hydrate:   noderead.HydrateOptions{Profile: noderead.HydrateSummary},
@@ -324,7 +322,7 @@ func buildUntypedNodePreview(preview *NodePreview, record noderead.NodeRecord) {
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
-		values := previewValues(record.Frontmatter[key], "")
+		values := ontology.FieldTextValues(nil, record.Frontmatter[key])
 		if len(values) == 0 {
 			continue
 		}
@@ -402,9 +400,9 @@ func previewFieldValues(record noderead.NodeRecord, field *ontoschema.Field) []s
 	for _, name := range names {
 		var values []string
 		if inline {
-			values = previewValues(lookupPreviewProperty(record.InlineProps, name), field.TypeName)
+			values = ontology.FieldTextValues(field, lookupPreviewProperty(record.InlineProps, name))
 		} else {
-			values = previewValues(lookupPreviewProperty(record.Frontmatter, name), field.TypeName)
+			values = ontology.FieldTextValues(field, lookupPreviewProperty(record.Frontmatter, name))
 		}
 		if len(values) > 0 {
 			return values
@@ -425,54 +423,6 @@ func lookupPreviewProperty[V any](props map[string]V, name string) any {
 		}
 	}
 	return nil
-}
-
-func previewValues(raw any, typeName string) []string {
-	switch value := raw.(type) {
-	case nil:
-		return nil
-	case []any:
-		out := make([]string, 0, len(value))
-		for _, item := range value {
-			if text := previewScalar(item, typeName); text != "" {
-				out = append(out, text)
-			}
-		}
-		return out
-	case []string:
-		out := make([]string, 0, len(value))
-		for _, item := range value {
-			if text := strings.TrimSpace(item); text != "" {
-				out = append(out, text)
-			}
-		}
-		return out
-	default:
-		if text := previewScalar(value, typeName); text != "" {
-			return []string{text}
-		}
-		return nil
-	}
-}
-
-func previewScalar(value any, typeName string) string {
-	switch value := value.(type) {
-	case time.Time:
-		if typeName == "Date" {
-			return value.Format(time.DateOnly)
-		}
-		return value.Format(time.RFC3339)
-	case bool:
-		return strconv.FormatBool(value)
-	case float32:
-		return strconv.FormatFloat(float64(value), 'g', -1, 32)
-	case float64:
-		return strconv.FormatFloat(value, 'g', -1, 64)
-	case json.Number:
-		return value.String()
-	default:
-		return strings.TrimSpace(fmt.Sprint(value))
-	}
 }
 
 func capPreviewSummary(summary string) string {

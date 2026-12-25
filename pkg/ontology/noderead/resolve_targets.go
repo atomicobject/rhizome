@@ -147,6 +147,15 @@ func (s *Scope) parseResolveTargets(ctx context.Context, req ResolveRequest) ([]
 				continue
 			}
 		}
+		if req.ExactPath && !isMarkdown && !isWikilink(input) {
+			notePath, _, _ := strings.Cut(target, "#")
+			for _, candidate := range candidates {
+				if candidate.Path == notePath {
+					candidates = []obsidian.ResolvedNoteTarget{candidate}
+					break
+				}
+			}
+		}
 		if !ok && len(candidates) == 1 {
 			resolved, ok = candidates[0], true
 		}
