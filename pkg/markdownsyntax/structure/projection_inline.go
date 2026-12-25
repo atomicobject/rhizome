@@ -72,8 +72,14 @@ func SectionInlineProperties(content string) map[string][]string {
 				start = min(start, brackets.Start)
 			}
 			addProse(content[cursor:start])
-			addSpans(spans[first:next])
+			last := next
 			cursor = line.End
+			if spans[next-1].Brackets.Len() == 0 {
+				// A last field without brackets may wrap onto the next line, as in prose.
+				last--
+				cursor = spans[last].WholeRange.Start
+			}
+			addSpans(spans[first:last])
 		}
 		first = next
 	}
