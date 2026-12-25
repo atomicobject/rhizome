@@ -142,26 +142,10 @@ func scanBulletMetadataInlineFieldsInSegment(segment string, baseOffset int) []I
 			offset += len(line)
 			continue
 		}
-		var others []listInlineFieldOccurrence
-		for _, other := range inlineFieldOccurrences(item, false) {
-			if other.keyStart == 0 || !other.standsInBrackets() {
-				continue
-			}
-			if others == nil {
-				field.valueEnd = TrimSpaceLeftBounded(item, field.valueStart, ItemTextEnd(0, other.whole, other.brackets))
-			}
-			others = append(others, other)
-		}
 		itemOffset := offset + max(strings.Index(line, trimmed), 0) + itemStart
-		lineRange := ByteRange{Start: offset, End: offset + len(line)}
-		if field.valueEnd > field.valueStart {
-			first := field.span(item, itemOffset, lineRange, "LIST_METADATA")
-			first.WholeRange = ByteRange{Start: offset, End: first.ValueRange.End}
-			out = append(out, first)
-		}
-		for _, other := range others {
-			out = append(out, other.span(item, itemOffset, lineRange, "LIST_METADATA"))
-		}
+		span := field.span(item, itemOffset, ByteRange{Start: offset, End: offset + len(line)}, "LIST_METADATA")
+		span.WholeRange = ByteRange{Start: offset, End: span.ValueRange.End}
+		out = append(out, span)
 		offset += len(line)
 	}
 	return out
@@ -234,11 +218,6 @@ type listInlineFieldOccurrence struct {
 	valueEnd   int
 	whole      ByteRange // with the brackets of `(key:: value)`
 	brackets   ByteRange // the closest pair around the key, which other text may share
-}
-
-// standsInBrackets leaves out `(std::map)`, which is prose, as it is outside brackets.
-func (f listInlineFieldOccurrence) standsInBrackets() bool {
-	return f.brackets.Len() > 0 && f.valueStart > f.keyEnd+len("::")
 }
 
 func (f listInlineFieldOccurrence) span(text string, offset int, line ByteRange, style string) InlineFieldSpan {

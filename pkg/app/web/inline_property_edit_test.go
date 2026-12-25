@@ -72,6 +72,7 @@ func TestPublicEditsKeepInlinePropertiesWithTheirOwner(t *testing.T) {
 	for _, tc := range []struct {
 		name, before, after string
 		op                  OntologyEditOp
+		then                []OntologyEditOp
 		query, row          string
 		status              int // defaults to 200
 	}{
@@ -210,18 +211,33 @@ func TestPublicEditsKeepInlinePropertiesWithTheirOwner(t *testing.T) {
 			query:  todo, row: `{"title":"A","priority":null,"owner":"Al"}`,
 		},
 		{
-			name:   "a bullet keeps the bracketed fields after its value",
-			before: "### US1 - Sign in\n\nid:: ^SPEC-0001-US1\n- status:: draft (owner:: Al) [priority:: low]\n\n" + criteria,
-			op:     set(ref, "status", "ready"),
-			after:  "### US1 - Sign in\n\nid:: ^SPEC-0001-US1\n- status:: ready (owner:: Al) [priority:: low]\n\n" + criteria,
-			query:  story, row: storyRow(`"ready"`, `"Al"`),
+			name:   "a bullet's value is the rest of its line",
+			before: "### US1 - Sign in\n\nid:: ^SPEC-0001-US1\n- status:: draft (see `owner:: Al` here)\n\n" + criteria,
+			op:     set(ref, "status", "ready (owner:: Bo)"),
+			after:  "### US1 - Sign in\n\nid:: ^SPEC-0001-US1\n- status:: ready (owner:: Bo)\n\n" + criteria,
+			query:  story, row: storyRow(`"ready (owner:: Bo)"`, "null"),
 		},
 		{
-			name:   "a bracketed field on a bullet",
-			before: "### US1 - Sign in\n\nid:: ^SPEC-0001-US1\n- status:: draft (owner:: Al)\n\n" + criteria,
-			op:     set(ref, "owner", "Bo"),
-			after:  "### US1 - Sign in\n\nid:: ^SPEC-0001-US1\n- status:: draft (owner:: Bo)\n\n" + criteria,
-			query:  story, row: storyRow(`"draft"`, `"Bo"`),
+			name:   "a bracketed value that is only a tag",
+			before: "### US1 - Sign in\n\nid:: ^SPEC-0001-US1\n[status:: draft]\n\n" + criteria,
+			op:     set(ref, "status", "#yes"),
+			after:  "### US1 - Sign in\n\nid:: ^SPEC-0001-US1\n[status:: #yes]\n\n" + criteria,
+			query:  story, row: storyRow(`"#yes"`, "null"),
+		},
+		{
+			name:   "name an item that opens with two fields in one pair of brackets",
+			before: "- [ ] (priority:: low owner:: Al) #todo ^t1\n",
+			op:     set(task, "title", "B"),
+			after:  "- [ ] B (priority:: low owner:: Al) #todo ^t1\n",
+			query:  todo, row: `{"title":"B","priority":"low","owner":"Al"}`,
+		},
+		{
+			name:   "set a field and name its item in one save",
+			before: "- [ ] (priority:: low) #todo ^t1\n",
+			op:     set(task, "priority", "high"),
+			then:   []OntologyEditOp{set(task, "title", "B")},
+			after:  "- [ ] B (priority:: high) #todo ^t1\n",
+			query:  todo, row: `{"title":"B","priority":"high","owner":null}`,
 		},
 		{
 			name:   "a bracketed value keeps a trailing tag",
@@ -296,7 +312,7 @@ func TestPublicEditsKeepInlinePropertiesWithTheirOwner(t *testing.T) {
 			server := httptest.NewServer(newFixtureServer(t, fixture, nil).Handler())
 			defer server.Close()
 
-			edit := map[string]any{"ops": []OntologyEditOp{tc.op}}
+			edit := map[string]any{"ops": append([]OntologyEditOp{tc.op}, tc.then...)}
 			if tc.status == 0 {
 				var saved OntologyEditSessionResponse
 				postJSON(t, server.URL+"/api/v1/edits", edit, &saved)

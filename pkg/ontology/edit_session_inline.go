@@ -153,37 +153,35 @@ func inlineFieldReplacement(content string, span InlineFieldSpan, text string) (
 		line.End = span.ValueRange.End + nl
 	}
 	before, after := content[line.Start:span.KeyRange.Start], content[span.ValueRange.End:line.End]
-	scan, bullet := scanInlineFieldsInListSegment, ""
-	if span.AuthoringStyle == ontoschema.FieldAuthoringStyleListMetadata {
-		scan, bullet = func(line string, _ int) []InlineFieldSpan {
-			return scanSectionInlineFields(line, []ByteRange{{End: len(line)}})
-		}, "- "
-	}
-	var want []string
-	for _, field := range scan(content[line.Start:line.End], 0) {
+	var want []InlineFieldSpan
+	for _, field := range scanInlineFieldsInListSegment(content[line.Start:line.End], 0) {
 		if field.KeyRange.Start == len(before) {
-			want = append(want, readableFields(scan(bullet+text, 0))...)
+			want = append(want, scanInlineFields(text, []ByteRange{{End: len(text)}})...)
 		} else {
-			want = append(want, readableFields([]InlineFieldSpan{field})...)
+			want = append(want, field)
 		}
 	}
 	splits := span.Brackets.Len() > 0 && strings.Contains(text, "\n")
-	if splits || !slices.Equal(want, readableFields(scan(before+text+after, 0))) {
+	// The value of a bullet is the rest of its line, whatever that holds.
+	bullet := span.AuthoringStyle == ontoschema.FieldAuthoringStyleListMetadata
+	if splits || !bullet && !slices.Equal(readableFields(want), readableFields(scanInlineFieldsInListSegment(before+text+after, 0))) {
 		return "", fmt.Errorf("%w: %s stands in brackets or beside other fields, so its value cannot have a line break or a bracket or backtick without its pair", errUnsupportedTarget, span.Key)
 	}
 	return content[span.WholeRange.Start:span.KeyRange.Start] + text + content[span.ValueRange.End:span.WholeRange.End], nil
 }
 
-// readableFields lists fields without the tags and block ID that can follow a value, which
-// belong to the item unless the value stands in brackets.
+// readableFields lists the fields that hold a value. It leaves out the tags and block ID
+// after a value, which belong to the item unless the value stands in brackets.
 func readableFields(fields []InlineFieldSpan) []string {
-	out := make([]string, len(fields))
-	for i, field := range fields {
+	var out []string
+	for _, field := range fields {
 		value := field.Value
 		for end := trailingListMetadataTokenStart(value, 0, len(value)); end >= 0; end = trailingListMetadataTokenStart(value, 0, len(value)) {
 			value = strings.TrimSpace(value[:end])
 		}
-		out[i] = field.Key + ":: " + value
+		if value != "" {
+			out = append(out, field.Key+":: "+value)
+		}
 	}
 	return out
 }

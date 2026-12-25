@@ -38,9 +38,9 @@ type InlineFieldSpan struct {
 }
 
 // ItemTextEnd is where an item's text ends when one of its fields follows: before the
-// field and before the brackets it stands in, unless those open the item.
+// field and before the brackets it stands in, unless the item opens with other text in them.
 func ItemTextEnd(itemStart int, whole, brackets ByteRange) int {
-	if brackets.Len() > 0 && brackets.Start > itemStart {
+	if brackets.Len() > 0 && (brackets.Start > itemStart || brackets.Start+1 == whole.Start) {
 		return min(whole.Start, brackets.Start)
 	}
 	return whole.Start

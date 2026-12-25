@@ -49,15 +49,3 @@ func TestSectionInlinePropertiesKeepsWrappedValuesAroundBrackets(t *testing.T) {
 		"summary": {"A long value that wraps"}, "owner": {"Al"}, "note": {"Uses (std::map) here and there"},
 	}, SectionInlineProperties("summary:: A long value\nthat wraps (owner:: Al) loose text\nmore text\n\nnote:: Uses (std::map) here\nand there\n"))
 }
-
-func TestBulletMetadataEndsBeforeBracketedFields(t *testing.T) {
-	for line, want := range map[string]map[string][]string{
-		"- a:: 1 (b:: 2) [c:: 3]": {"a": {"1"}, "b": {"2"}, "c": {"3"}},
-		"- a:: 1 (b:: 2 c:: 3)":   {"a": {"1"}, "b": {"2"}, "c": {"3"}},
-		"- a:: 1 b:: 2":           {"a": {"1 b:: 2"}},
-		"- a:: 1 (std::map)":      {"a": {"1 (std::map)"}},
-		"- (a:: 1) text":          {},
-	} {
-		require.Equal(t, want, SectionInlineProperties(line), line)
-	}
-}

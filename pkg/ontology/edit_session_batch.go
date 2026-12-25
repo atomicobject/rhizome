@@ -45,11 +45,15 @@ func tryApplySetFieldOpsBatch(state *documentState, ops []setFieldOp) (string, [
 			edits = append(edits, opEdits[j])
 		}
 	}
-	if editsShareLine(snapshot.Content, edits) {
+	if editsOverlap(edits) {
 		return "", nil, nil, false, nil, nil
 	}
 	sort.SliceStable(edits, func(i, j int) bool {
 		if edits[i].r.Start == edits[j].r.Start {
+			// A replacement goes first, or it would overwrite what is inserted before it.
+			if inserts := edits[i].r.Len() == 0; inserts != (edits[j].r.Len() == 0) {
+				return !inserts
+			}
 			return edits[i].order > edits[j].order
 		}
 		return edits[i].r.Start > edits[j].r.Start
@@ -190,9 +194,7 @@ func shiftedReplayTargetStarts(targets []fieldReplayTarget, edits []contentEdit)
 	return out
 }
 
-// editsShareLine reports edits that overlap or change the same line. Those run one at a time,
-// because each inline value is checked against the rest of its line.
-func editsShareLine(content string, edits []contentEdit) bool {
+func editsOverlap(edits []contentEdit) bool {
 	nonEmpty := make([]contentEdit, 0, len(edits))
 	for _, edit := range edits {
 		if edit.r.Len() == 0 {
@@ -204,7 +206,7 @@ func editsShareLine(content string, edits []contentEdit) bool {
 		return nonEmpty[i].r.Start < nonEmpty[j].r.Start
 	})
 	for i := 1; i < len(nonEmpty); i++ {
-		if nonEmpty[i].r.Start < nonEmpty[i-1].r.End || !strings.Contains(content[nonEmpty[i-1].r.Start:nonEmpty[i].r.Start], "\n") {
+		if nonEmpty[i].r.Start < nonEmpty[i-1].r.End {
 			return true
 		}
 	}
