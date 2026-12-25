@@ -268,21 +268,6 @@ func DiscoverScoped(ctx context.Context, input DiscoveryInput, requested []paths
 	return newSnapshot(result)
 }
 
-// StillCurrent reports that each present candidate among the paths is still the
-// file the walk saw, so a complete snapshot needs no second walk.
-func (s Snapshot) StillCurrent(requested map[string]struct{}) bool {
-	for _, candidate := range s.candidates {
-		if _, ok := requested[candidate.Path.String()]; !ok || !candidate.Present {
-			continue
-		}
-		info, err := os.Stat(candidate.AbsPath.String())
-		if err != nil || !info.Mode().IsRegular() || info.ModTime().Unix() != candidate.ModTime || info.Size() != candidate.Size {
-			return false
-		}
-	}
-	return true
-}
-
 // discoverScope observes one file or directory subtree.
 func discoverScope(ctx context.Context, selector Selector, links *paths.SymlinkCache, scope paths.RelPath, candidates map[string]Candidate) error {
 	if symlinkedFile(selector.vaultPaths.Root(), scope) {

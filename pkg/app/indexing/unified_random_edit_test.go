@@ -79,7 +79,7 @@ func TestRandomBatchEditsMatchFreshIndex(t *testing.T) {
 
 // A complete walk retires these paths. Looking each one up by its old name does not.
 func TestReplacedLinkTargetMatchesFreshIndex(t *testing.T) {
-	outside := filepath.Join(t.TempDir(), "outside.md")
+	outside := filepath.Join(t.TempDir(), "Target.md")
 	require.NoError(t, os.WriteFile(outside, []byte("# Outside"), 0o600))
 	if err := os.Symlink(outside, outside+".link"); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
@@ -101,6 +101,10 @@ func TestReplacedLinkTargetMatchesFreshIndex(t *testing.T) {
 			t.Parallel()
 			v := newRandomVault(t, 1)
 			v.write("notes/dir/Target.md", "---\nname: Target\n---\n# Target\n")
+			// Enough unrelated notes that the index does not fall back to complete work.
+			for i := range 16 {
+				v.write(fmt.Sprintf("notes/other%d.md", i), fmt.Sprintf("---\nname: Other %d\n---\n# Other\n", i))
+			}
 			v.write("notes/source.md", "---\nname: Source\npeer: \"[[Target]]\"\n---\n# Source\n\nSee [[Target]].\n")
 			v.index(v.root)
 			folder := filepath.Join(v.root, "notes/dir")

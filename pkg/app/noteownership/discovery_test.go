@@ -246,20 +246,3 @@ func TestDiscoverKeepsSystemContextNotesOutsideTheSelection(t *testing.T) {
 }
 
 // Only a file the walk saw and that changed since calls for another walk.
-func TestStillCurrentReportsAChangedCandidate(t *testing.T) {
-	root := t.TempDir()
-	path := filepath.Join(root, "note.md")
-	require.NoError(t, os.WriteFile(path, []byte("# Note"), 0o600))
-	input := scopedDiscoveryInput(t, root, new([]string))
-	input.PersistedNotePaths = []paths.NotePath{"gone.md"}
-	snapshot, err := Discover(t.Context(), input)
-	require.NoError(t, err)
-	affected := map[string]struct{}{"note.md": {}, "gone.md": {}, "unknown.md": {}}
-	require.True(t, snapshot.StillCurrent(affected))
-
-	require.NoError(t, os.WriteFile(path, []byte("# Note, edited"), 0o600))
-	require.False(t, snapshot.StillCurrent(affected))
-	require.True(t, snapshot.StillCurrent(map[string]struct{}{"gone.md": {}}))
-	require.NoError(t, os.Remove(path))
-	require.False(t, snapshot.StillCurrent(affected))
-}

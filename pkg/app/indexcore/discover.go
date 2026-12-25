@@ -193,7 +193,7 @@ func (d *Discovery) captureTransitionEdges(ctx context.Context, store *sqlite.St
 // complete walk already covers them, and stands unless one changed since.
 func (d Discovery) rediscover(ctx context.Context) (noteownership.Snapshot, error) {
 	if d.FullDiscovery {
-		if d.Snapshot.StillCurrent(d.affected) {
+		if d.Snapshot.StillCurrent(d.input.VaultDefinition, d.affected) {
 			return d.Snapshot, nil
 		}
 		return noteownership.Discover(ctx, d.input)
