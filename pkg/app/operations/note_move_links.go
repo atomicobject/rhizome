@@ -107,14 +107,8 @@ func (p *noteNamespacePlanner) noteAliases(notes []string, capture func(string) 
 		if err != nil || !strings.Contains(string(file.content), "aliases") {
 			continue
 		}
-		if !strings.EqualFold(path.Ext(note), ".md") {
-			if source, err := p.metadata.ProjectNoteLinkSource(note, string(file.content), 0); err == nil {
-				aliases[note] = source.Aliases
-			}
-			continue
-		}
-		if frontmatter, err := markdownsyntax.ExtractFrontmatter(string(file.content)); err == nil {
-			aliases[note] = obsidian.AliasListFromFrontmatter(frontmatter)
+		if source, err := p.metadata.ProjectNoteLinkSource(note, string(file.content), 0); err == nil {
+			aliases[note] = source.Aliases
 		}
 	}
 	return aliases
