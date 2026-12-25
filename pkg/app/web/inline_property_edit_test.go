@@ -188,6 +188,99 @@ func TestPublicEditsKeepInlinePropertiesWithTheirOwner(t *testing.T) {
 			after:  "- [ ] B (priority:: low) #todo ^t1\n",
 			query:  todo, row: `{"title":"B","priority":"low","owner":null}`,
 		},
+		{
+			name:   "rename an item before two fields in one pair of brackets",
+			before: "- [ ] A (priority:: low owner:: Al) #todo ^t1\n",
+			op:     set(task, "title", "B"),
+			after:  "- [ ] B (priority:: low owner:: Al) #todo ^t1\n",
+			query:  todo, row: `{"title":"B","priority":"low","owner":"Al"}`,
+		},
+		{
+			name:   "rename an item before a field that follows words in brackets",
+			before: "- [ ] A (see priority:: low) #todo ^t1\n",
+			op:     set(task, "title", "B"),
+			after:  "- [ ] B (see priority:: low) #todo ^t1\n",
+			query:  todo, row: `{"title":"B","priority":"low","owner":null}`,
+		},
+		{
+			name:   "clear the first of two fields in one pair of brackets",
+			before: "- [ ] A #todo (priority:: low owner:: Al) ^t1\n",
+			op:     unset(task, "priority"),
+			after:  "- [ ] A #todo ( owner:: Al) ^t1\n",
+			query:  todo, row: `{"title":"A","priority":null,"owner":"Al"}`,
+		},
+		{
+			name:   "a bullet keeps the bracketed fields after its value",
+			before: "### US1 - Sign in\n\nid:: ^SPEC-0001-US1\n- status:: draft (owner:: Al) [priority:: low]\n\n" + criteria,
+			op:     set(ref, "status", "ready"),
+			after:  "### US1 - Sign in\n\nid:: ^SPEC-0001-US1\n- status:: ready (owner:: Al) [priority:: low]\n\n" + criteria,
+			query:  story, row: storyRow(`"ready"`, `"Al"`),
+		},
+		{
+			name:   "a bracketed field on a bullet",
+			before: "### US1 - Sign in\n\nid:: ^SPEC-0001-US1\n- status:: draft (owner:: Al)\n\n" + criteria,
+			op:     set(ref, "owner", "Bo"),
+			after:  "### US1 - Sign in\n\nid:: ^SPEC-0001-US1\n- status:: draft (owner:: Bo)\n\n" + criteria,
+			query:  story, row: storyRow(`"draft"`, `"Bo"`),
+		},
+		{
+			name:   "a bracketed value keeps a trailing tag",
+			before: "### US1 - Sign in\n\nid:: ^SPEC-0001-US1\n[status:: draft]\n\n" + criteria,
+			op:     set(ref, "status", "ready #yes"),
+			after:  "### US1 - Sign in\n\nid:: ^SPEC-0001-US1\n[status:: ready #yes]\n\n" + criteria,
+			query:  story, row: storyRow(`"ready #yes"`, "null"),
+		},
+		{
+			name:   "a block ID in a code block is not the section's own",
+			before: "### US1 - Sign in\n\nAs a user.\n\n^SPEC-0001-US1\n\n```\n^SPEC-0001-US1\n```\n\n" + criteria,
+			op:     set(ref, "status", "ready"),
+			after:  "### US1 - Sign in\n\nAs a user.\nstatus:: ready\n\n^SPEC-0001-US1\n\n```\n^SPEC-0001-US1\n```\n\n" + criteria,
+			query:  story, row: storyRow(`"ready"`, "null"),
+		},
+		{
+			name:   "a face in one field does not reach the next",
+			before: "- [ ] A #todo [priority:: low] [owner:: Al :) Jones] ^t1\n",
+			op:     set(task, "priority", "high :("),
+			after:  "- [ ] A #todo [priority:: high :(] [owner:: Al :) Jones] ^t1\n",
+			query:  todo, row: `{"title":"A","priority":"high :(","owner":"Al :) Jones"}`,
+		},
+		{
+			name:   "a value that would change the next field is refused",
+			before: "- [ ] A #todo (priority:: low) [owner:: Al] ^t1\n",
+			op:     set(task, "priority", "high owner:: Bo) tail"),
+			status: http.StatusBadRequest,
+			after:  "- [ ] A #todo (priority:: low) [owner:: Al] ^t1\n",
+			query:  todo, row: `{"title":"A","priority":"low","owner":"Al"}`,
+		},
+		{
+			name:   "a line break in a bracketed value is refused",
+			before: "- [ ] A #todo (priority:: low) ^t1\n",
+			op:     set(task, "priority", "high\n) tail"),
+			status: http.StatusBadRequest,
+			after:  "- [ ] A #todo (priority:: low) ^t1\n",
+			query:  todo, row: `{"title":"A","priority":"low","owner":null}`,
+		},
+		{
+			name:   "brackets in inline code are text",
+			before: "- [ ] A #todo (priority:: low `)` now) ^t1\n",
+			op:     set(task, "priority", "press `(`"),
+			after:  "- [ ] A #todo (priority:: press `(`) ^t1\n",
+			query:  todo, row: "{\"title\":\"A\",\"priority\":\"press `(`\",\"owner\":null}",
+		},
+		{
+			name:   "a link label keeps its brackets",
+			before: "- [ ] A #todo (priority:: [Close ) here](x)) ^t1\n",
+			op:     set(task, "priority", "[Open ( here](y)"),
+			after:  "- [ ] A #todo (priority:: [Open ( here](y)) ^t1\n",
+			query:  todo, row: `{"title":"A","priority":"[Open ( here](y)","owner":null}`,
+		},
+		{
+			name:   "no line break is added inside the last line of a note",
+			before: "- [ ] A #todo ^t1\n(priority:: low) [owner:: Al]",
+			op:     set(task, "priority", "high"),
+			after:  "- [ ] A #todo ^t1\n(priority:: high) [owner:: Al]",
+			query:  todo, row: `{"title":"A","priority":"high","owner":"Al"}`,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fixture := prepareOntologyFixtureVault(t)
@@ -211,7 +304,7 @@ func TestPublicEditsKeepInlinePropertiesWithTheirOwner(t *testing.T) {
 			} else {
 				var refused map[string]any
 				postJSONWithStatus(t, server.URL+"/api/v1/edits", edit, tc.status, &refused)
-				require.Contains(t, refused["error"], "brackets")
+				require.Contains(t, refused["error"], "stands in brackets")
 			}
 			note, err := os.ReadFile(notePath)
 			require.NoError(t, err)

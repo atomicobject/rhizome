@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"slices"
 	"strings"
 )
 
@@ -144,27 +145,47 @@ func listItemOpensFence(content string, span *MarkdownSourceSpan) bool {
 }
 
 // inlineFieldReplacement writes text over the key and value and keeps what encloses them:
-// the bullet of `- key:: value` or the brackets of `(key:: value)`. It refuses a value with
-// a bracket that would end the field early, because the rest of it would not be read back.
+// the bullet of `- key:: value` or the brackets of `(key:: value)`. It refuses a value that
+// would not be read back, or that would change another field on the line.
 func inlineFieldReplacement(content string, span InlineFieldSpan, text string) (string, error) {
 	line := ByteRange{Start: strings.LastIndexByte(content[:span.KeyRange.Start], '\n') + 1, End: len(content)}
 	if nl := strings.IndexByte(content[span.ValueRange.End:], '\n'); nl >= 0 {
 		line.End = span.ValueRange.End + nl
 	}
 	before, after := content[line.Start:span.KeyRange.Start], content[span.ValueRange.End:line.End]
-	if value := inlineFieldValueAt(before+text+after, len(before)); value != inlineFieldValueAt(text, 0) {
-		return "", fmt.Errorf("%w: %s stands inside brackets, and the new value has a bracket without its pair", errUnsupportedTarget, span.Key)
+	scan, bullet := scanInlineFieldsInListSegment, ""
+	if span.AuthoringStyle == ontoschema.FieldAuthoringStyleListMetadata {
+		scan, bullet = func(line string, _ int) []InlineFieldSpan {
+			return scanSectionInlineFields(line, []ByteRange{{End: len(line)}})
+		}, "- "
+	}
+	var want []string
+	for _, field := range scan(content[line.Start:line.End], 0) {
+		if field.KeyRange.Start == len(before) {
+			want = append(want, readableFields(scan(bullet+text, 0))...)
+		} else {
+			want = append(want, readableFields([]InlineFieldSpan{field})...)
+		}
+	}
+	splits := span.Brackets.Len() > 0 && strings.Contains(text, "\n")
+	if splits || !slices.Equal(want, readableFields(scan(before+text+after, 0))) {
+		return "", fmt.Errorf("%w: %s stands in brackets or beside other fields, so its value cannot have a line break or a bracket or backtick without its pair", errUnsupportedTarget, span.Key)
 	}
 	return content[span.WholeRange.Start:span.KeyRange.Start] + text + content[span.ValueRange.End:span.WholeRange.End], nil
 }
 
-func inlineFieldValueAt(line string, keyStart int) string {
-	for _, field := range scanInlineFieldsInListSegment(line, 0) {
-		if field.KeyRange.Start == keyStart {
-			return field.Value
+// readableFields lists fields without the tags and block ID that can follow a value, which
+// belong to the item unless the value stands in brackets.
+func readableFields(fields []InlineFieldSpan) []string {
+	out := make([]string, len(fields))
+	for i, field := range fields {
+		value := field.Value
+		for end := trailingListMetadataTokenStart(value, 0, len(value)); end >= 0; end = trailingListMetadataTokenStart(value, 0, len(value)) {
+			value = strings.TrimSpace(value[:end])
 		}
+		out[i] = field.Key + ":: " + value
 	}
-	return ""
+	return out
 }
 
 func rangeStartsLine(content string, start int) bool {

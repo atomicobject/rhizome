@@ -1,6 +1,7 @@
 package ontology
 
 import (
+	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"sort"
 	"strings"
@@ -337,9 +338,10 @@ func sectionBlockIDRange(content string, node *SectionNode) (ByteRange, bool) {
 	line := "\n" + blockID
 	// Only a whole line counts: `^US1` also starts the line `^US10`.
 	own := content[node.StartByte:sectionOwnEnd(node)]
+	inCode := markdownsyntax.CodeMask(own)
 	for idx := strings.LastIndex(own, line); idx >= 0; idx = strings.LastIndex(own[:idx], line) {
 		end := idx + len(line)
-		if end == len(own) || own[end] == '\n' || own[end] == '\r' {
+		if (end == len(own) || own[end] == '\n' || own[end] == '\r') && !inCode(idx+1) {
 			return ByteRange{Start: node.StartByte + idx + 1, End: node.StartByte + end}, true
 		}
 	}

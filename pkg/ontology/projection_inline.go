@@ -15,7 +15,7 @@ func syntaxRanges(in []ByteRange) []mdstructure.ByteRange {
 func inlineSyntaxSpans(in []mdstructure.InlineFieldSpan) []InlineFieldSpan {
 	out := make([]InlineFieldSpan, len(in))
 	for i, s := range in {
-		out[i] = InlineFieldSpan{Key: s.Key, Value: s.Value, LineRange: ByteRange(s.LineRange), KeyRange: ByteRange(s.KeyRange), ValueRange: ByteRange(s.ValueRange), WholeRange: ByteRange(s.WholeRange), PropertyKey: s.PropertyKey, AuthoringStyle: ontoschema.FieldAuthoringStyle(s.AuthoringStyle)}
+		out[i] = InlineFieldSpan{Key: s.Key, Value: s.Value, LineRange: ByteRange(s.LineRange), KeyRange: ByteRange(s.KeyRange), ValueRange: ByteRange(s.ValueRange), WholeRange: ByteRange(s.WholeRange), Brackets: ByteRange(s.Brackets), PropertyKey: s.PropertyKey, AuthoringStyle: ontoschema.FieldAuthoringStyle(s.AuthoringStyle)}
 	}
 	return out
 }

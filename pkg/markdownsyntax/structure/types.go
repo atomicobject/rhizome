@@ -18,12 +18,25 @@ func (r ByteRange) Len() int {
 	}
 	return r.End - r.Start
 }
-func (r ByteRange) Valid(n int) bool { return r.Start >= 0 && r.End >= r.Start && r.End <= n }
+func (r ByteRange) Valid(n int) bool      { return r.Start >= 0 && r.End >= r.Start && r.End <= n }
+func (r ByteRange) shift(n int) ByteRange { return ByteRange{Start: r.Start + n, End: r.End + n} }
 
 type InlineFieldSpan struct {
 	Key, Value                                  string
 	LineRange, KeyRange, ValueRange, WholeRange ByteRange
 	PropertyKey, AuthoringStyle                 string
+	// Brackets is the closest pair around the key, empty when there is none. WholeRange
+	// includes it when it holds nothing but this field.
+	Brackets ByteRange
+}
+
+// ItemTextEnd is where an item's text ends when one of its fields follows: before the
+// field and before the brackets it stands in, unless those open the item.
+func ItemTextEnd(itemStart int, whole, brackets ByteRange) int {
+	if brackets.Len() > 0 && brackets.Start > itemStart {
+		return min(whole.Start, brackets.Start)
+	}
+	return whole.Start
 }
 
 func frontmatterRange(content string) ByteRange {

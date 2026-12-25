@@ -2,6 +2,7 @@ package ontology
 
 import (
 	"fmt"
+	mdstructure "github.com/atomicobject/rhizome/pkg/markdownsyntax/structure"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"sort"
 	"strings"
@@ -44,7 +45,7 @@ func tryApplySetFieldOpsBatch(state *documentState, ops []setFieldOp) (string, [
 			edits = append(edits, opEdits[j])
 		}
 	}
-	if editsOverlap(edits) {
+	if editsShareLine(snapshot.Content, edits) {
 		return "", nil, nil, false, nil, nil
 	}
 	sort.SliceStable(edits, func(i, j int) bool {
@@ -189,7 +190,9 @@ func shiftedReplayTargetStarts(targets []fieldReplayTarget, edits []contentEdit)
 	return out
 }
 
-func editsOverlap(edits []contentEdit) bool {
+// editsShareLine reports edits that overlap or change the same line. Those run one at a time,
+// because each inline value is checked against the rest of its line.
+func editsShareLine(content string, edits []contentEdit) bool {
 	nonEmpty := make([]contentEdit, 0, len(edits))
 	for _, edit := range edits {
 		if edit.r.Len() == 0 {
@@ -201,7 +204,7 @@ func editsOverlap(edits []contentEdit) bool {
 		return nonEmpty[i].r.Start < nonEmpty[j].r.Start
 	})
 	for i := 1; i < len(nonEmpty); i++ {
-		if nonEmpty[i].r.Start < nonEmpty[i-1].r.End {
+		if nonEmpty[i].r.Start < nonEmpty[i-1].r.End || !strings.Contains(content[nonEmpty[i-1].r.Start:nonEmpty[i].r.Start], "\n") {
 			return true
 		}
 	}
@@ -264,9 +267,7 @@ func sourceSpanTitleEdit(snapshot *DocumentSnapshot, span *MarkdownSourceSpan, v
 		}
 	}
 	for _, inline := range scanInlineFieldsInListSegment(snapshot.Content[span.ContentRange.Start:lineEnd], span.ContentRange.Start) {
-		if inline.WholeRange.Start >= span.ContentRange.Start && inline.WholeRange.Start < titleEnd {
-			titleEnd = inline.WholeRange.Start
-		}
+		titleEnd = min(titleEnd, mdstructure.ItemTextEnd(span.ContentRange.Start, mdstructure.ByteRange(inline.WholeRange), mdstructure.ByteRange(inline.Brackets)))
 	}
 	if tokenStart := trailingListMetadataTokenStart(snapshot.Content[span.ContentRange.Start:lineEnd], 0, lineEnd-span.ContentRange.Start); tokenStart >= 0 {
 		absolute := span.ContentRange.Start + tokenStart
@@ -319,7 +320,8 @@ func inlineFieldEdits(snapshot *DocumentSnapshot, projection *NodeProjection, fi
 		if err != nil {
 			return nil, err
 		}
-		if editRange == first.LineRange && rangeStartsLine(snapshot.Content, first.LineRange.Start) {
+		endsLine := editRange.End == len(snapshot.Content) || strings.HasSuffix(snapshot.Content[:editRange.End], "\n")
+		if editRange == first.LineRange && endsLine && rangeStartsLine(snapshot.Content, first.LineRange.Start) {
 			replacement += documentEOL(snapshot.Content)
 		}
 		edits = append(edits, contentEdit{r: editRange, replacement: replacement})

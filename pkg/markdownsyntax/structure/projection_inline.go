@@ -35,9 +35,36 @@ func ScanSectionInlineFields(content string, ranges []ByteRange) []InlineFieldSp
 // markdown. Unlike note-wide extraction, it also accepts lightweight metadata
 // bullets such as `- status:: ready`, which are scoped to section-backed
 // embedded nodes.
+//
+// ExtractInlineProperties joins wrapped lines but reads no key inside brackets, so a line
+// with such a field comes from the scanner that edits use.
 func SectionInlineProperties(content string) map[string][]string {
-	props := markdownsyntax.ExtractInlineProperties(content)
-	for _, span := range scanBulletMetadataInlineFields(content, []ByteRange{{Start: 0, End: len(content)}}) {
+	all := []ByteRange{{Start: 0, End: len(content)}}
+	spans := ScanInlineFields(content, all)
+	var prose strings.Builder
+	var fields []InlineFieldSpan
+	cursor := 0
+	for first := 0; first < len(spans); {
+		line, start := spans[first].LineRange, spans[first].WholeRange.Start
+		next, bracketed := first, false
+		for ; next < len(spans) && spans[next].LineRange == line; next++ {
+			// `(std::map)` is prose, as it is outside brackets.
+			spaced := spans[next].ValueRange.Start > spans[next].KeyRange.End+len("::")
+			bracketed = bracketed || spans[next].Brackets.Len() > 0 && spaced
+		}
+		if bracketed {
+			if brackets := spans[first].Brackets; brackets.Len() > 0 {
+				start = min(start, brackets.Start)
+			}
+			prose.WriteString(content[cursor:start] + "\n\n")
+			cursor = line.End
+			fields = append(fields, spans[first:next]...)
+		}
+		first = next
+	}
+	prose.WriteString(content[cursor:])
+	props := markdownsyntax.ExtractInlineProperties(prose.String())
+	for _, span := range append(fields, scanBulletMetadataInlineFields(content, all)...) {
 		props[span.PropertyKey] = append(props[span.PropertyKey], span.Value)
 	}
 	return props
@@ -77,20 +104,7 @@ func ScanInlineFieldsInSegment(segment string, baseOffset int) []InlineFieldSpan
 		}
 		absoluteStart := offset + lineTrimOffset
 		for _, field := range fields {
-			keyStart := absoluteStart + field.keyStart
-			keyEnd := absoluteStart + field.keyEnd
-			valueStart := absoluteStart + field.valueStart
-			valueEnd := absoluteStart + field.valueEnd
-			out = append(out, InlineFieldSpan{
-				Key:            field.key,
-				Value:          strings.TrimSpace(trimmed[field.valueStart:field.valueEnd]),
-				LineRange:      ByteRange{Start: offset, End: offset + len(line)},
-				KeyRange:       ByteRange{Start: keyStart, End: keyEnd},
-				ValueRange:     ByteRange{Start: valueStart, End: valueEnd},
-				WholeRange:     ByteRange{Start: absoluteStart + field.wholeStart, End: absoluteStart + field.wholeEnd},
-				PropertyKey:    field.key,
-				AuthoringStyle: "INLINE_PROPERTY",
-			})
+			out = append(out, field.span(trimmed, absoluteStart, ByteRange{Start: offset, End: offset + len(line)}, "INLINE_PROPERTY"))
 		}
 		offset += len(line)
 	}
@@ -128,25 +142,26 @@ func scanBulletMetadataInlineFieldsInSegment(segment string, baseOffset int) []I
 			offset += len(line)
 			continue
 		}
-		lineTrimOffset := strings.Index(line, trimmed)
-		if lineTrimOffset < 0 {
-			lineTrimOffset = 0
+		var others []listInlineFieldOccurrence
+		for _, other := range inlineFieldOccurrences(item, false) {
+			if other.keyStart == 0 || !other.standsInBrackets() {
+				continue
+			}
+			if others == nil {
+				field.valueEnd = TrimSpaceLeftBounded(item, field.valueStart, ItemTextEnd(0, other.whole, other.brackets))
+			}
+			others = append(others, other)
 		}
-		absoluteTrimStart := offset + lineTrimOffset
-		keyStart := absoluteTrimStart + itemStart + field.keyStart
-		keyEnd := absoluteTrimStart + itemStart + field.keyEnd
-		valueStart := absoluteTrimStart + itemStart + field.valueStart
-		valueEnd := absoluteTrimStart + itemStart + field.valueEnd
-		out = append(out, InlineFieldSpan{
-			Key:            field.key,
-			Value:          strings.TrimSpace(item[field.valueStart:field.valueEnd]),
-			LineRange:      ByteRange{Start: offset, End: offset + len(line)},
-			KeyRange:       ByteRange{Start: keyStart, End: keyEnd},
-			ValueRange:     ByteRange{Start: valueStart, End: valueEnd},
-			WholeRange:     ByteRange{Start: offset, End: valueEnd},
-			PropertyKey:    field.key,
-			AuthoringStyle: "LIST_METADATA",
-		})
+		itemOffset := offset + max(strings.Index(line, trimmed), 0) + itemStart
+		lineRange := ByteRange{Start: offset, End: offset + len(line)}
+		if field.valueEnd > field.valueStart {
+			first := field.span(item, itemOffset, lineRange, "LIST_METADATA")
+			first.WholeRange = ByteRange{Start: offset, End: first.ValueRange.End}
+			out = append(out, first)
+		}
+		for _, other := range others {
+			out = append(out, other.span(item, itemOffset, lineRange, "LIST_METADATA"))
+		}
 		offset += len(line)
 	}
 	return out
@@ -204,20 +219,7 @@ func ScanInlineFieldsInListSegment(segment string, baseOffset int) []InlineField
 		}
 		absoluteTrimStart := offset + lineTrimOffset
 		for _, field := range fields {
-			keyStart := absoluteTrimStart + field.keyStart
-			keyEnd := absoluteTrimStart + field.keyEnd
-			valueStart := absoluteTrimStart + field.valueStart
-			valueEnd := absoluteTrimStart + field.valueEnd
-			out = append(out, InlineFieldSpan{
-				Key:            field.key,
-				Value:          strings.TrimSpace(trimmed[field.valueStart:field.valueEnd]),
-				LineRange:      ByteRange{Start: absoluteTrimStart + field.wholeStart, End: absoluteTrimStart + field.wholeEnd},
-				KeyRange:       ByteRange{Start: keyStart, End: keyEnd},
-				ValueRange:     ByteRange{Start: valueStart, End: valueEnd},
-				WholeRange:     ByteRange{Start: absoluteTrimStart + field.wholeStart, End: absoluteTrimStart + field.wholeEnd},
-				PropertyKey:    field.key,
-				AuthoringStyle: "INLINE_PROPERTY",
-			})
+			out = append(out, field.span(trimmed, absoluteTrimStart, field.whole.shift(absoluteTrimStart), "INLINE_PROPERTY"))
 		}
 		offset += len(line)
 	}
@@ -230,14 +232,32 @@ type listInlineFieldOccurrence struct {
 	keyEnd     int
 	valueStart int
 	valueEnd   int
-	// wholeStart and wholeEnd include the brackets of `(key:: value)`.
-	wholeStart int
-	wholeEnd   int
+	whole      ByteRange // with the brackets of `(key:: value)`
+	brackets   ByteRange // the closest pair around the key, which other text may share
+}
+
+// standsInBrackets leaves out `(std::map)`, which is prose, as it is outside brackets.
+func (f listInlineFieldOccurrence) standsInBrackets() bool {
+	return f.brackets.Len() > 0 && f.valueStart > f.keyEnd+len("::")
+}
+
+func (f listInlineFieldOccurrence) span(text string, offset int, line ByteRange, style string) InlineFieldSpan {
+	return InlineFieldSpan{
+		Key:            f.key,
+		Value:          strings.TrimSpace(text[f.valueStart:f.valueEnd]),
+		LineRange:      line,
+		KeyRange:       ByteRange{Start: offset + f.keyStart, End: offset + f.keyEnd},
+		ValueRange:     ByteRange{Start: offset + f.valueStart, End: offset + f.valueEnd},
+		WholeRange:     f.whole.shift(offset),
+		Brackets:       f.brackets.shift(offset),
+		PropertyKey:    f.key,
+		AuthoringStyle: style,
+	}
 }
 
 // inlineFieldOccurrences finds the fields on one line. A value runs to the next field or
-// the end of the line, but not past a bracket that opened before its key, so
-// `(priority:: low)` holds `low` and `(priority:: low (ish))` holds `low (ish)`.
+// the end of the line, but not out of the brackets around its key, so `(priority:: low)`
+// holds `low` and `(priority:: low (ish))` holds `low (ish)`.
 func inlineFieldOccurrences(line string, trimTrailingMarkers bool) []listInlineFieldOccurrence {
 	found := make([]listInlineFieldOccurrence, 0)
 	for cursor := 0; cursor < len(line); {
@@ -260,72 +280,107 @@ func inlineFieldOccurrences(line string, trimTrailingMarkers bool) []listInlineF
 		for valueStart < len(line) && unicode.IsSpace(rune(line[valueStart])) {
 			valueStart++
 		}
-		wholeStart := keyStart
-		if open := TrimSpaceLeftBounded(line, 0, keyStart) - 1; open >= 0 && (line[open] == '(' || line[open] == '[') {
-			wholeStart = open
-		}
 		found = append(found, listInlineFieldOccurrence{
 			key:        key,
 			keyStart:   keyStart,
 			keyEnd:     idx,
 			valueStart: valueStart,
-			wholeStart: wholeStart,
 		})
 		cursor = idx + 2
 	}
+	setFieldBrackets(line, found)
 	out := make([]listInlineFieldOccurrence, 0, len(found))
-	var open bracketDepth
-	scanned := 0
 	for idx, field := range found {
 		valueEnd := len(line)
 		if idx+1 < len(found) {
-			valueEnd = found[idx+1].wholeStart
+			next := found[idx+1]
+			valueEnd = next.keyStart
+			if next.brackets.Len() > 0 && next.brackets.Start >= field.valueStart {
+				valueEnd = next.brackets.Start
+			}
 		}
-		open.scan(line, scanned, field.keyStart, bracketDepth{})
-		scanned = field.keyStart
-		var inValue bracketDepth
-		closer := inValue.scan(line, field.valueStart, valueEnd, open)
-		if closer >= 0 {
-			valueEnd = closer
+		closes := field.brackets.Len() > 0 && field.brackets.End <= valueEnd
+		if closes {
+			valueEnd = field.brackets.End - 1
 		}
 		valueEnd = TrimSpaceLeftBounded(line, field.valueStart, valueEnd)
-		if trimTrailingMarkers && closer < 0 {
+		if trimTrailingMarkers && !closes {
 			valueEnd = trimListInlineValueEnd(line, field.valueStart, valueEnd)
 		}
 		if valueEnd <= field.valueStart {
 			continue
 		}
 		field.valueEnd = valueEnd
-		if field.wholeStart < field.keyStart && closer >= 0 && (line[field.wholeStart] == '(') == (line[closer] == ')') {
-			field.wholeEnd = closer + 1
-		} else {
-			field.wholeStart, field.wholeEnd = field.keyStart, valueEnd
+		field.whole = ByteRange{Start: field.keyStart, End: valueEnd}
+		if closes && strings.TrimSpace(line[field.brackets.Start+1:field.keyStart]) == "" {
+			field.whole = field.brackets
 		}
 		out = append(out, field)
 	}
 	return out
 }
 
-// bracketDepth counts the open `(` and `[`.
-type bracketDepth [2]int
-
-// scan counts the brackets in line[start:end]. It stops at a bracket that closes one in
-// outer, and returns its offset, or -1 when there is none.
-func (d *bracketDepth) scan(line string, start, end int, outer bracketDepth) int {
-	for i := start; i < end; i++ {
-		bracket := strings.IndexByte("([)]", line[i])
-		kind := bracket % 2
-		switch {
-		case bracket < 0:
-		case bracket < 2:
-			d[kind]++
-		case d[kind] > 0:
-			d[kind]--
-		case outer[kind] > 0:
-			return i
+// setFieldBrackets gives each field the closest `( )` or `[ ]` around its key.
+func setFieldBrackets(line string, fields []listInlineFieldOccurrence) {
+	if len(fields) == 0 || !strings.ContainsAny(line, ")]") {
+		return
+	}
+	pairs := bracketPairs(line)
+	var open []int
+	at := 0
+	for f := range fields {
+		for ; at < fields[f].keyStart; at++ {
+			if other, paired := pairs[at]; paired && other > at {
+				open = append(open, at)
+			} else if paired {
+				open = open[:len(open)-1]
+			}
+		}
+		if len(open) > 0 {
+			start := open[len(open)-1]
+			fields[f].brackets = ByteRange{Start: start, End: pairs[start] + 1}
 		}
 	}
-	return -1
+}
+
+// bracketPairs maps each paired bracket of a line to its other half. Square brackets pair
+// first and round ones only within them, as in a Markdown link, so `:(` in one field cannot
+// pair with `:)` in the next. Brackets in inline code and those without a pair are text.
+func bracketPairs(line string) map[int]int {
+	inCode := func(int) bool { return false }
+	if strings.Contains(line, "`") {
+		inCode = markdownsyntax.CodeMask(line)
+	}
+	pairs := map[int]int{}
+	pair := func(open []int, end int) []int {
+		start := open[len(open)-1]
+		pairs[start], pairs[end] = end, start
+		return open[:len(open)-1]
+	}
+	var square, round []int
+	for i := range len(line) {
+		if line[i] == '[' && !inCode(i) {
+			square = append(square, i)
+		} else if line[i] == ']' && len(square) > 0 && !inCode(i) {
+			square = pair(square, i)
+		}
+	}
+	outside := []int{0} // how many open round brackets each enclosing square pair must keep
+	for i := range len(line) {
+		_, paired := pairs[i]
+		switch {
+		case line[i] == '[' && paired:
+			outside = append(outside, len(round))
+		case line[i] == ']' && paired:
+			round = round[:outside[len(outside)-1]]
+			outside = outside[:len(outside)-1]
+		case line[i] == '(' && !inCode(i):
+			round = append(round, i)
+		case line[i] == ')' && len(round) > outside[len(outside)-1] && !inCode(i):
+			round = pair(round, i)
+		}
+	}
+	return pairs
 }
 
 func inlineKeyHasBoundary(line string, keyStart int) bool {
