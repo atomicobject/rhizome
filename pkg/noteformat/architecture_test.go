@@ -348,7 +348,6 @@ func markdownParserBoundaryFunction(path, function string) bool {
 		"pkg/ontology/projection_inline.go:SectionInlineProperties", "pkg/ontology/projection_bindings.go:frontmatterRange",
 		"pkg/app/operations/note_move_plan.go:planNoteMoves",
 		"pkg/app/operations/note_namespace_plan.go:namespaceHeadingPointers", "pkg/app/operations/heading_rename.go:RenameHeading",
-		"pkg/app/operations/heading_rename.go:replaceExactWikilinkTarget",
 		"pkg/app/operations/properties_mutate.go:processDeleteProperties", "pkg/app/operations/properties_mutate.go:processRenameProperties",
 		"pkg/app/operations/tags_mutate.go:hasTag",
 		"pkg/app/cli/init/migration_references.go:referencedLegacyProcessDocs",

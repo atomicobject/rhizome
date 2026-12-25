@@ -8,71 +8,83 @@ import (
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 )
 
-type headingLineMatch struct {
-	start   int
-	end     int
-	level   int
-	text    string
-	blockID string
-}
-
-// Horizontal whitespace only: \s would cross line breaks and swallow the newline after the heading.
-var headingLineWithHashesRE = regexp.MustCompile(`(?m)^(#{1,6})[ \t]+([^\r\n]+?)[ \t\r]*$`)
 var trailingHeadingBlockIDRE = regexp.MustCompile(`\s+\^([A-Za-z0-9_-]+)\s*$`)
 
-func matchingHeadingLines(content, oldHeading string) []headingLineMatch {
-	var matches []headingLineMatch
-	oldNorm := markdownsyntax.NormalizeMarkdownHeadingFragment(oldHeading)
-	fenced := markdownsyntax.NoteFencedCodeSpans(content)
-	for _, loc := range headingLineWithHashesRE.FindAllStringSubmatchIndex(content, -1) {
-		if len(loc) < 6 {
-			continue
+// noteHeadings is every heading of one note in source order.
+type noteHeadings []markdownsyntax.MarkdownTarget
+
+func headingsIn(content string) noteHeadings {
+	var headings noteHeadings
+	for _, target := range markdownsyntax.EnumerateMarkdownTargets(content) {
+		if target.Kind == markdownsyntax.MarkdownTargetHeading {
+			headings = append(headings, target)
 		}
-		if markdownsyntax.Contains(fenced, loc[0]) {
-			continue
+	}
+	return headings
+}
+
+// named returns the headings whose text matches, ignoring case and outer space.
+func (headings noteHeadings) named(heading string) []int {
+	want := markdownsyntax.NormalizeMarkdownHeadingFragment(heading)
+	var matches []int
+	for i, candidate := range headings {
+		if candidate.NormalizedText == want {
+			matches = append(matches, i)
 		}
-		text := strings.TrimSpace(content[loc[4]:loc[5]])
-		blockID := ""
-		if m := trailingHeadingBlockIDRE.FindStringSubmatch(text); len(m) == 2 {
-			blockID = m[1]
-			text = strings.TrimSpace(trailingHeadingBlockIDRE.ReplaceAllString(text, ""))
-		}
-		if markdownsyntax.NormalizeMarkdownHeadingFragment(text) != oldNorm {
-			continue
-		}
-		matches = append(matches, headingLineMatch{
-			start:   loc[0],
-			end:     loc[5], // keep trailing spaces and CR so only the heading text changes
-			level:   loc[3] - loc[2],
-			text:    text,
-			blockID: blockID,
-		})
 	}
 	return matches
 }
 
-// replaceHeadingLine changes only the heading text. Obsidian links headings by
-// text and does not support block IDs on them, so rename never adds one; an
-// authored heading-line anchor is left as written for validation to report.
-func replaceHeadingLine(content string, match headingLineMatch, newHeading string) string {
-	line := strings.Repeat("#", match.level) + " " + strings.TrimSpace(newHeading)
-	if match.blockID != "" {
-		line += " ^" + match.blockID
+// find returns the heading a text fragment opens: the exact text, else the
+// first heading Obsidian treats as equal. It returns -1 when none matches.
+func (headings noteHeadings) find(fragment string) int {
+	if exact := headings.named(fragment); len(exact) > 0 {
+		return exact[0]
 	}
-	return content[:match.start] + line + content[match.end:]
+	want := markdownsyntax.ObsidianHeadingKey(fragment)
+	if want == "" {
+		return -1
+	}
+	for i, candidate := range headings {
+		if markdownsyntax.ObsidianHeadingKey(candidate.Text) == want {
+			return i
+		}
+	}
+	return -1
+}
+
+func (headings noteHeadings) slugs() []string {
+	anchors := markdownsyntax.HeadingAnchors{}
+	slugs := make([]string, len(headings))
+	for i, heading := range headings {
+		slugs[i] = anchors.Next(heading.Text)
+	}
+	return slugs
+}
+
+// headingTextSpan locates only the heading text, so a rename keeps the markers,
+// closing hashes, block ID, spacing, and line ending as written.
+func headingTextSpan(content string, heading markdownsyntax.MarkdownTarget) (int, int) {
+	line := content[heading.StartByte:heading.EndByte]
+	rest := strings.TrimLeft(line, " \t")
+	firstLine, _, _ := strings.Cut(line, "\n")
+	if _, _, atx := markdownsyntax.ATXHeading(strings.TrimRight(firstLine, "\r")); atx {
+		rest = strings.TrimLeft(rest[heading.Level:], " \t")
+	}
+	start := heading.EndByte - len(rest)
+	return start, start + len(heading.Text)
 }
 
 // checkNewHeading rejects a new heading that incoming links could not name
 // uniquely: link syntax characters would split the rewritten wikilink, and a
 // name shared with another heading in the note makes the fragment ambiguous.
-func checkNewHeading(content string, match headingLineMatch, newHeading string) error {
-	heading := strings.TrimSpace(newHeading)
-	if strings.ContainsAny(heading, "|#[]\r\n") || strings.HasPrefix(heading, "^") || trailingHeadingBlockIDRE.MatchString(heading) {
-		return fmt.Errorf("new heading %q contains characters a heading link cannot use: | # [ ], a leading ^, or a trailing ^block-id", heading)
+func checkNewHeading(headings noteHeadings, renamed int, newHeading string) error {
+	if strings.ContainsAny(newHeading, "|#[]\r\n") || strings.HasPrefix(newHeading, "^") || trailingHeadingBlockIDRE.MatchString(newHeading) {
+		return fmt.Errorf("new heading %q contains characters a heading link cannot use: | # [ ], a leading ^, or a trailing ^block-id", newHeading)
 	}
-	for _, other := range matchingHeadingLines(content, heading) {
-		if other.start != match.start {
-			return fmt.Errorf("new heading %q already exists in the note", heading)
+	for _, other := range headings.named(newHeading) {
+		if other != renamed {
+			return fmt.Errorf("new heading %q already exists in the note", newHeading)
 		}
 	}
 	return nil

@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/url"
 	"path"
-	"strconv"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
@@ -64,7 +63,14 @@ func buildValidationSourceLinks(run RunContext, snapshot *validationRunSnapshot)
 }
 
 func (inventory *validationSourceLinks) resolve(source notemeta.NoteLinkSource, fact noteformat.UnresolvedAuthoredLinkFact) (string, bool) {
-	target, exists := notemeta.ResolveProjectedLink(inventory.cache, source.Path.String(), source.DocumentBase, fact)
+	return ResolveAuthoredLink(inventory.cache, inventory.files, source, fact)
+}
+
+// ResolveAuthoredLink returns the vault file an authored link opens, so edits
+// that follow links agree with the broken-link check. It reads only the path
+// and document base of source.
+func ResolveAuthoredLink(cache *obsidian.NotePathCache, files func() *obsidian.VaultFileIndex, source notemeta.NoteLinkSource, fact noteformat.UnresolvedAuthoredLinkFact) (string, bool) {
+	target, exists := notemeta.ResolveProjectedLink(cache, source.Path.String(), source.DocumentBase, fact)
 	if fact.Path == "" && fact.Fragment != "" && fact.Resolution == noteformat.LinkResolutionNoteReference {
 		return source.Path.String(), true
 	}
@@ -73,7 +79,7 @@ func (inventory *validationSourceLinks) resolve(source notemeta.NoteLinkSource, 
 	}
 	// Obsidian can open attachments and deliberately ignored notes without an indexed edge.
 	if fact.Resolution == noteformat.LinkResolutionNoteReference {
-		return inventory.files().Resolve(fact.Path, source.Path.String())
+		return files().Resolve(fact.Path, source.Path.String())
 	}
 	base := source.Path.String()
 	if fact.Resolution == noteformat.LinkResolutionURI && source.DocumentBase != nil && source.DocumentBase.URI.Path != "" {
@@ -94,7 +100,7 @@ func (inventory *validationSourceLinks) resolve(source notemeta.NoteLinkSource, 
 	if candidate == "" || candidate == "." || candidate == ".." || strings.HasPrefix(candidate, "../") || strings.HasSuffix(fact.Path, "/") {
 		return "", false
 	}
-	return inventory.files().Resolve("/"+strings.TrimPrefix(candidate, "/"), source.Path.String())
+	return files().Resolve("/"+strings.TrimPrefix(candidate, "/"), source.Path.String())
 }
 
 func validationRelativePath(base, target string) string {
@@ -226,23 +232,15 @@ func sourceHasFragment(targets []noteformat.FragmentTargetFact, fragment string,
 		if decoded, err := url.PathUnescape(fragment); err == nil {
 			fragment = decoded
 		}
-		counts := map[string]int{}
+		slugs := markdownsyntax.HeadingAnchors{}
 		for _, target := range targets {
 			if target.Kind == noteformat.FragmentTargetElementID || target.Kind == noteformat.FragmentTargetLegacyName {
 				if strings.EqualFold(target.Text, fragment) {
 					return true
 				}
 			}
-			if target.Kind == noteformat.FragmentTargetHeading {
-				slug := markdownsyntax.MarkdownHeadingSlug(target.Text)
-				ordinal := counts[slug]
-				counts[slug]++
-				if ordinal > 0 {
-					slug += "-" + strconv.Itoa(ordinal)
-				}
-				if slug == fragment {
-					return true
-				}
+			if target.Kind == noteformat.FragmentTargetHeading && slugs.Next(target.Text) == fragment {
+				return true
 			}
 		}
 	}

@@ -43,6 +43,11 @@ func writeRenameHeadingApplyResult(out io.Writer, result actions.RenameHeadingRe
 	if _, err := fmt.Fprintf(out, "%s in %s; rewrites: %d; skipped: %d\n", status, result.Path, result.Rewritten, len(result.Skipped)); err != nil {
 		return err
 	}
+	for _, skipped := range result.Skipped {
+		if _, err := fmt.Fprintf(out, "%s %s:%d (%s): %s\n", skipped.Code, skipped.SourceNote, skipped.Line, skipped.Reason, skipped.Message); err != nil {
+			return err
+		}
+	}
 	if result.Message != "" {
 		_, err := fmt.Fprintln(out, result.Message)
 		return err

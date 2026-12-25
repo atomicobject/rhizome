@@ -2,6 +2,7 @@ package markdownsyntax
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -82,6 +83,21 @@ func MarkdownHeadingSlug(heading string) string {
 		}
 	}
 	return b.String()
+}
+
+// HeadingAnchors gives each heading of one note, in source order, the anchor a
+// renderer gives it. Repeated slugs gain a suffix: setup, setup-1, setup-2.
+type HeadingAnchors map[string]int
+
+// Next returns the anchor of the next heading in the note.
+func (seen HeadingAnchors) Next(heading string) string {
+	slug := MarkdownHeadingSlug(heading)
+	ordinal := seen[slug]
+	seen[slug]++
+	if ordinal > 0 {
+		return slug + "-" + strconv.Itoa(ordinal)
+	}
+	return slug
 }
 
 var obsidianHeadingPunctuation = regexp.MustCompile("[!\"#$%&()*+,.:;<=>?@^`{|}~/\\[\\]\\\\\r\n]")

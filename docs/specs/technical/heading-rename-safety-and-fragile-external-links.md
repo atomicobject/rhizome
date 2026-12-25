@@ -3,7 +3,7 @@ type: TechnicalSpec
 summary: "Detect and repair external `note#Heading Text` references whose target heading has drifted, and add a proactive `rzm note rename-heading` workflow that rewrites inbound heading-text references when an author renames a heading in place."
 id: SPEC-0054
 spec-status: active
-last-updated: 2026-10-21
+last-updated: 2026-12-25
 aliases:
   - SPEC-0054
   - Heading rename safety and fragile-external link drift
@@ -74,12 +74,14 @@ The check is opt-in. It runs as `rzm validate fragile-external` and through `rzm
 
 - The command MUST require the source note path, the old heading text, and the new heading text. The match against the source heading MUST use the same normalization the wikilink resolver uses, so trailing punctuation or trivial whitespace differences are tolerated.
 - The command MUST refuse to run when the old heading does not resolve to exactly one heading in the source note. Multiple matches return a structured "ambiguous heading" diagnostic and exit non-zero. Zero matches return a structured "heading not found" diagnostic.
-- The command MUST scan vault-internal references and rewrite each `note#<old>` reference whose target node resolves to the renamed heading. Each rewrite MUST produce `note#<new>`.
+- The command MUST scan vault-internal references and rewrite each `note#<old>` reference whose target node resolves to the renamed heading. Each rewrite MUST produce `note#<new>`, without backticks in a wikilink because they would end it.
+- The command MUST rewrite Markdown links and reference definitions in the style the author used: a heading slug stays a slug, and percent-encoded text stays percent-encoded. When the rename changes the `-1` suffix of another heading that shares a slug, links to that heading MUST follow it.
+- The command MUST print "no inbound heading references remain" only when no reference matched and none was skipped.
 - The command MUST NOT add a block ID to the renamed heading or its section. An authored anchor already on the heading line MUST be left as written.
 - The command MUST refuse a new heading that the rewritten links could not name: text containing `|`, `#`, `[`, `]`, or a line break, text starting with `^` or ending with a `^block-id`, or text that matches another heading in the same note.
 - The command MUST run through the existing edit-session pipeline and produce a reviewable diff before mutation. `--apply` is required to mutate; without it, the command operates as a plan that prints the proposed rewrites and exits.
 - The command MUST be idempotent. A second invocation with the same arguments after a successful apply returns "no inbound heading references remain" and exits cleanly.
-- The command MUST emit a structured `heading_rename_skipped` diagnostic for each inbound reference it cannot safely rewrite (for example, a near-match that is not a confident rewrite target, or a link inside a code block).
+- The command MUST emit a structured `heading_rename_skipped` diagnostic for each inbound reference it cannot safely rewrite (for example, a near-match that is not a confident rewrite target, a link inside a code block, or a link in an HTML note). A link that opens another heading is not an inbound reference and is not reported. The human command prints one line per diagnostic.
 - The command MUST NOT modify references in non-vault paths or in files outside the configured vault scope.
 
 #### Should
@@ -153,7 +155,7 @@ The check and the command can land in either order; they don't depend on each ot
 
 - `rzm note rename-heading <path> "<old>" "<new>"` matches the old heading using the wikilink resolver's normalization, refuses on zero or multiple matches with structured diagnostics, and exits non-zero on those failures. ^SPEC-0054-US2-AC1
 - The command produces a reviewable plan by default and only mutates files when invoked with `--apply`. ^SPEC-0054-US2-AC2
-- Inbound `note#<old>` references are rewritten to `note#<new>`. ^SPEC-0054-US2-AC3
+- Inbound `note#<old>` references are rewritten to `note#<new>`, and Markdown links keep their slug or percent-encoded style. ^SPEC-0054-US2-AC3
 - The command never adds a block ID to the renamed heading, because Obsidian does not support block IDs on headings; an authored heading-line anchor is left as written. ^SPEC-0054-US2-AC4
 - A second invocation with the same arguments after a successful apply returns "no inbound heading references remain" and exits cleanly (idempotent). ^SPEC-0054-US2-AC5
 - Each skipped inbound reference returns a `heading_rename_skipped` diagnostic with a structured `reason` enum (`code_block | ambiguous_target | unsafe_rewrite_range | cross_vault_reference`). ^SPEC-0054-US2-AC6

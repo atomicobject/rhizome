@@ -7,8 +7,18 @@ import "strings"
 // skips definitions inside protected code and leaves path resolution to the
 // caller because definitions do not carry source-note semantics themselves.
 func ExtractMarkdownReferenceDefinitions(content string) []string {
-	protected := ProtectedSpans(content)
 	var targets []string
+	for _, link := range ScanMarkdownReferenceDefinitions(content) {
+		targets = append(targets, link.Target)
+	}
+	return targets
+}
+
+// ScanMarkdownReferenceDefinitions returns the same definitions with source
+// spans, so callers can edit a destination in place.
+func ScanMarkdownReferenceDefinitions(content string) []StructuredLink {
+	protected := ProtectedSpans(content)
+	var links []StructuredLink
 	for lineStart := 0; lineStart < len(content); {
 		lineEnd := lineStart
 		for lineEnd < len(content) && content[lineEnd] != '\n' {
@@ -39,8 +49,8 @@ func ExtractMarkdownReferenceDefinitions(content string) []string {
 						start = destinationEnd
 					}
 				}
-				if target, ok := markdownReferenceDestination(content, start, destinationEnd); ok && !isExternalStructuredTarget(target) {
-					targets = append(targets, target)
+				if target, ok := markdownReferenceDestination(content, start, destinationEnd); ok && !isExternalStructuredTarget(target.Text(content)) {
+					links = append(links, structuredLink(content, StructuredLinkMarkdown, false, linkSpan(cursor, target.End), target, Span{}))
 				}
 			}
 		}
@@ -50,16 +60,16 @@ func ExtractMarkdownReferenceDefinitions(content string) []string {
 		}
 		lineStart = lineEnd + 1
 	}
-	return targets
+	return links
 }
 
 func referenceDestinationMissingOnLine(content string, start, lineEnd int) bool {
 	return start >= lineEnd || start+1 == lineEnd && content[start] == '\r'
 }
 
-func markdownReferenceDestination(content string, start, lineEnd int) (string, bool) {
+func markdownReferenceDestination(content string, start, lineEnd int) (Span, bool) {
 	if start >= lineEnd {
-		return "", false
+		return Span{}, false
 	}
 	if content[start] == '<' {
 		for cursor := start + 1; cursor < lineEnd; cursor++ {
@@ -68,16 +78,14 @@ func markdownReferenceDestination(content string, start, lineEnd int) (string, b
 				continue
 			}
 			if content[cursor] == '>' {
-				target := content[start+1 : cursor]
-				return target, target != ""
+				return linkSpan(start+1, cursor), cursor > start+1
 			}
 		}
-		return "", false
+		return Span{}, false
 	}
 	end := start
 	for end < lineEnd && content[end] != ' ' && content[end] != '\t' && content[end] != '\r' {
 		end++
 	}
-	target := strings.TrimSpace(content[start:end])
-	return target, target != ""
+	return linkSpan(start, end), strings.TrimSpace(content[start:end]) != ""
 }

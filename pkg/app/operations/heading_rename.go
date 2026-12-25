@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
@@ -13,6 +14,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/paths"
+	"github.com/atomicobject/rhizome/pkg/validate"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
@@ -107,78 +109,93 @@ func RenameHeading(vault repoconfig.VaultManager, params RenameHeadingParams) (R
 	}
 	content := string(contentBytes)
 	originals := map[string]string{notePath: content}
-	matches := matchingHeadingLines(content, params.OldHeading)
+	before := headingsIn(content)
+	matches := before.named(params.OldHeading)
 	if len(matches) == 0 {
 		return result, fmt.Errorf("heading not found: %q", params.OldHeading)
 	}
 	if len(matches) > 1 {
 		return result, fmt.Errorf("ambiguous heading %q: %d matches", params.OldHeading, len(matches))
 	}
-	match := matches[0]
-	if err := checkNewHeading(content, match, params.NewHeading); err != nil {
+	renamed, newHeading := matches[0], strings.TrimSpace(params.NewHeading)
+	if err := checkNewHeading(before, renamed, newHeading); err != nil {
 		return result, err
 	}
+	start, end := headingTextSpan(content, before[renamed])
+	edits := map[string][]headingEdit{notePath: {{start, end, newHeading}}}
+	after := headingsIn(applyHeadingEdits(content, edits[notePath]))
+	if len(after) != len(before) || after[renamed].Text != newHeading {
+		return result, fmt.Errorf("new heading %q does not read back as that heading in %s", newHeading, notePath)
+	}
+	rename := headingRename{renamed: renamed, newHeading: newHeading, before: before, after: after, beforeSlugs: before.slugs(), afterSlugs: after.slugs()}
 
-	cache := obsidian.BuildNotePathCache(allNotes)
+	skip := func(source string, line int, reason, message string) {
+		result.Skipped = append(result.Skipped, HeadingRenameDiagnostic{Code: "heading_rename_skipped", SourceNote: source, Line: line, Reason: reason, Message: message})
+	}
+	aliases := make(map[string][]string)
+	var links []headingLink
 	for _, source := range allNotes {
-		body, captured := originals[source]
-		if !captured {
+		if _, err := noteMutationFormat(params.NoteMetadata, source, noteformat.CapabilityAuthoredLinkExtraction); err != nil {
+			continue
+		}
+		body := content
+		if source != notePath {
 			bodyBytes, readErr := os.ReadFile(filepath.Join(vaultPath, source))
 			if readErr != nil {
 				if params.Apply {
 					return result, fmt.Errorf("read heading rename source %s: %w", source, readErr)
 				}
+				skip(source, 0, "unsafe_rewrite_range", "this note could not be read, so its links were not checked")
 				continue
 			}
 			body = string(bodyBytes)
 		}
-		for _, link := range markdownsyntax.ScanWikilinks(body, markdownsyntax.DefaultWikilinkOptions) {
-			rawTarget, fragment := splitLinkFragment(link.Target)
-			if fragment == "" || strings.HasPrefix(fragment, "^") {
-				continue
-			}
-			resolved, ok := source, true
-			if rawTarget != "" {
-				resolved, ok = cache.ResolveNote(rawTarget)
-			}
-			if !ok || resolved != notePath {
-				continue
-			}
-			if markdownsyntax.NormalizeMarkdownHeadingFragment(fragment) != markdownsyntax.NormalizeMarkdownHeadingFragment(params.OldHeading) {
-				if nearHeadingRenameFragment(fragment, params.OldHeading) {
-					result.Skipped = append(result.Skipped, HeadingRenameDiagnostic{
-						Code:       "heading_rename_skipped",
-						SourceNote: source,
-						Line:       link.Line,
-						Reason:     "ambiguous_target",
-						Message:    "link fragment is only a near-match for the renamed heading",
-					})
-				}
-				continue
-			}
-			result.MatchedReferences++
-			if link.InsideCodeBlock {
-				result.Skipped = append(result.Skipped, HeadingRenameDiagnostic{
-					Code:       "heading_rename_skipped",
-					SourceNote: source,
-					Line:       link.Line,
-					Reason:     "code_block",
-					Message:    "link is inside a fenced code block",
-				})
-				continue
-			}
-			newTarget := rawTarget + "#" + params.NewHeading
-			result.Rewrites = append(result.Rewrites, HeadingRenameRewrite{
-				SourceNote: source,
-				Line:       link.Line,
-				OldTarget:  link.Target,
-				NewTarget:  newTarget,
-			})
-			result.Rewritten++
-			originals[source] = body
+		projected, err := params.NoteMetadata.ProjectNoteLinks(source, body)
+		if err != nil {
+			skip(source, 0, "unsafe_rewrite_range", "links in this note could not be read: "+err.Error())
+			continue
 		}
+		aliases[source] = projected.Aliases
+		_, err = noteMutationFormat(params.NoteMetadata, source, noteformat.CapabilityLinkRetargeting)
+		links = append(links, rename.links(projected, err == nil)...)
 	}
-	if result.MatchedReferences == 0 && markdownsyntax.NormalizeMarkdownHeadingFragment(params.OldHeading) != markdownsyntax.NormalizeMarkdownHeadingFragment(params.NewHeading) {
+
+	cache := obsidian.BuildNotePathCacheWithAliases(allNotes, aliases)
+	files := obsidian.LazyVaultFileIndex(vaultDef, allNotes)
+	for _, link := range links {
+		if target, ok := validate.ResolveAuthoredLink(cache, files, link.source, link.fact); !ok || target != notePath {
+			continue
+		}
+		source, body, raw := link.source.Path.String(), link.source.Content, link.fact.RawRange
+		if source == notePath && raw.StartByte < end && raw.EndByte > start {
+			continue // The link is inside the heading text that the rename replaces.
+		}
+		line := 1 + strings.Count(body[:raw.StartByte], "\n")
+		if link.outcome == fragmentNearMiss {
+			skip(source, line, "ambiguous_target", "link fragment is only a near-match for the renamed heading")
+			continue
+		}
+		result.MatchedReferences++
+		if link.inCode {
+			skip(source, line, "code_block", "link is inside a code block or code span")
+			continue
+		}
+		fragment := link.fact.FragmentRange
+		if link.outcome == fragmentUnsafe || !fragment.Present {
+			skip(source, line, "unsafe_rewrite_range", "link to the renamed heading must be updated by hand")
+			continue
+		}
+		result.Rewrites = append(result.Rewrites, HeadingRenameRewrite{
+			SourceNote: source,
+			Line:       line,
+			OldTarget:  link.fact.Target,
+			NewTarget:  link.fact.Path + "#" + link.next,
+		})
+		result.Rewritten++
+		originals[source] = body
+		edits[source] = append(edits[source], headingEdit{fragment.Range.StartByte, fragment.Range.EndByte, link.next})
+	}
+	if result.MatchedReferences == 0 && len(result.Skipped) == 0 && before[renamed].NormalizedText != markdownsyntax.NormalizeMarkdownHeadingFragment(newHeading) {
 		result.Message = "no inbound heading references remain"
 	}
 	if !params.Apply {
@@ -187,17 +204,10 @@ func RenameHeading(vault repoconfig.VaultManager, params RenameHeadingParams) (R
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	updated := map[string]string{notePath: replaceHeadingLine(content, match, params.NewHeading)}
-	for _, rewrite := range result.Rewrites {
-		body, composed := updated[rewrite.SourceNote]
-		if !composed {
-			body = originals[rewrite.SourceNote]
-		}
-		updated[rewrite.SourceNote] = replaceExactWikilinkTarget(body, rewrite.OldTarget, rewrite.NewTarget)
-	}
 	session := ontology.NewEditSession(vaultDef, &obsidian.Note{}, nil)
-	for path, finalContent := range updated {
+	for path, pathEdits := range edits {
 		original := originals[path]
+		finalContent := applyHeadingEdits(original, pathEdits)
 		if err := session.StageFileTransform(path, func(current string) (string, error) {
 			if current != original {
 				return "", fmt.Errorf("%w since heading rename planning: %s", ontology.ErrEditSourceChanged, path)
@@ -275,45 +285,26 @@ func headingRenameNotePath(root, requested string, allNotes []string) (string, e
 	return rel.String(), nil
 }
 
-func replaceExactWikilinkTarget(content, oldTarget, newTarget string) string {
-	for _, link := range markdownsyntax.ScanWikilinks(content, markdownsyntax.DefaultWikilinkOptions) {
-		if link.InsideCodeBlock || link.Target != oldTarget {
-			continue
-		}
-		raw := content[link.Start:link.End]
-		targetStart := strings.Index(raw, oldTarget)
-		if targetStart < 0 {
-			continue
-		}
-		targetEnd := targetStart + len(oldTarget)
-		if targetEnd < len(raw) {
-			next := raw[targetEnd]
-			if next != '|' && next != ']' {
-				continue
-			}
-		}
-		absStart := link.Start + targetStart
-		absEnd := link.Start + targetEnd
-		return content[:absStart] + newTarget + content[absEnd:]
-	}
-	return content
+type headingEdit struct {
+	start, end int
+	text       string
 }
 
-func splitLinkFragment(target string) (string, string) {
-	idx := strings.Index(target, "#")
-	if idx < 0 {
-		return target, ""
+func applyHeadingEdits(content string, edits []headingEdit) string {
+	edits = slices.Clone(edits)
+	slices.SortFunc(edits, func(a, b headingEdit) int { return a.start - b.start })
+	var out strings.Builder
+	last := 0
+	for _, edit := range edits {
+		if edit.start < last {
+			continue // One link nested in another was already rewritten.
+		}
+		out.WriteString(content[last:edit.start])
+		out.WriteString(edit.text)
+		last = edit.end
 	}
-	return target[:idx], target[idx+1:]
-}
-
-func nearHeadingRenameFragment(fragment, oldHeading string) bool {
-	left := markdownsyntax.NormalizeMarkdownHeadingFragment(fragment)
-	right := markdownsyntax.NormalizeMarkdownHeadingFragment(oldHeading)
-	if left == "" || right == "" || left == right {
-		return false
-	}
-	return headingRenameDistanceAtMost(left, right, 2)
+	out.WriteString(content[last:])
+	return out.String()
 }
 
 func headingRenameDistanceAtMost(a, b string, maxDistance int) bool {
