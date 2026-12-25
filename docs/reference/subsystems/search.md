@@ -1,7 +1,7 @@
 ---
 summary: "Design constraints and review checklist for the unified search pipeline (retrieval → ranking → packing) and chunk-based semantic search."
 reference-kind: guide
-last-verified: 2026-12-22
+last-verified: 2026-12-24
 code-paths:
   - pkg/search
   - pkg/embeddings
@@ -74,6 +74,7 @@ Unified search pipeline: orchestration → planning → concurrent retriever fan
 - **Raw CLI presentation is materialized before resource cleanup.** The application retains the selected page's coalesced note chunks plus anchor spans and module exports only when raw rendering is requested. The CLI renders that bounded data after search stores close; JSON and answer transports do not pay the extra Intel reads or expose renderer-only fields.
 - **Diagnostics are additive only.** Raw/explain traces must never change retriever selection, ranking, pack budget, warnings, or answer role selection (see [[search-diagnostics-explain-architecture]]).
 - **Query-provider diagnostics count actual calls.** `semantic.QueryEmbedder` records one provider call for a shared provider instance and one per independently invoked code/note provider. The counter is observational only and must not change provider reuse, cancellation, or error precedence.
+- **Restored graph scores keep their timestamps.** When timestamps alone would send seeded search to the fallback, `GraphRetriever.storeGraphFresh` checks the restore transaction’s proof. Both metadata hashes, nanosecond publication time, readiness, database incarnation and graph revision must match. Rounding score times up could hide a second edit within the same second.
 - **Indexed graph expansion never hides a live crawl.** Planner callers that select indexed-only graph sources use fresh persisted graph scores when present, then the ready raw-note `GraphSnapshot` projection when scores are absent/stale. They never fall through to `ComputeGraphAnalysis` over a live `NoteReader`; non-indexed callers retain that fallback and diagnostics identify it explicitly.
 - **Vector KNN preserves the scalar contract.** Unified embedding search uses exact vec0 `MATCH` over the existing dimension table, prefilters eligible chunk IDs before KNN, and orders equal scores by chunk ID. Adaptive tie probing protects the K boundary; scalar search is only the explicit cap/tie fallback. New filters must extend scalar/KNN parity coverage rather than post-filtering an undersized nearest-neighbor set.
 - **Provider regions are root-owned evidence.** Root-only note formats become ontology-node chunks from provider `SearchRegions`; semantic chunking never parses their raw source. Visible and supplemental chunks retain distinct granularities and source ranges. Search queries those partitions independently, applies the supplemental factor, merges deterministically, and only then enforces the caller limit, so supplemental evidence cannot consume the visible candidate window.

@@ -42,7 +42,7 @@ Three layers sit under that flow:
 
 1. **Persistent indexes (SQLite)** — rebuildable build artifacts in `.rhizome/db.sqlite`: code intel + edges, note `emb_*` embeddings, code `code_*` embeddings, ontology nodes/cards, and persisted graph scores. Start at [[Code Index - Unified SQLite DB]] and [[semantic-code-index-spine]].
 2. **In-memory hot cache** — `cache.Service` keeps note content + derived metadata hot and supplies incremental freshness while a process runs. See [[Vault cache service (Service)]].
-3. **Derived signals** — some memoized in-memory (keyed by cache version), some persisted to SQLite for ranking. See [[Graph analysis (wikilinks + communities + authority)]] and [[Indexing pipeline - Graph signals (doc scores + anchor PageRank)]].
+3. **Derived signals** — some memoized in-memory (keyed by cache version), some persisted to SQLite for ranking. See [[Graph analysis (wikilinks + communities + authority)]] and [[Indexing pipeline - Graph signals (doc scores + anchor PageRank)]] for batch score reuse, invalidation and recovery.
 
 **Operating rule**: persistent indexes are rebuildable truth; live updating is an optimization on top.
 

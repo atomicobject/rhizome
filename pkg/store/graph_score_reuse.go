@@ -16,7 +16,7 @@ import (
 
 const (
 	MetaKeyGraphScoreReuseState = "graph_score_reuse_state"
-	GraphScoreReuseVersion      = 1
+	GraphScoreReuseVersion      = 2 // Deterministic HITS accumulation order.
 )
 
 // GraphScoreReuseState caches the verified note-only graph score input digest

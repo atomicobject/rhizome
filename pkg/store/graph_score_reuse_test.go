@@ -127,7 +127,7 @@ func TestRecordGraphScoreReuseState_CorruptCacheAndDoNothingRestore(t *testing.T
 	s := newOwnershipTransitionStore(t)
 	opts := seedNoteOnlyGraphStore(t, ctx, s)
 
-	for _, raw := range []string{"{bad", `{"version":999,"digest":"d","post_web_fp":"fp"}`} {
+	for _, raw := range []string{"{bad", `{"version":1,"digest":"d","post_web_fp":"fp"}`, `{"version":999,"digest":"d","post_web_fp":"fp"}`} {
 		require.NoError(t, s.SetMetadata(ctx, MetaKeyGraphScoreReuseState, raw))
 		_, ok, err := s.GetGraphScoreReuseState(ctx)
 		require.NoError(t, err)
