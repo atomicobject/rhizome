@@ -46,3 +46,73 @@ func TestViewFiltersRejectUnknownFieldsAndUncountableComputedRelations(t *testin
 	}
 	require.ErrorContains(t, resolve(interfaceView, "nope"), `unknown filter field "nope"`)
 }
+
+func TestViewFiltersRejectMalformedTypedRangeBounds(t *testing.T) {
+	t.Parallel()
+	taskType := &ontoschema.NoteType{
+		Name: "Task", Implements: []string{"Work"},
+		Fields: []*ontoschema.Field{
+			{Name: "due", Kind: ontoschema.FieldKindScalar, TypeName: "Date", Source: "due", SourceKind: ontoschema.FieldSourceFrontmatter},
+			{Name: "at", Kind: ontoschema.FieldKindScalar, TypeName: "DateTime", Source: "at", SourceKind: ontoschema.FieldSourceFrontmatter},
+			{Name: "rank", Kind: ontoschema.FieldKindScalar, TypeName: "Int", Source: "rank", SourceKind: ontoschema.FieldSourceFrontmatter},
+			{Name: "score", Kind: ontoschema.FieldKindScalar, TypeName: "Float", Source: "score", SourceKind: ontoschema.FieldSourceFrontmatter},
+			{Name: "label", Kind: ontoschema.FieldKindScalar, TypeName: "String", Source: "label", SourceKind: ontoschema.FieldSourceFrontmatter},
+		},
+		ByName: map[string]*ontoschema.Field{},
+	}
+	for _, field := range taskType.Fields {
+		taskType.ByName[field.Name] = field
+	}
+	schema := &ontoschema.Schema{Types: map[string]*ontoschema.NoteType{"Task": taskType}}
+	resolver := defaultSourceResolver{opts: ServiceOptions{Schema: schema}}
+	typeView := viewconfig.ViewDefinition{ID: "tasks", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "Task"}}
+	interfaceView := viewconfig.ViewDefinition{ID: "work", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyInterface, Interface: "Work"}}
+
+	for _, filter := range []viewconfig.FilterSpec{
+		{Field: "due", Op: "lte", Value: "next week"},
+		{Field: "due", Op: "lte", Value: "2025-02-30"},
+		{Field: "frontmatter.due", Op: "gt", Value: "next week"},
+		{Field: "at", Op: "lt", Value: "2026-03"},
+		{Field: "rank", Op: "lte", Value: "lots"},
+		{Field: "score", Op: "lte", Value: "NaN"},
+	} {
+		for _, view := range []viewconfig.ViewDefinition{typeView, interfaceView} {
+			_, err := resolver.ResolveSource(context.Background(), view, ExecuteRequest{Filters: []viewconfig.FilterSpec{filter}})
+			require.ErrorIs(t, err, ErrInvalidRequest, "%s %+v", view.ID, filter)
+			require.ErrorContains(t, err, "Task: filter ", "the error names the type that rejects the bound")
+		}
+	}
+
+	// Residual applySearchAndFilters also rejects invalid typed ranges even on empty row sets.
+	caps := []FieldCapability{
+		{Key: "due", ValueKind: "date", IndexedFilterOps: []string{"eq", "in", "exists", "gt", "gte", "lt", "lte"}},
+		{Key: "rank", ValueKind: "int", IndexedFilterOps: []string{"eq", "in", "exists", "gt", "gte", "lt", "lte"}},
+		{Key: "score", ValueKind: "real", IndexedFilterOps: []string{"eq", "in", "exists", "gt", "gte", "lt", "lte"}},
+		{Key: "label", ValueKind: "string", IndexedFilterOps: []string{"eq", "in", "exists"}},
+	}
+	_, err := applySearchAndFilters(nil, "", []viewconfig.FilterSpec{{Field: "due", Op: "lte", Value: "next week"}}, caps)
+	require.ErrorIs(t, err, ErrInvalidRequest)
+	_, err = applySearchAndFilters(nil, "", []viewconfig.FilterSpec{{Field: "rank", Op: "lte", Value: "lots"}}, caps)
+	require.ErrorIs(t, err, ErrInvalidRequest)
+	_, err = applySearchAndFilters(nil, "", []viewconfig.FilterSpec{{Field: "score", Op: "lte", Value: "NaN"}}, caps)
+	require.ErrorIs(t, err, ErrInvalidRequest)
+
+	_, err = applySearchAndFilters(nil, "", []viewconfig.FilterSpec{{Field: "rank", Op: "gt", Value: "[[people/alice]]", ValueFrom: "ontology.currentUser.resolvedRef"}}, caps)
+	require.ErrorIs(t, err, ErrInvalidRequest)
+
+	// Valid typed ranges, Float +Inf, text ordering, raw equality, and undeclared frontmatter stay allowed.
+	for _, filter := range []viewconfig.FilterSpec{
+		{Field: "due", Op: "lte", Value: "2026-03-20"},
+		{Field: "due", Op: "gte", Value: "2026/03/20"},
+		{Field: "at", Op: "gte", Value: "2026-03-20"},
+		{Field: "score", Op: "lt", Value: "+Inf"},
+		{Field: "label", Op: "lt", Value: "2"},
+		{Field: "due", Op: "eq", Value: "2025-02-30"},
+		{Field: "frontmatter.undeclared", Op: "lte", Value: "next week"},
+	} {
+		_, err := resolver.ResolveSource(context.Background(), typeView, ExecuteRequest{Filters: []viewconfig.FilterSpec{filter}})
+		require.NoError(t, err, "%+v", filter)
+	}
+	_, err = applySearchAndFilters(nil, "", []viewconfig.FilterSpec{{Field: "score", Op: "lt", Value: "+Inf"}, {Field: "label", Op: "lt", Value: "2"}}, caps)
+	require.NoError(t, err)
+}

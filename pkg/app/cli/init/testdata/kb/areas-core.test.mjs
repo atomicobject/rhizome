@@ -169,7 +169,7 @@ test('grouped-count calls are built once for views and scripts', () => {
   const calls = core.outlineCalls(areas);
   assert.equal(calls[0], 'scope: groupCounts(type: "Assertion", by: [{field: "kind"}, {field: "confidence"}], first: 10000) { total truncated groups { values count } }');
   assert.equal(calls[1], 'pairs: groupCounts(type: "Assertion", by: [{field: "memberConcepts", also: ["tags"], classes: $areas}, {field: "memberConcepts", also: ["tags"], classes: $areas}], first: 10000) { total truncated groups { values count } }');
-  assert.equal(calls.at(-1), 'since0: groupCounts(type: "Assertion", by: [{field: "memberConcepts", also: ["tags"], classes: $areas}], filters: [{field: "createdTime", op: gt, value: "2026-11-15T00:00:00Z"}], distinct: {field: "provenanceSource"}, first: 10000) { total truncated groups { values count distinct } }');
+  assert.equal(calls.at(-1), 'since0: groupCounts(type: "Assertion", by: [{field: "memberConcepts", also: ["tags"], classes: $areas}], filters: [{field: "createdTime", op: gt, value: "2026-11-15T00:00:00.000Z"}], distinct: {field: "provenanceSource"}, first: 10000) { total truncated groups { values count distinct } }');
   assert.match(calls[5], /\{field: "createdTime", bucket: MONTH\}/);
   assert.match(calls[6], /^riskStatus: groupCounts\(type: "Assertion", by: \[\{field: "memberConcepts", also: \["tags"\], classes: \$areas\}, \{field: "status"\}\], filters: \[\{field: "kind", op: eq, value: "risk"\}\]/);
   assert.deepEqual(core.outlineCalls([areas[1]]), calls.slice(0, 7), 'no since call before any summary');

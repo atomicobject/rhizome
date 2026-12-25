@@ -3,11 +3,12 @@ package pushdown
 import (
 	"context"
 	"fmt"
+	"strings"
+
 	"github.com/atomicobject/rhizome/pkg/diag"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
-	"strings"
 )
 
 // LinkResolver resolves a wikilink-shaped value to an authoritative note path.
@@ -69,6 +70,60 @@ func FilterFieldError(key string, resolvers ...Resolver) error {
 	return nil
 }
 
+// FilterRangeError rejects a range filter whose bound does not parse as the
+// field's declared type in any resolver, before a read selects rows.
+func FilterRangeError(filter FilterInput, resolvers ...Resolver) error {
+	for _, resolver := range resolvers {
+		if _, field, ok := resolver.Resolve(filter.Field); ok {
+			if _, err := OperandRow(field, normalizeOp(filter.Op), filter.Value); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// OperandRow builds the row a filter compares records with. A range bound (gt,
+// gte, lt, lte) on an Int, Float, Date, DateTime, or Boolean field must fill
+// that type's column: without it the comparison would fall back to text order
+// and select unrelated records. A date alone bounds a DateTime field at
+// midnight UTC, the instant an authored YAML date has there. Other operators
+// and text fields keep the raw operand.
+func OperandRow(field *ontoschema.Field, op readmodel.FieldOperator, raw string) (readmodel.FieldValueRow, error) {
+	row := ontology.FieldValueRow(field, raw)
+	switch op {
+	case readmodel.FieldOpGT, readmodel.FieldOpGTE, readmodel.FieldOpLT, readmodel.FieldOpLTE:
+	default:
+		return row, nil
+	}
+	if field == nil || field.Kind != ontoschema.FieldKindScalar {
+		return row, nil
+	}
+	var valid bool
+	var want string
+	switch ontoschema.ScalarKindForType(field.TypeName) {
+	case ontoschema.ScalarKindInt:
+		valid, want = row.ValueInt != nil, "a whole number"
+	case ontoschema.ScalarKindReal:
+		valid, want = row.ValueReal != nil, "a number"
+	case ontoschema.ScalarKindBoolean:
+		valid, want = row.ValueBool != nil, "true or false"
+	case ontoschema.ScalarKindDate:
+		valid, want = row.ValueDate != nil, "a calendar date such as 2026-03-20"
+	case ontoschema.ScalarKindDateTime:
+		if date, ok := ontoschema.ParseScalar(&ontoschema.Field{Kind: ontoschema.FieldKindScalar, TypeName: "Date"}, raw); ok {
+			row = ontology.FieldValueRow(field, date.Canonical+"T00:00:00Z")
+		}
+		valid, want = row.ValueDateTime != nil, "a timestamp such as 2026-03-20T09:00:00Z, or a date"
+	default:
+		return row, nil
+	}
+	if !valid {
+		return row, fmt.Errorf("filter %q %s needs a valid %s bound (%s), got %q", field.Name, op, field.TypeName, want, raw)
+	}
+	return row, nil
+}
+
 // BuildPredicate constructs an OntologyFieldPredicate. Returns (_, false, _)
 // when the field/op cannot be pushed. Link-typed fields will use the
 // configured LinkResolver when present; otherwise the raw target path from
@@ -82,6 +137,10 @@ func (p Planner) BuildPredicate(ctx context.Context, filter FilterInput) (Predic
 	if key.IsBuiltin() {
 		predicate, ok := buildBuiltinPredicate(key.Canonical, op, filter)
 		return PredicateResult{Predicate: predicate, Key: key}, ok
+	}
+	operand, err := OperandRow(field, op, filter.Value)
+	if err != nil {
+		return PredicateResult{Warnings: []diag.Warning{{Code: "invalid_range_bound", Message: err.Error(), Path: filter.Field}}}, false
 	}
 	capability, ok := ontoschema.FieldQueryCapabilityForField(p.Schema, field)
 	if !ok {
@@ -107,7 +166,7 @@ func (p Planner) BuildPredicate(ctx context.Context, filter FilterInput) (Predic
 		return PredicateResult{Predicate: predicate, Key: key}, true
 	case readmodel.FieldOpIn:
 		for _, value := range filter.Values {
-			row, valueWarnings := p.predicateRow(ctx, field, value)
+			row, valueWarnings := p.resolveLink(ctx, field, value, ontology.FieldValueRow(field, value))
 			warnings = append(warnings, valueWarnings...)
 			if hasNonEmptyPredicateValue([]readmodel.FieldValueRow{row}) {
 				predicate.Values = append(predicate.Values, row)
@@ -116,15 +175,14 @@ func (p Planner) BuildPredicate(ctx context.Context, filter FilterInput) (Predic
 		ok := len(predicate.Values) > 0
 		return PredicateResult{Predicate: predicate, Key: key, Warnings: warnings}, ok
 	default:
-		row, valueWarnings := p.predicateRow(ctx, field, filter.Value)
+		row, valueWarnings := p.resolveLink(ctx, field, filter.Value, operand)
 		warnings = append(warnings, valueWarnings...)
 		predicate.Values = []readmodel.FieldValueRow{row}
 		return PredicateResult{Predicate: predicate, Key: key, Warnings: warnings}, len(predicate.Values) > 0 && hasNonEmptyPredicateValue(predicate.Values)
 	}
 }
 
-func (p Planner) predicateRow(ctx context.Context, field *ontoschema.Field, value string) (readmodel.FieldValueRow, []diag.Warning) {
-	row := ontology.FieldValueRow(field, value)
+func (p Planner) resolveLink(ctx context.Context, field *ontoschema.Field, value string, row readmodel.FieldValueRow) (readmodel.FieldValueRow, []diag.Warning) {
 	if field == nil || field.Kind != ontoschema.FieldKindLink || p.LinkResolver == nil {
 		return row, nil
 	}

@@ -51,7 +51,8 @@ func ListTagsTool(config Config) func(context.Context, mcp.CallToolRequest) (*mc
 			if err != nil {
 				return mcp.NewToolResultError(fmt.Sprintf("Error filtering files: %s", err)), nil
 			}
-			scanNotes = matchingFiles
+			// ListFiles may return nil; keep a match with no notes distinct from an omitted match.
+			scanNotes = append([]string{}, matchingFiles...)
 		}
 
 		note := withProjectedNoteFacts(ctx, config, resolveNoteReader(config))
@@ -166,7 +167,8 @@ func ListPropertiesTool(config Config) func(context.Context, mcp.CallToolRequest
 			if err != nil {
 				return mcp.NewToolResultError(fmt.Sprintf("Error filtering files: %s", err)), nil
 			}
-			scanNotes = matchingFiles
+			// ListFiles may return nil; keep a match with no notes distinct from an omitted match.
+			scanNotes = append([]string{}, matchingFiles...)
 		}
 
 		note := resolveNoteReader(config)

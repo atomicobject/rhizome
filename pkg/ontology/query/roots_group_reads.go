@@ -34,7 +34,7 @@ func (e *executor) indexedRootNodes(ctx context.Context, typeName string, filter
 	if e.schema.Interfaces[typeName] != nil {
 		err = e.validateInterfaceRootConstraints(ctx, typeName, map[string]any{"filters": filters})
 	} else {
-		err = e.validateLinkRootFilters(ctx, typeName, filters)
+		err = e.validateRootFilters(ctx, typeName, filters)
 	}
 	if err != nil {
 		return nil, nil, err

@@ -147,14 +147,11 @@ func RequestPlan(operationID OperationID, args map[string]any) (Plan, error) {
 			plan.Readiness = []Readiness{ReadinessSession}
 		}
 		return plan, nil
-	case "agent.list-tags":
-		// This summary does not consume the session tracker. Do not make an
-		// ignored sessionId open or await SQLite state.
-		return Plan{NoteState: NoteStateLive, Unavailable: UnavailableDegrade}, nil
-	case "agent.list-properties":
-		// A current metadata projection preserves the established property-key
-		// normalization and scalar/list aggregation. If it is unavailable, the
-		// action remains live and must not repair or create indexed state.
+	case "agent.list-tags", "agent.list-properties":
+		// Both summaries read the persisted metadata projection; without a store
+		// they have no facts to count. If it is unavailable, the action degrades
+		// and must not repair or create indexed state. Neither consumes the
+		// session tracker, so an ignored sessionId must not open or await it.
 		plan := indexedReadPlan()
 		plan.CodeIndexFreshness = CodeIndexFreshnessNone
 		plan.NoteState = NoteStateLive
