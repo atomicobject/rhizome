@@ -62,7 +62,9 @@ func NodeLinkTool(config Config) func(context.Context, mcp.CallToolRequest) (*mc
 		if ensure == ontology.EnsureLinkTargetApply {
 			embedded := make([]ontology.NodeRef, 0, len(refs))
 			for _, ref := range refs {
-				if ref.Kind == ontology.NodeKindEmbedded {
+				// The writer reindexes every note it is given, so one missing note would
+				// fail the batch after the others were edited. Locators reports it instead.
+				if ref.Kind == ontology.NodeKindEmbedded && slices.Contains(notes, ref.NotePath) {
 					embedded = append(embedded, ref)
 				}
 			}

@@ -34,7 +34,7 @@ type Spec @node(paths: ["specs/*.md"]) { stories: StoriesSection @contains(level
 			if readWrite {
 				args = append(args, "--read-write")
 			}
-			response := callMCPServe(t, vault.env, args, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"node_link","arguments":{"targets":["specs/one.md#Story A"],"ensure":"apply"}}}`)
+			response := callMCPServe(t, vault.env, args, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"node_link","arguments":{"targets":["specs/one.md#Story A","specs/missing.md#Story A"],"ensure":"apply"}}}`)
 			require.Len(t, response.Content, 1)
 			text := response.Content[0].(mcp.TextContent).Text
 			require.Equal(t, !readWrite, response.IsError, text)
@@ -58,6 +58,7 @@ type Spec @node(paths: ["specs/*.md"]) { stories: StoriesSection @contains(level
 			require.Equal(t, "linkable", locator.Status, text)
 			require.NotEmpty(t, locator.LinkTarget.BlockID)
 			require.Contains(t, string(content), "^"+locator.LinkTarget.BlockID)
+			require.Equal(t, "unresolved", payload.Locators["specs/missing.md#Story A"].Status, text)
 		})
 	}
 }
