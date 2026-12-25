@@ -1,6 +1,7 @@
 package schemadoc
 
 import (
+	"fmt"
 	"runtime/debug"
 	"strings"
 	"testing"
@@ -92,4 +93,26 @@ type Doc @node(paths: ["docs/*.md"]) {
 	text, err := RenderGuideMarkdown(schema, GuideOptions{Types: []string{"Doc"}})
 	require.NoError(t, err)
 	require.Contains(t, text, "---\n\n## Part\n\n### Back\n\n### Front\n\n## Other\n\n### Back\n\n### Front\n```")
+}
+
+// Seven section types that all contain each other have thousands of paths
+// between them. The guide must expand each type once, not each path.
+func TestRenderMarkdown_ExpandsDenseSectionCycleOncePerType(t *testing.T) {
+	const types = 7
+	var body strings.Builder
+	body.WriteString("type Doc @node(paths: [\"docs/*.md\"]) {\n  root: S0 @contains(level: H2, heading: \"Root\")\n}\n")
+	for i := range types {
+		fmt.Fprintf(&body, "type S%d implements Section {\n", i)
+		for j := range types {
+			if i != j {
+				fmt.Fprintf(&body, "  to%d: S%d @contains(level: H3, heading: \"Topic %d\")\n", j, j, j)
+			}
+		}
+		body.WriteString("}\n")
+	}
+	schema := testCustomSchema(t, body.String())
+	text, err := RenderGuideMarkdown(schema, GuideOptions{Types: []string{"Doc"}})
+	require.NoError(t, err)
+	require.Equal(t, types*(types-1), strings.Count(text, "\n### Topic"))
+	require.Equal(t, 1+types*(types-1), strings.Count(text, "headings raise `duplicate_section`"))
 }

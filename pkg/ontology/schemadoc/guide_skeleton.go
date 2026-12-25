@@ -81,12 +81,11 @@ func skeletonWithID(schema *ontoschema.Schema, noteType *guideType, suggestedID 
 		}
 	}
 	b.WriteByte('\n')
-	activeTypes := map[string]bool{noteType.Name: true}
 	for _, field := range orderedFields {
 		if field.Kind != ontoschema.FieldKindSection {
 			continue
 		}
-		renderSectionSkeleton(&b, schema, field, activeTypes)
+		renderSectionSkeleton(&b, schema, field, map[string]bool{noteType.Name: true})
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
@@ -170,7 +169,7 @@ func renderHeading(level ontoschema.SectionLevel, heading string) string {
 	return hashes + " " + heading
 }
 
-func renderSectionSkeleton(b *strings.Builder, schema *ontoschema.Schema, field *ontoschema.Field, activeTypes map[string]bool) {
+func renderSectionSkeleton(b *strings.Builder, schema *ontoschema.Schema, field *ontoschema.Field, expanded map[string]bool) {
 	if b == nil || field == nil {
 		return
 	}
@@ -179,20 +178,22 @@ func renderSectionSkeleton(b *strings.Builder, schema *ontoschema.Schema, field 
 	if schema == nil || strings.TrimSpace(field.TypeName) == "" {
 		return
 	}
-	if activeTypes[field.TypeName] {
+	if expanded[field.TypeName] {
 		return
 	}
 	sectionType := guideTypeFromSchema(schema, field.TypeName)
 	if sectionType == nil || sectionType.Role != ontoschema.TypeRoleSection {
 		return
 	}
-	activeTypes[field.TypeName] = true
+	expanded[field.TypeName] = true
 	fields := authoredGuideTypeFields(sectionType)
 	for _, nested := range append(fields.required, fields.optional...) {
 		if nested.Kind != ontoschema.FieldKindSection {
 			continue
 		}
-		renderSectionSkeleton(b, schema, nested, activeTypes)
+		renderSectionSkeleton(b, schema, nested, expanded)
 	}
-	delete(activeTypes, field.TypeName)
+	if !sectionTypeRecurs(schema, field.TypeName) {
+		delete(expanded, field.TypeName)
+	}
 }

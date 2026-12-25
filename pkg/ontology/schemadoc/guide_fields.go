@@ -283,16 +283,13 @@ func validationGuideNotes(schema *ontoschema.Schema, noteType *guideType) []stri
 		out = append(out, "the note must still match this type's selectors; `type:` alone is not enough")
 	}
 	seen := map[string]struct{}{}
-	activeTypes := map[string]bool{noteType.Name: true}
 	for _, field := range noteType.Fields {
-		appendValidationNotes(&out, seen, activeTypes, schema, field, field.Name)
+		appendValidationNotes(&out, seen, map[string]bool{noteType.Name: true}, schema, field, field.Name)
 	}
 	return out
 }
 
-// appendValidationNotes expands nested sections until a type in activeTypes
-// repeats, because a section type may contain itself, directly or through others.
-func appendValidationNotes(out *[]string, seen map[string]struct{}, activeTypes map[string]bool, schema *ontoschema.Schema, field *ontoschema.Field, fieldPath string) {
+func appendValidationNotes(out *[]string, seen map[string]struct{}, expanded map[string]bool, schema *ontoschema.Schema, field *ontoschema.Field, fieldPath string) {
 	if field == nil {
 		return
 	}
@@ -323,14 +320,16 @@ func appendValidationNotes(out *[]string, seen map[string]struct{}, activeTypes 
 		if !field.List {
 			add(fmt.Sprintf("duplicate `%s` headings raise `duplicate_section`", fieldPath))
 		}
-		if schema != nil && !activeTypes[field.TypeName] {
+		if schema != nil && !expanded[field.TypeName] {
 			sectionType := schema.Types[field.TypeName]
 			if sectionType != nil {
-				activeTypes[field.TypeName] = true
+				expanded[field.TypeName] = true
 				for _, nested := range sectionType.Fields {
-					appendValidationNotes(out, seen, activeTypes, schema, nested, fieldPath+"."+nested.Name)
+					appendValidationNotes(out, seen, expanded, schema, nested, fieldPath+"."+nested.Name)
 				}
-				delete(activeTypes, field.TypeName)
+				if !sectionTypeRecurs(schema, field.TypeName) {
+					delete(expanded, field.TypeName)
+				}
 			}
 		}
 		return
@@ -356,6 +355,28 @@ func appendValidationNotes(out *[]string, seen map[string]struct{}, activeTypes 
 			add(fmt.Sprintf("`%s` expects inverse `%s`; missing inverse edges raise `inverse_mismatch`", fieldPath, field.Inverse))
 		}
 	}
+}
+
+// sectionTypeRecurs reports whether a section type contains itself, directly or
+// through others. Guides expand such a type once for each top-level field,
+// since following every path through a cycle grows factorially.
+func sectionTypeRecurs(schema *ontoschema.Schema, typeName string) bool {
+	visited := map[string]bool{}
+	var reaches func(string) bool
+	reaches = func(name string) bool {
+		sectionType := schema.Types[name]
+		if visited[name] || sectionType == nil {
+			return false
+		}
+		visited[name] = true
+		for _, field := range sectionType.Fields {
+			if field.Kind == ontoschema.FieldKindSection && (field.TypeName == typeName || reaches(field.TypeName)) {
+				return true
+			}
+		}
+		return false
+	}
+	return reaches(typeName)
 }
 
 func relatedReason(schema *ontoschema.Schema, sourceName, relatedName string) string {
