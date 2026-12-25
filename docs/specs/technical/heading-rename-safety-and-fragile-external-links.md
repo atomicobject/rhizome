@@ -81,7 +81,7 @@ The check is opt-in. It runs as `rzm validate fragile-external` and through `rzm
 - The command MUST refuse a new heading that the rewritten links could not name: text containing `|`, `#`, `[`, `]`, or a line break, text starting with `^` or ending with a `^block-id`, or text that matches another heading in the same note.
 - The command MUST run through the existing edit-session pipeline and produce a reviewable diff before mutation. `--apply` is required to mutate; without it, the command operates as a plan that prints the proposed rewrites and exits.
 - The command MUST be idempotent. A second invocation with the same arguments after a successful apply returns "no inbound heading references remain" and exits cleanly.
-- The command MUST emit a structured `heading_rename_skipped` diagnostic for each inbound reference it cannot safely rewrite (for example, a near-match that is not a confident rewrite target, a link inside a code block, or a link in an HTML note). A link that opens another heading is not an inbound reference and is not reported. The human command prints one line per diagnostic.
+- The command MUST emit a structured `heading_rename_skipped` diagnostic for each inbound reference it cannot safely rewrite (for example, a near-match that is not a confident rewrite target, a link inside a code block, or a link in an HTML note). A link that opens another heading is reported only when the new heading would take it over. The human command prints one line per diagnostic.
 - The command MUST NOT modify references in non-vault paths or in files outside the configured vault scope.
 
 #### Should
