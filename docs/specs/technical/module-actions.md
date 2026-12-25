@@ -6,7 +6,7 @@ aliases:
   - Module actions
 summary: "An action is a named, typed operation a module declares in .rhizome/modules/<name>/actions/. One runner executes it as a command or a code-mode script with bounded time and output and returns one envelope: ok, refused, or error. Views call it over HTTP through two kit hooks, agents through the action_list and action_run operations, and people through rzm <module> <action>. Every run requires a trusted repository."
 spec-status: active
-last-updated: 2026-11-12
+last-updated: 2026-12-24
 ---
 
 # Module actions
@@ -67,17 +67,17 @@ Every run first checks repository trust with the same check scheduled tasks use.
 ```json
 { "status": "ok", "result": { } }
 { "status": "refused", "reason": "mining in progress" }
-{ "status": "error", "reason": "exit status 1", "stderrTail": "…" }
+{ "status": "error", "reason": "exit status 1", "stderrTail": "…", "result": { "ok": false } }
 ```
 
-- **Command:** exit 0 with exactly one JSON value on stdout is `ok`, and that value is `result`. Exit 2 is `refused`, with the last non-empty stderr line as `reason`. Any other exit, a timeout, or output that is not one JSON value is `error`.
+- **Command:** exit 0 with exactly one JSON value on stdout is `ok`, and that value is `result`. Exit 2 is `refused`, with the last non-empty stderr line as `reason`. Any other exit, a timeout, or output that is not one JSON value is `error`. When a command exits with any code but 0 or 2 and stdout is exactly one JSON value, the `error` envelope also carries that value as `result`, so a check can print its findings and still fail.
 - **Script:** a returned value is `ok`, unless it is an object whose only key is `refused` holding a string, which is `refused` with that reason. A thrown error is `error`, with code mode's message as `reason`.
 
 ## Callers
 
 - **HTTP.** `GET /api/v1/actions` lists every action: id, module, description, and inputs. `POST /api/v1/actions/{module}/{name}` takes the input object as its JSON body and answers 200 with the envelope for every outcome a run reaches, including `refused` and `error`. It answers 400 for invalid input and 404 for an unknown action. The route sits behind the same mutation-origin guard as other writes.
 - **Agents.** The agent catalog registers `action_list` and `action_run({id, input})`, which return the same list and envelope. They are available to code mode and listed by `rzm agent code surface`.
-- **Command line.** `rzm <module> <action> --<input> <value>` runs an action. A `list` input repeats its flag. `rzm <module>` lists the module's actions beside its recipes. It prints `result` as JSON and exits 0 for `ok`, prints the reason and exits 2 for `refused`, and exits 1 for `error`.
+- **Command line.** `rzm <module> <action> --<input> <value>` runs an action. A `list` input repeats its flag. `rzm <module>` lists the module's actions beside its recipes. It prints `result` as JSON and exits 0 for `ok`, prints the reason on stderr and exits 2 for `refused`, and for `error` prints any `result` as JSON on stdout and the reason on stderr, then exits 1.
 - **Views.** The kit's `useActionQuery(id, input)` and `useActionCommand(id)` (SPEC-0105) call the HTTP route.
 
 ## Install and validate
@@ -121,6 +121,7 @@ As an agent or a person at the terminal, I want the actions a view uses, so that
 
 - `rzm agent code surface` lists `action_list` and `action_run`, and `action_run` returns the HTTP route's envelope.
 - `rzm <module> <action> --<input> <value>` runs the action and exits 0, 2, or 1 for ok, refused, or error.
+- A check action that prints its findings as one JSON value and exits 1 shows those findings to every caller, and the command line still exits 1.
 
 ### US3 - Declarations fail early
 
