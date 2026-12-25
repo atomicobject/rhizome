@@ -181,7 +181,7 @@ func (e *executor) indexedRootTypedNotes(ctx context.Context, typeName string, a
 		overlaySort := plan.Sort
 		if noteType == nil && len(plan.Predicates) == 0 && len(overlaySort) == 0 {
 			// Keep plain interface reads on the bounded indexed overlay path.
-			overlaySort = []readmodel.FieldSort{{FieldName: "path", ValueKind: "builtin"}}
+			overlaySort = []readmodel.FieldSort{{FieldName: "path", ValueKind: readmodel.FieldSortBuiltin}}
 		}
 		result, err := e.loaders.scope.TypeInstances(ctx, noderead.TypeInstancesRequest{
 			TypeName:   typeName,

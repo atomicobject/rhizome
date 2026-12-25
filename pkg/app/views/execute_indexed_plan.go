@@ -267,7 +267,7 @@ func (s *Service) prepareIndexedViewPlan(
 
 	capPolicy := sourceCapPolicy(def, boundReq)
 	primarySortSingleValued := false
-	if len(effectiveSort) > 0 && len(typeNames) == 1 && !strings.EqualFold(effectiveSort[0].FieldName, "updatedat") {
+	if len(effectiveSort) > 0 && len(typeNames) == 1 {
 		if nt := s.opts.Schema.Types[typeNames[0]]; nt != nil {
 			if f := nt.ByName[effectiveSort[0].FieldName]; f != nil && !f.List {
 				primarySortSingleValued = true
@@ -341,7 +341,7 @@ func buildIndexedEffectiveSort(
 		!anyTypeDeclaresField(schema, typeNames, "updatedAt") {
 		return []readmodel.FieldSort{{
 			FieldName:             "updatedAt",
-			ValueKind:             "int",
+			ValueKind:             readmodel.FieldSortBuiltin,
 			Desc:                  strings.EqualFold(firstPlan.ResidualConstraints.Sort[0].Direction, "desc"),
 			ResidualNoteUpdatedAt: true,
 		}}, true

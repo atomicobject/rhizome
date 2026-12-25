@@ -98,7 +98,13 @@ func (r defaultSourceResolver) planIndexedEmbeddedViewConstraints(ctx context.Co
 	for _, input := range compiled.Residual {
 		result.ResidualConstraints.Filters = append(result.ResidualConstraints.Filters, viewconfig.FilterSpec{Field: input.Field, Op: input.Op, Value: input.Value, Values: input.Values})
 	}
-	for _, input := range compiled.PushedSort {
+	for i, input := range compiled.PushedSort {
+		if strings.TrimSpace(input.Field) == "updatedAt" && r.opts.ReadOverlay == nil {
+			// A view row's updatedAt is the note file's time even when the type
+			// declares that field, so the sort follows the column it shows. An
+			// edit overlay merges by the declared value and needs its own kind.
+			result.indexedSort[i].ValueKind = readmodel.FieldSortBuiltin
+		}
 		result.PushedConstraints.Sort = append(result.PushedConstraints.Sort, viewconfig.SortSpec{Field: input.Field, Direction: input.Direction})
 	}
 	for _, input := range compiled.Sort {

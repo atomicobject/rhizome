@@ -19,9 +19,8 @@ type compiledFieldPredicate struct {
 }
 
 func ontologyNodePredicateSQL(idx int, typeNames []string, predicate readmodel.FieldPredicate) (string, []any, error) {
-	fieldName := strings.ToLower(strings.TrimSpace(predicate.FieldName))
-	switch fieldName {
-	case "notepath", "path":
+	switch strings.TrimSpace(predicate.FieldName) {
+	case "notePath", "path":
 		cond, args, _, err := ontologyNodePathPredicateSQLForTable("n", predicate)
 		return cond, args, err
 	default:

@@ -363,3 +363,59 @@ func TestRootsSortByUpdatedAt(t *testing.T) {
 	plans := result.Data["ontology"].(map[string]any)
 	require.Equal(t, map[string]any{"pushedSort": []any{"updatedAt desc"}, "residualSort": []any{}}, plans["area"])
 }
+
+// A type's own field wins over the built-in key that shares its name in any
+// letter case: sorts and filters read the note's value, on types, embedded
+// records, and interfaces, and a sort applies before the page limit.
+func TestRootsSortAndFilterByFieldsNamedLikeBuiltins(t *testing.T) {
+	paths := []string{"docs/a.md", "docs/b.md", "docs/c.md"}
+	stamps := []string{"2026-01-01", "2026-06-01", "2026-03-01"}
+	for field, inlineKey := range map[string]string{"updatedAt": "updated-at", "updatedat": "updatedat", "Path": "path", "notepath": "notepath"} {
+		for _, scalar := range []string{"String", "Date"} {
+			t.Run(field+" "+scalar, func(t *testing.T) {
+				files := map[string]string{}
+				for i, path := range paths {
+					files[path] = fmt.Sprintf("---\nstamp: %q\n---\n# Doc\n\n## Entries\n\n### Entry\n%s:: %s\n", stamps[i], inlineKey, stamps[i])
+				}
+				env := newCustomQueryTestEnv(t, fmt.Sprintf(`
+interface Stamped { %[1]s: %[2]s }
+type Doc implements Stamped @node(paths: ["docs/*.md"]) {
+  %[1]s: %[2]s @field(source: "stamp")
+  entries: EntriesSection @contains(level: H2, heading: "Entries")
+}
+type Memo implements Stamped @node(paths: ["memos/*.md"]) { %[1]s: %[2]s @field(source: "written") }
+type EntriesSection implements Section { entries: [Entry!] @contains(level: H3) }
+type Entry implements Section @node(locator: EMBEDDED) { %[1]s: %[2]s @field(sourceKind: INLINE) }
+`, field, scalar), files)
+				// File times disagree with the authored values and with path order.
+				base := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+				for path, offset := range map[string]time.Duration{"docs/a.md": 3 * time.Hour, "docs/b.md": time.Hour, "docs/c.md": 2 * time.Hour} {
+					require.NoError(t, os.Chtimes(filepath.Join(env.root, path), base.Add(offset), base.Add(offset)))
+				}
+				require.NoError(t, env.noteMetadata.SyncPaths(context.Background(), obsidian.VaultDefinition{Path: env.root}, &obsidian.Note{}, env.store, paths, nil))
+				for _, root := range []string{"doc", "entry", "stamped"} {
+					for args, want := range map[string][]string{
+						`sort: [{field: "%s", direction: desc}]`:                         {stamps[1], stamps[2], stamps[0]},
+						`sort: [{field: "%s", direction: asc}]`:                          {stamps[0], stamps[2], stamps[1]},
+						`first: 1, sort: [{field: "%s", direction: desc}]`:               {stamps[1]},
+						`filters: [{field: "%s", op: eq, value: "2026-06-01"}]`:          {stamps[1]},
+						`filters: [{field: "%s", op: in, values: ["2026-06-01"]}]`:       {stamps[1]},
+						`filters: [{field: "%s", op: gt, value: "2026-03-01"}]`:          {stamps[1]},
+						`filters: [{field: "%s", op: exists}], sort: [{field: "%[1]s"}]`: {stamps[0], stamps[2], stamps[1]},
+					} {
+						query := fmt.Sprintf(`{ %s(%s) { %s } }`, root, fmt.Sprintf(args, field), field)
+						prepared, errs := Prepare(env.execSchema, query)
+						require.Empty(t, errs, query)
+						result := Execute(context.Background(), env.deps(nil), env.schema, prepared)
+						require.Empty(t, result.Errors, query)
+						var got []string
+						for _, row := range result.Data[root].([]any) {
+							got = append(got, row.(map[string]any)[field].(string))
+						}
+						require.Equal(t, want, got, query)
+					}
+				}
+			})
+		}
+	}
+}

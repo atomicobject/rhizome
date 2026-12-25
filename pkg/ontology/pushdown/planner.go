@@ -205,7 +205,7 @@ func (p Planner) BuildSort(sortItem SortInput) (readmodel.FieldSort, bool) {
 		return readmodel.FieldSort{}, false
 	}
 	if key.IsBuiltin() {
-		return readmodel.FieldSort{FieldName: key.Canonical, ValueKind: "builtin", Desc: desc}, true
+		return readmodel.FieldSort{FieldName: key.Canonical, ValueKind: readmodel.FieldSortBuiltin, Desc: desc}, true
 	}
 	capability, ok := ontoschema.FieldQueryCapabilityForField(p.Schema, field)
 	if !ok || !capability.Sortable {

@@ -98,9 +98,8 @@ func compileNodeQueryPlan(plan readmodel.NodeQueryPlan) (compiledNodePlan, error
 		offset:    offset,
 	}
 	for i, predicate := range plan.Predicates {
-		fieldName := strings.ToLower(strings.TrimSpace(predicate.FieldName))
-		switch fieldName {
-		case "notepath", "path":
+		switch strings.TrimSpace(predicate.FieldName) {
+		case "notePath", "path":
 			cond, args, exact, err := ontologyNodePathPredicateSQLForTable("ontology_nodes", predicate)
 			if err != nil {
 				return compiledNodePlan{}, err
@@ -133,14 +132,15 @@ func compileNodePlanSorts(sorts []readmodel.FieldSort) []compiledNodeSort {
 		if sortSpec.Desc {
 			dir = "DESC"
 		}
-		switch fieldName {
-		case "notepath", "path":
+		builtin := sortSpec.ValueKind == readmodel.FieldSortBuiltin
+		switch {
+		case builtin && (fieldName == "notepath" || fieldName == "path"):
 			out = append(out, compiledNodeSort{
 				directOrder:   "ontology_nodes.note_path " + dir,
 				cteInnerOrder: "ontology_nodes.note_path " + dir,
 				cteOuterOrder: "bounded.note_path " + dir,
 			})
-		case "updatedat":
+		case builtin && fieldName == "updatedat":
 			// The updatedAt record fact: the note's indexed modification time,
 			// notes without one last in either direction (notes.path is unique).
 			expr := "(SELECT nm.mtime FROM notes nm WHERE nm.path = ontology_nodes.note_path AND nm.indexed_at > 0 AND nm.mtime > 0)"

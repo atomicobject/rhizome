@@ -2490,8 +2490,8 @@ type Job @node(paths: ["jobs/*.md"]) {
 		require.Zero(t, spyLF.pageNodesCalls)
 		require.Equal(t, []StatsValueCount{{Value: "1e-07", Count: 1}}, gotLF.Stats.Lifecycle)
 
-		// 3. Declared lowercase `updatedat: String @field` pushed ASC sort preserves NULLS LAST
-		// (epoch-dated note stays last, not overridden by residual builtin updatedAt sort).
+		// 3. Declared lowercase `updatedat: String @field` sorts by its own value,
+		// not by the file time that the updatedAt row value shows.
 		updLowerSchema := `
 type StampNote @node(paths: ["stamps/*.md"]) {
   updatedat: String @field
@@ -2514,8 +2514,8 @@ type StampNote @node(paths: ["stamps/*.md"]) {
 		require.NoError(t, err)
 		assertExecuteParity(t, wantUL, gotUL)
 		require.Positive(t, spyUL.pageNodesCalls)
-		require.Equal(t, "stamps/b.md", gotUL.Rows[0].Path)
-		require.Equal(t, "stamps/a.md", gotUL.Rows[1].Path)
+		require.Equal(t, "stamps/a.md", gotUL.Rows[0].Path)
+		require.Equal(t, "stamps/b.md", gotUL.Rows[1].Path)
 
 		// 4. Over-cap exists and multi-filter views bail out cleanly after bounded MatchedCounts.
 		capFiles := map[string]string{}
@@ -2552,7 +2552,7 @@ type StampNote @node(paths: ["stamps/*.md"]) {
 
 	t.Run("declared updatedat/notepath grouping, residual checkbox identifier secondary sort, and multi-filter group probe bailout all match general", func(t *testing.T) {
 		// 1. Grouping by declared lowercase `updatedat: String @field` with identical strings
-		// and ascending `updatedat` sort falls back so epoch-dated a.md stays after b.md.
+		// and ascending `updatedat` sort falls back, and equal values order by path.
 		updGroupSchema := `
 type StampNote @node(paths: ["stamps/*.md"]) {
   updatedat: String @field
@@ -2585,7 +2585,7 @@ type StampNote @node(paths: ["stamps/*.md"]) {
 		require.NoError(t, err)
 		assertExecuteParity(t, wantUG, gotUG)
 		require.Zero(t, spyUG.pageNodesCalls)
-		require.Equal(t, "stamps/b.md", gotUG.Rows[0].Path)
+		require.Equal(t, "stamps/a.md", gotUG.Rows[0].Path)
 
 		// 2. Grouping by declared `notepath: String @field` where both a.md and b.md store
 		// `notepath: tasks/b.md` falls back so path ASC first=1 returns tasks/a.md.
@@ -3297,4 +3297,67 @@ func (f *flakyCurrentUserRuntime) CurrentUser(context.Context) (ontologyquery.On
 		TypeName:    "Person",
 		ResolvedRef: f.resolvedRef,
 	}, nil
+}
+
+// A view row's updatedAt is the note file's time even when the type declares
+// that field, so every sort on it follows the time the row shows.
+func TestDeclaredUpdatedAtViewSortFollowsShownTime(t *testing.T) {
+	base := time.Now().Add(-10 * time.Hour).Truncate(time.Second)
+	_, _, fast, general := buildIndexedViewsFixtureWithMtimes(t, `
+type Doc @node(paths: ["docs/*.md"]) { updatedAt: String @field(source: "updatedAt") }
+`, map[string]string{
+		"docs/a.md": "---\nupdatedAt: \"2026-01-01\"\n---\n# A\n",
+		"docs/b.md": "---\nupdatedAt: \"2026-06-01\"\n---\n# B\n",
+		"docs/c.md": "---\nupdatedAt: \"2026-03-01\"\n---\n# C\n",
+	}, map[string]time.Time{"docs/a.md": base.Add(3 * time.Hour), "docs/b.md": base.Add(time.Hour), "docs/c.md": base.Add(2 * time.Hour)}, nil)
+	issues := viewconfig.SortSpec{Field: "hasIssues", Direction: "desc"}
+	updated := viewconfig.SortSpec{Field: "updatedAt", Direction: "desc"}
+	for _, tc := range []struct {
+		sorts []viewconfig.SortSpec
+		want  []string
+	}{
+		{[]viewconfig.SortSpec{updated}, []string{"docs/a.md", "docs/c.md", "docs/b.md"}},
+		{[]viewconfig.SortSpec{issues, updated}, []string{"docs/a.md", "docs/c.md", "docs/b.md"}},
+		{[]viewconfig.SortSpec{{Field: " updatedAt ", Direction: "desc"}}, []string{"docs/a.md", "docs/c.md", "docs/b.md"}},
+		{[]viewconfig.SortSpec{{Field: "frontmatter.updatedAt", Direction: "desc"}}, []string{"docs/b.md", "docs/c.md", "docs/a.md"}},
+	} {
+		for _, svc := range []*Service{fast, general} {
+			got, err := svc.Execute(context.Background(), viewconfig.GeneratedTypeID("Doc"), ExecuteRequest{Variant: "table", Sort: tc.sorts})
+			require.NoError(t, err)
+			require.Len(t, got.Rows, 3)
+			for i, path := range tc.want {
+				require.Equal(t, path, got.Rows[i].Path)
+				require.Equal(t, got.Rows[i].UpdatedAt, got.Rows[i].Fields["updatedAt"])
+			}
+		}
+	}
+}
+
+// Staged edits merge with committed rows in memory by the declared value, so
+// the sort keeps the field's type: 10 sorts after 9.
+func TestDeclaredUpdatedAtViewSortKeepsTypeUnderOverlay(t *testing.T) {
+	_, _, _, general := buildIndexedViewsFixture(t, `
+type Doc @node(paths: ["docs/*.md"]) { updatedAt: Int @field(source: "updatedAt") }
+`, map[string]string{
+		"docs/a.md": "---\nupdatedAt: 9\n---\n# A\n",
+		"docs/b.md": "---\nupdatedAt: 10\n---\n# B\n",
+		"docs/c.md": "---\nupdatedAt: 1\n---\n# C\n",
+	}, nil)
+	overlay := &ontologyquery.ReadOverlay{
+		SourceFormat:         "markdown",
+		UpdatedContentByPath: map[string]string{"docs/c.md": "---\nupdatedAt: 2\n---\n# C\n"},
+		TouchedPaths:         []string{"docs/c.md"},
+	}
+	index, err := noderead.BuildReadOverlayIndex(context.Background(), general.opts.Schema, overlay)
+	require.NoError(t, err)
+	overlay.Index = index
+	opts := general.opts
+	opts.ReadOverlay = overlay
+	opts.SourceResolver = nil
+	got, err := New(opts).Execute(context.Background(), viewconfig.GeneratedTypeID("Doc"), ExecuteRequest{
+		Variant: "table", Sort: []viewconfig.SortSpec{{Field: "updatedAt", Direction: "desc"}},
+	})
+	require.NoError(t, err)
+	require.Len(t, got.Rows, 3)
+	require.Equal(t, []string{"docs/b.md", "docs/a.md", "docs/c.md"}, []string{got.Rows[0].Path, got.Rows[1].Path, got.Rows[2].Path})
 }

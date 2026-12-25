@@ -116,7 +116,7 @@ func (s *Scope) allImplementorsSupportSorts(typeNames []string, sorts []readmode
 		if fieldName == "" {
 			continue
 		}
-		if strings.EqualFold(fieldName, "notePath") || strings.EqualFold(fieldName, "path") {
+		if fieldName == "notePath" || fieldName == "path" {
 			continue
 		}
 		expectedKind := strings.ToLower(strings.TrimSpace(sortSpec.ValueKind))
