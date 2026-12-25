@@ -1,0 +1,208 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/atomicobject/rhizome/internal/testkit"
+	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
+	"github.com/atomicobject/rhizome/pkg/ontology"
+	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
+	"github.com/stretchr/testify/require"
+)
+
+// editBytesFixture saves through POST /api/v1/edits and compares whole files,
+// so a change anywhere else in the note fails the test too.
+type editBytesFixture struct {
+	t    *testing.T
+	root string
+	url  string
+}
+
+func newEditBytesFixture(t *testing.T, files map[string]string) editBytesFixture {
+	fixture := prepareOntologyFixtureVault(t)
+	schemaPath := filepath.Join(fixture.root, ".rhizome", "ontology", "schema.graphql")
+	schema, err := os.ReadFile(schemaPath)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(schemaPath, append(schema, []byte(`
+type Goal @node(paths: ["goals/*.html", "goals/*.md"], matches: ["type:Goal", "type:objective"], label: "Goal") {
+  state: String @field
+  nextStep: String @field
+  labels: [String!] @field
+}
+
+type Sprint @node(paths: ["sprints/*.html"], label: "Sprint", propertyCase: SNAKE) {
+  nextStep: String @field
+}
+
+type Task implements Section @node(locator: EMBEDDED) {
+  title: String!
+}
+
+type Chore @node(paths: ["chores/*.md"], label: "Chore") {
+  tasks: [Task!] @contains(shape: LIST_ITEM, marker: "#task")
+}
+`)...), 0o644))
+	f := editBytesFixture{t: t, root: fixture.root}
+	for path, content := range files {
+		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(f.root, path)), 0o755))
+		f.write(path, content)
+	}
+	fixture.vaultDef.Root = fixture.root
+	fixture.vaultDef.Includes = []string{"**/*.md", "**/*.html"}
+	_, err = ontologytest.Publish(context.Background(), testkit.NoteMetadataIndexer(t), fixture.vaultDef, &obsidian.Note{}, fixture.intelStore)
+	require.NoError(t, err)
+	server := httptest.NewServer(newFixtureServer(t, fixture, nil).Handler())
+	t.Cleanup(server.Close)
+	f.url = server.URL + "/api/v1/edits"
+	return f
+}
+
+func (f editBytesFixture) write(path, content string) {
+	require.NoError(f.t, os.WriteFile(filepath.Join(f.root, path), []byte(content), 0o644))
+}
+
+func (f editBytesFixture) read(path string) string {
+	content, err := os.ReadFile(filepath.Join(f.root, path))
+	require.NoError(f.t, err)
+	return string(content)
+}
+
+func (f editBytesFixture) save(status int, ops ...OntologyEditOp) OntologyEditSessionResponse {
+	f.t.Helper()
+	var response OntologyEditSessionResponse
+	postJSONWithStatus(f.t, f.url, map[string]any{"ops": ops}, status, &response)
+	return response
+}
+
+// htmlNote writes metadata as Rhizome saves it: indented, with sorted keys.
+func htmlNote(metadata ...string) string {
+	slices.Sort(metadata)
+	return "<!doctype html>\r\n<html><head><script id=\"rhizome-metadata\" type=\"application/json\">{\n  " +
+		strings.Join(metadata, ",\n  ") + "\n}</script></head><body>\r\n<p>Keep  this.</p></body></html>\n"
+}
+
+func scalarValue(value string) *OntologyEditFieldValue {
+	return &OntologyEditFieldValue{Kind: "scalar", Scalar: value}
+}
+
+func TestPublicEditsCheckTheExpectedValueOfHTMLNotes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		path, field, key string
+		declared         []string
+	}{
+		"typed by path":                  {path: "goals/a.html", field: "state", key: "state"},
+		"typed by a declared type":       {path: "notes/a.html", field: "state", key: "state", declared: []string{`"type": "Goal"`}},
+		"typed by a matching type":       {path: "notes/a.html", field: "state", key: "state", declared: []string{`"type": "objective"`}},
+		"typed by both":                  {path: "goals/a.html", field: "state", key: "state", declared: []string{`"type": "Goal"`}},
+		"default key":                    {path: "goals/a.html", field: "nextStep", key: "next-step"},
+		"default key in the type's case": {path: "sprints/a.html", field: "nextStep", key: "next_step", declared: []string{`"type": "Sprint"`}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			note := func(value string) string {
+				return htmlNote(append(slices.Clone(tc.declared), `"`+tc.key+`": "`+value+`"`)...)
+			}
+			f := newEditBytesFixture(t, map[string]string{tc.path: note("newer")})
+			op := OntologyEditOp{
+				Kind: "setField", Path: tc.path, Field: tc.field, FieldValue: scalarValue("mine"),
+				Expected: &OntologyEditExpected{Field: scalarValue("older")},
+			}
+
+			refused := f.save(http.StatusConflict, op)
+			require.Len(t, refused.Conflicts, 1)
+			require.Equal(t, ontology.ConflictKindFieldChanged, refused.Conflicts[0].Kind)
+			require.Equal(t, "newer", refused.Conflicts[0].CurrentValue)
+			require.Equal(t, note("newer"), f.read(tc.path))
+
+			op.Expected.Field = &OntologyEditFieldValue{Kind: "unset"}
+			f.save(http.StatusConflict, op)
+			require.Equal(t, note("newer"), f.read(tc.path))
+
+			op.Expected.Field = scalarValue("newer")
+			f.save(http.StatusOK, op)
+			require.Equal(t, note("mine"), f.read(tc.path))
+		})
+	}
+}
+
+func TestPublicEditsKeepLineEndingsWhenAddingABlockID(t *testing.T) {
+	for name, tc := range map[string]struct{ before, after string }{
+		"item with lines under it": {"- Sweep #task\n  the floor\n- Dust\n", "- Sweep #task ^sweep\n  the floor\n- Dust\n"},
+		"item with a child":        {"- Sweep #task\n  - Broom\n", "- Sweep #task ^sweep\n  - Broom\n"},
+		"trailing spaces":          {"- Sweep #task  \n  the floor\n", "- Sweep #task ^sweep  \n  the floor\n"},
+		"single line":              {"- Sweep #task\n- Dust\n", "- Sweep #task ^sweep\n- Dust\n"},
+		"end of the file":          {"- Sweep #task", "- Sweep #task ^sweep"},
+	} {
+		for ending, eol := range map[string]string{"LF": "\n", "CRLF": "\r\n"} {
+			t.Run(name+" "+ending, func(t *testing.T) {
+				const path = "chores/a.md"
+				source := func(items string) string {
+					return strings.ReplaceAll("---\ntype: Chore\n---\n# Chores\n\n"+items, "\n", eol)
+				}
+				before := source(tc.before)
+				f := newEditBytesFixture(t, map[string]string{path: before})
+				snapshot, err := ontology.BuildDocumentSnapshot(path, before, time.Time{})
+				require.NoError(t, err)
+				f.save(http.StatusOK, OntologyEditOp{
+					Kind: "ensureBlockID", Path: path, NodeID: snapshot.SourceSpans[1].ID, BlockID: "sweep",
+					Expected: &OntologyEditExpected{SourceHash: snapshot.ContentFingerprint, SourceContent: before},
+				})
+				require.Equal(t, source(tc.after), f.read(path))
+			})
+		}
+	}
+}
+
+// The last operation on a field wins, also when it asks for the value on disk.
+func TestPublicEditsApplyOperationsOnOneFieldInOrder(t *testing.T) {
+	list := func(item string) *OntologyEditFieldValue {
+		return &OntologyEditFieldValue{Kind: "list", Items: []string{item}}
+	}
+	unset := &OntologyEditFieldValue{Kind: "unset"}
+	for _, target := range []struct{ kind, path, field string }{
+		{"setRootMetadataList", "goals/a.html", "tags"},
+		{"setField", "goals/a.html", "labels"},
+		{"setField", "goals/a.md", "labels"},
+	} {
+		note := func(item string) string {
+			switch html := strings.HasSuffix(target.path, ".html"); {
+			case html && item == "":
+				return htmlNote(`"state": "open"`)
+			case html:
+				return htmlNote(`"state": "open"`, `"`+target.field+"\": [\n    \""+item+"\"\n  ]")
+			case item == "":
+				return "---\nstate: open\n---\n# Goal\n"
+			default:
+				return "---\nstate: open\n" + target.field + ": [" + item + "]\n---\n# Goal\n"
+			}
+		}
+		for name, tc := range map[string]struct {
+			before        string
+			first, second *OntologyEditFieldValue
+			after         string
+		}{
+			"set then unset a new list":  {"", list("one"), unset, ""},
+			"set then unset an old list": {"zero", list("one"), unset, ""},
+			"unset then set":             {"zero", unset, list("one"), "one"},
+			"set twice":                  {"", list("one"), list("two"), "two"},
+			"set then restore":           {"zero", list("one"), list("zero"), "zero"},
+			"unset then restore":         {"zero", unset, list("zero"), "zero"},
+		} {
+			t.Run(target.path+" "+target.field+" "+name, func(t *testing.T) {
+				f := newEditBytesFixture(t, map[string]string{target.path: note(tc.before)})
+				f.save(http.StatusOK,
+					OntologyEditOp{ID: "first", Kind: target.kind, Path: target.path, Field: target.field, FieldValue: tc.first},
+					OntologyEditOp{ID: "second", Kind: target.kind, Path: target.path, Field: target.field, FieldValue: tc.second},
+				)
+				require.Equal(t, note(tc.after), f.read(target.path))
+			})
+		}
+	}
+}
