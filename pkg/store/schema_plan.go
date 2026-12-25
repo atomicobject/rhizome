@@ -9,9 +9,9 @@ import (
 
 const (
 	intelBaselineVersion          = 56
-	currentSchemaVersion          = 86
+	currentSchemaVersion          = 87
 	intelVecTablePrefix           = "intel_embeddings_vec_d"
-	currentIntelSchemaFingerprint = "intel-schema-v86-2026-12-23-ontology-published-schema"
+	currentIntelSchemaFingerprint = "intel-schema-v87-2026-12-25-index-storage"
 )
 
 // forwardSchemaMigrations contains only migrations added after the consolidated
@@ -92,6 +92,7 @@ var forwardSchemaMigrations = []domains.TxStep{
 	migrateIntelVecOwnerPartitions,                // v83 -> v84
 	migrateOntologyReadinessCheckpointSchema,      // v84 -> v85
 	createOntologyPublishedSchemaTable,            // v85 -> v86
+	migrateCompactIndexStorage,                    // v86 -> v87
 }
 
 func (s *Store) ensureSchemaVersion(ctx context.Context, target int) error {

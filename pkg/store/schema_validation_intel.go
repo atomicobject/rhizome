@@ -109,6 +109,12 @@ func (s *Store) validateIntelSchemaTx(ctx context.Context, tx *sql.Tx) error {
 	} else if !intact {
 		return intelSchemaDrift("unexpected columns in intel_embedding_cache")
 	}
+	// The domain reset moves its paid vectors into intel_embedding_cache.
+	if legacy, err := tableExistsQuery(ctx, tx, legacyEmbeddingCacheTable); err != nil {
+		return fmt.Errorf("validate table %s: %w", legacyEmbeddingCacheTable, err)
+	} else if legacy {
+		return intelSchemaDrift("interim table %s", legacyEmbeddingCacheTable)
+	}
 	if err := validateIntelVecOwnerPartitionsTx(ctx, tx); err != nil {
 		return err
 	}
@@ -135,13 +141,11 @@ func (s *Store) validateIntelSchemaTx(ctx context.Context, tx *sql.Tx) error {
 		"idx_note_property_values_note",
 		"idx_note_tags_tag",
 		"idx_note_search_terms_lookup",
-		"idx_note_search_terms_note",
 		"idx_note_metadata_state_loaded",
 		"idx_note_projection_state_status",
 		"idx_note_fragment_targets_note",
 		"idx_note_fragment_targets_lookup",
 		"idx_note_projection_diagnostics_operation",
-		"idx_note_search_regions_kind",
 		"idx_note_link_inputs_lookup",
 		"idx_doc_links_dst_path",
 		"idx_doc_links_src_path",
@@ -170,8 +174,6 @@ func (s *Store) validateIntelSchemaTx(ctx context.Context, tx *sql.Tx) error {
 		"idx_intel_go_package_files_directory",
 		"idx_intel_go_derived_relationship_target",
 		"idx_intel_go_derived_relationship_source",
-		"idx_ontology_note_assessments_resolved",
-		"idx_ontology_note_state_schema",
 		"idx_ontology_note_types_type",
 		"idx_ontology_edges_src",
 		"idx_ontology_edges_dst",

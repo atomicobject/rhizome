@@ -96,7 +96,7 @@ func TestOntologyNoteTypeCounts_CountsAndUsesIndexes(t *testing.T) {
 	require.NoError(t, rows.Err())
 	plan := strings.Join(details, "\n")
 	require.Contains(t, plan, "idx_ontology_note_types_type")
-	require.Contains(t, plan, "SEARCH a USING PRIMARY KEY")
+	require.Contains(t, plan, "SEARCH a USING INDEX sqlite_autoindex_ontology_note_assessments_1")
 	require.NotContains(t, plan, "SCAN t")
 	require.NotContains(t, plan, "SCAN a")
 }

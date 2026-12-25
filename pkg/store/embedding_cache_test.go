@@ -5,8 +5,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
@@ -208,14 +211,31 @@ func TestDomainResetKeepsVectorsOnlyTheVectorTablesHold(t *testing.T) {
 // Earlier builds of this branch named the v78 cache ontology_embedding_cache,
 // one with an extra NOT NULL last_used_at column that makes every upsert fail.
 // Opening such a database moves its rows into intel_embedding_cache and
-// backfills stored vectors without resetting Intel, and the repaired database
-// opens cleanly again.
+// backfills stored vectors, and the repaired database opens cleanly again. An
+// older or half-migrated one goes through a domain reset, which must keep them too.
 func TestEmbeddingCacheRepairsInterimV78Table(t *testing.T) {
 	t.Parallel()
+	for name, test := range map[string]struct {
+		version int
+		dirty   bool
+	}{
+		"current": {version: currentSchemaVersion},
+		"v86":     {version: 86},
+		"v80":     {version: 80}, // The seeded rows need columns that v80 added.
+		"dirty":   {version: 86, dirty: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			testEmbeddingCacheRepairsInterimTable(t, test.version, test.dirty)
+		})
+	}
+}
 
+func testEmbeddingCacheRepairsInterimTable(t *testing.T, version int, dirty bool) {
+	t.Helper()
 	ctx := context.Background()
-	path := currentSchemaTestDBPath(t, "ontology-embedding-cache-interim.db")
-	store, err := Open(path)
+	path := filepath.Join(t.TempDir(), "interim.db")
+	store, err := openWithOptionsAtSchemaVersion(path, OpenOptions{}, version)
 	require.NoError(t, err)
 	seedOntologyNodeSemanticRows(t, store) // state: test/deterministic, "chunk-hash", vector {1, 0, 0}
 	for _, stmt := range []string{
@@ -235,6 +255,10 @@ func TestEmbeddingCacheRepairsInterimV78Table(t *testing.T) {
 		_, err = store.db.ExecContext(ctx, stmt)
 		require.NoError(t, err)
 	}
+	if dirty {
+		_, err = store.db.ExecContext(ctx, `UPDATE rzm_migration_state SET dirty = 1`)
+		require.NoError(t, err)
+	}
 	require.NoError(t, store.Close())
 
 	for range 2 {
@@ -252,6 +276,61 @@ func TestEmbeddingCacheRepairsInterimV78Table(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, legacy, "the interim table is dropped")
 		require.NoError(t, store.Close())
+	}
+}
+
+// A damaged index opens, and a reset on the way keeps every vector it can read.
+func TestOpenDamagedSchemaKeepsPaidVectors(t *testing.T) {
+	t.Parallel()
+	const interim = `CREATE TABLE ontology_embedding_cache (provider, model, dimensions, text_hash, vector);
+		INSERT INTO ontology_embedding_cache VALUES ('test', 'deterministic', 3, 'interim', X'0000803F0000000000000000'), ('test', 'deterministic', 1, 'text', 'abcd'), (X'74', 'deterministic', 3, 'blob', X'0000803F0000000000000000');`
+	for name, test := range map[string]struct {
+		damage string
+		want   []string
+	}{
+		"both caches":          {interim, []string{"cached", "chunk-hash", "note-hash", "interim"}},
+		"interim, dirty":       {interim + `UPDATE rzm_migration_state SET dirty = 1`, []string{"cached", "chunk-hash", "note-hash", "interim"}},
+		"interim, incomplete":  {interim + `DROP TABLE ontology_node_embedding_state`, []string{"cached", "note-hash", "interim"}},
+		"no cache, incomplete": {`DROP TABLE intel_embedding_cache; DROP TABLE ontology_published_schema`, []string{"chunk-hash", "note-hash"}},
+		"cache is a view":      {`DROP TABLE intel_embedding_cache; CREATE VIEW intel_embedding_cache AS SELECT 1 AS provider`, []string{"chunk-hash", "note-hash"}},
+		"orphaned region": {`PRAGMA foreign_keys = OFF;
+			INSERT INTO note_search_regions(note_id, ordinal, origin, region_kind, region_text, media_type, range_present, start_byte, end_byte)
+			VALUES (999, 0, 'authored', 'visible', 'text', 'text/plain', 0, 0, 0)`, []string{"cached", "chunk-hash", "note-hash"}},
+		"assessments are a view": {`DROP TABLE ontology_note_assessments; CREATE VIEW ontology_note_assessments AS SELECT 1 AS note_path`, []string{"cached", "chunk-hash", "note-hash"}},
+		"staging table exists":   {`CREATE TABLE note_search_regions_v86 (x)`, []string{"cached", "chunk-hash", "note-hash"}},
+		"a view of assessments":  {`CREATE VIEW extra AS SELECT note_path FROM ontology_note_assessments`, []string{"cached", "chunk-hash", "note-hash"}},
+	} {
+		for _, version := range []int{86, currentSchemaVersion} {
+			t.Run(fmt.Sprintf("%s, v%d", name, version), func(t *testing.T) {
+				t.Parallel()
+				ctx := t.Context()
+				path := filepath.Join(t.TempDir(), "damaged.db")
+				store, err := openWithOptionsAtSchemaVersion(path, OpenOptions{}, version)
+				require.NoError(t, err)
+				seedOntologyNodeSemanticRows(t, store)
+				seedPlainNoteSectionVector(t, store, "note-hash", embeddings.Embedding{0, 0, 1})
+				require.NoError(t, store.BackfillNoteEmbeddingCache(ctx, true))
+				require.NoError(t, store.UpsertEmbeddingCache(ctx, []EmbeddingCacheEntry{{Provider: "test", Model: "deterministic", TextHash: "cached", Vector: embeddings.Embedding{0, 1, 0}}}))
+				conn, err := store.db.Conn(ctx)
+				require.NoError(t, err)
+				_, err = conn.ExecContext(ctx, test.damage)
+				require.NoError(t, err)
+				require.NoError(t, conn.Close())
+				require.NoError(t, store.Close())
+
+				// A published vector counts too, since an index that is not reset keeps it.
+				for range 2 {
+					store, err = Open(path)
+					require.NoError(t, err)
+					var hashes string
+					require.NoError(t, store.db.QueryRowContext(ctx, `SELECT group_concat(hash) FROM (
+						SELECT text_hash AS hash FROM intel_embedding_cache
+						UNION SELECT c.content_hash FROM intel_chunks c JOIN intel_embeddings e USING (chunk_id))`).Scan(&hashes))
+					require.Subset(t, strings.Split(hashes, ","), test.want)
+					require.NoError(t, store.Close())
+				}
+			})
+		}
 	}
 }
 

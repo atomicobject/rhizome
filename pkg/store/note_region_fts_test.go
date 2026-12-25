@@ -114,7 +114,7 @@ func TestNoteRegionFTSLookupSeeksItemRanges(t *testing.T) {
 		}
 		plan := explainQueryPlan(t, store, noteRegionFTSLookupSQL(count), args)
 		t.Log(plan)
-		require.Contains(t, plan, "idx_intel_fts_rowid_item")
+		require.Contains(t, plan, "SEARCH intel_fts_rowid USING PRIMARY KEY")
 		require.Contains(t, plan, "item_type=? AND item_id>? AND item_id<?")
 		require.NotContains(t, plan, "SCAN intel_fts")
 		require.NotContains(t, plan, "VIRTUAL TABLE")

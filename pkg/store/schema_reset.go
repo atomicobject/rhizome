@@ -11,9 +11,9 @@ import (
 // ResetDomain drops and recreates the code-index domain tables (code anchors + intel + doc_links).
 // It does NOT drop semantic embeddings tables (`emb_*`) nor code embeddings tables (`code_*`),
 // and it keeps intel_embedding_cache, first adding the published vectors it lacks,
-// so paid vectors are not re-requested. A malformed cache is replaced.
+// and the rows of an interim ontology_embedding_cache, so paid vectors are not
+// re-requested. A malformed cache is replaced.
 // It clears code item rows, whose integer anchor keys the rebuilt anchors reuse.
-// An interim ontology_embedding_cache is dropped; the repair before any reset moves its rows.
 func (s *Store) ResetDomain(ctx context.Context) error {
 	ctx = indexingperf.WithOp(ctx, "intel.reset_domain")
 	return s.withWrite(ctx, func(ctx context.Context, db *sql.DB) error {
