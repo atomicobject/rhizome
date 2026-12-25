@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/atomicobject/rhizome/pkg/fileio"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
@@ -76,63 +77,107 @@ func buildTransitionPlanWithFilesystem(ctx context.Context, input TransitionInpu
 	}
 	candidates := input.Snapshot.Candidates()
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].Path.String() < candidates[j].Path.String() })
-	result := TransitionPlan{sources: map[paths.NotePath]noteformat.AuthoredSource{}}
-	seen := map[string]struct{}{}
-	links := paths.NewSymlinkCache()
-	for _, c := range candidates {
+	transitions, reads, rejected := decideTransitions(ctx, input, candidates)
+	result := TransitionPlan{transitions: transitions, sources: map[paths.NotePath]noteformat.AuthoredSource{}}
+	if err := fileio.Each(len(reads), func(i int) error {
 		if err := ctx.Err(); err != nil {
-			return TransitionPlan{}, err
+			return err
 		}
-		path, err := cleanNotePath(c.Path)
-		if err != nil {
-			return TransitionPlan{}, err
+		read := &reads[i]
+		state, source, readable, err := noteState(filesystem, input.VaultPaths, read.candidate, read.path, read.descriptor, input.ObservedAt)
+		if err == nil {
+			err = validateState(state, read.descriptor)
 		}
-		if _, duplicate := seen[path.String()]; duplicate {
-			return TransitionPlan{}, fmt.Errorf("ownership transition candidate repeats path %q", path)
+		read.state, read.err = &state, err
+		if read.projectable && readable {
+			read.source = &source
 		}
-		seen[path.String()] = struct{}{}
-		target, err := transitionTarget(c.Owner)
-		if err != nil {
-			return TransitionPlan{}, err
+		return nil
+	}); err != nil {
+		return TransitionPlan{}, err
+	}
+	// Every read came before the rejected candidate, so a failed read is reported
+	// first, and the first path in order wins.
+	for _, read := range reads {
+		if read.err != nil {
+			return TransitionPlan{}, read.err
 		}
-		previous, err := transitionTarget(c.PreviousOwner)
-		if err != nil {
-			return TransitionPlan{}, err
+		result.transitions[read.transition].Note = read.state
+		if read.source != nil {
+			result.sources[read.path] = *read.source
 		}
-		if target != semdb.OwnershipTargetNote {
-			if (target == semdb.OwnershipTargetCode && previous == semdb.OwnershipTargetNote) || (target == semdb.OwnershipTargetUnowned && previous != semdb.OwnershipTargetUnowned) {
-				result.transitions = append(result.transitions, semdb.OwnershipTransition{Path: path.String(), Target: target})
-			}
-			continue
-		}
-		descriptor, projectable, err := descriptorFor(input.Runtime, c, path)
-		if err != nil {
-			return TransitionPlan{}, err
-		}
-		// Most candidates stop here. stableRead resolves the ones it reads afresh.
-		if err := verifyPath(input.VaultPaths, c.AbsPath, path, links); err != nil {
-			return TransitionPlan{}, err
-		}
-		affected := affected(input.AffectedPaths, path)
-		if projectable && previous != semdb.OwnershipTargetCode && !affected {
-			continue
-		}
-		state, source, readable, err := noteState(filesystem, input.VaultPaths, c, path, descriptor, input.ObservedAt)
-		if err != nil {
-			return TransitionPlan{}, err
-		}
-		if err := validateState(state, descriptor); err != nil {
-			return TransitionPlan{}, err
-		}
-		result.transitions = append(result.transitions, semdb.OwnershipTransition{Path: path.String(), Target: semdb.OwnershipTargetNote, Note: &state})
-		if projectable && readable {
-			result.sources[path] = source
-		}
+	}
+	if rejected != nil {
+		return TransitionPlan{}, rejected
 	}
 	if len(result.sources) == 0 {
 		result.sources = nil
 	}
 	return result, nil
+}
+
+// noteRead is one note source to read and the transition that waits for it.
+type noteRead struct {
+	candidate   Candidate
+	path        paths.NotePath
+	descriptor  noteformat.Descriptor
+	projectable bool
+	transition  int
+
+	state  *semdb.NoteSourceState
+	source *noteformat.AuthoredSource
+	err    error
+}
+
+// decideTransitions settles what each candidate needs without reading a note. A
+// rejected candidate ends it, with the transitions and reads decided before.
+func decideTransitions(ctx context.Context, input TransitionInput, candidates []Candidate) ([]semdb.OwnershipTransition, []noteRead, error) {
+	var transitions []semdb.OwnershipTransition
+	var reads []noteRead
+	seen := map[string]struct{}{}
+	links := paths.NewSymlinkCache()
+	for _, c := range candidates {
+		if err := ctx.Err(); err != nil {
+			return transitions, reads, err
+		}
+		path, err := cleanNotePath(c.Path)
+		if err != nil {
+			return transitions, reads, err
+		}
+		if _, duplicate := seen[path.String()]; duplicate {
+			return transitions, reads, fmt.Errorf("ownership transition candidate repeats path %q", path)
+		}
+		seen[path.String()] = struct{}{}
+		target, err := transitionTarget(c.Owner)
+		if err != nil {
+			return transitions, reads, err
+		}
+		previous, err := transitionTarget(c.PreviousOwner)
+		if err != nil {
+			return transitions, reads, err
+		}
+		if target != semdb.OwnershipTargetNote {
+			if (target == semdb.OwnershipTargetCode && previous == semdb.OwnershipTargetNote) || (target == semdb.OwnershipTargetUnowned && previous != semdb.OwnershipTargetUnowned) {
+				transitions = append(transitions, semdb.OwnershipTransition{Path: path.String(), Target: target})
+			}
+			continue
+		}
+		descriptor, projectable, err := descriptorFor(input.Runtime, c, path)
+		if err != nil {
+			return transitions, reads, err
+		}
+		// Most candidates stop here. stableRead resolves the ones it reads afresh.
+		if err := verifyPath(input.VaultPaths, c.AbsPath, path, links); err != nil {
+			return transitions, reads, err
+		}
+		affected := affected(input.AffectedPaths, path)
+		if projectable && previous != semdb.OwnershipTargetCode && !affected {
+			continue
+		}
+		reads = append(reads, noteRead{candidate: c, path: path, descriptor: descriptor, projectable: projectable, transition: len(transitions)})
+		transitions = append(transitions, semdb.OwnershipTransition{Path: path.String(), Target: semdb.OwnershipTargetNote})
+	}
+	return transitions, reads, nil
 }
 
 func affected(paths map[string]struct{}, path paths.NotePath) bool {
