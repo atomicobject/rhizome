@@ -26,14 +26,31 @@ func (s *Schema) MembershipUnknown(typeName string, source MalformedSource) bool
 		return false
 	}
 	if EffectiveTypeRole(noteType) == TypeRoleNote {
-		return noteType.membershipUnknown(source)
+		return s.noteMembershipUnknown(noteType, source)
 	}
 	if noteType.SourceShape != "" {
 		// @source selects by path alone, so only an unread record file hides these records.
 		return noteType.Record != nil && source.Fatal && slices.ContainsFunc(noteType.SourceMatchers, source.couldMatch)
 	}
 	for name, host := range s.Types {
-		if host != nil && EffectiveTypeRole(host) == TypeRoleNote && host.membershipUnknown(source) && s.contains(name, typeName, map[string]bool{}) {
+		if host != nil && EffectiveTypeRole(host) == TypeRoleNote && s.noteMembershipUnknown(host, source) && s.contains(name, typeName, map[string]bool{}) {
+			return true
+		}
+	}
+	return false
+}
+
+// noteMembershipUnknown adds to membershipUnknown that a default type holds a
+// note only while no other type claims it.
+func (s *Schema) noteMembershipUnknown(noteType *NoteType, source MalformedSource) bool {
+	if noteType.membershipUnknown(source) {
+		return true
+	}
+	if !noteType.Default || source.TypeName != noteType.Name {
+		return false
+	}
+	for _, other := range s.Types {
+		if other != nil && other != noteType && EffectiveTypeRole(other) == TypeRoleNote && other.membershipUnknown(source) {
 			return true
 		}
 	}

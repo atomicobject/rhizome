@@ -128,6 +128,10 @@ func TestMalformedSourceMembershipFollowsTheSchema(t *testing.T) {
 		{"admitted default type", `type Doc @node(default:true) @admit(matches:["tag:pub"]) { rank: Int @field }`, `doc{path}`, map[string]string{"a/Bad.md": broken}, true},
 		{"counts of an admitted default type", `type Doc @node(default:true) @admit(matches:["tag:pub"]) { size: Int @field(sourceKind: INLINE) }`, `groupCounts(type:"Doc",by:[{field:"size"}]){total}`, map[string]string{"a/Bad.md": broken}, true},
 		{"plain default type", `type Doc @node(default:true) { rank: Int @field }`, `doc{path}`, map[string]string{"a/Bad.md": broken}, false},
+		{"default type another type could have claimed", `type Doc @node(default:true) { rank: Int @field }
+type Task @node(matches:["tag:task"]) { rank: Int @field }`, `doc{path}`, map[string]string{"a/Bad.md": broken}, true},
+		{"default type no other path allows", `type Doc @node(default:true) { rank: Int @field }
+type Task @node(paths:["tasks/*.md"]) { rank: Int @field }`, `doc{path}`, map[string]string{"a/Bad.md": broken}, false},
 		{"sections lost by falling back to another host", `type A @node(matches:["tag:a"]) { log: E @contains(level: H2, heading: "Log") }
 type B @node(paths:["b/*.md"]) { other: E @contains(level: H2, heading: "Other") }
 type E implements Section @node(locator: EMBEDDED) { note: String @field(sourceKind: INLINE) }`, `e{title}`, map[string]string{"b/Bad.md": broken + "## Log\nnote:: x\n"}, true},
