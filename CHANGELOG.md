@@ -8,6 +8,7 @@
 - `rzm agent list-properties --match`, and `listProperties` and `listTags` in agent code, return an empty list when the match selects no notes. Before, they reported on every note in the vault.
 - `rzm agent list-tags` lists an indexed vault's tags. It had always returned an empty list.
 - A module action that reports problems and fails, such as `rzm kb check`, now shows its findings on the command line, to agents, and to custom views. Before, it showed only `exit status 1`. The command still exits 1.
+- `rzm agentic-engineering status` lists only what needs you once your current user is set. It never recognized the configured Person, so it listed everyone's decisions and owed checks. When the current user does not resolve to a Person, `status` says why and lists everything, and the Delivery page no longer filters by it. `rzm agent current-user show` help now says it does not look the Person up.
 
 ## [v0.62.0] - 2026-12-24
 
