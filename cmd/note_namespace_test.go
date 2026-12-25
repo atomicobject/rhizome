@@ -59,6 +59,23 @@ func TestNoteNamespaceCommandsPublishAndReportRequiredLinks(t *testing.T) {
 	}
 }
 
+func TestNoteNamespaceCommandsUseTheCurrentFoldersVault(t *testing.T) {
+	for _, command := range []string{"rename", "move"} {
+		t.Run(command, func(t *testing.T) {
+			vault := setupNamespaceCommandVault(t, map[string]string{
+				"a/Old.md": "# Old\n", "a/B.md": "[x](Old.md)", ".rhizome/config.yml": "notes: {}\n",
+			})
+			t.Chdir(filepath.Join(vault.path, "a"))
+			vault.env.WorkingDir = filepath.Join(vault.path, "a")
+			_, stderr, err := runRootCLI(t, vaultconfig.WithEnv(context.Background(), vault.env), []string{"note", command, "a/Old.md", "a/New Name.md"})
+			require.NoError(t, err, stderr)
+			got, err := os.ReadFile(filepath.Join(vault.path, "a", "B.md"))
+			require.NoError(t, err)
+			require.Equal(t, "[x](New%20Name.md)", string(got))
+		})
+	}
+}
+
 func TestNoteNamespaceCommandsDoNotReportRejectedPublication(t *testing.T) {
 	for _, command := range []string{"rename", "move"} {
 		t.Run(command, func(t *testing.T) {

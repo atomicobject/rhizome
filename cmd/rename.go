@@ -19,11 +19,11 @@ func (commandOptions *noteInvocationOptions) makeRenameCmd() *cobra.Command {
 		Short: "Rename a file (note or attachment) and update backlinks, preserving history in git vaults",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			vault := repoconfig.Vault{Env: commandEnvFromContext(cmd.Context()).Config, Name: commandOptions.vaultName}
-			vaultPath, err := vault.Path()
+			definition, err := commandOptions.vaultDefOrDefaultContext(cmd.Context())
 			if err != nil {
 				return err
 			}
+			vaultPath := definition.BasePath()
 
 			indexer, err := newNoteMetadataIndexer()
 			if err != nil {
@@ -37,10 +37,6 @@ func (commandOptions *noteInvocationOptions) makeRenameCmd() *cobra.Command {
 				Overwrite:       commandOptions.renameOverwrite,
 				UpdateBacklinks: !commandOptions.renameNoBacklinks,
 			}
-			definition, err := vault.Definition()
-			if err != nil {
-				return err
-			}
 			params.PostApplyRefresher = validationproduct.ValidationProjectionPostApplyRefresher{
 				VaultPath: vaultPath, VaultDef: definition, NoteMetadata: indexer, NoteReader: &obsidian.Note{},
 			}
@@ -52,7 +48,7 @@ func (commandOptions *noteInvocationOptions) makeRenameCmd() *cobra.Command {
 				}
 			}
 
-			result, actionErr := actions.RenameNote(&vault, params)
+			result, actionErr := actions.RenameNote(&fixedVaultDefinition{def: definition}, params)
 			_, outputErr := fmt.Fprint(cmd.OutOrStdout(), renderRenameResultText(result))
 			return errors.Join(actionErr, outputErr)
 		},
@@ -78,7 +74,7 @@ func renderRenameResultText(result actions.RenameResult) string {
 }
 
 func (commandOptions *noteInvocationOptions) registerRenameCommands(renameCmd, noteCmd *cobra.Command) {
-	renameCmd.Flags().StringVarP(&commandOptions.vaultName, "vault", "v", "", "vault name (not required if default is set)")
+	renameCmd.Flags().StringVarP(&commandOptions.vaultName, "vault", "v", "", "vault name (defaults to the vault that contains the current folder)")
 	renameCmd.Flags().BoolVar(&commandOptions.renameOverwrite, "overwrite", false, "overwrite target if it exists")
 	renameCmd.Flags().BoolVar(&commandOptions.renameNoBacklinks, "no-backlinks", false, "skip rewriting backlinks to the renamed file")
 	noteCmd.AddCommand(renameCmd)

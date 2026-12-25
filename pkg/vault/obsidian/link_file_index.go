@@ -31,6 +31,28 @@ func NewVaultFileIndex(files []string) *VaultFileIndex {
 	return index
 }
 
+// WithRenames returns the index as it reads once the vault has renamed files,
+// given as source to target. A target replaces the file that was there.
+func (x *VaultFileIndex) WithRenames(renames map[string]string) *VaultFileIndex {
+	gone := make(map[string]bool, 2*len(renames))
+	var files []string
+	for source, target := range renames {
+		gone[NormalizeForComparison(source)], gone[NormalizeForComparison(target)] = true, true
+		if !strings.HasPrefix(target, ".") && !strings.Contains(target, "/.") {
+			files = append(files, target)
+		}
+	}
+	for _, names := range x.byName {
+		for _, file := range names {
+			if !gone[NormalizeForComparison(file)] {
+				files = append(files, file)
+			}
+		}
+	}
+	sort.Strings(files)
+	return NewVaultFileIndex(files)
+}
+
 // BuildVaultFileIndex walks the vault root the way Obsidian loads a vault.
 // ponytail: skips only dot-folders and node_modules; a repository vault with
 // huge vendored trees pays one walk per run, so callers build it lazily.

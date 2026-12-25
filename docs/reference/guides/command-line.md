@@ -233,6 +233,14 @@ An action is an operation a module declares in `actions/<name>.yaml`, with typed
 
 Module scripts that compute which sources indexing needs append them with `rzm config add-note-includes <pattern>...`. It edits the `.rhizome/config.yml` found from the working directory under Rhizome's configuration lock, skips patterns already listed, starts an absent list with `**/*.md`, refreshes the managed guidance block, and prints `{"added": [...]}`. It is hidden from `rzm --help` because people edit `notes.includes` directly.
 
+## Move and rename notes
+
+`rzm note move <source> <target>` and `rzm note rename <source> <target>` keep links on the notes they reached. They update links to the moved note and the moved note's own relative links. `rzm note move --to-folder <folder> <sources...>` moves several notes at once.
+
+Both commands use the vault that contains the current folder. Pass `--vault <name>` for another one.
+
+A move stops before it changes anything when a link would no longer reach its note. This happens when two notes would share a name, or when the new name has a character the link cannot hold. The message lists each link. Choose another name or folder, or edit those links first. To move without updating any link, pass `--update-backlinks=false` to `move` or `--no-backlinks` to `rename`.
+
 ## Rename a heading
 
 `rzm note rename-heading <path> "<old heading>" "<new heading>"` prints the planned change as JSON and writes nothing. Add `--apply` to rename the heading and update the links to it:

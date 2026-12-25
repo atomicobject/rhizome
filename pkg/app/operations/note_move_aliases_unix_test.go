@@ -5,6 +5,7 @@ package operations_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	actions "github.com/atomicobject/rhizome/pkg/app/operations"
@@ -29,7 +30,7 @@ func TestRenameAndMoveNotesAuthoredParentAliasReferences(t *testing.T) {
 				ref := seedMoveEndpoint(t, root, "Ref.md", body+"[[Source]]\n")
 				code := seedMoveEndpoint(t, root, "refs.go", "package fixture\n// "+body)
 				config := coderefs.NewConfig(true, []string{"*.go"}, nil)
-				wantUpdates := 5
+				wantUpdates := 6
 				if duplicate {
 					wantUpdates = 4
 				}
@@ -49,11 +50,12 @@ func TestRenameAndMoveNotesAuthoredParentAliasReferences(t *testing.T) {
 					require.Equal(t, 4, result.CodeRefUpdates)
 				}
 				want := "[[Moved]] [[Moved]] [[docs/Source]] [canonical](Moved.md) [authored](Moved.md)\n"
-				bare := "[[Moved]]\n"
-				if duplicate {
-					bare = "[[Source]]\n"
+				wantRef := want + "[[Source]]\n"
+				if !duplicate {
+					// [[docs/Source]] had a stale folder and opened the only Source.
+					wantRef = strings.Replace(want, "docs/Source", "Moved", 1) + "[[Moved]]\n"
 				}
-				require.Equal(t, want+bare, readMoveEndpoint(t, ref))
+				require.Equal(t, wantRef, readMoveEndpoint(t, ref))
 				updatedCode := readMoveEndpoint(t, code)
 				require.Equal(t, "package fixture\n// "+want, updatedCode)
 				cachePaths := []string{"Moved.md"}
@@ -74,4 +76,17 @@ func TestRenameAndMoveNotesAuthoredParentAliasReferences(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestMoveNotesFollowsLinksThroughAFolderSymlink(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	seedMoveEndpoint(t, root, "notes/Old.md", "o")
+	require.NoError(t, os.Symlink(filepath.Join(root, "notes"), filepath.Join(root, "alias")))
+	ref := seedMoveEndpoint(t, root, "Ref.md", "[[alias/Old]] [x](alias/Old.md)")
+	_, err := actions.MoveNotes(namespaceVault{path: root}, nil, actions.MoveParams{
+		NoteMetadata: namespaceTestMetadata(t), PostApplyRefresher: namespaceTestRefresher(t, root), Moves: []actions.MoveRequest{{Source: "notes/Old.md", Target: "New.md"}}, UpdateBacklinks: true,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "[[New]] [x](New.md)", readMoveEndpoint(t, ref))
 }
