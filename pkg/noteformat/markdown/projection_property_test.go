@@ -21,7 +21,6 @@ func TestProjectAcceptsOrdinaryMarkdown(t *testing.T) {
 		"block id shared by item and section": "# A\n\n- a ^x\n- b\n\n^x\n",
 		"block id above a horizontal rule":    "Paragraph ^x\n---\n",
 		"blank frontmatter key":               "---\n' ': blank\n\"\": empty\ntitle: T\n---\n",
-		"fence marker inside frontmatter":     "---\ndesc: |\n  ```\n---\n- a\n  ```\n  # b\n  ```\n",
 	} {
 		t.Run(name, func(t *testing.T) { projectMarkdown(t, "n/a.md", content) })
 	}
@@ -32,7 +31,7 @@ func TestProjectAcceptsRandomMarkdownLines(t *testing.T) {
 		"# A", "## B", "### C ^x", "####### seven", "#tag", "#", "   # indented", "    # code", "# `open",
 		"- a", "- b ^x", "- c id:: ^x", "- id:: ^x", "- status:: open", "- [ ] t", "- [x] t ^y", "- [ ] id:: ^x", "- **id**:: ^x", "- ",
 		" - one", "  - n", "  - [ ] n ^x", "    - deep", "\t- tab id:: ^x", "1. o", "1) o id:: ^y", "- ```", "- # h", "- > # q",
-		"```", "  ```", "````", "~~~", "``` go", "\u00a0```", "```\u00a0", "```\r", "`", "``", "a ` b",
+		"- ^(a|b)$ id:: ^x", "- [ ] ^y b id:: ^x", "```", "  ```", "````", "~~~", "``` go", "\u00a0```", "```\u00a0", "```\r", "`", "``", "a ` b",
 		"^x", "id:: ^x", "key:: value", "text ^y", "text", "  text", "    text", "", "", "\r", "---", "...", "===", "> # q", "| a |", "[x]: y", "- [[L]] ^x", "é:: v\u0085",
 	}
 	runtime, err := builtin.NewRuntime()
@@ -47,6 +46,9 @@ func TestProjectAcceptsRandomMarkdownLines(t *testing.T) {
 			note[i] = lines[rng.Intn(len(lines))]
 		}
 		content := strings.Join(note, "\n")
+		if rng.Intn(4) == 0 {
+			content = "---\ntitle: |\n  " + lines[rng.Intn(len(lines))] + "\n' ': x\n---\n" + content
+		}
 		source, err := noteformat.NewAuthoredSource("n/a.md", descriptor, []byte(content), 1)
 		if err != nil {
 			t.Fatal(err)

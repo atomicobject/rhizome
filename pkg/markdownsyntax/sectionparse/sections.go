@@ -42,12 +42,12 @@ func Parse(notePath, content string) []*Node {
 
 	raw := make([]rawSection, 0)
 	active := make([]int, 0)
-	protected := markdownsyntax.CodeMask(content)
 	_, _, bodyStart, _ := markdownsyntax.FrontmatterSpan(content)
+	protected := markdownsyntax.CodeMask(content[bodyStart:])
 	for i, line := range lines {
 		trim := strings.TrimSpace(line)
 		leadingSpaces := CountLeadingSpaces(line)
-		if lineOffsets[i] < bodyStart || leadingSpaces > 3 || protected(lineOffsets[i]+leadingSpaces) {
+		if lineOffsets[i] < bodyStart || leadingSpaces > 3 || protected(lineOffsets[i]+leadingSpaces-bodyStart) {
 			continue
 		}
 		if len(active) > 0 {
@@ -211,10 +211,29 @@ func CountLeadingSpaces(s string) int {
 	return count
 }
 
-// ItemBlockID returns the block ID that a list item's first line gives the item,
-// or the malformed ID it tries to give.
+// CheckboxToken reads a leading `[ ]` or `[x]`. It returns whether the box is
+// checked and the token's length.
+func CheckboxToken(s string) (bool, int, bool) {
+	if len(s) < 3 || s[0] != '[' || s[2] != ']' {
+		return false, 0, false
+	}
+	switch s[1] {
+	case ' ':
+		return false, 3, true
+	case 'x', 'X':
+		return true, 3, true
+	default:
+		return false, 0, false
+	}
+}
+
+// ItemBlockID returns the block ID that a list item's text gives the item, or
+// the malformed ID it tries to give. The text starts after the list marker.
 func ItemBlockID(line string) (id, malformed string) {
 	line = strings.TrimSpace(line)
+	if _, end, ok := CheckboxToken(line); ok {
+		line = strings.TrimSpace(line[end:])
+	}
 	if candidate, malformed, ok := ProseBlockIDCandidate(line); ok {
 		if malformed {
 			return "", candidate

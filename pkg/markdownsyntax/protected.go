@@ -14,7 +14,7 @@ func CodeMask(content string) func(int) bool {
 }
 
 func ProtectedSpans(content string) []Span {
-	fences := fencedCodeSpans(content)
+	fences := FencedCodeSpans(content)
 	blocks := append([]Span(nil), fences...)
 	blocks = append(blocks, indentedCodeSpans(content)...)
 	blocks = MergeSpans(blocks)
@@ -130,7 +130,8 @@ func MergeSpans(spans []Span) []Span {
 	return out
 }
 
-func fencedCodeSpans(content string) []Span {
+// FencedCodeSpans returns each fenced code block, with its delimiter lines.
+func FencedCodeSpans(content string) []Span {
 	var spans []Span
 	openStart, fence := 0, ""
 	for lineStart := 0; lineStart < len(content); {

@@ -29,7 +29,7 @@ ignored:
 - Plain follow-up #note-item
 `, "\n")
 
-	items := ParseMarkdownListSourceSpans("notes/meeting.md", content, nil)
+	items := ParseMarkdownListSourceSpans("notes/meeting.md", content)
 	require.Len(t, items, 4)
 
 	first := items[0]
@@ -74,7 +74,7 @@ ignored:
 }
 
 func TestParseMarkdownListSourceSpans_IgnoresInlineCodeIdentifierBlockIDExamples(t *testing.T) {
-	items := ParseMarkdownListSourceSpans("notes/spec.md", "- Prefer a metadata bullet such as `- id:: ^SPEC-0023-US1`.\n", nil)
+	items := ParseMarkdownListSourceSpans("notes/spec.md", "- Prefer a metadata bullet such as `- id:: ^SPEC-0023-US1`.\n")
 	require.Len(t, items, 1)
 	require.Empty(t, items[0].BlockID)
 	require.Empty(t, items[0].MalformedBlockID)
@@ -93,7 +93,7 @@ func TestParseMarkdownListSourceSpans_KeepsTopLevelSiblingAfterNestedDetail(t *t
 - Results stay compact and support continuation when truncated.
 `, "\n")
 
-	items := ParseMarkdownListSourceSpans("docs/specs/product/search.md", content, nil)
+	items := ParseMarkdownListSourceSpans("docs/specs/product/search.md", content)
 	require.Len(t, items, 4)
 	require.Equal(t, "Mixed result handles", items[0].Title)
 	require.Empty(t, items[0].ParentID)
@@ -106,7 +106,7 @@ func TestParseMarkdownListSourceSpans_KeepsTopLevelSiblingAfterNestedDetail(t *t
 
 func TestParseStartsNewListAfterHeading(t *testing.T) {
 	content := "- one\n\n## Next\n  - two\n"
-	spans := ParseMarkdownListSourceSpans("note.md", content, nil)
+	spans := ParseMarkdownListSourceSpans("note.md", content)
 	require.Len(t, spans, 2)
 	require.Empty(t, spans[1].ParentID)
 	require.NoError(t, noteformat.ValidateStructureFacts(Parse("note.md", content), len(content)))
@@ -149,7 +149,9 @@ func TestParseGivesAnIdentifierFieldOneOwner(t *testing.T) {
 		// The heading and list parsers must agree on where each code fence ends.
 		"## Items\n\u00a0~~~\n- a id:: ^x\n":                        {"a id:: ^x"},
 		"## Items\n```\n```\u00a0\n- a id:: ^y\n```\n- b id:: ^x\n": {"b id:: ^x"},
-		"---\nd: |\n  ```\n---\n```\n## Items\n- a id:: ^x\n":       {"a id:: ^x"},
+		"---\nd: |\n  ~~~\n---\n~~~\n# code\n- a ^y\n~~~\n- b ^x\n": {"b ^x"},
+		// A checkbox is not part of the text that names the item.
+		"## Items\n- [ ] ^(a|b)$ id:: ^x\n": {"Items ^x"},
 	} {
 		var got []string
 		for _, owner := range Parse("note.md", content).Owners {
@@ -165,7 +167,7 @@ func TestParseGivesAnIdentifierFieldOneOwner(t *testing.T) {
 
 func TestParseKeepsFencedLinesInTheirListItem(t *testing.T) {
 	content := "- parent\n  ```sh\n  # comment\n  ```\n  after\n\n# Next\n"
-	items := ParseMarkdownListSourceSpans("note.md", content, nil)
+	items := ParseMarkdownListSourceSpans("note.md", content)
 	require.Len(t, items, 1)
 	require.Equal(t, strings.TrimSuffix(content, "# Next\n"), items[0].Content)
 }

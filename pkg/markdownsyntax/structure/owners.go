@@ -11,7 +11,7 @@ import (
 // Syntax candidates stay independent of ontology type and identity selection.
 func Parse(notePath, content string) *noteformat.StructureFacts {
 	spans := sectionSourceSpans(sectionparse.Parse(notePath, content))
-	spans = append(spans, ParseMarkdownListSourceSpans(notePath, content, spans)...)
+	spans = append(spans, ParseMarkdownListSourceSpans(notePath, content)...)
 	linkListSourceSpansToSections(spans)
 	sort.SliceStable(spans, func(i, j int) bool { return spans[i].Range.Start < spans[j].Range.Start })
 	facts := &noteformat.StructureFacts{Root: "$document"}

@@ -35,9 +35,10 @@ func parseListItemStart(line string, lineStart int) (rawMarkdownItem, bool) {
 	for contentStart < len(line) && (line[contentStart] == ' ' || line[contentStart] == '\t') {
 		contentStart++
 	}
+	blockID, malformed := sectionparse.ItemBlockID(line[contentStart:])
 	markerRange := ByteRange{Start: lineStart + pos, End: lineStart + contentStart}
 	var checkbox *CheckboxState
-	if checked, tokenEnd, ok := checkboxToken(line[contentStart:]); ok {
+	if checked, tokenEnd, ok := sectionparse.CheckboxToken(line[contentStart:]); ok {
 		tokenRange := ByteRange{Start: lineStart + contentStart, End: lineStart + contentStart + tokenEnd}
 		checkbox = &CheckboxState{Checked: checked, TokenRange: tokenRange}
 		contentStart += tokenEnd
@@ -52,7 +53,6 @@ func parseListItemStart(line string, lineStart int) (rawMarkdownItem, bool) {
 			return rawMarkdownItem{}, false
 		}
 	}
-	blockID, malformed := sectionparse.ItemBlockID(line[contentStart:])
 	return rawMarkdownItem{
 		parentIndex:  -1,
 		indent:       indent,
@@ -125,20 +125,6 @@ func listMarkerEnd(line string, pos int) (int, bool) {
 			return cursor + 1, true
 		}
 		return 0, false
-	}
-}
-
-func checkboxToken(s string) (bool, int, bool) {
-	if len(s) < 3 || s[0] != '[' || s[2] != ']' {
-		return false, 0, false
-	}
-	switch s[1] {
-	case ' ':
-		return false, 3, true
-	case 'x', 'X':
-		return true, 3, true
-	default:
-		return false, 0, false
 	}
 }
 

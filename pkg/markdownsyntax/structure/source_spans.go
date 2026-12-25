@@ -43,9 +43,7 @@ type SourceSpan struct {
 	Content          string
 }
 
-// ParseMarkdownListSourceSpans returns the note's list items. Every item ends
-// where one of sections starts, so an item always nests inside one section.
-func ParseMarkdownListSourceSpans(notePath, content string, sections []*SourceSpan) []*SourceSpan {
+func ParseMarkdownListSourceSpans(notePath, content string) []*SourceSpan {
 	lines := strings.Split(content, "\n")
 	lineOffsets := make([]int, len(lines)+1)
 	for i := 0; i < len(lines); i++ {
@@ -53,10 +51,6 @@ func ParseMarkdownListSourceSpans(notePath, content string, sections []*SourceSp
 	}
 
 	frontmatter := frontmatterRange(content)
-	sectionStarts := make(map[int]bool, len(sections))
-	for _, section := range sections {
-		sectionStarts[section.Range.Start] = true
-	}
 	raw := make([]rawMarkdownItem, 0)
 	var headings []int
 	fence := ""
@@ -65,18 +59,15 @@ func ParseMarkdownListSourceSpans(notePath, content string, sections []*SourceSp
 		if frontmatter.Valid(len(content)) && start < frontmatter.End {
 			continue
 		}
-		if sectionStarts[start] {
-			fence = "" // Stay in step with the section parser, which is outside code here.
-		}
-		if fence == "" && isTopLevelATXHeading(line) {
-			headings = append(headings, start)
-			continue
-		}
 		if nextFence, toggled := markdownsyntax.FenceDelimiter(line, fence); toggled {
 			fence = nextFence
 			continue
 		}
 		if fence != "" {
+			continue
+		}
+		if isTopLevelATXHeading(line) {
+			headings = append(headings, start)
 			continue
 		}
 		item, ok := parseListItemStart(line, start)
