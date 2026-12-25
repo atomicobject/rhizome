@@ -39,6 +39,8 @@ type Goal @node(paths: ["goals/*.html", "goals/*.md"], matches: ["type:Goal", "t
   done: Boolean @field
   parent: Goal @link
   type: String @field(source: "category")
+  nextstep: String @field
+  aliases: [String!] @field(source: "other-names")
 }
 
 type Sprint @node(paths: ["sprints/*.html"], label: "Sprint", propertyCase: SNAKE) {
@@ -280,12 +282,15 @@ func TestPublicEditsReplaceEarlierEditsOfOneField(t *testing.T) {
 		status int
 		after  string
 	}{
-		"an operation ID returns":           {[]edit{{"a", list("one"), nil}, {"b", unset, nil}, {"a", list("three"), nil}}, http.StatusOK, "three"},
-		"no operation IDs":                  {[]edit{{"", list("one"), nil}, {"", unset, nil}, {"", list("one"), nil}}, http.StatusOK, "one"},
-		"expects the earlier edit":          {[]edit{{"a", list("one"), nil}, {"b", list("two"), list("one")}}, http.StatusOK, "two"},
-		"each expects what it replaces":     {[]edit{{"a", list("one"), list("zero")}, {"b", list("two"), list("one")}}, http.StatusOK, "two"},
-		"the first expected value is stale": {[]edit{{"a", list("one"), list("old")}, {"b", list("two"), list("one")}}, http.StatusConflict, "zero"},
-		"the last expected value is stale":  {[]edit{{"a", list("one"), list("zero")}, {"b", list("two"), list("old")}}, http.StatusConflict, "zero"},
+		"an operation ID returns":                {[]edit{{"a", list("one"), nil}, {"b", unset, nil}, {"a", list("three"), nil}}, http.StatusOK, "three"},
+		"no operation IDs":                       {[]edit{{"", list("one"), nil}, {"", unset, nil}, {"", list("one"), nil}}, http.StatusOK, "one"},
+		"expects the earlier edit":               {[]edit{{"a", list("one"), nil}, {"b", list("two"), list("one")}}, http.StatusOK, "two"},
+		"each expects what it replaces":          {[]edit{{"a", list("one"), list("zero")}, {"b", list("two"), list("one")}}, http.StatusOK, "two"},
+		"the first expected value is stale":      {[]edit{{"a", list("one"), list("old")}, {"b", list("two"), list("one")}}, http.StatusConflict, "zero"},
+		"only the first expected value is stale": {[]edit{{"a", list("one"), list("old")}, {"b", list("two"), list("zero")}}, http.StatusConflict, "zero"},
+		"both expect the value on disk":          {[]edit{{"a", list("one"), list("zero")}, {"b", list("two"), list("zero")}}, http.StatusOK, "two"},
+		"a stale restore":                        {[]edit{{"a", list("one"), list("zero")}, {"b", list("zero"), list("old")}}, http.StatusConflict, "zero"},
+		"the last expected value is stale":       {[]edit{{"a", list("one"), list("zero")}, {"b", list("two"), list("old")}}, http.StatusConflict, "zero"},
 	} {
 		for _, target := range []struct {
 			kind, path, field string
@@ -312,45 +317,51 @@ func TestPublicEditsReplaceEarlierEditsOfOneField(t *testing.T) {
 	}
 }
 
-// A page shows a value it cannot display as blank. The source it loaded tells whether that blank is still the same value.
-func TestPublicEditsSeeNewerHTMLValuesThatPagesShowAsBlank(t *testing.T) {
+// A page shows a value it cannot display as blank, so blank must not stand for that value.
+func TestPublicEditsKeepHTMLValuesThatPagesShowAsBlank(t *testing.T) {
 	const path = "goals/a.html"
 	for name, tc := range map[string]struct {
-		field, loaded, newer string
-		expected, desired    *OntologyEditFieldValue
-		after                string
+		field, stored     string
+		expected, desired *OntologyEditFieldValue
+		status            int
+		after             string
 	}{
-		"list": {
-			"labels", `"labels": []`, `"labels": [""]`, &OntologyEditFieldValue{Kind: "list"},
-			&OntologyEditFieldValue{Kind: "list", Items: []string{"mine"}}, "\"labels\": [\n    \"mine\"\n  ]",
+		"object": {"state", `"state": {"important":"newer"}`, scalarValue(""), scalarValue("mine"), http.StatusConflict, `"state": "mine"`},
+		"list with a blank": {
+			"labels", `"labels": [""]`, &OntologyEditFieldValue{Kind: "list"},
+			&OntologyEditFieldValue{Kind: "list", Items: []string{"mine"}}, http.StatusConflict, "\"labels\": [\n    \"mine\"\n  ]",
 		},
-		"scalar": {"state", `"state": ""`, `"state": {"important":"newer"}`, scalarValue(""), scalarValue("mine"), `"state": "mine"`},
+		"null":  {"state", `"state": null`, scalarValue(""), scalarValue("mine"), http.StatusOK, `"state": "mine"`},
+		"blank": {"state", `"state": ""`, scalarValue(""), scalarValue("mine"), http.StatusOK, `"state": "mine"`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := newEditBytesFixture(t, map[string]string{path: htmlNote(tc.newer)})
-			op := func(source string) OntologyEditOp {
-				snapshot, err := ontology.BuildDocumentSnapshot(path, source, time.Time{})
-				require.NoError(t, err)
-				return OntologyEditOp{
-					Kind: "setField", Path: path, Field: tc.field, FieldValue: tc.desired,
-					Expected: &OntologyEditExpected{Field: tc.expected, SourceHash: snapshot.ContentFingerprint, SourceContent: source},
-				}
+			f := newEditBytesFixture(t, map[string]string{path: htmlNote(tc.stored)})
+			op := OntologyEditOp{Kind: "setField", Path: path, Field: tc.field, FieldValue: tc.desired, Expected: &OntologyEditExpected{Field: tc.expected}}
+			response := f.save(tc.status, op)
+			if tc.status == http.StatusConflict {
+				require.Equal(t, htmlNote(tc.stored), f.read(path))
+				// Keep mine: the page states the value that the conflict reported.
+				conflict := response.Conflicts[0]
+				op.Expected.Field = &OntologyEditFieldValue{Kind: conflict.CurrentValueKind, Items: conflict.CurrentValues, Scalar: conflict.CurrentValue}
+				f.save(http.StatusOK, op)
 			}
-			refused := f.save(http.StatusConflict, op(htmlNote(tc.loaded)))
-			require.Equal(t, htmlNote(tc.newer), f.read(path))
-
-			// Keep mine: the page states the value that the conflict reported.
-			keep := op(htmlNote(tc.loaded))
-			conflict := refused.Conflicts[0]
-			keep.Expected.Field = &OntologyEditFieldValue{Kind: conflict.CurrentValueKind, Items: conflict.CurrentValues, Scalar: conflict.CurrentValue}
-			f.save(http.StatusOK, keep)
-			require.Equal(t, htmlNote(tc.after), f.read(path))
-
-			f.write(path, htmlNote(tc.newer))
-			f.save(http.StatusOK, op(htmlNote(tc.newer)))
 			require.Equal(t, htmlNote(tc.after), f.read(path))
 		})
 	}
+}
+
+// Fields that differ only in case, or in the kind of edit, can have separate keys.
+func TestPublicEditsKeepSeparateFieldsWithLikeNames(t *testing.T) {
+	const path = "goals/a.html"
+	f := newEditBytesFixture(t, map[string]string{path: htmlNote(`"state": "open"`)})
+	f.save(http.StatusOK,
+		OntologyEditOp{Kind: "setField", Path: path, Field: "nextStep", Value: "one"},
+		OntologyEditOp{Kind: "setField", Path: path, Field: "nextstep", Value: "two"},
+		OntologyEditOp{Kind: "setField", Path: path, Field: "aliases", Values: []string{"three"}},
+		OntologyEditOp{Kind: "setRootMetadataList", Path: path, Field: "aliases", Values: []string{"four"}},
+	)
+	require.Equal(t, htmlNote(`"state": "open"`, `"next-step": "one"`, `"nextstep": "two"`,
+		"\"other-names\": [\n    \"three\"\n  ]", "\"aliases\": [\n    \"four\"\n  ]"), f.read(path))
 }
 
 func TestPublicEditsCheckTheAuthoredTypeOfHTMLNotes(t *testing.T) {

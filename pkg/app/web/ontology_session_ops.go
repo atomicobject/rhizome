@@ -320,31 +320,39 @@ func (s *Server) reduceOntologyEditOps(ctx context.Context, defs *ontologyDefini
 			out = append(out, op)
 			continue
 		}
-		index, exists := replaceable[key]
-		sameOperation := exists
-		if !exists {
-			// A field edit replaces the whole value, so only the last one on a field counts.
-			index = slices.IndexFunc(out, func(earlier OntologyEditOp) bool { return editsSameOntologyField(earlier, op) })
-			exists = index >= 0
-		}
-		if exists {
+		if index, exists := replaceable[key]; exists {
 			previous := out[index]
-			if sameOperation && strings.TrimSpace(op.ID) != "" && ontologyEditOperationTarget(previous) != ontologyEditOperationTarget(op) && !editsSameOntologyField(previous, op) {
+			if strings.TrimSpace(op.ID) != "" && ontologyEditOperationTarget(previous) != ontologyEditOperationTarget(op) {
 				return nil, fmt.Errorf("operation id %q was reused for a different edit target", op.ID)
 			}
 			if previous.PreviousMarkdown != "" {
 				op.PreviousMarkdown = previous.PreviousMarkdown
 			}
-			op.Expected = expectedAfterReplacing(previous, op, sameOperation)
+			if previous.Expected != nil {
+				op.Expected = previous.Expected
+			}
 			out[index] = op
-			replaceable[key] = index
 			continue
+		}
+		// A field edit replaces the whole value, so only the last one on a field counts.
+		if index := lastEditOfSameField(out, op); index >= 0 {
+			if expected, ok := expectedAfterReplacing(out[index], op); ok {
+				op.Expected = expected
+				out[index] = op
+				replaceable[key] = index
+				continue
+			}
 		}
 		replaceable[key] = len(out)
 		out = append(out, op)
 	}
 	pruned := out[:0]
 	for _, op := range out {
+		if lastEditOfSameField(pruned, op) >= 0 {
+			// The value on disk is not what this edit replaces.
+			pruned = append(pruned, op)
+			continue
+		}
 		if ok, err := s.ontologyEditOpMatchesCurrentValue(ctx, defs, nodeScope, op); err != nil {
 			return nil, err
 		} else if ok {

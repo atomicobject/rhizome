@@ -68,7 +68,8 @@ func canonicalNodeRefKey(ref ontology.NodeRef) string {
 }
 
 func editsSameOntologyField(left, right OntologyEditOp) bool {
-	if !isOntologyFieldEdit(left) || !isOntologyFieldEdit(right) || !strings.EqualFold(strings.TrimSpace(left.Field), strings.TrimSpace(right.Field)) {
+	// Kinds and names that differ can write different metadata keys.
+	if !isOntologyFieldEdit(left) || strings.TrimSpace(left.Kind) != strings.TrimSpace(right.Kind) || strings.TrimSpace(left.Field) != strings.TrimSpace(right.Field) {
 		return false
 	}
 	leftRef, leftErr := ontologyNodeRefFromOp(left)
@@ -80,26 +81,46 @@ func editsSameOntologyField(left, right OntologyEditOp) bool {
 	return leftRef.NodeID != "" || leftRef.Fragment == rightRef.Fragment
 }
 
+func lastEditOfSameField(ops []OntologyEditOp, op OntologyEditOp) int {
+	for index := len(ops) - 1; index >= 0; index-- {
+		if editsSameOntologyField(ops[index], op) {
+			return index
+		}
+	}
+	return -1
+}
+
 // expectedAfterReplacing returns what the source must still hold when op replaces previous.
 // An expectation of previous's own value was met by previous, so previous's expectation remains.
-func expectedAfterReplacing(previous, op OntologyEditOp, sameOperation bool) *OntologyEditExpected {
-	statesField := op.Expected != nil && op.Expected.Field != nil
-	statesPrevious := false
-	if statesField {
-		values, mode, err := ontologyEditFieldValues(previous)
-		expected, expectedMode, expectedErr := ontologyEditFieldValues(OntologyEditOp{FieldValue: op.Expected.Field})
-		statesPrevious = err == nil && expectedErr == nil && mode == expectedMode && stringSlicesEqual(values, expected)
+// It reports false when the two expect different source values, so both must be checked.
+func expectedAfterReplacing(previous, op OntologyEditOp) (*OntologyEditExpected, bool) {
+	if op.Expected == nil || op.Expected.Field == nil {
+		if previous.Expected != nil {
+			return previous.Expected, true
+		}
+		return op.Expected, true
 	}
+	expectsPrevious := sameOntologyFieldValue(previous, OntologyEditOp{FieldValue: op.Expected.Field})
 	switch {
-	case previous.Expected != nil && (sameOperation || !statesField || statesPrevious):
-		return previous.Expected
-	case previous.Expected == nil && statesPrevious:
+	case previous.Expected == nil && expectsPrevious:
 		expected := *op.Expected
 		expected.Field = nil
-		return &expected
+		return &expected, true
+	case previous.Expected == nil:
+		return op.Expected, true
+	case expectsPrevious:
+		return previous.Expected, true
+	case previous.Expected.Field == nil:
+		return op.Expected, true
 	default:
-		return op.Expected
+		return previous.Expected, sameOntologyFieldValue(OntologyEditOp{FieldValue: previous.Expected.Field}, OntologyEditOp{FieldValue: op.Expected.Field})
 	}
+}
+
+func sameOntologyFieldValue(left, right OntologyEditOp) bool {
+	leftValues, leftKind, leftErr := ontologyEditFieldValues(left)
+	rightValues, rightKind, rightErr := ontologyEditFieldValues(right)
+	return leftErr == nil && rightErr == nil && leftKind == rightKind && stringSlicesEqual(leftValues, rightValues)
 }
 
 func changedFieldsByNode(ops []OntologyEditOp) map[string][]string {

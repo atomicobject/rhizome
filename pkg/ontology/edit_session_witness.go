@@ -91,9 +91,6 @@ func fieldChangedConflict(baseState, currentState *documentState, ops []editOp) 
 		if err != nil || equalEditFieldValue(expectedKind, expected, currentKind, current) {
 			continue
 		}
-		if op.ExpectedCaptured && providerRootShowsExpected(baseState, currentState, op) {
-			continue
-		}
 		return &ConflictReport{
 			Kind:             ConflictKindFieldChanged,
 			NotePath:         op.Ref.NotePath,
@@ -138,13 +135,8 @@ func fieldValueForReplay(state *documentState, op setFieldOp) ([]string, string,
 	if !ok {
 		return nil, "", fmt.Errorf("%w: field %s not found", errMissingField, op.Field)
 	}
-	values, kind := bindingValueForReplay(binding, op)
-	return values, kind, nil
-}
-
-func bindingValueForReplay(binding FieldBinding, op setFieldOp) ([]string, string) {
 	if !binding.Present {
-		return nil, "unset"
+		return nil, "unset", nil
 	}
 	kind := "scalar"
 	if op.IsLinks || op.RequireScalarList {
@@ -158,7 +150,7 @@ func bindingValueForReplay(binding FieldBinding, op setFieldOp) ([]string, strin
 	if kind == "scalar" && len(values) == 0 {
 		values = []string{""}
 	}
-	return values, kind
+	return values, kind, nil
 }
 
 func fieldValueKindForOp(op setFieldOp) string {

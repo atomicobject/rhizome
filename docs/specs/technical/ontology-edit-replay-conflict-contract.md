@@ -91,7 +91,7 @@ Related governing specs, listed as paths instead of wikilinks so this spec does 
 - Unsupported targets, invalid block IDs, duplicate block IDs, invalid insertion offsets, and unsupported op kinds MUST report `UNSUPPORTED_TARGET`.
 - A targeted field whose current value differs from the operation's captured expected value MUST report `FIELD_CHANGED` with the expected, current, and proposed values.
 - A syntactically valid operation that produces no source change MUST report a successful no-op outcome rather than a conflict.
-- Field operations on one field in a request or session MUST give the result of the last one, and MUST still check the value that the first one expected. An operation that asks for the value on disk MUST NOT be dropped as a no-op while an earlier operation on that field remains.
+- Field operations on one field in a request or session MUST give the result of the last one, and MUST still check every source value that the operations expected. An operation that asks for the value on disk MUST NOT be dropped as a no-op while an earlier operation on that field remains.
 - Conflict reports MUST include note path, node ref when available, field/collection when available, and a message preserving the lower-level reason.
 - A file may be marked rebased without being conflicted when current disk drift does not invalidate any staged operation.
 
@@ -99,7 +99,7 @@ Related governing specs, listed as paths instead of wikilinks so this spec does 
 
 - Note-root Markdown YAML-frontmatter edits may rebase over unrelated body changes when the target frontmatter can still be parsed or synthesized.
 - Inline field edits may rebase over unrelated content when the target node and field binding still resolve inside the current node-owned range.
-- Field edits MUST NOT overwrite external drift to the same targeted field. They may rebase only when the captured expected field value still matches current source. A stated expected value MUST be checked in every value form the operation accepts, and under the metadata key that the write changes.
+- Field edits MUST NOT overwrite external drift to the same targeted field. They may rebase only when the captured expected field value still matches current source. A stated expected value MUST be checked for every accepted operation shape, under the metadata key that the write changes. A stored value that a page can only show as blank, such as an object, MUST NOT match a blank expected value.
 - Add-embedded-node operations may rebase over unrelated insertions when the parent collection/section still resolves and its insertion offset is valid.
 - Narrative edits may rebase when the originally targeted narrative block still resolves by exact range and prior text, or by a unique/nearest matching prior narrative block according to the current resolver policy.
 - Reorder operations MUST NOT rebase over collection membership changes, and MUST NOT rebase over same-member order drift that occurred outside the staged operation.

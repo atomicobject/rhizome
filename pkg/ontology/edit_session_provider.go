@@ -369,49 +369,35 @@ func providerRootFieldValueForReplay(state *documentState, op setFieldOp) ([]str
 	if !present {
 		return nil, "unset", nil
 	}
-	value := fact.Value.Export()
-	switch typed := value.(type) {
-	case []string:
-		return append([]string(nil), typed...), "list", nil
+	values, kind := []string{""}, "scalar"
+	switch typed := fact.Value.Export().(type) {
+	case nil:
 	case []any:
-		values := make([]string, 0, len(typed))
+		values, kind = make([]string, 0, len(typed)), "list"
 		for _, item := range typed {
 			values = append(values, fmt.Sprint(item))
 		}
-		return values, "list", nil
 	default:
-		return []string{fmt.Sprint(typed)}, "scalar", nil
+		values = []string{fmt.Sprint(typed)}
 	}
+	values, kind = inStatedForm(op, values, kind)
+	return values, kind, nil
 }
 
-// providerRootShowsExpected reports whether a page still shows the value that op expects.
-// Pages show projected text: a relation as a list, and a blank for a value they cannot
-// show. When the text is unchanged but the metadata is not, the text hides a newer value.
-func providerRootShowsExpected(baseState, currentState *documentState, op setFieldOp) bool {
-	if rootOnly, err := currentState.providerRootOnly(); err != nil || !rootOnly || op.RawRootMetadata ||
-		strings.EqualFold(op.Field, "title") || strings.EqualFold(op.Field, ontoschema.TypeFieldName()) {
-		return false
+// inStatedForm gives an authored value the form that op's expected value uses. Pages state
+// a single relation as a list, and null as blank. A value that has no such form, like an
+// object, stays as it is, so it never equals what a page shows for it.
+func inStatedForm(op setFieldOp, values []string, kind string) ([]string, string) {
+	if !op.ExpectedCaptured || op.ExpectedValueKind == kind || op.ExpectedValueKind == "unset" || len(values) > 1 {
+		return values, kind
 	}
-	shows := func(state *documentState) (bool, string) {
-		_, projection, node, err := state.projectProviderRoot(state.content)
-		if err != nil {
-			return false, ""
-		}
-		fact, present, err := metadataFactForField(state.schema, node, projection, op)
-		binding, declared := node.Fields[op.Field]
-		if err != nil || !declared {
-			return false, ""
-		}
-		raw := ""
-		if present {
-			raw = string(fact.Value.CanonicalJSON())
-		}
-		values, kind := bindingValueForReplay(binding, op)
-		return equalEditFieldValue(op.ExpectedValueKind, op.ExpectedValues, kind, values), raw
+	if op.ExpectedValueKind == "list" && len(values) == 1 && values[0] == "" {
+		return nil, "list"
 	}
-	currentShows, currentRaw := shows(currentState)
-	baseShows, baseRaw := shows(baseState)
-	return currentShows && (!baseShows || baseRaw == currentRaw)
+	if op.ExpectedValueKind == "scalar" && len(values) == 0 {
+		return []string{""}, "scalar"
+	}
+	return values, op.ExpectedValueKind
 }
 
 func providerMetadataValue(schema *ontoschema.Schema, field *ontoschema.Field, op setFieldOp) (any, error) {
