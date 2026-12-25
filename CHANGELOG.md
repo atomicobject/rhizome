@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Sorting a query by a type's own `updatedAt` field uses the value in the note, not the time its file last changed. Before, lists of the newest changes in an AO Knowledge vault came out in path order when a clone or copy gave every file the same time. A declared field that differs from `path` or `notePath` only in letter case, such as `Path`, now also sorts and filters by its own value.
 - Saving a property of an HTML note no longer overwrites a newer value. When the note's type came from its path or a `matches` rule, Rhizome skipped the check for a change made since the page loaded. It now reports the conflict, as it does for other notes. The edits API also checks an expected value sent with a plain `value` or `values`, which it ignored before.
 - Adding a block ID to a list item in a note with Windows line endings keeps the line ending whole. Before, the ID landed between the carriage return and the line feed.
 - When one save changes the same property more than once, the last change wins. Before, setting a list and then removing it could keep the list, and HTML notes refused some repeated changes.

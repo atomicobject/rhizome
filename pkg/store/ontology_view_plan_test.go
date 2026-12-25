@@ -342,7 +342,7 @@ func TestOntologyViewPlanStoreSnapshotAndBucketParity(t *testing.T) {
 		// to match views.sortRows numeric ordering.
 		updAsc, err := r.PageNodes(ctx, readmodel.NodeQueryPlan{
 			TypeNames: []string{"Task"},
-			Sort:      []readmodel.FieldSort{{FieldName: "updatedAt", ValueKind: "int", Desc: false, ResidualNoteUpdatedAt: true}},
+			Sort:      []readmodel.FieldSort{{FieldName: "updatedAt", ValueKind: readmodel.FieldSortBuiltin, Desc: false, ResidualNoteUpdatedAt: true}},
 			Limit:     3,
 		}, nil, false)
 		require.NoError(t, err)
@@ -350,7 +350,7 @@ func TestOntologyViewPlanStoreSnapshotAndBucketParity(t *testing.T) {
 
 		updDesc, err := r.PageNodes(ctx, readmodel.NodeQueryPlan{
 			TypeNames: []string{"Task"},
-			Sort:      []readmodel.FieldSort{{FieldName: "updatedAt", ValueKind: "int", Desc: true, ResidualNoteUpdatedAt: true}},
+			Sort:      []readmodel.FieldSort{{FieldName: "updatedAt", ValueKind: readmodel.FieldSortBuiltin, Desc: true, ResidualNoteUpdatedAt: true}},
 			Limit:     3,
 		}, nil, false)
 		require.NoError(t, err)
@@ -367,7 +367,7 @@ func TestOntologyViewPlanStoreSnapshotAndBucketParity(t *testing.T) {
 					{ValueText: "planned", ValueNorm: "planned"},
 				},
 			}},
-			Sort:  []readmodel.FieldSort{{FieldName: "updatedAt", ValueKind: "int", Desc: true, ResidualNoteUpdatedAt: true}},
+			Sort:  []readmodel.FieldSort{{FieldName: "updatedAt", ValueKind: readmodel.FieldSortBuiltin, Desc: true, ResidualNoteUpdatedAt: true}},
 			Limit: 3,
 		}, nil, false)
 		require.NoError(t, err)

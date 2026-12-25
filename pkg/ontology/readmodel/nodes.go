@@ -118,6 +118,11 @@ type FieldPredicate struct {
 	Values    []FieldValueRow
 }
 
+// FieldSortBuiltin is the ValueKind of a sort on a built-in key: the note's
+// path or its file's modification time. A type may declare a field with the
+// same name, so readers tell the two apart by this kind, not by the name.
+const FieldSortBuiltin = "builtin"
+
 type FieldSort struct {
 	FieldName             string
 	ValueKind             string

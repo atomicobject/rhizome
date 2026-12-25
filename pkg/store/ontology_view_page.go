@@ -182,7 +182,7 @@ func (r *ontologyViewPlanReader) tryCoveringIndexSortPage(
 		return nil, false, nil
 	}
 	fieldName := strings.ToLower(strings.TrimSpace(s0.FieldName))
-	if fieldName == "" || fieldName == "path" || fieldName == "notepath" || fieldName == "updatedat" {
+	if fieldName == "" || s0.ValueKind == readmodel.FieldSortBuiltin {
 		return nil, false, nil
 	}
 	col := ontologyFieldValueColumn(s0.ValueKind)
