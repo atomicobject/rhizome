@@ -155,7 +155,7 @@ export const lastLine = text => String(text ?? '').trim().split('\n').filter(Boo
 
 const GRAPH_CODE = `const [graph, user, ...extra] = await Promise.all([
   rzm.ontologyQuery({ query: input.query }),
-  rzm.currentUser({ action: 'show' }),
+  rzm.currentUser({ action: 'validate' }),
   ...input.extra.map(query => rzm.ontologyQuery({ query }).catch(error => ({ ok: false, error: String(error?.message ?? error) }))),
 ]);
 return { graph, user, extra };`;
