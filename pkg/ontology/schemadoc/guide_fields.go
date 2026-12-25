@@ -277,19 +277,22 @@ func ontologyValues(values map[string]struct{}) []string {
 	return out
 }
 
-func validationGuideNotes(schema *ontoschema.Schema, role ontoschema.TypeRole, fields []*ontoschema.Field) []string {
-	out := make([]string, 0, len(fields)+2)
-	if role == ontoschema.TypeRoleNote {
+func validationGuideNotes(schema *ontoschema.Schema, noteType *guideType) []string {
+	out := make([]string, 0, len(noteType.Fields)+2)
+	if noteType.Role == ontoschema.TypeRoleNote {
 		out = append(out, "the note must still match this type's selectors; `type:` alone is not enough")
 	}
 	seen := map[string]struct{}{}
-	for _, field := range fields {
-		appendValidationNotes(&out, seen, schema, field, field.Name)
+	activeTypes := map[string]bool{noteType.Name: true}
+	for _, field := range noteType.Fields {
+		appendValidationNotes(&out, seen, activeTypes, schema, field, field.Name)
 	}
 	return out
 }
 
-func appendValidationNotes(out *[]string, seen map[string]struct{}, schema *ontoschema.Schema, field *ontoschema.Field, fieldPath string) {
+// appendValidationNotes expands nested sections until a type in activeTypes
+// repeats, because a section type may contain itself, directly or through others.
+func appendValidationNotes(out *[]string, seen map[string]struct{}, activeTypes map[string]bool, schema *ontoschema.Schema, field *ontoschema.Field, fieldPath string) {
 	if field == nil {
 		return
 	}
@@ -320,12 +323,14 @@ func appendValidationNotes(out *[]string, seen map[string]struct{}, schema *onto
 		if !field.List {
 			add(fmt.Sprintf("duplicate `%s` headings raise `duplicate_section`", fieldPath))
 		}
-		if schema != nil {
+		if schema != nil && !activeTypes[field.TypeName] {
 			sectionType := schema.Types[field.TypeName]
 			if sectionType != nil {
+				activeTypes[field.TypeName] = true
 				for _, nested := range sectionType.Fields {
-					appendValidationNotes(out, seen, schema, nested, fieldPath+"."+nested.Name)
+					appendValidationNotes(out, seen, activeTypes, schema, nested, fieldPath+"."+nested.Name)
 				}
+				delete(activeTypes, field.TypeName)
 			}
 		}
 		return
