@@ -13,9 +13,17 @@ func CodeMask(content string) func(int) bool {
 	return func(pos int) bool { return spanContains(spans, pos) }
 }
 
-func ProtectedSpans(content string) []Span {
-	// Fenced and inline code never continue from the frontmatter into the body.
+// ProtectedSpans returns the code in content, which can be any part of a note.
+func ProtectedSpans(content string) []Span { return protectedSpans(content, 0) }
+
+// NoteProtectedSpans returns the code in a whole note. Fenced and inline code
+// never continue from its frontmatter into its body.
+func NoteProtectedSpans(content string) []Span {
 	_, _, bodyStart, _ := FrontmatterSpan(content)
+	return protectedSpans(content, bodyStart)
+}
+
+func protectedSpans(content string, bodyStart int) []Span {
 	blocks := FencedCodeSpans(content[:bodyStart])
 	for _, fence := range FencedCodeSpans(content[bodyStart:]) {
 		blocks = append(blocks, linkSpan(bodyStart+fence.Start, bodyStart+fence.End))

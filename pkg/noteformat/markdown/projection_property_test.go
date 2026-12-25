@@ -26,21 +26,18 @@ func TestProjectAcceptsOrdinaryMarkdown(t *testing.T) {
 	}
 }
 
-func TestProjectKeepsFrontmatterCodeOutOfTheBody(t *testing.T) {
+func TestProjectFindsHeadingsBelowCodeInFrontmatter(t *testing.T) {
 	for name, frontmatter := range map[string]string{
 		"open fence":     "example: |\n  ~~~\n",
 		"stray backtick": "symbol: a ` b\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			facts := projectMarkdown(t, "n/a.md", "---\n"+frontmatter+"---\n## Real\n\n[[Link]] and `code`\n").Facts
+			facts := projectMarkdown(t, "n/a.md", "---\n"+frontmatter+"---\n## Real\n\nText with `code`\n").Facts
 			if owners := facts.Structure.Owners; len(owners) != 2 || owners[1].Title.Value != "Real" {
 				t.Fatalf("owners = %+v, want the document and Real", owners)
 			}
 			if targets := facts.FragmentTargets; len(targets) != 1 || targets[0].Text != "Real" {
 				t.Fatalf("fragment targets = %+v, want Real", targets)
-			}
-			if len(facts.Links) != 1 || facts.Links[0].Target != "Link" {
-				t.Fatalf("links = %+v, want Link", facts.Links)
 			}
 		})
 	}

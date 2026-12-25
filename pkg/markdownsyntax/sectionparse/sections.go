@@ -42,12 +42,12 @@ func Parse(notePath, content string) []*Node {
 
 	raw := make([]rawSection, 0)
 	active := make([]int, 0)
-	protected := markdownsyntax.CodeMask(content)
+	protected := markdownsyntax.NoteProtectedSpans(content)
 	_, _, bodyStart, _ := markdownsyntax.FrontmatterSpan(content)
 	for i, line := range lines {
 		trim := strings.TrimSpace(line)
 		leadingSpaces := CountLeadingSpaces(line)
-		if lineOffsets[i] < bodyStart || leadingSpaces > 3 || protected(lineOffsets[i]+leadingSpaces) {
+		if lineOffsets[i] < bodyStart || leadingSpaces > 3 || markdownsyntax.Contains(protected, lineOffsets[i]+leadingSpaces) {
 			continue
 		}
 		if len(active) > 0 {

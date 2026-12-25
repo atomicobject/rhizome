@@ -192,3 +192,8 @@ func TestParseKeepsHeadingLevelsWhenABlockIDRepeats(t *testing.T) {
 	}
 	require.Equal(t, []int{1, 2, 3}, levels)
 }
+
+// Section text has no frontmatter, even when it starts with a horizontal rule.
+func TestSectionInlinePropertiesIgnoresCodeBelowARule(t *testing.T) {
+	require.Empty(t, SectionInlineProperties("---\n```yaml\n---\nstatus:: code\n- owner:: code\n```\n"))
+}
