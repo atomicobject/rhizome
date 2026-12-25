@@ -167,19 +167,12 @@ func mintedDerivableIdentifierSeed(snapshot *DocumentSnapshot, projection *NodeP
 	if !ok {
 		return "", false
 	}
-	parentID := strings.TrimSpace(projection.Ref.ParentID)
-	var siblings []*SectionNode
-	if parentID == "" {
-		siblings = snapshot.Sections
-	} else if parent := snapshot.SectionsByID[parentID]; parent != nil {
-		siblings = parent.Children
-	}
 	maxAuthored := 0
-	for _, sibling := range siblings {
-		if sibling == nil || sibling.ID == projection.Ref.NodeID {
+	for _, sibling := range sectionsBelow(snapshot, strings.TrimSpace(projection.Ref.ParentID)) {
+		if sibling.ID == projection.Ref.NodeID {
 			continue
 		}
-		authored := authoredIdentifierValueForNode(snapshot, sibling, field)
+		authored := authoredIdentifierValueForNode(snapshot, sibling, field, projection.PropertyCase)
 		if n, ok := trailingNumberAfterPrefix(authored, prefix); ok && n > maxAuthored {
 			maxAuthored = n
 		}

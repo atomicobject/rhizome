@@ -223,7 +223,7 @@ func (r *projectionResolver) indexGlobalSourceTypes() {
 				continue
 			}
 			r.sectionTypeByID[match.ID] = noteType.Name
-			r.parentIDByID[match.ID] = parentIDForMatchedSourceSpan(match, "")
+			r.setParentID(match.ID, parentIDForMatchedSourceSpan(match, ""))
 			r.propertyCaseByID[match.ID] = propertyCaseOrDefault(noteType)
 			r.indexNestedSectionTypes(noteType.Name, noteType.PropertyCase, nil, match.ID)
 		}
@@ -276,7 +276,7 @@ func (r *projectionResolver) indexNestedSectionTypes(typeName string, propertyCa
 					continue
 				}
 				r.sectionTypeByID[match.ID] = field.TypeName
-				r.parentIDByID[match.ID] = parentIDForMatchedSourceSpan(match, parentID)
+				r.setParentID(match.ID, parentIDForMatchedSourceSpan(match, parentID))
 				r.propertyCaseByID[match.ID] = propertyCase
 				r.indexNestedSectionTypes(field.TypeName, propertyCase, nil, match.ID)
 			}
@@ -288,11 +288,23 @@ func (r *projectionResolver) indexNestedSectionTypes(typeName string, propertyCa
 				continue
 			}
 			r.sectionTypeByID[match.ID] = field.TypeName
-			r.parentIDByID[match.ID] = parentID
+			r.setParentID(match.ID, parentID)
 			r.propertyCaseByID[match.ID] = propertyCase
 			r.indexNestedSectionTypes(field.TypeName, propertyCase, match.Children, match.ID)
 		}
 	}
+}
+
+// setParentID records a node's parent. Authors can repeat a block ID on a nested
+// item, which would make the node its own ancestor and send every walk up the
+// tree into a loop, so a repeat keeps the parent the ID already has.
+func (r *projectionResolver) setParentID(id, parentID string) {
+	for ancestor := parentID; ancestor != ""; ancestor = r.parentIDByID[ancestor] {
+		if ancestor == id {
+			return
+		}
+	}
+	r.parentIDByID[id] = parentID
 }
 
 func sourceSpanChildren(parent *MarkdownSourceSpan) []*MarkdownSourceSpan {

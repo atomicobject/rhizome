@@ -49,8 +49,13 @@ func (r *projectionResolver) resolveSourceSpanRef(ref NodeRef) (*MarkdownSourceS
 			return matches[0], r.sourceSpanNodeRef(matches[0]), true, nil
 		case 0:
 			fragment := normalizeSectionFragment(ref.Fragment, ref.NotePath)
-			_, itemFragment := sourceSpanStartFromFragment(fragment)
-			if strings.Contains(nodeID, "#item-") || itemFragment {
+			if strings.Contains(nodeID, "#item-") || NamesListItem(fragment) {
+				// A heading titled "Item" or "Item 1" has an ID that starts this way
+				// too. Once it moves, its old offset may name a list item or a heading
+				// with the same title, so accept it only where the ref left it.
+				if section := r.snapshot.SectionsByID[nodeID]; section != nil && r.sectionHasStructural(section, sectionParentID(r.snapshot.Sections, nodeID), structural) {
+					return nil, NodeRef{}, false, nil
+				}
 				return nil, NodeRef{}, false, fmt.Errorf("structural fingerprint did not resolve an embedded item in %s", ref.NotePath)
 			}
 		default:
@@ -85,6 +90,14 @@ func (r *projectionResolver) resolveSourceSpanRef(ref NodeRef) (*MarkdownSourceS
 		}
 	}
 	return nil, NodeRef{}, false, nil
+}
+
+// NamesListItem reports whether a fragment, or a node ID that ends in one,
+// is the positional name of an unanchored list item: item-<offset>. A heading
+// such as "Item 1" has a longer one, item-1-<offset>.
+func NamesListItem(fragment string) bool {
+	_, ok := sourceSpanStartFromFragment(fragment[strings.LastIndex(fragment, "#")+1:])
+	return ok
 }
 
 func sourceSpanStartFromFragment(fragment string) (int, bool) {
@@ -131,6 +144,18 @@ func (r *projectionResolver) resolveSectionByNodeID(nodeID string) *SectionNode 
 	return node
 }
 
+func (r *projectionResolver) sectionHasStructural(node *SectionNode, parentID, structural string) bool {
+	if hashText(r.stableSectionFingerprint(node)) == structural {
+		return true
+	}
+	if r.noteType != nil || r.assessment != nil || r.sectionTypeByID[node.ID] != "" {
+		return false
+	}
+	// Direct fallback reads previously retained the unwrapped H1's ID as parent.
+	return fallbackSectionNodeRef(r.snapshot, node, parentID).Structural == structural ||
+		hashText(fallbackSectionFingerprint(node, parentID)) == structural
+}
+
 func (r *projectionResolver) resolveSectionByStructural(structural string) *SectionNode {
 	if structural == "" {
 		return nil
@@ -142,13 +167,7 @@ func (r *projectionResolver) resolveSectionByStructural(structural string) *Sect
 			if node == nil || matched != nil {
 				continue
 			}
-			matches := hashText(r.stableSectionFingerprint(node)) == structural
-			if !matches && r.noteType == nil && r.assessment == nil && r.sectionTypeByID[node.ID] == "" {
-				matches = fallbackSectionNodeRef(r.snapshot, node, parentID).Structural == structural
-				// Direct fallback reads previously retained the unwrapped H1's ID as parent.
-				matches = matches || hashText(fallbackSectionFingerprint(node, parentID)) == structural
-			}
-			if matches {
+			if r.sectionHasStructural(node, parentID, structural) {
 				matched = node
 				return
 			}

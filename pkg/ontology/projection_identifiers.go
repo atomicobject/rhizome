@@ -22,23 +22,43 @@ func (r *projectionResolver) deriveIdentifierValue(node *SectionNode, field *ont
 		return "", false
 	}
 	parentID := strings.TrimSpace(r.parentIDByID[node.ID])
-	var siblings []*SectionNode
-	if parentID == "" {
-		siblings = r.snapshot.Sections
-	} else if parent := r.snapshot.SectionsByID[parentID]; parent != nil {
-		siblings = parent.Children
-	}
 	nodeType := r.sectionTypeByID[node.ID]
 	prefix := parentSem + "-" + field.DerivedSuffix
-	infos := make([]derivedIdentifierSibling, 0, len(siblings))
-	for _, sibling := range siblings {
-		if sibling == nil || r.sectionTypeByID[sibling.ID] != nodeType {
+	var infos []derivedIdentifierSibling
+	for _, sibling := range sectionsBelow(r.snapshot, parentID) {
+		if r.sectionTypeByID[sibling.ID] != nodeType || strings.TrimSpace(r.parentIDByID[sibling.ID]) != parentID {
 			continue
 		}
-		authored := authoredIdentifierValueForNode(r.snapshot, sibling, field)
+		authored := authoredIdentifierValueForNode(r.snapshot, sibling, field, r.propertyCaseByID[sibling.ID])
 		infos = append(infos, derivedIdentifierSibling{id: sibling.ID, authored: authored})
 	}
 	return deriveSiblingIdentifier(node.ID, prefix, infos)
+}
+
+// sectionsBelow lists every section below a typed parent, or in the whole note
+// when parentID is empty, in document order. A typed parent need not be the
+// heading directly above: an H2 item of a note usually sits under its H1 title.
+func sectionsBelow(snapshot *DocumentSnapshot, parentID string) []*SectionNode {
+	nodes := snapshot.Sections
+	if parentID != "" {
+		parent := snapshot.SectionsByID[parentID]
+		if parent == nil {
+			return nil
+		}
+		nodes = parent.Children
+	}
+	var out []*SectionNode
+	var walk func([]*SectionNode)
+	walk = func(nodes []*SectionNode) {
+		for _, node := range nodes {
+			if node != nil {
+				out = append(out, node)
+				walk(node.Children)
+			}
+		}
+	}
+	walk(nodes)
+	return out
 }
 
 func (r *projectionResolver) deriveSourceSpanIdentifierValue(span *MarkdownSourceSpan, field *ontoschema.Field) (string, bool) {
@@ -127,8 +147,11 @@ func (r *projectionResolver) ancestorSemanticID(nodeID string) string {
 	if r.noteType != nil {
 		for _, f := range r.noteType.Fields {
 			if f != nil && f.IsPreferredIdentifier {
-				if v := stringValue(r.noteDoc.Frontmatter[strings.TrimSpace(noteFieldSource(f))]); v != "" {
-					return strings.TrimSpace(strings.TrimPrefix(v, "^"))
+				values, _ := extractFieldValues(r.noteDoc, f)
+				for _, value := range values {
+					if id := ontoschema.IdentifierTarget(value); id != "" {
+						return id
+					}
 				}
 			}
 		}
@@ -174,11 +197,11 @@ func (r *projectionResolver) authoredIdentifierValueForSourceSpan(span *Markdown
 // authoredIdentifierValueForNode returns the trimmed authored value of the
 // preferred-identifier inline field on the given section node, or "" if no
 // `id::` line is authored.
-func authoredIdentifierValueForNode(snapshot *DocumentSnapshot, node *SectionNode, field *ontoschema.Field) string {
+func authoredIdentifierValueForNode(snapshot *DocumentSnapshot, node *SectionNode, field *ontoschema.Field, propertyCase ontoschema.PropertyCase) string {
 	if snapshot == nil || node == nil || field == nil {
 		return ""
 	}
-	binding := sectionValueBinding(snapshot, node, field, ontoschema.PropertyCaseKebab)
+	binding := sectionValueBinding(snapshot, node, field, propertyCase)
 	for _, v := range binding.Values {
 		v = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(v), "^"))
 		if v != "" {
@@ -212,6 +235,7 @@ func authoredIdentifierValueFromRawNodeContent(node *SectionNode, field *ontosch
 // trailingNumberAfterPrefix returns the trailing integer in s after `prefix`
 // when s exactly matches `${prefix}<digits>`; otherwise returns ok=false.
 func trailingNumberAfterPrefix(s, prefix string) (int, bool) {
+	s, prefix = ontoschema.NormalizeIdentifierSemanticValue(s), strings.ToLower(prefix)
 	if !strings.HasPrefix(s, prefix) {
 		return 0, false
 	}

@@ -77,7 +77,9 @@ import (
 // An unclosed fence no longer makes a list item own the rest of the note.
 // v39: a value written in brackets, `(priority:: low)`, ends at the closing
 // bracket, and the title before it no longer keeps the opening one.
-const OntologyMaterializationVersion = 39
+// v40: an item a note holds directly under its title derives its ID, and an item
+// that can derive none reports the missing ID.
+const OntologyMaterializationVersion = 40
 
 // ErrFutureOntologyMaterialization means the persisted ontology projection was
 // produced by a newer materializer than this binary understands.

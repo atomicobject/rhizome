@@ -19,6 +19,8 @@ func TestProjectAcceptsOrdinaryMarkdown(t *testing.T) {
 		"block id shared by two parent items": "- a ^x\n  - child\n- b ^x\n",
 		"block id shared by nested sections":  "# A\n^x\n\n## B\n^x\n\n### C\n",
 		"block id shared by item and section": "# A\n\n- a ^x\n- b\n\n^x\n",
+		"block id shared by heading and item": "# T\n\n## H ^x\n\n- item ^x\n  - nested\n- two\n",
+		"heading id repeated by an id field":  "# T\n\n## H ^x\n\n- id:: ^x\n- status:: open\n  - nested\n",
 		"block id above a horizontal rule":    "Paragraph ^x\n---\n",
 		"blank frontmatter key":               "---\n' ': blank\n\"\": empty\ntitle: T\n---\n",
 	} {

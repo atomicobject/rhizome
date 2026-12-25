@@ -17,7 +17,7 @@ var errStaleItem = errors.New("This note changed. Please reload it and try again
 // field makes the resolver prefer a fingerprint over an offset.
 func namesItemByOffset(ref ontology.NodeRef) bool {
 	return ref.Structural == "" && !strings.Contains(ref.NodeID, "#^") &&
-		(strings.Contains(ref.NodeID, "#item-") || isItemFragment(ref.Fragment))
+		(ontology.NamesListItem(ref.NodeID) || ontology.NamesListItem(ref.Fragment))
 }
 
 // The browser derives the operation ID from the rendered item. Undo must
