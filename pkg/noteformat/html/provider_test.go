@@ -169,7 +169,8 @@ func TestProjectMetadataFailuresKeepOtherFacts(t *testing.T) {
 			if len(projection.Facts.RootMetadata) != 0 || len(projection.Facts.Links) != 1 || len(projection.Facts.SearchRegions) < 1 {
 				t.Fatalf("facts = %#v", projection.Facts)
 			}
-			if len(projection.Diagnostics) == 0 || projection.Diagnostics[0].Category != noteformat.DiagnosticCategoryMetadata {
+			if len(projection.Diagnostics) == 0 || projection.Diagnostics[0].Category != noteformat.DiagnosticCategoryMetadata ||
+				projection.Diagnostics[0].AffectedOperation != noteformat.DiagnosticOperationMetadataRead {
 				t.Fatalf("diagnostics = %#v", projection.Diagnostics)
 			}
 		})

@@ -56,7 +56,7 @@ def phase4_cells() -> tuple[Phase4Cell, ...]:
     cells = [
         Phase4Cell("files-basic", agent + ("files", "--input", "notes/product-brief.md", "--include-content", "false", "--limit", "5")),
         Phase4Cell("files-graph-max-depth", agent + ("files", "--input", "notes/product-brief.md", "--include-content", "false", "--include-backlinks", "--max-depth", "2", "--limit", "10"), index_mutation_policy="query-only"),
-        Phase4Cell("tags", agent + ("list-tags", "--match", "project")),
+        Phase4Cell("tags", agent + ("list-tags", "--match", "project"), index_mutation_policy="query-only"),
         Phase4Cell("properties", agent + ("list-properties", "--source", "all", "--value-counts", "--verbose"), index_mutation_policy="query-only"),
         Phase4Cell("vault-health", agent + ("vault-health", "--include", "staleNotes", "--include", "deadEnds", "--limit", "10"), index_mutation_policy="query-only"),
         Phase4Cell("community-list", agent + ("community-list", "--max-communities", "5", "--max-top-notes", "3"), index_mutation_policy="query-only"),

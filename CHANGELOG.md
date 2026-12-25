@@ -3,7 +3,11 @@
 ## [Unreleased]
 
 - `rzm index --rebuild` keeps the embeddings you already paid for, so unchanged text is no longer sent to the provider again. It prints how many it kept, and still works when the old index is damaged or unreadable. Add `--discard-embeddings` to pay for every embedding again. Recovering an index from an old version of Rhizome keeps them too.
+- Typed queries and grouped counts warn when a note's frontmatter does not parse and its records could be missing from the result. The `malformed_source` warning names the notes. Before, a filtered query left them out and still reported a complete read.
+- Query and view range filters (`gt`, `gte`, `lt`, `lte`) on number, date, timestamp, and true/false fields now report an error when the bound is not a valid value, such as `next week`, `2025-02-30`, or `lots`. Previously they compared it as text and could return every record. A date alone, such as `2026-03-20`, filters a timestamp field from midnight UTC.
 - Rhizome Desktop on Linux adds a system tray icon that keeps scheduled tasks running in the background when you close windows or press Quit, with **Quit Completely**, **Launch at login**, and **System tray** settings matching macOS. Its application menu also drops the macOS-style app submenu in favor of standard Linux **File**, **Edit**, **View**, **Go**, **Window**, and **Help** menus.
+- `rzm agent list-properties --match`, and `listProperties` and `listTags` in agent code, return an empty list when the match selects no notes. Before, they reported on every note in the vault.
+- `rzm agent list-tags` lists an indexed vault's tags. It had always returned an empty list.
 
 ## [v0.62.0] - 2026-12-24
 

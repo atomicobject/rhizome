@@ -88,7 +88,7 @@ func (e *executor) validateInterfaceRootConstraints(ctx context.Context, typeNam
 			return err
 		}
 	}
-	return e.validateLinkRootFilters(ctx, typeName, args["filters"])
+	return e.validateRootFilters(ctx, typeName, args["filters"])
 }
 
 func (e *executor) indexedInterfaceRootPlan(ctx context.Context, typeName string, args map[string]any) typedRootPlan {

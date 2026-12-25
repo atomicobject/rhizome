@@ -126,7 +126,7 @@ func TestOntologySourceScalarFiltersAgreeWithResidual(t *testing.T) {
 	for _, tc := range []struct {
 		name, scalar, actual, threshold string
 		ops, matching                   []string
-	}{{"large integer", "Int", "9007199254740993", "9007199254740992", rangeOps, []string{"gt", "gte"}}, {"datetime offset", "DateTime", "2026-05-08T09:00:00+02:00", "2026-05-08T08:00:00Z", rangeOps, []string{"lt", "lte"}}, {"datetime fractions range", "DateTime", "2026-05-08T09:00:00.999Z", "2026-05-08T09:00:00Z", rangeOps, []string{"gt", "gte"}}, {"text case", "String", "APPLE", "apple", equalOps, equalOps}, {"text link", "String", "[[Apple|Label]]", "apple", equalOps, nil}, {"float spelling", "Float", "2.0", "2", equalOps, equalOps}, {"invalid integer", "Int", "INVALID", "invalid", equalOps, equalOps}, {"NaN equality", "Float", "NaN", "NaN", equalOps, equalOps}, {"integer spelling", "Int", "002", "2", equalOps, equalOps}, {"datetime offset equality", "DateTime", "2026-05-08T09:00:00+02:00", "2026-05-08T08:00:00Z", equalOps, nil}, {"datetime equal instant", "DateTime", "2026-05-08T09:00:00+02:00", "2026-05-08T07:00:00Z", equalOps, equalOps}, {"literal pipe", "String", "Ship | Docs", "ship", equalOps, nil}, {"literal pipe equality", "String", "Ship | Docs", "ship | docs", equalOps, equalOps}, {"datetime fractions equality", "DateTime", "2026-05-08T09:00:00.999Z", "2026-05-08T09:00:00Z", equalOps, nil}, {"invalid Int threshold", "Int", "2", "junk", rangeOps, []string{"lt", "lte"}}, {"invalid Float threshold", "Float", "2", "junk", rangeOps, []string{"lt", "lte"}}, {"invalid Date threshold", "Date", "2026-05-08", "junk", rangeOps, []string{"lt", "lte"}}, {"invalid DateTime threshold", "DateTime", "2026-05-08T09:00:00Z", "junk", rangeOps, []string{"lt", "lte"}}, {"datetime normalized-text fallback", "DateTime", "2026-05-08T09:00:00.999Z", "2026-05-08t09:00:00.9z", rangeOps, []string{"lt", "lte"}}, {"unparseable date-shaped threshold", "Date", "2026-05-08", "9999-99-99", rangeOps, []string{"lt", "lte"}}, {"NaN range", "Float", "2", "NaN", rangeOps, []string{"lt", "lte"}}} {
+	}{{"large integer", "Int", "9007199254740993", "9007199254740992", rangeOps, []string{"gt", "gte"}}, {"datetime offset", "DateTime", "2026-05-08T09:00:00+02:00", "2026-05-08T08:00:00Z", rangeOps, []string{"lt", "lte"}}, {"datetime from date", "DateTime", "2026-05-08T00:00:00Z", "2026-05-08", rangeOps, []string{"gte", "lte"}}, {"datetime fractions range", "DateTime", "2026-05-08T09:00:00.999Z", "2026-05-08T09:00:00Z", rangeOps, []string{"gt", "gte"}}, {"text case", "String", "APPLE", "apple", equalOps, equalOps}, {"text link", "String", "[[Apple|Label]]", "apple", equalOps, nil}, {"float spelling", "Float", "2.0", "2", equalOps, equalOps}, {"invalid integer", "Int", "INVALID", "invalid", equalOps, equalOps}, {"NaN equality", "Float", "NaN", "NaN", equalOps, equalOps}, {"integer spelling", "Int", "002", "2", equalOps, equalOps}, {"datetime offset equality", "DateTime", "2026-05-08T09:00:00+02:00", "2026-05-08T08:00:00Z", equalOps, nil}, {"datetime equal instant", "DateTime", "2026-05-08T09:00:00+02:00", "2026-05-08T07:00:00Z", equalOps, equalOps}, {"literal pipe", "String", "Ship | Docs", "ship", equalOps, nil}, {"literal pipe equality", "String", "Ship | Docs", "ship | docs", equalOps, equalOps}, {"datetime fractions equality", "DateTime", "2026-05-08T09:00:00.999Z", "2026-05-08T09:00:00Z", equalOps, nil}} {
 		t.Run(tc.name, func(t *testing.T) {
 			service := scalarSortService(t, tc.scalar, "# Actions\n\n- [ ] Match #action-item\n  rank:: "+tc.actual+"\n- [ ] Empty #action-item\n")
 			opts := service.opts
@@ -158,6 +158,27 @@ func TestOntologySourceScalarFiltersAgreeWithResidual(t *testing.T) {
 					require.Equal(t, want, rowTitles(pushed.Rows))
 					require.Equal(t, want, rowTitles(residual.Rows))
 				})
+			}
+		})
+	}
+}
+func TestOntologySourceRejectsMalformedRangeBounds(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, scalar, actual, threshold string }{
+		{"invalid Int threshold", "Int", "2", "junk"},
+		{"invalid Float threshold", "Float", "2", "junk"},
+		{"invalid Date threshold", "Date", "2026-05-08", "junk"},
+		{"invalid DateTime threshold", "DateTime", "2026-05-08T09:00:00Z", "junk"},
+		{"lowercase datetime", "DateTime", "2026-05-08T09:00:00.999Z", "2026-05-08t09:00:00.9z"},
+		{"unparseable date-shaped threshold", "Date", "2026-05-08", "9999-99-99"},
+		{"NaN range", "Float", "2", "NaN"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := scalarSortService(t, tc.scalar, "# Actions\n\n- [ ] Match #action-item\n  rank:: "+tc.actual+"\n")
+			for _, op := range []string{"gt", "gte", "lt", "lte"} {
+				_, err := service.Execute(context.Background(), "actions", ExecuteRequest{Filters: []viewconfig.FilterSpec{{Field: "rank", Op: op, Value: tc.threshold}}})
+				require.ErrorIs(t, err, ErrInvalidRequest, op)
+				require.ErrorContains(t, err, "needs a valid "+tc.scalar+" bound", op)
 			}
 		})
 	}

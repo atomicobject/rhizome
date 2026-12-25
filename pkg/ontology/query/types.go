@@ -324,6 +324,7 @@ type Store interface {
 	OntologyGroupNodes(context.Context, readmodel.NodeQueryPlan) ([]semdb.OntologyGroupNode, []string, error)
 	OntologyGroupKeyValues(context.Context, []string, semdb.OntologyGroupKey) (map[string][]string, error)
 	OntologyGroupDateTimes(context.Context, []string, string) (map[string][]string, error)
+	MalformedNoteSources(context.Context) ([]semdb.MalformedNoteSource, error)
 }
 
 type SemanticSearcher interface {

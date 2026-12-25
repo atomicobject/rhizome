@@ -2,7 +2,6 @@ package views
 
 import (
 	"fmt"
-	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/pushdown"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
@@ -17,10 +16,23 @@ func applySearchAndFilters(rows []TableRow, search string, filters []viewconfig.
 	search = strings.ToLower(strings.TrimSpace(search))
 	caps := capabilityMap(capabilities)
 	for _, filter := range filters {
-		if cap, ok := caps[strings.TrimSpace(filter.Field)]; ok && cap.ValueKind == "relation" {
-			op := strings.ToLower(strings.TrimSpace(filter.Op))
+		field := strings.TrimSpace(filter.Field)
+		cap, ok := caps[field]
+		if !ok {
+			continue
+		}
+		op := strings.ToLower(strings.TrimSpace(filter.Op))
+		if cap.ValueKind == "relation" {
 			if op != "eq" && op != "in" && op != "exists" && op != "missing" {
 				return nil, fmt.Errorf("%w: link field %q supports eq, in, exists, or missing; %q does not test resolved target membership", ErrInvalidRequest, filter.Field, filter.Op)
+			}
+			continue
+		}
+		if len(cap.IndexedFilterOps) > 0 && !filterFieldUsesPathMatching(field, cap) {
+			schemaField := indexedScalarField(cap.ValueKind)
+			schemaField.Name = field
+			if _, err := pushdown.OperandRow(schemaField, readmodel.FieldOperator(op), filter.Value); err != nil {
+				return nil, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
 			}
 		}
 	}
@@ -96,13 +108,19 @@ func rowMatchesFilter(row TableRow, filter viewconfig.FilterSpec, capabilities m
 	value, exists := fieldValue(row, field)
 	linkLike := filterFieldUsesPathMatching(field, capabilities[field])
 	if cap := capabilities[field]; len(cap.IndexedFilterOps) > 0 && !linkLike {
+		schemaField := indexedScalarField(cap.ValueKind)
+		schemaField.Name = field
 		predicate := readmodel.FieldPredicate{FieldName: field, Op: readmodel.FieldOperator(op)}
 		wants := []string{filter.Value}
 		if op == "in" {
 			wants = filter.Values
 		}
 		for _, want := range wants {
-			predicate.Values = append(predicate.Values, ontology.FieldValueRow(indexedScalarField(cap.ValueKind), want))
+			operand, err := pushdown.OperandRow(schemaField, predicate.Op, want)
+			if err != nil {
+				return false, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
+			}
+			predicate.Values = append(predicate.Values, operand)
 		}
 		switch op {
 		case "eq", "neq", "in", "contains", "exists", "missing", "gt", "gte", "lt", "lte":
