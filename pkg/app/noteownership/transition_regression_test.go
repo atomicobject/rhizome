@@ -113,6 +113,10 @@ func TestTransitionPlan_RejectsIdentityAndProviderMismatch(t *testing.T) {
 	wrong := valid
 	wrong.Path = "notes/claimed.md"
 	require.ErrorContains(t, build(wrong), "resolves to")
+	// Nothing reads an unchanged note again, so only the plan sees a link that moved.
+	unread := wrong
+	unread.PreviousOwner = notediscovery.Note
+	require.ErrorContains(t, build(unread), "resolves to")
 }
 
 func TestTransitionPlan_DeterministicWithoutProjectionAndCopiesResults(t *testing.T) {
