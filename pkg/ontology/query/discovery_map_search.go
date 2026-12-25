@@ -111,7 +111,7 @@ func (idx *schemaMapIndex) scoreEntryAbout(entry SchemaMapType, fields []*ontosc
 			addTokens(fieldTokenSet, f.TypeName)
 		}
 	}
-	for _, rel := range idx.inboundLinks[entry.Name] {
+	for _, rel := range idx.inboundEdgesFor(entry.Name, false) {
 		addTokens(fieldTokenSet, rel.viaField)
 		addTokens(fieldTokenSet, rel.edgeName)
 		addTokens(fieldTokenSet, rel.source)

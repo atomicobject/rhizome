@@ -1,6 +1,7 @@
 package query
 
 import (
+	"iter"
 	"sort"
 	"strings"
 
@@ -83,11 +84,6 @@ func (idx *schemaMapIndex) collectInboundEdges() {
 				targetKeys:       targetKeys,
 			}
 			idx.inboundLinks[f.TypeName] = append(idx.inboundLinks[f.TypeName], edge)
-			if f.TypeName != "Note" && f.TypeName != "Node" && f.TypeName != "Section" {
-				for _, impl := range idx.implementors[f.TypeName] {
-					idx.inboundLinks[impl] = append(idx.inboundLinks[impl], edge)
-				}
-			}
 		case ontoschema.FieldKindScalar:
 			if f.Record == nil || f.Record.References == nil {
 				return
@@ -114,11 +110,6 @@ func (idx *schemaMapIndex) collectInboundEdges() {
 					targetKeys:       targetKeys,
 				}
 				idx.inboundLinks[target] = append(idx.inboundLinks[target], edge)
-				if target != "Note" && target != "Node" && target != "Section" {
-					for _, impl := range idx.implementors[target] {
-						idx.inboundLinks[impl] = append(idx.inboundLinks[impl], edge)
-					}
-				}
 			}
 		case ontoschema.FieldKindSection:
 			if !publicDiscoveryType(f.TypeName) || idx.exec.Schema.Types[f.TypeName] == nil {
@@ -156,6 +147,39 @@ func (idx *schemaMapIndex) collectInboundEdges() {
 				continue
 			}
 			recordEdge(name, f)
+		}
+	}
+}
+
+func isBuiltinSharedTarget(name string) bool {
+	switch name {
+	case "Note", "NoteNode", "Node", "Section":
+		return true
+	default:
+		return false
+	}
+}
+
+// Keep each edge under its declared target. Only expand shared targets for
+// display. Using them to rank --about would make every note match a link to Note.
+func (idx *schemaMapIndex) inboundEdgesFor(typeName string, includeShared bool) iter.Seq2[bool, inboundSchemaEdge] {
+	return func(yield func(shared bool, edge inboundSchemaEdge) bool) {
+		for _, edge := range idx.inboundLinks[typeName] {
+			if !yield(false, edge) {
+				return
+			}
+		}
+		for _, target := range idx.exec.Schema.Types[typeName].Interfaces {
+			shared := isBuiltinSharedTarget(target)
+			if shared && !includeShared {
+				continue
+			}
+			for _, edge := range idx.inboundLinks[target] {
+				// Containment is declared for an exact section type.
+				if edge.kind != "contains" && !yield(shared, edge) {
+					return
+				}
+			}
 		}
 	}
 }
@@ -222,7 +246,8 @@ func (idx *schemaMapIndex) populateInboundRelations(entry *SchemaMapType, def *a
 	}
 
 	seen := map[string]bool{}
-	for _, edge := range idx.inboundLinks[entry.Name] {
+	var sharedLinks []SchemaMapRelation
+	for shared, edge := range idx.inboundEdgesFor(entry.Name, true) {
 		if edge.kind == "link" {
 			alreadyCovered := false
 			for _, cov := range covered {
@@ -240,7 +265,7 @@ func (idx *schemaMapIndex) populateInboundRelations(entry *SchemaMapType, def *a
 			continue
 		}
 		seen[key] = true
-		inbound = append(inbound, SchemaMapRelation{
+		relation := SchemaMapRelation{
 			ViaField:         edge.viaField,
 			Source:           edge.source,
 			Kind:             edge.kind,
@@ -250,10 +275,18 @@ func (idx *schemaMapIndex) populateInboundRelations(entry *SchemaMapType, def *a
 			List:             edge.list,
 			IndexedFilterOps: append([]string(nil), edge.indexedFilterOps...),
 			TargetKeys:       append([]string(nil), edge.targetKeys...),
-		})
+		}
+		if shared {
+			sharedLinks = append(sharedLinks, relation)
+		} else {
+			inbound = append(inbound, relation)
+		}
 	}
 
+	// A large number of generic links must not evict type-specific routes.
 	sortMapRelations(inbound)
+	sortMapRelations(sharedLinks)
+	inbound = append(inbound, sharedLinks...)
 	if len(inbound) > schemaMapMaxRelationsPerDirection {
 		entry.OmittedRelations += len(inbound) - schemaMapMaxRelationsPerDirection
 		inbound = inbound[:schemaMapMaxRelationsPerDirection]

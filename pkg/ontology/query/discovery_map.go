@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"sort"
 	"strings"
 
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
@@ -205,18 +204,6 @@ func newSchemaMapIndex(schema *ontoschema.Schema, exec *ExecutableSchema) *schem
 		}
 	}
 
-	for iface, impls := range ontoschema.InterfaceImplementors(schema) {
-		if !publicDiscoveryType(iface) || exec.Schema.Types[iface] == nil {
-			continue
-		}
-		for _, impl := range impls {
-			if publicDiscoveryType(impl) && exec.Schema.Types[impl] != nil {
-				idx.implementors[iface] = append(idx.implementors[iface], impl)
-			}
-		}
-		sort.Strings(idx.implementors[iface])
-	}
-
 	domainSet := map[string]bool{}
 	for name := range schema.Types {
 		if publicDiscoveryType(name) && exec.Schema.Types[name] != nil {
@@ -229,6 +216,18 @@ func newSchemaMapIndex(schema *ontoschema.Schema, exec *ExecutableSchema) *schem
 		}
 	}
 	idx.domainTypes = sortedDiscoveryNames(domainSet)
+	// The executable schema includes built-in interfaces and validates that
+	// each type lists its ancestors. Use the same membership for both directions.
+	for _, name := range idx.domainTypes {
+		if schema.Types[name] == nil {
+			continue
+		}
+		for _, iface := range exec.Schema.Types[name].Interfaces {
+			if schema.Interfaces[iface] != nil && domainSet[iface] {
+				idx.implementors[iface] = append(idx.implementors[iface], name)
+			}
+		}
+	}
 
 	return idx
 }
