@@ -33,12 +33,21 @@ type noteLinkMove struct {
 
 // noteLinkVault is the vault's files on one side of the move.
 type noteLinkVault struct {
-	notes  *obsidian.NotePathCache  // the graph's notes
-	files  *obsidian.VaultFileIndex // every visible file, for attachments and ignored notes
-	exists func(rel string) bool
+	notes *obsidian.NotePathCache  // the graph's notes
+	files *obsidian.VaultFileIndex // every visible file, for attachments and ignored notes
+	// stat returns the path of the entry at rel with symlinked folders resolved.
+	stat func(rel string) (string, linkedEntry)
 }
 
-func (p *noteNamespacePlanner) newNoteMoveLinks(root string, plans []noteMovePlan, hosts []noteNamespaceHost, matcher *ignore.Matcher, capture func(string) (*noteNamespaceFile, error)) (*noteMoveLinks, error) {
+type linkedEntry int
+
+const (
+	linkedNothing linkedEntry = iota
+	linkedFile
+	linkedFolder
+)
+
+func (p *noteNamespacePlanner) newNoteMoveLinks(vault paths.VaultPaths, plans []noteMovePlan, hosts []noteNamespaceHost, matcher *ignore.Matcher, capture func(string) (*noteNamespaceFile, error)) (*noteMoveLinks, error) {
 	links := &noteMoveLinks{moves: make(map[string]noteLinkMove)}
 	targets := make(map[string]bool)
 	for i, plan := range plans {
@@ -83,17 +92,29 @@ func (p *noteNamespacePlanner) newNoteMoveLinks(root string, plans []noteMovePla
 		sources, finals = append(sources, host.source), append(finals, host.final)
 	}
 	links.before.files, links.after.files = obsidian.NewVaultFileIndex(sources), obsidian.NewVaultFileIndex(finals)
-	links.before.exists = func(rel string) bool {
-		_, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
-		return err == nil
-	}
-	links.after.exists = func(rel string) bool {
-		key := obsidian.NormalizeForComparison(rel)
-		if targets[key] {
-			return true
+	links.before.stat = func(rel string) (string, linkedEntry) {
+		abs := filepath.Join(vault.Root(), filepath.FromSlash(rel))
+		info, err := os.Stat(abs)
+		if err != nil {
+			return rel, linkedNothing
 		}
-		_, moved := links.moves[key]
-		return !moved && links.before.exists(rel)
+		if physical, err := vault.RelPhysicalStrict(abs); err == nil {
+			rel = physical.String()
+		}
+		if info.IsDir() {
+			return rel, linkedFolder
+		}
+		return rel, linkedFile
+	}
+	links.after.stat = func(rel string) (string, linkedEntry) {
+		if targets[obsidian.NormalizeForComparison(rel)] {
+			return rel, linkedFile
+		}
+		rel, kind := links.before.stat(rel)
+		if _, moved := links.moves[obsidian.NormalizeForComparison(rel)]; moved {
+			return rel, linkedNothing
+		}
+		return rel, kind
 	}
 	return links, nil
 }
@@ -127,14 +148,27 @@ func (v noteLinkVault) resolve(link obsidian.AuthoredLink, host string) (target 
 		return target, true
 	}
 	// The graph falls back to a file name. A file the link names by its path,
-	// such as an ignored note or an attachment, is what its author meant.
+	// such as an ignored note or an attachment, is what its author meant. A bare
+	// wikilink names no path, and only a Markdown link can open a folder.
+	folder := ""
 	for _, name := range named {
-		if v.exists(name) {
-			return name, false
+		if !link.Markdown && !strings.Contains(link.Path, "/") {
+			break
+		}
+		switch name, kind := v.stat(name); kind {
+		case linkedFile:
+			return name, inGraph && name == target
+		case linkedFolder:
+			if folder == "" && link.Markdown {
+				folder = name
+			}
 		}
 	}
-	if inGraph || link.Markdown {
-		return target, inGraph
+	if inGraph {
+		return target, true
+	}
+	if link.Markdown {
+		return folder, false
 	}
 	if file, ok := v.files.Resolve(link.Path, host); ok && !v.files.Ambiguous(link.Path) {
 		return file, false
@@ -194,9 +228,7 @@ func (f noteLinkForm) spell(target, host string) string {
 	}
 	switch f.style {
 	case linkFromHost:
-		if rel, err := filepath.Rel(filepath.FromSlash(path.Dir(host)), filepath.FromSlash(target)); err == nil {
-			return filepath.ToSlash(rel)
-		}
+		return paths.RelFromDir(path.Dir(host), target)
 	case linkFromRoot:
 		return "/" + target
 	case linkByName:
@@ -218,7 +250,7 @@ func linkStyles(link obsidian.AuthoredLink) []noteLinkStyle {
 func (l *noteMoveLinks) rewrite(host noteNamespaceHost, results []MoveResult) string {
 	content := string(host.file.content)
 	hostMove, hostMoved := l.moves[obsidian.NormalizeForComparison(host.source)]
-	return obsidian.RewriteLinkPaths(content, func(link obsidian.AuthoredLink) (string, bool) {
+	rewritten, intact := obsidian.RewriteLinkPaths(content, func(link obsidian.AuthoredLink) (string, bool) {
 		if link.Path == "" {
 			return "", false // a fragment of the same note
 		}
@@ -269,12 +301,16 @@ func (l *noteMoveLinks) rewrite(host noteNamespaceHost, results []MoveResult) st
 				}
 			}
 		}
-		if inGraph && !link.Loose {
+		if (inGraph || targetMoved) && !link.Loose {
 			line := 1 + strings.Count(content[:link.Start], "\n")
 			l.lost = append(l.lost, fmt.Sprintf("%s:%d: %q reaches %s", host.source, line, link.Path, target))
 		}
 		return "", false
 	})
+	if !intact {
+		l.lost = append(l.lost, host.source+": the new name would break this note's properties or its other links")
+	}
+	return rewritten
 }
 
 // chooseForm finds how the author wrote the link. keep reports that the same
@@ -304,5 +340,5 @@ func (l *noteMoveLinks) lostError() error {
 	if len(list) > shown {
 		list = append(slices.Clone(list[:shown]), fmt.Sprintf("and %d more", len(l.lost)-shown))
 	}
-	return fmt.Errorf("nothing moved: %d link(s) would stop reaching their note, because another note has the same name or alias and no link text can tell them apart:\n  %s\nchoose another name or folder, edit these links first, or skip link updates (rename --no-backlinks, move --update-backlinks=false)", len(l.lost), strings.Join(list, "\n  "))
+	return fmt.Errorf("nothing moved: these links would stop reaching their notes, because another note has the same name or alias or because the link cannot hold the new name:\n  %s\nchoose another name or folder, edit these links first, or skip link updates (rename --no-backlinks, move --update-backlinks=false)", strings.Join(list, "\n  "))
 }

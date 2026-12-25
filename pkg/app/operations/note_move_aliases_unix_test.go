@@ -77,3 +77,16 @@ func TestRenameAndMoveNotesAuthoredParentAliasReferences(t *testing.T) {
 		}
 	}
 }
+
+func TestMoveNotesFollowsLinksThroughAFolderSymlink(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	seedMoveEndpoint(t, root, "notes/Old.md", "o")
+	require.NoError(t, os.Symlink(filepath.Join(root, "notes"), filepath.Join(root, "alias")))
+	ref := seedMoveEndpoint(t, root, "Ref.md", "[[alias/Old]] [x](alias/Old.md)")
+	_, err := actions.MoveNotes(namespaceVault{path: root}, nil, actions.MoveParams{
+		NoteMetadata: namespaceTestMetadata(t), PostApplyRefresher: namespaceTestRefresher(t, root), Moves: []actions.MoveRequest{{Source: "notes/Old.md", Target: "New.md"}}, UpdateBacklinks: true,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "[[New]] [x](New.md)", readMoveEndpoint(t, ref))
+}

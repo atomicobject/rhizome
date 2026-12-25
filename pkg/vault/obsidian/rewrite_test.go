@@ -267,6 +267,8 @@ func TestRewriteLinksInContent_BareMarkdownDestinations(t *testing.T) {
 		{"title without spaces", `[x](old.md "T")`, "new.md", `[x](new.md "T")`},
 		{"encoded title", `[x](%6Fld.md "T")`, "New Note.md", `[x](New%20Note.md "T")`},
 		{"no title encodes spaces", `[x](old.md)`, "New Note.md", `[x](New%20Note.md)`},
+		{"no title encodes angle brackets once", `[x](old.md)`, "New <1>.md", `[x](New%20%3C1%3E.md)`},
+		{"encoded path stays encoded once", `[x](%6Fld.md)`, "New (1.md", `[x](New%20%281.md)`},
 		{"no title and anchor", `[x](old.md#h)`, "a/New Note.md", `[x](a/New%20Note.md#h)`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

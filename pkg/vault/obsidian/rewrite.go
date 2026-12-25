@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 )
@@ -96,10 +97,10 @@ func rewriteLinksInContent(content, oldPath, newPath string, basenameUnique, pre
 		return pathsEqual(targetNorm, oldNorm) || pathsEqual(targetBase, oldBase)
 	}
 
-	rewriteTarget := func(target string, markdown bool) (string, bool) {
+	rewriteTarget := func(target string, markdown bool) (path, newFrag string, encoded, ok bool) {
 		base, fragment := splitRewriteFragment(target)
 		if (oldFragment != "" || preserveDisplay) && fragment != oldFragment {
-			return "", false
+			return "", "", false, false
 		}
 
 		decoded := base
@@ -109,7 +110,7 @@ func rewriteLinksInContent(content, oldPath, newPath string, basenameUnique, pre
 		ext := filepath.Ext(decoded)
 		hadExt := ext != ""
 		if hadExt && !strings.EqualFold(ext, oldExt) {
-			return "", false
+			return "", "", false, false
 		}
 		if !hadExt {
 			ext = oldExt
@@ -130,25 +131,26 @@ func rewriteLinksInContent(content, oldPath, newPath string, basenameUnique, pre
 				replacement = strings.TrimSuffix(replacement, newExt)
 			}
 		default:
-			return "", false
+			return "", "", false, false
 		}
 
-		if decoded != base {
-			replacement = url.PathEscape(replacement)
-		} else if markdown {
-			replacement = rewriteAngleEscaper.Replace(replacement)
-		}
 		if newFragment != "" {
 			fragment = newFragment
 		}
-		return replacement + fragment, true
+		return replacement, fragment, decoded != base, true
 	}
 
 	var edits []rewriteEdit
 	visitLinks(content, func(link AuthoredLink) {
-		replacement, ok := rewriteTarget(link.target, link.Markdown)
+		path, fragment, encoded, ok := rewriteTarget(link.target, link.Markdown)
 		if !ok {
 			return
+		}
+		replacement := path + fragment
+		if encoded {
+			replacement = url.PathEscape(path) + fragment
+		} else if link.Markdown {
+			replacement = rewriteAngleEscaper.Replace(path) + fragment
 		}
 		switch {
 		case !link.Markdown && preserveDisplay && !link.embed && !link.hasDisplay:
@@ -158,7 +160,6 @@ func rewriteLinksInContent(content, oldPath, newPath string, basenameUnique, pre
 				replacement = "<" + replacement + ">"
 				break
 			}
-			path, fragment := splitRewriteFragment(replacement)
 			replacement = markdownsyntax.EncodeMarkdownPath(path) + strings.ReplaceAll(fragment, " ", "%20")
 		}
 		edits = append(edits, rewriteEdit{link.Start, link.Start + len(link.target), replacement})
@@ -189,7 +190,7 @@ func (link AuthoredLink) Spell(path string) (string, bool) {
 		return path, len(links) == 1 && links[0].Path == path && links[0].Display == ""
 	}
 	encoded := markdownsyntax.DecodeMarkdownPath(link.Path) != link.Path
-	if !encoded && markdownsyntax.DecodeMarkdownPath(path) == path && !strings.Contains(path, "#") {
+	if !encoded && markdownsyntax.DecodeMarkdownPath(path) == path && !strings.ContainsAny(path, "#`") {
 		if link.Loose {
 			return path, true
 		}
@@ -207,16 +208,29 @@ func (link AuthoredLink) Spell(path string) (string, bool) {
 
 // RewriteLinkPaths offers every internal link outside code to rewrite and
 // replaces the paths of those it accepts. Fragments, titles, display text and
-// all other bytes stay as written.
-func RewriteLinkPaths(content string, rewrite func(AuthoredLink) (string, bool)) string {
+// all other bytes stay as written. It reports false when a new path changes how
+// the rest of the note reads: a backtick can open a code span over other links,
+// and a quote can end a quoted property.
+func RewriteLinkPaths(content string, rewrite func(AuthoredLink) (string, bool)) (string, bool) {
 	var edits []rewriteEdit
+	links := 0
 	visitLinks(content, func(link AuthoredLink) {
+		links++
 		if replacement, ok := rewrite(link); ok {
 			edits = append(edits, rewriteEdit{link.Start, link.Start + len(link.Path), replacement})
 		}
 	})
+	if len(edits) == 0 {
+		return content, true
+	}
 	rewritten, _ := applyRewriteEdits(content, edits)
-	return rewritten
+	visitLinks(rewritten, func(AuthoredLink) { links-- })
+	if _, err := markdownsyntax.ExtractFrontmatter(rewritten); err != nil {
+		if _, err := markdownsyntax.ExtractFrontmatter(content); err == nil {
+			return rewritten, false
+		}
+	}
+	return rewritten, links == 0
 }
 
 func visitLinks(content string, visit func(AuthoredLink)) {
@@ -262,9 +276,9 @@ func visitLinks(content string, visit func(AuthoredLink)) {
 	visitStructured(content, 0)
 	for _, match := range rewriteLegacyMarkdownPattern.FindAllSubmatchIndex(legacy, -1) {
 		href := content[match[2]:match[3]]
-		start := match[2] + len(href) - len(strings.TrimLeft(href, " \t\r\n"))
+		start := match[2] + len(href) - len(strings.TrimLeftFunc(href, unicode.IsSpace))
 		href = strings.TrimSpace(href)
-		if strings.HasPrefix(href, "http://") || strings.HasPrefix(href, "https://") {
+		if strings.HasPrefix(href, "//") || strings.HasPrefix(href, "http://") || strings.HasPrefix(href, "https://") {
 			continue
 		}
 		path, _ := splitRewriteFragment(href)

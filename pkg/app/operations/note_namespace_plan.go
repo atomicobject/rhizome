@@ -137,7 +137,7 @@ func (p *noteNamespacePlanner) PlanNamespaceMutation(ctx context.Context, lease 
 				summary.Skipped = append(summary.Skipped, host.final)
 				continue
 			}
-			if filepath.Ext(host.final) != ".md" {
+			if !strings.EqualFold(filepath.Ext(host.final), ".md") {
 				continue
 			}
 			file, err := capture(host.source)
@@ -146,7 +146,7 @@ func (p *noteNamespacePlanner) PlanNamespaceMutation(ctx context.Context, lease 
 			}
 			host.file = file
 		}
-		links, err := p.newNoteMoveLinks(vaultPaths.Root(), plans, hosts, matcher, capture)
+		links, err := p.newNoteMoveLinks(vaultPaths, plans, hosts, matcher, capture)
 		if err != nil {
 			return validate.NamespaceMutationPlan{}, err
 		}
