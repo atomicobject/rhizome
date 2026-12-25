@@ -86,6 +86,54 @@ throw {code:"later",details:{n:1n}};`))
 	require.ElementsMatch(t, []any{[]any{"release", "shipments"}, []any{"release", "approvals"}}, paths)
 }
 
+func TestLateReadsKeepReturnedEvidenceAlongsideDeadline(t *testing.T) {
+	requireNode(t)
+	fake := writeExecuteServer(t, `
+const result = {data:{items:["private row"]},extensions:{
+  typedRoots:{items:{status:"capped",returnedCount:1,nextOffset:3}},
+  truncated:[{path:["items","links"],returned:2}],
+  warnings:[{code:"dropped_relation",message:"private warning"}]
+}};
+let outcome = {ok:true,payload:result};
+if (frame.params.operation === "query_recipe") {
+  result.errors = [{message:"private error"}];
+  outcome = {ok:false,exitCode:1,payload:{result}};
+}
+if (frame.params.operation === "files") outcome = {ok:true,payload:{remaining:4}};
+const data = {code:"deadline_exceeded",mayHaveExecuted:true,outcome};
+process.stdout.write(JSON.stringify({jsonrpc:"2.0",id:frame.id,error:{code:-32000,message:"late",data}})+"\n");`)
+	result, err := Execute(t.Context(), executeOptions(t, fake, `
+await rzm.ontologyQuery({query:"{items{title}}"}).catch(() => {});
+await rzm.queryRecipe({op:"run",id:"summary"}).catch(() => {});
+await rzm.files({inputs:["a.md"]}).catch(() => {});
+return "done";`))
+	require.NoError(t, err)
+	require.True(t, result.OK, "%+v", result.Error)
+	require.NotContains(t, strings.Join(result.Diagnostics, "\n"), "private")
+	ev, ok := extractOutcomeEvidence(t, result.Diagnostics)
+	require.True(t, ok)
+	for _, op := range []string{"ontology_query", "query_recipe", "files"} {
+		failure, _ := findEvent(ev.Events, op, "failure")
+		require.Equal(t, "deadline_exceeded", failure["code"], op)
+		require.Nil(t, failure["count"], op)
+	}
+	for _, op := range []string{"ontology_query", "query_recipe"} {
+		warning, _ := findEvent(ev.Events, op, "warning")
+		require.Equal(t, []any{"dropped_relation"}, warning["codes"], op)
+		page, _ := findEvent(ev.Events, op, "coverage")
+		require.Equal(t, "items", page["alias"], op)
+		require.EqualValues(t, 3, page["nextOffset"], op)
+		require.Contains(t, ev.Events, map[string]any{
+			"op": op, "kind": "coverage", "status": "truncated",
+			"path": []any{"items", "links"}, "returnedCount": float64(2),
+		})
+	}
+	partial, _ := findEvent(ev.Events, "query_recipe", "recipe_partial")
+	require.EqualValues(t, 1, partial["errorCount"])
+	files, _ := findEvent(ev.Events, "files", "files")
+	require.EqualValues(t, 4, files["remaining"])
+}
+
 func TestRejectedRepairAndMultipleSearchTails(t *testing.T) {
 	requireNode(t)
 	fake := writeExecuteServer(t, `
