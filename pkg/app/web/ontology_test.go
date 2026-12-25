@@ -452,6 +452,11 @@ func TestBuildStructuralView_PreservesLoosePrefaceOnFileRoot(t *testing.T) {
 	require.Equal(t, "user-stories", view.Root.Children[0].Fragment)
 }
 
+func TestExtractStructuralPreface_KeepsFencedHeadings(t *testing.T) {
+	preface := "Before.\n\n````md\n```\n# code\n```\n# code\n````\n\nAfter."
+	require.Equal(t, preface, extractStructuralPreface(preface+"\n\n## User Stories\n\nBody.\n"))
+}
+
 func TestBuildStructuralView_HoistsInlineSummaryContentIntoFileRoot(t *testing.T) {
 	schema := loadTypedSectionsSchema(t, inlineSectionSchema)
 	spec := schema.Types["Spec"]

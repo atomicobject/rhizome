@@ -57,7 +57,8 @@ func SourceSpanItemParts(content string, span *SourceSpan) (title string, summar
 	}
 	segment := content[span.ContentRange.Start:span.ContentRange.End]
 	if idx := strings.IndexByte(segment, '\n'); idx >= 0 && idx+1 < len(segment) {
-		detail = normalizeSourceSpanItemDetail(segment[idx+1:])
+		fence, _ := markdownsyntax.FenceDelimiter(segment[:idx], "")
+		detail = normalizeSourceSpanItemDetail(segment[idx+1:], fence)
 	}
 	return title, summary, detail
 }
@@ -80,7 +81,7 @@ func SplitTitledItemHeadline(headline string) (title string, summary string, ok 
 	return title, summary, true
 }
 
-func normalizeSourceSpanItemDetail(detail string) string {
+func normalizeSourceSpanItemDetail(detail, fence string) string {
 	lines := strings.Split(strings.Trim(detail, "\n"), "\n")
 	for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
 		lines = lines[1:]
@@ -89,7 +90,6 @@ func normalizeSourceSpanItemDetail(detail string) string {
 		lines = lines[:len(lines)-1]
 	}
 	filtered := lines[:0]
-	fence := ""
 	for _, line := range lines {
 		fence, _ = markdownsyntax.FenceDelimiter(line, fence)
 		if fence == "" && sourceSpanDetailLineIsInlineField(line) {

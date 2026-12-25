@@ -23,11 +23,12 @@ var trailingHeadingBlockIDRE = regexp.MustCompile(`\s+\^([A-Za-z0-9_-]+)\s*$`)
 func matchingHeadingLines(content, oldHeading string) []headingLineMatch {
 	var matches []headingLineMatch
 	oldNorm := markdownsyntax.NormalizeMarkdownHeadingFragment(oldHeading)
+	fenced := markdownsyntax.NoteFencedCodeSpans(content)
 	for _, loc := range headingLineWithHashesRE.FindAllStringSubmatchIndex(content, -1) {
 		if len(loc) < 6 {
 			continue
 		}
-		if headingRenameInFencedCodeBlockAt(content, loc[0]) {
+		if markdownsyntax.Contains(fenced, loc[0]) {
 			continue
 		}
 		text := strings.TrimSpace(content[loc[4]:loc[5]])

@@ -29,8 +29,10 @@ func ScanConfiguredCodeRefsForInputs(ctx context.Context, vaultDef obsidian.Vaul
 	if err != nil {
 		return nil, err
 	}
-	aliasesByPath := aliasesForConfiguredCodeRefs(ctx, vaultDef, noteReader, notes)
-	noteCache := obsidian.BuildNotePathCacheWithAliases(notes, aliasesByPath)
+	noteCache, err := NoteLinkCache(ctx, vaultDef, noteReader, notes)
+	if err != nil {
+		return nil, err
+	}
 	vaultPaths, err := paths.NewVaultPaths(vaultDef.BasePath())
 	if err != nil {
 		return nil, err
@@ -68,11 +70,21 @@ func ScanConfiguredCodeRefsForInputs(ctx context.Context, vaultDef obsidian.Vaul
 	return refsByFile, nil
 }
 
-func aliasesForConfiguredCodeRefs(ctx context.Context, vaultDef obsidian.VaultDefinition, noteReader obsidian.NoteReader, notes []string) map[string][]string {
+// NoteLinkCache resolves authored links against notes, including the aliases
+// the reader exposes. Without loaded facts it reads every note for its aliases.
+func NoteLinkCache(ctx context.Context, vaultDef obsidian.VaultDefinition, noteReader obsidian.NoteReader, notes []string) (*obsidian.NotePathCache, error) {
+	aliases, err := noteAliasesFromReader(ctx, vaultDef, noteReader, notes)
+	if err != nil {
+		return nil, err
+	}
+	return obsidian.BuildNotePathCacheWithAliases(notes, aliases), nil
+}
+
+func noteAliasesFromReader(ctx context.Context, vaultDef obsidian.VaultDefinition, noteReader obsidian.NoteReader, notes []string) (map[string][]string, error) {
 	facts := NoteFactsFromReader(noteReader)
 	if facts.persisted != nil && facts.persisted.store != nil {
 		if aliases, err := facts.persisted.store.CurrentNoteAliases(ctx); err == nil {
-			return aliases
+			return aliases, nil
 		}
 	}
 	if len(facts.byPath) > 0 {
@@ -82,13 +94,16 @@ func aliasesForConfiguredCodeRefs(ctx context.Context, vaultDef obsidian.VaultDe
 				out[path] = aliases
 			}
 		}
-		return out
+		return out, nil
 	}
 	if noteReader == nil || len(notes) == 0 {
-		return nil
+		return nil, nil
 	}
 	out := make(map[string][]string)
 	for _, notePath := range notes {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		content, err := noteReader.GetContents(vaultDef, notePath)
 		if err != nil || content == "" {
 			continue
@@ -101,7 +116,7 @@ func aliasesForConfiguredCodeRefs(ctx context.Context, vaultDef obsidian.VaultDe
 			out[notePath] = aliases
 		}
 	}
-	return out
+	return out, nil
 }
 
 func matchesAnyCodeRefPattern(path string, patterns []string) bool {

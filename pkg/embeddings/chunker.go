@@ -80,7 +80,7 @@ func parseSections(body string) []section {
 	lines := strings.Split(body, "\n")
 	var sections []section
 	current := section{level: 1, heading: ""}
-	inCode := false
+	fence := ""
 
 	flush := func() {
 		if len(current.lines) == 0 && strings.TrimSpace(current.heading) == "" {
@@ -91,11 +91,7 @@ func parseSections(body string) []section {
 
 	for _, raw := range lines {
 		line := strings.TrimRight(raw, "\r")
-		trim := strings.TrimSpace(line)
-		if strings.HasPrefix(trim, "```") || strings.HasPrefix(trim, "~~~") {
-			inCode = !inCode
-		}
-		if inCode {
+		if fence, _ = markdownsyntax.FenceDelimiter(line, fence); fence != "" {
 			current.lines = append(current.lines, line)
 			continue
 		}

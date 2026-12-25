@@ -2494,15 +2494,9 @@ func extractStructuralPreface(markdown string) string {
 	}
 	lines := strings.Split(markdown, "\n")
 	offset := 0
-	inCode := false
+	fence := ""
 	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			inCode = !inCode
-			offset += len(line) + 1
-			continue
-		}
-		if !inCode {
+		if fence, _ = markdownsyntax.FenceDelimiter(line, fence); fence == "" {
 			left := strings.TrimLeft(line, " ")
 			leading := len(line) - len(left)
 			if leading <= 3 && strings.HasPrefix(left, "#") {

@@ -40,20 +40,16 @@ func markerSpans(content string, owner ByteRange) []MarkerSpan {
 	return out
 }
 
-// blankFences replaces the code blocks below a list item's first line with
-// spaces, so a `#tag` or `key:: value` in code is not read as the item's own.
+// blankFences replaces a list item's code blocks with spaces, so a `#tag` or
+// `key:: value` in code is not read as the item's own.
 func blankFences(segment string) string {
-	below := strings.IndexByte(segment, '\n') + 1
-	if below == 0 {
-		return segment
-	}
-	fences := markdownsyntax.FencedCodeSpans(segment[below:])
+	fences := markdownsyntax.FencedCodeSpans(segment)
 	if len(fences) == 0 {
 		return segment
 	}
 	blanked := []byte(segment)
 	for _, fence := range fences {
-		for i := below + fence.Start; i < below+fence.End; i++ {
+		for i := fence.Start; i < fence.End; i++ {
 			if blanked[i] != '\n' {
 				blanked[i] = ' '
 			}

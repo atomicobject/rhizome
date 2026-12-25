@@ -72,7 +72,10 @@ import (
 // they contribute link targets, edges, and section neighbors.
 // v37: a `#` line inside a list item's code fence no longer ends the item, so
 // the item keeps the text and nested items after it.
-const OntologyMaterializationVersion = 37
+// v38: a code fence may open on a list marker line, and a line of inline code
+// that starts with three backticks opens none, so neither hides what follows.
+// An unclosed fence no longer makes a list item own the rest of the note.
+const OntologyMaterializationVersion = 38
 
 // ErrFutureOntologyMaterialization means the persisted ontology projection was
 // produced by a newer materializer than this binary understands.

@@ -63,6 +63,9 @@ func ensureSourceSpanBlockID(snapshot *DocumentSnapshot, projection *NodeProject
 		return "", "", fmt.Errorf("%w: invalid block ID %q", errUnsupportedTarget, blockID)
 	}
 	blockID = uniqueBlockID(blockID, existingBlockIDs(snapshot), projection)
+	if listItemOpensFence(snapshot.Content, span) {
+		return "", "", fmt.Errorf("%w: %s starts with a code block, so its first line cannot hold a block ID", errUnsupportedTarget, projection.Ref.String())
+	}
 	insertAt := sourceSpanBlockIDInsertOffset(snapshot.Content, span)
 	if insertAt < 0 || insertAt > len(snapshot.Content) {
 		return "", "", fmt.Errorf("%w: invalid block ID insert offset for %s", errUnsupportedTarget, projection.Ref.String())
