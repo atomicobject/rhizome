@@ -302,7 +302,7 @@ func (s *NoteSyncer) planChunkUpdates(ctx context.Context, noteID embeddings.Not
 // lookupEmbeddingCache fills embByHash from the Intel vector cache for chunk
 // text the note index could not answer, at the provider's effective size; when
 // neither the provider nor the configuration knows it, the store uses the
-// single size cached for this provider and model.
+// size last cached for this provider and model.
 func (s *NoteSyncer) lookupEmbeddingCache(ctx context.Context, desired []embeddings.ChunkInput, embByHash map[string]embeddings.Embedding) error {
 	if s.EmbeddingCache == nil {
 		return nil

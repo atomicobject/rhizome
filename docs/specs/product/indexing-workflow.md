@@ -134,7 +134,7 @@ effort:: EFF-2026-07-11-16-30
 - Provider-backed work MUST use the configured embedding provider/model and shared compatible semantic runtime lanes.
 - Progress and timing output MUST label primary-chunk planning, provider work, writeback, pruning, intent sync, graph refresh, and maintenance separately.
 - `rzm index --rebuild` MUST clobber the unified SQLite database and WAL/SHM sidecars before recreating every domain; selecting the flag is explicit operator authorization for replacement.
-- `rzm index --rebuild` MUST carry readable paid embedding vectors into the new database unless `--discard-embeddings` is given. A database that cannot be read MUST NOT stop the rebuild, a damaged vector MUST NOT be carried forward, and an interrupted rebuild MUST NOT lose the only copy of a vector.
+- `rzm index --rebuild` MUST carry readable paid embedding vectors into the new database unless `--discard-embeddings` is given. A database that cannot be read MUST NOT stop the rebuild. A vector whose key, size, values, or recorded norm do not check out MUST NOT be carried forward. Neither an interrupted rebuild nor an error other than damage, such as a permission error, may lose the only copy of a vector: the second MUST leave the old database under another name and report where it is.
 - Indexing without `--rebuild` MUST NOT clobber the database; replacement-class failures MUST tell the operator to rerun with `--rebuild`.
 - Automatic maintenance MUST run cheap SQLite upkeep after heavy writes and reserve full `VACUUM` for explicit requests or freelist-gated reclaim.
 - Cross-process indexing MUST coordinate through `.rhizome/index.lock` and priority request files rather than relying on SQLite busy timeouts as the primary guard.

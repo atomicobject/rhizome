@@ -4,7 +4,7 @@
 
 Missing optional paths or absent existing indexes return nil. Config, access, schema, and repair errors propagate. Callers own cleanup. Embedding repair attempts preservation and never unlinks a live database or suppresses a failed repair.
 
-`Clobber` replaces a closed index database for `rzm index --rebuild` and is the only code that removes one. It carries the paid embedding vectors into the new file, checks each row, treats an unreadable old file as nothing to keep, and swaps with one rename so an interrupted call loses no vector. A new table or column that holds paid vectors must be added to its sources.
+`Clobber` replaces a closed index database for `rzm index --rebuild`. Besides it, only `rzm new-worktree` removes one, in the target worktree. It carries the paid embedding vectors into the new file, checks each row, treats a damaged old file as nothing to keep, sets aside one that something else kept it from reading, and swaps with one rename so an interrupted call loses no vector. A new table or column that holds paid vectors must be added to its sources.
 
 Low-level schema/domain construction stays in the store packages. Keep this owner neutral: it must not import application orchestration.
 

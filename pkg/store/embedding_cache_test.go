@@ -37,11 +37,14 @@ func TestEmbeddingCacheSurvivesRetirementAndMatchesExactKey(t *testing.T) {
 		return got
 	}
 	require.Equal(t, embeddings.Embedding{1, 0, 0}, cached()["chunk-hash"])
-	for _, key := range [][2]any{{"other", 3}, {"test", 2}, {"test", 0}} {
+	for _, key := range [][2]any{{"other", 3}, {"other", 0}, {"test", 2}} {
 		got, err := store.EmbeddingCacheVectors(ctx, key[0].(string), "deterministic", key[1].(int), []string{"chunk-hash"})
 		require.NoError(t, err)
-		require.Empty(t, got, "provider and exact dimensions are part of the key; an unknown size with several cached sizes matches nothing")
+		require.Empty(t, got, "provider and exact dimensions are part of the key")
 	}
+	unsized, err := store.EmbeddingCacheVectors(ctx, "test", "deterministic", 0, []string{"chunk-hash", "gone-hash"})
+	require.NoError(t, err)
+	require.Equal(t, map[string]embeddings.Embedding{"chunk-hash": {1, 0, 0, 0}}, unsized, "an unknown size means the one the provider returned last")
 	got, err := store.EmbeddingCacheVectors(ctx, "test", "deterministic", 4, []string{"chunk-hash"})
 	require.NoError(t, err)
 	require.Equal(t, embeddings.Embedding{1, 0, 0, 0}, got["chunk-hash"], "each size is served only its own vector")

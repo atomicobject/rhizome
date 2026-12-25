@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/atomicobject/rhizome/pkg/embeddings"
+	embsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/stretchr/testify/require"
@@ -27,10 +29,15 @@ func countingEmbeddingServer(t *testing.T) (endpoint string, takeTexts func() []
 		var request struct {
 			Model string   `json:"model"`
 			Input []string `json:"input"`
+			// The provider's own size is 8.
+			Dimensions int `json:"dimensions"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
+		}
+		if request.Dimensions == 0 {
+			request.Dimensions = 8
 		}
 		mu.Lock()
 		texts = append(texts, request.Input...)
@@ -38,7 +45,7 @@ func countingEmbeddingServer(t *testing.T) (endpoint string, takeTexts func() []
 		data := make([]map[string]any, len(request.Input))
 		for i, text := range request.Input {
 			sum := sha256.Sum256([]byte(request.Model + "\n" + text))
-			vector := make([]float32, 8)
+			vector := make([]float32, request.Dimensions)
 			for j := range vector {
 				vector[j] = float32(sum[j]) + 1
 			}
@@ -63,9 +70,9 @@ func embeddedRebuildVault(t *testing.T, endpoint string) string {
 	t.Setenv("RHIZOME_OPENAI_API_KEY", "fake-test-api-key")
 	t.Setenv("HOME", t.TempDir())
 	vault := t.TempDir()
-	embeddings := "\n  enabled: true\n  provider: openai\n  model: text-embedding-3-small\n  endpoint: " + endpoint + "\n  dimensions: 8\n"
+	settings := "\n  enabled: true\n  provider: openai\n  model: text-embedding-3-small\n  endpoint: " + endpoint + "\n  dimensions: 8\n"
 	for rel, content := range map[string]string{
-		".rhizome/config.yml":              "notes:\n  includes: [\"notes/*.md\"]\ncode:\n  enabled: true\n  goRoots: [src]\nnoteEmbeddings:" + embeddings + "codeEmbeddings:" + embeddings,
+		".rhizome/config.yml":              "notes:\n  includes: [\"notes/*.md\"]\ncode:\n  enabled: true\n  goRoots: [src]\nnoteEmbeddings:" + settings + "codeEmbeddings:" + settings,
 		".rhizome/ontology/schema.graphql": "type Decision @node(paths: [\"notes/decision-*.md\"]) { summary: String }\n",
 		"notes/decision-cache.md":          "---\nsummary: Cache embeddings\n---\n# Cache embeddings\n\nReuse vectors when content is unchanged.\n\n## Consequences\n\nRebuilds stay cheap.\n",
 		"notes/guide.md":                   "# Guide\n\nUntyped guidance.\n\n## Usage\n\nRun the index after edits.\n",
@@ -133,6 +140,63 @@ func TestRebuildSendsNoUnchangedTextToTheProvider(t *testing.T) {
 	require.Len(t, takeTexts(), 1, "only the edited section is new text")
 }
 
+func editRebuildTestConfig(t *testing.T, vault, old, replacement string) {
+	t.Helper()
+	path := filepath.Join(vault, ".rhizome", "config.yml")
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Contains(t, string(content), old)
+	require.NoError(t, os.WriteFile(path, bytes.ReplaceAll(content, []byte(old), []byte(replacement)), 0o600))
+}
+
+// Without a configured size, the provider learns it only from a response, so
+// the index can record a size of zero.
+func TestRebuildWithoutConfiguredDimensionsSendsNoUnchangedText(t *testing.T) {
+	endpoint, takeTexts := countingEmbeddingServer(t)
+	vault := embeddedRebuildVault(t, endpoint)
+	editRebuildTestConfig(t, vault, "  dimensions: 8\n", "")
+	rebuildTestIndex(t, vault)
+	require.NotEmpty(t, takeTexts())
+	before := publishedVectors(t, vault)
+
+	for range 2 {
+		output := rebuildTestIndex(t, vault, "--rebuild")
+		require.Empty(t, takeTexts())
+		require.NotContains(t, output, "could not be read")
+		require.NoError(t, embsqlite.ValidateExisting(t.Context(), embsqlite.File(repoconfig.UnifiedIndexPath(vault, "")), embsqlite.Notes,
+			embeddings.IndexMetadata{Provider: "openai", Model: "text-embedding-3-small"}), "search must accept the index")
+		require.Equal(t, before, publishedVectors(t, vault))
+	}
+}
+
+// Removing the configured size leaves vectors of two sizes behind. The first
+// rebuild may pay for the new size, but no later one may pay again.
+func TestRebuildPaysOnceAfterTheConfiguredDimensionsAreRemoved(t *testing.T) {
+	endpoint, takeTexts := countingEmbeddingServer(t)
+	vault := embeddedRebuildVault(t, endpoint)
+	editRebuildTestConfig(t, vault, "dimensions: 8", "dimensions: 4")
+	rebuildTestIndex(t, vault)
+	require.NotEmpty(t, takeTexts())
+
+	editRebuildTestConfig(t, vault, "  dimensions: 4\n", "")
+	require.NoError(t, os.WriteFile(filepath.Join(vault, "notes", "guide.md"), []byte("# Guide\n\nUntyped guidance.\n\n## Usage\n\nRun the index after every edit.\n"), 0o600))
+	rebuildTestIndex(t, vault)
+	require.NotEmpty(t, takeTexts())
+
+	rebuildTestIndex(t, vault, "--rebuild")
+	takeTexts()
+	rebuildTestIndex(t, vault, "--rebuild")
+	require.Empty(t, takeTexts())
+
+	// The code index holds one size, and only a new vector shows that it is no
+	// longer the provider's. The error must name the way out.
+	require.NoError(t, os.WriteFile(filepath.Join(vault, "src", "foo.go"), []byte("package fixture\n\n// Foo computes a new result.\nfunc Foo() int { return 3 }\n"), 0o600))
+	_, _, err := runCLIWithVault(t, []string{"index", "--in-process", "--vault", vault}, "", vault)
+	require.ErrorContains(t, err, "run `rzm index --rebuild --discard-embeddings`")
+	rebuildTestIndex(t, vault, "--rebuild", "--discard-embeddings")
+	require.NotEmpty(t, publishedVectors(t, vault))
+}
+
 // A database from before the vector cache holds its paid vectors only in the
 // vector tables, whether the rebuild is explicit or recovery resets the domain.
 func TestRebuildAndRecoveryReuseVectorsFromBeforeTheVectorCache(t *testing.T) {
@@ -144,11 +208,13 @@ func TestRebuildAndRecoveryReuseVectorsFromBeforeTheVectorCache(t *testing.T) {
 	for _, test := range []struct {
 		name      string
 		plainOnly bool
+		noSize    bool
 		state     string
 		args      []string
 	}{
 		{name: "rebuild typed notes", state: `UPDATE rzm_migration_state SET version = 77 WHERE domain = 'intel'`, args: []string{"--rebuild"}},
 		{name: "rebuild plain notes", plainOnly: true, state: `UPDATE rzm_migration_state SET version = 77 WHERE domain = 'intel'`, args: []string{"--rebuild"}},
+		{name: "rebuild plain notes without configured dimensions", plainOnly: true, noSize: true, state: `UPDATE rzm_migration_state SET version = 77 WHERE domain = 'intel'`, args: []string{"--rebuild"}},
 		{name: "rebuild plain notes after a finished backfill lost its cache", plainOnly: true, state: `INSERT INTO index_metadata (key, value) VALUES ('intel_embedding_cache_note_backfill', '1')`, args: []string{"--rebuild"}},
 		{name: "recover typed notes", state: `UPDATE rzm_migration_state SET version = 40 WHERE domain = 'intel'`},
 		{name: "recover plain notes", plainOnly: true, state: `UPDATE rzm_migration_state SET version = 40 WHERE domain = 'intel'`},
@@ -158,6 +224,9 @@ func TestRebuildAndRecoveryReuseVectorsFromBeforeTheVectorCache(t *testing.T) {
 			vault := embeddedRebuildVault(t, endpoint)
 			if test.plainOnly {
 				require.NoError(t, os.RemoveAll(filepath.Join(vault, ".rhizome", "ontology")))
+			}
+			if test.noSize {
+				editRebuildTestConfig(t, vault, "  dimensions: 8\n", "")
 			}
 			rebuildTestIndex(t, vault)
 			require.NotEmpty(t, takeTexts())
@@ -199,10 +268,7 @@ func TestRebuildUnderAnotherModelUsesOnlyThatModelsVectors(t *testing.T) {
 	first := takeTexts()
 	before := publishedVectors(t, vault)
 
-	config := filepath.Join(vault, ".rhizome", "config.yml")
-	content, err := os.ReadFile(config)
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(config, bytes.ReplaceAll(content, []byte("text-embedding-3-small"), []byte("text-embedding-3-large")), 0o600))
+	editRebuildTestConfig(t, vault, "text-embedding-3-small", "text-embedding-3-large")
 	rebuildTestIndex(t, vault, "--rebuild")
 	require.ElementsMatch(t, first, takeTexts(), "the new model has embedded none of these texts")
 	after := publishedVectors(t, vault)

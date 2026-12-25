@@ -9,7 +9,9 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
+	"time"
 
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	embsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
@@ -177,10 +179,57 @@ func TestClobberSurvivesADatabaseItCannotRead(t *testing.T) {
 			salvage, err := Clobber(t.Context(), path, false)
 			require.NoError(t, err)
 			require.Zero(t, salvage.Kept)
+			require.Empty(t, salvage.SetAside, "damage does not go away")
 			require.NoFileExists(t, path)
 			requireNoLeftovers(t, path)
 		})
 	}
+}
+
+// A permission or I/O error says nothing about what the database holds, so it
+// may still be the only copy of its vectors.
+func TestClobberSetsAsideADatabaseItCouldNotOpen(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("file modes do not stop this user from reading")
+	}
+	path := filepath.Join(t.TempDir(), "db.sqlite")
+	require.NoError(t, seedPaidVectors(t, path).Close())
+	require.NoError(t, os.WriteFile(path+"-wal", nil, 0o600))
+	require.NoError(t, os.Chmod(path, 0))
+
+	salvage, err := Clobber(t.Context(), path, false)
+	require.NoError(t, err)
+	require.Zero(t, salvage.Kept)
+	require.Error(t, salvage.Unread)
+	require.NoFileExists(t, path)
+	requireNoLeftovers(t, path)
+
+	require.NoError(t, os.Chmod(salvage.SetAside, 0o600))
+	require.ElementsMatch(t, []string{noteRow, codeRow}, paidVectors(t, salvage.SetAside, "note", "code"))
+}
+
+// The copy is what matters. Folding the old WAL in first is optional, so a
+// reader that prevents it must not hold up the rebuild.
+func TestClobberDoesNotWaitForAReaderOfTheOldDatabase(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not replace an open file")
+	}
+	path := filepath.Join(t.TempDir(), "db.sqlite")
+	store := seedPaidVectors(t, path)
+	defer func() { require.NoError(t, store.Close()) }()
+	reader, err := store.DB().BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, reader.Rollback()) }()
+	var rows int
+	require.NoError(t, reader.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM intel_embedding_cache`).Scan(&rows))
+
+	started := time.Now()
+	salvage, err := Clobber(t.Context(), path, false)
+	require.NoError(t, err)
+	require.Equal(t, 2, salvage.Kept)
+	require.Less(t, time.Since(started), 25*time.Second, "SQLite's default busy wait is 30 seconds")
 }
 
 // Rebuild is also the way out of a database a newer build wrote.
@@ -226,7 +275,8 @@ func TestClobberLeavesBadRowsBehind(t *testing.T) {
 		"short key":       insert("test", 4, hash[:63], vectorBytes(1, 2, 3, 4)),
 		"key not hex":     insert("test", 4, "z"+hash[1:], vectorBytes(1, 2, 3, 4)),
 		"no provider":     insert("", 4, hash, vectorBytes(1, 2, 3, 4)),
-		"code dimensions": fmt.Sprintf(`INSERT INTO code_embedding_cache (content_hash, embedding, norm, dimensions, created_at) VALUES ('%s', X'%X', 1, 3, 1)`, hash, vectorBytes(1, 2, 3)),
+		"code dimensions": fmt.Sprintf(`INSERT INTO code_embedding_cache (content_hash, embedding, norm, dimensions, created_at) VALUES ('%s', X'%X', 0, 4, 1)`, hash, vectorBytes(1, 2, 3)),
+		"changed values":  fmt.Sprintf(`INSERT INTO code_embedding_cache (content_hash, embedding, norm, dimensions, created_at) VALUES ('%s', X'%X', 5.4772, 4, 1)`, hash, vectorBytes(1, 2, 3, 0)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "db.sqlite")
@@ -374,7 +424,7 @@ func TestClobberKeepsTheOldDatabaseWhenItCannotFinish(t *testing.T) {
 	require.NoError(t, removeDatabase(path+rebuildSuffix))
 	require.NoError(t, os.MkdirAll(filepath.Join(path+rebuildSuffix, "in-the-way"), 0o755))
 	_, err = Clobber(t.Context(), path, false)
-	require.Error(t, err)
+	require.ErrorContains(t, err, path+rebuildSuffix, "the error names the file it leaves behind")
 
 	after, err := os.ReadFile(path)
 	require.NoError(t, err)

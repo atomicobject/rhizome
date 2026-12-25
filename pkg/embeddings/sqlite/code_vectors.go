@@ -153,7 +153,7 @@ func (s *CodeStore) UpsertItemEmbeddingBatch(ctx context.Context, items []codein
 			}
 			dims := s.runtime.Dimensions.Load()
 			if dims > 0 && len(vec) != int(dims) {
-				return fmt.Errorf("embedding dimension mismatch: have %d want %d", len(vec), dims)
+				return fmt.Errorf("embedding dimension mismatch: have %d want %d; if the configured dimensions changed, run `rzm index --rebuild --discard-embeddings`", len(vec), dims)
 			}
 			rowID := rowIDs[string(item.AnchorID)]
 			if rowID <= 0 {

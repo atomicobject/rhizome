@@ -144,7 +144,7 @@ func (s OntologyNodeSyncer) PrepareProjections(ctx context.Context, projections 
 	// Text embedded once with this provider, model and size is never sent
 	// again, even after ownership transitions or rebuilds deleted its state.
 	// When neither the provider nor the configuration knows the size yet, the
-	// store uses the single size cached for this provider and model.
+	// store uses the size last cached for this provider and model.
 	dims := s.Provider.Dimensions()
 	if dims <= 0 {
 		dims = s.ProviderInfo.Dimensions

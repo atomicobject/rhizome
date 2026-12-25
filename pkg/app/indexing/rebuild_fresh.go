@@ -53,6 +53,8 @@ func describeSalvage(salvage indexstore.Salvage, discardEmbeddings bool) string 
 	switch {
 	case discardEmbeddings:
 		return "discarded all embeddings"
+	case salvage.SetAside != "":
+		return fmt.Sprintf("kept %d embeddings; the old index could not be read (%v) and is now at %s. To recover its embeddings, fix the cause, move it back and rebuild again. Otherwise delete it", salvage.Kept, salvage.Unread, salvage.SetAside)
 	case salvage.Unread != nil && salvage.Kept == 0:
 		return fmt.Sprintf("no embeddings could be kept: %v", salvage.Unread)
 	case salvage.Unread != nil:

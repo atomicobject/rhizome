@@ -151,25 +151,35 @@ func createEmbeddingCacheSchema(ctx context.Context, db execer) error {
 	return nil
 }
 
+// EmbeddingCacheDimensions returns the vector size last cached for a provider and
+// model, or zero. Default provider configurations learn their size only from a
+// first provider response, which a run that reuses every vector never gets. The
+// texts that a size since changed misses are cached at the right one, which
+// every later call then returns.
+func (s *Store) EmbeddingCacheDimensions(ctx context.Context, provider, model string) (int, error) {
+	// Only a cache of several sizes needs the newest row, which no index finds
+	// but which is nearly always of the model in use.
+	var size sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `
+		SELECT CASE WHEN smallest IS largest THEN smallest ELSE (
+			SELECT dimensions FROM intel_embedding_cache NOT INDEXED
+			WHERE provider = ?1 AND model = ?2 ORDER BY rowid DESC LIMIT 1) END
+		FROM (SELECT
+			(SELECT MIN(dimensions) FROM intel_embedding_cache WHERE provider = ?1 AND model = ?2) AS smallest,
+			(SELECT MAX(dimensions) FROM intel_embedding_cache WHERE provider = ?1 AND model = ?2) AS largest)`,
+		provider, model).Scan(&size)
+	return int(size.Int64), err
+}
+
 // EmbeddingCacheVectors returns cached vectors of exactly dims values
-// keyed by text hash. Default provider configurations learn their size only
-// from a first provider response, so an unknown size (dims <= 0) uses the one
-// size cached for this provider and model; with none or several it matches
-// nothing rather than guessing.
+// keyed by text hash. An unknown size (dims <= 0) uses EmbeddingCacheDimensions.
 func (s *Store) EmbeddingCacheVectors(ctx context.Context, provider, model string, dims int, hashes []string) (map[string]embeddings.Embedding, error) {
 	hashes = normalizeNonEmptyStrings(hashes)
 	out := make(map[string]embeddings.Embedding, len(hashes))
 	if dims <= 0 && len(hashes) > 0 {
-		var smallest, largest sql.NullInt64
-		if err := s.db.QueryRowContext(ctx, `
-			SELECT
-				(SELECT MIN(dimensions) FROM intel_embedding_cache WHERE provider = ? AND model = ?),
-				(SELECT MAX(dimensions) FROM intel_embedding_cache WHERE provider = ? AND model = ?)`,
-			provider, model, provider, model).Scan(&smallest, &largest); err != nil {
+		var err error
+		if dims, err = s.EmbeddingCacheDimensions(ctx, provider, model); err != nil {
 			return nil, err
-		}
-		if smallest.Valid && smallest.Int64 == largest.Int64 {
-			dims = int(smallest.Int64)
 		}
 	}
 	if dims <= 0 {
@@ -203,7 +213,8 @@ func (s *Store) EmbeddingCacheVectors(ctx context.Context, provider, model strin
 }
 
 // UpsertEmbeddingCache records provider vectors. Text embedded once is
-// not sent to the provider again; only PruneEmbeddingCache removes rows.
+// not sent to the provider again; only PruneEmbeddingCache removes rows. The
+// vectors become the newest rows, also where they replace earlier ones.
 func (s *Store) UpsertEmbeddingCache(ctx context.Context, entries []EmbeddingCacheEntry) error {
 	if len(entries) == 0 {
 		return nil
@@ -211,11 +222,8 @@ func (s *Store) UpsertEmbeddingCache(ctx context.Context, entries []EmbeddingCac
 	ctx = indexingperf.WithOp(ctx, "intel.upsert_embedding_cache")
 	return s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
 		stmt, err := tx.PrepareContext(ctx, `
-			INSERT INTO intel_embedding_cache (provider, model, dimensions, text_hash, vector, format)
-			VALUES (?, ?, ?, ?, ?, ?)
-			ON CONFLICT(provider, model, dimensions, text_hash) DO UPDATE SET
-				vector = excluded.vector,
-				format = excluded.format`)
+			INSERT OR REPLACE INTO intel_embedding_cache (provider, model, dimensions, text_hash, vector, format)
+			VALUES (?, ?, ?, ?, ?, ?)`)
 		if err != nil {
 			return err
 		}
@@ -257,7 +265,9 @@ func backfillEmbeddingCacheSchema(ctx context.Context, tx *sql.Tx) error { // v7
 
 // ontologyVectorRows and noteVectorRows select the vectors of one size
 // published in Intel as cache rows: provider, model, dimensions, text_hash,
-// vector, format. A note row's provider is prefixed with providerPrefix.
+// vector, format. A note row's provider is prefixed with providerPrefix. The note
+// metadata names one model for all of them, so without a recorded size, vectors
+// of several sizes could be of several models, and none is selected.
 func ontologyVectorRows(dims int) string {
 	return fmt.Sprintf(`
 		SELECT s.provider, s.model, length(v.embedding) / 4, s.chunk_text_hash, v.embedding, ''
@@ -275,7 +285,10 @@ func noteVectorRows(dims int, providerPrefix string) string {
 		JOIN intel_chunks c ON c.owner_type = 'doc_section' AND c.content_hash != ''
 		JOIN intel_embeddings e ON e.chunk_id = c.chunk_id AND e.dimensions = %[1]d
 		JOIN %[2]s v ON v.chunk_id = e.chunk_row_id
-		WHERE m.id = 1 AND COALESCE(m.provider, '') != '' AND COALESCE(m.model, '') != '' AND m.dimensions = %[1]d
+		WHERE m.id = 1 AND COALESCE(m.provider, '') != '' AND COALESCE(m.model, '') != ''
+			AND (m.dimensions = %[1]d OR COALESCE(m.dimensions, 0) = 0 AND NOT EXISTS (
+				SELECT 1 FROM intel_embeddings o JOIN intel_chunks oc ON oc.chunk_id = o.chunk_id
+				WHERE oc.owner_type = 'doc_section' AND o.dimensions != %[1]d))
 			AND length(v.embedding) = %[1]d * 4`, dims, intelVecTableName(dims), providerPrefix)
 }
 
