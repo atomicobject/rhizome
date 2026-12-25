@@ -52,14 +52,16 @@ func Parse(notePath, content string) []*Node {
 		}
 		if len(active) > 0 {
 			identifierLine := trim
-			listItem, itemOwnsID := false, false
+			listItem, itemID := false, ""
 			if content, ok := sectionListItemContent(trim); ok {
 				identifierLine = content
 				listItem = true
-				// A space-indented list item owns its block ID. Only a metadata
-				// bullet, such as `- id:: ^x`, names the section.
+				// A metadata bullet, such as `- id:: ^x`, names the section. Any
+				// other list item, which only spaces can indent, owns its block ID.
 				key, _, _ := strings.Cut(content, "::")
-				itemOwnsID = strings.HasPrefix(line[leadingSpaces:], trim) && !markdownsyntax.IsMetadataKey(strings.TrimSpace(key))
+				if strings.HasPrefix(line[leadingSpaces:], trim) && !markdownsyntax.IsMetadataKey(strings.TrimSpace(key)) {
+					itemID, _ = ItemBlockID(content)
+				}
 			}
 			if candidate, malformed, ok := ProseBlockIDCandidate(trim); ok && !listItem {
 				current := active[len(active)-1]
@@ -81,7 +83,7 @@ func Parse(notePath, content string) []*Node {
 					}
 					continue
 				}
-				if raw[current].blockID == "" && !itemOwnsID {
+				if raw[current].blockID == "" && candidate != itemID {
 					raw[current].blockID = candidate
 				}
 			}
@@ -207,6 +209,25 @@ func CountLeadingSpaces(s string) int {
 		count++
 	}
 	return count
+}
+
+// ItemBlockID returns the block ID that a list item's first line gives the item,
+// or the malformed ID it tries to give.
+func ItemBlockID(line string) (id, malformed string) {
+	line = strings.TrimSpace(line)
+	if candidate, malformed, ok := ProseBlockIDCandidate(line); ok {
+		if malformed {
+			return "", candidate
+		}
+		return candidate, ""
+	}
+	if candidate, ok := InlineIdentifierBlockID(line); ok {
+		if !markdownsyntax.ValidBlockID(candidate) {
+			return "", candidate
+		}
+		return candidate, ""
+	}
+	return "", ""
 }
 
 func ProseBlockIDCandidate(trimmed string) (string, bool, bool) {

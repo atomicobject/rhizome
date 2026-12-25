@@ -8,7 +8,7 @@ Pure Markdown grammar with no Rhizome package dependencies: frontmatter boundari
 
 `NextLineStart`, `ByteRun`, and `FenceLine` are shared lexical scanning primitives. `FenceLine` recognizes delimiter candidates with up to three leading spaces; slot and template scanners own their opening/closing state. These helpers do not apply document-level code protection on their own.
 
-A list item owns its own block ID, so only a metadata bullet such as `- id:: ^x` names the section around it. `structure` links parents to children by pointer, never by source ID, because authors can repeat a block ID. A list item ends where a section starts, and a `#` line inside its code fence does not end it. Any Markdown must project: one note that fails stops the index of its whole vault.
+A list item owns its own block ID, so only a metadata bullet such as `- id:: ^x` names the section around it. `structure` links parents to children by pointer, never by source ID, because authors can repeat a block ID. A list item ends where a section starts, and a `#` line inside its code fence does not end it. `sectionparse` and `structure` must agree on what is code, or an ID can end up with no owner, so both take their fences from `FenceDelimiter`. Any Markdown must project: one note that fails stops the index of its whole vault.
 
 ## SPEC-0133 boundary, last verified 2026-11-06
 

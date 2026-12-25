@@ -139,22 +139,27 @@ func TestParseKeepsListItemsWithTheirAuthoredParent(t *testing.T) {
 }
 
 func TestParseGivesAnIdentifierFieldOneOwner(t *testing.T) {
-	for content, want := range map[string]string{
-		"## Items\n- first id:: ^x\n":   "first id::",
-		"## Items\n- [ ] id:: ^x\n":     "id::",
-		"## Items\n- id:: ^x\n- text\n": "Items",
-		"## Items\nid:: ^x\n- text\n":   "Items",
+	for content, want := range map[string][]string{
+		"## Items\n- first id:: ^x\n":   {"first id:: ^x"},
+		"## Items\n- [ ] id:: ^x\n":     {"id:: ^x"},
+		"## Items\n- id:: ^x\n- text\n": {"Items ^x"},
+		"## Items\nid:: ^x\n- text\n":   {"Items ^x"},
+		// The item takes the first ID on its line and leaves the other.
+		"## Items\n- a ^y id:: ^x\n": {"Items ^x", "a ^y id:: ^y"},
+		// The heading and list parsers must agree on where each code fence ends.
+		"## Items\n\u00a0~~~\n- a id:: ^x\n":                        {"a id:: ^x"},
+		"## Items\n```\n```\u00a0\n- a id:: ^y\n```\n- b id:: ^x\n": {"b id:: ^x"},
+		"---\nd: |\n  ```\n---\n```\n## Items\n- a id:: ^x\n":       {"a id:: ^x"},
 	} {
 		var got []string
 		for _, owner := range Parse("note.md", content).Owners {
 			for _, locator := range owner.Locators {
 				if locator.Kind == noteformat.FragmentTargetBlock {
-					require.Equal(t, "x", locator.Value)
-					got = append(got, owner.Title.Value)
+					got = append(got, owner.Title.Value+" ^"+locator.Value)
 				}
 			}
 		}
-		require.Equal(t, []string{want}, got, content)
+		require.Equal(t, want, got, content)
 	}
 }
 
@@ -163,4 +168,25 @@ func TestParseKeepsFencedLinesInTheirListItem(t *testing.T) {
 	items := ParseMarkdownListSourceSpans("note.md", content, nil)
 	require.Len(t, items, 1)
 	require.Equal(t, strings.TrimSuffix(content, "# Next\n"), items[0].Content)
+}
+
+func TestParseReadsNoMarkersOrFieldsInAnItemsFence(t *testing.T) {
+	content := "- parent #real\n  ```sh\n  # comment\n  #action-item\n  status:: fenced\n  ```\n  status:: open\n"
+	facts := Parse("note.md", content)
+	require.Len(t, facts.Owners, 2)
+	item := facts.Owners[1]
+	require.Len(t, item.Markdown.Markers, 1)
+	require.Equal(t, "#real", item.Markdown.Markers[0].Value)
+	require.Len(t, item.Properties, 1)
+	field := item.Properties[0].ValueRange.Range
+	require.Equal(t, "open", content[field.StartByte:field.EndByte])
+	require.Equal(t, "```sh\n# comment\n#action-item\nstatus:: fenced\n```", item.Markdown.ItemDetail.Value)
+}
+
+func TestParseKeepsHeadingLevelsWhenABlockIDRepeats(t *testing.T) {
+	var levels []int
+	for _, owner := range Parse("note.md", "# A\n^same\n## B\n^same\n### C\n").Owners[1:] {
+		levels = append(levels, owner.Markdown.HeadingLevel)
+	}
+	require.Equal(t, []int{1, 2, 3}, levels)
 }

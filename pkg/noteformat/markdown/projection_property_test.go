@@ -20,6 +20,7 @@ func TestProjectAcceptsOrdinaryMarkdown(t *testing.T) {
 		"block id shared by nested sections":  "# A\n^x\n\n## B\n^x\n\n### C\n",
 		"block id shared by item and section": "# A\n\n- a ^x\n- b\n\n^x\n",
 		"block id above a horizontal rule":    "Paragraph ^x\n---\n",
+		"blank frontmatter key":               "---\n' ': blank\n\"\": empty\ntitle: T\n---\n",
 		"fence marker inside frontmatter":     "---\ndesc: |\n  ```\n---\n- a\n  ```\n  # b\n  ```\n",
 	} {
 		t.Run(name, func(t *testing.T) { projectMarkdown(t, "n/a.md", content) })

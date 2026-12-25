@@ -132,60 +132,26 @@ func MergeSpans(spans []Span) []Span {
 
 func fencedCodeSpans(content string) []Span {
 	var spans []Span
-	openStart := -1
-	var fenceByte byte
-	fenceLen := 0
-	for lineStart := 0; lineStart <= len(content); {
-		lineEnd := strings.IndexByte(content[lineStart:], '\n')
-		if lineEnd < 0 {
-			lineEnd = len(content)
-		} else {
-			lineEnd += lineStart + 1
+	openStart, fence := 0, ""
+	for lineStart := 0; lineStart < len(content); {
+		lineEnd := len(content)
+		if newline := strings.IndexByte(content[lineStart:], '\n'); newline >= 0 {
+			lineEnd = lineStart + newline + 1
 		}
-		contentEnd := lineEnd
-		for contentEnd > lineStart && (content[contentEnd-1] == '\n' || content[contentEnd-1] == '\r') {
-			contentEnd--
-		}
-		marker, validIndent := fenceMarkerStart(content, lineStart, contentEnd)
-		if validIndent && marker < contentEnd && (content[marker] == '`' || content[marker] == '~') {
-			run := ByteRun(content, marker, content[marker])
-			if run >= 3 {
-				if openStart < 0 {
-					openStart, fenceByte, fenceLen = lineStart, content[marker], run
-				} else if content[marker] == fenceByte && run >= fenceLen && onlyMarkdownSpace(content[marker+run:contentEnd]) {
-					spans = append(spans, linkSpan(openStart, lineEnd))
-					openStart = -1
-				}
+		if next, toggled := FenceDelimiter(content[lineStart:lineEnd], fence); toggled {
+			if fence == "" {
+				openStart = lineStart
+			} else {
+				spans = append(spans, linkSpan(openStart, lineEnd))
 			}
-		}
-		if lineEnd == len(content) {
-			break
+			fence = next
 		}
 		lineStart = lineEnd
 	}
-	if openStart >= 0 {
+	if fence != "" {
 		spans = append(spans, linkSpan(openStart, len(content)))
 	}
 	return spans
-}
-
-// fenceMarkerStart accepts any leading indentation: a fence inside a nested
-// list item is still code, and an over-indented fence line is code either way.
-func fenceMarkerStart(content string, lineStart, lineEnd int) (int, bool) {
-	marker := lineStart
-	for marker < lineEnd && (content[marker] == ' ' || content[marker] == '\t') {
-		marker++
-	}
-	return marker, true
-}
-
-func onlyMarkdownSpace(content string) bool {
-	for i := range content {
-		if content[i] != ' ' && content[i] != '\t' {
-			return false
-		}
-	}
-	return true
 }
 
 func ByteRun(content string, start int, value byte) int {

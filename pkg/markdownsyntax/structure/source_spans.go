@@ -28,6 +28,7 @@ type SourceSpan struct {
 	ID               string
 	NotePath         string
 	Shape            Shape
+	Level            int // Heading level. Zero for a list item.
 	Title            string
 	ParentID         string
 	Children         []*SourceSpan
@@ -64,12 +65,14 @@ func ParseMarkdownListSourceSpans(notePath, content string, sections []*SourceSp
 		if frontmatter.Valid(len(content)) && start < frontmatter.End {
 			continue
 		}
-		if sectionStarts[start] || fence == "" && isTopLevelATXHeading(line) {
+		if sectionStarts[start] {
+			fence = "" // Stay in step with the section parser, which is outside code here.
+		}
+		if fence == "" && isTopLevelATXHeading(line) {
 			headings = append(headings, start)
 			continue
 		}
-		trim := strings.TrimSpace(line)
-		if nextFence, toggled := markdownsyntax.FenceDelimiter(trim, fence); toggled {
+		if nextFence, toggled := markdownsyntax.FenceDelimiter(line, fence); toggled {
 			fence = nextFence
 			continue
 		}
@@ -135,6 +138,7 @@ func sectionSourceSpans(nodes []*sectionparse.Node) []*SourceSpan {
 				ID:               section.ID,
 				NotePath:         section.NotePath,
 				Shape:            Section,
+				Level:            section.Level,
 				Title:            section.Title,
 				BlockID:          section.BlockID,
 				MalformedBlockID: section.MalformedBlockID,

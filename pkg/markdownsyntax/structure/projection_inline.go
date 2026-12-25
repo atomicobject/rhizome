@@ -183,7 +183,7 @@ func ScanInlineFieldsInListOwnContent(content string, ranges []ByteRange) []Inli
 }
 
 func ScanInlineFieldsInListSegment(segment string, baseOffset int) []InlineFieldSpan {
-	lines := strings.SplitAfter(segment, "\n")
+	lines := strings.SplitAfter(blankFences(segment), "\n")
 	out := make([]InlineFieldSpan, 0)
 	offset := baseOffset
 	for _, rawLine := range lines {

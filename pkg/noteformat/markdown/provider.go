@@ -3,6 +3,7 @@
 package markdown
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -130,6 +131,9 @@ func appendRootMetadata(frontmatter map[string]any, diagnostics []noteformat.Dia
 	facts := make([]noteformat.RootMetadataFact, 0, len(keys))
 	for _, key := range keys {
 		value, err := noteformat.NewMetadataValue(frontmatter[key])
+		if strings.TrimSpace(key) == "" {
+			err = errors.New("the key is blank")
+		}
 		if err != nil {
 			diagnostics = append(diagnostics, noteformat.Diagnostic{
 				Code:    "markdown_metadata_unsupported",

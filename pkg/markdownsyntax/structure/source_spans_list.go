@@ -2,7 +2,6 @@ package structure
 
 import (
 	"fmt"
-	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax/sectionparse"
 
 	"strings"
@@ -53,7 +52,7 @@ func parseListItemStart(line string, lineStart int) (rawMarkdownItem, bool) {
 			return rawMarkdownItem{}, false
 		}
 	}
-	blockID, malformed := blockIDFromItemLine(line[contentStart:])
+	blockID, malformed := sectionparse.ItemBlockID(line[contentStart:])
 	return rawMarkdownItem{
 		parentIndex:  -1,
 		indent:       indent,
@@ -141,22 +140,6 @@ func checkboxToken(s string) (bool, int, bool) {
 	default:
 		return false, 0, false
 	}
-}
-
-func blockIDFromItemLine(line string) (string, string) {
-	if candidate, malformed, ok := sectionparse.ProseBlockIDCandidate(strings.TrimSpace(line)); ok {
-		if malformed {
-			return "", candidate
-		}
-		return candidate, ""
-	}
-	if candidate, ok := sectionparse.InlineIdentifierBlockID(strings.TrimSpace(line)); ok {
-		if !markdownsyntax.ValidBlockID(candidate) {
-			return "", candidate
-		}
-		return candidate, ""
-	}
-	return "", ""
 }
 
 func markdownSourceSpanFromRaw(notePath, content string, item rawMarkdownItem) *SourceSpan {

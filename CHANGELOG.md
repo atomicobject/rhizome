@@ -12,7 +12,7 @@
 - `rzm agent list-tags` lists an indexed vault's tags. It had always returned an empty list.
 - A module action that reports problems and fails, such as `rzm kb check`, now shows its findings on the command line, to agents, and to custom views. Before, it showed only `exit status 1`. The command still exits 1.
 - `rzm agentic-engineering status` lists only what needs you once your current user is set. It never recognized the configured Person, so it listed everyone's decisions and owed checks. When the current user does not resolve to a Person, `status` says why and lists everything, and the Delivery page no longer filters by it. `rzm agent current-user show` help now says it does not look the Person up.
-- One note no longer stops the whole vault from indexing. These notes used to: a list item with a field like `first id:: ^x`, a `#` line in a code block inside a list item, a block ID used twice in a note, and a block ID on the line above `---`. A list item now keeps the text and nested items after such a code block. The first start after this update refreshes the ontology index once.
+- One note no longer stops the whole vault from indexing. These notes used to: a list item with a field like `first id:: ^x`, a `#` line in a code block inside a list item, a block ID used twice in a note, a block ID on the line above `---`, and a blank property name. A list item now keeps the text and nested items after such a code block, and a tag or field inside the code block is no longer read as the item's own. The first start after this update reads every note again once.
 
 ## [v0.62.0] - 2026-12-24
 
