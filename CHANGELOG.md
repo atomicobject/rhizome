@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- A typed field now shows, sorts and filters by one value in three cases that disagreed. A declared `title` filters, sorts and groups by the title you see, also when it comes from the note's heading. A number field named `score` shows its value instead of nothing. A link field written as a Markdown link, such as `who:: [Ada](ada.md)`, now reaches its note, in the body and in frontmatter. Existing indexes update once on upgrade, without sending text to the embedding provider again. A view also keeps a note's typed links when the note has a nested field, such as one read from `meta.title`. Before, those links stopped opening their record.
 - Four more kinds of note no longer stop the whole vault from indexing:
   - A note with items directly under its title whose IDs come from the note's, such as `## Step one`. Those items now get their IDs, as deeper ones do. When neither the item nor the note has an ID, `rzm validate` reports the missing one.
   - A note with a typed section that lacks a required field. `rzm validate` reports the field.

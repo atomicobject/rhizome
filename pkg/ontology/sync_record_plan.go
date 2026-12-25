@@ -131,6 +131,9 @@ func newRecordBinding(schema *ontoschema.Schema) *recordBinding {
 		if key != "" && key != ontoschema.RecordTargetKeyFileStem {
 			b.keyFields = append(b.keyFields, key)
 		}
+		if key == "title" {
+			b.keyFields = append(b.keyFields, WrittenTitleField)
+		}
 	}
 	for name := range owners {
 		b.refOwners = append(b.refOwners, name)
@@ -208,7 +211,14 @@ type publishedRecordTarget struct {
 	fields   map[string][]string
 }
 
-func (t publishedRecordTarget) field(key string) []string { return t.fields[strings.ToLower(key)] }
+// field returns the values the note was projected with, so a published note and
+// a reprojected one offer the same keys. A title is matched as written.
+func (t publishedRecordTarget) field(key string) []string {
+	if HasWrittenTitle(t.typ.ByName[key]) {
+		key = WrittenTitleField
+	}
+	return t.fields[strings.ToLower(key)]
+}
 
 func (b *recordBinding) decodePublishedTargets(roots []semdb.OntologyPublishedRoot) ([]publishedRecordTarget, []string) {
 	out := make([]publishedRecordTarget, 0, len(roots))

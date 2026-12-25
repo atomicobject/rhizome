@@ -159,7 +159,7 @@ func (p Planner) BuildPredicate(ctx context.Context, filter FilterInput) (Predic
 		}
 		return PredicateResult{}, false
 	}
-	predicate := readmodel.FieldPredicate{FieldName: field.Name, Op: op}
+	predicate := readmodel.FieldPredicate{FieldName: key.Canonical, Op: op}
 	var warnings []diag.Warning
 	switch op {
 	case readmodel.FieldOpExists:
@@ -212,7 +212,7 @@ func (p Planner) BuildSort(sortItem SortInput) (readmodel.FieldSort, bool) {
 		return readmodel.FieldSort{}, false
 	}
 	return readmodel.FieldSort{
-		FieldName: field.Name,
+		FieldName: key.Canonical,
 		ValueKind: capability.ValueKind,
 		Desc:      desc,
 		NullsLast: true,

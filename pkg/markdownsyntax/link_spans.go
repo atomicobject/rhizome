@@ -171,6 +171,21 @@ func (link StructuredLink) ResolverInput() string {
 	return filepath.ToSlash(link.Target)
 }
 
+// MarkdownLinkValue returns the target of a value that is one whole internal
+// Markdown link, such as a link field written `[Ada](../people/ada.md)`.
+func MarkdownLinkValue(value string) (string, bool) {
+	value = strings.TrimSpace(value)
+	if !strings.HasPrefix(value, "[") || !strings.HasSuffix(value, ")") {
+		return "", false
+	}
+	for _, link := range collectStructuredLinks(value, nil) {
+		if link.Kind == StructuredLinkMarkdown && link.RawSpan.Text(value) == value {
+			return link.ResolverInput(), true
+		}
+	}
+	return "", false
+}
+
 // ScanStructuredLinks discovers internal links in source order. It skips
 // fenced and inline code, and excludes external Markdown targets. All offsets
 // are byte offsets into content so callers can construct precise edits.

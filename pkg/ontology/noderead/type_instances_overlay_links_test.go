@@ -64,7 +64,7 @@ type Person @node(paths: ["people/*.md"]) { name: String @field }
 		"tasks/c.md":      "---\nowner: '[[people/bob]]'\n---\n# C\n",
 	}
 	staged := overlaySortFixtureService(t, schema, before)
-	for _, authored := range []string{"[[Ally]]", "[[Ally|Alice display]]", "[[alice]]", "[[people/alice]]", "people/alice.md"} {
+	for _, authored := range []string{"[[Ally]]", "[[Ally|Alice display]]", "[[alice]]", "[[people/alice]]", "people/alice.md", "[Alice](../people/alice.md)", "[Alice](</people/alice.md>)"} {
 		t.Run(authored, func(t *testing.T) {
 			updates := map[string]string{"tasks/a.md": "---\nowner: '" + authored + "'\n---\n# A\n"}
 			after := maps.Clone(before)

@@ -55,8 +55,8 @@ func loadExternalOntologyTypes(ctx context.Context, store *semdb.Store, schema *
 				}
 				values, _ := extractFieldValues(job.doc, field)
 				for _, raw := range values {
-					if targetPath, ok := cache.ResolveNote(UnwrapLinkValue(raw)); ok {
-						addTarget(targetPath)
+					if target, ok := ResolveLinkValue(cache, raw, job.doc.Path); ok {
+						addTarget(target.Path)
 					}
 				}
 			}
@@ -120,10 +120,11 @@ func globalSourceLinkTargets(note *projectedNote, cache *obsidian.NotePathCache)
 				continue
 			}
 			for _, raw := range projection.Fields[field.Name].Values {
-				targetPath, ok := cache.ResolveNote(UnwrapLinkValue(raw))
+				target, ok := ResolveLinkValue(cache, raw, projection.Ref.NotePath)
 				if !ok {
 					continue
 				}
+				targetPath := target.Path
 				if _, exists := seenTargets[targetPath]; exists {
 					continue
 				}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
-	"path"
 	"sort"
 	"strings"
 
@@ -118,18 +117,13 @@ func ontologyDependencyTargetInputNorms(paths []string, aliasesByPath map[string
 		if notePath == "" {
 			continue
 		}
-		for _, value := range []string{
-			notePath,
-			strings.TrimSuffix(notePath, path.Ext(notePath)),
-			strings.TrimSuffix(path.Base(notePath), path.Ext(notePath)),
-		} {
-			if norm := readmodel.LinkDependencyKey(value); norm != "" {
-				seen[norm] = struct{}{}
-			}
-		}
+		keys := readmodel.NoteDependencyKeys(notePath)
 		for _, alias := range aliasesByPath[notePath] {
-			if norm := readmodel.LinkDependencyKey(alias); norm != "" {
-				seen[norm] = struct{}{}
+			keys = append(keys, readmodel.AliasDependencyKeys(alias)...)
+		}
+		for _, key := range keys {
+			if key != "" {
+				seen[key] = struct{}{}
 			}
 		}
 	}

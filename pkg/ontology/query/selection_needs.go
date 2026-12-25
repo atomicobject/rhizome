@@ -78,8 +78,15 @@ func (e *executor) compileNoteSelectionNeeds(set ast.SelectionSet, sourceTypes [
 			switch current := selection.(type) {
 			case *ast.Field:
 				switch current.Name {
-				case "path", "nodeId", "nodeKind", "score", "content":
+				case "path", "nodeId", "nodeKind", "content":
 					// No note metadata, properties, tags, issues, or catalog fields required.
+				case "score":
+					for _, typeName := range types {
+						if sf := e.declaredScoreField(typeName, current); sf != nil {
+							needs.NeedTypes = true
+							addAuthoredField(sf)
+						}
+					}
 				case recordFieldUpdatedAt, recordFieldIssueCount:
 					// Record facts need no note hydration unless an authored field shadows the name.
 					candidateTypes := types
@@ -305,11 +312,11 @@ func (e *executor) selectionNoteAssessmentNeed(set ast.SelectionSet, sourceTypes
 					need = noteAssessmentFull
 					return
 				}
-				if noteBuiltinFields[current.Name] {
-					continue
-				}
 				for _, typeName := range types {
-					sf := e.noteFieldForTypeName(typeName, current.Name)
+					sf := e.declaredScoreField(typeName, current)
+					if !noteBuiltinFields[current.Name] {
+						sf = e.noteFieldForTypeName(typeName, current.Name)
+					}
 					if sf == nil {
 						continue
 					}

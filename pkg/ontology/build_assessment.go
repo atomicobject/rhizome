@@ -518,8 +518,7 @@ func assessLinkField(doc *noteDoc, field *ontoschema.Field, cache *obsidian.Note
 
 	out := make([]semdb.OntologyEdgeRow, 0, len(values))
 	for _, raw := range values {
-		targetInput := UnwrapLinkValue(raw)
-		targetPath, ok := cache.ResolveNote(targetInput)
+		resolved, ok := ResolveLinkValue(cache, raw, doc.Path)
 		if !ok {
 			issue := withTypeFieldVariant(ValidationIssue{
 				Code:      "link_target_missing",
@@ -533,6 +532,7 @@ func assessLinkField(doc *noteDoc, field *ontoschema.Field, cache *obsidian.Note
 			issues = append(issues, issue)
 			continue
 		}
+		targetPath := resolved.Path
 		dstType := resolveType(targetPath)
 		if !ontoschema.TypeMatchesOrImplements(schema, dstType, field.TypeName) {
 			issue := withTargetTypeVariant(ValidationIssue{

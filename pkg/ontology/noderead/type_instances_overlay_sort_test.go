@@ -233,6 +233,43 @@ func TestScopeReadOverlayTypeInstancesMatchesCommitted(t *testing.T) {
 			paths: []string{"specs/product-b.md", "specs/product-c.md"},
 		},
 		{
+			name:   "declared title sorts by a staged heading",
+			schema: `type ProductSpec @node(paths: ["specs/*.md"]) { title: String! }`,
+			before: map[string]string{
+				"specs/product.md": "# Zed\n",
+				"specs/b.md":       "---\ntitle: Bravo\n---\n# Heading\n",
+				"specs/c.md":       "# Charlie\n",
+			},
+			updates: map[string]string{"specs/product.md": "# Alpha\n"},
+			request: TypeInstancesRequest{Limit: 10, Sort: []readmodel.FieldSort{{FieldName: "title"}}},
+			paths:   []string{"specs/product.md", "specs/b.md", "specs/c.md"},
+		},
+		{
+			name:   "declared title filters by a staged heading",
+			schema: `type ProductSpec @node(paths: ["specs/*.md"]) { title: String! }`,
+			before: map[string]string{
+				"specs/product.md": "# Zed\n",
+				"specs/b.md":       "# Alpha\n",
+			},
+			updates: map[string]string{"specs/product.md": "# Alpha\n"},
+			request: TypeInstancesRequest{Limit: 10, Sort: []readmodel.FieldSort{{FieldName: "path"}}, Predicates: []readmodel.FieldPredicate{{FieldName: "title", Op: readmodel.FieldOpEq,
+				Values: []readmodel.FieldValueRow{{ValueText: "Alpha", ValueNorm: "alpha"}}}}},
+			paths: []string{"specs/b.md", "specs/product.md"},
+		},
+		{
+			name:   "written title sorts and filters by the staged header",
+			schema: `type ProductSpec @node(paths: ["specs/*.md"]) { title: String! headline: String @display(role: TITLE) }`,
+			before: map[string]string{
+				"specs/product.md": "---\ntitle: Zed\nheadline: Shown\n---\n",
+				"specs/b.md":       "---\ntitle: Bravo\nheadline: Shown\n---\n",
+				"specs/c.md":       "# Alpha\n",
+			},
+			updates: map[string]string{"specs/product.md": "---\ntitle: Alpha\nheadline: Shown\n---\n"},
+			request: TypeInstancesRequest{Limit: 10, Sort: []readmodel.FieldSort{{FieldName: ontology.WrittenTitleField}},
+				Predicates: []readmodel.FieldPredicate{{FieldName: ontology.WrittenTitleField, Op: readmodel.FieldOpExists}}},
+			paths: []string{"specs/product.md", "specs/b.md"},
+		},
+		{
 			name:   "typed boolean excludes touched false",
 			schema: `type ProductSpec @node(paths: ["specs/*.md"]) { ready: Boolean @field }`,
 			before: map[string]string{

@@ -36,16 +36,16 @@ type OntologyLinkTarget struct {
 }
 
 type OntologyLinkTargetResolver interface {
-	ResolveOntologyLinkTarget(field *ontoschema.Field, targetInput string) (OntologyLinkTarget, bool)
+	ResolveOntologyLinkTarget(field *ontoschema.Field, targetInput, fromPath string) (OntologyLinkTarget, bool)
 }
 
-type OntologyLinkTargetResolverFunc func(field *ontoschema.Field, targetInput string) (OntologyLinkTarget, bool)
+type OntologyLinkTargetResolverFunc func(field *ontoschema.Field, targetInput, fromPath string) (OntologyLinkTarget, bool)
 
-func (fn OntologyLinkTargetResolverFunc) ResolveOntologyLinkTarget(field *ontoschema.Field, targetInput string) (OntologyLinkTarget, bool) {
+func (fn OntologyLinkTargetResolverFunc) ResolveOntologyLinkTarget(field *ontoschema.Field, targetInput, fromPath string) (OntologyLinkTarget, bool) {
 	if fn == nil {
 		return OntologyLinkTarget{}, false
 	}
-	return fn(field, targetInput)
+	return fn(field, targetInput, fromPath)
 }
 
 type BuildIntelOntologyNodeReadModelOptions struct {
@@ -196,6 +196,16 @@ func IntelOntologyNodeFieldReadModelForProjection(schema *ontoschema.Schema, pro
 			continue
 		}
 		binding, ok := projection.Fields[field.Name]
+		if projection.Record == nil && projection.Ref.Kind == NodeKindNote && HasWrittenTitle(field) {
+			for i, value := range presentValues(binding) {
+				row := ontologyNodeFieldValueForValue(schema, node, field, binding, value, i, now)
+				row.FieldName = WrittenTitleField
+				out = append(out, row)
+			}
+			if title := NodeTitle(projection); title != "" && ReadsNoteTitle(projection.Type, field) {
+				binding.Values, binding.Present, binding.Presence, ok = []string{title}, true, SourcePresent, true
+			}
+		}
 		if !ok {
 			continue
 		}
@@ -219,14 +229,10 @@ func IntelOntologyNodeFieldReadModelForProjection(schema *ontoschema.Schema, pro
 			}
 			continue
 		}
-		values := binding.Values
 		if ontoschema.IsSectionSummary(field) {
-			values = SectionSummaryValues(projection, field)
+			binding.Values = SectionSummaryValues(projection, field)
 		}
-		if len(values) == 0 && binding.Present {
-			values = []string{""}
-		}
-		for i, value := range values {
+		for i, value := range presentValues(binding) {
 			// Empty-binding Link fields would emit a row with empty value_norm and
 			// no target identity, which leaves a stale "present but unresolved"
 			// signal in the index. Skip the row instead so reads stay quiet.
@@ -241,6 +247,13 @@ func IntelOntologyNodeFieldReadModelForProjection(schema *ontoschema.Schema, pro
 		}
 	}
 	return out, dependencies
+}
+
+func presentValues(binding FieldBinding) []string {
+	if len(binding.Values) == 0 && binding.Present {
+		return []string{""}
+	}
+	return binding.Values
 }
 
 func ontologyNodeFieldValueForValue(schema *ontoschema.Schema, node readmodel.NodeRow, field *ontoschema.Field, binding FieldBinding, value string, ordinal int, now int64) readmodel.FieldValueRow {
@@ -270,7 +283,7 @@ func ontologyNodeFieldValueForValueWithOptions(schema *ontoschema.Schema, node r
 		if opts.LinkResolver == nil {
 			row.TargetNotePath = targetInput
 			row.TargetSourceLocator = row.TargetNotePath
-		} else if target, ok := opts.LinkResolver.ResolveOntologyLinkTarget(field, targetInput); ok {
+		} else if target, ok := opts.LinkResolver.ResolveOntologyLinkTarget(field, targetInput, node.NotePath); ok {
 			row.TargetNotePath = strings.TrimSpace(target.NotePath)
 			row.TargetTypeName = strings.TrimSpace(target.TypeName)
 			row.TargetNodeID = strings.TrimSpace(target.NodeID)

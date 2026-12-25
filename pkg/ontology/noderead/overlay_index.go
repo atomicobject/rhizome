@@ -220,7 +220,7 @@ func (index *ReadOverlayIndex) addProjection(schema *ontoschema.Schema, projecti
 	if projection == nil {
 		return
 	}
-	record := nodeRecordFromOverlayProjection(schema, projection, updatedAt)
+	record := nodeRecordFromOverlayProjection(projection, updatedAt)
 	key := RefIdentityKey(record.Ref)
 	if key == "" {
 		return
@@ -278,11 +278,7 @@ func (index *ReadOverlayIndex) addItemForTypes(schema *ontoschema.Schema, record
 	}
 }
 
-func nodeRecordFromOverlayProjection(schema *ontoschema.Schema, projection *ontology.NodeProjection, updatedAt int64) NodeRecord {
-	title := projection.Ref.String()
-	if workspace := ontology.BuildNodeWorkspaceFromProjectionWithSchema(schema, projection); workspace != nil {
-		title = workspace.Node.Title
-	}
+func nodeRecordFromOverlayProjection(projection *ontology.NodeProjection, updatedAt int64) NodeRecord {
 	content := ""
 	if projection.Ref.StartByte >= 0 && projection.Ref.EndByte > projection.Ref.StartByte && projection.Ref.EndByte <= len(projection.Snapshot.Content) {
 		content = strings.TrimSpace(projection.Snapshot.Content[projection.Ref.StartByte:projection.Ref.EndByte])
@@ -290,7 +286,7 @@ func nodeRecordFromOverlayProjection(schema *ontoschema.Schema, projection *onto
 	return NodeRecord{
 		Ref:             projection.Ref,
 		Path:            projection.Ref.NotePath,
-		Title:           title,
+		Title:           ontology.NodeTitle(projection),
 		Content:         content,
 		Frontmatter:     frontmatterWithTemporalText(projection.Snapshot.Frontmatter, projection.Type),
 		InlineProps:     projectionInlineProps(projection),
