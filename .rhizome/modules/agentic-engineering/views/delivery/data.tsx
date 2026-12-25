@@ -161,15 +161,24 @@ export function useHistory(enabled = true) {
 
 export type User = { path: string; name: string };
 type UserRead = {
-  ontology?: { currentUser?: { found: boolean; path?: string | null; title?: string | null } };
+  ontology?: {
+    currentUser?: {
+      found: boolean;
+      path?: string | null;
+      title?: string | null;
+      errorCode?: string | null;
+    };
+  };
 };
-const USER_QUERY = `query AgenticEngineeringCurrentUser { ontology { currentUser { found path title } } }`;
+const USER_QUERY = `query AgenticEngineeringCurrentUser { ontology { currentUser { found path title errorCode } } }`;
 
-/** The configured current user (`rzm agent current-user set`), or null when none resolves. */
+/** The configured current user (`rzm agent current-user set`), or null when none resolves to a Person. */
 export function useCurrentUser(enabled = true): User | null {
   const query = useGraphQL<UserRead>(USER_QUERY, undefined, { enabled, partial: true });
   const user = query.data?.ontology?.currentUser;
-  return user?.found && user.path ? { path: user.path, name: user.title ?? user.path } : null;
+  return user?.found && !user.errorCode && user.path
+    ? { path: user.path, name: user.title ?? user.path }
+    : null;
 }
 
 /**

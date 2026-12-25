@@ -25,7 +25,7 @@ func (commandOptions *vaultCommandOptions) newAgentCurrentUserCmd() *cobra.Comma
 func (commandOptions *vaultCommandOptions) newAgentCurrentUserShowCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "show",
-		Short: "Show configured current-user identity",
+		Short: "Show the configured current-user ref; use validate to look it up",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := assertRuntimeFreeAgentOperation(cmd); err != nil {
 				writeAgentError(err)
