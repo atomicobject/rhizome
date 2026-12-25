@@ -156,6 +156,6 @@ type Task implements Section @node(locator: EMBEDDED) @source(shape: CHECKBOX_IT
 }`}))
 	listBacked, err := ontoschema.LoadSchema(root)
 	require.NoError(t, err)
-	issues, _ = run(t, listBacked, "# Tasks\n- [ ] Fix it #task ref:: ^old\n  id:: task.1\n")
+	issues, _ = run(t, listBacked, "# Tasks\n^old\n\n- [ ] Fix it #task ref:: ^old\n  id:: task.1\n")
 	require.Equal(t, 1, issues, "a heading resolves to the list item that shares its block ID")
 }
