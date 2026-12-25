@@ -29,7 +29,7 @@ type languageSpec struct {
 // TextBlock represents a chunk of comment text extracted from source code.
 type TextBlock struct {
 	Text   string
-	Line   int // 1-based start line
+	Line   int // 1-based start line, set by ExtractCommentBlocks
 	Offset int // Byte offset in source
 }
 
@@ -131,13 +131,23 @@ func DetectLanguage(path string) string {
 // and code spans so retrieval links come from comments/docstrings rather than
 // incidental string literals.
 func ExtractCommentBlocks(lang, source string) []TextBlock {
+	// Fallback to slash+block comments for unknown languages.
+	extract := extractSlashLineBlockComments
 	if spec, ok := languageSpecsByName[strings.ToLower(lang)]; ok {
 		if extractor := spec.extractor(); extractor != nil {
-			return extractor(source)
+			extract = extractor
 		}
 	}
-	// Fallback to slash+block comments for unknown languages.
-	return extractSlashLineBlockComments(source)
+	blocks := extract(source)
+	// Lines come from offsets here, so an extractor cannot lose count of the
+	// newlines it skips inside strings.
+	line, pos := 1, 0
+	for i := range blocks {
+		line += strings.Count(source[pos:blocks[i].Offset], "\n")
+		pos = blocks[i].Offset
+		blocks[i].Line = line
+	}
+	return blocks
 }
 
 func extractSlashLineBlockComments(source string) []TextBlock {
@@ -152,23 +162,12 @@ func extractSlashStyleComments(source string, allowLineComments bool) []TextBloc
 	var blocks []TextBlock
 	n := len(source)
 	i := 0
-	line := 1
 
 	for i < n {
-		// Check for newline to increment line counter
-		if source[i] == '\n' {
-			line++
-			i++
-			continue
-		}
-
 		// Check for single-line string "..."
 		if source[i] == '"' {
 			i++
 			for i < n {
-				if source[i] == '\n' {
-					line++ // Strings generally shouldn't span lines unescaped, but for safety
-				}
 				if source[i] == '\\' {
 					i += 2 // Skip escaped char
 					continue
@@ -211,7 +210,6 @@ func extractSlashStyleComments(source string, allowLineComments bool) []TextBloc
 			content := source[start:i]
 			blocks = append(blocks, TextBlock{
 				Text:   content,
-				Line:   line,
 				Offset: start,
 			})
 			continue
@@ -220,12 +218,8 @@ func extractSlashStyleComments(source string, allowLineComments bool) []TextBloc
 		// Check for block comment /* ... */
 		if i+1 < n && source[i] == '/' && source[i+1] == '*' {
 			start := i
-			startLine := line
 			i += 2
 			for i+1 < n {
-				if source[i] == '\n' {
-					line++
-				}
 				if source[i] == '*' && source[i+1] == '/' {
 					i += 2
 					break
@@ -235,7 +229,6 @@ func extractSlashStyleComments(source string, allowLineComments bool) []TextBloc
 			content := source[start:i]
 			blocks = append(blocks, TextBlock{
 				Text:   content,
-				Line:   startLine,
 				Offset: start,
 			})
 			continue
@@ -251,22 +244,12 @@ func extractHTMLComments(source string) []TextBlock {
 	var blocks []TextBlock
 	n := len(source)
 	i := 0
-	line := 1
 
 	for i < n {
-		if source[i] == '\n' {
-			line++
-			i++
-			continue
-		}
-
 		if source[i] == '"' || source[i] == '\'' || source[i] == '`' {
 			quote := source[i]
 			i++
 			for i < n {
-				if source[i] == '\n' {
-					line++
-				}
 				if source[i] == '\\' && i+1 < n {
 					i += 2
 					continue
@@ -282,12 +265,8 @@ func extractHTMLComments(source string) []TextBlock {
 
 		if strings.HasPrefix(source[i:], "<!--") {
 			start := i
-			startLine := line
 			i += len("<!--")
 			for i < n {
-				if source[i] == '\n' {
-					line++
-				}
 				if strings.HasPrefix(source[i:], "-->") {
 					i += len("-->")
 					break
@@ -296,7 +275,6 @@ func extractHTMLComments(source string) []TextBlock {
 			}
 			blocks = append(blocks, TextBlock{
 				Text:   source[start:i],
-				Line:   startLine,
 				Offset: start,
 			})
 			continue
@@ -313,27 +291,16 @@ func extractPythonComments(source string) []TextBlock {
 	var blocks []TextBlock
 	n := len(source)
 	i := 0
-	line := 1
 
 	for i < n {
-		if source[i] == '\n' {
-			line++
-			i++
-			continue
-		}
-
 		// Check for triple-quoted strings (docstrings): """ or '''
 		if i+2 < n {
 			// Triple double quotes
 			if source[i] == '"' && source[i+1] == '"' && source[i+2] == '"' {
 				start := i
-				startLine := line
 				i += 3
 				// Find closing """
 				for i+2 < n {
-					if source[i] == '\n' {
-						line++
-					}
 					if source[i] == '"' && source[i+1] == '"' && source[i+2] == '"' {
 						i += 3
 						break
@@ -343,7 +310,6 @@ func extractPythonComments(source string) []TextBlock {
 				content := source[start:i]
 				blocks = append(blocks, TextBlock{
 					Text:   content,
-					Line:   startLine,
 					Offset: start,
 				})
 				continue
@@ -352,13 +318,9 @@ func extractPythonComments(source string) []TextBlock {
 			// Triple single quotes
 			if source[i] == '\'' && source[i+1] == '\'' && source[i+2] == '\'' {
 				start := i
-				startLine := line
 				i += 3
 				// Find closing '''
 				for i+2 < n {
-					if source[i] == '\n' {
-						line++
-					}
 					if source[i] == '\'' && source[i+1] == '\'' && source[i+2] == '\'' {
 						i += 3
 						break
@@ -368,7 +330,6 @@ func extractPythonComments(source string) []TextBlock {
 				content := source[start:i]
 				blocks = append(blocks, TextBlock{
 					Text:   content,
-					Line:   startLine,
 					Offset: start,
 				})
 				continue
@@ -381,10 +342,12 @@ func extractPythonComments(source string) []TextBlock {
 			i++
 			for i < n {
 				if source[i] == '\n' {
-					line++
 					break // Unescaped newline ends string in Python
 				}
 				if source[i] == '\\' {
+					if strings.HasPrefix(source[i+1:], "\r\n") {
+						i++ // An escaped CRLF continues the string.
+					}
 					i += 2
 					continue
 				}
@@ -407,7 +370,6 @@ func extractPythonComments(source string) []TextBlock {
 			content := source[start:i]
 			blocks = append(blocks, TextBlock{
 				Text:   content,
-				Line:   line,
 				Offset: start,
 			})
 			continue
@@ -425,23 +387,13 @@ func extractScriptStyleComments(source string) []TextBlock {
 	var blocks []TextBlock
 	n := len(source)
 	i := 0
-	line := 1
 
 	for i < n {
-		if source[i] == '\n' {
-			line++
-			i++
-			continue
-		}
-
 		// Check for string "..." or '...'
 		if source[i] == '"' || source[i] == '\'' {
 			quote := source[i]
 			i++
 			for i < n {
-				if source[i] == '\n' {
-					line++
-				}
 				if source[i] == '\\' {
 					i += 2
 					continue
@@ -465,7 +417,6 @@ func extractScriptStyleComments(source string) []TextBlock {
 			content := source[start:i]
 			blocks = append(blocks, TextBlock{
 				Text:   content,
-				Line:   line,
 				Offset: start,
 			})
 			continue
