@@ -15,8 +15,8 @@ import (
 const (
 	// Keep in lockstep with pkg/store's Intel schema plan; differential tests in
 	// this package verify both constants against a live store.Open database.
-	IntelSchemaVersion     = 86
-	IntelSchemaFingerprint = "intel-schema-v86-2026-12-23-ontology-published-schema"
+	IntelSchemaVersion     = 87
+	IntelSchemaFingerprint = "intel-schema-v87-2026-12-25-index-storage"
 )
 
 type NoteProjectionStatus string
