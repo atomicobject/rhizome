@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -519,8 +520,10 @@ func postJSONWithStatus(t *testing.T, url string, body any, wantStatus int, out 
 	response, err := http.DefaultClient.Do(request)
 	require.NoError(t, err)
 	defer response.Body.Close()
-	require.Equal(t, wantStatus, response.StatusCode)
-	require.NoError(t, json.NewDecoder(response.Body).Decode(out))
+	content, err := io.ReadAll(response.Body)
+	require.NoError(t, err)
+	require.Equal(t, wantStatus, response.StatusCode, string(content))
+	require.NoError(t, json.Unmarshal(content, out))
 }
 
 func TestOntologyEditSessions_ClosedEffortSaysWhyItWasNotSaved(t *testing.T) {

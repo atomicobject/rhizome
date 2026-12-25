@@ -78,14 +78,8 @@ func sourceSpanBlockIDInsertOffset(content string, span *MarkdownSourceSpan) int
 	if span == nil || !span.Range.Valid(len(content)) {
 		return -1
 	}
-	lineEnd := span.Range.End
-	if idx := strings.IndexByte(content[span.Range.Start:span.Range.End], '\n'); idx >= 0 {
-		lineEnd = span.Range.Start + idx
-	}
-	for lineEnd > span.Range.Start && (content[lineEnd-1] == ' ' || content[lineEnd-1] == '\t') {
-		lineEnd--
-	}
-	return lineEnd
+	line, _, _ := strings.Cut(content[span.Range.Start:span.Range.End], "\n")
+	return span.Range.Start + len(strings.TrimRight(line, " \t\r"))
 }
 
 func blockIDInsertOffset(node *SectionNode) int {

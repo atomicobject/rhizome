@@ -6,6 +6,7 @@ import (
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -137,17 +138,21 @@ func applyProviderRootFieldOps(state *documentState, ops []setFieldOp) (editOp, 
 		if err != nil {
 			return op, err
 		}
-		if change.Delete {
-			_, present, presenceErr := metadataFactForField(state.schema, projection, op)
-			if presenceErr != nil {
-				return op, presenceErr
-			}
-			if !present {
-				continue
-			}
+		// The last change to a key wins, as when the operations run one by one.
+		if index := slices.IndexFunc(changes, func(earlier noteformat.RootMetadataChange) bool {
+			return strings.EqualFold(earlier.Key, change.Key)
+		}); index >= 0 {
+			change.Key = changes[index].Key
+			changes[index] = change
+			continue
 		}
 		changes = append(changes, change)
 	}
+	changes = slices.DeleteFunc(changes, func(change noteformat.RootMetadataChange) bool {
+		return change.Delete && !slices.ContainsFunc(projection.Facts.RootMetadata, func(fact noteformat.RootMetadataFact) bool {
+			return fact.Key == change.Key
+		})
+	})
 	if len(changes) == 0 {
 		return nil, nil
 	}
@@ -165,21 +170,21 @@ func applyProviderRootFieldOps(state *documentState, ops []setFieldOp) (editOp, 
 }
 
 func providerRootTargetsUnchanged(state *documentState, ops []setFieldOp) error {
-	_, baseProjection, _, err := state.projectProviderRoot(state.baseContent)
+	_, baseProjection, baseNode, err := state.projectProviderRoot(state.baseContent)
 	if err != nil {
 		return err
 	}
-	_, currentProjection, _, err := state.projectProviderRoot(state.content)
+	_, currentProjection, currentNode, err := state.projectProviderRoot(state.content)
 	if err != nil {
 		return err
 	}
 	for _, op := range ops {
 		if !strings.EqualFold(op.Field, ontoschema.TypeFieldName()) {
-			baseType, baseTypePresent, typeErr := metadataFactForField(state.schema, baseProjection, setFieldOp{Ref: op.Ref, Field: ontoschema.TypeFieldName()})
+			baseType, baseTypePresent, typeErr := metadataFactForField(state.schema, baseNode, baseProjection, setFieldOp{Ref: op.Ref, Field: ontoschema.TypeFieldName()})
 			if typeErr != nil {
 				return typeErr
 			}
-			currentType, currentTypePresent, typeErr := metadataFactForField(state.schema, currentProjection, setFieldOp{Ref: op.Ref, Field: ontoschema.TypeFieldName()})
+			currentType, currentTypePresent, typeErr := metadataFactForField(state.schema, currentNode, currentProjection, setFieldOp{Ref: op.Ref, Field: ontoschema.TypeFieldName()})
 			if typeErr != nil {
 				return typeErr
 			}
@@ -194,11 +199,11 @@ func providerRootTargetsUnchanged(state *documentState, ops []setFieldOp) error 
 		if op.ExpectedCaptured {
 			continue
 		}
-		base, basePresent, err := metadataFactForField(state.schema, baseProjection, op)
+		base, basePresent, err := metadataFactForField(state.schema, baseNode, baseProjection, op)
 		if err != nil {
 			return err
 		}
-		current, currentPresent, err := metadataFactForField(state.schema, currentProjection, op)
+		current, currentPresent, err := metadataFactForField(state.schema, currentNode, currentProjection, op)
 		if err != nil {
 			return err
 		}
@@ -251,20 +256,9 @@ func providerRootField(schema *ontoschema.Schema, node *NodeProjection, projecti
 		key, keyErr := metadataAuthoredKey(projection, []string{name}, name)
 		return &ontoschema.Field{Name: name, Source: name, SourceKind: ontoschema.FieldSourceFrontmatter, Kind: ontoschema.FieldKindScalar, TypeName: "String", List: true}, key, keyErr
 	}
-	var field *ontoschema.Field
-	if node != nil && node.Type != nil {
-		field = node.Type.ByName[op.Field]
-	}
-	if field == nil && schema != nil {
-		if requestedType := schema.Types[strings.TrimSpace(op.Ref.TypeName)]; requestedType != nil {
-			field = requestedType.ByName[op.Field]
-		}
-	}
-	if field == nil && schema != nil && schema.Interfaces["Note"] != nil {
-		field = schema.Interfaces["Note"].ByName[op.Field]
-	}
-	if field == nil {
-		return nil, "", fmt.Errorf("%w: field %s is not declared for the note root", errMissingField, op.Field)
+	field, names, err := providerRootSchemaField(schema, node, op)
+	if err != nil {
+		return nil, "", err
 	}
 	if field.SourceKind == ontoschema.FieldSourceInline || (field.Kind != ontoschema.FieldKindScalar && field.Kind != ontoschema.FieldKindEnum && field.Kind != ontoschema.FieldKindLink) {
 		return nil, "", fmt.Errorf("%w: field %s is not root metadata", errUnsupportedTarget, op.Field)
@@ -275,19 +269,40 @@ func providerRootField(schema *ontoschema.Schema, node *NodeProjection, projecti
 	if op.IsLinks && field.Kind != ontoschema.FieldKindLink {
 		return nil, "", fmt.Errorf("%w: field %s is not a link field", errUnsupportedTarget, op.Field)
 	}
-	names := ontoschema.FieldSourceNames(field)
-	if len(names) == 0 {
-		var noteType *ontoschema.NoteType
-		if node != nil {
-			noteType = node.Type
-		}
-		names = []string{ontoschema.DefaultPropertyName(field.Name, propertyCaseOrDefault(noteType))}
-	}
 	key, err := metadataAuthoredKey(projection, names, names[0])
 	if err != nil {
 		return nil, "", err
 	}
 	return field, key, nil
+}
+
+// providerRootSchemaField finds a declared root field and the metadata keys that hold it.
+// Reads and writes share it, so a value is checked under the key that a write changes.
+func providerRootSchemaField(schema *ontoschema.Schema, node *NodeProjection, op setFieldOp) (*ontoschema.Field, []string, error) {
+	var noteType *ontoschema.NoteType
+	if node != nil {
+		noteType = node.Type
+	}
+	var field *ontoschema.Field
+	if noteType != nil {
+		field = noteType.ByName[op.Field]
+	}
+	if field == nil && schema != nil {
+		if requestedType := schema.Types[strings.TrimSpace(op.Ref.TypeName)]; requestedType != nil {
+			field = requestedType.ByName[op.Field]
+		}
+	}
+	if field == nil && schema != nil && schema.Interfaces["Note"] != nil {
+		field = schema.Interfaces["Note"].ByName[op.Field]
+	}
+	if field == nil {
+		return nil, nil, fmt.Errorf("%w: field %s is not declared for the note root", errMissingField, op.Field)
+	}
+	names := ontoschema.FieldSourceNames(field)
+	if len(names) == 0 {
+		names = []string{ontoschema.DefaultPropertyName(field.Name, propertyCaseOrDefault(noteType))}
+	}
+	return field, names, nil
 }
 
 func metadataAuthoredKey(projection noteformat.Projection, names []string, fallback string) (string, error) {
@@ -309,36 +324,16 @@ func metadataAuthoredKey(projection noteformat.Projection, names []string, fallb
 	return fallback, nil
 }
 
-func metadataFactForField(schema *ontoschema.Schema, projection noteformat.Projection, op setFieldOp) (noteformat.RootMetadataFact, bool, error) {
+func metadataFactForField(schema *ontoschema.Schema, node *NodeProjection, projection noteformat.Projection, op setFieldOp) (noteformat.RootMetadataFact, bool, error) {
 	names := []string{ontoschema.TypeFieldName()}
 	if strings.EqualFold(op.Field, "title") {
 		names = []string{"title"}
 	} else if op.RawRootMetadata && (strings.EqualFold(op.Field, "tags") || strings.EqualFold(op.Field, "aliases")) {
 		names = []string{strings.ToLower(strings.TrimSpace(op.Field))}
 	} else if !strings.EqualFold(op.Field, ontoschema.TypeFieldName()) {
-		var field *ontoschema.Field
-		typeName := strings.TrimSpace(op.Ref.TypeName)
-		if typeName == "" {
-			for _, fact := range projection.Facts.RootMetadata {
-				if strings.EqualFold(strings.TrimSpace(fact.Key), ontoschema.TypeFieldName()) {
-					if value, ok := fact.Value.Export().(string); ok {
-						typeName = strings.TrimSpace(value)
-					}
-				}
-			}
-		}
-		if noteType := schema.Types[typeName]; noteType != nil {
-			field = noteType.ByName[op.Field]
-		}
-		if field == nil && schema.Interfaces["Note"] != nil {
-			field = schema.Interfaces["Note"].ByName[op.Field]
-		}
-		if field == nil {
-			return noteformat.RootMetadataFact{}, false, fmt.Errorf("%w: field %s is not declared", errMissingField, op.Field)
-		}
-		names = ontoschema.FieldSourceNames(field)
-		if len(names) == 0 {
-			names = []string{ontoschema.DefaultPropertyName(field.Name, ontoschema.PropertyCaseKebab)}
+		var err error
+		if _, names, err = providerRootSchemaField(schema, node, op); err != nil {
+			return noteformat.RootMetadataFact{}, false, err
 		}
 	}
 	var found *noteformat.RootMetadataFact
@@ -363,30 +358,46 @@ func providerRootFieldValueForReplay(state *documentState, op setFieldOp) ([]str
 	if state == nil {
 		return nil, "", fmt.Errorf("%w: provider state is required", errMissingNode)
 	}
-	_, projection, _, err := state.projectProviderRoot(state.content)
+	_, projection, node, err := state.projectProviderRoot(state.content)
 	if err != nil {
 		return nil, "", err
 	}
-	fact, present, err := metadataFactForField(state.schema, projection, op)
+	fact, present, err := metadataFactForField(state.schema, node, projection, op)
 	if err != nil {
 		return nil, "", err
 	}
 	if !present {
 		return nil, "unset", nil
 	}
-	value := fact.Value.Export()
-	switch typed := value.(type) {
-	case []string:
-		return append([]string(nil), typed...), "list", nil
+	values, kind := []string{""}, "scalar"
+	switch typed := fact.Value.Export().(type) {
+	case nil:
 	case []any:
-		values := make([]string, 0, len(typed))
+		values, kind = make([]string, 0, len(typed)), "list"
 		for _, item := range typed {
 			values = append(values, fmt.Sprint(item))
 		}
-		return values, "list", nil
 	default:
-		return []string{fmt.Sprint(typed)}, "scalar", nil
+		values = []string{fmt.Sprint(typed)}
 	}
+	values, kind = inStatedForm(op, values, kind)
+	return values, kind, nil
+}
+
+// inStatedForm gives an authored value the form that op's expected value uses. Pages state
+// a single relation as a list, and null as blank. An empty list is not a blank value. A value
+// with no such form, like an object, stays as it is, so it never equals what a page shows.
+func inStatedForm(op setFieldOp, values []string, kind string) ([]string, string) {
+	if !op.ExpectedCaptured || op.ExpectedValueKind == kind || op.ExpectedValueKind == "unset" || len(values) > 1 {
+		return values, kind
+	}
+	if op.ExpectedValueKind == "list" && len(values) == 1 && values[0] == "" {
+		return nil, "list"
+	}
+	if op.ExpectedValueKind == "scalar" && strings.Join(values, "") == "" {
+		return values, kind
+	}
+	return values, op.ExpectedValueKind
 }
 
 func providerMetadataValue(schema *ontoschema.Schema, field *ontoschema.Field, op setFieldOp) (any, error) {

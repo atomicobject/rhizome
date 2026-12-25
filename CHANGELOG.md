@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Saving a property of an HTML note no longer overwrites a newer value. When the note's type came from its path or a `matches` rule, Rhizome skipped the check for a change made since the page loaded. It now reports the conflict, as it does for other notes. The edits API also checks an expected value sent with a plain `value` or `values`, which it ignored before.
+- Adding a block ID to a list item in a note with Windows line endings keeps the line ending whole. Before, the ID landed between the carriage return and the line feed.
+- When one save changes the same property more than once, the last change wins. Before, setting a list and then removing it could keep the list, and HTML notes refused some repeated changes.
 - When a file or folder cannot be read, the error names its path in the vault instead of its full path on disk.
 - The notes listed for a code file keep the same order each time you open it.
 - Note previews leave out nested frontmatter values, as the note pane does. Before, they showed raw text such as `map[name:Ann]`. A date without a time in an untyped note now shows as a date.

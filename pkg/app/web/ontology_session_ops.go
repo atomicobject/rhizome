@@ -331,14 +331,28 @@ func (s *Server) reduceOntologyEditOps(ctx context.Context, defs *ontologyDefini
 			if previous.Expected != nil {
 				op.Expected = previous.Expected
 			}
-			out[index] = op
+			replaceOntologyEditOp(out, replaceable, index, op)
 			continue
+		}
+		// A field edit replaces the whole value, so only the last one on a field counts.
+		if index := lastEditOfSameField(out, op); index >= 0 {
+			if expected, ok := expectedAfterReplacing(out[index], op); ok {
+				op.Expected = expected
+				out[index] = op
+				replaceable[key] = index
+				continue
+			}
 		}
 		replaceable[key] = len(out)
 		out = append(out, op)
 	}
 	pruned := out[:0]
 	for _, op := range out {
+		if slices.ContainsFunc(pruned, func(earlier OntologyEditOp) bool { return mayWriteSameField(earlier, op) }) {
+			// The value on disk is not what this edit replaces.
+			pruned = append(pruned, op)
+			continue
+		}
 		if ok, err := s.ontologyEditOpMatchesCurrentValue(ctx, defs, nodeScope, op); err != nil {
 			return nil, err
 		} else if ok {

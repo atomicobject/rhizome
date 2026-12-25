@@ -83,6 +83,11 @@ func fieldChangedConflict(baseState, currentState *documentState, ops []editOp) 
 			continue
 		}
 		current, currentKind, err := fieldValueForReplay(currentState, op)
+		if err != nil && op.ExpectedCaptured {
+			// The caller stated what it saw, so never save over a value we cannot read.
+			conflict := conflictFromError(op.Ref.NotePath, op, err)
+			return &conflict
+		}
 		if err != nil || equalEditFieldValue(expectedKind, expected, currentKind, current) {
 			continue
 		}
@@ -136,6 +141,10 @@ func fieldValueForReplay(state *documentState, op setFieldOp) ([]string, string,
 	kind := "scalar"
 	if op.IsLinks || op.RequireScalarList {
 		kind = "list"
+	}
+	if op.ExpectedCaptured && op.ExpectedValueKind != "unset" {
+		// A removal names no kind, so read the value in the form the caller stated.
+		kind = op.ExpectedValueKind
 	}
 	values := append([]string(nil), binding.Values...)
 	if kind == "scalar" && len(values) == 0 {
