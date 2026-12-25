@@ -85,6 +85,7 @@ Code mode preserves bounded observations of incomplete reads, operation failures
 | Gemini 4 Neon High · follow-up | Approved both fixes. The reviewer also identified a stale lookup key after merging and evicting partial recipe results. A regression test reproduced the resulting double count of a single write. Eviction now removes the original key by position. |
 | Greptile · #362 · 39c94848d and Gemini 4 Neon High | Greptile scored 5/5 and flagged late writes. With the managed runner and server, both setting the current user and ejecting a view now preserve the deadline failure alongside the confirmed commit, including on abrupt exit. Neon caught an oversized repair reply losing its uncertainty in the first fix and approved the narrower rule. The deadline and oversized-reply regression tests passed with race detection. |
 | Greptile · #362 · 73557bc16 | 5/5. Reproduced the loss of late read details with a capped query, a partial recipe and a file read. Normal and abrupt exits now keep the returned details alongside the deadline. An oversized failed read reports its transport error once. `go test -mod=vendor -race -tags fts5 -count=1 ./pkg/app/agentcode` passed. |
+| Greptile · #362 · 71a22b283 | 5/5. Returning just the groups hid a clipped page. The resolver now reports the response alias in `extensions.truncated`. CLI checks covered projections, recipes, multiple aliases and abrupt exit. Complete pages and requests for only the record total produced no warning. |
 
 ## Deviations
 

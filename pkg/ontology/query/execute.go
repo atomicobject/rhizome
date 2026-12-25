@@ -92,9 +92,8 @@ func Execute(ctx context.Context, deps Deps, schema *ontoschema.Schema, prepared
 	return result
 }
 
-// truncatedRead reports a capped read that dropped results: nodes(refs:),
-// search, neighborhood, and relation lists capped with first. Declared
-// relation lists without first stay uncapped and never appear here.
+// truncatedRead reports a capped read that dropped results. Declared relation
+// lists without first stay uncapped and never appear here.
 type truncatedRead struct {
 	Path     []string `json:"path"`
 	Returned int      `json:"returned"`
