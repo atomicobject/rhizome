@@ -331,7 +331,7 @@ func (s *Server) reduceOntologyEditOps(ctx context.Context, defs *ontologyDefini
 			if previous.Expected != nil {
 				op.Expected = previous.Expected
 			}
-			out[index] = op
+			replaceOntologyEditOp(out, replaceable, index, op)
 			continue
 		}
 		// A field edit replaces the whole value, so only the last one on a field counts.
@@ -348,7 +348,7 @@ func (s *Server) reduceOntologyEditOps(ctx context.Context, defs *ontologyDefini
 	}
 	pruned := out[:0]
 	for _, op := range out {
-		if lastEditOfSameField(pruned, op) >= 0 {
+		if anyMayWriteSameField(pruned, op) {
 			// The value on disk is not what this edit replaces.
 			pruned = append(pruned, op)
 			continue

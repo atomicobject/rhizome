@@ -41,6 +41,7 @@ type Goal @node(paths: ["goals/*.html", "goals/*.md"], matches: ["type:Goal", "t
   type: String @field(source: "category")
   nextstep: String @field
   aliases: [String!] @field(source: "other-names")
+  topics: [String!] @field(source: "tags")
 }
 
 type Sprint @node(paths: ["sprints/*.html"], label: "Sprint", propertyCase: SNAKE) {
@@ -331,8 +332,10 @@ func TestPublicEditsKeepHTMLValuesThatPagesShowAsBlank(t *testing.T) {
 			"labels", `"labels": [""]`, &OntologyEditFieldValue{Kind: "list"},
 			&OntologyEditFieldValue{Kind: "list", Items: []string{"mine"}}, http.StatusConflict, "\"labels\": [\n    \"mine\"\n  ]",
 		},
-		"null":  {"state", `"state": null`, scalarValue(""), scalarValue("mine"), http.StatusOK, `"state": "mine"`},
-		"blank": {"state", `"state": ""`, scalarValue(""), scalarValue("mine"), http.StatusOK, `"state": "mine"`},
+		"null":          {"state", `"state": null`, scalarValue(""), scalarValue("mine"), http.StatusOK, `"state": "mine"`},
+		"blank":         {"state", `"state": ""`, scalarValue(""), scalarValue("mine"), http.StatusOK, `"state": "mine"`},
+		"empty list":    {"state", `"state": []`, scalarValue(""), scalarValue("mine"), http.StatusConflict, `"state": "mine"`},
+		"blank in list": {"state", `"state": [""]`, scalarValue(""), scalarValue("mine"), http.StatusConflict, `"state": "mine"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newEditBytesFixture(t, map[string]string{path: htmlNote(tc.stored)})
@@ -351,6 +354,87 @@ func TestPublicEditsKeepHTMLValuesThatPagesShowAsBlank(t *testing.T) {
 }
 
 // Fields that differ only in case, or in the kind of edit, can have separate keys.
+// Two kinds of edit can write one metadata key, so the last one must stay last.
+func TestPublicEditsKeepDifferentKindsOfEditInOrder(t *testing.T) {
+	const markdown, html = "goals/a.md", "goals/a.html"
+	field := func(path, name, value string) OntologyEditOp {
+		return OntologyEditOp{Kind: "setField", Path: path, Field: name, Value: value}
+	}
+	frontmatter := func(value string) OntologyEditOp {
+		return OntologyEditOp{Kind: "setFrontmatter", Path: markdown, Property: "state", Value: value}
+	}
+	topics := func(value string) OntologyEditOp {
+		return OntologyEditOp{Kind: "setField", Path: html, Field: "topics", Values: []string{value}}
+	}
+	tags := func(value string) OntologyEditOp {
+		return OntologyEditOp{Kind: "setRootMetadataList", Path: html, Field: "tags", Values: []string{value}}
+	}
+	markdownState := func(value string) string { return "---\nstate: " + value + "\n---\n# Goal\n" }
+	htmlTags := func(value string) string { return htmlNote("\"tags\": [\n    \"" + value + "\"\n  ]") }
+	for name, tc := range map[string]struct {
+		path, before string
+		ops          []OntologyEditOp
+		after        string
+	}{
+		"field, frontmatter, field": {
+			markdown, markdownState("zero"),
+			[]OntologyEditOp{field(markdown, "state", "one"), frontmatter("two"), field(markdown, "state", "three")}, markdownState("three"),
+		},
+		"frontmatter, then the value on disk": {
+			markdown, markdownState("zero"), []OntologyEditOp{frontmatter("two"), field(markdown, "state", "zero")}, markdownState("zero"),
+		},
+		"field, metadata, field": {
+			html, htmlTags("zero"),
+			[]OntologyEditOp{topics("one"), tags("two"), topics("three")}, htmlTags("three"),
+		},
+		"field, then metadata as on disk": {
+			html, htmlTags("zero"), []OntologyEditOp{topics("one"), tags("zero")}, htmlTags("zero"),
+		},
+		"metadata, then field as on disk": {
+			html, htmlTags("zero"), []OntologyEditOp{tags("one"), topics("zero")}, htmlTags("zero"),
+		},
+	} {
+		for _, ids := range [][]string{{"a", "b", "c"}, {"a", "b", "a"}, {"", "", ""}} {
+			t.Run(name+" ids "+strings.Join(ids, ""), func(t *testing.T) {
+				f := newEditBytesFixture(t, map[string]string{tc.path: tc.before})
+				ops := cloneOntologyEditOps(tc.ops)
+				for index := range ops {
+					ops[index].ID = ids[index]
+				}
+				f.save(http.StatusOK, ops...)
+				require.Equal(t, tc.after, f.read(tc.path))
+			})
+		}
+	}
+}
+
+// One edit can state the value it expects and another the page it was made on.
+func TestPublicEditsCheckTheSourceOfEveryEdit(t *testing.T) {
+	for path, note := range map[string]string{
+		"goals/a.html": htmlNote(`"state": "newer"`),
+		"goals/a.md":   "---\nstate: newer\n---\n# Goal\n",
+	} {
+		shown := strings.ReplaceAll(note, "newer", "older")
+		snapshot, err := ontology.BuildDocumentSnapshot(path, shown, time.Time{})
+		require.NoError(t, err)
+		stale := OntologyEditOp{
+			ID: "stale", Kind: "setField", Path: path, Field: "state", FieldValue: scalarValue("pending"),
+			Expected: &OntologyEditExpected{SourceHash: snapshot.ContentFingerprint, SourceContent: shown},
+		}
+		current := OntologyEditOp{
+			ID: "current", Kind: "setField", Path: path, Field: "state", FieldValue: scalarValue("mine"),
+			Expected: &OntologyEditExpected{Field: scalarValue("newer")},
+		}
+		for name, ops := range map[string][]OntologyEditOp{"stale first": {stale, current}, "stale last": {current, stale}} {
+			t.Run(path+" "+name, func(t *testing.T) {
+				f := newEditBytesFixture(t, map[string]string{path: note})
+				f.save(http.StatusConflict, ops...)
+				require.Equal(t, note, f.read(path))
+			})
+		}
+	}
+}
+
 func TestPublicEditsKeepSeparateFieldsWithLikeNames(t *testing.T) {
 	const path = "goals/a.html"
 	f := newEditBytesFixture(t, map[string]string{path: htmlNote(`"state": "open"`)})

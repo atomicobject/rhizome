@@ -385,8 +385,8 @@ func providerRootFieldValueForReplay(state *documentState, op setFieldOp) ([]str
 }
 
 // inStatedForm gives an authored value the form that op's expected value uses. Pages state
-// a single relation as a list, and null as blank. A value that has no such form, like an
-// object, stays as it is, so it never equals what a page shows for it.
+// a single relation as a list, and null as blank. An empty list is not a blank value. A value
+// with no such form, like an object, stays as it is, so it never equals what a page shows.
 func inStatedForm(op setFieldOp, values []string, kind string) ([]string, string) {
 	if !op.ExpectedCaptured || op.ExpectedValueKind == kind || op.ExpectedValueKind == "unset" || len(values) > 1 {
 		return values, kind
@@ -394,8 +394,8 @@ func inStatedForm(op setFieldOp, values []string, kind string) ([]string, string
 	if op.ExpectedValueKind == "list" && len(values) == 1 && values[0] == "" {
 		return nil, "list"
 	}
-	if op.ExpectedValueKind == "scalar" && len(values) == 0 {
-		return []string{""}, "scalar"
+	if op.ExpectedValueKind == "scalar" && strings.Join(values, "") == "" {
+		return values, kind
 	}
 	return values, op.ExpectedValueKind
 }

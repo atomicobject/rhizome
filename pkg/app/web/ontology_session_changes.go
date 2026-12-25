@@ -2,6 +2,7 @@ package web
 
 import (
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -81,39 +82,88 @@ func editsSameOntologyField(left, right OntologyEditOp) bool {
 	return leftRef.NodeID != "" || leftRef.Fragment == rightRef.Fragment
 }
 
+// lastEditOfSameField returns the edit that op can take the place of, or -1. An operation
+// between the two that may write the same field keeps them apart, so writes stay in order.
 func lastEditOfSameField(ops []OntologyEditOp, op OntologyEditOp) int {
 	for index := len(ops) - 1; index >= 0; index-- {
 		if editsSameOntologyField(ops[index], op) {
 			return index
 		}
+		if mayWriteSameField(ops[index], op) {
+			return -1
+		}
 	}
 	return -1
 }
 
-// expectedAfterReplacing returns what the source must still hold when op replaces previous.
-// An expectation of previous's own value was met by previous, so previous's expectation remains.
-// It reports false when the two expect different source values, so both must be checked.
-func expectedAfterReplacing(previous, op OntologyEditOp) (*OntologyEditExpected, bool) {
-	if op.Expected == nil || op.Expected.Field == nil {
-		if previous.Expected != nil {
-			return previous.Expected, true
-		}
-		return op.Expected, true
+// mayWriteSameField reports whether other could write the source value that the field edit
+// op writes. Raw metadata edits and edits of other kinds can reach it under another name.
+func mayWriteSameField(other, op OntologyEditOp) bool {
+	if !isOntologyFieldEdit(op) || modifiedOpNotePath(other) != modifiedOpNotePath(op) {
+		return false
 	}
-	expectsPrevious := sameOntologyFieldValue(previous, OntologyEditOp{FieldValue: op.Expected.Field})
+	if !isOntologyFieldEdit(other) {
+		return true
+	}
+	otherRef, otherErr := ontologyNodeRefFromOp(other)
+	ref, err := ontologyNodeRefFromOp(op)
+	if otherErr == nil && err == nil && otherRef.NodeID != "" && ref.NodeID != "" && otherRef.NodeID != ref.NodeID {
+		return false
+	}
+	isRaw := func(op OntologyEditOp) bool { return strings.TrimSpace(op.Kind) == "setRootMetadataList" }
+	return isRaw(other) != isRaw(op) || strings.EqualFold(strings.TrimSpace(other.Field), strings.TrimSpace(op.Field))
+}
+
+func anyMayWriteSameField(ops []OntologyEditOp, op OntologyEditOp) bool {
+	return slices.ContainsFunc(ops, func(other OntologyEditOp) bool { return mayWriteSameField(other, op) })
+}
+
+// replaceOntologyEditOp puts op in place of ops[index]. It moves op to the end when a later
+// operation may write the same field, and corrects positions, which maps keys to indexes.
+func replaceOntologyEditOp(ops []OntologyEditOp, positions map[string]int, index int, op OntologyEditOp) {
+	if !anyMayWriteSameField(ops[index+1:], op) {
+		ops[index] = op
+		return
+	}
+	copy(ops[index:], ops[index+1:])
+	ops[len(ops)-1] = op
+	for key, position := range positions {
+		switch {
+		case position == index:
+			positions[key] = len(ops) - 1
+		case position > index:
+			positions[key]--
+		}
+	}
+}
+
+// expectedAfterReplacing returns what the source must still hold when op replaces previous.
+// An expectation of previous's own value was met by previous, so it says nothing of the source.
+// It reports false when one expectation cannot carry the evidence of both, so both are checked.
+func expectedAfterReplacing(previous, op OntologyEditOp) (*OntologyEditExpected, bool) {
+	var before, after OntologyEditExpected
+	if previous.Expected != nil {
+		before = *previous.Expected
+	}
+	if op.Expected != nil {
+		after = *op.Expected
+	}
+	if after.Field != nil && sameOntologyFieldValue(previous, OntologyEditOp{FieldValue: after.Field}) {
+		after.Field = nil
+	}
 	switch {
-	case previous.Expected == nil && expectsPrevious:
-		expected := *op.Expected
-		expected.Field = nil
-		return &expected, true
-	case previous.Expected == nil:
-		return op.Expected, true
-	case expectsPrevious:
+	case after == OntologyEditExpected{}:
 		return previous.Expected, true
-	case previous.Expected.Field == nil:
-		return op.Expected, true
+	case before == OntologyEditExpected{}:
+		return &after, true
+	case before.SourceHash != after.SourceHash || before.SourceContent != after.SourceContent:
+		return nil, false
+	case after.Field == nil:
+		return &before, true
+	case before.Field == nil:
+		return &after, true
 	default:
-		return previous.Expected, sameOntologyFieldValue(OntologyEditOp{FieldValue: previous.Expected.Field}, OntologyEditOp{FieldValue: op.Expected.Field})
+		return &before, sameOntologyFieldValue(OntologyEditOp{FieldValue: before.Field}, OntologyEditOp{FieldValue: after.Field})
 	}
 }
 
