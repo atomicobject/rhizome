@@ -153,9 +153,6 @@ func runUnifiedPostIndex(
 			fullMaintenanceDue(ctx, intelStore, opts.Lease, opts.VaultPath, time.Now())
 		if err := runPhase(ctx, "analyze_optimize_checkpoint", func(phaseCtx context.Context) error {
 			if full {
-				if err := startFullMaintenance(phaseCtx, intelStore); err != nil {
-					fmt.Fprintf(os.Stderr, "Warning: failed to record database maintenance: %v\n", err)
-				}
 				endAnalyze := indexingperf.StartSpan(phaseCtx, "sqlite_analyze")
 				err := intelStore.Analyze(phaseCtx)
 				endAnalyze(err)
@@ -176,7 +173,14 @@ func runUnifiedPostIndex(
 				endIntegrity(checkErr)
 				if checkErr != nil {
 					reportIntegrityFailure(phaseCtx, checkErr)
-				} else if err := recordFullMaintenance(phaseCtx, intelStore, opts.Lease, opts.VaultPath, time.Now()); err != nil {
+				}
+				record := opts.Lease.MarkUnclean
+				if checkErr == nil {
+					record = func() error {
+						return recordFullMaintenance(phaseCtx, intelStore, opts.Lease, opts.VaultPath, time.Now())
+					}
+				}
+				if err := record(); err != nil {
 					fmt.Fprintf(os.Stderr, "Warning: failed to record database maintenance: %v\n", err)
 				}
 			}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,10 +36,15 @@ func TestFullMaintenanceIsDueUnlessARecentOneCoversTheDatabase(t *testing.T) {
 	require.True(t, due(now.Add(-time.Hour)), "the clock went back")
 	require.True(t, fullMaintenanceDue(ctx, store, lease, root+"-copy", now), "the database came from another vault")
 
-	require.NoError(t, startFullMaintenance(ctx, store))
+	require.NoError(t, lease.MarkUnclean())
 	require.True(t, due(now), "a check that did not pass repeats")
 
-	require.NoError(t, store.SetMetadata(ctx, semdb.MetaKeyFullMaintenance, now.UTC().Format(time.RFC3339)+` "" host:boot-1 `+root))
+	require.NoError(t, recordFullMaintenance(ctx, store, lease, root, now))
+	stored, _, err := store.GetMetadata(ctx, semdb.MetaKeyFullMaintenance)
+	require.NoError(t, err)
+	runtimeID, err := indexlock.RuntimeIdentity()
+	require.NoError(t, err)
+	require.NoError(t, store.SetMetadata(ctx, semdb.MetaKeyFullMaintenance, strings.Replace(stored, runtimeID, "host:boot-1", 1)))
 	require.True(t, due(now), "the machine restarted since the check")
 
 	// The vault can switch between databases, and each must see the stop.
@@ -46,7 +52,7 @@ func TestFullMaintenanceIsDueUnlessARecentOneCoversTheDatabase(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = other.Close() })
 	require.NoError(t, recordFullMaintenance(ctx, store, lease, root, now))
-	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "index.lock.unclean"), []byte("stop-1"), 0o600))
+	require.NoError(t, lease.MarkUnclean())
 	require.NoError(t, recordFullMaintenance(ctx, other, lease, root, now))
 	require.False(t, fullMaintenanceDue(ctx, other, lease, root, now))
 	require.True(t, due(now), "the stop came after this database's check")

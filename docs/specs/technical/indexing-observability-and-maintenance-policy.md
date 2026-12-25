@@ -115,7 +115,7 @@ This spec narrows [[indexing-workflow]] and [[indexing-pipeline-architecture]] f
   - The run rewrote much of the index: changed and deleted files are at least a tenth of the notes or of the code files that remain, or the run did a complete metadata, ontology or reverse-index publication, a vector compaction or a `VACUUM`.
   - The database has no record of a full maintenance that passed within the last 24 hours, in this vault and since this machine started.
   - A vault writer died while it held the index lock since that record. The process that takes over the lock writes a new ID to `.rhizome/index.lock.unclean`, and each database records the ID its check followed.
-- Full maintenance MUST withdraw the last record before it starts, so a check that fails or never ends repeats on the next run. Damage from outside Rhizome, such as a restored database file, is found by the daily check.
+- A check that does not pass MUST write a new ID to that file as well, so it repeats on the next run even when the database cannot be written. Damage from outside Rhizome, such as a restored database file, is found by the daily check.
 - A proven no-change automatic boot catch-up skips maintenance and keeps the evidence for the next run.
 - Routine maintenance failures SHOULD warn rather than fail the completed indexing run.
 - Unified indexing owns progress-stage labels for "Optimizing index" and optional "Vacuuming index"; code-only indexing owns plain `[code]` maintenance lines unless/until it adopts the integrated progress bar.

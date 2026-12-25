@@ -87,7 +87,7 @@ func fullMaintenanceDue(ctx context.Context, store *semdb.Store, lease *indexloc
 }
 
 // maintenanceCoverage names what a passed check vouches for: this vault, on
-// this machine since it started, since the last writer that died.
+// this machine since it started, since the last unclean stop or failed check.
 func maintenanceCoverage(lease *indexlock.Lease, vaultPath string) (string, error) {
 	runtimeID, err := indexlock.RuntimeIdentity()
 	if err != nil {
@@ -95,12 +95,6 @@ func maintenanceCoverage(lease *indexlock.Lease, vaultPath string) (string, erro
 	}
 	stop, err := lease.UncleanStop()
 	return fmt.Sprintf("%q %s %s", stop, runtimeID, vaultPath), err
-}
-
-// startFullMaintenance withdraws the last record before the work begins, so a
-// check that fails, or never ends, runs again next time.
-func startFullMaintenance(ctx context.Context, store *semdb.Store) error {
-	return store.SetMetadata(ctx, semdb.MetaKeyFullMaintenance, "started")
 }
 
 func recordFullMaintenance(ctx context.Context, store *semdb.Store, lease *indexlock.Lease, vaultPath string, now time.Time) error {
