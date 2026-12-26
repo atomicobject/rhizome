@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Compounding's `lookup.mjs --task` skips `rzm search` when the repository has no context shards. Fresh repositories now return an empty result without a search error.
 - The index takes about a quarter less disk space, because two tables no longer give every note a page of its own that is mostly empty. An index of 5,000 notes shrinks from 151 MB to 110 MB. Existing indexes are converted once, the first time this version opens them. Nothing is sent to an embedding provider again.
 - A first `rzm index`, and one after a large change, reads and prepares several notes at once where it took them one by one. In a vault of 5,000 notes a first index takes about 3.6 s instead of 4.0 s.
 - `rzm index` does less repeated work after a small edit: it no longer resolves the folders of a note before each time it opens it, and it sorts the link graph once instead of twice. In a vault of 5,000 notes this saves about 0.08 s per run.

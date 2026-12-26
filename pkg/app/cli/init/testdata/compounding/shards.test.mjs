@@ -53,6 +53,44 @@ test("a title that is cut at a word says so", () => {
   assert.equal(titleOf("Short enough. The rest."), "Short enough");
 });
 
+test("task lookup skips search until there is a shard to rank", () => {
+  const root = scratchRepo();
+  const search = () => assert.fail("nothing to rank");
+  const empty = { shards: [], omitted: 0, withheld: [] };
+  assert.deepEqual(lookup({ root, task: "busy timeout", search }), empty);
+
+  const dir = join(root, "docs/memory/context-shards");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "README.md"), "# No frontmatter\n");
+  writeFileSync(join(dir, "draft.txt"), "Unpublished draft\n");
+  assert.deepEqual(lookup({ root, task: "busy timeout", search }), empty);
+});
+
+test("task lookup searches once and checks ranked shards for staleness", () => {
+  const { root, sm } = repo([proposal("k-1")]);
+  const { approved } = sm("approve", "k-1", "--confirm-publish");
+  const calls = [];
+  const search = (dir, task) => {
+    calls.push([dir, task]);
+    return task === "busy timeout" ? [approved] : [];
+  };
+  const files = ["pkg/store/db.go"];
+  const hit = lookup({ root, files, search });
+  assert.deepEqual(calls, []);
+  assert.equal(hit.shards[0].path, approved);
+  assert.deepEqual(lookup({ root, task: "unrelated", search }), { shards: [], omitted: 0, withheld: [] });
+  assert.deepEqual(lookup({ root, task: "busy timeout", search }), {
+    shards: [{ ...hit.shards[0], reasons: ["matches the task"] }], omitted: 0, withheld: [],
+  });
+
+  writeFileSync(join(root, files[0]), "package store\n\nconst Default = 30\n");
+  git(root, "add", files[0]);
+  assert.deepEqual(lookup({ root, task: "busy timeout", search }), {
+    shards: [], omitted: 0, withheld: [{ path: approved, reason: "files it depends on changed since verification" }],
+  });
+  assert.deepEqual(calls, [[root, "unrelated"], [root, "busy timeout"], [root, "busy timeout"]]);
+});
+
 test("approving writes a current shard that lookup returns and review no longer lists", () => {
   const { root, sm } = repo([proposal("k-1")]);
   assert.throws(() => sm("approve", "k-1"), /fit to publish/);

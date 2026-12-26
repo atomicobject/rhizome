@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.62.0
   channel: dev
-  commit: a9b2cb2dc
+  commit: c6aaa8aa3
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -239,7 +239,7 @@ written:
   .rhizome/modules/compounding/scripts/lib/transcripts.mjs: d63ee8f3cd1b89e7
   .rhizome/modules/compounding/scripts/lib/verification-queue.mjs: 57a8a20bb10f875b
   .rhizome/modules/compounding/scripts/lib/verify.mjs: 0ac53b2adbc79f41
-  .rhizome/modules/compounding/scripts/lookup.mjs: 2487c503668408e3
+  .rhizome/modules/compounding/scripts/lookup.mjs: a52474e5d644e0ad
   .rhizome/modules/compounding/scripts/mine.mjs: 420ab7a3c634f89a
   .rhizome/modules/compounding/scripts/report.mjs: d1e5d4128526d013
   .rhizome/modules/compounding/scripts/sessions.mjs: 4cf33f17d765ff00
