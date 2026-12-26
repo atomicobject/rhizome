@@ -132,6 +132,7 @@ func TestDetectLayout_SuggestsUnconventionalKnowledgeDir(t *testing.T) {
 func TestDetectLayoutResolvesLinksAgainOnEachWalk(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".git"), 0o755))
 	writeFixtureFile(t, root, ".gitignore", "ignored/\n")
 	writeFixtureFile(t, root, "ignored/go.mod", "module ignored\n")
 	writeFixtureFile(t, root, "ignored/main.go", "")
