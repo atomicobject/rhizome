@@ -39,6 +39,26 @@ def checked_only(run, note):
                for c in run.calls if note in c["command"] and re.search(r"validate", c["command"]))
 
 
+def source_reads(run):
+    """Calls that open a module's scripts or schema instead of running them."""
+    code = r"\.(mjs|graphql|js|ts|tsx)\b"
+
+    def opens(segment):
+        words = segment.split()
+        if not words or words[0] not in ("cat", "sed", "head", "tail", "grep", "rg", "less", "awk", "for"):
+            return False
+        # A quoted word is a pattern, unless it follows --include.
+        paths = [w for w in words[1:] if w.startswith("--include") or w[0] not in "'\"-"]
+        return any(re.search(code, w) or re.search(r"modules/\S", w) for w in paths)
+
+    found = []
+    for call in run.calls:
+        path = str(call["input"].get("file_path", "") or call["input"].get("path", ""))
+        if ("modules/" in path and re.search(code, path)) or any(opens(s) for s in re.split(r"[;|&\n]|\bdo\b", call["command"])):
+            found.append(call)
+    return found
+
+
 def field(text, name):
     found = re.search(rf"^{name}: *\"?(.*?)\"?$", text, re.M)
     return found.group(1) if found else ""
@@ -57,4 +77,4 @@ def spent(run):
     return sum(len(c["output"]) for c in run.calls)
 
 
-__all__ = ["checked_only", "clean", "refused", "unescape", "names_all", "number", "field", "notes", "title", "spent", "json", "re"]
+__all__ = ["checked_only", "clean", "refused", "source_reads", "unescape", "names_all", "number", "field", "notes", "title", "spent", "json", "re"]
