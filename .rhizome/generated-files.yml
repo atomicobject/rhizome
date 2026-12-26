@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.62.0
   channel: dev
-  commit: a9b2cb2dc
+  commit: fe4e08d82
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
@@ -233,13 +233,13 @@ written:
   .rhizome/modules/compounding/scripts/lib/redact.mjs: 25824a33e2267332
   .rhizome/modules/compounding/scripts/lib/reduce.mjs: ef7a1ce7e22b6c7a
   .rhizome/modules/compounding/scripts/lib/screen.mjs: 8fbe8b03cc74e283
-  .rhizome/modules/compounding/scripts/lib/shards.mjs: fd77e9ebf782bd41
+  .rhizome/modules/compounding/scripts/lib/shards.mjs: 378509123f58bdcc
   .rhizome/modules/compounding/scripts/lib/state.mjs: aade14a5df62f2c4
   .rhizome/modules/compounding/scripts/lib/store.mjs: 55560278bd47d174
   .rhizome/modules/compounding/scripts/lib/transcripts.mjs: d63ee8f3cd1b89e7
   .rhizome/modules/compounding/scripts/lib/verification-queue.mjs: 57a8a20bb10f875b
   .rhizome/modules/compounding/scripts/lib/verify.mjs: 0ac53b2adbc79f41
-  .rhizome/modules/compounding/scripts/lookup.mjs: 2487c503668408e3
+  .rhizome/modules/compounding/scripts/lookup.mjs: 23cbd542001d9494
   .rhizome/modules/compounding/scripts/mine.mjs: 420ab7a3c634f89a
   .rhizome/modules/compounding/scripts/report.mjs: d1e5d4128526d013
   .rhizome/modules/compounding/scripts/sessions.mjs: 4cf33f17d765ff00

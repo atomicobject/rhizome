@@ -199,14 +199,21 @@ function scalar(raw) {
   return s;
 }
 
-export function loadShards(root) {
+function* readShards(root) {
   const dir = join(root, SHARD_DIR);
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((f) => f.endsWith(".md"))
-    .sort()
-    .map((f) => parseShard(readFileSync(join(dir, f), "utf8"), `${SHARD_DIR}/${f}`))
-    .filter(Boolean);
+  if (!existsSync(dir)) return;
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".md")).sort()) {
+    const shard = parseShard(readFileSync(join(dir, file), "utf8"), `${SHARD_DIR}/${file}`);
+    if (shard) yield shard;
+  }
+}
+
+export function hasShards(root) {
+  return !readShards(root).next().done;
+}
+
+export function loadShards(root) {
+  return [...readShards(root)];
 }
 
 // Why a shard should not be delivered, or null when it is current.
