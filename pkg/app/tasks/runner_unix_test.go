@@ -79,12 +79,15 @@ func TestCheckTimeoutWithAnEscapedDescendantReleasesTheLock(t *testing.T) {
 	shellAvailable(t)
 	dir := newRepo(t, map[string]string{"escape.yml": "name: Escape\nevery: 1d\ntimeout: 1s\ncheck:\n  command: [sh, -c, 'set -m; sleep 300 & sleep 300']\nprompt: x\n"})
 	svc := newService(t, dir, &fakeAgent{}, "auto")
+	// Keep first-time checkout creation outside the shell's one-second budget.
+	_, err := svc.prepareCheckout(t.Context(), run(t, dir, "rev-parse", "HEAD"))
+	require.NoError(t, err)
 	start := time.Now()
 	s, err := svc.RunDue(context.Background())
 	if err != nil || len(s.Outcomes) != 1 || s.Outcomes[0].Outcome != OutcomeFailed {
 		t.Fatalf("expected a failed check, got %+v %v", s, err)
 	}
-	require.Contains(t, s.Outcomes[0].Reason, context.DeadlineExceeded.Error())
+	require.Contains(t, s.Outcomes[0].Reason, "check stopped: "+context.DeadlineExceeded.Error())
 	require.GreaterOrEqual(t, time.Since(start), time.Second, "check failed before its configured timeout: %+v", s)
 	if elapsed := time.Since(start); elapsed > 15*time.Second {
 		t.Fatalf("the pass took %s; the escaped descendant held it", elapsed)
