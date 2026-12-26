@@ -221,7 +221,7 @@ func TestSemanticQueryIndexedReadOnlyMissingStoreReturnsStructuredRemediationBef
 	require.Contains(t, payload.Text, "rzm index")
 }
 
-func TestSemanticQueryDisabledSkips(t *testing.T) {
+func TestSemanticQueryWithoutProviderSearchesText(t *testing.T) {
 	t.Parallel()
 	vaultPath := t.TempDir()
 	cfg := Config{
@@ -239,8 +239,19 @@ func TestSemanticQueryDisabledSkips(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
+	require.False(t, res.IsError)
+	var payload semanticQueryResponse
+	require.NoError(t, json.Unmarshal([]byte(res.Content[0].(mcp.TextContent).Text), &payload))
+	require.NotEmpty(t, payload.Warnings)
+	require.Equal(t, "semantic_unavailable", payload.Warnings[0].Code)
+
+	cfg.IntelStore = nil
+	res, err = SemanticQueryTool(cfg)(context.Background(), mcp.CallToolRequest{Params: mcp.CallToolParams{
+		Name: "semantic_query", Arguments: map[string]any{"queries": []string{"kickoff project"}},
+	}})
+	require.NoError(t, err)
 	require.True(t, res.IsError)
-	require.Equal(t, "semantic search unavailable: embedding provider is not configured; run `rzm index`", res.Content[0].(mcp.TextContent).Text)
+	require.Contains(t, res.Content[0].(mcp.TextContent).Text, "semantic search unavailable: embedding provider is not configured")
 }
 
 func TestSemanticQueryIncludesCodeMatches(t *testing.T) {

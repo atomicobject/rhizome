@@ -36,7 +36,8 @@ func TestExecuteAcceptsGraphQLNameAndNamesTheClosestMethods(t *testing.T) {
 	requireNode(t)
 	fake := writeExecuteServer(t, `reply({ok:true, exitCode:0, payload:{op:frame.params.operation, input:frame.params.input}});`)
 	result, err := Execute(context.Background(), executeOptions(t, fake, `
-const calls = [rzm.graphql("{ a }"), rzm.graphql({query:"{ b }", variables:{n:1}}), rzm.ontologyQuery("{ c }"), rhizome.query("{ d }")];
+const calls = [rzm.graphql("{ a }"), rzm.graphql({query:"{ b }", variables:{n:1}}), rzm.ontologyQuery("{ c }"), rhizome.query("{ d }"),
+	rzm.semanticQuery("a"), rzm.semanticQuery({query:"b", limit:2}), rzm.semanticQuery({queries:["c"]})];
 return {absent: rzm.queryAll?.() ?? "absent", calls: (await Promise.all(calls)).map(call => call.payload)};`))
 	require.NoError(t, err)
 	require.True(t, result.OK, "%+v", result.Error)
@@ -44,7 +45,10 @@ return {absent: rzm.queryAll?.() ?? "absent", calls: (await Promise.all(calls)).
 		{"op":"ontology_query","input":{"query":"{ a }"}},
 		{"op":"ontology_query","input":{"query":"{ b }","variables":{"n":1}}},
 		{"op":"ontology_query","input":{"query":"{ c }"}},
-		{"op":"ontology_query","input":{"query":"{ d }"}}]}`, string(result.Result))
+		{"op":"ontology_query","input":{"query":"{ d }"}},
+		{"op":"semantic_query","input":{"queries":["a"]}},
+		{"op":"semantic_query","input":{"queries":["b"],"limit":2}},
+		{"op":"semantic_query","input":{"queries":["c"]}}]}`, string(result.Result))
 
 	for code, message := range map[string]string{
 		`return await rzm.semantic({});`:            "rzm.semantic is not a function. rzm has no semantic; closest: semanticQuery",

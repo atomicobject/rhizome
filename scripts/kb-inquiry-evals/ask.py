@@ -25,7 +25,8 @@ def measure(events):
     for event in events:
         if event.get("parent_tool_use_id"):
             continue
-        content = event.get("message", {}).get("content")
+        message = event.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
         for block in content if isinstance(content, list) else []:
             if block["type"] == "tool_use":
                 rounds.setdefault(event["message"]["id"], []).append(block)

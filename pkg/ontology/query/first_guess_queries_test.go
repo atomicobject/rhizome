@@ -132,6 +132,7 @@ func TestQueryErrorsNameWhatExists(t *testing.T) {
 	for query, want := range map[string]string{
 		`{ chore(where: {status: "open"}) { path } }`:              `chore takes path, find, property, semantic, text, first, offset, filters, sort.`,
 		`{ chore(filters: {status: {neq: "done"}}) { path } }`:     `FieldFilterInput takes {field: String!, op: FieldFilterOperator, value: String, values: [String!]}.`,
+		`{ aPIContract { owner } }`:                                `Notes store it as "owner"; query it as "notePath".`,
 		`{ groupCounts(type: "Chore", by: ["status"]) { total } }`: `GroupKeyInput takes {field: String!, `,
 	} {
 		_, errs := Prepare(env.execSchema, query)
@@ -223,4 +224,15 @@ func TestOneSemanticRootFailsAlone(t *testing.T) {
 	require.Len(t, result.Errors, 1)
 	require.Contains(t, result.Errors[0].Message, "semantic search is unavailable: note embeddings not enabled")
 	require.Contains(t, result.Errors[0].Message, "text:")
+}
+
+// An operator held in a variable is not the operator the variable is named for.
+func TestFilterOperatorVariableKeepsItsValue(t *testing.T) {
+	env := firstGuessEnv(t)
+	prepared, errs := PrepareWithOptions(env.execSchema, `query($in: FieldFilterOperator) { chore(filters: [{field: "status", op: $in, value: "open"}]) { path } }`,
+		PrepareOptions{Variables: map[string]any{"in": "eq"}})
+	require.Empty(t, errs)
+	result := Execute(t.Context(), env.deps(nil), env.schema, prepared)
+	require.Empty(t, result.Errors)
+	require.Len(t, result.Data["chore"], 1)
 }
