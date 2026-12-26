@@ -39,7 +39,7 @@
   - `__typename` works on every object, and `__type` and `__schema` work beside other roots.
   - In a vault without embeddings, a `semantic:` root returns an error for that root only. Before, the whole query failed.
   - Without an embedding provider, the `semantic_query` tool and `rzm.semanticQuery` search by text and add a `semantic_unavailable` warning. Before, they stopped with an error. `rzm.semanticQuery` also accepts one string or `{query: "..."}`.
-  - A query that asks for a field by the key its notes store it under gets the field's name in the error.
+  - A query can ask for a field by the key its notes store it under, such as `sourceDate` for `recordedDate`, unless two fields share that key. Enum values match in any case, so `ASC` means `asc`.
 - When `rzm agent code execute` runs out of time, the error names the calls that finished and the ones still waiting. A longer `--timeout` now also applies to a single slow call, up to 5 minutes. Redirecting the output to a file writes the whole result there instead of a summary.
 - The `rhizome` skill's code mode guide is half as long, so agents can read it in one step. Rarely needed parts moved to `code-mode-details.md`.
 - The index takes about a quarter less disk space, because two tables no longer give every note a page of its own that is mostly empty. An index of 5,000 notes shrinks from 151 MB to 110 MB. Existing indexes are converted once, the first time this version opens them. Nothing is sent to an embedding provider again.

@@ -132,7 +132,6 @@ func TestQueryErrorsNameWhatExists(t *testing.T) {
 	for query, want := range map[string]string{
 		`{ chore(where: {status: "open"}) { path } }`:              `chore takes path, find, property, semantic, text, first, offset, filters, sort.`,
 		`{ chore(filters: {status: {neq: "done"}}) { path } }`:     `FieldFilterInput takes {field: String!, op: FieldFilterOperator, value: String, values: [String!]}.`,
-		`{ aPIContract { owner } }`:                                `Notes store it as "owner"; query it as "notePath".`,
 		`{ groupCounts(type: "Chore", by: ["status"]) { total } }`: `GroupKeyInput takes {field: String!, `,
 	} {
 		_, errs := Prepare(env.execSchema, query)
@@ -235,4 +234,18 @@ func TestFilterOperatorVariableKeepsItsValue(t *testing.T) {
 	result := Execute(t.Context(), env.deps(nil), env.schema, prepared)
 	require.Empty(t, result.Errors)
 	require.Len(t, result.Data["chore"], 1)
+}
+
+func TestQueriesReadAFieldByItsStoredKeyAndEnumsInAnyCase(t *testing.T) {
+	env := newCustomQueryTestEnv(t, `type Talk @node(paths: ["talks/*.md"]) {
+  recordedDate: String @field(sources: ["sourceDate", "date"])
+  lead: String @field(source: "owner")
+  backup: String @field(source: "owner")
+}`, map[string]string{"talks/a.md": "---\nsourceDate: \"2026-03-05\"\nowner: Sam\n---\n# A\n", "talks/b.md": "---\nsourceDate: \"2026-03-03\"\n---\n# B\n"})
+	data := runGuess(t, env, `{ talk(sort: {field: "recordedDate", direction: DESC}) { sourceDate day: date recordedDate } }`, nil)
+	require.Equal(t, map[string]any{"sourceDate": "2026-03-05", "day": "2026-03-05", "recordedDate": "2026-03-05"}, data["talk"].([]any)[0])
+
+	_, errs := Prepare(env.execSchema, `{ talk { owner } }`)
+	require.Len(t, errs, 1, "two fields share this key, so neither is chosen")
+	require.Contains(t, errs[0].Message, `Cannot query field "owner"`)
 }

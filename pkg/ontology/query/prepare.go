@@ -4,15 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/vektah/gqlparser/v2/ast"
 	"github.com/vektah/gqlparser/v2/gqlerror"
 	"github.com/vektah/gqlparser/v2/parser"
 	"github.com/vektah/gqlparser/v2/validator"
-
-	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 )
 
 // Prepare validates Rhizome's intentionally small query subset before
@@ -54,10 +51,10 @@ func PrepareWithOptions(execSchema *ExecutableSchema, raw string, opts PrepareOp
 		}
 		return nil, gqlErrors(gqlerror.List{gqlerror.Wrap(err)})
 	}
-	coerceInputValues(execSchema.Schema, doc)
+	coerceInputValues(execSchema, doc)
 	errs := validator.ValidateWithRules(execSchema.Schema, doc, nil)
 	if len(errs) > 0 {
-		return nil, describeInputs(execSchema, gqlErrors(errs))
+		return nil, describeInputs(execSchema.Schema, gqlErrors(errs))
 	}
 	if strings.TrimSpace(opts.OperationName) == "" && len(doc.Operations) != 1 {
 		return nil, []Error{{Message: "exactly one query operation is required"}}
@@ -370,23 +367,14 @@ func gqlErrors(errs gqlerror.List) []Error {
 
 var (
 	inputTypeInError    = regexp.MustCompile(`type "(\w+)`)
-	unknownFieldName    = regexp.MustCompile(`Cannot query field "(\w+)" on type "(\w+)"`)
 	unknownArgumentName = regexp.MustCompile(`^input:\d+:\d+: Unknown argument "\w+" on field "(\w+)\.(\w+)"`)
 )
 
 // describeInputs ends an error about an argument or an input object with what
-// the schema takes there, once per input, so the next query need not guess. A
-// field asked for by the key its note stores it under names the field to query.
-func describeInputs(execSchema *ExecutableSchema, errs []Error) []Error {
-	schema := execSchema.Schema
+// the schema takes there, once per input, so the next query need not guess.
+func describeInputs(schema *ast.Schema, errs []Error) []Error {
 	seen := map[string]bool{}
 	for i, err := range errs {
-		if match := unknownFieldName.FindStringSubmatch(err.Message); match != nil {
-			if name := fieldStoredAs(execSchema.sourceSchema, match[2], match[1]); name != "" {
-				errs[i].Message += fmt.Sprintf(" Notes store it as %q; query it as %q.", match[1], name)
-			}
-			continue
-		}
 		var about, names string
 		if match := unknownArgumentName.FindStringSubmatch(err.Message); match != nil {
 			if field := schema.Types[match[1]].Fields.ForName(match[2]); field != nil {
@@ -411,19 +399,6 @@ func describeInputs(execSchema *ExecutableSchema, errs []Error) []Error {
 		}
 	}
 	return errs
-}
-
-// fieldStoredAs names the field of a type whose value notes keep under key.
-func fieldStoredAs(schema *ontoschema.Schema, typeName, key string) string {
-	if schema == nil || schema.Types[typeName] == nil {
-		return ""
-	}
-	for _, field := range schema.Types[typeName].Fields {
-		if field.Source == key || slices.Contains(field.SourceAliases, key) {
-			return field.Name
-		}
-	}
-	return ""
 }
 
 func stringArg(v any) string {

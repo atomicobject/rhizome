@@ -3,9 +3,13 @@ package query
 import (
 	"maps"
 	"reflect"
+	"slices"
+	"strings"
 
 	"github.com/vektah/gqlparser/v2/ast"
 	"github.com/vektah/gqlparser/v2/validator"
+
+	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 )
 
 const fieldFilterInputName = "FieldFilterInput"
@@ -13,10 +17,24 @@ const fieldFilterInputName = "FieldFilterInput"
 // coerceInputValues rewrites the query's argument values into the one shape the
 // executor reads. GraphQL lets a single value stand for a list of one, but the
 // executor would drop it and return every record. A filter's op: in takes its
-// list in values, and one written in value would match nothing.
-func coerceInputValues(schema *ast.Schema, doc *ast.QueryDocument) {
+// list in values, and one written in value would match nothing. A field asked
+// for by the key its notes store it under reads that field, under the name asked
+// for, and an enum value matches in any case.
+func coerceInputValues(execSchema *ExecutableSchema, doc *ast.QueryDocument) {
 	events := &validator.Events{}
+	events.OnField(func(_ *validator.Walker, field *ast.Field) {
+		if parent := field.ObjectDefinition; parent != nil && parent.Fields.ForName(field.Name) == nil {
+			if name := fieldStoredAs(execSchema.sourceSchema, parent.Name, field.Name); name != "" {
+				field.Name = name
+			}
+		}
+	})
 	events.OnValue(func(_ *validator.Walker, value *ast.Value) {
+		if value.Kind == ast.EnumValue && value.Definition != nil && value.Definition.Kind == ast.Enum && value.Definition.EnumValues.ForName(value.Raw) == nil {
+			if i := slices.IndexFunc(value.Definition.EnumValues, func(v *ast.EnumValueDefinition) bool { return strings.EqualFold(v.Name, value.Raw) }); i >= 0 {
+				value.Raw = value.Definition.EnumValues[i].Name
+			}
+		}
 		if value.Kind == ast.ObjectValue && value.Definition != nil && value.Definition.Name == fieldFilterInputName {
 			moveInListToValues(value)
 		}
@@ -24,7 +42,24 @@ func coerceInputValues(schema *ast.Schema, doc *ast.QueryDocument) {
 			wrapSingleValue(value)
 		}
 	})
-	validator.Walk(schema, doc, events)
+	validator.Walk(execSchema.Schema, doc, events)
+}
+
+// fieldStoredAs names the one field of a type whose value notes keep under key.
+func fieldStoredAs(schema *ontoschema.Schema, typeName, key string) string {
+	if schema == nil || schema.Types[typeName] == nil {
+		return ""
+	}
+	name := ""
+	for _, field := range schema.Types[typeName].Fields {
+		if field.Source == key || field.SourcePath == key || slices.Contains(field.SourceAliases, key) {
+			if name != "" {
+				return ""
+			}
+			name = field.Name
+		}
+	}
+	return name
 }
 
 func moveInListToValues(filter *ast.Value) {
