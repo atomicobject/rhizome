@@ -28,6 +28,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	noteembsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
+	"github.com/atomicobject/rhizome/pkg/sqliteutil/migration"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
@@ -1523,6 +1524,9 @@ func TestIndexedContextUnavailableClassifiesEmbeddingMetadataMismatchAsIncompati
 	require.Equal(t, actions.IndexedContextIncompatible, state.State)
 	require.Equal(t, "indexed-context-incompatible", state.WarningCode)
 	require.Equal(t, "rzm index --rebuild", state.Remediation)
+
+	newer := indexedContextUnavailableForError(&migration.ErrFutureSchema{Domain: migration.DomainIntel, Current: 9, Supported: 8})
+	require.Equal(t, "rzm update", newer.Remediation, "a rebuild would throw the newer index away")
 }
 
 func TestAgentRuntimeRejectsUndeclaredOperationBeforeOpeningStore(t *testing.T) {
