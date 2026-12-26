@@ -187,10 +187,12 @@ func TestFreeBranchFindsANameAfterManyRunsInADay(t *testing.T) {
 	def, err := ParseDefinition(".rhizome/tasks/tend.yml", []byte("name: Tend notes\nevery: 1m\nland: pr\nprompt: Tend the notes.\n"))
 	require.NoError(t, err)
 	base := "rzm/tend/" + f.svc.opts.Now().Format("2006-01-02")
-	run(t, f.host, "branch", base)
+	refs := fmt.Appendf(nil, "create refs/heads/%s HEAD\n", base)
 	for n := 2; n <= 150; n++ {
-		run(t, f.host, "branch", fmt.Sprintf("%s-%d", base, n))
+		refs = fmt.Appendf(refs, "create refs/heads/%s-%d HEAD\n", base, n)
 	}
+	_, err = gitBytesInput(context.Background(), f.host, nil, refs, "update-ref", "--stdin")
+	require.NoError(t, err)
 	name, err := f.svc.freeBranch(context.Background(), def)
 	require.NoError(t, err)
 	require.Equal(t, base+"-151", name)
