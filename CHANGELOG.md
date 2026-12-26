@@ -3,8 +3,8 @@
 ## [Unreleased]
 
 - Queries that agents write on the first try now work or say what to change:
-  - In code mode, `rzm.graphql` is another name for `rzm.ontologyQuery`, and both accept a plain query string. An unknown method's error names the closest real ones.
-  - `rzm ontology query` and `rzm agent ontology-query` accept the query as an argument, and `rzm graphql` runs the same command. `rzm ontology query` prints a failed query or bad input as JSON on stdout and exits 1, so a pipe shows the reason.
+  - In code mode, `rzm.graphql` and `rzm.query` are other names for `rzm.ontologyQuery`, and all accept a plain query string. An unknown method's error names the closest real ones.
+  - `rzm ontology query` and `rzm agent ontology-query` accept the query as an argument, and `rzm graphql`, or `rzm query`, runs the same command. `rzm ontology query` prints a failed query or bad input as JSON on stdout and exits 1, so a pipe shows the reason.
   - A code-mode query that fails before it runs returns `{data: null, errors: [...]}` as its payload. Before, the payload was empty.
   - A shared interface's rows expose `title`, `path` and `ref`, and notes expose `notePath` as well as `path`. A field your schema declares with one of these names keeps its meaning.
   - `filters` and `sort` accept one object without brackets. Before, `filters: {...}` was ignored and returned every record. `op: in` also reads its list from `value`. An unknown filter field's error lists the fields that exist.

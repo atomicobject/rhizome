@@ -213,6 +213,7 @@ func (commandOptions *ontologyInvocationOptions) registerOntologyQueryCommands(o
 
 	graphqlCmd := commandOptions.newOntologyQueryCmd()
 	graphqlCmd.Use = "graphql [query]"
+	graphqlCmd.Aliases = []string{"query"}
 	graphqlCmd.Short = "Execute a read-only GraphQL query, as `rzm ontology query` does"
 	graphqlCmd.Flags().StringVarP(&commandOptions.vaultName, "vault", "v", "", "vault name (uses default if unset)")
 	commandOptions.root.AddCommand(graphqlCmd)

@@ -36,7 +36,7 @@ func TestExecuteAcceptsGraphQLNameAndNamesTheClosestMethods(t *testing.T) {
 	requireNode(t)
 	fake := writeExecuteServer(t, `reply({ok:true, exitCode:0, payload:{op:frame.params.operation, input:frame.params.input}});`)
 	result, err := Execute(context.Background(), executeOptions(t, fake, `
-const calls = [rzm.graphql("{ a }"), rzm.graphql({query:"{ b }", variables:{n:1}}), rzm.ontologyQuery("{ c }"), rhizome.graphql("{ d }")];
+const calls = [rzm.graphql("{ a }"), rzm.graphql({query:"{ b }", variables:{n:1}}), rzm.ontologyQuery("{ c }"), rhizome.query("{ d }")];
 return {absent: rzm.queryAll?.() ?? "absent", calls: (await Promise.all(calls)).map(call => call.payload)};`))
 	require.NoError(t, err)
 	require.True(t, result.OK, "%+v", result.Error)

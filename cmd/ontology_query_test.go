@@ -57,7 +57,7 @@ func TestQueryCommandsAcceptAPositionalQuery(t *testing.T) {
 	ctx := vaultconfig.WithEnv(context.Background(), vault.env)
 	graphql := `{ project(path: "notes/projects/roadmap-refresh.md") { name } }`
 
-	for _, command := range [][]string{{"ontology", "query"}, {"graphql"}, {"agent", "ontology-query"}} {
+	for _, command := range [][]string{{"ontology", "query"}, {"graphql"}, {"query"}, {"agent", "ontology-query"}} {
 		stdout, stderr, err := runRootCLI(t, ctx, append(command, "--vault", vault.name, graphql))
 		require.NoError(t, err, "%v: %s", command, stderr)
 		require.Contains(t, stdout, "Roadmap Refresh", "%v", command)

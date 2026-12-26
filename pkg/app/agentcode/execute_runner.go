@@ -152,9 +152,9 @@ try {
       return tracked;
     };
   }
-  // A query string is the common shape, and graphql the common name for it.
+  // A query string is the common shape, and graphql and query the common names for it.
   const ontologyQuery = rzm.ontologyQuery;
-  rzm.ontologyQuery = rzm.graphql = (input, ...options) => ontologyQuery(typeof input === "string" ? { query: input } : input, ...options);
+  rzm.ontologyQuery = rzm.graphql = rzm.query = (input, ...options) => ontologyQuery(typeof input === "string" ? { query: input } : input, ...options);
   // An absent method still reads as undefined, so a script can test for one.
   const missingMethods = new Set();
   const api = new Proxy(Object.freeze(rzm), { get(methods, name) {

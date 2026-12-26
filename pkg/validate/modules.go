@@ -27,7 +27,7 @@ const (
 var BuiltinCommandNames = []string{
 	"agent", "auth", "changelog", "ci", "claude", "code", "codex", "completion", "config", "credentials",
 	"desktop", "desktop-bridge", "diagnostics", "graph", "graphql", "harness", "help", "hook", "index", "init", "l",
-	"list", "mcp", "module", "new-worktree", "note", "ontology", "prompt", "query-recipe", "search", "serve",
+	"list", "mcp", "module", "new-worktree", "note", "ontology", "prompt", "query", "query-recipe", "search", "serve",
 	"start", "stop", "tasks", "trust", "untrust", "update", "use", "validate", "vault", "version", "view",
 }
 
