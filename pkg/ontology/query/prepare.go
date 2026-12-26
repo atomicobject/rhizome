@@ -50,7 +50,7 @@ func PrepareWithOptions(execSchema *ExecutableSchema, raw string, opts PrepareOp
 		}
 		return nil, gqlErrors(gqlerror.List{gqlerror.Wrap(err)})
 	}
-	wrapStringSemanticVariables(doc)
+	coerceInputValues(execSchema.Schema, doc)
 	errs := validator.ValidateWithRules(execSchema.Schema, doc, nil)
 	if len(errs) > 0 {
 		return nil, gqlErrors(errs)
@@ -71,15 +71,12 @@ func PrepareWithOptions(execSchema *ExecutableSchema, raw string, opts PrepareOp
 	if len(op.Directives) > 0 {
 		return nil, []Error{{Message: "query directives are not supported"}}
 	}
-	coercedVariables, err := validator.VariableValues(execSchema.Schema, op, opts.Variables)
+	coercedVariables, err := validator.VariableValues(execSchema.Schema, op, coerceVariables(execSchema.Schema, op, opts.Variables))
 	if err != nil {
 		return nil, []Error{{Message: err.Error()}}
 	}
 
-	if isIntrospectionOperation(op, doc.Fragments) {
-		if errs := validateIntrospectionRootOnly(op.SelectionSet, doc.Fragments); len(errs) > 0 {
-			return nil, errs
-		}
+	if onlyIntrospectionRoots(op.SelectionSet, doc.Fragments) {
 		mergeOperation(doc, op)
 		return &PreparedQuery{
 			Raw:           raw,
@@ -120,7 +117,7 @@ func validateSelectionSet(execSchema *ExecutableSchema, set ast.SelectionSet, fr
 				errs = append(errs, Error{Message: fmt.Sprintf("directives are not supported on field %q", current.Name)})
 				continue
 			}
-			if root {
+			if root && !strings.HasPrefix(current.Name, "__") {
 				if current.Name != "node" && current.Name != "nodes" && current.Name != "note" && current.Name != "notes" && current.Name != "search" && current.Name != "validation" && current.Name != "groupCounts" && current.Name != "similarNodes" && current.Name != "resolve" && execSchema.RootTypes[current.Name] == "" && execSchema.RuntimeRoots[current.Name] == "" {
 					errs = append(errs, Error{Message: fmt.Sprintf("unsupported root field %q", current.Name)})
 					continue
@@ -337,55 +334,26 @@ func intArg(raw any) (int, bool) {
 	}
 }
 
-func isIntrospectionOperation(op *ast.OperationDefinition, fragments ast.FragmentDefinitionList) bool {
-	if op == nil {
-		return false
-	}
-	return selectionSetUsesIntrospection(op.SelectionSet, fragments)
-}
-
-func selectionSetUsesIntrospection(set ast.SelectionSet, fragments ast.FragmentDefinitionList) bool {
+// onlyIntrospectionRoots reports an operation that needs no index: every root is
+// __schema, __type, or __typename.
+func onlyIntrospectionRoots(set ast.SelectionSet, fragments ast.FragmentDefinitionList) bool {
 	for _, selection := range set {
 		switch current := selection.(type) {
 		case *ast.Field:
-			if current.Name == "__schema" || current.Name == "__type" {
-				return true
+			if !strings.HasPrefix(current.Name, "__") {
+				return false
 			}
 		case *ast.InlineFragment:
-			if selectionSetUsesIntrospection(current.SelectionSet, fragments) {
-				return true
+			if !onlyIntrospectionRoots(current.SelectionSet, fragments) {
+				return false
 			}
 		case *ast.FragmentSpread:
-			if fragment := fragments.ForName(current.Name); fragment != nil && selectionSetUsesIntrospection(fragment.SelectionSet, fragments) {
-				return true
+			if fragment := fragments.ForName(current.Name); fragment == nil || !onlyIntrospectionRoots(fragment.SelectionSet, fragments) {
+				return false
 			}
 		}
 	}
-	return false
-}
-
-func validateIntrospectionRootOnly(set ast.SelectionSet, fragments ast.FragmentDefinitionList) []Error {
-	var errs []Error
-	for _, selection := range set {
-		switch current := selection.(type) {
-		case *ast.Field:
-			if current.Name != "__schema" && current.Name != "__type" && current.Name != "__typename" {
-				errs = append(errs, Error{Message: fmt.Sprintf("introspection queries cannot include root field %q", current.Name)})
-			}
-		case *ast.InlineFragment:
-			errs = append(errs, validateIntrospectionRootOnly(current.SelectionSet, fragments)...)
-		case *ast.FragmentSpread:
-			fragment := fragments.ForName(current.Name)
-			if fragment == nil {
-				errs = append(errs, Error{Message: fmt.Sprintf("fragment %q not found", current.Name)})
-				continue
-			}
-			errs = append(errs, validateIntrospectionRootOnly(fragment.SelectionSet, fragments)...)
-		default:
-			errs = append(errs, Error{Message: "unsupported selection in introspection query"})
-		}
-	}
-	return errs
+	return true
 }
 
 func gqlErrors(errs gqlerror.List) []Error {
@@ -394,49 +362,6 @@ func gqlErrors(errs gqlerror.List) []Error {
 		out = append(out, Error{Message: err.Error()})
 	}
 	return out
-}
-
-func wrapStringSemanticVariables(doc *ast.QueryDocument) {
-	if doc == nil {
-		return
-	}
-	for _, op := range doc.Operations {
-		if op == nil {
-			continue
-		}
-		wrapStringSemanticVariablesInSelectionSet(op.SelectionSet, op.VariableDefinitions)
-	}
-}
-
-func wrapStringSemanticVariablesInSelectionSet(set ast.SelectionSet, defs ast.VariableDefinitionList) {
-	for _, selection := range set {
-		switch current := selection.(type) {
-		case *ast.Field:
-			for _, arg := range current.Arguments {
-				if arg == nil || arg.Name != "semantic" {
-					continue
-				}
-				if isStringVariableValue(arg.Value, defs) {
-					arg.Value = &ast.Value{
-						Kind:     ast.ListValue,
-						Children: ast.ChildValueList{{Value: arg.Value}},
-						Position: arg.Value.Position,
-					}
-				}
-			}
-			wrapStringSemanticVariablesInSelectionSet(current.SelectionSet, defs)
-		case *ast.InlineFragment:
-			wrapStringSemanticVariablesInSelectionSet(current.SelectionSet, defs)
-		}
-	}
-}
-
-func isStringVariableValue(value *ast.Value, defs ast.VariableDefinitionList) bool {
-	if value == nil || value.Kind != ast.Variable {
-		return false
-	}
-	def := defs.ForName(value.Raw)
-	return def != nil && def.Type != nil && def.Type.NamedType == "String" && def.Type.Elem == nil && def.Type.NonNull
 }
 
 func stringArg(v any) string {

@@ -247,8 +247,8 @@ func graphQLReadBypassed(defs *ontologyDefinitions, prepared *ontologyquery.Prep
 // field is classified here.
 var graphQLIndexFields = graphQLFieldKeys(map[string][]string{
 	"Node":              {"nodeId", "nodeKind", "path", "ref", "resolvedType", "title"},
-	"Note":              {"backlinked", "connected", "evidenceRepresentation", "format", "frontmatter", "issueCount", "linked", "nodeId", "nodeKind", "path", "ref", "resolvedType", "score", "sourceCapabilities", "sourceRepresentation", "tags", "title", "updatedAt"},
-	"NoteNode":          {"backlinked", "connected", "evidenceRepresentation", "format", "frontmatter", "issueCount", "linked", "nodeId", "nodeKind", "path", "ref", "resolvedType", "score", "sourceCapabilities", "sourceRepresentation", "tags", "title", "updatedAt"},
+	"Note":              {"backlinked", "connected", "evidenceRepresentation", "format", "frontmatter", "issueCount", "linked", "nodeId", "nodeKind", "notePath", "path", "ref", "resolvedType", "score", "sourceCapabilities", "sourceRepresentation", "tags", "title", "updatedAt"},
+	"NoteNode":          {"backlinked", "connected", "evidenceRepresentation", "format", "frontmatter", "issueCount", "linked", "nodeId", "nodeKind", "notePath", "path", "ref", "resolvedType", "score", "sourceCapabilities", "sourceRepresentation", "tags", "title", "updatedAt"},
 	"Section":           {"id", "issueCount", "nodeId", "nodeKind", "notePath", "path", "ref", "resolvedType", "title", "updatedAt"},
 	"EmbeddedRecord":    {"id", "issueCount", "nodeId", "nodeKind", "notePath", "path", "ref", "resolvedType", "title", "updatedAt"},
 	"CodeFile":          {"nodeId", "nodeKind", "path", "ref", "resolvedType", "title"},

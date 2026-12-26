@@ -76,7 +76,7 @@ func (e *executor) validateInterfaceRootConstraints(ctx context.Context, typeNam
 		if sorting && name == recordFieldUpdatedAt && interfaceRecordFactFree(e.schema, typeName, interfaceImplementors(e.schema, interfaceRootTypes(e.schema, typeName), typeName), name) {
 			return nil
 		}
-		return fmt.Errorf("%s root field %q is not a shared interface field or supported runtime key", typeName, name)
+		return fmt.Errorf("%s root field %q is not a shared interface field or supported runtime key; %s", typeName, name, filterFieldNames(iface.ByName))
 	}
 	for _, filter := range rootFilterInputs(args["filters"]) {
 		if err := check(filter.Field, false); err != nil {

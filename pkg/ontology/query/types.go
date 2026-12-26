@@ -489,11 +489,13 @@ type Deps struct {
 	ExactNoteTags           func(context.Context, []string) ([]semdb.NoteTagRow, error)
 	PathOwner               func(string) PathOwner
 	SemanticSearcher        SemanticSearcher
-	NoteSearcher            NoteSearcher
-	OntologyRuntime         OntologyRuntimeProvider
-	CodeRuntime             CodeRuntimeProvider
-	ReadOverlay             *ReadOverlay
-	NoteFormats             noteformat.Runtime
+	// SemanticErr says why semantic search cannot answer; only semantic roots fail with it.
+	SemanticErr     error
+	NoteSearcher    NoteSearcher
+	OntologyRuntime OntologyRuntimeProvider
+	CodeRuntime     CodeRuntimeProvider
+	ReadOverlay     *ReadOverlay
+	NoteFormats     noteformat.Runtime
 	// KeepNodeRefs adds each NodeRef's complete fields to Result.Data under
 	// NodeRefKey, for callers that need identity the query did not select.
 	KeepNodeRefs bool

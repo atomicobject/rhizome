@@ -192,6 +192,8 @@ func (e *executor) resolveOntologyQueryPlanSelectionSet(value OntologyQueryPlan,
 	for _, field := range runtimeFields(set) {
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "type":
 			out[key] = value.Type
 		case "root":
