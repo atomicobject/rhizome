@@ -7,6 +7,7 @@ import (
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/atomicobject/rhizome/pkg/vault/version"
@@ -35,12 +36,18 @@ func newRootCommand(env commandEnv) *commandInvocation {
 		defaultHelp(cmd, args)
 	})
 	rootCmd.PersistentFlags().BoolVar(&app.pager.disabled, "no-pager", false, "disable paging (when stdout is a TTY)")
-	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error { return app.pager.maybeStart(cmd) }
+	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
+		if err := silenceUsage(cmd, args); err != nil {
+			return err
+		}
+		return app.pager.maybeStart(cmd)
+	}
 	registerAgentFamily(rootCmd)
 	registerCodeFamily(rootCmd)
 	registerGraphFamily(rootCmd)
 	registerNoteFamily(rootCmd)
 	registerIndexFamily(rootCmd)
+	registerStatusFamily(rootCmd)
 	registerVaultFamily(rootCmd)
 	registerInitFamily(rootCmd)
 	registerListFamily(rootCmd)
@@ -69,6 +76,17 @@ func newRootCommand(env commandEnv) *commandInvocation {
 	registerModuleFamily(rootCmd)
 	registerVersionFamily(rootCmd)
 	return app
+}
+
+// silenceUsage keeps the usage text for wrong flags and arguments, which Cobra
+// has checked by the time this runs. A later failure is not about usage, and
+// two kilobytes of flags after it hide the reason.
+func silenceUsage(cmd *cobra.Command, _ []string) error {
+	if err := cmd.ValidateRequiredFlags(); err != nil {
+		return err
+	}
+	cmd.SilenceUsage = true
+	return nil
 }
 
 // Factory Env supplies paths and configuration; execution supplies cancellation.
@@ -162,13 +180,18 @@ func Execute() int {
 			panic(panicked)
 		}
 	}()
+	rootCmd.SilenceErrors = true // printed once, below
 	command, err := app.ExecuteContextC(ctx)
 	diagnosticsScope.finish(command, err)
 	if err != nil {
 		if coded, ok := err.(interface{ ExitCode() int }); ok {
 			return coded.ExitCode()
 		}
-		fmt.Fprintf(os.Stderr, "Whoops. There was an error while executing your CLI '%s'\n", err)
+		message := strings.TrimSpace(err.Error())
+		if strings.HasPrefix(message, "unknown command ") {
+			message += "\nRun `rzm --help` for the list of commands."
+		}
+		fmt.Fprintln(os.Stderr, "Error:", message)
 		return 1
 	}
 	return 0

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/diagnostics"
@@ -78,12 +79,31 @@ func TestDiagnosticHumanCommandFailureKeepsExistingTerminalError(t *testing.T) {
 	vault := setupAgentTestVault(t, nil)
 	_, stderr, err := runDiagnosticProcess(t, vault.path, "note", "print", "missing-note", "--vault", vault.path)
 	require.Error(t, err)
-	require.Contains(t, stderr, "Whoops. There was an error")
+	require.Equal(t, 1, strings.Count(stderr, "Error: "), stderr)
+	require.NotContains(t, stderr, "Usage:")
 	require.NotContains(t, stderr, "ERROR [command]")
 	reports, readErr := diagnostics.ReadReports(vault.path, diagnostics.Filter{Kind: "command"})
 	require.NoError(t, readErr)
 	require.Len(t, reports.Reports, 1)
 	require.Equal(t, "error", reports.Reports[0].Status)
+}
+
+func TestCommandErrorsPrintOnceAndKeepUsageForWrongFlags(t *testing.T) {
+	vault := setupAgentTestVault(t, nil)
+	_, stderr, err := runDiagnosticProcess(t, vault.path, "search", "x", "--nope")
+	require.Error(t, err)
+	require.Contains(t, stderr, "Usage:")
+	require.True(t, strings.HasSuffix(stderr, "Error: unknown flag: --nope\n"), stderr)
+
+	_, stderr, err = runDiagnosticProcess(t, vault.path, "ontology", "query", "--query", "{ nope }")
+	require.Error(t, err)
+	require.NotContains(t, stderr, "Error: \n")
+	require.NotContains(t, stderr, "Usage:")
+
+	_, stderr, err = runDiagnosticProcess(t, vault.path, "nonesuch")
+	require.Error(t, err)
+	require.Equal(t, 1, strings.Count(stderr, "unknown command"), stderr)
+	require.Contains(t, stderr, "rzm --help")
 }
 
 func TestDiagnosticStaticCommandsCreateNoVaultArtifacts(t *testing.T) {

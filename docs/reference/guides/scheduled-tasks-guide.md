@@ -250,7 +250,7 @@ Which runs need you:
 
 ### Handoff memory
 
-With `memory: true`, the preamble tells the agent about `$RZM_TASK_DATA_DIR/handoff.md`: read it first, rewrite it last, and keep it short. After each background run or test, Rhizome cuts a note over 8 KB to its first 8 KB, ending at a whole line, with a marker that says it was cut. It trims only a regular file and replaces it rather than writing through a link. **Start** and the prompt at `GET /api/tasks/items/<id>/prompt` name the note too.
+With `memory: true`, the preamble tells the agent about `$RZM_TASK_DATA_DIR/handoff.md`: read it first, rewrite it last, and keep it to about 6 KB. After each background run or test, Rhizome cuts a note over 8 KB to its first 8 KB, ending at a whole line, with a marker that says it was cut. It trims only a regular file and replaces it rather than writing through a link. **Start** and the prompt at `GET /api/tasks/items/<id>/prompt` name the note too.
 
 ### Alerts on your phone
 

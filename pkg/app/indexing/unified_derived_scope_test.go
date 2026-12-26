@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -331,10 +332,22 @@ codeEmbeddings:
 		require.Zero(t, retryAt, "%s ticket must remain parked with retry_at=0", kind)
 	}
 
-	// Explicit rzm index (AutomaticBootCatchUp=false) with missing API key still fails.
+	// An explicit rzm index with a missing API key does the same work, says once
+	// why the embeddings are pending, and picks up edits.
+	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "b.md"), []byte("# Guide B\n"), 0o600))
+	progress := &progressRecorder{}
 	explicitOpts := bootOpts
 	explicitOpts.AutomaticBootCatchUp = false
-	require.Error(t, runUnifiedCoreForTest(t, ctx, explicitOpts), "explicit index must still fail when embedding provider API key is missing")
+	explicitOpts.ProgressBar = progress
+	require.NoError(t, runUnifiedCoreForTest(t, ctx, explicitOpts))
+	output := strings.Join(progress.lines, "\n")
+	require.Equal(t, 1, strings.Count(output, "code and note embeddings are pending"), output)
+	notePaths, err = store.CurrentNoteMetadataPaths(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []string{"notes/a.md", "notes/b.md"}, notePaths)
+	hasNotes, err := store.HasDerivedWork(ctx, anchors.DerivedNotes)
+	require.NoError(t, err)
+	require.True(t, hasNotes, "the embeddings stay owed")
 }
 
 func TestAutomaticBootCatchUpKeepsNotesAndOntologyRetryPathsSeparate(t *testing.T) {

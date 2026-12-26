@@ -225,6 +225,29 @@ func TestHandoffNoteIsNamedAndTrimmed(t *testing.T) {
 	require.True(t, strings.HasSuffix(string(data), "need"+handoffCut), "cut on a whole line, then the marker")
 }
 
+func TestPromptSaysHowThePreviousRunEndedAndHowBigTheNoteIs(t *testing.T) {
+	t.Parallel()
+	var prompts []string
+	agent := &fakeAgent{run: func(req AgentRequest) (AgentResult, error) {
+		prompts = append(prompts, req.Prompt)
+		path := filepath.Join(envValue(req.Env, "RZM_TASK_DATA_DIR"), handoffFile)
+		require.NoError(t, os.WriteFile(path, []byte(strings.Repeat("a", 7<<10)), 0o600))
+		return AgentResult{}, errors.New("ran out of road\ndetail")
+	}}
+	f := newNotifyFixture(t, map[string]string{"a.yml": "name: A\nevery: 1h\nmemory: true\nprompt: p\n"}, agent, "")
+	_, err := f.svc.RunDue(context.Background())
+	require.NoError(t, err)
+	require.Len(t, prompts, 1)
+	require.Contains(t, prompts[0], "This is the task's first run on this computer.")
+	require.Contains(t, prompts[0], "There is none yet.")
+
+	def := Definition{ID: "a", Name: "A", Memory: true, Prompt: "p"}
+	second := BackgroundPrompt(def, f.svc.locations(def, ""), CheckResult{}, "main", "b", "d")
+	require.Regexp(t, `The previous run ended \d{4}-\d\d-\d\d \d\d:\d\d \S+: failed: .*ran out of road\n`, second)
+	require.NotContains(t, second, "detail")
+	require.Contains(t, second, "It is 7.0 KB now.")
+}
+
 func TestTokenCapSkipsAgentWorkButNotTheCheck(t *testing.T) {
 	t.Parallel()
 	agent := &fakeAgent{}

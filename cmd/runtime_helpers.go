@@ -363,9 +363,12 @@ func indexedContextUnavailableForError(err error) actions.IndexedContextFreshnes
 	var future *migration.ErrFutureSchema
 	var drift *migration.ErrSchemaDrift
 	var metadataErr embeddings.MetadataError
-	if errors.As(err, &future) || errors.As(err, &drift) || errors.As(err, &metadataErr) {
+	if errors.As(err, &future) || errors.As(err, &drift) || (errors.As(err, &metadataErr) && !errors.Is(err, embeddings.ErrNotEmbedded)) {
 		state = actions.IndexedContextFreshness{
 			State: actions.IndexedContextIncompatible, WarningCode: "indexed-context-incompatible", Remediation: "rzm index --rebuild",
+		}
+		if future != nil {
+			state.Remediation = "rzm update"
 		}
 	}
 	return state

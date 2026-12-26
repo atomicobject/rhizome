@@ -67,6 +67,10 @@ code-anchors:
 
 - **Code-client generation is explicit.** `cmd/agent_code.go` parses the runtime-free surface/describe/generate fronts and delegates selected artifacts to `pkg/app/agentcode`. Generation writes only an explicit task directory; startup, init and index never generate clients. The generated adapter uses an explicit executable and vault with argument arrays, preserving existing CLI result and runtime semantics.
 
+- **Usage follows usage mistakes only.** Cobra prints it for wrong flags and arguments. Once a command starts, `silenceUsage` turns it off, and `Execute` prints each failure once as `Error: …`.
+
+- **`rzm status` answers in five lines and only reads.** It reuses the init check, `indexing.CheckFreshness`, the embedding provider's own setup check and the runtime manifest. It starts nothing, sends nothing, records no diagnostics, and works without an index. `doctor` and `health` are aliases.
+
 - `rzm index` selects work from configuration and freshness through the unified pipeline. Top-level `--code` and `--semantic` flags and their force overrides are retired; `--rebuild` explicitly replaces the full unified database under the index lock, keeping paid embedding vectors unless `--discard-embeddings` is also given.
 
 - **Direct mutations share the vault writer lease.** Note rename/move/delete, heading rename, and tag/property mutations acquire `index.lock` before reading content or discovering a batch, request priority, and wait with the caller context. A batch retains one lease through every write; nested rename work uses the already-held path. Previews remain read-only. Obsidian URI actions belong to the external editor and do not claim this lease.

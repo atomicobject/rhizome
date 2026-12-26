@@ -318,9 +318,9 @@ func TestRebuildAndRecoveryReuseVectorsFromBeforeTheVectorCache(t *testing.T) {
 	}
 }
 
-// Rhizome tells people to rebuild an index it cannot use, so following that
-// advice must not cost them their embeddings.
-func TestRebuildAdvisedByAnErrorSendsNoUnchangedText(t *testing.T) {
+// An index from a newer rzm asks for an update, not a rebuild. Someone who
+// rebuilds it anyway must not pay for their embeddings again.
+func TestRebuildOfANewerIndexSendsNoUnchangedText(t *testing.T) {
 	endpoint, takeTexts := countingEmbeddingServer(t)
 	vault := embeddedRebuildVault(t, endpoint)
 	rebuildTestIndex(t, vault)
@@ -329,8 +329,8 @@ func TestRebuildAdvisedByAnErrorSendsNoUnchangedText(t *testing.T) {
 	execRebuildTestIndex(t, vault, `UPDATE rzm_migration_state SET version = 999 WHERE domain = 'intel'`)
 
 	_, _, err := runCLIWithVault(t, []string{"index", "--in-process", "--vault", vault}, "", vault)
-	require.ErrorContains(t, err, "rerun with --rebuild")
-	require.ErrorContains(t, err, "embeddings that can still be read are kept")
+	require.ErrorContains(t, err, "rzm update")
+	require.NotContains(t, err.Error(), "--rebuild")
 	require.Empty(t, takeTexts())
 
 	rebuildTestIndex(t, vault, "--rebuild")

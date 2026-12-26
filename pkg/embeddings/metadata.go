@@ -1,5 +1,7 @@
 package embeddings
 
+import "errors"
+
 // MetadataForProvider builds index metadata from a provider and its config.
 func MetadataForProvider(provider Provider, cfg ProviderConfig) IndexMetadata {
 	return IndexMetadata{
@@ -8,6 +10,10 @@ func MetadataForProvider(provider Provider, cfg ProviderConfig) IndexMetadata {
 		Dimensions: provider.Dimensions(),
 	}
 }
+
+// ErrNotEmbedded means an index holds no embeddings yet, as opposed to ones
+// that another provider or model made.
+var ErrNotEmbedded = errors.New("no embeddings are stored yet")
 
 // MetadataError wraps metadata validation failures.
 type MetadataError struct {

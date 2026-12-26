@@ -22,6 +22,14 @@
   - When meaning search is off, `survey.js` finds records that share the most words with your phrases, and says that results are by words only. Before, it needed every word of a phrase in one record and showed the search engine's error.
   - `follow-ups.js` lists open commitments as overdue, upcoming, and undated.
   - The skill's `inquire.md` is a quarter shorter, so an agent can read it in one call. Rare recipes moved to `inquire-recipes.md`.
+- `rzm status` shows in five lines whether setup is up to date, what changed since the last index, whether semantic search works and why not, and whether the runtime is up. It only reads. `rzm doctor` and `rzm health` do the same.
+- A command that fails prints one line with the reason. Before, up to two kilobytes of flags followed it, and some errors appeared twice or as an empty "Error:". A wrong flag or argument still shows the usage.
+- `rzm index` finishes notes, links and code when the embedding key or provider is missing. It warns once that embeddings are pending and why, and the next run with a provider adds them. Before, it stopped.
+- `rzm search` searches by text, with a warning, when there are no embeddings or the provider is missing. In a checkout without an index it says to run `rzm index`. Before, it stopped with a metadata mismatch.
+- Without a terminal, `rzm index` prints its start, warnings and result instead of a line for every step.
+- When an index was written by a newer Rhizome, the message says so and names `rzm update`. It no longer suggests a rebuild, which would replace the newer index.
+- When a repository is not trusted, the message says that only a person may run `rzm trust`, in their own terminal.
+- A scheduled task's prompt says how large its note for the next run is, what size to aim for, and when and how the previous run ended.
 - The index takes about a quarter less disk space, because two tables no longer give every note a page of its own that is mostly empty. An index of 5,000 notes shrinks from 151 MB to 110 MB. Existing indexes are converted once, the first time this version opens them. Nothing is sent to an embedding provider again.
 - A first `rzm index`, and one after a large change, reads and prepares several notes at once where it took them one by one. In a vault of 5,000 notes a first index takes about 3.6 s instead of 4.0 s.
 - `rzm index` does less repeated work after a small edit: it no longer resolves the folders of a note before each time it opens it, and it sorts the link graph once instead of twice. In a vault of 5,000 notes this saves about 0.08 s per run.

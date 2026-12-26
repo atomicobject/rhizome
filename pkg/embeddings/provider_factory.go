@@ -2,7 +2,14 @@ package embeddings
 
 // Docs: [Embeddings - providers + configuration](docs/reference/guides/Embeddings - providers + configuration.md)
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
+
+// ErrUnknownProvider means the configured name is wrong, as opposed to a
+// provider that lacks a key or is not running.
+var ErrUnknownProvider = errors.New("unknown embeddings provider")
 
 // NewProvider instantiates a provider based on configuration.
 func NewProvider(cfg ProviderConfig) (Provider, error) {
@@ -18,6 +25,6 @@ func NewProvider(cfg ProviderConfig) (Provider, error) {
 	case "none":
 		return nil, fmt.Errorf("no embeddings provider configured")
 	default:
-		return nil, fmt.Errorf("unknown embeddings provider %q", cfg.Provider)
+		return nil, fmt.Errorf("%w %q", ErrUnknownProvider, cfg.Provider)
 	}
 }

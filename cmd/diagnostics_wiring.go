@@ -79,6 +79,9 @@ func isInertCommand(command *cobra.Command) bool {
 			return true
 		}
 	}
+	if command.Name() == "status" && command.Parent() == command.Root() {
+		return true // read-only, also in a checkout that has no .rhizome data yet
+	}
 	if command.Parent() != nil && command.Parent().Name() == "vault" {
 		switch command.Name() {
 		case "list", "print-default":

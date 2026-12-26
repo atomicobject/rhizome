@@ -2,11 +2,14 @@ package indexing
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 
 	"io"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
@@ -22,10 +25,12 @@ import (
 )
 
 type unifiedSemanticSetupOptions struct {
-	VaultPath                string
-	APIKey                   string
-	TxLockMode               string
-	AllowUnavailableProvider bool
+	VaultPath  string
+	APIKey     string
+	TxLockMode string
+	// AllowUnknownProvider keeps a typo in the config from stopping the
+	// runtime's own catch-up; an explicit index reports it.
+	AllowUnknownProvider bool
 }
 
 type unifiedSemanticResources struct {
@@ -83,19 +88,30 @@ func prepareUnifiedSemanticResources(
 			res.close()
 		}
 	}()
+	// A missing provider holds back only the embeddings: their derived work stays
+	// pending, and the next run with a provider does it.
+	var pending, reasons []string
+	unavailable := func(kind string, err error) error {
+		if ctx.Err() != nil || (errors.Is(err, embeddings.ErrUnknownProvider) && !opts.AllowUnknownProvider) {
+			return err
+		}
+		pending = append(pending, kind)
+		if reason := strings.TrimSuffix(err.Error(), "."); !slices.Contains(reasons, reason) {
+			reasons = append(reasons, reason)
+		}
+		return nil
+	}
 	batchPolicy := embedindex.PolicyFor(embedindex.IndexRequest{Source: embedindex.IndexSourceFullScan, LatencyClass: embedindex.LatencyThroughput})
 
 	if codeEmbCfg.Enabled {
 		if err := embeddings.EnsureOllamaForConfig(ctx, codeEmbCfg, os.Stderr); err != nil {
-			if !opts.AllowUnavailableProvider || ctx.Err() != nil {
+			if err := unavailable("code", err); err != nil {
 				return nil, err
 			}
-			progress.Println(fmt.Sprintf("[index] Warning: code embeddings provider unavailable; leaving code derived work pending: %v", err))
 		} else if codeProvider, codeProviderCfg, err := provideraccess.Default().NewEmbeddings(vaultconfig.FromContext(ctx), codeEmbCfg, opts.APIKey); err != nil {
-			if !opts.AllowUnavailableProvider || ctx.Err() != nil {
+			if err := unavailable("code", err); err != nil {
 				return nil, err
 			}
-			progress.Println(fmt.Sprintf("[index] Warning: code embeddings provider unavailable; leaving code derived work pending: %v", err))
 		} else {
 			res.codeProv = codeProvider
 			embStore, err := codeemb.OpenCode(context.Background(), codeemb.File(codeEmbCfg.IndexPath), codeemb.Options{TxLockMode: opts.TxLockMode, Access: codeemb.WriteIndex, Dimensions: codeProvider.Dimensions()})
@@ -129,15 +145,13 @@ func prepareUnifiedSemanticResources(
 
 	if embCfg.Enabled {
 		if err := embeddings.EnsureOllamaForConfig(ctx, embCfg, os.Stderr); err != nil {
-			if !opts.AllowUnavailableProvider || ctx.Err() != nil {
+			if err := unavailable("note", err); err != nil {
 				return nil, err
 			}
-			progress.Println(fmt.Sprintf("[index] Warning: note embeddings provider unavailable; leaving note derived work pending: %v", err))
 		} else if noteProvider, noteProviderCfg, err := provideraccess.Default().NewEmbeddings(vaultconfig.FromContext(ctx), embCfg, opts.APIKey); err != nil {
-			if !opts.AllowUnavailableProvider || ctx.Err() != nil {
+			if err := unavailable("note", err); err != nil {
 				return nil, err
 			}
-			progress.Println(fmt.Sprintf("[index] Warning: note embeddings provider unavailable; leaving note derived work pending: %v", err))
 		} else {
 			res.noteProv = noteProvider
 			store, err := codeemb.OpenNotes(context.Background(), codeemb.File(embCfg.IndexPath), codeemb.Options{TxLockMode: opts.TxLockMode, Access: codeemb.WriteIndex, Dimensions: noteProvider.Dimensions()})
@@ -169,6 +183,10 @@ func prepareUnifiedSemanticResources(
 			}
 			res.noteSyncer = syncer
 		}
+	}
+
+	if len(pending) > 0 {
+		progress.Println(fmt.Sprintf("[index] Warning: %s embeddings are pending: %s. Notes, links and code are still indexed. Fix that, then run `rzm index` again for semantic search.", strings.Join(pending, " and "), strings.Join(reasons, "; ")))
 	}
 
 	if res.codeSyncer != nil && res.noteSyncer != nil {
