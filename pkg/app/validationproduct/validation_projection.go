@@ -53,6 +53,7 @@ type ValidationProjectionRequest struct {
 	SkillOverlays func() (skilloverlay.Manifest, error)
 	ExactPaths    *ValidationProjectionPaths
 	// UseIndexOwnership selects the full publisher's inventory for identifier suggestions.
+	// A nil result without an error directs the caller to run the full publisher.
 	UseIndexOwnership bool
 	// BeforeMutation runs while the canonical index lock is held and before a
 	// live or scratch projection store is opened. Product orchestration uses it
@@ -153,6 +154,12 @@ func RefreshValidationProjection(ctx context.Context, request ValidationProjecti
 	}
 	result, refreshErr := refreshValidationProjectionWithHeldIndexLock(ctx, lease, request)
 	releaseErr := lease.Release()
+	if request.UseIndexOwnership && result == nil {
+		if refreshErr == nil {
+			refreshErr = ctx.Err()
+		}
+		return nil, errors.Join(refreshErr, releaseErr)
+	}
 	if refreshErr != nil {
 		if result != nil {
 			_ = result.Close()
@@ -206,6 +213,13 @@ func refreshValidationProjectionWithHeldStore(
 	if err := lease.Validate(request.VaultPath); err != nil {
 		return nil, errors.Join(fmt.Errorf("validation projection lease: %w", err), result.Close())
 	}
+	if request.UseIndexOwnership {
+		// A note-only refresh leaves published code-anchor declarations untouched.
+		indexed, err := store.HasCodeIndexState(ctx)
+		if err != nil || indexed {
+			return nil, errors.Join(err, result.Close())
+		}
+	}
 	reader := request.projectionReader(ctx, store)
 	store.SetWriteMu(&sync.Mutex{})
 	handlers := indexwriter.Handlers{
@@ -256,6 +270,10 @@ func refreshValidationProjectionWithHeldStore(
 	}()
 
 	changed, deleted, discoverErr := validationProjectionPaths(ctx, request, reader, store, &result.Counters, result.Timings)
+	if discoverErr == errEmptyIndex {
+		queueClosed = true
+		return nil, errors.Join(queue.Close(), result.Close())
+	}
 	if discoverErr != nil {
 		return fail(discoverErr)
 	}

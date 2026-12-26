@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atomicobject/rhizome/pkg/app/agentapi"
 	"github.com/atomicobject/rhizome/pkg/app/queryengine/runtimeproviders"
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	"github.com/atomicobject/rhizome/pkg/ontology/idalloc"
@@ -184,6 +185,44 @@ func TestAgentIdentifiersRefreshNotesWithoutIndexingCode(t *testing.T) {
 			indexed, err := store.IndexedFilePaths(ctx)
 			require.NoError(t, err)
 			require.Empty(t, indexed)
+		})
+	}
+}
+
+func TestAgentIdentifiersRefreshPublishedAnchors(t *testing.T) {
+	for _, command := range []string{"next-id", "ontology-authoring-guide"} {
+		t.Run(command, func(t *testing.T) {
+			note := func(target string) string {
+				return "---\nid: SPEC-0001\nsummary: demo\ncode-anchors:\n  any:\n    - label: DemoLink\n      ref: glob:" + target + "\n---\n"
+			}
+			vault := setupAgentTestVault(t, map[string]string{
+				".rhizome/ontology/schema.graphql": nextIDSchemaSDL,
+				".rhizome/config.yml":              "notes: {}\ncode:\n  enabled: true\n",
+				"src/old.go":                       "package demo\nfunc Alpha() {}\n",
+				"src/new.go":                       "package demo\nfunc Beta() {}\n",
+				"specs/demo.md":                    note("src/old.go"),
+			})
+			ctx := vaultconfig.WithEnv(t.Context(), vault.env)
+			_, stderr, err := runRootCLI(t, ctx, []string{"index", "--in-process", "--vault", vault.name})
+			require.NoError(t, err, stderr)
+			fileContext := func(path string) string {
+				t.Helper()
+				stdout, stderr, err := runRootCLI(t, ctx, []string{"agent", "file-context", "--vault", vault.name, "--file", path, "--intent", "probe"})
+				require.NoError(t, err, stderr)
+				var result agentapi.ContextTextResponse
+				require.NoError(t, json.Unmarshal([]byte(stdout), &result))
+				require.NotNil(t, result.IndexedEnrichment)
+				require.Equal(t, "available", string(result.IndexedEnrichment.Status))
+				return result.Text
+			}
+			const link = `source="anchor:DemoLink"`
+			require.Contains(t, fileContext("src/old.go"), link)
+			require.NoError(t, os.WriteFile(filepath.Join(vault.path, "specs/demo.md"), []byte(note("src/new.go")), 0o644))
+			stdout, stderr, err := runRootCLI(t, ctx, []string{"agent", command, "--vault", vault.name, "--type", "Spec"})
+			require.NoError(t, err, stderr)
+			require.Contains(t, stdout, "SPEC-0002")
+			require.NotContains(t, fileContext("src/old.go"), link)
+			require.Contains(t, fileContext("src/new.go"), link)
 		})
 	}
 }

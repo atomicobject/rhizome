@@ -133,8 +133,7 @@ func (request ValidationProjectionRequest) projectionReader(ctx context.Context,
 	return &obsidian.Note{}
 }
 
-// ErrEmptyIndex indicates a successful ownership walk with no delta to initialize metadata.
-var ErrEmptyIndex = errors.New("empty note inventory requires initial publication")
+var errEmptyIndex = errors.New("empty note inventory requires initial publication")
 
 func validationProjectionPaths(ctx context.Context, request ValidationProjectionRequest, reader obsidian.NoteReader, store notemeta.Store, counters *ValidationProjectionCounters, timings map[string]time.Duration) ([]string, []string, error) {
 	if request.ExactPaths != nil {
@@ -166,7 +165,7 @@ func validationProjectionPaths(ctx context.Context, request ValidationProjection
 			return nil, nil, err
 		}
 		if !state.Ready || state.LoadedAt == 0 {
-			return nil, nil, ErrEmptyIndex
+			return nil, nil, errEmptyIndex
 		}
 	}
 	return dirty.Changed, dirty.Deleted, nil

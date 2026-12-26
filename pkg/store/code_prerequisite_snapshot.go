@@ -29,6 +29,22 @@ type CodeIndexPrerequisiteSnapshot struct {
 	IndexedAtPresent bool
 }
 
+// HasCodeIndexState includes initialized empty indexes and partial publications.
+// Presence checks avoid counting files or scanning their modification times.
+func (s *Store) HasCodeIndexState(ctx context.Context) (bool, error) {
+	var present bool
+	err := s.db.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM index_metadata WHERE key IN (?, ?, ?, ?, ?))
+		    OR EXISTS (SELECT 1 FROM files)
+		    OR EXISTS (SELECT 1 FROM code_ref_files)
+		    OR EXISTS (SELECT 1 FROM anchors)
+		    OR EXISTS (SELECT 1 FROM intel_code_anchors)
+		    OR EXISTS (SELECT 1 FROM intel_symbol_refs)
+	`, MetaKeyIndexerVersion, MetaKeyScopeConfigHash, MetaKeyParserConfigHash,
+		MetaKeyReverseIndexVer, MetaKeyReverseIdxReady).Scan(&present)
+	return present, err
+}
+
 // CodeIndexPrerequisiteSnapshot reads one aggregate from an already-open
 // store. It performs no schema migration, writes, filesystem discovery, index
 // build, or provider work.

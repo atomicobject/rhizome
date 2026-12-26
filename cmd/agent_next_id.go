@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"context"
-	"errors"
 
 	"github.com/atomicobject/rhizome/pkg/app/oneshotruntime"
 	actions "github.com/atomicobject/rhizome/pkg/app/operations"
@@ -59,7 +58,7 @@ func (commandOptions *vaultCommandOptions) openAgentIdentifierRuntime(ctx contex
 			VaultDef: vaultDef, NoteMetadata: metadata, Target: validationproduct.ValidationProjectionLive,
 			UseIndexOwnership: true,
 		})
-		if err != nil && !errors.Is(err, validationproduct.ErrEmptyIndex) {
+		if err != nil {
 			return nil, nil, err
 		}
 	}

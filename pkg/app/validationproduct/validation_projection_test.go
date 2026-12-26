@@ -670,6 +670,39 @@ func TestRefreshValidationProjectionHeldLockCoreDoesNotReacquireOrRelease(t *tes
 	require.NoError(t, lease.Release())
 }
 
+func TestIdentifierProjectionDefersToPublisherBeforeWritingNotes(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"empty publication", "partial publication"} {
+		t.Run(state, func(t *testing.T) {
+			root := writeValidationProjectionVault(t)
+			request := normalizeValidationProjectionRequest(ValidationProjectionRequest{
+				VaultPath: root, NoteMetadata: testkit.NoteMetadataIndexer(t), UseIndexOwnership: true,
+			})
+			lease, acquired, err := indexlock.TryAcquireLease(root, indexlock.AcquireOptions{})
+			require.NoError(t, err)
+			require.True(t, acquired)
+			t.Cleanup(func() { require.NoError(t, lease.Release()) })
+			store, path, cleanup, err := openValidationProjectionStore(request)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, cleanup()) })
+			ctx := t.Context()
+			if state == "empty publication" {
+				require.NoError(t, store.SetScopeConfigHash(ctx, "scope"))
+			} else {
+				require.NoError(t, store.UpsertFileMeta(ctx, codeanchor.FileMeta{Path: "src/empty.go", Lang: "go"}))
+			}
+			closeErr := errors.New("store cleanup failed")
+			result, err := refreshValidationProjectionWithHeldStore(ctx, lease, request, store, path, func() error { return closeErr })
+			require.Nil(t, result)
+			require.ErrorIs(t, err, closeErr)
+			notes, err := store.AllNoteMetadataPaths(ctx)
+			require.NoError(t, err)
+			require.Empty(t, notes)
+			require.NoError(t, lease.Validate(root))
+		})
+	}
+}
+
 func TestValidationProjectionFailureWaitsForQueuedWritesBeforeStoreCleanup(t *testing.T) {
 	t.Parallel()
 	writeErr := errors.New("ontology write failed")
