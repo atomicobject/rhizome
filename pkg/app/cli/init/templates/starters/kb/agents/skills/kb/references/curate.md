@@ -61,6 +61,8 @@ Work within the authorized product and audience. Use the same pass during ingest
 
 ### Record a replacement
 
+When someone tells you the change directly, their message is the evidence: save it under `sources/_raw/` with a `Source` note, set `attestation: "human-stated"` and the speaker, and date the decision when they say it was made. `kb-graph.mjs supersede --help` and `kb-graph.mjs schema` cover the commands and fields.
+
 When newer verified evidence replaces an older `KbClaim`, first upsert the replacement claim (`clm-intake-gap-v2`) with its `provenance` via `kb-graph.mjs apply`, then run `kb-graph.mjs supersede` so the prior claim becomes `status: superseded` and a `predicate: "supersedes"` claim links them:
 
 ```bash

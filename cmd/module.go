@@ -128,7 +128,7 @@ func runModuleCommand(parent *cobra.Command, name string, args []string) error {
 		return err
 	}
 	root.SilenceUsage = parent.Root().SilenceUsage
-	root.SetArgs(append([]string{name}, args...))
+	root.SetArgs(joinBoolValues(root, append([]string{name}, args...)))
 	root.SetIn(parent.InOrStdin())
 	root.SetOut(parent.OutOrStdout())
 	root.SetErr(parent.ErrOrStderr())
@@ -317,23 +317,46 @@ func newModuleActionCmd(runner *moduleactions.Runner, action actiondef.Action) *
 		if spec.Required {
 			usage += " (required)"
 		}
-		// A bool takes an explicit true or false, so every flag but the shared
-		// booleans takes a value, which moduleVaultFlag relies on.
 		if spec.Kind == actiondef.KindList {
 			cmd.Flags().StringArray(name, nil, usage)
 		} else {
 			cmd.Flags().String(name, "", usage)
 		}
+		if spec.Kind == actiondef.KindBool {
+			cmd.Flags().Lookup(name).NoOptDefVal = "true"
+		}
 	}
 	return cmd
+}
+
+// joinBoolValues rewrites `--flag true` to `--flag=true` for flags that also
+// work without a value, which Cobra would otherwise read as an argument.
+func joinBoolValues(root *cobra.Command, args []string) []string {
+	cmd, _, err := root.Find(args)
+	if err != nil {
+		return args
+	}
+	var joined []string
+	for i := 0; i < len(args); i++ {
+		if name, ok := strings.CutPrefix(args[i], "--"); ok && i+1 < len(args) && (args[i+1] == "true" || args[i+1] == "false") {
+			if flag := cmd.Flags().Lookup(name); flag != nil && flag.NoOptDefVal != "" {
+				joined = append(joined, args[i]+"="+args[i+1])
+				i++
+				continue
+			}
+		}
+		joined = append(joined, args[i])
+	}
+	return joined
 }
 
 // moduleVaultFlag finds --vault/-v before the module's flags are defined,
 // since the vault decides which recipes, and so which flags, exist.
 func moduleVaultFlag(args []string) string {
 	// Cobra keeps the last value of a repeated flag, so this does too. Every
-	// module-command flag except these booleans takes a value, so the value
-	// after any other flag is skipped rather than read as a flag.
+	// module-command flag except these booleans can take a value, so the value
+	// after any other flag is skipped rather than read as a flag. An action's
+	// own boolean may have none, so a vault flag right after it still counts.
 	booleans := map[string]bool{"--summary": true, "--no-pager": true, "--help": true, "-h": true}
 	vault := ""
 	for i := 0; i < len(args); i++ {
@@ -352,7 +375,9 @@ func moduleVaultFlag(args []string) string {
 		case strings.HasPrefix(arg, "-v") && !strings.HasPrefix(arg, "--"):
 			vault = strings.TrimPrefix(strings.TrimPrefix(arg, "-v"), "=")
 		case strings.HasPrefix(arg, "--") && !strings.Contains(arg, "="):
-			i++
+			if i+1 < len(args) && args[i+1] != "--vault" && args[i+1] != "-v" && !strings.HasPrefix(args[i+1], "--vault=") {
+				i++
+			}
 		}
 	}
 	return vault

@@ -157,13 +157,24 @@ func TestModuleCommandRunsActionsWithExitCodes(t *testing.T) {
 	require.Contains(t, stdout, "Actions:")
 	require.Contains(t, stdout, "Echo the input")
 
-	// A bool takes its value; an input may share a recipe-only flag's name.
+	// A bool works with and without a value; an input may share a recipe-only flag's name.
 	stdout, _, err = runRootCLI(t, ctx, []string{"demo", "echo", "--items", "a", "--items", "b", "--count", "3", "--dry", "true", "--summary", "s"})
 	require.NoError(t, err)
 	require.JSONEq(t, `{"items": ["a", "b"], "count": 3, "dry": true, "summary": "s"}`, stdout)
+	for value, args := range map[string][]string{
+		"true":  {"demo", "echo", "--dry", "--items", "a"},
+		"false": {"demo", "echo", "--dry", "false", "--items", "a"},
+	} {
+		stdout, _, err = runRootCLI(t, ctx, args)
+		require.NoError(t, err)
+		require.JSONEq(t, `{"items": ["a"], "dry": `+value+`}`, stdout)
+	}
 	// --vault after a bool input still chooses the vault, which has no demo module.
-	_, _, err = runRootCLI(t, ctx, []string{"demo", "echo", "--items", "a", "--dry", "false", "--vault", "no-such-vault"})
-	require.ErrorContains(t, err, `unknown command "demo"`)
+	for _, dry := range [][]string{{"--dry"}, {"--dry", "false"}} {
+		args := append(append([]string{"demo", "echo", "--items", "a"}, dry...), "--vault", "no-such-vault")
+		_, _, err = runRootCLI(t, ctx, args)
+		require.ErrorContains(t, err, `unknown command "demo"`)
+	}
 
 	// Without the test driver's silencing, a refusal prints only its reason.
 	stdout, stderr, err := runRootCLIWithRootSilence(t, ctx, []string{"demo", "refuse"}, false)
