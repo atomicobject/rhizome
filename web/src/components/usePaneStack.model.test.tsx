@@ -281,8 +281,18 @@ describe("usePaneStack model bug paths", () => {
     // 2-3. The URL names #s; the tab opens it and the read returns.
     view.rerender(<Tab anchor="s" />);
     await screen.findByText("Section S body");
-    // 4. The section is deleted on disk.
-    act(() => sources.latest().emitJSON(nodeEvent("node.deleted", "s")));
+
+    // 4. The body can render before the stream subscribes to the section.
+    const stream = await waitFor(() => {
+      const source = sources.latest();
+      const refs = new URL(source.url, window.location.href).searchParams.getAll("ref");
+      expect(source.closed).toBe(false);
+      expect(refs).toContain(`${NOTE}#s`);
+
+      return source;
+    });
+
+    act(() => stream.emitJSON(nodeEvent("node.deleted", "s")));
     await screen.findByText(`${NOTE} was deleted or moved on disk.`);
     // 5. You press Retry.
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
