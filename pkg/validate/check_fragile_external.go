@@ -67,7 +67,6 @@ func RunFragileExternal(ctx context.Context, runCtx RunContext, opts ScanOptions
 		return result
 	}
 
-	scopeNote := normalizeScopePath(opts.ScopeNote)
 	scopeTarget := normalizeScopePath(opts.ScopeTarget)
 	scopeRef := strings.TrimSpace(opts.ScopeRef)
 	contentByPath := make(map[string]string, len(inventory.sources))
@@ -87,7 +86,7 @@ func RunFragileExternal(ctx context.Context, runCtx RunContext, opts ScanOptions
 		if fact.Resolution != noteformat.LinkResolutionNoteReference || !link.Exists || link.Target == link.Source || fact.Path == "" || fact.Fragment == "" || strings.HasPrefix(fact.Fragment, "^") {
 			continue
 		}
-		if scopeNote != "" && link.Source != scopeNote || scopeTarget != "" && link.Target != scopeTarget {
+		if scopeTarget != "" && link.Target != scopeTarget {
 			continue
 		}
 		// Heading upgrades author Markdown block IDs, so only Markdown targets admit that operation.

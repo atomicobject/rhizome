@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/atomicobject/rhizome/pkg/shellquote"
 	"github.com/atomicobject/rhizome/pkg/validate"
 )
 
@@ -44,6 +45,14 @@ func BuildValidationResult(
 	checks, outcomes, effective, blocked, err := validateComposition(selection, applicability, suite.Checks)
 	if err != nil {
 		return ValidationResult{}, err
+	}
+	for i := range outcomes {
+		if outcomes[i].RemediationCommand == "" {
+			continue
+		}
+		for _, scopePath := range suite.ScopePaths {
+			outcomes[i].RemediationCommand += " " + shellquote.Quote(scopePath)
+		}
 	}
 	suite.SelectedChecks = slices.Clone(effective)
 	suite.Checks = checks

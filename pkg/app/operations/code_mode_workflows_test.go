@@ -172,6 +172,19 @@ func TestCodeModeValidationServiceBuildsNonInteractiveAgentRequest(t *testing.T)
 	}
 }
 
+func TestCodeModeValidationServiceReadsPaths(t *testing.T) {
+	t.Parallel()
+	runner := &validationProductRunnerStub{}
+	service := CodeModeValidationService{Runner: runner}
+	service.Call(context.Background(), map[string]any{"action": "run", "selector": "Notes/A.md"})
+	service.Call(context.Background(), map[string]any{"action": "run", "selector": "broken-links", "paths": []any{"Notes/A.md", "docs"}})
+	require.Len(t, runner.requests, 2)
+	require.Empty(t, runner.requests[0].Selectors)
+	require.Equal(t, []string{"Notes/A.md"}, runner.requests[0].Paths)
+	require.Equal(t, []string{"broken-links"}, runner.requests[1].Selectors)
+	require.Equal(t, []string{"Notes/A.md", "docs"}, runner.requests[1].Paths)
+}
+
 func TestCodeModeValidationServiceRejectsApplyBeforeRunning(t *testing.T) {
 	t.Parallel()
 	runner := &validationProductRunnerStub{err: errors.New("must not run")}

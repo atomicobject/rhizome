@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/diag"
+	"github.com/atomicobject/rhizome/pkg/shellquote"
 	"os"
 	"path"
 	"path/filepath"
@@ -39,6 +40,7 @@ type unresolvedLinkScan struct {
 	placeholders []vaulthealth.BrokenLink
 	notes        []string
 	allNotes     []string
+	outsideScope int
 	notesErr     error
 	scanErr      error
 	brokeGroups  []brokenLinkGroup
@@ -143,8 +145,20 @@ func scanUnresolvedLinks(ctx context.Context, runCtx RunContext, opts ScanOption
 	case !needsHistory || policy == repoconfig.PlaceholderLinksStrict:
 	case !history.available:
 		scan.notes = append(scan.notes, fmt.Sprintf("Git history is unavailable (%s), so every unresolved link counts as broken; placeholders cannot be told apart from links that broke.", history.unavailable))
-	case len(scan.placeholders) > 0:
-		scan.notes = append(scan.notes, fmt.Sprintf("%d placeholder link(s) name notes that never existed in git history and are not counted; list them with `rzm validate placeholder-links`.", len(scan.placeholders)))
+	default:
+		inScope := 0
+		for _, link := range scan.placeholders {
+			if runCtx.inScope(link.Source) {
+				inScope++
+			}
+		}
+		if inScope > 0 {
+			command := "rzm validate placeholder-links"
+			for _, scopePath := range runCtx.scopePaths {
+				command += " " + shellquote.Quote(scopePath)
+			}
+			scan.notes = append(scan.notes, fmt.Sprintf("%d placeholder link(s) name notes that never existed in git history and are not counted; list them with `%s`.", inScope, command))
+		}
 	}
 
 	scan.allNotes, scan.notesErr = obsidian.NotesListContext(ctx, runCtx.VaultDef, runCtx.NoteReader)
@@ -157,7 +171,29 @@ func scanUnresolvedLinks(ctx context.Context, runCtx RunContext, opts ScanOption
 	}}
 	scan.matcher, scan.evidence = matcher, evidence
 	scan.brokeGroups, err = groupBrokenLinks(ctx, scan.broke, scan.allNotes, matcher, evidence)
+	scan.limitTo(runCtx)
 	return scan, err
+}
+
+// limitTo drops broken links outside the run's paths after the whole vault has
+// supplied the retarget evidence, so a repair edits only the selected notes.
+func (scan *unresolvedLinkScan) limitTo(runCtx RunContext) {
+	outside := func(link vaulthealth.BrokenLink) bool { return !runCtx.inScope(link.Source) }
+	found := len(scan.broke)
+	scan.broke = slices.DeleteFunc(scan.broke, outside)
+	scan.outsideScope = found - len(scan.broke)
+	if scan.outsideScope == 0 {
+		return
+	}
+	groups := scan.brokeGroups[:0]
+	for _, group := range scan.brokeGroups {
+		group.links = slices.DeleteFunc(group.links, outside)
+		group.sources = slices.DeleteFunc(group.sources, func(source string) bool { return !runCtx.inScope(source) })
+		if len(group.links) > 0 {
+			groups = append(groups, group)
+		}
+	}
+	scan.brokeGroups = groups
 }
 
 func brokenLinkGroupsByKey(groups []brokenLinkGroup) map[brokenLinkGroupKey]brokenLinkGroup {
@@ -213,6 +249,7 @@ func RunBrokenLinksContext(ctx context.Context, runCtx RunContext, opts ScanOpti
 		result.Error = scan.scanErr.Error()
 	}
 	result.Notes = slices.Clone(scan.notes)
+	result.IssuesOutsideScope = scan.outsideScope
 	result.Fixes, err = buildBrokenLinkFixesFromGroups(ctx, scan.brokeGroups, scan.allNotes, scan.notesErr)
 	if err != nil {
 		result.OK = false

@@ -122,6 +122,16 @@ func RenderValidationResultHuman(writer io.Writer, result ValidationResult) erro
 					return err
 				}
 			}
+			if check.Truncated {
+				if _, err := fmt.Fprintf(writer, "  Showing %d of %s; --max-issues 0 lists all\n", len(check.Issues), pluralCount(check.IssueCount, "issue")); err != nil {
+					return err
+				}
+			}
+			for _, note := range check.Notes {
+				if _, err := fmt.Fprintf(writer, "  Note: %s\n", oneLine(note)); err != nil {
+					return err
+				}
+			}
 		}
 		if outcome.RemediationCommand != "" {
 			if _, err := fmt.Fprintf(writer, "  Remediate: %s\n", outcome.RemediationCommand); err != nil {
@@ -203,6 +213,11 @@ func RenderValidationResultHuman(writer io.Writer, result ValidationResult) erro
 		}
 	}
 
+	if len(result.ScopePaths) > 0 {
+		if _, err := fmt.Fprintf(writer, "Checked only %s; %s elsewhere not shown\n", strings.Join(result.ScopePaths, ", "), pluralCount(result.IssuesOutsideScope, "issue")); err != nil {
+			return err
+		}
+	}
 	_, err := fmt.Fprintf(
 		writer,
 		"Validation summary: %s; %s; exit=%d\n",
