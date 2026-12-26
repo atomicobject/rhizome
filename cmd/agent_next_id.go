@@ -2,12 +2,14 @@ package cmd
 
 import (
 	"context"
-	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 
 	"github.com/atomicobject/rhizome/pkg/app/oneshotruntime"
 	actions "github.com/atomicobject/rhizome/pkg/app/operations"
-
+	"github.com/atomicobject/rhizome/pkg/app/validationproduct"
+	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/idalloc"
+	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/spf13/cobra"
 )
 
@@ -24,12 +26,65 @@ func (commandOptions *vaultCommandOptions) allocateAgentNextID(ctx context.Conte
 	if result, err := idalloc.ValidateRequest(schema, request); err != nil {
 		return result, err
 	}
-	live, err := commandOptions.buildOntologyQueryLiveRuntime(ctx, oneshotruntime.OntologyQueryPlan(false, false))
+	runtime, cleanup, err := commandOptions.openAgentIdentifierRuntime(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer live.Close()
-	return actions.AllocateNextID(ctx, live.VaultDef, live.NoteMetadataIndexer(), live.IntelStore(), request)
+	defer cleanup()
+	return actions.AllocateNextID(ctx, runtime, request)
+}
+
+func (commandOptions *vaultCommandOptions) openAgentIdentifierRuntime(ctx context.Context) (*ontology.Runtime, func(), error) {
+	vaultDef, _, err := commandVault(ctx, commandOptions.vaultName).ResolveConfiguration(nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	metadata, err := newNoteMetadataIndexer()
+	if err != nil {
+		return nil, nil, err
+	}
+	if liveOwnerProjectionCurrent(ctx, vaultDef.BasePath()) {
+		runtime, cleanup, err := ontology.OpenPublishedRuntime(ctx, metadata, vaultDef)
+		if err == nil && runtime.Ready {
+			return runtime, cleanup, nil
+		}
+		if cleanup != nil {
+			cleanup()
+		}
+	}
+
+	var projection *validationproduct.ValidationProjectionResult
+	if oneshotruntime.IdentifierProjectionOwner(vaultDef.Includes) == oneshotruntime.CompositionValidationProduct {
+		projection, err = validationproduct.RefreshValidationProjection(ctx, validationproduct.ValidationProjectionRequest{
+			VaultDef: vaultDef, NoteMetadata: metadata, Target: validationproduct.ValidationProjectionLive,
+		})
+		if err != nil {
+			// Before the first note, there is no delta to initialize metadata.
+			// Only the full publisher can certify that empty inventory.
+			notes, listErr := (&obsidian.Note{}).GetNotesListContext(ctx, vaultDef)
+			if listErr != nil || len(notes) != 0 {
+				return nil, nil, err
+			}
+		}
+	}
+	var runtime *ontology.Runtime
+	var cleanup func()
+	if projection != nil {
+		cleanup = func() { _ = projection.Close() }
+		runtime, err = ontology.PublishedRuntimeWithStore(ctx, metadata, vaultDef, projection.Runtime.Store)
+	} else {
+		live, liveErr := commandOptions.buildOntologyQueryLiveRuntime(ctx, oneshotruntime.OntologyQueryPlan(false, false))
+		if liveErr != nil {
+			return nil, nil, liveErr
+		}
+		cleanup = func() { _ = live.Close() }
+		runtime, err = ontology.PublishedRuntimeWithStore(ctx, live.NoteMetadataIndexer(), live.VaultDef, live.IntelStore())
+	}
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	return runtime, cleanup, nil
 }
 
 func (commandOptions *vaultCommandOptions) newAgentNextIDCmd() *cobra.Command {
