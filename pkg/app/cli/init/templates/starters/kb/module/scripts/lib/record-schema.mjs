@@ -312,7 +312,7 @@ export function schemaText(toYaml) {
   for (const type of ['Source', 'Concept', 'Assertion']) {
     out.push('', `## ${type} (a note under ${type.toLowerCase()}s/)`,
       `frontmatter: ${[...authoredKeys(type).keys()].filter((key) => !key.startsWith('connections.')).join(', ')}`, ...renamed(type));
-    if (type === 'Source') out.push(SOURCE_EXAMPLE);
+    if (type === 'Source') out.push('kind (any word; the views group these): meeting, interview, workshop, call, transcript | doc, notes, memo, report, spec, email | deck, slides', SOURCE_EXAMPLE);
     if (type === 'Assertion') {
       out.push(`kind: ${list(ASSERTION_KINDS)}`, `confidence: ${list(ASSERTION_CONFIDENCE)}`, `status (checked by assertions.mjs): ${list(ALLOWED_STATUSES)}`,
         `connections (checked by assertions.mjs; supports is queried as frontmatterSupports): ${list(ALLOWED_CONNECTION_PREDICATES)}`, ASSERTION_EXAMPLE);
