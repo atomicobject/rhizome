@@ -220,6 +220,18 @@ export const EXAMPLES = Object.freeze({
   checks: [{ id: 'chk-kept', checkKind: 'integration_test', title: 'A failed request is kept', evalStatus: 'pending', subjects: ['wf-intake'], verifies: ['rule-no-silent-drop'], products: ['core'] }],
 });
 
+const SOURCE_EXAMPLE = `---
+id: src-intake-interview
+name: "Intake interview"
+headline: "Operations describes how failed requests are handled"
+kind: interview
+sourceDate: "2026-12-04"
+locator_scheme: line
+path: sources/_raw/intake.md
+products: [core]
+---
+One paragraph on what the source holds. The original words stay in sources/_raw/.`;
+
 export const ASSERTION_EXAMPLE = `---
 id: a-failed-requests-kept
 headline: "Failed requests are kept for a retry"
@@ -267,6 +279,7 @@ const renamed = (type) => {
 /** `toYaml` is the serializer `apply` writes with. */
 export function schemaText(toYaml) {
   const out = [
+    'This covers the YAML records and, at the end, Source, Concept and Assertion notes.',
     'YAML records live in model/<topic>.yaml or products/<slug>/model/<topic>.yaml. Write them with',
     '`kb-graph.mjs apply --file <that path> --input <file.json>`. The JSON has the shape of the examples: { "claims": [{ "id": ... }] }.',
     'apply replaces the whole record that has the same id, so send every field you want to keep.',
@@ -299,6 +312,7 @@ export function schemaText(toYaml) {
   for (const type of ['Source', 'Concept', 'Assertion']) {
     out.push('', `## ${type} (a note under ${type.toLowerCase()}s/)`,
       `frontmatter: ${[...authoredKeys(type).keys()].filter((key) => !key.startsWith('connections.')).join(', ')}`, ...renamed(type));
+    if (type === 'Source') out.push(SOURCE_EXAMPLE);
     if (type === 'Assertion') {
       out.push(`kind: ${list(ASSERTION_KINDS)}`, `confidence: ${list(ASSERTION_CONFIDENCE)}`, `status (checked by assertions.mjs): ${list(ALLOWED_STATUSES)}`,
         `connections (checked by assertions.mjs; supports is queried as frontmatterSupports): ${list(ALLOWED_CONNECTION_PREDICATES)}`, ASSERTION_EXAMPLE);

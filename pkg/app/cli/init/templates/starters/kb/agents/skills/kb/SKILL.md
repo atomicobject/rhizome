@@ -53,6 +53,8 @@ Cite each raw path and line. A YAML path and record ID are sufficient. Stop when
 
 ## Before writing
 
+- **Fields.** `node .rhizome/modules/kb/scripts/kb-graph.mjs schema` prints every field, allowed value and an example, for the YAML records and for `Source`, `Concept` and `Assertion` notes. The scripts and ontology files hold nothing more.
+- **Something a person tells you.** Their message is the evidence. Save their words under `sources/_raw/` with a `Source` note, then cite them with `attestation: "human-stated"` and the date they give. For a changed decision add the new claim, then run `kb-graph.mjs supersede`. Record an open question as an `Assertion` with `kind: question`. A person they name to answer it owns a follow-up only once that person has accepted. Until then keep the name and date in the question and say so.
 - **Concept authority.** Change a Concept note only when the user explicitly requests that edit or approves a specific proposal. A general ingest or curation request, ambiguous permission or agreement in a source leaves Concept files unchanged. Continue filing evidence under confirmed existing meanings. Return proposed edits separately (`references/concepts.md`).
 - **Evidence for each field.** Read each proposed owner, status, date, relationship and check method in isolation. Could you support that exact value from the cited evidence? A qualifier in prose cannot weaken a definite field. Omit unsupported optional values. If a required value is unknown, preserve the supported fact as an Assertion and the gap as an open question instead of guessing.
 
