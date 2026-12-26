@@ -4,12 +4,12 @@ package tasks
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -21,26 +21,55 @@ import (
 func TestCheckTimeoutKillsTheWholeTree(t *testing.T) {
 	t.Parallel()
 	shellAvailable(t)
-	pidFile := filepath.Join(t.TempDir(), "pid")
-	dir := newRepo(t, map[string]string{"slow.yml": "name: Slow\nevery: 1d\ntimeout: 1s\ncheck:\n  command: [sh, -c, 'sh -c \"sleep 300\" & echo $! > " + pidFile + "; wait']\nprompt: x\n"})
-	svc := newService(t, dir, &fakeAgent{}, "auto")
-	start := time.Now()
-	s, _ := svc.RunDue(context.Background())
-	if len(s.Outcomes) != 1 || s.Outcomes[0].Outcome != OutcomeFailed || time.Since(start) > 30*time.Second {
-		t.Fatalf("expected the check to time out promptly: %+v", s)
-	}
-	data, err := os.ReadFile(pidFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pid, _ := strconv.Atoi(strings.TrimSpace(string(data)))
-	deadline := time.Now().Add(5 * time.Second)
-	for syscall.Kill(pid, 0) == nil {
-		if time.Now().After(deadline) {
-			t.Fatalf("grandchild %d survived the timeout", pid)
+	deadline := time.Now().Add(30 * time.Second)
+	ready, report, err := os.Pipe()
+	require.NoError(t, err)
+	defer ready.Close()
+	require.NoError(t, ready.SetReadDeadline(deadline))
+
+	// Keep the outer shell waiting while its child reports its own PID.
+	// EOF releases the child even if the runner only kills the parent.
+	input, release, err := os.Pipe()
+	require.NoError(t, err)
+	defer input.Close()
+	cmd := exec.Command("sh", "-c", `sh -c 'echo $$ >&2; read -r line'; :`)
+	cmd.Stdin = input
+	ctx := &checkDeadlineContext{Context: context.Background(), waiting: make(chan struct{}), expired: make(chan struct{})}
+	expire := sync.OnceFunc(func() { close(ctx.expired) })
+	done := make(chan struct{})
+	var runErr error
+	go func() {
+		_, runErr = runBounded(ctx, cmd, report)
+		report.Close()
+		close(done)
+	}()
+	defer func() {
+		expire()
+		release.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Until(deadline)):
+			t.Error("check runner did not stop during cleanup")
 		}
-		time.Sleep(50 * time.Millisecond)
+	}()
+
+	var pid int
+	_, err = fmt.Fscanln(ready, &pid)
+	require.NoError(t, err)
+	require.Positive(t, pid)
+	require.NoError(t, syscall.Kill(pid, 0))
+	expire()
+	select {
+	case <-done:
+		require.ErrorIs(t, runErr, context.DeadlineExceeded)
+	case <-time.After(time.Until(deadline)):
+		t.Fatal("check did not finish promptly after its deadline")
 	}
+	require.NotNil(t, cmd.ProcessState, "check must finish before the runner returns")
+	require.NotEqual(t, cmd.ProcessState.Pid(), pid)
+	require.Eventually(t, func() bool {
+		return syscall.Kill(pid, 0) == syscall.ESRCH
+	}, 5*time.Second, time.Millisecond, "grandchild %d survived the timeout", pid)
 }
 
 // A check that leaves a descendant in another process group holding its
@@ -55,6 +84,8 @@ func TestCheckTimeoutWithAnEscapedDescendantReleasesTheLock(t *testing.T) {
 	if err != nil || len(s.Outcomes) != 1 || s.Outcomes[0].Outcome != OutcomeFailed {
 		t.Fatalf("expected a failed check, got %+v %v", s, err)
 	}
+	require.Contains(t, s.Outcomes[0].Reason, context.DeadlineExceeded.Error())
+	require.GreaterOrEqual(t, time.Since(start), time.Second, "check failed before its configured timeout: %+v", s)
 	if elapsed := time.Since(start); elapsed > 15*time.Second {
 		t.Fatalf("the pass took %s; the escaped descendant held it", elapsed)
 	}
@@ -64,7 +95,7 @@ func TestCheckTimeoutWithAnEscapedDescendantReleasesTheLock(t *testing.T) {
 }
 
 // Drive deadline expiry after readiness; the configured elapsed timeout is
-// covered by TestCheckTimeoutKillsTheWholeTree.
+// covered by TestCheckTimeoutWithAnEscapedDescendantReleasesTheLock.
 type checkDeadlineContext struct {
 	context.Context
 	waiting chan struct{}
