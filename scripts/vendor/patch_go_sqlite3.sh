@@ -11,6 +11,14 @@ if [[ ! -d "$VENDOR_DIR" ]]; then
   exit 1
 fi
 
+# cgo already passes -I . for the package directory. The extra -I. expands
+# to the absolute checkout path in Go's build cache key even with -trimpath.
+other="${VENDOR_DIR}/sqlite3_other.go"
+if grep -Fxq '#cgo CFLAGS: -I.' "$other"; then
+  sed '/^#cgo CFLAGS: -I\.$/d' "$other" >"$other.tmp"
+  mv "$other.tmp" "$other"
+fi
+
 # If upstream ever enables FTS5 unconditionally, avoid adding a redundant shim.
 if rg -q --no-messages "SQLITE_ENABLE_FTS5" "${VENDOR_DIR}/sqlite3_opt_fts5.go"; then
   if ! rg -q --no-messages "//go:build" "${VENDOR_DIR}/sqlite3_opt_fts5.go"; then

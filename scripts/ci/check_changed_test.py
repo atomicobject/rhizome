@@ -53,9 +53,32 @@ class PlanTest(unittest.TestCase):
         steps = step_map(["pkg/store/query.go"], race=True)
         self.assertIn("-race", steps["go-tests"])
 
+    def test_go_test_cache_tracks_external_cgo_inputs_across_worktrees(self):
+        def go_step(root):
+            steps = cc.build_plan(["pkg/store/query.go"], os_name="darwin", packages=FAKE, root=root)
+            return next(s for s in steps if s.name == "go-tests")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            roots = [Path(tmp, name) for name in ("first", "second")]
+            sources = ["tree-sitter/tree-sitter-python/src/parser.c", "mattn/go-sqlite3/sqlite3-binding.h"]
+            for root in roots:
+                for source in sources:
+                    path = root / "vendor/github.com" / source
+                    path.parent.mkdir(parents=True)
+                    path.write_text("original")
+            first = go_step(roots[0])
+            self.assertIn("-trimpath", first.command)
+            self.assertEqual(first.env, go_step(roots[1]).env)
+            for source in sources:
+                path = roots[1] / "vendor/github.com" / source
+                path.write_text("modified")
+                self.assertNotEqual(first.env, go_step(roots[1]).env, source)
+                path.write_text("original")
+
     def test_windows_skips_only_cloudproto(self):
         steps = step_map(["go.mod"], os_name="windows")
         go_cmd = steps["go-tests"]
+        self.assertNotIn("-trimpath", go_cmd)
         self.assertIn(f"{M}/pkg/app/agentcode", go_cmd)
         self.assertNotIn(f"{M}/tools/cloudproto", go_cmd)
 
