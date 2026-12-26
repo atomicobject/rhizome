@@ -59,7 +59,7 @@ func (s CurrentUserService) Show(vaultRoot string) (identity.Resolution, error) 
 	if !ok {
 		return identity.MissingResolution(), nil
 	}
-	return identity.Resolution{Configured: true, Ref: cfg.Ref}, nil
+	return identity.Resolution{Configured: true, Ref: cfg.Ref, Source: cfg.Source}, nil
 }
 
 func (s CurrentUserService) Set(vaultRoot, ref string) (identity.Resolution, error) {
@@ -67,7 +67,7 @@ func (s CurrentUserService) Set(vaultRoot, ref string) (identity.Resolution, err
 	if err != nil {
 		return identity.Resolution{}, err
 	}
-	return identity.Resolution{Configured: true, Ref: cfg.Ref}, nil
+	return identity.Resolution{Configured: true, Ref: cfg.Ref, Source: cfg.Source}, nil
 }
 
 func (s CurrentUserService) Validate(ctx context.Context, vaultRoot string) (identity.Resolution, error) {

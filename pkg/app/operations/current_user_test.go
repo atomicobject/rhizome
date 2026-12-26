@@ -38,7 +38,7 @@ func TestCurrentUserServiceShowAndSet(t *testing.T) {
 
 	set, err := service.Set(vaultRoot, "people/drew.md")
 	require.NoError(t, err)
-	require.Equal(t, identity.Resolution{Configured: true, Ref: "people/drew.md"}, set)
+	require.Equal(t, identity.Resolution{Configured: true, Ref: "people/drew.md", Source: identity.CurrentUserPath(vaultRoot)}, set)
 
 	shown, err := service.Show(vaultRoot)
 	require.NoError(t, err)

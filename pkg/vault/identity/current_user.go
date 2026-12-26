@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/atomicobject/rhizome/pkg/repositorytrust"
 	"gopkg.in/yaml.v3"
 )
 
@@ -23,14 +24,34 @@ var ErrCurrentUserMissing = errors.New("current user is not configured")
 type CurrentUser struct {
 	Version int    `json:"version" yaml:"version"`
 	Ref     string `json:"ref" yaml:"ref"`
+	// Source is the file the value was read from or written to.
+	Source string `json:"-" yaml:"-"`
 }
 
 func CurrentUserPath(vaultRoot string) string {
 	return filepath.Join(vaultRoot, ".rhizome", AgentStateDir, CurrentUserFile)
 }
 
+// ReadCurrentUser reads the checkout's own setting. A linked Git worktree that
+// has none uses its main checkout's, because the ignored file does not follow
+// a new worktree.
 func ReadCurrentUser(vaultRoot string) (CurrentUser, bool, error) {
-	path := CurrentUserPath(vaultRoot)
+	cfg, ok, err := readCurrentUserFile(CurrentUserPath(vaultRoot))
+	if ok || err != nil {
+		return cfg, ok, err
+	}
+	canonical, err := repositorytrust.CanonicalCheckout(vaultRoot)
+	if err != nil {
+		return CurrentUser{}, false, nil // no such folder, so nothing is set
+	}
+	main, linked := repositorytrust.MainCheckout(canonical)
+	if !linked {
+		return CurrentUser{}, false, nil
+	}
+	return readCurrentUserFile(CurrentUserPath(main))
+}
+
+func readCurrentUserFile(path string) (CurrentUser, bool, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return CurrentUser{}, false, nil
@@ -40,7 +61,7 @@ func ReadCurrentUser(vaultRoot string) (CurrentUser, bool, error) {
 	}
 	var cfg CurrentUser
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return CurrentUser{}, true, fmt.Errorf("read current user: %w", err)
+		return CurrentUser{}, true, fmt.Errorf("read current user %s: %w", path, err)
 	}
 	if cfg == (CurrentUser{}) {
 		return CurrentUser{}, false, nil // nothing set, as when the file is missing
@@ -49,6 +70,7 @@ func ReadCurrentUser(vaultRoot string) (CurrentUser, bool, error) {
 	if cfg.Version == 0 {
 		cfg.Version = currentUserVersion
 	}
+	cfg.Source = path
 	return cfg, true, nil
 }
 
@@ -69,12 +91,14 @@ func WriteCurrentUser(vaultRoot, ref string) (CurrentUser, error) {
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		return CurrentUser{}, err
 	}
+	cfg.Source = path
 	return cfg, nil
 }
 
 type Resolution struct {
 	Configured  bool   `json:"configured"`
 	Ref         string `json:"ref,omitempty"`
+	Source      string `json:"source,omitempty"` // the user.yml that holds the ref
 	Found       bool   `json:"found"`
 	ResolvedRef string `json:"resolvedRef,omitempty"`
 	Path        string `json:"path,omitempty"`
@@ -96,6 +120,7 @@ func ResolutionForConfig(cfg CurrentUser, found bool, resolvedRef, path, title, 
 	out := Resolution{
 		Configured:  true,
 		Ref:         strings.TrimSpace(cfg.Ref),
+		Source:      cfg.Source,
 		Found:       found,
 		ResolvedRef: strings.TrimSpace(resolvedRef),
 		Path:        strings.TrimSpace(path),
