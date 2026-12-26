@@ -363,6 +363,8 @@ def format_plan(ref: str, changed: list[str], steps: list[Step]) -> str:
     for step in steps:
         prefix = f"(cd {step.cwd} && " if step.cwd else ""
         suffix = ")" if step.cwd else ""
+        if any(name == "CGO_CPPFLAGS" for name, _ in step.env):
+            suffix += "  # check-changed adds a source fingerprint to CGO_CPPFLAGS"
         lines.append(f"  [{step.name}] {prefix}{shlex.join(step.command)}{suffix}")
     return "\n".join(lines)
 

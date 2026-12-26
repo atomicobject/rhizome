@@ -75,6 +75,12 @@ class PlanTest(unittest.TestCase):
                 self.assertNotEqual(first.env, go_step(roots[1]).env, source)
                 path.write_text("original")
 
+    def test_go_plan_identifies_the_fingerprint_without_printing_caller_flags(self):
+        step = cc.Step("go-tests", ("go", "test", "-trimpath"), env=(("CGO_CPPFLAGS", "-I/custom/path"),))
+        plan = cc.format_plan("main", ["pkg/store/query.go"], [step])
+        self.assertIn("CGO_CPPFLAGS", plan)
+        self.assertNotIn("/custom/path", plan)
+
     def test_windows_skips_only_cloudproto(self):
         steps = step_map(["go.mod"], os_name="windows")
         go_cmd = steps["go-tests"]
