@@ -281,3 +281,19 @@ func TestAgentNextIDCancellationPreservesIndexWriter(t *testing.T) {
 	require.Nil(t, result)
 	require.NoError(t, lease.Validate(vault.path))
 }
+
+func TestAgentIdentifiersRespectPublisherPruning(t *testing.T) {
+	vault := setupAgentTestVault(t, map[string]string{
+		".rhizome/ontology/schema.graphql": `type Spec @node(paths: ["**/*.md"]) { id: String! @field @identifier(preferred: true, prefix: "SPEC") }`,
+		".rhizome/ignore":                  "scratch/\n",
+		"spec.md":                          "---\nid: SPEC-0001\n---\n",
+		"vendor/spec.md":                   "---\nid: SPEC-0099\n---\n",
+	})
+	ctx := vaultconfig.WithEnv(t.Context(), vault.env)
+	stdout, stderr, err := runRootCLI(t, ctx, []string{"agent", "next-id", "--vault", vault.name, "--type", "Spec"})
+	require.NoError(t, err, stderr)
+	var result idalloc.Result
+	require.NoError(t, json.Unmarshal([]byte(stdout), &result))
+	require.Equal(t, "SPEC-0002", result.Next)
+	require.Equal(t, 1, result.OwnersScanned)
+}
