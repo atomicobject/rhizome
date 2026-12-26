@@ -12,6 +12,8 @@ import (
 )
 
 type Note struct {
+	// ListNotes lets a publisher supply its own inventory while retaining direct disk reads.
+	ListNotes func(VaultDefinition) ([]string, error)
 }
 
 type NoteReader interface {
@@ -62,6 +64,9 @@ func (m *Note) GetContentsContext(ctx context.Context, cfg VaultDefinition, note
 }
 
 func (m *Note) GetNotesList(cfg VaultDefinition) ([]string, error) {
+	if m.ListNotes != nil {
+		return m.ListNotes(cfg)
+	}
 	return DiscoverFiles(cfg)
 }
 

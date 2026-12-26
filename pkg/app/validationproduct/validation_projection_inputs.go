@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atomicobject/rhizome/pkg/app/indexcore"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
@@ -116,6 +117,21 @@ func openValidationProjectionStore(request ValidationProjectionRequest) (*semdb.
 	return store, indexPath, store.Close, nil
 }
 
+func (request ValidationProjectionRequest) projectionReader(ctx context.Context, store *semdb.Store) obsidian.NoteReader {
+	if request.UseIndexOwnership {
+		return &obsidian.Note{ListNotes: func(def obsidian.VaultDefinition) ([]string, error) {
+			return indexcore.DiscoverNotePaths(ctx, def, request.NoteMetadata, store)
+		}}
+	}
+	if request.NoteReader != nil {
+		return request.NoteReader
+	}
+	return &obsidian.Note{}
+}
+
+// ErrEmptyIndex indicates a successful ownership walk with no delta to initialize metadata.
+var ErrEmptyIndex = errors.New("empty note inventory requires initial publication")
+
 func validationProjectionPaths(ctx context.Context, request ValidationProjectionRequest, reader obsidian.NoteReader, store notemeta.Store, counters *ValidationProjectionCounters, timings map[string]time.Duration) ([]string, []string, error) {
 	if request.ExactPaths != nil {
 		vaultPaths, err := paths.NewVaultPaths(request.VaultPath)
@@ -140,6 +156,15 @@ func validationProjectionPaths(ctx context.Context, request ValidationProjection
 		return nil, nil, err
 	}
 	counters.NoteScans = 1
+	if request.UseIndexOwnership && dirty.Scanned == 0 && len(dirty.Deleted) == 0 {
+		state, err := store.GetNoteMetadataState(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !state.Ready || state.LoadedAt == 0 {
+			return nil, nil, ErrEmptyIndex
+		}
+	}
 	return dirty.Changed, dirty.Deleted, nil
 }
 

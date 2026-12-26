@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 
 	"github.com/atomicobject/rhizome/pkg/app/oneshotruntime"
 	actions "github.com/atomicobject/rhizome/pkg/app/operations"
@@ -9,7 +10,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/idalloc"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
-	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/spf13/cobra"
 )
 
@@ -57,14 +57,10 @@ func (commandOptions *vaultCommandOptions) openAgentIdentifierRuntime(ctx contex
 	if oneshotruntime.IdentifierProjectionOwner(vaultDef.Includes) == oneshotruntime.CompositionValidationProduct {
 		projection, err = validationproduct.RefreshValidationProjection(ctx, validationproduct.ValidationProjectionRequest{
 			VaultDef: vaultDef, NoteMetadata: metadata, Target: validationproduct.ValidationProjectionLive,
+			UseIndexOwnership: true,
 		})
-		if err != nil {
-			// Before the first note, there is no delta to initialize metadata.
-			// Only the full publisher can certify that empty inventory.
-			notes, listErr := (&obsidian.Note{}).GetNotesListContext(ctx, vaultDef)
-			if listErr != nil || len(notes) != 0 {
-				return nil, nil, err
-			}
+		if err != nil && !errors.Is(err, validationproduct.ErrEmptyIndex) {
+			return nil, nil, err
 		}
 	}
 	var runtime *ontology.Runtime

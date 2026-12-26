@@ -11,8 +11,10 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/codeintel"
 	"github.com/atomicobject/rhizome/pkg/app/noteownership"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
+	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	sqlite "github.com/atomicobject/rhizome/pkg/store"
+	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
 // Discover validates the metadata indexer and discovers current ownership under
@@ -46,20 +48,7 @@ func Discover(ctx context.Context, request Request, store *sqlite.Store) (result
 	if err != nil {
 		return d, err
 	}
-	rawNotes, err := store.NotePaths(ctx)
-	if err != nil {
-		return d, err
-	}
-	if d.FullDiscovery {
-		orphans, err := orphanedDirectSaveNotePaths(ctx, store)
-		if err != nil {
-			return d, err
-		}
-		if len(orphans) > 0 {
-			rawNotes = mergePaths(rawNotes, orphans)
-		}
-	}
-	d.persistedNotes, err = cleanNotePaths(rawNotes)
+	d.persistedNotes, err = persistedNotePaths(ctx, store, d.FullDiscovery)
 	if err != nil {
 		return d, err
 	}
@@ -231,6 +220,44 @@ func ResolveCodeRoots(root string, configured []string) ([]paths.AbsPath, error)
 	sort.Slice(result, func(i, j int) bool { return result[i] < result[j] })
 	return result, nil
 }
+
+// DiscoverNotePaths lists the full publisher's notes under the caller's lease.
+// Note claims win before code eligibility, so no code roots or languages are needed.
+func DiscoverNotePaths(ctx context.Context, def obsidian.VaultDefinition, metadata notemeta.Indexer, store *sqlite.Store) ([]string, error) {
+	formats, err := metadata.FormatRuntime()
+	if err != nil {
+		return nil, err
+	}
+	previous, err := persistedNotePaths(ctx, store, true)
+	if err != nil {
+		return nil, err
+	}
+	snapshot, err := noteownership.Discover(ctx, noteownership.DiscoveryInput{
+		VaultDefinition: def, Registry: formats.Registry(), PersistedNotePaths: previous,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return noteStrings(snapshot.NoteKeepPaths()), nil
+}
+
+func persistedNotePaths(ctx context.Context, store *sqlite.Store, full bool) ([]paths.NotePath, error) {
+	rawNotes, err := store.NotePaths(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if full {
+		orphans, err := orphanedDirectSaveNotePaths(ctx, store)
+		if err != nil {
+			return nil, err
+		}
+		if len(orphans) > 0 {
+			rawNotes = mergePaths(rawNotes, orphans)
+		}
+	}
+	return cleanNotePaths(rawNotes)
+}
+
 func cleanNotePaths(raw []string) ([]paths.NotePath, error) {
 	result := make([]paths.NotePath, len(raw))
 	for i, p := range raw {

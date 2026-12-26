@@ -297,3 +297,19 @@ func TestAgentIdentifiersRespectPublisherPruning(t *testing.T) {
 	require.Equal(t, "SPEC-0002", result.Next)
 	require.Equal(t, 1, result.OwnersScanned)
 }
+
+func TestAgentIdentifiersKeepOnlyIndexedContextBelowExcludes(t *testing.T) {
+	vault := setupAgentTestVault(t, map[string]string{
+		".rhizome/ontology/schema.graphql": `type Spec @node(paths: ["**/*.md"]) { id: String! @field @identifier(preferred: true, prefix: "SPEC") }`,
+		".rhizome/config.yml":              "notes:\n  excludes: [private]\n",
+		"private/CONTEXT.md":               "---\nid: SPEC-0007\n---\n",
+	})
+	indexOntologyTestVault(t, vault.path)
+	dir := filepath.Join(vault.path, "private", "new")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "CONTEXT.md"), []byte("---\nid: SPEC-0099\n---\n"), 0o644))
+	ctx := vaultconfig.WithEnv(t.Context(), vault.env)
+	stdout, stderr, err := runRootCLI(t, ctx, []string{"agent", "ontology-authoring-guide", "--vault", vault.name, "--type", "Spec"})
+	require.NoError(t, err, stderr)
+	require.Contains(t, stdout, "next available id: `SPEC-0008`")
+}

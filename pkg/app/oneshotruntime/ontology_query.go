@@ -6,9 +6,8 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
-// IdentifierProjectionOwner keeps broad globs and explicitly owned formats
-// with the full publisher. Validation discovery matches globs directly, so a
-// pattern like docs/** could admit JSON without an explicit JSON claim.
+// IdentifierProjectionOwner limits the note-only refresh to default formats.
+// The full publisher still handles broad globs and explicit format claims.
 func IdentifierProjectionOwner(includes []string) CompositionOwner {
 	for _, pattern := range includes {
 		extensions, explicit := paths.ExplicitTerminalExtensions(pattern)

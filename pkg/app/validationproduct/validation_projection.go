@@ -52,6 +52,8 @@ type ValidationProjectionRequest struct {
 	Target        ValidationProjectionTarget
 	SkillOverlays func() (skilloverlay.Manifest, error)
 	ExactPaths    *ValidationProjectionPaths
+	// UseIndexOwnership selects the full publisher's inventory for identifier suggestions.
+	UseIndexOwnership bool
 	// BeforeMutation runs while the canonical index lock is held and before a
 	// live or scratch projection store is opened. Product orchestration uses it
 	// for read-only barriers that must be atomic with projection entry.
@@ -204,10 +206,7 @@ func refreshValidationProjectionWithHeldStore(
 	if err := lease.Validate(request.VaultPath); err != nil {
 		return nil, errors.Join(fmt.Errorf("validation projection lease: %w", err), result.Close())
 	}
-	reader := request.NoteReader
-	if reader == nil {
-		reader = &obsidian.Note{}
-	}
+	reader := request.projectionReader(ctx, store)
 	store.SetWriteMu(&sync.Mutex{})
 	handlers := indexwriter.Handlers{
 		ApplyNoteMetadataDelta:     store.ApplyNoteMetadataDelta,
