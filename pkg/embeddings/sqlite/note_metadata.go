@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 )
@@ -45,12 +46,12 @@ func validateLegacyMetadataVectors(ctx context.Context, db *sql.DB, expected emb
 		}
 	}
 	if expected.Provider != "" {
-		return embeddings.MetadataError{Err: fmt.Errorf("provider mismatch: have , expected %s", expected.Provider)}
+		return embeddings.MetadataError{Err: fmt.Errorf("%w: provider mismatch: have , expected %s", embeddings.ErrNotEmbedded, expected.Provider)}
 	}
 	if expected.Model != "" {
-		return embeddings.MetadataError{Err: fmt.Errorf("model mismatch: have , expected %s", expected.Model)}
+		return embeddings.MetadataError{Err: fmt.Errorf("%w: model mismatch: have , expected %s", embeddings.ErrNotEmbedded, expected.Model)}
 	}
-	return embeddings.MetadataError{Err: fmt.Errorf("dimensions mismatch: no compatible vectors for expected %d", expected.Dimensions)}
+	return embeddings.MetadataError{Err: fmt.Errorf("%w: no compatible vectors for expected %d dimensions", embeddings.ErrNotEmbedded, expected.Dimensions)}
 }
 
 type chunkMetadataRow struct {
@@ -113,4 +114,13 @@ func (s *NoteStore) chunkMetadata(ctx context.Context, scored []scoredChunk) (ma
 		}
 	}
 	return meta, nil
+}
+
+// notEmbeddedWithoutTable marks a missing metadata table: an index that only
+// ever ran without embeddings has none.
+func notEmbeddedWithoutTable(err error) error {
+	if strings.Contains(err.Error(), "no such table") {
+		return fmt.Errorf("%w: %w", embeddings.ErrNotEmbedded, err)
+	}
+	return err
 }

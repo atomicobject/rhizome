@@ -27,7 +27,7 @@ func validateNoteExisting(ctx context.Context, db *sql.DB, expected embeddings.I
 		return validateLegacyMetadataVectors(ctx, db, expected)
 	}
 	if err != nil {
-		return embeddings.MetadataError{Err: err}
+		return embeddings.MetadataError{Err: notEmbeddedWithoutTable(err)}
 	}
 	if provider == "" && model == "" && dimensions == 0 {
 		return validateLegacyMetadataVectors(ctx, db, expected)

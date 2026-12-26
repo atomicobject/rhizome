@@ -73,10 +73,29 @@ func TestRunDoesNotMutateEmbeddingStoresOnMetadataMismatch(t *testing.T) {
 func TestRunDoesNotCreateMissingEmbeddingIndex(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "missing", "db.sqlite")
-	_, err := Run(t.Context(), Options{NoteFormats: testNoteFormats(t), Query: "synthetic", UseVector: true, VaultPath: root, EmbCfg: embeddings.Config{Enabled: true, Provider: "test", Model: "synthetic", Dimensions: 4, IndexPath: path}})
-	require.Error(t, err)
+	result, err := Run(t.Context(), Options{NoteFormats: testNoteFormats(t), Query: "synthetic", UseVector: true, UseIntel: true, VaultPath: root, EmbCfg: embeddings.Config{Enabled: true, Provider: "test", Model: "synthetic", Dimensions: 4, IndexPath: path}})
+	require.ErrorIs(t, err, ErrNoIndex)
+	require.Nil(t, result.Cleanup)
 	_, err = os.Stat(filepath.Dir(path))
 	require.True(t, os.IsNotExist(err), "query must not create index directories")
+}
+
+// An index built while the provider was missing, and a provider that is missing
+// now, leave the text to search.
+func TestRunSearchesTextWithoutEmbeddingsOrProvider(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, ".rhizome", "db.sqlite")
+	store, err := semdb.Open(path)
+	require.NoError(t, err)
+	require.NoError(t, store.Close())
+	for provider, reason := range map[string]string{"test": "no embeddings yet", "nonesuch": "nonesuch"} {
+		cfg := embeddings.Config{Enabled: true, Provider: provider, Model: "synthetic", Dimensions: 4, IndexPath: path}
+		require.NoError(t, repoconfig.SaveLocalConfig(root, repoconfig.LocalConfig{NoteEmbeddings: &cfg}))
+		result, err := Run(t.Context(), Options{NoteFormats: testNoteFormats(t), Query: "synthetic", UseVector: true, UseIntel: true, VaultPath: root, EmbCfg: cfg})
+		require.NoError(t, err)
+		result.Cleanup()
+		require.Contains(t, result.Warnings[0].Message, reason)
+	}
 }
 
 func TestRunDoesNotMigrateOldIntelIndex(t *testing.T) {

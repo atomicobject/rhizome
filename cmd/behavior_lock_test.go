@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atomicobject/rhizome/pkg/app/unifiedsearch"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 
 	"github.com/atomicobject/rhizome/pkg/embeddings"
@@ -100,7 +101,7 @@ func TestUnifiedSearch_BehaviorLock_NoMatches(t *testing.T) {
 	require.Contains(t, stdout, "No matches.")
 }
 
-func TestUnifiedSearch_FailsWhenProviderInvalid(t *testing.T) {
+func TestUnifiedSearch_SearchesTextWhenProviderInvalid(t *testing.T) {
 
 	vault := behaviorTestVault(t, behaviorVaultOptions{
 		noteEmbeddings: &embeddings.Config{
@@ -112,8 +113,15 @@ func TestUnifiedSearch_FailsWhenProviderInvalid(t *testing.T) {
 	})
 
 	_, _, err := runCLIWithVault(t, []string{"search", "kickoff", "--timeout", "0s"}, "", vault)
-	require.Error(t, err)
-	require.Contains(t, strings.ToLower(err.Error()), "provider")
+	require.ErrorIs(t, err, unifiedsearch.ErrNoIndex)
+
+	store, err := semdb.Open(filepath.Join(vault, ".rhizome", "db.sqlite"))
+	require.NoError(t, err)
+	require.NoError(t, store.Close())
+	_, stderr, err := runCLIWithVault(t, []string{"search", "kickoff", "--timeout", "0s"}, "", vault)
+	require.NoError(t, err)
+	require.Contains(t, stderr, "by text only")
+	require.Contains(t, stderr, "definitely-invalid-provider")
 }
 
 func TestRootHelpOmitsRemovedAliasCommands(t *testing.T) {
