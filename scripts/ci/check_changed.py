@@ -299,8 +299,7 @@ def build_plan(
 
     if needs_go_tests(changed):
         loaded = sel.load_packages(root) if packages is None else packages
-        seeds = sel.changed_seeds(changed, loaded)
-        selected = sel.select(sel.affected(seeds, loaded), loaded, os_name, shard=None)
+        selected = sel.select(sel.affected(changed, loaded), loaded, os_name, shard=None)
         if selected:
             cmd = ["go", "test", "-mod=vendor", "-tags", "fts5"]
             if race:

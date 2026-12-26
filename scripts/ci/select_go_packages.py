@@ -56,7 +56,6 @@ NON_GO_READERS = (
     ("tools/cloudproto/s3helper/", ("tools/cloudproto",)),
 )
 
-# Its architecture test audits Go sources across the repository.
 ANY_GO_CHANGE_READERS = ("pkg/noteformat",)
 
 # Packages whose tests build and run the root CLI (.) as a child process without
@@ -65,6 +64,15 @@ ROOT_CLI_CONSUMERS = (
     f"{MODULE}/tools/cloudproto/internal/testcli",
     f"{MODULE}/tools/cloudproto/internal/trials",
 )
+
+# These tests build child binaries that go list cannot see in TestImports.
+CLOUDPROTO = f"{MODULE}/tools/cloudproto"
+PUBLISH_TEST_BINARIES = (f"{CLOUDPROTO}/cmd/projectionwatch", f"{CLOUDPROTO}/cmd/cloudseal")
+TEST_BINARIES = {
+    f"{CLOUDPROTO}/internal/trials": (f"{CLOUDPROTO}/cmd/cloudpublish",),
+    f"{CLOUDPROTO}/internal/publisher": PUBLISH_TEST_BINARIES,
+    f"{CLOUDPROTO}/internal/cloudapp": PUBLISH_TEST_BINARIES,
+}
 
 # Packages Windows does not run (relative dir prefixes).
 UNIX_ONLY = ("tools/cloudproto",)
@@ -128,27 +136,28 @@ def owning_package(file: str, dirs: dict[str, str]) -> str | None:
     return dirs.get(".")
 
 
-def changed_seeds(changed: list[str], packages: dict[str, Package]) -> set[str] | None:
-    """Packages changed directly or through data they read; None means all."""
+def affected(changed: list[str], packages: dict[str, Package]) -> set[str]:
     dirs = {pkg.dir: pkg.path for pkg in packages.values()}
     seeds: set[str] = set()
+    test_only: set[str] = set()
     for file in changed:
         if any(under(file, prefix) for prefix in GLOBAL_INVALIDATORS):
-            return None
+            return set(packages)
         if file.endswith(".go"):
-            seeds.update(dirs[d] for d in ANY_GO_CHANGE_READERS if d in dirs)
+            test_only.update(dirs[d] for d in ANY_GO_CHANGE_READERS if d in dirs)
+        # A removed binary no longer appears in go list.
+        for reader, binaries in TEST_BINARIES.items():
+            if reader in packages and any(under(f"{MODULE}/{file}", binary) for binary in binaries):
+                test_only.add(reader)
         for prefix, readers in NON_GO_READERS:
             if file.startswith(prefix):
                 seeds.update(pkg.path for pkg in packages.values() if any(under(pkg.dir, r) for r in readers))
         if (owner := owning_package(file, dirs)) is not None:
             seeds.add(owner)
-    return seeds
+    return test_only | affected_by_dependencies(seeds, packages)
 
 
-def affected(seeds: set[str] | None, packages: dict[str, Package]) -> set[str]:
-    if seeds is None:
-        return set(packages)
-
+def affected_by_dependencies(seeds: set[str], packages: dict[str, Package]) -> set[str]:
     def links(pkg: Package, current_seeds: set[str]) -> bool:
         return pkg.path in current_seeds or not current_seeds.isdisjoint(pkg.deps)
 
@@ -160,7 +169,8 @@ def affected(seeds: set[str] | None, packages: dict[str, Package]) -> set[str]:
             effective_seeds.update(consumers)
             compiled = {pkg.path for pkg in packages.values() if links(pkg, effective_seeds)}
     return {pkg.path for pkg in packages.values()
-            if pkg.path in compiled or not compiled.isdisjoint(pkg.test_imports)}
+            if pkg.path in compiled or not compiled.isdisjoint(pkg.test_imports)
+            or not compiled.isdisjoint(TEST_BINARIES.get(pkg.path, ()))}
 
 
 def shard_of(rel_dir: str) -> str:
@@ -200,9 +210,9 @@ def main(argv: list[str] | None = None) -> int:
 
     sys.stdout.reconfigure(newline="\n")  # Windows would print CRLF into the package list.
     packages = load_packages()
-    seeds = None if args.all else changed_seeds(changed_files(args.base), packages)
+    selected = set(packages) if args.all else affected(changed_files(args.base), packages)
     shard = None if args.all_shards else args.shard
-    for path in select(affected(seeds, packages), packages, args.os, shard):
+    for path in select(selected, packages, args.os, shard):
         print(path)
     return 0
 
