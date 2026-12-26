@@ -89,6 +89,19 @@ def history_log_opts() -> str:
     return "--all"
 
 
+def export_index(destination: str) -> None:
+    git = ["git"]
+    # GIT_CONFIG redirects only git config, so it can hide checkout-index's actual settings.
+    if sys.platform == "darwin" and "GIT_CONFIG" not in os.environ:
+        workers = subprocess.run(["git", "config", "--get", "checkout.workers"], cwd=ROOT,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if workers.returncode == 1:  # Key absent.
+            git.extend(["-c", "checkout.workers=2"])
+        else:
+            workers.check_returncode()
+    subprocess.run([*git, "checkout-index", "--all", "--prefix=" + destination + "/"], cwd=ROOT, check=True)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--history", action="store_true")
@@ -103,7 +116,7 @@ def main() -> int:
         return 1
     flags = ["--redact=100", "--no-banner", "--ignore-gitleaks-allow", "--config", str(ROOT / ".gitleaks.toml")]
     with tempfile.TemporaryDirectory(prefix="rzm-secret-check-") as temporary:
-        subprocess.run(["git", "checkout-index", "--all", "--prefix=" + temporary + "/"], cwd=ROOT, check=True)
+        export_index(temporary)
         staged = subprocess.check_output(
             ["git", "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR"], cwd=ROOT
         ).decode().split("\0")
