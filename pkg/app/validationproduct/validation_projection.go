@@ -11,7 +11,6 @@ import (
 	"time"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
-	"github.com/atomicobject/rhizome/pkg/app/bootstrap/lane"
 	"github.com/atomicobject/rhizome/pkg/app/indexcore"
 	"github.com/atomicobject/rhizome/pkg/app/indexwriter"
 	"github.com/atomicobject/rhizome/pkg/app/noteownership"
@@ -19,52 +18,9 @@ import (
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/paths"
-	"github.com/atomicobject/rhizome/pkg/skilloverlay"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
-	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
-
-// ValidationProjectionTarget selects the durable live index or an isolated,
-// process-local scratch database. Scratch location is intentionally not caller
-// configurable so WAL never lands on a shared checkout filesystem.
-type ValidationProjectionTarget string
-
-const (
-	ValidationProjectionLive    ValidationProjectionTarget = "live"
-	ValidationProjectionScratch ValidationProjectionTarget = "scratch"
-)
-
-// ValidationProjectionPaths is an exact post-mutation refresh set. A nil
-// request discovers dirtiness; a non-nil empty set is an explicit no-op.
-type ValidationProjectionPaths struct {
-	Changed []paths.NotePath
-	Deleted []paths.NotePath
-}
-
-type ValidationProjectionRequest struct {
-	// Lane owns projection writes inside a live runtime. One-shot callers leave it nil.
-	Lane          lane.Lane
-	VaultPath     string
-	VaultDef      obsidian.VaultDefinition
-	NoteMetadata  notemeta.Indexer
-	NoteReader    obsidian.NoteReader
-	Target        ValidationProjectionTarget
-	SkillOverlays func() (skilloverlay.Manifest, error)
-	ExactPaths    *ValidationProjectionPaths
-	// UseIndexOwnership selects the full publisher's inventory for identifier suggestions.
-	// A nil result without an error directs the caller to run the full publisher.
-	UseIndexOwnership bool
-	// BeforeMutation runs while the canonical index lock is held and before a
-	// live or scratch projection store is opened. Product orchestration uses it
-	// for read-only barriers that must be atomic with projection entry.
-	BeforeMutation func(context.Context) error
-	// refreshNoteAnchors is post-apply-only. Normal live and scratch validation
-	// projection deliberately leave independently indexed anchor declarations
-	// untouched.
-	refreshNoteAnchors     bool
-	noteAnchorChangedPaths []paths.NotePath
-}
 
 type ProjectionDomain string
 
@@ -181,7 +137,7 @@ func refreshValidationProjectionWithHeldIndexLock(ctx context.Context, lease *in
 	if err := lease.Validate(request.VaultPath); err != nil {
 		return nil, fmt.Errorf("validation projection lease: %w", err)
 	}
-	store, indexPath, cleanup, err := openValidationProjectionStore(request)
+	store, indexPath, cleanup, err := openValidationProjectionStore(ctx, request)
 	if err != nil {
 		return nil, err
 	}

@@ -139,7 +139,7 @@ func applyNodeLinkTargetsWithHeldIndexLock(
 	if err := lease.Validate(projectionRequest.VaultPath); err != nil {
 		return ontology.LinkTargetResult{}, err
 	}
-	store, indexPath, cleanup, err := openValidationProjectionStore(projectionRequest)
+	store, indexPath, cleanup, err := openValidationProjectionStore(ctx, projectionRequest)
 	if err != nil {
 		return ontology.LinkTargetResult{}, err
 	}
