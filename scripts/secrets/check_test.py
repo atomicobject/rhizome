@@ -1,11 +1,76 @@
 from pathlib import Path
 import json
+import os
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import check
+
+
+class IndexExportTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.env = {"PATH": os.environ["PATH"], "HOME": str(self.root),
+                    "GIT_CONFIG_SYSTEM": str(self.root / "system"),
+                    "GIT_CONFIG_GLOBAL": str(self.root / "global")}
+        self.git("init", "-q")
+
+    def git(self, *args):
+        subprocess.run(["git", *args], cwd=self.root, env=self.env, check=True)
+
+    def export(self, platform="darwin", **env):
+        with patch.object(check, "ROOT", self.root), patch.object(check.sys, "platform", platform), \
+                patch.dict(os.environ, self.env, clear=True, **env), \
+                patch.object(subprocess, "run", wraps=subprocess.run) as run:
+            check.export_index(str(self.root / "export"))
+        command, = [call.args[0] for call in run.call_args_list if "checkout-index" in call.args[0]]
+        return command[:command.index("checkout-index")]
+
+    def test_macos_exports_the_complete_index_with_two_workers(self):
+        tracked = self.root / "tracked"
+        tracked.write_text("unchanged")
+        self.git("add", "tracked")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=test@example.org", "commit", "-qm", "fixture")
+        changed = self.root / "changed"
+        changed.write_text("staged")
+        self.git("add", "changed")
+        changed.write_text("working")
+        tracked.unlink()
+        (self.root / "untracked").touch()
+
+        self.assertEqual(["git", "-c", "checkout.workers=2"], self.export())
+        self.assertEqual({"tracked": "unchanged", "changed": "staged"},
+                         {p.name: p.read_text() for p in (self.root / "export").iterdir()})
+
+    def test_preserves_explicit_workers_and_other_platforms(self):
+        config = "[checkout]\nworkers = 1\n"
+        for scope in ("system", "global"):
+            with self.subTest(scope=scope):
+                path = self.root / scope
+                path.write_text(config)
+                self.assertEqual(["git"], self.export())
+                path.unlink()
+        self.assertEqual(["git"], self.export("linux"))
+        self.assertEqual(["git"], self.export(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="checkout.workers",
+                                               GIT_CONFIG_VALUE_0="0"))
+        self.git("config", "--local", "checkout.workers", "1")
+        self.assertEqual(["git"], self.export())
+        self.assertEqual(["git"], self.export(GIT_CONFIG=os.devnull))
+
+    def test_git_errors_abort_export(self):
+        (self.root / "global").write_text("[invalid")
+        with self.assertRaises(subprocess.CalledProcessError) as error:
+            self.export()
+        self.assertIn("config", error.exception.cmd)
+        (self.root / "global").unlink()
+        (self.root / ".git/index").write_bytes(b"invalid")
+        with self.assertRaises(subprocess.CalledProcessError) as error:
+            self.export()
+        self.assertIn("checkout-index", error.exception.cmd)
 
 
 class HistoryRangeTest(unittest.TestCase):
