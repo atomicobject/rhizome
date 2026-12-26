@@ -73,6 +73,7 @@ func RunSuiteOncePrepared(ctx context.Context, opts ScanOptions, preparedRuntime
 
 	start := time.Now()
 	executionCtx := *runCtx
+	executionCtx.scopePaths = opts.ScopePaths
 	executionCtx.unresolvedLinks = &sharedUnresolvedLinkScan{}
 	if slices.Contains(checks, CheckBrokenLinks) || slices.Contains(checks, CheckPlaceholderLinks) {
 		historyCtx, cancel := context.WithCancel(ctx)
@@ -102,6 +103,11 @@ func RunSuiteOncePrepared(ctx context.Context, opts ScanOptions, preparedRuntime
 		executionCtx.sourceSnapshot = sourceSnapshot
 		executionCtx.brokenLinkCandidates = &sourceSnapshot.candidates
 		executionCtx.NoteReader = sourceSnapshot.reader(runCtx.NoteReader)
+		if !opts.postApplyJournalValidation {
+			if err := executionCtx.requireScopedNotes(checks); err != nil {
+				return Result{}, RunContext{}, err
+			}
+		}
 	}
 
 	sharedRuntime := preparedRuntime
@@ -198,6 +204,7 @@ func RunSuiteOncePrepared(ctx context.Context, opts ScanOptions, preparedRuntime
 		DurationMs:               time.Since(start).Milliseconds(),
 		VaultName:                strings.TrimSpace(runCtx.VaultDef.Name),
 		ApplyCommand:             strings.TrimSpace(opts.ApplyCommand),
+		ScopePaths:               opts.ScopePaths,
 		SelectedChecks:           checks,
 		Checks:                   results,
 		FixPlan:                  fixPlan,
@@ -251,9 +258,11 @@ func RepairRecoveryOutcome(runCtx RunContext, checks []string, journals []Repair
 // their full counts when visible issues have been truncated.
 func (result *Result) SummarizeChecks() {
 	result.IssueCount = 0
+	result.IssuesOutsideScope = 0
 	result.ErrorCount = 0
 	for _, check := range result.Checks {
 		result.IssueCount += check.IssueCount
+		result.IssuesOutsideScope += check.IssuesOutsideScope
 		if strings.TrimSpace(check.Error) != "" {
 			result.ErrorCount++
 		}
@@ -308,7 +317,7 @@ func runCheckRecovered(ctx context.Context, runCtx RunContext, opts ScanOptions,
 				Error: fmt.Sprintf("check panicked: %v", r),
 			}
 		}
-		result = finalizeCheckResult(name, result, time.Since(start), runCtx.MaxIssues)
+		result = finalizeCheckResult(name, runCtx.scopeCheckResult(name, result), time.Since(start), runCtx.MaxIssues)
 	}()
 	return runRegisteredCheck(ctx, runCtx, opts, name, sharedRuntime, sharedRuntimeErr)
 }
@@ -348,6 +357,7 @@ func finalizeCheckResult(name string, result CheckResult, elapsed time.Duration,
 	}
 	if len(result.Issues) > maxIssues {
 		result.Issues = result.Issues[:maxIssues]
+		result.Truncated = true
 	}
 	result = normalizeCheckResult(result)
 	if result.IssueCount == 0 && strings.TrimSpace(result.Error) == "" && result.NotApplicable == "" {

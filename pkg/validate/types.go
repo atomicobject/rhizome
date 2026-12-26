@@ -117,19 +117,23 @@ type Issue struct {
 
 // CheckResult is the outcome of a single validation check.
 type CheckResult struct {
-	Name          string            `json:"name"`
-	OK            bool              `json:"ok"`
-	NotApplicable string            `json:"-"`
-	IssueCount    int               `json:"issueCount"`
-	Summary       string            `json:"summary,omitempty"`
-	Notes         []string          `json:"notes,omitempty"`
-	Error         string            `json:"error,omitempty"`
-	DurationMs    int64             `json:"durationMs"`
-	Issues        []Issue           `json:"issues,omitempty"`
-	Buckets       []MigrationBucket `json:"migrationBuckets,omitempty"`
-	Fixes         []FixAction       `json:"fixes,omitempty"`
-	allIssueKeys  []string
-	fullIssues    []Issue
+	Name          string `json:"name"`
+	OK            bool   `json:"ok"`
+	NotApplicable string `json:"-"`
+	IssueCount    int    `json:"issueCount"`
+	// IssuesOutsideScope counts issues left out because the run names paths.
+	IssuesOutsideScope int `json:"issuesOutsideScope,omitempty"`
+	// Truncated marks Issues as shorter than IssueCount.
+	Truncated    bool              `json:"truncated,omitempty"`
+	Summary      string            `json:"summary,omitempty"`
+	Notes        []string          `json:"notes,omitempty"`
+	Error        string            `json:"error,omitempty"`
+	DurationMs   int64             `json:"durationMs"`
+	Issues       []Issue           `json:"issues,omitempty"`
+	Buckets      []MigrationBucket `json:"migrationBuckets,omitempty"`
+	Fixes        []FixAction       `json:"fixes,omitempty"`
+	allIssueKeys []string
+	fullIssues   []Issue
 	// identifierReconciliation remains internal until suite aggregation lifts
 	// the additive public report envelope onto Result.
 	identifierReconciliation *identifierreconcile.ReconciliationResult
@@ -259,8 +263,11 @@ type NextActions struct {
 
 // Result is the full output of a validation suite run.
 type Result struct {
-	OK                       bool                                      `json:"ok"`
-	IssueCount               int                                       `json:"issueCount"`
+	OK         bool `json:"ok"`
+	IssueCount int  `json:"issueCount"`
+	// ScopePaths are the vault paths the run was asked about; empty means all.
+	ScopePaths               []string                                  `json:"scopePaths,omitempty"`
+	IssuesOutsideScope       int                                       `json:"issuesOutsideScope,omitempty"`
 	ErrorCount               int                                       `json:"errorCount"`
 	DurationMs               int64                                     `json:"durationMs"`
 	VaultName                string                                    `json:"-"`
@@ -284,9 +291,12 @@ type ScanOptions struct {
 	MaxIssues     int
 	// ApplyCommand retains the caller's exact follow-up command and scope.
 	ApplyCommand string
-	ScopeNote    string
-	ScopeTarget  string
-	ScopeRef     string
+	// ScopePaths limits every check to issues about these vault paths, as
+	// ResolveScope returns them. ScopeTarget and ScopeRef apply to
+	// fragile-external only.
+	ScopePaths  []string
+	ScopeTarget string
+	ScopeRef    string
 	// RunContext is required; it retains the caller's live reader for repair authority.
 	RunContext                 *RunContext
 	postApplyJournalValidation bool
@@ -336,6 +346,8 @@ type RunContext struct {
 	// postcheckPaths is ScanOptions.postcheckPaths for the running suite; nil
 	// means every note is in scope.
 	postcheckPaths map[string]struct{}
+	// scopePaths is ScanOptions.ScopePaths for the running suite.
+	scopePaths []string
 	// acceptedSources holds notemeta.Indexer.AcceptedSourceHashes for the run.
 	// Without it, a capture projects every note in full.
 	acceptedSources map[string]string

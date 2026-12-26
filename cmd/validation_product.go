@@ -15,6 +15,8 @@ import (
 type validationProductRequest = actions.ValidationProductRequest
 type validationProductRunner = actions.ValidationProductRunner
 
+const defaultValidationMaxIssues = 20
+
 type validationProductOptions struct {
 	vaultName       string
 	maxIssues       int
@@ -34,20 +36,24 @@ type validationProductOptions struct {
 // an injected production runner without owning command registration.
 func (commandOptions *vaultCommandOptions) newValidateProductCmdWithRunner(runner validationProductRunner) *cobra.Command {
 	runOptions := validationProductOptions{}
+	var asJSON bool
 	cmd := &cobra.Command{
-		Use:           "validate [selector]",
+		Use:           "validate [selector] [path...]",
 		Short:         "Run focused or configured vault validation",
-		Args:          cobra.MaximumNArgs(1),
+		Long:          validationProductLong,
+		Args:          cobra.ArbitraryArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			request := runOptions.request(args, validate.SurfaceLocal, false, false)
-			return executeValidationProduct(cmd, runner, request, validationProductRenderHuman)
+			surface, renderer := validationProductOutput(asJSON)
+			request := runOptions.request(args, surface, false, asJSON)
+			return executeValidationProduct(cmd, runner, request, renderer)
 		},
 	}
+	cmd.PersistentFlags().BoolVar(&asJSON, "json", false, "write the JSON that rzm agent validate writes")
 	addValidationProductRunFlags(cmd, &runOptions, true)
-	cmd.AddCommand(newValidationProductListCmd(false))
-	cmd.AddCommand(commandOptions.newValidationProductFixCmd(runner, false))
+	cmd.AddCommand(newValidationProductListCmd(&asJSON))
+	cmd.AddCommand(commandOptions.newValidationProductFixCmd(runner, &asJSON, true))
 	return cmd
 }
 
@@ -55,10 +61,12 @@ func (commandOptions *vaultCommandOptions) newValidateProductCmdWithRunner(runne
 // never carries a confirmation callback; apply is always non-interactive.
 func (commandOptions *vaultCommandOptions) newAgentValidateProductCmdWithRunner(runner validationProductRunner) *cobra.Command {
 	runOptions := validationProductOptions{}
+	asJSON := true
 	cmd := &cobra.Command{
-		Use:           "validate [selector]",
+		Use:           "validate [selector] [path...]",
 		Short:         "Run focused or configured validation as JSON",
-		Args:          cobra.MaximumNArgs(1),
+		Long:          validationProductLong,
+		Args:          cobra.ArbitraryArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -67,9 +75,10 @@ func (commandOptions *vaultCommandOptions) newAgentValidateProductCmdWithRunner(
 			return executeValidationProduct(cmd, runner, request, validationProductRenderJSON)
 		},
 	}
+	cmd.PersistentFlags().Bool("json", true, "accepted because rzm validate takes it; the output is always JSON")
 	addValidationProductRunFlags(cmd, &runOptions, false)
-	cmd.AddCommand(newValidationProductListCmd(true))
-	cmd.AddCommand(commandOptions.newValidationProductFixCmd(runner, true))
+	cmd.AddCommand(newValidationProductListCmd(&asJSON))
+	cmd.AddCommand(commandOptions.newValidationProductFixCmd(runner, &asJSON, false))
 	return cmd
 }
 
@@ -99,6 +108,7 @@ func newCIProductCmdWithRunner(runner validationProductRunner) *cobra.Command {
 				Selectors: append([]string(nil), args...),
 				Surface:   validate.SurfaceCI,
 				VaultName: vaultName,
+				MaxIssues: defaultValidationMaxIssues,
 			}
 			request.ApplyCommand = buildValidationProductApplyCommand(args, validate.SurfaceLocal, validationProductOptions{vaultName: vaultName})
 			if runner == nil {
@@ -139,7 +149,7 @@ func (*ciFormatSelection) Type() string {
 	return "ci-format"
 }
 
-func newValidationProductListCmd(agent bool) *cobra.Command {
+func newValidationProductListCmd(asJSON *bool) *cobra.Command {
 	return &cobra.Command{
 		Use:           "list",
 		Short:         "List validation checks, suites, and prerequisites",
@@ -148,7 +158,7 @@ func newValidationProductListCmd(agent bool) *cobra.Command {
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			catalog := actions.BuildValidationCatalog()
-			if !agent {
+			if !*asJSON {
 				_, err := io.WriteString(cmd.OutOrStdout(), actions.RenderValidationCatalogHuman(catalog))
 				return err
 			}
@@ -162,29 +172,24 @@ func newValidationProductListCmd(agent bool) *cobra.Command {
 	}
 }
 
-func (commandOptions *vaultCommandOptions) newValidationProductFixCmd(runner validationProductRunner, agent bool) *cobra.Command {
+func (commandOptions *vaultCommandOptions) newValidationProductFixCmd(runner validationProductRunner, asJSON *bool, includeVault bool) *cobra.Command {
 	options := validationProductOptions{}
-	surface := validate.SurfaceLocal
-	renderer := validationProductRenderHuman
-	if agent {
-		surface = validate.SurfaceAgent
-		renderer = validationProductRenderJSON
-	}
 	cmd := &cobra.Command{
-		Use:           "fix [selector]",
+		Use:           "fix [selector] [path...]",
 		Short:         "Plan or apply deterministic validation repairs",
-		Args:          cobra.MaximumNArgs(1),
+		Args:          cobra.ArbitraryArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if agent {
+			surface, renderer := validationProductOutput(*asJSON)
+			if !includeVault {
 				options.vaultName = commandOptions.vaultName
 			}
 			selection, err := actions.ResolveValidationApplySelection(options.apply, options.selectActions, options.fromPlan)
 			if err != nil {
 				return renderValidationProductError(cmd, renderer, err)
 			}
-			request := options.request(args, surface, true, agent)
+			request := options.request(args, surface, true, *asJSON)
 			request.ApplySelection = selection
 			if request.Apply && !request.NonInteractive {
 				request.Confirm = newValidationProductConfirm(cmd)
@@ -192,7 +197,7 @@ func (commandOptions *vaultCommandOptions) newValidationProductFixCmd(runner val
 			return executeValidationProduct(cmd, runner, request, renderer)
 		},
 	}
-	addValidationProductRunFlags(cmd, &options, !agent)
+	addValidationProductRunFlags(cmd, &options, includeVault)
 	cmd.Flags().BoolVar(&options.apply, "apply", false, "apply safe deterministic repairs after planning")
 	cmd.Flags().BoolVar(&options.allowHistorical, "allow-historical", false, "allow lifecycle-protected historical edits without bypassing other safety rules")
 	cmd.Flags().StringArrayVar(&options.selectActions, "action", nil, "with --apply, apply exactly this reviewed action ID or issue key (repeatable; includes needs_confirmation actions)")
@@ -222,18 +227,20 @@ func addValidationProductRunFlags(cmd *cobra.Command, options *validationProduct
 	if includeVault {
 		cmd.Flags().StringVarP(&options.vaultName, "vault", "v", "", "vault name (uses default if unset)")
 	}
-	cmd.Flags().IntVar(&options.maxIssues, "max-issues", 20, "max issues to include per check")
+	cmd.Flags().IntVar(&options.maxIssues, "max-issues", defaultValidationMaxIssues, "maximum issues to list per check (0 for unlimited)")
 	cmd.Flags().BoolVar(&options.skipAnchors, "skip-anchors", false, "skip wikilinks with anchors for broken-links check")
 	cmd.Flags().BoolVar(&options.skipEmbeds, "skip-embeds", false, "skip embedded wikilinks for broken-links check")
 	cmd.Flags().BoolVar(&options.includeImages, "include-images", false, "include image links for broken-links check")
-	cmd.Flags().StringVar(&options.scopeNote, "scope-note", "", "limit fragile-external check to one source note")
+	cmd.Flags().StringVar(&options.scopeNote, "scope-note", "", "check only this note, the same as naming its path")
 	cmd.Flags().StringVar(&options.scopeTarget, "scope-target", "", "limit fragile-external check to one target note")
 	cmd.Flags().StringVar(&options.scopeRef, "scope-ref", "", "limit fragile-external check to one candidate node ref")
 }
 
 func (options validationProductOptions) request(args []string, surface validate.ExecutionSurface, repair, nonInteractive bool) validationProductRequest {
+	selectors, scope := actions.SplitValidationArgs(args)
 	return validationProductRequest{
-		Selectors:       append([]string(nil), args...),
+		Selectors:       selectors,
+		Paths:           scope,
 		Surface:         surface,
 		VaultName:       options.vaultName,
 		ApplyCommand:    buildValidationProductApplyCommand(args, surface, options),
@@ -252,13 +259,22 @@ func (options validationProductOptions) request(args []string, surface validate.
 }
 
 func buildValidationProductApplyCommand(args []string, surface validate.ExecutionSurface, options validationProductOptions) string {
+	selectors, scope := actions.SplitValidationArgs(args)
 	return actions.BuildValidationProductApplyCommand(validationProductRequest{
-		Selectors: append([]string(nil), args...), Surface: surface, VaultName: options.vaultName,
+		Selectors: selectors, Paths: scope, Surface: surface, VaultName: options.vaultName,
 		SkipAnchors: options.skipAnchors, SkipEmbeds: options.skipEmbeds, IncludeImages: options.includeImages,
 		ScopeNote: options.scopeNote, ScopeTarget: options.scopeTarget, ScopeRef: options.scopeRef,
 		AllowHistorical: options.allowHistorical,
 	})
 }
+
+const validationProductLong = `Run the default suite, or the suite or check named first (see "validate list").
+
+Any paths limit every check to issues about those notes, files or folders, and
+count the issues elsewhere. Paths start at the vault root:
+
+  rzm validate docs/guide.md
+  rzm validate broken-links docs/guide.md docs/reference/`
 
 type validationProductRenderer int
 
@@ -266,6 +282,13 @@ const (
 	validationProductRenderHuman validationProductRenderer = iota
 	validationProductRenderJSON
 )
+
+func validationProductOutput(asJSON bool) (validate.ExecutionSurface, validationProductRenderer) {
+	if asJSON {
+		return validate.SurfaceAgent, validationProductRenderJSON
+	}
+	return validate.SurfaceLocal, validationProductRenderHuman
+}
 
 func executeValidationProduct(cmd *cobra.Command, runner validationProductRunner, request validationProductRequest, renderer validationProductRenderer) error {
 	result, err := runValidationProduct(cmd.Context(), runner, request)

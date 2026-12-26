@@ -59,14 +59,18 @@ func codeViewDescriptor() ToolDescriptor {
 func codeValidateDescriptor() ToolDescriptor {
 	d := codeLocal(localMutatingDescriptor("validate", "validate", 2, AgentCLICategoryValidation), CodeLocalService.Validate)
 
-	c := contract("List checks, run a selector, or plan/apply safe fixes.", input(map[string]codeSchema{"action": enumeration("run", "list", "fix"), "selector": str(), "apply": boolean(), "maxIssues": integer(), "skipAnchors": boolean(), "skipEmbeds": boolean(), "includeImages": boolean(), "scopeNote": str(), "scopeTarget": str(), "scopeRef": str(), "allowHistorical": boolean()}, "action"), codeSchema{"oneOf": []any{
+	c := contract("List checks, run a selector, or plan/apply safe fixes.", input(map[string]codeSchema{"action": enumeration("run", "list", "fix"), "selector": str(), "paths": stringsSchema(), "apply": boolean(), "maxIssues": integer(), "skipAnchors": boolean(), "skipEmbeds": boolean(), "includeImages": boolean(), "scopeNote": str(), "scopeTarget": str(), "scopeRef": str(), "allowHistorical": boolean()}, "action"), codeSchema{"oneOf": []any{
 		schemaForType(reflect.TypeOf(actions.ValidationCatalog{}), map[reflect.Type]bool{}),
 		schemaForType(reflect.TypeOf(validationrun.ValidationResult{}), map[reflect.Type]bool{}),
 	}}, map[string]any{"action": "run", "selector": "default"}, "reads validation inputs", "fix apply may modify files with read-write authority")
 	return completeCodeDescriptor(d, c, []string{"agent validate", "agent validate list", "agent validate fix"}, map[string]codeInputFieldMetadata{
-		"action":    {Description: "Validation operation: list, run, or fix."},
-		"selector":  {Description: "Optional named validation selector; omission uses the workflow default for run or fix."},
-		"maxIssues": {Description: "Maximum issues returned by the code-mode validation workflow.", Default: 20, HasDefault: true},
+		"action":      {Description: "Validation operation: list, run, or fix."},
+		"selector":    {Description: "Suite or check to run, or one note path to check with the default suite; omission runs the default suite."},
+		"paths":       {Description: "Notes or folders to check; every check reports only issues about them and counts the rest in issuesOutsideScope."},
+		"maxIssues":   {Description: "Maximum issues listed per check; 0 lists all. A shortened list is marked truncated.", Default: 20, HasDefault: true},
+		"scopeNote":   {Description: "One note to check, the same as naming it in paths."},
+		"scopeTarget": {Description: "For fragile-external: only links to this note."},
+		"scopeRef":    {Description: "For fragile-external: only links to this candidate node ref."},
 	}, "fix only applies changes when apply=true and the connection has read-write authority; outcomes retain selector and remediation evidence.")
 }
 

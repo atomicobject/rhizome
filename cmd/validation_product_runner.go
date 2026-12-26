@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	initactions "github.com/atomicobject/rhizome/pkg/app/cli/init"
@@ -55,13 +56,17 @@ func (runner *productionValidationRunner) Run(ctx context.Context, request valid
 		return actions.ValidationResult{}, err
 	}
 
+	scope, err := validate.ResolveScope(vaultPath, request.ScopeInputs())
+	if err != nil {
+		return actions.ValidationResult{}, err
+	}
 	prepared, err := validationrun.Prepare(vaultDef, noteMetadata, request.Selectors, normalizedValidationMaxIssues(request.MaxIssues), initactions.ValidateBundledSkillOverlays)
 	if err != nil {
 		return actions.ValidationResult{}, err
 	}
 	runContext := &prepared.RunContext
 	noteReader := runContext.NoteReader
-	options := validationOptionsFromProductRequest(request, runContext)
+	options := validationOptionsFromProductRequest(request, scope, runContext)
 	runRequest := prepared.Request
 	runRequest.ApplyCommand = request.ApplyCommand
 	runRequest.Surface = request.Surface
@@ -115,23 +120,24 @@ func (runner *productionValidationRunner) Run(ctx context.Context, request valid
 	return final, nil
 }
 
-func validationOptionsFromProductRequest(request validationProductRequest, runContext *validate.RunContext) validate.ScanOptions {
+func validationOptionsFromProductRequest(request validationProductRequest, scope []string, runContext *validate.RunContext) validate.ScanOptions {
 	return validate.ScanOptions{
 		SkipAnchors:   request.SkipAnchors,
 		SkipEmbeds:    request.SkipEmbeds,
 		IncludeImages: request.IncludeImages,
 		MaxIssues:     normalizedValidationMaxIssues(request.MaxIssues),
 		ApplyCommand:  request.ApplyCommand,
-		ScopeNote:     request.ScopeNote,
+		ScopePaths:    scope,
 		ScopeTarget:   request.ScopeTarget,
 		ScopeRef:      request.ScopeRef,
 		RunContext:    runContext,
 	}
 }
 
+// normalizedValidationMaxIssues reads 0 as no limit, like the --limit flags.
 func normalizedValidationMaxIssues(value int) int {
 	if value <= 0 {
-		return 20
+		return math.MaxInt
 	}
 	return value
 }

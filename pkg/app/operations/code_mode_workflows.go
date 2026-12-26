@@ -210,13 +210,9 @@ func (s CodeModeValidationService) Call(ctx context.Context, input map[string]an
 	if apply && !s.ReadWrite {
 		return codeModeValidationFailure(fmt.Errorf("validate fix apply requires a read-write code-mode connection"))
 	}
-	selector := codeModeString(input, "selector")
-	selectors := []string(nil)
-	if selector != "" {
-		selectors = []string{selector}
-	}
+	selectors, scope := SplitValidationArgs([]string{codeModeString(input, "selector")})
 	request := ValidationProductRequest{
-		Selectors: selectors, Surface: validate.SurfaceAgent,
+		Selectors: selectors, Paths: append(scope, codeModeStrings(input, "paths")...), Surface: validate.SurfaceAgent,
 		MaxIssues: codeModeIntDefault(input, "maxIssues", 20), SkipAnchors: codeModeBool(input, "skipAnchors"),
 		SkipEmbeds: codeModeBool(input, "skipEmbeds"), IncludeImages: codeModeBool(input, "includeImages"),
 		ScopeNote: codeModeString(input, "scopeNote"), ScopeTarget: codeModeString(input, "scopeTarget"), ScopeRef: codeModeString(input, "scopeRef"),

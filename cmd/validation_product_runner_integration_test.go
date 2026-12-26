@@ -3,8 +3,11 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	actions "github.com/atomicobject/rhizome/pkg/app/operations"
@@ -148,6 +151,119 @@ type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
 	assertNoValidationProductRepairJournals(t, root)
 	assert.Contains(t, stdout, "Identifier reconciliation:")
 	assert.Contains(t, stdout, "Validation summary: 0 issues; 0 errors; exit=0")
+}
+
+func TestValidatePathsLimitEveryCheckToTheNamedNotes(t *testing.T) {
+	root := writeValidationProductIntegrationVault(t, map[string]string{
+		"a.md":            "[[gone]]\n",
+		"b.md":            "[[gone]]\n",
+		"clean.md":        "# Clean\n",
+		"docs/c.md":       "[[gone]] [[gone too]]\n",
+		"skipped/note.md": "[[gone]]\n",
+		".rhizome/ignore": "skipped/\n",
+	})
+	run := func(args ...string) (string, string, error) {
+		cmd := newRuntimeOptionsForTest(t).newValidateProductCmdWithRunner(newProductionValidationRunner())
+		cmd.SetContext(validationProductIntegrationContext(root))
+		return executeValidationProductIntegrationCommand(cmd, args...)
+	}
+
+	stdout, _, err := run("a.md")
+	assertValidationProductIntegrationExit(t, err, actions.ValidationExitFindings)
+	assert.Contains(t, stdout, "  - a.md:1 [broken_note_link]")
+	assert.NotContains(t, stdout, "b.md")
+	assert.Contains(t, stdout, "Remediate: rzm validate fix broken-links a.md\n")
+	assert.Contains(t, stdout, "Checked only a.md; 3 issues elsewhere not shown\nValidation summary: 1 issue; 0 errors; exit=1")
+
+	stdout, _, err = run("broken-links", "clean.md")
+	require.NoError(t, err)
+	assert.Contains(t, stdout, "Checked only clean.md; 4 issues elsewhere not shown")
+
+	for _, args := range [][]string{{"broken-links", "docs/c.md", "a"}, {"broken-links", "docs", "--scope-note", filepath.Join(root, "a.md")}} {
+		stdout, _, err = run(append(args, "--json")...)
+		assertValidationProductIntegrationExit(t, err, actions.ValidationExitFindings)
+		var result actions.ValidationResult
+		require.NoError(t, json.Unmarshal([]byte(stdout), &result))
+		assert.Equal(t, 3, result.IssueCount)
+		assert.Equal(t, 1, result.IssuesOutsideScope)
+		assert.Len(t, result.ScopePaths, 2)
+	}
+
+	// A note written since the last run is read as it is now.
+	require.NoError(t, os.WriteFile(filepath.Join(root, "new.md"), []byte("[[never there]]\n"), 0o644))
+	stdout, _, err = run("new.md")
+	assertValidationProductIntegrationExit(t, err, actions.ValidationExitFindings)
+	assert.Contains(t, stdout, "never there")
+
+	for input, want := range map[string]string{
+		"docs/none.md":    `no note, file or folder "docs/none.md" in the vault at`,
+		"skipped/note.md": `"skipped/note.md" holds no note that Rhizome reads`,
+		"../out.md":       "is outside the vault",
+		"brokenlnks":      `unknown validation selector "brokenlnks"`,
+	} {
+		_, stderr, err := run(input)
+		assertValidationProductIntegrationExit(t, err, actions.ValidationExitFailure)
+		assert.Contains(t, stderr, want)
+	}
+}
+
+func TestValidateFixPathsLeavesOtherNotesAlone(t *testing.T) {
+	files := map[string]string{
+		".rhizome/ontology/schema.graphql": `
+type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
+  id: String! @field @identifier(preferred: true, prefix: "SPEC", separator: "-", pad: 4)
+  aliases: [String!] @field
+}
+`,
+		"Fitting Guide.md": "# Fitting Guide\n",
+		"a.md":             "[[fitting-guide]]\n",
+		"b.md":             "[[fitting-guide]]\n",
+		"specs/a.md":       "---\nid: SPEC-0001\naliases: [SPEC-0001]\n---\n# A\n",
+		"specs/b.md":       "---\nid: SPEC-0001\naliases: [SPEC-0001]\n---\n# B\n",
+	}
+	root := writeValidationProductIntegrationVault(t, files)
+	run := func(args ...string) actions.ValidationResult {
+		runner := &capturingValidationProductRunner{delegate: newProductionValidationRunner()}
+		cmd := newRuntimeOptionsForTest(t).newValidateProductCmdWithRunner(runner)
+		cmd.SetContext(validationProductIntegrationContext(root))
+		cmd.SetIn(bytes.NewBufferString("yes\nyes\n"))
+		_, stderr, _ := executeValidationProductIntegrationCommand(cmd, args...)
+		require.Len(t, runner.results, 1, stderr)
+		require.Empty(t, stderr)
+		return runner.results[0]
+	}
+
+	require.Zero(t, run("fix", "broken-links", "a.md", "--apply").IssueCount)
+	assert.Equal(t, "[[Fitting Guide|fitting-guide]]\n", string(readValidationProductIntegrationFile(t, root, "a.md")))
+	assert.Equal(t, files["b.md"], string(readValidationProductIntegrationFile(t, root, "b.md")))
+
+	// Reconciling an identifier can rename and relink any note, so a scoped run
+	// reports the collision and leaves the repair to a whole-vault run.
+	result := run("fix", "identifiers", "specs/b.md", "--apply")
+	require.Equal(t, 1, result.IssueCount)
+	require.Equal(t, 1, result.FixPlan.AgentCount)
+	require.Contains(t, result.FixPlan.Actions[0].Summary, "without a path")
+	for _, path := range []string{"specs/a.md", "specs/b.md"} {
+		assert.Equal(t, files[path], string(readValidationProductIntegrationFile(t, root, path)))
+	}
+}
+
+func TestValidateSaysWhenTheIssueListIsCut(t *testing.T) {
+	files := map[string]string{}
+	for i := range 23 {
+		files[fmt.Sprintf("note-%02d.md", i)] = "[[gone]]\n"
+	}
+	root := writeValidationProductIntegrationVault(t, files)
+	for limit, cut := range map[string]bool{"20": true, "23": false, "0": false} {
+		runner := &capturingValidationProductRunner{delegate: newProductionValidationRunner()}
+		cmd := newRuntimeOptionsForTest(t).newValidateProductCmdWithRunner(runner)
+		cmd.SetContext(validationProductIntegrationContext(root))
+		stdout, _, _ := executeValidationProductIntegrationCommand(cmd, "broken-links", "--max-issues", limit)
+		assert.Equal(t, cut, strings.Contains(stdout, "  Showing 20 of 23 issues; --max-issues 0 lists all\n"), limit)
+		assert.Equal(t, !cut, strings.Contains(stdout, "note-22.md"), limit)
+		assert.Equal(t, cut, runner.results[0].Checks[0].Truncated, limit)
+		assert.Contains(t, stdout, "  Note: Git history is unavailable")
+	}
 }
 
 type capturingValidationProductRunner struct {
