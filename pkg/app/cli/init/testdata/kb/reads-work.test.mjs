@@ -471,3 +471,24 @@ test('record focus counts duplicate incoming links without fetching unrelated fi
   assert.equal(result.out[0].links[0].value, 'unresolved');
   assert.equal(result.coverage[name], 'complete');
 });
+
+test('follow-ups sorts open commitments by the day they are owed, and keeps to the chosen product', async (t) => {
+  const claim = (kbId, fields) => ({ kbId, headline: kbId, status: 'open', products: ['core'], ref: { notePath: 'model/f.yaml' }, owner: [{ name: 'Sam', organization: { name: 'Acme' } }], ...fields });
+  const rows = [
+    claim('late', { due: '2026-12-01' }), claim('next', { due: '2026-12-20' }), claim('soon', { validFrom: '2026-12-08', when: 'this-week' }),
+    claim('someday', { when: 'unspecified' }), claim('other', { due: '2026-12-01', products: ['side'] }), claim('shared', { due: '2026-12-02', products: ['*'] }),
+  ];
+  const queries = [];
+  const rzm = { async ontologyQuery({ query }) { queries.push(query); return { ok: true, payload: { data: { kbClaim: rows }, extensions: { typedRoots: { kbClaim: { status: 'complete' } } } } }; } };
+  const ids = (out) => [out.overdue, out.upcoming, out.undated].map((list) => list.map((row) => row.id));
+  const root = vault(t);
+
+  await assert.rejects(run(root, 'follow-ups.js', { audience: 'client' }, rzm), /unredacted team records/);
+  const all = await run(root, 'follow-ups.js', { today: '2026-12-09', owner: 'act-sam' }, rzm);
+  assert.deepEqual(ids(all), [['late', 'other', 'shared'], ['soon', 'next'], ['someday']]);
+  assert.deepEqual([all.upcoming[0].owedBy, all.upcoming[0].inferred, all.upcoming[0].owner, all.gap], ['2026-12-11', true, ['Sam, Acme'], undefined]);
+  assert.match(queries[0], /field: "ownerIds", op: eq, value: "act-sam"/);
+  for (const scope of [{ product: 'core' }, { kbProducts: ['core'] }]) {
+    assert.deepEqual(ids(await run(root, 'follow-ups.js', { today: '2026-12-09', ...scope }, rzm))[0], ['late', 'shared']);
+  }
+});

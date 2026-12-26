@@ -123,8 +123,9 @@ After any curation batch:
    ```bash
    rzm index
    rzm validate ontology
+   node .rhizome/modules/kb/scripts/check.mjs
    ```
-   Confirm `rzm kb check` reports ready with zero errors.
+   Confirm the check reports `"ok":true`. In a trusted repository `rzm kb check` runs the same script.
 
 ## 5. Triage Unfiled Claims and Hygiene (read-only reports)
 

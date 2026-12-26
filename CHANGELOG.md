@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- The Knowledge Base starter tells agents and people more, with less to read:
+  - `node .rhizome/modules/kb/scripts/kb-graph.mjs schema` prints every record kind with its fields, links, allowed values, and an example, from the tables that writes are checked against.
+  - Every Knowledge Base script answers `--help` with its commands. Before, most of them stopped with an error.
+  - `verify-quotes.mjs --strict` fails when a quote's source is missing or its line does not exist, and names each one. Before, it counted them and passed. A locator it cannot read, such as a timestamp, still does not fail.
+  - `verify-quotes.mjs`, `areas.mjs verify`, and `neighborhoods.mjs verify` take `--baseline <file>`, an earlier report of the same command. Only failures that report does not have count, so problems you already knew about can stay.
+  - When meaning search is off, `survey.js` finds records that share the most words with your phrases, and says that results are by words only. Before, it needed every word of a phrase in one record and showed the search engine's error.
+  - `follow-ups.js` lists open commitments as overdue, upcoming, and undated.
+  - The skill's `inquire.md` is a quarter shorter, so an agent can read it in one call. Rare recipes moved to `inquire-recipes.md`.
 - The index takes about a quarter less disk space, because two tables no longer give every note a page of its own that is mostly empty. An index of 5,000 notes shrinks from 151 MB to 110 MB. Existing indexes are converted once, the first time this version opens them. Nothing is sent to an embedding provider again.
 - A first `rzm index`, and one after a large change, reads and prepares several notes at once where it took them one by one. In a vault of 5,000 notes a first index takes about 3.6 s instead of 4.0 s.
 - `rzm index` does less repeated work after a small edit: it no longer resolves the folders of a note before each time it opens it, and it sorts the link graph once instead of twice. In a vault of 5,000 notes this saves about 0.08 s per run.

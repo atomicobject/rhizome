@@ -17,17 +17,18 @@ Even a short answer must keep any condition, prohibition, exception or open deci
 - **Known item** (what happened at a step, is it fixed, what replaced a decision): `trace.js` below. Read “Current decisions and open questions” in `references/inquire.md` when history, open questions or impact matter.
 - **Anything more open** (a briefing, pattern, what-if, plan, critique, comparison or estimate): read `references/investigate.md` before searching. As you read, note what each decision requires, forbids or leaves open. Check the final recommendation against those notes, even in a short handoff.
 
-Separate what was agreed from what people actually do. A conflicting practice alone cannot revoke a decision.
+Lead with the answer the evidence supports, then say whether anyone formally decided it. Separate what was agreed from what people actually do. A conflicting practice alone cannot revoke a decision.
 
 Set the audience, product and time period first. For clients use only audience-filtered reads with `"audience":"client"` and the selected product. Withhold uncertain IDs, excerpts and diagnostics. For client, multi-product or unfamiliar scopes use `references/inquire.md`. For one known citation use the resolver below.
 
-Three team-only commands cover most reads. Run each as `rzm agent code execute --inline --input '<json>' < .rhizome/modules/kb/scripts/reads/<name>`:
+Four team-only commands cover most reads. Run each as `rzm agent code execute --inline --input '<json>' < .rhizome/modules/kb/scripts/reads/<name>`:
 
 | Command | Input | Returns |
 | --- | --- | --- |
 | `survey.js` | `{"angles":{"late":["alert arrived late","found out the next day"]}}` | Claims and assertions found by meaning, one line each under their original file, and the sources no hit cites |
 | `trace.js` | `{"id":"F06"}` | One record with claims about it, what answered or replaced them, rules, dependents, checks and original passages |
 | `passages.js` | `{"ids":["clm-a","a-b"]}` | The original words behind the records you choose |
+| `follow-ups.js` | `{}` or `{"owner":"act-sam-lee"}` | Who owes what: open follow-ups as overdue, upcoming and undated |
 
 Add `"kbProducts":["<slug>"]` in a KB with several products. Leave out `--inline` when a result may exceed what your harness shows at once, and read the file it names. Unsure of the ID? Survey first. For counts, joins, chains or any other shape, write inline code mode. It can import the same functions (`references/inquire.md` §1).
 

@@ -157,23 +157,22 @@ checks:
 
 	discovery := example("Discover an unfamiliar topic")
 	var survey struct {
-		Result []struct {
-			Mode    string
-			OK      bool
-			Rows    struct{ Items []struct{ KbID string } }
-			Failure json.RawMessage
+		Result struct {
+			Search string
+			Hits   [][]any
+			Model  struct {
+				OK    bool
+				Items []struct{ KbID string }
+			}
 		}
 	}
 	require.NoError(t, json.Unmarshal([]byte(discovery), &survey))
-	require.Len(t, survey.Result, 2, discovery)
-	exact, topic := survey.Result[0], survey.Result[1]
-	require.Equal(t, "exact", exact.Mode)
-	require.True(t, exact.OK, discovery)
-	require.Len(t, exact.Rows.Items, 1)
-	require.Equal(t, "F06", exact.Rows.Items[0].KbID)
-	require.Equal(t, "topic", topic.Mode)
-	require.False(t, topic.OK)
-	require.Contains(t, string(topic.Failure), "embeddings not enabled")
+	require.Equal(t, "meaning search is off here, so results match words only", survey.Result.Search, discovery)
+	require.NotEmpty(t, survey.Result.Hits, discovery)
+	require.True(t, survey.Result.Model.OK, discovery)
+	require.Len(t, survey.Result.Model.Items, 1)
+	require.Equal(t, "F06", survey.Result.Model.Items[0].KbID)
+	require.NotContains(t, discovery, "embeddings not enabled")
 
 	trace := func(input string) (got kbTrace) {
 		t.Helper()
