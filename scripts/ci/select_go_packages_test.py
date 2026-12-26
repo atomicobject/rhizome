@@ -1,7 +1,9 @@
+import json
 import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -123,6 +125,44 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(sel.shard_of("tools/cloudproto/cmd/cloudseal"), "cloudproto")
 
 
+class DiscoveryTest(unittest.TestCase):
+    def discover(self, *, parent=None, module=M, directory="pkg/leaf"):
+        child = f"{M}/{directory}"
+        records = [
+            {"ImportPath": M, "Deps": [child], "Module": {"Path": M, "Main": True}, **(parent or {})},
+            {"ImportPath": child, "Module": {"Path": module, "Main": True}, "TestGoFiles": ["leaf_test.go"]},
+            {"ImportPath": f"{M}/pkg/noteformat"},
+        ]
+        if directory.startswith("tools/cloudproto/"):
+            records.append({"ImportPath": f"{M}/tools/cloudproto"})
+        with patch.object(subprocess, "run") as run:
+            run.return_value.stdout = "\n".join(map(json.dumps, records))
+            return sel.load_packages()
+
+    def test_embedded_tests_keep_their_dependents(self):
+        file = "pkg/leaf/leaf_test.go"
+        self.assertEqual(sel.affected([file], self.discover()), {f"{M}/pkg/leaf"})
+        for field in ("EmbedFiles", "TestEmbedFiles", "XTestEmbedFiles", "TestEmbedPatterns", "XTestEmbedPatterns"):
+            with self.subTest(field=field):
+                value = "pkg/*" if field.endswith("Patterns") else file.replace("/", "\\")
+                packages = self.discover(parent={field: [value]})
+                self.assertEqual(sel.affected([file], packages), set(packages))
+
+    def test_module_root_test_uses_git_relative_path(self):
+        packages = self.discover(parent={"XTestGoFiles": ["root_test.go"]})
+        self.assertEqual(sel.affected(["root_test.go"], packages), {M})
+
+    def test_unconfirmed_tests_keep_normal_selection(self):
+        for options in ({"module": M + "/pkg/leaf"}, {"parent": {"Incomplete": True}}):
+            with self.subTest(options=options):
+                packages = self.discover(**options)
+                self.assertEqual(sel.affected(["pkg/leaf/leaf_test.go"], packages), set(packages))
+
+    def test_declared_data_readers_still_run_for_active_tests(self):
+        packages = self.discover(directory="tools/cloudproto/aws/relay")
+        self.assertEqual(sel.affected(["tools/cloudproto/aws/relay/leaf_test.go"], packages), set(packages))
+
+
 class RealModuleTest(unittest.TestCase):
     """Runs against this repository's real package graph."""
 
@@ -168,6 +208,31 @@ class RealModuleTest(unittest.TestCase):
         want = sorted(p for s in sel.SHARDS for p in sel.select(set(self.packages), self.packages, "windows", s))
         self.assertEqual(got, want)
         self.assertIn(f"{M}/pkg/app/agentcode", got)
+
+    def test_active_internal_external_and_command_tests_only_select_the_owner(self):
+        for file in ("pkg/app/agentcode/execute_test.go", "pkg/app/tasks/runner_test.go",
+                     "pkg/noteformat/architecture_test.go", "cmd/agent_next_id_test.go",
+                     "tools/cloudproto/cmd/cloudseal/main_test.go"):
+            with self.subTest(file=file):
+                self.assertEqual(sel.affected([file], self.packages), {f"{M}/{file.rsplit('/', 1)[0]}"})
+
+    def test_mixed_changes_preserve_both_production_and_test_owners_in_either_order(self):
+        for test in ("pkg/app/tasks/runner_test.go", "pkg/app/agentcode/execute_test.go"):
+            owner = f"{M}/{test.rsplit('/', 1)[0]}"
+            for file in ("pkg/app/tasks/runner.go", "pkg/app/agentcode/execute.go", "go.mod",
+                         "scripts/ci/select_go_packages.py"):
+                expected = sel.affected([file], self.packages) | {owner}
+                for changes in ([file, test], [test, file]):
+                    with self.subTest(changes=changes):
+                        self.assertEqual(sel.affected(changes, self.packages), expected)
+
+    def test_disabled_missing_and_moved_tests_use_the_old_path_too(self):
+        cmd = sel.affected(["cmd/root.go"], self.packages)
+        for file in ("cmd/auth_binary_test.go", "cmd/deleted_test.go", "cmd/missing/agent_next_id_test.go"):
+            with self.subTest(file=file):
+                self.assertEqual(sel.affected([file], self.packages), cmd)
+        moved = sel.affected(["cmd/deleted_test.go", "pkg/app/tasks/runner_test.go"], self.packages)
+        self.assertEqual(moved, cmd | {f"{M}/pkg/app/tasks"})
 
     def test_root_cli_changes_select_cloudproto_consumers(self):
         selected = sel.affected(["cmd/root.go"], self.packages)

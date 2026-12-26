@@ -4,8 +4,9 @@
 A package is affected when a changed file belongs to it, to anything its test
 binary links (its own deps plus the deps of its test imports), or to non-Go
 data a test reads from outside its package directory (NON_GO_READERS).
-Pushes to main pass --all, so a reader missing from that table still fails
-on main, never silently forever.
+An active, unembedded Go test only affects its own test binary unless it
+is also a declared data input. Pushes to main pass --all, so a reader
+missing from that table still fails on main, never silently forever.
 
     select_go_packages.py --base <sha> --os linux --shard rest
     select_go_packages.py --base <sha> --os linux --all-shards
@@ -98,6 +99,7 @@ class Package:
     dir: str  # repo-relative directory, "." for the module root
     deps: frozenset[str]  # transitive non-test deps
     test_imports: frozenset[str]  # TestImports + XTestImports
+    local_tests: frozenset[str] = frozenset()  # repo-relative test paths used only by this package
 
 
 def under(path: str, prefix: str) -> bool:
@@ -107,19 +109,41 @@ def under(path: str, prefix: str) -> bool:
 
 
 def load_packages(root: str = ".") -> dict[str, Package]:
+    fields = ("ImportPath,Module,Incomplete,Deps,TestImports,XTestImports,TestGoFiles,XTestGoFiles,"
+              "EmbedFiles,TestEmbedFiles,XTestEmbedFiles,TestEmbedPatterns,XTestEmbedPatterns")
     out = subprocess.run(
-        ["go", "list", "-mod=vendor", "-tags", "fts5", "-json=ImportPath,Deps,TestImports,XTestImports", "./..."],
+        ["go", "list", "-mod=vendor", "-tags", "fts5", f"-json={fields}", "./..."],
         cwd=root, check=True, capture_output=True, text=True,
     ).stdout
-    decoder, index, packages = json.JSONDecoder(), 0, {}
+    decoder, index, listed = json.JSONDecoder(), 0, []
+    embedded = set()
+    shared = [prefix for prefix, _ in NON_GO_READERS]
     while index < len(out):
         if out[index].isspace():
             index += 1
             continue
         raw, index = decoder.raw_decode(out, index)
         rel = raw["ImportPath"][len(MODULE):].lstrip("/") or "."
+        prefix = "" if rel == "." else rel + "/"
+        listed.append((raw, rel, prefix))
+        for field in ("EmbedFiles", "TestEmbedFiles", "XTestEmbedFiles"):
+            embedded.update(prefix + name.replace("\\", "/") for name in raw.get(field, []))
+        # Without -test, go list reports test embed patterns but may omit their matches.
+        if raw.get("Incomplete") or raw.get("TestEmbedPatterns") or raw.get("XTestEmbedPatterns"):
+            shared.append(prefix)
+
+    packages = {}
+    shared_prefixes = tuple(shared)
+    for raw, rel, prefix in listed:
+        module = raw.get("Module", {})
+        local_tests = frozenset()
+        if module.get("Main") and module.get("Path") == MODULE:
+            tests = raw.get("TestGoFiles", []) + raw.get("XTestGoFiles", [])
+            paths = (prefix + name for name in tests)
+            local_tests = frozenset(path for path in paths
+                                    if path not in embedded and not path.startswith(shared_prefixes))
         packages[raw["ImportPath"]] = Package(
-            path=raw["ImportPath"], dir=rel,
+            path=raw["ImportPath"], dir=rel, local_tests=local_tests,
             deps=frozenset(raw.get("Deps", [])),
             test_imports=frozenset(raw.get("TestImports", []) + raw.get("XTestImports", [])),
         )
@@ -143,6 +167,10 @@ def affected(changed: list[str], packages: dict[str, Package]) -> set[str]:
     for file in changed:
         if any(under(file, prefix) for prefix in GLOBAL_INVALIDATORS):
             return set(packages)
+        exact = dirs.get(file.rpartition("/")[0] or ".")
+        if exact and file in packages[exact].local_tests:
+            test_only.add(exact)
+            continue
         if file.endswith(".go"):
             test_only.update(dirs[d] for d in ANY_GO_CHANGE_READERS if d in dirs)
         # A removed binary no longer appears in go list.
