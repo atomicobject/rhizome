@@ -11,6 +11,7 @@ import (
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	embsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 	"github.com/atomicobject/rhizome/pkg/sqliteutil"
+	"github.com/atomicobject/rhizome/pkg/sqliteutil/migration"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 )
@@ -94,6 +95,10 @@ func Open(vaultPath string, opts Options) (*semdb.Store, func(), error) {
 		var err error
 		if opts.Access == ReadOnly {
 			store, err = semdb.OpenReadOnlyExisting(indexPath, opts.Context, opts.Pool)
+			var newer *migration.ErrFutureSchema
+			if errors.As(err, &newer) {
+				return nil, nil, fmt.Errorf("open read-only index: %w", err)
+			}
 			if err != nil {
 				return nil, nil, fmt.Errorf("open read-only index (run `rzm index` to update it): %w", err)
 			}
