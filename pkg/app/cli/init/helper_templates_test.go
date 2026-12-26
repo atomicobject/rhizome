@@ -592,6 +592,7 @@ func TestCoreRhizomeSkillRoutesToDirectFocusedReferences(t *testing.T) {
 	require.True(t, foundRhizome)
 	expectedRefs := []string{
 		"automation.md",
+		"code-mode-details.md",
 		"code-mode.md",
 		"companion-skills.md",
 		"configuration.md",
