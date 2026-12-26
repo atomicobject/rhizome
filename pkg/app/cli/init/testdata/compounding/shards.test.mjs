@@ -1,10 +1,11 @@
 // Review, lookup, and maintenance of context shards, against a scratch Git
 // repository. Every proposal and person below is synthetic.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { scratchRepo } from "./fakes.mjs";
 
 const scripts = new URL("../../templates/starters/compounding/module/scripts/", import.meta.url);
@@ -230,4 +231,39 @@ test("lookup returns rules first, at most five, and shards with no patterns ever
   assert.deepEqual(lookup({ root, files: ["docs/store.md"] }).shards.map((s) => s.statement), ["Every package logs through the store logger."]);
   const viaCommand = lookup({ root, command: "cd pkg && sed -n 1,5p store/db.go" });
   assert.equal(viaCommand.shards.length, 5);
+});
+
+test("a task lookup lists a small store whole, ranks by shared words when search fails, and says when there are no shards", { skip: process.platform === "win32" && "the fake rzm is a shell script" }, () => {
+  const { root, sm } = repo(Array.from({ length: 7 }, (_, k) => proposal(`k-${k}`, k ? {} : { statement: "The card reader takes whole 50 cents only.", appliesTo: ["pkg/store/db.go"] })));
+  const rzm = join(root, "fake-rzm");
+  writeFileSync(rzm, "#!/bin/sh\necho 'Error: index mismatch: unable to open database file' >&2\necho 'Usage:' >&2\necho '  rzm search [query] [flags]' >&2\nexit 1\n", { mode: 0o755 });
+  const cli = (...argv) => {
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("lookup.mjs", scripts)), ...argv], { cwd: root, encoding: "utf8", env: { ...process.env, RZM: rzm } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stderr, "");
+    return r.stdout;
+  };
+  const save = (...clusters) => {
+    for (const c of clusters) sm("approve", c, "--confirm-publish");
+    git(root, "add", "-A");
+    git(root, "commit", "-qm", "approve");
+  };
+  assert.match(cli("--files", "pkg/store/db.go"), /^This repository has no context shards yet/);
+
+  save("k-0", "k-1");
+  const small = cli("--task", "Give members ten percent off");
+  assert.match(small, /card reader takes whole 50 cents/);
+  assert.match(small, /every current context shard in this repository/);
+  assert.doesNotMatch(small, /search failed/, "a small store needs no search");
+
+  save("k-2", "k-3", "k-4", "k-5", "k-6");
+  const ranked = cli("--task", "Round prices for the card readers");
+  assert.match(ranked, /^\(search failed: index mismatch: unable to open database file; /);
+  assert.deepEqual(ranked.match(/^- .*/gm).length, 1);
+  assert.match(ranked, /card reader takes whole 50 cents/);
+  assert.doesNotMatch(ranked, /Usage|No current context shards match/);
+  const none = cli("--task", "Translate the glossary");
+  assert.match(none, /None of the 7 context shards shares a telling word with the task; read docs\/memory\/context-shards\//);
+  assert.doesNotMatch(none, /No current context shards match/);
+  assert.deepEqual(lookup({ root, task: "anything", search: () => [] }).shards, [], "a search that ran and found nothing is a real miss");
 });
