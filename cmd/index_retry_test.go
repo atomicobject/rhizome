@@ -24,6 +24,7 @@ func TestRunIndexWithRebuildGuidance_RequiresExplicitRebuildOnSQLiteFailure(t *t
 	})
 
 	require.ErrorContains(t, err, "rerun with --rebuild")
+	require.ErrorContains(t, err, "embeddings that can still be read are kept")
 	require.Equal(t, 1, runs)
 	require.NotContains(t, out.String(), "deleting index database")
 }
