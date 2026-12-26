@@ -49,14 +49,15 @@ def source_reads(run):
         words = re.sub(r">+ *\S+", "", segment).split()
         if not words or words[0] not in ("cat", "sed", "head", "tail", "grep", "rg", "less", "awk", "for"):
             return False
-        # A quoted word is a pattern, unless it follows --include.
-        paths = [w for w in words[1:] if w.startswith("--include") or w[0] not in "'\"-"]
-        return any(re.search(code, w) or re.search(r"modules/\S", w) for w in paths)
+        # A quoted word is a pattern, unless it is a path or follows --include.
+        paths = [w.strip("'\"") for w in words[1:] if w.startswith("--include") or w[0] not in "'\"-" or re.match(r"['\"](\./)?\.rhizome/modules", w)]
+        return any(re.search(r"modules/\S", w) or (re.search(code, w) and in_modules) for w in paths)
 
     found = []
     for call in run.calls:
+        in_modules = "modules" in call["command"]
         path = str(call["input"].get("file_path", "") or call["input"].get("path", ""))
-        if ("modules/" in path and re.search(code, path)) or any(opens(s) for s in re.split(r"[;|&\n]|\bdo\b", call["command"])):
+        if (call["tool"] in ("Read", "Grep") and "modules/" in path) or any(opens(s) for s in re.split(r"[;|&\n]|\bdo\b", call["command"])):
             found.append(call)
     return found
 
