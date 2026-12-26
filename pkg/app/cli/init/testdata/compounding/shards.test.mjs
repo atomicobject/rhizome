@@ -66,6 +66,18 @@ test("task lookup skips search until there is a shard to rank", () => {
   assert.deepEqual(lookup({ root, task: "busy timeout", search }), empty);
 });
 
+test("task lookup omits a shard retired while search runs", () => {
+  const { root, sm } = repo([proposal("k-1")]);
+  const { approved } = sm("approve", "k-1", "--confirm-publish");
+  const [shard] = loadShards(root);
+  const search = () => {
+    sm("retire", approved, "--expect", shard.contentHash, "--reason", "no longer applies");
+    return [approved];
+  };
+  assert.deepEqual(lookup({ root, task: "busy timeout", search }), { shards: [], omitted: 0, withheld: [] });
+  assert.equal(existsSync(join(root, approved)), false);
+});
+
 test("task lookup searches once and checks ranked shards for staleness", () => {
   const { root, sm } = repo([proposal("k-1")]);
   const { approved } = sm("approve", "k-1", "--confirm-publish");
