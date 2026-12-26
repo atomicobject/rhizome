@@ -175,6 +175,27 @@ class RealModuleTest(unittest.TestCase):
         self.assertIn(f"{M}/tools/cloudproto/internal/trials", selected)
         self.assertIn(f"{M}/tools/cloudproto/cmd/cloudpublish", selected)
 
+    def test_child_binary_changes_select_their_test_packages(self):
+        cases = {
+            "cloudpublish": {"trials"},
+            "projectionwatch": {"publisher", "cloudapp"},
+            "cloudseal": {"publisher", "cloudapp"},
+        }
+        for binary, readers in cases.items():
+            with self.subTest(binary=binary):
+                package = f"tools/cloudproto/cmd/{binary}"
+                self.assertIn(f"{M}/{package}", self.packages)
+                selected = sel.affected([f"{package}/main.go"], self.packages)
+                want = {f"{M}/tools/cloudproto/internal/{r}" for r in readers}
+                self.assertTrue(want <= selected, want - selected)
+                self.assertNotIn(f"{M}/cmd", selected)
+
+                remaining = dict(self.packages)
+                del remaining[f"{M}/{package}"]
+                deleted = sel.affected([f"{package}/main.go"], remaining)
+                self.assertTrue(want <= deleted, want - deleted)
+                self.assertNotIn(f"{M}/{package}", deleted)
+
     def test_go_changes_add_only_the_audit_to_package_data_selection(self):
         for file in ("tools/searchquality/answer_replay.go", "pkg/noteformat/viewer.go", "cmd/root.go"):
             with self.subTest(file=file):

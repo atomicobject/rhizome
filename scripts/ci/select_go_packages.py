@@ -56,7 +56,6 @@ NON_GO_READERS = (
     ("tools/cloudproto/s3helper/", ("tools/cloudproto",)),
 )
 
-# Only the architecture test reads Go sources across the repository.
 ANY_GO_CHANGE_READERS = ("pkg/noteformat",)
 
 # Packages whose tests build and run the root CLI (.) as a child process without
@@ -65,6 +64,15 @@ ROOT_CLI_CONSUMERS = (
     f"{MODULE}/tools/cloudproto/internal/testcli",
     f"{MODULE}/tools/cloudproto/internal/trials",
 )
+
+# These tests build child binaries that go list cannot see in TestImports.
+CLOUDPROTO = f"{MODULE}/tools/cloudproto"
+PUBLISH_TEST_BINARIES = (f"{CLOUDPROTO}/cmd/projectionwatch", f"{CLOUDPROTO}/cmd/cloudseal")
+TEST_BINARIES = {
+    f"{CLOUDPROTO}/internal/trials": (f"{CLOUDPROTO}/cmd/cloudpublish",),
+    f"{CLOUDPROTO}/internal/publisher": PUBLISH_TEST_BINARIES,
+    f"{CLOUDPROTO}/internal/cloudapp": PUBLISH_TEST_BINARIES,
+}
 
 # Packages Windows does not run (relative dir prefixes).
 UNIX_ONLY = ("tools/cloudproto",)
@@ -129,21 +137,24 @@ def owning_package(file: str, dirs: dict[str, str]) -> str | None:
 
 
 def affected(changed: list[str], packages: dict[str, Package]) -> set[str]:
-    """Propagate package changes, then include tests that audit Go sources."""
     dirs = {pkg.dir: pkg.path for pkg in packages.values()}
     seeds: set[str] = set()
-    audits: set[str] = set()
+    test_only: set[str] = set()
     for file in changed:
         if any(under(file, prefix) for prefix in GLOBAL_INVALIDATORS):
             return set(packages)
         if file.endswith(".go"):
-            audits.update(dirs[d] for d in ANY_GO_CHANGE_READERS if d in dirs)
+            test_only.update(dirs[d] for d in ANY_GO_CHANGE_READERS if d in dirs)
+        # A removed binary no longer appears in go list.
+        for reader, binaries in TEST_BINARIES.items():
+            if reader in packages and any(under(f"{MODULE}/{file}", binary) for binary in binaries):
+                test_only.add(reader)
         for prefix, readers in NON_GO_READERS:
             if file.startswith(prefix):
                 seeds.update(pkg.path for pkg in packages.values() if any(under(pkg.dir, r) for r in readers))
         if (owner := owning_package(file, dirs)) is not None:
             seeds.add(owner)
-    return audits | affected_by_dependencies(seeds, packages)
+    return test_only | affected_by_dependencies(seeds, packages)
 
 
 def affected_by_dependencies(seeds: set[str], packages: dict[str, Package]) -> set[str]:
@@ -158,7 +169,8 @@ def affected_by_dependencies(seeds: set[str], packages: dict[str, Package]) -> s
             effective_seeds.update(consumers)
             compiled = {pkg.path for pkg in packages.values() if links(pkg, effective_seeds)}
     return {pkg.path for pkg in packages.values()
-            if pkg.path in compiled or not compiled.isdisjoint(pkg.test_imports)}
+            if pkg.path in compiled or not compiled.isdisjoint(pkg.test_imports)
+            or not compiled.isdisjoint(TEST_BINARIES.get(pkg.path, ()))}
 
 
 def shard_of(rel_dir: str) -> str:
