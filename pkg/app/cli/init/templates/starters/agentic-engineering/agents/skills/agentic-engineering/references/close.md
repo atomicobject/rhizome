@@ -20,7 +20,7 @@ When reusable knowledge changed, update its smallest durable home (the governing
 
 1. Fill Actual Delivered with verified outcomes, including partial ones, and Deviations with each difference from the plan and its authority.
 2. Check each Closure Checklist item that is true. An item left unchecked needs a carry-forward reason and the authority for it.
-3. Turn every check only a person can do (click-through, live run, install, soak, a pending decision) into an owed check under `## Owed Checks`: `- [ ] **<Kind>**: <what to do> #action-item` with `assignee::` and, when known, `due::`. The kinds are the team's, from the Owed check kinds table in `docs/engineering/review-and-approval.md`.
+3. Turn every check only a person can do (click-through, live run, install, soak, a pending decision) into an owed check under `## Owed Checks`: `- [ ] **<Kind>**: <what to do> #action-item` with `assignee::` and, when known, `due::`. The kinds are the team's, from the Owed check kinds table in `docs/engineering/review-and-approval.md`. An owed check with an assignee does not block closing: it stays open and assigned, and you name it when you report.
 4. Preview, then apply after the user has seen the edits:
 
 ```bash

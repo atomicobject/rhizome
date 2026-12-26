@@ -264,6 +264,7 @@ test("a task lookup lists a small store whole, ranks by shared words when search
   assert.match(ranked, /card reader takes whole 50 cents/);
   assert.doesNotMatch(ranked, /Usage|No current context shards match/);
   assert.deepEqual(rankByWords([["a", "The prices are set by the dock."], ["b", "The dock opens at noon."]].map(([path, statement]) => ({ path, statement, why: "", target: null, appliesTo: [], commands: [] })), "Round the price"), ["a"], "endings and common words do not count");
+  assert.deepEqual(rankByWords(["a", "b"].map((path) => ({ path, statement: "The store keeps notes.", why: "", target: null, appliesTo: [], commands: [] })), "Update the store"), ["a", "b"], "a word every shard uses still matches");
   const none = cli("--task", "Translate the glossary");
   assert.match(none, /None of the 7 context shards shares a telling word with the task; read docs\/memory\/context-shards\//);
   assert.doesNotMatch(none, /No current context shards match/);

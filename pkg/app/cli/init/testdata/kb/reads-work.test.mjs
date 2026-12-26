@@ -478,8 +478,8 @@ test('follow-ups sorts open commitments by the day they are owed, and keeps to t
     claim('late', { due: '2026-12-01' }), claim('next', { due: '2026-12-20' }), claim('soon', { validFrom: '2026-12-08', when: 'this-week' }),
     claim('someday', { when: 'unspecified' }), claim('other', { due: '2026-12-01', products: ['side'] }), claim('shared', { due: '2026-12-02', products: ['*'] }),
   ];
-  const queries = [];
-  const rzm = { async ontologyQuery({ query }) { queries.push(query); return { ok: true, payload: { data: { kbClaim: rows }, extensions: { typedRoots: { kbClaim: { status: 'complete' } } } } }; } };
+  const queries = [], warnings = [];
+  const rzm = { async ontologyQuery({ query }) { queries.push(query); return { ok: true, payload: { data: { kbClaim: rows }, extensions: { warnings, typedRoots: { kbClaim: { status: 'complete' } } } } }; } };
   const ids = (out) => [out.overdue, out.upcoming, out.undated].map((list) => list.map((row) => row.id));
   const root = vault(t);
 
@@ -488,7 +488,16 @@ test('follow-ups sorts open commitments by the day they are owed, and keeps to t
   assert.deepEqual(ids(all), [['late', 'other', 'shared'], ['soon', 'next'], ['someday']]);
   assert.deepEqual([all.upcoming[0].owedBy, all.upcoming[0].inferred, all.upcoming[0].owner, all.gap], ['2026-12-11', true, ['Sam, Acme'], undefined]);
   assert.match(queries[0], /field: "ownerIds", op: eq, value: "act-sam"/);
-  for (const scope of [{ product: 'core' }, { kbProducts: ['core'] }]) {
-    assert.deepEqual(ids(await run(root, 'follow-ups.js', { today: '2026-12-09', ...scope }, rzm))[0], ['late', 'shared']);
+  // As in every other read, a product folder wins over tags, and a record without products is shared.
+  mkdirSync(join(root, 'products/side'), { recursive: true });
+  rows.push(claim('filed', { due: '2026-12-03', ref: { notePath: 'model/side/f.yaml' } }), claim('untagged', { due: '2026-12-04', products: null }));
+  warnings.push({ message: 'side/secret.md is stale' });
+  for (const scope of [{ product: 'core' }, { products: ['core'] }, { kbProducts: ['core'] }]) {
+    const out = await run(root, 'follow-ups.js', { today: '2026-12-09', ...scope }, rzm);
+    assert.deepEqual(ids(out)[0], ['late', 'shared', 'untagged']);
+    assert.match(out.warnings.join(), /^1 index warnings withheld/);
+  }
+  for (const scope of [{ kbProducts: ['*'] }, { product: '' }]) {
+    assert.equal(ids(await run(root, 'follow-ups.js', { today: '2026-12-09', ...scope }, rzm))[0].length, 5);
   }
 });

@@ -271,7 +271,10 @@ const camel = (key) => key.replace(/[._-](\w)/g, (_, letter) => letter.toUpperCa
 /** Query names that the rule in the first lines of `schemaText` does not already give. */
 const renamed = (type) => {
   const names = [...authoredKeys(type)]
-    .filter(([key, { fields }]) => key !== 'id' && !key.startsWith('connections.') && !fields.includes(camel(key)))
+    .filter(([key]) => key !== 'id' && !key.startsWith('connections.'))
+    // A link's own name gives the records it resolves to, and its IDs follow the rule unless the plural differs.
+    .map(([key, { fields, older }]) => [key, { older, fields: fields.includes(camel(key)) ? fields.filter((field) => ![camel(key), `${camel(key)}Ids`].includes(field)) : fields }])
+    .filter(([, { fields }]) => fields.length)
     .map(([key, { fields, older }]) => `${[key, ...older].join(' or ')} -> ${fields.join(', ')}`);
   return names.length ? [`queried as: ${names.join('; ')}`] : [];
 };

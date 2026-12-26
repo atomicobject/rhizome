@@ -59,7 +59,7 @@ export function rankByWords(shards, task) {
   const docs = shards.map((s) => ({ path: s.path, words: words([s.statement, s.why, s.target, ...s.appliesTo, ...s.commands].join(" ")) }));
   const asked = [...words(task)].map((w) => [w, docs.filter((d) => d.words.has(w)).length]).filter(([, n]) => n);
   return docs
-    .map((d) => ({ path: d.path, score: asked.reduce((sum, [w, n]) => sum + (d.words.has(w) ? Math.log(docs.length / n) : 0), 0) }))
+    .map((d) => ({ path: d.path, score: asked.reduce((sum, [w, n]) => sum + (d.words.has(w) ? Math.log(1 + docs.length / n) : 0), 0) }))
     .filter((d) => d.score > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, 2 * MAX_SHARDS)
