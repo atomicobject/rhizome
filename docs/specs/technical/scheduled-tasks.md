@@ -129,7 +129,7 @@ Task authors can see and test a local version before it reaches the primary bran
 #### Acceptance Criteria
 
 - A check runs in a Rhizome-managed detached checkout (`.rhizome/task-state/checkout`), which is forcibly reset and cleaned to the resolved commit before each check. The check runs with stdin closed and a timeout. It prints one JSON object: `{"needed": false}`, or `{"needed": true, "summary": "...", "context": "..."}`. Anything else fails the run. A task with no check is needed whenever it is due.
-- A check and its prompt receive the same locations: the repository's main checkout, the resolved commit, and the task's private data folder. A prompt receives them in its preamble, so work started later, including with Start or `--print`, can read what the check stored.
+- A check and its prompt receive the same locations: the repository's main checkout, the resolved commit, and the task's private data folder. A prompt receives them in its preamble, together with when and how the task's previous run ended, so work started later, including with Start or `--print`, can read what the check stored.
 - Background work creates the branch `rzm/<task id>/<YYYY-MM-DD>`, adding a numeric suffix when that name is taken, and a worktree at the resolved commit under the main checkout's `.rhizome/task-state/worktrees/`. It runs the prompt there through `pkg/harness`, in the harness's full-access mode, with the check's context and a preamble asking it to end with a message for the person.
 - When the work finishes, Rhizome commits every change in the worktree with the work's message and the task tag. Commits the work made itself are kept.
 - Rhizome records the token usage the harness reports for each run.
@@ -294,7 +294,7 @@ Task authors can see and test a local version before it reaches the primary bran
 
 #### Acceptance Criteria
 
-- With `memory: true`, the preamble names `$RZM_TASK_DATA_DIR/handoff.md` (about 8 KB at most). The agent reads it first and rewrites it last; Rhizome trims it to the cap.
+- With `memory: true`, the preamble names `$RZM_TASK_DATA_DIR/handoff.md`, its current size, and a target of about 6 KB (8 KB at most). The agent reads it first and rewrites it last; Rhizome trims it to the cap.
 - The agent may write `$RZM_TASK_RESULT_FILE` as JSON `{"status": "quiet" | "ok" | "attention", "summary": "..."}`. Not-needed, no-change, quiet, and ok runs record history only; attention, conflicts, and failures always create an inbox item and notify.
 - A per-person `tasks.notify.command` (an argument list) runs after each run that notifies, with the summary on stdin and the task, outcome, and run ID in its environment, for alerts that reach the person off-machine. Its failure is recorded and never fails the run.
 - An optional per-person `dailyTokenCap` per repository stops new scheduled agent work once that UTC day's tokens from scheduled runs reach it, and `status` says so. Runs the person starts still show in token totals but do not count toward the cap, which limits unattended spending.
