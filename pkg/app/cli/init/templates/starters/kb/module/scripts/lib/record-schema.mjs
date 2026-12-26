@@ -183,7 +183,11 @@ export const ASSERTION_CONFIDENCE = Object.freeze(['validated', 'hypothesis', 'g
 const list = (values) => [...values].join(' | ');
 // Only `checked` lists are enforced. The audits and views read the others and store anything.
 const VALUES = Object.freeze({
-  items: { kind: list(ITEM_KINDS), mode: 'as_is | to_be' },
+  items: {
+    kind: list(ITEM_KINDS),
+    mode: 'as_is | to_be',
+    status: 'any word. An option is proposed | chosen | rejected, and the decision claim links it: predicate chooses, subjects [chosen], objects [rejected]',
+  },
   claims: {
     kind: list(CLAIM_KINDS),
     'predicate (checked)': `${list(CANONICAL_PREDICATES)}, or one a rule with ruleKind: modeling_convention declares`,

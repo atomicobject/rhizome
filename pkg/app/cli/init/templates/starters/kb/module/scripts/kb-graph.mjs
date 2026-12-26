@@ -16,7 +16,8 @@
  *   kb-graph.mjs cite --source SOURCE --locator LOCATOR [--expected-hash HASH]
  *       Prints a passage and its quote_hash, or checks it. Read-only.
  *   kb-graph.mjs supersede --file model/TOPIC.yaml --old ID --new ID [--reason TEXT] [--id ID]
- *       Marks the old claim superseded and links the new one to it.
+ *       Sets status: superseded on the old claim and adds a claim that links them: subjects [new],
+ *       predicate supersedes, objects [old]. Changes nothing else, so add the new claim first.
  *   kb-graph.mjs query [--text WORDS] [--type TYPE] [--kind KIND] [--predicate P] [--status S] [--limit N]
  *       Word and field search over the YAML records and the notes. Read-only.
  *   kb-graph.mjs traverse --id ID [--hops N] [--direction out|in|both] [--predicate P]
