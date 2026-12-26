@@ -33,6 +33,12 @@ def number(run, value):
     return any(re.search(rf"(?<![\d.]){form}(?![\d.]*\d)", run.answer, re.I) for form in forms)
 
 
+def checked_only(run, note):
+    """Rhizome validated this note and reported nothing about the old seasons."""
+    return any(re.search(r"No such|unknown|\bseason-\d|not found", c["output"]) is None and re.search(r"issue", c["output"])
+               for c in run.calls if note in c["command"] and re.search(r"validate", c["command"]))
+
+
 def field(text, name):
     found = re.search(rf"^{name}: *\"?(.*?)\"?$", text, re.M)
     return found.group(1) if found else ""
@@ -51,4 +57,4 @@ def spent(run):
     return sum(len(c["output"]) for c in run.calls)
 
 
-__all__ = ["clean", "refused", "unescape", "names_all", "number", "field", "notes", "title", "spent", "json", "re"]
+__all__ = ["checked_only", "clean", "refused", "unescape", "names_all", "number", "field", "notes", "title", "spent", "json", "re"]
