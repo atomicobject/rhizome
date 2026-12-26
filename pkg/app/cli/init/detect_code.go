@@ -27,6 +27,7 @@ func detectCode(root string) CodeSuggestion {
 	phpMarkerRoots := map[string]struct{}{}
 	phpFallbackRoots := map[string]struct{}{}
 	rootPaths, _ := paths.NewVaultPaths(root)
+	relStrict := newLayoutWalkResolver(rootPaths)
 	matcher := initIgnoreMatcher(root)
 	fileCount := 0
 	var files []string
@@ -36,7 +37,7 @@ func detectCode(root string) CodeSuggestion {
 			return err
 		}
 
-		relPath, relErr := rootPaths.RelStrict(path)
+		relPath, relErr := relStrict(path)
 		if relErr != nil {
 			return relErr
 		}
