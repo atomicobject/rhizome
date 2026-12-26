@@ -14,6 +14,7 @@ with a list of the failures and exits 1.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import re
 import shlex
@@ -278,6 +279,20 @@ def affected_cloudproto_modules(changed: list[str]) -> list[str]:
     return sorted(affected)
 
 
+def go_test_env(root: str) -> tuple[tuple[str, str], ...]:
+    # Go hashes C files in each cgo package, but misses the grammars included
+    # from outside bindings/go and the SQLite header included by sqlite-vec.
+    vendor = Path(root) / "vendor/github.com"
+    inputs = list((vendor / "tree-sitter").rglob("*.[ch]"))
+    inputs.extend((vendor / "mattn/go-sqlite3").glob("*.h"))
+    digest = hashlib.sha256()
+    for path in sorted(inputs):
+        digest.update(path.relative_to(vendor).as_posix().encode())
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    flags = subprocess.check_output(["go", "env", "CGO_CPPFLAGS"], cwd=root, text=True).strip()
+    return (("CGO_CPPFLAGS", f"{flags} -DRZM_CGO_INPUTS_{digest.hexdigest()}".strip()),)
+
+
 def build_plan(
     changed: list[str],
     *,
@@ -303,10 +318,14 @@ def build_plan(
         selected = sel.select(sel.affected(seeds, loaded), loaded, os_name, shard=None)
         if selected:
             cmd = ["go", "test", "-mod=vendor", "-tags", "fts5"]
+            env = ()
+            if os_name != "windows":
+                cmd.append("-trimpath")
+                env = go_test_env(root)
             if race:
                 cmd.append("-race")
             cmd.extend(selected)
-            steps.append(Step("go-tests", tuple(cmd)))
+            steps.append(Step("go-tests", tuple(cmd), env=env))
 
     if needs_starter_scripts(changed):
         steps.append(Step("starter-scripts", ("make", "test-starter-scripts")))
@@ -344,6 +363,8 @@ def format_plan(ref: str, changed: list[str], steps: list[Step]) -> str:
     for step in steps:
         prefix = f"(cd {step.cwd} && " if step.cwd else ""
         suffix = ")" if step.cwd else ""
+        if any(name == "CGO_CPPFLAGS" for name, _ in step.env):
+            suffix += "  # check-changed adds a source fingerprint to CGO_CPPFLAGS"
         lines.append(f"  [{step.name}] {prefix}{shlex.join(step.command)}{suffix}")
     return "\n".join(lines)
 
