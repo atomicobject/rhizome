@@ -148,7 +148,7 @@ func (opts *vaultCommandOptions) moduleCommandTree(def obsidian.VaultDefinition,
 		return nil, err
 	}
 
-	root := &cobra.Command{Use: "rzm", SilenceErrors: true}
+	root := &cobra.Command{Use: "rzm", SilenceErrors: true, PersistentPreRunE: silenceUsage}
 	root.PersistentFlags().StringVarP(&opts.vaultName, "vault", "v", opts.vaultName, "vault name (uses default if unset)")
 	root.PersistentFlags().Bool("no-pager", false, "disable paging (when stdout is a TTY)")
 	module := &cobra.Command{
