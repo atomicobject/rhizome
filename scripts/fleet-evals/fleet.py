@@ -48,21 +48,30 @@ def environment(space, binary):
     wrapper.write_text(f'#!/bin/sh\nHOME="{space / "home"}" exec "{binary}" "$@"\n')
     wrapper.chmod(0o755)
     # Claude Code is often installed beside a released rzm, which must not be on PATH.
-    if not (space / "bin" / "claude").exists():
-        (space / "bin" / "claude").symlink_to(shutil.which("claude"))
+    if (claude := shutil.which("claude")) and not (space / "bin" / "claude").exists():
+        (space / "bin" / "claude").symlink_to(claude)
     system = {k: os.environ[k] for k in ("HOME", "USER", "SHELL", "TMPDIR", "LANG") if k in os.environ}
     path = [str(space / "bin")] + [p for p in os.environ["PATH"].split(":") if not (Path(p) / "rzm").exists()]
     return system | {"PATH": ":".join(path)}
 
 
-def private_trust(arm, source):
-    """Compile with a trust store in the space's own home, so a run can neither read nor change this computer's trusted repositories."""
-    store = source / "pkg/repositorytrust/store.go"
-    text = store.read_text()
-    if text.count("account.HomeDir") != 1:
-        raise SystemExit("pkg/repositorytrust/store.go changed. Update private_trust so runs stay away from the real trust store.")
-    (arm / "store.go").write_text(text.replace("account.HomeDir", 'os.Getenv("HOME")').replace("account, err :=", "_, err :="))
-    (arm / "overlay.json").write_text(json.dumps({"Replace": {str(store): str(arm / "store.go")}}))
+# These find the home directory without reading HOME: trusted repositories, the team sign-in, local overrides and the development gateway.
+REAL_HOME = ["pkg/repositorytrust/store.go", "pkg/teamapi/session/store.go", "pkg/app/repoexec/override.go", "pkg/app/teamdev/teamdev.go"]
+
+
+def private_home(arm, source):
+    """Compile so that all of Rhizome's state is in the space's own home, and a run can neither read nor change this computer's."""
+    replace = {}
+    for number, name in enumerate(REAL_HOME):
+        text, found = re.subn(r"\b(account|u)\.HomeDir", 'os.Getenv("HOME")', (source / name).read_text())
+        if found != 1:
+            raise SystemExit(f"{name} changed. Update private_home so runs stay away from the real home directory.")
+        text = re.sub(r"\b(account|u), err := user", "_, err := user", text)
+        if not re.search(r'^\t"os"$', text, re.M):
+            text = text.replace("import (", 'import (\n\t"os"', 1)
+        (arm / f"home{number}.go").write_text(text)
+        replace[str(source / name)] = str(arm / f"home{number}.go")
+    (arm / "overlay.json").write_text(json.dumps({"Replace": replace}))
     return arm / "overlay.json"
 
 
@@ -73,6 +82,18 @@ def trust(space, checkout):
     (records / (hashlib.sha256(name.encode()).hexdigest() + ".trust")).write_text(name + "\n")
 
 
+def stop_runtimes(space, env):
+    """Stop the background process of every vault here, linked worktrees included."""
+    for state in space.glob("*/.rhizome"):
+        subprocess.run(["rzm", "stop"], cwd=state.parent, env=env, capture_output=True, stdin=subprocess.DEVNULL)
+
+
+def remove_space(space, env):
+    stop_runtimes(space, env)
+    sh(["chmod", "-R", "u+w", str(space)], "/", check=False)
+    shutil.rmtree(space, ignore_errors=True)
+
+
 def build(arm, ref):
     source = REPO
     shutil.rmtree(arm / "vaults", ignore_errors=True)
@@ -80,11 +101,13 @@ def build(arm, ref):
     if ref:
         source = arm / "source"
         sh(["git", "worktree", "add", "--detach", "--force", str(source), ref], REPO)
-    sh(["go", "build", "-mod=vendor", "-tags", "fts5", "-ldflags", "-w", "-overlay", str(private_trust(arm, source)), "-o", str(arm / "rzm"), "."], source)
-    commit = sh(["git", "rev-parse", "HEAD"], source).stdout.strip()
-    dirty = bool(sh(["git", "status", "--porcelain", "pkg", "cmd", "internal"], source).stdout)
-    if ref:
-        sh(["git", "worktree", "remove", "--force", str(source)], REPO)
+    try:
+        sh(["go", "build", "-mod=vendor", "-tags", "fts5", "-ldflags", "-w", "-overlay", str(private_home(arm, source)), "-o", str(arm / "rzm"), "."], source)
+        commit = sh(["git", "rev-parse", "HEAD"], source).stdout.strip()
+        dirty = bool(sh(["git", "status", "--porcelain", "pkg", "cmd", "internal"], source).stdout)
+    finally:
+        if ref:
+            sh(["git", "worktree", "remove", "--force", str(source)], REPO)
     (arm / "arm.json").write_text(json.dumps({"commit": commit, "uncommitted": dirty}, indent=2) + "\n")
     shutil.copy(HERE / "system.md", arm / "system.md")
     with concurrent.futures.ThreadPoolExecutor() as pool:
@@ -96,28 +119,29 @@ def install(arm, vault):
     options = json.loads((vault / "vault.json").read_text())
     # Outside this repository, whose own Rhizome configuration init would otherwise find.
     space = Path(tempfile.mkdtemp(prefix="w-")).resolve()
-    target = space / vault.name
-    target.mkdir()
-    sh([sys.executable, str(vault / "make.py"), str(target)], vault)
     env = environment(space, arm / "rzm")
-    trust(space, target)
-    sh(["git", "init", "-q", "-b", "main"], target)
-    sh(["rzm", "init", "--agents", "claude", "--search", "off", *options["init"]], target, env)
-    sh([*GIT, "add", "-A"], target)
-    sh([*GIT, "commit", "-qm", "Set up the workspace"], target)
-    # Changes that need the installed tooling, such as an approved shard, or a hand-edited CLAUDE.md.
-    if (vault / "after-init.sh").exists():
-        sh(["sh", str(vault / "after-init.sh")], target, env)
-    sh(["rzm", "index"], target, env)
-    if (found := sh(["rzm", "validate"], target, env, check=False)).returncode:
-        raise SystemExit(f"{target} does not validate:\n{found.stdout[-2000:]}{found.stderr[-2000:]}")
-    sh(["rzm", "stop"], target, env, check=False)
-    sh([*GIT, "add", "-A"], target)
-    sh([*GIT, "commit", "-qm", "Add project notes", "--allow-empty"], target)
-    (arm / "vaults").mkdir(exist_ok=True)
-    shutil.move(target, arm / "vaults" / vault.name)
-    sh(["chmod", "-R", "u+w", str(space)], "/", check=False)
-    shutil.rmtree(space, ignore_errors=True)
+    try:
+        target = space / vault.name
+        target.mkdir()
+        sh([sys.executable, str(vault / "make.py"), str(target)], vault)
+        trust(space, target)
+        sh(["git", "init", "-q", "-b", "main"], target)
+        sh(["rzm", "init", "--agents", "claude", "--search", "off", *options["init"]], target, env)
+        sh([*GIT, "add", "-A"], target)
+        sh([*GIT, "commit", "-qm", "Set up the workspace"], target)
+        # Changes that need the installed tooling, such as an approved shard, or a hand-edited CLAUDE.md.
+        if (vault / "after-init.sh").exists():
+            sh(["sh", str(vault / "after-init.sh")], target, env)
+        sh(["rzm", "index"], target, env)
+        if (found := sh(["rzm", "validate"], target, env, check=False)).returncode:
+            raise SystemExit(f"{target} does not validate:\n{found.stdout[-2000:]}{found.stderr[-2000:]}")
+        stop_runtimes(space, env)
+        sh([*GIT, "add", "-A"], target)
+        sh([*GIT, "commit", "-qm", "Add project notes", "--allow-empty"], target)
+        (arm / "vaults").mkdir(exist_ok=True)
+        shutil.move(target, arm / "vaults" / vault.name)
+    finally:
+        remove_space(space, env)
 
 
 class Run:
@@ -203,7 +227,7 @@ def trial(arm, case, number, args):
             command += ["--hide", str(hidden)]
     try:
         done = subprocess.run(command, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        subprocess.run(["rzm", "stop"], cwd=work, env=env, capture_output=True)
+        stop_runtimes(space, env)
         if not (out / "metrics.json").exists():
             return {"case": case.name, "trial": str(number), "passed": False, "invalid": (done.stderr or done.stdout)[-1500:]}
         # Keep the files, not the index or the installed tooling, for grading and for a look afterwards.
@@ -211,8 +235,7 @@ def trial(arm, case, number, args):
         (out / "log.txt").write_text(sh(["git", "log", "--oneline", "--stat", "-10"], work, check=False).stdout)
         result = grade(out)
     finally:
-        sh(["chmod", "-R", "u+w", str(space)], "/", check=False)
-        shutil.rmtree(space, ignore_errors=True)
+        remove_space(space, env)
     print(f"{'pass' if result['passed'] else 'FAIL'} {arm.name} {case.name}/{number} "
           f"{[k for k, v in result['checks'].items() if not v] or ''} {result['calls']} calls {result['seconds']}s", flush=True)
     return result

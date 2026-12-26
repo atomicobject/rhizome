@@ -81,7 +81,7 @@ func indexSummary(ctx context.Context, def obsidian.VaultDefinition, resolved re
 	if err != nil {
 		return "not readable: " + err.Error(), false
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 	metadata, err := newNoteMetadataIndexer()
 	if err != nil {
 		return "not checked: " + err.Error(), false

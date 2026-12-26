@@ -104,6 +104,10 @@ func TestCommandErrorsPrintOnceAndKeepUsageForWrongFlags(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, 1, strings.Count(stderr, "unknown command"), stderr)
 	require.Contains(t, stderr, "rzm --help")
+
+	_, stderr, err = runDiagnosticProcess(t, vault.path, "harness", "list", "--configured", "--harness", "claude")
+	require.Error(t, err)
+	require.Contains(t, stderr, "Usage:")
 }
 
 func TestDiagnosticStaticCommandsCreateNoVaultArtifacts(t *testing.T) {

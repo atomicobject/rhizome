@@ -82,7 +82,7 @@ func newRootCommand(env commandEnv) *commandInvocation {
 // has checked by the time this runs. A later failure is not about usage, and
 // two kilobytes of flags after it hide the reason.
 func silenceUsage(cmd *cobra.Command, _ []string) error {
-	if err := cmd.ValidateRequiredFlags(); err != nil {
+	if err := errors.Join(cmd.ValidateRequiredFlags(), cmd.ValidateFlagGroups()); err != nil {
 		return err
 	}
 	cmd.SilenceUsage = true
@@ -189,7 +189,7 @@ func Execute() int {
 		}
 		message := strings.TrimSpace(err.Error())
 		if strings.HasPrefix(message, "unknown command ") {
-			message += "\nRun `rzm --help` for the list of commands."
+			message += "\nRun `" + command.CommandPath() + " --help` for the list of commands."
 		}
 		fmt.Fprintln(os.Stderr, "Error:", message)
 		return 1

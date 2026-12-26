@@ -211,6 +211,12 @@ func TestGraphQLReadCacheTreatsAbstractParentsAsPossibleNotes(t *testing.T) {
 	require.Len(t, plans, 1)
 	require.Contains(t, plans[0].(map[string]any)["content"], "Edited through an interface.")
 	require.Zero(t, srv.reads.Metrics().Queries[readQueryHash("graphql", query["query"].(string), "")].Hits)
+
+	fromIndex := `{ trackable(first: 10) { path title issueCount } }`
+	for range 2 {
+		replyData(t, postGraphQL(t, srv, map[string]any{"query": fromIndex}))
+	}
+	require.EqualValues(t, 1, srv.reads.Metrics().Queries[readQueryHash("graphql", fromIndex, "")].Hits, "built-in index fields of an interface are cached")
 }
 
 // Every built-in field the node and note roots can reach, short of a field

@@ -64,9 +64,13 @@ func fieldStoredAs(schema *ontoschema.Schema, typeName, key string) string {
 
 func moveInListToValues(filter *ast.Value) {
 	op := filter.Children.ForName("op")
-	if op == nil || op.Kind == ast.Variable || op.Raw != "in" || filter.Children.ForName("values") != nil {
+	if op == nil || op.Kind == ast.Variable || op.Raw != "in" {
 		return
 	}
+	if values := filter.Children.ForName("values"); values != nil && values.Kind != ast.NullValue {
+		return
+	}
+	filter.Children = slices.DeleteFunc(filter.Children, func(child *ast.ChildValue) bool { return child.Name == "values" })
 	for _, child := range filter.Children {
 		if child.Name == "value" {
 			child.Name = "values"
@@ -132,7 +136,7 @@ func coerceVariable(schema *ast.Schema, typ *ast.Type, value any) any {
 		return value
 	}
 	object = maps.Clone(object)
-	if _, hasValues := object["values"]; def.Name == fieldFilterInputName && object["op"] == "in" && !hasValues && object["value"] != nil {
+	if def.Name == fieldFilterInputName && object["op"] == "in" && object["values"] == nil && object["value"] != nil {
 		object["values"] = object["value"]
 		delete(object, "value")
 	}

@@ -127,6 +127,19 @@ func TestEmbeddingCacheBackfillsExistingVectorsOnUpgrade(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, store.BackfillNoteEmbeddingCache(ctx, true))
 	require.Equal(t, map[string]embeddings.Embedding{"chunk-hash": {1, 0, 0}, "note-hash": {0, 0, 1}}, cached(), "the default limit backfills plain-note vectors")
+
+	// A run without a provider knows no limit. The vector it keeps outlives the
+	// published one, and is served only once a limit accepts it.
+	_, err = store.db.ExecContext(ctx, `DELETE FROM index_metadata WHERE key = ?`, noteEmbeddingCacheBackfillKey)
+	require.NoError(t, err)
+	_, err = store.db.ExecContext(ctx, `DELETE FROM intel_embedding_cache WHERE text_hash = 'note-hash'`)
+	require.NoError(t, err)
+	require.NoError(t, store.KeepUnverifiedNoteVectors(ctx))
+	require.NotContains(t, cached(), "note-hash")
+	_, err = store.db.ExecContext(ctx, `DELETE FROM intel_embeddings`)
+	require.NoError(t, err)
+	require.NoError(t, store.BackfillNoteEmbeddingCache(ctx, true))
+	require.Equal(t, embeddings.Embedding{0, 0, 1}, cached()["note-hash"])
 }
 
 // A schema-recovery domain reset keeps an intact cache, like the note and code

@@ -95,6 +95,9 @@ func prepareUnifiedSemanticResources(
 		if ctx.Err() != nil || (errors.Is(err, embeddings.ErrUnknownProvider) && !opts.AllowUnknownProvider) {
 			return err
 		}
+		if kind == "code" && !codeCfg.Enabled {
+			return nil
+		}
 		pending = append(pending, kind)
 		if reason := strings.TrimSuffix(err.Error(), "."); !slices.Contains(reasons, reason) {
 			reasons = append(reasons, reason)
@@ -257,12 +260,13 @@ func prepareUnifiedSemanticResources(
 // hashes name the embedded text only at the default section limit, so under
 // any other limit it records the run without copying.
 func backfillNoteEmbeddingCache(ctx context.Context, intelStore *semdb.Store, syncer *embedindex.NoteSyncer) error {
-	if syncer == nil {
-		return nil
-	}
 	pending, err := intelStore.NoteEmbeddingCacheBackfillPending(ctx)
 	if err != nil || !pending {
 		return err
+	}
+	if syncer == nil {
+		// This run may retire a note's vectors, and only a provider tells the limit.
+		return intelStore.KeepUnverifiedNoteVectors(ctx)
 	}
 	return intelStore.BackfillNoteEmbeddingCache(ctx, syncer.SectionMaxBytes(ctx) == embedindex.DefaultSectionMaxBytes)
 }

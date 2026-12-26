@@ -105,7 +105,7 @@ func (e *executor) rootTypedNotes(ctx context.Context, typeName string, args map
 func filterFieldNames(fields map[string]*ontoschema.Field) string {
 	names := []string{"notePath", "path", "ref", "title"}
 	for name, field := range fields {
-		if field != nil && field.Kind != ontoschema.FieldKindNeighbor && field.Kind != ontoschema.FieldKindReverse && !slices.Contains(names, name) {
+		if field != nil && field.Kind != ontoschema.FieldKindNeighbor && field.Kind != ontoschema.FieldKindReverse && field.Kind != ontoschema.FieldKindSection && !slices.Contains(names, name) {
 			names = append(names, name)
 		}
 	}

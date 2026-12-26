@@ -45,15 +45,17 @@ func ResolveScope(vaultPath string, inputs []string) ([]string, error) {
 }
 
 func missingScopeError(input, root string) error {
-	if !strings.ContainsAny(input, `/\.`) {
-		if IsSelector(input) {
-			return fmt.Errorf("only one suite or check can run at a time; %q can only follow one as a path", input)
-		}
-		if _, err := ResolveSelection([]string{input}, SuiteConfig{}); err != nil {
-			return err
-		}
+	missing := fmt.Errorf("no note, file or folder %q in the vault at %s", input, root)
+	if strings.ContainsAny(input, `/\.`) {
+		return missing
 	}
-	return fmt.Errorf("no note, file or folder %q in the vault at %s", input, root)
+	if IsSelector(input) {
+		return fmt.Errorf("%w; only one suite or check can run at a time", missing)
+	}
+	if _, err := ResolveSelection([]string{input}, SuiteConfig{}); err != nil {
+		return fmt.Errorf("%w; %w", missing, err)
+	}
+	return missing
 }
 
 // inScope reports whether any of the paths is one the run was asked about.

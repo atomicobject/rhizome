@@ -103,6 +103,7 @@ func TestFiltersAcceptOneObjectAndAListInValue(t *testing.T) {
 	}{
 		"one object":            {`{ chore(filters: {field: "status", op: eq, value: "open"}) { path } }`, nil, 1},
 		"in with value":         {`{ chore(filters: [{field: "status", op: in, value: ["open", "done"]}]) { path } }`, nil, 2},
+		"in with null values":   {`{ chore(filters: [{field: "status", op: in, value: ["open", "done"], values: null}]) { path } }`, nil, 2},
 		"in with one value":     {`{ chore(filters: {field: "status", op: in, value: "open"}) { path } }`, nil, 1},
 		"in with values":        {`{ chore(filters: [{field: "status", op: in, values: ["open"]}]) { path } }`, nil, 1},
 		"variable filters":      {`query($f: [FieldFilterInput!]) { chore(filters: $f) { path } }`, map[string]any{"f": map[string]any{"field": "status", "op": "in", "value": []any{"open", "done"}}}, 2},

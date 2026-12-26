@@ -47,7 +47,8 @@ func BuildValidationResult(
 		return ValidationResult{}, err
 	}
 	for i := range outcomes {
-		if outcomes[i].RemediationCommand == "" {
+		// An identifier repair reaches every note that uses it, so it takes no path.
+		if outcomes[i].RemediationCommand == "" || outcomes[i].Check == "identifiers" {
 			continue
 		}
 		for _, scopePath := range suite.ScopePaths {

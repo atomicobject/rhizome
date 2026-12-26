@@ -205,6 +205,9 @@ func TestValidatePathsLimitEveryCheckToTheNamedNotes(t *testing.T) {
 		assertValidationProductIntegrationExit(t, err, actions.ValidationExitFailure)
 		assert.Contains(t, stderr, want)
 	}
+	_, stderr, err := run("broken-links", "missing")
+	assertValidationProductIntegrationExit(t, err, actions.ValidationExitFailure)
+	assert.Contains(t, stderr, `no note, file or folder "missing" in the vault at`)
 }
 
 func TestValidateFixPathsLeavesOtherNotesAlone(t *testing.T) {

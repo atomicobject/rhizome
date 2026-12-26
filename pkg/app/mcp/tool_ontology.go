@@ -204,6 +204,9 @@ func runPreparedOntologyQuery(ctx context.Context, config Config, schema *ontosc
 	if formats, err := config.NoteMetadata.FormatRuntime(); err == nil {
 		deps.NoteFormats = formats
 	}
+	if config.Runtime != nil {
+		deps.SemanticErr = config.Runtime.Snapshot().Semantic.Err
+	}
 	_, _, noteProvider, _ := config.NoteEmbeddings()
 	_, _, codeProvider := config.CodeEmbeddingsState()
 	deps, err = queryengine.Dependencies(deps, unifiedsearch.Options{Config: config.RepositoryConfig, VaultPath: config.VaultPath, VaultDef: config.VaultDef, IntelStore: store, NoteProvider: noteProvider, CodeProvider: codeProvider})

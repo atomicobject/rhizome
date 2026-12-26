@@ -122,6 +122,7 @@ func TestUnifiedSearch_SearchesTextWhenProviderInvalid(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, stderr, "by text only")
 	require.Contains(t, stderr, "definitely-invalid-provider")
+	require.NotContains(t, stderr, "and code", "code search is off")
 }
 
 func TestRootHelpOmitsRemovedAliasCommands(t *testing.T) {

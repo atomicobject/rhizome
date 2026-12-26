@@ -63,7 +63,11 @@ func openSearchResources(ctx context.Context, opts Options) (searchResources, er
 	const notEmbedded = "there are no embeddings yet; run `rzm index`"
 	var warnings []search.Warning
 	var textOnlyKinds, textOnlyReason string
+	var resolved repoconfig.Resolved
 	textOnly := func(kind, reason string) {
+		if kind == "code" && !resolved.Code.Enabled {
+			return
+		}
 		if reason == textOnlyReason {
 			kind, warnings = textOnlyKinds+" and "+kind, warnings[:len(warnings)-1]
 		}
@@ -95,7 +99,6 @@ func openSearchResources(ctx context.Context, opts Options) (searchResources, er
 			}
 		}
 	}
-	var resolved repoconfig.Resolved
 	if opts.Config != nil {
 		resolved = *opts.Config
 		if err := resolved.ValidateFor(opts.VaultPath); err != nil {
